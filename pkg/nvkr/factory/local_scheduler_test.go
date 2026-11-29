@@ -142,6 +142,9 @@ func TestLocalSchedulerJoinsBlockedTeardown(t *testing.T) {
 	for range 2 {
 		select {
 		case <-started:
+		case got := <-done:
+			done <- got // deferred join observes the already received result
+			t.Fatalf("scheduler returned before workers started: result=%v err=%v", got.result, got.err)
 		case <-ctx.Done():
 			t.Fatal("workers did not start")
 		}
@@ -218,6 +221,7 @@ func TestLocalSchedulerDeclaredDependencies(t *testing.T) {
 			batches := map[<-chan struct{}]int{}
 			nodeBatch := map[string]int{}
 			parentStarted, releaseParent := make(chan struct{}), make(chan struct{})
+			var parentStartedOnce sync.Once
 			deps := localRunDeps{
 				prepareRunner: func(context.Context, *Plan, LocalRunOptions, []string) (map[string]string, error) { return nil, nil },
 				executeNode: func(ctx context.Context, _ *Plan, node Node, _ LocalRunOptions, _ map[string]string) error {
@@ -236,7 +240,7 @@ func TestLocalSchedulerDeclaredDependencies(t *testing.T) {
 					calls[node.ID]++
 					mu.Unlock()
 					if node.ID == "worker/terminal-observe" {
-						close(parentStarted)
+						parentStartedOnce.Do(func() { close(parentStarted) })
 						select {
 						case <-releaseParent:
 						case <-ctx.Done():
@@ -263,6 +267,8 @@ func TestLocalSchedulerDeclaredDependencies(t *testing.T) {
 			select {
 			case <-parentStarted:
 				close(releaseParent)
+			case got := <-done:
+				t.Fatalf("scheduler returned before terminal observation started: result=%v err=%v", got.result, got.err)
 			case <-ctx.Done():
 				<-done
 				t.Fatal("terminal observation did not start")
@@ -383,18 +389,18 @@ func TestRunLocalRejectsInvalidGraphBeforeWork(t *testing.T) {
 			t.Chdir(t.TempDir())
 			plan := githubTestPlan(t)
 			tc.edit(t, &plan.Graph)
-			calls := 0
+			var calls atomic.Int32
 			deps := localRunDeps{
 				prepareRunner: func(context.Context, *Plan, LocalRunOptions, []string) (map[string]string, error) {
-					calls++
+					calls.Add(1)
 					return nil, nil
 				},
-				executeNode: func(context.Context, *Plan, Node, LocalRunOptions, map[string]string) error { calls++; return nil },
+				executeNode: func(context.Context, *Plan, Node, LocalRunOptions, map[string]string) error { calls.Add(1); return nil },
 			}
 			result, err := runLocal(t.Context(), plan, withLocalDefaults(LocalRunOptions{Workspace: ".nvkr/invalid", Jobs: 2}), deps)
 			assertFactoryErrorCode(t, err, e.CodeInvalidCatalog)
-			if !strings.Contains(err.Error(), tc.message) || result != nil || calls != 0 {
-				t.Fatalf("result=%v calls=%d error=%v, want %q", result, calls, err, tc.message)
+			if got := calls.Load(); !strings.Contains(err.Error(), tc.message) || result != nil || got != 0 {
+				t.Fatalf("result=%v calls=%d error=%v, want %q", result, got, err, tc.message)
 			}
 			if _, err := os.Lstat(".nvkr/invalid"); !os.IsNotExist(err) {
 				t.Fatalf("workspace exists or cannot be checked: %v", err)
