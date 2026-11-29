@@ -5,11 +5,112 @@ package factory
 
 import (
 	"cmp"
+	"context"
 	"slices"
 
+	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/progress"
 )
+
+// LoadProgress reads and admits a packed or tree Plan before projecting it.
+func LoadProgress(ctx context.Context, path string) (*progress.Monitor, error) {
+	plan, _, digest, err := loadPlanDocumentIdentity(ctx, path, true)
+	if err != nil {
+		return nil, err
+	}
+	return progress.New(projectProgress(plan, "", digest)), nil
+}
+
+// CompileDocumentsProgress projects the compiler's completely admitted Plan.
+func CompileDocumentsProgress(ctx context.Context, definitionPath string, definition authored.Definition, environmentPath string, environment authored.Environment, generatorVersion string) (*progress.Monitor, error) {
+	plan, err := CompileDocuments(ctx, definitionPath, definition, environmentPath, environment, generatorVersion)
+	if err != nil {
+		return nil, err
+	}
+	return progressFromCompiledPlan(plan)
+}
+
+// CaptureCompileFilesProgress admits and captures authored inputs before projection.
+func CaptureCompileFilesProgress(ctx context.Context, root, definitionPath, environmentPath, generatorVersion string) (*progress.Monitor, error) {
+	plan, _, err := CaptureCompileFiles(ctx, root, definitionPath, environmentPath, generatorVersion)
+	if err != nil {
+		return nil, err
+	}
+	return progressFromCompiledPlan(plan)
+}
+
+func progressFromCompiledPlan(plan *Plan) (*progress.Monitor, error) {
+	digest, err := plan.admittedDigest()
+	if err != nil {
+		return nil, err
+	}
+	return progress.New(projectProgress(plan, "", digest)), nil
+}
+
+// ProgressSource retains only detached descriptive inputs from an admitted Plan.
+// Callers must not mutate the Plan during construction. It grants no execution authority.
+type ProgressSource struct {
+	plan   *Plan
+	digest string
+}
+
+// NewProgressSource validates and captures the exact Plan identity and projection inputs.
+func NewProgressSource(plan *Plan) (*ProgressSource, error) {
+	if plan == nil {
+		return nil, e.New(e.CodeUsage, "progress requires a plan")
+	}
+	digest, err := plan.Digest()
+	if err != nil {
+		return nil, err
+	}
+	return &ProgressSource{plan: detachProgressPlan(plan), digest: digest}, nil
+}
+
+// detachProgressPlan copies exactly the fields projectProgress reads.
+func detachProgressPlan(plan *Plan) *Plan {
+	copyPlan := &Plan{Qualification: plan.Qualification}
+	for _, output := range plan.Definition.Outputs {
+		copyPlan.Definition.Outputs = append(copyPlan.Definition.Outputs, authored.DefinitionOutput{Name: output.Name, Platform: output.Platform})
+	}
+	for _, output := range plan.LifecycleOutputs {
+		row := LifecycleOutputPlan{Name: output.Name, Kind: output.Kind, ArtifactID: output.ArtifactID}
+		if output.ImageIndex != nil {
+			row.ImageIndex = &ImageIndexPlan{}
+			for _, child := range output.ImageIndex.Children {
+				row.ImageIndex.Children = append(row.ImageIndex.Children, ImageIndexChildPlan{BuildTarget: child.BuildTarget})
+			}
+		}
+		copyPlan.LifecycleOutputs = append(copyPlan.LifecycleOutputs, row)
+	}
+	for _, node := range plan.Graph.Nodes {
+		copyPlan.Graph.Nodes = append(copyPlan.Graph.Nodes, Node{ID: node.ID, Kind: node.Kind, BuildTarget: node.BuildTarget, Inputs: slices.Clone(node.Inputs), Outputs: slices.Clone(node.Outputs)})
+	}
+	for _, artifact := range plan.Graph.Artifacts {
+		copyPlan.Graph.Artifacts = append(copyPlan.Graph.Artifacts, Artifact{ID: artifact.ID, Kind: artifact.Kind, Producer: artifact.Producer})
+	}
+	return copyPlan
+}
+
+// PlanDigest returns the typed identity captured by this descriptive source.
+func (source *ProgressSource) PlanDigest() (string, error) {
+	if source == nil || source.plan == nil || source.digest == "" {
+		return "", e.New(e.CodeUsage, "progress requires an admitted source")
+	}
+	return source.digest, nil
+}
+
+// NewPreparedProgress opens an independent description of a prepared Run. The
+// caller owns the lane because the Run, not the Plan, decides its observation lane.
+func (source *ProgressSource) NewPreparedProgress(attempt, lane string) (*progress.Monitor, error) {
+	digest, err := source.PlanDigest()
+	if err != nil {
+		return nil, err
+	}
+	snapshot := projectProgress(source.plan, attempt, digest)
+	snapshot.Lane = lane
+	return progress.New(snapshot), nil
+}
 
 // NewProgress projects the exact validated graph into descriptive monitor rows.
 // It performs no execution or I/O and admits no capabilities. Its immutable row

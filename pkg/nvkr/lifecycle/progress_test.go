@@ -6,6 +6,10 @@ package lifecycle
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -106,6 +110,128 @@ func TestLocalProgressReconcilesOwningReturnedRun(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPreparedProgressConcurrentCopies(t *testing.T) {
+	t.Chdir(t.TempDir())
+	prepared, _ := diskLifecycleFixture(t, "concurrent")
+	copyPrepared := *prepared
+	var group sync.WaitGroup
+	for range 8 {
+		group.Go(func() {
+			monitor, err := NewProgress(&copyPrepared)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			monitor.Start("local")
+			monitor.Finish("complete", LaneUnqualified, nil, "", true, false)
+			monitor.SetPhase("late")
+			if monitor.Snapshot().Phase == "late" {
+				t.Error("late update changed terminal monitor")
+			}
+		})
+	}
+	group.Go(func() {
+		_, err := executeLocalWithDependencies(t.Context(), prepared, LocalOptions{AttemptsRoot: ".nvkr/runs", DryRun: true}, localExecutionDependencies{
+			admitLocal: func(context.Context, *factory.Plan, factory.LocalRunOptions) error { return nil },
+			runFactory: func(context.Context, *factory.Plan, factory.LocalRunOptions) (localExecutionResult, error) {
+				return nil, nil
+			},
+			writeRecordState: writeRunRecordState, beginDiskCommit: beginDiskAttemptTransaction,
+		})
+		if err != nil {
+			t.Error(err)
+		}
+	})
+	group.Wait()
+}
+
+func TestPreparedProgressAdmissionPrecedence(t *testing.T) {
+	prepared, _ := diskLifecycleFixture(t, "valid")
+	plan := prepared.plan
+	plan.SchemaVersion = "invalid"
+	var source *factory.ProgressSource
+	_, err := prepareRun(plan.Definition, plan.Environment, plan, "INVALID ATTEMPT", &source)
+	var coded *e.Error
+	if !errors.As(err, &coded) || coded.Code != e.CodeUsage || source != nil {
+		t.Fatalf("attempt precedence: source=%v error=%v", source, err)
+	}
+	other := plan.Definition
+	other.Metadata.Name = "different-definition"
+	_, err = prepareRun(other, plan.Environment, plan, "valid", &source)
+	if !errors.As(err, &coded) || coded.Code != e.CodeUnverifiedRef || source != nil {
+		t.Fatalf("input binding precedence: source=%v error=%v", source, err)
+	}
+	_, err = prepareRun(plan.Definition, plan.Environment, plan, "valid", &source)
+	if !errors.As(err, &coded) || coded.Code != e.CodeInvalidCatalog || source != nil {
+		t.Fatalf("schema admission: source=%v error=%v", source, err)
+	}
+}
+
+func TestCompileProgressCompositeEnvironmentPrecedesMissingMember(t *testing.T) {
+	repo, err := filepath.Abs(filepath.Join("..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	composite, err := os.ReadFile(filepath.Join(repo, "inputs/definitions/nvke/nvke.composite.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	environment, err := os.ReadFile(filepath.Join(repo, "inputs/environments/github-development.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	environment = []byte(strings.Replace(string(environment), "apiVersion: nvkr.dev/environment/v1", "apiVersion: invalid.example/environment/v1", 1))
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("composite.yaml", composite, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("environment.yaml", environment, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, rawErr := CompileFiles(t.Context(), "composite.yaml", "environment.yaml", "test")
+	monitor, progressErr := CompileProgressFiles(t.Context(), "composite.yaml", "environment.yaml", "test")
+	var rawCode, progressCode *e.Error
+	if monitor != nil || !errors.As(rawErr, &rawCode) || !errors.As(progressErr, &progressCode) || rawCode.Code != progressCode.Code || rawErr.Error() != progressErr.Error() {
+		t.Fatalf("admission changed: raw=%v progress=%v monitor=%v", rawErr, progressErr, monitor)
+	}
+	if rawCode.Code != e.CodeInvalidCatalog || !strings.Contains(rawErr.Error(), "environment has unsupported apiVersion") {
+		t.Fatalf("wrong environment rejection: %v", rawErr)
+	}
+}
+
+func TestPreparedProgressLaneAndSourceAdmission(t *testing.T) {
+	prepared, _ := diskLifecycleFixture(t, "lane")
+	monitor, err := NewProgress(prepared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := monitor.Snapshot().Lane; got != prepared.run.Lane {
+		t.Fatalf("monitor lane %q want prepared Run lane %q", got, prepared.run.Lane)
+	}
+	hand := &PreparedRun{plan: prepared.plan, run: prepared.run}
+	monitor, err = NewProgress(hand)
+	var coded *e.Error
+	if monitor != nil || !errors.As(err, &coded) || coded.Code != e.CodeUsage || err.Error() != "[NVKR-E-USAGE] progress requires a prepared Run" {
+		t.Fatalf("zero-source PreparedRun: monitor=%v err=%v", monitor, err)
+	}
+}
+
+func TestPreparedProgressAllocationBudget(t *testing.T) {
+	prepared, _ := diskLifecycleFixture(t, "budget")
+	allocs := testing.AllocsPerRun(3, func() {
+		if _, err := NewProgress(prepared); err != nil {
+			t.Fatal(err)
+		}
+	})
+	// Detached projection measured about 57 allocations here (about 60 under the race
+	// detector); a restored raw opening used about 7,250. The ceiling is a multiple
+	// of the measurement and still far below that control.
+	t.Logf("prepared monitor allocations: %.0f", allocs)
+	if allocs > 500 {
+		t.Fatalf("prepared monitor used %.0f allocations, limit 500", allocs)
 	}
 }
 
