@@ -530,7 +530,7 @@ func decodeJSON(data []byte) (any, error) {
 	return value, nil
 }
 
-// namedIn returns the URL, digest and verification the substituted plan's record names for one node image.
+// namedIn returns the URL, digest and verification the plan intake's substitution record names for one node image.
 func namedIn(path, slot string) (rawURL, digest string, v verification, err error) {
 	file, err := os.Open(path)
 	if err != nil {
@@ -555,9 +555,6 @@ func namedIn(path, slot string) (rawURL, digest string, v verification, err erro
 	record, isObject := decoded.(map[string]any)
 	if !isObject || record["schema"] != substitutionsSchema {
 		return "", "", verification{}, unsupported("%s is not a %s record", path, substitutionsSchema)
-	}
-	if record["artifactSource"] != "nvkr-outputs" {
-		return "", "", verification{}, unsupported("only a run of NVKR outputs names node images to check")
 	}
 	var found []map[string]any
 	if replaced, isList := record["replaced"].([]any); isList {

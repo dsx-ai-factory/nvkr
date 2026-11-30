@@ -757,7 +757,7 @@ func TestPublishManifestEntryIsWhatTheLaneAcceptsAndRecords(t *testing.T) {
 				t.Errorf("verification = %+v, want %+v", verified, want)
 			}
 			substitutions := map[string]any{
-				"schema": "nvkr.dev/hardware-e2e-substitutions/v1", "artifactSource": "nvkr-outputs",
+				"schema": "nvkr.dev/hardware-e2e-substitutions/v1",
 				"replaced": []any{map[string]any{
 					"slot": slot, "from": "https://nvcr.example.test/old.qcow2", "to": entry["url"],
 					"sha256": entry["sha256"], "source": entry["source"], "verification": entry["verification"],

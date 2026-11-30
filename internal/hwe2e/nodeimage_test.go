@@ -965,7 +965,7 @@ func replacement(verification any, edit map[string]any) map[string]any {
 }
 
 func substitutionsRecord(top map[string]any, replaced ...any) map[string]any {
-	record := map[string]any{"schema": "nvkr.dev/hardware-e2e-substitutions/v1", "artifactSource": "nvkr-outputs", "replaced": replaced}
+	record := map[string]any{"schema": "nvkr.dev/hardware-e2e-substitutions/v1", "replaced": replaced}
 	for key, value := range top {
 		if _, drop := value.(missing); drop {
 			delete(record, key)
@@ -1014,8 +1014,7 @@ func TestNamedIn(t *testing.T) {
 			{"not JSON", "{", "not readable JSON"},
 			{"a list", []any{}, "is not a nvkr.dev/hardware-e2e-substitutions/v1 record"},
 			{"another schema", substitutionsRecord(map[string]any{"schema": "nvkr.dev/other/v1"}, replacement(good, nil)), "is not a nvkr.dev/hardware-e2e-substitutions/v1 record"},
-			{"a build from the subject", substitutionsRecord(map[string]any{"artifactSource": "build-subject"}, replacement(good, nil)), "only a run of NVKR outputs"},
-			{"no replacements field", map[string]any{"schema": "nvkr.dev/hardware-e2e-substitutions/v1", "artifactSource": "nvkr-outputs"}, "names 0 replacements"},
+			{"no replacements field", map[string]any{"schema": "nvkr.dev/hardware-e2e-substitutions/v1"}, "names 0 replacements"},
 			{"replacements that are not a list", substitutionsRecord(map[string]any{"replaced": map[string]any{"slot": imageSlot}}), "names 0 replacements"},
 			{"no replacement for the slot", substitutionsRecord(nil, replacement(good, map[string]any{"slot": "os-image-arm64"})), "names 0 replacements"},
 			{"a replacement that is text", substitutionsRecord(nil, "junk", replacement(good, nil)), "not an object"},
@@ -1154,7 +1153,6 @@ func TestSubstitutionsCommand(t *testing.T) {
 			"no verification":        substitutionsRecord(nil, replacement(missing{}, nil)),
 			"an unknown method":      substitutionsRecord(nil, replacement(map[string]any{"method": "head-object"}, nil)),
 			"zero bytes":             substitutionsRecord(nil, replacement(readback(map[string]any{"bytes": 0}), nil)),
-			"a build from subject":   substitutionsRecord(map[string]any{"artifactSource": "build-subject"}, replacement(good, nil)),
 			"no replacement":         substitutionsRecord(nil, replacement(good, map[string]any{"slot": "os-image-arm64"})),
 			"a URL the lane refuses": substitutionsRecord(nil, replacement(good, map[string]any{"to": "http://artifacts.example.test/a.qcow2"})),
 		}

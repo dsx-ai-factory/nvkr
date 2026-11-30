@@ -15,8 +15,9 @@ import (
 )
 
 // These contracts cover the script that records what a hardware E2E run covered and
-// refuses a record that claims more. Every input is synthetic or the sample plan under testdata;
-// nothing here is evidence about a run on hardware.
+// refuses a record that claims more. Every input is synthetic, and the plan and the substitution record
+// are the ones the real intake script writes for the synthetic fixtures. Nothing here is evidence about a
+// run on hardware.
 
 const (
 	hardwareE2ESummaryTool        = "scripts/hardware-e2e-summary.sh"
@@ -27,8 +28,8 @@ const (
 )
 
 var hardwareE2ESummaryFields = []string{
-	"armStartedAfterAmd", "artifactSource", "complete", "harness", "legs", "nodeImageVersionSkew", "nodeImages", "nodeUser",
-	"orchestrator", "plan", "plannedStreams", "producer", "qualificationAuthority", "retainedFromNvke",
+	"armStartedAfterAmd", "complete", "harness", "legs", "nodeImageVersionSkew", "nodeImages", "nodeUser",
+	"orchestrator", "plan", "plannedTargets", "producer", "qualificationAuthority", "release",
 	"schema", "stage", "subject",
 }
 
@@ -37,13 +38,12 @@ var hardwareE2ENodeImageSlots = []string{"os-image-amd64", "os-image-arm64"}
 type hardwareE2ESummary struct {
 	Schema                 string `json:"schema"`
 	QualificationAuthority string `json:"qualificationAuthority"`
-	ArtifactSource         string `json:"artifactSource"`
 	Stage                  string `json:"stage"`
 	Complete               bool   `json:"complete"`
 	NodeUser               string `json:"nodeUser"`
 	ArmStartedAfterAmd     bool   `json:"armStartedAfterAmd"`
 	NodeImageVersionSkew   bool   `json:"nodeImageVersionSkew"`
-	PlannedStreams         int    `json:"plannedStreams"`
+	PlannedTargets         int    `json:"plannedTargets"`
 	Harness                struct {
 		Commit string `json:"commit"`
 	} `json:"harness"`
@@ -58,9 +58,11 @@ type hardwareE2ESummary struct {
 	Producer struct {
 		RunID string `json:"runId"`
 	} `json:"producer"`
+	Release struct {
+		Reference string `json:"reference"`
+	} `json:"release"`
 	Plan struct {
-		SHA256          string `json:"sha256"`
-		GeneratedSHA256 string `json:"generatedSha256"`
+		SHA256 string `json:"sha256"`
 	} `json:"plan"`
 	NodeImages []struct {
 		Slot   string `json:"slot"`
@@ -83,72 +85,23 @@ type hardwareE2ESummary struct {
 	} `json:"nodeImages"`
 	Legs []struct {
 		Arch      string `json:"arch"`
-		Stream    string `json:"stream"`
+		Target    string `json:"target"`
 		StartedAt string `json:"startedAt"`
 		Coverage  struct {
 			Complete bool `json:"complete"`
 		} `json:"coverage"`
 		Staged struct {
-			NotNvkrBuilt []string `json:"notNvkrBuilt"`
+			NotNvkrBuilt   []string          `json:"notNvkrBuilt"`
+			PulledByDigest map[string]string `json:"pulledByDigest"`
 		} `json:"staged"`
 	} `json:"legs"`
 }
 
-func hardwareE2EReadMap(t *testing.T, filename string) map[string]any {
-	t.Helper()
-	data, err := os.ReadFile(filename)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var value map[string]any
-	if err := json.Unmarshal(data, &value); err != nil {
-		t.Fatalf("decode %s: %v", filename, err)
-	}
-	return value
-}
-
-func hardwareE2EWriteMap(t *testing.T, filename string, value map[string]any) {
-	t.Helper()
-	data, err := json.MarshalIndent(value, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filename, append(data, '\n'), 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func hardwareE2EEditJSON(t *testing.T, filename string, edit func(map[string]any)) {
-	t.Helper()
-	value := hardwareE2EReadMap(t, filename)
-	edit(value)
-	hardwareE2EWriteMap(t, filename, value)
-}
-
 func hardwareE2EReadSummary(t *testing.T, filename string) hardwareE2ESummary {
 	t.Helper()
-	data, err := os.ReadFile(filename)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var summary hardwareE2ESummary
-	if err := json.Unmarshal(data, &summary); err != nil {
-		t.Fatalf("decode %s: %v", filename, err)
-	}
+	hardwareE2EReadJSON(t, filename, &summary)
 	return summary
-}
-
-func hardwareE2EExpectFailure(t *testing.T, result hardwareE2EResult, exit int, code, message string) {
-	t.Helper()
-	if result.exit != exit {
-		t.Fatalf("exit %d, want %d:\n%s", result.exit, exit, result.output)
-	}
-	if !strings.Contains(result.output, "["+code+"]") {
-		t.Errorf("output does not carry code %s:\n%s", code, result.output)
-	}
-	if message != "" && !strings.Contains(result.output, message) {
-		t.Errorf("output does not say %q:\n%s", message, result.output)
-	}
 }
 
 func hardwareE2ECoverage(stage string) map[string]any {
@@ -179,22 +132,33 @@ func hardwareE2ECoverage(stage string) map[string]any {
 	}
 }
 
-// hardwareE2EStaged is what hardware-e2e-stage-inputs.sh records for a leg of NVKR outputs whose node
-// image comes from another CI run, as the default synthetic manifest's does: the node image is named
-// as not NVKR-built. hardwareE2EFinishSummaryInputs drops it for a leg whose image is an NVKR release.
-func hardwareE2EStaged(arch string) map[string]any {
+// hardwareE2EStaged is what hardware-e2e-stage-inputs.sh records for a leg: the references the plan's
+// target names, and, when its node image is not an NVKR release, the node image as not NVKR-built.
+func hardwareE2EStaged(plan map[string]any, index int, arch string, nodeIsNvkrBuilt bool) map[string]any {
+	notBuilt := []any{"deploy-path", "imager-efi", "node-image", "site-profiles"}
+	if nodeIsNvkrBuilt {
+		notBuilt = []any{"deploy-path", "imager-efi", "site-profiles"}
+	}
+	reference := func(slot string) any { return hardwareE2EComponent(plan, index, slot)["reference"] }
 	return map[string]any{
 		"schema": "nvkr.dev/hardware-e2e-staged/v1",
 		"arch":   arch,
+		"target": hardwareE2ETargetID(arch),
 		"files": map[string]any{
 			"controller.tar":        hardwareE2EDigest("3"),
 			"capi-provisioned.tar":  hardwareE2EDigest("4"),
+			"profiles.tar":          hardwareE2EDigest("6"),
 			"nvkectl-linux-" + arch: hardwareE2EDigest("5"),
 		},
-		"source":                 "nvkr-outputs",
-		"builtFromCommit":        nil,
+		"imagePrefix":            "localhost/nvke-e2e",
 		"controllerVersionCheck": "matched",
-		"notNvkrBuilt":           []any{"deploy-path", "imager-efi", "node-image", "site-profiles"},
+		"cliVersionCheck":        "not-determined",
+		"notNvkrBuilt":           notBuilt,
+		"pulledByDigest": map[string]any{
+			"controller":       reference("controller"),
+			"capi-provisioned": reference("capi-provisioned"),
+			"cli-" + arch:      reference("cli-" + arch),
+		},
 	}
 }
 
@@ -212,34 +176,11 @@ func hardwareE2ENodeSourceKindOf(t *testing.T, substitutions, arch string) strin
 	return ""
 }
 
-// hardwareE2EReplacedTo is the reference or location the substitution record gives a slot.
-func hardwareE2EReplacedTo(t *testing.T, substitutions, slot string) string {
-	t.Helper()
-	for _, entry := range hardwareE2EReadMap(t, substitutions)["replaced"].([]any) {
-		if replacement := entry.(map[string]any); replacement["slot"] == slot {
-			return replacement["to"].(string)
-		}
-	}
-	t.Fatalf("the substitution record has no replacement for %s", slot)
-	return ""
-}
-
-// hardwareE2EStagedBuilt is what hardware-e2e-build-subject.sh records for a leg: everything built from
-// the subject commit, and nothing NVKR-built.
-func hardwareE2EStagedBuilt(arch string) map[string]any {
-	staged := hardwareE2EStaged(arch)
-	staged["source"] = "build-subject"
-	staged["builtFromCommit"] = hardwareE2ECommit
-	staged["controllerVersionCheck"] = "not-determined"
-	staged["notNvkrBuilt"] = []any{"capi-provisioned", "cli", "controller", "deploy-path", "imager-efi", "node-image", "site-profiles"}
-	return staged
-}
-
-// hardwareE2ENodeImageBytes is the size every synthetic node image check reports.
-const hardwareE2ENodeImageBytes = 538 * 1000 * 1000
-
 // hardwareE2ENodeImageRule is the summary rule that holds each node image's check record.
 const hardwareE2ENodeImageRule = "each node image must record how it was checked, whether this run observed that, and what the check saw"
+
+// hardwareE2ENodeImageURLRule is the summary rule that holds each node image's location and digest.
+const hardwareE2ENodeImageURLRule = "nodeImages must be nonempty https locations with a sha256"
 
 // hardwareE2ECoverageGroupsRule is the summary rule that holds each leg's per-group coverage counts.
 const hardwareE2ECoverageGroupsRule = "every leg coverage must count its groups, the groups must add up to the totals"
@@ -248,8 +189,11 @@ const hardwareE2ECoverageGroupsRule = "every leg coverage must count its groups,
 // source of its node image.
 const hardwareE2ENodeBuiltRule = "a node image whose source is not an NVKR release must be named as not NVKR-built"
 
+// hardwareE2EStagedRule is the summary rule that holds what each leg staged.
+const hardwareE2EStagedRule = "every leg must record what it staged, by digest, and what is not NVKR-built"
+
 // hardwareE2ENodeImageCheck is what the check-node-image subcommand of internal/hwe2e writes for a node image, built
-// from the same synthetic outputs manifest the substitution script was given.
+// from the same synthetic outputs manifest the intake script was given.
 func hardwareE2ENodeImageCheck(manifest map[string]any, slot string) map[string]any {
 	image := hardwareE2ESlots(manifest)[slot].(map[string]any)
 	if verification := image["verification"].(map[string]any); verification["method"] == "s3-readback" {
@@ -280,18 +224,16 @@ func hardwareE2ENodeImageCheck(manifest map[string]any, slot string) map[string]
 	}
 }
 
-type hardwareE2ESummaryStream struct{ name, arch string }
+type hardwareE2ESummaryLeg struct{ target, arch string }
 
-// hardwareE2ESummaryInputs is a scratch directory holding everything `write` consumes: the
-// substituted plan and its record (from the real substitution script), the matrix, and one
-// stamped, covered and staged directory per stream.
+// hardwareE2ESummaryInputs is a scratch directory holding everything `write` consumes: the plan and the
+// record the real intake script wrote for it, the matrix, and one stamped, covered and staged directory
+// per target.
 type hardwareE2ESummaryInputs struct {
 	scratch       string
 	stage         string
-	source        string
 	harnessCommit string
-	combination   string
-	streams       []hardwareE2ESummaryStream
+	legs          []hardwareE2ESummaryLeg
 }
 
 func (in hardwareE2ESummaryInputs) path(parts ...string) string {
@@ -307,7 +249,6 @@ func (in hardwareE2ESummaryInputs) nodeCheck(slot string) string {
 func (in hardwareE2ESummaryInputs) writeArgs(out string) []string {
 	args := []string{
 		"write", out,
-		"--artifact-source", in.source,
 		"--stage", in.stage,
 		"--harness-commit", in.harnessCommit,
 		"--orchestrator-commit", hardwareE2EOrchestratorCommit,
@@ -316,13 +257,11 @@ func (in hardwareE2ESummaryInputs) writeArgs(out string) []string {
 		"--substitutions", in.path("sub", "substitutions.json"),
 		"--matrix", in.path("matrix.json"),
 	}
-	if in.source == "nvkr-outputs" {
-		for _, slot := range hardwareE2ENodeImageSlots {
-			args = append(args, "--node-image-check", in.nodeCheck(slot))
-		}
+	for _, slot := range hardwareE2ENodeImageSlots {
+		args = append(args, "--node-image-check", in.nodeCheck(slot))
 	}
-	for _, stream := range in.streams {
-		args = append(args, "--leg", in.leg(stream.arch))
+	for _, leg := range in.legs {
+		args = append(args, "--leg", in.leg(leg.arch))
 	}
 	return args
 }
@@ -333,145 +272,71 @@ func hardwareE2EBuildSummaryInputs(t *testing.T, stage, armStart string) hardwar
 }
 
 // hardwareE2EBuildSummaryInputsFrom builds the inputs from the given outputs manifest, running the
-// real substitution script with any extra leading flags.
-func hardwareE2EBuildSummaryInputsFrom(t *testing.T, stage, armStart string, manifest map[string]any, substituteFlags ...string) hardwareE2ESummaryInputs {
+// real intake script with any extra leading flags.
+func hardwareE2EBuildSummaryInputsFrom(t *testing.T, stage, armStart string, manifest map[string]any, intakeFlags ...string) hardwareE2ESummaryInputs {
 	t.Helper()
-	root := hardwareE2ERoot(t)
-	in := hardwareE2ESummaryInputs{scratch: t.TempDir(), stage: stage, source: "nvkr-outputs", harnessCommit: hardwareE2ECommit}
+	in := hardwareE2ESummaryInputs{scratch: t.TempDir(), stage: stage, harnessCommit: hardwareE2ECommit}
+	plan := hardwareE2EWriteJSON(t, in.scratch, "validation-plan.json", hardwareE2EValidationPlan())
 	outputs := hardwareE2EWriteJSON(t, in.scratch, "outputs.json", manifest)
 	for _, slot := range hardwareE2ENodeImageSlots {
 		hardwareE2EWriteJSON(t, in.scratch, "check-"+slot+".json", hardwareE2ENodeImageCheck(manifest, slot))
 	}
-	substituted := hardwareE2ESubstitute(t, append(slices.Clone(substituteFlags),
-		filepath.Join(root, hardwareE2EPlanFile), outputs, in.path("sub"))...)
-	if substituted.exit != 0 {
-		t.Fatalf("substitute plan: exit %d\n%s", substituted.exit, substituted.output)
-	}
-	return hardwareE2EFinishSummaryInputs(t, in, armStart)
-}
-
-// hardwareE2EBuildSubjectSummaryInputs builds the inputs for a run whose artifacts were built from the
-// subject commit: the plan is kept as generated, there are no node image checks, and each leg
-// staged what hardware-e2e-build-subject.sh records.
-func hardwareE2EBuildSubjectSummaryInputs(t *testing.T, stage, armStart string) hardwareE2ESummaryInputs {
-	t.Helper()
-	root := hardwareE2ERoot(t)
-	return hardwareE2EBuildSubjectSummaryInputsFrom(t, stage, armStart,
-		filepath.Join(root, hardwareE2EPlanFile), hardwareE2ECommit)
-}
-
-// hardwareE2EBuildSubjectSummaryInputsFrom takes the plan and the harness commit the legs were built
-// at, which is also the plan's commit, for a test that needs a subject commit it can check out.
-func hardwareE2EBuildSubjectSummaryInputsFrom(t *testing.T, stage, armStart, planFile, harnessCommit string) hardwareE2ESummaryInputs {
-	t.Helper()
-	in := hardwareE2ESummaryInputs{scratch: t.TempDir(), stage: stage, source: "build-subject", harnessCommit: harnessCommit}
-	substituted := hardwareE2ESubstituteFor(t, harnessCommit, hardwareE2EVersion, hardwareE2EScope, "--build-subject", planFile, in.path("sub"))
-	if substituted.exit != 0 {
-		t.Fatalf("keep plan: exit %d\n%s", substituted.exit, substituted.output)
+	result := hardwareE2EIntake(t, append(slices.Clone(intakeFlags), plan, outputs, in.path("sub"))...)
+	if result.exit != 0 {
+		t.Fatalf("plan intake: exit %d\n%s", result.exit, result.output)
 	}
 	return hardwareE2EFinishSummaryInputs(t, in, armStart)
 }
 
 // hardwareE2EFinishSummaryInputs reads the plan in in.path("sub") and writes the matrix and one
-// stamped, covered and staged directory per stream, staged as the artifact source says.
+// stamped, covered and staged directory per target.
 func hardwareE2EFinishSummaryInputs(t *testing.T, in hardwareE2ESummaryInputs, armStart string) hardwareE2ESummaryInputs {
 	t.Helper()
-	stage := in.stage
-	var plan struct {
-		Combinations []struct {
-			ID      string `json:"id"`
-			Streams []struct {
-				Name string `json:"name"`
-			} `json:"streams"`
-		} `json:"combinations"`
-	}
-	data, err := os.ReadFile(in.path("sub", "plan.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(data, &plan); err != nil {
-		t.Fatal(err)
-	}
-	if len(plan.Combinations) != 1 {
-		t.Fatalf("the plan has %d combinations, want 1", len(plan.Combinations))
-	}
-	in.combination = plan.Combinations[0].ID
-	var amd, arm []hardwareE2ESummaryStream
-	for _, stream := range plan.Combinations[0].Streams {
-		switch {
-		case strings.Contains(stream.Name, "-amd64-"):
-			amd = append(amd, hardwareE2ESummaryStream{stream.Name, "amd64"})
-		case strings.Contains(stream.Name, "-arm64-"):
-			arm = append(arm, hardwareE2ESummaryStream{stream.Name, "arm64"})
+	plan := hardwareE2EReadMap(t, in.path("sub", "plan.json"))
+	var amd, arm []hardwareE2ESummaryLeg
+	for _, entry := range hardwareE2ETargets(plan) {
+		target := entry.(map[string]any)
+		switch arch := target["inputs"].(map[string]any)["capabilities"].(map[string]any)["arch"]; arch {
+		case "amd64":
+			amd = append(amd, hardwareE2ESummaryLeg{target["id"].(string), "amd64"})
+		case "arm64":
+			arm = append(arm, hardwareE2ESummaryLeg{target["id"].(string), "arm64"})
 		default:
-			t.Fatalf("stream %q names no architecture", stream.Name)
+			t.Fatalf("target %v names architecture %v", target["id"], arch)
 		}
 	}
-	in.streams = append(amd, arm...)
+	in.legs = append(amd, arm...)
 
 	var matrix []map[string]any
-	for _, stream := range in.streams {
-		matrix = append(matrix, hardwareE2EStream(in.combination, stream.name, stream.arch, hardwareE2EHarnessProvider))
-		directory := in.leg(stream.arch)
+	for index, leg := range in.legs {
+		target := hardwareE2ETargets(plan)[index].(map[string]any)
+		stream := hardwareE2EStream(target["source"].(map[string]any)["combination"].(string),
+			target["inputs"].(map[string]any)["testEnv"].(string), leg.arch, hardwareE2EHarnessProvider)
+		stream["target"] = leg.target
+		matrix = append(matrix, stream)
+
+		directory := in.leg(leg.arch)
 		if err := os.Mkdir(directory, 0o700); err != nil {
 			t.Fatal(err)
 		}
 		start := hardwareE2EAmdStart
-		if stream.arch == "arm64" {
+		if leg.arch == "arm64" {
 			start = armStart
 		}
 		stamped := hardwareE2ERunEnv(t, []string{"HARDWARE_E2E_NOW=" + start}, hardwareE2ESummaryTool,
-			"leg", directory, stream.name, in.combination, stream.arch)
+			"leg", directory, leg.target, leg.arch)
 		if stamped.exit != 0 {
-			t.Fatalf("stamp %s: exit %d\n%s", stream.name, stamped.exit, stamped.output)
+			t.Fatalf("stamp %s: exit %d\n%s", leg.target, stamped.exit, stamped.output)
 		}
-		hardwareE2EWriteJSON(t, directory, "coverage.json", hardwareE2ECoverage(stage))
-		staged := hardwareE2EStaged(stream.arch)
-		if in.source == "build-subject" {
-			staged = hardwareE2EStagedBuilt(stream.arch)
-		} else if hardwareE2ENodeSourceKindOf(t, in.path("sub", "substitutions.json"), stream.arch) == "nvkr-release" {
-			// Only an NVKR release is claimed as NVKR-built.
-			staged["notNvkrBuilt"] = []any{"deploy-path", "imager-efi", "site-profiles"}
-		}
-		if in.source == "nvkr-outputs" {
-			substitutions := in.path("sub", "substitutions.json")
-			staged["pulledByDigest"] = map[string]any{
-				"controller":         hardwareE2EReplacedTo(t, substitutions, "controller"),
-				"capi-provisioned":   hardwareE2EReplacedTo(t, substitutions, "capi-provisioned"),
-				"cli-" + stream.arch: hardwareE2EReplacedTo(t, substitutions, "cli-"+stream.arch),
-			}
-		}
-		hardwareE2EWriteJSON(t, directory, "staged.json", staged)
+		hardwareE2EWriteJSON(t, directory, "coverage.json", hardwareE2ECoverage(in.stage))
+		nvkrNode := hardwareE2ENodeSourceKindOf(t, in.path("sub", "substitutions.json"), leg.arch) == "nvkr-release"
+		hardwareE2EWriteJSON(t, directory, "staged.json", hardwareE2EStaged(plan, index, leg.arch, nvkrNode))
 	}
-	hardwareE2EMatrixFile(t, in.scratch, matrix...)
+	hardwareE2EWriteJSON(t, in.scratch, "matrix.json", map[string]any{"include": matrix})
 	return in
 }
 
-func hardwareE2ESetFlag(args []string, flag, value string) []string {
-	args = slices.Clone(args)
-	for i := 0; i+1 < len(args); i++ {
-		if args[i] == flag {
-			args[i+1] = value
-			return args
-		}
-	}
-	return append(args, flag, value)
-}
-
-// hardwareE2EDropFlag removes a flag and its value; an empty value removes every occurrence.
-func hardwareE2EDropFlag(args []string, flag, value string) []string {
-	var kept []string
-	for i := 0; i < len(args); i++ {
-		if args[i] == flag && i+1 < len(args) && (value == "" || args[i+1] == value) {
-			i++
-			continue
-		}
-		kept = append(kept, args[i])
-	}
-	return kept
-}
-
-func hardwareE2ERequireSummaryWritten(t *testing.T, in hardwareE2ESummaryInputs, args []string) string {
+func hardwareE2ERequireSummaryWritten(t *testing.T, args []string) string {
 	t.Helper()
 	result := hardwareE2ERun(t, hardwareE2ESummaryTool, args...)
 	if result.exit != 0 {
@@ -481,7 +346,6 @@ func hardwareE2ERequireSummaryWritten(t *testing.T, in hardwareE2ESummaryInputs,
 }
 
 func TestHardwareE2ESummaryRecordsAFullRunAndDescribesItself(t *testing.T) {
-	root := hardwareE2ERoot(t)
 	in := hardwareE2EBuildSummaryInputs(t, "full", hardwareE2EArmStart)
 	out := in.path("summary.json")
 
@@ -494,17 +358,11 @@ func TestHardwareE2ESummaryRecordsAFullRunAndDescribesItself(t *testing.T) {
 	}
 
 	summary := hardwareE2EReadSummary(t, out)
-	plan := hardwareE2EReadPlan(t, filepath.Join(root, hardwareE2EPlanFile))
-	substituted, err := os.ReadFile(in.path("sub", "plan.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	generated, err := os.ReadFile(filepath.Join(root, hardwareE2EPlanFile))
-	if err != nil {
-		t.Fatal(err)
-	}
+	plan := hardwareE2EReadMap(t, in.path("sub", "plan.json"))
+	planBytes := []byte(hardwareE2EReadFile(t, in.path("sub", "plan.json")))
 	slots := hardwareE2ESlots(hardwareE2EOutputs())
 	image := func(slot string) map[string]any { return slots[slot].(map[string]any) }
+	controller := func(index int) string { return hardwareE2EComponent(plan, index, "controller")["reference"].(string) }
 
 	checks := []struct {
 		name      string
@@ -516,14 +374,14 @@ func TestHardwareE2ESummaryRecordsAFullRunAndDescribesItself(t *testing.T) {
 		{"complete", summary.Complete, true},
 		{"nodeUser", summary.NodeUser, "node-admin"},
 		{"harness commit", summary.Harness.Commit, hardwareE2ECommit},
-		{"subject commit", summary.Subject.Commit, plan.Commit},
-		{"subject version", summary.Subject.Version, plan.Version},
+		{"subject commit", summary.Subject.Commit, hardwareE2ECommit},
+		{"subject version", summary.Subject.Version, hardwareE2EVersion},
 		{"orchestrator commit", summary.Orchestrator.Commit, hardwareE2EOrchestratorCommit},
 		{"orchestrator run", summary.Orchestrator.RunID, hardwareE2EOrchestratorRun},
 		{"producer run", summary.Producer.RunID, "1234567890"},
-		{"substituted plan digest", summary.Plan.SHA256, hardwareE2ESHA256(substituted)},
-		{"generated plan digest", summary.Plan.GeneratedSHA256, hardwareE2ESHA256(generated)},
-		{"planned streams", summary.PlannedStreams, 2},
+		{"release reference", summary.Release.Reference, hardwareE2EReleaseRoot()},
+		{"plan digest", summary.Plan.SHA256, hardwareE2ESHA256(planBytes)},
+		{"planned targets", summary.PlannedTargets, 2},
 		{"arm started after amd", summary.ArmStartedAfterAmd, true},
 		{"node images", len(summary.NodeImages), 2},
 		{"first node image slot", summary.NodeImages[0].Slot, "os-image-amd64"},
@@ -531,8 +389,8 @@ func TestHardwareE2ESummaryRecordsAFullRunAndDescribesItself(t *testing.T) {
 		{"first node image digest", summary.NodeImages[0].SHA256, image("os-image-amd64")["sha256"]},
 		{"second node image url", summary.NodeImages[1].URL, image("os-image-arm64")["url"]},
 		{"node image version skew", summary.NodeImageVersionSkew, false},
-		{"first node image source kind", summary.NodeImages[0].Source.Kind, "ci-run"},
-		{"first node image source reference", summary.NodeImages[0].Source.Reference, "https://ci.example.test/runs/9001"},
+		{"first node image source kind", summary.NodeImages[0].Source.Kind, "nvkr-release"},
+		{"first node image source reference", summary.NodeImages[0].Source.Reference, "oci://" + hardwareE2EReleaseRoot()},
 		{"first node image source version", summary.NodeImages[0].Source.Version, hardwareE2EVersion},
 		{"second node image source version", summary.NodeImages[1].Source.Version, hardwareE2EVersion},
 		{"first node image bytes seen", summary.NodeImages[0].Checked.Bytes, int64(hardwareE2ENodeImageBytes)},
@@ -541,9 +399,13 @@ func TestHardwareE2ESummaryRecordsAFullRunAndDescribesItself(t *testing.T) {
 		{"first node image range support", summary.NodeImages[0].Checked.RangeSupported, false},
 		{"legs", len(summary.Legs), 2},
 		{"first leg arch", summary.Legs[0].Arch, "amd64"},
+		{"first leg target", summary.Legs[0].Target, hardwareE2ETargetID("amd64")},
 		{"first leg start", summary.Legs[0].StartedAt, hardwareE2EAmdStart},
+		{"first leg controller", summary.Legs[0].Staged.PulledByDigest["controller"], controller(0)},
 		{"second leg arch", summary.Legs[1].Arch, "arm64"},
+		{"second leg target", summary.Legs[1].Target, hardwareE2ETargetID("arm64")},
 		{"second leg start", summary.Legs[1].StartedAt, hardwareE2EArmStart},
+		{"second leg controller", summary.Legs[1].Staged.PulledByDigest["controller"], controller(1)},
 	}
 	for _, check := range checks {
 		if check.got != check.want {
@@ -562,9 +424,32 @@ func TestHardwareE2ESummaryRecordsAFullRunAndDescribesItself(t *testing.T) {
 		t.Errorf("assert of a written summary: exit %d\n%s", asserted.exit, asserted.output)
 	}
 
-	defaulted := hardwareE2ERequireSummaryWritten(t, in, in.writeArgs(in.path("default-user.json")))
+	defaulted := hardwareE2ERequireSummaryWritten(t, in.writeArgs(in.path("default-user.json")))
 	if got := hardwareE2EReadSummary(t, defaulted).NodeUser; got != "" {
 		t.Errorf("nodeUser without --node-user = %q, want the harness default (empty)", got)
+	}
+}
+
+// The staging script's own records must satisfy the summary contract: the summary tests above build
+// their staged records by hand, so this is the one place the two scripts meet.
+func TestHardwareE2ESummaryAcceptsTheStagedRecordsTheStageScriptWrites(t *testing.T) {
+	in := hardwareE2EBuildSummaryInputs(t, "full", hardwareE2EArmStart)
+	for _, arch := range []string{"amd64", "arm64"} {
+		r := hardwareE2ENewStageRun(t, arch)
+		if planned, staged := hardwareE2EReadFile(t, in.path("sub", "plan.json")), hardwareE2EReadFile(t, r.plan); planned != staged {
+			t.Fatal("the stage fixtures and the summary fixtures must read the same plan")
+		}
+		if result := r.run(); result.exit != 0 {
+			t.Fatalf("stage %s: exit %d\n%s", arch, result.exit, result.output)
+		}
+		contents := hardwareE2EReadFile(t, r.staged)
+		if err := os.WriteFile(filepath.Join(in.leg(arch), "staged.json"), []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := hardwareE2ERequireSummaryWritten(t, in.writeArgs(in.path("summary.json")))
+	if asserted := hardwareE2ERun(t, hardwareE2ESummaryTool, "assert", out); asserted.exit != 0 {
+		t.Errorf("assert: exit %d\n%s", asserted.exit, asserted.output)
 	}
 }
 
@@ -575,17 +460,17 @@ func TestHardwareE2ESummaryLegStampsItsStartAndRefusesToRestamp(t *testing.T) {
 		return hardwareE2ERunEnv(t, env, hardwareE2ESummaryTool, append([]string{"leg"}, args...)...)
 	}
 	fixed := []string{"HARDWARE_E2E_NOW=" + hardwareE2EAmdStart}
+	target := hardwareE2ETargetID("amd64")
 
-	if result := run(fixed, directory, hardwareE2EPlanStream, "combination-1", "amd64"); result.exit != 0 {
+	if result := run(fixed, directory, target, "amd64"); result.exit != 0 {
 		t.Fatalf("exit %d, want 0:\n%s", result.exit, result.output)
 	}
 	got := hardwareE2EReadMap(t, filepath.Join(directory, "leg.json"))
 	want := map[string]any{
-		"schema":      "nvkr.dev/hardware-e2e-leg/v1",
-		"stream":      hardwareE2EPlanStream,
-		"combination": "combination-1",
-		"arch":        "amd64",
-		"startedAt":   hardwareE2EAmdStart,
+		"schema":    "nvkr.dev/hardware-e2e-leg/v1",
+		"target":    target,
+		"arch":      "amd64",
+		"startedAt": hardwareE2EAmdStart,
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("leg.json = %v, want %v", got, want)
@@ -594,7 +479,7 @@ func TestHardwareE2ESummaryLegStampsItsStartAndRefusesToRestamp(t *testing.T) {
 		t.Errorf("leg.json mode = %v (%v), want 0600", info, err)
 	}
 
-	again := run([]string{"HARDWARE_E2E_NOW=2026-11-18T13:00:00Z"}, directory, hardwareE2EPlanStream, "combination-1", "amd64")
+	again := run([]string{"HARDWARE_E2E_NOW=2026-11-18T13:00:00Z"}, directory, target, "amd64")
 	hardwareE2EExpectFailure(t, again, 47, "NVKR-E-IMMUTABLE-VIOLATION", "")
 	if after := hardwareE2EReadMap(t, filepath.Join(directory, "leg.json")); after["startedAt"] != hardwareE2EAmdStart {
 		t.Errorf("a refused restamp changed the start to %v", after["startedAt"])
@@ -603,7 +488,7 @@ func TestHardwareE2ESummaryLegStampsItsStartAndRefusesToRestamp(t *testing.T) {
 	t.Run("stamps the real clock when none is injected", func(t *testing.T) {
 		directory := t.TempDir()
 		before := time.Now().UTC().Truncate(time.Second)
-		result := run([]string{"HARDWARE_E2E_NOW="}, directory, "s", "c", "arm64")
+		result := run([]string{"HARDWARE_E2E_NOW="}, directory, "e2e/s", "arm64")
 		after := time.Now().UTC()
 		if result.exit != 0 {
 			t.Fatalf("exit %d:\n%s", result.exit, result.output)
@@ -625,15 +510,16 @@ func TestHardwareE2ESummaryLegStampsItsStartAndRefusesToRestamp(t *testing.T) {
 		code  string
 		clean bool
 	}{
-		{"missing directory", fixed, func(string) []string { return []string{"/nonexistent/leg", "s", "c", "amd64"} }, 2, "NVKR-E-USAGE", false},
-		{"too few arguments", fixed, func(d string) []string { return []string{d, "s", "c"} }, 2, "NVKR-E-USAGE", true},
-		{"too many arguments", fixed, func(d string) []string { return []string{d, "s", "c", "amd64", "extra"} }, 2, "NVKR-E-USAGE", true},
-		{"unsupported architecture", fixed, func(d string) []string { return []string{d, "s", "c", "ppc64le"} }, 13, "NVKR-E-UNSUPPORTED", true},
-		{"stream with a path separator", fixed, func(d string) []string { return []string{d, "../s", "c", "amd64"} }, 13, "NVKR-E-UNSUPPORTED", true},
-		{"stream with a space", fixed, func(d string) []string { return []string{d, "a b", "c", "amd64"} }, 13, "NVKR-E-UNSUPPORTED", true},
-		{"combination with a space", fixed, func(d string) []string { return []string{d, "s", "a b", "amd64"} }, 13, "NVKR-E-UNSUPPORTED", true},
-		{"clock that is not a time", []string{"HARDWARE_E2E_NOW=yesterday"}, func(d string) []string { return []string{d, "s", "c", "amd64"} }, 2, "NVKR-E-USAGE", true},
-		{"clock that is not UTC", []string{"HARDWARE_E2E_NOW=2026-11-18T10:00:00+01:00"}, func(d string) []string { return []string{d, "s", "c", "amd64"} }, 2, "NVKR-E-USAGE", true},
+		{"missing directory", fixed, func(string) []string { return []string{"/nonexistent/leg", "e2e/s", "amd64"} }, 2, "NVKR-E-USAGE", false},
+		{"too few arguments", fixed, func(d string) []string { return []string{d, "e2e/s"} }, 2, "NVKR-E-USAGE", true},
+		{"too many arguments", fixed, func(d string) []string { return []string{d, "e2e/s", "amd64", "extra"} }, 2, "NVKR-E-USAGE", true},
+		{"unsupported architecture", fixed, func(d string) []string { return []string{d, "e2e/s", "ppc64le"} }, 13, "NVKR-E-UNSUPPORTED", true},
+		{"target that is not a plan target id", fixed, func(d string) []string { return []string{d, "s", "amd64"} }, 13, "NVKR-E-UNSUPPORTED", true},
+		{"target with a path separator", fixed, func(d string) []string { return []string{d, "e2e/../s", "amd64"} }, 13, "NVKR-E-UNSUPPORTED", true},
+		{"target with a space", fixed, func(d string) []string { return []string{d, "e2e/a b", "amd64"} }, 13, "NVKR-E-UNSUPPORTED", true},
+		{"empty target name", fixed, func(d string) []string { return []string{d, "e2e/", "amd64"} }, 13, "NVKR-E-UNSUPPORTED", true},
+		{"clock that is not a time", []string{"HARDWARE_E2E_NOW=yesterday"}, func(d string) []string { return []string{d, "e2e/s", "amd64"} }, 2, "NVKR-E-USAGE", true},
+		{"clock that is not UTC", []string{"HARDWARE_E2E_NOW=2026-11-18T10:00:00+01:00"}, func(d string) []string { return []string{d, "e2e/s", "amd64"} }, 2, "NVKR-E-USAGE", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -651,7 +537,7 @@ func TestHardwareE2ESummaryLegStampsItsStartAndRefusesToRestamp(t *testing.T) {
 		if err := os.Symlink(target, link); err != nil {
 			t.Fatal(err)
 		}
-		hardwareE2EExpectFailure(t, run(fixed, link, "s", "c", "amd64"), 2, "NVKR-E-USAGE", "")
+		hardwareE2EExpectFailure(t, run(fixed, link, "e2e/s", "amd64"), 2, "NVKR-E-USAGE", "")
 		if _, err := os.Lstat(filepath.Join(target, "leg.json")); err == nil {
 			t.Error("a stamp followed a symlink out of the leg directory")
 		}
@@ -716,27 +602,6 @@ func hardwareE2EReplacedSource(slot, field string, value any) func(map[string]an
 	}
 }
 
-// hardwareE2EPlanNodeURL sets the location a plan names for a node image slot, wherever the plan lists it.
-func hardwareE2EPlanNodeURL(slot string, url any) func(map[string]any) {
-	return func(plan map[string]any) {
-		visit := func(list any) {
-			for _, entry := range list.([]any) {
-				if e := entry.(map[string]any); e["name"] == slot {
-					e["url"] = url
-				}
-			}
-		}
-		for _, combination := range plan["combinations"].([]any) {
-			c := combination.(map[string]any)
-			visit(c["components"])
-			visit(c["dependencies"])
-			for _, stream := range c["streams"].([]any) {
-				visit(stream.(map[string]any)["dependencies"])
-			}
-		}
-	}
-}
-
 // hardwareE2ECoverageEdit edits one leg's coverage record and leaves the arguments alone.
 func hardwareE2ECoverageEdit(arch string, edit func(map[string]any)) hardwareE2EMutation {
 	return func(t *testing.T, in hardwareE2ESummaryInputs, args []string) []string {
@@ -755,22 +620,6 @@ func hardwareE2EStagedEdit(arch string, edit func(map[string]any)) hardwareE2EMu
 	}
 }
 
-// hardwareE2EPlanNodeURLOf is the location a plan names for a node image slot.
-func hardwareE2EPlanNodeURLOf(t *testing.T, plan map[string]any, slot string) string {
-	t.Helper()
-	for _, combination := range plan["combinations"].([]any) {
-		for _, stream := range combination.(map[string]any)["streams"].([]any) {
-			for _, entry := range stream.(map[string]any)["dependencies"].([]any) {
-				if e := entry.(map[string]any); e["name"] == slot {
-					return e["url"].(string)
-				}
-			}
-		}
-	}
-	t.Fatalf("the plan names no location for %s", slot)
-	return ""
-}
-
 // hardwareE2ENodeCheckEdit edits one node image's check record and leaves the arguments alone.
 func hardwareE2ENodeCheckEdit(slot string, edit func(map[string]any)) hardwareE2EMutation {
 	return func(t *testing.T, in hardwareE2ESummaryInputs, args []string) []string {
@@ -786,10 +635,6 @@ func hardwareE2ENodeImageBoth(slot, replacedField, checkField string, value any)
 	return func(t *testing.T, in hardwareE2ESummaryInputs, args []string) []string {
 		t.Helper()
 		hardwareE2EEditJSON(t, in.path("sub", "substitutions.json"), hardwareE2EReplaced(slot, replacedField, value))
-		if replacedField == "to" {
-			// The plan names the same location, so only the summary contract can refuse it.
-			hardwareE2EEditJSON(t, in.path("sub", "plan.json"), hardwareE2EPlanNodeURL(slot, value))
-		}
 		hardwareE2EEditJSON(t, in.nodeCheck(slot), func(check map[string]any) {
 			if value == nil {
 				delete(check, checkField)
@@ -801,8 +646,24 @@ func hardwareE2ENodeImageBoth(slot, replacedField, checkField string, value any)
 	}
 }
 
+// hardwareE2EReplacePlan writes new bytes over the plan and rewrites the record's digest of it, so the
+// edit reaches the script's own checks and not only the check that the plan is the one the record names.
+func hardwareE2EReplacePlan(contents string) hardwareE2EMutation {
+	return func(t *testing.T, in hardwareE2ESummaryInputs, args []string) []string {
+		t.Helper()
+		if err := os.WriteFile(in.path("sub", "plan.json"), []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		hardwareE2EEditJSON(t, in.path("sub", "substitutions.json"), func(record map[string]any) {
+			record["plan"].(map[string]any)["sha256"] = hardwareE2ESHA256([]byte(contents))
+		})
+		return args
+	}
+}
+
 func TestHardwareE2ESummaryWriteRefusesWhatItCannotSupport(t *testing.T) {
 	const verify = "NVKR-E-VERIFY-FAILED"
+	other := "ghcr.io/example/other-run/"
 	cases := []struct {
 		name     string
 		stage    string
@@ -819,6 +680,16 @@ func TestHardwareE2ESummaryWriteRefusesWhatItCannotSupport(t *testing.T) {
 			mutate: hardwareE2EArgs(func(_ hardwareE2ESummaryInputs, a []string) []string { return hardwareE2EDropFlag(a, "--stage", "") })},
 		{name: "no matrix", exit: 2, code: "NVKR-E-USAGE",
 			mutate: hardwareE2EArgs(func(_ hardwareE2ESummaryInputs, a []string) []string { return hardwareE2EDropFlag(a, "--matrix", "") })},
+		{name: "no substitution record", exit: 2, code: "NVKR-E-USAGE",
+			mutate: hardwareE2EArgs(func(_ hardwareE2ESummaryInputs, a []string) []string {
+				return hardwareE2EDropFlag(a, "--substitutions", "")
+			})},
+		{name: "no plan", exit: 2, code: "NVKR-E-USAGE",
+			mutate: hardwareE2EArgs(func(_ hardwareE2ESummaryInputs, a []string) []string { return hardwareE2EDropFlag(a, "--plan", "") })},
+		{name: "an artifact source flag the contract no longer has", exit: 2, code: "NVKR-E-USAGE", message: "unknown argument",
+			mutate: hardwareE2EArgs(func(_ hardwareE2ESummaryInputs, a []string) []string {
+				return append(slices.Clone(a), "--artifact-source", "nvkr-outputs")
+			})},
 		{name: "flag without a value", exit: 2, code: "NVKR-E-USAGE", message: "needs a value",
 			mutate: hardwareE2EArgs(func(_ hardwareE2ESummaryInputs, a []string) []string { return append(a[:2:2], "--stage") })},
 		{name: "unknown flag", exit: 2, code: "NVKR-E-USAGE", message: "unknown argument",
@@ -857,9 +728,23 @@ func TestHardwareE2ESummaryWriteRefusesWhatItCannotSupport(t *testing.T) {
 		// Inputs the script does not understand.
 		{name: "substitution record with another schema", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "unsupported schema",
 			mutate: hardwareE2EEdit(func(m map[string]any) { m["schema"] = "nvkr.dev/hardware-e2e-substitutions/v2" }, "sub", "substitutions.json")},
-		{name: "matrix naming no streams", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "names no streams",
+		{name: "matrix naming no targets", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "names no targets",
 			mutate: hardwareE2EEdit(func(m map[string]any) { m["include"] = []any{} }, "matrix.json")},
-		{name: "plan that is not JSON", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "the plan could not be read for its streams",
+		{name: "plan that is not JSON, though the record digests it", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "the plan could not be read for its targets",
+			mutate: hardwareE2EReplacePlan("not json\n")},
+		{name: "coverage with another schema", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "unsupported schema",
+			mutate: hardwareE2ECoverageEdit("amd64", func(m map[string]any) { m["schema"] = "nvkr.dev/hardware-e2e-coverage/v2" })},
+		{name: "staged files for another architecture", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "mixes architectures",
+			mutate: hardwareE2EStagedEdit("amd64", func(m map[string]any) { m["arch"] = "arm64" })},
+		{name: "staged files for another target", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "staged for another target",
+			mutate: hardwareE2EStagedEdit("amd64", func(m map[string]any) { m["target"] = hardwareE2ETargetID("arm64") })},
+		{name: "evidence for a target that was not dispatched", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "were not dispatched",
+			mutate: hardwareE2EEdit(func(m map[string]any) { m["include"] = m["include"].([]any)[:1] }, "matrix.json")},
+
+		// The plan is the one the record digests.
+		{name: "a plan edited after intake", exit: 22, code: verify, message: "not the one the substitution record digests",
+			mutate: hardwareE2EEdit(func(m map[string]any) { m["qualificationAuthority"] = "qualified" }, "sub", "plan.json")},
+		{name: "a plan that is not JSON and not what the record digests", exit: 22, code: verify, message: "not the one the substitution record digests",
 			mutate: func(t *testing.T, in hardwareE2ESummaryInputs, a []string) []string {
 				t.Helper()
 				if err := os.WriteFile(in.path("sub", "plan.json"), []byte("not json\n"), 0o600); err != nil {
@@ -867,20 +752,8 @@ func TestHardwareE2ESummaryWriteRefusesWhatItCannotSupport(t *testing.T) {
 				}
 				return a
 			}},
-		{name: "coverage with another schema", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "unsupported schema",
-			mutate: func(t *testing.T, in hardwareE2ESummaryInputs, a []string) []string {
-				t.Helper()
-				hardwareE2EEditJSON(t, filepath.Join(in.leg("amd64"), "coverage.json"), func(m map[string]any) { m["schema"] = "nvkr.dev/hardware-e2e-coverage/v2" })
-				return a
-			}},
-		{name: "staged files for another architecture", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "mixes architectures",
-			mutate: func(t *testing.T, in hardwareE2ESummaryInputs, a []string) []string {
-				t.Helper()
-				hardwareE2EEditJSON(t, filepath.Join(in.leg("amd64"), "staged.json"), func(m map[string]any) { m["arch"] = "arm64" })
-				return a
-			}},
-		{name: "evidence for a stream that was not dispatched", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "were not dispatched",
-			mutate: hardwareE2EEdit(func(m map[string]any) { m["include"] = m["include"].([]any)[:1] }, "matrix.json")},
+		{name: "a record that digests no plan", exit: 22, code: verify, message: "not the one the substitution record digests",
+			mutate: hardwareE2EEdit(func(m map[string]any) { delete(m["plan"].(map[string]any), "sha256") }, "sub", "substitutions.json")},
 
 		// A dispatched leg with no evidence.
 		{name: "dispatched leg without evidence", exit: 41, code: "NVKR-E-RELEASE-INCOMPLETE", message: "no evidence for dispatched legs",
@@ -891,15 +764,15 @@ func TestHardwareE2ESummaryWriteRefusesWhatItCannotSupport(t *testing.T) {
 			mutate: hardwareE2EArgs(func(in hardwareE2ESummaryInputs, a []string) []string {
 				return append(slices.Clone(a), "--leg", in.leg("amd64"))
 			})},
-		{name: "a dispatched stream on another architecture than the plan gives it", exit: 22, code: "NVKR-E-VERIFY-FAILED", message: "the matrix names streams the plan does not",
+		{name: "a dispatched target on another architecture than the plan gives it", exit: 22, code: verify, message: "the matrix names targets the plan does not",
 			mutate: hardwareE2EEdit(func(m map[string]any) { m["include"].([]any)[0].(map[string]any)["arch"] = "arm64" }, "matrix.json")},
-		{name: "a dispatched stream the plan does not name", exit: 22, code: "NVKR-E-VERIFY-FAILED", message: "/gb200-not-in-the-plan",
+		{name: "a dispatched target the plan does not name", exit: 22, code: verify, message: "e2e/not-in-the-plan",
 			mutate: hardwareE2EEdit(func(m map[string]any) {
-				m["include"].([]any)[1].(map[string]any)["stream"] = "gb200-not-in-the-plan"
+				m["include"].([]any)[1].(map[string]any)["target"] = "e2e/not-in-the-plan"
 			}, "matrix.json")},
-		{name: "a dispatched combination the plan does not name", exit: 22, code: "NVKR-E-VERIFY-FAILED", message: "the matrix names streams the plan does not",
+		{name: "a dispatched entry that names no target", exit: 22, code: verify, message: "the matrix names targets the plan does not: none",
 			mutate: hardwareE2EEdit(func(m map[string]any) {
-				m["include"].([]any)[0].(map[string]any)["combination"] = "some-other-combination"
+				delete(m["include"].([]any)[0].(map[string]any), "target")
 			}, "matrix.json")},
 
 		// The contract the summary must meet before it is written.
@@ -912,29 +785,13 @@ func TestHardwareE2ESummaryWriteRefusesWhatItCannotSupport(t *testing.T) {
 				return hardwareE2ESetFlag(a, "--stage", "provision")
 			})},
 		{name: "coverage claiming completeness before the full stage", stage: "provision", exit: 22, code: verify, message: "every leg coverage must match the summary stage",
-			mutate: func(t *testing.T, in hardwareE2ESummaryInputs, a []string) []string {
-				t.Helper()
-				hardwareE2EEditJSON(t, filepath.Join(in.leg("amd64"), "coverage.json"), func(m map[string]any) { m["complete"] = true })
-				return a
-			}},
+			mutate: hardwareE2ECoverageEdit("amd64", func(m map[string]any) { m["complete"] = true })},
 		{name: "full stage with incomplete coverage", exit: 22, code: verify, message: "every leg coverage must match the summary stage",
-			mutate: func(t *testing.T, in hardwareE2ESummaryInputs, a []string) []string {
-				t.Helper()
-				hardwareE2EEditJSON(t, filepath.Join(in.leg("amd64"), "coverage.json"), func(m map[string]any) { m["complete"] = false })
-				return a
-			}},
+			mutate: hardwareE2ECoverageEdit("amd64", func(m map[string]any) { m["complete"] = false })},
 		{name: "full stage where a selected spec did not pass", exit: 22, code: verify, message: "every leg coverage must match the summary stage",
-			mutate: func(t *testing.T, in hardwareE2ESummaryInputs, a []string) []string {
-				t.Helper()
-				hardwareE2EEditJSON(t, filepath.Join(in.leg("arm64"), "coverage.json"), func(m map[string]any) { m["passed"] = 79 })
-				return a
-			}},
+			mutate: hardwareE2ECoverageEdit("arm64", func(m map[string]any) { m["passed"] = 79 })},
 		{name: "coverage that selected nothing", exit: 22, code: verify, message: "every leg coverage must match the summary stage",
-			mutate: func(t *testing.T, in hardwareE2ESummaryInputs, a []string) []string {
-				t.Helper()
-				hardwareE2EEditJSON(t, filepath.Join(in.leg("amd64"), "coverage.json"), func(m map[string]any) { m["selected"] = 0 })
-				return a
-			}},
+			mutate: hardwareE2ECoverageEdit("amd64", func(m map[string]any) { m["selected"] = 0 })},
 		// The groups a leg's coverage is made of: counted, adding up, and present where the stage registers them.
 		{name: "coverage whose groups do not add up to its totals", exit: 22, code: verify, message: hardwareE2ECoverageGroupsRule,
 			mutate: hardwareE2ECoverageEdit("amd64", func(m map[string]any) {
@@ -978,39 +835,31 @@ func TestHardwareE2ESummaryWriteRefusesWhatItCannotSupport(t *testing.T) {
 				m["selected"] = 49
 			})},
 
-		// What a leg staged must be what this run's substitution record names.
-		{name: "staged evidence that pulled another controller", exit: 22, code: verify, message: "names other artifacts than the substitution record for: controller",
+		// What a leg staged must be what the plan's target names.
+		{name: "staged evidence that pulled another controller", exit: 22, code: verify, message: "names other artifacts than the plan's target for: controller",
 			mutate: hardwareE2EStagedEdit("amd64", func(m map[string]any) {
-				m["pulledByDigest"].(map[string]any)["controller"] = "oci://ghcr.io/example/other-run/controller@sha256:" + strings.Repeat("f", 64)
+				m["pulledByDigest"].(map[string]any)["controller"] = other + "controller@sha256:" + strings.Repeat("f", 64)
 			})},
-		{name: "staged evidence that pulled another CLI for its architecture", exit: 22, code: verify, message: "names other artifacts than the substitution record for: cli-arm64",
+		{name: "staged evidence that pulled another CLI for its architecture", exit: 22, code: verify, message: "names other artifacts than the plan's target for: cli-arm64",
 			mutate: hardwareE2EStagedEdit("arm64", func(m map[string]any) {
-				m["pulledByDigest"].(map[string]any)["cli-arm64"] = "oci://ghcr.io/example/other-run/cli@sha256:" + strings.Repeat("e", 64)
+				m["pulledByDigest"].(map[string]any)["cli-arm64"] = other + "cli@sha256:" + strings.Repeat("e", 64)
 			})},
-		{name: "staged evidence that pulled the other architecture's CLI", exit: 22, code: verify, message: "names other artifacts than the substitution record for: cli-amd64",
+		{name: "staged evidence that pulled the other architecture's CLI", exit: 22, code: verify, message: "names other artifacts than the plan's target for: cli-amd64",
 			mutate: func(t *testing.T, in hardwareE2ESummaryInputs, args []string) []string {
 				t.Helper()
-				arm := hardwareE2EReplacedTo(t, in.path("sub", "substitutions.json"), "cli-arm64")
+				arm := hardwareE2EComponent(hardwareE2EReadMap(t, in.path("sub", "plan.json")), 1, "cli-arm64")["reference"]
 				return hardwareE2EStagedEdit("amd64", func(m map[string]any) { m["pulledByDigest"].(map[string]any)["cli-amd64"] = arm })(t, in, args)
 			}},
-		{name: "staged evidence that names nothing it pulled", exit: 22, code: verify, message: "names other artifacts than the substitution record for: controller, capi-provisioned, cli-amd64",
+		{name: "staged evidence that names nothing it pulled", exit: 22, code: verify, message: "names other artifacts than the plan's target for: controller, capi-provisioned, cli-amd64",
 			mutate: hardwareE2EStagedEdit("amd64", func(m map[string]any) { delete(m, "pulledByDigest") })},
 		{name: "staged evidence that pulled something more", exit: 22, code: verify, message: "the set of pulled references",
 			mutate: hardwareE2EStagedEdit("amd64", func(m map[string]any) {
-				m["pulledByDigest"].(map[string]any)["cli-arm64"] = "oci://ghcr.io/example/cli@sha256:" + strings.Repeat("d", 64)
+				m["pulledByDigest"].(map[string]any)["cli-arm64"] = other + "cli@sha256:" + strings.Repeat("d", 64)
 			})},
-		{name: "staged evidence whose pulled references are not text", exit: 22, code: verify, message: "names other artifacts than the substitution record for: controller",
+		{name: "staged evidence whose pulled references are not text", exit: 22, code: verify, message: "names other artifacts than the plan's target for: controller",
 			mutate: hardwareE2EStagedEdit("amd64", func(m map[string]any) { m["pulledByDigest"].(map[string]any)["controller"] = 5 })},
 		{name: "staged evidence whose pulled references are not an object", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "has no readable pulledByDigest",
 			mutate: hardwareE2EStagedEdit("amd64", func(m map[string]any) { m["pulledByDigest"] = "controller" })},
-
-		// The plan the summary digests must name the node image locations the checks saw.
-		{name: "a plan that names another node image location than the checks and the record", exit: 22, code: verify,
-			message: "the plan names other node image locations than the checks and the substitution record for: os-image-amd64",
-			mutate:  hardwareE2EEdit(hardwareE2EPlanNodeURL("os-image-amd64", "https://cdn.example.test/another-image.qcow2"), "sub", "plan.json")},
-		{name: "a plan that names no location for a node image", exit: 22, code: verify,
-			message: "the plan names other node image locations than the checks and the substitution record for: os-image-arm64",
-			mutate:  hardwareE2EEdit(hardwareE2EPlanNodeURL("os-image-arm64", nil), "sub", "plan.json")},
 
 		// An observation flag must fit its method: a fetch was observed by this run, a read-back was not.
 		{name: "an amd64 node image check whose observation flag does not fit its method", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "observation flag that does not fit its method",
@@ -1044,55 +893,46 @@ func TestHardwareE2ESummaryWriteRefusesWhatItCannotSupport(t *testing.T) {
 			mutate: hardwareE2EArgs(func(_ hardwareE2ESummaryInputs, a []string) []string {
 				return append(slices.Clone(a), "--node-user", "-rf")
 			})},
-		{name: "controller version check with an unknown value", exit: 22, code: verify, message: "every leg must record what it staged",
-			mutate: func(t *testing.T, in hardwareE2ESummaryInputs, a []string) []string {
-				t.Helper()
-				hardwareE2EEditJSON(t, filepath.Join(in.leg("amd64"), "staged.json"), func(m map[string]any) { m["controllerVersionCheck"] = "skipped" })
-				return a
-			}},
-		{name: "a leg that staged nothing", exit: 22, code: verify, message: "every leg must record what it staged",
-			mutate: func(t *testing.T, in hardwareE2ESummaryInputs, a []string) []string {
-				t.Helper()
-				hardwareE2EEditJSON(t, filepath.Join(in.leg("arm64"), "staged.json"), func(m map[string]any) { m["files"] = map[string]any{} })
-				return a
-			}},
-		{name: "a staged file without a sha256", exit: 22, code: verify, message: "every leg must record what it staged",
-			mutate: func(t *testing.T, in hardwareE2ESummaryInputs, a []string) []string {
-				t.Helper()
-				hardwareE2EEditJSON(t, filepath.Join(in.leg("amd64"), "staged.json"), func(m map[string]any) { m["files"].(map[string]any)["controller.tar"] = "not-a-digest" })
-				return a
-			}},
+		{name: "controller version check with an unknown value", exit: 22, code: verify, message: hardwareE2EStagedRule,
+			mutate: hardwareE2EStagedEdit("amd64", func(m map[string]any) { m["controllerVersionCheck"] = "skipped" })},
+		{name: "CLI version check with an unknown value", exit: 22, code: verify, message: hardwareE2EStagedRule,
+			mutate: hardwareE2EStagedEdit("amd64", func(m map[string]any) { m["cliVersionCheck"] = "skipped" })},
+		{name: "a leg that staged nothing", exit: 22, code: verify, message: hardwareE2EStagedRule,
+			mutate: hardwareE2EStagedEdit("arm64", func(m map[string]any) { m["files"] = map[string]any{} })},
+		{name: "a staged file without a sha256", exit: 22, code: verify, message: hardwareE2EStagedRule,
+			mutate: hardwareE2EStagedEdit("amd64", func(m map[string]any) { m["files"].(map[string]any)["controller.tar"] = "not-a-digest" })},
 		{name: "arm64 leg started before the amd64 leg", armStart: "2026-11-18T09:00:00Z", exit: 22, code: verify, message: "armStartedAfterAmd must be true"},
 		{name: "arm64 leg started at the same instant as the amd64 leg", armStart: hardwareE2EAmdStart, exit: 22, code: verify, message: "armStartedAfterAmd must be true"},
-		// The node image the plan carries, and the check that saw it. These change the record and its
+
+		// The node image the record carries, and the check that saw it. These change the record and its
 		// check together, so the two agree and only the summary contract can refuse the image.
-		{name: "node image over plain http", exit: 22, code: verify, message: "nonempty https locations with a sha256 for NVKR outputs",
+		{name: "node image over plain http", exit: 22, code: verify, message: hardwareE2ENodeImageURLRule,
 			mutate: hardwareE2ENodeImageBoth("os-image-amd64", "to", "url", "http://cdn.example.test/node.qcow2")},
-		{name: "node image URL with credentials", exit: 22, code: verify, message: "nonempty https locations with a sha256 for NVKR outputs",
+		{name: "node image URL with credentials", exit: 22, code: verify, message: hardwareE2ENodeImageURLRule,
 			mutate: hardwareE2ENodeImageBoth("os-image-amd64", "to", "url", "https://user@cdn.example.test/node.qcow2")},
-		{name: "node image URL with a query", exit: 22, code: verify, message: "nonempty https locations with a sha256 for NVKR outputs",
+		{name: "node image URL with a query", exit: 22, code: verify, message: hardwareE2ENodeImageURLRule,
 			mutate: hardwareE2ENodeImageBoth("os-image-arm64", "to", "url", "https://cdn.example.test/node.qcow2?sig=synthetic")},
-		{name: "node image without a digest", exit: 22, code: verify, message: "nonempty https locations with a sha256 for NVKR outputs",
+		{name: "node image without a digest", exit: 22, code: verify, message: hardwareE2ENodeImageURLRule,
 			mutate: hardwareE2ENodeImageBoth("os-image-amd64", "sha256", "sha256", nil)},
 
-		// The node image checks: required, one per slot, and naming exactly the bytes the plan carries.
+		// The node image checks: required, one per slot, and naming exactly the bytes the record carries.
 		{name: "no node image check", exit: 2, code: "NVKR-E-USAGE",
 			mutate: hardwareE2EArgs(func(_ hardwareE2ESummaryInputs, a []string) []string {
 				return hardwareE2EDropFlag(a, "--node-image-check", "")
 			})},
 		{name: "node image check that does not exist", exit: 2, code: "NVKR-E-USAGE", message: "not a regular file",
 			mutate: hardwareE2EArgs(func(in hardwareE2ESummaryInputs, a []string) []string {
-				return hardwareE2ESetFlag(hardwareE2EDropFlag(a, "--node-image-check", in.nodeCheck("os-image-arm64")), "--node-image-check", in.path("nowhere.json"))
+				return append(hardwareE2EDropFlag(a, "--node-image-check", in.nodeCheck("os-image-arm64")), "--node-image-check", in.path("nowhere.json"))
 			})},
 		{name: "node image check with another schema", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "node image check",
 			mutate: hardwareE2ENodeCheckEdit("os-image-amd64", func(m map[string]any) { m["schema"] = "nvkr.dev/hardware-e2e-node-image-check/v2" })},
-		{name: "node image check for a slot the plan did not substitute", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "names a slot the plan did not substitute",
+		{name: "node image check for a slot the record does not carry", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "names a slot the substitution record does not carry",
 			mutate: hardwareE2ENodeCheckEdit("os-image-amd64", func(m map[string]any) { m["slot"] = "os-image-ppc64le" })},
-		{name: "node image check for a slot that is not a node image", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "names a slot the plan did not substitute",
+		{name: "node image check for a slot that is not a node image", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "names a slot the substitution record does not carry",
 			mutate: hardwareE2ENodeCheckEdit("os-image-amd64", func(m map[string]any) { m["slot"] = "controller" })},
-		{name: "node image check of another URL than the plan carries", exit: 22, code: verify, message: "names other bytes than the plan for: os-image-amd64",
+		{name: "node image check of another URL than the record carries", exit: 22, code: verify, message: "names other bytes than the substitution record for: os-image-amd64",
 			mutate: hardwareE2ENodeCheckEdit("os-image-amd64", func(m map[string]any) { m["url"] = "https://cdn.example.test/other.qcow2" })},
-		{name: "node image check of other bytes than the plan carries", exit: 22, code: verify, message: "names other bytes than the plan for: os-image-arm64",
+		{name: "node image check of other bytes than the record carries", exit: 22, code: verify, message: "names other bytes than the substitution record for: os-image-arm64",
 			mutate: hardwareE2ENodeCheckEdit("os-image-arm64", func(m map[string]any) { m["sha256"] = hardwareE2EDigest("9") })},
 		{name: "only one node image checked", exit: 41, code: "NVKR-E-RELEASE-INCOMPLETE", message: "without exactly one check: os-image-arm64",
 			mutate: hardwareE2EArgs(func(in hardwareE2ESummaryInputs, a []string) []string {
@@ -1109,7 +949,7 @@ func TestHardwareE2ESummaryWriteRefusesWhatItCannotSupport(t *testing.T) {
 		{name: "node image check with a range answer that is not a boolean", exit: 22, code: verify, message: hardwareE2ENodeImageRule,
 			mutate: hardwareE2ENodeCheckEdit("os-image-amd64", func(m map[string]any) { m["rangeSupported"] = "yes" })},
 
-		// Where the node image came from, and whether its NVKE version differs from the plan's.
+		// Where the node image came from, and whether its NVKE version differs from the subject's.
 		{name: "node image source of an unknown kind", exit: 22, code: verify, message: "each node image must name its source",
 			mutate: hardwareE2EEdit(hardwareE2EReplacedSource("os-image-amd64", "kind", "docker-hub"), "sub", "substitutions.json")},
 		{name: "node image source version that is not a version", exit: 22, code: verify, message: "each node image must name its source",
@@ -1124,6 +964,16 @@ func TestHardwareE2ESummaryWriteRefusesWhatItCannotSupport(t *testing.T) {
 			mutate: hardwareE2EEdit(func(m map[string]any) { m["nodeImageVersionSkew"] = true }, "sub", "substitutions.json")},
 		{name: "substitution record that hides a skew", exit: 22, code: verify, message: "nodeImageVersionSkew must say",
 			mutate: hardwareE2EEdit(hardwareE2EReplacedSource("os-image-arm64", "version", "v0.23.1"), "sub", "substitutions.json")},
+
+		// The run's identity: the producer and the Release.
+		{name: "record with no producer run", exit: 22, code: verify, message: "producer must name the run id",
+			mutate: hardwareE2EEdit(func(m map[string]any) { delete(m, "producerRunId") }, "sub", "substitutions.json")},
+		{name: "record whose release is not pinned by digest", exit: 22, code: verify, message: "release must name the Release's publication root, pinned by digest",
+			mutate: hardwareE2EEdit(func(m map[string]any) {
+				m["plan"].(map[string]any)["release"] = "registry.example.test/team/releases:latest"
+			}, "sub", "substitutions.json")},
+		{name: "record with no subject", exit: 22, code: verify, message: "subject must name a 40-hex commit and a version",
+			mutate: hardwareE2EEdit(func(m map[string]any) { m["subject"] = map[string]any{} }, "sub", "substitutions.json")},
 	}
 
 	for _, tc := range cases {
@@ -1161,7 +1011,7 @@ func TestHardwareE2ESummaryOfAnUnfinishedRunIsNeverComplete(t *testing.T) {
 	for _, stage := range []string{"provision", "bootstrap", "deployment"} {
 		t.Run(stage, func(t *testing.T) {
 			in := hardwareE2EBuildSummaryInputs(t, stage, hardwareE2EArmStart)
-			out := hardwareE2ERequireSummaryWritten(t, in, in.writeArgs(in.path("summary.json")))
+			out := hardwareE2ERequireSummaryWritten(t, in.writeArgs(in.path("summary.json")))
 
 			summary := hardwareE2EReadSummary(t, out)
 			if summary.Complete || summary.Stage != stage {
@@ -1169,7 +1019,7 @@ func TestHardwareE2ESummaryOfAnUnfinishedRunIsNeverComplete(t *testing.T) {
 			}
 			for _, leg := range summary.Legs {
 				if leg.Coverage.Complete {
-					t.Errorf("stage %s: leg %s claims complete coverage", stage, leg.Stream)
+					t.Errorf("stage %s: leg %s claims complete coverage", stage, leg.Target)
 				}
 			}
 			if asserted := hardwareE2ERun(t, hardwareE2ESummaryTool, "assert", out); asserted.exit != 0 {
@@ -1178,18 +1028,18 @@ func TestHardwareE2ESummaryOfAnUnfinishedRunIsNeverComplete(t *testing.T) {
 		})
 	}
 
-	t.Run("full stage with one of two streams dispatched", func(t *testing.T) {
+	t.Run("full stage with one of two targets dispatched", func(t *testing.T) {
 		in := hardwareE2EBuildSummaryInputs(t, "full", hardwareE2EArmStart)
 		hardwareE2EEditJSON(t, in.path("matrix.json"), func(m map[string]any) { m["include"] = m["include"].([]any)[:1] })
 		args := hardwareE2EDropFlag(in.writeArgs(in.path("summary.json")), "--leg", in.leg("arm64"))
-		out := hardwareE2ERequireSummaryWritten(t, in, args)
+		out := hardwareE2ERequireSummaryWritten(t, args)
 
 		summary := hardwareE2EReadSummary(t, out)
 		if summary.Complete {
-			t.Error("a run that covered one of two planned streams is complete")
+			t.Error("a run that covered one of two planned targets is complete")
 		}
-		if len(summary.Legs) != 1 || summary.PlannedStreams != 2 {
-			t.Errorf("legs = %d, planned streams = %d, want 1 and 2", len(summary.Legs), summary.PlannedStreams)
+		if len(summary.Legs) != 1 || summary.PlannedTargets != 2 {
+			t.Errorf("legs = %d, planned targets = %d, want 1 and 2", len(summary.Legs), summary.PlannedTargets)
 		}
 		if asserted := hardwareE2ERun(t, hardwareE2ESummaryTool, "assert", out); asserted.exit != 0 {
 			t.Errorf("assert: exit %d\n%s", asserted.exit, asserted.output)
@@ -1203,7 +1053,7 @@ func TestHardwareE2ESummaryStatesWhereNodeImagesCameFromAndWhetherTheyAreSkewed(
 		hardwareE2ENodeSource(manifest, "os-image-amd64")["version"] = "v0.23.1"
 		hardwareE2ENodeSource(manifest, "os-image-arm64")["version"] = "v0.23.1"
 		in := hardwareE2EBuildSummaryInputsFrom(t, "full", hardwareE2EArmStart, manifest, "--allow-node-image-version-skew")
-		out := hardwareE2ERequireSummaryWritten(t, in, in.writeArgs(in.path("summary.json")))
+		out := hardwareE2ERequireSummaryWritten(t, in.writeArgs(in.path("summary.json")))
 
 		summary := hardwareE2EReadSummary(t, out)
 		if !summary.NodeImageVersionSkew || summary.Subject.Version != hardwareE2EVersion {
@@ -1226,7 +1076,7 @@ func TestHardwareE2ESummaryStatesWhereNodeImagesCameFromAndWhetherTheyAreSkewed(
 		manifest := hardwareE2EOutputs()
 		hardwareE2ENodeSource(manifest, "os-image-arm64")["version"] = "v0.23.1"
 		in := hardwareE2EBuildSummaryInputsFrom(t, "full", hardwareE2EArmStart, manifest, "--allow-node-image-version-skew")
-		out := hardwareE2ERequireSummaryWritten(t, in, in.writeArgs(in.path("summary.json")))
+		out := hardwareE2ERequireSummaryWritten(t, in.writeArgs(in.path("summary.json")))
 
 		summary := hardwareE2EReadSummary(t, out)
 		if !summary.NodeImageVersionSkew || summary.NodeImages[0].Source.Version != hardwareE2EVersion {
@@ -1234,23 +1084,22 @@ func TestHardwareE2ESummaryStatesWhereNodeImagesCameFromAndWhetherTheyAreSkewed(
 		}
 	})
 
-	t.Run("an image from a release names its digest", func(t *testing.T) {
+	t.Run("an image from a CI run is named as not NVKR-built, and one from the release is not", func(t *testing.T) {
 		manifest := hardwareE2EOutputs()
-		reference := "oci://registry.example.test/team/node-image@sha256:" + hardwareE2EDigest("1")
-		source := hardwareE2ENodeSource(manifest, "os-image-amd64")
-		source["kind"], source["reference"] = "nvkr-release", reference
+		source := hardwareE2ENodeSource(manifest, "os-image-arm64")
+		source["kind"], source["reference"] = "ci-run", "https://ci.example.test/runs/9001"
 		in := hardwareE2EBuildSummaryInputsFrom(t, "full", hardwareE2EArmStart, manifest)
-		out := hardwareE2ERequireSummaryWritten(t, in, in.writeArgs(in.path("summary.json")))
+		out := hardwareE2ERequireSummaryWritten(t, in.writeArgs(in.path("summary.json")))
 
 		summary := hardwareE2EReadSummary(t, out)
-		if got := summary.NodeImages[0].Source; got.Kind != "nvkr-release" || got.Reference != reference {
-			t.Errorf("amd64 source = %+v, want the release digest reference", got)
+		if got := summary.NodeImages[0].Source; got.Kind != "nvkr-release" || got.Reference != "oci://"+hardwareE2EReleaseRoot() {
+			t.Errorf("amd64 source = %+v, want the release's publication root", got)
 		}
 		if got := summary.NodeImages[1].Source.Kind; got != "ci-run" {
 			t.Errorf("arm64 source kind = %q, want ci-run: sources are recorded per image", got)
 		}
 		if summary.NodeImageVersionSkew {
-			t.Error("no image differs from the plan, so there is no skew to declare")
+			t.Error("no image differs from the subject, so there is no skew to declare")
 		}
 		// Only the NVKR release is claimed as NVKR-built: the amd64 leg does not name its node image as
 		// built elsewhere, and the arm64 leg, whose image is another CI run's, does.
@@ -1260,6 +1109,9 @@ func TestHardwareE2ESummaryStatesWhereNodeImagesCameFromAndWhetherTheyAreSkewed(
 				t.Errorf("%s leg lists node-image as not NVKR-built = %v, want %v (not NVKR-built: %v)", leg.Arch, listed, want, leg.Staged.NotNvkrBuilt)
 			}
 		}
+		if asserted := hardwareE2ERun(t, hardwareE2ESummaryTool, "assert", out); asserted.exit != 0 {
+			t.Errorf("assert: exit %d\n%s", asserted.exit, asserted.output)
+		}
 	})
 }
 
@@ -1268,7 +1120,7 @@ func TestHardwareE2ESummaryStatesHowEachNodeImageWasCheckedAndWhetherThisRunSawI
 	writeSummary := func(t *testing.T, manifest map[string]any) hardwareE2ESummary {
 		t.Helper()
 		in := hardwareE2EBuildSummaryInputsFrom(t, "full", hardwareE2EArmStart, manifest)
-		out := hardwareE2ERequireSummaryWritten(t, in, in.writeArgs(in.path("summary.json")))
+		out := hardwareE2ERequireSummaryWritten(t, in.writeArgs(in.path("summary.json")))
 		if asserted := hardwareE2ERun(t, hardwareE2ESummaryTool, "assert", out); asserted.exit != 0 {
 			t.Fatalf("assert: exit %d\n%s", asserted.exit, asserted.output)
 		}
@@ -1325,40 +1177,34 @@ func TestHardwareE2ESummaryStatesHowEachNodeImageWasCheckedAndWhetherThisRunSawI
 		code     string
 		message  string
 	}{
-		{"the plan names a read-back and the check fetched", true, func(t *testing.T, in hardwareE2ESummaryInputs) {
+		{"the record names a read-back and the check fetched", true, func(t *testing.T, in hardwareE2ESummaryInputs) {
 			hardwareE2EWriteMap(t, in.nodeCheck("os-image-amd64"), hardwareE2ENodeImageCheck(hardwareE2EOutputs(), "os-image-amd64"))
-		}, 22, verify, "disagrees with the verification the plan names for: os-image-amd64"},
-		{"the plan names a fetch and the check read back", false, func(t *testing.T, in hardwareE2ESummaryInputs) {
+		}, 22, verify, "disagrees with the verification the substitution record names for: os-image-amd64"},
+		{"the record names a fetch and the check read back", false, func(t *testing.T, in hardwareE2ESummaryInputs) {
 			readback := hardwareE2EOutputs()
 			hardwareE2EUseReadback(readback)
 			hardwareE2EWriteMap(t, in.nodeCheck("os-image-arm64"), hardwareE2ENodeImageCheck(readback, "os-image-arm64"))
-		}, 22, verify, "disagrees with the verification the plan names for: os-image-arm64"},
-		{"the check cites another run than the plan", true, func(t *testing.T, in hardwareE2ESummaryInputs) {
+		}, 22, verify, "disagrees with the verification the substitution record names for: os-image-arm64"},
+		{"the check cites another run than the record", true, func(t *testing.T, in hardwareE2ESummaryInputs) {
 			hardwareE2EEditJSON(t, in.nodeCheck("os-image-amd64"), func(m map[string]any) {
 				m["run"] = "https://github.com/dsx-ai-factory/nvkr/actions/runs/9000000002"
 			})
-		}, 22, verify, "disagrees with the verification the plan names for: os-image-amd64"},
-		{"the check reports other bytes than the plan's verification", true, func(t *testing.T, in hardwareE2ESummaryInputs) {
+		}, 22, verify, "disagrees with the verification the substitution record names for: os-image-amd64"},
+		{"the check reports other bytes than the record's verification", true, func(t *testing.T, in hardwareE2ESummaryInputs) {
 			hardwareE2EEditJSON(t, in.nodeCheck("os-image-arm64"), func(m map[string]any) { m["bytes"] = hardwareE2ENodeImageBytes + 1 })
-		}, 22, verify, "disagrees with the verification the plan names for: os-image-arm64"},
-		{"the check reports another qcow2 version than the plan's verification", true, func(t *testing.T, in hardwareE2ESummaryInputs) {
+		}, 22, verify, "disagrees with the verification the substitution record names for: os-image-arm64"},
+		{"the check reports another qcow2 version than the record's verification", true, func(t *testing.T, in hardwareE2ESummaryInputs) {
 			hardwareE2EEditJSON(t, in.nodeCheck("os-image-amd64"), func(m map[string]any) { m["qcow2"].(map[string]any)["version"] = 2 })
-		}, 22, verify, "disagrees with the verification the plan names for: os-image-amd64"},
-		{"the check reports another virtual size than the plan's verification", true, func(t *testing.T, in hardwareE2ESummaryInputs) {
+		}, 22, verify, "disagrees with the verification the substitution record names for: os-image-amd64"},
+		{"the check reports another virtual size than the record's verification", true, func(t *testing.T, in hardwareE2ESummaryInputs) {
 			hardwareE2EEditJSON(t, in.nodeCheck("os-image-amd64"), func(m map[string]any) { m["qcow2"].(map[string]any)["virtualSizeBytes"] = 1 })
-		}, 22, verify, "disagrees with the verification the plan names for: os-image-amd64"},
-		{"the plan's record names no verification", true, func(t *testing.T, in hardwareE2ESummaryInputs) {
-			hardwareE2EEditJSON(t, in.path("sub", "substitutions.json"), func(m map[string]any) {
-				for _, entry := range m["replaced"].([]any) {
-					if entry := entry.(map[string]any); entry["slot"] == "os-image-amd64" {
-						delete(entry, "verification")
-					}
-				}
-			})
-		}, 22, verify, "disagrees with the verification the plan names for: os-image-amd64"},
-		{"a read-back image whose check names other bytes than the plan", true, func(t *testing.T, in hardwareE2ESummaryInputs) {
+		}, 22, verify, "disagrees with the verification the substitution record names for: os-image-amd64"},
+		{"the record names no verification", true, func(t *testing.T, in hardwareE2ESummaryInputs) {
+			hardwareE2EEditJSON(t, in.path("sub", "substitutions.json"), hardwareE2EReplaced("os-image-amd64", "verification", nil))
+		}, 22, verify, "disagrees with the verification the substitution record names for: os-image-amd64"},
+		{"a read-back image whose check names other bytes than the record", true, func(t *testing.T, in hardwareE2ESummaryInputs) {
 			hardwareE2EEditJSON(t, in.nodeCheck("os-image-amd64"), func(m map[string]any) { m["sha256"] = hardwareE2EDigest("9") })
-		}, 22, verify, "names other bytes than the plan for: os-image-amd64"},
+		}, 22, verify, "names other bytes than the substitution record for: os-image-amd64"},
 		{"a check of a method the lane does not know", true, func(t *testing.T, in hardwareE2ESummaryInputs) {
 			hardwareE2EEditJSON(t, in.nodeCheck("os-image-amd64"), func(m map[string]any) { m["method"] = "head-object" })
 		}, 13, unsupported, "unsupported schema or method"},
@@ -1387,13 +1233,13 @@ func TestHardwareE2ESummaryAssertRefusesAnySummaryThatClaimsMore(t *testing.T) {
 	const verify = "NVKR-E-VERIFY-FAILED"
 
 	full := hardwareE2EBuildSummaryInputs(t, "full", hardwareE2EArmStart)
-	fullPath := hardwareE2ERequireSummaryWritten(t, full, full.writeArgs(full.path("summary.json")))
+	fullPath := hardwareE2ERequireSummaryWritten(t, full.writeArgs(full.path("summary.json")))
 	fullBytes, err := os.ReadFile(fullPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	provision := hardwareE2EBuildSummaryInputs(t, "provision", hardwareE2EArmStart)
-	provisionPath := hardwareE2ERequireSummaryWritten(t, provision, provision.writeArgs(provision.path("summary.json")))
+	provisionPath := hardwareE2ERequireSummaryWritten(t, provision.writeArgs(provision.path("summary.json")))
 	provisionBytes, err := os.ReadFile(provisionPath)
 	if err != nil {
 		t.Fatal(err)
@@ -1401,7 +1247,7 @@ func TestHardwareE2ESummaryAssertRefusesAnySummaryThatClaimsMore(t *testing.T) {
 	readbackManifest := hardwareE2EOutputs()
 	hardwareE2EUseReadback(readbackManifest)
 	readbackInputs := hardwareE2EBuildSummaryInputsFrom(t, "full", hardwareE2EArmStart, readbackManifest)
-	readbackPath := hardwareE2ERequireSummaryWritten(t, readbackInputs, readbackInputs.writeArgs(readbackInputs.path("summary.json")))
+	readbackPath := hardwareE2ERequireSummaryWritten(t, readbackInputs.writeArgs(readbackInputs.path("summary.json")))
 	readbackBytes, err := os.ReadFile(readbackPath)
 	if err != nil {
 		t.Fatal(err)
@@ -1413,6 +1259,7 @@ func TestHardwareE2ESummaryAssertRefusesAnySummaryThatClaimsMore(t *testing.T) {
 	imageField := func(s map[string]any, key string) map[string]any { return image(s)[key].(map[string]any) }
 	coverage := func(s map[string]any, i int) map[string]any { return leg(s, i)["coverage"].(map[string]any) }
 	staged := func(s map[string]any, i int) map[string]any { return leg(s, i)["staged"].(map[string]any) }
+	pulled := func(s map[string]any, i int) map[string]any { return staged(s, i)["pulledByDigest"].(map[string]any) }
 	swap := func(s map[string]any) {
 		legs := s["legs"].([]any)
 		legs[0], legs[1] = legs[1], legs[0]
@@ -1428,6 +1275,7 @@ func TestHardwareE2ESummaryAssertRefusesAnySummaryThatClaimsMore(t *testing.T) {
 		{"authority emptied", fullBytes, func(s map[string]any) { s["qualificationAuthority"] = "" }, "qualificationAuthority is not none"},
 		{"authority removed", fullBytes, func(s map[string]any) { delete(s, "qualificationAuthority") }, "unexpected or missing top-level fields"},
 		{"a verdict added", fullBytes, func(s map[string]any) { s["verdict"] = "pass" }, "unexpected or missing top-level fields"},
+		{"an artifact source added back", fullBytes, func(s map[string]any) { s["artifactSource"] = "nvkr-outputs" }, "unexpected or missing top-level fields"},
 		{"a field removed", fullBytes, func(s map[string]any) { delete(s, "armStartedAfterAmd") }, "unexpected or missing top-level fields"},
 		{"another schema", fullBytes, func(s map[string]any) { s["schema"] = "nvkr.dev/hardware-e2e-summary/v2" }, "schema is not nvkr.dev/hardware-e2e-summary/v1"},
 		{"a stage the harness does not have", fullBytes, func(s map[string]any) { s["stage"] = "nightly" }, "stage is not one of the harness stages"},
@@ -1438,31 +1286,39 @@ func TestHardwareE2ESummaryAssertRefusesAnySummaryThatClaimsMore(t *testing.T) {
 		{"harness with an extra field", fullBytes, func(s map[string]any) { field(s, "harness")["branch"] = "main" }, "harness must name exactly a 40-hex commit"},
 		{"subject without a version", fullBytes, func(s map[string]any) { field(s, "subject")["version"] = "" }, "subject must name a 40-hex commit and a version"},
 		{"orchestrator run that is not a number", fullBytes, func(s map[string]any) { field(s, "orchestrator")["runId"] = "run-1" }, "orchestrator must name a 40-hex commit and a run id"},
-		{"producer run of zero", fullBytes, func(s map[string]any) { field(s, "producer")["runId"] = "0" }, "producer must name a run id"},
-		{"producer run too long to be a run id", fullBytes, func(s map[string]any) { field(s, "producer")["runId"] = strings.Repeat("9", 21) }, "producer must name a run id"},
-		{"plan digest that is not hex", fullBytes, func(s map[string]any) { field(s, "plan")["sha256"] = "xyz" }, "plan must carry two sha256 digests"},
-		{"no node images", fullBytes, func(s map[string]any) { s["nodeImages"] = []any{} }, "nonempty https locations with a sha256 for NVKR outputs"},
-		{"node image over http", fullBytes, func(s map[string]any) { image(s)["url"] = "http://cdn.example.test/node.qcow2" }, "nonempty https locations with a sha256 for NVKR outputs"},
-		{"node image URL with credentials", fullBytes, func(s map[string]any) { image(s)["url"] = "https://user@cdn.example.test/node.qcow2" }, "nonempty https locations with a sha256 for NVKR outputs"},
-		{"node image URL with a query", fullBytes, func(s map[string]any) { image(s)["url"] = "https://cdn.example.test/node.qcow2?sig=synthetic" }, "nonempty https locations with a sha256 for NVKR outputs"},
-		{"node image digest in upper case", fullBytes, func(s map[string]any) { image(s)["sha256"] = strings.Repeat("E", 64) }, "nonempty https locations with a sha256 for NVKR outputs"},
-		{"node image in another slot", fullBytes, func(s map[string]any) { image(s)["slot"] = "controller" }, "nonempty https locations with a sha256 for NVKR outputs"},
-		{"node image with an extra field", fullBytes, func(s map[string]any) { image(s)["trusted"] = true }, "nonempty https locations with a sha256 for NVKR outputs"},
+		{"producer run of zero", fullBytes, func(s map[string]any) { field(s, "producer")["runId"] = "0" }, "producer must name the run id"},
+		{"producer run too long to be a run id", fullBytes, func(s map[string]any) { field(s, "producer")["runId"] = strings.Repeat("9", 21) }, "producer must name the run id"},
+		{"no producer", fullBytes, func(s map[string]any) { s["producer"] = nil }, "producer must name the run id"},
+		{"release pinned by a tag", fullBytes, func(s map[string]any) { field(s, "release")["reference"] = "registry.example.test/team/releases:v1" }, "release must name the Release's publication root"},
+		{"release with an extra field", fullBytes, func(s map[string]any) { field(s, "release")["tag"] = "v1" }, "release must name the Release's publication root"},
+		{"plan digest that is not hex", fullBytes, func(s map[string]any) { field(s, "plan")["sha256"] = "xyz" }, "plan must carry the sha256"},
+		{"a second plan digest", fullBytes, func(s map[string]any) { field(s, "plan")["generatedSha256"] = hardwareE2EDigest("1") }, "plan must carry the sha256"},
+		{"no node images", fullBytes, func(s map[string]any) { s["nodeImages"] = []any{} }, hardwareE2ENodeImageURLRule},
+		{"node image over http", fullBytes, func(s map[string]any) { image(s)["url"] = "http://cdn.example.test/node.qcow2" }, hardwareE2ENodeImageURLRule},
+		{"node image URL with credentials", fullBytes, func(s map[string]any) { image(s)["url"] = "https://user@cdn.example.test/node.qcow2" }, hardwareE2ENodeImageURLRule},
+		{"node image URL with a query", fullBytes, func(s map[string]any) { image(s)["url"] = "https://cdn.example.test/node.qcow2?sig=synthetic" }, hardwareE2ENodeImageURLRule},
+		{"node image digest in upper case", fullBytes, func(s map[string]any) { image(s)["sha256"] = strings.Repeat("E", 64) }, hardwareE2ENodeImageURLRule},
+		{"node image in another slot", fullBytes, func(s map[string]any) { image(s)["slot"] = "controller" }, hardwareE2ENodeImageURLRule},
+		{"node image with an extra field", fullBytes, func(s map[string]any) { image(s)["trusted"] = true }, hardwareE2ENodeImageURLRule},
 		{"node image source of an unknown kind", fullBytes, func(s map[string]any) { imageField(s, "source")["kind"] = "docker-hub" }, "each node image must name its source"},
 		{"node image source version without the v", fullBytes, func(s map[string]any) { imageField(s, "source")["version"] = "0.24.0" }, "each node image must name its source"},
 		{"node image source version of latest", fullBytes, func(s map[string]any) { imageField(s, "source")["version"] = "latest" }, "each node image must name its source"},
-		{"node image CI run source that is not https", fullBytes, func(s map[string]any) { imageField(s, "source")["reference"] = "http://ci.example.test/runs/1" }, "each node image must name its source"},
-		{"node image CI run source with credentials", fullBytes, func(s map[string]any) { imageField(s, "source")["reference"] = "https://user@ci.example.test/runs/1" }, "each node image must name its source"},
+		{"node image CI run source that is not https", fullBytes, func(s map[string]any) {
+			imageField(s, "source")["kind"], imageField(s, "source")["reference"] = "ci-run", "http://ci.example.test/runs/1"
+		}, "each node image must name its source"},
+		{"node image CI run source with credentials", fullBytes, func(s map[string]any) {
+			imageField(s, "source")["kind"], imageField(s, "source")["reference"] = "ci-run", "https://user@ci.example.test/runs/1"
+		}, "each node image must name its source"},
 		{"node image release source pinned by tag", fullBytes, func(s map[string]any) {
-			imageField(s, "source")["kind"], imageField(s, "source")["reference"] = "nvkr-release", "oci://registry.example.test/team/node:v0.24.0-beta.12"
+			imageField(s, "source")["reference"] = "oci://registry.example.test/team/node:v0.24.0-beta.12"
 		}, "each node image must name its source"},
 		{"node image source with an extra field", fullBytes, func(s map[string]any) { imageField(s, "source")["trusted"] = true }, "each node image must name its source"},
 		{"node image source removed", fullBytes, func(s map[string]any) { delete(image(s), "source") }, "each node image must name its source"},
 		{"a CI-run node image not named as not NVKR-built", fullBytes, func(s map[string]any) {
-			staged(s, 0)["notNvkrBuilt"] = []any{"deploy-path", "imager-efi", "site-profiles"}
+			imageField(s, "source")["kind"], imageField(s, "source")["reference"] = "ci-run", "https://ci.example.test/runs/1"
 		}, hardwareE2ENodeBuiltRule},
 		{"an NVKR release node image named as not NVKR-built", fullBytes, func(s map[string]any) {
-			imageField(s, "source")["kind"], imageField(s, "source")["reference"] = "nvkr-release", "oci://registry.example.test/team/node@sha256:"+hardwareE2EDigest("1")
+			staged(s, 0)["notNvkrBuilt"] = []any{"deploy-path", "imager-efi", "node-image", "site-profiles"}
 		}, hardwareE2ENodeBuiltRule},
 		{"node image check removed", fullBytes, func(s map[string]any) { delete(image(s), "checked") }, hardwareE2ENodeImageRule},
 		{"node image check that is null", fullBytes, func(s map[string]any) { image(s)["checked"] = nil }, hardwareE2ENodeImageRule},
@@ -1505,16 +1361,17 @@ func TestHardwareE2ESummaryAssertRefusesAnySummaryThatClaimsMore(t *testing.T) {
 		{"a leg architecture with no node image", fullBytes, func(s map[string]any) {
 			s["nodeImages"] = s["nodeImages"].([]any)[:1]
 		}, "every leg architecture must have its node image"},
-		{"retained entries that are not names", fullBytes, func(s map[string]any) { s["retainedFromNvke"] = []any{1} }, "retainedFromNvke must be a list of names"},
-		{"no planned streams", fullBytes, func(s map[string]any) { s["plannedStreams"] = 0 }, "plannedStreams must be at least 1"},
+		{"retained entries added back", fullBytes, func(s map[string]any) { s["retainedFromNvke"] = []any{"x"} }, "unexpected or missing top-level fields"},
+		{"planned streams instead of planned targets", fullBytes, func(s map[string]any) { s["plannedStreams"] = s["plannedTargets"]; delete(s, "plannedTargets") }, "unexpected or missing top-level fields"},
+		{"no planned targets", fullBytes, func(s map[string]any) { s["plannedTargets"] = 0 }, "plannedTargets must be at least 1"},
 		{"no legs", fullBytes, func(s map[string]any) { s["legs"] = []any{} }, "legs must be nonempty"},
 		{"a leg with an extra field", fullBytes, func(s map[string]any) { leg(s, 0)["verdict"] = "pass" }, "legs must be nonempty with exactly the leg fields"},
+		{"a leg keyed by a stream instead of a target", fullBytes, func(s map[string]any) { leg(s, 0)["stream"] = leg(s, 0)["target"]; delete(leg(s, 0), "target") }, "legs must be nonempty with exactly the leg fields"},
 		{"a leg on an unsupported architecture", fullBytes, func(s map[string]any) { leg(s, 0)["arch"] = "ppc64le" }, "legs must be nonempty with exactly the leg fields"},
 		{"a leg start that is not a time", fullBytes, func(s map[string]any) { leg(s, 0)["startedAt"] = "yesterday" }, "legs must be nonempty with exactly the leg fields"},
+		{"a leg target that is not a plan target id", fullBytes, func(s map[string]any) { leg(s, 0)["target"] = "forge-gb200-amd64" }, "legs must be nonempty with exactly the leg fields"},
 		{"legs out of start order", fullBytes, swap, "legs must be ordered by start time"},
-		{"one stream in two legs", fullBytes, func(s map[string]any) {
-			leg(s, 1)["stream"], leg(s, 1)["combination"] = leg(s, 0)["stream"], leg(s, 0)["combination"]
-		}, "a stream appears in more than one leg"},
+		{"one target in two legs", fullBytes, func(s map[string]any) { leg(s, 1)["target"] = leg(s, 0)["target"] }, "a target appears in more than one leg"},
 		{"arm64 claimed to start after amd64 when it did not", fullBytes, func(s map[string]any) {
 			swap(s)
 			leg(s, 0)["startedAt"] = "2026-11-18T09:00:00Z"
@@ -1525,12 +1382,25 @@ func TestHardwareE2ESummaryAssertRefusesAnySummaryThatClaimsMore(t *testing.T) {
 		{"coverage with specs that did not pass", fullBytes, func(s map[string]any) { coverage(s, 0)["passed"] = 79 }, "every leg coverage must match the summary stage"},
 		{"coverage that selected nothing", fullBytes, func(s map[string]any) { coverage(s, 0)["selected"] = 0 }, "every leg coverage must match the summary stage"},
 		{"coverage with an extra field", fullBytes, func(s map[string]any) { coverage(s, 0)["verdict"] = "pass" }, "every leg coverage must match the summary stage"},
-		{"controller version check with an unknown value", fullBytes, func(s map[string]any) { staged(s, 0)["controllerVersionCheck"] = "skipped" }, "every leg must record what it staged"},
-		{"a leg that staged nothing", fullBytes, func(s map[string]any) { staged(s, 0)["files"] = map[string]any{} }, "every leg must record what it staged"},
-		{"a staged file digest that is not hex", fullBytes, func(s map[string]any) { staged(s, 1)["files"].(map[string]any)["controller.tar"] = "nothex" }, "every leg must record what it staged"},
-		{"not-NVKR-built inputs that are not a list", fullBytes, func(s map[string]any) { staged(s, 0)["notNvkrBuilt"] = "imager-efi" }, "every leg must record what it staged"},
+		{"controller version check with an unknown value", fullBytes, func(s map[string]any) { staged(s, 0)["controllerVersionCheck"] = "skipped" }, hardwareE2EStagedRule},
+		{"CLI version check removed", fullBytes, func(s map[string]any) { delete(staged(s, 0), "cliVersionCheck") }, hardwareE2EStagedRule},
+		{"a leg that staged nothing", fullBytes, func(s map[string]any) { staged(s, 0)["files"] = map[string]any{} }, hardwareE2EStagedRule},
+		{"a staged file digest that is not hex", fullBytes, func(s map[string]any) { staged(s, 1)["files"].(map[string]any)["controller.tar"] = "nothex" }, hardwareE2EStagedRule},
+		{"not-NVKR-built inputs that are not a list", fullBytes, func(s map[string]any) { staged(s, 0)["notNvkrBuilt"] = "imager-efi" }, hardwareE2EStagedRule},
+		{"a leg that names nothing it pulled", fullBytes, func(s map[string]any) { delete(staged(s, 0), "pulledByDigest") }, hardwareE2EStagedRule},
+		{"a pulled reference that is not pinned by digest", fullBytes, func(s map[string]any) { pulled(s, 0)["controller"] = "registry.example.test/team/controller:latest" }, hardwareE2EStagedRule},
+		{"a pulled reference that is not text", fullBytes, func(s map[string]any) { pulled(s, 0)["controller"] = 5 }, hardwareE2EStagedRule},
+		{"a leg that pulled the other architecture's CLI", fullBytes, func(s map[string]any) {
+			pulled(s, 0)["cli-arm64"] = pulled(s, 0)["cli-amd64"]
+			delete(pulled(s, 0), "cli-amd64")
+		}, "every leg must have pulled the controller, capi-provisioned and the CLI of its own architecture"},
+		{"a leg that pulled one reference too many", fullBytes, func(s map[string]any) { pulled(s, 0)["nodeimage"] = pulled(s, 0)["controller"] }, hardwareE2EStagedRule},
+		{"a leg that did not pull capi-provisioned", fullBytes, func(s map[string]any) {
+			pulled(s, 0)["extra"] = pulled(s, 0)["controller"]
+			delete(pulled(s, 0), "capi-provisioned")
+		}, "every leg must have pulled the controller, capi-provisioned and the CLI of its own architecture"},
 		{"a complete run reported as incomplete", fullBytes, func(s map[string]any) { s["complete"] = false }, "complete must be true exactly for a full-stage run"},
-		{"more planned streams than legs, still complete", fullBytes, func(s map[string]any) { s["plannedStreams"] = 3 }, "complete must be true exactly for a full-stage run"},
+		{"more planned targets than legs, still complete", fullBytes, func(s map[string]any) { s["plannedTargets"] = 3 }, "complete must be true exactly for a full-stage run"},
 		{"an unfinished run reported as complete", provisionBytes, func(s map[string]any) { s["complete"] = true }, "complete must be true exactly for a full-stage run"},
 	}
 	for _, tc := range cases {

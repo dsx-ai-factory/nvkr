@@ -2,45 +2,39 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# Build the hardware E2E stream matrix by calling the NVKE harness's own
-# `matrix` step, so the harness decides what a stream is, then admit it for this workflow:
-# streams of the harness's `forge` provider only (no DSX credentials exist here) and amd64 before arm64.
+# Build the hardware E2E matrix from the validation plan's targets. The NVKE harness's own `matrix` step
+# decides what a stream is, from the plan the intake script derived for it, and this script admits the
+# result for this workflow: streams of the harness's `forge` provider only (no DSX credentials exist
+# here), amd64 before arm64, and each stream matched to exactly one target of the validation plan.
 #
-#   hardware-e2e-matrix.sh [--amd64-only] HARNESS_SCRIPT PLAN
+#   hardware-e2e-matrix.sh HARNESS_SCRIPT HARNESS_PLAN PLAN
 #
-# HARNESS_SCRIPT is release/hack/qualify-e2e.sh from the harness checkout; PLAN is the
-# substituted plan. Prints {"include":[...]} on stdout, compact, in run order. The
-# workflow runs the legs with max-parallel 1 in that order, which is GitHub's matrix
-# expansion order and not a scheduling guarantee; the run summary records the order
-# the legs actually started in.
-#
-# --amd64-only leaves the arm64 streams out, after the whole matrix has passed every check below, and
-# names them on stderr. It is for a build from the subject commit: NVKE's site-input build makes the
-# arm64 images with Docker on the hosted AMD64 runner, which has no arm64 emulation. A matrix with no
-# amd64 stream is refused. The run summary then names fewer legs than the plan has streams and says the
-# run is not complete.
+# HARNESS_SCRIPT is release/hack/qualify-e2e.sh from the harness checkout; HARNESS_PLAN is the plan the
+# intake script derived; PLAN is the validation plan itself. Prints {"include":[...]} on stdout, compact,
+# in run order, each entry carrying `target`, the id of the plan target it runs. A target is the key of a
+# leg and of its result, so a stream that matches no target or two, and a target no stream matches, are
+# refused: nothing the plan names is silently left out, and nothing it does not name runs. The workflow
+# runs the legs with max-parallel 1 in that order, which is GitHub's matrix expansion order and not a
+# scheduling guarantee; the run summary records the order the legs actually started in.
 set -euo pipefail
 
 fail() { printf 'nvkr: [%s] %s\n' "$1" "$2" >&2; exit "$3"; }
-amd64_only=false
-if [[ ${1:-} == --amd64-only ]]; then
-  amd64_only=true
-  shift
-fi
-[[ $# == 2 ]] || fail NVKR-E-USAGE 'hardware-e2e-matrix.sh [--amd64-only] HARNESS_SCRIPT PLAN' 2
-harness=$1 plan=$2
+[[ $# == 3 ]] || fail NVKR-E-USAGE 'hardware-e2e-matrix.sh HARNESS_SCRIPT HARNESS_PLAN PLAN' 2
+harness=$1 harness_plan=$2 plan=$3
 command -v jq >/dev/null || fail NVKR-E-ENGINE-CAPABILITY 'missing jq' 29
 [[ -f $harness && -x $harness && ! -L $harness ]] ||
   fail NVKR-E-USAGE "harness script is not an executable regular file: $harness" 2
-[[ -f $plan && ! -L $plan ]] || fail NVKR-E-USAGE "plan is not a regular file: $plan" 2
+for input in "$harness_plan" "$plan"; do
+  [[ -f $input && ! -L $input ]] || fail NVKR-E-USAGE "plan is not a regular file: $input" 2
+done
 # The harness changes into its own checkout before it reads the plan, so a relative
 # path the caller meant against the current directory would name some other file.
 absolute() { printf '%s/%s' "$(cd "$(dirname "$1")" && pwd -P)" "$(basename "$1")"; }
 harness=$(absolute "$harness")
-plan=$(absolute "$plan")
+harness_plan=$(absolute "$harness_plan")
 
 # The harness reads STEP_ENV for the steps that emit values; `matrix` emits none.
-matrix=$(STEP_ENV=/dev/null "$harness" matrix "$plan") ||
+matrix=$(STEP_ENV=/dev/null "$harness" matrix "$harness_plan") ||
   fail NVKR-E-PREFLIGHT-FAILED 'the harness matrix step failed for this plan' 17
 jq -e '(.include | type == "array") and (.include | length > 0)' <<<"$matrix" >/dev/null ||
   fail NVKR-E-UNSUPPORTED 'the harness matrix named no streams' 13
@@ -58,13 +52,16 @@ unknown=$(jq -r '[.include[] | select(.arch != "amd64" and .arch != "arm64") | "
 duplicate=$(jq -r '[.include | group_by([.combination, .stream])[] | select(length > 1) | .[0].stream] | join(", ")' <<<"$matrix")
 [[ -z $duplicate ]] || fail NVKR-E-UNSUPPORTED "the matrix names a stream more than once: $duplicate" 13
 
-if [[ $amd64_only == true ]]; then
-  left_out=$(jq -r '[.include[] | select(.arch != "amd64") | "\(.combination)/\(.stream)"] | join(", ")' <<<"$matrix")
-  matrix=$(jq -c '{include: [.include[] | select(.arch == "amd64")]}' <<<"$matrix")
-  jq -e '.include | length > 0' <<<"$matrix" >/dev/null ||
-    fail NVKR-E-UNSUPPORTED 'the plan names no amd64 stream, and this selection dispatches amd64 streams only' 13
-  [[ -z $left_out ]] || printf 'nvkr: not dispatching %s: this selection dispatches amd64 streams only\n' "$left_out" >&2
-fi
+# Each stream is one target: the pair the harness names a stream by is the pair the plan's target carries.
+# The harness view was derived from the targets, so the two sets agree unless something edited one of them.
+matrix=$(jq -c --slurpfile p "$plan" '
+  .include |= map(. as $e | ([$p[0].targets[] | select(.source.combination == $e.combination and .inputs.testEnv == $e.stream) | .id]) as $ids
+    | if ($ids | length) == 1 then . + {target: $ids[0]} else . + {target: null} end)' <<<"$matrix") ||
+  fail NVKR-E-UNSUPPORTED 'the validation plan has no targets list to match the matrix against' 13
+unmatched=$(jq -r '[.include[] | select(.target == null) | "\(.combination)/\(.stream)"] | join(", ")' <<<"$matrix")
+[[ -z $unmatched ]] || fail NVKR-E-UNSUPPORTED "streams that match no single target of the validation plan: $unmatched" 13
+unrun=$(jq -r --argjson ran "$(jq -c '[.include[].target]' <<<"$matrix")" '[.targets[].id | select(. as $id | $ran | index($id) | not)] | join(", ")' "$plan")
+[[ -z $unrun ]] || fail NVKR-E-UNSUPPORTED "targets the matrix does not run: $unrun" 13
 
 # amd64 before arm64. sort_by is stable, so each architecture keeps the plan's order.
 jq -c '{include: (.include | sort_by(if .arch == "amd64" then 0 else 1 end))}' <<<"$matrix"
