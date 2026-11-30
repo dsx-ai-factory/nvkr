@@ -403,7 +403,7 @@ Organizational ratification is separate from implementation and these operationa
 
 Pipeline-attested contract from [#514](https://github.com/dsx-ai-factory/nvkr/issues/514), with core API implementation in [#515](https://github.com/dsx-ai-factory/nvkr/issues/515).
 [Reconciliation](reconciliation/object-store-publication.md#selective-boot-asset-publication) owns acceptance/implementation. Existing full-mirror schemas, bytes and verification stay unchanged.
-Generated execution, producer integration and rendering remain separate acceptance work; compiling the versioned Plan does not enable those routes.
+Generated GitHub phase orchestration is admitted only on the route below ([#384](https://github.com/dsx-ai-factory/nvkr/issues/384)); producer integration and rendering remain separate acceptance work.
 
 NVKR's root Go module remains independent of downstream CRDs and rendering conventions. The NVKE catalog owns
 its MachineImage candidate as a separate Go module and maintained template under

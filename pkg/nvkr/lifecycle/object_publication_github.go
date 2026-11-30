@@ -14,7 +14,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"time"
 
@@ -33,8 +32,8 @@ func ExecuteGitHubObjectPublication(ctx context.Context, plan *factory.Plan, nod
 		return e.New(e.CodePipelineDrift, "object publication requires its exact generated Plan")
 	}
 	return factory.RunGitHubObjectPublicationNode(ctx, plan, nodeID, options, func(ctx context.Context, plan *factory.Plan, node factory.Node, options factory.GitHubStepOptions) (resultErr error) {
-		if runtime.GOOS != "linux" || os.Getenv("GITHUB_ACTIONS") != "true" || os.Getenv("GITHUB_SERVER_URL") != "https://github.com" {
-			return e.New(e.CodeEngineCapability, "generated object publication requires the admitted Linux GitHub execution")
+		if err := admitGitHubObjectHost(os.Getenv); err != nil {
+			return err
 		}
 		destination, _, err := factory.ObjectPublicationForNode(plan, node.ID)
 		if err != nil {

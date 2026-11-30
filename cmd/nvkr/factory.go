@@ -15,6 +15,7 @@ import (
 )
 
 var executeGitHubObjectPublication = lifecycle.ExecuteGitHubObjectPublication
+var executeGitHubBootPublication = lifecycle.ExecuteGitHubBootPublication
 
 // cmdFactory retains the generated-plan execution and admission adapters. Definition,
 // Environment, Run, and provider generation are owned by the lifecycle commands.
@@ -230,6 +231,9 @@ func cmdFactoryGitHub() *cli.Command {
 			return factory.StageGitHubDisk(c.Context, plan, c.String("output"), options)
 		}),
 		githubFactoryCommand("run-node", "node", func(c *cli.Context, plan *factory.Plan, options factory.GitHubStepOptions) error {
+			if factory.IsBootPublicationNode(plan, c.String("node")) {
+				return executeGitHubBootPublication(c.Context, plan, c.String("node"), factoryGeneratorVersion(), options)
+			}
 			if factory.IsObjectPublicationNode(plan, c.String("node")) {
 				return executeGitHubObjectPublication(c.Context, plan, c.String("node"), factoryGeneratorVersion(), options)
 			}

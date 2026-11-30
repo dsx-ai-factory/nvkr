@@ -1,0 +1,310 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package factory
+
+import (
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+)
+
+func bearerBootPlan(t *testing.T) *Plan {
+	t.Helper()
+	plan, _ := bootPlanFixtureWith(t, func(environment *definition.Environment) {
+		environment.Publication.ObjectStores[0].Serving.ReaderMode = "bearer"
+		environment.Publication.ObjectStores[0].Serving.CredentialRef = "github:BOOT_READER"
+	})
+	return plan
+}
+
+func TestBootGeneratedWorkflowOrdersPhasesAndSplitsCredentials(t *testing.T) {
+	plan := bearerBootPlan(t)
+	bundle, err := RenderGitHub(t.Context(), plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateGitHubBundle(t.Context(), plan, bundle); err != nil {
+		t.Fatal("generated selective bundle failed its own admission", err)
+	}
+	document := decodeGitHubWorkflow(t, expandedGitHubWorkflow(t, bundle))
+	_, jobs, err := githubStages(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepare, assembly, final := jobs["prepare-boot/boot"], jobs["package/release"], jobs["publish-boot/boot"]
+	if prepare == "" || final == "" || prepare == final || prepare == assembly || final == assembly {
+		t.Fatal("selective phases do not own separate jobs")
+	}
+	// ADR-20 order: output-local publications, preparation, aggregate
+	// assembly/signing/verification, then final selective publication.
+	for _, output := range []string{"imager", plan.Environment.Publication.BootSelection.Disks[0].Output} {
+		if !slices.Contains(document.Jobs[prepare].Needs, jobs["verify-publication/"+outputPublicationRoute(output)]) {
+			t.Fatalf("preparation does not follow verified output-local publication %s", output)
+		}
+	}
+	if !slices.Contains(document.Jobs[assembly].Needs, prepare) {
+		t.Fatal("aggregate assembly does not follow preparation")
+	}
+	if !slices.Contains(document.Jobs[final].Needs, jobs["verify-publication/release"]) || slices.Contains(document.Jobs[prepare].Needs, jobs["verify-publication/release"]) {
+		t.Fatal("final publication is not ordered after the signed aggregate")
+	}
+	role, reader := "${{ vars['S3_ROLE'] }}", "${{ secrets.BOOT_READER }}"
+	for id, job := range document.Jobs {
+		phase := id == prepare || id == final
+		if (job.Env["NVKR_S3_ROLE_ARN"] == role) != phase || (job.Env[BootReaderTokenEnv] == reader) != phase {
+			t.Fatalf("job %s has the wrong S3 writer or serving reader scope", id)
+		}
+		if phase && (job.Permissions["id-token"] != "write" || job.Permissions["packages"] == "write" || job.Environment != githubReleaseEnvironment) {
+			t.Fatalf("phase job %s lacks its exact workload scope", id)
+		}
+		for _, step := range job.Steps {
+			if _, present := step.Env[BootReaderTokenEnv]; present {
+				t.Fatalf("step in %s rebinds the serving reader", id)
+			}
+		}
+	}
+	finalizer := document.Jobs["nvkr-lifecycle-run"]
+	if !slices.Contains(finalizer.Needs, prepare) || !slices.Contains(finalizer.Needs, final) || finalizer.Env["NVKR_S3_ROLE_ARN"] != "" || finalizer.Permissions["id-token"] != "" {
+		t.Fatal("finalizer does not observe every phase job or holds S3 writer access")
+	}
+}
+
+func TestBootPublicationRefusesUnadmittedRoutes(t *testing.T) {
+	plan, _ := bootPlanFixture(t)
+	t.Run("local dry-run", func(t *testing.T) {
+		assertFactoryErrorCode(t, AdmitLocal(t.Context(), plan, LocalRunOptions{DryRun: true}), e.CodeEngineCapability)
+	})
+	t.Run("gitlab", func(t *testing.T) {
+		assertFactoryErrorCode(t, ValidateGitLabPlan(t.Context(), plan), e.CodeEngineCapability)
+	})
+	t.Run("tekton", func(t *testing.T) {
+		bundle, err := Render(t.Context(), plan, EngineTekton)
+		assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+		if bundle != nil {
+			t.Fatal("Tekton emitted a selective bundle")
+		}
+	})
+	t.Run("execute-node phase", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		assertFactoryErrorCode(t, ExecuteNode(t.Context(), plan, "prepare-boot/boot", io.Discard, io.Discard), e.CodeEngineCapability)
+		if _, err := os.Stat(".nvkr"); !os.IsNotExist(err) {
+			t.Fatal("refused phase left partial output")
+		}
+	})
+	for _, tc := range []struct {
+		name string
+		edit func(*Plan)
+	}{
+		{"development", func(p *Plan) { p.Environment.GitHubDevelopment = true }},
+		{"aggregate-only", func(p *Plan) { p.Environment.Publication.Mode = "" }},
+		{"tekton environment", func(p *Plan) { p.Environment.Tekton = &definition.TektonExecution{} }},
+		{"dry-run signing", func(p *Plan) { p.Environment.Signing.Mode = SigningModeDryRun }},
+		{"ARC phase runner", func(p *Plan) {
+			for i := range p.Graph.Nodes {
+				if p.Graph.Nodes[i].ID == "publish-boot/boot" {
+					p.Graph.Nodes[i].RunsOn = "arc-amd64-kvm"
+				}
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			changed, _ := bootPlanFixture(t)
+			tc.edit(changed)
+			assertFactoryErrorCode(t, admitBootPublicationRoute(changed), e.CodeEngineCapability)
+		})
+	}
+}
+
+func TestRunGitHubBootPublicationNodeAdmitsOnlyCompiledPhases(t *testing.T) {
+	plan, _ := bootPlanFixture(t)
+	for _, tc := range []struct {
+		node string
+		nil  bool
+		code e.Code
+	}{
+		{node: "prepare-boot/boot", nil: true, code: e.CodeUsage},
+		{node: "sign/release", code: e.CodePipelineDrift},
+		{node: "prepare-boot/other", code: e.CodePipelineDrift},
+	} {
+		t.Run(tc.node, func(t *testing.T) {
+			execute := func(context.Context, *Plan, Node, GitHubStepOptions) error {
+				t.Fatal("unadmitted operation reached the lifecycle publisher")
+				return nil
+			}
+			if tc.nil {
+				execute = nil
+			}
+			assertFactoryErrorCode(t, RunGitHubBootPublicationNode(t.Context(), plan, tc.node, GitHubStepOptions{Stdout: io.Discard, Stderr: io.Discard}, execute), tc.code)
+		})
+	}
+	if !IsBootPublicationNode(plan, "publish-boot/boot") || IsBootPublicationNode(plan, "package/release") {
+		t.Fatal("boot dispatch predicate differs from compiled phases")
+	}
+}
+
+func writeBootCarrier(t *testing.T, path string, raw []byte) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBootPublicationSourcesProjectExactCarriers(t *testing.T) {
+	plan, _ := bootPlanFixture(t)
+	_, artifacts := planIndex(plan)
+	for _, tc := range []struct {
+		name    string
+		foreign bool
+		code    e.Code
+	}{
+		{name: "planned repositories"},
+		{name: "foreign repository", foreign: true, code: e.CodeVerifyFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			want := map[string]string{}
+			for _, name := range bootSelectedNames(*plan.Environment.Publication.BootSelection) {
+				route := outputPublicationRoute(name)
+				ref := plan.Targets[route].Ref + "@sha256:" + strings.Repeat("a", 64)
+				if tc.foreign {
+					ref = "ghcr.io/foreign/repository@sha256:" + strings.Repeat("a", 64)
+				}
+				want[name] = ref
+				writeBootCarrier(t, artifacts["publication/"+route].Path, []byte(ref+"\n"))
+			}
+			sources, err := BootPublicationSourcesFor(t.Context(), filepath.Join(".nvkr", "factory"), plan, "prepare-boot/boot")
+			if tc.code != "" {
+				assertFactoryErrorCode(t, err, tc.code)
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(sources.Outputs) != len(want) || sources.Release != "" || sources.Record != artifacts["boot-preparation/boot"].Path {
+				t.Fatal("preparation sources differ from the compiled selection")
+			}
+			for name, ref := range want {
+				if sources.Outputs[name] != ref {
+					t.Fatalf("selected output %s reference = %q", name, sources.Outputs[name])
+				}
+			}
+		})
+	}
+	t.Run("final without aggregate", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		_, err := BootPublicationSourcesFor(t.Context(), filepath.Join(".nvkr", "factory"), plan, "publish-boot/boot")
+		assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+	})
+}
+
+func TestHostedBootInventoriesRequireExactPinnedLocators(t *testing.T) {
+	plan, _ := bootPlanFixture(t)
+	_, artifacts := planIndex(plan)
+	root := plan.Targets["release"].Ref + "@sha256:" + strings.Repeat("b", 64)
+	sum := strings.Repeat("c", 64)
+	valid := delivery.StoredObject{Object: delivery.Object{Key: "boot-publications/" + strings.Repeat("b", 64) + "/" + sum + ".json",
+		SHA256: "sha256:" + sum, MediaType: "application/json", Size: 512}, VersionID: "v1"}
+	for _, tc := range []struct {
+		name string
+		edit func(*delivery.StoredObject)
+		omit bool
+		code e.Code
+	}{
+		{name: "pinned"},
+		{name: "missing record", omit: true, code: e.CodeProvenanceMissing},
+		{name: "foreign root", edit: func(o *delivery.StoredObject) {
+			o.Key = strings.Replace(o.Key, strings.Repeat("b", 64), strings.Repeat("d", 64), 1)
+		}, code: e.CodeVerifyFailed},
+		{name: "unpinned", edit: func(o *delivery.StoredObject) { o.VersionID = "" }, code: e.CodeVerifyFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			writeBootCarrier(t, artifacts["publication/release"].Path, []byte(root+"\n"))
+			locator := valid
+			if tc.edit != nil {
+				tc.edit(&locator)
+			}
+			if !tc.omit {
+				raw, err := canonical.Marshal(locator)
+				if err != nil {
+					t.Fatal(err)
+				}
+				writeBootCarrier(t, artifacts["object-publication/boot"].Path, raw)
+			}
+			got, err := HostedBootInventories(t.Context(), filepath.Join(".nvkr", "factory"), plan)
+			if tc.code != "" {
+				assertFactoryErrorCode(t, err, tc.code)
+				return
+			}
+			if err != nil || len(got) != 1 || got[0].Destination != "boot" || got[0].Inventory != valid {
+				t.Fatal("completed Run does not expose the exact destination inventory locator", err)
+			}
+		})
+	}
+	_, plain := bootPlanFixture(t)
+	if got, err := HostedBootInventories(t.Context(), ".nvkr/factory", plain); err != nil || got != nil {
+		t.Fatal("non-selective Plan gained boot inventories", err)
+	}
+}
+
+func TestBootFinalizationRequiresEveryPhaseJob(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("hosted carrier restoration is Linux-only")
+	}
+	for _, phase := range []string{"prepare-boot/boot", "publish-boot/boot"} {
+		for _, status := range []string{"success", "failure", "skipped", "missing"} {
+			t.Run(phase+"/"+status, func(t *testing.T) {
+				plan, _ := bootPlanFixture(t)
+				_, nodeJobs, err := githubStages(plan)
+				if err != nil {
+					t.Fatal(err)
+				}
+				jobs, err := githubFinalizerJobs(plan, nodeJobs)
+				if err != nil {
+					t.Fatal(err)
+				}
+				results := map[string]any{}
+				for _, job := range jobs {
+					results[job] = map[string]string{"result": "success"}
+				}
+				if status == "missing" {
+					delete(results, nodeJobs[phase])
+				} else {
+					results[nodeJobs[phase]] = map[string]string{"result": status}
+				}
+				t.Chdir(t.TempDir())
+				err = recoverGitHubArtifacts(t.Context(), plan, carrierTestJSON(t, results), GitHubStepOptions{Stdout: io.Discard, Stderr: io.Discard}, func(context.Context, Artifact) (string, error) { return "restored:success", nil }, writeGitHubRestoreOutcome)
+				if status == "missing" {
+					assertFactoryErrorCode(t, err, e.CodeInvalidCatalog)
+					return
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				err = ValidateHostedRestores(t.Context(), ".nvkr/factory", plan)
+				if status == "success" {
+					if err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					// A failure after OCI publication completed still fails the Run.
+					assertFactoryErrorCode(t, err, e.CodeProvenanceMissing)
+				}
+			})
+		}
+	}
+}

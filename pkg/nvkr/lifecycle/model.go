@@ -121,6 +121,10 @@ type Run struct {
 	// Composition binds a composite Run's members and per-output attribution;
 	// definitionDigest then names the composite (ADR-26 §4).
 	Composition *definition.CompositionRecord `json:"composition,omitempty"`
+	// BootInventories locate each selective destination's committed inventory
+	// after every provider job succeeded. They are descriptive locators for
+	// consumers to pin, never selected-artifact receipts (ADR-20).
+	BootInventories []factory.BootInventoryLocator `json:"bootInventories,omitempty"`
 	// Diagnostic inventories are returned only by this live execution. JSON
 	// cannot restore them, and they grant no live or full-SBOM authority.
 	diskInventories []factory.DiskInstalledInventoryDescription
