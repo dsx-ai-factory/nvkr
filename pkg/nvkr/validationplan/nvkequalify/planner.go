@@ -95,12 +95,20 @@ func (Planner) Plan(ctx context.Context, in validationplan.Input) (validationpla
 		if err != nil {
 			return validationplan.Result{}, e.Wrap(e.CodeUsage, err, "choosing the source tree from %q", cfg.treeInput())
 		}
+		if err := checkLockCommits(registry, in.Release, &source); err != nil {
+			return validationplan.Result{}, err
+		}
 		dir, cleanup, err := acquireTree(ctx, source)
 		if err != nil {
 			return validationplan.Result{}, err
 		}
 		defer cleanup()
 		tree = dir
+	} else if len(in.Release.Sources) > 0 {
+		// A local Run lists no sources, so a tree a person supplies is all it has.
+		if err := checkLockCommits(registry, in.Release, nil); err != nil {
+			return validationplan.Result{}, err
+		}
 	}
 	versions, locations, err := qualification.BuildResolvers(registry, tree, resolve.Options{}, strategies(in.Release))
 	if err != nil {
@@ -249,15 +257,15 @@ func testParams(p qualification.Parameters) map[string]string {
 	return out
 }
 
-// checkPairedSelectors fails when a registry entry takes the version of one
-// release output and the location of another, or the release's own version with
-// an output's location. Such an entry would tell a job to fetch one thing at the
+// checkPairedSelectors fails when a registry entry takes the version, or the
+// source ref, of one release output and the location of another, or the
+// release's own version with an output's location. Such an entry would tell a job to fetch one thing at the
 // version of another.
 func checkPairedSelectors(registry *qualification.Registry) error {
 	for _, c := range registry.Spec.Components {
 		var outputs []string
 		for _, rule := range []*qualification.Rule{c.Resolve.Version, c.Resolve.Location} {
-			if rule != nil && (rule.Strategy == StrategyVersion || rule.Strategy == StrategyLocation) {
+			if takesOutput(rule) {
 				outputs = append(outputs, rule.With[withOutput])
 			}
 		}
@@ -266,6 +274,12 @@ func checkPairedSelectors(registry *qualification.Registry) error {
 		}
 	}
 	return nil
+}
+
+// takesOutput reports whether a rule reads the release, by naming an output or
+// by taking the release's own version.
+func takesOutput(rule *qualification.Rule) bool {
+	return rule != nil && (rule.Strategy == StrategyVersion || rule.Strategy == StrategyLocation || rule.Strategy == StrategySourceRef)
 }
 
 // outputName names an output, or the release itself when none is named.
@@ -323,10 +337,17 @@ func sourceOf(registry *qualification.Registry, release validationplan.Release, 
 	if err != nil {
 		return validationplan.BuiltSource{}, err
 	}
+	return singleSource(built, built.Components)
+}
+
+// singleSource returns the one source, at one commit, that built the named
+// components of an output.
+func singleSource(built validationplan.Output, components []string) (validationplan.BuiltSource, error) {
+	output := built.Name
 	// Only the sources this output's own build resolved count, because a sibling
 	// output can resolve the same component name to another source.
 	found := map[[2]string]validationplan.BuiltSource{}
-	for _, name := range built.Components {
+	for _, name := range components {
 		for _, source := range built.Sources {
 			if slices.Contains(source.Components, name) {
 				found[[2]string{source.Repo, source.Commit}] = source
@@ -346,6 +367,64 @@ func sourceOf(registry *qualification.Registry, release validationplan.Release, 
 	return validationplan.BuiltSource{}, nil
 }
 
+// checkLockCommits fails when the components the registry reads package locks
+// at were built at more than one commit, or at a commit other than the one the
+// source tree is fetched at. NVKE's lock strategies read one tree, so a release
+// whose roles disagree would fail inside the tree, or give an image a package
+// version that its own commit does not lock. tree is nil when a person supplies
+// the tree.
+func checkLockCommits(registry *qualification.Registry, release validationplan.Release, tree *validationplan.BuiltSource) error {
+	type pin struct{ repo, commit string }
+	var first pin
+	var firstWhat string
+	have := false
+	note := func(what string, repo, commit string) error {
+		p := pin{repo, commit}
+		if !have {
+			first, firstWhat, have = p, what, true
+			return nil
+		}
+		if p != first {
+			return e.New(e.CodeAmbiguous, "%s was built at commit %s of %s, and %s at commit %s of %s, but the lock files are read from one tree", what, commit, repo, firstWhat, first.commit, first.repo)
+		}
+		return nil
+	}
+	if tree != nil {
+		if err := note("the source tree", tree.Repo, tree.Commit); err != nil {
+			return err
+		}
+	}
+	for _, c := range registry.Spec.Components {
+		for _, rule := range []*qualification.Rule{c.Resolve.Version, c.Resolve.Location} {
+			if rule == nil || rule.With[withOutput] == "" {
+				continue
+			}
+			var component string
+			switch rule.Strategy {
+			case StrategySourceRef:
+				component = rule.With[withComponent]
+			case StrategyLocation:
+				component = rule.With[withVersionComponent]
+			}
+			if component == "" {
+				continue
+			}
+			built, err := release.Output(rule.With[withOutput])
+			if err != nil {
+				return e.Wrap(e.CodeUsage, err, "reading the source of %s", c.Name)
+			}
+			source, err := singleSource(built, []string{component})
+			if err != nil {
+				return err
+			}
+			if err := note(fmt.Sprintf("component %q of output %q", component, built.Name), source.Repo, source.Commit); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // componentOutput returns the release output a registry component takes its
 // version or location from. It fails when the component takes neither from the
 // release, or from two different outputs.
@@ -356,7 +435,7 @@ func componentOutput(registry *qualification.Registry, name string) (string, err
 		}
 		output := ""
 		for _, rule := range []*qualification.Rule{c.Resolve.Version, c.Resolve.Location} {
-			if rule == nil || (rule.Strategy != StrategyVersion && rule.Strategy != StrategyLocation) || rule.With[withOutput] == "" {
+			if !takesOutput(rule) || rule.With[withOutput] == "" {
 				continue
 			}
 			if output != "" && output != rule.With[withOutput] {
@@ -434,7 +513,7 @@ func streamComponents(combination qualification.Combination, stream qualificatio
 			// A version a person supplied for this run is recorded as that. A URL
 			// a person supplied only moves where to fetch the bytes, so it leaves
 			// the component's origin alone.
-			if value, supplied := overrides[v.Name]; supplied && !strings.HasPrefix(value, "https://") {
+			if value, supplied := overrides[v.Name]; supplied && !isHTTPS(value) {
 				c.Origin = validationplan.OriginOverride
 			}
 			if tag, ok := roleVersions[v.Name]; ok {
@@ -469,8 +548,14 @@ func streamComponents(combination qualification.Combination, stream qualificatio
 func component(v qualification.ComponentVersion) (validationplan.Component, error) {
 	c := validationplan.Component{Version: v.Version, Origin: validationplan.OriginResolved}
 	switch {
-	case strings.HasPrefix(v.URL, "https://"):
-		c.URL = v.URL
+	case isHTTPS(v.URL):
+		// Whatever strategy produced it, a location the plan prints is held to the
+		// rule a served URL is: a host, no credentials, no query and no fragment.
+		normal := normalizeHTTPS(v.URL)
+		if !servedURL(normal) {
+			return validationplan.Component{}, fmt.Errorf("its https location must have a host and no credentials, query or fragment")
+		}
+		c.URL = normal
 	case strings.Contains(v.URL, "://"):
 		return validationplan.Component{}, fmt.Errorf("its location is not an https URL or a registry reference")
 	case v.URL != "":
@@ -489,5 +574,14 @@ func component(v qualification.ComponentVersion) (validationplan.Component, erro
 	}
 	return c, nil
 }
+
+// isHTTPS reports whether s starts with the https scheme, whatever its case,
+// because URL parsing treats the scheme as case-insensitive.
+func isHTTPS(s string) bool {
+	return len(s) >= len("https://") && strings.EqualFold(s[:len("https://")], "https://")
+}
+
+// normalizeHTTPS writes the scheme in lower case.
+func normalizeHTTPS(s string) string { return "https://" + s[len("https://"):] }
 
 var _ validationplan.Planner = Planner{}

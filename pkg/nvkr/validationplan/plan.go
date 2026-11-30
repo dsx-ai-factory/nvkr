@@ -12,9 +12,11 @@
 package validationplan
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
@@ -109,9 +111,14 @@ type TestOrigin struct {
 	Tag string `json:"tag,omitempty"`
 }
 
+var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
 func (o TestOrigin) validate() error {
 	if o.Repo == "" || o.Commit == "" {
 		return fmt.Errorf("a test origin needs a repository and a commit")
+	}
+	if !commitPattern.MatchString(o.Commit) {
+		return fmt.Errorf("test origin commit %q is not a full lowercase 40-hex commit, and a branch or tag does not pin", o.Commit)
 	}
 	return nil
 }
@@ -184,7 +191,9 @@ func NewPlannerPlan(planner string, value any) (PlannerPlan, error) {
 	if err != nil {
 		return PlannerPlan{}, err
 	}
-	digest, err := canonical.Digest(canonical.KindPlannerPlan, value)
+	// The digest describes the stored body, so it is computed from the bytes just
+	// made and not from a second serialization of value.
+	digest, err := canonical.Digest(canonical.KindPlannerPlan, json.RawMessage(raw))
 	if err != nil {
 		return PlannerPlan{}, err
 	}
@@ -197,8 +206,23 @@ func (c Component) validate() error {
 	}
 	if c.URL != "" {
 		parsed, err := url.Parse(c.URL)
-		if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || parsed.Fragment != "" {
-			return fmt.Errorf("url must be an https URL with a host, no credentials and no fragment")
+		if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+			return fmt.Errorf("url must be an https URL with a host, no credentials, no query and no fragment")
+		}
+	}
+	if c.PayloadDigest != "" && !canonical.IsDigest(c.PayloadDigest) {
+		return fmt.Errorf("payloadDigest %q is not a sha256 digest", c.PayloadDigest)
+	}
+	if c.Origin == OriginRelease {
+		// A release component names its output by digest, because a tag does not
+		// pin it, and a file served at a URL is checked against the raw digest.
+		if c.Reference != "" {
+			if _, digest, ok := strings.Cut(c.Reference, "@"); !ok || !canonical.IsDigest(digest) {
+				return fmt.Errorf("reference %q is not pinned by a sha256 digest", c.Reference)
+			}
+		}
+		if c.URL != "" && c.PayloadDigest == "" {
+			return fmt.Errorf("a release component served at a url carries a payloadDigest to check the download against")
 		}
 	}
 	switch c.Origin {
@@ -249,6 +273,9 @@ func (p Plan) Validate() error {
 		if err := checkInputs(t); err != nil {
 			return err
 		}
+		if t.Source.PlanDigest != "" && !canonical.IsDigest(t.Source.PlanDigest) {
+			return e.New(e.CodeUsage, "validation target %q has planDigest %q, which is not a digest", t.ID, t.Source.PlanDigest)
+		}
 		if t.Inputs.TestOrigin != nil {
 			if err := t.Inputs.TestOrigin.validate(); err != nil {
 				return e.Wrap(e.CodeUsage, err, "validation target %q", t.ID)
@@ -272,6 +299,11 @@ func (p Plan) Validate() error {
 		if recomputed != pp.Digest {
 			return e.New(e.CodeVerifyFailed, "planner %q's plan has digest %s, not the %s it states", pp.Planner, recomputed, pp.Digest)
 		}
+		// The file is written as stored, so the stored body is the canonical one.
+		body, err := canonical.Marshal(pp.Plan)
+		if err != nil || !bytes.Equal(body, pp.Plan) {
+			return e.New(e.CodeVerifyFailed, "planner %q's plan is not in canonical encoding", pp.Planner)
+		}
 		if _, again := kept[pp.Planner]; again {
 			return e.New(e.CodeUsage, "planner %q made more than one plan", pp.Planner)
 		}
@@ -294,6 +326,10 @@ func (p Plan) Validate() error {
 func (p Plan) Encode() ([]byte, error) {
 	if err := p.Validate(); err != nil {
 		return nil, err
+	}
+	// The wire field is always a list.
+	if p.Targets == nil {
+		p.Targets = []Target{}
 	}
 	raw, err := canonical.Marshal(p)
 	if err != nil {

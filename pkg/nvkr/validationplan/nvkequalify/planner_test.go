@@ -913,16 +913,17 @@ func TestAnUnfetchableOrMismatchedSourceFailsClosed(t *testing.T) {
 func TestATreeThatLacksTheNodeImagesCommitFailsClosed(t *testing.T) {
 	rel := release(t)
 	// The cluster API provider is built from its own repository. Resolving
-	// against that repository leaves the node image's commit absent from the
-	// tree, so what the image carries cannot be read.
+	// against that repository would leave the node image's commit absent from the
+	// tree, so the plan is refused before any tree is fetched.
 	capi := nvkefixture.RepoWith(t, "KIND_VERSION ?= v7.7.7\nCAPI_VERSION ?= v1.11.0\nNERDCTL_VERSION ?= 2.2.0\n")
 	rel.Sources[1].Repo, rel.Sources[1].Commit, rel.Sources[1].TreeHash = capi.Dir, capi.Commit, capi.Tree
 
 	in := input(t, rel, nil)
 	in.Config = plannersWith(t, map[string]any{"sourceTree": map[string]any{"fromInput": "capi-provisioned"}})
 	result, err := Planner{}.Plan(context.Background(), in)
-	if err == nil || !strings.Contains(err.Error(), "os-image/packages") {
-		t.Fatalf("err = %v, want a refusal to read the node image's lock files at a commit the tree lacks", err)
+	var coded *e.Error
+	if !errors.As(err, &coded) || coded.Code != e.CodeAmbiguous || !strings.Contains(err.Error(), "lock files are read from one tree") {
+		t.Fatalf("err = %v, want an ambiguity refusal naming the commits the lock files are read at", err)
 	}
 	if len(result.Targets) != 0 {
 		t.Fatalf("a failure returned targets: %+v", result)
@@ -1124,5 +1125,78 @@ func TestAVersionSuppliedForTheRunIsRecordedAsAnOverride(t *testing.T) {
 	}
 	if other := result.Targets[0].Inputs.Components["clusterctl"]; other.Origin != validationplan.OriginResolved {
 		t.Fatalf("clusterctl = %+v, want an untouched component to keep its origin", other)
+	}
+}
+
+func TestARegistryThatPairsASourceRefWithAnotherOutputsLocationIsRefused(t *testing.T) {
+	in := input(t, release(t), nil)
+	in.Config = plannersEdited(t, "registry.yaml", func(s string) string {
+		return strings.Replace(s, "    - name: os-image-amd64\n      resolve:\n", "    - name: os-image-amd64\n      resolve:\n        version: {strategy: nvkrSourceRef, with: {output: nvke-node-image-arm64, component: nvke-node-image}}\n", 1)
+	})
+	_, err := Planner{}.Plan(context.Background(), in)
+	if err == nil || codeOf(t, err) != e.CodeInvalidCatalog || !strings.Contains(err.Error(), "pairs the version of output nvke-node-image-arm64 with the location of output nvke-node-image-amd64") {
+		t.Fatalf("err = %v, want a refusal naming the two outputs", err)
+	}
+}
+
+func TestADeclaredBootloaderURLIsHeldToTheServedURLRule(t *testing.T) {
+	for name, served := range map[string]string{
+		"a query":     "https://images.example.test/boot.efi?token=hunter2",
+		"credentials": "https://user:hunter2@images.example.test/boot.efi",
+		"a fragment":  "https://images.example.test/boot.efi#frag",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Planner{}.Plan(context.Background(), input(t, release(t), map[string]string{VarOverrides: "os-image-bootloader-amd64=" + served}))
+			if err == nil {
+				t.Fatal("a plan was made with a URL the contract forbids")
+			}
+			if strings.Contains(err.Error(), "hunter2") {
+				t.Fatalf("the error echoes the secret: %v", err)
+			}
+		})
+	}
+}
+
+func TestAnUppercaseHTTPSSchemeIsTreatedAsHTTPS(t *testing.T) {
+	result, err := Planner{}.Plan(context.Background(), input(t, release(t), map[string]string{VarOverrides: "os-image-amd64=HTTPS://images.example.test/node-amd64.qcow2"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := result.Targets[0].Inputs.Components["os-image-amd64"]
+	if got.URL != "https://images.example.test/node-amd64.qcow2" || got.PayloadDigest != digest("7") || !strings.HasSuffix(got.Reference, "@"+digest("e")) {
+		t.Fatalf("os-image-amd64 = %+v, want the lower-case URL with the release's reference and payload digest", got)
+	}
+}
+
+func TestNodeImagesBuiltAtDifferentCommitsAreRefusedBeforeAnyFetch(t *testing.T) {
+	rel := release(t)
+	for i := range rel.Outputs {
+		if rel.Outputs[i].Name != "nvke-node-image-arm64" {
+			continue
+		}
+		moved := append([]validationplan.BuiltSource(nil), rel.Outputs[i].Sources...)
+		moved[0].Commit = strings.Repeat("9", 40)
+		rel.Outputs[i].Sources = moved
+	}
+	scratch := t.TempDir()
+	t.Setenv("TMPDIR", scratch)
+	result, err := Planner{}.Plan(context.Background(), input(t, rel, nil))
+	if err == nil || codeOf(t, err) != e.CodeAmbiguous || !strings.Contains(err.Error(), "lock files are read from one tree") {
+		t.Fatalf("err = %v, want an ambiguity refusal, since one tree cannot serve both images", err)
+	}
+	if len(result.Targets) != 0 {
+		t.Fatalf("a failure returned targets: %+v", result)
+	}
+	if left, _ := os.ReadDir(scratch); len(left) != 0 {
+		t.Fatalf("a refusal made before any fetch left %v behind", left)
+	}
+}
+
+func TestAWhitespaceSuiteIsRefused(t *testing.T) {
+	in := input(t, release(t), nil)
+	in.Config = plannersWith(t, map[string]any{"suite": "  "})
+	_, err := Planner{}.Plan(context.Background(), in)
+	if err == nil || codeOf(t, err) != e.CodeUsage {
+		t.Fatalf("err = %v, want a usage error", err)
 	}
 }

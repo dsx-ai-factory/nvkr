@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -119,7 +120,7 @@ func loadConfig(root, rel string) (Config, files, error) {
 		return Config{}, files{}, e.New(e.CodeUsage, "the %s planner configuration requires exactly one document", Name)
 	}
 	for field, value := range map[string]string{"subject": cfg.Subject, "scope": cfg.Scope, "suite": cfg.Suite} {
-		if value == "" {
+		if strings.TrimSpace(value) == "" {
 			return Config{}, files{}, e.New(e.CodeUsage, "the %s planner configuration requires %q", Name, field)
 		}
 	}

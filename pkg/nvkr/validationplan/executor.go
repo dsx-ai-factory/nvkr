@@ -4,6 +4,8 @@
 package validationplan
 
 import (
+	"strings"
+
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -41,7 +43,7 @@ func checkInputs(t Target) error {
 		var present bool
 		switch key {
 		case "suite":
-			present = t.Inputs.Suite != ""
+			present = strings.TrimSpace(t.Inputs.Suite) != ""
 		case "platform":
 			present = t.Inputs.Platform != ""
 		case "testEnv":

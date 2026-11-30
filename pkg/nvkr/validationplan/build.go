@@ -140,6 +140,17 @@ func Build(ctx context.Context, req Request, planners map[string]Planner) (*Plan
 	}
 	sort.Slice(plan.Targets, func(i, j int) bool { return plan.Targets[i].ID < plan.Targets[j].ID })
 	sort.Slice(plan.PlannerPlans, func(i, j int) bool { return plan.PlannerPlans[i].Planner < plan.PlannerPlans[j].Planner })
+	// Every planner plan is in hand here, so a link to one that no planner made
+	// is refused whatever sidecars the planners returned.
+	made := make(map[[2]string]bool, len(plan.PlannerPlans))
+	for _, pp := range plan.PlannerPlans {
+		made[[2]string{pp.Planner, pp.Digest}] = true
+	}
+	for _, t := range plan.Targets {
+		if t.Source.PlanDigest != "" && !made[[2]string{t.Source.Planner, t.Source.PlanDigest}] {
+			return nil, e.New(e.CodeVerifyFailed, "validation target %q names planner %q plan %s, which that planner did not return", t.ID, t.Source.Planner, t.Source.PlanDigest)
+		}
+	}
 	if err := plan.Validate(); err != nil {
 		return nil, err
 	}

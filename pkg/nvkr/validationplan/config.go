@@ -6,6 +6,7 @@ package validationplan
 import (
 	"bytes"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -66,6 +67,9 @@ func LoadConfig(dir string) (Config, error) {
 	return cfg, nil
 }
 
+// maxMappingKeys bounds the keys of one mapping in the configuration.
+const maxMappingKeys = 64
+
 // ReadFile reads one regular file of at most limit bytes that lies inside dir.
 // The directory is opened as a root, so a path that leaves it, by a parent
 // reference or by a symbolic link at any step, is refused. Every read of an
@@ -75,26 +79,33 @@ func ReadFile(dir, name string, limit int64) ([]byte, error) {
 	if !filepath.IsLocal(name) {
 		return nil, e.New(e.CodeUsage, "%q is not a path inside the planners directory", name)
 	}
+	// The read takes one byte past the limit to see an oversize file, so a limit
+	// that cannot hold that byte is refused.
+	if limit < 0 || limit == math.MaxInt64 {
+		return nil, e.New(e.CodeUsage, "read limit %d is not usable", limit)
+	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return nil, err
+		return nil, e.Wrap(e.CodeUsage, err, "opening the planners directory")
 	}
 	defer func() { _ = root.Close() }()
-	f, err := root.Open(name)
+	// A named pipe with no writer would block an ordinary open, so the open does
+	// not wait and the regular-file check runs on the descriptor.
+	f, err := root.OpenFile(name, os.O_RDONLY|openNonblock, 0)
 	if err != nil {
 		return nil, e.Wrap(e.CodeUsage, err, "opening %s inside the planners directory", name)
 	}
 	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
 	if err != nil {
-		return nil, err
+		return nil, e.Wrap(e.CodeUsage, err, "reading %s", filepath.Base(name))
 	}
 	if !info.Mode().IsRegular() {
 		return nil, e.New(e.CodeUsage, "%s is not a regular file", filepath.Base(name))
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
-		return nil, err
+		return nil, e.Wrap(e.CodeUsage, err, "reading %s", filepath.Base(name))
 	}
 	if int64(len(raw)) > limit {
 		return nil, e.New(e.CodeUsage, "%s exceeds %d bytes", filepath.Base(name), limit)
@@ -131,6 +142,11 @@ func rejectUnsafeNodes(n *yaml.Node, depth int) error {
 		return e.New(e.CodeUsage, "aliases, anchors and excessive nesting are forbidden in the planners configuration")
 	}
 	if n.Kind == yaml.MappingNode {
+		// The typed decode compares every pair of keys, so a wide mapping is
+		// refused before it. No mapping in this configuration has this many.
+		if len(n.Content)/2 > maxMappingKeys {
+			return e.New(e.CodeUsage, "a mapping in the planners configuration has more than %d keys", maxMappingKeys)
+		}
 		keys := map[string]bool{}
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			k := n.Content[i]

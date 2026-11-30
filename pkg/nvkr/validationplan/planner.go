@@ -11,7 +11,9 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
-// Output is one authenticated output of the release under test.
+// Output is one output the release lists. Its reference and digest come from the
+// release root for a published release, and from a diagnostic capture for a
+// local Run.
 type Output struct {
 	Name      string
 	Kind      string
@@ -41,8 +43,12 @@ type Output struct {
 	ComponentVersions map[string]string
 }
 
-// Release is the authenticated release a planner reads. The caller
-// authenticates it before a planner sees it.
+// Release is the release metadata a planner reads. For a published release the
+// caller has authenticated the signed root under its policy and checked the
+// producing attempt's handoff, and no output's own signature or evidence has
+// been verified. For a captured local Run it is a diagnostic observation:
+// nothing was authenticated, its references are `local/...` names that cannot
+// be fetched, and it lists no sources.
 type Release struct {
 	Reference string
 	Outputs   []Output
@@ -105,7 +111,7 @@ type Result struct {
 	Plans   []PlannerPlan
 }
 
-// Planner turns an authenticated release and its own configuration into
+// Planner turns a release, published or a captured local Run, and its own configuration into
 // targets. It runs nothing, claims no authority, and is a deterministic
 // function of its input.
 type Planner interface {

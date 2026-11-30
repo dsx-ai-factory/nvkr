@@ -229,7 +229,9 @@ Each planner also makes a plan in its own format. `--planner-out <dir>` writes i
 `<dir>/<planner>.json` in canonical encoding, and each target's `source.planDigest` names its typed digest
 (`nvkr.planner-plan/v1`), which is recomputed by decoding the file and canonicalizing the value and is not a hash
 of the file's bytes. The validation plan does not carry these plans, and an executor takes everything it needs
-from its target. The planner plans are written before the plan, so a written plan never names a missing file.
+from its target. When `--planner-out` is supplied, the planner plans are written before the plan, so a written plan
+never names a file that was meant to be written and is missing. A plan written with `--plan-out` alone names plans it
+does not retain.
 
 A planners directory holds `config.yaml` and each planner's own files. Each entry pairs a built-in planner
 with the executor that runs its targets and the planner's own configuration. Planners are a closed set
