@@ -93,10 +93,19 @@ func ExecuteGitHubBootPublication(ctx context.Context, plan *factory.Plan, nodeI
 	})
 }
 
+// bootPhasePublisher is the lifecycle owner of both phases; *Consumer is the
+// production implementation.
+type bootPhasePublisher interface {
+	WithPreparedBootAssets(context.Context, *BootInputExpectation, string, map[string]string, string, VerificationPolicy,
+		delivery.S3ObjectStoreOptions, delivery.BootReaderCredential, func(context.Context, *PreparedBootAssets) error) (PreparedBootDescription, error)
+	PublishBootSelection(context.Context, PreparedBootDescription, BootVerification, delivery.S3ObjectStoreOptions,
+		delivery.BootReaderCredential) (*SelectedBootReceipt, error)
+}
+
 // runGitHubBootPhase is the phase body behind ExecuteGitHubBootPublication.
-// newConsumer is a test seam; nil selects the production consumer.
+// newPublisher is a test seam; nil selects the production consumer.
 func runGitHubBootPhase(ctx context.Context, plan *factory.Plan, nodeID string, lookup func(string) string, client *http.Client, stdout io.Writer,
-	newConsumer func(factory.BootPublicationSources) (*Consumer, error),
+	newPublisher func(factory.BootPublicationSources) (bootPhasePublisher, error),
 ) error {
 	request, final, err := factory.BootPhaseForNode(plan, nodeID)
 	if err != nil {
@@ -111,16 +120,26 @@ func runGitHubBootPhase(ctx context.Context, plan *factory.Plan, nodeID string, 
 	if err != nil {
 		return err
 	}
-	if newConsumer == nil {
-		newConsumer = func(sources factory.BootPublicationSources) (*Consumer, error) {
+	if newPublisher == nil {
+		newPublisher = func(sources factory.BootPublicationSources) (bootPhasePublisher, error) {
 			return NewConsumer(ConsumerOptions{CosignBinary: sources.Signing.Binary, CosignDigest: sources.Signing.BinaryDigest,
 				Credential: sources.Signing.Credential, Registry: sources.Registry})
 		}
 	}
-	consumer, err := newConsumer(sources)
+	publisher, err := newPublisher(sources)
 	if err != nil {
 		return err
 	}
+	return executeBootPhase(ctx, plan, request, final, access, sources, publisher, stdout)
+}
+
+// executeBootPhase runs one admitted phase over its projected carriers and
+// writes that phase's single record. The preparation record is the next
+// phase's input; the final record is the Run's inventory locator.
+func executeBootPhase(ctx context.Context, plan *factory.Plan, request delivery.BootPhaseRequest, final bool, access bootPhaseAccess,
+	sources factory.BootPublicationSources, publisher bootPhasePublisher, stdout io.Writer,
+) error {
+	destination := request.Destination
 	expectation, err := PrepareBootInputs(plan)
 	if err != nil {
 		return err
@@ -128,7 +147,7 @@ func runGitHubBootPhase(ctx context.Context, plan *factory.Plan, nodeID string, 
 	policy := VerificationPolicy{Lane: LanePipeline, Scope: ScopeSelectedBootArtifacts, IdentityRegexp: sources.Signing.Identity,
 		Issuer: sources.Signing.Issuer, MinimumDiskEvidence: DiskEvidenceBuildProvenance}
 	if !final {
-		prepared, err := consumer.WithPreparedBootAssets(ctx, expectation, destination.Name, sources.Outputs, access.invocation, policy,
+		prepared, err := publisher.WithPreparedBootAssets(ctx, expectation, destination.Name, sources.Outputs, access.invocation, policy,
 			access.store, access.reader, func(context.Context, *PreparedBootAssets) error { return nil })
 		if err != nil {
 			return err
@@ -145,7 +164,7 @@ func runGitHubBootPhase(ctx context.Context, plan *factory.Plan, nodeID string, 
 	if err := canonical.UnmarshalExact(bytes.TrimSuffix(sources.Preparation, []byte{'\n'}), &prepared); err != nil {
 		return e.Wrap(e.CodeVerifyFailed, err, "decoding preliminary boot description")
 	}
-	receipt, err := consumer.PublishBootSelection(ctx, prepared, BootVerification{Reference: sources.Release, Invocation: sources.Invocation,
+	receipt, err := publisher.PublishBootSelection(ctx, prepared, BootVerification{Reference: sources.Release, Invocation: sources.Invocation,
 		Destination: destination.Name, Policy: policy, Expectation: expectation}, access.store, access.reader)
 	if err != nil {
 		var inventory *delivery.BootInventoryError

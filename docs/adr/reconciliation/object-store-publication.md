@@ -92,19 +92,23 @@ registration; generic NVKR delivery, signature and lifecycle owners retain their
 
 Generated GitHub execution is admitted only for hosted Linux jobs, keyless cosign signing and
 `per-output-v1` publication. Each destination's `prepare-boot` and `publish-boot` phases run as separate
-jobs through `lifecycle.ExecuteGitHubBootPublication`, which calls `WithPreparedBootAssets` and
-`PublishBootSelection`; the command layer only dispatches. Only those jobs receive the S3 writer role and
-serving reader. The final phase reads the aggregate invocation from release metadata as a description that
-membership authentication must match. Hosted finalization requires every provider job, including both
-phases, and records each destination's pinned inventory locator as `bootInventories` in the Run.
-Local/dry-run, development, Tekton, GitLab, projection-plugin, aggregate-only and `execute-node` phase routes
-return `CodeEngineCapability` before output. `TestBootGeneratedWorkflowOrdersPhasesAndSplitsCredentials`,
-`TestBootPublicationRefusesUnadmittedRoutes`, `TestBootFinalizationRequiresEveryPhaseJob` (Linux) and
-`TestHostedBootInventoriesRequireExactPinnedLocators` cover order, credential split, refusals and
-finalization on a synthetic Environment v3 fixture. No maintained Environment carries a selective
-destination yet, and no maintained bundle changed. These are generation and contract checks only. No
-selective provider Run, independent provisioning-client, chainload, boot, qualification or organizational
-ratification evidence is claimed.
+jobs. The ordinary object publication executor routes them to `lifecycle.ExecuteGitHubBootPublication`,
+which calls `WithPreparedBootAssets` and `PublishBootSelection`; the command layer only dispatches. Only
+those jobs receive the S3 writer role and serving reader. The final phase reads the aggregate invocation
+from release metadata as a description that membership authentication must match. Hosted finalization
+requires every provider job, including both phases, and records each destination's pinned inventory
+locator as `bootInventories` in the Run. Local/dry-run, development, Tekton, GitLab, projection-plugin,
+aggregate-only and `execute-node` phase routes return `CodeEngineCapability` before output.
+`TestBootGeneratedWorkflowOrdersPhasesAndSplitsCredentials`,
+`TestBootPhaseJobsReadRegistryWithoutWriteCredential`, `TestBootPublicationRefusesUnadmittedRoutes`,
+`TestBootFinalizationRequiresEveryPhaseJob` (Linux) and `TestHostedBootInventoriesRequireExactPinnedLocators`
+cover order, credential split, refusals and finalization on a synthetic Environment v3 fixture.
+`TestBootPhasesRoundTripRecordsIntoRunLocator` carries the preparation record to the final phase and the
+final record into the Run locator through a synthetic lifecycle publisher. No local fixture reaches a
+completed per-output hosted finalization, so `bootInventories` in a written Run is first exercised by #383.
+No maintained Environment carries a selective destination yet, and no maintained bundle changed. These
+are generation and contract checks only. No selective provider Run, independent provisioning-client,
+chainload, boot, qualification or organizational ratification evidence is claimed.
 Existing full-mirror evidence is unchanged. See the [operator boundary](../../publication-architecture.md#selective-boot-assets).
 
 | Owner | Outstanding scope |

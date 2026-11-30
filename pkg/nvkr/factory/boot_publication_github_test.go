@@ -82,9 +82,15 @@ func TestBootGeneratedWorkflowOrdersPhasesAndSplitsCredentials(t *testing.T) {
 
 func TestBootPublicationRefusesUnadmittedRoutes(t *testing.T) {
 	plan, _ := bootPlanFixture(t)
-	t.Run("local dry-run", func(t *testing.T) {
-		assertFactoryErrorCode(t, AdmitLocal(t.Context(), plan, LocalRunOptions{DryRun: true}), e.CodeEngineCapability)
-	})
+	for _, dryRun := range []bool{false, true} {
+		t.Run(map[bool]string{false: "local", true: "local dry-run"}[dryRun], func(t *testing.T) {
+			err := AdmitLocal(t.Context(), plan, LocalRunOptions{DryRun: dryRun})
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if !strings.Contains(err.Error(), "selective boot") {
+				t.Fatal("local refusal is incidental, not the explicit selective route check", err)
+			}
+		})
+	}
 	t.Run("gitlab", func(t *testing.T) {
 		assertFactoryErrorCode(t, ValidateGitLabPlan(t.Context(), plan), e.CodeEngineCapability)
 	})
@@ -250,7 +256,8 @@ func TestHostedBootInventoriesRequireExactPinnedLocators(t *testing.T) {
 				assertFactoryErrorCode(t, err, tc.code)
 				return
 			}
-			if err != nil || len(got) != 1 || got[0].Destination != "boot" || got[0].Inventory != valid {
+			want := BootInventoryLocator{Destination: "boot", Key: valid.Key, SHA256: valid.SHA256, MediaType: valid.MediaType, Size: valid.Size, VersionID: valid.VersionID}
+			if err != nil || len(got) != 1 || got[0] != want {
 				t.Fatal("completed Run does not expose the exact destination inventory locator", err)
 			}
 		})
@@ -306,5 +313,43 @@ func TestBootFinalizationRequiresEveryPhaseJob(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestBootPhaseJobsReadRegistryWithoutWriteCredential(t *testing.T) {
+	plan, _ := bootPlanFixtureWith(t, func(environment *definition.Environment) {
+		environment.Publication.Anonymous = false
+		environment.Publication.CredentialRef = ProductionRegistryWriteCredential
+	})
+	bundle, err := RenderGitHub(t.Context(), plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	document := decodeGitHubWorkflow(t, expandedGitHubWorkflow(t, bundle))
+	_, jobs, err := githubStages(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read, write := "${{ secrets.NVKR_REGISTRY_READ }}", "${{ secrets.NVKR_REGISTRY_WRITE }}"
+	for _, phase := range []string{"prepare-boot/boot", "publish-boot/boot"} {
+		job := document.Jobs[jobs[phase]]
+		if job.Env["NVKR_CREDENTIAL"] != read || job.Env["NVKR_REGISTRY_USER"] != "${{ vars.NVKR_REGISTRY_READ_USER }}" || job.Permissions["packages"] != "" {
+			t.Fatalf("phase %s lacks its exact registry reader scope", phase)
+		}
+		for _, step := range job.Steps {
+			for _, value := range step.Env {
+				if value == write {
+					t.Fatalf("phase %s step holds the registry writer", phase)
+				}
+			}
+		}
+	}
+	signing := document.Jobs[jobs["sign/release"]]
+	writer := false
+	for _, step := range signing.Steps {
+		writer = writer || step.Env["NVKR_CREDENTIAL"] == write
+	}
+	if !writer || signing.Env["NVKR_S3_ROLE_ARN"] != "" || signing.Env[BootReaderTokenEnv] != "" {
+		t.Fatal("signing job lacks registry writer access or holds selective phase credentials")
 	}
 }

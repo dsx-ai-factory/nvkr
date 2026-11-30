@@ -554,6 +554,9 @@ after inventory readback also retains the locator and withholds completion.
 The expected inventory invocation is the aggregate's exact authenticated invocation, including when retrying
 from a later process or workflow attempt; it is not the retry's current attempt. Earlier output-local
 preparation/signing invocations retain their same-run ordering checks.
+The generated final job reads that invocation from the aggregate release metadata, an input of its compiled
+phase, as a description that membership authentication must match. Adding that input changes opt-in v7
+Plan Digests on recompilation; it changes neither producer Build Digests nor existing full-mirror Plans.
 Aggregate signing may occur on a later same-run attempt than assembly. The original authenticated production
 proof supplies that signing invocation; it must not precede assembly or cross runs. It does not replace the
 aggregate assembly invocation in the inventory or receipt.

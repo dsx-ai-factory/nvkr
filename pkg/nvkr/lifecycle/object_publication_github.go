@@ -24,10 +24,18 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/provenance"
 )
 
+// githubBootPublication is the selective phase executor; tests replace it to
+// observe dispatch without hosted execution.
+var githubBootPublication = ExecuteGitHubBootPublication
+
 // ExecuteGitHubObjectPublication is the ordinary required publication operation.
 // Factory owns hosted admission and reporting; lifecycle joins the original
 // exact-input proof and payload owners before the byte transport can write.
 func ExecuteGitHubObjectPublication(ctx context.Context, plan *factory.Plan, nodeID, generatorVersion string, options factory.GitHubStepOptions) error {
+	// Selective phases are object targets too; they never enter the full-mirror executor.
+	if factory.IsBootPublicationNode(plan, nodeID) {
+		return githubBootPublication(ctx, plan, nodeID, generatorVersion, options)
+	}
 	if ctx == nil || plan == nil || plan.GeneratorVersion != generatorVersion {
 		return e.New(e.CodePipelineDrift, "object publication requires its exact generated Plan")
 	}

@@ -109,8 +109,13 @@ func BootPublicationSourcesFor(ctx context.Context, workspace string, plan *Plan
 // It is a transport locator for consumers to pin, never a selected-artifact
 // receipt: independent verification still authenticates every object.
 type BootInventoryLocator struct {
-	Destination string                `json:"destination"`
-	Inventory   delivery.StoredObject `json:"inventory"`
+	Destination string `json:"destination"`
+	Key         string `json:"key"`
+	SHA256      string `json:"sha256"`
+	MediaType   string `json:"mediaType"`
+	Size        int64  `json:"size"`
+	VersionID   string `json:"versionId,omitempty"`
+	ETag        string `json:"etag,omitempty"`
 }
 
 // HostedBootInventories reads every compiled destination's restored completion
@@ -151,7 +156,8 @@ func HostedBootInventories(ctx context.Context, workspace string, plan *Plan) ([
 		if inventory.VersionID == "" && inventory.ETag == "" {
 			return nil, e.New(e.CodeVerifyFailed, "selective boot inventory locator has no provider pin")
 		}
-		locators = append(locators, BootInventoryLocator{Destination: bounds.Name, Inventory: inventory})
+		locators = append(locators, BootInventoryLocator{Destination: bounds.Name, Key: inventory.Key, SHA256: inventory.SHA256,
+			MediaType: inventory.MediaType, Size: inventory.Size, VersionID: inventory.VersionID, ETag: inventory.ETag})
 	}
 	return locators, nil
 }

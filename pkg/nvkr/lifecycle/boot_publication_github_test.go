@@ -4,10 +4,16 @@
 package lifecycle
 
 import (
+	"context"
+	"encoding/json"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
@@ -73,7 +79,7 @@ func TestGitHubBootPhaseAdmitsAccessBeforeWork(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
 			err := runGitHubBootPhase(t.Context(), plan, tc.node, githubBootLookup(tc.edit), http.DefaultClient, io.Discard,
-				func(factory.BootPublicationSources) (*Consumer, error) {
+				func(factory.BootPublicationSources) (bootPhasePublisher, error) {
 					t.Fatal("unadmitted phase constructed its publisher")
 					return nil, nil
 				})
@@ -135,6 +141,139 @@ func TestGitHubObjectHostAdmission(t *testing.T) {
 				return
 			}
 			requireBootPolicyCode(t, err, e.CodeEngineCapability)
+		})
+	}
+}
+
+// fakeBootPhasePublisher records each phase call and returns synthetic
+// lifecycle results; it stands in for authentication, S3 and HTTPS work.
+type fakeBootPhasePublisher struct {
+	t         *testing.T
+	prepared  PreparedBootDescription
+	got       *PreparedBootDescription
+	verify    BootVerification
+	inventory delivery.StoredObject
+}
+
+func (f *fakeBootPhasePublisher) WithPreparedBootAssets(_ context.Context, expectation *BootInputExpectation, destination string,
+	references map[string]string, invocation string, policy VerificationPolicy, _ delivery.S3ObjectStoreOptions,
+	_ delivery.BootReaderCredential, use func(context.Context, *PreparedBootAssets) error,
+) (PreparedBootDescription, error) {
+	if expectation == nil || destination != "boot" || len(references) != 2 || invocation != objectOriginInvocation("2") || use == nil ||
+		policy.Scope != ScopeSelectedBootArtifacts || policy.MinimumDiskEvidence != DiskEvidenceBuildProvenance {
+		f.t.Fatal("preparation received inputs other than its admitted phase")
+	}
+	return f.prepared, nil
+}
+
+func (f *fakeBootPhasePublisher) PublishBootSelection(_ context.Context, prepared PreparedBootDescription, options BootVerification,
+	_ delivery.S3ObjectStoreOptions, _ delivery.BootReaderCredential,
+) (*SelectedBootReceipt, error) {
+	f.got, f.verify = &prepared, options
+	return &SelectedBootReceipt{issued: true, description: SelectedBootDescription{Destination: prepared.Destination, Inventory: f.inventory}}, nil
+}
+
+func TestBootPhasesRoundTripRecordsIntoRunLocator(t *testing.T) {
+	plan := githubBootPhasePlan(t, "bearer")
+	artifacts := map[string]factory.Artifact{}
+	for _, artifact := range plan.Graph.Artifacts {
+		artifacts[artifact.ID] = artifact
+	}
+	root := plan.Targets["release"].Ref + "@sha256:" + strings.Repeat("b", 64)
+	sum := strings.Repeat("c", 64)
+	fake := &fakeBootPhasePublisher{t: t, inventory: delivery.StoredObject{Object: delivery.Object{
+		Key: "boot-publications/" + strings.Repeat("b", 64) + "/" + sum + ".json", SHA256: "sha256:" + sum, MediaType: "application/json", Size: 321}, VersionID: "v7"}}
+	phase := func(node string) (delivery.BootPhaseRequest, bool, bootPhaseAccess) {
+		request, final, err := factory.BootPhaseForNode(plan, node)
+		if err != nil {
+			t.Fatal(err)
+		}
+		access, err := admitBootPhaseAccess(plan, request.Destination, githubBootLookup(nil), http.DefaultClient)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return request, final, access
+	}
+	request, final, access := phase("prepare-boot/boot")
+	fake.prepared = PreparedBootDescription{DefinitionDigest: plan.DefinitionDigest, EnvironmentDigest: plan.EnvironmentDigest, PlanDigest: "sha256:" + strings.Repeat("d", 64),
+		PolicyDigest: "sha256:" + strings.Repeat("e", 64), Invocation: access.invocation, Selection: request.Selection, Destination: request.Destination,
+		Assets: []PreparedBootAsset{{BootStoredAsset: delivery.BootStoredAsset{Binding: delivery.BootAssetBinding{Output: "disk", Kind: "disk-image", Platform: "linux/amd64"},
+			Object: delivery.StoredObject{Object: delivery.Object{Key: "blobs/sha256/" + sum, SHA256: "sha256:" + sum, Size: 9}, ETag: `"strong"`}, URL: "https://boot.example.test/boot/blobs/sha256/" + sum},
+			PreparedInvocation: access.invocation, SignedInvocation: access.invocation}}}
+	signing := factory.BootPublicationSources{}
+	signing.Signing.Identity, signing.Signing.Issuer = plan.Environment.Signing.Identity, plan.Environment.Signing.Issuer
+	prepare := signing
+	prepare.Outputs = map[string]string{"disk": "x", "imager": "y"}
+	prepare.Record = artifacts["boot-preparation/boot"].Path
+	if err := executeBootPhase(t.Context(), plan, request, final, access, prepare, fake, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	// The next job receives that record only as transported carrier bytes.
+	raw, err := os.ReadFile(prepare.Record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, final, access = phase("publish-boot/boot")
+	publish := signing
+	publish.Release, publish.Invocation, publish.Preparation = root, objectOriginInvocation("1"), raw
+	publish.Record = artifacts["object-publication/boot"].Path
+	if err := executeBootPhase(t.Context(), plan, request, final, access, publish, fake, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if fake.got == nil || !reflect.DeepEqual(*fake.got, fake.prepared) || fake.verify.Reference != root ||
+		fake.verify.Invocation != objectOriginInvocation("1") || fake.verify.Destination != "boot" || fake.verify.Expectation == nil {
+		t.Fatal("final phase did not receive the exact preliminary description and aggregate expectation")
+	}
+	if err := os.MkdirAll(filepath.Dir(artifacts["publication/release"].Path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(artifacts["publication/release"].Path, []byte(root+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	locators, err := factory.HostedBootInventories(t.Context(), filepath.Join(".nvkr", "factory"), plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(Run{BootInventories: locators})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `"bootInventories":[{"destination":"boot","key":"` + fake.inventory.Key + `","sha256":"sha256:` + sum + `","mediaType":"application/json","size":321,"versionId":"v7"}]`
+	if !strings.Contains(string(encoded), want) {
+		t.Fatalf("Run locator shape = %s", encoded)
+	}
+	tampered := publish
+	tampered.Preparation = append(slices.Clone(raw[:len(raw)-1]), []byte(`,"extra":1}`)...)
+	tampered.Record = filepath.Join(t.TempDir(), "unused.json")
+	requireBootPolicyCode(t, executeBootPhase(t.Context(), plan, request, final, access, tampered, fake, io.Discard), e.CodeVerifyFailed)
+}
+
+func TestObjectPublicationDispatchesSelectivePhasesFirst(t *testing.T) {
+	plan := githubBootPhasePlan(t, "anonymous")
+	original := githubBootPublication
+	t.Cleanup(func() { githubBootPublication = original })
+	for _, tc := range []struct {
+		node  string
+		phase bool
+	}{{"prepare-boot/boot", true}, {"publish-boot/boot", true}, {"sign/release", false}} {
+		t.Run(tc.node, func(t *testing.T) {
+			called := false
+			githubBootPublication = func(_ context.Context, got *factory.Plan, node, version string, _ factory.GitHubStepOptions) error {
+				called = true
+				if got != plan || node != tc.node || version != plan.GeneratorVersion {
+					t.Fatal("dispatch changed the frozen phase operation")
+				}
+				return e.New(e.CodeUnavailable, "synthetic phase failure")
+			}
+			err := ExecuteGitHubObjectPublication(t.Context(), plan, tc.node, plan.GeneratorVersion, factory.GitHubStepOptions{Stdout: io.Discard, Stderr: io.Discard})
+			if called != tc.phase {
+				t.Fatal("selective phase dispatch differs from the compiled phases")
+			}
+			if tc.phase {
+				requireBootPolicyCode(t, err, e.CodeUnavailable)
+			} else if err == nil {
+				t.Fatal("non-object node entered the object publisher")
+			}
 		})
 	}
 }
