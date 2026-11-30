@@ -21,6 +21,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/internal/sourcegit"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/ociclosure"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
@@ -167,12 +168,13 @@ func (b *BoundValidation) execute(ctx context.Context, id string, options Execut
 	if result.State == ExecutionNotStarted {
 		return result, err
 	}
+	if err != nil && result.Status == StatusPassed {
+		// The Run was not held intact through the whole suite: a pass cannot stand,
+		// even when cleanup also failed. Other verdicts keep their own status.
+		result.Status, result.Reason = StatusExecutionError, "bound Run was not held through the suite: "+err.Error()
+	}
 	if suiteErr != nil {
 		return result, suiteErr
-	}
-	if err != nil {
-		// The Run was not held intact through the whole suite: a pass cannot stand.
-		result.Status, result.Reason = StatusExecutionError, "bound Run was not held through the suite: "+err.Error()
 	}
 	return result, err
 }
@@ -188,15 +190,30 @@ func (b *BoundValidation) runSuite(ctx context.Context, suite BoundSuite, option
 	if err != nil {
 		return setupFailure(ctx, result, e.Wrap(e.CodeBuildFailed, err, "creating private validation workspace"))
 	}
+	// A container that could not be confirmed removed is a cleanup failure; the
+	// run's own error stays primary.
+	containerLeft := false
+	run := func(command pipeline.IsolatedCommand) error {
+		err := x.run(ctx, command, options.Stdout, options.Stderr)
+		containerLeft = containerLeft || errors.Is(err, pipeline.ErrContainerNotRemoved)
+		return err
+	}
 	defer func() {
-		if err := os.RemoveAll(workspace); err != nil {
+		removeErr := os.RemoveAll(workspace)
+		switch {
+		case removeErr != nil:
 			result.Cleanup = CleanupFailed
 			if returnErr == nil {
-				returnErr = e.Wrap(e.CodeBuildFailed, err, "removing validation workspace")
+				returnErr = e.Wrap(e.CodeBuildFailed, removeErr, "removing validation workspace")
 			}
-			return
+		case containerLeft:
+			result.Cleanup = CleanupFailed
+			if returnErr == nil {
+				returnErr = e.New(e.CodeBuildFailed, "suite container was not confirmed removed")
+			}
+		default:
+			result.Cleanup = CleanupComplete
 		}
-		result.Cleanup = CleanupComplete
 	}()
 	cache := filepath.Join(workspace, "cache")
 	if err := os.Mkdir(cache, 0o700); err != nil {
@@ -227,7 +244,7 @@ func (b *BoundValidation) runSuite(ctx context.Context, suite BoundSuite, option
 	if suite.Acquisition != nil {
 		acquire := command
 		acquire.Command, acquire.Timeout = substituteAll(suite.Acquisition.Command, references), acquisitionTimeout
-		if err := x.run(ctx, acquire, options.Stdout, options.Stderr); err != nil {
+		if err := run(acquire); err != nil {
 			return setupFailure(ctx, result, codedAs(err, e.CodeBuildFailed, "acquisition command failed"))
 		}
 	}
@@ -242,9 +259,21 @@ func (b *BoundValidation) runSuite(ctx context.Context, suite BoundSuite, option
 		test.Inputs = append(test.Inputs, pipeline.IsolatedMount{Source: staged[role], Target: path.Join(inputsPath, role, suite.Inputs[role].Output)})
 	}
 	result.State = ExecutionRunning
-	verdictErr := processVerdict(ctx, x.run(ctx, test, options.Stdout, options.Stderr), result)
+	verdictErr := processVerdict(ctx, run(test), result)
 	for _, role := range slices.Sorted(maps.Keys(staged)) {
-		if digest, err := fileDigest(staged[role]); err != nil || digest != suite.Inputs[role].Digest {
+		digest, err := fileDigest(ctx, staged[role])
+		switch {
+		case err != nil && ctx.Err() != nil:
+			// Cancellation stops the recheck; it is not evidence of changed bytes.
+			if result.Status != StatusPassed {
+				return verdictErr
+			}
+			result.Status, result.Reason = StatusExecutionError, "canceled while rechecking inputs"
+			return e.Wrap(e.CodeTimeout, ctx.Err(), "rechecking suite %q inputs canceled", suite.ID)
+		case err != nil:
+			result.Status, result.Reason = StatusExecutionError, fmt.Sprintf("input %q could not be rechecked after execution", role)
+			return e.Wrap(e.CodeVerifyFailed, err, "rechecking suite %q input %q", suite.ID, role)
+		case digest != suite.Inputs[role].Digest:
 			result.Status, result.Reason = StatusExecutionError, fmt.Sprintf("input %q bytes changed during execution", role)
 			return e.New(e.CodeVerifyFailed, "suite %q input %q bytes changed during execution", suite.ID, role)
 		}
@@ -355,14 +384,14 @@ func substituteAll(values []string, references map[string]string) []string {
 	return result
 }
 
-func fileDigest(file string) (string, error) {
+func fileDigest(ctx context.Context, file string) (string, error) {
 	f, err := os.Open(file)
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = f.Close() }()
 	hash := sha256.New()
-	if _, err := io.Copy(hash, f); err != nil {
+	if _, err := ociclosure.CopyContext(ctx, hash, f); err != nil {
 		return "", err
 	}
 	return "sha256:" + hex.EncodeToString(hash.Sum(nil)), nil

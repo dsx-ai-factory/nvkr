@@ -109,9 +109,11 @@ func TestIsolatedCommandArguments(t *testing.T) {
 			if !reflect.DeepEqual(mounts, want) {
 				t.Fatalf("mounts = %v, want %v", mounts, want)
 			}
-			tail := append([]string{command.Image}, command.Command...)
+			// The executable replaces any image entrypoint; the remaining
+			// arguments follow the image unchanged.
+			tail := append([]string{"--entrypoint=" + command.Command[0], command.Image}, command.Command[1:]...)
 			if !reflect.DeepEqual(args[len(args)-len(tail):], tail) {
-				t.Fatal("image and argument vector must end the invocation unchanged", args)
+				t.Fatal("entrypoint, image and argument vector must end the invocation unchanged", args)
 			}
 		})
 	}
@@ -202,6 +204,82 @@ func TestIsolatedCommandPreservesExitStatus(t *testing.T) {
 	}
 	if cleaned != 1 {
 		t.Fatal("failed container was not reaped")
+	}
+	if errors.Is(err, ErrContainerNotRemoved) {
+		t.Fatal("confirmed removal reported as a cleanup failure", err)
+	}
+}
+
+func TestIsolatedCommandReportsUnremovedContainer(t *testing.T) {
+	exit := exec.Command("sh", "-c", "exit 3").Run()
+	timedOut := func(opts RunOptions, _ ...string) error {
+		<-opts.ctx().Done()
+		return opts.ctx().Err()
+	}
+	for _, tc := range []struct {
+		name string
+		run  func(RunOptions, ...string) error
+		code e.Code
+	}{
+		{"failed", func(RunOptions, ...string) error { return exit }, ""},
+		{"timeout", timedOut, e.CodeTimeout},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			command := isolatedFixture(t)
+			if tc.code == e.CodeTimeout {
+				command.Timeout = time.Millisecond
+			}
+			err := runIsolatedFixture(t, command, tc.run, func(context.Context, time.Duration, string, []string) error {
+				return errors.New("daemon unreachable")
+			})
+			if !errors.Is(err, ErrContainerNotRemoved) {
+				t.Fatalf("unremoved container not reported: %v", err)
+			}
+			// The run's own outcome stays primary.
+			var status *exec.ExitError
+			var coded *e.Error
+			switch {
+			case tc.code == "" && (!errors.As(err, &status) || status.ExitCode() != 3):
+				t.Fatalf("exit status lost: %v", err)
+			case tc.code != "" && (!errors.As(err, &coded) || coded.Code != tc.code):
+				t.Fatalf("got %v, want %s", err, tc.code)
+			}
+		})
+	}
+}
+
+// fakeDocker writes a runtime stand-in: `rm` exits with rmStatus, `ps` prints
+// listed and exits with psStatus.
+func fakeDocker(t *testing.T, rmStatus int, listed string, psStatus int) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "docker")
+	script := fmt.Sprintf("#!/bin/sh\ncase \"$1\" in\nrm) exit %d ;;\nps) printf '%%s' '%s'; exit %d ;;\nesac\nexit 99\n", rmStatus, listed, psStatus)
+	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestRemoveIsolatedContainerConfirmsAbsence(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		rmStatus, psStatus int
+		listed             string
+		removed            bool
+	}{
+		{"removed", 0, 0, "", true},
+		{"already-removed", 1, 0, "", true},
+		{"other-name-only", 1, 0, "nvkr-fixture-2\n", true},
+		{"still-present", 1, 0, "nvkr-fixture-2\nnvkr-fixture\n", false},
+		{"listing-failed", 1, 1, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			docker := fakeDocker(t, tc.rmStatus, tc.listed, tc.psStatus)
+			err := removeIsolatedContainer(t.Context(), time.Second, docker, []string{"nvkr-fixture"})
+			if tc.removed != (err == nil) {
+				t.Fatalf("removed=%t, got %v", tc.removed, err)
+			}
+		})
 	}
 }
 

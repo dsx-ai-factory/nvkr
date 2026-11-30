@@ -11,6 +11,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -338,6 +339,30 @@ func TestExecuteOutcomes(t *testing.T) {
 			f.results = []error{nil, exitStatus(t, 2)}
 			f.during = changeStaged
 		}, StatusExecutionError, TerminationExited, 2, e.CodeVerifyFailed, 2},
+		{"input-missing-at-recheck", func(_ *testing.T, f *fakeExecutor, _ *fakeRun, _ context.CancelFunc) {
+			f.during = func(command pipeline.IsolatedCommand) {
+				if command.Offline {
+					_ = os.Remove(command.Inputs[0].Source)
+				}
+			}
+		}, StatusExecutionError, TerminationExited, 0, e.CodeVerifyFailed, 2},
+		// Cancellation after the command exits stops the input recheck: a pass
+		// cannot stand, but it is not reported as changed bytes.
+		{"canceled-at-recheck-after-pass", func(_ *testing.T, f *fakeExecutor, _ *fakeRun, cancel context.CancelFunc) {
+			f.during = func(command pipeline.IsolatedCommand) {
+				if command.Offline {
+					cancel()
+				}
+			}
+		}, StatusExecutionError, TerminationExited, 0, e.CodeTimeout, 2},
+		{"canceled-at-recheck-after-failure", func(t *testing.T, f *fakeExecutor, _ *fakeRun, cancel context.CancelFunc) {
+			f.results = []error{nil, exitStatus(t, 2)}
+			f.during = func(command pipeline.IsolatedCommand) {
+				if command.Offline {
+					cancel()
+				}
+			}
+		}, StatusFailed, TerminationExited, 2, e.CodeBuildFailed, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			bound, run := boundFixture(t, preparedFixture(t))
@@ -366,6 +391,65 @@ func TestExecuteRunReleasedDuringSuiteIsNotAPass(t *testing.T) {
 	catalogCode(t, err, e.CodeTimeout)
 	if result.Status != StatusExecutionError || result.Reason == "" || result.Cleanup != CleanupComplete {
 		t.Fatalf("a suite whose Run was released reported %+v", result)
+	}
+	// Only a pass is invalidated: a failed suite keeps its verdict and error.
+	bound, run = boundFixture(t, preparedFixture(t))
+	run.afterOperation = e.Wrap(e.CodeTimeout, context.Canceled, "local diagnostic operation canceled")
+	fake := &fakeExecutor{t: t, results: []error{nil, exitStatus(t, 2)}}
+	result, err = bound.execute(t.Context(), "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: t.TempDir()}, fake.executor())
+	catalogCode(t, err, e.CodeBuildFailed)
+	if result.Status != StatusFailed || result.ExitCode == nil || *result.ExitCode != 2 {
+		t.Fatalf("a failed suite lost its verdict to the released Run: %+v", result)
+	}
+}
+
+func TestExecuteReportsUnremovedContainer(t *testing.T) {
+	unremoved := fmt.Errorf("%w: daemon unreachable", pipeline.ErrContainerNotRemoved)
+	timedOut := e.Wrap(e.CodeTimeout, context.DeadlineExceeded, "container execution canceled")
+	for _, tc := range []struct {
+		name     string
+		results  func(*testing.T) []error
+		status   SuiteStatus
+		code     e.Code
+		commands int
+	}{
+		{"suite-failed", func(t *testing.T) []error { return []error{nil, errors.Join(exitStatus(t, 2), unremoved)} }, StatusFailed, e.CodeBuildFailed, 2},
+		{"acquisition-timeout", func(*testing.T) []error { return []error{errors.Join(timedOut, unremoved)} }, StatusExecutionError, e.CodeTimeout, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bound, _ := boundFixture(t, preparedFixture(t))
+			fake, root := &fakeExecutor{t: t, results: tc.results(t)}, t.TempDir()
+			result, err := bound.execute(t.Context(), "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: root}, fake.executor())
+			// The run's own outcome stays primary; the container is a cleanup failure.
+			catalogCode(t, err, tc.code)
+			if result.Status != tc.status || result.Cleanup != CleanupFailed || len(fake.commands) != tc.commands {
+				t.Fatalf("unremoved container not recorded as a cleanup failure: %+v", result)
+			}
+			requireEmptyRoot(t, root)
+		})
+	}
+}
+
+func TestExecuteRunReleasedWithCleanupFailureIsNotAPass(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores the directory permissions this test uses to make removal fail")
+	}
+	bound, run := boundFixture(t, preparedFixture(t))
+	run.afterOperation = e.Wrap(e.CodeTimeout, context.Canceled, "local diagnostic operation canceled")
+	fake := &fakeExecutor{t: t}
+	locked := ""
+	fake.during = func(command pipeline.IsolatedCommand) {
+		if command.Offline {
+			locked = command.Cache
+			_ = os.WriteFile(filepath.Join(locked, "entry"), nil, 0o600)
+			_ = os.Chmod(locked, 0o500)
+		}
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+	result, err := bound.execute(t.Context(), "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: t.TempDir()}, fake.executor())
+	catalogCode(t, err, e.CodeBuildFailed)
+	if result.Status != StatusExecutionError || result.Cleanup != CleanupFailed || !strings.Contains(result.Reason, "not held") {
+		t.Fatalf("a pass survived a released Run because cleanup also failed: %+v", result)
 	}
 }
 

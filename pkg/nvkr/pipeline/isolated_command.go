@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -73,7 +74,7 @@ func RunIsolatedCommand(ctx context.Context, command IsolatedCommand, stdout, st
 	if err := AdmitIsolatedCommandUser(); err != nil {
 		return err
 	}
-	err := runIsolatedCommand(ctx, containerName(ir.Node{ID: "validation"}), command, stdout, stderr, runContainerRuntime, runReaperCleanupCommand)
+	err := runIsolatedCommand(ctx, containerName(ir.Node{ID: "validation"}), command, stdout, stderr, runContainerRuntime, removeIsolatedContainer)
 	var coded *e.Error
 	if err == nil || errors.As(err, &coded) {
 		return err
@@ -137,12 +138,40 @@ func (c IsolatedCommand) arguments(name string) []string {
 	for _, binding := range c.Environment {
 		args = append(args, "--env", binding)
 	}
-	return append(append(args, c.Image), c.Command...)
+	// The command's executable replaces the image's entrypoint and default
+	// command, so an image entrypoint cannot run in place of the command.
+	args = append(args, "--entrypoint="+c.Command[0], c.Image)
+	return append(args, c.Command[1:]...)
+}
+
+// ErrContainerNotRemoved marks an error whose container could not be confirmed
+// removed after a failed, timed-out or canceled run. The run's own error stays
+// primary; errors.Is reports this cleanup failure separately.
+var ErrContainerNotRemoved = errors.New("container removal not confirmed")
+
+// removeIsolatedContainer force-removes the containers and, when removal
+// reports an error, confirms each is gone. `--rm` has usually removed a container
+// whose process exited, so `docker rm -f` then fails although nothing is left.
+func removeIsolatedContainer(ctx context.Context, grace time.Duration, docker string, names []string) error {
+	removeErr := runReaperCleanupCommand(ctx, grace, docker, names)
+	if removeErr == nil {
+		return nil
+	}
+	for _, name := range names {
+		cmd := execCmd(RunOptions{Ctx: ctx}, docker, "ps", "--all", "--filter", "name="+name, "--format", "{{.Names}}")
+		cmd.WaitDelay = grace
+		out, err := outputOwnedCommand(ctx, cmd)
+		if err != nil || slices.Contains(strings.Fields(string(out)), name) {
+			return errors.Join(removeErr, err)
+		}
+	}
+	return nil
 }
 
 // runBoundedContainer uses the existing runtime boundary and cleanup registry.
 // Registration precedes process start; cleanup has an independent bounded context
-// and is joined before returning, so callers may then remove mounted paths.
+// and is joined before returning. A container that could not be confirmed removed
+// is reported with ErrContainerNotRemoved alongside the run's own error.
 func runBoundedContainer(ctx context.Context, name string, timeout time.Duration, args []string, stdout, stderr io.Writer,
 	run func(RunOptions, ...string) error, cleanup reaperCleanupCommand) error {
 	if stdout == nil {
@@ -169,7 +198,15 @@ func runBoundedContainer(ctx context.Context, name string, timeout time.Duration
 	cancel()
 	reap.close()
 	if executionErr != nil {
-		return e.Wrap(e.CodeTimeout, executionErr, "container execution canceled")
+		err = e.Wrap(e.CodeTimeout, executionErr, "container execution canceled")
 	}
-	return err
+	removal := reap.removalError()
+	if removal == nil {
+		return err
+	}
+	removal = fmt.Errorf("%w: %w", ErrContainerNotRemoved, removal)
+	if err == nil {
+		return e.Wrap(e.CodeBuildFailed, removal, "removing container %s", name)
+	}
+	return errors.Join(err, removal)
 }

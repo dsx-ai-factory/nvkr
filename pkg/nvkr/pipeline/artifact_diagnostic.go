@@ -29,7 +29,7 @@ type ArtifactDiagnostic struct {
 // RunArtifactDiagnostic acquires dependencies without the artifact and runs the
 // selected upstream suite offline against read-only source and staged bytes.
 func RunArtifactDiagnostic(ctx context.Context, input ArtifactDiagnostic, stdout, stderr io.Writer) error {
-	err := runArtifactDiagnostic(ctx, input, stdout, stderr, runContainerRuntime, runReaperCleanupCommand)
+	err := runArtifactDiagnostic(ctx, input, stdout, stderr, runContainerRuntime, removeIsolatedContainer)
 	var coded *e.Error
 	if err == nil || errors.As(err, &coded) {
 		return err

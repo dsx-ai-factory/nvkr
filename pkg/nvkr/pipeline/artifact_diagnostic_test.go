@@ -93,7 +93,7 @@ func TestArtifactDiagnosticIsolationAndCommands(t *testing.T) {
 			if slices.Contains(acquire, "NVKECTL=/artifact/nvkectl") || strings.Contains(strings.Join(acquire, " "), "dst=/artifact") {
 				t.Fatal("artifact exposed to acquisition")
 			}
-			if !reflect.DeepEqual(acquire[len(acquire)-4:], []string{input.Image, "go", "mod", "download"}) {
+			if !reflect.DeepEqual(acquire[len(acquire)-4:], []string{"--entrypoint=go", input.Image, "mod", "download"}) {
 				t.Fatal(acquire)
 			}
 			for _, command := range [][]string{acquire, offline} {

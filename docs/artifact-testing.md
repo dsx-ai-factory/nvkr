@@ -88,7 +88,8 @@ The package then executes one bound suite at a time, holding the Run open for th
 5. Rehash every staged input, then remove the workspace.
 
 Both commands run in the bound image as the invoking user's UID and GID, not the image's default
-user, from `/src/<workingDirectory>`. Execution refuses to start when NVKR runs as root
+user, from `/src/<workingDirectory>`. The first element of each command replaces the image's
+entrypoint and default command, so an image entrypoint cannot run in its place. Execution refuses to start when NVKR runs as root
 (`engine-capability`): without user-namespace remapping, root in the container would be root on the
 host if the container were ever escaped. Run NVKR as an unprivileged user. Both commands run with
 a read-only root filesystem, all capabilities dropped, no new privileges and the same
@@ -102,10 +103,15 @@ is failed. A command the container runtime could not launch (runtime status 125â
 a cancellation, a setup failure or input bytes that changed during the run are an execution
 error. Raw output is passed through unchanged. Unlike the profile route below, the result checks
 for missing, empty, skipped or incomplete Go test results are not applied, so a suite that
-exits 0 having skipped its tests passes. Workspace cleanup is recorded separately and never
-replaces a suite failure; container removal uses the existing reaper and is best effort.
-Execution is contract-tested with mocked source import and container runs only; no suite has
-been run through it against a real Run.
+exits 0 having skipped its tests passes. A pass also becomes an execution error if the Run is
+not held intact through the suite or the input recheck is canceled. Cleanup is recorded
+separately and never replaces a suite failure: it fails when the workspace cannot be removed or
+a failed, timed-out or canceled container cannot be confirmed removed.
+
+Execution is contract-tested with mocked source import and container runs. Manual runs of both
+`nvke/nvkectl` suites through it, against a real local Run on macOS ARM64 Docker, passed, and
+the failure cases behaved as described above. No logs of those runs were retained, so they are
+not recorded runtime acceptance. Native Linux AMD64 and ARM64 acceptance remains open.
 
 `validators run --profile` below still uses the earlier indexed catalog under
 `inputs/testing/validators/` until it is migrated.

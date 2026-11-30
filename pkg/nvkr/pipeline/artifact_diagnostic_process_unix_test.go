@@ -41,7 +41,7 @@ func TestArtifactDiagnosticProcessCleanup(t *testing.T) {
 				"rm) trap '' TERM; printf '%s\\n' \"$$\" > '" + strings.ReplaceAll(pidPath, "'", "'\"'\"'") + "'; exec sleep 30;;\n" +
 				"run) case '" + test.mode + "' in\n" +
 				"  timeout) exec sleep 30;;\n" +
-				"  suite) for argument do [ \"$argument\" != make ] || exit 7; done; exit 0;;\n" +
+				"  suite) for argument do [ \"$argument\" != --entrypoint=make ] || exit 7; done; exit 0;;\n" +
 				"  *) exit 7;;\nesac;;\n*) exit 99;;\nesac\n"
 			if err := os.WriteFile(filepath.Join(root, "docker"), []byte(script), 0o755); err != nil {
 				t.Fatal(err)
