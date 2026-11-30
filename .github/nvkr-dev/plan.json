@@ -390,7 +390,7 @@
   "environmentDigest": "sha256:6cfc17a822fe089862a222c5a5894abb9434cd5dbc253480b6c2947d46e0d3ed",
   "environmentPath": "inputs/environments/github-development.yaml",
   "generatorVersion": "dev (unknown)",
-  "graphDigest": "sha256:ec008643b9df4f4c7715b10ae290358e6db442ebb914c90fd7eb64f1a5d1241a",
+  "graphDigest": "sha256:c5917d3b6242f4e97567711dd3f3cb3a9f9cdb48b5064eae8d3cb8150097e86b",
   "lifecycleOutputs": {
     "file": ".github/nvkr-plan-store/plan/outputs-nvke.json"
   },

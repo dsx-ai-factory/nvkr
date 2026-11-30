@@ -1237,7 +1237,7 @@ jobs:
     # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-disk-nvke-node-fde-amd64)
     name: 'Build and package producer evidence for nvke-node-fde-amd64'
     runs-on: 'arc-amd64-kvm'
-    timeout-minutes: 1165
+    timeout-minutes: 1200
     needs: [nvkr-process-nvke-node-fde-amd64-fetch-nv-6b1f778c7275]
     if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     environment: 'nvkr-dev-arc'
@@ -1304,6 +1304,14 @@ jobs:
           nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
         if: '${{ failure() && steps.run-disk.outputs.packer_diagnostics != '''' }}'
         timeout-minutes: 5
+      - name: Stage disk at destination by digest
+        id: stage-disk
+        timeout-minutes: 35
+        env:
+          NVKR_CI_REPOSITORY_TOKEN: '${{ github.token }}'
+          NVKR_CREDENTIAL: '${{ secrets.NVKR_DEV_REGISTRY_STAGE_WRITE }}'
+          NVKR_REGISTRY_USER: '${{ vars.NVKR_DEV_REGISTRY_STAGE_WRITE_USER }}'
+        run: ./nvkr-exec factory github stage-disk --plan .github/nvkr-dev/plan.json --output nvke-node-fde-amd64
       - &operation-collect-node-outputs-part-3
         name: collect node outputs part-3
         uses: ./.github/nvkr-dev/actions/shared/collect-node-outputs
@@ -1455,7 +1463,7 @@ jobs:
     # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-disk-nvke-node-fde-arm64)
     name: 'Build and package producer evidence for nvke-node-fde-arm64'
     runs-on: 'arc-arm64-kvm'
-    timeout-minutes: 1165
+    timeout-minutes: 1200
     needs: [nvkr-process-nvke-node-fde-arm64-fetch-ds-b640841e87c1, nvkr-process-nvke-node-fde-arm64-fetch-nv-f13f95b2e717]
     if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     environment: 'nvkr-dev-arc'
@@ -1511,6 +1519,14 @@ jobs:
           nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
         if: '${{ failure() && steps.run-disk.outputs.packer_diagnostics != '''' }}'
         timeout-minutes: 5
+      - name: Stage disk at destination by digest
+        id: stage-disk
+        timeout-minutes: 35
+        env:
+          NVKR_CI_REPOSITORY_TOKEN: '${{ github.token }}'
+          NVKR_CREDENTIAL: '${{ secrets.NVKR_DEV_REGISTRY_STAGE_WRITE }}'
+          NVKR_REGISTRY_USER: '${{ vars.NVKR_DEV_REGISTRY_STAGE_WRITE_USER }}'
+        run: ./nvkr-exec factory github stage-disk --plan .github/nvkr-dev/plan.json --output nvke-node-fde-arm64
       - *operation-collect-node-outputs-part-3
       - *operation-collect-node-outputs-part-4
       - *operation-collect-node-outputs-part-5
@@ -1582,7 +1598,7 @@ jobs:
     # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-disk-nvke-node-fde-ubuntu24-amd64)
     name: 'Build and package producer evidence for nvke-node-fde-ubuntu24-amd64'
     runs-on: 'arc-amd64-kvm'
-    timeout-minutes: 1165
+    timeout-minutes: 1200
     needs: [nvkr-process-nvke-node-fde-ubuntu24-amd64-3126cbc279ad, nvkr-process-nvke-node-fde-ubuntu24-amd64-936bb6a306f9]
     if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     environment: 'nvkr-dev-arc'
@@ -1632,6 +1648,14 @@ jobs:
           nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
         if: '${{ failure() && steps.run-disk.outputs.packer_diagnostics != '''' }}'
         timeout-minutes: 5
+      - name: Stage disk at destination by digest
+        id: stage-disk
+        timeout-minutes: 35
+        env:
+          NVKR_CI_REPOSITORY_TOKEN: '${{ github.token }}'
+          NVKR_CREDENTIAL: '${{ secrets.NVKR_DEV_REGISTRY_STAGE_WRITE }}'
+          NVKR_REGISTRY_USER: '${{ vars.NVKR_DEV_REGISTRY_STAGE_WRITE_USER }}'
+        run: ./nvkr-exec factory github stage-disk --plan .github/nvkr-dev/plan.json --output nvke-node-fde-ubuntu24-amd64
       - *operation-collect-node-outputs-part-3
       - *operation-collect-node-outputs-part-4
       - *operation-collect-node-outputs-part-5
@@ -1704,7 +1728,7 @@ jobs:
     # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-disk-nvke-node-fde-ubuntu24-arm64)
     name: 'Build and package producer evidence for nvke-node-fde-ubuntu24-arm64'
     runs-on: 'arc-arm64-kvm'
-    timeout-minutes: 1165
+    timeout-minutes: 1200
     needs: [nvkr-process-nvke-node-fde-ubuntu24-arm64-6ab8368dcebd, nvkr-process-nvke-node-fde-ubuntu24-arm64-98ad76add607]
     if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     environment: 'nvkr-dev-arc'
@@ -1754,6 +1778,14 @@ jobs:
           nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
         if: '${{ failure() && steps.run-disk.outputs.packer_diagnostics != '''' }}'
         timeout-minutes: 5
+      - name: Stage disk at destination by digest
+        id: stage-disk
+        timeout-minutes: 35
+        env:
+          NVKR_CI_REPOSITORY_TOKEN: '${{ github.token }}'
+          NVKR_CREDENTIAL: '${{ secrets.NVKR_DEV_REGISTRY_STAGE_WRITE }}'
+          NVKR_REGISTRY_USER: '${{ vars.NVKR_DEV_REGISTRY_STAGE_WRITE_USER }}'
+        run: ./nvkr-exec factory github stage-disk --plan .github/nvkr-dev/plan.json --output nvke-node-fde-ubuntu24-arm64
       - *operation-collect-node-outputs-part-3
       - *operation-collect-node-outputs-part-4
       - *operation-collect-node-outputs-part-5
@@ -1826,7 +1858,7 @@ jobs:
     # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-disk-nvke-node-image-amd64)
     name: 'Build and package producer evidence for nvke-node-image-amd64'
     runs-on: 'arc-amd64-kvm'
-    timeout-minutes: 1165
+    timeout-minutes: 1200
     needs: [nvkr-process-nvke-node-image-amd64-fetch-57283c953423, nvkr-process-nvke-node-image-amd64-fetch-af1cf316bb45]
     if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     environment: 'nvkr-dev-arc'
@@ -1876,6 +1908,14 @@ jobs:
           nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
         if: '${{ failure() && steps.run-disk.outputs.packer_diagnostics != '''' }}'
         timeout-minutes: 5
+      - name: Stage disk at destination by digest
+        id: stage-disk
+        timeout-minutes: 35
+        env:
+          NVKR_CI_REPOSITORY_TOKEN: '${{ github.token }}'
+          NVKR_CREDENTIAL: '${{ secrets.NVKR_DEV_REGISTRY_STAGE_WRITE }}'
+          NVKR_REGISTRY_USER: '${{ vars.NVKR_DEV_REGISTRY_STAGE_WRITE_USER }}'
+        run: ./nvkr-exec factory github stage-disk --plan .github/nvkr-dev/plan.json --output nvke-node-image-amd64
       - *operation-collect-node-outputs-part-3
       - *operation-collect-node-outputs-part-4
       - *operation-collect-node-outputs-part-5
@@ -1947,7 +1987,7 @@ jobs:
     # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-disk-nvke-node-image-arm64)
     name: 'Build and package producer evidence for nvke-node-image-arm64'
     runs-on: 'arc-arm64-kvm'
-    timeout-minutes: 1165
+    timeout-minutes: 1200
     needs: [nvkr-process-nvke-node-image-arm64-fetch-cca39a7d96f5, nvkr-process-nvke-node-image-arm64-fetch-d818a8f785cc]
     if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     environment: 'nvkr-dev-arc'
@@ -1997,6 +2037,14 @@ jobs:
           nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
         if: '${{ failure() && steps.run-disk.outputs.packer_diagnostics != '''' }}'
         timeout-minutes: 5
+      - name: Stage disk at destination by digest
+        id: stage-disk
+        timeout-minutes: 35
+        env:
+          NVKR_CI_REPOSITORY_TOKEN: '${{ github.token }}'
+          NVKR_CREDENTIAL: '${{ secrets.NVKR_DEV_REGISTRY_STAGE_WRITE }}'
+          NVKR_REGISTRY_USER: '${{ vars.NVKR_DEV_REGISTRY_STAGE_WRITE_USER }}'
+        run: ./nvkr-exec factory github stage-disk --plan .github/nvkr-dev/plan.json --output nvke-node-image-arm64
       - *operation-collect-node-outputs-part-3
       - *operation-collect-node-outputs-part-4
       - *operation-collect-node-outputs-part-5
@@ -2068,7 +2116,7 @@ jobs:
     # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-disk-nvke-node-image-ubuntu24-amd64)
     name: 'Build and package producer evidence for nvke-node-image-ubuntu24-amd64'
     runs-on: 'arc-amd64-kvm'
-    timeout-minutes: 1165
+    timeout-minutes: 1200
     needs: [nvkr-process-nvke-node-image-ubuntu24-amd-49a767f783eb, nvkr-process-nvke-node-image-ubuntu24-amd-73ef2e309002]
     if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     environment: 'nvkr-dev-arc'
@@ -2118,6 +2166,14 @@ jobs:
           nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
         if: '${{ failure() && steps.run-disk.outputs.packer_diagnostics != '''' }}'
         timeout-minutes: 5
+      - name: Stage disk at destination by digest
+        id: stage-disk
+        timeout-minutes: 35
+        env:
+          NVKR_CI_REPOSITORY_TOKEN: '${{ github.token }}'
+          NVKR_CREDENTIAL: '${{ secrets.NVKR_DEV_REGISTRY_STAGE_WRITE }}'
+          NVKR_REGISTRY_USER: '${{ vars.NVKR_DEV_REGISTRY_STAGE_WRITE_USER }}'
+        run: ./nvkr-exec factory github stage-disk --plan .github/nvkr-dev/plan.json --output nvke-node-image-ubuntu24-amd64
       - *operation-collect-node-outputs-part-3
       - *operation-collect-node-outputs-part-4
       - *operation-collect-node-outputs-part-5
@@ -2190,7 +2246,7 @@ jobs:
     # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-disk-nvke-node-image-ubuntu24-arm64)
     name: 'Build and package producer evidence for nvke-node-image-ubuntu24-arm64'
     runs-on: 'arc-arm64-kvm'
-    timeout-minutes: 1165
+    timeout-minutes: 1200
     needs: [nvkr-process-nvke-node-image-ubuntu24-arm-3c05ad3853f3, nvkr-process-nvke-node-image-ubuntu24-arm-b9a91e365909]
     if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     environment: 'nvkr-dev-arc'
@@ -2240,6 +2296,14 @@ jobs:
           nvkr-ci-storage-write-token: ${{ secrets.NVKR_CI_STORAGE_WRITE_TOKEN }}
         if: '${{ failure() && steps.run-disk.outputs.packer_diagnostics != '''' }}'
         timeout-minutes: 5
+      - name: Stage disk at destination by digest
+        id: stage-disk
+        timeout-minutes: 35
+        env:
+          NVKR_CI_REPOSITORY_TOKEN: '${{ github.token }}'
+          NVKR_CREDENTIAL: '${{ secrets.NVKR_DEV_REGISTRY_STAGE_WRITE }}'
+          NVKR_REGISTRY_USER: '${{ vars.NVKR_DEV_REGISTRY_STAGE_WRITE_USER }}'
+        run: ./nvkr-exec factory github stage-disk --plan .github/nvkr-dev/plan.json --output nvke-node-image-ubuntu24-arm64
       - *operation-collect-node-outputs-part-3
       - *operation-collect-node-outputs-part-4
       - *operation-collect-node-outputs-part-5
