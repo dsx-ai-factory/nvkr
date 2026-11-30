@@ -258,7 +258,7 @@ func TestNativeCAPIAuthPreservesSourceAndRejectsChangedSlots(t *testing.T) {
 				if err == nil {
 					t.Fatal("changed source escaped admission")
 				}
-				if mutation == "stale acquired parent" && !strings.Contains(err.Error(), "differs from its acquired producer image") {
+				if mutation == "stale acquired parent" && (!strings.Contains(err.Error(), "differs from its acquired producer image") || !strings.Contains(err.Error(), strings.Repeat("d", 64)) || !strings.Contains(err.Error(), parent)) {
 					t.Fatalf("stale acquisition reported %v", err)
 				}
 				raw, readErr := os.ReadFile(filepath.Join(directory, controllers[0]+".yaml"))

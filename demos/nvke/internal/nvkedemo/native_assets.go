@@ -479,7 +479,7 @@ func prepareNativeCAPIAuth(ctx context.Context, assets NativeAssets, acquired ma
 			source, err := name.NewDigest(refs[role][0])
 			parent, parentErr := name.NewDigest(acquired[role], name.StrictValidation)
 			if err != nil || parentErr != nil || source.Name() != parent.Name() || strings.Count(string(raw), refs[role][0]) != 1 {
-				return errors.New("CAPI authentication overlay differs from its acquired producer image")
+				return fmt.Errorf("CAPI authentication overlay differs from its acquired producer image: %s overlay %q, acquired %q", role, refs[role][0], acquired[role])
 			}
 			raw = []byte(strings.Replace(string(raw), refs[role][0], selected.Reference, 1))
 		}
