@@ -167,15 +167,14 @@ func TestHardwareE2EWorkflowInputsAreExplicit(t *testing.T) {
 	for name, want := range map[string]hardwareE2EWorkflowInput{
 		"subject-commit":  {Type: "string", Required: true, Default: nil},
 		"subject-version": {Type: "string", Required: true, Default: nil},
-		"artifact-source": {Type: "choice", Required: true, Default: nil, Options: []string{"nvkr-outputs", "build-subject"}},
-		"stage":           {Type: "choice", Default: "full", Options: []string{"provision", "bootstrap", "deployment", "full"}},
-		"harness-commit":  {Type: "string", Default: ""},
+		"plan":            {Type: "string", Required: true, Default: nil},
 		"outputs-manifest": {
-			Type: "string", Default: "",
+			Type: "string", Required: true, Default: nil,
 		},
+		"stage":                         {Type: "choice", Default: "full", Options: []string{"provision", "bootstrap", "deployment", "full"}},
+		"harness-commit":                {Type: "string", Default: ""},
 		"node-user":                     {Type: "string", Default: ""},
 		"allow-node-image-version-skew": {Type: "boolean", Default: false},
-		"verify-plan":                   {Type: "boolean", Default: false},
 		"dry-run":                       {Type: "boolean", Default: false},
 		"keep-site":                     {Type: "boolean", Default: false},
 	} {
@@ -187,8 +186,14 @@ func TestHardwareE2EWorkflowInputsAreExplicit(t *testing.T) {
 			t.Fatalf("input %q is %+v, want %+v", name, got, want)
 		}
 	}
-	if len(inputs) != 11 {
-		t.Fatalf("the workflow takes exactly eleven inputs, got %d", len(inputs))
+	if len(inputs) != 10 {
+		t.Fatalf("the workflow takes exactly ten inputs, got %d", len(inputs))
+	}
+	// The plan names its own artifacts, so no input chooses where the node's software comes from.
+	for _, retired := range []string{"artifact-source", "verify-plan", "build-subject"} {
+		if _, ok := inputs[retired]; ok || strings.Contains(raw, retired) {
+			t.Fatalf("%q is retired: the plan decides what each leg stages", retired)
+		}
 	}
 	// A 40-hex literal anywhere authored as a default would pin a subject outside the dispatch.
 	if regexp.MustCompile(`default:\s*['"]?[0-9a-f]{40}`).MatchString(raw) {
@@ -242,13 +247,13 @@ func TestHardwareE2EWorkflowJobsUseHostedRunnersAndNamedPermissions(t *testing.T
 	if got := doc.Jobs["hardware-e2e"].TimeoutMinutes; got != "${{ matrix.job_timeout_minutes }}" {
 		t.Fatalf("a leg's timeout must be the harness matrix's, got %v", got)
 	}
-	// verify-node-images is skipped for build-subject, so a skipped result may be accepted only there.
+	// A skipped node image check is not a passed one, so both jobs name its success.
 	for _, name := range []string{"hardware-e2e", "summarize"} {
 		condition := doc.Jobs[name].If
 		for _, part := range []string{
 			"!cancelled()", //nolint:misspell // GitHub expression function spelling.
 			"needs.plan.result == 'success'",
-			"(inputs.artifact-source == 'build-subject' || needs.verify-node-images.result == 'success')",
+			"needs.verify-node-images.result == 'success'",
 		} {
 			if !strings.Contains(condition, part) {
 				t.Fatalf("job %s condition %q lacks %q", name, condition, part)
@@ -258,8 +263,8 @@ func TestHardwareE2EWorkflowJobsUseHostedRunnersAndNamedPermissions(t *testing.T
 	if !strings.Contains(doc.Jobs["summarize"].If, "needs.hardware-e2e.result == 'success'") || !strings.Contains(doc.Jobs["summarize"].If, "!inputs.dry-run") {
 		t.Fatalf("the summary job must follow a successful real run only, got %q", doc.Jobs["summarize"].If)
 	}
-	if doc.Jobs["verify-node-images"].If != "inputs.artifact-source == 'nvkr-outputs'" {
-		t.Fatalf("node image fetches belong to NVKR outputs only, got %q", doc.Jobs["verify-node-images"].If)
+	if doc.Jobs["verify-node-images"].If != "" {
+		t.Fatalf("the node image checks run on every dispatch, got condition %q", doc.Jobs["verify-node-images"].If)
 	}
 }
 
@@ -521,13 +526,11 @@ func TestHardwareE2EWorkflowAdmitsOnlyARealRunFromMainAndItsFirstAttempt(t *test
 		t.Fatal("everything that can be refused before a checkout or a machine is refused first")
 	}
 	for _, want := range []string{
-		`nvkr-outputs | build-subject) ;;`,
 		`[ "$REF" = refs/heads/main ]`,
 		`[ "$RUN_ATTEMPT" = 1 ]`,
 		`if [ "$DRY_RUN" != true ]; then`,
-		`^inputs/qualification/[A-Za-z0-9._-]+\.json$`,
-		`[ -z "$MANIFEST" ]`,
-		`[ "$SKEW" != true ]`,
+		`[[ "$PLAN" =~ ^inputs/qualification/[A-Za-z0-9._-]+\.json$ ]]`,
+		`[[ "$MANIFEST" =~ ^inputs/qualification/[A-Za-z0-9._-]+\.json$ ]]`,
 	} {
 		if !strings.Contains(admit.Run, want) {
 			t.Fatalf("the admission step lacks %q", want)
@@ -538,13 +541,8 @@ func TestHardwareE2EWorkflowAdmitsOnlyARealRunFromMainAndItsFirstAttempt(t *test
 	}
 	// The harness refuses a real run from any other ref; the workflow refuses before the harness does.
 	_, commits := hardwareE2EWorkflowStepNamed(t, plan, "Resolve the subject and harness commits")
-	for _, want := range []string{
-		`[[ "$harness" =~ ^[0-9a-f]{40}$ ]]`,
-		`[ "$SOURCE" = build-subject ] && [ "$harness" != "$subject" ]`,
-	} {
-		if !strings.Contains(commits.Run, want) {
-			t.Fatalf("the commit step lacks %q", want)
-		}
+	if !strings.Contains(commits.Run, `[[ "$harness" =~ ^[0-9a-f]{40}$ ]]`) {
+		t.Fatal("the commit step must refuse a harness commit that is not a full commit")
 	}
 	for _, want := range []string{
 		`[[ "$SUBJECT_COMMIT_INPUT" =~ ^[0-9a-f]{40}$ ]]`,
@@ -566,6 +564,8 @@ func TestHardwareE2EWorkflowAdmitsOnlyARealRunFromMainAndItsFirstAttempt(t *test
 		"SUBJECT_COMMIT_INPUT": "${{ inputs.subject-commit }}",
 		"SUBJECT_VERSION":      "${{ inputs.subject-version }}",
 		"HARNESS_INPUT":        "${{ inputs.harness-commit }}",
+		"PLAN":                 "${{ inputs.plan }}",
+		"MANIFEST":             "${{ inputs.outputs-manifest }}",
 	} {
 		if plan.Env[name] != want {
 			t.Fatalf("the plan job's %s = %q, want %q", name, plan.Env[name], want)
@@ -578,71 +578,44 @@ func TestHardwareE2EWorkflowAdmitsOnlyARealRunFromMainAndItsFirstAttempt(t *test
 	}
 }
 
-// No plan is committed: every run generates it with NVKE's planner, from the harness checkout, for the
-// subject the dispatch names, and the substitution script refuses a plan that names another. These
-// pins fix what the generation may read and may be told, so a changed default or a secret cannot
-// quietly change what the legs run.
-func TestHardwareE2EWorkflowGeneratesItsPlanForTheDispatchedSubject(t *testing.T) {
+// The plan job reads a committed NVKR validation plan and the node image manifest; it generates nothing.
+// These pins fix what it may read and may be told, so a changed default or a secret cannot quietly
+// change what the legs run.
+func TestHardwareE2EWorkflowReadsItsCommittedPlanAndBuildsTheMatrixFromIt(t *testing.T) {
 	doc, raw := hardwareE2ELoadWorkflow(t)
 	plan := doc.Jobs["plan"]
 
-	if got := plan.Env["SCOPE"]; got != "golden-path" {
-		t.Fatalf("the plan job's SCOPE = %q, want golden-path: the scope is authored here, not dispatched", got)
-	}
-	for _, retired := range []string{"PLAN_FIXTURE", "PLAN_PROVENANCE", "plan-fixture", "provenance.json", "inputs/qualification/nvke-plan"} {
+	for _, retired := range []string{
+		"PLAN_FIXTURE", "PLAN_PROVENANCE", "generated-plan", "Generate the plan", "Build qualify", "qualify-bin",
+		"hardware-e2e-substitute-plan.sh", "hardware-e2e-build-subject.sh", "--amd64-only", "oras", "ORAS",
+	} {
 		if strings.Contains(raw, retired) {
-			t.Fatalf("the workflow still names %q, but no plan is committed", retired)
+			t.Fatalf("the workflow still names %q, but the plan is committed and the legs pull by digest", retired)
 		}
 	}
 
-	// The order is the contract: the planner exists before it runs, runs against the checkout that holds
-	// the subject, and its output is checked before a matrix is built from it.
+	// The order is the contract: the checkout that holds the subject exists before the plan is read, the
+	// plan is validated before a matrix is built from it, and the executable the legs share is built and
+	// handed on with the plan.
 	order := []string{
 		"Admit the dispatch",
+		"Check out NVKR",
+		"Resolve the subject and harness commits",
 		"Check out the NVKE harness",
 		"Check the harness checkout holds the subject commit",
-		"Build qualify",
-		"Generate the plan",
-		"Prepare the plan",
+		"Set up Go",
+		"Build nvkr",
+		"Read the plan",
 		"Build the matrix",
 		"Upload the plan",
+		"Upload nvkr",
 	}
-	previous := -1
-	for _, name := range order {
-		index, _ := hardwareE2EWorkflowStepNamed(t, plan, name)
-		if index <= previous {
-			t.Fatalf("step %q is at %d, but must follow the step before it in %v", name, index, order)
-		}
-		previous = index
+	if len(plan.Steps) != len(order) {
+		t.Fatalf("the plan job has %d steps, want exactly %d: %v", len(plan.Steps), len(order), order)
 	}
-
-	_, generate := hardwareE2EWorkflowStepNamed(t, plan, "Generate the plan")
-	if generate.WorkingDirectory != "nvke" || generate.If != "" || generate.Uses != "" {
-		t.Fatalf("the plan is generated unconditionally by a script step inside the harness checkout, got dir %q if %q uses %q",
-			generate.WorkingDirectory, generate.If, generate.Uses)
-	}
-	// One variable, a placeholder: NVKE's registry reads the organization from it, and this job is
-	// given no secret or variable, so the plan can never carry the real organization.
-	if !reflect.DeepEqual(generate.Env, map[string]string{"QUALIFY_E2E_NGC_ORG": "<ngc-org>"}) {
-		t.Fatalf("the planner may be told only the placeholder organization, got %v", generate.Env)
-	}
-	for _, want := range []string{
-		`"$GITHUB_WORKSPACE/qualify-bin/qualify" plan`,
-		`--subject nvke`,
-		`--scope "$SCOPE"`,
-		`--version "$SUBJECT_VERSION"`,
-		`--resolution commitDescribe`,
-		`--output "$GITHUB_WORKSPACE/generated-plan/plan.json"`,
-	} {
-		if !strings.Contains(generate.Run, want) {
-			t.Fatalf("the plan generation lacks %q:\n%s", want, generate.Run)
-		}
-	}
-	// --overrides and --policy would change what the plan says without the dispatch naming it;
-	// --check-exists and --registry reach a registry, which this job holds no credentials for.
-	for _, forbidden := range []string{"--overrides", "--policy", "--check-exists", "--registry", "--root", "--resolution gitTag"} {
-		if strings.Contains(generate.Run, forbidden) {
-			t.Fatalf("the plan generation must not pass %q:\n%s", forbidden, generate.Run)
+	for index, name := range order {
+		if plan.Steps[index].Name != name {
+			t.Fatalf("plan step %d is %q, want %q", index, plan.Steps[index].Name, name)
 		}
 	}
 
@@ -657,34 +630,80 @@ func TestHardwareE2EWorkflowGeneratesItsPlanForTheDispatchedSubject(t *testing.T
 		}
 	}
 
-	// The script gets the same three facts the planner was given and the plan as generated, so what it
-	// checks is that the plan says what the dispatch asked.
-	_, prepare := hardwareE2EWorkflowStepNamed(t, plan, "Prepare the plan")
-	if prepare.Env["SUBJECT"] != "${{ steps.commits.outputs.subject }}" {
-		t.Fatalf("the script's subject commit must be the resolved one, got %q", prepare.Env["SUBJECT"])
+	_, build := hardwareE2EWorkflowStepNamed(t, plan, "Build nvkr")
+	if build.ID != "nvkr" || build.WorkingDirectory != "nvkr" || build.Env["GOTOOLCHAIN"] != "local" || build.Env["CGO_ENABLED"] != "0" {
+		t.Fatalf("nvkr must build in its checkout with the pinned local toolchain and no cgo, got %+v", build)
+	}
+	if !strings.Contains(build.Run, `go build -trimpath`) || !strings.Contains(build.Run, `./cmd/nvkr`) ||
+		!strings.Contains(build.Run, `printf 'sha256=%s\n'`) {
+		t.Fatalf("the build must write the executable and its digest for the legs, got %q", build.Run)
+	}
+	if plan.Outputs["nvkr-sha256"] != "${{ steps.nvkr.outputs.sha256 }}" {
+		t.Fatalf("the plan job must publish the digest of the executable it built, got %v", plan.Outputs)
+	}
+
+	// The intake takes the plan and the manifest as the dispatch named them, and the subject the
+	// dispatch named: the plan does not bind the commit, so this is the only place it is compared.
+	_, read := hardwareE2EWorkflowStepNamed(t, plan, "Read the plan")
+	if read.Env["SUBJECT"] != "${{ steps.commits.outputs.subject }}" || read.If != "" {
+		t.Fatalf("the intake reads the resolved subject commit and always runs, got %+v", read)
 	}
 	for _, want := range []string{
-		`subject=(--subject-commit "$SUBJECT" --subject-version "$SUBJECT_VERSION" --scope "$SCOPE")`,
-		`hardware-e2e-substitute-plan.sh --build-subject "${subject[@]}" generated-plan/plan.json plan-out`,
-		`${flags[@]+"${flags[@]}"} "${subject[@]}"`,
-		`generated-plan/plan.json "nvkr/$MANIFEST" plan-out`,
-		`--allow-node-image-version-skew`,
+		`nvkr/scripts/hardware-e2e-plan.sh`,
+		`--subject-commit "$SUBJECT" --subject-version "$SUBJECT_VERSION"`,
+		`"nvkr/$PLAN" "nvkr/$MANIFEST" plan-out`,
+		`if [ "$SKEW" = true ]; then flags+=(--allow-node-image-version-skew); fi`,
+		`${flags[@]+"${flags[@]}"}`,
 	} {
-		if !strings.Contains(prepare.Run, want) {
-			t.Fatalf("the plan preparation lacks %q:\n%s", want, prepare.Run)
+		if !strings.Contains(read.Run, want) {
+			t.Fatalf("the plan intake lacks %q:\n%s", want, read.Run)
 		}
 	}
 
-	// What NVKE generated is kept as its own artifact, because it is committed nowhere: the summary's
-	// generatedSha256 names exactly these bytes.
-	_, upload := hardwareE2EWorkflowStepNamed(t, plan, "Upload the plan as generated")
-	if upload.With["name"] != "nvkr-hardware-e2e-generated-plan-${{ github.run_id }}" ||
-		upload.With["path"] != "generated-plan/plan.json" || upload.With["if-no-files-found"] != "error" {
-		t.Fatalf("the plan as generated must be uploaded under its own name from where it was written, got %v", upload.With)
+	_, matrix := hardwareE2EWorkflowStepNamed(t, plan, "Build the matrix")
+	for _, want := range []string{
+		`nvkr/scripts/hardware-e2e-matrix.sh "$GITHUB_WORKSPACE/nvke/release/hack/qualify-e2e.sh"`,
+		`"$GITHUB_WORKSPACE/plan-out/harness-plan.json" "$GITHUB_WORKSPACE/plan-out/plan.json"`,
+		`printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"`,
+	} {
+		if !strings.Contains(matrix.Run, want) {
+			t.Fatalf("the matrix step lacks %q:\n%s", want, matrix.Run)
+		}
 	}
-	_, substituted := hardwareE2EWorkflowStepNamed(t, plan, "Upload the plan")
-	if substituted.With["path"] != "plan-out" {
-		t.Fatalf("the plan the legs run is uploaded from the script's output, got %v", substituted.With)
+	if matrix.ID != "matrix" || matrix.If != "" || len(matrix.Env) != 0 {
+		t.Fatalf("the matrix step is addressable, always runs and reads nothing of its own, got %+v", matrix)
+	}
+	if plan.Outputs["matrix"] != "${{ steps.matrix.outputs.matrix }}" {
+		t.Fatalf("the legs' matrix is the matrix step's output, got %v", plan.Outputs)
+	}
+
+	// The plan is the legs' one source of truth, and the executable is the one the plan job measured.
+	_, upload := hardwareE2EWorkflowStepNamed(t, plan, "Upload the plan")
+	if upload.With["name"] != "nvkr-hardware-e2e-plan-${{ github.run_id }}" || upload.With["path"] != "plan-out" ||
+		upload.With["if-no-files-found"] != "error" {
+		t.Fatalf("the plan the legs run is uploaded from the intake's output, got %v", upload.With)
+	}
+	_, nvkr := hardwareE2EWorkflowStepNamed(t, plan, "Upload nvkr")
+	if nvkr.With["name"] != "nvkr-hardware-e2e-nvkr-${{ github.run_id }}" || nvkr.With["path"] != "nvkr-bin/nvkr" ||
+		nvkr.With["if-no-files-found"] != "error" {
+		t.Fatalf("the executable the legs pull from is uploaded from where it was built, got %v", nvkr.With)
+	}
+
+	// Each leg verifies the executable it downloaded against the digest the plan job measured, before
+	// it runs it.
+	leg := doc.Jobs["hardware-e2e"]
+	downloadAt, download := hardwareE2EWorkflowStepNamed(t, leg, "Download nvkr")
+	checkAt, check := hardwareE2EWorkflowStepNamed(t, leg, "Check the leg is what the plan job prepared")
+	stageAt, _ := hardwareE2EWorkflowStepNamed(t, leg, "Stage the NVKR-built inputs")
+	if download.With["name"] != "nvkr-hardware-e2e-nvkr-${{ github.run_id }}" || download.With["path"] != "nvkr-bin" {
+		t.Fatalf("the leg must download the executable the plan job uploaded, got %v", download.With)
+	}
+	if !(downloadAt < checkAt && checkAt < stageAt) {
+		t.Fatal("a leg checks the executable's digest after downloading it and before staging with it")
+	}
+	if leg.Env["NVKR_SHA256"] != "${{ needs.plan.outputs.nvkr-sha256 }}" ||
+		!strings.Contains(check.Run, `[ "$have" = "$NVKR_SHA256" ]`) {
+		t.Fatalf("the leg must compare the executable with the plan job's digest, got %q", check.Run)
 	}
 }
 
@@ -699,8 +718,7 @@ func TestHardwareE2EWorkflowReferencesScriptsThatExist(t *testing.T) {
 		seen[match[1]] = true
 	}
 	for _, want := range []string{
-		"hardware-e2e-substitute-plan.sh", "hardware-e2e-matrix.sh", "hardware-e2e-stage-inputs.sh",
-		"hardware-e2e-build-subject.sh", "hardware-e2e-summary.sh",
+		"hardware-e2e-plan.sh", "hardware-e2e-matrix.sh", "hardware-e2e-stage-inputs.sh", "hardware-e2e-summary.sh",
 	} {
 		if !seen[want] {
 			t.Fatalf("the workflow does not use %s", want)
@@ -794,7 +812,7 @@ func TestHardwareE2EWorkflowCallsOnlyTheHarnessStepsItIsMeantTo(t *testing.T) {
 	}
 }
 
-func TestHardwareE2EWorkflowSelectsItsArtifactSourceBeforeAnyMachine(t *testing.T) {
+func TestHardwareE2EWorkflowStagesThePlansInputsBeforeAnyMachine(t *testing.T) {
 	doc, _ := hardwareE2ELoadWorkflow(t)
 	leg := doc.Jobs["hardware-e2e"]
 	// Every step is resolved by name first, so a renamed or removed step fails here and cannot be read as
@@ -804,18 +822,15 @@ func TestHardwareE2EWorkflowSelectsItsArtifactSourceBeforeAnyMachine(t *testing.
 		index, _ := hardwareE2EWorkflowStepNamed(t, leg, name)
 		return index
 	}
+	// Staging and the registry login run on every leg, a dry run included: the plan decides what is
+	// staged, so no input can choose another source and no leg can skip the pull.
 	want := map[string]string{
-		"Stage the NVKR-built inputs":              "inputs.artifact-source == 'nvkr-outputs'",
-		"Build the inputs from the subject commit": "inputs.artifact-source == 'build-subject'",
-		"Log in to GHCR":                           "inputs.artifact-source == 'nvkr-outputs'",
-		"Set up ORAS":                              "inputs.artifact-source == 'nvkr-outputs'",
-		"Read the pinned ORAS version":             "inputs.artifact-source == 'nvkr-outputs'",
-		"Install tsh and tbot":                     "env.DRY_RUN != 'true'",
-		"Start the Teleport identity daemon":       "env.DRY_RUN != 'true'",
-		"Check the run covered what it selected":   "always() && env.DRY_RUN != 'true'",
-		"Record the qualification result":          "always() && env.DRY_RUN != 'true'",
-		"Check every artifact the plan names":      "inputs.verify-plan",
-		"Check the selected specs fit the stage":   "",
+		"Stage the NVKR-built inputs":            "",
+		"Log in to GHCR":                         "",
+		"Install tsh and tbot":                   "env.DRY_RUN != 'true'",
+		"Start the Teleport identity daemon":     "env.DRY_RUN != 'true'",
+		"Check the run covered what it selected": "always() && env.DRY_RUN != 'true'",
+		"Check the selected specs fit the stage": "",
 	}
 	for name, condition := range want {
 		_, step := hardwareE2EWorkflowStepNamed(t, leg, name)
@@ -823,9 +838,38 @@ func TestHardwareE2EWorkflowSelectsItsArtifactSourceBeforeAnyMachine(t *testing.
 			t.Fatalf("step %q runs when %q, want %q", name, step.If, condition)
 		}
 	}
+	// The plan's reference is the only source: no step builds an input from the subject commit, pulls
+	// with another client, or asks the registry for a tag.
+	for _, step := range leg.Steps {
+		for _, forbidden := range []string{"oras ", "docker pull", "docker build", "build-subject", "controller-image", "site-inputs", "artifacts"} {
+			if strings.Contains(step.Run, forbidden) {
+				t.Fatalf("step %q contains %q; the staging script owns every pull", step.Name, forbidden)
+			}
+		}
+	}
+	_, login := hardwareE2EWorkflowStepNamed(t, leg, "Log in to GHCR")
+	if login.With["registry"] != "ghcr.io" || login.With["password"] != "${{ secrets.GITHUB_TOKEN }}" {
+		t.Fatalf("the registry login must use the run's own token for ghcr.io, got %v", login.With)
+	}
+	if at("Log in to GHCR") >= at("Stage the NVKR-built inputs") {
+		t.Fatal("the registry login must precede the pull")
+	}
+	_, stage := hardwareE2EWorkflowStepNamed(t, leg, "Stage the NVKR-built inputs")
+	for _, want := range []string{
+		`nvkr/scripts/hardware-e2e-stage-inputs.sh`,
+		`--harness "$GITHUB_WORKSPACE/nvke"`,
+		`--plan plan-out/plan.json --target "$TARGET"`,
+		`--substitutions plan-out/substitutions.json`,
+		`--nvkr nvkr-bin/nvkr`,
+		`--inputs "$SITE_INPUTS" --staged leg/staged.json --step-env "$GITHUB_ENV"`,
+	} {
+		if !strings.Contains(stage.Run, want) {
+			t.Fatalf("the staging step lacks %q:\n%s", want, stage.Run)
+		}
+	}
 	run := at("Run the e2e suite${{ inputs.dry-run && ' (dry run)' || '' }}")
 	for _, name := range []string{
-		"Stage the NVKR-built inputs", "Build the inputs from the subject commit", "Start the Teleport identity daemon",
+		"Stage the NVKR-built inputs", "Start the Teleport identity daemon",
 		"Write the e2e config", "List the specs the run selects", "Check the selected specs fit the stage",
 		"Resolve the stream", "Check the leg is what the plan job prepared",
 	} {
@@ -851,13 +895,11 @@ func TestHardwareE2EWorkflowSelectsItsArtifactSourceBeforeAnyMachine(t *testing.
 		}
 	}
 	// Both staging steps run for the versions the stream resolved, and the config names what they staged.
-	for _, staging := range []string{"Stage the NVKR-built inputs", "Build the inputs from the subject commit"} {
-		if at(staging) <= at("Resolve the stream") {
-			t.Fatalf("%q stages for the versions the stream resolved, so it follows the resolution", staging)
-		}
-		if at("Write the e2e config") <= at(staging) {
-			t.Fatalf("the e2e config names the staged images, so it is written after %q", staging)
-		}
+	if at("Stage the NVKR-built inputs") <= at("Resolve the stream") {
+		t.Fatal("staging follows the stream's resolution, which it reads")
+	}
+	if at("Write the e2e config") <= at("Stage the NVKR-built inputs") {
+		t.Fatal("the e2e config names the staged images, so it is written after staging")
 	}
 	_, list := hardwareE2EWorkflowStepNamed(t, leg, "List the specs the run selects")
 	const filter = `"site-controller && !${SITE_TENANT_EXCLUDE}"`
@@ -892,44 +934,40 @@ func TestHardwareE2EWorkflowSelectsItsArtifactSourceBeforeAnyMachine(t *testing.
 	}
 }
 
-// NVKE's site-input build makes the arm64 images with Docker on the hosted AMD64 runner, which has no
-// arm64 emulation, so only a build from the subject commit is narrowed to the amd64 stream. NVKR outputs
-// are pulled, not built, and keep both streams.
-func TestHardwareE2EWorkflowDispatchesOnlyTheAmd64StreamForABuildFromTheSubjectCommit(t *testing.T) {
-	doc, text := hardwareE2ELoadWorkflow(t)
-	_, step := hardwareE2EWorkflowStepNamed(t, doc.Jobs["plan"], "Build the matrix")
-	const flag = "--amd64-only"
-	if got := strings.Count(text, flag); got != 1 {
-		t.Fatalf("%s appears %d times in the workflow, want once, in the build-subject branch of the matrix step", flag, got)
-	}
-	ifAt := strings.Index(step.Run, `if [ "$SOURCE" = build-subject ]; then`)
-	flagAt := strings.Index(step.Run, "flags+=("+flag+")")
-	fiAt := strings.Index(step.Run, "\nfi\n")
-	if ifAt < 0 || flagAt < ifAt || fiAt < flagAt {
-		t.Fatalf("the flag must be added only when the artifact source is build-subject, got:\n%s", step.Run)
-	}
-	for _, want := range []string{
-		`flags=()`,
-		`hardware-e2e-matrix.sh ${flags[@]+"${flags[@]}"} "$GITHUB_WORKSPACE/nvke/release/hack/qualify-e2e.sh"`,
-		`>> "$GITHUB_STEP_SUMMARY"`,
-	} {
-		if !strings.Contains(step.Run, want) {
-			t.Errorf("the matrix step lacks %q:\n%s", want, step.Run)
-		}
-	}
-	if len(step.Env) != 0 || step.If != "" {
-		t.Errorf("the matrix step reads SOURCE from the plan job's environment and always runs, got env %v and if %q", step.Env, step.If)
-	}
-	if got := doc.Jobs["plan"].Env["SOURCE"]; got != "${{ inputs.artifact-source }}" {
-		t.Errorf("the plan job's SOURCE = %q, want the artifact-source input", got)
-	}
-	// The legs and the summary read the one matrix the plan job printed, so a stream left out of it is not
-	// dispatched and the summary compares the legs with the same list.
-	if got := doc.Jobs["hardware-e2e"].Strategy.Matrix; got != "${{ fromJSON(needs.plan.outputs.matrix) }}" {
+// One leg runs for each target of the plan, and the legs and the summary read the one matrix the plan
+// job printed, so a target left out of it is not dispatched and the summary compares the legs with the
+// same list.
+func TestHardwareE2EWorkflowRunsOneLegForEachTargetOfThePlan(t *testing.T) {
+	doc, _ := hardwareE2ELoadWorkflow(t)
+	leg := doc.Jobs["hardware-e2e"]
+	if got := leg.Strategy.Matrix; got != "${{ fromJSON(needs.plan.outputs.matrix) }}" {
 		t.Errorf("the legs' matrix = %q, want the plan job's output", got)
 	}
 	if got := doc.Jobs["summarize"].Env["MATRIX"]; got != "${{ needs.plan.outputs.matrix }}" {
 		t.Errorf("the summary's MATRIX = %q, want the plan job's output", got)
+	}
+	if got := leg.Name; got != "${{ matrix.target }}${{ inputs.dry-run && ' (dry run)' || '' }}" {
+		t.Errorf("a leg is named for its target, got %q", got)
+	}
+	// A leg takes its target, stream, combination and architecture from its matrix entry and nowhere
+	// else, so the entry the harness derived is the entry the leg runs.
+	for name, want := range map[string]string{
+		"TARGET":      "${{ matrix.target }}",
+		"COMBINATION": "${{ matrix.combination }}",
+		"STREAM":      "${{ matrix.stream }}",
+		"MATRIX_ARCH": "${{ matrix.arch }}",
+	} {
+		if leg.Env[name] != want {
+			t.Errorf("the leg's %s = %q, want %q", name, leg.Env[name], want)
+		}
+	}
+	_, stamp := hardwareE2EWorkflowStepNamed(t, leg, "Stamp the leg")
+	if !strings.Contains(stamp.Run, `hardware-e2e-summary.sh leg leg "$TARGET" "$MATRIX_ARCH"`) {
+		t.Errorf("the stamp must record the target and its architecture, got %q", stamp.Run)
+	}
+	_, stream := hardwareE2EWorkflowStepNamed(t, leg, "Read the stream from the plan")
+	if !strings.Contains(stream.Run, `stream-env "$GITHUB_WORKSPACE/plan-out/harness-plan.json" "$COMBINATION" "$STREAM"`) {
+		t.Errorf("the stream must be read from the plan the plan job derived, got %q", stream.Run)
 	}
 }
 
@@ -943,7 +981,7 @@ func TestHardwareE2EWorkflowSummaryIsWrittenAndCheckedBeforeTheRunPasses(t *test
 		t.Fatal("the summary is written, then checked from its bytes, then published")
 	}
 	for _, want := range []string{
-		`--artifact-source "$SOURCE"`, `--stage "$SITE_STAGE"`, `--harness-commit "$HARNESS_COMMIT"`,
+		`--stage "$SITE_STAGE"`, `--harness-commit "$HARNESS_COMMIT"`,
 		`--orchestrator-commit "$ORCHESTRATOR_COMMIT"`, `--orchestrator-run "$ORCHESTRATOR_RUN"`,
 		"--plan plan-out/plan.json", "--substitutions plan-out/substitutions.json", "--matrix matrix.json",
 		`--node-image-check "$check"`, `--leg "${leg%/}"`, `scripts/hardware-e2e-summary.sh "${args[@]}"`,
@@ -952,9 +990,9 @@ func TestHardwareE2EWorkflowSummaryIsWrittenAndCheckedBeforeTheRunPasses(t *test
 			t.Fatalf("the summary write lacks %q", want)
 		}
 	}
-	// Node image checks belong to NVKR outputs only; a build from the subject commit passes none.
-	if !strings.Contains(writeStep.Run, `if [ "$SOURCE" = nvkr-outputs ]; then`) {
-		t.Fatal("node image checks must be passed only for NVKR outputs")
+	// Every dispatch checks its node images, so every summary is given them.
+	if strings.Contains(writeStep.Run, "SOURCE") || strings.Contains(writeStep.Run, "--artifact-source") {
+		t.Fatal("the summary has no artifact source: the plan names every artifact")
 	}
 	if checkStep.Run != "scripts/hardware-e2e-summary.sh assert run-summary.json" {
 		t.Fatalf("the check must run the contract over the file on disk, got %q", checkStep.Run)
@@ -971,8 +1009,8 @@ func TestHardwareE2EWorkflowSummaryIsWrittenAndCheckedBeforeTheRunPasses(t *test
 	if checkStep.If != "" || writeStep.If != "" {
 		t.Fatal("the summary write and check run unconditionally once the job runs")
 	}
-	if job.Env["SOURCE"] != "${{ inputs.artifact-source }}" || job.Env["SITE_STAGE"] != "${{ inputs.stage }}" {
-		t.Fatalf("the summary reads the dispatched source and stage, got %v", job.Env)
+	if job.Env["SITE_STAGE"] != "${{ inputs.stage }}" {
+		t.Fatalf("the summary reads the dispatched stage, got %v", job.Env)
 	}
 }
 
@@ -1043,8 +1081,8 @@ func TestHardwareE2EWorkflowHandsTheNodeImageChecksToTheSummary(t *testing.T) {
 		t.Fatalf("the check job must upload checks and fail when it is empty, got path %v and if-no-files-found %v", upload.With["path"], upload.With["if-no-files-found"])
 	}
 	summary := only("summarize", "actions/download-artifact", checks)
-	if summary.With["path"] != "checks" || summary.If != "inputs.artifact-source == 'nvkr-outputs'" {
-		t.Fatalf("the summary job must download the checks into checks for NVKR outputs only, got path %v if %q", summary.With["path"], summary.If)
+	if summary.With["path"] != "checks" || summary.If != "" {
+		t.Fatalf("the summary job must always download the checks into checks, got path %v if %q", summary.With["path"], summary.If)
 	}
 }
 
@@ -1060,9 +1098,16 @@ func TestHardwareE2EWorkflowNamesNoQualificationOrReleaseAuthority(t *testing.T)
 			t.Fatalf("the hardware E2E workflow must not contain %q: it publishes and gates nothing", forbidden)
 		}
 	}
+	// The qualify tool is not used at all: the plan comes from NVKR and a leg's record is its own stamp,
+	// staged record and coverage, keyed by target. Nothing here can produce a qualify result.
+	for _, forbidden := range []string{"qualify result", "qualify verify", "qualify plan", "qualify-bin", "qualification-result"} {
+		if strings.Contains(raw, forbidden) {
+			t.Fatalf("the hardware E2E workflow must not contain %q", forbidden)
+		}
+	}
 	// The authority field is the summary script's contract, covered by its own tests; the workflow's
-	// part is to record the tool's result per leg and to run that contract at the end.
-	if want := `"$GITHUB_WORKSPACE/qualify-bin/qualify" result`; !strings.Contains(raw, want) {
+	// part is to run that contract over the written summary at the end.
+	if want := "scripts/hardware-e2e-summary.sh assert run-summary.json"; !strings.Contains(raw, want) {
 		t.Fatalf("the workflow lacks %q", want)
 	}
 }
