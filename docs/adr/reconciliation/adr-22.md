@@ -76,11 +76,12 @@ through the explicit `imds-agent` material. Maintained and diagnostic disk
 Definitions select the matching native producer, preserving the package → image
 inputs → disk edges and Release membership. The package adapter supplies
 `IMDS_AGENT_FILE`, `IMDS_AGENT_SHA256` (bare hex) and `IMDS_AGENT_ARCH` at build
-time, reuses the vendor cache offline, requests Debian revision 5, and verifies
-the packaged executable against the runtime-authenticated material before emitting
-the package tar. No OCI SPIRE image or server plugin is added.
+time, reuses the vendor cache offline, and requests Debian revision 5. Before emitting
+the package tar, it requires a regular executable with mode 0755 and verifies its
+bytes against the runtime-authenticated material. No OCI SPIRE image or server plugin is added.
 
-The NVKE source pins remain at v0.23.0 pending the merge of
+The NVKE source pins remain at v0.23.0 pending the merge of the
+[NVKE implementation](https://github.com/dsx-ai-factory/nvke/pull/2419), tracked by
 [NVKE #2416](https://github.com/dsx-ai-factory/nvke/issues/2416). That source lacks
 the optional-input contract, so the package adapter deliberately fails its
 embedded-executable check until the source pins advance. Planning this closure
@@ -89,7 +90,10 @@ does not establish an executable package build at the old pins.
 `TestNVKEIMDSDiskClosure` covers the eight maintained disk selections, complete
 material edges and missing/wrong-platform refusal. `TestNVKEIMDSPackageAdapter`
 executes the catalog shell against controlled package fixtures for input/digest
-forwarding and omitted/substituted executable rejection. `TestNVKEIMDSNamedOutputEvidence`
+forwarding, bundle/package handoff, and omitted/substituted/non-executable member
+and symlink-input rejection. `TestWLIIMDSGoEnvironment` checks that vendor and build
+probes use the explicit recipe environment despite incompatible caller settings.
+`TestNVKEIMDSNamedOutputEvidence` checks the complete disk membership before filtering and
 binds each disk's IMDS producer SBOM to its exact observed subject, WLI source and
 native toolchain, and rejects subject and sibling-output substitution. These
 documents retain producer-only disk scope; they do not claim an inspected guest

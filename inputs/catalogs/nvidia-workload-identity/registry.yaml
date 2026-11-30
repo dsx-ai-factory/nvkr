@@ -8,7 +8,7 @@ metadata:
   description: Source-built NVIDIA Workload Identity DSX IMDS NodeAttestor agent executable from public v1.15.0. Additive opt-in support; no image, chart, server-plugin or runtime acceptance.
 imports:
 - path: ../shared/nvidia-workload-identity.yaml
-  sha256: 39f84f204e8488ffc5250a012ef8cd0c2b69d9967d266278db2cc42f9a11c0fe
+  sha256: 46678f52aa00cbf00e43d8f5c1dd454a2a2376bf1b7a559271b9b5d2507c1efe
   sources:
     nvidia-workload-identity: nvidia-workload-identity
   components:

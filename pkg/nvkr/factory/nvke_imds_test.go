@@ -19,7 +19,44 @@ func TestNVKEIMDSNamedOutputEvidence(t *testing.T) {
 	// Exercise recorded output identities without fetching source pin sets while
 	// compiling Definitions. Separate graph tests cover authored selection changes.
 	plan := nvkeBaselinePlan(t)
-	for _, family := range []string{"disks", "disks-ubuntu24"} {
+	families := []string{"disks", "disks-ubuntu24"}
+	diskNames := map[string]bool{}
+	for _, family := range families {
+		doc := nvkeSplitDefinition(t, "inputs/definitions/nvke/"+family+".yaml")
+		for _, output := range doc.Outputs {
+			diskNames[output.Name] = true
+		}
+	}
+	// Check the complete output set before filtering evidence by family. A
+	// standalone IMDS output must not be hidden by the per-disk name filter.
+	authored := map[string]bool{}
+	for _, output := range plan.Definition.Outputs {
+		authored[output.Name] = true
+	}
+	if len(plan.LifecycleOutputs) != len(authored) {
+		t.Fatal("recorded output membership differs from the complete Definition")
+	}
+	seen := map[string]bool{}
+	for _, output := range plan.LifecycleOutputs {
+		if !authored[output.Name] {
+			t.Fatalf("unexpected or duplicate output: %q", output.Name)
+		}
+		delete(authored, output.Name)
+		if output.Kind != definition.OutputDiskImage {
+			if slices.Contains(output.Components, agent) || output.Name == agent {
+				t.Fatalf("internal IMDS producer became a standalone output: %+v", output)
+			}
+			continue
+		}
+		if !diskNames[output.Name] || seen[output.Name] {
+			t.Fatalf("unexpected or duplicate disk output: %q", output.Name)
+		}
+		seen[output.Name] = true
+	}
+	if len(seen) != len(diskNames) {
+		t.Fatalf("disk output membership = %v, want %v", seen, diskNames)
+	}
+	for _, family := range families {
 		t.Run(family, func(t *testing.T) {
 			doc := nvkeSplitDefinition(t, "inputs/definitions/nvke/"+family+".yaml")
 			names := map[string]bool{}

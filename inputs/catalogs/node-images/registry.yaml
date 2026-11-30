@@ -713,7 +713,7 @@ components:
     writeDir: nvkr-output
 imports:
 - path: ../shared/nvidia-workload-identity.yaml
-  sha256: 39f84f204e8488ffc5250a012ef8cd0c2b69d9967d266278db2cc42f9a11c0fe
+  sha256: 46678f52aa00cbf00e43d8f5c1dd454a2a2376bf1b7a559271b9b5d2507c1efe
   sources:
     nvidia-workload-identity: nvidia-workload-identity
   components:
@@ -727,7 +727,7 @@ imports:
     ubuntu-installer-iso: ubuntu-installer-iso
     ubuntu-installer-iso-amd64: ubuntu-installer-iso-amd64
   path: ../shared/node-images.yaml
-  sha256: 6118d0ac80fd91d38c34ecded2e72773308687ea9a2246abf6928e37c56463f5
+  sha256: 90983f6f89d5dc27bb61eea0242d5597148def6f44a11b6ec5879940f4ec8eac
   sources:
     nvke-cni-calico-source: nvke-cni-calico-source
     nvke-doca-ovs-source: nvke-doca-ovs-source

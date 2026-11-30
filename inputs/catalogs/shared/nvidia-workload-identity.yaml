@@ -13,8 +13,8 @@ sources:
     - sh
     - -ec
     - |
-      test "$(go env GOVERSION)" = go1.26.10
       export GOENV=off GOTOOLCHAIN=local GOWORK=off
+      test "$(go env GOVERSION)" = go1.26.10
       before="$(sha256sum go.mod go.sum)"
       go mod download
       go mod verify
@@ -35,10 +35,10 @@ components:
     - sh
     - -ec
     - |
+      export GOENV=off GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off CGO_ENABLED=0
       test "$(go env GOVERSION)" = go1.26.10
       test "$(go env GOOS)" = linux
       test "$(go env GOARCH)" = "{{.Arch}}"
-      export GOENV=off GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off CGO_ENABLED=0
       cd /src
       test -f vendor/modules.txt
       exec go build -mod=vendor -trimpath -buildvcs=false \

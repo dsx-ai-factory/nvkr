@@ -63,7 +63,7 @@ func TestNVKEIMDSPackageAdapter(t *testing.T) {
 		t.Fatal("package adapter lost its final deterministic archive step")
 	}
 	for _, arch := range []string{"amd64", "arm64"} {
-		for _, variant := range []string{"included", "omitted", "substituted", "missing input"} {
+		for _, variant := range []string{"included", "omitted", "substituted", "non-executable", "missing input", "symlink input", "wrong bundle path", "wrong package path"} {
 			t.Run(arch+"/"+variant, func(t *testing.T) {
 				root := t.TempDir()
 				write := func(name string, data []byte, mode os.FileMode) {
@@ -77,13 +77,32 @@ func TestNVKEIMDSPackageAdapter(t *testing.T) {
 					}
 				}
 				materialBytes := []byte("controlled IMDS executable for " + arch)
-				if variant != "missing input" {
+				if variant == "symlink input" {
+					write("inputs/materials/target", materialBytes, 0400)
+					if err := os.Symlink("target", filepath.Join(root, "inputs/materials/imds-agent")); err != nil {
+						t.Fatal(err)
+					}
+				} else if variant != "missing input" {
 					write("inputs/materials/imds-agent", materialBytes, 0400)
 				}
 				write("make/tool-versions.mk", nil, 0600)
 				write("os-image/files/fixture", nil, 0600)
-				write("os-image/packages/spire-agent/Makefile", []byte(".PHONY: bundle\nbundle:\n\t@test \"$(ARCH)\" = \"$(IMDS_AGENT_ARCH)\"\n\t@test \"$(IMDS_AGENT_SHA256)\" = \"$(EXPECTED_IMDS_SHA256)\"\n\t@test -f \"$(IMDS_AGENT_FILE)\"\n"), 0600)
-				write("os-image/packages/spire-agent/packaging/build-deb.sh", []byte("#!/bin/sh\nset -eu\ntest \"$DEB_REVISION\" = 5\ntest \"$1\" = \"$IMDS_AGENT_ARCH\"\ntest \"$IMDS_AGENT_SHA256\" = \"$EXPECTED_IMDS_SHA256\"\nprintf fixture > \"$3/spire-agent.deb\"\n"), 0700)
+				write("os-image/packages/spire-agent/Makefile", []byte(`.PHONY: bundle
+bundle:
+	@test "$(ARCH)" = "$(IMDS_AGENT_ARCH)"
+	@test "$(IMDS_AGENT_SHA256)" = "$(EXPECTED_IMDS_SHA256)"
+	@test -f "$(IMDS_AGENT_FILE)"
+	@mkdir -p "dist/$(SPIRE_VERSION)+tpm$(TPM_PLUGIN_VERSION)/$(ARCH)"
+	@printf 'bundle-ready-%s' "$(ARCH)" > "dist/$(SPIRE_VERSION)+tpm$(TPM_PLUGIN_VERSION)/$(ARCH)/bundle-ready"
+`), 0600)
+				write("os-image/packages/spire-agent/packaging/build-deb.sh", []byte(`#!/bin/sh
+set -eu
+test "$DEB_REVISION" = 5
+test "$1" = "$IMDS_AGENT_ARCH"
+test "$IMDS_AGENT_SHA256" = "$EXPECTED_IMDS_SHA256"
+test "$(cat "$2/bundle-ready")" = "bundle-ready-$IMDS_AGENT_ARCH"
+cp "$2/bundle-ready" "$3/spire-agent.deb"
+`), 0700)
 				var archive bytes.Buffer
 				writer := tar.NewWriter(&archive)
 				if variant != "omitted" {
@@ -91,7 +110,11 @@ func TestNVKEIMDSPackageAdapter(t *testing.T) {
 					if variant == "substituted" {
 						payload = []byte("different package executable")
 					}
-					if err := writer.WriteHeader(&tar.Header{Name: "./usr/local/lib/spire-agent/" + imdsAgent, Mode: 0755, Size: int64(len(payload))}); err != nil {
+					mode := int64(0755)
+					if variant == "non-executable" {
+						mode = 0644
+					}
+					if err := writer.WriteHeader(&tar.Header{Name: "./usr/local/lib/spire-agent/" + imdsAgent, Mode: mode, Size: int64(len(payload))}); err != nil {
 						t.Fatal(err)
 					}
 					if _, err := writer.Write(payload); err != nil {
@@ -102,11 +125,24 @@ func TestNVKEIMDSPackageAdapter(t *testing.T) {
 					t.Fatal(err)
 				}
 				write("package.tar", archive.Bytes(), 0600)
-				write("tools/dpkg-deb", []byte("#!/bin/sh\nset -eu\ntest \"$1\" = --fsys-tarfile\ncat \"$PACKAGE_TAR\"\n"), 0700)
-				script := strings.NewReplacer("/src", root, "/nvkr/inputs", filepath.Join(root, "inputs"), "{{.Arch}}", arch).Replace(command)
+				write("tools/dpkg-deb", []byte(`#!/bin/sh
+set -eu
+test "$1" = --fsys-tarfile
+test "$2" = "$EXPECTED_PACKAGE"
+test "$(cat "$2")" = "bundle-ready-$IMDS_AGENT_ARCH"
+cat "$PACKAGE_TAR"
+`), 0700)
+				adapter := command
+				if variant == "wrong bundle path" {
+					adapter = strings.ReplaceAll(adapter, "/src/nvkr-output/work/os-image/packages/spire-agent/dist/", "/src/os-image/packages/spire-agent/dist/")
+				}
+				if variant == "wrong package path" {
+					adapter = strings.ReplaceAll(adapter, `"${packages[0]}"`, `"/src/wrong.deb"`)
+				}
+				script := strings.NewReplacer("/src", root, "/nvkr/inputs", filepath.Join(root, "inputs"), "{{.Arch}}", arch).Replace(adapter)
 				cmd := exec.CommandContext(t.Context(), "bash", "-ec", script)
 				cmd.Dir = root
-				cmd.Env = append(os.Environ(), "PATH="+filepath.Join(root, "tools")+string(os.PathListSeparator)+os.Getenv("PATH"), "PACKAGE_TAR="+filepath.Join(root, "package.tar"), "EXPECTED_IMDS_SHA256="+strings.TrimPrefix(pipeline.FileDigest(materialBytes), "sha256:"))
+				cmd.Env = append(os.Environ(), "PATH="+filepath.Join(root, "tools")+string(os.PathListSeparator)+os.Getenv("PATH"), "PACKAGE_TAR="+filepath.Join(root, "package.tar"), "EXPECTED_PACKAGE="+filepath.Join(root, "nvkr-output/spire-agent/spire-agent.deb"), "EXPECTED_IMDS_SHA256="+strings.TrimPrefix(pipeline.FileDigest(materialBytes), "sha256:"))
 				output, err := cmd.CombinedOutput()
 				if (err == nil) != (variant == "included") {
 					t.Fatalf("package adapter: %v\n%s", err, output)

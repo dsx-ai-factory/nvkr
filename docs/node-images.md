@@ -51,9 +51,9 @@ The [catalog](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/catalogs/n
 
 | Consuming component | Binding name → supplying component |
 |---|---|
-| `nvke-node-image` | `image-inputs → nvke-image-inputs`; `installer-iso → nvke-patched-installer-iso` |
-| `nvke-image-inputs` | `agent → nvke-agent`; `calico → nvke-cni-calico`; `kubeadm-distro → nvke-kubeadm-distro`; `ovn → nvke-cni-ovn`; `spire-agent → nvke-spire-agent` |
-| `nvke-cni-ovn` | `ovn-chart → ovn-kubernetes-chart`; `ovn-image → ovn-kube-ubuntu` |
+| `nvke-node-image-diagnostic` | `image-inputs → nvke-image-inputs-diagnostic`; `installer-iso → nvke-patched-installer-iso` |
+| `nvke-image-inputs-diagnostic` | `agent → nvke-agent-diagnostic`; `calico → nvke-cni-calico-diagnostic`; `doca-ovs → nvke-doca-ovs`; `kubeadm-distro → nvke-kubeadm-distro-diagnostic`; `ovn → nvke-cni-ovn-diagnostic`; `spire-agent → nvke-spire-agent` |
+| `nvke-cni-ovn-diagnostic` | `ovn-chart → ovn-kubernetes-chart-diagnostic`; `ovn-image → ovn-kube-ubuntu-diagnostic` |
 | `nvke-spire-agent` | `imds-agent → dsx-imds-node-attestor-agent` |
 | `nvke-patched-installer-iso` | `installer-source → ubuntu-installer-iso` |
 
