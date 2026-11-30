@@ -13,7 +13,7 @@ native `helm-oci` chart artifacts, and file inventories do not establish deploym
 
 | Requested change | Authored owner |
 |---|---|
-| Outputs, components, platforms, formats, default and per-output catalog stacks (base + ordered overlays), purpose-selected tools, Helm/APT bindings | Definition |
+| Outputs, components, platforms, formats, shared catalog candidates, default and per-output catalog stacks (base + ordered overlays), purpose-selected tools, Helm/APT bindings | Definition |
 | Runtime, runner/classes, resource ceilings, destination, credential references, signing policy | Environment |
 | Source declarations, version constraints, complete producer commands, materials, output metadata and build toolchains | Catalog `registry.yaml` |
 | Replace a producer or substitute an admitted toolchain for a defined scope | Catalog overlay referenced from a Definition catalog stack |
@@ -21,15 +21,19 @@ native `helm-oci` chart artifacts, and file inventories do not establish deploym
 
 Create a customer-owned input directory or edit the explicitly selected existing inputs. Copy a suitable
 example only after checking its paths and scope; rebase relative references deliberately. For a new single-output
-executable Definition, `definition init` prints a starting file from explicit catalog components; follow the
-[lifecycle guide](../../../../docs/lifecycle.md#start-a-small-executable-definition) to make its absolute catalog
-path relative before committing it. Read the current
+Definition, `definition init --destination <in-checkout-file>` prints a starting file from explicit catalog
+components and a selected format, with catalog references relative to that destination. Follow the
+[lifecycle guide](../../../../docs/lifecycle.md#start-a-small-executable-definition) for the root and Environment
+selection rules. Read the current
 loader/schema and admitted examples rather than inventing fields. Prefer declarations using supported builders
 over new NVKR Go code. Never place real credentials in YAML or generated Plans.
 
 Keep the Definition/Environment boundary intact. Select exact producer keys and required material closure;
 matching names or source URLs do not imply interchangeability. Output-specific catalog stacks are complete and
-overlays bind exact predecessors. Do not silently refresh a stale overlay or independently bump a derived
+overlays bind exact predecessors. An optional top-level `catalogs` list must contain exactly one complete
+match for each output without an override; order never breaks collisions. Use an explicit override for
+ambiguous names, and inspect the selected catalog through `run plan`. The singular `catalog` still owns
+shared utility and action pins. Do not silently refresh a stale overlay or independently bump a derived
 pin-set member.
 
 For GitHub generation or standalone CLI diagnostics, follow [consumer toolchain access](../../../../docs/toolchain-maintenance.md#declare-consumer-access)
@@ -73,16 +77,24 @@ source key. Use `catalog pin-artifacts` for its supported acquired-artifact path
 rather than assuming every pin command has check mode. Derived members update through their owning source. The
 [pin-set guide](../../../../docs/generic-pin-set-example.md) and [catalog maintenance
 guide](../../../../docs/catalog-maintenance.md) cover coordinated updates and matching generator identity.
+`catalog bump --all FAMILY` without a catalog path selects only the reviewed maintenance family's explicit roots
+and consumer closure; `--all --catalog PATH` retains single-catalog behavior. Preview the declared scope before
+applying. Keep independent cohorts and the separately authored commit-only packaging stream explicit.
 
 When a pin feeds configured producer copies, follow the maintenance guide's
 [producer-copy sequence](../../../../docs/catalog-maintenance.md#maintain-producer-copies): check the old
 baseline before pin mutation, regenerate the configured overlays before dependent Run bundles, and require
 all byte-exact checks to pass. Keep excluded variants and downstream profile streams explicit. For new
-lock-derived command values, use the catalog guide's opt-in `sourceMetadata` bindings; commit-only pins
-require explicit, chart-validated stream metadata. Report changed Build Digests when migrating bindings.
+lock-derived environment values, use opt-in `sourceMetadata`; for argv and artifact paths use `sourceRecipe`
+as described in the maintenance guide. Exact-tag bindings can describe commits; semantic release-version
+bindings require an explicit packaging stream for commit-only pins. `sourceBound` maintenance declarations
+retain a complete producer contract and bind one named producer's source identity. Report changed Plan and
+Build Digests when migrating bindings.
 
-Never hand-edit `pins.lock.yaml`, generated `.github/workflows/nvkr-run.yml`, or managed `.github/nvkr-run/`
-members. Use the selected inputs and same CLI identity for generation and `--check`. Root generation is
+Never hand-edit `pins.lock.yaml`, generated `.github/workflows/nvkr-run-nvke.yml`, managed `.github/nvkr-run-nvke/`
+members or generated `.gitlab/nvkr-run/` members. GitLab's root `.gitlab-ci.yml` stays operator-owned but must
+contain only its exact generated local include; follow the [native GitLab guide](../../../../docs/generate-pipeline.md#native-gitlab-execution).
+Use the selected inputs and same CLI identity for generation and `--check`. Root generation is
 appropriate only when explicitly updating that root's owned bundle; alternate examples belong in a scratch
 root. Follow the maintained Definition's own instructions when its committed bundle uses a different generator
 stamp.

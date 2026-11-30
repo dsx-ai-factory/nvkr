@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 	"text/template"
 	"time"
@@ -42,6 +43,7 @@ func resolveComponent(name string, raw rawComponent, sources map[string]Source, 
 		WriteDir:               raw.WriteDir,
 		ExclusionReason:        raw.ExclusionReason,
 		SourceMetadata:         cloneStringMap(raw.SourceMetadata),
+		SourceRecipe:           cloneSourceRecipe(raw.SourceRecipe),
 
 		BuildRequirements: execution.Clone(raw.BuildRequirements),
 	}
@@ -104,6 +106,14 @@ func resolveComponent(name string, raw rawComponent, sources map[string]Source, 
 		return c, e.Wrap(e.CodeInvalidCatalog, err, "component %q versionStamp", name)
 	}
 	c.VersionStamp = stamps
+	if c.SourceRecipe != nil {
+		if len(raw.BuildCommand) != 0 || len(raw.BuildCommandByPlatform) != 0 || raw.ArtifactPath != "" {
+			return c, e.New(e.CodeInvalidCatalog, "component %q sourceRecipe cannot also author buildCommand or artifactPath", name)
+		}
+		if err := c.resolveSourceRecipe(); err != nil {
+			return c, err
+		}
+	}
 	return c, nil
 }
 
@@ -168,20 +178,29 @@ func resolvePrebuilt(name string, raw rawComponent, src Source, pin Pin, lock *P
 		if err := checkToolPin(src.Tool, pin); err != nil {
 			return c, err
 		}
-		if pin.Tool == nil && len(pin.Tools) == 0 {
+		if pin.Tool == nil && pin.Tools == nil {
 			return c, e.New(e.CodeUnpinnedSource, "release executable %q has no source tool pin", name)
 		}
-		if len(raw.Platforms) != 1 {
-			return c, e.New(e.CodeInvalidCatalog, "release executable %q requires one platform", name)
+		if len(raw.Platforms) == 0 {
+			return c, e.New(e.CodeInvalidCatalog, "release executable %q requires a platform", name)
 		}
 		evidence, err := renderEvidence(name, raw.Prebuilt.Evidence, pin)
 		if err != nil {
 			return c, err
 		}
-		tool, err := selectToolPin(pin, raw.Platforms[0])
-		if err != nil {
-			return c, err
+		if pin.Tools != nil {
+			c.Prebuilt = &Prebuilt{Evidence: evidence, Executables: []ToolPin{}}
+			for _, tool := range pin.Tools {
+				if slices.Contains(raw.Platforms, tool.Platform) {
+					c.Prebuilt.Executables = append(c.Prebuilt.Executables, tool.clone())
+				}
+			}
+			if len(raw.Platforms) == 1 {
+				return c.ForPlatform(raw.Platforms[0])
+			}
+			return c, nil
 		}
+		tool := pin.Tool.clone()
 		c.Prebuilt = &Prebuilt{URL: tool.URL, Executable: &tool,
 			Digests:  map[string]string{target.ExecutableArch(tool.Platform): tool.ExecutableDigest},
 			Evidence: evidence}

@@ -197,6 +197,7 @@ type Prebuilt struct {
 	ReleaseExecutable bool `json:"releaseExecutable,omitempty"`
 	// Executable is loader-resolved only; registries must not author it.
 	Executable        *ToolPin          `json:"executable,omitempty"`
+	Executables       []ToolPin         `json:"executables,omitempty"`
 	OCIArchive        string            `json:"ociArchive,omitempty"` // resolved OCI layer reference, never an OCI image
 	Chart             *HelmChart        `json:"chart,omitempty"`      // authored acquisition; resolved catalogs contain URL instead
 	URL               string            `json:"url,omitempty"`
@@ -310,6 +311,8 @@ type Component struct {
 	// SourceMetadata holds opt-in NVKR_SOURCE_* templates, rendered against this
 	// component's owning pin at every compilation, including resolved overlays.
 	SourceMetadata map[string]string `json:"sourceMetadata,omitempty"`
+	// SourceRecipe retains opt-in release-derived argv/path declarations.
+	SourceRecipe *SourceRecipe `json:"sourceRecipe,omitempty"`
 
 	// prebuilt (the no-compile lane): set when this component is acquired, not built.
 	// The URL/Image templates are already version-rendered (only {{.Arch}} may remain);
