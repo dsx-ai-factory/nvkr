@@ -1,0 +1,113 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package factory
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/pem"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"testing"
+
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
+	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+)
+
+func localPublicationPlan(t *testing.T) *Plan {
+	t.Helper()
+	base := signedTestPlan(t, cosignSigningProfile(), Target{Kind: TargetOCI, Ref: "127.0.0.1:5000/nvkr-tools:latest", Anonymous: true, PlainHTTP: true})
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	environment := base.Environment.Clone()
+	environment.RunsOn = "" // a GitHub runner label is not local execution
+	environment.Signing = &authored.Signing{Mode: SigningModeCosign, Identity: "^" + regexp.QuoteMeta(authored.LocalKeyIdentity) + "$", Issuer: authored.LocalKeyIssuer}
+	environment.LocalPublication = &authored.LocalPublication{Signer: authored.LocalSignerEphemeralKey,
+		PublicKey: string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))}
+	stack, err := catalog.ApplyStack(base.CatalogSnapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := Compile(t.Context(), base.Definition, environment, stack, base.GeneratorVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.DefinitionPath, plan.EnvironmentPath = base.DefinitionPath, base.EnvironmentPath
+	return plan
+}
+
+func TestLocalPublicationPlanClaimsLocalExecution(t *testing.T) {
+	plan := localPublicationPlan(t)
+	if plan.Qualification != TierLocalExecution {
+		t.Fatalf("local publication Plan claims %q, want %q", plan.Qualification, TierLocalExecution)
+	}
+	if err := AdmitLocalPlan(t.Context(), plan); err != nil {
+		t.Fatalf("local execution refused the profile: %v", err)
+	}
+	forged := *plan
+	forged.Qualification = TierPipelineAttested
+	assertFactoryErrorCode(t, forged.Validate(), e.CodeInvalidCatalog)
+}
+
+func TestLocalPublicationRefusesEveryGenerationEngine(t *testing.T) {
+	plan := localPublicationPlan(t)
+	for _, engine := range []string{EngineGitHub, EngineGitLab, EngineTekton} {
+		t.Run(engine, func(t *testing.T) {
+			root := filepath.Join(t.TempDir(), "generated")
+			bundle, err := Render(t.Context(), plan, engine)
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if bundle != nil {
+				t.Fatal("refused generation returned a bundle")
+			}
+			assertFactoryErrorCode(t, CheckGenerated(t.Context(), plan, engine, root), e.CodeEngineCapability)
+			_, err = Generate(t.Context(), plan, engine, root, false)
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if _, err := os.Stat(root); !os.IsNotExist(err) {
+				t.Fatal("refused generation wrote output", err)
+			}
+		})
+	}
+}
+
+func TestLocalPublicationRunAdmission(t *testing.T) {
+	plan := localPublicationPlan(t)
+	t.Chdir(t.TempDir())
+	workspace := filepath.Join(".nvkr", "must-not-exist")
+	err := AdmitLocal(t.Context(), plan, LocalRunOptions{Workspace: workspace, Publish: true})
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	if _, err := os.Stat(".nvkr"); !os.IsNotExist(err) {
+		t.Fatal("refused local publication touched the workspace", err)
+	}
+	for _, tc := range []struct {
+		name    string
+		options LocalRunOptions
+		code    e.Code
+	}{
+		{"dry run lists the graph", LocalRunOptions{Publish: true, DryRun: true}, ""},
+		{"publish awaits the local signer", LocalRunOptions{Publish: true}, e.CodeEngineCapability},
+		{"build only", LocalRunOptions{}, map[bool]e.Code{true: "", false: e.CodeEngineCapability}[runtime.GOOS == "linux"]},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := admitLocalPublicationProfile(plan, tc.options)
+			if tc.code == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			assertFactoryErrorCode(t, err, tc.code)
+		})
+	}
+}

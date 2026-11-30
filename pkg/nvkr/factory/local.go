@@ -155,6 +155,9 @@ func AdmitLocal(ctx context.Context, plan *Plan, options LocalRunOptions) error 
 	if err := admitLocalDebianHost(plan, options); err != nil {
 		return err
 	}
+	if err := admitLocalPublicationProfile(plan, options); err != nil {
+		return err
+	}
 	if err := validateLocalWorkspace(options.Workspace, plan); err != nil {
 		return err
 	}
@@ -246,6 +249,9 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 		return nil, runtimeErr
 	}
 	if err := admitLocalDebianHost(plan, options); err != nil {
+		return nil, err
+	}
+	if err := admitLocalPublicationProfile(plan, options); err != nil {
 		return nil, err
 	}
 	if err := validateLocalWorkspace(options.Workspace, plan); err != nil {
@@ -480,6 +486,22 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 	}
 	completed = true
 	return result, nil
+}
+
+// admitLocalPublicationProfile admits Environment.localPublication for local
+// execution on Linux (ADR-18 §8). Its signer is not wired yet, so a publishing
+// Run under the profile is refused before any build or registry work.
+func admitLocalPublicationProfile(plan *Plan, options LocalRunOptions) error {
+	if plan.Environment.LocalPublication == nil || options.DryRun {
+		return nil
+	}
+	if runtime.GOOS != "linux" {
+		return e.New(e.CodeEngineCapability, "local publication profile requires Linux execution")
+	}
+	if options.Publish {
+		return e.New(e.CodeEngineCapability, "local publication profile signing is not implemented; run without --publish")
+	}
+	return nil
 }
 
 // Compilation can describe disk publication before the grouped live executor

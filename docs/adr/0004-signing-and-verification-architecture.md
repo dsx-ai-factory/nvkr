@@ -171,6 +171,11 @@ snapshots the role's mounted private key in private operation storage, strips pr
 disables transparency upload, and re-verifies the exact subject/predicate using the pinned executable and
 selected public key. Its records include the exact public-key byte digest and claim no Fulcio certificate
 or Rekor inclusion. That key policy cannot authorize the distinct qualified lane or replace member checks.
+The local publication profile (ADR-18 §8) is a second admitted key mode and the only admitted private-Sigstore and
+interactive modes. Its key mode reuses the Tekton key protocol with the fixed local key identity. Its
+private-Sigstore mode verifies against an operator-selected trusted root bound by digest, with
+certificate-transparency and inclusion checks retained. None of these modes can satisfy a hosted keyless
+policy, and their consumer lane is `unqualified-local-execution`, never `pipeline-attested`.
 Catalog tool sources and locks own the acquisition reference and exact executable digest; Environment selects
 the expected identity and issuer. Ambient PATH or a version string is not a pin. Production retains normal
 transparency checks in keyless mode. Local-key tests deliberately substitute fixture trust and do not establish hosted acceptance.
@@ -245,6 +250,7 @@ row below records deferred design, and the CLI rejects `--lane qualified` during
 | `pipeline-attested` / `artifact-publication` | Exact selected payload/evidence closure, accepted build signer identity and issuer, signature, and subject-bound production provenance |
 | `pipeline-attested` / `release` | Artifact-publication checks plus ADR-16 qualification identity, verdicts, membership, and ADR-06 revocation checks |
 | `qualified` / `release` | Qualified authority, evidence, freshness, status, and publication contracts in ADR-05/06/16/20 |
+| `unqualified-local-execution` / `artifact-publication` | Exact selected payload/evidence closure, the selected local signer policy, signature, and subject-bound production provenance naming the local builder; never release or qualified acceptance |
 
 The `authenticity` scope fetches bounded manifests, configurations and evidence, including native child
 metadata for aggregate images, without retrieving artifact payload layers. Root authentication alone is

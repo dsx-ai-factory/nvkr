@@ -346,6 +346,8 @@ their scoped registry access on their own steps. These effects are not an atomic
 no rollback or cross-run resume is claimed.
 
 Dry-run and local development can retain raw SBOM preparation layouts. They do not create signed bundles.
+An Environment with the ADR-18 §8 local publication profile is admitted only for local execution on Linux;
+generation refuses it, and a publishing local Run under it fails before work until its local signer lands.
 Production publication and the authenticated Release consumer reject raw preparation evidence. Production
 SBOM creation uses pinned cosign `attest-blob --new-bundle-format --type cyclonedx --hash …`; the adapter then
 runs `verify-blob-attestation` with the exact digest, configured identity and issuer, and normal transparency
