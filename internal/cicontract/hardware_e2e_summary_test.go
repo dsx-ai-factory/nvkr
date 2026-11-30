@@ -29,7 +29,7 @@ const (
 
 var hardwareE2ESummaryFields = []string{
 	"armStartedAfterAmd", "complete", "harness", "legs", "nodeImageVersionSkew", "nodeImages", "nodeUser",
-	"orchestrator", "plan", "plannedTargets", "producer", "qualificationAuthority", "release",
+	"orchestrator", "overrides", "plan", "plannedTargets", "producer", "qualificationAuthority", "release",
 	"schema", "stage", "subject",
 }
 
@@ -275,8 +275,13 @@ func hardwareE2EBuildSummaryInputs(t *testing.T, stage, armStart string) hardwar
 // real intake script with any extra leading flags.
 func hardwareE2EBuildSummaryInputsFrom(t *testing.T, stage, armStart string, manifest map[string]any, intakeFlags ...string) hardwareE2ESummaryInputs {
 	t.Helper()
+	return hardwareE2EBuildSummaryInputsForPlan(t, stage, armStart, hardwareE2EValidationPlan(), manifest, intakeFlags...)
+}
+
+func hardwareE2EBuildSummaryInputsForPlan(t *testing.T, stage, armStart string, validationPlan, manifest map[string]any, intakeFlags ...string) hardwareE2ESummaryInputs {
+	t.Helper()
 	in := hardwareE2ESummaryInputs{scratch: t.TempDir(), stage: stage, harnessCommit: hardwareE2ECommit}
-	plan := hardwareE2EWriteJSON(t, in.scratch, "validation-plan.json", hardwareE2EValidationPlan())
+	plan := hardwareE2EWriteJSON(t, in.scratch, "validation-plan.json", validationPlan)
 	outputs := hardwareE2EWriteJSON(t, in.scratch, "outputs.json", manifest)
 	for _, slot := range hardwareE2ENodeImageSlots {
 		hardwareE2EWriteJSON(t, in.scratch, "check-"+slot+".json", hardwareE2ENodeImageCheck(manifest, slot))
@@ -1047,11 +1052,44 @@ func TestHardwareE2ESummaryOfAnUnfinishedRunIsNeverComplete(t *testing.T) {
 	})
 }
 
+// hardwareE2ESkewNodeImage makes a slot's image another CI run's, at another version. A release's own
+// image is at the release's version, so only an image from elsewhere can be skewed.
+func hardwareE2ESkewNodeImage(manifest map[string]any, slot, version string) {
+	source := hardwareE2ENodeSource(manifest, slot)
+	source["kind"], source["reference"], source["version"] = "ci-run", "https://ci.example.test/runs/9001", version
+}
+
+// A person's override of a plan component is a claim the summary has to keep in view.
+func TestHardwareE2ESummaryCarriesTheOverridesAPersonSupplied(t *testing.T) {
+	plan := hardwareE2EValidationPlan()
+	hardwareE2EComponent(plan, 1, "kube")["origin"] = "override"
+	hardwareE2EComponent(plan, 0, "kind")["origin"] = "override"
+	in := hardwareE2EBuildSummaryInputsForPlan(t, "full", hardwareE2EArmStart, plan, hardwareE2EOutputs())
+	out := hardwareE2ERequireSummaryWritten(t, in.writeArgs(in.path("summary.json")))
+
+	got, _ := json.Marshal(hardwareE2EReadMap(t, out)["overrides"])
+	want := `[{"component":"kind","target":"` + hardwareE2ETargetID("amd64") + `"},{"component":"kube","target":"` + hardwareE2ETargetID("arm64") + `"}]`
+	if string(got) != want {
+		t.Errorf("overrides = %s, want %s", got, want)
+	}
+	if asserted := hardwareE2ERun(t, hardwareE2ESummaryTool, "assert", out); asserted.exit != 0 {
+		t.Errorf("assert: exit %d\n%s", asserted.exit, asserted.output)
+	}
+	// A summary whose overrides are out of order, or repeated, is not one this lane wrote.
+	hardwareE2EEditJSON(t, out, func(m map[string]any) {
+		o := m["overrides"].([]any)
+		m["overrides"] = []any{o[1], o[0]}
+	})
+	if asserted := hardwareE2ERun(t, hardwareE2ESummaryTool, "assert", out); asserted.exit == 0 {
+		t.Error("assert accepted overrides that are not sorted")
+	}
+}
+
 func TestHardwareE2ESummaryStatesWhereNodeImagesCameFromAndWhetherTheyAreSkewed(t *testing.T) {
 	t.Run("a skewed run is recorded as skewed and still carries no authority", func(t *testing.T) {
 		manifest := hardwareE2EOutputs()
-		hardwareE2ENodeSource(manifest, "os-image-amd64")["version"] = "v0.23.1"
-		hardwareE2ENodeSource(manifest, "os-image-arm64")["version"] = "v0.23.1"
+		hardwareE2ESkewNodeImage(manifest, "os-image-amd64", "v0.23.1")
+		hardwareE2ESkewNodeImage(manifest, "os-image-arm64", "v0.23.1")
 		in := hardwareE2EBuildSummaryInputsFrom(t, "full", hardwareE2EArmStart, manifest, "--allow-node-image-version-skew")
 		out := hardwareE2ERequireSummaryWritten(t, in.writeArgs(in.path("summary.json")))
 
@@ -1074,7 +1112,7 @@ func TestHardwareE2ESummaryStatesWhereNodeImagesCameFromAndWhetherTheyAreSkewed(
 
 	t.Run("one skewed image is enough to mark the run", func(t *testing.T) {
 		manifest := hardwareE2EOutputs()
-		hardwareE2ENodeSource(manifest, "os-image-arm64")["version"] = "v0.23.1"
+		hardwareE2ESkewNodeImage(manifest, "os-image-arm64", "v0.23.1")
 		in := hardwareE2EBuildSummaryInputsFrom(t, "full", hardwareE2EArmStart, manifest, "--allow-node-image-version-skew")
 		out := hardwareE2ERequireSummaryWritten(t, in.writeArgs(in.path("summary.json")))
 

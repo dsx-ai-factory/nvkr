@@ -75,7 +75,7 @@ def rule($message; test): try (if test then empty else $message end) catch $mess
 . as $s
 | [
     rule("not a JSON object"; type == "object"),
-    rule("unexpected or missing top-level fields"; keys_are(["armStartedAfterAmd","complete","harness","legs","nodeImageVersionSkew","nodeImages","nodeUser","orchestrator","plan","plannedTargets","producer","qualificationAuthority","release","schema","stage","subject"])),
+    rule("unexpected or missing top-level fields"; keys_are(["armStartedAfterAmd","complete","harness","legs","nodeImageVersionSkew","nodeImages","nodeUser","orchestrator","overrides","plan","plannedTargets","producer","qualificationAuthority","release","schema","stage","subject"])),
     rule("nodeUser must be empty or a plain account name"; .nodeUser | type == "string" and test("^([a-z_][a-z0-9_-]{0,31})?$")),
     rule("schema is not nvkr.dev/hardware-e2e-summary/v1"; .schema == "nvkr.dev/hardware-e2e-summary/v1"),
     rule("qualificationAuthority is not none"; .qualificationAuthority == "none"),
@@ -92,6 +92,7 @@ def rule($message; test): try (if test then empty else $message end) catch $mess
     rule("each node image must name its source: a release digest or a CI run, and an NVKE version"; .nodeImages | all(.source | keys_are(["kind","reference","version"]) and (.version | test("^v[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?$")) and (if .kind == "nvkr-release" then (.reference | test("^oci://[^[:space:]@]+@sha256:[0-9a-f]{64}$")) elif .kind == "ci-run" then (.reference | test("^https://[^[:space:]@]+$")) else false end))),
     rule("each node image must record how it was checked, whether this run observed that, and what the check saw"; .nodeImages | all(.checked | type == "object" and (.bytes | type == "number" and . >= 1 and . == floor) and (.qcow2Version == 2 or .qcow2Version == 3) and (.virtualSizeBytes | type == "number" and . >= 1 and . == floor) and (if .method == "http-get" then (keys_are(["bytes","method","observedByThisRun","qcow2Version","rangeSupported","virtualSizeBytes"]) and .observedByThisRun == true and (.rangeSupported | type == "boolean")) elif .method == "s3-readback" then (keys_are(["bytes","method","observedByThisRun","qcow2Version","run","virtualSizeBytes"]) and .observedByThisRun == false and (.run | type == "string" and test("^https://github\\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/actions/runs/[1-9][0-9]{0,19}(/attempts/[1-9][0-9]{0,5})?$"))) else false end))),
     rule("nodeImageVersionSkew must say whether any node image version differs from the subject version"; (.nodeImageVersionSkew | type == "boolean") and .nodeImageVersionSkew == ([.nodeImages[].source.version] | any(. != $s.subject.version))),
+    rule("overrides must list, sorted and once, the plan components a person supplied for this run"; .overrides | type == "array" and all(keys_are(["component","target"]) and (.target | type == "string" and test("^e2e/[A-Za-z0-9._-]+$")) and (.component | type == "string" and test("^[a-z0-9-]+$"))) and . == (sort_by([.target, .component]) | unique)),
     rule("plannedTargets must be at least 1"; .plannedTargets | type == "number" and . >= 1 and . == floor),
     rule("legs must be nonempty with exactly the leg fields"; .legs | type == "array" and length > 0 and all(keys_are(["arch","coverage","staged","startedAt","target"]) and (.startedAt | ts) and (.arch == "amd64" or .arch == "arm64") and (.target | type == "string" and test("^e2e/[A-Za-z0-9._-]+$")))),
     rule("legs must be ordered by start time"; [.legs[].startedAt] == ([.legs[].startedAt] | sort)),
@@ -287,6 +288,7 @@ cmd_write() {
         plannedTargets: ($p[0].targets | length),
         nodeImages: ([$nodes[] | {slot, url, sha256, source, checked}] | sort_by(.slot)),
         nodeImageVersionSkew: $sub.nodeImageVersionSkew,
+        overrides: $sub.overrides,
         legs: $legs,
         armStartedAfterAmd: (([$legs[] | select(.arch == "amd64") | .startedAt] | max) as $amd
           | ([$legs[] | select(.arch == "arm64") | .startedAt] | min) as $arm

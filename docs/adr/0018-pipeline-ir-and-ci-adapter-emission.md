@@ -867,25 +867,33 @@ the run unless the summary meets that contract.
 
 The suite runs from an NVKE checkout at the harness commit, against an NVKR validation plan
 (`nvkr.dev/validation-plan/v1`) that the dispatch names by path. The plan is a committed document that names the
-Release it describes and one self-contained target per run, with each component's origin (`release`, `declared` or
-`resolved`); the workflow runs one leg for each target, keyed by the target's id. Until `nvkr validate --plan`
-generates the plan from an authenticated Release, the plan is written by a person: the intake validates its shape,
-requires every release reference to be pinned by digest and to name the exact release output, and refuses a release
-component of another version than the dispatch's, but nothing authenticates the Release the plan names and the plan
-does not name a commit. The dispatch names the subject with two required inputs, a full commit and the version tag at
-it, and that word is the only binding of the plan to an NVKE commit. The plan's raw SHA-256 is recorded in the
-summary; it is a description of the file's bytes, not a typed identity.
+Release it describes and one self-contained target per run, with each component's origin (`release`, `declared`,
+`resolved` or `override`); the workflow runs one leg for each target, keyed by the target's id. Until
+`nvkr validate --plan` generates the plan from an authenticated Release, the plan is written by a person: the intake
+validates its shape, requires every release reference to be pinned by digest and to name the exact release output,
+and refuses a release component of another version than the dispatch's, but nothing authenticates the Release the
+plan names. The dispatch names the subject with two required inputs, a full commit and the version tag at it. Each
+target names where its tests come from (`testOrigin`), and the intake refuses a plan whose tests are at another
+commit or tag than the dispatch's; that is the plan's own claim checked against the dispatch, not proof the
+Release's artifacts were built from that commit. An `override` is a person's word where nothing in the Release backs
+the value, so it is accepted only on a component that declares or resolves a version or a bootloader URL, never on
+a `release` component or a node image; the substitution record and the run summary list each one by target and
+component. The plan's raw SHA-256 is recorded in the summary; it is a description of the file's bytes, not a typed
+identity.
 
 Each leg stages what its target names: the controller and capi-provisioned images pulled by digest, nvkectl pulled
 from the plan's Release with `nvkr release pull` using an executable the plan job built once and the legs check
-against its digest, and the node image served at an HTTPS URL. The node image manifest names, for each node image,
+against its digest, and the node image the plan serves. The plan gives a node image's HTTPS `url` and the
+`payloadDigest` of its bytes, which is the digest of the file served, not the digest in its release reference; the
+URL does not authenticate the bytes, the `payloadDigest` does. The node image manifest names, for each node image,
 how its bytes are checked before any machine is taken: fetched and hashed from the runner (`http-get`), or the
 read-back a publication run recorded (`s3-readback`), which the lane records without fetching and labels as not
-observed by its own run. A node image with no named method is refused. The manifest also names each node image's
-source. An image whose source is an NVKR release is NVKR-built. An image whose source is another CI run, such as the
+observed by its own run. A node image with no named method is refused. A `url` or `sha256` the manifest repeats must
+equal the plan's, or the intake refuses the run. The manifest also names each node image's source. An image whose source is an NVKR release is NVKR-built. An image whose source is another CI run, such as the
 NVKE run that published a release image, is recorded and summarized as not NVKR-built, and the run summary is
-refused if it claims otherwise in either direction. A node image built at another NVKE version than the subject's is
-refused unless the dispatch allows the skew, and the summary then records it. The deploy path, the imager EFI and
+refused if it claims otherwise in either direction. A node image another CI run published at another NVKE version than the subject's is
+refused unless the dispatch allows the skew, and the summary then records it; a release's own node image is at the
+release's version, which is already held to the subject's. The deploy path, the imager EFI and
 the site profiles are NVKE's, and the summary says so. A leg's result is its own stamp, staged record and coverage
 record keyed by target; the lane runs no qualify tool and records no qualify result.
 

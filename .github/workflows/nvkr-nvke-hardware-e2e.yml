@@ -10,12 +10,13 @@ name: NVKR NVKE hardware E2E
 # and the final job refuses to pass unless that summary meets its contract.
 #
 # The subject is named by two required inputs, with no default: the NVKE commit and the version tag at it.
-# The plan does not bind the commit, so the dispatch's word is the only binding of it, and the intake step
-# refuses a plan whose release components name another version than the dispatch's.
+# The plan names where its tests come from (testOrigin), and the intake step refuses a plan whose tests are
+# at another commit or tag than the dispatch's, or whose release components name another version.
 #
 # What the node runs is what the plan's targets name: the controller, capi-provisioned and nvkectl NVKR
-# built, pulled by digest from the Release the plan names, and the node image the node image manifest
-# names at an https URL, checked by the method its entry names before any machine is taken. A node image
+# built, pulled by digest from the Release the plan names, and the node image the plan serves at an https
+# url with the payloadDigest of its bytes, checked by the method the node image manifest names for it
+# before any machine is taken. A node image
 # from an NVKR release is NVKR-built. One another CI run published, such as an NVKE release image, is not,
 # and the summary says so. The deploy path, the imager EFI and the site profiles are NVKE's. Each target
 # holds two CPU machines and one GPU machine for about an hour on the hardware site NVKE's own lanes use.

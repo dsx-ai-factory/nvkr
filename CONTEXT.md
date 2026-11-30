@@ -485,7 +485,7 @@ outcomes are diagnostics, not release qualification or a seventh lifecycle objec
 (ADR-16/18). The ARM64 dispatch-and-consume nightly is retired. A second, dispatch-only
 workflow, the NVKE hardware E2E, runs NVKE's hardware site-controller suite on real hardware, for a subject
 the dispatch names by NVKE commit and version, against a committed NVKR validation plan that names a Release and one
-target for each leg (refused when a release component names another version). Each leg stages the NVKR-built outputs
+target for each leg (refused when a release component names another version, or when its tests come from another commit). Each leg stages the NVKR-built outputs
 its target names, pulled by digest; a node image another CI run published is named as not NVKR-built. It holds the hardware site's credentials only in a protected
 environment, publishes and gates nothing, and its run summary asserts
 `qualificationAuthority: "none"` (ADR-18). A third dispatch-only workflow copies NVKR-built

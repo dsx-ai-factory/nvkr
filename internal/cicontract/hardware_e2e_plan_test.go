@@ -48,8 +48,8 @@ func hardwareE2EComponents() map[string]any {
 		"capi-provisioned":          release("capi", "b"),
 		"cli-amd64":                 release("cli", "c"),
 		"cli-arm64":                 release("cli-arm64", "d"),
-		"os-image-amd64":            map[string]any{"origin": "release", "reference": hardwareE2EProduct("node-amd64", "e")},
-		"os-image-arm64":            map[string]any{"origin": "release", "reference": hardwareE2EProduct("node-arm64", "f")},
+		"os-image-amd64":            hardwareE2ENodeComponent("amd64", "node-amd64", "e"),
+		"os-image-arm64":            hardwareE2ENodeComponent("arm64", "node-arm64", "f"),
 		"os-image":                  value("resolved", hardwareE2EVersion),
 		"os-image-bootloader-amd64": map[string]any{"origin": "resolved", "url": hardwareE2EBootloader + "amd64.efi"},
 		"os-image-bootloader-arm64": map[string]any{"origin": "resolved", "url": hardwareE2EBootloader + "arm64.efi"},
@@ -58,6 +58,21 @@ func hardwareE2EComponents() map[string]any {
 		"kind":                      value("resolved", "v0.32.0"),
 		"clusterctl":                value("resolved", "v1.13.6"),
 		"nerdctl":                   value("resolved", "2.3.5"),
+	}
+}
+
+// hardwareE2ENodeURL is where the plan says a node image is served, and where the manifest fixture's
+// publication run recorded putting it.
+func hardwareE2ENodeURL(arch string) string {
+	return "https://cdn.example.test/nvkr/run-1/" + arch + "/node.qcow2"
+}
+
+// hardwareE2ENodeComponent is a node image as the plan carries it: the release's product reference, the
+// release's raw payload digest and the location the planner assumes the bytes are served at.
+func hardwareE2ENodeComponent(arch, output, seed string) map[string]any {
+	return map[string]any{
+		"origin": "release", "version": hardwareE2EVersion, "reference": hardwareE2EProduct(output, seed),
+		"url": hardwareE2ENodeURL(arch), "payloadDigest": "sha256:" + hardwareE2EDigest(seed),
 	}
 }
 
@@ -77,6 +92,10 @@ func hardwareE2ETarget(arch string) map[string]any {
 				"arch": arch, "gpu": "gb200", "kube": "1.36", "provider": hardwareE2EHarnessProvider, "ubuntu": "24.04",
 			},
 			"testParams": map[string]any{"tenantWorkers": "2", "suiteTimeoutMinutes": "240"},
+			"testOrigin": map[string]any{
+				"repo": "https://github.com/dsx-ai-factory/nvke", "commit": hardwareE2ECommit,
+				"treeHash": hardwareE2EDigest("1")[:40], "tag": hardwareE2EVersion,
+			},
 			"components": hardwareE2EComponents(),
 		},
 		"source": map[string]any{"planner": "nvke-qualify", "combination": "combination-1"},
@@ -117,8 +136,8 @@ func hardwareE2EOutputs() map[string]any {
 		"schema":        "nvkr.dev/hardware-e2e-outputs/v1",
 		"producerRunId": "1234567890",
 		"outputs": map[string]any{
-			"os-image-amd64": image("https://cdn.example.test/nvkr/run-1/amd64/node.qcow2", "e"),
-			"os-image-arm64": image("https://cdn.example.test/nvkr/run-1/arm64/node.qcow2", "f"),
+			"os-image-amd64": image(hardwareE2ENodeURL("amd64"), "e"),
+			"os-image-arm64": image(hardwareE2ENodeURL("arm64"), "f"),
 		},
 	}
 }
@@ -377,10 +396,37 @@ func TestHardwareE2EPlanIntakeRefusesPlans(t *testing.T) {
 		}, 13, "NVKR-E-UNSUPPORTED"},
 		{"a missing component", func(p map[string]any) { delete(hardwareE2EInputs(p, 1)["components"].(map[string]any), "cli-arm64") }, 41, "NVKR-E-RELEASE-INCOMPLETE"},
 		{"a controller that is not from the release", func(p map[string]any) { hardwareE2EComponent(p, 0, "controller")["origin"] = "declared" }, 13, "NVKR-E-UNSUPPORTED"},
-		{"a node image that carries a version", func(p map[string]any) { hardwareE2EComponent(p, 0, "os-image-amd64")["version"] = hardwareE2EVersion }, 13, "NVKR-E-UNSUPPORTED"},
-		{"a node image that carries a url", func(p map[string]any) {
-			hardwareE2EComponent(p, 0, "os-image-amd64")["url"] = "https://cdn.example.test/n.qcow2"
+		{"a node image without a version", func(p map[string]any) { delete(hardwareE2EComponent(p, 0, "os-image-amd64"), "version") }, 13, "NVKR-E-UNSUPPORTED"},
+		{"a node image without a url", func(p map[string]any) { delete(hardwareE2EComponent(p, 0, "os-image-amd64"), "url") }, 13, "NVKR-E-UNSUPPORTED"},
+		{"a node image without a payload digest", func(p map[string]any) { delete(hardwareE2EComponent(p, 0, "os-image-arm64"), "payloadDigest") }, 13, "NVKR-E-UNSUPPORTED"},
+		{"a node image payload digest that is not typed", func(p map[string]any) {
+			hardwareE2EComponent(p, 0, "os-image-arm64")["payloadDigest"] = hardwareE2EDigest("f")
 		}, 13, "NVKR-E-UNSUPPORTED"},
+		{"a node image url over http", func(p map[string]any) {
+			hardwareE2EComponent(p, 0, "os-image-amd64")["url"] = "http://cdn.example.test/n.qcow2"
+		}, 13, "NVKR-E-UNSUPPORTED"},
+		{"a node image url that is not a qcow2", func(p map[string]any) {
+			hardwareE2EComponent(p, 0, "os-image-amd64")["url"] = "https://cdn.example.test/n.img"
+		}, 13, "NVKR-E-UNSUPPORTED"},
+		{"a node image with a field the lane does not know", func(p map[string]any) {
+			hardwareE2EComponent(p, 0, "os-image-amd64")["trusted"] = true
+		}, 13, "NVKR-E-UNSUPPORTED"},
+		{"targets that serve one node image from two urls", func(p map[string]any) {
+			hardwareE2EComponent(p, 1, "os-image-amd64")["url"] = "https://cdn.example.test/other/node.qcow2"
+		}, 13, "NVKR-E-UNSUPPORTED"},
+		{"targets that carry two payload digests for one node image", func(p map[string]any) {
+			hardwareE2EComponent(p, 1, "os-image-amd64")["payloadDigest"] = "sha256:" + hardwareE2EDigest("1")
+		}, 13, "NVKR-E-UNSUPPORTED"},
+		{"no test origin", func(p map[string]any) { delete(hardwareE2EInputs(p, 0), "testOrigin") }, 13, "NVKR-E-UNSUPPORTED"},
+		{"a test origin without a commit", func(p map[string]any) { delete(hardwareE2EInputs(p, 1)["testOrigin"].(map[string]any), "commit") }, 13, "NVKR-E-UNSUPPORTED"},
+		{"a test origin commit that is not a full commit", func(p map[string]any) {
+			hardwareE2EInputs(p, 0)["testOrigin"].(map[string]any)["commit"] = "main"
+		}, 13, "NVKR-E-UNSUPPORTED"},
+		{"a test origin with a field the lane does not know", func(p map[string]any) {
+			hardwareE2EInputs(p, 0)["testOrigin"].(map[string]any)["branch"] = "main"
+		}, 13, "NVKR-E-UNSUPPORTED"},
+		{"an override on a release component", func(p map[string]any) { hardwareE2EComponent(p, 0, "controller")["origin"] = "override" }, 13, "NVKR-E-UNSUPPORTED"},
+		{"an override on a node image", func(p map[string]any) { hardwareE2EComponent(p, 0, "os-image-amd64")["origin"] = "override" }, 13, "NVKR-E-UNSUPPORTED"},
 		{"a bootloader over http", func(p map[string]any) {
 			hardwareE2EComponent(p, 0, "os-image-bootloader-amd64")["url"] = "http://boot.example.test/qcow-imager.efi"
 		}, 13, "NVKR-E-UNSUPPORTED"},
@@ -513,7 +559,15 @@ func TestHardwareE2EPlanIntakeRefusesNodeImageManifests(t *testing.T) {
 		{"node image URL with a query string", func(m map[string]any) {
 			hardwareE2ESlots(m)["os-image-arm64"].(map[string]any)["url"] = "https://cdn.example.test/node.qcow2?token=synthetic"
 		}, 29, "NVKR-E-ENGINE-CAPABILITY"},
-		{"node image without a sha256", func(m map[string]any) { delete(hardwareE2ESlots(m)["os-image-amd64"].(map[string]any), "sha256") }, 49, "NVKR-E-UNPINNED-INPUT"},
+		{"node image that names a sha256 other than the plan's", func(m map[string]any) {
+			hardwareE2ESlots(m)["os-image-amd64"].(map[string]any)["sha256"] = hardwareE2EDigest("1")
+		}, 49, "NVKR-E-UNPINNED-INPUT"},
+		{"node image that names a url other than the plan's", func(m map[string]any) {
+			hardwareE2ESlots(m)["os-image-amd64"].(map[string]any)["url"] = "https://cdn.example.test/nvkr/os-image/amd64/node.qcow2"
+		}, 49, "NVKR-E-UNPINNED-INPUT"},
+		{"node image entry with a field the lane does not know", func(m map[string]any) {
+			hardwareE2ESlots(m)["os-image-amd64"].(map[string]any)["trusted"] = true
+		}, 2, "NVKR-E-USAGE"},
 		{"node image with a short sha256", func(m map[string]any) {
 			hardwareE2ESlots(m)["os-image-amd64"].(map[string]any)["sha256"] = "abc"
 		}, 49, "NVKR-E-UNPINNED-INPUT"},
@@ -546,7 +600,7 @@ func TestHardwareE2EPlanIntakeRefusesNodeImageManifests(t *testing.T) {
 		{"a release source citing another release than the plan's", func(m map[string]any) {
 			hardwareE2ENodeSource(m, "os-image-arm64")["reference"] = "oci://" + hardwareE2ENamespace + "/releases@sha256:" + hardwareE2EDigest("1")
 		}, 49, "NVKR-E-UNPINNED-INPUT"},
-		{"node image built at another NVKE version", func(m map[string]any) { hardwareE2ENodeSource(m, "os-image-amd64")["version"] = "v0.23.1" }, 13, "NVKR-E-UNSUPPORTED"},
+		{"a release node image built at another version than the plan's", func(m map[string]any) { hardwareE2ENodeSource(m, "os-image-amd64")["version"] = "v0.23.1" }, 49, "NVKR-E-UNPINNED-INPUT"},
 		{"missing slot", func(m map[string]any) { delete(hardwareE2ESlots(m), "os-image-arm64") }, 41, "NVKR-E-RELEASE-INCOMPLETE"},
 		{"an OCI slot, which the plan supplies", func(m map[string]any) {
 			hardwareE2ESlots(m)["controller"] = map[string]any{"url": "oci://" + hardwareE2EProduct("controller", "a")}
@@ -554,7 +608,7 @@ func TestHardwareE2EPlanIntakeRefusesNodeImageManifests(t *testing.T) {
 		{"unknown slot", func(m map[string]any) {
 			hardwareE2ESlots(m)["kind"] = map[string]any{"url": "https://cdn.example.test/kind"}
 		}, 13, "NVKR-E-UNSUPPORTED"},
-		{"output without a url", func(m map[string]any) { hardwareE2ESlots(m)["os-image-amd64"] = map[string]any{} }, 2, "NVKR-E-USAGE"},
+		{"an entry with no source", func(m map[string]any) { hardwareE2ESlots(m)["os-image-amd64"] = map[string]any{} }, 49, "NVKR-E-UNPINNED-INPUT"},
 		{"non-numeric producer run id", func(m map[string]any) { m["producerRunId"] = "latest" }, 2, "NVKR-E-USAGE"},
 		{"unsupported manifest schema", func(m map[string]any) { m["schema"] = "nvkr.dev/hardware-e2e-outputs/v2" }, 2, "NVKR-E-USAGE"},
 	}
@@ -713,8 +767,15 @@ func TestHardwareE2EPlanIntakeNodeImageVersionSkew(t *testing.T) {
 	run := func(t *testing.T, flag bool, amd64, arm64 string) (hardwareE2EResult, string) {
 		t.Helper()
 		manifest := hardwareE2EOutputs()
-		hardwareE2ENodeSource(manifest, "os-image-amd64")["version"] = amd64
-		hardwareE2ENodeSource(manifest, "os-image-arm64")["version"] = arm64
+		// A release's own node image is at the release's version, which the plan check already holds to the
+		// subject's, so only an image another CI run published can be at another version.
+		for slot, version := range map[string]string{"os-image-amd64": amd64, "os-image-arm64": arm64} {
+			source := hardwareE2ENodeSource(manifest, slot)
+			source["version"] = version
+			if version != hardwareE2EVersion {
+				source["kind"], source["reference"] = "ci-run", "https://ci.example.test/runs/9001"
+			}
+		}
 		planFile, outputs, out := hardwareE2EIntakeFiles(t, hardwareE2EValidationPlan(), manifest)
 		args := []string{planFile, outputs, out}
 		if flag {
@@ -839,4 +900,125 @@ func TestHardwareE2EPlanIntakeRefusesAnExistingOutputAndSymlinkedInputs(t *testi
 	}
 	hardwareE2EExpectFailure(t, hardwareE2EIntake(t, link, outputs, filepath.Join(scratch, "out")), 2, "NVKR-E-USAGE", "not a regular file")
 	hardwareE2EExpectFailure(t, hardwareE2EIntake(t, filepath.Join(scratch, "absent.json"), outputs, filepath.Join(scratch, "out")), 2, "NVKR-E-USAGE", "not a regular file")
+}
+
+// The plan, not the manifest, says where a node image is served and what its bytes hash to. A manifest
+// entry that names neither is complete, and what the record carries is the plan's.
+func TestHardwareE2EPlanIntakeTakesTheNodeImageLocationAndDigestFromThePlan(t *testing.T) {
+	plan, manifest := hardwareE2EValidationPlan(), hardwareE2EOutputs()
+	for _, slot := range []string{"os-image-amd64", "os-image-arm64"} {
+		entry := hardwareE2ESlots(manifest)[slot].(map[string]any)
+		delete(entry, "url")
+		delete(entry, "sha256")
+	}
+	planFile, outputs, out := hardwareE2EIntakeFiles(t, plan, manifest)
+	if result := hardwareE2EIntake(t, planFile, outputs, out); result.exit != 0 {
+		t.Fatalf("exit %d, want 0:\n%s", result.exit, result.output)
+	}
+	var record struct {
+		Replaced []struct {
+			Slot   string `json:"slot"`
+			To     string `json:"to"`
+			SHA256 string `json:"sha256"`
+		} `json:"replaced"`
+	}
+	hardwareE2EReadJSON(t, filepath.Join(out, "substitutions.json"), &record)
+	if len(record.Replaced) != 2 {
+		t.Fatalf("replaced %d slots, want 2", len(record.Replaced))
+	}
+	for _, replaced := range record.Replaced {
+		component := hardwareE2EComponent(plan, 0, replaced.Slot)
+		if replaced.To != component["url"] || "sha256:"+replaced.SHA256 != component["payloadDigest"] {
+			t.Errorf("%s = %s %s, want the plan's url and the hex of its payloadDigest", replaced.Slot, replaced.To, replaced.SHA256)
+		}
+	}
+	// The harness reads the same location, so the suite is given the image the lane checked.
+	var harness struct {
+		Combinations []struct {
+			Streams []struct {
+				Dependencies []struct{ Name, URL string } `json:"dependencies"`
+			} `json:"streams"`
+		} `json:"combinations"`
+	}
+	hardwareE2EReadJSON(t, filepath.Join(out, "harness-plan.json"), &harness)
+	for _, dependency := range harness.Combinations[0].Streams[0].Dependencies {
+		if strings.HasPrefix(dependency.Name, "os-image-") && !strings.HasPrefix(dependency.Name, "os-image-bootloader") {
+			if want := hardwareE2EComponent(plan, 0, dependency.Name)["url"]; dependency.URL != want {
+				t.Errorf("the harness's %s url = %q, want the plan's %v", dependency.Name, dependency.URL, want)
+			}
+		}
+	}
+}
+
+// The tests a plan names come from a source. That source is the subject, or the plan describes another run.
+func TestHardwareE2EPlanIntakeBindsThePlanToTheSubjectThroughItsTestOrigin(t *testing.T) {
+	other := strings.Repeat("3", 40)
+	tests := []struct {
+		name    string
+		mutate  func(plan map[string]any)
+		wantMsg string
+	}{
+		{"another commit", func(p map[string]any) { hardwareE2EInputs(p, 0)["testOrigin"].(map[string]any)["commit"] = other }, other},
+		{"another commit on the second target", func(p map[string]any) { hardwareE2EInputs(p, 1)["testOrigin"].(map[string]any)["commit"] = other }, other},
+		{"another tag at the right commit", func(p map[string]any) { hardwareE2EInputs(p, 0)["testOrigin"].(map[string]any)["tag"] = "v0.23.1" }, "v0.23.1"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			plan := hardwareE2EValidationPlan()
+			test.mutate(plan)
+			planFile, outputs, out := hardwareE2EIntakeFiles(t, plan, hardwareE2EOutputs())
+			result := hardwareE2EIntake(t, planFile, outputs, out)
+			hardwareE2EExpectFailure(t, result, 22, "NVKR-E-VERIFY-FAILED", test.wantMsg)
+			if _, err := os.Lstat(out); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("a refusal must leave no partial output: %v", err)
+			}
+		})
+	}
+	// A test origin without a tag still binds by its commit.
+	plan := hardwareE2EValidationPlan()
+	for target := range hardwareE2ETargets(plan) {
+		delete(hardwareE2EInputs(plan, target)["testOrigin"].(map[string]any), "tag")
+	}
+	planFile, outputs, out := hardwareE2EIntakeFiles(t, plan, hardwareE2EOutputs())
+	if result := hardwareE2EIntake(t, planFile, outputs, out); result.exit != 0 {
+		t.Fatalf("a test origin with no tag: exit %d, want 0:\n%s", result.exit, result.output)
+	}
+	// The dispatch's commit is what the origin is held to, whichever way they differ.
+	result := hardwareE2EIntakeFor(t, other, hardwareE2EVersion, planFile, outputs, filepath.Join(t.TempDir(), "out"))
+	hardwareE2EExpectFailure(t, result, 22, "NVKR-E-VERIFY-FAILED", hardwareE2ECommit)
+}
+
+// An override is a person's word. It is accepted where nothing in the release backs the value, and it is
+// listed so the run summary can say it.
+func TestHardwareE2EPlanIntakeRecordsEachOverrideAndRefusesOneOnAReleaseComponent(t *testing.T) {
+	plan := hardwareE2EValidationPlan()
+	hardwareE2EComponent(plan, 1, "kube")["origin"] = "override"
+	hardwareE2EComponent(plan, 1, "kind")["origin"] = "override"
+	hardwareE2EComponent(plan, 0, "os-image-bootloader-amd64")["origin"] = "override"
+	hardwareE2EComponent(plan, 0, "cni-ovn")["origin"] = "override"
+	planFile, outputs, out := hardwareE2EIntakeFiles(t, plan, hardwareE2EOutputs())
+	if result := hardwareE2EIntake(t, planFile, outputs, out); result.exit != 0 {
+		t.Fatalf("exit %d, want 0:\n%s", result.exit, result.output)
+	}
+	var record struct {
+		Overrides []map[string]string `json:"overrides"`
+	}
+	hardwareE2EReadJSON(t, filepath.Join(out, "substitutions.json"), &record)
+	want := []map[string]string{
+		{"target": hardwareE2ETargetID("amd64"), "component": "cni-ovn"},
+		{"target": hardwareE2ETargetID("amd64"), "component": "os-image-bootloader-amd64"},
+		{"target": hardwareE2ETargetID("arm64"), "component": "kind"},
+		{"target": hardwareE2ETargetID("arm64"), "component": "kube"},
+	}
+	if !reflect.DeepEqual(record.Overrides, want) {
+		t.Errorf("overrides = %v, want %v, sorted by target then component", record.Overrides, want)
+	}
+	// A plan with none says so with an empty list, not an absent one.
+	planFile, outputs, out = hardwareE2EIntakeFiles(t, hardwareE2EValidationPlan(), hardwareE2EOutputs())
+	if result := hardwareE2EIntake(t, planFile, outputs, out); result.exit != 0 {
+		t.Fatalf("exit %d, want 0:\n%s", result.exit, result.output)
+	}
+	if text := hardwareE2EReadFile(t, filepath.Join(out, "substitutions.json")); !strings.Contains(text, `"overrides": []`) {
+		t.Errorf("a plan with no overrides must record an empty list:\n%s", text)
+	}
 }

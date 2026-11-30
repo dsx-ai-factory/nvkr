@@ -70,19 +70,24 @@ prints a subcommand's arguments, and each source file's header comment states it
 `hardware-e2e-plan.sh [--allow-node-image-version-skew] --subject-commit COMMIT --subject-version VERSION PLAN OUTPUTS OUT`
 is the intake for the plan job. `PLAN` is an NVKR validation plan (`nvkr.dev/validation-plan/v1`): the release it
 describes and one self-contained target per run, each with its suite, test environment, capabilities and components.
-Each component carries an origin (`release`, `declared` or `resolved`), and the script accepts exactly the components the
-suite is given and refuses any other (exit 13). A release component's reference must be pinned by digest and name the
+Each target also names where its tests come from (`testOrigin`: repo, a full commit, an optional tag and tree hash).
+Each component carries an origin (`release`, `declared`, `resolved` or `override`), and the script accepts exactly the
+components the suite is given and refuses any other (exit 13). A node image is a `release` component with a version, a
+digest-pinned reference, an HTTPS `.qcow2` `url` and the `payloadDigest` of the served bytes, the same in every target.
+An `override` is accepted only on a declared or resolved version or a bootloader URL, never on a release component
+or a node image. A release component's reference must be pinned by digest and name the
 exact release output in the repository the plan's release sits in, and its version must be the dispatch's version
-(exit 22); a missing component or node image is exit 41 and an unpinned reference exit 49. The plan does not name a
-commit, so the subject commit is the dispatch's word and is not checked against the plan. `OUTPUTS` is the node image
-manifest, narrowed to the two node image entries: plain HTTPS `.qcow2` URLs with a SHA-256, a source and a named
-verification (`http-get`, or `s3-readback` citing the publication run and what it read back). The source is
+(exit 22); a missing component or node image is exit 41 and an unpinned reference exit 49. Every target's `testOrigin` must be at the dispatch's
+commit and, when it names a tag, the dispatch's version (exit 22). `OUTPUTS` is the node image manifest, narrowed to
+the two node image entries: a source and a named verification, plus a `url` and `sha256` that are optional and must
+equal the plan's `url` and `payloadDigest` when given (exit 49) (`http-get`, or `s3-readback` citing the publication run and what it read back). The source is
 `nvkr-release` (an NVKR release digest, which must be the plan's release) or `ci-run` (another CI run's HTTPS URL, such
-as the NVKE run that published a release image), and only the first is NVKR-built. A node image built at another NVKE
-version than the subject's is refused unless `--allow-node-image-version-skew` is given. The script writes `plan.json`
+as the NVKE run that published a release image), and only the first is NVKR-built. A node image another CI run
+published at another NVKE version than the subject's is refused unless `--allow-node-image-version-skew` is given; a
+release's own image is at the release's version, which the plan check already holds to the subject's. The script writes `plan.json`
 (the plan byte for byte), `harness-plan.json` (the targets in the shape NVKE's harness reads, derived and read by
-nothing else) and `substitutions.json` (the subject, the plan's SHA-256, whether a node image is skewed, and each node
-image's reference beside its URL, SHA-256, source and verification) into a fresh `OUT`. Failures carry the stable
+nothing else) and `substitutions.json` (the subject, the plan's SHA-256, whether a node image is skewed, the overrides by target and
+component, and each node image's reference beside the plan's URL and payload SHA-256, its source and verification) into a fresh `OUT`. Failures carry the stable
 `NVKR-E-*` codes and leave no partial output. The plan is a description: nothing here authenticates the release it
 names, and until `nvkr validate --plan` generates the plan, a person writes it.
 

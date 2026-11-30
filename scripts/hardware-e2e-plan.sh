@@ -15,31 +15,44 @@
 #
 # PLAN is the plan, schema nvkr.dev/validation-plan/v1: one JSON document with release.reference, the
 # release the plan describes, and one target per stream. Each target is self-contained: its suite, its
-# test environment, its capabilities, its run settings and its components. A component carries a
-# version, a reference pinned by digest, a url, and an origin that says who vouches for it: release
-# (read from the release), declared (a version a reviewer wrote down) or resolved (a value a planner
-# produced). This script accepts exactly the components the suite is given, and refuses any other:
+# test environment, its capabilities, its run settings, the source its tests were checked out from
+# (testOrigin) and its components. A component carries a version, a reference pinned by digest, an
+# https url, a payloadDigest, and an origin that says who vouches for it: release (read from the
+# release), declared (a version a reviewer wrote down), resolved (a value a planner produced) or
+# override (a value a person supplied for this run, which nothing vouches for). This script accepts
+# exactly the components the suite is given, and refuses any other:
 #
-#   release origin, with a version and a reference   controller, capi-provisioned, cli-amd64, cli-arm64
-#   release origin, with a reference only            os-image-amd64, os-image-arm64
-#   resolved origin, with a version                  os-image, kind, clusterctl, nerdctl
-#   resolved origin, with an https url               os-image-bootloader-amd64, os-image-bootloader-arm64
-#   declared origin, with a version                  kube, cni-ovn
+#   release origin, version and reference            controller, capi-provisioned, cli-amd64, cli-arm64
+#   release origin, version, reference, url and      os-image-amd64, os-image-arm64
+#     payloadDigest (the raw bytes' sha256)
+#   resolved or override origin, with a version      os-image, kind, clusterctl, nerdctl
+#   resolved or override origin, with an https url   os-image-bootloader-amd64, os-image-bootloader-arm64
+#   declared or override origin, with a version      kube, cni-ovn
+#
+# An override is accepted only where nothing in the release backs the value, and is recorded: the
+# substitution record lists each one and the run summary repeats the list. It is refused on a release
+# component, whose version and reference the release vouches for and a leg pulls by digest.
+#
+# A target's testOrigin names the source the tests come from, and it is required: its commit must be the
+# dispatch's subject commit, and its tag, when it has one, the dispatch's subject version (exit 22). That
+# binds the plan to an NVKE commit. The binding is as strong as the plan: a plan a person wrote says
+# what that person wrote, and nothing here authenticates the release the plan names.
 #
 # Each reference is <namespace>/<output>@sha256:DIGEST in the namespace the release.reference repository
 # sits in, with <output> the exact release output it names. The per-output releases-<output> repositories
 # are internal metadata roots with no payload layers, so a reference to one is refused. A release
-# component's version must be the version the dispatch named: the plan describes that subject or none.
-# The plan does not name a commit, so the commit is the dispatch's word, taken to the harness, and is
-# not checked against the plan here.
+# component's version, a node image's included, must be the version the dispatch named: the plan
+# describes that subject or none.
 #
 # SUBJECT is --subject-commit COMMIT, a full lower-case 40-hex commit, and --subject-version VERSION, a
 # tag such as v0.24.0-beta.12. Both are required.
 #
-# OUTPUTS is the node image manifest. The release has no served location or sha256 for a node image, so
-# the manifest supplies them, one entry for each of os-image-amd64 and os-image-arm64: where it came from
-# and the NVKE version it was built at, the https URL of the qcow2, its sha256, and how its bytes are
-# checked before a machine is taken. The source kind says whether NVKR built it: nvkr-release names the
+# OUTPUTS is the node image manifest, one entry for each of os-image-amd64 and os-image-arm64. The plan
+# says where a node image is served and the sha256 of its bytes (url and payloadDigest), so the entry
+# says what the plan does not: where the image came from and the NVKE version it was built at, and how
+# its bytes are checked before a machine is taken. An entry may repeat the url and sha256 a publication
+# run recorded, and then they must equal the plan's, or the plan and the publication disagree about
+# where the object is (exit 49). The source kind says whether NVKR built it: nvkr-release names the
 # release's publication root, which must be the plan's release.reference, and ci-run names the https URL
 # of another CI run, such as the NVKE run that published a release. Only the first is NVKR-built; the
 # stage script and the run summary name the second as not NVKR-built. A node image built at another
@@ -61,13 +74,15 @@
 #                       stream steps decide what a stream is. It is derived, not authored, and nothing
 #                       else reads it
 #   substitutions.json  the subject, the digest of the plan, the producer run, whether a node image is
-#                       skewed, and for each node image the reference the plan names beside the URL, sha256,
-#                       source and verification the manifest supplies
+#                       skewed, the overrides a person supplied, and for each node image the reference the
+#                       plan names beside the plan's URL and sha256 and the source and verification the
+#                       manifest supplies
 #
-# Exit codes: 0 ok, 2 usage, 13 unsupported input, 22 a release component names another version than the
-# dispatch asked for, 29 unsupported node image location, 41 a required component or node image is missing,
-# 47 output exists, 49 an unpinned input, a reference that is not its output's product reference, or a node
-# image with no source or no verification.
+# Exit codes: 0 ok, 2 usage, 13 unsupported input, 22 a release component or a test origin names another
+# version or commit than the dispatch asked for, 29 unsupported node image location, 41 a required
+# component or node image is missing, 47 output exists, 49 an unpinned input, a reference that is not its
+# output's product reference, a node image with no source or no verification, or a manifest that
+# disagrees with the plan about a node image's url, sha256 or version.
 set -euo pipefail
 umask 077
 
@@ -146,8 +161,11 @@ jq -e "$defs"'
     keys_are(["executor","id","inputs","source"])
     and (.id | type == "string" and test("^e2e/[A-Za-z0-9._-]+$"))
     and .executor == "nvke-e2e-gotest"
-    and (.inputs | keys_are(["capabilities","components","suite","testEnv","testParams"]))
+    and (.inputs | keys_are(["capabilities","components","suite","testEnv","testOrigin","testParams"]))
     and .inputs.suite == "nvke/e2e"
+    and (.inputs.testOrigin | keys_within(["commit","repo","tag","treeHash"]) and has("commit") and has("repo")
+         and (.repo | type == "string" and length > 0) and (.commit | type == "string" and test("^[0-9a-f]{40}$"))
+         and ((.tag // "x") | type == "string") and ((.treeHash // "x") | type == "string"))
     and (.inputs.testEnv | type == "string" and test("^[A-Za-z0-9._-]+$"))
     and (.inputs.capabilities | keys_are(["arch","gpu","kube","provider","ubuntu"])
          and all(.[]; type == "string" and length > 0) and (.arch == "amd64" or .arch == "arm64"))
@@ -171,12 +189,14 @@ jq -e --argjson known "$components" "$defs"'
   .targets | all(.inputs.components | to_entries | all(
     .key as $name | .value as $c | $known[$name] as $kind
     | if $kind == "release" then ($c | keys_are(["origin","reference","version"]) and .origin == "release" and (.reference | type == "string") and (.version | tag))
-      elif $kind == "image" then ($c | keys_are(["origin","reference"]) and .origin == "release" and (.reference | type == "string"))
-      elif $kind == "resolved-version" then ($c | keys_are(["origin","version"]) and .origin == "resolved" and (.version | if $name == "os-image" then tag else plain_version end))
-      elif $kind == "resolved-url" then ($c | keys_are(["origin","url"]) and .origin == "resolved" and (.url | https_url))
-      elif $kind == "declared-version" then ($c | keys_are(["origin","version"]) and .origin == "declared" and (.version | plain_version))
+      elif $kind == "image" then ($c | keys_are(["origin","payloadDigest","reference","url","version"]) and .origin == "release" and (.reference | type == "string")
+        and (.version | tag) and (.payloadDigest | type == "string" and test("^sha256:[0-9a-f]{64}$"))
+        and (.url | https_url and test("\\.qcow2$")))
+      elif $kind == "resolved-version" then ($c | keys_are(["origin","version"]) and (.origin == "resolved" or .origin == "override") and (.version | if $name == "os-image" then tag else plain_version end))
+      elif $kind == "resolved-url" then ($c | keys_are(["origin","url"]) and (.origin == "resolved" or .origin == "override") and (.url | https_url))
+      elif $kind == "declared-version" then ($c | keys_are(["origin","version"]) and (.origin == "declared" or .origin == "override") and (.version | plain_version))
       else false end))' "$plan" >/dev/null ||
-  fail NVKR-E-UNSUPPORTED 'a component has fields, an origin or a value its kind does not allow: release components need origin release with a version and a reference, node images a reference only, bootloaders an https url, declared and resolved versions their own origin' 13
+  fail NVKR-E-UNSUPPORTED 'a component has fields, an origin or a value its kind does not allow: release components need origin release with a version and a reference (an override is refused on one), node images also a url to a .qcow2 and a payloadDigest, bootloaders an https url, and declared and resolved versions their own origin or an override' 13
 
 # 3. Every reference is pinned by digest, in the release's namespace, and names the product, not a metadata root.
 jq -e --argjson known "$components" "$defs"'
@@ -192,15 +212,23 @@ jq -e --argjson known "$components" "$defs"'
 # 4. The plan describes the subject the dispatch named. A release component built at another version is not it.
 off=$(jq -r --arg version "$subject_version" '
   [.targets[] | . as $t | $t.inputs.components | to_entries[]
-   | select(.value.version != null and (.key == "controller" or .key == "capi-provisioned" or .key == "cli-amd64" or .key == "cli-arm64" or .key == "os-image")
+   | select(.value.version != null and (.key == "controller" or .key == "capi-provisioned" or .key == "cli-amd64" or .key == "cli-arm64" or .key == "os-image"
+            or .key == "os-image-amd64" or .key == "os-image-arm64")
             and .value.version != $version)
    | "\($t.id): \(.key) is \(.value.version)"] | join(", ")' "$plan")
 [[ -z $off ]] || fail NVKR-E-VERIFY-FAILED "the plan does not describe $subject_version: $off" 22
 
+# The tests the plan names are the subject's: the source they were checked out from is the commit, and
+# the tag, the dispatch named. A plan that takes its tests from another source describes another run.
+elsewhere=$(jq -r --arg commit "$subject_commit" --arg version "$subject_version" '
+  [.targets[] | select(.inputs.testOrigin.commit != $commit or ((.inputs.testOrigin.tag // $version) != $version))
+   | "\(.id): \(.inputs.testOrigin.commit) \(.inputs.testOrigin.tag // "")"] | join(", ")' "$plan")
+[[ -z $elsewhere ]] || fail NVKR-E-VERIFY-FAILED "the plan's tests do not come from $subject_version at $subject_commit: $elsewhere" 22
+
 # 5. One manifest entry serves every target, so every target must name the same node image for a slot.
 jq -e --argjson slots "$image_slots" '
-  . as $p | $slots | all(. as $slot | [$p.targets[].inputs.components[$slot].reference] | unique | length == 1)' "$plan" >/dev/null ||
-  fail NVKR-E-UNSUPPORTED 'the targets name different node image references for one slot, and one manifest entry serves them all' 13
+  . as $p | $slots | all(. as $slot | [$p.targets[].inputs.components[$slot] | [.reference, .url, .payloadDigest, .version]] | unique | length == 1)' "$plan" >/dev/null ||
+  fail NVKR-E-UNSUPPORTED 'the targets name different node images (reference, url, payload digest or version) for one slot, and one manifest entry serves them all' 13
 
 # 6. The node image manifest: exact slots, HTTPS images, a source and a verification for each.
 jq -e '.schema == "nvkr.dev/hardware-e2e-outputs/v1" and (.producerRunId | type == "string" and test("^[1-9][0-9]{0,19}$"))
@@ -210,12 +238,14 @@ unknown=$(jq -r --argjson slots "$image_slots" '.outputs | keys[] | select(. as 
 [[ -z $unknown ]] || fail NVKR-E-UNSUPPORTED "the node image manifest names slots that are not node images: ${unknown//$'\n'/ }" 13
 missing=$(jq -n -r --argjson slots "$image_slots" --slurpfile o "$outputs" '$slots[] | select(in($o[0].outputs) | not)')
 [[ -z $missing ]] || fail NVKR-E-RELEASE-INCOMPLETE "the node image manifest lacks slots: ${missing//$'\n'/ }" 41
-jq -e '.outputs | to_entries | all(.value | type == "object" and (.url | type == "string"))' "$outputs" >/dev/null ||
-  fail NVKR-E-USAGE 'every node image needs a url' 2
-jq -e '.outputs | to_entries | all(.value.url | test("^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?/[A-Za-z0-9._~%+=/-]+\\.qcow2$"))' "$outputs" >/dev/null ||
+jq -e '.outputs | to_entries | all(.value | type == "object" and (keys | all(. as $k | ["sha256","source","url","verification"] | index($k) != null)))' "$outputs" >/dev/null ||
+  fail NVKR-E-USAGE 'a node image entry holds only a source, a verification and, optionally, the url and sha256 a publication recorded' 2
+# The plan supplies the location and the digest. An entry that repeats them is a publication's own record
+# of where it put the object, and a difference means the two disagree about where the image is.
+jq -e '.outputs | to_entries | all(.value | (has("url") | not) or (.url | test("^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?/[A-Za-z0-9._~%+=/-]+\\.qcow2$")))' "$outputs" >/dev/null ||
   fail NVKR-E-ENGINE-CAPABILITY 'node images must be plain https URLs to a .qcow2: iPXE cannot pull an OCI artifact' 29
-jq -e '.outputs | to_entries | all(.value.sha256 | type == "string" and test("^[0-9a-f]{64}$"))' "$outputs" >/dev/null ||
-  fail NVKR-E-UNPINNED-INPUT 'node images must name the qcow2 sha256' 49
+jq -e '.outputs | to_entries | all(.value | (has("sha256") | not) or (.sha256 | type == "string" and test("^[0-9a-f]{64}$")))' "$outputs" >/dev/null ||
+  fail NVKR-E-UNPINNED-INPUT 'a node image sha256, when the entry names one, must be 64 lower-case hex digits' 49
 jq -e '
   def source_ok: type == "object" and (keys == ["kind","reference","version"])
     and (.version | type == "string" and test("^v[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?$"))
@@ -241,6 +271,14 @@ other=$(jq -n -r --slurpfile o "$outputs" --slurpfile p "$plan" '
   [$o[0].outputs | to_entries[] | select(.value.source.kind == "nvkr-release" and .value.source.reference != "oci://" + $p[0].release.reference) | .key] | join(", ")')
 [[ -z $other ]] || fail NVKR-E-UNPINNED-INPUT "node images cite a release other than the plan's release.reference: $other" 49
 
+disagree=$(jq -n -r --argjson slots "$image_slots" --slurpfile o "$outputs" --slurpfile p "$plan" '
+  [$slots[] as $slot | $p[0].targets[0].inputs.components[$slot] as $c | $o[0].outputs[$slot] as $e
+   | (if ($e | has("url")) and $e.url != $c.url then "\($slot) url \($e.url) is not the plan'"'"'s \($c.url)" else empty end),
+     (if ($e | has("sha256")) and ("sha256:" + $e.sha256) != $c.payloadDigest then "\($slot) sha256 is not the plan'"'"'s payloadDigest" else empty end),
+     (if $e.source.kind == "nvkr-release" and $e.source.version != $c.version then "\($slot) was built at \($e.source.version), not the plan'"'"'s \($c.version)" else empty end)]
+  | join("; ")')
+[[ -z $disagree ]] || fail NVKR-E-UNPINNED-INPUT "the node image manifest disagrees with the plan: $disagree" 49
+
 # A node image built at another NVKE version than the subject is a combination no run has exercised.
 skewed=$(jq -n -r --argjson slots "$image_slots" --slurpfile o "$outputs" --arg version "$subject_version" '
   [$slots[] | select($o[0].outputs[.].source.version != $version) | "\(.) is \($o[0].outputs[.].source.version)"] | join(", ")')
@@ -258,11 +296,13 @@ record=$(jq -n --indent 2 --argjson slots "$image_slots" --slurpfile o "$outputs
     plan: {sha256: $sha, release: $p[0].release.reference},
     producerRunId: $o[0].producerRunId,
     nodeImageVersionSkew: ($skewed != ""),
+    overrides: ([$p[0].targets[] | . as $t | $t.inputs.components | to_entries[] | select(.value.origin == "override")
+                 | {target: $t.id, component: .key}] | sort_by([.target, .component])),
     replaced: [$slots[] as $name | {
       slot: $name,
       from: $p[0].targets[0].inputs.components[$name].reference,
-      to: $o[0].outputs[$name].url,
-      sha256: $o[0].outputs[$name].sha256,
+      to: $p[0].targets[0].inputs.components[$name].url,
+      sha256: ($p[0].targets[0].inputs.components[$name].payloadDigest | ltrimstr("sha256:")),
       source: $o[0].outputs[$name].source,
       verification: ($o[0].outputs[$name].verification
         | if .method == "s3-readback" then (.bytes |= floor | .virtualSizeBytes |= floor) else . end)}]
@@ -270,8 +310,8 @@ record=$(jq -n --indent 2 --argjson slots "$image_slots" --slurpfile o "$outputs
 
 # The harness's matrix and stream steps read a plan of combinations and streams. Each target is one stream
 # in a combination of its own, so the harness derives the same values from it that it would from its own plan.
-harness=$(jq -n --indent 2 --slurpfile o "$outputs" --slurpfile p "$plan" --arg commit "$subject_commit" '
-  def served($slot): $o[0].outputs[$slot].url;
+harness=$(jq -n --indent 2 --slurpfile p "$plan" --arg commit "$subject_commit" '
+  def served($slot): $p[0].targets[0].inputs.components[$slot].url;
   {
     commit: $commit,
     combinations: [$p[0].targets[] | . as $t | $t.inputs as $in | $in.components as $c | $in.capabilities.arch as $arch | {
