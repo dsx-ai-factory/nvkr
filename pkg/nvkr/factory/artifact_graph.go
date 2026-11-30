@@ -174,17 +174,23 @@ func (graph ArtifactGraph) Validate() error {
 	return nil
 }
 
+// artifactProducers maps each artifact ID to the node that produces it.
+func artifactProducers(artifacts []Artifact) map[string]string {
+	producer := make(map[string]string, len(artifacts))
+	for _, artifact := range artifacts {
+		producer[artifact.ID] = artifact.Producer
+	}
+	return producer
+}
+
 // topologicalFactoryNodes is shared by graph admission, local scheduling and
 // hosted stage projection. It assumes valid node/artifact references and returns
 // only reachable ready nodes, so callers detect cycles by checking the count.
 func topologicalFactoryNodes(graph ArtifactGraph) []Node {
 	byID := make(map[string]Node, len(graph.Nodes))
-	producer := make(map[string]string, len(graph.Artifacts))
+	producer := artifactProducers(graph.Artifacts)
 	for _, node := range graph.Nodes {
 		byID[node.ID] = node
-	}
-	for _, artifact := range graph.Artifacts {
-		producer[artifact.ID] = artifact.Producer
 	}
 	indegree := make(map[string]int, len(graph.Nodes))
 	children := make(map[string][]string, len(graph.Nodes))

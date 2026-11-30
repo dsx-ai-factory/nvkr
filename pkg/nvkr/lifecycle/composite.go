@@ -8,7 +8,6 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 )
 
 // DefinitionInput is one admitted --definition document of either kind.
@@ -88,16 +87,4 @@ func RefuseComposite(ctx context.Context, path, use string) error {
 		return e.New(e.CodeEngineCapability, "%s of a composite Definition is deferred (ADR-26 §9)", use)
 	}
 	return nil
-}
-
-func captureComposite(ctx context.Context, definitionPath, environmentPath, generatorVersion string) (*factory.Plan, factory.InputSnapshot, error) {
-	compositePath, err := definition.WorkingRelativePath(definitionPath)
-	if err != nil {
-		return nil, factory.InputSnapshot{}, err
-	}
-	relativeEnvironment, err := definition.WorkingRelativePath(environmentPath)
-	if err != nil {
-		return nil, factory.InputSnapshot{}, err
-	}
-	return factory.CaptureCompileFiles(ctx, ".", compositePath, relativeEnvironment, generatorVersion)
 }

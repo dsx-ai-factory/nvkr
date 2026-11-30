@@ -408,6 +408,7 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 
 	// One scheduling pass covers producers and utility work. A batch contains only
 	// ready operations; cancel and join the whole batch before returning failure.
+	producerByArtifact := artifactProducers(plan.Graph.Artifacts)
 	status := make(map[string]string, len(ordered))
 	options.Progress.SetPhase("execution")
 	for len(status) < len(ordered) {
@@ -422,7 +423,7 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 				result.Nodes = append(result.Nodes, LocalNodeResult{ID: node.ID, Kind: node.Kind, Status: "skipped"})
 				continue
 			}
-			if failedLocalDependency(plan.Graph, node, status) == "" {
+			if failedLocalDependency(producerByArtifact, node, status) == "" {
 				ready = append(ready, node)
 				if len(ready) == options.Jobs {
 					break
@@ -1201,11 +1202,7 @@ func localRunnerPlatforms(nodes []Node) []string {
 	return sortedKeys(set)
 }
 
-func failedLocalDependency(graph ArtifactGraph, node Node, status map[string]string) string {
-	producer := map[string]string{}
-	for _, artifact := range graph.Artifacts {
-		producer[artifact.ID] = artifact.Producer
-	}
+func failedLocalDependency(producer map[string]string, node Node, status map[string]string) string {
 	for _, input := range node.Inputs {
 		parent := producer[input]
 		if status[parent] != "ok" && status[parent] != "cached" {

@@ -287,8 +287,14 @@ func TestLocalSchedulerOrdersNodesAndJoinsCancellation(t *testing.T) {
 				prepareRunner: func(context.Context, *Plan, LocalRunOptions, []string) (map[string]string, error) { return nil, nil },
 				executeNode: func(ctx context.Context, plan *Plan, node Node, _ LocalRunOptions, _ map[string]string) error {
 					mu.Lock()
-					if dependency := failedLocalDependency(plan.Graph, node, completed); dependency != "" {
-						t.Errorf("%s started before %s", node.ID, dependency)
+					for _, input := range node.Inputs {
+						for _, parent := range plan.Graph.Nodes {
+							for _, output := range parent.Outputs {
+								if input == output && completed[parent.ID] != "ok" {
+									t.Errorf("%s started before %s", node.ID, parent.ID)
+								}
+							}
+						}
 					}
 					active++
 					if active > peak {
