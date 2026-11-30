@@ -34,6 +34,7 @@ type fakeRun struct {
 	producers      map[string]*factory.CLIArtifactTestInputs
 	producerErr    error
 	closes         int
+	closeErr       error
 	// payload is the executable member streamed to the executor.
 	payload    []byte
 	memberErr  error
@@ -57,7 +58,7 @@ func (r *fakeRun) Producer(output, _ string) (*factory.CLIArtifactTestInputs, er
 	copied := *inputs
 	return &copied, nil
 }
-func (r *fakeRun) Close() error { r.closes++; return nil }
+func (r *fakeRun) Close() error { r.closes++; return r.closeErr }
 
 func fixtureOutput() delivery.PublicationOutput {
 	return delivery.PublicationOutput{

@@ -1,0 +1,291 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package validation
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"io"
+	"maps"
+	"slices"
+	"time"
+
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
+)
+
+// ValidationResult document identity.
+const (
+	ResultAPIVersion = "nvkr.dev/validation-result/v1"
+	ResultKind       = "ValidationResult"
+)
+
+// Request is one validation invocation: ordered selections from one catalog,
+// one test environment, and either an existing completed Run or a Run to build
+// first. Exactly one of Run and Build is set.
+type Request struct {
+	Catalog         string
+	Selections      []string
+	TestEnvironment string
+	// Run is an existing completed local attempt directory.
+	Run string
+	// Build compiles and builds a new local Run before binding it.
+	Build *BuildRequest
+	// WorkspaceRoot receives each suite's private workspace.
+	WorkspaceRoot string
+	// Stdout and Stderr receive the suites' raw output unchanged; nil discards it.
+	Stdout, Stderr io.Writer
+}
+
+// ResultStatus is an invocation's overall verdict.
+type ResultStatus string
+
+// Overall verdicts, in precedence order: a canceled invocation is canceled,
+// then any execution error, then any failure; otherwise every suite passed.
+const (
+	ResultCanceled       ResultStatus = "canceled"
+	ResultExecutionError ResultStatus = "execution-error"
+	ResultFailed         ResultStatus = "failed"
+	ResultPassed         ResultStatus = "passed"
+)
+
+// Result is a ValidationResult: one completed Run, the admitted test
+// environment and every selected suite's execution, verdict and cleanup. It is
+// a diagnostic description, not evidence. Readers must ignore unknown fields so
+// that later fields can be added within this version.
+type Result struct {
+	APIVersion      string                `json:"apiVersion"`
+	Kind            string                `json:"kind"`
+	ID              string                `json:"id"`
+	Build           ResultBuild           `json:"build"`
+	TestEnvironment ResultTestEnvironment `json:"testEnvironment"`
+	Status          ResultStatus          `json:"status"`
+	Suites          []ResultSuite         `json:"suites"`
+}
+
+// ResultBuild names the completed Run the suites tested.
+type ResultBuild struct {
+	Run ResultRun `json:"run"`
+}
+
+// ResultRun is the bound Run's attempt, Plan digest and committed content.
+type ResultRun struct {
+	Attempt        string `json:"attempt"`
+	PlanDigest     string `json:"planDigest"`
+	ContentSubject string `json:"contentSubject"`
+}
+
+// ResultTestEnvironment names the admitted test environment.
+type ResultTestEnvironment struct {
+	Name string `json:"name"`
+}
+
+// ResultSuite records one selected suite. DocumentDigest is the SHA-256 of its
+// registration file's exact bytes.
+type ResultSuite struct {
+	ID             string           `json:"id"`
+	DocumentDigest string           `json:"documentDigest"`
+	Execution      ResultExecution  `json:"execution"`
+	Inputs         []ResultInput    `json:"inputs"`
+	TestOrigin     ResultTestOrigin `json:"testOrigin"`
+	ExecutionImage ResultImage      `json:"executionImage"`
+	Results        ResultVerdict    `json:"results"`
+	Cleanup        ResultCleanup    `json:"cleanup"`
+}
+
+// ResultExecution is how far a suite ran and how its command ended. Fields
+// that were not observed are null.
+type ResultExecution struct {
+	State       ExecutionState `json:"state"`
+	Termination *Termination   `json:"termination"`
+	ExitCode    *int           `json:"exitCode"`
+	StartedAt   *time.Time     `json:"startedAt"`
+	FinishedAt  *time.Time     `json:"finishedAt"`
+}
+
+// ResultInput is one input role and the exact bytes it bound.
+type ResultInput struct {
+	Role      string `json:"role"`
+	Output    string `json:"output"`
+	Component string `json:"component"`
+	Format    string `json:"format"`
+	Digest    string `json:"digest"`
+}
+
+// ResultTestOrigin is the exact source the suite's tests came from.
+type ResultTestOrigin struct {
+	Repository string `json:"repository"`
+	Commit     string `json:"commit"`
+	Tree       string `json:"tree"`
+}
+
+// ResultImage is the digest-pinned image the suite ran in.
+type ResultImage struct {
+	Reference string `json:"reference"`
+}
+
+// ResultVerdict is a suite's verdict; Status is null when the suite never ran.
+// Interpreter names the versioned result interpreter that decided; it is null
+// while no registration declares one, and the verdict then follows ADR-24's
+// interim process-outcome rule.
+type ResultVerdict struct {
+	Status      *SuiteStatus `json:"status"`
+	Reason      string       `json:"reason,omitempty"`
+	Interpreter *string      `json:"interpreter"`
+}
+
+// ResultCleanup records whether the suite's owned resources were removed.
+type ResultCleanup struct {
+	State CleanupState `json:"state"`
+}
+
+// invocation is the Run binding, building and suite execution Run delegates to.
+type invocation struct {
+	admitUser func() error
+	bind      func(*PreparedValidation, context.Context, string) (*BoundValidation, error)
+	build     func(*PreparedValidation, context.Context, BuildRequest) (*BoundValidation, error)
+	execute   func(*BoundValidation, context.Context, string, ExecuteOptions) (SuiteExecution, error)
+	newID     func() (string, error)
+}
+
+// Run prepares the selections, refuses root, binds the existing Run or builds
+// and binds a new one, then executes every selected suite in order, even after
+// a failure; once the context ends, remaining suites are recorded as not
+// started. Refusals and a failed build return no Result. Otherwise the Result
+// is returned with the first error a suite returned, or a timeout error when
+// the invocation was canceled; the error is nil only when every suite passed
+// and cleaned up.
+func Run(ctx context.Context, request Request) (*Result, error) {
+	return run(ctx, request, invocation{
+		admitUser: pipeline.AdmitIsolatedCommandUser,
+		bind:      (*PreparedValidation).Bind,
+		build:     (*PreparedValidation).Build,
+		execute:   (*BoundValidation).Execute,
+		newID:     randomResultID,
+	})
+}
+
+func run(ctx context.Context, request Request, x invocation) (result *Result, returnErr error) {
+	if ctx == nil {
+		return nil, usage("validation requires context")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, e.Wrap(e.CodeTimeout, err, "validation canceled before preparation")
+	}
+	if (request.Run == "") == (request.Build == nil) {
+		return nil, usage("validation requires exactly one of an existing Run or a build")
+	}
+	if !pathText(request.WorkspaceRoot) {
+		return nil, usage("validation requires a workspace root")
+	}
+	prepared, err := Prepare(ctx, request.Catalog, request.Selections, request.TestEnvironment)
+	if err != nil {
+		return nil, err
+	}
+	// Suites never run as root; refuse before building or opening the Run.
+	if err := x.admitUser(); err != nil {
+		return nil, err
+	}
+	id, err := x.newID()
+	if err != nil {
+		return nil, e.Wrap(e.CodeInternal, err, "creating validation result ID")
+	}
+	var bound *BoundValidation
+	if request.Build != nil {
+		bound, err = x.build(prepared, ctx, *request.Build)
+	} else {
+		bound, err = x.bind(prepared, ctx, request.Run)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err := bound.Close(); err != nil && returnErr == nil {
+			returnErr = keepCode(err, "releasing the bound Run")
+		}
+	}()
+	result = &Result{APIVersion: ResultAPIVersion, Kind: ResultKind, ID: id,
+		Build:           ResultBuild{Run: ResultRun(bound.Run())},
+		TestEnvironment: ResultTestEnvironment{Name: prepared.Environment()}}
+	options := ExecuteOptions{WorkspaceRoot: request.WorkspaceRoot, Stdout: request.Stdout, Stderr: request.Stderr}
+	var firstErr error
+	for _, suite := range bound.Suites() {
+		execution := SuiteExecution{ID: suite.ID, State: ExecutionNotStarted}
+		if ctx.Err() == nil {
+			execution, err = x.execute(bound, ctx, suite.ID, options)
+			if err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+		result.Suites = append(result.Suites, resultSuite(suite, execution))
+	}
+	result.Status = overallStatus(ctx, result.Suites)
+	if firstErr == nil && result.Status == ResultCanceled {
+		firstErr = e.Wrap(e.CodeTimeout, ctx.Err(), "validation canceled")
+	}
+	return result, firstErr
+}
+
+func overallStatus(ctx context.Context, suites []ResultSuite) ResultStatus {
+	if ctx.Err() != nil {
+		return ResultCanceled
+	}
+	status := ResultPassed
+	for _, suite := range suites {
+		switch {
+		case suite.Results.Status == nil || *suite.Results.Status == StatusExecutionError:
+			return ResultExecutionError
+		case *suite.Results.Status == StatusFailed:
+			status = ResultFailed
+		}
+	}
+	return status
+}
+
+func resultSuite(suite BoundSuite, execution SuiteExecution) ResultSuite {
+	record := ResultSuite{ID: suite.ID, DocumentDigest: "sha256:" + suite.DocumentSHA256,
+		Execution: ResultExecution{State: execution.State, ExitCode: execution.ExitCode,
+			StartedAt: timestamp(execution.StartedAt), FinishedAt: timestamp(execution.FinishedAt)},
+		TestOrigin:     ResultTestOrigin{Repository: suite.TestOrigin.Repository, Commit: suite.TestOrigin.Commit, Tree: suite.TestOrigin.Tree},
+		ExecutionImage: ResultImage{Reference: suite.Image},
+		Results:        ResultVerdict{Reason: execution.Reason},
+		Cleanup:        ResultCleanup{State: execution.Cleanup}}
+	if execution.Termination != "" {
+		termination := execution.Termination
+		record.Execution.Termination = &termination
+	}
+	if execution.Status != "" {
+		status := execution.Status
+		record.Results.Status = &status
+	}
+	if execution.State == ExecutionNotStarted && execution.Reason == "" {
+		record.Results.Reason = "not started: validation was canceled"
+	}
+	if record.Cleanup.State == "" {
+		record.Cleanup.State = CleanupNotRequired
+	}
+	for _, role := range slices.Sorted(maps.Keys(suite.Inputs)) {
+		input := suite.Inputs[role]
+		record.Inputs = append(record.Inputs, ResultInput{Role: role, Output: input.Output, Component: input.Component, Format: input.Format, Digest: input.Digest})
+	}
+	return record
+}
+
+func timestamp(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	utc := t.UTC()
+	return &utc
+}
+
+func randomResultID() (string, error) {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", errors.Join(errors.New("reading random bytes"), err)
+	}
+	return hex.EncodeToString(raw[:]), nil
+}
