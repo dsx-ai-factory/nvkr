@@ -35,6 +35,16 @@ the form of NVKE's `qualify plan --overrides`, comma-separated `name=value` pair
 comma. NVKE's tree supplies `kind`, `clusterctl` and `nerdctl` through `nvke-qualify.nvke-root`. The planner
 takes those two variables and rejects any other.
 
+Each target also carries a `testOrigin`, the repository, commit and tree hash its tests are checked out from. It is
+the source that built one of the target's components, as the release's signed build Plan records it, and never a
+branch or a path a person typed. `planner.json` names the component with `testOrigin: {fromInput: <component>}`,
+where the component is a key in the target's `components`, and the default is `controller`. A stream can take its
+tests from another component with `streams: {<stream name>: {testOrigin: {fromInput: <component>}}}`, and a stream
+name the plan does not contain fails the plan. The component must come from one release output that was built from
+one source at one commit. A component that is declared or resolved, an output built from several sources such as
+a node image, and an output whose source the Plan does not record all fail the plan. A plan for a local Run has no
+origin, because a local Run lists no sources.
+
 `kube` and `cni-ovn` are declared and not resolved. The release carries neither as an output, and NVKE's own
 resolution of them reads lock files at an image tag, which an NVKR release does not provide. The plan records
 exact versions that a reviewer wrote down, through the `nvkrDeclared` strategy: `cni-ovn` is the value in

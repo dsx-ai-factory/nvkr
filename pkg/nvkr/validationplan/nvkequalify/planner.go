@@ -15,6 +15,8 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -103,17 +105,31 @@ func (Planner) Plan(ctx context.Context, in validationplan.Input) (validationpla
 		return validationplan.Result{}, err
 	}
 	combination := plan.Combinations[0]
+	if err := checkStreamNames(cfg, combination); err != nil {
+		return validationplan.Result{}, err
+	}
+	origins := map[string]*validationplan.TestOrigin{}
 	targets := make([]validationplan.Target, 0, len(combination.Streams))
 	for _, stream := range combination.Streams {
 		components, err := streamComponents(combination, stream, roleVersions)
 		if err != nil {
 			return validationplan.Result{}, err
 		}
+		input := cfg.originInput(stream.Name)
+		origin, seen := origins[input]
+		if !seen {
+			origin, err = testOrigin(registry, in.Release, input)
+			if err != nil {
+				return validationplan.Result{}, e.Wrap(e.CodeUsage, err, "stream %q takes its tests from %q", stream.Name, input)
+			}
+			origins[input] = origin
+		}
 		targets = append(targets, validationplan.Target{
 			ID: targetPrefix + stream.Name,
 			Inputs: validationplan.Inputs{
 				Suite:        cfg.Suite,
 				TestEnv:      stream.Name,
+				TestOrigin:   origin,
 				Capabilities: cloneCapabilities(stream.Capabilities),
 				TestParams:   testParams(stream.Parameters),
 				Components:   components,
@@ -183,6 +199,89 @@ func testParams(p qualification.Parameters) map[string]string {
 		return nil
 	}
 	return out
+}
+
+// checkStreamNames fails when the configuration names a stream the plan does
+// not contain, so a misspelled stream cannot read as an omission.
+func checkStreamNames(cfg Config, combination qualification.Combination) error {
+	planned := map[string]bool{}
+	for _, s := range combination.Streams {
+		planned[s.Name] = true
+	}
+	var unknown []string
+	for name := range cfg.Streams {
+		if !planned[name] {
+			unknown = append(unknown, name)
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	sort.Strings(unknown)
+	return e.New(e.CodeUsage, "the %s configuration names stream %s, which the plan does not contain", Name, strings.Join(unknown, ", "))
+}
+
+// testOrigin resolves the source the tests are checked out from. The named
+// component must come from one release output, and that output must have been
+// built from one source at one commit. A release that lists no sources, which
+// is a local Run, has no origin to resolve.
+func testOrigin(registry *qualification.Registry, release validationplan.Release, input string) (*validationplan.TestOrigin, error) {
+	if len(release.Sources) == 0 {
+		return nil, nil
+	}
+	output, err := componentOutput(registry, input)
+	if err != nil {
+		return nil, err
+	}
+	built, err := release.Output(output)
+	if err != nil {
+		return nil, err
+	}
+	found := map[[2]string]validationplan.BuiltSource{}
+	for _, name := range built.Components {
+		for _, source := range release.Sources {
+			if slices.Contains(source.Components, name) {
+				found[[2]string{source.Repo, source.Commit}] = source
+			}
+		}
+	}
+	switch len(found) {
+	case 0:
+		return nil, e.New(e.CodeProvenanceMissing, "output %q was built from no source the release Plan records", output)
+	case 1:
+	default:
+		return nil, e.New(e.CodeAmbiguous, "output %q was built from %d sources, so it names no single test origin", output, len(found))
+	}
+	for _, source := range found {
+		return &validationplan.TestOrigin{Repo: source.Repo, Commit: source.Commit, TreeHash: source.TreeHash, Tag: source.Tag}, nil
+	}
+	return nil, nil
+}
+
+// componentOutput returns the release output a registry component takes its
+// version or location from. It fails when the component takes neither from the
+// release, or from two different outputs.
+func componentOutput(registry *qualification.Registry, name string) (string, error) {
+	for _, c := range registry.Spec.Components {
+		if c.Name != name {
+			continue
+		}
+		output := ""
+		for _, rule := range []*qualification.Rule{c.Resolve.Version, c.Resolve.Location} {
+			if rule == nil || (rule.Strategy != StrategyVersion && rule.Strategy != StrategyLocation) || rule.With[withOutput] == "" {
+				continue
+			}
+			if output != "" && output != rule.With[withOutput] {
+				return "", e.New(e.CodeInvalidCatalog, "component %q takes its version and location from different outputs", name)
+			}
+			output = rule.With[withOutput]
+		}
+		if output == "" {
+			return "", e.New(e.CodeUsage, "component %q is not built from a release output", name)
+		}
+		return output, nil
+	}
+	return "", e.New(e.CodeUsage, "the registry has no component %q", name)
 }
 
 // roleVersions gives each registry component that names a versionComponent the

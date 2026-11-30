@@ -99,11 +99,16 @@ func releaseFrom(build lifecycle.ReleaseBuild, requested string) (Release, error
 		}
 		outputs = append(outputs, Output{
 			Name: o.Name, Kind: o.Kind, Reference: o.Reference, Digest: o.Digest, Platform: o.Platform,
+			Components:        o.Components,
 			Version:           outputVersion(o.Components, built.Sources),
 			ComponentVersions: componentVersions(o.Components, built.Sources),
 		})
 	}
-	return Release{Reference: built.Release, Outputs: outputs}, nil
+	sources := make([]BuiltSource, 0, len(built.Sources))
+	for _, s := range built.Sources {
+		sources = append(sources, BuiltSource{Repo: s.Repo, Commit: s.Commit, TreeHash: s.TreeHash, Tag: s.Tag, Components: s.Components})
+	}
+	return Release{Reference: built.Release, Outputs: outputs, Sources: sources}, nil
 }
 
 // LocalPrefix starts every reference in a plan made from a local Run. Such a

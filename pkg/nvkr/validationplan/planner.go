@@ -23,6 +23,10 @@ type Output struct {
 	// of the source it was built from. It is empty when the output has none.
 	Version string
 
+	// Components names what the output was built from, so a caller can find the
+	// sources that built it.
+	Components []string
+
 	// ComponentVersions maps a component of the output to the tag of the source
 	// that built it, for an output whose own components come from sources at
 	// different tags.
@@ -34,6 +38,20 @@ type Output struct {
 type Release struct {
 	Reference string
 	Outputs   []Output
+
+	// Sources are the sources the release was built from, as its build Plan
+	// recorded them. A local Run lists none.
+	Sources []BuiltSource
+}
+
+// BuiltSource is one source repository a release was built from, at the exact
+// commit its pin resolved, with the components built from it.
+type BuiltSource struct {
+	Repo       string
+	Commit     string
+	TreeHash   string
+	Tag        string
+	Components []string
 }
 
 // Output returns the one output with the given name. A name that matches none

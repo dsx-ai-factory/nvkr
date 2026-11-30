@@ -82,10 +82,37 @@ type Inputs struct {
 	// in the planner's own vocabulary. An unset setting is absent.
 	TestParams map[string]string `json:"testParams,omitempty"`
 
+	// TestOrigin is the source the suite's tests are checked out from. It is the
+	// source of the producer of one of the target's components, as the build
+	// Plan recorded it, and never a branch or a path a person typed. A plan for
+	// a local Run has none, because a local Run's description lists no sources.
+	TestOrigin *TestOrigin `json:"testOrigin,omitempty"`
+
 	// Components maps each name the suite knows a component by to what the
 	// executor needs to fetch and configure it. Everything is resolved here, so
 	// an executor never reads the release again.
 	Components map[string]Component `json:"components,omitempty"`
+}
+
+// TestOrigin names a source repository at an exact commit.
+type TestOrigin struct {
+	Repo   string `json:"repo"`
+	Commit string `json:"commit"`
+
+	// TreeHash is the tree the commit holds, so a checkout can be confirmed to
+	// be what the release was built from.
+	TreeHash string `json:"treeHash,omitempty"`
+
+	// Tag is the tag the build resolved. It informs and does not pin, because a
+	// tag can move.
+	Tag string `json:"tag,omitempty"`
+}
+
+func (o TestOrigin) validate() error {
+	if o.Repo == "" || o.Commit == "" {
+		return fmt.Errorf("a test origin needs a repository and a commit")
+	}
+	return nil
 }
 
 // Origin says who vouches for a component's values.
@@ -194,6 +221,11 @@ func (p Plan) Validate() error {
 		}
 		if t.Source.Planner == "" {
 			return e.New(e.CodeUsage, "validation target %q names no planner", t.ID)
+		}
+		if t.Inputs.TestOrigin != nil {
+			if err := t.Inputs.TestOrigin.validate(); err != nil {
+				return e.Wrap(e.CodeUsage, err, "validation target %q", t.ID)
+			}
 		}
 		for name, c := range t.Inputs.Components {
 			if err := c.validate(); err != nil {

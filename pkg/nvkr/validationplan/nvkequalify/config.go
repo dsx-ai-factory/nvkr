@@ -34,10 +34,45 @@ type Config struct {
 	// Suite names the suite each target runs.
 	Suite string `json:"suite"`
 
+	// TestOrigin selects the component whose producer's source the tests are
+	// checked out from. It defaults to the controller. A stream can name another
+	// component in Streams.
+	TestOrigin *TestOriginConfig `json:"testOrigin,omitempty"`
+
+	// Streams holds settings for one stream, keyed by the stream's name in the
+	// policy. A name the plan does not contain fails the plan.
+	Streams map[string]StreamConfig `json:"streams,omitempty"`
+
 	// SubjectSpec, Policy and Registry are file names beside the configuration.
 	SubjectSpec string `json:"subjectSpec,omitempty"`
 	Policy      string `json:"policy,omitempty"`
 	Registry    string `json:"registry,omitempty"`
+}
+
+// TestOriginConfig names the target component, by the key the target lists it
+// under, whose producer's source supplies the tests.
+type TestOriginConfig struct {
+	FromInput string `json:"fromInput"`
+}
+
+// StreamConfig is what one stream overrides.
+type StreamConfig struct {
+	TestOrigin *TestOriginConfig `json:"testOrigin,omitempty"`
+}
+
+// defaultTestOriginInput is the component a stream takes its tests from when
+// neither the configuration nor the stream names one.
+const defaultTestOriginInput = "controller"
+
+// originInput returns the component the stream's tests come from.
+func (c Config) originInput(stream string) string {
+	if s, ok := c.Streams[stream]; ok && s.TestOrigin != nil {
+		return s.TestOrigin.FromInput
+	}
+	if c.TestOrigin != nil {
+		return c.TestOrigin.FromInput
+	}
+	return defaultTestOriginInput
 }
 
 // loadConfig reads and validates the planner's configuration, and returns it
@@ -59,6 +94,14 @@ func loadConfig(path string) (Config, files, error) {
 	for field, value := range map[string]string{"subject": cfg.Subject, "scope": cfg.Scope, "suite": cfg.Suite} {
 		if value == "" {
 			return Config{}, files{}, e.New(e.CodeUsage, "the %s planner configuration requires %q", Name, field)
+		}
+	}
+	if cfg.TestOrigin != nil && cfg.TestOrigin.FromInput == "" {
+		return Config{}, files{}, e.New(e.CodeUsage, "the %s planner configuration's testOrigin requires fromInput", Name)
+	}
+	for stream, s := range cfg.Streams {
+		if s.TestOrigin == nil || s.TestOrigin.FromInput == "" {
+			return Config{}, files{}, e.New(e.CodeUsage, "the %s planner configuration's stream %q requires testOrigin with fromInput", Name, stream)
 		}
 	}
 	dir := filepath.Dir(path)

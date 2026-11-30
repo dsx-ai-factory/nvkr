@@ -36,8 +36,14 @@ func release() validationplan.Release {
 			Reference: "registry.example.test/nvkr/" + n.name + "@" + digest(n.c), Digest: digest(n.c), Version: "v0.23.0",
 		})
 	}
+	r.Sources = []validationplan.BuiltSource{{
+		Repo: "https://example.test/nvke", Commit: strings.Repeat("1", 40), Tag: "v0.23.0",
+		Components: []string{"nvke-controller", "nvke-node-image-amd64", "nvke-node-image"},
+	}}
 	for i := range r.Outputs {
 		switch r.Outputs[i].Name {
+		case "nvke-controller":
+			r.Outputs[i].Components = []string{"nvke-controller"}
 		case "nvke-node-image-amd64":
 			r.Outputs[i].ComponentVersions = map[string]string{"nvke-node-image-amd64": "v0.23.0"}
 		case "nvke-node-image-arm64":
@@ -97,6 +103,9 @@ func TestShippedInputsBuildAPlan(t *testing.T) {
 	for _, target := range plan.Targets {
 		if target.Executor != validationplan.ExecutorNVKEE2EGoTest {
 			t.Errorf("%s executor = %q", target.ID, target.Executor)
+		}
+		if o := target.Inputs.TestOrigin; o == nil || o.Repo != "https://example.test/nvke" || o.Commit != strings.Repeat("1", 40) {
+			t.Errorf("%s testOrigin = %+v, want the controller's source by default", target.ID, o)
 		}
 		if target.Source.PlanDigest != plan.PlannerPlans[0].Digest {
 			t.Errorf("%s does not point at the planner plan", target.ID)

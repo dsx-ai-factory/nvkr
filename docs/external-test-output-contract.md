@@ -200,6 +200,12 @@ release does not vouch for. The executor pulls by digest and never reads the rel
 does not take and owns the form of its values. Any failure returns a coded
 error and writes nothing. The same release and inputs produce byte-identical output.
 
+A target also carries a `testOrigin`, which is the repository, commit and tree hash its tests are checked out
+from. It is the source of the producer of one of the target's components, read from the release's signed build Plan,
+and a plan never takes a branch, a tag or a path from the caller. The planner's authored configuration names the
+component. A target has one origin, so tests from another repository are another target. A plan for a local Run
+has none.
+
 Each planner also makes a plan in its own format. `--planner-out <dir>` writes it to
 `<dir>/<planner>.json` in canonical encoding, and each target's `source.planDigest` names its typed digest
 (`nvkr.planner-plan/v1`), which is recomputed by decoding the file and canonicalizing the value and is not a hash

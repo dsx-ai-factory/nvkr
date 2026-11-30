@@ -310,6 +310,9 @@ func TestPlanValidate(t *testing.T) {
 		{"a target with no id", func(p *Plan) { p.Targets[0].ID = "" }, e.CodeUsage},
 		{"a target with no executor", func(p *Plan) { p.Targets[0].Executor = "" }, e.CodeUsage},
 		{"a target with no planner", func(p *Plan) { p.Targets[0].Source.Planner = "" }, e.CodeUsage},
+		{"a test origin with no commit", func(p *Plan) {
+			p.Targets[0].Inputs.TestOrigin = &TestOrigin{Repo: "https://example.test/src"}
+		}, e.CodeUsage},
 		{"a component with no origin", func(p *Plan) {
 			p.Targets[0].Inputs.Components = map[string]Component{"c": {Version: "1"}}
 		}, e.CodeUsage},
@@ -413,6 +416,9 @@ func TestGenerateReadsTheReleaseThenPlansFromTheDescription(t *testing.T) {
 	}
 	if strings.Join(read, ",") != reference+",policy.yaml" {
 		t.Fatalf("read %v", read)
+	}
+	if len(planner.got.Release.Sources) != 1 || planner.got.Release.Sources[0].Tag != "v1.2.3" || len(planner.got.Release.Sources[0].Components) != 2 {
+		t.Fatalf("release sources = %+v, want the Plan's sources", planner.got.Release.Sources)
 	}
 	got := planner.got.Release.Outputs
 	if len(got) != 2 || got[0].Name != "nvkectl" || got[0].Digest != digest("c") || got[0].Version != "v1.2.3" {

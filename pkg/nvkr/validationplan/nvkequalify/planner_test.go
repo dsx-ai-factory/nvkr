@@ -54,13 +54,29 @@ func release() validationplan.Release {
 	// NVKE tag. The arm64 output takes that component under another name.
 	for i := range r.Outputs {
 		switch r.Outputs[i].Name {
+		case "nvke-controller":
+			r.Outputs[i].Components = []string{"nvke-controller"}
+		case "cluster-api-provider-provisioned":
+			r.Outputs[i].Components = []string{"capi-component"}
+		case "nvkectl", "nvkectl-linux-arm64":
+			r.Outputs[i].Components = []string{"nvkectl-module-tags"}
 		case "nvke-node-image-amd64":
 			r.Outputs[i].Version = ""
+			r.Outputs[i].Components = []string{"nvke-node-image-amd64", "nvke-cni-ovn"}
 			r.Outputs[i].ComponentVersions = map[string]string{"nvke-node-image-amd64": "v0.23.0", "nvke-cni-ovn": "v2.4.2"}
 		case "nvke-node-image-arm64":
 			r.Outputs[i].Version = ""
+			r.Outputs[i].Components = []string{"nvke-node-image", "nvke-cni-ovn"}
 			r.Outputs[i].ComponentVersions = map[string]string{"nvke-node-image": "v0.23.0", "nvke-cni-ovn": "v2.4.2"}
 		}
+	}
+	// The sources the build Plan records. The cluster API provider comes from
+	// its own repository, so a stream can take its tests from another one.
+	r.Sources = []validationplan.BuiltSource{
+		{Repo: "https://example.test/nvke", Commit: strings.Repeat("1", 40), TreeHash: strings.Repeat("2", 40), Tag: "v0.23.0",
+			Components: []string{"nvke-controller", "nvkectl-module-tags", "nvke-node-image-amd64", "nvke-node-image"}},
+		{Repo: "https://example.test/capi", Commit: strings.Repeat("3", 40), Tag: "v1.0.0", Components: []string{"capi-component"}},
+		{Repo: "https://example.test/ovn", Commit: strings.Repeat("4", 40), Tag: "v2.4.2", Components: []string{"nvke-cni-ovn"}},
 	}
 	return r
 }
@@ -624,4 +640,142 @@ func TestReleaseStrategies(t *testing.T) {
 			t.Fatal("an override replaced an authenticated version")
 		}
 	})
+}
+
+// plannersWith copies the shipped planner inputs and merges extra into
+// planner.json, so a test can change the authored configuration.
+func plannersWith(t *testing.T, extra map[string]any) string {
+	t.Helper()
+	dir := t.TempDir()
+	shipped := filepath.Dir(authoredConfig)
+	for _, name := range []string{"subject.yaml", "registry.yaml", "policy.yaml"} {
+		raw, err := os.ReadFile(filepath.Join(shipped, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := os.ReadFile(authoredConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range extra {
+		cfg[k] = v
+	}
+	out, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "planner.json"), out, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(dir, "planner.json")
+}
+
+func TestTestOriginDefaultsToTheControllersSource(t *testing.T) {
+	result, err := Planner{}.Plan(context.Background(), input(t, release(), nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := validationplan.TestOrigin{Repo: "https://example.test/nvke", Commit: strings.Repeat("1", 40), TreeHash: strings.Repeat("2", 40), Tag: "v0.23.0"}
+	for _, target := range result.Targets {
+		if target.Inputs.TestOrigin == nil || *target.Inputs.TestOrigin != want {
+			t.Errorf("target %s testOrigin = %+v, want %+v", target.ID, target.Inputs.TestOrigin, want)
+		}
+	}
+}
+
+func TestAStreamCanTakeItsTestsFromAnotherComponentsSource(t *testing.T) {
+	in := input(t, release(), nil)
+	in.Config = plannersWith(t, map[string]any{"streams": map[string]any{
+		"forge-gb200-arm64-ubuntu-26.04-kube-1.36": map[string]any{"testOrigin": map[string]any{"fromInput": "capi-provisioned"}},
+	}})
+	result, err := Planner{}.Plan(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range result.Targets {
+		repo := target.Inputs.TestOrigin.Repo
+		switch target.Inputs.TestEnv {
+		case "forge-gb200-arm64-ubuntu-26.04-kube-1.36":
+			if repo != "https://example.test/capi" || target.Inputs.TestOrigin.Commit != strings.Repeat("3", 40) {
+				t.Errorf("arm64 testOrigin = %+v, want the cluster API provider's source", target.Inputs.TestOrigin)
+			}
+		default:
+			if repo != "https://example.test/nvke" {
+				t.Errorf("%s testOrigin = %+v, want the default controller source", target.Inputs.TestEnv, target.Inputs.TestOrigin)
+			}
+		}
+	}
+}
+
+func TestTestOriginIsConfiguredForEveryStreamAtOnce(t *testing.T) {
+	in := input(t, release(), nil)
+	in.Config = plannersWith(t, map[string]any{"testOrigin": map[string]any{"fromInput": "capi-provisioned"}})
+	result, err := Planner{}.Plan(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range result.Targets {
+		if target.Inputs.TestOrigin.Repo != "https://example.test/capi" {
+			t.Errorf("%s testOrigin = %+v", target.ID, target.Inputs.TestOrigin)
+		}
+	}
+}
+
+func TestAReleaseThatListsNoSourcesHasNoTestOrigin(t *testing.T) {
+	local := release()
+	local.Sources = nil
+	result, err := Planner{}.Plan(context.Background(), input(t, local, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range result.Targets {
+		if target.Inputs.TestOrigin != nil {
+			t.Errorf("%s testOrigin = %+v, want none for a release with no sources", target.ID, target.Inputs.TestOrigin)
+		}
+	}
+}
+
+func TestTestOriginFailsClosed(t *testing.T) {
+	noSource := release()
+	noSource.Sources = noSource.Sources[1:]
+	tests := []struct {
+		name string
+		rel  validationplan.Release
+		cfg  map[string]any
+		want string
+	}{
+		{"a component the registry does not have", release(), map[string]any{"testOrigin": map[string]any{"fromInput": "nonesuch"}}, "no component"},
+		{"a component built from no release output", release(), map[string]any{"testOrigin": map[string]any{"fromInput": "kube"}}, "not built from a release output"},
+		{"an output built from several sources", release(), map[string]any{"testOrigin": map[string]any{"fromInput": "os-image-amd64"}}, "single test origin"},
+		{"an output whose source the Plan does not record", noSource, nil, "no source"},
+		{"a stream the plan does not contain", release(), map[string]any{"streams": map[string]any{"forge-nonesuch": map[string]any{"testOrigin": map[string]any{"fromInput": "controller"}}}}, "does not contain"},
+		{"a testOrigin with no input", release(), map[string]any{"testOrigin": map[string]any{"fromInput": ""}}, "fromInput"},
+		{"a stream with no testOrigin", release(), map[string]any{"streams": map[string]any{"forge-gb200-amd64-ubuntu-26.04-kube-1.36": map[string]any{}}}, "requires testOrigin"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			in := input(t, tc.rel, nil)
+			if tc.cfg != nil {
+				in.Config = plannersWith(t, tc.cfg)
+			}
+			result, err := Planner{}.Plan(context.Background(), in)
+			if err == nil {
+				t.Fatalf("a plan was made: %+v", result)
+			}
+			if codeOf(t, err) != e.CodeUsage || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want a usage error mentioning %q", err, tc.want)
+			}
+			if len(result.Targets) != 0 {
+				t.Fatalf("a failure returned targets: %+v", result)
+			}
+		})
+	}
 }
