@@ -21,6 +21,10 @@ const (
 // PrepareRun freezes required output slots before execution. The returned Run
 // is descriptive state; it is not a resumable execution or release capability.
 func PrepareRun(definition Definition, environment Environment, plan *factory.Plan, attempt string) (*Run, error) {
+	return prepareRun(definition, environment, plan, attempt, nil)
+}
+
+func prepareRun(definition Definition, environment Environment, plan *factory.Plan, attempt string, destination **factory.ProgressSource) (*Run, error) {
 	if plan == nil {
 		return nil, e.New(e.CodeUsage, "run preparation requires a compiled plan")
 	}
@@ -47,7 +51,16 @@ func PrepareRun(definition Definition, environment Environment, plan *factory.Pl
 	if plan.DefinitionDigest != definitionDigest || plan.EnvironmentDigest != environmentDigest {
 		return nil, e.New(e.CodeUnverifiedRef, "compiled plan does not bind the supplied Definition and Environment")
 	}
-	planDigest, err := plan.Digest()
+	var planDigest string
+	var source *factory.ProgressSource
+	if destination == nil {
+		planDigest, err = plan.Digest()
+	} else {
+		source, err = factory.NewProgressSource(plan)
+		if err == nil {
+			planDigest, err = source.PlanDigest()
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -93,6 +106,9 @@ func PrepareRun(definition Definition, environment Environment, plan *factory.Pl
 		run.Expected = append(run.Expected, slot)
 	}
 	sort.Slice(run.Expected, func(i, j int) bool { return run.Expected[i].Name < run.Expected[j].Name })
+	if destination != nil {
+		*destination = source
+	}
 	return run, nil
 }
 

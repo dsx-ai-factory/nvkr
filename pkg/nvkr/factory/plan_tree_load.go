@@ -238,45 +238,45 @@ func expandTreeCommands(step planFields, files map[string][]byte, remaining int6
 
 // A path-based load admits only the Plan tree. Complete workflow/action drift
 // belongs to CheckGeneratedBundle, not inspection or canonical Plan loading.
-func loadPlanTree(ctx context.Context, filename string, rootBytes []byte) (*Plan, string, error) {
+func loadPlanTreeIdentity(ctx context.Context, filename string, rootBytes []byte) (*Plan, string, string, error) {
 	filename, err := filepath.Abs(filename)
 	if err != nil {
-		return nil, "", e.Wrap(e.CodePipelineDrift, err, "locating Plan tree")
+		return nil, "", "", e.Wrap(e.CodePipelineDrift, err, "locating Plan tree")
 	}
 	directory := filepath.Dir(filename)
 	root := filepath.Dir(filepath.Dir(directory))
 	planPath, err := filepath.Rel(root, filename)
 	if err != nil {
-		return nil, "", e.Wrap(e.CodePipelineDrift, err, "locating Plan tree")
+		return nil, "", "", e.Wrap(e.CodePipelineDrift, err, "locating Plan tree")
 	}
 	planPath = filepath.ToSlash(planPath)
 	manifestPath := path.Dir(planPath) + "/manifest.json"
 	if err := validateGeneratedDirectoryChain(root, path.Dir(planPath)); err != nil {
-		return nil, "", classifyContext(ctx, e.Wrap(e.CodePipelineDrift, err, "Plan tree has unsafe parents"))
+		return nil, "", "", classifyContext(ctx, e.Wrap(e.CodePipelineDrift, err, "Plan tree has unsafe parents"))
 	}
 	raw, err := readGeneratedContext(ctx, filepath.Join(root, manifestPath))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, "", e.Wrap(e.CodePipelineDrift, err, "Plan tree root has no bundle manifest; load the committed bundle path or export with run plan --json")
+			return nil, "", "", e.Wrap(e.CodePipelineDrift, err, "Plan tree root has no bundle manifest; load the committed bundle path or export with run plan --json")
 		}
-		return nil, "", classifyContext(ctx, e.Wrap(e.CodePipelineDrift, err, "reading Plan tree manifest"))
+		return nil, "", "", classifyContext(ctx, e.Wrap(e.CodePipelineDrift, err, "reading Plan tree manifest"))
 	}
 	var manifest GeneratedManifest
 	if err := canonical.UnmarshalExact(bytes.TrimSuffix(raw, []byte{'\n'}), &manifest); err != nil {
-		return nil, "", e.Wrap(e.CodePipelineDrift, err, "reading Plan tree manifest")
+		return nil, "", "", e.Wrap(e.CodePipelineDrift, err, "reading Plan tree manifest")
 	}
 	encoded, err := canonical.Marshal(manifest)
 	if err != nil {
-		return nil, "", e.Wrap(e.CodePipelineDrift, err, "encoding Plan tree manifest")
+		return nil, "", "", e.Wrap(e.CodePipelineDrift, err, "encoding Plan tree manifest")
 	}
 	if manifest.SchemaVersion != generatedManifestSchema || manifest.Engine != EngineGitHub ||
 		len(manifest.Members) > maxGeneratedDirEntries || !bytes.Equal(raw, append(encoded, '\n')) {
-		return nil, "", e.New(e.CodePipelineDrift, "invalid Plan tree manifest")
+		return nil, "", "", e.New(e.CodePipelineDrift, "invalid Plan tree manifest")
 	}
 	bundle := &GeneratedBundle{Engine: manifest.Engine, WorkflowPath: manifest.WorkflowPath,
 		ManifestPath: manifestPath, PlanPath: planPath}
 	if err := validateBundleNamespace(bundle); err != nil {
-		return nil, "", e.Wrap(e.CodePipelineDrift, err, "invalid Plan tree namespace")
+		return nil, "", "", e.Wrap(e.CodePipelineDrift, err, "invalid Plan tree namespace")
 	}
 	files := map[string][]byte{}
 	bundle.Files = map[string][]byte{}
@@ -284,10 +284,10 @@ func loadPlanTree(ctx context.Context, filename string, rootBytes []byte) (*Plan
 	for _, member := range manifest.Members {
 		// Refuse terminal controls before a path reaches filesystem diagnostics.
 		if strings.ContainsFunc(member.Path, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }) {
-			return nil, "", e.New(e.CodePipelineDrift, "Plan tree manifest path contains control characters")
+			return nil, "", "", e.New(e.CodePipelineDrift, "Plan tree manifest path contains control characters")
 		}
 		if !generatedMemberInNamespace(bundle, member.Path) || member.Mode != 0o644 || member.Path <= previous {
-			return nil, "", e.New(e.CodePipelineDrift, "invalid Plan tree manifest member")
+			return nil, "", "", e.New(e.CodePipelineDrift, "invalid Plan tree manifest member")
 		}
 		previous = member.Path
 		bundle.Files[member.Path] = nil
@@ -295,48 +295,48 @@ func loadPlanTree(ctx context.Context, filename string, rootBytes []byte) (*Plan
 			continue
 		}
 		if err := validateGeneratedDirectoryChain(root, path.Dir(member.Path)); err != nil {
-			return nil, "", classifyContext(ctx, e.Wrap(e.CodePipelineDrift, err, "Plan tree member %q has unsafe parents", member.Path))
+			return nil, "", "", classifyContext(ctx, e.Wrap(e.CodePipelineDrift, err, "Plan tree member %q has unsafe parents", member.Path))
 		}
 		name := filepath.Join(root, filepath.FromSlash(member.Path))
 		info, err := os.Lstat(name)
 		if err != nil || !info.Mode().IsRegular() {
-			return nil, "", e.New(e.CodePipelineDrift, "Plan tree member %q is missing or not a regular file", member.Path)
+			return nil, "", "", e.New(e.CodePipelineDrift, "Plan tree member %q is missing or not a regular file", member.Path)
 		}
 		if info.Mode().Perm() != 0o644 {
-			return nil, "", e.New(e.CodePipelineDrift, "Plan tree member %q has mode %04o; expected 0644", member.Path, info.Mode().Perm())
+			return nil, "", "", e.New(e.CodePipelineDrift, "Plan tree member %q has mode %04o; expected 0644", member.Path, info.Mode().Perm())
 		}
 		if info.Size() > int64(maxPlanTreeBytes-size) {
-			return nil, "", e.New(e.CodePipelineDrift, "Plan tree member %q exceeds the storage bound", member.Path)
+			return nil, "", "", e.New(e.CodePipelineDrift, "Plan tree member %q exceeds the storage bound", member.Path)
 		}
 		data, err := readGeneratedContext(ctx, name)
 		if err != nil {
-			return nil, "", classifyContext(ctx, e.Wrap(e.CodePipelineDrift, err, "reading Plan tree member %q", member.Path))
+			return nil, "", "", classifyContext(ctx, e.Wrap(e.CodePipelineDrift, err, "reading Plan tree member %q", member.Path))
 		}
 		size += len(data)
 		if size > maxPlanTreeBytes || pipeline.FileDigest(data) != member.SHA256 {
-			return nil, "", e.New(e.CodePipelineDrift, "Plan tree member differs from manifest")
+			return nil, "", "", e.New(e.CodePipelineDrift, "Plan tree member differs from manifest")
 		}
 		files[member.Path] = data
 	}
 	storedRoot, listed := files[planPath]
 	if !listed {
-		return nil, "", e.New(e.CodePipelineDrift, "Plan tree manifest does not list the root")
+		return nil, "", "", e.New(e.CodePipelineDrift, "Plan tree manifest does not list the root")
 	}
 	if !bytes.Equal(rootBytes, storedRoot) {
-		return nil, "", e.New(e.CodePipelineDrift, "Plan tree root changed during admission")
+		return nil, "", "", e.New(e.CodePipelineDrift, "Plan tree root changed during admission")
 	}
 	// The private Plan tree contains only its root index. Reject stale or
 	// injected step directories without opening workflow or action contents.
 	if _, err := os.Lstat(filepath.Join(directory, "steps")); !os.IsNotExist(err) {
-		return nil, "", e.New(e.CodePipelineDrift, "unexpected private Plan steps directory")
+		return nil, "", "", e.New(e.CodePipelineDrift, "unexpected private Plan steps directory")
 	}
 	plan, packed, err := joinPlanTree(ctx, planPath, files)
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
-	digest, err := plan.Digest()
+	digest, err := plan.admittedDigest()
 	if err != nil || digest != manifest.PlanDigest || githubLayoutFor(plan).planPath != planPath {
-		return nil, "", e.New(e.CodePipelineDrift, "reconstructed Plan differs from manifest identity or namespace")
+		return nil, "", "", e.New(e.CodePipelineDrift, "reconstructed Plan differs from manifest identity or namespace")
 	}
-	return plan, pipeline.FileDigest(packed), nil
+	return plan, pipeline.FileDigest(packed), digest, nil
 }
