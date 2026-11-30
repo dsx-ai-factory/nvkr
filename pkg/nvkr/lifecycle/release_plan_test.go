@@ -84,6 +84,21 @@ func TestRootOutputsRefusesWhatAPullByDigestCannotUse(t *testing.T) {
 	if err != nil || len(outputs) != 1 || outputs[0].Platform != "linux/arm64" || outputs[0].Components[0] != "c" || outputs[0].PayloadDigest != "" {
 		t.Fatalf("outputs = %+v, %v", outputs, err)
 	}
+	// The reference and the digest are the signed ones exactly, and neither is
+	// replaced by a tag or by the other.
+	if outputs[0].Reference != good.Reference || outputs[0].Digest != good.Digest {
+		t.Fatalf("reference/digest = %q/%q, want %q/%q", outputs[0].Reference, outputs[0].Digest, good.Reference, good.Digest)
+	}
+	// A wrapped output has a manifest digest in its reference that differs from
+	// its raw payload digest, and each is reported as it is.
+	wrapped := good
+	wrapped.Reference = "r/a:tagged@sha256:" + strings.Repeat("c", 64)
+	wrapped.Digest = "sha256:" + strings.Repeat("c", 64)
+	wrapped.Disk = &delivery.DiskOutput{PayloadDigest: "sha256:" + strings.Repeat("d", 64)}
+	got, err := rootOutputs([]delivery.PublicationOutput{wrapped})
+	if err != nil || got[0].Reference != wrapped.Reference || got[0].Digest != wrapped.Digest || got[0].PayloadDigest != wrapped.Disk.PayloadDigest {
+		t.Fatalf("wrapped output = %+v, %v", got, err)
+	}
 	disk := good
 	disk.Disk = &delivery.DiskOutput{PayloadDigest: "sha256:" + strings.Repeat("b", 64)}
 	outputs, err = rootOutputs([]delivery.PublicationOutput{disk})
@@ -209,6 +224,12 @@ func TestReadReleasePlanFailsClosed(t *testing.T) {
 	foreignInvocation := "https://github.com/other/nvkr/actions/runs/42/attempts/2"
 
 	valid := releaseRootClaims{PlanDigest: f.planDigest, InvocationID: f.origin.InvocationID}
+	// References that are well formed and name another release, so each reaches
+	// the comparison with the reference the handoff binds. The malformed one
+	// below fails earlier, before anything is acquired.
+	repository, releaseDigest, _ := strings.Cut(f.reference, "@")
+	sameRepositoryOtherDigest := repository + "@sha256:" + strings.Repeat("e", 64)
+	otherRepositorySameDigest := "registry.example.test/another/repository@" + releaseDigest
 	tests := []struct {
 		name      string
 		reference string
@@ -230,7 +251,9 @@ func TestReadReleasePlanFailsClosed(t *testing.T) {
 		{"the handoff is empty", f.reference, valid, nil, f.origin, nil, nil, nil, e.CodeProvenanceMissing, true},
 		{"the handoff is not a handoff", f.reference, valid, nil, f.origin, []byte(`{"unknown":1}`), nil, nil, e.CodeProvenanceMissing, true},
 		{"the handoff is from another attempt", f.reference, valid, nil, foreign, f.raw, nil, nil, e.CodeVerifyFailed, true},
-		{"the handoff binds another release", f.reference + "x", valid, nil, f.origin, f.raw, nil, nil, e.CodeUnverifiedRef, false},
+		{"the requested reference is malformed", f.reference + "x", valid, nil, f.origin, f.raw, nil, nil, e.CodeUnverifiedRef, false},
+		{"the handoff binds another digest in the same repository", sameRepositoryOtherDigest, valid, nil, f.origin, f.raw, nil, nil, e.CodeVerifyFailed, true},
+		{"the handoff binds the same digest in another repository", otherRepositorySameDigest, valid, nil, f.origin, f.raw, nil, nil, e.CodeVerifyFailed, true},
 		{"the Plan is not the one the release states", f.reference, releaseRootClaims{PlanDigest: otherDigest, InvocationID: f.origin.InvocationID}, nil, f.origin, f.raw, nil, nil, e.CodeVerifyFailed, true},
 		{"the source will not close", f.reference, valid, nil, f.origin, f.raw, nil, errors.New("held"), e.CodeGateUnmet, true},
 	}
@@ -373,5 +396,87 @@ func TestPlanSourcesRefusesTwoTreesForOneCommit(t *testing.T) {
 		t.Fatal("two tree hashes for one commit were accepted")
 	} else {
 		assertCode(t, err, e.CodeVerifyFailed)
+	}
+}
+
+// namedSourceComponent is a component a build resolved from source.
+func namedSourceComponent(name, repo, tag, commit string) catalog.NamedComponent {
+	c := catalog.Component{FromSource: true, Repo: repo, Tag: tag, Commit: commit, TreeHash: strings.Repeat("e", 40)}
+	return catalog.NamedComponent{Name: name, Component: c}
+}
+
+func TestOutputSourcesKeepsASiblingVariantsPinApart(t *testing.T) {
+	commitA, commitB := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	plan := &factory.Plan{
+		Builds: []factory.BuildPlan{
+			{BuildDigest: "sha256:" + strings.Repeat("1", 64), ResolvedComponents: []catalog.NamedComponent{
+				namedSourceComponent("os-image", "https://example.test/nvke", "v0.23.0", commitA),
+				namedSourceComponent("cni", "https://example.test/ovn", "v2.4.2", commitA),
+			}},
+			// A sibling variant overlays another pin for the same component name.
+			{BuildDigest: "sha256:" + strings.Repeat("2", 64), ResolvedComponents: []catalog.NamedComponent{
+				namedSourceComponent("os-image", "https://example.test/nvke", "v0.99.0", commitB),
+			}},
+			{BuildDigest: "sha256:" + strings.Repeat("3", 64)},
+			// An image index has no build of its own, so its builds are its
+			// children's, one for each platform.
+			{BuildDigest: "sha256:" + strings.Repeat("5", 64), ResolvedComponents: []catalog.NamedComponent{
+				namedSourceComponent("indexed", "https://example.test/nvke", "v0.23.0", commitA),
+			}},
+			{BuildDigest: "sha256:" + strings.Repeat("6", 64), ResolvedComponents: []catalog.NamedComponent{
+				namedSourceComponent("indexed", "https://example.test/nvke", "v0.23.0", commitA),
+			}},
+		},
+		LifecycleOutputs: []factory.LifecycleOutputPlan{
+			{Name: "ordinary", BuildDigest: "sha256:" + strings.Repeat("1", 64)},
+			{Name: "variant", BuildDigest: "sha256:" + strings.Repeat("2", 64)},
+			{Name: "no-source", BuildDigest: "sha256:" + strings.Repeat("3", 64)},
+			{Name: "unbuilt", BuildDigest: "sha256:" + strings.Repeat("4", 64)},
+			{Name: "indexed", BuildDigest: "sha256:" + strings.Repeat("7", 64), ImageIndex: &factory.ImageIndexPlan{Children: []factory.ImageIndexChildPlan{
+				{Platform: "linux/amd64", BuildDigest: "sha256:" + strings.Repeat("5", 64)},
+				{Platform: "linux/arm64", BuildDigest: "sha256:" + strings.Repeat("6", 64)},
+			}}},
+		},
+	}
+	union, err := planSources(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tags := map[string]bool{}
+	for _, s := range union {
+		if slices.Contains(s.Components, "os-image") {
+			tags[s.Tag] = true
+		}
+	}
+	if len(tags) != 2 {
+		t.Fatalf("the union records os-image at tags %v, want both pins, which is the ambiguity a per-output read avoids", tags)
+	}
+	got, err := outputSources(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pins := func(output string) []string {
+		var out []string
+		for _, s := range got[output] {
+			if slices.Contains(s.Components, "os-image") {
+				out = append(out, s.Tag)
+			}
+		}
+		return out
+	}
+	if p := pins("ordinary"); len(p) != 1 || p[0] != "v0.23.0" {
+		t.Errorf("ordinary os-image pins = %v, want v0.23.0 only", p)
+	}
+	if p := pins("variant"); len(p) != 1 || p[0] != "v0.99.0" {
+		t.Errorf("variant os-image pins = %v, want v0.99.0 only", p)
+	}
+	if s := got["indexed"]; len(s) != 1 || s[0].Tag != "v0.23.0" || !slices.Contains(s[0].Components, "indexed") {
+		t.Errorf("an image index's sources = %+v, want the one its platform builds resolved", s)
+	}
+	if _, ok := got["no-source"]; ok {
+		t.Error("an output whose build resolved nothing from a source has an entry")
+	}
+	if _, ok := got["unbuilt"]; ok {
+		t.Error("an output with no build has an entry")
 	}
 }

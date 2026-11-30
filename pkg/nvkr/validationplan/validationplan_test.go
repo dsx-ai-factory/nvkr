@@ -283,6 +283,13 @@ func TestShippedPlannersConfigsLoad(t *testing.T) {
 	}
 }
 
+// runnable is a target an executor can take, so a plan holding it validates.
+func runnable(planner, id string) Target {
+	t := e2eTarget(planner, id)
+	t.Executor = ExecutorNVKEE2EGoTest
+	return t
+}
+
 func TestPlanValidate(t *testing.T) {
 	embedded, err := NewPlannerPlan("p", map[string]string{"k": "v"})
 	if err != nil {
@@ -292,7 +299,7 @@ func TestPlanValidate(t *testing.T) {
 		return Plan{
 			SchemaVersion: SchemaVersion, QualificationAuthority: AuthorityNone,
 			Release:      ReleaseRef{Reference: reference},
-			Targets:      []Target{{ID: "e2e/a", Executor: "x", Source: Source{Planner: "p"}}},
+			Targets:      []Target{runnable("p", "e2e/a")},
 			PlannerPlans: []PlannerPlan{embedded},
 		}
 	}
@@ -309,6 +316,25 @@ func TestPlanValidate(t *testing.T) {
 		{"no release", func(p *Plan) { p.Release.Reference = "" }, e.CodeUsage},
 		{"a target with no id", func(p *Plan) { p.Targets[0].ID = "" }, e.CodeUsage},
 		{"a target with no executor", func(p *Plan) { p.Targets[0].Executor = "" }, e.CodeUsage},
+		{"a target that names an executor nothing runs", func(p *Plan) { p.Targets[0].Executor = "nonesuch" }, e.CodeUnsupported},
+		{"a target with empty inputs", func(p *Plan) { p.Targets[0].Inputs = Inputs{} }, e.CodeUsage},
+		{"a target whose executor lacks its components", func(p *Plan) { p.Targets[0].Inputs.Components = nil }, e.CodeUsage},
+		{"a planner plan whose digest does not match its bytes", func(p *Plan) { p.PlannerPlans[0].Plan = []byte(`{"k":"other"}`) }, e.CodeVerifyFailed},
+		{"a target that names a plan its planner did not make", func(p *Plan) {
+			p.Targets[0].Source.PlanDigest = "sha256:" + strings.Repeat("0", 64)
+		}, e.CodeVerifyFailed},
+		{"a component reference that is a URL", func(p *Plan) {
+			p.Targets[0].Inputs.Components = map[string]Component{"c": {Reference: "http://x.example.test/a", Origin: OriginRelease}}
+		}, e.CodeUsage},
+		{"a component url that is not https", func(p *Plan) {
+			p.Targets[0].Inputs.Components = map[string]Component{"c": {URL: "http://x.example.test/a", Origin: OriginResolved}}
+		}, e.CodeUsage},
+		{"a component url with credentials", func(p *Plan) {
+			p.Targets[0].Inputs.Components = map[string]Component{"c": {URL: "https://user:pw@x.example.test/a", Origin: OriginResolved}}
+		}, e.CodeUsage},
+		{"a component url with no host", func(p *Plan) {
+			p.Targets[0].Inputs.Components = map[string]Component{"c": {URL: "https://:443/a", Origin: OriginResolved}}
+		}, e.CodeUsage},
 		{"a target with no planner", func(p *Plan) { p.Targets[0].Source.Planner = "" }, e.CodeUsage},
 		{"a test origin with no commit", func(p *Plan) {
 			p.Targets[0].Inputs.TestOrigin = &TestOrigin{Repo: "https://example.test/src"}
@@ -360,7 +386,7 @@ func TestPlannerPlansAreNotPartOfThePlanEncoding(t *testing.T) {
 	plan := Plan{
 		SchemaVersion: SchemaVersion, QualificationAuthority: AuthorityNone,
 		Release:      ReleaseRef{Reference: reference},
-		Targets:      []Target{{ID: "e2e/a", Executor: "x", Source: Source{Planner: "p", PlanDigest: pp.Digest}}},
+		Targets:      []Target{func() Target { t := runnable("p", "e2e/a"); t.Source.PlanDigest = pp.Digest; return t }()},
 		PlannerPlans: []PlannerPlan{pp},
 	}
 	raw, err := plan.Encode()
@@ -385,8 +411,12 @@ func described(release string, outputs ...lifecycle.PublishedOutput) lifecycle.R
 	for _, o := range outputs {
 		source.Components = append(source.Components, o.Components...)
 	}
+	bySource := map[string][]lifecycle.PlanSource{}
+	for _, o := range outputs {
+		bySource[o.Name] = []lifecycle.PlanSource{source}
+	}
 	return lifecycle.ReleaseBuild{
-		Plan:    lifecycle.ReleasePlanDescription{Release: release, Sources: []lifecycle.PlanSource{source}},
+		Plan:    lifecycle.ReleasePlanDescription{Release: release, Sources: []lifecycle.PlanSource{source}, OutputSources: bySource},
 		Outputs: outputs,
 	}
 }
@@ -430,7 +460,7 @@ func TestGenerateReadsTheReleaseThenPlansFromTheDescription(t *testing.T) {
 }
 
 func TestOutputVersionIsTheTagOfTheOneSourceThatBuiltIt(t *testing.T) {
-	sources := []lifecycle.PlanSource{
+	sources := []BuiltSource{
 		{Repo: "nvke", Tag: "v0.23.0", Components: []string{"controller", "capi"}},
 		{Repo: "ovn", Tag: "v2.4.2", Components: []string{"cni"}},
 	}
@@ -456,7 +486,7 @@ func TestOutputVersionIsTheTagOfTheOneSourceThatBuiltIt(t *testing.T) {
 }
 
 func TestComponentVersionsMapEachTaggedSourceComponentToItsTag(t *testing.T) {
-	sources := []lifecycle.PlanSource{
+	sources := []BuiltSource{
 		{Repo: "nvke", Tag: "v0.23.0", Components: []string{"os-image"}},
 		{Repo: "ovn", Tag: "v2.4.2", Components: []string{"cni"}},
 		{Repo: "untagged", Components: []string{"loose"}},
@@ -648,5 +678,145 @@ func TestGenerateLocalFailsClosed(t *testing.T) {
 				t.Fatalf("the Run was closed %d times, want once", tc.held.closed)
 			}
 		})
+	}
+}
+
+func TestReadFileStaysInsideTheDirectory(t *testing.T) {
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "secret.yaml"), []byte("outside"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "ok.yaml"), []byte("inside"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sub", "big.yaml"), []byte(strings.Repeat("x", 100)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "secret.yaml"), filepath.Join(dir, "file-link.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, "dir-link")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ReadFile(dir, "ok.yaml", 1024); err != nil || string(got) != "inside" {
+		t.Fatalf("a file inside the directory: %q, %v", got, err)
+	}
+	for name, path := range map[string]string{
+		"a parent reference":         "../" + filepath.Base(outside) + "/secret.yaml",
+		"an absolute path":           filepath.Join(outside, "secret.yaml"),
+		"a link to a file outside":   "file-link.yaml",
+		"a link to a directory":      "dir-link/secret.yaml",
+		"a directory":                "sub",
+		"a file over the limit":      "sub/big.yaml",
+		"a file that does not exist": "absent.yaml",
+	} {
+		limit := int64(1024)
+		if name == "a file over the limit" {
+			limit = 10
+		}
+		if _, err := ReadFile(dir, path, limit); err == nil || codeOf(t, err) != e.CodeUsage {
+			t.Errorf("%s: err = %v, want a usage error", name, err)
+		}
+	}
+}
+
+// pickyPlanner refuses a value before any release exists.
+type pickyPlanner struct{ fakePlanner }
+
+func (*pickyPlanner) ValidateVars(vars map[string]string) error {
+	if _, bad := vars["typo"]; bad {
+		return e.New(e.CodeUsage, "planner does not take typo")
+	}
+	return nil
+}
+
+func TestGenerateRefusesBadValuesBeforeReachingTheRelease(t *testing.T) {
+	reached := false
+	read := func(context.Context, string, string, lifecycle.QualificationRuntimeOptions) (lifecycle.ReleaseBuild, error) {
+		reached = true
+		return described(reference, output("a", "a")), nil
+	}
+	planner := &pickyPlanner{fakePlanner{targets: []Target{runnable("fake", "e2e/a")}}}
+	for name, tc := range map[string]struct {
+		vars     map[string]map[string]string
+		planners map[string]Planner
+		want     e.Code
+	}{
+		"a value the planner rejects": {map[string]map[string]string{"fake": {"typo": "x"}}, map[string]Planner{"fake": planner}, e.CodeUsage},
+		"a planner the config omits":  {map[string]map[string]string{"other": {"k": "v"}}, map[string]Planner{"fake": planner}, e.CodeUsage},
+		"a planner this build lacks":  {nil, map[string]Planner{}, e.CodeUnsupported},
+	} {
+		req := generateReq(writePlanners(t, oneE2E))
+		req.Vars = tc.vars
+		if _, err := generate(context.Background(), req, tc.planners, lifecycle.QualificationRuntimeOptions{}, read); err == nil || codeOf(t, err) != tc.want {
+			t.Errorf("%s: err = %v, want code %s", name, err, tc.want)
+		}
+		if reached {
+			t.Fatalf("%s: the release was reached before the input was refused", name)
+		}
+	}
+}
+
+func TestGenerateRunsTheConfigurationItAdmitted(t *testing.T) {
+	dir := writePlanners(t, oneE2E)
+	// The release is acquired after admission, and something replaces the
+	// configuration while it is.
+	read := func(context.Context, string, string, lifecycle.QualificationRuntimeOptions) (lifecycle.ReleaseBuild, error) {
+		other := strings.Replace(oneE2E, "nvke-e2e-gotest", "validators", 1)
+		if err := os.WriteFile(filepath.Join(dir, ConfigFile), []byte(other), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return described(reference, output("a", "a")), nil
+	}
+	planner := &fakePlanner{targets: []Target{runnable("fake", "e2e/a")}}
+	plan, err := generate(context.Background(), generateReq(dir), map[string]Planner{"fake": planner}, lifecycle.QualificationRuntimeOptions{}, read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := plan.Targets[0].Executor; got != ExecutorNVKEE2EGoTest {
+		t.Fatalf("executor = %q, want the admitted configuration's %q", got, ExecutorNVKEE2EGoTest)
+	}
+}
+
+func TestAnOutputsVersionComesFromItsOwnBuildNotASiblingVariants(t *testing.T) {
+	ordinary := lifecycle.PlanSource{Repo: "https://example.test/nvke", Commit: strings.Repeat("a", 40), Tag: "v0.23.0", Components: []string{"os-image"}}
+	variant := lifecycle.PlanSource{Repo: "https://example.test/nvke", Commit: strings.Repeat("b", 40), Tag: "v0.99.0", Components: []string{"os-image"}}
+	published := func(name, c string) lifecycle.PublishedOutput {
+		o := output(name, c)
+		o.Components = []string{"os-image"}
+		return o
+	}
+	build := lifecycle.ReleaseBuild{
+		Plan: lifecycle.ReleasePlanDescription{
+			Release: reference,
+			// The union holds the component at two tags.
+			Sources: []lifecycle.PlanSource{ordinary, variant},
+			OutputSources: map[string][]lifecycle.PlanSource{
+				"ordinary": {ordinary},
+				"variant":  {variant},
+			},
+		},
+		Outputs: []lifecycle.PublishedOutput{published("ordinary", "a"), published("variant", "b")},
+	}
+	release, err := ReleaseFromBuild(build, reference)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, o := range release.Outputs {
+		got[o.Name] = o.Version
+		if len(o.Sources) != 1 {
+			t.Errorf("%s has %d sources, want only its own build's", o.Name, len(o.Sources))
+		}
+	}
+	if got["ordinary"] != "v0.23.0" || got["variant"] != "v0.99.0" {
+		t.Fatalf("versions = %v, want each output's own tag", got)
+	}
+	if len(release.Sources) != 2 {
+		t.Fatalf("release sources = %d, want the union of both", len(release.Sources))
 	}
 }

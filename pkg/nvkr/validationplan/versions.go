@@ -5,15 +5,13 @@ package validationplan
 
 import (
 	"slices"
-
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 )
 
 // outputVersion is the tag of the one source that built the output's
 // components. Components built from no source are ignored. It is empty when no
 // component has a tagged source or when the tags differ, because the output
 // then has no single version.
-func outputVersion(components []string, sources []lifecycle.PlanSource) string {
+func outputVersion(components []string, sources []BuiltSource) string {
 	tags := map[string]bool{}
 	for _, name := range components {
 		for _, source := range sources {
@@ -34,7 +32,7 @@ func outputVersion(components []string, sources []lifecycle.PlanSource) string {
 // componentVersions maps each component built from a tagged source to that
 // source's tag. A component built from no source, or from an untagged one, is
 // absent.
-func componentVersions(components []string, sources []lifecycle.PlanSource) map[string]string {
+func componentVersions(components []string, sources []BuiltSource) map[string]string {
 	versions := map[string]string{}
 	for _, name := range components {
 		for _, source := range sources {

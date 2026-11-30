@@ -80,7 +80,7 @@ func cmdValidateWithPlanners(run validationRunner, plan validationPlanner, local
 		&cli.StringFlag{Name: "policy", Usage: "with --plan, the qualification policy that authenticates the release"},
 		&cli.StringFlag{Name: "local-run", Usage: "with --plan, a complete local Run directory to plan for in place of --reference and --policy. Its outputs have no registry location, so the plan is for local testing only"},
 		&cli.StringFlag{Name: "planners", Usage: "with --plan, the directory holding config.yaml and each planner's files"},
-		&cli.StringSliceFlag{Name: "planner-var", Usage: "with --plan, a run-scoped value for one planner as planner.key=value, repeatable"},
+		&cli.GenericFlag{Name: "planner-var", Value: &verbatimList{}, Usage: "with --plan, a run-scoped value for one planner as planner.key=value, repeatable. A value is taken as given and is never split at a comma"},
 		&cli.StringFlag{Name: "planner-out", Usage: "with --plan, write each planner's own plan to <planner>.json in this directory, which the plan's targets name by digest"},
 		&cli.StringFlag{Name: "plan-out", Usage: "with --plan, write the plan here instead of standard output"},
 	}, Action: func(c *cli.Context) error {
@@ -160,7 +160,7 @@ func runValidationPlan(c *cli.Context, plan validationPlanner, local localValida
 	if c.IsSet("planner-out") && strings.TrimSpace(c.String("planner-out")) == "" {
 		return e.New(e.CodeUsage, "validate --plan --planner-out requires a path")
 	}
-	vars, err := parsePlannerVars(c.StringSlice("planner-var"))
+	vars, err := parsePlannerVars(plannerVarValues(c))
 	if err != nil {
 		return err
 	}
@@ -182,8 +182,16 @@ func runValidationPlan(c *cli.Context, plan validationPlanner, local localValida
 	if err != nil {
 		return err
 	}
+	// A canceled run writes and prints nothing, even when a planner returned a
+	// result before it noticed.
+	if err := c.Err(); err != nil {
+		return e.Wrap(e.CodeTimeout, err, "validate --plan canceled")
+	}
 	raw, err := result.Encode()
 	if err != nil {
+		return err
+	}
+	if err := refuseOverlappingOutputs(result, c.String("planner-out"), c.String("plan-out")); err != nil {
 		return err
 	}
 	// The planner plans go first, so a written plan never names a file that is
@@ -209,6 +217,81 @@ func runValidationPlan(c *cli.Context, plan validationPlanner, local localValida
 		return e.Wrap(e.CodeInternal, err, "writing the validation plan")
 	}
 	return nil
+}
+
+// refuseOverlappingOutputs fails when the plan would be written over a planner's
+// own plan, or the other way round, so the second write cannot replace the first
+// while the command reports success. It runs before the first write. Two paths
+// overlap when they name the same file, whether or not it exists yet.
+func refuseOverlappingOutputs(result *validationplan.Plan, plannerDir, planOut string) error {
+	if plannerDir == "" || planOut == "" {
+		return nil
+	}
+	target, err := canonicalOutputPath(planOut)
+	if err != nil {
+		return e.Wrap(e.CodeUsage, err, "resolving --plan-out")
+	}
+	for _, own := range result.PlannerPlans {
+		other, err := canonicalOutputPath(filepath.Join(plannerDir, own.FileName()))
+		if err != nil {
+			return e.Wrap(e.CodeUsage, err, "resolving --planner-out")
+		}
+		if other == target {
+			return e.New(e.CodeUsage, "--plan-out and --planner-out both write %s", target)
+		}
+	}
+	return nil
+}
+
+// canonicalOutputPath makes a path absolute and resolves symbolic links in its
+// directory, which exists or is created by the command, so two spellings of one
+// file compare equal.
+func canonicalOutputPath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	dir, name := filepath.Split(abs)
+	for resolved := filepath.Clean(dir); ; resolved = filepath.Dir(resolved) {
+		real, err := filepath.EvalSymlinks(resolved)
+		if err == nil {
+			rest, relErr := filepath.Rel(resolved, filepath.Clean(dir))
+			if relErr != nil {
+				return "", relErr
+			}
+			return filepath.Join(real, rest, name), nil
+		}
+		if resolved == filepath.Dir(resolved) {
+			return "", err
+		}
+	}
+}
+
+// verbatimList collects each occurrence of a repeatable flag exactly as given.
+// The standard string-slice flag splits a value at every comma, which would cut a
+// planner value that holds a list, such as two image overrides, into pieces that
+// are not assignments.
+type verbatimList []string
+
+func (v *verbatimList) Set(value string) error {
+	*v = append(*v, value)
+	return nil
+}
+
+func (v *verbatimList) String() string {
+	if v == nil {
+		return ""
+	}
+	return strings.Join(*v, " ")
+}
+
+// plannerVarValues returns each --planner-var occurrence in the order given.
+func plannerVarValues(c *cli.Context) []string {
+	list, ok := c.Generic("planner-var").(*verbatimList)
+	if !ok || list == nil {
+		return nil
+	}
+	return append([]string(nil), *list...)
 }
 
 // parsePlannerVars reads planner.key=value pairs into one map for each planner. A

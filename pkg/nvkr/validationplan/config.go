@@ -52,8 +52,7 @@ func LoadConfig(dir string) (Config, error) {
 	if strings.TrimSpace(dir) == "" {
 		return Config{}, e.New(e.CodeUsage, "validation planning requires a planners directory")
 	}
-	path := filepath.Join(dir, ConfigFile)
-	raw, err := readBounded(path, configByteLimit)
+	raw, err := ReadFile(dir, ConfigFile, configByteLimit)
 	if err != nil {
 		return Config{}, e.Wrap(e.CodeUsage, err, "reading the planners configuration")
 	}
@@ -67,25 +66,38 @@ func LoadConfig(dir string) (Config, error) {
 	return cfg, nil
 }
 
-func readBounded(path string, limit int64) ([]byte, error) {
-	info, err := os.Lstat(path)
+// ReadFile reads one regular file of at most limit bytes that lies inside dir.
+// The directory is opened as a root, so a path that leaves it, by a parent
+// reference or by a symbolic link at any step, is refused. Every read of an
+// authored planner file goes through it, so the files a plan is built from are
+// exactly the ones under the planners directory.
+func ReadFile(dir, name string, limit int64) ([]byte, error) {
+	if !filepath.IsLocal(name) {
+		return nil, e.New(e.CodeUsage, "%q is not a path inside the planners directory", name)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, e.Wrap(e.CodeUsage, err, "opening %s inside the planners directory", name)
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
 	if err != nil {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, e.New(e.CodeUsage, "%s is not a regular file", filepath.Base(path))
+		return nil, e.New(e.CodeUsage, "%s is not a regular file", filepath.Base(name))
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
 		return nil, err
 	}
 	if int64(len(raw)) > limit {
-		return nil, e.New(e.CodeUsage, "%s exceeds %d bytes", filepath.Base(path), limit)
+		return nil, e.New(e.CodeUsage, "%s exceeds %d bytes", filepath.Base(name), limit)
 	}
 	return raw, nil
 }

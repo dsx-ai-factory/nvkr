@@ -68,10 +68,13 @@ owns diagnostic execution and passive external qualification; [ADR-18 §3](../00
 owns the host isolation posture. The [operator reference](../../external-test-output-contract.md)
 owns prerequisites, selection and capture limits. These contracts establish no organizational ratification.
 
-`validate --plan` is implemented and contract-tested only, in lane **none (descriptive)**. `validationplan`
-builds a target list from an authenticated release and a closed set of built-in planners, and emits no
-receipt. Fixture-based tests cover admission, determinism, fail-closed planning and the NVKE planner against
-the shipped inputs. No real published release has been planned. No executor consumes a plan, and the NVKE
-end-to-end suite does not yet accept a digest as a component version, so a plan's digest-valued versions are
-descriptions that suite cannot use. Planning records exact `kube` and `cni-ovn` versions that authored inputs declare,
-because the release does not carry them as outputs, and nothing checks those declarations against the node image.
+`validate --plan` is implemented and contract-tested, in lane **none (descriptive)**. `validationplan`
+builds a target list from a published release's signed root and build Plan and a closed set of built-in planners,
+and emits no receipt. A release component's version is the tag of the source that built it, and its location is a
+digest-pinned reference. The planner resolves `kind`, `clusterctl`, `nerdctl`, `kube` and `cni-ovn` with NVKE's own
+strategies against the source the release was built from, fetched at the commit and tree hash the Plan records.
+Fixture-based tests cover admission, determinism, fail-closed planning and the NVKE planner against the shipped
+inputs. One published candidate release was planned by hand under the fast route, before the tag versions,
+`testOrigin`, CDN node image locations and source-tree fetch existed, and that release has since expired, so those
+parts have been exercised only against fixtures and one real NVKE tree. No executor consumes a plan. The fast route
+verifies the root and the handoff, and not each output's signature or evidence.

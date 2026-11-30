@@ -14,6 +14,7 @@ package validationplan
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
@@ -128,6 +129,11 @@ const (
 	// OriginResolved marks a value the planner's own strategies resolved, from
 	// pins in a source tree for example. The release does not vouch for it.
 	OriginResolved = "resolved"
+
+	// OriginOverride marks a version a person supplied for this run, over what
+	// the strategy would have resolved. Nothing vouches for it beyond the
+	// strategy's own checks.
+	OriginOverride = "override"
 )
 
 // Component is one thing a suite is given, whether it is built bytes, a served
@@ -186,10 +192,19 @@ func NewPlannerPlan(planner string, value any) (PlannerPlan, error) {
 }
 
 func (c Component) validate() error {
+	if strings.Contains(c.Reference, "://") {
+		return fmt.Errorf("reference %q is a URL, and a URL belongs in url", c.Reference)
+	}
+	if c.URL != "" {
+		parsed, err := url.Parse(c.URL)
+		if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || parsed.Fragment != "" {
+			return fmt.Errorf("url must be an https URL with a host, no credentials and no fragment")
+		}
+	}
 	switch c.Origin {
-	case OriginRelease, OriginDeclared, OriginResolved:
+	case OriginRelease, OriginDeclared, OriginResolved, OriginOverride:
 	default:
-		return fmt.Errorf("origin %q is not one of %s, %s or %s", c.Origin, OriginRelease, OriginDeclared, OriginResolved)
+		return fmt.Errorf("origin %q is not one of %s, %s, %s or %s", c.Origin, OriginRelease, OriginDeclared, OriginResolved, OriginOverride)
 	}
 	if c.Version == "" && c.Reference == "" && c.URL == "" {
 		return fmt.Errorf("carries no version, reference or url")
@@ -229,6 +244,11 @@ func (p Plan) Validate() error {
 		if t.Source.Planner == "" {
 			return e.New(e.CodeUsage, "validation target %q names no planner", t.ID)
 		}
+		// The inputs an executor requires are the same at every boundary, so a
+		// plan built by hand is held to what Build holds a planner's targets to.
+		if err := checkInputs(t); err != nil {
+			return err
+		}
 		if t.Inputs.TestOrigin != nil {
 			if err := t.Inputs.TestOrigin.validate(); err != nil {
 				return e.Wrap(e.CodeUsage, err, "validation target %q", t.ID)
@@ -240,15 +260,32 @@ func (p Plan) Validate() error {
 			}
 		}
 	}
-	kept := make(map[string]bool, len(p.PlannerPlans))
+	kept := make(map[string]string, len(p.PlannerPlans))
 	for _, pp := range p.PlannerPlans {
 		if pp.Planner == "" || !canonical.IsDigest(pp.Digest) || len(pp.Plan) == 0 {
 			return e.New(e.CodeUsage, "a planner plan requires a planner, a digest and a plan")
 		}
-		if kept[pp.Planner] {
+		recomputed, err := canonical.Digest(canonical.KindPlannerPlan, pp.Plan)
+		if err != nil {
+			return e.Wrap(e.CodeUsage, err, "recomputing the digest of planner %q's plan", pp.Planner)
+		}
+		if recomputed != pp.Digest {
+			return e.New(e.CodeVerifyFailed, "planner %q's plan has digest %s, not the %s it states", pp.Planner, recomputed, pp.Digest)
+		}
+		if _, again := kept[pp.Planner]; again {
 			return e.New(e.CodeUsage, "planner %q made more than one plan", pp.Planner)
 		}
-		kept[pp.Planner] = true
+		kept[pp.Planner] = pp.Digest
+	}
+	// With the planner plans in hand, a target's link must name the plan of the
+	// planner it says made it. A plan read back from a file holds no planner
+	// plans, so its links cannot be checked here.
+	if len(kept) > 0 {
+		for _, t := range p.Targets {
+			if t.Source.PlanDigest != "" && kept[t.Source.Planner] != t.Source.PlanDigest {
+				return e.New(e.CodeVerifyFailed, "validation target %q names planner %q plan %s, which that planner did not make", t.ID, t.Source.Planner, t.Source.PlanDigest)
+			}
+		}
 	}
 	return nil
 }

@@ -6,11 +6,12 @@ package nvkequalify
 import (
 	"bytes"
 	"encoding/json"
-	"io"
 	"os"
 	"path/filepath"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/validationplan"
 )
 
 const configByteLimit = 1 << 20
@@ -94,12 +95,19 @@ func (c Config) originInput(stream string) string {
 	return defaultTestOriginInput
 }
 
-// loadConfig reads and validates the planner's configuration, and returns it
-// with the paths of its three documents resolved.
-func loadConfig(path string) (Config, files, error) {
-	raw, err := readBounded(path)
+// loadConfig reads and validates the planner's configuration, which is the file
+// rel names inside root, and returns it with the names of its three documents,
+// each relative to root.
+func loadConfig(root, rel string) (Config, files, error) {
+	raw, err := validationplan.ReadFile(root, rel, configByteLimit)
 	if err != nil {
 		return Config{}, files{}, e.Wrap(e.CodeUsage, err, "reading the %s planner configuration", Name)
+	}
+	// The whole document is checked first, so a repeated member, a trailing value
+	// or malformed text cannot be decoded into a configuration that differs from
+	// what a reviewer reads.
+	if err := canonical.ValidateFoldedJSONDocument(raw); err != nil {
+		return Config{}, files{}, e.Wrap(e.CodeUsage, err, "the %s planner configuration is not a single well-formed document", Name)
 	}
 	var cfg Config
 	decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -126,7 +134,7 @@ func loadConfig(path string) (Config, files, error) {
 			return Config{}, files{}, e.New(e.CodeUsage, "the %s planner configuration's stream %q requires testOrigin with fromInput", Name, stream)
 		}
 	}
-	dir := filepath.Dir(path)
+	dir := filepath.Dir(rel)
 	resolved := files{}
 	for _, f := range []struct {
 		field, value, fallback string
@@ -148,30 +156,41 @@ func loadConfig(path string) (Config, files, error) {
 	return cfg, resolved, nil
 }
 
-// files holds the resolved paths of the planner's NVKE-schema documents.
+// files holds the names of the planner's NVKE-schema documents.
 type files struct {
 	subject, policy, registry string
 }
 
-func readBounded(path string) ([]byte, error) {
-	info, err := os.Lstat(path)
+// materialize reads the three NVKE-schema documents through the planners
+// directory and writes the bytes it read into a private directory, so NVKE's
+// loaders read exactly those bytes and not a path that could lead elsewhere. The
+// returned function deletes the directory.
+func materialize(root string, names files) (files, func(), error) {
+	dir, err := os.MkdirTemp("", "nvkr-plan-docs-")
 	if err != nil {
-		return nil, err
+		return files{}, nil, e.Wrap(e.CodeInternal, err, "creating the directory for the %s documents", Name)
 	}
-	if !info.Mode().IsRegular() {
-		return nil, e.New(e.CodeUsage, "%s is not a regular file", filepath.Base(path))
+	cleanup := func() { _ = os.RemoveAll(dir) }
+	var out files
+	for _, d := range []struct {
+		name string
+		src  string
+		out  *string
+	}{
+		{defaultSubject, names.subject, &out.subject},
+		{defaultPolicy, names.policy, &out.policy},
+		{defaultRegistry, names.registry, &out.registry},
+	} {
+		raw, err := validationplan.ReadFile(root, d.src, configByteLimit)
+		if err != nil {
+			cleanup()
+			return files{}, nil, e.Wrap(e.CodeUsage, err, "reading %s for the %s planner", d.src, Name)
+		}
+		*d.out = filepath.Join(dir, d.name)
+		if err := os.WriteFile(*d.out, raw, 0o600); err != nil {
+			cleanup()
+			return files{}, nil, e.Wrap(e.CodeInternal, err, "staging %s for the %s planner", d.src, Name)
+		}
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(f, configByteLimit+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) > configByteLimit {
-		return nil, e.New(e.CodeUsage, "%s exceeds %d bytes", filepath.Base(path), configByteLimit)
-	}
-	return raw, nil
+	return out, cleanup, nil
 }

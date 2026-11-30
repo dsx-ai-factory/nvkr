@@ -30,6 +30,11 @@ type Output struct {
 	// PayloadDigest is the digest of the raw bytes of a disk output.
 	PayloadDigest string
 
+	// Sources are the sources this output's own build resolved. A sibling
+	// output can resolve the same component name to another source, so a caller
+	// that wants an output's source reads it here and not from Release.Sources.
+	Sources []BuiltSource
+
 	// ComponentVersions maps a component of the output to the tag of the source
 	// that built it, for an output whose own components come from sources at
 	// different tags.
@@ -42,8 +47,9 @@ type Release struct {
 	Reference string
 	Outputs   []Output
 
-	// Sources are the sources the release was built from, as its build Plan
-	// recorded them. A local Run lists none.
+	// Sources are all the sources the release was built from, as its build Plan
+	// recorded them. A local Run lists none. An output's own sources are on the
+	// output.
 	Sources []BuiltSource
 }
 
@@ -83,6 +89,11 @@ type Input struct {
 	// Config is the path of the planner's own configuration file. Relative
 	// paths inside it resolve beside it.
 	Config string
+
+	// Root is the planners directory. Every authored file a planner reads has
+	// to lie inside it, whatever links the directories between hold. Empty means
+	// the directory Config is in.
+	Root string
 
 	// Vars holds the run-scoped values passed for this planner only.
 	Vars map[string]string

@@ -58,9 +58,11 @@ func generate(ctx context.Context, req GenerateRequest, planners map[string]Plan
 	if err := delivery.ValidatePublicationReference(req.Reference); err != nil {
 		return nil, err
 	}
-	// The planners and their configuration are admitted before the registry is
-	// reached, so a bad directory fails without any provider work.
-	if _, err := LoadConfig(req.PlannersDir); err != nil {
+	// The planners, their configuration and their values are admitted before the
+	// registry is reached, so bad input fails without any provider work, and the
+	// configuration that is admitted is the one that runs.
+	admitted, err := Admit(req.PlannersDir, req.Vars, planners)
+	if err != nil {
 		return nil, err
 	}
 
@@ -68,21 +70,21 @@ func generate(ctx context.Context, req GenerateRequest, planners map[string]Plan
 	if err != nil {
 		return nil, err
 	}
-	release, err := releaseFrom(build, req.Reference)
+	release, err := ReleaseFromBuild(build, req.Reference)
 	if err != nil {
 		return nil, err
 	}
-	return Build(ctx, Request{Release: release, PlannersDir: req.PlannersDir, Vars: req.Vars}, planners)
+	return Build(ctx, Request{Release: release, PlannersDir: req.PlannersDir, Vars: req.Vars, Admitted: admitted}, planners)
 }
 
-// releaseFrom reads the release a planner sees out of what the release was built
-// from and what it published. The Plan's own release must be the one that was
+// ReleaseFromBuild reads the release a planner sees out of what the release was
+// built from and what it published. The Plan's own release must be the one that was
 // asked for, so a plan is never made for a different release.
 //
 // It joins what the release published with what it was built from. Each
 // published output takes the tag of the source that built it, and the tag of
 // each of its components, from the Plan's sources.
-func releaseFrom(build lifecycle.ReleaseBuild, requested string) (Release, error) {
+func ReleaseFromBuild(build lifecycle.ReleaseBuild, requested string) (Release, error) {
 	built := build.Plan
 	if built.Release == "" {
 		return Release{}, e.New(e.CodeProvenanceMissing, "the release build names no release")
@@ -97,19 +99,28 @@ func releaseFrom(build lifecycle.ReleaseBuild, requested string) (Release, error
 		if o.Name == "" || !canonical.IsDigest(o.Digest) || o.Reference == "" {
 			return Release{}, e.New(e.CodeProvenanceMissing, "release output %q lacks a name, a reference or a digest", o.Name)
 		}
+		// The output's version and sources come from its own build, so a sibling
+		// output that pins the same component elsewhere cannot change them.
+		own := builtSources(built.OutputSources[o.Name])
 		outputs = append(outputs, Output{
 			Name: o.Name, Kind: o.Kind, Reference: o.Reference, Digest: o.Digest, Platform: o.Platform,
 			Components:        o.Components,
 			PayloadDigest:     o.PayloadDigest,
-			Version:           outputVersion(o.Components, built.Sources),
-			ComponentVersions: componentVersions(o.Components, built.Sources),
+			Sources:           own,
+			Version:           outputVersion(o.Components, own),
+			ComponentVersions: componentVersions(o.Components, own),
 		})
 	}
-	sources := make([]BuiltSource, 0, len(built.Sources))
-	for _, s := range built.Sources {
-		sources = append(sources, BuiltSource{Repo: s.Repo, Commit: s.Commit, TreeHash: s.TreeHash, Tag: s.Tag, Components: s.Components})
+	return Release{Reference: built.Release, Outputs: outputs, Sources: builtSources(built.Sources)}, nil
+}
+
+// builtSources converts the sources the Plan recorded into the planner's view.
+func builtSources(in []lifecycle.PlanSource) []BuiltSource {
+	out := make([]BuiltSource, 0, len(in))
+	for _, s := range in {
+		out = append(out, BuiltSource{Repo: s.Repo, Commit: s.Commit, TreeHash: s.TreeHash, Tag: s.Tag, Components: s.Components})
 	}
-	return Release{Reference: built.Release, Outputs: outputs, Sources: sources}, nil
+	return out
 }
 
 // LocalPrefix starts every reference in a plan made from a local Run. Such a
@@ -162,9 +173,10 @@ func generateLocal(ctx context.Context, req LocalRequest, planners map[string]Pl
 			return nil, e.New(e.CodeUsage, "validation planning requires a %s", name)
 		}
 	}
-	// The planners are admitted before the Run is captured, so a bad directory
-	// fails without reading the Run's payloads.
-	if _, err := LoadConfig(req.PlannersDir); err != nil {
+	// The planners are admitted before the Run is captured, so bad input fails
+	// without reading the Run's payloads.
+	admitted, err := Admit(req.PlannersDir, req.Vars, planners)
+	if err != nil {
 		return nil, err
 	}
 
@@ -186,7 +198,7 @@ func generateLocal(ctx context.Context, req LocalRequest, planners map[string]Pl
 	if err != nil {
 		return nil, err
 	}
-	return Build(ctx, Request{Release: release, PlannersDir: req.PlannersDir, Vars: req.Vars}, planners)
+	return Build(ctx, Request{Release: release, PlannersDir: req.PlannersDir, Vars: req.Vars, Admitted: admitted}, planners)
 }
 
 // releaseFromLocal reads the release a planner sees out of a captured local Run.

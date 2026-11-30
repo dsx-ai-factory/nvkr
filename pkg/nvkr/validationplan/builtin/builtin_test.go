@@ -4,10 +4,15 @@
 package builtin
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/validationplan"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/validationplan/internal/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/validationplan/nvkequalify"
@@ -54,6 +59,9 @@ func release(t *testing.T) validationplan.Release {
 			r.Outputs[i].Components = []string{"nvke-node-image"}
 			r.Outputs[i].ComponentVersions = map[string]string{"nvke-node-image": "v0.23.0"}
 		}
+	}
+	for i := range r.Outputs {
+		r.Outputs[i].Sources = r.Sources
 	}
 	return r
 }
@@ -114,5 +122,181 @@ func TestShippedInputsBuildAPlan(t *testing.T) {
 	}
 	if string(first) != string(second) {
 		t.Fatal("two plans of the same release and inputs differ")
+	}
+}
+
+// TestAPlannersDirectoryThatLeadsOutsideItselfIsRefused links the planner's own
+// directory to a copy kept elsewhere. The copy holds the same files and is
+// refused, while the directory itself, copied in place, plans.
+func TestAPlannersDirectoryThatLeadsOutsideItselfIsRefused(t *testing.T) {
+	copyTree := func(from, to string) {
+		err := filepath.WalkDir(from, func(path string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			rel, _ := filepath.Rel(from, path)
+			if d.IsDir() {
+				return os.MkdirAll(filepath.Join(to, rel), 0o755)
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(filepath.Join(to, rel), raw, 0o644)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	plannersDir := t.TempDir()
+	copyTree(shippedPlanners, plannersDir)
+	build := func() error {
+		_, err := validationplan.Build(context.Background(), validationplan.Request{
+			Release:     release(t),
+			PlannersDir: plannersDir,
+		}, Planners())
+		return err
+	}
+	if err := build(); err != nil {
+		t.Fatalf("the copy in place: %v", err)
+	}
+	moved := t.TempDir()
+	copyTree(filepath.Join(plannersDir, "nvke-qualify"), moved)
+	if err := os.RemoveAll(filepath.Join(plannersDir, "nvke-qualify")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(moved, filepath.Join(plannersDir, "nvke-qualify")); err != nil {
+		t.Fatal(err)
+	}
+	if err := build(); err == nil {
+		t.Fatal("a planner directory that links outside the planners directory was read")
+	}
+}
+
+// publishedReceipt is what lifecycle.ReadReleaseBuild returned for a published
+// NVKE release, captured as it was read. It holds the release's real output
+// names, kinds, platforms, references, digests and raw payload digests, the
+// components each output was built from, and the sources each output's own build
+// resolved, including an image index whose builds are its platform children and
+// sibling variants that pin the same components differently.
+const publishedReceipt = "../testdata/release-build-nvke-v0.23.0.json"
+
+func loadPublishedReceipt(t *testing.T) lifecycle.ReleaseBuild {
+	t.Helper()
+	raw, err := os.ReadFile(publishedReceipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var build lifecycle.ReleaseBuild
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&build); err != nil {
+		t.Fatal(err)
+	}
+	return build
+}
+
+// pointNVKEAtTheFixture moves every source of NVKE's own repository, in both
+// spellings the build recorded, to the local fixture repository at its commit, so
+// the planner fetches from disk and not from the network. Everything else in the
+// receipt stays exactly as published.
+func pointNVKEAtTheFixture(build *lifecycle.ReleaseBuild, repo nvkefixture.Repository) {
+	move := func(sources []lifecycle.PlanSource) {
+		for i := range sources {
+			if sources[i].Repo == "https://github.com/dsx-ai-factory/nvke" || sources[i].Repo == "https://github.com/dsx-ai-factory/nvke.git" {
+				sources[i].Repo, sources[i].Commit, sources[i].TreeHash = repo.Dir, repo.Commit, repo.Tree
+			}
+		}
+	}
+	move(build.Plan.Sources)
+	for _, sources := range build.Plan.OutputSources {
+		move(sources)
+	}
+}
+
+// TestTheShippedPlannerPlansAPublishedReleasesReceipt runs the maintained
+// planner inputs over a receipt read from a published release, which is shaped
+// the way production shapes it and not the way a test would write it.
+func TestTheShippedPlannerPlansAPublishedReleasesReceipt(t *testing.T) {
+	build := loadPublishedReceipt(t)
+	repo := nvkefixture.Repo(t)
+	pointNVKEAtTheFixture(&build, repo)
+	release, err := validationplan.ReleaseFromBuild(build, build.Plan.Release)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(release.Outputs) != 84 {
+		t.Fatalf("the receipt has %d outputs, want the release's 84", len(release.Outputs))
+	}
+	plan, err := validationplan.Build(context.Background(), validationplan.Request{Release: release, PlannersDir: shippedPlanners}, Planners())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Targets) != 2 {
+		t.Fatalf("targets = %d, want one for each stream", len(plan.Targets))
+	}
+	const nvke = "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke/"
+	for _, target := range plan.Targets {
+		c := target.Inputs.Components
+		// The exact output names and digests the release published.
+		for name, want := range map[string]string{
+			"controller":       nvke + "nvke-controller@sha256:7f2c336af3f3850a7403c4253b97bf19cd0bcbf48bba8cde4bca9379ad288a37",
+			"capi-provisioned": nvke + "cluster-api-provider-provisioned@sha256:c20b9bb1435734cb14ae838747448e2ddb2a212e048bc92f5eeae1d2b51b5ec1",
+			"cli-amd64":        nvke + "nvkectl@sha256:9129b45db88472a2d8b1963f49dbb4d6cbf77f627626b80f9f4e36fbcf771074",
+			"cli-arm64":        nvke + "nvkectl-linux-arm64@sha256:56dc4f88b0b9b2abb9587bbe6f9daf644d3a5116acd08c76a2c1a1fd3511e64c",
+			"os-image-amd64":   nvke + "nvke-node-image-amd64@sha256:1edf43c538129ef1852b002692431ac95f98cbfe9d8a5063005b48fecb240d9a",
+			"os-image-arm64":   nvke + "nvke-node-image-arm64@sha256:73a20178cb478e070c06b16a9442a815692a0de919d5d5689d09681f4d372781",
+		} {
+			if c[name].Reference != want || c[name].Origin != validationplan.OriginRelease {
+				t.Errorf("%s %s = %+v, want %s from the release", target.ID, name, c[name], want)
+			}
+		}
+		// Every component the release builds from NVKE's source carries its tag,
+		// including the controller, which is an image index with no build of its
+		// own.
+		for _, name := range []string{"controller", "capi-provisioned", "cli-amd64", "cli-arm64", "os-image-amd64", "os-image-arm64", "os-image"} {
+			if c[name].Version != "v0.23.0" {
+				t.Errorf("%s %s version = %q, want v0.23.0", target.ID, name, c[name].Version)
+			}
+		}
+		// A node image is placed on the CDN by the raw digest of its own bytes, and
+		// not by the digest of a sibling variant that pins the same components.
+		for name, want := range map[string]string{
+			"os-image-amd64": "sha256:3a5486e21c1abd76e59e382ad760894d8ef04654d8f20ac0ee78648b25803637",
+			"os-image-arm64": "sha256:dbc330de3d3734c59a990f276b1fc9725752cb5c8fd4c624f8f916fbb1053450",
+		} {
+			arch := strings.TrimPrefix(name, "os-image-")
+			hex := strings.TrimPrefix(want, "sha256:")
+			wantURL := "https://d1veq6e8nuk2fy.cloudfront.net/nvkr/node-images/v0.23.0/" + arch + "/" + hex + "/nvke-node-image-" + arch + ".qcow2"
+			if c[name].PayloadDigest != want || c[name].URL != wantURL {
+				t.Errorf("%s %s = %+v, want payload digest %s at %s", target.ID, name, c[name], want, wantURL)
+			}
+		}
+		for _, o := range release.Outputs {
+			if o.Name == "nvke-node-image-ubuntu24-amd64" && (c["os-image-amd64"].PayloadDigest == o.PayloadDigest || strings.Contains(c["os-image-amd64"].URL, o.PayloadDigest[len("sha256:"):])) {
+				t.Errorf("%s os-image-amd64 took the ubuntu24 variant's bytes", target.ID)
+			}
+		}
+		if o := target.Inputs.TestOrigin; o == nil || o.Repo != repo.Dir || o.Commit != repo.Commit || o.Tag != "v0.23.0" {
+			t.Errorf("%s testOrigin = %+v, want the controller's source", target.ID, o)
+		}
+		// What NVKE's own strategies read from the source the release records.
+		for name, want := range map[string]string{"kube": "1.36.3", "cni-ovn": "2.4.2", "kind": "v0.31.0", "clusterctl": "v1.11.0", "nerdctl": "2.2.0"} {
+			if c[name].Version != want || c[name].Origin != validationplan.OriginResolved {
+				t.Errorf("%s %s = %+v, want %s read from the recorded source", target.ID, name, c[name], want)
+			}
+		}
+	}
+	first, err := plan.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := validationplan.Build(context.Background(), validationplan.Request{Release: release, PlannersDir: shippedPlanners}, Planners())
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := again.Encode()
+	if err != nil || !bytes.Equal(first, second) {
+		t.Fatalf("two plans of one receipt differ: %v", err)
 	}
 }

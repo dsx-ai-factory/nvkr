@@ -44,7 +44,13 @@ func samplePlan() *validationplan.Plan {
 	return &validationplan.Plan{
 		SchemaVersion: validationplan.SchemaVersion, QualificationAuthority: validationplan.AuthorityNone,
 		Release: validationplan.ReleaseRef{Reference: planTestReference},
-		Targets: []validationplan.Target{{ID: "e2e/a", Executor: "nvke-e2e-gotest", Source: validationplan.Source{Planner: "p"}}},
+		Targets: []validationplan.Target{{
+			ID: "e2e/a", Executor: "nvke-e2e-gotest", Source: validationplan.Source{Planner: "p"},
+			Inputs: validationplan.Inputs{
+				Suite: "nvke/e2e", TestEnv: "env",
+				Components: map[string]validationplan.Component{"c": {Version: "v1", Origin: validationplan.OriginResolved}},
+			},
+		}},
 	}
 }
 
@@ -72,6 +78,22 @@ func TestValidatePlanForwardsFlagsAndWritesThePlan(t *testing.T) {
 	}
 	if !strings.HasSuffix(output.String(), "\n") || !strings.Contains(output.String(), `"qualificationAuthority":"none"`) {
 		t.Fatalf("output = %q", output.String())
+	}
+}
+
+func TestValidatePlanKeepsACommaSeparatedPlannerValueInOneArgument(t *testing.T) {
+	var got validationplan.GenerateRequest
+	var output bytes.Buffer
+	app := planCLI(func(_ context.Context, req validationplan.GenerateRequest, _ lifecycle.QualificationRuntimeOptions) (*validationplan.Plan, error) {
+		got = req
+		return samplePlan(), nil
+	}, &output)
+	both := "os-image-amd64=https://images.example.test/a.qcow2,os-image-arm64=https://images.example.test/b.qcow2"
+	if err := app.RunContext(t.Context(), planArgs("--planner-var", "nvke-qualify.overrides="+both)); err != nil {
+		t.Fatal(err)
+	}
+	if got.Vars["nvke-qualify"]["overrides"] != both {
+		t.Fatalf("overrides = %q, want both assignments in one value", got.Vars["nvke-qualify"]["overrides"])
 	}
 }
 
@@ -260,5 +282,48 @@ func TestValidatePlanLocalRunAdmitsBeforeWork(t *testing.T) {
 				t.Fatalf("invalid input reached work: called=%v output=%q error=%v", called, output.String(), err)
 			}
 		})
+	}
+}
+
+func TestValidatePlanRefusesOverlappingOutputsBeforeWriting(t *testing.T) {
+	dir := t.TempDir()
+	own, err := validationplan.NewPlannerPlan("p", map[string]string{"k": "v"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(planOut string) error {
+		var output bytes.Buffer
+		app := planCLI(func(context.Context, validationplan.GenerateRequest, lifecycle.QualificationRuntimeOptions) (*validationplan.Plan, error) {
+			plan := samplePlan()
+			plan.PlannerPlans = []validationplan.PlannerPlan{own}
+			return plan, nil
+		}, &output)
+		return app.RunContext(t.Context(), planArgs("--planner-out", dir, "--plan-out", planOut))
+	}
+	for name, planOut := range map[string]string{
+		"the same path":          filepath.Join(dir, "p.json"),
+		"another spelling of it": filepath.Join(dir, ".", "sub", "..", "p.json"),
+	} {
+		if err := run(planOut); cliErrorCode(err) != e.CodeUsage {
+			t.Errorf("%s: error = %v, want a usage error", name, err)
+		}
+		if _, statErr := os.Stat(filepath.Join(dir, "p.json")); !os.IsNotExist(statErr) {
+			t.Errorf("%s: a refused run wrote the planner plan: %v", name, statErr)
+		}
+	}
+	if err := run(filepath.Join(t.TempDir(), "plan.json")); err != nil {
+		t.Fatalf("separate paths failed: %v", err)
+	}
+}
+
+func TestValidatePlanPrintsNothingWhenCanceledAfterPlanning(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	var output bytes.Buffer
+	app := planCLI(func(context.Context, validationplan.GenerateRequest, lifecycle.QualificationRuntimeOptions) (*validationplan.Plan, error) {
+		cancel()
+		return samplePlan(), nil
+	}, &output)
+	if err := app.RunContext(ctx, planArgs()); cliErrorCode(err) != e.CodeTimeout || output.Len() != 0 {
+		t.Fatalf("a canceled run printed %q, error = %v", output.String(), err)
 	}
 }

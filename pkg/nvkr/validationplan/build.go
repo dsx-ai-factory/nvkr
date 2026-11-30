@@ -24,6 +24,48 @@ type Request struct {
 	// Vars holds run-scoped values, keyed by planner name and then by key. A
 	// planner only ever receives its own.
 	Vars map[string]map[string]string
+
+	// Admitted is the configuration Admit returned for this request. When it is
+	// set, Build uses it and reads the planners directory no more, so the
+	// configuration that was admitted is the one that is run.
+	Admitted *Config
+}
+
+// VarValidator is a planner that can check its run-scoped values without a
+// release, so a bad one is refused before the release is reached.
+type VarValidator interface {
+	ValidateVars(vars map[string]string) error
+}
+
+// Admit checks everything about a request that needs no release or Run, and
+// returns the configuration to run. It reads the planners directory once, refuses
+// a planner the build does not have, and refuses values for a planner the
+// configuration does not list or values that planner rejects. Acquiring a release
+// comes after it, so nothing reaches a registry on input that was never valid.
+func Admit(dir string, vars map[string]map[string]string, planners map[string]Planner) (*Config, error) {
+	cfg, err := LoadConfig(dir)
+	if err != nil {
+		return nil, err
+	}
+	listed := make(map[string]bool, len(cfg.Planners))
+	for _, entry := range cfg.Planners {
+		listed[entry.Name] = true
+		planner, ok := planners[entry.Name]
+		if !ok {
+			return nil, e.New(e.CodeUnsupported, "planner %q is not built in", entry.Name)
+		}
+		if v, ok := planner.(VarValidator); ok {
+			if err := v.ValidateVars(vars[entry.Name]); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for name := range vars {
+		if !listed[name] {
+			return nil, e.New(e.CodeUsage, "values were given for planner %q, which the configuration does not list", name)
+		}
+	}
+	return &cfg, nil
 }
 
 // Build runs every planner the configuration lists and joins their targets
@@ -41,17 +83,11 @@ func Build(ctx context.Context, req Request, planners map[string]Planner) (*Plan
 	if strings.TrimSpace(req.Release.Reference) == "" {
 		return nil, e.New(e.CodeUsage, "validation planning requires a release reference")
 	}
-	cfg, err := LoadConfig(req.PlannersDir)
-	if err != nil {
-		return nil, err
-	}
-	listed := make(map[string]bool, len(cfg.Planners))
-	for _, entry := range cfg.Planners {
-		listed[entry.Name] = true
-	}
-	for name := range req.Vars {
-		if !listed[name] {
-			return nil, e.New(e.CodeUsage, "values were given for planner %q, which the configuration does not list", name)
+	cfg := req.Admitted
+	if cfg == nil {
+		var err error
+		if cfg, err = Admit(req.PlannersDir, req.Vars, planners); err != nil {
+			return nil, err
 		}
 	}
 
@@ -76,6 +112,7 @@ func Build(ctx context.Context, req Request, planners map[string]Planner) (*Plan
 		result, err := planner.Plan(ctx, Input{
 			Release: req.Release,
 			Config:  filepath.Join(req.PlannersDir, filepath.FromSlash(entry.Config)),
+			Root:    req.PlannersDir,
 			Vars:    vars,
 		})
 		if err != nil {
@@ -97,6 +134,9 @@ func Build(ctx context.Context, req Request, planners map[string]Planner) (*Plan
 			}
 			plan.PlannerPlans = append(plan.PlannerPlans, own)
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, e.Wrap(e.CodeTimeout, err, "validation planning canceled")
 	}
 	sort.Slice(plan.Targets, func(i, j int) bool { return plan.Targets[i].ID < plan.Targets[j].ID })
 	sort.Slice(plan.PlannerPlans, func(i, j int) bool { return plan.PlannerPlans[i].Planner < plan.PlannerPlans[j].Planner })

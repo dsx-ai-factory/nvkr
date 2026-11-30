@@ -87,7 +87,7 @@ func strategies(release validationplan.Release) qualification.Strategies {
 				if !slices.Contains(found.Components, with[withComponent]) {
 					return nil, fmt.Errorf("output %q has no component %q", with[withOutput], with[withComponent])
 				}
-				return sourceRefResolver{release: release, component: with[withComponent]}, nil
+				return sourceRefResolver{sources: found.Sources, component: with[withComponent]}, nil
 			},
 			StrategyVersion: func(with map[string]string, _ string) (resolve.Resolver, error) {
 				output, err := outputOf(with)
@@ -191,8 +191,12 @@ func cdnURL(cfg locationConfig, output validationplan.Output, version string) (s
 }
 
 // outputOf rejects any key but withOutput, so a misspelling cannot read as an
-// omission.
+// omission. An output the entry names with an empty value is refused as well,
+// because it would read as the release itself while the entry means an output.
 func outputOf(with map[string]string) (string, error) {
+	if value, named := with[withOutput]; named && value == "" {
+		return "", fmt.Errorf("%q is named in with and is empty, which names no output", withOutput)
+	}
 	var unknown []string
 	for k := range with {
 		if k != withOutput {
@@ -210,7 +214,11 @@ func outputOf(with map[string]string) (string, error) {
 // served at.
 func servedURL(override string) bool {
 	parsed, err := url.Parse(override)
-	return err == nil && parsed.Scheme == "https" && parsed.Host != ""
+	// A copy of an image is fetched from a host, and an object URL carries no
+	// credentials, query or fragment. A query could hold a signed token, which a
+	// plan would then print.
+	return err == nil && parsed.Scheme == "https" && parsed.Hostname() != "" &&
+		parsed.User == nil && parsed.RawQuery == "" && parsed.Fragment == ""
 }
 
 // versionResolver answers a version from the authenticated release. The release
@@ -260,7 +268,8 @@ type locationResolver struct {
 func (r locationResolver) Resolve(inputs map[string]string) (map[string]string, error) {
 	if served := inputs[resolve.InputOverrideKey]; served != "" {
 		if !servedURL(served) {
-			return nil, fmt.Errorf("a location override for %s must be an https URL, got %q", r.output, served)
+			// The value is not echoed, because a rejected one may hold credentials.
+			return nil, fmt.Errorf("a location override for %s must be an https URL with a host and no credentials, query or fragment", r.output)
 		}
 		return map[string]string{resolve.ResultURLKey: served}, nil
 	}
@@ -278,7 +287,8 @@ func (r locationResolver) Resolve(inputs map[string]string) (map[string]string, 
 // component, from the Plan the release records. A person's override is refused,
 // as it is for any value the release supplies.
 type sourceRefResolver struct {
-	release   validationplan.Release
+	// sources are the ones the output's own build resolved.
+	sources   []validationplan.BuiltSource
 	component string
 }
 
@@ -287,7 +297,7 @@ func (r sourceRefResolver) Resolve(inputs map[string]string) (map[string]string,
 		return nil, fmt.Errorf("the release is authenticated, so a source it records cannot be overridden")
 	}
 	found := map[[2]string]validationplan.BuiltSource{}
-	for _, source := range r.release.Sources {
+	for _, source := range r.sources {
 		if slices.Contains(source.Components, r.component) {
 			found[[2]string{source.Repo, source.Commit}] = source
 		}

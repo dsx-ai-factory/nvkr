@@ -173,8 +173,10 @@ is not yet established.
 
 ## Plan what to validate for a release
 
-`nvkr validate --plan` describes what to validate for one published release and runs nothing. It
-authenticates the release root under a qualification policy, reads the outputs the signed root binds and the
+`nvkr validate --plan` describes what to validate for one published release. It runs no validation target and no
+executor. It does reach a registry and a CI artifact store to authenticate the release, so it needs the credentials
+and the pinned `cosign` that reading a release needs, and `git` and network access to fetch the source it resolves
+against. It authenticates the release root under a qualification policy, reads the outputs the signed root binds and the
 sources the producing run's signed Plan names, and builds a validation plan (`nvkr.dev/validation-plan/v1`) from the planners an authored
 directory lists:
 
@@ -191,16 +193,26 @@ The plan is a list of targets sorted by id. Each target names the executor that 
 executor takes, so independent workflow jobs can run the targets in parallel. A target's inputs list every
 component the executor is given, each with the version, the digest-pinned registry reference or served URL
 that applies to it, and an origin: `release` for a value read from the authenticated release, `declared` for a
-version a reviewer wrote down, and `resolved` for a value the planner's own strategies produced, which the
-release does not vouch for. The executor pulls by digest and never reads the release again. A node image also carries the `payloadDigest` of its raw bytes
+version a reviewer wrote down, `override` for a version a person supplied for this run, and `resolved` for a value
+the planner's own strategies produced, which the release does not vouch for. A `reference` is a registry reference
+with no scheme, and a `url` is an https URL with a host and no credentials, query or fragment. A location of any
+other form fails the plan, so a download URL never lands in the reference field. A component whose version and
+location come from different kinds of source is refused, because one origin cannot say who vouches for each. The executor pulls by digest and never reads the release again. A node image also carries the `payloadDigest` of its raw bytes
 from the release's signed metadata and an https `url` on the artifact CDN. The `url` follows an authored layout that
 the node image publisher is assumed to have written, and nothing checks that an object is there, so a job fetches
 it and checks the bytes against the `payloadDigest`.
 
 `--plan` takes no check name, `--config` or `--workspace`, and the plan flags are refused without `--plan`.
-`--planner-var` is `planner.key=value`. Only that planner receives it, and each planner rejects a variable it
-does not take and owns the form of its values. Any failure returns a coded
-error and writes nothing. The same release and inputs produce byte-identical output.
+`--planner-var` is `planner.key=value`, and each occurrence is taken as given and never split at a comma, so one
+value can hold two assignments. Only that planner receives it, and each planner rejects a variable it does not take
+and owns the form of its values. The planners, their values and the configuration are admitted before the release
+is reached. The same release and inputs produce byte-identical output.
+
+A failure returns a coded error and writes nothing, with these exceptions. The planner plans are written before the
+plan, so a failure while writing the plan leaves the planner plans in `--planner-out`. A short write to standard
+output can leave a prefix of the plan there. A file is written by a rename, so a failure after the rename leaves that
+file. A run that is canceled after planning prints and writes nothing, and `--plan-out` and `--planner-out` are
+refused before the first write when they name the same file.
 
 A target also carries a `testOrigin`, which is the repository, commit and tree hash its tests are checked out
 from. It is the source of the producer of one of the target's components, read from the release's signed build Plan,
@@ -239,7 +251,8 @@ One published candidate release was planned this way in about 40 seconds, and no
 release, so planning can be tested without a registry, credentials or `cosign`. The existing local owner checks
 the Run's Plan, compiler inputs, output membership and held payloads, and signs and publishes nothing. A local
 output has no registry location, so the plan names each one as `local/<attempt>/<output>@<digest>`, which no
-executor can fetch. `--local-run` replaces `--reference` and `--policy`, and the command refuses a mix.
+executor can fetch. A parser that reads it as a registry reference would turn it into a default-registry one, so
+an executor must refuse any reference that starts with `local/` before it fetches anything. `--local-run` replaces `--reference` and `--policy`, and the command refuses a mix.
 
 The Run has to retain its compiler inputs, so build it with `--capture-inputs-root=.` and repository-relative
 Definition and Environment paths. [demos/hello/planners](../demos/hello/planners) maps the hello demo's one
@@ -258,7 +271,11 @@ bin/nvkr validate --plan --local-run .nvkr/runs/hello-captured --planners demos/
 
 `nvke-root` can be any existing directory here, because the hello registry uses no NVKE-tree strategy. This
 exercises the lifecycle capture, the planner and the plan encoding. It does not exercise hosted
-authentication, a registry, or the output names of a real NVKE release.
+authentication, a registry, or the output names of a real NVKE release. A local Run holds each disk output
+separately from the ordinary outputs, and its description lists no sources and no raw payload digests, so the hello
+example says nothing about whether the maintained NVKE registry can plan the node images, whose CDN locations need
+a raw payload digest. The shipped NVKE registry cannot plan a local Run at all, because its `os-image` component
+needs a source the Run does not list.
 
 ## Optional post-publication bindings
 

@@ -4,21 +4,29 @@
 # How each component resolves. This file holds the rule that finds a value and
 # never a value itself.
 #
-# nvkrReleaseVersion and nvkrReleaseLocation read the authenticated release.
-# Each takes the name of one release output in with.output, and the release
-# fails the plan when no output, or more than one, has that name. With no
-# output, the version is the digest of the release itself.
+# nvkrReleaseVersion and nvkrReleaseLocation read the release. Each takes the
+# name of one release output in with.output, and the release fails the plan when
+# no output, or more than one, has that name. An output's version is the tag of
+# the source that built it, and its location is its digest-pinned reference. With
+# no output, the version is the digest of the release itself, which is the
+# subject's.
+#
+# An entry takes one output for both halves, and a registry that pairs one
+# output's version with another's location is refused.
 #
 # An override goes to the version half of an entry that has one. So the node
 # images have a location only, and an override of one names the https URL a
 # copy is served at, which is how a run points the node image at where
-# hardware can boot it. Until it is overridden, the location carries the
-# image's digest.
+# hardware can boot it. Until it is overridden, the location is assumed on the
+# artifact CDN.
+#
+# nvkrSourceRef reads the source that built one component of an output, and
+# gives NVKE's strategies that read files at a ref the commit to read at.
 #
 # nvkrDeclared returns what is declared for the entry, either as written in the
 # subject or, with a table in with, looked up from the subject's constraint. It
 # reads nothing, so it cannot say whether the declaration matches what the
-# release contains.
+# release contains. No entry here uses it.
 #
 # A component's name is also its key in the end-to-end suite's version flag, so
 # the plan hands the suite what it resolved without a mapping in between.

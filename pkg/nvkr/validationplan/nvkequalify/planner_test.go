@@ -83,6 +83,11 @@ func release(t *testing.T) validationplan.Release {
 		{Repo: "https://example.test/capi", Commit: strings.Repeat("3", 40), Tag: "v1.0.0", Components: []string{"capi-component"}},
 		{Repo: "https://example.test/ovn", Commit: strings.Repeat("4", 40), Tag: "v2.4.2", Components: []string{"nvke-cni-ovn"}},
 	}
+	// Each output's own build resolved the same sources, except where a test
+	// gives one output another.
+	for i := range r.Outputs {
+		r.Outputs[i].Sources = r.Sources
+	}
 	return r
 }
 
@@ -266,8 +271,9 @@ func TestPlanIsDeterministic(t *testing.T) {
 }
 
 func TestPlanDifferentReleasesGiveDifferentDigests(t *testing.T) {
+	// Only an output's digest and reference change. The release's own reference
+	// stays, so a difference in the plan can only come from the output.
 	other := release(t)
-	other.Reference = "registry.example.test/nvkr/releases@" + digest("9")
 	other.Outputs[0].Digest = digest("9")
 	other.Outputs[0].Reference = "registry.example.test/nvkr/nvke-controller@" + digest("9")
 	a, err := Planner{}.Plan(context.Background(), input(t, release(t), nil))
@@ -782,6 +788,9 @@ func TestAReleaseThatListsNoSourcesHasNoTestOrigin(t *testing.T) {
 func TestTheShippedRegistryCannotResolveAReleaseThatListsNoSources(t *testing.T) {
 	local := release(t)
 	local.Sources = nil
+	for i := range local.Outputs {
+		local.Outputs[i].Sources = nil
+	}
 	_, err := Planner{}.Plan(context.Background(), input(t, local, map[string]string{VarNVKERoot: nvkeTree(t)}))
 	if err == nil || codeOf(t, err) != e.CodeUsage || !strings.Contains(err.Error(), "os-image") {
 		t.Fatalf("err = %v, want a refusal naming os-image, whose ref only a recorded source supplies", err)
@@ -790,7 +799,8 @@ func TestTheShippedRegistryCannotResolveAReleaseThatListsNoSources(t *testing.T)
 
 func TestTestOriginFailsClosed(t *testing.T) {
 	noSource := release(t)
-	noSource.Sources = noSource.Sources[1:]
+	// The controller's own build resolved nothing from a recorded source.
+	noSource.Outputs[0].Sources = nil
 	tests := []struct {
 		name string
 		rel  validationplan.Release
@@ -962,12 +972,157 @@ func TestSourceRefStrategy(t *testing.T) {
 		}
 	}
 	two := release(t)
-	two.Sources = append(two.Sources, validationplan.BuiltSource{Repo: "https://example.test/other", Commit: strings.Repeat("5", 40), Tag: "v1", Components: []string{"nvke-node-image-amd64"}})
+	for i := range two.Outputs {
+		if two.Outputs[i].Name == "nvke-node-image-amd64" {
+			two.Outputs[i].Sources = append(append([]validationplan.BuiltSource{}, two.Outputs[i].Sources...),
+				validationplan.BuiltSource{Repo: "https://example.test/other", Commit: strings.Repeat("5", 40), Tag: "v1", Components: []string{"nvke-node-image-amd64"}})
+		}
+	}
 	r, err = strategies(two).Version[StrategySourceRef](map[string]string{withOutput: "nvke-node-image-amd64", withComponent: "nvke-node-image-amd64"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.Resolve(map[string]string{}); err == nil {
 		t.Error("a component built from two sources gave a ref")
+	}
+}
+
+// plannersEdited copies the shipped planner inputs, changing the named file's
+// text, and returns the planner configuration's path.
+func plannersEdited(t *testing.T, file string, edit func(string) string) string {
+	t.Helper()
+	dir := t.TempDir()
+	shipped := filepath.Dir(authoredConfig)
+	for _, name := range []string{"planner.json", "subject.yaml", "registry.yaml", "policy.yaml"} {
+		raw, err := os.ReadFile(filepath.Join(shipped, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(raw)
+		if name == file {
+			text = edit(text)
+			if text == string(raw) {
+				t.Fatalf("the edit left %s unchanged", file)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return filepath.Join(dir, "planner.json")
+}
+
+func TestMalformedOrAmbiguousPlannerJSONEmitsNoPlan(t *testing.T) {
+	for name, edit := range map[string]func(string) string{
+		"a dangling closing bracket": func(s string) string { return s + "]\n" },
+		"a repeated member": func(s string) string {
+			return strings.Replace(s, `"suite": "nvke/e2e"`, `"suite": "nvke/e2e", "suite": "other"`, 1)
+		},
+		"a second document":      func(s string) string { return s + "{}\n" },
+		"member names that fold": func(s string) string { return strings.Replace(s, `"suite"`, `"suite": "nvke/e2e", "SUITE"`, 1) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			in := input(t, release(t), nil)
+			in.Config = plannersEdited(t, "planner.json", edit)
+			result, err := Planner{}.Plan(context.Background(), in)
+			if err == nil || codeOf(t, err) != e.CodeUsage {
+				t.Fatalf("err = %v, want a usage error", err)
+			}
+			if len(result.Targets) != 0 {
+				t.Fatalf("a malformed configuration emitted targets: %+v", result)
+			}
+		})
+	}
+}
+
+func TestAnExplicitlyEmptyOutputSelectorIsRefused(t *testing.T) {
+	// A named tree skips the choice of a source tree, so the strategy itself is
+	// the one that refuses the empty selector.
+	in := input(t, release(t), map[string]string{VarNVKERoot: nvkeTree(t)})
+	in.Config = plannersEdited(t, "registry.yaml", func(s string) string {
+		s = strings.Replace(s, `version:  {strategy: nvkrReleaseVersion,  with: {output: nvke-controller}}`, `version:  {strategy: nvkrReleaseVersion,  with: {output: ""}}`, 1)
+		return strings.Replace(s, "        location: {strategy: nvkrReleaseLocation, with: {output: nvke-controller}}\n", "", 1)
+	})
+	result, err := Planner{}.Plan(context.Background(), in)
+	if err == nil || !strings.Contains(err.Error(), "empty") {
+		t.Fatalf("err = %v, want a refusal of the empty output selector", err)
+	}
+	if len(result.Targets) != 0 {
+		t.Fatalf("a failure returned targets: %+v", result)
+	}
+}
+
+func TestServedURLsAreRefusedWithoutEchoingCredentials(t *testing.T) {
+	for name, served := range map[string]string{
+		"credentials": "https://user:hunter2@images.example.test/a.qcow2",
+		"no host":     "https://:443/a.qcow2",
+		"a query":     "https://images.example.test/a.qcow2?token=hunter2",
+		"a fragment":  "https://images.example.test/a.qcow2#frag",
+		"http":        "http://images.example.test/a.qcow2",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Planner{}.Plan(context.Background(), input(t, release(t), map[string]string{VarOverrides: "os-image-amd64=" + served}))
+			if err == nil || codeOf(t, err) != e.CodeUsage {
+				t.Fatalf("err = %v, want a usage error", err)
+			}
+			if strings.Contains(err.Error(), "hunter2") {
+				t.Fatalf("the error echoes the credential: %v", err)
+			}
+		})
+	}
+}
+
+func TestADownloadURLNeverEntersTheReferenceField(t *testing.T) {
+	in := input(t, release(t), nil)
+	in.Config = plannersEdited(t, "registry.yaml", func(s string) string {
+		return strings.Replace(s, "base: https://d1veq6e8nuk2fy.cloudfront.net", "base: http://d1veq6e8nuk2fy.cloudfront.net", 1)
+	})
+	_, err := Planner{}.Plan(context.Background(), in)
+	if err == nil || codeOf(t, err) != e.CodeUsage {
+		t.Fatalf("err = %v, want a usage error for a location that is not https", err)
+	}
+}
+
+func TestAComponentWhoseVersionAndLocationAreOfDifferentKindsIsRefused(t *testing.T) {
+	_, err := component(qualification.ComponentVersion{Name: "x", Version: "v1", URL: "https://cdn.example.test/x", VersionStrategy: StrategyVersion, LocationStrategy: "url"})
+	if err == nil || !strings.Contains(err.Error(), "same kind of source") {
+		t.Fatalf("err = %v, want a refusal of mixed provenance", err)
+	}
+	if _, err := component(qualification.ComponentVersion{Name: "x", Version: "v1", URL: "ftp://cdn.example.test/x"}); err == nil {
+		t.Fatal("a location that is not https or a registry reference was accepted")
+	}
+	for _, ok := range []qualification.ComponentVersion{
+		{Name: "a", Version: "v1", URL: "registry.example.test/a@sha256:" + strings.Repeat("1", 64), VersionStrategy: StrategyVersion, LocationStrategy: StrategyLocation},
+		{Name: "b", Version: "v1", VersionStrategy: "makeVar"},
+		{Name: "c", URL: "https://cdn.example.test/c", LocationStrategy: "url"},
+	} {
+		if _, err := component(ok); err != nil {
+			t.Errorf("%s: %v", ok.Name, err)
+		}
+	}
+}
+
+func TestARegistryThatPairsOneOutputsVersionWithAnotherLocationIsRefused(t *testing.T) {
+	in := input(t, release(t), nil)
+	in.Config = plannersEdited(t, "registry.yaml", func(s string) string {
+		return strings.Replace(s, `location: {strategy: nvkrReleaseLocation, with: {output: nvke-controller}}`, `location: {strategy: nvkrReleaseLocation, with: {output: nvkectl}}`, 1)
+	})
+	_, err := Planner{}.Plan(context.Background(), in)
+	if err == nil || codeOf(t, err) != e.CodeInvalidCatalog || !strings.Contains(err.Error(), "pairs the version of output nvke-controller") {
+		t.Fatalf("err = %v, want a refusal naming the two outputs", err)
+	}
+}
+
+func TestAVersionSuppliedForTheRunIsRecordedAsAnOverride(t *testing.T) {
+	result, err := Planner{}.Plan(context.Background(), input(t, release(t), map[string]string{VarOverrides: "kind=v9.9.9"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := result.Targets[0].Inputs.Components["kind"]
+	if got.Version != "v9.9.9" || got.Origin != validationplan.OriginOverride {
+		t.Fatalf("kind = %+v, want the supplied version with origin override", got)
+	}
+	if other := result.Targets[0].Inputs.Components["clusterctl"]; other.Origin != validationplan.OriginResolved {
+		t.Fatalf("clusterctl = %+v, want an untouched component to keep its origin", other)
 	}
 }

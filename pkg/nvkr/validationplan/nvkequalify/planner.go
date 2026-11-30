@@ -13,6 +13,8 @@ package nvkequalify
 
 import (
 	"context"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -53,11 +55,20 @@ func (Planner) Plan(ctx context.Context, in validationplan.Input) (validationpla
 	if err := ctx.Err(); err != nil {
 		return validationplan.Result{}, e.Wrap(e.CodeTimeout, err, "%s planning canceled", Name)
 	}
-	cfg, paths, err := loadConfig(in.Config)
+	root, rel, err := plannerFile(in)
 	if err != nil {
 		return validationplan.Result{}, err
 	}
-	root, overrides, err := splitVars(in.Vars)
+	cfg, names, err := loadConfig(root, rel)
+	if err != nil {
+		return validationplan.Result{}, err
+	}
+	paths, cleanupDocs, err := materialize(root, names)
+	if err != nil {
+		return validationplan.Result{}, err
+	}
+	defer cleanupDocs()
+	tree, overrides, err := splitVars(in.Vars)
 	if err != nil {
 		return validationplan.Result{}, err
 	}
@@ -70,10 +81,13 @@ func (Planner) Plan(ctx context.Context, in validationplan.Input) (validationpla
 	if err != nil {
 		return validationplan.Result{}, e.Wrap(e.CodeUsage, err, "loading the %s registry", Name)
 	}
+	if err := checkPairedSelectors(registry); err != nil {
+		return validationplan.Result{}, err
+	}
 	// With no tree named, the planner resolves against the source the release
 	// was built from. A release that lists no sources, which is a local Run, has
 	// none to fetch, so it needs a tree.
-	if root == "" {
+	if tree == "" {
 		if len(in.Release.Sources) == 0 {
 			return validationplan.Result{}, e.New(e.CodeUsage, "planner %q requires --planner-var %s.%s=<path to an NVKE tree> because the release lists no sources to fetch", Name, Name, VarNVKERoot)
 		}
@@ -86,9 +100,9 @@ func (Planner) Plan(ctx context.Context, in validationplan.Input) (validationpla
 			return validationplan.Result{}, err
 		}
 		defer cleanup()
-		root = dir
+		tree = dir
 	}
-	versions, locations, err := qualification.BuildResolvers(registry, root, resolve.Options{}, strategies(in.Release))
+	versions, locations, err := qualification.BuildResolvers(registry, tree, resolve.Options{}, strategies(in.Release))
 	if err != nil {
 		return validationplan.Result{}, e.Wrap(e.CodeUsage, err, "building the %s resolvers", Name)
 	}
@@ -98,7 +112,7 @@ func (Planner) Plan(ctx context.Context, in validationplan.Input) (validationpla
 		Registry:          registry,
 		VersionResolvers:  versions,
 		LocationResolvers: locations,
-		Root:              root,
+		Root:              tree,
 		SubjectFile:       paths.subject,
 		Overrides:         overrides,
 		// The subject's version is the release digest, which names no commit in
@@ -130,7 +144,7 @@ func (Planner) Plan(ctx context.Context, in validationplan.Input) (validationpla
 	origins := map[string]*validationplan.TestOrigin{}
 	targets := make([]validationplan.Target, 0, len(combination.Streams))
 	for _, stream := range combination.Streams {
-		components, err := streamComponents(combination, stream, roleVersions, identities)
+		components, err := streamComponents(combination, stream, roleVersions, identities, overrides)
 		if err != nil {
 			return validationplan.Result{}, err
 		}
@@ -157,6 +171,27 @@ func (Planner) Plan(ctx context.Context, in validationplan.Input) (validationpla
 		})
 	}
 	return validationplan.Result{Targets: targets, Plans: []validationplan.PlannerPlan{embedded}}, nil
+}
+
+// ValidateVars checks the planner's run-scoped values without a release.
+func (Planner) ValidateVars(vars map[string]string) error {
+	_, _, err := splitVars(vars)
+	return err
+}
+
+// plannerFile returns the planners directory and the planner's configuration
+// file relative to it. With no directory named, the directory the configuration
+// is in is the root.
+func plannerFile(in validationplan.Input) (root, rel string, err error) {
+	root = in.Root
+	if root == "" {
+		return filepath.Dir(in.Config), filepath.Base(in.Config), nil
+	}
+	rel, err = filepath.Rel(root, in.Config)
+	if err != nil || !filepath.IsLocal(rel) {
+		return "", "", e.New(e.CodeUsage, "the %s configuration is not inside the planners directory", Name)
+	}
+	return root, rel, nil
 }
 
 // splitVars reads the two variables the planner takes and rejects any other,
@@ -189,11 +224,7 @@ func cloneCapabilities(in map[string]string) map[string]string {
 	if len(in) == 0 {
 		return nil
 	}
-	out := make(map[string]string, len(in))
-	for k, v := range in {
-		out[k] = v
-	}
-	return out
+	return maps.Clone(in)
 }
 
 // testParams states the stream's run settings by NVKE's own names. A setting
@@ -216,6 +247,33 @@ func testParams(p qualification.Parameters) map[string]string {
 		return nil
 	}
 	return out
+}
+
+// checkPairedSelectors fails when a registry entry takes the version of one
+// release output and the location of another, or the release's own version with
+// an output's location. Such an entry would tell a job to fetch one thing at the
+// version of another.
+func checkPairedSelectors(registry *qualification.Registry) error {
+	for _, c := range registry.Spec.Components {
+		var outputs []string
+		for _, rule := range []*qualification.Rule{c.Resolve.Version, c.Resolve.Location} {
+			if rule != nil && (rule.Strategy == StrategyVersion || rule.Strategy == StrategyLocation) {
+				outputs = append(outputs, rule.With[withOutput])
+			}
+		}
+		if len(outputs) == 2 && outputs[0] != outputs[1] {
+			return e.New(e.CodeInvalidCatalog, "registry component %q pairs the version of %s with the location of %s", c.Name, outputName(outputs[0]), outputName(outputs[1]))
+		}
+	}
+	return nil
+}
+
+// outputName names an output, or the release itself when none is named.
+func outputName(name string) string {
+	if name == "" {
+		return "the release"
+	}
+	return "output " + name
 }
 
 // checkStreamNames fails when the configuration names a stream the plan does
@@ -265,9 +323,11 @@ func sourceOf(registry *qualification.Registry, release validationplan.Release, 
 	if err != nil {
 		return validationplan.BuiltSource{}, err
 	}
+	// Only the sources this output's own build resolved count, because a sibling
+	// output can resolve the same component name to another source.
 	found := map[[2]string]validationplan.BuiltSource{}
 	for _, name := range built.Components {
-		for _, source := range release.Sources {
+		for _, source := range built.Sources {
 			if slices.Contains(source.Components, name) {
 				found[[2]string{source.Repo, source.Commit}] = source
 			}
@@ -359,7 +419,7 @@ func roleVersions(registry *qualification.Registry, release validationplan.Relea
 // combination's components, the dependencies shared by every stream, and the
 // ones that depend on this stream. It fails closed on a stream that gets
 // nothing from the release, and on a name that appears twice.
-func streamComponents(combination qualification.Combination, stream qualification.Stream, roleVersions map[string]string, identities map[string]validationplan.Output) (map[string]validationplan.Component, error) {
+func streamComponents(combination qualification.Combination, stream qualification.Stream, roleVersions map[string]string, identities map[string]validationplan.Output, overrides map[string]string) (map[string]validationplan.Component, error) {
 	components := map[string]validationplan.Component{}
 	fromRelease := false
 	for _, list := range [][]qualification.ComponentVersion{combination.Components, combination.Dependencies, stream.Dependencies} {
@@ -367,7 +427,16 @@ func streamComponents(combination qualification.Combination, stream qualificatio
 			if _, dup := components[v.Name]; dup {
 				return nil, e.New(e.CodeInvalidCatalog, "%s resolved component %q more than once for stream %q", Name, v.Name, stream.Name)
 			}
-			c := component(v)
+			c, err := component(v)
+			if err != nil {
+				return nil, e.Wrap(e.CodeUsage, err, "component %q of stream %q", v.Name, stream.Name)
+			}
+			// A version a person supplied for this run is recorded as that. A URL
+			// a person supplied only moves where to fetch the bytes, so it leaves
+			// the component's origin alone.
+			if value, supplied := overrides[v.Name]; supplied && !strings.HasPrefix(value, "https://") {
+				c.Origin = validationplan.OriginOverride
+			}
 			if tag, ok := roleVersions[v.Name]; ok {
 				c.Version = tag
 			}
@@ -392,21 +461,33 @@ func streamComponents(combination qualification.Combination, stream qualificatio
 // which streamComponents adds for a component that takes an output from the
 // release, so a URL a person supplies or a CDN layout assumes does not change a
 // component's origin. A release reference carries the digest the pull checks.
-func component(v qualification.ComponentVersion) validationplan.Component {
+//
+// It fails on a location that is neither an https URL nor a registry reference,
+// so a download URL never lands in the reference field, and on a component whose
+// version and location come from different kinds of source, because one origin
+// cannot say who vouches for each.
+func component(v qualification.ComponentVersion) (validationplan.Component, error) {
 	c := validationplan.Component{Version: v.Version, Origin: validationplan.OriginResolved}
 	switch {
 	case strings.HasPrefix(v.URL, "https://"):
 		c.URL = v.URL
+	case strings.Contains(v.URL, "://"):
+		return validationplan.Component{}, fmt.Errorf("its location is not an https URL or a registry reference")
 	case v.URL != "":
 		c.Reference = v.URL
 	}
+	versionFromRelease := v.VersionStrategy == StrategyVersion || v.VersionStrategy == StrategySourceRef
+	locationFromRelease := v.LocationStrategy == StrategyLocation
+	if v.VersionStrategy != "" && v.LocationStrategy != "" && versionFromRelease != locationFromRelease {
+		return validationplan.Component{}, fmt.Errorf("its version comes from %s and its location from %s, which are not the same kind of source", v.VersionStrategy, v.LocationStrategy)
+	}
 	switch {
-	case v.VersionStrategy == StrategyVersion || v.VersionStrategy == StrategySourceRef || v.LocationStrategy == StrategyLocation:
+	case versionFromRelease || locationFromRelease:
 		c.Origin = validationplan.OriginRelease
 	case v.VersionStrategy == StrategyDeclared:
 		c.Origin = validationplan.OriginDeclared
 	}
-	return c
+	return c, nil
 }
 
 var _ validationplan.Planner = Planner{}

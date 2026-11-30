@@ -4,8 +4,9 @@
 # What NVKE's end-to-end suite is given when an NVKR release is validated. The
 # subject is nvkr, and its version is the digest of the release.
 #
-# components are the parts supplied by the release. Each takes the digest of
-# the release output the registry names for it.
+# components are the parts supplied by the release. Each takes the tag of the
+# source that built the release output the registry names for it, and that
+# output's digest-pinned reference as its location.
 #
 # dependencies are the other values a run needs. The node images and the
 # command-line binaries come from the release, one per architecture. The

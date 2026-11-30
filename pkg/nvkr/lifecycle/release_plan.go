@@ -6,7 +6,6 @@ package lifecycle
 import (
 	"context"
 	"regexp"
-	"runtime"
 	"slices"
 	"sort"
 
@@ -15,7 +14,6 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/qualificationorigin"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sign"
 )
 
 // ReleasePlanSchemaVersion is the schema of ReleasePlanDescription.
@@ -47,6 +45,10 @@ type ReleasePlanDescription struct {
 	PlanDigest    string                          `json:"planDigest"`
 	Origin        qualificationorigin.Description `json:"origin"`
 	Sources       []PlanSource                    `json:"sources"`
+
+	// OutputSources lists, for each output, the sources its own build resolved.
+	// An output the Plan built no component from a source for is absent.
+	OutputSources map[string][]PlanSource `json:"outputSources,omitempty"`
 }
 
 // PublishedOutput is one output the release's signed metadata lists, which is
@@ -106,35 +108,7 @@ type openHandoffFunc func(context.Context, qualificationorigin.RunLocator) (qual
 // The handoff is a CI artifact and expires. A release whose handoff is gone
 // cannot be read this way.
 func ReadReleaseBuild(ctx context.Context, reference, policyPath string, options QualificationRuntimeOptions) (ReleaseBuild, error) {
-	if err := admitQualificationRun(ctx); err != nil {
-		return ReleaseBuild{}, err
-	}
-	if err := admitQualificationReference(reference); err != nil {
-		return ReleaseBuild{}, err
-	}
-	if err := admitQualificationReferenceTransport(reference, options); err != nil {
-		return ReleaseBuild{}, err
-	}
-	policy, err := LoadQualificationPolicy(ctx, policyPath)
-	if err != nil {
-		return ReleaseBuild{}, err
-	}
-	binary := policy.Cosign.Path
-	if binary == "" {
-		binary = sign.DefaultBinary
-	}
-	digest, err := policy.Cosign.ExecutableDigest("linux/" + runtime.GOARCH)
-	if err != nil {
-		return ReleaseBuild{}, err
-	}
-	pinned, err := sign.NewPinnedCosignSigner(binary, digest)
-	if err != nil {
-		return ReleaseBuild{}, err
-	}
-	if err := pinned.Preflight(ctx); err != nil {
-		return ReleaseBuild{}, err
-	}
-	consumer, err := newQualificationConsumer(reference, policy, options)
+	policy, consumer, err := prepareQualificationReference(ctx, reference, policyPath, options)
 	if err != nil {
 		return ReleaseBuild{}, err
 	}
@@ -216,11 +190,15 @@ func readReleaseBuildWithPolicy(ctx context.Context, reference string, policy Qu
 	if err != nil {
 		return ReleaseBuild{}, err
 	}
+	bySource, err := outputSources(plan)
+	if err != nil {
+		return ReleaseBuild{}, err
+	}
 	if err := authenticityContext(ctx); err != nil {
 		return ReleaseBuild{}, err
 	}
 	return ReleaseBuild{
-		Plan:    ReleasePlanDescription{SchemaVersion: ReleasePlanSchemaVersion, Release: reference, PlanDigest: claims.PlanDigest, Origin: origin, Sources: sources},
+		Plan:    ReleasePlanDescription{SchemaVersion: ReleasePlanSchemaVersion, Release: reference, PlanDigest: claims.PlanDigest, Origin: origin, Sources: sources, OutputSources: bySource},
 		Outputs: claims.Outputs,
 	}, nil
 }
@@ -264,10 +242,65 @@ func decodeReleasePlan(raw []byte, reference string, origin qualificationorigin.
 // resolved components. A component built from source records the repository,
 // tag, commit and tree hash its pin resolved, and the Plan carries them.
 func planSources(plan *factory.Plan) ([]PlanSource, error) {
+	sources, err := sourcesOfBuilds(plan.Builds)
+	if err != nil {
+		return nil, err
+	}
+	if len(sources) == 0 {
+		return nil, e.New(e.CodeProvenanceMissing, "the release Plan built no component from a pinned source")
+	}
+	return sources, nil
+}
+
+// outputSources lists, for each output, the sources its own build resolved. The
+// same component can resolve to another source in a sibling output's build, such
+// as a variant that overlays a different pin, so a caller that wants the source
+// of an output's component has to read it from that output's build and not from
+// the union.
+func outputSources(plan *factory.Plan) (map[string][]PlanSource, error) {
+	byDigest := make(map[string]factory.BuildPlan, len(plan.Builds))
+	for _, build := range plan.Builds {
+		byDigest[build.BuildDigest] = build
+	}
+	out := make(map[string][]PlanSource, len(plan.LifecycleOutputs))
+	for _, output := range plan.LifecycleOutputs {
+		// An ordinary output has one build, named by its build digest. An image
+		// index is an aggregate whose own digest names no build, so its builds
+		// are its children's, one for each platform.
+		digests := []string{output.BuildDigest}
+		if output.ImageIndex != nil {
+			for _, child := range output.ImageIndex.Children {
+				digests = append(digests, child.BuildDigest)
+			}
+		}
+		var builds []factory.BuildPlan
+		for _, digest := range digests {
+			if build, ok := byDigest[digest]; ok {
+				builds = append(builds, build)
+			}
+		}
+		if len(builds) == 0 {
+			continue
+		}
+		sources, err := sourcesOfBuilds(builds)
+		if err != nil {
+			return nil, err
+		}
+		if len(sources) > 0 {
+			out[output.Name] = sources
+		}
+	}
+	return out, nil
+}
+
+// sourcesOfBuilds groups the components the builds resolved from source by the
+// repository, tag, commit and tree hash each resolved to. It fails on two tree
+// hashes for one repository and commit.
+func sourcesOfBuilds(builds []factory.BuildPlan) ([]PlanSource, error) {
 	type key struct{ repo, tag, commit, tree string }
 	found := map[key]*PlanSource{}
 	treeFor := map[[2]string]string{}
-	for _, build := range plan.Builds {
+	for _, build := range builds {
 		for _, named := range build.ResolvedComponents {
 			c := named.Component
 			if !c.FromSource || c.Repo == "" || c.Commit == "" {
@@ -287,9 +320,6 @@ func planSources(plan *factory.Plan) ([]PlanSource, error) {
 				entry.Components = append(entry.Components, named.Name)
 			}
 		}
-	}
-	if len(found) == 0 {
-		return nil, e.New(e.CodeProvenanceMissing, "the release Plan built no component from a pinned source")
 	}
 	sources := make([]PlanSource, 0, len(found))
 	for _, entry := range found {
