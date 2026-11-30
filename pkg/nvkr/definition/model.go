@@ -339,10 +339,10 @@ func (environment Environment) Validate() error {
 	if err := environment.validateObjectStores(); err != nil {
 		return err
 	}
-	if err := environment.validateTekton(); err != nil {
+	if err := environment.validateLocalPublication(); err != nil {
 		return err
 	}
-	if err := environment.validateLocalPublication(); err != nil {
+	if err := environment.validateTekton(); err != nil {
 		return err
 	}
 	if err := environment.ToolchainAccess.Validate(); err != nil {

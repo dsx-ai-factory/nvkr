@@ -89,9 +89,11 @@ func TestLocalPublicationEnvironmentAdmission(t *testing.T) {
 		{"unsigned", func(x *Environment) { x.Signing = nil }, e.CodeEngineCapability},
 		{"dry run", func(x *Environment) { x.Signing.Mode = "dry-run" }, e.CodeEngineCapability},
 		{"unpublished", func(x *Environment) { x.Publication, x.Signing = nil, nil }, e.CodeEngineCapability},
-		{"authored signer token", func(x *Environment) { x.Runtime.Variables = map[string]string{"SIGSTORE_ID_TOKEN": "synthetic"} }, e.CodeTrustPolicyMissing},
-		{"authored cosign password", func(x *Environment) { x.Runtime.Variables = map[string]string{"cosign_password": "synthetic"} }, e.CodeTrustPolicyMissing},
-		{"authored object credential", func(x *Environment) { x.Runtime.Variables = map[string]string{"AWS_SESSION_TOKEN": "synthetic"} }, e.CodeTrustPolicyMissing},
+		{"authored signer token", func(x *Environment) { x.Runtime.Variables = map[string]string{"SIGSTORE_ID_TOKEN": "synthetic"} }, e.CodeEngineCapability},
+		{"authored registry password", func(x *Environment) { x.Runtime.Variables = map[string]string{"REGISTRY_PASSWORD": "synthetic"} }, e.CodeEngineCapability},
+		{"authored GitHub token", func(x *Environment) { x.Runtime.Variables = map[string]string{"GITHUB_TOKEN": "synthetic"} }, e.CodeEngineCapability},
+		{"authored trust override", func(x *Environment) { x.Runtime.Variables = map[string]string{"SSL_CERT_FILE": "/tmp/ca.pem"} }, e.CodeEngineCapability},
+		{"authored setup", func(x *Environment) { x.Runtime.Setup = []string{"export COSIGN_PASSWORD=synthetic"} }, e.CodeEngineCapability},
 		{"private key", func(x *Environment) {
 			x.LocalPublication.PublicKey = "-----BEGIN PRIVATE KEY-----\nSYNTHETIC\n-----END PRIVATE KEY-----\n"
 		}, e.CodeTrustPolicyMissing},
@@ -125,6 +127,10 @@ func TestLocalPublicationEnvironmentAdmission(t *testing.T) {
 			err := environment.Validate()
 			if tc.code != "" {
 				requireCode(t, err, tc.code)
+				// Other validators share the capability code; the profile must own the refusal.
+				if tc.code == e.CodeEngineCapability && !strings.Contains(err.Error(), "localPublication") {
+					t.Fatalf("refusal did not come from the profile: %v", err)
+				}
 			} else if err != nil {
 				t.Fatal(err)
 			}

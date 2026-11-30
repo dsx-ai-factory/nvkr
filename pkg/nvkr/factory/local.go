@@ -721,6 +721,9 @@ func admitLocalPlanBase(ctx context.Context, plan *Plan) error {
 		return err
 	}
 	if plan.Environment.Publication != nil && len(plan.Environment.Publication.ObjectStores) != 0 {
+		if plan.Environment.LocalPublication != nil {
+			return e.New(e.CodeEngineCapability, "local publication profile object-store publication is not implemented")
+		}
 		return e.New(e.CodeEngineCapability, "required object-store publication uses GitHub execution")
 	}
 	if PerOutputPublication(plan) {

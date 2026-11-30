@@ -174,7 +174,7 @@ type VerificationPolicy struct {
 func (policy VerificationPolicy) Validate() error {
 	if policy.PublicKey != "" || policy.KeyIdentity != "" {
 		if (policy.Lane != LanePipeline && policy.Lane != LaneLocalExecution) || policy.KeyIdentity == "" || policy.IdentityRegexp != "^"+regexp.QuoteMeta(policy.KeyIdentity)+"$" {
-			return e.New(e.CodeTrustPolicyMissing, "explicit-key verification requires a pipeline-attested exact key identity")
+			return e.New(e.CodeTrustPolicyMissing, "explicit-key verification requires an exact key identity in the pipeline-attested or local execution lane")
 		}
 		if _, err := signkey.NormalizePublicKey([]byte(policy.PublicKey)); err != nil {
 			return err

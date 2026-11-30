@@ -282,7 +282,7 @@ success. A normal generated publish operation follows the original aggregate ver
 provider-job finalizer requires its success alongside every original operation. Missing or failed publication
 fails the Run. The publisher reauthenticates the exact whole-Plan input receipt and every original output
 before copying. It admits original signing, hosted execution on Linux or the local publication profile, destination
-and budgets before writes.
+and budgets before writes. Local-profile object-store publication is deferred and refused before work.
 Development Environments reject object-store destinations before catalog or generation work.
 OCI remains required as the source; this does not satisfy a selected unavailable APT publication transport.
 Old inputs retain their original canonical bytes and logical Build identities. No new Definition, Run,
@@ -1378,13 +1378,19 @@ separate external evidence.
 The local profile of ADR-18 §8 drives the same publication, referrer, signing, pull-back verification and
 object-store operations as hosted execution, against a loopback OCI registry and loopback S3-compatible
 store. Plain HTTP and anonymous access are admitted for the loopback registry only. Object-store
-destinations use HTTPS with an Environment-declared certificate authority and explicit temporary
+destinations will use HTTPS with an explicitly declared certificate authority and explicit temporary
 credentials supplied at run time; no workload-identity exchange occurs and no role reference is resolved.
+The Environment schema does not yet admit that certificate authority, and destinations still carry the
+hosted role reference.
 
 Local publications are disposable. They establish interoperability of the publication code with the
 selected local services. They are not provider acceptance, production-registry acceptance, a development
 publication or a release. A consumer policy pinned to a hosted identity rejects them. Their lane is
-`unqualified-local-execution`; reconciliation records which profile operations are implemented.
+`unqualified-local-execution`.
+
+Status: Environment admission of loopback destinations is implemented. Local publication, signing,
+pull-back verification and object-store operation under the profile are deferred and refused before work;
+[reconciliation](reconciliation/adr-20.md) records status.
 
 ### 7. Operator release registration — deferred
 

@@ -1975,7 +1975,7 @@ require every committed producer's OIDC jobs to remain in the entry workflow nam
 
 #### Local publication profile
 
-`Environment.localPublication` admits real publication, signing and verification from a local Run. It
+`Environment.localPublication` selects real publication, signing and verification from a local Run. It
 requires local execution on Linux, a literal-loopback registry with anonymous access and, when configured,
 literal-loopback object stores. A host name such as `localhost` is not a literal loopback address. It rejects
 every GitHub, GitLab and Tekton field, source credentials and generation for any engine. Unsupported
@@ -1986,8 +1986,8 @@ public-good keyless signing. Signing identity and issuer are fixed by that selec
 hosted workflow: the ephemeral key uses the fixed local key identity, the private Sigstore uses the harness
 ServiceAccount identity and in-cluster issuer, and public-good keyless signing names one exact developer email
 under a public-good sign-in issuer. Private keys, identity tokens and object-store credentials are runtime
-inputs and never enter the Environment or Plan; authored runtime variables cannot carry signer or object-store
-credentials. The ephemeral key's public half and the private Sigstore trusted root digest are bound in the
+inputs and never enter the Environment or Plan; the profile rejects authored runtime setup and runtime
+variables. The ephemeral key's public half and the private Sigstore trusted root digest are bound in the
 Environment.
 
 The production predicate always names the local builder and records the signer selection. The profile
@@ -1996,6 +1996,12 @@ never reads a provider run identity from the process environment. The Run remain
 qualification handoff and cannot issue a release manifest. Consumer verification in this lane is limited to
 artifact-publication and selected-boot scopes and never admits release scope. An unattested nvkr build may
 sign only under this profile.
+
+Status: Environment admission, generation refusal for every engine and the `unqualified-local-execution` Plan
+tier are implemented. Local signing, the profile-bound builder and signer selection in provenance, consumer
+verification in this lane and object-store operation are deferred; until they land, a publishing local Run
+under the profile and every local-lane verification policy fail closed. [Reconciliation](reconciliation/adr-18.md)
+records status.
 
 #### Proposed: signer relocation requires an explicit identity migration
 

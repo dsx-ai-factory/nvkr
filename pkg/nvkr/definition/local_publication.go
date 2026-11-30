@@ -89,12 +89,10 @@ func (environment Environment) validateLocalPublication() error {
 			return e.New(e.CodeEngineCapability, "localPublication object store %q requires a literal loopback endpoint", destination.Name)
 		}
 	}
-	for key := range environment.Runtime.Variables {
-		for _, prefix := range []string{"COSIGN_", "SIGSTORE_", "TUF_", "AWS_"} {
-			if strings.HasPrefix(strings.ToUpper(key), prefix) {
-				return e.New(e.CodeTrustPolicyMissing, "localPublication signer and object-store credentials are runtime inputs, not runtime variable %q", key)
-			}
-		}
+	// Only generated engines read these fields, and none admits the profile; refusing them keeps
+	// keys and tokens out of the Environment and Plan.
+	if len(environment.Runtime.Setup) != 0 || len(environment.Runtime.Variables) != 0 {
+		return e.New(e.CodeEngineCapability, "localPublication does not admit runtime setup or variables; signer and object-store credentials are runtime inputs")
 	}
 	identity, issuers := "", []string(nil)
 	switch profile.Signer {

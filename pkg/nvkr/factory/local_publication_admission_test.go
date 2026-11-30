@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
@@ -20,7 +21,7 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
-func localPublicationPlan(t *testing.T) *Plan {
+func localPublicationPlan(t *testing.T, edits ...func(*authored.Environment)) *Plan {
 	t.Helper()
 	base := signedTestPlan(t, cosignSigningProfile(), Target{Kind: TargetOCI, Ref: "127.0.0.1:5000/nvkr-tools:latest", Anonymous: true, PlainHTTP: true})
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -36,6 +37,9 @@ func localPublicationPlan(t *testing.T) *Plan {
 	environment.Signing = &authored.Signing{Mode: SigningModeCosign, Identity: "^" + regexp.QuoteMeta(authored.LocalKeyIdentity) + "$", Issuer: authored.LocalKeyIssuer}
 	environment.LocalPublication = &authored.LocalPublication{Signer: authored.LocalSignerEphemeralKey,
 		PublicKey: string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))}
+	for _, edit := range edits {
+		edit(&environment)
+	}
 	stack, err := catalog.ApplyStack(base.CatalogSnapshot)
 	if err != nil {
 		t.Fatal(err)
@@ -109,5 +113,19 @@ func TestLocalPublicationRunAdmission(t *testing.T) {
 			}
 			assertFactoryErrorCode(t, err, tc.code)
 		})
+	}
+}
+
+func TestLocalPublicationObjectStoreRefusalNamesTheProfile(t *testing.T) {
+	plan := localPublicationPlan(t, func(environment *authored.Environment) {
+		environment.APIVersion = authored.EnvironmentObjectStoresAPIVersion
+		environment.Publication.ObjectStores = []authored.ObjectStoreDestination{{Name: "local", Provider: "s3", S3: &authored.S3ObjectStoreDestination{
+			Region: "us-east-1", Endpoint: "https://127.0.0.1:9000", Bucket: "synthetic", Prefix: "nvke", Addressing: "path",
+			ExpectedBucketOwner: "123456789012", RoleRef: "github:S3_PUBLISH_ROLE"}}}
+	})
+	err := AdmitLocalPlan(t.Context(), plan)
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	if !strings.Contains(err.Error(), "local publication profile") {
+		t.Fatalf("object-store refusal directs a profile Run to GitHub: %v", err)
 	}
 }
