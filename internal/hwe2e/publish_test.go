@@ -33,7 +33,7 @@ const (
 	publishVersion = "v0.24.0-beta.12"
 	publishBucket  = "example-assets"
 	publishRoot    = "pkgs"
-	publishPrefix  = "nvkr/os-image"
+	publishPrefix  = "nvkr/node-images"
 	publishDomain  = "cdn.example.test"
 	publishSlot    = "os-image-amd64"
 	publishRun     = "https://github.com/example/nvkr/actions/runs/123456/attempts/1"
@@ -389,7 +389,7 @@ func TestPublishRefusesRequestsItCannotPublishBeforeRunningAnything(t *testing.T
 		{"a prefix that borrows the name", overrides{"--prefix": "nvkrx/os-image"}, 13, "nvkr/"},
 		{"a prefix that climbs out", overrides{"--prefix": "nvkr/../os-image"}, 13, "nvkr/"},
 		{"a prefix with an empty segment", overrides{"--prefix": "nvkr//os-image"}, 13, "nvkr/"},
-		{"an absolute prefix", overrides{"--prefix": "/nvkr/os-image"}, 13, "nvkr/"},
+		{"an absolute prefix", overrides{"--prefix": "/nvkr/node-images"}, 13, "nvkr/"},
 		{"a root that is not s3", overrides{"--s3-uri": "https://example-assets/pkgs"}, 17, "s3://"},
 		{"a root with a trailing slash", overrides{"--s3-uri": "s3://" + publishBucket + "/" + publishRoot + "/"}, 17, "trailing slash"},
 		{"a domain with a scheme", overrides{"--cdn-domain": "https://cdn.example.test"}, 17, "host name"},

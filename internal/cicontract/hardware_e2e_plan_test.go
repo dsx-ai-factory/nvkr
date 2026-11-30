@@ -563,7 +563,7 @@ func TestHardwareE2EPlanIntakeRefusesNodeImageManifests(t *testing.T) {
 			hardwareE2ESlots(m)["os-image-amd64"].(map[string]any)["sha256"] = hardwareE2EDigest("1")
 		}, 49, "NVKR-E-UNPINNED-INPUT"},
 		{"node image that names a url other than the plan's", func(m map[string]any) {
-			hardwareE2ESlots(m)["os-image-amd64"].(map[string]any)["url"] = "https://cdn.example.test/nvkr/os-image/amd64/node.qcow2"
+			hardwareE2ESlots(m)["os-image-amd64"].(map[string]any)["url"] = "https://cdn.example.test/nvkr/node-images/amd64/node.qcow2"
 		}, 49, "NVKR-E-UNPINNED-INPUT"},
 		{"node image entry with a field the lane does not know", func(m map[string]any) {
 			hardwareE2ESlots(m)["os-image-amd64"].(map[string]any)["trusted"] = true

@@ -213,7 +213,7 @@ func TestNodeImageWorkflowDryRunJobNeverHoldsTheStoreOrItsRole(t *testing.T) {
 		"S3_URI":       "s3://nvkr-dry-run-placeholder",
 		"REGION":       "us-west-2",
 		"CDN_DOMAIN":   "dry-run.invalid",
-		"PREFIX":       "nvkr/os-image",
+		"PREFIX":       "nvkr/node-images",
 	}
 	if !reflect.DeepEqual(pull.Env, wantEnv) {
 		t.Fatalf("the dry run reads %v, want %v", pull.Env, wantEnv)
@@ -429,7 +429,7 @@ func TestNodeImageWorkflowPublishesOnlyThroughTheScript(t *testing.T) {
 		"S3_URI":       "${{ vars.S3_PUBLISH_S3_URI }}",
 		"REGION":       "${{ vars.S3_PUBLISH_AWS_REGION }}",
 		"CDN_DOMAIN":   "${{ vars.S3_PUBLISH_CLOUDFRONT_DOMAIN }}",
-		"PREFIX":       "nvkr/os-image",
+		"PREFIX":       "nvkr/node-images",
 		"RUN_URL":      "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}",
 	}
 	if !reflect.DeepEqual(publish.Env, wantEnv) {
