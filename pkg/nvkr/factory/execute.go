@@ -43,33 +43,45 @@ func LoadPlanContext(ctx context.Context, path string) (*Plan, error) {
 // loadPlanDocument retains the admitted packed Plan's blob integrity separately
 // from producer Build identity, reconstructing tree storage before hashing.
 func loadPlanDocument(ctx context.Context, path string) (*Plan, string, error) {
+	plan, blob, _, err := loadPlanDocumentIdentity(ctx, path, false)
+	return plan, blob, err
+}
+
+func loadPlanDocumentIdentity(ctx context.Context, path string, typed bool) (*Plan, string, string, error) {
 	if ctx == nil {
-		return nil, "", e.New(e.CodeUsage, "factory plan load requires a context")
+		return nil, "", "", e.New(e.CodeUsage, "factory plan load requires a context")
 	}
 	held, err := heldfile.OpenContext(ctx, path, heldfile.Options{Label: "run-plan", MaxBytes: maxGeneratedFileBytes})
 	if err != nil {
-		return nil, "", classifyContext(ctx, e.Wrap(e.CodePipelineDrift, err, "opening factory plan"))
+		return nil, "", "", classifyContext(ctx, e.Wrap(e.CodePipelineDrift, err, "opening factory plan"))
 	}
 	defer func() { _ = held.Close() }()
 	raw, err := held.ReadAllContext(ctx, maxGeneratedFileBytes)
 	if err != nil {
-		return nil, "", classifyContext(ctx, e.Wrap(e.CodePipelineDrift, err, "reading factory plan"))
+		return nil, "", "", classifyContext(ctx, e.Wrap(e.CodePipelineDrift, err, "reading factory plan"))
 	}
 	var fields planFields
 	if err := json.Unmarshal(raw, &fields); err == nil && fields["storage"] != nil {
-		return loadPlanTree(ctx, path, raw)
+		return loadPlanTreeIdentity(ctx, path, raw)
 	}
 	if int64(len(raw)) > MaxPlanBytes {
-		return nil, "", e.New(e.CodePipelineDrift, "packed Plan exceeds its size bound")
+		return nil, "", "", e.New(e.CodePipelineDrift, "packed Plan exceeds its size bound")
 	}
 	var plan Plan
 	if err := canonical.UnmarshalExact(raw, &plan); err != nil {
-		return nil, "", e.Wrap(e.CodePipelineDrift, err, "decoding factory plan")
+		return nil, "", "", e.Wrap(e.CodePipelineDrift, err, "decoding factory plan")
 	}
 	if err := plan.Validate(); err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
-	return &plan, held.Digest(), nil
+	var digest string
+	if typed {
+		digest, err = plan.admittedDigest()
+		if err != nil {
+			return nil, "", "", err
+		}
+	}
+	return &plan, held.Digest(), digest, nil
 }
 
 // ExecuteNode validates and executes one operation from the complete Plan in

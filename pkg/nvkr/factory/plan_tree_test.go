@@ -474,6 +474,7 @@ func TestPlanTreeLoadAdmitsOwnInventory(t *testing.T) {
 				}
 			}
 			loaded, digest, err := loadPlanDocument(t.Context(), filepath.Join(root, bundle.PlanPath))
+			monitor, progressErr := LoadProgress(t.Context(), filepath.Join(root, bundle.PlanPath))
 			if mutation == "none" || mutation == "extra" || mutation == "extra directory" {
 				if mutation != "none" {
 					assertFactoryErrorCode(t, CheckGeneratedBundle(t.Context(), root, bundle), e.CodePipelineDrift)
@@ -484,8 +485,15 @@ func TestPlanTreeLoadAdmitsOwnInventory(t *testing.T) {
 				if digest != pipeline.FileDigest(mustCanonical(t, plan)) || !bytes.Equal(mustCanonical(t, loaded), mustCanonical(t, plan)) {
 					t.Fatal("Plan or diagnostic digest changed")
 				}
+				if progressErr != nil || monitor == nil || monitor.Snapshot().PlanDigest != bundle.PlanDigest {
+					t.Fatalf("progress identity: %v", progressErr)
+				}
 			} else {
 				assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+				assertFactoryErrorCode(t, progressErr, e.CodePipelineDrift)
+				if monitor != nil {
+					t.Fatal("rejected tree yielded a monitor")
+				}
 				if mutation == "unlisted root" && !strings.Contains(err.Error(), "manifest does not list the root") {
 					t.Fatal("missing root diagnostic", err)
 				}
