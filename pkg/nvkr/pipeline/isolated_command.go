@@ -24,11 +24,12 @@ import (
 const (
 	IsolatedSourcePath = "/src"
 	IsolatedCachePath  = "/cache"
+	IsolatedInputsPath = "/inputs"
 	isolatedTempPath   = "/tmp"
 )
 
-// IsolatedMount mounts one host file or directory read-only at an absolute
-// container path outside /src, /cache and /tmp.
+// IsolatedMount mounts one host file or directory read-only at a container
+// path beneath /inputs.
 type IsolatedMount struct {
 	Source, Target string
 }
@@ -36,9 +37,10 @@ type IsolatedMount struct {
 // IsolatedCommand runs one argument vector in a pinned image under fixed
 // isolation: the invoking non-root user's UID and GID, a read-only root filesystem, all
 // capabilities dropped, no new privileges and a private /tmp. Source is mounted
-// read-only at /src and Cache writable at /cache; Inputs are read-only. Offline
-// removes all network access. Callers choose the command, environment, inputs and
-// network for each phase; they cannot add mounts, devices or privileges.
+// read-only at /src and Cache writable at /cache; Inputs are read-only beneath
+// /inputs. Offline removes all network access. Callers choose the command,
+// environment, inputs and network for each phase; they cannot add other mounts,
+// devices or privileges.
 type IsolatedCommand struct {
 	Image, Platform string
 	Source, Cache   string
@@ -110,13 +112,8 @@ func (c IsolatedCommand) valid() bool {
 	targets := map[string]bool{}
 	for _, input := range c.Inputs {
 		target := input.Target
-		if !filepath.IsAbs(input.Source) || !path.IsAbs(target) || path.Clean(target) != target || target == "/" || targets[target] {
+		if !filepath.IsAbs(input.Source) || path.Clean(target) != target || !strings.HasPrefix(target, IsolatedInputsPath+"/") || targets[target] {
 			return false
-		}
-		for _, reserved := range []string{IsolatedSourcePath, IsolatedCachePath, isolatedTempPath} {
-			if target == reserved || strings.HasPrefix(target, reserved+"/") {
-				return false
-			}
 		}
 		targets[target] = true
 	}
@@ -204,7 +201,9 @@ func runBoundedContainer(ctx context.Context, name string, timeout time.Duration
 	if removal == nil {
 		return err
 	}
-	removal = fmt.Errorf("%w: %w", ErrContainerNotRemoved, removal)
+	// Keep the cleanup cause as text only: an exit status of `docker rm` or
+	// `docker ps` must never be read as the run's own exit status.
+	removal = fmt.Errorf("%w: %s", ErrContainerNotRemoved, removal.Error())
 	if err == nil {
 		return e.Wrap(e.CodeBuildFailed, removal, "removing container %s", name)
 	}

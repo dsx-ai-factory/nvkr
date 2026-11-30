@@ -191,6 +191,9 @@ func TestRegistrationFieldValidation(t *testing.T) {
 		{"command-reference-role", "  - --no-print-directory\n", "  - ${inputs.typo.path}\n"},
 		{"command-reference-unclosed", "  - --no-print-directory\n", "  - ${inputs.executable.path\n"},
 		{"acquisition-reference-scope", "command: [go, mod, download]", "command: [go, mod, '${env.HOME}']"},
+		// Acquisition runs without inputs, so an input path does not exist for it.
+		{"acquisition-input-path", "command: [go, mod, download]", "command: [go, mod, 'x=${inputs.executable.version}/${inputs.executable.path}']"},
+		{"acquisition-input-path-executable", "command: [go, mod, download]", "command: ['${inputs.executable.path}']"},
 		{"platforms-missing", "  platforms: [linux/amd64, linux/arm64]\n", ""},
 		{"platforms-empty", "platforms: [linux/amd64, linux/arm64]", "platforms: []"},
 		{"platform-form", "platforms: [linux/amd64, linux/arm64]", "platforms: [linux]"},

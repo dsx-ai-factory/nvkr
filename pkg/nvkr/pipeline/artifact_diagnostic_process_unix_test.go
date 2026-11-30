@@ -79,7 +79,7 @@ func TestArtifactDiagnosticProcessCleanup(t *testing.T) {
 			if test.code == e.CodeTimeout {
 				timeout = 500 * time.Millisecond
 			}
-			err := RunArtifactDiagnostic(ctx, ArtifactDiagnostic{Workspace: workspace, Image: "fixture", Version: "v1", Platform: "linux/amd64", Suite: "contract", Timeout: timeout}, io.Discard, io.Discard)
+			err := RunArtifactDiagnostic(ctx, ArtifactDiagnostic{Workspace: workspace, Artifact: "/staged/nvkectl", Image: "fixture", Version: "v1", Platform: "linux/amd64", Suite: "contract", Timeout: timeout}, io.Discard, io.Discard)
 			finished := time.Now()
 			parentErrAtReturn := ctx.Err()
 			stopWatch()

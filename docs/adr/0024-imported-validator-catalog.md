@@ -1,6 +1,6 @@
 # ADR-24 — Imported validator catalog and artifact bindings
 
-- **Decision status:** Accepted (2026-11-14; revised 2026-11-20)
+- **Decision status:** Accepted (2026-11-14; revised 2026-11-30)
 - **Implementation maturity:** `main` implements the earlier provisional slice (indexed catalog, typed
   `nvke-cli/v1` dispatch, `validators run --profile`). This model replaces it in stages (§9); see
   `reconciliation/README.md`.
@@ -174,9 +174,13 @@ Four records carry an invocation from input to result:
 | ValidationResult | Build outcome, environment, per-suite execution state, verdict, inputs, test origin, image, reports, timing and cleanup |
 
 The ValidationResult (`nvkr.dev/validation-result/v1`) is created before any build and updated as execution
-progresses. Each suite reports passed, failed or execution error. Exit zero alone is not a pass: the existing
-CLI result checks reject missing, empty, skipped or incomplete results, and the result records which versioned
-interpreter decided. Those checks cannot prove exhaustive coverage, so results say completeness is unknown.
+progresses. Each suite reports passed, failed or execution error. A registration may declare a versioned result
+interpreter that decides the verdict from the suite's output; the existing CLI result checks, which reject
+missing, empty, skipped or incomplete results, are the first such interpreter, and the result records which
+interpreter decided. Until a registration declares one, the verdict is the process outcome: exit zero is passed,
+any other exit status failed, and a launch error, timeout, cancellation or failed setup is an execution error.
+That interim rule cannot detect a suite that skips its tests and exits zero, and the result records that no
+interpreter decided. Neither proves exhaustive coverage, so results say completeness is unknown.
 
 The lane is **none (descriptive)**. A pass is a diagnostic result: it issues no ConformanceReceipt, satisfies
 no ADR-13 evidence and cannot authorize signing or promotion (ADR-16).

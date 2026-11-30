@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
@@ -142,8 +143,9 @@ func admitSuite(r Registration, environment testEnvironment) error {
 		if input.Format != lifecycle.OutputExecutable || input.Component != factory.ArtifactTestComponent {
 			return e.New(e.CodeEngineCapability, "input role %q requires an unsupported format or component", role)
 		}
-		if !segment.MatchString(input.Output) {
-			return e.New(e.CodeEngineCapability, "input role %q output %q cannot be staged as one file name", role, input.Output)
+		// Definition output names are single file names, staged as /inputs/<role>/<output>.
+		if !definition.ValidName(input.Output) {
+			return e.New(e.CodeEngineCapability, "input role %q output %q is not a Definition output name", role, input.Output)
 		}
 	}
 	return nil

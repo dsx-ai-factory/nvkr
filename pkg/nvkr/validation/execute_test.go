@@ -406,15 +406,19 @@ func TestExecuteRunReleasedDuringSuiteIsNotAPass(t *testing.T) {
 func TestExecuteReportsUnremovedContainer(t *testing.T) {
 	unremoved := fmt.Errorf("%w: daemon unreachable", pipeline.ErrContainerNotRemoved)
 	timedOut := e.Wrap(e.CodeTimeout, context.DeadlineExceeded, "container execution canceled")
+	launchFailed := e.Wrap(e.CodeBuildFailed, exec.ErrNotFound, "running isolated command")
 	for _, tc := range []struct {
-		name     string
-		results  func(*testing.T) []error
-		status   SuiteStatus
-		code     e.Code
-		commands int
+		name        string
+		results     func(*testing.T) []error
+		status      SuiteStatus
+		termination Termination
+		code        e.Code
+		commands    int
 	}{
-		{"suite-failed", func(t *testing.T) []error { return []error{nil, errors.Join(exitStatus(t, 2), unremoved)} }, StatusFailed, e.CodeBuildFailed, 2},
-		{"acquisition-timeout", func(*testing.T) []error { return []error{errors.Join(timedOut, unremoved)} }, StatusExecutionError, e.CodeTimeout, 1},
+		{"suite-failed", func(t *testing.T) []error { return []error{nil, errors.Join(exitStatus(t, 2), unremoved)} }, StatusFailed, TerminationExited, e.CodeBuildFailed, 2},
+		{"suite-timeout", func(*testing.T) []error { return []error{nil, errors.Join(timedOut, unremoved)} }, StatusExecutionError, TerminationTimeout, e.CodeTimeout, 2},
+		{"suite-launch-error", func(*testing.T) []error { return []error{nil, errors.Join(launchFailed, unremoved)} }, StatusExecutionError, TerminationLaunchError, e.CodeBuildFailed, 2},
+		{"acquisition-timeout", func(*testing.T) []error { return []error{errors.Join(timedOut, unremoved)} }, StatusExecutionError, "", e.CodeTimeout, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			bound, _ := boundFixture(t, preparedFixture(t))
@@ -422,7 +426,7 @@ func TestExecuteReportsUnremovedContainer(t *testing.T) {
 			result, err := bound.execute(t.Context(), "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: root}, fake.executor())
 			// The run's own outcome stays primary; the container is a cleanup failure.
 			catalogCode(t, err, tc.code)
-			if result.Status != tc.status || result.Cleanup != CleanupFailed || len(fake.commands) != tc.commands {
+			if result.Status != tc.status || result.Termination != tc.termination || result.Cleanup != CleanupFailed || len(fake.commands) != tc.commands {
 				t.Fatalf("unremoved container not recorded as a cleanup failure: %+v", result)
 			}
 			requireEmptyRoot(t, root)
@@ -440,8 +444,9 @@ func TestExecuteRunReleasedWithCleanupFailureIsNotAPass(t *testing.T) {
 	locked := ""
 	fake.during = func(command pipeline.IsolatedCommand) {
 		if command.Offline {
-			locked = command.Cache
-			_ = os.WriteFile(filepath.Join(locked, "entry"), nil, 0o600)
+			// The workspace root, not the workspace, is read-only: the suite
+			// cannot cause this, so its workspace cannot be removed from it.
+			locked = filepath.Dir(filepath.Dir(command.Cache))
 			_ = os.Chmod(locked, 0o500)
 		}
 	}
@@ -451,6 +456,33 @@ func TestExecuteRunReleasedWithCleanupFailureIsNotAPass(t *testing.T) {
 	if result.Status != StatusExecutionError || result.Cleanup != CleanupFailed || !strings.Contains(result.Reason, "not held") {
 		t.Fatalf("a pass survived a released Run because cleanup also failed: %+v", result)
 	}
+}
+
+// A suite runs as this user and may leave read-only directories in its cache,
+// as `go mod download` does without -modcacherw; cleanup still removes them.
+func TestExecuteRemovesReadOnlyDirectories(t *testing.T) {
+	bound, _ := boundFixture(t, preparedFixture(t))
+	fake, root := &fakeExecutor{t: t}, t.TempDir()
+	fake.during = func(command pipeline.IsolatedCommand) {
+		if !command.Offline {
+			return
+		}
+		module := filepath.Join(command.Cache, "go", "pkg", "mod", "example.com", "m@v1.0.0")
+		sealed := filepath.Join(command.Cache, "sealed")
+		if os.MkdirAll(module, 0o700) != nil || os.WriteFile(filepath.Join(module, "go.mod"), nil, 0o444) != nil ||
+			os.Mkdir(sealed, 0o700) != nil || os.WriteFile(filepath.Join(sealed, "entry"), nil, 0o600) != nil {
+			t.Fatal("cache fixture")
+		}
+		for _, directory := range []string{module, filepath.Dir(module), command.Cache} {
+			_ = os.Chmod(directory, 0o555)
+		}
+		_ = os.Chmod(sealed, 0)
+	}
+	result, err := bound.execute(t.Context(), "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: root}, fake.executor())
+	if err != nil || result.Status != StatusPassed || result.Cleanup != CleanupComplete {
+		t.Fatalf("read-only cache directories blocked cleanup: %+v %v", result, err)
+	}
+	requireEmptyRoot(t, root)
 }
 
 func TestExecuteReportsCleanupFailureSeparately(t *testing.T) {
@@ -467,8 +499,9 @@ func TestExecuteReportsCleanupFailureSeparately(t *testing.T) {
 			locked := ""
 			fake.during = func(command pipeline.IsolatedCommand) {
 				if command.Offline {
-					locked = command.Cache
-					_ = os.WriteFile(filepath.Join(locked, "entry"), nil, 0o600)
+					// The workspace root, not the workspace, is read-only: the suite
+					// cannot cause this, so its workspace cannot be removed from it.
+					locked = filepath.Dir(filepath.Dir(command.Cache))
 					_ = os.Chmod(locked, 0o500)
 				}
 			}

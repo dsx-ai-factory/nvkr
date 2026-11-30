@@ -57,7 +57,9 @@ Arguments of `command` and `acquisition.command`, like `environment` values, may
 for the staged input's path inside the test container and `version` for its expected version from
 the Run's build metadata. Each reference is replaced as plain text before the container starts;
 `command` is an argument vector with no shell evaluation, so a substituted value stays inside its
-argument. Any other `${` text, including a literal `${`, fails loading. The catalog directory
+argument. Any other `${` text, including a literal `${`, fails loading. `acquisition.command` may
+not reference `path`, because acquisition runs without inputs; an `environment` value that does names
+a path that exists only while `command` runs. The catalog directory
 may be given in any spelling (`./dir`, `dir/`); a symlinked catalog root is refused.
 
 No command executes registrations yet. The `pkg/nvkr/validation` package resolves selections
@@ -76,8 +78,8 @@ refuses, the attempt is kept, the error names its directory, and it can be bound
 The package then executes one bound suite at a time, holding the Run open for the whole suite:
 
 1. Stream each input's executable from the held Run into a private workspace as a read-only
-   file, and require its bytes to be the bound build subject. Each input's output name must be
-   one lowercase file name of letters, digits and hyphens; admission refuses any other before
+   file, and require its bytes to be the bound build subject. Each input's output must be a
+   Definition output name, which is always one file name; admission refuses any other before
    work starts.
 2. Import the exact test origin (repository, commit and tree) with the existing local source
    policy, and require `workingDirectory` to exist in it.
@@ -98,15 +100,17 @@ private writable `/cache` shared by both commands, and a private `/tmp`; it adds
 variables of its own. A registration therefore points tool state, such as Go's caches and `HOME`,
 at `/cache` or `/tmp`, as the shipped suites do.
 
-The verdict comes from the process outcome only. Exit status 0 is passed and any other exit status
-is failed. A command the container runtime could not launch (runtime status 125–127), a timeout,
+No registration declares a result interpreter yet, so under ADR-24's interim rule the verdict
+comes from the process outcome only. Exit status 0 is passed and any other exit status is failed. A command the container runtime could not launch (runtime status 125–127), a timeout,
 a cancellation, a setup failure or input bytes that changed during the run are an execution
 error. Raw output is passed through unchanged. Unlike the profile route below, the result checks
 for missing, empty, skipped or incomplete Go test results are not applied, so a suite that
 exits 0 having skipped its tests passes. A pass also becomes an execution error if the Run is
 not held intact through the suite or the input recheck is canceled. Cleanup is recorded
 separately and never replaces a suite failure: it fails when the workspace cannot be removed or
-a failed, timed-out or canceled container cannot be confirmed removed.
+a failed, timed-out or canceled container cannot be confirmed removed. Directories a suite left
+read-only in its workspace, such as Go's module cache without `-modcacherw`, are made writable
+before removal unless a container may still be running.
 
 Execution is contract-tested with mocked source import and container runs. Manual runs of both
 `nvke/nvkectl` suites through it, against a real local Run on macOS ARM64 Docker, passed, and

@@ -148,6 +148,10 @@ func TestIsolatedCommandRefusesBeforeRuntime(t *testing.T) {
 		{"cache-target", t.Context(), func(c *IsolatedCommand) { c.Inputs[0].Target = "/cache" }, e.CodeUsage},
 		{"tmp-target", t.Context(), func(c *IsolatedCommand) { c.Inputs[0].Target = "/tmp/nvkectl" }, e.CodeUsage},
 		{"root-target", t.Context(), func(c *IsolatedCommand) { c.Inputs[0].Target = "/" }, e.CodeUsage},
+		{"system-target", t.Context(), func(c *IsolatedCommand) { c.Inputs[0].Target = "/etc/passwd" }, e.CodeUsage},
+		{"inputs-root-target", t.Context(), func(c *IsolatedCommand) { c.Inputs[0].Target = "/inputs" }, e.CodeUsage},
+		{"inputs-prefix-target", t.Context(), func(c *IsolatedCommand) { c.Inputs[0].Target = "/inputsx/nvkectl" }, e.CodeUsage},
+		{"escaping-target", t.Context(), func(c *IsolatedCommand) { c.Inputs[0].Target = "/inputs/../etc/passwd" }, e.CodeUsage},
 		{"duplicate-target", t.Context(), func(c *IsolatedCommand) { c.Inputs = append(c.Inputs, c.Inputs[0]) }, e.CodeUsage},
 		{"no-timeout", t.Context(), func(c *IsolatedCommand) { c.Timeout = 0 }, e.CodeUsage},
 	} {
@@ -223,19 +227,23 @@ func TestIsolatedCommandReportsUnremovedContainer(t *testing.T) {
 	}{
 		{"failed", func(RunOptions, ...string) error { return exit }, ""},
 		{"timeout", timedOut, e.CodeTimeout},
+		{"launch-error", func(RunOptions, ...string) error { return e.New(e.CodeBuildFailed, "runtime unavailable") }, e.CodeBuildFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			command := isolatedFixture(t)
 			if tc.code == e.CodeTimeout {
 				command.Timeout = time.Millisecond
 			}
+			// The cleanup client itself exits 1, as `docker rm` does when it fails.
+			cleanupExit := exec.Command("sh", "-c", "exit 1").Run()
 			err := runIsolatedFixture(t, command, tc.run, func(context.Context, time.Duration, string, []string) error {
-				return errors.New("daemon unreachable")
+				return cleanupExit
 			})
 			if !errors.Is(err, ErrContainerNotRemoved) {
 				t.Fatalf("unremoved container not reported: %v", err)
 			}
-			// The run's own outcome stays primary.
+			// The run's own outcome stays primary, and the cleanup client's exit
+			// status is never visible as the run's.
 			var status *exec.ExitError
 			var coded *e.Error
 			switch {
@@ -243,6 +251,8 @@ func TestIsolatedCommandReportsUnremovedContainer(t *testing.T) {
 				t.Fatalf("exit status lost: %v", err)
 			case tc.code != "" && (!errors.As(err, &coded) || coded.Code != tc.code):
 				t.Fatalf("got %v, want %s", err, tc.code)
+			case tc.code != "" && errors.As(err, &status):
+				t.Fatalf("cleanup exit status %d exposed as the run's: %v", status.ExitCode(), err)
 			}
 		})
 	}

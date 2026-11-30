@@ -15,13 +15,13 @@ schema results do not transfer to a changed candidate.
 test interfaces in the consolidated set. Implementation and local CLI proof
 are tracked below; organizational approval, CI and broader acceptance remain pending.
 
-[ADR-24](../0024-imported-validator-catalog.md), revised 2026-11-20, defines validator registrations discovered
+[ADR-24](../0024-imported-validator-catalog.md), revised 2026-11-30, defines validator registrations discovered
 by path, ordered selection, binding to a completed Run, one TestEnvironment per invocation, the
 `container-command/v1` executor and ValidationResult. `validators run` still executes the earlier provisional slice: an indexed catalog with loading,
 discovery and frozen local-plan profile dispatch, with contract tests but no new actual upstream catalog
 execution. Registration discovery, ordered selection, Run binding and the `container-command/v1` executor are
-implemented and contract-tested without a command that runs them; the executor's verdict is the process outcome
-only, with no result interpreter. `validators` (hidden, in development) is the sole NVKR interface for these suites.
+implemented and contract-tested without a command that runs them; the executor's verdict follows ADR-24's
+interim process-outcome rule until a registration declares a result interpreter. `validators` (hidden, in development) is the sole NVKR interface for these suites.
 Result interpreters, ValidationResult, `validators run` over registrations, migration off the index, native
 AMD64/ARM64 runtime acceptance and controller/chart suites remain outstanding.
 

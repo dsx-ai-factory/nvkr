@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -28,7 +29,7 @@ import (
 
 const (
 	// inputsPath holds each staged input at <role>/<output> inside the container.
-	inputsPath = "/inputs"
+	inputsPath = pipeline.IsolatedInputsPath
 	// acquisitionTimeout bounds dependency acquisition separately from the suite timeout.
 	acquisitionTimeout = 30 * time.Minute
 	maxExecutableBytes = 1 << 30
@@ -199,7 +200,7 @@ func (b *BoundValidation) runSuite(ctx context.Context, suite BoundSuite, option
 		return err
 	}
 	defer func() {
-		removeErr := os.RemoveAll(workspace)
+		removeErr := removeWorkspace(workspace, containerLeft)
 		switch {
 		case removeErr != nil:
 			result.Cleanup = CleanupFailed
@@ -279,6 +280,26 @@ func (b *BoundValidation) runSuite(ctx context.Context, suite BoundSuite, option
 		}
 	}
 	return verdictErr
+}
+
+// removeWorkspace removes everything a suite left. Its commands ran as this
+// user, so they may have left read-only directories (Go's module cache does
+// without -modcacherw); owner write and search permission is restored first.
+// Symlinks are never followed. A container that may still be running could
+// swap entries, so permissions are left alone when one was not confirmed removed.
+func removeWorkspace(workspace string, containerLeft bool) error {
+	if !containerLeft {
+		_ = filepath.WalkDir(workspace, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || !entry.IsDir() {
+				return nil
+			}
+			if info, err := entry.Info(); err == nil && info.Mode().Perm()&0o700 != 0o700 {
+				_ = os.Chmod(path, info.Mode().Perm()|0o700)
+			}
+			return nil
+		})
+	}
+	return os.RemoveAll(workspace)
 }
 
 // stageInputs writes each input's checked executable to <dir>/<role>/<output>,
