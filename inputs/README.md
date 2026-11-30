@@ -14,7 +14,7 @@ inputs/
   environments/  # Execution, credentials, signing and publication policy
   policies/      # Verification policy and maintained generation selections
   testing/       # Retained downstream test inputs; maintained hosted nightly configuration lives in demos/
-  qualification/ # NVKE hardware E2E outputs manifests; absent until the first is committed
+  qualification/ # NVKE hardware E2E validation plans and node image manifests; absent until the first is committed
   experiments/   # Producers outside the maintained release catalog
 ```
 
@@ -96,18 +96,18 @@ remains supported per the migration map. Other authoring and pin-set teaching fi
 
 ## NVKE hardware E2E plan
 
-No NVKE plan is committed. The NVKE hardware E2E workflow (`.github/workflows/nvkr-nvke-hardware-e2e.yml`) generates
-one in every run with NVKE's `qualify plan`, for the `subject-commit` and `subject-version` the dispatch names, and
-refuses the run unless the plan names that commit, version and scope. The plan is a description of NVKE's release,
-not an authored Definition: the lane substitutes NVKR-built references for the slots NVKR produces, and leaves NVKE's
-imager and tool pins as they are. The generated plan is uploaded with the run, and the run summary records its digest.
-The job gives the planner a placeholder NGC organization and no credential, so the plan holds no organization identifier.
-A sample of the planner's output under `internal/cicontract/testdata/hardware-e2e/` exercises the scripts in tests; no run
-reads it.
+`qualification/` holds the two documents a hardware E2E dispatch names, each added directly under it in a reviewed
+change: an NVKR validation plan (`nvkr.dev/validation-plan/v1`) and the node image manifest. Neither is committed yet. The
+plan names the Release it describes and one target per run; the NVKE hardware E2E workflow
+(`.github/workflows/nvkr-nvke-hardware-e2e.yml`) runs one leg for each target, and the dispatch's `subject-commit` and
+`subject-version` are the only binding of the plan to an NVKE commit. Until `nvkr validate --plan` generates the plan from
+an authenticated Release, a person writes it, so its content is as trusted as its reviewer: the intake validates its
+shape, pins and versions, and nothing authenticates the Release it names. The plan is a description, not an authored
+Definition, and the run summary records its raw SHA-256.
 
-`qualification/` holds the outputs manifest for the lane's `nvkr-outputs` source, added directly under it in a
-reviewed change after a producer run. Each node image entry names its verification, `http-get` or `s3-readback`
-with the publication run it cites; `scripts/hardware-e2e-substitute-plan.sh` owns the schema.
+The node image manifest supplies what a Release does not carry for the two node images: a served HTTPS URL, a SHA-256,
+the source and the NVKE version they were built at, and a verification, `http-get` or `s3-readback` with the publication
+run it cites. `scripts/hardware-e2e-plan.sh` owns both schemas.
 
 ## Maintenance
 

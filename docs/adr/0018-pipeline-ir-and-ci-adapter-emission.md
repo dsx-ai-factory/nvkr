@@ -865,28 +865,29 @@ machine except a person's dispatch. It signs, publishes and tags nothing, upload
 cannot gate an NVKR Release. Its run summary states `qualificationAuthority: "none"`, and the final job fails
 the run unless the summary meets that contract.
 
-The suite runs from an NVKE checkout at the harness commit, against the plan NVKE's own `qualify plan` generates
-in the run's first job. The dispatch names the subject with two required inputs, a full commit and the version tag
-at it, because the planner derives the commit from a version and one commit can carry several tags. The plan is
-generated from the full-history harness checkout under the default resolution, with no registry credential and a
-placeholder organization, and the run is refused before any matrix is built unless the plan names that commit,
-that version and the lane's authored scope. Nothing is committed: the plan as generated is kept as a run artifact and
-its digest is recorded in the summary. A required `artifact-source` input, with no default, selects one of two
-admitted sources. `nvkr-outputs` runs the controller, capi-provisioned and nvkectl images
-NVKR built, pulled by digest, with the node image served at an HTTPS URL. The outputs manifest names,
-for each node image, how its bytes are checked before any machine is taken: fetched and hashed from the runner
-(`http-get`), or the read-back a publication run recorded (`s3-readback`), which the lane records without
-fetching and labels as not observed by its own run. A node image with no named method is refused. The manifest
-also names each node image's source. An image whose source is an NVKR release is NVKR-built. An image whose source
-is another CI run, such as the NVKE run that published a release image, is recorded and summarized as not
-NVKR-built, and the run summary is refused if it claims otherwise in either direction.
-`build-subject` runs the same three built from the plan's subject commit by NVKE's own
-build, keeps the plan unmodified and labels every artifact NVKE-built. It dispatches the amd64 stream only,
-because NVKE's build makes the arm64 images with Docker on the hosted AMD64 runner, which has no arm64 emulation;
-its run summary therefore names fewer legs than the plan has streams and is never complete, and arm64 is
-covered by `nvkr-outputs` alone. In both, the deploy path, the imager EFI and
-the site profiles are NVKE's, and the summary says so. A source that is not one of the two is refused before any
-checkout.
+The suite runs from an NVKE checkout at the harness commit, against an NVKR validation plan
+(`nvkr.dev/validation-plan/v1`) that the dispatch names by path. The plan is a committed document that names the
+Release it describes and one self-contained target per run, with each component's origin (`release`, `declared` or
+`resolved`); the workflow runs one leg for each target, keyed by the target's id. Until `nvkr validate --plan`
+generates the plan from an authenticated Release, the plan is written by a person: the intake validates its shape,
+requires every release reference to be pinned by digest and to name the exact release output, and refuses a release
+component of another version than the dispatch's, but nothing authenticates the Release the plan names and the plan
+does not name a commit. The dispatch names the subject with two required inputs, a full commit and the version tag at
+it, and that word is the only binding of the plan to an NVKE commit. The plan's raw SHA-256 is recorded in the
+summary; it is a description of the file's bytes, not a typed identity.
+
+Each leg stages what its target names: the controller and capi-provisioned images pulled by digest, nvkectl pulled
+from the plan's Release with `nvkr release pull` using an executable the plan job built once and the legs check
+against its digest, and the node image served at an HTTPS URL. The node image manifest names, for each node image,
+how its bytes are checked before any machine is taken: fetched and hashed from the runner (`http-get`), or the
+read-back a publication run recorded (`s3-readback`), which the lane records without fetching and labels as not
+observed by its own run. A node image with no named method is refused. The manifest also names each node image's
+source. An image whose source is an NVKR release is NVKR-built. An image whose source is another CI run, such as the
+NVKE run that published a release image, is recorded and summarized as not NVKR-built, and the run summary is
+refused if it claims otherwise in either direction. A node image built at another NVKE version than the subject's is
+refused unless the dispatch allows the skew, and the summary then records it. The deploy path, the imager EFI and
+the site profiles are NVKE's, and the summary says so. A leg's result is its own stamp, staged record and coverage
+record keyed by target; the lane runs no qualify tool and records no qualify result.
 
 Unlike the nightly, the hardware E2E job holds credentials, scoped to a protected environment with required reviewers:
 the hardware site's API key reaches only the suite's own step, and the Teleport join uses a provision token whose allow rule
@@ -925,7 +926,8 @@ checks the pull, the image and the record without credentials. It signs, verifie
 citation is a description.
 
 Deferred: serving boot assets through NVKR's own publication (the selective boot-asset contract in ADR-20),
-binding an NVKR-built artifact to the NVKE commit it was built from, authenticating the publication run an outputs
+binding an NVKR-built artifact to the NVKE commit it was built from, generating the validation plan from an authenticated
+Release (`nvkr validate --plan`), authenticating the publication run an outputs
 manifest cites, any automatic trigger, and any use of a result to gate a Release. The node image's HTTPS host is
 operated outside NVKR; neither a fetch from a runner nor a recorded read-back shows that the hardware site's network or imager
 can use it. Reconciliation owns what has run.

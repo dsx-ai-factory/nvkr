@@ -67,26 +67,29 @@ the [ADR-18 reconciliation row](../docs/adr/reconciliation/adr-18.md) says which
 (`go build -trimpath -o hwe2e ./internal/hwe2e`) and run the binary; no interpreter is involved. `hwe2e SUBCOMMAND -h`
 prints a subcommand's arguments, and each source file's header comment states its exit codes.
 
-`hardware-e2e-substitute-plan.sh SUBJECT PLAN OUTPUTS OUT` takes the plan NVKE's `qualify plan` generated in the run,
-where `SUBJECT` is `--subject-commit COMMIT --subject-version VERSION --scope SCOPE`. It refuses (exit 22) a plan
-that is not for `nvke` at exactly that commit, version and scope, or (exit 13) one that is not one JSON object with a
-single combination declaring the slots below; nothing else about the plan is checked, so a plan's content is as trusted as
-the planner and the harness checkout it came from. It then replaces the slots NVKR builds with the references in an
-outputs manifest and writes `plan.json` and `substitutions.json` into a fresh `OUT`; the record carries the digest of the
-plan as generated. OCI references must be pinned by digest, node images must be
-plain HTTPS `.qcow2` URLs with a SHA-256 and a named verification (`http-get`, or `s3-readback` citing the
-publication run and what it read back), every slot is required, and a result that still names an `nvcr.io`
-artifact is refused. Each replaced node image carries its verification and its source into `substitutions.json`; the source
-is `nvkr-release` (an NVKR release digest) or `ci-run` (another CI run's HTTPS URL, such as the NVKE run that published a
-release image), and only the first is NVKR-built. A node image built at another NVKE version than the plan's is refused unless
-`--allow-node-image-version-skew` is given. `hardware-e2e-substitute-plan.sh --build-subject SUBJECT PLAN OUT` makes the same checks, keeps the
-plan byte for byte and records that nothing was replaced. Failures carry the stable `NVKR-E-*` codes and leave no
-partial output.
+`hardware-e2e-plan.sh [--allow-node-image-version-skew] --subject-commit COMMIT --subject-version VERSION PLAN OUTPUTS OUT`
+is the intake for the plan job. `PLAN` is an NVKR validation plan (`nvkr.dev/validation-plan/v1`): the release it
+describes and one self-contained target per run, each with its suite, test environment, capabilities and components.
+Each component carries an origin (`release`, `declared` or `resolved`), and the script accepts exactly the components the
+suite is given and refuses any other (exit 13). A release component's reference must be pinned by digest and name the
+exact release output in the repository the plan's release sits in, and its version must be the dispatch's version
+(exit 22); a missing component or node image is exit 41 and an unpinned reference exit 49. The plan does not name a
+commit, so the subject commit is the dispatch's word and is not checked against the plan. `OUTPUTS` is the node image
+manifest, narrowed to the two node image entries: plain HTTPS `.qcow2` URLs with a SHA-256, a source and a named
+verification (`http-get`, or `s3-readback` citing the publication run and what it read back). The source is
+`nvkr-release` (an NVKR release digest, which must be the plan's release) or `ci-run` (another CI run's HTTPS URL, such
+as the NVKE run that published a release image), and only the first is NVKR-built. A node image built at another NVKE
+version than the subject's is refused unless `--allow-node-image-version-skew` is given. The script writes `plan.json`
+(the plan byte for byte), `harness-plan.json` (the targets in the shape NVKE's harness reads, derived and read by
+nothing else) and `substitutions.json` (the subject, the plan's SHA-256, whether a node image is skewed, and each node
+image's reference beside its URL, SHA-256, source and verification) into a fresh `OUT`. Failures carry the stable
+`NVKR-E-*` codes and leave no partial output. The plan is a description: nothing here authenticates the release it
+names, and until `nvkr validate --plan` generates the plan, a person writes it.
 
-- `hardware-e2e-matrix.sh [--amd64-only] HARNESS_SCRIPT PLAN` builds the stream matrix with NVKE's own `matrix` step and
-  admits only streams of the harness's `forge` provider, amd64 before arm64. `--amd64-only`, which the workflow passes
-  for a build from the subject commit, leaves the arm64 streams out after the whole matrix has passed its checks, names
-  them on stderr and refuses a matrix with no amd64 stream.
+- `hardware-e2e-matrix.sh HARNESS_SCRIPT HARNESS_PLAN PLAN` builds the matrix with NVKE's own `matrix` step on the
+  derived plan and admits only streams of the harness's `forge` provider, amd64 before arm64. It adds the `target` each
+  stream runs, and refuses a stream that matches no single target and a target no stream matches, so nothing the plan names
+  is silently left out and nothing it does not name runs.
 - `hwe2e check-node-image` checks a node image by the method its output names. With `--url` and `--sha256` it
   fetches the URL the way the hardware site's imager will (anonymous GET, no redirects, streamed SHA-256, qcow2 header) and
   records what the URL served. With `--substitutions` it takes the URL, SHA-256 and `s3-readback` verification from
@@ -98,21 +101,19 @@ partial output.
   required and the image must declare a positive virtual size. Its tests replace the pull and the object store with
   fake executables, run as real child processes, so the streaming, the deadlines and the exit handling are the code that
   ships.
-- `hardware-e2e-stage-inputs.sh` pulls the NVKR-built controller, capi-provisioned and nvkectl by digest, retags the
-  images under a `localhost/` name and saves the archives the suite loads onto the node. It records the node image as
-  not NVKR-built unless the substitution record shows an NVKR release as its source for that architecture.
-- `hardware-e2e-build-subject.sh` builds the same inputs from the subject commit with NVKE's own `make site-inputs`,
-  after checking the checkout is exactly that commit. Nothing it produces is NVKR-built. The workflow runs it for the
-  amd64 stream only: NVKE's arm64 image build needs emulation that a hosted AMD64 runner does not have, so a build from
-  the subject commit names fewer legs than the plan has streams and its summary is never complete.
+- `hardware-e2e-stage-inputs.sh` stages one target: it pulls the controller and capi-provisioned images by the digests the
+  target names, pulls nvkectl from the plan's release with `nvkr release pull`, retags the images under a `localhost/`
+  name and saves the archives the suite loads onto the node. It records what it pulled by digest, and records the node
+  image as not NVKR-built unless the substitution record shows an NVKR release as its source for that architecture.
 - `hwe2e check-junit` compares a run's JUnit with the specs a Ginkgo dry run selected. The dry run must carry
   the leg's label filter and select a spec from each group the stage registers (site checks from `deployment`, tenant
   specs at `full`); `--dry-only` checks that before any machine is taken. At `full` every selected spec must pass; below
   it the check requires no failure and at least one pass and records that it is not complete.
-- `hardware-e2e-summary.sh` stamps each leg, writes the run summary and asserts its contract, including
-  `qualificationAuthority: "none"`, that a node image is named as not NVKR-built unless it is an NVKR release, that the
-  matrix, plan, staged record and node-image check name the same streams, digests and URLs, and that each leg's
-  coverage counts agree with its stage.
+- `hardware-e2e-summary.sh` stamps each leg with its target, writes the run summary and asserts its contract, including
+  `qualificationAuthority: "none"`, that a node image is named as not NVKR-built unless it is an NVKR release, and that
+  the plan, matrix, substitution record, staged records and node-image checks name the same targets, digests and URLs.
+  A leg's result is its own stamp, staged record and coverage, keyed by target; the lane runs no qualify tool. Each leg's
+  coverage counts must agree with its stage.
 
 Each script's header states its arguments and exit codes. The `hwe2e` tests are ordinary Go tests and run in
 `make test`.
