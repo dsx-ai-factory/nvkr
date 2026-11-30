@@ -83,6 +83,14 @@ func TestLocalPublicationRefusesEveryGenerationEngine(t *testing.T) {
 			}
 		})
 	}
+	// The exported renderers refuse the profile independently of the engine seam.
+	bundle, err := RenderGitHub(t.Context(), plan)
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	if bundle != nil {
+		t.Fatal("GitHub renderer returned a bundle for the local publication profile")
+	}
+	_, err = RenderGitLab(t.Context(), plan)
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
 }
 
 func TestLocalPublicationRunAdmission(t *testing.T) {
