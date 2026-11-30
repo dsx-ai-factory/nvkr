@@ -46,7 +46,8 @@ binary-scan finding is not cleared by tool compilation or demo checks. Installin
 containerd daemon or make Docker's API a containerd endpoint. Tool acquisition, native compilation and daemon
 readiness remain separate from complete demo acceptance.
 
-NVKE v0.23.0 selects the same CAPI init image parent as current main, so the tagged-release
-`native-capi-exec-init-image` and the separately reviewed `native-capi-exec-init-image-main`
-acquisition now pin identical digests, and the nightly no longer needs a current-main overlay.
-The runtime still verifies the source-owned image parent exactly.
+The tagged-release `native-capi-exec-init-image` pins the CAPI init image parent that NVKE v0.23.0
+selects. NVKE main pins its own parent, so the separately reviewed `native-capi-exec-init-image-main`
+acquisition follows current main, and exact-main local source preparation for the nightly selects it in
+place of the tagged acquisition. When NVKE main changes that parent, repin the `-main` component with
+`catalog pin-artifacts`. The runtime still verifies the source-owned image parent exactly.

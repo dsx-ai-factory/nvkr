@@ -209,7 +209,7 @@ func TestNativeAcquiredImageRequiresSelectedNativeChild(t *testing.T) {
 }
 
 func TestNativeCAPIAuthPreservesSourceAndRejectsChangedSlots(t *testing.T) {
-	for _, mutation := range []string{"none", "updated source", "missing", "duplicate", "missing mount", "changed copy path", "later overlay mismatch"} {
+	for _, mutation := range []string{"none", "updated source", "missing", "duplicate", "missing mount", "changed copy path", "later overlay mismatch", "stale acquired parent"} {
 		t.Run(mutation, func(t *testing.T) {
 			assets := NativeAssets{Installer: t.TempDir(), Images: map[string]NativeImageAsset{}}
 			parent := "sha256:" + strings.Repeat("b", 64)
@@ -221,6 +221,10 @@ func TestNativeCAPIAuthPreservesSourceAndRejectsChangedSlots(t *testing.T) {
 				digest := "sha256:" + strings.Repeat("a", 64)
 				assets.Images[role] = NativeImageAsset{Reference: "docker.io/nvkr-local/" + role + "@" + digest, ManifestDigest: digest}
 				acquired[role], sourceRefs[role] = "example.invalid/"+role+"@"+parent, "example.invalid/"+role+":selected@"+parent
+				if mutation == "stale acquired parent" {
+					// The source advanced its parent while the acquisition kept the earlier one.
+					sourceRefs[role] = "example.invalid/" + role + ":next@sha256:" + strings.Repeat("d", 64)
+				}
 			}
 			source := fmt.Sprintf("spec:\n  template:\n    spec:\n      securityContext: {runAsNonRoot: true, readOnlyRootFilesystem: true}\n      volumes:\n        - name: spiffe-exec-plugin\n          image:\n            reference: %s\n      initContainers:\n        - name: install-spiffe-exec-plugin\n          image: %s\n          command: [/bin/cp, /plugin/cmd]\n          volumeMounts:\n            - name: spiffe-exec-plugin\n              subPath: ko-app\n", sourceRefs["capi-exec-plugin"], sourceRefs["capi-exec-init"])
 			if mutation == "missing" {
@@ -253,6 +257,9 @@ func TestNativeCAPIAuthPreservesSourceAndRejectsChangedSlots(t *testing.T) {
 			if mutation != "none" && mutation != "updated source" {
 				if err == nil {
 					t.Fatal("changed source escaped admission")
+				}
+				if mutation == "stale acquired parent" && !strings.Contains(err.Error(), "differs from its acquired producer image") {
+					t.Fatalf("stale acquisition reported %v", err)
 				}
 				raw, readErr := os.ReadFile(filepath.Join(directory, controllers[0]+".yaml"))
 				if readErr != nil || string(raw) != source {
