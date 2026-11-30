@@ -1,0 +1,75 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+// Package nvkefixture builds the part of an NVKE source repository that the
+// planner's strategies read, as a real Git repository with one commit. Tests
+// use it so a plan resolves against a commit that exists.
+package nvkefixture
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Repository is a one-commit repository and the identity of that commit.
+type Repository struct {
+	Dir    string
+	Commit string
+	Tree   string
+}
+
+// ToolVersions is what make/tool-versions.mk pins.
+const ToolVersions = "KIND_VERSION ?= v0.31.0\nCAPI_VERSION ?= v1.11.0\nNERDCTL_VERSION ?= 2.2.0\n"
+
+// Locks lists the versions locked for both architectures, by lock directory.
+var Locks = map[string][]string{
+	"os-image/packages/kubeadm-distro/lock": {"v1.35.3", "v1.36.3"},
+	"os-image/packages/cni-ovn/lock":        {"2.4.2"},
+}
+
+// Repo writes the repository under t's temporary directory.
+func Repo(t testing.TB) Repository { return RepoWith(t, ToolVersions) }
+
+// RepoWith writes the repository with the given make/tool-versions.mk.
+func RepoWith(t testing.TB, toolVersions string) Repository {
+	t.Helper()
+	dir := t.TempDir()
+	write := func(path, content string) {
+		full := filepath.Join(dir, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("make/tool-versions.mk", toolVersions)
+	for lockDir, versions := range Locks {
+		for _, arch := range []string{"amd64", "arm64"} {
+			for _, v := range versions {
+				write(lockDir+"/"+arch+"/"+v+".lock", "locked\n")
+			}
+		}
+	}
+	git := func(args ...string) string {
+		cmd := exec.Command("git", append([]string{
+			"-c", "user.name=fixture", "-c", "user.email=fixture@example.test",
+			"-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + os.DevNull,
+		}, args...)...)
+		cmd.Dir = dir
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull,
+			"GIT_AUTHOR_DATE=2026-01-01T00:00:00Z", "GIT_COMMITTER_DATE=2026-01-01T00:00:00Z"}
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q", "-b", "main")
+	git("add", "-A")
+	git("commit", "-q", "-m", "fixture")
+	return Repository{Dir: dir, Commit: git("rev-parse", "HEAD"), Tree: git("rev-parse", "HEAD^{tree}")}
+}

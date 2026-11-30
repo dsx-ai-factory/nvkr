@@ -70,6 +70,24 @@ func (Planner) Plan(ctx context.Context, in validationplan.Input) (validationpla
 	if err != nil {
 		return validationplan.Result{}, e.Wrap(e.CodeUsage, err, "loading the %s registry", Name)
 	}
+	// With no tree named, the planner resolves against the source the release
+	// was built from. A release that lists no sources, which is a local Run, has
+	// none to fetch, so it needs a tree.
+	if root == "" {
+		if len(in.Release.Sources) == 0 {
+			return validationplan.Result{}, e.New(e.CodeUsage, "planner %q requires --planner-var %s.%s=<path to an NVKE tree> because the release lists no sources to fetch", Name, Name, VarNVKERoot)
+		}
+		source, err := sourceOf(registry, in.Release, cfg.treeInput())
+		if err != nil {
+			return validationplan.Result{}, e.Wrap(e.CodeUsage, err, "choosing the source tree from %q", cfg.treeInput())
+		}
+		dir, cleanup, err := acquireTree(ctx, source)
+		if err != nil {
+			return validationplan.Result{}, err
+		}
+		defer cleanup()
+		root = dir
+	}
 	versions, locations, err := qualification.BuildResolvers(registry, root, resolve.Options{}, strategies(in.Release))
 	if err != nil {
 		return validationplan.Result{}, e.Wrap(e.CodeUsage, err, "building the %s resolvers", Name)
@@ -104,6 +122,7 @@ func (Planner) Plan(ctx context.Context, in validationplan.Input) (validationpla
 	if err != nil {
 		return validationplan.Result{}, err
 	}
+	identities := releaseIdentities(registry, in.Release)
 	combination := plan.Combinations[0]
 	if err := checkStreamNames(cfg, combination); err != nil {
 		return validationplan.Result{}, err
@@ -111,7 +130,7 @@ func (Planner) Plan(ctx context.Context, in validationplan.Input) (validationpla
 	origins := map[string]*validationplan.TestOrigin{}
 	targets := make([]validationplan.Target, 0, len(combination.Streams))
 	for _, stream := range combination.Streams {
-		components, err := streamComponents(combination, stream, roleVersions)
+		components, err := streamComponents(combination, stream, roleVersions, identities)
 		if err != nil {
 			return validationplan.Result{}, err
 		}
@@ -147,17 +166,15 @@ func splitVars(vars map[string]string) (root string, overrides map[string]string
 	if err := validationplan.RejectUnknownVars(Name, vars, VarNVKERoot, VarOverrides); err != nil {
 		return "", nil, err
 	}
-	root = vars[VarNVKERoot]
-	if root == "" {
-		return "", nil, e.New(e.CodeUsage, "planner %q requires --planner-var %s.%s=<path to an NVKE tree>", Name, Name, VarNVKERoot)
-	}
-	root, err = filepath.Abs(root)
-	if err != nil {
-		return "", nil, e.Wrap(e.CodeUsage, err, "resolving the NVKE tree")
-	}
-	info, statErr := os.Stat(root)
-	if statErr != nil || !info.IsDir() {
-		return "", nil, e.New(e.CodeUsage, "the NVKE tree %q is not a directory", root)
+	if given := vars[VarNVKERoot]; given != "" {
+		root, err = filepath.Abs(given)
+		if err != nil {
+			return "", nil, e.Wrap(e.CodeUsage, err, "resolving the NVKE tree")
+		}
+		info, statErr := os.Stat(root)
+		if statErr != nil || !info.IsDir() {
+			return "", nil, e.New(e.CodeUsage, "the NVKE tree %q is not a directory", root)
+		}
 	}
 	overrides, err = qualification.ParseOverrides(vars[VarOverrides])
 	if err != nil {
@@ -229,13 +246,24 @@ func testOrigin(registry *qualification.Registry, release validationplan.Release
 	if len(release.Sources) == 0 {
 		return nil, nil
 	}
-	output, err := componentOutput(registry, input)
+	source, err := sourceOf(registry, release, input)
 	if err != nil {
 		return nil, err
 	}
+	return &validationplan.TestOrigin{Repo: source.Repo, Commit: source.Commit, TreeHash: source.TreeHash, Tag: source.Tag}, nil
+}
+
+// sourceOf returns the one source, at one commit, that built the release output
+// a registry component takes. It fails when the component takes no output, or
+// when the output was built from no recorded source or from several.
+func sourceOf(registry *qualification.Registry, release validationplan.Release, input string) (validationplan.BuiltSource, error) {
+	output, err := componentOutput(registry, input)
+	if err != nil {
+		return validationplan.BuiltSource{}, err
+	}
 	built, err := release.Output(output)
 	if err != nil {
-		return nil, err
+		return validationplan.BuiltSource{}, err
 	}
 	found := map[[2]string]validationplan.BuiltSource{}
 	for _, name := range built.Components {
@@ -247,15 +275,15 @@ func testOrigin(registry *qualification.Registry, release validationplan.Release
 	}
 	switch len(found) {
 	case 0:
-		return nil, e.New(e.CodeProvenanceMissing, "output %q was built from no source the release Plan records", output)
+		return validationplan.BuiltSource{}, e.New(e.CodeProvenanceMissing, "output %q was built from no source the release Plan records", output)
 	case 1:
 	default:
-		return nil, e.New(e.CodeAmbiguous, "output %q was built from %d sources, so it names no single test origin", output, len(found))
+		return validationplan.BuiltSource{}, e.New(e.CodeAmbiguous, "output %q was built from %d sources, so it names no single source", output, len(found))
 	}
 	for _, source := range found {
-		return &validationplan.TestOrigin{Repo: source.Repo, Commit: source.Commit, TreeHash: source.TreeHash, Tag: source.Tag}, nil
+		return source, nil
 	}
-	return nil, nil
+	return validationplan.BuiltSource{}, nil
 }
 
 // componentOutput returns the release output a registry component takes its
@@ -282,6 +310,24 @@ func componentOutput(registry *qualification.Registry, name string) (string, err
 		return output, nil
 	}
 	return "", e.New(e.CodeUsage, "the registry has no component %q", name)
+}
+
+// releaseIdentities maps each registry component that takes an output from the
+// release to that output, so the plan can state the output's reference and raw
+// digest whatever location the component resolved to.
+func releaseIdentities(registry *qualification.Registry, release validationplan.Release) map[string]validationplan.Output {
+	identities := map[string]validationplan.Output{}
+	for _, c := range registry.Spec.Components {
+		for _, rule := range []*qualification.Rule{c.Resolve.Version, c.Resolve.Location} {
+			if rule == nil || (rule.Strategy != StrategyVersion && rule.Strategy != StrategyLocation) || rule.With[withOutput] == "" {
+				continue
+			}
+			if out, err := release.Output(rule.With[withOutput]); err == nil {
+				identities[c.Name] = out
+			}
+		}
+	}
+	return identities
 }
 
 // roleVersions gives each registry component that names a versionComponent the
@@ -313,7 +359,7 @@ func roleVersions(registry *qualification.Registry, release validationplan.Relea
 // combination's components, the dependencies shared by every stream, and the
 // ones that depend on this stream. It fails closed on a stream that gets
 // nothing from the release, and on a name that appears twice.
-func streamComponents(combination qualification.Combination, stream qualification.Stream, roleVersions map[string]string) (map[string]validationplan.Component, error) {
+func streamComponents(combination qualification.Combination, stream qualification.Stream, roleVersions map[string]string, identities map[string]validationplan.Output) (map[string]validationplan.Component, error) {
 	components := map[string]validationplan.Component{}
 	fromRelease := false
 	for _, list := range [][]qualification.ComponentVersion{combination.Components, combination.Dependencies, stream.Dependencies} {
@@ -325,6 +371,12 @@ func streamComponents(combination qualification.Combination, stream qualificatio
 			if tag, ok := roleVersions[v.Name]; ok {
 				c.Version = tag
 			}
+			if out, ok := identities[v.Name]; ok {
+				if c.Reference == "" {
+					c.Reference = out.Reference
+				}
+				c.PayloadDigest = out.PayloadDigest
+			}
 			fromRelease = fromRelease || c.Origin == validationplan.OriginRelease
 			components[v.Name] = c
 		}
@@ -335,22 +387,21 @@ func streamComponents(combination qualification.Combination, stream qualificatio
 	return components, nil
 }
 
-// component converts one resolved value. An https location can only come from
-// an override, which names where a person served a copy, so the release does
-// not vouch for it. A release reference carries the digest the pull checks.
+// component converts one resolved value. An https location only says where to
+// fetch the bytes. What identifies them is the release's reference and sha256,
+// which streamComponents adds for a component that takes an output from the
+// release, so a URL a person supplies or a CDN layout assumes does not change a
+// component's origin. A release reference carries the digest the pull checks.
 func component(v qualification.ComponentVersion) validationplan.Component {
 	c := validationplan.Component{Version: v.Version, Origin: validationplan.OriginResolved}
-	servedElsewhere := false
 	switch {
 	case strings.HasPrefix(v.URL, "https://"):
 		c.URL = v.URL
-		servedElsewhere = true
 	case v.URL != "":
 		c.Reference = v.URL
 	}
 	switch {
-	case servedElsewhere:
-	case v.VersionStrategy == StrategyVersion || v.LocationStrategy == StrategyLocation:
+	case v.VersionStrategy == StrategyVersion || v.VersionStrategy == StrategySourceRef || v.LocationStrategy == StrategyLocation:
 		c.Origin = validationplan.OriginRelease
 	case v.VersionStrategy == StrategyDeclared:
 		c.Origin = validationplan.OriginDeclared

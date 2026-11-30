@@ -62,6 +62,11 @@ type PublishedOutput struct {
 	Digest     string   `json:"digest"`
 	Platform   string   `json:"platform,omitempty"`
 	Components []string `json:"components,omitempty"`
+
+	// PayloadDigest is the digest of the raw QCOW2 bytes, for a disk output. The
+	// signed metadata states it separately from Digest, which identifies the
+	// deliverable as published.
+	PayloadDigest string `json:"payloadDigest,omitempty"`
 }
 
 // ReleaseBuild pairs what a release was built from with what it
@@ -379,6 +384,9 @@ func rootOutputs(listed []delivery.PublicationOutput) ([]PublishedOutput, error)
 		output := PublishedOutput{Name: o.Name, Kind: o.Kind, Reference: o.Reference, Digest: o.Digest, Components: slices.Clone(o.Components)}
 		if o.OS != "" && o.Arch != "" {
 			output.Platform = o.OS + "/" + o.Arch
+		}
+		if o.Disk != nil {
+			output.PayloadDigest = o.Disk.PayloadDigest
 		}
 		outputs = append(outputs, output)
 	}

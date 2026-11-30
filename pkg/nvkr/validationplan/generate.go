@@ -100,6 +100,7 @@ func releaseFrom(build lifecycle.ReleaseBuild, requested string) (Release, error
 		outputs = append(outputs, Output{
 			Name: o.Name, Kind: o.Kind, Reference: o.Reference, Digest: o.Digest, Platform: o.Platform,
 			Components:        o.Components,
+			PayloadDigest:     o.PayloadDigest,
 			Version:           outputVersion(o.Components, built.Sources),
 			ComponentVersions: componentVersions(o.Components, built.Sources),
 		})

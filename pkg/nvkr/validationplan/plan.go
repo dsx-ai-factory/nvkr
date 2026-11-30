@@ -141,8 +141,15 @@ type Component struct {
 	// output by digest.
 	Reference string `json:"reference,omitempty"`
 
-	// URL is an https location, such as where a node image is served.
+	// URL is an https location, such as where a node image is served. It says
+	// where to fetch the bytes and does not authenticate them. PayloadDigest does.
 	URL string `json:"url,omitempty"`
+
+	// PayloadDigest is the digest of the component's raw bytes, from the
+	// release's signed metadata. A job that fetches the URL checks the bytes
+	// against it. It is not the digest in Reference, which identifies the
+	// published manifest.
+	PayloadDigest string `json:"payloadDigest,omitempty"`
 
 	// Origin says who vouches for the values above.
 	Origin string `json:"origin"`

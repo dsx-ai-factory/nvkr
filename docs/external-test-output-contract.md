@@ -183,7 +183,6 @@ nvkr validate --plan \
   --reference <repository>@sha256:<reviewed-root-digest> \
   --policy qualification.yaml \
   --planners inputs/testing/planners \
-  --planner-var nvke-qualify.nvke-root=./nvke-source \
   --planner-var nvke-qualify.overrides=os-image-amd64=https://images.example.test/node-amd64.qcow2 \
   --plan-out validation-plan.json
 ```
@@ -193,7 +192,10 @@ executor takes, so independent workflow jobs can run the targets in parallel. A 
 component the executor is given, each with the version, the digest-pinned registry reference or served URL
 that applies to it, and an origin: `release` for a value read from the authenticated release, `declared` for a
 version a reviewer wrote down, and `resolved` for a value the planner's own strategies produced, which the
-release does not vouch for. The executor pulls by digest and never reads the release again.
+release does not vouch for. The executor pulls by digest and never reads the release again. A node image also carries the `payloadDigest` of its raw bytes
+from the release's signed metadata and an https `url` on the artifact CDN. The `url` follows an authored layout that
+the node image publisher is assumed to have written, and nothing checks that an object is there, so a job fetches
+it and checks the bytes against the `payloadDigest`.
 
 `--plan` takes no check name, `--config` or `--workspace`, and the plan flags are refused without `--plan`.
 `--planner-var` is `planner.key=value`. Only that planner receives it, and each planner rejects a variable it
@@ -205,6 +207,11 @@ from. It is the source of the producer of one of the target's components, read f
 and a plan never takes a branch, a tag or a path from the caller. The planner's authored configuration names the
 component. A target has one origin, so tests from another repository are another target. A plan for a local Run
 has none.
+
+The `nvke-qualify` planner needs no NVKE checkout for a published release. It imports the source the release was
+built from, at the commit and tree hash the build Plan records, into a private directory that it deletes afterwards,
+and NVKE's strategies read tool pins and package locks from it. This needs `git` and network access. A local Run lists
+no sources, so it names a tree with `--planner-var nvke-qualify.nvke-root=<path>`.
 
 Each planner also makes a plan in its own format. `--planner-out <dir>` writes it to
 `<dir>/<planner>.json` in canonical encoding, and each target's `source.planDigest` names its typed digest

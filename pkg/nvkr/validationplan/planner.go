@@ -27,6 +27,9 @@ type Output struct {
 	// sources that built it.
 	Components []string
 
+	// PayloadDigest is the digest of the raw bytes of a disk output.
+	PayloadDigest string
+
 	// ComponentVersions maps a component of the output to the tag of the source
 	// that built it, for an output whose own components come from sources at
 	// different tags.

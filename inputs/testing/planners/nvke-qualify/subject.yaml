@@ -11,12 +11,8 @@
 # command-line binaries come from the release, one per architecture. The
 # bootloader is versioned apart from the image and declared here because
 # nothing derives it. kind, clusterctl and nerdctl are tools the test harness
-# runs, and the NVKE tree pins them.
-#
-# kube and cni-ovn are declared and not resolved. The release carries neither as
-# an output, so the plan records what is written here and in the registry, and
-# nothing checks it against the node image. The Kubernetes version is looked up
-# from the minor of the stream, and the OVN version is the value below.
+# runs, and kube and cni-ovn are what the node image carries. All five are read
+# from NVKE's source at the commit the release was built from.
 
 apiVersion: nvke.nvidia.com/v1alpha1
 kind: Qualification
@@ -29,14 +25,17 @@ spec:
   components:
     - {name: controller,       selectors: [latest]}
     - {name: capi-provisioned, selectors: [latest]}
+    # The source the node image was built from. The versions of what the image
+    # carries are read from it, at the commit the release records.
+    - {name: os-image,         selectors: [latest]}
 
   dependencies:
     # The Kubernetes minor of the stream the target runs in, which the registry
     # turns into an exact version.
     - {name: kube, constraintFrom: {capability: kube}}
-    # The OVN version to validate. Quote a version, because YAML reads an
-    # unquoted one as a number.
-    - {name: cni-ovn, value: "2.4.2"}
+    # The OVN minor to validate, which the lock files turn into an exact version.
+    # Quote it, because YAML reads an unquoted one as a number.
+    - {name: cni-ovn, constraint: "2.4"}
 
     - {name: cli-amd64}
     - {name: cli-arm64}

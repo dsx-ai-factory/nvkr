@@ -29,11 +29,17 @@ location is that output's digest-pinned reference. An output built from componen
 no single version, and a component that needs one fails the plan. A node image is built from components at different source tags, so NVKE's
 resolution gives it a location and no version. Its version is the tag of the source that built its operating
 system image component, which `registry.yaml` names with `versionComponent` and the planner reads from the
-release, so the version is the NVKE tag and the plan fails when that component has no tagged source. A run can
-name the https URL a copy is served at with `--planner-var nvke-qualify.overrides=os-image-<arch>=<url>`. The `overrides` variable takes
+release, so the version is the NVKE tag and the plan fails when that component has no tagged source.
+
+Its location is assumed on the artifact CDN, as NVKE assumes its own images. `registry.yaml` names the CDN as a
+source and the entry adds a `path`, and the planner builds
+`<artifact-cdn>/<path>/<version>/<arch>/<raw payload digest>/<output>.qcow2`, which is the layout the node image publisher
+writes, so the path must match the publisher's root and prefix. Nothing checks that an object is there. The plan
+also carries the output's digest-pinned registry reference and its raw payload digest from the release's signed metadata,
+and `payloadDigest` is what authenticates the bytes a job fetches, so the URL is only where to look. A run can name
+the https URL a copy is served at instead with `--planner-var nvke-qualify.overrides=os-image-<arch>=<url>`. The `overrides` variable takes
 the form of NVKE's `qualify plan --overrides`, comma-separated `name=value` pairs, so a value cannot contain a
-comma. NVKE's tree supplies `kind`, `clusterctl` and `nerdctl` through `nvke-qualify.nvke-root`. The planner
-takes those two variables and rejects any other.
+comma. The planner takes `overrides` and `nvke-root`, and rejects any other variable.
 
 Each target also carries a `testOrigin`, the repository, commit and tree hash its tests are checked out from. It is
 the source that built one of the target's components, as the release's signed build Plan records it, and never a
@@ -45,17 +51,26 @@ one source at one commit. A component that is declared or resolved, an output bu
 a node image, and an output whose source the Plan does not record all fail the plan. A plan for a local Run has no
 origin, because a local Run lists no sources.
 
-`kube` and `cni-ovn` are declared and not resolved. The release carries neither as an output, and NVKE's own
-resolution of them reads lock files at an image tag, which an NVKR release does not provide. The plan records
-exact versions that a reviewer wrote down, through the `nvkrDeclared` strategy: `cni-ovn` is the value in
-`subject.yaml`, and `kube` is looked up in `registry.yaml` from the stream's Kubernetes minor, so a stream for a
-minor with no entry fails the plan. The values are the ones NVKE locks at the tag the catalog pins (`v0.23.0`),
-without a leading `v`. Nothing checks them against the node image, so a change to the image's Kubernetes or OVN
-version, or to that pin, needs the same change in these files. The `kind`, `clusterctl` and `nerdctl` versions come from the NVKE tree
-`nvke-root` names, so point it at a tree checked out at the release's NVKE commit.
+`kube`, `cni-ovn`, `kind`, `clusterctl` and `nerdctl` are resolved by NVKE's own strategies against NVKE's source at the
+commit the release was built from. The planner fetches that source itself, so a run needs no NVKE checkout. It takes
+the repository, commit and tree hash from the release's signed build Plan, for the component `planner.json` names with
+`sourceTree: {fromInput: <component>}` (the default is `controller`), imports that one commit into a private directory,
+verifies its tree hash and deletes the directory when planning ends. `kind`, `clusterctl` and `nerdctl` are read from
+`make/tool-versions.mk` there. `kube` and `cni-ovn` are read from the lock files under `os-image/packages` at the
+commit, through the `os-image` component, whose version is the tag of the source that built the node image and whose
+ref is that commit. The node image's lock files are what it carries, and NVKE reads them at its `os-image` tag, which
+is the same commit when the tag points there. The component named by `sourceTree` has to be built from the same
+repository as the node image, or the lock files cannot be read at that commit and the plan fails. This configuration
+is separate from `testOrigin`, although both read the release's recorded sources.
+
+Fetching needs `git`, network access and a repository readable with the credential configuration NVKR's ordinary
+developer source policy gives the fetch. A release that lists no sources, which is a local Run, has nothing to fetch,
+so it needs `--planner-var nvke-qualify.nvke-root=<path to an NVKE tree>`, and a registry that needs no git history.
+The variable also overrides the fetch for any release, and the planner then reads the tree it names and does not check
+that it is at the release's commit.
 
 ```sh
 nvkr validate --plan \
   --reference <repository>@sha256:<digest> --policy inputs/policies/nvke-composite-qualification.yaml \
-  --planners inputs/testing/planners --planner-var nvke-qualify.nvke-root=<path to an NVKE tree>
+  --planners inputs/testing/planners
 ```

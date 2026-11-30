@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -31,6 +32,12 @@ const (
 	// either a constraint or a value. It reads nothing, so it cannot say whether
 	// the declaration matches what the release contains.
 	StrategyDeclared = "nvkrDeclared"
+
+	// StrategySourceRef resolves a version to the tag of the source that built
+	// one component of a release output, and the ref to that source's commit.
+	// NVKE's strategies that read files at a ref take it from this, so they read
+	// what the release was built from.
+	StrategySourceRef = "nvkrSourceRef"
 )
 
 const (
@@ -43,6 +50,15 @@ const (
 	// different tags. A location answers no version, so the planner reads the
 	// tag from the release itself.
 	withVersionComponent = "versionComponent"
+
+	// withBase and withPath place the output on the artifact CDN. NVKE's loader
+	// replaces a source the entry names with its base.
+	withBase = "base"
+	withPath = "path"
+
+	// withComponent names the build component of the output the source ref
+	// strategy reads the source of.
+	withComponent = "component"
 )
 
 // strategies returns the two strategies, built over one authenticated release.
@@ -54,6 +70,24 @@ func strategies(release validationplan.Release) qualification.Strategies {
 					return nil, err
 				}
 				return declaredResolver{table: with}, nil
+			},
+			StrategySourceRef: func(with map[string]string, _ string) (resolve.Resolver, error) {
+				for k := range with {
+					if k != withOutput && k != withComponent {
+						return nil, fmt.Errorf("strategy %s takes only %q and %q in with, not %q", StrategySourceRef, withOutput, withComponent, k)
+					}
+				}
+				if with[withOutput] == "" || with[withComponent] == "" {
+					return nil, fmt.Errorf("strategy %s needs %q and %q in with", StrategySourceRef, withOutput, withComponent)
+				}
+				found, err := release.Output(with[withOutput])
+				if err != nil {
+					return nil, err
+				}
+				if !slices.Contains(found.Components, with[withComponent]) {
+					return nil, fmt.Errorf("output %q has no component %q", with[withOutput], with[withComponent])
+				}
+				return sourceRefResolver{release: release, component: with[withComponent]}, nil
 			},
 			StrategyVersion: func(with map[string]string, _ string) (resolve.Resolver, error) {
 				output, err := outputOf(with)
@@ -70,39 +104,90 @@ func strategies(release validationplan.Release) qualification.Strategies {
 		},
 		Location: map[string]qualification.LocationFactory{
 			StrategyLocation: func(with map[string]string, _ resolve.Options) (resolve.Resolver, error) {
-				output, component, err := locationWith(with)
+				cfg, err := locationWith(with)
 				if err != nil {
 					return nil, err
 				}
-				if output == "" {
+				if cfg.output == "" {
 					return nil, fmt.Errorf("strategy %s needs %q in with", StrategyLocation, withOutput)
 				}
-				found, err := release.Output(output)
+				found, err := release.Output(cfg.output)
 				if err != nil {
 					return nil, err
 				}
-				if component != "" && found.ComponentVersions[component] == "" {
-					return nil, fmt.Errorf("output %q has no component %q built from a tagged source", output, component)
+				if cfg.versionComponent != "" && found.ComponentVersions[cfg.versionComponent] == "" {
+					return nil, fmt.Errorf("output %q has no component %q built from a tagged source", cfg.output, cfg.versionComponent)
 				}
-				return locationResolver{release: release, output: output}, nil
+				if cfg.path != "" && cfg.base == "" {
+					return nil, fmt.Errorf("strategy %s takes %q only with a CDN source", StrategyLocation, withPath)
+				}
+				var cdn string
+				if cfg.base != "" {
+					if cdn, err = cdnURL(cfg, found, found.ComponentVersions[cfg.versionComponent]); err != nil {
+						return nil, err
+					}
+				}
+				return locationResolver{release: release, output: cfg.output, cdn: cdn}, nil
 			},
 		},
 	}
 }
 
+// locationConfig is what a registry entry's with block says about a location.
+type locationConfig struct {
+	output           string
+	versionComponent string
+
+	// base and path place a node image on the artifact CDN. base is the
+	// registry source the entry names, which NVKE's loader copies into with.
+	base string
+	path string
+}
+
 // locationWith reads the keys the location strategy takes and rejects any other.
-func locationWith(with map[string]string) (output, versionComponent string, err error) {
+func locationWith(with map[string]string) (locationConfig, error) {
 	var unknown []string
 	for k := range with {
-		if k != withOutput && k != withVersionComponent {
+		switch k {
+		case withOutput, withVersionComponent, withBase, withPath:
+		default:
 			unknown = append(unknown, k)
 		}
 	}
 	if len(unknown) > 0 {
 		sort.Strings(unknown)
-		return "", "", fmt.Errorf("strategy %s takes only %q and %q in with, not %s", StrategyLocation, withOutput, withVersionComponent, strings.Join(unknown, ", "))
+		return locationConfig{}, fmt.Errorf("strategy %s takes only %q, %q, %q and %q in with, not %s", StrategyLocation, withOutput, withVersionComponent, withBase, withPath, strings.Join(unknown, ", "))
 	}
-	return with[withOutput], with[withVersionComponent], nil
+	return locationConfig{output: with[withOutput], versionComponent: with[withVersionComponent], base: with[withBase], path: with[withPath]}, nil
+}
+
+// cdnURL is where the artifact CDN is assumed to hold a node image. It is the
+// base, an optional path, the version, the architecture, the raw payload digest of the
+// bytes and the output's name, in the layout the node image publisher writes. It
+// asserts only that the publisher used this layout. It checks no object, and the
+// sha256 a plan carries is what authenticates the bytes a job fetches.
+func cdnURL(cfg locationConfig, output validationplan.Output, version string) (string, error) {
+	if cfg.versionComponent == "" {
+		return "", fmt.Errorf("a CDN location needs %q, which names the component whose tag is the image's version", withVersionComponent)
+	}
+	_, arch, ok := strings.Cut(output.Platform, "/")
+	if !ok || arch == "" {
+		return "", fmt.Errorf("output %q names no platform, so its architecture is unknown", output.Name)
+	}
+	hex, ok := strings.CutPrefix(output.PayloadDigest, "sha256:")
+	if !ok || len(hex) != 64 {
+		return "", fmt.Errorf("output %q carries no raw payload digest, so its CDN key cannot be derived", output.Name)
+	}
+	parts := []string{strings.TrimSuffix(cfg.base, "/")}
+	if p := strings.Trim(cfg.path, "/"); p != "" {
+		parts = append(parts, p)
+	}
+	parts = append(parts, version, arch, hex, output.Name+".qcow2")
+	built := strings.Join(parts, "/")
+	if !servedURL(built) {
+		return "", fmt.Errorf("the CDN location %q is not an https URL", built)
+	}
+	return built, nil
 }
 
 // outputOf rejects any key but withOutput, so a misspelling cannot read as an
@@ -165,6 +250,11 @@ func (r versionResolver) Resolve(inputs map[string]string) (map[string]string, e
 type locationResolver struct {
 	release validationplan.Release
 	output  string
+
+	// cdn is where the artifact CDN is assumed to hold the output. It is empty
+	// when the entry names no CDN source, and the location is then the output's
+	// reference.
+	cdn string
 }
 
 func (r locationResolver) Resolve(inputs map[string]string) (map[string]string, error) {
@@ -174,11 +264,44 @@ func (r locationResolver) Resolve(inputs map[string]string) (map[string]string, 
 		}
 		return map[string]string{resolve.ResultURLKey: served}, nil
 	}
+	if r.cdn != "" {
+		return map[string]string{resolve.ResultURLKey: r.cdn}, nil
+	}
 	output, err := r.release.Output(r.output)
 	if err != nil {
 		return nil, err
 	}
 	return map[string]string{resolve.ResultURLKey: output.Reference}, nil
+}
+
+// sourceRefResolver answers the tag and commit of the one source that built a
+// component, from the Plan the release records. A person's override is refused,
+// as it is for any value the release supplies.
+type sourceRefResolver struct {
+	release   validationplan.Release
+	component string
+}
+
+func (r sourceRefResolver) Resolve(inputs map[string]string) (map[string]string, error) {
+	if inputs[resolve.InputOverrideKey] != "" {
+		return nil, fmt.Errorf("the release is authenticated, so a source it records cannot be overridden")
+	}
+	found := map[[2]string]validationplan.BuiltSource{}
+	for _, source := range r.release.Sources {
+		if slices.Contains(source.Components, r.component) {
+			found[[2]string{source.Repo, source.Commit}] = source
+		}
+	}
+	if len(found) != 1 {
+		return nil, fmt.Errorf("component %q was built from %d sources, and a ref needs exactly one", r.component, len(found))
+	}
+	for _, source := range found {
+		if source.Tag == "" || source.Commit == "" {
+			return nil, fmt.Errorf("the source of component %q records no tag and commit", r.component)
+		}
+		return map[string]string{resolve.ResultVersionKey: source.Tag, resolve.ResultRefKey: source.Commit}, nil
+	}
+	return nil, nil
 }
 
 // declaredResolver answers a version from what the subject declares. With no

@@ -18,6 +18,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/validationplan"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/validationplan/internal/nvkefixture"
 )
 
 // authoredConfig is the planner configuration the repository ships, so these
@@ -31,7 +32,9 @@ func digest(c string) string { return "sha256:" + strings.Repeat(c, 64) }
 
 // release holds the outputs the shipped registry names, each with its own
 // digest, so a swapped output changes the plan.
-func release() validationplan.Release {
+func release(t *testing.T) validationplan.Release {
+	t.Helper()
+	repo := nvkefixture.Repo(t)
 	outputs := []struct{ name, kind, platform, c string }{
 		{"nvke-controller", "oci", "", "a"},
 		{"cluster-api-provider-provisioned", "oci", "", "b"},
@@ -62,10 +65,12 @@ func release() validationplan.Release {
 			r.Outputs[i].Components = []string{"nvkectl-module-tags"}
 		case "nvke-node-image-amd64":
 			r.Outputs[i].Version = ""
+			r.Outputs[i].PayloadDigest = digest("7")
 			r.Outputs[i].Components = []string{"nvke-node-image-amd64", "nvke-cni-ovn"}
 			r.Outputs[i].ComponentVersions = map[string]string{"nvke-node-image-amd64": "v0.23.0", "nvke-cni-ovn": "v2.4.2"}
 		case "nvke-node-image-arm64":
 			r.Outputs[i].Version = ""
+			r.Outputs[i].PayloadDigest = digest("8")
 			r.Outputs[i].Components = []string{"nvke-node-image", "nvke-cni-ovn"}
 			r.Outputs[i].ComponentVersions = map[string]string{"nvke-node-image": "v0.23.0", "nvke-cni-ovn": "v2.4.2"}
 		}
@@ -73,7 +78,7 @@ func release() validationplan.Release {
 	// The sources the build Plan records. The cluster API provider comes from
 	// its own repository, so a stream can take its tests from another one.
 	r.Sources = []validationplan.BuiltSource{
-		{Repo: "https://example.test/nvke", Commit: strings.Repeat("1", 40), TreeHash: strings.Repeat("2", 40), Tag: "v0.23.0",
+		{Repo: repo.Dir, Commit: repo.Commit, TreeHash: repo.Tree, Tag: "v0.23.0",
 			Components: []string{"nvke-controller", "nvkectl-module-tags", "nvke-node-image-amd64", "nvke-node-image"}},
 		{Repo: "https://example.test/capi", Commit: strings.Repeat("3", 40), Tag: "v1.0.0", Components: []string{"capi-component"}},
 		{Repo: "https://example.test/ovn", Commit: strings.Repeat("4", 40), Tag: "v2.4.2", Components: []string{"nvke-cni-ovn"}},
@@ -81,27 +86,18 @@ func release() validationplan.Release {
 	return r
 }
 
-// nvkeTree is the part of an NVKE tree the built-in strategies read.
+// nvkeTree is a repository holding the part of an NVKE tree the strategies
+// read, at the commit release(t) records only when that release was built from
+// the same repository.
 func nvkeTree(t *testing.T) string {
 	t.Helper()
-	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "make"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	pins := "KIND_VERSION := v0.31.0\nCAPI_VERSION := v1.11.0\nNERDCTL_VERSION := 2.2.0\n"
-	if err := os.WriteFile(filepath.Join(root, "make", "tool-versions.mk"), []byte(pins), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return root
+	return nvkefixture.Repo(t).Dir
 }
 
 func input(t *testing.T, rel validationplan.Release, set map[string]string) validationplan.Input {
 	t.Helper()
 	if set == nil {
 		set = map[string]string{}
-	}
-	if _, ok := set[VarNVKERoot]; !ok {
-		set[VarNVKERoot] = nvkeTree(t)
 	}
 	return validationplan.Input{Release: rel, Config: authoredConfig, Vars: set}
 }
@@ -139,7 +135,7 @@ func find(t *testing.T, plan qualification.Plan, name string) qualification.Comp
 }
 
 func TestPlanMakesOneTargetPerStream(t *testing.T) {
-	result, err := Planner{}.Plan(context.Background(), input(t, release(), nil))
+	result, err := Planner{}.Plan(context.Background(), input(t, release(t), nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,8 +157,8 @@ func TestPlanMakesOneTargetPerStream(t *testing.T) {
 				t.Errorf("target %s component %s = %+v, want the release output %s", target.ID, name, got, digest(c))
 			}
 		}
-		if got := target.Inputs.Components["cni-ovn"]; got.Origin != validationplan.OriginDeclared || got.Version != "2.4.2" {
-			t.Errorf("target %s cni-ovn = %+v, want the declared version", target.ID, got)
+		if got := target.Inputs.Components["cni-ovn"]; got.Origin != validationplan.OriginResolved || got.Version != "2.4.2" {
+			t.Errorf("target %s cni-ovn = %+v, want the version the lock files hold", target.ID, got)
 		}
 		if got := target.Inputs.Components["kind"]; got.Origin != validationplan.OriginResolved || got.Version != "v0.31.0" {
 			t.Errorf("target %s kind = %+v, want the NVKE pin", target.ID, got)
@@ -175,7 +171,7 @@ func TestPlanMakesOneTargetPerStream(t *testing.T) {
 }
 
 func TestPlanResolvesReleaseComponentsToTheirSourceTagsAndReferences(t *testing.T) {
-	result, err := Planner{}.Plan(context.Background(), input(t, release(), nil))
+	result, err := Planner{}.Plan(context.Background(), input(t, release(t), nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,10 +188,10 @@ func TestPlanResolvesReleaseComponentsToTheirSourceTagsAndReferences(t *testing.
 			t.Errorf("%s url = %q, want the output reference", name, got.URL)
 		}
 	}
-	for name, c := range map[string]string{"os-image-amd64": "e", "os-image-arm64": "f"} {
+	for name, hex := range map[string]string{"os-image-amd64": amd64Hex, "os-image-arm64": arm64Hex} {
 		got := find(t, plan, name)
-		if got.Version != "" || !strings.HasSuffix(got.URL, "@"+digest(c)) {
-			t.Errorf("%s = %+v, want a location carrying the digest and no version", name, got)
+		if got.Version != "" || !strings.HasPrefix(got.URL, cdnBase+"/") || !strings.Contains(got.URL, "/"+hex+"/") {
+			t.Errorf("%s = %+v, want a CDN location carrying the raw digest and no version", name, got)
 		}
 	}
 	if got := find(t, plan, "kind"); got.Version != "v0.31.0" || got.VersionStrategy != "makeVar" {
@@ -203,14 +199,14 @@ func TestPlanResolvesReleaseComponentsToTheirSourceTagsAndReferences(t *testing.
 	}
 }
 
-func TestPlanRecordsTheExactDeclaredKubeAndOVNVersions(t *testing.T) {
-	result, err := Planner{}.Plan(context.Background(), input(t, release(), nil))
+func TestPlanReadsKubeAndOVNFromTheLockFilesAtTheReleasesCommit(t *testing.T) {
+	result, err := Planner{}.Plan(context.Background(), input(t, release(t), nil))
 	if err != nil {
 		t.Fatal(err)
 	}
 	plan := decodePlan(t, result.Plans[0])
-	if got := find(t, plan, "cni-ovn"); got.Version != "2.4.2" || got.VersionStrategy != StrategyDeclared {
-		t.Errorf("cni-ovn = %+v, want the declared 2.4.2 through %s", got, StrategyDeclared)
+	if got := find(t, plan, "cni-ovn"); got.Version != "2.4.2" || got.VersionStrategy != "lockedPackage" {
+		t.Errorf("cni-ovn = %+v, want 2.4.2 through lockedPackage", got)
 	}
 	streams := plan.Combinations[0].Streams
 	if len(streams) != 2 {
@@ -223,14 +219,14 @@ func TestPlanRecordsTheExactDeclaredKubeAndOVNVersions(t *testing.T) {
 				kube = &stream.Dependencies[i]
 			}
 		}
-		if kube == nil || kube.Version != "1.36.3" || kube.VersionStrategy != StrategyDeclared || stream.Capabilities["kube"] != "1.36" {
+		if kube == nil || kube.Version != "1.36.3" || kube.VersionStrategy != "lockedPackage" || stream.Capabilities["kube"] != "1.36" {
 			t.Errorf("%s kube = %+v, want 1.36.3 for the stream's minor %q", stream.Name, kube, stream.Capabilities["kube"])
 		}
 	}
 }
 
 func TestPlanKeepsADigestBoundPlan(t *testing.T) {
-	result, err := Planner{}.Plan(context.Background(), input(t, release(), nil))
+	result, err := Planner{}.Plan(context.Background(), input(t, release(t), nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,13 +249,12 @@ func TestPlanKeepsADigestBoundPlan(t *testing.T) {
 }
 
 func TestPlanIsDeterministic(t *testing.T) {
-	tree := nvkeTree(t)
-	set := func() map[string]string { return map[string]string{VarNVKERoot: tree} }
-	first, err := Planner{}.Plan(context.Background(), input(t, release(), set()))
+	rel := release(t)
+	first, err := Planner{}.Plan(context.Background(), input(t, rel, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := Planner{}.Plan(context.Background(), input(t, release(), set()))
+	second, err := Planner{}.Plan(context.Background(), input(t, rel, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,11 +266,11 @@ func TestPlanIsDeterministic(t *testing.T) {
 }
 
 func TestPlanDifferentReleasesGiveDifferentDigests(t *testing.T) {
-	other := release()
+	other := release(t)
 	other.Reference = "registry.example.test/nvkr/releases@" + digest("9")
 	other.Outputs[0].Digest = digest("9")
 	other.Outputs[0].Reference = "registry.example.test/nvkr/nvke-controller@" + digest("9")
-	a, err := Planner{}.Plan(context.Background(), input(t, release(), nil))
+	a, err := Planner{}.Plan(context.Background(), input(t, release(t), nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +285,7 @@ func TestPlanDifferentReleasesGiveDifferentDigests(t *testing.T) {
 
 func TestPlanServedImageOverridesTheLocation(t *testing.T) {
 	served := "https://images.example.test/nvkr/node-amd64.qcow2"
-	result, err := Planner{}.Plan(context.Background(), input(t, release(), map[string]string{VarOverrides: "os-image-amd64=" + served}))
+	result, err := Planner{}.Plan(context.Background(), input(t, release(t), map[string]string{VarOverrides: "os-image-amd64=" + served}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,7 +324,7 @@ func TestPlanCopiesEachStreamsCapabilitiesAndParameters(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	in := input(t, release(), nil)
+	in := input(t, release(t), nil)
 	in.Config = filepath.Join(dir, "planner.json")
 	result, err := Planner{}.Plan(context.Background(), in)
 	if err != nil {
@@ -368,26 +363,78 @@ func TestPlanCopiesEachStreamsCapabilitiesAndParameters(t *testing.T) {
 	}
 }
 
-func TestServedImageIsNotVouchedForByTheRelease(t *testing.T) {
+const (
+	cdnBase  = "https://d1veq6e8nuk2fy.cloudfront.net"
+	cdnPath  = "nvkr/node-images"
+	amd64Hex = "7777777777777777777777777777777777777777777777777777777777777777"
+	arm64Hex = "8888888888888888888888888888888888888888888888888888888888888888"
+)
+
+func TestNodeImagesAreAssumedOnTheCDNAndCarryTheirReleaseIdentity(t *testing.T) {
+	result, err := Planner{}.Plan(context.Background(), input(t, release(t), nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]validationplan.Component{
+		"os-image-amd64": {
+			Origin: validationplan.OriginRelease, Version: "v0.23.0",
+			Reference:     "registry.example.test/nvkr/nvke-node-image-amd64@" + digest("e"),
+			URL:           cdnBase + "/" + cdnPath + "/v0.23.0/amd64/" + amd64Hex + "/nvke-node-image-amd64.qcow2",
+			PayloadDigest: digest("7"),
+		},
+		"os-image-arm64": {
+			Origin: validationplan.OriginRelease, Version: "v0.23.0",
+			Reference:     "registry.example.test/nvkr/nvke-node-image-arm64@" + digest("f"),
+			URL:           cdnBase + "/" + cdnPath + "/v0.23.0/arm64/" + arm64Hex + "/nvke-node-image-arm64.qcow2",
+			PayloadDigest: digest("8"),
+		},
+	}
+	for _, target := range result.Targets {
+		for name, w := range want {
+			if got := target.Inputs.Components[name]; got != w {
+				t.Errorf("target %s %s = %+v, want %+v", target.ID, name, got, w)
+			}
+		}
+	}
+}
+
+func TestAServedURLReplacesTheCDNLocationAndKeepsTheReleaseIdentity(t *testing.T) {
 	served := "https://images.example.test/node-amd64.qcow2"
-	result, err := Planner{}.Plan(context.Background(), input(t, release(), map[string]string{VarOverrides: "os-image-amd64=" + served}))
+	result, err := Planner{}.Plan(context.Background(), input(t, release(t), map[string]string{VarOverrides: "os-image-amd64=" + served}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, target := range result.Targets {
-		served1 := target.Inputs.Components["os-image-amd64"]
-		if served1.URL != served || served1.Reference != "" || served1.Origin != validationplan.OriginResolved {
-			t.Errorf("target %s os-image-amd64 = %+v, want the served URL as resolved", target.ID, served1)
+		got := target.Inputs.Components["os-image-amd64"]
+		if got.URL != served || got.Version != "v0.23.0" || got.PayloadDigest != digest("7") || !strings.HasSuffix(got.Reference, "@"+digest("e")) || got.Origin != validationplan.OriginRelease {
+			t.Errorf("target %s os-image-amd64 = %+v, want the served URL with the release's identity", target.ID, got)
 		}
-		unserved := target.Inputs.Components["os-image-arm64"]
-		if unserved.Origin != validationplan.OriginRelease || !strings.HasSuffix(unserved.Reference, "@"+digest("f")) || unserved.Version != "v0.23.0" {
-			t.Errorf("target %s os-image-arm64 = %+v, want the release reference and the NVKE tag", target.ID, unserved)
+		other := target.Inputs.Components["os-image-arm64"]
+		if !strings.HasPrefix(other.URL, cdnBase+"/") {
+			t.Errorf("target %s os-image-arm64 = %+v, want the CDN location", target.ID, other)
+		}
+	}
+}
+
+func TestACDNLocationFailsClosedWithoutWhatItsKeyNeeds(t *testing.T) {
+	noDigest := release(t)
+	noPlatform := release(t)
+	for i := range noDigest.Outputs {
+		if noDigest.Outputs[i].Name == "nvke-node-image-amd64" {
+			noDigest.Outputs[i].PayloadDigest = ""
+			noPlatform.Outputs[i].Platform = ""
+		}
+	}
+	for name, rel := range map[string]validationplan.Release{"raw payload digest": noDigest, "platform": noPlatform} {
+		_, err := Planner{}.Plan(context.Background(), input(t, rel, nil))
+		if err == nil || codeOf(t, err) != e.CodeUsage || !strings.Contains(err.Error(), "nvke-node-image-amd64") {
+			t.Errorf("a release with no %s: err = %v, want a refusal naming the output", name, err)
 		}
 	}
 }
 
 func TestNodeImagesTakeTheTagOfTheirOperatingSystemImageComponent(t *testing.T) {
-	result, err := Planner{}.Plan(context.Background(), input(t, release(), nil))
+	result, err := Planner{}.Plan(context.Background(), input(t, release(t), nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -401,20 +448,8 @@ func TestNodeImagesTakeTheTagOfTheirOperatingSystemImageComponent(t *testing.T) 
 	}
 }
 
-func TestNodeImageKeepsItsTagWhenServedAtAURL(t *testing.T) {
-	served := "https://images.example.test/node-amd64.qcow2"
-	result, err := Planner{}.Plan(context.Background(), input(t, release(), map[string]string{VarOverrides: "os-image-amd64=" + served}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := result.Targets[0].Inputs.Components["os-image-amd64"]
-	if got.URL != served || got.Version != "v0.23.0" {
-		t.Fatalf("os-image-amd64 = %+v, want the served URL and the NVKE tag", got)
-	}
-}
-
 func TestNodeImageWithNoTaggedOperatingSystemComponentFailsClosed(t *testing.T) {
-	untagged := release()
+	untagged := release(t)
 	for i := range untagged.Outputs {
 		if untagged.Outputs[i].Name == "nvke-node-image-arm64" {
 			untagged.Outputs[i].ComponentVersions = map[string]string{"nvke-cni-ovn": "v2.4.2"}
@@ -427,7 +462,7 @@ func TestNodeImageWithNoTaggedOperatingSystemComponentFailsClosed(t *testing.T) 
 }
 
 func TestPlanRefusesAReleaseOutputWithNoSingleSourceVersion(t *testing.T) {
-	untagged := release()
+	untagged := release(t)
 	untagged.Outputs[0].Version = ""
 	_, err := Planner{}.Plan(context.Background(), input(t, untagged, nil))
 	if err == nil || codeOf(t, err) != e.CodeUsage || !strings.Contains(err.Error(), "no single source version") {
@@ -436,10 +471,12 @@ func TestPlanRefusesAReleaseOutputWithNoSingleSourceVersion(t *testing.T) {
 }
 
 func TestPlanFailsClosed(t *testing.T) {
-	missingOutput := release()
+	missingOutput := release(t)
 	missingOutput.Outputs = missingOutput.Outputs[1:]
-	duplicate := release()
+	duplicate := release(t)
 	duplicate.Outputs = append(duplicate.Outputs, duplicate.Outputs[0])
+	noSources := release(t)
+	noSources.Sources = nil
 
 	tests := []struct {
 		name string
@@ -447,14 +484,14 @@ func TestPlanFailsClosed(t *testing.T) {
 		set  map[string]string
 		want e.Code
 	}{
-		{"no NVKE tree", release(), map[string]string{VarNVKERoot: ""}, e.CodeUsage},
-		{"NVKE tree is not a directory", release(), map[string]string{VarNVKERoot: "/nonexistent/nvke"}, e.CodeUsage},
-		{"a variable the planner does not take", release(), map[string]string{"nvke-rot": "./tree"}, e.CodeUsage},
-		{"an override NVKE's subject does not list", release(), map[string]string{VarOverrides: "not-a-component=x"}, e.CodeUsage},
-		{"an override of a version the release supplies", release(), map[string]string{VarOverrides: "controller=v1.0.0"}, e.CodeUsage},
-		{"a served image that is not https", release(), map[string]string{VarOverrides: "os-image-amd64=http://images.example.test/a.qcow2"}, e.CodeUsage},
-		{"an override that is not name=value", release(), map[string]string{VarOverrides: "os-image-amd64"}, e.CodeUsage},
-		{"an override named twice", release(), map[string]string{VarOverrides: "kind=v1,kind=v2"}, e.CodeUsage},
+		{"no NVKE tree and a release that lists no sources", noSources, nil, e.CodeUsage},
+		{"NVKE tree is not a directory", release(t), map[string]string{VarNVKERoot: "/nonexistent/nvke"}, e.CodeUsage},
+		{"a variable the planner does not take", release(t), map[string]string{"nvke-rot": "./tree"}, e.CodeUsage},
+		{"an override NVKE's subject does not list", release(t), map[string]string{VarOverrides: "not-a-component=x"}, e.CodeUsage},
+		{"an override of a version the release supplies", release(t), map[string]string{VarOverrides: "controller=v1.0.0"}, e.CodeUsage},
+		{"a served image that is not https", release(t), map[string]string{VarOverrides: "os-image-amd64=http://images.example.test/a.qcow2"}, e.CodeUsage},
+		{"an override that is not name=value", release(t), map[string]string{VarOverrides: "os-image-amd64"}, e.CodeUsage},
+		{"an override named twice", release(t), map[string]string{VarOverrides: "kind=v1,kind=v2"}, e.CodeUsage},
 		{"an output the registry names is absent", missingOutput, nil, e.CodeUsage},
 		{"two outputs share a name", duplicate, nil, e.CodeUsage},
 	}
@@ -463,9 +500,6 @@ func TestPlanFailsClosed(t *testing.T) {
 			set := tc.set
 			if set == nil {
 				set = map[string]string{}
-			}
-			if _, ok := set[VarNVKERoot]; !ok {
-				set[VarNVKERoot] = nvkeTree(t)
 			}
 			result, err := Planner{}.Plan(context.Background(), validationplan.Input{Release: tc.rel, Config: authoredConfig, Vars: set})
 			if err == nil {
@@ -484,14 +518,14 @@ func TestPlanFailsClosed(t *testing.T) {
 func TestPlanRefusesACanceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := Planner{}.Plan(ctx, input(t, release(), nil))
+	_, err := Planner{}.Plan(ctx, input(t, release(t), nil))
 	if err == nil || codeOf(t, err) != e.CodeTimeout {
 		t.Fatalf("err = %v, want a timeout", err)
 	}
 }
 
 func TestDeclaredStrategy(t *testing.T) {
-	factory := strategies(release()).Version[StrategyDeclared]
+	factory := strategies(release(t)).Version[StrategyDeclared]
 	r, err := factory(nil, "")
 	if err != nil {
 		t.Fatal(err)
@@ -545,7 +579,7 @@ func TestDeclaredStrategy(t *testing.T) {
 }
 
 func TestDeclaredStrategyTable(t *testing.T) {
-	factory := strategies(release()).Version[StrategyDeclared]
+	factory := strategies(release(t)).Version[StrategyDeclared]
 
 	t.Run("a minor resolves to its declared patch", func(t *testing.T) {
 		r, err := factory(map[string]string{"1.36": "1.36.3", "1.35": "1.35.3"}, "")
@@ -604,7 +638,7 @@ func TestDeclaredStrategyTable(t *testing.T) {
 }
 
 func TestReleaseStrategies(t *testing.T) {
-	s := strategies(release())
+	s := strategies(release(t))
 	version := s.Version[StrategyVersion]
 	location := s.Location[StrategyLocation]
 
@@ -679,11 +713,13 @@ func plannersWith(t *testing.T, extra map[string]any) string {
 }
 
 func TestTestOriginDefaultsToTheControllersSource(t *testing.T) {
-	result, err := Planner{}.Plan(context.Background(), input(t, release(), nil))
+	rel := release(t)
+	result, err := Planner{}.Plan(context.Background(), input(t, rel, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := validationplan.TestOrigin{Repo: "https://example.test/nvke", Commit: strings.Repeat("1", 40), TreeHash: strings.Repeat("2", 40), Tag: "v0.23.0"}
+	nvke := rel.Sources[0]
+	want := validationplan.TestOrigin{Repo: nvke.Repo, Commit: nvke.Commit, TreeHash: nvke.TreeHash, Tag: "v0.23.0"}
 	for _, target := range result.Targets {
 		if target.Inputs.TestOrigin == nil || *target.Inputs.TestOrigin != want {
 			t.Errorf("target %s testOrigin = %+v, want %+v", target.ID, target.Inputs.TestOrigin, want)
@@ -692,7 +728,8 @@ func TestTestOriginDefaultsToTheControllersSource(t *testing.T) {
 }
 
 func TestAStreamCanTakeItsTestsFromAnotherComponentsSource(t *testing.T) {
-	in := input(t, release(), nil)
+	rel := release(t)
+	in := input(t, rel, nil)
 	in.Config = plannersWith(t, map[string]any{"streams": map[string]any{
 		"forge-gb200-arm64-ubuntu-26.04-kube-1.36": map[string]any{"testOrigin": map[string]any{"fromInput": "capi-provisioned"}},
 	}})
@@ -708,7 +745,7 @@ func TestAStreamCanTakeItsTestsFromAnotherComponentsSource(t *testing.T) {
 				t.Errorf("arm64 testOrigin = %+v, want the cluster API provider's source", target.Inputs.TestOrigin)
 			}
 		default:
-			if repo != "https://example.test/nvke" {
+			if repo != rel.Sources[0].Repo {
 				t.Errorf("%s testOrigin = %+v, want the default controller source", target.Inputs.TestEnv, target.Inputs.TestOrigin)
 			}
 		}
@@ -716,7 +753,7 @@ func TestAStreamCanTakeItsTestsFromAnotherComponentsSource(t *testing.T) {
 }
 
 func TestTestOriginIsConfiguredForEveryStreamAtOnce(t *testing.T) {
-	in := input(t, release(), nil)
+	in := input(t, release(t), nil)
 	in.Config = plannersWith(t, map[string]any{"testOrigin": map[string]any{"fromInput": "capi-provisioned"}})
 	result, err := Planner{}.Plan(context.Background(), in)
 	if err != nil {
@@ -730,21 +767,29 @@ func TestTestOriginIsConfiguredForEveryStreamAtOnce(t *testing.T) {
 }
 
 func TestAReleaseThatListsNoSourcesHasNoTestOrigin(t *testing.T) {
-	local := release()
-	local.Sources = nil
-	result, err := Planner{}.Plan(context.Background(), input(t, local, nil))
+	registry, err := qualification.LoadRegistry(filepath.Join(filepath.Dir(authoredConfig), "registry.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, target := range result.Targets {
-		if target.Inputs.TestOrigin != nil {
-			t.Errorf("%s testOrigin = %+v, want none for a release with no sources", target.ID, target.Inputs.TestOrigin)
-		}
+	local := release(t)
+	local.Sources = nil
+	origin, err := testOrigin(registry, local, "controller")
+	if err != nil || origin != nil {
+		t.Fatalf("origin = %+v, %v, want none for a release with no sources", origin, err)
+	}
+}
+
+func TestTheShippedRegistryCannotResolveAReleaseThatListsNoSources(t *testing.T) {
+	local := release(t)
+	local.Sources = nil
+	_, err := Planner{}.Plan(context.Background(), input(t, local, map[string]string{VarNVKERoot: nvkeTree(t)}))
+	if err == nil || codeOf(t, err) != e.CodeUsage || !strings.Contains(err.Error(), "os-image") {
+		t.Fatalf("err = %v, want a refusal naming os-image, whose ref only a recorded source supplies", err)
 	}
 }
 
 func TestTestOriginFailsClosed(t *testing.T) {
-	noSource := release()
+	noSource := release(t)
 	noSource.Sources = noSource.Sources[1:]
 	tests := []struct {
 		name string
@@ -752,13 +797,13 @@ func TestTestOriginFailsClosed(t *testing.T) {
 		cfg  map[string]any
 		want string
 	}{
-		{"a component the registry does not have", release(), map[string]any{"testOrigin": map[string]any{"fromInput": "nonesuch"}}, "no component"},
-		{"a component built from no release output", release(), map[string]any{"testOrigin": map[string]any{"fromInput": "kube"}}, "not built from a release output"},
-		{"an output built from several sources", release(), map[string]any{"testOrigin": map[string]any{"fromInput": "os-image-amd64"}}, "single test origin"},
+		{"a component the registry does not have", release(t), map[string]any{"testOrigin": map[string]any{"fromInput": "nonesuch"}}, "no component"},
+		{"a component built from no release output", release(t), map[string]any{"testOrigin": map[string]any{"fromInput": "kube"}}, "not built from a release output"},
+		{"an output built from several sources", release(t), map[string]any{"testOrigin": map[string]any{"fromInput": "os-image-amd64"}}, "single source"},
 		{"an output whose source the Plan does not record", noSource, nil, "no source"},
-		{"a stream the plan does not contain", release(), map[string]any{"streams": map[string]any{"forge-nonesuch": map[string]any{"testOrigin": map[string]any{"fromInput": "controller"}}}}, "does not contain"},
-		{"a testOrigin with no input", release(), map[string]any{"testOrigin": map[string]any{"fromInput": ""}}, "fromInput"},
-		{"a stream with no testOrigin", release(), map[string]any{"streams": map[string]any{"forge-gb200-amd64-ubuntu-26.04-kube-1.36": map[string]any{}}}, "requires testOrigin"},
+		{"a stream the plan does not contain", release(t), map[string]any{"streams": map[string]any{"forge-nonesuch": map[string]any{"testOrigin": map[string]any{"fromInput": "controller"}}}}, "does not contain"},
+		{"a testOrigin with no input", release(t), map[string]any{"testOrigin": map[string]any{"fromInput": ""}}, "fromInput"},
+		{"a stream with no testOrigin", release(t), map[string]any{"streams": map[string]any{"forge-gb200-amd64-ubuntu-26.04-kube-1.36": map[string]any{}}}, "requires testOrigin"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -777,5 +822,152 @@ func TestTestOriginFailsClosed(t *testing.T) {
 				t.Fatalf("a failure returned targets: %+v", result)
 			}
 		})
+	}
+}
+
+func TestTheSourceTreeIsFetchedFromTheReleaseAndRemoved(t *testing.T) {
+	rel := release(t)
+	scratch := t.TempDir()
+	t.Setenv("TMPDIR", scratch)
+	result, err := Planner{}.Plan(context.Background(), input(t, rel, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The values come from the fixture commit's own files.
+	want := map[string]string{"kind": "v0.31.0", "clusterctl": "v1.11.0", "nerdctl": "2.2.0", "kube": "1.36.3", "cni-ovn": "2.4.2", "os-image": "v0.23.0"}
+	for name, version := range want {
+		if got := result.Targets[0].Inputs.Components[name]; got.Version != version {
+			t.Errorf("%s = %+v, want version %s from the release's source", name, got, version)
+		}
+	}
+	left, err := os.ReadDir(scratch)
+	if err != nil || len(left) != 0 {
+		t.Fatalf("the fetched tree was left behind: %v, %v", left, err)
+	}
+}
+
+func TestANamedTreeReplacesTheFetch(t *testing.T) {
+	rel := release(t)
+	fetched, err := Planner{}.Plan(context.Background(), input(t, rel, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A tree that holds other pins shows the named tree is the one read.
+	other := nvkefixture.Repo(t)
+	if err := os.WriteFile(filepath.Join(other.Dir, "make", "tool-versions.mk"), []byte("KIND_VERSION ?= v9.9.9\nCAPI_VERSION ?= v1.11.0\nNERDCTL_VERSION ?= 2.2.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	named, err := Planner{}.Plan(context.Background(), input(t, rel, map[string]string{VarNVKERoot: other.Dir}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fetched.Targets[0].Inputs.Components["kind"].Version; got != "v0.31.0" {
+		t.Errorf("fetched kind = %q", got)
+	}
+	if got := named.Targets[0].Inputs.Components["kind"].Version; got != "v9.9.9" {
+		t.Errorf("named-tree kind = %q, want the pin in the tree that was named", got)
+	}
+}
+
+func TestAnUnfetchableOrMismatchedSourceFailsClosed(t *testing.T) {
+	wrongTree := release(t)
+	wrongTree.Sources[0].TreeHash = strings.Repeat("0", 40)
+	noCommit := release(t)
+	noCommit.Sources[0].Commit = strings.Repeat("f", 40)
+	noTree := release(t)
+	noTree.Sources[0].TreeHash = ""
+	missingRepo := release(t)
+	missingRepo.Sources[0].Repo = filepath.Join(t.TempDir(), "absent")
+	for name, rel := range map[string]validationplan.Release{"a tree hash that differs": wrongTree, "a commit the repository lacks": noCommit, "no tree hash": noTree, "a repository that is absent": missingRepo} {
+		t.Run(name, func(t *testing.T) {
+			scratch := t.TempDir()
+			t.Setenv("TMPDIR", scratch)
+			result, err := Planner{}.Plan(context.Background(), input(t, rel, nil))
+			if err == nil {
+				t.Fatalf("a plan was made: %+v", result)
+			}
+			var coded *e.Error
+			if !errors.As(err, &coded) {
+				t.Fatalf("error %v carries no code", err)
+			}
+			if len(result.Targets) != 0 {
+				t.Fatalf("a failure returned targets: %+v", result)
+			}
+			if left, _ := os.ReadDir(scratch); len(left) != 0 {
+				t.Fatalf("a failed fetch left %v behind", left)
+			}
+		})
+	}
+}
+
+func TestATreeThatLacksTheNodeImagesCommitFailsClosed(t *testing.T) {
+	rel := release(t)
+	// The cluster API provider is built from its own repository. Resolving
+	// against that repository leaves the node image's commit absent from the
+	// tree, so what the image carries cannot be read.
+	capi := nvkefixture.RepoWith(t, "KIND_VERSION ?= v7.7.7\nCAPI_VERSION ?= v1.11.0\nNERDCTL_VERSION ?= 2.2.0\n")
+	rel.Sources[1].Repo, rel.Sources[1].Commit, rel.Sources[1].TreeHash = capi.Dir, capi.Commit, capi.Tree
+
+	in := input(t, rel, nil)
+	in.Config = plannersWith(t, map[string]any{"sourceTree": map[string]any{"fromInput": "capi-provisioned"}})
+	result, err := Planner{}.Plan(context.Background(), in)
+	if err == nil || !strings.Contains(err.Error(), "os-image/packages") {
+		t.Fatalf("err = %v, want a refusal to read the node image's lock files at a commit the tree lacks", err)
+	}
+	if len(result.Targets) != 0 {
+		t.Fatalf("a failure returned targets: %+v", result)
+	}
+}
+
+func TestTheSourceTreeConfigurationFailsClosed(t *testing.T) {
+	for name, tree := range map[string]string{"an empty fromInput": "", "a component with no release output": "kube", "a component the registry lacks": "nonesuch"} {
+		t.Run(name, func(t *testing.T) {
+			in := input(t, release(t), nil)
+			in.Config = plannersWith(t, map[string]any{"sourceTree": map[string]any{"fromInput": tree}})
+			result, err := Planner{}.Plan(context.Background(), in)
+			if err == nil || codeOf(t, err) != e.CodeUsage {
+				t.Fatalf("err = %v, want a usage error", err)
+			}
+			if len(result.Targets) != 0 {
+				t.Fatalf("a failure returned targets: %+v", result)
+			}
+		})
+	}
+}
+
+func TestSourceRefStrategy(t *testing.T) {
+	rel := release(t)
+	factory := strategies(rel).Version[StrategySourceRef]
+	r, err := factory(map[string]string{withOutput: "nvke-node-image-amd64", withComponent: "nvke-node-image-amd64"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := r.Resolve(map[string]string{})
+	if err != nil || got[resolve.ResultVersionKey] != "v0.23.0" || got[resolve.ResultRefKey] != rel.Sources[0].Commit {
+		t.Fatalf("got %v, %v, want the source's tag and commit", got, err)
+	}
+	if _, err := r.Resolve(map[string]string{resolve.InputOverrideKey: "v1"}); err == nil {
+		t.Error("an override was accepted for a source the release records")
+	}
+	bad := map[string]map[string]string{
+		"no output":                   {withComponent: "nvke-node-image-amd64"},
+		"no component":                {withOutput: "nvke-node-image-amd64"},
+		"a component not in it":       {withOutput: "nvke-node-image-amd64", withComponent: "nonesuch"},
+		"an output the release lacks": {withOutput: "nonesuch", withComponent: "x"},
+		"another key":                 {withOutput: "nvke-node-image-amd64", withComponent: "nvke-node-image-amd64", "extra": "x"},
+	}
+	for name, with := range bad {
+		if _, err := factory(with, ""); err == nil {
+			t.Errorf("%s: a strategy was built", name)
+		}
+	}
+	two := release(t)
+	two.Sources = append(two.Sources, validationplan.BuiltSource{Repo: "https://example.test/other", Commit: strings.Repeat("5", 40), Tag: "v1", Components: []string{"nvke-node-image-amd64"}})
+	r, err = strategies(two).Version[StrategySourceRef](map[string]string{withOutput: "nvke-node-image-amd64", withComponent: "nvke-node-image-amd64"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Resolve(map[string]string{}); err == nil {
+		t.Error("a component built from two sources gave a ref")
 	}
 }

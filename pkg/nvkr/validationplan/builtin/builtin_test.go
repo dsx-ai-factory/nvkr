@@ -5,12 +5,11 @@ package builtin
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/validationplan"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/validationplan/internal/nvkefixture"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/validationplan/nvkequalify"
 )
 
@@ -20,7 +19,9 @@ const shippedPlanners = "../../../../inputs/testing/planners"
 
 func digest(c string) string { return "sha256:" + strings.Repeat(c, 64) }
 
-func release() validationplan.Release {
+func release(t *testing.T) validationplan.Release {
+	t.Helper()
+	repo := nvkefixture.Repo(t)
 	names := []struct{ name, kind, c string }{
 		{"nvke-controller", "oci", "a"},
 		{"cluster-api-provider-provisioned", "oci", "b"},
@@ -37,7 +38,7 @@ func release() validationplan.Release {
 		})
 	}
 	r.Sources = []validationplan.BuiltSource{{
-		Repo: "https://example.test/nvke", Commit: strings.Repeat("1", 40), Tag: "v0.23.0",
+		Repo: repo.Dir, Commit: repo.Commit, TreeHash: repo.Tree, Tag: "v0.23.0",
 		Components: []string{"nvke-controller", "nvke-node-image-amd64", "nvke-node-image"},
 	}}
 	for i := range r.Outputs {
@@ -45,25 +46,16 @@ func release() validationplan.Release {
 		case "nvke-controller":
 			r.Outputs[i].Components = []string{"nvke-controller"}
 		case "nvke-node-image-amd64":
+			r.Outputs[i].Platform, r.Outputs[i].PayloadDigest = "linux/amd64", digest("7")
+			r.Outputs[i].Components = []string{"nvke-node-image-amd64"}
 			r.Outputs[i].ComponentVersions = map[string]string{"nvke-node-image-amd64": "v0.23.0"}
 		case "nvke-node-image-arm64":
+			r.Outputs[i].Platform, r.Outputs[i].PayloadDigest = "linux/arm64", digest("8")
+			r.Outputs[i].Components = []string{"nvke-node-image"}
 			r.Outputs[i].ComponentVersions = map[string]string{"nvke-node-image": "v0.23.0"}
 		}
 	}
 	return r
-}
-
-func nvkeTree(t *testing.T) string {
-	t.Helper()
-	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "make"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	pins := "KIND_VERSION := v0.31.0\nCAPI_VERSION := v1.11.0\nNERDCTL_VERSION := 2.2.0\n"
-	if err := os.WriteFile(filepath.Join(root, "make", "tool-versions.mk"), []byte(pins), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return root
 }
 
 func TestPlannersListsTheNVKEPlanner(t *testing.T) {
@@ -78,12 +70,12 @@ func TestPlannersListsTheNVKEPlanner(t *testing.T) {
 // planner and the builder agree. It does not prove anything about a real
 // published release.
 func TestShippedInputsBuildAPlan(t *testing.T) {
+	rel := release(t)
 	build := func() *validationplan.Plan {
 		plan, err := validationplan.Build(context.Background(), validationplan.Request{
-			Release:     release(),
+			Release:     rel,
 			PlannersDir: shippedPlanners,
 			Vars: map[string]map[string]string{nvkequalify.Name: {
-				nvkequalify.VarNVKERoot:  nvkeTree(t),
 				nvkequalify.VarOverrides: "os-image-amd64=https://images.example.test/node-amd64.qcow2",
 			}},
 		}, Planners())
@@ -104,7 +96,7 @@ func TestShippedInputsBuildAPlan(t *testing.T) {
 		if target.Executor != validationplan.ExecutorNVKEE2EGoTest {
 			t.Errorf("%s executor = %q", target.ID, target.Executor)
 		}
-		if o := target.Inputs.TestOrigin; o == nil || o.Repo != "https://example.test/nvke" || o.Commit != strings.Repeat("1", 40) {
+		if o := target.Inputs.TestOrigin; o == nil || o.Repo != rel.Sources[0].Repo || o.Commit != rel.Sources[0].Commit {
 			t.Errorf("%s testOrigin = %+v, want the controller's source by default", target.ID, o)
 		}
 		if target.Source.PlanDigest != plan.PlannerPlans[0].Digest {

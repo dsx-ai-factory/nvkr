@@ -39,6 +39,11 @@ type Config struct {
 	// component in Streams.
 	TestOrigin *TestOriginConfig `json:"testOrigin,omitempty"`
 
+	// SourceTree selects the component whose producer's source NVKE's strategies
+	// resolve against: the tool pins, the locked package versions and the ref
+	// of the node image. It defaults to the controller.
+	SourceTree *SourceTreeConfig `json:"sourceTree,omitempty"`
+
 	// Streams holds settings for one stream, keyed by the stream's name in the
 	// policy. A name the plan does not contain fails the plan.
 	Streams map[string]StreamConfig `json:"streams,omitempty"`
@@ -53,6 +58,20 @@ type Config struct {
 // under, whose producer's source supplies the tests.
 type TestOriginConfig struct {
 	FromInput string `json:"fromInput"`
+}
+
+// SourceTreeConfig names the component, by the key the target lists it under,
+// whose source supplies the tree the planner resolves against.
+type SourceTreeConfig struct {
+	FromInput string `json:"fromInput"`
+}
+
+// treeInput returns the component the resolution tree comes from.
+func (c Config) treeInput() string {
+	if c.SourceTree != nil {
+		return c.SourceTree.FromInput
+	}
+	return defaultTestOriginInput
 }
 
 // StreamConfig is what one stream overrides.
@@ -98,6 +117,9 @@ func loadConfig(path string) (Config, files, error) {
 	}
 	if cfg.TestOrigin != nil && cfg.TestOrigin.FromInput == "" {
 		return Config{}, files{}, e.New(e.CodeUsage, "the %s planner configuration's testOrigin requires fromInput", Name)
+	}
+	if cfg.SourceTree != nil && cfg.SourceTree.FromInput == "" {
+		return Config{}, files{}, e.New(e.CodeUsage, "the %s planner configuration's sourceTree requires fromInput", Name)
 	}
 	for stream, s := range cfg.Streams {
 		if s.TestOrigin == nil || s.TestOrigin.FromInput == "" {

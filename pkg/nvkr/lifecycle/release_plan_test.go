@@ -81,8 +81,14 @@ func TestRootOutputsRefusesWhatAPullByDigestCannotUse(t *testing.T) {
 		assertCode(t, err, e.CodeAmbiguous)
 	}
 	outputs, err := rootOutputs([]delivery.PublicationOutput{good})
-	if err != nil || len(outputs) != 1 || outputs[0].Platform != "linux/arm64" || outputs[0].Components[0] != "c" {
+	if err != nil || len(outputs) != 1 || outputs[0].Platform != "linux/arm64" || outputs[0].Components[0] != "c" || outputs[0].PayloadDigest != "" {
 		t.Fatalf("outputs = %+v, %v", outputs, err)
+	}
+	disk := good
+	disk.Disk = &delivery.DiskOutput{PayloadDigest: "sha256:" + strings.Repeat("b", 64)}
+	outputs, err = rootOutputs([]delivery.PublicationOutput{disk})
+	if err != nil || outputs[0].PayloadDigest != "sha256:"+strings.Repeat("b", 64) {
+		t.Fatalf("a disk output lost its raw payload digest: %+v, %v", outputs, err)
 	}
 }
 

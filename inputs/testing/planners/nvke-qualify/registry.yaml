@@ -61,12 +61,19 @@ spec:
     # version is the tag of its operating system image component, which NVKE
     # builds and tags. The arm64 output takes that component under a different
     # name.
+    #
+    # The CDN location assumes the node image publisher put the image at
+    # <artifact-cdn>/<path>/<version>/<arch>/<raw payload digest>/<output>.qcow2, which
+    # is the layout it writes. Nothing checks that an object is there. The plan
+    # also carries the output's registry reference and raw payload digest, and the
+    # payloadDigest is what authenticates the bytes a job fetches. The path must
+    # match the publisher's root and prefix.
     - name: os-image-amd64
       resolve:
-        location: {strategy: nvkrReleaseLocation, with: {output: nvke-node-image-amd64, versionComponent: nvke-node-image-amd64}}
+        location: {strategy: nvkrReleaseLocation, with: {output: nvke-node-image-amd64, versionComponent: nvke-node-image-amd64, source: artifact-cdn, path: nvkr/node-images}}
     - name: os-image-arm64
       resolve:
-        location: {strategy: nvkrReleaseLocation, with: {output: nvke-node-image-arm64, versionComponent: nvke-node-image}}
+        location: {strategy: nvkrReleaseLocation, with: {output: nvke-node-image-arm64, versionComponent: nvke-node-image, source: artifact-cdn, path: nvkr/node-images}}
 
     # The bootloader is declared because nothing derives it, so it has a
     # location and no version.
@@ -77,18 +84,22 @@ spec:
       resolve:
         location: {strategy: url, with: {source: artifact-cdn}}
 
-    # What a reviewer declares, since the release carries neither as an output
-    # and nothing checks them against the node image. The values are the ones
-    # NVKE locks at the tag the catalog pins (v0.23.0), without a leading v. The
-    # Kubernetes version is looked up from the stream's own minor, and a minor
-    # with no entry fails the plan. A stream for another minor needs an entry
-    # here, and a pin that moves needs these values to move with it.
+    # The source the node image was built from, as the release's build Plan
+    # records it. Its version is that source's tag and its ref is that source's
+    # commit, which is the ref NVKE's lock file strategies read at.
+    - name: os-image
+      resolve:
+        version: {strategy: nvkrSourceRef, with: {output: nvke-node-image-amd64, component: nvke-node-image-amd64}}
+
+    # What an image carries is read from the lock files its source commits, at
+    # the commit above. A node installs these from the image's own apt
+    # repository, so the lock files are the versions it can offer.
     - name: kube
       resolve:
-        version: {strategy: nvkrDeclared, with: {"1.36": "1.36.3"}}
+        version: {strategy: lockedPackage, with: {lockDir: os-image/packages/kubeadm-distro/lock, at: os-image}}
     - name: cni-ovn
       resolve:
-        version: {strategy: nvkrDeclared}
+        version: {strategy: lockedPackage, with: {lockDir: os-image/packages/cni-ovn/lock, at: os-image}}
 
     # Read from make/tool-versions.mk in the NVKE tree, which owns every tool pin.
     - {name: kind,       resolve: {version: {strategy: makeVar, with: {var: KIND_VERSION}}}}
