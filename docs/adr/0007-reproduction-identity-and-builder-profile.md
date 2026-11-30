@@ -53,8 +53,9 @@ verdict only when its own required bytes also exact-match the authenticated expe
 
 A builder profile is an immutable, digest-identified descriptor that declares:
 
-1. the **builders it provides**, each with pinned version and configuration (for `nix`: the Nix version and the
-   sandbox/privilege set from ADR-10; for `oci-hermetic`: the runtime identity and image-pinning discipline);
+1. the **builders it provides**, each with pinned version and configuration (for `nix`: the Nix version and
+   executable store path, the execution mode — daemon or single-user — and the effective settings ADR-10 §8
+   requires; for `oci-hermetic`: the runtime identity and image-pinning discipline);
 2. its **output-affecting attributes**, each classified **fail-closed** or **advisory**, in two tiers:
    - **Builder-identity attributes** — the builder versions, container-runtime identity, the sandbox/privilege
      set, the source-date policy, and the **from-source `nvkr-runner` digest** (ADR-18) — are **fail-closed by
@@ -71,8 +72,8 @@ Profile fields are also classified by **how they can be measured**:
   the host container runtime, and required host capabilities.
 - **Execution identities** are expected identities of artifacts or executables that participate in execution:
   the exact `nvkr-runner` bytes, the bootstrap toolchain image **when that execution actually bootstraps the
-  runner**, the component toolchain image, the Nix executable and realized closure, and the sandbox configuration
-  actually used. They are verified at their execution seam, never as pseudo-host observations. The expected
+  runner**, the component toolchain image, the Nix executable and its effective settings, the re-evaluated Nix
+  derivation path and realized closure, and the sandbox configuration actually used. They are verified at their execution seam, never as pseudo-host observations. The expected
   runner identity and any applicable bootstrap identity come from the profile (T2); expected component toolchain
   and closure identities come from the build/catalog lock (T1). Verification reports them together without
   duplicating either authority's pin.
@@ -90,7 +91,7 @@ Preflight has two explicit stages and no ambiguous “missing observation” fal
    fetch begins.
 2. **Execution-identity preflight, after trusted inputs are materialized but before artifact-producing work.**
    Hash the runner binary that will execute; inspect the actual component image manifest/toolchain, the
-   configured sandbox, and (for Nix) the realized offline closure; and compare each against its owning expected
+   configured sandbox, and (for Nix) the effective settings and the re-evaluated derivation path; and compare each against its owning expected
    pin — the profile for the runner, the catalog/lock for component tools. The observation also records the
    runner's origin. If this execution bootstrapped the runner, it measures and verifies the bootstrap toolchain;
    if the exact runner bytes were preexisting, bootstrap identity is neither required nor permitted in the
@@ -117,6 +118,13 @@ descriptor filesystem is not executable, so the local qualified lane fails there
 rather than falling back to a replaceable snapshot pathname. The configured container daemon, its protected
 socket, the host kernel, and root-owned loader/library state remain explicit trusted-computing-base dependencies;
 an executable digest alone does not identify that whole closure.
+
+Nix has the same shape. In daemon mode the Nix daemon is a trusted-computing-base dependency that NVKR observes
+but does not start or hold: stage two records its version and the daemon's effective settings, and requires that
+the runner user is not a trusted Nix user. In single-user container mode NVKR holds the `nix` executable and writes
+the complete configuration itself. In both modes the realized closure is observed after the build (ADR-10 §9) and
+bound to the result; a substituted target, an inactive sandbox, or a setting that differs from the profile fails
+closed.
 
 
 ### 4. Signing & authentication
@@ -177,12 +185,13 @@ qualified reproduction gate. A nonmatching output is a new Artifact identity eve
 
 **Negative / costs**
 - The profile grows builder-specific fields; adding a builder means classifying its attributes.
-- A build using `nix` raises the operator bar: their profile must provide Nix at the pinned version and
-  privilege set.
+- A build using `nix` raises the operator bar: their profile must provide Nix at the pinned version,
+  execution mode and effective settings.
 - The two-tier classification requires a documented, defended list of which attributes are fail-closed by
   definition versus evidence-gated.
 - A builder lane stays unavailable for qualified use until its adapter can measure all of its actual execution
-  identities; a declared Nix lock digest cannot stand in for observing the realized closure.
+  identities; a pinned Nix derivation path cannot stand in for observing the effective settings and realized
+  closure.
 - Exact held-executable invocation is Linux-specific. Another platform requires an equally strong
   execution-capability primitive or a separately authenticated producer protocol, not a named-file fallback.
 
@@ -218,8 +227,8 @@ The removed profile and qualified-runner tests are available in Git history.
 
 1. a `profile repin` → plan preflight → runner/toolchain materialization → execution preflight test proving a
    valid repin succeeds rather than failing as an unobservable host field;
-2. negative tests for runner-byte, image-manifest, Nix executable, and sandbox mismatches that prove no artifact
-   node starts;
+2. negative tests for runner-byte, image-manifest, Nix executable, Nix setting (including an inactive sandbox or
+   a trusted runner user), derivation-path and sandbox mismatches that prove no artifact node starts;
 3. cancellation tests for both stages with no leftover process/container; and
 4. paired fixtures proving byte-preserving prebuilt acquisition is profile-free while repackaging the same input
    introduces a builder node and profile-bound output.
