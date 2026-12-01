@@ -134,11 +134,10 @@ follow-ups below.
 
 ### 8. Planning is a command of its own
 
-Planning runs nothing, so it is not a mode of validation. The first implementation is `nvkr validate --plan`,
-which turns `validate` into a different command: its flags are mode-specific, and it rejects the flags that
-`validate` otherwise takes. That is an interim surface. A dedicated planning subcommand replaces it before
-the plan schema is called stable. Planning shares no flag with the generic `validate`, and `validators run`
-remains the one command that runs imported suites.
+Planning runs nothing, so it is not a mode of validation. The command is `nvkr release validation-plan`, a
+subcommand of the `release` group beside `browse`, `diff`, `export`, `pull`, `inspect` and `verify`, because a plan
+describes a published release and takes that release's reference. It shares no flag with the generic `validate`,
+and `validators run` remains the one command that runs imported suites.
 
 ### 9. Output is deterministic and fails closed
 
@@ -160,7 +159,7 @@ operator reference, so the two do not drift.
 
 | Schema | What it is | Rules |
 |---|---|---|
-| `nvkr.dev/validation-plan/v1` | The plan `validate --plan` emits: `schemaVersion`, `qualificationAuthority`, the `release` reference and the sorted `targets` | `qualificationAuthority` is always `none`, and a reader refuses any other `schemaVersion`. It has no digest family of its own |
+| `nvkr.dev/validation-plan/v1` | The plan `release validation-plan` emits: `schemaVersion`, `qualificationAuthority`, the `release` reference and the sorted `targets` | `qualificationAuthority` is always `none`, and a reader refuses any other `schemaVersion`. It has no digest family of its own |
 | `nvkr.dev/validation-planners/v1` | The `config.yaml` of a planners directory, kind `ValidationPlanners`: a list of entries, each pairing a built-in planner `name` with the `executor` that runs its targets and the planner's own `config` file | One to 16 entries and at most 1 MiB. Strictly decoded: unknown fields, duplicate keys, YAML aliases, anchors, merge keys and more than one document are refused. Each `config` path stays inside the planners directory |
 | `nvkr.planner-plan/v1` | A frozen digest family (ADR-01, canonical serialization and digest addressing) for a planner's own plan, written beside the validation plan and named by each target's `source.planDigest` | The digest is recomputed from the canonical value and is not a hash of the file's bytes. It is a descriptive record in lane none, never signed or attached |
 
@@ -212,12 +211,11 @@ the `none` authority are repeated at every surface that prints one.
 4. **A `validators` executor.** Once the validator catalog (ADR-24) can bind a published release, a planner emits
    `validators` targets that carry its suite IDs, and the executor job runs them through the catalog. `nvke/e2e` is registered
    there or retired.
-5. **Replace `validate --plan`** with a dedicated subcommand before the schema is called stable.
-6. **Snapshot the planner inputs** before acquiring a release, so the admitted configuration is the one that
+5. **Snapshot the planner inputs** before acquiring a release, so the admitted configuration is the one that
    runs for every document and not only for `config.yaml`.
-7. **Cancellation of NVKE's planner.** Its `Plan` takes no context, so the `git` commands its strategies start
+6. **Cancellation of NVKE's planner.** Its `Plan` takes no context, so the `git` commands its strategies start
    cannot be canceled. Request a context-taking `Plan` from NVKE.
-8. **Pin a tagged NVKE module** and record in this ADR which side owns the strategy contract, once NVKE tags a
+7. **Pin a tagged NVKE module** and record in this ADR which side owns the strategy contract, once NVKE tags a
    `release` version.
 
 Named validation, planning and NVKE owners must approve the schemas before maintained adoption.
