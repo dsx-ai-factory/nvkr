@@ -7,10 +7,10 @@
   retained receipt of one published release. No hosted job has planned a release.
 - **Deciders:** njhensley (proposed)
 - **Index:** ADR-32 in the consolidated NVKR ADR set.
-- **Relates to:** ADR-01 (canonical codec and digest families), ADR-03 (coded errors), ADR-13 (evidence), ADR-16
-  (conformance boundaries and release manifest), ADR-17 (package ownership), ADR-20 (publication and
-  authentication of a release), ADR-21 (generated workflows), ADR-23 (upstream artifact-test interfaces),
-  ADR-24 (imported validator catalog).
+- **Relates to:** ADR-01 (canonical serialization and digest addressing), ADR-03 (coded errors and exit codes),
+  ADR-13 (supply-chain evidence), ADR-16 (release gates), ADR-17 (CLI, SDK and package topology), ADR-20 (artifact
+  publication and target configuration), ADR-21 (generated pipeline maintenance), ADR-23 (upstream artifact
+  behavioral validation), ADR-24 (imported validator catalog).
 - **Scope:** Describing what to validate for one authenticated published release, as a list of targets that
   independent workflow jobs can run. It does not run a target, schedule a job, authenticate release membership or
   decide that a release passes.
@@ -22,11 +22,15 @@ on: component versions, digest-pinned references, download locations, and the so
 out from. Those inputs are hand-written today, so nothing authenticates them and they can drift from the release
 under test.
 
-[ADR-24](0024-imported-validator-catalog.md) decides how NVKR runs imported suites against a completed local Run.
+[ADR-24: imported validator catalog](0024-imported-validator-catalog.md) decides how NVKR runs imported suites against a completed local Run.
 It excludes CI scheduling and authenticated publication membership from its scope. Deciding which jobs a
 published release needs, and what each job is given, is both of those, so no accepted decision covers it. That
 decision is needed before the plan schema, the planner registry and the command that emits them become a de
 facto contract.
+
+This ADR does not overlap the validator catalog and does not replace it. ADR-24 (validator catalog) decides how one suite runs
+against one completed Run in one test environment. This ADR decides which suites a published release needs and
+what each is given. The validator catalog is one of the executors a plan can name (§6).
 
 ## Decision
 
@@ -38,8 +42,8 @@ It issues no receipt, signs nothing, gates no release and authenticates nothing 
 the caller already did. Producing a plan runs no suite and no executor, and it establishes neither that a target
 passes nor that its inputs exist where an executor will look.
 
-The lane is **none (descriptive)**, the same lane ADR-24 §7 assigns validator results. A plan is never evidence
-for ADR-13 or ADR-16 and cannot authorize signing or promotion.
+The lane is **none (descriptive)**, the same lane ADR-24 §7 (validator catalog) assigns validator results. A plan is never evidence
+for ADR-13 (supply-chain evidence) or ADR-16 (release gates) and cannot authorize signing or promotion.
 
 ### 2. Read a published release by the fast route
 
@@ -53,7 +57,7 @@ from it. The outputs the verified root lists give each reference, digest, raw pa
 Component references and payload digests come only from the signed metadata, and source tags, commits and tree
 hashes come only from the bound Plan. The route verifies no per-output signature or evidence bundle. The root
 binds every output's reference and digest, and a pull by digest authenticates the bytes an executor fetches.
-The full artifact check of ADR-16 remains the authority for membership.
+The full artifact check of ADR-16 (release gates) remains the authority for membership.
 
 The handoff is a CI artifact that expires after seven days, so an older release cannot be planned.
 
@@ -64,8 +68,9 @@ and the components. Every component is fully resolved, so an executor never read
 executor is a workflow job and not NVKR code. NVKR records only which executor names exist and which inputs each
 requires, and refuses a target that lacks one.
 
-An executor name is admitted only when a planner produces it. Today that is `nvke-e2e-gotest`. A name added
-for a future consumer is added with the planner that emits it.
+An executor name is admitted only when a planner produces it. Today that is `nvke-e2e-gotest`. The validator
+catalog (ADR-24) is the intended second executor, under the name `validators`. It is added with the planner that
+emits its targets, and not before.
 
 ### 4. Planners are a closed set that NVKR owns
 
@@ -75,7 +80,7 @@ planner's own configuration. It is read once, through a root that refuses escape
 before any release is acquired. A planner rejects a variable it does not take and owns the form of its values.
 
 A planner may produce a plan in its own format. It is written beside the validation plan, and each target's
-`source.planDigest` names its typed digest (`nvkr.planner-plan/v1`, recorded in ADR-01 as a descriptive family).
+`source.planDigest` names its typed digest (`nvkr.planner-plan/v1`, recorded in ADR-01 (canonical serialization) as a descriptive family).
 The validation plan does not carry it.
 
 ### 5. Each component says who vouches for it
@@ -99,26 +104,41 @@ A registry decides where a plan reads its values from, so the NVKE planner admit
 the release or the source tree it fetched. A published release is planned from the source it was built from, and
 a tree named by the caller is accepted only for a local Run, which lists no sources.
 
-### 6. Suites are identifiers, and ADR-24 owns registration
+### 6. The validator catalog is one executor of a plan, and the two share no responsibility
 
-A target's `suite` identifies the suite and nothing more. ADR-24 §2 gives a registered suite an ID of the form
-`{repository}/{suite-group}/{suite}`. A plan neither creates such a registration nor interprets one. When an
-executor runs an ADR-24 registration, the target carries that ID and ADR-24's loader resolves and admits it,
-including its requirements against the test environment.
+A plan and the validator catalog answer different questions, so neither does the other's work:
 
-Until such an executor exists, the `nvke/e2e` suite of `nvke-e2e-gotest` is an identifier owned by NVKE and
-unchecked by NVKR. The plan states that limit and does not present the identifier as a registration.
+| Question | Owner | The other side |
+|---|---|---|
+| Which suites does a published release need, and what is each given? | This ADR: a plan | The catalog never reads a release, resolves components or enumerates targets |
+| How is one suite run against one Run in one test environment? | ADR-24, the validator catalog | A plan never registers, runs or admits a suite |
+| Does the test environment satisfy the suite's requirements? | ADR-24, the validator catalog, admits it | A plan only names the environment |
+| What does a result mean? | ADR-24 §7 (validator catalog): lane none, a diagnostic | A plan carries no result |
 
-### 7. ADR-24 owns the rule for a test origin
+One executor implementation of a plan is the validator catalog. A target whose executor is `validators` carries
+an ADR-24 suite ID, `{repository}/{suite-group}/{suite}` (ADR-24 §2, validator catalog), and its inputs and test environment. The
+executor job hands them to `validators run`, and the validator catalog's loader (ADR-24) resolves the registration and admits it,
+including its requirements against the test environment. The plan creates no registration and interprets none.
+The other executor today, `nvke-e2e-gotest`, runs NVKE's suite directly.
 
-ADR-24 §4 decides that a test source is the source that built the named input's producer and never a branch, a
+This depends on the validator catalog (ADR-24) binding a published release. It binds a completed local Run today, and its hosted Run
+capture is a later stage (ADR-24 §9 and its follow-ups). Until that exists, no planner emits `validators`
+targets.
+
+A target's `suite` identifies the suite and nothing more. Until a `validators` executor exists, the `nvke/e2e`
+suite of `nvke-e2e-gotest` is an identifier owned by NVKE and unchecked by NVKR. The plan states that limit and
+does not present the identifier as a registration.
+
+### 7. The validator catalog (ADR-24) owns the rule for a test origin
+
+ADR-24 §4 (validator catalog) decides that a test source is the source that built the named input's producer and never a branch, a
 tag or a local checkout. This ADR applies the same rule to a published release. A target's test origin is the
 repository, commit and tree hash of the source that built one of its components, read from the release's signed
 build Plan, and a plan never takes one from the caller. A target has one origin, so tests from another
 repository are another target. A plan for a local Run has none.
 
-The two derivations (ADR-24 from a local Run's Plan through factory and `sourcegit`, this one from a published
-release's Plan) must follow one rule. Sharing the implementation is a follow-up in §10.
+The two derivations (the validator catalog, ADR-24, from a local Run's Plan through factory and `sourcegit`, this one from a published
+release's Plan) must follow one rule. Sharing the implementation is one of the follow-ups below.
 
 ### 8. Planning is a command of its own
 
@@ -136,18 +156,39 @@ before the first write, and a canceled run prints and writes nothing.
 
 ### 10. Planning has neither scheduling nor membership authority
 
-This ADR decides what a plan describes. It decides nothing about when a job runs or on which runner. ADR-21 owns
-generated workflows, and ADR-16 and ADR-20 own authentication of artifact membership. A plan supplies no
+This ADR decides what a plan describes. It decides nothing about when a job runs or on which runner. ADR-21 (generated
+workflows) owns them, and ADR-16 (release gates) and ADR-20 (artifact publication) own authentication of artifact
+membership. A plan supplies no
 workflow capability, no runner or credential and no release authority.
+
+### 11. Three schemas, and where each is documented
+
+This ADR introduces three schemas. It records the decisions about them. The field-level reference lives in the
+operator reference, so the two do not drift.
+
+| Schema | What it is | Rules |
+|---|---|---|
+| `nvkr.dev/validation-plan/v1` | The plan `validate --plan` emits: `schemaVersion`, `qualificationAuthority`, the `release` reference and the sorted `targets` | `qualificationAuthority` is always `none`, and a reader refuses any other `schemaVersion`. It has no digest family of its own |
+| `nvkr.dev/validation-planners/v1` | The `config.yaml` of a planners directory, kind `ValidationPlanners`: a list of entries, each pairing a built-in planner `name` with the `executor` that runs its targets and the planner's own `config` file | One to 16 entries and at most 1 MiB. Strictly decoded: unknown fields, duplicate keys, YAML aliases, anchors, merge keys and more than one document are refused. Each `config` path stays inside the planners directory |
+| `nvkr.planner-plan/v1` | A frozen digest family (ADR-01, canonical serialization and digest addressing) for a planner's own plan, written beside the validation plan and named by each target's `source.planDigest` | The digest is recomputed from the canonical value and is not a hash of the file's bytes. It is a descriptive record in lane none, never signed or attached |
+
+Readers dispatch on the exact `apiVersion` and `kind`, as ADR-24 (validator catalog) §2 does for its registrations.
+A change to what a field means, or to what an origin vouches for, is a new schema version. A new optional field
+that no executor needs to read is not.
+
+The operator reference, [external-test-output-contract.md](../external-test-output-contract.md), documents, with
+the implementation, the command, the plan's fields and origins, the partial-write behavior and the planners directory. `CONTEXT.md` defines
+the terms: validation plan, target, planner and executor. ADR-01 records the digest family. This ADR does not repeat
+the field tables, and the reference is the document to update when a field is added.
 
 ## Boundaries
 
 | Boundary | Owner | Limitation |
 |---|---|---|
-| Release authentication | ADR-16 and ADR-20 | The fast route checks the root and the handoff only, so a plan is no membership evidence |
-| Suite registration and execution | ADR-24 | A plan names a suite and does not register or run it |
-| Test source derivation | ADR-24 §4 | Two derivations exist until they share an implementation |
-| Job scheduling and runners | ADR-21 | No generated job consumes a plan |
+| Release authentication | ADR-16 (release gates) and ADR-20 (publication) | The fast route checks the root and the handoff only, so a plan is no membership evidence |
+| Suite registration and execution | ADR-24 (validator catalog) | A plan names a suite and does not register or run it. The catalog is one executor of a plan and reads no release |
+| Test source derivation | ADR-24 §4 (validator catalog) | Two derivations exist until they share an implementation |
+| Job scheduling and runners | ADR-21 (generated workflows) | No generated job consumes a plan |
 | NVKE strategy semantics | NVKE's `release` module | NVKR admits a closed set of strategies. The module is pinned at a commit until NVKE tags a release |
 
 ## Consequences
@@ -161,7 +202,7 @@ the `none` authority are repeated at every surface that prints one.
 
 | Alternative | Decision |
 |---|---|
-| Add planning to ADR-24 | Reject: ADR-24 scopes out CI scheduling and publication membership, and binds a completed local Run, not a published release |
+| Add planning to ADR-24 (validator catalog) | Reject: ADR-24 scopes out CI scheduling and publication membership, and binds a completed local Run, not a published release |
 | Plan through `validators run` | Reject: that command runs suites, and planning runs nothing |
 | Hand-written job inputs | Reject: nothing authenticates them, and they drift from the release |
 | An open planner plugin mechanism | Reject: a planner reads files and runs `git`, so a plugin would widen the trust surface |
@@ -173,8 +214,10 @@ the `none` authority are repeated at every surface that prints one.
    handoff Plan, and the shipped planner over the retained receipt of a published release.
 2. **A hosted job** plans a current release under the production policy, and a hardware job consumes the plan.
    Neither exists.
-3. **Share the test-origin derivation** between ADR-24 and the planner, so one package owns the rule.
-4. **Register or retire `nvke/e2e`** once an executor runs an ADR-24 registration.
+3. **Share the test-origin derivation** between the validator catalog (ADR-24) and the planner, so one package owns the rule.
+4. **A `validators` executor.** Once the validator catalog (ADR-24) can bind a published release, a planner emits
+   `validators` targets that carry its suite IDs, and the executor job runs them through the catalog. `nvke/e2e` is registered
+   there or retired.
 5. **Replace `validate --plan`** with a dedicated subcommand before the schema is called stable.
 6. **Snapshot the planner inputs** before acquiring a release, so the admitted configuration is the one that
    runs for every document and not only for `config.yaml`.
