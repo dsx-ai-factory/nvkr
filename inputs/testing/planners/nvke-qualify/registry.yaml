@@ -70,18 +70,18 @@ spec:
     # builds and tags. The arm64 output takes that component under a different
     # name.
     #
-    # The CDN location assumes the node image publisher put the image at
-    # <artifact-cdn>/<path>/<version>/<arch>/<raw payload digest>/<output>.qcow2, which
-    # is the layout it writes. Nothing checks that an object is there. The plan
-    # also carries the output's registry reference and raw payload digest, and the
-    # payloadDigest is what authenticates the bytes a job fetches. The path must
-    # match the publisher's root and prefix.
+    # The CDN location assumes the image was published to the object store at
+    # <artifact-cdn>/<path>/blobs/sha256/<raw payload digest>, which is the key
+    # object-store publication gives a payload. Nothing checks that an object is
+    # there. The plan also carries the output's registry reference and raw payload
+    # digest, and the payloadDigest is what authenticates the bytes a job fetches.
+    # The path must match the destination's serving prefix.
     - name: os-image-amd64
       resolve:
-        location: {strategy: nvkrReleaseLocation, with: {output: nvke-node-image-amd64, versionComponent: nvke-node-image-amd64, source: artifact-cdn, path: nvkr/node-images}}
+        location: {strategy: nvkrReleaseLocation, with: {output: nvke-node-image-amd64, versionComponent: nvke-node-image-amd64, source: artifact-cdn, path: nvkr-packages/os-image}}
     - name: os-image-arm64
       resolve:
-        location: {strategy: nvkrReleaseLocation, with: {output: nvke-node-image-arm64, versionComponent: nvke-node-image, source: artifact-cdn, path: nvkr/node-images}}
+        location: {strategy: nvkrReleaseLocation, with: {output: nvke-node-image-arm64, versionComponent: nvke-node-image, source: artifact-cdn, path: nvkr-packages/os-image}}
 
     # The bootloader is declared because nothing derives it, so it has a
     # location and no version.

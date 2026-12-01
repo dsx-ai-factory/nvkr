@@ -33,8 +33,8 @@ release, so the version is the NVKE tag and the plan fails when that component h
 
 Its location is assumed on the artifact CDN, as NVKE assumes its own images. `registry.yaml` names the CDN as a
 source and the entry adds a `path`, and the planner builds
-`<artifact-cdn>/<path>/<version>/<arch>/<raw payload digest>/<output>.qcow2`, which is the layout the node image publisher
-writes, so the path must match the publisher's root and prefix. Nothing checks that an object is there. The plan
+`<artifact-cdn>/<path>/blobs/sha256/<raw payload digest>`, which is the key object-store publication gives a payload,
+so the path must match the destination's serving prefix. Nothing checks that an object is there. The plan
 also carries the output's digest-pinned registry reference and its raw payload digest from the release's signed metadata,
 and `payloadDigest` is what authenticates the bytes a job fetches, so the URL is only where to look. A run can name
 the https URL a copy is served at instead with `--planner-var nvke-qualify.overrides=os-image-<arch>=<url>`. The `overrides` variable takes

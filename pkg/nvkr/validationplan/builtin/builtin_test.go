@@ -265,9 +265,8 @@ func TestTheShippedPlannerPlansAPublishedReleasesReceipt(t *testing.T) {
 			"os-image-amd64": "sha256:3a5486e21c1abd76e59e382ad760894d8ef04654d8f20ac0ee78648b25803637",
 			"os-image-arm64": "sha256:dbc330de3d3734c59a990f276b1fc9725752cb5c8fd4c624f8f916fbb1053450",
 		} {
-			arch := strings.TrimPrefix(name, "os-image-")
 			hex := strings.TrimPrefix(want, "sha256:")
-			wantURL := "https://d1veq6e8nuk2fy.cloudfront.net/nvkr/node-images/v0.23.0/" + arch + "/" + hex + "/nvke-node-image-" + arch + ".qcow2"
+			wantURL := "https://d1veq6e8nuk2fy.cloudfront.net/nvkr-packages/os-image/blobs/sha256/" + hex
 			if c[name].PayloadDigest != want || c[name].URL != wantURL {
 				t.Errorf("%s %s = %+v, want payload digest %s at %s", target.ID, name, c[name], want, wantURL)
 			}

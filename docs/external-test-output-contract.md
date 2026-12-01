@@ -198,8 +198,8 @@ the planner's own strategies produced, which the release does not vouch for. A `
 with no scheme, and a `url` is an https URL with a host and no credentials, query or fragment. A location of any
 other form fails the plan, so a download URL never lands in the reference field. A component whose version and
 location come from different kinds of source is refused, because one origin cannot say who vouches for each. The executor pulls by digest and never reads the release again. A node image also carries the `payloadDigest` of its raw bytes
-from the release's signed metadata and an https `url` on the artifact CDN. The `url` follows an authored layout that
-the node image publisher is assumed to have written, and nothing checks that an object is there, so a job fetches
+from the release's signed metadata and an https `url` on the artifact CDN. The `url` is the key object-store publication gives a payload,
+which is assumed to be where the image was published, and nothing checks that an object is there, so a job fetches
 it and checks the bytes against the `payloadDigest`.
 
 `--plan` takes no check name, `--config` or `--workspace`, and the plan flags are refused without `--plan`.

@@ -123,7 +123,7 @@ func strategies(release validationplan.Release) qualification.Strategies {
 				}
 				var cdn string
 				if cfg.base != "" {
-					if cdn, err = cdnURL(cfg, found, found.ComponentVersions[cfg.versionComponent]); err != nil {
+					if cdn, err = cdnURL(cfg, found); err != nil {
 						return nil, err
 					}
 				}
@@ -162,18 +162,11 @@ func locationWith(with map[string]string) (locationConfig, error) {
 }
 
 // cdnURL is where the artifact CDN is assumed to hold a node image. It is the
-// base, an optional path, the version, the architecture, the raw payload digest of the
-// bytes and the output's name, in the layout the node image publisher writes. It
-// asserts only that the publisher used this layout. It checks no object, and the
-// sha256 a plan carries is what authenticates the bytes a job fetches.
-func cdnURL(cfg locationConfig, output validationplan.Output, version string) (string, error) {
-	if cfg.versionComponent == "" {
-		return "", fmt.Errorf("a CDN location needs %q, which names the component whose tag is the image's version", withVersionComponent)
-	}
-	_, arch, ok := strings.Cut(output.Platform, "/")
-	if !ok || arch == "" {
-		return "", fmt.Errorf("output %q names no platform, so its architecture is unknown", output.Name)
-	}
+// base, an optional path, and the raw payload digest of the bytes under
+// blobs/sha256, which is the key object-store publication gives a payload. It
+// asserts only that the image was published at that key. It checks no object,
+// and the sha256 a plan carries is what authenticates the bytes a job fetches.
+func cdnURL(cfg locationConfig, output validationplan.Output) (string, error) {
 	hex, ok := strings.CutPrefix(output.PayloadDigest, "sha256:")
 	if !ok || len(hex) != 64 {
 		return "", fmt.Errorf("output %q carries no raw payload digest, so its CDN key cannot be derived", output.Name)
@@ -182,7 +175,7 @@ func cdnURL(cfg locationConfig, output validationplan.Output, version string) (s
 	if p := strings.Trim(cfg.path, "/"); p != "" {
 		parts = append(parts, p)
 	}
-	parts = append(parts, version, arch, hex, output.Name+".qcow2")
+	parts = append(parts, "blobs", "sha256", hex)
 	built := strings.Join(parts, "/")
 	if !servedURL(built) {
 		return "", fmt.Errorf("the CDN location %q is not an https URL", built)

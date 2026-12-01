@@ -195,7 +195,7 @@ func TestPlanResolvesReleaseComponentsToTheirSourceTagsAndReferences(t *testing.
 	}
 	for name, hex := range map[string]string{"os-image-amd64": amd64Hex, "os-image-arm64": arm64Hex} {
 		got := find(t, plan, name)
-		if got.Version != "" || !strings.HasPrefix(got.URL, cdnBase+"/") || !strings.Contains(got.URL, "/"+hex+"/") {
+		if got.Version != "" || !strings.HasPrefix(got.URL, cdnBase+"/") || !strings.HasSuffix(got.URL, "/blobs/sha256/"+hex) {
 			t.Errorf("%s = %+v, want a CDN location carrying the raw digest and no version", name, got)
 		}
 	}
@@ -371,7 +371,7 @@ func TestPlanCopiesEachStreamsCapabilitiesAndParameters(t *testing.T) {
 
 const (
 	cdnBase  = "https://d1veq6e8nuk2fy.cloudfront.net"
-	cdnPath  = "nvkr/node-images"
+	cdnPath  = "nvkr-packages/os-image"
 	amd64Hex = "7777777777777777777777777777777777777777777777777777777777777777"
 	arm64Hex = "8888888888888888888888888888888888888888888888888888888888888888"
 )
@@ -385,13 +385,13 @@ func TestNodeImagesAreAssumedOnTheCDNAndCarryTheirReleaseIdentity(t *testing.T) 
 		"os-image-amd64": {
 			Origin: validationplan.OriginRelease, Version: "v0.23.0",
 			Reference:     "registry.example.test/nvkr/nvke-node-image-amd64@" + digest("e"),
-			URL:           cdnBase + "/" + cdnPath + "/v0.23.0/amd64/" + amd64Hex + "/nvke-node-image-amd64.qcow2",
+			URL:           cdnBase + "/" + cdnPath + "/blobs/sha256/" + amd64Hex,
 			PayloadDigest: digest("7"),
 		},
 		"os-image-arm64": {
 			Origin: validationplan.OriginRelease, Version: "v0.23.0",
 			Reference:     "registry.example.test/nvkr/nvke-node-image-arm64@" + digest("f"),
-			URL:           cdnBase + "/" + cdnPath + "/v0.23.0/arm64/" + arm64Hex + "/nvke-node-image-arm64.qcow2",
+			URL:           cdnBase + "/" + cdnPath + "/blobs/sha256/" + arm64Hex,
 			PayloadDigest: digest("8"),
 		},
 	}
@@ -424,18 +424,14 @@ func TestAServedURLReplacesTheCDNLocationAndKeepsTheReleaseIdentity(t *testing.T
 
 func TestACDNLocationFailsClosedWithoutWhatItsKeyNeeds(t *testing.T) {
 	noDigest := release(t)
-	noPlatform := release(t)
 	for i := range noDigest.Outputs {
 		if noDigest.Outputs[i].Name == "nvke-node-image-amd64" {
 			noDigest.Outputs[i].PayloadDigest = ""
-			noPlatform.Outputs[i].Platform = ""
 		}
 	}
-	for name, rel := range map[string]validationplan.Release{"raw payload digest": noDigest, "platform": noPlatform} {
-		_, err := Planner{}.Plan(context.Background(), input(t, rel, nil))
-		if err == nil || codeOf(t, err) != e.CodeUsage || !strings.Contains(err.Error(), "nvke-node-image-amd64") {
-			t.Errorf("a release with no %s: err = %v, want a refusal naming the output", name, err)
-		}
+	_, err := Planner{}.Plan(context.Background(), input(t, noDigest, nil))
+	if err == nil || codeOf(t, err) != e.CodeUsage || !strings.Contains(err.Error(), "nvke-node-image-amd64") {
+		t.Errorf("a release with no raw payload digest: err = %v, want a refusal naming the output", err)
 	}
 }
 
