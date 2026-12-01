@@ -105,6 +105,9 @@ an `origin`:
 | `resolved` | A value the planner's own strategies produced, which the release does not vouch for |
 | `override` | A version or a url a person supplied for this run |
 
+The origin is a claim made by an unsigned plan, and a plan can be altered after it is written. A reader that treats
+a value as authenticated checks it against the authenticated release itself and does not rely on the origin field.
+
 A url with no payload digest behind it is unauthenticated, and a url a person supplies for an output the
 release does not name by raw digest is recorded as an override. A component whose version and location come
 from different kinds of source is refused, and so is a registry that pairs one output's version with another's
@@ -137,7 +140,9 @@ read from the release's signed build Plan, and a plan never takes one from the c
 that input is the role the registration names in `testOrigin: {fromInput: ...}` (ADR-24 §2, validator catalog).
 For another executor the planner's configuration names the component whose source supplies the tests. A planner
 that finds no component bound to that input refuses to plan the target and never falls back to another
-component's source. A target has one origin, so tests from another
+component's source. The signed build Plan records what built the release's bytes and says nothing about bytes a
+person supplied, so a planner also refuses to plan a target whose test-origin component carries the `override`
+origin (§5). A target has one origin, so tests from another
 repository are another target. A plan for a local Run has none.
 
 ### 8. Planning is a command of its own
