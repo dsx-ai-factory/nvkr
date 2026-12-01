@@ -10,12 +10,59 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"sigs.k8s.io/yaml"
 )
+
+// Validate the real guest command, independently of the fake scanner used by
+// transport tests. Syft's directory source rejects exclusions without these
+// prefixes before it scans anything (pinned v1.51.1 directory_source.go).
+func TestGuestSyftDirectoryScanArguments(t *testing.T) {
+	raw, err := os.ReadFile("../../inputs/catalogs/node-images/patches/guest-syft.patch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scans := 0
+	for _, line := range strings.Split(string(raw), "\n") {
+		if !strings.HasPrefix(line, "+") || !strings.Contains(line, "scan dir:/") {
+			continue
+		}
+		scans++
+		command, err := strconv.Unquote(strings.TrimSuffix(strings.TrimSpace(line[1:]), ","))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var exclusions []string
+		args := strings.Fields(command)
+		for i, arg := range args {
+			if arg != "--exclude" {
+				continue
+			}
+			if i+1 == len(args) {
+				t.Fatal("missing exclusion value")
+			}
+			value := strings.Trim(args[i+1], "'\"")
+			if !strings.HasPrefix(value, "./") && !strings.HasPrefix(value, "*/") && !strings.HasPrefix(value, "**/") {
+				t.Errorf("Syft v1.51.1 rejects directory exclusion %q", value)
+			}
+			exclusions = append(exclusions, value)
+		}
+		want := []string{"./proc", "./sys", "./dev", "./run", "./var/tmp/nvkr-syft", "./var/tmp/nvkr-guest.cdx.json"}
+		if !reflect.DeepEqual(exclusions, want) {
+			t.Errorf("guest scan exclusions = %v; want %v", exclusions, want)
+		}
+		if !strings.Contains(command, "SYFT_CACHE_TTL=0 ") {
+			t.Error("guest scan must disable Syft's filesystem cache")
+		}
+	}
+	if scans != 2 {
+		t.Fatalf("expected plain and FDE scan commands, got %d", scans)
+	}
+}
 
 // Capture actual shell arguments without starting BuildKit. This guards the
 // separately authored runtime catalog against drifting from acquisition locks.

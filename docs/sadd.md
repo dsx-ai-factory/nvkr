@@ -965,8 +965,9 @@ signed through the three local roles and passed registry read-back. The demo han
 coverage; downstream cluster deployment is a separate scope. Reconciliation tracks independent consumer
 and negative-case evidence and the remaining hosted acceptance work.
 
-Maintained disk evidence stays producer-only pending the appliance refresh required by ADR-13's
-implemented package-only mode. Qualification reports retain the authenticated disk evidence scope;
+Maintained disks select ADR-13's `guest-inventory-v1`: producer evidence collected in the guest
+before shutdown and bound to the final qcow2 digest, including LUKS2 outputs. Hosted acceptance
+for both architectures remains pending. Qualification reports retain the authenticated disk evidence scope;
 package inventory does not establish file integrity or material reconciliation. Embedded declarations are optional; omission is not applicable,
 while authored declarations must match their referenced pinned upstream metadata. This supplies no effective
 customized or installed composition claim and does not replace exact build-input/material evidence.

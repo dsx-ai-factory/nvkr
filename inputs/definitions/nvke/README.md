@@ -304,8 +304,9 @@ The direct-Packer contract opts into APT capture and declares the matching plain
 source-owned material projection. Capture byte correspondence alone does not authenticate repository
 origin or establish a complete installed-software inventory.
 
-The maintained Environment retains producer-only evidence pending the appliance
-refresh and activation described above. The composite authenticates each held
+The maintained Environment selects `guest-inventory-v1`: the pinned offline scanner
+collects inventory before guest shutdown, bound to the final qcow2 digest. This remains
+producer evidence; hosted acceptance is pending for both architectures. The composite authenticates each held
 disk and its live producer/material subjects, signing the actual per-output scope.
 Deep content inspection and reconciliation remain separate from package inventory.
 A successful composite pipeline still
@@ -317,8 +318,8 @@ cannot substitute for those gates or establish qualified reproduction.
 `nvke-node-fde-amd64` and `nvke-node-fde-arm64` select the pinned source's
 `nvke-node-fde.qemu.nvke-fde` target and `fde/nvke-node.qcow2` output. They reuse each architecture's existing
 material producers and native toolchain. Each explicitly declares the public bootstrap `luks_passphrase: changeit`;
-no private passphrase or new secret channel is admitted. Build-provenance publication binds `luks2` through
-the wrapper and signed release metadata. Strict FDE inspection/publication and qualified reproduction remain
+no private passphrase or new secret channel is admitted. Guest-inventory publication binds `luks2` through
+the wrapper and signed release metadata. Independent post-build FDE inspection and qualified reproduction remain
 unsupported. The [historical source audit](../diagnostics/fde-audit.md) records the prior pin's shared-key
 limitations; it is not an audit of the beta update. These diagnostic images make no deployed confidentiality
 claim, even after TPM enrollment. `swtpm` is not required for the bake.
@@ -328,9 +329,9 @@ The Disks Ubuntu 24 family's `nvke-node-image-ubuntu24-<arch>` and `nvke-node-fd
 installers, the agent, DOCA OVS and the four disk producers with their 24.04 declarations; the targets,
 passphrase, evidence mode and every other material producer are unchanged. The
 [Ubuntu 24 inputs](../diagnostics/ubuntu24/README.md) record the agent's libc contract and installer pins.
-The composite Environment keeps the native ARC route, execution classes and inspection
-profiles; all Ubuntu 24 disks retain `build-provenance-v1` pending the same appliance
-refresh. The [Ubuntu 24 reconciliation record](../../../docs/adr/reconciliation/ubuntu-24-node-image-inputs.md)
+The composite Environment keeps the native ARC route and execution classes;
+all Ubuntu 24 disks select `guest-inventory-v1`, including FDE. Hosted acceptance
+remains pending. The [Ubuntu 24 reconciliation record](../../../docs/adr/reconciliation/ubuntu-24-node-image-inputs.md)
 owns historical publication scope and current-candidate guest acceptance.
 
 The [recorded AMD64 diagnostic Run](https://github.com/dsx-ai-factory/nvkr/actions/runs/38443178035)

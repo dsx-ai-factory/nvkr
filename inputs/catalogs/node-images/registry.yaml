@@ -309,7 +309,7 @@ components:
     - name: patches/packer-toolchain-version.patch
       sha256: sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227
     - name: patches/guest-syft.patch
-      sha256: sha256:0b1fb3ed428af738355568d7f53ac3f0b699537db3bfafab5b09b88e0e90c1de
+      sha256: sha256:204b4d34fff4cc090a4050a0fc9f178a55d1755806ce98dba07192e4d6936e74
     platforms:
     - linux/amd64
     source: nvke-os
@@ -369,7 +369,7 @@ components:
     - name: patches/packer-toolchain-version.patch
       sha256: sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227
     - name: patches/guest-syft.patch
-      sha256: sha256:0b1fb3ed428af738355568d7f53ac3f0b699537db3bfafab5b09b88e0e90c1de
+      sha256: sha256:204b4d34fff4cc090a4050a0fc9f178a55d1755806ce98dba07192e4d6936e74
     platforms:
     - linux/arm64
     source: nvke-os
@@ -428,7 +428,7 @@ components:
     - name: patches/packer-toolchain-version.patch
       sha256: sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227
     - name: patches/guest-syft.patch
-      sha256: sha256:0b1fb3ed428af738355568d7f53ac3f0b699537db3bfafab5b09b88e0e90c1de
+      sha256: sha256:204b4d34fff4cc090a4050a0fc9f178a55d1755806ce98dba07192e4d6936e74
     platforms:
     - linux/arm64
     source: nvke-os
@@ -486,7 +486,7 @@ components:
     - name: patches/packer-toolchain-version.patch
       sha256: sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227
     - name: patches/guest-syft.patch
-      sha256: sha256:0b1fb3ed428af738355568d7f53ac3f0b699537db3bfafab5b09b88e0e90c1de
+      sha256: sha256:204b4d34fff4cc090a4050a0fc9f178a55d1755806ce98dba07192e4d6936e74
     platforms:
     - linux/amd64
     source: nvke-os
