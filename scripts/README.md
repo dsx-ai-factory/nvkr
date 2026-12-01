@@ -62,6 +62,83 @@ with a stand-in, so they show what the scripts and checks do with the inputs the
 services behave as the stand-ins do is a question only a recorded run answers;
 the [ADR-18 reconciliation row](../docs/adr/reconciliation/adr-18.md) says which runs exist.
 
+### How a run flows
+
+A person dispatches the workflow with the NVKE commit, the version tag at it, the plan, the node image manifest and
+the stage. The plan is the output of `nvkr validate --plan`: the Release it describes and one target per
+architecture. Each target names where its tests come from, its components (each with an origin of `release`,
+`declared`, `resolved` or `override`) and, for each node image, the `url` it is served at and the `payloadDigest`
+of its bytes. The node image publisher workflow puts an image at that url, under a key that holds its SHA-256.
+
+```mermaid
+flowchart TD
+    PLAN[("Plan<br/>from nvkr validate --plan")]
+    MAN[("Node image manifest<br/>source and how to check each image")]
+    PUB["Node image publisher workflow<br/>copies the image to the object store"]
+    CDN[("Node image served at the plan's url")]
+    PUB --> CDN
+
+    DISPATCH(["Person dispatches<br/>subject commit, version, plan, manifest, stage"])
+    PLAN --> DISPATCH
+    MAN --> DISPATCH
+
+    subgraph J1["Job 1: plan the run (no secrets)"]
+        A1["Admit the dispatch<br/>real run only from main, first attempt"]
+        A2["Check out NVKE's tests at the subject commit"]
+        A3["Build nvkr once and keep its digest"]
+        A4["Intake checks the plan and the manifest"]
+        A5["Write the plan copy, the harness view<br/>and the substitution record"]
+        A6["Build the matrix: one leg per target"]
+        A1 --> A2 --> A3 --> A4 --> A5 --> A6
+    end
+    DISPATCH --> J1
+    A4 -. "coded error, no output" .-> STOP(["Run stops"])
+
+    subgraph J2["Job 2: check the node images"]
+        B1["Fetch the image and hash it against the plan's payloadDigest<br/>(http-get)"]
+        B2["Or record the publisher's read-back<br/>marked as not observed by this run<br/>(s3-readback)"]
+    end
+    J1 --> J2
+    CDN -.-> B1
+
+    subgraph J3["Job 3: one hardware leg per target, one at a time"]
+        C0["Protected environment approved by a person"]
+        C1["Stage inputs: controller and capi-provisioned by digest,<br/>nvkectl with nvkr release pull"]
+        C2["List the specs the stage should run<br/>before any machine is taken"]
+        C3["Join Teleport, take machines, run NVKE's suite, tear down<br/>(not on a dry run)"]
+        C4["Check the results against the list"]
+        C5["Write the leg's stamp, staged record and coverage record"]
+        C0 --> C1 --> C2 --> C3 --> C4 --> C5
+    end
+    J2 --> J3
+
+    subgraph J4["Job 4: record and check the summary"]
+        D1["Collect the legs into one summary"]
+        D2["Assert the summary contract"]
+        D1 --> D2
+    end
+    J3 --> J4
+    D2 --> DONE(["Summary uploaded<br/>nothing signed, published or gated"])
+```
+
+Job 1 takes no secret. Its intake script refuses, with a stable `NVKR-E-*` code and no partial output, a plan that has
+other components than the suite is given, a release reference that is not pinned by digest, a release component of
+another version than the dispatch's, tests that come from another commit or tag, an `override` on a release component or
+a node image, or a manifest that disagrees with the plan. It writes the plan byte for byte, the targets in the shape
+NVKE's harness reads, and a record of what was substituted, which lists every override.
+
+Job 2 makes sure each node image is there and has the right bytes before any machine is taken. The `url` only says where
+to look; the `payloadDigest` is what authenticates the bytes.
+
+Job 3 is the only job that holds credentials. A leg is never cancelled, because a cancelled leg dies before its
+teardown and leaks its machines.
+
+Job 4 writes one summary and asserts its contract: `qualificationAuthority` is `"none"`, the plan's digest, the
+pulled digests, which node images are NVKR-built, any skew and any override are recorded, and a read-back is never
+recorded as observed by the run. A pass shows that the plan is well formed, the pins hold, the images match their
+digests and the selected specs ran. It does not show that the Release was built from the named commit, and it
+qualifies and gates nothing.
+
 `internal/hwe2e` is one Go command with three subcommands, `check-junit`, `check-node-image` and
 `publish-node-image`. Both workflows build it from the checkout with the repository's pinned Go toolchain
 (`go build -trimpath -o hwe2e ./internal/hwe2e`) and run the binary; no interpreter is involved. `hwe2e SUBCOMMAND -h`
@@ -89,7 +166,7 @@ release's own image is at the release's version, which the plan check already ho
 nothing else) and `substitutions.json` (the subject, the plan's SHA-256, whether a node image is skewed, the overrides by target and
 component, and each node image's reference beside the plan's URL and payload SHA-256, its source and verification) into a fresh `OUT`. Failures carry the stable
 `NVKR-E-*` codes and leave no partial output. The plan is a description: nothing here authenticates the release it
-names, and until `nvkr validate --plan` generates the plan, a person writes it.
+names.
 
 - `hardware-e2e-matrix.sh HARNESS_SCRIPT HARNESS_PLAN PLAN` builds the matrix with NVKE's own `matrix` step on the
   derived plan and admits only streams of the harness's `forge` provider, amd64 before arm64. It adds the `target` each
