@@ -103,18 +103,21 @@ func TestMaintainedNVKENativeCaptureGraph(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, selection := range []struct{ component, source string }{
-				{"nvke-agent", "nvke-os"},
-				{"nvke-cni-calico", "nvke-cni-calico-source"},
-				{"nvke-kubeadm-distro", "nvke-kubeadm-distro-source"},
-				{"nvke-spire-agent", "nvke-spire-agent-source"},
+			for _, selection := range []struct {
+				component, source string
+				sharesOS          bool
+			}{
+				{"nvke-agent", "nvke-os", true},
+				{"nvke-cni-calico", "nvke-cni-calico-source", false},
+				{"nvke-kubeadm-distro", "nvke-kubeadm-distro-source", false},
+				{"nvke-spire-agent", "nvke-spire-agent-source", true},
 			} {
 				pin, err := cat.SourcePin(selection.source)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if pin.Tag != selectedSource.Tag || pin.Commit != selectedSource.Commit || pin.TreeHash != selectedSource.TreeHash || pin.SourceDateEpoch != selectedSource.SourceDateEpoch {
-					t.Fatalf("%s must share the selected OS release source, got %+v, want %+v", selection.source, pin, selectedSource)
+				if selection.sharesOS && (pin.Tag != selectedSource.Tag || pin.Commit != selectedSource.Commit || pin.TreeHash != selectedSource.TreeHash || pin.SourceDateEpoch != selectedSource.SourceDateEpoch) {
+					t.Fatalf("%s must share the selected OS integration source, got %+v, want %+v", selection.source, pin, selectedSource)
 				}
 				component, ok := cat.Components[selection.component]
 				if !ok || component.Tag != pin.Tag || component.Commit != pin.Commit || component.TreeHash != pin.TreeHash || component.SourceDate != pin.SourceDateEpoch {

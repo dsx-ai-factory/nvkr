@@ -9,7 +9,7 @@ components:
     - bash
     - -ec
     - |
-      GOWORK=off GOFLAGS=-mod=vendor make -C agent deb-{{.Arch}} \
+      PATH="/src/.nvkr-tools/go/bin:$PATH" GOENV=off GOTOOLCHAIN=local GOWORK=off GOFLAGS=-mod=vendor make -C agent deb-{{.Arch}} \
         VERSION="${BUILD_VERSION:?}" \
         NFPM_BIN=/usr/local/bin/nfpm \
         DEB_OUTPUT=/src/agent/bin/nvke-agent.deb
@@ -32,7 +32,7 @@ components:
     - bash
     - -ec
     - |
-      GOWORK=off GOFLAGS=-mod=vendor make -C agent deb-{{.Arch}} \
+      PATH="/src/.nvkr-tools/go/bin:$PATH" GOENV=off GOTOOLCHAIN=local GOWORK=off GOFLAGS=-mod=vendor make -C agent deb-{{.Arch}} \
         VERSION="$BUILD_VERSION" \
         NFPM_BIN=/usr/local/bin/nfpm \
         DEB_OUTPUT=/src/agent/bin/nvke-agent.deb
@@ -727,7 +727,7 @@ imports:
     ubuntu-installer-iso: ubuntu-installer-iso
     ubuntu-installer-iso-amd64: ubuntu-installer-iso-amd64
   path: ../shared/node-images.yaml
-  sha256: 90983f6f89d5dc27bb61eea0242d5597148def6f44a11b6ec5879940f4ec8eac
+  sha256: 017151ab8df807d6ffee8517f9c0085c894996a4f17ac2ec64cc52f9e7d9af23
   sources:
     nvke-cni-calico-source: nvke-cni-calico-source
     nvke-doca-ovs-source: nvke-doca-ovs-source

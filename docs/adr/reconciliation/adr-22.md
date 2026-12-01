@@ -80,12 +80,20 @@ time, reuses the vendor cache offline, and requests Debian revision 5. Before em
 the package tar, it requires a regular executable with mode 0755 and verifies its
 bytes against the runtime-authenticated material. No OCI SPIRE image or server plugin is added.
 
-The NVKE source pins remain at v0.23.0 pending the merge of the
-[NVKE implementation](https://github.com/dsx-ai-factory/nvke/pull/2419), tracked by
-[NVKE #2416](https://github.com/dsx-ai-factory/nvke/issues/2416). That source lacks
-the optional-input contract, so the package adapter deliberately fails its
-embedded-executable check until the source pins advance. Planning this closure
-does not establish an executable package build at the old pins.
+The SPIRE package and shared OS sources are pinned to the merged
+[NVKE implementation](https://github.com/dsx-ai-factory/nvke/commit/643e5eb773a5d9834564089461403e1c16f37b64)
+from [the package integration](https://github.com/dsx-ai-factory/nvke/pull/2419),
+which supplies the optional-input contract tracked in
+[NVKE #2416](https://github.com/dsx-ai-factory/nvke/issues/2416).
+The pin owner records the exact commit, tree and source epoch through ADR-22's
+commit-only path; the lock's tag is the full commit, with no release-tag claim.
+Unrelated release sources and explicitly frozen overlay revisions retain their
+selections. This integration removes the incompatible v0.23.0 package pin;
+generated Plans and contract tests still do not establish real package execution.
+The shared OS vendor recipe and Ubuntu 24 agent override retain checksum-pinned
+Go 1.27.4 for this source, including offline agent compilation; the maintained
+Packer image pins remain unchanged. Compiler acquisition tests cover both execution
+architectures, corrupt archives and unsupported architecture refusal.
 
 `TestNVKEIMDSDiskClosure` covers the eight maintained disk selections, complete
 material edges and missing/wrong-platform refusal. `TestNVKEIMDSPackageAdapter`
