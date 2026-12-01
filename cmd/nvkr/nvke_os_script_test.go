@@ -119,7 +119,8 @@ func TestOSPlanSourceClosureRejectsAliasAndPinDrift(t *testing.T) {
 	if _, err := exec.LookPath("jq"); err != nil {
 		t.Skip("OS validation requires jq")
 	}
-	plan := nvkeSingleRevisionQueryFixture()
+	_, plan := nvkeOSScriptPlan(t, "amd64")
+	pins := nvkeOSQueryPins(t)
 	const repository = "https://github.com/dsx-ai-factory/nvke.git"
 	var source ir.Node
 	for _, node := range plan.Builds[0].Graph.Nodes {
@@ -130,10 +131,6 @@ func TestOSPlanSourceClosureRejectsAliasAndPinDrift(t *testing.T) {
 	}
 	if source.Commit == "" {
 		t.Fatal("fixture lost its NVKE source")
-	}
-	pin, err := json.Marshal(map[string]string{"commit": source.Commit, "treeHash": source.TreeHash})
-	if err != nil {
-		t.Fatal(err)
 	}
 	for _, test := range []struct {
 		name, repo string
@@ -174,7 +171,7 @@ func TestOSPlanSourceClosureRejectsAliasAndPinDrift(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			output, err := runOSPlanQuery(t, raw, "nvke_source_closure($pin)", "--argjson", "pin", string(pin))
+			output, err := runOSPlanQuery(t, raw, "nvke_source_closure($pins)", "--argjson", "pins", pins)
 			if (err == nil) != test.want {
 				t.Fatalf("source closure=%s, error=%v, want accepted=%t", output, err, test.want)
 			}
@@ -192,70 +189,99 @@ func TestOSPlanSPIRERequiresReleaseSource(t *testing.T) {
 	if _, err := exec.LookPath("jq"); err != nil {
 		t.Skip("OS validation requires jq")
 	}
-	for _, scenario := range []string{"release", "changed commit", "changed tree", "retired SPIRE exception"} {
-		t.Run(scenario, func(t *testing.T) {
-			plan := nvkeSingleRevisionQueryFixture()
-			graph := plan.Builds[0].Graph
-			var destination string
-			for _, node := range graph.Nodes {
-				if node.Kind == ir.KindBuild && node.Component == "nvke-spire-agent" {
-					destination = node.SourceDest
-				}
-			}
-			var source *ir.Node
-			for i := range graph.Nodes {
-				node := &graph.Nodes[i]
-				if node.Kind == ir.KindFetch && destination != "" && node.Dest == destination {
-					source = node
-				}
-			}
-			if source == nil {
-				t.Fatal("fixture omits the SPIRE source edge")
-			}
-			pin, err := json.Marshal(map[string]string{"commit": source.Commit, "treeHash": source.TreeHash})
-			if err != nil {
-				t.Fatal(err)
-			}
-			switch scenario {
-			case "changed commit":
-				source.Commit = strings.Repeat("a", 40)
-			case "changed tree":
-				source.TreeHash = strings.Repeat("a", 40)
-			case "retired SPIRE exception":
-				source.Commit = "726f76944404e1106626b8333d3576bdf67b575b"
-				source.TreeHash = "3d6ea77f85d5da2648038425f805a598e23464ba"
-			}
-			changed, err := json.Marshal(plan)
-			if err != nil {
-				t.Fatal(err)
-			}
-			output, err := runOSPlanQuery(t, changed, "nvke_source_closure($pin)", "--argjson", "pin", string(pin))
-			if scenario == "release" {
-				if err != nil || strings.TrimSpace(string(output)) != "true" {
-					t.Fatalf("release source rejected: %v: %s", err, output)
-				}
-				return
-			}
-			var exit *exec.ExitError
-			if !errors.As(err, &exit) || exit.ExitCode() != 1 || strings.TrimSpace(string(output)) != "false" {
-				t.Fatalf("source mismatch not rejected: %v: %s", err, output)
+	for _, arch := range []string{"amd64", "arm64"} {
+		t.Run(arch, func(t *testing.T) {
+			for _, scenario := range []string{"release", "changed commit", "changed tree", "retired SPIRE exception", "third differing source"} {
+				t.Run(scenario, func(t *testing.T) {
+					_, plan := nvkeOSScriptPlan(t, arch)
+					pins := nvkeOSQueryPins(t)
+					graph := plan.Builds[0].Graph
+					var destination string
+					for _, node := range graph.Nodes {
+						if node.Kind == ir.KindBuild && node.Component == "nvke-spire-agent" {
+							destination = node.SourceDest
+						}
+					}
+					var source *ir.Node
+					for i := range graph.Nodes {
+						node := &graph.Nodes[i]
+						if node.Kind == ir.KindFetch && destination != "" && node.Dest == destination {
+							source = node
+						}
+					}
+					if source == nil {
+						t.Fatal("fixture omits the SPIRE source edge")
+					}
+					switch scenario {
+					case "changed commit":
+						source.Commit = strings.Repeat("a", 40)
+					case "changed tree":
+						source.TreeHash = strings.Repeat("a", 40)
+					case "retired SPIRE exception":
+						source.Commit = "726f76944404e1106626b8333d3576bdf67b575b"
+						source.TreeHash = "3d6ea77f85d5da2648038425f805a598e23464ba"
+					case "third differing source":
+						// Remove the [nvke-os, nvke-spire-agent-source] exception
+						// once an NVKE rc includes https://github.com/dsx-ai-factory/nvke/pull/2419.
+						// A third source cannot borrow even the approved IMDS identity.
+						for _, node := range graph.Nodes {
+							if node.Kind == ir.KindBuild && node.Component == "nvke-cni-calico-diagnostic" {
+								destination = node.SourceDest
+							}
+						}
+						changed := false
+						for i := range graph.Nodes {
+							if node := &graph.Nodes[i]; node.Kind == ir.KindFetch && node.Dest == destination {
+								node.Commit, node.TreeHash = source.Commit, source.TreeHash
+								changed = true
+							}
+						}
+						if !changed {
+							t.Fatal("missing third NVKE source")
+						}
+					}
+					changed, err := json.Marshal(plan)
+					if err != nil {
+						t.Fatal(err)
+					}
+					output, err := runOSPlanQuery(t, changed, "nvke_source_closure($pins)", "--argjson", "pins", pins)
+					if scenario == "release" {
+						if err != nil || strings.TrimSpace(string(output)) != "true" {
+							t.Fatalf("release source rejected: %v: %s", err, output)
+						}
+						return
+					}
+					var exit *exec.ExitError
+					if !errors.As(err, &exit) || exit.ExitCode() != 1 || strings.TrimSpace(string(output)) != "false" {
+						t.Fatalf("source mismatch not rejected: %v: %s", err, output)
+					}
+				})
 			}
 		})
 	}
 }
 
-// This lexical query describes a single-revision checkout handoff. It is not
-// invoked by the current launcher, whose catalog/Git owners admit each source
-// independently. Keep its alias and drift refusal tests independent of the
-// maintained multi-revision catalog; this fixture is not an executable Plan.
-func nvkeSingleRevisionQueryFixture() *factory.Plan {
-	const repository = "https://github.com/dsx-ai-factory/nvke.git"
-	commit, tree := strings.Repeat("1", 40), strings.Repeat("2", 40)
-	return &factory.Plan{Builds: []factory.BuildPlan{{Graph: &ir.Graph{Nodes: []ir.Node{
-		{Kind: ir.KindFetch, Repo: repository, Commit: commit, TreeHash: tree, Dest: "os-source"},
-		{Kind: ir.KindFetch, Repo: repository, Commit: commit, TreeHash: tree, Dest: "spire-source"},
-		{Kind: ir.KindBuild, Component: "nvke-spire-agent", SourceDest: "spire-source"},
-	}}}}}
+func nvkeOSQueryPins(t *testing.T) string {
+	t.Helper()
+	read := func(name string) json.RawMessage {
+		raw, err := runCLIWithCapturedStdout(t, newApp(), "nvkr", "catalog", "source-pin",
+			"--components", "--data", "inputs/catalogs/node-images", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	// Remove this exact source-name exception once an NVKE rc includes
+	// https://github.com/dsx-ai-factory/nvke/pull/2419.
+	exceptions := map[string]json.RawMessage{}
+	for _, name := range []string{"nvke-os", "nvke-spire-agent-source"} {
+		exceptions[name] = read(name)
+	}
+	raw, err := json.Marshal(map[string]any{"release": read("nvke-cni-calico-source"), "exceptions": exceptions})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
 }
 
 func nvkeOSScriptPlan(t *testing.T, arch string) ([]byte, *factory.Plan) {

@@ -128,8 +128,8 @@ func TestNativeNVIDIASelectionsAndPinsOffline(t *testing.T) {
 		sources []string
 		want    catalog.Pin
 	}{
-		// The IMDS integration advances OS/SPIRE independently of the other
-		// NVKE release roles. Exact reviewed revisions are checked by catalog tests.
+		// Remove this exact source-name exception once an NVKE rc includes
+		// https://github.com/dsx-ai-factory/nvke/pull/2419.
 		{"node-images", []string{"nvke-os", "nvke-spire-agent-source"}, integration},
 		{"node-images", []string{"nvke-cni-calico-source", "nvke-kubeadm-distro-source"}, release},
 		// NKTP has its own repository; TestNVKEReleasePinsStayAligned pins its variants.

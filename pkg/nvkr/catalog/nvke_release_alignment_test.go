@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -47,7 +48,9 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 				case "https://github.com/dsx-ai-factory/nvke":
 					tag, commit := "v0.23.0", "2cfd00081b468d85a4894ec17e9deac13c9d8169"
 					tree, epoch := "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53", int64(1793236039)
-					if directory == "node-images" && (name == "nvke-os" || name == "nvke-spire-agent-source") {
+					// Remove this exact source-name exception once an NVKE rc includes
+					// https://github.com/dsx-ai-factory/nvke/pull/2419.
+					if directory == "node-images" && slices.Contains([]string{"nvke-os", "nvke-spire-agent-source"}, name) {
 						tag, commit, tree, epoch = nvkeIMDSCommit, nvkeIMDSCommit, nvkeIMDSTree, nvkeIMDSEpoch
 					}
 					if source.Constraint != "v0.23.0" || source.TagPrefix != "" || pin.Tag != tag || pin.Commit != commit || pin.TreeHash != tree || pin.SourceDateEpoch != epoch {
@@ -103,9 +106,16 @@ func TestNVKEOverlayPinsStayAligned(t *testing.T) {
 					continue
 				}
 				wantTag, wantCommit, wantTree, wantEpoch := tag, commit, tree, epoch
+				// Remove this nvke-os source binding exception once an NVKE rc includes
+				// https://github.com/dsx-ai-factory/nvke/pull/2419.
+				if filepath.Base(path) == "diagnostic-arm64-kvm.yaml" && name == "nvke-node-image-diagnostic" {
+					wantTag, wantCommit, wantTree, wantEpoch = nvkeIMDSCommit, nvkeIMDSCommit, nvkeIMDSTree, nvkeIMDSEpoch
+				}
 				if filepath.Base(path) == "ubuntu24.json" {
 					// These source-bound copies follow nvke-os. DOCA keeps its
 					// own source pin, and frozen overlays keep their reviewed pins.
+					// Remove this exception once an NVKE rc includes
+					// https://github.com/dsx-ai-factory/nvke/pull/2419.
 					switch name {
 					case "nvke-agent", "nvke-node-fde-amd64", "nvke-node-fde-arm64", "nvke-node-image", "nvke-node-image-amd64":
 						wantTag, wantCommit, wantTree, wantEpoch = nvkeIMDSCommit, nvkeIMDSCommit, nvkeIMDSTree, nvkeIMDSEpoch

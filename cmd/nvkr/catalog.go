@@ -35,6 +35,7 @@ func cmdCatalog() *cli.Command {
 				ArgsUsage: "<source>",
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "catalog", Aliases: []string{"data", "dir"}, Required: true, Usage: "path to the catalog directory"},
+					&cli.BoolFlag{Name: "components", Usage: "include base registry component names bound to this source"},
 				},
 				Action: func(c *cli.Context) error {
 					view, err := selectCommandPresentation(c)
@@ -53,14 +54,25 @@ func cmdCatalog() *cli.Command {
 					if err != nil {
 						return showCommandResult(c, view, display, err)
 					}
+					var components []string
+					if c.Bool("components") {
+						components, err = loaded.SourceComponents(c.Args().First())
+						if err != nil {
+							return showCommandResult(c, view, display, err)
+						}
+					}
 					if view.tui {
 						display.Items = []progress.Item{{ID: c.Args().First(), Name: c.Args().First(), Kind: "source pin", State: "recorded", Fields: sourcePinFields(pin)}}
+						if c.Bool("components") {
+							display.Fields = append(display.Fields, progress.Field{Label: "Components", Value: strings.Join(components, ", ")})
+						}
 						return showCommandResult(c, view, display, nil)
 					}
 					return json.NewEncoder(os.Stdout).Encode(struct {
-						Commit   string `json:"commit"`
-						TreeHash string `json:"treeHash"`
-					}{Commit: pin.Commit, TreeHash: pin.TreeHash})
+						Commit     string   `json:"commit"`
+						TreeHash   string   `json:"treeHash"`
+						Components []string `json:"components,omitempty"`
+					}{Commit: pin.Commit, TreeHash: pin.TreeHash, Components: components})
 				},
 			},
 			{

@@ -103,21 +103,32 @@ func TestMaintainedNVKENativeCaptureGraph(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// Only [nvke-os, nvke-spire-agent-source] may use the IMDS revision.
+			// Remove this exception once an NVKE rc includes
+			// https://github.com/dsx-ai-factory/nvke/pull/2419.
+			exceptions := []string{"nvke-os", "nvke-spire-agent-source"}
+			releaseSource, err := cat.SourcePin("nvke-cni-calico-source")
+			if err != nil {
+				t.Fatal(err)
+			}
 			for _, selection := range []struct {
 				component, source string
-				sharesOS          bool
 			}{
-				{"nvke-agent", "nvke-os", true},
-				{"nvke-cni-calico", "nvke-cni-calico-source", false},
-				{"nvke-kubeadm-distro", "nvke-kubeadm-distro-source", false},
-				{"nvke-spire-agent", "nvke-spire-agent-source", true},
+				{"nvke-agent", "nvke-os"},
+				{"nvke-cni-calico", "nvke-cni-calico-source"},
+				{"nvke-kubeadm-distro", "nvke-kubeadm-distro-source"},
+				{"nvke-spire-agent", "nvke-spire-agent-source"},
 			} {
 				pin, err := cat.SourcePin(selection.source)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if selection.sharesOS && (pin.Tag != selectedSource.Tag || pin.Commit != selectedSource.Commit || pin.TreeHash != selectedSource.TreeHash || pin.SourceDateEpoch != selectedSource.SourceDateEpoch) {
-					t.Fatalf("%s must share the selected OS integration source, got %+v, want %+v", selection.source, pin, selectedSource)
+				wantSource := releaseSource
+				if slices.Contains(exceptions, selection.source) {
+					wantSource = selectedSource
+				}
+				if pin.Tag != wantSource.Tag || pin.Commit != wantSource.Commit || pin.TreeHash != wantSource.TreeHash || pin.SourceDateEpoch != wantSource.SourceDateEpoch {
+					t.Fatalf("%s must share its selected source identity, got %+v, want %+v", selection.source, pin, wantSource)
 				}
 				component, ok := cat.Components[selection.component]
 				if !ok || component.Tag != pin.Tag || component.Commit != pin.Commit || component.TreeHash != pin.TreeHash || component.SourceDate != pin.SourceDateEpoch {
