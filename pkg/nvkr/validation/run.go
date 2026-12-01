@@ -37,6 +37,7 @@ type Request struct {
 	// WorkspaceRoot receives each suite's private workspace.
 	WorkspaceRoot string
 	// Stdout and Stderr receive the suites' raw output unchanged; nil discards it.
+	// As with ExecuteOptions, writes must not block indefinitely.
 	Stdout, Stderr io.Writer
 }
 
@@ -216,8 +217,9 @@ func run(ctx context.Context, request Request, x invocation) (*Result, error) {
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
-			// A suite refused before it started keeps its own cause.
-			if err != nil && execution.State == ExecutionNotStarted && execution.Reason == "" && ctx.Err() == nil {
+			// A suite refused before it started keeps its own cause, even when
+			// cancellation follows; only suites never attempted say "canceled".
+			if err != nil && execution.State == ExecutionNotStarted && execution.Reason == "" {
 				execution.Reason = "not started: " + err.Error()
 			}
 		}

@@ -247,20 +247,32 @@ func TestRunCancellationDuringRelease(t *testing.T) {
 	}
 }
 
-// A suite refused before it starts on a live context records the refusal, not
-// a cancellation.
+// A suite refused before it starts records the refusal, not a cancellation,
+// including when the caller cancels right after the refusal.
 func TestRunRecordsRefusedSuiteReason(t *testing.T) {
-	f := newRunFixture(t)
-	invocation := f.invocation()
-	invocation.execute = func(_ *BoundValidation, _ context.Context, id string, _ ExecuteOptions) (SuiteExecution, error) {
-		return SuiteExecution{ID: id, State: ExecutionNotStarted}, e.New(e.CodeGateUnmet, "bound Run released")
-	}
-	result, err := run(t.Context(), f.request("nvke/nvkectl/contract"), invocation)
-	catalogCode(t, err, e.CodeGateUnmet)
-	suite := result.Suites[0]
-	if result.Status != ResultExecutionError || suite.Results.Status != nil || !strings.Contains(suite.Results.Reason, "bound Run released") ||
-		strings.Contains(suite.Results.Reason, "canceled") {
-		t.Fatalf("refused suite reason: %+v", suite.Results)
+	for _, cancelAfter := range []bool{false, true} {
+		f := newRunFixture(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		invocation := f.invocation()
+		invocation.execute = func(_ *BoundValidation, _ context.Context, id string, _ ExecuteOptions) (SuiteExecution, error) {
+			if cancelAfter {
+				defer cancel()
+			}
+			return SuiteExecution{ID: id, State: ExecutionNotStarted}, e.New(e.CodeGateUnmet, "bound Run released")
+		}
+		result, err := run(ctx, f.request(bothSuites...), invocation)
+		cancel()
+		catalogCode(t, err, e.CodeGateUnmet)
+		want := map[bool]ResultStatus{false: ResultExecutionError, true: ResultCanceled}[cancelAfter]
+		first := result.Suites[0]
+		if result.Status != want || first.Results.Status != nil || !strings.Contains(first.Results.Reason, "bound Run released") ||
+			strings.Contains(first.Results.Reason, "canceled") {
+			t.Fatalf("cancelAfter=%t: refused suite reason %+v, status %s", cancelAfter, first.Results, result.Status)
+		}
+		// A suite never attempted because of the cancellation says so.
+		if second := result.Suites[1]; cancelAfter && !strings.Contains(second.Results.Reason, "canceled") {
+			t.Fatalf("unattempted suite reason: %+v", second.Results)
+		}
 	}
 }
 
