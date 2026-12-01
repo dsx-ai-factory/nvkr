@@ -118,6 +118,19 @@ type BootInventoryLocator struct {
 	ETag        string `json:"etag,omitempty"`
 }
 
+// Validate checks the locator's own shape: a pinned JSON inventory at its
+// content-addressed key. Binding the key to the exact aggregate root belongs
+// to HostedBootInventories and independent verification.
+func (locator BootInventoryLocator) Validate() error {
+	root, name, _ := strings.Cut(strings.TrimPrefix(locator.Key, "boot-publications/"), "/")
+	if locator.Destination == "" || !canonical.IsDigest(locator.SHA256) || !canonical.IsDigest("sha256:"+root) ||
+		locator.Key != "boot-publications/"+root+"/"+name || name != strings.TrimPrefix(locator.SHA256, "sha256:")+".json" ||
+		locator.MediaType != "application/json" || locator.Size <= 0 || (locator.VersionID == "" && locator.ETag == "") {
+		return e.New(e.CodeVerifyFailed, "boot inventory locator is not an exact pinned inventory")
+	}
+	return nil
+}
+
 // HostedBootInventories reads every compiled destination's restored completion
 // record. Callers first require provider-observed success of every job and the
 // authenticated aggregate; a missing or foreign record fails the Run.

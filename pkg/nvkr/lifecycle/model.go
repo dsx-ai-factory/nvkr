@@ -35,7 +35,11 @@ const (
 	// CompositeRunSchemaVersion is the Run major carrying an ADR-26
 	// composition record; plain Run records keep v4 bytes.
 	CompositeRunSchemaVersion = "nvkr.dev/run/v5"
-	ReleaseSchemaVersion      = "nvkr.dev/release/v4"
+	// BootRunSchemaVersion is the Run major compiled from a selective boot Plan.
+	// A complete Run carries its bootInventories; a composite one also carries
+	// its composition record.
+	BootRunSchemaVersion = "nvkr.dev/run/v6"
+	ReleaseSchemaVersion = "nvkr.dev/release/v4"
 )
 
 const (

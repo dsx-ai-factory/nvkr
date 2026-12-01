@@ -15,8 +15,8 @@
   SEC-13 (registry-by-digest).
 
 - **Scope:** Sections 3–4 specify deferred qualified publication. Diagnostic transport construction is
-  implemented as stated in §4. Section 2's selective boot-asset extension has core lifecycle APIs;
-  generated execution, producer integration and rendering remain deferred.
+  implemented as stated in §4. Section 2's selective boot-asset extension has core lifecycle APIs and
+  generated GitHub phase orchestration; producer integration and rendering remain deferred.
   Section 6 defines v1 publication, including the accepted stage/release split;
   [reconciliation](reconciliation/adr-20.md) tracks its implementation boundary. Section 7 is deferred registration.
 

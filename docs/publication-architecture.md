@@ -286,15 +286,18 @@ QCOW2 and EFI bytes and checks pinned S3 and HTTPS readback. Aggregate assembly 
 membership, publishes the original proofs and commits the inventory last. Only the two phase jobs receive
 the S3 writer role and the serving reader. Signing jobs keep only registry and signing credentials, and
 the finalizer reads the registry without S3 access. Run finalization requires provider-observed success of
-every phase job, so a failure after OCI publication completed still fails the Run. A completed Run lists
-each destination's pinned inventory locator under `bootInventories` in `run.json`. That locator is what
+every phase job, so a failure after OCI publication completed still fails the Run. The Run uses schema
+`nvkr.dev/run/v6`, so readers that predate it refuse the record instead of misreading it. A completed Run
+lists each destination's pinned inventory locator under `bootInventories` in `run.json`. That locator is what
 [#383](https://github.com/dsx-ai-factory/nvkr/issues/383) and consumers pin; it is not a selected-artifact receipt.
 
 Operators provide:
 
 - The protected `nvkr-release` variable named by `roleRef`, holding the writer role ARN. Role trust, S3 and
   KMS permissions follow [Required S3 copy](#required-s3-copy).
-- The secret named by `serving.credentialRef` when `readerMode: bearer`. It reaches only the two phase jobs.
+- The secret named by `serving.credentialRef` when `readerMode: bearer`. It reaches only the two phase jobs
+  and is sent to the serving origin, so it must be a dedicated reader secret. Validation refuses any
+  `NVKR_` secret and any credential the Environment already binds, such as the registry writer.
   `readerMode: anonymous` passes no credential.
 - A role session lifetime that covers each phase. Each phase job exchanges its own GitHub OIDC token for a
   fresh session, which must outlast `operationTimeoutSeconds` plus the 60-second cleanup and 31-second

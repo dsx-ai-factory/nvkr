@@ -98,6 +98,35 @@ func (environment Environment) validateObjectStores() error {
 			return err
 		}
 	}
+	return environment.validateBootReaderCredentials(destinations)
+}
+
+// validateBootReaderCredentials keeps each bearer serving reader a dedicated
+// secret. Phase jobs bind it and send it to the serving origin, so it may name
+// neither a generator-assigned NVKR_ secret nor another credential this
+// Environment binds. Secret names compare case-insensitively, as GitHub does.
+func (environment Environment) validateBootReaderCredentials(destinations []ObjectStoreDestination) error {
+	bound := map[string]bool{}
+	if environment.Publication != nil && environment.Publication.CredentialRef != "" {
+		bound[strings.ToUpper(environment.Publication.CredentialRef)] = true
+	}
+	if access := environment.ToolchainAccess; access != nil && access.Reader != nil {
+		bound[strings.ToUpper(access.Reader.CredentialRef)] = true
+		bound[strings.ToUpper(access.Reader.UsernameRef)] = true
+	}
+	for _, access := range environment.SourceAccess {
+		bound[strings.ToUpper(access.CredentialRef)] = true
+	}
+	for _, destination := range destinations {
+		if destination.Serving == nil || destination.Serving.ReaderMode != "bearer" {
+			continue
+		}
+		ref := strings.ToUpper(destination.Serving.CredentialRef)
+		if strings.HasPrefix(ref, "GITHUB:NVKR_") || bound[ref] {
+			return e.New(e.CodeTrustPolicyMissing,
+				"boot serving reader for destination %q must be a dedicated secret, not an NVKR or other bound credential", destination.Name)
+		}
+	}
 	return nil
 }
 

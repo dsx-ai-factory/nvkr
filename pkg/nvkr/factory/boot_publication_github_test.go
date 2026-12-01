@@ -80,30 +80,36 @@ func TestBootGeneratedWorkflowOrdersPhasesAndSplitsCredentials(t *testing.T) {
 	}
 }
 
+// assertSelectiveRefusal requires the explicit selective route check, not an
+// incidental refusal of the same code from an unrelated capability.
+func assertSelectiveRefusal(t *testing.T, err error) {
+	t.Helper()
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	if !strings.Contains(err.Error(), "selective boot") {
+		t.Fatalf("refusal is not the selective route check: %v", err)
+	}
+}
+
 func TestBootPublicationRefusesUnadmittedRoutes(t *testing.T) {
 	plan, _ := bootPlanFixture(t)
 	for _, dryRun := range []bool{false, true} {
 		t.Run(map[bool]string{false: "local", true: "local dry-run"}[dryRun], func(t *testing.T) {
-			err := AdmitLocal(t.Context(), plan, LocalRunOptions{DryRun: dryRun})
-			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
-			if !strings.Contains(err.Error(), "selective boot") {
-				t.Fatal("local refusal is incidental, not the explicit selective route check", err)
-			}
+			assertSelectiveRefusal(t, AdmitLocal(t.Context(), plan, LocalRunOptions{DryRun: dryRun}))
 		})
 	}
 	t.Run("gitlab", func(t *testing.T) {
-		assertFactoryErrorCode(t, ValidateGitLabPlan(t.Context(), plan), e.CodeEngineCapability)
+		assertSelectiveRefusal(t, ValidateGitLabPlan(t.Context(), plan))
 	})
 	t.Run("tekton", func(t *testing.T) {
 		bundle, err := Render(t.Context(), plan, EngineTekton)
-		assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+		assertSelectiveRefusal(t, err)
 		if bundle != nil {
 			t.Fatal("Tekton emitted a selective bundle")
 		}
 	})
 	t.Run("execute-node phase", func(t *testing.T) {
 		t.Chdir(t.TempDir())
-		assertFactoryErrorCode(t, ExecuteNode(t.Context(), plan, "prepare-boot/boot", io.Discard, io.Discard), e.CodeEngineCapability)
+		assertSelectiveRefusal(t, ExecuteNode(t.Context(), plan, "prepare-boot/boot", io.Discard, io.Discard))
 		if _, err := os.Stat(".nvkr"); !os.IsNotExist(err) {
 			t.Fatal("refused phase left partial output")
 		}
@@ -127,7 +133,7 @@ func TestBootPublicationRefusesUnadmittedRoutes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			changed, _ := bootPlanFixture(t)
 			tc.edit(changed)
-			assertFactoryErrorCode(t, admitBootPublicationRoute(changed), e.CodeEngineCapability)
+			assertSelectiveRefusal(t, admitBootPublicationRoute(changed))
 		})
 	}
 }
@@ -215,6 +221,58 @@ func TestBootPublicationSourcesProjectExactCarriers(t *testing.T) {
 		_, err := BootPublicationSourcesFor(t.Context(), filepath.Join(".nvkr", "factory"), plan, "publish-boot/boot")
 		assertFactoryErrorCode(t, err, e.CodePipelineDrift)
 	})
+}
+
+func TestBootFinalSourcesBindAggregateMetadata(t *testing.T) {
+	plan, _ := bootPlanFixture(t)
+	_, artifacts := planIndex(plan)
+	// A real assembled release root stands in for this Plan's aggregate: the
+	// projection checks the publication/metadata root join, not Plan membership.
+	reference, original, _ := referenceMetadataFixture(t)
+	node := planNode(reference, "package/release")
+	if err := executeReferenceRelease(t.Context(), reference, node, original, referenceSignerFactory(&referenceSigner{})); err != nil {
+		t.Fatal(err)
+	}
+	layout, err := filepath.Abs(original[node.Outputs[0]].Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inspection, err := delivery.InspectMetadata(t.Context(), layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inspection.Root.Release == nil || inspection.Root.Release.InvocationID == "" {
+		t.Fatal("reference release root carries no invocation")
+	}
+	for _, tc := range []struct {
+		name, digest string
+		code         e.Code
+	}{
+		{name: "exact aggregate", digest: inspection.RootDigest},
+		{name: "metadata of another aggregate", digest: "sha256:" + strings.Repeat("e", 64), code: e.CodeVerifyFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			if err := os.CopyFS(artifacts["metadata/release"].Path, os.DirFS(layout)); err != nil {
+				t.Fatal(err)
+			}
+			release := plan.Targets["release"].Ref + "@" + tc.digest
+			writeBootCarrier(t, artifacts["publication/release"].Path, []byte(release+"\n"))
+			writeBootCarrier(t, artifacts["boot-preparation/boot"].Path, []byte("{}\n"))
+			sources, err := BootPublicationSourcesFor(t.Context(), filepath.Join(".nvkr", "factory"), plan, "publish-boot/boot")
+			if tc.code != "" {
+				assertFactoryErrorCode(t, err, tc.code)
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if sources.Release != release || sources.Invocation != inspection.Root.Release.InvocationID ||
+				string(sources.Preparation) != "{}\n" || sources.Outputs != nil || sources.Record != artifacts["object-publication/boot"].Path {
+				t.Fatalf("final sources differ from the exact aggregate carriers: %+v", sources)
+			}
+		})
+	}
 }
 
 func TestHostedBootInventoriesRequireExactPinnedLocators(t *testing.T) {

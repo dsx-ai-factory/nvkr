@@ -277,3 +277,62 @@ func TestObjectPublicationDispatchesSelectivePhasesFirst(t *testing.T) {
 		})
 	}
 }
+
+func TestBootRunMajorCarriesOnlyCompleteLocators(t *testing.T) {
+	plan := githubBootPhasePlan(t, "anonymous")
+	run, err := PrepareRun(plan.Definition, plan.Environment, plan, "attempt-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.SchemaVersion != BootRunSchemaVersion {
+		t.Fatalf("selective boot Run schema = %q", run.SchemaVersion)
+	}
+	if err := validateRun(run); err != nil {
+		t.Fatal(err)
+	}
+	sum := strings.Repeat("c", 64)
+	valid := factory.BootInventoryLocator{Destination: "boot", Key: "boot-publications/" + strings.Repeat("b", 64) + "/" + sum + ".json",
+		SHA256: "sha256:" + sum, MediaType: "application/json", Size: 321, VersionID: "v7"}
+	second := valid
+	second.Destination = "mirror"
+	for _, tc := range []struct {
+		name     string
+		schema   string
+		status   string
+		locators []factory.BootInventoryLocator
+		ok       bool
+	}{
+		{name: "complete", schema: BootRunSchemaVersion, status: RunComplete, locators: []factory.BootInventoryLocator{valid, second}, ok: true},
+		{name: "pending", schema: BootRunSchemaVersion, status: RunPending, ok: true},
+		{name: "pending with locator", schema: BootRunSchemaVersion, status: RunPending, locators: []factory.BootInventoryLocator{valid}},
+		{name: "failed with locator", schema: BootRunSchemaVersion, status: RunFailed, locators: []factory.BootInventoryLocator{valid}},
+		{name: "complete without locator", schema: BootRunSchemaVersion, status: RunComplete},
+		{name: "plain major with locator", schema: RunSchemaVersion, status: RunComplete, locators: []factory.BootInventoryLocator{valid}},
+		{name: "composite major with locator", schema: CompositeRunSchemaVersion, status: RunComplete, locators: []factory.BootInventoryLocator{valid}},
+		{name: "unsorted", schema: BootRunSchemaVersion, status: RunComplete, locators: []factory.BootInventoryLocator{second, valid}},
+		{name: "duplicate", schema: BootRunSchemaVersion, status: RunComplete, locators: []factory.BootInventoryLocator{valid, valid}},
+		{name: "unpinned", schema: BootRunSchemaVersion, status: RunComplete, locators: []factory.BootInventoryLocator{{
+			Destination: valid.Destination, Key: valid.Key, SHA256: valid.SHA256, MediaType: valid.MediaType, Size: valid.Size}}},
+		{name: "key not content-addressed", schema: BootRunSchemaVersion, status: RunComplete, locators: []factory.BootInventoryLocator{{
+			Destination: valid.Destination, Key: strings.Replace(valid.Key, sum, strings.Repeat("d", 64), 1), SHA256: valid.SHA256,
+			MediaType: valid.MediaType, Size: valid.Size, VersionID: valid.VersionID}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			candidate := *run
+			candidate.SchemaVersion, candidate.Status, candidate.BootInventories = tc.schema, tc.status, tc.locators
+			err := validateRunBootInventories(&candidate)
+			if tc.ok {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			requireBootPolicyCode(t, err, e.CodeVerifyFailed)
+		})
+	}
+	complete := *run
+	complete.BootInventories = []factory.BootInventoryLocator{valid}
+	if failed := failedRun(&complete, e.New(e.CodeVerifyFailed, "synthetic")); failed.BootInventories != nil {
+		t.Fatal("failed Run retained boot inventory locators")
+	}
+}

@@ -94,15 +94,20 @@ Generated GitHub execution is admitted only for hosted Linux jobs, keyless cosig
 `per-output-v1` publication. Each destination's `prepare-boot` and `publish-boot` phases run as separate
 jobs. The ordinary object publication executor routes them to `lifecycle.ExecuteGitHubBootPublication`,
 which calls `WithPreparedBootAssets` and `PublishBootSelection`; the command layer only dispatches. Only
-those jobs receive the S3 writer role and serving reader. The final phase reads the aggregate invocation
+those jobs receive the S3 writer role and serving reader. A bearer reader must be a dedicated secret:
+Environment validation refuses `NVKR_` secrets and any credential the Environment already binds
+(`TestBootBearerReaderIsDedicatedSecret`). The final phase reads the aggregate invocation
 from release metadata as a description that membership authentication must match. Hosted finalization
 requires every provider job, including both phases, and records each destination's pinned inventory
-locator as `bootInventories` in the Run. Local/dry-run, development, Tekton, GitLab, projection-plugin,
+locator as `bootInventories` in a `nvkr.dev/run/v6` Run. Only a complete v6 Run carries locators, one per
+sorted destination; v4/v5 Runs refuse the field. Local/dry-run, development, Tekton, GitLab, projection-plugin,
 aggregate-only and `execute-node` phase routes return `CodeEngineCapability` before output.
 `TestBootGeneratedWorkflowOrdersPhasesAndSplitsCredentials`,
 `TestBootPhaseJobsReadRegistryWithoutWriteCredential`, `TestBootPublicationRefusesUnadmittedRoutes`,
 `TestBootFinalizationRequiresEveryPhaseJob` (Linux) and `TestHostedBootInventoriesRequireExactPinnedLocators`
 cover order, credential split, refusals and finalization on a synthetic Environment v3 fixture.
+`TestBootFinalSourcesBindAggregateMetadata` binds the final phase's invocation to release metadata whose
+root matches the published aggregate. `TestBootRunMajorCarriesOnlyCompleteLocators` covers the Run major.
 `TestBootPhasesRoundTripRecordsIntoRunLocator` carries the preparation record to the final phase and the
 final record into the Run locator through a synthetic lifecycle publisher. No local fixture reaches a
 completed per-output hosted finalization, so `bootInventories` in a written Run is first exercised by #383.
