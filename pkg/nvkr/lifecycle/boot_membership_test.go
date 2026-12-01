@@ -36,7 +36,7 @@ type bootMembershipFixture struct {
 // This fixture tests the original-document join with real immutable layouts and
 // the existing synthetic cryptographic runner. It does not prove disk/EFI boot,
 // Sigstore service acceptance. Inputs and phase bounds come from a real v7 Plan.
-func newBootMembershipFixture(t *testing.T, servingOrigin ...string) *bootMembershipFixture {
+func newBootMembershipFixture(t *testing.T, configure ...func(*definition.ObjectStoreDestination)) *bootMembershipFixture {
 	t.Helper()
 	selection := definition.BootSelection{SchemaVersion: definition.BootSelectionSchemaVersion,
 		Disks:   []definition.BootDisk{{Output: "disk", Platform: "linux/amd64"}},
@@ -44,9 +44,8 @@ func newBootMembershipFixture(t *testing.T, servingOrigin ...string) *bootMember
 	destination := definition.ObjectStoreDestination{Name: "boot", Mode: definition.ObjectStoreBootMode, Provider: "s3",
 		S3:      &definition.S3ObjectStoreDestination{Region: "us-east-1", Bucket: "synthetic-boot", Prefix: "boot", ExpectedBucketOwner: "123456789012", RoleRef: "github:BOOT_ROLE"},
 		Serving: &definition.BootServing{Profile: definition.BootServingProfile, Origin: "https://boot.example.test", Prefix: "/boot", ReaderMode: "anonymous"}}
-	if len(servingOrigin) != 0 {
-		destination.S3.Endpoint, destination.S3.Addressing = servingOrigin[0], "path"
-		destination.Serving.Origin = servingOrigin[0]
+	for _, change := range configure {
+		change(&destination)
 	}
 	plan := compiledBootMembershipPlan(t, selection, destination)
 	expectation, err := PrepareBootInputs(plan)
@@ -214,6 +213,31 @@ func newBootMembershipFixture(t *testing.T, servingOrigin ...string) *bootMember
 	addProof(reference, "3", metadata)
 	f.expected = delivery.BootInventoryExpectation{RootReference: reference, Invocation: metadata.InvocationID, DefinitionDigest: metadata.DefinitionDigest, EnvironmentDigest: metadata.EnvironmentDigest, PlanDigest: metadata.PlanDigest, Selection: selection, Destination: destination}
 	return f
+}
+
+// bootFixtureServedFrom points the S3 API and anonymous serving at one
+// path-style origin, as when readers fetch the bucket directly or via a CDN.
+func bootFixtureServedFrom(endpoint, bucket, prefix string) func(*definition.ObjectStoreDestination) {
+	return func(destination *definition.ObjectStoreDestination) {
+		destination.S3.Endpoint, destination.S3.Addressing = endpoint, "path"
+		destination.S3.Bucket, destination.S3.Prefix = bucket, prefix
+		destination.Serving.Origin, destination.Serving.Prefix = endpoint, "/"+bucket+"/"+prefix
+	}
+}
+
+// newBootReplayVerifier replays each fixture publication's already-issued
+// original proofs; it substitutes for trust acquisition, not for membership.
+func newBootReplayVerifier(t *testing.T, f *bootMembershipFixture) *bootReplayVerifier {
+	t.Helper()
+	replay := &bootReplayVerifier{objectIntegrationVerifier: f.verifier, records: map[string]sign.VerificationRecord{}, proofs: map[string]*sign.VerifiedOCIEvidence{}}
+	for reference := range f.verifier.bundles {
+		record, proof, err := f.verifier.VerifyAndRetain(t.Context(), sign.Subject{Ref: reference, Digest: referenceDigest(reference)}, sign.VerifyPolicy{IdentityRegexp: f.policy.IdentityRegexp, Issuer: f.policy.Issuer, RequireAttestation: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		replay.records[reference], replay.proofs[reference] = record, proof
+	}
+	return replay
 }
 
 func compiledBootMembershipPlan(t *testing.T, selection definition.BootSelection, destination definition.ObjectStoreDestination) *factory.Plan {

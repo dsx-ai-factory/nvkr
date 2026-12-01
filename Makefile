@@ -439,6 +439,10 @@ e2e-quick: export GOFLAGS := -p=2
 e2e-quick: build ## Build, publish, recover and smoke hello; unsigned qualification (Docker or CONTAINER_RUNTIME=podman).
 	go run ./internal/quicke2e
 
+.PHONY: test-boot-s3
+test-boot-s3: go-version-check ## Publish and S3-only verify selected boot assets against a throwaway SeaweedFS (Docker).
+	bash scripts/boot-s3-harness.sh test
+
 .PHONY: test-gitlab-docker
 test-gitlab-docker: go-version-check ## Run the real, owned GitLab server/Runner nvkectl integration (Docker, 12 GiB RAM).
 	bash scripts/test-gitlab-docker.sh
