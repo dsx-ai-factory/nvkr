@@ -115,14 +115,14 @@ JSON, shown here formatted and with one suite:
 tested build subject. Fields that were not observed are null; a suite that never started has a
 null `results.status` and a reason. `results.interpreter` is null because no registration
 declares a result interpreter yet, so the verdict follows ADR-24's interim process-outcome rule. The overall `status` is `canceled` when the command was
-interrupted, otherwise `execution-error` if any suite had one, `failed` if any suite failed, and
+interrupted before it released the Run, otherwise `execution-error` if any suite had one, `failed` if any suite failed, and
 `passed` only when every suite passed. The exit status is that of the first suite error (a failed
 suite is `build-failed`, a timeout `timeout`), or `timeout` when interrupted without one; it is 0
 only when every suite passed and cleaned up. The record is a description, not evidence. Readers
 must ignore unknown fields, since fields may be added within `v1`. It is printed only; no record
 is retained.
 
-Execution resolves selections
+Preparation resolves selections
 (exact suite IDs or parent paths such as `nvke/nvkectl`, in argument order without duplicates),
 admits them against the built-in `local` test environment, and binds each input role to exactly
 one named output of a completed local Run. All inputs of one suite must be built for the same
@@ -210,7 +210,7 @@ must provide Go and Make; Plan validation does not prove those tools are present
 
 ### Profile
 
-`validators run` is the only NVKR interface for these artifact tests. It requires a
+`validators run --profile` is the earlier NVKR route for these artifact tests. It requires a
 profile that selects the validator, the source Plan, and an explicit artifact binding.
 Paths below are relative to the profile file:
 
@@ -371,7 +371,7 @@ sudo -E env "PATH=$PATH" make -C cli test-e2e-bootstrap-artifact \
 ```
 
 This is a candidate upstream interface, **not an implemented NVKR bootstrap
-adapter**. `nvkr validators run`
+adapter**. `nvkr validators run --profile`
 still admits only `contract` and `cli`; their selection, source import,
 offline containers and error semantics are unchanged. Do not point the offline
 runner at bootstrap or patch an imported checkout to add this target. Once adopted, the target must exist at the exact

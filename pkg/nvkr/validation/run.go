@@ -154,10 +154,12 @@ type invocation struct {
 // Run prepares the selections, refuses root, binds the existing Run or builds
 // and binds a new one, then executes every selected suite in order, even after
 // a failure; once the context ends, remaining suites are recorded as not
-// started. Refusals and a failed build return no Result. Otherwise the Result
-// is returned with the first error a suite returned, or a timeout error when
-// the invocation was canceled; the error is nil only when every suite passed
-// and cleaned up.
+// started. Refusals and a failed build return no Result. Otherwise the Run is
+// released and only then is the overall status decided, so a cancellation
+// that arrives before Run returns makes the invocation canceled. The Result is
+// returned with the first error a suite returned, a timeout error when the
+// invocation was canceled, or the release error; the error is nil only when
+// every suite passed and cleaned up.
 func Run(ctx context.Context, request Request) (*Result, error) {
 	return run(ctx, request, invocation{
 		admitUser: pipeline.AdmitIsolatedCommandUser,
@@ -168,7 +170,7 @@ func Run(ctx context.Context, request Request) (*Result, error) {
 	})
 }
 
-func run(ctx context.Context, request Request, x invocation) (result *Result, returnErr error) {
+func run(ctx context.Context, request Request, x invocation) (*Result, error) {
 	if ctx == nil {
 		return nil, usage("validation requires context")
 	}
@@ -202,12 +204,7 @@ func run(ctx context.Context, request Request, x invocation) (result *Result, re
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		if err := bound.Close(); err != nil && returnErr == nil {
-			returnErr = keepCode(err, "releasing the bound Run")
-		}
-	}()
-	result = &Result{APIVersion: ResultAPIVersion, Kind: ResultKind, ID: id,
+	result := &Result{APIVersion: ResultAPIVersion, Kind: ResultKind, ID: id,
 		Build:           ResultBuild{Run: ResultRun(bound.Run())},
 		TestEnvironment: ResultTestEnvironment{Name: prepared.Environment()}}
 	options := ExecuteOptions{WorkspaceRoot: request.WorkspaceRoot, Stdout: request.Stdout, Stderr: request.Stderr}
@@ -219,8 +216,16 @@ func run(ctx context.Context, request Request, x invocation) (result *Result, re
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
+			// A suite refused before it started keeps its own cause.
+			if err != nil && execution.State == ExecutionNotStarted && execution.Reason == "" && ctx.Err() == nil {
+				execution.Reason = "not started: " + err.Error()
+			}
 		}
 		result.Suites = append(result.Suites, resultSuite(suite, execution))
+	}
+	// Release before deciding the status: the invocation ends here.
+	if err := bound.Close(); err != nil && firstErr == nil {
+		firstErr = keepCode(err, "releasing the bound Run")
 	}
 	result.Status = overallStatus(ctx, result.Suites)
 	if firstErr == nil && result.Status == ResultCanceled {

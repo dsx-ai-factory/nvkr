@@ -234,6 +234,36 @@ func TestRunCancellationStopsRemainingSuites(t *testing.T) {
 	}
 }
 
+// An interruption while the Run is released still cancels the invocation.
+func TestRunCancellationDuringRelease(t *testing.T) {
+	f := newRunFixture(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	f.run.onClose = cancel
+	result, err := run(ctx, f.request(bothSuites...), f.invocation())
+	catalogCode(t, err, e.CodeTimeout)
+	if result == nil || result.Status != ResultCanceled || f.run.closes != 1 {
+		t.Fatalf("interruption during release not recorded: %+v closes=%d", result, f.run.closes)
+	}
+}
+
+// A suite refused before it starts on a live context records the refusal, not
+// a cancellation.
+func TestRunRecordsRefusedSuiteReason(t *testing.T) {
+	f := newRunFixture(t)
+	invocation := f.invocation()
+	invocation.execute = func(_ *BoundValidation, _ context.Context, id string, _ ExecuteOptions) (SuiteExecution, error) {
+		return SuiteExecution{ID: id, State: ExecutionNotStarted}, e.New(e.CodeGateUnmet, "bound Run released")
+	}
+	result, err := run(t.Context(), f.request("nvke/nvkectl/contract"), invocation)
+	catalogCode(t, err, e.CodeGateUnmet)
+	suite := result.Suites[0]
+	if result.Status != ResultExecutionError || suite.Results.Status != nil || !strings.Contains(suite.Results.Reason, "bound Run released") ||
+		strings.Contains(suite.Results.Reason, "canceled") {
+		t.Fatalf("refused suite reason: %+v", suite.Results)
+	}
+}
+
 func TestRunRefusesBeforeWork(t *testing.T) {
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
