@@ -21,18 +21,33 @@ import (
 // complete source Run. The returned receipt owns its source and payload lifetime.
 // Neither a detached description nor an unsigned local Run can restore it.
 func CheckQualificationReference(ctx context.Context, reference, policyPath string, options QualificationRuntimeOptions) (*ArtifactCheckReceipt, *ArtifactCheckDescription, error) {
-	if err := admitQualificationRun(ctx); err != nil {
+	policy, consumer, err := prepareQualificationReference(ctx, reference, policyPath, options)
+	if err != nil {
 		return nil, nil, err
+	}
+	return checkQualificationReferenceWithPolicy(ctx, reference, policy, options, consumer.Authenticate, func(ctx context.Context, locator qualificationorigin.RunLocator, frozen QualificationPolicy, runtimeOptions QualificationRuntimeOptions) (*ArtifactCheckReceipt, *ArtifactCheckDescription, error) {
+		return checkQualificationRunWithPolicyAndReference(ctx, locator, frozen, runtimeOptions, reference)
+	})
+}
+
+// prepareQualificationReference does what reading a published release needs
+// before it touches a registry: it admits the run, the reference and its
+// transport, loads the policy, pins and preflights the signature tool, and builds
+// the consumer that holds the producer trust. The full artifact check and the
+// fast read of a release's build both start here, so they cannot drift apart.
+func prepareQualificationReference(ctx context.Context, reference, policyPath string, options QualificationRuntimeOptions) (QualificationPolicy, *Consumer, error) {
+	if err := admitQualificationRun(ctx); err != nil {
+		return QualificationPolicy{}, nil, err
 	}
 	if err := admitQualificationReference(reference); err != nil {
-		return nil, nil, err
+		return QualificationPolicy{}, nil, err
 	}
 	if err := admitQualificationReferenceTransport(reference, options); err != nil {
-		return nil, nil, err
+		return QualificationPolicy{}, nil, err
 	}
 	policy, err := LoadQualificationPolicy(ctx, policyPath)
 	if err != nil {
-		return nil, nil, err
+		return QualificationPolicy{}, nil, err
 	}
 	binary := policy.Cosign.Path
 	if binary == "" {
@@ -40,22 +55,20 @@ func CheckQualificationReference(ctx context.Context, reference, policyPath stri
 	}
 	digest, err := policy.Cosign.ExecutableDigest("linux/" + runtime.GOARCH)
 	if err != nil {
-		return nil, nil, err
+		return QualificationPolicy{}, nil, err
 	}
 	pinned, err := sign.NewPinnedCosignSigner(binary, digest)
 	if err != nil {
-		return nil, nil, err
+		return QualificationPolicy{}, nil, err
 	}
 	if err := pinned.Preflight(ctx); err != nil {
-		return nil, nil, err
+		return QualificationPolicy{}, nil, err
 	}
 	consumer, err := newQualificationConsumer(reference, policy, options)
 	if err != nil {
-		return nil, nil, err
+		return QualificationPolicy{}, nil, err
 	}
-	return checkQualificationReferenceWithPolicy(ctx, reference, policy, options, consumer.Authenticate, func(ctx context.Context, locator qualificationorigin.RunLocator, frozen QualificationPolicy, runtimeOptions QualificationRuntimeOptions) (*ArtifactCheckReceipt, *ArtifactCheckDescription, error) {
-		return checkQualificationRunWithPolicyAndReference(ctx, locator, frozen, runtimeOptions, reference)
-	})
+	return policy, consumer, nil
 }
 
 func admitQualificationReference(reference string) error {
