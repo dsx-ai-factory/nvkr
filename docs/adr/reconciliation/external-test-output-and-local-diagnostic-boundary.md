@@ -68,7 +68,7 @@ owns diagnostic execution and passive external qualification; [ADR-18 §3](../00
 owns the host isolation posture. The [operator reference](../../external-test-output-contract.md)
 owns prerequisites, selection and capture limits. These contracts establish no organizational ratification.
 
-`validate --plan` is implemented and contract-tested, in lane **none (descriptive)**. `validationplan`
+`release validation-plan` is implemented and contract-tested, in lane **none (descriptive)**. `validationplan`
 builds a target list from a published release's signed root and build Plan and a closed set of built-in planners,
 and emits no receipt. A release component's version is the tag of the source that built it, and its location is a
 digest-pinned reference. Fixture-based tests cover admission, determinism and fail-closed planning. No planner is

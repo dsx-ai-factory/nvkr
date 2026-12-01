@@ -330,7 +330,7 @@ Top-level `validate` runs diagnostics, whereas `definition validate` checks stat
 Outputs remain descriptive and cannot authorize qualification or promotion.
 
 **Validation plan**:
-A descriptive list of targets for one published release, or for a captured local Run, produced by `validate --plan`
+A descriptive list of targets for one published release, or for a captured local Run, produced by `release validation-plan`
 from the planners an authored directory lists. A published release is read under a policy that authenticates its
 signed root, and a local Run is a diagnostic observation whose references cannot be fetched. Each target names an executor and the inputs it takes. A plan carries no qualification
 authority and is distinct from the build Plan.

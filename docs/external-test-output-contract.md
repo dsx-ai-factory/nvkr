@@ -173,7 +173,7 @@ is not yet established.
 
 ## Plan what to validate for a release
 
-`nvkr validate --plan` describes what to validate for one published release. It runs no validation target and no
+`nvkr release validation-plan` describes what to validate for one published release. It runs no validation target and no
 executor. It does reach a registry and a CI artifact store to authenticate the release, so it needs the credentials
 and the pinned `cosign` that reading a release needs, and `git` and network access to fetch the source it resolves
 against. It authenticates the release root under a qualification policy, reads the outputs the signed root binds and the
@@ -181,7 +181,7 @@ sources the producing run's signed Plan names, and builds a validation plan (`nv
 directory lists:
 
 ```sh
-nvkr validate --plan \
+nvkr release validation-plan \
   --reference <repository>@sha256:<reviewed-root-digest> \
   --policy qualification.yaml \
   --planners <planners directory> \
@@ -201,7 +201,7 @@ with no scheme, and a `url` is an https URL with a host and no credentials, quer
 other form fails the plan, so a download URL never lands in the reference field. A component whose version and
 location come from different kinds of source is refused, because one origin cannot say who vouches for each. The executor pulls by digest and never reads the release again. A component served at a url also carries the `payloadDigest` of its raw bytes from the release's signed metadata, and a job checks the bytes it fetches against it.
 
-`--plan` takes no check name, `--config` or `--workspace`, and the plan flags are refused without `--plan`.
+The command takes flags only. The plan flags belong to it alone, and `validate` refuses them.
 `--planner-var` is `planner.key=value`, and each occurrence is taken as given and never split at a comma, so one
 value can hold two assignments. Only that planner receives it, and each planner rejects a variable it does not take
 and owns the form of its values. The planners, their values and the configuration are admitted before the release
@@ -241,7 +241,7 @@ One published candidate release was planned this way in about 40 seconds, and no
 
 ### Plan for a local Run
 
-`nvkr validate --plan --local-run <attempt directory>` plans for a complete local Run instead of a published
+`nvkr release validation-plan --local-run <attempt directory>` plans for a complete local Run instead of a published
 release, so planning can be tested without a registry, credentials or `cosign`. The existing local owner checks
 the Run's Plan, compiler inputs, output membership and held payloads, and signs and publishes nothing. A local
 output has no registry location, so the plan names each one as `local/<attempt>/<output>@<digest>`, which no

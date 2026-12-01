@@ -23,19 +23,11 @@ const planTestReference = "registry.example.test/nvkr/releases@sha256:" +
 	"1111111111111111111111111111111111111111111111111111111111111111"
 
 func planCLI(plan validationPlanner, writer io.Writer) *cli.App {
-	run := func(context.Context, string, string, lifecycle.QualificationRuntimeOptions) ([]testresults.Output, error) {
-		return nil, e.New(e.CodeInternal, "validation ran in plan mode")
-	}
-	command := cmdValidateWithRunners(run, plan)
-	configureCommandUsage(command)
-	return &cli.App{Commands: []*cli.Command{command}, Writer: writer, ErrWriter: io.Discard}
+	return planCLIWithLocal(plan, generateLocalValidationPlan, writer)
 }
 
 func planCLIWithLocal(plan validationPlanner, local localValidationPlanner, writer io.Writer) *cli.App {
-	run := func(context.Context, string, string, lifecycle.QualificationRuntimeOptions) ([]testresults.Output, error) {
-		return nil, e.New(e.CodeInternal, "validation ran in plan mode")
-	}
-	command := cmdValidateWithPlanners(run, plan, local)
+	command := &cli.Command{Name: "release", Subcommands: []*cli.Command{releaseValidationPlanCmdWith(plan, local)}}
 	configureCommandUsage(command)
 	return &cli.App{Commands: []*cli.Command{command}, Writer: writer, ErrWriter: io.Discard}
 }
@@ -55,11 +47,11 @@ func samplePlan() *validationplan.Plan {
 }
 
 func planArgs(extra ...string) []string {
-	return append([]string{"nvkr", "validate", "--plan",
+	return append([]string{"nvkr", "release", "validation-plan",
 		"--reference", planTestReference, "--policy", "policy.yaml", "--planners", "planners"}, extra...)
 }
 
-func TestValidatePlanForwardsFlagsAndWritesThePlan(t *testing.T) {
+func TestReleaseValidationPlanForwardsFlagsAndWritesThePlan(t *testing.T) {
 	var got validationplan.GenerateRequest
 	var output bytes.Buffer
 	app := planCLI(func(_ context.Context, req validationplan.GenerateRequest, _ lifecycle.QualificationRuntimeOptions) (*validationplan.Plan, error) {
@@ -81,7 +73,7 @@ func TestValidatePlanForwardsFlagsAndWritesThePlan(t *testing.T) {
 	}
 }
 
-func TestValidatePlanKeepsACommaSeparatedPlannerValueInOneArgument(t *testing.T) {
+func TestReleaseValidationPlanKeepsACommaSeparatedPlannerValueInOneArgument(t *testing.T) {
 	var got validationplan.GenerateRequest
 	var output bytes.Buffer
 	app := planCLI(func(_ context.Context, req validationplan.GenerateRequest, _ lifecycle.QualificationRuntimeOptions) (*validationplan.Plan, error) {
@@ -97,7 +89,7 @@ func TestValidatePlanKeepsACommaSeparatedPlannerValueInOneArgument(t *testing.T)
 	}
 }
 
-func TestValidatePlanWritesAFileWithOut(t *testing.T) {
+func TestReleaseValidationPlanWritesAFileWithOut(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "plan.json")
 	var output bytes.Buffer
 	app := planCLI(func(context.Context, validationplan.GenerateRequest, lifecycle.QualificationRuntimeOptions) (*validationplan.Plan, error) {
@@ -115,7 +107,7 @@ func TestValidatePlanWritesAFileWithOut(t *testing.T) {
 	}
 }
 
-func TestValidatePlanWritesEachPlannersPlanBesideThePlan(t *testing.T) {
+func TestReleaseValidationPlanWritesEachPlannersPlanBesideThePlan(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "planner-out")
 	out := filepath.Join(t.TempDir(), "plan.json")
 	own, err := validationplan.NewPlannerPlan("p", map[string]string{"b": "2", "a": "1"})
@@ -141,7 +133,7 @@ func TestValidatePlanWritesEachPlannersPlanBesideThePlan(t *testing.T) {
 	}
 }
 
-func TestValidatePlanWritesNoPlannerPlansWhenPlanningFails(t *testing.T) {
+func TestReleaseValidationPlanWritesNoPlannerPlansWhenPlanningFails(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "planner-out")
 	var output bytes.Buffer
 	app := planCLI(func(context.Context, validationplan.GenerateRequest, lifecycle.QualificationRuntimeOptions) (*validationplan.Plan, error) {
@@ -155,26 +147,23 @@ func TestValidatePlanWritesNoPlannerPlansWhenPlanningFails(t *testing.T) {
 	}
 }
 
-func TestValidatePlanAdmitsBeforeWork(t *testing.T) {
+func TestReleaseValidationPlanAdmitsBeforeWork(t *testing.T) {
 	tests := []struct {
 		name string
 		args []string
 	}{
-		{"no reference", []string{"nvkr", "validate", "--plan", "--policy", "p", "--planners", "d"}},
-		{"no policy", []string{"nvkr", "validate", "--plan", "--reference", planTestReference, "--planners", "d"}},
-		{"no planners directory", []string{"nvkr", "validate", "--plan", "--reference", planTestReference, "--policy", "p"}},
+		{"no reference", []string{"nvkr", "release", "validation-plan", "--policy", "p", "--planners", "d"}},
+		{"no policy", []string{"nvkr", "release", "validation-plan", "--reference", planTestReference, "--planners", "d"}},
+		{"no planners directory", []string{"nvkr", "release", "validation-plan", "--reference", planTestReference, "--policy", "p"}},
 		{"a validation profile", planArgs("--config", "profile.json")},
 		{"a workspace", planArgs("--workspace", "w")},
 		{"a check name", append(planArgs(), "cluster-conformance")},
 		{"an empty plan-out", planArgs("--plan-out", " ")},
 		{"an empty planner output directory", planArgs("--planner-out", " ")},
-		{"--planner-out without --plan", []string{"nvkr", "validate", "--config", "profile.json", "--planner-out", "x"}},
 		{"a planner var with no planner", planArgs("--planner-var", "k=v")},
 		{"a planner var with no value", planArgs("--planner-var", "p.k=")},
 		{"a planner var with no equals", planArgs("--planner-var", "p.k")},
 		{"a planner var given twice", planArgs("--planner-var", "p.k=1", "--planner-var", "p.k=2")},
-		{"a plan flag without --plan", []string{"nvkr", "validate", "--config", "profile.json", "--reference", planTestReference}},
-		{"--plan-out without --plan", []string{"nvkr", "validate", "--config", "profile.json", "--plan-out", "x"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -192,7 +181,7 @@ func TestValidatePlanAdmitsBeforeWork(t *testing.T) {
 	}
 }
 
-func TestValidatePlanWritesNothingWhenPlanningFails(t *testing.T) {
+func TestReleaseValidationPlanWritesNothingWhenPlanningFails(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "plan.json")
 	var output bytes.Buffer
 	app := planCLI(func(context.Context, validationplan.GenerateRequest, lifecycle.QualificationRuntimeOptions) (*validationplan.Plan, error) {
@@ -210,7 +199,7 @@ func TestValidatePlanWritesNothingWhenPlanningFails(t *testing.T) {
 	}
 }
 
-func TestValidatePlanRefusesAPlanThatClaimsAuthority(t *testing.T) {
+func TestReleaseValidationPlanRefusesAPlanThatClaimsAuthority(t *testing.T) {
 	var output bytes.Buffer
 	app := planCLI(func(context.Context, validationplan.GenerateRequest, lifecycle.QualificationRuntimeOptions) (*validationplan.Plan, error) {
 		claimed := samplePlan()
@@ -223,7 +212,7 @@ func TestValidatePlanRefusesAPlanThatClaimsAuthority(t *testing.T) {
 	}
 }
 
-func TestValidatePlanLocalRunForwardsAndNeedsNoPolicyOrReference(t *testing.T) {
+func TestReleaseValidationPlanLocalRunForwardsAndNeedsNoPolicyOrReference(t *testing.T) {
 	var got validationplan.LocalRequest
 	hostedCalled := false
 	var output bytes.Buffer
@@ -236,7 +225,7 @@ func TestValidatePlanLocalRunForwardsAndNeedsNoPolicyOrReference(t *testing.T) {
 			got = req
 			return samplePlan(), nil
 		}, &output)
-	err := app.RunContext(t.Context(), []string{"nvkr", "validate", "--plan", "--local-run", ".nvkr/runs/a", "--planners", "planners", "--planner-var", "p.k=v"})
+	err := app.RunContext(t.Context(), []string{"nvkr", "release", "validation-plan", "--local-run", ".nvkr/runs/a", "--planners", "planners", "--planner-var", "p.k=v"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,18 +240,17 @@ func TestValidatePlanLocalRunForwardsAndNeedsNoPolicyOrReference(t *testing.T) {
 	}
 }
 
-func TestValidatePlanLocalRunAdmitsBeforeWork(t *testing.T) {
+func TestReleaseValidationPlanLocalRunAdmitsBeforeWork(t *testing.T) {
 	tests := []struct {
 		name string
 		args []string
 	}{
-		{"a local Run with a reference", []string{"nvkr", "validate", "--plan", "--local-run", "r", "--reference", planTestReference, "--planners", "d"}},
-		{"a local Run with a policy", []string{"nvkr", "validate", "--plan", "--local-run", "r", "--policy", "p", "--planners", "d"}},
-		{"an empty local Run path", []string{"nvkr", "validate", "--plan", "--local-run", " ", "--planners", "d"}},
-		{"a local Run without planners", []string{"nvkr", "validate", "--plan", "--local-run", "r"}},
-		{"no source at all", []string{"nvkr", "validate", "--plan", "--planners", "d"}},
-		{"a reference without a policy", []string{"nvkr", "validate", "--plan", "--reference", planTestReference, "--planners", "d"}},
-		{"--local-run without --plan", []string{"nvkr", "validate", "--config", "profile.json", "--local-run", "r"}},
+		{"a local Run with a reference", []string{"nvkr", "release", "validation-plan", "--local-run", "r", "--reference", planTestReference, "--planners", "d"}},
+		{"a local Run with a policy", []string{"nvkr", "release", "validation-plan", "--local-run", "r", "--policy", "p", "--planners", "d"}},
+		{"an empty local Run path", []string{"nvkr", "release", "validation-plan", "--local-run", " ", "--planners", "d"}},
+		{"a local Run without planners", []string{"nvkr", "release", "validation-plan", "--local-run", "r"}},
+		{"no source at all", []string{"nvkr", "release", "validation-plan", "--planners", "d"}},
+		{"a reference without a policy", []string{"nvkr", "release", "validation-plan", "--reference", planTestReference, "--planners", "d"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -285,7 +273,7 @@ func TestValidatePlanLocalRunAdmitsBeforeWork(t *testing.T) {
 	}
 }
 
-func TestValidatePlanRefusesOverlappingOutputsBeforeWriting(t *testing.T) {
+func TestReleaseValidationPlanRefusesOverlappingOutputsBeforeWriting(t *testing.T) {
 	dir := t.TempDir()
 	own, err := validationplan.NewPlannerPlan("p", map[string]string{"k": "v"})
 	if err != nil {
@@ -316,7 +304,7 @@ func TestValidatePlanRefusesOverlappingOutputsBeforeWriting(t *testing.T) {
 	}
 }
 
-func TestValidatePlanPrintsNothingWhenCanceledAfterPlanning(t *testing.T) {
+func TestReleaseValidationPlanPrintsNothingWhenCanceledAfterPlanning(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	var output bytes.Buffer
 	app := planCLI(func(context.Context, validationplan.GenerateRequest, lifecycle.QualificationRuntimeOptions) (*validationplan.Plan, error) {
@@ -325,5 +313,27 @@ func TestValidatePlanPrintsNothingWhenCanceledAfterPlanning(t *testing.T) {
 	}, &output)
 	if err := app.RunContext(ctx, planArgs()); cliErrorCode(err) != e.CodeTimeout || output.Len() != 0 {
 		t.Fatalf("a canceled run printed %q, error = %v", output.String(), err)
+	}
+}
+
+func TestValidateNoLongerTakesPlanFlags(t *testing.T) {
+	for _, flag := range []string{"--plan", "--reference", "--policy", "--local-run", "--planners", "--planner-var", "--planner-out", "--plan-out"} {
+		t.Run(flag, func(t *testing.T) {
+			ran := false
+			run := func(context.Context, string, string, lifecycle.QualificationRuntimeOptions) ([]testresults.Output, error) {
+				ran = true
+				return nil, nil
+			}
+			command := cmdValidateWithRunner(run)
+			configureCommandUsage(command)
+			args := []string{"nvkr", "validate", "--config", "profile.json", flag}
+			if flag != "--plan" {
+				args = append(args, "x")
+			}
+			app := &cli.App{Commands: []*cli.Command{command}, Writer: io.Discard, ErrWriter: io.Discard}
+			if err := app.RunContext(t.Context(), args); err == nil || ran {
+				t.Fatalf("validate accepted %s: ran=%v error=%v", flag, ran, err)
+			}
+		})
 	}
 }
