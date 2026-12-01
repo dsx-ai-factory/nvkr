@@ -361,12 +361,24 @@ func TestHardwareE2EWorkflowHoldsCredentialsOnlyWhereTheyAreUsed(t *testing.T) {
 			t.Fatalf("FORGE_API_KEY must reach only the suite's run step, found at %q", step.Name)
 		}
 	}
+	// The jump hosts are read by the suite and by the step that redacts its files, and by no third-party
+	// action: a step-level secret is masked in the log all the same.
 	for name, secret := range map[string]string{
 		"FORGE_JUMP_HOST":        "HARDWARE_E2E_JUMP_HOST",
 		"FORGE_SITE_2_JUMP_HOST": "HARDWARE_E2E_SITE_2_JUMP_HOST",
 	} {
-		if leg.Env[name] != "${{ secrets."+secret+" }}" {
-			t.Fatalf("%s must be a job-level secret so the log masks it, got %q", name, leg.Env[name])
+		if _, ok := leg.Env[name]; ok {
+			t.Fatalf("%s must not be job-level: only the suite and its redaction need it", name)
+		}
+		for _, step := range leg.Steps {
+			value, has := step.Env[name]
+			wants := strings.HasPrefix(step.Name, "Run the e2e suite") || step.Name == "Withhold credentials from the run files"
+			if has != wants {
+				t.Fatalf("%s must reach only the suite's run step and its redaction, found has=%v at %q", name, has, step.Name)
+			}
+			if has && value != "${{ secrets."+secret+" }}" {
+				t.Fatalf("%s at %q = %q, want the %s secret", name, step.Name, value, secret)
+			}
 		}
 	}
 	for _, step := range leg.Steps {
@@ -603,6 +615,7 @@ func TestHardwareE2EWorkflowReadsItsCommittedPlanAndBuildsTheMatrixFromIt(t *tes
 		"Resolve the subject and harness commits",
 		"Check out the NVKE harness",
 		"Check the harness checkout holds the subject commit",
+		"Check the harness commit is NVKE main or a tagged commit",
 		"Set up Go",
 		"Build nvkr",
 		"Read the plan",
@@ -645,12 +658,12 @@ func TestHardwareE2EWorkflowReadsItsCommittedPlanAndBuildsTheMatrixFromIt(t *tes
 	// The intake takes the plan and the manifest as the dispatch named them, and the subject the
 	// dispatch named: the plan does not bind the commit, so this is the only place it is compared.
 	_, read := hardwareE2EWorkflowStepNamed(t, plan, "Read the plan")
-	if read.Env["SUBJECT"] != "${{ steps.commits.outputs.subject }}" || read.If != "" {
-		t.Fatalf("the intake reads the resolved subject commit and always runs, got %+v", read)
+	if read.Env["SUBJECT"] != "${{ steps.commits.outputs.subject }}" || read.Env["HARNESS"] != "${{ steps.commits.outputs.harness }}" || read.If != "" {
+		t.Fatalf("the intake reads the resolved subject and harness commits and always runs, got %+v", read)
 	}
 	for _, want := range []string{
 		`nvkr/scripts/hardware-e2e-plan.sh`,
-		`--subject-commit "$SUBJECT" --subject-version "$SUBJECT_VERSION"`,
+		`--subject-commit "$SUBJECT" --harness-commit "$HARNESS" --subject-version "$SUBJECT_VERSION"`,
 		`"nvkr/$PLAN" "nvkr/$MANIFEST" plan-out`,
 		`if [ "$SKEW" = true ]; then flags+=(--allow-node-image-version-skew); fi`,
 		`${flags[@]+"${flags[@]}"}`,
@@ -1109,5 +1122,73 @@ func TestHardwareE2EWorkflowNamesNoQualificationOrReleaseAuthority(t *testing.T)
 	// part is to run that contract over the written summary at the end.
 	if want := "scripts/hardware-e2e-summary.sh assert run-summary.json"; !strings.Contains(raw, want) {
 		t.Fatalf("the workflow lacks %q", want)
+	}
+}
+
+// Code from the harness commit runs in the legs with the hardware site's credentials, so a real run admits
+// only a commit NVKE's main branch holds or a tag names, in the plan job and again in each leg.
+func TestHardwareE2EWorkflowAdmitsOnlyAHarnessCommitFromNVKEMainOrATag(t *testing.T) {
+	doc, _ := hardwareE2ELoadWorkflow(t)
+	plan := doc.Jobs["plan"]
+	checkoutAt, _ := hardwareE2EWorkflowStepNamed(t, plan, "Check out the NVKE harness")
+	admitAt, admit := hardwareE2EWorkflowStepNamed(t, plan, "Check the harness commit is NVKE main or a tagged commit")
+	readAt, _ := hardwareE2EWorkflowStepNamed(t, plan, "Read the plan")
+	if !(checkoutAt < admitAt && admitAt < readAt) {
+		t.Fatal("the harness commit is admitted after it is checked out and before any of its code is read or run")
+	}
+	if admit.If != "env.DRY_RUN != 'true'" || admit.Env["HARNESS"] != "${{ steps.commits.outputs.harness }}" {
+		t.Fatalf("a real run admits the resolved harness commit, got %+v", admit)
+	}
+	for _, want := range []string{
+		`git -C nvke merge-base --is-ancestor "$HARNESS" refs/remotes/origin/main`,
+		`git -C nvke tag --points-at "$HARNESS"`,
+		"exit 1",
+	} {
+		if !strings.Contains(admit.Run, want) {
+			t.Fatalf("the plan job's harness admission lacks %q:\n%s", want, admit.Run)
+		}
+	}
+	// A leg holds the credentials and repeats the check before it runs a line of the harness.
+	leg := doc.Jobs["hardware-e2e"]
+	checkAt, check := hardwareE2EWorkflowStepNamed(t, leg, "Check the leg is what the plan job prepared")
+	streamAt, _ := hardwareE2EWorkflowStepNamed(t, leg, "Read the stream from the plan")
+	if checkAt >= streamAt {
+		t.Fatal("the leg checks the harness commit before it runs the harness")
+	}
+	for _, want := range []string{
+		`if [ "$DRY_RUN" != true ]; then`,
+		`git -C nvke merge-base --is-ancestor "$HARNESS_COMMIT" refs/remotes/origin/main`,
+		`git -C nvke tag --points-at "$HARNESS_COMMIT"`,
+	} {
+		if !strings.Contains(check.Run, want) {
+			t.Fatalf("the leg's harness admission lacks %q:\n%s", want, check.Run)
+		}
+	}
+	// The make and go steps the harness's own code drives come after that check.
+	makeAt, _ := hardwareE2EWorkflowStepNamed(t, leg, "Install tsh and tbot")
+	if checkAt >= makeAt {
+		t.Fatal("the leg admits the harness commit before make reads the Teleport pin from it")
+	}
+}
+
+// Two targets in different combinations can share a stream name, and the target id never repeats, so
+// the artifacts that carry a leg's evidence are named by the target.
+func TestHardwareE2EWorkflowNamesEachLegsArtifactsByItsTarget(t *testing.T) {
+	doc, _ := hardwareE2ELoadWorkflow(t)
+	leg := doc.Jobs["hardware-e2e"]
+	for name, want := range map[string]string{
+		"Upload the leg evidence": "nvkr-hardware-e2e-leg-${{ matrix.slug }}-${{ github.run_id }}",
+		"Upload the run files":    "nvkr-hardware-e2e-run-${{ inputs.stage }}-${{ matrix.slug }}-${{ github.run_id }}",
+	} {
+		if _, step := hardwareE2EWorkflowStepNamed(t, leg, name); step.With["name"] != want {
+			t.Errorf("%s uploads as %q, want %q", name, step.With["name"], want)
+		}
+	}
+	for _, step := range leg.Steps {
+		if strings.HasPrefix(step.Uses, "actions/upload-artifact@") {
+			if name, _ := step.With["name"].(string); strings.Contains(name, "matrix.stream") {
+				t.Errorf("%s names its artifact by stream, which two targets can share: %q", step.Name, name)
+			}
+		}
 	}
 }

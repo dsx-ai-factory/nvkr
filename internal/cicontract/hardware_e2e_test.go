@@ -384,7 +384,11 @@ func hardwareE2EMatrixEntries(t *testing.T, output string) []map[string]string {
 	}
 	var entries []map[string]string
 	for _, entry := range matrix.Include {
-		entries = append(entries, map[string]string{"stream": entry["stream"].(string), "target": entry["target"].(string)})
+		target := entry["target"].(string)
+		if slug, _ := entry["slug"].(string); slug != strings.TrimPrefix(target, "e2e/") {
+			t.Errorf("entry %v: slug %q is not the target without its e2e/ prefix", entry, slug)
+		}
+		entries = append(entries, map[string]string{"stream": entry["stream"].(string), "target": target})
 	}
 	return entries
 }

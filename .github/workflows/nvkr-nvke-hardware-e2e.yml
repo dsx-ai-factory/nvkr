@@ -168,6 +168,20 @@ jobs:
           git -C nvke cat-file -e "${SUBJECT}^{commit}" ||
             { echo "::error::the harness checkout at $HARNESS does not contain the subject commit $SUBJECT; the deploy path is exported from it"; exit 1; }
 
+      # Code from the harness commit runs in the legs with the hardware site's credentials and the Teleport
+      # identity, and the environment's reviewer sees only a 40-hex string. A real run therefore admits a
+      # commit NVKE's main branch holds, or one a tag names, and nothing else. A dry run takes no machine.
+      - name: Check the harness commit is NVKE main or a tagged commit
+        if: env.DRY_RUN != 'true'
+        env:
+          HARNESS: ${{ steps.commits.outputs.harness }}
+        run: |
+          set -euo pipefail
+          if git -C nvke merge-base --is-ancestor "$HARNESS" refs/remotes/origin/main; then exit 0; fi
+          if [ -n "$(git -C nvke tag --points-at "$HARNESS")" ]; then exit 0; fi
+          echo "::error::the harness commit $HARNESS is neither on NVKE's main branch nor tagged; a real run executes its code with the site's credentials"
+          exit 1
+
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -195,12 +209,13 @@ jobs:
       - name: Read the plan
         env:
           SUBJECT: ${{ steps.commits.outputs.subject }}
+          HARNESS: ${{ steps.commits.outputs.harness }}
         run: |
           set -euo pipefail
           flags=()
           if [ "$SKEW" = true ]; then flags+=(--allow-node-image-version-skew); fi
           nvkr/scripts/hardware-e2e-plan.sh ${flags[@]+"${flags[@]}"} \
-            --subject-commit "$SUBJECT" --subject-version "$SUBJECT_VERSION" \
+            --subject-commit "$SUBJECT" --harness-commit "$HARNESS" --subject-version "$SUBJECT_VERSION" \
             "nvkr/$PLAN" "nvkr/$MANIFEST" plan-out
 
       # One entry per target, amd64 first, with the job timeout the harness derives for it.
@@ -354,9 +369,7 @@ jobs:
       # Names a Teleport provision token whose GitHub allow rule covers this repository. NVKE's token
       # admits only dsx-ai-factory/nvke.
       FORGE_TELEPORT_JOIN_TOKEN: ${{ vars.HARDWARE_E2E_TELEPORT_JOIN_TOKEN }}
-      # Secrets rather than variables so the job-level env header masks them.
-      FORGE_JUMP_HOST: ${{ secrets.HARDWARE_E2E_JUMP_HOST }}
-      FORGE_SITE_2_JUMP_HOST: ${{ secrets.HARDWARE_E2E_SITE_2_JUMP_HOST }}
+      # The jump hosts are secrets, read only by the suite's run step and the step that redacts its files.
       # The only login the bot's role grants on the jump hosts.
       FORGE_TELEPORT_LOGIN: root
       FORGE_SITE_2_TELEPORT_LOGIN: root
@@ -476,6 +489,14 @@ jobs:
           have="$(sha256sum nvkr-bin/nvkr | cut -d' ' -f1)"
           [ "$have" = "$NVKR_SHA256" ] || { echo "::error::nvkr is $have, not the $NVKR_SHA256 the plan job built"; exit 1; }
           chmod 0755 nvkr-bin/nvkr
+          # The same admission as the plan job's, repeated because this job is the one that holds the credentials.
+          if [ "$DRY_RUN" != true ]; then
+            if ! git -C nvke merge-base --is-ancestor "$HARNESS_COMMIT" refs/remotes/origin/main &&
+               [ -z "$(git -C nvke tag --points-at "$HARNESS_COMMIT")" ]; then
+              echo "::error::the harness commit $HARNESS_COMMIT is neither on NVKE's main branch nor tagged"
+              exit 1
+            fi
+          fi
 
       # This stream's versions, architecture, GPU and provider, from its entry in the plan the harness
       # reads. The entry was derived from this leg's target, so the two cannot differ.
@@ -608,6 +629,8 @@ jobs:
       - name: Run the e2e suite${{ inputs.dry-run && ' (dry run)' || '' }}
         env:
           FORGE_API_KEY: ${{ secrets.HARDWARE_E2E_API_KEY }}
+          FORGE_JUMP_HOST: ${{ secrets.HARDWARE_E2E_JUMP_HOST }}
+          FORGE_SITE_2_JUMP_HOST: ${{ secrets.HARDWARE_E2E_SITE_2_JUMP_HOST }}
         run: nvke/release/hack/qualify-e2e.sh run
 
       # The suite names the jump host in its own errors. GitHub masks a secret in the job log but not in
@@ -615,6 +638,10 @@ jobs:
       - name: Withhold credentials from the run files
         id: withhold
         if: always()
+        # withhold removes the value of every variable named *_JUMP_HOST from the files, so it needs them.
+        env:
+          FORGE_JUMP_HOST: ${{ secrets.HARDWARE_E2E_JUMP_HOST }}
+          FORGE_SITE_2_JUMP_HOST: ${{ secrets.HARDWARE_E2E_SITE_2_JUMP_HOST }}
         run: nvke/release/hack/qualify-e2e.sh withhold
 
       # The run's JUnit must list every spec the dry run selected as passed, run nothing it did not
@@ -637,7 +664,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: nvkr-hardware-e2e-leg-${{ matrix.stream }}-${{ github.run_id }}
+          name: nvkr-hardware-e2e-leg-${{ matrix.slug }}-${{ github.run_id }}
           path: leg
           if-no-files-found: warn
           retention-days: 30
@@ -649,7 +676,7 @@ jobs:
         if: always() && steps.withhold.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: nvkr-hardware-e2e-run-${{ inputs.stage }}-${{ matrix.stream }}-${{ github.run_id }}
+          name: nvkr-hardware-e2e-run-${{ inputs.stage }}-${{ matrix.slug }}-${{ github.run_id }}
           path: |
             nvke/controller/test/e2e/qualify-e2e.log
             nvke/controller/test/e2e/qualify-e2e.junit.xml

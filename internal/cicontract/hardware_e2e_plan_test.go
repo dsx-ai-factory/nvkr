@@ -1010,6 +1010,47 @@ func TestHardwareE2EPlanIntakeBindsThePlanToTheSubjectThroughItsTestOrigin(t *te
 	hardwareE2EExpectFailure(t, result, 22, "NVKR-E-VERIFY-FAILED", hardwareE2ECommit)
 }
 
+// The suite runs from the harness checkout, so when the dispatch names a harness commit other than the
+// subject's, the plan's tests must come from that commit, and a tag (which names the subject's) cannot.
+func TestHardwareE2EPlanIntakeHoldsTheTestOriginToTheHarnessCommit(t *testing.T) {
+	harness := strings.Repeat("4", 40)
+	untagged := func(plan map[string]any, commit string) {
+		for target := range hardwareE2ETargets(plan) {
+			origin := hardwareE2EInputs(plan, target)["testOrigin"].(map[string]any)
+			delete(origin, "tag")
+			origin["commit"] = commit
+		}
+	}
+	run := func(t *testing.T, plan map[string]any, args ...string) hardwareE2EResult {
+		t.Helper()
+		planFile, outputs, out := hardwareE2EIntakeFiles(t, plan, hardwareE2EOutputs())
+		return hardwareE2EIntake(t, append(append([]string{}, args...), planFile, outputs, out)...)
+	}
+
+	plan := hardwareE2EValidationPlan()
+	untagged(plan, harness)
+	if result := run(t, plan, "--harness-commit", harness); result.exit != 0 {
+		t.Fatalf("tests from the harness commit: exit %d, want 0:\n%s", result.exit, result.output)
+	}
+	// The subject's commit is no longer the origin once another harness runs the tests.
+	plan = hardwareE2EValidationPlan()
+	untagged(plan, hardwareE2ECommit)
+	hardwareE2EExpectFailure(t, run(t, plan, "--harness-commit", harness), 22, "NVKR-E-VERIFY-FAILED", "the plan's tests do not come from the harness at "+harness)
+	// A tag names the subject's commit, which a different harness is not at.
+	plan = hardwareE2EValidationPlan()
+	for target := range hardwareE2ETargets(plan) {
+		hardwareE2EInputs(plan, target)["testOrigin"].(map[string]any)["commit"] = harness
+	}
+	hardwareE2EExpectFailure(t, run(t, plan, "--harness-commit", harness), 22, "NVKR-E-VERIFY-FAILED", "the plan's tests do not come from the harness")
+	// Omitted, the harness is the subject.
+	if result := run(t, hardwareE2EValidationPlan()); result.exit != 0 {
+		t.Fatalf("no harness commit: exit %d, want 0:\n%s", result.exit, result.output)
+	}
+	for _, bad := range []string{"abc", strings.Repeat("A", 40), ""} {
+		hardwareE2EExpectFailure(t, run(t, hardwareE2EValidationPlan(), "--harness-commit", bad), 2, "NVKR-E-USAGE", "")
+	}
+}
+
 // An override is a person's word. It is accepted where nothing in the release backs the value, and it is
 // listed so the run summary can say it.
 func TestHardwareE2EPlanIntakeRecordsEachOverrideAndRefusesOneOnAReleaseComponent(t *testing.T) {

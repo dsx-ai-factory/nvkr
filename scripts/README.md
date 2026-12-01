@@ -144,7 +144,7 @@ qualifies and gates nothing.
 (`go build -trimpath -o hwe2e ./internal/hwe2e`) and run the binary; no interpreter is involved. `hwe2e SUBCOMMAND -h`
 prints a subcommand's arguments, and each source file's header comment states its exit codes.
 
-`hardware-e2e-plan.sh [--allow-node-image-version-skew] --subject-commit COMMIT --subject-version VERSION PLAN OUTPUTS OUT`
+`hardware-e2e-plan.sh [--allow-node-image-version-skew] [--harness-commit COMMIT] --subject-commit COMMIT --subject-version VERSION PLAN OUTPUTS OUT`
 is the intake for the plan job. `PLAN` is an NVKR validation plan (`nvkr.dev/validation-plan/v1`): the release it
 describes and one self-contained target per run, each with its suite, test environment, capabilities and components.
 Each target also names where its tests come from (`testOrigin`: repo, a full commit, an optional tag and tree hash).
@@ -154,8 +154,8 @@ digest-pinned reference, an HTTPS `.qcow2` `url` and the `payloadDigest` of the 
 An `override` is accepted only on a declared or resolved version or a bootloader URL, never on a release component
 or a node image. A release component's reference must be pinned by digest and name the
 exact release output in the repository the plan's release sits in, and its version must be the dispatch's version
-(exit 22); a missing component or node image is exit 41 and an unpinned reference exit 49. Every target's `testOrigin` must be at the dispatch's
-commit and, when it names a tag, the dispatch's version (exit 22). `OUTPUTS` is the node image manifest, narrowed to
+(exit 22); a missing component or node image is exit 41 and an unpinned reference exit 49. Every target's `testOrigin` must be at the harness commit (the subject's unless `--harness-commit` names
+another) and, when it names a tag, the dispatch's version, which only a harness at the subject can carry (exit 22). `OUTPUTS` is the node image manifest, narrowed to
 the two node image entries: a source and a named verification, plus a `url` and `sha256` that are optional and must
 equal the plan's `url` and `payloadDigest` when given (exit 49) (`http-get`, or `s3-readback` citing the publication run and what it read back). The source is
 `nvkr-release` (an NVKR release digest, which must be the plan's release) or `ci-run` (another CI run's HTTPS URL, such
@@ -170,7 +170,8 @@ names.
 
 - `hardware-e2e-matrix.sh HARNESS_SCRIPT HARNESS_PLAN PLAN` builds the matrix with NVKE's own `matrix` step on the
   derived plan and admits only streams of the harness's `forge` provider, amd64 before arm64. It adds the `target` each
-  stream runs, and refuses a stream that matches no single target and a target no stream matches, so nothing the plan names
+  stream runs and a `slug` that names its artifacts, and refuses a stream that matches no single target (by combination,
+  stream and architecture) and a target no stream matches, so nothing the plan names
   is silently left out and nothing it does not name runs.
 - `hwe2e check-node-image` checks a node image by the method its output names. With `--url` and `--sha256` it
   fetches the URL the way the hardware site's imager will (anonymous GET, no redirects, streamed SHA-256, qcow2 header) and

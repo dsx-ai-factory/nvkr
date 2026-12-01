@@ -10,7 +10,7 @@
 # generates the plan after authenticating a release, a person writes it, and the result carries
 # qualificationAuthority "none" through the lane.
 #
-#   hardware-e2e-plan.sh [--allow-node-image-version-skew] --subject-commit COMMIT --subject-version VERSION \
+#   hardware-e2e-plan.sh [--allow-node-image-version-skew] [--harness-commit COMMIT] --subject-commit COMMIT --subject-version VERSION \
 #       PLAN OUTPUTS OUT
 #
 # PLAN is the plan, schema nvkr.dev/validation-plan/v1: one JSON document with release.reference, the
@@ -33,9 +33,10 @@
 # substitution record lists each one and the run summary repeats the list. It is refused on a release
 # component, whose version and reference the release vouches for and a leg pulls by digest.
 #
-# A target's testOrigin names the source the tests come from, and it is required: its commit must be the
-# dispatch's subject commit, and its tag, when it has one, the dispatch's subject version (exit 22). That
-# binds the plan to an NVKE commit. The binding is as strong as the plan: a plan a person wrote says
+# A target's testOrigin names the source the tests come from, and it is required: the suite runs from the
+# harness checkout, so its commit must be the harness commit (the subject commit unless the dispatch named
+# another), and its tag, when it has one, the dispatch's subject version, which only a harness at the subject
+# commit can carry (exit 22). That binds the plan to the NVKE source the tests run from. The binding is as strong as the plan: a plan a person wrote says
 # what that person wrote, and nothing here authenticates the release the plan names.
 #
 # Each reference is <namespace>/<output>@sha256:DIGEST in the namespace the release.reference repository
@@ -45,7 +46,8 @@
 # describes that subject or none.
 #
 # SUBJECT is --subject-commit COMMIT, a full lower-case 40-hex commit, and --subject-version VERSION, a
-# tag such as v0.24.0-beta.12. Both are required.
+# tag such as v0.24.0-beta.12. Both are required. --harness-commit COMMIT, a full lower-case 40-hex
+# commit, names the harness checkout the suite runs from, and is the subject commit when omitted.
 #
 # OUTPUTS is the node image manifest, one entry for each of os-image-amd64 and os-image-arm64. The plan
 # says where a node image is served and the sha256 of its bytes (url and payloadDigest), so the entry
@@ -91,13 +93,14 @@ usage() {
   fail NVKR-E-USAGE 'hardware-e2e-plan.sh [--allow-node-image-version-skew] --subject-commit COMMIT --subject-version VERSION PLAN OUTPUTS OUT' 2
 }
 
-allow_skew=false
-subject_commit='' subject_version=''
+allow_skew=false harness_given=false
+subject_commit='' subject_version='' harness_commit=''
 while [[ ${1:-} == -* ]]; do
   case $1 in
     --allow-node-image-version-skew) [[ $allow_skew == false ]] || usage; allow_skew=true; shift ;;
     --subject-commit) [[ $# -ge 2 && -z $subject_commit ]] || usage; subject_commit=$2; shift 2 ;;
     --subject-version) [[ $# -ge 2 && -z $subject_version ]] || usage; subject_version=$2; shift 2 ;;
+    --harness-commit) [[ $# -ge 2 && $harness_given == false ]] || usage; harness_given=true; harness_commit=$2; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -105,6 +108,9 @@ done
 plan=$1 outputs=$2 out=$3
 [[ $subject_commit =~ ^[0-9a-f]{40}$ ]] ||
   fail NVKR-E-USAGE '--subject-commit must be a full lower-case 40-hex commit' 2
+[[ $harness_given == true ]] || harness_commit=$subject_commit
+[[ $harness_commit =~ ^[0-9a-f]{40}$ ]] ||
+  fail NVKR-E-USAGE '--harness-commit must be a full lower-case 40-hex commit' 2
 [[ $subject_version =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] ||
   fail NVKR-E-USAGE '--subject-version must be a version tag such as v0.24.0-beta.12' 2
 command -v jq >/dev/null || fail NVKR-E-ENGINE-CAPABILITY 'missing jq' 29
@@ -218,12 +224,15 @@ off=$(jq -r --arg version "$subject_version" '
    | "\($t.id): \(.key) is \(.value.version)"] | join(", ")' "$plan")
 [[ -z $off ]] || fail NVKR-E-VERIFY-FAILED "the plan does not describe $subject_version: $off" 22
 
-# The tests the plan names are the subject's: the source they were checked out from is the commit, and
-# the tag, the dispatch named. A plan that takes its tests from another source describes another run.
-elsewhere=$(jq -r --arg commit "$subject_commit" --arg version "$subject_version" '
-  [.targets[] | select(.inputs.testOrigin.commit != $commit or ((.inputs.testOrigin.tag // $version) != $version))
+# The tests the plan names are the ones the suite runs: the source they were checked out from is the harness
+# commit, and the tag, the dispatch's version. A tag names the subject's tagged commit, so it is carried only
+# when the harness is at that commit. A plan that takes its tests from another source describes another run.
+elsewhere=$(jq -r --arg commit "$harness_commit" --arg version "$subject_version" --arg subject "$subject_commit" '
+  [.targets[] | select(.inputs.testOrigin.commit != $commit
+        or ((.inputs.testOrigin.tag // $version) != $version)
+        or ((.inputs.testOrigin | has("tag")) and $commit != $subject))
    | "\(.id): \(.inputs.testOrigin.commit) \(.inputs.testOrigin.tag // "")"] | join(", ")' "$plan")
-[[ -z $elsewhere ]] || fail NVKR-E-VERIFY-FAILED "the plan's tests do not come from $subject_version at $subject_commit: $elsewhere" 22
+[[ -z $elsewhere ]] || fail NVKR-E-VERIFY-FAILED "the plan's tests do not come from the harness at $harness_commit ($subject_version, subject $subject_commit): $elsewhere" 22
 
 # 5. One manifest entry serves every target, so every target must name the same node image for a slot.
 jq -e --argjson slots "$image_slots" '

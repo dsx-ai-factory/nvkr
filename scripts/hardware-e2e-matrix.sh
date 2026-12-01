@@ -11,7 +11,8 @@
 #
 # HARNESS_SCRIPT is release/hack/qualify-e2e.sh from the harness checkout; HARNESS_PLAN is the plan the
 # intake script derived; PLAN is the validation plan itself. Prints {"include":[...]} on stdout, compact,
-# in run order, each entry carrying `target`, the id of the plan target it runs. A target is the key of a
+# in run order, each entry carrying `target`, the id of the plan target it runs, and `slug`, the id without
+# its e2e/ prefix, which names the leg's artifacts (two targets can share a stream name, and never an id). A target is the key of a
 # leg and of its result, so a stream that matches no target or two, and a target no stream matches, are
 # refused: nothing the plan names is silently left out, and nothing it does not name runs. The workflow
 # runs the legs with max-parallel 1 in that order, which is GitHub's matrix expansion order and not a
@@ -58,7 +59,7 @@ duplicate=$(jq -r '[.include | group_by([.combination, .stream])[] | select(leng
 # The harness view was derived from the targets, so the two sets agree unless something edited one of them.
 matrix=$(jq -c --slurpfile p "$plan" '
   .include |= map(. as $e | ([$p[0].targets[] | select(.source.combination == $e.combination and .inputs.testEnv == $e.stream and .inputs.capabilities.arch == $e.arch) | .id]) as $ids
-    | if ($ids | length) == 1 then . + {target: $ids[0]} else . + {target: null} end)' <<<"$matrix") ||
+    | if ($ids | length) == 1 then . + {target: $ids[0], slug: ($ids[0] | ltrimstr("e2e/"))} else . + {target: null, slug: null} end)' <<<"$matrix") ||
   fail NVKR-E-UNSUPPORTED 'the validation plan has no targets list to match the matrix against' 13
 unmatched=$(jq -r '[.include[] | select(.target == null) | "\(.combination)/\(.stream)"] | join(", ")' <<<"$matrix")
 [[ -z $unmatched ]] || fail NVKR-E-UNSUPPORTED "streams that match no single target of the validation plan: $unmatched" 13

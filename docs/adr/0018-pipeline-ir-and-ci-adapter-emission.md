@@ -874,8 +874,9 @@ validates its shape, requires every release reference to be pinned by digest and
 and refuses a release component of another version than the dispatch's, but nothing authenticates the Release the
 plan names. The dispatch names the subject with two required inputs, a full commit and the version tag at it. Each
 target names where its tests come from (`testOrigin`), and the intake refuses a plan whose tests are at another
-commit or tag than the dispatch's; that is the plan's own claim checked against the dispatch, not proof the
-Release's artifacts were built from that commit. An `override` is a person's word where nothing in the Release backs
+commit than the harness commit (the subject's unless the dispatch names another) or at another tag than the
+dispatch's version, and refuses a tag when the harness is not at the subject; that is the plan's own claim checked
+against the dispatch, not proof the Release's artifacts were built from that commit. An `override` is a person's word where nothing in the Release backs
 the value, so it is accepted only on a component that declares or resolves a version or a bootloader URL, never on
 a `release` component or a node image; the substitution record and the run summary list each one by target and
 component. The plan's raw SHA-256 is recorded in the summary; it is a description of the file's bytes, not a typed
@@ -898,9 +899,14 @@ the site profiles are NVKE's, and the summary says so. A leg's result is its own
 record keyed by target; the lane runs no qualify tool and records no qualify result.
 
 Unlike the nightly, the hardware E2E job holds credentials, scoped to a protected environment with required reviewers:
-the hardware site's API key reaches only the suite's own step, and the Teleport join uses a provision token whose allow rule
-covers this repository. A real run starts only from `refs/heads/main` and only as its first attempt, enforced by
-the plan job and by each leg. Legs run one at a time, amd64 before arm64, never fail fast and are never cancelled,
+the hardware site's API key reaches only the suite's own step, the jump-host secrets only that step and the one that
+redacts its files, and the Teleport join uses a provision token whose allow rule covers this repository. A real run
+starts only from `refs/heads/main` and only as its first attempt: the plan job enforces both and each leg repeats the
+attempt check. Code from the harness commit runs in the legs with those credentials, so a real run also admits only a
+harness commit that NVKE's main branch holds or that a tag names, checked in the plan job and again in each leg; a
+dry run, which takes no machine, may name any commit the checkout holds. This admits commits by where NVKE keeps them, not
+by review: whoever can push to NVKE's main or a tag there chooses what runs. A leg's artifacts are named by its target, which
+no other target shares. Legs run one at a time, amd64 before arm64, never fail fast and are never cancelled,
 because a cancelled leg dies before its teardown and leaks its machines.
 
 A dry run joins no Teleport and takes no machine, but it is not credential-free. A job's permissions and
