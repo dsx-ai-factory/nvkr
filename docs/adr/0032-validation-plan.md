@@ -80,7 +80,7 @@ planner's own configuration. It is read once, through a root that refuses escape
 before any release is acquired. A planner rejects a variable it does not take and owns the form of its values.
 
 A planner may produce a plan in its own format. It is written beside the validation plan, and each target's
-`source.planDigest` names its typed digest (`nvkr.planner-plan/v1`, recorded in ADR-01 (canonical serialization) as a descriptive family).
+`source.planDigest` names its typed digest (`nvkr.planner-plan/v1`, a descriptive family this ADR defines).
 The validation plan does not carry it.
 
 ### 5. Each component says who vouches for it
@@ -123,13 +123,18 @@ does not present the identifier as a registration.
 
 ADR-24 §4 (validator catalog) decides that a test source is the source that built the named input's producer and never a branch, a
 tag or a local checkout. This ADR applies the same rule to a published release. A target's test origin is the
-repository, commit and tree hash of the source that built one of its components, read from the release's signed
-build Plan, and a plan never takes one from the caller. A target has one origin, so tests from another
+repository, commit and tree hash of the source that built the component bound to the target's test-origin input,
+read from the release's signed build Plan, and a plan never takes one from the caller. For a `validators` target
+that input is the role the registration names in `testOrigin: {fromInput: ...}` (ADR-24 §2, validator catalog).
+For another executor the planner's configuration names the component whose source supplies the tests. A planner
+that finds no component bound to that input refuses to plan the target and never falls back to another
+component's source. A target has one origin, so tests from another
 repository are another target. A plan for a local Run has none.
 
 The two derivations (the validator catalog, ADR-24, from a local Run's Plan through factory and `sourcegit`, this one from a published
-release's Plan) must follow one rule. The catalog's implementation records the origin as a repository, commit and tree
-in each suite's result, and that is the reference this derivation matches. Sharing the implementation is one of the
+release's Plan) must follow one rule. The catalog's binding records the origin as a repository, commit and tree on the
+bound suite, and that is the reference this derivation matches. Carrying it in a ValidationResult is part of the
+catalog's own proposed work (ADR-24 §7). Sharing the implementation is one of the
 follow-ups below.
 
 ### 8. Planning is a command of its own
@@ -161,15 +166,17 @@ operator reference, so the two do not drift.
 |---|---|---|
 | `nvkr.dev/validation-plan/v1` | The plan `release validation-plan` emits: `schemaVersion`, `qualificationAuthority`, the `release` reference and the sorted `targets` | `qualificationAuthority` is always `none`, and a reader refuses any other `schemaVersion`. It has no digest family of its own |
 | `nvkr.dev/validation-planners/v1` | The `config.yaml` of a planners directory, kind `ValidationPlanners`: a list of entries, each pairing a built-in planner `name` with the `executor` that runs its targets and the planner's own `config` file | One to 16 entries and at most 1 MiB. Strictly decoded: unknown fields, duplicate keys, YAML aliases, anchors, merge keys and more than one document are refused. Each `config` path stays inside the planners directory |
-| `nvkr.planner-plan/v1` | A frozen digest family (ADR-01, canonical serialization and digest addressing) for a planner's own plan, written beside the validation plan and named by each target's `source.planDigest` | The digest is recomputed from the canonical value and is not a hash of the file's bytes. It is a descriptive record in lane none, never signed or attached |
+| `nvkr.planner-plan/v1` | A digest family this ADR defines, using ADR-01's family-tag rule (canonical serialization and digest addressing), for a planner's own plan, written beside the validation plan and named by each target's `source.planDigest` | The digest is recomputed from the canonical value and is not a hash of the file's bytes. It is a descriptive record in lane none, never signed or attached |
 
-Readers dispatch on the exact `apiVersion` and `kind`, as ADR-24 (validator catalog) §2 does for its registrations.
+A reader of the plan dispatches on its exact `schemaVersion` and refuses any other. A reader of a planners
+directory dispatches on the exact `apiVersion` and `kind`, as ADR-24 (validator catalog) §2 does for its
+registrations.
 A change to what a field means, or to what an origin vouches for, is a new schema version. A new optional field
 that no executor needs to read is not.
 
 The operator reference, [external-test-output-contract.md](../external-test-output-contract.md), documents, with
 the implementation, the command, the plan's fields and origins, the partial-write behavior and the planners directory. `CONTEXT.md` defines
-the terms: validation plan, target, planner and executor. ADR-01 records the digest family. This ADR does not repeat
+the terms: validation plan, target, planner and executor. Registering the digest family in ADR-01's family table is a follow-up. This ADR does not repeat
 the field tables, and the reference is the document to update when a field is added.
 
 ## Boundaries
@@ -184,8 +191,9 @@ the field tables, and the reference is the document to update when a field is ad
 
 ## Consequences
 
-A hardware or end-to-end job reads one authenticated description of what to fetch and which source to check
-out, in place of hand-written inputs. The cost is a new public schema, a planner registry and a command
+A hardware or end-to-end job reads one description of what to fetch and which source to check out, in place of
+hand-written inputs. The plan is unsigned. Its release-derived values are authenticated through the release, and
+every other value carries the origin that says who vouches for it (§5). The cost is a new public schema, a planner registry and a command
 surface that this ADR must keep honest. A plan is easy to mistake for qualification, so the lane statement and
 the `none` authority are repeated at every surface that prints one.
 
@@ -217,5 +225,7 @@ the `none` authority are repeated at every surface that prints one.
    cannot be canceled. Request a context-taking `Plan` from NVKE.
 7. **Pin a tagged NVKE module** and record in this ADR which side owns the strategy contract, once NVKE tags a
    `release` version.
+8. **Register the `nvkr.planner-plan` family** in ADR-01's family table, so the tag is reserved where the other
+   digest families are.
 
 Named validation, planning and NVKE owners must approve the schemas before maintained adoption.

@@ -139,13 +139,13 @@ test, signing or qualification capability.
 [ADR-30: authenticated result reuse](adr/0030-authenticated-result-reuse.md) designs cross-Run reuse
 of complete named outputs and the test matrix for implementing it; reuse is not implemented.
 
-[ADR-32: Validation plan](adr/0032-validation-plan.md) proposes describing what to validate for a published release
-as a list of targets in lane none. It is proposed and not implemented.
-
 [ADR-31: Qualification results index](adr/0031-qualification-results-index.md) publishes each production
 qualification attempt, failures included, as an unsigned outcome and a TestGrid build. The selection, projection
 and separate publisher helper are implemented and contract-tested only; the generated publish job is not
 implemented, and nothing has been published.
+
+[ADR-32: Validation plan](adr/0032-validation-plan.md) proposes describing what to validate for a published release
+as a list of targets in lane none. It is proposed and not implemented.
 
 [Development](../DEVELOPMENT.md) covers setup, package ownership, generated files, and the completion gate.
 Its [pipeline development loop](../DEVELOPMENT.md#test-pipeline-changes-on-a-feature-branch) covers branch
