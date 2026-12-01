@@ -467,22 +467,8 @@ and a rendered synthetic image digest. The signed case uses a generic registry a
 it retains the standard Sigstore envelope without claiming old GitLab acceptance or real signing.
 Keep the command output with the installed Helm version as local interoperability evidence.
 
-The Linux [public disk-issuer fixture](pkg/nvkr/factory/disk_evidence_runtime_linux_test.go) uses a controlled
-native ELF daemon protocol and synthetic capture/disk bytes. On a native host with sufficient observed
-composition capacity, explicitly request its issuer and memory-profile checks:
-
-```sh
-NVKR_TEST_DISK_EVIDENCE_RUNTIME=1 go test -race ./pkg/nvkr/factory \
-  -run '^TestDiskEvidencePublicRuntime(Issuer|RejectsMemoryProfile)$' -count=1 -v
-```
-
-An opted-in run fails on inadequate capacity rather than skipping its positive case. It checks public
-owner/receipt/export boundaries, without executing Docker, Packer, guestfish, Syft or a real NVKE image.
-Actual native disk build/inspection evidence remains separately scoped in the evidence index.
-
 The independent Debian inspector API regression requires native Linux amd64 or arm64. Use the Syft
-v1.51.1 archive pins and executable measurement procedure in
-[`toolchains/nvkr-disk-inspect`](toolchains/nvkr-disk-inspect/README.md) as the source for the selected tools.
+v1.51.1 archive and executable pins in the selected catalog as the source for the selected tools.
 Export `NVKR_SBOM_SCANNER` with the selected Syft executable path and `NVKR_SBOM_SCANNER_DIGEST` with
 its measured `sha256:` executable digest. `NVKR_SBOM_PACKAGE_READER_DIGEST` must match the actual
 `/usr/bin/dpkg-deb` executable in the test runtime, not a compressed archive hash. The diagnostic toolchain
@@ -504,8 +490,8 @@ dependency API; no maintained factory output invokes this separate diagnostic. T
 inspection, payload dependency coverage, installation, signing or publication.
 See [the dependency SBOM reference](docs/dependency-sboms.md) and the
 [dated local fixture observation](docs/adr/reconciliation/external-run-references.md#external-run-references). Native amd64 execution
-has not been recorded. Rerun the opt-in regression when changing either the factory catalog Syft pin or the
-Syft pin in `toolchains/nvkr-disk-inspect`; record which selected native executable was exercised.
+has not been recorded. Rerun the opt-in regression when changing the selected factory catalog Syft pin;
+record which native executable was exercised.
 
 ## Repository layout
 

@@ -99,10 +99,15 @@ func nvkeUbuntu24Disk(name, platform, root string) definition.DefinitionOutput {
 		Name:     name,
 		Platform: platform,
 		Catalog: &definition.Catalog{Base: "../../catalogs/node-images", Overlays: []string{
-			"../../catalogs/node-images/variants/native-toolchains.yaml", "../../catalogs/node-images/variants/ubuntu24.json"}},
+			"../../catalogs/node-images/variants/ubuntu24.json"}},
 		Format: definition.OutputDiskImage,
-		Components: []string{"nvke-agent", "nvke-cni-calico", "nvke-cni-ovn", "nvke-doca-ovs", "nvke-image-inputs",
+		Components: []string{"guest-syft", "nvke-agent", "nvke-cni-calico", "nvke-cni-ovn", "nvke-doca-ovs", "nvke-image-inputs",
 			"nvke-kubeadm-distro", root, patched, "nvke-spire-agent", "ovn-kube-ubuntu", "ovn-kubernetes-chart", installer},
+		RuntimeTools: map[string]string{
+			"nvke-cni-calico": name + "-runtime", "nvke-doca-ovs": name + "-runtime",
+			"nvke-image-inputs": name + "-runtime", "nvke-kubeadm-distro": name + "-runtime",
+			root: name + "-runtime", patched: name + "-runtime", "nvke-spire-agent": name + "-runtime",
+		},
 	}
 }
 
@@ -263,7 +268,7 @@ func TestNVKEDefinitionSplitEnvironmentIsolation(t *testing.T) {
 			want.GitHubExecutionPartitions = false
 			if !nvkeDiskFamily(family.name) {
 				want.GitHubARC, want.DiskEvidence = "", ""
-				want.ExecutionClasses, want.DiskInspectionProfiles = nil, nil
+				want.ExecutionClasses = nil
 				want.ToolchainAccess = &definition.ToolchainAccess{PublicRoots: []string{
 					"docker.io/alpine/helm", "docker.io/library/busybox", "docker.io/library/golang", "docker.io/moby/buildkit",
 				}}

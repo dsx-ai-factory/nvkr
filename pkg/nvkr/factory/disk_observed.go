@@ -406,6 +406,9 @@ func inspectDiskLifecyclePayload(ctx context.Context, plan *Plan, expected Lifec
 // Both live export and hosted byte observation enforce the same exact producer
 // description. This validates metadata; it does not manufacture a live receipt.
 func validateDiskProducerDescription(producer ir.Node, result pipeline.ArtifactResult) error {
+	if err := pipeline.ValidateRuntimeImageObservation(producer, result); err != nil {
+		return err
+	}
 	if result.Component != producer.Component || result.OutputType != authored.OutputDiskImage ||
 		result.Qualification != pipeline.ArtifactUnqualified || result.Toolchain != producer.Toolchain ||
 		result.BuilderType != producer.BuilderType || result.EngineClass != producer.BuilderType ||
@@ -496,13 +499,9 @@ func (result *LocalRunResult) Close() error {
 	if result == nil {
 		return nil
 	}
-	// Revoke new inspection admission and cancel an active scanner before
-	// waiting for its permit. The scanner owns bounded stop-and-join cleanup.
+	// Revoke new disk operations before waiting for the active permit.
 	result.diskMu.Lock()
 	result.diskClosing = true
-	if result.diskInspectionCancel != nil {
-		result.diskInspectionCancel()
-	}
 	result.diskMu.Unlock()
 	// No new reservation can pass after diskClosing is set. A completion
 	// already committing must record its outcomes before its held Run closes.
@@ -521,9 +520,14 @@ func (result *LocalRunResult) Close() error {
 	result.materialConsumptions = nil
 	tools := result.internalExecutables
 	result.internalExecutables = nil
+	images := result.internalImages
+	result.internalImages = nil
 	result.internalToolEvidence = nil
 	result.diskMu.Unlock()
 	var closeErr error
+	for _, name := range sortedKeys(images) {
+		closeErr = errors.Join(closeErr, images[name].Close())
+	}
 	for _, name := range sortedKeys(tools) {
 		closeErr = errors.Join(closeErr, tools[name].Close())
 	}

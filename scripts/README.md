@@ -211,29 +211,3 @@ caller's working directory. A successful exact-input check emits the verified
 Release and a defensive exact-input description. The opaque receipt remains
 process-local; its description grants no stronger evidence lane or Release scope.
 Signer-policy rejection is covered by the owning consumer contract tests.
-
-## Focused supporting contracts
-
-`prepare-native-toolchains.sh` retains native Packer/inspector archives and measurements;
-`verify-native-toolchains.sh` shares the committed-pin and candidate native checks.
-The [toolchain maintenance workflow](../docs/toolchain-maintenance.md) delegates subject admission,
-publication, read-back and authored pin changes to `pkg/nvkr/toolchainmaintenance`, then regenerates
-through the existing owners. Its internal Go adapter publishes only the checked review diff with
-the repository App, compares measured manifests with committed pins, and routes actionable reports
-to one labeled tracking issue. The ordinary Go suite covers these comparison, routing, and proposal
-contracts without live GitHub writes.
-
-The ARM64 build/publish/consume nightly cycle is retired. `nightly-build.sh` and
-`TestNightlyPublishedCandidate` remain as uninvoked legacy code pending removal;
-no maintained nightly supplies their dispatch or consumer inputs. The current
-[nightly](../docs/nvke-nightly.md) builds and tests locally on public hosted AMD64.
-
-- `demo-catalog-change.sh` exercises previewed and machine-managed source pin
-  changes against an isolated catalog copy.
-- `demo-tamper-detection.sh` demonstrates rejection of changed OCI payload bytes before
-  extraction, corrupt transport rejection, and path-containment failures.
-
-Package representation details remain covered
-by contract tests rather than parallel public workflows. Workspaces live below
-`.nvkr/`; scripts either create immutable attempts or require their own workspace
-marker before resetting derived output.

@@ -393,9 +393,9 @@ A builder type describes production, while an output format describes delivery. 
 still apply; [ADR-10](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0010-pluggable-builder-types.md) and [reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/README.md) record them.
 
 A **toolchain substitution** changes the build container for explicitly named components and an architecture,
-checking the expected old digest. It keeps the existing source and command declarations. The
-[maintained OS overlay](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/catalogs/node-images/variants/native-toolchains.yaml) shows the exact `from`, `to`, and
-`components` fields. This differs from replacing the complete producer.
+checking the expected old digest. It keeps the existing source and command declarations and uses
+explicit `from`, `to`, and `components` fields. This differs from replacing the complete producer.
+Maintained OS producers instead select a runtime built inside each disk Run through `runtimeTools`.
 
 **Version stamps** render source-pin values into build environment variables. This excerpt from the
 [NVKE CLI producer](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/catalogs/nvke/registry.yaml) embeds its exact commit, release tag and source date:

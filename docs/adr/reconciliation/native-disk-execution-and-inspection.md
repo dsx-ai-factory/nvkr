@@ -37,75 +37,28 @@ disk. Retention closes before immutable Run recording and does not mask the prim
 FDE secrets are not admitted through this sink. The explicit public bootstrap value is diagnostic data;
 admitting it does not prove that upstream removes guest SSH host keys or every installer/initramfs copy.
 
-Diagnostic installed-package inspection of a retained QCOW2 is distinct from full content inspection. The
-[recorded native observations](https://github.com/dsx-ai-factory/nvkr/blob/a187d6b702cbc1a70452760c606c2c4de1ed6618/docs/evidence/disk-inspection-observations.md) cover exact ARM64 subjects,
-unchanged-helper replays, 730 installed packages and scoped mount/cancellation behavior. They do not prove
-current-helper execution, Docker/native AMD64 inspection, original-live-Run joins or complete disk coverage.
-The diagnostic runtime binds caller-selected runtime/image/tool identities; those are not automatically
-repository-approved pins or an authenticated provider boundary.
+Maintained disk jobs now build the selected Packer runtime with rootless BuildKit in the original job,
+load its computed digest into that job's Docker daemon and retain the original runtime owner through
+all declared consumers. No published Packer/inspector image or private native-toolchain reader is used.
+Local unsigned diagnostics may prepare the repository Dockerfile and lock before the Run; this exception
+adds no Darwin in-Run image admission.
 
-Optional local lifecycle inspection keeps the original factory owner open while it snapshots and scans.
-An opaque installed-inventory receipt binds attempt/output/Plan/Build, exact QCOW2 digest/size and tool/runtime
-identities. Receipt substitution, sibling replay, post-close use, cancellation and failed commit are rejected.
-A process-wide permit owns queueing, snapshot creation, scan/cleanup and close; it reserves no kernel resources
-against unrelated processes. Opted-in inspection failure fails the Run and discards uncommitted delivery
-bytes; default builds remain build-only. Controlled tests exercise these boundaries, not a real joined NVKE bake.
+`guest-inventory-v1` retains the final Packer provisioner's pinned offline Syft report, downloads it and
+removes the scanner/report from the guest before shutdown. The original producer binds normalized
+CycloneDX packages to the final QCOW2 subject, including public-bootstrap FDE. Build provenance remains
+the fallback. The guest report describes the running guest before shutdown, not independent final-disk
+inspection or file reconciliation. ADR-13 owns the exact scope and consumer minimum.
 
-The hosted `installed-packages-v1` extension now selects that concrete held-Packer
-reader through the existing original-owner evidence transaction. It emits signed
-package inventory for plain disks and explicit producer-only FDE evidence; inspection
-failure cannot downgrade the requested mode. The package scan has one selected
-profile timeout, rather than the strict material-operation multiplier. Source/material
-integrity and evidence slots remain mandatory. Contract tests cover both architecture
-descriptions and owner/profile/subject substitution; no current hosted populated-SBOM
-Run is recorded. Maintained Environments stay on producer-only evidence until refreshed
-appliances preserve the observed vendor and measured image pins are recorded for both
-architectures. The historical 730-package diagnostic is not hosted publication proof.
+The strict out-of-band inspector, installed-package disk mode, optional lifecycle inspection and their
+appliance/diagnostic transports are retired. The [recorded ARM64 observations](https://github.com/dsx-ai-factory/nvkr/blob/a187d6b702cbc1a70452760c606c2c4de1ed6618/docs/evidence/disk-inspection-observations.md)
+remain historical evidence for their exact subjects and implementation. They do not establish current
+AMD64/ARM64 guest inventory or hosted publication acceptance.
 
-The separate full-content profile binds the native inspector/codec/guestfish/Syft/dpkg-deb image/tool closure,
-resource budgets, exact acquisition carriers, staged materials and exported filesystem. Class-separated
-correspondence, observed file hashes, method-scoped CycloneDX subjects and original-owner export receipts
-are implemented with controlled issuer/export and negative tests. They do not establish actual native NVKE
-scanner discovery or a successful strict live receipt-to-package-to-hosted-finalization path. Modern mixed
-Docker-save archives, prefixed OCI members, foreign/unknown attestation descriptors and nested Debian package
-databases remain unsupported. Mounted-tree export does not prove coverage of unmounted/unrecognized extents.
-Nested carrier file identities are not invented installed paths; only top-level material hashes participate
-in material/file correspondence. Private-volume capacity admission is not quota/mount-policy proof.
+The native ARC adapter budgets executed runtime/material/root producers and the selected VM class,
+with a shared terminal hour for public pulls, observation and publication preparation. Provider transfer,
+cleanup and failure-only Packer diagnostics retain their separate bounded reserves. Removed inspector
+operations no longer consume timeout or upload allowances. No per-step transfer throughput guarantee is
+claimed; near-ceiling transfer headroom remains an operational risk.
 
-Top-level OCI image materials admit only bounded, uncompressed OCI layouts. Complete closure and every
-descriptor/configuration must match the consumer platform before each unique image is scanned through a
-private Docker-archive projection; observations remain bound to the original held carrier and closure is
-revalidated afterward. Docker/gzip, prefixed members, unsupported attestations and malformed carriers fail
-without partial inventory. Shared member/image and pre-deduplication component limits still apply. Real
-NVKE material complexity, cold-cache timing and full-matrix inspection remain unverified.
-
-ADR-13 owns the exact evidence vocabulary and bounds: 32 MiB documents, 64 MiB signed bundles and 16 MiB
-composition reports; provenance retains its independent 4 MiB bound. Oversize evidence fails without
-truncation. A structural file ceiling does not guarantee byte fit. Shared disk codecs reject external backing
-and data files; a QEMU pin must include the applicable QCOW2 `NO_IO` fix rather than treating any digest as
-patch evidence. Neither diagnostic inspection nor these guarded APIs grants qualified disk reproduction.
-
-The native ARC disk adapter contract now derives execution/job budgets from real producers, the selected VM
-class and the strict inspection join, leaving separate cleanup headroom. The shared terminal hour also covers
-public image pulls and per-output offline publication preparation; the fifteen-minute provider reserve is
-shared by pre-steps and successful carrier packing/uploads. No per-step transfer/max-byte or remaining-provider-time
-proof is implemented, so near-ceiling transfer headroom remains an operational risk (ADR-18 §3). Failure-only Packer diagnostic transport
-selects only one successfully sealed sink-issued route with bounded retention; early admission failures cannot
-select workspace content. Both-native generation and tampering tests cover this projection, not a fresh
-ephemeral-runner timeout or diagnostic-upload exercise.
-
-Strict inspection separately retains bounded, sanitized phase/timing diagnostics with original held-subject
-coordinates and timeout summaries. A separate parsing ceiling rejects excessive diagnostic input while
-draining the child; truncation preserves the last accepted phase. Diagnostics grant no receipt and timing
-does not enter evidence identity. Hosted retention uses one atomically published, no-replace file and an
-optional, failure-tolerant, always-run upload with one-day retention and a separate five-minute allowance.
-Required evidence uploads remain mandatory. Per-output build-provenance mode emits neither inspection nor this
-upload. Package-only plain outputs select the existing inspection diagnostic transport.
-Rebuilt-helper deployment, full native inspection and corrected production timeout behavior remain
-unexercised.
-
-The [October 7 PR #97 contract record](https://github.com/dsx-ai-factory/nvkr/blob/e8bc47af0bc4c4017cf3dad1f13b03b1468f3643/docs/evidence/2026-10-07-pr97-review-fix-contracts.md)
-records native Linux ARM64 race execution of the sealed diagnostic coordinator and
-the explicitly enabled strict hosted-completion test. Both use controlled ELF/bytes
-with concrete public owners; neither establishes a real NVKE bake, provider upload,
-hosted finalization or independent consumer acceptance.
+Contract tests and patch apply/reverse checks are local evidence. Real Packer validation, guest scanning,
+both native hosted disk builds and signed populated-SBOM publication remain unexercised for this change.

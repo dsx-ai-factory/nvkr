@@ -13,6 +13,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 )
 
@@ -23,7 +24,8 @@ import (
 type LocalToolchainBinding struct {
 	Catalog    string   `json:"catalog"`
 	Arch       string   `json:"arch"`
-	From       string   `json:"from"`
+	From       string   `json:"from,omitempty"`
+	FromRun    bool     `json:"fromRun,omitempty"`
 	Components []string `json:"components"`
 }
 
@@ -105,7 +107,16 @@ func CompileLocalToolchainPreparation(ctx context.Context, plan *Plan, bindings 
 		if binding.Catalog == "" || strings.TrimSpace(binding.Catalog) != binding.Catalog || (binding.Arch != "amd64" && binding.Arch != "arm64") || len(binding.Components) == 0 || !slices.IsSorted(binding.Components) {
 			return nil, e.New(e.CodeInvalidCatalog, "local toolchain binding requires catalog, architecture and sorted explicit components")
 		}
-		probe := catalog.Overlay{APIVersion: catalog.OverlayAPIVersion, Kind: catalog.OverlayKind, Name: "local-binding", RequiresCatalogDigest: localPreparationProbe, ToolchainSubstitutions: []catalog.ToolchainSubstitution{{Arch: binding.Arch, From: binding.From, To: localPreparationProbe, Components: binding.Components}}}
+		if binding.FromRun == (binding.From != "") {
+			return nil, e.New(e.CodeInvalidCatalog, "local binding requires exactly one static predecessor or in-Run producer")
+		}
+		predecessor := binding.From
+		if binding.FromRun {
+			// Reuse the overlay owner's component-list validation without a
+			// no-op substitution. This placeholder never selects runtime bytes.
+			predecessor = "sha256:" + strings.Repeat("1", 64)
+		}
+		probe := catalog.Overlay{APIVersion: catalog.OverlayAPIVersion, Kind: catalog.OverlayKind, Name: "local-binding", RequiresCatalogDigest: localPreparationProbe, ToolchainSubstitutions: []catalog.ToolchainSubstitution{{Arch: binding.Arch, From: predecessor, To: localPreparationProbe, Components: binding.Components}}}
 		if err := probe.Validate(); err != nil {
 			return nil, err
 		}
@@ -125,7 +136,11 @@ func CompileLocalToolchainPreparation(ctx context.Context, plan *Plan, bindings 
 				continue
 			}
 			component := build.CatalogSnapshot.Components[name]
-			if !component.FromSource || component.ToolchainImages[arch] != rule.From {
+			// A native-Packer overlay may already have replaced this one consumer.
+			if rule.FromRun && !component.ToolchainFromRun {
+				continue
+			}
+			if !component.FromSource || (!rule.FromRun && component.ToolchainImages[arch] != rule.From) {
 				return nil, e.New(e.CodeUnverifiedRef, "local toolchain predecessor differs for %s/%s: expected %q, observed %q", build.Name, name, rule.From, component.ToolchainImages[arch])
 			}
 			group := groups[build.CatalogDigest]
@@ -135,6 +150,23 @@ func CompileLocalToolchainPreparation(ctx context.Context, plan *Plan, bindings 
 			}
 			if !slices.Contains(group.Outputs, build.Name) {
 				group.Outputs = append(group.Outputs, build.Name)
+			}
+			if rule.FromRun {
+				component.ToolchainFromRun, component.ToolchainImages, component.ToolchainImage = false, nil, localPreparationProbe
+				if component.BuilderType == catalog.BuilderVMImage {
+					host := execution.HostPlatform("linux/" + arch)
+					if component.BuildRequirements == nil || !slices.Contains(component.BuildRequirements.AllowedHostPlatforms, host) {
+						return nil, e.New(e.CodeEngineCapability, "local runtime replacement requires an admitted native host for %s", name)
+					}
+					component.BuildRequirements = execution.Clone(component.BuildRequirements)
+					component.BuildRequirements.AllowedHostPlatforms = []execution.HostPlatform{host}
+					component.ToolchainImages = map[string]string{arch: localPreparationProbe}
+				}
+				if group.Overlay.Components == nil {
+					group.Overlay.Components = make(map[string]catalog.ComponentReplacement)
+				}
+				group.Overlay.Components[name] = catalog.ComponentReplacement{Component: &component}
+				continue
 			}
 			index := slices.IndexFunc(group.Overlay.ToolchainSubstitutions, func(s catalog.ToolchainSubstitution) bool { return s.From == rule.From })
 			if index < 0 {
@@ -195,7 +227,21 @@ func (p *LocalToolchainPreparation) substitute(ctx context.Context, image string
 	stacks := map[string]*catalog.Stack{}
 	scopes := []LocalToolchainScope{}
 	for _, group := range p.groups {
-		overlay := group.Overlay
+		// Returned descriptions must not share mutable component maps with the retained Plan.
+		raw, err := canonical.Marshal(group.Overlay)
+		if err != nil {
+			return nil, nil, err
+		}
+		var overlay catalog.Overlay
+		if err := canonical.UnmarshalExact(raw, &overlay); err != nil {
+			return nil, nil, err
+		}
+		for _, replacement := range overlay.Components {
+			replacement.Component.ToolchainImage = image
+			for arch := range replacement.Component.ToolchainImages {
+				replacement.Component.ToolchainImages[arch] = image
+			}
+		}
 		overlay.ToolchainSubstitutions = nil
 		for _, original := range group.Overlay.ToolchainSubstitutions {
 			if original.From == image {
@@ -205,7 +251,7 @@ func (p *LocalToolchainPreparation) substitute(ctx context.Context, image string
 			original.Components = slices.Clone(original.Components)
 			overlay.ToolchainSubstitutions = append(overlay.ToolchainSubstitutions, original)
 		}
-		if len(overlay.ToolchainSubstitutions) == 0 {
+		if len(overlay.ToolchainSubstitutions) == 0 && len(overlay.Components) == 0 {
 			continue
 		}
 		index := slices.IndexFunc(baseline.Builds, func(b BuildPlan) bool { return b.CatalogDigest == overlay.RequiresCatalogDigest })
@@ -225,6 +271,17 @@ func (p *LocalToolchainPreparation) substitute(ctx context.Context, image string
 		}
 	}
 	definition := baseline.Definition.Clone()
+	for _, scope := range scopes {
+		for i := range definition.Outputs {
+			if !slices.Contains(scope.Outputs, definition.Outputs[i].Name) {
+				continue
+			}
+			for name := range scope.Overlay.Components {
+				delete(definition.Outputs[i].RuntimeTools, name)
+			}
+		}
+	}
+	removeReplacedLocalRuntimeTools(&definition, baseline.Definition)
 	// Explicit target stacks keep default-catalog siblings independently scoped.
 	for i := range definition.Outputs {
 		if definition.Outputs[i].Catalog == nil {

@@ -58,7 +58,6 @@ func TestOSFrozenInputProjectionPreservesSelection(t *testing.T) {
 			definition: "ubuntu24/definition-amd64.yaml",
 			catalog:    "../../../catalogs/node-images",
 			overlays: []string{
-				"../../../catalogs/node-images/variants/native-toolchains.yaml",
 				"../../../catalogs/node-images/variants/ubuntu24.json",
 			},
 		},
@@ -67,7 +66,6 @@ func TestOSFrozenInputProjectionPreservesSelection(t *testing.T) {
 			definition: "ubuntu24/definition-arm64.yaml",
 			catalog:    "../../../catalogs/node-images",
 			overlays: []string{
-				"../../../catalogs/node-images/variants/native-toolchains.yaml",
 				"../../../catalogs/node-images/variants/ubuntu24.json",
 			},
 		},

@@ -5,17 +5,13 @@ pinned utility images. The old worker-specific Go/CGO builders, image lock, and 
 have been removed; the NVKE OS-image build owns Kubernetes, containerd, runc and crictl.
 
 `nvkr-packer/` owns the source and acquisition lock for the multi-architecture
-Packer/QEMU toolchain used by the local direct-Packer executor. Its image is not
-catalog-eligible until both platform variants are published and pinned by their
-immutable repository digests.
+Packer/QEMU runtime. Each maintained disk job builds it with rootless BuildKit,
+loads the resulting archive into its Docker daemon, and admits the computed image
+identity for that job. Local diagnostic preparation can build the same source
+before a Run. Neither route requires a separately published runtime image.
 
-`nvkr-disk-inspect/` supplies the staged installed-package diagnostic API's
-libguestfs runtime. Repository tests compare declared pin and architecture-mapping
-strings, not the Dockerfile's complete grammar or runtime closure. The image is
-unpublished, unqualified, and not a maintained lifecycle toolchain. See its README
-for the mandatory non-root, credential-free and network-less execution boundary.
-
-Use `inputs/` and the demo index for current workflows. Generated hosted OS-image integration remains deferred.
+Use `inputs/` and the demo index for current workflows. Hosted disk execution uses
+the native ARC/KVM route; reconciliation records its external acceptance limits.
 
 `nvsentinel-debian/` owns the candidate Ubuntu 24.04/26.04 Go and dpkg build images for the NVSentinel catalog. Its lock records both architectures and local image IDs; these are not published hosted pins. See its README for exact inputs and reconstruction.
 

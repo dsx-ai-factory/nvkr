@@ -377,7 +377,7 @@ func TestReleaseBrowseAndExportDiskEvidenceDeclarationParity(t *testing.T) {
 	for _, test := range []struct {
 		name, mode, want string
 	}{
-		{name: "omitted inspected contract", mode: "", want: "inspected"},
+		{name: "guest inventory", mode: "guest-inventory-v1", want: "guest-inventory-v1"},
 		{name: "producer provenance", mode: "build-provenance-v1", want: "build-provenance-v1"},
 	} {
 		t.Run(test.name, func(t *testing.T) {

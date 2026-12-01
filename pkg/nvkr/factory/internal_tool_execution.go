@@ -7,15 +7,10 @@ import (
 	"bytes"
 	"context"
 	"maps"
-	"os"
-	"runtime"
 
-	"github.com/dsx-ai-factory/nvkr/internal/diskdiagnostic"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 )
 
 func (plan *Plan) internalToolForTarget(target string) (InternalToolPlan, bool) {
@@ -47,11 +42,16 @@ func (owner *LocalRunResult) admitInternalToolEvidence(ctx context.Context, plan
 	owner.diskMu.Lock()
 	closed := owner.diskClosed || owner.diskClosing
 	tool := owner.internalExecutables[selected.Name]
+	image := owner.internalImages[selected.Name]
 	owner.diskMu.Unlock()
-	if closed || tool == nil {
+	if closed || tool == nil && image == nil {
 		return e.New(e.CodeGateUnmet, "internal tool evidence has no live production owner")
 	}
-	if _, err := tool.BindingContext(ctx); err != nil {
+	if image != nil {
+		if _, err := image.BindingContext(ctx); err != nil {
+			return err
+		}
+	} else if _, err := tool.BindingContext(ctx); err != nil {
 		return err
 	}
 	owner.diskMu.Lock()
@@ -80,7 +80,7 @@ func (owner *LocalRunResult) recordInternalToolEvidence(ctx context.Context, pla
 	}
 	owner.diskMu.Lock()
 	defer owner.diskMu.Unlock()
-	if owner.diskClosed || owner.diskClosing || owner.internalExecutables[selected.Name] == nil {
+	if owner.diskClosed || owner.diskClosing || owner.internalExecutables[selected.Name] == nil && owner.internalImages[selected.Name] == nil {
 		return e.New(e.CodeGateUnmet, "internal tool evidence has no live production owner")
 	}
 	if owner.internalToolEvidence == nil {
@@ -215,41 +215,6 @@ func (owner *LocalRunResult) borrowInternalExecutable(ctx context.Context, plan 
 	return tool, nil
 }
 
-func (owner *LocalRunResult) openDiskEvidenceRuntime(ctx context.Context, plan *Plan, runtimeExecutable string, workspace *os.File, diagnostics *diskdiagnostic.Collector) (*sbom.DiskInspectionRuntime, error) {
-	if plan == nil {
-		return nil, e.New(e.CodeUsage, "disk inspection requires a Plan")
-	}
-	name := plan.Environment.DiskInspectionProfiles[runtime.GOOS+"/"+runtime.GOARCH].HelperTool
-	var tool *pipeline.ProducedExecutable
-	if name != "" {
-		var err error
-		tool, err = owner.borrowInternalExecutable(ctx, plan, name)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return openDiskEvidenceRuntimeWithTool(ctx, plan, runtimeExecutable, workspace, diagnostics, tool)
-}
-
-func (owner *LocalRunResult) diskEvidenceProfile(ctx context.Context, plan *Plan, expected LifecycleOutputPlan, inspection *sbom.DiskInspectionRuntime) (definition.DiskInspectionProfile, error) {
-	profile, err := diskEvidenceProfile(ctx, plan, inspection)
-	if err != nil || profile.HelperTool == "" {
-		return profile, err
-	}
-	consumer := planNode(plan, expected.Name+"/sbom")
-	if consumer.Kind != NodeSBOM || len(consumer.InternalTools) != 1 || consumer.InternalTools[0] != profile.HelperTool {
-		return definition.DiskInspectionProfile{}, e.New(e.CodePipelineDrift, "inspection has no exact planned internal helper use")
-	}
-	tool, err := owner.borrowInternalExecutable(ctx, plan, profile.HelperTool)
-	if err != nil {
-		return definition.DiskInspectionProfile{}, err
-	}
-	if _, err := inspection.AuthenticateProducedTool(ctx, profile.HelperTool, tool); err != nil {
-		return definition.DiskInspectionProfile{}, err
-	}
-	return profile, nil
-}
-
 // retainInternalExecutable transfers the concrete producer's capability into
 // the original Run. A serialized Plan or result cannot populate this ownership.
 func (owner *LocalRunResult) retainInternalExecutable(ctx context.Context, plan *Plan, selected InternalToolPlan, executable *pipeline.ProducedExecutable) error {
@@ -268,7 +233,7 @@ func (owner *LocalRunResult) retainInternalExecutable(ctx context.Context, plan 
 	if owner.diskClosed || owner.diskClosing {
 		return e.New(e.CodeGateUnmet, "internal tool Run owner is closed")
 	}
-	if owner.internalExecutables[selected.Name] != nil {
+	if owner.internalExecutables[selected.Name] != nil || owner.internalImages[selected.Name] != nil {
 		return e.New(e.CodeVerifyFailed, "internal tool %q has repeated production", selected.Name)
 	}
 	if owner.internalExecutables == nil {
@@ -304,7 +269,7 @@ func (owner *LocalRunResult) admitInternalExecutable(ctx context.Context, plan *
 	if owner.diskClosed || owner.diskClosing {
 		return e.New(e.CodeGateUnmet, "internal tool Run owner is closed")
 	}
-	if owner.internalExecutables[selected.Name] != nil {
+	if owner.internalExecutables[selected.Name] != nil || owner.internalImages[selected.Name] != nil {
 		return e.New(e.CodeVerifyFailed, "internal tool %q has repeated production", selected.Name)
 	}
 	return nil

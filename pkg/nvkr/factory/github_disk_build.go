@@ -28,10 +28,6 @@ func GitHubDiskBuildOnly(plan *Plan) bool {
 		plan.Environment.Signing == nil && plan.Environment.DiskEvidence == "" && len(plan.Routes) == 0
 }
 
-func githubDiskInspectionRequired(plan *Plan, output string) bool {
-	return !GitHubDiskBuildOnly(plan) && !diskBuildProvenance(plan, output)
-}
-
 // Keep the original live owner through exact-byte export. The graph's ordinary
 // carriers transport the raw QCOW2, result and terminal observation afterwards.
 func completeGitHubDiskBuild(ctx context.Context, plan *Plan, expected LifecycleOutputPlan, owner *LocalRunResult) error {

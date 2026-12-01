@@ -14,8 +14,16 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 )
 
+func diskProducerEvidence(plan *Plan, output string) bool {
+	return diskBuildProvenance(plan, output) || diskGuestInventory(plan, output)
+}
+
 func diskBuildProvenance(plan *Plan, output string) bool {
 	return plan != nil && plan.Environment.DiskEvidenceFor(output) == sbom.DiskBuildProvenance
+}
+
+func diskGuestInventory(plan *Plan, output string) bool {
+	return plan != nil && plan.Environment.DiskEvidenceFor(output) == sbom.DiskGuestInventory
 }
 
 func diskBuildDocuments(build BuildPlan, hashes map[string]string) (map[string]*sbom.BOM, error) {
@@ -70,10 +78,10 @@ func validateDiskBuildDocument(plan *Plan, output, component, subject string, do
 // packageDiskBuildProvenance authenticates the original held QCOW2 and every
 // transitive material handoff. It does not manufacture an inspection receipt.
 func (owner *LocalRunResult) packageDiskBuildProvenance(ctx context.Context, plan *Plan, expected LifecycleOutputPlan, output Artifact) (returnErr error) {
-	if !diskBuildProvenance(plan, expected.Name) || plan.Qualification != TierPipelineAttested || plan.Environment.GitHubARC != "native-kvm-v1" {
+	if !diskProducerEvidence(plan, expected.Name) || plan.Qualification != TierPipelineAttested || plan.Environment.GitHubARC != "native-kvm-v1" {
 		return e.New(e.CodeEngineCapability, "disk build provenance requires its explicit hosted policy")
 	}
-	platform, _, err := reconciledDiskPackageBinding(plan, expected, output)
+	platform, err := reconciledDiskPackageBinding(plan, expected, output)
 	if err != nil {
 		return err
 	}
@@ -99,6 +107,20 @@ func (owner *LocalRunResult) packageDiskBuildProvenance(ctx context.Context, pla
 	documents, err := diskBuildDocuments(build, hashes)
 	if err != nil {
 		return err
+	}
+	if diskGuestInventory(plan, expected.Name) {
+		raw, scanner, err := owner.originalGuestInventory(ctx, plan, expected)
+		if err != nil {
+			return err
+		}
+		sources, _, err := sbom.PerArtifact(&buildgraph.Resolved{Platform: build.Platform, Components: build.ResolvedComponents}, build.BuildDigest, hashes)
+		if err != nil {
+			return err
+		}
+		documents[view.Subject.Component], err = sbom.ForDiskGuestInventory(sources[view.Subject.Component], hashes[view.Subject.Component], raw, scanner)
+		if err != nil {
+			return err
+		}
 	}
 	evidence, err := prepareReconciledEvidence(ctx, plan, expected, documents[view.Subject.Component], documents)
 	if err != nil {

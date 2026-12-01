@@ -119,7 +119,7 @@ native execution still require external evidence. Existing native Environments m
 execution image roots before regeneration; undeclared roots fail closed.
 
 The image-use admission inventory now covers all GitHub producer bundles, including ordinary hosted
-Plans, vendor-only and utility-only consumers, inspector images, startup containers and services.
+Plans, vendor-only and utility-only consumers, startup containers and services.
 Private startup and ordinary hosted routes remain refused. The maintained generation selection is authored
 once and checked against discovered Plans/manifests; the access contract derives expected subjects from
 producer IR and utility fields and checks expanded workers and composites. Exact source/location bindings
@@ -135,15 +135,12 @@ exact digest/platform binding, malformed/oversized metadata, bounded retries and
 generation contracts cover reader scope, refreshed selection and worker dependencies. Observations
 are sorted point-in-time diagnostics bound to the final Plan and route; no layer download or release
 authority is claimed. Existing per-job pulls and runtime checks remain. Selection uses the current
-projected execution images and strict inspectors; complete cross-owner inventory is tracked separately
+projected execution images; complete cross-owner inventory is tracked separately
 in [issue 426](https://github.com/dsx-ai-factory/nvkr/issues/426). No fresh-runner reader exercise for this
 preflight implementation is recorded for hosted AMD64, hosted ARM64, ARC AMD64 or ARC ARM64; production
 grants and connectivity on each class remain unverified.
 
-Native toolchain publication staleness is contract-tested against real Git fixtures:
-unrelated package edits remain admissible, while inspector dependencies on either Linux
-architecture, embedded assets, checkout attributes, added/removed imports, Go pins, image sources and the
-preparation script remain guarded. Both preparation and current committed snapshots
-contribute dependency directories. Missing commits, unresolved Go packages and archive
-transformations fail closed. This is a source-input admission contract, not a new
-native image build, publication or independent-reader exercise.
+The former native-toolchain publication and staleness workflow is retired. Each
+disk job now builds its own runtime from pinned source inputs and admits the image
+by its computed digest. Historical publication and reader observations above do
+not establish execution of this replacement on either architecture.

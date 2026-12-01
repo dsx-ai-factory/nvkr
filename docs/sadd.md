@@ -345,10 +345,10 @@ Run's execution and evidence, excluded from the named delivery-output set. Their
 and consumer uses must be frozen in the Plan, with authenticated producer bytes and exact Run receipts.
 Failure of a required internal tool prevents Run completion; success cannot add a Release member.
 Build-time tools bind logical consumer Build identity, while observation-only helpers retain ADR-13's
-separate observation identity. The native hosted disk inspector retains its produced executable and
-evidence in the same owner as the disk, and Run completion requires its exact recorded use. Other
-consumers and cross-job use remain deferred; pinned static tools and the VM runtime must extend this
-mechanism rather than introduce another lifecycle.
+separate observation identity. Each native disk job builds its Packer runtime through rootless BuildKit,
+loads the computed image into the job daemon and retains the original image owner through all consumers.
+Standalone Debian scanning may use an in-Run runtime through its bounded package profile.
+Cross-job restoration of live tool capabilities remains unavailable.
 
 A proposed composite Definition (ADR-26) would enter this flow before the compiler: admission loads each
 digest-pinned member, rejects drift and structural conflicts, and derives one effective Definition that the same
@@ -403,16 +403,12 @@ projects the root QCOW2 without binary-bundle packaging. A process-local held-QC
 for exact delivery bytes and producer/Plan bindings; it grants no execution authority or qualified reproduction
 verdict. Production VM execution and held-result population use the separately admitted native ARC route;
 direct producer selection does not introduce independently built OS layers. ADR-13's
-package-only mode inventories the exact held final plain disk through the pinned
-offline appliance and signs Debian package names, versions, architectures and purls.
-Maintained Environments retain producer-only evidence until refreshed appliances
-preserve observed distro/vendor and their measured pins are recorded. Activation
-requires explicit producer-only FDE overrides. Producer/material integrity, every evidence slot and the remaining
-delivery/consumer gates still apply. Consumer minima order producer-only, packages,
-then strict; package inspection never claims file integrity or material correspondence.
-ADR-13's strict mode requires a full inventory reconciling traced
-materials with read-only inspection of each selected disk; this is deferred hardening. That composition claim does not
-establish NVKE-owned runtime correctness.
+guest-inventory mode runs pinned offline Syft after guest provisioning, downloads
+the report and removes scanner/report files before shutdown. It binds the inventory
+to the final plain or public-bootstrap FDE QCOW2. Consumer policy can require this
+mode or accept the build-provenance fallback. The former out-of-band modes and
+appliance are retired. Guest inventory does not establish independent final-filesystem
+inspection, material correspondence or NVKE-owned runtime correctness.
 It also does not establish disk reproduction. The exact QCOW2 digest names the delivered artifact; matching
 material identities and inspected contents establish a controlled, content-validated rebuild. Only an
 independent exact comparison of ADR-14's qualified canonical disk subject may establish `Reproduced`.
@@ -516,7 +512,7 @@ in reconciliation; a facade alone does not discharge that debt.
 |---|---|---|
 | Canonical identity and resolution | `canonical`, `ir`, `target`, `catalog`, `buildgraph` | Authenticate and normalize inputs into deterministic logical identities; catalog owns source/artifact pin maintenance and its lock transaction |
 | Execution requirements | `execution` | Own reusable per-step runner request shape; grant no runner capability |
-| Native toolchain maintenance | `toolchainmaintenance` | Admit reviewed per-image candidate exceptions and native measurements, publish only exact internal subjects, verify through the independent reader, and propose authored pin changes; generated bundles retain their existing owners |
+| In-Run runtime images | `buildgraph`, `pipeline`, `factory` | Bind internal runtime Builds to consumers, authenticate the produced OCI closure and admit its loaded config digest in the job daemon; no prepublished native-image pin |
 | Authored input admission | `definition` | Strictly decode and validate Definition/Environment, own their canonical identity and independent copies |
 | Public lifecycle | `lifecycle` | Freeze attempts from complete plans, persist outcomes, expose Run and Release views; delegate authority |
 | Compilation and execution | `factory` | Compile authored inputs into complete plans; render and execute the same operations with one producer instruction; observe typed payloads against exact planned producers |
@@ -603,8 +599,9 @@ execution retains exact QCOW2 bytes; local disk publication remains closed. ADR-
 public-bootstrap FDE diagnostic producer. ADR-18's native build-only workflow retains raw disk bytes and
 a static-unqualified Run without publication, signing or inspection. It makes no deployed confidentiality claim.
 The maintained NVKE Definition also selects public-bootstrap FDE outputs for both native architectures with
-`build-provenance-v1` publication. Exact encryption metadata and payload identity are bound through delivery
-and signed release metadata; strict FDE inspection and qualified reproduction remain closed. The recorded
+`guest-inventory-v1` publication, with `build-provenance-v1` available as an explicit fallback.
+Exact encryption metadata and payload identity are bound through delivery and signed release metadata;
+independent FDE filesystem inspection and qualified reproduction remain unavailable. The recorded
 AMD64 diagnostic bake does not establish FDE publication or ARM64 FDE operational acceptance.
 
 The [recorded NVKE candidate](https://github.com/dsx-ai-factory/nvkr/blob/a187d6b702cbc1a70452760c606c2c4de1ed6618/docs/evidence/2026-10-06-team-demo-pipeline.md) completed generated hosted delivery,
@@ -615,9 +612,9 @@ main-only execution, independent full-payload disk consumption, strict inventory
 organizational approval or complete M1–M4 acceptance.
 
 Full v1 release qualification/tag automation, qualified release authorization and air-gap execution
-remain unavailable. Full disk inventory and material-to-filesystem reconciliation are outside the M3 MVP. Subject-bound
-producer evidence, diagnostic installed-package inspection and full inspected evidence retain separate
-contracts. Passing tests or historical operational success cannot be transferred to another source,
+remain unavailable. Guest inventory describes packages in the running guest before shutdown and binds
+them to the final QCOW2 through the original producer. The strict and installed-package out-of-band
+inspection modes are retired. Passing tests or historical operational success cannot be transferred to another source,
 schema, policy or output.
 
 # Design Details {#design-details}
@@ -703,7 +700,7 @@ metadata check compares authored membership with the complete selected map in th
 Omission is `not-applicable`; any authored declaration must pass the strict check. It reads raw upstream
 metadata without applying patches, configuration or material substitutions, so it establishes neither effective
 customized composition nor observed image contents. Build/evidence checks retain those exact input bindings.
-Disk inventory requires the separate strict inspection and material-reconciliation contract in ADR-13;
+Disk guest inventory follows the separate producer handoff contract in ADR-13;
 runtime correctness remains with NVKE. Any deferred registration transport must consume accepted artifact
 references without adding a topology model.
 
@@ -1272,7 +1269,7 @@ package construction and artifact transport. Reads and subprocesses must be boun
 does not establish that a large-image workflow fits a hosted runner.
 
 For the live disk group, capacity planning must include materialized sources, toolchains, build scratch, produced
-image, package representation and, in strict mode, inspection temporaries that coexist. Keeping packaging with
+image, package representation and bounded guest-report transport that coexist. Keeping packaging with
 the producer preserves live ownership; it does not remove these storage requirements. Separate hosted jobs must
 also budget retained carriers, extracted inputs and publication or verification temporaries. Restoration
 hashes extraction and rechecks the same held carrier before publishing, avoiding a full tar snapshot.
@@ -1330,7 +1327,7 @@ temporary credential configuration is removed before source/producer execution.
 The retained KVM descriptor proves availability during the callback, not consumption by QEMU. Docker's
 fixed device projection additionally checks kernel boot identity and device numbers. Command/Make,
 secret-valued encrypted-disk, general hosted and qualified VM adapters remain closed. Public-bootstrap FDE
-admits raw retention and native build-provenance publication; encrypted inspection and strict publication remain
+admits raw retention and native build-provenance or guest-inventory publication; independent encrypted inspection and qualified publication remain
 unavailable. Arbitrary devices, nested
 virtualization, NUMA, accelerators and additional provider-specific lowering are deferred. In-process
 cleanup owns success, failure and cancellation; authenticated orphan recovery after hard process/host
@@ -1364,9 +1361,9 @@ pipeline-attested cross-Run reuse of complete named outputs: a Plan-derived key 
 toolchain profile, platform, evidence set, lane, origin and signer policy; untrusted discovery; owner-issued
 acceptance; and a `reused` Run origin that retains original provenance instead of claiming current execution.
 One frozen decision set serves every execution partition. It is not implemented. v1 production acceptance retains its AMD64 floor. Additional ARM64 candidate outputs remain mandatory
-when selected by the Definition. Maintained NVKE inputs retain producer-only disk evidence until the
-package-mode appliance refresh and measured pin update; strict inspection and
-material reconciliation are deferred hardening (ADR-13 §6). Organizational ratification remains separate.
+when selected by the Definition. Maintained NVKE inputs select guest inventory for both native architectures,
+including FDE. This producer report does not establish final-filesystem equality or material correspondence
+(ADR-13 §6). Hosted acceptance for the current implementation and organizational ratification remain separate.
 
 ### Quality-attribute scenarios
 

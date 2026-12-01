@@ -26,6 +26,7 @@ type MemberReleaseView = lifecycle.MemberReleaseView
 type DefinitionPinReport = lifecycle.DefinitionPinReport
 
 const (
+	DiskEvidenceGuestInventory  = lifecycle.DiskEvidenceGuestInventory
 	DiskEvidenceStrict          = lifecycle.DiskEvidenceStrict
 	DiskEvidencePackages        = lifecycle.DiskEvidencePackages
 	DiskEvidenceBuildProvenance = lifecycle.DiskEvidenceBuildProvenance

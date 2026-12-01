@@ -4,6 +4,16 @@
 apiVersion: nvkr.dev/definition/v5
 catalog:
   base: ../../catalogs/nvke
+internalTools:
+- catalog:
+    base: ../../catalogs/tools/packer-runtime
+  components:
+  - nvkr-packer-runtime
+  format: oci
+  name: nvke-node-fde-amd64-runtime
+  platform: linux/amd64
+  result: nvkr-packer-runtime
+  sbomTool: syft-amd64
 kind: Definition
 metadata:
   description: Build one native AMD64 FDE image with its required materials and the
@@ -12,9 +22,8 @@ metadata:
 outputs:
 - catalog:
     base: ../../catalogs/node-images
-    overlays:
-    - ../../catalogs/node-images/variants/native-toolchains.yaml
   components:
+  - guest-syft
   - nvke-agent
   - nvke-cni-calico
   - nvke-cni-ovn
@@ -30,3 +39,12 @@ outputs:
   format: disk-image
   name: nvke-node-fde-amd64
   platform: linux/amd64
+  runtimeTools:
+    nvke-agent: nvke-node-fde-amd64-runtime
+    nvke-cni-calico: nvke-node-fde-amd64-runtime
+    nvke-doca-ovs: nvke-node-fde-amd64-runtime
+    nvke-image-inputs: nvke-node-fde-amd64-runtime
+    nvke-kubeadm-distro: nvke-node-fde-amd64-runtime
+    nvke-node-fde-amd64: nvke-node-fde-amd64-runtime
+    nvke-patched-installer-iso-amd64: nvke-node-fde-amd64-runtime
+    nvke-spire-agent: nvke-node-fde-amd64-runtime

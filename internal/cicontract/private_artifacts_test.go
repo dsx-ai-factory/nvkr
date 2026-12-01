@@ -38,7 +38,6 @@ func TestAuthoredBinaryHandoffsUsePrivateStorage(t *testing.T) {
 	for _, test := range []struct {
 		workflow, job, step string
 	}{
-		{"nvkr-native-toolchains.yml", "measure", "Retain native measurements"},
 		{"nvke-os-validation.yaml", "validate-toolchain", "Upload toolchain evidence"},
 		{"nvke-os-validation.yaml", "fetch-nvke-source", "Upload one-day NVKE source handoff"},
 		{"nvke-os-validation.yaml", "validate-full", "Upload full validation evidence"},

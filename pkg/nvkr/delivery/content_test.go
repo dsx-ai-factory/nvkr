@@ -81,6 +81,7 @@ func TestDiskOutputBindingIsExactAndExcludedFromReleaseContentIdentity(t *testin
 		Name: "node-image", Kind: "disk-image", Digest: digest, BuildDigest: buildDigest,
 		Components: []string{"agent", "image"},
 		Disk: &DiskOutput{
+			EvidenceMode:  "guest-inventory-v1",
 			PayloadDigest: digest,
 			Producer:      "build-image", Component: "image", Format: "qcow2",
 			Encryption: "none", Size: 4096, PlanDigest: planDigest, Outcome: "succeeded",

@@ -1,0 +1,86 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package factory
+
+import (
+	"maps"
+	"slices"
+
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+)
+
+func admitRuntimeImageRuntime(plan *Plan) error {
+	for _, tool := range plan.InternalTools {
+		if tool.Format == definition.OutputOCI && plan.Environment.RuntimeBinary() != "docker" {
+			return e.New(e.CodeEngineCapability, "in-Run runtime images require the job's Docker daemon")
+		}
+	}
+	return nil
+}
+
+// Runtime tool selection is a Definition build input. Both compilation and
+// restored-Plan validation derive it before hashing the logical consumer Build.
+func outputRuntimeTools(output definition.DefinitionOutput, tools []InternalToolPlan) (map[string]ir.ProducedToolchain, error) {
+	result := make(map[string]ir.ProducedToolchain)
+	for _, component := range slices.Sorted(maps.Keys(output.RuntimeTools)) {
+		name := output.RuntimeTools[component]
+		found := false
+		for _, tool := range tools {
+			if tool.Name != name {
+				continue
+			}
+			if tool.Format != definition.OutputOCI || tool.Platform != output.Platform || output.Format != definition.OutputDiskImage {
+				return nil, e.New(e.CodeEngineCapability, "runtime tool %q has no exact native OCI producer", name)
+			}
+			result[component] = ir.ProducedToolchain{BuildDigest: tool.BuildDigest, Component: tool.Component}
+			found = true
+		}
+		if !found {
+			return nil, e.New(e.CodeEngineCapability, "runtime tool %q lacks its producer", name)
+		}
+	}
+	return result, nil
+}
+
+func (plan Plan) runtimeToolForNode(node Node) (InternalToolPlan, bool) {
+	if node.Kind == NodeSBOM && plan.debianPublicationTarget(node.BuildTarget) && plan.Definition.SBOMTool != "" {
+		profile := plan.Environment.PackageInspectionProfiles[node.Platform]
+		for _, tool := range plan.InternalTools {
+			if tool.Name == profile.RuntimeTool && tool.Format == definition.OutputOCI && tool.Platform == node.Platform {
+				return tool, true
+			}
+		}
+		return InternalToolPlan{}, false
+	}
+	if (node.Kind != NodeBuild && node.Kind != NodeFetch) || node.IRNode == "" {
+		return InternalToolPlan{}, false
+	}
+	_, instruction, err := plan.producerInstruction(node)
+	if err != nil || instruction.ToolchainProducer == nil {
+		return InternalToolPlan{}, false
+	}
+	for _, output := range plan.Definition.Outputs {
+		if output.Name != node.BuildTarget {
+			continue
+		}
+		name := output.RuntimeTools[instruction.Component]
+		if instruction.Kind == ir.KindFetch {
+			for _, candidate := range output.RuntimeTools {
+				for _, tool := range plan.InternalTools {
+					if tool.Name == candidate && tool.BuildDigest == instruction.ToolchainProducer.BuildDigest && tool.Component == instruction.ToolchainProducer.Component {
+						name = candidate
+					}
+				}
+			}
+		}
+		for _, tool := range plan.InternalTools {
+			if tool.Name == name && tool.Format == definition.OutputOCI && tool.BuildDigest == instruction.ToolchainProducer.BuildDigest && tool.Component == instruction.ToolchainProducer.Component && tool.Platform == instruction.ToolchainPlatform {
+				return tool, true
+			}
+		}
+	}
+	return InternalToolPlan{}, false
+}

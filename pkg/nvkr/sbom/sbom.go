@@ -16,8 +16,8 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/buildgraph"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/diskinspect"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/cyclonedx"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/target"
 )
@@ -56,9 +56,9 @@ type Dependency struct {
 	DependsOn []string `json:"dependsOn"`
 }
 
-type Component = diskinspect.Component
-type Hash = diskinspect.Hash
-type Property = diskinspect.Property
+type Component = cyclonedx.Component
+type Hash = cyclonedx.Hash
+type Property = cyclonedx.Property
 
 func fromBuild(res *buildgraph.Resolved, buildDigest string, artifactHashes map[string]string,
 ) *BOM {
@@ -422,10 +422,10 @@ func metadataBindings(properties []Property) (string, string, error) {
 }
 
 func validateSBOMComponent(field string, component Component) error {
-	return diskinspect.ValidateComponent(field, component)
+	return cyclonedx.ValidateComponent(field, component)
 }
 func validateProperties(field string, properties []Property) error {
-	return diskinspect.ValidateProperties(field, properties)
+	return cyclonedx.ValidateProperties(field, properties)
 }
 
 func validSerialNumber(value string) bool {

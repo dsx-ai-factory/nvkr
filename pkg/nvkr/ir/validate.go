@@ -256,7 +256,7 @@ func validateNeeds(n Node) error {
 func validateFetchNode(n Node) error {
 	if err := rejectUnexpectedNodeFields(n, allowFields(
 		"repo", "commit", "treeHash", "dest", "vendorCmd", "vendorImage",
-		"vendorSpecDigest", "network")); err != nil {
+		"vendorSpecDigest", "network", "toolchainProducer", "toolchainPlatform")); err != nil {
 		return err
 	}
 	if len(n.Needs) != 0 {
@@ -280,7 +280,7 @@ func validateFetchNode(n Node) error {
 		return e.New(e.CodeUnpinnedSource,
 			"fetch node %q vendor specification is not pinned by an exact sha256", n.ID)
 	}
-	wantVendorSpec, err := VendorSpecIdentity(n.VendorCmd, n.VendorImage)
+	wantVendorSpec, err := FetchVendorSpecIdentity(n)
 	if err != nil {
 		return err
 	}
@@ -292,7 +292,7 @@ func validateFetchNode(n Node) error {
 		if err := validateCommand(n.ID+" vendor", n.VendorCmd); err != nil {
 			return err
 		}
-		if n.VendorImage == "" {
+		if n.VendorImage == "" && n.ToolchainProducer == nil {
 			return e.New(e.CodeTagToolchain,
 				"fetch node %q has a vendor command without a pinned vendor image", n.ID)
 		}
@@ -301,7 +301,26 @@ func validateFetchNode(n Node) error {
 		return e.New(e.CodeTagToolchain,
 			"fetch node %q vendor image %q is not an exact OCI digest pin", n.ID, n.VendorImage)
 	}
+	if n.ToolchainProducer != nil && (n.VendorImage != "" || len(n.VendorCmd) == 0 || !canonical.IsDigest(n.ToolchainProducer.BuildDigest) || !canonicalNodeID.MatchString(n.ToolchainProducer.Component) || (n.ToolchainPlatform != "linux/amd64" && n.ToolchainPlatform != "linux/arm64")) {
+		return e.New(e.CodeEngineCapability, "produced vendor requires an exact native runtime Build without a prebuilt image")
+	}
+	if n.ToolchainProducer == nil && n.ToolchainPlatform != "" {
+		return e.New(e.CodeInvalidCatalog, "vendor platform requires a runtime producer")
+	}
 	return nil
+}
+
+// FetchVendorSpecIdentity binds either a pinned image or the selected in-Run
+// runtime Build. Observed config bytes belong to the Run, not this logical input.
+func FetchVendorSpecIdentity(node Node) (string, error) {
+	if node.ToolchainProducer == nil {
+		return VendorSpecIdentity(node.VendorCmd, node.VendorImage)
+	}
+	return canonical.Digest(canonical.KindVendorSpec, struct {
+		Command  []string           `json:"command"`
+		Producer *ProducedToolchain `json:"runtimeProducer"`
+		Platform string             `json:"platform"`
+	}{node.VendorCmd, node.ToolchainProducer, node.ToolchainPlatform})
 }
 
 // VendorSpecIdentity is the one transport-independent identity for the networked
@@ -332,7 +351,7 @@ func validateBuildNode(n Node) error {
 	if err := rejectUnexpectedNodeFields(n, allowFields(
 		"requirements", "executionBinding",
 		"component", "builderType", "flakeRef", "flakeOutput", "flakeLockDigest",
-		"toolchain", "toolchainPlatform", "platform", "network", "env", "patches", "command", "workdir",
+		"toolchain", "toolchainProducer", "toolchainPlatform", "platform", "network", "env", "patches", "command", "workdir",
 		"sourceDest", "sourceCommit", "sourceTreeHash", "vendorSpecDigest",
 		"sourceReadOnly", "writeDir", "materials", "outputType", "artifactPath", "version")); err != nil {
 		return err
@@ -351,9 +370,8 @@ func validateBuildNode(n Node) error {
 		return e.New(e.CodeInvalidCatalog,
 			"build node %q must depend on one pinned fetch", n.ID)
 	}
-	if !exactOCIIdentity(n.Toolchain) {
-		return e.New(e.CodeTagToolchain,
-			"build node %q toolchain %q is not an exact OCI digest pin", n.ID, n.Toolchain)
+	if err := validateBuildToolchain(n); err != nil {
+		return err
 	}
 	if err := target.ValidateExecutablePlatform(n.Platform); err != nil {
 		return err
@@ -367,7 +385,7 @@ func validateBuildNode(n Node) error {
 		if n.ToolchainPlatform != "linux/arm64" || n.BuilderType != BuilderOCIHermetic || (n.OutputType != "host-package" && n.OutputType != "tarball") || n.Requirements != nil || n.ExecutionBinding != nil {
 			return e.New(e.CodeEngineCapability, "Mac executable source builds require a plain Linux ARM64 OCI toolchain without execution requirements")
 		}
-	} else if n.ToolchainPlatform != "" {
+	} else if n.ToolchainPlatform != "" && (n.ToolchainProducer == nil || n.ToolchainPlatform != n.Platform) {
 		return e.New(e.CodeInvalidCatalog, "native Linux OCI builds must not override their toolchain platform")
 	}
 	wantNetwork := NetworkNone
@@ -456,7 +474,7 @@ func validateBuildNode(n Node) error {
 
 func validateVMImageNode(n Node) error {
 	if err := rejectUnexpectedNodeFields(n, allowFields(
-		"requirements", "executionBinding", "component", "builderType", "toolchain", "toolchainPlatform",
+		"requirements", "executionBinding", "component", "builderType", "toolchain", "toolchainProducer", "toolchainPlatform",
 		"platform", "network", "patches", "command", "workdir", "sourceDest",
 		"sourceCommit", "sourceTreeHash", "vendorSpecDigest", "disk", "packer",
 		"materials", "outputType", "artifactPath", "version")); err != nil {
@@ -476,9 +494,8 @@ func validateVMImageNode(n Node) error {
 		return e.New(e.CodeInvalidCatalog,
 			"VM build node %q requires one pinned source dependency", n.ID)
 	}
-	if !exactOCIIdentity(n.Toolchain) {
-		return e.New(e.CodeTagToolchain,
-			"VM build node %q toolchain %q is not an exact OCI digest pin", n.ID, n.Toolchain)
+	if err := validateBuildToolchain(n); err != nil {
+		return err
 	}
 	if _, ok := platformArch(n.Platform); !ok {
 		return e.New(e.CodeInvalidCatalog,
@@ -540,6 +557,15 @@ func validateVMImageNode(n Node) error {
 	if n.Packer.AcquisitionArchive != "" && n.Packer.AcquisitionArchive == n.ArtifactPath {
 		return e.New(e.CodeInvalidCatalog, "VM build node %q acquisition carrier is its disk payload", n.ID)
 	}
+	if n.Packer.GuestSBOMFile != "" {
+		found := false
+		for _, material := range n.Materials {
+			found = found || material.Binding == n.Packer.GuestScannerBinding
+		}
+		if !found || n.Packer.GuestSBOMFile == n.ArtifactPath || n.Packer.GuestSBOMFile == n.Packer.AcquisitionArchive {
+			return e.New(e.CodeInvalidCatalog, "guest inventory requires a distinct report and exact scanner material")
+		}
+	}
 	if err := validateMaterialBindings(n.ID, n.Materials); err != nil {
 		return err
 	}
@@ -590,6 +616,9 @@ func validateIRPackerConfig(nodeID string, config *PackerConfig) error {
 	if config.AcquisitionArchive != "" && (!safetext.Valid(config.AcquisitionArchive, 4096, false) ||
 		!safeRelativePath(config.AcquisitionArchive) || config.AcquisitionArchive == "." || strings.ContainsAny(config.AcquisitionArchive, "{}")) {
 		return e.New(e.CodeInvalidCatalog, "VM build node %q has an unsafe acquisition archive path", nodeID)
+	}
+	if (config.GuestSBOMFile == "") != (config.GuestScannerBinding == "") || config.GuestSBOMFile != "" && (!safetext.Valid(config.GuestSBOMFile, 4096, false) || !safeRelativePath(config.GuestSBOMFile) || config.GuestSBOMFile == "." || strings.ContainsAny(config.GuestSBOMFile, "{}") || !canonicalNodeID.MatchString(config.GuestScannerBinding)) {
+		return e.New(e.CodeInvalidCatalog, "VM build node %q has an invalid guest inventory carrier", nodeID)
 	}
 	if !safetext.Valid(config.BuildName, 256, false) || strings.ContainsAny(config.BuildName, ",*?[]\\") {
 		return e.New(e.CodeInvalidCatalog,

@@ -315,7 +315,7 @@ func TestBootMembershipRejectsChangedExpectationsAndMissingOriginals(t *testing.
 				}
 			}
 		}, e.CodeProvenanceMissing},
-		{"disk evidence minimum", func(f *bootMembershipFixture) { f.policy.MinimumDiskEvidence = DiskEvidenceStrict }, e.CodeGateUnmet},
+		{"disk evidence minimum", func(f *bootMembershipFixture) { f.policy.MinimumDiskEvidence = DiskEvidenceGuestInventory }, e.CodeGateUnmet},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := *base

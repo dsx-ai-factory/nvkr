@@ -15,98 +15,11 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 	"golang.org/x/sys/unix"
 )
-
-// PackageReconciledDisk consumes the original live execution and its concrete
-// same-output evidence receipt. The graph's raw lifecycle subject is retained;
-// output is its distinct compiler-issued OCI package artifact. The returned BOM
-// is the exact root inventory, not a waiver of other component evidence slots.
-// This operation constructs transport bytes; signing/publication remain owned
-// by the normal factory routes and configured Environment.
-func (owner *LocalRunResult) PackageReconciledDisk(ctx context.Context, plan *Plan, expected LifecycleOutputPlan,
-	runtime *sbom.DiskInspectionRuntime, receipt *DiskEvidenceReceipt, output Artifact,
-) (result delivery.Result, document *sbom.BOM, returnErr error) {
-	if ctx == nil {
-		return delivery.Result{}, nil, e.New(e.CodeUsage, "disk packaging requires context")
-	}
-	if err := ctx.Err(); err != nil {
-		return delivery.Result{}, nil, e.Wrap(e.CodeTimeout, err, "disk packaging canceled")
-	}
-	if owner == nil || plan == nil || runtime == nil || receipt == nil {
-		return delivery.Result{}, nil, e.New(e.CodeProvenanceMissing, "disk packaging requires original live execution and reconciled evidence")
-	}
-	if err := plan.Validate(); err != nil {
-		return delivery.Result{}, nil, err
-	}
-	platform, profile, err := reconciledDiskPackageBinding(plan, expected, output)
-	if err != nil {
-		return delivery.Result{}, nil, err
-	}
-	digest, size := receipt.Subject()
-	// The getter sizes resource admission only. ExportReconciledDisk authenticates
-	// this same subject, original owner, runtime and complete document before it
-	// can invoke the staging writer below; a description cannot replace it.
-	if !canonical.IsDigest(digest) || size <= 0 || size > 64<<30 {
-		return delivery.Result{}, nil, e.New(e.CodeVerifyFailed, "disk evidence lacks a bounded exact subject")
-	}
-	workspace := plan.workspace
-	if workspace == "" {
-		workspace = filepath.Join(".nvkr", "factory")
-	}
-	capture := &reconciledDiskCapture{ctx: ctx, parent: filepath.Dir(output.Path), workspace: workspace, size: size,
-		storageMiB:    profile.Resources.EphemeralStorageMiB,
-		metadataBytes: int64(len(expected.Components)+4) * sbom.MaxDocumentBytes}
-	defer func() {
-		if err := capture.close(); err != nil {
-			result, document = delivery.Result{}, nil
-			returnErr = joinFactoryCleanupError(returnErr, err, "closing private reconciled disk carrier")
-		}
-	}()
-	observation, document, err := owner.ExportReconciledDisk(ctx, plan, expected, runtime, receipt, capture)
-	if err != nil {
-		return delivery.Result{}, nil, err
-	}
-	if observation.Digest != digest || observation.Size != size || observation.Format != "qcow2" || observation.Encryption != "none" ||
-		capture.written != size || document == nil {
-		return delivery.Result{}, nil, e.New(e.CodeVerifyFailed, "reconciled export differs from exact unencrypted disk subject")
-	}
-	if err := document.Validate(); err != nil {
-		return delivery.Result{}, nil, err
-	}
-	componentDocuments, err := receipt.ComponentDocuments()
-	if err != nil {
-		return delivery.Result{}, nil, err
-	}
-	evidence, err := prepareReconciledEvidence(ctx, plan, expected, document, componentDocuments)
-	if err != nil {
-		return delivery.Result{}, nil, err
-	}
-	if receipt.profile.HelperTool != "" {
-		if len(receipt.internalToolUse) == 0 {
-			return delivery.Result{}, nil, e.New(e.CodeProvenanceMissing, "disk package lacks its original internal tool use")
-		}
-		evidence.files[internalToolUseFile] = append(append([]byte(nil), receipt.internalToolUse...), '\n')
-	}
-	if err := capture.finish(); err != nil {
-		return delivery.Result{}, nil, err
-	}
-	result, err = publishReconciledDiskPackage(ctx, workspace, output.Path, evidence, capture.close,
-		func(ctx context.Context, path string) (delivery.Result, error) {
-			return delivery.BuildDiskArtifact(ctx, path, delivery.DiskArtifactRequest{Path: capture.path,
-				Digest: digest, Size: size, Platform: platform, Format: "qcow2", Encryption: "none", ArtifactType: output.MediaType})
-		})
-	if err != nil {
-		return delivery.Result{}, nil, err
-	}
-	return result, document, nil
-}
 
 // Both roots are private until construction and carrier cleanup succeed. This
 // uses the existing descriptor-relative atomic no-replace transport primitive;
@@ -261,9 +174,9 @@ func rollbackDiskPackageRoot(parent *os.File, name string, expected os.FileInfo,
 	return parent.Sync()
 }
 
-func reconciledDiskPackageBinding(plan *Plan, expected LifecycleOutputPlan, output Artifact) (string, definition.DiskInspectionProfile, error) {
-	invalid := func() (string, definition.DiskInspectionProfile, error) {
-		return "", definition.DiskInspectionProfile{}, e.New(e.CodePipelineDrift, "disk wrapper is not the exact planned output package")
+func reconciledDiskPackageBinding(plan *Plan, expected LifecycleOutputPlan, output Artifact) (string, error) {
+	invalid := func() (string, error) {
+		return "", e.New(e.CodePipelineDrift, "disk wrapper is not the exact planned output package")
 	}
 	if expected.Kind != "disk-image" || output.ID != "package/"+expected.Name || output.Kind != "disk-image" ||
 		output.Name != expected.Name || output.BuildTarget != "" || output.Path == "" || output.MediaType == "" {
@@ -291,20 +204,16 @@ func reconciledDiskPackageBinding(plan *Plan, expected LifecycleOutputPlan, outp
 		return invalid()
 	}
 	if _, err := plannedDiskPublicationEncryption(plan, expected); err != nil {
-		return "", definition.DiskInspectionProfile{}, err
+		return "", err
 	}
 	for _, build := range plan.Builds {
 		if build.Name != expected.Name || build.BuildDigest != expected.BuildDigest {
 			continue
 		}
-		if diskBuildProvenance(plan, expected.Name) {
-			return build.Platform, definition.DiskInspectionProfile{}, nil
+		if diskProducerEvidence(plan, expected.Name) {
+			return build.Platform, nil
 		}
-		_, profile, err := diskPublicationInspectionProfile(build, plan.Environment)
-		if err != nil {
-			return "", definition.DiskInspectionProfile{}, err
-		}
-		return build.Platform, profile, nil
+
 	}
 	return invalid()
 }

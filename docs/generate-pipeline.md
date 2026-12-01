@@ -43,9 +43,10 @@ intended work; it does not establish that the step succeeded.
 
 ## Generate and check the bundle
 
-Before generation, [declare consumer image access](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/toolchain-maintenance.md#declare-consumer-access)
-for every selected producer, vendor, utility, inspector and startup image. Ordinary hosted Environments
-require explicit public roots too. Private ordinary-hosted and startup routes are refused.
+Before generation, declare `toolchainAccess.publicRoots` for selected producer, vendor,
+utility and startup images. A private image route also requires its explicit private root
+and scoped reader; private ordinary-hosted and startup routes are refused. Packer
+runtime images are built and admitted inside each disk job and need no private registry reader.
 
 For one Definition whose generated workflow is too large, the Environment can permit a fallback with
 `githubExecutionPartitions: true`. Generation renders the flat workflow first. Only when that workflow

@@ -5,6 +5,7 @@ package factory
 
 import (
 	"reflect"
+	"runtime"
 	"slices"
 
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
@@ -62,7 +63,11 @@ func requiredInternalTools(definition authored.Definition, builds []BuildPlan) (
 		if selected == nil || selected.Platform != tool.Platform || !slices.Equal(selected.Components, tool.Components) {
 			return nil, e.New(e.CodePipelineDrift, "internal tool %q lacks its exact selected producer closure", tool.Name)
 		}
-		if err := pipeline.ValidateProducedExecutableProducer(selected.Graph, selected.BuildDigest, tool.Result); err != nil {
+		validate := pipeline.ValidateProducedExecutableProducer
+		if tool.Format == authored.OutputOCI {
+			validate = pipeline.ValidateProducedImageProducer
+		}
+		if err := validate(selected.Graph, selected.BuildDigest, tool.Result); err != nil {
 			return nil, err
 		}
 		requirements = append(requirements, InternalToolPlan{Name: tool.Name, Platform: tool.Platform, Format: tool.Format,
@@ -104,41 +109,22 @@ func (plan *Plan) internalToolInput(node Node, artifact Artifact) bool {
 }
 
 func bindInternalToolUses(plan Plan, nodes map[string]Node, artifacts map[string]Artifact) error {
-	tools := make(map[string]InternalToolPlan, len(plan.InternalTools))
-	for _, tool := range plan.InternalTools {
-		tools[tool.Name] = tool
-	}
 	used := map[string]bool{}
 	for _, id := range sortedKeys(nodes) {
 		node := nodes[id]
-		if node.Kind != NodeSBOM {
-			continue
-		}
-		inspection := plan.hasCompiledDiskTarget(node.BuildTarget, artifacts) && !diskBuildProvenance(&plan, node.BuildTarget) ||
-			plan.debianPublicationTarget(node.BuildTarget) && plan.Definition.SBOMTool != ""
-		if !inspection {
-			continue
-		}
-		profile := plan.Environment.DiskInspectionProfiles[node.Platform]
-		if profile.HelperTool == "" {
-			continue
-		}
-		if profile.BootstrapProgramDigest != pipeline.InspectionBootstrapProgramDigest() {
-			return e.New(e.CodeEngineCapability, "inspection bootstrap program is not supported by this generator")
-		}
-		tool, ok := tools[profile.HelperTool]
-		if !ok || tool.Format != authored.OutputExecutable || tool.Platform != node.Platform {
-			return e.New(e.CodeEngineCapability, "inspection node %q lacks its exact native executable helper selection", id)
-		}
-		for _, input := range tool.inputs() {
-			if _, ok := artifacts[input]; !ok {
-				return e.New(e.CodePipelineDrift, "internal helper %q lacks producer or evidence input %q", tool.Name, input)
+		if tool, ok := plan.runtimeToolForNode(node); ok {
+			for _, input := range tool.inputs() {
+				if _, exists := artifacts[input]; !exists {
+					return e.New(e.CodePipelineDrift, "runtime tool %q lacks producer evidence input %q", tool.Name, input)
+				}
 			}
+			node.Inputs = uniqueSorted(append(node.Inputs, tool.inputs()...))
+			node.InternalTools = []string{tool.Name}
+			nodes[id] = node
+			used[tool.Name] = true
+			continue
 		}
-		node.Inputs = uniqueSorted(append(node.Inputs, tool.inputs()...))
-		node.InternalTools = []string{tool.Name}
-		nodes[id] = node
-		used[tool.Name] = true
+
 	}
 	for _, tool := range plan.InternalTools {
 		if !used[tool.Name] {
@@ -153,12 +139,32 @@ func bindInternalToolUses(plan Plan, nodes map[string]Node, artifacts map[string
 // remain closed; ordinary fetch and scanner acquisition may precede that group.
 func admitInternalToolExecution(plan *Plan) error {
 	for _, tool := range plan.InternalTools {
-		output, err := internalToolDiskOutput(plan, tool)
+		_, err := internalToolDiskOutput(plan, tool)
 		if err != nil {
 			return err
 		}
-		if tool.Format != authored.OutputExecutable || !githubDiskInspectionRequired(plan, output) {
-			return e.New(e.CodeEngineCapability, "internal tool execution requires an original native inspection owner")
+		if tool.Format == authored.OutputOCI {
+			continue // Group admission above binds every native runtime consumer.
+		}
+		return e.New(e.CodeEngineCapability, "internal tool execution requires an in-Run OCI runtime")
+
+	}
+	return nil
+}
+
+// Local runtime production uses the same original owner as hosted groups and
+// requires the native Linux host. Darwin diagnostics replace these selections
+// through the explicit local toolchain preparation before execution.
+func admitLocalInternalTools(plan *Plan) error {
+	if err := admitRuntimeImageRuntime(plan); err != nil {
+		return err
+	}
+	for _, tool := range plan.InternalTools {
+		if runtime.GOOS != "linux" || tool.Platform != "linux/"+runtime.GOARCH || tool.Format != authored.OutputOCI {
+			return e.New(e.CodeEngineCapability, "local in-Run runtimes require native Linux OCI production")
+		}
+		if _, err := internalToolOutput(plan, tool); err != nil {
+			return err
 		}
 	}
 	return nil

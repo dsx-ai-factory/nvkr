@@ -29,7 +29,7 @@ func imageIndexTestPlan(t *testing.T) *Plan {
 	}
 	plan.Definition.Outputs = outputs
 	plan.Environment.GitHubARC, plan.Environment.DiskEvidence = "", ""
-	plan.Environment.ExecutionClasses, plan.Environment.DiskInspectionProfiles = nil, nil
+	plan.Environment.ExecutionClasses = nil
 	plan.Environment.SourceAccess = nil // This offline subset does not select the OS-only fetch routes.
 	return compileImageIndexFixture(t, plan, plan.Environment)
 }

@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-os-ubuntu24",
-  "requiresCatalogDigest": "sha256:4a02391f4c14d5c07f75bee2c1d5465c0561d357dc2fccb7e9f15630ce08a031",
+  "requiresCatalogDigest": "sha256:a210653149c0a77572c1a9e526035245e910c6b1913a588959de24053aba8e98",
   "components": {
     "nvke-agent": {
       "component": {
@@ -47,6 +47,7 @@
     },
     "nvke-doca-ovs": {
       "component": {
+        "toolchainFromRun": true,
         "platforms": [
           "linux/amd64",
           "linux/arm64"
@@ -56,10 +57,6 @@
         "tag": "v0.23.0",
         "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
         "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
-        "toolchainImages": {
-          "amd64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-          "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
-        },
         "outputType": "tarball",
         "buildCommand": [
           "bash",
@@ -78,6 +75,7 @@
     },
     "nvke-node-fde-amd64": {
       "component": {
+        "toolchainFromRun": true,
         "platforms": [
           "linux/amd64"
         ],
@@ -110,12 +108,13 @@
             "name": "patches/packer-toolchain-version.patch",
             "sha256": "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227",
             "content": "--- a/os-image/packer/versions.pkr.hcl\n+++ b/os-image/packer/versions.pkr.hcl\n@@ -4,8 +4,8 @@\n packer {\n-  required_version = \"= 1.15.4\"\n+  required_version = \"= 1.16.2\"\n\n   required_plugins {\n     qemu = {\n       source  = \"github.com/hashicorp/qemu\"\n-      version = \"= 1.1.6\"\n+      version = \"= 1.1.8\"\n     }\n"
+          },
+          {
+            "name": "patches/guest-syft.patch",
+            "sha256": "sha256:0b1fb3ed428af738355568d7f53ac3f0b699537db3bfafab5b09b88e0e90c1de",
+            "content": "--- a/os-image/packer/nvke-node-fde.pkr.hcl\n+++ b/os-image/packer/nvke-node-fde.pkr.hcl\n@@ -60,7 +60,7 @@\n   # do not let those expected attempts exhaust Packer's handshake counter.\n   ssh_handshake_attempts = 10000\n \n-  shutdown_command = \"sudo shutdown -P now\"\n+  shutdown_command = \"sudo find /home/ubuntu/.ssh -maxdepth 1 -name authorized_keys -delete \u0026\u0026 sudo shutdown -P now\"\n   vm_name          = \"nvke-node.qcow2\"\n   output_directory = \"${var.output_directory}/fde\"\n   headless         = true\n@@ -161,6 +161,31 @@\n     script           = \"${local.project_root}/scripts/provision.sh\"\n   }\n \n+  # Inventory follows every package mutation on both plain and LUKS2 roots.\n+  provisioner \"file\" {\n+    source      = local.guest_scanner\n+    destination = \"/var/tmp/nvkr-syft\"\n+  }\n+\n+  provisioner \"shell\" {\n+    inline = [\n+      \"printf '%s  %s\\\\n' '${local.guest_scanner_sha256}' /var/tmp/nvkr-syft | sha256sum -c\",\n+      \"chmod 0755 /var/tmp/nvkr-syft\",\n+      \"sudo unshare --net env SYFT_CHECK_FOR_APP_UPDATE=false SYFT_GOLANG_SEARCH_REMOTE_LICENSES=false SYFT_JAVA_USE_NETWORK=false /var/tmp/nvkr-syft scan dir:/ --exclude '/proc/**' --exclude '/sys/**' --exclude '/dev/**' --exclude '/run/**' --exclude '/var/tmp/nvkr-syft' --exclude '/var/tmp/nvkr-guest.cdx.json' --output cyclonedx-json@1.5=/var/tmp/nvkr-guest.cdx.json\",\n+      \"sudo chmod 0644 /var/tmp/nvkr-guest.cdx.json\",\n+    ]\n+  }\n+\n+  provisioner \"file\" {\n+    direction   = \"download\"\n+    source      = \"/var/tmp/nvkr-guest.cdx.json\"\n+    destination = \"${var.output_directory}/fde/guest.cdx.json\"\n+  }\n+\n+  provisioner \"shell\" {\n+    inline = [\"sudo unlink /var/tmp/nvkr-syft \u0026\u0026 sudo unlink /var/tmp/nvkr-guest.cdx.json\"]\n+  }\n+\n   post-processor \"shell-local\" {\n     # Keep one source-owned final conversion for Make and direct callers.\n     inline = [\"${local.project_root}/scripts/compress-qcow2.sh ${var.output_directory}/fde/nvke-node.qcow2\"]\n--- a/os-image/packer/nvke-node-non-fde.pkr.hcl\n+++ b/os-image/packer/nvke-node-non-fde.pkr.hcl\n@@ -60,7 +60,7 @@\n   # do not let those expected attempts exhaust Packer's handshake counter.\n   ssh_handshake_attempts = 10000\n \n-  shutdown_command = \"sudo shutdown -P now\"\n+  shutdown_command = \"sudo find /home/ubuntu/.ssh -maxdepth 1 -name authorized_keys -delete \u0026\u0026 sudo shutdown -P now\"\n   vm_name          = \"nvke-node.qcow2\"\n   output_directory = \"${var.output_directory}/non-fde\"\n   headless         = true\n@@ -159,6 +159,31 @@\n     script           = \"${local.project_root}/scripts/provision.sh\"\n   }\n \n+  # Inventory follows every package mutation on both plain and LUKS2 roots.\n+  provisioner \"file\" {\n+    source      = local.guest_scanner\n+    destination = \"/var/tmp/nvkr-syft\"\n+  }\n+\n+  provisioner \"shell\" {\n+    inline = [\n+      \"printf '%s  %s\\\\n' '${local.guest_scanner_sha256}' /var/tmp/nvkr-syft | sha256sum -c\",\n+      \"chmod 0755 /var/tmp/nvkr-syft\",\n+      \"sudo unshare --net env SYFT_CHECK_FOR_APP_UPDATE=false SYFT_GOLANG_SEARCH_REMOTE_LICENSES=false SYFT_JAVA_USE_NETWORK=false /var/tmp/nvkr-syft scan dir:/ --exclude '/proc/**' --exclude '/sys/**' --exclude '/dev/**' --exclude '/run/**' --exclude '/var/tmp/nvkr-syft' --exclude '/var/tmp/nvkr-guest.cdx.json' --output cyclonedx-json@1.5=/var/tmp/nvkr-guest.cdx.json\",\n+      \"sudo chmod 0644 /var/tmp/nvkr-guest.cdx.json\",\n+    ]\n+  }\n+\n+  provisioner \"file\" {\n+    direction   = \"download\"\n+    source      = \"/var/tmp/nvkr-guest.cdx.json\"\n+    destination = \"${var.output_directory}/non-fde/guest.cdx.json\"\n+  }\n+\n+  provisioner \"shell\" {\n+    inline = [\"sudo unlink /var/tmp/nvkr-syft \u0026\u0026 sudo unlink /var/tmp/nvkr-guest.cdx.json\"]\n+  }\n+\n   post-processor \"shell-local\" {\n     # Keep one source-owned final conversion for Make and direct callers.\n     inline = [\"${local.project_root}/scripts/compress-qcow2.sh ${var.output_directory}/non-fde/nvke-node.qcow2\"]\n--- a/os-image/packer/locals.pkr.hcl\n+++ b/os-image/packer/locals.pkr.hcl\n@@ -14,11 +14,17 @@\n   image_input_records = [for material in local.material_description.materials : material\n     if material.binding == \"image-inputs\" \u0026\u0026 material.path == \"materials/image-inputs\"\n   ]\n+  guest_scanner_records = [for material in local.material_description.materials : material\n+    if material.binding == \"guest-syft\" \u0026\u0026 material.path == \"materials/guest-syft\"\n+  ]\n+  guest_scanner_record = local.guest_scanner_records[0]\n+  guest_scanner        = \"${local.material_root}/${local.guest_scanner_record.path}\"\n+  guest_scanner_sha256 = trimprefix(local.guest_scanner_record.digest, \"sha256:\")\n   installer_record   = local.installer_records[0]\n   image_input_record = local.image_input_records[0]\n   material_bound_architectures = {\n     for candidate in [\"amd64\", \"arm64\"] : candidate =\u003e candidate\n-    if local.installer_record.architecture == candidate \u0026\u0026 local.image_input_record.architecture == candidate\n+    if local.installer_record.architecture == candidate \u0026\u0026 local.image_input_record.architecture == candidate \u0026\u0026 local.guest_scanner_record.architecture == candidate\n   }\n   # Indexing the material-bound set makes Packer validation fail closed when the\n   # requested architecture does not match both authenticated material records.\n--- a/os-image/packer/scripts/provision.sh\n+++ b/os-image/packer/scripts/provision.sh\n@@ -177,7 +177,8 @@\n   sudo truncate -s 0 /etc/machine-id\n fi\n sudo rm -f /var/lib/dbus/machine-id\n-sudo rm -f /home/ubuntu/.ssh/authorized_keys\n+# The NVKR guest inventory provisioner still needs this connection.\n+# The Packer shutdown command removes the build key after report collection.\n \n sudo install -d -m 0755 /etc/cloud/cloud.cfg.d /etc/netplan\n sudo install -m 0644 \"${SRC}/99-disable-network-config.cfg\" /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg\n"
           }
         ],
-        "toolchainImages": {
-          "amd64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-          "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
-        },
         "outputType": "disk-image",
         "disk": {
           "format": "qcow2",
@@ -131,6 +130,7 @@
           "materialManifest": {
             "schemaVersion": "nvke.nvidia.com/os-image-materials/v1",
             "kinds": {
+              "guest-syft": "executable",
               "image-inputs": "archive",
               "installer-iso": "disk-image"
             }
@@ -140,6 +140,8 @@
           "sshPublicKeyVariable": "ssh_public_key_file",
           "buildLogDirectoryVariable": "build_log_directory",
           "acquisitionArchive": "fde/apt-acquisitions.tar",
+          "guestSBOMFile": "fde/guest.cdx.json",
+          "guestScannerBinding": "guest-syft",
           "variables": {
             "capture_apt_acquisitions": "true",
             "efi_firmware_code": "/usr/share/OVMF/OVMF_CODE_4M.fd",
@@ -150,6 +152,7 @@
           }
         },
         "materials": {
+          "guest-syft": "guest-syft",
           "image-inputs": "nvke-image-inputs",
           "installer-iso": "nvke-patched-installer-iso-amd64"
         },
@@ -164,6 +167,7 @@
     },
     "nvke-node-fde-arm64": {
       "component": {
+        "toolchainFromRun": true,
         "platforms": [
           "linux/arm64"
         ],
@@ -196,12 +200,13 @@
             "name": "patches/packer-toolchain-version.patch",
             "sha256": "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227",
             "content": "--- a/os-image/packer/versions.pkr.hcl\n+++ b/os-image/packer/versions.pkr.hcl\n@@ -4,8 +4,8 @@\n packer {\n-  required_version = \"= 1.15.4\"\n+  required_version = \"= 1.16.2\"\n\n   required_plugins {\n     qemu = {\n       source  = \"github.com/hashicorp/qemu\"\n-      version = \"= 1.1.6\"\n+      version = \"= 1.1.8\"\n     }\n"
+          },
+          {
+            "name": "patches/guest-syft.patch",
+            "sha256": "sha256:0b1fb3ed428af738355568d7f53ac3f0b699537db3bfafab5b09b88e0e90c1de",
+            "content": "--- a/os-image/packer/nvke-node-fde.pkr.hcl\n+++ b/os-image/packer/nvke-node-fde.pkr.hcl\n@@ -60,7 +60,7 @@\n   # do not let those expected attempts exhaust Packer's handshake counter.\n   ssh_handshake_attempts = 10000\n \n-  shutdown_command = \"sudo shutdown -P now\"\n+  shutdown_command = \"sudo find /home/ubuntu/.ssh -maxdepth 1 -name authorized_keys -delete \u0026\u0026 sudo shutdown -P now\"\n   vm_name          = \"nvke-node.qcow2\"\n   output_directory = \"${var.output_directory}/fde\"\n   headless         = true\n@@ -161,6 +161,31 @@\n     script           = \"${local.project_root}/scripts/provision.sh\"\n   }\n \n+  # Inventory follows every package mutation on both plain and LUKS2 roots.\n+  provisioner \"file\" {\n+    source      = local.guest_scanner\n+    destination = \"/var/tmp/nvkr-syft\"\n+  }\n+\n+  provisioner \"shell\" {\n+    inline = [\n+      \"printf '%s  %s\\\\n' '${local.guest_scanner_sha256}' /var/tmp/nvkr-syft | sha256sum -c\",\n+      \"chmod 0755 /var/tmp/nvkr-syft\",\n+      \"sudo unshare --net env SYFT_CHECK_FOR_APP_UPDATE=false SYFT_GOLANG_SEARCH_REMOTE_LICENSES=false SYFT_JAVA_USE_NETWORK=false /var/tmp/nvkr-syft scan dir:/ --exclude '/proc/**' --exclude '/sys/**' --exclude '/dev/**' --exclude '/run/**' --exclude '/var/tmp/nvkr-syft' --exclude '/var/tmp/nvkr-guest.cdx.json' --output cyclonedx-json@1.5=/var/tmp/nvkr-guest.cdx.json\",\n+      \"sudo chmod 0644 /var/tmp/nvkr-guest.cdx.json\",\n+    ]\n+  }\n+\n+  provisioner \"file\" {\n+    direction   = \"download\"\n+    source      = \"/var/tmp/nvkr-guest.cdx.json\"\n+    destination = \"${var.output_directory}/fde/guest.cdx.json\"\n+  }\n+\n+  provisioner \"shell\" {\n+    inline = [\"sudo unlink /var/tmp/nvkr-syft \u0026\u0026 sudo unlink /var/tmp/nvkr-guest.cdx.json\"]\n+  }\n+\n   post-processor \"shell-local\" {\n     # Keep one source-owned final conversion for Make and direct callers.\n     inline = [\"${local.project_root}/scripts/compress-qcow2.sh ${var.output_directory}/fde/nvke-node.qcow2\"]\n--- a/os-image/packer/nvke-node-non-fde.pkr.hcl\n+++ b/os-image/packer/nvke-node-non-fde.pkr.hcl\n@@ -60,7 +60,7 @@\n   # do not let those expected attempts exhaust Packer's handshake counter.\n   ssh_handshake_attempts = 10000\n \n-  shutdown_command = \"sudo shutdown -P now\"\n+  shutdown_command = \"sudo find /home/ubuntu/.ssh -maxdepth 1 -name authorized_keys -delete \u0026\u0026 sudo shutdown -P now\"\n   vm_name          = \"nvke-node.qcow2\"\n   output_directory = \"${var.output_directory}/non-fde\"\n   headless         = true\n@@ -159,6 +159,31 @@\n     script           = \"${local.project_root}/scripts/provision.sh\"\n   }\n \n+  # Inventory follows every package mutation on both plain and LUKS2 roots.\n+  provisioner \"file\" {\n+    source      = local.guest_scanner\n+    destination = \"/var/tmp/nvkr-syft\"\n+  }\n+\n+  provisioner \"shell\" {\n+    inline = [\n+      \"printf '%s  %s\\\\n' '${local.guest_scanner_sha256}' /var/tmp/nvkr-syft | sha256sum -c\",\n+      \"chmod 0755 /var/tmp/nvkr-syft\",\n+      \"sudo unshare --net env SYFT_CHECK_FOR_APP_UPDATE=false SYFT_GOLANG_SEARCH_REMOTE_LICENSES=false SYFT_JAVA_USE_NETWORK=false /var/tmp/nvkr-syft scan dir:/ --exclude '/proc/**' --exclude '/sys/**' --exclude '/dev/**' --exclude '/run/**' --exclude '/var/tmp/nvkr-syft' --exclude '/var/tmp/nvkr-guest.cdx.json' --output cyclonedx-json@1.5=/var/tmp/nvkr-guest.cdx.json\",\n+      \"sudo chmod 0644 /var/tmp/nvkr-guest.cdx.json\",\n+    ]\n+  }\n+\n+  provisioner \"file\" {\n+    direction   = \"download\"\n+    source      = \"/var/tmp/nvkr-guest.cdx.json\"\n+    destination = \"${var.output_directory}/non-fde/guest.cdx.json\"\n+  }\n+\n+  provisioner \"shell\" {\n+    inline = [\"sudo unlink /var/tmp/nvkr-syft \u0026\u0026 sudo unlink /var/tmp/nvkr-guest.cdx.json\"]\n+  }\n+\n   post-processor \"shell-local\" {\n     # Keep one source-owned final conversion for Make and direct callers.\n     inline = [\"${local.project_root}/scripts/compress-qcow2.sh ${var.output_directory}/non-fde/nvke-node.qcow2\"]\n--- a/os-image/packer/locals.pkr.hcl\n+++ b/os-image/packer/locals.pkr.hcl\n@@ -14,11 +14,17 @@\n   image_input_records = [for material in local.material_description.materials : material\n     if material.binding == \"image-inputs\" \u0026\u0026 material.path == \"materials/image-inputs\"\n   ]\n+  guest_scanner_records = [for material in local.material_description.materials : material\n+    if material.binding == \"guest-syft\" \u0026\u0026 material.path == \"materials/guest-syft\"\n+  ]\n+  guest_scanner_record = local.guest_scanner_records[0]\n+  guest_scanner        = \"${local.material_root}/${local.guest_scanner_record.path}\"\n+  guest_scanner_sha256 = trimprefix(local.guest_scanner_record.digest, \"sha256:\")\n   installer_record   = local.installer_records[0]\n   image_input_record = local.image_input_records[0]\n   material_bound_architectures = {\n     for candidate in [\"amd64\", \"arm64\"] : candidate =\u003e candidate\n-    if local.installer_record.architecture == candidate \u0026\u0026 local.image_input_record.architecture == candidate\n+    if local.installer_record.architecture == candidate \u0026\u0026 local.image_input_record.architecture == candidate \u0026\u0026 local.guest_scanner_record.architecture == candidate\n   }\n   # Indexing the material-bound set makes Packer validation fail closed when the\n   # requested architecture does not match both authenticated material records.\n--- a/os-image/packer/scripts/provision.sh\n+++ b/os-image/packer/scripts/provision.sh\n@@ -177,7 +177,8 @@\n   sudo truncate -s 0 /etc/machine-id\n fi\n sudo rm -f /var/lib/dbus/machine-id\n-sudo rm -f /home/ubuntu/.ssh/authorized_keys\n+# The NVKR guest inventory provisioner still needs this connection.\n+# The Packer shutdown command removes the build key after report collection.\n \n sudo install -d -m 0755 /etc/cloud/cloud.cfg.d /etc/netplan\n sudo install -m 0644 \"${SRC}/99-disable-network-config.cfg\" /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg\n"
           }
         ],
-        "toolchainImages": {
-          "amd64": "sha256:42c68ca155d26fcc101dc8e863855f287bd9314b0c0417d5520959c616211edd",
-          "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
-        },
         "outputType": "disk-image",
         "disk": {
           "format": "qcow2",
@@ -217,6 +222,7 @@
           "materialManifest": {
             "schemaVersion": "nvke.nvidia.com/os-image-materials/v1",
             "kinds": {
+              "guest-syft": "executable",
               "image-inputs": "archive",
               "installer-iso": "disk-image"
             }
@@ -226,6 +232,8 @@
           "sshPublicKeyVariable": "ssh_public_key_file",
           "buildLogDirectoryVariable": "build_log_directory",
           "acquisitionArchive": "fde/apt-acquisitions.tar",
+          "guestSBOMFile": "fde/guest.cdx.json",
+          "guestScannerBinding": "guest-syft",
           "variables": {
             "capture_apt_acquisitions": "true",
             "efi_firmware_code": "/usr/share/AAVMF/AAVMF_CODE.no-secboot.fd",
@@ -237,6 +245,7 @@
           }
         },
         "materials": {
+          "guest-syft": "guest-syft",
           "image-inputs": "nvke-image-inputs",
           "installer-iso": "nvke-patched-installer-iso"
         },
@@ -251,6 +260,7 @@
     },
     "nvke-node-image": {
       "component": {
+        "toolchainFromRun": true,
         "platforms": [
           "linux/arm64"
         ],
@@ -283,12 +293,13 @@
             "name": "patches/packer-toolchain-version.patch",
             "sha256": "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227",
             "content": "--- a/os-image/packer/versions.pkr.hcl\n+++ b/os-image/packer/versions.pkr.hcl\n@@ -4,8 +4,8 @@\n packer {\n-  required_version = \"= 1.15.4\"\n+  required_version = \"= 1.16.2\"\n\n   required_plugins {\n     qemu = {\n       source  = \"github.com/hashicorp/qemu\"\n-      version = \"= 1.1.6\"\n+      version = \"= 1.1.8\"\n     }\n"
+          },
+          {
+            "name": "patches/guest-syft.patch",
+            "sha256": "sha256:0b1fb3ed428af738355568d7f53ac3f0b699537db3bfafab5b09b88e0e90c1de",
+            "content": "--- a/os-image/packer/nvke-node-fde.pkr.hcl\n+++ b/os-image/packer/nvke-node-fde.pkr.hcl\n@@ -60,7 +60,7 @@\n   # do not let those expected attempts exhaust Packer's handshake counter.\n   ssh_handshake_attempts = 10000\n \n-  shutdown_command = \"sudo shutdown -P now\"\n+  shutdown_command = \"sudo find /home/ubuntu/.ssh -maxdepth 1 -name authorized_keys -delete \u0026\u0026 sudo shutdown -P now\"\n   vm_name          = \"nvke-node.qcow2\"\n   output_directory = \"${var.output_directory}/fde\"\n   headless         = true\n@@ -161,6 +161,31 @@\n     script           = \"${local.project_root}/scripts/provision.sh\"\n   }\n \n+  # Inventory follows every package mutation on both plain and LUKS2 roots.\n+  provisioner \"file\" {\n+    source      = local.guest_scanner\n+    destination = \"/var/tmp/nvkr-syft\"\n+  }\n+\n+  provisioner \"shell\" {\n+    inline = [\n+      \"printf '%s  %s\\\\n' '${local.guest_scanner_sha256}' /var/tmp/nvkr-syft | sha256sum -c\",\n+      \"chmod 0755 /var/tmp/nvkr-syft\",\n+      \"sudo unshare --net env SYFT_CHECK_FOR_APP_UPDATE=false SYFT_GOLANG_SEARCH_REMOTE_LICENSES=false SYFT_JAVA_USE_NETWORK=false /var/tmp/nvkr-syft scan dir:/ --exclude '/proc/**' --exclude '/sys/**' --exclude '/dev/**' --exclude '/run/**' --exclude '/var/tmp/nvkr-syft' --exclude '/var/tmp/nvkr-guest.cdx.json' --output cyclonedx-json@1.5=/var/tmp/nvkr-guest.cdx.json\",\n+      \"sudo chmod 0644 /var/tmp/nvkr-guest.cdx.json\",\n+    ]\n+  }\n+\n+  provisioner \"file\" {\n+    direction   = \"download\"\n+    source      = \"/var/tmp/nvkr-guest.cdx.json\"\n+    destination = \"${var.output_directory}/fde/guest.cdx.json\"\n+  }\n+\n+  provisioner \"shell\" {\n+    inline = [\"sudo unlink /var/tmp/nvkr-syft \u0026\u0026 sudo unlink /var/tmp/nvkr-guest.cdx.json\"]\n+  }\n+\n   post-processor \"shell-local\" {\n     # Keep one source-owned final conversion for Make and direct callers.\n     inline = [\"${local.project_root}/scripts/compress-qcow2.sh ${var.output_directory}/fde/nvke-node.qcow2\"]\n--- a/os-image/packer/nvke-node-non-fde.pkr.hcl\n+++ b/os-image/packer/nvke-node-non-fde.pkr.hcl\n@@ -60,7 +60,7 @@\n   # do not let those expected attempts exhaust Packer's handshake counter.\n   ssh_handshake_attempts = 10000\n \n-  shutdown_command = \"sudo shutdown -P now\"\n+  shutdown_command = \"sudo find /home/ubuntu/.ssh -maxdepth 1 -name authorized_keys -delete \u0026\u0026 sudo shutdown -P now\"\n   vm_name          = \"nvke-node.qcow2\"\n   output_directory = \"${var.output_directory}/non-fde\"\n   headless         = true\n@@ -159,6 +159,31 @@\n     script           = \"${local.project_root}/scripts/provision.sh\"\n   }\n \n+  # Inventory follows every package mutation on both plain and LUKS2 roots.\n+  provisioner \"file\" {\n+    source      = local.guest_scanner\n+    destination = \"/var/tmp/nvkr-syft\"\n+  }\n+\n+  provisioner \"shell\" {\n+    inline = [\n+      \"printf '%s  %s\\\\n' '${local.guest_scanner_sha256}' /var/tmp/nvkr-syft | sha256sum -c\",\n+      \"chmod 0755 /var/tmp/nvkr-syft\",\n+      \"sudo unshare --net env SYFT_CHECK_FOR_APP_UPDATE=false SYFT_GOLANG_SEARCH_REMOTE_LICENSES=false SYFT_JAVA_USE_NETWORK=false /var/tmp/nvkr-syft scan dir:/ --exclude '/proc/**' --exclude '/sys/**' --exclude '/dev/**' --exclude '/run/**' --exclude '/var/tmp/nvkr-syft' --exclude '/var/tmp/nvkr-guest.cdx.json' --output cyclonedx-json@1.5=/var/tmp/nvkr-guest.cdx.json\",\n+      \"sudo chmod 0644 /var/tmp/nvkr-guest.cdx.json\",\n+    ]\n+  }\n+\n+  provisioner \"file\" {\n+    direction   = \"download\"\n+    source      = \"/var/tmp/nvkr-guest.cdx.json\"\n+    destination = \"${var.output_directory}/non-fde/guest.cdx.json\"\n+  }\n+\n+  provisioner \"shell\" {\n+    inline = [\"sudo unlink /var/tmp/nvkr-syft \u0026\u0026 sudo unlink /var/tmp/nvkr-guest.cdx.json\"]\n+  }\n+\n   post-processor \"shell-local\" {\n     # Keep one source-owned final conversion for Make and direct callers.\n     inline = [\"${local.project_root}/scripts/compress-qcow2.sh ${var.output_directory}/non-fde/nvke-node.qcow2\"]\n--- a/os-image/packer/locals.pkr.hcl\n+++ b/os-image/packer/locals.pkr.hcl\n@@ -14,11 +14,17 @@\n   image_input_records = [for material in local.material_description.materials : material\n     if material.binding == \"image-inputs\" \u0026\u0026 material.path == \"materials/image-inputs\"\n   ]\n+  guest_scanner_records = [for material in local.material_description.materials : material\n+    if material.binding == \"guest-syft\" \u0026\u0026 material.path == \"materials/guest-syft\"\n+  ]\n+  guest_scanner_record = local.guest_scanner_records[0]\n+  guest_scanner        = \"${local.material_root}/${local.guest_scanner_record.path}\"\n+  guest_scanner_sha256 = trimprefix(local.guest_scanner_record.digest, \"sha256:\")\n   installer_record   = local.installer_records[0]\n   image_input_record = local.image_input_records[0]\n   material_bound_architectures = {\n     for candidate in [\"amd64\", \"arm64\"] : candidate =\u003e candidate\n-    if local.installer_record.architecture == candidate \u0026\u0026 local.image_input_record.architecture == candidate\n+    if local.installer_record.architecture == candidate \u0026\u0026 local.image_input_record.architecture == candidate \u0026\u0026 local.guest_scanner_record.architecture == candidate\n   }\n   # Indexing the material-bound set makes Packer validation fail closed when the\n   # requested architecture does not match both authenticated material records.\n--- a/os-image/packer/scripts/provision.sh\n+++ b/os-image/packer/scripts/provision.sh\n@@ -177,7 +177,8 @@\n   sudo truncate -s 0 /etc/machine-id\n fi\n sudo rm -f /var/lib/dbus/machine-id\n-sudo rm -f /home/ubuntu/.ssh/authorized_keys\n+# The NVKR guest inventory provisioner still needs this connection.\n+# The Packer shutdown command removes the build key after report collection.\n \n sudo install -d -m 0755 /etc/cloud/cloud.cfg.d /etc/netplan\n sudo install -m 0644 \"${SRC}/99-disable-network-config.cfg\" /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg\n"
           }
         ],
-        "toolchainImages": {
-          "amd64": "sha256:42c68ca155d26fcc101dc8e863855f287bd9314b0c0417d5520959c616211edd",
-          "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
-        },
         "outputType": "disk-image",
         "disk": {
           "format": "qcow2",
@@ -304,6 +315,7 @@
           "materialManifest": {
             "schemaVersion": "nvke.nvidia.com/os-image-materials/v1",
             "kinds": {
+              "guest-syft": "executable",
               "image-inputs": "archive",
               "installer-iso": "disk-image"
             }
@@ -313,6 +325,8 @@
           "sshPublicKeyVariable": "ssh_public_key_file",
           "buildLogDirectoryVariable": "build_log_directory",
           "acquisitionArchive": "non-fde/apt-acquisitions.tar",
+          "guestSBOMFile": "non-fde/guest.cdx.json",
+          "guestScannerBinding": "guest-syft",
           "variables": {
             "capture_apt_acquisitions": "true",
             "efi_firmware_code": "/usr/share/AAVMF/AAVMF_CODE.no-secboot.fd",
@@ -323,6 +337,7 @@
           }
         },
         "materials": {
+          "guest-syft": "guest-syft",
           "image-inputs": "nvke-image-inputs",
           "installer-iso": "nvke-patched-installer-iso"
         },
@@ -337,6 +352,7 @@
     },
     "nvke-node-image-amd64": {
       "component": {
+        "toolchainFromRun": true,
         "platforms": [
           "linux/amd64"
         ],
@@ -369,12 +385,13 @@
             "name": "patches/packer-toolchain-version.patch",
             "sha256": "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227",
             "content": "--- a/os-image/packer/versions.pkr.hcl\n+++ b/os-image/packer/versions.pkr.hcl\n@@ -4,8 +4,8 @@\n packer {\n-  required_version = \"= 1.15.4\"\n+  required_version = \"= 1.16.2\"\n\n   required_plugins {\n     qemu = {\n       source  = \"github.com/hashicorp/qemu\"\n-      version = \"= 1.1.6\"\n+      version = \"= 1.1.8\"\n     }\n"
+          },
+          {
+            "name": "patches/guest-syft.patch",
+            "sha256": "sha256:0b1fb3ed428af738355568d7f53ac3f0b699537db3bfafab5b09b88e0e90c1de",
+            "content": "--- a/os-image/packer/nvke-node-fde.pkr.hcl\n+++ b/os-image/packer/nvke-node-fde.pkr.hcl\n@@ -60,7 +60,7 @@\n   # do not let those expected attempts exhaust Packer's handshake counter.\n   ssh_handshake_attempts = 10000\n \n-  shutdown_command = \"sudo shutdown -P now\"\n+  shutdown_command = \"sudo find /home/ubuntu/.ssh -maxdepth 1 -name authorized_keys -delete \u0026\u0026 sudo shutdown -P now\"\n   vm_name          = \"nvke-node.qcow2\"\n   output_directory = \"${var.output_directory}/fde\"\n   headless         = true\n@@ -161,6 +161,31 @@\n     script           = \"${local.project_root}/scripts/provision.sh\"\n   }\n \n+  # Inventory follows every package mutation on both plain and LUKS2 roots.\n+  provisioner \"file\" {\n+    source      = local.guest_scanner\n+    destination = \"/var/tmp/nvkr-syft\"\n+  }\n+\n+  provisioner \"shell\" {\n+    inline = [\n+      \"printf '%s  %s\\\\n' '${local.guest_scanner_sha256}' /var/tmp/nvkr-syft | sha256sum -c\",\n+      \"chmod 0755 /var/tmp/nvkr-syft\",\n+      \"sudo unshare --net env SYFT_CHECK_FOR_APP_UPDATE=false SYFT_GOLANG_SEARCH_REMOTE_LICENSES=false SYFT_JAVA_USE_NETWORK=false /var/tmp/nvkr-syft scan dir:/ --exclude '/proc/**' --exclude '/sys/**' --exclude '/dev/**' --exclude '/run/**' --exclude '/var/tmp/nvkr-syft' --exclude '/var/tmp/nvkr-guest.cdx.json' --output cyclonedx-json@1.5=/var/tmp/nvkr-guest.cdx.json\",\n+      \"sudo chmod 0644 /var/tmp/nvkr-guest.cdx.json\",\n+    ]\n+  }\n+\n+  provisioner \"file\" {\n+    direction   = \"download\"\n+    source      = \"/var/tmp/nvkr-guest.cdx.json\"\n+    destination = \"${var.output_directory}/fde/guest.cdx.json\"\n+  }\n+\n+  provisioner \"shell\" {\n+    inline = [\"sudo unlink /var/tmp/nvkr-syft \u0026\u0026 sudo unlink /var/tmp/nvkr-guest.cdx.json\"]\n+  }\n+\n   post-processor \"shell-local\" {\n     # Keep one source-owned final conversion for Make and direct callers.\n     inline = [\"${local.project_root}/scripts/compress-qcow2.sh ${var.output_directory}/fde/nvke-node.qcow2\"]\n--- a/os-image/packer/nvke-node-non-fde.pkr.hcl\n+++ b/os-image/packer/nvke-node-non-fde.pkr.hcl\n@@ -60,7 +60,7 @@\n   # do not let those expected attempts exhaust Packer's handshake counter.\n   ssh_handshake_attempts = 10000\n \n-  shutdown_command = \"sudo shutdown -P now\"\n+  shutdown_command = \"sudo find /home/ubuntu/.ssh -maxdepth 1 -name authorized_keys -delete \u0026\u0026 sudo shutdown -P now\"\n   vm_name          = \"nvke-node.qcow2\"\n   output_directory = \"${var.output_directory}/non-fde\"\n   headless         = true\n@@ -159,6 +159,31 @@\n     script           = \"${local.project_root}/scripts/provision.sh\"\n   }\n \n+  # Inventory follows every package mutation on both plain and LUKS2 roots.\n+  provisioner \"file\" {\n+    source      = local.guest_scanner\n+    destination = \"/var/tmp/nvkr-syft\"\n+  }\n+\n+  provisioner \"shell\" {\n+    inline = [\n+      \"printf '%s  %s\\\\n' '${local.guest_scanner_sha256}' /var/tmp/nvkr-syft | sha256sum -c\",\n+      \"chmod 0755 /var/tmp/nvkr-syft\",\n+      \"sudo unshare --net env SYFT_CHECK_FOR_APP_UPDATE=false SYFT_GOLANG_SEARCH_REMOTE_LICENSES=false SYFT_JAVA_USE_NETWORK=false /var/tmp/nvkr-syft scan dir:/ --exclude '/proc/**' --exclude '/sys/**' --exclude '/dev/**' --exclude '/run/**' --exclude '/var/tmp/nvkr-syft' --exclude '/var/tmp/nvkr-guest.cdx.json' --output cyclonedx-json@1.5=/var/tmp/nvkr-guest.cdx.json\",\n+      \"sudo chmod 0644 /var/tmp/nvkr-guest.cdx.json\",\n+    ]\n+  }\n+\n+  provisioner \"file\" {\n+    direction   = \"download\"\n+    source      = \"/var/tmp/nvkr-guest.cdx.json\"\n+    destination = \"${var.output_directory}/non-fde/guest.cdx.json\"\n+  }\n+\n+  provisioner \"shell\" {\n+    inline = [\"sudo unlink /var/tmp/nvkr-syft \u0026\u0026 sudo unlink /var/tmp/nvkr-guest.cdx.json\"]\n+  }\n+\n   post-processor \"shell-local\" {\n     # Keep one source-owned final conversion for Make and direct callers.\n     inline = [\"${local.project_root}/scripts/compress-qcow2.sh ${var.output_directory}/non-fde/nvke-node.qcow2\"]\n--- a/os-image/packer/locals.pkr.hcl\n+++ b/os-image/packer/locals.pkr.hcl\n@@ -14,11 +14,17 @@\n   image_input_records = [for material in local.material_description.materials : material\n     if material.binding == \"image-inputs\" \u0026\u0026 material.path == \"materials/image-inputs\"\n   ]\n+  guest_scanner_records = [for material in local.material_description.materials : material\n+    if material.binding == \"guest-syft\" \u0026\u0026 material.path == \"materials/guest-syft\"\n+  ]\n+  guest_scanner_record = local.guest_scanner_records[0]\n+  guest_scanner        = \"${local.material_root}/${local.guest_scanner_record.path}\"\n+  guest_scanner_sha256 = trimprefix(local.guest_scanner_record.digest, \"sha256:\")\n   installer_record   = local.installer_records[0]\n   image_input_record = local.image_input_records[0]\n   material_bound_architectures = {\n     for candidate in [\"amd64\", \"arm64\"] : candidate =\u003e candidate\n-    if local.installer_record.architecture == candidate \u0026\u0026 local.image_input_record.architecture == candidate\n+    if local.installer_record.architecture == candidate \u0026\u0026 local.image_input_record.architecture == candidate \u0026\u0026 local.guest_scanner_record.architecture == candidate\n   }\n   # Indexing the material-bound set makes Packer validation fail closed when the\n   # requested architecture does not match both authenticated material records.\n--- a/os-image/packer/scripts/provision.sh\n+++ b/os-image/packer/scripts/provision.sh\n@@ -177,7 +177,8 @@\n   sudo truncate -s 0 /etc/machine-id\n fi\n sudo rm -f /var/lib/dbus/machine-id\n-sudo rm -f /home/ubuntu/.ssh/authorized_keys\n+# The NVKR guest inventory provisioner still needs this connection.\n+# The Packer shutdown command removes the build key after report collection.\n \n sudo install -d -m 0755 /etc/cloud/cloud.cfg.d /etc/netplan\n sudo install -m 0644 \"${SRC}/99-disable-network-config.cfg\" /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg\n"
           }
         ],
-        "toolchainImages": {
-          "amd64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-          "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
-        },
         "outputType": "disk-image",
         "disk": {
           "format": "qcow2",
@@ -390,6 +407,7 @@
           "materialManifest": {
             "schemaVersion": "nvke.nvidia.com/os-image-materials/v1",
             "kinds": {
+              "guest-syft": "executable",
               "image-inputs": "archive",
               "installer-iso": "disk-image"
             }
@@ -399,6 +417,8 @@
           "sshPublicKeyVariable": "ssh_public_key_file",
           "buildLogDirectoryVariable": "build_log_directory",
           "acquisitionArchive": "non-fde/apt-acquisitions.tar",
+          "guestSBOMFile": "non-fde/guest.cdx.json",
+          "guestScannerBinding": "guest-syft",
           "variables": {
             "capture_apt_acquisitions": "true",
             "efi_firmware_code": "/usr/share/OVMF/OVMF_CODE_4M.fd",
@@ -408,6 +428,7 @@
           }
         },
         "materials": {
+          "guest-syft": "guest-syft",
           "image-inputs": "nvke-image-inputs",
           "installer-iso": "nvke-patched-installer-iso-amd64"
         },

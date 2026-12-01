@@ -91,12 +91,12 @@ type LocalRunResult struct {
 	diskPermit             chan struct{}
 	diskClosed             bool
 	diskClosing            bool
-	diskInspectionCancel   context.CancelFunc
 	diskPublicationPending map[string]bool
 	diskPublicationWait    sync.WaitGroup
 	diskCompletions        []diskProducerCompletion
 	materialConsumptions   map[string]producerConsumption
 	internalExecutables    map[string]*pipeline.ProducedExecutable
+	internalImages         map[string]*pipeline.ProducedImage
 	internalToolEvidence   map[string]map[string]string
 }
 
@@ -686,7 +686,7 @@ func admitLocalPlanBase(ctx context.Context, plan *Plan) error {
 	if err := plan.Validate(); err != nil {
 		return err
 	}
-	if err := admitInternalToolExecution(plan); err != nil {
+	if err := admitLocalInternalTools(plan); err != nil {
 		return err
 	}
 	if len(plan.Environment.GitHubRuntimeSources) != 0 {

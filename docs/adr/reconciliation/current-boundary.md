@@ -80,17 +80,19 @@ no linked repository, but the successful pulls demonstrate access for this workf
 entrypoint checks failed because Packer's temporary directory was read-only; it establishes pull access,
 not successful native tool validation, a complete disk bake or inspection.
 
-Strict disk inspection and reconciliation are deferred hardening outside the approved M3 MVP. Controlled receipt/export/transport
-contracts and retained-disk diagnostics exist, but a successful real native NVKE live-Run full-content join
-has not been demonstrated. Qualified release authorization, full v1 qualification/tag/revocation automation,
+Strict out-of-band disk inspection, its retained-disk diagnostics and reconciliation
+runtime are retired. Guest inventory is collected by pinned offline Syft before shutdown
+and bound to the final QCOW2; it is not independent final-filesystem inspection.
+Qualified release authorization, full v1 qualification/tag/revocation automation,
 qualified provider adapters, secret-valued encrypted VM execution and air-gap operation remain unavailable.
 
 The maintained NVKE candidate selects 69 named outputs, retaining the previous 37 and adding CAPNICo,
 explicitly named reference-profile fixtures, the provisioned infrastructure provider, NVKE telemetry pipelines and native bootstrap/telemetry
-images. Both native architectures retain plain and public-bootstrap FDE disks. Native ARC publication admits those disks only with explicit
-`build-provenance-v1`: actual producer encryption, wrapper annotations, signed disk metadata and expected
-output membership must agree. Strict inspection/publication, qualified reproduction and private-passphrase
-FDE remain closed. The consumer's strict evidence policy still rejects producer-only disks. This integration
+images. Both native architectures retain plain and public-bootstrap FDE disks. Native ARC publication admits
+`guest-inventory-v1` and the `build-provenance-v1` fallback: actual producer encryption,
+wrapper annotations, signed disk metadata and expected output membership must agree.
+Qualified reproduction and private-passphrase FDE remain closed. Consumers can require
+guest inventory and reject fallback evidence. The new runtime and guest-inventory integration
 has no recorded combined-pipeline, FDE publication or ARM64 FDE execution result; the earlier AMD64 diagnostic
 Run below establishes only its exact bake and raw transport.
 

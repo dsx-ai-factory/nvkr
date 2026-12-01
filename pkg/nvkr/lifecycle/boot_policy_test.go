@@ -23,7 +23,8 @@ func TestSelectedBootPolicySeparatesScopeBeforeWork(t *testing.T) {
 		code e.Code
 	}{
 		{name: "selected"},
-		{name: "strict disk evidence", edit: func(p *VerificationPolicy) { p.MinimumDiskEvidence = DiskEvidenceStrict }},
+		{name: "guest disk evidence", edit: func(p *VerificationPolicy) { p.MinimumDiskEvidence = DiskEvidenceGuestInventory }},
+		{name: "retired strict disk evidence", edit: func(p *VerificationPolicy) { p.MinimumDiskEvidence = DiskEvidenceStrict }, code: e.CodeTrustPolicyMissing},
 		{name: "authenticity", edit: func(p *VerificationPolicy) { p.Scope = ScopeAuthenticity }, code: e.CodeEngineCapability},
 		{name: "whole publication", edit: func(p *VerificationPolicy) { p.Scope = ScopeArtifactPublication }, code: e.CodeEngineCapability},
 		{name: "release", edit: func(p *VerificationPolicy) { p.Scope = ScopeRelease }, code: e.CodeEngineCapability},

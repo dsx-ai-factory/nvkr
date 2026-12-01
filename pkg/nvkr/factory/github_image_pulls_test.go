@@ -109,11 +109,11 @@ func TestPrivateToolchainPublicationBoundary(t *testing.T) {
 			name, repository string
 			want             bool
 		}{
-			{"declared root", "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer", true},
+			{"declared root", "ghcr.io/example/runtime-tools/packer", true},
 			{"foreign owner", "ghcr.io/other/nvkr/m2-candidate/toolchains/packer", false},
 			{"owner lookalike", "ghcr.io/dsx-ai-factory-mirror/nvkr/m2-candidate/toolchains/packer", false},
 			{"repository lookalike", "ghcr.io/dsx-ai-factory/nvkr-mirror/m2-candidate/toolchains/packer", false},
-			{"root lookalike", "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains-mirror/packer", false},
+			{"root lookalike", "ghcr.io/example/runtime-tools-mirror/packer", false},
 			{"undeclared sibling", "ghcr.io/dsx-ai-factory/nvkr/candidate/other/packer", false},
 		} {
 			t.Run(publication+"/"+test.name, func(t *testing.T) {
@@ -128,7 +128,7 @@ func TestPrivateToolchainPublicationBoundary(t *testing.T) {
 		}
 	}
 	plan.Environment.ToolchainAccess.Reader = nil
-	if !githubPrivateToolchain(plan, "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer@sha256:"+strings.Repeat("a", 64)) || githubImageEnvironment(plan)[githubImageToken] != "" {
+	if !githubPrivateToolchain(plan, "ghcr.io/example/runtime-tools/packer@sha256:"+strings.Repeat("a", 64)) || githubImageEnvironment(plan)[githubImageToken] != "" {
 		t.Fatal("missing reader changed image classification or synthesized a credential")
 	}
 }
@@ -402,7 +402,7 @@ func TestPrivateImageActiveInterruption(t *testing.T) {
 
 func TestGitHubStageExecutionRejectsPrivateImageOrdering(t *testing.T) {
 	plan := arcTestPlan(t, "linux/amd64")
-	plan.Environment.DiskInspectionProfiles = nil
+
 	plan.Environment.DiskEvidence = "build-provenance-v1"
 	stage := githubStage{ID: "disk-stage", DiskOutput: "image", Nodes: []Node{{Container: plan.Environment.ToolchainAccess.PrivateRoots[0] + "/packer@sha256:" + strings.Repeat("a", 64)}}}
 	stage.diskExecutionBudget = time.Minute

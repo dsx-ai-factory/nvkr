@@ -108,6 +108,19 @@ func (localVMPackerResolver) Admit(
 		}
 		sourceRoots[request.Subject] = sourceRoot
 		selection := pipeline.VMImagePackerSelection{Subject: request.Subject, Node: instruction}
+		if instruction.ToolchainProducer != nil {
+			tool, ok := plan.runtimeToolForNode(selected)
+			if !ok {
+				return nil, e.New(e.CodePipelineDrift, "Packer omits its runtime tool selection")
+			}
+			selection.RuntimeImage, err = config.Owner.borrowInternalImage(ctx, plan, tool.Name)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := selection.RuntimeImage.Load(ctx, config.Runtime); err != nil {
+				return nil, err
+			}
+		}
 		_, hasNative := plan.Environment.Runtime.NativeToolchains[instruction.Toolchain]
 		if err := validateLocalPackerHost(instruction, hasNative); err != nil {
 			return nil, err

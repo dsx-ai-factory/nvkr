@@ -141,7 +141,7 @@ func TestMaintainedNVKENativeCaptureGraph(t *testing.T) {
 			if err != nil || root != want.root {
 				t.Fatalf("selected disk root = %q, want %q: %v", root, want.root, err)
 			}
-			graph, err := CompileForHostPlatforms(selected, map[string]execution.HostPlatform{root: execution.HostPlatform(output.Platform)})
+			graph, err := CompileWithRuntimeTools(selected, map[string]execution.HostPlatform{root: execution.HostPlatform(output.Platform)}, fixtureRuntimeTools(selected))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -181,9 +181,10 @@ func TestMaintainedNVKENativeCaptureGraph(t *testing.T) {
 				if node.Packer == nil || node.Packer.AcquisitionArchive != want.variant+"/apt-acquisitions.tar" {
 					t.Fatal("capture carrier did not reach compiled graph")
 				}
-				// The capture producer carries exactly the Packer version-pin patch and no other source change.
-				if len(node.Patches) != 1 || node.Patches[0].SHA256 != "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227" {
-					t.Fatal("capture producer must carry the Packer version-pin patch and otherwise preserve stock source; the acquisition owner accepts its original schema")
+				if len(node.Patches) != 2 || node.Patches[0].SHA256 != "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227" ||
+					node.Patches[1].SHA256 != "sha256:0b1fb3ed428af738355568d7f53ac3f0b699537db3bfafab5b09b88e0e90c1de" ||
+					node.Packer.GuestSBOMFile != want.variant+"/guest.cdx.json" || node.Packer.GuestScannerBinding != "guest-syft" {
+					t.Fatal("capture producer lost its version and guest-inventory patches or report binding")
 				}
 				if node.ArtifactPath != want.variant+"/nvke-node.qcow2" || node.Disk == nil || node.Disk.Encryption != want.encryption ||
 					node.Packer.BuildName != "nvke-node-"+want.variant+".qemu.nvke-"+want.variant {
@@ -202,10 +203,10 @@ func TestMaintainedNVKENativeCaptureGraph(t *testing.T) {
 					t.Fatal("source material projection is absent")
 				}
 				kinds := node.Packer.MaterialManifest.Kinds
-				if len(kinds) != 2 || kinds["image-inputs"] != "archive" || kinds["installer-iso"] != "disk-image" {
+				if len(kinds) != 3 || kinds["guest-syft"] != "executable" || kinds["image-inputs"] != "archive" || kinds["installer-iso"] != "disk-image" {
 					t.Fatalf("source material kinds changed: %+v", kinds)
 				}
-				if len(node.Materials) != 2 {
+				if len(node.Materials) != 3 {
 					t.Fatalf("disk material bindings changed: %+v", node.Materials)
 				}
 				for _, binding := range node.Materials {

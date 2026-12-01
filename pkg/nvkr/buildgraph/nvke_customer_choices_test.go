@@ -23,11 +23,7 @@ func TestMaintainedNVKECustomerMaterialReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	native, err := catalog.LoadOverlayContext(t.Context(), root+"/../../catalogs/node-images/variants/native-toolchains.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	stack, err := catalog.ApplyStack(base, native)
+	stack, err := catalog.ApplyStack(base)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +145,7 @@ func compileCustomerDisk(t *testing.T, cat *catalog.Catalog, selection Selection
 	if err != nil {
 		t.Fatal(err)
 	}
-	graph, err := CompileForHostPlatforms(resolved, map[string]execution.HostPlatform{root: execution.HostPlatform(selection.Platform)})
+	graph, err := CompileWithRuntimeTools(resolved, map[string]execution.HostPlatform{root: execution.HostPlatform(selection.Platform)}, fixtureRuntimeTools(resolved))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,4 +153,16 @@ func compileCustomerDisk(t *testing.T, cat *catalog.Catalog, selection Selection
 		t.Fatal(err)
 	}
 	return graph
+}
+
+// These compiler descriptions exercise runtime dependency identity; they do not
+// authorize execution or replace the factory's selected runtime producer.
+func fixtureRuntimeTools(resolved *Resolved) map[string]ir.ProducedToolchain {
+	tools := map[string]ir.ProducedToolchain{}
+	for _, component := range resolved.Components {
+		if component.ToolchainFromRun {
+			tools[component.Name] = ir.ProducedToolchain{BuildDigest: "sha256:" + strings.Repeat("a", 64), Component: "runtime"}
+		}
+	}
+	return tools
 }

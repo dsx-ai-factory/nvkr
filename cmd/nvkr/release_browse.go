@@ -113,12 +113,11 @@ func releaseArtifactsDisplay(title, note string, artifacts []lifecycle.Artifact)
 	return display
 }
 
-// Delivery defines an omitted disk evidence mode as the inspected contract.
-// This label describes that declaration; it neither changes signed metadata nor
-// establishes that this presentation performed inspection or verification.
+// An omitted declaration grants no evidence claim. This presentation neither
+// changes signed metadata nor performs inspection or verification.
 func declaredDiskEvidenceMode(mode string) string {
 	if mode == "" {
-		return "inspected"
+		return "unspecified"
 	}
 	return mode
 }

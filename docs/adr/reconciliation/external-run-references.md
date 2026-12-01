@@ -58,4 +58,4 @@ publication or installation. Native amd64 execution remains unrecorded.
 Current contract tests separately assert rejection of `syft-debian-archive-metadata/v1` by dependency SBOM
 attachment and serialized BOM validation. These tests do not retroactively strengthen the dated observation
 above. The [opt-in regression](../../../pkg/nvkr/sbom/debian_dependencies_integration_test.go) must be rerun when
-changing either the factory catalog Syft pin or the Syft pin in `toolchains/nvkr-disk-inspect`.
+changing the selected catalog Syft pin or the package-scanner runtime.

@@ -3,6 +3,16 @@
 
 apiVersion: nvkr.dev/catalog/v3
 components:
+  guest-syft:
+    outputType: host-package
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    prebuilt:
+      evidence:
+        none: true
+      releaseExecutable: true
+    source: guest-syft
   nvke-agent:
     artifactPath: agent/bin/nvke-agent.deb
     buildCommand:
@@ -109,7 +119,7 @@ components:
     buildCommand:
     - bash
     - -ec
-    - {file: scripts/build-nvke-cni-ovn.sh.tmpl}
+    - file: scripts/build-nvke-cni-ovn.sh.tmpl
     builderType: oci-hermetic
     fromSource: true
     materials:
@@ -245,9 +255,6 @@ components:
     source: nvke-kubeadm-distro-source
     writeDir: nvkr-output
   nvke-node-fde-amd64:
-    patches:
-      - name: patches/packer-toolchain-version.patch
-        sha256: sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227
     artifactPath: fde/nvke-node.qcow2
     buildNetwork: default
     buildRequirements:
@@ -267,6 +274,7 @@ components:
       format: qcow2
     fromSource: true
     materials:
+      guest-syft: guest-syft
       image-inputs: nvke-image-inputs
       installer-iso: nvke-patched-installer-iso-amd64
     outputType: disk-image
@@ -276,8 +284,11 @@ components:
       architectureVariable: architecture
       buildLogDirectoryVariable: build_log_directory
       buildName: nvke-node-fde.qemu.nvke-fde
+      guestSBOMFile: fde/guest.cdx.json
+      guestScannerBinding: guest-syft
       materialManifest:
         kinds:
+          guest-syft: executable
           image-inputs: archive
           installer-iso: disk-image
         schemaVersion: nvke.nvidia.com/os-image-materials/v1
@@ -294,13 +305,15 @@ components:
         luks_passphrase: changeit
         ssh_timeout: 180m
         ubuntu_series: "26.04"
+    patches:
+    - name: patches/packer-toolchain-version.patch
+      sha256: sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227
+    - name: patches/guest-syft.patch
+      sha256: sha256:0b1fb3ed428af738355568d7f53ac3f0b699537db3bfafab5b09b88e0e90c1de
     platforms:
     - linux/amd64
     source: nvke-os
   nvke-node-fde-arm64:
-    patches:
-      - name: patches/packer-toolchain-version.patch
-        sha256: sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227
     artifactPath: fde/nvke-node.qcow2
     buildNetwork: default
     buildRequirements:
@@ -320,6 +333,7 @@ components:
       format: qcow2
     fromSource: true
     materials:
+      guest-syft: guest-syft
       image-inputs: nvke-image-inputs
       installer-iso: nvke-patched-installer-iso
     outputType: disk-image
@@ -329,8 +343,11 @@ components:
       architectureVariable: architecture
       buildLogDirectoryVariable: build_log_directory
       buildName: nvke-node-fde.qemu.nvke-fde
+      guestSBOMFile: fde/guest.cdx.json
+      guestScannerBinding: guest-syft
       materialManifest:
         kinds:
+          guest-syft: executable
           image-inputs: archive
           installer-iso: disk-image
         schemaVersion: nvke.nvidia.com/os-image-materials/v1
@@ -348,13 +365,15 @@ components:
         luks_passphrase: changeit
         ssh_timeout: 180m
         ubuntu_series: "26.04"
+    patches:
+    - name: patches/packer-toolchain-version.patch
+      sha256: sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227
+    - name: patches/guest-syft.patch
+      sha256: sha256:0b1fb3ed428af738355568d7f53ac3f0b699537db3bfafab5b09b88e0e90c1de
     platforms:
     - linux/arm64
     source: nvke-os
   nvke-node-image:
-    patches:
-      - name: patches/packer-toolchain-version.patch
-        sha256: sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227
     artifactPath: non-fde/nvke-node.qcow2
     buildNetwork: default
     buildRequirements:
@@ -374,6 +393,7 @@ components:
       format: qcow2
     fromSource: true
     materials:
+      guest-syft: guest-syft
       image-inputs: nvke-image-inputs
       installer-iso: nvke-patched-installer-iso
     outputType: disk-image
@@ -383,8 +403,11 @@ components:
       architectureVariable: architecture
       buildLogDirectoryVariable: build_log_directory
       buildName: nvke-node-non-fde.qemu.nvke-non-fde
+      guestSBOMFile: non-fde/guest.cdx.json
+      guestScannerBinding: guest-syft
       materialManifest:
         kinds:
+          guest-syft: executable
           image-inputs: archive
           installer-iso: disk-image
         schemaVersion: nvke.nvidia.com/os-image-materials/v1
@@ -401,13 +424,15 @@ components:
         guest_memory_mib: 4096
         ssh_timeout: 180m
         ubuntu_series: "26.04"
+    patches:
+    - name: patches/packer-toolchain-version.patch
+      sha256: sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227
+    - name: patches/guest-syft.patch
+      sha256: sha256:0b1fb3ed428af738355568d7f53ac3f0b699537db3bfafab5b09b88e0e90c1de
     platforms:
     - linux/arm64
     source: nvke-os
   nvke-node-image-amd64:
-    patches:
-      - name: patches/packer-toolchain-version.patch
-        sha256: sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227
     artifactPath: non-fde/nvke-node.qcow2
     buildNetwork: default
     buildRequirements:
@@ -427,6 +452,7 @@ components:
       format: qcow2
     fromSource: true
     materials:
+      guest-syft: guest-syft
       image-inputs: nvke-image-inputs
       installer-iso: nvke-patched-installer-iso-amd64
     outputType: disk-image
@@ -436,8 +462,11 @@ components:
       architectureVariable: architecture
       buildLogDirectoryVariable: build_log_directory
       buildName: nvke-node-non-fde.qemu.nvke-non-fde
+      guestSBOMFile: non-fde/guest.cdx.json
+      guestScannerBinding: guest-syft
       materialManifest:
         kinds:
+          guest-syft: executable
           image-inputs: archive
           installer-iso: disk-image
         schemaVersion: nvke.nvidia.com/os-image-materials/v1
@@ -453,13 +482,15 @@ components:
         efi_firmware_vars: /usr/share/OVMF/OVMF_VARS_4M.fd
         ssh_timeout: 180m
         ubuntu_series: "26.04"
+    patches:
+    - name: patches/packer-toolchain-version.patch
+      sha256: sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227
+    - name: patches/guest-syft.patch
+      sha256: sha256:0b1fb3ed428af738355568d7f53ac3f0b699537db3bfafab5b09b88e0e90c1de
     platforms:
     - linux/amd64
     source: nvke-os
   nvke-node-image-amd64-diagnostic:
-    patches:
-      - name: patches/packer-toolchain-version.patch
-        sha256: sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227
     artifactPath: non-fde/nvke-node.qcow2
     buildNetwork: default
     buildRequirements:
@@ -503,13 +534,13 @@ components:
         efi_firmware_vars: /usr/share/OVMF/OVMF_VARS_4M.fd
         ssh_timeout: 180m
         ubuntu_series: "26.04"
+    patches:
+    - name: patches/packer-toolchain-version.patch
+      sha256: sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227
     platforms:
     - linux/amd64
     source: nvke-os
   nvke-node-image-diagnostic:
-    patches:
-      - name: patches/packer-toolchain-version.patch
-        sha256: sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227
     artifactPath: non-fde/nvke-node.qcow2
     buildNetwork: default
     buildRequirements:
@@ -556,6 +587,9 @@ components:
         guest_memory_mib: 4096
         ssh_timeout: 180m
         ubuntu_series: "26.04"
+    patches:
+    - name: patches/packer-toolchain-version.patch
+      sha256: sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227
     platforms:
     - linux/arm64
     source: nvke-os
@@ -721,13 +755,17 @@ imports:
     ubuntu-installer-iso: ubuntu-installer-iso
     ubuntu-installer-iso-amd64: ubuntu-installer-iso-amd64
   path: ../shared/node-images.yaml
-  sha256: 645a95c90ef1f68fd7e84cd660a7d0fb660e63a2932f8370cde65383a6d71225
+  sha256: d973157540a40d8e4082ba60761cf3abb5550b1e4dfc3f5c95fd882630a9224a
   sources:
     nvke-cni-calico-source: nvke-cni-calico-source
     nvke-doca-ovs-source: nvke-doca-ovs-source
     nvke-kubeadm-distro-source: nvke-kubeadm-distro-source
     nvke-os: nvke-os
     nvke-spire-agent-source: nvke-spire-agent-source
+- path: ../shared/syft.yaml
+  sha256: 17aaf50bd52ce3e979d6bdd7aaed43c23f363862028c30a3834d2d44128e6207
+  sources:
+    guest-syft: syft-native
 kind: SourceBuildRegistry
 metadata:
   description: Shared node-images domain catalog; explicit producer variants preserve
@@ -749,6 +787,4 @@ sources:
   ovn-kubernetes-diagnostic:
     constraint: 1.4.x
     repo: https://github.com/ovn-kubernetes/ovn-kubernetes
-    toolchainImagesByArch:
-      amd64: sha256:42c68ca155d26fcc101dc8e863855f287bd9314b0c0417d5520959c616211edd
-      arm64: ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140
+    toolchainFromRun: true

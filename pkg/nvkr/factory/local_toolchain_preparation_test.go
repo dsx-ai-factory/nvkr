@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -331,20 +332,56 @@ func TestLocalToolchainPreparationInternalToolCatalogListAdmission(t *testing.T)
 				env.Publication, env.Signing = nil, nil
 			}
 			plan, err := compileWithTargetStacksFor(t.Context(), def, env, stack, stacks, "test", "definition.json", "environment.json", nil, candidates)
-			if !publication {
-				// Current internal-tool consumers require publication inspection. A plain
-				// diagnostic disk has no SBOM inspection consumer and cannot retain the tool.
-				assertFactoryErrorCode(t, err, e.CodeInvalidCatalog)
-				if !strings.Contains(err.Error(), "no selected consumer") {
-					t.Fatal(err)
-				}
-				return
-			}
 			if err != nil {
 				t.Fatal(err)
 			}
 			_, err = CompileLocalToolchainPreparation(t.Context(), plan, nil, "amd64")
-			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if publication {
+				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestLocalToolchainPreparationReplacesRuntimeSelection(t *testing.T) {
+	for _, arch := range []string{"amd64", "arm64"} {
+		t.Run(arch, func(t *testing.T) {
+			_, baseline := internalRuntimePlanFixture(t, "linux/"+arch)
+			env := baseline.Environment.Clone()
+			env.Publication, env.Signing = nil, nil
+			stack := &catalog.Stack{Catalog: baseline.CatalogSnapshot, Digest: baseline.CatalogDigest}
+			plan, err := Compile(t.Context(), baseline.Definition, env, stack, "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if runtime.GOOS != "linux" || runtime.GOARCH != arch {
+				assertFactoryErrorCode(t, admitLocalInternalTools(plan), e.CodeEngineCapability)
+			}
+			bindings := []LocalToolchainBinding{{Catalog: stack.Catalog.Metadata.Name, Arch: arch, FromRun: true, Components: []string{"image"}}}
+			preparation, err := CompileLocalToolchainPreparation(t.Context(), plan, bindings, arch)
+			if err != nil {
+				t.Fatal(err)
+			}
+			image := "sha256:" + strings.Repeat("e", 64)
+			selected, scopes, err := preparation.substitute(t.Context(), image)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(selected.InternalTools) != 0 || len(selected.Definition.Outputs[0].RuntimeTools) != 0 || len(scopes) != 1 {
+				t.Fatal("local replacement retained an unused in-Run producer or lost its exact scope")
+			}
+			if len(plan.InternalTools) != 1 || !plan.Builds[0].CatalogSnapshot.Components["image"].ToolchainFromRun {
+				t.Fatal("preparation mutated the original Plan")
+			}
+			if err := preparation.Verify(t.Context(), selected, image); err != nil {
+				t.Fatal(err)
+			}
+			scopes[0].Overlay.Components["image"].Component.ToolchainImage = "sha256:" + strings.Repeat("f", 64)
+			if err := preparation.Verify(t.Context(), selected, image); err != nil {
+				t.Fatalf("returned scope mutated retained preparation: %v", err)
+			}
 		})
 	}
 }

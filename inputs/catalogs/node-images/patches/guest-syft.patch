@@ -1,0 +1,119 @@
+--- a/os-image/packer/nvke-node-fde.pkr.hcl
++++ b/os-image/packer/nvke-node-fde.pkr.hcl
+@@ -60,7 +60,7 @@
+   # do not let those expected attempts exhaust Packer's handshake counter.
+   ssh_handshake_attempts = 10000
+ 
+-  shutdown_command = "sudo shutdown -P now"
++  shutdown_command = "sudo find /home/ubuntu/.ssh -maxdepth 1 -name authorized_keys -delete && sudo shutdown -P now"
+   vm_name          = "nvke-node.qcow2"
+   output_directory = "${var.output_directory}/fde"
+   headless         = true
+@@ -161,6 +161,31 @@
+     script           = "${local.project_root}/scripts/provision.sh"
+   }
+ 
++  # Inventory follows every package mutation on both plain and LUKS2 roots.
++  provisioner "file" {
++    source      = local.guest_scanner
++    destination = "/var/tmp/nvkr-syft"
++  }
++
++  provisioner "shell" {
++    inline = [
++      "printf '%s  %s\\n' '${local.guest_scanner_sha256}' /var/tmp/nvkr-syft | sha256sum -c",
++      "chmod 0755 /var/tmp/nvkr-syft",
++      "sudo unshare --net env SYFT_CHECK_FOR_APP_UPDATE=false SYFT_GOLANG_SEARCH_REMOTE_LICENSES=false SYFT_JAVA_USE_NETWORK=false /var/tmp/nvkr-syft scan dir:/ --exclude '/proc/**' --exclude '/sys/**' --exclude '/dev/**' --exclude '/run/**' --exclude '/var/tmp/nvkr-syft' --exclude '/var/tmp/nvkr-guest.cdx.json' --output cyclonedx-json@1.5=/var/tmp/nvkr-guest.cdx.json",
++      "sudo chmod 0644 /var/tmp/nvkr-guest.cdx.json",
++    ]
++  }
++
++  provisioner "file" {
++    direction   = "download"
++    source      = "/var/tmp/nvkr-guest.cdx.json"
++    destination = "${var.output_directory}/fde/guest.cdx.json"
++  }
++
++  provisioner "shell" {
++    inline = ["sudo unlink /var/tmp/nvkr-syft && sudo unlink /var/tmp/nvkr-guest.cdx.json"]
++  }
++
+   post-processor "shell-local" {
+     # Keep one source-owned final conversion for Make and direct callers.
+     inline = ["${local.project_root}/scripts/compress-qcow2.sh ${var.output_directory}/fde/nvke-node.qcow2"]
+--- a/os-image/packer/nvke-node-non-fde.pkr.hcl
++++ b/os-image/packer/nvke-node-non-fde.pkr.hcl
+@@ -60,7 +60,7 @@
+   # do not let those expected attempts exhaust Packer's handshake counter.
+   ssh_handshake_attempts = 10000
+ 
+-  shutdown_command = "sudo shutdown -P now"
++  shutdown_command = "sudo find /home/ubuntu/.ssh -maxdepth 1 -name authorized_keys -delete && sudo shutdown -P now"
+   vm_name          = "nvke-node.qcow2"
+   output_directory = "${var.output_directory}/non-fde"
+   headless         = true
+@@ -159,6 +159,31 @@
+     script           = "${local.project_root}/scripts/provision.sh"
+   }
+ 
++  # Inventory follows every package mutation on both plain and LUKS2 roots.
++  provisioner "file" {
++    source      = local.guest_scanner
++    destination = "/var/tmp/nvkr-syft"
++  }
++
++  provisioner "shell" {
++    inline = [
++      "printf '%s  %s\\n' '${local.guest_scanner_sha256}' /var/tmp/nvkr-syft | sha256sum -c",
++      "chmod 0755 /var/tmp/nvkr-syft",
++      "sudo unshare --net env SYFT_CHECK_FOR_APP_UPDATE=false SYFT_GOLANG_SEARCH_REMOTE_LICENSES=false SYFT_JAVA_USE_NETWORK=false /var/tmp/nvkr-syft scan dir:/ --exclude '/proc/**' --exclude '/sys/**' --exclude '/dev/**' --exclude '/run/**' --exclude '/var/tmp/nvkr-syft' --exclude '/var/tmp/nvkr-guest.cdx.json' --output cyclonedx-json@1.5=/var/tmp/nvkr-guest.cdx.json",
++      "sudo chmod 0644 /var/tmp/nvkr-guest.cdx.json",
++    ]
++  }
++
++  provisioner "file" {
++    direction   = "download"
++    source      = "/var/tmp/nvkr-guest.cdx.json"
++    destination = "${var.output_directory}/non-fde/guest.cdx.json"
++  }
++
++  provisioner "shell" {
++    inline = ["sudo unlink /var/tmp/nvkr-syft && sudo unlink /var/tmp/nvkr-guest.cdx.json"]
++  }
++
+   post-processor "shell-local" {
+     # Keep one source-owned final conversion for Make and direct callers.
+     inline = ["${local.project_root}/scripts/compress-qcow2.sh ${var.output_directory}/non-fde/nvke-node.qcow2"]
+--- a/os-image/packer/locals.pkr.hcl
++++ b/os-image/packer/locals.pkr.hcl
+@@ -14,11 +14,17 @@
+   image_input_records = [for material in local.material_description.materials : material
+     if material.binding == "image-inputs" && material.path == "materials/image-inputs"
+   ]
++  guest_scanner_records = [for material in local.material_description.materials : material
++    if material.binding == "guest-syft" && material.path == "materials/guest-syft"
++  ]
++  guest_scanner_record = local.guest_scanner_records[0]
++  guest_scanner        = "${local.material_root}/${local.guest_scanner_record.path}"
++  guest_scanner_sha256 = trimprefix(local.guest_scanner_record.digest, "sha256:")
+   installer_record   = local.installer_records[0]
+   image_input_record = local.image_input_records[0]
+   material_bound_architectures = {
+     for candidate in ["amd64", "arm64"] : candidate => candidate
+-    if local.installer_record.architecture == candidate && local.image_input_record.architecture == candidate
++    if local.installer_record.architecture == candidate && local.image_input_record.architecture == candidate && local.guest_scanner_record.architecture == candidate
+   }
+   # Indexing the material-bound set makes Packer validation fail closed when the
+   # requested architecture does not match both authenticated material records.
+--- a/os-image/packer/scripts/provision.sh
++++ b/os-image/packer/scripts/provision.sh
+@@ -177,7 +177,8 @@
+   sudo truncate -s 0 /etc/machine-id
+ fi
+ sudo rm -f /var/lib/dbus/machine-id
+-sudo rm -f /home/ubuntu/.ssh/authorized_keys
++# The NVKR guest inventory provisioner still needs this connection.
++# The Packer shutdown command removes the build key after report collection.
+ 
+ sudo install -d -m 0755 /etc/cloud/cloud.cfg.d /etc/netplan
+ sudo install -m 0644 "${SRC}/99-disable-network-config.cfg" /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg

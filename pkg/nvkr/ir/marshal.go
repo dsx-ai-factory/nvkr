@@ -38,6 +38,7 @@ type LogicalNode struct {
 	FlakeOutput       string             `json:"flakeOutput,omitempty"`
 	FlakeLockDigest   string             `json:"flakeLockDigest,omitempty"`
 	Toolchain         string             `json:"toolchain,omitempty"`
+	ToolchainProducer *ProducedToolchain `json:"toolchainProducer,omitempty"`
 	ToolchainPlatform string             `json:"toolchainPlatform,omitempty"`
 	Platform          string             `json:"platform,omitempty"`
 	Network           string             `json:"network,omitempty"`
@@ -103,6 +104,7 @@ var nodeBuildIdentityRules = map[string]buildIdentityFieldRule{
 	"FlakeOutput":       includeLogicalValueInBuildIdentity,
 	"FlakeLockDigest":   includeLogicalValueInBuildIdentity,
 	"Toolchain":         includeContentReferenceInBuildIdentity,
+	"ToolchainProducer": includeLogicalValueInBuildIdentity,
 	"ToolchainPlatform": includeLogicalValueInBuildIdentity,
 	"Platform":          includeLogicalValueInBuildIdentity,
 	"Network":           includeLogicalValueInBuildIdentity,
@@ -164,6 +166,7 @@ func (g Graph) normalizedCopy() Graph {
 			c.Nodes[i].Disk = &disk
 		}
 		c.Nodes[i].Packer = clonePackerConfig(g.Nodes[i].Packer)
+		c.Nodes[i].ToolchainProducer = g.Nodes[i].ToolchainProducer.Clone()
 		c.Nodes[i].Materials = append([]MaterialBinding(nil), g.Nodes[i].Materials...)
 		c.Nodes[i].ExecutableArchive = cloneExecutableArchive(g.Nodes[i].ExecutableArchive)
 	}
@@ -211,8 +214,9 @@ func (g Graph) logicalGraph() LogicalGraph {
 			Component:         node.Component, BuilderType: node.BuilderType, Tool: node.Tool,
 			FlakeOutput: node.FlakeOutput, FlakeLockDigest: node.FlakeLockDigest,
 			Toolchain: imageDigestID(node.Toolchain), ToolchainPlatform: node.ToolchainPlatform,
-			Platform: node.Platform,
-			Network:  node.Network, Env: append([]EnvVar(nil), node.Env...),
+			ToolchainProducer: node.ToolchainProducer.Clone(),
+			Platform:          node.Platform,
+			Network:           node.Network, Env: append([]EnvVar(nil), node.Env...),
 			Patches: append([]PatchRef(nil), node.Patches...),
 			Command: append([]string(nil), node.Command...), Workdir: node.Workdir,
 			SourceDest: node.SourceDest, SourceCommit: node.SourceCommit,

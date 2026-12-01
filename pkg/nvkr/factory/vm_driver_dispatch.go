@@ -27,6 +27,7 @@ type vmDriverResolver interface {
 }
 
 type vmDriverRunConfig struct {
+	Owner       *LocalRunResult
 	NodeID      string // Optional exact node within a complete hosted Plan.
 	Runtime     string
 	Workspace   string

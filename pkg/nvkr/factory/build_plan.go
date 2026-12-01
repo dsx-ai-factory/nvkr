@@ -17,12 +17,20 @@ import (
 )
 
 // compileOutputBuild resolves one exact named output into its owned producer graph.
-func compileOutputBuild(target authored.DefinitionOutput, delivery authored.Environment, targetStack *catalog.Stack) (BuildPlan, error) {
+func compileOutputBuild(target authored.DefinitionOutput, delivery authored.Environment, targetStack *catalog.Stack, runtimeTools ...[]InternalToolPlan) (BuildPlan, error) {
 	resolved, err := buildgraph.Resolve(targetStack.Catalog, buildgraph.Selection{Components: target.Components, Platform: target.Platform, OutputFormat: target.Format})
 	if err != nil {
 		return BuildPlan{}, e.Wrap(e.CodeNoMatch, err, "factory build target %q", target.Name)
 	}
-	graph, err := compileBuildGraph(resolved, delivery)
+	var tools []InternalToolPlan
+	if len(runtimeTools) == 1 {
+		tools = runtimeTools[0]
+	}
+	bindings, err := outputRuntimeTools(target, tools)
+	if err != nil {
+		return BuildPlan{}, err
+	}
+	graph, err := compileBuildGraph(resolved, delivery, bindings)
 	if err != nil {
 		return BuildPlan{}, err
 	}
@@ -55,12 +63,12 @@ func compileOutputBuild(target authored.DefinitionOutput, delivery authored.Envi
 // class selects a host-architecture-specific toolchain before the graph digest is
 // computed because those toolchain bytes can affect the output. Validation uses
 // this same derivation before comparing the complete graph.
-func compileBuildGraph(resolved *buildgraph.Resolved, environment authored.Environment) (*ir.Graph, error) {
+func compileBuildGraph(resolved *buildgraph.Resolved, environment authored.Environment, runtimeTools map[string]ir.ProducedToolchain) (*ir.Graph, error) {
 	vmHosts, err := selectVMHostPlatforms(resolved.Components, resolved.Platform, environment.ExecutionClasses)
 	if err != nil {
 		return nil, e.Wrap(e.CodeEngineCapability, err, "VM build cannot select an execution host")
 	}
-	graph, err := buildgraph.CompileForHostPlatforms(resolved, vmHosts)
+	graph, err := buildgraph.CompileWithRuntimeTools(resolved, vmHosts, runtimeTools)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +188,7 @@ func (plan Plan) validatePlanBuilds() error {
 		if !ok || selection.Platform != buildPlan.Platform {
 			return e.New(e.CodeUnverifiedRef, "native build %q graph identity is not selected by its Definition", buildPlan.Name)
 		}
-		if err := validateBuildCatalog(buildPlan, selection, plan.Environment); err != nil {
+		if err := validateBuildCatalog(buildPlan, selection, plan.Environment, plan.InternalTools); err != nil {
 			return err
 		}
 		for _, node := range buildPlan.Graph.Nodes {
@@ -237,7 +245,7 @@ func (plan *Plan) catalogPinSetRepositories() map[string]bool {
 
 // validateBuildCatalog binds the complete executable graph to its catalog and
 // Environment. Logical identity alone excludes transport and execution metadata.
-func validateBuildCatalog(build BuildPlan, output authored.DefinitionOutput, environment authored.Environment) error {
+func validateBuildCatalog(build BuildPlan, output authored.DefinitionOutput, environment authored.Environment, runtimeTools ...[]InternalToolPlan) error {
 	if build.CatalogSnapshot == nil {
 		return e.New(e.CodeUnverifiedRef, "output %q has no catalog snapshot", build.Name)
 	}
@@ -256,7 +264,15 @@ func validateBuildCatalog(build BuildPlan, output authored.DefinitionOutput, env
 	if selected.Platform != build.Platform || !reflect.DeepEqual(selected.Components, build.ResolvedComponents) {
 		return e.New(e.CodeUnverifiedRef, "output %q resolved producers differ from catalog", build.Name)
 	}
-	graph, err := compileBuildGraph(selected, environment)
+	var tools []InternalToolPlan
+	if len(runtimeTools) == 1 {
+		tools = runtimeTools[0]
+	}
+	bindings, err := outputRuntimeTools(output, tools)
+	if err != nil {
+		return err
+	}
+	graph, err := compileBuildGraph(selected, environment, bindings)
 	if err != nil {
 		return err
 	}

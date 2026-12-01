@@ -1,21 +1,16 @@
 {
   "appliedOverlays": [
     {
-      "inputCatalogDigest": "sha256:7530654a7a231392fee069f0d78e0289c8024b1998e376446baad82282c94ae1",
-      "name": "nvke-native-toolchains",
-      "outputCatalogDigest": "sha256:4a02391f4c14d5c07f75bee2c1d5465c0561d357dc2fccb7e9f15630ce08a031",
-      "overlayDigest": "sha256:701be8ec05cf563600821e039bef30358fb42ab29aa0c2395e49853f647d55f7"
-    },
-    {
-      "inputCatalogDigest": "sha256:4a02391f4c14d5c07f75bee2c1d5465c0561d357dc2fccb7e9f15630ce08a031",
+      "inputCatalogDigest": "sha256:a210653149c0a77572c1a9e526035245e910c6b1913a588959de24053aba8e98",
       "name": "nvke-os-ubuntu24",
-      "outputCatalogDigest": "sha256:bcc5704c08108a3fa4fab9019283c2f7f05174511da2fbd87ac854172de69bdb",
-      "overlayDigest": "sha256:d2acbe67ccdba7802b40f8ea01f3c5390c646c8af753726aa73070ade8ae6fd3"
+      "outputCatalogDigest": "sha256:0cc0f3fe868a97d84fd42b71c511615e0fafa83ad8585ba55e2c99cbd35f12c3",
+      "overlayDigest": "sha256:4d7ceb6c7f8be4e7c4d2e94f493a04e3286d90c7bc49ef92c84a73aa25d8ea65"
     }
   ],
-  "buildDigest": "sha256:c6e664936eae56c70e3321fb730afe8364e3007a9b1073674647ad809b2759bd",
-  "catalogDigest": "sha256:bcc5704c08108a3fa4fab9019283c2f7f05174511da2fbd87ac854172de69bdb",
+  "buildDigest": "sha256:1b15c7f2e0b4e4dcd419f64214b74fbe334815db03c28ad91b1eb19c74bcaf9c",
+  "catalogDigest": "sha256:0cc0f3fe868a97d84fd42b71c511615e0fafa83ad8585ba55e2c99cbd35f12c3",
   "components": [
+    "guest-syft",
     "nvke-agent",
     "nvke-cni-calico",
     "nvke-cni-ovn",
@@ -150,17 +145,21 @@
         "id": "build-nvke-cni-calico",
         "kind": "build",
         "needs": [
-          "fetch-source-48059193cba8be36acd98782b295989423f79781ff7ea61abcee3cad8c2e0a32"
+          "fetch-source-87c655a5c14b2c74268163887b4f9d5571f31dc04be6aea11f9585d4c04f8ba2"
         ],
         "network": "none",
         "outputType": "tarball",
         "platform": "linux/amd64",
         "sourceCommit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-        "sourceDest": "source-48059193cba8be36acd98782b295989423f79781ff7ea61abcee3cad8c2e0a32",
+        "sourceDest": "source-87c655a5c14b2c74268163887b4f9d5571f31dc04be6aea11f9585d4c04f8ba2",
         "sourceReadOnly": true,
         "sourceTreeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
-        "toolchain": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-        "vendorSpecDigest": "sha256:cb528ae00504bebb9a2cd429f6dd783a9a50d6c6c9f73f8763974ef4eb6164b9",
+        "toolchainPlatform": "linux/amd64",
+        "toolchainProducer": {
+          "buildDigest": "sha256:21ee6c12e9fffa245707dcfff741a9049e9d359e770049be88e5b74c0d043143",
+          "component": "nvkr-packer-runtime"
+        },
+        "vendorSpecDigest": "sha256:374a97ecafffba2679f6b209cf837964dfd67dc14200daf0bc7069eb56bee85d",
         "version": "0.23.0",
         "workdir": "/src",
         "writeDir": "nvkr-output"
@@ -298,17 +297,21 @@
         "id": "build-nvke-doca-ovs",
         "kind": "build",
         "needs": [
-          "fetch-source-021a9344c4dca116d1324d31c985fdb4d704b231ac2619a2f8d349327d72fa35"
+          "fetch-source-98905372466e9b07463b47f37daf5da9dcba3f25269bfc967d6eaf652360259b"
         ],
         "network": "none",
         "outputType": "tarball",
         "platform": "linux/amd64",
         "sourceCommit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-        "sourceDest": "source-021a9344c4dca116d1324d31c985fdb4d704b231ac2619a2f8d349327d72fa35",
+        "sourceDest": "source-98905372466e9b07463b47f37daf5da9dcba3f25269bfc967d6eaf652360259b",
         "sourceReadOnly": true,
         "sourceTreeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
-        "toolchain": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-        "vendorSpecDigest": "sha256:6f9ea133b40b7f785008416c98298eb32b0021c67e7f78829fe3d75c29edac3f",
+        "toolchainPlatform": "linux/amd64",
+        "toolchainProducer": {
+          "buildDigest": "sha256:21ee6c12e9fffa245707dcfff741a9049e9d359e770049be88e5b74c0d043143",
+          "component": "nvkr-packer-runtime"
+        },
+        "vendorSpecDigest": "sha256:b9c6b8a6151362ef3a926679212c8ddf71b232e32679e9d63b8ba5c170882002",
         "version": "0.23.0",
         "workdir": "/src",
         "writeDir": "nvkr-output"
@@ -403,17 +406,21 @@
           "build-nvke-doca-ovs",
           "build-nvke-kubeadm-distro",
           "build-nvke-spire-agent",
-          "fetch-source-87e85dfed4125f69317f46996e30e0305241c1c79c670544b1e3f4024cb20327"
+          "fetch-source-c48b86b5a8f829d878fda2091842d77ca3f0414e60e7fd214af2a4f4b8889a6f"
         ],
         "network": "none",
         "outputType": "tarball",
         "platform": "linux/amd64",
         "sourceCommit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-        "sourceDest": "source-87e85dfed4125f69317f46996e30e0305241c1c79c670544b1e3f4024cb20327",
+        "sourceDest": "source-c48b86b5a8f829d878fda2091842d77ca3f0414e60e7fd214af2a4f4b8889a6f",
         "sourceReadOnly": true,
         "sourceTreeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
-        "toolchain": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-        "vendorSpecDigest": "sha256:03ff8a2f79ef76fc00a05ede7ead4ceb0f160e6b01700e3a561d5ff492a52c22",
+        "toolchainPlatform": "linux/amd64",
+        "toolchainProducer": {
+          "buildDigest": "sha256:21ee6c12e9fffa245707dcfff741a9049e9d359e770049be88e5b74c0d043143",
+          "component": "nvkr-packer-runtime"
+        },
+        "vendorSpecDigest": "sha256:5f288a490babd3d88538c1889d2020e8548a2f2f8f1430680d374a3f1fe99e82",
         "version": "0.23.0",
         "workdir": "/src",
         "writeDir": "nvkr-output"
@@ -470,17 +477,21 @@
         "id": "build-nvke-kubeadm-distro",
         "kind": "build",
         "needs": [
-          "fetch-source-0a341799957edd2c8ce04d5171fca264a9d492796835db5ceaec0241a0be7f51"
+          "fetch-source-86be4554501731b5f35b1716c1dff6e74e2571d56456abf406003fe12e9c7af2"
         ],
         "network": "none",
         "outputType": "tarball",
         "platform": "linux/amd64",
         "sourceCommit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-        "sourceDest": "source-0a341799957edd2c8ce04d5171fca264a9d492796835db5ceaec0241a0be7f51",
+        "sourceDest": "source-86be4554501731b5f35b1716c1dff6e74e2571d56456abf406003fe12e9c7af2",
         "sourceReadOnly": true,
         "sourceTreeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
-        "toolchain": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-        "vendorSpecDigest": "sha256:774c5bd9371845bfb953aa8812f6950b551f33ae2d165e3f27523e9470a1f140",
+        "toolchainPlatform": "linux/amd64",
+        "toolchainProducer": {
+          "buildDigest": "sha256:21ee6c12e9fffa245707dcfff741a9049e9d359e770049be88e5b74c0d043143",
+          "component": "nvkr-packer-runtime"
+        },
+        "vendorSpecDigest": "sha256:ba86e61782ca33eccc711b90b22145136fd05a73ea9e6814db15260acbbd026d",
         "version": "0.23.0",
         "workdir": "/src",
         "writeDir": "nvkr-output"
@@ -519,6 +530,11 @@
         "kind": "build",
         "materials": [
           {
+            "binding": "guest-syft",
+            "component": "guest-syft",
+            "producer": "pull-guest-syft"
+          },
+          {
             "binding": "image-inputs",
             "component": "nvke-image-inputs",
             "producer": "build-nvke-image-inputs"
@@ -532,7 +548,8 @@
         "needs": [
           "build-nvke-image-inputs",
           "build-nvke-patched-installer-iso-amd64",
-          "fetch-source-87e85dfed4125f69317f46996e30e0305241c1c79c670544b1e3f4024cb20327"
+          "fetch-source-c48b86b5a8f829d878fda2091842d77ca3f0414e60e7fd214af2a4f4b8889a6f",
+          "pull-guest-syft"
         ],
         "network": "default",
         "outputType": "disk-image",
@@ -542,8 +559,11 @@
           "architectureVariable": "architecture",
           "buildLogDirectoryVariable": "build_log_directory",
           "buildName": "nvke-node-non-fde.qemu.nvke-non-fde",
+          "guestSBOMFile": "non-fde/guest.cdx.json",
+          "guestScannerBinding": "guest-syft",
           "materialManifest": {
             "kinds": {
+              "guest-syft": "executable",
               "image-inputs": "archive",
               "installer-iso": "disk-image"
             },
@@ -583,6 +603,11 @@
             "content": "--- a/os-image/packer/versions.pkr.hcl\n+++ b/os-image/packer/versions.pkr.hcl\n@@ -4,8 +4,8 @@\n packer {\n-  required_version = \"= 1.15.4\"\n+  required_version = \"= 1.16.2\"\n\n   required_plugins {\n     qemu = {\n       source  = \"github.com/hashicorp/qemu\"\n-      version = \"= 1.1.6\"\n+      version = \"= 1.1.8\"\n     }\n",
             "name": "patches/packer-toolchain-version.patch",
             "sha256": "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227"
+          },
+          {
+            "content": "--- a/os-image/packer/nvke-node-fde.pkr.hcl\n+++ b/os-image/packer/nvke-node-fde.pkr.hcl\n@@ -60,7 +60,7 @@\n   # do not let those expected attempts exhaust Packer's handshake counter.\n   ssh_handshake_attempts = 10000\n \n-  shutdown_command = \"sudo shutdown -P now\"\n+  shutdown_command = \"sudo find /home/ubuntu/.ssh -maxdepth 1 -name authorized_keys -delete && sudo shutdown -P now\"\n   vm_name          = \"nvke-node.qcow2\"\n   output_directory = \"${var.output_directory}/fde\"\n   headless         = true\n@@ -161,6 +161,31 @@\n     script           = \"${local.project_root}/scripts/provision.sh\"\n   }\n \n+  # Inventory follows every package mutation on both plain and LUKS2 roots.\n+  provisioner \"file\" {\n+    source      = local.guest_scanner\n+    destination = \"/var/tmp/nvkr-syft\"\n+  }\n+\n+  provisioner \"shell\" {\n+    inline = [\n+      \"printf '%s  %s\\\\n' '${local.guest_scanner_sha256}' /var/tmp/nvkr-syft | sha256sum -c\",\n+      \"chmod 0755 /var/tmp/nvkr-syft\",\n+      \"sudo unshare --net env SYFT_CHECK_FOR_APP_UPDATE=false SYFT_GOLANG_SEARCH_REMOTE_LICENSES=false SYFT_JAVA_USE_NETWORK=false /var/tmp/nvkr-syft scan dir:/ --exclude '/proc/**' --exclude '/sys/**' --exclude '/dev/**' --exclude '/run/**' --exclude '/var/tmp/nvkr-syft' --exclude '/var/tmp/nvkr-guest.cdx.json' --output cyclonedx-json@1.5=/var/tmp/nvkr-guest.cdx.json\",\n+      \"sudo chmod 0644 /var/tmp/nvkr-guest.cdx.json\",\n+    ]\n+  }\n+\n+  provisioner \"file\" {\n+    direction   = \"download\"\n+    source      = \"/var/tmp/nvkr-guest.cdx.json\"\n+    destination = \"${var.output_directory}/fde/guest.cdx.json\"\n+  }\n+\n+  provisioner \"shell\" {\n+    inline = [\"sudo unlink /var/tmp/nvkr-syft && sudo unlink /var/tmp/nvkr-guest.cdx.json\"]\n+  }\n+\n   post-processor \"shell-local\" {\n     # Keep one source-owned final conversion for Make and direct callers.\n     inline = [\"${local.project_root}/scripts/compress-qcow2.sh ${var.output_directory}/fde/nvke-node.qcow2\"]\n--- a/os-image/packer/nvke-node-non-fde.pkr.hcl\n+++ b/os-image/packer/nvke-node-non-fde.pkr.hcl\n@@ -60,7 +60,7 @@\n   # do not let those expected attempts exhaust Packer's handshake counter.\n   ssh_handshake_attempts = 10000\n \n-  shutdown_command = \"sudo shutdown -P now\"\n+  shutdown_command = \"sudo find /home/ubuntu/.ssh -maxdepth 1 -name authorized_keys -delete && sudo shutdown -P now\"\n   vm_name          = \"nvke-node.qcow2\"\n   output_directory = \"${var.output_directory}/non-fde\"\n   headless         = true\n@@ -159,6 +159,31 @@\n     script           = \"${local.project_root}/scripts/provision.sh\"\n   }\n \n+  # Inventory follows every package mutation on both plain and LUKS2 roots.\n+  provisioner \"file\" {\n+    source      = local.guest_scanner\n+    destination = \"/var/tmp/nvkr-syft\"\n+  }\n+\n+  provisioner \"shell\" {\n+    inline = [\n+      \"printf '%s  %s\\\\n' '${local.guest_scanner_sha256}' /var/tmp/nvkr-syft | sha256sum -c\",\n+      \"chmod 0755 /var/tmp/nvkr-syft\",\n+      \"sudo unshare --net env SYFT_CHECK_FOR_APP_UPDATE=false SYFT_GOLANG_SEARCH_REMOTE_LICENSES=false SYFT_JAVA_USE_NETWORK=false /var/tmp/nvkr-syft scan dir:/ --exclude '/proc/**' --exclude '/sys/**' --exclude '/dev/**' --exclude '/run/**' --exclude '/var/tmp/nvkr-syft' --exclude '/var/tmp/nvkr-guest.cdx.json' --output cyclonedx-json@1.5=/var/tmp/nvkr-guest.cdx.json\",\n+      \"sudo chmod 0644 /var/tmp/nvkr-guest.cdx.json\",\n+    ]\n+  }\n+\n+  provisioner \"file\" {\n+    direction   = \"download\"\n+    source      = \"/var/tmp/nvkr-guest.cdx.json\"\n+    destination = \"${var.output_directory}/non-fde/guest.cdx.json\"\n+  }\n+\n+  provisioner \"shell\" {\n+    inline = [\"sudo unlink /var/tmp/nvkr-syft && sudo unlink /var/tmp/nvkr-guest.cdx.json\"]\n+  }\n+\n   post-processor \"shell-local\" {\n     # Keep one source-owned final conversion for Make and direct callers.\n     inline = [\"${local.project_root}/scripts/compress-qcow2.sh ${var.output_directory}/non-fde/nvke-node.qcow2\"]\n--- a/os-image/packer/locals.pkr.hcl\n+++ b/os-image/packer/locals.pkr.hcl\n@@ -14,11 +14,17 @@\n   image_input_records = [for material in local.material_description.materials : material\n     if material.binding == \"image-inputs\" && material.path == \"materials/image-inputs\"\n   ]\n+  guest_scanner_records = [for material in local.material_description.materials : material\n+    if material.binding == \"guest-syft\" && material.path == \"materials/guest-syft\"\n+  ]\n+  guest_scanner_record = local.guest_scanner_records[0]\n+  guest_scanner        = \"${local.material_root}/${local.guest_scanner_record.path}\"\n+  guest_scanner_sha256 = trimprefix(local.guest_scanner_record.digest, \"sha256:\")\n   installer_record   = local.installer_records[0]\n   image_input_record = local.image_input_records[0]\n   material_bound_architectures = {\n     for candidate in [\"amd64\", \"arm64\"] : candidate => candidate\n-    if local.installer_record.architecture == candidate && local.image_input_record.architecture == candidate\n+    if local.installer_record.architecture == candidate && local.image_input_record.architecture == candidate && local.guest_scanner_record.architecture == candidate\n   }\n   # Indexing the material-bound set makes Packer validation fail closed when the\n   # requested architecture does not match both authenticated material records.\n--- a/os-image/packer/scripts/provision.sh\n+++ b/os-image/packer/scripts/provision.sh\n@@ -177,7 +177,8 @@\n   sudo truncate -s 0 /etc/machine-id\n fi\n sudo rm -f /var/lib/dbus/machine-id\n-sudo rm -f /home/ubuntu/.ssh/authorized_keys\n+# The NVKR guest inventory provisioner still needs this connection.\n+# The Packer shutdown command removes the build key after report collection.\n \n sudo install -d -m 0755 /etc/cloud/cloud.cfg.d /etc/netplan\n sudo install -m 0644 \"${SRC}/99-disable-network-config.cfg\" /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg\n",
+            "name": "patches/guest-syft.patch",
+            "sha256": "sha256:0b1fb3ed428af738355568d7f53ac3f0b699537db3bfafab5b09b88e0e90c1de"
           }
         ],
         "platform": "linux/amd64",
@@ -604,11 +629,14 @@
           "timeoutSeconds": 21600
         },
         "sourceCommit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-        "sourceDest": "source-87e85dfed4125f69317f46996e30e0305241c1c79c670544b1e3f4024cb20327",
+        "sourceDest": "source-c48b86b5a8f829d878fda2091842d77ca3f0414e60e7fd214af2a4f4b8889a6f",
         "sourceTreeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
-        "toolchain": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
         "toolchainPlatform": "linux/amd64",
-        "vendorSpecDigest": "sha256:03ff8a2f79ef76fc00a05ede7ead4ceb0f160e6b01700e3a561d5ff492a52c22",
+        "toolchainProducer": {
+          "buildDigest": "sha256:21ee6c12e9fffa245707dcfff741a9049e9d359e770049be88e5b74c0d043143",
+          "component": "nvkr-packer-runtime"
+        },
+        "vendorSpecDigest": "sha256:5f288a490babd3d88538c1889d2020e8548a2f2f8f1430680d374a3f1fe99e82",
         "version": "0.23.0",
         "workdir": "/src"
       },
@@ -670,18 +698,22 @@
           }
         ],
         "needs": [
-          "fetch-source-87e85dfed4125f69317f46996e30e0305241c1c79c670544b1e3f4024cb20327",
+          "fetch-source-c48b86b5a8f829d878fda2091842d77ca3f0414e60e7fd214af2a4f4b8889a6f",
           "pull-ubuntu-installer-iso-amd64"
         ],
         "network": "none",
         "outputType": "raw",
         "platform": "linux/amd64",
         "sourceCommit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-        "sourceDest": "source-87e85dfed4125f69317f46996e30e0305241c1c79c670544b1e3f4024cb20327",
+        "sourceDest": "source-c48b86b5a8f829d878fda2091842d77ca3f0414e60e7fd214af2a4f4b8889a6f",
         "sourceReadOnly": true,
         "sourceTreeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
-        "toolchain": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-        "vendorSpecDigest": "sha256:03ff8a2f79ef76fc00a05ede7ead4ceb0f160e6b01700e3a561d5ff492a52c22",
+        "toolchainPlatform": "linux/amd64",
+        "toolchainProducer": {
+          "buildDigest": "sha256:21ee6c12e9fffa245707dcfff741a9049e9d359e770049be88e5b74c0d043143",
+          "component": "nvkr-packer-runtime"
+        },
+        "vendorSpecDigest": "sha256:5f288a490babd3d88538c1889d2020e8548a2f2f8f1430680d374a3f1fe99e82",
         "version": "0.23.0",
         "workdir": "/src",
         "writeDir": "nvkr-output"
@@ -738,17 +770,21 @@
         "id": "build-nvke-spire-agent",
         "kind": "build",
         "needs": [
-          "fetch-source-3667353df48043abe8e17667239fed5d9d1244cab14ebc5dae58fc0f935e28e8"
+          "fetch-source-63eacffab51b0c4ced8ac049489a090b49ec03c8cbddd335d4483d79d2af52c9"
         ],
         "network": "none",
         "outputType": "tarball",
         "platform": "linux/amd64",
         "sourceCommit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-        "sourceDest": "source-3667353df48043abe8e17667239fed5d9d1244cab14ebc5dae58fc0f935e28e8",
+        "sourceDest": "source-63eacffab51b0c4ced8ac049489a090b49ec03c8cbddd335d4483d79d2af52c9",
         "sourceReadOnly": true,
         "sourceTreeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
-        "toolchain": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-        "vendorSpecDigest": "sha256:824f5d1d7f2d45a952d5ea326e27ff5eb063f781eded292b4d93c3216428a8cd",
+        "toolchainPlatform": "linux/amd64",
+        "toolchainProducer": {
+          "buildDigest": "sha256:21ee6c12e9fffa245707dcfff741a9049e9d359e770049be88e5b74c0d043143",
+          "component": "nvkr-packer-runtime"
+        },
+        "vendorSpecDigest": "sha256:ff8f3afd09f7ab14b526aa88186f3b3b9c0ced0fdf07c6b1e71752fe7cf10a66",
         "version": "0.23.0",
         "workdir": "/src",
         "writeDir": "nvkr-output"
@@ -895,42 +931,6 @@
         "writeDir": "nvkr-output"
       },
       {
-        "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-        "dest": "source-021a9344c4dca116d1324d31c985fdb4d704b231ac2619a2f8d349327d72fa35",
-        "id": "fetch-source-021a9344c4dca116d1324d31c985fdb4d704b231ac2619a2f8d349327d72fa35",
-        "kind": "fetch",
-        "network": "default",
-        "repo": "https://github.com/dsx-ai-factory/nvke.git",
-        "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
-        "vendorCmd": [
-          "bash",
-          "-ec",
-          {
-            "file": ".github/nvkr-plan-store/scripts/nvke/vendor@52a7226da45e.sh"
-          }
-        ],
-        "vendorImage": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-        "vendorSpecDigest": "sha256:6f9ea133b40b7f785008416c98298eb32b0021c67e7f78829fe3d75c29edac3f"
-      },
-      {
-        "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-        "dest": "source-0a341799957edd2c8ce04d5171fca264a9d492796835db5ceaec0241a0be7f51",
-        "id": "fetch-source-0a341799957edd2c8ce04d5171fca264a9d492796835db5ceaec0241a0be7f51",
-        "kind": "fetch",
-        "network": "default",
-        "repo": "https://github.com/dsx-ai-factory/nvke.git",
-        "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
-        "vendorCmd": [
-          "bash",
-          "-ec",
-          {
-            "file": ".github/nvkr-plan-store/scripts/nvke/vendor@957935cbd691.sh"
-          }
-        ],
-        "vendorImage": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-        "vendorSpecDigest": "sha256:774c5bd9371845bfb953aa8812f6950b551f33ae2d165e3f27523e9470a1f140"
-      },
-      {
         "commit": "8af51273d52dfa07454435d18d37230e582d797a",
         "dest": "source-1088fa6bca19a0d2c6dd68b1ff6e7a9e0300940d59dc85a3cb8d49bcd109d08e",
         "id": "fetch-source-1088fa6bca19a0d2c6dd68b1ff6e7a9e0300940d59dc85a3cb8d49bcd109d08e",
@@ -943,11 +943,16 @@
       },
       {
         "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-        "dest": "source-3667353df48043abe8e17667239fed5d9d1244cab14ebc5dae58fc0f935e28e8",
-        "id": "fetch-source-3667353df48043abe8e17667239fed5d9d1244cab14ebc5dae58fc0f935e28e8",
+        "dest": "source-63eacffab51b0c4ced8ac049489a090b49ec03c8cbddd335d4483d79d2af52c9",
+        "id": "fetch-source-63eacffab51b0c4ced8ac049489a090b49ec03c8cbddd335d4483d79d2af52c9",
         "kind": "fetch",
         "network": "default",
         "repo": "https://github.com/dsx-ai-factory/nvke.git",
+        "toolchainPlatform": "linux/amd64",
+        "toolchainProducer": {
+          "buildDigest": "sha256:21ee6c12e9fffa245707dcfff741a9049e9d359e770049be88e5b74c0d043143",
+          "component": "nvkr-packer-runtime"
+        },
         "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
         "vendorCmd": [
           "bash",
@@ -956,16 +961,42 @@
             "file": ".github/nvkr-plan-store/scripts/nvke/vendor@a3ada540cfe5.sh"
           }
         ],
-        "vendorImage": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-        "vendorSpecDigest": "sha256:824f5d1d7f2d45a952d5ea326e27ff5eb063f781eded292b4d93c3216428a8cd"
+        "vendorSpecDigest": "sha256:ff8f3afd09f7ab14b526aa88186f3b3b9c0ced0fdf07c6b1e71752fe7cf10a66"
       },
       {
         "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-        "dest": "source-48059193cba8be36acd98782b295989423f79781ff7ea61abcee3cad8c2e0a32",
-        "id": "fetch-source-48059193cba8be36acd98782b295989423f79781ff7ea61abcee3cad8c2e0a32",
+        "dest": "source-86be4554501731b5f35b1716c1dff6e74e2571d56456abf406003fe12e9c7af2",
+        "id": "fetch-source-86be4554501731b5f35b1716c1dff6e74e2571d56456abf406003fe12e9c7af2",
         "kind": "fetch",
         "network": "default",
         "repo": "https://github.com/dsx-ai-factory/nvke.git",
+        "toolchainPlatform": "linux/amd64",
+        "toolchainProducer": {
+          "buildDigest": "sha256:21ee6c12e9fffa245707dcfff741a9049e9d359e770049be88e5b74c0d043143",
+          "component": "nvkr-packer-runtime"
+        },
+        "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+        "vendorCmd": [
+          "bash",
+          "-ec",
+          {
+            "file": ".github/nvkr-plan-store/scripts/nvke/vendor@957935cbd691.sh"
+          }
+        ],
+        "vendorSpecDigest": "sha256:ba86e61782ca33eccc711b90b22145136fd05a73ea9e6814db15260acbbd026d"
+      },
+      {
+        "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+        "dest": "source-87c655a5c14b2c74268163887b4f9d5571f31dc04be6aea11f9585d4c04f8ba2",
+        "id": "fetch-source-87c655a5c14b2c74268163887b4f9d5571f31dc04be6aea11f9585d4c04f8ba2",
+        "kind": "fetch",
+        "network": "default",
+        "repo": "https://github.com/dsx-ai-factory/nvke.git",
+        "toolchainPlatform": "linux/amd64",
+        "toolchainProducer": {
+          "buildDigest": "sha256:21ee6c12e9fffa245707dcfff741a9049e9d359e770049be88e5b74c0d043143",
+          "component": "nvkr-packer-runtime"
+        },
         "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
         "vendorCmd": [
           "bash",
@@ -974,26 +1005,29 @@
             "file": ".github/nvkr-plan-store/scripts/nvke/vendor@f04574786e4a.sh"
           }
         ],
-        "vendorImage": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-        "vendorSpecDigest": "sha256:cb528ae00504bebb9a2cd429f6dd783a9a50d6c6c9f73f8763974ef4eb6164b9"
+        "vendorSpecDigest": "sha256:374a97ecafffba2679f6b209cf837964dfd67dc14200daf0bc7069eb56bee85d"
       },
       {
         "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-        "dest": "source-87e85dfed4125f69317f46996e30e0305241c1c79c670544b1e3f4024cb20327",
-        "id": "fetch-source-87e85dfed4125f69317f46996e30e0305241c1c79c670544b1e3f4024cb20327",
+        "dest": "source-98905372466e9b07463b47f37daf5da9dcba3f25269bfc967d6eaf652360259b",
+        "id": "fetch-source-98905372466e9b07463b47f37daf5da9dcba3f25269bfc967d6eaf652360259b",
         "kind": "fetch",
         "network": "default",
         "repo": "https://github.com/dsx-ai-factory/nvke.git",
+        "toolchainPlatform": "linux/amd64",
+        "toolchainProducer": {
+          "buildDigest": "sha256:21ee6c12e9fffa245707dcfff741a9049e9d359e770049be88e5b74c0d043143",
+          "component": "nvkr-packer-runtime"
+        },
         "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
         "vendorCmd": [
           "bash",
           "-ec",
           {
-            "file": ".github/nvkr-plan-store/scripts/nvke/vendor@3c436b37fae5.sh"
+            "file": ".github/nvkr-plan-store/scripts/nvke/vendor@52a7226da45e.sh"
           }
         ],
-        "vendorImage": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-        "vendorSpecDigest": "sha256:03ff8a2f79ef76fc00a05ede7ead4ceb0f160e6b01700e3a561d5ff492a52c22"
+        "vendorSpecDigest": "sha256:b9c6b8a6151362ef3a926679212c8ddf71b232e32679e9d63b8ba5c170882002"
       },
       {
         "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
@@ -1012,6 +1046,28 @@
         ],
         "vendorImage": "docker.io/library/golang@sha256:55395706e9703db746cc507abfc4eb2aea75918f8a8024e4848e2cb81004f5ad",
         "vendorSpecDigest": "sha256:76e40f084f867eab65c6370aa9db1113ff3a1bb53d50656e5f16379a2a682f09"
+      },
+      {
+        "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+        "dest": "source-c48b86b5a8f829d878fda2091842d77ca3f0414e60e7fd214af2a4f4b8889a6f",
+        "id": "fetch-source-c48b86b5a8f829d878fda2091842d77ca3f0414e60e7fd214af2a4f4b8889a6f",
+        "kind": "fetch",
+        "network": "default",
+        "repo": "https://github.com/dsx-ai-factory/nvke.git",
+        "toolchainPlatform": "linux/amd64",
+        "toolchainProducer": {
+          "buildDigest": "sha256:21ee6c12e9fffa245707dcfff741a9049e9d359e770049be88e5b74c0d043143",
+          "component": "nvkr-packer-runtime"
+        },
+        "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+        "vendorCmd": [
+          "bash",
+          "-ec",
+          {
+            "file": ".github/nvkr-plan-store/scripts/nvke/vendor@3c436b37fae5.sh"
+          }
+        ],
+        "vendorSpecDigest": "sha256:5f288a490babd3d88538c1889d2020e8548a2f2f8f1430680d374a3f1fe99e82"
       },
       {
         "commit": "8af51273d52dfa07454435d18d37230e582d797a",
@@ -1034,6 +1090,28 @@
         "treeHash": "c4a54b0b3b615e5bd6df2d591451d7ab03dffc08",
         "vendorImage": "moby/buildkit@sha256:80b15f0735e87bab7bf59ec4d695dfb4a7cfb25521cf56dc75d6f256285b63ef",
         "vendorSpecDigest": "sha256:21687f128768974ac8bcdb14ba9906a8bed7006248c4d8fcfcb5eb3a67785f00"
+      },
+      {
+        "artifact": "https://github.com/anchore/syft/releases/download/v1.51.1/syft_1.51.1_linux_amd64.tar.gz",
+        "artifactPath": "guest-syft",
+        "component": "guest-syft",
+        "digest": "sha256:abca2def61de9952fa06d3977bb1e064818facb9badfce502b450d3d6846a91f",
+        "env": [
+          {
+            "name": "SOURCE_DATE_EPOCH",
+            "value": "1787847909"
+          }
+        ],
+        "executableArchive": {
+          "digest": "sha256:8fcb33017a0dc1058298c923c436d19dfa68ae93968e0b423248542e3afb9fc3",
+          "member": "syft"
+        },
+        "id": "pull-guest-syft",
+        "kind": "pull",
+        "network": "default",
+        "outputType": "host-package",
+        "platform": "linux/amd64",
+        "version": "1.51.1"
       },
       {
         "artifact": "https://releases.ubuntu.com/24.04.5/ubuntu-24.04.5-live-server-amd64.iso",
@@ -1062,6 +1140,7 @@
           "build-nvke-spire-agent",
           "build-ovn-kube-ubuntu",
           "build-ovn-kubernetes-chart",
+          "pull-guest-syft",
           "pull-ubuntu-installer-iso-amd64"
         ]
       }
@@ -1072,6 +1151,35 @@
   "name": "nvke-node-image-ubuntu24-amd64",
   "platform": "linux/amd64",
   "resolvedComponents": [
+    {
+      "Name": "guest-syft",
+      "commit": "91a0032987d91b7411b52f6f5c185c5e7f775495",
+      "fromSource": false,
+      "outputType": "host-package",
+      "platforms": [
+        "linux/amd64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:abca2def61de9952fa06d3977bb1e064818facb9badfce502b450d3d6846a91f"
+        },
+        "evidence": {
+          "none": true
+        },
+        "executable": {
+          "archiveDigest": "sha256:8fcb33017a0dc1058298c923c436d19dfa68ae93968e0b423248542e3afb9fc3",
+          "executableDigest": "sha256:abca2def61de9952fa06d3977bb1e064818facb9badfce502b450d3d6846a91f",
+          "executablePath": "syft",
+          "format": "tar-gzip",
+          "platform": "linux/amd64",
+          "url": "https://github.com/anchore/syft/releases/download/v1.51.1/syft_1.51.1_linux_amd64.tar.gz"
+        },
+        "url": "https://github.com/anchore/syft/releases/download/v1.51.1/syft_1.51.1_linux_amd64.tar.gz"
+      },
+      "repo": "https://github.com/anchore/syft",
+      "sourceDateEpoch": 1787847909,
+      "tag": "v1.51.1"
+    },
     {
       "Name": "nvke-agent",
       "artifactPath": "agent/bin/nvke-agent.deb",
@@ -1137,10 +1245,7 @@
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
       "sourceDateEpoch": 1793236039,
       "tag": "v0.23.0",
-      "toolchainImages": {
-        "amd64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-        "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
-      },
+      "toolchainFromRun": true,
       "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
       "vendorCommand": [
         "bash",
@@ -1203,10 +1308,7 @@
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
       "sourceDateEpoch": 1793236039,
       "tag": "v0.23.0",
-      "toolchainImages": {
-        "amd64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-        "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
-      },
+      "toolchainFromRun": true,
       "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
       "vendorCommand": [
         "bash",
@@ -1246,10 +1348,7 @@
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
       "sourceDateEpoch": 1793236039,
       "tag": "v0.23.0",
-      "toolchainImages": {
-        "amd64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-        "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
-      },
+      "toolchainFromRun": true,
       "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
       "vendorCommand": [
         "bash",
@@ -1281,10 +1380,7 @@
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
       "sourceDateEpoch": 1793236039,
       "tag": "v0.23.0",
-      "toolchainImages": {
-        "amd64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-        "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
-      },
+      "toolchainFromRun": true,
       "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
       "vendorCommand": [
         "bash",
@@ -1324,6 +1420,7 @@
       },
       "fromSource": true,
       "materials": {
+        "guest-syft": "guest-syft",
         "image-inputs": "nvke-image-inputs",
         "installer-iso": "nvke-patched-installer-iso-amd64"
       },
@@ -1334,8 +1431,11 @@
         "architectureVariable": "architecture",
         "buildLogDirectoryVariable": "build_log_directory",
         "buildName": "nvke-node-non-fde.qemu.nvke-non-fde",
+        "guestSBOMFile": "non-fde/guest.cdx.json",
+        "guestScannerBinding": "guest-syft",
         "materialManifest": {
           "kinds": {
+            "guest-syft": "executable",
             "image-inputs": "archive",
             "installer-iso": "disk-image"
           },
@@ -1360,6 +1460,11 @@
           "content": "--- a/os-image/packer/versions.pkr.hcl\n+++ b/os-image/packer/versions.pkr.hcl\n@@ -4,8 +4,8 @@\n packer {\n-  required_version = \"= 1.15.4\"\n+  required_version = \"= 1.16.2\"\n\n   required_plugins {\n     qemu = {\n       source  = \"github.com/hashicorp/qemu\"\n-      version = \"= 1.1.6\"\n+      version = \"= 1.1.8\"\n     }\n",
           "name": "patches/packer-toolchain-version.patch",
           "sha256": "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227"
+        },
+        {
+          "content": "--- a/os-image/packer/nvke-node-fde.pkr.hcl\n+++ b/os-image/packer/nvke-node-fde.pkr.hcl\n@@ -60,7 +60,7 @@\n   # do not let those expected attempts exhaust Packer's handshake counter.\n   ssh_handshake_attempts = 10000\n \n-  shutdown_command = \"sudo shutdown -P now\"\n+  shutdown_command = \"sudo find /home/ubuntu/.ssh -maxdepth 1 -name authorized_keys -delete && sudo shutdown -P now\"\n   vm_name          = \"nvke-node.qcow2\"\n   output_directory = \"${var.output_directory}/fde\"\n   headless         = true\n@@ -161,6 +161,31 @@\n     script           = \"${local.project_root}/scripts/provision.sh\"\n   }\n \n+  # Inventory follows every package mutation on both plain and LUKS2 roots.\n+  provisioner \"file\" {\n+    source      = local.guest_scanner\n+    destination = \"/var/tmp/nvkr-syft\"\n+  }\n+\n+  provisioner \"shell\" {\n+    inline = [\n+      \"printf '%s  %s\\\\n' '${local.guest_scanner_sha256}' /var/tmp/nvkr-syft | sha256sum -c\",\n+      \"chmod 0755 /var/tmp/nvkr-syft\",\n+      \"sudo unshare --net env SYFT_CHECK_FOR_APP_UPDATE=false SYFT_GOLANG_SEARCH_REMOTE_LICENSES=false SYFT_JAVA_USE_NETWORK=false /var/tmp/nvkr-syft scan dir:/ --exclude '/proc/**' --exclude '/sys/**' --exclude '/dev/**' --exclude '/run/**' --exclude '/var/tmp/nvkr-syft' --exclude '/var/tmp/nvkr-guest.cdx.json' --output cyclonedx-json@1.5=/var/tmp/nvkr-guest.cdx.json\",\n+      \"sudo chmod 0644 /var/tmp/nvkr-guest.cdx.json\",\n+    ]\n+  }\n+\n+  provisioner \"file\" {\n+    direction   = \"download\"\n+    source      = \"/var/tmp/nvkr-guest.cdx.json\"\n+    destination = \"${var.output_directory}/fde/guest.cdx.json\"\n+  }\n+\n+  provisioner \"shell\" {\n+    inline = [\"sudo unlink /var/tmp/nvkr-syft && sudo unlink /var/tmp/nvkr-guest.cdx.json\"]\n+  }\n+\n   post-processor \"shell-local\" {\n     # Keep one source-owned final conversion for Make and direct callers.\n     inline = [\"${local.project_root}/scripts/compress-qcow2.sh ${var.output_directory}/fde/nvke-node.qcow2\"]\n--- a/os-image/packer/nvke-node-non-fde.pkr.hcl\n+++ b/os-image/packer/nvke-node-non-fde.pkr.hcl\n@@ -60,7 +60,7 @@\n   # do not let those expected attempts exhaust Packer's handshake counter.\n   ssh_handshake_attempts = 10000\n \n-  shutdown_command = \"sudo shutdown -P now\"\n+  shutdown_command = \"sudo find /home/ubuntu/.ssh -maxdepth 1 -name authorized_keys -delete && sudo shutdown -P now\"\n   vm_name          = \"nvke-node.qcow2\"\n   output_directory = \"${var.output_directory}/non-fde\"\n   headless         = true\n@@ -159,6 +159,31 @@\n     script           = \"${local.project_root}/scripts/provision.sh\"\n   }\n \n+  # Inventory follows every package mutation on both plain and LUKS2 roots.\n+  provisioner \"file\" {\n+    source      = local.guest_scanner\n+    destination = \"/var/tmp/nvkr-syft\"\n+  }\n+\n+  provisioner \"shell\" {\n+    inline = [\n+      \"printf '%s  %s\\\\n' '${local.guest_scanner_sha256}' /var/tmp/nvkr-syft | sha256sum -c\",\n+      \"chmod 0755 /var/tmp/nvkr-syft\",\n+      \"sudo unshare --net env SYFT_CHECK_FOR_APP_UPDATE=false SYFT_GOLANG_SEARCH_REMOTE_LICENSES=false SYFT_JAVA_USE_NETWORK=false /var/tmp/nvkr-syft scan dir:/ --exclude '/proc/**' --exclude '/sys/**' --exclude '/dev/**' --exclude '/run/**' --exclude '/var/tmp/nvkr-syft' --exclude '/var/tmp/nvkr-guest.cdx.json' --output cyclonedx-json@1.5=/var/tmp/nvkr-guest.cdx.json\",\n+      \"sudo chmod 0644 /var/tmp/nvkr-guest.cdx.json\",\n+    ]\n+  }\n+\n+  provisioner \"file\" {\n+    direction   = \"download\"\n+    source      = \"/var/tmp/nvkr-guest.cdx.json\"\n+    destination = \"${var.output_directory}/non-fde/guest.cdx.json\"\n+  }\n+\n+  provisioner \"shell\" {\n+    inline = [\"sudo unlink /var/tmp/nvkr-syft && sudo unlink /var/tmp/nvkr-guest.cdx.json\"]\n+  }\n+\n   post-processor \"shell-local\" {\n     # Keep one source-owned final conversion for Make and direct callers.\n     inline = [\"${local.project_root}/scripts/compress-qcow2.sh ${var.output_directory}/non-fde/nvke-node.qcow2\"]\n--- a/os-image/packer/locals.pkr.hcl\n+++ b/os-image/packer/locals.pkr.hcl\n@@ -14,11 +14,17 @@\n   image_input_records = [for material in local.material_description.materials : material\n     if material.binding == \"image-inputs\" && material.path == \"materials/image-inputs\"\n   ]\n+  guest_scanner_records = [for material in local.material_description.materials : material\n+    if material.binding == \"guest-syft\" && material.path == \"materials/guest-syft\"\n+  ]\n+  guest_scanner_record = local.guest_scanner_records[0]\n+  guest_scanner        = \"${local.material_root}/${local.guest_scanner_record.path}\"\n+  guest_scanner_sha256 = trimprefix(local.guest_scanner_record.digest, \"sha256:\")\n   installer_record   = local.installer_records[0]\n   image_input_record = local.image_input_records[0]\n   material_bound_architectures = {\n     for candidate in [\"amd64\", \"arm64\"] : candidate => candidate\n-    if local.installer_record.architecture == candidate && local.image_input_record.architecture == candidate\n+    if local.installer_record.architecture == candidate && local.image_input_record.architecture == candidate && local.guest_scanner_record.architecture == candidate\n   }\n   # Indexing the material-bound set makes Packer validation fail closed when the\n   # requested architecture does not match both authenticated material records.\n--- a/os-image/packer/scripts/provision.sh\n+++ b/os-image/packer/scripts/provision.sh\n@@ -177,7 +177,8 @@\n   sudo truncate -s 0 /etc/machine-id\n fi\n sudo rm -f /var/lib/dbus/machine-id\n-sudo rm -f /home/ubuntu/.ssh/authorized_keys\n+# The NVKR guest inventory provisioner still needs this connection.\n+# The Packer shutdown command removes the build key after report collection.\n \n sudo install -d -m 0755 /etc/cloud/cloud.cfg.d /etc/netplan\n sudo install -m 0644 \"${SRC}/99-disable-network-config.cfg\" /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg\n",
+          "name": "patches/guest-syft.patch",
+          "sha256": "sha256:0b1fb3ed428af738355568d7f53ac3f0b699537db3bfafab5b09b88e0e90c1de"
         }
       ],
       "platforms": [
@@ -1368,10 +1473,7 @@
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
       "sourceDateEpoch": 1793236039,
       "tag": "v0.23.0",
-      "toolchainImages": {
-        "amd64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-        "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
-      },
+      "toolchainFromRun": true,
       "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
       "vendorCommand": [
         "bash",
@@ -1403,10 +1505,7 @@
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
       "sourceDateEpoch": 1793236039,
       "tag": "v0.23.0",
-      "toolchainImages": {
-        "amd64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-        "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
-      },
+      "toolchainFromRun": true,
       "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
       "vendorCommand": [
         "bash",
@@ -1438,10 +1537,7 @@
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
       "sourceDateEpoch": 1793236039,
       "tag": "v0.23.0",
-      "toolchainImages": {
-        "amd64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
-        "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
-      },
+      "toolchainFromRun": true,
       "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
       "vendorCommand": [
         "bash",

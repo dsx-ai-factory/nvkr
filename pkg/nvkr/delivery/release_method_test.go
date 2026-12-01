@@ -14,7 +14,7 @@ import (
 )
 
 func TestNonDiskReleaseRejectsDiskInspectionMethods(t *testing.T) {
-	for _, method := range []string{"disk-content/v1", "disk-reconciled/v1"} {
+	for _, method := range []string{sbom.DiskGuestInventoryMethod} {
 		t.Run(method, func(t *testing.T) {
 			request := releasePublicationRequestFixture(t, "linux", "amd64")
 			object := &request.Objects[1]
@@ -22,7 +22,7 @@ func TestNonDiskReleaseRejectsDiskInspectionMethods(t *testing.T) {
 			if err := canonical.UnmarshalExact(object.Bytes, &bom); err != nil {
 				t.Fatal(err)
 			}
-			if method == "disk-reconciled/v1" {
+			if method == sbom.DiskGuestInventoryMethod {
 				// Admit the disk method's document shape, then require the
 				// non-disk release output to reject that otherwise-valid method.
 				bom.Metadata.Component.Type = "operating-system"

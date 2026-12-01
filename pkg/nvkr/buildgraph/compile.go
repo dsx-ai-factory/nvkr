@@ -27,7 +27,7 @@ import (
 // artifact producers (NVKR-FR-BLD-001, NVKR-FR-BLD-006). Tier-4 exclusions are never
 // emitted as build nodes (NVKR-FR-RC-026).
 func Compile(r *Resolved) (*ir.Graph, error) {
-	return compile(r, nil)
+	return compile(r, nil, nil)
 }
 
 // CompileForHostPlatforms lowers a resolved graph after the factory has selected
@@ -35,12 +35,29 @@ func Compile(r *Resolved) (*ir.Graph, error) {
 // which digest-pinned VM toolchain enters Build identity; the guest/output
 // platform remains Graph.Platform and node.Platform.
 func CompileForHostPlatforms(r *Resolved, vmHosts map[string]execution.HostPlatform) (*ir.Graph, error) {
-	return compile(r, vmHosts)
+	return compile(r, vmHosts, nil)
 }
 
-func compile(r *Resolved, vmHosts map[string]execution.HostPlatform) (*ir.Graph, error) {
+// CompileWithRuntimeTools binds the selected in-Run producers before deriving
+// source, vendor and Build identities. Standalone compilation has no such authority.
+func CompileWithRuntimeTools(r *Resolved, vmHosts map[string]execution.HostPlatform, tools map[string]ir.ProducedToolchain) (*ir.Graph, error) {
+	return compile(r, vmHosts, tools)
+}
+
+func compile(r *Resolved, vmHosts map[string]execution.HostPlatform, tools map[string]ir.ProducedToolchain) (*ir.Graph, error) {
 	if r == nil {
 		return nil, e.New(e.CodeInvalidCatalog, "cannot compile a nil resolved output")
+	}
+	for component := range tools {
+		found := false
+		for _, selected := range r.Components {
+			if selected.Name == component && selected.FromSource && (selected.BuilderType == "" || selected.BuilderType == catalog.BuilderOCIHermetic || selected.BuilderType == catalog.BuilderVMImage) {
+				found = true
+			}
+		}
+		if !found {
+			return nil, e.New(e.CodeEngineCapability, "runtime selection %q has no supported source producer", component)
+		}
 	}
 	for _, component := range r.Components {
 		if !component.FromSource && component.Prebuilt == nil && component.ExclusionReason != "" {
@@ -191,7 +208,16 @@ func compile(r *Resolved, vmHosts map[string]execution.HostPlatform) (*ir.Graph,
 		} else if t, ok := nc.ToolchainImages[toolchainArch]; ok {
 			vendorImage = t
 		}
-		if vendorImage == "" {
+		var runtimeTool *ir.ProducedToolchain
+		if tool, ok := tools[nc.Name]; ok {
+			if r.Platform != "linux/"+toolchainArch || (nc.BuilderType != "" && nc.BuilderType != catalog.BuilderOCIHermetic && nc.BuilderType != catalog.BuilderVMImage) {
+				return nil, e.New(e.CodeEngineCapability, "component %q requires a native OCI runtime", nc.Name)
+			}
+			runtimeTool, vendorImage, toolchainPlatform = tool.Clone(), "", r.Platform
+		} else if nc.ToolchainFromRun {
+			return nil, e.New(e.CodeEngineCapability, "component %q requires its selected in-Run runtime producer", nc.Name)
+		}
+		if vendorImage == "" && runtimeTool == nil {
 			return nil, e.New(e.CodeUnpinnedSource,
 				"component %q has no toolchain pin for execution architecture %q", nc.Name, toolchainArch)
 		}
@@ -200,7 +226,11 @@ func compile(r *Resolved, vmHosts map[string]execution.HostPlatform) (*ir.Graph,
 		// either the vendor identity or executable IR, so the identity always
 		// authenticates the exact argv the fetch node will execute.
 		vendorCommand := renderArchAll(nc.VendorCommand, arch)
-		vendorSpecDigest, err := ir.VendorSpecIdentity(vendorCommand, vendorImage)
+		vendorNode := ir.Node{VendorCmd: vendorCommand, VendorImage: vendorImage}
+		if len(vendorCommand) != 0 && runtimeTool != nil {
+			vendorNode.ToolchainProducer, vendorNode.ToolchainPlatform = runtimeTool.Clone(), r.Platform
+		}
+		vendorSpecDigest, err := ir.FetchVendorSpecIdentity(vendorNode)
 		if err != nil {
 			return nil, e.Wrap(e.CodeInvalidCatalog, err, "component %q vendor specification", nc.Name)
 		}
@@ -230,16 +260,18 @@ func compile(r *Resolved, vmHosts map[string]execution.HostPlatform) (*ir.Graph,
 			fid = "fetch-" + dest
 			fetchByKey[key] = fid
 			g.Nodes = append(g.Nodes, ir.Node{
-				ID:               fid,
-				Kind:             ir.KindFetch,
-				Network:          ir.NetworkDefault,
-				Repo:             nc.Repo,
-				Commit:           nc.Commit,
-				TreeHash:         nc.TreeHash,
-				Dest:             dest,
-				VendorCmd:        vendorCommand,
-				VendorImage:      vendorImage,
-				VendorSpecDigest: vendorSpecDigest,
+				ID:                fid,
+				Kind:              ir.KindFetch,
+				Network:           ir.NetworkDefault,
+				Repo:              nc.Repo,
+				Commit:            nc.Commit,
+				TreeHash:          nc.TreeHash,
+				Dest:              dest,
+				VendorCmd:         vendorCommand,
+				VendorImage:       vendorImage,
+				ToolchainProducer: vendorNode.ToolchainProducer,
+				ToolchainPlatform: vendorNode.ToolchainPlatform,
+				VendorSpecDigest:  vendorSpecDigest,
 			})
 		}
 		bid := "build-" + nc.Name
@@ -314,6 +346,7 @@ func compile(r *Resolved, vmHosts map[string]execution.HostPlatform) (*ir.Graph,
 			FlakeOutput:       flakeOutput,
 			FlakeLockDigest:   flakeLock,
 			Toolchain:         toolchain,
+			ToolchainProducer: runtimeTool,
 			ToolchainPlatform: toolchainPlatform,
 			Platform:          r.Platform,
 			Network:           buildNetwork,
@@ -421,6 +454,8 @@ func packerConfig(config *catalog.PackerConfig) *ir.PackerConfig {
 		BuildLogDirectoryVariable: config.BuildLogDirectoryVariable,
 		HTTPDirectoryVariable:     config.HTTPDirectoryVariable,
 		AcquisitionArchive:        config.AcquisitionArchive,
+		GuestSBOMFile:             config.GuestSBOMFile,
+		GuestScannerBinding:       config.GuestScannerBinding,
 		Variables:                 variables,
 	}
 }

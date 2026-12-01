@@ -35,6 +35,11 @@ func githubSourceSeeds(plan *Plan, ordered []Node) (map[string]Node, error) {
 		if err != nil {
 			return nil, err
 		}
+		// A produced vendor belongs to its original disk job and runtime
+		// capability; it cannot seed or consume another job's source closure.
+		if instruction.ToolchainProducer != nil {
+			continue
+		}
 		vendor, err := ir.VendorSpecIdentity(instruction.VendorCmd, instruction.VendorImage)
 		if err != nil {
 			return nil, err

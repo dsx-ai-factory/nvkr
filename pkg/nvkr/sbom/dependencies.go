@@ -120,7 +120,7 @@ func validateInventorySemantics(bom *BOM, artifact string) error {
 			method = property.Value
 		}
 	}
-	diskInventory := method == "disk-content/v1" || method == "disk-reconciled/v1" || method == DebianPayloadMethod
+	packageInventory := method == DebianPayloadMethod
 	archiveInventory := method == archiveContentMethod
 	if archiveInventory {
 		outputType := ""
@@ -138,11 +138,11 @@ func validateInventorySemantics(bom *BOM, artifact string) error {
 			}
 		}
 	}
-	if (diskInventory || method == DiskInstalledPackagesMethod) && artifact == "" {
+	if (packageInventory || method == DiskGuestInventoryMethod) && artifact == "" {
 		return e.New(e.CodeVerifyFailed, "disk inventory requires an exact per-artifact subject")
 	}
-	if (method == "disk-reconciled/v1" || method == DiskInstalledPackagesMethod) && bom.Metadata.Component.Type != "operating-system" {
-		return e.New(e.CodeVerifyFailed, "reconciled disk inventory requires an operating-system subject")
+	if (method == DiskGuestInventoryMethod) && bom.Metadata.Component.Type != "operating-system" {
+		return e.New(e.CodeVerifyFailed, "guest inventory requires an operating-system subject")
 	}
 	if method == BundleFilesMethod && artifact == "" {
 		return e.New(e.CodeVerifyFailed, "bundle inventory requires an exact per-artifact subject")
@@ -156,8 +156,8 @@ func validateInventorySemantics(bom *BOM, artifact string) error {
 			if err := validateBundleFileComponent(component); err != nil {
 				return err
 			}
-		} else if component.Type == "file" && !diskInventory && !archiveInventory {
-			return e.New(e.CodeVerifyFailed, "file inventory requires its descriptive disk-content or reconciled disk method")
+		} else if component.Type == "file" && !packageInventory && !archiveInventory {
+			return e.New(e.CodeVerifyFailed, "file inventory requires its package or archive method")
 		}
 		if archiveInventory {
 			archivePaths[component.Name] = tar.TypeReg
@@ -226,7 +226,7 @@ func validateDependencies(bom *BOM) error {
 }
 
 func supportedDependencyMethod(method string) bool {
-	return method == DiskInstalledPackagesMethod || method == "helm-manifests/v1" || method == "syft-cyclonedx/v1" || method == "disk-reconciled/v1" || method == "disk-content/v1" || method == archiveContentMethod || method == BundleFilesMethod || method == DebianPayloadMethod
+	return method == DiskGuestInventoryMethod || method == "helm-manifests/v1" || method == "syft-cyclonedx/v1" || method == archiveContentMethod || method == BundleFilesMethod || method == DebianPayloadMethod
 }
 
 func dependencyMethodNeedsScanner(method string) bool {

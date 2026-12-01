@@ -82,6 +82,24 @@ func checkCrossMemberProducers(plan Plan, record *CompositionRecord) error {
 	seen := map[string][]producer{}
 	for _, build := range plan.Builds {
 		output, _, _ := strings.Cut(build.Name, "/")
+		if tool, internal := plan.internalToolForTarget(build.Name); internal {
+			// Internal runtime Builds belong to their exact consuming output,
+			// and participate in the same cross-member producer comparison.
+			// Input admission also runs before the executable graph is restored.
+			// Derive membership from the admitted Definition, never Graph.Nodes.
+			output = ""
+			for _, consumer := range plan.Definition.Outputs {
+				for _, selected := range consumer.RuntimeTools {
+					if selected != tool.Name {
+						continue
+					}
+					if output != "" && output != consumer.Name {
+						return e.New(e.CodeEngineCapability, "composite runtime %q crosses output owners", tool.Name)
+					}
+					output = consumer.Name
+				}
+			}
+		}
 		member, ok := record.MemberOf(output)
 		if !ok {
 			return e.New(e.CodeUnverifiedRef, "native build %q has no attributed output", build.Name)

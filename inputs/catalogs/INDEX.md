@@ -33,6 +33,7 @@ Recorded declarations only; no producer selection or upstream pin-set verificati
 | <code>"nico"</code> | <code>"nico-flow-chart"</code> | <code>"source"</code> |
 | <code>"nico"</code> | <code>"nico-flow-image"</code> | <code>"source"</code> |
 | <code>"nico"</code> | <code>"nico-prereqs-chart"</code> | <code>"source"</code> |
+| <code>"node-images"</code> | <code>"guest-syft"</code> | <code>"acquisition"</code> |
 | <code>"node-images"</code> | <code>"nvke-agent"</code> | <code>"source"</code> |
 | <code>"node-images"</code> | <code>"nvke-agent-diagnostic"</code> | <code>"source"</code> |
 | <code>"node-images"</code> | <code>"nvke-cni-calico"</code> | <code>"source"</code> |
@@ -205,4 +206,5 @@ Recorded declarations only; no producer selection or upstream pin-set verificati
 | <code>"tools"</code> | <code>"syft"</code> | <code>"acquisition"</code> |
 | <code>"tools"</code> | <code>"vmnet-client"</code> | <code>"acquisition"</code> |
 | <code>"tools"</code> | <code>"vmnet-helper"</code> | <code>"acquisition"</code> |
-| <code>"tools/disk-inspector"</code> | <code>"nvkr-disk-inspect"</code> | <code>"source"</code> |
+| <code>"tools/packer-runtime"</code> | <code>"nvkr-packer-runtime"</code> | <code>"source"</code> |
+| <code>"tools/packer-runtime"</code> | <code>"nvkr-packer-runtime-nightly"</code> | <code>"source"</code> |

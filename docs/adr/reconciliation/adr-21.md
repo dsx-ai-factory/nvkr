@@ -31,67 +31,27 @@ and Run-bundle commits remain separate transactions; interrupted regeneration re
 owners and all checks. No hosted refresh or producer execution validates this migration. The
 [maintenance guide](../../catalog-maintenance.md#maintain-producer-copies) owns recovery and the excluded-copy inventory.
 
-Native image maintenance (#243) adds an authored main-branch workflow owned by `njhensley`, with Monday
-06:00 UTC preparation and relevant-source change triggers. It reuses native preparation and verification,
-retains separate image archives, admits a complete four-image set against reviewed per-image exceptions,
-publishes only to existing internal candidate packages, and requires independent-reader read-back plus
-native pulls before proposing catalog/overlay/Environment changes and owner regeneration. Offline contracts
-cover invalid/expired exceptions, incomplete sets, source-attempt mismatches, archive/configuration and
-measurement substitution, overlay rebinding and profile updates, and review-branch retry/refusal behavior.
-The current authored-input inventory has a read-only repin preview; that is not a live refresh.
-Refresh notification contracts cover reuse of one labeled or legacy-title issue,
-create-once retry routing, lookup failures, and silence for unchanged successful
-measurements and successful publication. Native image push paths are checked against
-the module-local inspector dependency graph for both Linux architectures. Manifest
-comparison and routing are diagnostic only; these offline tests do not exercise
-GitHub issue writes, hosted matrix outputs or a live refresh.
-The comparison, notification and review-proposal adapters now live in
-`pkg/nvkr/toolchainmaintenance`. Comparison uses the existing packed/tree Plan loader directly;
-proposal checks the complete candidate file set before creating remote blobs. Go contracts cover
-manifest equality and refusal, issue reuse, create-once routing, review-branch retries and closed
-proposals. These ports have no new hosted publication or notification evidence.
+Native image maintenance is retired. Each native disk job builds its selected
+Packer runtime from the pinned NVKR Dockerfile with rootless BuildKit, retains
+the original OCI archive and loads that image into the job's Docker daemon.
+The original owner binds archive, manifest and configuration digests, native
+platform, logical runtime Build and daemon identity before consumer execution.
+Fake-runtime contracts cover substitution, changed bytes, wrong platforms,
+multiple images and revocation; these are not real Docker acceptance.
 
-The [publication attempt](https://github.com/dsx-ai-factory/nvkr/actions/runs/42939744937)
-admitted preparation `42904976235` attempt 1, published all four approved candidate subjects, and passed
-independent-reader native verification on AMD64 and ARM64. Its proposal failed after repinning:
-generated overlays had new toolchain pins while their frozen producer policy retained the old pins,
-so catalog-refresh generation returned `pipeline-drift`. Clean main at `d4cb377b` passed both overlay
-and catalog-refresh checks before repinning; the failure was introduced by the proposal path.
-Repin now updates the named producer-overlay policy, and the proposal regenerates overlays before
-dependent workflows. A contract fixture reproduces the old drift and verifies that regeneration
-preserves the new pins without editing exception records. Workflow-order and proposal-path contracts
-retain the pre-repin drift check and restrict policy edits to that one owner file.
-Explicit native substitutions also bind local configuration-ID replacements to the approved
-image IDs. The overlay regression covers base/frozen producers and substitution sources; ambiguous
-cross-architecture mappings return a coded error before any input is written. The same fixture
-checks local diagnostic predecessor bindings; the proposal admits only their exact authored file
-under `toolchains/`, leaving image build locks outside its write set.
-Maintained consumer pins and local AMD64 image IDs select these published subjects; disk producer
-contracts require Packer `1.16.2`, matching the candidate source lock. Frozen/local overlays and generated
-bundles follow those inputs. [Development Run 43774985236](https://github.com/dsx-ai-factory/nvkr/actions/runs/43774985236)
-stopped all eight disk builds at `packer validate`: the pinned NVKE project requires Packer `= 1.15.4` and
-QEMU plugin `= 1.1.6`. Disk producers that select Packer `1.16.2` now carry a content-addressed catalog patch that moves both pins to
-`1.16.2` and `1.1.8`. A local `packer validate` in both pinned images accepts the patched project.
-The patched disk Build identities have not been executed end to end.
-The AMD64 local demo used by `nvkr-nightly.yml` has a separate diagnostic selection:
-Packer `1.15.4` and QEMU plugin `1.1.6`, matching NVKE main at `2f31480b360cbd7fc9d9db7a6ba274a8d0fd5049`.
-The existing builder selects those pinned archives and executables only with `--nightly`;
-its default maintenance inputs, published image pins and ARM64 selection are unchanged.
-This variant carries no version-pin patch. The other disk producers declare Packer `1.16.2` and carry
-the catalog patch above.
-The AMD64 variant's committed toolchain pins retain the `1.16.2` candidate selection.
-The launcher must replace them with its fresh diagnostic image to satisfy the variant's
-`1.15.4` contract; executing the variant with its committed pins fails closed at preflight.
-Local contracts check selection, admission and build/validation arguments. A successful hosted
-build/site/tenant/cleanup cycle with this rebuilt toolchain remains unrecorded.
-The corrected hosted proposal/App exchange remains unexercised; this publication attempt does not
-demonstrate a human environment-approval pause or complete refresh acceptance. GitHub rulesets,
-protected-environment review, private carrier retention, review-record authenticity and registry
-credential access remain operational prerequisites. Exceptions
-are candidate-only; source-lock general license/security gates remain unresolved. The historical
-[Go-pin rebuild](https://github.com/dsx-ai-factory/nvkr/actions/runs/39521422867) failed on both native
-architectures at Docker archive export before validation; it supplies no publication evidence. Current
-main already selects the container-backed Buildx driver for that export path.
+Maintained AMD64 and ARM64 disk producers select Packer 1.16.2 and QEMU plugin
+1.1.8 with the existing NVKR-side version patch. The local AMD64 demo preserves
+its Packer 1.15.4 and QEMU plugin 1.1.6 pins in a separate in-Run runtime producer.
+Neither selection requires a published native-toolchain image or reader
+credential. Runtime image bytes need not reproduce between Runs; the logical
+runtime Build remains an input to each consumer's Build and vendor identities.
+
+Both maintained disk Definitions compile and render for both architectures,
+including plain and FDE outputs. The new guest provisioner patch passes apply
+and reverse checks against the pinned NVKE source. Packer validation, real
+Docker loading, a hosted image build and signed publication have not been
+exercised for this change. Historical native-image maintenance Runs do not
+establish acceptance for these in-Run runtimes.
 
 | Owner | Implemented and contract-tested | Remaining capability or acceptance |
 |---|---|---|

@@ -36,10 +36,10 @@ ambiguous names, and inspect the selected catalog through `run plan`. The singul
 shared utility and action pins. Do not silently refresh a stale overlay or independently bump a derived
 pin-set member.
 
-For GitHub generation or standalone CLI diagnostics, follow [consumer toolchain access](../../../../docs/toolchain-maintenance.md#declare-consumer-access)
-to classify every selected image in the Environment before work. Follow its migration guidance for
-ordinary hosted access and explicit source/location bindings; private startup and ordinary hosted routes
-remain unsupported.
+For GitHub generation or standalone CLI diagnostics, follow [pipeline input admission](../../../../docs/generate-pipeline.md#generate-and-check-the-bundle)
+to classify selected external images in the Environment before work. Maintained disk
+jobs build and admit their own Packer runtime. Private startup and ordinary hosted
+image routes remain unsupported.
 
 Publication format selection belongs to the Environment. Read the [OCI representation
 contract](../../../../docs/publication-architecture.md#oci-representation) before selecting

@@ -5,6 +5,43 @@ apiVersion: nvkr.dev/definition/v5
 catalog:
   base: ../../catalogs/nvke
 cosignTool: cosign-module-tags
+internalTools:
+- catalog:
+    base: ../../catalogs/tools/packer-runtime
+  components:
+  - nvkr-packer-runtime
+  format: oci
+  name: nvke-node-fde-ubuntu24-amd64-runtime
+  platform: linux/amd64
+  result: nvkr-packer-runtime
+  sbomTool: syft-amd64
+- catalog:
+    base: ../../catalogs/tools/packer-runtime
+  components:
+  - nvkr-packer-runtime
+  format: oci
+  name: nvke-node-fde-ubuntu24-arm64-runtime
+  platform: linux/arm64
+  result: nvkr-packer-runtime
+  sbomTool: syft-arm64
+- catalog:
+    base: ../../catalogs/tools/packer-runtime
+  components:
+  - nvkr-packer-runtime
+  format: oci
+  name: nvke-node-image-ubuntu24-amd64-runtime
+  platform: linux/amd64
+  result: nvkr-packer-runtime
+  sbomTool: syft-amd64
+- catalog:
+    base: ../../catalogs/tools/packer-runtime
+  components:
+  - nvkr-packer-runtime
+  format: oci
+  name: nvke-node-image-ubuntu24-arm64-runtime
+  platform: linux/arm64
+  result: nvkr-packer-runtime
+  sbomTool: syft-arm64
 kind: Definition
 metadata:
   description: Build the maintained native AMD64 and ARM64 Ubuntu 24.04 plain and
@@ -14,9 +51,9 @@ outputs:
 - catalog:
     base: ../../catalogs/node-images
     overlays:
-    - ../../catalogs/node-images/variants/native-toolchains.yaml
     - ../../catalogs/node-images/variants/ubuntu24.json
   components:
+  - guest-syft
   - nvke-agent
   - nvke-cni-calico
   - nvke-cni-ovn
@@ -32,12 +69,20 @@ outputs:
   format: disk-image
   name: nvke-node-fde-ubuntu24-amd64
   platform: linux/amd64
+  runtimeTools:
+    nvke-cni-calico: nvke-node-fde-ubuntu24-amd64-runtime
+    nvke-doca-ovs: nvke-node-fde-ubuntu24-amd64-runtime
+    nvke-image-inputs: nvke-node-fde-ubuntu24-amd64-runtime
+    nvke-kubeadm-distro: nvke-node-fde-ubuntu24-amd64-runtime
+    nvke-node-fde-amd64: nvke-node-fde-ubuntu24-amd64-runtime
+    nvke-patched-installer-iso-amd64: nvke-node-fde-ubuntu24-amd64-runtime
+    nvke-spire-agent: nvke-node-fde-ubuntu24-amd64-runtime
 - catalog:
     base: ../../catalogs/node-images
     overlays:
-    - ../../catalogs/node-images/variants/native-toolchains.yaml
     - ../../catalogs/node-images/variants/ubuntu24.json
   components:
+  - guest-syft
   - nvke-agent
   - nvke-cni-calico
   - nvke-cni-ovn
@@ -53,12 +98,20 @@ outputs:
   format: disk-image
   name: nvke-node-fde-ubuntu24-arm64
   platform: linux/arm64
+  runtimeTools:
+    nvke-cni-calico: nvke-node-fde-ubuntu24-arm64-runtime
+    nvke-doca-ovs: nvke-node-fde-ubuntu24-arm64-runtime
+    nvke-image-inputs: nvke-node-fde-ubuntu24-arm64-runtime
+    nvke-kubeadm-distro: nvke-node-fde-ubuntu24-arm64-runtime
+    nvke-node-fde-arm64: nvke-node-fde-ubuntu24-arm64-runtime
+    nvke-patched-installer-iso: nvke-node-fde-ubuntu24-arm64-runtime
+    nvke-spire-agent: nvke-node-fde-ubuntu24-arm64-runtime
 - catalog:
     base: ../../catalogs/node-images
     overlays:
-    - ../../catalogs/node-images/variants/native-toolchains.yaml
     - ../../catalogs/node-images/variants/ubuntu24.json
   components:
+  - guest-syft
   - nvke-agent
   - nvke-cni-calico
   - nvke-cni-ovn
@@ -74,12 +127,20 @@ outputs:
   format: disk-image
   name: nvke-node-image-ubuntu24-amd64
   platform: linux/amd64
+  runtimeTools:
+    nvke-cni-calico: nvke-node-image-ubuntu24-amd64-runtime
+    nvke-doca-ovs: nvke-node-image-ubuntu24-amd64-runtime
+    nvke-image-inputs: nvke-node-image-ubuntu24-amd64-runtime
+    nvke-kubeadm-distro: nvke-node-image-ubuntu24-amd64-runtime
+    nvke-node-image-amd64: nvke-node-image-ubuntu24-amd64-runtime
+    nvke-patched-installer-iso-amd64: nvke-node-image-ubuntu24-amd64-runtime
+    nvke-spire-agent: nvke-node-image-ubuntu24-amd64-runtime
 - catalog:
     base: ../../catalogs/node-images
     overlays:
-    - ../../catalogs/node-images/variants/native-toolchains.yaml
     - ../../catalogs/node-images/variants/ubuntu24.json
   components:
+  - guest-syft
   - nvke-agent
   - nvke-cni-calico
   - nvke-cni-ovn
@@ -95,4 +156,12 @@ outputs:
   format: disk-image
   name: nvke-node-image-ubuntu24-arm64
   platform: linux/arm64
+  runtimeTools:
+    nvke-cni-calico: nvke-node-image-ubuntu24-arm64-runtime
+    nvke-doca-ovs: nvke-node-image-ubuntu24-arm64-runtime
+    nvke-image-inputs: nvke-node-image-ubuntu24-arm64-runtime
+    nvke-kubeadm-distro: nvke-node-image-ubuntu24-arm64-runtime
+    nvke-node-image: nvke-node-image-ubuntu24-arm64-runtime
+    nvke-patched-installer-iso: nvke-node-image-ubuntu24-arm64-runtime
+    nvke-spire-agent: nvke-node-image-ubuntu24-arm64-runtime
 sbomTool: syft-module-tags

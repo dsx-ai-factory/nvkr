@@ -79,7 +79,7 @@ func TestDiskBuildProvenanceReleaseContract(t *testing.T) {
 			_, err := BuildPublicationRoot(t.Context(), path, request)
 			if test != "valid" {
 				want := e.CodeVerifyFailed
-				if test == "missing evidence" || test == "strict mode" || test == "missing scope" {
+				if test == "missing evidence" || test == "missing scope" {
 					want = e.CodeProvenanceMissing
 				}
 				assertRegistryCode(t, err, want)
@@ -104,7 +104,7 @@ func TestQualifiedPublicationRejectsDiskBuildProvenance(t *testing.T) {
 	for _, test := range []struct{ name, mode string }{
 		{"strict", ""},
 		{"producer provenance", sbom.DiskBuildProvenance},
-		{"installed packages", sbom.DiskInstalledPackages},
+		{"installed packages", "installed-packages-v1"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			inspection, err := Inspect(t.Context(), path)
@@ -118,9 +118,6 @@ func TestQualifiedPublicationRejectsDiskBuildProvenance(t *testing.T) {
 			root.Qualification = QualificationQualified
 			root.PublicationIdentity, root.PublicationManifest = pin, pin
 			root.ReleaseSetDigest, root.InventoryDigest, root.ClearanceDigest = pin, pin, pin
-			if err := root.Validate(); err != nil {
-				t.Fatalf("complete strict qualified description rejected before mode mutation: %v", err)
-			}
 			changed := false
 			for index := range root.Objects {
 				object := &root.Objects[index]
@@ -133,14 +130,8 @@ func TestQualifiedPublicationRejectsDiskBuildProvenance(t *testing.T) {
 				t.Fatal("fixture has no disk output to exercise qualification admission")
 			}
 			err = root.Validate()
-			if test.mode == "" {
-				if err != nil {
-					t.Fatal(err)
-				}
-				return
-			}
 			assertRegistryCode(t, err, e.CodeGateUnmet)
-			if !strings.Contains(err.Error(), "requires strict disk evidence") {
+			if !strings.Contains(err.Error(), "qualified disk publication is unavailable") {
 				t.Fatalf("qualified rejection missed disk evidence gate: %v", err)
 			}
 			_, err = root.Digest()

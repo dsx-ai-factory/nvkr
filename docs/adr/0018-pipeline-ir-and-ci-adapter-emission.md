@@ -612,8 +612,8 @@ reference, comparing names case-insensitively; it does not establish the grants 
 development mode and build-only mode grant no image access. Private toolchains use a separate preparation
 step with `contents: read` and no workflow package scope. Only preparation and the manifest preflight below receive the declared secret and
 account variable; foreign owners and lookalike paths outside the declared roots receive no reader.
-Maintained Environments declare `ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains` and the independent
-`NVKR_REGISTRY_READ` / `NVKR_REGISTRY_READ_USER` references. Adding an output namespace requires no
+Maintained disk Environments build their native Packer runtime in the job and no longer declare the
+private native-toolchain root or its reader credentials. Adding an output namespace requires no
 code allowlist or security-test enrollment. The access declaration changes Environment/Plan identity,
 not logical Build identity; existing GitHub Environments, including ordinary hosted configurations, must
 declare their complete selected image roots before regeneration. Private startup containers/services and
@@ -649,7 +649,7 @@ gets its own probe job, including native ARC placements under their protected En
 jobs require successful preflight; completion-scheduled verification also retains explicit preflight
 success predicates through dependency reduction and reusable worker projection. Probe jobs load the
 delivered final Plan, never a separately authored image list. The current selection covers projected
-execution images and strict disk inspectors; the complete cross-owner image-use inventory remains a
+registry-backed execution images; in-Run images are admitted from their live producer instead. The complete cross-owner image-use inventory remains a
 separate capability. Explicitly public job/service startup images may be probed; private startup
 images have no admitted provider startup credential route and fail before bundle output.
 
@@ -699,21 +699,18 @@ not a retained capability or execution authorization.
 Before toolchain preparation or producer work the helper binds the native host and observes cgroup-capped
 CPU/memory, held-workspace capacity and KVM through the existing single-use VM admission. It repeats admission
 inside the producer deadline, uses the same guarded Docker device projection, and closes/joins all held owners.
-Published native Packer pins remain required. The strict disk-evidence mode additionally requires the full
-inspector image and measured executable pins. Explicit candidate `diskEvidence: build-provenance-v1` omits inspector
-preparation and execution; it authenticates live producer/material evidence under ADR-13/20 instead.
-This is the NVKE and M3 MVP producer-provenance scope; full inspection and material reconciliation remain
-deferred hardening (ADR-13 §6).
+The group builds the native Packer runtime through rootless BuildKit and loads the computed image into
+the job daemon under its original producer owner. `guest-inventory-v1` collects pinned offline Syft
+inventory in the plain or FDE guest before shutdown and binds it to the final QCOW2. The fallback
+`build-provenance-v1` authenticates live producer/material evidence without inventory. The strict
+out-of-band inspector and its diagnostic transport are retired (ADR-13 §6).
 The ARC group sums only executed material-producer budgets, applying the selected VM class ceiling to its
 root producer. Synthetic SBOM/package nodes do not each add an adapter-default hour. One shared adapter-default
 hour covers public toolchain pulls (each bounded to fifteen minutes), terminal observation,
 `CompleteHostedDiskPublication` and, in per-output mode, offline `executePackage` preparation. These operations
-share the helper deadline; the hour is not a separate allowance for each operation. Strict inspection additionally
-reuses the selected profile's per-member plus acquisition join budget. Beyond the helper deadline, the job
+share the helper deadline; the hour is not a separate allowance for each operation. Beyond the helper deadline, the job
 reserves fifteen minutes shared across provider pre-steps and successful carrier packing/uploads, and five
-minutes each for cleanup and failed Packer diagnostic upload. Strict inspection reserves another five minutes
-for its independently bounded, always-run diagnostic upload; build-provenance mode does not charge that absent
-upload. Each producer is
+minutes each for cleanup and failed Packer diagnostic upload. Each producer is
 independently bounded; earlier caller deadlines still win. GitHub permits at most six hours for an explicit
 [step timeout](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepstimeout-minutes),
 including on self-hosted runners. The disk step emits that timeout only when its full helper deadline plus
@@ -730,15 +727,14 @@ sealing emits no route. Diagnostic transport grants no artifact, receipt or rele
 Current availability is not a capacity reservation. The local runtime observations
 remain unqualified descriptions; the complete hosted finalizer, signing and consumer checks own the production claim.
 
-Native preparation is a separate read-only-permission workflow that builds both images and records exact local
-image/tool measurements on matching native hosts. Measurements do not supply publication approval or registry
-pins. Toolchain publication gates and full generated NVKE operational acceptance remain unresolved until separately
-recorded; the generation contract must not fill those inputs with placeholders.
+The generated disk job owns native runtime production and consumption on matching native hosts.
+Runtime observation records exact archive, manifest and config identities; it makes no byte-reproducibility
+claim. Full generated NVKE operational acceptance must be recorded separately for both architectures.
 
 Held Linux Podman execution uses a package-owned, initially empty `XDG_CONFIG_HOME`, removed by the same
 runtime owner on close. It does not inherit caller Podman configuration or ambient storage-driver overrides;
 this is configuration isolation, not a new user-namespace or provider boundary. An explicit typed
-`podmanStorageDriver` is supported by the held inspector and Environment-bound direct-Packer admission,
+`podmanStorageDriver` is supported by Environment-bound direct-Packer admission,
 where command arguments and observed driver must agree. Complete-Plan local, GitHub and execute-node
 adapters reject nonempty overrides before work because other runner, utility and producer routes do not
 yet project that setting. Empty preserves the runtime's existing store selection.

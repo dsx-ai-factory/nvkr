@@ -16,11 +16,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/google/go-containerregistry/pkg/v1/empty"
+	"github.com/google/go-containerregistry/pkg/v1/layout"
+	"github.com/google/go-containerregistry/pkg/v1/mutate"
 )
 
 func persistDebianSBOMFixture(t *testing.T, plan *Plan, artifacts map[string]Artifact, subject string, bom *sbom.BOM) {
@@ -44,6 +49,75 @@ func persistDebianSBOMFixture(t *testing.T, plan *Plan, artifacts map[string]Art
 			t.Fatal(err)
 		}
 	}
+	persistPackageRuntimeDescriptionFixture(t, plan, artifacts)
+}
+
+// These descriptions exercise publication joins; they do not simulate live
+// image production or grant an execution capability.
+func persistPackageRuntimeDescriptionFixture(t *testing.T, plan *Plan, artifacts map[string]Artifact) packageRuntimeUse {
+	t.Helper()
+	node := planNode(plan, "agent/sbom")
+	tool, ok := plan.runtimeToolForNode(node)
+	if !ok {
+		t.Fatal("fixture lacks package runtime")
+	}
+	write := func(path string, value any) {
+		t.Helper()
+		raw, err := canonical.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := writeFactoryFile(t.Context(), path, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(artifacts[tool.ObservationArtifactID].Path, struct{}{})
+	write(filepath.Join(artifacts[tool.SBOMArtifactID].Path, "index.json"), struct{}{})
+	image, err := mutate.ConfigFile(empty.Image, &v1.ConfigFile{OS: "linux", Architecture: strings.TrimPrefix(tool.Platform, "linux/")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := image.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := image.ConfigName()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	lp, err := layout.Write(root, empty.Index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lp.AppendImage(image); err != nil {
+		t.Fatal(err)
+	}
+	archive := artifacts[tool.ArtifactID].Path
+	if err := os.MkdirAll(filepath.Dir(archive), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	packed := filepath.Join(root, "runtime.tar")
+	if err := transportarchive.Pack(t.Context(), packed, root, []string{"oci-layout", "index.json", "blobs"}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(packed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFactoryFile(t.Context(), archive, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	binding := pipeline.ProducedImageBinding{BuildDigest: tool.BuildDigest, Component: tool.Component, Platform: tool.Platform,
+		ArchiveDigest: pipeline.FileDigest(raw), ManifestDigest: manifest.String(), ConfigDigest: config.String()}
+	write(artifacts[tool.ResultArtifactID].Path, pipeline.ArtifactResult{Component: tool.Component, SHA256: binding.ArchiveDigest, Size: int64(len(raw))})
+	record, directory, err := expectedPackageRuntimeUse(t.Context(), plan, node, func(path string) (string, error) { return path, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.Binding = binding
+	write(filepath.Join(directory, internalToolUseFile), record)
+	return record
 }
 
 // Serialized evidence remains descriptive until publication rejoins its exact
@@ -67,7 +141,7 @@ func TestDebianPublicationSBOMRequiresOriginalAuthorityBindings(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			profile := environment.DiskInspectionProfiles[environment.UtilityPlatform]
+			profile := environment.PackageInspectionProfiles[environment.UtilityPlatform]
 			bom, err = sbom.WithDependencies(bom, []sbom.Component{{Type: "library", Name: "payload", Version: "1", PURL: "pkg:generic/payload@1"}}, "syft-cyclonedx/v1", profile.ScannerDigest)
 			if err != nil {
 				t.Fatal(err)
@@ -134,9 +208,9 @@ func TestDebianProducerSBOMExecutesPinnedPackageAndPayloadOwners(t *testing.T) {
 	pin := source.Tools[d.SBOMTool]
 	pin.ArchiveDigest, pin.ExecutableDigest = pipeline.FileDigest(script), pipeline.FileDigest(script)
 	source.Tools[d.SBOMTool] = pin
-	profile := environment.DiskInspectionProfiles[environment.UtilityPlatform]
+	profile := environment.PackageInspectionProfiles[environment.UtilityPlatform]
 	profile.ScannerDigest, profile.PackageReaderDigest, profile.MaxFilesystemBytes = pin.ExecutableDigest, pipeline.FileDigest(readerBytes), 1<<20
-	environment.DiskInspectionProfiles[environment.UtilityPlatform] = profile
+	environment.PackageInspectionProfiles[environment.UtilityPlatform] = profile
 	stack, err := catalog.ApplyStack(&source)
 	if err != nil {
 		t.Fatal(err)
@@ -184,6 +258,7 @@ func TestDebianProducerSBOMExecutesPinnedPackageAndPayloadOwners(t *testing.T) {
 	if err := executeSBOM(ctx, plan, nodes["agent/sbom"], artifacts, io.Discard); err != nil {
 		t.Fatal(err)
 	}
+	persistPackageRuntimeDescriptionFixture(t, plan, artifacts)
 	objects, err := sbomPublicationObjects(ctx, plan, artifacts["sbom/agent"], artifacts, func(path string) (string, error) { return path, nil })
 	if err != nil || len(objects) != 2 {
 		t.Fatalf("executed Debian evidence failed publication admission: %v", err)

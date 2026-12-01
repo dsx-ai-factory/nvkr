@@ -57,8 +57,8 @@ func TestPublicBootstrapPublicationAdmission(t *testing.T) {
 			{"public", sbom.DiskBuildProvenance, map[string]string{"luks_passphrase": "changeit"}, ""},
 			{"missing", sbom.DiskBuildProvenance, nil, e.CodeEngineCapability},
 			{"private", sbom.DiskBuildProvenance, map[string]string{"luks_passphrase": "must-never-echo"}, e.CodeEngineCapability},
-			{"strict", "", map[string]string{"luks_passphrase": "changeit"}, e.CodeEngineCapability},
-			{"packages", sbom.DiskInstalledPackages, map[string]string{"luks_passphrase": "changeit"}, e.CodeEngineCapability},
+			{"retired strict", "strict", map[string]string{"luks_passphrase": "changeit"}, e.CodeEngineCapability},
+			{"packages", "installed-packages-v1", map[string]string{"luks_passphrase": "changeit"}, e.CodeEngineCapability},
 		} {
 			t.Run(platform+"/"+test.name, func(t *testing.T) {
 				plan, err := compilePublicBootstrapPublicationPlan(t, platform, "luks2", test.mode, test.variables)
@@ -83,7 +83,7 @@ func TestPublicBootstrapPublicationAdmission(t *testing.T) {
 
 func TestPublicBootstrapPublicationRejectsInspectionModeDrift(t *testing.T) {
 	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
-		for _, mode := range []string{"", sbom.DiskInstalledPackages} {
+		for _, mode := range []string{"strict", "installed-packages-v1"} {
 			t.Run(platform+"/"+mode, func(t *testing.T) {
 				plan := publicBootstrapPublicationPlan(t, platform, "luks2", sbom.DiskBuildProvenance, map[string]string{"luks_passphrase": "changeit"})
 				// Start with an admitted Plan, then substitute inspection policy.

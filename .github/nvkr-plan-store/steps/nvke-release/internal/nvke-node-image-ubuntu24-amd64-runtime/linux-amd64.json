@@ -1,0 +1,127 @@
+{
+  "buildDigest": "sha256:21ee6c12e9fffa245707dcfff741a9049e9d359e770049be88e5b74c0d043143",
+  "catalogDigest": "sha256:e1cf6e54dc65eb61943a1aacc307b0be9dbe297526f9c84c6815093677654628",
+  "components": [
+    "nvkr-packer-runtime"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifactPath": "nvkr-output/runtime.oci.tar",
+        "builderType": "buildkit-rootless",
+        "command": [
+          "sh",
+          "-ec",
+          {
+            "file": ".github/nvkr-plan-store/scripts/nvkr-packer-runtime/build@1e2fe1926304.sh"
+          }
+        ],
+        "component": "nvkr-packer-runtime",
+        "env": [
+          {
+            "name": "CGO_ENABLED",
+            "value": "0"
+          },
+          {
+            "name": "GOAMD64",
+            "value": "v1"
+          },
+          {
+            "name": "GOARCH",
+            "value": "amd64"
+          },
+          {
+            "name": "GOFLAGS",
+            "value": "-trimpath -buildvcs=false"
+          },
+          {
+            "name": "GOOS",
+            "value": "linux"
+          },
+          {
+            "name": "GOTOOLCHAIN",
+            "value": "local"
+          },
+          {
+            "name": "LC_ALL",
+            "value": "C"
+          },
+          {
+            "name": "SOURCE_DATE_EPOCH",
+            "value": "1795215368"
+          },
+          {
+            "name": "TZ",
+            "value": "UTC"
+          }
+        ],
+        "id": "build-nvkr-packer-runtime",
+        "kind": "build",
+        "needs": [
+          "fetch-source-b191ed80767ba8d10973d4223948da5f80d71294946a03b4be4c7da2684bb447"
+        ],
+        "network": "default",
+        "outputType": "oci-image",
+        "platform": "linux/amd64",
+        "sourceCommit": "27beccdc6c8976a81526e0db01d22d6ec9b1dc74",
+        "sourceDest": "source-b191ed80767ba8d10973d4223948da5f80d71294946a03b4be4c7da2684bb447",
+        "sourceReadOnly": true,
+        "sourceTreeHash": "c9fe9fffb7e94480a3475b41bcb1b7a6e1bcf7ed",
+        "toolchain": "moby/buildkit@sha256:80b15f0735e87bab7bf59ec4d695dfb4a7cfb25521cf56dc75d6f256285b63ef",
+        "vendorSpecDigest": "sha256:21687f128768974ac8bcdb14ba9906a8bed7006248c4d8fcfcb5eb3a67785f00",
+        "version": "27beccdc6c8976a81526e0db01d22d6ec9b1dc74",
+        "workdir": "/src",
+        "writeDir": "nvkr-output"
+      },
+      {
+        "commit": "27beccdc6c8976a81526e0db01d22d6ec9b1dc74",
+        "dest": "source-b191ed80767ba8d10973d4223948da5f80d71294946a03b4be4c7da2684bb447",
+        "id": "fetch-source-b191ed80767ba8d10973d4223948da5f80d71294946a03b4be4c7da2684bb447",
+        "kind": "fetch",
+        "network": "default",
+        "repo": "https://github.com/dsx-ai-factory/nvkr.git",
+        "treeHash": "c9fe9fffb7e94480a3475b41bcb1b7a6e1bcf7ed",
+        "vendorImage": "moby/buildkit@sha256:80b15f0735e87bab7bf59ec4d695dfb4a7cfb25521cf56dc75d6f256285b63ef",
+        "vendorSpecDigest": "sha256:21687f128768974ac8bcdb14ba9906a8bed7006248c4d8fcfcb5eb3a67785f00"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "build-nvkr-packer-runtime"
+        ]
+      }
+    ],
+    "platform": "linux/amd64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "internal/nvke-node-image-ubuntu24-amd64-runtime",
+  "platform": "linux/amd64",
+  "resolvedComponents": [
+    {
+      "Name": "nvkr-packer-runtime",
+      "artifactPath": "nvkr-output/runtime.oci.tar",
+      "buildCommand": [
+        "sh",
+        "-ec",
+        {
+          "file": ".github/nvkr-plan-store/scripts/nvkr-packer-runtime/build@9d6a37777920.sh"
+        }
+      ],
+      "builderType": "buildkit-rootless",
+      "commit": "27beccdc6c8976a81526e0db01d22d6ec9b1dc74",
+      "fromSource": true,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "repo": "https://github.com/dsx-ai-factory/nvkr.git",
+      "sourceDateEpoch": 1795215368,
+      "tag": "27beccdc6c8976a81526e0db01d22d6ec9b1dc74",
+      "toolchainImage": "moby/buildkit@sha256:80b15f0735e87bab7bf59ec4d695dfb4a7cfb25521cf56dc75d6f256285b63ef",
+      "treeHash": "c9fe9fffb7e94480a3475b41bcb1b7a6e1bcf7ed",
+      "writeDir": "nvkr-output"
+    }
+  ]
+}

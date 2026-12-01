@@ -214,26 +214,22 @@ when none exists), with one- and two-second cancellable waits. Each failed priva
 before another attempt starts, and the same immutable root and complete closure are reauthenticated.
 Close, filesystem, integrity and other protocol errors do not authorize recovery. Destination commit and
 post-commit inspection remain outside retry; no publication or signing operation is repeated.
-The wrapper platform describes the guest artifact; inspection tooling, scanner pins and resource admission
-select the native host profile from the frozen root producer's execution binding, including cross-guest TCG builds.
-Strict inspection packaging consumes the original live Run's exact-subject reconciliation receipt.
-The explicit narrower candidate `build-provenance-v1` mode instead consumes the original live held disk and authenticated
-transitive material trace. The intermediate `installed-packages-v1` mode adds an original-live-Run
-package-inventory receipt for the exact plain disk (ADR-13 §6), without material reconciliation.
-All three paths rehash the exported QCOW2, use the same atomic package/evidence
+The wrapper platform describes the guest artifact; native runtime and resource admission come from the
+frozen root producer's execution binding. `build-provenance-v1` consumes the original live held disk and
+authenticated transitive material trace. `guest-inventory-v1` additionally consumes the original Packer
+owner's pinned offline Syft report from the running plain or FDE guest (ADR-13 §6).
+Both paths rehash the exported QCOW2, use the same atomic package/evidence
 transaction, preserve every producer evidence slot and bind raw payload separately from OCI identity.
 The disk binding carries its descriptive evidence mode in signed release metadata. Document validators require
 matching source-bound documents and reject invented inspection claims. Consumer acceptance is independently
 bound by `VerificationPolicy.minimumDiskEvidence` in the policy digest: pipeline-attested policy defaults to
-`build-provenance-v1`; `packages` requires installed-package inventory and `strict` requires full
-content/material reconciliation. Qualified policy defaults to strict and rejects either weaker minimum. No path accepts a
+`build-provenance-v1`; `guest-inventory-v1` requires guest inventory for every selected disk. The retired
+`packages` and `strict` pipeline minima are rejected. Qualified disk publication remains unavailable. No path accepts a
 restored pathname or decoded description as live producer authority. The compiler describes the wrapper's output-repository and evidence edges.
 Receipt-gated packaging and consumer APIs are implemented. The explicit native ARC grouped executor consumes
-the live inspection-and-packaging operation in strict or package-only mode; producer-provenance mode skips inspection and consumes
-the original producer/material owners instead. Maintained NVKE inputs retain producer provenance
-until refreshed appliances preserve observed vendor and their measured pins are recorded; activation
-will select package-only evidence for plain disks with producer-only FDE overrides.
-Full content/material reconciliation remains deferred hardening (ADR-13 §6). Run outcomes and remaining operational evidence are tracked
+the live producer-evidence packaging operation. Maintained NVKE inputs select guest inventory for plain
+and FDE disks on both architectures. Guest inventory is a before-shutdown producer report, not independent
+final-disk inspection or material/file reconciliation (ADR-13 §6). Run outcomes and remaining operational evidence are tracked
 in [reconciliation: Native ARC disk route](reconciliation/native-arc-disk-route.md#native-arc-disk-route). The ordinary local scheduler
 still rejects disk publication.
 Local admission rejects that unsupported publication graph before runtime, source or workspace work;
@@ -253,12 +249,12 @@ pre-start cancellation; externally exercised end-to-end consumption remains unre
 
 An S3 object retains those same payload bytes and original proof subjects, not an alternate Build identity.
 The copier and independent consumer below reuse the original publication and exact-input verification.
-Boot URL serving and intended-client acceptance remain separate from object-store publication. Qualified disk reproduction and strict FDE publication remain capability-gated. An FDE payload
+Boot URL serving and intended-client acceptance remain separate from object-store publication. Qualified disk reproduction remains capability-gated. An FDE payload
 containing a private unlock credential cannot pass the existing no-secret publication rule. ADR-10's
-public `changeit` bootstrap value has no confidentiality requirement. Its native ARC publication route requires
-explicit `build-provenance-v1`, retains the exact producer encryption declaration through wrapper and signed
-metadata, and makes no inspected-content, secure-deployment or confidentiality claim. The consumer's existing
-minimum evidence policy still rejects producer-only evidence when strict is required; no separate confidentiality
+public `changeit` bootstrap value has no confidentiality requirement. Its native ARC publication route admits
+`guest-inventory-v1` and the `build-provenance-v1` fallback, retains the exact producer encryption declaration through wrapper and signed
+metadata, and makes no independent final-filesystem, secure-deployment or confidentiality claim. The consumer's
+minimum evidence policy rejects fallback evidence when guest inventory is required; no separate confidentiality
 policy is implied by accepting a disk. The separate raw diagnostic route remains build-only.
 
 #### S3 file delivery contract

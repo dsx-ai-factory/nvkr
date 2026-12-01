@@ -56,6 +56,9 @@ func validateRegistryDeclarations(reg *registryDoc) error {
 			return e.New(e.CodeInvalidCatalog, "catalog source name %q is empty or has surrounding whitespace", sourceName)
 		}
 		src := reg.Sources[sourceName]
+		if src.ToolchainFromRun && (src.ToolchainBaseImage != "" || src.ToolchainImage != "" || len(src.ToolchainImagesByArch) != 0) {
+			return e.New(e.CodeInvalidCatalog, "catalog source %q mixes an in-Run runtime and a prebuilt toolchain", sourceName)
+		}
 		for _, argument := range src.VendorCommand {
 			if err := checkArchTokens("catalog source", sourceName, "vendorCommand", argument); err != nil {
 				return err
@@ -371,7 +374,11 @@ func validateComponent(name string, c Component) error {
 	// every listed arch must be digest-pinned (the fallback ToolchainImage may be
 	// empty). Otherwise the single ToolchainImage must be digest-pinned (fail closed on
 	// a tag — NVKR-FR-RC-024).
-	if len(c.ToolchainImages) > 0 {
+	if c.ToolchainFromRun {
+		if c.ToolchainImage != "" || len(c.ToolchainImages) != 0 || (c.BuilderType != "" && c.BuilderType != BuilderOCIHermetic && c.BuilderType != BuilderVMImage) {
+			return e.New(e.CodeInvalidCatalog, "component %q: in-Run runtime must have no prebuilt fallback and use an OCI or VM builder", name)
+		}
+	} else if len(c.ToolchainImages) > 0 {
 		archs := make([]string, 0, len(c.ToolchainImages))
 		for a := range c.ToolchainImages {
 			archs = append(archs, a)
@@ -406,7 +413,7 @@ func validateComponent(name string, c Component) error {
 	// VM-image toolchains execute on the runner host, while target selection names
 	// the guest/output architecture. Every eligible host platform needs an exact
 	// per-host toolchain pin. The scalar source toolchain is never used as a VM route.
-	if c.BuilderType == BuilderVMImage {
+	if c.BuilderType == BuilderVMImage && !c.ToolchainFromRun {
 		for _, platform := range c.BuildRequirements.AllowedHostPlatforms {
 			hostArch := target.ExecutableArch(string(platform))
 			if c.ToolchainImages[hostArch] == "" {

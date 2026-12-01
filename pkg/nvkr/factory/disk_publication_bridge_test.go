@@ -10,11 +10,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"sort"
 	"strings"
 	"testing"
 
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/buildgraph"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
@@ -22,7 +20,6 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 )
 
 func diskPublicationPlanFixture(t *testing.T, platform string) *Plan {
@@ -43,17 +40,7 @@ func diskPublicationPlanFixtureForHost(t *testing.T, platform, host string) *Pla
 	environment.Runtime.Runtime = "podman"
 	environment.Publication = &authored.Publication{RepositoryPrefix: "example.test/nvkr", Anonymous: true}
 	environment.Signing = cosignSigningProfile()
-	environment.ToolchainAccess.PublicRoots = append(environment.ToolchainAccess.PublicRoots, "example.test/inspection")
-	sort.Strings(environment.ToolchainAccess.PublicRoots)
 	definition.CosignTool = "cosign"
-	environment.DiskInspectionProfiles = map[string]authored.DiskInspectionProfile{host: {
-		Image:           "example.test/inspection@sha256:" + strings.Repeat("1", 64),
-		InspectorDigest: "sha256:" + strings.Repeat("2", 64), CodecDigest: "sha256:" + strings.Repeat("3", 64),
-		GuestfishDigest: "sha256:" + strings.Repeat("4", 64), ScannerDigest: "sha256:" + strings.Repeat("5", 64),
-		PackageReaderDigest: "sha256:" + strings.Repeat("6", 64),
-		Resources:           execution.ResourceRequest{CPUMillis: 1000, MemoryMiB: 2048, EphemeralStorageMiB: 2048},
-		TimeoutSeconds:      60, MaxFilesystemBytes: 1 << 20, ScratchStorage: "private-volume",
-	}}
 	base := fixture.plan.CatalogSnapshot
 	root := base.Components["image"]
 	packer := *root.Packer
@@ -75,103 +62,6 @@ func diskPublicationPlanFixtureForHost(t *testing.T, platform, host string) *Pla
 	return plan
 }
 
-func TestDiskPublicationSelectsFrozenExecutionHostProfile(t *testing.T) {
-	for _, pair := range [][2]string{{"linux/arm64", "linux/amd64"}, {"linux/amd64", "linux/arm64"}} {
-		t.Run(pair[0]+" on "+pair[1], func(t *testing.T) {
-			plan := diskPublicationPlanFixtureForHost(t, pair[0], pair[1])
-			plan.Environment.RunsOn = ""
-			plan.Environment.UtilityContainers = map[string]string{
-				"linux/amd64": plan.Environment.UtilityContainer,
-				"linux/arm64": plan.Environment.UtilityContainer,
-			}
-			stack, err := catalog.ApplyStack(plan.CatalogSnapshot)
-			if err != nil {
-				t.Fatal(err)
-			}
-			plan, err = Compile(t.Context(), plan.Definition, plan.Environment, stack, "test")
-			if err != nil {
-				t.Fatal(err)
-			}
-			expected := plan.LifecycleOutputs[0]
-			nodes, artifacts := planIndex(plan)
-			root, err := plan.ExecutionFor(nodes[artifacts[expected.ArtifactID].Producer])
-			if err != nil || root.ExecutionBinding == nil || string(root.ExecutionBinding.Class.HostPlatform) != pair[1] {
-				t.Fatalf("root execution host = %+v, %v", root, err)
-			}
-			profile := plan.Environment.DiskInspectionProfiles[pair[1]]
-			wantRunner := "ubuntu-latest"
-			if pair[1] == "linux/arm64" {
-				wantRunner = "ubuntu-24.04-arm"
-			}
-			if evidence := nodes[expected.Name+"/sbom"]; evidence.Platform != pair[1] || evidence.Container != profile.Image || evidence.RunsOn != wantRunner {
-				t.Fatalf("inspection used guest instead of frozen host: %+v", evidence)
-			}
-			guest, selected, err := reconciledDiskPackageBinding(plan, expected, artifacts["package/"+expected.Name])
-			if err != nil || guest != pair[0] || selected != profile {
-				t.Fatalf("wrapper guest/profile = %s, %+v, %v", guest, selected, err)
-			}
-			// Persisted evidence uses native host tooling but retains the guest
-			// platform in its catalog-derived source subject. No receipt is minted.
-			component := artifacts[expected.ArtifactID].Component
-			pin := pipeline.FileDigest(testQCOW2HeaderPayload())
-			var sources []catalog.NamedComponent
-			for _, source := range plan.Builds[0].ResolvedComponents {
-				if source.Name == component {
-					sources = append(sources, source)
-				}
-			}
-			documents, _, err := sbom.PerArtifact(&buildgraph.Resolved{Platform: guest,
-				Components: sources}, expected.BuildDigest, map[string]string{component: pin})
-			if err != nil {
-				t.Fatal(err)
-			}
-			bom, err := sbom.ForSubject(documents[component], pin, "build-output", pin)
-			if err != nil {
-				t.Fatal(err)
-			}
-			bom.Metadata.Component.Type = "operating-system"
-			bom, err = sbom.WithDependencies(bom, []sbom.Component{{Type: "library", Name: "controlled-package", Version: "1"}}, "disk-reconciled/v1", profile.ScannerDigest)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for key, value := range map[string]string{
-				"nvkr:diskInspectionRuntimeDigest": pin, "nvkr:diskInspectorDigest": profile.InspectorDigest, "nvkr:diskCodecDigest": profile.CodecDigest,
-			} {
-				bom.Metadata.Props = append(bom.Metadata.Props, sbom.Property{Name: key, Value: value})
-			}
-			sort.Slice(bom.Metadata.Props, func(i, j int) bool { return bom.Metadata.Props[i].Name < bom.Metadata.Props[j].Name })
-			if err := validateReconciledDiskDocument(plan, expected.Name, component, pin, bom); err != nil {
-				t.Fatalf("native host evidence rejected: %v", err)
-			}
-			for _, kind := range []string{"application", "library", "container", "file"} {
-				changed := *bom
-				changed.Metadata.Component.Type = kind
-				assertFactoryErrorCode(t, validateReconciledDiskDocument(plan, expected.Name, component, pin, &changed), e.CodeVerifyFailed)
-			}
-			for _, field := range []string{"version", "purl"} {
-				changed := *bom
-				switch field {
-				case "version":
-					changed.Metadata.Component.Version = "substituted-version"
-				case "purl":
-					changed.Metadata.Component.PURL = "pkg:generic/substituted-source@1"
-				}
-				err := validateReconciledDiskDocument(plan, expected.Name, component, pin, &changed)
-				assertFactoryErrorCode(t, err, e.CodeVerifyFailed)
-				if !strings.Contains(err.Error(), "frozen full component source subject") {
-					t.Fatalf("%s substitution missed source owner comparison: %v", field, err)
-				}
-			}
-			for index := range bom.Metadata.Props {
-				if bom.Metadata.Props[index].Name == "nvkr:dependencyScannerDigest" {
-					bom.Metadata.Props[index].Value = "sha256:" + strings.Repeat("9", 64)
-				}
-			}
-			assertFactoryErrorCode(t, validateReconciledDiskDocument(plan, expected.Name, component, pin, bom), e.CodeVerifyFailed)
-		})
-	}
-}
-
 func TestCompileProductionDiskPreservesRawRootAndAllEvidence(t *testing.T) {
 	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
 		t.Run(platform, func(t *testing.T) {
@@ -189,7 +79,7 @@ func TestCompileProductionDiskPreservesRawRootAndAllEvidence(t *testing.T) {
 				t.Fatalf("wrapper = %+v", wrapper)
 			}
 			evidence := nodes[expected.Name+"/sbom"]
-			if evidence.Kind != NodeSBOM || evidence.Platform != platform || evidence.Container != plan.Environment.DiskInspectionProfiles[platform].Image {
+			if evidence.Kind != NodeSBOM || evidence.Platform != platform || evidence.Container != plan.Environment.UtilityContainer {
 				t.Fatalf("evidence operation = %+v", evidence)
 			}
 			for _, component := range expected.Components {
@@ -323,54 +213,11 @@ func TestObserveProductionDiskKeepsManifestAndRawDigestsSeparate(t *testing.T) {
 	}
 }
 
-func TestPackageReconciledDiskRequiresLiveEvidenceBeforeOutput(t *testing.T) {
-	for _, condition := range []string{"nil context", "canceled", "missing owner", "missing plan", "missing runtime", "missing receipt", "inert receipt"} {
-		t.Run(condition, func(t *testing.T) {
-			ctx := t.Context()
-			owner, inspection := &LocalRunResult{}, &sbom.DiskInspectionRuntime{}
-			plan := diskPublicationPlanFixture(t, "linux/amd64")
-			expected := plan.LifecycleOutputs[0]
-			_, artifacts := planIndex(plan)
-			output := artifacts["package/"+expected.Name]
-			// Non-nil but inert: this isolates each required argument without
-			// pretending that a live evidence owner issued a receipt.
-			receipt := &DiskEvidenceReceipt{}
-			want := e.CodeProvenanceMissing
-			switch condition {
-			case "nil context":
-				ctx, want = nil, e.CodeUsage
-			case "canceled":
-				var cancel context.CancelFunc
-				ctx, cancel = context.WithCancel(ctx)
-				cancel()
-				want = e.CodeTimeout
-			case "missing owner":
-				owner = nil
-			case "missing plan":
-				plan = nil
-			case "missing runtime":
-				inspection = nil
-			case "missing receipt":
-				receipt = nil
-			case "inert receipt":
-				want = e.CodeVerifyFailed
-			}
-			result, document, err := owner.PackageReconciledDisk(ctx, plan, expected, inspection, receipt, output)
-			if factoryErrorCode(err) != want || document != nil || !reflect.DeepEqual(result, delivery.Result{}) {
-				t.Fatalf("refusal = %+v, %v, %v", result, document, err)
-			}
-			if _, err := os.Stat(output.Path); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("missing live authority created output: %v", err)
-			}
-		})
-	}
-}
-
 func TestHostedDiskCompletionRequiresOriginalLiveOwners(t *testing.T) {
-	for _, condition := range []string{"nil context", "nil plan", "missing owner", "missing runtime", "canceled", "not pipeline-attested"} {
+	for _, condition := range []string{"nil context", "nil plan", "missing owner", "canceled", "not pipeline-attested"} {
 		t.Run(condition, func(t *testing.T) {
 			ctx := t.Context()
-			plan, owner, inspection := &Plan{}, &LocalRunResult{}, &sbom.DiskInspectionRuntime{}
+			plan, owner := &Plan{}, &LocalRunResult{}
 			want := e.CodeProvenanceMissing
 			switch condition {
 			case "nil context":
@@ -379,8 +226,6 @@ func TestHostedDiskCompletionRequiresOriginalLiveOwners(t *testing.T) {
 				plan = nil
 			case "missing owner":
 				owner = nil
-			case "missing runtime":
-				inspection = nil
 			case "canceled":
 				var cancel context.CancelFunc
 				ctx, cancel = context.WithCancel(ctx)
@@ -389,7 +234,7 @@ func TestHostedDiskCompletionRequiresOriginalLiveOwners(t *testing.T) {
 			case "not pipeline-attested":
 				want = e.CodeEngineCapability
 			}
-			err := CompleteHostedDiskPublication(ctx, plan, LifecycleOutputPlan{}, owner, inspection)
+			err := CompleteHostedDiskPublication(ctx, plan, LifecycleOutputPlan{}, owner)
 			assertFactoryErrorCode(t, err, want)
 			if owner != nil && len(owner.Nodes) != 0 {
 				t.Fatal("failed completion recorded successful node outcomes")

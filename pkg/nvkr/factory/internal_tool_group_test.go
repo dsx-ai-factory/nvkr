@@ -5,8 +5,8 @@ package factory
 
 import (
 	"context"
-	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,80 +14,6 @@ import (
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
-
-func TestGitHubDiskHelperLifecycleFailures(t *testing.T) {
-	openFailure := e.New(e.CodeEngineCapability, "probe admission failed")
-	workFailure := e.New(e.CodeBuildFailed, "operation failed")
-	closeFailure := errors.New("inspector cleanup failed")
-	for _, phase := range []struct {
-		name            string
-		run             func(context.Context, func(context.Context) (func() error, error), func(context.Context) error) error
-		closeBeforeWork bool
-	}{
-		{"probe", probeGitHubDiskHelper, true},
-		{"completion", completeGitHubDiskWithHelper, false},
-	} {
-		for _, tc := range []struct {
-			name                       string
-			openErr, workErr, closeErr error
-		}{
-			{"success", nil, nil, nil},
-			{"open failure", openFailure, nil, nil},
-			{"close failure", nil, nil, closeFailure},
-			{"operation failure", nil, workFailure, nil},
-			{"operation and close failures", nil, workFailure, closeFailure},
-		} {
-			t.Run(phase.name+"/"+tc.name, func(t *testing.T) {
-				var events []string
-				err := phase.run(t.Context(), func(context.Context) (func() error, error) {
-					events = append(events, "open")
-					if tc.openErr != nil {
-						return nil, tc.openErr
-					}
-					return func() error { events = append(events, "close"); return tc.closeErr }, nil
-				}, func(context.Context) error { events = append(events, "work"); return tc.workErr })
-				want := []string{"open"}
-				workRan := tc.openErr == nil && (!phase.closeBeforeWork || tc.closeErr == nil)
-				if tc.openErr == nil {
-					if phase.closeBeforeWork {
-						want = append(want, "close")
-					}
-					if workRan {
-						want = append(want, "work")
-					}
-					if !phase.closeBeforeWork {
-						want = append(want, "close")
-					}
-				}
-				if !reflect.DeepEqual(events, want) {
-					t.Fatalf("events=%v want=%v", events, want)
-				}
-				for _, cause := range []struct {
-					err     error
-					present bool
-				}{
-					{openFailure, tc.openErr != nil},
-					{workFailure, workRan && tc.workErr != nil},
-					{closeFailure, tc.openErr == nil && tc.closeErr != nil},
-				} {
-					if errors.Is(err, cause.err) != cause.present {
-						t.Fatalf("error %v lost or invented cause %v", err, cause.err)
-					}
-				}
-				switch {
-				case tc.openErr != nil:
-					assertFactoryErrorCode(t, err, e.CodeEngineCapability)
-				case workRan && tc.workErr != nil:
-					assertFactoryErrorCode(t, err, e.CodeBuildFailed)
-				case tc.closeErr != nil:
-					assertFactoryErrorCode(t, err, e.CodeInternal)
-				case err != nil:
-					t.Fatal(err)
-				}
-			})
-		}
-	}
-}
 
 func TestInternalToolNativeHostedPlanGeneration(t *testing.T) {
 	for _, tc := range []struct {
@@ -109,19 +35,23 @@ func TestInternalToolNativeHostedPlanGeneration(t *testing.T) {
 					environment.UtilityContainers[platform] = strings.Split(environment.UtilityContainer, "@")[0] + "@sha256:" + strings.Repeat("b", 64)
 				}
 			}
-			definition.InternalTools = []authored.InternalTool{{Name: "inspector", Platform: platform,
-				Format: authored.OutputExecutable, Components: []string{"helper"}, Result: "helper", SBOMTool: "helper-scanner"}}
-			profile := environment.DiskInspectionProfiles[platform]
-			profile.HelperTool = "inspector"
-			profile.BootstrapInterpreterDigest, profile.BootstrapProgramDigest = testInspectionBootstrapPins()
-			environment.DiskInspectionProfiles[platform] = profile
+			definition.InternalTools = []authored.InternalTool{{Name: "inspector", Platform: platform, Format: authored.OutputOCI, Components: []string{"helper"}, Result: "helper", SBOMTool: "helper-scanner"}}
+			definition.Outputs[0].RuntimeTools = map[string]string{"image": "inspector"}
+			root := base.CatalogSnapshot.Components["image"]
+			root.ToolchainImage, root.ToolchainImages, root.ToolchainFromRun = "", nil, true
+			base.CatalogSnapshot.Components["image"] = root
+			environment.ToolchainAccess.PublicRoots = append(environment.ToolchainAccess.PublicRoots, "docker.io/moby/buildkit")
+			slices.Sort(environment.ToolchainAccess.PublicRoots)
+			environment.ToolchainAccess.PublicRoots = slices.Compact(environment.ToolchainAccess.PublicRoots)
 			scanner := base.CatalogSnapshot.Tools["cosign"]
-			scanner.Platform, scanner.ExecutablePath, scanner.ExecutableDigest = platform, "syft", profile.ScannerDigest
+			scanner.Platform, scanner.ExecutablePath, scanner.ExecutableDigest = platform, "syft", scanner.ExecutableDigest
 			base.CatalogSnapshot.Tools["helper-scanner"] = scanner
 			component := base.CatalogSnapshot.Components["image"]
-			component.BuilderType, component.OutputType = catalog.BuilderOCIHermetic, "host-package"
+			component.BuilderType, component.OutputType = catalog.BuilderBuildKit, "oci-image"
 			component.Disk, component.Packer, component.Materials, component.BuildRequirements = nil, nil, nil, nil
-			component.BuildCommand, component.ArtifactPath, component.WriteDir = []string{"make", "helper"}, "bin/helper", "bin"
+			component.BuildCommand, component.ArtifactPath, component.WriteDir = []string{"buildctl-daemonless.sh", "build"}, "bin/helper.tar", "bin"
+			component.ToolchainFromRun, component.ToolchainImages = false, nil
+			component.ToolchainImage = "docker.io/moby/buildkit@sha256:" + strings.Repeat("b", 64)
 			base.CatalogSnapshot.Components["helper"] = component
 			stack, err := catalog.ApplyStack(base.CatalogSnapshot)
 			if err != nil {
@@ -180,7 +110,7 @@ func TestInternalToolNativeHostedPlanGeneration(t *testing.T) {
 			if groups != 1 || helperNodes < 3 || fetches == 0 {
 				t.Fatalf("groups=%d helper operations=%d fetches=%d", groups, helperNodes, fetches)
 			}
-			if !reflect.DeepEqual(plan.LifecycleOutputs, base.LifecycleOutputs) || !reflect.DeepEqual(plan.Routes, base.Routes) {
+			if len(plan.LifecycleOutputs) != len(base.LifecycleOutputs) || !reflect.DeepEqual(plan.Routes, base.Routes) {
 				t.Fatal("helper changed consumer delivery membership")
 			}
 		})
@@ -215,8 +145,9 @@ func TestInternalToolNativeGroupKeepsFetchOutside(t *testing.T) {
 		t.Fatal("fixture did not cover source fetch, production and both evidence operations")
 	}
 	nodes, _ := planIndex(plan)
-	duplicate := nodes["node-image/sbom"]
-	duplicate.ID = "second-inspection"
+	duplicate := nodes["node-image/build-image"]
+	duplicate.ID = "foreign-consumer"
+	duplicate.BuildTarget = "foreign-output"
 	plan.Graph.Nodes = append(plan.Graph.Nodes, duplicate)
 	_, err = internalToolDiskOutput(plan, tool)
 	assertFactoryErrorCode(t, err, e.CodeEngineCapability)

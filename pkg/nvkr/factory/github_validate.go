@@ -172,7 +172,7 @@ func validateGitHubBundleFlat(ctx context.Context, plan *Plan, bundle *Generated
 		return err
 	}
 	for _, stage := range stages {
-		if stage.DiskOutput == "" {
+		if stage.DiskOutput == "" || plan.debianPublicationTarget(stage.DiskOutput) {
 			continue
 		}
 		job := document.Jobs[stage.ID]
@@ -360,10 +360,6 @@ func validateGitHubBundleFlat(ctx context.Context, plan *Plan, bundle *Generated
 				return e.New(e.CodeEngineCapability, "GitHub job %q permits checkout to persist ambient credentials", jobID)
 			}
 			if step.Uses == actions.Upload && step.With["if-no-files-found"] != "error" {
-				if stage, ok := byNodeForJob(stages, jobID); ok && stage.DiskOutput != "" && githubDiskInspectionRequired(plan, stage.DiskOutput) &&
-					reflect.DeepEqual(step, githubInspectionDiagnosticStep(plan, actions, stage.DiskOutput)) {
-					continue
-				}
 				return e.New(e.CodeEngineCapability, "GitHub job %q permits a missing declared output", jobID)
 			}
 		}
@@ -438,7 +434,7 @@ func validateGitHubBundleFlat(ctx context.Context, plan *Plan, bundle *Generated
 		jobID := stage.ID
 		job, ok := document.Jobs[jobID]
 		wantEnvironment := ""
-		if stage.DiskOutput != "" {
+		if stage.DiskOutput != "" && !plan.debianPublicationTarget(stage.DiskOutput) {
 			wantEnvironment = githubARCEnvironmentFor(plan)
 		}
 		if githubProtectedPublication(plan, node) {
@@ -786,6 +782,7 @@ func validateGitHubStageExecution(plan *Plan, stage githubStage, steps []githubS
 	}
 	if stage.DiskOutput != "" {
 		executors, diagnostics := 0, 0
+		packageScan := plan.debianPublicationTarget(stage.DiskOutput)
 		actions, err := resolveGitHubActions(plan.Actions)
 		if err != nil {
 			return err
@@ -806,7 +803,7 @@ func validateGitHubStageExecution(plan *Plan, stage githubStage, steps []githubS
 				executors++
 			}
 			if step.Name == "Upload failed Packer diagnostics" {
-				if diagnostics != 0 || i == 0 || steps[i-1].ID != "run-disk" || !reflect.DeepEqual(step, diagnostic.Steps[0]) {
+				if packageScan || diagnostics != 0 || i == 0 || steps[i-1].ID != "run-disk" || !reflect.DeepEqual(step, diagnostic.Steps[0]) {
 					return e.New(e.CodeEngineCapability, "disk diagnostics require the exact failure-only sealed route transport")
 				}
 				diagnostics++
@@ -836,7 +833,11 @@ func validateGitHubStageExecution(plan *Plan, stage githubStage, steps []githubS
 		if stagedDiskRoute(plan, outputPublicationRoute(stage.DiskOutput)) && stagePushes != 1 {
 			return e.New(e.CodeEngineCapability, "disk stage omits destination push")
 		}
-		if executors != 1 || diagnostics != 1 {
+		wantDiagnostics := 1
+		if packageScan {
+			wantDiagnostics = 0
+		}
+		if executors != 1 || diagnostics != wantDiagnostics {
 			return e.New(e.CodeEngineCapability, "disk stage requires one live executor and one failure diagnostic transport")
 		}
 		return nil
