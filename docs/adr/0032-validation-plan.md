@@ -124,9 +124,10 @@ validator catalog), and its inputs and test environment. The executor job hands 
 validator catalog's loader (ADR-24) resolves the registration and admits it. The plan creates no registration and
 interprets none, and it carries no result. The other executor today, `nvke-e2e-gotest`, runs NVKE's suite directly.
 
-`validators run` takes suite selections and one local Run, existing or built first, and accepts no release
-reference. A plan made from a published release therefore has nothing to hand it today, so no planner emits
-`validators` targets until the validator catalog binds a published release (ADR-24 §9 and its follow-ups).
+The model ADR-24 (validator catalog) decides for `validators run` takes suite selections and one local Run, existing
+or built first. It is proposed and not on `main` (PR #593), where the command still runs only a `--profile`. Neither
+route accepts a release reference, so a plan made from a published release has nothing to hand it today. No planner
+emits `validators` targets until the validator catalog binds a published release (ADR-24 §9 and its follow-ups).
 
 A target's `suite` identifies the suite and nothing more. Until a `validators` executor exists, the `nvke/e2e`
 suite of `nvke-e2e-gotest` is an identifier owned by NVKE and unchecked by NVKR. The plan states that limit and
