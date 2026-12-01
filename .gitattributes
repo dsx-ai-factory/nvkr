@@ -22,3 +22,6 @@ inputs/catalogs/local-path-provisioner/patches/chart-image-digest.patch -whitesp
 .github/workflows/nvkr-qualify*.yml linguist-generated
 .github/workflows/nvkr-smoke*.yml linguist-generated
 .github/workflows/catalog-refresh.yaml linguist-generated
+
+# Collapse every generated Plan-store member, including command bodies and index.
+.github/nvkr-plan-store/** linguist-generated=true
