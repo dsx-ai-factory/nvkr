@@ -260,7 +260,7 @@ func (b *BoundValidation) runSuite(ctx context.Context, suite BoundSuite, option
 		test.Inputs = append(test.Inputs, pipeline.IsolatedMount{Source: staged[role], Target: path.Join(inputsPath, role, suite.Inputs[role].Output)})
 	}
 	result.State = ExecutionRunning
-	verdictErr := processVerdict(ctx, run(test), result)
+	verdictErr := processVerdict(run(test), result)
 	for _, role := range slices.Sorted(maps.Keys(staged)) {
 		digest, err := fileDigest(ctx, staged[role])
 		switch {
@@ -335,7 +335,7 @@ func (b *BoundValidation) stageInputs(ctx context.Context, suite BoundSuite, dir
 
 // processVerdict maps the suite command's outcome to a verdict. Container
 // runtime exit statuses 125-127 mean the command could not be launched.
-func processVerdict(ctx context.Context, err error, result *SuiteExecution) error {
+func processVerdict(err error, result *SuiteExecution) error {
 	if err == nil {
 		code := 0
 		result.Termination, result.ExitCode, result.Status = TerminationExited, &code, StatusPassed
@@ -350,10 +350,11 @@ func processVerdict(ctx context.Context, err error, result *SuiteExecution) erro
 		result.Termination, result.ExitCode, result.Status = TerminationExited, &code, StatusFailed
 		result.Reason = fmt.Sprintf("suite command exited with status %d", code)
 		return codedAs(err, e.CodeBuildFailed, "suite command failed")
-	case errors.As(err, &coded) && coded.Code == e.CodeTimeout && ctx.Err() != nil:
-		result.Termination, result.Reason = TerminationCanceled, "suite command canceled"
-	case errors.As(err, &coded) && coded.Code == e.CodeTimeout:
+	case errors.As(err, &coded) && coded.Code == e.CodeTimeout && errors.Is(err, pipeline.ErrCommandTimedOut):
+		// The suite's own timeout fired first; a later cancellation does not change it.
 		result.Termination, result.Reason = TerminationTimeout, "suite command exceeded its timeout"
+	case errors.As(err, &coded) && coded.Code == e.CodeTimeout:
+		result.Termination, result.Reason = TerminationCanceled, "suite command canceled"
 	default:
 		result.Termination, result.Reason = TerminationLaunchError, "suite command could not be launched or its output delivered: "+err.Error()
 	}

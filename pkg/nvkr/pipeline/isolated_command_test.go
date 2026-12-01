@@ -310,6 +310,51 @@ func TestIsolatedCommandTimeoutStopsAndReaps(t *testing.T) {
 	}
 }
 
+// The first of the command's timeout and the caller's cancellation or deadline
+// decides the cause, even when the other arrives during cleanup.
+func TestIsolatedCommandKeepsFirstStopCause(t *testing.T) {
+	stopped := func(opts RunOptions, _ ...string) error {
+		<-opts.ctx().Done()
+		return opts.ctx().Err()
+	}
+	for _, tc := range []struct {
+		name     string
+		timeout  time.Duration
+		caller   func(context.Context) (context.Context, context.CancelFunc)
+		late     bool // cancel the caller during cleanup
+		timedOut bool
+	}{
+		{"own-timeout", time.Millisecond, context.WithCancel, false, true},
+		{"own-timeout-then-caller-cancel", time.Millisecond, context.WithCancel, true, true},
+		{"caller-cancel", time.Hour, func(ctx context.Context) (context.Context, context.CancelFunc) {
+			ctx, cancel := context.WithCancel(ctx)
+			cancel()
+			return ctx, cancel
+		}, false, false},
+		{"caller-deadline", time.Hour, func(ctx context.Context) (context.Context, context.CancelFunc) {
+			return context.WithTimeout(ctx, time.Millisecond)
+		}, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			command := isolatedFixture(t)
+			command.Timeout = tc.timeout
+			ctx, cancel := tc.caller(t.Context())
+			defer cancel()
+			err := runBoundedContainer(ctx, "nvkr-fixture", command.Timeout, command.arguments("nvkr-fixture"), io.Discard, io.Discard, stopped,
+				func(context.Context, time.Duration, string, []string) error {
+					if tc.late {
+						cancel()
+					}
+					return nil
+				})
+			var coded *e.Error
+			if !errors.As(err, &coded) || coded.Code != e.CodeTimeout || errors.Is(err, ErrCommandTimedOut) != tc.timedOut {
+				t.Fatalf("got %v, want own timeout %t", err, tc.timedOut)
+			}
+		})
+	}
+}
+
 // runIsolatedFixture runs the fixture under a fixed owned name.
 func runIsolatedFixture(t *testing.T, command IsolatedCommand, run func(RunOptions, ...string) error, cleanup reaperCleanupCommand) error {
 	t.Helper()

@@ -141,6 +141,10 @@ func (c IsolatedCommand) arguments(name string) []string {
 	return append(args, c.Command[1:]...)
 }
 
+// ErrCommandTimedOut marks an isolated command stopped by its own timeout, as
+// opposed to its caller's cancellation or deadline.
+var ErrCommandTimedOut = fmt.Errorf("isolated command exceeded its timeout: %w", context.DeadlineExceeded)
+
 // ErrContainerNotRemoved marks an error whose container could not be confirmed
 // removed after a failed, timed-out or canceled run. The run's own error stays
 // primary; errors.Is reports this cleanup failure separately.
@@ -177,7 +181,7 @@ func runBoundedContainer(ctx context.Context, name string, timeout time.Duration
 	if stderr == nil {
 		stderr = io.Discard
 	}
-	bounded, cancel := context.WithTimeout(ctx, timeout)
+	bounded, cancel := context.WithTimeoutCause(ctx, timeout, ErrCommandTimedOut)
 	defer cancel()
 	reap := newReaperWithCleanup(bounded, "docker", cleanup)
 	defer reap.close()
@@ -188,7 +192,12 @@ func runBoundedContainer(ctx context.Context, name string, timeout time.Duration
 	err := run(opts, args...)
 	// Classify execution before independently bounded cleanup. Its deadline
 	// must not turn an already-completed failure into a timeout.
-	executionErr := bounded.Err()
+	// The cause records which ended it first: this command's timeout
+	// (ErrCommandTimedOut) or the caller's cancellation or deadline.
+	var executionErr error
+	if bounded.Err() != nil {
+		executionErr = context.Cause(bounded)
+	}
 	if err == nil {
 		reap.forget(name)
 	}

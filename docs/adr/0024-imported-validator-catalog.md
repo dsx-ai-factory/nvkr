@@ -178,7 +178,8 @@ progresses. Each suite reports passed, failed or execution error. A registration
 interpreter that decides the verdict from the suite's output; the existing CLI result checks, which reject
 missing, empty, skipped or incomplete results, are the first such interpreter, and the result records which
 interpreter decided. Until a registration declares one, the verdict is the process outcome: exit zero is passed,
-any other exit status failed, and a launch error, timeout, cancellation or failed setup is an execution error.
+any other exit status failed, except 125–127, which the container runtime uses when the command could not be
+launched. A launch error, timeout, cancellation or failed setup is an execution error.
 That interim rule cannot detect a suite that skips its tests and exits zero, and the result records that no
 interpreter decided. Neither proves exhaustive coverage, so results say completeness is unknown.
 

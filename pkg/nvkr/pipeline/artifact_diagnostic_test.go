@@ -166,9 +166,19 @@ func TestArtifactDiagnosticValidatesBothPhases(t *testing.T) {
 		"option-image":       func(input *ArtifactDiagnostic) { input.Image = "--privileged" },
 	} {
 		t.Run(name, func(t *testing.T) {
+			// Run from a parent holding an existing relative "workspace" so a refusal
+			// that still created a cache there would be seen.
+			parent := t.TempDir()
+			t.Chdir(parent)
+			if err := os.Mkdir("workspace", 0o700); err != nil {
+				t.Fatal(err)
+			}
 			workspace := t.TempDir()
 			input := ArtifactDiagnostic{Workspace: workspace, Artifact: "/staged/nvkectl", Image: "image", Version: "v1", Platform: "linux/amd64", Suite: "contract"}
 			change(&input)
+			if !filepath.IsAbs(input.Workspace) {
+				workspace = filepath.Join(parent, input.Workspace)
+			}
 			err := runArtifactDiagnostic(t.Context(), input, io.Discard, io.Discard, func(RunOptions, ...string) error {
 				t.Fatal("invalid command reached the runtime")
 				return nil

@@ -281,7 +281,7 @@ func TestExecuteOutcomes(t *testing.T) {
 			_ = os.WriteFile(staged, []byte("changed"), 0o700)
 		}
 	}
-	timedOut := e.Wrap(e.CodeTimeout, context.DeadlineExceeded, "container execution canceled")
+	timedOut := e.Wrap(e.CodeTimeout, pipeline.ErrCommandTimedOut, "container execution canceled")
 	for _, tc := range []struct {
 		name        string
 		setup       func(*testing.T, *fakeExecutor, *fakeRun, context.CancelFunc)
@@ -313,6 +313,18 @@ func TestExecuteOutcomes(t *testing.T) {
 					cancel()
 				}
 			}
+		}, StatusExecutionError, TerminationCanceled, -1, e.CodeTimeout, 2},
+		{"timeout-then-canceled", func(_ *testing.T, f *fakeExecutor, _ *fakeRun, cancel context.CancelFunc) {
+			// The suite's own timeout fired first; cancellation during cleanup keeps it a timeout.
+			f.results = []error{nil, timedOut}
+			f.during = func(command pipeline.IsolatedCommand) {
+				if command.Offline {
+					cancel()
+				}
+			}
+		}, StatusExecutionError, TerminationTimeout, -1, e.CodeTimeout, 2},
+		{"caller-deadline", func(_ *testing.T, f *fakeExecutor, _ *fakeRun, _ context.CancelFunc) {
+			f.results = []error{nil, e.Wrap(e.CodeTimeout, context.DeadlineExceeded, "container execution canceled")}
 		}, StatusExecutionError, TerminationCanceled, -1, e.CodeTimeout, 2},
 		{"acquisition-failed", func(t *testing.T, f *fakeExecutor, _ *fakeRun, _ context.CancelFunc) {
 			f.results = []error{exitStatus(t, 1)}
@@ -405,7 +417,7 @@ func TestExecuteRunReleasedDuringSuiteIsNotAPass(t *testing.T) {
 
 func TestExecuteReportsUnremovedContainer(t *testing.T) {
 	unremoved := fmt.Errorf("%w: daemon unreachable", pipeline.ErrContainerNotRemoved)
-	timedOut := e.Wrap(e.CodeTimeout, context.DeadlineExceeded, "container execution canceled")
+	timedOut := e.Wrap(e.CodeTimeout, pipeline.ErrCommandTimedOut, "container execution canceled")
 	launchFailed := e.Wrap(e.CodeBuildFailed, exec.ErrNotFound, "running isolated command")
 	for _, tc := range []struct {
 		name        string
