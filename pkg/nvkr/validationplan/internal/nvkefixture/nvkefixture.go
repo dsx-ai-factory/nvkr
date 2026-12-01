@@ -73,3 +73,16 @@ func RepoWith(t testing.TB, toolVersions string) Repository {
 	git("commit", "-q", "-m", "fixture")
 	return Repository{Dir: dir, Commit: git("rev-parse", "HEAD"), Tree: git("rev-parse", "HEAD^{tree}")}
 }
+
+// ClearGitConfigEnv removes the GIT_CONFIG_COUNT, GIT_CONFIG_KEY_n and
+// GIT_CONFIG_VALUE_n variables from the process, so a test does not depend on
+// the caller's Git configuration. Source import refuses any such entry that is
+// not an insteadOf redirect.
+func ClearGitConfigEnv() {
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		if name == "GIT_CONFIG_COUNT" || strings.HasPrefix(name, "GIT_CONFIG_KEY_") || strings.HasPrefix(name, "GIT_CONFIG_VALUE_") {
+			_ = os.Unsetenv(name)
+		}
+	}
+}

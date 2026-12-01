@@ -196,7 +196,7 @@ func TestReadFileBoundaries(t *testing.T) {
 
 func TestAWideMappingIsRefusedBeforeTheTypedDecode(t *testing.T) {
 	var b strings.Builder
-	b.WriteString("apiVersion: nvkr.dev/validation-planners/v1\nkind: ValidationPlanners\nplanners:\n  - {name: a, executor: validators, config: a.json}\n")
+	b.WriteString("apiVersion: nvkr.dev/validation-planners/v1\nkind: ValidationPlanners\nplanners:\n  - {name: a, executor: nvke-e2e-gotest, config: a.json}\n")
 	for i := 0; i < 200; i++ {
 		b.WriteString("k")
 		b.WriteString(strings.Repeat("x", i%7))
@@ -216,5 +216,23 @@ func TestComponentVersionsOmitAComponentWhoseSourcesDisagree(t *testing.T) {
 	got := componentVersions([]string{"shared", "one"}, sources)
 	if _, has := got["shared"]; has || got["one"] != "v1" {
 		t.Fatalf("versions = %v, want the disputed component absent and the other kept", got)
+	}
+}
+
+func TestAnUntaggedContributingSourceLeavesAComponentWithNoVersion(t *testing.T) {
+	tagged := BuiltSource{Repo: "a", Tag: "v1", Components: []string{"shared"}}
+	untagged := BuiltSource{Repo: "b", Components: []string{"shared"}}
+	for name, sources := range map[string][]BuiltSource{
+		"tagged first":   {tagged, untagged},
+		"untagged first": {untagged, tagged},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := componentVersions([]string{"shared"}, sources); got != nil {
+				t.Fatalf("versions = %v, want none, since one contributing source has no tag", got)
+			}
+		})
+	}
+	if got := componentVersions([]string{"shared"}, []BuiltSource{tagged, {Repo: "c", Tag: "v1", Components: []string{"shared"}}}); got["shared"] != "v1" {
+		t.Fatalf("versions = %v, want the tag every contributing source carries", got)
 	}
 }

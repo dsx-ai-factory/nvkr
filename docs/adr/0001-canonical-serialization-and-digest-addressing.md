@@ -174,7 +174,6 @@ pipeline-attested build/evidence qualification; it does not reuse a reserved qua
 | Development qualification evidence | `nvkr.dev/development-qualification-evidence/v1` | `nvkr.qualification-evidence` | `https://nvkr.dev/development-qualification-evidence/v1` |
 | Qualification policy | `nvkr.dev/qualification-policy/v1` | `nvkr.qualification-policy` | Independently selected configuration; no evidence predicate |
 | Native smoke worker | `nvkr.dev/tool-smoke-worker/v1` | `nvkr.tool-smoke-worker` | Detached signed document; no qualification attachment |
-| Planner plan written beside a validation plan | the planner's own file, named by each target's `source.planDigest` in `nvkr.dev/validation-plan/v1` | `nvkr.planner-plan/v1` | None. A descriptive record in lane none, never signed or attached |
 
 The document binds the authenticated originating repository, Run, attempt, commit, workflow/ref and build
 invocation; the separately authenticated qualification invocation; gate version; Definition, Environment,
@@ -245,6 +244,12 @@ transport inventory uses strict canonical JSON and raw SHA-256 for exact bytes; 
 object. Original signatures retain their original subjects. There is no native-file or derived file-delivery
 digest family in this transport implementation, and no new Definition, Run or PublicationRoot schema is needed.
 Old schema readers reject the new Environment version rather than silently dropping a required destination.
+
+**Descriptive validation plan records (lane none).** These records are not qualification evidence, issue no
+receipt and are never signed or attached. A planner plan written beside a validation plan has the frozen family kind
+`nvkr.planner-plan/v1`. It is the planner's own file, and each target names its digest in `source.planDigest` in
+`nvkr.dev/validation-plan/v1`. The schemas `nvkr.dev/validation-plan/v1` and `nvkr.dev/validation-planners/v1` are
+descriptive and carry no digest family of their own.
 
 ## Consequences
 

@@ -39,7 +39,7 @@ also carries the output's digest-pinned registry reference and its raw payload d
 and `payloadDigest` is what authenticates the bytes a job fetches, so the URL is only where to look. A run can name
 the https URL a copy is served at instead with `--planner-var nvke-qualify.overrides=os-image-<arch>=<url>`. The `overrides` variable takes
 the form of NVKE's `qualify plan --overrides`, comma-separated `name=value` pairs, so a value cannot contain a
-comma. The planner takes `overrides` and `nvke-root`, and rejects any other variable.
+comma. The planner takes `overrides` and `nvke-root`, and rejects any other variable. `nvke-root` is for a release that lists no sources.
 
 Each target also carries a `testOrigin`, the repository, commit and tree hash its tests are checked out from. It is
 the source that built one of the target's components, as the release's signed build Plan records it, and never a
@@ -66,8 +66,7 @@ is separate from `testOrigin`, although both read the release's recorded sources
 Fetching needs `git`, network access and a repository readable with the credential configuration NVKR's ordinary
 developer source policy gives the fetch. A release that lists no sources, which is a local Run, has nothing to fetch,
 so it needs `--planner-var nvke-qualify.nvke-root=<path to an NVKE tree>`, and a registry that needs no git history.
-The variable also overrides the fetch for any release, and the planner then reads the tree it names and does not check
-that it is at the release's commit.
+A release that lists sources refuses the variable, so the plan always reads the source that release was built from.
 
 ```sh
 nvkr validate --plan \

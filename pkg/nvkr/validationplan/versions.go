@@ -29,15 +29,20 @@ func outputVersion(components []string, sources []BuiltSource) string {
 	return ""
 }
 
-// componentVersions maps each component built from a tagged source to that
-// source's tag. A component built from no source, from an untagged one, or from
-// sources at different tags is absent.
+// componentVersions maps each component to the tag of the source that built it.
+// A component built from no source, from an untagged one, or from sources that
+// do not all carry the same tag is absent, the same rule outputVersion holds an
+// output to.
 func componentVersions(components []string, sources []BuiltSource) map[string]string {
 	versions := map[string]string{}
 	conflicted := map[string]bool{}
 	for _, name := range components {
 		for _, source := range sources {
-			if source.Tag == "" || !slices.Contains(source.Components, name) {
+			if !slices.Contains(source.Components, name) {
+				continue
+			}
+			if source.Tag == "" {
+				conflicted[name] = true
 				continue
 			}
 			if prior, seen := versions[name]; seen && prior != source.Tag {
@@ -46,8 +51,6 @@ func componentVersions(components []string, sources []BuiltSource) map[string]st
 			versions[name] = source.Tag
 		}
 	}
-	// A component built from sources at different tags has no single version,
-	// the same rule outputVersion holds an output to.
 	for name := range conflicted {
 		delete(versions, name)
 	}

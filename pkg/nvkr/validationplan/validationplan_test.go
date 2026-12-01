@@ -55,7 +55,7 @@ planners:
     executor: nvke-e2e-gotest
     config: b/planner.json
   - name: a-fake
-    executor: validators
+    executor: nvke-e2e-gotest
     config: a/planner.json
 `
 
@@ -84,7 +84,7 @@ func e2eTarget(planner, id string) Target {
 func validatorTarget(planner, id string) Target {
 	return Target{
 		ID:     id,
-		Inputs: Inputs{Suite: "nvke/nvkectl/cli", Platform: "linux/amd64", Components: map[string]Component{"executable": {Reference: "r/nvkectl@sha256:" + strings.Repeat("a", 64) + "", Origin: OriginRelease}}},
+		Inputs: Inputs{Suite: "nvke/nvkectl/cli", TestEnv: "hermetic", Components: map[string]Component{"executable": {Reference: "r/nvkectl@sha256:" + strings.Repeat("a", 64) + "", Origin: OriginRelease}}},
 		Source: Source{Planner: planner},
 	}
 }
@@ -110,7 +110,7 @@ func TestBuildJoinsSortsAndAssignsExecutors(t *testing.T) {
 	for _, target := range plan.Targets {
 		got = append(got, target.ID+"="+target.Executor)
 	}
-	want := "artifacts/cli=validators,e2e/one=nvke-e2e-gotest,e2e/two=nvke-e2e-gotest"
+	want := "artifacts/cli=nvke-e2e-gotest,e2e/one=nvke-e2e-gotest,e2e/two=nvke-e2e-gotest"
 	if strings.Join(got, ",") != want {
 		t.Fatalf("targets = %v, want %s", got, want)
 	}
@@ -240,16 +240,16 @@ func TestLoadConfigRejects(t *testing.T) {
 		body string
 		want e.Code
 	}{
-		{"another schema", "apiVersion: nvkr.dev/other/v1\nkind: ValidationPlanners\nplanners:\n  - {name: a, executor: validators, config: a.json}\n", e.CodeUnsupported},
+		{"another schema", "apiVersion: nvkr.dev/other/v1\nkind: ValidationPlanners\nplanners:\n  - {name: a, executor: nvke-e2e-gotest, config: a.json}\n", e.CodeUnsupported},
 		{"no planners", good + "planners: []\n", e.CodeUsage},
-		{"an unknown field", good + "planners:\n  - {name: a, executor: validators, config: a.json, extra: x}\n", e.CodeUsage},
+		{"an unknown field", good + "planners:\n  - {name: a, executor: nvke-e2e-gotest, config: a.json, extra: x}\n", e.CodeUsage},
 		{"an unknown executor", good + "planners:\n  - {name: a, executor: sudo, config: a.json}\n", e.CodeUnsupported},
-		{"a repeated planner", good + "planners:\n  - {name: a, executor: validators, config: a.json}\n  - {name: a, executor: validators, config: b.json}\n", e.CodeUsage},
-		{"a config that leaves the directory", good + "planners:\n  - {name: a, executor: validators, config: ../a.json}\n", e.CodeUsage},
-		{"an absolute config", good + "planners:\n  - {name: a, executor: validators, config: /etc/passwd}\n", e.CodeUsage},
-		{"an anchor", good + "planners:\n  - &x {name: a, executor: validators, config: a.json}\n", e.CodeUsage},
-		{"two documents", good + "planners:\n  - {name: a, executor: validators, config: a.json}\n---\nx: y\n", e.CodeUsage},
-		{"a repeated key", good + "planners:\n  - {name: a, name: b, executor: validators, config: a.json}\n", e.CodeUsage},
+		{"a repeated planner", good + "planners:\n  - {name: a, executor: nvke-e2e-gotest, config: a.json}\n  - {name: a, executor: nvke-e2e-gotest, config: b.json}\n", e.CodeUsage},
+		{"a config that leaves the directory", good + "planners:\n  - {name: a, executor: nvke-e2e-gotest, config: ../a.json}\n", e.CodeUsage},
+		{"an absolute config", good + "planners:\n  - {name: a, executor: nvke-e2e-gotest, config: /etc/passwd}\n", e.CodeUsage},
+		{"an anchor", good + "planners:\n  - &x {name: a, executor: nvke-e2e-gotest, config: a.json}\n", e.CodeUsage},
+		{"two documents", good + "planners:\n  - {name: a, executor: nvke-e2e-gotest, config: a.json}\n---\nx: y\n", e.CodeUsage},
+		{"a repeated key", good + "planners:\n  - {name: a, name: b, executor: nvke-e2e-gotest, config: a.json}\n", e.CodeUsage},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -766,7 +766,7 @@ func TestGenerateRunsTheConfigurationItAdmitted(t *testing.T) {
 	// The release is acquired after admission, and something replaces the
 	// configuration while it is.
 	read := func(context.Context, string, string, lifecycle.QualificationRuntimeOptions) (lifecycle.ReleaseBuild, error) {
-		other := strings.Replace(oneE2E, "nvke-e2e-gotest", "validators", 1)
+		other := strings.Replace(oneE2E, "nvke-e2e-gotest", "another-executor", 1)
 		if err := os.WriteFile(filepath.Join(dir, ConfigFile), []byte(other), 0o644); err != nil {
 			t.Fatal(err)
 		}

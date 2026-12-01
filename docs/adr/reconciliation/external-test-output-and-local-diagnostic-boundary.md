@@ -77,4 +77,5 @@ Fixture-based tests cover admission, determinism, fail-closed planning and the N
 inputs. One published candidate release was planned by hand under the fast route, before the tag versions,
 `testOrigin`, CDN node image locations and source-tree fetch existed, and that release has since expired, so those
 parts have been exercised only against fixtures and one real NVKE tree. No executor consumes a plan. The fast route
-verifies the root and the handoff, and not each output's signature or evidence.
+verifies the root and the handoff, and not each output's signature or evidence. NVKE's planner takes no context, so
+the `git` commands its strategies start cannot be canceled. Only the source fetch is bounded.

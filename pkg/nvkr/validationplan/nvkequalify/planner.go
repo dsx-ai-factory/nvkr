@@ -15,6 +15,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -84,9 +85,15 @@ func (Planner) Plan(ctx context.Context, in validationplan.Input) (validationpla
 	if err := checkPairedSelectors(registry); err != nil {
 		return validationplan.Result{}, err
 	}
-	// With no tree named, the planner resolves against the source the release
-	// was built from. A release that lists no sources, which is a local Run, has
-	// none to fetch, so it needs a tree.
+	if err := checkStrategies(registry); err != nil {
+		return validationplan.Result{}, err
+	}
+	// A published release is planned against the source it was built from, so a
+	// tree a person names cannot stand in for it. A release that lists no
+	// sources, which is a local Run, has none to fetch, so it needs a tree.
+	if tree != "" && len(in.Release.Sources) > 0 {
+		return validationplan.Result{}, e.New(e.CodeUsage, "planner %q takes --planner-var %s.%s only for a release that lists no sources, because a published release is planned from the source it was built from", Name, Name, VarNVKERoot)
+	}
 	if tree == "" {
 		if len(in.Release.Sources) == 0 {
 			return validationplan.Result{}, e.New(e.CodeUsage, "planner %q requires --planner-var %s.%s=<path to an NVKE tree> because the release lists no sources to fetch", Name, Name, VarNVKERoot)
@@ -104,11 +111,6 @@ func (Planner) Plan(ctx context.Context, in validationplan.Input) (validationpla
 		}
 		defer cleanup()
 		tree = dir
-	} else if len(in.Release.Sources) > 0 {
-		// A local Run lists no sources, so a tree a person supplies is all it has.
-		if err := checkLockCommits(registry, in.Release, nil); err != nil {
-			return validationplan.Result{}, err
-		}
 	}
 	versions, locations, err := qualification.BuildResolvers(registry, tree, resolve.Options{}, strategies(in.Release))
 	if err != nil {
@@ -157,6 +159,11 @@ func (Planner) Plan(ctx context.Context, in validationplan.Input) (validationpla
 			return validationplan.Result{}, err
 		}
 		input := cfg.originInput(stream.Name)
+		if len(in.Release.Sources) > 0 {
+			if _, ok := components[input]; !ok {
+				return validationplan.Result{}, e.New(e.CodeUsage, "stream %q takes its tests from %q, but the stream has no component of that name", stream.Name, input)
+			}
+		}
 		origin, seen := origins[input]
 		if !seen {
 			origin, err = testOrigin(registry, in.Release, input)
@@ -255,6 +262,34 @@ func testParams(p qualification.Parameters) map[string]string {
 		return nil
 	}
 	return out
+}
+
+// versionStrategies and locationStrategies are the strategies a registry may
+// name. A registry decides where a plan reads its values from, so one that names
+// another of NVKE's strategies could read outside the source tree or fetch over
+// the network while planning.
+var (
+	versionStrategies  = map[string]bool{StrategyVersion: true, StrategySourceRef: true, StrategyDeclared: true, "lockedPackage": true, "makeVar": true}
+	locationStrategies = map[string]bool{StrategyLocation: true, "url": true}
+)
+
+// checkStrategies refuses a registry entry that names a strategy outside those
+// sets, and a makeVar entry that names a file of its own.
+func checkStrategies(registry *qualification.Registry) error {
+	for _, c := range registry.Spec.Components {
+		if rule := c.Resolve.Version; rule != nil {
+			if !versionStrategies[rule.Strategy] {
+				return e.New(e.CodeInvalidCatalog, "registry component %q resolves its version with %q, which the %s planner does not admit", c.Name, rule.Strategy, Name)
+			}
+			if _, named := rule.With["path"]; rule.Strategy == "makeVar" && named {
+				return e.New(e.CodeInvalidCatalog, "registry component %q names a path for makeVar, which reads only the tool pins file of the source tree", c.Name)
+			}
+		}
+		if rule := c.Resolve.Location; rule != nil && !locationStrategies[rule.Strategy] {
+			return e.New(e.CodeInvalidCatalog, "registry component %q resolves its location with %q, which the %s planner does not admit", c.Name, rule.Strategy, Name)
+		}
+	}
+	return nil
 }
 
 // checkPairedSelectors fails when a registry entry takes the version, or the
@@ -385,7 +420,7 @@ func checkLockCommits(registry *qualification.Registry, release validationplan.R
 			return nil
 		}
 		if p != first {
-			return e.New(e.CodeAmbiguous, "%s was built at commit %s of %s, and %s at commit %s of %s, but the lock files are read from one tree", what, commit, repo, firstWhat, first.commit, first.repo)
+			return e.New(e.CodeAmbiguous, "%s was built at commit %s of %s, and %s at commit %s of %s, but the lock files are read from one tree", what, commit, redactRepo(repo), firstWhat, first.commit, redactRepo(first.repo))
 		}
 		return nil
 	}
@@ -510,10 +545,11 @@ func streamComponents(combination qualification.Combination, stream qualificatio
 			if err != nil {
 				return nil, e.Wrap(e.CodeUsage, err, "component %q of stream %q", v.Name, stream.Name)
 			}
-			// A version a person supplied for this run is recorded as that. A URL
-			// a person supplied only moves where to fetch the bytes, so it leaves
-			// the component's origin alone.
-			if value, supplied := overrides[v.Name]; supplied && !isHTTPS(value) {
+			// A value a person supplied for this run is recorded as that. A URL
+			// for an output the release names by raw digest only moves where to
+			// fetch bytes that digest authenticates, so it leaves the origin alone.
+			// A URL with no such digest behind it is unauthenticated.
+			if value, supplied := overrides[v.Name]; supplied && (!isHTTPS(value) || identities[v.Name].PayloadDigest == "") {
 				c.Origin = validationplan.OriginOverride
 			}
 			if tag, ok := roleVersions[v.Name]; ok {
@@ -573,6 +609,17 @@ func component(v qualification.ComponentVersion) (validationplan.Component, erro
 		c.Origin = validationplan.OriginDeclared
 	}
 	return c, nil
+}
+
+// redactRepo drops the credentials a repository URL carries, so an error never
+// prints them.
+func redactRepo(repo string) string {
+	parsed, err := url.Parse(repo)
+	if err != nil || parsed.User == nil {
+		return repo
+	}
+	parsed.User = nil
+	return parsed.String()
 }
 
 // isHTTPS reports whether s starts with the https scheme, whatever its case,

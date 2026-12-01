@@ -70,9 +70,6 @@ type Inputs struct {
 	// Suite names the suite to run.
 	Suite string `json:"suite,omitempty"`
 
-	// Platform is the platform of the artifact a hermetic check runs against.
-	Platform string `json:"platform,omitempty"`
-
 	// TestEnv names the environment the suite runs in.
 	TestEnv string `json:"testEnv,omitempty"`
 

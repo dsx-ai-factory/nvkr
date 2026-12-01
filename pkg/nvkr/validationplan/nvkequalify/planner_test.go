@@ -852,26 +852,14 @@ func TestTheSourceTreeIsFetchedFromTheReleaseAndRemoved(t *testing.T) {
 	}
 }
 
-func TestANamedTreeReplacesTheFetch(t *testing.T) {
-	rel := release(t)
-	fetched, err := Planner{}.Plan(context.Background(), input(t, rel, nil))
-	if err != nil {
-		t.Fatal(err)
+func TestANamedTreeIsRefusedForAReleaseThatListsSources(t *testing.T) {
+	in := input(t, release(t), map[string]string{VarNVKERoot: nvkeTree(t)})
+	result, err := Planner{}.Plan(context.Background(), in)
+	if err == nil || codeOf(t, err) != e.CodeUsage || !strings.Contains(err.Error(), "lists no sources") {
+		t.Fatalf("err = %v, want a refusal that names the local Run case", err)
 	}
-	// A tree that holds other pins shows the named tree is the one read.
-	other := nvkefixture.Repo(t)
-	if err := os.WriteFile(filepath.Join(other.Dir, "make", "tool-versions.mk"), []byte("KIND_VERSION ?= v9.9.9\nCAPI_VERSION ?= v1.11.0\nNERDCTL_VERSION ?= 2.2.0\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	named, err := Planner{}.Plan(context.Background(), input(t, rel, map[string]string{VarNVKERoot: other.Dir}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := fetched.Targets[0].Inputs.Components["kind"].Version; got != "v0.31.0" {
-		t.Errorf("fetched kind = %q", got)
-	}
-	if got := named.Targets[0].Inputs.Components["kind"].Version; got != "v9.9.9" {
-		t.Errorf("named-tree kind = %q, want the pin in the tree that was named", got)
+	if len(result.Targets) != 0 {
+		t.Fatalf("a refusal returned targets: %+v", result)
 	}
 }
 
@@ -1035,7 +1023,12 @@ func TestMalformedOrAmbiguousPlannerJSONEmitsNoPlan(t *testing.T) {
 func TestAnExplicitlyEmptyOutputSelectorIsRefused(t *testing.T) {
 	// A named tree skips the choice of a source tree, so the strategy itself is
 	// the one that refuses the empty selector.
-	in := input(t, release(t), map[string]string{VarNVKERoot: nvkeTree(t)})
+	local := release(t)
+	local.Sources = nil
+	for i := range local.Outputs {
+		local.Outputs[i].Sources = nil
+	}
+	in := input(t, local, map[string]string{VarNVKERoot: nvkeTree(t)})
 	in.Config = plannersEdited(t, "registry.yaml", func(s string) string {
 		s = strings.Replace(s, `version:  {strategy: nvkrReleaseVersion,  with: {output: nvke-controller}}`, `version:  {strategy: nvkrReleaseVersion,  with: {output: ""}}`, 1)
 		return strings.Replace(s, "        location: {strategy: nvkrReleaseLocation, with: {output: nvke-controller}}\n", "", 1)
@@ -1194,5 +1187,83 @@ func TestAWhitespaceSuiteIsRefused(t *testing.T) {
 	_, err := Planner{}.Plan(context.Background(), in)
 	if err == nil || codeOf(t, err) != e.CodeUsage {
 		t.Fatalf("err = %v, want a usage error", err)
+	}
+}
+
+func TestAServedURLWithNoReleaseDigestIsRecordedAsAnOverride(t *testing.T) {
+	served := "https://boot.example.test/qcow-imager.efi"
+	result, err := Planner{}.Plan(context.Background(), input(t, release(t), map[string]string{VarOverrides: "os-image-bootloader-amd64=" + served}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range result.Targets {
+		got := target.Inputs.Components["os-image-bootloader-amd64"]
+		if got.URL != served || got.Origin != validationplan.OriginOverride || got.PayloadDigest != "" {
+			t.Errorf("target %s bootloader = %+v, want the typed URL recorded as an override", target.ID, got)
+		}
+	}
+}
+
+func TestARegistryThatNamesAnotherStrategyIsRefused(t *testing.T) {
+	for name, edit := range map[string]func(string) string{
+		"a strategy outside the set": func(s string) string {
+			return strings.Replace(s, "{strategy: makeVar, with: {var: KIND_VERSION}}", "{strategy: aptPackage, with: {package: kind}}", 1)
+		},
+		"a makeVar that names a file": func(s string) string {
+			return strings.Replace(s, "{strategy: makeVar, with: {var: KIND_VERSION}}", "{strategy: makeVar, with: {var: KIND_VERSION, path: ../outside.mk}}", 1)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			in := input(t, release(t), nil)
+			in.Config = plannersEdited(t, "registry.yaml", edit)
+			result, err := Planner{}.Plan(context.Background(), in)
+			if err == nil || codeOf(t, err) != e.CodeInvalidCatalog {
+				t.Fatalf("err = %v, want a refusal of the registry", err)
+			}
+			if len(result.Targets) != 0 {
+				t.Fatalf("a refusal returned targets: %+v", result)
+			}
+		})
+	}
+}
+
+func TestATestOriginComponentTheStreamDoesNotUseIsRefused(t *testing.T) {
+	in := input(t, release(t), nil)
+	in.Config = plannersWith(t, map[string]any{"testOrigin": map[string]any{"fromInput": "unusedentry"}})
+	registry := filepath.Join(filepath.Dir(in.Config), "registry.yaml")
+	raw, err := os.ReadFile(registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra := "\n    - {name: unusedentry, resolve: {version: {strategy: nvkrReleaseVersion, with: {output: nvke-controller}}}}\n"
+	if err := os.WriteFile(registry, append(raw, extra...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	result, err := Planner{}.Plan(context.Background(), in)
+	if err == nil || codeOf(t, err) != e.CodeUsage || !strings.Contains(err.Error(), "no component") {
+		t.Fatalf("err = %v, want a refusal, since the stream takes nothing from that entry", err)
+	}
+	if len(result.Targets) != 0 {
+		t.Fatalf("a refusal returned targets: %+v", result)
+	}
+}
+
+func TestACommitMismatchNamesNoCredentials(t *testing.T) {
+	rel := release(t)
+	for i := range rel.Outputs {
+		if rel.Outputs[i].Name != "nvke-node-image-arm64" {
+			continue
+		}
+		moved := append([]validationplan.BuiltSource(nil), rel.Outputs[i].Sources...)
+		moved[0].Repo = "https://user:hunter2@git.example.test/nvke"
+		moved[0].Commit = strings.Repeat("9", 40)
+		rel.Outputs[i].Sources = moved
+	}
+	_, err := Planner{}.Plan(context.Background(), input(t, rel, nil))
+	if err == nil || codeOf(t, err) != e.CodeAmbiguous {
+		t.Fatalf("err = %v, want an ambiguity refusal", err)
+	}
+	if strings.Contains(err.Error(), "hunter2") {
+		t.Fatalf("the error prints a credential: %v", err)
 	}
 }

@@ -12,10 +12,6 @@ import (
 // Executor names. An executor is a workflow job and not NVKR code, so this
 // file only records which names exist and which inputs each requires.
 const (
-	// ExecutorValidators runs a validator catalog entry against a release
-	// output.
-	ExecutorValidators = "validators"
-
 	// ExecutorNVKEE2EGoTest runs NVKE's end-to-end suite from a checkout with
 	// go test.
 	ExecutorNVKEE2EGoTest = "nvke-e2e-gotest"
@@ -24,7 +20,6 @@ const (
 // executorInputs lists, for each known executor, the inputs a target must
 // carry for the executor to run it.
 var executorInputs = map[string][]string{
-	ExecutorValidators:    {"suite", "platform", "components"},
 	ExecutorNVKEE2EGoTest: {"suite", "testEnv", "components"},
 }
 
@@ -44,8 +39,6 @@ func checkInputs(t Target) error {
 		switch key {
 		case "suite":
 			present = strings.TrimSpace(t.Inputs.Suite) != ""
-		case "platform":
-			present = t.Inputs.Platform != ""
 		case "testEnv":
 			present = t.Inputs.TestEnv != ""
 		case "components":

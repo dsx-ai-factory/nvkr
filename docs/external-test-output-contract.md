@@ -193,8 +193,10 @@ The plan is a list of targets sorted by id. Each target names the executor that 
 executor takes, so independent workflow jobs can run the targets in parallel. A target's inputs list every
 component the executor is given, each with the version, the digest-pinned registry reference or served URL
 that applies to it, and an origin: `release` for a value read from the authenticated release, `declared` for a
-version a reviewer wrote down, `override` for a version a person supplied for this run, and `resolved` for a value
-the planner's own strategies produced, which the release does not vouch for. A `reference` is a registry reference
+version a reviewer wrote down, `override` for a version or a url a person supplied for this run, and `resolved` for a value
+the planner's own strategies produced, which the release does not vouch for. A url a person supplies for an output
+that the release names by raw digest keeps its origin, because that digest authenticates the bytes. Any other url
+has no digest behind it and carries the `override` origin, and a url with no `payloadDigest` is unauthenticated. A `reference` is a registry reference
 with no scheme, and a `url` is an https URL with a host and no credentials, query or fragment. A location of any
 other form fails the plan, so a download URL never lands in the reference field. A component whose version and
 location come from different kinds of source is refused, because one origin cannot say who vouches for each. The executor pulls by digest and never reads the release again. A node image also carries the `payloadDigest` of its raw bytes
@@ -223,7 +225,12 @@ has none.
 The `nvke-qualify` planner needs no NVKE checkout for a published release. It imports the source the release was
 built from, at the commit and tree hash the build Plan records, into a private directory that it deletes afterwards,
 and NVKE's strategies read tool pins and package locks from it. This needs `git` and network access. A local Run lists
-no sources, so it names a tree with `--planner-var nvke-qualify.nvke-root=<path>`.
+no sources, so it names a tree with `--planner-var nvke-qualify.nvke-root=<path>`. A published release refuses
+`nvke-root`, so the plan always reads the source the release was built from. The planner admits only the registry
+strategies that read the source tree or the release, which are `makeVar` without a `path`, `lockedPackage`, `url` and
+its own release strategies, and refuses a registry that names another of NVKE's strategies. Source import refuses
+`GIT_CONFIG_COUNT` and `GIT_CONFIG_KEY_n` entries that are not `insteadOf` redirects, so planning fails when the
+environment carries them.
 
 Each planner also makes a plan in its own format. `--planner-out <dir>` writes it to
 `<dir>/<planner>.json` in canonical encoding, and each target's `source.planDigest` names its typed digest
