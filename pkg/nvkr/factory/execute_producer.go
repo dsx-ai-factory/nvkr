@@ -99,7 +99,9 @@ func executeProducer(ctx context.Context, plan *Plan, node Node, runtime string,
 			if err != nil {
 				return err
 			}
-			defer opts.SourceWorkspace.Close()
+			defer func() {
+				returnErr = joinFactoryCleanupError(returnErr, opts.SourceWorkspace.Close(), "closing producer source workspace")
+			}()
 		}
 	}
 	var result *pipeline.ArtifactResult

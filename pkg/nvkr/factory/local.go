@@ -86,6 +86,9 @@ type LocalRunResult struct {
 	PlanDigest    string            `json:"planDigest"`
 	Workspace     string            `json:"workspace"`
 	Nodes         []LocalNodeResult `json:"nodes"`
+	// DiskRuntimeImages is diagnostic readback of live producer observations,
+	// keyed by exact output name. Deserialization cannot restore execution owners.
+	DiskRuntimeImages map[string]pipeline.ProducedImageBinding `json:"diskRuntimeImages,omitempty"`
 
 	diskMu                 sync.Mutex
 	diskPermit             chan struct{}
@@ -471,6 +474,12 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 	}
 
 	sort.Slice(result.Nodes, func(i, j int) bool { return result.Nodes[i].ID < result.Nodes[j].ID })
+	if !options.DryRun {
+		result.DiskRuntimeImages, err = result.diskRuntimeObservations(ctx, plan)
+		if err != nil {
+			return nil, err
+		}
+	}
 	raw, err := canonical.Marshal(result)
 	if err != nil {
 		return nil, err

@@ -442,7 +442,7 @@ func ValidateRuntimeImageObservation(node ir.Node, result ArtifactResult) error 
 
 // ValidateProducedImageArchive checks transported descriptive bindings against
 // the complete archive. It issues no runtime capability and never loads Docker.
-func ValidateProducedImageArchive(ctx context.Context, path string, binding ProducedImageBinding) error {
+func ValidateProducedImageArchive(ctx context.Context, path string, binding ProducedImageBinding) (returnErr error) {
 	if !canonical.IsDigest(binding.ArchiveDigest) || !canonical.IsDigest(binding.ManifestDigest) || !canonical.IsDigest(binding.ConfigDigest) {
 		return e.New(e.CodeVerifyFailed, "runtime archive lacks exact byte bindings")
 	}
@@ -450,7 +450,11 @@ func ValidateProducedImageArchive(ctx context.Context, path string, binding Prod
 	if err != nil {
 		return e.Wrap(e.CodeVerifyFailed, err, "hold transported runtime archive")
 	}
-	defer archive.Close()
+	defer func() {
+		if err := archive.Close(); err != nil {
+			returnErr = errors.Join(returnErr, e.Wrap(e.CodeVerifyFailed, err, "close transported runtime archive"))
+		}
+	}()
 	return withProducedImage(ctx, archive, binding.Platform, func(_ v1.Image, manifest, config string) error {
 		if manifest != binding.ManifestDigest || config != binding.ConfigDigest {
 			return e.New(e.CodeVerifyFailed, "runtime archive changes its manifest or config")

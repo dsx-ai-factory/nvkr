@@ -4,8 +4,9 @@
 package sbom
 
 import (
-	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"slices"
+
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
 // WithSourceSubject retains the existing source-bound per-artifact subject

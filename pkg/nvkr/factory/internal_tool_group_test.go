@@ -44,7 +44,7 @@ func TestInternalToolNativeHostedPlanGeneration(t *testing.T) {
 			slices.Sort(environment.ToolchainAccess.PublicRoots)
 			environment.ToolchainAccess.PublicRoots = slices.Compact(environment.ToolchainAccess.PublicRoots)
 			scanner := base.CatalogSnapshot.Tools["cosign"]
-			scanner.Platform, scanner.ExecutablePath, scanner.ExecutableDigest = platform, "syft", scanner.ExecutableDigest
+			scanner.Platform, scanner.ExecutablePath = platform, "syft"
 			base.CatalogSnapshot.Tools["helper-scanner"] = scanner
 			component := base.CatalogSnapshot.Components["image"]
 			component.BuilderType, component.OutputType = catalog.BuilderBuildKit, "oci-image"

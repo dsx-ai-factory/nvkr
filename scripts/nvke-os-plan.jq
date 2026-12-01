@@ -6,11 +6,6 @@ def disk_root:
     select(.kind == "build" and .builderType == "vm-image") | .component] |
   if length == 1 then .[0] else error("expected exactly one disk root") end;
 
-def toolchain_overlay($arch; $from; $to; $digest; $components):
-  {apiVersion:"nvkr.dev/catalog-overlay/v3", kind:"CatalogOverlay",
-   name:("nvke-os-local-toolchain-" + $arch), requiresCatalogDigest:$digest,
-   toolchainSubstitutions:[{arch:$arch, from:$from, to:$to, components:$components}]};
-
 # Relocate authored references and attach factory-compiled, predecessor-bound overlays.
 def local_toolchain_definition($definition_dir; $repository_prefix; $scopes):
   def relocate: if startswith("/") then error("local demo catalog references must be repository-relative")

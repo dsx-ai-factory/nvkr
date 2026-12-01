@@ -238,10 +238,6 @@ func (handle *NodeSession) AdmitVMImagePacker(
 	}, nil
 }
 
-func (session *nodeSessionState) admitPackerRuntime(ctx context.Context, runtimePath string) (*heldRuntimeExecutable, error) {
-	return session.admitPackerRuntimeStorage(ctx, runtimePath, "")
-}
-
 func (session *nodeSessionState) admitPackerRuntimeStorage(ctx context.Context, runtimePath string, storageDriver definition.PodmanStorageDriver) (*heldRuntimeExecutable, error) {
 	if err := storageDriver.Validate(filepath.Base(runtimePath)); err != nil {
 		return nil, err

@@ -5,9 +5,10 @@ package pipeline
 
 import (
 	"bytes"
-	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"strconv"
 	"strings"
+
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
 func commandDiagnostic(raw []byte) string {

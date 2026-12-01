@@ -704,6 +704,10 @@ the job daemon under its original producer owner. `guest-inventory-v1` collects 
 inventory in the plain or FDE guest before shutdown and binds it to the final QCOW2. The fallback
 `build-provenance-v1` authenticates live producer/material evidence without inventory. The strict
 out-of-band inspector and its diagnostic transport are retired (ADR-13 §6).
+Local execution also retains each disk's validated runtime image binding in its completed factory
+Run record, keyed by the exact output name. Diagnostic boot smoke checks that binding against the
+Plan's runtime producer and native platform, then checks the Docker config digest. This readback
+cannot restore a runtime capability or authorize publication from serialized records.
 The ARC group sums only executed material-producer budgets, applying the selected VM class ceiling to its
 root producer. Synthetic SBOM/package nodes do not each add an adapter-default hour. One shared adapter-default
 hour covers public toolchain pulls (each bounded to fifteen minutes), terminal observation,

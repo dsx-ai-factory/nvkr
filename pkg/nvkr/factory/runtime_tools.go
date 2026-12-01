@@ -4,13 +4,40 @@
 package factory
 
 import (
+	"context"
 	"maps"
 	"slices"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
+
+// Retain only bindings obtained from successful, original disk completions.
+// The returned values describe the runtime; they cannot authorize another use.
+func (owner *LocalRunResult) diskRuntimeObservations(ctx context.Context, plan *Plan) (map[string]pipeline.ProducedImageBinding, error) {
+	if ctx == nil || plan == nil {
+		return nil, e.New(e.CodeUsage, "disk runtime readback requires context and Plan")
+	}
+	var bindings map[string]pipeline.ProducedImageBinding
+	for _, output := range plan.LifecycleOutputs {
+		if output.Kind != definition.OutputDiskImage {
+			continue
+		}
+		_, result, err := owner.inspectDiskLifecycleMetadata(ctx, plan, output)
+		if err != nil {
+			return nil, err
+		}
+		if result.RuntimeImage != nil {
+			if bindings == nil {
+				bindings = make(map[string]pipeline.ProducedImageBinding)
+			}
+			bindings[output.Name] = *result.RuntimeImage
+		}
+	}
+	return bindings, nil
+}
 
 func admitRuntimeImageRuntime(plan *Plan) error {
 	for _, tool := range plan.InternalTools {
