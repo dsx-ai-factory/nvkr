@@ -184,6 +184,11 @@ func TestNVKERetainedCompilerRejectsBadAcquisition(t *testing.T) {
 	for _, name := range []string{"nvke-node-fde-amd64", "nvke-node-fde-arm64", "nvke-node-image", "nvke-node-image-amd64"} {
 		vendors["ubuntu24/"+name] = overlay.Components[name].Component.VendorCommand
 	}
+	diagnostic, err := LoadOverlayContext(t.Context(), "../../../inputs/catalogs/node-images/variants/diagnostic-arm64-kvm.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	vendors["diagnostic-arm64"] = diagnostic.Components["nvke-node-image-diagnostic"].Component.VendorCommand
 	for directory, vendor := range vendors {
 		for _, arch := range []string{"x86_64", "aarch64", "unsupported"} {
 			t.Run(directory+"/"+arch, func(t *testing.T) {
