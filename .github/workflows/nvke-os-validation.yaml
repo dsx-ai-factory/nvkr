@@ -513,18 +513,21 @@ jobs:
         run: |
           set -euo pipefail
           git init .trusted/nvke
+          selected_ref="$NVKE_REF"
           # The checked closure contains the release and the temporary IMDS pin.
           # Keep each exact commit reachable through the credential-free clone.
           # Remove this exception once an NVKE rc includes
           # https://github.com/dsx-ai-factory/nvke/pull/2419.
-          while IFS=$'\t' read -r commit tree; do
-            [[ "$commit" =~ ^[0-9a-f]{40}$ && "$tree" =~ ^[0-9a-f]{40}$ ]]
+          while IFS=$'\t' read -r NVKE_REF tree; do
+            [[ "$NVKE_REF" =~ ^[0-9a-f]{40}$ && "$tree" =~ ^[0-9a-f]{40}$ ]]
             timeout 300 git -C .trusted/nvke -c credential.helper= fetch \
-              --depth=1 https://github.com/dsx-ai-factory/nvke \
-              "$commit:refs/heads/nvkr-$commit"
-            test "$(git -C .trusted/nvke rev-parse "$commit^{tree}")" = "$tree"
+              --depth=1 https://github.com/dsx-ai-factory/nvke "$NVKE_REF"
+            git -C .trusted/nvke checkout --detach FETCH_HEAD
+            test "$(git -C .trusted/nvke rev-parse HEAD)" = "$NVKE_REF"
+            test "$(git -C .trusted/nvke rev-parse 'HEAD^{tree}')" = "$tree"
+            git -C .trusted/nvke update-ref "refs/heads/nvkr-$NVKE_REF" "$NVKE_REF"
           done < <(jq -er '.[] | [.commit,.treeHash] | @tsv' <<<"$NVKE_SOURCES")
-          git -C .trusted/nvke checkout --detach "$NVKE_REF"
+          git -C .trusted/nvke checkout --detach "$selected_ref"
 
       - name: Authenticate and package credential-free source
         id: package
