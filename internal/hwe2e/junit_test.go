@@ -737,6 +737,33 @@ func TestStageRegistration(t *testing.T) {
 	})
 }
 
+// A property is read from the suite's own properties and only once, so a case's property cannot stand in for
+// the suite's and a second value cannot replace the first.
+func TestPropertiesComeFromTheSuiteOnce(t *testing.T) {
+	dir := t.TempDir()
+	dry := newReport(t, true).write(t, dir, "dry.junit.xml")
+	cases := []struct {
+		name string
+		edit func(t *testing.T, r *editableReport)
+		want string
+	}{
+		{"DryRun repeated with the other value", func(t *testing.T, r *editableReport) {
+			properties := r.suite.descendants("properties")[0]
+			properties.children = append(properties.children, &xmlElement{name: "property", attrs: map[string]string{"name": "DryRun", "value": "true"}})
+		}, `names the property "DryRun" more than once`},
+		{"LabelFilter repeated", func(t *testing.T, r *editableReport) {
+			properties := r.suite.descendants("properties")[0]
+			properties.children = append(properties.children, &xmlElement{name: "property", attrs: map[string]string{"name": "LabelFilter", "value": "x"}})
+		}, `names the property "LabelFilter" more than once`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := realReport(t, dir, tc.edit)
+			assertRejected(t, runCheck(t, dir, path, withDry(dry)), nerrors.CodeUnsupported, 13, tc.want)
+		})
+	}
+}
+
 func TestDryRunFlag(t *testing.T) {
 	// A report says which kind it is, and each place the check reads one demands the right kind.
 	t.Run("a dry run report cannot stand in for the run", func(t *testing.T) {
@@ -842,6 +869,9 @@ func TestMalformedReports(t *testing.T) {
 			{"entity only", text("entity.xml", `<!ENTITY a "b"><testsuite name="s"/>`), "declares a DTD or entity"},
 			{"two suites", text("two.xml", "<testsuites><testsuite name='a'/><testsuite name='b'/></testsuites>"), "2 test suites"},
 			{"no suite", text("none.xml", "<testsuites/>"), "0 test suites"},
+			{"a suite nested in the root suite", text("nested.xml", "<testsuite name='a'><testsuite name='b'/></testsuite>"), "2 test suites"},
+			{"suites nested under a suites element", text("nested-under.xml", "<testsuites><testsuite name='a'><testsuite name='b'/></testsuite></testsuites>"), "2 test suites"},
+			{"a property named twice", text("twice.xml", "<testsuite name='s'><properties><property name='DryRun' value='true'/><property name='DryRun' value='false'/></properties></testsuite>"), `names the property "DryRun" more than once`},
 			{"unnamed case", text("unnamed.xml", "<testsuite name='s'><testcase/></testsuite>"), "no name"},
 			{"junk after the document", text("junk.xml", "<testsuite name='s'/><testsuite name='t'/>"), "not well-formed XML"},
 			{"text after the document", text("tail.xml", "<testsuite name='s'/>tail"), "not well-formed XML"},

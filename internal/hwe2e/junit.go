@@ -205,19 +205,34 @@ func readReportLimited(path string, limit int) (*junitReport, error) {
 	if err != nil {
 		return nil, unsupported("%s is not well-formed XML: %v", path, err)
 	}
-	suites := []*xmlElement{root}
-	if root.name != "testsuite" {
-		suites = root.descendants("testsuite")
+	// Every test suite in the document counts, the root and any nested one alike: a report whose cases are
+	// split across suites has no single suite that says what it covered.
+	suites := root.descendants("testsuite")
+	if root.name == "testsuite" {
+		suites = append([]*xmlElement{root}, suites...)
 	}
 	if len(suites) != 1 {
 		return nil, unsupported("%s has %d test suites; exactly one is expected", path, len(suites))
 	}
 	suite := suites[0]
+	// The suite's own properties only, and each name once: a report that says DryRun twice has not said what it
+	// is, and a later value must not quietly replace an earlier one.
 	properties := map[string]string{}
-	for _, p := range suite.descendants("property") {
-		name, _ := p.attr("name")
-		value, _ := p.attr("value")
-		properties[name] = value
+	for _, group := range suite.children {
+		if group.name != "properties" {
+			continue
+		}
+		for _, p := range group.children {
+			if p.name != "property" {
+				continue
+			}
+			name, _ := p.attr("name")
+			value, _ := p.attr("value")
+			if _, seen := properties[name]; seen {
+				return nil, unsupported("%s names the property %q more than once, so its value is ambiguous", path, name)
+			}
+			properties[name] = value
+		}
 	}
 	var cases []specCase
 	for _, element := range suite.descendants("testcase") {

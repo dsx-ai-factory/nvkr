@@ -97,9 +97,10 @@ def rule($message; test): try (if test then empty else $message end) catch $mess
     rule("legs must be nonempty with exactly the leg fields"; .legs | type == "array" and length > 0 and all(keys_are(["arch","coverage","staged","startedAt","target"]) and (.startedAt | ts) and (.arch == "amd64" or .arch == "arm64") and (.target | type == "string" and test("^e2e/[A-Za-z0-9._-]+$")))),
     rule("legs must be ordered by start time"; [.legs[].startedAt] == ([.legs[].startedAt] | sort)),
     rule("a target appears in more than one leg"; ([.legs[].target] | length) == ([.legs[].target] | unique | length)),
-    rule("every leg coverage must match the summary stage and be complete exactly at the full stage"; .legs | all(.coverage | keys_are(["categories","complete","dryRunSha256","labelFilter","passed","reportSha256","schema","selected","specsInSuite","stage","tenantLabel"]) and .schema == "nvkr.dev/hardware-e2e-coverage/v1" and .stage == $s.stage and .complete == ($s.stage == "full") and .selected >= 1 and (if .complete then .passed == .selected else true end))),
+    rule("every leg coverage must match the summary stage and be complete exactly at the full stage"; .legs | all(.coverage | keys_are(["categories","complete","dryRunSha256","labelFilter","passed","reportSha256","schema","selected","specsInSuite","stage","tenantLabel"]) and .schema == "nvkr.dev/hardware-e2e-coverage/v1" and .stage == $s.stage and .complete == ($s.stage == "full") and .selected >= 1 and .passed >= 1 and (if .complete then .passed == .selected else true end))),
     rule("every leg coverage must count its groups, the groups must add up to the totals, and each group the stage registers must be selected and, at the full stage, passed"; .legs | all(.coverage as $c | $c.categories | (type == "object" and keys == ["provisioning","site-checks","tenant"] and all(.[]; keys_are(["passed","selected"]) and (.selected | type == "number" and . >= 0 and . == floor) and (.passed | type == "number" and . >= 0 and . == floor) and .passed <= .selected) and ([.[].selected] | add) == $c.selected and ([.[].passed] | add) == $c.passed and (if $c.complete then all(.[]; .passed == .selected) else true end) and (({"provision":["provisioning"],"bootstrap":["provisioning"],"deployment":["provisioning","site-checks"],"full":["provisioning","site-checks","tenant"]}[$s.stage]) as $need | $need != null and ($need | all(. as $g | $c.categories[$g].selected >= 1)))))),
     rule("every leg must record what it staged, by digest, and what is not NVKR-built"; .legs | all(.staged | keys_are(["cliVersionCheck","controllerVersionCheck","files","notNvkrBuilt","pulledByDigest"]) and (.controllerVersionCheck == "matched" or .controllerVersionCheck == "not-determined") and (.cliVersionCheck == "matched" or .cliVersionCheck == "not-determined") and (.files | type == "object" and length > 0 and all(.[]; hex(64))) and (.pulledByDigest | type == "object" and length == 3 and all(.[]; pinned)) and (.notNvkrBuilt | type == "array" and all(type == "string")))),
+    rule("every leg must record the hash of the controller, capi-provisioned and profiles archives and of the nvkectl of its own architecture"; .legs | all(. as $l | .staged.files | keys == (["controller.tar","capi-provisioned.tar","profiles.tar","nvkectl-linux-\($l.arch)"] | sort))),
     rule("every leg must have pulled the controller, capi-provisioned and the CLI of its own architecture"; .legs | all(. as $l | .staged.pulledByDigest | keys == (["controller","capi-provisioned","cli-\($l.arch)"] | sort))),
     rule("every leg must say that the deploy path, the imager EFI and the site profiles are not NVKR-built"; .legs | all((["deploy-path","imager-efi","site-profiles"] - .staged.notNvkrBuilt) == [])),
     rule("a node image whose source is not an NVKR release must be named as not NVKR-built, and an NVKR release must not be"; .legs | all(. as $leg | ($s.nodeImages | map(select(.slot == "os-image-\($leg.arch)")) | first) as $img | (($img.source.kind == "nvkr-release") == (($leg.staged.notNvkrBuilt | any(. == "node-image")) | not)))),
@@ -128,6 +129,13 @@ timestamp() {
 create() { # create PATH CONTENT: write a new file, never replacing one
   [[ ! -e $1 && ! -L $1 ]] || fail NVKR-E-IMMUTABLE-VIOLATION "refusing to replace $1" 47
   (set -o noclobber; printf '%s\n' "$2" >"$1") || fail NVKR-E-IMMUTABLE-VIOLATION "could not create $1" 47
+}
+
+# one_object FILE WHAT: the file is exactly one JSON object. jq reads a stream, and `jq -e` answers for the
+# last document, so a file with a second document could pass a check while the writer reads the first.
+one_object() {
+  jq -e -s 'length == 1 and (.[0] | type == "object")' "$1" >/dev/null 2>&1 ||
+    fail NVKR-E-UNSUPPORTED "$2 is not exactly one JSON object: $1" 13
 }
 
 cmd_leg() {
@@ -166,6 +174,7 @@ cmd_write() {
   [[ -n $stage && -n $harness && -n $orch_commit && -n $orch_run && -n $plan && -n $subs && -n $matrix && ${#node_checks[@]} -gt 0 && ${#legs[@]} -gt 0 ]] || usage
   [[ ! -e $out && ! -L $out ]] || fail NVKR-E-IMMUTABLE-VIOLATION "refusing to replace $out" 47
   regular "$plan"; regular "$subs"; regular "$matrix"
+  one_object "$subs" 'the substitution record'; one_object "$matrix" 'the matrix'
 
   jq -e '.schema == "nvkr.dev/hardware-e2e-substitutions/v1"' "$subs" >/dev/null ||
     fail NVKR-E-UNSUPPORTED 'substitution record has an unsupported schema' 13
@@ -175,6 +184,7 @@ cmd_write() {
   plan_sha=$(sha256_of "$plan")
   jq -e --arg sha "$plan_sha" '.plan.sha256 == $sha' "$subs" >/dev/null ||
     fail NVKR-E-VERIFY-FAILED 'the plan is not the one the substitution record digests' 22
+  one_object "$plan" 'the plan'
   jq -e '(.include | type == "array") and (.include | length > 0)' "$matrix" >/dev/null ||
     fail NVKR-E-UNSUPPORTED 'the matrix names no targets' 13
 
@@ -194,6 +204,7 @@ cmd_write() {
   local node_images=() check node_array mismatch absent
   for check in "${node_checks[@]}"; do
     regular "$check"
+    one_object "$check" 'a node image check'
     node_images+=("$(jq -n -e --slurpfile c "$check" --slurpfile s "$subs" '
       $c[0] as $chk
       | select($chk.schema == "nvkr.dev/hardware-e2e-node-image-check/v1")
@@ -230,7 +241,12 @@ cmd_write() {
   local built=() dir stale part
   for dir in "${legs[@]}"; do
     [[ -d $dir && ! -L $dir ]] || fail NVKR-E-USAGE "leg directory does not exist: $dir" 2
-    for part in leg coverage staged; do regular "$dir/$part.json"; done
+    for part in leg coverage staged; do regular "$dir/$part.json"; one_object "$dir/$part.json" "the leg's $part record"; done
+    # The coverage record names the dry run it compared the run with, and the leg keeps that dry run. A coverage
+    # record taken from another leg names another report, or the same one only if the two legs selected the same.
+    regular "$dir/dry-run.junit.xml"
+    jq -e --arg sha "$(sha256_of "$dir/dry-run.junit.xml")" '.dryRunSha256 == $sha' "$dir/coverage.json" >/dev/null ||
+      fail NVKR-E-VERIFY-FAILED "the coverage in $dir does not name the dry run the leg kept" 22
     built+=("$(jq -n -e --slurpfile l "$dir/leg.json" --slurpfile c "$dir/coverage.json" --slurpfile s "$dir/staged.json" '
       $l[0] as $leg | $c[0] as $cov | $s[0] as $st
       | select($leg.schema == "nvkr.dev/hardware-e2e-leg/v1"

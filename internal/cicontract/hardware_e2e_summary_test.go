@@ -4,7 +4,9 @@
 package cicontract
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -333,7 +335,14 @@ func hardwareE2EFinishSummaryInputs(t *testing.T, in hardwareE2ESummaryInputs, a
 		if stamped.exit != 0 {
 			t.Fatalf("stamp %s: exit %d\n%s", leg.target, stamped.exit, stamped.output)
 		}
-		hardwareE2EWriteJSON(t, directory, "coverage.json", hardwareE2ECoverage(in.stage))
+		// The leg keeps the dry run its coverage was computed against, and the coverage names it by digest.
+		dryRun := []byte("<testsuite name=\"dry-run " + leg.target + "\"/>\n")
+		if err := os.WriteFile(filepath.Join(directory, "dry-run.junit.xml"), dryRun, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		coverage := hardwareE2ECoverage(in.stage)
+		coverage["dryRunSha256"] = fmt.Sprintf("%x", sha256.Sum256(dryRun))
+		hardwareE2EWriteJSON(t, directory, "coverage.json", coverage)
 		nvkrNode := hardwareE2ENodeSourceKindOf(t, in.path("sub", "substitutions.json"), leg.arch) == "nvkr-release"
 		hardwareE2EWriteJSON(t, directory, "staged.json", hardwareE2EStaged(plan, index, leg.arch, nvkrNode))
 	}
@@ -607,6 +616,29 @@ func hardwareE2EReplacedSource(slot, field string, value any) func(map[string]an
 	}
 }
 
+// hardwareE2EAppendText adds text to a file under the scratch directory, as a second JSON document would be.
+func hardwareE2EAppendText(text string, parts ...string) hardwareE2EMutation {
+	return func(t *testing.T, in hardwareE2ESummaryInputs, args []string) []string {
+		t.Helper()
+		hardwareE2EAppendFile(t, in.path(parts...), text)
+		return args
+	}
+}
+
+func hardwareE2EAppendFile(t *testing.T, path, text string) {
+	t.Helper()
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.WriteString(text); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // hardwareE2ECoverageEdit edits one leg's coverage record and leaves the arguments alone.
 func hardwareE2ECoverageEdit(arch string, edit func(map[string]any)) hardwareE2EMutation {
 	return func(t *testing.T, in hardwareE2ESummaryInputs, args []string) []string {
@@ -735,8 +767,52 @@ func TestHardwareE2ESummaryWriteRefusesWhatItCannotSupport(t *testing.T) {
 			mutate: hardwareE2EEdit(func(m map[string]any) { m["schema"] = "nvkr.dev/hardware-e2e-substitutions/v2" }, "sub", "substitutions.json")},
 		{name: "matrix naming no targets", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "names no targets",
 			mutate: hardwareE2EEdit(func(m map[string]any) { m["include"] = []any{} }, "matrix.json")},
-		{name: "plan that is not JSON, though the record digests it", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "the plan could not be read for its targets",
+		{name: "plan that is not JSON, though the record digests it", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "the plan is not exactly one JSON object",
 			mutate: hardwareE2EReplacePlan("not json\n")},
+		// An input read as a stream answers for its last document, so each must be exactly one object.
+		{name: "a substitution record with a second document", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "the substitution record is not exactly one JSON object",
+			mutate: hardwareE2EAppendText("{}\n", "sub", "substitutions.json")},
+		{name: "a matrix with a second document", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "the matrix is not exactly one JSON object",
+			mutate: hardwareE2EAppendText("{}\n", "matrix.json")},
+		{name: "a leg's coverage with a second document", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "the leg's coverage record is not exactly one JSON object",
+			mutate: func(t *testing.T, in hardwareE2ESummaryInputs, args []string) []string {
+				t.Helper()
+				hardwareE2EAppendFile(t, filepath.Join(in.leg("amd64"), "coverage.json"), "{}\n")
+				return args
+			}},
+		{name: "a node image check with a second document", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "a node image check is not exactly one JSON object",
+			mutate: func(t *testing.T, in hardwareE2ESummaryInputs, args []string) []string {
+				t.Helper()
+				hardwareE2EAppendFile(t, in.nodeCheck("os-image-amd64"), "{}\n")
+				return args
+			}},
+		// The coverage a leg reports is bound to the dry run the leg kept.
+		{name: "coverage that names another dry run than the leg kept", exit: 22, code: verify, message: "does not name the dry run the leg kept",
+			mutate: hardwareE2ECoverageEdit("arm64", func(m map[string]any) { m["dryRunSha256"] = hardwareE2EDigest("9") })},
+		{name: "a leg that kept no dry run", exit: 2, code: "NVKR-E-USAGE", message: "not a regular file",
+			mutate: func(t *testing.T, in hardwareE2ESummaryInputs, args []string) []string {
+				t.Helper()
+				if err := os.Remove(filepath.Join(in.leg("amd64"), "dry-run.junit.xml")); err != nil {
+					t.Fatal(err)
+				}
+				return args
+			}},
+		// A stage below full may skip specs, but a leg that passed none has shown nothing.
+		{name: "coverage with no passed spec below the full stage", stage: "provision", exit: 22, code: verify, message: "every leg coverage must match the summary stage",
+			mutate: hardwareE2ECoverageEdit("amd64", func(m map[string]any) {
+				m["passed"] = 0
+				for _, group := range m["categories"].(map[string]any) {
+					group.(map[string]any)["passed"] = 0
+				}
+			})},
+		{name: "a leg that staged no controller archive", exit: 22, code: verify, message: "must record the hash of the controller, capi-provisioned and profiles archives",
+			mutate: hardwareE2EStagedEdit("amd64", func(m map[string]any) { delete(m["files"].(map[string]any), "controller.tar") })},
+		{name: "a leg that staged the other architecture's nvkectl", exit: 22, code: verify, message: "must record the hash of the controller, capi-provisioned and profiles archives",
+			mutate: hardwareE2EStagedEdit("arm64", func(m map[string]any) {
+				files := m["files"].(map[string]any)
+				files["nvkectl-linux-amd64"] = files["nvkectl-linux-arm64"]
+				delete(files, "nvkectl-linux-arm64")
+			})},
 		{name: "coverage with another schema", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "unsupported schema",
 			mutate: hardwareE2ECoverageEdit("amd64", func(m map[string]any) { m["schema"] = "nvkr.dev/hardware-e2e-coverage/v2" })},
 		{name: "staged files for another architecture", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "mixes architectures",
