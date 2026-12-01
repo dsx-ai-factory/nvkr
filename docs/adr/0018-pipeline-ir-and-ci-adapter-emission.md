@@ -1976,7 +1976,7 @@ require every committed producer's OIDC jobs to remain in the entry workflow nam
 #### Local publication profile
 
 `Environment.localPublication` selects real publication, signing and verification from a local Run. It
-requires local execution on Linux, a literal-loopback registry with anonymous access and, when configured,
+requires local execution, on Linux except for a dry run, a literal-loopback registry with anonymous access and, when configured,
 literal-loopback object stores. A host name such as `localhost` is not a literal loopback address. It rejects
 every GitHub, GitLab and Tekton field, source credentials and generation for any engine. Unsupported
 combinations return `CodeEngineCapability` before work and produce no partial output.
@@ -1994,8 +1994,10 @@ The production predicate always names the local builder and records the signer s
 never reads a provider run identity from the process environment. The Run remains
 `unqualified-local-execution`: a profile Plan claims that tier, never `pipeline-attested`; it grants no
 qualification handoff and cannot issue a release manifest. Consumer verification in this lane is limited to
-artifact-publication and selected-boot scopes and never admits release scope. An unattested nvkr build may
-sign only under this profile.
+artifact-publication and selected-boot scopes and never admits release scope. Among Run publications, an
+unattested nvkr build may sign only under this profile. ADR-16's local qualification rehearsal is a separate
+`unqualified-local-execution` path: it signs its rehearsal evidence with local keys under its own registry
+rules, which this profile does not change.
 
 Status: Environment admission, generation refusal for every engine and the `unqualified-local-execution` Plan
 tier are implemented. Local signing, the profile-bound builder and signer selection in provenance, consumer
