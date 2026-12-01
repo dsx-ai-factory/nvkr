@@ -8,29 +8,65 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/progress"
 )
+
+// compileSelection owns authored-input kind detection and path resolution for
+// complete compilation: a composite is captured beneath the working directory,
+// its admitted input root, and any other Definition loads as a plain document.
+func compileSelection[T any](ctx context.Context, definitionPath, environmentPath string,
+	captured func(root, definitionPath, environmentPath string) (T, error),
+	plain func(Definition, Environment) (T, error)) (T, error) {
+	var zero T
+	kind, err := definition.ReadDocumentKind(ctx, definitionPath)
+	if err != nil {
+		return zero, err
+	}
+	if kind == definition.CompositeKind {
+		relativeDefinition, err := definition.WorkingRelativePath(definitionPath)
+		if err != nil {
+			return zero, err
+		}
+		relativeEnvironment, err := definition.WorkingRelativePath(environmentPath)
+		if err != nil {
+			return zero, err
+		}
+		return captured(".", relativeDefinition, relativeEnvironment)
+	}
+	input, err := LoadDefinition(ctx, definitionPath)
+	if err != nil {
+		return zero, err
+	}
+	environment, err := LoadEnvironment(ctx, environmentPath)
+	if err != nil {
+		return zero, err
+	}
+	return plain(input, environment)
+}
+
+// CompileProgressFiles describes the fully admitted authored selection.
+func CompileProgressFiles(ctx context.Context, definitionPath, environmentPath, generatorVersion string) (*progress.Monitor, error) {
+	return compileSelection(ctx, definitionPath, environmentPath,
+		func(root, relativeDefinition, relativeEnvironment string) (*progress.Monitor, error) {
+			return factory.CaptureCompileFilesProgress(ctx, root, relativeDefinition, relativeEnvironment, generatorVersion)
+		},
+		func(input Definition, environment Environment) (*progress.Monitor, error) {
+			return factory.CompileDocumentsProgress(ctx, definitionPath, input, environmentPath, environment, generatorVersion)
+		})
+}
 
 // CompileFiles admits authored inputs and delegates their complete compilation.
 // A composite compiles through bounded capture beneath the working directory,
 // its admitted input root, so every member and catalog read stays confined.
 func CompileFiles(ctx context.Context, definitionPath, environmentPath, generatorVersion string) (*factory.Plan, error) {
-	kind, err := definition.ReadDocumentKind(ctx, definitionPath)
-	if err != nil {
-		return nil, err
-	}
-	if kind == definition.CompositeKind {
-		plan, _, err := captureComposite(ctx, definitionPath, environmentPath, generatorVersion)
-		return plan, err
-	}
-	definition, err := LoadDefinition(ctx, definitionPath)
-	if err != nil {
-		return nil, err
-	}
-	environment, err := LoadEnvironment(ctx, environmentPath)
-	if err != nil {
-		return nil, err
-	}
-	return Compile(ctx, definitionPath, definition, environmentPath, environment, generatorVersion)
+	return compileSelection(ctx, definitionPath, environmentPath,
+		func(root, relativeDefinition, relativeEnvironment string) (*factory.Plan, error) {
+			plan, _, err := factory.CaptureCompileFiles(ctx, root, relativeDefinition, relativeEnvironment, generatorVersion)
+			return plan, err
+		},
+		func(input Definition, environment Environment) (*factory.Plan, error) {
+			return Compile(ctx, definitionPath, input, environmentPath, environment, generatorVersion)
+		})
 }
 
 // CompileRuntimeSourceFiles re-authenticates the exact frozen repository tree

@@ -19,6 +19,7 @@ type PreparedRun struct {
 	defaultLocal bool
 	plan         *factory.Plan
 	run          *Run
+	progress     *factory.ProgressSource
 	// Captured compiler reads are immutable transport, not signing authority.
 	inputs string
 }
@@ -36,7 +37,8 @@ func PrepareCapturedFiles(ctx context.Context, root, definitionPath, environment
 }
 
 func prepareCaptured(plan *factory.Plan, inputs factory.InputSnapshot, attempt string) (*PreparedRun, error) {
-	run, err := PrepareRun(plan.Definition, plan.Environment, plan, attempt)
+	var source *factory.ProgressSource
+	run, err := prepareRun(plan.Definition, plan.Environment, plan, attempt, &source)
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +46,7 @@ func prepareCaptured(plan *factory.Plan, inputs factory.InputSnapshot, attempt s
 	if err != nil {
 		return nil, err
 	}
-	return &PreparedRun{plan: plan, run: run, inputs: string(raw)}, nil
+	return &PreparedRun{plan: plan, run: run, progress: source, inputs: string(raw)}, nil
 }
 
 // PrepareDefaultLocal prepares a build-only Run with the built-in local policy.
@@ -88,11 +90,12 @@ func PrepareFiles(ctx context.Context, definitionPath, environmentPath, generato
 	if err != nil {
 		return nil, err
 	}
-	run, err := PrepareRun(definition, environment, plan, attempt)
+	var source *factory.ProgressSource
+	run, err := prepareRun(definition, environment, plan, attempt, &source)
 	if err != nil {
 		return nil, err
 	}
-	return &PreparedRun{plan: plan, run: run}, nil
+	return &PreparedRun{plan: plan, run: run, progress: source}, nil
 }
 
 // CLIArtifactTestInputs derives one explicitly named CLI output's test inputs

@@ -270,6 +270,12 @@ func (plan Plan) Digest() (string, error) {
 	if err := plan.Validate(); err != nil {
 		return "", err
 	}
+	return plan.admittedDigest()
+}
+
+// admittedDigest is the typed Run Plan identity of a Plan its caller has
+// already validated. Exported callers use Digest, which validates first.
+func (plan Plan) admittedDigest() (string, error) {
 	return canonical.Digest(canonical.KindRunPlan, plan)
 }
 
