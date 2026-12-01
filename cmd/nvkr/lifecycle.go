@@ -247,10 +247,3 @@ func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
 		}},
 	}}
 }
-
-func compileLifecycleInput(c *cli.Context) (*factory.Plan, error) {
-	if c.String("definition") == "" || c.String("environment") == "" {
-		return nil, e.New(e.CodeUsage, "run requires --definition and --environment")
-	}
-	return lifecycle.CompileFiles(c.Context, c.String("definition"), c.String("environment"), factoryGeneratorVersion())
-}
