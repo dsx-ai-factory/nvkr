@@ -15,9 +15,15 @@ name: NVKR NVKE node image publication
 # manifest for the hardware E2E workflow cites. It does not show that the hardware site can fetch the
 # URL or boot the image; a machine booting it does.
 #
-# A re-run is safe: the key holds the digest, so a second publication rewrites identical bytes and a
-# different image can never replace this one. That is why, unlike the hardware E2E workflow, a later attempt
-# is allowed.
+# A re-run is safe: the key holds the digest, so a second publication names the same object, and this
+# publisher never writes over one that differs. That is the publisher's own check and then upload, not a
+# condition the bucket enforces: another writer with access to it could replace the object afterwards, and
+# the record describes what read back. An upload that did not read back is removed, so a later attempt is
+# not refused at it. That is why, unlike the hardware E2E workflow, a later attempt is allowed.
+#
+# The pull verifies no signature and no policy. What ties the bytes to NVKR is that the release must be
+# in NVKR's registry namespace (ghcr.io/dsx-ai-factory/), and the pull runs without the AWS credentials
+# or the token request the job holds.
 #
 # A dry run is its own job. A job's permissions and environment cannot depend on an input, so a dry run
 # holds no credential, requests no OIDC token and waits for no approval only by being a job that never has
@@ -41,7 +47,7 @@ name: NVKR NVKE node image publication
         type: string
         required: true
       nvke-version:
-        description: The NVKE version both images were built at, such as v0.24.0-beta.12. The outputs manifest records it and the hardware lane compares it with the plan's.
+        description: The NVKE version both images were built at, such as v0.24.0-beta.12. Typed by the dispatcher and not read from the release, it is a label the outputs manifest records and the hardware lane compares with the plan's, not proof of the version.
         type: string
         required: true
       dry-run:

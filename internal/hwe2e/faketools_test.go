@@ -41,6 +41,10 @@ type fakeNvkrConfig struct {
 	Image    []byte `json:"image"`
 	Symlink  bool   `json:"symlink"`
 	Result   string `json:"result"`
+	// EnvLog, when set, receives one line naming each variable the pull was started with that begins with
+	// one of the prefixes in EnvPrefixes.
+	EnvLog      string   `json:"envLog"`
+	EnvPrefixes []string `json:"envPrefixes"`
 }
 
 // failRule makes a fake aws call fail when its joined arguments contain Match.
@@ -103,6 +107,17 @@ func fakeNvkr(args []string) int {
 	var cfg fakeNvkrConfig
 	loadFakeConfig("nvkr", &cfg)
 	appendCall(cfg.Log, args)
+	if cfg.EnvLog != "" {
+		for _, entry := range os.Environ() {
+			name, _, _ := strings.Cut(entry, "=")
+			for _, prefix := range cfg.EnvPrefixes {
+				if strings.HasPrefix(name, prefix) {
+					appendText(cfg.EnvLog, name+"\n")
+				}
+			}
+		}
+		appendText(cfg.EnvLog, "pull\n")
+	}
 	if cfg.Exit != 0 {
 		fmt.Fprint(os.Stderr, cfg.Stderr)
 		return cfg.Exit
@@ -165,6 +180,13 @@ func fakeAWS(args []string) int {
 			return 254
 		}
 		fmt.Printf("{\"ContentLength\": %d}", info.Size())
+		return 0
+	case len(args) >= 2 && args[0] == "s3api" && args[1] == "delete-object":
+		flags := flagPairs(args[2:])
+		if err := os.Remove(objectPath(flags["--bucket"], flags["--key"])); err != nil && !os.IsNotExist(err) {
+			fmt.Fprintf(os.Stderr, "fake aws: %v\n", err)
+			return 98
+		}
 		return 0
 	case len(args) >= 4 && args[0] == "s3" && args[1] == "cp":
 		source, destination := args[2], args[3]

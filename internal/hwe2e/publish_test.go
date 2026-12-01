@@ -40,7 +40,7 @@ const (
 )
 
 var (
-	publishRegistryRef = "ghcr.io/example/nvkr-release@sha256:" + strings.Repeat("a", 64)
+	publishRegistryRef = "ghcr.io/dsx-ai-factory/nvkr/release@sha256:" + strings.Repeat("a", 64)
 	publishReference   = "oci://" + publishRegistryRef
 	publishImage       = newQCOW2().image(payloadOf("synthetic payload ", 64))
 	publishDigest      = sumHex(publishImage)
@@ -105,6 +105,9 @@ func withPullFailure(code int, stderr string) harnessOption {
 	return func(s *harnessSetup) { s.pull.Exit, s.pull.Stderr = code, stderr }
 }
 func withSymlinkedImage() harnessOption { return func(s *harnessSetup) { s.pull.Symlink = true } }
+func withPull(edit func(*fakeNvkrConfig)) harnessOption {
+	return func(s *harnessSetup) { edit(&s.pull) }
+}
 func withAWS(edit func(*fakeAWSConfig)) harnessOption {
 	return func(s *harnessSetup) { edit(&s.aws) }
 }
@@ -381,6 +384,9 @@ func TestPublishRefusesRequestsItCannotPublishBeforeRunningAnything(t *testing.T
 		{"a tag in place of a digest", overrides{"--reference": "oci://ghcr.io/example/nvkr-release:latest"}, 13, "pinned by digest"},
 		{"a reference with no digest at all", overrides{"--reference": "oci://ghcr.io/example/nvkr-release"}, 13, "pinned by digest"},
 		{"a reference with a short digest", overrides{"--reference": "oci://ghcr.io/example/nvkr-release@sha256:" + strings.Repeat("a", 63)}, 13, "pinned by digest"},
+		{"a reference outside NVKR's registry namespace", overrides{"--reference": "oci://ghcr.io/example/nvkr-release@sha256:" + strings.Repeat("a", 64)}, 13, "registry namespace"},
+		{"a reference on another registry", overrides{"--reference": "oci://registry.example.test/dsx-ai-factory/nvkr/release@sha256:" + strings.Repeat("a", 64)}, 13, "registry namespace"},
+		{"a reference that borrows the organization's name", overrides{"--reference": "oci://ghcr.io/dsx-ai-factory-fork/nvkr/release@sha256:" + strings.Repeat("a", 64)}, 13, "registry namespace"},
 		{"a reference without oci://", overrides{"--reference": publishRegistryRef}, 13, "oci://"},
 		{"an output name that climbs", overrides{"--output": "../node-image"}, 13, "plain output name"},
 		{"an output name with a slash", overrides{"--output": "nested/node-image"}, 13, "plain output name"},
@@ -902,6 +908,71 @@ func TestPublishStoreThatDoesNotHoldTheUploadedBytesIsAFailure(t *testing.T) {
 				t.Error("a record was written")
 			}
 		})
+	}
+}
+
+// What this attempt uploaded and could not read back is removed, so a retry with a healthy store is not refused
+// at an object it did not choose; what it did not upload is never removed.
+func TestPublishRemovesWhatItUploadedAndCouldNotReadBack(t *testing.T) {
+	t.Run("the object is removed", func(t *testing.T) {
+		h := newPublishHarness(t, withAWS(func(c *fakeAWSConfig) { c.Corrupt = true }))
+		h.run(nil).fails(t, 22, "was removed")
+		if h.stored(publishKey) != nil {
+			t.Error("the corrupt object is still at the final key, and a retry would be refused at it")
+		}
+		deleted := false
+		for _, call := range h.awsCalls() {
+			if len(call) > 1 && call[1] == "delete-object" {
+				deleted = true
+				flags := flagPairs(call[2:])
+				if flags["--bucket"] != publishBucket || flags["--key"] != publishKey {
+					t.Errorf("removed %v, want only %s", flags, publishKey)
+				}
+			}
+		}
+		if !deleted {
+			t.Error("no delete-object call was made")
+		}
+	})
+	t.Run("a removal that fails is reported beside the mismatch", func(t *testing.T) {
+		h := newPublishHarness(t, withAWS(func(c *fakeAWSConfig) {
+			c.Corrupt = true
+			c.Fail = []failRule{{Match: "delete-object", Stderr: "AccessDenied", Code: 1}}
+		}))
+		h.run(nil).fails(t, 22, "could not be removed")
+	})
+	t.Run("an object another attempt made is left alone", func(t *testing.T) {
+		differs := append([]byte(nil), publishImage...)
+		differs[len(differs)-1] ^= 1
+		h := newPublishHarness(t)
+		h.seed(publishKey, differs)
+		h.run(nil).fails(t, 47, "reads back as sha256")
+		for _, call := range h.awsCalls() {
+			if len(call) > 1 && call[1] == "delete-object" {
+				t.Errorf("an object this attempt did not upload was removed: %v", call)
+			}
+		}
+	})
+}
+
+// The pull parses content the dispatcher chose and needs no object store access, so it starts without the
+// credentials the role assumption exported and the job's token request, and keeps everything else.
+func TestPublishPullStartsWithoutObjectStoreOrTokenCredentials(t *testing.T) {
+	t.Setenv("AWS_ACCESS_KEY_ID", "synthetic-key-id")
+	t.Setenv("AWS_SESSION_TOKEN", "synthetic-session")
+	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "synthetic-request")
+	t.Setenv("PUBLISH_TEST_KEPT", "kept")
+	envLog := filepath.Join(t.TempDir(), "pull-env.log")
+	h := newPublishHarness(t, withPull(func(c *fakeNvkrConfig) {
+		c.EnvLog, c.EnvPrefixes = envLog, []string{"AWS_", "ACTIONS_ID_TOKEN_", "PUBLISH_TEST_"}
+	}))
+	h.run(nil).succeeds(t)
+	data, err := os.ReadFile(envLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Fields(string(data)); !reflect.DeepEqual(got, []string{"PUBLISH_TEST_KEPT", "pull"}) {
+		t.Errorf("the pull saw %v, want only PUBLISH_TEST_KEPT", got)
 	}
 }
 

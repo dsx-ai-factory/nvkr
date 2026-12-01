@@ -18,10 +18,16 @@ package main
 // Whether the imager can fetch the URL, trusts its certificate and boots the image is established only by a
 // machine booting it.
 //
-// The key contains the sha256, so a second publication of the same image rewrites identical bytes and a
-// different image can never replace this one. An object already at the key must read back to the same bytes, or
-// the command stops with exit 47 and changes nothing. The destination prefix must begin with nvkr/, so a
-// misspelled prefix cannot land in a tree another producer owns.
+// The key contains the sha256, so a second publication of the same image names the same object, and this command
+// never writes over one: an object already at the key must read back to the same bytes, or the command stops with
+// exit 47 and changes nothing. That is this command's own behavior and not the bucket's: it is a check and then an
+// upload, the upload is not conditional, and nothing here stops another writer with access to the bucket from
+// replacing the object afterwards, so the record describes the object as it read back and not as the imager will
+// find it. An upload this attempt made that does not read back to the image is removed, so that a later attempt is
+// not refused at an object it did not choose. The destination prefix must begin with nvkr/, so a misspelled prefix
+// cannot land in a tree another producer owns. The reference must be in NVKR's registry namespace. The pull
+// verifies no signature and no policy, so that restriction, not the pull, is what ties the bytes to an NVKR
+// repository, and a run holds no object store credential in the pull's environment.
 //
 // Every child process (the pull and each object store call) runs as an owned process group under its own
 // deadline, so no tool outlives the command and an interrupted run leaves nothing running.
@@ -68,7 +74,10 @@ const (
 var (
 	slotArch         = map[string]string{"os-image-amd64": "amd64", "os-image-arm64": "arm64"}
 	publishSlots     = []string{"os-image-amd64", "os-image-arm64"}
-	referencePattern = regexp.MustCompile(`^oci://([a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?(/[a-z0-9._-]+)+@sha256:[0-9a-f]{64})$`)
+	// registryNamespace is where NVKR's publications live. The pull checks no signature, so a reference outside it is
+	// refused rather than recorded as an NVKR release.
+	registryNamespace = "ghcr.io/dsx-ai-factory/"
+	referencePattern  = regexp.MustCompile(`^oci://([a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?(/[a-z0-9._-]+)+@sha256:[0-9a-f]{64})$`)
 	outputPattern    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 	versionPattern   = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$`)
 	s3URIPattern     = regexp.MustCompile(`^s3://([a-z0-9][a-z0-9.-]{1,61}[a-z0-9])((?:/[A-Za-z0-9][A-Za-z0-9._-]*)*)$`)
@@ -135,6 +144,9 @@ func newPublishConfig(a publishArgs, limits publishLimits) (*publishConfig, erro
 	match := referencePattern.FindStringSubmatch(a.reference)
 	if match == nil {
 		return nil, unsupported("the reference must be oci://REPOSITORY@sha256:DIGEST, pinned by digest and not by tag")
+	}
+	if !strings.HasPrefix(match[1], registryNamespace) {
+		return nil, unsupported("the reference must be in NVKR's registry namespace %s", registryNamespace)
 	}
 	cfg.reference, cfg.registryReference = a.reference, match[1]
 	if !outputPattern.MatchString(a.output) {
@@ -227,6 +239,20 @@ func toolEnv() []string {
 	return append(os.Environ(), "AWS_PAGER=")
 }
 
+// pullEnv is the environment of the pull. It parses content a dispatcher chose, needs no object store access, and
+// so gets neither the AWS session the role assumption exported nor the token request the job holds.
+func pullEnv() []string {
+	var kept []string
+	for _, entry := range os.Environ() {
+		name, _, _ := strings.Cut(entry, "=")
+		if strings.HasPrefix(name, "AWS_") || strings.HasPrefix(name, "ACTIONS_ID_TOKEN_") {
+			continue
+		}
+		kept = append(kept, entry)
+	}
+	return kept
+}
+
 // tools runs the child processes this command depends on, each as an owned group under its own deadline.
 type tools struct {
 	limits publishLimits
@@ -266,10 +292,15 @@ func describe(argv []string) string {
 
 // capture runs argv and returns its exit status, standard output and trimmed standard error.
 func (t tools) capture(parent context.Context, argv []string, timeout time.Duration, stdin []byte) (int, []byte, string, error) {
+	return t.captureWith(parent, argv, toolEnv(), timeout, stdin)
+}
+
+// captureWith is capture under the environment the caller names.
+func (t tools) captureWith(parent context.Context, argv, env []string, timeout time.Duration, stdin []byte) (int, []byte, string, error) {
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Env = toolEnv()
+	cmd.Env = env
 	stdout, stderr := &cappedBuffer{limit: maxCapturedBytes}, &cappedBuffer{limit: maxCapturedStderr}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	if stdin != nil {
@@ -321,7 +352,7 @@ func pull(ctx context.Context, cfg *publishConfig, runner tools) (*pulledImage, 
 	}
 	argv := []string{cfg.nvkr, "release", "pull", "--reference", cfg.registryReference, "--output", cfg.output,
 		"--out", cfg.workDir, "--format", "json", "--timeout", strconv.Itoa(int(cfg.limits.pull/time.Minute)) + "m"}
-	code, stdout, stderr, err := runner.capture(ctx, argv, cfg.limits.pull+pullTimeoutSlack, nil)
+	code, stdout, stderr, err := runner.captureWith(ctx, argv, pullEnv(), cfg.limits.pull+pullTimeoutSlack, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -510,6 +541,19 @@ func parseContentLength(value any) (int64, bool) {
 	return parsed, err == nil && parsed >= 0
 }
 
+// remove deletes the object at key. It is used only for an object this attempt uploaded that did not read back.
+func (s objectStore) remove(ctx context.Context, key string) error {
+	argv := s.command("s3api", "delete-object", "--bucket", s.cfg.bucket, "--key", key)
+	code, _, stderr, err := s.runner.capture(ctx, argv, s.cfg.limits.short, nil)
+	if err != nil {
+		return err
+	}
+	if code != 0 {
+		return storeFailed("removing %s failed: %s", key, stderr)
+	}
+	return nil
+}
+
 func (s objectStore) putFile(ctx context.Context, path, key string) error {
 	argv := s.command("s3", "cp", path, "s3://"+s.cfg.bucket+"/"+key, "--only-show-errors")
 	code, _, stderr, err := s.runner.capture(ctx, argv, s.cfg.limits.store, nil)
@@ -571,9 +615,17 @@ func publish(ctx context.Context, cfg *publishConfig, image *pulledImage, store 
 			return published{}, err
 		}
 	}
-	mismatch := verifyFailed
-	if existed {
-		mismatch = immutable
+	// An object this attempt did not make is never removed. One it did make, and that does not read back to the
+	// image, is, so a retry is not refused at it.
+	mismatch := func(format string, args ...any) error {
+		if existed {
+			return immutable(format, args...)
+		}
+		failure := fmt.Sprintf(format, args...)
+		if err := store.remove(ctx, key); err != nil {
+			return verifyFailed("%s; the object this attempt uploaded could not be removed, so a retry will be refused at it: %v", failure, err)
+		}
+		return verifyFailed("%s; the object this attempt uploaded was removed", failure)
 	}
 	length, found, err := store.head(ctx, key)
 	if err != nil {

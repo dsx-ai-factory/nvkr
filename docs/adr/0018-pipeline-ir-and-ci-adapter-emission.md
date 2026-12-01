@@ -932,9 +932,14 @@ A third authored workflow, dispatch-only, stands in for NVKR's own boot-asset pu
 of an NVKR release by exact digest, requires a plain qcow2 of the declared architecture, copies it in a protected
 environment that holds the object-store role to a key that contains its SHA-256, reads the object back from the
 store with credentials and hashes it, and leaves an unsigned record naming the entry an outputs manifest cites. A
-real publication starts only from `refs/heads/main`. A later attempt is allowed because the key holds the digest, so
-a different image can never replace an existing object, and each attempt uploads its record under its own artifact
-name. The dry run is a separate job with no environment, no object-store role and no token permission, so it
+real publication starts only from `refs/heads/main`, and the release must be in NVKR's registry namespace, because the
+pull verifies no signature or policy and the namespace is what ties the bytes to NVKR; the pull runs without the
+object-store session or token request the job holds. A later attempt is allowed because the key holds the digest, so
+the publisher never writes over a differing object, and each attempt uploads its record under its own artifact
+name. That is the publisher's own check and then upload, not a condition the bucket enforces: another writer with access
+to the bucket can replace the object afterwards, so a record describes what the object read back as, and not what the
+imager will fetch. An upload that does not read back is removed so a retry is not refused at it. The version the
+dispatcher types is a label, not proof. The dry run is a separate job with no environment, no object-store role and no token permission, so it
 checks the pull, the image and the record without credentials. It signs, verifies and gates nothing, and its record states
 `qualificationAuthority: "none"`. The hardware E2E workflow does not look up the publication run a manifest cites, so the
 citation is a description.
