@@ -1,0 +1,238 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package validationplan
+
+import (
+	"context"
+	"encoding/json"
+	"math"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+)
+
+// shifting marshals to a different body each time it is asked.
+type shifting struct{ calls *int }
+
+func (s shifting) MarshalJSON() ([]byte, error) {
+	*s.calls++
+	return []byte(`{"n":` + string(rune('0'+*s.calls)) + `}`), nil
+}
+
+func TestAPlannerPlansDigestDescribesItsStoredBody(t *testing.T) {
+	calls := 0
+	pp, err := NewPlannerPlan("p", shifting{&calls})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := canonical.Digest(canonical.KindPlannerPlan, pp.Plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pp.Digest != want {
+		t.Fatalf("digest %s does not describe the stored body %s", pp.Digest, pp.Plan)
+	}
+}
+
+func planOf(t Target, kept ...PlannerPlan) Plan {
+	return Plan{
+		SchemaVersion: SchemaVersion, QualificationAuthority: AuthorityNone,
+		Release:      ReleaseRef{Reference: reference},
+		Targets:      []Target{t},
+		PlannerPlans: kept,
+	}
+}
+
+func TestPlanValidateHoldsComponentsToTheirContract(t *testing.T) {
+	pinned := "registry.example.test/nvkr/tool@" + digest("a")
+	tests := []struct {
+		name string
+		c    Component
+		ok   bool
+	}{
+		{"a digest-pinned release reference", Component{Reference: pinned, Origin: OriginRelease}, true},
+		{"a local diagnostic reference", Component{Reference: "local/attempt/out@" + digest("a"), Origin: OriginRelease}, true},
+		{"a release component served at a url with its raw digest", Component{Reference: pinned, URL: "https://cdn.example.test/a", PayloadDigest: digest("b"), Origin: OriginRelease}, true},
+		{"a resolved url alone", Component{URL: "https://cdn.example.test/boot.efi", Origin: OriginResolved}, true},
+		{"a version alone", Component{Version: "v1", Origin: OriginDeclared}, true},
+		{"a tag-only release reference", Component{Reference: "registry.example.test/nvkr/tool:latest", Origin: OriginRelease}, false},
+		{"a release reference with a malformed digest", Component{Reference: "registry.example.test/nvkr/tool@sha256:aa", Origin: OriginRelease}, false},
+		{"a release component served at a url with no raw digest", Component{Reference: pinned, URL: "https://cdn.example.test/a", Origin: OriginRelease}, false},
+		{"a malformed raw digest", Component{Reference: pinned, PayloadDigest: "sha256:zz", Origin: OriginRelease}, false},
+		{"a url with a query", Component{URL: "https://cdn.example.test/a?token=x", Origin: OriginResolved}, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			target := runnable("p", "e2e/a")
+			target.Inputs.Components = map[string]Component{"c": tc.c}
+			err := planOf(target).Validate()
+			if tc.ok && err != nil {
+				t.Fatalf("a valid component was refused: %v", err)
+			}
+			if !tc.ok && (err == nil || codeOf(t, err) != e.CodeUsage) {
+				t.Fatalf("err = %v, want a usage error", err)
+			}
+		})
+	}
+}
+
+func TestPlanValidateHoldsTargetsAndSidecarsToTheirContract(t *testing.T) {
+	pp, err := NewPlannerPlan("p", map[string]string{"k": "v"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Run("a planDigest that is not a digest needs no sidecar to be refused", func(t *testing.T) {
+		target := runnable("p", "e2e/a")
+		target.Source.PlanDigest = "not-a-digest"
+		if err := planOf(target).Validate(); err == nil || codeOf(t, err) != e.CodeUsage {
+			t.Fatalf("err = %v, want a usage error", err)
+		}
+	})
+	t.Run("a test origin on a branch name", func(t *testing.T) {
+		target := runnable("p", "e2e/a")
+		target.Inputs.TestOrigin = &TestOrigin{Repo: "https://example.test/src", Commit: "main"}
+		if err := planOf(target).Validate(); err == nil || codeOf(t, err) != e.CodeUsage {
+			t.Fatalf("err = %v, want a usage error", err)
+		}
+	})
+	t.Run("a test origin at a full commit", func(t *testing.T) {
+		target := runnable("p", "e2e/a")
+		target.Inputs.TestOrigin = &TestOrigin{Repo: "https://example.test/src", Commit: strings.Repeat("c", 40)}
+		if err := planOf(target).Validate(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("a planner plan whose bytes are not canonical", func(t *testing.T) {
+		loose := PlannerPlan{Planner: "p", Plan: json.RawMessage(`{ "k": "v" }`)}
+		loose.Digest = pp.Digest
+		if err := planOf(runnable("p", "e2e/a"), loose).Validate(); err == nil || codeOf(t, err) != e.CodeVerifyFailed {
+			t.Fatalf("err = %v, want a verify failure, since the file is written as stored", err)
+		}
+	})
+	t.Run("a plan with no targets encodes a list", func(t *testing.T) {
+		p := Plan{SchemaVersion: SchemaVersion, QualificationAuthority: AuthorityNone, Release: ReleaseRef{Reference: reference}}
+		raw, err := p.Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), `"targets":[]`) {
+			t.Fatalf("encoding = %s, want an empty list", raw)
+		}
+	})
+}
+
+func TestBuildRefusesATargetLinkedToAPlanNoPlannerReturned(t *testing.T) {
+	linked := e2eTarget("fake", "e2e/a")
+	linked.Source.PlanDigest = digest("0")
+	for name, plans := range map[string][]PlannerPlan{
+		"no sidecar at all":    nil,
+		"an unrelated sidecar": {mustPlannerPlan(t, "fake", map[string]string{"k": "v"})},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := writePlanners(t, oneE2E)
+			_, err := Build(context.Background(), req(dir), map[string]Planner{"fake": &fakePlanner{targets: []Target{linked}, plans: plans}})
+			if err == nil || codeOf(t, err) != e.CodeVerifyFailed {
+				t.Fatalf("err = %v, want a verify failure, whatever sidecars came back", err)
+			}
+		})
+	}
+}
+
+func mustPlannerPlan(t *testing.T, planner string, value any) PlannerPlan {
+	t.Helper()
+	pp, err := NewPlannerPlan(planner, value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pp
+}
+
+func TestPlanValidateAcceptsAWholeSuiteOnlyWhenItHasAName(t *testing.T) {
+	target := runnable("p", "e2e/a")
+	target.Inputs.Suite = "  "
+	if err := planOf(target).Validate(); err == nil || codeOf(t, err) != e.CodeUsage {
+		t.Fatalf("err = %v, want a usage error for a blank suite", err)
+	}
+}
+
+func TestReadFileBoundaries(t *testing.T) {
+	dir := writePlanners(t, "x")
+	t.Run("a limit that cannot hold the extra byte", func(t *testing.T) {
+		if _, err := ReadFile(dir, ConfigFile, math.MaxInt64); err == nil || codeOf(t, err) != e.CodeUsage {
+			t.Fatalf("err = %v, want a usage error", err)
+		}
+	})
+	t.Run("a directory that does not exist is coded", func(t *testing.T) {
+		if _, err := ReadFile(filepath.Join(dir, "absent"), ConfigFile, 10); err == nil || codeOf(t, err) != e.CodeUsage {
+			t.Fatalf("err = %v, want a usage error", err)
+		}
+	})
+	t.Run("a named pipe with no writer is refused without waiting", func(t *testing.T) {
+		pipe := filepath.Join(dir, "pipe.yaml")
+		if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+			t.Skipf("no named pipes here: %v", err)
+		}
+		done := make(chan error, 1)
+		go func() {
+			_, err := ReadFile(dir, "pipe.yaml", 10)
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			if err == nil || codeOf(t, err) != e.CodeUsage {
+				t.Fatalf("err = %v, want a usage error", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("the read waited for a writer")
+		}
+	})
+}
+
+func TestAWideMappingIsRefusedBeforeTheTypedDecode(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("apiVersion: nvkr.dev/validation-planners/v1\nkind: ValidationPlanners\nplanners:\n  - {name: a, executor: nvke-e2e-gotest, config: a.json}\n")
+	for i := 0; i < 200; i++ {
+		b.WriteString("k")
+		b.WriteString(strings.Repeat("x", i%7))
+		b.WriteString(string(rune('a'+i%26)) + string(rune('a'+i/26)) + ": 1\n")
+	}
+	_, err := LoadConfig(writePlanners(t, b.String()))
+	if err == nil || codeOf(t, err) != e.CodeUsage || !strings.Contains(err.Error(), "more than") {
+		t.Fatalf("err = %v, want a refusal of the mapping's width", err)
+	}
+}
+
+func TestComponentVersionsOmitAComponentWhoseSourcesDisagree(t *testing.T) {
+	sources := []BuiltSource{
+		{Repo: "a", Tag: "v1", Components: []string{"shared", "one"}},
+		{Repo: "b", Tag: "v2", Components: []string{"shared"}},
+	}
+	got := componentVersions([]string{"shared", "one"}, sources)
+	if _, has := got["shared"]; has || got["one"] != "v1" {
+		t.Fatalf("versions = %v, want the disputed component absent and the other kept", got)
+	}
+}
+
+func TestAnUntaggedContributingSourceLeavesAComponentWithNoVersion(t *testing.T) {
+	tagged := BuiltSource{Repo: "a", Tag: "v1", Components: []string{"shared"}}
+	untagged := BuiltSource{Repo: "b", Components: []string{"shared"}}
+	for name, sources := range map[string][]BuiltSource{
+		"tagged first":   {tagged, untagged},
+		"untagged first": {untagged, tagged},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := componentVersions([]string{"shared"}, sources); got != nil {
+				t.Fatalf("versions = %v, want none, since one contributing source has no tag", got)
+			}
+		})
+	}
+	if got := componentVersions([]string{"shared"}, []BuiltSource{tagged, {Repo: "c", Tag: "v1", Components: []string{"shared"}}}); got["shared"] != "v1" {
+		t.Fatalf("versions = %v, want the tag every contributing source carries", got)
+	}
+}

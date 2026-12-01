@@ -171,6 +171,83 @@ emits a canonical array of output descriptions, preserving partial outputs and o
 outputs never activate qualification signing or publication; external execution of this rewritten route
 is not yet established.
 
+## Plan what to validate for a release
+
+`nvkr validate --plan` describes what to validate for one published release. It runs no validation target and no
+executor. It does reach a registry and a CI artifact store to authenticate the release, so it needs the credentials
+and the pinned `cosign` that reading a release needs, and `git` and network access to fetch the source it resolves
+against. It authenticates the release root under a qualification policy, reads the outputs the signed root binds and the
+sources the producing run's signed Plan names, and builds a validation plan (`nvkr.dev/validation-plan/v1`) from the planners an authored
+directory lists:
+
+```sh
+nvkr validate --plan \
+  --reference <repository>@sha256:<reviewed-root-digest> \
+  --policy qualification.yaml \
+  --planners <planners directory> \
+  --planner-var <planner>.<key>=<value> \
+  --plan-out validation-plan.json
+```
+
+The plan is a list of targets sorted by id. Each target names the executor that runs it and the inputs that
+executor takes, so independent workflow jobs can run the targets in parallel. A target's inputs list every
+component the executor is given, each with the version, the digest-pinned registry reference or served URL
+that applies to it, and an origin: `release` for a value read from the authenticated release, `declared` for a
+version a reviewer wrote down, `override` for a version or a url a person supplied for this run, and `resolved` for a value
+the planner's own strategies produced, which the release does not vouch for. A url a person supplies for an output
+that the release names by raw digest keeps its origin, because that digest authenticates the bytes. Any other url
+has no digest behind it and carries the `override` origin, and a url with no `payloadDigest` is unauthenticated. A `reference` is a registry reference
+with no scheme, and a `url` is an https URL with a host and no credentials, query or fragment. A location of any
+other form fails the plan, so a download URL never lands in the reference field. A component whose version and
+location come from different kinds of source is refused, because one origin cannot say who vouches for each. The executor pulls by digest and never reads the release again. A component served at a url also carries the `payloadDigest` of its raw bytes from the release's signed metadata, and a job checks the bytes it fetches against it.
+
+`--plan` takes no check name, `--config` or `--workspace`, and the plan flags are refused without `--plan`.
+`--planner-var` is `planner.key=value`, and each occurrence is taken as given and never split at a comma, so one
+value can hold two assignments. Only that planner receives it, and each planner rejects a variable it does not take
+and owns the form of its values. The planners, their values and the configuration are admitted before the release
+is reached. The same release and inputs produce byte-identical output.
+
+A failure returns a coded error and writes nothing, with these exceptions. The planner plans are written before the
+plan, so a failure while writing the plan leaves the planner plans in `--planner-out`. A short write to standard
+output can leave a prefix of the plan there. A file is written by a rename, so a failure after the rename leaves that
+file. A run that is canceled after planning prints and writes nothing, and `--plan-out` and `--planner-out` are
+refused before the first write when they name the same file.
+
+A target also carries a `testOrigin`, which is the repository, commit and tree hash its tests are checked out
+from. It is the source of the producer of one of the target's components, read from the release's signed build Plan,
+and a plan never takes a branch, a tag or a path from the caller. The planner's authored configuration names the
+component. A target has one origin, so tests from another repository are another target. A plan for a local Run
+has none.
+
+Each planner also makes a plan in its own format. `--planner-out <dir>` writes it to
+`<dir>/<planner>.json` in canonical encoding, and each target's `source.planDigest` names its typed digest
+(`nvkr.planner-plan/v1`), which is recomputed by decoding the file and canonicalizing the value and is not a hash
+of the file's bytes. The validation plan does not carry these plans, and an executor takes everything it needs
+from its target. When `--planner-out` is supplied, the planner plans are written before the plan, so a written plan
+never names a file that was meant to be written and is missing. A plan written with `--plan-out` alone names plans it
+does not retain.
+
+A planners directory holds `config.yaml` and each planner's own files. Each entry pairs a built-in planner
+with the executor that runs its targets and the planner's own configuration. Planners are a closed set
+compiled into `nvkr`, and executors are workflow jobs that this repository does not run..
+
+A plan is descriptive and carries `qualificationAuthority: "none"`. It issues no receipt, signs nothing,
+and gates no release. Planning establishes neither that a target passes nor that its inputs exist where an
+executor would look. Authentication is the release root's signature and the producing run's handoff, which must carry the
+Plan the root's metadata names. It does not verify each output's signature or evidence, because the root binds
+every output's reference and digest and a pull by digest authenticates the bytes an executor fetches. The
+handoff is a CI artifact that expires after seven days, and a release whose handoff is gone cannot be planned.
+One published candidate release was planned this way in about 40 seconds, and no executor consumes a plan yet.
+
+### Plan for a local Run
+
+`nvkr validate --plan --local-run <attempt directory>` plans for a complete local Run instead of a published
+release, so planning can be tested without a registry, credentials or `cosign`. The existing local owner checks
+the Run's Plan, compiler inputs, output membership and held payloads, and signs and publishes nothing. A local
+output has no registry location, so the plan names each one as `local/<attempt>/<output>@<digest>`, which no
+executor can fetch. A parser that reads it as a registry reference would turn it into a default-registry one, so
+an executor must refuse any reference that starts with `local/` before it fetches anything. `--local-run` replaces `--reference` and `--policy`, and the command refuses a mix.
+
 ## Optional post-publication bindings
 
 Standalone outputs need no NVKR binding. A supplied `Binding` may describe input identities, named
