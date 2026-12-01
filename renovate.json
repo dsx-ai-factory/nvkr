@@ -5,8 +5,17 @@
     "helpers:pinGitHubActionDigests",
     ":gitSignOff"
   ],
-  "enabledManagers": ["gomod", "github-actions"],
-  "includePaths": ["go.mod", "go.sum", ".github/workflows/**"],
+  "enabledManagers": ["gomod", "github-actions", "npm", "dockerfile", "custom.regex"],
+  "includePaths": [
+    "go.mod",
+    "go.sum",
+    ".github/workflows/**",
+    ".github/scripts/package*.json",
+    "toolchains/actionlint/go.*",
+    "toolchains/govulncheck/go.*",
+    "toolchains/tekton-kind/Dockerfile",
+    "toolchains/tekton-kind/pins.json"
+  ],
   "ignorePaths": [
     ".github/nvkr-*/**",
     ".github/workflows/nvkr-run*.yml",
@@ -16,12 +25,13 @@
     ".github/workflows/catalog-refresh.yaml",
     "inputs/catalogs/**",
     "**/pins.lock.yaml",
-    "toolchains/**",
     "**/testdata/**"
   ],
   "timezone": "America/Los_Angeles",
-  "schedule": ["* 0-5 * * 1"],
-  "dependencyDashboard": true,
+  "schedule": ["at any time"],
+  "dependencyDashboard": {
+    "enabled": true
+  },
   "prConcurrentLimit": 5,
   "prHourlyLimit": 2,
   "automerge": false,
@@ -36,6 +46,50 @@
       "description": "Keep related action invocations such as CodeQL init and analyze together.",
       "matchManagers": ["github-actions"],
       "groupName": "GitHub Actions"
+    },
+    {
+      "description": "Update isolated Go tools and their indirect dependencies separately from the application.",
+      "matchManagers": ["gomod"],
+      "matchFileNames": ["toolchains/{actionlint,govulncheck}/go.mod"],
+      "enabled": true,
+      "groupName": "Go tools"
+    },
+    {
+      "description": "Keep actionlint YAML on its upstream requirement; newer release candidates break v1.7.12.",
+      "matchManagers": ["gomod"],
+      "matchFileNames": ["toolchains/actionlint/go.mod"],
+      "matchPackageNames": ["go.yaml.in/yaml/v4"],
+      "enabled": false
+    },
+    {
+      "description": "The Go toolchain patch must move with .go-version and generated inputs.",
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["golang", "toolchain"],
+      "enabled": false
+    },
+    {
+      "description": "Preserve exact npm versions and refresh the workflow-script lockfile.",
+      "matchManagers": ["npm"],
+      "groupName": "Workflow scripts",
+      "rangeStrategy": "pin"
+    },
+    {
+      "description": "Update the Tekton runner Dockerfile and its matching input pin together.",
+      "matchFileNames": ["toolchains/tekton-kind/Dockerfile", "toolchains/tekton-kind/pins.json"],
+      "groupName": "Tekton runner base",
+      "pinDigests": true
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The Tekton runner base is duplicated in its handwritten Dockerfile; neither file needs NVKR regeneration.",
+      "managerFilePatterns": ["/^toolchains/tekton-kind/pins\\.json$/"],
+      "matchStrings": [
+        "\"runnerBase\": \"(?<depName>docker\\.io/library/docker):(?<currentValue>[^\"@]+)@(?<currentDigest>sha256:[a-f0-9]{64})\""
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
     }
   ]
 }

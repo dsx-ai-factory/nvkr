@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# area/* labels by changed path. Dependabot owns the dependencies, go, docker
-# and github_actions labels; changed paths alone do not identify an update.
+# area/* labels by changed path. Dependency-update labels are separate;
+# changed paths alone do not identify an update.
 
 area/catalog:
   - changed-files:
@@ -93,7 +93,7 @@ area/ci:
           - '.github/scripts/**'
           - '.github/labeler.yml'
           - '.github/actionlint.yaml'
-          - '.github/dependabot.yml'
+          - 'renovate.json'
           - 'Makefile'
           - 'internal/cicontract/**'
           - 'scripts/ci-*'

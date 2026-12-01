@@ -288,7 +288,7 @@ plus the development workflow and its separate `.github/nvkr-dev/` members.
 Qualification generation separately owns the production `nvkr-qualify.yml`/`nvkr-smoke.yml` pair
 through `.github/nvkr-qualification/manifest.json`; development emits no qualification handoff or workflow pair.
 Its checker rejects unexpected managed-directory entries, including symlinks. Human-maintained repository
-workflows, Dependabot configuration, and issue templates have separate ownership. Action pins for generated
+workflows, Renovate configuration, and issue templates have separate ownership. Action pins for generated
 CI come from its selected catalog and lock, rather than edits to rendered YAML.
 
 Pull requests check both producer bundles and the qualification pair. The maintained publication route admits default-branch manual dispatch;
