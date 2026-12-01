@@ -69,7 +69,7 @@ func (diagnostic *producedDockerDiagnostic) output(ctx context.Context, binary s
 		return nil, err
 	}
 	if stdout.overflow {
-		return nil, fmt.Errorf("Docker image observation exceeds 1 MiB")
+		return nil, fmt.Errorf("image observation from Docker exceeds 1 MiB")
 	}
 	raw := stdout.buffer.Bytes()
 	if len(args) > 0 && args[0] == "info" {
