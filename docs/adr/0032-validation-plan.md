@@ -36,6 +36,11 @@ what each is given. The validator catalog is one of the executors a plan can nam
 
 ### 1. A plan describes. It does not validate
 
+The purpose of a plan is to give hardware validation a path across many configurations. One published release is
+tested on several streams, each a combination of infrastructure provider, GPU type, architecture and component
+versions such as Kubernetes and Ubuntu. The plan lists a target for each combination to run and gives each target
+the inputs for that combination.
+
 A validation plan (`nvkr.dev/validation-plan/v1`) is a list of targets sorted by id. Each target names the
 executor that runs it and the inputs that executor takes. The plan carries `qualificationAuthority: "none"`.
 It issues no receipt, signs nothing, gates no release and authenticates nothing about the release beyond what
@@ -79,11 +84,16 @@ Planners are compiled into `nvkr`. There is no plugin mechanism. A planners dire
 planner's own configuration. It is read once, through a root that refuses escapes, strictly decoded and admitted
 before any release is acquired. A planner rejects a variable it does not take and owns the form of its values.
 
+The first built-in planner, `nvke-qualify`, reuses NVKE's qualification planner and does not reimplement it. It
+links the `qualification` and `resolve` packages of NVKE's `release` module, which read NVKE's qualification,
+policy and registry documents and select the streams. NVKR adds the resolver that reads its own release, and it
+admits only a closed set of strategies (§5).
+
 A planner may produce a plan in its own format. It is written beside the validation plan, and each target's
 `source.planDigest` names its typed digest (`nvkr.planner-plan/v1`, a descriptive family this ADR defines).
 The validation plan does not carry it.
 
-### 5. Each component says who vouches for it
+### 5. Each component in a plan says who vouches for it
 
 A component has an optional version, a digest-pinned registry `reference`, an https `url`, a `payloadDigest` and
 an `origin`:
@@ -119,23 +129,16 @@ A target's `suite` identifies the suite and nothing more. Until a `validators` e
 suite of `nvke-e2e-gotest` is an identifier owned by NVKE and unchecked by NVKR. The plan states that limit and
 does not present the identifier as a registration.
 
-### 7. The validator catalog (ADR-24) owns the rule for a test origin
+### 7. A target's test origin comes from the release's signed build Plan
 
-ADR-24 §4 (validator catalog) decides that a test source is the source that built the named input's producer and never a branch, a
-tag or a local checkout. This ADR applies the same rule to a published release. A target's test origin is the
-repository, commit and tree hash of the source that built the component bound to the target's test-origin input,
+A test source is never a branch, a tag or a local checkout, the same rule as ADR-24 §4 (validator catalog). A
+target's test origin is the repository, commit and tree hash of the source that built the component bound to the target's test-origin input,
 read from the release's signed build Plan, and a plan never takes one from the caller. For a `validators` target
 that input is the role the registration names in `testOrigin: {fromInput: ...}` (ADR-24 §2, validator catalog).
 For another executor the planner's configuration names the component whose source supplies the tests. A planner
 that finds no component bound to that input refuses to plan the target and never falls back to another
 component's source. A target has one origin, so tests from another
 repository are another target. A plan for a local Run has none.
-
-The two derivations (the validator catalog, ADR-24, from a local Run's Plan through factory and `sourcegit`, this one from a published
-release's Plan) must follow one rule. The catalog's binding records the origin as a repository, commit and tree on the
-bound suite, and that is the reference this derivation matches. Carrying it in a ValidationResult is part of the
-catalog's own proposed work (ADR-24 §7). Sharing the implementation is one of the
-follow-ups below.
 
 ### 8. Planning is a command of its own
 
