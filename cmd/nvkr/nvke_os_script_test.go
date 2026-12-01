@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -118,7 +119,7 @@ func TestOSPlanSourceClosureRejectsAliasAndPinDrift(t *testing.T) {
 	if _, err := exec.LookPath("jq"); err != nil {
 		t.Skip("OS validation requires jq")
 	}
-	_, plan := nvkeOSScriptPlan(t, "amd64")
+	plan := nvkeSingleRevisionQueryFixture()
 	const repository = "https://github.com/dsx-ai-factory/nvke.git"
 	var source ir.Node
 	for _, node := range plan.Builds[0].Graph.Nodes {
@@ -191,13 +192,9 @@ func TestOSPlanSPIRERequiresReleaseSource(t *testing.T) {
 	if _, err := exec.LookPath("jq"); err != nil {
 		t.Skip("OS validation requires jq")
 	}
-	raw, _ := nvkeOSScriptPlan(t, "amd64")
 	for _, scenario := range []string{"release", "changed commit", "changed tree", "retired SPIRE exception"} {
 		t.Run(scenario, func(t *testing.T) {
-			var plan factory.Plan
-			if err := json.Unmarshal(raw, &plan); err != nil {
-				t.Fatal(err)
-			}
+			plan := nvkeSingleRevisionQueryFixture()
 			graph := plan.Builds[0].Graph
 			var destination string
 			for _, node := range graph.Nodes {
@@ -247,6 +244,20 @@ func TestOSPlanSPIRERequiresReleaseSource(t *testing.T) {
 	}
 }
 
+// This lexical query describes a single-revision checkout handoff. It is not
+// invoked by the current launcher, whose catalog/Git owners admit each source
+// independently. Keep its alias and drift refusal tests independent of the
+// maintained multi-revision catalog; this fixture is not an executable Plan.
+func nvkeSingleRevisionQueryFixture() *factory.Plan {
+	const repository = "https://github.com/dsx-ai-factory/nvke.git"
+	commit, tree := strings.Repeat("1", 40), strings.Repeat("2", 40)
+	return &factory.Plan{Builds: []factory.BuildPlan{{Graph: &ir.Graph{Nodes: []ir.Node{
+		{Kind: ir.KindFetch, Repo: repository, Commit: commit, TreeHash: tree, Dest: "os-source"},
+		{Kind: ir.KindFetch, Repo: repository, Commit: commit, TreeHash: tree, Dest: "spire-source"},
+		{Kind: ir.KindBuild, Component: "nvke-spire-agent", SourceDest: "spire-source"},
+	}}}}}
+}
+
 func nvkeOSScriptPlan(t *testing.T, arch string) ([]byte, *factory.Plan) {
 	t.Helper()
 	root := filepath.Dir(filepath.Dir(demoScript(t, "nvke-os-local.sh")))
@@ -267,7 +278,12 @@ func nvkeOSScriptPlan(t *testing.T, arch string) ([]byte, *factory.Plan) {
 
 func runOSPlanQuery(t *testing.T, input []byte, query string, args ...string) ([]byte, error) {
 	t.Helper()
-	args = append([]string{"-L", "scripts", "-e"}, args...)
+	_, source, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("locate query module")
+	}
+	scripts := filepath.Join(filepath.Dir(source), "..", "..", "scripts")
+	args = append([]string{"-L", scripts, "-e"}, args...)
 	cmd := exec.CommandContext(t.Context(), "jq", append(args, `include "nvke-os-plan"; `+query)...)
 	cmd.Stdin = bytes.NewReader(input)
 	return cmd.CombinedOutput()

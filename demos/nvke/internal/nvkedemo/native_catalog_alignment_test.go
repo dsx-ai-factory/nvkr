@@ -121,17 +121,22 @@ func TestNativeNVIDIASelectionsAndPinsOffline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nvke := osLock.Pins["nvke-os"]
+	integration := osLock.Pins["nvke-os"]
+	release := osLock.Pins["nvke-cni-calico-source"]
 	for _, tc := range []struct {
 		dir     string
 		sources []string
+		want    catalog.Pin
 	}{
-		{"node-images", []string{"nvke-os", "nvke-cni-calico-source", "nvke-kubeadm-distro-source", "nvke-spire-agent-source"}},
+		// The IMDS integration advances OS/SPIRE independently of the other
+		// NVKE release roles. Exact reviewed revisions are checked by catalog tests.
+		{"node-images", []string{"nvke-os", "nvke-spire-agent-source"}, integration},
+		{"node-images", []string{"nvke-cni-calico-source", "nvke-kubeadm-distro-source"}, release},
 		// NKTP has its own repository; TestNVKEReleasePinsStayAligned pins its variants.
-		{"nvke", []string{"nvke-cli-local-site", "nvke-controller", "nvke-controller-helm-native-site", "nvke-deploy"}},
-		{"nvke", []string{"nvke-profiles"}},
-		{"tools", []string{"nvke-cli", "nvke-deploy", "nvke-nicosim"}},
-		{"runtime-dependencies", []string{"nvke-deployment-selection"}},
+		{"nvke", []string{"nvke-cli-local-site", "nvke-controller", "nvke-controller-helm-native-site", "nvke-deploy"}, release},
+		{"nvke", []string{"nvke-profiles"}, release},
+		{"tools", []string{"nvke-cli", "nvke-deploy", "nvke-nicosim"}, release},
+		{"runtime-dependencies", []string{"nvke-deployment-selection"}, release},
 	} {
 		lock, err := catalog.LoadLockContext(t.Context(), filepath.Join(repo, "inputs/catalogs", tc.dir))
 		if err != nil {
@@ -140,8 +145,8 @@ func TestNativeNVIDIASelectionsAndPinsOffline(t *testing.T) {
 		for _, source := range tc.sources {
 			if pin, ok := lock.Pins[source]; !ok || pin.Commit == "" || pin.TreeHash == "" || pin.SourceDateEpoch <= 0 {
 				t.Fatalf("%s/%s lost selected NVKE source", tc.dir, source)
-			} else if pin.Commit != nvke.Commit || pin.TreeHash != nvke.TreeHash || pin.SourceDateEpoch != nvke.SourceDateEpoch {
-				t.Fatalf("%s/%s differs from the selected native OS source identity", tc.dir, source)
+			} else if pin.Tag != tc.want.Tag || pin.Commit != tc.want.Commit || pin.TreeHash != tc.want.TreeHash || pin.SourceDateEpoch != tc.want.SourceDateEpoch {
+				t.Fatalf("%s/%s differs from its selected NVKE source cohort", tc.dir, source)
 			}
 		}
 	}

@@ -36,13 +36,20 @@ func TestOSAgentAcquisitionUsesGoTransportFallback(t *testing.T) {
 	if len(command) != 3 || command[0] != "bash" || command[1] != "-ec" {
 		t.Fatalf("unexpected agent preparation command: %v", command)
 	}
+	// Compiler acquisition is covered separately by the catalog tests. Exercise
+	// the exact module-acquisition suffix with the host Go and fixture proxy.
+	_, modules, found := strings.Cut(command[2], "cd agent\n")
+	if !found {
+		t.Fatal("agent preparation lost its module-acquisition boundary")
+	}
+	command = []string{command[0], command[1], "cd agent\n" + modules}
 	overlay, err := catalog.LoadOverlayContext(t.Context(), filepath.Join(root, "inputs/catalogs/node-images/variants/diagnostic-arm64-kvm.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	producer := overlay.Components["nvke-node-image-diagnostic"].Component
 	if producer == nil || !slices.Equal(producer.VendorCommand, command) {
-		t.Fatal("ARM64 KVM producer must retain the same tested acquisition command")
+		t.Fatal("frozen ARM64 KVM producer must retain the same tested module-acquisition command")
 	}
 	// Go recognizes GitHub's VCS route without a vanity-domain network lookup.
 	// GOVCS denies that route before any direct repository command can run.
