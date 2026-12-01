@@ -104,38 +104,16 @@ A registry decides where a plan reads its values from, so the NVKE planner admit
 the release or the source tree it fetched. A published release is planned from the source it was built from, and
 a tree named by the caller is accepted only for a local Run, which lists no sources.
 
-### 6. The validator catalog is one executor of a plan, and the two share no responsibility
+### 6. The validator catalog is one executor of a plan
 
-A plan and the validator catalog answer different questions, so neither does the other's work:
+A target whose executor is `validators` carries an ADR-24 suite ID, `{repository}/{suite-group}/{suite}` (ADR-24 §2,
+validator catalog), and its inputs and test environment. The executor job hands them to `validators run`, and the
+validator catalog's loader (ADR-24) resolves the registration and admits it. The plan creates no registration and
+interprets none, and it carries no result. The other executor today, `nvke-e2e-gotest`, runs NVKE's suite directly.
 
-| Question | Owner | The other side |
-|---|---|---|
-| Which suites does a published release need, and what is each given? | This ADR: a plan | The catalog never reads a release, resolves components or enumerates targets |
-| How is one suite run against one Run in one test environment? | ADR-24, the validator catalog | A plan never registers, runs or admits a suite |
-| Does the test environment satisfy the suite's requirements? | ADR-24, the validator catalog, admits it | A plan only names the environment |
-| What does a result mean? | ADR-24 §7 (validator catalog): lane none, a diagnostic, recorded as a `nvkr.dev/validation-result/v1` ValidationResult | A plan carries no result |
-
-A ValidationResult records its verdict from the suite's process outcome until a registration declares a result
-interpreter, so a suite that skips its tests and exits zero is recorded as passed (ADR-24 §7). A plan therefore
-never reads a target having run as a target having been tested.
-
-One executor implementation of a plan is the validator catalog. A target whose executor is `validators` carries
-an ADR-24 suite ID, `{repository}/{suite-group}/{suite}` (ADR-24 §2, validator catalog), and its inputs and test environment. The
-executor job hands them to `validators run`, and the validator catalog's loader (ADR-24) resolves the registration and admits it,
-including its requirements against the test environment. The plan creates no registration and interprets none.
-The other executor today, `nvke-e2e-gotest`, runs NVKE's suite directly.
-
-`validators run` takes suite selections and one Run: an existing completed local attempt (`--run`) or a Definition,
-Environment and attempt name that it builds first. It accepts no release reference, and it binds each suite's
-inputs from the held Run, not from a plan. A plan made from a published release therefore has nothing to hand it
-today. This depends on the validator catalog (ADR-24) binding a published release, whose hosted Run capture is a
-later stage (ADR-24 §9 and its follow-ups). Until that exists, no planner emits `validators` targets.
-
-The two inputs serve different callers. A local Run suits feedback before anything is published, on the machine
-that built it. A published release suits anything that crosses machines or claims to test the bytes that ship,
-because its signed publication binds every output's reference and digest and a pull by digest authenticates what
-an executor fetches. A plan reads a release for that reason, and the catalog gaining a release binder is the fix
-for the gap above. Giving the planner a second, Run-based input would duplicate that binder.
+`validators run` takes suite selections and one local Run, existing or built first, and accepts no release
+reference. A plan made from a published release therefore has nothing to hand it today, so no planner emits
+`validators` targets until the validator catalog binds a published release (ADR-24 §9 and its follow-ups).
 
 A target's `suite` identifies the suite and nothing more. Until a `validators` executor exists, the `nvke/e2e`
 suite of `nvke-e2e-gotest` is an identifier owned by NVKE and unchecked by NVKR. The plan states that limit and
