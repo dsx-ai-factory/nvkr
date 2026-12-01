@@ -73,6 +73,33 @@ func TestContentDigestRejectsAmbiguousOutputs(t *testing.T) {
 	assertRegistryCode(t, err, e.CodeReleaseIncomplete)
 }
 
+func TestDiskPublicationRequiresExplicitEvidence(t *testing.T) {
+	for _, encryption := range []string{"none", "luks2"} {
+		for _, test := range []struct {
+			name, mode string
+			code       e.Code
+		}{
+			{"raw observation", "", e.CodeVerifyFailed},
+			{"producer provenance", "build-provenance-v1", ""},
+			{"guest inventory", "guest-inventory-v1", ""},
+			{"retired inspection", "installed-packages-v1", e.CodeVerifyFailed},
+			{"unknown evidence", "unknown", e.CodeVerifyFailed},
+		} {
+			t.Run(encryption+"/"+test.name, func(t *testing.T) {
+				disk := &DiskOutput{Encryption: encryption, EvidenceMode: test.mode}
+				err := disk.validatePublicationEncryption()
+				if test.code == "" {
+					if err != nil {
+						t.Fatal(err)
+					}
+					return
+				}
+				assertRegistryCode(t, err, test.code)
+			})
+		}
+	}
+}
+
 func TestDiskOutputBindingIsExactAndExcludedFromReleaseContentIdentity(t *testing.T) {
 	digest := "sha256:" + strings.Repeat("a", 64)
 	buildDigest := "sha256:" + strings.Repeat("b", 64)
@@ -92,6 +119,7 @@ func TestDiskOutputBindingIsExactAndExcludedFromReleaseContentIdentity(t *testin
 		t.Fatal(err)
 	}
 	for _, change := range []func(*Output){
+		func(output *Output) { output.Disk.EvidenceMode = "" }, // Raw observation, no published evidence claim.
 		func(output *Output) { output.Disk.Producer = "other-producer" },
 		func(output *Output) { output.Disk.Encryption = "luks2" },
 		func(output *Output) { output.Disk.Size++ },
@@ -150,6 +178,12 @@ func TestDiskOutputBindingIsExactAndExcludedFromReleaseContentIdentity(t *testin
 		{name: "missing payload pin", change: func(output *Output) { output.Disk.PayloadDigest = "" }},
 		{name: "malformed payload pin", change: func(output *Output) { output.Disk.PayloadDigest = "mutable" }},
 		{name: "wrong outcome", change: func(output *Output) { output.Disk.Outcome = "failed" }},
+		{name: "wrapped output without evidence", change: func(output *Output) {
+			output.Digest = "sha256:" + strings.Repeat("e", 64)
+			output.Disk.EvidenceMode = ""
+		}},
+		{name: "retired inspection evidence", change: func(output *Output) { output.Disk.EvidenceMode = "installed-packages-v1" }},
+		{name: "unknown evidence", change: func(output *Output) { output.Disk.EvidenceMode = "unknown" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			candidate := valid
