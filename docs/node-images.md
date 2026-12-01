@@ -25,6 +25,7 @@ outputs:
     platform: linux/arm64
     format: disk-image
     components:
+      - guest-syft
       - nvke-agent
       - nvke-cni-calico
       - nvke-cni-ovn
@@ -49,7 +50,7 @@ The [catalog](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/catalogs/n
 
 | Consuming component | Binding name → supplying component |
 |---|---|
-| `nvke-node-image` | `image-inputs → nvke-image-inputs`; `installer-iso → nvke-patched-installer-iso` |
+| `nvke-node-image` | `guest-syft → guest-syft`; `image-inputs → nvke-image-inputs`; `installer-iso → nvke-patched-installer-iso` |
 | `nvke-image-inputs` | `agent → nvke-agent`; `calico → nvke-cni-calico`; `kubeadm-distro → nvke-kubeadm-distro`; `ovn → nvke-cni-ovn`; `spire-agent → nvke-spire-agent` |
 | `nvke-cni-ovn` | `ovn-chart → ovn-kubernetes-chart`; `ovn-image → ovn-kube-ubuntu` |
 | `nvke-patched-installer-iso` | `installer-source → ubuntu-installer-iso` |
@@ -91,10 +92,9 @@ bin/nvkr run local \
 Expect `pending`, `static-unqualified` and zero observed outputs. No attempt workspace or QCOW2 is created.
 The Mermaid file describes dependencies; see [user concepts](user-concepts.md) for the identity distinctions.
 
-The unfrozen ARM64 inputs are refused by `run local`, even with `--dry-run`, with
-`NVKR-E-ENGINE-CAPABILITY`: their private Packer image has no declared `toolchainAccess` root.
-Adding a root does not admit private images on the local route. For ARM64 execution, use the
-maintained wrapper linked below, which substitutes an observed local Packer image before compiling the Plan.
+In-Run runtime production requires native Linux and Docker on the selected architecture.
+A static preview does not establish that those execution capabilities are available.
+The maintained wrapper linked below also supports the explicit local diagnostic bootstrap route.
 
 ## Execute with the matching runtime
 
@@ -113,3 +113,49 @@ A successful local Run retains its disk and record under `.nvkr/runs/<attempt>/`
 Material tracing and published `build-provenance-v1` evidence do not establish a complete installed-software
 inventory or exact-byte reproduction. [Release inspection and verification](release-quickstart.md) apply
 their own scopes; current evidence limits are recorded in [reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/README.md).
+
+## Migrate from published native toolchains and out-of-band disk inspection
+
+This is a breaking input and evidence change. Migrate the producing Definition,
+Environment and consuming Verification Policy together, then regenerate their
+bundles with the new CLI. Existing frozen Plans and signed releases retain their
+original identities; editing a description does not upgrade their evidence.
+
+1. Replace `packer-native` toolchain pins and the `native-toolchains` overlay with
+   the maintained catalog's in-Run Packer runtime producer. Each native disk job
+   builds that producer with rootless BuildKit, then admits its image in the job's
+   Docker daemon. Stop scheduling the retired native-toolchain maintenance workflow
+   and remove its policy and command invocations. No separately published runtime
+   image is required.
+2. Remove `diskInspectionProfiles`, inspector-native pins and references to
+   `nvkr-disk-inspect`. Remove the private `m2-candidate/toolchains` reader root and
+   its credential reference only where that credential served the retired runtime
+   repository. Retain credentials used by other source or publication routes.
+3. Select the pinned native `guest-syft` material with each disk root and use the
+   maintained Packer template patch. It scans the plain or FDE guest offline after
+   provisioning, downloads the report, and removes the scanner and report before
+   shutdown. The report is bound to that attempt's final QCOW2 digest.
+4. Replace retired disk evidence modes with `diskEvidence: guest-inventory-v1` to
+   require guest inventory, or explicitly choose `build-provenance-v1` for the
+   producer-only evidence contract. Omission selects producer-only evidence.
+   The maintained template still collects a guest report in either mode: this
+   fallback is an evidence selection, not a workaround for a failed provisioner.
+   A failed scan, oversized report or cleanup failure does not downgrade evidence.
+5. Replace consumer `minimumDiskEvidence: packages` or pipeline-attested `strict`
+   with `guest-inventory-v1` when every selected disk must carry guest inventory.
+   `build-provenance-v1` accepts either current mode and does not require an
+   installed package inventory. Guest inventory is producer evidence before
+   shutdown; it does not provide the retired independent reconciliation claim.
+   If independent reconciliation is required, neither current mode satisfies it.
+6. Follow the [maintained generation procedure](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/nvke/README.md#generate-and-check-the-maintained-workflow)
+   to refresh member pins and generate/check the complete bundle set. Review the
+   changed Plan and Build identities and start a fresh Run. Do not edit generated
+   workflows, Plan stores or lock files to preserve their old identities.
+
+Keep historical signed documents unchanged. A retired mode is not silently
+reinterpreted by the new verifier; use the verifier and policy appropriate to the
+historical release, or rebuild and publish under the new contract. Before accepting
+new disk releases, inspect evidence from native Runs on both architectures. Unit
+tests and successful runtime-container SBOM scans do not establish that the guest
+scan ran. [ADR-13 reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-13.md) records the current
+external acceptance limits.

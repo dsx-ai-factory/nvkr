@@ -9,7 +9,7 @@
    vm_name          = "nvke-node.qcow2"
    output_directory = "${var.output_directory}/fde"
    headless         = true
-@@ -161,6 +161,35 @@
+@@ -161,6 +161,36 @@
      script           = "${local.project_root}/scripts/provision.sh"
    }
  
@@ -23,7 +23,7 @@
 +    inline = [
 +      "printf '%s  %s\\n' '${local.guest_scanner_sha256}' /var/tmp/nvkr-syft | sha256sum -c",
 +      "chmod 0755 /var/tmp/nvkr-syft",
-+      "sudo unshare --net env SYFT_CACHE_TTL=0 SYFT_CHECK_FOR_APP_UPDATE=false SYFT_GOLANG_SEARCH_REMOTE_LICENSES=false SYFT_JAVA_USE_NETWORK=false /var/tmp/nvkr-syft scan dir:/ --exclude ./proc --exclude ./sys --exclude ./dev --exclude ./run --exclude ./var/tmp/nvkr-syft --exclude ./var/tmp/nvkr-guest.cdx.json --output cyclonedx-json@1.5=/var/tmp/nvkr-guest.cdx.json",
++      "sudo unshare --net env SYFT_FILE_METADATA_SELECTION=none SYFT_CACHE_TTL=0 SYFT_CHECK_FOR_APP_UPDATE=false SYFT_GOLANG_SEARCH_REMOTE_LICENSES=false SYFT_JAVA_USE_NETWORK=false /var/tmp/nvkr-syft scan dir:/ --exclude ./proc --exclude ./sys --exclude ./dev --exclude ./run --exclude ./var/tmp/nvkr-syft --exclude ./var/tmp/nvkr-guest.cdx.json --output cyclonedx-json@1.5=/var/tmp/nvkr-guest.cdx.json",
 +      "sudo chmod 0644 /var/tmp/nvkr-guest.cdx.json",
 +    ]
 +  }
@@ -36,7 +36,8 @@
 +
 +  provisioner "shell" {
 +    inline = [
-+      "sudo unlink /var/tmp/nvkr-syft && sudo unlink /var/tmp/nvkr-guest.cdx.json",
++      "sudo unlink /var/tmp/nvkr-syft",
++      "sudo unlink /var/tmp/nvkr-guest.cdx.json",
 +      "for cache in /root/.cache/syft /home/ubuntu/.cache/syft; do if sudo test -e \"$cache\"; then sudo find \"$cache\" -depth -delete; fi; done",
 +      "sudo fstrim -av || true",
 +    ]
@@ -56,7 +57,7 @@
    vm_name          = "nvke-node.qcow2"
    output_directory = "${var.output_directory}/non-fde"
    headless         = true
-@@ -159,6 +159,35 @@
+@@ -159,6 +159,36 @@
      script           = "${local.project_root}/scripts/provision.sh"
    }
  
@@ -70,7 +71,7 @@
 +    inline = [
 +      "printf '%s  %s\\n' '${local.guest_scanner_sha256}' /var/tmp/nvkr-syft | sha256sum -c",
 +      "chmod 0755 /var/tmp/nvkr-syft",
-+      "sudo unshare --net env SYFT_CACHE_TTL=0 SYFT_CHECK_FOR_APP_UPDATE=false SYFT_GOLANG_SEARCH_REMOTE_LICENSES=false SYFT_JAVA_USE_NETWORK=false /var/tmp/nvkr-syft scan dir:/ --exclude ./proc --exclude ./sys --exclude ./dev --exclude ./run --exclude ./var/tmp/nvkr-syft --exclude ./var/tmp/nvkr-guest.cdx.json --output cyclonedx-json@1.5=/var/tmp/nvkr-guest.cdx.json",
++      "sudo unshare --net env SYFT_FILE_METADATA_SELECTION=none SYFT_CACHE_TTL=0 SYFT_CHECK_FOR_APP_UPDATE=false SYFT_GOLANG_SEARCH_REMOTE_LICENSES=false SYFT_JAVA_USE_NETWORK=false /var/tmp/nvkr-syft scan dir:/ --exclude ./proc --exclude ./sys --exclude ./dev --exclude ./run --exclude ./var/tmp/nvkr-syft --exclude ./var/tmp/nvkr-guest.cdx.json --output cyclonedx-json@1.5=/var/tmp/nvkr-guest.cdx.json",
 +      "sudo chmod 0644 /var/tmp/nvkr-guest.cdx.json",
 +    ]
 +  }
@@ -83,7 +84,8 @@
 +
 +  provisioner "shell" {
 +    inline = [
-+      "sudo unlink /var/tmp/nvkr-syft && sudo unlink /var/tmp/nvkr-guest.cdx.json",
++      "sudo unlink /var/tmp/nvkr-syft",
++      "sudo unlink /var/tmp/nvkr-guest.cdx.json",
 +      "for cache in /root/.cache/syft /home/ubuntu/.cache/syft; do if sudo test -e \"$cache\"; then sudo find \"$cache\" -depth -delete; fi; done",
 +      "sudo fstrim -av || true",
 +    ]

@@ -632,11 +632,13 @@ defaults are admitted only with the absent image role. The helper admits the com
 native platform and disk host requirements before pulling; it uses a private temporary Docker
 configuration and deletes it on success or failure before source or producer execution.
 One pipeline-owned image admission path accepts an already-local exact repository subject and checks
-its platform and local config ID. The config ID and registry manifest digest remain distinct. Only an
+its platform and local image ID. Docker's classic store uses the config digest as
+that ID; its containerd store uses the manifest digest. Config and manifest remain
+distinct identities. Only an
 explicit anonymous route can pull after a failed local lookup, within a ten-minute admission bound.
 Private and measured-local consumers never pull: an unavailable private image requires a new invocation
 of the separately credential-bearing preparation step. Present mismatched or ambiguous metadata fails
-without retry. A process-local prepared-image receipt binds subject, platform, config ID and observed
+without retry. A process-local prepared-image receipt binds subject, platform, local image ID and observed
 runtime identity; it grants neither qualification nor provider authority. Factory utility and ordinary
 producer launches reauthenticate locally through this owner and use `--pull=never`. Held source and
 qualified observers retain their held executable/daemon authentication while using the same image
@@ -706,7 +708,8 @@ inventory in the plain or FDE guest before shutdown and binds it to the final QC
 out-of-band inspector and its diagnostic transport are retired (ADR-13 §6).
 Local execution also retains each disk's validated runtime image binding in its completed factory
 Run record, keyed by the exact output name. Diagnostic boot smoke checks that binding against the
-Plan's runtime producer and native platform, then checks the Docker config digest. This readback
+Plan's runtime producer and native platform, then checks the recorded Docker local image digest,
+which must equal the authenticated config or manifest digest. This readback
 cannot restore a runtime capability or authorize publication from serialized records.
 The ARC group sums only executed material-producer budgets, applying the selected VM class ceiling to its
 root producer. Synthetic SBOM/package nodes do not each add an adapter-default hour. One shared adapter-default

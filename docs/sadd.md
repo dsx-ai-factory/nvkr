@@ -512,7 +512,7 @@ in reconciliation; a facade alone does not discharge that debt.
 |---|---|---|
 | Canonical identity and resolution | `canonical`, `ir`, `target`, `catalog`, `buildgraph` | Authenticate and normalize inputs into deterministic logical identities; catalog owns source/artifact pin maintenance and its lock transaction |
 | Execution requirements | `execution` | Own reusable per-step runner request shape; grant no runner capability |
-| In-Run runtime images | `buildgraph`, `pipeline`, `factory` | Bind internal runtime Builds to consumers, authenticate the produced OCI closure and admit its loaded config digest in the job daemon; no prepublished native-image pin |
+| In-Run runtime images | `buildgraph`, `pipeline`, `factory` | Bind internal runtime Builds to consumers, authenticate the produced OCI closure and admit its computed config digest on classic Docker stores or original manifest digest on containerd stores; no prepublished native-image pin |
 | Authored input admission | `definition` | Strictly decode and validate Definition/Environment, own their canonical identity and independent copies |
 | Public lifecycle | `lifecycle` | Freeze attempts from complete plans, persist outcomes, expose Run and Release views; delegate authority |
 | Compilation and execution | `factory` | Compile authored inputs into complete plans; render and execute the same operations with one producer instruction; observe typed payloads against exact planned producers |
@@ -653,7 +653,8 @@ before output. Exact source/location bindings preserve logical Build identity. M
 native bundle digests are separate sources, never registry references. The compiler derives
 routine packaging and routes. Runtime image admission shares a local-first owner across utility,
 ordinary producer and held image checks. Its process-local receipt binds the exact subject, platform,
-local config ID and observed runtime identity. Only an explicit anonymous route can materialize a
+local image ID and observed runtime identity. Classic Docker stores use config IDs;
+containerd stores use manifest IDs. Only an explicit anonymous route can materialize a
 missing image; private consumers require separately scoped preparation and never retry anonymously.
 Factory consumers recheck local bytes before launch and prohibit implicit pulls.
 Declared-access GitHub Plans schedule bounded manifest/config reader probes after final runtime Plan

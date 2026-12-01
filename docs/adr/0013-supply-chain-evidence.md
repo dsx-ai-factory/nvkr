@@ -259,7 +259,8 @@ final compressed QCOW2. Factory requires the original open Run, named output, Pl
 Build and Packer capability before projecting the report onto the final QCOW2 digest.
 A caller-supplied report path or equal-byte disk cannot restore that authority.
 Closing the owner revokes the report. Missing or malformed inventory, changed scanner
-bytes, empty package coverage and collection or cleanup failures fail closed; none
+bytes, an inventory containing only OS or file entries, empty package coverage,
+and collection or cleanup failures fail closed; none
 selects the fallback mode automatically.
 
 The deterministic published CycloneDX root is an `operating-system` whose subject is
@@ -298,8 +299,13 @@ creates no qualified evidence. Producer metadata cannot lower the consumer minim
 Each disk job builds the selected Packer Dockerfile through the existing rootless
 BuildKit producer before running its consumers. The resulting OCI archive, manifest
 and config digests are observed Run identities. A live producer receipt admits the
-complete native closure, loads it into that job's Docker daemon and rechecks the
-config ID and daemon before use. The logical consumer Build includes the selected
+complete native closure, loads it into that job's Docker daemon and rechecks its
+immutable local address and daemon before use. Classic stores receive a Docker
+archive and are addressed by the computed config digest. Containerd stores receive
+the original OCI archive and are addressed by its computed manifest digest; that
+authenticated manifest binds the exact config and complete layer closure. The Run
+records the config, manifest and actual local image digest separately. A load
+message or mutable tag cannot select an executable image. The logical consumer Build includes the selected
 runtime Build and exact component; vendoring includes the same runtime dependency
 before source identity is derived. Byte-reproducible runtime images are not required.
 The runtime image is an internal Run dependency, not a delivered output slot.

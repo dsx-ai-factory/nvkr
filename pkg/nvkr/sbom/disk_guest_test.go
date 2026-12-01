@@ -20,6 +20,8 @@ func TestDiskGuestInventoryProjection(t *testing.T) {
 	}{
 		{"exact", guestInventoryFixture, ""},
 		{"empty", `{"bomFormat":"CycloneDX","specVersion":"1.5","components":[]}`, e.CodeProvenanceMissing},
+		{"OS only", strings.Replace(guestInventoryFixture, "library", "operating-system", 1), e.CodeProvenanceMissing},
+		{"files only", strings.Replace(guestInventoryFixture, "library", "file", 1), e.CodeProvenanceMissing},
 		{"wrong schema", strings.Replace(guestInventoryFixture, "1.5", "1.6", 1), e.CodeVerifyFailed},
 		{"duplicate key", strings.Replace(guestInventoryFixture, `"specVersion":"1.5"`, `"specVersion":"1.5","specVersion":"1.5"`, 1), e.CodeVerifyFailed},
 		{"malformed", `{`, e.CodeVerifyFailed},

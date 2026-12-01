@@ -52,6 +52,8 @@ func TestOSWorkflowRetainsPrimaryLifecycleFailure(t *testing.T) {
 				{name: "failure before disk result", outcome: "failure", plan: plan, wantOutput: "No disk runtime observation"},
 				{name: "failure after disk result", outcome: "failure", plan: plan, observation: observation, image: image, wantImage: true},
 				{name: "successful lifecycle retains observed ID", outcome: "success", plan: plan, observation: observation, image: image, wantImage: true},
+				{name: "containerd manifest ID", outcome: "success", plan: plan, observation: strings.Replace(observation, `"configDigest":`, `"localImageDigest":"`+foreign+`","configDigest":`, 1), image: foreign, wantImage: true},
+				{name: "unbound local image ID", outcome: "success", plan: plan, observation: strings.Replace(observation, `"configDigest":`, `"localImageDigest":"sha256:`+strings.Repeat("d", 64)+`","configDigest":`, 1), wantError: true},
 				{name: "invalid Plan", outcome: "failure", plan: `{}`, wantError: true, wantOutput: "exactly one native disk runtime result"},
 				{name: "static image cannot replace runtime producer", outcome: "failure", plan: strings.Replace(plan, "toolchainProducer", "retiredProducer", 1), wantError: true},
 				{name: "ambiguous disk selection", outcome: "failure", plan: `{"builds":[{"executionGraph":{"nodes":[{"kind":"build","builderType":"vm-image"},{"kind":"build","builderType":"vm-image"}]}}]}`, wantError: true},

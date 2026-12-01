@@ -30,7 +30,8 @@ const (
 )
 
 // PreparedImage is a process-local, point-in-time admission receipt. Its private
-// fields bind the exact subject, platform, local config ID and runtime identity.
+// fields bind the exact subject, platform, local image ID and runtime identity.
+// A Docker containerd ID is a manifest digest; a classic ID is a config digest.
 // It is not qualification evidence or a continuing grant to a daemon's store.
 type PreparedImage struct {
 	subject, platform, runtimeIdentity, digest, configID string

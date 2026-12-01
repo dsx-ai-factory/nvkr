@@ -17,8 +17,15 @@ inspection, file reconciliation, confidentiality or key hygiene.
 Focused contracts cover deterministic inventory projection, exact final subject,
 malformed reports, bounded download transport, original report ownership and
 revocation. The patch passes apply and reverse checks against the pinned NVKE
-template. Real Packer validation, offline guest execution, hosted disk builds and
-signed populated-SBOM publication remain unexercised on both architectures.
+template. The [native hosted attempt at a0be251b](https://github.com/dsx-ai-factory/nvkr/actions/runs/46709877469)
+built six of eight runtime images, then failed Docker image admission on AMD64 and
+ARM64. The other two runtime builds failed dependency downloads with HTTP 618.
+All eight disk jobs failed before Packer and guest inventory; the six populated
+runtime-container SBOMs are not guest disk inventory. The logs did not record the
+Docker store backend. Publication was also denied by the separate release
+Environment policy. Real Packer validation, offline guest execution, successful
+hosted disk builds and signed populated guest-SBOM publication remain unexercised
+on both architectures. See the [operator migration steps](../../node-images.md#migrate-from-published-native-toolchains-and-out-of-band-disk-inspection).
 
 | Owner | Implemented and contract-tested | Remaining capability or acceptance |
 |---|---|---|

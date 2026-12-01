@@ -120,6 +120,105 @@ func persistPackageRuntimeDescriptionFixture(t *testing.T, plan *Plan, artifacts
 	return record
 }
 
+func TestPackageRuntimeUseRejectsMutation(t *testing.T) {
+	d, environment, stack := debianObjectPublicationInputs(t, true)
+	plan, err := Compile(t.Context(), d, environment, stack, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mutation := range []string{"exact", "missing", "schema", "Plan", "consumer", "tool", "subject", "size", "observation", "SBOM", "consumer index", "runtime Build", "runtime component", "runtime platform", "archive", "manifest", "config", "local ID", "changed runtime bytes", "changed runtime result", "changed observation bytes", "changed consumer index"} {
+		t.Run(mutation, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			_, artifacts := planIndex(plan)
+			root := artifacts[plan.LifecycleOutputs[0].ArtifactID]
+			if err := writeFactoryFile(t.Context(), root.Path, []byte("original package subject"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			writeProducerRecordFixture(t, plan, root, artifacts["result/agent/agent"].Path)
+			directory := artifacts["sbom/agent"].Path
+			if err := writeFactoryFile(t.Context(), filepath.Join(directory, "index.json"), []byte("{}"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			record := persistPackageRuntimeDescriptionFixture(t, plan, artifacts)
+			node := planNode(plan, "agent/sbom")
+			tool, _ := plan.runtimeToolForNode(node)
+			foreign := "sha256:" + strings.Repeat("f", 64)
+			switch mutation {
+			case "schema":
+				record.SchemaVersion = "unknown"
+			case "Plan":
+				record.PlanDigest = foreign
+			case "consumer":
+				record.Consumer += "-sibling"
+			case "tool":
+				record.Tool += "-sibling"
+			case "subject":
+				record.SubjectDigest = foreign
+			case "size":
+				record.SubjectSize++
+			case "observation":
+				record.Observation = foreign
+			case "SBOM":
+				record.SBOM = foreign
+			case "consumer index":
+				record.ConsumerIndex = foreign
+			case "runtime Build":
+				record.Binding.BuildDigest = foreign
+			case "runtime component":
+				record.Binding.Component += "-sibling"
+			case "runtime platform":
+				record.Binding.Platform = "linux/s390x"
+			case "archive":
+				record.Binding.ArchiveDigest = foreign
+			case "manifest":
+				record.Binding.ManifestDigest = foreign
+			case "config":
+				record.Binding.ConfigDigest = foreign
+			case "local ID":
+				record.Binding.LocalImageDigest = foreign
+			case "changed runtime bytes", "changed runtime result", "changed observation bytes", "changed consumer index":
+				path := map[string]string{"changed runtime bytes": artifacts[tool.ArtifactID].Path, "changed runtime result": artifacts[tool.ResultArtifactID].Path, "changed observation bytes": artifacts[tool.ObservationArtifactID].Path, "changed consumer index": filepath.Join(directory, "index.json")}[mutation]
+				raw := []byte(`{"changed":true}`)
+				if mutation == "changed runtime result" {
+					raw, err = canonical.Marshal(pipeline.ArtifactResult{Component: tool.Component, SHA256: foreign, Size: 1})
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := writeFactoryFile(t.Context(), path, raw, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			path := filepath.Join(directory, internalToolUseFile)
+			if mutation == "missing" {
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				raw, err := canonical.Marshal(record)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := writeFactoryFile(t.Context(), path, raw, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := validatePackageRuntimeUse(t.Context(), plan, node, directory, func(path string) (string, error) { return path, nil })
+			if mutation == "exact" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			want := e.CodeVerifyFailed
+			if mutation == "missing" {
+				want = e.CodeProvenanceMissing
+			}
+			assertFactoryErrorCode(t, err, want)
+		})
+	}
+}
+
 // Serialized evidence remains descriptive until publication rejoins its exact
 // original producer and planned pins. Live package/scanner execution is separate.
 func TestDebianPublicationSBOMRequiresOriginalAuthorityBindings(t *testing.T) {

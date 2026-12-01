@@ -745,8 +745,11 @@ jobs:
               $runtime.component == $selection.runtime.component and
               $runtime.platform == $selection.platform and
               ([$runtime.buildDigest, $runtime.archiveDigest, $runtime.manifestDigest,
-                $runtime.configDigest] | all(digest))
-            then $runtime.configDigest else error("disk runtime observation differs from its Plan") end
+                $runtime.configDigest] | all(digest)) and
+              (($runtime.localImageDigest // $runtime.configDigest) == $runtime.configDigest or
+               $runtime.localImageDigest == $runtime.manifestDigest)
+            then ($runtime.localImageDigest // $runtime.configDigest)
+            else error("disk runtime observation differs from its Plan") end
           ' "${result}")"; then
             echo "::error::Disk runtime observation must match the exact Plan selection"
             exit 1

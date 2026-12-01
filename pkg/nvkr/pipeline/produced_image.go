@@ -38,18 +38,20 @@ type producedImageState struct {
 	archive                                      *heldfile.File
 	build, component, platform, manifest, config string
 	loaded                                       *PreparedImage
+	loadDiagnostic                               *producedDockerDiagnostic
 	runtime                                      string
 	result                                       []byte
 }
 
 // ProducedImageBinding is descriptive and cannot restore a ProducedImage.
 type ProducedImageBinding struct {
-	BuildDigest    string `json:"buildDigest"`
-	Component      string `json:"component"`
-	Platform       string `json:"platform"`
-	ArchiveDigest  string `json:"archiveDigest"`
-	ManifestDigest string `json:"manifestDigest"`
-	ConfigDigest   string `json:"configDigest"`
+	BuildDigest      string `json:"buildDigest"`
+	Component        string `json:"component"`
+	Platform         string `json:"platform"`
+	ArchiveDigest    string `json:"archiveDigest"`
+	ManifestDigest   string `json:"manifestDigest"`
+	ConfigDigest     string `json:"configDigest"`
+	LocalImageDigest string `json:"localImageDigest,omitempty"`
 }
 
 func (Local) ExecuteProducedImage(graph *ir.Graph, buildDigest, component string, opts RunOptions) (*ArtifactResult, *ProducedImage, error) {
@@ -246,13 +248,18 @@ func (image *ProducedImage) BindingContext(ctx context.Context) (ProducedImageBi
 	if err := s.archive.AssertUnchangedContext(ctx); err != nil {
 		return ProducedImageBinding{}, e.Wrap(e.CodeVerifyFailed, err, "rechecking produced image")
 	}
-	return ProducedImageBinding{BuildDigest: s.build, Component: s.component, Platform: s.platform, ArchiveDigest: s.archive.Digest(), ManifestDigest: s.manifest, ConfigDigest: s.config}, nil
+	binding := ProducedImageBinding{BuildDigest: s.build, Component: s.component, Platform: s.platform, ArchiveDigest: s.archive.Digest(), ManifestDigest: s.manifest, ConfigDigest: s.config}
+	if s.loaded != nil {
+		binding.LocalImageDigest = s.loaded.subject
+	}
+	return binding, nil
 }
 
 // Load imports the captured image into this job's Docker daemon. Docker's image
-// ID is the OCI config digest, not the archive or manifest digest. All three
-// remain bound to the original produced capability; a load's stdout is no proof.
-func (image *ProducedImage) Load(ctx context.Context, runtimeBinary string) (*PreparedImage, error) {
+// ID is the config digest on classic stores and the original OCI manifest on
+// containerd stores. Both bind the authenticated config and layers through the
+// original produced capability; a load's stdout is no proof.
+func (image *ProducedImage) Load(ctx context.Context, runtimeBinary string) (receipt *PreparedImage, returnErr error) {
 	if _, err := image.BindingContext(ctx); err != nil {
 		return nil, err
 	}
@@ -273,17 +280,32 @@ func (image *ProducedImage) Load(ctx context.Context, runtimeBinary string) (*Pr
 		if runtimeBinary != s.runtime {
 			return nil, e.New(e.CodeVerifyFailed, "produced image changes its loaded daemon")
 		}
-		if err := s.loaded.RequireFor(ctx, runtimeBinary, s.config, s.platform); err != nil {
+		if err := s.requireLoaded(ctx, runtimeBinary); err != nil {
 			return nil, err
 		}
 		return s.loaded, nil
 	}
+	diagnostic := &producedDockerDiagnostic{}
 	output := func(ctx context.Context, args ...string) ([]byte, error) {
-		return containerPlatformOutput(ctx, runtimeBinary, args...)
+		return diagnostic.output(ctx, runtimeBinary, args...)
 	}
+	defer func() {
+		if returnErr != nil {
+			returnErr = diagnostic.failure(ctx, runtimeBinary, returnErr, s.config, s.manifest)
+		}
+	}()
 	identity, err := containerImageRuntimeIdentity(ctx, runtimeBinary, s.platform, output)
 	if err != nil {
 		return nil, err
+	}
+	store := diagnostic.store
+	containerd := diagnostic.containerdStore()
+	if store.Driver == "" {
+		return nil, e.New(e.CodeEngineCapability, "Docker omitted its image storage driver")
+	}
+	localDigest := s.config
+	if containerd {
+		localDigest = s.manifest
 	}
 	err = withProducedImage(ctx, s.archive, s.platform, func(oci v1.Image, manifest, config string) error {
 		if manifest != s.manifest || config != s.config {
@@ -300,21 +322,30 @@ func (image *ProducedImage) Load(ctx context.Context, runtimeBinary string) (*Pr
 			return e.Wrap(e.CodeInternal, err, "unlinking Docker load projection")
 		}
 		writer := &producedImageWriter{ctx: ctx, destination: file, remaining: maxProducedImageBytes}
-		// No mutable tag is imported. Docker admits the config-addressed image.
-		reference, err := name.NewDigest("nvkr.invalid/runtime@"+manifest, name.StrictValidation)
-		if err != nil {
-			return e.Wrap(e.CodeVerifyFailed, err, "addressing produced image manifest")
-		}
-		if err := tarball.Write(reference, oci, writer); err != nil {
-			return mapCancellation(ctx, e.Wrap(e.CodeVerifyFailed, err, "projecting Docker image archive"), "Docker load projection")
+		if containerd {
+			// Containerd addresses the manifest, not the config. Preserve the
+			// original OCI manifest whose config and complete closure we just
+			// authenticated. A Docker-format conversion would change that ID.
+			if _, err := s.archive.WriteToContext(ctx, writer); err != nil {
+				return e.Wrap(e.CodeVerifyFailed, err, "copying authenticated OCI image")
+			}
+		} else {
+			// Classic stores address the unchanged config in a Docker archive.
+			// Neither route imports or authorizes a mutable tag.
+			reference, err := name.NewDigest("nvkr.invalid/runtime@"+manifest, name.StrictValidation)
+			if err != nil {
+				return e.Wrap(e.CodeVerifyFailed, err, "addressing produced image manifest")
+			}
+			if err := tarball.Write(reference, oci, writer); err != nil {
+				return mapCancellation(ctx, e.Wrap(e.CodeVerifyFailed, err, "projecting Docker image archive"), "Docker load projection")
+			}
 		}
 		if _, err := file.Seek(0, io.SeekStart); err != nil {
 			return e.Wrap(e.CodeInternal, err, "rewinding Docker load projection")
 		}
 		command := execCmd(RunOptions{Ctx: ctx}, runtimeBinary, "image", "load", "--quiet")
 		command.Stdin = file
-		var diagnostic containerPlatformBuffer
-		command.Stdout, command.Stderr = io.Discard, &diagnostic
+		command.Stdout, command.Stderr = &diagnostic.load, &diagnostic.load
 		if err := runOwnedCommand(ctx, command); err != nil {
 			return mapCancellation(ctx, e.Wrap(e.CodeBuildFailed, err, "loading produced runtime image"), "Docker load")
 		}
@@ -327,14 +358,15 @@ func (image *ProducedImage) Load(ctx context.Context, runtimeBinary string) (*Pr
 	if err != nil {
 		return nil, err
 	}
-	if current != identity {
+	if current != identity || store.Driver != diagnostic.store.Driver || containerd != diagnostic.containerdStore() {
 		return nil, e.New(e.CodeVerifyFailed, "Docker daemon changed during runtime image load")
 	}
-	loaded, err := admitContainerImage(ctx, s.config, s.platform, ImagePreparedOnly, identity, output)
+	loaded, err := admitContainerImage(ctx, localDigest, s.platform, ImagePreparedOnly, identity, output)
 	if err != nil {
 		return nil, err
 	}
 	s.loaded, s.runtime = loaded, runtimeBinary
+	s.loadDiagnostic = diagnostic
 	return loaded, nil
 }
 
@@ -389,6 +421,9 @@ func (image *ProducedImage) Use(ctx context.Context, runtimeBinary, platform str
 // The returned node is an execution projection, never a new logical Build.
 func (image *ProducedImage) acquireToolchain(ctx context.Context, node ir.Node) (ir.Node, ProducedImageBinding, func(), error) {
 	var binding ProducedImageBinding
+	if err := requireRunContext(ctx, "produced toolchain use"); err != nil {
+		return node, binding, nil, err
+	}
 	if image == nil || image.state == nil || node.ToolchainProducer == nil {
 		return node, binding, nil, e.New(e.CodeEngineCapability, "produced toolchain requires its original image capability")
 	}
@@ -408,14 +443,14 @@ func (image *ProducedImage) acquireToolchain(ctx context.Context, node ir.Node) 
 	if err := s.archive.AssertUnchangedContext(ctx); err != nil {
 		return node, binding, nil, e.Wrap(e.CodeVerifyFailed, err, "rechecking produced runtime")
 	}
-	if err := s.loaded.RequireFor(ctx, s.runtime, s.config, s.platform); err != nil {
+	if err := s.requireLoaded(ctx, s.runtime); err != nil {
 		return node, binding, nil, err
 	}
-	binding = ProducedImageBinding{BuildDigest: s.build, Component: s.component, Platform: s.platform, ArchiveDigest: s.archive.Digest(), ManifestDigest: s.manifest, ConfigDigest: s.config}
+	binding = ProducedImageBinding{BuildDigest: s.build, Component: s.component, Platform: s.platform, ArchiveDigest: s.archive.Digest(), ManifestDigest: s.manifest, ConfigDigest: s.config, LocalImageDigest: s.loaded.subject}
 	if node.Kind == ir.KindFetch {
-		node.VendorImage = s.config
+		node.VendorImage = s.loaded.subject
 	} else {
-		node.Toolchain, node.ToolchainProducer = s.config, nil
+		node.Toolchain, node.ToolchainProducer = s.loaded.subject, nil
 		if node.BuilderType == ir.BuilderOCIHermetic {
 			node.ToolchainPlatform = ""
 		}
@@ -434,7 +469,7 @@ func ValidateRuntimeImageObservation(node ir.Node, result ArtifactResult) error 
 		return nil
 	}
 	b := result.RuntimeImage
-	if b == nil || b.BuildDigest != node.ToolchainProducer.BuildDigest || b.Component != node.ToolchainProducer.Component || b.Platform != node.ToolchainPlatform || !canonical.IsDigest(b.ArchiveDigest) || !canonical.IsDigest(b.ManifestDigest) || !canonical.IsDigest(b.ConfigDigest) {
+	if b == nil || b.BuildDigest != node.ToolchainProducer.BuildDigest || b.Component != node.ToolchainProducer.Component || b.Platform != node.ToolchainPlatform || !canonical.IsDigest(b.ArchiveDigest) || !canonical.IsDigest(b.ManifestDigest) || !canonical.IsDigest(b.ConfigDigest) || !b.validLocalImageDigest() {
 		return e.New(e.CodeVerifyFailed, "producer runtime observation differs from its selected runtime Build")
 	}
 	return nil
@@ -443,7 +478,7 @@ func ValidateRuntimeImageObservation(node ir.Node, result ArtifactResult) error 
 // ValidateProducedImageArchive checks transported descriptive bindings against
 // the complete archive. It issues no runtime capability and never loads Docker.
 func ValidateProducedImageArchive(ctx context.Context, path string, binding ProducedImageBinding) (returnErr error) {
-	if !canonical.IsDigest(binding.ArchiveDigest) || !canonical.IsDigest(binding.ManifestDigest) || !canonical.IsDigest(binding.ConfigDigest) {
+	if !canonical.IsDigest(binding.ArchiveDigest) || !canonical.IsDigest(binding.ManifestDigest) || !canonical.IsDigest(binding.ConfigDigest) || !binding.validLocalImageDigest() {
 		return e.New(e.CodeVerifyFailed, "runtime archive lacks exact byte bindings")
 	}
 	archive, err := heldfile.OpenContext(ctx, path, heldfile.Options{Label: "transported runtime archive", ExpectedDigest: binding.ArchiveDigest, MaxBytes: maxProducedImageBytes})

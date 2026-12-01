@@ -211,69 +211,207 @@ func TestProducedImageProjectionBound(t *testing.T) {
 	}
 }
 
-func TestProducedImageLoadChecksConfigAndDaemon(t *testing.T) {
-	for _, fault := range []string{"exact", "wrong config", "daemon changed", "load failed"} {
+func TestProducedImageAcquireToolchainRejectsSubstitution(t *testing.T) {
+	for _, fault := range []string{"nil context", "nil image", "nil state", "missing producer", "unloaded", "closed", "static image", "foreign Build", "foreign component", "foreign platform", "forged loaded receipt"} {
 		t.Run(fault, func(t *testing.T) {
 			archive, manifest, config := producedImageArchive(t, "linux/amd64", "exact")
-			image := &ProducedImage{state: &producedImageState{archive: archive, build: "sha256:" + strings.Repeat("d", 64), component: "runtime", platform: "linux/amd64", manifest: manifest, config: config}}
-			defer image.Close()
-			dir := t.TempDir()
-			loaded := filepath.Join(dir, "loaded.tar")
-			observed := config
-			if fault == "wrong config" {
-				observed = "sha256:" + strings.Repeat("e", 64)
+			build := "sha256:" + strings.Repeat("d", 64)
+			image := &ProducedImage{state: &producedImageState{archive: archive, build: build, component: "runtime", platform: "linux/amd64", manifest: manifest, config: config, loaded: &PreparedImage{}}}
+			node := ir.Node{Kind: ir.KindBuild, ToolchainPlatform: "linux/amd64", ToolchainProducer: &ir.ProducedToolchain{BuildDigest: build, Component: "runtime"}}
+			ctx := t.Context()
+			want := e.CodeVerifyFailed
+			switch fault {
+			case "nil context":
+				ctx = nil
+				want = e.CodeUsage
+			case "nil image":
+				image = nil
+				want = e.CodeEngineCapability
+			case "nil state":
+				image = &ProducedImage{}
+				want = e.CodeEngineCapability
+			case "missing producer":
+				node.ToolchainProducer = nil
+				want = e.CodeEngineCapability
+			case "unloaded":
+				image.state.loaded = nil
+			case "closed":
+				if err := image.Close(); err != nil {
+					t.Fatal(err)
+				}
+			case "static image":
+				node.Toolchain = config
+			case "foreign Build":
+				node.ToolchainProducer.BuildDigest = "sha256:" + strings.Repeat("e", 64)
+			case "foreign component":
+				node.ToolchainProducer.Component = "sibling"
+			case "foreign platform":
+				node.ToolchainPlatform = "linux/arm64"
+			case "forged loaded receipt":
+				want = e.CodePreflightFailed
 			}
-			script := fmt.Sprintf(`#!/bin/sh
+			_, binding, release, err := image.acquireToolchain(ctx, node)
+			if release != nil {
+				release()
+				t.Fatal("substitution acquired runtime authority")
+			}
+			if code(err) != want || binding != (ProducedImageBinding{}) {
+				t.Fatalf("binding=%+v err=%v; want %s", binding, err, want)
+			}
+			// Failure must release the lock rather than strand owner cleanup.
+			if image != nil && image.state != nil {
+				if err := image.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func producedDockerFixture(t *testing.T, platform, store, fault string) (*ProducedImage, string, string) {
+	t.Helper()
+	archive, manifest, config := producedImageArchive(t, platform, "exact")
+	image := &ProducedImage{state: &producedImageState{archive: archive, build: "sha256:" + strings.Repeat("d", 64), component: "runtime", platform: platform, manifest: manifest, config: config}}
+	t.Cleanup(func() { _ = image.Close() })
+	dir := t.TempDir()
+	loaded := filepath.Join(dir, "loaded.tar")
+	local, driver, status := config, "overlay2", `[]`
+	if store == "containerd" {
+		local, driver, status = manifest, "overlayfs", `[["driver-type","io.containerd.snapshotter.v1"]]`
+	}
+	observed := local
+	if fault == "wrong ID" {
+		observed = "sha256:" + strings.Repeat("e", 64)
+	}
+	script := fmt.Sprintf(`#!/bin/sh
 set -eu
 case "$1 $2" in
 'info --format')
   daemon=original
   if [ %q = 'daemon changed' ] && [ -f %q ]; then daemon=other; fi
-  printf '{"ID":"%%s","OSType":"linux","Architecture":"amd64"}\n' "$daemon"
+  printf '{"ID":"%%s","OSType":"linux","Architecture":%q,"Driver":%q,"DriverStatus":%s}\n' "$daemon"
   ;;
 'version --format') printf '%%s\n' '{}';;
 'image load')
   cat > %q
   if [ %q = 'load failed' ]; then exit 1; fi
+  printf 'Loaded image ID: sha256:%s\n'
   ;;
 'image inspect')
   test -f %q
+  if [ "$5" != %q ] || [ %q = 'inspect failed' ]; then echo 'No such image: exact requested ID' >&2; exit 1; fi
   printf '%%s\n' %q
   ;;
 *) exit 93;;
 esac
-`, fault, loaded, loaded, fault, loaded, fmt.Sprintf(`{"Id":%q,"Os":"linux","Architecture":"amd64"}`, observed))
-			binary := filepath.Join(dir, "docker")
-			if err := os.WriteFile(binary, []byte(script), 0755); err != nil {
+`, fault, loaded, strings.TrimPrefix(platform, "linux/"), driver, status, loaded, fault, strings.Repeat("f", 64), loaded, local, fault,
+		fmt.Sprintf(`{"Id":%q,"RepoDigests":[],"Os":"linux","Architecture":%q}`, observed, strings.TrimPrefix(platform, "linux/")))
+	binary := filepath.Join(dir, "docker")
+	if err := os.WriteFile(binary, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	return image, binary, loaded
+}
+
+func TestProducedImageLoadChecksConfigAndDaemon(t *testing.T) {
+	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
+		for _, store := range []string{"classic", "containerd"} {
+			for _, fault := range []string{"exact", "wrong ID", "daemon changed", "load failed", "inspect failed", "changed manifest binding", "changed config binding"} {
+				t.Run(platform+"/"+store+"/"+fault, func(t *testing.T) {
+					image, binary, loaded := producedDockerFixture(t, platform, store, fault)
+					if fault == "changed manifest binding" {
+						image.state.manifest = "sha256:" + strings.Repeat("e", 64)
+					}
+					if fault == "changed config binding" {
+						image.state.config = "sha256:" + strings.Repeat("e", 64)
+					}
+					receipt, err := image.Load(t.Context(), binary)
+					if fault != "exact" {
+						want := e.CodePreflightFailed
+						switch fault {
+						case "daemon changed", "changed manifest binding", "changed config binding":
+							want = e.CodeVerifyFailed
+						case "load failed":
+							want = e.CodeBuildFailed
+						case "inspect failed":
+							want = e.CodeEngineCapability
+						}
+						if receipt != nil || code(err) != want {
+							t.Fatalf("receipt=%v error=%v, want %s", receipt, err, want)
+						}
+						for _, marker := range []string{"Docker storage=", "DriverStatus", "load=", "loaded images=", "inspect error="} {
+							if !strings.Contains(err.Error(), marker) {
+								t.Errorf("missing %s: %v", marker, err)
+							}
+						}
+						if fault == "inspect failed" && !strings.Contains(err.Error(), "No such image") {
+							t.Fatal("inspection diagnostic lost", err)
+						}
+						return
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+					local := image.state.config
+					if store == "containerd" {
+						local = image.state.manifest
+					}
+					if receipt.subject != local || receipt.configID != local {
+						t.Fatal("load trusted stdout or confused config and manifest")
+					}
+					if store == "containerd" {
+						raw, err := os.ReadFile(loaded)
+						if err != nil || FileDigest(raw) != image.state.archive.Digest() {
+							t.Fatalf("containerd did not receive original OCI closure: %v", err)
+						}
+					} else {
+						projected, err := tarball.ImageFromPath(loaded, nil)
+						if err != nil {
+							t.Fatal(err)
+						}
+						got, err := projected.ConfigName()
+						if err != nil || got.String() != image.state.config {
+							t.Fatalf("loaded projection=%s error=%v", got, err)
+						}
+					}
+					used := false
+					if err := image.Use(t.Context(), binary, platform, func(reference string) error {
+						used = true
+						if reference != local {
+							t.Fatal("wrong consumer reference")
+						}
+						return nil
+					}); err != nil || !used {
+						t.Fatalf("consumer: %v", err)
+					}
+					binding, err := image.BindingContext(t.Context())
+					if err != nil || binding.LocalImageDigest != local || binding.ConfigDigest != image.state.config {
+						t.Fatalf("binding=%+v: %v", binding, err)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestProducedImageEvictionKeepsAdmissionDiagnostics(t *testing.T) {
+	for _, store := range []string{"classic", "containerd"} {
+		t.Run(store, func(t *testing.T) {
+			image, binary, loaded := producedDockerFixture(t, "linux/amd64", store, "exact")
+			if _, err := image.Load(t.Context(), binary); err != nil {
 				t.Fatal(err)
 			}
-			receipt, err := image.Load(t.Context(), binary)
-			if fault != "exact" {
-				want := e.CodePreflightFailed
-				if fault == "daemon changed" {
-					want = e.CodeVerifyFailed
-				}
-				if fault == "load failed" {
-					want = e.CodeBuildFailed
-				}
-				if receipt != nil || code(err) != want {
-					t.Fatalf("receipt=%v error=%v, want %s", receipt, err, want)
-				}
-				return
-			}
-			if err != nil {
+			if err := os.Remove(loaded); err != nil {
 				t.Fatal(err)
 			}
-			if receipt.subject != config || receipt.configID != config {
-				t.Fatal("load trusted stdout or manifest instead of config ID")
-			}
-			projected, err := tarball.ImageFromPath(loaded, nil)
-			if err != nil {
+			err := image.Use(t.Context(), binary, "linux/amd64", func(string) error { t.Fatal("evicted runtime launched"); return nil })
+			if code(err) != e.CodeEngineCapability {
 				t.Fatal(err)
 			}
-			got, err := projected.ConfigName()
-			if err != nil || got.String() != config {
-				t.Fatalf("loaded projection=%s error=%v", got, err)
+			for _, marker := range []string{"DriverStatus", "Loaded image ID:", "inspect error=\"exit status 1"} {
+				if !strings.Contains(err.Error(), marker) {
+					t.Fatalf("missing %s: %v", marker, err)
+				}
 			}
 		})
 	}

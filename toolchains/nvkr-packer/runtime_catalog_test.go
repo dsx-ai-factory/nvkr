@@ -58,9 +58,65 @@ func TestGuestSyftDirectoryScanArguments(t *testing.T) {
 		if !strings.Contains(command, "SYFT_CACHE_TTL=0 ") {
 			t.Error("guest scan must disable Syft's filesystem cache")
 		}
+		if !strings.Contains(command, "SYFT_FILE_METADATA_SELECTION=none ") {
+			t.Error("guest scan must omit per-file metadata within the bounded report")
+		}
 	}
 	if scans != 2 {
 		t.Fatalf("expected plain and FDE scan commands, got %d", scans)
+	}
+}
+
+func TestGuestSyftCleanupFailureStopsProvisioning(t *testing.T) {
+	raw, err := os.ReadFile("../../inputs/catalogs/node-images/patches/guest-syft.patch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var blocks []string
+	var commands []string
+	for _, line := range strings.Split(string(raw), "\n") {
+		if !strings.HasPrefix(line, "+") {
+			continue
+		}
+		if strings.Contains(line, "sudo unlink /var/tmp/nvkr-syft") {
+			commands = []string{}
+		}
+		if commands == nil {
+			continue
+		}
+		value := strings.TrimSuffix(strings.TrimSpace(line[1:]), ",")
+		if strings.HasPrefix(value, `"`) {
+			command, err := strconv.Unquote(value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			commands = append(commands, command)
+		}
+		if strings.TrimSpace(line[1:]) == "]" {
+			blocks = append(blocks, strings.Join(commands, "\n"))
+			commands = nil
+		}
+	}
+	if len(blocks) != 2 {
+		t.Fatalf("expected two cleanup provisioners, got %d", len(blocks))
+	}
+	for _, failed := range []string{"/var/tmp/nvkr-syft", "/var/tmp/nvkr-guest.cdx.json"} {
+		for _, block := range blocks {
+			dir := t.TempDir()
+			script := "#!/bin/sh\nif [ \"$1\" = unlink ] && [ \"$2\" = \"$FAILED_PATH\" ]; then exit 42; fi\nexit 0\n"
+			if err := os.WriteFile(filepath.Join(dir, "sudo"), []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			command := exec.CommandContext(ctx, "sh", "-ec", block+"\nprintf 'cleanup continued'\n")
+			command.Env = []string{"PATH=" + dir + ":/usr/bin:/bin", "FAILED_PATH=" + failed}
+			output, err := command.CombinedOutput()
+			cancel()
+			exit, ok := err.(*exec.ExitError)
+			if !ok || exit.ExitCode() != 42 || strings.Contains(string(output), "cleanup continued") {
+				t.Fatalf("failed unlink did not stop sh -e: %v %s", err, output)
+			}
+		}
 	}
 }
 

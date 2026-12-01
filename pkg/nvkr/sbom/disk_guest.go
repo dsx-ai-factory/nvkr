@@ -76,7 +76,13 @@ func ValidateDiskGuestInventory(bom *BOM) error {
 	if err := bom.Validate(); err != nil {
 		return err
 	}
-	if len(bom.Components) == 0 || bom.Metadata.Component.Type != "operating-system" {
+	packages := 0
+	for _, component := range bom.Components {
+		if component.Type != "operating-system" && component.Type != "file" {
+			packages++
+		}
+	}
+	if packages == 0 || bom.Metadata.Component.Type != "operating-system" {
 		return e.New(e.CodeProvenanceMissing, "guest inventory requires a nonempty OS dependency inventory")
 	}
 	props := map[string]string{}

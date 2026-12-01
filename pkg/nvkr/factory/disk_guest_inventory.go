@@ -38,12 +38,27 @@ func guestScannerDigest(build BuildPlan, root string) (string, error) {
 }
 
 func (owner *LocalRunResult) originalGuestInventory(ctx context.Context, plan *Plan, expected LifecycleOutputPlan) ([]byte, string, error) {
+	if ctx == nil || plan == nil {
+		return nil, "", e.New(e.CodeUsage, "guest inventory requires its context and Plan")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, "", e.Wrap(e.CodeTimeout, err, "guest inventory canceled")
+	}
 	identity, err := plan.IdentityDigest()
 	if err != nil {
 		return nil, "", err
 	}
 	if owner == nil || identity != owner.PlanDigest {
 		return nil, "", e.New(e.CodeVerifyFailed, "guest inventory belongs to another Run")
+	}
+	selected := false
+	for _, output := range plan.LifecycleOutputs {
+		if output.Name == expected.Name && reflect.DeepEqual(output, expected) {
+			selected = true
+		}
+	}
+	if !selected {
+		return nil, "", e.New(e.CodeVerifyFailed, "guest inventory changes its named output selection")
 	}
 	release, err := owner.acquireDiskPermit(ctx)
 	if err != nil {
