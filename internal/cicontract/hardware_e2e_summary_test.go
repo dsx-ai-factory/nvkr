@@ -822,6 +822,24 @@ func TestHardwareE2ESummaryWriteRefusesWhatItCannotSupport(t *testing.T) {
 		{name: "evidence for a target that was not dispatched", exit: 13, code: "NVKR-E-UNSUPPORTED", message: "were not dispatched",
 			mutate: hardwareE2EEdit(func(m map[string]any) { m["include"] = m["include"].([]any)[:1] }, "matrix.json")},
 
+		// The record carries the node images the plan names.
+		{name: "a substitution record that names another node image URL than the plan", exit: 22, code: verify, message: "names another node image than the plan's for: os-image-amd64",
+			mutate: hardwareE2EEdit(func(m map[string]any) {
+				for _, replaced := range m["replaced"].([]any) {
+					if entry := replaced.(map[string]any); entry["slot"] == "os-image-amd64" {
+						entry["to"] = "https://cdn.example.test/nvkr/node-images/other.qcow2"
+					}
+				}
+			}, "sub", "substitutions.json")},
+		{name: "a substitution record that names another node image digest than the plan", exit: 22, code: verify, message: "names another node image than the plan's for: os-image-arm64",
+			mutate: hardwareE2EEdit(func(m map[string]any) {
+				for _, replaced := range m["replaced"].([]any) {
+					if entry := replaced.(map[string]any); entry["slot"] == "os-image-arm64" {
+						entry["sha256"] = strings.Repeat("e", 64)
+					}
+				}
+			}, "sub", "substitutions.json")},
+
 		// The plan is the one the record digests.
 		{name: "a plan edited after intake", exit: 22, code: verify, message: "not the one the substitution record digests",
 			mutate: hardwareE2EEdit(func(m map[string]any) { m["qualificationAuthority"] = "qualified" }, "sub", "plan.json")},
@@ -986,14 +1004,15 @@ func TestHardwareE2ESummaryWriteRefusesWhatItCannotSupport(t *testing.T) {
 		{name: "arm64 leg started at the same instant as the amd64 leg", armStart: hardwareE2EAmdStart, exit: 22, code: verify, message: "armStartedAfterAmd must be true"},
 
 		// The node image the record carries, and the check that saw it. These change the record and its
-		// check together, so the two agree and only the summary contract can refuse the image.
-		{name: "node image over plain http", exit: 22, code: verify, message: hardwareE2ENodeImageURLRule,
+		// check together, so the two agree and the plan, which they no longer match, refuses the image. The
+		// summary contract's own rule for the same values is exercised through assert below.
+		{name: "node image over plain http", exit: 22, code: verify, message: "names another node image than the plan's for",
 			mutate: hardwareE2ENodeImageBoth("os-image-amd64", "to", "url", "http://cdn.example.test/node.qcow2")},
-		{name: "node image URL with credentials", exit: 22, code: verify, message: hardwareE2ENodeImageURLRule,
+		{name: "node image URL with credentials", exit: 22, code: verify, message: "names another node image than the plan's for",
 			mutate: hardwareE2ENodeImageBoth("os-image-amd64", "to", "url", "https://user@cdn.example.test/node.qcow2")},
-		{name: "node image URL with a query", exit: 22, code: verify, message: hardwareE2ENodeImageURLRule,
+		{name: "node image URL with a query", exit: 22, code: verify, message: "names another node image than the plan's for",
 			mutate: hardwareE2ENodeImageBoth("os-image-arm64", "to", "url", "https://cdn.example.test/node.qcow2?sig=synthetic")},
-		{name: "node image without a digest", exit: 22, code: verify, message: hardwareE2ENodeImageURLRule,
+		{name: "node image without a digest", exit: 22, code: verify, message: "names another node image than the plan's for",
 			mutate: hardwareE2ENodeImageBoth("os-image-amd64", "sha256", "sha256", nil)},
 
 		// The node image checks: required, one per slot, and naming exactly the bytes the record carries.

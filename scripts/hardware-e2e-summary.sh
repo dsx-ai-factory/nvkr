@@ -200,6 +200,18 @@ cmd_write() {
     fail NVKR-E-UNSUPPORTED 'the plan could not be read for its targets' 13
   [[ -z $foreign ]] || fail NVKR-E-VERIFY-FAILED "the matrix names targets the plan does not: $foreign" 22
 
+  # The substitution record carries the node images the plan names, and the checks below are matched to the
+  # record. A record that names another image than every target of the plan would carry another image's
+  # verification under this plan's digest.
+  local astray
+  astray=$(jq -n -r --slurpfile p "$plan" --slurpfile s "$subs" '
+    [$s[0].replaced[] | select(.slot | startswith("os-image-")) | . as $r
+      | select([$p[0].targets[].inputs.components[$r.slot]
+                | select(. == null or .url != $r.to or (.payloadDigest | ltrimstr("sha256:")) != $r.sha256)] | length > 0)
+      | .slot] | join(", ")') ||
+    fail NVKR-E-UNSUPPORTED 'the substitution record could not be read for its node images' 13
+  [[ -z $astray ]] || fail NVKR-E-VERIFY-FAILED "the substitution record names another node image than the plan's for: $astray" 22
+
   # One check record per node image, naming the exact URL and bytes the substitution record carries.
   local node_images=() check node_array mismatch absent
   for check in "${node_checks[@]}"; do
