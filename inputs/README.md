@@ -100,7 +100,7 @@ remains supported per the migration map. Other authoring and pin-set teaching fi
 change: an NVKR validation plan (`nvkr.dev/validation-plan/v1`) and the node image manifest. Neither is committed yet. The
 plan names the Release it describes and one target per run; the NVKE hardware E2E workflow
 (`.github/workflows/nvkr-nvke-hardware-e2e.yml`) runs one leg for each target, and each target's `testOrigin` must
-be at the dispatch's `subject-commit` (and `subject-version`, when it names a tag). Until `nvkr validate --plan` generates the plan from
+be at the harness commit (the dispatch's `subject-commit` unless it names another) and, when it names a tag, at the dispatch's `subject-version`. Until `nvkr validate --plan` generates the plan from
 an authenticated Release, a person writes it, so its content is as trusted as its reviewer: the intake validates its
 shape, pins and versions, and nothing authenticates the Release it names. The plan is a description, not an authored
 Definition, and the run summary records its raw SHA-256.

@@ -72,18 +72,18 @@ const (
 )
 
 var (
-	slotArch         = map[string]string{"os-image-amd64": "amd64", "os-image-arm64": "arm64"}
-	publishSlots     = []string{"os-image-amd64", "os-image-arm64"}
+	slotArch     = map[string]string{"os-image-amd64": "amd64", "os-image-arm64": "arm64"}
+	publishSlots = []string{"os-image-amd64", "os-image-arm64"}
 	// registryNamespace is where NVKR's publications live. The pull checks no signature, so a reference outside it is
 	// refused rather than recorded as an NVKR release.
 	registryNamespace = "ghcr.io/dsx-ai-factory/"
 	referencePattern  = regexp.MustCompile(`^oci://([a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?(/[a-z0-9._-]+)+@sha256:[0-9a-f]{64})$`)
-	outputPattern    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
-	versionPattern   = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$`)
-	s3URIPattern     = regexp.MustCompile(`^s3://([a-z0-9][a-z0-9.-]{1,61}[a-z0-9])((?:/[A-Za-z0-9][A-Za-z0-9._-]*)*)$`)
-	prefixPattern    = regexp.MustCompile(`^nvkr(/[A-Za-z0-9][A-Za-z0-9._-]*)*$`)
-	domainPattern    = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?$`)
-	regionPattern    = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]+$`)
+	outputPattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+	versionPattern    = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$`)
+	s3URIPattern      = regexp.MustCompile(`^s3://([a-z0-9][a-z0-9.-]{1,61}[a-z0-9])((?:/[A-Za-z0-9][A-Za-z0-9._-]*)*)$`)
+	prefixPattern     = regexp.MustCompile(`^nvkr(/[A-Za-z0-9][A-Za-z0-9._-]*)*$`)
+	domainPattern     = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?$`)
+	regionPattern     = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]+$`)
 )
 
 func preflight(format string, args ...any) error {
