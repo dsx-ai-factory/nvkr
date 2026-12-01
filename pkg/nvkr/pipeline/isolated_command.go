@@ -40,7 +40,8 @@ type IsolatedMount struct {
 // read-only at /src and Cache writable at /cache; Inputs are read-only beneath
 // /inputs. Offline removes all network access. Callers choose the command,
 // environment, inputs and network for each phase; they cannot add other mounts,
-// devices or privileges.
+// devices or privileges. The caller establishes the image pin: Image is passed
+// to the runtime unchanged and must already be a digest-qualified reference.
 type IsolatedCommand struct {
 	Image, Platform string
 	Source, Cache   string
@@ -120,6 +121,11 @@ func (c IsolatedCommand) valid() bool {
 	return true
 }
 
+// dockerProxyVariables are the variables the Docker client fills from its
+// configured proxies when a container does not set them.
+var dockerProxyVariables = []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy",
+	"FTP_PROXY", "ftp_proxy", "NO_PROXY", "no_proxy", "ALL_PROXY", "all_proxy"}
+
 func (c IsolatedCommand) arguments(name string) []string {
 	args := []string{"run", "--name", name, "--rm", "--init", "--platform", c.Platform,
 		"--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
@@ -132,8 +138,18 @@ func (c IsolatedCommand) arguments(name string) []string {
 	for _, input := range c.Inputs {
 		args = append(args, "--mount", diagnosticMount(input.Source, input.Target, true))
 	}
+	set := map[string]bool{}
 	for _, binding := range c.Environment {
+		set[strings.SplitN(binding, "=", 2)[0]] = true
 		args = append(args, "--env", binding)
+	}
+	// Bind every proxy variable the command did not set to empty, so the
+	// Docker client cannot inject its configured proxies, which may carry
+	// credentials, into either phase.
+	for _, name := range dockerProxyVariables {
+		if !set[name] {
+			args = append(args, "--env", name+"=")
+		}
 	}
 	// The command's executable replaces the image's entrypoint and default
 	// command, so an image entrypoint cannot run in place of the command.

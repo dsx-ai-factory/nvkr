@@ -98,6 +98,13 @@ func TestIsolatedCommandArguments(t *testing.T) {
 					t.Fatalf("missing exact --env %s pair", value)
 				}
 			}
+			// Docker's configured proxies never reach the container.
+			for _, name := range dockerProxyVariables {
+				index := slices.Index(args, name+"=")
+				if index <= 0 || args[index-1] != "--env" {
+					t.Fatalf("proxy variable %s not bound empty", name)
+				}
+			}
 			mounts := mountsOf(t, args)
 			want := map[string][]string{
 				"dst=/src":   {"type=bind", "src=" + command.Source, "dst=/src", "readonly"},
@@ -116,6 +123,16 @@ func TestIsolatedCommandArguments(t *testing.T) {
 				t.Fatal("entrypoint, image and argument vector must end the invocation unchanged", args)
 			}
 		})
+	}
+}
+
+// A proxy the command sets explicitly is kept; the rest stay empty.
+func TestIsolatedCommandKeepsExplicitProxy(t *testing.T) {
+	command := isolatedFixture(t)
+	command.Environment = append(command.Environment, "HTTPS_PROXY=http://proxy.example.test:3128")
+	args := command.arguments("nvkr-fixture")
+	if slices.Contains(args, "HTTPS_PROXY=") || !slices.Contains(args, "HTTPS_PROXY=http://proxy.example.test:3128") || !slices.Contains(args, "https_proxy=") {
+		t.Fatal("explicit proxy binding not kept alone", args)
 	}
 }
 
@@ -232,7 +249,7 @@ func TestIsolatedCommandReportsUnremovedContainer(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			command := isolatedFixture(t)
 			if tc.code == e.CodeTimeout {
-				command.Timeout = time.Millisecond
+				command.Timeout = isolatedTestTimeout
 			}
 			// The cleanup client itself exits 1, as `docker rm` does when it fails.
 			cleanupExit := exec.Command("sh", "-c", "exit 1").Run()
@@ -295,7 +312,7 @@ func TestRemoveIsolatedContainerConfirmsAbsence(t *testing.T) {
 
 func TestIsolatedCommandTimeoutStopsAndReaps(t *testing.T) {
 	command := isolatedFixture(t)
-	command.Timeout = time.Millisecond
+	command.Timeout = isolatedTestTimeout
 	cleaned := false
 	err := runIsolatedFixture(t, command, func(opts RunOptions, _ ...string) error {
 		<-opts.ctx().Done()
@@ -324,8 +341,8 @@ func TestIsolatedCommandKeepsFirstStopCause(t *testing.T) {
 		late     bool // cancel the caller during cleanup
 		timedOut bool
 	}{
-		{"own-timeout", time.Millisecond, context.WithCancel, false, true},
-		{"own-timeout-then-caller-cancel", time.Millisecond, context.WithCancel, true, true},
+		{"own-timeout", isolatedTestTimeout, context.WithCancel, false, true},
+		{"own-timeout-then-caller-cancel", isolatedTestTimeout, context.WithCancel, true, true},
 		{"caller-cancel", time.Hour, func(ctx context.Context) (context.Context, context.CancelFunc) {
 			ctx, cancel := context.WithCancel(ctx)
 			cancel()
@@ -354,6 +371,10 @@ func TestIsolatedCommandKeepsFirstStopCause(t *testing.T) {
 		})
 	}
 }
+
+// isolatedTestTimeout is long enough for the fake runtime to start before the
+// command's own timeout fires, and short enough to keep the tests fast.
+const isolatedTestTimeout = 100 * time.Millisecond
 
 // runIsolatedFixture runs the fixture under a fixed owned name.
 func runIsolatedFixture(t *testing.T, command IsolatedCommand, run func(RunOptions, ...string) error, cleanup reaperCleanupCommand) error {

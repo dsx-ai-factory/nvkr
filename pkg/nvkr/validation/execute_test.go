@@ -332,6 +332,15 @@ func TestExecuteOutcomes(t *testing.T) {
 		{"acquisition-timeout", func(_ *testing.T, f *fakeExecutor, _ *fakeRun, _ context.CancelFunc) {
 			f.results = []error{timedOut}
 		}, StatusExecutionError, "", -1, e.CodeTimeout, 1},
+		{"acquisition-timeout-then-canceled", func(_ *testing.T, f *fakeExecutor, _ *fakeRun, cancel context.CancelFunc) {
+			// Acquisition's own timeout fired first; cancellation during its cleanup does not relabel it.
+			f.results = []error{timedOut}
+			f.during = func(pipeline.IsolatedCommand) { cancel() }
+		}, StatusExecutionError, "", -1, e.CodeTimeout, 1},
+		{"acquisition-canceled", func(_ *testing.T, f *fakeExecutor, _ *fakeRun, cancel context.CancelFunc) {
+			f.results = []error{e.Wrap(e.CodeTimeout, context.Canceled, "container execution canceled")}
+			f.during = func(pipeline.IsolatedCommand) { cancel() }
+		}, StatusExecutionError, TerminationCanceled, -1, e.CodeTimeout, 1},
 		{"source-refused", func(_ *testing.T, f *fakeExecutor, _ *fakeRun, _ context.CancelFunc) {
 			f.importErr = e.New(e.CodeFetchFailed, "tree-hash mismatch")
 		}, StatusExecutionError, "", -1, e.CodeFetchFailed, 0},

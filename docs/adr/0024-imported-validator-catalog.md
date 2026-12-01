@@ -49,8 +49,8 @@ executor, `container-command/v1`, admits each registration's:
 
 Isolation is executor-owned: the schema has no fields for mounts, devices, privileges, credential values or
 host paths, so a registration cannot weaken it. The baseline is the existing CLI diagnostic container
-(non-root, read-only root and source, all capabilities dropped, no new privileges, offline test phase with the
-artifact mounted read-only). Only a new executor version changes it. Arguments of `command` and
+(non-root, read-only root and source, all capabilities dropped, no new privileges, no proxy configuration
+inherited from the container client, offline test phase with the artifact mounted read-only). Only a new executor version changes it. Arguments of `command` and
 `acquisition.command`, like environment values, may contain `${inputs.<declared role>.path|version}`; each
 reference is replaced with the bound input's text before the container starts, without shell evaluation, and any
 other `${` text fails loading. Credential and network fields are added to `v1` as optional fields once the

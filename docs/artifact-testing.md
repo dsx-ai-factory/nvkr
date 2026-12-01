@@ -98,7 +98,10 @@ a read-only root filesystem, all capabilities dropped, no new privileges and the
 `environment`. The executor mounts the test origin read-only at `/src`, a
 private writable `/cache` shared by both commands, and a private `/tmp`; it adds no environment
 variables of its own. A registration therefore points tool state, such as Go's caches and `HOME`,
-at `/cache` or `/tmp`, as the shipped suites do.
+at `/cache` or `/tmp`, as the shipped suites do. Proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`,
+`NO_PROXY`, `FTP_PROXY`, `ALL_PROXY` and their lowercase forms) that a registration does not set
+are bound empty, so proxies configured for the Docker client, which may carry credentials, never
+reach either command. Acquisition through a proxy needs a later environment that delivers it explicitly.
 
 No registration declares a result interpreter yet, so under ADR-24's interim rule the verdict
 comes from the process outcome only. Exit status 0 is passed and any other exit status is failed. A command the container runtime could not launch (runtime status 125–127), a timeout,

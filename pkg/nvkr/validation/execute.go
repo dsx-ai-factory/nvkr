@@ -102,6 +102,9 @@ type ExecuteOptions struct {
 	// after the suite. The root is created if missing.
 	WorkspaceRoot string
 	// Stdout and Stderr receive the suite's raw output unchanged; nil discards it.
+	// Writes must not block indefinitely: output is copied synchronously, so a
+	// writer that stops accepting it holds the suite, past its timeout, until
+	// the write returns. An *os.File or a buffer meets this.
 	Stdout, Stderr io.Writer
 }
 
@@ -361,10 +364,12 @@ func processVerdict(err error, result *SuiteExecution) error {
 	return codedAs(err, e.CodeBuildFailed, "suite command failed")
 }
 
-// setupFailure records a failure before the suite command ran.
+// setupFailure records a failure before the suite command ran. A setup command
+// stopped by its own timeout is not a cancellation, even when the caller
+// cancels during its cleanup.
 func setupFailure(ctx context.Context, result *SuiteExecution, err error) error {
 	result.Status, result.Reason = StatusExecutionError, "setup failed: "+err.Error()
-	if ctx.Err() != nil {
+	if ctx.Err() != nil && !errors.Is(err, pipeline.ErrCommandTimedOut) {
 		result.Termination = TerminationCanceled
 	}
 	return err

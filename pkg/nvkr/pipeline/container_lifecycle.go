@@ -206,8 +206,9 @@ func registerContainer(opts RunOptions, name string) error {
 	if opts.reap != nil && opts.reap.add(name) {
 		return nil
 	}
-	if err := opts.ctx().Err(); err != nil {
-		return e.Wrap(e.CodeTimeout, err, "container cleanup began before %q could start", name)
+	if opts.ctx().Err() != nil {
+		// The cause keeps an isolated command's own timeout distinct from cancellation.
+		return e.Wrap(e.CodeTimeout, context.Cause(opts.ctx()), "container cleanup began before %q could start", name)
 	}
 	return e.New(e.CodeInternal, "container cleanup registry closed before %q could start", name)
 }
