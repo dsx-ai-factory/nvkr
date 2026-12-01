@@ -9,6 +9,10 @@
   "includePaths": [
     "go.mod",
     "go.sum",
+    "demos/nvke/go.mod",
+    "demos/nvke/go.sum",
+    "inputs/catalogs/nvke/machineimage/go.mod",
+    "inputs/catalogs/nvke/machineimage/go.sum",
     ".github/workflows/**",
     ".github/scripts/package*.json",
     "toolchains/actionlint/go.*",
@@ -23,7 +27,6 @@
     ".github/workflows/nvkr-qualify*.yml",
     ".github/workflows/nvkr-smoke*.yml",
     ".github/workflows/catalog-refresh.yaml",
-    "inputs/catalogs/**",
     "**/pins.lock.yaml",
     "**/testdata/**"
   ],
