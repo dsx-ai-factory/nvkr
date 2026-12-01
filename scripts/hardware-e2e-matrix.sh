@@ -52,10 +52,12 @@ unknown=$(jq -r '[.include[] | select(.arch != "amd64" and .arch != "arm64") | "
 duplicate=$(jq -r '[.include | group_by([.combination, .stream])[] | select(length > 1) | .[0].stream] | join(", ")' <<<"$matrix")
 [[ -z $duplicate ]] || fail NVKR-E-UNSUPPORTED "the matrix names a stream more than once: $duplicate" 13
 
-# Each stream is one target: the pair the harness names a stream by is the pair the plan's target carries.
+# Each stream is one target: the pair the harness names a stream by is the pair the plan's target carries,
+# and the architecture the stream runs on is the one the target declares, so a leg cannot stage one
+# architecture's binaries for another's target.
 # The harness view was derived from the targets, so the two sets agree unless something edited one of them.
 matrix=$(jq -c --slurpfile p "$plan" '
-  .include |= map(. as $e | ([$p[0].targets[] | select(.source.combination == $e.combination and .inputs.testEnv == $e.stream) | .id]) as $ids
+  .include |= map(. as $e | ([$p[0].targets[] | select(.source.combination == $e.combination and .inputs.testEnv == $e.stream and .inputs.capabilities.arch == $e.arch) | .id]) as $ids
     | if ($ids | length) == 1 then . + {target: $ids[0]} else . + {target: null} end)' <<<"$matrix") ||
   fail NVKR-E-UNSUPPORTED 'the validation plan has no targets list to match the matrix against' 13
 unmatched=$(jq -r '[.include[] | select(.target == null) | "\(.combination)/\(.stream)"] | join(", ")' <<<"$matrix")

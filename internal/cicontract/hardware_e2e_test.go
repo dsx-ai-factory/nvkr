@@ -231,16 +231,18 @@ func hardwareE2EMatrixFile(t *testing.T, dir string, streams ...map[string]any) 
 	for _, stream := range streams {
 		combination, _ := stream["combination"].(string)
 		name, _ := stream["stream"].(string)
+		arch, _ := stream["arch"].(string)
 		if combination != "" && name != "" {
-			targets = append(targets, hardwareE2EMatrixTarget("e2e/"+name, combination, name))
+			targets = append(targets, hardwareE2EMatrixTarget("e2e/"+name, combination, name, arch))
 		}
 	}
 	hardwareE2EWriteJSON(t, dir, "plan.json", map[string]any{"targets": targets})
 	return hardwareE2EWriteJSON(t, dir, "matrix.json", map[string]any{"include": streams})
 }
 
-func hardwareE2EMatrixTarget(id, combination, stream string) map[string]any {
-	return map[string]any{"id": id, "source": map[string]any{"combination": combination}, "inputs": map[string]any{"testEnv": stream}}
+func hardwareE2EMatrixTarget(id, combination, stream, arch string) map[string]any {
+	return map[string]any{"id": id, "source": map[string]any{"combination": combination},
+		"inputs": map[string]any{"testEnv": stream, "capabilities": map[string]any{"arch": arch}}}
 }
 
 // hardwareE2EPlanBeside is the validation plan hardwareE2EMatrixFile wrote beside a matrix file.
@@ -420,19 +422,23 @@ func TestHardwareE2EMatrixRefusesStreamsAndTargetsThatDoNotMatch(t *testing.T) {
 	}{
 		{name: "a stream no target names",
 			streams:  []map[string]any{hardwareE2EStream("c", "a", "amd64", provider), hardwareE2EStream("c", "b", "arm64", provider)},
-			targets:  []any{hardwareE2EMatrixTarget("e2e/a", "c", "a")},
+			targets:  []any{hardwareE2EMatrixTarget("e2e/a", "c", "a", "amd64")},
 			wantText: "match no single target of the validation plan: c/b"},
 		{name: "a stream two targets name",
 			streams:  []map[string]any{hardwareE2EStream("c", "a", "amd64", provider)},
-			targets:  []any{hardwareE2EMatrixTarget("e2e/a", "c", "a"), hardwareE2EMatrixTarget("e2e/again", "c", "a")},
+			targets:  []any{hardwareE2EMatrixTarget("e2e/a", "c", "a", "amd64"), hardwareE2EMatrixTarget("e2e/again", "c", "a", "amd64")},
 			wantText: "match no single target of the validation plan: c/a"},
 		{name: "a target the matrix does not run",
 			streams:  []map[string]any{hardwareE2EStream("c", "a", "amd64", provider)},
-			targets:  []any{hardwareE2EMatrixTarget("e2e/a", "c", "a"), hardwareE2EMatrixTarget("e2e/left-out", "c", "other")},
+			targets:  []any{hardwareE2EMatrixTarget("e2e/a", "c", "a", "amd64"), hardwareE2EMatrixTarget("e2e/left-out", "c", "other", "amd64")},
 			wantText: "targets the matrix does not run: e2e/left-out"},
+		{name: "a stream whose architecture is not the target's",
+			streams:  []map[string]any{hardwareE2EStream("c", "a", "amd64", provider)},
+			targets:  []any{hardwareE2EMatrixTarget("e2e/a", "c", "a", "arm64")},
+			wantText: "match no single target of the validation plan: c/a"},
 		{name: "a stream in another combination",
 			streams:  []map[string]any{hardwareE2EStream("c", "a", "amd64", provider)},
-			targets:  []any{hardwareE2EMatrixTarget("e2e/a", "other", "a")},
+			targets:  []any{hardwareE2EMatrixTarget("e2e/a", "other", "a", "amd64")},
 			wantText: "match no single target of the validation plan: c/a"},
 	}
 	for _, test := range tests {

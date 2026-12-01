@@ -231,6 +231,8 @@ jq -e --argjson slots "$image_slots" '
   fail NVKR-E-UNSUPPORTED 'the targets name different node images (reference, url, payload digest or version) for one slot, and one manifest entry serves them all' 13
 
 # 6. The node image manifest: exact slots, HTTPS images, a source and a verification for each.
+jq -e -s 'length == 1 and (.[0] | type == "object")' "$outputs" >/dev/null 2>&1 ||
+  fail NVKR-E-USAGE 'the node image manifest is not exactly one JSON object' 2
 jq -e '.schema == "nvkr.dev/hardware-e2e-outputs/v1" and (.producerRunId | type == "string" and test("^[1-9][0-9]{0,19}$"))
   and (.outputs | type == "object")' "$outputs" >/dev/null ||
   fail NVKR-E-USAGE 'the node image manifest needs schema nvkr.dev/hardware-e2e-outputs/v1, a producerRunId and outputs' 2

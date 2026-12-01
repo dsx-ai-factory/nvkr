@@ -882,6 +882,28 @@ func TestHardwareE2EPlanIntakeRequiresAWellFormedSubject(t *testing.T) {
 	}
 }
 
+// A manifest read as a stream would answer for its last document, so a second one is refused.
+func TestHardwareE2EPlanIntakeRefusesAManifestWithASecondDocument(t *testing.T) {
+	scratch := t.TempDir()
+	planFile := hardwareE2EWriteJSON(t, scratch, "plan.json", hardwareE2EValidationPlan())
+	outputs := hardwareE2EWriteJSON(t, scratch, "outputs.json", hardwareE2EOutputs())
+	file, err := os.OpenFile(outputs, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.WriteString("{}\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(scratch, "out")
+	hardwareE2EExpectFailure(t, hardwareE2EIntake(t, planFile, outputs, out), 2, "NVKR-E-USAGE", "the node image manifest is not exactly one JSON object")
+	if _, err := os.Lstat(out); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a refusal must leave no partial output: %v", err)
+	}
+}
+
 func TestHardwareE2EPlanIntakeRefusesAnExistingOutputAndSymlinkedInputs(t *testing.T) {
 	scratch := t.TempDir()
 	planFile := hardwareE2EWriteJSON(t, scratch, "plan.json", hardwareE2EValidationPlan())
