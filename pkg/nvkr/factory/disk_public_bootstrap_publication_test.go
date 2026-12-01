@@ -86,12 +86,11 @@ func TestPublicBootstrapPublicationRejectsInspectionModeDrift(t *testing.T) {
 		for _, mode := range []string{"strict", "installed-packages-v1"} {
 			t.Run(platform+"/"+mode, func(t *testing.T) {
 				plan := publicBootstrapPublicationPlan(t, platform, "luks2", sbom.DiskBuildProvenance, map[string]string{"luks_passphrase": "changeit"})
-				// Start with an admitted Plan, then substitute inspection policy.
-				// Rendering rejects the changed descriptor; the inspector independently
-				// rejects encrypted inspection before opening any wrapper bytes.
+				// Start with an admitted Plan, then substitute a retired evidence mode.
+				// Both rendering and publication admission reject it before wrapper I/O.
 				plan.Environment.DiskEvidence = mode
 				bundle, err := RenderGitHub(t.Context(), plan)
-				assertFactoryErrorCode(t, err, e.CodeUnverifiedRef)
+				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
 				if bundle != nil {
 					t.Fatal("changed policy returned rendered output")
 				}

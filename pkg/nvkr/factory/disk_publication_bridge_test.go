@@ -79,7 +79,7 @@ func TestCompileProductionDiskPreservesRawRootAndAllEvidence(t *testing.T) {
 				t.Fatalf("wrapper = %+v", wrapper)
 			}
 			evidence := nodes[expected.Name+"/sbom"]
-			if evidence.Kind != NodeSBOM || evidence.Platform != platform || evidence.Container != plan.Environment.UtilityContainer {
+			if evidence.Kind != NodeSBOM || evidence.Platform != plan.Environment.UtilityPlatform || evidence.Container != plan.Environment.UtilityContainer {
 				t.Fatalf("evidence operation = %+v", evidence)
 			}
 			for _, component := range expected.Components {

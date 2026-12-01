@@ -182,7 +182,7 @@ func TestMaintainedNVKENativeCaptureGraph(t *testing.T) {
 					t.Fatal("capture carrier did not reach compiled graph")
 				}
 				if len(node.Patches) != 2 || node.Patches[0].SHA256 != "sha256:63343836aa3e1057769c19c1aaa1e63ef3b520174cdcf4b5a6bb5ce614c9c227" ||
-					node.Patches[1].SHA256 != "sha256:0b1fb3ed428af738355568d7f53ac3f0b699537db3bfafab5b09b88e0e90c1de" ||
+					node.Patches[1].SHA256 != "sha256:204b4d34fff4cc090a4050a0fc9f178a55d1755806ce98dba07192e4d6936e74" ||
 					node.Packer.GuestSBOMFile != want.variant+"/guest.cdx.json" || node.Packer.GuestScannerBinding != "guest-syft" {
 					t.Fatal("capture producer lost its version and guest-inventory patches or report binding")
 				}

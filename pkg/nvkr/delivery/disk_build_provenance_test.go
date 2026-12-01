@@ -102,9 +102,8 @@ func TestQualifiedPublicationRejectsDiskBuildProvenance(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, test := range []struct{ name, mode string }{
-		{"strict", ""},
 		{"producer provenance", sbom.DiskBuildProvenance},
-		{"installed packages", "installed-packages-v1"},
+		{"guest inventory", sbom.DiskGuestInventory},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			inspection, err := Inspect(t.Context(), path)

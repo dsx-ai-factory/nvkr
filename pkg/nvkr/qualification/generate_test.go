@@ -566,6 +566,7 @@ func generationOperatorToolsFixture(t *testing.T, publicationMode string) (*fact
 	inputs := maintained.Definition.Clone()
 	// This synthetic fixture compiles one captured stack, including its shared tools.
 	inputs.Catalogs = nil
+	inputs.InternalTools = nil // The acquired operator tools have no disk runtime consumers.
 	for _, output := range inputs.Outputs {
 		if output.Name == "operator-tools" {
 			output.Catalog = nil

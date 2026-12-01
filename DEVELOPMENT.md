@@ -489,8 +489,8 @@ is rejected by dependency SBOM attachment and serialized BOM validation. Factory
 dependency API; no maintained factory output invokes this separate diagnostic. This is not delivered-package
 inspection, payload dependency coverage, installation, signing or publication.
 See [the dependency SBOM reference](docs/dependency-sboms.md) and the
-[dated local fixture observation](docs/adr/reconciliation/external-run-references.md#external-run-references). Native amd64 execution
-has not been recorded. Rerun the opt-in regression when changing the selected factory catalog Syft pin;
+[dated local fixture observation](docs/adr/reconciliation/external-run-references.md#external-run-references)
+for architecture-specific execution evidence. Rerun the opt-in regression when changing the selected factory catalog Syft pin;
 record which native executable was exercised.
 
 ## Repository layout

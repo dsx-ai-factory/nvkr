@@ -251,7 +251,30 @@ func TestMaintainedPrivateToolchainPreparation(t *testing.T) {
 // workflow contract. Negative mutations use the focused fixture below.
 func assertGitHubPrivateImageCredentialBoundary(t *testing.T, plan *Plan, bundle *GeneratedBundle, wantDisks int) {
 	t.Helper()
+	if plan.Environment.ToolchainAccess == nil || len(plan.Environment.ToolchainAccess.PrivateRoots) == 0 {
+		assertNoPrivateToolchainPreparation(t, bundle)
+		assertGitHubProducedDiskJobs(t, decodeGitHubWorkflow(t, expandedGitHubWorkflow(t, bundle)).Jobs, wantDisks)
+		return
+	}
 	assertGitHubPrivateImageJobs(t, decodeGitHubWorkflow(t, expandedGitHubWorkflow(t, bundle)).Jobs, wantDisks)
+}
+
+func assertGitHubProducedDiskJobs(t *testing.T, jobs map[string]githubJob, wantDisks int) {
+	t.Helper()
+	disks := 0
+	for _, job := range jobs {
+		for _, step := range job.Steps {
+			if step.Env[githubImageToken] != "" || step.Env[githubImageUser] != "" || strings.Contains(step.Run, "factory github prepare-images ") {
+				t.Fatal("in-Run disk runtime retained private toolchain preparation")
+			}
+			if strings.Contains(step.Run, "factory github run-disk ") {
+				disks++
+			}
+		}
+	}
+	if disks != wantDisks {
+		t.Fatalf("native disk executions = %d, want %d", disks, wantDisks)
+	}
 }
 
 // assertGitHubPrivateImageJobs checks each expanded job keeps the read-only

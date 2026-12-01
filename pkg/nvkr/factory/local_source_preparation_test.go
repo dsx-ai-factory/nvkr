@@ -183,6 +183,12 @@ func TestPrepareLocalNVKESourceFreezesCapturedAMD64Graph(t *testing.T) {
 		Pin                 string
 	}
 	for _, scope := range compiledScopes {
+		if len(scope.Overlay.Components) > 0 {
+			scopes = append(scopes, struct {
+				Outputs, Components []string
+				Pin                 string
+			}{Outputs: scope.Outputs, Components: sortedKeys(scope.Overlay.Components)})
+		}
 		for _, substitution := range scope.Overlay.ToolchainSubstitutions {
 			scopes = append(scopes, struct {
 				Outputs, Components []string

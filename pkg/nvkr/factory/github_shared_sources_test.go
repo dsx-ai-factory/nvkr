@@ -147,12 +147,18 @@ func TestGitHubSharedSourcesKeepConsumerAdmission(t *testing.T) {
 		if node.Kind != NodeFetch || !irProjectedNode(node) {
 			continue
 		}
-		fetches++
 		_, instruction, err := plan.producerInstruction(node)
 		if err != nil {
 			t.Fatal(err)
 		}
 		key := pin{instruction.Repo, instruction.Commit, instruction.TreeHash}
+		if instruction.ToolchainProducer != nil {
+			if _, shared := seeds[node.ID]; shared {
+				t.Fatal("in-Run runtime source escaped its original job owner")
+			}
+			continue
+		}
+		fetches++
 		vendor, err := ir.VendorSpecIdentity(instruction.VendorCmd, instruction.VendorImage)
 		if err != nil {
 			t.Fatal(err)
