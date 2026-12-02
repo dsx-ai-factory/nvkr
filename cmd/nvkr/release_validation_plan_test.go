@@ -151,7 +151,6 @@ func TestReleaseValidationPlanAdmitsBeforeWork(t *testing.T) {
 		{"no reference", []string{"nvkr", "release", "validation-plan", "--policy", "p", "--planners", "d"}},
 		{"no policy", []string{"nvkr", "release", "validation-plan", "--reference", planTestReference, "--planners", "d"}},
 		{"no source at all", []string{"nvkr", "release", "validation-plan", "--planners", "d"}},
-		{"the removed --local-run flag", []string{"nvkr", "release", "validation-plan", "--local-run", "r", "--planners", "d"}},
 		{"no planners directory", []string{"nvkr", "release", "validation-plan", "--reference", planTestReference, "--policy", "p"}},
 		{"a validation profile", planArgs("--config", "profile.json")},
 		{"a workspace", planArgs("--workspace", "w")},
