@@ -237,6 +237,41 @@ func TestLoadSnapshotFileOlderFormat(t *testing.T) {
 	}
 }
 
+func TestLoadSnapshotFileDigestDerivedFromImageID(t *testing.T) {
+	row := func(imageID, extra string) string {
+		return imagesSubtype("complete", `          - context:
+              namespace: n
+              pod: p
+              container-type: regular
+              container: c
+            data:
+              requested-image: x
+              runtime-image-id: `+imageID+"\n"+extra+`              status: observed
+`)
+	}
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{"pullable without runtime digest", row("docker-pullable://registry.example/team/app@"+digestA, ""), digestA},
+		{"bare digest without runtime digest", row(digestB, ""), digestB},
+		{"no digest and no runtime digest", row("sha256-unparseable-vendor-id", ""), ""},
+		{"matching runtime digest", row("docker-pullable://registry.example/team/app@"+digestA, "              runtime-digest: "+digestA+"\n"), digestA},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			snap, err := LoadSnapshotFile(context.Background(), write(t, "snap.yaml", tc.body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(snap.Containers) != 1 || snap.Containers[0].Digest != tc.want {
+				t.Fatalf("containers = %+v, want digest %q", snap.Containers, tc.want)
+			}
+		})
+	}
+}
+
 func TestLoadSnapshotFileRejectsContent(t *testing.T) {
 	badRow := func(data string) string {
 		return imagesSubtype("complete", `          - context:

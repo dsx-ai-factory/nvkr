@@ -107,9 +107,9 @@ type Node struct {
 }
 
 // ContainerImage is one container's requested and observed image identity.
-// RuntimeImageID is the raw kubelet-reported value; Digest is its parsed OCI
-// digest and is empty when the ID carries none. Neither is ever derived from
-// the requested reference or a tag.
+// RuntimeImageID is the raw kubelet-reported value; Digest is always derived
+// from it (never from a separate runtime-digest field, the requested reference
+// or a tag) and is empty when the ID carries none.
 type ContainerImage struct {
 	Namespace      string
 	Pod            string
@@ -469,8 +469,8 @@ func projectRow(item measurement.ItemEntry) (ContainerImage, error) {
 			return row, nvkrerrors.New(nvkrerrors.CodeUnsupported,
 				"runtime digest %s differs from the digest %s derived from runtime image ID", d.String(), derived)
 		}
-		row.Digest = d.String()
 	}
+	row.Digest = derived
 	return row, nil
 }
 
