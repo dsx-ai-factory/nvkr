@@ -115,6 +115,9 @@ func TestDownloadVerifyRetries(t *testing.T) {
 			if got := tries.Load(); got != tt.wantTries {
 				t.Fatalf("GET attempts = %d, want %d", got, tt.wantTries)
 			}
+			if tt.wantCode == nvkrerr.CodeFetchFailed && tt.wantTries == 4 && !strings.Contains(err.Error(), "after 4 attempts") {
+				t.Fatalf("exhaustion error omits attempt count: %v", err)
+			}
 			if err != nil {
 				entries, readErr := os.ReadDir(root)
 				if readErr != nil || len(entries) != 0 {
@@ -139,13 +142,13 @@ func TestDownloadVerifyRetryWaitCancellation(t *testing.T) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	defer srv.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	root := t.TempDir()
 	started := time.Now()
-	_, _, err := downloadVerify(ctx, srv.URL, root, "artifact", sha256Of(nil))
-	if elapsed := time.Since(started); elapsed >= 3*time.Second {
-		t.Fatalf("cancellation did not interrupt the 5-second retry wait: %s", elapsed)
+	_, _, err := downloadVerifyWithRetryDelays(ctx, srv.URL, root, "artifact", sha256Of(nil), [3]time.Duration{time.Hour, time.Hour, time.Hour})
+	if elapsed := time.Since(started); elapsed >= time.Second {
+		t.Fatalf("cancellation did not interrupt the retry wait: %s", elapsed)
 	}
 	if code(err) != nvkrerr.CodeTimeout {
 		t.Fatalf("retry cancellation error = %v, want timeout", err)

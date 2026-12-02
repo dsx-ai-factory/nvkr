@@ -243,10 +243,12 @@ func downloadReleaseExecutableWithClient(ctx context.Context, node ir.Node, root
 // path is held descriptor-relative with O_NOFOLLOW; renameat replaces a pre-existing
 // destination symlink itself instead of following it to a host target. Every error
 // unlinks only the private temporary file and leaves any prior destination untouched.
+// HTTP 429 and 500–699 responses get up to four attempts with cancellable 5/20/60-second waits.
 func downloadVerify(ctx context.Context, url, root, relative, want string) (string, int64, error) {
 	return downloadVerifyWithRetryDelays(ctx, url, root, relative, want, [3]time.Duration{5 * time.Second, 20 * time.Second, 60 * time.Second})
 }
 
+// downloadVerifyWithRetryDelays keeps the four-attempt policy with injectable waits for tests.
 func downloadVerifyWithRetryDelays(ctx context.Context, url, root, relative, want string, delays [3]time.Duration) (string, int64, error) {
 	if ctx == nil {
 		return "", 0, e.New(e.CodeUsage, "downloading a pinned artifact requires a non-nil context")
@@ -275,7 +277,7 @@ func downloadVerifyWithRetryDelays(ctx context.Context, url, root, relative, wan
 		_ = resp.Body.Close()
 		retryable := resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode >= 500 && resp.StatusCode < 700)
 		if !retryable || attempt == len(delays) {
-			return "", 0, e.New(e.CodeFetchFailed, "GET %s: HTTP %s", url, resp.Status)
+			return "", 0, e.New(e.CodeFetchFailed, "GET %s: HTTP %s after %d attempts", url, resp.Status, attempt+1)
 		}
 		timer := time.NewTimer(delays[attempt])
 		select {
