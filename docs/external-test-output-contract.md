@@ -229,7 +229,12 @@ does not retain.
 
 A planners directory holds `config.yaml` and each planner's own files. Each entry pairs a built-in planner
 with the executor that runs its targets and the planner's own configuration. Planners are a closed set
-compiled into `nvkr`, and executors are workflow jobs that this repository does not run..
+compiled into `nvkr`, and executors are workflow jobs that this repository does not run.
+
+Every file of the planners directory is copied into a private temporary directory before the release is fetched,
+and the planners read that copy. A file that changes while the release is being fetched therefore does not change
+the plan. A symbolic link or other file that is not regular, more than 256 files, or more than 16 MiB is refused
+before anything is fetched, and the copy is removed when planning ends.
 
 A plan is descriptive and carries `qualificationAuthority: "none"`. It issues no receipt, signs nothing,
 and gates no release. Planning establishes neither that a target passes nor that its inputs exist where an

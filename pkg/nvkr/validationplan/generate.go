@@ -40,7 +40,7 @@ func Generate(ctx context.Context, req GenerateRequest, planners map[string]Plan
 	return generate(ctx, req, planners, options, lifecycle.ReadReleaseBuild)
 }
 
-func generate(ctx context.Context, req GenerateRequest, planners map[string]Planner, options lifecycle.QualificationRuntimeOptions, read readFunc) (*Plan, error) {
+func generate(ctx context.Context, req GenerateRequest, planners map[string]Planner, options lifecycle.QualificationRuntimeOptions, read readFunc) (plan *Plan, err error) {
 	if ctx == nil {
 		return nil, e.New(e.CodeUsage, "validation planning requires context")
 	}
@@ -58,10 +58,18 @@ func generate(ctx context.Context, req GenerateRequest, planners map[string]Plan
 	if err := delivery.ValidatePublicationReference(req.Reference); err != nil {
 		return nil, err
 	}
+	// Every file of the planners directory is copied before the registry is
+	// reached, so the planners read the bytes that were admitted whatever happens
+	// to the directory while the release is fetched.
+	snapshot, err := TakeSnapshot(req.PlannersDir)
+	if err != nil {
+		return nil, err
+	}
+	defer closeSnapshot(snapshot, &plan, &err)
 	// The planners, their configuration and their values are admitted before the
 	// registry is reached, so bad input fails without any provider work, and the
 	// configuration that is admitted is the one that runs.
-	admitted, err := Admit(req.PlannersDir, req.Vars, planners)
+	admitted, err := Admit(snapshot.Dir(), req.Vars, planners)
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +82,7 @@ func generate(ctx context.Context, req GenerateRequest, planners map[string]Plan
 	if err != nil {
 		return nil, err
 	}
-	return Build(ctx, Request{Release: release, PlannersDir: req.PlannersDir, Vars: req.Vars, Admitted: admitted}, planners)
+	return Build(ctx, Request{Release: release, PlannersDir: snapshot.Dir(), Vars: req.Vars, Admitted: admitted}, planners)
 }
 
 // ReleaseFromBuild reads the release a planner sees out of what the release was
@@ -171,9 +179,14 @@ func generateLocal(ctx context.Context, req LocalRequest, planners map[string]Pl
 			return nil, e.New(e.CodeUsage, "validation planning requires a %s", name)
 		}
 	}
+	snapshot, err := TakeSnapshot(req.PlannersDir)
+	if err != nil {
+		return nil, err
+	}
+	defer closeSnapshot(snapshot, &plan, &err)
 	// The planners are admitted before the Run is captured, so bad input fails
 	// without reading the Run's payloads.
-	admitted, err := Admit(req.PlannersDir, req.Vars, planners)
+	admitted, err := Admit(snapshot.Dir(), req.Vars, planners)
 	if err != nil {
 		return nil, err
 	}
@@ -196,7 +209,7 @@ func generateLocal(ctx context.Context, req LocalRequest, planners map[string]Pl
 	if err != nil {
 		return nil, err
 	}
-	return Build(ctx, Request{Release: release, PlannersDir: req.PlannersDir, Vars: req.Vars, Admitted: admitted}, planners)
+	return Build(ctx, Request{Release: release, PlannersDir: snapshot.Dir(), Vars: req.Vars, Admitted: admitted}, planners)
 }
 
 // releaseFromLocal reads the release a planner sees out of a captured local Run.
@@ -222,4 +235,13 @@ func releaseFromLocal(description lifecycle.LocalDiagnosticDescription) (Release
 		})
 	}
 	return Release{Reference: base + "@" + description.ContentSubject, Outputs: outputs}, nil
+}
+
+// closeSnapshot removes the planners snapshot and reports a failure to, so a
+// copy that cannot be removed is not left behind unnoticed.
+func closeSnapshot(snapshot *Snapshot, plan **Plan, err *error) {
+	if closeErr := snapshot.Close(); closeErr != nil {
+		*plan = nil
+		*err = stderrors.Join(*err, e.Wrap(e.CodeInternal, closeErr, "removing the planners snapshot"))
+	}
 }

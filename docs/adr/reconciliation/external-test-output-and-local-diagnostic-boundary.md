@@ -71,6 +71,8 @@ owns prerequisites, selection and capture limits. These contracts establish no o
 `release validation-plan` is implemented and contract-tested, in lane **none (descriptive)**. `validationplan`
 builds a target list from a published release's signed root and build Plan and a closed set of built-in planners,
 and emits no receipt. A release component's version is the tag of the source that built it, and its location is a
-digest-pinned reference. Fixture-based tests cover admission, determinism and fail-closed planning. No planner is
-compiled in yet, and no executor consumes a plan. The fast route verifies the root and the handoff, and not each
+digest-pinned reference. Fixture-based tests cover admission, determinism and fail-closed planning. The planners
+directory is copied before the release is fetched and the planners read the copy, so a planner document that changes
+during the fetch does not change the plan. A target names its planner's own plan in `source.plannerPlanDigest`. No
+planner is compiled in yet, and no executor consumes a plan. The fast route verifies the root and the handoff, and not each
 output's signature or evidence.
