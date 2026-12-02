@@ -125,7 +125,8 @@ func (locator BootInventoryLocator) Validate() error {
 	root, name, _ := strings.Cut(strings.TrimPrefix(locator.Key, "boot-publications/"), "/")
 	if locator.Destination == "" || !canonical.IsDigest(locator.SHA256) || !canonical.IsDigest("sha256:"+root) ||
 		locator.Key != "boot-publications/"+root+"/"+name || name != strings.TrimPrefix(locator.SHA256, "sha256:")+".json" ||
-		locator.MediaType != "application/json" || locator.Size <= 0 || (locator.VersionID == "" && locator.ETag == "") {
+		locator.MediaType != "application/json" || locator.Size <= 0 ||
+		delivery.ValidateBootPin(delivery.StoredObject{VersionID: locator.VersionID, ETag: locator.ETag}) != nil {
 		return e.New(e.CodeVerifyFailed, "boot inventory locator is not an exact pinned inventory")
 	}
 	return nil

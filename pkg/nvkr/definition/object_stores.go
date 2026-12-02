@@ -111,8 +111,8 @@ func (environment Environment) validateBootReaderCredentials(destinations []Obje
 		bound[strings.ToUpper(environment.Publication.CredentialRef)] = true
 	}
 	if access := environment.ToolchainAccess; access != nil && access.Reader != nil {
+		// UsernameRef names a variable, not a secret, so it cannot collide.
 		bound[strings.ToUpper(access.Reader.CredentialRef)] = true
-		bound[strings.ToUpper(access.Reader.UsernameRef)] = true
 	}
 	for _, access := range environment.SourceAccess {
 		bound[strings.ToUpper(access.CredentialRef)] = true
