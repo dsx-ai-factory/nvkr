@@ -245,25 +245,27 @@ func downloadReleaseExecutableWithClient(ctx context.Context, node ir.Node, root
 // unlinks only the private temporary file and leaves any prior destination untouched.
 // HTTP 429 and 500–699 responses get up to four attempts with cancellable 5/20/60-second waits.
 func downloadVerify(ctx context.Context, url, root, relative, want string) (string, int64, error) {
-	return downloadVerifyWithRetryDelays(ctx, url, root, relative, want, [3]time.Duration{5 * time.Second, 20 * time.Second, 60 * time.Second})
+	return downloadVerifyWithRetry(ctx, url, root, relative, want, &http.Client{}, waitDownloadRetry)
 }
 
-// downloadVerifyWithRetryDelays keeps the four-attempt policy with injectable waits for tests.
-func downloadVerifyWithRetryDelays(ctx context.Context, url, root, relative, want string, delays [3]time.Duration) (string, int64, error) {
+// downloadVerifyWithRetry keeps the bounded retry policy with injectable HTTP and waits for tests.
+func downloadVerifyWithRetry(ctx context.Context, url, root, relative, want string, client *http.Client, wait func(context.Context, time.Duration) error) (string, int64, error) {
 	if ctx == nil {
 		return "", 0, e.New(e.CodeUsage, "downloading a pinned artifact requires a non-nil context")
 	}
 	if err := ctx.Err(); err != nil {
 		return "", 0, e.Wrap(e.CodeTimeout, err, "downloading %s canceled", url)
 	}
-	client := &http.Client{Timeout: 10 * time.Minute}
-	if _, bounded := ctx.Deadline(); bounded {
-		client.Timeout = 0
+	if _, bounded := ctx.Deadline(); !bounded {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 10*time.Minute)
+		defer cancel()
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", 0, e.Wrap(e.CodeFetchFailed, err, "constructing GET %s", url)
 	}
+	delays := [...]time.Duration{5 * time.Second, 20 * time.Second, 60 * time.Second}
 	for attempt := 0; ; attempt++ {
 		resp, err := client.Do(req)
 		if err != nil {
@@ -276,16 +278,27 @@ func downloadVerifyWithRetryDelays(ctx context.Context, url, root, relative, wan
 		// Retry only transient HTTP responses, closing each body before waiting.
 		_ = resp.Body.Close()
 		retryable := resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode >= 500 && resp.StatusCode < 700)
-		if !retryable || attempt == len(delays) {
-			return "", 0, e.New(e.CodeFetchFailed, "GET %s: HTTP %s after %d attempts", url, resp.Status, attempt+1)
+		if !retryable {
+			return "", 0, e.New(e.CodeFetchFailed, "GET %s: HTTP %s", url, resp.Status)
 		}
-		timer := time.NewTimer(delays[attempt])
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return "", 0, e.Wrap(e.CodeTimeout, ctx.Err(), "downloading %s canceled", url)
-		case <-timer.C:
+		if attempt == len(delays) {
+			return "", 0, e.New(e.CodeUnavailable, "GET %s: HTTP %s after %d attempts", url, resp.Status, attempt+1)
 		}
+		if err := wait(ctx, delays[attempt]); err != nil {
+			return "", 0, e.Wrap(e.CodeTimeout, err, "downloading %s canceled", url)
+		}
+	}
+}
+
+// waitDownloadRetry bounds each backoff by the download's context.
+func waitDownloadRetry(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
 	}
 }
 
