@@ -29,14 +29,24 @@ func objectPublicationDestination(plan *Plan, target string) (definition.ObjectS
 	return definition.ObjectStoreDestination{}, e.New(e.CodePipelineDrift, "object target has no configured destination")
 }
 
+// bootReaderTokenExpression is the serving bearer reference of a selective
+// destination; anonymous and full-mirror destinations receive none.
+func bootReaderTokenExpression(destination definition.ObjectStoreDestination) string {
+	if destination.Mode != definition.ObjectStoreBootMode || destination.Serving == nil || destination.Serving.ReaderMode != "bearer" {
+		return ""
+	}
+	return "${{ secrets." + strings.TrimPrefix(destination.Serving.CredentialRef, "github:") + " }}"
+}
+
 func validateObjectPublicationJob(plan *Plan, node Node, stage githubStage, job githubJob) error {
-	wantRole := ""
+	wantRole, wantReader := "", ""
 	if IsObjectPublicationNode(plan, node.ID) {
 		destination, err := objectPublicationDestination(plan, node.Target)
 		if err != nil {
 			return err
 		}
 		wantRole = "${{ vars['" + strings.TrimPrefix(destination.S3.RoleRef, "github:") + "'] }}"
+		wantReader = bootReaderTokenExpression(destination)
 		permissions, err := githubStagePermissions(plan, stage)
 		if err != nil {
 			return err
@@ -56,9 +66,12 @@ func validateObjectPublicationJob(plan *Plan, node Node, stage githubStage, job 
 	if job.Env["NVKR_S3_ROLE_ARN"] != wantRole {
 		return e.New(e.CodeEngineCapability, "object workload role differs from its configured reference")
 	}
+	if job.Env[BootReaderTokenEnv] != wantReader {
+		return e.New(e.CodeEngineCapability, "boot serving reader must stay on its exact selective phase job")
+	}
 	for _, step := range job.Steps {
 		for key := range step.Env {
-			if strings.HasPrefix(key, "NVKR_S3_") {
+			if strings.HasPrefix(key, "NVKR_S3_") || key == BootReaderTokenEnv {
 				return e.New(e.CodeEngineCapability, "object workload role cannot be rebound by a step")
 			}
 		}
@@ -175,6 +188,10 @@ func ObjectPublicationSourceOptions(ctx context.Context, workspace string, plan 
 		return sign.CosignOCIOptions{}, delivery.RegistryOptions{}, err
 	}
 	_, artifacts := planIndex(local)
+	return objectSourceOptions(plan, artifacts)
+}
+
+func objectSourceOptions(plan *Plan, artifacts map[string]Artifact) (sign.CosignOCIOptions, delivery.RegistryOptions, error) {
 	tool := artifacts["tool/"+plan.Definition.CosignTool]
 	target, err := runtimeTarget(plan, "release")
 	if err != nil {
