@@ -35,6 +35,11 @@ func TestArtifactGraphValidatesExecutionAndDataflowBindings(t *testing.T) {
 	}{
 		{"shared producer inputs", func(*ArtifactGraph) {}, "", ""},
 		{"duplicate node", func(g *ArtifactGraph) { g.Nodes[1].ID = g.Nodes[0].ID }, e.CodeInvalidCatalog, "repeated"},
+		{"duplicate artifact", func(g *ArtifactGraph) {
+			duplicate := g.Artifacts[0]
+			duplicate.Producer = "build/b"
+			g.Artifacts = append(g.Artifacts[:1], append([]Artifact{duplicate}, g.Artifacts[1:]...)...)
+		}, e.CodeInvalidCatalog, "is invalid or repeated"},
 		{"unsafe node ID", func(g *ArtifactGraph) { g.Nodes[0].ID = "build/../a" }, e.CodeInvalidCatalog, "invalid"},
 		{"unsafe runner", func(g *ArtifactGraph) { g.Nodes[0].RunsOn = "ubuntu\ninjected" }, e.CodeInvalidCatalog, "runner"},
 		{"unpinned container", func(g *ArtifactGraph) { g.Nodes[0].Container = "golang:latest" }, e.CodeUnpinnedSource, "unpinned"},
