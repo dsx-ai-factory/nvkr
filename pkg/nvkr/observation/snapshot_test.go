@@ -8,9 +8,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	nvkrerrors "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
@@ -258,6 +260,10 @@ func TestLoadSnapshotFileRejectsContent(t *testing.T) {
 		{"observed without image id", badRow("              requested-image: x\n              status: observed\n"), nvkrerrors.CodeUnsupported},
 		{"missing status with image id", badRow("              requested-image: x\n              runtime-image-id: y\n              status: status-missing\n"), nvkrerrors.CodeUnsupported},
 		{"invalid runtime digest", badRow("              requested-image: x\n              runtime-image-id: y\n              runtime-digest: nope\n              status: observed\n"), nvkrerrors.CodeUnsupported},
+		{"digest differs from image id", badRow("              requested-image: x\n              runtime-image-id: docker-pullable://r.example/a@" + digestA + "\n              runtime-digest: " + digestB + "\n              status: observed\n"), nvkrerrors.CodeUnsupported},
+		{"digest with unyielding image id", badRow("              requested-image: x\n              runtime-image-id: sha256-unparseable-vendor-id\n              runtime-digest: " + digestA + "\n              status: observed\n"), nvkrerrors.CodeUnsupported},
+		{"digest with unknown scheme", badRow("              requested-image: x\n              runtime-image-id: oci://r.example/a@" + digestA + "\n              runtime-digest: " + digestA + "\n              status: observed\n"), nvkrerrors.CodeUnsupported},
+		{"field over cap", badRow("              requested-image: " + strings.Repeat("a", maxFieldBytes+1) + "\n              status: status-missing\n"), nvkrerrors.CodeUnsupported},
 		{"missing requested image", badRow("              status: status-missing\n"), nvkrerrors.CodeUnsupported},
 		{"bad container type", strings.Replace(imagesSubtype("complete", rowObserved), "container-type: regular", "container-type: sidecar", 1), nvkrerrors.CodeUnsupported},
 		{"duplicate row", imagesSubtype("complete", rowObserved+rowObserved), nvkrerrors.CodeUnsupported},
@@ -354,4 +360,89 @@ func spew(s *Snapshot) string {
 		b.WriteString(g.Code + g.Detail)
 	}
 	return b.String()
+}
+
+func TestObservedImageDigest(t *testing.T) {
+	tests := []struct{ name, in, want string }{
+		{"bare digest", digestA, digestA},
+		{"containerd", "containerd://" + digestA, digestA},
+		{"cri-o name@digest", "cri-o://r.example/a@" + digestA, digestA},
+		{"docker-pullable", "docker-pullable://r.example/a@" + digestA, digestA},
+		{"docker", "docker://" + digestA, digestA},
+		{"plain name@digest", "r.example/a@" + digestA, digestA},
+		{"unknown scheme", "oci://" + digestA, ""},
+		{"tag only", "r.example/a:v1", ""},
+		{"vendor id", "sha256-unparseable-vendor-id", ""},
+		{"empty", "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := observedImageDigest(tt.in); got != tt.want {
+				t.Errorf("observedImageDigest(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLoadSnapshotFileFIFODoesNotHang(t *testing.T) {
+	fifo := filepath.Join(t.TempDir(), "fifo.yaml")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := LoadSnapshotFile(context.Background(), fifo)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		wantCode(t, err, nvkrerrors.CodeUsage)
+	case <-time.After(5 * time.Second):
+		t.Fatal("LoadSnapshotFile blocked on a FIFO")
+	}
+}
+
+func TestLoadSnapshotFileTimestamp(t *testing.T) {
+	tests := []struct {
+		name    string
+		ts      string
+		wantNil bool
+		gap     bool
+	}{
+		{"valid", "2026-12-01T10:00:00Z", false, false},
+		{"unparseable", "yesterday", true, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body := strings.Replace(imagesSubtype("complete", rowObserved), "2026-12-01T10:00:00Z", tt.ts, 1)
+			snap, err := LoadSnapshotFile(context.Background(), write(t, "s.yaml", body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (snap.CapturedAt == nil) != tt.wantNil {
+				t.Errorf("CapturedAt = %v", snap.CapturedAt)
+			}
+			has := false
+			for _, g := range snap.Gaps {
+				has = has || g.Code == GapTimestampUnparseable
+			}
+			if has != tt.gap {
+				t.Errorf("gaps = %+v, want timestamp gap %v", snap.Gaps, tt.gap)
+			}
+		})
+	}
+	// Absent workload-images keeps gaps sorted with the timestamp gap.
+	body := strings.Replace(fixtureHeader, "2026-12-01T10:00:00Z", "bad", 1)
+	snap, err := LoadSnapshotFile(context.Background(), write(t, "s.yaml", body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var codes []string
+	for _, g := range snap.Gaps {
+		codes = append(codes, g.Code)
+	}
+	want := []string{GapRuntimeIdentityAbsent, GapTimestampUnparseable, GapWorkloadImagesAbsent}
+	if !slices.Equal(codes, want) {
+		t.Errorf("gap codes = %v, want %v", codes, want)
+	}
 }

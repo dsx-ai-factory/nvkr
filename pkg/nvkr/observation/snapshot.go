@@ -15,10 +15,13 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
+	"aicr.run/pkg/defaults"
 	"aicr.run/pkg/header"
 	"aicr.run/pkg/measurement"
+	"github.com/distribution/reference"
 	"github.com/opencontainers/go-digest"
 	"gopkg.in/yaml.v3"
 
@@ -34,8 +37,10 @@ const MaxSnapshotBytes = 1 << 20
 const MaxContainers = 1024
 
 // maxFieldBytes bounds each retained string so a hostile snapshot cannot
-// inflate the projection.
-const maxFieldBytes = 4096
+// inflate the projection. It equals AICR's own byte budget for the whole
+// workload-images measurement (defaults.K8sWorkloadImageMaxBytes), so no value
+// the collector can emit is rejected here for size.
+const maxFieldBytes = defaults.K8sWorkloadImageMaxBytes
 
 // Assertion states who vouches for imported facts. Imported snapshots are
 // always reporter-asserted.
@@ -83,6 +88,7 @@ const (
 	GapCoverageLimited       = "coverage-limited"
 	GapCoverageUnavailable   = "coverage-unavailable"
 	GapRuntimeIdentityAbsent = "runtime-identity-unavailable"
+	GapTimestampUnparseable  = "timestamp-unparseable"
 )
 
 // Gap states one visible collection gap.
@@ -130,7 +136,9 @@ type Snapshot struct {
 	Source     Source
 	APIVersion string
 	Kind       string
-	// CapturedAt is the reporter's own timestamp; nil when the file has none.
+	// CapturedAt is the reporter's own timestamp; nil when the file has none
+	// or when it is present but not RFC 3339 (recorded as a
+	// timestamp-unparseable gap).
 	CapturedAt *time.Time
 	Coverage   Coverage
 	Containers []ContainerImage
@@ -138,8 +146,10 @@ type Snapshot struct {
 }
 
 // LoadSnapshotFile imports a once-captured local AICR snapshot. It admits the
-// path and size before any parsing, captures the bytes once, parses exactly
-// those bytes through AICR's LoadSnapshot, and returns only the projection.
+// path and size before any parsing, captures the bytes once, decodes exactly
+// those bytes into AICR's measurement and header types, and mirrors the kind,
+// apiVersion and usable-measurement checks of AICR's snapshotter loader. It
+// does not call AICR's LoadSnapshot. It returns only the projection.
 func LoadSnapshotFile(ctx context.Context, path string) (*Snapshot, error) {
 	if ctx == nil {
 		return nil, nvkrerrors.New(nvkrerrors.CodeUsage, "observation: context is required")
@@ -189,7 +199,9 @@ func readBounded(ctx context.Context, path string) ([]byte, error) {
 		return nil, nvkrerrors.New(nvkrerrors.CodeUsage,
 			"observation: snapshot file is %d bytes, over the %d byte limit", linfo.Size(), MaxSnapshotBytes)
 	}
-	f, err := os.Open(clean) //nolint:gosec // G304: the path was admitted above and is the operator's own input.
+	// O_NONBLOCK keeps a FIFO swapped in after the Lstat from blocking the
+	// open; O_NOFOLLOW refuses a symlink swapped in after it.
+	f, err := os.OpenFile(clean, syscall.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0) //nolint:gosec // G304: the path was admitted above and is the operator's own input.
 	if err != nil {
 		return nil, nvkrerrors.Wrap(nvkrerrors.CodeUsage, err, "observation: open snapshot file")
 	}
@@ -278,6 +290,8 @@ func project(loaded *capturedSnapshot) (*Snapshot, error) {
 		if t, err := time.Parse(time.RFC3339, ts); err == nil {
 			t = t.UTC()
 			out.CapturedAt = &t
+		} else {
+			out.Gaps = append(out.Gaps, Gap{Code: GapTimestampUnparseable, Detail: "metadata timestamp is not RFC 3339"})
 		}
 	}
 
@@ -295,10 +309,11 @@ func project(loaded *capturedSnapshot) (*Snapshot, error) {
 	switch len(found) {
 	case 0:
 		out.Coverage = CoverageUnavailable
-		out.Gaps = []Gap{
-			{Code: GapRuntimeIdentityAbsent, Detail: "per-container runtime image identity was not captured"},
-			{Code: GapWorkloadImagesAbsent, Detail: "snapshot has no workload-images measurement"},
-		}
+		out.Gaps = append(out.Gaps,
+			Gap{Code: GapRuntimeIdentityAbsent, Detail: "per-container runtime image identity was not captured"},
+			Gap{Code: GapWorkloadImagesAbsent, Detail: "snapshot has no workload-images measurement"},
+		)
+		slices.SortFunc(out.Gaps, func(a, b Gap) int { return strings.Compare(a.Code, b.Code) })
 		return out, nil
 	case 1:
 	default:
@@ -429,14 +444,49 @@ func projectRow(item measurement.ItemEntry) (ContainerImage, error) {
 		return row, nvkrerrors.New(nvkrerrors.CodeUnsupported, "observed row lacks a runtime image ID")
 	}
 	row.RuntimeImageID = imageID
+	derived := observedImageDigest(imageID)
 	if raw != "" {
 		d, perr := digest.Parse(raw)
 		if perr != nil {
 			return row, nvkrerrors.Wrap(nvkrerrors.CodeUnsupported, perr, "runtime digest is not a valid OCI digest")
 		}
+		if derived == "" {
+			return row, nvkrerrors.New(nvkrerrors.CodeUnsupported,
+				"runtime digest is present but runtime image ID %q yields none", imageID)
+		}
+		if d.String() != derived {
+			return row, nvkrerrors.New(nvkrerrors.CodeUnsupported,
+				"runtime digest %s differs from the digest %s derived from runtime image ID", d.String(), derived)
+		}
 		row.Digest = d.String()
 	}
 	return row, nil
+}
+
+// observedImageDigest mirrors the unexported function of the same name in
+// AICR's pkg/collector/k8s/workload_image.go: strip a known runtime scheme,
+// then accept a bare digest or the digest after "@" in name@digest.
+func observedImageDigest(raw string) string {
+	value := raw
+	if scheme, rest, ok := strings.Cut(raw, "://"); ok {
+		switch scheme {
+		case "containerd", "cri-o", "docker", "docker-pullable":
+			value = rest
+		default:
+			return ""
+		}
+	}
+	if parsed, err := digest.Parse(value); err == nil {
+		return parsed.String()
+	}
+	parsed, err := reference.Parse(value)
+	if err != nil {
+		return ""
+	}
+	if digested, ok := parsed.(reference.Digested); ok {
+		return digested.Digest().String()
+	}
+	return ""
 }
 
 func stringReading(data map[string]measurement.Reading, key string) (string, error) {
