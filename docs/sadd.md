@@ -546,6 +546,10 @@ milestone specification.
 
 ## Current support boundary
 
+ADR-18's pinned-submodule metadata inspector authenticates the parent commit/tree and complete declared
+gitlink/descriptor set without entering child repositories. Independent child acquisition, catalog lowering,
+material evidence and pre-hash source patches remain deferred; ordinary local fetch still refuses submodules.
+
 ADR-20 specifies required object-store copying of complete existing signed publications, with S3 as the
 first byte provider. It reuses original artifacts, provenance and SBOMs, complete Plan verification and ordinary
 generated publication/finalization. External provider, workflow and downstream boot/install acceptance remain

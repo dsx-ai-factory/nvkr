@@ -73,6 +73,14 @@ func checkWorktreeIndexRecords(data []byte, maxEntries int) error {
 // belongs exclusively to dir; Git still owns each operation's argument grammar.
 // The caller owns execution and stop/join of the returned command.
 func LocalCommand(ctx context.Context, environment []string, dir string, args ...string) (*exec.Cmd, error) {
+	return localCommand(ctx, environment, dir, nil, args...)
+}
+
+// submoduleCheck is private: only the pinned metadata inspector may replace the
+// default submodule refusal. It cannot enable recursive Git or fetch children.
+type submoduleCheck func(executable string, environment, prefix []string) error
+
+func localCommand(ctx context.Context, environment []string, dir string, check submoduleCheck, args ...string) (*exec.Cmd, error) {
 	if ctx == nil {
 		return nil, e.New(e.CodeUsage, "local source Git requires a context")
 	}
@@ -127,71 +135,77 @@ func LocalCommand(ctx context.Context, environment []string, dir string, args ..
 			if len(data) != 0 {
 				return nil, e.New(e.CodeEngineCapability, "selected source repository contains unsupported Git configuration families: %s", localConfigurationFamilies(data))
 			}
-			// Do not ask status to inspect nested repositories: their callbacks
-			// have not passed this admission. Refuse submodule sources instead of
-			// treating ignoreSubmodules=all as evidence of a clean source.
-			descriptorPresent := false
-			descriptorExecutable := false
-			if info, err := os.Lstat(filepath.Join(dir, ".gitmodules")); err == nil {
-				if !info.Mode().IsRegular() || info.Size() != 0 {
-					return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules is unsupported; submodule sources are not admitted")
+			if check != nil {
+				if err := check(executable, baseline, prefix); err != nil {
+					return nil, err
 				}
-				descriptorPresent = true
-				descriptorExecutable = info.Mode().Perm()&0o111 != 0
-			} else if !os.IsNotExist(err) {
-				return nil, e.New(e.CodeEngineCapability, "cannot inspect selected source repository submodule descriptor")
-			}
-			query = append(append([]string{}, prefix...), "ls-files", "--cached", "--format=%(objectmode)", "--", ".gitmodules")
-			data, err = localGitQuery(ctx, executable, baseline, query, "submodule descriptor modes", 64<<10, false)
-			if err != nil {
-				return nil, err
-			}
-			if descriptorPresent != (len(data) != 0) {
-				return nil, e.New(e.CodeEngineCapability, "selected source repository indexed .gitmodules is unsupported; submodule sources are not admitted")
-			}
-			if descriptorPresent {
-				if (!bytes.Equal(data, []byte("100644\n")) && !bytes.Equal(data, []byte("100755\n"))) ||
-					descriptorExecutable != bytes.Equal(data, []byte("100755\n")) {
-					return nil, e.New(e.CodeEngineCapability, "selected source repository indexed .gitmodules must be a regular tracked empty blob")
+			} else {
+				// Do not ask status to inspect nested repositories: their callbacks
+				// have not passed this admission. Refuse submodule sources instead of
+				// treating ignoreSubmodules=all as evidence of a clean source.
+				descriptorPresent := false
+				descriptorExecutable := false
+				if info, err := os.Lstat(filepath.Join(dir, ".gitmodules")); err == nil {
+					if !info.Mode().IsRegular() || info.Size() != 0 {
+						return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules is unsupported; submodule sources are not admitted")
+					}
+					descriptorPresent = true
+					descriptorExecutable = info.Mode().Perm()&0o111 != 0
+				} else if !os.IsNotExist(err) {
+					return nil, e.New(e.CodeEngineCapability, "cannot inspect selected source repository submodule descriptor")
 				}
-				// The maintained OVN fork tracks an inert empty descriptor. Git
-				// authenticates its HEAD bytes and both index/worktree comparisons;
-				// an empty untracked file or compensating staged edits cannot qualify.
-				query = append(append([]string{}, prefix...), "cat-file", "-t", "HEAD:.gitmodules")
-				data, err = localGitQuery(ctx, executable, baseline, query, "submodule descriptor type", 64<<10, false)
+				query = append(append([]string{}, prefix...), "ls-files", "--cached", "--format=%(objectmode)", "--", ".gitmodules")
+				data, err = localGitQuery(ctx, executable, baseline, query, "submodule descriptor modes", 64<<10, false)
 				if err != nil {
 					return nil, err
 				}
-				if !bytes.Equal(data, []byte("blob\n")) {
-					return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules must be a tracked empty blob")
+				if descriptorPresent != (len(data) != 0) {
+					return nil, e.New(e.CodeEngineCapability, "selected source repository indexed .gitmodules is unsupported; submodule sources are not admitted")
 				}
-				query = append(append([]string{}, prefix...), "cat-file", "-s", "HEAD:.gitmodules")
-				data, err = localGitQuery(ctx, executable, baseline, query, "submodule descriptor HEAD", 64<<10, false)
-				if err != nil {
-					return nil, err
-				}
-				if !bytes.Equal(data, []byte("0\n")) {
-					return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules is unsupported; only an authenticated empty descriptor is admitted")
-				}
-				for _, arguments := range [][]string{{"diff", "--quiet", "--no-ext-diff", "--no-textconv", "--cached", "HEAD", "--", ".gitmodules"}, {"diff", "--quiet", "--no-ext-diff", "--no-textconv", "--", ".gitmodules"}} {
-					query = append(append([]string{}, prefix...), arguments...)
-					if _, err := localGitQuery(ctx, executable, baseline, query, "submodule descriptor correspondence", 64<<10, false); err != nil {
+				if descriptorPresent {
+					if (!bytes.Equal(data, []byte("100644\n")) && !bytes.Equal(data, []byte("100755\n"))) ||
+						descriptorExecutable != bytes.Equal(data, []byte("100755\n")) {
+						return nil, e.New(e.CodeEngineCapability, "selected source repository indexed .gitmodules must be a regular tracked empty blob")
+					}
+					// The maintained OVN fork tracks an inert empty descriptor. Git
+					// authenticates its HEAD bytes and both index/worktree comparisons;
+					// an empty untracked file or compensating staged edits cannot qualify.
+					query = append(append([]string{}, prefix...), "cat-file", "-t", "HEAD:.gitmodules")
+					data, err = localGitQuery(ctx, executable, baseline, query, "submodule descriptor type", 64<<10, false)
+					if err != nil {
 						return nil, err
 					}
+					if !bytes.Equal(data, []byte("blob\n")) {
+						return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules must be a tracked empty blob")
+					}
+					query = append(append([]string{}, prefix...), "cat-file", "-s", "HEAD:.gitmodules")
+					data, err = localGitQuery(ctx, executable, baseline, query, "submodule descriptor HEAD", 64<<10, false)
+					if err != nil {
+						return nil, err
+					}
+					if !bytes.Equal(data, []byte("0\n")) {
+						return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules is unsupported; only an authenticated empty descriptor is admitted")
+					}
+					for _, arguments := range [][]string{{"diff", "--quiet", "--no-ext-diff", "--no-textconv", "--cached", "HEAD", "--", ".gitmodules"}, {"diff", "--quiet", "--no-ext-diff", "--no-textconv", "--", ".gitmodules"}} {
+						query = append(append([]string{}, prefix...), arguments...)
+						if _, err := localGitQuery(ctx, executable, baseline, query, "submodule descriptor correspondence", 64<<10, false); err != nil {
+							return nil, err
+						}
+					}
 				}
-			}
-			// Git reads its own index and emits only its documented objectmode
-			// field, one per line. No paths, objects or nested configuration are
-			// read by this adapter. The separate 1 MiB bound accommodates the
-			// pipeline's 100,000-entry source-closure limit (seven bytes each).
-			query = append(append([]string{}, prefix...), "ls-files", "--cached", "--format=%(objectmode)")
-			data, err = localGitQuery(ctx, executable, baseline, query, "index modes", 1<<20, false)
-			if err != nil {
-				return nil, err
-			}
-			for _, mode := range bytes.Split(data, []byte{'\n'}) {
-				if bytes.Equal(mode, []byte("160000")) {
-					return nil, e.New(e.CodeEngineCapability, "selected source repository gitlinks are unsupported; submodule sources are not admitted")
+				// Git reads its own index and emits only its documented objectmode
+				// field, one per line. No paths, objects or nested configuration are
+				// read by this adapter. The separate 1 MiB bound accommodates the
+				// pipeline's 100,000-entry source-closure limit (seven bytes each).
+				query = append(append([]string{}, prefix...), "ls-files", "--cached", "--format=%(objectmode)")
+				data, err = localGitQuery(ctx, executable, baseline, query, "index modes", 1<<20, false)
+				if err != nil {
+					return nil, err
+				}
+				for _, mode := range bytes.Split(data, []byte{'\n'}) {
+					if bytes.Equal(mode, []byte("160000")) {
+						return nil, e.New(e.CodeEngineCapability, "selected source repository gitlinks are unsupported; submodule sources are not admitted")
+					}
 				}
 			}
 		} else if !os.IsNotExist(err) {

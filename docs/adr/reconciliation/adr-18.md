@@ -2,6 +2,15 @@
 
 Container runtime selection defaults to Docker; local Runs inherit their Environment and reject conflicting executable overrides before work, including dry runs.
 
+Pinned-submodule metadata admission has real local Git contract coverage in
+`TestInspectPinnedSubmodules`, `TestPinnedSubmoduleDescriptorAdmission` and
+`TestSubmodulePinsRejectBeforeFilesystemWork`. It authenticates the exact parent commit/tree, complete
+gitlink/descriptor correspondence and current descriptor/index state, preserves callback refusal, and
+returns an owner-issued metadata selection. It does not fetch or authenticate a child tree. Ordinary local
+fetch still rejects submodule sources. Catalog declarations/lowering, independent child acquisition,
+provenance materials, pre-hash source patches and execution integration remain deferred. NICo's current
+pin therefore remains blocked; these tests are not NICo build or hosted acceptance evidence.
+
 Tekton implements ADR-18's explicit cluster trust contract. The provider authenticates
 complete PipelineRun, TaskRun and PVC bindings and binds carrier bytes to successful task results. Controlled
 TLS and carrier fixtures pass; a local kind v0.31.0 / Kubernetes v1.35.0 / Tekton v1.18.0 installation has

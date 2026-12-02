@@ -1142,6 +1142,21 @@ queries confirm its empty HEAD blob and matching index and worktree; it grants n
 Git owns the bounded nonrecursive index-mode query, whose `ls-files --format` capability requires Git 2.38+;
 a failed capability query names that floor without interpreting private Git output. Disabling
 submodule recursion or ignoring submodules during status does not authenticate nested source cleanliness.
+The explicit pinned-submodule preparation contract admits each child as its own source material: exact
+repository, commit and tree pins, with the commit matching the immediate parent's gitlink and the repository
+matching that parent's pinned descriptor. Every gitlink must be declared; nested children repeat the same
+check against their own parent. Relative repositories, moving branches, custom updates, includes and
+ambiguous declarations fail closed. Acquisition never delegates to `git submodule update` or recursive fetch.
+The read-only metadata inspector authenticates the parent commit/tree, complete gitlink set, descriptor
+bytes/mode and index correspondence through bounded Git queries and the existing callback admission.
+Its package-issued selection binds parent metadata only; child tree pins remain descriptions until separate
+child acquisition and source-closure authentication. Inspection neither enters child repositories nor
+changes ordinary local source admission. Catalog lowering, independent child acquisition, material evidence
+and execution integration remain deferred; this inspector alone does not make a submodule source executable.
+Source preparation also requires digest-bound upstream patches before closure hashing, separate from the
+existing private-build patches. That phase remains deferred. It must bind exact ordered patches and every
+child material into fetch identity and receipts, reauthenticate the expected patched tracked tree on restore,
+and retain the existing refusal of absolute or escaping symlinks in every admitted source closure.
 Real Git fixtures exercise exact checkout bytes, callback exclusion, authenticated fetch and local redirects;
 they do not establish current private-source access or a held workspace receipt.
 
