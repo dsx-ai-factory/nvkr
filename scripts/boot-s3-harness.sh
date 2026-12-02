@@ -64,13 +64,10 @@ JSON
     code=$(curl --silent --max-time 2 --cacert "$dir/ca.pem" --output /dev/null \
       --write-out '%{http_code}' "https://127.0.0.1:$port/$bucket/" || true)
     if [[ "$code" == 200 || "$code" == 403 ]]; then
-      cat >"$dir/env" <<ENV
-NVKR_TEST_BOOT_S3_ENDPOINT=https://127.0.0.1:$port
-NVKR_TEST_BOOT_S3_CA=$dir/ca.pem
-NVKR_TEST_BOOT_S3_BUCKET=$bucket
-NVKR_TEST_BOOT_S3_ACCESS_KEY=$access_key
-NVKR_TEST_BOOT_S3_SECRET_KEY=$secret_key
-ENV
+      # Shell-quoted, so a directory with spaces still sources cleanly.
+      printf '%s=%q\n' NVKR_TEST_BOOT_S3_ENDPOINT "https://127.0.0.1:$port" \
+        NVKR_TEST_BOOT_S3_CA "$dir/ca.pem" NVKR_TEST_BOOT_S3_BUCKET "$bucket" \
+        NVKR_TEST_BOOT_S3_ACCESS_KEY "$access_key" NVKR_TEST_BOOT_S3_SECRET_KEY "$secret_key" >"$dir/env"
       echo "boot-s3-harness: S3 at https://127.0.0.1:$port, environment in $dir/env"
       return 0
     fi
