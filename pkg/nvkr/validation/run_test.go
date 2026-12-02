@@ -325,6 +325,52 @@ func TestRunReportsReleaseFailure(t *testing.T) {
 	}
 }
 
+// A release error never replaces the outcome that decides the exit status: a
+// suite error, or the cancellation when no suite failed. It is kept alongside.
+func TestRunReleaseErrorIsSecondary(t *testing.T) {
+	released := e.New(e.CodeGateUnmet, "release failed")
+	for _, tc := range []struct {
+		name   string
+		setup  func(*testing.T, *runFixture, context.CancelFunc)
+		status ResultStatus
+		code   e.Code
+	}{
+		{"canceled-during-release", func(_ *testing.T, f *runFixture, cancel context.CancelFunc) { f.run.onClose = cancel }, ResultCanceled, e.CodeTimeout},
+		{"suite-failed", func(t *testing.T, f *runFixture, _ context.CancelFunc) {
+			f.executor.results = []error{nil, exitStatus(t, 2)}
+		}, ResultFailed, e.CodeBuildFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newRunFixture(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			f.run.closeErr = released
+			tc.setup(t, f, cancel)
+			result, err := run(ctx, f.request("nvke/nvkectl/contract"), f.invocation())
+			catalogCode(t, err, tc.code)
+			if result == nil || result.Status != tc.status || !errors.Is(err, released) {
+				t.Fatalf("status %v, error %v", result, err)
+			}
+		})
+	}
+}
+
+// A reason quoting invalid UTF-8, such as a path, still yields a canonical record.
+func TestRunKeepsReasonsValidUTF8(t *testing.T) {
+	f := newRunFixture(t)
+	invocation := f.invocation()
+	invocation.execute = func(_ *BoundValidation, _ context.Context, id string, _ ExecuteOptions) (SuiteExecution, error) {
+		return SuiteExecution{ID: id, State: ExecutionNotStarted}, e.New(e.CodeBuildFailed, "creating /work/\xffbad")
+	}
+	result, _ := run(t.Context(), f.request("nvke/nvkectl/contract"), invocation)
+	if _, err := canonical.Marshal(result); err != nil {
+		t.Fatalf("record not canonical: %v", err)
+	}
+	if reason := result.Suites[0].Results.Reason; !strings.Contains(reason, "/work/\uFFFDbad") {
+		t.Fatalf("reason %q", reason)
+	}
+}
+
 func TestRandomResultID(t *testing.T) {
 	first, err := randomResultID()
 	if err != nil {

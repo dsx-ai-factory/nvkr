@@ -11,6 +11,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -156,11 +157,12 @@ type invocation struct {
 // and binds a new one, then executes every selected suite in order, even after
 // a failure; once the context ends, remaining suites are recorded as not
 // started. Refusals and a failed build return no Result. Otherwise the Run is
-// released and only then is the overall status decided, so a cancellation
-// that arrives before Run returns makes the invocation canceled. The Result is
-// returned with the first error a suite returned, a timeout error when the
-// invocation was canceled, or the release error; the error is nil only when
-// every suite passed and cleaned up.
+// released, and then the context is sampled once: the invocation is canceled
+// if cancellation arrived by that sample, including during release. The Result
+// is returned with the first error a suite returned, otherwise a timeout error
+// when the invocation was canceled, otherwise the release error; a release
+// error that is not primary is joined to it. The error is nil only when every
+// suite passed and cleaned up and the Run was released.
 func Run(ctx context.Context, request Request) (*Result, error) {
 	return run(ctx, request, invocation{
 		admitUser: pipeline.AdmitIsolatedCommandUser,
@@ -225,19 +227,28 @@ func run(ctx context.Context, request Request, x invocation) (*Result, error) {
 		}
 		result.Suites = append(result.Suites, resultSuite(suite, execution))
 	}
-	// Release before deciding the status: the invocation ends here.
-	if err := bound.Close(); err != nil && firstErr == nil {
-		firstErr = keepCode(err, "releasing the bound Run")
+	// Release, then sample cancellation once: this is where the invocation ends.
+	var releaseErr error
+	if err := bound.Close(); err != nil {
+		releaseErr = keepCode(err, "releasing the bound Run")
 	}
-	result.Status = overallStatus(ctx, result.Suites)
-	if firstErr == nil && result.Status == ResultCanceled {
-		firstErr = e.Wrap(e.CodeTimeout, ctx.Err(), "validation canceled")
+	stopped := ctx.Err()
+	result.Status = overallStatus(stopped != nil, result.Suites)
+	if firstErr == nil && stopped != nil {
+		firstErr = e.Wrap(e.CodeTimeout, stopped, "validation canceled")
+	}
+	switch {
+	case releaseErr == nil:
+	case firstErr == nil:
+		firstErr = releaseErr
+	default:
+		firstErr = errors.Join(firstErr, releaseErr)
 	}
 	return result, firstErr
 }
 
-func overallStatus(ctx context.Context, suites []ResultSuite) ResultStatus {
-	if ctx.Err() != nil {
+func overallStatus(canceled bool, suites []ResultSuite) ResultStatus {
+	if canceled {
 		return ResultCanceled
 	}
 	status := ResultPassed
@@ -258,8 +269,9 @@ func resultSuite(suite BoundSuite, execution SuiteExecution) ResultSuite {
 			StartedAt: timestamp(execution.StartedAt), FinishedAt: timestamp(execution.FinishedAt)},
 		TestOrigin:     ResultTestOrigin{Repository: suite.TestOrigin.Repository, Commit: suite.TestOrigin.Commit, Tree: suite.TestOrigin.Tree},
 		ExecutionImage: ResultImage{Reference: suite.Image},
-		Results:        ResultVerdict{Reason: execution.Reason},
-		Cleanup:        ResultCleanup{State: execution.Cleanup}}
+		// Reasons can quote paths; keep the record valid canonical JSON.
+		Results: ResultVerdict{Reason: strings.ToValidUTF8(execution.Reason, "\uFFFD")},
+		Cleanup: ResultCleanup{State: execution.Cleanup}}
 	if execution.Termination != "" {
 		termination := execution.Termination
 		record.Execution.Termination = &termination
