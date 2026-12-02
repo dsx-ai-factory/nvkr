@@ -17,15 +17,24 @@ inspection, file reconciliation, confidentiality or key hygiene.
 Focused contracts cover deterministic inventory projection, exact final subject,
 malformed reports, bounded download transport, original report ownership and
 revocation. The patch passes apply and reverse checks against the pinned NVKE
-template. The [native hosted attempt at a0be251b](https://github.com/dsx-ai-factory/nvkr/actions/runs/46709877469)
-built six of eight runtime images, then failed Docker image admission on AMD64 and
-ARM64. The other two runtime builds failed dependency downloads with HTTP 618.
-All eight disk jobs failed before Packer and guest inventory; the six populated
-runtime-container SBOMs are not guest disk inventory. The logs did not record the
-Docker store backend. Publication was also denied by the separate release
-Environment policy. Real Packer validation, offline guest execution, successful
-hosted disk builds and signed populated guest-SBOM publication remain unexercised
-on both architectures. See the [operator migration steps](../../node-images.md#migrate-from-published-native-toolchains-and-out-of-band-disk-inspection).
+template. The [native hosted attempt at 9fbabc03](https://github.com/dsx-ai-factory/nvkr/actions/runs/46756968082)
+built all eight runtime images and launched their consumers by the computed manifest
+digests. All eight Packer builds completed after guest Syft execution, report download
+and cleanup. Six disk jobs admitted nonempty bounded report transport, then failed
+source SBOM construction because in-Run runtime metadata still used an empty prebuilt
+toolchain property. The two Ubuntu 26 ARM64 jobs failed the combined report-transport
+check; the logs do not establish which condition failed. Raw guest reports were not
+retained, so nonempty normalized guest package inventory remains unverified. No disk
+evidence packaging, disk publication or guest SBOM attestation completed.
+
+The corrective contracts carry the selected runtime producer plus authenticated
+manifest/config observations into source SBOMs and reject substitutions when reading
+persisted evidence. Transport failures distinguish tar reads, type, name, empty or
+oversize reports and report count, with bounded header diagnostics. The report limit
+remains 16 MiB; both guest commands already disable Syft file metadata selection.
+These fixes have no subsequent native acceptance Run yet. Signed populated guest-SBOM
+publication remains unexercised on both architectures. See the
+[operator migration steps](../../node-images.md#migrate-from-published-native-toolchains-and-out-of-band-disk-inspection).
 
 | Owner | Implemented and contract-tested | Remaining capability or acceptance |
 |---|---|---|

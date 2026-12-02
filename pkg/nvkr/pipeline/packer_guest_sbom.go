@@ -7,6 +7,7 @@ import (
 	"archive/tar"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path"
@@ -54,23 +55,71 @@ func collectPackerGuestSBOM(ctx context.Context, runtime packerContainerRuntime,
 		return nil, e.Wrap(e.CodeVerifyFailed, err, "unlinking guest inventory transport")
 	}
 	diagnostic := newPackerValidationOutput(nil)
-	if err := runtime.Run(ctx, nil, &packerContainerLimitWriter{writer: file, remaining: maxGuestSBOMBytes + (1 << 20)}, diagnostic, "cp", container+":"+source, "-"); err != nil {
-		return nil, runtimeCommandError(ctx, err, diagnostic.buffer.String(), e.CodeVerifyFailed, "collecting final guest inventory")
-	}
+	copyErr := runtime.Run(ctx, nil, &packerContainerLimitWriter{writer: file, remaining: maxGuestSBOMBytes + (1 << 20)}, diagnostic, "cp", container+":"+source, "-")
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return nil, e.Wrap(e.CodeVerifyFailed, err, "rewinding guest inventory transport")
 	}
 	reader := tar.NewReader(file)
 	header, err := reader.Next()
-	if err != nil || header.Typeflag != tar.TypeReg || header.Name != path.Base(source) || header.Size <= 0 || header.Size > maxGuestSBOMBytes {
-		return nil, e.New(e.CodeVerifyFailed, "guest inventory transport must contain its one declared regular report")
+	if copyErr != nil {
+		reason := "copy failed"
+		if header != nil && header.Size > maxGuestSBOMBytes {
+			reason = "report exceeds byte cap"
+		}
+		cause := runtimeCommandError(ctx, copyErr, diagnostic.buffer.String(), e.CodeVerifyFailed, "collecting final guest inventory")
+		return nil, guestReportTransportError(reason, cause, header)
+	}
+	if err == io.EOF {
+		return nil, guestReportTransportError("report count is zero; want one", nil, header)
+	}
+	if err != nil {
+		return nil, guestReportTransportError("tar header read failed", err, header)
+	}
+	if header.Typeflag != tar.TypeReg {
+		return nil, guestReportTransportError("entry type is not a regular file", nil, header)
+	}
+	if header.Name != path.Base(source) {
+		return nil, guestReportTransportError("entry name differs from declared report", nil, header)
+	}
+	if header.Size == 0 {
+		return nil, guestReportTransportError("report is empty", nil, header)
+	}
+	if header.Size > maxGuestSBOMBytes {
+		return nil, guestReportTransportError("report exceeds byte cap", nil, header)
 	}
 	report, err := heldfile.FromReaderContext(ctx, reader, heldfile.Options{Label: "producer-guest-sbom", MaxBytes: maxGuestSBOMBytes})
 	if err != nil {
-		return nil, e.Wrap(e.CodeVerifyFailed, err, "holding final guest inventory")
+		return nil, guestReportTransportError("tar report read failed", err, header)
 	}
-	if _, err := reader.Next(); err != io.EOF {
-		return nil, errors.Join(e.New(e.CodeVerifyFailed, "guest inventory transport has extra members"), report.Close())
+	next, err := reader.Next()
+	if err == nil {
+		return nil, errors.Join(guestReportTransportError("report count exceeds one", nil, next), report.Close())
+	}
+	if err != io.EOF {
+		return nil, errors.Join(guestReportTransportError("tar trailing header read failed", err, next), report.Close())
 	}
 	return report, nil
+}
+
+// The returned coded error is logged by the caller. Quote and bound the header
+// name so an untrusted report cannot inject log lines or flood diagnostics.
+func guestReportTransportError(reason string, cause error, header *tar.Header) error {
+	summary := fmt.Sprintf("header=unavailable cap=%d", maxGuestSBOMBytes)
+	if header != nil {
+		name := header.Name
+		truncated := len(name) > 128
+		if truncated {
+			name = name[:128]
+		}
+		summary = fmt.Sprintf("name=%q nameTruncated=%t type=0x%02x size=%d cap=%d", name, truncated, header.Typeflag, header.Size, maxGuestSBOMBytes)
+	}
+	if cause != nil {
+		code := e.CodeVerifyFailed
+		var coded *e.Error
+		if errors.As(cause, &coded) && coded.Code == e.CodeTimeout {
+			code = e.CodeTimeout
+		}
+		return e.Wrap(code, cause, "guest inventory transport: %s (%s)", reason, summary)
+	}
+	return e.New(e.CodeVerifyFailed, "guest inventory transport: %s (%s)", reason, summary)
 }

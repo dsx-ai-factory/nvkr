@@ -131,7 +131,11 @@ const IndexSchemaVersion = "nvkr.dev/sbom-index/v2"
 // PerArtifact builds one SBOM per from-source, prebuilt or pinned-tool component (bound to its
 // artifact digest) plus the aggregate index linking them, all deterministic.
 // These documents describe observed composition and confer no publisher authority.
-func PerArtifact(res *buildgraph.Resolved, buildDigest string, artifactHashes map[string]string) (map[string]*BOM, *Index, error) {
+func PerArtifact(res *buildgraph.Resolved, buildDigest string, artifactHashes map[string]string, runtimes ...RuntimeToolchain) (map[string]*BOM, *Index, error) {
+	runtimeProps, err := runtimeToolchainProperties(res, runtimes)
+	if err != nil {
+		return nil, nil, err
+	}
 	comps := append([]catalog.NamedComponent(nil), res.Components...)
 	sort.Slice(comps, func(i, j int) bool { return comps[i].Name < comps[j].Name })
 	boms := make(map[string]*BOM, len(comps))
@@ -141,6 +145,18 @@ func PerArtifact(res *buildgraph.Resolved, buildDigest string, artifactHashes ma
 			continue // an exclusion has no artifact SBOM
 		}
 		b := fromComponentForArch(nc, buildDigest, artifactHashes[nc.Name], target.ExecutableArch(res.Platform))
+		if props, ok := runtimeProps[nc.Name]; ok {
+			var sourceProps []Property
+			for _, prop := range b.Metadata.Component.Properties {
+				if prop.Name != "nvkr:toolchain" {
+					sourceProps = append(sourceProps, prop)
+				}
+			}
+			b.Metadata.Component.Properties = append(sourceProps, props...)
+			sort.Slice(b.Metadata.Component.Properties, func(i, j int) bool {
+				return b.Metadata.Component.Properties[i].Name < b.Metadata.Component.Properties[j].Name
+			})
+		}
 		d, err := b.Digest()
 		if err != nil {
 			return nil, nil, err

@@ -99,7 +99,7 @@ func (owner *LocalRunResult) originalGuestInventory(ctx context.Context, plan *P
 	return nil, "", e.New(e.CodePipelineDrift, "guest inventory has no selected Build")
 }
 
-func validateGuestDiskDocument(plan *Plan, output, component, subject string, bom *sbom.BOM) error {
+func validateGuestDiskDocument(plan *Plan, output, component, subject string, bom *sbom.BOM, runtimes ...sbom.RuntimeToolchain) error {
 	_, artifacts := planIndex(plan)
 	var root Artifact
 	for _, binding := range plan.LifecycleOutputs {
@@ -108,7 +108,7 @@ func validateGuestDiskDocument(plan *Plan, output, component, subject string, bo
 		}
 	}
 	if component != root.Component {
-		return validateDiskBuildDocument(plan, output, component, subject, bom)
+		return validateDiskBuildDocument(plan, output, component, subject, bom, runtimes...)
 	}
 	if err := sbom.ValidateDiskGuestInventory(bom); err != nil {
 		return err
@@ -127,7 +127,7 @@ func validateGuestDiskDocument(plan *Plan, output, component, subject string, bo
 				selected = append(selected, source)
 			}
 		}
-		sources, _, err := sbom.PerArtifact(&buildgraph.Resolved{Platform: build.Platform, Components: selected}, build.BuildDigest, map[string]string{component: subject})
+		sources, _, err := sbom.PerArtifact(&buildgraph.Resolved{Platform: build.Platform, Components: selected}, build.BuildDigest, map[string]string{component: subject}, runtimes...)
 		if err != nil {
 			return err
 		}

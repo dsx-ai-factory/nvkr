@@ -9,16 +9,21 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 )
 
 // Persisted evidence is descriptive until the normal publication gates authenticate it.
-func validateReconciledDiskDocument(plan *Plan, output, component, subject string, bom *sbom.BOM) error {
+func validateReconciledDiskDocument(plan *Plan, output, component, subject string, bom *sbom.BOM, observed pipeline.ArtifactResult) error {
+	runtimes, err := recordedDiskRuntimeToolchain(plan, output, component, observed)
+	if err != nil {
+		return err
+	}
 	if diskGuestInventory(plan, output) {
-		return validateGuestDiskDocument(plan, output, component, subject, bom)
+		return validateGuestDiskDocument(plan, output, component, subject, bom, runtimes...)
 	}
 	if diskBuildProvenance(plan, output) {
-		return validateDiskBuildDocument(plan, output, component, subject, bom)
+		return validateDiskBuildDocument(plan, output, component, subject, bom, runtimes...)
 	}
 	return e.New(e.CodeEngineCapability, "disk evidence mode is not supported")
 }
@@ -75,7 +80,7 @@ func prepareReconciledEvidence(ctx context.Context, plan *Plan, expected Lifecyc
 		if observed.Component != component || !canonical.IsDigest(observed.SHA256) {
 			return reconciledEvidenceFiles{}, e.New(e.CodeVerifyFailed, "disk inventory producer record differs from its planned component")
 		}
-		if err := validateReconciledDiskDocument(plan, expected.Name, component, observed.SHA256, bom); err != nil {
+		if err := validateReconciledDiskDocument(plan, expected.Name, component, observed.SHA256, bom, observed); err != nil {
 			return reconciledEvidenceFiles{}, err
 		}
 		raw, err := bom.Marshal()

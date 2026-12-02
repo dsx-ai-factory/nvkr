@@ -309,6 +309,12 @@ message or mutable tag cannot select an executable image. The logical consumer B
 runtime Build and exact component; vendoring includes the same runtime dependency
 before source identity is derived. Byte-reproducible runtime images are not required.
 The runtime image is an internal Run dependency, not a delivered output slot.
+Its consumers' source SBOM metadata records `nvkr:toolchainBuildDigest` and
+`nvkr:toolchainComponent` from the selected graph binding, plus
+`nvkr:toolchainManifestDigest` and `nvkr:toolchainConfigDigest` from the original
+runtime owner. These replace the prebuilt `nvkr:toolchain` property for in-Run
+runtimes; an empty property or invented registry pin is invalid. Persisted disk
+evidence must match both the selected graph and the consumer's runtime observation.
 
 Changing runtime selection, scanner material, template patch or Packer report contract
 changes logical Build identity. Evidence-mode selection separately changes the

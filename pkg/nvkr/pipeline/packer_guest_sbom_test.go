@@ -7,6 +7,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"slices"
@@ -21,12 +22,13 @@ type guestReportRuntime struct {
 	packerContainerRuntime
 	data []byte
 	args []string
+	err  error
 }
 
 func (r *guestReportRuntime) Run(_ context.Context, _ io.Reader, out, _ io.Writer, args ...string) error {
 	r.args = slices.Clone(args)
 	_, err := out.Write(r.data)
-	return err
+	return errors.Join(err, r.err)
 }
 
 func TestPackerGuestReportTransport(t *testing.T) {
@@ -37,14 +39,20 @@ func TestPackerGuestReportTransport(t *testing.T) {
 		extra, empty bool
 		size         int64
 		want         e.Code
+		diagnostic   string
+		copyFailure  bool
 	}{
 		{name: "exact report", member: "guest.cdx.json", kind: tar.TypeReg},
-		{name: "wrong report", member: "other.json", kind: tar.TypeReg, want: e.CodeVerifyFailed},
-		{name: "directory traversal", member: "../guest.cdx.json", kind: tar.TypeReg, want: e.CodeVerifyFailed},
-		{name: "symlink", member: "guest.cdx.json", kind: tar.TypeSymlink, want: e.CodeVerifyFailed},
-		{name: "extra member", member: "guest.cdx.json", kind: tar.TypeReg, extra: true, want: e.CodeVerifyFailed},
-		{name: "empty", member: "guest.cdx.json", kind: tar.TypeReg, empty: true, want: e.CodeVerifyFailed},
-		{name: "oversize", member: "guest.cdx.json", kind: tar.TypeReg, size: maxGuestSBOMBytes + 1, want: e.CodeVerifyFailed},
+		{name: "wrong report", member: "other.json", kind: tar.TypeReg, want: e.CodeVerifyFailed, diagnostic: "entry name differs"},
+		{name: "directory traversal", member: "../guest.cdx.json", kind: tar.TypeReg, want: e.CodeVerifyFailed, diagnostic: "entry name differs"},
+		{name: "symlink", member: "guest.cdx.json", kind: tar.TypeSymlink, want: e.CodeVerifyFailed, diagnostic: "entry type"},
+		{name: "extra member", member: "guest.cdx.json", kind: tar.TypeReg, extra: true, want: e.CodeVerifyFailed, diagnostic: "report count exceeds one"},
+		{name: "empty", member: "guest.cdx.json", kind: tar.TypeReg, empty: true, want: e.CodeVerifyFailed, diagnostic: "report is empty"},
+		{name: "oversize", member: "guest.cdx.json", kind: tar.TypeReg, size: maxGuestSBOMBytes + 1, want: e.CodeVerifyFailed, diagnostic: "report exceeds byte cap"},
+		{name: "truncated report", member: "guest.cdx.json", kind: tar.TypeReg, size: 100, want: e.CodeVerifyFailed, diagnostic: "tar report read failed"},
+		{name: "bounded header", member: strings.Repeat("x\n", 1024), kind: tar.TypeReg, want: e.CodeVerifyFailed, diagnostic: "nameTruncated=true"},
+		{name: "copy failure", member: "guest.cdx.json", kind: tar.TypeReg, copyFailure: true, want: e.CodeVerifyFailed, diagnostic: "copy failed"},
+		{name: "oversize copy failure", member: "guest.cdx.json", kind: tar.TypeReg, size: maxGuestSBOMBytes + 1, copyFailure: true, want: e.CodeVerifyFailed, diagnostic: "report exceeds byte cap"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var archive bytes.Buffer
@@ -75,6 +83,9 @@ func TestPackerGuestReportTransport(t *testing.T) {
 				}
 			}
 			runtime := &guestReportRuntime{data: archive.Bytes()}
+			if tc.copyFailure {
+				runtime.err = errors.New("synthetic copy failure")
+			}
 			held, err := collectPackerGuestSBOM(t.Context(), runtime, "original-attempt", "/nvkr/output/fde/guest.cdx.json", t.TempDir())
 			if tc.want != "" {
 				if packerErrorCode(err) != tc.want {
@@ -82,6 +93,9 @@ func TestPackerGuestReportTransport(t *testing.T) {
 				}
 				if held != nil {
 					t.Fatal("invalid report retained")
+				}
+				if !strings.Contains(err.Error(), tc.diagnostic) || !strings.Contains(err.Error(), "cap=16777216") || len(err.Error()) > 1200 || strings.Contains(err.Error(), "\n") {
+					t.Fatalf("missing or unbounded diagnostic: %v", err)
 				}
 				return
 			}
@@ -95,6 +109,38 @@ func TestPackerGuestReportTransport(t *testing.T) {
 			}
 			if !slices.Equal(runtime.args, []string{"cp", "original-attempt:/nvkr/output/fde/guest.cdx.json", "-"}) {
 				t.Fatalf("wrong attempt: %q", runtime.args)
+			}
+		})
+	}
+}
+
+func TestPackerGuestReportTarReadDiagnostics(t *testing.T) {
+	for _, tc := range []struct {
+		name, data, diagnostic string
+	}{
+		{"missing", "", "report count is zero"},
+		{"malformed header", "not a tar header", "tar header read failed"},
+		{"malformed trailing header", "trailing", "tar trailing header read failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := []byte(tc.data)
+			if tc.name == "malformed trailing header" {
+				var archive bytes.Buffer
+				tw := tar.NewWriter(&archive)
+				if err := tw.WriteHeader(&tar.Header{Name: "guest.cdx.json", Typeflag: tar.TypeReg, Size: 1, Mode: 0600}); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := tw.Write([]byte("x")); err != nil {
+					t.Fatal(err)
+				}
+				if err := tw.Flush(); err != nil {
+					t.Fatal(err)
+				}
+				data = append(archive.Bytes(), data...)
+			}
+			held, err := collectPackerGuestSBOM(t.Context(), &guestReportRuntime{data: data}, "attempt", "/output/guest.cdx.json", t.TempDir())
+			if held != nil || packerErrorCode(err) != e.CodeVerifyFailed || !strings.Contains(err.Error(), tc.diagnostic) || !strings.Contains(err.Error(), "header=unavailable cap=16777216") {
+				t.Fatalf("wrong diagnostic: %v", err)
 			}
 		})
 	}

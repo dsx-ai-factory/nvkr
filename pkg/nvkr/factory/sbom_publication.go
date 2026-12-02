@@ -103,7 +103,7 @@ func sbomPublicationObjects(ctx context.Context, plan *Plan, artifact Artifact, 
 		}
 		objects = append(objects, delivery.ObjectInput{Name: "sbom-" + strings.TrimPrefix(digest, "sha256:"), Kind: "sbom", ArtifactType: "application/vnd.cyclonedx+json", LayerMediaType: "application/vnd.cyclonedx+json", SemanticDigest: digest, Bytes: bomRaw})
 		if plan.hasCompiledDiskTarget(artifact.BuildTarget, artifacts) {
-			if err := validateReconciledDiskDocument(plan, artifact.BuildTarget, entry.Artifact, entry.ArtifactSHA, &bom); err != nil {
+			if err := validateReconciledDiskDocument(plan, artifact.BuildTarget, entry.Artifact, entry.ArtifactSHA, &bom, result); err != nil {
 				return nil, err
 			}
 			continue

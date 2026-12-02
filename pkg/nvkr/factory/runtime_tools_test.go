@@ -148,6 +148,7 @@ func TestRuntimeToolChangesLogicalBuildAndBindsEvidence(t *testing.T) {
 			if consumers != 3 {
 				t.Fatalf("got %d runtime consumers, want VM, OCI build and shared vendor", consumers)
 			}
+			testDiskRuntimeSBOMEvidence(t, plan)
 		})
 	}
 }
