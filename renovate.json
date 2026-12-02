@@ -31,7 +31,7 @@
     "**/testdata/**"
   ],
   "timezone": "America/Los_Angeles",
-  "schedule": ["at any time"],
+  "schedule": ["* * * * 1"],
   "dependencyDashboard": {
     "enabled": true
   },
@@ -40,15 +40,30 @@
   "automerge": false,
   "packageRules": [
     {
-      "description": "Update the application module together and refresh its sums.",
+      "description": "Reserve major migrations for explicit maintainer approval.",
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Update Go modules together and tidy local replacement dependents too.",
       "matchManagers": ["gomod"],
       "groupName": "Go dependencies",
-      "postUpdateOptions": ["gomodTidy"]
+      "postUpdateOptions": ["gomodTidyAll"]
     },
     {
       "description": "Keep related action invocations such as CodeQL init and analyze together.",
       "matchManagers": ["github-actions"],
       "groupName": "GitHub Actions"
+    },
+    {
+      "description": "Runner images are admitted by CI contracts and require coordinated changes.",
+      "matchDatasources": ["github-runners"],
+      "enabled": false
+    },
+    {
+      "description": "The linter version must match its checksum-pinned installer and CI contract.",
+      "matchPackageNames": ["golangci/golangci-lint"],
+      "enabled": false
     },
     {
       "description": "Update isolated Go tools and their indirect dependencies separately from the application.",
@@ -77,19 +92,19 @@
       "rangeStrategy": "pin"
     },
     {
-      "description": "Update the Tekton runner Dockerfile and its matching input pin together.",
+      "description": "Update the Tekton Docker CLI and daemon pins together.",
       "matchFileNames": ["toolchains/tekton-kind/Dockerfile", "toolchains/tekton-kind/pins.json"],
-      "groupName": "Tekton runner base",
+      "groupName": "Tekton Docker",
       "pinDigests": true
     }
   ],
   "customManagers": [
     {
       "customType": "regex",
-      "description": "The Tekton runner base is duplicated in its handwritten Dockerfile; neither file needs NVKR regeneration.",
+      "description": "Keep the Tekton Docker CLI and daemon versions together; the CLI also appears in the handwritten Dockerfile.",
       "managerFilePatterns": ["/^toolchains/tekton-kind/pins\\.json$/"],
       "matchStrings": [
-        "\"runnerBase\": \"(?<depName>docker\\.io/library/docker):(?<currentValue>[^\"@]+)@(?<currentDigest>sha256:[a-f0-9]{64})\""
+        "\"(?:runnerBase|runtimeImage)\": \"(?<depName>docker\\.io/library/docker):(?<currentValue>[^\"@]+)@(?<currentDigest>sha256:[a-f0-9]{64})\""
       ],
       "datasourceTemplate": "docker",
       "versioningTemplate": "docker"
