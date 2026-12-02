@@ -12,7 +12,8 @@
   Definitions).
 - **Scope:** Discovery, selection, Run binding, test-environment admission, execution and result recording for
   imported validation suites. It does not define hardware provider integrations, CI scheduling, authenticated
-  publication membership or release qualification.
+  publication membership or release qualification. [ADR-32](0032-validation-plan.md) describes what to validate for
+  a published release.
 
 ## Context
 
