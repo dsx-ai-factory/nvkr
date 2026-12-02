@@ -46,21 +46,14 @@ binary-scan finding is not cleared by tool compilation or demo checks. Installin
 containerd daemon or make Docker's API a containerd endpoint. Tool acquisition, native compilation and daemon
 readiness remain separate from complete demo acceptance.
 
-The tagged-release `native-capi-exec-init-image` pins the CAPI init image parent that NVKE v0.23.0
-selects. NVKE main pins its own parent, so the separately reviewed `native-capi-exec-init-image-main`
-acquisition follows current main, and exact-main local source preparation for the nightly selects it in
-place of the tagged acquisition. The runtime still verifies the source-owned image parent exactly. The
-`-main` lock entry keeps the `nvke-deploy` tag, `v0.23.0`; it does not record which NVKE main commit
-introduced the parent.
+`native-capi-exec-init-image` and `native-capi-exec-plugin-image` pin the CAPI SPIFFE exec-auth images
+that the tagged NVKE release selects. NVKE main moves these images independently. When the nightly
+freezes main, exact-main local source preparation reads both references from the frozen commit's
+`capi-spiffe-exec-auth` controller overlays. All four overlays must agree on each image. Preparation
+then resolves each platform's image from that index digest and acquires it in place of the tagged pin.
 
-When NVKE main changes that parent, repin it in one change:
-
-1. Set the `native-capi-exec-init-image-main` image in `registry.yaml` to NVKE main's index digest.
-2. Remove its lock entry, then run
-   `nvkr catalog pin-artifacts --catalog inputs/catalogs/tools native-capi-exec-init-image-main`.
-3. Run `make producer-overlays-generate` to refresh `variants/nightly-go.json`.
-4. Run `make maintained-bundles-generate`, then `make workflows-check`.
-5. Update the reviewed parent in `pkg/nvkr/catalog/native_catalog_platforms_test.go`.
-
-`native-capi-exec-plugin-image` has no current-main counterpart, so an NVKE main change to the plugin
-image still fails the nightly until both lanes agree again.
+The repository stays the one reviewed here; a reference to another repository fails with
+`NVKR-E-UNVERIFIED-REF`. The digest itself is NVKE's, so this unsigned lane keeps no separate NVKR review
+of it. The runtime still compares each overlay with its acquired image exactly. Release bundles and the
+default demo keep the tagged pins. `native-capi-exec-init-image-main` remains an alias of the tagged
+init image; the nightly does not select it.
