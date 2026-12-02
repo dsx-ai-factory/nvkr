@@ -5,7 +5,8 @@
 # Throwaway S3-compatible service for selective boot-asset publication tests.
 #
 #   boot-s3-harness.sh test      start a service, run the exported publish and
-#                                S3-only verify round trip against it, stop it
+#                                S3-only verify round trip against it, stop it;
+#                                its temporary root is kept and its path printed
 #   boot-s3-harness.sh up DIR    start a service; DIR must be empty and receives
 #                                its CA, config, container id and env file
 #   boot-s3-harness.sh down DIR  stop the service started in DIR
@@ -22,6 +23,7 @@ image='docker.io/chrislusf/seaweedfs@sha256:ccad23e18639c8b98cee17e7100b95830a06
 bucket=nvkr-boot
 access_key=nvkr-boot-test
 secret_key=nvkr-boot-test-secret
+label=dev.nvkr.boot-s3-harness
 
 up() {
   local dir port code
@@ -52,37 +54,75 @@ up() {
   {"name":"anonymous","actions":["Read:$bucket"]}
 ]}
 JSON
-  docker run --detach --rm --cpus=1 --memory=512m --publish 127.0.0.1::8333 \
+  # The label names this directory, so down stops only the service started here.
+  docker run --detach --rm --cpus=1 --memory=512m --publish 127.0.0.1::8333 --label "$label=$dir" \
     --volume "$dir:/etc/nvkr-boot-s3:ro" "$image" mini -dir=/data \
     -s3.config=/etc/nvkr-boot-s3/s3.json -s3.cert.file=/etc/nvkr-boot-s3/server.pem \
     -s3.key.file=/etc/nvkr-boot-s3/server.key -bucket="$bucket" -master.telemetry=false \
     -volume.max=2 -master.volumeSizeLimitMB=128 -webdav=false -admin.ui=false \
     -s3.port.iceberg=0 -s3.port.lance=0 >"$dir/container"
-  port=$(docker port "$(cat "$dir/container")" 8333/tcp | head -n 1)
+  # From here every failure stops the started container, also for a standalone up.
+  if ! port=$(docker port "$(cat "$dir/container")" 8333/tcp | head -n 1) || [[ -z "$port" ]]; then
+    start_failed "$dir" "service port is unavailable"
+    return 1
+  fi
   port=${port##*:}
   for ((attempt = 0; attempt < 60; attempt++)); do
     code=$(curl --silent --max-time 2 --cacert "$dir/ca.pem" --output /dev/null \
       --write-out '%{http_code}' "https://127.0.0.1:$port/$bucket/" || true)
     if [[ "$code" == 200 || "$code" == 403 ]]; then
       # Shell-quoted, so a directory with spaces still sources cleanly.
-      printf '%s=%q\n' NVKR_TEST_BOOT_S3_ENDPOINT "https://127.0.0.1:$port" \
+      if ! printf '%s=%q\n' NVKR_TEST_BOOT_S3_ENDPOINT "https://127.0.0.1:$port" \
         NVKR_TEST_BOOT_S3_CA "$dir/ca.pem" NVKR_TEST_BOOT_S3_BUCKET "$bucket" \
-        NVKR_TEST_BOOT_S3_ACCESS_KEY "$access_key" NVKR_TEST_BOOT_S3_SECRET_KEY "$secret_key" >"$dir/env"
+        NVKR_TEST_BOOT_S3_ACCESS_KEY "$access_key" NVKR_TEST_BOOT_S3_SECRET_KEY "$secret_key" >"$dir/env"; then
+        start_failed "$dir" "cannot write $dir/env"
+        return 1
+      fi
       echo "boot-s3-harness: S3 at https://127.0.0.1:$port, environment in $dir/env"
       return 0
     fi
     sleep 1
   done
-  docker logs "$(cat "$dir/container")" >&2 || true
-  down "$dir"
-  echo "boot-s3-harness: service did not become ready" >&2
+  start_failed "$dir" "service did not become ready"
   return 1
 }
 
+start_failed() {
+  docker logs "$(cat "$1/container")" 2>&1 | tail -n 50 >&2 || true
+  down "$1" || true
+  echo "boot-s3-harness: $2" >&2
+}
+
+# down stops only a full container id that carries this directory's harness
+# label. An already absent container (--rm after exit) is not a failure; any
+# other Docker error is reported and fails.
 down() {
-  if [[ -s "$1/container" ]]; then
-    docker stop "$(cat "$1/container")" >/dev/null || true
+  local dir id owner
+  [[ -s "$1/container" ]] || return 0
+  dir=$(cd "$1" && pwd -P)
+  id=$(<"$dir/container")
+  if [[ ! "$id" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "boot-s3-harness: $dir/container is not a full container id" >&2
+    return 1
   fi
+  if ! owner=$(docker inspect --format "{{index .Config.Labels \"$label\"}}" "$id" 2>"$dir/down.log"); then
+    docker_absent "$dir/down.log" && return 0
+    cat "$dir/down.log" >&2
+    return 1
+  fi
+  if [[ "$owner" != "$dir" ]]; then
+    echo "boot-s3-harness: container $id was not started from $dir" >&2
+    return 1
+  fi
+  if ! docker stop "$id" >/dev/null 2>"$dir/down.log"; then
+    docker_absent "$dir/down.log" && return 0
+    cat "$dir/down.log" >&2
+    return 1
+  fi
+}
+
+docker_absent() {
+  grep -qiE 'no such (container|object)' "$1"
 }
 
 run_test() {
@@ -90,7 +130,8 @@ run_test() {
   # Global, so the EXIT trap still sees it after this function returns.
   dir=$(mktemp -d)
   # Stop the service on any exit, including an interrupted or cancelled test.
-  trap 'down "$dir"' EXIT
+  # A cleanup failure fails an otherwise passing run; an earlier failure keeps its status.
+  trap finish EXIT
   trap 'exit 130' INT TERM
   up "$dir"
   set -a
@@ -109,6 +150,17 @@ run_test() {
     docker logs "$(cat "$dir/container")" 2>&1 | tail -n 50 >&2 || true
   fi
   return "$status"
+}
+
+finish() {
+  local status=$?
+  if ! down "$dir"; then
+    echo "boot-s3-harness: stopping the service failed" >&2
+    ((status != 0)) || status=1
+  fi
+  # Files are never deleted here; the root holds the TLS material, config and logs.
+  echo "boot-s3-harness: kept $dir" >&2
+  exit "$status"
 }
 
 case "${1:-}" in
