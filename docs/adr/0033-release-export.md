@@ -43,7 +43,7 @@ template:
   apiVersion: nvke.nvidia.com/v1alpha1
   kind: NVKEInstallManifest
   metadata:
-    name: nvke-v0.24.0-from-provisioned
+    name: nvke
   siteNodeProvider: provisioned
   seed:
     deploymentTool: helmfile
@@ -77,7 +77,7 @@ The result for a Release that has the seed bundle:
 apiVersion: nvke.nvidia.com/v1alpha1
 kind: NVKEInstallManifest
 metadata:
-  name: nvke-v0.24.0-from-provisioned
+  name: nvke
 siteNodeProvider: provisioned
 seed:
   deploymentTool: helmfile
@@ -199,8 +199,6 @@ output is unverified. Neither signs. `release export` without `--spec` keeps tod
 
 **Negative**
 
-- The version in `metadata.name` is template text, so each release needs a spec edit in the deployer's
-  repository and a pin update in NVKR.
 - Each `siteNodeProvider` value, and seed-only against seed-plus-site, needs its own spec in NVKE's
   repository.
 - The Plan records the spec and schema pins, and the Plan digest is in the release metadata. A pin change
