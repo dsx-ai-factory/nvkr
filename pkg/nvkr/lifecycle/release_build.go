@@ -5,6 +5,7 @@ package lifecycle
 
 import (
 	"context"
+	"errors"
 	"regexp"
 	"slices"
 	"sort"
@@ -18,10 +19,15 @@ import (
 
 // PublishedOutput is one output the release's signed metadata lists, which is
 // what the producing Run published and not what its Plan declared. Its
-// reference and digest are pinned by the verified root, so a pull by digest
-// authenticates the bytes, but the output's own signature and evidence are not
-// verified here. Components names what the output was built from, so a caller
-// can join it with the Plan's sources.
+// reference and digest are pinned by the verified root, but the output's own
+// signature and evidence are not verified here. Reference is the subject a pull
+// checks, and the digest inside it is the one a pull compares. Digest is the
+// output's release-content identity. It equals the digest in Reference except
+// for semantic kinds such as apt-repository, whose Digest is not the manifest
+// digest, so a caller pulls by the digest in Reference and never by Digest.
+// Components names what the output was built from, so a caller can join it with
+// the components of the returned Plan. PublishedOutput keeps its JSON tags
+// because it is the part of a ReleaseBuild a caller may serialize.
 type PublishedOutput struct {
 	Name       string   `json:"name"`
 	Kind       string   `json:"kind"`
@@ -82,8 +88,11 @@ type openHandoffFunc func(context.Context, qualificationorigin.RunLocator) (qual
 // and one handoff download, where the artifact check verifies every output. The
 // outputs are those the verified root's metadata lists.
 //
-// The handoff is a CI artifact and expires. A release whose handoff is gone
-// cannot be read this way.
+// The handoff is a CI artifact and expires. A release whose handoff has expired
+// or been deleted cannot be read this way, and the read fails with
+// CodeProvenanceMissing and a message that says so. A handoff that does not
+// match the attempt, the release or the signed Plan digest fails with
+// CodeVerifyFailed.
 func ReadReleaseBuild(ctx context.Context, reference, policyPath string, options QualificationRuntimeOptions) (ReleaseBuild, error) {
 	policy, consumer, err := prepareQualificationReference(ctx, reference, policyPath, options)
 	if err != nil {
@@ -152,6 +161,9 @@ func readReleaseBuildWithPolicy(ctx context.Context, reference string, policy Qu
 	}
 	origin, raw, closeSource, err := openHandoff(ctx, locator)
 	if err != nil {
+		if errors.Is(err, qualificationorigin.ErrHandoffGone) {
+			return ReleaseBuild{}, e.Wrap(e.CodeProvenanceMissing, err, "the release's handoff has expired or been deleted, so this release can no longer be read")
+		}
 		return ReleaseBuild{}, err
 	}
 	defer func() {

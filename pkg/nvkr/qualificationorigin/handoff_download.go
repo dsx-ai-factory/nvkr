@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -39,6 +40,12 @@ func QualificationArtifactName(locator RunLocator) (string, error) {
 	}
 	return "nvkr-qualification-" + locator.RunID + "-" + locator.Attempt, nil
 }
+
+// ErrHandoffGone is wrapped by the errors that report a handoff artifact the
+// provider no longer holds, because it has expired or been deleted. A caller that
+// can tell the two causes apart from a mismatched handoff checks for it with
+// errors.Is. The error code of each case is unchanged.
+var ErrHandoffGone = errors.New("the qualification handoff has expired or been deleted")
 
 type qualificationArtifactList struct {
 	TotalCount json.Number             `json:"total_count"`
@@ -97,6 +104,9 @@ func (g *GitHub) DownloadQualificationHandoff(ctx context.Context, source *Sourc
 	if err := source.Require(); err != nil {
 		return nil, err
 	}
+	if listing.TotalCount == "0" && len(listing.Artifacts) == 0 {
+		return nil, e.Wrap(e.CodeProvenanceMissing, ErrHandoffGone, "qualification requires exactly one handoff artifact for the selected attempt")
+	}
 	if listing.TotalCount != "1" || len(listing.Artifacts) != 1 {
 		return nil, e.New(e.CodeProvenanceMissing, "qualification requires exactly one handoff artifact for the selected attempt")
 	}
@@ -139,6 +149,9 @@ func (g *GitHub) DownloadQualificationHandoff(ctx context.Context, source *Sourc
 
 func (artifact qualificationArtifact) validate(name string, origin Description) error {
 	run := artifact.WorkflowRun
+	if artifact.Expired != nil && *artifact.Expired {
+		return e.Wrap(e.CodeVerifyFailed, ErrHandoffGone, "qualification artifact does not belong to the exact non-expired source handoff")
+	}
 	if !numberPattern.MatchString(string(artifact.ID)) || artifact.Name != name || artifact.Expired == nil || *artifact.Expired ||
 		string(run.ID) != origin.RunID || run.HeadSHA != origin.Commit || run.HeadBranch != origin.SourceBranch() ||
 		!numberPattern.MatchString(string(run.RepositoryID)) || run.RepositoryID != run.HeadRepositoryID {
