@@ -46,6 +46,9 @@ environment:             # literals or ${inputs.<role>.path|version}
   GOCACHE: /cache/go-build   # the shipped suites also set GOPATH, GOFLAGS, HOME, ...
   NVKECTL: ${inputs.executable.path}
   NVKECTL_EXPECTED_VERSION: ${inputs.executable.version}
+results:                 # optional result interpreter
+  interpreter: go-test-json/v1
+  requiredPackages: [command-line-arguments]
 requires:
   platforms: [linux/amd64, linux/arm64]
   capabilities: [docker]
@@ -61,6 +64,13 @@ argument. Any other `${` text, including a literal `${`, fails loading. `acquisi
 not reference `path`, because acquisition runs without inputs; an `environment` value that does names
 a path that exists only while `command` runs. The catalog directory
 may be given in any spelling (`./dir`, `dir/`); a symlinked catalog root is refused.
+
+`results` is optional. `interpreter` must be `go-test-json/v1`, and `requiredPackages` lists 1 to 64
+unique Go package paths, whose elements neither start nor end with a dot, each of which must have a
+passing top-level test. Both shipped
+registrations declare it: `nvke/nvkectl/cli` requires `github.com/dsx-ai-factory/nvke/cli/cmd/nvkectl`
+and `nvke/nvkectl/contract` requires `command-line-arguments`, the package name Go gives the
+contract tests' files.
 
 ### Run registrations
 
@@ -104,7 +114,7 @@ JSON, shown here formatted and with one suite:
                 "format": "executable", "digest": "sha256:…"}],
     "testOrigin": {"repository": "https://github.com/dsx-ai-factory/nvke", "commit": "…", "tree": "…"},
     "executionImage": {"reference": "golang@sha256:…"},
-    "results": {"status": "passed", "interpreter": null},
+    "results": {"status": "passed", "interpreter": "go-test-json/v1"},
     "cleanup": {"state": "complete"}
   }]
 }
@@ -112,8 +122,8 @@ JSON, shown here formatted and with one suite:
 
 `documentDigest` is the SHA-256 of the registration file's exact bytes and `inputs[].digest` the
 tested build subject. Fields that were not observed are null; a suite that never started has a
-null `results.status` and a reason. `results.interpreter` is null because no registration
-declares a result interpreter yet, so the verdict follows ADR-24's interim process-outcome rule. The overall `status` is `canceled` when the command was
+null `results.status` and a reason. `results.interpreter` names the interpreter that was applied,
+and is null when none was: the registration declares none, or the command did not exit 0. The overall `status` is `canceled` when the command was
 interrupted by the time it released the Run, otherwise `execution-error` if any suite had one, a
 suite's cleanup failed or the Run could not be released, `failed` if any suite failed, and `passed`
 only when every suite passed and cleaned up and the Run was released. The exit status is that of the first suite error (a failed
@@ -169,12 +179,20 @@ at `/cache` or `/tmp`, as the shipped suites do. Proxy variables (`HTTP_PROXY`, 
 are bound empty, so proxies configured for the Docker client, which may carry credentials, never
 reach either command. Acquisition through a proxy needs a later environment that delivers it explicitly.
 
-No registration declares a result interpreter yet, so under ADR-24's interim rule the verdict
-comes from the process outcome only. Exit status 0 is passed and any other exit status is failed. Exit status 125–127 (which the container runtime uses when it cannot launch the command, and which a suite's own use cannot be told apart from), a timeout,
-a cancellation, a setup failure or input bytes that changed during the run are an execution
-error. Raw output is passed through unchanged. Unlike the profile route below, the result checks
-for missing, empty, skipped or incomplete Go test results are not applied, so a suite that
-exits 0 having skipped its tests passes. A pass also becomes an execution error if the Run is
+Any exit status other than 0 is failed. Exit status 125–127 (which the container runtime uses when
+it cannot launch the command, and which a suite's own use cannot be told apart from), a timeout, a
+cancellation, a setup failure or input bytes that changed during the run are an execution error.
+At exit 0, a registration without `results` passes. With
+`go-test-json/v1`, the command's standard output is passed through unchanged, and up to 256 MiB of it is
+also kept in the suite workspace, then read as `go test -json` events; more output is an execution error.
+Lines that do not start with `{` and build output events are ignored. A suite canceled by the time its
+output has been read is an execution error, not an interpreted verdict. The suite fails
+when a package fails to build, when any test or package fails or is skipped, when no top-level test ran, when a run of a top-level test
+did not pass, when a started package did not pass, when a required package has no passing top-level test, or
+when an event is malformed or a line exceeds 16 MiB. These
+are the profile route's result checks, with the required packages moved into the registration.
+Package membership is a guard, not an upstream inventory of required tests, so a pass still does
+not establish that testing was complete. A pass also becomes an execution error if the Run is
 not held intact through the suite or the input recheck is canceled. Cleanup is recorded
 separately and never replaces a suite failure: it fails when the workspace cannot be removed or
 a failed, timed-out or canceled container cannot be confirmed removed. Directories a suite left
