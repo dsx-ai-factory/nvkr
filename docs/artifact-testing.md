@@ -93,7 +93,10 @@ Both commands run in the bound image as the invoking user's UID and GID, not the
 user, from `/src/<workingDirectory>`. The first element of each command replaces the image's
 entrypoint and default command, so an image entrypoint cannot run in its place. Execution refuses to start when NVKR runs as root
 (`engine-capability`): without user-namespace remapping, root in the container would be root on the
-host if the container were ever escaped. Run NVKR as an unprivileged user. Both commands run with
+host if the container were ever escaped. Run NVKR as an unprivileged user. The runtime must map
+the container's UID and GID to the invoking user, as rootful Docker and Docker Desktop do; under
+rootless Docker or user-namespace remapping the suite cannot write its private `/cache`, and
+these runtimes are not yet detected before work starts. Both commands run with
 a read-only root filesystem, all capabilities dropped, no new privileges and the same
 `environment`. The executor mounts the test origin read-only at `/src`, a
 private writable `/cache` shared by both commands, and a private `/tmp`; it adds no environment

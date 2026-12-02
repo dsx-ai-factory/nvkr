@@ -364,12 +364,14 @@ func processVerdict(err error, result *SuiteExecution) error {
 	return codedAs(err, e.CodeBuildFailed, "suite command failed")
 }
 
-// setupFailure records a failure before the suite command ran. A setup command
-// stopped by its own timeout is not a cancellation, even when the caller
-// cancels during its cleanup.
+// setupFailure records a failure before the suite command ran. Setup is
+// recorded as canceled only when the caller's cancellation or deadline stopped
+// it: a setup command that failed or hit its own timeout keeps that outcome even
+// when the caller cancels during its cleanup.
 func setupFailure(ctx context.Context, result *SuiteExecution, err error) error {
 	result.Status, result.Reason = StatusExecutionError, "setup failed: "+err.Error()
-	if ctx.Err() != nil && !errors.Is(err, pipeline.ErrCommandTimedOut) {
+	stopped := errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+	if ctx.Err() != nil && stopped && !errors.Is(err, pipeline.ErrCommandTimedOut) {
 		result.Termination = TerminationCanceled
 	}
 	return err

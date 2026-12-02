@@ -186,8 +186,10 @@ func removeIsolatedContainer(ctx context.Context, grace time.Duration, docker st
 }
 
 // runBoundedContainer uses the existing runtime boundary and cleanup registry.
-// Registration precedes process start; cleanup has an independent bounded context
-// and is joined before returning. A container that could not be confirmed removed
+// Registration precedes process start, and the timeout starts once the container
+// is registered; cleanup has an independent bounded context and is joined
+// before returning. A command that returned successfully stays successful even
+// if cancellation arrives before cleanup. A container that could not be confirmed removed
 // is reported with ErrContainerNotRemoved alongside the run's own error.
 func runBoundedContainer(ctx context.Context, name string, timeout time.Duration, args []string, stdout, stderr io.Writer,
 	run func(RunOptions, ...string) error, cleanup reaperCleanupCommand) error {
@@ -197,27 +199,33 @@ func runBoundedContainer(ctx context.Context, name string, timeout time.Duration
 	if stderr == nil {
 		stderr = io.Discard
 	}
-	bounded, cancel := context.WithTimeoutCause(ctx, timeout, ErrCommandTimedOut)
-	defer cancel()
-	reap := newReaperWithCleanup(bounded, "docker", cleanup)
+	owned, release := context.WithCancelCause(ctx)
+	defer release(nil)
+	reap := newReaperWithCleanup(owned, "docker", cleanup)
 	defer reap.close()
-	opts := RunOptions{Ctx: bounded, Runtime: "docker", Stdout: stdout, Stderr: stderr, reap: reap}
-	if err := registerContainer(opts, name); err != nil {
+	if err := registerContainer(RunOptions{Ctx: owned, reap: reap}, name); err != nil {
 		return err
 	}
+	bounded, cancel := context.WithTimeoutCause(owned, timeout, ErrCommandTimedOut)
+	defer cancel()
+	// The command's timeout also starts the registered container's cleanup.
+	stopLink := context.AfterFunc(bounded, func() { release(context.Cause(bounded)) })
+	defer stopLink()
+	opts := RunOptions{Ctx: bounded, Runtime: "docker", Stdout: stdout, Stderr: stderr, reap: reap}
 	err := run(opts, args...)
-	// Classify execution before independently bounded cleanup. Its deadline
-	// must not turn an already-completed failure into a timeout.
-	// The cause records which ended it first: this command's timeout
+	// Classify a failed execution before independently bounded cleanup, whose
+	// deadline must not turn an already-completed failure into a timeout. The
+	// cause records which stopped it first: this command's timeout
 	// (ErrCommandTimedOut) or the caller's cancellation or deadline.
 	var executionErr error
-	if bounded.Err() != nil {
+	if err != nil && bounded.Err() != nil {
 		executionErr = context.Cause(bounded)
 	}
 	if err == nil {
 		reap.forget(name)
 	}
 	cancel()
+	release(nil)
 	reap.close()
 	if executionErr != nil {
 		err = e.Wrap(e.CodeTimeout, executionErr, "container execution canceled")

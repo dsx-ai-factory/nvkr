@@ -181,7 +181,8 @@ interpreter decided. Until a registration declares one, the verdict is the proce
 any other exit status failed, except 125–127, which the container runtime uses when the command could not be
 launched. A launch error, timeout, cancellation or failed setup is an execution error.
 That interim rule cannot detect a suite that skips its tests and exits zero, and the result records that no
-interpreter decided. Neither proves exhaustive coverage, so results say completeness is unknown.
+interpreter decided. Neither proves exhaustive coverage, so a verdict never establishes that testing was
+complete.
 
 The lane is **none (descriptive)**. A pass is a diagnostic result: it issues no ConformanceReceipt, satisfies
 no ADR-13 evidence and cannot authorize signing or promotion (ADR-16).

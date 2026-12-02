@@ -372,9 +372,26 @@ func TestIsolatedCommandKeepsFirstStopCause(t *testing.T) {
 	}
 }
 
-// isolatedTestTimeout is long enough for the fake runtime to start before the
-// command's own timeout fires, and short enough to keep the tests fast.
-const isolatedTestTimeout = 100 * time.Millisecond
+// isolatedTestTimeout is the command timeout for tests that need it to fire.
+// The timeout starts only after the container is registered, so it never
+// preempts the fake runtime.
+const isolatedTestTimeout = time.Millisecond
+
+// A command that returned successfully stays successful when the caller
+// cancels before cleanup; the invocation reports the cancellation.
+func TestIsolatedCommandKeepsSuccessBeforeLateCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	command := isolatedFixture(t)
+	err := runBoundedContainer(ctx, "nvkr-fixture", command.Timeout, command.arguments("nvkr-fixture"), io.Discard, io.Discard,
+		func(RunOptions, ...string) error {
+			cancel()
+			return nil
+		}, func(context.Context, time.Duration, string, []string) error { return nil })
+	if err != nil {
+		t.Fatalf("successful command replaced by a later cancellation: %v", err)
+	}
+}
 
 // runIsolatedFixture runs the fixture under a fixed owned name.
 func runIsolatedFixture(t *testing.T, command IsolatedCommand, run func(RunOptions, ...string) error, cleanup reaperCleanupCommand) error {

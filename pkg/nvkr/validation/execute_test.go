@@ -337,6 +337,11 @@ func TestExecuteOutcomes(t *testing.T) {
 			f.results = []error{timedOut}
 			f.during = func(pipeline.IsolatedCommand) { cancel() }
 		}, StatusExecutionError, "", -1, e.CodeTimeout, 1},
+		{"acquisition-failed-then-canceled", func(t *testing.T, f *fakeExecutor, _ *fakeRun, cancel context.CancelFunc) {
+			// Acquisition exited 1 on its own; cancellation during its cleanup does not relabel it.
+			f.results = []error{exitStatus(t, 1)}
+			f.during = func(pipeline.IsolatedCommand) { cancel() }
+		}, StatusExecutionError, "", -1, e.CodeBuildFailed, 1},
 		{"acquisition-canceled", func(_ *testing.T, f *fakeExecutor, _ *fakeRun, cancel context.CancelFunc) {
 			f.results = []error{e.Wrap(e.CodeTimeout, context.Canceled, "container execution canceled")}
 			f.during = func(pipeline.IsolatedCommand) { cancel() }
