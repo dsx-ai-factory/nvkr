@@ -2074,6 +2074,10 @@ requires the completed required job, and consumers always authenticate the origi
 Actual provider execution, downstream serving, boot and package installation remain separately recorded
 acceptance, not a new generated provisioning or qualification workflow.
 
+#### Proposed: ReleaseExport job after publication
+
+This subsection is a proposal. Nothing in it is implemented or accepted yet. The compiler would add each export's spec and schema pin to the Plan, so `run generate --check` reports a changed spec or schema. The generated pipeline runs each export in its own job after the Release is published and verified. The job authenticates the Release again, fills and validates the file, signs it with the Run's hosted keyless signer and uploads the file and bundle as a Run artifact. A failed job fails the Run. The Release stays published, and signing, SBOMs and verification of each output don't depend on the job. See the [design](../release-export-design.md#ci-step).
+
 ## Consequences
 
 **Positive**

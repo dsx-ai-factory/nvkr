@@ -146,6 +146,10 @@ is attempted on the URL. In the other direction a **from-source component has ex
 closure per hermetic build. A component needing bytes from two repositories is two components, or one source
 that vendors the other.
 
+#### Proposed: ReleaseExport schema pin
+
+This subsection is a proposal. Nothing in it is implemented or accepted yet. The catalog would accept a pin kind, `export-schema-file/v1`, for a deployer's schema file. It records the source, commit, path and file SHA-256, and NVKR checks the hash before parsing. Offline, a missing or changed schema is refused rather than fetched. The export spec itself is a file stored with the Definition and has no pin. See the [design](../release-export-design.md#where-the-schema-comes-from).
+
 ### 2. The lock feeds logical build identity for selected producers
 
 Load-time resolution combines `registry.yaml` and `pins.lock.yaml` into a fully pinned catalog. Each Definition

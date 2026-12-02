@@ -282,6 +282,10 @@ policy and exact output membership. There is no new delivery signature, derived 
 verdict. The transport inventory locates bytes and does not authorize a destination, freshness, boot, full
 Release scope or qualification. Existing evidence minimums remain enforced.
 
+#### Proposed: ReleaseExport signing and verification
+
+This subsection is a proposal. Nothing in it is implemented or accepted yet. The CI step after publish would sign each export file with the GitHub hosted keyless signer the Run already uses. The statement's subject is the file name and SHA-256. Its predicate records the Release reference, the Run and attempt IDs, and the SHA-256 of the spec and schema. An operator runs `nvkr release export verify` with the Release reference, signer identity and issuer they accept, the flags `release verify` already uses. It checks the signature, the signer, that the file hash equals the signed subject and that the signed Release reference equals the one given. With the opt-in OCI switch, the file and its bundle are pushed as referrers of the Release root through the SBOM attestation push path and found with the existing bounded discovery, with no change to either. See the [design](../release-export-design.md#signing-and-verification).
+
 ## Consequences
 
 **Positive**

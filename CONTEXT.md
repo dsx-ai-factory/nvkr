@@ -500,6 +500,14 @@ An explicit OCI representation is recorded in the digest-bound root-index annota
 selection does not authorize rewriting a member or infer registry support.
 _Avoid_: Mutable tag, clearance, separately authored product object
 
+**ReleaseExport** (custom-formatted release metadata output, proposed, not implemented):
+A template owned by the root Definition, shaped like a file the consumer defines, and filled with facts from one
+verified Release. Only `{$from: <path>}` reads a Release fact. Everything else is copied as written. NVKR
+validates the filled file against the consumer's pinned schema and signs it in CI after publish. The consumer
+owns the schema and what each field means. An export isn't a Release output, a Release member or a public
+object. Design: [ReleaseExport](docs/release-export-design.md).
+_Avoid_: Install manifest generator, deployment plan, seventh public object
+
 **Lifecycle status**:
 The deferred qualified-lane acceptance or withdrawal contract, requiring authenticated freshness and time authority; its diagnostic status implementation is retired.
 _Avoid_: Build status, local clock, mutable release contents

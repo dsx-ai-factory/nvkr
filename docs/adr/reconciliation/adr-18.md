@@ -272,3 +272,7 @@ No dependency or policy exception is admitted here. External official `glab` pro
 permitted subprocess boundary without linking its dependency graph into NVKR; it grants no runtime provider
 or publication authority. SDK test doubles remain controlled fixtures and cannot replace real GitLab plus
 Runner acceptance.
+
+### Proposed ReleaseExport job after publication
+
+Proposed. Nothing is implemented, accepted or exercised. [ADR-18](../0018-pipeline-ir-and-ci-adapter-emission.md) proposes an export job after publish and verify, a failed job failing the Run, and `run generate --check` covering the spec and schema. No generated job or Run exists. See the [design](../../release-export-design.md#ci-step).

@@ -136,6 +136,11 @@ and optionally comparing them with selected NVKR artifacts. The design names AIC
 existing OCI identity rules, access boundaries and missing measurements. It adds no standalone collector or
 test, signing or qualification capability.
 
+[Custom-formatted release metadata output](release-export-design.md) (ReleaseExport) proposes a way for NVKR to
+fill a file format the consumer defines, such as NVKE's install manifest, from a verified Release. CI signs the
+file after publish, and the operator checks the signature before using it. It's a design only, so there is
+no command or guide for it yet.
+
 [ADR-30: authenticated result reuse](adr/0030-authenticated-result-reuse.md) designs cross-Run reuse
 of complete named outputs and the test matrix for implementing it; reuse is not implemented.
 

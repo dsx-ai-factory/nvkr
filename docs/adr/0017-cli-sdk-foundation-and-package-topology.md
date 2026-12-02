@@ -348,6 +348,10 @@ publication methods and their injected authority options are removed. The legacy
 Trust and signing remain shared owners for the supported lifecycle. The unreachable qualified transport package and publication helper are removed. Qualified
 publication remains unavailable until its authenticated commit protocol exists.
 
+#### Proposed: ReleaseExport operations
+
+This subsection is a proposal. Nothing in it is implemented or accepted yet. An export spec would be data owned by the root Definition. It holds a template shaped like the deployer's file, where only `{$from: <path>}` reads a Release fact and everything else is copied as written. It grants no Run, output selection or deployment authority. `pkg/nvkr/lifecycle` would own `ExportInput`, which reads facts from the live verified Release the way `VerifiedRelease.ExportForInvocation` does, and `VerifyExport`. One function fills and validates the template, with no code specific to a deployer. The CLI adds a local preview with `release export --spec` and a `verify` subcommand, and takes no template values on the command line. `ExportRelease`, today's `release export` bytes and exact-input verification don't change. See the [design](../release-export-design.md#cli).
+
 ### 2. Context threading + subprocess cleanup-on-cancel
 
 `ctx` is the **first argument** on every facade method. The low-level producer executor carries context
