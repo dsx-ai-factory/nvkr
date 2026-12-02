@@ -5,7 +5,6 @@ package lifecycle
 
 import (
 	"context"
-	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -16,41 +15,6 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/qualificationorigin"
 )
-
-// ReleasePlanSchemaVersion is the schema of ReleasePlanDescription.
-const ReleasePlanSchemaVersion = "nvkr.dev/release-plan/v1"
-
-// PlanSource is one source the release was built from: a repository at the exact
-// commit and tag its catalog pin resolved, with the components built from it.
-// The same repository at one commit appears once for each distinct tag, because
-// a monorepo's modules are tagged separately.
-type PlanSource struct {
-	Repo       string   `json:"repo"`
-	Commit     string   `json:"commit"`
-	TreeHash   string   `json:"treeHash,omitempty"`
-	Tag        string   `json:"tag,omitempty"`
-	Components []string `json:"components,omitempty"`
-}
-
-// ReleasePlanDescription describes the build Plan a published release was
-// produced from. Its sources are read from Plan bytes whose digest equals the
-// plan digest in the release's signed metadata, so they are what the producing
-// Run compiled.
-//
-// It is a description. It does not authenticate any output signature, evidence
-// bundle or payload, and it issues no receipt, so it grants no verification,
-// qualification or release authority.
-type ReleasePlanDescription struct {
-	SchemaVersion string                          `json:"schemaVersion"`
-	Release       string                          `json:"release"`
-	PlanDigest    string                          `json:"planDigest"`
-	Origin        qualificationorigin.Description `json:"origin"`
-	Sources       []PlanSource                    `json:"sources"`
-
-	// OutputSources lists, for each output, the sources its own build resolved.
-	// An output the Plan built no component from a source for is absent.
-	OutputSources map[string][]PlanSource `json:"outputSources,omitempty"`
-}
 
 // PublishedOutput is one output the release's signed metadata lists, which is
 // what the producing Run published and not what its Plan declared. Its
@@ -72,13 +36,25 @@ type PublishedOutput struct {
 	PayloadDigest string `json:"payloadDigest,omitempty"`
 }
 
-// ReleaseBuild pairs what a release was built from with what it
+// ReleaseBuild is what a published release was built from and what it
 // published. The two come from different places. Plan is read from the
 // producing attempt's handoff and bound to the Plan digest in the signed root.
-// Outputs are read from the metadata the same root binds. Neither is a receipt.
+// Outputs are read from the metadata the same root binds. Neither is a receipt,
+// so a ReleaseBuild grants no verification, qualification or release authority.
+//
+// Plan is shared with the caller and must be treated as read-only.
 type ReleaseBuild struct {
-	Plan    ReleasePlanDescription `json:"plan"`
-	Outputs []PublishedOutput      `json:"outputs"`
+	// Release is the reference the build was read for.
+	Release string
+
+	// PlanDigest is the digest the signed root states, which Plan has.
+	PlanDigest string
+
+	// Origin is the exact attempt the handoff was read from.
+	Origin qualificationorigin.Description
+
+	Plan    *factory.Plan
+	Outputs []PublishedOutput
 }
 
 // releaseRootClaims are the facts the release root's signed metadata states.
@@ -141,7 +117,7 @@ func readReleaseBuildWithPolicy(ctx context.Context, reference string, policy Qu
 	authenticateRoot authenticateRootFunc, openHandoff openHandoffFunc,
 ) (build ReleaseBuild, err error) {
 	if ctx == nil {
-		return ReleaseBuild{}, e.New(e.CodeUsage, "release plan reading requires context")
+		return ReleaseBuild{}, e.New(e.CodeUsage, "release build reading requires context")
 	}
 	if err := authenticityContext(ctx); err != nil {
 		return ReleaseBuild{}, err
@@ -153,7 +129,7 @@ func readReleaseBuildWithPolicy(ctx context.Context, reference string, policy Qu
 		return ReleaseBuild{}, err
 	}
 	if authenticateRoot == nil || openHandoff == nil {
-		return ReleaseBuild{}, e.New(e.CodeInternal, "release plan dependencies are incomplete")
+		return ReleaseBuild{}, e.New(e.CodeInternal, "release build dependencies are incomplete")
 	}
 	builder := "https://github.com/" + policy.Source.Repository + "/" + policy.Source.Workflow + "@refs/heads/" + policy.Source.DefaultBranch
 	trust := VerificationPolicy{Lane: LanePipeline, Scope: ScopeAuthenticity, IdentityRegexp: "^" + regexp.QuoteMeta(builder) + "$", Issuer: "https://token.actions.githubusercontent.com"}
@@ -183,32 +159,21 @@ func readReleaseBuildWithPolicy(ctx context.Context, reference string, policy Qu
 			build, err = ReleaseBuild{}, e.Wrap(e.CodeGateUnmet, closeErr, "closing the source attempt")
 		}
 	}()
-	plan, err := decodeReleasePlan(raw, reference, origin, claims.PlanDigest)
-	if err != nil {
-		return ReleaseBuild{}, err
-	}
-	sources, err := planSources(plan)
-	if err != nil {
-		return ReleaseBuild{}, err
-	}
-	bySource, err := outputSources(plan)
+	plan, err := decodeBuildPlan(raw, reference, origin, claims.PlanDigest)
 	if err != nil {
 		return ReleaseBuild{}, err
 	}
 	if err := authenticityContext(ctx); err != nil {
 		return ReleaseBuild{}, err
 	}
-	return ReleaseBuild{
-		Plan:    ReleasePlanDescription{SchemaVersion: ReleasePlanSchemaVersion, Release: reference, PlanDigest: claims.PlanDigest, Origin: origin, Sources: sources, OutputSources: bySource},
-		Outputs: claims.Outputs,
-	}, nil
+	return ReleaseBuild{Release: reference, PlanDigest: claims.PlanDigest, Origin: origin, Plan: plan, Outputs: claims.Outputs}, nil
 }
 
-// decodeReleasePlan decodes the handoff and returns its Plan only when the
+// decodeBuildPlan decodes the handoff and returns its Plan only when the
 // handoff belongs to the authenticated attempt and selected release and the
 // Plan has the digest the release's signed metadata states. It replays no
 // compiler input, which is the artifact check's job.
-func decodeReleasePlan(raw []byte, reference string, origin qualificationorigin.Description, planDigest string) (*factory.Plan, error) {
+func decodeBuildPlan(raw []byte, reference string, origin qualificationorigin.Description, planDigest string) (*factory.Plan, error) {
 	if len(raw) == 0 || len(raw) > qualificationorigin.MaxQualificationHandoffBytes {
 		return nil, e.New(e.CodeProvenanceMissing, "qualification handoff is empty or exceeds its byte limit")
 	}
@@ -237,131 +202,6 @@ func decodeReleasePlan(raw []byte, reference string, origin qualificationorigin.
 		return nil, e.New(e.CodeVerifyFailed, "the source handoff Plan differs from the plan digest in the signed release metadata")
 	}
 	return &plan, nil
-}
-
-// planSources lists the sources the Plan built from, read from each build's
-// resolved components. A component built from source records the repository,
-// tag, commit and tree hash its pin resolved, and the Plan carries them.
-func planSources(plan *factory.Plan) ([]PlanSource, error) {
-	sources, err := sourcesOfBuilds(plan.Builds)
-	if err != nil {
-		return nil, err
-	}
-	if len(sources) == 0 {
-		return nil, e.New(e.CodeProvenanceMissing, "the release Plan built no component from a pinned source")
-	}
-	return sources, nil
-}
-
-// outputSources lists, for each output, the sources its own build resolved. The
-// same component can resolve to another source in a sibling output's build, such
-// as a variant that overlays a different pin, so a caller that wants the source
-// of an output's component has to read it from that output's build and not from
-// the union.
-func outputSources(plan *factory.Plan) (map[string][]PlanSource, error) {
-	byDigest := make(map[string]factory.BuildPlan, len(plan.Builds))
-	for _, build := range plan.Builds {
-		if prior, ok := byDigest[build.BuildDigest]; ok {
-			same, err := samePlanSources(prior, build)
-			if err != nil {
-				return nil, err
-			}
-			if !same {
-				return nil, e.New(e.CodeVerifyFailed, "the release Plan has two builds with digest %s that resolve different sources", build.BuildDigest)
-			}
-		}
-		byDigest[build.BuildDigest] = build
-	}
-	out := make(map[string][]PlanSource, len(plan.LifecycleOutputs))
-	for _, output := range plan.LifecycleOutputs {
-		// An ordinary output has one build, named by its build digest. An image
-		// index is an aggregate whose own digest names no build, so its builds
-		// are its children's, one for each platform.
-		digests := []string{output.BuildDigest}
-		if output.ImageIndex != nil {
-			for _, child := range output.ImageIndex.Children {
-				digests = append(digests, child.BuildDigest)
-			}
-		}
-		var builds []factory.BuildPlan
-		for _, digest := range digests {
-			if build, ok := byDigest[digest]; ok {
-				builds = append(builds, build)
-			}
-		}
-		if len(builds) == 0 {
-			continue
-		}
-		sources, err := sourcesOfBuilds(builds)
-		if err != nil {
-			return nil, err
-		}
-		if len(sources) > 0 {
-			out[output.Name] = sources
-		}
-	}
-	return out, nil
-}
-
-// samePlanSources reports whether two builds resolve the same sources. A build
-// digest covers a source's commit and tree and not its tag, so two builds can
-// share a digest and still record different tags.
-func samePlanSources(a, b factory.BuildPlan) (bool, error) {
-	sourcesA, err := sourcesOfBuilds([]factory.BuildPlan{a})
-	if err != nil {
-		return false, err
-	}
-	sourcesB, err := sourcesOfBuilds([]factory.BuildPlan{b})
-	if err != nil {
-		return false, err
-	}
-	return reflect.DeepEqual(sourcesA, sourcesB), nil
-}
-
-// sourcesOfBuilds groups the components the builds resolved from source by the
-// repository, tag, commit and tree hash each resolved to. It fails on two tree
-// hashes for one repository and commit.
-func sourcesOfBuilds(builds []factory.BuildPlan) ([]PlanSource, error) {
-	type key struct{ repo, tag, commit, tree string }
-	found := map[key]*PlanSource{}
-	treeFor := map[[2]string]string{}
-	for _, build := range builds {
-		for _, named := range build.ResolvedComponents {
-			c := named.Component
-			if !c.FromSource || c.Repo == "" || c.Commit == "" {
-				continue
-			}
-			if previous, ok := treeFor[[2]string{c.Repo, c.Commit}]; ok && previous != c.TreeHash {
-				return nil, e.New(e.CodeVerifyFailed, "the release Plan pins %s at %s with two tree hashes", c.Repo, c.Commit)
-			}
-			treeFor[[2]string{c.Repo, c.Commit}] = c.TreeHash
-			k := key{c.Repo, c.Tag, c.Commit, c.TreeHash}
-			entry, ok := found[k]
-			if !ok {
-				entry = &PlanSource{Repo: c.Repo, Tag: c.Tag, Commit: c.Commit, TreeHash: c.TreeHash}
-				found[k] = entry
-			}
-			if !slices.Contains(entry.Components, named.Name) {
-				entry.Components = append(entry.Components, named.Name)
-			}
-		}
-	}
-	sources := make([]PlanSource, 0, len(found))
-	for _, entry := range found {
-		sort.Strings(entry.Components)
-		sources = append(sources, *entry)
-	}
-	sort.Slice(sources, func(i, j int) bool {
-		a, b := sources[i], sources[j]
-		if a.Repo != b.Repo {
-			return a.Repo < b.Repo
-		}
-		if a.Commit != b.Commit {
-			return a.Commit < b.Commit
-		}
-		return a.Tag < b.Tag
-	})
-	return sources, nil
 }
 
 // authenticateRoot verifies the release root's signature under policy and reads
