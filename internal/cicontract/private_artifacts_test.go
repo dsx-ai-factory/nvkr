@@ -5,6 +5,7 @@ package cicontract
 
 import (
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -26,6 +27,9 @@ func readPrivateStorageWorkflow(t *testing.T, name string) privateStorageWorkflo
 	raw, err := os.ReadFile("../../.github/workflows/" + name)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if regexp.MustCompile(`(?m)^\s*(?:- )?uses:\s+\S+@[0-9a-f]{40}\s+#\s+[0-9]`).Match(raw) {
+		t.Fatalf("%s: action version comments must include the upstream v prefix for Renovate", name)
 	}
 	var workflow privateStorageWorkflow
 	if err := yaml.Unmarshal(raw, &workflow); err != nil {

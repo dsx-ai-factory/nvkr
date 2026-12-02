@@ -1,6 +1,6 @@
 # ADR-24 — Imported validator catalog and artifact bindings
 
-- **Decision status:** Accepted (2026-11-14; revised 2026-11-20)
+- **Decision status:** Accepted (2026-11-14; revised 2026-12-02)
 - **Implementation maturity:** `main` implements the earlier provisional slice (indexed catalog, typed
   `nvke-cli/v1` dispatch, `validators run --profile`). This model replaces it in stages (§9); see
   `reconciliation/README.md`.
@@ -12,7 +12,8 @@
   Definitions).
 - **Scope:** Discovery, selection, Run binding, test-environment admission, execution and result recording for
   imported validation suites. It does not define hardware provider integrations, CI scheduling, authenticated
-  publication membership or release qualification.
+  publication membership or release qualification. [ADR-32](0032-validation-plan.md) describes what to validate for
+  a published release.
 
 ## Context
 
@@ -46,15 +47,16 @@ executor, `container-command/v1`, admits each registration's:
 | Acquisition command | Optional dependency preparation, run without the artifact |
 | Requirements and timeout | Platforms, capabilities and the suite execution budget |
 | Credential and network requirements | Logical credentials and their delivery; destinations and ports, declared separately for acquisition and test |
+| Result interpreter | Optional versioned interpreter that decides the verdict from the suite's output (§7) |
 
 Isolation is executor-owned: the schema has no fields for mounts, devices, privileges, credential values or
 host paths, so a registration cannot weaken it. The baseline is the existing CLI diagnostic container
-(non-root, read-only root and source, all capabilities dropped, no new privileges, offline test phase with the
-artifact mounted read-only). Only a new executor version changes it. Arguments of `command` and
+(non-root, read-only root and source, all capabilities dropped, no new privileges, no proxy configuration
+inherited from the container client, offline test phase with the artifact mounted read-only). Only a new executor version changes it. Arguments of `command` and
 `acquisition.command`, like environment values, may contain `${inputs.<declared role>.path|version}`; each
 reference is replaced with the bound input's text before the container starts, without shell evaluation, and any
-other `${` text fails loading. Credential and network fields are added to `v1` as optional fields once the
-executor can enforce them; until then such suites cannot be registered. An older reader refuses such a field as
+other `${` text fails loading. Credential, network and result-interpreter fields are added to `v1` as optional
+fields once the executor can enforce or apply them; until then such suites cannot be registered. An older reader refuses such a field as
 unknown, and changing a field's meaning needs a new API version.
 
 ### 2. Discover registrations by repository, suite group and suite
@@ -174,9 +176,17 @@ Four records carry an invocation from input to result:
 | ValidationResult | Build outcome, environment, per-suite execution state, verdict, inputs, test origin, image, reports, timing and cleanup |
 
 The ValidationResult (`nvkr.dev/validation-result/v1`) is created before any build and updated as execution
-progresses. Each suite reports passed, failed or execution error. Exit zero alone is not a pass: the existing
-CLI result checks reject missing, empty, skipped or incomplete results, and the result records which versioned
-interpreter decided. Those checks cannot prove exhaustive coverage, so results say completeness is unknown.
+progresses. Each suite reports passed, failed or execution error. A registration may declare a versioned result
+interpreter that decides the verdict from the suite's output; the existing CLI result checks, which reject
+missing, empty, skipped or incomplete results, are the first such interpreter, and the result records which
+interpreter decided. Until a registration declares one, the verdict is the process outcome: exit zero is passed,
+any other exit status failed, except 125–127. The container runtime exits with those when it cannot launch the
+command, and a suite's own use of them cannot be told apart, so they are execution errors, as are a timeout,
+cancellation or failed setup. Exit zero is passed only if the inputs still match their bound bytes afterwards
+and the Run was held throughout; otherwise it is an execution error.
+That interim rule cannot detect a suite that skips its tests and exits zero, and the result records that no
+interpreter decided. Neither proves exhaustive coverage, so a verdict never establishes that testing was
+complete.
 
 The lane is **none (descriptive)**. A pass is a diagnostic result: it issues no ConformanceReceipt, satisfies
 no ADR-13 evidence and cannot authorize signing or promotion (ADR-16).
@@ -191,7 +201,9 @@ Build Digests match. Raw SHA-256 records exact file integrity only; no new diges
 The model replaces the provisional slice in order: discovery, selection and binding, execution and results,
 then the `validators run` route. `validators list|describe` move from `--catalog <index>` to
 `--validator-catalog <dir>`. The index, `nvkr.dev/validator/v1` entries, the `nvke-cli/v1` adapter and
-`--profile` are removed when `validators run` migrates; profiles are never reinterpreted as Run bindings.
+`--profile` are removed once `validators run` has migrated and the shipped `nvke/nvkectl` registrations declare
+the CLI result interpreter, so retiring `--profile` never drops its skipped-test checks; profiles are never
+reinterpreted as Run bindings.
 `validate --config` is unchanged.
 
 Errors use existing ADR-03 codes; none are added. Invalid configuration is `invalid-catalog` or `usage`; unknown

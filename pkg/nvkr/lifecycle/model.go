@@ -35,7 +35,11 @@ const (
 	// CompositeRunSchemaVersion is the Run major carrying an ADR-26
 	// composition record; plain Run records keep v4 bytes.
 	CompositeRunSchemaVersion = "nvkr.dev/run/v5"
-	ReleaseSchemaVersion      = "nvkr.dev/release/v4"
+	// BootRunSchemaVersion is the Run major compiled from a selective boot Plan.
+	// A complete Run carries its bootInventories; a composite one also carries
+	// its composition record.
+	BootRunSchemaVersion = "nvkr.dev/run/v6"
+	ReleaseSchemaVersion = "nvkr.dev/release/v4"
 )
 
 const (
@@ -122,6 +126,10 @@ type Run struct {
 	// Composition binds a composite Run's members and per-output attribution;
 	// definitionDigest then names the composite (ADR-26 §4).
 	Composition *definition.CompositionRecord `json:"composition,omitempty"`
+	// BootInventories locate each selective destination's committed inventory
+	// after every provider job succeeded. They are descriptive locators for
+	// consumers to pin, never selected-artifact receipts (ADR-20).
+	BootInventories []factory.BootInventoryLocator `json:"bootInventories,omitempty"`
 }
 
 type requiredOutput struct {

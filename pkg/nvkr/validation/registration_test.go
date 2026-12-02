@@ -191,6 +191,9 @@ func TestRegistrationFieldValidation(t *testing.T) {
 		{"command-reference-role", "  - --no-print-directory\n", "  - ${inputs.typo.path}\n"},
 		{"command-reference-unclosed", "  - --no-print-directory\n", "  - ${inputs.executable.path\n"},
 		{"acquisition-reference-scope", "command: [go, mod, download]", "command: [go, mod, '${env.HOME}']"},
+		// Acquisition runs without inputs, so an input path does not exist for it.
+		{"acquisition-input-path", "command: [go, mod, download]", "command: [go, mod, 'x=${inputs.executable.version}/${inputs.executable.path}']"},
+		{"acquisition-input-path-executable", "command: [go, mod, download]", "command: ['${inputs.executable.path}']"},
 		{"platforms-missing", "  platforms: [linux/amd64, linux/arm64]\n", ""},
 		{"platforms-empty", "platforms: [linux/amd64, linux/arm64]", "platforms: []"},
 		{"platform-form", "platforms: [linux/amd64, linux/arm64]", "platforms: [linux]"},
@@ -219,7 +222,11 @@ func TestRegistrationOptionalFields(t *testing.T) {
 	for _, tc := range []struct{ name, old, replacement string }{
 		{"no-working-directory", "workingDirectory: cli\n", ""},
 		{"no-acquisition", "acquisition:\n  command: [go, mod, download]\n", ""},
-		{"no-environment", "environment:\n  NVKECTL: ${inputs.executable.path}\n  NVKECTL_EXPECTED_VERSION: ${inputs.executable.version}\n", ""},
+		{"no-environment", "environment:\n  # The executor mounts source read-only at /src and a writable /cache shared by\n" +
+			"  # acquisition and the offline test; Go state and HOME must point there or at /tmp.\n" +
+			"  CGO_ENABLED: \"0\"\n  GOCACHE: /cache/go-build\n  GOFLAGS: -mod=readonly -modcacherw\n  GOPATH: /cache/go\n" +
+			"  GOTOOLCHAIN: local\n  GOWORK: \"off\"\n  HOME: /tmp\n" +
+			"  NVKECTL: ${inputs.executable.path}\n  NVKECTL_EXPECTED_VERSION: ${inputs.executable.version}\n", ""},
 		{"no-capabilities", "  capabilities: [docker]\n", ""},
 		{"literal-environment", "${inputs.executable.path}", "/opt/nvkectl"},
 		{"empty-literal-environment", "${inputs.executable.path}", "''"},

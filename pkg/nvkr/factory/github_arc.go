@@ -74,7 +74,7 @@ func githubBootstrapRunner(runner string) string {
 }
 
 func admitGitHubRequirements(plan *Plan, adapter string) error {
-	if err := admitBootPublicationExecution(plan); err != nil {
+	if err := admitBootPublicationRoute(plan); err != nil {
 		return err
 	}
 	for _, tool := range plan.InternalTools {

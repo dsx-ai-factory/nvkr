@@ -60,6 +60,11 @@ func TestBootPublicationCannotEnterLegacyGraph(t *testing.T) {
 
 func bootPlanFixture(t *testing.T) (*Plan, *Plan) {
 	t.Helper()
+	return bootPlanFixtureWith(t, nil)
+}
+
+func bootPlanFixtureWith(t *testing.T, edit func(*definition.Environment)) (*Plan, *Plan) {
+	t.Helper()
 	base := arcTestPlan(t, "linux/amd64")
 	input, environment := base.Definition.Clone(), base.Environment.Clone()
 	input.Outputs = append(input.Outputs, definition.DefinitionOutput{Name: "imager", Format: definition.OutputExecutable, Platform: "linux/amd64", Components: []string{"agent"}})
@@ -69,7 +74,7 @@ func bootPlanFixture(t *testing.T) (*Plan, *Plan) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plain, err := Compile(t.Context(), input, environment, stack, "test")
+	plain, err := Compile(t.Context(), input, environment, stack, base.GeneratorVersion)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,10 +85,14 @@ func bootPlanFixture(t *testing.T) (*Plan, *Plan) {
 	environment.Publication.ObjectStores = []definition.ObjectStoreDestination{{Name: "boot", Mode: definition.ObjectStoreBootMode, Provider: "s3",
 		S3:      &definition.S3ObjectStoreDestination{Region: "us-east-1", Bucket: "synthetic-boot", Prefix: "boot", ExpectedBucketOwner: "123456789012", RoleRef: "github:S3_ROLE"},
 		Serving: &definition.BootServing{Profile: definition.BootServingProfile, Origin: "https://boot.example.test", Prefix: "/", ReaderMode: "anonymous"}}}
-	plan, err := Compile(t.Context(), input, environment, stack, "test")
+	if edit != nil {
+		edit(&environment)
+	}
+	plan, err := Compile(t.Context(), input, environment, stack, base.GeneratorVersion)
 	if err != nil {
 		t.Fatal(err)
 	}
+	plan.DefinitionPath, plan.EnvironmentPath = base.DefinitionPath, base.EnvironmentPath
 	return plan, plain
 }
 
@@ -144,12 +153,9 @@ func TestBootPlanOrdersCopyBeforeAggregateAndFinalProof(t *testing.T) {
 	if reflect.DeepEqual(plan.EnvironmentDigest, plain.EnvironmentDigest) {
 		t.Fatal("selection did not affect Environment identity")
 	}
-	// Intermediate implementation guard: no generated workflow may start a
-	// partial selective Run before the lifecycle publisher is fully integrated.
-	bundle, err := RenderGitHub(t.Context(), plan)
-	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
-	if bundle != nil {
-		t.Fatal("unfinished route emitted a workflow")
+	// The admitted GitHub route renders; every other route is refused separately.
+	if _, err := RenderGitHub(t.Context(), plan); err != nil {
+		t.Fatal("admitted selective route did not render", err)
 	}
 }
 
@@ -203,7 +209,7 @@ func TestBootPlanPreservesComposedDefinitionBindings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := compileComposition(t.Context(), composition, "defs/environment.json", selected.Environment, "test",
+	plan, err := compileComposition(t.Context(), composition, "defs/environment.json", selected.Environment, selected.GeneratorVersion,
 		func(context.Context, definition.Catalog) (*catalog.Stack, error) { return stack, nil })
 	if err != nil {
 		t.Fatal(err)
@@ -228,9 +234,8 @@ func TestBootPlanPreservesComposedDefinitionBindings(t *testing.T) {
 			t.Fatalf("composed Plan changed the exact selected boot outputs: %v", err)
 		}
 	}
-	bundle, err := RenderGitHub(t.Context(), plan)
-	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
-	if bundle != nil || err == nil || !strings.Contains(err.Error(), "selective boot generated execution") {
-		t.Fatal("composed boot Plan bypassed selective execution admission", err)
+	plan.DefinitionPath, plan.EnvironmentPath = selected.DefinitionPath, selected.EnvironmentPath
+	if _, err := RenderGitHub(t.Context(), plan); err != nil {
+		t.Fatal("composed boot Plan lost the admitted GitHub route", err)
 	}
 }
