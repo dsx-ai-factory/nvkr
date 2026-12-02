@@ -446,3 +446,35 @@ func TestLoadSnapshotFileTimestamp(t *testing.T) {
 		t.Errorf("gap codes = %v, want %v", codes, want)
 	}
 }
+
+func TestLoadSnapshotFileRejectsTrailingContent(t *testing.T) {
+	jsonDoc := `{"apiVersion":"aicr.run/v1","kind":"Snapshot","measurements":[{"type":"K8s","subtypes":[` +
+		`{"subtype":"workload-images","data":{"coverage":"partial"},"items":[{"context":{"namespace":"n","pod":"p",` +
+		`"container-type":"regular","container":"c"},"data":{"requested-image":"x","status":"image-id-missing"}}]}]}]}`
+	yamlDoc := imagesSubtype("complete", rowObserved)
+	tests := []struct {
+		name string
+		body string
+	}{
+		{"json stray closing bracket", jsonDoc + "]"},
+		{"json stray closing brace", jsonDoc + "}"},
+		{"json second document", jsonDoc + "\n" + jsonDoc},
+		{"yaml second document", yamlDoc + "---\nsecond: doc\n"},
+		{"yaml second snapshot document", yamlDoc + "---\n" + yamlDoc},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			snap, err := LoadSnapshotFile(context.Background(), write(t, "s", tt.body))
+			if snap != nil {
+				t.Errorf("partial result returned: %+v", snap)
+			}
+			wantCode(t, err, nvkrerrors.CodeUnsupported)
+		})
+	}
+	// Trailing whitespace and a lone document separator-free file stay valid.
+	for _, body := range []string{jsonDoc + "\n\n", yamlDoc + "\n"} {
+		if _, err := LoadSnapshotFile(context.Background(), write(t, "ok", body)); err != nil {
+			t.Errorf("valid document rejected: %v", err)
+		}
+	}
+}

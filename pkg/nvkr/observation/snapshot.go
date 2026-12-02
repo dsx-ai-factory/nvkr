@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -248,13 +249,23 @@ func parseCaptured(ctx context.Context, data []byte) (*capturedSnapshot, error) 
 	}
 	var snap capturedSnapshot
 	var err error
+	var dec interface{ Decode(any) error }
 	if trimmed := bytes.TrimLeft(data, " \t\r\n"); len(trimmed) > 0 && trimmed[0] == '{' {
-		dec := json.NewDecoder(bytes.NewReader(data))
-		if err = dec.Decode(&snap); err == nil && dec.More() {
-			err = errors.New("trailing JSON content")
-		}
+		dec = json.NewDecoder(bytes.NewReader(data))
 	} else {
-		err = yaml.NewDecoder(bytes.NewReader(data)).Decode(&snap)
+		dec = yaml.NewDecoder(bytes.NewReader(data))
+	}
+	if err = dec.Decode(&snap); err == nil {
+		// A second Decode must hit EOF: stray tokens (for example a closing
+		// bracket) or a second YAML document are trailing content.
+		var extra any
+		switch nextErr := dec.Decode(&extra); {
+		case errors.Is(nextErr, io.EOF):
+		case nextErr == nil:
+			err = errors.New("trailing document content")
+		default:
+			err = fmt.Errorf("trailing content: %w", nextErr)
+		}
 	}
 	if err != nil {
 		return nil, nvkrerrors.Wrap(nvkrerrors.CodeUnsupported, err, "observation: snapshot is malformed")
