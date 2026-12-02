@@ -6,6 +6,7 @@ package lifecycle
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -161,6 +162,8 @@ type fakeBootPhasePublisher struct {
 	got       *PreparedBootDescription
 	verify    BootVerification
 	inventory delivery.StoredObject
+	// publishErr, when set, is returned by the final phase instead of a receipt.
+	publishErr error
 }
 
 func (f *fakeBootPhasePublisher) WithPreparedBootAssets(_ context.Context, expectation *BootInputExpectation, destination string,
@@ -178,6 +181,9 @@ func (f *fakeBootPhasePublisher) PublishBootSelection(_ context.Context, prepare
 	_ delivery.S3ObjectStoreOptions, _ delivery.BootReaderCredential,
 ) (*SelectedBootReceipt, error) {
 	f.got, f.verify = &prepared, options
+	if f.publishErr != nil {
+		return nil, f.publishErr
+	}
 	return &SelectedBootReceipt{issued: true, description: SelectedBootDescription{Destination: prepared.Destination, Inventory: f.inventory}}, nil
 }
 
@@ -269,6 +275,17 @@ func TestBootPhasesRoundTripRecordsIntoRunLocator(t *testing.T) {
 	if view, err := InspectRun(t.Context(), record); err != nil || view.Status != RunComplete {
 		t.Fatal("written selective Run is not inspectable as complete", err)
 	}
+	// Inspection omits locators, so compare the persisted ones exactly.
+	persisted, err := os.ReadFile(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored struct {
+		BootInventories []factory.BootInventoryLocator `json:"bootInventories"`
+	}
+	if err := json.Unmarshal(persisted, &stored); err != nil || !reflect.DeepEqual(stored.BootInventories, locators) {
+		t.Fatalf("persisted locators = %+v, want %+v (%v)", stored.BootInventories, locators, err)
+	}
 	if err := os.Rename(publish.Record, publish.Record+".aside"); err != nil {
 		t.Fatal(err)
 	}
@@ -294,6 +311,41 @@ func TestBootPhasesRoundTripRecordsIntoRunLocator(t *testing.T) {
 		if fake.got != nil {
 			t.Fatalf("aggregate invocation %s reached publication", invocation)
 		}
+	}
+	// A failed inventory commit reports its exact attempt, observed pin or not,
+	// returns the original error and writes no completion record.
+	cause := e.New(e.CodeUnavailable, "synthetic inventory commit failure")
+	for _, tc := range []struct {
+		name string
+		pin  func(*delivery.StoredObject)
+		want string
+	}{
+		{name: "observed version", pin: func(o *delivery.StoredObject) { o.VersionID = "v9" }, want: `versionId="v9" etag=""`},
+		{name: "observed etag", pin: func(o *delivery.StoredObject) { o.VersionID, o.ETag = "", `"strong"` }, want: `versionId="" etag="\"strong\""`},
+		{name: "unobserved", pin: func(o *delivery.StoredObject) { o.VersionID = "" }, want: `versionId="" etag=""`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			attempt := fake.inventory
+			tc.pin(&attempt)
+			fake.publishErr = &delivery.BootInventoryError{Attempt: attempt, Err: cause}
+			defer func() { fake.publishErr = nil }()
+			failing := publish
+			failing.Record = filepath.Join(t.TempDir(), "completion.json")
+			var stdout strings.Builder
+			err := executeBootPhase(t.Context(), plan, request, final, access, failing, fake, &stdout)
+			if !errors.Is(err, cause) {
+				t.Fatalf("final phase did not return the original failure: %v", err)
+			}
+			line := stdout.String()
+			for _, part := range []string{attempt.Key, "sha256=" + attempt.SHA256, "size=321", tc.want} {
+				if !strings.Contains(line, part) {
+					t.Fatalf("attempt diagnostic %q omits %q", line, part)
+				}
+			}
+			if _, err := os.Stat(failing.Record); !os.IsNotExist(err) {
+				t.Fatal("failed final phase wrote a completion record", err)
+			}
+		})
 	}
 }
 
