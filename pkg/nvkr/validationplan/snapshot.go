@@ -119,8 +119,22 @@ func snapshotPathInside(src, dest string) (string, error) {
 	if err != nil {
 		return "", e.Wrap(e.CodeUsage, err, "resolving the planners snapshot")
 	}
+	// Both paths are made absolute first, because Rel refuses to relate a
+	// relative path to an absolute one. A relative planners directory would
+	// otherwise never be found to contain its own snapshot.
+	if absSrc, err = filepath.Abs(absSrc); err != nil {
+		return "", e.Wrap(e.CodeUsage, err, "resolving the planners directory")
+	}
+	if absDest, err = filepath.Abs(absDest); err != nil {
+		return "", e.Wrap(e.CodeUsage, err, "resolving the planners snapshot")
+	}
 	rel, err := filepath.Rel(absSrc, absDest)
-	if err != nil || !filepath.IsLocal(rel) {
+	if err != nil {
+		// Two absolute paths with no common root, such as different volumes, are
+		// never one inside the other.
+		return "", nil
+	}
+	if !filepath.IsLocal(rel) {
 		return "", nil
 	}
 	return filepath.ToSlash(rel), nil

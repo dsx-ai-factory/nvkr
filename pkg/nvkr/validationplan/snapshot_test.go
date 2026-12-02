@@ -195,3 +195,54 @@ func TestReadRootFileReadsThroughTheRootItWasGiven(t *testing.T) {
 		t.Fatalf("err = %v, want a path outside the root refused", err)
 	}
 }
+
+func TestTakeSnapshotWhenThePlannersDirectoryIsRelative(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "planners")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ConfigFile), []byte(oneE2E), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	inside := filepath.Join(dir, ".tmp")
+	if err := os.Mkdir(inside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// The temporary directory is absolute and the planners directory is not.
+	t.Setenv("TMPDIR", inside)
+	t.Chdir(parent)
+	snap, err := TakeSnapshot("planners")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = snap.Close() }()
+	entries, err := os.ReadDir(filepath.Join(snap.Dir(), ".tmp"))
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("the snapshot holds %v, %v, want no nested copy of itself", entries, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(snap.Dir(), ConfigFile)); err != nil || string(got) != oneE2E {
+		t.Fatalf("config = %q, %v", got, err)
+	}
+}
+
+func TestTakeSnapshotCopiesWhenThePlannersDirectoryIsRelativeAndTheDestinationIsOutside(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "planners")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ConfigFile), []byte(oneE2E), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", t.TempDir())
+	t.Chdir(parent)
+	snap, err := TakeSnapshot("planners")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = snap.Close() }()
+	if got, err := os.ReadFile(filepath.Join(snap.Dir(), ConfigFile)); err != nil || string(got) != oneE2E {
+		t.Fatalf("config = %q, %v", got, err)
+	}
+}
