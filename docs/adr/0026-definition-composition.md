@@ -15,7 +15,9 @@
   ADR-20 §6 (pipeline-attested publication), ADR-21 (generated bundles and maintenance), ADR-22 (pins).
 - **Scope:** Composing complete, independently owned Definitions into one composite Definition that compiles to
   one complete Plan and produces one Run and one Release whose membership is the exact union of its members'
-  named outputs plus explicitly declared composite-owned release-derived outputs, including production and development bundles. Reuse of already-published member Releases,
+  named outputs plus explicitly declared composite-owned outputs, including production and development bundles.
+  The ordinary output form below is designed under ADR-33; current admission retains `derivedOutputs` until
+  migration. Reuse of already-published member Releases,
   nested composites and remote members are deferred and fail closed. Hosted pipeline-attested qualification
   covers the complete composite; local qualification rehearsal and qualified-lane composites remain deferred. The maintained NVKE production path selects the composite under the U10 maintainer cutover below;
   independent consumer acceptance remains a separate evidence requirement.
@@ -47,7 +49,8 @@ A composite Definition is a distinct authored document kind. It remains the publ
 not a seventh lifecycle object.
 
 ```yaml
-apiVersion: nvkr.dev/composite-definition/v1
+# Designed replacement form; requires a new admitted schema major before use.
+apiVersion: nvkr.dev/composite-definition/<new-major>
 kind: CompositeDefinition
 metadata:
   name: <canonical name>
@@ -59,12 +62,17 @@ members:
 variants:                     # optional; see §3
   - component: <catalog component name>
     members: [<member name>, <member name>]
-derivedOutputs:               # optional; composite-owned bundles
-  - name: <canonical output name>
+outputs:                      # optional; ordinary composite-owned outputs
+  - name: aicr-inventory
+    format: bundle-oci
     platform: linux/amd64
-    derived:
-      encoding: aicr-inventory-v1
-      outputs: [<member output name>, <member output name>]
+    catalog: {base: ../../catalogs/management-clusters}
+    components: [inventory]
+  - name: management-site-capnico
+    format: bundle-oci
+    platform: linux/amd64
+    catalog: {base: ../../catalogs/management-clusters}
+    components: [inventory, site-capnico, site-capnico-recipe]
 ```
 
 - `members` is nonempty, sorted by `name` and unique. Each entry has exactly these three fields.
@@ -80,13 +88,20 @@ derivedOutputs:               # optional; composite-owned bundles
   exactly these two fields, a canonical component name and at least two members that are sorted, unique and
   listed in `members`. It is the only authored input that admits cross-member producer divergence (§3). It
   selects, overrides and defaults nothing.
-- `derivedOutputs` contains at most 64 declarations sorted by unique canonical name. Each declares only
-  `name`, one concrete `platform`, and the ADR-20 `derived` selection. It creates a source-less bundle;
-  ordinary producer fields are unavailable. Its explicit materials must be ordinary member outputs in the
-  admitted union, possibly across members. Missing materials, member-name collisions, self-reference and
-  references to another derived output fail before catalog access. The composite digest binds every declaration.
-- A composite carries no `catalog`, `sbomTool`, `cosignTool`, ordinary `outputs` or other Definition field. Unknown
+- `outputs` contains at most 64 ordinary declarations sorted by unique canonical name. Each selects an
+  explicit catalog, root component and complete material closure under ADR-11. The composite digest binds
+  every declaration. An inventory component may name chart/image outputs across the admitted member union;
+  missing materials, name collisions, self-reference, derived-material references and graph cycles fail
+  before execution. Catalog-dependent checks happen during compilation, before a Plan is returned.
+- A composite carries no top-level `catalog`, `sbomTool`, `cosignTool` or other Definition field. Unknown
   fields, including unknown fields inside a variant, are rejected by strict decoding.
+
+This is the designed ADR-33 replacement for `derivedOutputs` and `derived.encoding`, not current syntax.
+The implementation must introduce an explicit schema migration, regenerate affected Plans and preserve
+legacy records' original meaning under strict version dispatch. It must not accept both forms as independent
+owners of one output. Existing member-only Definitions and payload Build identities remain unchanged.
+The implementing PR must record whether the re-declared inventory's Build identity changes; equality with
+the old projection is not assumed. Existing admitted behavior stays until that migration lands.
 
 Path inclusion without a digest is rejected: a member edit would silently change the composite's meaning, and a
 moved or substituted file could not be detected. Pure digest addressing without a locator is also rejected for
@@ -121,8 +136,8 @@ consumes unchanged. The derivation is a pure, deterministic function of the comp
 | Input | Rule | Conflict |
 |---|---|---|
 | Named outputs | Disjoint union. Each output declaration is copied unchanged except for catalog path rebasing below. Output names are preserved; there is no prefixing, renaming or namespacing. The union is sorted by name. | The same output name in two members is an error, even if the declarations are identical. There is no deduplication. |
-| Composite-derived outputs | Append the explicitly declared source-less bundles after member admission. They reference the complete ordinary member union and preserve every member output. Their attribution is composite-owned, with no member name. | Collision with a member output, a missing or incompatible material, or a derived material is an error. |
-| Per-output catalog | Without a catalog list, every ordinary output receives an explicit stack inherited from its member unless overridden. With a list, an omitted ordinary output override stays omitted and selects from the shared effective list under ADR-11. Release-derived outputs retain no catalog stack. Base and overlay locators are rebased from the member's directory to the composite's directory. Member locators must be relative; absolute locators are rejected, not rebased, matching compile-input capture. | An absolute base or overlay locator, or a rebased locator outside the admitted input root, is an error. |
+| Composite-owned outputs (designed) | Append ordinary component-backed outputs after member admission. Inventory package dependencies may reference the complete ordinary member union; every member output is preserved. Attribution is composite-owned, with no member name. | Collision with a member output, missing or incompatible material, derived material, or cycle is an error. |
+| Per-output catalog | Without a catalog list, every ordinary output receives an explicit stack inherited from its member unless overridden. With a list, an omitted ordinary output override stays omitted and selects from the shared effective list under ADR-11. Designed composite-owned outputs resolve their explicit catalog locators relative to the composite; the currently implemented release-derived form retains no catalog stack. Base and overlay locators are rebased from the member's directory to the composite's directory. Member locators must be relative; absolute locators are rejected, not rebased, matching compile-input capture. | An absolute base or overlay locator, or a rebased locator outside the admitted input root, is an error. |
 | Top-level `catalogs` | Every member's optional ordered candidate list, after rebasing, must be identical. It becomes the effective Definition's list; order never breaks a producer collision. | Any difference, including an omitted list in only some members, is an error. |
 | Top-level `catalog` | Every member's top-level catalog stack, after rebasing, must be identical. It becomes the effective Definition's top-level stack. | Any difference is an error. |
 | `sbomTool` | Every member that selects one must select the same value; it becomes the effective `sbomTool`. A member that omits it inherits that shared value, so its outputs get SBOMs inside the composite while its standalone Runs stay unchanged. | Two different selected values are an error. |
@@ -158,12 +173,12 @@ cannot be selected with `--definition` and has no file. `definition inspect` may
 
 | Identity | Family | Binds | Excludes |
 |---|---|---|---|
-| Composite Definition | new `nvkr.composite-definition` | composite `metadata`, the sorted `(name, digest)` member list, declared variants and composite-derived output declarations (optional collections omitted when absent, preserving earlier identities) | member locators (transport, like `DefinitionPath`) |
+| Composite Definition | new `nvkr.composite-definition` | composite `metadata`, the sorted `(name, digest)` member list, declared variants and composite-owned output declarations (schema migration explicit; absent collections omitted) | member locators (transport, like `DefinitionPath`) |
 | Member Definition | existing `nvkr.definition` | each member exactly as today | — |
 | Effective Definition | existing `nvkr.definition` | the derived v5 Definition | — |
 | Plan | existing `nvkr.run-plan/v1` | as today, plus a `composition` record | — |
 | Member-output Build Digest | existing `nvkr.build` | unchanged (ADR-11 §2) | output names, member attribution |
-| Composite-derived Build Digest | existing `nvkr.build` | encoding, exact named material Build Digests and publication namespace (ADR-19 §3) | member attribution |
+| Composite-owned Build Digest | existing `nvkr.build` | selected producer graph; inventory schema, exact named material formats/Build Digests and publication namespace under ADR-20, propagated through consuming material edges | member attribution |
 | Run, Release content, publication root | existing families | as today, plus the composition binding in their records | — |
 
 The new family is registered in ADR-01 when implemented. A composite's Plan, Run record and publication-root
@@ -175,8 +190,9 @@ its bytes. A reader that does not admit the new major rejects it. A reader that 
 consistent record that recomputes the composite digest: ordinary member outputs attributed to exactly one
 listed member, no unlisted member, and declared variants that name only listed members. Run-record and publication readers stop
 there; they establish the record's identity, membership and attribution and have no effective Definition. Composite-owned outputs have an empty member field only when
-the identity-bound `derivedOutputs` declaration names them; every such declaration has exactly one attribution
-and names existing member outputs as materials. Member-filtered views exclude these outputs. Plan
+the identity-bound output declaration names them (`derivedOutputs` in the existing schema, ordinary `outputs`
+in the designed replacement). Every declaration has exactly one attribution. Inventory materials name existing
+chart/image outputs; ordinary component materials preserve their exact selected producer edges. Member-filtered views exclude these outputs. Plan
 validation has the effective Definition, so it also requires the effective Definition digest to recompute, every
 declared variant member to select its component, and the §3 cross-member producer comparison to hold over the
 Plan's resolved producers; a saved Plan cannot drop a declaration it needs. Plan validation also compares each
@@ -184,7 +200,7 @@ composite-derived declaration with the exact effective output, so a substituted 
 binds the Plan through an exact-input expectation (§10).
 
 Each variant producer is attributed to the member that selected it. Every native build belongs to one named
-output, the record attributes that output to one member, and the Plan records the build's resolved producers.
+output, the record attributes that output to one member or its explicit composite owner, and the Plan records the build's resolved producers.
 
 The existing `definitionDigest` field binds the composite digest for a composite and the Definition digest for a
 plain Definition. Records carry an explicit definition kind so a verifier always recomputes under the right
