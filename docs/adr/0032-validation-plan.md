@@ -83,6 +83,11 @@ hashes come only from the bound Plan. The route verifies no per-output signature
 binds every output's reference and digest, so an executor that pulls by digest gets the bytes the plan names.
 The full artifact check of ADR-16 (release gates) remains the authority for membership.
 
+The reading is split by ownership. `lifecycle` authenticates the root and the handoff and returns the verified
+build Plan with the outputs the root lists. It reads no sources out of the Plan. Planning derives each source
+list from that Plan, including each output's own, because only planning needs them. The Plan keeps its own schema,
+and the verified reading is an in-process value that no command prints, so this decision adds no schema for it.
+
 The handoff is a CI artifact that expires after seven days. Its consequences are recorded under Consequences.
 
 ### 4. Targets name an executor and carry everything it needs
@@ -297,6 +302,7 @@ the `none` authority are repeated at every surface that prints one.
 7. **Register the `nvkr.planner-plan` family** in ADR-01's family table, so the tag is reserved where the other
    digest families are.
 8. **ADR-17 and owning packages.** Add `release validation-plan` to ADR-17's `release` command list, and name
-   `lifecycle` (reading a release's build Plan) and `validationplan` (planning) as the owning packages.
+   `lifecycle` (authenticating a release and reading its build Plan) and `validationplan` (deriving sources and
+   planning) as the owning packages.
 
 Named validation, planning and NVKE owners must approve the schemas before maintained adoption.
