@@ -254,8 +254,10 @@ to its private output and removes both the scanner and report from the guest bef
 shutdown. This runs inside the same plain or LUKS2 guest being built. It does not use
 an inventory from a sibling plain image to describe an encrypted image.
 
-The Packer owner retains the bounded report from that exact invocation alongside the
-final compressed QCOW2. Factory requires the original open Run, named output, Plan,
+The Packer owner retains the report from that exact invocation alongside the
+final compressed QCOW2. Guest report transport and readback enforce a hard 32 MiB
+(33,554,432-byte) report cap; oversized reports are refused without truncation.
+Factory requires the original open Run, named output, Plan,
 Build and Packer capability before projecting the report onto the final QCOW2 digest.
 A caller-supplied report path or equal-byte disk cannot restore that authority.
 Closing the owner revokes the report. Missing or malformed inventory, changed scanner

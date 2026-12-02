@@ -14,19 +14,24 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testutil"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 )
 
 type guestReportRuntime struct {
 	packerContainerRuntime
-	data []byte
-	args []string
-	err  error
+	data  []byte
+	args  []string
+	err   error
+	write func(io.Writer) error
 }
 
 func (r *guestReportRuntime) Run(_ context.Context, _ io.Reader, out, _ io.Writer, args ...string) error {
 	r.args = slices.Clone(args)
+	if r.write != nil {
+		return r.write(out)
+	}
 	_, err := out.Write(r.data)
 	return errors.Join(err, r.err)
 }
@@ -94,7 +99,7 @@ func TestPackerGuestReportTransport(t *testing.T) {
 				if held != nil {
 					t.Fatal("invalid report retained")
 				}
-				if !strings.Contains(err.Error(), tc.diagnostic) || !strings.Contains(err.Error(), "cap=16777216") || len(err.Error()) > 1200 || strings.Contains(err.Error(), "\n") {
+				if !strings.Contains(err.Error(), tc.diagnostic) || !strings.Contains(err.Error(), "cap=33554432") || len(err.Error()) > 1200 || strings.Contains(err.Error(), "\n") {
 					t.Fatalf("missing or unbounded diagnostic: %v", err)
 				}
 				return
@@ -139,8 +144,52 @@ func TestPackerGuestReportTarReadDiagnostics(t *testing.T) {
 				data = append(archive.Bytes(), data...)
 			}
 			held, err := collectPackerGuestSBOM(t.Context(), &guestReportRuntime{data: data}, "attempt", "/output/guest.cdx.json", t.TempDir())
-			if held != nil || packerErrorCode(err) != e.CodeVerifyFailed || !strings.Contains(err.Error(), tc.diagnostic) || !strings.Contains(err.Error(), "header=unavailable cap=16777216") {
+			if held != nil || packerErrorCode(err) != e.CodeVerifyFailed || !strings.Contains(err.Error(), tc.diagnostic) || !strings.Contains(err.Error(), "header=unavailable cap=33554432") {
 				t.Fatalf("wrong diagnostic: %v", err)
+			}
+		})
+	}
+}
+
+func TestPackerGuestReportByteBoundary(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		size int64
+	}{
+		{name: "above former cap", size: (16 << 20) + 1},
+		{name: "exact 32 MiB cap", size: 32 << 20},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testutil.RequireExtended(t)
+			runtime := &guestReportRuntime{write: func(out io.Writer) error {
+				tw := tar.NewWriter(out)
+				if err := tw.WriteHeader(&tar.Header{Name: "guest.cdx.json", Typeflag: tar.TypeReg, Size: tc.size, Mode: 0600}); err != nil {
+					return err
+				}
+				block := bytes.Repeat([]byte("x"), 32<<10)
+				for remaining := tc.size; remaining > 0; {
+					n, err := tw.Write(block[:min(int64(len(block)), remaining)])
+					if err != nil {
+						return err
+					}
+					remaining -= int64(n)
+				}
+				return tw.Close()
+			}}
+			held, err := collectPackerGuestSBOM(t.Context(), runtime, "attempt", "/output/guest.cdx.json", t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer held.Close()
+			disk, err := os.CreateTemp(t.TempDir(), "disk-")
+			if err != nil {
+				t.Fatal(err)
+			}
+			artifact := &PackerArtifact{file: disk, guestSBOM: held, guestScanner: "sha256:" + strings.Repeat("a", 64)}
+			defer artifact.Close()
+			raw, _, err := artifact.GuestSBOMContext(t.Context())
+			if err != nil || int64(len(raw)) != tc.size || bytes.Count(raw, []byte("x")) != len(raw) {
+				t.Fatalf("report changed or truncated: length=%d, want=%d, error=%v", len(raw), tc.size, err)
 			}
 		})
 	}

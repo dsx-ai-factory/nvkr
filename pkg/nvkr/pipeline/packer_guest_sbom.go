@@ -17,7 +17,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 )
 
-const maxGuestSBOMBytes int64 = 16 << 20
+const maxGuestSBOMBytes int64 = 32 << 20
 
 // GuestSBOMContext returns the report collected from this exact Packer attempt.
 // It is guest-reported inventory before shutdown, never independent inspection.
