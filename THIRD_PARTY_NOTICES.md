@@ -24,7 +24,7 @@ Regenerate with `make notices`.
 |---|---|---|
 | `cel.dev/expr` | v0.25.3 | Apache-2.0 |
 | `cloud.google.com/go` | v0.123.0 | Apache-2.0 |
-| `cloud.google.com/go/auth` | v0.24.1-0.20261001053825-dbc26066f70a | Apache-2.0 |
+| `cloud.google.com/go/auth` | v0.24.1 | Apache-2.0 |
 | `cloud.google.com/go/auth/oauth2adapt` | v0.3.0 | Apache-2.0 |
 | `cloud.google.com/go/compute/metadata` | v0.10.0 | Apache-2.0 |
 | `cloud.google.com/go/iam` | v1.12.0 | Apache-2.0 |
@@ -545,7 +545,7 @@ Apache License
 
 ## cloud.google.com/go/auth
 
-Version: v0.24.1-0.20261001053825-dbc26066f70a
+Version: v0.24.1
 
 ```
 Apache License
