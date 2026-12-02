@@ -881,15 +881,25 @@ build observation, or change the artifact's profile-free identity.
 ### 5. Hermetic execution
 
 Every qualified build job runs under an **enforced network-deny capability** in its helper-launched pinned container, and
-**least-privileged** (ADR-10's rootless-userns for `nix`). Anything needing the network — source fetch,
-dependency vendoring, the `nix` locked-closure realize — runs in a **separate, explicit fetch job or pod before**
-the offline build and crosses the `TransportPlan` with a runtime producer receipt plus consumer re-hash. Putting
-fetch and compile in one network-enabled job and asking the compile command not to connect is nonconforming.
+**least-privileged**. Anything needing the network — source fetch, dependency vendoring — runs in a **separate,
+explicit fetch job or pod before** the offline build and crosses the `TransportPlan` with a runtime producer
+receipt plus consumer re-hash. Putting fetch and compile in one network-enabled job and asking the compile command
+not to connect is nonconforming.
+
+`nix` nodes are the one defined exception. Nix's observed-active sandbox is itself an enforced per-derivation
+network deny: only fixed-output derivations reach the network, and their outputs must match declared hashes. A
+`nix` node may therefore substitute dependencies and build the target in one job under ADR-10 §7–§8. Moving store
+paths between jobs uses a signed Nix binary cache, not the archive transport.
 Isolation and the fixed environment/mount contract are identical across all engines and the local runner.
 
 ### 6. Lane lowering
 
-- `oci-hermetic` and proposed `nix` build nodes use helper-launched pinned toolchains; unsupported execution adapters fail admission.
+- `oci-hermetic` build nodes use helper-launched pinned toolchains; unsupported execution adapters fail admission.
+- Proposed `nix` build nodes invoke the runner's Nix directly (daemon, or single-user in the runner container)
+  under ADR-10 §6–§8; they are not wrapped in a helper-launched toolchain container. They run natively on a
+  runner of the target architecture. No Nix runner route is admitted yet: like the native disk route in §3,
+  a Nix runner route requires its own explicit Environment policy and execution classes before generation can
+  emit it.
 - `buildkit-rootless` is the networked wrapped OCI-export mode for generated lifecycle Runs (ADR-10).
   The shared Docker/Podman launcher owns its fixed non-root isolation settings and child-process cleanup.
   Authenticated source and output use separate attempt-owned volumes, not host bind mounts whose ownership

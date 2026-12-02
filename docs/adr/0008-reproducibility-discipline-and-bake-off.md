@@ -65,17 +65,18 @@ demonstration.
 ### 4. Builder-agnostic
 
 The bake-off compares **artifact digests** and is therefore indifferent to builder type. A `nix` component is
-treated identically: compare artifact digests across two environments under the **same pinned Nix version and
-privilege set**. Varying the Nix version is a *separate* concern — it only re-confirms that the Nix version is
+treated identically: compare artifact digests and output NAR hashes across two environments under the **same
+pinned Nix version, execution mode and effective settings**, with each target built locally rather than
+substituted. Varying the Nix version is a *separate* concern — it only re-confirms that the Nix version is
 output-affecting, which is already pre-classified fail-closed — and is not part of proving reproduction.
 
 ### 5. Input-tree byte-identity and normalization discipline
 
 Reproducibility across environments requires the *inputs* to be byte-identical, not just the sources:
 
-- **Pre-realized inputs must be byte-stable.** Vendored dependency trees (for `oci-hermetic`) and the locked
-  flake closure (for `nix`) must hash identically across environments. The bake-off run validates this, and a
-  spike de-risks it.
+- **Pre-realized inputs must be byte-stable.** Vendored dependency trees (for `oci-hermetic`) must hash
+  identically across environments; for `nix`, both environments must evaluate the same derivation path, and every
+  realized input path must have the same NAR hash. The bake-off run validates this, and a spike de-risks it.
 - **Normalization inputs are pinned.** The source-date value derived from the pinned commit, locale and timezone
   normalization, and the build-flag discipline that strips non-reproducible metadata are all pinned as part of
   the build identity. They apply uniformly to every build and cannot be overridden by a catalog.
@@ -103,7 +104,7 @@ agreement, boot success, and dependency identity are not alternate reproduction 
 - Attribution of a host-caused divergence to a specific attribute is imperfect; graduation may be coarse until a
   narrowing spike runs.
 - Publisher qualification requires provisioning two deliberately-different environments.
-- Byte-stable pre-realized input trees (vendored tree, locked closure) are fiddly and must be proven per builder.
+- Byte-stable pre-realized input trees (vendored trees, Nix input closures) are fiddly and must be proven per builder.
 
 **Neutral**
 - The bake-off consumes the same expected-digests and evidence-bundle artifacts as normal verify; it adds a
@@ -122,13 +123,14 @@ agreement, boot success, and dependency identity are not alternate reproduction 
 
 1. **Two distinct-machine bit-identity** — provision two deliberately-different environments and prove the hard
    lanes (CGO, `nix`) reproduce bit-identically; feed any divergence into §3 graduation.
-2. **Byte-stable pre-realized inputs** — prove vendored trees and locked flake closures hash identically across
-   environments.
+2. **Byte-stable pre-realized inputs** — prove vendored trees hash identically across environments, and that a
+   `nix` target's input closure has identical derivation paths and NAR hashes whether its dependencies were
+   substituted or built locally.
 
 ## Follow-ups
 
 - **ADR-07:** consumes §3 to graduate host-environment profile attributes.
-- **ADR-10:** the `nix` builder’s offline-closure model is validated by spike 2.
+- **ADR-10:** the `nix` builder's substitution and locally built target model is validated by spike 2.
 
 ## Acceptance evidence
 

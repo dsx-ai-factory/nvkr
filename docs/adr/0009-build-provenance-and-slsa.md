@@ -34,7 +34,7 @@ Emit one **in-toto v1 statement** carrying an `https://slsa.dev/provenance/v1` p
 - `runDetails.builder.id` = the **builder-profile identity** (`profileDigest`) — the reproducible "who built it,"
   not a host;
 - `buildDefinition.buildType` = a stable NVKR build-type URI;
-- `buildDefinition.resolvedDependencies` = the pinned sources + toolchains (for `nix`, the flake-lock closure);
+- `buildDefinition.resolvedDependencies` = the pinned sources + toolchains (for `nix`, see §3);
 - **build-time fields omitted** for determinism.
 
 Serialize through the canonical codec (ADR-01). The statement's digest is a **stable expected evidence digest** in
@@ -64,9 +64,16 @@ reproducible identity.
 
 ### 3. `nix` provenance is builder-agnostic
 
-A `nix`-built component emits the **same** SLSA statement: `subject` = artifact digest, `resolvedDependencies` =
-the flake-lock closure, `builder.id` = `profileDigest`. There is no separate Nix provenance format; this is
-consistent with builder-agnostic verify.
+A `nix`-built component emits the **same** SLSA statement: `subject` = artifact digest (the closure-manifest
+digest, ADR-10 §6), `builder.id` = `profileDigest`, and `externalParameters` additionally carry the attribute, system and derivation path.
+`resolvedDependencies` lists the root flake's locked inputs (each with its revision and NAR hash) and the
+fixed-output derivations in the build closure (each source with its declared hash). These are the build's true
+external inputs; everything else in the closure is derived from them and identified by the derivation path.
+There is no separate Nix provenance format; this is consistent with builder-agnostic verify.
+
+The substituter list and trusted keys are not reproducible inputs, because a locally built target does not
+depend on where its dependencies came from. Production provenance (§5) records them for the Run, and the
+deferred observations attestation (§2) is where per-path substituted-versus-built facts belong.
 
 ### 4. `prebuilt` provenance
 
@@ -88,7 +95,7 @@ reproducible identity and cannot replace §1's reproduction predicate.
 | Invocation metadata | Exact Run identity with start and finish times |
 | `externalParameters` | Exactly `definitionDigest`, `environmentDigest`, `catalogDigest`, `planDigest`, and the descriptive `runPlanReference` |
 | `internalParameters` | Exactly generator version and signing mode; an authenticated helper-execution identity remains a distinct qualified-lane requirement |
-| `resolvedDependencies` | Source commits/trees, toolchains, plan, and declared embedded components |
+| `resolvedDependencies` | Source commits/trees, toolchains, plan, and declared embedded components; for `nix`, the §3 dependencies plus the Environment's substituter URLs and public keys |
 
 The plan-level `buildType` is deliberately the weakest applicable production lane: one wrapped producer form or
 network-enabled `KindBuild` node keeps the complete plan `wrapped-build`. Network transport used only by

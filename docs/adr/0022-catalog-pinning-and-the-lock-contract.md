@@ -21,7 +21,7 @@
 NVKR aggregates a dozen-plus upstream components that each move independently as releases and CVE patches land.
 If every pin lived in a file compiled into the `nvkr` binary, keeping current would mean cutting a tool
 release constantly and the repository would churn forever. Multiple ADRs already *assume* a lockfile exists
-(ADR-02 "source-date derived from a lock", ADR-10 flake locks, ADR-15 locked closures), but the pin/lock
+(ADR-02 "source-date derived from a lock", ADR-10's root flake lock, ADR-15 locked closures), but the pin/lock
 contract itself — the declare-vs-resolve split, what feeds `buildDigest`, what a bump is, and where the
 lock stops and the builder profile begins — was never decided in an ADR. This ADR fixes it. It is upstream of
 both `resolve` and `catalog bump`.
@@ -472,6 +472,28 @@ chart dependency resolution and pins for images referenced inside charts are out
 Direct output selection remains unchanged. `curatedBy` build-graph identity and aggregate SBOM curation edges
 remain follow-ups owned by ADR-11/13; this pinning contract does not implement them.
 
+### 8. The root flake lock and Nix derivation pins
+
+Nix-built components (ADR-10 §2) add a third pinned file: the root `flake.lock`, beside `flake.nix` at the
+catalog repository root. It is a lock with the same standing as `pins.lock.yaml`: committed, reviewed by diff,
+strictly read, and never edited by hand. Nix's own tooling (`nix flake lock`, `nix flake update`) owns its
+format and updates; NVKR reads it and never rewrites it.
+
+- **Derivation pins.** For each `nix` component and each declared platform, `catalog pin` evaluates the
+  component's attribute purely at the pinned tree and records the derivation path in `pins.lock.yaml`. These
+  entries require a new lock schema version; current strict readers reject them. A `flake.lock` change or a Nix
+  expression change that moves a derivation path makes the lock stale, and `--check` reports it like any other
+  drift. Every `nix` component has a derivation pin, because a `nix` build takes no non-Nix NVKR output as
+  input (ADR-10 §11).
+- **Agreement with non-Nix pins.** When the same upstream is both a flake input and a catalog source or pin-set
+  member, the recorded flake input must agree with the catalog pin: the locked revision equals the source
+  commit, and the tag named in the input's original reference, when present, equals the catalog tag. The check
+  reads only `flake.lock` and the catalog, needs no network, and fails closed with `CodePinSetMismatch` on
+  disagreement or ambiguity. It runs in `make check` and at catalog load. Making one side derive from the other
+  is a later simplification, not part of this contract.
+- **Boundary.** Substituters, trusted keys and Nix settings are Environment and builder-profile inputs (§6,
+  ADR-10 §7–§8), never lock content.
+
 ## Consequences
 
 **Positive**
@@ -542,6 +564,8 @@ still reject commit-only selections; recipes must explicitly support their selec
 - **ADR-13 (deferred):** define aggregate SBOM curation edges from an umbrella to its members.
 - **ADR-10:** bind any explicitly authored `embeds` to its exact pinned upstream declaration;
   automatic curated-set derivation remains deferred.
+- **ADR-10 (deferred):** implement §8's derivation pins and the flake-input agreement check with the root
+  flake.
 
 ## Acceptance evidence
 
