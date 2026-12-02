@@ -13,9 +13,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -48,6 +50,23 @@ func TestBootSelectionAgainstS3Service(t *testing.T) {
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+	// Proxy sees every request on this transport and the store's clones of it,
+	// and records those for the watched path; it never proxies. HTTP/2 would bypass it
+	// after the first request, so this test speaks HTTP/1.1.
+	transport.ForceAttemptHTTP2, transport.TLSNextProto = false, map[string]func(string, *tls.Conn) http.RoundTripper{}
+	var watch struct {
+		sync.Mutex
+		suffix   string
+		requests []*http.Request
+	}
+	transport.Proxy = func(request *http.Request) (*url.URL, error) {
+		watch.Lock()
+		defer watch.Unlock()
+		if watch.suffix != "" && strings.HasSuffix(request.URL.Path, watch.suffix) {
+			watch.requests = append(watch.requests, request)
+		}
+		return nil, nil
+	}
 	originalTransport := http.DefaultTransport
 	http.DefaultTransport = transport
 	t.Cleanup(func() { http.DefaultTransport = originalTransport })
@@ -107,6 +126,10 @@ func TestBootSelectionAgainstS3Service(t *testing.T) {
 		t.Fatal("S3-only consumer reached original registry controls")
 		return nil, nil
 	}
+	consumer.materialize = func(context.Context, string) (*delivery.Publication, error) {
+		t.Fatal("S3-only consumer opened an original publication layout")
+		return nil, nil
+	}
 	verified, err := consumer.VerifyBootSelection(t.Context(), publication.Inventory, verification, options, anonymous)
 	if err != nil {
 		t.Fatal(err)
@@ -139,9 +162,43 @@ func TestBootSelectionAgainstS3Service(t *testing.T) {
 		Body: bytes.NewReader([]byte(strings.Repeat("x", int(tampered.Size))))}); err != nil {
 		t.Fatal(err)
 	}
+	watch.Lock()
+	watch.suffix = "/" + options.Prefix + "/" + tampered.Key
+	watch.Unlock()
 	completion, err := consumer.VerifyBootSelection(t.Context(), publication.Inventory, verification, options, anonymous)
 	assertCode(t, err, e.CodeVerifyFailed)
 	if completion != nil {
 		t.Fatal("tampered payload issued a selected receipt")
+	}
+	// Credit the refusal to the pinned read: verification asked S3 for the
+	// published pin only, and that exact pinned read alone is now refused.
+	watch.Lock()
+	var seen []string
+	pinned := len(watch.requests) > 0
+	for _, request := range watch.requests {
+		ifMatch, version := request.Header.Get("If-Match"), request.URL.Query().Get("versionId")
+		seen = append(seen, fmt.Sprintf("%s %s if-match=%q versionId=%q", request.Method, request.URL.Path, ifMatch, version))
+		pinned = pinned && request.Method == http.MethodGet &&
+			(tampered.VersionID != "" && version == tampered.VersionID || tampered.VersionID == "" && ifMatch == tampered.ETag)
+	}
+	watch.Unlock()
+	if !pinned {
+		t.Fatalf("verification read the replaced object other than by its published pin: %v", seen)
+	}
+	t.Logf("requests for the replaced object: %v", seen)
+	store, err := delivery.NewObjectStore(t.Context(), delivery.ObjectStoreOptions{Provider: "s3", S3: options})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+	body, err := store.OpenPinned(t.Context(), tampered)
+	if body != nil {
+		_ = body.Close()
+	}
+	// The service rejects the stale pin itself (412 Precondition Failed); the
+	// store reports that without falling back to the current object.
+	assertCode(t, err, e.CodeUnavailable)
+	if !strings.Contains(err.Error(), "S3 status 412") {
+		t.Fatalf("pinned read was not refused by the pin precondition: %v", err)
 	}
 }
