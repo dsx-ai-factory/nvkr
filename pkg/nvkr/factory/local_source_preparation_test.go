@@ -432,3 +432,32 @@ func TestFrozenCAPIAuthReferencesRequiresOneImagePerRole(t *testing.T) {
 		})
 	}
 }
+
+func TestCAPIAuthAcquisitionsRequiresBothRolesOnce(t *testing.T) {
+	image := func(digit string) catalog.Component {
+		return catalog.Component{OutputType: "oci-image", Prebuilt: &catalog.Prebuilt{Image: "docker.io/library/alpine@sha256:" + strings.Repeat(digit, 64)}}
+	}
+	both := map[string]catalog.Component{"native-capi-exec-init-image": image("a"), "native-capi-exec-plugin-image": image("b"), "other": image("c")}
+	got, err := capiAuthAcquisitions(map[string]map[string]catalog.Component{"site": {"other": image("c")}, "tools": both, "tools-copy": both})
+	if err != nil || !reflect.DeepEqual(got, map[string]catalog.Component{"native-capi-exec-init-image": image("a"), "native-capi-exec-plugin-image": image("b")}) {
+		t.Fatalf("capiAuthAcquisitions = %v, %v", got, err)
+	}
+	diverged := maps.Clone(both)
+	diverged["native-capi-exec-plugin-image"] = image("d")
+	for _, test := range []struct {
+		name       string
+		components map[string]map[string]catalog.Component
+	}{
+		{"no role", map[string]map[string]catalog.Component{"site": {"other": image("c")}}},
+		{"missing plugin", map[string]map[string]catalog.Component{"tools": {"native-capi-exec-init-image": image("a")}}},
+		{"siblings diverge", map[string]map[string]catalog.Component{"tools": both, "tools-copy": diverged}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := capiAuthAcquisitions(test.components)
+			if got != nil {
+				t.Fatalf("partial acquisitions returned: %v", got)
+			}
+			assertFactoryErrorCode(t, err, e.CodeInvalidCatalog)
+		})
+	}
+}

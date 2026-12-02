@@ -16,8 +16,8 @@ import (
 
 // ReadFiles returns exact regular files from the revision's authenticated tree
 // through one bounded shallow fetch. It grants no producer or release authority.
-func (r *SourceRevision) ReadFiles(ctx context.Context, names []string) (files map[string][]byte, err error) {
-	if r == nil || !r.issued || len(names) == 0 {
+func (r *SourceRevision) ReadFiles(ctx context.Context, paths []string) (files map[string][]byte, err error) {
+	if r == nil || !r.issued || len(paths) == 0 {
 		return nil, e.New(e.CodeEngineCapability, "runtime source reads require an owner-issued revision and file names")
 	}
 	tree, err := openPinnedTree(ctx, Source{Repo: r.repository}, r.pin)
@@ -25,9 +25,9 @@ func (r *SourceRevision) ReadFiles(ctx context.Context, names []string) (files m
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, tree.Close()) }()
-	files = make(map[string][]byte, len(names))
-	for _, name := range names {
-		if files[name], err = tree.ReadFile(ctx, name); err != nil {
+	files = make(map[string][]byte, len(paths))
+	for _, path := range paths {
+		if files[path], err = tree.ReadFile(ctx, path); err != nil {
 			return nil, err
 		}
 	}
@@ -51,7 +51,10 @@ func acquireSourceImageWith(ctx context.Context, component string, acquired Comp
 		return Component{}, e.Wrap(e.CodeInvalidCatalog, err, "source-selected image %q reviewed reference", component)
 	}
 	selected, err := name.NewDigest(reference)
-	if err != nil || selected.Context().Name() != reviewed.Context().Name() {
+	if err != nil {
+		return Component{}, e.Wrap(e.CodeUnverifiedRef, err, "source selects image %q for %q without an exact digest", reference, component)
+	}
+	if selected.Context().Name() != reviewed.Context().Name() {
 		return Component{}, e.New(e.CodeUnverifiedRef, "source selects image %q for %q outside its reviewed repository %q", reference, component, reviewed.Context().Name())
 	}
 	image := strings.TrimSuffix(acquired.Prebuilt.Image, reviewed.DigestStr()) + selected.DigestStr()

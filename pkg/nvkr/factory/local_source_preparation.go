@@ -153,22 +153,12 @@ func PrepareLocalNVKESource(ctx context.Context, repository, definitionPath, env
 		}
 		components[output.Name] = frozen.Catalog.Components
 	}
-	// Each shared acquisition is selected once, so sibling outputs cannot diverge.
-	acquired := make(map[string]catalog.Component)
-	for _, output := range definition.Outputs {
-		for name := range localNVKECAPIAuthImages {
-			component, ok := components[output.Name][name]
-			if previous, seen := acquired[name]; ok && seen && !reflect.DeepEqual(previous, component) {
-				return NativeBuildPreparation{}, e.New(e.CodeInvalidCatalog, "local NVKE source outputs select different %q acquisitions", name)
-			} else if ok {
-				acquired[name] = component
-			}
-		}
+	acquired, err := capiAuthAcquisitions(components)
+	if err != nil {
+		return NativeBuildPreparation{}, err
 	}
-	if len(acquired) != 0 {
-		if acquired, err = acquireFrozenCAPIAuthImages(ctx, revision, acquired); err != nil {
-			return NativeBuildPreparation{}, err
-		}
+	if acquired, err = acquireFrozenCAPIAuthImages(ctx, revision, acquired); err != nil {
+		return NativeBuildPreparation{}, err
 	}
 	prepared, err := prepareLocalInputsWithScope(ctx, definitionPath, environmentPath, out, map[string]any{}, func(*authored.Environment, string) error { return nil },
 		func(output authored.DefinitionOutput, name string, original catalog.Component) (catalog.Component, bool, error) {
@@ -188,6 +178,26 @@ func PrepareLocalNVKESource(ctx context.Context, repository, definitionPath, env
 		return NativeBuildPreparation{}, err
 	}
 	return NativeBuildPreparation{Definition: prepared.Definition, Environment: prepared.Environment}, nil
+}
+
+// capiAuthAcquisitions selects each CAPI acquisition once across the frozen
+// output catalogs. Both roles are required, and sibling outputs cannot diverge.
+func capiAuthAcquisitions(components map[string]map[string]catalog.Component) (map[string]catalog.Component, error) {
+	acquired := make(map[string]catalog.Component, len(localNVKECAPIAuthImages))
+	for _, output := range slices.Sorted(maps.Keys(components)) {
+		for name := range localNVKECAPIAuthImages {
+			component, ok := components[output][name]
+			if previous, seen := acquired[name]; ok && seen && !reflect.DeepEqual(previous, component) {
+				return nil, e.New(e.CodeInvalidCatalog, "local NVKE source outputs select different %q acquisitions", name)
+			} else if ok {
+				acquired[name] = component
+			}
+		}
+	}
+	if len(acquired) != len(localNVKECAPIAuthImages) {
+		return nil, e.New(e.CodeInvalidCatalog, "local NVKE main source requires both CAPI authentication acquisitions %q", slices.Sorted(maps.Keys(localNVKECAPIAuthImages)))
+	}
+	return acquired, nil
 }
 
 // frozenCAPIAuthReferences maps each acquisition to the one image reference
