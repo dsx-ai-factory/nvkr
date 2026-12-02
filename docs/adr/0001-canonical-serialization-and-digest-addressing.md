@@ -246,8 +246,8 @@ digest family in this transport implementation, and no new Definition, Run or Pu
 Old schema readers reject the new Environment version rather than silently dropping a required destination.
 
 **Descriptive validation plan records (lane none).** These records are not qualification evidence, issue no
-receipt and are never signed or attached. A planner plan written beside a validation plan has the frozen family kind
-`nvkr.planner-plan/v1`. It is the planner's own file, and each target names its digest in `source.plannerPlanDigest` in
+receipt and are never signed or attached. A planner plan written beside a validation plan has the family kind
+`nvkr.planner-plan/v1`, which ADR-32 (proposed) defines. It is the planner's own file, and each target names its digest in `source.plannerPlanDigest` in
 `nvkr.dev/validation-plan/v1`. The schemas `nvkr.dev/validation-plan/v1` and `nvkr.dev/validation-planners/v1` are
 descriptive and carry no digest family of their own.
 

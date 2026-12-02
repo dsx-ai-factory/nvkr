@@ -33,7 +33,10 @@ func planSources(plan *factory.Plan) ([]BuiltSource, error) {
 // same component can resolve to another source in a sibling output's build, such
 // as a variant that overlays a different pin, so a caller that wants the source
 // of an output's component has to read it from that output's build and not from
-// the union.
+// the union. Every output the Plan lists has an entry, and an output built from
+// no source has an empty one, so a caller can tell an output the Plan does not
+// list from one built from nothing. It fails when an output names a build the
+// Plan does not contain.
 func outputSources(plan *factory.Plan) (map[string][]BuiltSource, error) {
 	if plan == nil {
 		return nil, e.New(e.CodeProvenanceMissing, "the release build carries no Plan")
@@ -56,28 +59,30 @@ func outputSources(plan *factory.Plan) (map[string][]BuiltSource, error) {
 		// An ordinary output has one build, named by its build digest. An image
 		// index is an aggregate whose own digest names no build, so its builds
 		// are its children's, one for each platform.
-		digests := []string{output.BuildDigest}
+		var digests []string
 		if output.ImageIndex != nil {
 			for _, child := range output.ImageIndex.Children {
 				digests = append(digests, child.BuildDigest)
 			}
+		} else {
+			digests = append(digests, output.BuildDigest)
 		}
-		var builds []factory.BuildPlan
+		if len(digests) == 0 {
+			return nil, e.New(e.CodeVerifyFailed, "the release Plan lists output %q with no build", output.Name)
+		}
+		builds := make([]factory.BuildPlan, 0, len(digests))
 		for _, digest := range digests {
-			if build, ok := byDigest[digest]; ok {
-				builds = append(builds, build)
+			build, ok := byDigest[digest]
+			if !ok {
+				return nil, e.New(e.CodeVerifyFailed, "the release Plan lists output %q with build %s, which it does not contain", output.Name, digest)
 			}
-		}
-		if len(builds) == 0 {
-			continue
+			builds = append(builds, build)
 		}
 		sources, err := sourcesOfBuilds(builds)
 		if err != nil {
 			return nil, err
 		}
-		if len(sources) > 0 {
-			out[output.Name] = sources
-		}
+		out[output.Name] = sources
 	}
 	return out, nil
 }

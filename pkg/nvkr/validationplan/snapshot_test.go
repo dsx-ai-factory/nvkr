@@ -32,13 +32,13 @@ func (p *readingPlanner) Plan(_ context.Context, in Input) (Result, error) {
 
 func TestTakeSnapshotCopiesEveryFileAndCloseRemovesIt(t *testing.T) {
 	dir := writePlanners(t, oneE2E)
-	if err := os.Mkdir(filepath.Join(dir, "fake"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "fake"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "fake", "planner.json"), []byte(`{"a":1}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	snap, err := TakeSnapshot(dir)
+	snap, err := takeSnapshot(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,6 +75,22 @@ func TestTakeSnapshotFailsClosed(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
+		{"too many directories", func(t *testing.T, dir string) {
+			for i := 0; i <= snapshotMaxFiles; i++ {
+				if err := os.Mkdir(filepath.Join(dir, fmt.Sprintf("d%d", i)), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}},
+		{"more bytes than the total limit", func(t *testing.T, dir string) {
+			// Each file is under the per-file limit, and together they pass the total.
+			chunk := make([]byte, snapshotFileLimit)
+			for i := 0; i < snapshotTotalLimit/snapshotFileLimit+1; i++ {
+				if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("big%d", i)), chunk, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}},
 		{"too many files", func(t *testing.T, dir string) {
 			for i := 0; i <= snapshotMaxFiles; i++ {
 				if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("f%d", i)), nil, 0o644); err != nil {
@@ -89,7 +105,7 @@ func TestTakeSnapshotFailsClosed(t *testing.T) {
 			t.Setenv("TMPDIR", scratch)
 			dir := writePlanners(t, oneE2E)
 			tc.build(t, dir)
-			snap, err := TakeSnapshot(dir)
+			snap, err := takeSnapshot(dir)
 			if err == nil {
 				_ = snap.Close()
 				t.Fatal("a snapshot was taken")
@@ -109,7 +125,7 @@ func TestGenerateReadsPlannerFilesFromTheSnapshotTakenBeforeTheRelease(t *testin
 	scratch := t.TempDir()
 	t.Setenv("TMPDIR", scratch)
 	dir := writePlanners(t, oneE2E)
-	if err := os.Mkdir(filepath.Join(dir, "fake"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "fake"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	original := `{"stream":"original"}`
@@ -145,7 +161,7 @@ func TestTakeSnapshotWhenTheTemporaryDirectoryIsInsideThePlannersDirectory(t *te
 		t.Fatal(err)
 	}
 	t.Setenv("TMPDIR", inside)
-	snap, err := TakeSnapshot(dir)
+	snap, err := takeSnapshot(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +228,7 @@ func TestTakeSnapshotWhenThePlannersDirectoryIsRelative(t *testing.T) {
 	// The temporary directory is absolute and the planners directory is not.
 	t.Setenv("TMPDIR", inside)
 	t.Chdir(parent)
-	snap, err := TakeSnapshot("planners")
+	snap, err := takeSnapshot("planners")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,12 +253,48 @@ func TestTakeSnapshotCopiesWhenThePlannersDirectoryIsRelativeAndTheDestinationIs
 	}
 	t.Setenv("TMPDIR", t.TempDir())
 	t.Chdir(parent)
-	snap, err := TakeSnapshot("planners")
+	snap, err := takeSnapshot("planners")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = snap.Close() }()
 	if got, err := os.ReadFile(filepath.Join(snap.Dir(), ConfigFile)); err != nil || string(got) != oneE2E {
 		t.Fatalf("config = %q, %v", got, err)
+	}
+}
+
+func TestTakeSnapshotWhenAParentOfTheWorkingDirectoryIsALink(t *testing.T) {
+	// A default macOS temporary directory is reached through a link, so the
+	// working directory can be spelled through one while the destination is not.
+	parent := t.TempDir()
+	real := filepath.Join(parent, "real")
+	if err := os.Mkdir(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, filepath.Join(parent, "link")); err != nil {
+		t.Skip("symbolic links are unavailable:", err)
+	}
+	dir := filepath.Join(real, "planners")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ConfigFile), []byte(oneE2E), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	inside := filepath.Join(dir, ".tmp")
+	if err := os.Mkdir(inside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// The temporary directory is the resolved path. The working directory is the link.
+	t.Setenv("TMPDIR", inside)
+	t.Chdir(filepath.Join(parent, "link"))
+	snap, err := takeSnapshot("planners")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = snap.Close() }()
+	entries, err := os.ReadDir(filepath.Join(snap.Dir(), ".tmp"))
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("the snapshot holds %v, %v, want no nested copy of itself", entries, err)
 	}
 }

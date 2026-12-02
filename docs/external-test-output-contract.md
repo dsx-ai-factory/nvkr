@@ -175,10 +175,11 @@ is not yet established.
 
 `nvkr release validation-plan` describes what to validate for one published release. It runs no validation target and no
 executor. It does reach a registry and a CI artifact store to authenticate the release, so it needs the credentials
-and the pinned `cosign` that reading a release needs, and `git` and network access to fetch the source it resolves
-against. It authenticates the release root under a qualification policy, reads the outputs the signed root binds and the
+and the pinned `cosign` that reading a release needs. It authenticates the release root under a qualification policy, reads the outputs the signed root binds and the
 sources the producing run's signed Plan names, and builds a validation plan (`nvkr.dev/validation-plan/v1`) from the planners an authored
-directory lists:
+directory lists. No planner is compiled into `nvkr` in this revision, so with a valid configuration the command stops
+with a coded `NVKR-E-UNSUPPORTED` error that names the planner that is not built in, and it writes nothing. It
+produces a plan once the first planner is built in.
 
 ```sh
 nvkr release validation-plan \
@@ -194,29 +195,38 @@ executor takes, so independent workflow jobs can run the targets in parallel. A 
 component the executor is given, each with the version, the digest-pinned registry reference or served URL
 that applies to it, and an origin: `release` for a value read from the authenticated release, `declared` for a
 version a reviewer wrote down, `override` for a version or a url a person supplied for this run, and `resolved` for a value
-the planner's own strategies produced, which the release does not vouch for. A url a person supplies for an output
-that the release names by raw digest keeps its origin, because that digest authenticates the bytes. Any other url
-has no digest behind it and carries the `override` origin, and a url with no `payloadDigest` is unauthenticated. A `reference` is a registry reference
-with no scheme, and a `url` is an https URL with a host and no credentials, query or fragment. A location of any
-other form fails the plan, so a download URL never lands in the reference field. A component whose version and
-location come from different kinds of source is refused, because one origin cannot say who vouches for each. The executor pulls by digest and never reads the release again. A component served at a url also carries the `payloadDigest` of its raw bytes from the release's signed metadata, and a job checks the bytes it fetches against it.
+the planner's own strategies produced, which the release does not vouch for. The plan checks what it can see. A
+`reference` that carries a scheme is refused, so a download URL never lands in the reference field, and the
+reference of a release component must be a canonical `repository@sha256:digest` reference. A `url` is an https URL
+with a host and no credentials, query or fragment, and a release component served at a url carries the
+`payloadDigest` of its raw bytes from the release's signed metadata, which a job checks the bytes it fetches against.
+Which origin a value carries is each planner's rule, and the rules of the first planner arrive with it. The
+executor pulls by digest and never reads the release again.
+
+A plan is used only inside the workflow run that generated it. It is never stored or committed, because the origins
+are claims made by an unsigned file and mean something only while the plan stays in the run that checked the
+release. Passing the plan between the jobs of that same run, for example as a run artifact, stays inside the run.
 
 The command takes flags only. The plan flags belong to it alone, and `validate` refuses them.
 `--planner-var` is `planner.key=value`, and each occurrence is taken as given and never split at a comma, so one
 value can hold two assignments. Only that planner receives it, and each planner rejects a variable it does not take
-and owns the form of its values. The planners, their values and the configuration are admitted before the release
-is reached. The same release and inputs produce byte-identical output.
+and owns the form of its values. Before the release is reached, the planners directory is copied, the configuration is
+admitted, each planner's own configuration file must exist and be a regular file, and a planner that checks its own
+documents and values does so. The same release and inputs produce byte-identical output.
 
 A failure returns a coded error and writes nothing, with these exceptions. The planner plans are written before the
 plan, so a failure while writing the plan leaves the planner plans in `--planner-out`. A short write to standard
 output can leave a prefix of the plan there. A file is written by a rename, so a failure after the rename leaves that
-file. A run that is canceled after planning prints and writes nothing, and `--plan-out` and `--planner-out` are
-refused before the first write when they name the same file.
+file. Cancellation is honored until the first file is written, so a cancellation between the planner plans and the
+plan leaves the planner plans in `--planner-out`. `--plan-out` and `--planner-out` are refused before the first
+write when they name the same file.
 
 A target also carries a `testOrigin`, which is the repository, commit and tree hash its tests are checked out
 from. It is the source of the producer of one of the target's components, read from the release's signed build Plan,
-and a plan never takes a branch, a tag or a path from the caller. The planner's authored configuration names the
-component. A target has one origin, so tests from another repository are another target.
+and a plan never takes a branch, a tag or a path from the caller. The tree hash is required. A target can name the
+component its origin belongs to in `testOrigin.component`, which must be one of its components and cannot be a
+value supplied for the run. The planner's authored configuration names the component. A target has one origin, so
+tests from another repository are another target.
 
 Each planner also makes a plan in its own format. `--planner-out <dir>` writes it to
 `<dir>/<planner>.json` in canonical encoding, and each target's `source.plannerPlanDigest` names its typed digest
@@ -232,7 +242,7 @@ compiled into `nvkr`, and executors are workflow jobs that this repository does 
 
 Every file of the planners directory is copied into a private temporary directory before the release is fetched,
 and the planners read that copy. A file that changes while the release is being fetched therefore does not change
-the plan. A symbolic link or other file that is not regular, more than 256 files, or more than 16 MiB is refused
+the plan. A symbolic link or other file that is not regular, more than 256 files and directories, or more than 16 MiB is refused
 before anything is fetched, and the copy is removed when planning ends.
 
 A plan is descriptive and carries `qualificationAuthority: "none"`. It issues no receipt, signs nothing,
@@ -240,8 +250,9 @@ and gates no release. Planning establishes neither that a target passes nor that
 executor would look. Authentication is the release root's signature and the producing run's handoff, which must carry the
 Plan the root's metadata names. It does not verify each output's signature or evidence, because the root binds
 every output's reference and digest and a pull by digest authenticates the bytes an executor fetches. The
-handoff is a CI artifact that expires after seven days, and a release whose handoff is gone cannot be planned.
-One published candidate release was planned this way in about 40 seconds, and no executor consumes a plan yet.
+handoff is a CI artifact that expires after seven days, and a release whose handoff is gone cannot be planned. A
+release whose Plan built no component from a pinned source is refused before any planner runs, because there is no
+source to plan against. No executor consumes a plan yet.
 
 ## Optional post-publication bindings
 

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -36,6 +37,19 @@ func writePlanners(t *testing.T, body string) string {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, ConfigFile), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	// Admission reads each planner's own configuration file, so the files a
+	// configuration names exist.
+	for _, m := range regexp.MustCompile(`config:\s*(\S+)`).FindAllStringSubmatch(body, -1) {
+		if !filepath.IsLocal(m[1]) {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, m[1])), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, m[1]), []byte("{}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return dir
 }
@@ -89,8 +103,25 @@ func validatorTarget(planner, id string) Target {
 	}
 }
 
-func req(dir string) Request {
-	return Request{Release: Release{Reference: reference}, PlannersDir: dir}
+// testRequest is a request before it is admitted. The test helper admits the
+// directory, builds from the admission and closes it.
+type testRequest struct {
+	Release     Release
+	PlannersDir string
+	Vars        map[string]map[string]string
+}
+
+func req(dir string) testRequest {
+	return testRequest{Release: Release{Reference: reference}, PlannersDir: dir}
+}
+
+func buildFrom(ctx context.Context, r testRequest, planners map[string]Planner) (*Plan, error) {
+	admission, err := Admit(r.PlannersDir, r.Vars, planners)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = admission.Close() }()
+	return Build(ctx, Request{Release: r.Release, Admission: admission, Vars: r.Vars}, planners)
 }
 
 func TestBuildJoinsSortsAndAssignsExecutors(t *testing.T) {
@@ -102,7 +133,7 @@ func TestBuildJoinsSortsAndAssignsExecutors(t *testing.T) {
 	b := &fakePlanner{targets: []Target{e2eTarget("b-fake", "e2e/two"), e2eTarget("b-fake", "e2e/one")}, plans: []PlannerPlan{embedded}}
 	a := &fakePlanner{targets: []Target{validatorTarget("a-fake", "artifacts/cli")}}
 
-	plan, err := Build(context.Background(), req(dir), map[string]Planner{"b-fake": b, "a-fake": a})
+	plan, err := buildFrom(context.Background(), req(dir), map[string]Planner{"b-fake": b, "a-fake": a})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,8 +151,10 @@ func TestBuildJoinsSortsAndAssignsExecutors(t *testing.T) {
 	if len(plan.PlannerPlans) != 1 || plan.PlannerPlans[0].Planner != "b-fake" {
 		t.Fatalf("plans = %+v", plan.PlannerPlans)
 	}
-	if want := filepath.Join(dir, "b", "planner.json"); b.got.Config != want {
-		t.Errorf("planner config = %q, want %q", b.got.Config, want)
+	// The planner reads its files from the admitted copy and never from the
+	// directory it was admitted from.
+	if b.got.Root == "" || b.got.Root == dir || b.got.Config != filepath.Join(b.got.Root, "b", "planner.json") {
+		t.Errorf("planner root = %q, config = %q, want the config inside a copy of %q", b.got.Root, b.got.Config, dir)
 	}
 }
 
@@ -131,7 +164,7 @@ func TestBuildGivesEachPlannerOnlyItsOwnValues(t *testing.T) {
 	b := &fakePlanner{name: "b-fake"}
 	r := req(dir)
 	r.Vars = map[string]map[string]string{"a-fake": {"x": "1"}, "b-fake": {"y": "2"}}
-	if _, err := Build(context.Background(), r, map[string]Planner{"a-fake": a, "b-fake": b}); err != nil {
+	if _, err := buildFrom(context.Background(), r, map[string]Planner{"a-fake": a, "b-fake": b}); err != nil {
 		t.Fatal(err)
 	}
 	if len(a.got.Vars) != 1 || a.got.Vars["x"] != "1" || len(b.got.Vars) != 1 || b.got.Vars["y"] != "2" {
@@ -144,7 +177,7 @@ func TestBuildIsDeterministic(t *testing.T) {
 	build := func() []byte {
 		a := &fakePlanner{targets: []Target{validatorTarget("a-fake", "artifacts/cli")}}
 		b := &fakePlanner{targets: []Target{e2eTarget("b-fake", "e2e/two"), e2eTarget("b-fake", "e2e/one")}}
-		plan, err := Build(context.Background(), req(dir), map[string]Planner{"b-fake": b, "a-fake": a})
+		plan, err := buildFrom(context.Background(), req(dir), map[string]Planner{"b-fake": b, "a-fake": a})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -192,7 +225,7 @@ func TestBuildFailsClosed(t *testing.T) {
 			}
 			r := req(writePlanners(t, tc.config))
 			r.Vars = tc.set
-			plan, err := Build(context.Background(), r, planners)
+			plan, err := buildFrom(context.Background(), r, planners)
 			if err == nil {
 				t.Fatalf("a plan was built: %+v", plan)
 			}
@@ -213,16 +246,16 @@ func TestBuildAdmitsBeforeWork(t *testing.T) {
 	tests := []struct {
 		name string
 		ctx  context.Context
-		req  Request
+		req  testRequest
 		want e.Code
 	}{
 		{"a canceled context", canceled, req(writePlanners(t, oneE2E)), e.CodeTimeout},
-		{"no release reference", context.Background(), Request{PlannersDir: writePlanners(t, oneE2E)}, e.CodeUsage},
-		{"no planners directory", context.Background(), Request{Release: Release{Reference: reference}}, e.CodeUsage},
+		{"no release reference", context.Background(), testRequest{PlannersDir: writePlanners(t, oneE2E)}, e.CodeUsage},
+		{"no planners directory", context.Background(), testRequest{Release: Release{Reference: reference}}, e.CodeUsage},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := Build(tc.ctx, tc.req, map[string]Planner{"fake": planner})
+			_, err := buildFrom(tc.ctx, tc.req, map[string]Planner{"fake": planner})
 			if err == nil || codeOf(t, err) != tc.want {
 				t.Fatalf("err = %v, want code %s", err, tc.want)
 			}
@@ -514,6 +547,24 @@ func TestGenerateFailsClosed(t *testing.T) {
 			return r
 		}, lifecycle.ReleaseBuild{}, nil, e.CodeUsage, false},
 		{"a planners directory with no configuration", func(t *testing.T) GenerateRequest { return generateReq(t.TempDir()) }, lifecycle.ReleaseBuild{}, nil, e.CodeUsage, false},
+		{"a planner configuration file that does not exist", func(t *testing.T) GenerateRequest {
+			dir := writePlanners(t, oneE2E)
+			if err := os.Remove(filepath.Join(dir, "fake", "planner.json")); err != nil {
+				t.Fatal(err)
+			}
+			return generateReq(dir)
+		}, lifecycle.ReleaseBuild{}, nil, e.CodeUsage, false},
+		{"a planner configuration file that is not a regular file", func(t *testing.T) GenerateRequest {
+			dir := writePlanners(t, oneE2E)
+			file := filepath.Join(dir, "fake", "planner.json")
+			if err := os.Remove(file); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(file, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			return generateReq(dir)
+		}, lifecycle.ReleaseBuild{}, nil, e.CodeUsage, false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -586,7 +637,7 @@ func TestReadFileStaysInsideTheDirectory(t *testing.T) {
 // pickyPlanner refuses a value before any release exists.
 type pickyPlanner struct{ fakePlanner }
 
-func (*pickyPlanner) ValidateVars(vars map[string]string) error {
+func (*pickyPlanner) Admit(_, _ string, vars map[string]string) error {
 	if _, bad := vars["typo"]; bad {
 		return e.New(e.CodeUsage, "planner does not take typo")
 	}
@@ -674,5 +725,129 @@ func TestAnOutputsVersionComesFromItsOwnBuildNotASiblingVariants(t *testing.T) {
 	}
 	if len(release.Sources) != 2 {
 		t.Fatalf("release sources = %d, want the union of both", len(release.Sources))
+	}
+}
+
+func TestReleaseFromBuildRefusesARootOutputThePlanDoesNotBuild(t *testing.T) {
+	build := described(reference, output("a", "a"))
+	build.Outputs = append(build.Outputs, output("ghost", "b"))
+	_, err := ReleaseFromBuild(build, reference)
+	if err == nil || codeOf(t, err) != e.CodeVerifyFailed || !strings.Contains(err.Error(), "ghost") {
+		t.Fatalf("err = %v, want a verify failure naming the output the Plan does not build", err)
+	}
+}
+
+func TestBuildRefusesARequestWithNoAdmission(t *testing.T) {
+	planner := &fakePlanner{targets: []Target{runnable("fake", "e2e/a")}}
+	_, err := Build(context.Background(), Request{Release: Release{Reference: reference}}, map[string]Planner{"fake": planner})
+	if err == nil || codeOf(t, err) != e.CodeUsage {
+		t.Fatalf("err = %v, want a usage error for a request that was never admitted", err)
+	}
+	if planner.got.Config != "" {
+		t.Fatal("a planner ran for a request that was never admitted")
+	}
+}
+
+// checkingPlanner reads its own file when it is admitted, as a planner checks
+// its documents before a release exists.
+type checkingPlanner struct {
+	fakePlanner
+	root, config string
+}
+
+func (p *checkingPlanner) Admit(root, config string, _ map[string]string) error {
+	p.root, p.config = root, config
+	raw, err := ReadFile(root, "fake/planner.json", 1<<10)
+	if err != nil {
+		return err
+	}
+	if strings.Contains(string(raw), "malformed") {
+		return e.New(e.CodeUsage, "planner file is malformed")
+	}
+	return nil
+}
+
+func TestAdmitLetsAPlannerCheckItsOwnFilesBeforeTheRelease(t *testing.T) {
+	dir := writePlanners(t, oneE2E)
+	planner := &checkingPlanner{fakePlanner: fakePlanner{targets: []Target{runnable("fake", "e2e/a")}}}
+	admission, err := Admit(dir, nil, map[string]Planner{"fake": planner})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = admission.Close() }()
+	// The planner is handed the admitted copy and not the original directory.
+	if planner.root == "" || planner.root == dir || planner.config != filepath.Join(planner.root, "fake", "planner.json") {
+		t.Fatalf("planner root = %q, config = %q, want a copy of %q", planner.root, planner.config, dir)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "fake", "planner.json"), []byte("malformed"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reached := false
+	read := func(context.Context, string, string, lifecycle.QualificationRuntimeOptions) (lifecycle.ReleaseBuild, error) {
+		reached = true
+		return described(reference, output("a", "a")), nil
+	}
+	if _, err := generate(context.Background(), generateReq(dir), map[string]Planner{"fake": planner}, lifecycle.QualificationRuntimeOptions{}, read); err == nil || codeOf(t, err) != e.CodeUsage {
+		t.Fatalf("err = %v, want the planner's refusal of its own file", err)
+	}
+	if reached {
+		t.Fatal("the release was reached before a malformed planner file was refused")
+	}
+}
+
+func TestRejectUnknownVars(t *testing.T) {
+	tests := []struct {
+		name    string
+		vars    map[string]string
+		allowed []string
+		want    e.Code
+		message string
+	}{
+		{"no values", nil, []string{"overrides"}, "", ""},
+		{"only allowed values", map[string]string{"overrides": "a=b"}, []string{"overrides", "other"}, "", ""},
+		{"a misspelled value", map[string]string{"overides": "a=b"}, []string{"overrides"}, e.CodeUsage, "overides"},
+		{"an allowed value and an unknown one", map[string]string{"overrides": "a=b", "extra": "x"}, []string{"overrides"}, e.CodeUsage, "extra"},
+		{"a value when none is allowed", map[string]string{"k": "v"}, nil, e.CodeUsage, "k"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := RejectUnknownVars("fake", tc.vars, tc.allowed...)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("err = %v, want none", err)
+				}
+				return
+			}
+			if err == nil || codeOf(t, err) != tc.want || !strings.Contains(err.Error(), tc.message) {
+				t.Fatalf("err = %v, want code %s naming %q", err, tc.want, tc.message)
+			}
+		})
+	}
+}
+
+func TestReleaseOutput(t *testing.T) {
+	release := Release{Outputs: []Output{{Name: "a"}, {Name: "b"}, {Name: "dup"}, {Name: "dup"}}}
+	tests := []struct {
+		name string
+		want e.Code
+	}{
+		{"a", ""},
+		{"missing", e.CodeNoMatch},
+		{"dup", e.CodeAmbiguous},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := release.Output(tc.name)
+			if tc.want == "" {
+				if err != nil || got.Name != tc.name {
+					t.Fatalf("Output(%q) = %+v, %v, want the output", tc.name, got, err)
+				}
+				return
+			}
+			if err == nil || codeOf(t, err) != tc.want {
+				t.Fatalf("Output(%q) err = %v, want code %s", tc.name, err, tc.want)
+			}
+		})
 	}
 }

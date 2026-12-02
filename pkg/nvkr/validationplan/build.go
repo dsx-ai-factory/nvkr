@@ -19,32 +19,62 @@ type Request struct {
 	// Release is the authenticated release the plan is for.
 	Release Release
 
-	// PlannersDir holds config.yaml and each planner's own files.
-	PlannersDir string
+	// Admission is what Admit returned for the planners directory. Build runs the
+	// configuration and the files that were admitted and reads the directory no
+	// more.
+	Admission *Admission
 
 	// Vars holds run-scoped values, keyed by planner name and then by key. A
 	// planner only ever receives its own.
 	Vars map[string]map[string]string
-
-	// Admitted is the configuration Admit returned for this request. When it is
-	// set, Build uses it and reads the planners directory no more, so the
-	// configuration that was admitted is the one that is run.
-	Admitted *Config
 }
 
-// VarValidator is a planner that can check its run-scoped values without a
-// release, so a bad one is refused before the release is reached.
-type VarValidator interface {
-	ValidateVars(vars map[string]string) error
+// Admission is a planners directory that has been copied and admitted. Only
+// Admit makes one, so a plan is never built from a configuration that was read
+// from one directory and run against another, or from a directory that was not
+// copied first. Close removes the copy.
+type Admission struct {
+	snapshot *Snapshot
+	cfg      Config
 }
 
-// Admit checks everything about a request that needs no release or Run, and
-// returns the configuration to run. It reads the planners directory once, refuses
-// a planner the build does not have, and refuses values for a planner the
-// configuration does not list or values that planner rejects. Acquiring a release
-// comes after it, so nothing reaches a registry on input that was never valid.
-func Admit(dir string, vars map[string]map[string]string, planners map[string]Planner) (*Config, error) {
-	cfg, err := LoadConfig(dir)
+// Close removes the copy of the planners directory.
+func (a *Admission) Close() error {
+	if a == nil {
+		return nil
+	}
+	return a.snapshot.Close()
+}
+
+// Admitter is a planner that checks its own documents and values before a release
+// is reached, so a missing or malformed file fails without any provider work.
+type Admitter interface {
+	// Admit checks the planner's files under root, its configuration file at
+	// config and its run-scoped values. It reads nothing outside root and does no
+	// network work.
+	Admit(root, config string, vars map[string]string) error
+}
+
+// Admit copies the planners directory and checks everything about a request that
+// needs no release or Run. It refuses a planner the build does not have, a
+// planner configuration file that is missing, not a regular file or too large,
+// and values for a planner the configuration does not list. A planner that is an
+// Admitter then checks its own files and values. Acquiring a release comes
+// after it, so nothing reaches a registry on input that was never valid. It
+// returns no admission with an error.
+func Admit(dir string, vars map[string]map[string]string, planners map[string]Planner) (adm *Admission, err error) {
+	snapshot, err := takeSnapshot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			if closeErr := snapshot.Close(); closeErr != nil {
+				err = stderrors.Join(err, e.Wrap(e.CodeInternal, closeErr, "removing the planners snapshot"))
+			}
+		}
+	}()
+	cfg, err := LoadConfig(snapshot.Dir())
 	if err != nil {
 		return nil, err
 	}
@@ -55,8 +85,12 @@ func Admit(dir string, vars map[string]map[string]string, planners map[string]Pl
 		if !ok {
 			return nil, e.New(e.CodeUnsupported, "planner %q is not built in", entry.Name)
 		}
-		if v, ok := planner.(VarValidator); ok {
-			if err := v.ValidateVars(vars[entry.Name]); err != nil {
+		if _, err := ReadFile(snapshot.Dir(), entry.Config, configByteLimit); err != nil {
+			return nil, e.Wrap(e.CodeUsage, err, "reading the configuration of planner %q", entry.Name)
+		}
+		if a, ok := planner.(Admitter); ok {
+			config := filepath.Join(snapshot.Dir(), filepath.FromSlash(entry.Config))
+			if err := a.Admit(snapshot.Dir(), config, vars[entry.Name]); err != nil {
 				return nil, err
 			}
 		}
@@ -66,7 +100,7 @@ func Admit(dir string, vars map[string]map[string]string, planners map[string]Pl
 			return nil, e.New(e.CodeUsage, "values were given for planner %q, which the configuration does not list", name)
 		}
 	}
-	return &cfg, nil
+	return &Admission{snapshot: snapshot, cfg: cfg}, nil
 }
 
 // Build runs every planner the configuration lists and joins their targets
@@ -87,13 +121,10 @@ func Build(ctx context.Context, req Request, planners map[string]Planner) (*Plan
 	if err := delivery.ValidatePublicationReference(req.Release.Reference); err != nil {
 		return nil, err
 	}
-	cfg := req.Admitted
-	if cfg == nil {
-		var err error
-		if cfg, err = Admit(req.PlannersDir, req.Vars, planners); err != nil {
-			return nil, err
-		}
+	if req.Admission == nil {
+		return nil, e.New(e.CodeUsage, "validation planning requires an admitted planners directory")
 	}
+	root := req.Admission.snapshot.Dir()
 
 	plan := &Plan{
 		SchemaVersion:          SchemaVersion,
@@ -101,7 +132,7 @@ func Build(ctx context.Context, req Request, planners map[string]Planner) (*Plan
 		Release:                ReleaseRef{Reference: req.Release.Reference},
 		Targets:                []Target{},
 	}
-	for _, entry := range cfg.Planners {
+	for _, entry := range req.Admission.cfg.Planners {
 		if err := ctx.Err(); err != nil {
 			return nil, e.Wrap(e.CodeTimeout, err, "validation planning canceled")
 		}
@@ -115,8 +146,8 @@ func Build(ctx context.Context, req Request, planners map[string]Planner) (*Plan
 		}
 		result, err := planner.Plan(ctx, Input{
 			Release: req.Release,
-			Config:  filepath.Join(req.PlannersDir, filepath.FromSlash(entry.Config)),
-			Root:    req.PlannersDir,
+			Config:  filepath.Join(root, filepath.FromSlash(entry.Config)),
+			Root:    root,
 			Vars:    vars,
 		})
 		if err != nil {
@@ -128,6 +159,9 @@ func Build(ctx context.Context, req Request, planners map[string]Planner) (*Plan
 				return nil, e.New(e.CodeInternal, "planner %q produced target %q attributed to %q", entry.Name, target.ID, target.Source.Planner)
 			}
 			if err := checkInputs(target); err != nil {
+				return nil, err
+			}
+			if err := checkTestOrigin(target); err != nil {
 				return nil, err
 			}
 			plan.Targets = append(plan.Targets, target)

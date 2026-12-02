@@ -94,14 +94,22 @@ type Inputs struct {
 	Components map[string]Component `json:"components,omitempty"`
 }
 
-// TestOrigin names a source repository at an exact commit.
+// TestOrigin names a source repository at an exact commit and the tree it holds.
 type TestOrigin struct {
 	Repo   string `json:"repo"`
 	Commit string `json:"commit"`
 
 	// TreeHash is the tree the commit holds, so a checkout can be confirmed to
-	// be what the release was built from.
-	TreeHash string `json:"treeHash,omitempty"`
+	// be what the release was built from. It is required, because a commit alone
+	// does not say what a checkout must contain.
+	TreeHash string `json:"treeHash"`
+
+	// Component names the component of the target whose producer's source this
+	// is, a key of the target's components. When it is set the plan holds the
+	// source to that component, which cannot be a value supplied for the run
+	// because the release's build Plan says nothing about bytes a person
+	// supplied.
+	Component string `json:"component,omitempty"`
 
 	// Tag is the tag the build resolved. It informs and does not pin, because a
 	// tag can move.
@@ -116,6 +124,34 @@ func (o TestOrigin) validate() error {
 	}
 	if !commitPattern.MatchString(o.Commit) {
 		return fmt.Errorf("test origin commit %q is not a full lowercase 40-hex commit, and a branch or tag does not pin", o.Commit)
+	}
+	if !commitPattern.MatchString(o.TreeHash) {
+		return fmt.Errorf("test origin tree hash %q is not a full lowercase 40-hex tree hash", o.TreeHash)
+	}
+	return nil
+}
+
+// checkTestOrigin holds a target's test origin to its contract, the same at every
+// boundary. A target with no test origin has none to check. A target that names
+// the component its origin belongs to must list it, and its value cannot have
+// been supplied for the run.
+func checkTestOrigin(t Target) error {
+	o := t.Inputs.TestOrigin
+	if o == nil {
+		return nil
+	}
+	if err := o.validate(); err != nil {
+		return e.Wrap(e.CodeUsage, err, "validation target %q", t.ID)
+	}
+	if o.Component == "" {
+		return nil
+	}
+	c, ok := t.Inputs.Components[o.Component]
+	if !ok {
+		return e.New(e.CodeUsage, "validation target %q takes its tests from component %q, which the target does not list", t.ID, o.Component)
+	}
+	if c.Origin == OriginOverride {
+		return e.New(e.CodeUsage, "validation target %q takes its tests from component %q, whose value was supplied for this run and is not the release's build", t.ID, o.Component)
 	}
 	return nil
 }
@@ -254,9 +290,14 @@ func (p Plan) Validate() error {
 		return err
 	}
 	seen := make(map[string]bool, len(p.Targets))
-	for _, t := range p.Targets {
+	for i, t := range p.Targets {
 		if t.ID == "" || strings.TrimSpace(t.ID) != t.ID {
 			return e.New(e.CodeUsage, "a validation target requires an id")
+		}
+		// A plan is sorted by id, so a hand-built plan that is not is refused and
+		// never reordered silently.
+		if i > 0 && p.Targets[i-1].ID > t.ID {
+			return e.New(e.CodeUsage, "validation target %q is not in id order after %q", t.ID, p.Targets[i-1].ID)
 		}
 		if seen[t.ID] {
 			return e.New(e.CodeUsage, "validation target %q appears more than once", t.ID)
@@ -276,10 +317,8 @@ func (p Plan) Validate() error {
 		if t.Source.PlannerPlanDigest != "" && !canonical.IsDigest(t.Source.PlannerPlanDigest) {
 			return e.New(e.CodeUsage, "validation target %q has plannerPlanDigest %q, which is not a digest", t.ID, t.Source.PlannerPlanDigest)
 		}
-		if t.Inputs.TestOrigin != nil {
-			if err := t.Inputs.TestOrigin.validate(); err != nil {
-				return e.Wrap(e.CodeUsage, err, "validation target %q", t.ID)
-			}
+		if err := checkTestOrigin(t); err != nil {
+			return err
 		}
 		for name, c := range t.Inputs.Components {
 			if err := c.validate(); err != nil {

@@ -108,7 +108,6 @@ func TestOutputSourcesKeepsASiblingVariantsPinApart(t *testing.T) {
 			{Name: "ordinary", BuildDigest: "sha256:" + strings.Repeat("1", 64)},
 			{Name: "variant", BuildDigest: "sha256:" + strings.Repeat("2", 64)},
 			{Name: "no-source", BuildDigest: "sha256:" + strings.Repeat("3", 64)},
-			{Name: "unbuilt", BuildDigest: "sha256:" + strings.Repeat("4", 64)},
 			{Name: "indexed", BuildDigest: "sha256:" + strings.Repeat("7", 64), ImageIndex: &factory.ImageIndexPlan{Children: []factory.ImageIndexChildPlan{
 				{Platform: "linux/amd64", BuildDigest: "sha256:" + strings.Repeat("5", 64)},
 				{Platform: "linux/arm64", BuildDigest: "sha256:" + strings.Repeat("6", 64)},
@@ -152,11 +151,35 @@ func TestOutputSourcesKeepsASiblingVariantsPinApart(t *testing.T) {
 	if s := got["indexed"]; len(s) != 1 || s[0].Tag != "v0.23.0" || !slices.Contains(s[0].Components, "indexed-amd64") || !slices.Contains(s[0].Components, "indexed-arm64") {
 		t.Errorf("an image index's sources = %+v, want the one its platform builds resolved", s)
 	}
-	if _, ok := got["no-source"]; ok {
-		t.Error("an output whose build resolved nothing from a source has an entry")
+	if s, ok := got["no-source"]; !ok || len(s) != 0 {
+		t.Errorf("an output built from no source = %+v, %v, want an entry with no sources", s, ok)
 	}
-	if _, ok := got["unbuilt"]; ok {
-		t.Error("an output with no build has an entry")
+	if _, ok := got["not-in-the-plan"]; ok {
+		t.Error("an output the Plan does not list has an entry")
+	}
+}
+
+func TestOutputSourcesRefusesAnOutputWhoseBuildThePlanLacks(t *testing.T) {
+	built := factory.BuildPlan{BuildDigest: "sha256:" + strings.Repeat("1", 64), ResolvedComponents: []catalog.NamedComponent{
+		namedSourceComponent("c", "https://example.test/nvke", "v1", strings.Repeat("a", 40)),
+	}}
+	missing := "sha256:" + strings.Repeat("9", 64)
+	tests := map[string]factory.LifecycleOutputPlan{
+		"an ordinary output with no build in the Plan": {Name: "o", BuildDigest: missing},
+		"an image index child with no build in the Plan": {Name: "o", ImageIndex: &factory.ImageIndexPlan{Children: []factory.ImageIndexChildPlan{
+			{Platform: "linux/amd64", BuildDigest: built.BuildDigest},
+			{Platform: "linux/arm64", BuildDigest: missing},
+		}}},
+		"an image index with no children": {Name: "o", ImageIndex: &factory.ImageIndexPlan{}},
+	}
+	for name, output := range tests {
+		t.Run(name, func(t *testing.T) {
+			plan := &factory.Plan{Builds: []factory.BuildPlan{built}, LifecycleOutputs: []factory.LifecycleOutputPlan{output}}
+			got, err := outputSources(plan)
+			if err == nil || codeOf(t, err) != e.CodeVerifyFailed {
+				t.Fatalf("outputSources() = %+v, %v, want a verify failure", got, err)
+			}
+		})
 	}
 }
 

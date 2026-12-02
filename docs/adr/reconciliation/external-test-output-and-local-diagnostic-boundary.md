@@ -68,11 +68,13 @@ owns diagnostic execution and passive external qualification; [ADR-18 §3](../00
 owns the host isolation posture. The [operator reference](../../external-test-output-contract.md)
 owns prerequisites, selection and capture limits. These contracts establish no organizational ratification.
 
-`release validation-plan` is implemented and contract-tested, in lane **none (descriptive)**. `validationplan`
-builds a target list from a published release's signed root and build Plan and a closed set of built-in planners,
-and emits no receipt. A release component's version is the tag of the source that built it, and its location is a
-digest-pinned reference. Fixture-based tests cover admission, determinism and fail-closed planning. The planners
-directory is copied before the release is fetched and the planners read the copy, so a planner document that changes
-during the fetch does not change the plan. A target names its planner's own plan in `source.plannerPlanDigest`. No
-planner is compiled in yet, and no executor consumes a plan. The fast route verifies the root and the handoff, and not each
-output's signature or evidence.
+`release validation-plan` is implemented and contract-tested against fakes, in lane **none (descriptive)**.
+`validationplan` builds a target list from a published release's signed root and build Plan and a closed set of
+built-in planners, and emits no receipt. The planners directory is copied before the release is fetched and the
+planners read the copy, so a planner document that changes during the fetch does not change the plan. Each planner's
+configuration file is checked, and a planner that checks its own files and values does so, before the release is
+reached. A target names its planner's own plan in `source.plannerPlanDigest`, and a plan holds a release
+component to a canonical digest-pinned reference and a test origin to a full commit and tree hash. Fixture-based tests
+cover admission, determinism and fail-closed planning. No planner is compiled in yet, so the command cannot produce
+a real plan in this revision, and no executor consumes a plan. The fast route verifies the root and the handoff, and
+not each output's signature or evidence.

@@ -104,9 +104,18 @@ func TestPlanValidateHoldsTargetsAndSidecarsToTheirContract(t *testing.T) {
 	})
 	t.Run("a test origin at a full commit", func(t *testing.T) {
 		target := runnable("p", "e2e/a")
-		target.Inputs.TestOrigin = &TestOrigin{Repo: "https://example.test/src", Commit: strings.Repeat("c", 40)}
+		target.Inputs.TestOrigin = &TestOrigin{Repo: "https://example.test/src", Commit: strings.Repeat("c", 40), TreeHash: strings.Repeat("d", 40)}
 		if err := planOf(target).Validate(); err != nil {
 			t.Fatal(err)
+		}
+	})
+	t.Run("a test origin with no tree hash or a short one", func(t *testing.T) {
+		for _, tree := range []string{"", "abc", strings.Repeat("D", 40)} {
+			target := runnable("p", "e2e/a")
+			target.Inputs.TestOrigin = &TestOrigin{Repo: "https://example.test/src", Commit: strings.Repeat("c", 40), TreeHash: tree}
+			if err := planOf(target).Validate(); err == nil || codeOf(t, err) != e.CodeUsage {
+				t.Fatalf("tree hash %q: err = %v, want a usage error", tree, err)
+			}
 		}
 	})
 	t.Run("a planner plan whose bytes are not canonical", func(t *testing.T) {
@@ -137,7 +146,7 @@ func TestBuildRefusesATargetLinkedToAPlanNoPlannerReturned(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := writePlanners(t, oneE2E)
-			_, err := Build(context.Background(), req(dir), map[string]Planner{"fake": &fakePlanner{targets: []Target{linked}, plans: plans}})
+			_, err := buildFrom(context.Background(), req(dir), map[string]Planner{"fake": &fakePlanner{targets: []Target{linked}, plans: plans}})
 			if err == nil || codeOf(t, err) != e.CodeVerifyFailed {
 				t.Fatalf("err = %v, want a verify failure, whatever sidecars came back", err)
 			}
@@ -255,9 +264,66 @@ func TestPlanAndBuildRefuseAReleaseReferenceThatIsNotDigestPinned(t *testing.T) 
 				t.Fatal("a plan that names a mutable release was encoded")
 			}
 			dir := writePlanners(t, oneE2E)
-			if _, err := Build(context.Background(), Request{Release: Release{Reference: ref}, PlannersDir: dir}, map[string]Planner{"fake": &fakePlanner{}}); err == nil || codeOf(t, err) != e.CodeUnverifiedRef {
+			if _, err := buildFrom(context.Background(), testRequest{Release: Release{Reference: ref}, PlannersDir: dir}, map[string]Planner{"fake": &fakePlanner{}}); err == nil || codeOf(t, err) != e.CodeUnverifiedRef {
 				t.Fatalf("Build err = %v, want an unverified-reference error", err)
 			}
 		})
+	}
+}
+
+func TestATestOriginNamingAComponentIsHeldToThatComponent(t *testing.T) {
+	origin := func(component string) *TestOrigin {
+		return &TestOrigin{Repo: "https://example.test/src", Commit: strings.Repeat("c", 40), TreeHash: strings.Repeat("d", 40), Component: component}
+	}
+	pinned := "registry.example.test/nvkr/controller@" + digest("a")
+	tests := []struct {
+		name       string
+		component  string
+		components map[string]Component
+		want       e.Code
+	}{
+		{"no component named", "", map[string]Component{"controller": {Reference: pinned, Origin: OriginRelease}}, ""},
+		{"a component the target lists", "controller", map[string]Component{"controller": {Reference: pinned, Origin: OriginRelease}}, ""},
+		{"a component the target does not list", "nonesuch", map[string]Component{"controller": {Reference: pinned, Origin: OriginRelease}}, e.CodeUsage},
+		{"a component whose value was supplied for the run", "controller", map[string]Component{"controller": {Version: "v9", Origin: OriginOverride}}, e.CodeUsage},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			target := runnable("p", "e2e/a")
+			target.Inputs.Components = tc.components
+			target.Inputs.TestOrigin = origin(tc.component)
+			err := planOf(target).Validate()
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("a valid origin was refused: %v", err)
+				}
+				return
+			}
+			if err == nil || codeOf(t, err) != tc.want {
+				t.Fatalf("err = %v, want code %s", err, tc.want)
+			}
+			// Build holds a planner's targets to the same contract.
+			target.Source.Planner = "fake"
+			dir := writePlanners(t, oneE2E)
+			if _, err := buildFrom(context.Background(), req(dir), map[string]Planner{"fake": &fakePlanner{targets: []Target{target}}}); err == nil || codeOf(t, err) != tc.want {
+				t.Fatalf("Build err = %v, want code %s", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestPlanValidateRefusesTargetsThatAreNotSortedByID(t *testing.T) {
+	sorted := planOf(runnable("p", "e2e/a"))
+	sorted.Targets = append(sorted.Targets, runnable("p", "e2e/b"))
+	if err := sorted.Validate(); err != nil {
+		t.Fatalf("targets in id order were refused: %v", err)
+	}
+	unsorted := planOf(runnable("p", "e2e/b"))
+	unsorted.Targets = append(unsorted.Targets, runnable("p", "e2e/a"))
+	if err := unsorted.Validate(); err == nil || codeOf(t, err) != e.CodeUsage {
+		t.Fatalf("err = %v, want a usage error for targets out of id order", err)
+	}
+	if _, err := unsorted.Encode(); err == nil {
+		t.Fatal("a plan with targets out of id order was encoded")
 	}
 }

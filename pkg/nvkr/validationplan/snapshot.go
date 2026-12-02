@@ -39,12 +39,12 @@ func (s *Snapshot) Close() error {
 	return os.RemoveAll(s.dir)
 }
 
-// TakeSnapshot copies the regular files of dir into a new private directory. The
+// takeSnapshot copies the regular files of dir into a new private directory. The
 // directory is opened as a root, so a path that leaves it is refused. A symbolic
 // link, a device, a pipe or any other file that is not regular is refused, and
 // so is a directory that holds more than snapshotMaxFiles files or more than
 // snapshotTotalLimit bytes. It returns no snapshot with an error.
-func TakeSnapshot(dir string) (snap *Snapshot, err error) {
+func takeSnapshot(dir string) (snap *Snapshot, err error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, e.Wrap(e.CodeUsage, err, "opening the planners directory")
@@ -67,7 +67,7 @@ func TakeSnapshot(dir string) (snap *Snapshot, err error) {
 		return nil, err
 	}
 
-	files, total := 0, int64(0)
+	entries, total := 0, int64(0)
 	err = fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return e.Wrap(e.CodeUsage, walkErr, "reading the planners directory")
@@ -79,15 +79,19 @@ func TakeSnapshot(dir string) (snap *Snapshot, err error) {
 			return fs.SkipDir
 		}
 		target := filepath.Join(tmp, filepath.FromSlash(name))
-		if entry.IsDir() {
-			return os.Mkdir(target, 0o700)
-		}
-		if !entry.Type().IsRegular() {
+		if !entry.IsDir() && !entry.Type().IsRegular() {
 			return e.New(e.CodeUsage, "%s in the planners directory is not a regular file", name)
 		}
-		files++
-		if files > snapshotMaxFiles {
-			return e.New(e.CodeUsage, "the planners directory holds more than %d files", snapshotMaxFiles)
+		// Directories count with files, so a tree of empty directories is bounded too.
+		entries++
+		if entries > snapshotMaxFiles {
+			return e.New(e.CodeUsage, "the planners directory holds more than %d files and directories", snapshotMaxFiles)
+		}
+		if entry.IsDir() {
+			if err := os.Mkdir(target, 0o700); err != nil {
+				return e.Wrap(e.CodeUsage, err, "creating %s in the planners snapshot", name)
+			}
+			return nil
 		}
 		raw, err := readRootFile(root, filepath.FromSlash(name), snapshotFileLimit)
 		if err != nil {
@@ -111,21 +115,16 @@ func TakeSnapshot(dir string) (snap *Snapshot, err error) {
 // snapshotPathInside returns the slash-separated path of dest relative to src when
 // dest lies inside src, and an empty string when it does not.
 func snapshotPathInside(src, dest string) (string, error) {
-	absSrc, err := filepath.EvalSymlinks(src)
+	// Each path is made absolute first and its links are resolved after. Rel
+	// refuses to relate a relative path to an absolute one, and links resolved
+	// before the working directory is added would leave the two paths spelled
+	// through different prefixes when a parent of the working directory is a link.
+	absSrc, err := resolvedAbs(src)
 	if err != nil {
 		return "", e.Wrap(e.CodeUsage, err, "resolving the planners directory")
 	}
-	absDest, err := filepath.EvalSymlinks(dest)
+	absDest, err := resolvedAbs(dest)
 	if err != nil {
-		return "", e.Wrap(e.CodeUsage, err, "resolving the planners snapshot")
-	}
-	// Both paths are made absolute first, because Rel refuses to relate a
-	// relative path to an absolute one. A relative planners directory would
-	// otherwise never be found to contain its own snapshot.
-	if absSrc, err = filepath.Abs(absSrc); err != nil {
-		return "", e.Wrap(e.CodeUsage, err, "resolving the planners directory")
-	}
-	if absDest, err = filepath.Abs(absDest); err != nil {
 		return "", e.Wrap(e.CodeUsage, err, "resolving the planners snapshot")
 	}
 	rel, err := filepath.Rel(absSrc, absDest)
@@ -138,4 +137,13 @@ func snapshotPathInside(src, dest string) (string, error) {
 		return "", nil
 	}
 	return filepath.ToSlash(rel), nil
+}
+
+// resolvedAbs returns the absolute form of path with its links resolved.
+func resolvedAbs(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(abs)
 }

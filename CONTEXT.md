@@ -328,6 +328,7 @@ of authenticated catalog-produced executable outputs. Its source and tools polic
 qualification-policy format for artifact authentication; the profile does not replace those policies.
 Top-level `validate` runs diagnostics, whereas `definition validate` checks static authored-input shape.
 Outputs remain descriptive and cannot authorize qualification or promotion.
+_Avoid_: Recipe, test dispatcher framework, verification policy
 
 **Validation plan**:
 A descriptive list of targets for one published release, produced by `release validation-plan` from the planners an
@@ -348,7 +349,6 @@ _Avoid_: Adapter, strategy, validator
 **Executor**:
 The workflow job that runs a target's inputs. It is named by a planners entry and is not NVKR code.
 _Avoid_: Planner, harness
-_Avoid_: Recipe, test dispatcher framework, verification policy
 
 **Validator catalog**:
 A directory of validator registrations, organized as `{repository}/{suite-group}/{suite}.yaml`, separate from

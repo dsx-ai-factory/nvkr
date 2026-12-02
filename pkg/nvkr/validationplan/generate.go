@@ -61,18 +61,14 @@ func generate(ctx context.Context, req GenerateRequest, planners map[string]Plan
 	// Every file of the planners directory is copied before the registry is
 	// reached, so the planners read the bytes that were admitted whatever happens
 	// to the directory while the release is fetched.
-	snapshot, err := TakeSnapshot(req.PlannersDir)
+	// The planners, their configuration, their own files and their values are
+	// admitted before the registry is reached, so bad input fails without any
+	// provider work, and the configuration that is admitted is the one that runs.
+	admission, err := Admit(req.PlannersDir, req.Vars, planners)
 	if err != nil {
 		return nil, err
 	}
-	defer closeSnapshot(snapshot, &plan, &err)
-	// The planners, their configuration and their values are admitted before the
-	// registry is reached, so bad input fails without any provider work, and the
-	// configuration that is admitted is the one that runs.
-	admitted, err := Admit(snapshot.Dir(), req.Vars, planners)
-	if err != nil {
-		return nil, err
-	}
+	defer closeAdmission(admission, &plan, &err)
 
 	build, err := read(ctx, req.Reference, req.Policy, options)
 	if err != nil {
@@ -82,7 +78,7 @@ func generate(ctx context.Context, req GenerateRequest, planners map[string]Plan
 	if err != nil {
 		return nil, err
 	}
-	return Build(ctx, Request{Release: release, PlannersDir: snapshot.Dir(), Vars: req.Vars, Admitted: admitted}, planners)
+	return Build(ctx, Request{Release: release, Admission: admission, Vars: req.Vars}, planners)
 }
 
 // ReleaseFromBuild reads the release a planner sees out of what the release was
@@ -116,7 +112,10 @@ func ReleaseFromBuild(build lifecycle.ReleaseBuild, requested string) (Release, 
 		}
 		// The output's version and sources come from its own build, so a sibling
 		// output that pins the same component elsewhere cannot change them.
-		own := bySource[o.Name]
+		own, listed := bySource[o.Name]
+		if !listed {
+			return Release{}, e.New(e.CodeVerifyFailed, "the release root lists output %q, which the release Plan does not build", o.Name)
+		}
 		outputs = append(outputs, Output{
 			Name: o.Name, Kind: o.Kind, Reference: o.Reference, Digest: o.Digest, Platform: o.Platform,
 			Components:        o.Components,
@@ -129,10 +128,10 @@ func ReleaseFromBuild(build lifecycle.ReleaseBuild, requested string) (Release, 
 	return Release{Reference: build.Release, Outputs: outputs, Sources: sources}, nil
 }
 
-// closeSnapshot removes the planners snapshot and reports a failure to, so a
+// closeAdmission removes the planners snapshot and reports a failure to, so a
 // copy that cannot be removed is not left behind unnoticed.
-func closeSnapshot(snapshot *Snapshot, plan **Plan, err *error) {
-	if closeErr := snapshot.Close(); closeErr != nil {
+func closeAdmission(admission *Admission, plan **Plan, err *error) {
+	if closeErr := admission.Close(); closeErr != nil {
 		*plan = nil
 		*err = stderrors.Join(*err, e.Wrap(e.CodeInternal, closeErr, "removing the planners snapshot"))
 	}
