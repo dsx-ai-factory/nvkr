@@ -12,8 +12,7 @@ import (
 )
 
 // Output is one output the release lists. Its reference and digest come from the
-// release root for a published release, and from a diagnostic capture for a
-// local Run.
+// release root.
 type Output struct {
 	Name      string
 	Kind      string
@@ -43,19 +42,15 @@ type Output struct {
 	ComponentVersions map[string]string
 }
 
-// Release is the release metadata a planner reads. For a published release the
-// caller has authenticated the signed root under its policy and checked the
-// producing attempt's handoff, and no output's own signature or evidence has
-// been verified. For a captured local Run it is a diagnostic observation:
-// nothing was authenticated, its references are `local/...` names that cannot
-// be fetched, and it lists no sources.
+// Release is the release metadata a planner reads. The caller has authenticated
+// the signed root under its policy and checked the producing attempt's handoff,
+// and no output's own signature or evidence has been verified.
 type Release struct {
 	Reference string
 	Outputs   []Output
 
 	// Sources are all the sources the release was built from, as its build Plan
-	// recorded them. A local Run lists none. An output's own sources are on the
-	// output.
+	// recorded them. An output's own sources are on the output.
 	Sources []BuiltSource
 }
 
@@ -111,9 +106,9 @@ type Result struct {
 	Plans   []PlannerPlan
 }
 
-// Planner turns a release, published or a captured local Run, and its own configuration into
-// targets. It runs nothing, claims no authority, and is a deterministic
-// function of its input.
+// Planner turns a published release and its own configuration into targets. It
+// runs nothing, claims no authority, and is a deterministic function of its
+// input.
 type Planner interface {
 	Plan(ctx context.Context, in Input) (Result, error)
 }

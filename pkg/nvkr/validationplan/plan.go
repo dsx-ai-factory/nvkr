@@ -84,8 +84,7 @@ type Inputs struct {
 
 	// TestOrigin is the source the suite's tests are checked out from. It is the
 	// source of the producer of one of the target's components, as the build
-	// Plan recorded it, and never a branch or a path a person typed. A plan for
-	// a local Run has none, because a local Run's description lists no sources.
+	// Plan recorded it, and never a branch or a path a person typed.
 	TestOrigin *TestOrigin `json:"testOrigin,omitempty"`
 
 	// Components maps each name the suite knows a component by to what the

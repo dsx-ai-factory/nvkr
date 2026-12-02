@@ -330,10 +330,9 @@ Top-level `validate` runs diagnostics, whereas `definition validate` checks stat
 Outputs remain descriptive and cannot authorize qualification or promotion.
 
 **Validation plan**:
-A descriptive list of targets for one published release, or for a captured local Run, produced by `release validation-plan`
-from the planners an authored directory lists. A published release is read under a policy that authenticates its
-signed root, and a local Run is a diagnostic observation whose references cannot be fetched. Each target names an executor and the inputs it takes. A plan carries no qualification
-authority and is distinct from the build Plan.
+A descriptive list of targets for one published release, produced by `release validation-plan` from the planners an
+authored directory lists. The release is read under a policy that authenticates its signed root. Each target names an
+executor and the inputs it takes. A plan carries no qualification authority and is distinct from the build Plan.
 _Avoid_: Run plan, qualification plan, test verdict
 
 **Target**:
@@ -342,7 +341,7 @@ given, each resolved to a version, a digest-pinned reference or a served URL, an
 _Avoid_: Profile, stream, check
 
 **Planner**:
-A compiled, built-in implementation that turns a published release or a captured local Run, and its own configuration, into targets.
+A compiled, built-in implementation that turns a published release and its own configuration into targets.
 It runs nothing and claims no authority. The set is closed and is not a plugin mechanism.
 _Avoid_: Adapter, strategy, validator
 

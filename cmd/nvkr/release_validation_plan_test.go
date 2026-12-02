@@ -23,11 +23,7 @@ const planTestReference = "registry.example.test/nvkr/releases@sha256:" +
 	"1111111111111111111111111111111111111111111111111111111111111111"
 
 func planCLI(plan validationPlanner, writer io.Writer) *cli.App {
-	return planCLIWithLocal(plan, generateLocalValidationPlan, writer)
-}
-
-func planCLIWithLocal(plan validationPlanner, local localValidationPlanner, writer io.Writer) *cli.App {
-	command := &cli.Command{Name: "release", Subcommands: []*cli.Command{releaseValidationPlanCmdWith(plan, local)}}
+	command := &cli.Command{Name: "release", Subcommands: []*cli.Command{releaseValidationPlanCmdWith(plan)}}
 	configureCommandUsage(command)
 	return &cli.App{Commands: []*cli.Command{command}, Writer: writer, ErrWriter: io.Discard}
 }
@@ -154,6 +150,8 @@ func TestReleaseValidationPlanAdmitsBeforeWork(t *testing.T) {
 	}{
 		{"no reference", []string{"nvkr", "release", "validation-plan", "--policy", "p", "--planners", "d"}},
 		{"no policy", []string{"nvkr", "release", "validation-plan", "--reference", planTestReference, "--planners", "d"}},
+		{"no source at all", []string{"nvkr", "release", "validation-plan", "--planners", "d"}},
+		{"the removed --local-run flag", []string{"nvkr", "release", "validation-plan", "--local-run", "r", "--planners", "d"}},
 		{"no planners directory", []string{"nvkr", "release", "validation-plan", "--reference", planTestReference, "--policy", "p"}},
 		{"a validation profile", planArgs("--config", "profile.json")},
 		{"a workspace", planArgs("--workspace", "w")},
@@ -212,67 +210,6 @@ func TestReleaseValidationPlanRefusesAPlanThatClaimsAuthority(t *testing.T) {
 	}
 }
 
-func TestReleaseValidationPlanLocalRunForwardsAndNeedsNoPolicyOrReference(t *testing.T) {
-	var got validationplan.LocalRequest
-	hostedCalled := false
-	var output bytes.Buffer
-	app := planCLIWithLocal(
-		func(context.Context, validationplan.GenerateRequest, lifecycle.QualificationRuntimeOptions) (*validationplan.Plan, error) {
-			hostedCalled = true
-			return samplePlan(), nil
-		},
-		func(_ context.Context, req validationplan.LocalRequest) (*validationplan.Plan, error) {
-			got = req
-			return samplePlan(), nil
-		}, &output)
-	err := app.RunContext(t.Context(), []string{"nvkr", "release", "validation-plan", "--local-run", ".nvkr/runs/a", "--planners", "planners", "--planner-var", "p.k=v"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if hostedCalled {
-		t.Fatal("the published-release path ran for a local Run")
-	}
-	if got.AttemptDir != ".nvkr/runs/a" || got.PlannersDir != "planners" || got.Vars["p"]["k"] != "v" {
-		t.Fatalf("request = %+v", got)
-	}
-	if !strings.Contains(output.String(), `"qualificationAuthority":"none"`) {
-		t.Fatalf("output = %q", output.String())
-	}
-}
-
-func TestReleaseValidationPlanLocalRunAdmitsBeforeWork(t *testing.T) {
-	tests := []struct {
-		name string
-		args []string
-	}{
-		{"a local Run with a reference", []string{"nvkr", "release", "validation-plan", "--local-run", "r", "--reference", planTestReference, "--planners", "d"}},
-		{"a local Run with a policy", []string{"nvkr", "release", "validation-plan", "--local-run", "r", "--policy", "p", "--planners", "d"}},
-		{"an empty local Run path", []string{"nvkr", "release", "validation-plan", "--local-run", " ", "--planners", "d"}},
-		{"a local Run without planners", []string{"nvkr", "release", "validation-plan", "--local-run", "r"}},
-		{"no source at all", []string{"nvkr", "release", "validation-plan", "--planners", "d"}},
-		{"a reference without a policy", []string{"nvkr", "release", "validation-plan", "--reference", planTestReference, "--planners", "d"}},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			called := false
-			var output bytes.Buffer
-			app := planCLIWithLocal(
-				func(context.Context, validationplan.GenerateRequest, lifecycle.QualificationRuntimeOptions) (*validationplan.Plan, error) {
-					called = true
-					return samplePlan(), nil
-				},
-				func(context.Context, validationplan.LocalRequest) (*validationplan.Plan, error) {
-					called = true
-					return samplePlan(), nil
-				}, &output)
-			err := app.RunContext(t.Context(), tc.args)
-			if cliErrorCode(err) != e.CodeUsage || called || output.Len() != 0 {
-				t.Fatalf("invalid input reached work: called=%v output=%q error=%v", called, output.String(), err)
-			}
-		})
-	}
-}
-
 func TestReleaseValidationPlanRefusesOverlappingOutputsBeforeWriting(t *testing.T) {
 	dir := t.TempDir()
 	own, err := validationplan.NewPlannerPlan("p", map[string]string{"k": "v"})
@@ -317,7 +254,7 @@ func TestReleaseValidationPlanPrintsNothingWhenCanceledAfterPlanning(t *testing.
 }
 
 func TestValidateNoLongerTakesPlanFlags(t *testing.T) {
-	for _, flag := range []string{"--plan", "--reference", "--policy", "--local-run", "--planners", "--planner-var", "--planner-out", "--plan-out"} {
+	for _, flag := range []string{"--plan", "--reference", "--policy", "--planners", "--planner-var", "--planner-out", "--plan-out"} {
 		t.Run(flag, func(t *testing.T) {
 			ran := false
 			run := func(context.Context, string, string, lifecycle.QualificationRuntimeOptions) ([]testresults.Output, error) {

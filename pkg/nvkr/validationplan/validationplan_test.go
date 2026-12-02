@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/validationplan/internal/planfixture"
@@ -536,130 +535,6 @@ func TestGenerateFailsClosed(t *testing.T) {
 			}
 			if reached != tc.reached {
 				t.Fatalf("read reached = %v, want %v: admission must precede registry work", reached, tc.reached)
-			}
-		})
-	}
-}
-
-// fakeLocal stands in for the lifecycle owner of a captured local Run.
-type fakeLocal struct {
-	description lifecycle.LocalDiagnosticDescription
-	descErr     error
-	closeErr    error
-	closed      int
-}
-
-func (f *fakeLocal) Description() (lifecycle.LocalDiagnosticDescription, error) {
-	return f.description, f.descErr
-}
-
-func (f *fakeLocal) Close() error {
-	f.closed++
-	return f.closeErr
-}
-
-func localOutput(name, c string) delivery.PublicationOutput {
-	return delivery.PublicationOutput{Output: delivery.Output{
-		Name: name, Kind: "oci", Digest: digest(c), OS: "linux", Arch: "amd64",
-	}}
-}
-
-func localDescription(outputs ...delivery.PublicationOutput) lifecycle.LocalDiagnosticDescription {
-	return lifecycle.LocalDiagnosticDescription{Attempt: "attempt-1", ContentSubject: digest("7"), Outputs: outputs}
-}
-
-func localReq(dir string) LocalRequest {
-	return LocalRequest{AttemptDir: ".nvkr/runs/attempt-1", PlannersDir: dir}
-}
-
-func TestGenerateLocalPlansFromACapturedRunWithUnfetchableReferences(t *testing.T) {
-	held := &fakeLocal{description: localDescription(localOutput("nvkectl", "c"), localOutput("nvke-controller", "a"))}
-	var captured string
-	capture := func(_ context.Context, dir string) (localCapture, error) {
-		captured = dir
-		return held, nil
-	}
-	planner := &fakePlanner{targets: []Target{e2eTarget("fake", "e2e/a")}}
-	plan, err := generateLocal(context.Background(), localReq(writePlanners(t, oneE2E)), map[string]Planner{"fake": planner}, capture)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if captured != ".nvkr/runs/attempt-1" {
-		t.Fatalf("captured %q", captured)
-	}
-	if want := "local/attempt-1@" + digest("7"); plan.Release.Reference != want {
-		t.Fatalf("release = %q, want %q", plan.Release.Reference, want)
-	}
-	got := planner.got.Release.Outputs
-	if len(got) != 2 || got[0].Name != "nvkectl" || got[0].Digest != digest("c") || got[0].Platform != "linux/amd64" {
-		t.Fatalf("outputs = %+v", got)
-	}
-	for _, o := range got {
-		if !strings.HasPrefix(o.Reference, LocalPrefix+"attempt-1/"+o.Name+"@") {
-			t.Errorf("%s reference = %q, want a local one that cannot be fetched", o.Name, o.Reference)
-		}
-	}
-	if held.closed != 1 {
-		t.Fatalf("the Run was closed %d times, want once", held.closed)
-	}
-}
-
-func TestGenerateLocalFailsClosed(t *testing.T) {
-	noAttempt := localDescription(localOutput("a", "a"))
-	noAttempt.Attempt = ""
-	noSubject := localDescription(localOutput("a", "a"))
-	noSubject.ContentSubject = "nope"
-	badOutput := localDescription(localOutput("a", "a"))
-	badOutput.Outputs[0].Digest = "not-a-digest"
-
-	good := func(t *testing.T) LocalRequest { return localReq(writePlanners(t, oneE2E)) }
-	tests := []struct {
-		name    string
-		req     func(t *testing.T) LocalRequest
-		held    *fakeLocal
-		capErr  error
-		want    e.Code
-		reached bool
-	}{
-		{"the capture fails", good, nil, e.New(e.CodeVerifyFailed, "incomplete Run"), e.CodeVerifyFailed, true},
-		{"the description fails", good, &fakeLocal{descErr: e.New(e.CodeGateUnmet, "closed")}, nil, e.CodeGateUnmet, true},
-		{"no attempt", good, &fakeLocal{description: noAttempt}, nil, e.CodeProvenanceMissing, true},
-		{"no content subject", good, &fakeLocal{description: noSubject}, nil, e.CodeProvenanceMissing, true},
-		{"an output with no digest", good, &fakeLocal{description: badOutput}, nil, e.CodeProvenanceMissing, true},
-		{"the Run will not close", good, &fakeLocal{description: localDescription(localOutput("a", "a")), closeErr: errors.New("held")}, nil, e.CodeGateUnmet, true},
-		{"no Run directory", func(t *testing.T) LocalRequest {
-			r := good(t)
-			r.AttemptDir = ""
-			return r
-		}, nil, nil, e.CodeUsage, false},
-		{"a planners directory with no configuration", func(t *testing.T) LocalRequest { return localReq(t.TempDir()) }, nil, nil, e.CodeUsage, false},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			reached := false
-			capture := func(context.Context, string) (localCapture, error) {
-				reached = true
-				if tc.capErr != nil {
-					return nil, tc.capErr
-				}
-				return tc.held, nil
-			}
-			planner := &fakePlanner{targets: []Target{e2eTarget("fake", "e2e/a")}}
-			plan, err := generateLocal(context.Background(), tc.req(t), map[string]Planner{"fake": planner}, capture)
-			if err == nil {
-				t.Fatalf("a plan was made: %+v", plan)
-			}
-			if got := codeOf(t, err); got != tc.want {
-				t.Fatalf("code = %s, want %s (%v)", got, tc.want, err)
-			}
-			if plan != nil {
-				t.Fatal("a failure returned a plan")
-			}
-			if reached != tc.reached {
-				t.Fatalf("capture reached = %v, want %v: admission must precede reading the Run", reached, tc.reached)
-			}
-			if tc.held != nil && tc.held.closed != 1 {
-				t.Fatalf("the Run was closed %d times, want once", tc.held.closed)
 			}
 		})
 	}

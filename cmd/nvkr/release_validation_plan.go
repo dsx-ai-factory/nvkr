@@ -19,22 +19,16 @@ import (
 
 type validationPlanner func(context.Context, validationplan.GenerateRequest, lifecycle.QualificationRuntimeOptions) (*validationplan.Plan, error)
 
-type localValidationPlanner func(context.Context, validationplan.LocalRequest) (*validationplan.Plan, error)
-
 func generateValidationPlan(ctx context.Context, req validationplan.GenerateRequest, options lifecycle.QualificationRuntimeOptions) (*validationplan.Plan, error) {
 	return validationplan.Generate(ctx, req, builtin.Planners(), options)
 }
 
-func generateLocalValidationPlan(ctx context.Context, req validationplan.LocalRequest) (*validationplan.Plan, error) {
-	return validationplan.GenerateLocal(ctx, req, builtin.Planners())
-}
-
 // releaseValidationPlanCmd describes what to validate for a published release.
 func releaseValidationPlanCmd() *cli.Command {
-	return releaseValidationPlanCmdWith(generateValidationPlan, generateLocalValidationPlan)
+	return releaseValidationPlanCmdWith(generateValidationPlan)
 }
 
-func releaseValidationPlanCmdWith(plan validationPlanner, local localValidationPlanner) *cli.Command {
+func releaseValidationPlanCmdWith(plan validationPlanner) *cli.Command {
 	return &cli.Command{
 		Name:         "validation-plan",
 		Usage:        "describe what to validate for a published release and run nothing (descriptive, no qualification authority)",
@@ -42,40 +36,27 @@ func releaseValidationPlanCmdWith(plan validationPlanner, local localValidationP
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "reference", Usage: "the immutable release reference, repository@sha256:digest"},
 			&cli.StringFlag{Name: "policy", Usage: "the qualification policy that authenticates the release"},
-			&cli.StringFlag{Name: "local-run", Usage: "a complete local Run directory to plan for in place of --reference and --policy. Its outputs have no registry location, so the plan is for local testing only"},
 			&cli.StringFlag{Name: "planners", Usage: "the directory holding config.yaml and each planner's files"},
 			&cli.GenericFlag{Name: "planner-var", Value: &verbatimList{}, Usage: "a run-scoped value for one planner as planner.key=value, repeatable. A value is taken as given and is never split at a comma"},
 			&cli.StringFlag{Name: "planner-out", Usage: "write each planner's own plan to <planner>.json in this directory, which the plan's targets name by digest"},
 			&cli.StringFlag{Name: "plan-out", Usage: "write the plan here instead of standard output"},
 		},
-		Action: func(c *cli.Context) error { return runValidationPlan(c, plan, local) },
+		Action: func(c *cli.Context) error { return runValidationPlan(c, plan) },
 	}
 }
 
 // runValidationPlan maps the plan flags and writes the plan. The planning
 // itself lives in validationplan, and nothing here decides what a plan holds.
-func runValidationPlan(c *cli.Context, plan validationPlanner, local localValidationPlanner) error {
+func runValidationPlan(c *cli.Context, plan validationPlanner) error {
 	if c.NArg() != 0 {
 		return e.New(e.CodeUsage, "release validation-plan takes flags only")
 	}
 	if strings.TrimSpace(c.String("planners")) == "" {
 		return e.New(e.CodeUsage, "release validation-plan requires --planners")
 	}
-	// One source: a published release, which needs both its reference and the
-	// policy that authenticates it, or a local Run, which needs neither.
-	localRun := strings.TrimSpace(c.String("local-run"))
-	if c.IsSet("local-run") && localRun == "" {
-		return e.New(e.CodeUsage, "release validation-plan --local-run requires a path")
-	}
-	if localRun != "" {
-		if c.IsSet("reference") || c.IsSet("policy") {
-			return e.New(e.CodeUsage, "release validation-plan takes --local-run or --reference with --policy, not both")
-		}
-	} else {
-		for _, name := range []string{"reference", "policy"} {
-			if strings.TrimSpace(c.String(name)) == "" {
-				return e.New(e.CodeUsage, "release validation-plan requires --%s, or --local-run", name)
-			}
+	for _, name := range []string{"reference", "policy"} {
+		if strings.TrimSpace(c.String(name)) == "" {
+			return e.New(e.CodeUsage, "release validation-plan requires --%s", name)
 		}
 	}
 	if c.IsSet("plan-out") && strings.TrimSpace(c.String("plan-out")) == "" {
@@ -88,21 +69,16 @@ func runValidationPlan(c *cli.Context, plan validationPlanner, local localValida
 	if err != nil {
 		return err
 	}
-	var result *validationplan.Plan
-	if localRun != "" {
-		result, err = local(c.Context, validationplan.LocalRequest{AttemptDir: localRun, PlannersDir: c.String("planners"), Vars: vars})
-	} else {
-		options := qualificationRuntimeOptions(c)
-		if options.Credential.Registry == "" && options.Registry.Username == "" && options.Registry.Password == "" {
-			options.Registry.Anonymous = true
-		}
-		result, err = plan(c.Context, validationplan.GenerateRequest{
-			Reference:   c.String("reference"),
-			Policy:      c.String("policy"),
-			PlannersDir: c.String("planners"),
-			Vars:        vars,
-		}, options)
+	options := qualificationRuntimeOptions(c)
+	if options.Credential.Registry == "" && options.Registry.Username == "" && options.Registry.Password == "" {
+		options.Registry.Anonymous = true
 	}
+	result, err := plan(c.Context, validationplan.GenerateRequest{
+		Reference:   c.String("reference"),
+		Policy:      c.String("policy"),
+		PlannersDir: c.String("planners"),
+		Vars:        vars,
+	}, options)
 	if err != nil {
 		return err
 	}

@@ -216,8 +216,7 @@ refused before the first write when they name the same file.
 A target also carries a `testOrigin`, which is the repository, commit and tree hash its tests are checked out
 from. It is the source of the producer of one of the target's components, read from the release's signed build Plan,
 and a plan never takes a branch, a tag or a path from the caller. The planner's authored configuration names the
-component. A target has one origin, so tests from another repository are another target. A plan for a local Run
-has none.
+component. A target has one origin, so tests from another repository are another target.
 
 Each planner also makes a plan in its own format. `--planner-out <dir>` writes it to
 `<dir>/<planner>.json` in canonical encoding, and each target's `source.plannerPlanDigest` names its typed digest
@@ -243,15 +242,6 @@ Plan the root's metadata names. It does not verify each output's signature or ev
 every output's reference and digest and a pull by digest authenticates the bytes an executor fetches. The
 handoff is a CI artifact that expires after seven days, and a release whose handoff is gone cannot be planned.
 One published candidate release was planned this way in about 40 seconds, and no executor consumes a plan yet.
-
-### Plan for a local Run
-
-`nvkr release validation-plan --local-run <attempt directory>` plans for a complete local Run instead of a published
-release, so planning can be tested without a registry, credentials or `cosign`. The existing local owner checks
-the Run's Plan, compiler inputs, output membership and held payloads, and signs and publishes nothing. A local
-output has no registry location, so the plan names each one as `local/<attempt>/<output>@<digest>`, which no
-executor can fetch. A parser that reads it as a registry reference would turn it into a default-registry one, so
-an executor must refuse any reference that starts with `local/` before it fetches anything. `--local-run` replaces `--reference` and `--policy`, and the command refuses a mix.
 
 ## Optional post-publication bindings
 
