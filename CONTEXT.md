@@ -505,7 +505,7 @@ A template owned by the root Definition, shaped like a file the consumer defines
 verified Release. Only `{$from: <path>}` reads a Release fact. Everything else is copied as written. NVKR
 validates the filled file against the consumer's pinned schema and signs it in CI after publish. The consumer
 owns the schema and what each field means. An export isn't a Release output, a Release member or a public
-object. Design: [ReleaseExport](docs/release-export-design.md).
+object. Proposed in [ADR-32](docs/adr/0032-release-export.md).
 _Avoid_: Install manifest generator, deployment plan, seventh public object
 
 **Lifecycle status**:

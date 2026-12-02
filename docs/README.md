@@ -136,11 +136,6 @@ and optionally comparing them with selected NVKR artifacts. The design names AIC
 existing OCI identity rules, access boundaries and missing measurements. It adds no standalone collector or
 test, signing or qualification capability.
 
-[Custom-formatted release metadata output](release-export-design.md) (ReleaseExport) proposes a way for NVKR to
-fill a file format the consumer defines, such as NVKE's install manifest, from a verified Release. CI signs the
-file after publish, and the operator checks the signature before using it. It's a design only, so there is
-no command or guide for it yet.
-
 [ADR-30: authenticated result reuse](adr/0030-authenticated-result-reuse.md) designs cross-Run reuse
 of complete named outputs and the test matrix for implementing it; reuse is not implemented.
 
@@ -148,6 +143,9 @@ of complete named outputs and the test matrix for implementing it; reuse is not 
 qualification attempt, failures included, as an unsigned outcome and a TestGrid build. The selection, projection
 and separate publisher helper are implemented and contract-tested only; the generated publish job is not
 implemented, and nothing has been published.
+
+[ADR-32: Release export](adr/0032-release-export.md) proposes filling a file in a format the consumer
+defines, such as NVKE's install manifest, from a verified Release and signing it in CI. It is not implemented.
 
 [Development](../DEVELOPMENT.md) covers setup, package ownership, generated files, and the completion gate.
 Its [pipeline development loop](../DEVELOPMENT.md#test-pipeline-changes-on-a-feature-branch) covers branch

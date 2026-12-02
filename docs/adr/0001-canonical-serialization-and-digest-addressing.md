@@ -85,10 +85,6 @@ This prevents the digest of one family (a ValidationVector, say) from being acce
 even before the bytes are deserialized. Strict schema dispatch then prevents an unknown or incompatible major
 within the same family from being interpreted.
 
-#### Proposed: ReleaseExport record
-
-This subsection is a proposal. Nothing in it is implemented or accepted yet. The signed record of an export, with predicate type `https://nvkr.dev/release-export/v1`, would be encoded with the canonical codec under one new digest family, `nvkr.release-export`, with `schemaVersion: 1`. The spec, schema and output files are identified by the SHA-256 of their exact bytes. The optional `exports` field in the Definition and the export entries in the Plan are left out when empty, so existing bytes and Build Digests don't change. See the [design](../release-export-design.md#signing-and-verification).
-
 ### 4. On-disk form, display rendering, and the output contract
 
 - The **canonical form of a structured identity object is what is stored on disk / on the wire**, so object file

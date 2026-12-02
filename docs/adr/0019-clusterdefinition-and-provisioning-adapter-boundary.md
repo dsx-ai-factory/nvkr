@@ -143,10 +143,6 @@ Signer and authenticated-receipt roles remain mandatory security controls. Exist
 compatibility and conformance receipts retain their exact subject, signer, policy and expiry checks. They do
 not gain deployment or runtime claims from removing cluster descriptions.
 
-#### Proposed: ReleaseExport field ownership
-
-This subsection is a proposal. Nothing in it is implemented or accepted yet. The deployer owns the export schema, its field names and what each field means. NVKR checks only that every `$from` resolves and that the filled file passes the deployer's schema. Values the deployer supplies at install time, such as NVKE's install-time settings, are copied as template text and filled in later by the deployer's own tool. An export file isn't a Release output, a Release member or SBOM evidence. See the [design](../release-export-design.md#what-nvkr-checks).
-
 ## Consequences
 
 Authors describe the artifacts they need once. The compiler and consumer maintain exact release membership

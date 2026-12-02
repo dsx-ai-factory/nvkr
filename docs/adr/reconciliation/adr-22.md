@@ -83,7 +83,3 @@ outputs retain their media type. Complete uniform historical executable descript
 remain valid without rewriting frozen Plan bytes; mixed encodings and unrelated
 artifact changes fail compiler validation. Native execution and full-gate evidence
 remain with their separate custodians.
-
-### Proposed ReleaseExport schema pin
-
-Proposed. Nothing is implemented, accepted or exercised. [ADR-22 §1](../0022-catalog-pinning-and-the-lock-contract.md) proposes the `export-schema-file/v1` pin kind. To advance, tests must show a pinned schema read, and a changed or missing schema refused offline. See the [design](../../release-export-design.md#where-the-schema-comes-from).
