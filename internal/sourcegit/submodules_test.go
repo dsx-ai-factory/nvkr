@@ -32,11 +32,12 @@ func submoduleFixture(t *testing.T, descriptor string) (directory, commit, tree 
 }
 
 func TestInspectPinnedSubmodules(t *testing.T) {
-	for _, scenario := range []string{"exact", "wrong parent commit", "wrong parent tree", "wrong gitlink", "wrong repository", "extra material", "staged gitlink", "staged descriptor", "hidden descriptor edit", "descriptor symlink", "callback configuration", "canceled", "nil context"} {
+	for _, scenario := range []string{"exact", "wrong parent commit", "wrong parent tree", "wrong gitlink", "wrong repository", "extra material", "undeclared gitlink", "undeclared gitlink and descriptor", "staged gitlink", "staged descriptor", "hidden descriptor edit", "descriptor symlink", "callback configuration", "canceled", "nil context"} {
 		t.Run(scenario, func(t *testing.T) {
 			directory, commit, tree, pins := submoduleFixture(t, "")
 			ctx := t.Context()
 			want := e.Code("")
+			wantPath := ""
 			switch scenario {
 			case "wrong parent commit":
 				commit, want = strings.Repeat("a", 40), e.CodeUnpinnedSource
@@ -49,6 +50,18 @@ func TestInspectPinnedSubmodules(t *testing.T) {
 			case "extra material":
 				pins = append(pins, SubmodulePin{Path: "extra", Repository: pins[0].Repository, Commit: pins[0].Commit, TreeHash: pins[0].TreeHash})
 				want = e.CodeUnpinnedSource
+				wantPath = "extra"
+			case "undeclared gitlink", "undeclared gitlink and descriptor":
+				localFixtureGit(t, directory, "update-index", "--add", "--cacheinfo", "160000,"+pins[0].Commit+",deps/undeclared")
+				if scenario == "undeclared gitlink and descriptor" {
+					localFixtureGit(t, directory, "config", "--file", ".gitmodules", "submodule.undeclared.path", "deps/undeclared")
+					localFixtureGit(t, directory, "config", "--file", ".gitmodules", "submodule.undeclared.url", "https://example.test/undeclared.git")
+					localFixtureGit(t, directory, "add", ".gitmodules")
+				}
+				localFixtureGit(t, directory, "-c", "commit.gpgsign=false", "commit", "-qm", "undeclared gitlink fixture")
+				commit = localFixtureGit(t, directory, "rev-parse", "HEAD")
+				tree = localFixtureGit(t, directory, "rev-parse", "HEAD^{tree}")
+				want, wantPath = e.CodeUnpinnedSource, "deps/undeclared"
 			case "staged gitlink":
 				localFixtureGit(t, directory, "update-index", "--cacheinfo", "160000,"+strings.Repeat("a", 40)+",deps/child")
 				want = e.CodeFetchFailed
@@ -85,6 +98,9 @@ func TestInspectPinnedSubmodules(t *testing.T) {
 			selection, err := InspectPinnedSubmodules(ctx, []string{"PATH=" + os.Getenv("PATH")}, directory, commit, tree, pins)
 			if got := errorCode(err); got != want {
 				t.Fatalf("inspection error=%v, want code %s", err, want)
+			}
+			if wantPath != "" && (err == nil || !strings.Contains(err.Error(), wantPath) || !strings.Contains(err.Error(), "gitlinks")) {
+				t.Fatalf("gitlink set refusal must identify %q: %v", wantPath, err)
 			}
 			if err != nil {
 				if selection != nil {
@@ -137,6 +153,9 @@ func TestPinnedSubmoduleDescriptorAdmission(t *testing.T) {
 			_, err := InspectPinnedSubmodules(t.Context(), []string{"PATH=" + os.Getenv("PATH")}, directory, commit, tree, pins)
 			if got := errorCode(err); got != row.want {
 				t.Fatalf("inspection error=%v, want code %s", err, row.want)
+			}
+			if row.name == "undeclared child" && (err == nil || !strings.Contains(err.Error(), `"other"`)) {
+				t.Fatalf("descriptor set refusal must identify the unmatched path: %v", err)
 			}
 		})
 	}

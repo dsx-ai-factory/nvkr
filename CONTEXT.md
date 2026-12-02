@@ -165,9 +165,6 @@ _Avoid_: Cache hit, Build Digest match, skipped job, sibling reuse
 **Generated build graph**:
 The compiler-derived build or acquisition closure for one output's exact producer selection, target and pins.
 It is validated as a complete executable graph before its logical identity is projected.
-Pinned-submodule metadata selection binds a parent tree's complete gitlink/descriptor set to explicit child
-material descriptions. It does not authenticate child bytes or create an executable source closure;
-child acquisition and source preparation remain deferred (ADR-18).
 _Avoid_: Authored selection group, artifact, release
 
 **Build Digest**:

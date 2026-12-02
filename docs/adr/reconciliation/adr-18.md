@@ -43,8 +43,9 @@ upstream error-code reproduction are not claimed. No hosted exercise of the revi
 Container runtime selection defaults to Docker; local Runs inherit their Environment and reject conflicting executable overrides before work, including dry runs.
 
 Pinned-submodule metadata admission has real local Git contract coverage in
-`TestInspectPinnedSubmodules`, `TestPinnedSubmoduleDescriptorAdmission` and
-`TestSubmodulePinsRejectBeforeFilesystemWork`. It authenticates the exact parent commit/tree, complete
+`TestInspectPinnedSubmodules` and `TestPinnedSubmoduleDescriptorAdmission`.
+`TestSubmodulePinsRejectBeforeFilesystemWork` separately covers pin validation before filesystem access.
+The inspector authenticates the exact parent commit/tree, complete
 gitlink/descriptor correspondence and current descriptor/index state, preserves callback refusal, and
 returns an owner-issued metadata selection. It does not fetch or authenticate a child tree. Ordinary local
 fetch still rejects submodule sources. Catalog declarations/lowering, independent child acquisition,

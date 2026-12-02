@@ -157,7 +157,9 @@ func safeSubmodulePath(name string) bool {
 type submoduleQuery func(limit int, args ...string) ([]byte, error)
 
 func inspectSubmoduleParent(directory, commit, tree string, pins []SubmodulePin, query submoduleQuery) error {
-	for _, item := range []struct{ revision, want string }{{"HEAD", commit}, {"HEAD^{tree}", tree}} {
+	// HEAD identifies the selected checkout. Derive its expected tree from the
+	// exact commit pin, not a second read of the mutable HEAD reference.
+	for _, item := range []struct{ revision, want string }{{"HEAD", commit}, {commit + "^{tree}", tree}} {
 		got, err := query(128, "rev-parse", "--verify", item.revision)
 		if err != nil {
 			return err
@@ -175,7 +177,7 @@ func inspectSubmoduleParent(directory, commit, tree string, pins []SubmodulePin,
 		return err
 	}
 	if len(links) != len(pins) {
-		return e.New(e.CodeUnpinnedSource, "declared submodule materials do not cover the exact parent gitlink set")
+		return e.New(e.CodeUnpinnedSource, "submodule %q is unmatched between declared materials and parent gitlinks", unmatchedSubmodulePath(links, pins))
 	}
 	for _, pin := range pins {
 		if links[pin.Path] != pin.Commit {
@@ -268,9 +270,6 @@ func matchSubmoduleDescriptor(data []byte, pins []SubmodulePin) error {
 		declarations[name] = entry
 		data = rest
 	}
-	if len(declarations) != len(pins) {
-		return e.New(e.CodeUnpinnedSource, "pinned descriptor and submodule material sets differ")
-	}
 	byPath := make(map[string]string, len(declarations))
 	for _, entry := range declarations {
 		if !safeSubmodulePath(entry.path) || entry.repository == "" || byPath[entry.path] != "" {
@@ -278,10 +277,34 @@ func matchSubmoduleDescriptor(data []byte, pins []SubmodulePin) error {
 		}
 		byPath[entry.path] = entry.repository
 	}
+	if len(byPath) != len(pins) {
+		return e.New(e.CodeUnpinnedSource, "submodule %q is unmatched between the pinned descriptor and declared materials", unmatchedSubmodulePath(byPath, pins))
+	}
 	for _, pin := range pins {
 		if byPath[pin.Path] != pin.Repository {
 			return e.New(e.CodeUnpinnedSource, "submodule %q repository differs from its pinned descriptor", pin.Path)
 		}
 	}
 	return nil
+}
+
+// Both callers have already validated paths and uniqueness. A size mismatch
+// guarantees a nonempty symmetric difference; report its first path in lexical
+// order so map iteration cannot change the operator's diagnostic.
+func unmatchedSubmodulePath(entries map[string]string, pins []SubmodulePin) string {
+	declared := make(map[string]bool, len(pins))
+	var unmatched []string
+	for _, pin := range pins {
+		declared[pin.Path] = true
+		if _, found := entries[pin.Path]; !found {
+			unmatched = append(unmatched, pin.Path)
+		}
+	}
+	for path := range entries {
+		if !declared[path] {
+			unmatched = append(unmatched, path)
+		}
+	}
+	slices.Sort(unmatched)
+	return unmatched[0]
 }
