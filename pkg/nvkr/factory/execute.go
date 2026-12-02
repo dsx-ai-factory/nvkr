@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -39,29 +40,48 @@ func LoadPlanContext(ctx context.Context, path string) (*Plan, error) {
 	return plan, err
 }
 
-// loadPlanDocument retains the exact admitted document's blob integrity separately
-// from producer Build identity. No second read can describe a different Plan.
+// loadPlanDocument retains the admitted packed Plan's blob integrity separately
+// from producer Build identity, reconstructing tree storage before hashing.
 func loadPlanDocument(ctx context.Context, path string) (*Plan, string, error) {
+	plan, blob, _, err := loadPlanDocumentIdentity(ctx, path, false)
+	return plan, blob, err
+}
+
+func loadPlanDocumentIdentity(ctx context.Context, path string, typed bool) (*Plan, string, string, error) {
 	if ctx == nil {
-		return nil, "", e.New(e.CodeUsage, "factory plan load requires a context")
+		return nil, "", "", e.New(e.CodeUsage, "factory plan load requires a context")
 	}
-	held, err := heldfile.OpenContext(ctx, path, heldfile.Options{Label: "run-plan", MaxBytes: MaxPlanBytes})
+	held, err := heldfile.OpenContext(ctx, path, heldfile.Options{Label: "run-plan", MaxBytes: maxGeneratedFileBytes})
 	if err != nil {
-		return nil, "", classifyContext(ctx, e.Wrap(e.CodePipelineDrift, err, "opening factory plan"))
+		return nil, "", "", classifyContext(ctx, e.Wrap(e.CodePipelineDrift, err, "opening factory plan"))
 	}
 	defer func() { _ = held.Close() }()
-	raw, err := held.ReadAllContext(ctx, MaxPlanBytes)
+	raw, err := held.ReadAllContext(ctx, maxGeneratedFileBytes)
 	if err != nil {
-		return nil, "", classifyContext(ctx, e.Wrap(e.CodePipelineDrift, err, "reading factory plan"))
+		return nil, "", "", classifyContext(ctx, e.Wrap(e.CodePipelineDrift, err, "reading factory plan"))
+	}
+	var fields planFields
+	if err := json.Unmarshal(raw, &fields); err == nil && fields["storage"] != nil {
+		return loadPlanTreeIdentity(ctx, path, raw)
+	}
+	if int64(len(raw)) > MaxPlanBytes {
+		return nil, "", "", e.New(e.CodePipelineDrift, "packed Plan exceeds its size bound")
 	}
 	var plan Plan
 	if err := canonical.UnmarshalExact(raw, &plan); err != nil {
-		return nil, "", e.Wrap(e.CodePipelineDrift, err, "decoding factory plan")
+		return nil, "", "", e.Wrap(e.CodePipelineDrift, err, "decoding factory plan")
 	}
 	if err := plan.Validate(); err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
-	return &plan, held.Digest(), nil
+	var digest string
+	if typed {
+		digest, err = plan.admittedDigest()
+		if err != nil {
+			return nil, "", "", err
+		}
+	}
+	return &plan, held.Digest(), digest, nil
 }
 
 // ExecuteNode validates and executes one operation from the complete Plan in
@@ -296,11 +316,14 @@ func executeObservationWithHeldDisk(ctx context.Context, plan *Plan, node Node,
 }
 
 func executePublish(ctx context.Context, plan *Plan, node Node, artifacts map[string]Artifact, stdout io.Writer) error {
-	return executePublishWithAdmission(ctx, plan, node, artifacts, stdout, cistore.AdmitPrivatePublication)
+	if route, ok := preparedEvidenceRoute(plan, node); ok && stagedDiskRoute(plan, route.Name) {
+		return executeStagedDiskPublish(ctx, plan, node, artifacts, stdout)
+	}
+	return executePublishWithAdmission(ctx, plan, node, artifacts, stdout, cistore.AdmitPublication)
 }
 
 func executePublishWithAdmission(ctx context.Context, plan *Plan, node Node, artifacts map[string]Artifact, stdout io.Writer,
-	admit func(context.Context, string, []string, cistore.Options) error,
+	admit func(context.Context, string, []string, cistore.PublicationOptions) error,
 ) error {
 	metadataOnlySigner := PerOutputPublication(plan) && node.Target != "release"
 	expectedOutputs := 1
@@ -358,7 +381,8 @@ func executePublishWithAdmission(ctx context.Context, plan *Plan, node Node, art
 	}
 	// Admit credentials and every metadata-derived destination before consuming
 	// the original preparation. Completion and Push both bind this exact root.
-	expectedRoot, err := admitGitHubPublication(ctx, target, admissionSource, admit)
+	allowPublicPackages := plan.Environment.Publication != nil && plan.Environment.Publication.AllowPublicPackages
+	expectedRoot, err := admitGitHubPublication(ctx, target, allowPublicPackages, admissionSource, admit)
 	if err != nil {
 		return err
 	}

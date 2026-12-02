@@ -14,6 +14,13 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
+func TestOSWorkflowUpstreamPushGuard(t *testing.T) {
+	const want = "github.event_name != 'push' || github.repository == 'dsx-ai-factory/nvkr'"
+	if got := osValidationWorkflow(t)["select"].If; got != want {
+		t.Fatalf("selection guard = %q, want %q to skip fork pushes while allowing manual dispatch", got, want)
+	}
+}
+
 func TestOSWorkflowToolchainLockGate(t *testing.T) {
 	var source osWorkflowStep
 	for _, step := range osValidationWorkflow(t)["select"].Steps {
@@ -28,7 +35,9 @@ func TestOSWorkflowToolchainLockGate(t *testing.T) {
 	if !invocationFound {
 		t.Fatal("workflow lock gate must invoke jq -n -e with the actual candidate and reviewed files")
 	}
-	gateTail, _, gateFound := strings.Cut(gateAndRemainder, "pin=\"$(bin/nvkr catalog source-pin")
+	// Stop before candidate catalog resolution: this fixture supplies lock files,
+	// not a candidate checkout. Catalog layouts have separate shell-execution tests.
+	gateTail, _, gateFound := strings.Cut(gateAndRemainder, "catalog_dir=\"$(bash scripts/nvke-os-catalog-dir.sh")
 	if !gateFound {
 		t.Fatal("workflow lock gate boundary is missing")
 	}

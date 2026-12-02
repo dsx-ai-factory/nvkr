@@ -11,6 +11,10 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
+// ArtifactTestComponent is the producer component whose test inputs validation
+// admits. Selection below also accepts explicit CLI recipe variants.
+const ArtifactTestComponent = "nvkectl"
+
 // CLIArtifactTestInputs describes a validated Plan's CLI test runner inputs.
 // It authenticates neither supplied artifact bytes nor membership in a Run.
 type CLIArtifactTestInputs struct {
@@ -51,11 +55,39 @@ func LoadCLIArtifactPlan(ctx context.Context, path string) (*CLIArtifactPlan, er
 	return &CLIArtifactPlan{plan: plan, documentSHA256: digest}, nil
 }
 
+// SelectCLIArtifactTestInputs derives the test inputs of one explicitly named
+// CLI output from an already validated Plan, such as one replayed from a
+// completed Run. It never infers the output, and refuses an output built from
+// any component other than the named one.
+func SelectCLIArtifactTestInputs(plan *Plan, output, component string) (*CLIArtifactTestInputs, error) {
+	if plan == nil || output == "" || component == "" {
+		return nil, e.New(e.CodeUsage, "CLI test input selection requires a Plan, an explicit output and a component")
+	}
+	inputs, err := selectCLIArtifactTestInputs(plan, output)
+	if err != nil {
+		return nil, err
+	}
+	// Selection admits CLI recipe variants; the caller names the one it accepts.
+	for _, build := range plan.Builds {
+		if build.Name == inputs.Output && len(build.Components) == 1 && build.Components[0] != component {
+			return nil, e.New(e.CodeEngineCapability, "output %q is built from %q, not %q", output, build.Components[0], component)
+		}
+	}
+	return inputs, nil
+}
+
 func selectCLIArtifactTestInputs(plan *Plan, output string) (*CLIArtifactTestInputs, error) {
 	var selected *BuildPlan
 	for i := range plan.Builds {
 		build := &plan.Builds[i]
-		if len(build.Components) != 1 || build.Components[0] != "nvkectl" || (output != "" && build.Name != output) {
+		if len(build.Components) != 1 || (output != "" && build.Name != output) {
+			continue
+		}
+		// Catalog consolidation retains explicit CLI recipe variants. Names select
+		// diagnostics only; the validated producer and toolchain checks below still apply.
+		switch build.Components[0] {
+		case "nvkectl", "nvkectl-module-tags", "nvkectl-local-site", "nvkectl-native-site":
+		default:
 			continue
 		}
 		if selected != nil {
@@ -69,7 +101,8 @@ func selectCLIArtifactTestInputs(plan *Plan, output string) (*CLIArtifactTestInp
 	if selected.Platform != "linux/amd64" && selected.Platform != "linux/arm64" {
 		return nil, e.New(e.CodeEngineCapability, "CLI artifact tests require Linux AMD64 or ARM64")
 	}
-	component := selected.CatalogSnapshot.Components["nvkectl"]
+	componentName := selected.Components[0]
+	component := selected.CatalogSnapshot.Components[componentName]
 	for _, output := range plan.Definition.Outputs {
 		if output.Name == selected.Name && output.Format != "executable" {
 			return nil, e.New(e.CodeEngineCapability, "CLI artifact tests require an executable output")
@@ -92,7 +125,7 @@ func selectCLIArtifactTestInputs(plan *Plan, output string) (*CLIArtifactTestInp
 	var producer *ir.Node
 	for i := range selected.Graph.Nodes {
 		node := &selected.Graph.Nodes[i]
-		if node.Kind == ir.KindBuild && node.Component == "nvkectl" {
+		if node.Kind == ir.KindBuild && node.Component == componentName {
 			if producer != nil {
 				return nil, e.New(e.CodeEngineCapability, "CLI artifact tests require one CLI build node")
 			}

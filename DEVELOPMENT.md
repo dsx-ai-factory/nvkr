@@ -13,17 +13,20 @@ sets the variable.
 Ordinary local source admission uses Git's bounded `ls-files --format` query to reject indexed gitlinks;
 an unsupported query fails with a coded diagnostic naming this Git version floor.
 The required [authoring lab regression](docs/examples/authoring-lab/README.md) uses these tools and fails
-if a prerequisite is missing. `make check` additionally requires Python 3.12 or later (`python3` on `PATH`)
-for `make test-ci-tools`, which runs the CI report parser and all local adapter contract suites using
-only the Python standard library. Go-test adapter wrappers report an explicit skip when Python is
-absent; that is not full-gate coverage. The tooling gate fails if Python is missing or too old and
-runs every suite independently, so a Go-only test pass cannot stand in for the completion gate.
+if a prerequisite is missing. `make test-ci-tools` runs the Go CI sharding and local adapter contract suites,
+including the shell/jq generation, dispatch, diagnostics and summary contracts.
+That target also vets and tests the separate MachineImage catalog Go module, which requires Git 2.45 or newer
+with `--no-lazy-fetch` support for offline CRD reads. Its first build needs module-proxy access unless its
+hash-locked dependencies are already cached.
+Python is optional for the Packer observer's script-specific tests, which skip when `python3` is absent.
+The Packer toolchain image retains Python for that observer and NVKE's image-input composer. NVKE's
+native deployment scripts also require Python on the execution host; see the native demo prerequisites.
 The restated-status check in `make check` diffs against `origin/main`; set `STATUS_BASE` when your base
 branch has another name, and fetch full history in a shallow clone.
-On macOS with Homebrew, install the additional JSON, timeout, and Python tools with:
+On macOS with Homebrew, install the additional JSON and timeout tools with:
 
 ```sh
-brew install jq yq coreutils python
+brew install jq yq coreutils
 ```
 
 The checksum contract tests execute `sha256sum`, supplied by macOS (including `/sbin/sha256sum` on macOS 26)
@@ -41,7 +44,7 @@ GitHub.
 
 `make zizmor-report` runs optional report-only workflow security diagnostics, separate from
 `make ci-check`. It downloads zizmor 1.32.0 and verifies the pinned archive SHA-256 before
-execution (Linux AMD64 or Darwin ARM64; Python 3.12+ and curl required). The scan uses strict
+execution (Linux AMD64 or Darwin ARM64; curl, tar and the required shell/JSON tools). The scan uses strict
 collection and offline mode on Git-listed workflows and action definitions under `.github/`,
 including committed generated bundles and new non-ignored files. No generated scratch bundles
 are scanned. Online audits (including remote action/repository metadata checks) are omitted;
@@ -89,6 +92,21 @@ Changes to sign/pipeline authority also need Linux tests. Containerized tests re
 children; Linux signing fixtures build static helpers while retaining race instrumentation in the parent suite.
 Passing these checks proves contracts, not CI, signing-service or registry acceptance.
 
+## NVKE demo module
+
+The VM/site/tenant stack is in `demos/nvke`, with its own `go.mod` and checks.
+Root `go test ./...`, `go vet ./...`, `make build` and `make lint` cover the core module.
+Use `make demo` for the unchanged `bin/nvke-demo` output, `make demo-test-bin`
+for its opt-in E2E test binary, and `make demo-check` for the nested module gate.
+`make ci-check` includes both modules; `make tidy` formats and tidies both. The merge gate selects the demo job on
+demo/input, root-library, module manifest, toolchain, lint configuration and build-wiring
+changes; main pushes and manual dispatches run it unconditionally. While root-library
+imports remain, their PRs still pay for the separate demo compatibility check.
+
+This is a partial extraction: the nested module still imports core packages through
+a local replacement. Shared internal helpers remain in the root module. Moving to
+a binary-only boundary is deferred; no new module release is published by this change.
+
 ## Work with product inputs
 
 The [lifecycle guide](docs/lifecycle.md) covers Definition → Run → Release. Begin with `definition validate`,
@@ -96,19 +114,19 @@ The [lifecycle guide](docs/lifecycle.md) covers Definition → Run → Release. 
 resume capabilities. The [demo index](demos/README.md) provides bounded generation, identity and local-build
 journeys with their prerequisites.
 
-The bundle records its selected Definition and Environment in `.github/nvkr-run/plan.json`.
-The maintained release selection is the 69-output [M2 candidate](inputs/definitions/nvke/README.md), including
+The bundle records its selected Definition and Environment in `.github/nvkr-run-nvke/plan.json`.
+The maintained release selection is the 84-output [NVKE release composite](inputs/definitions/nvke/README.md), including
 plain and public-bootstrap FDE disks for both native architectures. The separate
 [FDE diagnostic workflow](inputs/definitions/diagnostics/fde.md) selects one build-only disk for branch iteration.
 Regenerate with the intended selection after changing its inputs or generator code:
 
 ```sh
 go run ./cmd/nvkr run generate \
-  --definition inputs/definitions/nvke/definition.yaml \
-  --environment inputs/environments/github-release.yaml --engine github --root .
+  --definition inputs/definitions/nvke/nvke-release.composite.yaml \
+  --environment inputs/environments/github-nvke.yaml --engine github --root .
 go run ./cmd/nvkr run generate \
-  --definition inputs/definitions/nvke/definition.yaml \
-  --environment inputs/environments/github-release.yaml --engine github --root . --check
+  --definition inputs/definitions/nvke/nvke-release.composite.yaml \
+  --environment inputs/environments/github-nvke.yaml --engine github --root . --check
 ```
 
 Use the same generator version and input selection for generation and checking. Generated files are owned by
@@ -118,15 +136,58 @@ configuration belong to Environment. The complete generated Plan is the executab
 `make workflows-check` builds the generator with the committed `dev`/`unknown` stamp and repeats the
 Definition/Environment paths recorded in the committed Plan. A `make build` CLI has a Git-derived version and can legitimately report different generated bytes.
 Use [scratch generation](docs/generate-pipeline.md) for v1, deploy, or other examples; generating them with
-`--root .` would replace the M2 workflow.
+`--root .` would add an unenrolled default bundle, which maintained-closure checks refuse.
 
-The [NVKE family selections](inputs/definitions/nvke/README.md) split the same outputs into core, services,
-telemetry and disks. Each uses its own named production bundle and publication prefix. Regenerate or
-check just these bundles with `make nvke-split-generate` and `make nvke-split-check`; the full
-`workflows-generate` and `workflows-check` targets include them. Shared catalog maintenance enrolls all four
-pairs so a pin update regenerates every affected bundle in the same refresh. The combined selection remains the
-production qualification baseline until named qualification is supported and independently exercised; the
-[GPU site composite](inputs/definitions/nvke/README.md#gpu-site-composite) owns the development bundle.
+The [NVKE family selections](inputs/definitions/nvke/README.md) are pinned members of both maintained
+composites. Production/nightly add the release inventory; development retains the payload-only selection. `make nvke-generate` and `make nvke-check` select the production bundle;
+`workflows-generate` and `workflows-check` include production, development and floating-source nightly.
+Catalog maintenance enrolls those three exact selections. Standalone family and combined-candidate
+bundles are retired under ADR-26 U10; their retained authored fixtures are not supported release paths.
+
+## Quick machinery E2E locally and in a fork
+
+With the pinned Go version, Git, Make and a running Docker engine:
+
+```sh
+make e2e-quick
+# Select Podman through the shared container-runtime owner:
+CONTAINER_RUNTIME=podman make e2e-quick
+```
+
+The [quick workflow](.github/workflows/e2e-quick.yml) calls the same target on push and manual dispatch,
+including in a fork. It uses a stock Ubuntu runner and needs no organization secrets, environments,
+ARC/KVM or private registry. The target creates and stops its own digest-pinned loopback registry.
+Enable Actions in the fork; manual dispatch requires the workflow to be registered on its default branch.
+Public image/module downloads need network access. Compiler parallelism is bounded to two; the harness
+has a twelve-minute deadline and the hosted job has a fifteen-minute budget. These are limits, not
+measured performance guarantees; [reconciliation](docs/adr/reconciliation/adr-18.md) records exercised scope.
+
+The scenario derives scratch inputs from the maintained [hello example](demos/hello/README.md). It keeps
+hello's output catalog, uses the NVKE module-tags base for action pins, and selects the native platform,
+matching runner label, runtime, loopback publication and dry-run signing. It pins a disposable Git source,
+compiles a Plan, renders the GitHub bundle twice and requires identical bytes, then executes the real local
+graph through build, SBOM, packaging, publication and dry-run signing/verification. The render comparison
+checks determinism for this input, not workflow correctness. Registry traffic stays on the host.
+Inputs, logs and artifacts remain in the printed `.nvkr/e2e-quick-*` directory beneath the checkout,
+so the container runtime can mount them on macOS. Each invocation uses a fresh directory and port.
+The target rebuilds and reuses `bin/nvkr`; retained attempt directories still accumulate and are not pruned
+automatically. Archive or remove only completed attempts after reviewing their diagnostics.
+
+Its **unsigned quick artifact qualification** checks complete operation/output membership, Run/Plan and
+SBOM/payload bindings, publication/signing/verification subjects, predicate bytes and their Plan/Definition/
+Environment identities, and a byte-identical
+registry round-trip. It executes the recovered greeting in a native, offline, read-only container and checks
+the expected output. The negative test changes the predicate's Plan identity and updates the dry-run record's
+byte hash to match; the harness must reject the wrong input identity. Both original records are restored and
+checked again. `qualification.txt` records the diagnostic outcome. This is not the three-key signed
+[`run qualify-local` rehearsal](docs/local-development.md#qualify-local-artifacts), release authorization,
+or qualified reproduction. No signatures or real attestations are produced or authenticated.
+
+**This test does not catch generated-job `needs`, carrier transport or real attestation failures.**
+The emitted GitHub jobs are not executed. It also excludes saved compiler-input capture/reverification, disk/KVM builds,
+ARC specifics, private-storage authentication, production identities, image-output builds and multi-output
+fan-in. Use the full development workflow below for those hosted boundaries. A separate hosted Podman
+leg remains follow-up; selectable runtime support alone is not proof that a particular engine was exercised.
 
 ## Test pipeline changes on a feature branch
 
@@ -151,8 +212,15 @@ make pipeline-dev-run PIPELINE_DEV_REPO=dsx-ai-factory/nvkr
 
 The dispatch helper requires a clean named branch matching the selected repository's remote commit and
 an active registered workflow. It never commits, pushes or changes provider settings. For a preflight without
-dispatch, use `python3 scripts/pipeline-dev.py --repo dsx-ai-factory/nvkr --check` after
-`make pipeline-dev-check`. `make pipeline-dev-generate` regenerates just the development bundle.
+dispatch, use `bash scripts/pipeline-dev.sh --repo dsx-ai-factory/nvkr --check` after
+`make pipeline-dev-check`. `make pipeline-dev-generate` regenerates all maintained bundles together.
+
+Release metadata assembly and deliverable verification use four concurrent output workers. For a diagnostic
+factory invocation, `NVKR_VERIFY_WORKERS` selects a canonical integer from 1 through 16; invalid values fail
+before verification work. This is an execution budget and does not change the compiled Plan or evidence.
+Assembly logs per-output metadata, signature/provenance and SBOM timings plus total authentication and
+metadata-construction wall time. Per-output times overlap when workers run concurrently; do not add them
+and report that sum as elapsed job time. No timing field enters the release bytes.
 
 ### One-time operator setup
 
@@ -181,7 +249,7 @@ Configure these **separate development environments**, retaining the existing pr
 | Environment | Configuration |
 |---|---|
 | `nvkr-dev-release` | Admit reviewed feature branches. Store `NVKR_DEV_REGISTRY_WRITE` and `NVKR_DEV_REGISTRY_READ` secrets, plus `NVKR_DEV_REGISTRY_WRITE_USER` and `NVKR_DEV_REGISTRY_READ_USER` variables. |
-| `nvkr-dev-arc` | Admit the reviewed development workflow and selected branch refs to the existing ephemeral `arc-amd64-kvm` and `arc-arm64-kvm` pools. Preserve the existing capacity, Docker/KVM and isolation requirements. |
+| `nvkr-dev-arc` | Admit the reviewed development workflow and selected branch refs to the existing ephemeral `arc-amd64-kvm` and `arc-arm64-kvm` pools. Store the separate `NVKR_DEV_REGISTRY_STAGE_WRITE` secret and `NVKR_DEV_REGISTRY_STAGE_WRITE_USER` variable for the fixed disk push step. Preserve the existing capacity, Docker/KVM and isolation requirements. |
 | `nvkr-dev-cleanup` | Admit **only the default branch**. Store `NVKR_DEV_REGISTRY_CLEANUP`; allow its hourly scheduled job to run without a per-run approval if automatic cleanup is desired. |
 
 Use a dedicated development publishing account with no production-package write/admin access. Its write
@@ -198,6 +266,25 @@ receive only the dedicated read credential. Only artifact signing and SBOM attes
 GHCR publication jobs use the automatic repository token separately for source-repository metadata checks;
 the development publishing token does not need repository scope for that lookup.
 
+Development disks stage their unsigned prepared layout directly at their final destination, without a tag.
+Only the fixed push step receives the stage writer; the producer job has no OIDC or release-environment
+credential. This is a step scope, not a machine isolation boundary: candidate code runs on that ARC host.
+The stage writer must be a separate token from the release writer, scoped to the disposable
+development packages. Use the same dedicated development package principal for stage, release,
+read and cleanup tokens: the stage token creates run/attempt-derived packages that cannot be
+granted to separate accounts before dispatch. The release writer needs read/write access to these
+packages, the release reader needs read access, and cleanup needs delete/admin access. Verify the
+actual token scopes and package ACLs; see [staging acceptance](docs/adr/reconciliation/adr-20.md#support-by-owner).
+A missing or under-scoped stage writer fails in the fixed push step after the disk build has completed;
+the build does not preflight these credentials.
+The staged digest and bounded controls travel through Actions metadata. The release job reads the
+complete preparation back by digest without retaining its payload. SBOM attestation uses only controls
+and no registry credential; the publisher binds its bundles to the readback before publishing evidence
+and root metadata. Signing and independent full-payload verification follow. Other outputs and production lanes retain private CI
+payload transport, and all `NVKR_CI_STORAGE_*` settings remain required for those and shared inputs.
+This maintained lane retains its explicit scoped accounts; the adopter platform-token default is a
+separate migration step.
+
 Configure repository secret `NVKR_REGISTRY_READ` and variable `NVKR_REGISTRY_READ_USER` for the
 shared private toolchain and smoke images as well. These are additional prerequisites to the development
 output credentials above; see [registry reader setup](docs/generate-pipeline.md) for scopes and package
@@ -211,9 +298,9 @@ is removed before producer execution. Branch code participates in these operatio
 the workflow is not an untrusted-code sandbox. The generator does not provision or attest provider access policy.
 
 The development signing policy accepts this repository's `nvkr-dev.yml` branch identities only, using the
-GitHub OIDC issuer. Production consumer policies pinned to `nvkr-run.yml` do not accept those identities.
+GitHub OIDC issuer. Production consumer policies pinned to `nvkr-run-nvke.yml` do not accept those identities.
 A real signed development result is `pipeline-attested` under that development policy, with the same explicit
-producer-only disk-evidence scope as M2; it is neither production acceptance nor qualified reproduction.
+producer-only disk-evidence scope as NVKE; it is neither production acceptance nor qualified reproduction.
 Keyless signatures use the existing transparency services, whose records are not erased by registry cleanup.
 
 ### Inspect results and repeat
@@ -239,8 +326,9 @@ Different branches and attempts cannot advance one another's Helm aliases or sha
 The Plan records the namespace policy; the execution owner binds actual destinations to the current
 repository, workflow, run and attempt without changing logical Build identity or rewriting the committed Plan.
 
-Signed development Runs are non-canceling. To retry, dispatch a complete new Run (or rerun **all** jobs).
-Failed-job-only reruns cannot reuse publications from an earlier attempt's disposable namespace. A cancelled
+Signed development Runs are non-canceling. A complete new Run (or rerun of **all** jobs) rebuilds every output.
+A failed release job may reuse a staged disk from an earlier attempt of the same Run; its destination and
+controls must retain that preparation's exact attempt. Foreign-run and future-attempt references are refused. A cancelled
 Run can leave partial publications and may have no final record; cleanup discovers packages independently
 of successful finalization. Actions locators for CI helpers/carriers and final Run records retain seven
 days; disk diagnostic locators retain one day. GHCR carrier blobs require separate retention management.
@@ -248,10 +336,12 @@ After locator transfers expire, start a complete new Run.
 
 ### Qualify an existing development Run
 
-Development qualification is unavailable. The development bundle now belongs to the GPU site composite, and
-qualification rejects a composite Run until composite qualification has a supported owner (ADR-26 U8).
-`make pipeline-dev-generate` therefore generates no development qualifier or native smoke worker, and their
-committed pair is retired.
+The maintained GPU-site development qualifier and native smoke worker are
+`.github/workflows/nvkr-dev-qualify.yml` and `.github/workflows/nvkr-dev-smoke.yml`.
+`make pipeline-dev-generate` regenerates these with the other maintained owners.
+Use the separate development qualification policy for a development Run; see
+[ADR-26 reconciliation](docs/adr/reconciliation/adr-26.md#support-by-owner) for hosted acceptance and the
+separate local composite rehearsal boundary. Generating workflows does not establish hosted qualification.
 
 ### Disposable registry cleanup
 
@@ -264,9 +354,9 @@ the rest. Preview from the default branch before enabling deletion:
 gh workflow run nvkr-dev-cleanup.yml --repo dsx-ai-factory/nvkr --ref main -f apply=false
 ```
 
-Cleanup requires internal packages in the exact reserved namespace, matching GitHub account and workflow attempt, a completed
+Cleanup requires private or internal packages in the exact reserved namespace, matching GitHub account and workflow attempt, a completed
 attempt at least 24 hours old, and package/version timestamps at least 24 hours old. It rechecks candidates
-before deletion. Active, young or ambiguous state is retained; API/admission failures fail the job rather
+before deletion, including unchanged visibility. Active, young or ambiguous state is retained; API/admission failures fail the job rather
 than claim cleanup succeeded. Whole-package deletion includes that package's versions, signatures and
 referrers, avoiding guesses based on tags. The next hourly sweep removes eligible packages; this is not an
 exact 24-hour expiry or proof of physical storage reclamation. Existing production and older unscoped
@@ -283,10 +373,11 @@ actual registry deletion still need a recorded external Run; local contract test
 
 ## Generated and handwritten GitHub files
 
-The generator owns `.github/workflows/nvkr-run.yml` and every manifest member beneath `.github/nvkr-run/`,
+The generator owns `.github/workflows/nvkr-run-nvke.yml` and every manifest member beneath `.github/nvkr-run-nvke/`,
 plus the development workflow and its separate `.github/nvkr-dev/` members.
-Qualification generation separately owns the production `nvkr-qualify.yml`/`nvkr-smoke.yml` pair
-through `.github/nvkr-qualification/manifest.json`; development emits no qualification handoff or workflow pair.
+Qualification generation separately owns the production `nvkr-qualify-nvke.yml`/`nvkr-smoke-nvke.yml` pair
+through `.github/nvkr-qualification-nvke/manifest.json`. Development and nightly own their separate
+qualification policies, manifests and workflow pairs.
 Its checker rejects unexpected managed-directory entries, including symlinks. Human-maintained repository
 workflows, Dependabot configuration, and issue templates have separate ownership. Action pins for generated
 CI come from its selected catalog and lock, rather than edits to rendered YAML.
@@ -299,8 +390,8 @@ exceptions and completed Runs are scoped in [reconciliation](docs/adr/reconcilia
 ## Test timing and cache use
 
 Use `make test GO_TEST_FLAGS="-json -count=1"` to capture uncached ordinary test events. CI runs the same
-ordinary suite in eleven shards: four divide factory tests, two divide lifecycle tests, and five divide
-the remaining packages. Heavy-package selections come from Go's compiled test inventory, including
+ordinary suite in nineteen shards: eight divide factory tests; two each divide lifecycle, qualification,
+and CLI tests; and five divide the remaining packages. Heavy-package selections come from Go's compiled test inventory, including
 examples and fuzz seeds; all other packages run whole. New packages and tests are assigned automatically.
 Each test runs in one shard, and the gate requires every shard plus the independent static, lint and
 vulnerability checks to succeed. `make test` and `make check` retain the complete local suite.
@@ -308,8 +399,8 @@ vulnerability checks to succeed. `make test` and `make check` retain the complet
 Reproduce a shard with `make test-shard TEST_SHARD_GROUP=factory TEST_SHARD_INDEX=0`; group/index values
 match the workflow matrix. CI retains each shard's event stream for seven days and summarizes slow
 packages/tests, including failures. Compiled-output and lint caches remain disabled under the repository's
-private-storage policy. Local build caching still works normally. Five minutes is the job budget for these
-repository checks; end-to-end hosted performance, including runner queues and cold compilation, must be
+private-storage policy. Local build caching still works normally. Ten minutes is the job budget for each
+test shard; end-to-end hosted performance, including runner queues and cold compilation, must be
 measured in an actual Run.
 
 [CI test performance](docs/ci-test-performance.md) owns the measured Merge Gate follow-up and focused
@@ -425,7 +516,7 @@ Syft pin in `toolchains/nvkr-disk-inspect`; record which selected native executa
 - `pkg/nvkr/factory/`: complete compilation, Run operations and provider generation.
 - `pkg/nvkr/lifecycle/`: immutable attempts and policy-scoped Release consumption.
 - `pkg/nvkr/delivery/`: checked publication content and bounded held-resource lifetime.
-- `.github/nvkr-run/`: generated NVKE bundle; regenerate from its Definition and Environment.
+- `.github/nvkr-run-nvke/`: generated NVKE bundle; regenerate from its Definition and Environment.
 - `toolchains/`: development adapter toolchains and helper pins; maintained demos use their declared utility image.
 
 Package comments and the ownership map below identify starting operations. CLI and SDK files group operations
@@ -458,3 +549,63 @@ caller-authored descriptions into authority.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) owns contribution and commit rules. [Documentation guidance](docs/README.md)
 identifies active references; historical drafts and dated evidence do not override current contracts.
+
+## Test the GitLab adapter against a real server
+
+Run the opt-in integration test locally. The manual **GitLab Docker acceptance** workflow remains
+available, but its standard `ubuntu-24.04` runner does not guarantee the disk requirement below.
+See the [GitLab acceptance ledger](docs/adr/reconciliation/adr-18.md#gitlab-ordinary-unsigned-profile)
+for recorded execution scope. The workflow's [`nvkectl` job](.github/workflows/gitlab-docker.yml)
+has a fixed `runs-on: ubuntu-24.04`; dispatch offers no runner selector. Before dispatch, change that
+job's `runs-on` to an adequately sized GitHub-hosted runner configured for the repository, or use
+the local path below.
+The standard public runner has four CPUs and 16 GB RAM but only 14 GB guaranteed storage; the private
+repository allocation is two CPUs, 8 GB RAM and 14 GB storage. See the
+[GitHub runner specifications](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
+The supported alternative is a disposable local Docker daemon with the required capacity. Install
+the Go version in `.go-version`, Git and Docker, then use a local Unix Docker context
+with native Linux AMD64 or ARM64 execution, at least four CPUs, 12 GiB Docker memory and 35 GiB free disk.
+The selected daemon must expose `/var/run/docker.sock` on its own host or VM. The test bind-mounts
+that exact daemon-side socket and verifies that its daemon ID matches the selected context before
+checking disk space. The client-side Unix socket path may differ. A rootless daemon exposing only
+its per-user socket does not meet this prerequisite; select a compatible disposable daemon.
+The test checks Docker CPU and memory first, then pulls only the pinned Docker CLI prerequisite and
+measures available bytes on an owned daemon volume before pulling the large server images. The
+35 GiB observation is a precondition, not a reservation; concurrent use can still consume capacity.
+The test neither adds storage nor deletes unrelated resources. It builds the real pinned NVKE CLI;
+allow up to two hours.
+No existing GitLab service, registration token, SSH key or organization credential is needed.
+
+```sh
+export GOTOOLCHAIN=local
+export NVKR_GITLAB_EVIDENCE="$(mktemp -d)/evidence"
+make test-gitlab-docker
+```
+
+The test starts the official GitLab CE server and GitLab Runner in Docker, uses a fresh private project,
+and selects only `nvkectl` from the maintained native NVKE tutorial Definition. NVKR builds its own CLI,
+generates and checks the committed GitLab include, and retains ownership of every product build step.
+The official `glab` executable creates the project and masked read-only API variable, asks the real server
+to lint the complete include, submits the pipeline through its API, and polls terminal pipeline and job
+statuses. The test requires the exact generated job inventory, success with no retried jobs, a complete
+unsigned Run bound to the generated Plan, and an independently inspected downloadable `nvkectl` binary bundle.
+
+Server, Runner and its native helper, external `glab`, Go bootstrap image and Docker CLI images are
+pinned in `toolchains/gitlab-docker/pins.json`. The pinned official Go image is the bootstrap image.
+A read-only owned volume supplies only the Docker client copied from its pinned official image,
+with an explicit Runner tool path. No bootstrap registry, image build, package-manager update or product build
+script is added. External `glab` keeps its dependencies outside NVKR's linked Apache-clean binary.
+
+HTTPS uses a freshly generated test CA and server certificate with verified hostnames. Each job receives
+only the public CA and its scoped GitLab credentials. The administrator token, server private key and Runner
+authentication configuration stay outside the product checkout and job mounts. The fixture's Docker socket
+grants its registered jobs control of the selected daemon, so run on a disposable development/CI daemon.
+Named build storage is mounted at its reported daemon path so NVKR's own Docker workspace mounts refer
+to the same bytes on Linux and Docker-backed macOS. Native image checks refuse emulation or an architecture mismatch.
+
+Cleanup stops scheduling and joins the owned containers before removing this test's network and volumes.
+It never prunes Docker or removes unrelated resources. Pulled upstream images remain ordinary shared caches.
+Only bounded status, Run and executable-bundle metadata enter `NVKR_GITLAB_EVIDENCE`; credentials, raw server
+logs, Runner configuration and job traces are excluded. An unavailable dependency, failed lint, failed/skipped
+job, missing artifact or cleanup failure fails the integration test. Its result covers this one unsigned
+executable output; it does not establish publication, signing, disks, private-source access or full NVKE qualification.
