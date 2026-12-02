@@ -62,7 +62,9 @@ func TestBootGeneratedWorkflowOrdersPhasesAndSplitsCredentials(t *testing.T) {
 	role, reader := "${{ vars['S3_ROLE'] }}", "${{ secrets.BOOT_READER }}"
 	for id, job := range document.Jobs {
 		phase := id == prepare || id == final
-		if (job.Env["NVKR_S3_ROLE_ARN"] == role) != phase || (job.Env[BootReaderTokenEnv] == reader) != phase {
+		gotRole, hasRole := job.Env["NVKR_S3_ROLE_ARN"]
+		gotReader, hasReader := job.Env[BootReaderTokenEnv]
+		if phase && (gotRole != role || gotReader != reader) || !phase && (hasRole || hasReader) {
 			t.Fatalf("job %s has the wrong S3 writer or serving reader scope", id)
 		}
 		if phase && (job.Permissions["id-token"] != "write" || job.Permissions["packages"] == "write" || job.Environment != githubReleaseEnvironment) {
