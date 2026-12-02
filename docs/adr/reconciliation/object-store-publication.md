@@ -69,8 +69,9 @@ they preserve phase bounds and exercise post-inventory cleanup failure without c
 against a real S3-compatible service: `make test-boot-s3` starts a throwaway loopback SeaweedFS with a fresh TLS
 CA and an anonymously readable bucket. Conditional writes, pinned reads, session-shaped credentials and
 anonymous serving reads go over the wire, and a same-size payload replacement fails verification. Merge Gate
-runs it on AMD64 and ARM64 hosted runners without secrets. The fixture selects synthetic AMD64 outputs and keeps
-the replayed trust and OCI adapters, so this is not AWS, CDN, signing or produced-disk acceptance.
+runs it on AMD64 and ARM64 hosted runners without secrets; each runner selects a synthetic non-FDE disk and
+imager for its own architecture. The fixture keeps the replayed trust and OCI adapters, so this is not AWS, CDN,
+signing or produced-disk acceptance.
 
 Bounded keyless verification authenticates public-good Sigstore trust through the same pinned TUF libraries
 and bootstrap as cosign 3.1.3, with a fresh private cache and one phase read budget. Cosign receives that exact

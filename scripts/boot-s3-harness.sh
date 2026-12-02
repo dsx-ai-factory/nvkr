@@ -24,18 +24,25 @@ access_key=nvkr-boot-test
 secret_key=nvkr-boot-test-secret
 
 up() {
-  local dir=$1 port code
-  if [[ ! -d "$dir" || -n "$(ls -A "$dir")" ]]; then
+  local dir port code
+  if [[ ! -d "$1" || -n "$(ls -A "$1")" ]]; then
     echo "boot-s3-harness: up needs an existing empty directory" >&2
     return 2
   fi
-  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
-    -subj '/CN=nvkr boot S3 test CA' -keyout "$dir/ca.key" -out "$dir/ca.pem" 2>/dev/null
-  openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
-    -subj '/CN=127.0.0.1' -keyout "$dir/server.key" -out "$dir/server.csr" 2>/dev/null
-  printf 'subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n' >"$dir/server.ext"
-  openssl x509 -req -in "$dir/server.csr" -CA "$dir/ca.pem" -CAkey "$dir/ca.key" -CAcreateserial \
-    -days 1 -extfile "$dir/server.ext" -out "$dir/server.pem" 2>/dev/null
+  # Docker mounts and the Go test need an absolute path.
+  dir=$(cd "$1" && pwd -P)
+  if ! {
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
+      -subj '/CN=nvkr boot S3 test CA' -keyout "$dir/ca.key" -out "$dir/ca.pem" &&
+      openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+        -subj '/CN=127.0.0.1' -keyout "$dir/server.key" -out "$dir/server.csr" &&
+      printf 'subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n' >"$dir/server.ext" &&
+      openssl x509 -req -in "$dir/server.csr" -CA "$dir/ca.pem" -CAkey "$dir/ca.key" -CAcreateserial \
+        -days 1 -extfile "$dir/server.ext" -out "$dir/server.pem"
+  } 2>"$dir/openssl.log"; then
+    cat "$dir/openssl.log" >&2
+    return 1
+  fi
   # The container reads the mounted key; it is a one-day key for a discarded service.
   chmod 0755 "$dir"
   chmod 0644 "$dir/server.key"
@@ -76,12 +83,18 @@ ENV
 }
 
 down() {
-  docker stop "$(cat "$1/container")" >/dev/null
+  if [[ -s "$1/container" ]]; then
+    docker stop "$(cat "$1/container")" >/dev/null || true
+  fi
 }
 
 run_test() {
-  local dir status=0
+  local status=0
+  # Global, so the EXIT trap still sees it after this function returns.
   dir=$(mktemp -d)
+  # Stop the service on any exit, including an interrupted or cancelled test.
+  trap 'down "$dir"' EXIT
+  trap 'exit 130' INT TERM
   up "$dir"
   set -a
   # shellcheck source=/dev/null
@@ -89,7 +102,7 @@ run_test() {
   set +a
   (
     cd "$repo"
-    GOTOOLCHAIN=local go test ./pkg/nvkr/lifecycle -run '^TestBootSelectionAgainstS3Service$' -count=1 -v -timeout=20m
+    GOTOOLCHAIN=local go test ./pkg/nvkr/lifecycle -run '^TestBootSelectionAgainstS3Service$' -count=1 -v -timeout=10m
   ) | tee "$dir/test.log" || status=$?
   if ((status == 0)) && ! grep -q -- '--- PASS: TestBootSelectionAgainstS3Service' "$dir/test.log"; then
     echo "boot-s3-harness: the S3 service test did not run" >&2
@@ -98,7 +111,6 @@ run_test() {
   if ((status != 0)); then
     docker logs "$(cat "$dir/container")" 2>&1 | tail -n 50 >&2 || true
   fi
-  down "$dir"
   return "$status"
 }
 

@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -52,8 +53,13 @@ func TestBootSelectionAgainstS3Service(t *testing.T) {
 	t.Cleanup(func() { http.DefaultTransport = originalTransport })
 
 	bucket := os.Getenv("NVKR_TEST_BOOT_S3_BUCKET")
-	// A fresh prefix keeps repeated runs against one service independent.
-	f := newBootMembershipFixture(t, bootFixtureServedFrom(endpoint, bucket, fmt.Sprintf("boot-%d", time.Now().UnixNano())))
+	// Each runner publishes its own architecture's disk and imager. A fresh
+	// prefix keeps repeated runs against one service independent.
+	platform := "linux/" + runtime.GOARCH
+	f := newBootMembershipFixture(t, bootFixtureOn(platform), bootFixtureServedFrom(endpoint, bucket, fmt.Sprintf("boot-%d", time.Now().UnixNano())))
+	if f.expected.Selection.Disks[0].Platform != platform || f.expected.Selection.Imagers[0].Platform != platform {
+		t.Fatal("fixture did not select the runner architecture")
+	}
 	f.setAggregateSigningAttempt(t, "4", false)
 	destination := *f.expected.Destination.S3
 	// The production client requires a temporary-session shape; the harness
