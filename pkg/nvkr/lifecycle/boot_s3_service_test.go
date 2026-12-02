@@ -135,8 +135,23 @@ func TestBootSelectionAgainstS3Service(t *testing.T) {
 		t.Fatal(err)
 	}
 	description, err := verified.Description()
-	if err != nil || len(description.Assets) != 2 || description.ContentSubject != membership.contentSubject || description.Inventory != publication.Inventory {
+	if err != nil || len(description.Assets) != len(membership.uses) || description.ContentSubject != membership.contentSubject || description.Inventory != publication.Inventory {
 		t.Fatalf("S3-only verification widened or changed the selected result: %v", err)
+	}
+	// Each authenticated member is returned exactly once with its own binding, bytes and URL.
+	expected := map[delivery.BootAssetBinding]string{}
+	for _, use := range membership.uses {
+		expected[use.Binding] = use.URL
+	}
+	for _, asset := range description.Assets {
+		url, ok := expected[asset.Binding]
+		if !ok || asset.URL != url || asset.Object.SHA256 != asset.Binding.SHA256 || asset.Object.Size != asset.Binding.Size {
+			t.Fatalf("verified asset %+v is not exactly one authenticated selected member", asset.Binding)
+		}
+		delete(expected, asset.Binding)
+	}
+	if len(expected) != 0 {
+		t.Fatalf("verification omitted selected members %+v", expected)
 	}
 	// A reader with no credentials receives each exact selected payload.
 	reader := &http.Client{Transport: transport, Timeout: time.Minute}

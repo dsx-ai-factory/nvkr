@@ -26,29 +26,32 @@ secret_key=nvkr-boot-test-secret
 label=dev.nvkr.boot-s3-harness
 
 up() {
-  local dir port code
-  if [[ ! -d "$1" || -n "$(ls -A "$1")" ]]; then
-    echo "boot-s3-harness: up needs an existing empty directory" >&2
+  local dir service listing port code
+  # Docker mounts and the Go test need an absolute path. The directory must list
+  # successfully and be empty before anything is written into it.
+  if ! dir=$(cd "$1" 2>/dev/null && pwd -P) || ! listing=$(ls -A "$dir") || [[ -n "$listing" ]]; then
+    echo "boot-s3-harness: up needs an existing, readable, empty directory" >&2
     return 2
   fi
-  # Docker mounts and the Go test need an absolute path.
-  dir=$(cd "$1" && pwd -P)
+  # Only the service's config, certificate and key are mounted; the CA key and
+  # the rest of DIR stay outside the container with the caller's permissions.
+  service="$dir/service"
+  mkdir -m 0755 "$service"
   if ! {
     openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
       -subj '/CN=nvkr boot S3 test CA' -keyout "$dir/ca.key" -out "$dir/ca.pem" &&
       openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
-        -subj '/CN=127.0.0.1' -keyout "$dir/server.key" -out "$dir/server.csr" &&
+        -subj '/CN=127.0.0.1' -keyout "$service/server.key" -out "$dir/server.csr" &&
       printf 'subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n' >"$dir/server.ext" &&
       openssl x509 -req -in "$dir/server.csr" -CA "$dir/ca.pem" -CAkey "$dir/ca.key" -CAcreateserial \
-        -days 1 -extfile "$dir/server.ext" -out "$dir/server.pem"
+        -days 1 -extfile "$dir/server.ext" -out "$service/server.pem"
   } 2>"$dir/openssl.log"; then
     cat "$dir/openssl.log" >&2
     return 1
   fi
-  # The container reads the mounted key; it is a one-day key for a discarded service.
-  chmod 0755 "$dir"
-  chmod 0644 "$dir/server.key"
-  cat >"$dir/s3.json" <<JSON
+  # The container's runtime user reads the mounted one-day key of a discarded service.
+  chmod 0644 "$service/server.key"
+  cat >"$service/s3.json" <<JSON
 {"identities":[
   {"name":"nvkr-boot-writer","credentials":[{"accessKey":"$access_key","secretKey":"$secret_key"}],"actions":["Admin","Read","Write","List"]},
   {"name":"anonymous","actions":["Read:$bucket"]}
@@ -56,7 +59,7 @@ up() {
 JSON
   # The label names this directory, so down stops only the service started here.
   docker run --detach --rm --cpus=1 --memory=512m --publish 127.0.0.1::8333 --label "$label=$dir" \
-    --volume "$dir:/etc/nvkr-boot-s3:ro" "$image" mini -dir=/data \
+    --volume "$service:/etc/nvkr-boot-s3:ro" "$image" mini -dir=/data \
     -s3.config=/etc/nvkr-boot-s3/s3.json -s3.cert.file=/etc/nvkr-boot-s3/server.pem \
     -s3.key.file=/etc/nvkr-boot-s3/server.key -bucket="$bucket" -master.telemetry=false \
     -volume.max=2 -master.volumeSizeLimitMB=128 -webdav=false -admin.ui=false \
@@ -154,6 +157,8 @@ run_test() {
 
 finish() {
   local status=$?
+  # A further signal must not cut cleanup short or replace the status.
+  trap '' INT TERM
   if ! down "$dir"; then
     echo "boot-s3-harness: stopping the service failed" >&2
     ((status != 0)) || status=1
