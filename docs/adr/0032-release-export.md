@@ -84,7 +84,7 @@ seed:
 ```yaml
 exports:
   - name: nvke-install
-    spec: exports/nvke-install-seed-and-site.yaml
+    spec: exports/nvke-install.yaml
 ```
 
 Only the root Definition of a Run may list exports, and each `/outputs/<name>` must be one of its outputs. A
@@ -93,10 +93,9 @@ records each spec and its schema pin, so `run generate --check` catches a change
 
 ### 3. The consumer owns the schema
 
-The consumer publishes its schema in its own repository. A new catalog pin kind, `export-schema-file/v1`,
+The consumer publishes its schema in its own repository. A new lock entry type, `export-schema-file/v1`,
 records its source, commit, path and SHA-256 in `pins.lock.yaml`. Tests and local work may name a schema file
-next to the spec with its SHA-256 instead. The validation library is chosen to match the format NVKE publishes
-its schema in.
+next to the spec with its SHA-256 instead.
 
 NVKR writes nothing unless all of these pass.
 
@@ -142,13 +141,13 @@ nvkr release export --spec FILE --reference REF [--out PATH]
 nvkr release export --spec FILE --dry-run --description FILE [--out PATH]
 ```
 
-The first form reads a live Release with the usual `release verify` trust options and needs Linux. The
-`--dry-run` form reads a Release description offline, also works on macOS and marks its output as unverified.
-Neither signs. `release export` without `--spec` keeps today's behavior and output.
+The first form reads a live Release with the usual `release verify` trust and policy options and needs
+Linux. The `--dry-run` form reads a Release description offline, also works on macOS and says on stderr that
+its output is unverified. Neither signs. `release export` without `--spec` keeps today's behavior and output.
 
 ## Not in v1
 
-- Constants, Environment values, values files and per-value flags
+- Named constants, Environment values, values files and per-value flags
 - Conditions, loops and expressions in templates
 - Pushing the file to a registry. SBOM attestation and referrer discovery can't carry it unchanged, so it
   needs new code
@@ -165,25 +164,17 @@ Neither signs. `release export` without `--spec` keeps today's behavior and outp
 
 **Negative**
 
-- Each manifest variant is its own spec. Seed-only versus seed-plus-site and each `siteNodeProvider` need
-  separate specs.
 - The version in `metadata.name` is template text, so each release needs a template edit.
 - NVKR doesn't stop a template from hard-coding a location or digest. Template review has to catch that.
 - The signed file lives with the Run, not in the registry.
 
 ## Alternatives considered
 
-- **Keep writing the manifest by hand.** This is what goes wrong today.
 - **The consumer converts `release export` output with its own script.** Every consumer would build and sign
   its own converter, and nothing ties the result to the Release.
 - **A general template language such as Go templates.** Conditions and loops make templates hard to review,
   and the output shape is no longer obvious from the template.
 - **Template values from flags or a values file.** The command line and the spec could disagree.
-
-## Outside this ADR
-
-NVKE publishes the install manifest schema at a commit NVKR can pin. nvkectl reads the manifest and checks
-each bundle. The seed and site bundles must be Release outputs.
 
 ## Follow-ups
 

@@ -2,4 +2,4 @@
 
 | Owner | Implemented and contract-tested | Remaining capability or acceptance |
 |---|---|---|
-| 32 Release export | Nothing. [ADR-32](../0032-release-export.md) is proposed | Everything. Tests must show a filled file that passes the schema, an unresolved `$from` or schema failure writing nothing, a good file verified and a wrong signer, Release or file refused, and a Definition without `exports` giving the same Plan bytes as today. A hosted Run that signs a real NVKE manifest is recorded in [external run references](external-run-references.md) |
+| 32 Release export | Nothing. [ADR-32](../0032-release-export.md) is proposed | Everything. Tests must show a filled file that passes the schema, an unresolved `$from` or schema failure writing nothing, a good file verified and a wrong signer, Release or file refused, and a Definition without `exports` giving the same Plan bytes as today. A hosted Run must sign a real NVKE manifest and be recorded in [external run references](external-run-references.md) |
