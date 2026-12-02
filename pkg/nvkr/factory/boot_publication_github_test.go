@@ -80,6 +80,37 @@ func TestBootGeneratedWorkflowOrdersPhasesAndSplitsCredentials(t *testing.T) {
 	}
 }
 
+// TestBootGeneratedReaderBindingRefusesSubstitution mutates only the phase
+// job's reader binding; bundle admission must refuse it as the reader check.
+func TestBootGeneratedReaderBindingRefusesSubstitution(t *testing.T) {
+	plan := bearerBootPlan(t)
+	bundle, err := RenderGitHub(t.Context(), plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound := "      " + BootReaderTokenEnv + ": " + yamlSingle("${{ secrets.BOOT_READER }}") + "\n"
+	workflow := string(bundle.Files[bundle.WorkflowPath])
+	if strings.Count(workflow, bound) != 2 {
+		t.Fatalf("expected one reader binding per phase job:\n%s", workflow)
+	}
+	for _, tc := range []struct{ name, replacement string }{
+		{name: "missing"},
+		{name: "substituted", replacement: "      " + BootReaderTokenEnv + ": " + yamlSingle("${{ secrets.OTHER_READER }}") + "\n"},
+		{name: "plain value", replacement: "      " + BootReaderTokenEnv + ": synthetic-reader-token\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mutated := mutateGitHubBundleFile(t, bundle, bundle.WorkflowPath, func(raw []byte) []byte {
+				return []byte(strings.Replace(string(raw), bound, tc.replacement, 1))
+			})
+			err := ValidateGitHubBundle(t.Context(), plan, mutated)
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if !strings.Contains(err.Error(), "serving reader") {
+				t.Fatalf("refusal is not the reader binding check: %v", err)
+			}
+		})
+	}
+}
+
 // assertSelectiveRefusal requires the explicit selective route check, not an
 // incidental refusal of the same code from an unrelated capability.
 func assertSelectiveRefusal(t *testing.T, err error) {
@@ -280,20 +311,22 @@ func TestHostedBootInventoriesRequireExactPinnedLocators(t *testing.T) {
 	_, artifacts := planIndex(plan)
 	root := plan.Targets["release"].Ref + "@sha256:" + strings.Repeat("b", 64)
 	sum := strings.Repeat("c", 64)
-	valid := delivery.StoredObject{Object: delivery.Object{Key: "boot-publications/" + strings.Repeat("b", 64) + "/" + sum + ".json",
-		SHA256: "sha256:" + sum, MediaType: "application/json", Size: 512}, VersionID: "v1"}
+	valid := BootInventoryLocator{Destination: "boot", Key: "boot-publications/" + strings.Repeat("b", 64) + "/" + sum + ".json",
+		SHA256: "sha256:" + sum, MediaType: "application/json", Size: 512, VersionID: "v1"}
 	for _, tc := range []struct {
 		name string
-		edit func(*delivery.StoredObject)
+		edit func(*BootInventoryLocator)
 		omit bool
 		code e.Code
 	}{
 		{name: "pinned"},
 		{name: "missing record", omit: true, code: e.CodeProvenanceMissing},
-		{name: "foreign root", edit: func(o *delivery.StoredObject) {
+		{name: "foreign root", edit: func(o *BootInventoryLocator) {
 			o.Key = strings.Replace(o.Key, strings.Repeat("b", 64), strings.Repeat("d", 64), 1)
 		}, code: e.CodeVerifyFailed},
-		{name: "unpinned", edit: func(o *delivery.StoredObject) { o.VersionID = "" }, code: e.CodeVerifyFailed},
+		{name: "unpinned", edit: func(o *BootInventoryLocator) { o.VersionID = "" }, code: e.CodeVerifyFailed},
+		{name: "relabeled destination", edit: func(o *BootInventoryLocator) { o.Destination = "mirror" }, code: e.CodeVerifyFailed},
+		{name: "oversized", edit: func(o *BootInventoryLocator) { o.Size = delivery.MaxBootInventoryBytes + 1 }, code: e.CodeVerifyFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Chdir(t.TempDir())

@@ -61,13 +61,17 @@ func githubBootLookup(edit func(map[string]string)) func(string) string {
 }
 
 func TestGitHubBootPhaseAdmitsAccessBeforeWork(t *testing.T) {
-	plan := githubBootPhasePlan(t, "anonymous")
+	plans := map[string]*factory.Plan{"anonymous": githubBootPhasePlan(t, "anonymous"), "bearer": githubBootPhasePlan(t, "bearer")}
 	for _, tc := range []struct {
-		name string
-		node string
-		edit func(map[string]string)
-		code e.Code
+		name   string
+		node   string
+		reader string
+		edit   func(map[string]string)
+		code   e.Code
 	}{
+		{name: "empty bearer reader", node: "publish-boot/boot", reader: "bearer", edit: func(v map[string]string) {
+			delete(v, factory.BootReaderTokenEnv)
+		}, code: e.CodeTrustPolicyMissing},
 		{name: "foreign workflow", node: "prepare-boot/boot", edit: func(v map[string]string) {
 			v["GITHUB_WORKFLOW_REF"] = "example/other/.github/workflows/x.yml@refs/heads/main"
 		}, code: e.CodeUntrustedSigner},
@@ -78,6 +82,10 @@ func TestGitHubBootPhaseAdmitsAccessBeforeWork(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
+			plan := plans["anonymous"]
+			if tc.reader != "" {
+				plan = plans[tc.reader]
+			}
 			err := runGitHubBootPhase(t.Context(), plan, tc.node, githubBootLookup(tc.edit), http.DefaultClient, io.Discard,
 				func(factory.BootPublicationSources) (bootPhasePublisher, error) {
 					t.Fatal("unadmitted phase constructed its publisher")
@@ -242,10 +250,51 @@ func TestBootPhasesRoundTripRecordsIntoRunLocator(t *testing.T) {
 	if !strings.Contains(string(encoded), want) {
 		t.Fatalf("Run locator shape = %s", encoded)
 	}
+	// Finalization's locator step on a completed v6 Run, persisted and inspected.
+	// The observed outputs are synthetic: no local fixture authenticates a hosted release.
+	pending, err := PrepareRun(plan.Definition, plan.Environment, plan, testRun().Attempt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := filepath.Join(inspectionDirectory(t), "lifecycle.json")
+	complete := inspectionCompleteRun(t)
+	complete.SchemaVersion = BootRunSchemaVersion
+	written, err := bindBootInventories(t.Context(), record, filepath.Join(".nvkr", "factory"), plan, pending, complete)
+	if err != nil || !reflect.DeepEqual(written.BootInventories, locators) {
+		t.Fatal("finalization did not assign the restored locators", err)
+	}
+	if err := writeRunRecord(t.Context(), record, written); err != nil {
+		t.Fatal(err)
+	}
+	if view, err := InspectRun(t.Context(), record); err != nil || view.Status != RunComplete {
+		t.Fatal("written selective Run is not inspectable as complete", err)
+	}
+	if err := os.Rename(publish.Record, publish.Record+".aside"); err != nil {
+		t.Fatal(err)
+	}
+	record = filepath.Join(inspectionDirectory(t), "lifecycle.json")
+	failed, err := bindBootInventories(t.Context(), record, filepath.Join(".nvkr", "factory"), plan, pending, inspectionCompleteRun(t))
+	requireBootPolicyCode(t, err, e.CodeProvenanceMissing)
+	if view, inspectErr := InspectRun(t.Context(), record); inspectErr != nil || view.Status != RunFailed || failed.BootInventories != nil {
+		t.Fatal("missing completion carrier did not record a failed Run without locators", inspectErr)
+	}
+	if err := os.Rename(publish.Record+".aside", publish.Record); err != nil {
+		t.Fatal(err)
+	}
 	tampered := publish
 	tampered.Preparation = append(slices.Clone(raw[:len(raw)-1]), []byte(`,"extra":1}`)...)
 	tampered.Record = filepath.Join(t.TempDir(), "unused.json")
 	requireBootPolicyCode(t, executeBootPhase(t.Context(), plan, request, final, access, tampered, fake, io.Discard), e.CodeVerifyFailed)
+	// Access is attempt 2: a later attempt or another run's aggregate never reaches publication.
+	for _, invocation := range []string{objectOriginInvocation("3"), "https://github.com/example/project/actions/runs/124/attempts/1"} {
+		fake.got = nil
+		other := publish
+		other.Invocation, other.Record = invocation, filepath.Join(t.TempDir(), "unused.json")
+		requireBootPolicyCode(t, executeBootPhase(t.Context(), plan, request, final, access, other, fake, io.Discard), e.CodeVerifyFailed)
+		if fake.got != nil {
+			t.Fatalf("aggregate invocation %s reached publication", invocation)
+		}
+	}
 }
 
 func TestObjectPublicationDispatchesSelectivePhasesFirst(t *testing.T) {
@@ -313,6 +362,9 @@ func TestBootRunMajorCarriesOnlyCompleteLocators(t *testing.T) {
 		{name: "duplicate", schema: BootRunSchemaVersion, status: RunComplete, locators: []factory.BootInventoryLocator{valid, valid}},
 		{name: "unpinned", schema: BootRunSchemaVersion, status: RunComplete, locators: []factory.BootInventoryLocator{{
 			Destination: valid.Destination, Key: valid.Key, SHA256: valid.SHA256, MediaType: valid.MediaType, Size: valid.Size}}},
+		{name: "oversized", schema: BootRunSchemaVersion, status: RunComplete, locators: []factory.BootInventoryLocator{{
+			Destination: valid.Destination, Key: valid.Key, SHA256: valid.SHA256, MediaType: valid.MediaType,
+			Size: delivery.MaxBootInventoryBytes + 1, VersionID: valid.VersionID}}},
 		{name: "weak etag only", schema: BootRunSchemaVersion, status: RunComplete, locators: []factory.BootInventoryLocator{{
 			Destination: valid.Destination, Key: valid.Key, SHA256: valid.SHA256, MediaType: valid.MediaType, Size: valid.Size, ETag: `W/"x"`}}},
 		{name: "key not content-addressed", schema: BootRunSchemaVersion, status: RunComplete, locators: []factory.BootInventoryLocator{{
