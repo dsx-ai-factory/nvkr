@@ -46,7 +46,9 @@ type Request struct {
 type ResultStatus string
 
 // Overall verdicts, in precedence order: a canceled invocation is canceled,
-// then any execution error, then any failure; otherwise every suite passed.
+// then any execution error, failed cleanup or failed release of the Run is an
+// execution error, then any failure; otherwise every suite passed and cleaned
+// up and the Run was released.
 const (
 	ResultCanceled       ResultStatus = "canceled"
 	ResultExecutionError ResultStatus = "execution-error"
@@ -233,7 +235,7 @@ func run(ctx context.Context, request Request, x invocation) (*Result, error) {
 		releaseErr = keepCode(err, "releasing the bound Run")
 	}
 	stopped := ctx.Err()
-	result.Status = overallStatus(stopped != nil, result.Suites)
+	result.Status = overallStatus(stopped != nil, releaseErr == nil, result.Suites)
 	if firstErr == nil && stopped != nil {
 		firstErr = e.Wrap(e.CodeTimeout, stopped, "validation canceled")
 	}
@@ -247,14 +249,17 @@ func run(ctx context.Context, request Request, x invocation) (*Result, error) {
 	return result, firstErr
 }
 
-func overallStatus(canceled bool, suites []ResultSuite) ResultStatus {
+func overallStatus(canceled, released bool, suites []ResultSuite) ResultStatus {
 	if canceled {
 		return ResultCanceled
+	}
+	if !released {
+		return ResultExecutionError
 	}
 	status := ResultPassed
 	for _, suite := range suites {
 		switch {
-		case suite.Results.Status == nil || *suite.Results.Status == StatusExecutionError:
+		case suite.Results.Status == nil || *suite.Results.Status == StatusExecutionError || suite.Cleanup.State == CleanupFailed:
 			return ResultExecutionError
 		case *suite.Results.Status == StatusFailed:
 			status = ResultFailed

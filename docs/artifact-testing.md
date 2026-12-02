@@ -115,8 +115,9 @@ JSON, shown here formatted and with one suite:
 tested build subject. Fields that were not observed are null; a suite that never started has a
 null `results.status` and a reason. `results.interpreter` is null because no registration
 declares a result interpreter yet, so the verdict follows ADR-24's interim process-outcome rule. The overall `status` is `canceled` when the command was
-interrupted by the time it released the Run, otherwise `execution-error` if any suite had one, `failed` if any suite failed, and
-`passed` only when every suite passed. The exit status is that of the first suite error (a failed
+interrupted by the time it released the Run, otherwise `execution-error` if any suite had one, a
+suite's cleanup failed or the Run could not be released, `failed` if any suite failed, and `passed`
+only when every suite passed and cleaned up and the Run was released. The exit status is that of the first suite error (a failed
 suite is `build-failed`, a timeout `timeout`), or `timeout` when interrupted without one, or else a failure to
 release the Run; it is 0 only when every suite passed and cleaned up and the Run was released. The record is a description, not evidence. Readers
 must ignore unknown fields, since fields may be added within `v1`. It is printed only; no record

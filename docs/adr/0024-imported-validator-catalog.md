@@ -1,8 +1,9 @@
 # ADR-24 — Imported validator catalog and artifact bindings
 
 - **Decision status:** Accepted (2026-11-14; revised 2026-12-02)
-- **Implementation maturity:** `main` implements the earlier provisional slice (indexed catalog, typed
-  `nvke-cli/v1` dispatch, `validators run --profile`). This model replaces it in stages (§9); see
+- **Implementation maturity:** `main` implements registration discovery, selection, Run binding, the
+  `container-command/v1` executor and `validators run` over registrations, alongside the earlier provisional
+  slice (indexed catalog, typed `nvke-cli/v1` dispatch, `validators run --profile`) until §9 retires it; see
   `reconciliation/README.md`.
 - **Acceptance-test maturity:** No catalog execution against an actual upstream suite and no native-platform
   catalog acceptance is claimed.
@@ -176,7 +177,9 @@ Four records carry an invocation from input to result:
 | ValidationResult | Build outcome, environment, per-suite execution state, verdict, inputs, test origin, image, reports, timing and cleanup |
 
 The ValidationResult (`nvkr.dev/validation-result/v1`) is created before any build and updated as execution
-progresses. Each suite reports passed, failed or execution error. A registration may declare a versioned result
+progresses. In the first stage it is printed once, after the last suite and the Run's release, and only for a
+bound Run: a refusal or failed build prints none, and its build field names the bound Run rather than a build
+outcome. Recording a failed build, progress updates and retention come later, as fields added within `v1`. Each suite reports passed, failed or execution error. A registration may declare a versioned result
 interpreter that decides the verdict from the suite's output; the existing CLI result checks, which reject
 missing, empty, skipped or incomplete results, are the first such interpreter, and the result records which
 interpreter decided. Until a registration declares one, the verdict is the process outcome: exit zero is passed,

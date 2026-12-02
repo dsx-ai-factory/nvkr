@@ -22,7 +22,8 @@ ordered selection, Run binding (existing or build-first) and the `container-comm
 ValidationResult; this is contract-tested, with no recorded runtime acceptance. The executor's verdict follows ADR-24's
 interim process-outcome rule until a registration declares a result interpreter. `validators run --profile` keeps the earlier provisional slice (an indexed
 catalog with frozen local-plan profile dispatch) until it is removed. `validators` (hidden, in development) is the sole
-NVKR interface for these suites. Result interpreters, retained results, migration off the index, native
+NVKR interface for these suites. Result interpreters, a record for a failed build, retained results, execution
+image admission, migration off the index, native
 AMD64/ARM64 runtime acceptance and controller/chart suites remain outstanding.
 
 [ADR-25](../0025-generic-oci-bundles-and-aicr-producers.md) additionally admits generic OCI bundles and

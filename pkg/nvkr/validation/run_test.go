@@ -320,8 +320,23 @@ func TestRunReportsReleaseFailure(t *testing.T) {
 	f.run.closeErr = e.New(e.CodeGateUnmet, "release failed")
 	result, err := run(t.Context(), f.request("nvke/nvkectl/contract"), f.invocation())
 	catalogCode(t, err, e.CodeGateUnmet)
-	if result == nil || result.Status != ResultPassed {
-		t.Fatalf("release failure replaced the record: %+v", result)
+	if result == nil || result.Status != ResultExecutionError || *result.Suites[0].Results.Status != StatusPassed {
+		t.Fatalf("release failure replaced the record or reads as passed: %+v", result)
+	}
+}
+
+// A suite that passed but whose cleanup failed never makes the invocation passed.
+func TestRunCleanupFailureIsNotPassed(t *testing.T) {
+	f := newRunFixture(t)
+	invocation := f.invocation()
+	invocation.execute = func(_ *BoundValidation, _ context.Context, id string, _ ExecuteOptions) (SuiteExecution, error) {
+		return SuiteExecution{ID: id, State: ExecutionCompleted, Status: StatusPassed, Cleanup: CleanupFailed},
+			e.New(e.CodeBuildFailed, "removing validation workspace")
+	}
+	result, err := run(t.Context(), f.request("nvke/nvkectl/contract"), invocation)
+	catalogCode(t, err, e.CodeBuildFailed)
+	if result == nil || result.Status != ResultExecutionError || *result.Suites[0].Results.Status != StatusPassed {
+		t.Fatalf("cleanup failure reads as passed: %+v", result)
 	}
 }
 
@@ -338,7 +353,7 @@ func TestRunReleaseErrorIsSecondary(t *testing.T) {
 		{"canceled-during-release", func(_ *testing.T, f *runFixture, cancel context.CancelFunc) { f.run.onClose = cancel }, ResultCanceled, e.CodeTimeout},
 		{"suite-failed", func(t *testing.T, f *runFixture, _ context.CancelFunc) {
 			f.executor.results = []error{nil, exitStatus(t, 2)}
-		}, ResultFailed, e.CodeBuildFailed},
+		}, ResultExecutionError, e.CodeBuildFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newRunFixture(t)
