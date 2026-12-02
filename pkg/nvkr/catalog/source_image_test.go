@@ -52,6 +52,8 @@ func TestAcquireSourceImageResolvesSelectedIndexInReviewedRepository(t *testing.
 	armAdd := mutate.IndexAddendum{Add: arm, Descriptor: v1.Descriptor{Platform: &v1.Platform{OS: "linux", Architecture: "arm64"}}}
 	index := pinIndexFixture(types.OCIImageIndex, amdAdd, armAdd)
 	indexDigest, _ := index.Digest()
+	amdOnly := pinIndexFixture(types.OCIImageIndex, amdAdd)
+	amdOnlyDigest, _ := amdOnly.Digest()
 	old := "sha256:" + strings.Repeat("b", 64)
 	reviewed := Component{OutputType: "oci-image", Platforms: []string{"linux/amd64", "linux/arm64"}, Tag: "v0.23.0",
 		Prebuilt: &Prebuilt{Image: "docker.io/library/alpine@" + old, ImageParentDigest: old,
@@ -90,18 +92,19 @@ func TestAcquireSourceImageResolvesSelectedIndexInReviewedRepository(t *testing.
 		reference string
 		source    pinImageSource
 		code      e.Code
+		reason    string
 	}{
-		{"other repository", reviewed, "docker.io/library/busybox@" + indexDigest.String(), pinImageSource{index: index}, e.CodeUnverifiedRef},
-		{"other registry", reviewed, "ghcr.io/library/alpine@" + indexDigest.String(), pinImageSource{index: index}, e.CodeUnverifiedRef},
-		{"tag only", reviewed, "alpine:3.24.4", pinImageSource{index: index}, e.CodeUnverifiedRef},
-		{"substituted index", reviewed, "alpine@sha256:" + strings.Repeat("a", 64), pinImageSource{index: index}, e.CodeFetchFailed},
-		{"missing platform", reviewed, "alpine@" + indexDigest.String(), pinImageSource{index: pinIndexFixture(types.OCIImageIndex, amdAdd)}, e.CodeFetchFailed},
-		{"from source", fromSource, "alpine@" + indexDigest.String(), pinImageSource{index: index}, e.CodeInvalidCatalog},
-		{"not an image", chart, "alpine@" + indexDigest.String(), pinImageSource{index: index}, e.CodeInvalidCatalog},
+		{"other repository", reviewed, "docker.io/library/busybox@" + indexDigest.String(), pinImageSource{index: index}, e.CodeUnverifiedRef, ""},
+		{"other registry", reviewed, "ghcr.io/library/alpine@" + indexDigest.String(), pinImageSource{index: index}, e.CodeUnverifiedRef, ""},
+		{"tag only", reviewed, "alpine:3.24.4", pinImageSource{index: index}, e.CodeUnverifiedRef, ""},
+		{"substituted index", reviewed, "alpine@sha256:" + strings.Repeat("a", 64), pinImageSource{index: index}, e.CodeFetchFailed, ""},
+		{"missing platform", reviewed, "alpine@" + amdOnlyDigest.String(), pinImageSource{index: amdOnly}, e.CodeFetchFailed, "no linux/arm64 native manifest"},
+		{"from source", fromSource, "alpine@" + indexDigest.String(), pinImageSource{index: index}, e.CodeInvalidCatalog, ""},
+		{"not an image", chart, "alpine@" + indexDigest.String(), pinImageSource{index: index}, e.CodeInvalidCatalog, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := acquireSourceImageWith(t.Context(), "init", tc.acquired, tc.reference, read(tc.source))
-			if catalogErrorCode(err) != tc.code || got.Prebuilt != nil {
+			if catalogErrorCode(err) != tc.code || got.Prebuilt != nil || err != nil && !strings.Contains(err.Error(), tc.reason) {
 				t.Fatalf("acquireSourceImageWith = %+v, %v; want %s", got, err, tc.code)
 			}
 		})
