@@ -5,6 +5,7 @@ package lifecycle
 
 import (
 	"context"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -260,6 +261,15 @@ func planSources(plan *factory.Plan) ([]PlanSource, error) {
 func outputSources(plan *factory.Plan) (map[string][]PlanSource, error) {
 	byDigest := make(map[string]factory.BuildPlan, len(plan.Builds))
 	for _, build := range plan.Builds {
+		if prior, ok := byDigest[build.BuildDigest]; ok {
+			same, err := samePlanSources(prior, build)
+			if err != nil {
+				return nil, err
+			}
+			if !same {
+				return nil, e.New(e.CodeVerifyFailed, "the release Plan has two builds with digest %s that resolve different sources", build.BuildDigest)
+			}
+		}
 		byDigest[build.BuildDigest] = build
 	}
 	out := make(map[string][]PlanSource, len(plan.LifecycleOutputs))
@@ -291,6 +301,21 @@ func outputSources(plan *factory.Plan) (map[string][]PlanSource, error) {
 		}
 	}
 	return out, nil
+}
+
+// samePlanSources reports whether two builds resolve the same sources. A build
+// digest covers a source's commit and tree and not its tag, so two builds can
+// share a digest and still record different tags.
+func samePlanSources(a, b factory.BuildPlan) (bool, error) {
+	sourcesA, err := sourcesOfBuilds([]factory.BuildPlan{a})
+	if err != nil {
+		return false, err
+	}
+	sourcesB, err := sourcesOfBuilds([]factory.BuildPlan{b})
+	if err != nil {
+		return false, err
+	}
+	return reflect.DeepEqual(sourcesA, sourcesB), nil
 }
 
 // sourcesOfBuilds groups the components the builds resolved from source by the

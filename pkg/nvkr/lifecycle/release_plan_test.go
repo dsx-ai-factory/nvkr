@@ -480,3 +480,43 @@ func TestOutputSourcesKeepsASiblingVariantsPinApart(t *testing.T) {
 		t.Error("an output with no build has an entry")
 	}
 }
+
+func TestOutputSourcesRefusesBuildsThatShareADigestAndResolveDifferentSources(t *testing.T) {
+	commit := strings.Repeat("a", 40)
+	digest := "sha256:" + strings.Repeat("1", 64)
+	build := func(tag string) factory.BuildPlan {
+		return factory.BuildPlan{BuildDigest: digest, ResolvedComponents: []catalog.NamedComponent{
+			namedSourceComponent("os-image", "https://example.test/nvke", tag, commit),
+		}}
+	}
+	tests := []struct {
+		name    string
+		builds  []factory.BuildPlan
+		wantErr bool
+	}{
+		{"same digest and different tags", []factory.BuildPlan{build("v0.23.0"), build("v0.99.0")}, true},
+		{"same digest and the same source", []factory.BuildPlan{build("v0.23.0"), build("v0.23.0")}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plan := &factory.Plan{
+				Builds:           tt.builds,
+				LifecycleOutputs: []factory.LifecycleOutputPlan{{Name: "first", BuildDigest: digest}},
+			}
+			got, err := outputSources(plan)
+			if !tt.wantErr {
+				if err != nil {
+					t.Fatalf("outputSources() error = %v, want none", err)
+				}
+				if len(got["first"]) != 1 {
+					t.Fatalf("outputSources() = %+v, want one source", got)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("outputSources() = %+v, want an error", got)
+			}
+			assertCode(t, err, e.CodeVerifyFailed)
+		})
+	}
+}
