@@ -48,6 +48,12 @@ const (
 var dispatchBranchPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
 
 var namePattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$`)
+
+// ValidName reports whether value follows the name rule of Definition outputs:
+// lowercase letters, digits, '.', '_' and '-', starting and ending with a
+// letter or digit. Such a name is also one file name, never "." or "..".
+func ValidName(value string) bool { return namePattern.MatchString(value) }
+
 var containerPinPattern = regexp.MustCompile(`(?:@|^)sha256:[0-9a-f]{64}$`)
 
 type Metadata struct {
