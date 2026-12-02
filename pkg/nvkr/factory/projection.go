@@ -139,7 +139,7 @@ func renderProjected(ctx context.Context, plan *Plan, engine string, plugin proj
 	if plan == nil {
 		return nil, e.New(e.CodeInvalidCatalog, "projection requires a plan")
 	}
-	if err := admitBootPublicationExecution(plan); err != nil {
+	if err := rejectBootPublicationRoute(plan, "projection"); err != nil {
 		return nil, err
 	}
 	core, err := projectionCoreForEngine(engine)
