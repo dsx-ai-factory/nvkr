@@ -95,6 +95,17 @@ func TestPrepareRefusesSelections(t *testing.T) {
 	}
 }
 
+// Any Definition output name is one file name, so it can be staged.
+func TestPrepareAdmitsDefinitionOutputNames(t *testing.T) {
+	for _, output := range []string{"nvkectl.v2", "nvke_cli", "a"} {
+		root := selectionFixture(t)
+		writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), bytes.Replace(shippedContract(t), []byte("output: nvkectl"), []byte("output: "+output), 1))
+		if _, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local"); err != nil {
+			t.Fatalf("output %q refused: %v", output, err)
+		}
+	}
+}
+
 func TestPrepareAdmitsEnvironmentAndExecutorRequirements(t *testing.T) {
 	for _, tc := range []struct {
 		name, environment, old, replacement string
@@ -106,6 +117,10 @@ func TestPrepareAdmitsEnvironmentAndExecutorRequirements(t *testing.T) {
 		{"unsupported-platform", "local", "platforms: [linux/amd64, linux/arm64]", "platforms: [linux/amd64, darwin/arm64]", e.CodeEngineCapability},
 		{"unsupported-format", "local", "format: executable", "format: oci", e.CodeEngineCapability},
 		{"unsupported-component", "local", "component: nvkectl", "component: kubectl", e.CodeEngineCapability},
+		// The executor stages each input as /inputs/<role>/<output>.
+		{"unstageable-output-name", "local", "output: nvkectl", "output: bin/nvkectl", e.CodeEngineCapability},
+		{"unstageable-output-dots", "local", "output: nvkectl", "output: ..", e.CodeEngineCapability},
+		{"unstageable-output-hidden", "local", "output: nvkectl", "output: .nvkectl", e.CodeEngineCapability},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := selectionFixture(t)

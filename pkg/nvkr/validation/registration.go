@@ -105,6 +105,10 @@ func (r *Registration) validate(id string) error {
 	if r.Acquisition != nil && !r.validCommand(r.Acquisition.Command) {
 		return usage("acquisition command requires 1..256 safe, non-empty arguments with declared input references")
 	}
+	// Acquisition runs without inputs, so no staged input path exists for it.
+	if r.Acquisition != nil && slices.ContainsFunc(r.Acquisition.Command, referencesPath) {
+		return usage("acquisition command cannot reference an input path; acquisition runs without inputs")
+	}
 	if len(r.Environment) > 256 {
 		return usage("registration environment exceeds 256 bindings")
 	}
@@ -149,6 +153,25 @@ func (r *Registration) validReferences(value string) bool {
 		}
 		if _, ok := r.Inputs[match[1]]; !ok {
 			return false
+		}
+		value = value[start+end+1:]
+	}
+}
+
+// referencesPath reports whether an already validated value contains an
+// ${inputs.<role>.path} reference.
+func referencesPath(value string) bool {
+	for {
+		start := strings.Index(value, "${")
+		if start < 0 {
+			return false
+		}
+		end := strings.IndexByte(value[start:], '}')
+		if end < 0 {
+			return false
+		}
+		if match := inputReference.FindStringSubmatch(value[start+2 : start+end]); match != nil && match[2] == "path" {
+			return true
 		}
 		value = value[start+end+1:]
 	}
