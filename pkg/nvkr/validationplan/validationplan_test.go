@@ -76,7 +76,7 @@ func (f *fakePlanner) Plan(_ context.Context, in Input) (Result, error) {
 func e2eTarget(planner, id string) Target {
 	return Target{
 		ID:     id,
-		Inputs: Inputs{Suite: "nvke/e2e", TestEnv: "env", Components: map[string]Component{"cli": {Reference: "r/nvkectl@sha256:" + strings.Repeat("a", 64) + "", Origin: OriginRelease}}},
+		Inputs: Inputs{Suite: "nvke/e2e", TestEnv: "env", Components: map[string]Component{"cli": {Reference: "registry.example.test/nvkectl@sha256:" + strings.Repeat("a", 64) + "", Origin: OriginRelease}}},
 		Source: Source{Planner: planner},
 	}
 }
@@ -84,7 +84,7 @@ func e2eTarget(planner, id string) Target {
 func validatorTarget(planner, id string) Target {
 	return Target{
 		ID:     id,
-		Inputs: Inputs{Suite: "nvke/nvkectl/cli", TestEnv: "hermetic", Components: map[string]Component{"executable": {Reference: "r/nvkectl@sha256:" + strings.Repeat("a", 64) + "", Origin: OriginRelease}}},
+		Inputs: Inputs{Suite: "nvke/nvkectl/cli", TestEnv: "hermetic", Components: map[string]Component{"executable": {Reference: "registry.example.test/nvkectl@sha256:" + strings.Repeat("a", 64) + "", Origin: OriginRelease}}},
 		Source: Source{Planner: planner},
 	}
 }

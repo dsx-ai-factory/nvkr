@@ -89,6 +89,19 @@ func ReadFile(dir, name string, limit int64) ([]byte, error) {
 		return nil, e.Wrap(e.CodeUsage, err, "opening the planners directory")
 	}
 	defer func() { _ = root.Close() }()
+	return readRootFile(root, name, limit)
+}
+
+// readRootFile reads one regular file of at most limit bytes through a root the
+// caller already holds, so a caller that lists a directory and reads its files
+// uses one handle for both and a replaced pathname cannot redirect the reads.
+func readRootFile(root *os.Root, name string, limit int64) ([]byte, error) {
+	if !filepath.IsLocal(name) {
+		return nil, e.New(e.CodeUsage, "%q is not a path inside the planners directory", name)
+	}
+	if limit < 0 || limit == math.MaxInt64 {
+		return nil, e.New(e.CodeUsage, "read limit %d is not usable", limit)
+	}
 	// A named pipe with no writer would block an ordinary open, so the open does
 	// not wait and the regular-file check runs on the descriptor.
 	f, err := root.OpenFile(name, os.O_RDONLY|openNonblock, 0)

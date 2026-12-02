@@ -60,6 +60,12 @@ func TakeSnapshot(dir string) (snap *Snapshot, err error) {
 			_ = os.RemoveAll(tmp)
 		}
 	}()
+	// A temporary directory can lie inside the directory being copied. The walk
+	// would then enter the copy it is making, so the copy is skipped.
+	skip, err := snapshotPathInside(dir, tmp)
+	if err != nil {
+		return nil, err
+	}
 
 	files, total := 0, int64(0)
 	err = fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, walkErr error) error {
@@ -68,6 +74,9 @@ func TakeSnapshot(dir string) (snap *Snapshot, err error) {
 		}
 		if name == "." {
 			return nil
+		}
+		if skip != "" && name == skip {
+			return fs.SkipDir
 		}
 		target := filepath.Join(tmp, filepath.FromSlash(name))
 		if entry.IsDir() {
@@ -80,7 +89,7 @@ func TakeSnapshot(dir string) (snap *Snapshot, err error) {
 		if files > snapshotMaxFiles {
 			return e.New(e.CodeUsage, "the planners directory holds more than %d files", snapshotMaxFiles)
 		}
-		raw, err := ReadFile(dir, filepath.FromSlash(name), snapshotFileLimit)
+		raw, err := readRootFile(root, filepath.FromSlash(name), snapshotFileLimit)
 		if err != nil {
 			return err
 		}
@@ -97,4 +106,22 @@ func TakeSnapshot(dir string) (snap *Snapshot, err error) {
 		return nil, err
 	}
 	return &Snapshot{dir: tmp}, nil
+}
+
+// snapshotPathInside returns the slash-separated path of dest relative to src when
+// dest lies inside src, and an empty string when it does not.
+func snapshotPathInside(src, dest string) (string, error) {
+	absSrc, err := filepath.EvalSymlinks(src)
+	if err != nil {
+		return "", e.Wrap(e.CodeUsage, err, "resolving the planners directory")
+	}
+	absDest, err := filepath.EvalSymlinks(dest)
+	if err != nil {
+		return "", e.Wrap(e.CodeUsage, err, "resolving the planners snapshot")
+	}
+	rel, err := filepath.Rel(absSrc, absDest)
+	if err != nil || !filepath.IsLocal(rel) {
+		return "", nil
+	}
+	return filepath.ToSlash(rel), nil
 }

@@ -57,10 +57,11 @@ func TestPlanValidateHoldsComponentsToTheirContract(t *testing.T) {
 		ok   bool
 	}{
 		{"a digest-pinned release reference", Component{Reference: pinned, Origin: OriginRelease}, true},
-		{"a local diagnostic reference", Component{Reference: "local/attempt/out@" + digest("a"), Origin: OriginRelease}, true},
 		{"a release component served at a url with its raw digest", Component{Reference: pinned, URL: "https://cdn.example.test/a", PayloadDigest: digest("b"), Origin: OriginRelease}, true},
 		{"a resolved url alone", Component{URL: "https://cdn.example.test/boot.efi", Origin: OriginResolved}, true},
 		{"a version alone", Component{Version: "v1", Origin: OriginDeclared}, true},
+		{"a reference that names no registry", Component{Reference: "local/attempt/out@" + digest("a"), Origin: OriginRelease}, false},
+		{"a reference with no repository", Component{Reference: "@" + digest("a"), Origin: OriginRelease}, false},
 		{"a tag-only release reference", Component{Reference: "registry.example.test/nvkr/tool:latest", Origin: OriginRelease}, false},
 		{"a release reference with a malformed digest", Component{Reference: "registry.example.test/nvkr/tool@sha256:aa", Origin: OriginRelease}, false},
 		{"a release component served at a url with no raw digest", Component{Reference: pinned, URL: "https://cdn.example.test/a", Origin: OriginRelease}, false},
@@ -234,5 +235,29 @@ func TestAnUntaggedContributingSourceLeavesAComponentWithNoVersion(t *testing.T)
 	}
 	if got := componentVersions([]string{"shared"}, []BuiltSource{tagged, {Repo: "c", Tag: "v1", Components: []string{"shared"}}}); got["shared"] != "v1" {
 		t.Fatalf("versions = %v, want the tag every contributing source carries", got)
+	}
+}
+
+func TestPlanAndBuildRefuseAReleaseReferenceThatIsNotDigestPinned(t *testing.T) {
+	for name, ref := range map[string]string{
+		"a tag":                       "registry.example.test/nvkr/releases:latest",
+		"a repository only":           "registry.example.test/nvkr/releases",
+		"a digest with no repository": "@" + digest("a"),
+		"a malformed digest":          "registry.example.test/nvkr/releases@sha256:aa",
+	} {
+		t.Run(name, func(t *testing.T) {
+			plan := planOf(runnable("p", "e2e/a"))
+			plan.Release.Reference = ref
+			if err := plan.Validate(); err == nil || codeOf(t, err) != e.CodeUnverifiedRef {
+				t.Fatalf("Validate err = %v, want an unverified-reference error", err)
+			}
+			if _, err := plan.Encode(); err == nil {
+				t.Fatal("a plan that names a mutable release was encoded")
+			}
+			dir := writePlanners(t, oneE2E)
+			if _, err := Build(context.Background(), Request{Release: Release{Reference: ref}, PlannersDir: dir}, map[string]Planner{"fake": &fakePlanner{}}); err == nil || codeOf(t, err) != e.CodeUnverifiedRef {
+				t.Fatalf("Build err = %v, want an unverified-reference error", err)
+			}
+		})
 	}
 }

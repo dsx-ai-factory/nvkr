@@ -98,10 +98,10 @@ func TestOutputSourcesKeepsASiblingVariantsPinApart(t *testing.T) {
 			// An image index has no build of its own, so its builds are its
 			// children's, one for each platform.
 			{BuildDigest: "sha256:" + strings.Repeat("5", 64), ResolvedComponents: []catalog.NamedComponent{
-				namedSourceComponent("indexed", "https://example.test/nvke", "v0.23.0", commitA),
+				namedSourceComponent("indexed-amd64", "https://example.test/nvke", "v0.23.0", commitA),
 			}},
 			{BuildDigest: "sha256:" + strings.Repeat("6", 64), ResolvedComponents: []catalog.NamedComponent{
-				namedSourceComponent("indexed", "https://example.test/nvke", "v0.23.0", commitA),
+				namedSourceComponent("indexed-arm64", "https://example.test/nvke", "v0.23.0", commitA),
 			}},
 		},
 		LifecycleOutputs: []factory.LifecycleOutputPlan{
@@ -147,7 +147,9 @@ func TestOutputSourcesKeepsASiblingVariantsPinApart(t *testing.T) {
 	if p := pins("variant"); len(p) != 1 || p[0] != "v0.99.0" {
 		t.Errorf("variant os-image pins = %v, want v0.99.0 only", p)
 	}
-	if s := got["indexed"]; len(s) != 1 || s[0].Tag != "v0.23.0" || !slices.Contains(s[0].Components, "indexed") {
+	// Each platform build names its own component at the shared pin, so dropping
+	// either build loses a marker, and the two merge into one source group.
+	if s := got["indexed"]; len(s) != 1 || s[0].Tag != "v0.23.0" || !slices.Contains(s[0].Components, "indexed-amd64") || !slices.Contains(s[0].Components, "indexed-arm64") {
 		t.Errorf("an image index's sources = %+v, want the one its platform builds resolved", s)
 	}
 	if _, ok := got["no-source"]; ok {

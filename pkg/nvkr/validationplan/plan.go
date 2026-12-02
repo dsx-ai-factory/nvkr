@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -213,8 +214,8 @@ func (c Component) validate() error {
 		// A release component names its output by digest, because a tag does not
 		// pin it, and a file served at a URL is checked against the raw digest.
 		if c.Reference != "" {
-			if _, digest, ok := strings.Cut(c.Reference, "@"); !ok || !canonical.IsDigest(digest) {
-				return fmt.Errorf("reference %q is not pinned by a sha256 digest", c.Reference)
+			if err := delivery.ValidatePublicationReference(c.Reference); err != nil {
+				return fmt.Errorf("reference %q is not a canonical repository@sha256:digest reference", c.Reference)
 			}
 		}
 		if c.URL != "" && c.PayloadDigest == "" {
@@ -248,6 +249,9 @@ func (p Plan) Validate() error {
 	}
 	if strings.TrimSpace(p.Release.Reference) == "" {
 		return e.New(e.CodeUsage, "a validation plan names its release")
+	}
+	if err := delivery.ValidatePublicationReference(p.Release.Reference); err != nil {
+		return err
 	}
 	seen := make(map[string]bool, len(p.Targets))
 	for _, t := range p.Targets {

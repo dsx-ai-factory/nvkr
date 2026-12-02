@@ -137,3 +137,61 @@ func TestGenerateReadsPlannerFilesFromTheSnapshotTakenBeforeTheRelease(t *testin
 		t.Fatalf("the snapshot was left behind: %v", left)
 	}
 }
+
+func TestTakeSnapshotWhenTheTemporaryDirectoryIsInsideThePlannersDirectory(t *testing.T) {
+	dir := writePlanners(t, oneE2E)
+	inside := filepath.Join(dir, ".tmp")
+	if err := os.Mkdir(inside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", inside)
+	snap, err := TakeSnapshot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = snap.Close() }()
+	if got, err := os.ReadFile(filepath.Join(snap.Dir(), ConfigFile)); err != nil || string(got) != oneE2E {
+		t.Fatalf("config = %q, %v, want the planners configuration", got, err)
+	}
+	// The copy holds the directory as it was, without a copy of itself.
+	entries, err := os.ReadDir(filepath.Join(snap.Dir(), ".tmp"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("the snapshot holds a nested copy of itself: %v", entries)
+	}
+}
+
+func TestReadRootFileReadsThroughTheRootItWasGiven(t *testing.T) {
+	parent := t.TempDir()
+	original := filepath.Join(parent, "planners")
+	if err := os.Mkdir(original, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(original, "a.yaml"), []byte("original"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	// The pathname is replaced by another directory while the root is held.
+	if err := os.Rename(original, filepath.Join(parent, "moved")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(original, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(original, "a.yaml"), []byte("replacement"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readRootFile(root, "a.yaml", 1<<10)
+	if err != nil || string(got) != "original" {
+		t.Fatalf("read %q, %v, want the file the root was opened on", got, err)
+	}
+	if _, err := readRootFile(root, "../escape", 1<<10); err == nil || codeOf(t, err) != e.CodeUsage {
+		t.Fatalf("err = %v, want a path outside the root refused", err)
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -82,6 +83,9 @@ func Build(ctx context.Context, req Request, planners map[string]Planner) (*Plan
 	}
 	if strings.TrimSpace(req.Release.Reference) == "" {
 		return nil, e.New(e.CodeUsage, "validation planning requires a release reference")
+	}
+	if err := delivery.ValidatePublicationReference(req.Release.Reference); err != nil {
+		return nil, err
 	}
 	cfg := req.Admitted
 	if cfg == nil {
