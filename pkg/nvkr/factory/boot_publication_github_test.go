@@ -361,6 +361,51 @@ func TestHostedBootInventoriesRequireExactPinnedLocators(t *testing.T) {
 	}
 }
 
+func TestHostedBootInventoriesBindEachDestination(t *testing.T) {
+	plan, _ := bootPlanFixtureWith(t, func(environment *definition.Environment) {
+		mirror := environment.Publication.ObjectStores[0]
+		s3 := *mirror.S3
+		s3.Bucket = "synthetic-mirror"
+		mirror.Name, mirror.S3 = "mirror", &s3
+		environment.Publication.ObjectStores = append(environment.Publication.ObjectStores, mirror)
+	})
+	_, artifacts := planIndex(plan)
+	root := plan.Targets["release"].Ref + "@sha256:" + strings.Repeat("b", 64)
+	locator := func(destination, sum string) BootInventoryLocator {
+		return BootInventoryLocator{Destination: destination, Key: "boot-publications/" + strings.Repeat("b", 64) + "/" + sum + ".json",
+			SHA256: "sha256:" + sum, MediaType: "application/json", Size: 512, VersionID: "v-" + destination}
+	}
+	boot, mirror := locator("boot", strings.Repeat("c", 64)), locator("mirror", strings.Repeat("d", 64))
+	for _, tc := range []struct {
+		name             string
+		atBoot, atMirror BootInventoryLocator
+		ok               bool
+	}{
+		{name: "own records", atBoot: boot, atMirror: mirror, ok: true},
+		{name: "swapped records", atBoot: mirror, atMirror: boot},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			writeBootCarrier(t, artifacts["publication/release"].Path, []byte(root+"\n"))
+			for path, record := range map[string]BootInventoryLocator{"object-publication/boot": tc.atBoot, "object-publication/mirror": tc.atMirror} {
+				raw, err := canonical.Marshal(record)
+				if err != nil {
+					t.Fatal(err)
+				}
+				writeBootCarrier(t, artifacts[path].Path, raw)
+			}
+			got, err := HostedBootInventories(t.Context(), filepath.Join(".nvkr", "factory"), plan)
+			if !tc.ok {
+				assertFactoryErrorCode(t, err, e.CodeVerifyFailed)
+				return
+			}
+			if err != nil || !slices.Equal(got, []BootInventoryLocator{boot, mirror}) {
+				t.Fatalf("locators = %+v, %v; want each destination's own record in Plan order", got, err)
+			}
+		})
+	}
+}
+
 func TestBootFinalizationRequiresEveryPhaseJob(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("hosted carrier restoration is Linux-only")
