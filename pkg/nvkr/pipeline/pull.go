@@ -244,6 +244,10 @@ func downloadReleaseExecutableWithClient(ctx context.Context, node ir.Node, root
 // destination symlink itself instead of following it to a host target. Every error
 // unlinks only the private temporary file and leaves any prior destination untouched.
 func downloadVerify(ctx context.Context, url, root, relative, want string) (string, int64, error) {
+	return downloadVerifyWithRetryDelays(ctx, url, root, relative, want, [3]time.Duration{5 * time.Second, 20 * time.Second, 60 * time.Second})
+}
+
+func downloadVerifyWithRetryDelays(ctx context.Context, url, root, relative, want string, delays [3]time.Duration) (string, int64, error) {
 	if ctx == nil {
 		return "", 0, e.New(e.CodeUsage, "downloading a pinned artifact requires a non-nil context")
 	}
@@ -258,15 +262,29 @@ func downloadVerify(ctx context.Context, url, root, relative, want string) (stri
 	if err != nil {
 		return "", 0, e.Wrap(e.CodeFetchFailed, err, "constructing GET %s", url)
 	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", 0, mapCancellation(ctx, e.Wrap(e.CodeFetchFailed, err, "GET %s", url), "downloading "+url)
+	for attempt := 0; ; attempt++ {
+		resp, err := client.Do(req)
+		if err != nil {
+			return "", 0, mapCancellation(ctx, e.Wrap(e.CodeFetchFailed, err, "GET %s", url), "downloading "+url)
+		}
+		if resp.StatusCode == http.StatusOK {
+			defer resp.Body.Close()
+			return writeVerifiedDownload(ctx, resp.Body, url, root, relative, want, 0)
+		}
+		// Retry only transient HTTP responses, closing each body before waiting.
+		_ = resp.Body.Close()
+		retryable := resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode >= 500 && resp.StatusCode < 700)
+		if !retryable || attempt == len(delays) {
+			return "", 0, e.New(e.CodeFetchFailed, "GET %s: HTTP %s", url, resp.Status)
+		}
+		timer := time.NewTimer(delays[attempt])
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return "", 0, e.Wrap(e.CodeTimeout, ctx.Err(), "downloading %s canceled", url)
+		case <-timer.C:
+		}
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", 0, e.New(e.CodeFetchFailed, "GET %s: HTTP %s", url, resp.Status)
-	}
-	return writeVerifiedDownload(ctx, resp.Body, url, root, relative, want, 0)
 }
 
 // writeVerifiedDownload is shared by HTTPS files and OCI archive blobs. It never
