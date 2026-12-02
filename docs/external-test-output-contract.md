@@ -220,7 +220,7 @@ component. A target has one origin, so tests from another repository are another
 has none.
 
 Each planner also makes a plan in its own format. `--planner-out <dir>` writes it to
-`<dir>/<planner>.json` in canonical encoding, and each target's `source.planDigest` names its typed digest
+`<dir>/<planner>.json` in canonical encoding, and each target's `source.plannerPlanDigest` names its typed digest
 (`nvkr.planner-plan/v1`), which is recomputed by decoding the file and canonicalizing the value and is not a hash
 of the file's bytes. The validation plan does not carry these plans, and an executor takes everything it needs
 from its target. When `--planner-out` is supplied, the planner plans are written before the plan, so a written plan

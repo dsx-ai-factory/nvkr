@@ -167,9 +167,9 @@ type Component struct {
 
 // Source is the planner's provenance for one target.
 type Source struct {
-	Planner     string `json:"planner"`
-	PlanDigest  string `json:"planDigest,omitempty"`
-	Combination string `json:"combination,omitempty"`
+	Planner           string `json:"planner"`
+	PlannerPlanDigest string `json:"plannerPlanDigest,omitempty"`
+	Combination       string `json:"combination,omitempty"`
 }
 
 // PlannerPlan is a plan a planner made, kept so the tools that read that
@@ -270,8 +270,8 @@ func (p Plan) Validate() error {
 		if err := checkInputs(t); err != nil {
 			return err
 		}
-		if t.Source.PlanDigest != "" && !canonical.IsDigest(t.Source.PlanDigest) {
-			return e.New(e.CodeUsage, "validation target %q has planDigest %q, which is not a digest", t.ID, t.Source.PlanDigest)
+		if t.Source.PlannerPlanDigest != "" && !canonical.IsDigest(t.Source.PlannerPlanDigest) {
+			return e.New(e.CodeUsage, "validation target %q has plannerPlanDigest %q, which is not a digest", t.ID, t.Source.PlannerPlanDigest)
 		}
 		if t.Inputs.TestOrigin != nil {
 			if err := t.Inputs.TestOrigin.validate(); err != nil {
@@ -311,8 +311,8 @@ func (p Plan) Validate() error {
 	// plans, so its links cannot be checked here.
 	if len(kept) > 0 {
 		for _, t := range p.Targets {
-			if t.Source.PlanDigest != "" && kept[t.Source.Planner] != t.Source.PlanDigest {
-				return e.New(e.CodeVerifyFailed, "validation target %q names planner %q plan %s, which that planner did not make", t.ID, t.Source.Planner, t.Source.PlanDigest)
+			if t.Source.PlannerPlanDigest != "" && kept[t.Source.Planner] != t.Source.PlannerPlanDigest {
+				return e.New(e.CodeVerifyFailed, "validation target %q names planner %q plan %s, which that planner did not make", t.ID, t.Source.Planner, t.Source.PlannerPlanDigest)
 			}
 		}
 	}

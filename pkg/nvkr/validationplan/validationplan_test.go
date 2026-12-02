@@ -308,7 +308,7 @@ func TestPlanValidate(t *testing.T) {
 		{"a target whose executor lacks its components", func(p *Plan) { p.Targets[0].Inputs.Components = nil }, e.CodeUsage},
 		{"a planner plan whose digest does not match its bytes", func(p *Plan) { p.PlannerPlans[0].Plan = []byte(`{"k":"other"}`) }, e.CodeVerifyFailed},
 		{"a target that names a plan its planner did not make", func(p *Plan) {
-			p.Targets[0].Source.PlanDigest = "sha256:" + strings.Repeat("0", 64)
+			p.Targets[0].Source.PlannerPlanDigest = "sha256:" + strings.Repeat("0", 64)
 		}, e.CodeVerifyFailed},
 		{"a component reference that is a URL", func(p *Plan) {
 			p.Targets[0].Inputs.Components = map[string]Component{"c": {Reference: "http://x.example.test/a", Origin: OriginRelease}}
@@ -373,7 +373,7 @@ func TestPlannerPlansAreNotPartOfThePlanEncoding(t *testing.T) {
 	plan := Plan{
 		SchemaVersion: SchemaVersion, QualificationAuthority: AuthorityNone,
 		Release:      ReleaseRef{Reference: reference},
-		Targets:      []Target{func() Target { t := runnable("p", "e2e/a"); t.Source.PlanDigest = pp.Digest; return t }()},
+		Targets:      []Target{func() Target { t := runnable("p", "e2e/a"); t.Source.PlannerPlanDigest = pp.Digest; return t }()},
 		PlannerPlans: []PlannerPlan{pp},
 	}
 	raw, err := plan.Encode()

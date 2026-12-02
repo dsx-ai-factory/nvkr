@@ -87,9 +87,9 @@ func TestPlanValidateHoldsTargetsAndSidecarsToTheirContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Run("a planDigest that is not a digest needs no sidecar to be refused", func(t *testing.T) {
+	t.Run("a plannerPlanDigest that is not a digest needs no sidecar to be refused", func(t *testing.T) {
 		target := runnable("p", "e2e/a")
-		target.Source.PlanDigest = "not-a-digest"
+		target.Source.PlannerPlanDigest = "not-a-digest"
 		if err := planOf(target).Validate(); err == nil || codeOf(t, err) != e.CodeUsage {
 			t.Fatalf("err = %v, want a usage error", err)
 		}
@@ -129,7 +129,7 @@ func TestPlanValidateHoldsTargetsAndSidecarsToTheirContract(t *testing.T) {
 
 func TestBuildRefusesATargetLinkedToAPlanNoPlannerReturned(t *testing.T) {
 	linked := e2eTarget("fake", "e2e/a")
-	linked.Source.PlanDigest = digest("0")
+	linked.Source.PlannerPlanDigest = digest("0")
 	for name, plans := range map[string][]PlannerPlan{
 		"no sidecar at all":    nil,
 		"an unrelated sidecar": {mustPlannerPlan(t, "fake", map[string]string{"k": "v"})},

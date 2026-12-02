@@ -147,8 +147,8 @@ func Build(ctx context.Context, req Request, planners map[string]Planner) (*Plan
 		made[[2]string{pp.Planner, pp.Digest}] = true
 	}
 	for _, t := range plan.Targets {
-		if t.Source.PlanDigest != "" && !made[[2]string{t.Source.Planner, t.Source.PlanDigest}] {
-			return nil, e.New(e.CodeVerifyFailed, "validation target %q names planner %q plan %s, which that planner did not return", t.ID, t.Source.Planner, t.Source.PlanDigest)
+		if t.Source.PlannerPlanDigest != "" && !made[[2]string{t.Source.Planner, t.Source.PlannerPlanDigest}] {
+			return nil, e.New(e.CodeVerifyFailed, "validation target %q names planner %q plan %s, which that planner did not return", t.ID, t.Source.Planner, t.Source.PlannerPlanDigest)
 		}
 	}
 	if err := plan.Validate(); err != nil {
