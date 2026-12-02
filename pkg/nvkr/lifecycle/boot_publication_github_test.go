@@ -313,6 +313,8 @@ func TestBootRunMajorCarriesOnlyCompleteLocators(t *testing.T) {
 		{name: "duplicate", schema: BootRunSchemaVersion, status: RunComplete, locators: []factory.BootInventoryLocator{valid, valid}},
 		{name: "unpinned", schema: BootRunSchemaVersion, status: RunComplete, locators: []factory.BootInventoryLocator{{
 			Destination: valid.Destination, Key: valid.Key, SHA256: valid.SHA256, MediaType: valid.MediaType, Size: valid.Size}}},
+		{name: "weak etag only", schema: BootRunSchemaVersion, status: RunComplete, locators: []factory.BootInventoryLocator{{
+			Destination: valid.Destination, Key: valid.Key, SHA256: valid.SHA256, MediaType: valid.MediaType, Size: valid.Size, ETag: `W/"x"`}}},
 		{name: "key not content-addressed", schema: BootRunSchemaVersion, status: RunComplete, locators: []factory.BootInventoryLocator{{
 			Destination: valid.Destination, Key: strings.Replace(valid.Key, sum, strings.Repeat("d", 64), 1), SHA256: valid.SHA256,
 			MediaType: valid.MediaType, Size: valid.Size, VersionID: valid.VersionID}}},

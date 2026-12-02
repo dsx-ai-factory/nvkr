@@ -210,6 +210,10 @@ func TestBootBearerReaderIsDedicatedSecret(t *testing.T) {
 			x.ToolchainAccess = &ToolchainAccess{PrivateRoots: []string{"ghcr.io/example/tools"},
 				Reader: &ToolchainReader{CredentialRef: "github:TOOL_READER", UsernameRef: "github:TOOL_ACCOUNT"}}
 		}, code: e.CodeTrustPolicyMissing},
+		{name: "toolchain account variable name", ref: "github:TOOL_ACCOUNT", edit: func(x *Environment) {
+			x.ToolchainAccess = &ToolchainAccess{PrivateRoots: []string{"ghcr.io/example/tools"},
+				Reader: &ToolchainReader{CredentialRef: "github:TOOL_READER", UsernameRef: "github:TOOL_ACCOUNT"}}
+		}},
 		{name: "source reader", ref: "github:SOURCE_TOKEN", edit: func(x *Environment) {
 			x.SourceAccess = map[string]SourceAccess{"https://github.com/example/source.git": {CredentialRef: "github:SOURCE_TOKEN"}}
 		}, code: e.CodeTrustPolicyMissing},
