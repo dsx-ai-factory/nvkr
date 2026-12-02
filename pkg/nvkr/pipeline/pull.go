@@ -8,8 +8,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path"
@@ -269,7 +271,20 @@ func downloadVerifyWithRetry(ctx context.Context, url, root, relative, want stri
 	for attempt := 0; ; attempt++ {
 		resp, err := client.Do(req)
 		if err != nil {
-			return "", 0, mapCancellation(ctx, e.Wrap(e.CodeFetchFailed, err, "GET %s", url), "downloading "+url)
+			code := e.CodeFetchFailed
+			var network *net.OpError
+			switch {
+			case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+				code = e.CodeTimeout
+			case errors.As(err, &network) && network.Op == "dial":
+				code = e.CodeUnavailable
+				if network.Timeout() {
+					code = e.CodeTimeout
+				}
+			case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+				code = e.CodeUnavailable
+			}
+			return "", 0, mapCancellation(ctx, e.Wrap(code, err, "GET %s", url), "downloading "+url)
 		}
 		if resp.StatusCode == http.StatusOK {
 			defer resp.Body.Close()
@@ -277,6 +292,9 @@ func downloadVerifyWithRetry(ctx context.Context, url, root, relative, want stri
 		}
 		// Retry only transient HTTP responses, closing each body before waiting.
 		_ = resp.Body.Close()
+		if err := ctx.Err(); err != nil {
+			return "", 0, e.Wrap(e.CodeTimeout, err, "downloading %s canceled", url)
+		}
 		retryable := resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode >= 500 && resp.StatusCode < 700)
 		if !retryable {
 			return "", 0, e.New(e.CodeFetchFailed, "GET %s: HTTP %s", url, resp.Status)
