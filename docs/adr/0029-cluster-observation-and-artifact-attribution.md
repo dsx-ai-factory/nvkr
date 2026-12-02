@@ -55,7 +55,8 @@ separate ADR-13 prerequisites for stronger comparisons; missing baselines do not
   PodSpec reference, exact replicas, running/Ready state, IDs and restart checks in addition to identity checks.
   A matched runtime identity alone cannot satisfy that gate. Do not invoke `New`, `Produce` or a suite to collect facts.
 - **AICR Go APIs:** use `pkg/inventory.Read` / `ReadReleases` for admitted installed-release reads,
-  `pkg/client/v1.Client.LoadSnapshot` for a captured local file, and `Client.CollectSnapshot` only for
+  AICR's `pkg/measurement` and `pkg/header` snapshot types for a captured local file (the light packages that
+  `Client.LoadSnapshot` itself uses, without its client dependency closure), and `Client.CollectSnapshot` only for
   separately admitted agent collection. Do not introduce an AICR CLI subprocess or duplicate collectors.
 - **Deployment owners:** may supply pinned deployment declarations and installation/boot records as
   comparison inputs. These describe intended installation, not current state. They do not enter catalog
@@ -128,7 +129,7 @@ and exercised, the route fails with `engine-capability` before work. Current `Co
 logs directly to process stderr; enabling it requires request-scoped upstream log control or reviewed containment,
 not process-global stderr redirection. Do not delete preexisting shared RBAC.
 
-Admit `LoadSnapshot` only for a bounded, once-captured local file, not a URL or ConfigMap. Mark imported facts
+Admit captured-snapshot loading only for a bounded, once-captured local file, not a URL or ConfigMap. Mark imported facts
 as reporter-asserted. Keep observations private. Parse bounded raw bytes transiently and retain only a reviewed
 field-allowlisted projection, its projection description and, where permitted, original byte digest/length.
 Do not retain raw snapshots, Secret payloads, credentials, kubeconfigs, token-bearing values or provider logs.

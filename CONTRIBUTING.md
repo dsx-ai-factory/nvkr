@@ -83,7 +83,9 @@ current implementation boundary:
   fails with a capability error instead of producing a partial pipeline.
 - **Apache-clean.** No copyleft/BUSL dependency **linked** into the binary (subprocess invocation of
   GPL tools like `go`/`gcc` is fine). Keep linked deps permissive and minimal — reuse patterns from
-  other projects (e.g. AICR) by reading/copying, not importing.
+  other projects by reading/copying, not importing. The one admitted exception is AICR's light snapshot
+  packages (`aicr.run/pkg/measurement`, `pkg/header`, `pkg/errors`) used by `pkg/nvkr/observation`. Its
+  client and collector packages stay out because of their dependency closure.
 
 ## Contributing a catalog / component
 

@@ -32,6 +32,20 @@
       "postUpdateOptions": ["gomodTidy"]
     },
     {
+      "description": "Update AICR alone so its large transitive closure is reviewed on its own, and only to tagged releases.",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["aicr.run"],
+      "groupName": "AICR",
+      "postUpdateOptions": ["gomodTidy"]
+    },
+    {
+      "description": "Do not follow AICR main commits; move only to tagged releases.",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["aicr.run"],
+      "matchUpdateTypes": ["digest"],
+      "enabled": false
+    },
+    {
       "description": "Keep related action invocations such as CodeQL init and analyze together.",
       "matchManagers": ["github-actions"],
       "groupName": "GitHub Actions"
