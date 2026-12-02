@@ -512,6 +512,9 @@ jobs:
           GIT_TERMINAL_PROMPT: '0'
         run: |
           set -euo pipefail
+          source_rows="$(jq -er '.[] | [.commit,.treeHash] | @tsv' \
+            <<<"$NVKE_SOURCES")"
+          test -n "$source_rows"
           git init .trusted/nvke
           selected_ref="$NVKE_REF"
           # The checked closure contains the release and the temporary IMDS pin.
@@ -526,7 +529,7 @@ jobs:
             test "$(git -C .trusted/nvke rev-parse HEAD)" = "$NVKE_REF"
             test "$(git -C .trusted/nvke rev-parse 'HEAD^{tree}')" = "$tree"
             git -C .trusted/nvke update-ref "refs/heads/nvkr-$NVKE_REF" "$NVKE_REF"
-          done < <(jq -er '.[] | [.commit,.treeHash] | @tsv' <<<"$NVKE_SOURCES")
+          done <<<"$source_rows"
           git -C .trusted/nvke checkout --detach "$selected_ref"
 
       - name: Authenticate and package credential-free source
@@ -537,6 +540,9 @@ jobs:
           NVKE_SOURCES: ${{ needs.select.outputs.nvke_sources }}
         run: |
           set -euo pipefail
+          source_rows="$(jq -er '.[] | [.commit,.treeHash] | @tsv' \
+            <<<"$NVKE_SOURCES")"
+          test -n "$source_rows"
           test "$(git -C .trusted/nvke rev-parse HEAD)" = "${NVKE_COMMIT}"
           test "$(git -C .trusted/nvke rev-parse 'HEAD^{tree}')" = "${NVKE_TREE}"
           mkdir -p .handoff
@@ -545,10 +551,12 @@ jobs:
           git -C .handoff/nvke remote remove origin
           test "$(git -C .handoff/nvke rev-parse HEAD)" = "${NVKE_COMMIT}"
           test "$(git -C .handoff/nvke rev-parse 'HEAD^{tree}')" = "${NVKE_TREE}"
+          # Remove the multi-pin exception once an NVKE rc includes
+          # https://github.com/dsx-ai-factory/nvke/pull/2419.
           while IFS=$'\t' read -r commit tree; do
             test "$(git -C .handoff/nvke rev-parse "$commit^{tree}")" = "$tree"
             git -C .handoff/nvke update-ref "refs/heads/nvkr-$commit" "$commit"
-          done < <(jq -er '.[] | [.commit,.treeHash] | @tsv' <<<"$NVKE_SOURCES")
+          done <<<"$source_rows"
           config_keys="$(git -C .handoff/nvke config --local --name-only --list)"
           while IFS= read -r key; do
             case "${key}" in
@@ -620,6 +628,9 @@ jobs:
           SOURCE_ARCHIVE_DIGEST: ${{ needs.fetch-nvke-source.outputs.archive_digest }}
         run: |
           set -euo pipefail
+          source_rows="$(jq -er '.[] | [.commit,.treeHash] | @tsv' \
+            <<<"$NVKE_SOURCES")"
+          test -n "$source_rows"
           [[ "${SOURCE_ARCHIVE_DIGEST}" =~ ^[0-9a-f]{64}$ ]]
           printf '%s  %s\n' "${SOURCE_ARCHIVE_DIGEST}" .trusted-transfer/nvke-source.tar \
             | sha256sum -c -
@@ -627,9 +638,11 @@ jobs:
           tar -xf .trusted-transfer/nvke-source.tar -C .trusted
           test "$(git -C .trusted/nvke rev-parse HEAD)" = "${NVKE_COMMIT}"
           test "$(git -C .trusted/nvke rev-parse 'HEAD^{tree}')" = "${NVKE_TREE}"
+          # Remove the multi-pin exception once an NVKE rc includes
+          # https://github.com/dsx-ai-factory/nvke/pull/2419.
           while IFS=$'\t' read -r commit tree; do
             test "$(git -C .trusted/nvke rev-parse "$commit^{tree}")" = "$tree"
-          done < <(jq -er '.[] | [.commit,.treeHash] | @tsv' <<<"$NVKE_SOURCES")
+          done <<<"$source_rows"
 
       - name: Check out the selected NVKR candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

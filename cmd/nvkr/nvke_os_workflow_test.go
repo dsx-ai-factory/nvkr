@@ -21,6 +21,8 @@ func TestOSWorkflowUpstreamPushGuard(t *testing.T) {
 	}
 }
 
+// Remove this two-pin exception test once an NVKE rc includes
+// https://github.com/dsx-ai-factory/nvke/pull/2419.
 func TestOSWorkflowNVKESourceHandoffPreservesBothPins(t *testing.T) {
 	for _, tool := range []string{"git", "jq", "timeout", "sha256sum"} {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -111,6 +113,55 @@ func TestOSWorkflowNVKESourceHandoffPreservesBothPins(t *testing.T) {
 						t.Fatalf("consumer received another tree: %s", output)
 					}
 				}
+			}
+		})
+	}
+}
+
+// Remove this multi-pin handoff test with the exception once an NVKE rc includes
+// https://github.com/dsx-ai-factory/nvke/pull/2419.
+func TestOSWorkflowNVKESourceHandoffRejectsInvalidLists(t *testing.T) {
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Skip("source handoff requires jq")
+	}
+	jobs := osValidationWorkflow(t)
+	for _, boundary := range []struct{ job, step string }{
+		{"fetch-nvke-source", "Check out exact pinned NVKE source"},
+		{"fetch-nvke-source", "Authenticate and package credential-free source"},
+		{"validate-full", "Authenticate and unpack pinned NVKE source"},
+	} {
+		t.Run(boundary.step, func(t *testing.T) {
+			var script string
+			for _, step := range jobs[boundary.job].Steps {
+				if step.Name == boundary.step {
+					script = step.Run
+				}
+			}
+			if script == "" {
+				t.Fatal("missing source handoff step")
+			}
+			for _, row := range []struct {
+				name, sources string
+			}{
+				{"malformed JSON", "["},
+				{"empty array", "[]"},
+				{"empty input", ""},
+				{"failed iteration", "null"},
+			} {
+				t.Run(row.name, func(t *testing.T) {
+					root := t.TempDir()
+					cmd := exec.CommandContext(t.Context(), "bash", "-ec", script)
+					cmd.Dir = root
+					cmd.Env = append(os.Environ(), "NVKE_SOURCES="+row.sources)
+					output, err := cmd.CombinedOutput()
+					if exit, ok := err.(*exec.ExitError); !ok || (exit.ExitCode() != 4 && exit.ExitCode() != 5) {
+						t.Fatalf("source-list failure must stop the step with jq status: %v: %s", err, output)
+					}
+					entries, err := os.ReadDir(root)
+					if err != nil || len(entries) != 0 {
+						t.Fatalf("invalid list performed handoff work: %v, %v", entries, err)
+					}
+				})
 			}
 		})
 	}

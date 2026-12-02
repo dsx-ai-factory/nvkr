@@ -35,6 +35,8 @@ func cmdCatalog() *cli.Command {
 				ArgsUsage: "<source>",
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "catalog", Aliases: []string{"data", "dir"}, Required: true, Usage: "path to the catalog directory"},
+					// Remove this exception-only flag once an NVKE rc includes
+					// https://github.com/dsx-ai-factory/nvke/pull/2419.
 					&cli.BoolFlag{Name: "components", Usage: "include base registry component names bound to this source"},
 				},
 				Action: func(c *cli.Context) error {

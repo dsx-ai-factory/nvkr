@@ -29,6 +29,8 @@ func (c *Catalog) SourcePin(name string) (Pin, error) {
 // SourceComponents describes which base registry components declare this source.
 // It does not infer bindings from equal revisions, or authorize an overlay's
 // replacement bytes. Consumers must check those bytes against the selected pin.
+// Remove this exception-only query once an NVKE rc includes
+// https://github.com/dsx-ai-factory/nvke/pull/2419.
 func (c *Catalog) SourceComponents(name string) ([]string, error) {
 	if _, err := c.SourcePin(name); err != nil {
 		return nil, err
