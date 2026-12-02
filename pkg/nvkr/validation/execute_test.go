@@ -296,10 +296,10 @@ func TestExecuteOutcomes(t *testing.T) {
 		}, StatusFailed, TerminationExited, 2, e.CodeBuildFailed, 2},
 		{"runtime-refused-launch", func(t *testing.T, f *fakeExecutor, _ *fakeRun, _ context.CancelFunc) {
 			f.results = []error{nil, exitStatus(t, 125)}
-		}, StatusExecutionError, TerminationLaunchError, -1, e.CodeBuildFailed, 2},
+		}, StatusExecutionError, TerminationLaunchError, 125, e.CodeBuildFailed, 2},
 		{"command-not-found", func(t *testing.T, f *fakeExecutor, _ *fakeRun, _ context.CancelFunc) {
 			f.results = []error{nil, exitStatus(t, 127)}
-		}, StatusExecutionError, TerminationLaunchError, -1, e.CodeBuildFailed, 2},
+		}, StatusExecutionError, TerminationLaunchError, 127, e.CodeBuildFailed, 2},
 		{"runtime-unavailable", func(_ *testing.T, f *fakeExecutor, _ *fakeRun, _ context.CancelFunc) {
 			f.results = []error{nil, e.Wrap(e.CodeBuildFailed, exec.ErrNotFound, "running isolated command")}
 		}, StatusExecutionError, TerminationLaunchError, -1, e.CodeBuildFailed, 2},
@@ -372,6 +372,16 @@ func TestExecuteOutcomes(t *testing.T) {
 				}
 			}
 		}, StatusExecutionError, TerminationExited, 0, e.CodeVerifyFailed, 2},
+		// A missing input stays a verification failure when cancellation follows it.
+		{"input-missing-at-recheck-then-canceled", func(t *testing.T, f *fakeExecutor, _ *fakeRun, cancel context.CancelFunc) {
+			f.results = []error{nil, exitStatus(t, 2)}
+			f.during = func(command pipeline.IsolatedCommand) {
+				if command.Offline {
+					_ = os.Remove(command.Inputs[0].Source)
+					cancel()
+				}
+			}
+		}, StatusExecutionError, TerminationExited, 2, e.CodeVerifyFailed, 2},
 		// Cancellation after the command exits stops the input recheck: a pass
 		// cannot stand, but it is not reported as changed bytes.
 		{"canceled-at-recheck-after-pass", func(_ *testing.T, f *fakeExecutor, _ *fakeRun, cancel context.CancelFunc) {

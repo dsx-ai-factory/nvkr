@@ -88,8 +88,10 @@ func TestIsolatedCommandArguments(t *testing.T) {
 			if user, ok := flagValue(args, "--user"); !ok || user != fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()) {
 				t.Fatal("container must run as the invoking user, not the image default", user)
 			}
-			network, hasNetwork := flagValue(args, "--network")
-			if offline != (hasNetwork && network == "none") {
+			// The test phase is offline; acquisition keeps the runtime's default network.
+			network, _ := flagValue(args, "--network")
+			networkFlags := slices.IndexFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "--net") })
+			if offline && network != "none" || !offline && networkFlags >= 0 {
 				t.Fatalf("offline=%t but --network=%q", offline, network)
 			}
 			for _, value := range command.Environment {
@@ -280,7 +282,7 @@ func TestIsolatedCommandReportsUnremovedContainer(t *testing.T) {
 func fakeDocker(t *testing.T, rmStatus int, listed string, psStatus int) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "docker")
-	script := fmt.Sprintf("#!/bin/sh\ncase \"$1\" in\nrm) exit %d ;;\nps) printf '%%s' '%s'; exit %d ;;\nesac\nexit 99\n", rmStatus, listed, psStatus)
+	script := fmt.Sprintf("#!/bin/sh\ncase \"$1\" in\nrm) [ \"$2\" = -fv ] || exit 98; exit %d ;;\nps) printf '%%s' '%s'; exit %d ;;\nesac\nexit 99\n", rmStatus, listed, psStatus)
 	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -295,6 +297,7 @@ func TestRemoveIsolatedContainerConfirmsAbsence(t *testing.T) {
 		removed            bool
 	}{
 		{"removed", 0, 0, "", true},
+		{"removed-without-listing", 0, 1, "", true},
 		{"already-removed", 1, 0, "", true},
 		{"other-name-only", 1, 0, "nvkr-fixture-2\n", true},
 		{"still-present", 1, 0, "nvkr-fixture-2\nnvkr-fixture\n", false},
@@ -351,6 +354,16 @@ func TestIsolatedCommandKeepsFirstStopCause(t *testing.T) {
 		{"caller-deadline", time.Hour, func(ctx context.Context) (context.Context, context.CancelFunc) {
 			return context.WithTimeout(ctx, time.Millisecond)
 		}, false, false},
+		{"caller-cause-before-start", time.Hour, func(ctx context.Context) (context.Context, context.CancelFunc) {
+			ctx, cancel := context.WithCancelCause(ctx)
+			cancel(errSuperseded)
+			return ctx, func() { cancel(nil) }
+		}, false, false},
+		{"caller-cause-while-running", time.Hour, func(ctx context.Context) (context.Context, context.CancelFunc) {
+			ctx, cancel := context.WithCancelCause(ctx)
+			time.AfterFunc(time.Millisecond, func() { cancel(errSuperseded) })
+			return ctx, func() { cancel(nil) }
+		}, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			command := isolatedFixture(t)
@@ -368,7 +381,25 @@ func TestIsolatedCommandKeepsFirstStopCause(t *testing.T) {
 			if !errors.As(err, &coded) || coded.Code != e.CodeTimeout || errors.Is(err, ErrCommandTimedOut) != tc.timedOut {
 				t.Fatalf("got %v, want own timeout %t", err, tc.timedOut)
 			}
+			// A caller's own cause must still read as its cancellation or deadline.
+			if !tc.timedOut && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("caller stop lost: %v", err)
+			}
 		})
+	}
+}
+
+var errSuperseded = errors.New("request superseded")
+
+// A registration refused after the caller stopped with its own cause still
+// reads as a cancellation, so setup is recorded as canceled.
+func TestRegisterContainerKeepsCallerStop(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(t.Context())
+	cancel(errSuperseded)
+	err := registerContainer(RunOptions{Ctx: ctx}, "nvkr-fixture")
+	var coded *e.Error
+	if !errors.As(err, &coded) || coded.Code != e.CodeTimeout || !errors.Is(err, context.Canceled) || !errors.Is(err, errSuperseded) {
+		t.Fatalf("got %v", err)
 	}
 }
 

@@ -166,11 +166,14 @@ var ErrCommandTimedOut = fmt.Errorf("isolated command exceeded its timeout: %w",
 // primary; errors.Is reports this cleanup failure separately.
 var ErrContainerNotRemoved = errors.New("container removal not confirmed")
 
-// removeIsolatedContainer force-removes the containers and, when removal
+// removeIsolatedContainer force-removes the containers with their anonymous
+// volumes, which an image's VOLUME declaration can create, and, when removal
 // reports an error, confirms each is gone. `--rm` has usually removed a container
-// whose process exited, so `docker rm -f` then fails although nothing is left.
+// whose process exited, so `docker rm -fv` then fails although nothing is left.
 func removeIsolatedContainer(ctx context.Context, grace time.Duration, docker string, names []string) error {
-	removeErr := runReaperCleanupCommand(ctx, grace, docker, names)
+	remove := execCmd(RunOptions{Ctx: ctx}, docker, append([]string{"rm", "-fv"}, names...)...)
+	remove.WaitDelay = grace
+	removeErr := runOwnedCommand(ctx, remove)
 	if removeErr == nil {
 		return nil
 	}
@@ -219,7 +222,7 @@ func runBoundedContainer(ctx context.Context, name string, timeout time.Duration
 	// (ErrCommandTimedOut) or the caller's cancellation or deadline.
 	var executionErr error
 	if err != nil && bounded.Err() != nil {
-		executionErr = context.Cause(bounded)
+		executionErr = stopCause(bounded)
 	}
 	if err == nil {
 		reap.forget(name)

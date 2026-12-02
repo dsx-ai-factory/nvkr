@@ -83,8 +83,9 @@ const (
 // SuiteExecution records how one suite's execution ended. The verdict comes
 // from the process outcome only: exit 0 passes, another exit status fails, and
 // a launch error, timeout, cancellation, failed setup or input bytes changed
-// during the run are execution errors. ExitCode is nil when no exit status of
-// the suite command was observed. Cleanup is recorded separately from the verdict.
+// during the run are execution errors. ExitCode is the container runtime's exit
+// status, including 125-127 for a launch error, and is nil when none was
+// observed. Cleanup is recorded separately from the verdict.
 type SuiteExecution struct {
 	ID                    string
 	State                 ExecutionState
@@ -267,7 +268,7 @@ func (b *BoundValidation) runSuite(ctx context.Context, suite BoundSuite, option
 	for _, role := range slices.Sorted(maps.Keys(staged)) {
 		digest, err := fileDigest(ctx, staged[role])
 		switch {
-		case err != nil && ctx.Err() != nil:
+		case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
 			// Cancellation stops the recheck; it is not evidence of changed bytes.
 			if result.Status != StatusPassed {
 				return verdictErr
@@ -336,8 +337,9 @@ func (b *BoundValidation) stageInputs(ctx context.Context, suite BoundSuite, dir
 	return staged, nil
 }
 
-// processVerdict maps the suite command's outcome to a verdict. Container
-// runtime exit statuses 125-127 mean the command could not be launched.
+// processVerdict maps the suite command's outcome to a verdict. The container
+// runtime exits 125-127 when it could not launch the command, and a suite's own
+// use of those statuses cannot be told apart, so they are launch errors.
 func processVerdict(err error, result *SuiteExecution) error {
 	if err == nil {
 		code := 0
@@ -360,6 +362,10 @@ func processVerdict(err error, result *SuiteExecution) error {
 		result.Termination, result.Reason = TerminationCanceled, "suite command canceled"
 	default:
 		result.Termination, result.Reason = TerminationLaunchError, "suite command could not be launched or its output delivered: "+err.Error()
+		if errors.As(err, &status) && status.ExitCode() > 0 {
+			code := status.ExitCode()
+			result.ExitCode = &code
+		}
 	}
 	return codedAs(err, e.CodeBuildFailed, "suite command failed")
 }

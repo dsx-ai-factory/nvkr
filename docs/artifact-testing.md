@@ -96,7 +96,8 @@ entrypoint and default command, so an image entrypoint cannot run in its place. 
 host if the container were ever escaped. Run NVKR as an unprivileged user. The runtime must map
 the container's UID and GID to the invoking user, as rootful Docker and Docker Desktop do; under
 rootless Docker or user-namespace remapping the suite cannot write its private `/cache`, and
-these runtimes are not yet detected before work starts. Both commands run with
+these runtimes are not yet detected before work starts. Such a run is never a pass, but it may be
+recorded as `failed` rather than a setup error when the suite has no acquisition command. Both commands run with
 a read-only root filesystem, all capabilities dropped, no new privileges and the same
 `environment`. The executor mounts the test origin read-only at `/src`, a
 private writable `/cache` shared by both commands, and a private `/tmp`; it adds no environment
@@ -107,7 +108,7 @@ are bound empty, so proxies configured for the Docker client, which may carry cr
 reach either command. Acquisition through a proxy needs a later environment that delivers it explicitly.
 
 No registration declares a result interpreter yet, so under ADR-24's interim rule the verdict
-comes from the process outcome only. Exit status 0 is passed and any other exit status is failed. A command the container runtime could not launch (runtime status 125–127), a timeout,
+comes from the process outcome only. Exit status 0 is passed and any other exit status is failed. Exit status 125–127 (which the container runtime uses when it cannot launch the command, and which a suite's own use cannot be told apart from), a timeout,
 a cancellation, a setup failure or input bytes that changed during the run are an execution
 error. Raw output is passed through unchanged. Unlike the profile route below, the result checks
 for missing, empty, skipped or incomplete Go test results are not applied, so a suite that
@@ -234,6 +235,10 @@ this slice.
   Suite-failure status, timeout classification and cleanup follow the execution owners.
 - Workspaces use `--workspace-root` and `--keep`; with `--keep` each also retains
   `selection.json`.
+- Both phases now run through the registration executor's isolated command, so proxy
+  variables configured for the Docker client are bound empty here too. Acquisition
+  (`go mod download`) needs direct access to the module proxy; a run that reached it only
+  through a Docker-client proxy now fails in acquisition.
 - Relative `plan`, `artifact` and `catalog` paths resolve against the profile file's
   directory, not the working directory.
 

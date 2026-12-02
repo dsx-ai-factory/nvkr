@@ -208,9 +208,19 @@ func registerContainer(opts RunOptions, name string) error {
 	}
 	if opts.ctx().Err() != nil {
 		// The cause keeps an isolated command's own timeout distinct from cancellation.
-		return e.Wrap(e.CodeTimeout, context.Cause(opts.ctx()), "container cleanup began before %q could start", name)
+		return e.Wrap(e.CodeTimeout, stopCause(opts.ctx()), "container cleanup began before %q could start", name)
 	}
 	return e.New(e.CodeInternal, "container cleanup registry closed before %q could start", name)
+}
+
+// stopCause is why ctx ended. A caller's own cause is kept together with
+// ctx.Err(), so the result still reads as a cancellation or deadline.
+func stopCause(ctx context.Context) error {
+	cause := context.Cause(ctx)
+	if errors.Is(cause, ctx.Err()) {
+		return cause
+	}
+	return fmt.Errorf("%w: %w", ctx.Err(), cause)
 }
 
 var containerSequence atomic.Uint64
