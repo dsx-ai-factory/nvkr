@@ -4,7 +4,7 @@
 apiVersion: nvkr.dev/catalog-overlay/v3
 kind: CatalogOverlay
 name: nvke-native-toolchains
-requiresCatalogDigest: sha256:7530654a7a231392fee069f0d78e0289c8024b1998e376446baad82282c94ae1
+requiresCatalogDigest: sha256:8de5c3121edc8f67a37c1bb472e66e22db320ecd0fd07079794e7f78cee3fa82
 toolchainSubstitutions:
 - arch: amd64
   components:
