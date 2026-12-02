@@ -87,9 +87,6 @@ A `$from` path reads one fact. `O` below means `/outputs/<output name>`.
 
 | Path | Value |
 |---|---|
-| `/release/reference` | The Release's full `registry/repository@sha256:<hex>` reference |
-| `/release/rootDigest` | The Release's root digest |
-| `O/reference` | The output's digest-pinned reference |
 | `O/digest` | The output's published digest |
 | `O/ociURL` | `oci://registry/repository` for the output |
 
@@ -105,11 +102,10 @@ bundle output in the same way. The Definition picks one.
 exports:            # in the root Definition
   - name: nvke-install
     spec: exports/nvke-install-seed-and-site.yaml
-    ociReferrer: true
 ```
 
 Only the root Definition of a Run may list exports, and each `/outputs/<name>` path must name one of its
-outputs. [OCI delivery](#oci-delivery) explains `ociReferrer`.
+outputs.
 
 ### Where the schema comes from
 
@@ -127,7 +123,7 @@ NVKR writes nothing unless every check passes.
 - Every `$from` must resolve. A Release without the seed bundle, for example, is refused.
 - The schema bytes must match the pinned SHA-256 before NVKR parses them.
 - The filled file must pass the schema. A `$ref` that points outside the schema file is refused. The
-  validation library is picked in the first issue to match the format NVKE publishes its schema in.
+  validation library is picked in the first step of the plan of work to match the format NVKE publishes its schema in.
 - The same Release and the same spec give the same bytes. Golden tests fix the output.
 
 Errors use existing codes with a message that names the field or path. A bad spec, an unknown fact path or a
@@ -148,46 +144,43 @@ the transparency log, so a template must never hold a secret.
 ### How an operator verifies
 
 ```text
-nvkr release export verify --reference REF --identity ID --issuer ISS [--file F --bundle B]
+nvkr release export verify --reference REF --identity ID --issuer ISS --file F --bundle B
 ```
 
-These are the flags `release verify` already uses. The operator names the Release and the signer they accept,
+`--reference`, `--identity` and `--issuer` are the flags `release verify` already uses. The operator names the Release and the signer they accept,
 the same way they do for `release verify`. The command checks these in order.
 
 1. The bundle's signature and transparency log entry are valid under the pinned cosign.
-2. The signer identity and issuer equal `--identity` and `--issuer`.
+2. The signer identity matches the `--identity` pattern and the issuer equals `--issuer`, as in
+   `release verify`.
 3. The file's SHA-256 equals the statement subject.
 4. The Release reference in the signed record equals `--reference`.
 
-Then it prints the export name and the Run and attempt IDs from the signed record, and writes the file to
-stdout or `--out`. It writes nothing if a check fails. Like `release verify`, it runs on Linux.
+Then it prints the file name and the Run and attempt IDs from the signed record on stderr, and writes the file
+to stdout or `--out`. It writes nothing if a check fails. Like `release verify`, it runs on Linux.
 
 This matches NVKE's trust flow. The operator verifies the Run's outputs with NVKR tooling under their own policy
 and takes the manifest from them. nvkectl then checks each bundle against the digest in the manifest.
 
-### OCI delivery
+Only `$from` values come from the Release. NVKR doesn't stop a template from hard-coding a location or digest,
+so template review is where that is caught.
 
-By default the file and its bundle stay with the Run as a Run artifact, and nothing is pushed.
-With `ociReferrer: true`, the CI step also pushes the file and its bundle as referrers of the Release root. It
-uses the referrer push path in `pkg/nvkr/delivery` that SBOM attestations use.
-Without `--file`, `verify` finds the bundle on `--reference` with the existing referrer discovery in
-`pkg/nvkr/sign` and reads the file by the SHA-256 the statement names. Neither piece of code changes.
+The file and its bundle stay with the Run as a Run artifact. Nothing is pushed to a registry.
 
 ## CI step
 
 The compiler puts each export's spec and schema pin into the Plan, so `run generate --check` reports a
 changed spec or schema. The generated pipeline runs the export in its own job after the Release is published
 and verified. That job authenticates the Release again, fills and validates the file, signs it and uploads the
-file and bundle as a Run artifact. With `ociReferrer` on, it also pushes the referrers. If
-the job fails, the Run fails and the Release stays published. Signing, SBOMs and verification of each output
+file and bundle as a Run artifact. If the job fails, the Run fails and the Release stays published. Signing, SBOMs and verification of each output
 don't depend on the job.
 
 ## CLI
 
 ```text
-nvkr release export --spec FILE --reference REGISTRY/REPO@sha256:HEX [--out PATH] [TRUST] [IO]
+nvkr release export --spec FILE --reference REGISTRY/REPO@sha256:HEX [--out PATH] TRUST [IO]
 nvkr release export --spec FILE --dry-run --description FILE [--out PATH]
-nvkr release export verify --reference REF --identity ID --issuer ISS [--file F --bundle B] [--out PATH]
+nvkr release export verify --reference REF --identity ID --issuer ISS --file F --bundle B [--out PATH]
     [--cosign PATH --cosign-digest DIGEST] [IO]
 ```
 
@@ -197,8 +190,8 @@ description offline, works on macOS too and labels its output as unverified on s
 publishes. The CLI takes no values for the template. Everything lives in the spec file, so a command
 line and a file can't disagree.
 
-`verify` is a subcommand. NVKR doesn't search the arguments for the word, so `--output verify` still names an
-output called `verify`. Without `--spec` or `verify`, `release export` behaves as today, including the
+`verify` is a subcommand. NVKR doesn't search the arguments for the word, so
+`--format aicr-inventory --output verify` still names an output called `verify`. Without `--spec` or `verify`, `release export` behaves as today, including the
 `--format aicr-inventory --output <name>` bytes. `release verify --export-layout` and the exact-input
 operations don't change.
 
@@ -209,7 +202,9 @@ operations don't change.
 - Conditionals, loops, expressions and lists whose length depends on the Release
 - Schema keywords for NVKR (`x-nvkr-*` markers), output groups, and producer properties that would prove a
   bundle was built for the `deploymentTool` in the template
-- Descriptor probes at export time, delivery under a standalone tag, `--paths` and `--explain`
+- Pushing the file to a registry as an OCI referrer or under a standalone tag. SBOM attestation and
+  referrer discovery don't cover it unchanged, so it needs new code
+- Descriptor probes at export time, `--paths` and `--explain`
 - Signing outside GitHub hosted keyless, and signed Run-outcome records
 - Rendering deploy bundles, Helm values files, and schemas shipped inside artifacts
 
@@ -225,7 +220,7 @@ Each ADR gets a short `Proposed: ReleaseExport` subsection, and its file under
 | ADR | Proposed change |
 |---|---|
 | [01](adr/0001-canonical-serialization-and-digest-addressing.md) | One digest family, `nvkr.release-export`, for the signed record. The optional `exports` field changes no bytes when absent. |
-| [04](adr/0004-signing-and-verification-architecture.md) | The CI step signs the file. `release export verify` and the opt-in OCI referrers. |
+| [04](adr/0004-signing-and-verification-architecture.md) | The CI step signs the file, and `release export verify`. |
 | [17](adr/0017-cli-sdk-foundation-and-package-topology.md) | The export spec as root Definition data, `ExportInput`, `VerifyExport` and the CLI. |
 | [18](adr/0018-pipeline-ir-and-ci-adapter-emission.md) | The export job after publish. A failed job fails the Run. `run generate --check` covers the spec and schema. |
 | [19](adr/0019-clusterdefinition-and-provisioning-adapter-boundary.md) | The deployer owns the schema and what each field means. |
@@ -238,7 +233,7 @@ The epic is "custom-formatted release metadata output". The first two items are 
 1. Render and validate. Fill a template from Release facts and validate it with a local schema file.
 2. Local preview. `nvkr release export --spec` and `--dry-run`.
 3. Definition wiring. The `exports` list, the schema pin and the Plan.
-4. Signing and verify. The signed statement, `verify` and OCI referrers.
+4. Signing and verify. The signed statement and `verify`.
 5. CI step. The generated export job.
 
 Reconciliation records a step only when it has tests. A claim about a real Run needs its permalink, source

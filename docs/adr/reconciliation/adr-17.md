@@ -6,4 +6,4 @@
 
 ### Proposed ReleaseExport operations
 
-Proposed. Nothing is implemented, accepted or exercised. [ADR-17](../0017-cli-sdk-foundation-and-package-topology.md) proposes the export spec as root Definition data, `ExportInput`, `VerifyExport`, the local preview and the `verify` subcommand. To advance, tests must cover filling and validation, an unresolved `$from` and a schema failure with no output, `--output verify` as an output name and unchanged `release export` bytes. See the [design](../../release-export-design.md#cli).
+Proposed. Nothing is implemented, accepted or exercised. [ADR-17](../0017-cli-sdk-foundation-and-package-topology.md) proposes the export spec as root Definition data, `ExportInput`, `VerifyExport`, the local preview and the `verify` subcommand. To advance, tests must cover filling and validation, an unresolved `$from` and a schema failure with no output, `--format aicr-inventory --output verify` as an output name and unchanged `release export` bytes. See the [design](../../release-export-design.md#cli).

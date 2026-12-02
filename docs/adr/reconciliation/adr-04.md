@@ -22,4 +22,4 @@ publication acceptance. See [ADR-18](adr-18.md).
 
 ### Proposed ReleaseExport signing and verification
 
-Proposed. Nothing is implemented, accepted or exercised. [ADR-04 §5](../0004-signing-and-verification-architecture.md) proposes signing each export file in CI and `release export verify`. To advance, test files must show a good file accepted and a wrong signer, wrong Release, and changed file refused, from local files and from OCI referrers. A real signed Run is recorded separately. See the [design](../../release-export-design.md#signing-and-verification).
+Proposed. Nothing is implemented, accepted or exercised. [ADR-04 §5](../0004-signing-and-verification-architecture.md) proposes signing each export file in CI and `release export verify`. To advance, test files must show a good file accepted and a wrong signer, wrong Release, and changed file refused. A real signed Run is recorded separately. See the [design](../../release-export-design.md#signing-and-verification).
