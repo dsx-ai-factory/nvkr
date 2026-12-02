@@ -1,10 +1,10 @@
-# ADR-32 — Release export
+# ADR-33 — Release export
 
 - **Decision status:** Proposed
-- **Implementation maturity:** Not implemented. [Reconciliation](reconciliation/adr-32.md) tracks progress.
+- **Implementation maturity:** Not implemented. [Reconciliation](reconciliation/adr-33.md) tracks progress.
 - **Acceptance-test maturity:** None. No test or Run exercises it.
 - **Deciders:** depohmel, njhensley
-- **Index:** ADR-32 in the consolidated NVKR ADR set. It is tracked in #605.
+- **Index:** ADR-33 in the consolidated NVKR ADR set. It is tracked in #605.
 - **Relates to:** ADR-01 (digest families), ADR-03 (coded errors), ADR-04 §5 (keyless signing and
   verification), ADR-17 (lifecycle and CLI), ADR-18 (generated jobs), ADR-19 (consumer ownership), ADR-22
   (catalog pins).

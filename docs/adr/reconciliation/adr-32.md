@@ -2,4 +2,4 @@
 
 | Owner | Implemented and contract-tested | Remaining capability or acceptance |
 |---|---|---|
-| 32 Release export | Nothing. [ADR-32](../0032-release-export.md) is proposed | Everything. Tests must show a filled file that passes the schema, an unresolved `$from` or schema failure writing nothing, a good file verified and a wrong signer, Release or file refused, and a Definition without `exports` giving the same Plan bytes as today. A hosted Run must sign a real NVKE manifest and be recorded in [external run references](external-run-references.md) |
+| 32 Validation plan | Nothing on `main`. The design is proposed, and its first implementation is under review | The ADR is not ratified. No executor, hosted job or workflow consumes a plan. The test-origin derivation is not shared with ADR-24. Only the planners `config.yaml` is admitted before a release is acquired, and each planner reads its own files at plan time. The planner is not run in a child process that `nvkr` can stop. A planner does not yet refuse a test-origin component with the `override` origin. The target field is still `source.planDigest` and not `source.plannerPlanDigest` |

@@ -144,7 +144,10 @@ qualification attempt, failures included, as an unsigned outcome and a TestGrid 
 and separate publisher helper are implemented and contract-tested only; the generated publish job is not
 implemented, and nothing has been published.
 
-[ADR-32: Release export](adr/0032-release-export.md) proposes filling a file in a format the consumer
+[ADR-32: Validation plan](adr/0032-validation-plan.md) proposes describing what to validate for a published release
+as a list of targets in lane none. It is proposed and not implemented.
+
+[ADR-33: Release export](adr/0033-release-export.md) proposes filling a file in a format the consumer
 defines, such as NVKE's install manifest, from a verified Release and signing it in CI. It is not implemented.
 
 [Development](../DEVELOPMENT.md) covers setup, package ownership, generated files, and the completion gate.
