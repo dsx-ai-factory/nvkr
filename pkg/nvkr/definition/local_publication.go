@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/signkey"
 	"github.com/google/go-containerregistry/pkg/name"
@@ -42,8 +43,6 @@ var localPublicKeylessIssuers = []string{
 	"https://github.com/login/oauth",
 	"https://login.microsoftonline.com",
 }
-
-var trustedRootDigestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 // LocalPublication selects real publication, signing and verification from a
 // local Run against loopback services (ADR-18 §8, ADR-20). It is a transport and
@@ -75,7 +74,8 @@ func (environment Environment) validateLocalPublication() error {
 	}
 	repository, err := name.NewRepository(publication.RepositoryPrefix, name.StrictValidation)
 	if err != nil || !literalLoopback(repository.RegistryStr()) {
-		return e.New(e.CodeEngineCapability, "localPublication requires a literal loopback registry, not %q", publication.RepositoryPrefix)
+		// The authored prefix may carry userinfo, so the refusal never echoes it.
+		return e.New(e.CodeEngineCapability, "localPublication publication.repositoryPrefix requires a literal loopback registry")
 	}
 	if !publication.Anonymous || publication.CredentialRef != "" {
 		return e.New(e.CodeEngineCapability, "localPublication requires anonymous loopback registry access")
@@ -105,7 +105,7 @@ func (environment Environment) validateLocalPublication() error {
 		}
 		identity, issuers = LocalKeyIdentity, []string{LocalKeyIssuer}
 	case LocalSignerPrivateSigstore:
-		if profile.PublicKey != "" || !trustedRootDigestPattern.MatchString(profile.TrustedRoot) {
+		if profile.PublicKey != "" || !canonical.IsDigest(profile.TrustedRoot) {
 			return e.New(e.CodeTrustPolicyMissing, "localPublication private-sigstore signer requires only a sha256 trusted root digest")
 		}
 		identity, issuers = LocalSigstoreIdentity, []string{LocalSigstoreIssuer}
@@ -127,17 +127,24 @@ func (environment Environment) validateLocalPublication() error {
 }
 
 // literalLoopback admits an IP-literal loopback host with an optional port; a
-// name such as localhost resolves outside admission and is refused.
+// name such as localhost resolves outside admission and is refused. Brackets
+// must be matched and enclose exactly an IPv6 address.
 func literalLoopback(hostport string) bool {
-	host := strings.TrimSuffix(strings.TrimPrefix(hostport, "["), "]")
+	host, bracketed := hostport, false
 	if split, port, err := net.SplitHostPort(hostport); err == nil {
 		if number, err := strconv.ParseUint(port, 10, 16); err != nil || number == 0 || strconv.FormatUint(number, 10) != port {
 			return false
 		}
-		host = split
+		host, bracketed = split, strings.HasPrefix(hostport, "[")
+	} else if inner, ok := strings.CutPrefix(hostport, "["); ok {
+		if host, ok = strings.CutSuffix(inner, "]"); !ok {
+			return false
+		}
+		bracketed = true
 	}
 	address, err := netip.ParseAddr(host)
-	return err == nil && address.IsLoopback() && address.Zone() == "" && !address.Is4In6() && address.String() == host
+	return err == nil && address.IsLoopback() && address.Zone() == "" && !address.Is4In6() && address.String() == host &&
+		bracketed == address.Is6()
 }
 
 // publicKeylessEmail returns the exact email an anchored literal identity names.

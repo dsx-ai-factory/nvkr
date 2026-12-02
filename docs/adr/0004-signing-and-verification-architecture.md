@@ -174,7 +174,10 @@ or Rekor inclusion. That key policy cannot authorize the distinct qualified lane
 The local publication profile (ADR-18 §8) is a second admitted key mode and the only admitted private-Sigstore and
 interactive modes. Its key mode reuses the Tekton key protocol with the fixed local key identity. Its
 private-Sigstore mode verifies against an operator-selected trusted root bound by digest, with
-certificate-transparency and inclusion checks retained. None of these modes can satisfy a hosted keyless
+certificate-transparency and inclusion checks retained. The producer Environment's root digest describes the
+signer only: before the local-lane consumer is enabled, the consumer's own Verification Policy must pin the
+expected root digest as a trust-policy input, as above, and refuse a signature chaining to any other root,
+including another installation that issues the same fixed identity and issuer. None of these modes can satisfy a hosted keyless
 policy, and their consumer lane is `unqualified-local-execution`, never `pipeline-attested`.
 Status: Environment admission of these signers and the lane's scope restriction are implemented; the three signing
 modes and local-lane consumer verification are deferred and fail closed ([reconciliation](reconciliation/adr-04.md)).

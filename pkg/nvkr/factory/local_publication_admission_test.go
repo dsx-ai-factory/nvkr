@@ -4,6 +4,7 @@
 package factory
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -65,19 +66,31 @@ func TestLocalPublicationPlanClaimsLocalExecution(t *testing.T) {
 	assertFactoryErrorCode(t, forged.Validate(), e.CodeInvalidCatalog)
 }
 
+func assertProfileRefusal(t *testing.T, err error) {
+	t.Helper()
+	if err == nil || !strings.Contains(err.Error(), "Environment.localPublication") {
+		t.Fatalf("generation refusal did not come from the profile guard: %v", err)
+	}
+}
+
 func TestLocalPublicationRefusesEveryGenerationEngine(t *testing.T) {
 	plan := localPublicationPlan(t)
 	for _, engine := range []string{EngineGitHub, EngineGitLab, EngineTekton} {
 		t.Run(engine, func(t *testing.T) {
+			forbidGenerationSeam(t) // the profile guard, not a downstream renderer, must refuse
 			root := filepath.Join(t.TempDir(), "generated")
 			bundle, err := Render(t.Context(), plan, engine)
 			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			assertProfileRefusal(t, err)
 			if bundle != nil {
 				t.Fatal("refused generation returned a bundle")
 			}
-			assertFactoryErrorCode(t, CheckGenerated(t.Context(), plan, engine, root), e.CodeEngineCapability)
+			err = CheckGenerated(t.Context(), plan, engine, root)
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			assertProfileRefusal(t, err)
 			_, err = Generate(t.Context(), plan, engine, root, false)
 			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			assertProfileRefusal(t, err)
 			if _, err := os.Stat(root); !os.IsNotExist(err) {
 				t.Fatal("refused generation wrote output", err)
 			}
@@ -101,6 +114,27 @@ func TestLocalPublicationRunAdmission(t *testing.T) {
 	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
 	if _, err := os.Stat(".nvkr"); !os.IsNotExist(err) {
 		t.Fatal("refused local publication touched the workspace", err)
+	}
+	// VM execution enters runLocal without AdmitLocal, so its own guard must refuse.
+	calls := 0
+	deps := localRunDeps{makeDisk: func(*Plan, *LocalRunOptions) diskProducerCallback {
+		calls++
+		return nil
+	}, prepareRunner: func(context.Context, *Plan, LocalRunOptions, []string) (map[string]string, error) {
+		calls++
+		return nil, nil
+	}}
+	options := withLocalDefaults(LocalRunOptions{Workspace: workspace, Publish: true, Runtime: "/nonexistent/nvkr-runtime/" + plan.Environment.RuntimeBinary()})
+	result, err := runLocal(t.Context(), plan, options, deps)
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	if !strings.Contains(err.Error(), "local publication profile") {
+		t.Fatalf("runLocal refusal did not come from the profile: %v", err)
+	}
+	if result != nil || calls != 0 {
+		t.Fatalf("refused profile reached execution: result=%v callbacks=%d", result, calls)
+	}
+	if _, err := os.Stat(".nvkr"); !os.IsNotExist(err) {
+		t.Fatal("refused runLocal touched the workspace", err)
 	}
 	for _, tc := range []struct {
 		name    string

@@ -64,6 +64,7 @@ func TestLocalPublicationEnvironmentAdmission(t *testing.T) {
 		{"unknown signer", func(x *Environment) { x.LocalPublication.Signer = "hosted" }, e.CodeEngineCapability},
 		{"named loopback registry", func(x *Environment) { x.Publication.RepositoryPrefix = "localhost:5000/local" }, e.CodeEngineCapability},
 		{"shared registry", func(x *Environment) { x.Publication.RepositoryPrefix = "ghcr.io/example/nvkr" }, e.CodeEngineCapability},
+		{"unmatched bracket registry", func(x *Environment) { x.Publication.RepositoryPrefix = "127.0.0.1]/local" }, e.CodeEngineCapability},
 		{"private network registry", func(x *Environment) { x.Publication.RepositoryPrefix = "10.0.0.1:5000/local" }, e.CodeEngineCapability},
 		{"registry credential", func(x *Environment) {
 			x.Publication.Anonymous, x.Publication.CredentialRef = false, "github:REGISTRY"
@@ -96,6 +97,14 @@ func TestLocalPublicationEnvironmentAdmission(t *testing.T) {
 		{"authored setup", func(x *Environment) { x.Runtime.Setup = []string{"export COSIGN_PASSWORD=synthetic"} }, e.CodeEngineCapability},
 		{"private key", func(x *Environment) {
 			x.LocalPublication.PublicKey = "-----BEGIN PRIVATE KEY-----\nSYNTHETIC\n-----END PRIVATE KEY-----\n"
+		}, e.CodeTrustPolicyMissing},
+		{"key after extra text", func(x *Environment) {
+			x.LocalPublication.PublicKey = "synthetic preamble\n" + base.LocalPublication.PublicKey
+		}, e.CodeTrustPolicyMissing},
+		{"key with PEM headers", func(x *Environment) {
+			block, _ := pem.Decode([]byte(base.LocalPublication.PublicKey))
+			block.Headers = map[string]string{"Comment": "synthetic"}
+			x.LocalPublication.PublicKey = string(pem.EncodeToMemory(block))
 		}, e.CodeTrustPolicyMissing},
 		{"missing key", func(x *Environment) { x.LocalPublication.PublicKey = "" }, e.CodeTrustPolicyMissing},
 		{"key with trusted root", func(x *Environment) { x.LocalPublication.TrustedRoot = "sha256:" + strings.Repeat("b", 64) }, e.CodeTrustPolicyMissing},
@@ -150,9 +159,21 @@ func TestLiteralLoopback(t *testing.T) {
 		{"localhost", false}, {"localhost:5000", false}, {"127.1:5000", false}, {"127.0.0.1:", false}, {"127.0.0.1:0", false},
 		{"127.0.0.1:65536", false}, {"127.0.0.1:05000", false}, {"[::ffff:127.0.0.1]:5000", false}, {"[fe80::1%lo0]:5000", false},
 		{"10.0.0.1:5000", false}, {"0.0.0.0:5000", false}, {"", false},
+		{"127.0.0.1]", false}, {"127.0.0.1]:5000", false}, {"[::1", false}, {"::1]", false}, {"::1", false},
+		{"[127.0.0.1]", false}, {"[127.0.0.1]:5000", false}, {"[[::1]]", false},
 	} {
 		if got := literalLoopback(tc.host); got != tc.want {
 			t.Errorf("literalLoopback(%q) = %v, want %v", tc.host, got, tc.want)
 		}
+	}
+}
+
+func TestLocalPublicationRegistryRefusalOmitsUserinfo(t *testing.T) {
+	environment := localPublicationFixture(t)
+	environment.Publication.RepositoryPrefix = "nvkr-user:synthetic-secret@127.0.0.1:5000/local"
+	err := environment.Validate()
+	requireCode(t, err, e.CodeEngineCapability)
+	if strings.Contains(err.Error(), "synthetic-secret") {
+		t.Fatalf("registry refusal echoed authored userinfo: %v", err)
 	}
 }
