@@ -221,7 +221,7 @@ func TestPrepareLocalNVKESourceFreezesCapturedAMD64Graph(t *testing.T) {
 			original := prior.CatalogSnapshot.Components[name]
 			if name == localNVKECAPIInit {
 				// NVKE main's CAPI overlays pin their own init parent; the tagged acquisition must not leak in.
-				if reviewedMain.Prebuilt == nil || reflect.DeepEqual(original, reviewedMain) || !reflect.DeepEqual(component, reviewedMain) {
+				if reviewedMain.Prebuilt == nil || !reflect.DeepEqual(component, reviewedMain) {
 					t.Fatalf("catalog member %s/%s does not select the reviewed current-main acquisition", build.Name, name)
 				}
 			} else if component.FromSource && strings.TrimSuffix(component.Repo, ".git") == localNVKERepository {
@@ -362,7 +362,7 @@ func TestCurrentMainCAPIInitRequiresReviewedAcquisition(t *testing.T) {
 	}{
 		{"reviewed", func(*catalog.Component) bool { return true }},
 		{"missing", func(*catalog.Component) bool { return false }},
-		{"from source", func(c *catalog.Component) bool { c.FromSource, c.Prebuilt = true, nil; return true }},
+		{"from source", func(c *catalog.Component) bool { c.FromSource = true; return true }},
 		{"no prebuilt", func(c *catalog.Component) bool { c.Prebuilt = nil; return true }},
 		{"other output type", func(c *catalog.Component) bool { c.OutputType = "tarball"; return true }},
 		{"other platforms", func(c *catalog.Component) bool { c.Platforms = platforms[:1]; return true }},

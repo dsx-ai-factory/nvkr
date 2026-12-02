@@ -50,17 +50,23 @@ The tagged-release `native-capi-exec-init-image` pins the CAPI init image parent
 selects. NVKE main pins its own parent, so the separately reviewed `native-capi-exec-init-image-main`
 acquisition follows current main, and exact-main local source preparation for the nightly selects it in
 place of the tagged acquisition. The runtime still verifies the source-owned image parent exactly. The
-`-main` lock entry keeps the `nvke-deploy` tag, `v0.23.0`; it does not record which NVKE main commit
-introduced the parent.
+`-main` lock entry keeps the `nvke-deploy` tag, `v0.23.0`, so it does not record which NVKE main commit
+selects the parent; each repin change records that commit instead. A nightly that freezes a commit from
+before a parent change still selects the newer acquisition and fails the runtime comparison.
 
 When NVKE main changes that parent, repin it in one change:
 
 1. Set the `native-capi-exec-init-image-main` image in `registry.yaml` to NVKE main's index digest.
-2. Remove its lock entry, then run
-   `nvkr catalog pin-artifacts --catalog inputs/catalogs/tools native-capi-exec-init-image-main`.
+   Name the full NVKE main commit whose overlays select it in the commit message.
+2. Run `nvkr catalog pin-artifacts --catalog inputs/catalogs/tools native-capi-exec-init-image-main`.
+   It admits the stale lock entry, resolves the new image and rewrites the entry only after resolution
+   succeeds; do not delete the entry first.
 3. Run `make producer-overlays-generate` to refresh `variants/nightly-go.json`.
 4. Run `make maintained-bundles-generate`, then `make workflows-check`.
-5. Update the reviewed parent in `pkg/nvkr/catalog/native_catalog_platforms_test.go`.
+5. Run both generators again and confirm that nothing under `.github/` or `inputs/` changes.
+   `workflows-check` admits refreshed runtime Plan data, so it does not by itself prove byte-for-byte
+   regeneration.
+6. Update the reviewed parent in `pkg/nvkr/catalog/native_catalog_platforms_test.go`.
 
 `native-capi-exec-plugin-image` has no current-main counterpart, so an NVKE main change to the plugin
 image still fails the nightly until both lanes agree again.
