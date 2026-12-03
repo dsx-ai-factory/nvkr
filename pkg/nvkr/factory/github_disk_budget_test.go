@@ -15,6 +15,26 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 )
 
+func TestGitHubDebianBudgetHasNoPackerDiagnosticReserve(t *testing.T) {
+	d, environment, stack := debianObjectPublicationInputs(t, true)
+	plan, err := Compile(t.Context(), d, environment, stack, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, extra := range []uint64{0, 1} {
+		t.Run((time.Duration(extra) * time.Second).String(), func(t *testing.T) {
+			seconds := uint64((githubMaximumDiskJobTimeoutMinutes-githubDefaultStageTimeoutMinutes-githubDiskProviderOverheadMinutes-githubDiskCleanupHeadroomMinutes)*60) + extra
+			stage := githubStage{ID: "package", DiskOutput: "agent", Nodes: []Node{{Kind: NodeBuild, Requirements: &execution.Requirements{TimeoutSeconds: seconds}}}}
+			_, minutes, err := githubDiskStageBudget(plan, stage)
+			if extra != 0 {
+				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			} else if err != nil || minutes != githubMaximumDiskJobTimeoutMinutes {
+				t.Fatalf("package-only provider boundary: %d, %v", minutes, err)
+			}
+		})
+	}
+}
+
 func TestGitHubDiskStepTimeoutRespectsProviderMaximum(t *testing.T) {
 	for _, test := range []struct {
 		name        string

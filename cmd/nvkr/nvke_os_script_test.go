@@ -447,6 +447,7 @@ func TestOSBootstrapSelectsRuntimeProducingRecipe(t *testing.T) {
 				writeOSBootstrapFixture(t, root, "bin/docker", "#!/bin/sh\ntouch \"$TEST_RUNTIME_MARKER\"\nexit 99\n")
 				writeOSBootstrapFixture(t, root, "bin/make", `#!/bin/sh
 set -eu
+test "$GOENV" = off && test "$GOWORK" = off && test "$GOFLAGS" = '' && test "$GOTOOLCHAIN" = local
 for argument in "$@"; do
   case "$argument" in
     BIN=*) cp "$TEST_RUNNER" "${argument#BIN=}"; exit 0 ;;
@@ -465,6 +466,7 @@ exit 99
 				defer cancel()
 				command := exec.CommandContext(ctx, "bash", filepath.Join(root, "scripts/nvke-os-local.sh"), "test-attempt", "3")
 				command.Env = append(os.Environ(), "PATH="+filepath.Join(root, "bin")+":"+os.Getenv("PATH"),
+					"GOENV=ambient", "GOWORK=ambient", "GOFLAGS=-tags=ambient", "GOTOOLCHAIN=auto",
 					"CONTAINER_RUNTIME=docker", "NVKE_OS_ARCH="+arch, "NVKE_OS_UBUNTU_VERSION="+ubuntu, "NVKE_LOCAL_CLONE=",
 					"TEST_MACHINE="+machine, "TEST_RUNNER="+filepath.Join(root, "runner"), "TEST_RUN_RECORD="+record, "TEST_RUNTIME_MARKER="+marker)
 				if output, err := command.CombinedOutput(); err != nil {

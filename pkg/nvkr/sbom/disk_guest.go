@@ -32,10 +32,11 @@ func ForDiskGuestInventory(source *BOM, subject string, raw []byte, scanner stri
 		BOMFormat   string `json:"bomFormat"`
 		SpecVersion string `json:"specVersion"`
 		Components  []struct {
-			Type    string `json:"type"`
-			Name    string `json:"name"`
-			Version string `json:"version"`
-			PURL    string `json:"purl"`
+			Type       string            `json:"type"`
+			Name       string            `json:"name"`
+			Version    string            `json:"version"`
+			PURL       string            `json:"purl"`
+			Components []json.RawMessage `json:"components"`
 		} `json:"components"`
 	}
 	if err := json.Unmarshal(raw, &report); err != nil || report.BOMFormat != "CycloneDX" || report.SpecVersion != "1.5" {
@@ -43,6 +44,9 @@ func ForDiskGuestInventory(source *BOM, subject string, raw []byte, scanner stri
 	}
 	components := make([]Component, 0, len(report.Components))
 	for _, component := range report.Components {
+		if len(component.Components) != 0 {
+			return nil, e.New(e.CodeVerifyFailed, "guest inventory requires flat components; nested components are unsupported")
+		}
 		// Syft file entries are evidence locations, not package dependencies.
 		// Runtime paths, timestamps and random scanner IDs never enter identity.
 		if component.Type == "file" {

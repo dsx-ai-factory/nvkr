@@ -69,7 +69,7 @@ func (owner *LocalRunResult) borrowInternalImage(ctx context.Context, plan *Plan
 	if binding.BuildDigest != selected.BuildDigest || binding.Component != selected.Component || binding.Platform != selected.Platform {
 		return nil, e.New(e.CodeVerifyFailed, "runtime image substitutes its producer")
 	}
-	nodes, artifacts := planIndex(plan)
+	_, artifacts := planIndex(plan)
 	result, err := observeProducerPayload(ctx, plan, artifacts[selected.ArtifactID], artifacts)
 	if err != nil {
 		return nil, err
@@ -84,22 +84,8 @@ func (owner *LocalRunResult) borrowInternalImage(ctx context.Context, plan *Plan
 	if err := image.AuthenticateResultContext(ctx, recorded); err != nil {
 		return nil, err
 	}
-	for _, id := range []string{selected.ObservationArtifactID, selected.SBOMArtifactID} {
-		artifact := artifacts[id]
-		node := nodes[artifact.Producer]
-		if evidence[node.Kind] == "" {
-			return nil, e.New(e.CodeProvenanceMissing, "runtime image evidence has not completed")
-		}
-		if err := validateInternalToolEvidence(ctx, plan, selected, node, artifacts); err != nil {
-			return nil, err
-		}
-		digest, err := digestFactoryPath(ctx, artifact.Path)
-		if err != nil {
-			return nil, err
-		}
-		if digest != evidence[node.Kind] {
-			return nil, e.New(e.CodeVerifyFailed, "runtime image evidence changed after completion")
-		}
+	if err := validateCompletedInternalToolEvidence(ctx, plan, selected, evidence); err != nil {
+		return nil, err
 	}
 	return image, nil
 }

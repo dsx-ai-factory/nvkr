@@ -181,7 +181,11 @@ a recorded runtime-specific local pin must be investigated; do not overwrite or 
 Preparation neither pushes nor signs an image, writes a source lock, or supplies an approved repository digest.
 
 The local Go launcher and ARM64 shell adapter use `local-bindings.json` to declare compatible
-catalog names, exact predecessor pins or in-Run runtime selections, architectures and explicit component sets. The factory binds
+catalog names, exact predecessor pins or in-Run runtime Build digests and components,
+architectures and explicit component sets. `fromRun` rules require an explicit
+`runtimeProducers` compatibility list; a different valid producer is rejected before
+replacement. Refresh those identities from the compiled native and nightly diagnostic
+Definitions when changing the runtime recipe, after reviewing compatibility. The factory binds
 those selectors to each compiled catalog digest and selected output. Output names, disk counts,
 equal image strings and shared catalogs do not extend component membership. Add an explicit binding
 when another compatible producer group needs this image; unknown local IDs and unclassified image
@@ -199,6 +203,8 @@ internal OCI producer. The original Run owns its archive, Docker load and consum
 use. Independent BuildKit and compatibility-toolchain selections remain explicit.
 Local diagnostic substitution removes only the replaced runtime dependencies and
 does not grant Darwin admission to the maintained in-Run runtime route.
+An already static consumer is skipped only when its prior native Packer bundle and
+Mac host selection authenticate through the existing native bundle owner.
 
 The source lock's historical `validatedNVKE` commit is not validation of the capture-enabled NVKE source.
 The [NVKE README](../../inputs/definitions/nvke/README.md) owns current source selections, candidate exceptions

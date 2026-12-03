@@ -35,7 +35,7 @@ kind: Environment
 metadata:
   description: Signed NVKE Ubuntu 24.04 disks candidate publication in its independent
     workflow and registry namespace. Native disks build their Packer runtimes in each
-    job and publish guest-reported package inventory bound to the final QCOW2.
+    job and are configured to publish guest-reported package inventory bound to the final QCOW2.
   name: nvke-disks-ubuntu24-github
 publication:
   credentialRef: github:NVKR_REGISTRY_WRITE

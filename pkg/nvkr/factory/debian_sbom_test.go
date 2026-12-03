@@ -71,8 +71,6 @@ func persistPackageRuntimeDescriptionFixture(t *testing.T, plan *Plan, artifacts
 			t.Fatal(err)
 		}
 	}
-	write(artifacts[tool.ObservationArtifactID].Path, struct{}{})
-	write(filepath.Join(artifacts[tool.SBOMArtifactID].Path, "index.json"), struct{}{})
 	image, err := mutate.ConfigFile(empty.Image, &v1.ConfigFile{OS: "linux", Architecture: strings.TrimPrefix(tool.Platform, "linux/")})
 	if err != nil {
 		t.Fatal(err)
@@ -109,8 +107,35 @@ func persistPackageRuntimeDescriptionFixture(t *testing.T, plan *Plan, artifacts
 		t.Fatal(err)
 	}
 	binding := pipeline.ProducedImageBinding{BuildDigest: tool.BuildDigest, Component: tool.Component, Platform: tool.Platform,
-		ArchiveDigest: pipeline.FileDigest(raw), ManifestDigest: manifest.String(), ConfigDigest: config.String()}
+		ArchiveDigest: pipeline.FileDigest(raw), ManifestDigest: manifest.String(), ConfigDigest: config.String(), LocalImageDigest: config.String()}
 	write(artifacts[tool.ResultArtifactID].Path, pipeline.ArtifactResult{Component: tool.Component, SHA256: binding.ArchiveDigest, Size: int64(len(raw))})
+	verifyNode := planNode(plan, artifacts[tool.ObservationArtifactID].Producer)
+	observation := factoryObservation{SchemaVersion: "nvkr.dev/factory-observation/v2", Qualification: TierStaticUnqualified, BuildDigest: tool.BuildDigest, BuildTarget: tool.BuildTarget}
+	for _, id := range verifyNode.Inputs {
+		input := artifacts[id]
+		digest, err := digestFactoryPath(t.Context(), input.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		observation.Inputs = append(observation.Inputs, factoryObservedInput{ArtifactID: id, Kind: input.Kind, Digest: digest})
+	}
+	write(artifacts[tool.ObservationArtifactID].Path, observation)
+	runtimeBOM, err := sbom.NewSubject(tool.BuildDigest, tool.Component, binding.ArchiveDigest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sbomNode := planNode(plan, artifacts[tool.SBOMArtifactID].Producer)
+	runtimeBOM, err = sbom.WithDependencies(runtimeBOM, []sbom.Component{{Type: "library", Name: "runtime-package", Version: "1"}}, "syft-cyclonedx/v1", toolExecutableDigest(plan, sbomToolName(plan, sbomNode)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bomDigest, err := runtimeBOM.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(artifacts[tool.SBOMArtifactID].Path, tool.Component+".cdx.json"), runtimeBOM)
+	write(filepath.Join(artifacts[tool.SBOMArtifactID].Path, "index.json"), sbom.Index{SchemaVersion: sbom.IndexSchemaVersion, BuildDigest: tool.BuildDigest,
+		Entries: []sbom.IndexEntry{{Artifact: tool.Component, ArtifactSHA: binding.ArchiveDigest, SBOMDigest: bomDigest}}})
 	record, directory, err := expectedPackageRuntimeUse(t.Context(), plan, node, func(path string) (string, error) { return path, nil })
 	if err != nil {
 		t.Fatal(err)
@@ -126,7 +151,7 @@ func TestPackageRuntimeUseRejectsMutation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mutation := range []string{"exact", "missing", "schema", "Plan", "consumer", "tool", "subject", "size", "observation", "SBOM", "consumer index", "runtime Build", "runtime component", "runtime platform", "archive", "manifest", "config", "local ID", "changed runtime bytes", "changed runtime result", "changed observation bytes", "changed consumer index"} {
+	for _, mutation := range []string{"exact", "missing", "schema", "Plan", "consumer", "tool", "subject", "size", "observation", "SBOM", "consumer index", "runtime Build", "runtime component", "runtime platform", "archive", "manifest", "config", "local ID", "missing local ID", "runtime result size only", "missing runtime SBOM document", "invalid typed observation", "changed runtime bytes", "changed runtime result", "changed observation bytes", "changed consumer index"} {
 		t.Run(mutation, func(t *testing.T) {
 			t.Chdir(t.TempDir())
 			_, artifacts := planIndex(plan)
@@ -176,6 +201,29 @@ func TestPackageRuntimeUseRejectsMutation(t *testing.T) {
 				record.Binding.ConfigDigest = foreign
 			case "local ID":
 				record.Binding.LocalImageDigest = foreign
+			case "missing local ID":
+				record.Binding.LocalImageDigest = ""
+			case "runtime result size only":
+				path := artifacts[tool.ResultArtifactID].Path
+				result, err := readProducerResult(t.Context(), path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				result.Size++
+				writeRawResult(t, path, result)
+			case "missing runtime SBOM document":
+				if err := os.Remove(filepath.Join(artifacts[tool.SBOMArtifactID].Path, tool.Component+".cdx.json")); err != nil {
+					t.Fatal(err)
+				}
+			case "invalid typed observation":
+				path := artifacts[tool.ObservationArtifactID].Path
+				if err := writeFactoryFile(t.Context(), path, []byte(`{}`), 0600); err != nil {
+					t.Fatal(err)
+				}
+				record.Observation, err = digestFactoryPath(t.Context(), path)
+				if err != nil {
+					t.Fatal(err)
+				}
 			case "changed runtime bytes", "changed runtime result", "changed observation bytes", "changed consumer index":
 				path := map[string]string{"changed runtime bytes": artifacts[tool.ArtifactID].Path, "changed runtime result": artifacts[tool.ResultArtifactID].Path, "changed observation bytes": artifacts[tool.ObservationArtifactID].Path, "changed consumer index": filepath.Join(directory, "index.json")}[mutation]
 				raw := []byte(`{"changed":true}`)
@@ -211,7 +259,7 @@ func TestPackageRuntimeUseRejectsMutation(t *testing.T) {
 				return
 			}
 			want := e.CodeVerifyFailed
-			if mutation == "missing" {
+			if mutation == "missing" || mutation == "missing runtime SBOM document" {
 				want = e.CodeProvenanceMissing
 			}
 			assertFactoryErrorCode(t, err, want)

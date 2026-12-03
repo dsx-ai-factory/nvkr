@@ -107,8 +107,11 @@ mkdir -m 700 "${bootstrap_root}/tmp"
 export TMPDIR="${repo_root}/${bootstrap_root}/tmp"
 # Bootstrap only the orchestrator from this checkout. The Definition builds the
 # Packer runtime inside the Run and binds its observed image to each consumer.
+# The host compiler, environment and checkout are bootstrap trust inputs;
+# Makefile checks the compiler version. Disable user Go configuration,
+# workspace selection and inherited GOFLAGS for this build.
 runner="${repo_root}/${bootstrap_root}/nvkr"
-GOTOOLCHAIN=local make build BIN="${runner}" VERSION=dev COMMIT=unknown
+GOENV=off GOWORK=off GOFLAGS='' GOTOOLCHAIN=local make build BIN="${runner}" VERSION=dev COMMIT=unknown
 exec "${runner}" run local \
   --definition "${definition_source}" \
   --environment "${environment_source}" \

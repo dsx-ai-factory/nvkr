@@ -160,7 +160,11 @@ original identities; editing a description does not upgrade their evidence.
    shutdown. The report is bound to that attempt's final QCOW2 digest.
 4. Replace retired disk evidence modes with `diskEvidence: guest-inventory-v1` to
    require guest inventory, or explicitly choose `build-provenance-v1` for the
-   producer-only evidence contract. Omission selects producer-only evidence.
+   producer-only evidence contract. The previous omitted default selected strict
+   out-of-band evidence; omission now selects producer-only evidence. Audit every
+   Environment and per-output override before regenerating. An explicitly empty
+   per-output override also selects producer-only evidence, even when the
+   Environment-wide mode requires guest inventory.
    The maintained template still collects a guest report in either mode: this
    fallback is an evidence selection, not a workaround for a failed provisioner.
    A failed scan, oversized report or cleanup failure does not downgrade evidence.

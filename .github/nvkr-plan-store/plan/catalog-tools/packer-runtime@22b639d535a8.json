@@ -8,8 +8,11 @@
         "sh",
         "-ec",
         {
-          "file": ".github/nvkr-plan-store/scripts/nvkr-packer-runtime/build@9d6a37777920.sh"
-        }
+          "file": ".github/nvkr-plan-store/scripts/nvkr-packer-runtime/build@a4dc98470a6e.sh"
+        },
+        "nvkr-packer-runtime",
+        "{{.Arch}}",
+        "native"
       ],
       "builderType": "buildkit-rootless",
       "commit": "27beccdc6c8976a81526e0db01d22d6ec9b1dc74",
@@ -32,8 +35,11 @@
         "sh",
         "-ec",
         {
-          "file": ".github/nvkr-plan-store/scripts/nvkr-packer-runtime-nightly/build@952aa66cce94.sh"
-        }
+          "file": ".github/nvkr-plan-store/scripts/nvkr-packer-runtime-nightly/build@a4dc98470a6e.sh"
+        },
+        "nvkr-packer-runtime",
+        "{{.Arch}}",
+        "nightly"
       ],
       "builderType": "buildkit-rootless",
       "commit": "27beccdc6c8976a81526e0db01d22d6ec9b1dc74",

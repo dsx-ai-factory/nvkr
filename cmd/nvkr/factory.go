@@ -5,6 +5,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 
@@ -23,6 +24,28 @@ func cmdFactory() *cli.Command {
 		Name:  "factory",
 		Usage: "execute generated internal plan nodes",
 		Subcommands: []*cli.Command{cmdFactoryGitLab(), cmdLocalToolchainPreparation(), cmdRegistryCheck(), {
+			Name:   "plan-digest",
+			Hidden: true,
+			Usage:  "read the typed identity of a retained executable Plan",
+			Flags:  []cli.Flag{&cli.StringFlag{Name: "plan", Required: true}},
+			Action: func(c *cli.Context) error {
+				if c.Args().Present() {
+					return e.New(e.CodeUsage, "plan-digest does not accept positional arguments")
+				}
+				plan, err := factory.LoadPlanContext(c.Context, c.String("plan"))
+				if err != nil {
+					return err
+				}
+				digest, err := plan.IdentityDigest()
+				if err != nil {
+					return err
+				}
+				if _, err := fmt.Fprintln(c.App.Writer, digest); err != nil {
+					return e.Wrap(e.CodeInternal, err, "writing Plan identity")
+				}
+				return nil
+			},
+		}, {
 			Name:   "execute-node",
 			Hidden: true,
 			Usage:  "execute one node from an exact generated plan",

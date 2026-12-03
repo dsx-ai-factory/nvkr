@@ -727,7 +727,7 @@ jobs:
     # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-disk-nvke-node-fde-amd64)
     name: 'Build and package producer evidence for nvke-node-fde-amd64'
     runs-on: 'arc-amd64-kvm'
-    timeout-minutes: 1380
+    timeout-minutes: 1381
     needs: [nvkr-internal-nvke-node-fde-amd64-runtime-167cc2415942, nvkr-process-nvke-node-fde-amd64-fetch-ds-1c1f6080770b, nvkr-tool-syft-amd64]
     if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     environment: 'nvkr-dev-arc'
@@ -773,6 +773,18 @@ jobs:
         with:
           parameters: ${{ fromJSON(steps.nvkr-context.outputs.data)['part-1'] }}
           nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
+      - name: Check disk staging writer availability
+        id: check-stage-writer
+        timeout-minutes: 1
+        env:
+          NVKR_STAGE_USER_PRESENT: '${{ vars.NVKR_DEV_REGISTRY_STAGE_WRITE_USER != '''' }}'
+          NVKR_STAGE_WRITER_PRESENT: '${{ secrets.NVKR_DEV_REGISTRY_STAGE_WRITE != '''' }}'
+        run: |-
+          set -eu
+          if [ "$NVKR_STAGE_WRITER_PRESENT" != true ] || [ "$NVKR_STAGE_USER_PRESENT" != true ]; then
+            echo 'Disk staging requires its stage-only writer secret and registry user variable.' >&2
+            exit 1
+          fi
       - name: 'Build and package producer evidence for nvke-node-fde-amd64'
         id: run-disk
         run: ./nvkr-exec factory github run-disk --plan .github/nvkr-dev/plan.json --output nvke-node-fde-amd64
@@ -960,7 +972,7 @@ jobs:
     # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-disk-nvke-node-fde-arm64)
     name: 'Build and package producer evidence for nvke-node-fde-arm64'
     runs-on: 'arc-arm64-kvm'
-    timeout-minutes: 1380
+    timeout-minutes: 1381
     needs: [nvkr-internal-nvke-node-fde-arm64-runtime-dc0884896991, nvkr-process-nvke-node-fde-arm64-fetch-ds-8e43f9e0070a, nvkr-tool-syft-arm64-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     environment: 'nvkr-dev-arc'
@@ -1001,6 +1013,18 @@ jobs:
           runner-artifact: 'nvkr-exec-arc-arm64-kvm'
           nvkr-ci-storage-read-token: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}
       - *operation-prepare-inputs-part-1
+      - name: Check disk staging writer availability
+        id: check-stage-writer
+        timeout-minutes: 1
+        env:
+          NVKR_STAGE_USER_PRESENT: '${{ vars.NVKR_DEV_REGISTRY_STAGE_WRITE_USER != '''' }}'
+          NVKR_STAGE_WRITER_PRESENT: '${{ secrets.NVKR_DEV_REGISTRY_STAGE_WRITE != '''' }}'
+        run: |-
+          set -eu
+          if [ "$NVKR_STAGE_WRITER_PRESENT" != true ] || [ "$NVKR_STAGE_USER_PRESENT" != true ]; then
+            echo 'Disk staging requires its stage-only writer secret and registry user variable.' >&2
+            exit 1
+          fi
       - name: 'Build and package producer evidence for nvke-node-fde-arm64'
         id: run-disk
         run: ./nvkr-exec factory github run-disk --plan .github/nvkr-dev/plan.json --output nvke-node-fde-arm64
@@ -1063,7 +1087,7 @@ jobs:
     # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-disk-nvke-node-fde-ubuntu24-amd64)
     name: 'Build and package producer evidence for nvke-node-fde-ubuntu24-amd64'
     runs-on: 'arc-amd64-kvm'
-    timeout-minutes: 1380
+    timeout-minutes: 1381
     needs: [nvkr-internal-nvke-node-fde-ubuntu24-amd6-55677ef8592c, nvkr-process-nvke-node-fde-ubuntu24-amd64-dc66eb3c2ff7, nvkr-tool-syft-amd64]
     if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     environment: 'nvkr-dev-arc'
@@ -1098,6 +1122,18 @@ jobs:
       - *checkout-workflow-source
       - *prepare-stage-nvkr-exec-arc-amd64-kvm
       - *operation-prepare-inputs-part-1
+      - name: Check disk staging writer availability
+        id: check-stage-writer
+        timeout-minutes: 1
+        env:
+          NVKR_STAGE_USER_PRESENT: '${{ vars.NVKR_DEV_REGISTRY_STAGE_WRITE_USER != '''' }}'
+          NVKR_STAGE_WRITER_PRESENT: '${{ secrets.NVKR_DEV_REGISTRY_STAGE_WRITE != '''' }}'
+        run: |-
+          set -eu
+          if [ "$NVKR_STAGE_WRITER_PRESENT" != true ] || [ "$NVKR_STAGE_USER_PRESENT" != true ]; then
+            echo 'Disk staging requires its stage-only writer secret and registry user variable.' >&2
+            exit 1
+          fi
       - name: 'Build and package producer evidence for nvke-node-fde-ubuntu24-amd64'
         id: run-disk
         run: ./nvkr-exec factory github run-disk --plan .github/nvkr-dev/plan.json --output nvke-node-fde-ubuntu24-amd64
@@ -1160,7 +1196,7 @@ jobs:
     # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-disk-nvke-node-fde-ubuntu24-arm64)
     name: 'Build and package producer evidence for nvke-node-fde-ubuntu24-arm64'
     runs-on: 'arc-arm64-kvm'
-    timeout-minutes: 1380
+    timeout-minutes: 1381
     needs: [nvkr-internal-nvke-node-fde-ubuntu24-arm6-0426b5143435, nvkr-process-nvke-node-fde-ubuntu24-arm64-9bc7d927f771, nvkr-tool-syft-arm64-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     environment: 'nvkr-dev-arc'
@@ -1195,6 +1231,18 @@ jobs:
       - *checkout-workflow-source
       - *prepare-stage-nvkr-exec-arc-arm64-kvm
       - *operation-prepare-inputs-part-1
+      - name: Check disk staging writer availability
+        id: check-stage-writer
+        timeout-minutes: 1
+        env:
+          NVKR_STAGE_USER_PRESENT: '${{ vars.NVKR_DEV_REGISTRY_STAGE_WRITE_USER != '''' }}'
+          NVKR_STAGE_WRITER_PRESENT: '${{ secrets.NVKR_DEV_REGISTRY_STAGE_WRITE != '''' }}'
+        run: |-
+          set -eu
+          if [ "$NVKR_STAGE_WRITER_PRESENT" != true ] || [ "$NVKR_STAGE_USER_PRESENT" != true ]; then
+            echo 'Disk staging requires its stage-only writer secret and registry user variable.' >&2
+            exit 1
+          fi
       - name: 'Build and package producer evidence for nvke-node-fde-ubuntu24-arm64'
         id: run-disk
         run: ./nvkr-exec factory github run-disk --plan .github/nvkr-dev/plan.json --output nvke-node-fde-ubuntu24-arm64
@@ -1257,7 +1305,7 @@ jobs:
     # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-disk-nvke-node-image-amd64)
     name: 'Build and package producer evidence for nvke-node-image-amd64'
     runs-on: 'arc-amd64-kvm'
-    timeout-minutes: 1380
+    timeout-minutes: 1381
     needs: [nvkr-internal-nvke-node-image-amd64-runti-195d518af3c6, nvkr-process-nvke-node-image-amd64-fetch-3fd22856f227, nvkr-tool-syft-amd64]
     if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     environment: 'nvkr-dev-arc'
@@ -1292,6 +1340,18 @@ jobs:
       - *checkout-workflow-source
       - *prepare-stage-nvkr-exec-arc-amd64-kvm
       - *operation-prepare-inputs-part-1
+      - name: Check disk staging writer availability
+        id: check-stage-writer
+        timeout-minutes: 1
+        env:
+          NVKR_STAGE_USER_PRESENT: '${{ vars.NVKR_DEV_REGISTRY_STAGE_WRITE_USER != '''' }}'
+          NVKR_STAGE_WRITER_PRESENT: '${{ secrets.NVKR_DEV_REGISTRY_STAGE_WRITE != '''' }}'
+        run: |-
+          set -eu
+          if [ "$NVKR_STAGE_WRITER_PRESENT" != true ] || [ "$NVKR_STAGE_USER_PRESENT" != true ]; then
+            echo 'Disk staging requires its stage-only writer secret and registry user variable.' >&2
+            exit 1
+          fi
       - name: 'Build and package producer evidence for nvke-node-image-amd64'
         id: run-disk
         run: ./nvkr-exec factory github run-disk --plan .github/nvkr-dev/plan.json --output nvke-node-image-amd64
@@ -1354,7 +1414,7 @@ jobs:
     # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-disk-nvke-node-image-arm64)
     name: 'Build and package producer evidence for nvke-node-image-arm64'
     runs-on: 'arc-arm64-kvm'
-    timeout-minutes: 1380
+    timeout-minutes: 1381
     needs: [nvkr-internal-nvke-node-image-arm64-runti-6ed83b0dd3ca, nvkr-process-nvke-node-image-arm64-fetch-c36e91a7bdec, nvkr-tool-syft-arm64-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     environment: 'nvkr-dev-arc'
@@ -1389,6 +1449,18 @@ jobs:
       - *checkout-workflow-source
       - *prepare-stage-nvkr-exec-arc-arm64-kvm
       - *operation-prepare-inputs-part-1
+      - name: Check disk staging writer availability
+        id: check-stage-writer
+        timeout-minutes: 1
+        env:
+          NVKR_STAGE_USER_PRESENT: '${{ vars.NVKR_DEV_REGISTRY_STAGE_WRITE_USER != '''' }}'
+          NVKR_STAGE_WRITER_PRESENT: '${{ secrets.NVKR_DEV_REGISTRY_STAGE_WRITE != '''' }}'
+        run: |-
+          set -eu
+          if [ "$NVKR_STAGE_WRITER_PRESENT" != true ] || [ "$NVKR_STAGE_USER_PRESENT" != true ]; then
+            echo 'Disk staging requires its stage-only writer secret and registry user variable.' >&2
+            exit 1
+          fi
       - name: 'Build and package producer evidence for nvke-node-image-arm64'
         id: run-disk
         run: ./nvkr-exec factory github run-disk --plan .github/nvkr-dev/plan.json --output nvke-node-image-arm64
@@ -1451,7 +1523,7 @@ jobs:
     # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-disk-nvke-node-image-ubuntu24-amd64)
     name: 'Build and package producer evidence for nvke-node-image-ubuntu24-amd64'
     runs-on: 'arc-amd64-kvm'
-    timeout-minutes: 1380
+    timeout-minutes: 1381
     needs: [nvkr-internal-nvke-node-image-ubuntu24-am-51705394d221, nvkr-process-nvke-node-image-ubuntu24-amd-d56791e19392, nvkr-tool-syft-amd64]
     if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     environment: 'nvkr-dev-arc'
@@ -1486,6 +1558,18 @@ jobs:
       - *checkout-workflow-source
       - *prepare-stage-nvkr-exec-arc-amd64-kvm
       - *operation-prepare-inputs-part-1
+      - name: Check disk staging writer availability
+        id: check-stage-writer
+        timeout-minutes: 1
+        env:
+          NVKR_STAGE_USER_PRESENT: '${{ vars.NVKR_DEV_REGISTRY_STAGE_WRITE_USER != '''' }}'
+          NVKR_STAGE_WRITER_PRESENT: '${{ secrets.NVKR_DEV_REGISTRY_STAGE_WRITE != '''' }}'
+        run: |-
+          set -eu
+          if [ "$NVKR_STAGE_WRITER_PRESENT" != true ] || [ "$NVKR_STAGE_USER_PRESENT" != true ]; then
+            echo 'Disk staging requires its stage-only writer secret and registry user variable.' >&2
+            exit 1
+          fi
       - name: 'Build and package producer evidence for nvke-node-image-ubuntu24-amd64'
         id: run-disk
         run: ./nvkr-exec factory github run-disk --plan .github/nvkr-dev/plan.json --output nvke-node-image-ubuntu24-amd64
@@ -1548,7 +1632,7 @@ jobs:
     # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-disk-nvke-node-image-ubuntu24-arm64)
     name: 'Build and package producer evidence for nvke-node-image-ubuntu24-arm64'
     runs-on: 'arc-arm64-kvm'
-    timeout-minutes: 1380
+    timeout-minutes: 1381
     needs: [nvkr-internal-nvke-node-image-ubuntu24-ar-e4ce3133a417, nvkr-process-nvke-node-image-ubuntu24-arm-a39156ac9355, nvkr-tool-syft-arm64-linux-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     environment: 'nvkr-dev-arc'
@@ -1583,6 +1667,18 @@ jobs:
       - *checkout-workflow-source
       - *prepare-stage-nvkr-exec-arc-arm64-kvm
       - *operation-prepare-inputs-part-1
+      - name: Check disk staging writer availability
+        id: check-stage-writer
+        timeout-minutes: 1
+        env:
+          NVKR_STAGE_USER_PRESENT: '${{ vars.NVKR_DEV_REGISTRY_STAGE_WRITE_USER != '''' }}'
+          NVKR_STAGE_WRITER_PRESENT: '${{ secrets.NVKR_DEV_REGISTRY_STAGE_WRITE != '''' }}'
+        run: |-
+          set -eu
+          if [ "$NVKR_STAGE_WRITER_PRESENT" != true ] || [ "$NVKR_STAGE_USER_PRESENT" != true ]; then
+            echo 'Disk staging requires its stage-only writer secret and registry user variable.' >&2
+            exit 1
+          fi
       - name: 'Build and package producer evidence for nvke-node-image-ubuntu24-arm64'
         id: run-disk
         run: ./nvkr-exec factory github run-disk --plan .github/nvkr-dev/plan.json --output nvke-node-image-ubuntu24-arm64

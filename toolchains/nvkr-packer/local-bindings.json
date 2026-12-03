@@ -21,7 +21,17 @@
       "nvke-patched-installer-iso-amd64",
       "nvke-spire-agent"
     ],
-    "fromRun": true
+    "fromRun": true,
+    "runtimeProducers": [
+      {
+        "buildDigest": "sha256:5e0a15ee0bb8067974fec7741990a49186fd548963c7770f3090f6bea567ed0e",
+        "component": "nvkr-packer-runtime"
+      },
+      {
+        "buildDigest": "sha256:bd6a2acb85dade51e4b1ee73e9a5c1f2f076dfd5fdeb5f4f6e62dabb8e5b7067",
+        "component": "nvkr-packer-runtime-nightly"
+      }
+    ]
   },
   {
     "catalog": "node-images",
@@ -40,7 +50,13 @@
       "nvke-patched-installer-iso-amd64",
       "nvke-spire-agent"
     ],
-    "fromRun": true
+    "fromRun": true,
+    "runtimeProducers": [
+      {
+        "buildDigest": "sha256:df4569c1809d122d48cd7b21538962eea0fa08006dc3101948ac3d7af72bd3c7",
+        "component": "nvkr-packer-runtime"
+      }
+    ]
   },
   {
     "catalog": "nvke",

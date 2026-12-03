@@ -46,8 +46,12 @@ func TestPackerGuestReportTransport(t *testing.T) {
 		want         e.Code
 		diagnostic   string
 		copyFailure  bool
+		trailer      []byte
 	}{
 		{name: "exact report", member: "guest.cdx.json", kind: tar.TypeReg},
+		{name: "zero padding", member: "guest.cdx.json", kind: tar.TypeReg, trailer: make([]byte, 8192)},
+		{name: "hidden trailer", member: "guest.cdx.json", kind: tar.TypeReg, trailer: []byte("hidden"), want: e.CodeVerifyFailed, diagnostic: "nonzero bytes after tar end"},
+		{name: "hidden trailer after padding", member: "guest.cdx.json", kind: tar.TypeReg, trailer: append(make([]byte, 8192), 'x'), want: e.CodeVerifyFailed, diagnostic: "nonzero bytes after tar end"},
 		{name: "wrong report", member: "other.json", kind: tar.TypeReg, want: e.CodeVerifyFailed, diagnostic: "entry name differs"},
 		{name: "directory traversal", member: "../guest.cdx.json", kind: tar.TypeReg, want: e.CodeVerifyFailed, diagnostic: "entry name differs"},
 		{name: "symlink", member: "guest.cdx.json", kind: tar.TypeSymlink, want: e.CodeVerifyFailed, diagnostic: "entry type"},
@@ -87,7 +91,7 @@ func TestPackerGuestReportTransport(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			runtime := &guestReportRuntime{data: archive.Bytes()}
+			runtime := &guestReportRuntime{data: append(archive.Bytes(), tc.trailer...)}
 			if tc.copyFailure {
 				runtime.err = errors.New("synthetic copy failure")
 			}

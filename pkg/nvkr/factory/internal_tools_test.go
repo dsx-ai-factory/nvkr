@@ -102,8 +102,15 @@ func TestInternalRuntimeChangesDiskBuild(t *testing.T) {
 	if before == after || original.InternalTools[0].BuildDigest == updated.InternalTools[0].BuildDigest {
 		t.Fatal("helper producer change did not change helper Build and Plan identities")
 	}
-	if reflect.DeepEqual(original.LifecycleOutputs, updated.LifecycleOutputs) {
-		t.Fatal("runtime change did not change disk logical Build identity")
+	if len(original.LifecycleOutputs) != 1 || len(updated.LifecycleOutputs) != 1 {
+		t.Fatal("fixture must select one disk output")
+	}
+	beforeOutput, afterOutput := original.LifecycleOutputs[0], updated.LifecycleOutputs[0]
+	if beforeOutput.Name != afterOutput.Name || !reflect.DeepEqual(beforeOutput.Components, afterOutput.Components) {
+		t.Fatal("runtime change altered disk output membership")
+	}
+	if beforeOutput.BuildDigest == afterOutput.BuildDigest {
+		t.Fatal("runtime change did not change the same disk output's Build digest")
 	}
 }
 

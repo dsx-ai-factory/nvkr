@@ -408,6 +408,9 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 			fmt.Fprintf(&body, "        run: %s\n", githubRunnerCommand(plan, "prepare-images", "stage", stage.ID))
 		}
 		if stage.DiskOutput != "" {
+			if stagedDiskRoute(plan, outputPublicationRoute(stage.DiskOutput)) {
+				writeStagedDiskPreflight(&body)
+			}
 			fmt.Fprintf(&body, "      - name: %s\n        id: run-disk\n", yamlSingle(stage.Name))
 			if minutes := githubDiskStepTimeoutMinutes(stage); minutes != 0 {
 				fmt.Fprintf(&body, "        timeout-minutes: %d\n", minutes)

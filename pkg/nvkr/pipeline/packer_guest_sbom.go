@@ -98,6 +98,26 @@ func collectPackerGuestSBOM(ctx context.Context, runtime packerContainerRuntime,
 	if err != io.EOF {
 		return nil, errors.Join(guestReportTransportError("tar trailing header read failed", err, next), report.Close())
 	}
+	// archive/tar stops at the end markers. Docker may append zero padding,
+	// but no additional payload may hide beyond those markers.
+	var padding [4096]byte
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, errors.Join(guestReportTransportError("tar padding read canceled", e.Wrap(e.CodeTimeout, err, "guest inventory transport canceled"), nil), report.Close())
+		}
+		n, err := file.Read(padding[:])
+		for _, b := range padding[:n] {
+			if b != 0 {
+				return nil, errors.Join(guestReportTransportError("nonzero bytes after tar end", nil, nil), report.Close())
+			}
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, errors.Join(guestReportTransportError("tar padding read failed", err, nil), report.Close())
+		}
+	}
 	return report, nil
 }
 

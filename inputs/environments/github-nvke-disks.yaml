@@ -35,7 +35,7 @@ kind: Environment
 metadata:
   description: Signed NVKE disks candidate publication in its independent workflow
     and registry namespace. Native disks build their Packer runtimes in each job and
-    publish guest-reported package inventory bound to the final QCOW2.
+    are configured to publish guest-reported package inventory bound to the final QCOW2.
   name: nvke-disks-github
 publication:
   credentialRef: github:NVKR_REGISTRY_WRITE

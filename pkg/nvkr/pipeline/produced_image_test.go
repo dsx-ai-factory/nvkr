@@ -23,6 +23,30 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/tarball"
 )
 
+func TestCompletedRuntimeImageObservationRequiresLocalAddress(t *testing.T) {
+	binding := ProducedImageBinding{BuildDigest: "sha256:" + strings.Repeat("a", 64), Component: "runtime", Platform: "linux/amd64",
+		ArchiveDigest: "sha256:" + strings.Repeat("b", 64), ManifestDigest: "sha256:" + strings.Repeat("c", 64), ConfigDigest: "sha256:" + strings.Repeat("d", 64)}
+	node := ir.Node{ToolchainProducer: &ir.ProducedToolchain{BuildDigest: binding.BuildDigest, Component: binding.Component}, ToolchainPlatform: binding.Platform}
+	for _, tc := range []struct {
+		name, local string
+		valid       bool
+	}{
+		{"unloaded", "", false}, {"classic store", binding.ConfigDigest, true}, {"containerd store", binding.ManifestDigest, true}, {"foreign address", binding.ArchiveDigest, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := binding
+			b.LocalImageDigest = tc.local
+			err := ValidateRuntimeImageObservation(node, ArtifactResult{RuntimeImage: &b})
+			if tc.valid && err != nil || !tc.valid && packerErrorCode(err) != e.CodeVerifyFailed {
+				t.Fatalf("completed observation: %v", err)
+			}
+		})
+	}
+	if !binding.validLocalImageDigest() {
+		t.Fatal("fresh unloaded producer binding must remain representable")
+	}
+}
+
 func producedImageArchive(t *testing.T, platform, fault string) (*heldfile.File, string, string) {
 	t.Helper()
 	root := t.TempDir()

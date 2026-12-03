@@ -69,12 +69,7 @@ func (owner *LocalRunResult) originalGuestInventory(ctx context.Context, plan *P
 	root := artifacts[expected.ArtifactID]
 	owner.diskMu.Lock()
 	closed := owner.diskClosed || owner.diskClosing
-	var payload *pipeline.PackerArtifact
-	for _, completion := range owner.diskCompletions {
-		if completion.NodeID == root.Producer && completion.PlanDigest == identity && completion.Payload != nil {
-			payload, _ = completion.Payload.content.(*pipeline.PackerArtifact)
-		}
-	}
+	payload := selectGuestInventoryCompletion(owner.diskCompletions, identity, root.Producer)
 	owner.diskMu.Unlock()
 	if closed || payload == nil {
 		return nil, "", e.New(e.CodeGateUnmet, "guest inventory has no original open Packer attempt")
@@ -97,6 +92,18 @@ func (owner *LocalRunResult) originalGuestInventory(ctx context.Context, plan *P
 		return raw, scanner, nil
 	}
 	return nil, "", e.New(e.CodePipelineDrift, "guest inventory has no selected Build")
+}
+
+// Selection is descriptive; GuestSBOMContext still authenticates the selected
+// live Packer capability. The caller holds diskMu while inspecting completions.
+func selectGuestInventoryCompletion(completions []diskProducerCompletion, planDigest, nodeID string) *pipeline.PackerArtifact {
+	var payload *pipeline.PackerArtifact
+	for _, completion := range completions {
+		if completion.NodeID == nodeID && completion.PlanDigest == planDigest && completion.Payload != nil {
+			payload, _ = completion.Payload.content.(*pipeline.PackerArtifact)
+		}
+	}
+	return payload
 }
 
 func validateGuestDiskDocument(plan *Plan, output, component, subject string, bom *sbom.BOM, runtimes ...sbom.RuntimeToolchain) error {

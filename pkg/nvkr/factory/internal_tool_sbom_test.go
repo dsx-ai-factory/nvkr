@@ -17,7 +17,7 @@ import (
 )
 
 func TestInternalToolSBOMOfflineLaunch(t *testing.T) {
-	plan := acquiredInternalToolPlan(t, "linux/amd64", "https://example.test/helper", "sha256:"+strings.Repeat("a", 64))
+	_, plan := internalRuntimePlanFixture(t, "linux/amd64")
 	plan.Environment.Runtime.Runtime = "docker"
 	var err error
 	plan.EnvironmentDigest, err = plan.Environment.Digest()
@@ -71,7 +71,7 @@ func TestInternalToolSBOMOfflineLaunch(t *testing.T) {
 }
 
 func TestInternalToolSBOMHasSeparateDeadlineReserve(t *testing.T) {
-	plan := acquiredInternalToolPlan(t, "linux/amd64", "https://example.test/helper", "sha256:"+strings.Repeat("a", 64))
+	_, plan := internalRuntimePlanFixture(t, "linux/amd64")
 	stages, _, err := githubStages(plan)
 	if err != nil {
 		t.Fatal(err)
@@ -109,10 +109,4 @@ func TestInternalToolSBOMHasSeparateDeadlineReserve(t *testing.T) {
 			t.Fatalf("scanner dispatch: %v, seen=%v", err, seen)
 		}
 	}
-}
-
-// Runtime production is exercised separately; this fixture checks offline evidence routing.
-func acquiredInternalToolPlan(t *testing.T, platform, _, _ string) *Plan {
-	_, plan := internalRuntimePlanFixture(t, platform)
-	return plan
 }

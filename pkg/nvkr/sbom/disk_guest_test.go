@@ -19,6 +19,8 @@ func TestDiskGuestInventoryProjection(t *testing.T) {
 		want      e.Code
 	}{
 		{"exact", guestInventoryFixture, ""},
+		{"nested package", strings.Replace(guestInventoryFixture, `"type":"library"`, `"components":[{"type":"library","name":"child"}],"type":"library"`, 1), e.CodeVerifyFailed},
+		{"nested package under file", strings.Replace(guestInventoryFixture, `"type":"library"`, `"components":[{"type":"library","name":"child"}],"type":"file"`, 1), e.CodeVerifyFailed},
 		{"empty", `{"bomFormat":"CycloneDX","specVersion":"1.5","components":[]}`, e.CodeProvenanceMissing},
 		{"OS only", strings.Replace(guestInventoryFixture, "library", "operating-system", 1), e.CodeProvenanceMissing},
 		{"files only", strings.Replace(guestInventoryFixture, "library", "file", 1), e.CodeProvenanceMissing},

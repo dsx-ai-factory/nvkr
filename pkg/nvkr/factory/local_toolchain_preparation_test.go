@@ -359,7 +359,47 @@ func TestLocalToolchainPreparationReplacesRuntimeSelection(t *testing.T) {
 			if runtime.GOOS != "linux" || runtime.GOARCH != arch {
 				assertFactoryErrorCode(t, admitLocalInternalTools(plan), e.CodeEngineCapability)
 			}
-			bindings := []LocalToolchainBinding{{Catalog: stack.Catalog.Metadata.Name, Arch: arch, FromRun: true, Components: []string{"image"}}}
+			producer := ir.ProducedToolchain{BuildDigest: plan.InternalTools[0].BuildDigest, Component: plan.InternalTools[0].Component}
+			bindings := []LocalToolchainBinding{{Catalog: stack.Catalog.Metadata.Name, Arch: arch, FromRun: true, RuntimeProducers: []ir.ProducedToolchain{producer}, Components: []string{"image"}}}
+			t.Run("different valid runtime producer", func(t *testing.T) {
+				changedCatalog := *stack.Catalog
+				changedCatalog.Components = make(map[string]catalog.Component, len(stack.Catalog.Components))
+				for name, component := range stack.Catalog.Components {
+					changedCatalog.Components[name] = component
+				}
+				changed := changedCatalog.Components[producer.Component]
+				changed.BuildCommand = []string{"buildctl-daemonless.sh", "build", "--opt", "build-arg:COMPATIBILITY=changed"}
+				changedCatalog.Components[producer.Component] = changed
+				changedStack, err := catalog.ApplyStack(&changedCatalog)
+				if err != nil {
+					t.Fatal(err)
+				}
+				foreign, err := Compile(t.Context(), plan.Definition, env, changedStack, "test")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if foreign.InternalTools[0].BuildDigest == producer.BuildDigest {
+					t.Fatal("fixture did not change runtime producer")
+				}
+				_, err = CompileLocalToolchainPreparation(t.Context(), foreign, bindings, arch)
+				assertFactoryErrorCode(t, err, e.CodeUnverifiedRef)
+			})
+			for _, wrong := range []struct {
+				name      string
+				producers []ir.ProducedToolchain
+				code      e.Code
+			}{
+				{"missing producer", nil, e.CodeInvalidCatalog},
+				{"foreign valid Build", []ir.ProducedToolchain{{BuildDigest: "sha256:" + strings.Repeat("f", 64), Component: producer.Component}}, e.CodeUnverifiedRef},
+				{"foreign component", []ir.ProducedToolchain{{BuildDigest: producer.BuildDigest, Component: "foreign"}}, e.CodeUnverifiedRef},
+			} {
+				t.Run(wrong.name, func(t *testing.T) {
+					rules := slices.Clone(bindings)
+					rules[0].RuntimeProducers = wrong.producers
+					_, err := CompileLocalToolchainPreparation(t.Context(), plan, rules, arch)
+					assertFactoryErrorCode(t, err, wrong.code)
+				})
+			}
 			preparation, err := CompileLocalToolchainPreparation(t.Context(), plan, bindings, arch)
 			if err != nil {
 				t.Fatal(err)
@@ -369,6 +409,10 @@ func TestLocalToolchainPreparationReplacesRuntimeSelection(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			t.Run("unrelated static consumer", func(t *testing.T) {
+				_, err := CompileLocalToolchainPreparation(t.Context(), selected, bindings, arch)
+				assertFactoryErrorCode(t, err, e.CodeUnverifiedRef)
+			})
 			if len(selected.InternalTools) != 0 || len(selected.Definition.Outputs[0].RuntimeTools) != 0 || len(scopes) != 1 {
 				t.Fatal("local replacement retained an unused in-Run producer or lost its exact scope")
 			}
@@ -381,6 +425,41 @@ func TestLocalToolchainPreparationReplacesRuntimeSelection(t *testing.T) {
 			scopes[0].Overlay.Components["image"].Component.ToolchainImage = "sha256:" + strings.Repeat("f", 64)
 			if err := preparation.Verify(t.Context(), selected, image); err != nil {
 				t.Fatalf("returned scope mutated retained preparation: %v", err)
+			}
+		})
+	}
+}
+
+func TestLocalToolchainPreparedNativePackerException(t *testing.T) {
+	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		t.Skip("native Mac Packer compatibility")
+	}
+	layout, digest := nativePackerBundleFixture(t, "packer-toolchain", runtime.GOOS, runtime.GOARCH)
+	plan := &Plan{Environment: authored.Environment{Runtime: authored.Runtime{NativeToolchains: map[string]authored.NativeToolchain{digest: {Layout: layout, Bundle: "packer-tools"}}}}}
+	for _, scenario := range []string{"exact", "arbitrary static", "wrong host", "missing bundle"} {
+		t.Run(scenario, func(t *testing.T) {
+			component := catalog.Component{FromSource: true, BuilderType: catalog.BuilderVMImage, ToolchainImage: digest, ToolchainImages: map[string]string{"arm64": digest}, Packer: &catalog.PackerConfig{},
+				BuildRequirements: &execution.Requirements{AllowedHostPlatforms: []execution.HostPlatform{execution.HostPlatformDarwinARM64}, Capabilities: []execution.CapabilityRequirement{{Name: execution.CapabilityHVF, Policy: execution.CapabilityForbidden}}}}
+			switch scenario {
+			case "arbitrary static":
+				component.ToolchainImage = "sha256:" + strings.Repeat("f", 64)
+			case "wrong host":
+				component.BuildRequirements.AllowedHostPlatforms = []execution.HostPlatform{execution.HostPlatform("linux/arm64")}
+			case "missing bundle":
+				copy := *plan
+				copy.Environment = plan.Environment.Clone()
+				copy.Environment.Runtime.NativeToolchains[digest] = authored.NativeToolchain{Layout: layout, Bundle: "foreign"}
+				err := admitPreparedNativePacker(t.Context(), &copy, component, "arm64")
+				assertFactoryErrorCode(t, err, e.CodeUnverifiedRef)
+				return
+			}
+			err := admitPreparedNativePacker(t.Context(), plan, component, "arm64")
+			if scenario == "exact" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				assertFactoryErrorCode(t, err, e.CodeUnverifiedRef)
 			}
 		})
 	}

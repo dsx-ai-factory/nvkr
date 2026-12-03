@@ -119,8 +119,11 @@ func githubDiskStageBudget(plan *Plan, stage githubStage) (time.Duration, int, e
 	// The helper returns before the provider boundary, leaving time for owner
 	// cleanup and failure diagnostics. Earlier caller deadlines still win.
 	uploadMinutes := githubDiskDiagnosticUploadMinutes // failed Packer diagnostics
+	if packageScan {
+		uploadMinutes = 0
+	}
 	if stagedDiskRoute(plan, outputPublicationRoute(stage.DiskOutput)) {
-		uploadMinutes += 35 // fixed destination stage-writer step
+		uploadMinutes += 35 + githubDiskStagePreflightMinutes // fixed availability check and destination writer
 	}
 	overhead := uint64((githubDiskProviderOverheadMinutes + githubDiskCleanupHeadroomMinutes + uploadMinutes) * 60)
 	if total > maximum-overhead {

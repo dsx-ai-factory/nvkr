@@ -59,7 +59,7 @@
   ],
   "kind": "Environment",
   "metadata": {
-    "description": "Dispatch-frozen NVKE composite candidate publication in its own partitioned workflow and registry namespace. Native disks build their Packer runtimes in each job and publish guest-reported package inventory bound to the final QCOW2.",
+    "description": "Dispatch-frozen NVKE composite candidate publication in its own partitioned workflow and registry namespace. Native disks build their Packer runtimes in each job and are configured to publish guest-reported package inventory bound to the final QCOW2.",
     "name": "nvke-nightly-github"
   },
   "publication": {

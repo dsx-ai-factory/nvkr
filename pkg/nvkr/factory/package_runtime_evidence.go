@@ -26,13 +26,17 @@ type packageRuntimeUse struct {
 	Observation   string                        `json:"observation"`
 	SBOM          string                        `json:"sbom"`
 	ConsumerIndex string                        `json:"consumerIndex"`
+	RuntimeResult string                        `json:"runtimeResult"`
 }
 
 func (record packageRuntimeUse) validate() error {
 	if record.SchemaVersion != "nvkr.dev/package-runtime-use/v1" || record.Consumer == "" || record.Tool == "" || record.SubjectSize <= 0 || record.Binding.Component == "" || (record.Binding.Platform != "linux/amd64" && record.Binding.Platform != "linux/arm64") {
 		return e.New(e.CodeVerifyFailed, "package runtime use lacks its exact bounded identity")
 	}
-	for _, digest := range []string{record.PlanDigest, record.SubjectDigest, record.Observation, record.SBOM, record.ConsumerIndex, record.Binding.BuildDigest, record.Binding.ArchiveDigest, record.Binding.ManifestDigest, record.Binding.ConfigDigest} {
+	if record.Binding.LocalImageDigest == "" || (record.Binding.LocalImageDigest != record.Binding.ConfigDigest && record.Binding.LocalImageDigest != record.Binding.ManifestDigest) {
+		return e.New(e.CodeVerifyFailed, "package runtime use lacks its admitted local image address")
+	}
+	for _, digest := range []string{record.PlanDigest, record.SubjectDigest, record.Observation, record.SBOM, record.ConsumerIndex, record.RuntimeResult, record.Binding.BuildDigest, record.Binding.ArchiveDigest, record.Binding.ManifestDigest, record.Binding.ConfigDigest} {
 		if !canonical.IsDigest(digest) {
 			return e.New(e.CodeVerifyFailed, "package runtime use has an invalid byte binding")
 		}
@@ -111,6 +115,7 @@ func expectedPackageRuntimeUse(ctx context.Context, plan *Plan, node Node, local
 	}{
 		{artifacts[tool.ObservationArtifactID].Path, &record.Observation}, {filepath.Join(artifacts[tool.SBOMArtifactID].Path, "index.json"), &record.SBOM},
 		{filepath.Join(artifacts["sbom/"+node.BuildTarget].Path, "index.json"), &record.ConsumerIndex},
+		{artifacts[tool.ResultArtifactID].Path, &record.RuntimeResult},
 	} {
 		path, err := local(item.path)
 		if err != nil {
@@ -149,7 +154,12 @@ func validatePackageRuntimeUse(ctx context.Context, plan *Plan, node Node, direc
 	if expected != record {
 		return e.New(e.CodeVerifyFailed, "package runtime evidence changes its completed scan")
 	}
-	_, artifacts := planIndex(plan)
+	nodes, artifacts := planIndex(plan)
+	for _, id := range []string{tool.ObservationArtifactID, tool.SBOMArtifactID} {
+		if err := validateInternalToolEvidenceAt(ctx, plan, tool, nodes[artifacts[id].Producer], artifacts, local); err != nil {
+			return err
+		}
+	}
 	path, err := local(artifacts[tool.ResultArtifactID].Path)
 	if err != nil {
 		return err

@@ -5,11 +5,11 @@
    ssh_handshake_attempts = 10000
  
 -  shutdown_command = "sudo shutdown -P now"
-+  shutdown_command = "sudo find /home/ubuntu/.ssh -maxdepth 1 -name authorized_keys -delete && sudo shutdown -P now"
++  shutdown_command = "sudo sh -ec 'if test -e /home/ubuntu/.ssh/authorized_keys || test -L /home/ubuntu/.ssh/authorized_keys; then unlink /home/ubuntu/.ssh/authorized_keys; fi; test ! -e /home/ubuntu/.ssh/authorized_keys; test ! -L /home/ubuntu/.ssh/authorized_keys; shutdown -P now'"
    vm_name          = "nvke-node.qcow2"
    output_directory = "${var.output_directory}/fde"
    headless         = true
-@@ -161,6 +161,36 @@
+@@ -161,6 +161,34 @@
      script           = "${local.project_root}/scripts/provision.sh"
    }
  
@@ -20,26 +20,24 @@
 +  }
 +
 +  provisioner "shell" {
-+    inline = [
-+      "printf '%s  %s\\n' '${local.guest_scanner_sha256}' /var/tmp/nvkr-syft | sha256sum -c",
-+      "chmod 0755 /var/tmp/nvkr-syft",
-+      "sudo unshare --net env SYFT_FILE_METADATA_SELECTION=none SYFT_CACHE_TTL=0 SYFT_CHECK_FOR_APP_UPDATE=false SYFT_GOLANG_SEARCH_REMOTE_LICENSES=false SYFT_JAVA_USE_NETWORK=false /var/tmp/nvkr-syft scan dir:/ --exclude ./proc --exclude ./sys --exclude ./dev --exclude ./run --exclude ./var/tmp/nvkr-syft --exclude ./var/tmp/nvkr-guest.cdx.json --output cyclonedx-json@1.5=/var/tmp/nvkr-guest.cdx.json",
-+      "sudo chmod 0644 /var/tmp/nvkr-guest.cdx.json",
++    script = "${local.project_root}/scripts/guest-inventory.sh"
++    environment_vars = [
++      "NVKR_GUEST_ACTION=scan",
++      "NVKR_GUEST_SCANNER_SHA256=${local.guest_scanner_sha256}",
 +    ]
 +  }
 +
 +  provisioner "file" {
 +    direction   = "download"
-+    source      = "/var/tmp/nvkr-guest.cdx.json"
++    source      = "/var/tmp/nvkr-guest-scan/guest.cdx.json"
 +    destination = "${var.output_directory}/fde/guest.cdx.json"
 +  }
 +
 +  provisioner "shell" {
-+    inline = [
-+      "sudo unlink /var/tmp/nvkr-syft",
-+      "sudo unlink /var/tmp/nvkr-guest.cdx.json",
-+      "for cache in /root/.cache/syft /home/ubuntu/.cache/syft; do if sudo test -e \"$cache\"; then sudo find \"$cache\" -depth -delete; fi; done",
-+      "sudo fstrim -av || true",
++    script = "${local.project_root}/scripts/guest-inventory.sh"
++    environment_vars = [
++      "NVKR_GUEST_ACTION=cleanup",
++      "NVKR_GUEST_SCANNER_SHA256=${local.guest_scanner_sha256}",
 +    ]
 +  }
 +
@@ -53,11 +51,11 @@
    ssh_handshake_attempts = 10000
  
 -  shutdown_command = "sudo shutdown -P now"
-+  shutdown_command = "sudo find /home/ubuntu/.ssh -maxdepth 1 -name authorized_keys -delete && sudo shutdown -P now"
++  shutdown_command = "sudo sh -ec 'if test -e /home/ubuntu/.ssh/authorized_keys || test -L /home/ubuntu/.ssh/authorized_keys; then unlink /home/ubuntu/.ssh/authorized_keys; fi; test ! -e /home/ubuntu/.ssh/authorized_keys; test ! -L /home/ubuntu/.ssh/authorized_keys; shutdown -P now'"
    vm_name          = "nvke-node.qcow2"
    output_directory = "${var.output_directory}/non-fde"
    headless         = true
-@@ -159,6 +159,36 @@
+@@ -159,6 +159,34 @@
      script           = "${local.project_root}/scripts/provision.sh"
    }
  
@@ -68,26 +66,24 @@
 +  }
 +
 +  provisioner "shell" {
-+    inline = [
-+      "printf '%s  %s\\n' '${local.guest_scanner_sha256}' /var/tmp/nvkr-syft | sha256sum -c",
-+      "chmod 0755 /var/tmp/nvkr-syft",
-+      "sudo unshare --net env SYFT_FILE_METADATA_SELECTION=none SYFT_CACHE_TTL=0 SYFT_CHECK_FOR_APP_UPDATE=false SYFT_GOLANG_SEARCH_REMOTE_LICENSES=false SYFT_JAVA_USE_NETWORK=false /var/tmp/nvkr-syft scan dir:/ --exclude ./proc --exclude ./sys --exclude ./dev --exclude ./run --exclude ./var/tmp/nvkr-syft --exclude ./var/tmp/nvkr-guest.cdx.json --output cyclonedx-json@1.5=/var/tmp/nvkr-guest.cdx.json",
-+      "sudo chmod 0644 /var/tmp/nvkr-guest.cdx.json",
++    script = "${local.project_root}/scripts/guest-inventory.sh"
++    environment_vars = [
++      "NVKR_GUEST_ACTION=scan",
++      "NVKR_GUEST_SCANNER_SHA256=${local.guest_scanner_sha256}",
 +    ]
 +  }
 +
 +  provisioner "file" {
 +    direction   = "download"
-+    source      = "/var/tmp/nvkr-guest.cdx.json"
++    source      = "/var/tmp/nvkr-guest-scan/guest.cdx.json"
 +    destination = "${var.output_directory}/non-fde/guest.cdx.json"
 +  }
 +
 +  provisioner "shell" {
-+    inline = [
-+      "sudo unlink /var/tmp/nvkr-syft",
-+      "sudo unlink /var/tmp/nvkr-guest.cdx.json",
-+      "for cache in /root/.cache/syft /home/ubuntu/.cache/syft; do if sudo test -e \"$cache\"; then sudo find \"$cache\" -depth -delete; fi; done",
-+      "sudo fstrim -av || true",
++    script = "${local.project_root}/scripts/guest-inventory.sh"
++    environment_vars = [
++      "NVKR_GUEST_ACTION=cleanup",
++      "NVKR_GUEST_SCANNER_SHA256=${local.guest_scanner_sha256}",
 +    ]
 +  }
 +
@@ -127,3 +123,57 @@
  
  sudo install -d -m 0755 /etc/cloud/cloud.cfg.d /etc/netplan
  sudo install -m 0644 "${SRC}/99-disable-network-config.cfg" /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg
+--- /dev/null
++++ b/os-image/packer/scripts/guest-inventory.sh
+@@ -0,0 +1,51 @@
++#!/bin/sh
++# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
++# SPDX-License-Identifier: Apache-2.0
++set -eu
++
++stage=/var/tmp/nvkr-guest-scan
++upload=/var/tmp/nvkr-syft
++report="$stage/guest.cdx.json"
++case "${NVKR_GUEST_ACTION:?}" in
++  scan)
++    # A fresh root-owned directory prevents replacement between verification and
++    # execution. Verify the installed copy, never the user-writable upload.
++    sudo mkdir -m 0755 "$stage"
++    sudo install -m 0755 "$upload" "$stage/syft"
++    printf '%s  %s\n' "${NVKR_GUEST_SCANNER_SHA256:?}" "$stage/syft" | sudo sha256sum -c -
++    sudo mkdir -m 0700 "$stage/cache"
++    printf '{}\n' | sudo tee "$stage/config.yaml" >/dev/null
++    sudo unshare --net env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \
++      HOME="$stage" XDG_CACHE_HOME="$stage/cache" SYFT_CACHE_DIR="$stage/cache" \
++      SYFT_FILE_METADATA_SELECTION=none SYFT_CACHE_TTL=0 \
++      SYFT_CHECK_FOR_APP_UPDATE=false SYFT_GOLANG_SEARCH_REMOTE_LICENSES=false \
++      SYFT_JAVA_USE_NETWORK=false \
++      "$stage/syft" -c "$stage/config.yaml" scan dir:/ \
++      --exclude ./proc --exclude ./sys --exclude ./dev --exclude ./run \
++      --exclude ./var/tmp/nvkr-syft --exclude ./var/tmp/nvkr-guest-scan \
++      --output "cyclonedx-json@1.5=$report"
++    sudo test -f "$report"
++    sudo test ! -L "$report"
++    bytes=$(sudo stat -c %s "$report")
++    case "$bytes" in ''|*[!0-9]*) exit 1 ;; esac
++    if [ "$bytes" -eq 0 ] || [ "$bytes" -gt 33554432 ]; then
++      echo 'Guest inventory must be nonempty and at most 32 MiB before download.' >&2
++      exit 1
++    fi
++    sudo chmod 0644 "$report"
++    ;;
++  cleanup)
++    # Only this invocation's fresh staging directory is removed. Existing Syft
++    # caches in /root or /home/ubuntu are outside the cleanup scope.
++    sudo test -d "$stage"
++    sudo test ! -L "$stage"
++    sudo find "$stage" -depth -delete
++    sudo unlink "$upload"
++    sudo test ! -e "$stage"
++    sudo test ! -L "$stage"
++    sudo test ! -e "$upload"
++    sudo test ! -L "$upload"
++    sudo fstrim -av || true
++    ;;
++  *) echo 'Unsupported guest inventory action.' >&2; exit 1 ;;
++esac

@@ -80,7 +80,6 @@ func TestOriginalGuestInventoryRejectsSubstitutedOwnership(t *testing.T) {
 		{"canceled", e.CodeTimeout}, {"foreign Plan", e.CodeVerifyFailed},
 		{"foreign output", e.CodeVerifyFailed}, {"foreign Build", e.CodeVerifyFailed}, {"foreign artifact", e.CodeVerifyFailed},
 		{"closed owner", e.CodeGateUnmet}, {"missing completion", e.CodeGateUnmet},
-		{"foreign completion Plan", e.CodeGateUnmet}, {"foreign completion node", e.CodeGateUnmet},
 		{"described payload", e.CodeGateUnmet}, {"forged Packer receipt", e.CodeGateUnmet},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -111,10 +110,6 @@ func TestOriginalGuestInventoryRejectsSubstitutedOwnership(t *testing.T) {
 				}
 			case "missing completion":
 				owner.diskCompletions = nil
-			case "foreign completion Plan":
-				owner.diskCompletions[0].PlanDigest = "sha256:" + strings.Repeat("f", 64)
-			case "foreign completion node":
-				owner.diskCompletions[0].NodeID += "-sibling"
 			case "forged Packer receipt":
 				owner.diskCompletions[0].Payload.content = &pipeline.PackerArtifact{}
 			}
@@ -122,6 +117,30 @@ func TestOriginalGuestInventoryRejectsSubstitutedOwnership(t *testing.T) {
 			assertFactoryErrorCode(t, err, tc.code)
 			if raw != nil || scanner != "" {
 				t.Fatal("substituted owner yielded guest evidence")
+			}
+		})
+	}
+}
+
+func TestGuestInventoryCompletionSelection(t *testing.T) {
+	// Distinct opaque placeholders test selection only, never evidence issuance.
+	exact, foreign := &pipeline.PackerArtifact{}, &pipeline.PackerArtifact{}
+	for _, tc := range []struct {
+		name, plan, node string
+		want             *pipeline.PackerArtifact
+	}{
+		{"exact", "plan", "node", exact},
+		{"foreign Plan", "other-plan", "node", nil},
+		{"foreign node", "plan", "other-node", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			completions := []diskProducerCompletion{
+				{PlanDigest: "plan", NodeID: "node", Payload: &diskPayload{content: exact}},
+				{PlanDigest: "foreign-plan", NodeID: "node", Payload: &diskPayload{content: foreign}},
+				{PlanDigest: "plan", NodeID: "foreign-node", Payload: &diskPayload{content: foreign}},
+			}
+			if got := selectGuestInventoryCompletion(completions, tc.plan, tc.node); got != tc.want {
+				t.Fatalf("selected %p, want %p", got, tc.want)
 			}
 		})
 	}

@@ -34,7 +34,7 @@ kind: Environment
 metadata:
   description: Signed NVKE composite candidate publication in its own partitioned
     workflow and registry namespace. Native disks build their Packer runtimes in each
-    job and publish guest-reported package inventory bound to the final QCOW2.
+    job and are configured to publish guest-reported package inventory bound to the final QCOW2.
   name: nvke-github
 publication:
   credentialRef: github:NVKR_REGISTRY_WRITE

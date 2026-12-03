@@ -31,11 +31,17 @@ func diskBuildDocuments(build BuildPlan, hashes map[string]string, runtimes ...s
 	if err != nil {
 		return nil, err
 	}
-	for _, name := range sortedKeys(documents) {
-		documents[name], err = sbom.ForDiskBuildProvenance(documents[name], hashes[name])
+	return diskProvenanceDocuments(documents, hashes)
+}
+
+func diskProvenanceDocuments(sources map[string]*sbom.BOM, hashes map[string]string) (map[string]*sbom.BOM, error) {
+	documents := make(map[string]*sbom.BOM, len(sources))
+	for _, name := range sortedKeys(sources) {
+		document, err := sbom.ForDiskBuildProvenance(sources[name], hashes[name])
 		if err != nil {
 			return nil, err
 		}
+		documents[name] = document
 	}
 	return documents, nil
 }
@@ -108,16 +114,16 @@ func (owner *LocalRunResult) packageDiskBuildProvenance(ctx context.Context, pla
 	if err != nil {
 		return err
 	}
-	documents, err := diskBuildDocuments(build, hashes, runtimes...)
+	sources, _, err := sbom.PerArtifact(&buildgraph.Resolved{Platform: build.Platform, Components: build.ResolvedComponents}, build.BuildDigest, hashes, runtimes...)
+	if err != nil {
+		return err
+	}
+	documents, err := diskProvenanceDocuments(sources, hashes)
 	if err != nil {
 		return err
 	}
 	if diskGuestInventory(plan, expected.Name) {
 		raw, scanner, err := owner.originalGuestInventory(ctx, plan, expected)
-		if err != nil {
-			return err
-		}
-		sources, _, err := sbom.PerArtifact(&buildgraph.Resolved{Platform: build.Platform, Components: build.ResolvedComponents}, build.BuildDigest, hashes, runtimes...)
 		if err != nil {
 			return err
 		}

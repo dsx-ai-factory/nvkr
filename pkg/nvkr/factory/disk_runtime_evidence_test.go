@@ -36,7 +36,7 @@ func testDiskRuntimeSBOMEvidence(t *testing.T, plan *Plan) {
 			continue
 		}
 		binding := &pipeline.ProducedImageBinding{BuildDigest: node.ToolchainProducer.BuildDigest, Component: node.ToolchainProducer.Component,
-			Platform: build.Platform, ArchiveDigest: subject, ManifestDigest: "sha256:" + strings.Repeat("b", 64), ConfigDigest: "sha256:" + strings.Repeat("c", 64)}
+			Platform: build.Platform, ArchiveDigest: subject, ManifestDigest: "sha256:" + strings.Repeat("b", 64), ConfigDigest: "sha256:" + strings.Repeat("c", 64), LocalImageDigest: "sha256:" + strings.Repeat("c", 64)}
 		observed := pipeline.ArtifactResult{Component: node.Component, SHA256: subject, RuntimeImage: binding}
 		observations[node.Component] = observed
 		description, err := recordedDiskRuntimeToolchain(plan, build.Name, node.Component, observed)

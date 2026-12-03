@@ -469,7 +469,7 @@ func ValidateRuntimeImageObservation(node ir.Node, result ArtifactResult) error 
 		return nil
 	}
 	b := result.RuntimeImage
-	if b == nil || b.BuildDigest != node.ToolchainProducer.BuildDigest || b.Component != node.ToolchainProducer.Component || b.Platform != node.ToolchainPlatform || !canonical.IsDigest(b.ArchiveDigest) || !canonical.IsDigest(b.ManifestDigest) || !canonical.IsDigest(b.ConfigDigest) || !b.validLocalImageDigest() {
+	if b == nil || b.BuildDigest != node.ToolchainProducer.BuildDigest || b.Component != node.ToolchainProducer.Component || b.Platform != node.ToolchainPlatform || !canonical.IsDigest(b.ArchiveDigest) || !canonical.IsDigest(b.ManifestDigest) || !canonical.IsDigest(b.ConfigDigest) || b.LocalImageDigest == "" || !b.validLocalImageDigest() {
 		return e.New(e.CodeVerifyFailed, "producer runtime observation differs from its selected runtime Build")
 	}
 	return nil

@@ -33,8 +33,8 @@ githubRunners:
   linux/arm64: ubuntu-24.04-arm
 kind: Environment
 metadata:
-  description: NVKE candidate publication namespace; native disk execution with in-Run
-    runtimes and guest-reported inventory bound to the final QCOW2.
+  description: NVKE candidate publication namespace; configured for native disk execution
+    with in-Run runtimes and publication of guest-reported inventory bound to the final QCOW2.
   name: nvke-github
 publication:
   credentialRef: github:NVKR_REGISTRY_WRITE

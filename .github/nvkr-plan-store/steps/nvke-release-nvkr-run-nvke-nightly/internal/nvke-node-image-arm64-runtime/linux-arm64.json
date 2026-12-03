@@ -1,6 +1,6 @@
 {
-  "buildDigest": "sha256:6c3277a30e20b4d7b5cf0c91b38419eadd496fa314e9312dad858a458bbf6082",
-  "catalogDigest": "sha256:e1cf6e54dc65eb61943a1aacc307b0be9dbe297526f9c84c6815093677654628",
+  "buildDigest": "sha256:df4569c1809d122d48cd7b21538962eea0fa08006dc3101948ac3d7af72bd3c7",
+  "catalogDigest": "sha256:62bb44c4f7551bbbbc39650e3044b9e645f8dd2d01198569258de03d646e7288",
   "components": [
     "nvkr-packer-runtime"
   ],
@@ -13,8 +13,11 @@
           "sh",
           "-ec",
           {
-            "file": ".github/nvkr-plan-store/scripts/nvkr-packer-runtime/build@45248fed564e.sh"
-          }
+            "file": ".github/nvkr-plan-store/scripts/nvkr-packer-runtime/build@a4dc98470a6e.sh"
+          },
+          "nvkr-packer-runtime",
+          "arm64",
+          "native"
         ],
         "component": "nvkr-packer-runtime",
         "env": [
@@ -105,8 +108,11 @@
         "sh",
         "-ec",
         {
-          "file": ".github/nvkr-plan-store/scripts/nvkr-packer-runtime/build@9d6a37777920.sh"
-        }
+          "file": ".github/nvkr-plan-store/scripts/nvkr-packer-runtime/build@a4dc98470a6e.sh"
+        },
+        "nvkr-packer-runtime",
+        "{{.Arch}}",
+        "native"
       ],
       "builderType": "buildkit-rootless",
       "commit": "27beccdc6c8976a81526e0db01d22d6ec9b1dc74",

@@ -101,7 +101,7 @@ func TestNVKEIMDSNamedOutputEvidence(t *testing.T) {
 							Component: node.ToolchainProducer.Component, Platform: build.Platform,
 							ArchiveDigest:  pipeline.FileDigest([]byte("runtime archive")),
 							ManifestDigest: pipeline.FileDigest([]byte("runtime manifest")),
-							ConfigDigest:   pipeline.FileDigest([]byte("runtime config"))}}
+							ConfigDigest:   pipeline.FileDigest([]byte("runtime config")), LocalImageDigest: pipeline.FileDigest([]byte("runtime config"))}}
 					description, err := recordedDiskRuntimeToolchain(plan, build.Name, node.Component, observed)
 					if err != nil {
 						t.Fatal(err)

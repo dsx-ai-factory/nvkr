@@ -799,18 +799,20 @@ jobs:
             echo "::notice::No disk runtime observation was recorded before lifecycle failure"
             exit 0
           fi
-          if ! image="$(jq -er --argjson selection "${selection}" --arg workspace "${workspace}" '
+          plan_digest="$(".nvkr/bootstrap/${attempt}/nvkr" factory plan-digest --plan "${plan}")"
+          if ! image="$(jq -er --argjson selection "${selection}" --arg workspace "${workspace}" --arg plan_digest "${plan_digest}" '
             def digest: type == "string" and test("^sha256:[0-9a-f]{64}$");
             .diskRuntimeImages[$selection.output] as $runtime |
             if .schemaVersion == "nvkr.dev/factory-local-run/v1" and .workspace == $workspace and
+              .planDigest == $plan_digest and ($plan_digest | digest) and
               $runtime.buildDigest == $selection.runtime.buildDigest and
               $runtime.component == $selection.runtime.component and
               $runtime.platform == $selection.platform and
               ([$runtime.buildDigest, $runtime.archiveDigest, $runtime.manifestDigest,
-                $runtime.configDigest] | all(digest)) and
-              (($runtime.localImageDigest // $runtime.configDigest) == $runtime.configDigest or
+                $runtime.configDigest, $runtime.localImageDigest] | all(digest)) and
+              ($runtime.localImageDigest == $runtime.configDigest or
                $runtime.localImageDigest == $runtime.manifestDigest)
-            then ($runtime.localImageDigest // $runtime.configDigest)
+            then $runtime.localImageDigest
             else error("disk runtime observation differs from its Plan") end
           ' "${result}")"; then
             echo "::error::Disk runtime observation must match the exact Plan selection"

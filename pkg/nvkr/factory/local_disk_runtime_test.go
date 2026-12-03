@@ -19,7 +19,7 @@ func TestLocalDiskRuntimeObservations(t *testing.T) {
 			tool := plan.InternalTools[0]
 			binding := pipeline.ProducedImageBinding{BuildDigest: tool.BuildDigest, Component: tool.Component, Platform: platform,
 				ArchiveDigest: "sha256:" + strings.Repeat("a", 64), ManifestDigest: "sha256:" + strings.Repeat("b", 64),
-				ConfigDigest: "sha256:" + strings.Repeat("c", 64)}
+				ConfigDigest: "sha256:" + strings.Repeat("c", 64), LocalImageDigest: "sha256:" + strings.Repeat("c", 64)}
 			for _, test := range []struct {
 				name string
 				code e.Code

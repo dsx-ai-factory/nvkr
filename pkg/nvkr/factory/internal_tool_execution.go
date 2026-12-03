@@ -97,6 +97,10 @@ func (owner *LocalRunResult) recordInternalToolEvidence(ctx context.Context, pla
 }
 
 func validateInternalToolEvidence(ctx context.Context, plan *Plan, selected InternalToolPlan, node Node, artifacts map[string]Artifact) error {
+	return validateInternalToolEvidenceAt(ctx, plan, selected, node, artifacts, func(path string) (string, error) { return path, nil })
+}
+
+func validateInternalToolEvidenceAt(ctx context.Context, plan *Plan, selected InternalToolPlan, node Node, artifacts map[string]Artifact, local func(string) (string, error)) error {
 	if len(node.Outputs) != 1 {
 		return e.New(e.CodePipelineDrift, "internal tool evidence has ambiguous outputs")
 	}
@@ -105,13 +109,17 @@ func validateInternalToolEvidence(ctx context.Context, plan *Plan, selected Inte
 		if output.ID != selected.SBOMArtifactID {
 			return e.New(e.CodePipelineDrift, "internal tool SBOM changes its Plan output")
 		}
-		_, err := sbomPublicationObjects(ctx, plan, output, artifacts, func(path string) (string, error) { return path, nil })
+		_, err := sbomPublicationObjects(ctx, plan, output, artifacts, local)
 		return err
 	}
 	if node.Kind != NodeVerify || output.ID != selected.ObservationArtifactID {
 		return e.New(e.CodePipelineDrift, "internal tool terminal evidence changes its Plan output")
 	}
-	raw, err := readSmallFactoryFile(ctx, output.Path, "internal tool terminal observation")
+	path, err := local(output.Path)
+	if err != nil {
+		return err
+	}
+	raw, err := readSmallFactoryFile(ctx, path, "internal tool terminal observation")
 	if err != nil {
 		return err
 	}
@@ -127,7 +135,11 @@ func validateInternalToolEvidence(ctx context.Context, plan *Plan, selected Inte
 		if input.ArtifactID != planned.ID || input.Kind != planned.Kind {
 			return e.New(e.CodeVerifyFailed, "internal tool terminal input is unbound")
 		}
-		digest, err := digestFactoryPath(ctx, planned.Path)
+		path, err := local(planned.Path)
+		if err != nil {
+			return err
+		}
+		digest, err := digestFactoryPath(ctx, path)
 		if err != nil {
 			return err
 		}
@@ -173,7 +185,7 @@ func (owner *LocalRunResult) borrowInternalExecutable(ctx context.Context, plan 
 	if binding.BuildDigest != selected.BuildDigest || binding.Platform != selected.Platform || binding.Component != selected.Component {
 		return nil, e.New(e.CodeVerifyFailed, "internal tool consumer substitutes its selected producer")
 	}
-	nodes, artifacts := planIndex(plan)
+	_, artifacts := planIndex(plan)
 	result, err := observeProducerPayload(ctx, plan, artifacts[selected.ArtifactID], artifacts)
 	if err != nil {
 		return nil, err
@@ -192,27 +204,35 @@ func (owner *LocalRunResult) borrowInternalExecutable(ctx context.Context, plan 
 	if err := tool.AuthenticateResultContext(ctx, recorded); err != nil {
 		return nil, err
 	}
-	for _, id := range []string{selected.ObservationArtifactID, selected.SBOMArtifactID} {
-		artifact := artifacts[id]
-		node := nodes[artifact.Producer]
-		if evidence[node.Kind] == "" {
-			return nil, e.New(e.CodeProvenanceMissing, "required internal tool evidence has not completed")
-		}
-		if err := validateInternalToolEvidence(ctx, plan, selected, node, artifacts); err != nil {
-			return nil, err
-		}
-		digest, err := digestFactoryPath(ctx, artifact.Path)
-		if err != nil {
-			return nil, err
-		}
-		if digest != evidence[node.Kind] {
-			return nil, e.New(e.CodeVerifyFailed, "internal tool evidence changed after completion")
-		}
+	if err := validateCompletedInternalToolEvidence(ctx, plan, selected, evidence); err != nil {
+		return nil, err
 	}
 	if _, err := tool.BindingContext(ctx); err != nil {
 		return nil, err
 	}
 	return tool, nil
+}
+
+func validateCompletedInternalToolEvidence(ctx context.Context, plan *Plan, selected InternalToolPlan, evidence map[string]string) error {
+	nodes, artifacts := planIndex(plan)
+	for _, id := range []string{selected.ObservationArtifactID, selected.SBOMArtifactID} {
+		artifact := artifacts[id]
+		node := nodes[artifact.Producer]
+		if evidence[node.Kind] == "" {
+			return e.New(e.CodeProvenanceMissing, "required internal tool evidence has not completed")
+		}
+		if err := validateInternalToolEvidence(ctx, plan, selected, node, artifacts); err != nil {
+			return err
+		}
+		digest, err := digestFactoryPath(ctx, artifact.Path)
+		if err != nil {
+			return err
+		}
+		if digest != evidence[node.Kind] {
+			return e.New(e.CodeVerifyFailed, "internal tool evidence changed after completion")
+		}
+	}
+	return nil
 }
 
 // retainInternalExecutable transfers the concrete producer's capability into

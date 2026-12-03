@@ -309,6 +309,9 @@ func validateGitHubBundleFlat(ctx context.Context, plan *Plan, bundle *Generated
 				continue
 			}
 			sourceStage, sourceJob := byNodeForJob(stages, jobID)
+			if sourceJob && sourceStage.DiskOutput != "" && stagedDiskRoute(plan, outputPublicationRoute(sourceStage.DiskOutput)) && reflect.DeepEqual(step, stagedDiskPreflight()) {
+				continue // Presence booleans only; execution validation enforces ordering.
+			}
 			if sourceJob && githubDiskStageCredentialStep(plan, sourceStage, step) {
 				continue // The fixed step's complete shape and ordering are checked below.
 			}
@@ -782,6 +785,8 @@ func validateGitHubStageExecution(plan *Plan, stage githubStage, steps []githubS
 	}
 	if stage.DiskOutput != "" {
 		executors, diagnostics := 0, 0
+		preflights := 0
+		staged := stagedDiskRoute(plan, outputPublicationRoute(stage.DiskOutput))
 		packageScan := plan.debianPublicationTarget(stage.DiskOutput)
 		actions, err := resolveGitHubActions(plan.Actions)
 		if err != nil {
@@ -796,7 +801,16 @@ func validateGitHubStageExecution(plan *Plan, stage githubStage, steps []githubS
 			return e.Wrap(e.CodeInternal, err, "decode fixed Packer diagnostic transport")
 		}
 		for i, step := range steps {
+			if step.ID == "check-stage-writer" {
+				if !staged || preflights != 0 || executors != 0 || !reflect.DeepEqual(step, stagedDiskPreflight()) {
+					return e.New(e.CodeEngineCapability, "disk staging preflight must check only credential presence before production")
+				}
+				preflights++
+			}
 			if step.ID == "run-disk" {
+				if staged && preflights != 1 {
+					return e.New(e.CodeEngineCapability, "disk staging writer availability must be checked before production")
+				}
 				if executors != 0 || step.Run != githubRunnerCommand(plan, "run-disk", "output", stage.DiskOutput) || step.If != "" || step.Uses != "" || step.ContinueOnError || len(step.Env) != 0 || step.TimeoutMinutes != githubDiskStepTimeoutMinutes(stage) {
 					return e.New(e.CodeEngineCapability, "disk stage requires its bounded unconditional live executor")
 				}
