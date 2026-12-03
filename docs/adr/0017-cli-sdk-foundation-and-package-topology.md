@@ -260,8 +260,8 @@ and validates output packaging through the same compiler. Artifact checking and 
 and exact component/platform diagnostics remain available. The SDK resolves direct selections into generated graphs and Build Digests.
 Renamed visible commands, flags, authored inputs and `client/v1` APIs follow the deprecation window below.
 Retain internal mechanics only when the current lifecycle uses them. SDK callers obtain an opaque prepared Run
-and execute/generate it; decoded
-JSON cannot restore executable authority. Consumer verification takes one pinned Release reference and explicit
+and execute/generate it; decoded JSON cannot restore executable authority. Consumer verification takes
+one pinned Release reference and explicit
 policy (ADR-04), returning inspectable views plus a closeable capability. The reference selects the sole
 ADR-20 release index: delivery owns its metadata/descriptor/evidence join, checked named outputs, exact sibling
 artifact references, exact Definition, Environment, Plan and content identities, and release content projection.
