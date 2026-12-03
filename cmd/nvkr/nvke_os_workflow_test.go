@@ -155,6 +155,7 @@ func TestOSWorkflowNVKESourceHandoffPreservesBothPins(t *testing.T) {
 							return
 						}
 						cmd = exec.CommandContext(t.Context(), "git", "-C", filepath.Join(receiver, ".trusted/nvke"), "rev-parse", "HEAD", "HEAD^{tree}")
+						cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_COUNT=0")
 						output, err = cmd.CombinedOutput()
 						if err != nil || strings.TrimSpace(string(output)) != pins[1]["commit"]+"\n"+pins[1]["treeHash"] {
 							t.Fatalf("wrong-other-tree control did not retain the correct selected HEAD/tree: %v: %s", err, output)
@@ -188,8 +189,8 @@ func TestOSWorkflowNVKESourceHandoffPreservesBothPins(t *testing.T) {
 	}
 }
 
-// Remove this multi-pin handoff test with the exception once an NVKE rc includes
-// https://github.com/dsx-ai-factory/nvke/pull/2419.
+// Keep these validation checks after the temporary two-pin exception is removed.
+// TestOSWorkflowTransfersExactSourceCommit covers the permanent single-pin handoff.
 func TestOSWorkflowNVKESourceHandoffRejectsInvalidLists(t *testing.T) {
 	if _, err := exec.LookPath("jq"); err != nil {
 		t.Skip("source handoff requires jq")
