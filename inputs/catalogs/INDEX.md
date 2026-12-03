@@ -17,6 +17,8 @@ Recorded declarations only; no producer selection or upstream pin-set verificati
 | <code>"aicr"</code> | <code>"aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm"</code> | <code>"source"</code> |
 | <code>"aicr"</code> | <code>"aicr-nvke-gb200-ubuntu-training-kubeflow-flux"</code> | <code>"source"</code> |
 | <code>"aicr"</code> | <code>"aicr-nvke-gb200-ubuntu-training-kubeflow-helm"</code> | <code>"source"</code> |
+| <code>"capnico"</code> | <code>"capnico-chart"</code> | <code>"source"</code> |
+| <code>"capnico"</code> | <code>"capnico-chart-runtime"</code> | <code>"source"</code> |
 | <code>"capnico"</code> | <code>"capnico-controller"</code> | <code>"source"</code> |
 | <code>"kubernetes-conformance"</code> | <code>"busybox-image"</code> | <code>"acquisition"</code> |
 | <code>"kubernetes-conformance"</code> | <code>"conformance-image"</code> | <code>"acquisition"</code> |
@@ -67,8 +69,11 @@ Recorded declarations only; no producer selection or upstream pin-set verificati
 | <code>"nvke"</code> | <code>"capi-kubeadm-bootstrap-image"</code> | <code>"acquisition"</code> |
 | <code>"nvke"</code> | <code>"capi-kubeadm-control-plane-image"</code> | <code>"acquisition"</code> |
 | <code>"nvke"</code> | <code>"capnico-controller"</code> | <code>"source"</code> |
+| <code>"nvke"</code> | <code>"cert-manager-acmesolver-image"</code> | <code>"acquisition"</code> |
 | <code>"nvke"</code> | <code>"cert-manager-cainjector-image"</code> | <code>"acquisition"</code> |
+| <code>"nvke"</code> | <code>"cert-manager-chart"</code> | <code>"acquisition"</code> |
 | <code>"nvke"</code> | <code>"cert-manager-controller-image"</code> | <code>"acquisition"</code> |
+| <code>"nvke"</code> | <code>"cert-manager-startupapicheck-image"</code> | <code>"acquisition"</code> |
 | <code>"nvke"</code> | <code>"cert-manager-webhook-image"</code> | <code>"acquisition"</code> |
 | <code>"nvke"</code> | <code>"cluster-api-provider-provisioned"</code> | <code>"source"</code> |
 | <code>"nvke"</code> | <code>"cluster-api-provider-provisioned-native-site"</code> | <code>"source"</code> |
@@ -175,6 +180,9 @@ Recorded declarations only; no producer selection or upstream pin-set verificati
 | <code>"runtime-dependencies"</code> | <code>"spire-controller-manager-image"</code> | <code>"acquisition"</code> |
 | <code>"runtime-dependencies"</code> | <code>"spire-oidc-image"</code> | <code>"acquisition"</code> |
 | <code>"runtime-dependencies"</code> | <code>"spire-server-image"</code> | <code>"acquisition"</code> |
+| <code>"runtime-dependencies"</code> | <code>"spire-test-busybox-image"</code> | <code>"acquisition"</code> |
+| <code>"runtime-dependencies"</code> | <code>"spire-test-step-image"</code> | <code>"acquisition"</code> |
+| <code>"runtime-dependencies"</code> | <code>"spire-test-toolkit-image"</code> | <code>"acquisition"</code> |
 | <code>"runtime-dependencies"</code> | <code>"spire-tpm-server-image"</code> | <code>"acquisition"</code> |
 | <code>"runtime-dependencies"</code> | <code>"temporal-admin-tools-image"</code> | <code>"acquisition"</code> |
 | <code>"runtime-dependencies"</code> | <code>"temporal-server-image"</code> | <code>"acquisition"</code> |
