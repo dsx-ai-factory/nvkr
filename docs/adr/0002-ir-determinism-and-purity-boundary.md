@@ -1,6 +1,6 @@
 # ADR-02 — IR determinism & the purity boundary
 
-- **Decision status:** Accepted (2026-11-14)
+- **Decision status:** Accepted (2026-11-14); the `nix` builder pins in T1 proposed for maintainer review.
 - **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
   constitute governance ratification.
 - **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
@@ -32,7 +32,8 @@ Every field lives in exactly one tier:
 
 - **T1 — inside the Build Digest** (the hashed, compiled graph): resolved logical sources (stable catalog
   source key + commit + tree/content digest + source-date), per-component builder pins (`oci-hermetic` toolchain
-  digest; `nix` attribute, target system and pinned derivation path), prebuilt content digests and authenticated image-parent
+  digest; `nix` attribute, target system and pinned derivation path, proposed and not yet implemented: the IR still
+  carries the superseded flake fields, see the ADR-10 reconciliation row), prebuilt content digests and authenticated image-parent
   content-selection constraints (ADR-22), the **builder type**, the pinned
   normalization / build-flag environment allowlist, and concrete target platform. A network URL, registry host,
   mirror path, credential reference, or other transport locator is never a T1 field.

@@ -386,7 +386,7 @@ The catalog also selects how source components are built:
 | `oci-hermetic` | A declared command in a pinned toolchain container. |
 | `buildkit-rootless` | BuildKit produces a container-image archive. |
 | `vm-image` | A source-owned VM-image build; connected execution uses direct Packer. |
-| `nix` | Not executable. The current fields describe a locked flake build in a pinned container; ADR-10 replaces them with an attribute of the catalog repository's root flake, built in the Nix sandbox. |
+| `nix` | Not executable. The current fields describe a locked flake build in a pinned container; ADR-10 replaces them with an attribute of the catalog's own flake, built in the Nix sandbox. |
 | `pinned-tool` | One run of a source's pinned release tool, offline, with no source fetch. See [Pinned-tool producers](#pinned-tool-producers). |
 
 A builder type describes production, while an output format describes delivery. Runtime and evidence limits

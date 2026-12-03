@@ -1,6 +1,7 @@
 # ADR-09 — Build provenance & SLSA
 
-- **Decision status:** Accepted (2026-11-14)
+- **Decision status:** Accepted (2026-11-14); the revised `nix` provenance text (§3 and the `nix` rules in §5)
+  proposed for maintainer review.
 - **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
   constitute governance ratification.
 - **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
@@ -66,14 +67,18 @@ reproducible identity.
 
 A `nix`-built component emits the **same** SLSA statement: `subject` = artifact digest (the closure-manifest
 digest, ADR-10 §6), `builder.id` = `profileDigest`, and `externalParameters` additionally carry the attribute, system and derivation path.
-`resolvedDependencies` lists the root flake's locked inputs (each with its revision and NAR hash) and the
-fixed-output derivations in the build closure (each source with its declared hash). These are the build's true
-external inputs; everything else in the closure is derived from them and identified by the derivation path.
-There is no separate Nix provenance format; this is consistent with builder-agnostic verify.
+`resolvedDependencies` lists the catalog flake's locked inputs (each with its revision and NAR hash) and the
+fixed-output derivations in the build closure (each source with its declared hash). These are the build's
+external inputs: they decide the recipe of everything else in the closure, and the derivation path identifies
+that recipe. There is no separate Nix provenance format; this is consistent with builder-agnostic verify.
 
-The substituter list and trusted keys are not reproducible inputs, because a locally built target does not
-depend on where its dependencies came from. Production provenance (§5) records them for the Run, and the
-deferred observations attestation (§2) is where per-path substituted-versus-built facts belong.
+The recipe does not depend on where dependencies came from; the bytes do. A substituted dependency has the
+store path its recipe names and the bytes its signer published, and a target built against different
+dependency bytes can differ. The substituter list and trusted keys therefore stay out of the reproducible
+statement, which identifies recipes, but every Run records the **realized build-time input closure**: for each
+input store path, its NAR hash, whether it was substituted or built locally, and for a substituted path the key
+that signed it (ADR-10 §9). Production provenance (§5) carries that record, and identical input closures yield
+identical path and NAR-hash entries. The trust it rests on is visible there rather than folded into identity.
 
 ### 4. `prebuilt` provenance
 
@@ -95,11 +100,16 @@ reproducible identity and cannot replace §1's reproduction predicate.
 | Invocation metadata | Exact Run identity with start and finish times |
 | `externalParameters` | Exactly `definitionDigest`, `environmentDigest`, `catalogDigest`, `planDigest`, and the descriptive `runPlanReference` |
 | `internalParameters` | Exactly generator version and signing mode; an authenticated helper-execution identity remains a distinct qualified-lane requirement |
-| `resolvedDependencies` | Source commits/trees, toolchains, plan, and declared embedded components; for `nix`, the §3 dependencies plus the Environment's substituter URLs and public keys |
+| `resolvedDependencies` | Source commits/trees, toolchains, plan, and declared embedded components; for `nix`, the §3 dependencies and the realized build-time input closure (§3). Substituter URLs and keys are configuration, not consumed artifacts: `environmentDigest` binds the Environment's, and each substituted path's signer is in the input closure |
 
 The plan-level `buildType` is deliberately the weakest applicable production lane: one wrapped producer form or
 network-enabled `KindBuild` node keeps the complete plan `wrapped-build`. Network transport used only by
-`KindPull` acquisition nodes is not a network-enabled build; a pull-only plan remains `acquired`. Stronger
+`KindPull` acquisition nodes is not a network-enabled build; a pull-only plan remains `acquired`. A `nix`
+`KindBuild` node is the one defined exception: it stays `hermetic-build` when ADR-10 §8's admission passed,
+sandbox probe included, because its network use is limited to three checked kinds — fixed-output fetches
+checked against their declared hashes, flake inputs fetched during evaluation and checked against `flake.lock`'s
+NAR hashes, and substitution checked by signature and recorded per path (§3). Any other network use by a `nix`
+node is nonconforming. Stronger
 evidence for an exact component may remain independently inspectable, but it cannot promote the aggregate
 production predicate. Likewise, a list of matching resolved dependencies records what the producer consumed;
 it does not assert exact-byte reproduction of the produced subject.

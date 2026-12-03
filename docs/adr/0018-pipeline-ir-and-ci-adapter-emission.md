@@ -1,6 +1,7 @@
 # ADR-18 — Pipeline IR & CI-adapter emission (hermetic execution)
 
-- **Decision status:** Accepted (2026-11-14); GitLab extension below proposed for maintainer review.
+- **Decision status:** Accepted (2026-11-14); GitLab extension below proposed for maintainer review, and the
+  `nix` node exception in §5 and `nix` build nodes in §6 likewise proposed.
 - **Revised:** Accepted by njhensley on 2026-11-20 on the maintainer's own behalf — destination staging
   by digest, with platform-token access as the adopter default.
 - **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
@@ -887,10 +888,13 @@ receipt plus consumer re-hash. Putting fetch and compile in one network-enabled 
 not to connect is nonconforming.
 
 `nix` nodes are the one defined exception. Nix's observed-active sandbox is itself an enforced per-derivation
-network deny: only fixed-output derivations reach the network, and their outputs must match declared hashes. A
-`nix` node may therefore substitute dependencies and build the target in one job under ADR-10 §7–§8. Moving store
-paths between jobs uses a signed Nix binary cache, not the archive transport.
-Isolation and the fixed environment/mount contract are identical across all engines and the local runner.
+network deny, and a `nix` node's network use is limited to three checked kinds: fixed-output derivations, whose
+outputs must match declared hashes; flake inputs fetched during evaluation, which must match `flake.lock`'s NAR
+hashes; and substitution, which is checked by signature and recorded per path (ADR-09 §3, §5). A `nix` node may
+therefore fetch, substitute and build the target in one job under ADR-10 §7–§8. Moving store paths between jobs
+uses a signed Nix binary cache, not the archive transport.
+Isolation and the fixed environment/mount contract are identical across all engines and the local runner, except
+that a `nix` node's build isolation is the Nix sandbox (ADR-10 §8), not an NVKR container.
 
 ### 6. Lane lowering
 

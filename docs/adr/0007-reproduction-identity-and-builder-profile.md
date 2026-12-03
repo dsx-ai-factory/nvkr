@@ -1,6 +1,7 @@
 # ADR-07 — Reproduction identity & builder profile
 
-- **Decision status:** Accepted (2026-11-14)
+- **Decision status:** Accepted (2026-11-14); the revised `nix` profile and preflight text (§3's Nix paragraph
+  and the `nix` profile fields) proposed for maintainer review.
 - **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
   constitute governance ratification.
 - **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
@@ -23,7 +24,7 @@ The SRD also keeps **one publisher-qualified reference profile** while requiring
 one operator-controlled profile**.
 
 Pluggable builder types (ADR-10) change what the profile must describe: with Nix as a builder, the profile has to
-pin the Nix version and its sandbox/privilege configuration, and the reproduction identity has to record which
+pin the Nix version, its execution mode and the settings that keep its sandbox active, and the reproduction identity has to record which
 builder a component was actually built under. This ADR defines the reproduction identity, the builder-profile
 model, how profiles are matched and signed, and how profile identity scopes across a build that mixes builder
 types and acquisition lanes.
@@ -54,8 +55,9 @@ verdict only when its own required bytes also exact-match the authenticated expe
 A builder profile is an immutable, digest-identified descriptor that declares:
 
 1. the **builders it provides**, each with pinned version and configuration (for `nix`: the Nix version and
-   executable store path, the execution mode — daemon or single-user — and the effective settings ADR-10 §8
-   requires; for `oci-hermetic`: the runtime identity and image-pinning discipline);
+   executable store path, the execution mode — daemon or single-user — the effective settings ADR-10 §8
+   requires, and in single-user mode the container privilege set; for `oci-hermetic`: the runtime identity and
+   image-pinning discipline);
 2. its **output-affecting attributes**, each classified **fail-closed** or **advisory**, in two tiers:
    - **Builder-identity attributes** — the builder versions, container-runtime identity, the sandbox/privilege
      set, the source-date policy, and the **from-source `nvkr-runner` digest** (ADR-18) — are **fail-closed by
@@ -91,7 +93,8 @@ Preflight has two explicit stages and no ambiguous “missing observation” fal
    fetch begins.
 2. **Execution-identity preflight, after trusted inputs are materialized but before artifact-producing work.**
    Hash the runner binary that will execute; inspect the actual component image manifest/toolchain, the
-   configured sandbox, and (for Nix) the effective settings and the re-evaluated derivation path; and compare each against its owning expected
+   configured sandbox, and (for Nix) the settings, queried, probed or checked against their declaration
+   (ADR-10 §8), and the re-evaluated derivation path; and compare each against its owning expected
    pin — the profile for the runner, the catalog/lock for component tools. The observation also records the
    runner's origin. If this execution bootstrapped the runner, it measures and verifies the bootstrap toolchain;
    if the exact runner bytes were preexisting, bootstrap identity is neither required nor permitted in the
@@ -119,11 +122,13 @@ rather than falling back to a replaceable snapshot pathname. The configured cont
 socket, the host kernel, and root-owned loader/library state remain explicit trusted-computing-base dependencies;
 an executable digest alone does not identify that whole closure.
 
-Nix has the same shape. In daemon mode the Nix daemon is a trusted-computing-base dependency that NVKR observes
-but does not start or hold: stage two records its version and the daemon's effective settings, and requires that
-the runner user is not a trusted Nix user. In single-user container mode NVKR holds the `nix` executable and writes
-the complete configuration itself. In both modes the realized closure is observed after the build (ADR-10 §9) and
-bound to the result; a substituted target, an inactive sandbox, or a setting that differs from the profile fails
+Nix has the same shape. In daemon mode the Nix daemon is a trusted-computing-base dependency that NVKR neither
+starts nor holds, and whose settings an untrusted client cannot read. Stage two queries its version and requires
+that the runner user is not a trusted Nix user; it probes the sandbox and signature settings by their effect; and
+it takes the remaining settings, including the trusted key set, from the profile's declaration, checked against
+the host's `nix.conf` (ADR-10 §8). In single-user container mode NVKR holds the `nix` executable and writes the
+complete configuration itself. In both modes the realized closure is observed after the build (ADR-10 §9) and
+bound to the result; a substituted target, a failed probe, or a setting that differs from the profile fails
 closed.
 
 
@@ -190,7 +195,7 @@ qualified reproduction gate. A nonmatching output is a new Artifact identity eve
 - The two-tier classification requires a documented, defended list of which attributes are fail-closed by
   definition versus evidence-gated.
 - A builder lane stays unavailable for qualified use until its adapter can measure all of its actual execution
-  identities; a pinned Nix derivation path cannot stand in for observing the effective settings and realized
+  identities; a pinned Nix derivation path cannot stand in for establishing the settings and observing the realized
   closure.
 - Exact held-executable invocation is Linux-specific. Another platform requires an equally strong
   execution-capability primitive or a separately authenticated producer protocol, not a named-file fallback.

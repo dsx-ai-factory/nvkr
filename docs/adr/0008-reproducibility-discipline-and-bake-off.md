@@ -1,6 +1,7 @@
 # ADR-08 — Reproducibility discipline & two-machine bake-off
 
-- **Decision status:** Accepted (2026-11-14)
+- **Decision status:** Accepted (2026-11-14); the revised `nix` bake-off text in §4–§5 proposed for maintainer
+  review.
 - **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
   constitute governance ratification.
 - **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
@@ -66,8 +67,10 @@ demonstration.
 
 The bake-off compares **artifact digests** and is therefore indifferent to builder type. A `nix` component is
 treated identically: compare artifact digests and output NAR hashes across two environments under the **same
-pinned Nix version, execution mode and effective settings**, with each target built locally rather than
-substituted. Varying the Nix version is a *separate* concern — it only re-confirms that the Nix version is
+pinned Nix version, execution mode and effective settings**. The first environment builds the target and
+publishes its closure; the second fetches that output and runs `nix build --rebuild`, which always builds the
+target again and fails on any byte difference (ADR-10 §9). Both builds therefore use the same dependency paths,
+and a mismatch is a divergence in the target. Varying the Nix version is a *separate* concern — it only re-confirms that the Nix version is
 output-affecting, which is already pre-classified fail-closed — and is not part of proving reproduction.
 
 ### 5. Input-tree byte-identity and normalization discipline
@@ -76,7 +79,9 @@ Reproducibility across environments requires the *inputs* to be byte-identical, 
 
 - **Pre-realized inputs must be byte-stable.** Vendored dependency trees (for `oci-hermetic`) must hash
   identically across environments; for `nix`, both environments must evaluate the same derivation path, and every
-  realized input path must have the same NAR hash. The bake-off run validates this, and a spike de-risks it.
+  realized input path must have the same NAR hash. For `nix` the bake-off compares the two environments'
+  realized build-time input closures (ADR-10 §9), path by path, so a divergence is attributed to a dependency
+  or to the target. The bake-off run validates this, and a spike de-risks it.
 - **Normalization inputs are pinned.** The source-date value derived from the pinned commit, locale and timezone
   normalization, and the build-flag discipline that strips non-reproducible metadata are all pinned as part of
   the build identity. They apply uniformly to every build and cannot be overridden by a catalog.
@@ -130,7 +135,8 @@ agreement, boot success, and dependency identity are not alternate reproduction 
 ## Follow-ups
 
 - **ADR-07:** consumes §3 to graduate host-environment profile attributes.
-- **ADR-10:** the `nix` builder's substitution and locally built target model is validated by spike 2.
+- **ADR-10:** the `nix` builder's substitution and never-substituted target model is validated by spike 2,
+  and its `--rebuild` bake-off by spike 1.
 
 ## Acceptance evidence
 
