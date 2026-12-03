@@ -165,8 +165,12 @@ func TestLocalPublicationRunAdmission(t *testing.T) {
 	publication := 0
 	for _, node := range result.Nodes {
 		// Equal counts and one match per planned ID mean the result lists exactly the planned nodes.
-		if kind, ok := planned[node.ID]; !ok || kind != node.Kind {
-			t.Fatalf("profile dry run listed unplanned, repeated or mis-kinded node %s (%s)", node.ID, node.Kind)
+		kind, ok := planned[node.ID]
+		if !ok {
+			t.Fatalf("profile dry run listed unplanned or repeated node %s", node.ID)
+		}
+		if kind != node.Kind {
+			t.Fatalf("profile dry run node %s kind = %q, want %q", node.ID, node.Kind, kind)
 		}
 		delete(planned, node.ID)
 		if node.Status != "dry-run" {
