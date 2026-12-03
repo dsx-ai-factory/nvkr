@@ -11,6 +11,8 @@ import (
 
 // The production and diagnostic kubeadm-distro producers must build the same
 // Kubernetes versions and pass that same set to build-deb.sh as its peers.
+// Order is part of the contract: both commands build and list peers in the
+// same order, so the lists are compared as declared, not sorted.
 func TestKubeadmDistroProducersShareOneVersionSet(t *testing.T) {
 	bound, err := BindContext(t.Context(), Dir("../../../inputs/catalogs/node-images"))
 	if err != nil {
