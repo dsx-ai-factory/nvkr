@@ -47,6 +47,12 @@ checked versions. AICR otherwise accepts replacement inventory versions. This
 check does not authenticate chart archives; the catalog check must also compare
 their hashes and render their values.
 
+`bash scripts/check-management-dynamic-paths.sh CONFIG DATA RESOLVED_RECIPE`
+checks each dynamic export against the selected component's authored values.
+AICR can create missing dynamic paths; this check rejects them, duplicate exports
+and exports for unselected components. AICR separately rejects exports that
+intersect inventory-owned image fields.
+
 `test-tekton-kind.sh` runs the native AMD64 core Definition in an owned kind cluster with pinned Tekton
 and an in-cluster registry. The [Tekton guide](../docs/generate-pipeline.md#tekton-cluster-execution)
 lists prerequisites, trust scope and retained evidence. The GitHub acceptance workflow runs this same

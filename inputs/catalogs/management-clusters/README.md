@@ -4,6 +4,12 @@ This catalog pins AICR v1.4.0 for native Linux AMD64 and ARM64. It is under
 construction and declares no supported management bundle yet. The released
 executable is an input; its execution toolchain must be built inside the Run.
 
+`management-aicr-runtime` declares that internal OCI producer for both Linux
+architectures. It builds an Alpine runtime with the pinned BuildKit builder.
+Definitions must select its native platform as an internal tool and recipe
+producers must select that tool through `toolchainTool`. No published runtime
+image is an execution prerequisite.
+
 The intended shared tree uses AICR role overlays and provider mixins, with Helm
 and `--external-only`. Recipes and configs will also work outside NVKR with the
 same AICR version and a matching inventory. Such rendering does not establish
@@ -18,6 +24,10 @@ signed Release membership or installation acceptance.
 - Provisioned-provider and site-configuration charts are deferred to NVKE.
   Their bundles remain unavailable until those charts supply the required values
   interfaces. A raw-manifest substitution cannot satisfy inventory coverage.
+- The pinned NKTP chart's image helper cannot render digest references. Its
+  resolution is pending; the Temporal exception does not apply to NKTP.
+- Controller chart 0.23.0 hardcodes `busybox` in its Helm test without a bindable
+  value. The image coverage check rejects that test image.
 
 ## Rendered-image checks
 
@@ -36,6 +46,11 @@ The [chart version check](../../../scripts/check-management-chart-versions.sh)
 requires inventory and overlay versions to match the checked component registry
 versions. AICR's inventory composition otherwise replaces chart versions without
 validating whether the existing values still fit the chart.
+
+The [dynamic path check](../../../scripts/check-management-dynamic-paths.sh)
+rejects exports that do not exist in the selected component's authored values.
+AICR checks inventory-owned fields separately. Both checks are needed: AICR
+otherwise permits a missing path to become a new install-time parameter.
 
 `--allow-temporal-0.74.0-tags` permits only `temporalio/server:1.30.3`,
 `temporalio/admin-tools:1.30.3` and `temporalio/ui:2.48.1`. It requires the exact
