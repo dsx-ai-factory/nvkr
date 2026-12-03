@@ -24,7 +24,7 @@ func validateResolveOutput(format string) error {
 	case "ir", "canonical", "nodes", "digest", "components":
 		return nil
 	}
-	return e.New(e.CodeUsage, "unknown resolve output %q (use ir, canonical, nodes, digest, or components)", format)
+	return e.New(e.CodeUsage, "unknown resolve view %q (use ir, canonical, nodes, digest, or components)", format)
 }
 
 func cmdResolve() *cli.Command {

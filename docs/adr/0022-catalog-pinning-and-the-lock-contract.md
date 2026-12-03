@@ -388,6 +388,8 @@ layers or grant image-delivery, scanner or publication acceptance.
 `catalog pin`, `catalog bump` and `catalog pin-artifacts` retain `--runtime` (and the
 artifact command's `--docker` alias) only for maintenance API compatibility; it no longer
 selects a process or ambient runtime credentials for image pinning.
+`--runtime` prints a deprecation notice; omit it to use the default transport.
+The `--docker` alias remains unchanged until its separate alias migration.
 Only the empty/default `docker` spelling is admitted; non-default values return
 `CodeUsage` before catalog reads or upstream work rather than silently ignoring
 a requested runtime's credential store.
