@@ -240,8 +240,13 @@ type EvidenceSigner struct {
 // (NVKR-FR-RC-026). It is the concrete shape every downstream stage consumes; the
 // loader produces it from the raw registry entry + its source + the lock.
 type Component struct {
-	Embeds *EmbeddedComponents `json:"embeds,omitempty"`
-	Helm   *HelmPackaging      `json:"helm,omitempty"`
+	// Bindings names the inventory producer's catalog-local ArtifactBindings file.
+	// BindingsContent retains its exact captured bytes in the catalog snapshot.
+	// Registries cannot author BindingsContent directly.
+	Bindings        string              `json:"bindings,omitempty"`
+	BindingsContent string              `json:"bindingsContent,omitempty"`
+	Embeds          *EmbeddedComponents `json:"embeds,omitempty"`
+	Helm            *HelmPackaging      `json:"helm,omitempty"`
 	// Platforms is the sorted, nonempty allowlist of supported output targets.
 	Platforms  []string `json:"platforms"`
 	FromSource bool     `json:"fromSource"`
