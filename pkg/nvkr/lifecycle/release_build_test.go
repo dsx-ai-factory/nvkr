@@ -5,7 +5,6 @@ package lifecycle
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -14,15 +13,11 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/qualificationorigin"
 )
 
 func TestAuthenticateRootVerifiesOnlyTheRootAndReadsItsClaims(t *testing.T) {
-	invocation := qualificationSourceFixture().value.InvocationID
 	planDigest := "sha256:" + strings.Repeat("c", 64)
 	fixture := newExactInputFixture(t).withReleaseMetadata(t, func(m *delivery.ReleaseMetadata) {
-		m.InvocationID = invocation
 		m.PlanDigest = planDigest
 	})
 	metadata := filepath.Join(t.TempDir(), "metadata")
@@ -36,8 +31,8 @@ func TestAuthenticateRootVerifiesOnlyTheRootAndReadsItsClaims(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if claims.InvocationID != invocation || claims.PlanDigest != planDigest {
-		t.Fatalf("claims = %+v, want the metadata's invocation and plan digest", claims)
+	if claims.PlanDigest != planDigest {
+		t.Fatalf("claims = %+v, want the metadata's plan digest", claims)
 	}
 	if verifier.calls != 1 || verifier.bundles != 0 {
 		t.Fatalf("verified %d subjects and %d bundles, want only the root", verifier.calls, verifier.bundles)
@@ -66,19 +61,19 @@ func TestRootOutputsRefusesWhatAPullByDigestCannotUse(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			bad := good
 			tc.mutate(&bad)
-			outputs, err := rootOutputs([]delivery.PublicationOutput{bad})
+			outputs, err := rootOutputs([]delivery.PublicationOutput{bad}, nil)
 			if err == nil {
 				t.Fatalf("outputs were returned: %+v", outputs)
 			}
 			assertCode(t, err, e.CodeProvenanceMissing)
 		})
 	}
-	if _, err := rootOutputs([]delivery.PublicationOutput{good, good}); err == nil {
+	if _, err := rootOutputs([]delivery.PublicationOutput{good, good}, nil); err == nil {
 		t.Fatal("an output listed twice was accepted")
 	} else {
 		assertCode(t, err, e.CodeAmbiguous)
 	}
-	outputs, err := rootOutputs([]delivery.PublicationOutput{good})
+	outputs, err := rootOutputs([]delivery.PublicationOutput{good}, nil)
 	if err != nil || len(outputs) != 1 || outputs[0].Platform != "linux/arm64" || outputs[0].Components[0] != "c" || outputs[0].PayloadDigest != "" {
 		t.Fatalf("outputs = %+v, %v", outputs, err)
 	}
@@ -93,22 +88,20 @@ func TestRootOutputsRefusesWhatAPullByDigestCannotUse(t *testing.T) {
 	wrapped.Reference = "r/a:tagged@sha256:" + strings.Repeat("c", 64)
 	wrapped.Digest = "sha256:" + strings.Repeat("c", 64)
 	wrapped.Disk = &delivery.DiskOutput{PayloadDigest: "sha256:" + strings.Repeat("d", 64)}
-	got, err := rootOutputs([]delivery.PublicationOutput{wrapped})
+	got, err := rootOutputs([]delivery.PublicationOutput{wrapped}, nil)
 	if err != nil || got[0].Reference != wrapped.Reference || got[0].Digest != wrapped.Digest || got[0].PayloadDigest != wrapped.Disk.PayloadDigest {
 		t.Fatalf("wrapped output = %+v, %v", got, err)
 	}
 	disk := good
 	disk.Disk = &delivery.DiskOutput{PayloadDigest: "sha256:" + strings.Repeat("b", 64)}
-	outputs, err = rootOutputs([]delivery.PublicationOutput{disk})
+	outputs, err = rootOutputs([]delivery.PublicationOutput{disk}, nil)
 	if err != nil || outputs[0].PayloadDigest != "sha256:"+strings.Repeat("b", 64) {
 		t.Fatalf("a disk output lost its raw payload digest: %+v, %v", outputs, err)
 	}
 }
 
 func TestAuthenticateRootFailsClosed(t *testing.T) {
-	fixture := newExactInputFixture(t).withReleaseMetadata(t, func(m *delivery.ReleaseMetadata) {
-		m.InvocationID = qualificationSourceFixture().value.InvocationID
-	})
+	fixture := newExactInputFixture(t).withReleaseMetadata(t, func(m *delivery.ReleaseMetadata) {})
 	metadata := filepath.Join(t.TempDir(), "metadata")
 	if _, err := delivery.ExportMetadata(t.Context(), fixture.layout, metadata); err != nil {
 		t.Fatal(err)
@@ -138,39 +131,18 @@ func TestAuthenticateRootFailsClosed(t *testing.T) {
 				t.Fatalf("claims were returned: %+v", claims)
 			}
 			assertCode(t, err, tc.code)
-			if claims.PlanDigest != "" || claims.InvocationID != "" || claims.Outputs != nil {
+			if claims.PlanDigest != "" || claims.Outputs != nil {
 				t.Fatalf("a failure returned claims: %+v", claims)
 			}
 		})
 	}
 }
 
-// releaseBuildFixture is a real compiled Plan, the handoff that carries it, and
-// the release reference and digest that handoff must match.
-type releaseBuildFixture struct {
-	reference  string
-	raw        []byte
-	origin     qualificationorigin.Description
-	planDigest string
-	plan       *factory.Plan
-}
-
-func newReleaseBuildFixture(t *testing.T) releaseBuildFixture {
-	t.Helper()
-	_, handoff, plan := qualificationHandoffFixture(t)
-	digest, err := plan.IdentityDigest()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return releaseBuildFixture{reference: handoff.Candidate.Reference, raw: qualificationHandoffJSON(t, handoff),
-		origin: handoff.Source, planDigest: digest, plan: plan}
-}
-
-// planProbe records what the private callbacks were asked to do.
+// planProbe records what the private callback was asked to do.
 type planProbe struct {
-	rootCalls, openCalls, closes int
-	rootReference                string
-	rootTrust                    VerificationPolicy
+	rootCalls     int
+	rootReference string
+	rootTrust     VerificationPolicy
 }
 
 func (p *planProbe) root(claims releaseRootClaims, err error) authenticateRootFunc {
@@ -181,49 +153,32 @@ func (p *planProbe) root(claims releaseRootClaims, err error) authenticateRootFu
 	}
 }
 
-func (p *planProbe) handoff(origin qualificationorigin.Description, raw []byte, openErr, closeErr error) openHandoffFunc {
-	return func(context.Context, qualificationorigin.RunLocator) (qualificationorigin.Description, []byte, func() error, error) {
-		p.openCalls++
-		if openErr != nil {
-			return qualificationorigin.Description{}, nil, nil, openErr
-		}
-		return origin, raw, func() error { p.closes++; return closeErr }, nil
-	}
-}
+const releaseBuildReference = "registry.example.test/product/releases@sha256:" + "1111111111111111111111111111111111111111111111111111111111111111"
 
-func TestReadReleaseBuildBindsTheHandoffToTheSignedPlanDigest(t *testing.T) {
-	f := newReleaseBuildFixture(t)
+func TestReadReleaseBuildReadsTheSignedRootAndNothingElse(t *testing.T) {
 	probe := &planProbe{}
-	claims := releaseRootClaims{PlanDigest: f.planDigest, InvocationID: f.origin.InvocationID,
-		Outputs: []PublishedOutput{{Name: "a", Kind: "oci", Reference: "r/a@sha256:" + strings.Repeat("a", 64), Digest: "sha256:" + strings.Repeat("a", 64)}}}
-	got, err := readReleaseBuildWithPolicy(t.Context(), f.reference, qualificationPolicyFixture(),
-		probe.root(claims, nil),
-		probe.handoff(f.origin, f.raw, nil, nil))
+	planDigest := "sha256:" + strings.Repeat("c", 64)
+	claims := releaseRootClaims{PlanDigest: planDigest, Outputs: []PublishedOutput{{
+		Name: "a", Kind: "oci", Reference: "r/a@sha256:" + strings.Repeat("a", 64), Digest: "sha256:" + strings.Repeat("a", 64),
+		Sources: []PublishedSource{{Component: "c", Repo: "https://example.test/one", Tag: "cli/v1.0.0", Commit: strings.Repeat("a", 40), TreeHash: strings.Repeat("b", 40)}},
+	}}}
+	got, err := readReleaseBuildWithPolicy(t.Context(), releaseBuildReference, qualificationPolicyFixture(), probe.root(claims, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Release != f.reference || got.PlanDigest != f.planDigest || got.Origin != f.origin {
+	if got.Release != releaseBuildReference || got.PlanDigest != planDigest || len(got.Outputs) != 1 || got.Outputs[0].Sources[0].Tag != "cli/v1.0.0" {
 		t.Fatalf("build = %+v", got)
 	}
-	if got.Plan == nil {
-		t.Fatal("no Plan was returned")
-	}
-	if digest, err := got.Plan.IdentityDigest(); err != nil || digest != f.planDigest {
-		t.Fatalf("the returned Plan has digest %q, %v, want the signed %q", digest, err, f.planDigest)
-	}
-	if len(got.Outputs) != 1 || got.Outputs[0].Name != "a" {
-		t.Fatalf("outputs = %+v, want the root's, kept apart from the Plan", got.Outputs)
-	}
-	if probe.rootCalls != 1 || probe.openCalls != 1 || probe.closes != 1 {
-		t.Fatalf("root=%d open=%d closes=%d, want one each", probe.rootCalls, probe.openCalls, probe.closes)
+	if probe.rootCalls != 1 {
+		t.Fatalf("root verified %d times, want once", probe.rootCalls)
 	}
 	// The root is verified on the exact reference that was read, under the
 	// policy's producer identity and issuer and nothing wider.
 	policy := qualificationPolicyFixture()
 	builder := "https://github.com/" + policy.Source.Repository + "/" + policy.Source.Workflow + "@refs/heads/" + policy.Source.DefaultBranch
 	trust := probe.rootTrust
-	if probe.rootReference != f.reference {
-		t.Errorf("the root was verified at %q, want %q", probe.rootReference, f.reference)
+	if probe.rootReference != releaseBuildReference {
+		t.Errorf("the root was verified at %q, want %q", probe.rootReference, releaseBuildReference)
 	}
 	if trust.Lane != LanePipeline || trust.Scope != ScopeAuthenticity {
 		t.Errorf("trust lane/scope = %s/%s, want pipeline/authenticity", trust.Lane, trust.Scope)
@@ -237,71 +192,38 @@ func TestReadReleaseBuildBindsTheHandoffToTheSignedPlanDigest(t *testing.T) {
 }
 
 func TestReadReleaseBuildFailsClosed(t *testing.T) {
-	f := newReleaseBuildFixture(t)
-	otherDigest := "sha256:" + strings.Repeat("f", 64)
-	foreign := f.origin
-	foreign.RunID = "999"
-	foreignInvocation := "https://github.com/other/nvkr/actions/runs/42/attempts/2"
-
-	valid := releaseRootClaims{PlanDigest: f.planDigest, InvocationID: f.origin.InvocationID}
-	// References that are well formed and name another release, so each reaches
-	// the comparison with the reference the handoff binds. The malformed one
-	// below fails earlier, before anything is acquired.
-	repository, releaseDigest, _ := strings.Cut(f.reference, "@")
-	sameRepositoryOtherDigest := repository + "@sha256:" + strings.Repeat("e", 64)
-	otherRepositorySameDigest := "registry.example.test/another/repository@" + releaseDigest
+	valid := releaseRootClaims{PlanDigest: "sha256:" + strings.Repeat("c", 64)}
 	tests := []struct {
 		name      string
 		reference string
 		claims    releaseRootClaims
 		rootErr   error
-		origin    qualificationorigin.Description
-		raw       []byte
-		openErr   error
-		closeErr  error
 		code      e.Code
-		opened    bool
+		verified  bool
 	}{
-		{"the root does not authenticate", f.reference, releaseRootClaims{}, e.New(e.CodeUntrustedSigner, "wrong identity"), f.origin, f.raw, nil, nil, e.CodeUntrustedSigner, false},
-		{"the root names no source attempt", f.reference, releaseRootClaims{PlanDigest: f.planDigest}, nil, f.origin, f.raw, nil, nil, e.CodeProvenanceMissing, false},
-		{"the root names no plan digest", f.reference, releaseRootClaims{InvocationID: f.origin.InvocationID}, nil, f.origin, f.raw, nil, nil, e.CodeProvenanceMissing, false},
-		{"the root names an attempt with no number", f.reference, releaseRootClaims{PlanDigest: f.planDigest, InvocationID: "https://github.com/example/nvkr/actions/runs/42"}, nil, f.origin, f.raw, nil, nil, e.CodeProvenanceMissing, false},
-		{"the root names another repository", f.reference, releaseRootClaims{PlanDigest: f.planDigest, InvocationID: foreignInvocation}, nil, f.origin, f.raw, nil, nil, e.CodeUntrustedSigner, false},
-		{"the attempt cannot be opened", f.reference, valid, nil, f.origin, nil, e.New(e.CodeFetchFailed, "no handoff"), nil, e.CodeFetchFailed, true},
-		{"the handoff is empty", f.reference, valid, nil, f.origin, nil, nil, nil, e.CodeProvenanceMissing, true},
-		{"the handoff is not a handoff", f.reference, valid, nil, f.origin, []byte(`{"unknown":1}`), nil, nil, e.CodeProvenanceMissing, true},
-		{"the handoff is from another attempt", f.reference, valid, nil, foreign, f.raw, nil, nil, e.CodeVerifyFailed, true},
-		{"the requested reference is malformed", f.reference + "x", valid, nil, f.origin, f.raw, nil, nil, e.CodeUnverifiedRef, false},
-		{"the handoff binds another digest in the same repository", sameRepositoryOtherDigest, valid, nil, f.origin, f.raw, nil, nil, e.CodeVerifyFailed, true},
-		{"the handoff binds the same digest in another repository", otherRepositorySameDigest, valid, nil, f.origin, f.raw, nil, nil, e.CodeVerifyFailed, true},
-		{"the Plan is not the one the release states", f.reference, releaseRootClaims{PlanDigest: otherDigest, InvocationID: f.origin.InvocationID}, nil, f.origin, f.raw, nil, nil, e.CodeVerifyFailed, true},
-		{"the source will not close", f.reference, valid, nil, f.origin, f.raw, nil, errors.New("held"), e.CodeGateUnmet, true},
-		{"the handoff has expired or been deleted", f.reference, valid, nil, f.origin, nil, e.Wrap(e.CodeVerifyFailed, qualificationorigin.ErrHandoffGone, "provider"), nil, e.CodeProvenanceMissing, true},
+		{"the root does not authenticate", releaseBuildReference, releaseRootClaims{}, e.New(e.CodeUntrustedSigner, "wrong identity"), e.CodeUntrustedSigner, true},
+		{"the root names no plan digest", releaseBuildReference, releaseRootClaims{}, nil, e.CodeProvenanceMissing, true},
+		{"the requested reference is malformed", releaseBuildReference + "x", valid, nil, e.CodeUnverifiedRef, false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			probe := &planProbe{}
-			got, err := readReleaseBuildWithPolicy(t.Context(), tc.reference, qualificationPolicyFixture(),
-				probe.root(tc.claims, tc.rootErr), probe.handoff(tc.origin, tc.raw, tc.openErr, tc.closeErr))
+			got, err := readReleaseBuildWithPolicy(t.Context(), tc.reference, qualificationPolicyFixture(), probe.root(tc.claims, tc.rootErr))
 			if err == nil {
 				t.Fatalf("a description was returned: %+v", got)
 			}
 			assertCode(t, err, tc.code)
-			if got.Release != "" || got.PlanDigest != "" || got.Origin != (qualificationorigin.Description{}) || got.Plan != nil || len(got.Outputs) != 0 {
+			if got.Release != "" || got.PlanDigest != "" || len(got.Outputs) != 0 {
 				t.Fatalf("a failure returned a description: %+v", got)
 			}
-			if opened := probe.openCalls > 0; opened != tc.opened {
-				t.Fatalf("the attempt was opened = %v, want %v", opened, tc.opened)
-			}
-			if probe.openCalls == 1 && tc.openErr == nil && probe.closes != 1 {
-				t.Fatalf("the source was closed %d times, want once", probe.closes)
+			if verified := probe.rootCalls > 0; verified != tc.verified {
+				t.Fatalf("the root was verified = %v, want %v", verified, tc.verified)
 			}
 		})
 	}
 }
 
 func TestReadReleaseBuildAdmitsBeforeWork(t *testing.T) {
-	f := newReleaseBuildFixture(t)
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
 	tests := []struct {
@@ -310,82 +232,122 @@ func TestReadReleaseBuildAdmitsBeforeWork(t *testing.T) {
 		reference string
 		code      e.Code
 	}{
-		{"a nil context", nil, f.reference, e.CodeUsage},
-		{"a canceled context", canceled, f.reference, e.CodeTimeout},
+		{"a nil context", nil, releaseBuildReference, e.CodeUsage},
+		{"a canceled context", canceled, releaseBuildReference, e.CodeTimeout},
 		{"a mutable reference", t.Context(), "registry.example.test/product:latest", e.CodeUnverifiedRef},
-		{"a URL", t.Context(), "https://" + f.reference, e.CodeUnverifiedRef},
+		{"a URL", t.Context(), "https://" + releaseBuildReference, e.CodeUnverifiedRef},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			probe := &planProbe{}
-			_, err := readReleaseBuildWithPolicy(tc.ctx, tc.reference, qualificationPolicyFixture(),
-				probe.root(releaseRootClaims{}, nil), probe.handoff(f.origin, f.raw, nil, nil))
+			_, err := readReleaseBuildWithPolicy(tc.ctx, tc.reference, qualificationPolicyFixture(), probe.root(releaseRootClaims{}, nil))
 			assertCode(t, err, tc.code)
-			if probe.rootCalls != 0 || probe.openCalls != 0 {
+			if probe.rootCalls != 0 {
 				t.Fatal("admission failed after work started")
 			}
 		})
 	}
-	t.Run("missing dependencies", func(t *testing.T) {
-		_, err := readReleaseBuildWithPolicy(t.Context(), f.reference, qualificationPolicyFixture(), nil, nil)
+	t.Run("missing dependency", func(t *testing.T) {
+		_, err := readReleaseBuildWithPolicy(t.Context(), releaseBuildReference, qualificationPolicyFixture(), nil)
 		assertCode(t, err, e.CodeInternal)
 	})
 }
 
-func TestReadReleaseBuildSaysWhenTheHandoffIsGone(t *testing.T) {
-	f := newReleaseBuildFixture(t)
-	claims := releaseRootClaims{PlanDigest: f.planDigest, InvocationID: f.origin.InvocationID}
-	gone := e.Wrap(e.CodeVerifyFailed, qualificationorigin.ErrHandoffGone, "provider")
-	_, err := readReleaseBuildWithPolicy(t.Context(), f.reference, qualificationPolicyFixture(),
-		(&planProbe{}).root(claims, nil), (&planProbe{}).handoff(f.origin, nil, gone, nil))
-	assertCode(t, err, e.CodeProvenanceMissing)
-	if !strings.Contains(err.Error(), "can no longer be read") {
-		t.Fatalf("err = %v, want a message that says the release can no longer be read", err)
+// The release's SBOMs are what says which source each output was built from, so
+// the sources must come out of a real publication's authenticated root and not
+// only out of a hand-built description.
+func TestAuthenticateRootReadsEachOutputsSourcesFromItsSBOMs(t *testing.T) {
+	layout, _, _, sources := exportReleaseFixture(t)
+	inspection, err := delivery.Inspect(t.Context(), layout)
+	if err != nil {
+		t.Fatal(err)
 	}
-	// A handoff that is present and wrong keeps its own code and does not read as expired.
-	_, err = readReleaseBuildWithPolicy(t.Context(), f.reference, qualificationPolicyFixture(),
-		(&planProbe{}).root(claims, nil), (&planProbe{}).handoff(f.origin, nil, e.New(e.CodeVerifyFailed, "mismatch"), nil))
-	assertCode(t, err, e.CodeVerifyFailed)
-	if strings.Contains(err.Error(), "can no longer be read") {
-		t.Fatalf("a mismatched handoff reads as expired: %v", err)
+	metadata := filepath.Join(t.TempDir(), "metadata")
+	if _, err := delivery.ExportMetadata(t.Context(), layout, metadata); err != nil {
+		t.Fatal(err)
+	}
+	reference := "registry.example.test/product/releases@" + inspection.RootDigest
+	consumer := &Consumer{verifier: &authenticityVerifier{}, inspection: InspectionOptions{LayoutPath: metadata}}
+	claims, err := consumer.authenticateRoot(t.Context(), reference, authenticityPolicy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(claims.Outputs) != len(sources)+1 {
+		t.Fatalf("outputs = %d, want one for each of the %d sourced components and the acquired one", len(claims.Outputs), len(sources))
+	}
+	for _, o := range claims.Outputs {
+		want, sourced := sources[o.Name]
+		if !sourced {
+			if len(o.Sources) != 0 {
+				t.Errorf("%s has sources %+v, want none for an acquired component", o.Name, o.Sources)
+			}
+			continue
+		}
+		wantSource := PublishedSource{Component: o.Name, Repo: want.Repo, Tag: want.Tag, Commit: want.Commit, TreeHash: want.TreeHash}
+		if len(o.Sources) != 1 || o.Sources[0] != wantSource {
+			t.Errorf("%s sources = %+v, want [%+v]", o.Name, o.Sources, wantSource)
+		}
 	}
 }
 
-func TestReadReleaseBuildRefusesAHandoffWhosePlanWasEdited(t *testing.T) {
-	f := newReleaseBuildFixture(t)
-	var handoff QualificationHandoff
-	if err := canonical.UnmarshalExact(f.raw, &handoff); err != nil {
+func evidenceFor(component, tag string, outputs ...string) delivery.PublicationEvidence {
+	return delivery.PublicationEvidence{
+		Binding: delivery.EvidenceBinding{Component: component, Outputs: outputs},
+		Source:  &delivery.PublicationSource{Repo: "https://example.test/" + component, Tag: tag, Commit: strings.Repeat("a", 40), TreeHash: strings.Repeat("b", 40)},
+	}
+}
+
+func TestEvidenceSourcesKeepsEachOutputsOwnSource(t *testing.T) {
+	listed := []delivery.PublicationOutput{{Output: delivery.Output{Name: "one"}}, {Output: delivery.Output{Name: "two"}}}
+	// Two stages of one component's SBOM agree and count once. A sibling output
+	// that pins the same component at another tag keeps its own.
+	evidence := []delivery.PublicationEvidence{
+		evidenceFor("ctl", "v1.0.0", "one"), evidenceFor("ctl", "v1.0.0", "one"),
+		evidenceFor("ctl", "v1.1.0", "two"),
+	}
+	got, err := evidenceSources(listed, evidence)
+	if err != nil {
 		t.Fatal(err)
 	}
-	var plan factory.Plan
-	if err := canonical.UnmarshalExact(handoff.Plan, &plan); err != nil {
-		t.Fatal(err)
+	if len(got["one"]) != 1 || got["one"][0].Tag != "v1.0.0" || len(got["two"]) != 1 || got["two"][0].Tag != "v1.1.0" {
+		t.Fatalf("sources = %+v", got)
 	}
-	var edited bool
-	for i := range plan.Builds {
-		for j := range plan.Builds[i].ResolvedComponents {
-			if c := &plan.Builds[i].ResolvedComponents[j]; c.FromSource && c.Tag != "" {
-				c.Tag += "-edited"
-				edited = true
+	// An evidence object with no source is a component built from something else.
+	got, err = evidenceSources(listed, []delivery.PublicationEvidence{{Binding: delivery.EvidenceBinding{Component: "x", Outputs: []string{"one"}}}})
+	if err != nil || len(got) != 0 {
+		t.Fatalf("an acquired component produced sources: %+v, %v", got, err)
+	}
+}
+
+func TestEvidenceSourcesFailsClosed(t *testing.T) {
+	listed := []delivery.PublicationOutput{{Output: delivery.Output{Name: "one"}}}
+	missing := func(edit func(*delivery.PublicationSource)) delivery.PublicationEvidence {
+		ev := evidenceFor("ctl", "v1.0.0", "one")
+		edit(ev.Source)
+		return ev
+	}
+	tests := []struct {
+		name     string
+		evidence []delivery.PublicationEvidence
+		code     e.Code
+	}{
+		{"a source with no tag, as in an SBOM from before the tag was recorded", []delivery.PublicationEvidence{missing(func(s *delivery.PublicationSource) { s.Tag = "" })}, e.CodeProvenanceMissing},
+		{"a source with no repository", []delivery.PublicationEvidence{missing(func(s *delivery.PublicationSource) { s.Repo = "" })}, e.CodeProvenanceMissing},
+		{"a source with no commit", []delivery.PublicationEvidence{missing(func(s *delivery.PublicationSource) { s.Commit = "" })}, e.CodeProvenanceMissing},
+		{"a source with no tree hash", []delivery.PublicationEvidence{missing(func(s *delivery.PublicationSource) { s.TreeHash = "" })}, e.CodeProvenanceMissing},
+		{"a source for no named component", []delivery.PublicationEvidence{evidenceFor("", "v1.0.0", "one")}, e.CodeProvenanceMissing},
+		{"an SBOM bound to an output the release does not list", []delivery.PublicationEvidence{evidenceFor("ctl", "v1.0.0", "other")}, e.CodeVerifyFailed},
+		{"two SBOMs of one component that disagree", []delivery.PublicationEvidence{evidenceFor("ctl", "v1.0.0", "one"), evidenceFor("ctl", "v1.0.1", "one")}, e.CodeVerifyFailed},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := evidenceSources(listed, tc.evidence)
+			if err == nil {
+				t.Fatalf("sources were returned: %+v", got)
 			}
-		}
+			assertCode(t, err, tc.code)
+		})
 	}
-	if !edited {
-		t.Fatal("the fixture has no component built from a tagged source to edit")
-	}
-	handoff.Plan = qualificationHandoffJSON(t, plan)
-	claims := releaseRootClaims{PlanDigest: f.planDigest, InvocationID: f.origin.InvocationID}
-	got, err := readReleaseBuildWithPolicy(t.Context(), f.reference, qualificationPolicyFixture(),
-		(&planProbe{}).root(claims, nil), (&planProbe{}).handoff(f.origin, qualificationHandoffJSON(t, handoff), nil, nil))
-	if err == nil {
-		t.Fatalf("an edited Plan was returned: %+v", got)
-	}
-	if got.Plan != nil || got.PlanDigest != "" {
-		t.Fatalf("a failure returned %+v", got)
-	}
-	// The edit changes the Plan, so it fails Plan validation before the digest
-	// comparison is reached, and it is refused either way.
-	assertCode(t, err, e.CodeUnverifiedRef)
 }
 
 func TestRootOutputsKeepsAnAPTOutputsDigestApartFromItsReference(t *testing.T) {
@@ -394,7 +356,7 @@ func TestRootOutputsKeepsAnAPTOutputsDigestApartFromItsReference(t *testing.T) {
 		Reference: "registry.example.test/nvkr/apt@sha256:" + strings.Repeat("a", 64),
 		Digest:    "sha256:" + strings.Repeat("b", 64),
 	}}
-	got, err := rootOutputs([]delivery.PublicationOutput{apt})
+	got, err := rootOutputs([]delivery.PublicationOutput{apt}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

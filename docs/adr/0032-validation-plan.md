@@ -73,24 +73,35 @@ for ADR-13 (supply-chain evidence) or ADR-16 (release gates) and cannot authoriz
 
 The planner reads a published release without downloading or verifying each output. It verifies the release
 root's signature under the qualification policy's producer identity and issuer, reads the build Plan's digest
-(`planDigest`) and the producing attempt from the metadata that root binds, downloads that attempt's handoff, and
-requires the handoff's build Plan to hash to exactly the signed digest.
+(`planDigest`) and the outputs from the metadata that root binds, and reads each output's sources from the
+per-component SBOMs that the same root binds to that output by digest.
 
-Two parts stay separate. The Plan's sources give each repository, tag, commit, tree hash and the components built
-from it. The outputs the verified root lists give each reference, digest, raw payload digest and components.
-Component references and payload digests come only from the signed metadata, and source tags, commits and tree
-hashes come only from the bound Plan. The route verifies no per-output signature or evidence bundle. The root
-binds every output's reference and digest, so an executor that pulls by digest gets the bytes the plan names.
-The full artifact check of ADR-16 (release gates) remains the authority for membership.
+Two parts stay separate. The outputs the verified root lists give each reference, digest, raw payload digest and
+components. The SBOMs give, for each output, the source each of its from-source components was built from. Each
+records its repository (`nvkr:repo`), exact git tag (`nvkr:tag`, module prefix included), commit (`nvkr:commit`)
+and tree hash (`nvkr:treeHash`). Component references and payload digests come only from the signed metadata, and
+source tags, commits and tree hashes come only from the SBOMs the root binds. The route verifies no per-output
+signature or evidence bundle, and it does not verify an SBOM's attestation. The root's signature covers the SBOM
+digests, so the SBOM bytes are the ones the producer published, and what they say is the producer's own claim,
+not an independent observation. The root binds every output's reference and digest, so an executor that pulls by
+digest gets the bytes the plan names. The full artifact check of ADR-16 (release gates) remains the authority for
+membership.
 
-The reading is split by ownership. `lifecycle` authenticates the root and the handoff and returns the verified
-build Plan with the outputs the root lists. It reads no sources out of the Plan. Planning derives each source
-list from that Plan, including each output's own, because only planning needs them. The Plan keeps its own schema,
-and the verified reading is an in-process value that no command prints, so this decision adds no schema for it.
-Planning takes the release reference and calls `lifecycle` itself, so a `release` origin (§6) means the value
-`lifecycle` returned for that reference and nothing a caller assembled.
+A source is kept for the output whose SBOM names it. The same component can resolve to another source in a
+sibling output, such as a variant that overlays a different pin, so sources are never merged across outputs. A
+component's SBOM appears once for each evidence stage, and the stages must record the same source. The reading
+fails closed when a from-source SBOM lacks any of the four properties, which is how a release built before
+SBOMs recorded the tag presents, when an SBOM is bound to an output the release does not list, and when two
+stages of one component disagree.
 
-The handoff is a CI artifact that expires after seven days. Its consequences are recorded under Consequences.
+The reading is split by ownership. `lifecycle` authenticates the root and returns the outputs the root lists, each
+with its sources read from its SBOMs. Planning groups and orders them as it needs. The reading is an in-process
+value that no command prints, so this decision adds no schema for it. Planning takes the release reference and
+calls `lifecycle` itself, so a `release` origin (§6) means the value `lifecycle` returned for that reference and
+nothing a caller assembled.
+
+The SBOMs live in the release publication, so a release can be read for as long as it exists. No CI artifact is
+involved.
 
 ### 4. Targets name an executor and carry everything it needs
 
@@ -165,15 +176,15 @@ A target's `suite` identifies the suite and nothing more. Until a `validators` e
 suite of `nvke-e2e-gotest` is an identifier owned by NVKE and unchecked by NVKR. The plan states that limit and
 does not present the identifier as a registration.
 
-### 8. A target's test origin comes from the release's signed build Plan
+### 8. A target's test origin comes from the release's SBOMs
 
 A test source is never a branch, a tag or a local checkout, the same rule as ADR-24 §4 (validator catalog). A
 target's test origin is the repository, commit and tree hash of the source that built the component bound to the target's test-origin input,
-read from the release's signed build Plan, and a plan never takes one from the caller. For a `validators` target
+read from the SBOMs the release's signed root binds to the output, and a plan never takes one from the caller. For a `validators` target
 that input is the role the registration names in `testOrigin: {fromInput: ...}` (ADR-24 §2, validator catalog).
 For another executor the planner's configuration names the component whose source supplies the tests. A planner
 that finds no component bound to that input refuses to plan the target and never falls back to another
-component's source. The signed build Plan records what built the release's bytes and says nothing about bytes a
+component's source. The SBOMs record what built the release's bytes and say nothing about bytes a
 person supplied, so a planner also refuses to plan a target whose test-origin component carries the `override`
 origin (§6). A target has one origin, so tests from another
 repository are another target.
@@ -254,12 +265,12 @@ caller supply resolvers, this choice is worth revisiting.
 
 | Boundary | Owner | Limitation |
 |---|---|---|
-| Release authentication | ADR-16 (release gates) and ADR-20 (publication) | The fast route checks the root and the handoff only, so a plan is no membership evidence |
+| Release authentication | ADR-16 (release gates) and ADR-20 (publication) | The fast route checks the root only and reads the SBOMs it binds, so a plan is no membership evidence |
 | Suite registration and execution | ADR-24 (validator catalog) | A plan names a suite and does not register or run it. The catalog is one executor of a plan and reads no release |
 | Test source derivation | ADR-24 §4 (validator catalog) | Two derivations exist until they share an implementation |
 | Job scheduling and runners | ADR-18 (pipeline IR and CI adapter emission) and ADR-21 (generated pipeline maintenance) | No generated job consumes a plan |
 | Downstream NVKE E2E adapter | ADR-16 §6 (release gates) and ADR-18 §3 (pipeline IR and CI adapter emission) | Stays downstream CI, outside the product lifecycle, until a validator catalog executor replaces it. The hardware workflow that consumes a plan has runner and trust constraints that ADR-18 §3 does not record yet |
-| Handoff lifetime | ADR-16 (release gates) and ADR-18 (pipeline IR and CI adapter emission) | The release root does not carry the build Plan, so a release can be planned only while its producing Run's handoff exists. ADR-18 retains it for seven days, and never for a release from the development Environment or from legacy aggregate publication |
+| SBOM source properties | ADR-13 (supply-chain evidence) | A release whose SBOMs do not record `nvkr:tag` cannot be planned, because the version a build stamps is derived from the tag and cannot be rebuilt from the other properties |
 | Results of a target | The target's executor | ADR-24 (validator catalog) defines ValidationResult for the `validators` executor only. ADR-31 (qualification results index) is the nearest precedent for publishing outcomes |
 | NVKE strategy semantics | NVKE's `release` module | NVKR admits a closed set of strategies. The module is pinned at a commit until NVKE tags a release |
 
@@ -269,12 +280,8 @@ A hardware or end-to-end job reads one description of what to fetch and which so
 hand-written inputs. The plan is unsigned and is used only inside the run that generated it (§4). Its
 release-derived values are read from the authenticated release at plan time, and every other value carries the
 origin that says who vouches for it (§6). The costs are a new public schema, a planner registry, a command surface
-and a dependency on NVKE's module (§13) that this ADR must keep honest. A release can be planned only while its
-producing Run's handoff exists. ADR-18 retains the handoff for seven days, and a release from the development
-Environment or from legacy aggregate publication has none at any age (ADR-16). A longer retention in the generated
-workflow would move this limit and not remove it. Because a plan is made inside the run that uses it, validating a
-release through a plan works only while its handoff exists. A hardware stream added after that cannot be validated
-this way for that release.
+and a dependency on NVKE's module (§13) that this ADR must keep honest. A release can be planned only if its SBOMs record the tag of each
+source. Releases built before that property existed cannot be planned and must be rebuilt.
 A plan is easy to mistake for qualification, so the lane statement and
 the `none` authority are repeated at every surface that prints one.
 
@@ -289,14 +296,14 @@ the `none` authority are repeated at every surface that prints one.
 | Verify every output's signature while planning | Reject: the full artifact check owns that. The root binds every output's digest, and the plan stays in the run that checked the root |
 | Reuse the `validate` route of ADR-16 §6 (authenticated publication roots and exported executables) | Reject: it runs a profile's checks against one existing cluster in the invoking process. A profile has no streams, no per-target inputs for a job on another machine and no test source derived from the build |
 | Run NVKE's `qualify` planner as a pinned catalog executable | Reject for now: see §13 |
-| Raise the handoff retention beyond seven days | Possible in ADR-18 and the generated workflow, within the provider's cap. It moves the limit and does not remove it, so this ADR neither requires it nor relies on it |
-| Publish the build Plan or its source list with the release | Reject: it changes the release publication layout (ADR-20) and the producer, and earlier releases would still need the handoff |
+| Read the sources from the producing Run's handoff Plan | Reject: the handoff is a CI artifact that expires after seven days, and a release from the development Environment or from legacy aggregate publication has none, so an older release could not be planned |
+| Publish the build Plan or its source list with the release | Reject: the per-component SBOMs the root already binds carry each source, so a second record would change the publication layout (ADR-20) to say the same thing |
 | Read sources from the published per-output provenance | Reject: the planner would have to verify an attestation, which changes the fast route's trust path, and ADR-09 lists source commits and trees there but no version tag |
 
 ## Acceptance and follow-ups
 
-1. **Contract tests** for admission, determinism, fail-closed planning, the digest chain from the root to the
-   handoff Plan, and the shipped planner over the retained receipt of a published release.
+1. **Contract tests** for admission, determinism, fail-closed planning, the digest chain from the root to each
+   output's SBOMs, and the shipped planner over the retained receipt of a published release.
 2. **A hosted job** plans a current release under the production policy, and a hardware job consumes the plan.
    The hardware job generates the plan inside its own run, as §4 requires, and does not read a committed one.
    Neither exists.
@@ -313,7 +320,7 @@ the `none` authority are repeated at every surface that prints one.
 7. **Register the `nvkr.planner-plan` family** in ADR-01's family table, so the tag is reserved where the other
    digest families are.
 8. **ADR-17 and owning packages.** Add `release validation-plan` to ADR-17's `release` command list, and name
-   `lifecycle` (authenticating a release and reading its build Plan) and `validationplan` (deriving sources and
+   `lifecycle` (authenticating a release and reading its outputs and their sources) and `validationplan` (grouping sources and
    planning) as the owning packages.
 9. **Runner and trust constraints of the hardware workflow.** Record in ADR-18 §3 the runner and trust constraints
    of the workflow that consumes a plan, which that section does not describe today.

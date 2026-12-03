@@ -5,7 +5,6 @@ package lifecycle
 
 import (
 	"context"
-	"errors"
 	"regexp"
 	"slices"
 	"sort"
@@ -13,9 +12,19 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/qualificationorigin"
 )
+
+// PublishedSource is a source one output was built from, as the output's own
+// SBOM records it. Tag is the exact git tag the pin resolved, module prefix
+// included. The SBOM is bound to the output by the signed root, but it is not
+// verified here beyond that binding.
+type PublishedSource struct {
+	Component string `json:"component"`
+	Repo      string `json:"repo"`
+	Tag       string `json:"tag"`
+	Commit    string `json:"commit"`
+	TreeHash  string `json:"treeHash"`
+}
 
 // PublishedOutput is one output the release's signed metadata lists, which is
 // what the producing Run published and not what its Plan declared. Its
@@ -25,16 +34,18 @@ import (
 // output's release-content identity. It equals the digest in Reference except
 // for semantic kinds such as apt-repository, whose Digest is not the manifest
 // digest, so a caller pulls by the digest in Reference and never by Digest.
-// Components names what the output was built from, so a caller can join it with
-// the components of the returned Plan. PublishedOutput keeps its JSON tags
-// because it is the part of a ReleaseBuild a caller may serialize.
+// Components names what the output was built from, and Sources names the
+// source each of its from-source components resolved. Sources is sorted by
+// component and omits components that were not built from source. PublishedOutput keeps its JSON tags because it is the part of a
+// ReleaseBuild a caller may serialize.
 type PublishedOutput struct {
-	Name       string   `json:"name"`
-	Kind       string   `json:"kind"`
-	Reference  string   `json:"reference"`
-	Digest     string   `json:"digest"`
-	Platform   string   `json:"platform,omitempty"`
-	Components []string `json:"components,omitempty"`
+	Name       string            `json:"name"`
+	Kind       string            `json:"kind"`
+	Reference  string            `json:"reference"`
+	Digest     string            `json:"digest"`
+	Platform   string            `json:"platform,omitempty"`
+	Components []string          `json:"components,omitempty"`
+	Sources    []PublishedSource `json:"sources,omitempty"`
 
 	// PayloadDigest is the digest of the raw QCOW2 bytes, for a disk output. The
 	// signed metadata states it separately from Digest, which identifies the
@@ -42,89 +53,56 @@ type PublishedOutput struct {
 	PayloadDigest string `json:"payloadDigest,omitempty"`
 }
 
-// ReleaseBuild is what a published release was built from and what it
-// published. The two come from different places. Plan is read from the
-// producing attempt's handoff and bound to the Plan digest in the signed root.
-// Outputs are read from the metadata the same root binds. Neither is a receipt,
-// so a ReleaseBuild grants no verification, qualification or release authority.
-//
-// Plan is shared with the caller and must be treated as read-only.
+// ReleaseBuild is what a published release published and what each output was
+// built from, both read from the metadata the verified root binds. It is not a
+// receipt, so a ReleaseBuild grants no verification, qualification or release
+// authority.
 type ReleaseBuild struct {
 	// Release is the reference the build was read for.
 	Release string
 
-	// PlanDigest is the digest the signed root states, which Plan has.
+	// PlanDigest is the digest of the Plan the signed root states.
 	PlanDigest string
 
-	// Origin is the exact attempt the handoff was read from.
-	Origin qualificationorigin.Description
-
-	Plan    *factory.Plan
 	Outputs []PublishedOutput
 }
 
 // releaseRootClaims are the facts the release root's signed metadata states.
 type releaseRootClaims struct {
-	PlanDigest   string
-	InvocationID string
-	Outputs      []PublishedOutput
+	PlanDigest string
+	Outputs    []PublishedOutput
 }
 
 // authenticateRootFunc verifies the release root under a trust policy and
 // returns what its metadata claims.
 type authenticateRootFunc func(context.Context, string, VerificationPolicy) (releaseRootClaims, error)
 
-// openHandoffFunc authenticates the exact source attempt and returns its origin
-// with the handoff bytes. The callback closes the source.
-type openHandoffFunc func(context.Context, qualificationorigin.RunLocator) (qualificationorigin.Description, []byte, func() error, error)
-
-// ReadReleaseBuild reads what a published release was built from and what it
-// published, without verifying each output.
+// ReadReleaseBuild reads what a published release published and the sources
+// each output was built from, without verifying each output.
 //
-// It verifies the release root's signature under the policy's producer identity,
-// reads the plan digest and producing attempt from the metadata that root binds,
-// authenticates that attempt, downloads its handoff, and requires the handoff's
-// Plan to have exactly that digest. The check costs one signature verification
-// and one handoff download, where the artifact check verifies every output. The
-// outputs are those the verified root's metadata lists.
+// It verifies the release root's signature under the policy's producer identity
+// and reads the metadata that root binds. The sources come from the per-component
+// SBOMs the root binds to each output, so no CI artifact is needed and a release
+// can be read for as long as it exists. The check costs one signature
+// verification and the metadata pull, where the artifact check verifies every
+// output.
 //
-// The handoff is a CI artifact and expires. A release whose handoff has expired
-// or been deleted cannot be read this way, and the read fails with
-// CodeProvenanceMissing and a message that says so. A handoff that does not
-// match the attempt, the release or the signed Plan digest fails with
-// CodeVerifyFailed.
+// A source whose SBOM does not record its repository, tag, commit and tree hash
+// fails the read with CodeProvenanceMissing, which is how a release built before
+// SBOMs recorded the tag presents.
 func ReadReleaseBuild(ctx context.Context, reference, policyPath string, options QualificationRuntimeOptions) (ReleaseBuild, error) {
 	policy, consumer, err := prepareQualificationReference(ctx, reference, policyPath, options)
 	if err != nil {
 		return ReleaseBuild{}, err
 	}
-	provider := qualificationorigin.NewGitHubWithCIStorageCredential(options.GitHubToken,
-		qualificationorigin.CIStorageCredential{Username: options.CIStorageUsername, Token: options.CIStorageToken})
-	return readReleaseBuildWithPolicy(ctx, reference, policy, consumer.authenticateRoot,
-		func(ctx context.Context, locator qualificationorigin.RunLocator) (qualificationorigin.Description, []byte, func() error, error) {
-			source, err := provider.AuthenticateRun(ctx, locator, policy.Source)
-			if err != nil {
-				return qualificationorigin.Description{}, nil, nil, err
-			}
-			origin, err := source.Description()
-			if err != nil {
-				_ = source.Close()
-				return qualificationorigin.Description{}, nil, nil, err
-			}
-			raw, err := provider.DownloadQualificationHandoff(ctx, source)
-			if err != nil {
-				_ = source.Close()
-				return qualificationorigin.Description{}, nil, nil, err
-			}
-			return origin, raw, source.Close, nil
-		})
+	return readReleaseBuildWithPolicy(ctx, reference, policy, consumer.authenticateRoot)
 }
 
 // readReleaseBuildWithPolicy keeps ownership and exact-binding checks in one
-// production path. Its private callbacks cannot issue public authority.
+// production path. Its private callback cannot issue public authority.
 func readReleaseBuildWithPolicy(ctx context.Context, reference string, policy QualificationPolicy,
-	authenticateRoot authenticateRootFunc, openHandoff openHandoffFunc,
-) (build ReleaseBuild, err error) {
+	authenticateRoot authenticateRootFunc,
+) (ReleaseBuild, error) {
 	if ctx == nil {
 		return ReleaseBuild{}, e.New(e.CodeUsage, "release build reading requires context")
 	}
@@ -137,7 +115,7 @@ func readReleaseBuildWithPolicy(ctx context.Context, reference string, policy Qu
 	if err := policy.Validate(); err != nil {
 		return ReleaseBuild{}, err
 	}
-	if authenticateRoot == nil || openHandoff == nil {
+	if authenticateRoot == nil {
 		return ReleaseBuild{}, e.New(e.CodeInternal, "release build dependencies are incomplete")
 	}
 	builder := "https://github.com/" + policy.Source.Repository + "/" + policy.Source.Workflow + "@refs/heads/" + policy.Source.DefaultBranch
@@ -146,74 +124,13 @@ func readReleaseBuildWithPolicy(ctx context.Context, reference string, policy Qu
 	if err != nil {
 		return ReleaseBuild{}, err
 	}
-	if claims.InvocationID == "" {
-		return ReleaseBuild{}, e.New(e.CodeProvenanceMissing, "authenticated publication root omits its source invocation")
-	}
 	if !canonical.IsDigest(claims.PlanDigest) {
 		return ReleaseBuild{}, e.New(e.CodeProvenanceMissing, "authenticated publication root omits its plan digest")
-	}
-	locator, err := qualificationorigin.ParseRunURL(claims.InvocationID)
-	if err != nil {
-		return ReleaseBuild{}, e.Wrap(e.CodeProvenanceMissing, err, "authenticated publication has no exact source attempt")
-	}
-	if locator.Repository != policy.Source.Repository {
-		return ReleaseBuild{}, e.New(e.CodeUntrustedSigner, "authenticated publication source differs from the selected policy")
-	}
-	origin, raw, closeSource, err := openHandoff(ctx, locator)
-	if err != nil {
-		if errors.Is(err, qualificationorigin.ErrHandoffGone) {
-			return ReleaseBuild{}, e.Wrap(e.CodeProvenanceMissing, err, "the release's handoff has expired or been deleted, so this release can no longer be read")
-		}
-		return ReleaseBuild{}, err
-	}
-	defer func() {
-		if closeErr := closeSource(); closeErr != nil && err == nil {
-			build, err = ReleaseBuild{}, e.Wrap(e.CodeGateUnmet, closeErr, "closing the source attempt")
-		}
-	}()
-	plan, err := decodeBuildPlan(raw, reference, origin, claims.PlanDigest)
-	if err != nil {
-		return ReleaseBuild{}, err
 	}
 	if err := authenticityContext(ctx); err != nil {
 		return ReleaseBuild{}, err
 	}
-	return ReleaseBuild{Release: reference, PlanDigest: claims.PlanDigest, Origin: origin, Plan: plan, Outputs: claims.Outputs}, nil
-}
-
-// decodeBuildPlan decodes the handoff and returns its Plan only when the
-// handoff belongs to the authenticated attempt and selected release and the
-// Plan has the digest the release's signed metadata states. It replays no
-// compiler input, which is the artifact check's job.
-func decodeBuildPlan(raw []byte, reference string, origin qualificationorigin.Description, planDigest string) (*factory.Plan, error) {
-	if len(raw) == 0 || len(raw) > qualificationorigin.MaxQualificationHandoffBytes {
-		return nil, e.New(e.CodeProvenanceMissing, "qualification handoff is empty or exceeds its byte limit")
-	}
-	var handoff QualificationHandoff
-	if err := canonical.UnmarshalExact(raw, &handoff); err != nil {
-		return nil, e.Wrap(e.CodeProvenanceMissing, err, "decoding the source handoff")
-	}
-	if handoff.SchemaVersion != QualificationHandoffSchema || handoff.Source != origin {
-		return nil, e.New(e.CodeVerifyFailed, "the source handoff differs from the exact authenticated attempt")
-	}
-	if handoff.Candidate.SchemaVersion != QualificationCandidateSchema || handoff.Candidate.Reference != reference {
-		return nil, e.New(e.CodeVerifyFailed, "the source handoff does not bind the selected release")
-	}
-	if len(handoff.Plan) == 0 || int64(len(handoff.Plan)) > factory.MaxPlanBytes {
-		return nil, e.New(e.CodeProvenanceMissing, "the source handoff Plan is empty or exceeds its byte limit")
-	}
-	var plan factory.Plan
-	if err := canonical.UnmarshalExact(handoff.Plan, &plan); err != nil {
-		return nil, e.Wrap(e.CodeProvenanceMissing, err, "decoding the source handoff Plan")
-	}
-	got, err := plan.IdentityDigest()
-	if err != nil {
-		return nil, err
-	}
-	if got != planDigest {
-		return nil, e.New(e.CodeVerifyFailed, "the source handoff Plan differs from the plan digest in the signed release metadata")
-	}
-	return &plan, nil
+	return ReleaseBuild{Release: reference, PlanDigest: claims.PlanDigest, Outputs: claims.Outputs}, nil
 }
 
 // authenticateRoot verifies the release root's signature under policy and reads
@@ -267,17 +184,21 @@ func (consumer *Consumer) authenticateRoot(ctx context.Context, reference string
 	if err := authenticityContext(ctx); err != nil {
 		return releaseRootClaims{}, err
 	}
-	outputs, err := rootOutputs(metadata.Outputs)
+	outputs, err := rootOutputs(metadata.Outputs, metadata.Evidence)
 	if err != nil {
 		return releaseRootClaims{}, err
 	}
-	return releaseRootClaims{PlanDigest: metadata.Metadata.PlanDigest, InvocationID: metadata.Metadata.InvocationID, Outputs: outputs}, nil
+	return releaseRootClaims{PlanDigest: metadata.Metadata.PlanDigest, Outputs: outputs}, nil
 }
 
 // rootOutputs lists the outputs the verified root's metadata binds, sorted by
 // name. An output with no name, no reference or no digest is refused, because a
 // pull by digest needs all three.
-func rootOutputs(listed []delivery.PublicationOutput) ([]PublishedOutput, error) {
+func rootOutputs(listed []delivery.PublicationOutput, evidence []delivery.PublicationEvidence) ([]PublishedOutput, error) {
+	sources, err := evidenceSources(listed, evidence)
+	if err != nil {
+		return nil, err
+	}
 	outputs := make([]PublishedOutput, 0, len(listed))
 	seen := map[string]bool{}
 	for _, o := range listed {
@@ -288,7 +209,7 @@ func rootOutputs(listed []delivery.PublicationOutput) ([]PublishedOutput, error)
 			return nil, e.New(e.CodeAmbiguous, "the release lists output %q more than once", o.Name)
 		}
 		seen[o.Name] = true
-		output := PublishedOutput{Name: o.Name, Kind: o.Kind, Reference: o.Reference, Digest: o.Digest, Components: slices.Clone(o.Components)}
+		output := PublishedOutput{Name: o.Name, Kind: o.Kind, Reference: o.Reference, Digest: o.Digest, Components: slices.Clone(o.Components), Sources: sources[o.Name]}
 		if o.OS != "" && o.Arch != "" {
 			output.Platform = o.OS + "/" + o.Arch
 		}
@@ -299,4 +220,46 @@ func rootOutputs(listed []delivery.PublicationOutput) ([]PublishedOutput, error)
 	}
 	sort.Slice(outputs, func(i, j int) bool { return outputs[i].Name < outputs[j].Name })
 	return outputs, nil
+}
+
+// evidenceSources reads the source each from-source component of each output
+// resolved from the SBOMs the root binds to that output. The same component can
+// resolve to another source in a sibling output's build, so a source is kept per
+// output and never merged across outputs. A component's SBOM appears once for
+// each evidence stage, and the stages must agree.
+func evidenceSources(listed []delivery.PublicationOutput, evidence []delivery.PublicationEvidence) (map[string][]PublishedSource, error) {
+	names := make(map[string]bool, len(listed))
+	for _, o := range listed {
+		names[o.Name] = true
+	}
+	type slot struct{ output, component string }
+	found := map[slot]PublishedSource{}
+	for _, item := range evidence {
+		if item.Source == nil {
+			continue
+		}
+		component := item.Binding.Component
+		source := PublishedSource{Component: component, Repo: item.Source.Repo, Tag: item.Source.Tag, Commit: item.Source.Commit, TreeHash: item.Source.TreeHash}
+		if component == "" || source.Repo == "" || source.Tag == "" || source.Commit == "" || source.TreeHash == "" {
+			return nil, e.New(e.CodeProvenanceMissing, "the SBOM of component %q does not record its source repository, tag, commit and tree hash", component)
+		}
+		for _, output := range item.Binding.Outputs {
+			if !names[output] {
+				return nil, e.New(e.CodeVerifyFailed, "the SBOM of component %q is bound to output %q, which the release does not list", component, output)
+			}
+			key := slot{output, component}
+			if prior, ok := found[key]; ok && prior != source {
+				return nil, e.New(e.CodeVerifyFailed, "output %q has two SBOMs for component %q that record different sources", output, component)
+			}
+			found[key] = source
+		}
+	}
+	out := map[string][]PublishedSource{}
+	for key, source := range found {
+		out[key.output] = append(out[key.output], source)
+	}
+	for _, list := range out {
+		sort.Slice(list, func(i, j int) bool { return list[i].Component < list[j].Component })
+	}
+	return out, nil
 }
