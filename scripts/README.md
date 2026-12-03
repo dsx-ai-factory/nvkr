@@ -33,6 +33,18 @@ The [development guide](../DEVELOPMENT.md#test-the-gitlab-adapter-against-a-real
 resources, token isolation, HTTPS trust, API submission and retained evidence. It is opt-in and fails
 when prerequisites are absent. This is an ordinary unsigned build, not signing or qualification.
 
+`boot-s3-harness.sh` starts a throwaway loopback SeaweedFS, pinned by multi-arch digest, with a fresh
+one-day TLS CA, a fixed public test key pair and a bucket that serves anonymous reads. `make test-boot-s3`
+runs `boot-s3-harness.sh test`: selective boot-asset preparation, publication and S3-only verification
+against that service, then a same-size payload replacement that the pinned S3 read must refuse. Each run publishes
+a synthetic non-FDE disk and imager for the host architecture; Merge Gate runs it on AMD64 and ARM64 hosted
+runners without secrets. `up DIR` and `down DIR` keep a service running for other local tests; `DIR/env` names
+its endpoint, CA, bucket and test keys. Only `DIR/service` (config, certificate and server key) is
+mounted into the container. `down` stops only the labeled container started from that directory and fails on
+Docker errors other than an already absent container; `test` keeps its temporary root and prints its path.
+Trust and OCI acquisition are fixture replays, so this exercises S3 and anonymous serving only, not AWS,
+signing or a produced disk.
+
 `go run ./internal/citestshard` discovers the ordinary Go suite and partitions it across the Merge Gate's nineteen
 test jobs. It includes examples and fuzz seed tests, and requires exact completion of the discovered
 selection. New packages and tests need no allowlist update. `make test-shard` reproduces one matrix

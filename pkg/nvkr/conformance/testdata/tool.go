@@ -118,6 +118,8 @@ func main() {
 			if err := syscall.Kill(os.Getpid(), syscall.SIGKILL); err != nil {
 				panic(err)
 			}
+			// Delivery is asynchronous; returning here could exit 0 before the signal lands.
+			time.Sleep(time.Minute)
 		}
 		return
 	}
