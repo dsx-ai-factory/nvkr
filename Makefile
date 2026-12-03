@@ -105,7 +105,7 @@ shellcheck: ## Check executable shell surfaces for warning-or-higher defects.
 	@# Catalog argv supplies -e; the catalog renderer supplies .Arch. Lint the
 	@# same context without adding headers or changing identity-bearing file bytes.
 	@set -e; for spec in \
-	 bash:inputs/catalogs/aicr/scripts/build-nvke-bundle.sh.tmpl \
+	 bash:inputs/catalogs/accelerated-clusters/scripts/build-nvke-bundle.sh.tmpl \
 	 bash:inputs/catalogs/node-images/scripts/build-nvke-cni-ovn.sh.tmpl \
 	 bash:inputs/catalogs/ovn/nvidia/scripts/build-nvke-cni-ovn.sh.tmpl \
 	 bash:inputs/catalogs/ovn/upstream/scripts/build-nvke-cni-ovn.sh.tmpl \
