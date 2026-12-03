@@ -253,3 +253,36 @@ func TestRunBuiltRuntimeSourceConsumer(t *testing.T) {
 		})
 	}
 }
+
+func TestRunBuiltRuntimeGroupRetainsInterveningPackaging(t *testing.T) {
+	// A source chart is packaged and inventoried before a second runtime user
+	// consumes it. Contracting only the runtime users would create a job cycle.
+	ordered := []Node{
+		{ID: "fetch", Kind: NodeFetch, Outputs: []string{"source"}},
+		{ID: "runtime", BuildTarget: "internal/runtime", Inputs: []string{"source"}, Outputs: []string{"runtime"}},
+		{ID: "chart", BuildTarget: "chart", InternalTools: []string{"runtime"}, Inputs: []string{"runtime"}, Outputs: []string{"chart"}},
+		{ID: "package", Inputs: []string{"chart"}, Outputs: []string{"package"}},
+		{ID: "inventory", Inputs: []string{"package"}, Outputs: []string{"inventory"}},
+		{ID: "unrelated", Outputs: []string{"unrelated"}},
+		{ID: "bundle", BuildTarget: "bundle", InternalTools: []string{"runtime"}, Inputs: []string{"runtime", "inventory", "unrelated"}, Outputs: []string{"bundle"}},
+		{ID: "terminal", Inputs: []string{"bundle"}},
+	}
+	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
+		t.Run(platform, func(t *testing.T) {
+			groups, err := runtimeGroupClosure(ordered, map[string]string{"internal/runtime": platform, "chart": platform, "bundle": platform})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, id := range []string{"runtime", "chart", "package", "inventory", "bundle"} {
+				if groups[id] != platform {
+					t.Fatalf("operation %s left its live runtime owner", id)
+				}
+			}
+			for _, id := range []string{"fetch", "unrelated", "terminal"} {
+				if groups[id] != "" {
+					t.Fatalf("independent operation %s was pulled into runtime group", id)
+				}
+			}
+		})
+	}
+}

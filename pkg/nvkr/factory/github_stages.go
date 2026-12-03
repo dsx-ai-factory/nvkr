@@ -215,6 +215,10 @@ func projectExecutionStages(plan *Plan, placement func(Node) (Node, error), byAu
 	if err != nil {
 		return nil, nil, err
 	}
+	runtimeGroups, err := runtimeGroupClosure(ordered, runtimeTargets)
+	if err != nil {
+		return nil, nil, err
+	}
 	runtimeStages := map[string]int{}
 	var stages []githubStage
 	diskStages := make(map[string]int)
@@ -242,7 +246,7 @@ func projectExecutionStages(plan *Plan, placement func(Node) (Node, error), byAu
 		if err != nil {
 			return nil, nil, err
 		}
-		if group := runtimeGroupFor(node, runtimeTargets); group != "" {
+		if group := runtimeGroups[node.ID]; group != "" {
 			if !byAuthority || node.Platform != group || node.RunsOn != githubBootstrapRunner(node.RunsOn) || stageAuthorityFor(plan, node) != authorityProducer {
 				return nil, nil, e.New(e.CodeEngineCapability, "runtime group requires credential-free native GitHub placement")
 			}
