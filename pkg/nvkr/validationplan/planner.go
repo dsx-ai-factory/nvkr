@@ -31,7 +31,7 @@ type Output struct {
 	// PayloadDigest is the digest of the raw bytes of a disk output.
 	PayloadDigest string
 
-	// Sources are the sources this output's own build resolved. A sibling
+	// Sources are the sources this output's own SBOMs record. A sibling
 	// output can resolve the same component name to another source, so a caller
 	// that wants an output's source reads it here and not from Release.Sources.
 	Sources []BuiltSource
@@ -43,13 +43,13 @@ type Output struct {
 }
 
 // Release is the release metadata a planner reads. The caller has authenticated
-// the signed root under its policy and checked the producing attempt's handoff,
-// and no output's own signature or evidence has been verified.
+// the signed root under its policy and read the SBOMs it binds, and no output's
+// own signature or evidence has been verified.
 type Release struct {
 	Reference string
 	Outputs   []Output
 
-	// Sources are all the sources the release was built from, as its build Plan
+	// Sources are all the sources the release was built from, as its SBOMs
 	// recorded them. An output's own sources are on the output.
 	Sources []BuiltSource
 }

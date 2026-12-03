@@ -109,6 +109,10 @@ func runValidationPlan(c *cli.Context, plan validationPlanner) error {
 	if out := c.String("plan-out"); out != "" {
 		return writeAtomic(c.Context, out, raw, 0o644)
 	}
+	// Encoding and the planner plans took time after the check above.
+	if err := c.Err(); err != nil {
+		return e.Wrap(e.CodeTimeout, err, "release validation-plan canceled before the plan was printed")
+	}
 	n, err := c.App.Writer.Write(raw)
 	if err == nil && n != len(raw) {
 		err = io.ErrShortWrite
@@ -122,7 +126,9 @@ func runValidationPlan(c *cli.Context, plan validationPlanner) error {
 // refuseOverlappingOutputs fails when the plan would be written over a planner's
 // own plan, or the other way round, so the second write cannot replace the first
 // while the command reports success. It runs before the first write. Two paths
-// overlap when they name the same file, whether or not it exists yet.
+// overlap when they name the same file, whether or not it exists yet. Paths that
+// differ only by case overlap too, because on a case-insensitive filesystem they
+// are one file, and the command does not tell which kind it is on.
 func refuseOverlappingOutputs(result *validationplan.Plan, plannerDir, planOut string) error {
 	if plannerDir == "" || planOut == "" {
 		return nil
@@ -136,7 +142,7 @@ func refuseOverlappingOutputs(result *validationplan.Plan, plannerDir, planOut s
 		if err != nil {
 			return e.Wrap(e.CodeUsage, err, "resolving --planner-out")
 		}
-		if other == target {
+		if other == target || strings.EqualFold(other, target) {
 			return e.New(e.CodeUsage, "--plan-out and --planner-out both write %s", target)
 		}
 	}

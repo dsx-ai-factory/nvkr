@@ -15,7 +15,6 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/validationplan/internal/planfixture"
 )
 
 const reference = "registry.example.test/nvkr/releases@sha256:" +
@@ -121,7 +120,7 @@ func buildFrom(ctx context.Context, r testRequest, planners map[string]Planner) 
 		return nil, err
 	}
 	defer func() { _ = admission.Close() }()
-	return Build(ctx, Request{Release: r.Release, Admission: admission, Vars: r.Vars}, planners)
+	return Build(ctx, Request{Release: r.Release, Admission: admission}, planners)
 }
 
 func TestBuildJoinsSortsAndAssignsExecutors(t *testing.T) {
@@ -423,18 +422,18 @@ func TestPlannerPlansAreNotPartOfThePlanEncoding(t *testing.T) {
 	}
 }
 
-// described builds a release whose Plan names one source at v1.2.3 that built
-// every output's component.
+// described builds a release whose outputs each record one source at v1.2.3 for
+// each of their components.
 func described(release string, outputs ...lifecycle.PublishedOutput) lifecycle.ReleaseBuild {
-	source := planfixture.Source{Repo: "https://example.test/src", Commit: strings.Repeat("c", 40), Tag: "v1.2.3"}
+	published := make([]lifecycle.PublishedOutput, 0, len(outputs))
 	for _, o := range outputs {
-		source.Components = append(source.Components, o.Components...)
+		o.Sources = nil
+		for _, component := range o.Components {
+			o.Sources = append(o.Sources, recorded(component, "https://example.test/src", "v1.2.3", strings.Repeat("c", 40), strings.Repeat("d", 40)))
+		}
+		published = append(published, o)
 	}
-	bySource := map[string][]planfixture.Source{}
-	for _, o := range outputs {
-		bySource[o.Name] = []planfixture.Source{source}
-	}
-	return lifecycle.ReleaseBuild{Release: release, Plan: planfixture.Plan(bySource, source), Outputs: outputs}
+	return lifecycle.ReleaseBuild{Release: release, Outputs: published}
 }
 
 func output(name, c string) lifecycle.PublishedOutput {
@@ -464,7 +463,7 @@ func TestGenerateReadsTheReleaseThenPlansFromTheDescription(t *testing.T) {
 		t.Fatalf("read %v", read)
 	}
 	if len(planner.got.Release.Sources) != 1 || planner.got.Release.Sources[0].Tag != "v1.2.3" || len(planner.got.Release.Sources[0].Components) != 2 {
-		t.Fatalf("release sources = %+v, want the Plan's sources", planner.got.Release.Sources)
+		t.Fatalf("release sources = %+v, want the sources the outputs record", planner.got.Release.Sources)
 	}
 	got := planner.got.Release.Outputs
 	if len(got) != 2 || got[0].Name != "nvkectl" || got[0].Digest != digest("c") || got[0].Version != "v1.2.3" {
@@ -692,22 +691,18 @@ func TestGenerateRunsTheConfigurationItAdmitted(t *testing.T) {
 	}
 }
 
-func TestAnOutputsVersionComesFromItsOwnBuildNotASiblingVariants(t *testing.T) {
-	ordinary := planfixture.Source{Repo: "https://example.test/nvke", Commit: strings.Repeat("a", 40), Tag: "v0.23.0", Components: []string{"os-image"}}
-	variant := planfixture.Source{Repo: "https://example.test/nvke", Commit: strings.Repeat("b", 40), Tag: "v0.99.0", Components: []string{"os-image"}}
-	published := func(name, c string) lifecycle.PublishedOutput {
+func TestAnOutputsVersionComesFromItsOwnSBOMsNotASiblingVariants(t *testing.T) {
+	tree := strings.Repeat("e", 40)
+	published := func(name, c, tag, commit string) lifecycle.PublishedOutput {
 		o := output(name, c)
 		o.Components = []string{"os-image"}
+		o.Sources = []lifecycle.PublishedSource{recorded("os-image", "https://example.test/nvke", tag, strings.Repeat(commit, 40), tree)}
 		return o
 	}
+	// The release holds the component at two tags.
 	build := lifecycle.ReleaseBuild{
 		Release: reference,
-		// The union holds the component at two tags.
-		Plan: planfixture.Plan(map[string][]planfixture.Source{
-			"ordinary": {ordinary},
-			"variant":  {variant},
-		}),
-		Outputs: []lifecycle.PublishedOutput{published("ordinary", "a"), published("variant", "b")},
+		Outputs: []lifecycle.PublishedOutput{published("ordinary", "a", "v0.23.0", "a"), published("variant", "b", "v0.99.0", "b")},
 	}
 	release, err := ReleaseFromBuild(build, reference)
 	if err != nil {
@@ -717,7 +712,7 @@ func TestAnOutputsVersionComesFromItsOwnBuildNotASiblingVariants(t *testing.T) {
 	for _, o := range release.Outputs {
 		got[o.Name] = o.Version
 		if len(o.Sources) != 1 {
-			t.Errorf("%s has %d sources, want only its own build's", o.Name, len(o.Sources))
+			t.Errorf("%s has %d sources, want only its own", o.Name, len(o.Sources))
 		}
 	}
 	if got["ordinary"] != "v0.23.0" || got["variant"] != "v0.99.0" {
@@ -728,12 +723,18 @@ func TestAnOutputsVersionComesFromItsOwnBuildNotASiblingVariants(t *testing.T) {
 	}
 }
 
-func TestReleaseFromBuildRefusesARootOutputThePlanDoesNotBuild(t *testing.T) {
-	build := described(reference, output("a", "a"))
-	build.Outputs = append(build.Outputs, output("ghost", "b"))
-	_, err := ReleaseFromBuild(build, reference)
-	if err == nil || codeOf(t, err) != e.CodeVerifyFailed || !strings.Contains(err.Error(), "ghost") {
-		t.Fatalf("err = %v, want a verify failure naming the output the Plan does not build", err)
+// A tag keeps its module prefix, because a planner that wants the version a
+// build stamped has to derive it from the exact tag.
+func TestAnOutputsVersionKeepsTheExactTag(t *testing.T) {
+	o := output("cli", "a")
+	o.Components = []string{"nvkectl"}
+	o.Sources = []lifecycle.PublishedSource{recorded("nvkectl", "https://example.test/nvke", "cli/v0.23.0", strings.Repeat("a", 40), strings.Repeat("e", 40))}
+	release, err := ReleaseFromBuild(lifecycle.ReleaseBuild{Release: reference, Outputs: []lifecycle.PublishedOutput{o}}, reference)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := release.Outputs[0].Version; got != "cli/v0.23.0" {
+		t.Fatalf("version = %q, want the exact tag", got)
 	}
 }
 

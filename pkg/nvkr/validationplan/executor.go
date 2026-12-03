@@ -40,7 +40,7 @@ func checkInputs(t Target) error {
 		case "suite":
 			present = strings.TrimSpace(t.Inputs.Suite) != ""
 		case "testEnv":
-			present = t.Inputs.TestEnv != ""
+			present = strings.TrimSpace(t.Inputs.TestEnv) != ""
 		case "components":
 			present = len(t.Inputs.Components) > 0
 		}

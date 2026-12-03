@@ -174,12 +174,13 @@ is not yet established.
 ## Plan what to validate for a release
 
 `nvkr release validation-plan` describes what to validate for one published release. It runs no validation target and no
-executor. It does reach a registry and a CI artifact store to authenticate the release, so it needs the credentials
-and the pinned `cosign` that reading a release needs. It authenticates the release root under a qualification policy, reads the outputs the signed root binds and the
-sources the producing run's signed Plan names, and builds a validation plan (`nvkr.dev/validation-plan/v1`) from the planners an authored
-directory lists. No planner is compiled into `nvkr` in this revision, so with a valid configuration the command stops
-with a coded `NVKR-E-UNSUPPORTED` error that names the planner that is not built in, and it writes nothing. It
-produces a plan once the first planner is built in.
+executor. It authenticates the release root under a qualification policy, reads the outputs the signed root binds and the
+sources the SBOMs it binds record for each output, and builds a validation plan (`nvkr.dev/validation-plan/v1`) from the
+planners an authored directory lists. No planner is compiled into `nvkr` in this revision, so with a valid configuration
+the command stops at admission with a coded `NVKR-E-UNSUPPORTED` error that names the planner that is not built in. It
+reaches no registry, needs no credentials and writes nothing. Once the first planner is built in, the command reaches a
+registry to authenticate the release and needs the credentials and the pinned `cosign` that reading a release needs, and
+it produces a plan.
 
 ```sh
 nvkr release validation-plan \
@@ -217,42 +218,62 @@ documents and values does so. The same release and inputs produce byte-identical
 A failure returns a coded error and writes nothing, with these exceptions. The planner plans are written before the
 plan, so a failure while writing the plan leaves the planner plans in `--planner-out`. A short write to standard
 output can leave a prefix of the plan there. A file is written by a rename, so a failure after the rename leaves that
-file. Cancellation is honored until the first file is written, so a cancellation between the planner plans and the
-plan leaves the planner plans in `--planner-out`. `--plan-out` and `--planner-out` are refused before the first
-write when they name the same file.
+file. Cancellation is checked after planning, before each file is published and immediately before the plan is
+printed to standard output, and a write that has started completes. A cancellation after some planner plans were
+published therefore leaves them in `--planner-out`. `--plan-out` and `--planner-out` are refused before the first
+write when they name the same file, and also when their paths differ only by case, because on a case-insensitive
+filesystem they are one file.
 
 A target also carries a `testOrigin`, which is the repository, commit and tree hash its tests are checked out
-from. It is the source of the producer of one of the target's components, read from the release's signed build Plan,
+from. It is the source of the producer of one of the target's components, read from the SBOMs the release's signed root binds to the output,
 and a plan never takes a branch, a tag or a path from the caller. The tree hash is required. A target can name the
 component its origin belongs to in `testOrigin.component`, which must be one of its components and cannot be a
-value supplied for the run. The planner's authored configuration names the component. A target has one origin, so
+value supplied for the run. A target has one origin, so
 tests from another repository are another target.
 
-Each planner also makes a plan in its own format. `--planner-out <dir>` writes it to
-`<dir>/<planner>.json` in canonical encoding, and each target's `source.plannerPlanDigest` names its typed digest
-(`nvkr.planner-plan/v1`), which is recomputed by decoding the file and canonicalizing the value and is not a hash
-of the file's bytes. The validation plan does not carry these plans, and an executor takes everything it needs
+A planner can make a plan in its own format. `--planner-out <dir>` writes it to
+`<dir>/<planner>.json` in canonical encoding, and a target the planner links to it names its typed digest in
+`source.plannerPlanDigest` (`nvkr.planner-plan/v1`), which is recomputed by decoding the file and canonicalizing the
+value and is not a hash of the file's bytes. A planner that makes no plan, or a target it does not link, carries no
+digest, and a digest that is present must name a plan that planner returned. A planner name is one name of letters,
+digits, underscores and hyphens, at most 64 characters, so it is always a safe file name, and two names that differ
+only by case are refused because their files would collide. The validation plan does not carry these plans, and an executor takes everything it needs
 from its target. When `--planner-out` is supplied, the planner plans are written before the plan, so a written plan
 never names a file that was meant to be written and is missing. A plan written with `--plan-out` alone names plans it
 does not retain.
 
 A planners directory holds `config.yaml` and each planner's own files. Each entry pairs a built-in planner
 with the executor that runs its targets and the planner's own configuration. Planners are a closed set
-compiled into `nvkr`, and executors are workflow jobs that this repository does not run.
+compiled into `nvkr`, and executors are workflow jobs that this repository does not run. The smallest valid
+`config.yaml` lists one planner and the file its entry names:
+
+```yaml
+apiVersion: nvkr.dev/validation-planners/v1
+kind: ValidationPlanners
+planners:
+  - name: <built-in planner>
+    executor: nvke-e2e-gotest
+    config: <built-in planner>/planner.json
+```
+
+A configuration that is well formed but names a planner this build lacks is refused with `NVKR-E-UNSUPPORTED`, and a
+malformed one with a usage error, so the two are told apart.
 
 Every file of the planners directory is copied into a private temporary directory before the release is fetched,
 and the planners read that copy. A file that changes while the release is being fetched therefore does not change
-the plan. A symbolic link or other file that is not regular, more than 256 files and directories, or more than 16 MiB is refused
-before anything is fetched, and the copy is removed when planning ends.
+the plan. A symbolic link or other file that is not regular, a file over 4 MiB, more than 256 files and directories, or more than
+16 MiB in all is refused before anything is fetched, and the copy is removed when planning ends. A directory is read in
+batches and refused as soon as it holds more than 256 entries, so a very wide directory is not listed in full. The
+file `config.yaml` and each planner's own configuration file are limited to 1 MiB.
 
 A plan is descriptive and carries `qualificationAuthority: "none"`. It issues no receipt, signs nothing,
 and gates no release. Planning establishes neither that a target passes nor that its inputs exist where an
-executor would look. Authentication is the release root's signature and the producing run's handoff, which must carry the
-Plan the root's metadata names. It does not verify each output's signature or evidence, because the root binds
+executor would look. Authentication is the release root's signature, which binds the SBOMs the sources are read from. It does not verify each output's signature or evidence, because the root binds
 every output's reference and digest and a pull by digest authenticates the bytes an executor fetches. The
-handoff is a CI artifact that expires after seven days, and a release whose handoff is gone cannot be planned. A
-release whose Plan built no component from a pinned source is refused before any planner runs, because there is no
-source to plan against. No executor consumes a plan yet.
+release the reader returns must carry exactly the reference that was requested, repository and digest, so another
+repository's copy of the same digest is refused. A
+release built before SBOMs recorded each source's tag cannot be planned. A release with no output built from a
+pinned source is refused before any planner runs, because there is no source to plan against. No executor consumes a plan yet.
 
 ## Optional post-publication bindings
 

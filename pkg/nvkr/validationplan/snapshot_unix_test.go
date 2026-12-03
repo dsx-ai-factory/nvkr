@@ -41,3 +41,24 @@ func TestTakeSnapshotRefusesANamedPipeWithoutBlocking(t *testing.T) {
 		t.Fatalf("the failed snapshot left %v behind", left)
 	}
 }
+
+func TestReadFileRefusesANamedPipeWithoutWaiting(t *testing.T) {
+	dir := writePlanners(t, "x")
+	pipe := filepath.Join(dir, "pipe.yaml")
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Skipf("no named pipes here: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := ReadFile(dir, "pipe.yaml", 10)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil || codeOf(t, err) != e.CodeUsage {
+			t.Fatalf("err = %v, want a usage error", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the read waited for a writer")
+	}
+}

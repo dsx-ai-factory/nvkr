@@ -227,6 +227,7 @@ func TestReleaseValidationPlanRefusesOverlappingOutputsBeforeWriting(t *testing.
 	for name, planOut := range map[string]string{
 		"the same path":          filepath.Join(dir, "p.json"),
 		"another spelling of it": filepath.Join(dir, ".", "sub", "..", "p.json"),
+		"a case alias of it":     filepath.Join(dir, "P.json"),
 	} {
 		if err := run(planOut); cliErrorCode(err) != e.CodeUsage {
 			t.Errorf("%s: error = %v, want a usage error", name, err)
@@ -249,6 +250,49 @@ func TestReleaseValidationPlanPrintsNothingWhenCanceledAfterPlanning(t *testing.
 	}, &output)
 	if err := app.RunContext(ctx, planArgs()); cliErrorCode(err) != e.CodeTimeout || output.Len() != 0 {
 		t.Fatalf("a canceled run printed %q, error = %v", output.String(), err)
+	}
+}
+
+// countdownContext reports no error for its first calls to Err and a
+// cancellation after them, so a run can be canceled between two of its checks.
+type countdownContext struct {
+	context.Context
+	remaining *int
+}
+
+func (c countdownContext) Err() error {
+	if *c.remaining > 0 {
+		*c.remaining--
+		return nil
+	}
+	return context.Canceled
+}
+
+// A run canceled at any of its checks prints either the whole plan or nothing.
+func TestReleaseValidationPlanNeverPrintsAPartialPlanWhenCanceled(t *testing.T) {
+	printed, atFinalCheck := 0, 0
+	for checks := 0; checks < 12; checks++ {
+		remaining := checks
+		var output bytes.Buffer
+		app := planCLI(func(context.Context, validationplan.GenerateRequest, lifecycle.QualificationRuntimeOptions) (*validationplan.Plan, error) {
+			return samplePlan(), nil
+		}, &output)
+		err := app.RunContext(countdownContext{Context: t.Context(), remaining: &remaining}, planArgs())
+		switch {
+		case err == nil && output.Len() > 0:
+			printed++
+		case err == nil:
+			t.Fatalf("checks=%d: success printed nothing", checks)
+		case cliErrorCode(err) != e.CodeTimeout:
+			t.Fatalf("checks=%d: error = %v, want a timeout", checks, err)
+		case output.Len() != 0:
+			t.Fatalf("checks=%d: a canceled run printed %q", checks, output.String())
+		case strings.Contains(err.Error(), "canceled before the plan was printed"):
+			atFinalCheck++
+		}
+	}
+	if printed == 0 || atFinalCheck != 1 {
+		t.Fatalf("%d runs completed and %d were stopped by the check before printing, want some and exactly one", printed, atFinalCheck)
 	}
 }
 

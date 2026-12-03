@@ -26,14 +26,13 @@ type GenerateRequest struct {
 	Vars        map[string]map[string]string
 }
 
-// readFunc reads what the release was built from and what it published with
-// the fast route: the signed root and the producing attempt's handoff, and
-// nothing else. The lifecycle owner satisfies it.
+// readFunc reads what the release published and the sources of each output with
+// the fast route: the signed root and the SBOMs it binds, and nothing else. The
+// lifecycle owner satisfies it.
 type readFunc func(context.Context, string, string, lifecycle.QualificationRuntimeOptions) (lifecycle.ReleaseBuild, error)
 
 // Generate authenticates the release root under the policy, reads the release's
-// outputs and the versions of the sources they were built from, and builds the
-// plan. It does not verify each output's signature or evidence. The root binds
+// outputs and the sources each was built from, and builds the plan. It does not verify each output's signature or evidence. The root binds
 // every output's reference and digest, and a pull by digest authenticates the
 // bytes an executor fetches.
 func Generate(ctx context.Context, req GenerateRequest, planners map[string]Planner, options lifecycle.QualificationRuntimeOptions) (*Plan, error) {
@@ -78,30 +77,28 @@ func generate(ctx context.Context, req GenerateRequest, planners map[string]Plan
 	if err != nil {
 		return nil, err
 	}
-	return Build(ctx, Request{Release: release, Admission: admission, Vars: req.Vars}, planners)
+	return Build(ctx, Request{Release: release, Admission: admission}, planners)
 }
 
-// ReleaseFromBuild reads the release a planner sees out of what the release was
-// built from and what it published. The Plan's own release must be the one that was
-// asked for, so a plan is never made for a different release.
+// ReleaseFromBuild reads the release a planner sees out of what the release
+// published. The build's own release must be exactly the reference that was
+// asked for, repository and digest, so a plan is never made for a different
+// release or for another repository's copy of the same digest.
 //
-// It joins what the release published with what it was built from. Each
-// published output takes the tag of the source that built it, and the tag of
-// each of its components, from the Plan's sources.
+// Each published output takes the tag of the source that built it, and the tag
+// of each of its components, from the sources its own SBOMs record.
 func ReleaseFromBuild(build lifecycle.ReleaseBuild, requested string) (Release, error) {
 	if build.Release == "" {
 		return Release{}, e.New(e.CodeProvenanceMissing, "the release build names no release")
 	}
-	_, want, _ := strings.Cut(requested, "@")
-	_, got, _ := strings.Cut(build.Release, "@")
-	if want == "" || want != got {
+	if requested == "" || requested != build.Release {
 		return Release{}, e.New(e.CodeVerifyFailed, "the described release differs from the requested reference")
 	}
-	sources, err := planSources(build.Plan)
+	sources, err := planSources(build.Outputs)
 	if err != nil {
 		return Release{}, err
 	}
-	bySource, err := outputSources(build.Plan)
+	bySource, err := outputSources(build.Outputs)
 	if err != nil {
 		return Release{}, err
 	}
@@ -110,12 +107,9 @@ func ReleaseFromBuild(build lifecycle.ReleaseBuild, requested string) (Release, 
 		if o.Name == "" || !canonical.IsDigest(o.Digest) || o.Reference == "" {
 			return Release{}, e.New(e.CodeProvenanceMissing, "release output %q lacks a name, a reference or a digest", o.Name)
 		}
-		// The output's version and sources come from its own build, so a sibling
+		// The output's version and sources come from its own SBOMs, so a sibling
 		// output that pins the same component elsewhere cannot change them.
-		own, listed := bySource[o.Name]
-		if !listed {
-			return Release{}, e.New(e.CodeVerifyFailed, "the release root lists output %q, which the release Plan does not build", o.Name)
-		}
+		own := bySource[o.Name]
 		outputs = append(outputs, Output{
 			Name: o.Name, Kind: o.Kind, Reference: o.Reference, Digest: o.Digest, Platform: o.Platform,
 			Components:        o.Components,

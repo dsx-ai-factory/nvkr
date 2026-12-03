@@ -4,9 +4,12 @@
 package validationplan
 
 import (
+	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"sort"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
@@ -18,6 +21,9 @@ const (
 	snapshotFileLimit  = 4 << 20
 	snapshotTotalLimit = 16 << 20
 	snapshotMaxFiles   = 256
+
+	// snapshotReadBatch is how many directory entries are read at once.
+	snapshotReadBatch = 64
 )
 
 // Snapshot is a private copy of a planners directory. Every file a plan is built
@@ -68,45 +74,71 @@ func takeSnapshot(dir string) (snap *Snapshot, err error) {
 	}
 
 	entries, total := 0, int64(0)
-	err = fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return e.Wrap(e.CodeUsage, walkErr, "reading the planners directory")
-		}
-		if name == "." {
-			return nil
-		}
-		if skip != "" && name == skip {
-			return fs.SkipDir
-		}
-		target := filepath.Join(tmp, filepath.FromSlash(name))
-		if !entry.IsDir() && !entry.Type().IsRegular() {
-			return e.New(e.CodeUsage, "%s in the planners directory is not a regular file", name)
-		}
-		// Directories count with files, so a tree of empty directories is bounded too.
-		entries++
-		if entries > snapshotMaxFiles {
-			return e.New(e.CodeUsage, "the planners directory holds more than %d files and directories", snapshotMaxFiles)
-		}
-		if entry.IsDir() {
-			if err := os.Mkdir(target, 0o700); err != nil {
-				return e.Wrap(e.CodeUsage, err, "creating %s in the planners snapshot", name)
-			}
-			return nil
-		}
-		raw, err := readRootFile(root, filepath.FromSlash(name), snapshotFileLimit)
+	// walk copies one directory. It reads the directory in batches and refuses it
+	// as soon as it holds more entries than the limit allows, so a directory with
+	// a very large number of entries is never listed in full.
+	var walk func(name string) error
+	walk = func(name string) error {
+		dirFile, err := root.Open(filepath.FromSlash(name))
 		if err != nil {
-			return err
+			return e.Wrap(e.CodeUsage, err, "reading the planners directory")
 		}
-		total += int64(len(raw))
-		if total > snapshotTotalLimit {
-			return e.New(e.CodeUsage, "the planners directory exceeds %d bytes", snapshotTotalLimit)
+		defer func() { _ = dirFile.Close() }()
+		var listed []fs.DirEntry
+		for {
+			batch, readErr := dirFile.ReadDir(snapshotReadBatch)
+			for _, entry := range batch {
+				if skip != "" && path.Join(name, entry.Name()) == skip {
+					continue
+				}
+				listed = append(listed, entry)
+			}
+			if entries+len(listed) > snapshotMaxFiles {
+				return e.New(e.CodeUsage, "the planners directory holds more than %d files and directories", snapshotMaxFiles)
+			}
+			if readErr == io.EOF {
+				break
+			}
+			if readErr != nil {
+				return e.Wrap(e.CodeUsage, readErr, "reading the planners directory")
+			}
 		}
-		if err := os.WriteFile(target, raw, 0o600); err != nil {
-			return e.Wrap(e.CodeUsage, err, "writing %s to the planners snapshot", name)
+		sort.Slice(listed, func(i, j int) bool { return listed[i].Name() < listed[j].Name() })
+		for _, entry := range listed {
+			child := path.Join(name, entry.Name())
+			if name == "." {
+				child = entry.Name()
+			}
+			if !entry.IsDir() && !entry.Type().IsRegular() {
+				return e.New(e.CodeUsage, "%s in the planners directory is not a regular file", child)
+			}
+			// Directories count with files, so a tree of empty directories is bounded too.
+			entries++
+			target := filepath.Join(tmp, filepath.FromSlash(child))
+			if entry.IsDir() {
+				if err := os.Mkdir(target, 0o700); err != nil {
+					return e.Wrap(e.CodeUsage, err, "creating %s in the planners snapshot", child)
+				}
+				if err := walk(child); err != nil {
+					return err
+				}
+				continue
+			}
+			raw, err := readRootFile(root, filepath.FromSlash(child), snapshotFileLimit)
+			if err != nil {
+				return err
+			}
+			total += int64(len(raw))
+			if total > snapshotTotalLimit {
+				return e.New(e.CodeUsage, "the planners directory exceeds %d bytes", snapshotTotalLimit)
+			}
+			if err := os.WriteFile(target, raw, 0o600); err != nil {
+				return e.Wrap(e.CodeUsage, err, "writing %s to the planners snapshot", child)
+			}
 		}
 		return nil
-	})
-	if err != nil {
+	}
+	if err := walk("."); err != nil {
 		return nil, err
 	}
 	return &Snapshot{dir: tmp}, nil

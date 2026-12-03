@@ -9,9 +9,7 @@ import (
 	"math"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
-	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -97,7 +95,7 @@ func TestPlanValidateHoldsTargetsAndSidecarsToTheirContract(t *testing.T) {
 	})
 	t.Run("a test origin on a branch name", func(t *testing.T) {
 		target := runnable("p", "e2e/a")
-		target.Inputs.TestOrigin = &TestOrigin{Repo: "https://example.test/src", Commit: "main"}
+		target.Inputs.TestOrigin = &TestOrigin{Repo: "https://example.test/src", Commit: "main", TreeHash: strings.Repeat("d", 40)}
 		if err := planOf(target).Validate(); err == nil || codeOf(t, err) != e.CodeUsage {
 			t.Fatalf("err = %v, want a usage error", err)
 		}
@@ -181,25 +179,6 @@ func TestReadFileBoundaries(t *testing.T) {
 	t.Run("a directory that does not exist is coded", func(t *testing.T) {
 		if _, err := ReadFile(filepath.Join(dir, "absent"), ConfigFile, 10); err == nil || codeOf(t, err) != e.CodeUsage {
 			t.Fatalf("err = %v, want a usage error", err)
-		}
-	})
-	t.Run("a named pipe with no writer is refused without waiting", func(t *testing.T) {
-		pipe := filepath.Join(dir, "pipe.yaml")
-		if err := syscall.Mkfifo(pipe, 0o600); err != nil {
-			t.Skipf("no named pipes here: %v", err)
-		}
-		done := make(chan error, 1)
-		go func() {
-			_, err := ReadFile(dir, "pipe.yaml", 10)
-			done <- err
-		}()
-		select {
-		case err := <-done:
-			if err == nil || codeOf(t, err) != e.CodeUsage {
-				t.Fatalf("err = %v, want a usage error", err)
-			}
-		case <-time.After(5 * time.Second):
-			t.Fatal("the read waited for a writer")
 		}
 	})
 }

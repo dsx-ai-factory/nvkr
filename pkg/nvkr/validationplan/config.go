@@ -189,6 +189,9 @@ func (c Config) validate() error {
 		if entry.Name == "" || strings.TrimSpace(entry.Name) != entry.Name {
 			return e.New(e.CodeUsage, "a planner entry requires a name")
 		}
+		if !validPlannerName(entry.Name) {
+			return e.New(e.CodeUsage, "planner %q cannot name a plan file, which takes one name of letters, digits, underscores and hyphens", entry.Name)
+		}
 		if seen[entry.Name] {
 			return e.New(e.CodeUsage, "planner %q is listed more than once", entry.Name)
 		}

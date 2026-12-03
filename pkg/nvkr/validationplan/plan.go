@@ -107,7 +107,7 @@ type TestOrigin struct {
 	// Component names the component of the target whose producer's source this
 	// is, a key of the target's components. When it is set the plan holds the
 	// source to that component, which cannot be a value supplied for the run
-	// because the release's build Plan says nothing about bytes a person
+	// because the release's SBOMs say nothing about bytes a person
 	// supplied.
 	Component string `json:"component,omitempty"`
 
@@ -117,6 +117,13 @@ type TestOrigin struct {
 }
 
 var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// plannerNamePattern is a name safe to use as a single path segment on any
+// filesystem, because a planner's plan is written to a file named after it.
+var plannerNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+
+// validPlannerName reports whether name can name a planner and its plan file.
+func validPlannerName(name string) bool { return plannerNamePattern.MatchString(name) }
 
 func (o TestOrigin) validate() error {
 	if o.Repo == "" || o.Commit == "" {
@@ -327,9 +334,13 @@ func (p Plan) Validate() error {
 		}
 	}
 	kept := make(map[string]string, len(p.PlannerPlans))
+	files := make(map[string]string, len(p.PlannerPlans))
 	for _, pp := range p.PlannerPlans {
 		if pp.Planner == "" || !canonical.IsDigest(pp.Digest) || len(pp.Plan) == 0 {
 			return e.New(e.CodeUsage, "a planner plan requires a planner, a digest and a plan")
+		}
+		if !validPlannerName(pp.Planner) {
+			return e.New(e.CodeUsage, "planner %q cannot name a plan file, which takes one name of letters, digits, underscores and hyphens", pp.Planner)
 		}
 		recomputed, err := canonical.Digest(canonical.KindPlannerPlan, pp.Plan)
 		if err != nil {
@@ -346,6 +357,13 @@ func (p Plan) Validate() error {
 		if _, again := kept[pp.Planner]; again {
 			return e.New(e.CodeUsage, "planner %q made more than one plan", pp.Planner)
 		}
+		// Two names that differ only by case are one file on a case-insensitive
+		// filesystem.
+		folded := strings.ToLower(pp.Planner)
+		if other, clash := files[folded]; clash {
+			return e.New(e.CodeUsage, "the plan files of planners %q and %q differ only by case", other, pp.Planner)
+		}
+		files[folded] = pp.Planner
 		kept[pp.Planner] = pp.Digest
 	}
 	// With the planner plans in hand, a target's link must name the plan of the

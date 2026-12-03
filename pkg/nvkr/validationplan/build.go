@@ -6,6 +6,7 @@ package validationplan
 import (
 	"context"
 	stderrors "errors"
+	"maps"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -20,30 +21,32 @@ type Request struct {
 	Release Release
 
 	// Admission is what Admit returned for the planners directory. Build runs the
-	// configuration and the files that were admitted and reads the directory no
-	// more.
+	// configuration, the files and the run-scoped values that were admitted, and
+	// reads the directory no more.
 	Admission *Admission
-
-	// Vars holds run-scoped values, keyed by planner name and then by key. A
-	// planner only ever receives its own.
-	Vars map[string]map[string]string
 }
 
-// Admission is a planners directory that has been copied and admitted. Only
-// Admit makes one, so a plan is never built from a configuration that was read
-// from one directory and run against another, or from a directory that was not
-// copied first. Close removes the copy.
+// Admission is a planners directory that has been copied and admitted, with the
+// run-scoped values that were admitted alongside it. Only Admit makes one, so a
+// plan is never built from a configuration that was read from one directory and
+// run against another, from values that were not the ones checked, or from a
+// directory that was not copied first. Close removes the copy and spends the
+// admission, and Build refuses a spent one. An Admission is not safe for
+// concurrent use.
 type Admission struct {
 	snapshot *Snapshot
 	cfg      Config
+	vars     map[string]map[string]string
 }
 
-// Close removes the copy of the planners directory.
+// Close removes the copy of the planners directory and spends the admission.
 func (a *Admission) Close() error {
-	if a == nil {
+	if a == nil || a.snapshot == nil {
 		return nil
 	}
-	return a.snapshot.Close()
+	snapshot := a.snapshot
+	a.snapshot = nil
+	return snapshot.Close()
 }
 
 // Admitter is a planner that checks its own documents and values before a release
@@ -91,7 +94,7 @@ func Admit(dir string, vars map[string]map[string]string, planners map[string]Pl
 		if a, ok := planner.(Admitter); ok {
 			config := filepath.Join(snapshot.Dir(), filepath.FromSlash(entry.Config))
 			if err := a.Admit(snapshot.Dir(), config, vars[entry.Name]); err != nil {
-				return nil, err
+				return nil, withContext(err, e.CodeUsage, "planner %q refused its files or values", entry.Name)
 			}
 		}
 	}
@@ -100,7 +103,11 @@ func Admit(dir string, vars map[string]map[string]string, planners map[string]Pl
 			return nil, e.New(e.CodeUsage, "values were given for planner %q, which the configuration does not list", name)
 		}
 	}
-	return &Admission{snapshot: snapshot, cfg: cfg}, nil
+	admitted := make(map[string]map[string]string, len(vars))
+	for name, values := range vars {
+		admitted[name] = maps.Clone(values)
+	}
+	return &Admission{snapshot: snapshot, cfg: cfg, vars: admitted}, nil
 }
 
 // Build runs every planner the configuration lists and joins their targets
@@ -121,8 +128,8 @@ func Build(ctx context.Context, req Request, planners map[string]Planner) (*Plan
 	if err := delivery.ValidatePublicationReference(req.Release.Reference); err != nil {
 		return nil, err
 	}
-	if req.Admission == nil {
-		return nil, e.New(e.CodeUsage, "validation planning requires an admitted planners directory")
+	if req.Admission == nil || req.Admission.snapshot == nil {
+		return nil, e.New(e.CodeUsage, "validation planning requires an admitted planners directory that has not been closed")
 	}
 	root := req.Admission.snapshot.Dir()
 
@@ -140,9 +147,9 @@ func Build(ctx context.Context, req Request, planners map[string]Planner) (*Plan
 		if !ok {
 			return nil, e.New(e.CodeUnsupported, "planner %q is not built in", entry.Name)
 		}
-		vars := make(map[string]string, len(req.Vars[entry.Name]))
-		for k, v := range req.Vars[entry.Name] {
-			vars[k] = v
+		vars := maps.Clone(req.Admission.vars[entry.Name])
+		if vars == nil {
+			vars = map[string]string{}
 		}
 		result, err := planner.Plan(ctx, Input{
 			Release: req.Release,
@@ -193,6 +200,17 @@ func Build(ctx context.Context, req Request, planners map[string]Planner) (*Plan
 		return nil, err
 	}
 	return plan, nil
+}
+
+// withContext adds what failed to an error and keeps the code it already has. An
+// error with no code takes the given one, so nothing crosses this package
+// uncoded.
+func withContext(err error, code e.Code, format string, args ...any) error {
+	var already *e.Error
+	if stderrors.As(err, &already) {
+		code = already.Code
+	}
+	return e.Wrap(code, err, format, args...)
 }
 
 // coded keeps a coded error as it is and gives any other error a code, so
