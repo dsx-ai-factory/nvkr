@@ -1,0 +1,69 @@
+diff --git a/internal/tektonkind/kind_test.go b/internal/tektonkind/kind_test.go
+index 01ff4fc1..4c32d992 100644
+--- a/internal/tektonkind/kind_test.go
++++ b/internal/tektonkind/kind_test.go
+@@ -84,8 +84,8 @@ func TestKindCore(t *testing.T) {
+ 	if info.Architecture != "x86_64" && info.Architecture != "amd64" {
+ 		t.Fatalf("native core acceptance requires an AMD64 Docker daemon; got %s (emulation is not admitted)", info.Architecture)
+ 	}
+-	if info.MemTotal < 6<<30 {
+-		t.Fatalf("core acceptance requires at least 6 GiB Docker memory; got %d bytes", info.MemTotal)
++	if info.MemTotal < 14<<30 {
++		t.Fatalf("memory diagnostic requires at least 14 GiB Docker memory; got %d bytes", info.MemTotal)
+ 	}
+ 	if info.NCPU < 4 {
+ 		t.Fatalf("core acceptance requires at least four Docker CPUs for the two-CPU build pods and cluster overhead; got %d", info.NCPU)
+@@ -390,7 +390,7 @@ func (l *lab) download(ctx context.Context, address, digest string, limit int64)
+ }
+ 
+ func (l *lab) capture() {
+-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
++	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+ 	defer cancel()
+ 	for _, kind := range []string{"pipelineruns", "taskruns", "pods", "events"} {
+ 		raw, err := l.invoke(ctx, nil, "docker", l.dockerArgs("exec", l.node, "kubectl", "--kubeconfig=/etc/kubernetes/admin.conf", "-n", "nvkr", "get", kind, "-o", "json")...)
+@@ -423,7 +423,7 @@ func (l *lab) captureFailedSteps(ctx context.Context, raw []byte) {
+ 	}
+ 	for _, pod := range pods.Items {
+ 		for _, container := range pod.Status.ContainerStatuses {
+-			if !strings.HasPrefix(container.Name, "step-") || container.State.Terminated == nil || container.State.Terminated.ExitCode == 0 {
++			if !strings.HasPrefix(container.Name, "step-") || container.State.Terminated == nil {
+ 				continue
+ 			}
+ 			name := pod.Metadata.Name + "-" + container.Name + ".log"
+diff --git a/pkg/nvkr/factory/tekton.go b/pkg/nvkr/factory/tekton.go
+index 925f5b76..560ec833 100644
+--- a/pkg/nvkr/factory/tekton.go
++++ b/pkg/nvkr/factory/tekton.go
+@@ -221,14 +221,28 @@ func tektonTaskSpec(plan *Plan, prefix, id, role string, inputs []string, source
+ 		mounts = append(mounts, tektonObject{"name": "signing-key", "mountPath": "/nvkr/keys", "readOnly": true})
+ 	}
+ 	step := tektonObject{"name": operation, "image": settings.RunnerImage, "workingDir": "/work",
+-		"command": []string{"/usr/local/bin/nvkr"}, "args": []string{"factory", "tekton", operation,
++		"command": []string{"/bin/sh", "-c", `
++set -eu
++cgroup=/sys/fs/cgroup
++relative=$(awk -F: '$1 == "0" {print $3}' /proc/self/cgroup)
++if [ -r "$cgroup$relative/memory.peak" ]; then cgroup="$cgroup$relative"; fi
++test "$(cat "$cgroup/memory.max")" = 10737418240
++status=0
++/usr/local/bin/nvkr "$@" || status=$?
++printf '\nNVKR_MEMORY_FINAL status=%s cgroup=%s\n' "$status" "$cgroup"
++for metric in memory.peak memory.current memory.max memory.events memory.stat; do
++  printf '\n%s\n' "$metric"
++  cat "$cgroup/$metric"
++done
++exit "$status"
++`, "nvkr-memory"}, "args": []string{"factory", "tekton", operation,
+ 			"--stage", id, "--plan-parts", "/nvkr/plan", "--execution", "/nvkr/execution",
+ 			"--run-name", "$(params.run-name)", "--run-uid", "$(params.run-uid)",
+ 			"--task-run", "$(context.taskRun.name)", "--task-uid", "$(context.taskRun.uid)",
+ 			"--outcome", "$(results.outcome.path)", "--carrier-digest", "$(results.carrier.path)"},
+ 		"volumeMounts": mounts,
+-		"computeResources": tektonObject{"requests": tektonObject{"cpu": "1", "memory": "1Gi"},
+-			"limits": tektonObject{"cpu": "2", "memory": "4Gi"}},
++		"computeResources": tektonObject{"requests": tektonObject{"cpu": "1", "memory": "10Gi"},
++			"limits": tektonObject{"cpu": "2", "memory": "10Gi"}},
+ 		"securityContext": tektonObject{"allowPrivilegeEscalation": false, "capabilities": tektonObject{"drop": []string{"ALL"}}}}
+ 	spec := tektonObject{"params": []tektonObject{{"name": "run-name", "type": "string"}, {"name": "run-uid", "type": "string"}},
+ 		"workspaces": workspaces, "results": []tektonObject{{"name": "outcome", "type": "string"}, {"name": "carrier", "type": "string"}},

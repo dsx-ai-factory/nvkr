@@ -27,6 +27,13 @@ and an in-cluster registry. The [Tekton guide](../docs/generate-pipeline.md#tekt
 lists prerequisites, trust scope and retained evidence. The GitHub acceptance workflow runs this same
 command; it needs no publishing secrets. This explicit integration test fails when prerequisites are absent.
 
+The workflow's optional `measure_memory` dispatch input runs `diagnostics/tekton-memory.sh` on its
+disposable native AMD64 Linux host. This diagnostic applies and retains an exact temporary patch:
+10 GiB executor requests/limits, 14 GiB host admission, final cgroup counters and bounded logs for
+successful as well as failed steps. A host observer also retains cgroup peaks and OOM counters.
+The script restores the patch on exit. Its results describe capacity at that revision and temporary
+budget; they do not establish acceptance of the unchanged production resource limits.
+
 `test-gitlab-docker.sh` runs the single-output NVKE CLI Definition through a real GitLab server and
 Docker-executor Runner. It requires a local native AMD64/ARM64 Docker daemon, four CPUs and 12 GiB RAM.
 The [development guide](../DEVELOPMENT.md#test-the-gitlab-adapter-against-a-real-server) describes owned
