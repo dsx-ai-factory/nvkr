@@ -133,7 +133,9 @@ An output-scoped catalog overlay binds the measured toolchain without changing s
    path alone is an exact identity and no separate hash of `flake.lock` is needed.
    - `catalog pin` evaluates each package and records its derivation path (ADR-22 §8).
    - Before building, NVKR evaluates again and stops if the result differs from the pin. That catches a
-     changed `flake.lock` or Nix expression that was not re-pinned.
+     `flake.lock` or Nix expression change that moves this component's derivation and was not re-pinned. A
+     change that leaves the derivation path the same, such as a bump to an input only another component uses,
+     does not change this component's build and is not reported for it.
 
    Switching a component to another builder changes its pins and therefore its Build Digest; no authored build
    object or variant classifier is involved.
@@ -303,8 +305,9 @@ Each component has exactly one declared production source lane, separate from th
 
 The lane must agree in provenance, Release membership, evidence records, and milestone scope. Unknown or
 indeterminate lanes are definition errors. The `buildkit-rootless` builder implements the wrapped-build lane
-for OCI-export archives on the admitted Docker or Podman runtime, locally and in generated lifecycle Runs. The direct-Packer VM route has the separate contract below. Other wrapped adapters and all
-Nix execution remain deferred. A `nix` component belongs to the `hermetic-build` lane only when §8's admission
+for OCI-export archives on the admitted Docker or Podman runtime, locally and in generated lifecycle Runs. The direct-Packer VM route has the separate contract below. Other wrapped adapters and
+qualified Nix execution remain deferred; the superseded container-based `nix` dispatch still exists on the local
+runner until the catalog-flake model replaces it. A `nix` component belongs to the `hermetic-build` lane only when §8's admission
 passes, sandbox probe included; its network use is the defined exception in ADR-09 §5. It has no wrapped-build
 form, so a runner that fails admission does not build it at all. A component may select its own digest-pinned toolchain image while
 retaining the same pinned source as other components; this changes its build identity, not its source pin.

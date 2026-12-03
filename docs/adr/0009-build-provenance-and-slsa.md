@@ -67,7 +67,8 @@ reproducible identity.
 
 A `nix`-built component emits the **same** SLSA statement: `subject` = artifact digest (the closure-manifest
 digest, ADR-10 §6), `builder.id` = `profileDigest`, and `externalParameters` additionally carry the attribute, system and derivation path.
-`resolvedDependencies` lists the catalog flake's locked inputs (each with its revision and NAR hash) and the
+`resolvedDependencies` lists the catalog flake's locked inputs (each with its NAR hash, and its
+revision when the input type has one; a tarball input is locked by URL and NAR hash alone) and the
 fixed-output derivations in the build closure (each source with its declared hash). These are the build's
 external inputs: they decide the recipe of everything else in the closure, and the derivation path identifies
 that recipe. There is no separate Nix provenance format; this is consistent with builder-agnostic verify.
