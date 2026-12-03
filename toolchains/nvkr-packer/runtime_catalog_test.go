@@ -10,31 +10,44 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"sigs.k8s.io/yaml"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 )
+
+func guestInventoryScript(t *testing.T) (string, string) {
+	t.Helper()
+	raw, err := os.ReadFile("../../inputs/catalogs/node-images/patches/guest-syft.patch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch := string(raw)
+	_, added, ok := strings.Cut(patch, "+++ b/os-image/packer/scripts/guest-inventory.sh\n")
+	if !ok {
+		t.Fatal("missing shared guest inventory script")
+	}
+	var script strings.Builder
+	for _, line := range strings.Split(added, "\n") {
+		if strings.HasPrefix(line, "+") {
+			script.WriteString(line[1:] + "\n")
+		}
+	}
+	return patch, script.String()
+}
 
 // Validate the real guest command, independently of the fake scanner used by
 // transport tests. Syft's directory source rejects exclusions without these
 // prefixes before it scans anything (pinned v1.51.1 directory_source.go).
 func TestGuestSyftDirectoryScanArguments(t *testing.T) {
-	raw, err := os.ReadFile("../../inputs/catalogs/node-images/patches/guest-syft.patch")
-	if err != nil {
-		t.Fatal(err)
+	patch, script := guestInventoryScript(t)
+	if strings.Count(patch, `+      "NVKR_GUEST_ACTION=scan"`) != 2 || strings.Count(script, "scan dir:/") != 1 {
+		t.Fatal("plain and FDE provisioners must select the shared directory scan")
 	}
-	scans := 0
-	for _, line := range strings.Split(string(raw), "\n") {
-		if !strings.HasPrefix(line, "+") || !strings.Contains(line, "scan dir:/") {
+	for _, command := range strings.Split(strings.ReplaceAll(script, "\\\n", " "), "\n") {
+		if !strings.Contains(command, "scan dir:/") {
 			continue
-		}
-		scans++
-		command, err := strconv.Unquote(strings.TrimSuffix(strings.TrimSpace(line[1:]), ","))
-		if err != nil {
-			t.Fatal(err)
 		}
 		var exclusions []string
 		args := strings.Fields(command)
@@ -51,7 +64,7 @@ func TestGuestSyftDirectoryScanArguments(t *testing.T) {
 			}
 			exclusions = append(exclusions, value)
 		}
-		want := []string{"./proc", "./sys", "./dev", "./run", "./var/tmp/nvkr-syft", "./var/tmp/nvkr-guest.cdx.json"}
+		want := []string{"./proc", "./sys", "./dev", "./run", "./var/tmp/nvkr-syft", "./var/tmp/nvkr-guest-scan"}
 		if !reflect.DeepEqual(exclusions, want) {
 			t.Errorf("guest scan exclusions = %v; want %v", exclusions, want)
 		}
@@ -62,61 +75,30 @@ func TestGuestSyftDirectoryScanArguments(t *testing.T) {
 			t.Error("guest scan must omit per-file metadata within the bounded report")
 		}
 	}
-	if scans != 2 {
-		t.Fatalf("expected plain and FDE scan commands, got %d", scans)
-	}
 }
 
 func TestGuestSyftCleanupFailureStopsProvisioning(t *testing.T) {
-	raw, err := os.ReadFile("../../inputs/catalogs/node-images/patches/guest-syft.patch")
-	if err != nil {
-		t.Fatal(err)
+	patch, script := guestInventoryScript(t)
+	if strings.Count(patch, `+      "NVKR_GUEST_ACTION=cleanup"`) != 2 {
+		t.Fatal("plain and FDE provisioners must select the shared cleanup")
 	}
-	var blocks []string
-	var commands []string
-	for _, line := range strings.Split(string(raw), "\n") {
-		if !strings.HasPrefix(line, "+") {
-			continue
-		}
-		if strings.Contains(line, "sudo unlink /var/tmp/nvkr-syft") {
-			commands = []string{}
-		}
-		if commands == nil {
-			continue
-		}
-		value := strings.TrimSuffix(strings.TrimSpace(line[1:]), ",")
-		if strings.HasPrefix(value, `"`) {
-			command, err := strconv.Unquote(value)
-			if err != nil {
-				t.Fatal(err)
-			}
-			commands = append(commands, command)
-		}
-		if strings.TrimSpace(line[1:]) == "]" {
-			blocks = append(blocks, strings.Join(commands, "\n"))
-			commands = nil
-		}
-	}
-	if len(blocks) != 2 {
-		t.Fatalf("expected two cleanup provisioners, got %d", len(blocks))
-	}
-	for _, failed := range []string{"/var/tmp/nvkr-syft", "/var/tmp/nvkr-guest.cdx.json"} {
-		for _, block := range blocks {
+	for _, failed := range []string{"find", "unlink"} {
+		t.Run(failed, func(t *testing.T) {
 			dir := t.TempDir()
-			script := "#!/bin/sh\nif [ \"$1\" = unlink ] && [ \"$2\" = \"$FAILED_PATH\" ]; then exit 42; fi\nexit 0\n"
-			if err := os.WriteFile(filepath.Join(dir, "sudo"), []byte(script), 0700); err != nil {
+			stub := "#!/bin/sh\nif [ \"$1\" = \"$FAILED_COMMAND\" ]; then exit 42; fi\nexit 0\n"
+			if err := os.WriteFile(filepath.Join(dir, "sudo"), []byte(stub), 0700); err != nil {
 				t.Fatal(err)
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-			command := exec.CommandContext(ctx, "sh", "-ec", block+"\nprintf 'cleanup continued'\n")
-			command.Env = []string{"PATH=" + dir + ":/usr/bin:/bin", "FAILED_PATH=" + failed}
+			command := exec.CommandContext(ctx, "sh", "-ec", script+"\nprintf 'cleanup continued'\n")
+			command.Env = []string{"PATH=" + dir + ":/usr/bin:/bin", "FAILED_COMMAND=" + failed, "NVKR_GUEST_ACTION=cleanup"}
 			output, err := command.CombinedOutput()
 			cancel()
 			exit, ok := err.(*exec.ExitError)
 			if !ok || exit.ExitCode() != 42 || strings.Contains(string(output), "cleanup continued") {
-				t.Fatalf("failed unlink did not stop sh -e: %v %s", err, output)
+				t.Fatalf("failed %s did not stop sh -e: %v %s", failed, err, output)
 			}
-		}
+		})
 	}
 }
 
@@ -144,14 +126,8 @@ func TestRuntimeCatalogMatchesAcquisitionLocks(t *testing.T) {
 	read("toolchain.lock.json", &lock)
 	var nightly struct{ Packer, QEMUPlugin toolPin }
 	read("nightly-packer.lock.json", &nightly)
-	var catalog struct {
-		Components map[string]struct{ BuildCommand []string }
-	}
-	raw, err := os.ReadFile("../../inputs/catalogs/tools/packer-runtime/registry.yaml")
+	resolved, err := catalog.LoadContext(t.Context(), catalog.Dir("../../inputs/catalogs/tools/packer-runtime"))
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err := yaml.Unmarshal(raw, &catalog); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -167,13 +143,17 @@ func TestRuntimeCatalogMatchesAcquisitionLocks(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "buildctl-daemonless.sh"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\"\n"), 0700); err != nil {
 				t.Fatal(err)
 			}
-			command := catalog.Components[tc.component].BuildCommand
-			if len(command) != 3 || command[0] != "sh" || command[1] != "-ec" {
+			command := resolved.Components[tc.component].BuildCommand
+			if len(command) != 6 || command[0] != "sh" || command[1] != "-ec" {
 				t.Fatal("runtime lost its bounded shell recipe")
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, "sh", "-ec", strings.ReplaceAll(command[2], "{{.Arch}}", tc.arch))
+			args := make([]string, len(command)-1)
+			for i, arg := range command[1:] {
+				args[i] = strings.ReplaceAll(arg, "{{.Arch}}", tc.arch)
+			}
+			cmd := exec.CommandContext(ctx, command[0], args...)
 			cmd.Env = []string{"PATH=" + dir + ":/usr/bin:/bin"}
 			output, err := cmd.CombinedOutput()
 			if err != nil {
