@@ -11,6 +11,7 @@ help, unchanged stdout, hook errors and advisory stderr failure.
 that notice handling preserves action execution and ordinary stdout SIGPIPE behavior.
 Unsupported parser modes and flags without arity metadata are rejected before command work. `TestInterfaceConventions` walks the
 visible command tree; `TestInterfaceConventionDetection` checks the rule detector. These are local
-contract tests. The suite runner uses the helper for its deprecated `validate` alias.
+contract tests. Catalog inspection uses the helper for its deprecated command spellings, with output-byte
+and notice coverage in `TestCatalogInspectCompatibility`. The suite runner also uses the helper for its deprecated `validate` alias.
 `TestSuiteCommandCompatibility` covers canonical output, notices and owner error/exit preservation;
 SDK readiness tests cover `Test` and the deprecated `Validate` wrapper. No release-window completion is claimed.
