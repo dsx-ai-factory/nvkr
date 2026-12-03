@@ -47,6 +47,7 @@ func inventoryBindings(output authored.DefinitionOutput, definition authored.Def
 	for _, name := range names {
 		component := cat.Components[name]
 		binding := &derivedoutput.ProducerBinding{Schema: component.Schema, RepositoryPrefix: environment.Publication.RepositoryPrefix}
+		formats := make(map[string]string, len(component.Materials))
 		for _, key := range sortedKeys(component.Materials) {
 			material := component.Materials[key]
 			sibling, exists := outputs[material]
@@ -58,6 +59,11 @@ func inventoryBindings(output authored.DefinitionOutput, definition authored.Def
 				return nil, err
 			}
 			binding.Inputs = append(binding.Inputs, derivedoutput.ProducerInput{Name: key, Output: material, Kind: required.Kind, BuildDigest: required.BuildDigest})
+			formats[key] = required.Kind
+		}
+		// Integration glue for slice 620: bind captured names to resolved outputs.
+		if err := component.ValidateInventoryBindings(formats); err != nil {
+			return nil, e.Wrap(e.CodeInvalidCatalog, err, "inventory %q", name)
 		}
 		if err := binding.Validate(); err != nil {
 			return nil, err
