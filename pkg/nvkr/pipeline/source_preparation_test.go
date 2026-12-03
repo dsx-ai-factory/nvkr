@@ -35,6 +35,32 @@ func preparationCommit(t *testing.T, dir string) (string, string) {
 	return preparationGit(t, dir, "rev-parse", "HEAD"), preparationGit(t, dir, "rev-parse", "HEAD^{tree}")
 }
 
+func TestPreparedSourceRejectsSharedSeedBeforeWorkspace(t *testing.T) {
+	preparation := &sourceinput.Preparation{Submodules: []sourceinput.Material{{Path: "child", Repo: "https://example.test/child.git", Commit: strings.Repeat("a", 40), TreeHash: strings.Repeat("b", 40)}}}
+	digest, err := sourceinput.Digest(preparation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared := ir.Node{Kind: ir.KindFetch, SourcePreparation: preparation, SourcePreparationDigest: digest}
+	for _, scenario := range []struct {
+		name           string
+		consumer, seed ir.Node
+	}{
+		{"prepared consumer", prepared, ir.Node{Kind: ir.KindFetch}},
+		{"prepared seed", ir.Node{Kind: ir.KindFetch}, prepared},
+		{"seed digest only", ir.Node{Kind: ir.KindFetch}, ir.Node{Kind: ir.KindFetch, SourcePreparationDigest: digest}},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			// No workspace exists: this unsupported combination must be refused
+			// before borrowing or creating either source directory.
+			err := (Local{}).fetch(scenario.consumer, RunOptions{Ctx: t.Context(), SourceSeed: &SourceSeed{Instruction: scenario.seed}})
+			if code(err) != e.CodeEngineCapability || !strings.Contains(err.Error(), "prepared sources require independent acquisition") {
+				t.Fatalf("prepared shared-source admission: %v", err)
+			}
+		})
+	}
+}
+
 func TestPreparedSourceAcquiresChildAndPatchesSymlink(t *testing.T) {
 	for _, scenario := range []string{"valid", "held Linux", "forged parent receipt", "forged child receipt", "forged child material", "wrong child tree", "patch drift"} {
 		t.Run(scenario, func(t *testing.T) {

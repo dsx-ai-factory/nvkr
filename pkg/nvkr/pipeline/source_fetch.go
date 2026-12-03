@@ -40,7 +40,7 @@ func (l Local) fetchWithSourceVendorAdmission(n ir.Node, opts RunOptions,
 	if err := ir.ValidateSourcePreparation(n); err != nil {
 		return err
 	}
-	if n.SourcePreparation != nil && opts.SourceSeed != nil {
+	if opts.SourceSeed != nil && (n.SourcePreparation != nil || opts.SourceSeed.Instruction.SourcePreparation != nil || opts.SourceSeed.Instruction.SourcePreparationDigest != "") {
 		return e.New(e.CodeEngineCapability, "prepared sources require independent acquisition")
 	}
 	opts.fetchInstruction = &n
