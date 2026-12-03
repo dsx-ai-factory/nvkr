@@ -95,7 +95,7 @@ func newApp() *cli.App {
 			cmdCatalog(),
 			cmdRelease(),
 			hideCommand(cmdFactory()),
-			// Execution helpers and focused diagnostics:
+			// Hidden execution helpers retain their generated-workflow interfaces (ADR-17).
 			cmdExecNode(),
 			cmdTransportPack(),
 			cmdTransportUnpack(),

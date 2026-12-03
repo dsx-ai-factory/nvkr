@@ -40,41 +40,7 @@ func cmdCatalog() *cli.Command {
 					&cli.BoolFlag{Name: "components", Usage: "include base registry component names bound to this source"},
 				},
 				Action: func(c *cli.Context) error {
-					view, err := selectCommandPresentation(c)
-					if err != nil {
-						return err
-					}
-					display := catalogCommandDisplay("Catalog source pin")
-					if c.Args().Len() != 1 {
-						return showCommandResult(c, view, display, e.New(e.CodeUsage, "catalog source-pin requires exactly one source name"))
-					}
-					loaded, err := catalog.LoadContext(c.Context, providerFor(c))
-					if err != nil {
-						return showCommandResult(c, view, display, err)
-					}
-					pin, err := loaded.SourcePin(c.Args().First())
-					if err != nil {
-						return showCommandResult(c, view, display, err)
-					}
-					var components []string
-					if c.Bool("components") {
-						components, err = loaded.SourceComponents(c.Args().First())
-						if err != nil {
-							return showCommandResult(c, view, display, err)
-						}
-					}
-					if view.tui {
-						display.Items = []progress.Item{{ID: c.Args().First(), Name: c.Args().First(), Kind: "source pin", State: "recorded", Fields: sourcePinFields(pin)}}
-						if c.Bool("components") {
-							display.Fields = append(display.Fields, progress.Field{Label: "Components", Value: strings.Join(components, ", ")})
-						}
-						return showCommandResult(c, view, display, nil)
-					}
-					return json.NewEncoder(os.Stdout).Encode(struct {
-						Commit     string   `json:"commit"`
-						TreeHash   string   `json:"treeHash"`
-						Components []string `json:"components,omitempty"`
-					}{Commit: pin.Commit, TreeHash: pin.TreeHash, Components: components})
+					return inspectCatalogSource(c, c.Args().First())
 				},
 			},
 			{
@@ -211,21 +177,33 @@ func cmdCatalog() *cli.Command {
 				},
 			},
 			{
-				Name:      "show",
-				Usage:     "explain one validated component: producer mode, pins, platforms and material closure",
-				ArgsUsage: "<component>",
+				Name:      "inspect",
+				Aliases:   []string{"show"},
+				Usage:     "inspect a validated component and its material closure, or a source pin with --source",
+				ArgsUsage: "[component]",
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "catalog", Aliases: []string{"data", "dir"}, Required: true, Usage: "path to the catalog directory"},
+					&cli.StringFlag{Name: "source", Usage: "print this validated source pin as JSON instead of a component"},
+					&cli.BoolFlag{Name: "components", Usage: "with --source, include base registry component names bound to this source"},
 					&cli.StringFlag{Name: "format", Value: "text", Usage: "text or json"},
 				},
 				Action: func(c *cli.Context) error {
+					if c.IsSet("source") {
+						if strings.TrimSpace(c.String("source")) == "" || c.Args().Present() || (c.IsSet("format") && c.String("format") != "json") {
+							return e.New(e.CodeUsage, "catalog inspect --source requires a source, no component argument, and JSON output")
+						}
+						return inspectCatalogSource(c, c.String("source"))
+					}
+					if c.IsSet("components") {
+						return e.New(e.CodeUsage, "--components requires --source")
+					}
 					view, err := selectCommandPresentation(c)
 					if err != nil {
 						return err
 					}
 					display := catalogCommandDisplay("Catalog component")
 					if c.Args().Len() != 1 {
-						return showCommandResult(c, view, display, e.New(e.CodeUsage, "catalog show requires exactly one component name"))
+						return showCommandResult(c, view, display, e.New(e.CodeUsage, "catalog inspect requires exactly one component name"))
 					}
 					if format := c.String("format"); format != "text" && format != "json" {
 						return showCommandResult(c, view, display, e.New(e.CodeUsage, "unknown component description format %q (use text or json)", format))
@@ -310,6 +288,22 @@ func cmdCatalog() *cli.Command {
 	for _, leaf := range command.Subcommands {
 		if leaf.Name != "refresh" && leaf.Name != "update-ci" && leaf.Name != "regenerate-overlays" {
 			leaf.Flags = append(leaf.Flags, commandPresentationFlags()...)
+		}
+	}
+	for _, leaf := range command.Subcommands {
+		switch leaf.Name {
+		case "inspect":
+			deprecatedNames(leaf, map[string]string{"show": "inspect"})
+			leaf.Category = "read"
+		case "source-pin":
+			leaf.Hidden = true
+			deprecatedNames(leaf, map[string]string{"source-pin": "inspect --source"})
+		case "pin", "pin-artifacts", "bump":
+			leaf.Category = "pin"
+		case "refresh", "regenerate-overlays", "update-ci":
+			leaf.Category = "maintain"
+		default:
+			leaf.Category = "read"
 		}
 	}
 	return command
@@ -544,4 +538,42 @@ func catalogPinItemState(check, changed bool, ownerErr error) string {
 		return "changed"
 	}
 	return "unchanged"
+}
+
+func inspectCatalogSource(c *cli.Context, source string) error {
+	view, err := selectCommandPresentation(c)
+	if err != nil {
+		return err
+	}
+	display := catalogCommandDisplay("Catalog source pin")
+	if c.Command.Name == "source-pin" && c.Args().Len() != 1 {
+		return showCommandResult(c, view, display, e.New(e.CodeUsage, "catalog source-pin requires exactly one source name"))
+	}
+	loaded, err := catalog.LoadContext(c.Context, providerFor(c))
+	if err != nil {
+		return showCommandResult(c, view, display, err)
+	}
+	pin, err := loaded.SourcePin(source)
+	if err != nil {
+		return showCommandResult(c, view, display, err)
+	}
+	var components []string
+	if c.Bool("components") {
+		components, err = loaded.SourceComponents(source)
+		if err != nil {
+			return showCommandResult(c, view, display, err)
+		}
+	}
+	if view.tui {
+		display.Items = []progress.Item{{ID: source, Name: source, Kind: "source pin", State: "recorded", Fields: sourcePinFields(pin)}}
+		if c.Bool("components") {
+			display.Fields = append(display.Fields, progress.Field{Label: "Components", Value: strings.Join(components, ", ")})
+		}
+		return showCommandResult(c, view, display, nil)
+	}
+	return json.NewEncoder(os.Stdout).Encode(struct {
+		Commit     string   `json:"commit"`
+		TreeHash   string   `json:"treeHash"`
+		Components []string `json:"components,omitempty"`
+	}{Commit: pin.Commit, TreeHash: pin.TreeHash, Components: components})
 }

@@ -1,6 +1,6 @@
 ## ADR-17 CLI presentation and inspection
 
-Of the 36 public command leaves, 32 expose typed terminal result browsers; local Run
+Of the 35 public command leaves, 31 expose typed terminal result browsers; local Run
 execution additionally supplies bounded operation/output progress. The separate `validate`,
 `run check-artifacts`, `run qualify` and `run qualify-local` commands retain canonical machine-readable diagnostics. The hidden native worker is
 not a public command. Owners retain
@@ -62,3 +62,7 @@ owners. Catalog inspection returns detached descriptions and never exposes an ex
 unverified upstream pin sets. Fixture contracts cover local loader parity, direct and reverse references,
 fragment mappings and hashes, overlay predecessor joins, composite cycles, cancellation and no partial
 CLI output. These are descriptive contracts, not producer execution or authenticated release evidence.
+
+Catalog inspection uses `catalog inspect` for components and `catalog inspect --source` for source pins.
+The `show` alias and hidden `source-pin` adapter retain their output bytes and issue deprecation notices.
+CLI contract tests cover those bytes, selector admission and catalog/Run stage headings.
