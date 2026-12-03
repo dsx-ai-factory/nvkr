@@ -4,6 +4,7 @@
 package factory
 
 import (
+	"maps"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -21,7 +22,7 @@ func TestMaintainedNVKEOSFetchIsAnonymous(t *testing.T) {
 	const dsxRepository = "https://github.com/dsx-ai-factory/project-dsx-identity"
 	const ovnRepository = "https://github.com/dsx-ai-factory/ovn-kubernetes"
 	const wliRepository = "https://github.com/dsx-ai-factory/nvidia-workload-identity"
-	publicRepositories := map[string]bool{repository: true, ovnRepository: true, wliRepository: true}
+	wantFetches := map[string]int{repository: 5, ovnRepository: 3, wliRepository: 1}
 	environment, err := definition.LoadEnvironment(t.Context(), filepath.Join(root, "../../environments/github-release.yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -85,11 +86,11 @@ func TestMaintainedNVKEOSFetchIsAnonymous(t *testing.T) {
 				if len(projected) != 0 {
 					t.Errorf("public source received credential/mirror projection: %s", source.ID)
 				}
-				if source.Kind == ir.KindFetch && publicRepositories[source.Repo] {
+				if source.Kind == ir.KindFetch {
 					publicFetches[source.Repo]++
 				}
 			}
-			if publicFetches[repository] != 5 || publicFetches[ovnRepository] != 3 || publicFetches[wliRepository] != 1 || len(publicFetches) != 3 {
+			if !maps.Equal(publicFetches, wantFetches) {
 				t.Fatalf("public source fetches = %v, want five NVKE, three OVN and one WLI source closure", publicFetches)
 			}
 		})
