@@ -1,10 +1,11 @@
 ## Ubuntu 24 node-image inputs
 
-The opt-in `inputs/definitions/diagnostics/ubuntu24` selections reuse NVKE's NVKE source, now
-`v0.23.0` at `2cfd00081b468d85a4894ec17e9deac13c9d8169`, including upstream Ubuntu 24 support from
+The opt-in `inputs/definitions/diagnostics/ubuntu24` selections use NVKE OS and SPIRE source
+`643e5eb773a5d9834564089461403e1c16f37b64`, including upstream Ubuntu 24 support from
 `96ccc50cb7f8ed8bb08f7cf8655906982774f809`. A predecessor-bound whole-producer overlay
 selects Ubuntu 24.04.5 installer bytes for each native architecture, the 24.04 DOCA OVS packages and a
-separate Go 1.27.3 Bookworm agent builder. The authenticated installer material selects the guest
+separate Bookworm agent builder with retained checksum-pinned Go 1.27.4. Calico, kubeadm and
+DOCA OVS retain the `v0.23.0` source baseline. The authenticated installer material selects the guest
 OS; no new Packer variable or NVKR platform axis is introduced. Preparation checks both
 nFPM archive and executable pins; the agent stays dynamically linked and must pass the
 pinned upstream ELF checker for the Ubuntu loader and GLIBC <= 2.39. Its updater must
