@@ -7,8 +7,8 @@ vocabulary preserves the distinctions needed to authenticate them.
 ## Interface vocabulary
 
 The CLI naming contract is [ADR-17](docs/adr/0017-cli-sdk-foundation-and-package-topology.md#cli-naming-and-compatibility).
-`validate` means offline authored-input checks; `test` means suites against artifacts. The existing top-level
-`validate` suite command keeps its name until its migration. `inspect` describes one validated local object;
+`validate` means offline authored-input checks; `test` means suites against artifacts. Top-level `test` retains
+`validate` as a deprecated alias for two minor releases. `inspect` describes one validated local object;
 `verify` authenticates under consumer policy; `browse` explores Release metadata without payload checks.
 `--output` selects an output name, `--out` a written path, `--format` an encoding, and `--output-format`
 a Definition packaging format. `--view` selects a projection. `--workspace` is scratch; `--run` selects a Run.
@@ -340,11 +340,11 @@ owns its execution and authority boundary.
 _Avoid_: Component producer, qualified verifier, conformance receipt
 
 **Validation profile**:
-The legacy `validate --config` diagnostic configuration selecting a product publication and named check instances with
+The legacy `test --config` diagnostic configuration selecting a product publication and named check instances with
 separate suite/harness protocols and configuration. Tools are independently selected exact members
 of authenticated catalog-produced executable outputs. Its source and tools policy paths reference the existing
 qualification-policy format for artifact authentication; the profile does not replace those policies.
-Top-level `validate` runs diagnostics, whereas `definition validate` checks static authored-input shape.
+Top-level `test` runs diagnostics, whereas `definition validate` checks static authored-input shape.
 Outputs remain descriptive and cannot authorize qualification or promotion.
 _Avoid_: Recipe, test dispatcher framework, verification policy
 

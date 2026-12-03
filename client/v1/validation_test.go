@@ -28,13 +28,17 @@ func TestSDKValidationReadinessBeforeAdapterWork(t *testing.T) {
 		{"canceled", client.New(), canceled, e.CodeTimeout},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			result, err := tc.sdk.Validate(tc.ctx, "", "/not-opened/config", client.ValidationOptions{WorkspaceRoot: "/not-created/workspace"})
-			var coded *e.Error
-			if !errors.As(err, &coded) || coded.Code != tc.code || len(result) != 0 {
-				t.Fatalf("admission changed: %+v %v", result, err)
-			}
-			if tc.name == "canceled" && !errors.Is(err, context.Canceled) {
-				t.Fatal("cancellation cause lost")
+			for name, invoke := range map[string]func(context.Context, string, string, client.ValidationOptions) ([]client.TestOutput, error){"test": tc.sdk.Test, "validate": tc.sdk.Validate} {
+				t.Run(name, func(t *testing.T) {
+					result, err := invoke(tc.ctx, "", "/not-opened/config", client.ValidationOptions{WorkspaceRoot: "/not-created/workspace"})
+					var coded *e.Error
+					if !errors.As(err, &coded) || coded.Code != tc.code || len(result) != 0 {
+						t.Fatalf("admission changed: %+v %v", result, err)
+					}
+					if tc.name == "canceled" && !errors.Is(err, context.Canceled) {
+						t.Fatal("cancellation cause lost")
+					}
+				})
 			}
 		})
 	}

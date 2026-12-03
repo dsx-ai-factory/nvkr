@@ -14,13 +14,21 @@ import (
 type TestOutput = testresults.Output
 type ValidationOptions = lifecycle.QualificationRuntimeOptions
 
-// Validate delegates profile admission, source authentication and diagnostic
+// Test delegates profile admission, source authentication and diagnostic
 // execution. An empty name selects configured checks; outputs grant no authority.
-func (c *Client) Validate(ctx context.Context, checkName, configPath string, options ValidationOptions) ([]TestOutput, error) {
+func (c *Client) Test(ctx context.Context, checkName, configPath string, options ValidationOptions) ([]TestOutput, error) {
 	if err := c.ready(ctx, "diagnostic validation"); err != nil {
 		return nil, err
 	}
 	return validation.RunFiles(ctx, checkName, configPath, options)
+}
+
+// Validate runs the same diagnostic checks as Test.
+//
+// Deprecated: Use Test. Validate remains available for two minor releases
+// after Test ships, under ADR-17's compatibility window.
+func (c *Client) Validate(ctx context.Context, checkName, configPath string, options ValidationOptions) ([]TestOutput, error) {
+	return c.Test(ctx, checkName, configPath, options)
 }
 
 // ValidatorDescription, ValidatorInvocation and ValidatorRuntime are provisional

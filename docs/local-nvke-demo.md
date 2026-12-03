@@ -476,7 +476,7 @@ for the exact source and dependency transformations.
 
 Conformance requires exactly one Ready control plane and two Ready schedulable
 workers in one worker pool. The per-node host cloud-init gate checks all three;
-OVN must have one selected node pod on each. After workload/DNS success, the demo calls `nvkr validate` against that same tenant. It binds the observed OVN image to the
+OVN must have one selected node pod on each. After workload/DNS success, the demo calls `nvkr test` against that same tenant. It binds the observed OVN image to the
 held artifact and checks before/after deployment identities. Original JUnit is
 retained under `runtime/conformance`; `runtime/conformance-output.json` describes
 the capture. Run capture uses a private `runtime/conformance-tmp` directory on

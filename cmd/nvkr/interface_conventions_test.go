@@ -95,9 +95,9 @@ var interfaceExceptions = map[string]string{
 	"run qualify-local | R08 | --workspace input":            "P14: platform and Run inputs",
 	"run qualify-local | R10 | --no-color missing":           "P15: presentation and arguments",
 	"run qualify-local | R10 | --ui missing":                 "P15: presentation and arguments",
-	"validate | R03 | --config":                              "P09: document input names",
-	"validate | R10 | --no-color missing":                    "P15: presentation and arguments",
-	"validate | R10 | --ui missing":                          "P15: presentation and arguments",
+	"test | R03 | --config":                                  "P09: document input names",
+	"test | R10 | --no-color missing":                        "P15: presentation and arguments",
+	"test | R10 | --ui missing":                              "P15: presentation and arguments",
 }
 
 func TestInterfaceConventions(t *testing.T) {

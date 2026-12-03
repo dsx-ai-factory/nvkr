@@ -52,14 +52,18 @@ coverage or judge results passing. A format label is not a validity claim.
 
 ## Run configured diagnostic checks
 
-`nvkr validate` delegates through SDK `Client.Validate` to `validation.RunFiles`. No argument runs
+`nvkr test` delegates through SDK `Client.Test` to `validation.RunFiles`. No argument runs
 the profile's configured supported checks; one positional name selects that configured check. Supply
 flags before the optional check name, following the existing CLI parser convention:
 
 ```sh
-nvkr validate --config validation.json --workspace .nvkr/validation
-nvkr validate --config validation.json --workspace .nvkr/validation cluster-conformance
+nvkr test --config validation.json --workspace .nvkr/validation
+nvkr test --config validation.json --workspace .nvkr/validation cluster-conformance
 ```
+
+The former `nvkr validate` spelling is a deprecated alias: it runs the same checks and writes a notice to
+stderr. SDK callers use `Client.Test`; `Client.Validate` forwards to it during the two-minor-release window.
+Result schemas, canonical stdout and exit statuses are unchanged.
 
 This route requires Linux execution support, a complete embedded HTTPS kubeconfig, and an explicitly
 acknowledged existing disposable local cluster. That acknowledgement proves neither locality nor exclusive
@@ -210,7 +214,7 @@ contract tests establish no external runtime acceptance.
 
 Use `source: {"kind":"local","workspace":".nvkr/runs/<attempt>"}` to test an
 explicit disposable local cluster against a complete `unqualified-local-execution` Run.
-Run paths are canonical repository-relative paths; invoke `nvkr validate` from that repository.
+Run paths are canonical repository-relative paths; invoke `nvkr test` from that repository.
 The original Plan, compiler inputs, complete output membership and exact held payloads are checked.
 A local record cannot substitute for a signed publication, and this route signs no qualification.
 

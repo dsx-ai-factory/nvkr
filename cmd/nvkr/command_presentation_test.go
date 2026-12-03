@@ -44,7 +44,7 @@ func TestPublicCommandPresentationCoverage(t *testing.T) {
 					flags[name] = true
 				}
 			}
-			if name == "run check-artifacts" || name == "run qualify" || name == "run qualify-local" || name == "validate" {
+			if name == "run check-artifacts" || name == "run qualify" || name == "run qualify-local" || name == "test" {
 				// Qualification and validation diagnostics retain their canonical JSON contracts.
 				canonicalDiagnostics++
 				if flags["ui"] || flags["no-color"] {
