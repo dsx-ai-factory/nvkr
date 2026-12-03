@@ -63,9 +63,23 @@ build, hosted Run or installation acceptance evidence.
 Local contracts cover absolute, escaping and dangling link text through source hashing, copying and
 archive restoration, plus refusal of writes through symlinked directories. Prepared-source retry coverage
 accepts only a complete reconstructed closure when its receipt is absent. NICo's upstream Scout service
-link is retained unchanged; no catalog patch rewrites it. Native Linux arm64 fetch/restore evidence for
-this rework is pending. Native amd64 execution, NICo artifact builds, signing, publication and hosted
-acceptance remain unverified.
+link is retained unchanged; no catalog patch rewrites it.
+
+On 2026-12-03, production code matching commit `6bcf25e8eb8eef3777f7ce60c63e9f9cce7ff859` passed
+real network acquisition and independent restored-source inspection for both distinct fetch instructions
+selected by all five NICo outputs, in a local native Linux arm64 container with Go 1.27.4, two CPUs and
+3 GiB memory. Both closures were `sha256:10005cd39c4c5535095d71f3f01b8c62f9e553f6000d7b0216cbe519f5b73bcf`,
+with 29,808 entries and 340,827,889 file bytes. Scout's target remained
+`/etc/systemd/system/forge-scout.service`. Fetches took 48.8 and 48.0 seconds; inspections took 5.2 and
+5.4 seconds. These are single-run diagnostics, not a performance guarantee. The recorded proof log's
+SHA-256 is `d9c75cea3ef5b5b1bf8a246c2733ee669fba0a994a5b7440241b3537664654b3`.
+The four focused package groups and complete filesystem/transport packages passed on Linux, including
+held acquisition, optional patches, missing-receipt recovery, mutation after comparison, forged objects,
+link-text round trips and symlink-parent refusal. Both architecture graphs compiled. Native amd64
+execution, NICo artifact builds, signing, publication and hosted acceptance remain unverified. The
+container was a test environment, not a product toolchain. A first rerun used a sibling source directory
+with the previous workspace's receipts and correctly failed closure matching; the recorded successful
+rerun used an independent workspace and receipt directory.
 
 The quick machinery E2E [fork Run](https://github.com/njhensley/nvkr/actions/runs/44043009475)
 at `ee807779f8122a0cce1105853a0a82c88dbb4c56` passed on stock Ubuntu in 91 seconds (71 seconds
