@@ -22,6 +22,7 @@ type CompositionRecord struct {
 	DerivedOutputs            []CompositeDerivedOutput  `json:"derivedOutputs,omitempty"`
 	EffectiveDefinitionDigest string                    `json:"effectiveDefinitionDigest"`
 	InternalTools             []InternalToolAttribution `json:"internalTools,omitempty"`
+	InternalToolMembers       []Definition              `json:"internalToolMembers,omitempty"`
 	Outputs                   []OutputAttribution       `json:"outputs"`
 }
 
@@ -32,7 +33,7 @@ func NewCompositionRecord(composition Composition) (*CompositionRecord, error) {
 		return nil, err
 	}
 	return &CompositionRecord{Kind: CompositeKind, Metadata: composition.composite.Metadata, Members: composition.composite.MemberIdentities(),
-		Variants: cloneVariants(composition.composite.Variants), DerivedOutputs: cloneCompositeDerived(composition.composite.DerivedOutputs), EffectiveDefinitionDigest: digest, Outputs: composition.Attribution(), InternalTools: composition.InternalToolAttribution()}, nil
+		Variants: cloneVariants(composition.composite.Variants), DerivedOutputs: cloneCompositeDerived(composition.composite.DerivedOutputs), EffectiveDefinitionDigest: digest, Outputs: composition.Attribution(), InternalTools: composition.InternalToolAttribution(), InternalToolMembers: composition.internalToolMembers()}, nil
 }
 
 // ValidateMembership requires a complete record whose members recompute
@@ -193,6 +194,10 @@ func (record *CompositionRecord) Clone() *CompositionRecord {
 	value.Variants = cloneVariants(record.Variants)
 	value.DerivedOutputs = cloneCompositeDerived(record.DerivedOutputs)
 	value.InternalTools = slices.Clone(record.InternalTools)
+	value.InternalToolMembers = slices.Clone(record.InternalToolMembers)
+	for i := range value.InternalToolMembers {
+		value.InternalToolMembers[i] = value.InternalToolMembers[i].Clone()
+	}
 	value.Outputs = append([]OutputAttribution(nil), record.Outputs...)
 	return &value
 }

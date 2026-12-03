@@ -270,6 +270,16 @@ func TestCompositeInternalTools(t *testing.T) {
 					r.InternalTools = append(r.InternalTools, InternalToolAttribution{Tool: "second", Member: "alpha"})
 				}},
 				{"unlisted", func(r *CompositionRecord) { r.InternalTools[0].Member = "unknown" }},
+				{"relabelled to listed member", func(r *CompositionRecord) { r.InternalTools[0].Member = "beta" }},
+				{"missing member proof", func(r *CompositionRecord) { r.InternalToolMembers = nil }},
+				{"changed member proof", func(r *CompositionRecord) { r.InternalToolMembers[0].InternalTools[0].Result = "other" }},
+				{"relabelled member proof", func(r *CompositionRecord) {
+					r.InternalToolMembers[0].Metadata.Name = "beta"
+					r.InternalTools[0].Member = "beta"
+				}},
+				{"duplicate member proof", func(r *CompositionRecord) {
+					r.InternalToolMembers = append(r.InternalToolMembers, r.InternalToolMembers[0])
+				}},
 				{"substituted", func(r *CompositionRecord) { r.InternalTools[0].Tool = "other" }},
 				{"duplicate", func(r *CompositionRecord) { r.InternalTools = append(r.InternalTools, r.InternalTools[0]) }},
 			} {

@@ -83,7 +83,7 @@ func checkCrossMemberProducers(plan Plan, record *CompositionRecord) error {
 	for _, build := range plan.Builds {
 		output, _, _ := strings.Cut(build.Name, "/")
 		member, ok := record.MemberOf(output)
-		if tool, internal := strings.CutPrefix(build.Name, "internal/"); internal {
+		if tool, internal := strings.CutPrefix(build.Name, "internal/"); internal && !strings.Contains(tool, "/") {
 			member, ok = record.InternalToolMemberOf(tool)
 		}
 		if !ok {

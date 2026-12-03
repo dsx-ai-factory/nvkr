@@ -308,8 +308,23 @@ func testRuntimeComposite(t *testing.T, definition authored.Definition, environm
 		t.Fatal(err)
 	}
 	composite := authored.CompositeDefinition{APIVersion: authored.CompositeAPIVersion, Kind: authored.CompositeKind, Metadata: authored.Metadata{Name: "composite"}, Members: []authored.CompositeMember{{Name: definition.Metadata.Name, Definition: "member.json", Digest: digest}}}
+	sibling := definition.Clone()
+	sibling.Metadata.Name = "sibling"
+	sibling.InternalTools = nil
+	sibling.Outputs = []authored.DefinitionOutput{{Name: "sibling", Platform: definition.InternalTools[0].Platform, Format: authored.OutputOCI, Components: []string{"runtime"}}}
+	siblingDigest, err := sibling.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	composite.Members = append(composite.Members, authored.CompositeMember{Name: "sibling", Definition: "sibling.json", Digest: siblingDigest})
 	raw := mustCanonical(t, definition)
-	composition, err := authored.AdmitComposite(t.Context(), "composite.json", mustCanonical(t, composite), func(context.Context, string) ([]byte, error) { return raw, nil })
+	siblingRaw := mustCanonical(t, sibling)
+	composition, err := authored.AdmitComposite(t.Context(), "composite.json", mustCanonical(t, composite), func(_ context.Context, name string) ([]byte, error) {
+		if name == "sibling.json" {
+			return siblingRaw, nil
+		}
+		return raw, nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +335,7 @@ func testRuntimeComposite(t *testing.T, definition authored.Definition, environm
 	if err := plan.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.InternalTools) != 1 || len(plan.LifecycleOutputs) != 1 {
+	if len(plan.InternalTools) != 1 || len(plan.LifecycleOutputs) != 2 {
 		t.Fatal("composite lost tool or added delivery output")
 	}
 	if owner, ok := plan.Composition.InternalToolMemberOf("runtime"); !ok || owner != definition.Metadata.Name {
@@ -332,6 +347,7 @@ func testRuntimeComposite(t *testing.T, definition authored.Definition, environm
 		code e.Code
 	}{
 		{"missing attribution", func(p *Plan) { p.Composition.InternalTools = nil }, e.CodeUnverifiedRef},
+		{"relabelled to listed member", func(p *Plan) { p.Composition.InternalTools[0].Member = "sibling" }, e.CodeUnverifiedRef},
 		{"missing producer", func(p *Plan) {
 			p.Builds = slices.DeleteFunc(p.Builds, func(b BuildPlan) bool { return b.Name == "internal/runtime" })
 		}, e.CodeUnverifiedRef},
@@ -404,4 +420,40 @@ func testRuntimeAlongsideARC(t *testing.T, runtimePlan *Plan) {
 		return placed, err
 	}, true)
 	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+}
+
+func TestCompositeAggregateNamedInternal(t *testing.T) {
+	definition, environment, stack := pinnedToolFactoryInputs(t, func(cat *catalog.Catalog, def *authored.Definition) {
+		component := cat.Components["consumer"]
+		component.Platforms = []string{"linux/amd64", "linux/arm64"}
+		component.Materials = nil
+		component.OutputType = "oci-image"
+		component.ArtifactPath = "out/image.tar"
+		cat.Components["consumer"] = component
+		def.Outputs = []authored.DefinitionOutput{{Name: "internal", Platforms: []string{"linux/amd64", "linux/arm64"}, Format: authored.OutputOCI, Components: []string{"consumer"}}}
+	})
+	environment.RunsOn = ""
+	digest, err := definition.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	composite := authored.CompositeDefinition{APIVersion: authored.CompositeAPIVersion, Kind: authored.CompositeKind, Metadata: authored.Metadata{Name: "composite"}, Members: []authored.CompositeMember{{Name: definition.Metadata.Name, Definition: "member.json", Digest: digest}}}
+	composition, err := authored.AdmitComposite(t.Context(), "composite.json", mustCanonical(t, composite), func(context.Context, string) ([]byte, error) { return mustCanonical(t, definition), nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := compileComposition(t.Context(), composition, "environment.json", environment, "v0.0.0 (test)", func(context.Context, authored.Catalog) (*catalog.Stack, error) { return stack, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	var builds []string
+	for _, build := range plan.Builds {
+		builds = append(builds, build.Name)
+	}
+	if !slices.Equal(builds, []string{"internal/linux/amd64", "internal/linux/arm64"}) || len(plan.InternalTools) != 0 {
+		t.Fatalf("aggregate output misclassified: %v", builds)
+	}
 }

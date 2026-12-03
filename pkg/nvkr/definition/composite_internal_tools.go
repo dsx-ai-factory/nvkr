@@ -51,6 +51,9 @@ func (composition Composition) InternalToolAttribution() []InternalToolAttributi
 }
 
 func (record CompositionRecord) validateInternalToolAttribution(effective *Definition) error {
+	if err := record.authenticateInternalToolMembers(); err != nil {
+		return err
+	}
 	previous := ""
 	for _, attribution := range record.InternalTools {
 		if !namePattern.MatchString(attribution.Tool) || attribution.Tool <= previous ||
@@ -80,4 +83,44 @@ func (record CompositionRecord) InternalToolMemberOf(tool string) (string, bool)
 		}
 	}
 	return "", false
+}
+
+// Carry exact declaring Definitions so attribution can be checked against the
+// pinned member digests even when the original input files are unavailable.
+func (composition Composition) internalToolMembers() []Definition {
+	var members []Definition
+	for _, member := range composition.members {
+		if len(member.Definition.InternalTools) != 0 {
+			members = append(members, member.Definition.Clone())
+		}
+	}
+	return members
+}
+
+func (record CompositionRecord) authenticateInternalToolMembers() error {
+	if len(record.InternalToolMembers) > len(record.Members) {
+		return e.New(e.CodeUnverifiedRef, "composition carries excess internal tool member Definitions")
+	}
+	var expected []InternalToolAttribution
+	previous := ""
+	for _, definition := range record.InternalToolMembers {
+		name := definition.Metadata.Name
+		if name <= previous || len(definition.InternalTools) == 0 {
+			return e.New(e.CodeUnverifiedRef, "internal tool member Definitions must be sorted, unique and declare tools")
+		}
+		previous = name
+		index := slices.IndexFunc(record.Members, func(member MemberIdentity) bool { return member.Name == name })
+		digest, err := definition.Digest()
+		if err != nil || index < 0 || digest != record.Members[index].Digest {
+			return e.New(e.CodeUnverifiedRef, "internal tool member Definition %q does not match its pinned identity", name)
+		}
+		for _, tool := range definition.InternalTools {
+			expected = append(expected, InternalToolAttribution{Tool: tool.Name, Member: name})
+		}
+	}
+	slices.SortFunc(expected, func(a, b InternalToolAttribution) int { return strings.Compare(a.Tool, b.Tool) })
+	if !slices.Equal(expected, record.InternalTools) {
+		return e.New(e.CodeUnverifiedRef, "internal tool attribution differs from its pinned declaring members")
+	}
+	return nil
 }
