@@ -17,6 +17,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
@@ -36,18 +37,20 @@ type bootMembershipFixture struct {
 // This fixture tests the original-document join with real immutable layouts and
 // the existing synthetic cryptographic runner. It does not prove disk/EFI boot,
 // Sigstore service acceptance. Inputs and phase bounds come from a real v7 Plan.
-func newBootMembershipFixture(t *testing.T, servingOrigin ...string) *bootMembershipFixture {
+func newBootMembershipFixture(t *testing.T, configure ...func(*bootFixtureConfig)) *bootMembershipFixture {
 	t.Helper()
-	selection := definition.BootSelection{SchemaVersion: definition.BootSelectionSchemaVersion,
-		Disks:   []definition.BootDisk{{Output: "disk", Platform: "linux/amd64"}},
-		Imagers: []definition.BootImager{{Output: "imager", Member: "kubectl", Platform: "linux/amd64", Profile: "synthetic-v1"}}}
-	destination := definition.ObjectStoreDestination{Name: "boot", Mode: definition.ObjectStoreBootMode, Provider: "s3",
+	config := bootFixtureConfig{platform: "linux/amd64"}
+	config.destination = definition.ObjectStoreDestination{Name: "boot", Mode: definition.ObjectStoreBootMode, Provider: "s3",
 		S3:      &definition.S3ObjectStoreDestination{Region: "us-east-1", Bucket: "synthetic-boot", Prefix: "boot", ExpectedBucketOwner: "123456789012", RoleRef: "github:BOOT_ROLE"},
 		Serving: &definition.BootServing{Profile: definition.BootServingProfile, Origin: "https://boot.example.test", Prefix: "/boot", ReaderMode: "anonymous"}}
-	if len(servingOrigin) != 0 {
-		destination.S3.Endpoint, destination.S3.Addressing = servingOrigin[0], "path"
-		destination.Serving.Origin = servingOrigin[0]
+	for _, change := range configure {
+		change(&config)
 	}
+	platform, destination := config.platform, config.destination
+	arch := strings.TrimPrefix(platform, "linux/")
+	selection := definition.BootSelection{SchemaVersion: definition.BootSelectionSchemaVersion,
+		Disks:   []definition.BootDisk{{Output: "disk", Platform: platform}},
+		Imagers: []definition.BootImager{{Output: "imager", Member: "kubectl", Platform: platform, Profile: "synthetic-v1"}}}
 	plan := compiledBootMembershipPlan(t, selection, destination)
 	expectation, err := PrepareBootInputs(plan)
 	if err != nil {
@@ -103,10 +106,10 @@ func newBootMembershipFixture(t *testing.T, servingOrigin ...string) *bootMember
 		var disk *delivery.DiskOutput
 		if name == "disk" {
 			kind, packageKind, media = OutputDiskImage, "disk-image", delivery.MediaDiskImage
-			built, err = delivery.BuildDiskArtifact(t.Context(), artifactPath, delivery.DiskArtifactRequest{Path: input, Digest: rawDigest, Size: int64(len(payload)), Platform: "linux/amd64", Format: "qcow2", Encryption: "none", ArtifactType: media})
+			built, err = delivery.BuildDiskArtifact(t.Context(), artifactPath, delivery.DiskArtifactRequest{Path: input, Digest: rawDigest, Size: int64(len(payload)), Platform: platform, Format: "qcow2", Encryption: "none", ArtifactType: media})
 			disk = &delivery.DiskOutput{EvidenceMode: sbom.DiskBuildProvenance, PayloadDigest: rawDigest, Producer: "build-disk", Component: name, Format: "qcow2", Encryption: "none", Size: int64(len(payload)), PlanDigest: metadata.PlanDigest, Outcome: "succeeded"}
 		} else {
-			binary := delivery.BinaryBundleRequest{OS: "linux", Arch: "amd64", Purpose: name, Files: []delivery.BinaryFileInput{{Name: component, Path: input, InstallPath: "/boot/" + name, Mode: 0644}}}
+			binary := delivery.BinaryBundleRequest{OS: "linux", Arch: arch, Purpose: name, Files: []delivery.BinaryFileInput{{Name: component, Path: input, InstallPath: "/boot/" + name, Mode: 0644}}}
 			if name == "imager" {
 				binary.Boot = &delivery.BinaryBootBinding{Member: component, Profile: "synthetic-v1"}
 			}
@@ -156,7 +159,7 @@ func newBootMembershipFixture(t *testing.T, servingOrigin ...string) *bootMember
 			semantic = rawDigest
 		}
 		localRequest := delivery.PublicationRequest{Release: &localMetadata, Objects: []delivery.ObjectInput{
-			{Name: name, Kind: packageKind, Path: artifactPath, Layout: true, ArtifactType: media, SemanticDigest: semantic, BlobDigest: built.RootDigest, OS: "linux", Arch: "amd64",
+			{Name: name, Kind: packageKind, Path: artifactPath, Layout: true, ArtifactType: media, SemanticDigest: semantic, BlobDigest: built.RootDigest, OS: "linux", Arch: arch,
 				Output: &delivery.OutputBinding{Repository: name, Format: kind, BuildDigest: build, Components: []string{component}, Disk: disk, BuildSubjects: []delivery.BuildSubject{{Component: component, Digest: rawDigest}}}},
 			{Name: "sbom-" + strings.TrimPrefix(bomDigest, "sha256:"), Kind: "sbom", ArtifactType: "application/vnd.cyclonedx+json", LayerMediaType: "application/vnd.cyclonedx+json", SemanticDigest: bomDigest, Bytes: bomRaw,
 				Evidence: &delivery.EvidenceBinding{Outputs: []string{name}, Component: component, Stage: "build-output", SubjectKind: "file", SubjectDigest: rawDigest}},
@@ -216,25 +219,80 @@ func newBootMembershipFixture(t *testing.T, servingOrigin ...string) *bootMember
 	return f
 }
 
+// bootFixtureConfig is the fixture's selected platform and its one destination.
+type bootFixtureConfig struct {
+	platform    string
+	destination definition.ObjectStoreDestination
+}
+
+// bootFixtureOn selects the disk and imager outputs for one Linux platform.
+func bootFixtureOn(platform string) func(*bootFixtureConfig) {
+	return func(config *bootFixtureConfig) { config.platform = platform }
+}
+
+// bootFixtureServedFrom points the S3 API and anonymous serving at one
+// path-style origin, as when readers fetch the bucket directly or via a CDN.
+func bootFixtureServedFrom(endpoint, bucket, prefix string) func(*bootFixtureConfig) {
+	return func(config *bootFixtureConfig) {
+		destination := &config.destination
+		destination.S3.Endpoint, destination.S3.Addressing = endpoint, "path"
+		destination.S3.Bucket, destination.S3.Prefix = bucket, prefix
+		destination.Serving.Origin, destination.Serving.Prefix = endpoint, "/"+bucket+"/"+prefix
+	}
+}
+
+// newBootReplayVerifier replays each fixture publication's already-issued
+// original proofs; it substitutes for trust acquisition, not for membership.
+func newBootReplayVerifier(t *testing.T, f *bootMembershipFixture) *bootReplayVerifier {
+	t.Helper()
+	replay := &bootReplayVerifier{objectIntegrationVerifier: f.verifier, records: map[string]sign.VerificationRecord{}, proofs: map[string]*sign.VerifiedOCIEvidence{}}
+	for reference := range f.verifier.bundles {
+		record, proof, err := f.verifier.VerifyAndRetain(t.Context(), sign.Subject{Ref: reference, Digest: referenceDigest(reference)}, sign.VerifyPolicy{IdentityRegexp: f.policy.IdentityRegexp, Issuer: f.policy.Issuer, RequireAttestation: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		replay.records[reference], replay.proofs[reference] = record, proof
+	}
+	return replay
+}
+
 func compiledBootMembershipPlan(t *testing.T, selection definition.BootSelection, destination definition.ObjectStoreDestination) *factory.Plan {
 	t.Helper()
 	t.Chdir(t.TempDir())
 	base, _, _, _ := hostedDiskObservationFixture(t)
 	input, environment := base.Definition.Clone(), base.Environment.Clone()
+	platform := selection.Disks[0].Platform
 	input.Outputs = []definition.DefinitionOutput{
-		{Name: "disk", Format: definition.OutputDiskImage, Platform: "linux/amd64", Components: []string{"disk"}},
-		{Name: "imager", Format: definition.OutputExecutable, Platform: "linux/amd64", Components: []string{"kubectl"}},
-		{Name: "unused", Format: definition.OutputExecutable, Platform: "linux/amd64", Components: []string{"kubectl"}},
+		{Name: "disk", Format: definition.OutputDiskImage, Platform: platform, Components: []string{"disk"}},
+		{Name: "imager", Format: definition.OutputExecutable, Platform: platform, Components: []string{"kubectl"}},
+		{Name: "unused", Format: definition.OutputExecutable, Platform: platform, Components: []string{"kubectl"}},
+	}
+	if profile, ok := environment.DiskInspectionProfiles["linux/amd64"]; ok {
+		environment.DiskInspectionProfiles[platform] = profile
 	}
 	environment.APIVersion, environment.GitHubARC = definition.EnvironmentBootAPIVersion, "native-kvm-v1"
 	environment.Runtime.Runtime = "docker"
-	for index := range environment.ExecutionClasses {
-		environment.ExecutionClasses[index].RunsOn = "arc-amd64-kvm"
+	if platform == "linux/arm64" {
+		class := environment.ExecutionClasses[0]
+		class.Name, class.HostPlatform = "arm64-kvm", execution.HostPlatformLinuxARM64
+		environment.ExecutionClasses = append(environment.ExecutionClasses, class)
+	}
+	for index, class := range environment.ExecutionClasses {
+		environment.ExecutionClasses[index].RunsOn = "arc-" + strings.TrimPrefix(string(class.HostPlatform), "linux/") + "-kvm"
 	}
 	environment.Publication.Mode = "per-output-v1"
 	environment.Publication.BootSelection = &selection
 	environment.Publication.ObjectStores = []definition.ObjectStoreDestination{destination}
 	disk := base.CatalogSnapshot.Components["nvke-node-non-fde"]
+	if platform == "linux/arm64" {
+		// The synthetic disk producer gains the same route for the second architecture.
+		requirements := *disk.BuildRequirements
+		requirements.AllowedHostPlatforms = append(slices.Clone(requirements.AllowedHostPlatforms), execution.HostPlatformLinuxARM64)
+		disk.BuildRequirements = &requirements
+		disk.Platforms = append(slices.Clone(disk.Platforms), platform)
+		disk.ToolchainImages = maps.Clone(disk.ToolchainImages)
+		disk.ToolchainImages["arm64"] = disk.ToolchainImages["amd64"]
+	}
 	// Reuse the complete executable producer already compiled by lifecycle's
 	// kubectl fixture, including its source pins and host-package output type.
 	snapshot := newExactInputPlan(t).CatalogSnapshot

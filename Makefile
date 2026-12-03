@@ -414,8 +414,8 @@ check: go-version-check fmt-check definitions-location-check reconciliation-loca
 # slices. internal/cicontract requires this list to equal the make targets the
 # merge gate runs. CodeQL and the DCO App run only on GitHub.
 # Checks needing extra tools or network access run before the long test suite.
-CI_CHECKS := management-catalog-check fmt-check definitions-location-check reconciliation-location-check license-header-check status-restated-check shellcheck actionlint test-workflow-scripts \
-	notices-check workflows-check docs-check vet test-ci-tools build lint vulncheck test demo-hello demo-check
+CI_CHECKS := fmt-check definitions-location-check reconciliation-location-check license-header-check status-restated-check shellcheck actionlint test-workflow-scripts \
+	management-catalog-check notices-check workflows-check docs-check vet test-ci-tools build lint vulncheck test demo-hello demo-check test-boot-s3
 
 # Native Linux prepares authenticated diagnostic inputs. A standalone caller can
 # provide matching AICR and chart archives for its host; this does not prove a Run.
@@ -452,6 +452,10 @@ e2e-quick: export GOMAXPROCS := 2
 e2e-quick: export GOFLAGS := -p=2
 e2e-quick: build ## Build, publish, recover and smoke hello; unsigned qualification (Docker or CONTAINER_RUNTIME=podman).
 	go run ./internal/quicke2e
+
+.PHONY: test-boot-s3
+test-boot-s3: go-version-check ## Publish and S3-only verify selected boot assets against a throwaway SeaweedFS (Docker).
+	bash scripts/boot-s3-harness.sh test
 
 .PHONY: test-gitlab-docker
 test-gitlab-docker: go-version-check ## Run the real, owned GitLab server/Runner nvkectl integration (Docker, 12 GiB RAM).
