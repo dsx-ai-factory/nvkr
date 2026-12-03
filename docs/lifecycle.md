@@ -239,12 +239,16 @@ identifies truncation. Raw producer text never enters the safe dashboard panes.
 This failure replay does not create a durable general-purpose log; successful
 Run output is not replayed. Existing Packer diagnostic retention is separate.
 
-`run local --json` emits one deterministic, safe final-result document on stdout
+The encoding selector accepts `--format text` (the default) and `--format json`.
+The deprecated `--json` and `--json=false` forms remain accepted for two minor releases;
+notices go to stderr. Do not combine the old and new selectors.
+
+`run local --format json` emits one deterministic, safe final-result document on stdout
 under `nvkr.dev/local-run-result/v1`. It includes frozen required outputs, observed
 membership, status, lane, code, exit status and record/cleanup availability.
 Producer diagnostics go to stderr. It omits private paths, transport references
 and raw failure messages; it is a description, not a resumable Run or verification
-receipt. Existing `run plan --json` still emits exact canonical Plan bytes.
+receipt. Existing `run plan --format json` still emits exact canonical Plan bytes.
 
 Auto presentation stays plain for `--dry-run`. Explicit `--dry-run --ui=tui` first
 admits the normal dry-run, then opens a static read-only view; it executes no
@@ -327,7 +331,7 @@ represent executed producers or human usability acceptance.
 
 ```sh
 bin/nvkr run list --attempts-root .nvkr/runs
-bin/nvkr run list --attempts-root .nvkr/runs --json
+bin/nvkr run list --attempts-root .nvkr/runs --format json
 ```
 
 Listing reads the attempt directories directly under one attempts root, ordered by attempt name, through the
@@ -343,7 +347,7 @@ lists nothing; a missing root, or one with more than 1024 entries, fails before 
 
 ```sh
 bin/nvkr run inspect --record .nvkr/runs/build-001/lifecycle.json
-bin/nvkr run inspect --record .nvkr/runs/build-001/lifecycle.json --json
+bin/nvkr run inspect --record .nvkr/runs/build-001/lifecycle.json --format json
 bin/nvkr run inspect --record .nvkr/runs/build-001/lifecycle.json --ui=tui
 ```
 

@@ -193,7 +193,7 @@ frozen_definition="${input_root}/definition.yaml"
 # Freeze its observed exact ID through the existing catalog overlay contract
 # before compiling the executable Plan. The Packer runtime rechecks the ID.
 plan="$("${runner}" run plan --definition "${frozen_definition}" \
-  --environment "${input_root}/environment-local.yaml" --json)"
+  --environment "${input_root}/environment-local.yaml" --format json)"
 root_component="$(jq -L scripts -er 'include "nvke-os-plan"; disk_root' <<<"${plan}")"
 baseline="$(jq -er --arg root "${root_component}" --arg arch "${arch}" \
   '.builds[0].catalogSnapshot.Components[$root].toolchainImages[$arch]' <<<"${plan}")"
@@ -220,7 +220,7 @@ if [[ "${baseline}" != "${toolchain_image}" ]]; then
   frozen_definition="${input_root}/definition-attempt.json"
 fi
 final_plan="$("${runner}" run plan --definition "${frozen_definition}" \
-  --environment "${input_root}/environment-local.yaml" --json)"
+  --environment "${input_root}/environment-local.yaml" --format json)"
 if ! jq -e --arg root "${root_component}" --arg image "${toolchain_image}" '
   [.builds[0].executionGraph.nodes[] |
     select(.kind == "build" and .component == $root and .toolchain == $image)] | length == 1

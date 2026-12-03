@@ -90,7 +90,7 @@ jobs:
 [[template "gitenv" .]][[end]]        run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/candidate"
-          "$RUNNER_TEMP/nvkr" catalog refresh --config "[[.PolicyDirectory]]/${DEFINITION}[[.PolicySuffix]]"[[if .SourceRepository]] --source-repository [[.SourceRepository]][[end]] --json > "$RUNNER_TEMP/refresh.json"
+          "$RUNNER_TEMP/nvkr" catalog refresh --maintenance-policy "[[.PolicyDirectory]]/${DEFINITION}[[.PolicySuffix]]"[[if .SourceRepository]] --source-repository [[.SourceRepository]][[end]] --format json > "$RUNNER_TEMP/refresh.json"
           changed=$(jq -er '.changed | tostring' "$RUNNER_TEMP/refresh.json")
           echo "$changed" > "$RUNNER_TEMP/candidate/changed"
           echo "$DEFINITION" > "$RUNNER_TEMP/candidate/definition"

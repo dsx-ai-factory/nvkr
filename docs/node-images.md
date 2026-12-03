@@ -82,7 +82,7 @@ NVKR_OS_DIR=$(mktemp -d "${TMPDIR:-/tmp}/nvkr-os.XXXXXX")
 bin/nvkr run plan \
   --definition inputs/definitions/diagnostics/os-amd64.yaml \
   --environment inputs/environments/local-linux-amd64-kvm.yaml \
-  --json > "$NVKR_OS_DIR/plan.json"
+  --format json > "$NVKR_OS_DIR/plan.json"
 bin/nvkr run graph --plan "$NVKR_OS_DIR/plan.json" \
   --view producers --format mermaid > "$NVKR_OS_DIR/materials.mmd"
 bin/nvkr run local \

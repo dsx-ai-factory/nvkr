@@ -340,7 +340,7 @@ owns its execution and authority boundary.
 _Avoid_: Component producer, qualified verifier, conformance receipt
 
 **Validation profile**:
-The legacy `validate --config` diagnostic configuration selecting a product publication and named check instances with
+The legacy `validate --validation-config` diagnostic configuration selecting a product publication and named check instances with
 separate suite/harness protocols and configuration. Tools are independently selected exact members
 of authenticated catalog-produced executable outputs. Its source and tools policy paths reference the existing
 qualification-policy format for artifact authentication; the profile does not replace those policies.
