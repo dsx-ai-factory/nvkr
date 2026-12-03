@@ -31,6 +31,7 @@ Recorded declarations only; no producer selection or upstream pin-set verificati
 | <code>"local-path-provisioner"</code> | <code>"local-path-provisioner-chart"</code> | <code>"source"</code> |
 | <code>"local-path-provisioner"</code> | <code>"local-path-provisioner-image"</code> | <code>"acquisition"</code> |
 | <code>"management-clusters"</code> | <code>"management-aicr"</code> | <code>"acquisition"</code> |
+| <code>"management-clusters"</code> | <code>"management-aicr-runtime"</code> | <code>"source"</code> |
 | <code>"nico"</code> | <code>"nico-chart"</code> | <code>"source"</code> |
 | <code>"nico"</code> | <code>"nico-core-image"</code> | <code>"source"</code> |
 | <code>"nico"</code> | <code>"nico-flow-chart"</code> | <code>"source"</code> |
