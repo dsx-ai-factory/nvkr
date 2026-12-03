@@ -99,8 +99,14 @@ func TestArtifactPinPlatformCompatibility(t *testing.T) {
 
 func TestQualificationPresentationBeforeWorkAndPreservesStatus(t *testing.T) {
 	for _, name := range []string{"check-artifacts", "qualify", "qualify-local", "validate"} {
-		for _, mode := range []string{"plain", "tui", "auto", "invalid", "success-tui", "success-auto"} {
+		for _, mode := range []string{"plain", "tui", "auto", "ci-auto", "invalid", "success-tui", "success-auto"} {
 			t.Run(name+"/"+mode, func(t *testing.T) {
+				t.Setenv("CI", "")
+				ci := mode == "ci-auto"
+				if ci {
+					t.Setenv("CI", "true")
+					mode = "auto"
+				}
 				calls, shown := 0, 0
 				success := strings.HasPrefix(mode, "success-")
 				mode = strings.TrimPrefix(mode, "success-")
@@ -181,7 +187,7 @@ func TestQualificationPresentationBeforeWorkAndPreservesStatus(t *testing.T) {
 						assertLifecycleCommandCode(t, err, e.CodeUnavailable)
 					}
 					expectedShown := 0
-					if mode != "plain" {
+					if mode != "plain" && !ci {
 						expectedShown = 1
 					}
 					if calls != 1 || shown != expectedShown {
