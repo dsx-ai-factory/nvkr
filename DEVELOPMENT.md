@@ -38,8 +38,9 @@ make check
 ```
 
 `make ci-check` runs every merge-gate check that can run locally: the code gate plus the build, actionlint,
-notices drift, workflow drift and Fern docs checks. Workflow drift re-reads the pinned NVKE source, so it needs
-network access to the public NVKE repository; the docs check needs Node and the Fern CLI. CodeQL runs only on
+notices drift, workflow drift, Fern docs and throwaway-S3 boot publication checks. Workflow drift re-reads the
+pinned NVKE source, so it needs network access to the public NVKE repository; the docs check needs Node and the
+Fern CLI; `make test-boot-s3` needs Docker, `openssl`, `curl` and a Docker Hub image pull. CodeQL runs only on
 GitHub.
 
 `make zizmor-report` runs optional report-only workflow security diagnostics, separate from

@@ -146,7 +146,7 @@ func TestNativeAMD64AcquisitionsKeepReleaseAndPlatform(t *testing.T) {
 		})
 	}
 	legacy, current := cat.Components["native-capi-exec-init-image"], cat.Components["native-capi-exec-init-image-main"]
-	if legacy.Prebuilt.ImageParentDigest != "sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a" || current.Prebuilt.ImageParentDigest != "sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a" {
+	if legacy.Prebuilt.ImageParentDigest != "sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a" || current.Prebuilt.ImageParentDigest != "sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf" {
 		t.Fatal("reviewed CAPI init parents changed")
 	}
 }

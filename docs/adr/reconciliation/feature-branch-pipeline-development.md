@@ -31,8 +31,11 @@ Release producers keep NVKE's unmodified netplan files. The ARM64 and hosted AMD
 the fetch prerequisites. Hosted nightly producer
 [Run 41383109720](https://github.com/dsx-ai-factory/nvkr/actions/runs/41383109720) used the same source-owned
 fetch on a GitHub-hosted ARM64 runner. That Run is not evidence for the tagged release producers. The tagged
-CAPI exec-auth init image now selects NVKE's `alpine:3.24.3` parent, and the nightly's separate current-main
-overlay is retired. NKTP selects OpenTelemetry kube-stack chart 0.25.1 and its operator, target-allocator,
+CAPI exec-auth init image now selects NVKE's `alpine:3.24.3` parent. NVKE main has since moved to
+`alpine:3.24.4`, so the nightly's exact-main preparation selects the separately reviewed
+`native-capi-exec-init-image-main` acquisition at that parent. Fork nightly
+[Run 46540600454](https://github.com/njhensley/nvkr/actions/runs/46540600454) (attempt 3) passed native site
+artifact preparation and the site CAPI phase with it, then failed at NVKE deployment; the nightly is not green. NKTP selects OpenTelemetry kube-stack chart 0.25.1 and its operator, target-allocator,
 LGTM and cleanup-kubectl image updates. The two independent nightly
 test-harness selections retain `b4f90e2c4fc4ed3d07efc18a22066a7e0b9b99c8` because the
 release omits their reviewed candidate entrypoint; they are not product-build pins.
