@@ -30,7 +30,7 @@ func TestOSWorkflowNVKESourceHandoffPreservesBothPins(t *testing.T) {
 		}
 	}
 	jobs := osValidationWorkflow(t)
-	var fetch, pack string
+	var fetch, pack, unpack string
 	for _, step := range jobs["fetch-nvke-source"].Steps {
 		switch step.Name {
 		case "Check out exact pinned NVKE source":
@@ -39,7 +39,12 @@ func TestOSWorkflowNVKESourceHandoffPreservesBothPins(t *testing.T) {
 			pack = step.Run
 		}
 	}
-	if fetch == "" || pack == "" {
+	for _, step := range jobs["validate-full"].Steps {
+		if step.Name == "Authenticate and unpack pinned NVKE source" {
+			unpack = step.Run
+		}
+	}
+	if fetch == "" || pack == "" || unpack == "" {
 		t.Fatal("missing source handoff steps")
 	}
 	seed := t.TempDir()
@@ -93,14 +98,38 @@ func TestOSWorkflowNVKESourceHandoffPreservesBothPins(t *testing.T) {
 			if err != nil {
 				t.Fatalf("two-commit handoff: %v: %s", err, output)
 			}
-			if _, err := os.Stat(filepath.Join(root, ".handoff/nvke-source.tar")); err != nil {
+			archive, err := os.ReadFile(filepath.Join(root, ".handoff/nvke-source.tar"))
+			if err != nil {
 				t.Fatal(err)
+			}
+			outputs, err := os.ReadFile(filepath.Join(root, "output"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			digest, ok := strings.CutPrefix(strings.TrimSpace(string(outputs)), "archive_digest=")
+			if !ok || len(digest) != 64 {
+				t.Fatal("source package omitted its archive digest")
+			}
+			// Transfer only the archive and its declared digest to a clean receiver.
+			receiver := t.TempDir()
+			if err := os.Mkdir(filepath.Join(receiver, ".trusted-transfer"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(receiver, ".trusted-transfer/nvke-source.tar"), archive, 0600); err != nil {
+				t.Fatal(err)
+			}
+			cmd = exec.CommandContext(t.Context(), "bash", "-ec", unpack)
+			cmd.Dir = receiver
+			cmd.Env = append(os.Environ(), "NVKE_COMMIT="+pins[1]["commit"], "NVKE_TREE="+pins[1]["treeHash"],
+				"NVKE_SOURCES="+string(raw), "SOURCE_ARCHIVE_DIGEST="+digest)
+			if output, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("two-commit unpack: %v: %s", err, output)
 			}
 			for _, pin := range pins {
 				consumer := t.TempDir()
 				for _, args := range [][]string{
 					{"init"},
-					{"-c", "protocol.file.allow=always", "fetch", "--depth=1", "file://" + filepath.Join(root, ".handoff/nvke"), pin["commit"]},
+					{"-c", "protocol.file.allow=always", "fetch", "--depth=1", "file://" + filepath.Join(receiver, ".trusted/nvke"), pin["commit"]},
 					{"rev-parse", "FETCH_HEAD^{tree}"},
 				} {
 					cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", consumer}, args...)...)
@@ -147,6 +176,12 @@ func TestOSWorkflowNVKESourceHandoffRejectsInvalidLists(t *testing.T) {
 				{"empty array", "[]"},
 				{"empty input", ""},
 				{"failed iteration", "null"},
+				{"object instead of array", `{ "commit": "` + strings.Repeat("a", 40) + `", "treeHash": "` + strings.Repeat("b", 40) + `" }`},
+				{"missing fields", `[{}]`},
+				{"non-string commit", `[{"commit":1,"treeHash":"` + strings.Repeat("b", 40) + `"}]`},
+				{"commit trailing newline", `[{"commit":"` + strings.Repeat("a", 40) + `\n","treeHash":"` + strings.Repeat("b", 40) + `"}]`},
+				{"tree trailing newline", `[{"commit":"` + strings.Repeat("a", 40) + `","treeHash":"` + strings.Repeat("b", 40) + `\n"}]`},
+				{"valid then malformed row", `[{"commit":"` + strings.Repeat("a", 40) + `","treeHash":"` + strings.Repeat("b", 40) + `"},{"commit":"invalid","treeHash":null}]`},
 			} {
 				t.Run(row.name, func(t *testing.T) {
 					root := t.TempDir()

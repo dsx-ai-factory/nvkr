@@ -77,7 +77,8 @@ Definitions select the matching native producer, preserving the package → imag
 inputs → disk edges and Release membership. The package adapter supplies
 `IMDS_AGENT_FILE`, `IMDS_AGENT_SHA256` (bare hex) and `IMDS_AGENT_ARCH` at build
 time, reuses the vendor cache offline, and requests Debian revision 5. Before emitting
-the package tar, it requires a regular executable with mode 0755 and verifies its
+the package tar, it checks the Debian Package, Architecture and Version fields,
+requires a regular executable with mode 0755 and verifies its
 bytes against the runtime-authenticated material. No OCI SPIRE image or server plugin is added.
 
 The SPIRE package and shared OS sources are pinned to the merged
@@ -93,13 +94,14 @@ generated Plans and contract tests still do not establish real package execution
 The shared OS vendor recipe and Ubuntu 24 agent override retain checksum-pinned
 Go 1.27.4 for this source, including offline agent compilation; the maintained
 Packer image pins remain unchanged. Compiler acquisition tests cover both execution
-architectures, corrupt archives and unsupported architecture refusal.
+architectures, exact architecture-specific checksum records, corrupt archives and
+unsupported architecture refusal.
 
 `TestNVKEIMDSDiskClosure` covers the eight maintained disk selections, complete
 material edges and missing/wrong-platform refusal. `TestNVKEIMDSPackageAdapter`
 executes the catalog shell against controlled package fixtures for input/digest
-forwarding, bundle/package handoff, and omitted/substituted/non-executable member
-and symlink-input rejection. `TestWLIIMDSGoEnvironment` checks that vendor and build
+forwarding, bundle/package handoff, incorrect control fields, omitted/substituted/non-executable
+members, and missing/symlink-input rejection before hashing. `TestWLIIMDSGoEnvironment` checks that vendor and build
 probes use the explicit recipe environment despite incompatible caller settings.
 `TestNVKEIMDSNamedOutputEvidence` checks the complete disk membership before filtering and
 binds each disk's IMDS producer SBOM to its exact observed subject, WLI source and
