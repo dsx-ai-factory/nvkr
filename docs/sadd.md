@@ -922,6 +922,14 @@ disabled. Acquisition fetches pinned upstream bytes and makes no upstream build 
 its evidence is `none` unless an upstream evidence reference is declared. Wrapped execution records an external
 build's declared network and privilege (ADR-10).
 
+A consumer can select a source-built internal OCI toolchain instead of a registry image.
+Its Build identity binds the runtime producer's Build Digest and native platform. Local
+execution and generic GitHub generation retain the original runtime receipt through
+all consumers in one process; recorded image IDs cannot restore it. Pinned-tool
+consumers still acquire their executable separately and run offline without credentials.
+The [ADR-33 ledger](adr/reconciliation/adr-33.md) distinguishes local ARM64 evidence
+from unexercised hosted and AMD64 runtime execution.
+
 A direct-Packer VM producer may explicitly request `buildNetwork: default`; the exact Environment must separately
 authorize producer-declared build networking. The permission applies to the full Packer build container and its
 QEMU guest, not only to guest NAT. The runtime default bridge also exposes its host gateway and other containers

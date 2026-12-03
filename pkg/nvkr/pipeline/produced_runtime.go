@@ -206,9 +206,10 @@ func (produced *ProducedRuntime) prepare(ctx context.Context, runtimeBinary, bui
 		return nil, err
 	}
 	prepared, err := PrepareContainerImage(ctx, opts.Runtime, s.config, s.platform, ImagePreparedOnly)
-	// Classic Docker indexes loaded images by config digest; containerd-backed
-	// Docker indexes them by manifest digest. Both identities come exclusively
-	// from the held, authenticated archive. An observed mismatch never retries.
+	// Accept config- or manifest-addressed imports only when the daemon supports
+	// this OCI archive. Both identities come from the held, authenticated archive.
+	// An observed mismatch never retries. This does not imply classic-store import
+	// support; the external Run evidence covers the containerd image store.
 	if errors.Is(err, errPreparedImageUnavailable) {
 		prepared, err = PrepareContainerImage(ctx, opts.Runtime, s.manifest, s.platform, ImagePreparedOnly)
 	}

@@ -82,7 +82,9 @@ or workflow consumes a plan.
 
 [ADR-33](../0033-management-cluster-bundle-inputs.md) records the accepted management-bundle design.
 Authored files, directory staging and inventory-consuming builds for this route remain unimplemented.
-In-Run toolchain binding and receipt enforcement are implemented and contract-tested; execution acceptance
+In-Run toolchain binding and receipt enforcement are implemented. Compilation, receipt revocation,
+recorded-result binding and credential refusals have contract tests; factory completed-evidence
+revalidation has local Run evidence but no dedicated substitution test. Execution acceptance
 is recorded in [ADR-33](adr-33.md). Existing inventory and pinned-tool evidence does not cover the extension.
 
 ## Ledger files

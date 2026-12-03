@@ -150,7 +150,8 @@ Its inventory binds the publication namespace; image references name one index c
 architectures. The toolchain is built inside the Run, and AICR executes offline without credentials.
 The Run's registry reader and publication writer are separate from downstream install credentials. Values
 may name Secrets but never contain their values. Chart archive verification and installation are downstream.
-This extension is not implemented; seed PostgreSQL awaits NVKE input.
+The Run-built runtime route is implemented, with local ARM64 execution evidence;
+the complete management-bundle extension remains unimplemented. Seed PostgreSQL awaits NVKE input.
 _Avoid_: Installation schema, vendored dependencies, cluster acceptance, seventh lifecycle object
 
 **Disk-image output**:

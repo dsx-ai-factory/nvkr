@@ -5,6 +5,7 @@ package factory
 
 import (
 	"context"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -59,6 +60,7 @@ func TestRunBuiltRuntimeCompilation(t *testing.T) {
 				t.Fatal(err)
 			}
 			plan.DefinitionPath, plan.EnvironmentPath = "examples/definition.yaml", "examples/environment.yaml"
+			testRuntimeBoundaries(t, plan)
 			if err := plan.Validate(); err != nil {
 				t.Fatal(err)
 			}
@@ -197,6 +199,8 @@ func TestRunBuiltRuntimeSourceConsumer(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			plan.DefinitionPath, plan.EnvironmentPath = "examples/definition.yaml", "examples/environment.yaml"
+			testRuntimeBoundaries(t, plan)
 			if err := admitInternalToolExecution(plan); err != nil {
 				t.Fatal(err)
 			}
@@ -213,6 +217,9 @@ func TestRunBuiltRuntimeSourceConsumer(t *testing.T) {
 				}
 			}
 			t.Run("local owner lifetime", func(t *testing.T) {
+				if runtime.GOOS != "linux" || platform != "linux/"+runtime.GOARCH {
+					t.Skip("owner execution requires the native Linux host")
+				}
 				t.Chdir(t.TempDir())
 				localEnvironment := environment.Clone()
 				localEnvironment.GitHubRunners = nil
