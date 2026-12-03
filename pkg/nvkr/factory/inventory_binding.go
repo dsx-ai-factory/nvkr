@@ -61,7 +61,7 @@ func inventoryBindings(output authored.DefinitionOutput, definition authored.Def
 			binding.Inputs = append(binding.Inputs, derivedoutput.ProducerInput{Name: key, Output: material, Kind: required.Kind, BuildDigest: required.BuildDigest})
 			formats[key] = required.Kind
 		}
-		// Integration glue for slice 620: bind captured names to resolved outputs.
+		// Check captured names against resolved outputs before admitting the graph.
 		if err := component.ValidateInventoryBindings(formats); err != nil {
 			return nil, e.Wrap(e.CodeInvalidCatalog, err, "inventory %q", name)
 		}
