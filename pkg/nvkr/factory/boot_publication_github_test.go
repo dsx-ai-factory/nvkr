@@ -62,7 +62,9 @@ func TestBootGeneratedWorkflowOrdersPhasesAndSplitsCredentials(t *testing.T) {
 	role, reader := "${{ vars['S3_ROLE'] }}", "${{ secrets.BOOT_READER }}"
 	for id, job := range document.Jobs {
 		phase := id == prepare || id == final
-		if (job.Env["NVKR_S3_ROLE_ARN"] == role) != phase || (job.Env[BootReaderTokenEnv] == reader) != phase {
+		gotRole, hasRole := job.Env["NVKR_S3_ROLE_ARN"]
+		gotReader, hasReader := job.Env[BootReaderTokenEnv]
+		if phase && (gotRole != role || gotReader != reader) || !phase && (hasRole || hasReader) {
 			t.Fatalf("job %s has the wrong S3 writer or serving reader scope", id)
 		}
 		if phase && (job.Permissions["id-token"] != "write" || job.Permissions["packages"] == "write" || job.Environment != githubReleaseEnvironment) {
@@ -77,6 +79,37 @@ func TestBootGeneratedWorkflowOrdersPhasesAndSplitsCredentials(t *testing.T) {
 	finalizer := document.Jobs["nvkr-lifecycle-run"]
 	if !slices.Contains(finalizer.Needs, prepare) || !slices.Contains(finalizer.Needs, final) || finalizer.Env["NVKR_S3_ROLE_ARN"] != "" || finalizer.Permissions["id-token"] != "" {
 		t.Fatal("finalizer does not observe every phase job or holds S3 writer access")
+	}
+}
+
+// TestBootGeneratedReaderBindingRefusesSubstitution mutates only the phase
+// job's reader binding; bundle admission must refuse it as the reader check.
+func TestBootGeneratedReaderBindingRefusesSubstitution(t *testing.T) {
+	plan := bearerBootPlan(t)
+	bundle, err := RenderGitHub(t.Context(), plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound := "      " + BootReaderTokenEnv + ": " + yamlSingle("${{ secrets.BOOT_READER }}") + "\n"
+	workflow := string(bundle.Files[bundle.WorkflowPath])
+	if strings.Count(workflow, bound) != 2 {
+		t.Fatalf("expected one reader binding per phase job:\n%s", workflow)
+	}
+	for _, tc := range []struct{ name, replacement string }{
+		{name: "missing"},
+		{name: "substituted", replacement: "      " + BootReaderTokenEnv + ": " + yamlSingle("${{ secrets.OTHER_READER }}") + "\n"},
+		{name: "plain value", replacement: "      " + BootReaderTokenEnv + ": synthetic-reader-token\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mutated := mutateGitHubBundleFile(t, bundle, bundle.WorkflowPath, func(raw []byte) []byte {
+				return []byte(strings.Replace(string(raw), bound, tc.replacement, 1))
+			})
+			err := ValidateGitHubBundle(t.Context(), plan, mutated)
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if !strings.Contains(err.Error(), "serving reader") {
+				t.Fatalf("refusal is not the reader binding check: %v", err)
+			}
+		})
 	}
 }
 
@@ -280,20 +313,22 @@ func TestHostedBootInventoriesRequireExactPinnedLocators(t *testing.T) {
 	_, artifacts := planIndex(plan)
 	root := plan.Targets["release"].Ref + "@sha256:" + strings.Repeat("b", 64)
 	sum := strings.Repeat("c", 64)
-	valid := delivery.StoredObject{Object: delivery.Object{Key: "boot-publications/" + strings.Repeat("b", 64) + "/" + sum + ".json",
-		SHA256: "sha256:" + sum, MediaType: "application/json", Size: 512}, VersionID: "v1"}
+	valid := BootInventoryLocator{Destination: "boot", Key: "boot-publications/" + strings.Repeat("b", 64) + "/" + sum + ".json",
+		SHA256: "sha256:" + sum, MediaType: "application/json", Size: 512, VersionID: "v1"}
 	for _, tc := range []struct {
 		name string
-		edit func(*delivery.StoredObject)
+		edit func(*BootInventoryLocator)
 		omit bool
 		code e.Code
 	}{
 		{name: "pinned"},
 		{name: "missing record", omit: true, code: e.CodeProvenanceMissing},
-		{name: "foreign root", edit: func(o *delivery.StoredObject) {
+		{name: "foreign root", edit: func(o *BootInventoryLocator) {
 			o.Key = strings.Replace(o.Key, strings.Repeat("b", 64), strings.Repeat("d", 64), 1)
 		}, code: e.CodeVerifyFailed},
-		{name: "unpinned", edit: func(o *delivery.StoredObject) { o.VersionID = "" }, code: e.CodeVerifyFailed},
+		{name: "unpinned", edit: func(o *BootInventoryLocator) { o.VersionID = "" }, code: e.CodeVerifyFailed},
+		{name: "relabeled destination", edit: func(o *BootInventoryLocator) { o.Destination = "mirror" }, code: e.CodeVerifyFailed},
+		{name: "oversized", edit: func(o *BootInventoryLocator) { o.Size = delivery.MaxBootInventoryBytes + 1 }, code: e.CodeVerifyFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
@@ -323,6 +358,51 @@ func TestHostedBootInventoriesRequireExactPinnedLocators(t *testing.T) {
 	_, plain := bootPlanFixture(t)
 	if got, err := HostedBootInventories(t.Context(), ".nvkr/factory", plain); err != nil || got != nil {
 		t.Fatal("non-selective Plan gained boot inventories", err)
+	}
+}
+
+func TestHostedBootInventoriesBindEachDestination(t *testing.T) {
+	plan, _ := bootPlanFixtureWith(t, func(environment *definition.Environment) {
+		mirror := environment.Publication.ObjectStores[0]
+		s3 := *mirror.S3
+		s3.Bucket = "synthetic-mirror"
+		mirror.Name, mirror.S3 = "mirror", &s3
+		environment.Publication.ObjectStores = append(environment.Publication.ObjectStores, mirror)
+	})
+	_, artifacts := planIndex(plan)
+	root := plan.Targets["release"].Ref + "@sha256:" + strings.Repeat("b", 64)
+	locator := func(destination, sum string) BootInventoryLocator {
+		return BootInventoryLocator{Destination: destination, Key: "boot-publications/" + strings.Repeat("b", 64) + "/" + sum + ".json",
+			SHA256: "sha256:" + sum, MediaType: "application/json", Size: 512, VersionID: "v-" + destination}
+	}
+	boot, mirror := locator("boot", strings.Repeat("c", 64)), locator("mirror", strings.Repeat("d", 64))
+	for _, tc := range []struct {
+		name             string
+		atBoot, atMirror BootInventoryLocator
+		ok               bool
+	}{
+		{name: "own records", atBoot: boot, atMirror: mirror, ok: true},
+		{name: "swapped records", atBoot: mirror, atMirror: boot},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			writeBootCarrier(t, artifacts["publication/release"].Path, []byte(root+"\n"))
+			for path, record := range map[string]BootInventoryLocator{"object-publication/boot": tc.atBoot, "object-publication/mirror": tc.atMirror} {
+				raw, err := canonical.Marshal(record)
+				if err != nil {
+					t.Fatal(err)
+				}
+				writeBootCarrier(t, artifacts[path].Path, raw)
+			}
+			got, err := HostedBootInventories(t.Context(), filepath.Join(".nvkr", "factory"), plan)
+			if !tc.ok {
+				assertFactoryErrorCode(t, err, e.CodeVerifyFailed)
+				return
+			}
+			if err != nil || !slices.Equal(got, []BootInventoryLocator{boot, mirror}) {
+				t.Fatalf("locators = %+v, %v; want each destination's own record in Plan order", got, err)
+			}
+		})
 	}
 }
 

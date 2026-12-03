@@ -36,8 +36,8 @@ type mergeGateJob struct {
 	Outputs        map[string]string `json:"outputs"`
 	Steps          []mergeGateStep   `json:"steps"`
 	Strategy       struct {
-		FailFast *bool  `json:"fail-fast"`
-		Matrix   string `json:"matrix"`
+		FailFast *bool `json:"fail-fast"`
+		Matrix   any   `json:"matrix"` // an expression string, or an inline matrix
 	} `json:"strategy"`
 }
 
@@ -94,7 +94,7 @@ var mergeGatePairs = []struct {
 	forkExempt      bool
 	pullRequestOnly bool
 }{
-	{"check-skip", "code", []string{"check", "lint", "vulnerabilities", "tests", "hello"}, false, false},
+	{"check-skip", "code", []string{"check", "lint", "vulnerabilities", "tests", "hello", "boot-s3"}, false, false},
 	{"demo-skip", "demo", []string{"demo"}, false, false},
 	{"actionlint-skip", "actions", []string{"actionlint"}, false, false},
 	{"workflows-regen-skip", "pipeline", []string{"workflows-regen"}, true, false},
