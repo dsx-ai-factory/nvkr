@@ -103,8 +103,9 @@ The shared OS catalog pins its base OS and SPIRE sources to
 the release baseline described above. The SPIRE adapter requests Debian revision `5`
 with the source-built WLI v1.15.0 IMDS agent and checks package control fields and
 the packaged executable's bytes. The selected SPIRE pin contains the optional-input
-implementation. TPM remains the default attestor; package, guest and attestation
-acceptance for this mixed-source selection remain unrecorded.
+implementation. TPM remains the default attestor. The
+[demo reconciliation entry](../../../docs/adr/reconciliation/local-arm64-demo-presentation.md)
+owns package, guest and attestation acceptance status for this mixed-source selection.
 
 The combined selection also produces standalone OVN OCI image and image-bound
 Helm OCI outputs. They have their own build identities; do not assume their bytes
