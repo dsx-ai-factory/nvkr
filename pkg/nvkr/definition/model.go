@@ -115,6 +115,9 @@ type Environment struct {
 	// GitLab explicitly selects native runner routes for the GitLab adapter.
 	// Runner selectors and bootstrap pins are configuration, not runtime proof.
 	GitLab *GitLab `json:"gitlab,omitempty"`
+	// LocalPublication admits loopback publication and a fixed local signer for
+	// local execution only (ADR-18 §8). No generated engine accepts it.
+	LocalPublication *LocalPublication `json:"localPublication,omitempty"`
 	// GitHubBundle selects an independent generated workflow namespace; empty
 	// preserves the original generated Run paths. Paths are never authored.
 	GitHubBundle string `json:"githubBundle,omitempty"`
@@ -340,6 +343,9 @@ func (environment Environment) Validate() error {
 		return e.New(e.CodeInvalidCatalog, "environment has unsupported apiVersion/kind or invalid name")
 	}
 	if err := environment.validateObjectStores(); err != nil {
+		return err
+	}
+	if err := environment.validateLocalPublication(); err != nil {
 		return err
 	}
 	if err := environment.validateTekton(); err != nil {
