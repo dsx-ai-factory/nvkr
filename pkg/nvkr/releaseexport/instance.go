@@ -51,10 +51,17 @@ func project(node *yaml.Node) (any, error) {
 
 func projectScalar(node *yaml.Node) (any, error) {
 	switch node.Tag {
-	case "!!str", "!!timestamp":
+	case "!!str":
 		return node.Value, nil
-	case "!!null":
-		return nil, nil
+	case "!!null", "!!timestamp":
+		var value any
+		if err := node.Decode(&value); err != nil {
+			return nil, e.Wrap(e.CodeInvalidCatalog, err, "release export file has an unreadable %s %q", node.Tag, node.Value)
+		}
+		if node.Tag == "!!null" {
+			return nil, nil
+		}
+		return node.Value, nil
 	case "!!bool":
 		var value bool
 		if err := node.Decode(&value); err != nil {

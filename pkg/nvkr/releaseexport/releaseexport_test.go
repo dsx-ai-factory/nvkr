@@ -257,6 +257,29 @@ func TestRenderScalarFidelity(t *testing.T) {
 	}
 }
 
+func TestDirectiveComments(t *testing.T) {
+	template := "  from:\n    $from: # key comment\n      /outputs/nvke-seed-bundle/digest\n" +
+		"  literal:\n    $literal: # literal key comment\n      value # child comment\n"
+	spec, err := DecodeSpec(specWith(template))
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec.template.Content[3].LineComment = "# wrapper comment"
+	got, err := Fill(spec, mustFacts(t, description()), compile(t, `{"$schema":"`+testDialect+`"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(got)
+	for _, comment := range []string{"# key comment", "# wrapper comment", "# literal key comment", "# child comment"} {
+		if !strings.Contains(text, comment) {
+			t.Fatalf("missing %q in:\n%s", comment, text)
+		}
+	}
+	if !(strings.Index(text, "# wrapper comment") < strings.Index(text, "# literal key comment") && strings.Index(text, "# literal key comment") < strings.Index(text, "# child comment")) {
+		t.Fatalf("comments out of order:\n%s", text)
+	}
+}
+
 func TestRenderLocationCheck(t *testing.T) {
 	facts := mustFacts(t, description())
 	realLocation := "oci://registry.example.com:5000/nvke/seed-bundle"
@@ -499,6 +522,10 @@ func TestCompileSchema(t *testing.T) {
 		{"valid", head + `"type":"object"}`, "", ""},
 		{"internal ref", head + `"$defs":{"d":{"type":"string"}},"properties":{"a":{"$ref":"#/$defs/d"}}}`, "", ""},
 		{"property named ref", head + `"properties":{"$ref":{"type":"string"}}}`, "", ""},
+		{"const instance ref", head + `"const":{"$ref":"release"}}`, "", ""},
+		{"examples instance ref", head + `"examples":[{"$ref":"https://example.com/x.json"}]}`, "", ""},
+		{"instance keywords", head + `"enum":[{"$schema":"other"}],"default":{"$dynamicRef":"remote"}}`, "", ""},
+		{"property named const with ref", head + `"properties":{"const":{"$ref":"https://example.com/s.json"}}}`, "", e.CodeInvalidCatalog},
 		{"hash mismatch", head + `"type":"object"}`, digestOf("0"), e.CodeFetchFailed},
 		{"malformed pin digest", head + `"type":"object"}`, "sha256:abc", e.CodeInvalidCatalog},
 		{"missing dialect", `{"type":"object"}`, "", e.CodeInvalidCatalog},
@@ -623,7 +650,7 @@ func TestFillSchemaFailures(t *testing.T) {
 		{"wrong type for seed.digest", "  apiVersion: nvke.nvidia.com/v1alpha1\n  kind: NVKEInstallManifest\n  metadata: {name: nvke}\n  siteNodeProvider: provisioned\n  seed: {deploymentTool: helmfile, location: {$from: /outputs/nvke-seed-bundle/ociURL}, digest: 5}\n", nil, e.CodeInvalidCatalog},
 		{"missing required field", "  apiVersion: nvke.nvidia.com/v1alpha1\n  kind: NVKEInstallManifest\n  metadata: {name: nvke}\n  siteNodeProvider: provisioned\n", nil, e.CodeInvalidCatalog},
 		{"extra field", "  apiVersion: nvke.nvidia.com/v1alpha1\n  kind: NVKEInstallManifest\n  metadata: {name: nvke}\n  siteNodeProvider: provisioned\n  other: 1\n  seed: {deploymentTool: helmfile, location: {$from: /outputs/nvke-seed-bundle/ociURL}, digest: {$from: /outputs/nvke-seed-bundle/digest}}\n", nil, e.CodeInvalidCatalog},
-		{"stray location refused before schema", "  seed: {location: oci://registry.example.com/other}\n", nil, e.CodeInvalidCatalog},
+		{"stray location refused before schema", "  apiVersion: nvke.nvidia.com/v1alpha1\n  kind: NVKEInstallManifest\n  metadata: {name: nvke}\n  siteNodeProvider: provisioned\n  seed: {deploymentTool: helmfile, location: oci://registry.example.com/other, digest: {$from: /outputs/nvke-seed-bundle/digest}}\n", nil, e.CodeInvalidCatalog},
 		{"missing output", "  apiVersion: nvke.nvidia.com/v1alpha1\n  kind: NVKEInstallManifest\n  metadata: {name: nvke}\n  siteNodeProvider: provisioned\n  seed: {deploymentTool: helmfile, location: {$from: /outputs/nvke-seed-bundle/ociURL}, digest: {$from: /outputs/nvke-seed-bundle/digest}}\n",
 			func(d *releaseview.Description) { d.Outputs = d.Outputs[1:] }, e.CodeReleaseIncomplete},
 	}
@@ -639,6 +666,19 @@ func TestFillSchemaFailures(t *testing.T) {
 			}
 			got, err := Fill(spec, mustFacts(t, desc), schema)
 			requireCode(t, err, test.code)
+			if test.name == "stray location refused before schema" && !strings.Contains(err.Error(), "is a location or digest that is not an output of the Release") {
+				t.Fatalf("expected location error, got %v", err)
+			}
+			if test.name == "stray location refused before schema" {
+				control := strings.Replace(test.template, "location: oci://registry.example.com/other", "location: {$literal: oci://registry.example.com/other}", 1)
+				validSpec, decodeErr := DecodeSpec(specWith(control))
+				if decodeErr != nil {
+					t.Fatal(decodeErr)
+				}
+				if _, fillErr := Fill(validSpec, mustFacts(t, desc), schema); fillErr != nil {
+					t.Fatalf("literal location control failed schema validation: %v", fillErr)
+				}
+			}
 			if got != nil {
 				t.Fatal("a failed Fill must return no bytes")
 			}
@@ -665,6 +705,10 @@ func TestFillInstanceProjection(t *testing.T) {
 		{"on is a string", "on", `{"type":"string","const":"on"}`, ""},
 		{"true is a boolean", "true", `{"type":"boolean"}`, ""},
 		{"null", "null", `{"type":"null"}`, ""},
+		{"explicit null", "!!null ~", `{"type":"null"}`, ""},
+		{"invalid explicit null", "!!null bogus", `{}`, e.CodeInvalidCatalog},
+		{"explicit timestamp", "!!timestamp 2001-12-14", `{"type":"string","const":"2001-12-14"}`, ""},
+		{"invalid explicit timestamp", "!!timestamp bogus", `{}`, e.CodeInvalidCatalog},
 		{"timestamp is a string", "2001-12-14", `{"type":"string","const":"2001-12-14"}`, ""},
 		{"large uint64 is exact", "18446744073709551615", `{"type":"integer","const":18446744073709551615}`, ""},
 		{"infinity refused", ".inf", `{}`, e.CodeInvalidCatalog},

@@ -10,11 +10,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 
+	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -61,6 +60,8 @@ func (schema *Schema) SHA256() string { return schema.sha256 }
 // schema must declare in $schema. Remote and external references, and every
 // external or metaschema load, are refused. source names where the bytes came
 // from: exactly one of Pin or File, which Fill later compares to the spec.
+// For a pin, the caller must resolve its SHA-256 from a trusted lock entry;
+// this package only checks the supplied bytes against the supplied digest.
 func CompileSchema(raw []byte, source SchemaRef) (*Schema, error) {
 	if (source.Pin == "") == (source.File == "") {
 		return nil, e.New(e.CodeInvalidCatalog, "release export schema source must name exactly one of a pin or a file")
@@ -112,22 +113,37 @@ func CompileSchema(raw []byte, source SchemaRef) (*Schema, error) {
 
 // refuseExternalRefs checks dialect declarations and references in every branch.
 func refuseExternalRefs(value any) error {
+	return walkSchema(value, false)
+}
+
+func walkSchema(value any, schemaMap bool) error {
 	switch node := value.(type) {
 	case map[string]any:
 		for key, child := range node {
+			if schemaMap {
+				if err := walkSchema(child, false); err != nil {
+					return err
+				}
+				continue
+			}
+			switch key {
+			case "const", "enum", "default", "examples":
+				continue
+			}
 			if text, ok := child.(string); ok && key == "$schema" && text != SchemaDialect {
 				return e.New(e.CodeInvalidCatalog, "release export schema declares unsupported dialect %q", text)
 			}
 			if text, ok := child.(string); ok && (key == "$ref" || key == "$dynamicRef" || key == "$recursiveRef") && !strings.HasPrefix(text, "#") {
 				return e.New(e.CodeInvalidCatalog, "release export schema %s %q is not a same-document reference; remote and external references are refused", key, text)
 			}
-			if err := refuseExternalRefs(child); err != nil {
+			isSchemaMap := key == "$defs" || key == "definitions" || key == "properties" || key == "patternProperties" || key == "dependentSchemas"
+			if err := walkSchema(child, isSchemaMap); err != nil {
 				return err
 			}
 		}
 	case []any:
 		for _, child := range node {
-			if err := refuseExternalRefs(child); err != nil {
+			if err := walkSchema(child, false); err != nil {
 				return err
 			}
 		}
@@ -146,6 +162,8 @@ func (schema *Schema) validate(instance any) error {
 // schema and returns the file bytes. It is the only function that returns file
 // bytes, and it returns none when any check fails. For a spec that names its
 // schema as a file, the schema must be that file.
+// For a pin, the caller must resolve its SHA-256 from a trusted lock entry;
+// this package only checks the supplied bytes against the supplied digest.
 func Fill(spec *Spec, facts Facts, schema *Schema) ([]byte, error) {
 	if spec == nil || schema == nil || schema.compiled == nil {
 		return nil, e.New(e.CodeInternal, "release export fill requires a decoded spec and a compiled schema")
@@ -193,22 +211,11 @@ func LocalSchema(ctx context.Context, specPath string, spec *Spec) (*Schema, err
 		return nil, e.Wrap(e.CodeTimeout, err, "reading release export schema")
 	}
 	path := filepath.Join(filepath.Dir(specPath), spec.schema.File)
-	info, err := os.Lstat(path)
-	if err != nil {
-		return nil, e.Wrap(e.CodeInvalidCatalog, err, "reading release export schema")
-	}
-	if !info.Mode().IsRegular() {
-		return nil, e.New(e.CodeInvalidCatalog, "release export schema %q must be a regular file, not a symlink", spec.schema.File)
-	}
-	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	file, _, err := securepath.OpenRegular(path)
 	if err != nil {
 		return nil, e.Wrap(e.CodeInvalidCatalog, err, "reading release export schema")
 	}
 	defer file.Close()
-	opened, err := file.Stat()
-	if err != nil || !os.SameFile(info, opened) {
-		return nil, e.New(e.CodeInvalidCatalog, "release export schema %q changed while opening", spec.schema.File)
-	}
 	raw, err := io.ReadAll(io.LimitReader(file, MaxSchemaBytes+1))
 	if err != nil {
 		return nil, e.Wrap(e.CodeInvalidCatalog, err, "reading release export schema")

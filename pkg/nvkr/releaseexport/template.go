@@ -148,15 +148,14 @@ func build(node *yaml.Node, facts Facts, literal bool) (*yaml.Node, error) {
 				if err != nil {
 					return nil, err
 				}
-				keepComments(result, value)
-				mergeComments(result, node)
+				mergeDirectiveComments(result, node, value)
 				return result, nil
 			case directiveLiteral:
 				result, err := build(value, facts, true)
 				if err != nil {
 					return nil, err
 				}
-				keepComments(result, node)
+				mergeDirectiveComments(result, node, value)
 				return result, nil
 			}
 		}
@@ -209,16 +208,11 @@ func mergeComments(result, node *yaml.Node) {
 	}
 }
 
-func keepComments(result, directive *yaml.Node) {
-	if result.HeadComment == "" {
-		result.HeadComment = directive.HeadComment
-	}
-	if result.LineComment == "" {
-		result.LineComment = directive.LineComment
-	}
-	if result.FootComment == "" {
-		result.FootComment = directive.FootComment
-	}
+func mergeDirectiveComments(result, wrapper, value *yaml.Node) {
+	result.HeadComment, result.LineComment, result.FootComment = "", "", ""
+	mergeComments(result, wrapper)
+	mergeComments(result, wrapper.Content[0])
+	mergeComments(result, value)
 }
 
 func resolveFrom(value *yaml.Node, facts Facts) (*yaml.Node, error) {
