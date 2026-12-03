@@ -164,6 +164,51 @@ func TestLoadSnapshotFileCurrentFormat(t *testing.T) {
 	}
 }
 
+// TestLoadSnapshotFileAICRCollectorOutput loads a snapshot written by AICR's
+// own collector (see testdata/README.md for the commit and how it was made).
+func TestLoadSnapshotFileAICRCollectorOutput(t *testing.T) {
+	const (
+		manifest = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+		config   = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+	)
+	snap, err := LoadSnapshotFile(context.Background(), filepath.Join("testdata", "aicr-collector-snapshot.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.Coverage != CoverageComplete || len(snap.Gaps) != 0 || snap.APIVersion != "aicr.run/v1" || snap.Kind != "Snapshot" {
+		t.Fatalf("snapshot = %+v", snap)
+	}
+	if snap.CapturedAt == nil || !snap.CapturedAt.Equal(time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)) {
+		t.Fatalf("capturedAt = %v", snap.CapturedAt)
+	}
+	type key struct {
+		pod, container string
+		ct             ContainerType
+		status         RowStatus
+		id, digest     string
+	}
+	var got []key
+	for _, c := range snap.Containers {
+		if c.Namespace != "apps" || c.Node != (Node{Name: "node-1", UID: "node-uid-1", OS: "linux", Architecture: "amd64"}) {
+			t.Errorf("row context = %+v", c)
+		}
+		got = append(got, key{c.Pod, c.Container, c.ContainerType, c.Status, c.RuntimeImageID, c.Digest})
+	}
+	want := []key{
+		{"pending-0", "app", ContainerRegular, RowStatusMissing, "", ""},
+		{"web-0", "debug", ContainerEphemeral, RowObserved, "docker://" + config, config},
+		{"web-0", "setup", ContainerInit, RowObserved, "docker-pullable://registry.example/team/setup@" + manifest, manifest},
+		{"web-0", "app", ContainerRegular, RowObserved, "registry.example/team/app@" + manifest, manifest},
+		{"web-0", "local", ContainerRegular, RowObserved, config, config},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("rows = %+v\nwant   %+v", got, want)
+	}
+	if snap.Source.Length == 0 || !strings.HasPrefix(snap.Source.SHA256, "sha256:") {
+		t.Errorf("source = %+v", snap.Source)
+	}
+}
+
 func TestLoadSnapshotFileDeterministic(t *testing.T) {
 	forward := imagesSubtype("complete", rowObserved+rowMissing+rowAmbiguous)
 	reverse := imagesSubtype("complete", rowAmbiguous+rowMissing+rowObserved)
@@ -301,6 +346,11 @@ func TestLoadSnapshotFileRejectsContent(t *testing.T) {
 		{"field over cap", badRow("              requested-image: " + strings.Repeat("a", maxFieldBytes+1) + "\n              status: status-missing\n"), nvkrerrors.CodeUnsupported},
 		{"missing requested image", badRow("              status: status-missing\n"), nvkrerrors.CodeUnsupported},
 		{"bad container type", strings.Replace(imagesSubtype("complete", rowObserved), "container-type: regular", "container-type: sidecar", 1), nvkrerrors.CodeUnsupported},
+		{"nested requested image", badRow("              requested-image:\n                nested: map\n              status: status-missing\n"), nvkrerrors.CodeUnsupported},
+		{"numeric requested image", badRow("              requested-image: 5\n              status: status-missing\n"), nvkrerrors.CodeUnsupported},
+		{"list status", badRow("              requested-image: x\n              status: [observed]\n"), nvkrerrors.CodeUnsupported},
+		{"nested coverage", strings.Replace(imagesSubtype("complete", rowObserved), "coverage: complete", "coverage: {a: b}", 1), nvkrerrors.CodeUnsupported},
+		{"nested context value", strings.Replace(imagesSubtype("complete", rowObserved), "namespace: kube-system", "namespace: {a: b}", 1), nvkrerrors.CodeUnsupported},
 		{"duplicate row", imagesSubtype("complete", rowObserved+rowObserved), nvkrerrors.CodeUnsupported},
 		{"two workload-images", imagesSubtype("complete", rowObserved) + strings.TrimPrefix(imagesSubtype("complete", rowMissing), fixtureHeader), nvkrerrors.CodeUnsupported},
 	}
@@ -312,6 +362,62 @@ func TestLoadSnapshotFileRejectsContent(t *testing.T) {
 			}
 			wantCode(t, err, tt.code)
 		})
+	}
+}
+
+func TestLoadSnapshotFileRejectsNonStringJSON(t *testing.T) {
+	doc := func(requested string) string {
+		return `{"apiVersion":"aicr.run/v1","kind":"Snapshot","measurements":[{"type":"K8s","subtypes":[` +
+			`{"subtype":"workload-images","data":{"coverage":"complete"},"items":[{"context":{"namespace":"n","pod":"p",` +
+			`"container-type":"regular","container":"c"},"data":{"requested-image":` + requested + `,"status":"status-missing"}}]}]}]}`
+	}
+	tests := []struct {
+		name string
+		body string
+		ok   bool
+	}{
+		{"string", doc(`"x"`), true},
+		{"nested map", doc(`{"nested":"map"}`), false},
+		{"number", doc(`5`), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			snap, err := LoadSnapshotFile(context.Background(), write(t, "s.json", tt.body))
+			if tt.ok {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if snap != nil {
+				t.Errorf("partial result returned: %+v", snap)
+			}
+			wantCode(t, err, nvkrerrors.CodeUnsupported)
+		})
+	}
+}
+
+func TestUnrelatedSubtypesStayOpaque(t *testing.T) {
+	body := imagesSubtype("complete", rowObserved) + `      - subtype: policy
+        data:
+          nested:
+            any: [1, 2, {x: y}]
+          coverage: 7
+        items:
+          - context: {namespace: {a: b}}
+            data: {requested-image: 5}
+  - type: GPU
+    subtypes:
+      - subtype: workload-images
+        data:
+          coverage: [not, a, string]
+`
+	snap, err := LoadSnapshotFile(context.Background(), write(t, "s.yaml", body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Containers) != 1 {
+		t.Fatalf("containers = %+v", snap.Containers)
 	}
 }
 

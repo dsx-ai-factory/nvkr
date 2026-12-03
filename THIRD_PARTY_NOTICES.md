@@ -24,52 +24,51 @@ Regenerate with `make notices`.
 |---|---|---|
 | `cel.dev/expr` | v0.25.3 | Apache-2.0 |
 | `cloud.google.com/go` | v0.123.0 | Apache-2.0 |
-| `cloud.google.com/go/auth` | v0.24.2 | Apache-2.0 |
-| `cloud.google.com/go/auth/oauth2adapt` | v0.3.1 | Apache-2.0 |
+| `cloud.google.com/go/auth` | v0.24.1 | Apache-2.0 |
+| `cloud.google.com/go/auth/oauth2adapt` | v0.3.0 | Apache-2.0 |
 | `cloud.google.com/go/compute/metadata` | v0.10.0 | Apache-2.0 |
-| `cloud.google.com/go/iam` | v1.15.1 | Apache-2.0 |
+| `cloud.google.com/go/iam` | v1.12.0 | Apache-2.0 |
 | `cloud.google.com/go/monitoring` | v1.30.0 | Apache-2.0 |
 | `cloud.google.com/go/storage` | v1.69.0 | Apache-2.0 |
-| `filippo.io/edwards25519` | v1.2.0 | BSD-3-Clause |
 | `github.com/GoogleCloudPlatform/opentelemetry-operations-go/detectors/gcp` | v1.35.0 | Apache-2.0 |
 | `github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/metric` | v0.57.0 | Apache-2.0 |
 | `github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/resourcemapping` | v0.57.0 | Apache-2.0 |
 | `github.com/Masterminds/semver/v3` | v3.5.0 | MIT |
-| `github.com/aws/aws-sdk-go-v2` | v1.48.0 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2` | v1.47.5 | Apache-2.0 |
 | `github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream` | v1.7.25 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/credentials` | v1.21.3 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/internal/configsources` | v1.5.12 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/internal/endpoints/v2` | v2.8.12 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/internal/v4a` | v1.5.12 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding` | v1.13.25 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/credentials` | v1.20.13 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/internal/configsources` | v1.5.8 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/internal/endpoints/v2` | v2.8.8 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/internal/v4a` | v1.5.8 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding` | v1.13.23 | Apache-2.0 |
 | `github.com/aws/aws-sdk-go-v2/service/internal/checksum` | v1.11.9 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/service/internal/presigned-url` | v1.14.12 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/service/internal/presigned-url` | v1.14.8 | Apache-2.0 |
 | `github.com/aws/aws-sdk-go-v2/service/internal/s3shared` | v1.20.8 | Apache-2.0 |
 | `github.com/aws/aws-sdk-go-v2/service/s3` | v1.114.6 | Apache-2.0 |
-| `github.com/aws/aws-sdk-go-v2/service/sts` | v1.53.0 | Apache-2.0 |
-| `github.com/aws/smithy-go` | v1.28.9 | Apache-2.0 |
+| `github.com/aws/aws-sdk-go-v2/service/sts` | v1.51.6 | Apache-2.0 |
+| `github.com/aws/smithy-go` | v1.28.7 | Apache-2.0 |
 | `github.com/cenkalti/backoff/v5` | v5.0.3 | MIT |
 | `github.com/cespare/xxhash/v2` | v2.3.0 | MIT |
 | `github.com/cncf/xds/go` | v0.0.0-20260202195803-dba9d589def2 | Apache-2.0 |
 | `github.com/cpuguy83/go-md2man/v2` | v2.0.7 | MIT |
-| `github.com/docker/cli` | v29.9.2+incompatible | Apache-2.0 |
-| `github.com/docker/docker-credential-helpers` | v0.9.12 | MIT |
+| `github.com/docker/cli` | v29.7.2+incompatible | Apache-2.0 |
+| `github.com/docker/docker-credential-helpers` | v0.9.3 | MIT |
 | `github.com/dsx-ai-factory/nvke/agent` | v0.4.0 | Apache-2.0 |
 | `github.com/envoyproxy/go-control-plane/envoy` | v1.39.1-0.20260819172001-e6e3fd93e4be | Apache-2.0 |
 | `github.com/envoyproxy/protoc-gen-validate` | v1.3.3 | Apache-2.0 |
 | `github.com/felixge/httpsnoop` | v1.1.0 | MIT |
-| `github.com/fxamacker/cbor/v2` | v2.10.0 | MIT |
+| `github.com/fxamacker/cbor/v2` | v2.9.1 | MIT |
 | `github.com/gdamore/encoding` | v1.0.1 | Apache-2.0 |
 | `github.com/gdamore/tcell/v2` | v2.13.10 | Apache-2.0 |
-| `github.com/go-jose/go-jose/v4` | v4.1.9 | Apache-2.0 |
+| `github.com/go-jose/go-jose/v4` | v4.1.6 | Apache-2.0 |
 | `github.com/go-logr/logr` | v1.4.4 | Apache-2.0 |
 | `github.com/go-logr/stdr` | v1.2.2 | Apache-2.0 |
 | `github.com/google/go-containerregistry` | v0.22.1 | Apache-2.0 |
 | `github.com/google/s2a-go` | v0.1.11 | Apache-2.0 |
 | `github.com/google/uuid` | v1.6.0 | BSD-3-Clause |
-| `github.com/googleapis/enterprise-certificate-proxy` | v0.3.24 | Apache-2.0 |
-| `github.com/googleapis/gax-go/v2` | v2.27.0 | BSD-3-Clause |
-| `github.com/klauspost/compress` | v1.20.3 | BSD-3-Clause |
+| `github.com/googleapis/enterprise-certificate-proxy` | v0.3.23 | Apache-2.0 |
+| `github.com/googleapis/gax-go/v2` | v2.26.2 | BSD-3-Clause |
+| `github.com/klauspost/compress` | v1.20.2 | BSD-3-Clause |
 | `github.com/lucasb-eyer/go-colorful` | v1.3.0 | MIT |
 | `github.com/moby/sys/mountinfo` | v0.7.3 | Apache-2.0 |
 | `github.com/opencontainers/go-digest` | v1.0.0 | Apache-2.0 |
@@ -77,13 +76,13 @@ Regenerate with `make notices`.
 | `github.com/rivo/tview` | v0.42.0 | MIT |
 | `github.com/rivo/uniseg` | v0.4.7 | MIT |
 | `github.com/russross/blackfriday/v2` | v2.1.0 | BSD-3-Clause |
-| `github.com/secure-systems-lab/go-securesystemslib` | v0.11.1 | MIT |
-| `github.com/sigstore/protobuf-specs` | v0.5.3-0.20261201014723-9f0296fcd091 | Apache-2.0 |
-| `github.com/sigstore/sigstore` | v1.11.4 | Apache-2.0 |
-| `github.com/sigstore/sigstore-go` | v1.4.1 | Apache-2.0 |
-| `github.com/sirupsen/logrus` | v1.10.2 | MIT |
+| `github.com/secure-systems-lab/go-securesystemslib` | v0.11.0 | MIT |
+| `github.com/sigstore/protobuf-specs` | v0.5.1 | Apache-2.0 |
+| `github.com/sigstore/sigstore` | v1.10.8 | Apache-2.0 |
+| `github.com/sigstore/sigstore-go` | v1.2.2 | Apache-2.0 |
+| `github.com/sirupsen/logrus` | v1.9.4 | MIT |
 | `github.com/spf13/cobra` | v1.10.2 | Apache-2.0 |
-| `github.com/spf13/pflag` | v1.1.0 | BSD-3-Clause |
+| `github.com/spf13/pflag` | v1.0.10 | BSD-3-Clause |
 | `github.com/spiffe/go-spiffe/v2` | v2.9.0 | Apache-2.0 |
 | `github.com/theupdateframework/go-tuf/v2` | v2.4.2 | Apache-2.0 |
 | `github.com/urfave/cli/v2` | v2.27.7 | MIT |
@@ -93,33 +92,33 @@ Regenerate with `make notices`.
 | `go.opentelemetry.io/auto/sdk` | v1.2.1 | Apache-2.0 |
 | `go.opentelemetry.io/contrib/detectors/gcp` | v1.45.0 | Apache-2.0 |
 | `go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc` | v0.72.0 | Apache-2.0 |
-| `go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp` | v0.72.0 | Apache-2.0 |
+| `go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp` | v0.69.0 | Apache-2.0 |
 | `go.opentelemetry.io/otel` | v1.47.0 | Apache-2.0 |
 | `go.opentelemetry.io/otel/log` | v1.47.0 | Apache-2.0 |
 | `go.opentelemetry.io/otel/metric` | v1.47.0 | Apache-2.0 |
 | `go.opentelemetry.io/otel/sdk` | v1.47.0 | Apache-2.0 |
 | `go.opentelemetry.io/otel/sdk/metric` | v1.47.0 | Apache-2.0 |
 | `go.opentelemetry.io/otel/trace` | v1.47.0 | Apache-2.0 |
-| `go.yaml.in/yaml/v2` | v2.4.5 | Apache-2.0 |
+| `go.yaml.in/yaml/v2` | v2.4.4 | Apache-2.0 |
 | `go.yaml.in/yaml/v3` | v3.0.6 | MIT |
-| `golang.org/x/crypto` | v0.59.0 | BSD-3-Clause |
+| `golang.org/x/crypto` | v0.58.0 | BSD-3-Clause |
 | `golang.org/x/net` | v0.62.0 | BSD-3-Clause |
 | `golang.org/x/oauth2` | v0.37.0 | BSD-3-Clause |
-| `golang.org/x/sync` | v0.25.0 | BSD-3-Clause |
-| `golang.org/x/sys` | v0.50.0 | BSD-3-Clause |
-| `golang.org/x/term` | v0.48.0 | BSD-3-Clause |
-| `golang.org/x/text` | v0.44.0 | BSD-3-Clause |
+| `golang.org/x/sync` | v0.24.0 | BSD-3-Clause |
+| `golang.org/x/sys` | v0.49.0 | BSD-3-Clause |
+| `golang.org/x/term` | v0.47.0 | BSD-3-Clause |
+| `golang.org/x/text` | v0.43.0 | BSD-3-Clause |
 | `golang.org/x/time` | v0.16.0 | BSD-3-Clause |
-| `google.golang.org/api` | v0.311.0 | BSD-3-Clause |
-| `google.golang.org/genproto` | v0.0.0-20261026165753-2ffab32bce7e | Apache-2.0 |
-| `google.golang.org/genproto/googleapis/api` | v0.0.0-20261026165753-2ffab32bce7e | Apache-2.0 |
-| `google.golang.org/genproto/googleapis/rpc` | v0.0.0-20261026165753-2ffab32bce7e | Apache-2.0 |
+| `google.golang.org/api` | v0.304.0 | BSD-3-Clause |
+| `google.golang.org/genproto` | v0.0.0-20260715232425-e75dac1f907d | Apache-2.0 |
+| `google.golang.org/genproto/googleapis/api` | v0.0.0-20261012220534-4341edf3f941 | Apache-2.0 |
+| `google.golang.org/genproto/googleapis/rpc` | v0.0.0-20261005182115-fad411399dd8 | Apache-2.0 |
 | `google.golang.org/grpc` | v1.85.0 | Apache-2.0 |
 | `google.golang.org/protobuf` | v1.36.12 | BSD-3-Clause |
 | `gopkg.in/inf.v0` | v0.9.1 | BSD-3-Clause |
-| `k8s.io/apimachinery` | v0.37.2 | Apache-2.0 |
+| `k8s.io/apimachinery` | v0.37.1 | Apache-2.0 |
 | `oras.land/oras-go/v2` | v2.7.0 | Apache-2.0 |
-| `sigs.k8s.io/json` | v0.0.0-20260909141634-11ed52e25bc5 | Apache-2.0 |
+| `sigs.k8s.io/json` | v0.0.0-20250730193827-2d320260d730 | Apache-2.0 |
 | `sigs.k8s.io/yaml` | v1.6.0 | MIT |
 
 ---
@@ -546,7 +545,7 @@ Apache License
 
 ## cloud.google.com/go/auth
 
-Version: v0.24.2
+Version: v0.24.1
 
 ```
 Apache License
@@ -756,7 +755,7 @@ Apache License
 
 ## cloud.google.com/go/auth/oauth2adapt
 
-Version: v0.3.1
+Version: v0.3.0
 
 ```
 Apache License
@@ -1176,7 +1175,7 @@ Apache License
 
 ## cloud.google.com/go/iam
 
-Version: v1.15.1
+Version: v1.12.0
 
 ```
 Apache License
@@ -1800,42 +1799,6 @@ Apache License
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
-```
-
----
-
-## filippo.io/edwards25519
-
-Version: v1.2.0
-
-```
-Copyright (c) 2009 The Go Authors. All rights reserved.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
-
-   * Redistributions of source code must retain the above copyright
-notice, this list of conditions and the following disclaimer.
-   * Redistributions in binary form must reproduce the above
-copyright notice, this list of conditions and the following disclaimer
-in the documentation and/or other materials provided with the
-distribution.
-   * Neither the name of Google Inc. nor the names of its
-contributors may be used to endorse or promote products derived from
-this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
-"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
-LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
-A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
-OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
-SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
-LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
-DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
-THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
-(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
 ---
@@ -2500,7 +2463,7 @@ THE SOFTWARE.
 
 ## github.com/aws/aws-sdk-go-v2
 
-Version: v1.48.0
+Version: v1.47.5
 
 ```
 Apache License
@@ -2928,7 +2891,7 @@ Apache License
 
 ## github.com/aws/aws-sdk-go-v2/credentials
 
-Version: v1.21.3
+Version: v1.20.13
 
 ```
 Apache License
@@ -3138,7 +3101,7 @@ Apache License
 
 ## github.com/aws/aws-sdk-go-v2/internal/configsources
 
-Version: v1.5.12
+Version: v1.5.8
 
 ```
 Apache License
@@ -3348,7 +3311,7 @@ Apache License
 
 ## github.com/aws/aws-sdk-go-v2/internal/endpoints/v2
 
-Version: v2.8.12
+Version: v2.8.8
 
 ```
 Apache License
@@ -3558,7 +3521,7 @@ Apache License
 
 ## github.com/aws/aws-sdk-go-v2/internal/v4a
 
-Version: v1.5.12
+Version: v1.5.8
 
 ```
 Apache License
@@ -3768,7 +3731,7 @@ Apache License
 
 ## github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding
 
-Version: v1.13.25
+Version: v1.13.23
 
 ```
 Apache License
@@ -4188,7 +4151,7 @@ Apache License
 
 ## github.com/aws/aws-sdk-go-v2/service/internal/presigned-url
 
-Version: v1.14.12
+Version: v1.14.8
 
 ```
 Apache License
@@ -4818,7 +4781,7 @@ Apache License
 
 ## github.com/aws/aws-sdk-go-v2/service/sts
 
-Version: v1.53.0
+Version: v1.51.6
 
 ```
 Apache License
@@ -5028,7 +4991,7 @@ Apache License
 
 ## github.com/aws/smithy-go
 
-Version: v1.28.9
+Version: v1.28.7
 
 ```
 Apache License
@@ -5517,7 +5480,7 @@ SOFTWARE.
 
 ## github.com/docker/cli
 
-Version: v29.9.2+incompatible
+Version: v29.7.2+incompatible
 
 ```
 Apache License
@@ -5740,7 +5703,7 @@ See also https://www.apache.org/dev/crypto.html and/or seek legal counsel.
 
 ## github.com/docker/docker-credential-helpers
 
-Version: v0.9.12
+Version: v0.9.3
 
 ```
 Copyright (c) 2016 David Calavera
@@ -6429,7 +6392,7 @@ Copyright (c) 2016 Felix Geisendörfer (felix@debuggable.com)
 
 ## github.com/fxamacker/cbor/v2
 
-Version: v2.10.0
+Version: v2.9.1
 
 ```
 MIT License
@@ -6879,7 +6842,7 @@ Apache License
 
 ## github.com/go-jose/go-jose/v4
 
-Version: v4.1.9
+Version: v4.1.6
 
 ```
 Apache License
@@ -7965,7 +7928,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## github.com/googleapis/enterprise-certificate-proxy
 
-Version: v0.3.24
+Version: v0.3.23
 
 ```
 Apache License
@@ -8175,7 +8138,7 @@ Apache License
 
 ## github.com/googleapis/gax-go/v2
 
-Version: v2.27.0
+Version: v2.26.2
 
 ```
 Copyright 2016, Google Inc.
@@ -8211,7 +8174,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## github.com/klauspost/compress
 
-Version: v1.20.3
+Version: v1.20.2
 
 ```
 Copyright (c) 2012 The Go Authors. All rights reserved.
@@ -9247,7 +9210,7 @@ Blackfriday is distributed under the Simplified BSD License:
 
 ## github.com/secure-systems-lab/go-securesystemslib
 
-Version: v0.11.1
+Version: v0.11.0
 
 ```
 The MIT License (MIT)
@@ -9277,7 +9240,7 @@ SOFTWARE.
 
 ## github.com/sigstore/protobuf-specs
 
-Version: v0.5.3-0.20261201014723-9f0296fcd091
+Version: v0.5.1
 
 ```
 Apache License
@@ -9487,7 +9450,7 @@ Apache License
 
 ## github.com/sigstore/sigstore
 
-Version: v1.11.4
+Version: v1.10.8
 
 ```
 Apache License
@@ -9697,7 +9660,7 @@ Apache License
 
 ## github.com/sigstore/sigstore-go
 
-Version: v1.4.1
+Version: v1.2.2
 
 ```
 Apache License
@@ -9907,7 +9870,7 @@ Apache License
 
 ## github.com/sirupsen/logrus
 
-Version: v1.10.2
+Version: v1.9.4
 
 ```
 The MIT License (MIT)
@@ -10120,7 +10083,7 @@ Apache License
 
 ## github.com/spf13/pflag
 
-Version: v1.1.0
+Version: v1.0.10
 
 ```
 Copyright (c) 2012 Alex Ogier. All rights reserved.
@@ -11401,7 +11364,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp
 
-Version: v0.72.0
+Version: v0.69.0
 
 ```
 Apache License
@@ -13081,7 +13044,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## go.yaml.in/yaml/v2
 
-Version: v2.4.5
+Version: v2.4.4
 
 ```
 Apache License
@@ -13385,7 +13348,7 @@ limitations under the License.
 
 ## golang.org/x/crypto
 
-Version: v0.59.0
+Version: v0.58.0
 
 ```
 Copyright 2009 The Go Authors.
@@ -13493,7 +13456,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## golang.org/x/sync
 
-Version: v0.25.0
+Version: v0.24.0
 
 ```
 Copyright 2009 The Go Authors.
@@ -13529,7 +13492,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## golang.org/x/sys
 
-Version: v0.50.0
+Version: v0.49.0
 
 ```
 Copyright 2009 The Go Authors.
@@ -13565,7 +13528,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## golang.org/x/term
 
-Version: v0.48.0
+Version: v0.47.0
 
 ```
 Copyright 2009 The Go Authors.
@@ -13601,7 +13564,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## golang.org/x/text
 
-Version: v0.44.0
+Version: v0.43.0
 
 ```
 Copyright 2009 The Go Authors.
@@ -13673,7 +13636,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## google.golang.org/api
 
-Version: v0.311.0
+Version: v0.304.0
 
 ```
 Copyright (c) 2011 Google Inc. All rights reserved.
@@ -13709,7 +13672,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## google.golang.org/genproto
 
-Version: v0.0.0-20261026165753-2ffab32bce7e
+Version: v0.0.0-20260715232425-e75dac1f907d
 
 ```
 Apache License
@@ -13919,7 +13882,7 @@ Apache License
 
 ## google.golang.org/genproto/googleapis/api
 
-Version: v0.0.0-20261026165753-2ffab32bce7e
+Version: v0.0.0-20261012220534-4341edf3f941
 
 ```
 Apache License
@@ -14129,7 +14092,7 @@ Apache License
 
 ## google.golang.org/genproto/googleapis/rpc
 
-Version: v0.0.0-20261026165753-2ffab32bce7e
+Version: v0.0.0-20261005182115-fad411399dd8
 
 ```
 Apache License
@@ -14640,7 +14603,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## k8s.io/apimachinery
 
-Version: v0.37.2
+Version: v0.37.1
 
 ```
 Apache License
@@ -15060,7 +15023,7 @@ Apache License
 
 ## sigs.k8s.io/json
 
-Version: v0.0.0-20260909141634-11ed52e25bc5
+Version: v0.0.0-20250730193827-2d320260d730
 
 ```
 Files other than internal/golang/* licensed under:

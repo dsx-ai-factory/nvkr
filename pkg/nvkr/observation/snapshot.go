@@ -6,8 +6,6 @@ package observation
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,29 +17,36 @@ import (
 	"syscall"
 	"time"
 
-	"aicr.run/pkg/defaults"
-	"aicr.run/pkg/header"
-	"aicr.run/pkg/measurement"
 	"github.com/distribution/reference"
 	"github.com/opencontainers/go-digest"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 
 	nvkrerrors "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
-// MaxSnapshotBytes bounds an imported snapshot file. It equals AICR's own
-// limit for spec-like inputs, so a file accepted here is never rejected by the
-// parser for size.
+// Names of AICR's snapshot format that this reader depends on. They are local
+// constants on purpose: NVKR decodes its own projection of the format and does
+// not import AICR. The contract test loads a snapshot produced by AICR's own
+// collector (see testdata/README.md), so a change in the emitted format fails
+// that test.
+const (
+	snapshotKind          = "Snapshot"
+	snapshotAPIVersion    = "aicr.run/v1"
+	measurementTypeK8s    = "K8s"
+	subtypeWorkloadImages = "workload-images"
+)
+
+// MaxSnapshotBytes bounds an imported snapshot file (1 MiB).
 const MaxSnapshotBytes = 1 << 20
 
 // MaxContainers bounds the projected container rows.
 const MaxContainers = 1024
 
 // maxFieldBytes bounds each retained string so a hostile snapshot cannot
-// inflate the projection. It equals AICR's own byte budget for the whole
-// workload-images measurement (defaults.K8sWorkloadImageMaxBytes), so no value
-// the collector can emit is rejected here for size.
-const maxFieldBytes = defaults.K8sWorkloadImageMaxBytes
+// inflate the projection. It equals AICR's byte budget for the whole
+// workload-images measurement (64 KiB), so no value the collector can emit is
+// rejected here for size.
+const maxFieldBytes = 64 << 10
 
 // Assertion states who vouches for imported facts. Imported snapshots are
 // always reporter-asserted.
@@ -148,9 +153,9 @@ type Snapshot struct {
 
 // LoadSnapshotFile imports a once-captured local AICR snapshot. It admits the
 // path and size before any parsing, captures the bytes once, decodes exactly
-// those bytes into AICR's measurement and header types, and mirrors the kind,
-// apiVersion and usable-measurement checks of AICR's snapshotter loader. It
-// does not call AICR's LoadSnapshot. It returns only the projection.
+// those bytes into NVKR's own allowlisted projection types, and applies the
+// same kind, apiVersion and usable-measurement checks as AICR's snapshot
+// loader. It returns only the projection.
 func LoadSnapshotFile(ctx context.Context, path string) (*Snapshot, error) {
 	if ctx == nil {
 		return nil, nvkrerrors.New(nvkrerrors.CodeUsage, "observation: context is required")
@@ -170,8 +175,7 @@ func LoadSnapshotFile(ctx context.Context, path string) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	sum := sha256.Sum256(data)
-	snap.Source = Source{Length: int64(len(data)), SHA256: "sha256:" + hex.EncodeToString(sum[:])}
+	snap.Source = Source{Length: int64(len(data)), SHA256: digest.FromBytes(data).String()}
 	return snap, nil
 }
 
@@ -231,13 +235,94 @@ func readBounded(ctx context.Context, path string) ([]byte, error) {
 	return data, nil
 }
 
-// capturedSnapshot is the minimal decode target for AICR's snapshot document.
-// It reuses AICR's header and measurement types, whose decoders enforce the
-// scalar-only reading discipline, and deliberately has no field for the
-// advisory fingerprint or any other top-level data.
+// text is a string that a YAML document must spell as a string. The YAML
+// decoder would otherwise accept a number or boolean scalar for a string
+// field. JSON already refuses a non-string value for a string type.
+type text string
+
+// UnmarshalYAML accepts only a string scalar.
+func (t *text) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind != yaml.ScalarNode || n.ShortTag() != "!!str" {
+		return fmt.Errorf("line %d: value must be a string", n.Line)
+	}
+	*t = text(n.Value)
+	return nil
+}
+
+// capturedSnapshot is the decode target for the top level of an AICR snapshot.
+// It has a field only for each value the projection reads. The advisory
+// fingerprint and any other top-level data are never decoded.
 type capturedSnapshot struct {
-	header.Header `json:",inline" yaml:",inline"`
-	Measurements  []*measurement.Measurement `json:"measurements" yaml:"measurements"`
+	APIVersion   string                 `json:"apiVersion" yaml:"apiVersion"`
+	Kind         string                 `json:"kind" yaml:"kind"`
+	Metadata     map[string]string      `json:"metadata" yaml:"metadata"`
+	Measurements []*capturedMeasurement `json:"measurements" yaml:"measurements"`
+}
+
+// capturedMeasurement reads only the measurement type. Subtypes stay opaque
+// until the K8s workload-images subtype is selected.
+type capturedMeasurement struct {
+	Type     string            `json:"type" yaml:"type"`
+	Subtypes []capturedSubtype `json:"subtypes" yaml:"subtypes"`
+}
+
+// capturedSubtype keeps a subtype's name and the undecoded body, so an
+// unrelated subtype is never interpreted and cannot fail the import.
+type capturedSubtype struct {
+	Name string
+	node *yaml.Node
+	raw  json.RawMessage
+}
+
+// UnmarshalYAML reads the subtype name and keeps the node.
+func (s *capturedSubtype) UnmarshalYAML(n *yaml.Node) error {
+	var head struct {
+		Name string `yaml:"subtype"`
+	}
+	if err := n.Decode(&head); err != nil {
+		return err
+	}
+	s.Name, s.node = head.Name, n
+	return nil
+}
+
+// UnmarshalJSON reads the subtype name and keeps a copy of the body.
+func (s *capturedSubtype) UnmarshalJSON(b []byte) error {
+	var head struct {
+		Name string `json:"subtype"`
+	}
+	if err := json.Unmarshal(b, &head); err != nil {
+		return err
+	}
+	s.Name, s.raw = head.Name, bytes.Clone(b)
+	return nil
+}
+
+// workloadImages is the decode target for the workload-images subtype. Every
+// value it holds is a string, so a nested or numeric value is a decode error.
+type workloadImages struct {
+	Data  map[string]text     `json:"data" yaml:"data"`
+	Items []workloadImageItem `json:"items" yaml:"items"`
+}
+
+type workloadImageItem struct {
+	Context map[string]text `json:"context" yaml:"context"`
+	Data    map[string]text `json:"data" yaml:"data"`
+}
+
+func (s capturedSubtype) decodeWorkloadImages() (workloadImages, error) {
+	var w workloadImages
+	var err error
+	if s.node != nil {
+		err = s.node.Decode(&w)
+	} else {
+		err = json.Unmarshal(s.raw, &w)
+	}
+	if err != nil {
+		return workloadImages{}, nvkrerrors.Wrap(nvkrerrors.CodeUnsupported, err,
+			"observation: workload-images subtype is malformed")
+	}
+	return w, nil
 }
 
 // parseCaptured decodes the already-read bytes (the very bytes that were
@@ -270,13 +355,13 @@ func parseCaptured(ctx context.Context, data []byte) (*capturedSnapshot, error) 
 	if err != nil {
 		return nil, nvkrerrors.Wrap(nvkrerrors.CodeUnsupported, err, "observation: snapshot is malformed")
 	}
-	if snap.Kind != "" && snap.Kind != header.KindSnapshot {
+	if snap.Kind != "" && snap.Kind != snapshotKind {
 		return nil, nvkrerrors.New(nvkrerrors.CodeUnsupported,
-			"observation: document kind %q is not a %q", snap.Kind, header.KindSnapshot)
+			"observation: document kind %q is not a %q", snap.Kind, snapshotKind)
 	}
-	if !header.IsSupportedAPIVersion(snap.APIVersion) {
+	if snap.APIVersion != snapshotAPIVersion {
 		return nil, nvkrerrors.New(nvkrerrors.CodeUnsupported,
-			"observation: snapshot apiVersion %q is not supported; expected %q", snap.APIVersion, header.GroupVersionV1)
+			"observation: snapshot apiVersion %q is not supported; expected %q", snap.APIVersion, snapshotAPIVersion)
 	}
 	usable := 0
 	for _, m := range snap.Measurements {
@@ -295,7 +380,7 @@ func project(loaded *capturedSnapshot) (*Snapshot, error) {
 	out := &Snapshot{
 		Assertion:  Assertion,
 		APIVersion: loaded.APIVersion,
-		Kind:       string(loaded.Kind),
+		Kind:       loaded.Kind,
 	}
 	if ts, ok := loaded.Metadata["timestamp"]; ok {
 		if t, err := time.Parse(time.RFC3339, ts); err == nil {
@@ -306,13 +391,13 @@ func project(loaded *capturedSnapshot) (*Snapshot, error) {
 		}
 	}
 
-	var found []measurement.Subtype
+	var found []capturedSubtype
 	for _, m := range loaded.Measurements {
-		if m == nil || m.Type != measurement.TypeK8s {
+		if m == nil || m.Type != measurementTypeK8s {
 			continue
 		}
 		for _, st := range m.Subtypes {
-			if st.Name == measurement.SubtypeK8sWorkloadImages {
+			if st.Name == subtypeWorkloadImages {
 				found = append(found, st)
 			}
 		}
@@ -332,8 +417,11 @@ func project(loaded *capturedSnapshot) (*Snapshot, error) {
 			"observation: snapshot carries %d workload-images measurements; expected at most one", len(found))
 	}
 
-	st := found[0]
-	coverage, err := stringReading(st.Data, "coverage")
+	st, err := found[0].decodeWorkloadImages()
+	if err != nil {
+		return nil, err
+	}
+	coverage, err := requiredText(st.Data, "coverage")
 	if err != nil {
 		return nil, err
 	}
@@ -387,18 +475,18 @@ func project(loaded *capturedSnapshot) (*Snapshot, error) {
 	return out, nil
 }
 
-func projectRow(item measurement.ItemEntry) (ContainerImage, error) {
-	ctx := item.Context
+func projectRow(item workloadImageItem) (ContainerImage, error) {
+	ctx := func(key string) string { return string(item.Context[key]) }
 	row := ContainerImage{
-		Namespace: ctx["namespace"],
-		Pod:       ctx["pod"],
-		PodUID:    ctx["pod-uid"],
-		Container: ctx["container"],
+		Namespace: ctx("namespace"),
+		Pod:       ctx("pod"),
+		PodUID:    ctx("pod-uid"),
+		Container: ctx("container"),
 		Node: Node{
-			Name:         ctx["node"],
-			UID:          ctx["node-uid"],
-			OS:           ctx["node-os"],
-			Architecture: ctx["node-architecture"],
+			Name:         ctx("node"),
+			UID:          ctx("node-uid"),
+			OS:           ctx("node-os"),
+			Architecture: ctx("node-architecture"),
 		},
 	}
 	for _, v := range []string{
@@ -412,21 +500,21 @@ func projectRow(item measurement.ItemEntry) (ContainerImage, error) {
 	if row.Namespace == "" || row.Pod == "" || row.Container == "" {
 		return row, nvkrerrors.New(nvkrerrors.CodeUnsupported, "row lacks namespace, pod or container name")
 	}
-	switch ct := ContainerType(ctx["container-type"]); ct {
+	switch ct := ContainerType(ctx("container-type")); ct {
 	case ContainerRegular, ContainerInit, ContainerEphemeral:
 		row.ContainerType = ct
 	default:
-		return row, nvkrerrors.New(nvkrerrors.CodeUnsupported, "unrecognized container type %q", ctx["container-type"])
+		return row, nvkrerrors.New(nvkrerrors.CodeUnsupported, "unrecognized container type %q", ctx("container-type"))
 	}
 
 	var err error
-	if row.RequestedImage, err = stringReading(item.Data, "requested-image"); err != nil {
+	if row.RequestedImage, err = requiredText(item.Data, "requested-image"); err != nil {
 		return row, err
 	}
 	if row.RequestedImage == "" {
 		return row, nvkrerrors.New(nvkrerrors.CodeUnsupported, "row lacks a requested image")
 	}
-	status, err := stringReading(item.Data, "status")
+	status, err := requiredText(item.Data, "status")
 	if err != nil {
 		return row, err
 	}
@@ -437,11 +525,11 @@ func projectRow(item measurement.ItemEntry) (ContainerImage, error) {
 		return row, nvkrerrors.New(nvkrerrors.CodeUnsupported, "unrecognized row status %q", status)
 	}
 
-	imageID, err := optionalString(item.Data, "runtime-image-id")
+	imageID, err := optionalText(item.Data, "runtime-image-id")
 	if err != nil {
 		return row, err
 	}
-	raw, err := optionalString(item.Data, "runtime-digest")
+	raw, err := optionalText(item.Data, "runtime-digest")
 	if err != nil {
 		return row, err
 	}
@@ -474,9 +562,12 @@ func projectRow(item measurement.ItemEntry) (ContainerImage, error) {
 	return row, nil
 }
 
-// observedImageDigest mirrors the unexported function of the same name in
-// AICR's pkg/collector/k8s/workload_image.go: strip a known runtime scheme,
-// then accept a bare digest or the digest after "@" in name@digest.
+// observedImageDigest is a local copy of the unexported function of the same
+// name in AICR's pkg/collector/k8s/workload_image.go at commit 0864b54b73af
+// (the commit that produced testdata/aicr-collector-snapshot.yaml): strip a
+// known runtime scheme, then accept a bare digest or the digest after "@" in
+// name@digest. Whoever refreshes that fixture from a newer AICR commit must
+// re-check this copy against the collector.
 func observedImageDigest(raw string) string {
 	value := raw
 	if scheme, rest, ok := strings.Cut(raw, "://"); ok {
@@ -500,30 +591,26 @@ func observedImageDigest(raw string) string {
 	return ""
 }
 
-func stringReading(data map[string]measurement.Reading, key string) (string, error) {
-	r, ok := data[key]
-	if !ok || r == nil {
+func requiredText(data map[string]text, key string) (string, error) {
+	v, ok := data[key]
+	if !ok {
 		return "", nvkrerrors.New(nvkrerrors.CodeUnsupported, "observation: workload-images field %q is missing", key)
 	}
-	return readingString(r, key)
+	return checkedText(v, key)
 }
 
-func optionalString(data map[string]measurement.Reading, key string) (string, error) {
-	r, ok := data[key]
-	if !ok || r == nil {
+func optionalText(data map[string]text, key string) (string, error) {
+	v, ok := data[key]
+	if !ok {
 		return "", nil
 	}
-	return readingString(r, key)
+	return checkedText(v, key)
 }
 
-func readingString(r measurement.Reading, key string) (string, error) {
-	s, ok := r.Any().(string)
-	if !ok {
-		return "", nvkrerrors.New(nvkrerrors.CodeUnsupported, "observation: workload-images field %q is not a string", key)
-	}
-	if len(s) > maxFieldBytes {
+func checkedText(v text, key string) (string, error) {
+	if len(v) > maxFieldBytes {
 		return "", nvkrerrors.New(nvkrerrors.CodeUnsupported,
 			"observation: workload-images field %q exceeds %d bytes", key, maxFieldBytes)
 	}
-	return s, nil
+	return string(v), nil
 }
