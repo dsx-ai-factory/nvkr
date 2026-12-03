@@ -40,7 +40,14 @@ func cmdCatalog() *cli.Command {
 					&cli.BoolFlag{Name: "components", Usage: "include base registry component names bound to this source"},
 				},
 				Action: func(c *cli.Context) error {
-					return inspectCatalogSource(c, c.Args().First())
+					view, err := selectCommandPresentation(c)
+					if err != nil {
+						return err
+					}
+					if c.Args().Len() != 1 {
+						return showCommandResult(c, view, catalogCommandDisplay("Catalog source pin"), e.New(e.CodeUsage, "catalog source-pin requires exactly one source name"))
+					}
+					return inspectCatalogSource(c, c.Args().First(), view)
 				},
 			},
 			{
@@ -183,9 +190,9 @@ func cmdCatalog() *cli.Command {
 				ArgsUsage: "[component]",
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "catalog", Aliases: []string{"data", "dir"}, Required: true, Usage: "path to the catalog directory"},
-					&cli.StringFlag{Name: "source", Usage: "print this validated source pin (JSON only) instead of a component"},
+					&cli.StringFlag{Name: "source", Usage: "inspect this source pin instead of a component; plain output is JSON (use --format json for machine output)"},
 					&cli.BoolFlag{Name: "components", Usage: "with --source, include base registry component names bound to this source"},
-					&cli.StringFlag{Name: "format", Value: "text", Usage: "component encoding: text or json; --source always uses JSON"},
+					&cli.StringFlag{Name: "format", Value: "text", Usage: "plain encoding: text or json for components, json for --source"},
 				},
 				Action: func(c *cli.Context) error {
 					view, err := selectCommandPresentation(c)
@@ -203,7 +210,7 @@ func cmdCatalog() *cli.Command {
 						case c.IsSet("format") && c.String("format") != "json":
 							return showCommandResult(c, view, display, e.New(e.CodeUsage, "--source supports only --format json"))
 						}
-						return inspectCatalogSource(c, c.String("source"))
+						return inspectCatalogSource(c, c.String("source"), view)
 					}
 					if c.IsSet("components") {
 						return showCommandResult(c, view, display, e.New(e.CodeUsage, "--components requires --source"))
@@ -548,15 +555,8 @@ func catalogPinItemState(check, changed bool, ownerErr error) string {
 	return "unchanged"
 }
 
-func inspectCatalogSource(c *cli.Context, source string) error {
-	view, err := selectCommandPresentation(c)
-	if err != nil {
-		return err
-	}
+func inspectCatalogSource(c *cli.Context, source string, view runPresentation) error {
 	display := catalogCommandDisplay("Catalog source pin")
-	if c.Command.Name == "source-pin" && c.Args().Len() != 1 {
-		return showCommandResult(c, view, display, e.New(e.CodeUsage, "catalog source-pin requires exactly one source name"))
-	}
 	loaded, err := catalog.LoadContext(c.Context, providerFor(c))
 	if err != nil {
 		return showCommandResult(c, view, display, err)
