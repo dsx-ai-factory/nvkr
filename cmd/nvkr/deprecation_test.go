@@ -178,7 +178,7 @@ func TestDeprecatedNamesHelpSpacing(t *testing.T) {
 func TestDeprecatedNamesClosedStderr(t *testing.T) {
 	if mode := os.Getenv("NVKR_TEST_DEPRECATED_PIPE"); mode != "" {
 		command := deprecatedNames(&cli.Command{Name: "inspect", Aliases: []string{"show"}, Action: func(*cli.Context) error {
-			if mode == "stdout" {
+			if strings.HasSuffix(mode, "stdout") {
 				_, _ = os.Stdout.Write([]byte("ordinary output\n"))
 				os.Exit(11)
 			}
@@ -186,12 +186,15 @@ func TestDeprecatedNamesClosedStderr(t *testing.T) {
 			return nil
 		}}, map[string]string{"show": "inspect"})
 		app := &cli.App{Writer: io.Discard, ErrWriter: os.Stderr, Commands: []*cli.Command{command}}
+		if strings.HasPrefix(mode, "wrapped") {
+			app.ErrWriter = io.MultiWriter(os.Stderr)
+		}
 		if err := app.RunContext(t.Context(), []string{"nvkr", "show"}); err != nil {
 			os.Exit(12)
 		}
 		os.Exit(13)
 	}
-	for _, mode := range []string{"stderr", "stdout"} {
+	for _, mode := range []string{"stderr", "stdout", "wrapped-stderr", "wrapped-stdout"} {
 		t.Run(mode, func(t *testing.T) {
 			reader, writer, err := os.Pipe()
 			if err != nil {
@@ -206,11 +209,11 @@ func TestDeprecatedNamesClosedStderr(t *testing.T) {
 			command := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestDeprecatedNamesClosedStderr$")
 			command.Env = append(os.Environ(), "NVKR_TEST_DEPRECATED_PIPE="+mode)
 			command.Stderr = writer
-			if mode == "stdout" {
+			if strings.HasSuffix(mode, "stdout") {
 				command.Stdout = writer
 			}
 			err = command.Run()
-			if mode == "stderr" {
+			if strings.HasSuffix(mode, "stderr") {
 				if err != nil {
 					t.Fatalf("notice prevented the action: %v", err)
 				}

@@ -5,7 +5,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 
@@ -76,10 +75,9 @@ func deprecatedNames(command *cli.Command, replacements map[string]string) *cli.
 			seen := make(map[string]bool)
 			report := func(name string) {
 				if notice, ok := notices[name]; ok && !seen[name] {
-					if _, file := c.App.ErrWriter.(*os.File); file {
-						// Scope signal handling to this notice, before command hooks or actions.
-						defer checkedOutputSignals()()
-					}
+					// Writers may wrap stderr. Scope signal handling to this notice,
+					// before command hooks or actions, regardless of writer type.
+					defer checkedOutputSignals()()
 					_, _ = fmt.Fprintln(c.App.ErrWriter, "nvkr: "+notice)
 					seen[name] = true
 				}
