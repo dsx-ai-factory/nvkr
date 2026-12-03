@@ -156,6 +156,7 @@ consumes unchanged. The derivation is a pure, deterministic function of the comp
 | Input | Rule | Conflict |
 |---|---|---|
 | Named outputs | Disjoint union. Each output declaration is copied unchanged except for catalog path rebasing below. Output names are preserved; there is no prefixing, renaming or namespacing. The union is sorted by name. | The same output name in two members is an error, even if the declarations are identical. There is no deduplication. |
+| Internal tools | Disjoint union, sorted by name, with declaring-member attribution separate from delivered outputs. Catalog overrides and inherited stacks follow the same rebasing rules as outputs. Every selected tool remains a required native build use. | Duplicate names fail even for identical declarations; missing attribution, producer or evidence fails completeness. |
 | Composite-derived outputs (currently admitted) | Append the explicitly declared source-less bundles after member admission. They reference the complete ordinary member union and preserve every member output. Their attribution is composite-owned, with no member name. | Collision with a member output, a missing or incompatible material, or a derived material is an error. |
 | Composite-owned outputs (designed) | Append ordinary component-backed outputs after member admission. Inventory package dependencies may reference the complete ordinary member union; every member output is preserved. Attribution is composite-owned, with no member name. | Collision with a member output, missing or incompatible material, derived material, or cycle is an error. |
 | Per-output catalog | Without a catalog list, every ordinary output receives an explicit stack inherited from its member unless overridden. With a list, an omitted ordinary output override stays omitted and selects from the shared effective list under ADR-11. Designed composite-owned outputs resolve their explicit catalog locators relative to the composite; the currently implemented release-derived form retains no catalog stack. Base and overlay locators are rebased from the member's directory to the composite's directory. Member locators must be relative; absolute locators are rejected, not rebased, matching compile-input capture. | An absolute base or overlay locator, or a rebased locator outside the admitted input root, is an error. |
@@ -204,7 +205,7 @@ cannot be selected with `--definition` and has no file. `definition inspect` may
 
 The new family is registered in ADR-01 when implemented. A composite's Plan, Run record and publication-root
 metadata carry a **composition record**: the composite digest, the effective Definition digest, every member's
-`(name, digest)`, the declared variants and composite-derived declarations, and every output's attribution. Plans, Run
+`(name, digest)`, the declared variants and composite-derived declarations, and every output's attribution. Optional internal-tool attribution records each required producer's declaring member and is omitted when empty. Plans, Run
 records and publication roots that carry a composition record use new schema majors; records of plain
 Definitions keep their current schemas and bytes. A record without declared variants omits the field and keeps
 its bytes. A reader that does not admit the new major rejects it. A reader that admits it requires a complete,

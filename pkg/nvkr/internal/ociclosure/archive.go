@@ -54,8 +54,9 @@ func (source archiveSource) BlobInventory(ctx context.Context) (map[string]int64
 	return result, nil
 }
 
-// InspectRuntimeArchive admits small execution runtimes (at most 64 MiB encoded
-// and 256 MiB expanded per layer). It never extracts or executes layer entries.
+// InspectRuntimeArchive admits small execution runtimes: at most 64 MiB each for
+// encoded input and total decoded members, and 256 MiB expanded per layer.
+// It never extracts or executes layer entries.
 // Complete descriptor closure uses the same verifier as ordinary OCI transport.
 func InspectRuntimeArchive(ctx context.Context, input io.Reader, platform string) (RuntimeArchive, error) {
 	var zero RuntimeArchive
@@ -69,6 +70,7 @@ func InspectRuntimeArchive(ctx context.Context, input io.Reader, platform string
 	reader := tar.NewReader(bounded)
 	source := archiveSource{}
 	seen := map[string]bool{}
+	var decodedSize int64
 	for {
 		header, err := reader.Next()
 		if err == io.EOF {
@@ -90,6 +92,12 @@ func InspectRuntimeArchive(ctx context.Context, input io.Reader, platform string
 			(!strings.HasPrefix(name, "blobs/sha256/") || validateSHA256("sha256:"+blob) != nil)) {
 			return zero, e.New(e.CodeVerifyFailed, "unexpected runtime archive member")
 		}
+		// PAX sparse members can expand beyond their encoded bytes. Reserve the
+		// logical size before allocating or retaining another member's payload.
+		if header.Size > (64<<20)-decodedSize {
+			return zero, e.New(e.CodeVerifyFailed, "runtime archive exceeds decoded member budget")
+		}
+		decodedSize += header.Size
 		raw, err := io.ReadAll(reader)
 		if err != nil {
 			return zero, e.Wrap(e.CodeVerifyFailed, err, "reading runtime archive member")

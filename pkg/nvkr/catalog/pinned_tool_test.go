@@ -202,6 +202,20 @@ func TestRunBuiltRuntimeSourceCatalog(t *testing.T) {
 			if !chart.FromSource || chart.BuilderType != BuilderOCIHermetic || chart.ToolchainTool != "packaging-runtime" || chart.ToolchainImage != "" {
 				t.Fatalf("source runtime selection lost: %+v", chart)
 			}
+			for _, network := range []string{"", "none", "default", "unknown"} {
+				t.Run("network/"+network, func(t *testing.T) {
+					chart.BuildNetwork = network
+					cat.Components["chart"] = chart
+					err := cat.Validate()
+					if network == "" || network == "none" {
+						if err != nil {
+							t.Fatal(err)
+						}
+					} else if pinErrorCode(err) != e.CodeEngineCapability {
+						t.Fatalf("network %q: %v", network, err)
+					}
+				})
+			}
 		})
 	}
 }

@@ -1,8 +1,8 @@
 # Management runtime
 
 The Run builds this scratch image from the pinned NVKR source tree before it runs
-an AICR recipe, bundle, or fixed verification command. The Dockerfile's pinned Go
-image supplies the compiler during construction. The resulting consumer runtime
+an AICR recipe, bundle, or fixed verification command. The catalog command's pinned
+Go image supplies the compiler during construction. The resulting consumer runtime
 contains only the static launcher. It is never published or pulled from a registry.
 
 Select an internal tool with `format: oci`, a native `platform`, and this source
@@ -18,6 +18,7 @@ repository mounted at `/src`, its build command is:
 buildctl-daemonless.sh build --frontend dockerfile.v0 \
   --local context=/src --local dockerfile=/src/toolchains/management-runtime \
   --opt platform=linux/{{.Arch}} \
+  --opt build-arg:GOLANG_IMAGE=docker.io/library/golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b \
   --output type=oci,dest=/src/out/management-runtime.oci.tar,oci-mediatypes=true
 ```
 
@@ -32,7 +33,17 @@ writable output, no-network container, and owned cancellation. Runtime productio
 and consumption must use the same native Linux architecture. The produced runtime
 has no qualification claim.
 
+See the [ADR-33 ledger](../../docs/adr/reconciliation/adr-33.md) for Docker image-store
+and hosted execution coverage. A loaded image can remain in the daemon cache after
+Run cleanup; closing the Run revokes its receipt. Cache
+contents cannot authorize another Run. Cleanup does not delete daemon images that
+other Runs might be using.
+
 Ordinary source packaging producers may also select `toolchainTool` with
 `builderType: oci-hermetic`, no vendoring command and offline execution. They need
 a source-built runtime containing their declared tools. This minimal AICR runtime
 contains neither shell nor tar and therefore cannot run chart packaging commands.
+
+The factory packages completed source outputs in a separate operation. Direct
+pipeline execution with inline packaging is unavailable for Run-built runtimes;
+it is refused before acquisition or output work.

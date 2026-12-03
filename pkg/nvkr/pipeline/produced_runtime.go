@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/containerruntime"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/ociclosure"
@@ -170,6 +171,9 @@ func (produced *ProducedRuntime) prepare(ctx context.Context, runtimeBinary, bui
 	if err := requireRunContext(ctx, "produced runtime preparation"); err != nil {
 		return nil, err
 	}
+	if err := containerruntime.Validate(containerruntime.Default(runtimeBinary)); err != nil {
+		return nil, e.New(e.CodeEngineCapability, "runtime preparation requires Docker or Podman")
+	}
 	if produced == nil || produced.state == nil {
 		return nil, e.New(e.CodeVerifyFailed, "produced runtime receipt is absent")
 	}
@@ -206,9 +210,10 @@ func (produced *ProducedRuntime) prepare(ctx context.Context, runtimeBinary, bui
 		return nil, err
 	}
 	prepared, err := PrepareContainerImage(ctx, opts.Runtime, s.config, s.platform, ImagePreparedOnly)
-	// Classic Docker indexes loaded images by config digest; containerd-backed
-	// Docker indexes them by manifest digest. Both identities come exclusively
-	// from the held, authenticated archive. An observed mismatch never retries.
+	// Accept config- or manifest-addressed imports only when the daemon supports
+	// this OCI archive. Both identities come from the held, authenticated archive.
+	// An observed mismatch never retries. This does not imply classic-store import
+	// support; the external Run evidence covers the containerd image store.
 	if errors.Is(err, errPreparedImageUnavailable) {
 		prepared, err = PrepareContainerImage(ctx, opts.Runtime, s.manifest, s.platform, ImagePreparedOnly)
 	}
@@ -235,6 +240,9 @@ func (produced *ProducedRuntime) Close() error {
 }
 
 func prepareProducedRuntime(node ir.Node, opts RunOptions) (*PreparedImage, error) {
+	if opts.Package {
+		return nil, e.New(e.CodeEngineCapability, "Run-built runtime consumers require separate factory packaging")
+	}
 	producer := node.ToolchainProducer
 	if producer == nil || opts.RuntimeTool == nil || opts.ImageAccess != "" || opts.DryRun {
 		return nil, e.New(e.CodeEngineCapability, "produced runtime requires original production and no image override")

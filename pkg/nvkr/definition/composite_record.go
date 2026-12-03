@@ -15,13 +15,14 @@ import (
 // publication root (ADR-26 §4). Attribution is descriptive membership inside
 // the authenticated record; it grants no member-scoped authority.
 type CompositionRecord struct {
-	Kind                      string                   `json:"kind"`
-	Metadata                  Metadata                 `json:"metadata"`
-	Members                   []MemberIdentity         `json:"members"`
-	Variants                  []DeclaredVariant        `json:"variants,omitempty"`
-	DerivedOutputs            []CompositeDerivedOutput `json:"derivedOutputs,omitempty"`
-	EffectiveDefinitionDigest string                   `json:"effectiveDefinitionDigest"`
-	Outputs                   []OutputAttribution      `json:"outputs"`
+	Kind                      string                    `json:"kind"`
+	Metadata                  Metadata                  `json:"metadata"`
+	Members                   []MemberIdentity          `json:"members"`
+	Variants                  []DeclaredVariant         `json:"variants,omitempty"`
+	DerivedOutputs            []CompositeDerivedOutput  `json:"derivedOutputs,omitempty"`
+	EffectiveDefinitionDigest string                    `json:"effectiveDefinitionDigest"`
+	InternalTools             []InternalToolAttribution `json:"internalTools,omitempty"`
+	Outputs                   []OutputAttribution       `json:"outputs"`
 }
 
 // NewCompositionRecord records an admitted composition.
@@ -31,7 +32,7 @@ func NewCompositionRecord(composition Composition) (*CompositionRecord, error) {
 		return nil, err
 	}
 	return &CompositionRecord{Kind: CompositeKind, Metadata: composition.composite.Metadata, Members: composition.composite.MemberIdentities(),
-		Variants: cloneVariants(composition.composite.Variants), DerivedOutputs: cloneCompositeDerived(composition.composite.DerivedOutputs), EffectiveDefinitionDigest: digest, Outputs: composition.Attribution()}, nil
+		Variants: cloneVariants(composition.composite.Variants), DerivedOutputs: cloneCompositeDerived(composition.composite.DerivedOutputs), EffectiveDefinitionDigest: digest, Outputs: composition.Attribution(), InternalTools: composition.InternalToolAttribution()}, nil
 }
 
 // ValidateMembership requires a complete record whose members recompute
@@ -130,7 +131,7 @@ func (record CompositionRecord) validate(definitionDigest string) error {
 			return e.New(e.CodeUnverifiedRef, "composition record lists member %q without outputs", name)
 		}
 	}
-	return nil
+	return record.validateInternalToolAttribution(nil)
 }
 
 // Validate additionally binds the record to the effective Definition and
@@ -151,6 +152,9 @@ func (record CompositionRecord) Validate(effective Definition, definitionDigest 
 		return e.New(e.CodeUnverifiedRef, "composition record does not bind the effective Definition")
 	}
 	if err := record.validateDerivedEffective(effective); err != nil {
+		return err
+	}
+	if err := record.validateInternalToolAttribution(&effective); err != nil {
 		return err
 	}
 	return checkVariantSelection(effective, record.Outputs, record.Variants)
@@ -188,6 +192,7 @@ func (record *CompositionRecord) Clone() *CompositionRecord {
 	value.Members = append([]MemberIdentity(nil), record.Members...)
 	value.Variants = cloneVariants(record.Variants)
 	value.DerivedOutputs = cloneCompositeDerived(record.DerivedOutputs)
+	value.InternalTools = slices.Clone(record.InternalTools)
 	value.Outputs = append([]OutputAttribution(nil), record.Outputs...)
 	return &value
 }

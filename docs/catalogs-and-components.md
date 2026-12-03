@@ -364,7 +364,17 @@ components:
 `{{.Output}}`, `{{.Arch}}` and `{{.Material "<binding>"}}`, and every `materials` binding needs a token.
 `toolEnv` adds literal variables but cannot set `HOME`, `TMPDIR`, `TZ` or `LC_ALL`. The run has no network,
 so tool modes that push, download or sign keylessly fail. The toolchain image must provide `/bin/sh` and
-`/usr/bin/env` for the executor's fixed bootstrap.
+`/usr/bin/env` for the executor's fixed bootstrap when selected by `toolchainImage`.
+
+For a Run-built runtime, replace `toolchainImage` with `toolchainTool: <internal-tool-name>`.
+The Definition must select that internal tool with `format: oci`, the consumer's native
+Linux platform, and a source-built OCI producer as its result. Compilation binds the
+producer's Build Digest into the consumer. Execution requires the original Run's
+receipt; a recorded image ID cannot replace it. The [management runtime recipe](https://github.com/dsx-ai-factory/nvkr/blob/main/toolchains/management-runtime/README.md)
+builds the static `/nvkr-runtime` launcher used by pinned-tool consumers. AICR remains
+a separate pinned release executable. Offline `oci-hermetic` source consumers can
+also select `toolchainTool`, but their runtime must contain the tools their command
+needs, and they cannot declare a vendoring command.
 
 A `file` result must be a material: the output must also select a producer that binds it, and the tool must
 leave exactly that one regular file. Like every selected component, the file is also a member of that output.
@@ -372,7 +382,7 @@ An executable bundle installs it at `/usr/local/bin/<name>` with mode 0644, as i
 an executable. A material is staged under its binding name, so name the binding with the
 extension the tool expects, such as `recipe.yaml` for AICR. For `outputType: oci-layout`, `{{.Output}}` is an
 absent path the tool creates, and it must leave exactly one OCI layout there. That form is reserved for bundle
-outputs, and selecting it fails until layout import is available. Execution requires Linux, and a Definition that selects `sbomTool` cannot yet include a
+outputs; layout import preserves and verifies its OCI closure. Execution requires Linux, and a Definition that selects `sbomTool` cannot yet include a
 `file` producer. [ADR-27](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0027-pinned-tool-producers.md)
 and [reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/README.md) record the
 remaining limits.
@@ -396,7 +406,7 @@ AICR resolution. Bundles contain references, including one image-index reference
 not chart or image bytes. AICR runs offline without credentials; the rest of the Run and downstream installs
 use their separately scoped credentials. Values can name Secrets but cannot contain secret values.
 
-These fields and routes are unavailable until implemented. The
+File capture, inventory production and management binding fields remain unavailable in this slice. The
 [ledger](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-33.md) records the gap.
 
 ## Build tools and version stamps
