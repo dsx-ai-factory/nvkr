@@ -52,10 +52,10 @@ func Read(ctx context.Context, f *heldfile.File) ([]byte, error) {
 }
 
 // Check validates raw against the profile for context want. It is the
-// structural admission: embedded data is not decoded.
+// structural admission: embedded data is not decoded. Open and Read enforce
+// MaxBytes; Check assumes its caller has already bounded the input.
 func Check(raw []byte, want string) error {
-	_, err := decode(raw, want)
-	return err
+	return decode(raw, want)
 }
 
 type document struct {
@@ -92,32 +92,32 @@ type document struct {
 // Kubeconfig syntax is owned by the established sigs.k8s.io/yaml decoder.
 // This deliberately narrow profile admits only self-contained static
 // credentials; client-go owns connection semantics.
-func decode(raw []byte, want string) (document, error) {
+func decode(raw []byte, want string) error {
 	var config document
 	doc, err := yaml.YAMLToJSONStrict(raw)
 	if err != nil {
-		return config, ErrInvalidYAML
+		return ErrInvalidYAML
 	}
 	if err = canonical.ValidateJSONDocument(doc); err != nil {
-		return config, ErrAmbiguous
+		return ErrAmbiguous
 	}
 	d := json.NewDecoder(bytes.NewReader(doc))
 	d.DisallowUnknownFields()
 	if err = d.Decode(&config); err != nil {
-		return config, ErrExternalReferences
+		return ErrExternalReferences
 	}
 	if config.APIVersion != "v1" || config.Kind != "Config" || config.Current != want || len(config.Clusters) != 1 || len(config.Users) != 1 || len(config.Contexts) != 1 {
-		return config, ErrContext
+		return ErrContext
 	}
 	c, u, x := config.Clusters[0], config.Users[0], config.Contexts[0]
 	if x.Name != want || x.Context.Cluster != c.Name || x.Context.User != u.Name || !strings.HasPrefix(c.Cluster.Server, "https://") || c.Cluster.CA == "" || ((u.User.Token == "") == (u.User.Certificate == "" || u.User.Key == "")) {
-		return config, ErrTarget
+		return ErrTarget
 	}
 	if u.User.Token != "" && (u.User.Certificate != "" || u.User.Key != "") {
-		return config, ErrMultipleAuth
+		return ErrMultipleAuth
 	}
 	if len(config.Preferences) > 0 && string(config.Preferences) != "{}" && string(config.Preferences) != "null" {
-		return config, ErrPreferences
+		return ErrPreferences
 	}
-	return config, nil
+	return nil
 }

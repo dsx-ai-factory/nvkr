@@ -47,6 +47,8 @@ func TestCheck(t *testing.T) {
 		{"embedded token", fixture, "exact", nil},
 		{"embedded client certificate", edit("token: private-token", certAuth), "exact", nil},
 		{"wrong context", fixture, "other", ErrContext},
+		{"wrong cluster reference", edit("cluster: private-cluster", "cluster: other-cluster"), "exact", ErrTarget},
+		{"wrong user reference", edit("user: private-user", "user: other-user"), "exact", ErrTarget},
 		{"two contexts", edit("    user: private-user\n", "    user: private-user\n- name: second\n  context:\n    cluster: private-cluster\n    user: private-user\n"), "exact", ErrContext},
 		{"external CA", edit("certificate-authority-data: Y2E=", "certificate-authority: /private/ca.pem"), "exact", ErrExternalReferences},
 		{"exec plugin", edit("token: private-token", "exec: {command: unpinned}"), "exact", ErrExternalReferences},
@@ -163,16 +165,18 @@ func TestRead(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name     string
+		body     string
 		closed   bool
 		canceled bool
 		want     string
 	}{
-		{name: "success"},
-		{name: "closed file", closed: true, want: "held file is closed"},
-		{name: "canceled context", canceled: true, want: context.Canceled.Error()},
+		{name: "success", body: fixture},
+		{name: "exactly MaxBytes", body: strings.Repeat("a", MaxBytes)},
+		{name: "closed file", body: fixture, closed: true, want: "held file is closed"},
+		{name: "canceled context", body: fixture, canceled: true, want: context.Canceled.Error()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			path, digest := write(t, 0o600, fixture)
+			path, digest := write(t, 0o600, tc.body)
 			f, err := Open(t.Context(), path, digest)
 			if err != nil {
 				t.Fatal(err)
@@ -190,8 +194,8 @@ func TestRead(t *testing.T) {
 			}
 			raw, err := Read(ctx, f)
 			if tc.want == "" {
-				if err != nil || string(raw) != fixture {
-					t.Fatalf("read bytes=%q err=%v", raw, err)
+				if err != nil || len(raw) != len(tc.body) || string(raw) != tc.body {
+					t.Fatalf("read length=%d want=%d bytes match=%t err=%v", len(raw), len(tc.body), string(raw) == tc.body, err)
 				}
 				return
 			}
