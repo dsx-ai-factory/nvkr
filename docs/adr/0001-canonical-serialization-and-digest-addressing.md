@@ -77,7 +77,8 @@ Adding `kind` accepts its absence during the window. Moving `schemaVersion` to `
 and retains the original decoder. Migration acceptance tests must reject mixed `apiVersion`/`schemaVersion`
 selectors (even when they agree), conflicting selectors and a wrong `kind`. Missing-kind compatibility
 applies only to the designated legacy forms. For each supported legacy Environment version, migration
-acceptance tests must replay captured inputs and assert unchanged Environment and Plan identities.
+acceptance tests must replay captured inputs, including populated object-store sections for v2 and boot
+sections for v3, and compare Environment and Plan identities with values recorded before the migration.
 These decoder changes are staged work, not implemented by this rule alone.
 Generated and signed records retain their existing schemas, exact bytes and version-specific decoders.
 

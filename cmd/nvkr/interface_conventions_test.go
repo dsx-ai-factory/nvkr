@@ -35,6 +35,7 @@ var interfaceExceptions = map[string]string{
 	"catalog pin-artifacts | R03 | --data":           "P08: catalog aliases",
 	"catalog pin-artifacts | R03 | --dir":            "P08: catalog aliases",
 	"catalog pin-artifacts | R07 | --arch":           "P14: platform and Run inputs",
+	"catalog refresh | R04 | --json":                 "P11: boolean compatibility flag until removal; TestJSONFormatMigration",
 	"catalog show | R03 | --data":                    "P08: catalog aliases",
 	"catalog show | R03 | --dir":                     "P08: catalog aliases",
 	"catalog source-pin | R03 | --data":              "P08: catalog aliases",
@@ -44,6 +45,7 @@ var interfaceExceptions = map[string]string{
 	"definition init | R03 | --data":                 "P08: catalog aliases",
 	"definition init | R03 | --dir":                  "P08: catalog aliases",
 	"definition init | R04 | --format packaging":     "P12: output format",
+	"explain | R04 | --json":                         "P11: boolean compatibility flag until removal; TestJSONFormatMigration",
 	"explain | R11 | arguments FILE":                 "P15: presentation and arguments",
 	"release browse | R04 | --kind packaging":        "P12: output format",
 	"resolve | R03 | --data":                         "P08: catalog aliases",
@@ -53,6 +55,10 @@ var interfaceExceptions = map[string]string{
 	"run check-artifacts | R10 | --no-color missing": "P15: presentation and arguments",
 	"run check-artifacts | R10 | --ui missing":       "P15: presentation and arguments",
 	"run generate | R06 | --runtime boolean":         "P07: runtime plan",
+	"run inspect | R04 | --json":                     "P11: boolean compatibility flag until removal; TestJSONFormatMigration",
+	"run list | R04 | --json":                        "P11: boolean compatibility flag until removal; TestJSONFormatMigration",
+	"run local | R04 | --json":                       "P11: boolean compatibility flag until removal; TestJSONFormatMigration",
+	"run plan | R04 | --json":                        "P11: boolean compatibility flag until removal; TestJSONFormatMigration",
 	"run qualify | R03 | --policy":                   "P10: qualification policy",
 	"run qualify | R10 | --no-color missing":         "P15: presentation and arguments",
 	"run qualify | R10 | --ui missing":               "P15: presentation and arguments",
@@ -115,7 +121,7 @@ func interfaceViolations(commands []*cli.Command) []string {
 					add(9, "--"+name+" required in help")
 				}
 				for _, n := range flag.Names() {
-					if declaredFlagMigration(cmd, n) {
+					if declaredFlagMigration(cmd, n, flag.Names()) {
 						continue // An explicitly documented migration alias is allowed through its window.
 					}
 					if n == "runtime" && !df.TakesValue() {
@@ -171,7 +177,7 @@ func interfaceViolations(commands []*cli.Command) []string {
 // An ordinary rename exemption needs both spellings on one flag and a notice
 // hook, not help prose alone. Separate type-changing compatibility flags use
 // interfaceExceptions. Command tests still own whether the hook emits the notice.
-func declaredFlagMigration(command *cli.Command, name string) bool {
+func declaredFlagMigration(command *cli.Command, name string, flagNames []string) bool {
 	if command.Before == nil {
 		return false
 	}
@@ -189,10 +195,8 @@ func declaredFlagMigration(command *cli.Command, name string) bool {
 		if target == name {
 			continue
 		}
-		for _, flag := range command.Flags {
-			if slices.Contains(flag.Names(), name) && slices.Contains(flag.Names(), target) {
-				return true
-			}
+		if slices.Contains(flagNames, target) {
+			return true
 		}
 	}
 	return false
