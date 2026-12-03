@@ -153,6 +153,7 @@ type ArchiveMember struct {
 // fields are omitted from serialization so the digest stays tight.
 type Node struct {
 	Inventory         *derivedoutput.ProducerBinding `json:"inventory,omitempty"`
+	Files             []material.FileTree            `json:"files,omitempty"`
 	ImageParentDigest string                         `json:"imageParentDigest,omitempty"`
 	ID                string                         `json:"id"`
 	Kind              string                         `json:"kind"`

@@ -243,6 +243,7 @@ type EvidenceSigner struct {
 // loader produces it from the raw registry entry + its source + the lock.
 type Component struct {
 	Schema string              `json:"schema,omitempty"`
+	Files  []material.FileTree `json:"files,omitempty"`
 	Embeds *EmbeddedComponents `json:"embeds,omitempty"`
 	Helm   *HelmPackaging      `json:"helm,omitempty"`
 	// Platforms is the sorted, nonempty allowlist of supported output targets.

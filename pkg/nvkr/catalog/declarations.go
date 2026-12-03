@@ -54,6 +54,7 @@ type registryDoc struct {
 // carries version-stamp templates, not resolved pins.
 type rawComponent struct {
 	Schema                 string              `json:"schema,omitempty"`
+	Files                  []string            `json:"files,omitempty"`
 	Embeds                 *EmbeddedComponents `json:"embeds,omitempty"`
 	Helm                   *HelmPackaging      `json:"helm,omitempty"`
 	PinnedBy               string              `json:"pinnedBy,omitempty"`

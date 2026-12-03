@@ -29,7 +29,15 @@ func pinnedToolNode(nc catalog.NamedComponent, components map[string]catalog.Nam
 	}
 	command, err := catalog.RenderToolArgs(nc.ToolArgs, catalog.ToolArgValues{
 		Output: output,
-		Arch:   target.Arch(platform),
+		File: func(name string) (string, error) {
+			for _, tree := range nc.Files {
+				if tree.Path == name {
+					return ir.PinnedToolInputsRoot + "/files/" + name, nil
+				}
+			}
+			return "", e.New(e.CodeInvalidCatalog, "undeclared File token %q", name)
+		},
+		Arch: target.Arch(platform),
 		Material: func(binding string) (string, error) {
 			if _, ok := nc.Materials[binding]; !ok {
 				return "", e.New(e.CodeInvalidCatalog, "pinned-tool component %q names undeclared material %q", nc.Name, binding)
@@ -55,6 +63,7 @@ func pinnedToolNode(nc catalog.NamedComponent, components map[string]catalog.Nam
 	}
 	sort.Slice(env, func(i, j int) bool { return env[i].Name < env[j].Name })
 	return ir.Node{
+		Files:        material.CloneFileTrees(nc.Files),
 		ID:           "build-" + nc.Name,
 		Kind:         ir.KindBuild,
 		Needs:        needs,
