@@ -38,14 +38,14 @@ const (
 
 	// Band 10–19 — resolve / input / preflight / crypto. The signature/trust gate
 	// (signature-invalid) runs BEFORE the digest comparison (ADR-04).
-	CodeNoMatch            Code = "NVKR-E-NO-MATCH"             // reserved historical selector code: no match
-	CodeAmbiguous          Code = "NVKR-E-AMBIGUOUS"            // reserved historical selector code: ambiguous match
+	CodeNoMatch            Code = "NVKR-E-NO-MATCH"             // active selection error: no match
+	CodeAmbiguous          Code = "NVKR-E-AMBIGUOUS"            // active selection error: ambiguous match
 	CodeUnsupported        Code = "NVKR-E-UNSUPPORTED"          // active axis value outside its v1 domain
 	CodeUnpinnedSource     Code = "NVKR-E-UNPINNED-SOURCE"      // component lacks a full commit SHA / tree hash
 	CodeTagToolchain       Code = "NVKR-E-TOOLCHAIN-TAG"        // toolchain image referenced by tag, not digest
 	CodeInvalidCatalog     Code = "NVKR-E-INVALID-CATALOG"      // catalog failed schema/consistency validation
 	CodePreflightFailed    Code = "NVKR-E-PREFLIGHT-FAILED"     // host diverges from the selected builder profile on a fail-closed field
-	CodeBuilderNotProvided Code = "NVKR-E-BUILDER-NOT-PROVIDED" // builder profile does not provide a builder the selected build requires
+	CodeBuilderNotProvided Code = "NVKR-E-BUILDER-NOT-PROVIDED" // reserved: deferred builder profile lacks a required builder
 	CodeSignatureInvalid   Code = "NVKR-E-SIGNATURE-INVALID"    // a signature failed to verify (crypto gate, before digest compare)
 
 	// Band 20–29 — build / verify / trust-policy / disk.
@@ -68,12 +68,12 @@ const (
 	CodeGateUnmet          Code = "NVKR-E-GATE-UNMET"           // an independent gate (e.g. conformance) has no matching passing result
 	CodeUnverifiedRef      Code = "NVKR-E-UNVERIFIED-REF"       // a resolved digest/signature did not verify
 	CodeProvenanceMissing  Code = "NVKR-E-PROVENANCE-MISSING"   // required provenance/evidence is absent
-	CodeInventoryUnpinned  Code = "NVKR-E-INVENTORY-UNPINNED"   // the inventory ref is not pinned by digest
+	CodeInventoryUnpinned  Code = "NVKR-E-INVENTORY-UNPINNED"   // reserved: deferred inventory ref is not pinned by digest
 	CodeImmutableViolation Code = "NVKR-E-IMMUTABLE-VIOLATION"  // an attempt to mutate an immutable publication
-	CodeWithdrawn          Code = "NVKR-E-WITHDRAWN"            // a signed withdrawn status declaration applies (fail closed)
+	CodeWithdrawn          Code = "NVKR-E-WITHDRAWN"            // reserved: deferred signed withdrawal applies
 	CodeUnpinnedInput      Code = "NVKR-E-UNPINNED-INPUT"       // a non-content-addressable input under air-gap/mirror
 	CodePipelineDrift      Code = "NVKR-E-PIPELINE-DRIFT"       // a committed pipeline diverges from its IR (ADR-21)
-	CodeStatusCheckpoint   Code = "NVKR-E-STATUS-CHECKPOINT"    // a signed lifecycle checkpoint is missing, stale, or rolled back
+	CodeStatusCheckpoint   Code = "NVKR-E-STATUS-CHECKPOINT"    // reserved: deferred lifecycle checkpoint is missing, stale, or rolled back
 	CodePinSetMismatch     Code = "NVKR-E-PIN-SET-MISMATCH"     // derived member disagrees with its pinned umbrella
 	CodeRegistryAuthFailed Code = "NVKR-E-REGISTRY-AUTH-FAILED" // registry authentication or authorization was refused
 	CodeRegistryRejected   Code = "NVKR-E-REGISTRY-REJECTED"    // registry permanently rejected a publication request

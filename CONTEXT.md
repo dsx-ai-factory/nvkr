@@ -98,6 +98,60 @@ _Avoid_: Bundle, mutable tag, clearance
 Consumer-owned requirements defining the acceptance scope, identities, evidence, and lifecycle state required for a Release. Acceptance of build evidence does not establish full release qualification or clearance.
 _Avoid_: Signing configuration, verification result, producer assertion
 
+## Shared vocabulary
+
+Use qualified names when a word has several meanings.
+
+| Word | Use | Meaning |
+|---|---|---|
+| Profile | Builder profile | A deferred signed description of the builder and its execution constraints. |
+| Profile | Validation profile | Diagnostic suite configuration; it does not select release acceptance policy. |
+| Profile | Local publication profile | Environment settings for the bounded local publication contract. |
+| Catalog | Component catalog | Pinned producer declarations selected by a Definition. |
+| Catalog | Validator catalog | Suite registrations selected for diagnostic execution. |
+| Bundle | Generated execution bundle | Provider files and their manifest carrying a Plan. |
+| Bundle | Binary bundle | Executable files and installation metadata for an Artifact. |
+| Bundle | OCI bundle | A delivered archive of producer-rendered files. |
+| Bundle | Attestation bundle | A signature and its supporting verification material. |
+
+### Output formats and producer output types
+
+A Definition's output format names the delivered representation. A component's output type names what
+its producer emits. They are separate choices: a `host-package` producer can supply an `executable` or
+`apt-repository` output. `catalog list --output-type` filters producer output types.
+
+| Definition output format | Internal Plan package kind |
+|---|---|
+| `executable` | `binary-bundle` |
+| `oci` | `container-image` |
+| `apt-repository` | `apt-repository` |
+| `helm-oci` | `helm-oci` |
+| `bundle-oci` | `bundle-oci` |
+| `disk-image` | `disk-image` |
+| `debian-package` | `host-package` |
+
+Release browsing uses the Definition words. Plan package kinds retain their existing bytes until the
+Plan needs a new major version for another reason; vocabulary alone does not trigger a version bump.
+
+### Build network request and admission
+
+A component requests `none` or `default` build networking. The Environment separately admits producer
+requests through `offline-only` or `producer-declared`; omission means `offline-only`.
+`producer-declared` does not turn on networking for producers that request `none`. Source fetching and
+builder-specific network enforcement retain their own contracts.
+
+### Run stages
+
+| Stage | Purpose |
+|---|---|
+| Plan | Resolve pinned producers and inspect the generated graph and required outputs. |
+| Execute | Generate provider files or execute a local attempt. |
+| Evidence | Check artifacts and run the admitted qualification workflow. |
+| Records | List and inspect recorded attempts. |
+
+These stages organize work within the Run object. They introduce no additional lifecycle objects or
+acceptance claims.
+
 ## Definition and production relationships
 
 **Composite Definition**:
@@ -368,7 +422,15 @@ Acceptance of a Release's signed membership, each named output's signatures and 
 _Avoid_: Payload verification, deployment readiness, full release acceptance
 
 **Evidence lane**:
-The contract governing an artifact's evidence. The supported production lane is pipeline-attested; the qualified reproduction and release lane is retired. Static or dry-run output is unqualified. Under the contract, locally signed publications under the local publication profile use the `unqualified-local-execution` lane, limited to artifact-publication and selected-boot scopes and never release; that publication and its verification are deferred and fail closed. ADR-16's implemented local qualification rehearsal signs locally in that lane under its own rules.
+The public evidence lane and the factory evidence tier describe the same claim. The supported production
+lane is `pipeline-attested`; the `qualified` reproduction and release lane is retired. Static or dry-run
+output uses `static-unqualified`; local execution uses `unqualified-local-execution`.
+Under the contract, locally signed publications under the local publication profile use
+`unqualified-local-execution`, limited to artifact-publication and selected-boot scopes and never release;
+that publication and its verification are deferred and fail closed. ADR-16's implemented local
+qualification rehearsal signs locally in that lane under its own rules.
+The internal per-artifact labels `unqualified`, `qualified-execution` and `profile-free-acquisition`
+remain separate; current consumers reject `qualified-execution`.
 _Avoid_: Build category, signing mode, release status
 
 **Authenticated receipt**:
@@ -502,6 +564,10 @@ per-build indexes remain internal handoffs. The root signature covers these byte
 authored lifecycle objects or qualified evidence receipts. Run completion remains a separate claim.
 An explicit OCI representation is recorded in the digest-bound root-index annotation; inspecting that
 selection does not authorize rewriting a member or infer registry support.
+The root's `qualification` field is separate from the public evidence lane. Roots currently carry
+`diagnostic`, including roots supporting pipeline-attested verification. That field alone neither grants
+nor refuses a public lane. It will adopt the lane vocabulary when the root next needs a major version
+for another reason.
 _Avoid_: Mutable tag, clearance, separately authored product object
 
 **Lifecycle status**:
@@ -512,6 +578,7 @@ _Avoid_: Build status, local clock, mutable release contents
 
 **Component catalog**:
 Reusable producer, source, tool, and pin declarations from which Definitions select their inputs.
+The catalog v3 kind remains `SourceBuildRegistry`; the `Catalog` kind is deferred to catalog v4.
 A registry may select shared, digest-pinned declaration fragments; its lock still owns the complete expanded
 source and artifact key sets. Fragments are authoring inputs, not additional lifecycle objects.
 Command operands may reference confined files; loading expands their exact bytes into the existing argv.
@@ -524,6 +591,9 @@ _Avoid_: Inventory, registry destination
 **Component producer**:
 A catalog declaration describing how to build or acquire a named component from pinned inputs and which target
 platforms it supports. It carries build or acquisition instructions, never a deployment placement taxonomy.
+Producer mode `acquired` describes byte-preserving acquisition of a pinned prebuilt artifact. Internal
+`pull` and `prebuilt-acquire` terms, and the `prebuilt-acquire/v2` and `acquired/v2` provenance build types,
+retain their existing identities.
 _Avoid_: Named output, artifact, authored build group
 
 **Pinned-tool producer**:
