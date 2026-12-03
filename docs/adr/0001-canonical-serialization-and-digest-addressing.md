@@ -132,6 +132,7 @@ changed shapes are:
 | Composite Run plan (ADR-26) | `nvkr.dev/run-plan/v6`, carrying the composition record; plain Plans stay v5 |
 | Run and Release views | `nvkr.dev/run/v4`, `nvkr.dev/release/v4` |
 | Composite Run record and publication root (ADR-26) | `nvkr.dev/run/v5`, `nvkr.dev/publication-root/v5`, each carrying the composition record; plain records stay v4 and OCI media types are unchanged |
+| Selective boot Run record (ADR-20) | `nvkr.dev/run/v6`, for a Run compiled from a selective boot Plan; only a complete one carries its sorted, pinned `bootInventories`, and a composite one also carries the composition record. Other Runs keep v4/v5 bytes and refuse the field |
 
 Definition v5 retains removal of cluster views and adds an explicit required platform set for an aggregate OCI image. Catalog v3 removes delivery categories and node-role affinities. IR v4
 binds typed VM disk, producer, selected toolchain-host platform,

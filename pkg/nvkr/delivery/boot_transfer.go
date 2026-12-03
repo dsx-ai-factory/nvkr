@@ -147,7 +147,7 @@ func copyBootAssets(ctx context.Context, store ObjectStore, reader *bootServingC
 			return nil, err
 		}
 		if !exists {
-			if err := validateBootPin(object); err != nil {
+			if err := ValidateBootPin(object); err != nil {
 				return nil, err
 			}
 			location, err := reader.verify(ctx, object.Object)
@@ -168,7 +168,8 @@ func bootPayloadObject(binding BootAssetBinding) Object {
 	return Object{Key: mirrorBlobKey(binding.SHA256), SHA256: binding.SHA256, Size: binding.Size, MediaType: MediaOctetStream}
 }
 
-func validateBootPin(stored StoredObject) error {
+// ValidateBootPin requires an exact S3 version or a strong quoted ETag.
+func ValidateBootPin(stored StoredObject) error {
 	if len(stored.VersionID) > 1024 || len(stored.ETag) > 1024 ||
 		!utf8.ValidString(stored.VersionID) || strings.ContainsFunc(stored.VersionID, unicode.IsControl) || stored.VersionID == "null" ||
 		(stored.ETag != "" && !validObjectETag(stored.ETag)) || (stored.VersionID == "" && stored.ETag == "") {
@@ -207,7 +208,7 @@ func recheckBootAssets(ctx context.Context, store ObjectStore, reader *bootServi
 			return e.New(e.CodeVerifyFailed, "boot record differs from exact expected output or raw bytes")
 		}
 		previous = binding.Output
-		if err := validateBootPin(record.Object); err != nil {
+		if err := ValidateBootPin(record.Object); err != nil {
 			return err
 		}
 		location, err := bootServingURL(reader.config, record.Object.Object)

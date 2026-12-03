@@ -4,6 +4,9 @@
 package buildgraph_test
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,6 +16,59 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
+
+// The first Go probe must use the same explicit environment as preparation and
+// compilation, even when the caller supplies incompatible workspace settings.
+func TestWLIIMDSGoEnvironment(t *testing.T) {
+	cat, err := catalog.LoadContext(t.Context(), catalog.Dir("../../../inputs/catalogs/nvidia-workload-identity"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name string
+		argv []string
+	}{
+		{"vendor", cat.Sources["nvidia-workload-identity"].VendorCommand},
+		{"build", cat.Components[imdsAgent].BuildCommand},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(root, "vendor"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			for _, file := range []string{"go.mod", "go.sum", "vendor/modules.txt"} {
+				if err := os.WriteFile(filepath.Join(root, file), nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			probe := `#!/bin/sh
+set -eu
+test "$GOENV" = off
+test "$GOTOOLCHAIN" = local
+test "$GOWORK" = off
+case "$*" in
+  'env GOVERSION') echo go1.26.10 ;;
+  'env GOOS') echo linux ;;
+  'env GOARCH') echo arm64 ;;
+  'mod download'|'mod verify'|'mod vendor') ;;
+  'build '*) test "$GOPROXY" = off; test "$GOSUMDB" = off; test "$CGO_ENABLED" = 0 ;;
+  *) exit 1 ;;
+esac
+`
+			if err := os.WriteFile(filepath.Join(root, "go"), []byte(probe), 0700); err != nil {
+				t.Fatal(err)
+			}
+			argv := append([]string(nil), test.argv...)
+			argv[2] = strings.NewReplacer("/src", root, "{{.Arch}}", "arm64").Replace(argv[2])
+			cmd := exec.CommandContext(t.Context(), argv[0], argv[1:]...)
+			cmd.Dir = root
+			cmd.Env = append(os.Environ(), "PATH="+root+string(os.PathListSeparator)+os.Getenv("PATH"), "GOENV=/nonexistent/goenv", "GOTOOLCHAIN=auto", "GOWORK=/nonexistent/go.work")
+			if output, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("recipe inherited caller Go settings: %v\n%s", err, output)
+			}
+		})
+	}
+}
 
 func wliCode(err error) e.Code {
 	if coded, ok := err.(*e.Error); ok {

@@ -90,9 +90,30 @@ trusted import and external boot acceptance remain unimplemented. The admitted i
 is owned by #516's mkosi EFI lane after step 3 and NVKE #2365. NVKE owns CRD/script conventions and
 registration; generic NVKR delivery, signature and lifecycle owners retain their existing boundaries.
 
-Generated selective execution remains rejected before effects pending its configuration/generation owner;
-static Plan compilation and lifecycle APIs do not establish hosted Run completion. No selective provider,
-independent provisioning-client, chainload, boot, qualification or organizational ratification evidence is claimed.
+Generated GitHub execution is admitted only for hosted Linux jobs, keyless cosign signing and
+`per-output-v1` publication. Each destination's `prepare-boot` and `publish-boot` phases run as separate
+jobs. The ordinary object publication executor routes them to `lifecycle.ExecuteGitHubBootPublication`,
+which calls `WithPreparedBootAssets` and `PublishBootSelection`; the command layer only dispatches. Only
+those jobs receive the S3 writer role and serving reader. A bearer reader must be a dedicated secret:
+Environment validation refuses `NVKR_` secrets and any credential the Environment already binds
+(`TestBootBearerReaderIsDedicatedSecret`). The final phase reads the aggregate invocation
+from release metadata as a description that membership authentication must match. Hosted finalization
+requires every provider job, including both phases, and records each destination's pinned inventory
+locator as `bootInventories` in a `nvkr.dev/run/v6` Run. Only a complete v6 Run carries locators, one per
+sorted destination; v4/v5 Runs refuse the field. Local/dry-run, development, Tekton, GitLab, projection-plugin,
+aggregate-only and `execute-node` phase routes return `CodeEngineCapability` before output.
+`TestBootGeneratedWorkflowOrdersPhasesAndSplitsCredentials`,
+`TestBootPhaseJobsReadRegistryWithoutWriteCredential`, `TestBootPublicationRefusesUnadmittedRoutes`,
+`TestBootFinalizationRequiresEveryPhaseJob` (Linux) and `TestHostedBootInventoriesRequireExactPinnedLocators`
+cover order, credential split, refusals and finalization on a synthetic Environment v3 fixture.
+`TestBootFinalSourcesBindAggregateMetadata` binds the final phase's invocation to release metadata whose
+root matches the published aggregate. `TestBootRunMajorCarriesOnlyCompleteLocators` covers the Run major.
+`TestBootPhasesRoundTripRecordsIntoRunLocator` carries the preparation record to the final phase and the
+final record into the Run locator through a synthetic lifecycle publisher. No local fixture reaches a
+completed per-output hosted finalization, so `bootInventories` in a written Run is first exercised by #383.
+No maintained Environment carries a selective destination yet, and no maintained bundle changed. These
+are generation and contract checks only. No selective provider Run, independent provisioning-client,
+chainload, boot, qualification or organizational ratification evidence is claimed.
 Existing full-mirror evidence is unchanged. See the [operator boundary](../../publication-architecture.md#selective-boot-assets).
 
 | Owner | Outstanding scope |
@@ -100,7 +121,7 @@ Existing full-mirror evidence is unchanged. See the [operator boundary](../../pu
 | [#515](https://github.com/dsx-ai-factory/nvkr/issues/515) | Core selection, raw-member proofs, limited receipts, serving, recovery and S3-only verification are contract-tested; external acceptance remains with the owners below. |
 | [#517](https://github.com/dsx-ai-factory/nvkr/issues/517) | Catalog Go module/template candidate uses the CRD from pinned NVKE source; NVKR's root module remains agnostic. Production integration, admitted imager profile, authority/dependency joins, signed packaging, trusted import and chainload/imaging/first-boot evidence remain. |
 | [#516](https://github.com/dsx-ai-factory/nvkr/issues/516) | Signed EFI member/platform/profile binding; separate mkosi producer lane. |
-| [#384](https://github.com/dsx-ai-factory/nvkr/issues/384) | Selective configuration, regeneration and required finalization, preserving full-mirror defaults. |
+| [#384](https://github.com/dsx-ai-factory/nvkr/issues/384) | Generated GitHub phase orchestration, credential split and required finalization are contract-tested. The approved maintained Definition, Environment v3 destination and regenerated bundle remain. |
 | [#383](https://github.com/dsx-ai-factory/nvkr/issues/383) | Provider/Run selected-only inventory, original proofs, pinned-read/fault evidence and independent S3-only client access. |
 | [#385](https://github.com/dsx-ai-factory/nvkr/issues/385) | CLI/SDK adapters with limited results and preserved full-mirror behavior. |
 
