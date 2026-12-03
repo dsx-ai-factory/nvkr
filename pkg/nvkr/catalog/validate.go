@@ -260,7 +260,7 @@ func validateComponent(name string, c Component) error {
 		return e.New(e.CodeInvalidCatalog,
 			"component %q: buildNetwork %q is unsupported (none|default)", name, c.BuildNetwork)
 	}
-	if c.BuildNetwork != "" && (!c.FromSource || c.BuilderType != BuilderVMImage && c.BuilderType != BuilderNativeGo) {
+	if c.BuildNetwork != "" && (!c.FromSource || c.BuilderType != BuilderVMImage && c.BuilderType != BuilderNativeGo) && !(c.ToolchainTool != "" && c.BuildNetwork == "none") {
 		return e.New(e.CodeInvalidCatalog,
 			"component %q: buildNetwork requires a from-source vm-image component", name)
 	}

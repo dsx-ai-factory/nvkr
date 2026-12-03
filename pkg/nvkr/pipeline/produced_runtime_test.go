@@ -157,6 +157,28 @@ func TestProducedRuntimeReceiptRevocation(t *testing.T) {
 			}
 			defer receipt.Close()
 			switch change {
+			case "exact":
+				if err := receipt.AuthenticateResultContext(t.Context(), result); err != nil {
+					t.Fatalf("original result: %v", err)
+				}
+				for _, field := range []string{"bytes", "source", "qualification", "path", "engine"} {
+					changed := result
+					switch field {
+					case "bytes":
+						changed.SHA256 = FileDigest([]byte("substituted"))
+					case "source":
+						changed.InputDigest = FileDigest([]byte("substituted"))
+					case "qualification":
+						changed.Qualification = "qualified"
+					case "path":
+						changed.Path += "-other"
+					case "engine":
+						changed.EngineClass = "other"
+					}
+					if err := receipt.AuthenticateResultContext(t.Context(), changed); code(err) != e.CodeVerifyFailed {
+						t.Fatalf("substituted %s: %v", field, err)
+					}
+				}
 			case "changed archive":
 				if err := os.WriteFile(payload, []byte("changed"), 0600); err != nil {
 					t.Fatal(err)
@@ -194,7 +216,7 @@ func TestProducedRuntimeProcessContinuity(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("runtime consumption requires native Linux")
 	}
-	for _, change := range []string{"exact", "manifest", "daemon", "image", "archive", "closed", "wrong build"} {
+	for _, change := range []string{"exact", "manifest", "daemon", "image", "archive", "closed", "wrong build", "unsupported runtime"} {
 		t.Run(change, func(t *testing.T) {
 			opts := RunOptions{SourceRoot: filepath.Join(t.TempDir(), "src")}
 			graph := sampleGraph()
@@ -250,10 +272,25 @@ load) cat > %q; printf 'load\n' >> %q;;
 info) cat %q;;
 version) printf '{}';;
 image) [ "$5" = %q ] || exit 1; cat %q;;
+run|create) exit 0;;
 *) exit 99;;
 esac
 `, filepath.Join(dir, "loaded"), filepath.Join(dir, "loads"), filepath.Join(dir, "daemon"), imageID, filepath.Join(dir, "image")))
 			binary := filepath.Join(dir, "docker")
+			if change == "unsupported runtime" {
+				unsupported := filepath.Join(dir, "unsupported")
+				if err := os.Rename(binary, unsupported); err != nil {
+					t.Fatal(err)
+				}
+				_, err := receipt.prepare(t.Context(), unsupported, digest, node.Component, node.Platform)
+				if code(err) != e.CodeEngineCapability {
+					t.Fatalf("unsupported runtime: %v", err)
+				}
+				if _, err := os.Stat(filepath.Join(dir, "loads")); !os.IsNotExist(err) {
+					t.Fatal("unsupported runtime executed before admission")
+				}
+				return
+			}
 			if _, err := receipt.prepare(t.Context(), binary, digest, node.Component, node.Platform); err != nil {
 				t.Fatal(err)
 			}
@@ -262,6 +299,12 @@ esac
 				t.Fatal("runtime did not load held production bytes", err)
 			}
 			want := e.CodePreflightFailed
+			processOptions := RunOptions{Ctx: t.Context(), Runtime: binary, RuntimeTool: receipt}
+			for _, operation := range []string{"run", "create"} {
+				if err := runContainerRuntime(processOptions, operation); err != nil {
+					t.Fatalf("live receipt at %s: %v", operation, err)
+				}
+			}
 			switch change {
 			case "exact", "manifest":
 				want = ""
@@ -285,6 +328,13 @@ esac
 				want = e.CodeVerifyFailed
 			}
 			_, err = receipt.prepare(t.Context(), binary, digest, node.Component, node.Platform)
+			if change == "archive" || change == "closed" {
+				for _, operation := range []string{"run", "create"} {
+					if err := runContainerRuntime(processOptions, operation); code(err) != e.CodeVerifyFailed {
+						t.Fatalf("revoked receipt at %s: %v", operation, err)
+					}
+				}
+			}
 			if code(err) != want {
 				t.Fatalf("got %v, want %s", err, want)
 			}

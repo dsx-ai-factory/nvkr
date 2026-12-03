@@ -142,7 +142,7 @@ func runtimeGroupTargets(plan *Plan) (map[string]string, error) {
 		if tool.Format != "oci" {
 			continue
 		}
-		if plan.Environment.GitHubARC != "" || plan.Environment.Tekton != nil {
+		if plan.Environment.Tekton != nil {
 			return nil, e.New(e.CodeEngineCapability, "Run-built runtimes require local or generic native GitHub execution")
 		}
 		targets[tool.BuildTarget] = tool.Platform

@@ -154,6 +154,7 @@ consumes unchanged. The derivation is a pure, deterministic function of the comp
 | Input | Rule | Conflict |
 |---|---|---|
 | Named outputs | Disjoint union. Each output declaration is copied unchanged except for catalog path rebasing below. Output names are preserved; there is no prefixing, renaming or namespacing. The union is sorted by name. | The same output name in two members is an error, even if the declarations are identical. There is no deduplication. |
+| Internal tools | Disjoint union, sorted by name, with declaring-member attribution separate from delivered outputs. Catalog overrides and inherited stacks follow the same rebasing rules as outputs. Every selected tool remains a required native build use. | Duplicate names fail even for identical declarations; missing attribution, producer or evidence fails completeness. |
 | Composite-owned outputs | Append ordinary component-backed outputs after member admission. Inventory package dependencies may reference the complete ordinary member union; every member output is preserved. Attribution is composite-owned, with no member name. | Collision with a member output, missing or incompatible material, or cycle is an error. |
 | Per-output catalog | Without a catalog list, every ordinary output receives an explicit stack inherited from its member unless overridden. With a list, an omitted ordinary output override stays omitted and selects from the shared effective list under ADR-11. Composite-owned outputs resolve their explicit catalog locators relative to the composite. Base and overlay locators are rebased from the member's directory to the composite's directory. Member locators must be relative; absolute locators are rejected, not rebased, matching compile-input capture. | An absolute base or overlay locator, or a rebased locator outside the admitted input root, is an error. |
 | Top-level `catalogs` | Every member's optional ordered candidate list, after rebasing, must be identical. It becomes the effective Definition's list; order never breaks a producer collision. | Any difference, including an omitted list in only some members, is an error. |
@@ -201,7 +202,7 @@ cannot be selected with `--definition` and has no file. `definition inspect` may
 
 The new family is registered in ADR-01 when implemented. A composite's Plan, Run record and publication-root
 metadata carry a **composition record**: the composite digest, the effective Definition digest, every member's
-`(name, digest)`, the declared variants and composite-owned declarations, and every output's attribution. Plans, Run
+`(name, digest)`, the declared variants and composite-owned declarations, and every output's attribution. Optional internal-tool attribution records each required producer's declaring member and is omitted when empty. Plans, Run
 records and publication roots that carry a composition record use new schema majors; records of plain
 Definitions keep their current schemas and bytes. A record without declared variants omits the field and keeps
 its bytes. A reader that does not admit the new major rejects it. A reader that admits it requires a complete,
@@ -217,8 +218,11 @@ Plan's resolved producers; a saved Plan cannot drop a declaration it needs. Plan
 composite-owned declaration with the exact effective output, so a substituted effective digest cannot change it. A consumer that needs those checks
 binds the Plan through an exact-input expectation (§10).
 
-Each variant producer is attributed to the member that selected it. Every native build belongs to one named
-output, the record attributes that output to one member or its explicit composite owner, and the Plan records the build's resolved producers.
+Each variant producer is attributed to the member that selected it. Each native build of a delivered output
+belongs to that named output, which the record attributes to a member or its explicit composite owner.
+An internal-tool build belongs to its declaring member. The record carries those declaring Definitions and
+checks their digests against the pinned members before accepting tool attribution. The Plan records each
+build's resolved producers.
 
 The existing `definitionDigest` field binds the composite digest for a composite and the Definition digest for a
 plain Definition. Records carry an explicit definition kind so a verifier always recomputes under the right

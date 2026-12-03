@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:d2f8a02672184e39571c1565d35fd4e8fe4cdd02435a58a2528ceaff9bea65f2",
-  "catalogDigest": "sha256:3397f8677044418793b65e4fa4f1723187da873f245fd8188b87172c5cb71028",
+  "catalogDigest": "sha256:fb467ea57ff95d06ef0560687fcc1355e872d94410b8ffaee224bf497ead54c0",
   "components": [
     "nktp-operator-image"
   ],
@@ -29,7 +29,7 @@
     "platform": "linux/amd64",
     "schemaVersion": "nvkr.dev/ir/v4"
   },
-  "name": "nktp-operator-image",
+  "name": "nktp-operator-image/linux/amd64",
   "platform": "linux/amd64",
   "resolvedComponents": [
     {

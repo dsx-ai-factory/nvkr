@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:d15a354ffc1bdc69d020a0c4f76f85e505f3e7eb944a2d80872dda8c0ff366b4",
-  "catalogDigest": "sha256:3397f8677044418793b65e4fa4f1723187da873f245fd8188b87172c5cb71028",
+  "catalogDigest": "sha256:fb467ea57ff95d06ef0560687fcc1355e872d94410b8ffaee224bf497ead54c0",
   "components": [
     "cert-manager-cainjector-image"
   ],
@@ -29,7 +29,7 @@
     "platform": "linux/amd64",
     "schemaVersion": "nvkr.dev/ir/v4"
   },
-  "name": "cert-manager-cainjector-image",
+  "name": "cert-manager-cainjector-image/linux/amd64",
   "platform": "linux/amd64",
   "resolvedComponents": [
     {

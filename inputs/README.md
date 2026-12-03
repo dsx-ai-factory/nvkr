@@ -77,7 +77,7 @@ It is the fourth maintained bundle alongside the three NVKE composites, without
 adding WLI outputs to those composites. The shared refresh admits its complete
 generated closure and imported action pins; it does not repin the WLI source.
 
-The [AICR example](definitions/aicr/README.md) selects six deployment-bundle formats
+The [AICR example](definitions/accelerated-clusters/README.md) selects six deployment-bundle formats
 from one pinned catalog with a local build-only Environment. Its GB200 NVKE Kubeflow
 training Definition selects three of those formats from the same catalog.
 

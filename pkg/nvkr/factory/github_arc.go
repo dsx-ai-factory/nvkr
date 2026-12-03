@@ -118,6 +118,10 @@ func admitSharedExecutionRequirements(plan *Plan, adapter string) error {
 		len(plan.Environment.Runtime.Variables) != 0 {
 		return deny()
 	}
+	runtimeTargets, err := runtimeGroupTargets(plan)
+	if err != nil {
+		return err
+	}
 	disks := 0
 	for _, build := range plan.Builds {
 		for _, component := range build.ResolvedComponents {
@@ -126,8 +130,8 @@ func admitSharedExecutionRequirements(plan *Plan, adapter string) error {
 			}
 		}
 		for _, instruction := range build.Graph.Nodes {
-			// ADR-27 §8: a pinned tool never joins the ARC disk group, even as a material.
-			if instruction.BuilderType == ir.BuilderPinnedTool {
+			// Pinned tools are admitted only in their separately validated native runtime group.
+			if instruction.BuilderType == ir.BuilderPinnedTool && (instruction.ToolchainProducer == nil || runtimeTargets[build.Name] != build.Platform) {
 				return e.New(e.CodeEngineCapability, "%s native ARC disk route does not admit pinned-tool producer %q", adapter, instruction.Component)
 			}
 			if instruction.Requirements == nil && instruction.BuilderType != ir.BuilderVMImage {

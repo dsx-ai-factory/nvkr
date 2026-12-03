@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-native-local-kvm",
-  "requiresCatalogDigest": "sha256:d8327a90a150e6aa8d493a6b57a6813e9b1cc9b85f7e6f447200e16093e53485",
+  "requiresCatalogDigest": "sha256:e37430d59a870af02c41130467661b26bfae671f33546795a0023b917723c20e",
   "components": {
     "nvke-agent": {
       "component": {

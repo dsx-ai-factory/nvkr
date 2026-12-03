@@ -5,6 +5,9 @@ package factory
 
 import (
 	"context"
+	"maps"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -59,6 +62,9 @@ func TestRunBuiltRuntimeCompilation(t *testing.T) {
 				t.Fatal(err)
 			}
 			plan.DefinitionPath, plan.EnvironmentPath = "examples/definition.yaml", "examples/environment.yaml"
+			t.Run("composite", func(t *testing.T) { testRuntimeComposite(t, definition, environment, stack) })
+			t.Run("alongside ARC", func(t *testing.T) { testRuntimeAlongsideARC(t, plan) })
+			testRuntimeBoundaries(t, plan)
 			if err := plan.Validate(); err != nil {
 				t.Fatal(err)
 			}
@@ -197,6 +203,8 @@ func TestRunBuiltRuntimeSourceConsumer(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			plan.DefinitionPath, plan.EnvironmentPath = "examples/definition.yaml", "examples/environment.yaml"
+			testRuntimeBoundaries(t, plan)
 			if err := admitInternalToolExecution(plan); err != nil {
 				t.Fatal(err)
 			}
@@ -213,6 +221,9 @@ func TestRunBuiltRuntimeSourceConsumer(t *testing.T) {
 				}
 			}
 			t.Run("local owner lifetime", func(t *testing.T) {
+				if runtime.GOOS != "linux" || platform != "linux/"+runtime.GOARCH {
+					t.Skip("owner execution requires the native Linux host")
+				}
 				t.Chdir(t.TempDir())
 				localEnvironment := environment.Clone()
 				localEnvironment.GitHubRunners = nil
@@ -287,5 +298,162 @@ func TestRunBuiltRuntimeGroupRetainsInterveningPackaging(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func testRuntimeComposite(t *testing.T, definition authored.Definition, environment authored.Environment, stack *catalog.Stack) {
+	t.Helper()
+	digest, err := definition.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	composite := authored.CompositeDefinition{APIVersion: authored.CompositeAPIVersion, Kind: authored.CompositeKind, Metadata: authored.Metadata{Name: "composite"}, Members: []authored.CompositeMember{{Name: definition.Metadata.Name, Definition: "member.json", Digest: digest}}}
+	sibling := definition.Clone()
+	sibling.Metadata.Name = "sibling"
+	sibling.InternalTools = nil
+	sibling.Outputs = []authored.DefinitionOutput{{Name: "sibling", Platform: definition.InternalTools[0].Platform, Format: authored.OutputOCI, Components: []string{"runtime"}}}
+	siblingDigest, err := sibling.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	composite.Members = append(composite.Members, authored.CompositeMember{Name: "sibling", Definition: "sibling.json", Digest: siblingDigest})
+	raw := mustCanonical(t, definition)
+	siblingRaw := mustCanonical(t, sibling)
+	composition, err := authored.AdmitComposite(t.Context(), "composite.json", mustCanonical(t, composite), func(_ context.Context, name string) ([]byte, error) {
+		if name == "sibling.json" {
+			return siblingRaw, nil
+		}
+		return raw, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := compileComposition(t.Context(), composition, "environment.json", environment, "test", func(context.Context, authored.Catalog) (*catalog.Stack, error) { return stack, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.InternalTools) != 1 || len(plan.LifecycleOutputs) != 2 {
+		t.Fatal("composite lost tool or added delivery output")
+	}
+	if owner, ok := plan.Composition.InternalToolMemberOf("runtime"); !ok || owner != definition.Metadata.Name {
+		t.Fatal("missing runtime owner")
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(*Plan)
+		code e.Code
+	}{
+		{"missing attribution", func(p *Plan) { p.Composition.InternalTools = nil }, e.CodeUnverifiedRef},
+		{"relabelled to listed member", func(p *Plan) { p.Composition.InternalTools[0].Member = "sibling" }, e.CodeUnverifiedRef},
+		{"missing producer", func(p *Plan) {
+			p.Builds = slices.DeleteFunc(p.Builds, func(b BuildPlan) bool { return b.Name == "internal/runtime" })
+		}, e.CodeUnverifiedRef},
+		{"missing requirement", func(p *Plan) { p.InternalTools = nil }, e.CodePipelineDrift},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			forged := *plan
+			forged.Composition = plan.Composition.Clone()
+			forged.Builds = slices.Clone(plan.Builds)
+			tc.edit(&forged)
+			assertFactoryErrorCode(t, forged.Validate(), tc.code)
+		})
+	}
+}
+
+func testRuntimeAlongsideARC(t *testing.T, runtimePlan *Plan) {
+	t.Helper()
+	platform := runtimePlan.InternalTools[0].Platform
+	disk := arcTestPlan(t, platform)
+	cat := disk.CatalogSnapshot
+	cat.Components = maps.Clone(cat.Components)
+	maps.Copy(cat.Components, runtimePlan.CatalogSnapshot.Components)
+	stack, err := catalog.ApplyStack(cat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition := disk.Definition.Clone()
+	definition.InternalTools = runtimePlan.Definition.Clone().InternalTools
+	definition.Outputs = append(definition.Outputs, runtimePlan.Definition.Clone().Outputs...)
+	slices.SortFunc(definition.Outputs, func(a, b authored.DefinitionOutput) int { return strings.Compare(a.Name, b.Name) })
+	environment := disk.Environment.Clone()
+	environment.ToolchainAccess.PublicRoots = uniqueSorted(append(environment.ToolchainAccess.PublicRoots, runtimePlan.Environment.ToolchainAccess.PublicRoots...))
+	plan, err := Compile(t.Context(), definition, environment, stack, "v0.0.0 (test)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.DefinitionPath, plan.EnvironmentPath = "definition.yaml", "environment.yaml"
+	stages, _, err := githubStages(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtimeGroups, diskGroups := 0, 0
+	for _, stage := range stages {
+		if stage.RuntimeGroup != "" {
+			runtimeGroups++
+			for _, node := range stage.Nodes {
+				if node.RunsOn != githubBootstrapRunner(node.RunsOn) || node.Platform != platform {
+					t.Fatal("runtime assigned to ARC or wrong platform")
+				}
+			}
+		}
+		if stage.DiskOutput != "" {
+			diskGroups++
+			for _, node := range stage.Nodes {
+				if node.RunsOn != githubARCRunner(platform) {
+					t.Fatal("disk escaped ARC")
+				}
+			}
+		}
+	}
+	if runtimeGroups != 1 || diskGroups != 1 {
+		t.Fatalf("runtime groups=%d disk groups=%d", runtimeGroups, diskGroups)
+	}
+	writeCheckedBundle(t, t.TempDir(), plan)
+	_, _, err = projectExecutionStages(plan, func(node Node) (Node, error) {
+		placed, err := plan.GitHubExecutionFor(node)
+		if placed.ID == "internal/runtime/sbom" {
+			placed.RunsOn = githubARCRunner(platform)
+		}
+		return placed, err
+	}, true)
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+}
+
+func TestCompositeAggregateNamedInternal(t *testing.T) {
+	definition, environment, stack := pinnedToolFactoryInputs(t, func(cat *catalog.Catalog, def *authored.Definition) {
+		component := cat.Components["consumer"]
+		component.Platforms = []string{"linux/amd64", "linux/arm64"}
+		component.Materials = nil
+		component.OutputType = "oci-image"
+		component.ArtifactPath = "out/image.tar"
+		cat.Components["consumer"] = component
+		def.Outputs = []authored.DefinitionOutput{{Name: "internal", Platforms: []string{"linux/amd64", "linux/arm64"}, Format: authored.OutputOCI, Components: []string{"consumer"}}}
+	})
+	environment.RunsOn = ""
+	digest, err := definition.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	composite := authored.CompositeDefinition{APIVersion: authored.CompositeAPIVersion, Kind: authored.CompositeKind, Metadata: authored.Metadata{Name: "composite"}, Members: []authored.CompositeMember{{Name: definition.Metadata.Name, Definition: "member.json", Digest: digest}}}
+	composition, err := authored.AdmitComposite(t.Context(), "composite.json", mustCanonical(t, composite), func(context.Context, string) ([]byte, error) { return mustCanonical(t, definition), nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := compileComposition(t.Context(), composition, "environment.json", environment, "v0.0.0 (test)", func(context.Context, authored.Catalog) (*catalog.Stack, error) { return stack, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	var builds []string
+	for _, build := range plan.Builds {
+		builds = append(builds, build.Name)
+	}
+	if !slices.Equal(builds, []string{"internal/linux/amd64", "internal/linux/arm64"}) || len(plan.InternalTools) != 0 {
+		t.Fatalf("aggregate output misclassified: %v", builds)
 	}
 }

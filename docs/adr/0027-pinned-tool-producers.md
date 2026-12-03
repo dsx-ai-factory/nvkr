@@ -303,7 +303,7 @@ Admission runs before tool acquisition, staging, subprocess or output work.
 | `run local` on Linux | Supported once implemented; `static-unqualified` |
 | `run local` on another host | `engine-capability`; held executable capabilities are Linux-only |
 | `run generate`, hosted GitHub Run | Supported once implemented; `pipeline-attested`, on ADR-18 §3 default hosted routing |
-| Native ARC disk route | Not admitted; `engine-capability`, as ADR-18 limits it to disk producers |
+| Native ARC disk route | Pinned tools cannot execute in an ARC group (`engine-capability`). A separate generic native Run-built runtime group may coexist with unrelated ARC disk jobs in the same Plan. |
 | Qualified execution, `run check-artifacts`, `run qualify` over a pinned-tool output | Deferred; `engine-capability` |
 | Directory output form, companion staging | Deferred; `engine-capability`, or `invalid-catalog` for a malformed declaration (§11) |
 | Authored-file inputs and nested file staging | Implemented and contract-tested under ADR-33; bounded captured files and authenticated regular-file materials only |

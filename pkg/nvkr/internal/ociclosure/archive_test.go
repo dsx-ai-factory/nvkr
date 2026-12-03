@@ -1,0 +1,72 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package ociclosure
+
+import (
+	"archive/tar"
+	"bytes"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"testing"
+
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+)
+
+// The standard writer does not emit sparse archives. Build each PAX header as
+// an ordinary entry, then change its type and checksum to the PAX wire format.
+func sparseRuntimeMember(t *testing.T, name string, size int64) []byte {
+	t.Helper()
+	var records strings.Builder
+	for _, pair := range [][2]string{{"GNU.sparse.size", strconv.FormatInt(size, 10)}, {"GNU.sparse.numblocks", "1"}, {"GNU.sparse.map", "0,0"}} {
+		body := pair[0] + "=" + pair[1] + "\n"
+		length := len(body) + 2
+		for len(strconv.Itoa(length))+1+len(body) != length {
+			length = len(strconv.Itoa(length)) + 1 + len(body)
+		}
+		fmt.Fprintf(&records, "%d %s", length, body)
+	}
+	var output bytes.Buffer
+	w := tar.NewWriter(&output)
+	if err := w.WriteHeader(&tar.Header{Name: "PaxHeaders/runtime", Typeflag: tar.TypeReg, Mode: 0600, Size: int64(records.Len())}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte(records.String())); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0600}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	raw := output.Bytes()
+	raw[156] = tar.TypeXHeader
+	copy(raw[148:156], []byte("        "))
+	var sum int
+	for _, value := range raw[:512] {
+		sum += int(value)
+	}
+	copy(raw[148:156], []byte(fmt.Sprintf("%06o\x00 ", sum)))
+	return raw[:len(raw)-1024]
+}
+
+func TestRuntimeArchiveDecodedBudget(t *testing.T) {
+	first := sparseRuntimeMember(t, "blobs/sha256/"+strings.Repeat("a", 64), 33<<20)
+	second := sparseRuntimeMember(t, "blobs/sha256/"+strings.Repeat("b", 64), 33<<20)
+	raw := append(append(first, second...), make([]byte, 1024)...)
+	reader := tar.NewReader(bytes.NewReader(raw))
+	for range 2 {
+		header, err := reader.Next()
+		if err != nil || header.Size != 33<<20 || header.Typeflag != tar.TypeReg {
+			t.Fatalf("invalid sparse fixture: %+v, %v", header, err)
+		}
+	}
+	_, err := InspectRuntimeArchive(t.Context(), bytes.NewReader(raw), "linux/amd64")
+	var coded *e.Error
+	if !errors.As(err, &coded) || coded.Code != e.CodeVerifyFailed || !strings.Contains(err.Error(), "decoded member budget") {
+		t.Fatalf("sparse archive bypassed cumulative budget: %v", err)
+	}
+}

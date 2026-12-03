@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# Development-only policy for the complete 69-output candidate.
+# Development-only policy for the complete 53-output candidate (85 native producer selections).
 # Pins are independent of producer artifacts. Real producer/hosted acceptance follows merge.
 # cosign v3.1.3 binaries match the official release assets and cosign_checksums.txt:
 # https://github.com/sigstore/cosign/releases/tag/v3.1.3

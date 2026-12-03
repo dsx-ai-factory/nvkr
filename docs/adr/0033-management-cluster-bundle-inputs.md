@@ -164,6 +164,8 @@ A pinned compiler or build-service image may be an explicit construction input. 
 consumer execution. The runtime is built from pinned source in the Run, and a process-local receipt binds
 its native image closure to the producer and Build Digest. Hosted production and consumption share one
 native runner process; serialized results and caller-supplied image IDs cannot restore that receipt.
+A digest-pinned base image may supply a runtime's content when the runtime is built inside the Run
+and its produced image closure is authenticated before consumer execution.
 The pinned AICR release executable remains a separate tool input.
 
 An ordinary source packaging producer may select the same internal toolchain. This route admits
@@ -174,8 +176,8 @@ identity. Networked vendoring, alternate builders and prebuilt image overrides a
 
 An inventory image reference is one architecture-neutral OCI image-index digest covering the required
 `linux/amd64` and `linux/arm64` children. It retains both native subjects and evidence; it must not substitute
-the renderer's native child digest. An acquired image pair needs admitted aggregate packaging before this
-contract can be exercised. Neither one native test nor an emulated run establishes both-architecture support.
+the renderer's native child digest. Acquired image-index packaging authenticates both native results
+and preserves their pinned child manifests. Neither one native test nor an emulated run establishes both-architecture support.
 
 For Temporal chart 0.74.0 only, njhensley accepted a temporary exception on 2026-12-03:
 `temporalio/server:1.30.3`, `temporalio/admin-tools:1.30.3` and `temporalio/ui:2.48.1` may
