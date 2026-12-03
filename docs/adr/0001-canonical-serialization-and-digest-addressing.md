@@ -76,8 +76,9 @@ The two-minor-release window in ADR-17 governs migration from existing headers a
 Adding `kind` accepts its absence during the window. Moving `schemaVersion` to `apiVersion` takes a new major
 and retains the original decoder. Migration acceptance tests must reject mixed `apiVersion`/`schemaVersion`
 selectors (even when they agree), conflicting selectors and a wrong `kind`. Missing-kind compatibility
-applies only to the designated legacy forms. These decoder changes are staged work, not implemented by
-this rule alone.
+applies only to the designated legacy forms. For each supported legacy Environment version, migration
+acceptance tests must replay captured inputs and assert unchanged Environment and Plan identities.
+These decoder changes are staged work, not implemented by this rule alone.
 Generated and signed records retain their existing schemas, exact bytes and version-specific decoders.
 
 ### 3. Domain-separated digests
@@ -109,7 +110,7 @@ within the same family from being interpreted.
 - A separate **`--pretty` view** may render an object for humans. It is **display-only and never hashed**.
   Run Plan inspection validates the complete canonical source before producing text, pretty JSON, graph
   projections or semantic comparisons. These descriptive outputs cannot replace a canonical Plan or restore
-  execution/evidence authority. The exact `run plan --json` result has no appended whitespace.
+  execution/evidence authority. The exact `run plan --format json` result has no appended whitespace.
 - **Result streams** (canonical objects) go to **stdout** or `--out` files; **logs and diagnostics** go to
   **stderr**; `--output json` emits **exactly one** canonical document. `stdout` never carries a log line, so
   results are always machine-consumable.

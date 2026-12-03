@@ -3,7 +3,7 @@
 
 //go:build linux || darwin
 
-package conformance
+package kubeprofile
 
 import (
 	"context"
@@ -13,11 +13,11 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func openPrivateKubeconfig(ctx context.Context, tool Tool) (*heldfile.File, error) {
+func openPrivate(ctx context.Context, path, digest string) (*heldfile.File, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	fd, err := unix.Open(tool.Path, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -28,10 +28,10 @@ func openPrivateKubeconfig(ctx context.Context, tool Tool) (*heldfile.File, erro
 		return nil, err
 	}
 	if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
-		return nil, failure("kubeconfig must be an owner-only regular file")
+		return nil, ErrNotPrivate
 	}
-	if info.Size() < 0 || info.Size() > 1<<20 {
-		return nil, failure("kubeconfig byte budget")
+	if info.Size() < 0 || info.Size() > MaxBytes {
+		return nil, ErrByteBudget
 	}
-	return heldfile.FromReaderContext(ctx, file, heldfile.Options{Label: "private kubeconfig", MaxBytes: 1 << 20, ExpectedDigest: tool.Digest})
+	return heldfile.FromReaderContext(ctx, file, heldfile.Options{Label: "private kubeconfig", MaxBytes: MaxBytes, ExpectedDigest: digest})
 }

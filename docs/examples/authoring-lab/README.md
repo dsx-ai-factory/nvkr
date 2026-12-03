@@ -73,7 +73,7 @@ Inspect the retained workspace:
 The program mechanically writes complete JSON Definitions from the baseline to make the changed field
 obvious. This is fixture setup, not a Definition inheritance API. JSON is accepted by the authored YAML
 loader; these indented inputs and the report are not stored canonical identity objects. The Plan files are
-unmodified `run plan --json` result streams.
+unmodified `run plan --format json` result streams.
 
 ## Understand each change
 
