@@ -6,6 +6,7 @@ package sourcegit
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -212,6 +213,8 @@ func TestSubmodulePinsRejectBeforeFilesystemWork(t *testing.T) {
 		{"floating commit", func(p *SubmodulePin) { p.Commit = "main" }, e.CodeUnpinnedSource},
 		{"missing tree", func(p *SubmodulePin) { p.TreeHash = "" }, e.CodeUnpinnedSource},
 		{"credential URL", func(p *SubmodulePin) { p.Repository = "https://synthetic@example.test/child" }, e.CodeEngineCapability},
+		{"empty query", func(p *SubmodulePin) { p.Repository += "?" }, e.CodeEngineCapability},
+		{"empty fragment", func(p *SubmodulePin) { p.Repository += "#" }, e.CodeEngineCapability},
 		{"remote helper", func(p *SubmodulePin) { p.Repository = "ext::must-not-run" }, e.CodeEngineCapability},
 		{"relative URL", func(p *SubmodulePin) { p.Repository = "../child" }, e.CodeEngineCapability},
 	} {
@@ -221,6 +224,43 @@ func TestSubmodulePinsRejectBeforeFilesystemWork(t *testing.T) {
 			err := InspectPinnedSubmodules(t.Context(), nil, "/nonexistent/submodule-inspection", valid.Commit, valid.TreeHash, []SubmodulePin{pin})
 			if got := errorCode(err); got != row.want {
 				t.Fatalf("admission error=%v, want code %s", err, row.want)
+			}
+		})
+	}
+}
+
+func TestSubmoduleIndexQueryErrors(t *testing.T) {
+	directory, commit, tree, pins := submoduleFixture(t, "")
+	exitOne := exec.CommandContext(t.Context(), "/bin/sh", "-c", "exit 1").Run()
+	for _, row := range []struct {
+		name    string
+		failure error
+		want    e.Code
+	}{
+		{"index mismatch", e.Wrap(e.CodeEngineCapability, exitOne, "Git diff"), e.CodeFetchFailed},
+		{"timeout", e.Wrap(e.CodeTimeout, context.DeadlineExceeded, "query deadline"), e.CodeTimeout},
+		{"bounded output", e.New(e.CodeEngineCapability, "query output exceeded bound"), e.CodeEngineCapability},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			called := false
+			query := func(_ int, args ...string) ([]byte, error) {
+				if args[0] == "diff" {
+					called = true
+					return nil, row.failure
+				}
+				return []byte(localFixtureGit(t, directory, args...) + "\n"), nil
+			}
+			// Preserve NUL-delimited tree records and the exact descriptor bytes.
+			exactQuery := func(limit int, args ...string) ([]byte, error) {
+				if args[0] == "ls-tree" || args[0] == "cat-file" {
+					command := exec.CommandContext(t.Context(), "git", append([]string{"-C", directory}, args...)...)
+					return command.Output()
+				}
+				return query(limit, args...)
+			}
+			err := inspectSubmoduleParent(directory, commit, tree, pins, exactQuery)
+			if !called || errorCode(err) != row.want {
+				t.Fatalf("diff called=%v error=%v, want %s", called, err, row.want)
 			}
 		})
 	}

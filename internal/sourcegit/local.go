@@ -311,7 +311,7 @@ func localCommand(ctx context.Context, environment []string, dir string, check s
 	}
 	// Git owns URL/protocol parsing. Neither authenticated network acquisition
 	// nor local installer copying needs unauthenticated cleartext transports.
-	child = append(child, "GIT_ALLOW_PROTOCOL=https:ssh:file", "GIT_ATTR_NOSYSTEM=1", "GIT_TEMPLATE_DIR=")
+	child = append(child, "GIT_ALLOW_PROTOCOL=https:ssh:file", "GIT_TEMPLATE_DIR=")
 	cmd := exec.CommandContext(ctx, executable, append(prefix, args...)...)
 	cmd.Env = child
 	return cmd, nil

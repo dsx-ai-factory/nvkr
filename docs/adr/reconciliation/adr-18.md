@@ -60,13 +60,24 @@ this change does not claim undeclared-submodule refusal on that route. Private h
 seeds and preparation declared inside catalog fragments remain unsupported. These contracts are not NICo
 build, hosted Run or installation acceptance evidence.
 
-Local contracts cover absolute, escaping and dangling link text through source hashing, copying and
+Local contracts cover absolute, escaping and dangling UTF-8 link text through source hashing, copying and
 archive restoration, plus refusal of writes through symlinked directories. Prepared-source retry coverage
 accepts only a complete reconstructed closure when its receipt is absent. NICo's upstream Scout service
 link is retained unchanged; no catalog patch rewrites it. Focused contracts also cover build mountpoint
 refusal through preserved source links, receipt changes between hashing and reconstruction, independently
 forged child receipts and bytes, warning-only fsck findings, and source preparation under restrictive process
 masks. These local contracts do not extend the NICo build or hosted acceptance evidence below.
+
+Focused regressions reject invalid UTF-8 link targets before canonical hashing, common-directory
+metadata redirects that would change exported line endings, and a ninth child edge even when its
+preparation is nil. Index comparison preserves timeout and bounded-query errors. The Linux cold-child
+fixture observes the selected Git executable, public child repository and absence of the parent token
+and mirror; it also exercises reuse, export and authenticated patch application with system attributes
+disabled. Receipt mutation tests retain their checks after removing the duplicate final reconstruction.
+Checkout mode normalization is limited to prepared parents and children; ordinary local checkout under
+umask 077 retains mode 0600. These are local contract tests, not additional NICo build acceptance.
+Cancellation after prepared-source Git admission returns the timeout code and stops the final command's
+process group; the focused Linux cancellation test also passes with the race detector.
 
 On 2026-12-03, production code matching commit `6bcf25e8eb8eef3777f7ce60c63e9f9cce7ff859` passed
 real network acquisition and independent restored-source inspection for both distinct fetch instructions

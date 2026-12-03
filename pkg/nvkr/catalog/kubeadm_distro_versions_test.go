@@ -4,13 +4,100 @@
 package catalog
 
 import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 )
 
+// Both kubeadm-distro build commands run against a synthetic NVKE tree whose
+// build-deb.sh, dpkg-deb and tar are recording stubs. A valid Makefile revision
+// must reach every packaging call and the checked filename and Version; an
+// invalid one must stop the build before any packaging call.
+func TestKubeadmDistroBuildCommandsTakeTheSourceRevision(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash is required to execute the authored build commands")
+	}
+	bound, err := BindContext(t.Context(), Dir("../../../inputs/catalogs/node-images"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := readRegistry(bound)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const buildDeb = `#!/bin/sh
+set -e
+echo "$1 revision=$DEB_REVISION peers=$PEER_VERSIONS" >> "$PACKAGING_LOG"
+package="$3/nvke-kubeadm-distro-${1#v}_${DEB_REVISION}_${ARCH}.deb"
+printf 'Package: nvke-kubeadm-distro-%s\nArchitecture: %s\nVersion: %s\n' "${1#v}" "$ARCH" "$DEB_REVISION" > "$package"
+`
+	const dpkgDeb = "#!/bin/sh\nsed -n \"s/^$3: //p\" \"$2\"\n"
+	for _, name := range []string{"nvke-kubeadm-distro", "nvke-kubeadm-distro-diagnostic"} {
+		command := registry.Components[name].BuildCommand
+		if len(command) != 3 || command[0] != "bash" || command[1] != "-ec" {
+			t.Fatalf("%s build command is not one bash -ec script: %q", name, command)
+		}
+		for _, tc := range []struct{ name, makefile, revision string }{
+			{"revision 1", "DEB_REVISION ?= 1\n", "1"},
+			{"revision 2", "K8S_VERSIONS ?= v1.36.3\nDEB_REVISION ?= 2\n", "2"},
+			{"missing", "K8S_VERSIONS ?= v1.36.3\n", ""},
+			{"duplicated", "DEB_REVISION ?= 2\nDEB_REVISION ?= 3\n", ""},
+			{"zero", "DEB_REVISION ?= 0\n", ""},
+			{"leading zero", "DEB_REVISION ?= 02\n", ""},
+			{"nonnumeric", "DEB_REVISION ?= 2a\n", ""},
+			{"other operator duplicate", "DEB_REVISION ?= 1\nDEB_REVISION := 2\n", ""},
+			{"empty duplicate", "DEB_REVISION ?= 2\nDEB_REVISION ?= \n", ""},
+			{"override", "DEB_REVISION ?= 1\noverride DEB_REVISION = 2\n", ""},
+		} {
+			t.Run(name+"/"+tc.name, func(t *testing.T) {
+				root := t.TempDir()
+				src, stubs := filepath.Join(root, "src"), filepath.Join(root, "bin")
+				packaging := filepath.Join(src, "os-image", "packages", "kubeadm-distro", "packaging")
+				for path, content := range map[string]string{
+					filepath.Join(packaging, "build-deb.sh"):   buildDeb,
+					filepath.Join(packaging, "..", "Makefile"): tc.makefile,
+					filepath.Join(stubs, "dpkg-deb"):           dpkgDeb,
+					filepath.Join(stubs, "tar"):                "#!/bin/sh\n",
+				} {
+					if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(path, []byte(content), 0o700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				script := strings.ReplaceAll(strings.ReplaceAll(command[2], "{{.Arch}}", "amd64"), "/src/", src+"/")
+				log := filepath.Join(root, "packaging.log")
+				run := exec.CommandContext(t.Context(), "bash", "-ec", script)
+				run.Dir = src
+				run.Env = append(os.Environ(), "PATH="+stubs+string(os.PathListSeparator)+os.Getenv("PATH"), "PACKAGING_LOG="+log, "SOURCE_DATE_EPOCH=1")
+				var stderr bytes.Buffer
+				run.Stderr = &stderr
+				err := run.Run()
+				calls, _ := os.ReadFile(log)
+				if tc.revision == "" {
+					if err == nil || !strings.Contains(stderr.String(), "DEB_REVISION must be one positive integer") || len(calls) != 0 {
+						t.Fatalf("invalid revision admitted: err=%v stderr=%q calls=%q", err, stderr.String(), calls)
+					}
+					return
+				}
+				want := "v1.36.3 revision=" + tc.revision + " peers=v1.36.3 v1.35.3\nv1.35.3 revision=" + tc.revision + " peers=v1.36.3 v1.35.3\n"
+				if err != nil || string(calls) != want {
+					t.Fatalf("revision %s: err=%v stderr=%q calls=%q", tc.revision, err, stderr.String(), calls)
+				}
+			})
+		}
+	}
+}
+
 // The production and diagnostic kubeadm-distro producers must build the same
 // Kubernetes versions and pass that same set to build-deb.sh as its peers.
+// Order is part of the contract: both commands build and list peers in the
+// same order, so the lists are compared as declared, not sorted.
 func TestKubeadmDistroProducersShareOneVersionSet(t *testing.T) {
 	bound, err := BindContext(t.Context(), Dir("../../../inputs/catalogs/node-images"))
 	if err != nil {

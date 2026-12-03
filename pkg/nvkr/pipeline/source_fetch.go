@@ -262,14 +262,17 @@ func gitOut(ctx context.Context, dir string, args ...string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return executeLocalSourceGit(ctx, cmd, args)
+}
+
+func executeLocalSourceGit(ctx context.Context, cmd *exec.Cmd, args []string) (string, error) {
 	configureCommandCancellation(cmd, 10*time.Second)
-	normalizeSourceCheckoutMask(cmd, args)
 	out, err := outputOwnedCommand(ctx, cmd)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", e.Wrap(e.CodeTimeout, ctx.Err(), "git execution canceled")
 		}
-		if args[0] == "fetch" {
+		if len(args) > 0 && args[0] == "fetch" {
 			return "", e.Wrap(e.CodeFetchFailed, err, "local source Git fetch failed; %s", sourcegit.LocalCredentialPolicy)
 		}
 		return "", err

@@ -6,9 +6,8 @@ package sourcegit
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
-	"io/fs"
-	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sourceinput"
 )
 
 const maxSubmoduleDescriptor = 64 << 10
@@ -95,7 +95,7 @@ func validateSubmodulePins(pins []SubmodulePin) error {
 		return e.New(e.CodeInvalidCatalog, "submodule inspection requires between 1 and 256 explicit materials")
 	}
 	for i, pin := range pins {
-		if !safeSubmodulePath(pin.Path) || i > 0 && pins[i-1].Path >= pin.Path {
+		if !sourceinput.SafePath(pin.Path) || i > 0 && pins[i-1].Path >= pin.Path {
 			return e.New(e.CodeInvalidCatalog, "submodule paths must be safe, unique and sorted")
 		}
 		for _, previous := range pins[:i] {
@@ -106,26 +106,11 @@ func validateSubmodulePins(pins []SubmodulePin) error {
 		if !gitObjectID.MatchString(pin.Commit) || !gitObjectID.MatchString(pin.TreeHash) {
 			return e.New(e.CodeUnpinnedSource, "submodule %q requires exact commit and tree pins", pin.Path)
 		}
-		u, err := url.Parse(pin.Repository)
-		if err != nil || u.Scheme != "https" || u.Host == "" || u.Path == "" || u.Path == "/" ||
-			u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" ||
-			strings.ContainsAny(pin.Repository, "\x00\r\n\t ") {
+		if !sourceinput.SafeRepository(pin.Repository) {
 			return e.New(e.CodeEngineCapability, "submodule %q requires an explicit credential-free HTTPS repository", pin.Path)
 		}
 	}
 	return nil
-}
-
-func safeSubmodulePath(name string) bool {
-	if name == "." || !fs.ValidPath(name) || strings.ContainsAny(name, "\\\x00\r\n\t") {
-		return false
-	}
-	for _, part := range strings.Split(name, "/") {
-		if strings.EqualFold(part, ".git") || strings.EqualFold(part, ".gitmodules") {
-			return false
-		}
-	}
-	return true
 }
 
 type submoduleQuery func(limit int, args ...string) ([]byte, error)
@@ -184,7 +169,11 @@ func inspectSubmoduleParentHeld(root *os.File, commit, tree string, pins []Submo
 		return e.New(e.CodeFetchFailed, "submodule descriptor differs from its pinned bytes or mode")
 	}
 	if _, err := query(64<<10, "diff", "--quiet", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", "--cached", commit, "--"); err != nil {
-		return e.Wrap(e.CodeFetchFailed, err, "submodule parent index differs from its pinned tree")
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 1 {
+			return e.Wrap(e.CodeFetchFailed, err, "submodule parent index differs from its pinned tree")
+		}
+		return err
 	}
 	data, err = query(maxSubmoduleDescriptor, "config", "--no-includes", "--blob", commit+":.gitmodules", "--null", "--list")
 	if err != nil {
@@ -229,7 +218,7 @@ func submoduleTree(data []byte) (map[string]string, string, error) {
 			descriptorMode = fields[0]
 		}
 		if fields[0] == "160000" {
-			if fields[1] != "commit" || !safeSubmodulePath(name) || links[name] != "" || len(links) == 256 {
+			if fields[1] != "commit" || !sourceinput.SafePath(name) || links[name] != "" || len(links) == 256 {
 				return nil, "", e.New(e.CodeFetchFailed, "unsafe, duplicate or excessive pinned gitlinks")
 			}
 			links[name] = fields[2]
@@ -280,7 +269,7 @@ func matchSubmoduleDescriptor(data []byte, pins []SubmodulePin) error {
 	}
 	byPath := make(map[string]string, len(declarations))
 	for _, entry := range declarations {
-		if !safeSubmodulePath(entry.path) || entry.repository == "" || byPath[entry.path] != "" {
+		if !sourceinput.SafePath(entry.path) || entry.repository == "" || byPath[entry.path] != "" {
 			return e.New(e.CodeFetchFailed, "pinned submodule descriptor has missing or ambiguous paths or repositories")
 		}
 		byPath[entry.path] = entry.repository
