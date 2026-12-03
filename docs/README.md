@@ -148,9 +148,9 @@ implemented, and nothing has been published.
 as a list of targets in lane none. It is proposed and not implemented.
 
 [ADR-33: Management-cluster bundle inputs](adr/0033-management-cluster-bundle-inputs.md) records the
-designed file-capture and directory-staging contract, publication-bound inventory consumers, native in-Run
-toolchains and reference-only delivery. It is not implemented; its
-[ledger](adr/reconciliation/adr-33.md) separates the design from existing pinned-tool and inventory evidence.
+file-capture and directory-staging contract, which is implemented and contract-tested. Publication-bound
+inventory consumers, native in-Run toolchains and management-bundle delivery remain planned. Its
+[ledger](adr/reconciliation/adr-33.md) records implementation and evidence separately.
 
 [Development](../DEVELOPMENT.md) covers setup, package ownership, generated files, and the completion gate.
 Its [pipeline development loop](../DEVELOPMENT.md#test-pipeline-changes-on-a-feature-branch) covers branch

@@ -45,7 +45,7 @@ func repin(ctx context.Context, root string, record Record, stage bool) ([]strin
 	if err != nil {
 		return nil, err
 	}
-	names, err := catalog.FilterProducerFilesContext(ctx, root, strings.Split(strings.TrimSuffix(string(files), "\x00"), "\x00"))
+	names, err := catalog.FilterMaintenanceFilesContext(ctx, root, strings.Split(strings.TrimSuffix(string(files), "\x00"), "\x00"))
 	if err != nil {
 		return nil, err
 	}
