@@ -61,12 +61,12 @@ members:
 variants:                     # optional; see §3
   - component: <catalog component name>
     members: [<member name>, <member name>]
-derivedOutputs:               # optional; composite-owned bundles
+outputs:                      # optional; composite-owned outputs
   - name: <canonical output name>
     platform: linux/amd64
-    derived:
-      encoding: aicr-inventory-v1
-      outputs: [<member output name>, <member output name>]
+    format: bundle-oci
+    catalog: {base: <relative catalog directory>}
+    components: [<root and complete material closure>]
 ```
 
 - `members` is nonempty, sorted by `name` and unique. Each entry has exactly these three fields.
@@ -82,12 +82,10 @@ derivedOutputs:               # optional; composite-owned bundles
   exactly these two fields, a canonical component name and at least two members that are sorted, unique and
   listed in `members`. It is the only authored input that admits cross-member producer divergence (§3). It
   selects, overrides and defaults nothing.
-- `derivedOutputs` contains at most 64 declarations sorted by unique canonical name. Each declares only
-  `name`, one concrete `platform`, and the ADR-20 `derived` selection. It creates a source-less bundle;
-  ordinary producer fields are unavailable. Its explicit materials must be ordinary member outputs in the
-  admitted union, possibly across members. Missing materials, member-name collisions, self-reference and
-  references to another derived output fail before catalog access. The composite digest binds every declaration.
-- A composite carries no `catalog`, `sbomTool`, `cosignTool`, ordinary `outputs` or other Definition field. Unknown
+- `outputs` contains at most 64 ordinary declarations sorted by unique canonical name. Each selects an
+  explicit catalog, root component and complete material closure. The composite digest binds every declaration.
+  Names must be disjoint from member output names. Catalog locators stay within the admitted input root.
+- A composite carries no top-level `catalog`, `sbomTool`, `cosignTool` or other Definition field. Unknown
   fields, including unknown fields inside a variant, are rejected by strict decoding.
 
 Path inclusion without a digest is rejected: a member edit would silently change the composite's meaning, and a
@@ -95,11 +93,10 @@ moved or substituted file could not be detected. Pure digest addressing without 
 v1: NVKR has no content-addressed Definition store, and inventing one adds a discovery trust problem. The
 locator finds bytes; only the digest admits them.
 
-#### Designed ordinary-output replacement
+#### Inventory outputs and migration
 
 ADR-33 replaces `derivedOutputs` and `derived.encoding` with ordinary composite-owned `outputs`.
-The following output declarations are designed, not currently admitted; the other composite fields retain
-their roles above.
+The inventory builder authenticates chart/image packages before a consuming build runs. For example:
 
 ```yaml
 outputs:
@@ -121,12 +118,13 @@ every declaration. An inventory component may name chart/image outputs across th
 missing materials, name collisions, self-reference, derived-material references and graph cycles fail
 before execution. Catalog-dependent checks happen during compilation, before a Plan is returned.
 
-The migration retires the current derived form in the same change that admits ordinary outputs; the two
-forms never coexist. It regenerates affected Plans, preserves existing signed records' meaning and records
-identity changes, including whether the re-declared inventory's Build identity changes. Equality with the
-old projection is not assumed. [#619](https://github.com/dsx-ai-factory/nvkr/issues/619) owns the versioning
-mechanism and removal of the current-form text above. This decision does not mandate a new schema major.
-Existing admitted behavior stays until that migration lands.
+Current authoring entry points reject the retired derived form. Saved records and captured replay retain
+the original interpretation and canonical identities; historical validation does not grant new authoring
+support. New inventory components change the inventory Build identity by binding the producer graph,
+schema, prefix and exact named output requirements. Composite Definition, Plan, bundle and Release
+identities consequently change. Member Definition pins and unrelated payload Build identities do not.
+The gzip member remains `artifacts/inventory.yaml`. No schema major changes, and older readers reject
+the new fields rather than interpreting an inventory component as a producer-less output.
 
 ### 2. Admission happens before any catalog, network, subprocess or output work
 

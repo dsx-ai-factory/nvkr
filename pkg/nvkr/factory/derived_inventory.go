@@ -55,6 +55,10 @@ func observeDerivedMaterials(ctx context.Context, plan *Plan, binding *derivedou
 // projectPackagedInventory authenticates sibling results through their ordinary
 // observer before projecting. Locations are compiled data; no registry is read.
 func projectPackagedInventory(ctx context.Context, plan *Plan, binding *derivedoutput.Binding, artifacts map[string]Artifact) ([]byte, error) {
+	return projectPackagedInventoryAs(ctx, plan, binding, artifacts, nil)
+}
+
+func projectPackagedInventoryAs(ctx context.Context, plan *Plan, binding *derivedoutput.Binding, artifacts map[string]Artifact, aliases map[string]string) ([]byte, error) {
 	var description releaseview.Description
 	for _, input := range binding.Inputs {
 		var required *LifecycleOutputPlan
@@ -98,6 +102,9 @@ func projectPackagedInventory(ctx context.Context, plan *Plan, binding *derivedo
 					output.OS, output.Arch, _ = strings.Cut(declared.Platform, "/")
 				}
 			}
+		}
+		if alias := aliases[input.Name]; alias != "" {
+			output.Name = alias
 		}
 		description.Outputs = append(description.Outputs, output)
 	}
