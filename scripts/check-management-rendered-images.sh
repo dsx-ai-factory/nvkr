@@ -50,6 +50,7 @@ fi
 
 for rendered in "$@"; do
   # Walk image fields in pod templates, init containers and operator resources.
+  # CRD schemas describe image properties; they do not instantiate containers.
   # Shell snippets and arbitrary strings inside ConfigMaps are not Kubernetes
   # image fields; the chart-specific checks must account for those separately.
   if ! yq -o=json -I=0 '.' "$rendered" | jq -se --argjson temporalException "$temporal_exception" --slurpfile inventory "$scratch/inventory.json" '
@@ -59,7 +60,7 @@ for rendered in "$@"; do
     if any(.[] | select(. != null);
       type != "object" or (.apiVersion | type != "string") or (.kind | type != "string"))
     then error("rendered document is not a Kubernetes resource") else . end |
-    [.[] | select(. != null and .kind != "Secret") |
+    [.[] | select(. != null and .kind != "Secret" and .kind != "CustomResourceDefinition") |
       (if $temporalException and .metadata.labels["helm.sh/chart"] == "temporal-0.74.0"
        then ["temporalio/server:1.30.3", "temporalio/admin-tools:1.30.3", "temporalio/ui:2.48.1"]
        else [] end) as $exceptions |

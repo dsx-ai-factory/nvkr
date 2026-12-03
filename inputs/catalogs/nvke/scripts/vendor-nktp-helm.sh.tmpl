@@ -40,11 +40,11 @@ fi
 mkdir -p .nvkr-tools
 cp "/tmp/linux-$target_arch/helm" .nvkr-tools/helm
 set -- nktp/charts/*.tgz
-if [ "$#" -ne 3 ]; then
-  echo 'Expected exactly three pinned NKTP dependency-chart archives.' >&2
+if [ "$#" -ne 5 ]; then
+  echo 'Expected four remote NKTP dependency charts and the source-pinned NVCB chart.' >&2
   exit 1
 fi
-# The reviewed release and current main both select OTEL chart 0.25.1.
+# The reviewed NKTP v0.3.0 release selects OTEL chart 0.27.0.
 # Helm validates Chart.lock; only these independently reviewed archives pass.
 set -- nktp/charts/opentelemetry-kube-stack-*.tgz
 if [ "$#" -ne 1 ]; then
@@ -52,11 +52,12 @@ if [ "$#" -ne 1 ]; then
   exit 1
 fi
 case "${1##*/}" in
-  opentelemetry-kube-stack-0.25.1.tgz) otel_digest=e3460a7572a2b9c98ff421a29501dc26cdd09d83859f0556f6c3f5443793afda ;;
+  opentelemetry-kube-stack-0.27.0.tgz) otel_digest=43c04561c4e276ec8aa095a26accb900fe13c83fbead8da054098c39b4a8bbac ;;
   *) echo 'Unreviewed NKTP OpenTelemetry dependency archive.' >&2; exit 1 ;;
 esac
 printf '%s\n' \
-  '084e6edb680cf4e2acc30bd496568c53fdf663cbacf6e17876b25785c35b7a13  nktp/charts/metrics-server-3.13.1.tgz' \
+  'c2ca1185c01e6e7f53dd1b7d131f0c9b3fa50e003ed068b784563a1b5a3422a1  nktp/charts/metrics-server-3.14.0.tgz' \
   "$otel_digest  $1" \
+  'b5116657063fe1776a04dd6ec0922066cee3a2c6860cd575811400f146f706b1  nktp/charts/prometheus-blackbox-exporter-11.20.2.tgz' \
   '70fab291e00a34c58fd943bb075fecc2e2e73fa95db1bcbbe7cdfe008795354a  nktp/charts/prometheus-node-exporter-4.56.1.tgz' \
   | sha256sum -c -

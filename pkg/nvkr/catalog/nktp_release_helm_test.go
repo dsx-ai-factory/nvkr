@@ -57,14 +57,14 @@ case "$1" in
     [ "$NVKR_FAILURE" != dependency ] || exit 42
     [ "$*" = 'dependency build nktp --skip-refresh' ] || exit 45
     mkdir -p nktp/charts
-    for name in metrics-server-3.13.1 opentelemetry-kube-stack-0.25.1 prometheus-node-exporter-4.56.1; do
+    for name in metrics-server-3.14.0 opentelemetry-kube-stack-0.27.0 prometheus-node-exporter-4.56.1 prometheus-blackbox-exporter-11.20.2 nvcb-0.1.0; do
       printf 'synthetic dependency\n' > "nktp/charts/$name.tgz"
     done ;;
   package)
     [ "$NVKR_FAILURE" != package ] || exit 43
-    [ "$*" = 'package nktp --version=0.1.0 --app-version=nktp/v0.1.0 --destination=charts/' ] || exit 46
+    [ "$*" = 'package nktp --version=0.3.0 --app-version=nktp/v0.3.0 --destination=charts/' ] || exit 46
     mkdir -p charts
-    printf 'synthetic packaged chart\n' > charts/nktp-0.1.0.tgz ;;
+    printf 'synthetic packaged chart\n' > charts/nktp-0.3.0.tgz ;;
   *) exit 47 ;;
 esac
 `
@@ -145,7 +145,7 @@ fi
 					t.Fatal(err)
 				}
 				calls, err := os.ReadFile(filepath.Join(root, "calls"))
-				if err != nil || !strings.Contains(string(calls), ".nvkr-tools/helm package nktp --version=0.1.0 --app-version=nktp/v0.1.0 --destination=charts/\n") {
+				if err != nil || !strings.Contains(string(calls), ".nvkr-tools/helm package nktp --version=0.3.0 --app-version=nktp/v0.3.0 --destination=charts/\n") {
 					t.Fatal("packaging did not execute the retained path", err)
 				}
 			}

@@ -171,7 +171,7 @@ its explicit local/TCG agent, image-input and disk overrides retain `v0.23.0` at
 Calico, kubeadm and DOCA OVS acquisition also retain that release baseline. These selections include
 the renamed Packer targets, disk filenames, material schema and required Ubuntu-series input.
 NVKE telemetry pipelines is packaged from its own repository,
-`dsx-ai-factory/nvke-telemetry-pipeline`, at `nktp/v0.1.0`, the release that `v0.23.0`'s site values target.
+`dsx-ai-factory/nvke-telemetry-pipeline`, at `nktp/v0.3.0`, with matching runtime image indexes and generated management image values.
 The native installer bundle carries the in-tree chart when the selected NVKE source has it, and extraction
 requires it when that source installs NKTP by path, as `v0.23.0` does. The nightly's NVKE `main` installs
 the published chart instead ([#465](https://github.com/dsx-ai-factory/nvkr/issues/465)).

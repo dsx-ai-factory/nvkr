@@ -24,10 +24,6 @@ signed Release membership or installation acceptance.
 - Provisioned-provider and site-configuration charts are deferred to NVKE.
   Their bundles remain unavailable until those charts supply the required values
   interfaces. A raw-manifest substitution cannot satisfy inventory coverage.
-- The pinned NKTP chart's image helper cannot render digest references. Its
-  resolution is pending; the Temporal exception does not apply to NKTP.
-- Controller chart 0.23.0 hardcodes `busybox` in its Helm test without a bindable
-  value. The image coverage check rejects that test image.
 
 ## Rendered-image checks
 
@@ -58,6 +54,17 @@ Temporal 0.74.0 chart archive in the inventory and the matching Helm chart label
 on each resource using the exception. Every other image still needs an inventory
 digest reference. This exception permits mutable tags; it does not authenticate
 the deployed Temporal image bytes. Remove it when issue 644 supplies digest support.
+
+NKTP image values are generated from the NVKR producer catalog and image-index
+pins. Run `bash scripts/generate-management-image-values.sh --write` after
+changing those pins; `--check` detects stale generated values. The chart's
+helpers receive `tag@sha256:digest` or their native digest field. Both native
+child pins and the parent image-index digest are required. The generated
+`pinned-images.yaml` supplies the matching inventory for NKTP render checks.
+
+Controller chart 0.23.0 has a catalog source patch exposing `tests.enabled`.
+Management values set it to `false` to omit the hardcoded BusyBox test hook.
+Other users of the patched chart retain its default test behavior.
 
 ## Ownership and credentials
 

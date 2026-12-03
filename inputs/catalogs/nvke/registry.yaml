@@ -179,7 +179,7 @@ components:
   nktp-chart:
     sourceRecipe:
       artifactPath: charts/nktp-{{.ReleaseVersion}}.tgz
-      commitVersion: 0.1.0
+      commitVersion: 0.3.0
       buildCommand:
       - sh
       - -euc
@@ -193,7 +193,7 @@ components:
   nktp-chart-native-site:
     sourceRecipe:
       artifactPath: charts/nktp-{{.ReleaseVersion}}.tgz
-      commitVersion: 0.1.0
+      commitVersion: 0.3.0
       buildCommand:
       - .nvkr-tools/helm
       - package
@@ -211,7 +211,7 @@ components:
   nktp-chart-release:
     sourceRecipe:
       artifactPath: charts/nktp-{{.ReleaseVersion}}.tgz
-      commitVersion: 0.1.0
+      commitVersion: 0.3.0
       buildCommand:
       - sh
       - -euc
@@ -261,7 +261,7 @@ components:
     prebuilt:
       evidence:
         none: true
-      image: grafana/otel-lgtm:0.38.0
+      image: grafana/otel-lgtm:0.41.0
     source: nvke-nktp
   nktp-metrics-server-image:
     outputType: oci-image
@@ -271,7 +271,7 @@ components:
     prebuilt:
       evidence:
         none: true
-      image: registry.k8s.io/metrics-server/metrics-server:v0.8.1
+      image: registry.k8s.io/metrics-server/metrics-server:v0.9.0
     source: nvke-nktp
   nktp-node-exporter-image:
     outputType: oci-image
@@ -291,7 +291,7 @@ components:
     prebuilt:
       evidence:
         none: true
-      image: ghcr.io/open-telemetry/opentelemetry-operator/opentelemetry-operator:0.161.0
+      image: ghcr.io/open-telemetry/opentelemetry-operator/opentelemetry-operator:0.162.0
     source: nvke-nktp
   nktp-target-allocator-image:
     outputType: oci-image
@@ -301,7 +301,7 @@ components:
     prebuilt:
       evidence:
         none: true
-      image: ghcr.io/open-telemetry/opentelemetry-operator/target-allocator:0.161.0
+      image: ghcr.io/open-telemetry/opentelemetry-operator/target-allocator:0.162.0
     source: nvke-nktp
   nvke-controller:
     artifactPath: bin/nvke-controller-image-{{.Arch}}.oci.tar
@@ -325,6 +325,9 @@ components:
       GIT_VERSION: '{{.Commit}}'
     writeDir: bin
   nvke-controller-chart:
+    patches:
+    - name: patches/controller-tests-toggle.patch
+      sha256: sha256:cad318dd4720806a427224f6bc82c87e60fac2b1bf0a9900c5b64cb9a021e7e2
     fromSource: true
     helm:
       chart: .
@@ -909,9 +912,9 @@ sources:
     - build
     - controller/deploy/charts/controller
   # NKTP is released from its own repository. Keep these variants aligned with
-  # the NKTP release selected by NVKE's deploy/nico/nktp/values.yaml.
+  # the reviewed standalone NKTP release used by management-clusters.
   nvke-nktp:
-    constraint: 0.1.0
+    constraint: 0.3.0
     tagPrefix: nktp/v
     repo: https://github.com/dsx-ai-factory/nvke-telemetry-pipeline
     toolchainImage: golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b
@@ -938,14 +941,15 @@ sources:
       timeout --kill-after=10s 120s .nvkr-tools/helm dependency build nktp --skip-refresh
       printf '%s\n' "$pins" | sha256sum -c -
       set -- nktp/charts/*.tgz
-      test "$#" -eq 3
+      test "$#" -eq 5
       printf '%s\n' \
-        '084e6edb680cf4e2acc30bd496568c53fdf663cbacf6e17876b25785c35b7a13  nktp/charts/metrics-server-3.13.1.tgz' \
-        'e3460a7572a2b9c98ff421a29501dc26cdd09d83859f0556f6c3f5443793afda  nktp/charts/opentelemetry-kube-stack-0.25.1.tgz' \
+        'c2ca1185c01e6e7f53dd1b7d131f0c9b3fa50e003ed068b784563a1b5a3422a1  nktp/charts/metrics-server-3.14.0.tgz' \
+        '43c04561c4e276ec8aa095a26accb900fe13c83fbead8da054098c39b4a8bbac  nktp/charts/opentelemetry-kube-stack-0.27.0.tgz' \
+        'b5116657063fe1776a04dd6ec0922066cee3a2c6860cd575811400f146f706b1  nktp/charts/prometheus-blackbox-exporter-11.20.2.tgz' \
         '70fab291e00a34c58fd943bb075fecc2e2e73fa95db1bcbbe7cdfe008795354a  nktp/charts/prometheus-node-exporter-4.56.1.tgz' \
         | sha256sum -c -
   nvke-nktp-helm:
-    constraint: 0.1.0
+    constraint: 0.3.0
     tagPrefix: nktp/v
     repo: https://github.com/dsx-ai-factory/nvke-telemetry-pipeline.git
     toolchainImagesByArch:
@@ -965,17 +969,18 @@ sources:
       helm dependency build nktp --skip-refresh
       printf '%s\n' "$pins" | sha256sum -c -
       set -- nktp/charts/*.tgz
-      if [ "$#" -ne 3 ]; then
-        echo 'Expected exactly three pinned NKTP dependency-chart archives.' >&2
+      if [ "$#" -ne 5 ]; then
+        echo 'Expected four remote NKTP dependency charts and the source-pinned NVCB chart.' >&2
         exit 1
       fi
       printf '%s\n' \
-        '084e6edb680cf4e2acc30bd496568c53fdf663cbacf6e17876b25785c35b7a13  nktp/charts/metrics-server-3.13.1.tgz' \
-        'e3460a7572a2b9c98ff421a29501dc26cdd09d83859f0556f6c3f5443793afda  nktp/charts/opentelemetry-kube-stack-0.25.1.tgz' \
+        'c2ca1185c01e6e7f53dd1b7d131f0c9b3fa50e003ed068b784563a1b5a3422a1  nktp/charts/metrics-server-3.14.0.tgz' \
+        '43c04561c4e276ec8aa095a26accb900fe13c83fbead8da054098c39b4a8bbac  nktp/charts/opentelemetry-kube-stack-0.27.0.tgz' \
+        'b5116657063fe1776a04dd6ec0922066cee3a2c6860cd575811400f146f706b1  nktp/charts/prometheus-blackbox-exporter-11.20.2.tgz' \
         '70fab291e00a34c58fd943bb075fecc2e2e73fa95db1bcbbe7cdfe008795354a  nktp/charts/prometheus-node-exporter-4.56.1.tgz' \
         | sha256sum -c -
   nvke-nktp-helm-native-site:
-    constraint: 0.1.0
+    constraint: 0.3.0
     tagPrefix: nktp/v
     repo: https://github.com/dsx-ai-factory/nvke-telemetry-pipeline.git
     toolchainImagesByArch:

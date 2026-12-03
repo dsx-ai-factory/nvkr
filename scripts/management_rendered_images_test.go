@@ -50,6 +50,7 @@ artifacts:
 		{"bound ACME solver argument", inventory, pod + image + "\n      args: [--acme-http01-solver-image=" + image + "]", true},
 		{"unbound ACME solver argument", inventory, pod + image + "\n      args: [--acme-http01-solver-image=quay.io/jetstack/cert-manager-acmesolver:v1.21.1]", false},
 		{"empty ACME solver argument", inventory, pod + image + "\n      args: [--acme-http01-solver-image=]", false},
+		{"CRD image schema is not a workload", inventory, "apiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nmetadata: {name: fixtures.example.com}\nspec:\n  versions:\n    - schema:\n        openAPIV3Schema:\n          properties:\n            image: {type: string}\n", true},
 		{"CRD without images", inventory, "apiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nmetadata:\n  name: fixtures.example.com", true},
 		{"unused shared inventory entry", inventory + "  - name: unused\n    type: image\n    reference: oci://registry.example.com/unused\n    manifestDigest: " + digest + "\n", pod + image, true},
 		{"mutable tag", inventory, pod + "registry.example.com/server:1.0", false},

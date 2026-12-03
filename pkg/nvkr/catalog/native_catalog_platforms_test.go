@@ -26,11 +26,11 @@ func TestNativeNKTPDependencyArchiveChecks(t *testing.T) {
 		name, version, digest         string
 		extra, badChecksum, wantError bool
 	}{
-		{name: "reviewed release", version: "0.25.1", digest: "e3460a7572a2b9c98ff421a29501dc26cdd09d83859f0556f6c3f5443793afda"},
+		{name: "reviewed release", version: "0.27.0", digest: "43c04561c4e276ec8aa095a26accb900fe13c83fbead8da054098c39b4a8bbac"},
 		{name: "retired release", version: "0.22.0", wantError: true},
 		{name: "unknown version", version: "0.25.2", wantError: true},
-		{name: "extra archive", version: "0.25.1", extra: true, wantError: true},
-		{name: "checksum failure", version: "0.25.1", badChecksum: true, wantError: true},
+		{name: "extra archive", version: "0.27.0", extra: true, wantError: true},
+		{name: "checksum failure", version: "0.27.0", badChecksum: true, wantError: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -38,7 +38,7 @@ func TestNativeNKTPDependencyArchiveChecks(t *testing.T) {
 			if err := os.MkdirAll(filepath.Join(root, charts), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			archives := []string{"metrics-server-3.13.1.tgz", "prometheus-node-exporter-4.56.1.tgz", "opentelemetry-kube-stack-" + tc.version + ".tgz"}
+			archives := []string{"metrics-server-3.14.0.tgz", "prometheus-node-exporter-4.56.1.tgz", "opentelemetry-kube-stack-" + tc.version + ".tgz", "prometheus-blackbox-exporter-11.20.2.tgz", "nvcb-0.1.0.tgz"}
 			if tc.extra {
 				archives = append(archives, "unreviewed.tgz")
 			}
@@ -75,7 +75,7 @@ func TestNativeNKTPDependencyArchiveChecks(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := "084e6edb680cf4e2acc30bd496568c53fdf663cbacf6e17876b25785c35b7a13  " + charts + archives[0] + "\n" + tc.digest + "  " + charts + archives[2] + "\n" + "70fab291e00a34c58fd943bb075fecc2e2e73fa95db1bcbbe7cdfe008795354a  " + charts + archives[1] + "\n"
+			want := "c2ca1185c01e6e7f53dd1b7d131f0c9b3fa50e003ed068b784563a1b5a3422a1  " + charts + archives[0] + "\n" + tc.digest + "  " + charts + archives[2] + "\n" + "b5116657063fe1776a04dd6ec0922066cee3a2c6860cd575811400f146f706b1  " + charts + archives[3] + "\n" + "70fab291e00a34c58fd943bb075fecc2e2e73fa95db1bcbbe7cdfe008795354a  " + charts + archives[1] + "\n"
 			if string(raw) != want {
 				t.Fatalf("checksum requests = %q, want %q", raw, want)
 			}
@@ -240,7 +240,7 @@ printf '%s %s\n' "$0" "$*" >> "$NVKR_HELM_CALLS"
 [ "$NVKR_FAILURE" != helm ] || exit 42
 if [ "$1" = dependency ] && [ "$3" = nktp ]; then
   mkdir -p nktp/charts
-  for archive in metrics-server-3.13.1 prometheus-node-exporter-4.56.1 opentelemetry-kube-stack-0.25.1; do
+  for archive in metrics-server-3.14.0 prometheus-node-exporter-4.56.1 opentelemetry-kube-stack-0.27.0 prometheus-blackbox-exporter-11.20.2 nvcb-0.1.0; do
     printf 'synthetic chart\n' > "nktp/charts/$archive.tgz"
   done
 fi

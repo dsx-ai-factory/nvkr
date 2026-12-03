@@ -57,16 +57,16 @@ func TestLaptopNKTPDependencyArchiveChecks(t *testing.T) {
 	if len(command) == 0 {
 		t.Fatal("missing compiled NKTP preparation command")
 	}
-	archives := []string{"metrics-server-3.13.1.tgz", "opentelemetry-kube-stack-0.25.1.tgz", "prometheus-node-exporter-4.56.1.tgz"}
+	archives := []string{"metrics-server-3.14.0.tgz", "opentelemetry-kube-stack-0.27.0.tgz", "prometheus-node-exporter-4.56.1.tgz", "prometheus-blackbox-exporter-11.20.2.tgz", "nvcb-0.1.0.tgz"}
 	for _, tc := range []struct {
 		name, message string
 		count         int
 		fixture       bool
 	}{
-		{"republished archives fail hashes", "FAILED", 3, false},
-		{"missing archive fails count", "Expected exactly three", 2, false},
-		{"additional archive fails count", "Expected exactly three", 4, false},
-		{"held acquired archive bytes pass", "", 3, true},
+		{"republished archives fail hashes", "FAILED", 5, false},
+		{"missing archive fails count", "Expected four remote", 4, false},
+		{"additional archive fails count", "Expected four remote", 6, false},
+		{"held acquired archive bytes pass", "", 5, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fixture := os.Getenv("NVKR_TEST_NKTP_CHART_ARCHIVES")
@@ -112,7 +112,7 @@ func TestLaptopNKTPDependencyArchiveChecks(t *testing.T) {
 			cmd.Env = append(os.Environ(), "PATH="+tools+string(os.PathListSeparator)+os.Getenv("PATH"))
 			out, err := cmd.CombinedOutput()
 			if tc.fixture {
-				if err != nil || strings.Count(string(out), ".tgz: OK") != 3 {
+				if err != nil || strings.Count(string(out), ".tgz: OK") != 4 {
 					t.Fatalf("held archive checks failed: %v: %s", err, out)
 				}
 			} else if err == nil || !strings.Contains(string(out), tc.message) {
@@ -211,10 +211,10 @@ func TestLaptopSiteArtifactContract(t *testing.T) {
 						if build.Name == "nktp" {
 							command := strings.Join(node.VendorCmd, " ")
 							for _, required := range []string{"sh -euc", "HELM_REPOSITORY_CONFIG=/tmp/", "HELM_REPOSITORY_CACHE=/tmp/", "helm repo add nktp-otel https://open-telemetry.github.io/opentelemetry-helm-charts", "helm repo add nktp-prometheus https://prometheus-community.github.io/helm-charts", "helm repo add nktp-metrics https://kubernetes-sigs.github.io/metrics-server/", "helm dependency build nktp --skip-refresh", "sha256sum -c -",
-								"084e6edb680cf4e2acc30bd496568c53fdf663cbacf6e17876b25785c35b7a13  nktp/charts/metrics-server-3.13.1.tgz",
-								"e3460a7572a2b9c98ff421a29501dc26cdd09d83859f0556f6c3f5443793afda  nktp/charts/opentelemetry-kube-stack-0.25.1.tgz",
+								"c2ca1185c01e6e7f53dd1b7d131f0c9b3fa50e003ed068b784563a1b5a3422a1  nktp/charts/metrics-server-3.14.0.tgz",
+								"43c04561c4e276ec8aa095a26accb900fe13c83fbead8da054098c39b4a8bbac  nktp/charts/opentelemetry-kube-stack-0.27.0.tgz",
 								"70fab291e00a34c58fd943bb075fecc2e2e73fa95db1bcbbe7cdfe008795354a  nktp/charts/prometheus-node-exporter-4.56.1.tgz",
-								`[ "$#" -ne 3 ]`} {
+								`[ "$#" -ne 5 ]`} {
 								if !strings.Contains(command, required) {
 									t.Fatalf("NKTP dependency preparation lacks %q", required)
 								}

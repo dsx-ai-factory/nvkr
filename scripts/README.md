@@ -22,6 +22,11 @@ The launcher runs in a child shell, so failure does not change the caller's SSH 
 
 ## Repository CI tests
 
+`bash scripts/generate-management-image-values.sh --write` generates chart image
+values and their coverage inventory from catalog image-index pins. Use `--check`
+to reject drift. The mapping selects each chart's tag/digest fields; missing
+platform pins and artifact pins from another source release are rejected.
+
 `bash scripts/check-management-rendered-images.sh INVENTORY RENDERED_YAML...`
 compares Helm-rendered image fields with an AICR-validated inventory. It requires
 Mike Farah yq v4 and jq. Every rendered image must use an exact inventory image-index
