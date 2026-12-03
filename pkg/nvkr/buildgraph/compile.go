@@ -207,7 +207,7 @@ func compile(r *Resolved, vmHosts map[string]execution.HostPlatform, runtimeSele
 		} else if t, ok := nc.ToolchainImages[toolchainArch]; ok {
 			vendorImage = t
 		}
-		if vendorImage == "" {
+		if vendorImage == "" && nc.ToolchainTool == "" {
 			return nil, e.New(e.CodeUnpinnedSource,
 				"component %q has no toolchain pin for execution architecture %q", nc.Name, toolchainArch)
 		}
@@ -350,6 +350,16 @@ func compile(r *Resolved, vmHosts map[string]execution.HostPlatform, runtimeSele
 			ArtifactPath:      renderArch(nc.ArtifactPath, arch),
 			Version:           catalog.NormalizeVersion(nc.Tag),
 		})
+		if nc.ToolchainTool != "" {
+			if len(runtimeSelections) != 1 {
+				return nil, e.New(e.CodeEngineCapability, "source producer %q requires a selected Run-built runtime", nc.Name)
+			}
+			producer, ok := runtimeSelections[0][nc.ToolchainTool]
+			if !ok || producer.Name != nc.ToolchainTool || producer.Platform != r.Platform {
+				return nil, e.New(e.CodeEngineCapability, "source producer %q lacks its native runtime producer", nc.Name)
+			}
+			g.Nodes[len(g.Nodes)-1].ToolchainProducer = &producer
+		}
 	}
 
 	sort.Strings(verifyNeeds)

@@ -30,6 +30,7 @@ func resolveComponent(name string, raw rawComponent, sources map[string]Source, 
 		FromSource:             raw.FromSource,
 		BuilderType:            raw.BuilderType,
 		BuildNetwork:           raw.BuildNetwork,
+		ToolchainTool:          raw.ToolchainTool,
 		Flake:                  raw.Flake,
 		CGO:                    raw.CGO,
 		OutputType:             raw.OutputType,
@@ -49,7 +50,7 @@ func resolveComponent(name string, raw rawComponent, sources map[string]Source, 
 	if raw.BuilderType == BuilderPinnedTool {
 		return resolvePinnedTool(name, raw, sources, lock, c)
 	}
-	if raw.Tool != "" || len(raw.ToolArgs) != 0 || len(raw.ToolEnv) != 0 || raw.ToolchainTool != "" {
+	if raw.Tool != "" || len(raw.ToolArgs) != 0 || len(raw.ToolEnv) != 0 {
 		return c, e.New(e.CodeInvalidCatalog, "component %q: tool, toolArgs and toolEnv require builderType pinned-tool", name)
 	}
 	// Default the from-source builder to oci-hermetic so existing catalogs need no
@@ -92,6 +93,12 @@ func resolveComponent(name string, raw rawComponent, sources map[string]Source, 
 	if raw.ToolchainImage != "" {
 		c.ToolchainImage = raw.ToolchainImage
 		c.ToolchainImages = nil
+	}
+	if raw.ToolchainTool != "" {
+		if raw.ToolchainImage != "" {
+			return c, e.New(e.CodeInvalidCatalog, "component %q selects both an image and a Run-built toolchain", name)
+		}
+		c.ToolchainImage, c.ToolchainImages = "", nil
 	}
 	c.Tag = pin.Tag
 	c.Commit = pin.Commit

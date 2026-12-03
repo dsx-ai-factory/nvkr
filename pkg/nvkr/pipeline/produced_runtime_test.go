@@ -293,24 +293,30 @@ esac
 }
 
 func TestProducedRuntimeConsumerRequiresOriginalReceipt(t *testing.T) {
-	for _, override := range []ImageAccess{"", ImageAnonymous, ImageMeasuredLocal} {
-		t.Run(string(override), func(t *testing.T) {
-			node := pinnedToolNode([]byte("synthetic executable"))
-			node.Platform = "linux/" + runtime.GOARCH
-			node.Toolchain = ""
-			node.ToolchainProducer = &ir.RuntimeProducer{Name: "runtime", BuildDigest: FileDigest([]byte("build")), Component: "runtime", Platform: node.Platform}
-			root := filepath.Join(t.TempDir(), "absent")
-			result, err := (Local{}).ExecNode(node, RunOptions{Ctx: t.Context(), Launch: true, RuntimeTool: &ProducedRuntime{}, ImageAccess: override, SourceRoot: root, ToolExecutable: "absent"})
-			want := e.CodeEngineCapability
-			if override == "" && runtime.GOOS == "linux" {
-				want = e.CodeVerifyFailed
-			}
-			if result != nil || code(err) != want {
-				t.Fatalf("result=%v error=%v, want %s", result, err, want)
-			}
-			if _, err := os.Stat(root); !os.IsNotExist(err) {
-				t.Fatal("failed admission wrote outputs")
-			}
-		})
+	for _, builder := range []string{ir.BuilderPinnedTool, ir.BuilderOCIHermetic} {
+		for _, override := range []ImageAccess{"", ImageAnonymous, ImageMeasuredLocal} {
+			t.Run(builder+"/"+string(override), func(t *testing.T) {
+				node := pinnedToolNode([]byte("synthetic executable"))
+				if builder == ir.BuilderOCIHermetic {
+					node = sampleGraph().Nodes[0]
+					node.Env = testBuildEnv(runtime.GOARCH)
+				}
+				node.Platform = "linux/" + runtime.GOARCH
+				node.Toolchain = ""
+				node.ToolchainProducer = &ir.RuntimeProducer{Name: "runtime", BuildDigest: FileDigest([]byte("build")), Component: "runtime", Platform: node.Platform}
+				root := filepath.Join(t.TempDir(), "absent")
+				result, err := (Local{}).ExecNode(node, RunOptions{Ctx: t.Context(), Launch: true, RuntimeTool: &ProducedRuntime{}, ImageAccess: override, SourceRoot: root, ToolExecutable: "absent"})
+				want := e.CodeEngineCapability
+				if override == "" {
+					want = e.CodeVerifyFailed
+				}
+				if result != nil || code(err) != want {
+					t.Fatalf("result=%v error=%v, want %s", result, err, want)
+				}
+				if _, err := os.Stat(root); !os.IsNotExist(err) {
+					t.Fatal("failed admission wrote outputs")
+				}
+			})
+		}
 	}
 }

@@ -170,3 +170,65 @@ func TestRunBuiltRuntimeCompilation(t *testing.T) {
 		})
 	}
 }
+
+func TestRunBuiltRuntimeSourceConsumer(t *testing.T) {
+	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
+		t.Run(platform, func(t *testing.T) {
+			definition, environment, stack := pinnedToolFactoryInputs(t, func(cat *catalog.Catalog, def *authored.Definition) {
+				delete(cat.Components, "recipe")
+				consumer := cat.Components["consumer"]
+				consumer.Platforms, consumer.Materials = []string{platform}, nil
+				producer := consumer
+				producer.OutputType, producer.ArtifactPath = "oci-image", "out/runtime.tar"
+				cat.Components["runtime"] = producer
+				consumer.ToolchainImage, consumer.ToolchainTool = "", "runtime"
+				consumer.BuildCommand = []string{"sh", "-ec", "tar -czf out/chart.tar.gz chart"}
+				cat.Components["consumer"] = consumer
+				def.Outputs[0].Components, def.Outputs[0].Platform = []string{"consumer"}, platform
+				def.InternalTools = []authored.InternalTool{{Name: "runtime", Platform: platform, Format: authored.OutputOCI, Components: []string{"runtime"}, Result: "runtime"}}
+			})
+			environment.RunsOn, environment.UtilityPlatform = "", platform
+			environment.GitHubRunners = map[string]string{"linux/amd64": "ubuntu-24.04", "linux/arm64": "ubuntu-24.04-arm"}
+			plan, err := Compile(t.Context(), definition, environment, stack, "v0.0.0 (test)")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := admitInternalToolExecution(plan); err != nil {
+				t.Fatal(err)
+			}
+			_, jobs, err := githubStages(plan)
+			if err != nil || jobs["internal/runtime/build-runtime"] == "" || jobs["internal/runtime/build-runtime"] != jobs["rendered/build-consumer"] {
+				t.Fatalf("source consumer lost original runtime owner: %v", err)
+			}
+			for _, node := range plan.Builds[0].Graph.Nodes {
+				if node.Kind == ir.KindBuild && (node.ToolchainProducer == nil || node.Toolchain != "" || node.Network != ir.NetworkNone) {
+					t.Fatalf("source runtime binding lost: %+v", node)
+				}
+				if node.Kind == ir.KindFetch && (node.VendorImage != "" || len(node.VendorCmd) != 0) {
+					t.Fatal("source runtime selection retained a prebuilt vendoring runtime")
+				}
+			}
+			for _, tc := range []struct {
+				name string
+				edit func(*catalog.Component)
+			}{
+				{"network", func(c *catalog.Component) { c.BuildNetwork = "default" }},
+				{"vendoring", func(c *catalog.Component) { c.VendorCommand = []string{"go", "mod", "vendor"} }},
+				{"prebuilt", func(c *catalog.Component) { c.ToolchainImage = "example.test/other@sha256:" + strings.Repeat("d", 64) }},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					candidate, err := catalog.ApplyStack(stack.Catalog)
+					if err != nil {
+						t.Fatal(err)
+					}
+					component := candidate.Catalog.Components["consumer"]
+					tc.edit(&component)
+					candidate.Catalog.Components["consumer"] = component
+					if err := candidate.Catalog.Validate(); factoryErrorCode(err) != e.CodeEngineCapability {
+						t.Fatalf("unsupported source runtime admitted: %v", err)
+					}
+				})
+			}
+		})
+	}
+}

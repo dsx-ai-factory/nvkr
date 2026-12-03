@@ -155,8 +155,8 @@ func runtimeGroupTargets(plan *Plan) (map[string]string, error) {
 			if err != nil {
 				return nil, err
 			}
-			if node.Kind != NodeBuild || producer.Platform != tool.Platform || producer.BuilderType != ir.BuilderPinnedTool || producer.ToolchainProducer == nil || producer.ToolchainProducer.Name != tool.Name {
-				return nil, e.New(e.CodeEngineCapability, "runtime requires an exact native pinned-tool consumer")
+			if node.Kind != NodeBuild || producer.Platform != tool.Platform || (producer.BuilderType != ir.BuilderPinnedTool && producer.BuilderType != ir.BuilderOCIHermetic) || producer.ToolchainProducer == nil || producer.ToolchainProducer.Name != tool.Name {
+				return nil, e.New(e.CodeEngineCapability, "runtime requires an exact native consumer")
 			}
 			targets[node.BuildTarget] = tool.Platform
 			used = true
