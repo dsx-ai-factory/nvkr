@@ -66,8 +66,11 @@ func admitExecutionNode(ctx context.Context, plan *Plan, nodeID string) (Node, e
 	if err := plan.Validate(); err != nil {
 		return Node{}, err
 	}
-	if err := admitBootPublicationExecution(plan); err != nil {
+	if err := admitBootPublicationRoute(plan); err != nil {
 		return Node{}, err
+	}
+	if IsBootPublicationNode(plan, nodeID) {
+		return Node{}, e.New(e.CodeEngineCapability, "selective boot phase %q runs only through its lifecycle publisher", nodeID)
 	}
 	if err := admitInternalToolExecution(plan); err != nil {
 		return Node{}, err

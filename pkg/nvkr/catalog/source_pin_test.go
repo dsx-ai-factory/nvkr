@@ -4,6 +4,7 @@
 package catalog
 
 import (
+	"slices"
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -59,6 +60,50 @@ func TestCatalogSourcePin(t *testing.T) {
 			}
 			if _, err := cloned.SourcePin("source"); err != nil {
 				t.Fatalf("cloned catalog lost its validated source pin: %v", err)
+			}
+		})
+	}
+}
+
+func TestSourceComponentsPreservesDeclaredBindings(t *testing.T) {
+	// Equal revisions do not make components of another source eligible.
+	cat := &Catalog{
+		Sources: map[string]Source{"allowed": {}, "other": {}},
+		sourcePins: map[string]Pin{
+			"allowed": {Commit: goodCommit, TreeHash: goodTree},
+			"other":   {Commit: goodCommit, TreeHash: goodTree},
+		},
+		sourceNames: map[string]string{"z": "allowed", "a": "allowed", "third": "other"},
+	}
+	for _, test := range []struct {
+		name   string
+		cat    *Catalog
+		source string
+		want   []string
+		code   e.Code
+	}{
+		{name: "sorted declarations", cat: cat, source: "allowed", want: []string{"a", "z"}},
+		{name: "other source", cat: cat, source: "other", want: []string{"third"}},
+		{name: "unknown source", cat: cat, source: "missing", code: e.CodeInvalidCatalog},
+		{name: "nil catalog", source: "allowed", code: e.CodeInvalidCatalog},
+		{name: "deserialized description", cat: &Catalog{Sources: cat.Sources, sourcePins: cat.sourcePins}, source: "allowed", code: e.CodeInvalidCatalog},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := test.cat.SourceComponents(test.source)
+			if codeOf(err) != test.code || !slices.Equal(got, test.want) {
+				t.Fatalf("components=%v err=%v, want %v/%s", got, err, test.want, test.code)
+			}
+			if err != nil {
+				return
+			}
+			got[0] = "mutated"
+			cloned, err := cloneCatalog(test.cat)
+			if err != nil {
+				t.Fatal(err)
+			}
+			names, err := cloned.SourceComponents(test.source)
+			if err != nil || !slices.Equal(names, test.want) {
+				t.Fatalf("cloned bindings=%v err=%v", names, err)
 			}
 		})
 	}

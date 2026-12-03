@@ -50,6 +50,10 @@ Unsigned development remains static-unqualified. Neither setting grants producti
 acceptance, provider access or qualified evidence.
 ADR-20's object-store publication configures required S3 destinations separately from producer identity.
 It copies complete existing signed publications and original evidence through a generic byte transport.
+An explicit local publication profile selects a literal-loopback registry and object stores and one fixed local
+signer for local execution, on Linux except for a dry run; no generated engine accepts it, and its Plans and Runs stay
+`unqualified-local-execution`. It grants no hosted, development, qualified or release authority
+([ADR-18 §8](docs/adr/0018-pipeline-ir-and-ci-adapter-emission.md#local-publication-profile)).
 _Avoid_: Delivery profile, component catalog, build identity
 
 **Run**:
@@ -306,7 +310,7 @@ subject and grants no destination authorization, boot, installation or qualifica
 _Avoid_: New signed release, successful upload flag, mutable channel, atomic bucket transaction
 
 **Selective boot-asset publication**:
-Opt-in copy of named QCOW2/EFI bytes and original proofs, with complete OCI Release membership and separate preliminary, completion and selected-artifact receipts. Core APIs are implemented; generated execution and external acceptance remain deferred. [ADR-20](docs/adr/0020-artifact-publication-and-target-configuration.md#selective-boot-asset-publication-and-machineimage-binding) owns the contract.
+Opt-in copy of named QCOW2/EFI bytes and original proofs, with complete OCI Release membership and separate preliminary, completion and selected-artifact receipts. Core APIs and the generated GitHub route are implemented; external acceptance remains deferred. [ADR-20](docs/adr/0020-artifact-publication-and-target-configuration.md#selective-boot-asset-publication-and-machineimage-binding) owns the contract.
 _Avoid_: Partial mirror success, new Release, checksum as membership
 
 **MachineImage render artifact**:
@@ -364,7 +368,7 @@ Acceptance of a Release's signed membership, each named output's signatures and 
 _Avoid_: Payload verification, deployment readiness, full release acceptance
 
 **Evidence lane**:
-The contract governing an artifact's evidence. The supported production lane is pipeline-attested; the qualified reproduction and release lane is retired. Static or dry-run output is unqualified.
+The contract governing an artifact's evidence. The supported production lane is pipeline-attested; the qualified reproduction and release lane is retired. Static or dry-run output is unqualified. Under the contract, locally signed publications under the local publication profile use the `unqualified-local-execution` lane, limited to artifact-publication and selected-boot scopes and never release; that publication and its verification are deferred and fail closed. ADR-16's implemented local qualification rehearsal signs locally in that lane under its own rules.
 _Avoid_: Build category, signing mode, release status
 
 **Authenticated receipt**:

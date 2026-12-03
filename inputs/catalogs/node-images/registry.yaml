@@ -9,7 +9,7 @@ components:
     - bash
     - -ec
     - |
-      GOWORK=off GOFLAGS=-mod=vendor make -C agent deb-{{.Arch}} \
+      PATH="/src/.nvkr-tools/go/bin:$PATH" GOENV=off GOTOOLCHAIN=local GOWORK=off GOFLAGS=-mod=vendor make -C agent deb-{{.Arch}} \
         VERSION="${BUILD_VERSION:?}" \
         NFPM_BIN=/usr/local/bin/nfpm \
         DEB_OUTPUT=/src/agent/bin/nvke-agent.deb
@@ -32,7 +32,7 @@ components:
     - bash
     - -ec
     - |
-      GOWORK=off GOFLAGS=-mod=vendor make -C agent deb-{{.Arch}} \
+      PATH="/src/.nvkr-tools/go/bin:$PATH" GOENV=off GOTOOLCHAIN=local GOWORK=off GOFLAGS=-mod=vendor make -C agent deb-{{.Arch}} \
         VERSION="$BUILD_VERSION" \
         NFPM_BIN=/usr/local/bin/nfpm \
         DEB_OUTPUT=/src/agent/bin/nvke-agent.deb
@@ -711,6 +711,12 @@ components:
     source: ovn-kubernetes-diagnostic
     writeDir: nvkr-output
 imports:
+- path: ../shared/nvidia-workload-identity.yaml
+  sha256: 46678f52aa00cbf00e43d8f5c1dd454a2a2376bf1b7a559271b9b5d2507c1efe
+  sources:
+    nvidia-workload-identity: nvidia-workload-identity
+  components:
+    dsx-imds-node-attestor-agent: dsx-imds-node-attestor-agent
 - components:
     nvke-doca-ovs: nvke-doca-ovs
     nvke-image-inputs: nvke-image-inputs
@@ -720,7 +726,7 @@ imports:
     ubuntu-installer-iso: ubuntu-installer-iso
     ubuntu-installer-iso-amd64: ubuntu-installer-iso-amd64
   path: ../shared/node-images.yaml
-  sha256: 645a95c90ef1f68fd7e84cd660a7d0fb660e63a2932f8370cde65383a6d71225
+  sha256: 017151ab8df807d6ffee8517f9c0085c894996a4f17ac2ec64cc52f9e7d9af23
   sources:
     nvke-cni-calico-source: nvke-cni-calico-source
     nvke-doca-ovs-source: nvke-doca-ovs-source
