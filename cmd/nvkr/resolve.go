@@ -117,16 +117,16 @@ func componentRows(resolution *client.Resolution) ([]string, error) {
 		if !ok {
 			return nil, e.New(e.CodeInternal, "selected component %q has no build or pull node", component.Name)
 		}
-		mode, pins := catalog.ProducerModeSource, "toolchain="+node.Toolchain
+		mode, pins := catalog.ProducerSource, "toolchain="+node.Toolchain
 		switch {
 		case node.Kind == ir.KindPull:
-			mode, pins = catalog.ProducerModeAcquisition, "digest="+node.Digest
+			mode, pins = catalog.ProducerAcquired, "digest="+node.Digest
 			if node.ImageParentDigest != "" {
 				pins += " parent=" + node.ImageParentDigest
 			}
 			pins += archivePin(node)
 		case node.BuilderType == ir.BuilderPinnedTool:
-			mode = catalog.ProducerModePinnedTool
+			mode = catalog.ProducerPinnedTool
 			pins = "tool=" + node.Tool + " executable=" + node.Digest + archivePin(node) + " toolchain=" + node.Toolchain
 		}
 		rows = append(rows, fmt.Sprintf("%-26s %-13s %-11s %s", component.Name, node.OutputType, mode, pins))

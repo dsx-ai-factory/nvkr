@@ -19,19 +19,16 @@ func definitionInitCommand() *cli.Command {
 		Name:  "init",
 		Usage: "print a starter Definition for existing catalog components",
 		Flags: append(commandPresentationFlags(),
-			// Not cli's Required flag: that check prints help to stdout, which a
-			// redirect would write into the Definition file. The owner refuses a
-			// missing flag with a coded error instead.
 			&cli.StringFlag{Name: "environment", Usage: "validate against this Environment (default: build-only local policy)"},
 			&cli.StringFlag{Name: "root", Value: ".", Usage: "checkout input root for the starter and subsequent run"},
-			&cli.StringFlag{Name: "destination", Usage: "intended saved file inside root; YAML is printed to stdout (required)"},
+			&cli.StringFlag{Name: "destination", Required: true, Usage: "intended saved file inside root; YAML is printed to stdout"},
 			&cli.StringFlag{Name: "format", Value: "executable", Usage: "executable, oci, apt-repository, helm-oci, bundle-oci, disk-image, or debian-package"},
 			&cli.StringFlag{Name: "apt-distribution", Usage: "distribution for apt-repository"},
 			&cli.StringFlag{Name: "apt-component", Usage: "component for apt-repository"},
-			&cli.StringFlag{Name: "name", Usage: "Definition and output name (required)"},
-			&cli.StringFlag{Name: "catalog", Aliases: []string{"data", "dir"}, Usage: "catalog directory, relative to the current directory and inside root (required)"},
-			&cli.StringFlag{Name: "platform", Usage: "output target, for example linux/arm64 (required)"},
-			&cli.StringSliceFlag{Name: "component", Usage: "catalog component to bundle; repeat for more (required)"}),
+			&cli.StringFlag{Name: "name", Required: true, Usage: "Definition and output name"},
+			&cli.StringFlag{Name: "catalog", Aliases: []string{"data", "dir"}, Required: true, Usage: "catalog directory, relative to the current directory and inside root"},
+			&cli.StringFlag{Name: "platform", Required: true, Usage: "output target, for example linux/arm64"},
+			&cli.StringSliceFlag{Name: "component", Required: true, Usage: "catalog component to bundle; repeat for more"}),
 		Action: func(c *cli.Context) error {
 			if c.Args().Present() {
 				return e.New(e.CodeUsage, "definition init accepts flags only; unexpected argument %q (use --name, --catalog, --platform and --component)", c.Args().First())

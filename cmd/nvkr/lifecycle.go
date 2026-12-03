@@ -37,7 +37,7 @@ func rejectUnusedArguments(c *cli.Context, flag string) error {
 func cmdDefinition() *cli.Command {
 	return &cli.Command{Name: "definition", Usage: "start, validate, inspect and pin authored product definitions", Subcommands: []*cli.Command{
 		definitionInitCommand(),
-		{Name: "validate", Usage: "validate a Definition or composite Definition and print its exact identity", Flags: append(commandPresentationFlags(), &cli.StringFlag{Name: "definition", Required: true}), Action: func(c *cli.Context) error {
+		{Name: "validate", Usage: "validate a Definition or composite Definition and print its exact identity", Flags: append(commandPresentationFlags(), &cli.StringFlag{Name: "definition", Required: true, Usage: "Definition or composite Definition YAML"}), Action: func(c *cli.Context) error {
 			if err := rejectUnusedArguments(c, "definition"); err != nil {
 				return err
 			}
@@ -59,7 +59,7 @@ func cmdDefinition() *cli.Command {
 			fmt.Printf("definition: %s\ndigest: %s\noutputs: %d\n", input.Definition.Metadata.Name, input.Digest, len(input.Definition.Outputs))
 			return nil
 		}},
-		{Name: "inspect", Usage: "emit the validated Definition, or a composite's description, as canonical JSON", Flags: append(commandPresentationFlags(), &cli.StringFlag{Name: "definition", Required: true}), Action: func(c *cli.Context) error {
+		{Name: "inspect", Usage: "emit the validated Definition, or a composite's description, as canonical JSON", Flags: append(commandPresentationFlags(), &cli.StringFlag{Name: "definition", Required: true, Usage: "Definition or composite Definition YAML"}), Action: func(c *cli.Context) error {
 			if err := rejectUnusedArguments(c, "definition"); err != nil {
 				return err
 			}
@@ -234,10 +234,10 @@ func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
 			&cli.StringFlag{Name: "environment", Usage: "Environment YAML (default: recorded built-in build-only local policy)"},
 		},
 			&cli.StringFlag{Name: "attempt", Required: true, Usage: "new immutable attempt name"},
-			&cli.StringFlag{Name: "attempts-root", Value: ".nvkr/runs"}, &cli.StringFlag{Name: "runner-source", Value: "."},
+			&cli.StringFlag{Name: "attempts-root", Value: ".nvkr/runs", Usage: "parent directory for immutable Run attempts"}, &cli.StringFlag{Name: "runner-source", Value: ".", Usage: "NVKR source checkout used to build execution helpers"},
 			&cli.StringFlag{Name: "capture-inputs-root", Usage: "retain compiler inputs beneath this root; definition and environment paths must be repository-relative"},
-			&cli.IntFlag{Name: "jobs", Aliases: []string{"j"}, Value: 1}, &cli.StringFlag{Name: "runtime", Usage: "container executable matching the Environment (default: Environment runtime)"},
-			&cli.StringFlag{Name: "go", Value: "go"}, &cli.BoolFlag{Name: "publish"}, &cli.BoolFlag{Name: "dry-run"},
+			&cli.IntFlag{Name: "jobs", Aliases: []string{"j"}, Value: 1, Usage: "maximum concurrent local build jobs"}, &cli.StringFlag{Name: "runtime", Usage: "container executable matching the Environment (default: Environment runtime)"},
+			&cli.StringFlag{Name: "go", Value: "go", Usage: "Go executable used to build execution helpers"}, &cli.BoolFlag{Name: "publish", Usage: "publish artifacts after successful local execution"}, &cli.BoolFlag{Name: "dry-run", Usage: "compile and describe the Run without executing producers"},
 			&cli.BoolFlag{Name: "verbose", Usage: "include exact operation IDs in local build output"},
 			&cli.IntFlag{Name: "build-activity-fd", Hidden: true, Value: -1},
 			&cli.StringFlag{Name: "ui", Value: "auto", Usage: "auto, plain, or tui presentation"},

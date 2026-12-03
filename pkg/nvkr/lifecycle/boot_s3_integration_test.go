@@ -131,7 +131,7 @@ func TestBootS3OnlySelectedProofRoundTrip(t *testing.T) {
 	originalTransport := http.DefaultTransport
 	http.DefaultTransport = server.Client().Transport
 	defer func() { http.DefaultTransport = originalTransport }()
-	f := newBootMembershipFixture(t, server.URL)
+	f := newBootMembershipFixture(t, bootFixtureServedFrom(server.URL, "synthetic-boot", "boot"))
 	f.setAggregateSigningAttempt(t, "4", false)
 	s3 := *f.expected.Destination.S3
 	request := f.expectation.final["boot"]
@@ -192,14 +192,7 @@ func TestBootS3OnlySelectedProofRoundTrip(t *testing.T) {
 	if lastWrite != locator.Key {
 		t.Fatal("inventory was not last")
 	}
-	replay := &bootReplayVerifier{objectIntegrationVerifier: f.verifier, records: map[string]sign.VerificationRecord{}, proofs: map[string]*sign.VerifiedOCIEvidence{}}
-	for reference := range f.verifier.bundles {
-		record, proof, err := f.verifier.VerifyAndRetain(t.Context(), sign.Subject{Ref: reference, Digest: referenceDigest(reference)}, sign.VerifyPolicy{IdentityRegexp: f.policy.IdentityRegexp, Issuer: f.policy.Issuer, RequireAttestation: true})
-		if err != nil {
-			t.Fatal(err)
-		}
-		replay.records[reference], replay.proofs[reference] = record, proof
-	}
+	replay := newBootReplayVerifier(t, f)
 	if err := phase(func(ctx context.Context, phase *delivery.BootPhase) error {
 		restored, err := phase.RestoreProofs(ctx, locator, f.expected, t.TempDir())
 		if err != nil {

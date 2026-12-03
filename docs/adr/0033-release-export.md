@@ -1,0 +1,302 @@
+# ADR-33 — Release export
+
+- **Decision status:** Proposed
+- **Implementation maturity:** Not implemented. [Reconciliation](reconciliation/adr-33.md) tracks progress.
+- **Acceptance-test maturity:** None. No test or Run exercises it.
+- **Deciders:** depohmel, njhensley
+- **Index:** ADR-33 in the consolidated NVKR ADR set. It is tracked in #605.
+- **Relates to:** ADR-01 (digest families), ADR-03 (coded errors), ADR-04 §5 (keyless signing and
+  verification), ADR-17 (lifecycle and CLI), ADR-18 §8 (generated jobs and credentials), ADR-19 §3 (consumer
+  ownership of installer formats), ADR-20 §2 (publication repositories), ADR-22 (catalog pins).
+- **Scope:** Writing one file, in a format the consumer defines, from a verified Release. NVKE's install
+  manifest is the first consumer.
+
+## Context
+
+NVKE installs a site from an install manifest. nvkectl reads it to find the seed bundle and the optional site
+bundle, and checks each bundle against the digest written in it. Today someone writes that file by hand after
+a Release. It can point at the wrong bundle, copy a digest from another Run, or go stale when the Release
+changes.
+
+NVKR already knows where every output was published and its digest. It should write the file.
+
+## Decision
+
+The consumer gives NVKR a template and a schema, both pinned from the consumer's own repository. NVKR fills
+the template from a verified Release, checks the result against the schema and writes it. In CI, a job after
+publish also signs it and, when the export asks for it, pushes it to the registry. NVKR supplies only the
+Release facts, the checks and the signature. The consumer owns the shape, the values and what each field
+means, so ADR-19 §3 holds. The lifecycle stays Definition → Run → Release, and no public object is added.
+
+### 1. A template with two directives
+
+An export spec is a YAML file that the deployer owns and keeps in its own repository. NVKR reads it through a
+pin (see section 3). This one writes NVKE's manifest.
+
+```yaml
+apiVersion: nvkr.dev/release-export/v1
+kind: ReleaseExport
+name: nvke-install
+schema: {pin: nvke-install-schema}
+output: {format: yaml}
+template:
+  apiVersion: nvke.nvidia.com/v1alpha1
+  kind: NVKEInstallManifest
+  metadata:
+    name: nvke
+  siteNodeProvider: provisioned
+  seed:
+    deploymentTool: helmfile
+    location: {$from: /outputs/nvke-seed-bundle/ociURL}
+    digest: {$from: /outputs/nvke-seed-bundle/digest}
+    installTimeSettings:
+      - from: sitespec.clusterName
+        to: {component: nvke-controller, path: cluster.name}
+```
+
+`{$from: <path>}` is replaced by a value from the Release. `{$literal: <value>}` is copied as written and
+marks a deliberate constant. Everything else is also copied as written. There are no other directives, and the
+CLI takes no values. To change a value, edit the template and get it reviewed.
+
+Before filling, NVKR checks every plain string value in the template. A value that is an `oci://` location or
+a `sha256:` digest and is not an output of the Release is refused. A value counts as an output only if it
+equals that output's `ociURL` or `digest` from the table below. `{$from: ...}` values are not checked.
+Wrapping a matching value in `$literal` is the only way to keep it, so every deliberate constant is visible
+in review.
+
+The template is read node by node. Each scalar keeps its tag and style, so `1.10`, `on` and `0755` are
+written as they were. Keys keep the template's order. Anchors, aliases, merge keys and custom tags are
+refused. A key that must start with `$`, such as `$schema`, is written as `$$schema` and comes out as
+`$schema`.
+
+The result for a Release that has the seed bundle:
+
+```yaml
+apiVersion: nvke.nvidia.com/v1alpha1
+kind: NVKEInstallManifest
+metadata:
+  name: nvke
+siteNodeProvider: provisioned
+seed:
+  deploymentTool: helmfile
+  location: oci://registry.example.com/nvke/seed-bundle
+  digest: sha256:<seed-bundle-hex>
+  installTimeSettings: [...]  # copied unchanged
+```
+
+`$from` can read two facts about each output. A fact is added only when a consumer's file needs it.
+
+| Path | Value |
+|---|---|
+| `/outputs/<name>/ociURL` | `oci://registry/repository` where the output was published |
+| `/outputs/<name>/digest` | The release description's `digest` field, the OCI manifest digest |
+
+### 2. The root Definition picks the export
+
+```yaml
+exports:
+  - name: nvke-install
+    spec: {pin: nvke-install-spec}
+    push: true
+```
+
+`push` is optional and off by default. When it is `true`, the CI job also pushes the signed file and its bundle
+to `<repositoryPrefix>/exports/<name>`, under the Environment's publication prefix from ADR-20 §2 (see section
+4). The deployer owns that repository like the output repositories, so no registry setting is added. A Plan
+with `push: true` and no publication is refused with `NVKR-E-INVALID-CATALOG`. An output may not be named
+`exports`, just as it may not be named `release` or `releases`.
+
+Only the root Definition of a Run may list exports, and each `/outputs/<name>` must be one of its outputs. A
+template has no conditions, so a seed-only manifest and a seed-plus-site manifest are two specs, and each
+`siteNodeProvider` value needs its own spec. The Plan records each spec, its schema pin and `push`, so
+`run generate --check` catches a change to any of them.
+
+### 3. The consumer owns the spec and the schema
+
+The consumer publishes the spec and the schema in its own repository. One new lock entry type,
+`export-file/v1`, records a file's source, commit, path and SHA-256 in `pins.lock.yaml`. The spec and the
+schema each get an entry. The lock entry for the schema records its dialect. Only one dialect is admitted in
+v1, chosen to match what NVKE publishes. Resolution is offline, and a remote `$ref` is refused. NVKE
+publishing a pinnable schema is a dependency for acceptance.
+
+Tests and local work may name a schema file next to the spec with its SHA-256 instead. A hosted export job
+accepts only the pinned lock entry and refuses the local form with `NVKR-E-INVALID-CATALOG`.
+
+NVKR writes nothing unless all of these pass.
+
+- The spec has no unknown fields, duplicate keys or extra YAML documents. No key starts with a single `$`
+  other than `$from` and `$literal`. A key starting with `$$` is the escape.
+- No plain string is an `oci://` location or `sha256:` digest that isn't a Release output.
+- Every `$from` resolves. A Release without the seed bundle is refused.
+- The schema bytes match the pinned SHA-256.
+- The filled file passes the schema.
+
+The same Release and spec always give the same bytes. Errors use existing codes. A bad spec, an unknown path,
+a literal location or digest that isn't a Release output, or a schema failure is `NVKR-E-INVALID-CATALOG`.
+That code is documented as a failed schema or consistency check, which covers both the spec and the filled
+file. A missing output is `NVKR-E-RELEASE-INCOMPLETE`. Schema bytes that don't match the pin are
+`NVKR-E-FETCH-FAILED`.
+
+### 4. CI signs the file after publish and can push it
+
+The generated pipeline runs each export in its own job after the Release is published and verified. The job
+checks the Release again, fills the file, validates it and signs it with the Run's GitHub keyless signer. It
+uploads the file and its Sigstore bundle as a Run artifact. If the job fails, the GitHub workflow run fails,
+but the Release stays published.
+
+This is a release job under ADR-18 §8. It runs in the protected `nvkr-release` environment and gets OIDC
+minting permission at job scope. Without `push`, its only other access is the registry read access that
+`release verify` uses, and it gets no publication or write credentials. The NVKR Run record is finalized
+before this job, and `run finalize` does not wait for it. So an export is not part of completeness. A re-run
+of the job signs under the new attempt, and verify prints it.
+
+The signature is an in-toto statement. Its subject is the file and its SHA-256. Its predicate,
+`https://nvkr.dev/release-export/v1`, records the Release reference, the Run and attempt, and the SHA-256 of
+the spec and schema. The attempt is the one that ran the export job, not the one that published the Release.
+It is encoded with the canonical codec under a new digest family, `nvkr.release-export`. The statement goes to
+the public transparency log, so a template must never hold a secret.
+
+With `push: true`, a step after the upload pushes the two files unchanged, each as one OCI artifact through
+`delivery.PushDocumentArtifact` (`pkg/nvkr/delivery/document_registry.go`). NVKR already pushes local
+evidence this way. Each artifact is one untagged manifest pushed by digest, with one layer whose media type is
+also the config media type, which OCI reads as the artifact type. The file uses
+`application/vnd.nvkr.release-export.v1+yaml`. The bundle uses the Sigstore bundle type NVKR already uses for
+SBOM attestations, `application/vnd.dev.sigstore.bundle.v0.3+json`. The file's artifact digest depends only on
+the file bytes, so a re-run pushes the same file reference.
+
+The bundle's manifest also has an OCI `subject` that points at the file's manifest. NVKR already binds signed
+SBOM attachments to their output this way (`pkg/nvkr/delivery/layout.go`). The registry then lists the bundle
+as a referrer of the file, so the file reference alone finds it. Each re-run adds another bundle for the same
+file. The push keeps go-containerregistry's referrers tag fallback on. The `sha256-<hex>` fallback tag is
+only an index. Verify selects by the file digest and trusts only a bundle that passes the signer check.
+The GHCR acceptance run confirms that the push and lookup work.
+
+The step prints both references as `oci://<repository>@sha256:<hex>` and writes them to the Run's job summary.
+The NVKR Run record is already final, so they are not added to it. NVKE's `manifestRef` points at the file
+reference, and nothing else has to be kept.
+
+Only the push step gets the writer credential. It is the release target's writer, the one
+`githubRegistryEnvironment` (`pkg/nvkr/factory/github.go`) already gives publish and sign steps. NVKR writes
+only to the export repository and admits it before the push the same way it admits every other GHCR
+destination under ADR-20 (`cistore.AdmitPublication`). That admission needs the workflow token, which today
+only publish steps get, so the push step gets it too. Each credential profile behaves differently.
+
+- Platform token: the whole job has `packages: write`. NVKR refuses a missing export package, so the
+  Environment owner creates it, links it to the repository and keeps it private unless
+  `allowPublicPackages` is set.
+- Scoped production (`NVKR_REGISTRY_WRITE`): the writer is a separate secret, and the job has no `packages`
+  permission. NVKR creates a missing export package as private.
+- Development: a Plan with `push: true` is refused with `NVKR-E-ENGINE-CAPABILITY`.
+
+OIDC stays at job scope. The ADR-18 §8 export job profile in Follow-ups records these grants.
+
+If the push fails, the job fails with the coded error the existing registry path returns, such as
+`NVKR-E-UNAVAILABLE` or `NVKR-E-TIMEOUT`. The signed file and its bundle are already in the Run artifact. No
+reference is printed, so nothing is claimed, even when the file reached the registry and the bundle did not.
+The Release stays published.
+
+The registry write and read are existing code on go-containerregistry, with their auth, bounds and errors. The
+new code is the export job's push step, setting `subject` on the bundle push and checking it on pull, and in
+`release export verify` the reference input and the referrers lookup. No dependency is added.
+
+### 5. The operator verifies before using the file
+
+```text
+nvkr release export verify --reference REF --identity ID --issuer ISS --file F [--bundle B] [--out PATH]
+```
+
+This command grants no Release authority. The operator first runs `nvkr release verify` for the same
+reference under their own trust and policy options. Then `release export verify` checks the signature, that
+the signer matches `--identity` and `--issuer`, that the file's SHA-256 matches the statement, and that the
+signed Release is `--reference`. Then it writes the file to stdout or `--out`, and prints the Run and
+attempt on stderr. A failed check writes nothing. A bad signature is `NVKR-E-SIGNATURE-INVALID`, a wrong
+signer is `NVKR-E-UNTRUSTED-SIGNER`, and a wrong file or Release is `NVKR-E-VERIFY-FAILED`.
+
+`--file` and `--bundle` each take a local path or a pushed `oci://...@sha256:...` reference. A reference is
+read with `delivery.PullDocumentArtifact`, which checks the media type, the layer digest and the manifest
+digest, with the registry read options of `release verify`. A reference without a digest is
+`NVKR-E-UNPINNED-SOURCE`. A pushed bundle must have the file's manifest as its `subject`. The checks after
+that are the same, and the command still grants no Release authority.
+
+`--bundle` may be left out only when `--file` is a reference, and otherwise the command fails with
+`NVKR-E-USAGE`. Verify then lists the file's referrers of the bundle artifact type, with the standard OCI
+referrers tag fallback on. It follows ADR-04 §5's discovery bounds, admitting at most 256 descriptors and
+searching at most 32 candidates for the predicate. Predicate annotations prioritize candidates without
+excluding them, and digest order normalizes the registry's ordering. Verify checks each candidate under
+`--identity`, `--issuer` and `--reference`, and succeeds on the first that passes every check. It prints that
+bundle's reference, Run and attempt. A bundle that fails doesn't block a later one, because only a bundle from
+the trusted signer for this file and Release can pass. If none passes, the last candidate failure determines
+the code. A file with no bundle is `NVKR-E-VERIFY-FAILED`. After the job summary expires, the operator can
+list the file's referrers with any OCI client to find a bundle reference for `--bundle`.
+
+The operator then gives the file to nvkectl, which checks each bundle against the digest in it. NVKE must
+confirm that nvkectl checks the pulled manifest against that digest. The Run artifact is always produced and
+the generated workflow keeps it for 7 days. Without `push`, the operator archives the file and its bundle with
+the deployment. With `push`, the file reference alone finds the file and its bundles after the
+Run artifact expires, for as long as the Environment owner keeps the repository.
+
+### 6. Local preview
+
+```text
+nvkr release export --spec FILE --reference REF --lane L --scope S --identity ID --issuer ISS [--out PATH]
+nvkr release export --spec FILE --dry-run --description FILE [--reference REF] [--out PATH]
+```
+
+The first form reads a live Release with the usual `release verify` trust and policy options, shown here as
+`--lane`, `--scope`, `--identity` and `--issuer`, and needs Linux. The `--dry-run` form reads a Release
+description offline, takes `--reference` only as an option, also works on macOS and says on stderr that its
+output is unverified. Neither signs. `release export` without `--spec` keeps today's behavior and output.
+
+## Not in v1
+
+- Environment values, values files and per-value flags
+- Conditions, loops and expressions in templates
+- Human-readable tags for a pushed export
+- Signing outside GitHub keyless
+
+## Consequences
+
+**Positive**
+
+- NVKE's manifest takes its bundle locations and digests from the Release, and the operator can check who
+  signed it.
+- Any consumer can use it. NVKR has no NVKE-specific code.
+- No public object, no CLI values and no change to today's `release export`.
+- With `push`, NVKE's `manifestRef` alone is enough to find and verify the file after the Run artifact
+  expires.
+
+**Negative**
+
+- Each `siteNodeProvider` value, and seed-only against seed-plus-site, needs its own spec in NVKE's
+  repository.
+- The Plan records the spec and schema pins, and the Plan digest is in the release metadata. A pin change
+  changes the Release identity even when every output is byte-identical. A Release that already exists can
+  never get a CI-signed export later. Specs are not in build identity, so build reuse is unaffected.
+- A hard-coded location or digest that is not a Release output is refused unless it is wrapped in `$literal`.
+  Review still has to judge each `$literal`.
+- Without `push`, the signed file lives only with the Run and expires with the Run artifact.
+- With `push` under the platform-token profile, the export job's `packages: write` covers every package the
+  repository can write, and the Environment owner must create the export package first. Scoped production
+  has no such job-wide grant.
+- With `push`, every re-run leaves another bundle for the same file. A bundle beyond the 32-candidate search
+  budget needs `--bundle`.
+
+## Alternatives considered
+
+- **The consumer converts `release export` output with its own script.** The consumer can tie the result to
+  the Release through its own `release verify`. It is rejected because every consumer would write, review and
+  sign its own converter.
+- **A built-in format for NVKE's manifest, like `--format aicr-inventory`.** NVKR would carry NVKE-specific
+  code, against the rule that NVKR has none.
+- **A general template language such as Go templates.** Conditions and loops make templates hard to review,
+  and the output shape is no longer obvious from the template.
+- **Template values from flags or a values file.** The command line and the spec could disagree.
+
+## Follow-ups
+
+Tracked in #605, in order: render and validate, local preview, Definition and pins, signing and verify, the
+push, and the CI job. The push adds `exports` to the output names the Plan refuses.
+
+At acceptance, update ADR-01 (the `nvkr.release-export` family and predicate row), ADR-17 (the
+`release export verify` leaf), ADR-22 (the `export-file/v1` lock entry type), ADR-18 §8 (the export job
+profile) and ADR-20 §2 (the `exports/<name>` repository).

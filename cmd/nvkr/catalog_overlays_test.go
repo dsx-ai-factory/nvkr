@@ -46,11 +46,10 @@ func TestCatalogRegenerateOverlaysFlags(t *testing.T) {
 					}
 				}
 			}
+			configureCommandUsage(app.Commands[0])
 			_, err := runCLIWithCapturedStdout(t, app, append([]string{"nvkr", "catalog", "regenerate-overlays"}, tc.args...)...)
 			if tc.args == nil {
-				if err == nil || !strings.Contains(err.Error(), `Required flag "config" not set`) {
-					t.Fatalf("missing config was not rejected before owner I/O: %v", err)
-				}
+				assertLifecycleCommandCode(t, err, e.CodeUsage)
 			} else if !errors.Is(err, admitted) {
 				t.Fatalf("flag parsing did not reach the command: %v", err)
 			}
