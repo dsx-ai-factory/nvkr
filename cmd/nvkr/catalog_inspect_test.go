@@ -10,7 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/runpresenter"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/progress"
 )
 
 func TestCatalogInspectCompatibility(t *testing.T) {
@@ -33,7 +35,11 @@ func TestCatalogInspectCompatibility(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if strings.Count(stderr.String(), "is deprecated; use inspect") != 1 {
+			replacement := "inspect"
+			if tc.old[0] == "source-pin" {
+				replacement = "inspect --source"
+			}
+			if stderr.String() != "nvkr: "+tc.old[0]+" is deprecated; use "+replacement+"\n" {
 				t.Fatalf("notice: %q", stderr.String())
 			}
 			stderr.Reset()
@@ -43,7 +49,7 @@ func TestCatalogInspectCompatibility(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !bytes.Equal(old, current) || stderr.Len() != 0 {
+			if len(current) == 0 || !bytes.Equal(old, current) || stderr.Len() != 0 {
 				t.Fatalf("output changed: old %s new %s stderr %s", old, current, &stderr)
 			}
 		})
@@ -65,6 +71,19 @@ func TestCatalogInspectRejectsConflictingSelectorsBeforeIO(t *testing.T) {
 			if len(out) != 0 {
 				t.Fatalf("usage error emitted %s", out)
 			}
+			shown := false
+			app := catalogPresentationApp(true, func(snapshot progress.Snapshot) runpresenter.Result {
+				shown = true
+				if snapshot.FailureCode != string(e.CodeUsage) {
+					t.Errorf("selector failure not shown: %+v", snapshot)
+				}
+				return runpresenter.Result{}
+			})
+			out, err = runCLIWithCapturedStdout(t, app, append([]string{"nvkr", "catalog", "inspect", "--ui=tui", "--catalog", "must-not-be-read"}, args...)...)
+			assertLifecycleCommandCode(t, err, e.CodeUsage)
+			if !shown || len(out) != 0 {
+				t.Fatal("selector failure bypassed the result view or emitted stdout")
+			}
 		})
 	}
 }
@@ -84,10 +103,13 @@ func TestStageHelp(t *testing.T) {
 			if err := app.RunContext(t.Context(), []string{"nvkr", tc.command, "--help"}); err != nil {
 				t.Fatal(err)
 			}
+			previous := -1
 			for _, want := range tc.headings {
-				if !strings.Contains(help.String(), want) {
-					t.Fatalf("missing %q: %s", want, &help)
+				position := strings.Index(help.String(), want)
+				if position <= previous {
+					t.Fatalf("missing or out-of-order %q: %s", want, &help)
 				}
+				previous = position
 			}
 			for _, hidden := range tc.hidden {
 				if strings.Contains(help.String(), hidden) {

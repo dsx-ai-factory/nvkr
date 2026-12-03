@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -130,4 +131,16 @@ func configureCommandUsage(command *cli.Command) {
 func hideCommand(command *cli.Command) *cli.Command {
 	command.Hidden = true
 	return command
+}
+
+// stageHelpTemplate keeps lifecycle stages in declared order while retaining
+// the CLI library's remaining help sections and visible-command filtering.
+func stageHelpTemplate(stages ...string) string {
+	var categories strings.Builder
+	for _, stage := range stages {
+		fmt.Fprintf(&categories, `{{range .VisibleCategories}}{{if eq .Name %q}}
+   {{.Name}}:{{range .VisibleCommands}}
+     {{join .Names ", "}}{{"\t"}}{{.Usage}}{{end}}{{end}}{{end}}`, stage)
+	}
+	return strings.Replace(cli.SubcommandHelpTemplate, `{{template "visibleCommandCategoryTemplate" .}}`, categories.String(), 1)
 }

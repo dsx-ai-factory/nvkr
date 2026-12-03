@@ -63,6 +63,5 @@ unverified upstream pin sets. Fixture contracts cover local loader parity, direc
 fragment mappings and hashes, overlay predecessor joins, composite cycles, cancellation and no partial
 CLI output. These are descriptive contracts, not producer execution or authenticated release evidence.
 
-Catalog inspection uses `catalog inspect` for components and `catalog inspect --source` for source pins.
-The `show` alias and hidden `source-pin` adapter retain their output bytes and issue deprecation notices.
-CLI contract tests cover those bytes, selector admission and catalog/Run stage headings.
+CLI contract tests cover catalog inspection alias output bytes and deprecation notices, selector admission,
+and catalog/Run help headings in lifecycle order.

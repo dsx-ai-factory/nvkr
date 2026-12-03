@@ -261,5 +261,6 @@ func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
 			leaf.Category = "records"
 		}
 	}
+	command.CustomHelpTemplate = stageHelpTemplate("plan", "execute", "evidence", "records")
 	return command
 }

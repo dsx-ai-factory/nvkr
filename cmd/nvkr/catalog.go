@@ -183,25 +183,32 @@ func cmdCatalog() *cli.Command {
 				ArgsUsage: "[component]",
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "catalog", Aliases: []string{"data", "dir"}, Required: true, Usage: "path to the catalog directory"},
-					&cli.StringFlag{Name: "source", Usage: "print this validated source pin as JSON instead of a component"},
+					&cli.StringFlag{Name: "source", Usage: "print this validated source pin (JSON only) instead of a component"},
 					&cli.BoolFlag{Name: "components", Usage: "with --source, include base registry component names bound to this source"},
-					&cli.StringFlag{Name: "format", Value: "text", Usage: "text or json"},
+					&cli.StringFlag{Name: "format", Value: "text", Usage: "component encoding: text or json; --source always uses JSON"},
 				},
 				Action: func(c *cli.Context) error {
-					if c.IsSet("source") {
-						if strings.TrimSpace(c.String("source")) == "" || c.Args().Present() || (c.IsSet("format") && c.String("format") != "json") {
-							return e.New(e.CodeUsage, "catalog inspect --source requires a source, no component argument, and JSON output")
-						}
-						return inspectCatalogSource(c, c.String("source"))
-					}
-					if c.IsSet("components") {
-						return e.New(e.CodeUsage, "--components requires --source")
-					}
 					view, err := selectCommandPresentation(c)
 					if err != nil {
 						return err
 					}
 					display := catalogCommandDisplay("Catalog component")
+					if c.IsSet("source") {
+						display = catalogCommandDisplay("Catalog source pin")
+						switch {
+						case strings.TrimSpace(c.String("source")) == "":
+							return showCommandResult(c, view, display, e.New(e.CodeUsage, "--source requires a nonempty source name"))
+						case c.Args().Present():
+							return showCommandResult(c, view, display, e.New(e.CodeUsage, "--source cannot be combined with a component argument"))
+						case c.IsSet("format") && c.String("format") != "json":
+							return showCommandResult(c, view, display, e.New(e.CodeUsage, "--source supports only --format json"))
+						}
+						return inspectCatalogSource(c, c.String("source"))
+					}
+					if c.IsSet("components") {
+						return showCommandResult(c, view, display, e.New(e.CodeUsage, "--components requires --source"))
+					}
+
 					if c.Args().Len() != 1 {
 						return showCommandResult(c, view, display, e.New(e.CodeUsage, "catalog inspect requires exactly one component name"))
 					}
@@ -306,6 +313,7 @@ func cmdCatalog() *cli.Command {
 			leaf.Category = "read"
 		}
 	}
+	command.CustomHelpTemplate = stageHelpTemplate("read", "pin", "maintain")
 	return command
 }
 
