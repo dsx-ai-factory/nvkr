@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:c4a770ef1c797cc7cea102ff5181683acda34287da14ef798ae229f9cdee3ccb",
-  "catalogDigest": "sha256:84b9ecc3946d2ff92d75a413f45c9fffc7fb54f198589e5da8158ec6f397bbd2",
+  "catalogDigest": "sha256:fb467ea57ff95d06ef0560687fcc1355e872d94410b8ffaee224bf497ead54c0",
   "components": [
     "cert-manager-webhook-image"
   ],
@@ -29,7 +29,7 @@
     "platform": "linux/amd64",
     "schemaVersion": "nvkr.dev/ir/v4"
   },
-  "name": "cert-manager-webhook-image",
+  "name": "cert-manager-webhook-image/linux/amd64",
   "platform": "linux/amd64",
   "resolvedComponents": [
     {
