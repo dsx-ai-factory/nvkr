@@ -888,6 +888,12 @@ The returned Release is a description of the accepted contents. Its serialized f
 recreate the live verified capability. Verification still requires the supported platform, pinned tool, and
 evidence described above; compiling this example does not exercise those external dependencies.
 
+When upgrading to the shared lane constants, `lifecycle.LaneQualified`, `lifecycle.LanePipeline` and
+`lifecycle.LaneUnqualified` change from untyped constants to typed `string` constants. Their wire values
+are unchanged, but assignments or comparisons involving a named string type now need an explicit
+conversion. For example, use `factory.EvidenceTier(lifecycle.LanePipeline)` where a
+`factory.EvidenceTier` value is required. Ordinary `string` fields need no conversion.
+
 ## Inspect internal records when needed
 
 Plans and artifact graphs explain execution dependencies. Required/observed membership explains completeness.
