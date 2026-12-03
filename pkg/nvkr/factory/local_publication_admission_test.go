@@ -146,6 +146,12 @@ func TestLocalPublicationRunAdmission(t *testing.T) {
 		t.Fatal("refused runLocal touched the workspace", err)
 	}
 	// The normal entry point returns the static graph for a publishing dry run on any host.
+	// Snapshot the expected graph first, so a call that drops input nodes cannot shrink it.
+	planned := make(map[string]string, len(plan.Graph.Nodes))
+	for _, node := range plan.Graph.Nodes {
+		planned[node.ID] = node.Kind
+	}
+	want := len(planned)
 	options.DryRun = true
 	result, err = RunLocal(t.Context(), plan, options)
 	if err != nil || result == nil {
@@ -153,12 +159,8 @@ func TestLocalPublicationRunAdmission(t *testing.T) {
 	}
 	defer result.Close()
 	// Publication was requested, so every planned node, publication included, is listed as dry-run.
-	if len(result.Nodes) != len(plan.Graph.Nodes) {
-		t.Fatalf("profile dry run listed %d nodes, want %d", len(result.Nodes), len(plan.Graph.Nodes))
-	}
-	planned := make(map[string]string, len(plan.Graph.Nodes))
-	for _, node := range plan.Graph.Nodes {
-		planned[node.ID] = node.Kind
+	if len(result.Nodes) != want {
+		t.Fatalf("profile dry run listed %d nodes, want %d", len(result.Nodes), want)
 	}
 	publication := 0
 	for _, node := range result.Nodes {
