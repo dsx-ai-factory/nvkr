@@ -82,9 +82,9 @@ AICR's `GetKubeClientWithConfig` and image collector are not used for these read
 Alternatives considered, and AICR's client owner stays with the later inventory and agent routes under §4.
 
 The live client links only client-go `rest`, `util/flowcontrol` and the `k8s.io/api` core types, not the typed
-clientset or AICR client packages, and the dependency is reviewed at implementation. Like the AICR import,
-client-go needs a contribution-policy dependency exception, admitted by the ADR-29 decider. If client-go is
-not admitted, the fallback is plain `net/http` with `k8s.io/api` types and the same controls.
+clientset or AICR client packages, and the dependency is reviewed at implementation. client-go
+needs its own contribution-policy dependency exception, admitted by the ADR-29 decider. If client-go is not
+admitted, the fallback is plain `net/http` with `k8s.io/api` types and the same controls.
 
 ### 3. Make collection scope and gaps visible
 
