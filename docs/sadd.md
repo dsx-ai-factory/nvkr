@@ -731,6 +731,9 @@ references without adding a topology model.
 
 Exact schema and lifecycle contracts belong in [ADR-17](adr/0017-cli-sdk-foundation-and-package-topology.md) and the owning
 ADRs; [the lifecycle guide](lifecycle.md) documents current commands. This interface view identifies architectural responsibility; it does not claim every listed adapter is enabled.
+ADR-17 requires a two-minor-release window for renamed visible commands, flags, authored-file forms and SDK
+names. ADR-01 requires authored inputs to converge on `apiVersion` plus `kind` and one current version,
+without rewriting generated or signed records. Individual interface and decoder migrations remain staged work.
 
 ### Dependencies {#dependencies-1}
 
