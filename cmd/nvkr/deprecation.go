@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	nvkrerr "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/urfave/cli/v2"
 )
 
@@ -17,17 +18,41 @@ import (
 // the SAME flag/command, preserving required-flag validation and value parsing.
 // For a changed flag type, callers own the separate compatibility flag and its
 // conversion. Install once after defining the command's flags and Before hook.
+// Invalid registration keys panic with CodeInternal during command construction.
 // Notices are advisory: a closed stderr must not change the command's exit code.
 func deprecatedNames(command *cli.Command, replacements map[string]string) *cli.Command {
+	valid := make(map[string]bool)
+	for _, name := range command.Names() {
+		valid[name] = true
+	}
+	for _, f := range command.Flags {
+		for _, name := range f.Names() {
+			prefix := "--"
+			if len(name) == 1 {
+				prefix = "-"
+			}
+			valid[prefix+name] = true
+		}
+	}
 	names := make([]string, 0, len(replacements))
+
 	for name := range replacements {
 		names = append(names, name)
 	}
 	slices.Sort(names)
+	for _, name := range names {
+		if !valid[name] {
+			panic(nvkrerr.New(nvkrerr.CodeInternal, "deprecated name %q is not declared on command %q", name, command.Name))
+		}
+	}
 	notices := make(map[string]string, len(names))
+
 	for _, name := range names {
 		notices[name] = fmt.Sprintf("%s is deprecated; use %s", name, replacements[name])
-		command.Description += "\nDeprecated: " + notices[name] + "."
+		if command.Description != "" {
+			command.Description += "\n"
+		}
+		command.Description += "Deprecated: " + notices[name] + "."
 	}
 	before := command.Before
 	command.Before = func(c *cli.Context) error {

@@ -27,6 +27,7 @@ func TestDeprecatedNames(t *testing.T) {
 	}{
 		{"current", []string{"inspect", "--catalog", "inputs"}, "", "inputs", false},
 		{"alias satisfies required", []string{"inspect", "--data", "inputs"}, "nvkr: --data is deprecated; use --catalog\n", "inputs", false},
+		{"equals followed by alias", []string{"inspect", "--catalog=inputs", "--old"}, "nvkr: --old is deprecated; use --new\n", "inputs", false},
 		{"equals", []string{"inspect", "--data=inputs"}, "nvkr: --data is deprecated; use --catalog\n", "inputs", false},
 		{"single dash long", []string{"inspect", "-data=inputs"}, "nvkr: --data is deprecated; use --catalog\n", "inputs", false},
 		{"short alias", []string{"inspect", "-d", "inputs"}, "nvkr: -d is deprecated; use --catalog\n", "inputs", false},
@@ -35,6 +36,7 @@ func TestDeprecatedNames(t *testing.T) {
 		{"repeated", []string{"inspect", "--data=a", "--data=inputs"}, "nvkr: --data is deprecated; use --catalog\n", "inputs", false},
 		{"value resembles flag", []string{"inspect", "--catalog", "--data"}, "", "--data", false},
 		{"terminator", []string{"inspect", "--catalog", "inputs", "--", "--data"}, "", "inputs", false},
+		{"lone dash", []string{"inspect", "--catalog", "inputs", "-", "--data"}, "", "inputs", false},
 		{"positional", []string{"inspect", "--catalog", "inputs", "file", "--data"}, "", "inputs", false},
 		{"boolean false", []string{"inspect", "--catalog", "inputs", "--old=false"}, "nvkr: --old is deprecated; use --new\n", "inputs", false},
 		{"boolean before alias", []string{"inspect", "--new", "--data", "inputs"}, "nvkr: --data is deprecated; use --catalog\n", "inputs", false},
@@ -120,5 +122,41 @@ func TestDeprecatedNamesInvocationIsolation(t *testing.T) {
 	}
 	if got := diagnostic.String(); got != strings.Repeat("nvkr: --data is deprecated; use --catalog\n", 2) {
 		t.Fatalf("stderr = %q", got)
+	}
+}
+
+func TestDeprecatedNamesRejectsUndeclaredKeys(t *testing.T) {
+	for _, key := range []string{"--dta", "data", "-data", "--d", "missing", ""} {
+		t.Run(key, func(t *testing.T) {
+			command := &cli.Command{Name: "inspect", Description: "Original help.", Flags: []cli.Flag{
+				&cli.StringFlag{Name: "catalog", Aliases: []string{"data", "d"}},
+			}}
+			defer func() {
+				failure, ok := recover().(error)
+				if !ok {
+					t.Fatal("invalid registration did not panic with an error")
+				}
+				assertLifecycleCommandCode(t, failure, nvkrerr.CodeInternal)
+				if command.Description != "Original help." || command.Before != nil {
+					t.Fatal("invalid registration partially changed the command")
+				}
+			}()
+			deprecatedNames(command, map[string]string{"--data": "--catalog", key: "--catalog"})
+		})
+	}
+}
+
+func TestDeprecatedNamesHelpSpacing(t *testing.T) {
+	for _, description := range []string{"", "Original help."} {
+		t.Run(description, func(t *testing.T) {
+			command := deprecatedNames(&cli.Command{Name: "inspect", Aliases: []string{"show"}, Description: description}, map[string]string{"show": "inspect"})
+			want := "Deprecated: show is deprecated; use inspect."
+			if description != "" {
+				want = description + "\n" + want
+			}
+			if command.Description != want {
+				t.Fatalf("description = %q, want %q", command.Description, want)
+			}
+		})
 	}
 }
