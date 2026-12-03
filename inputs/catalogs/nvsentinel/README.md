@@ -30,7 +30,7 @@ systemd unit, preset, maintainer script, runtime configuration or credential.
 
 ```sh
 bin/nvkr run plan --definition inputs/definitions/nvsentinel/debian-ubuntu-26.04-arm64.yaml \
-  --environment inputs/environments/nvsentinel/ubuntu-26.04-arm64.yaml --json
+  --environment inputs/environments/nvsentinel/ubuntu-26.04-arm64.yaml --format json
 bin/nvkr run local --definition inputs/definitions/nvsentinel/debian-ubuntu-26.04-arm64.yaml \
   --environment inputs/environments/nvsentinel/ubuntu-26.04-arm64.yaml \
   --attempt ubuntu26-arm64-example --runtime docker
@@ -83,9 +83,9 @@ security limits. No patched ko supplier is used.
 
 ```sh
 bin/nvkr run plan --definition inputs/definitions/nvsentinel/binaries-arm64.yaml \
-  --environment inputs/environments/nvsentinel/image-arm64.yaml --json
+  --environment inputs/environments/nvsentinel/image-arm64.yaml --format json
 bin/nvkr run plan --definition inputs/definitions/nvsentinel/images-arm64.yaml \
-  --environment inputs/environments/nvsentinel/image-arm64.yaml --json
+  --environment inputs/environments/nvsentinel/image-arm64.yaml --format json
 ```
 
 ## Upstream Helm chart
@@ -98,7 +98,7 @@ are retained only for discussion and have no executable catalog references.
 
 ```sh
 bin/nvkr run plan --definition inputs/definitions/nvsentinel/helm-arm64.yaml \
-  --environment inputs/environments/nvsentinel/image-arm64.yaml --json
+  --environment inputs/environments/nvsentinel/image-arm64.yaml --format json
 ```
 
 All four NVSentinel source aliases share the same commit, tree and source epoch. Review them together

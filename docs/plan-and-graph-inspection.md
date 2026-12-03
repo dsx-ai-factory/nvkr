@@ -27,7 +27,9 @@ The text view lists required output slots and Build Digests, every producer inst
 and each stored producer field in sorted order. This includes source and vendor pins, patch order, environment
 values, build/prepare argv, Nix flake inputs, Packer/material inputs and artifact paths when present. It also
 lists artifact operations and publication routes. Nonprinting characters are escaped for display. `--pretty` shows every stored field as indented JSON; it is a display view and is rejected as a
-canonical Plan input. `--format json` emits the exact canonical Plan bytes, with no appended newline.
+canonical Plan input. `--format text --pretty` is a usage error; use `--pretty` alone or
+`--format json --pretty` for the indented display view. `--format json` emits the exact canonical Plan
+bytes, with no appended newline.
 
 The same views can compile authored inputs directly:
 

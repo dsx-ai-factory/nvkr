@@ -180,10 +180,46 @@ func TestJSONFormatRejectsTUIBeforeInput(t *testing.T) {
 			app.ErrWriter = &diagnostic
 			argv := append([]string{"nvkr"}, args...)
 			argv = append(argv, "--format=json", "--ui=tui")
+			if args[0] == "explain" {
+				argv = append(argv, "absent.yaml")
+			}
 			err := app.RunContext(t.Context(), argv)
 			var coded *e.Error
-			if !errors.As(err, &coded) || coded.Code != e.CodeUsage || out.Len() != 0 {
+			if !errors.As(err, &coded) || coded.Code != e.CodeUsage || !strings.Contains(err.Error(), "cannot be combined with JSON output") || out.Len() != 0 {
 				t.Fatalf("err=%v stdout=%q", err, out.String())
+			}
+		})
+	}
+}
+
+func TestJSONFormatPrettyAdmission(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		flags   []string
+		invalid bool
+	}{
+		{"implicit pretty", []string{"--pretty"}, false},
+		{"json pretty", []string{"--format=json", "--pretty"}, false},
+		{"text pretty", []string{"--format=text", "--pretty"}, true},
+		{"text explicit false", []string{"--format=text", "--pretty=false"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			called := false
+			command := cmdRunPlan()
+			command.Action = func(*cli.Context) error { called = true; return nil }
+			var out, diagnostic bytes.Buffer
+			app := &cli.App{Commands: []*cli.Command{command}, Writer: &out, ErrWriter: &diagnostic}
+			err := app.RunContext(t.Context(), append([]string{"nvkr", "plan"}, tc.flags...))
+			if tc.invalid {
+				var coded *e.Error
+				if !errors.As(err, &coded) || coded.Code != e.CodeUsage || !strings.Contains(err.Error(), "--format text cannot be combined with --pretty") || called {
+					t.Fatalf("err=%v called=%v", err, called)
+				}
+			} else if err != nil || !called {
+				t.Fatalf("err=%v called=%v", err, called)
+			}
+			if out.Len() != 0 {
+				t.Fatalf("unexpected output: %q", out.String())
 			}
 		})
 	}
