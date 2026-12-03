@@ -14,18 +14,28 @@ import (
 )
 
 func TestRequiredFlagsCodedWithoutStdout(t *testing.T) {
-	for _, args := range [][]string{
-		{"explain", "missing.yaml"}, {"definition", "init"}, {"resolve"},
-		{"release", "pull"}, {"release", "pull", "--reference", "invalid"},
-		{"release", "pull", "--reference", "invalid", "--output", "cli"},
-		{"definition", "validate"}, {"release", "verify"},
+	for _, tc := range []struct {
+		args    []string
+		missing []string
+	}{
+		{[]string{"explain", "missing.yaml"}, []string{"root"}},
+		{[]string{"definition", "init"}, []string{"destination", "name", "catalog", "platform", "component"}},
+		{[]string{"resolve"}, []string{"catalog"}},
+		{[]string{"release", "pull"}, []string{"reference", "output", "out"}},
+		{[]string{"release", "pull", "--reference", "invalid"}, []string{"output", "out"}},
+		{[]string{"release", "pull", "--reference", "invalid", "--output", "cli"}, []string{"out"}},
+		{[]string{"definition", "validate"}, []string{"definition"}},
+		{[]string{"release", "verify"}, []string{"reference", "lane", "scope"}},
 	} {
-		t.Run(strings.Join(args, " "), func(t *testing.T) {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
 			var out bytes.Buffer
 			app := newApp()
 			app.Writer = &out
-			raw, err := runCLIWithCapturedStdout(t, app, append([]string{"nvkr"}, args...)...)
+			raw, err := runCLIWithCapturedStdout(t, app, append([]string{"nvkr"}, tc.args...)...)
 			assertLifecycleCommandCode(t, err, e.CodeUsage)
+			if !strings.Contains(err.Error(), "required flags missing: --"+strings.Join(tc.missing, ", --")) {
+				t.Fatalf("missing required flag diagnostic: %v", err)
+			}
 			if factory.GitHubStepExitCode(err) != 2 || len(raw) != 0 || out.Len() != 0 {
 				t.Fatalf("exit=%d stdout=%q writer=%q", factory.GitHubStepExitCode(err), raw, out.String())
 			}
@@ -78,4 +88,25 @@ func TestRequiredFlagAdapterParsing(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRequiredFlagAdapterCoverage(t *testing.T) {
+	var walk func([]*cli.Command, bool)
+	walk = func(commands []*cli.Command, hidden bool) {
+		for _, command := range commands {
+			isHidden := hidden || command.Hidden
+			for _, flag := range command.Flags {
+				declared, ok := requiredFlagDeclaration(flag)
+				if !ok || !declared.IsRequired() {
+					continue
+				}
+				parser, ok := flag.(cli.RequiredFlag)
+				if !ok || parser.IsRequired() != isHidden {
+					t.Errorf("%s --%s: parser required = %v, hidden = %v", command.Name, flag.Names()[0], ok && parser.IsRequired(), isHidden)
+				}
+			}
+			walk(command.Subcommands, isHidden)
+		}
+	}
+	walk(newApp().Commands, false)
 }

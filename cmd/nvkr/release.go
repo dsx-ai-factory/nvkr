@@ -152,7 +152,7 @@ func cmdReleaseWithOperations(verify releaseVerifyOperation, authenticate releas
 					&cli.DurationFlag{Name: "timeout", Value: time.Hour, Usage: "overall release verification timeout"},
 					&cli.BoolFlag{Name: "no-cache", Usage: "disable the authenticity metadata cache"},
 					&cli.StringFlag{Name: "minimum-disk-evidence", Usage: "minimum accepted disk evidence: strict, packages or build-provenance-v1 (default: build-provenance-v1)"},
-					&cli.StringFlag{Name: "identity", Usage: "regular expression matching the accepted signing identity"}, &cli.StringFlag{Name: "issuer", Usage: "accepted signing certificate OIDC issuer"}, &cli.StringFlag{Name: "cosign", Usage: "cosign executable used for signature verification"}, &cli.StringFlag{Name: "cosign-digest", Usage: "required SHA-256 digest of the cosign executable"},
+					&cli.StringFlag{Name: "identity", Usage: "regular expression matching the accepted signing identity"}, &cli.StringFlag{Name: "issuer", Usage: "accepted signing certificate OIDC issuer"}, &cli.StringFlag{Name: "cosign", Usage: "cosign executable used for signature verification"}, &cli.StringFlag{Name: "cosign-digest", Usage: "expected SHA-256 digest of the cosign executable"},
 					&cli.StringFlag{Name: "definition", Usage: "exact authored Definition to require with --environment and --plan"},
 					&cli.StringFlag{Name: "environment", Usage: "exact selected Environment to require with --definition and --plan"},
 					&cli.StringFlag{Name: "plan", Usage: "exact generated compiled Plan to require with --definition and --environment; unreadable or undecodable Plan bytes report pipeline drift, while validation errors keep their code"},
