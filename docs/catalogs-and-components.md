@@ -397,7 +397,7 @@ OCI bundle. Definitions bind the runtime as a Run-built internal tool. The
 catalog guide describes matching inventory, credentials and fixture checks;
 seed content awaits the PostgreSQL choice in issue 622.
 
-[ADR-33](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0033-management-cluster-bundle-inputs.md)
+[ADR-34](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0034-management-cluster-bundle-inputs.md)
 defines management-bundle inputs. Pinned-tool producers accept `files: [recipes, configs/site.yaml]`
 and resolve `{{.File "recipes"}}` or `{{.File "configs/site.yaml"}}` under `/nvkr/inputs/files/`.
 Paths are relative to the producer catalog. Captured bytes, executable bits, and complete directory
@@ -437,7 +437,7 @@ not chart or image bytes. AICR runs offline without credentials; the rest of the
 use their separately scoped credentials. Values can name Secrets but cannot contain secret values.
 
 Authored file capture, inventory production, binding checks and Run-built runtimes are implemented. The
-[ledger](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-33.md) records their execution evidence and remaining acceptance work.
+[ledger](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-34.md) records their execution evidence and remaining acceptance work.
 
 ## Build tools and version stamps
 

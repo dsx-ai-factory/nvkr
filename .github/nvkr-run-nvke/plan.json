@@ -40,10 +40,6 @@
       "name": "capi-kubeadm-control-plane-image-arm64"
     },
     {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/capnico-chart/linux-amd64.json",
-      "name": "capnico-chart"
-    },
-    {
       "file": ".github/nvkr-plan-store/steps/nvke-release/capnico-controller/linux-amd64.json",
       "name": "capnico-controller/linux/amd64"
     },
@@ -52,48 +48,28 @@
       "name": "capnico-controller/linux/arm64"
     },
     {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/cert-manager/linux-amd64.json",
-      "name": "cert-manager"
-    },
-    {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/cert-manager-acmesolver-image/linux-amd64.json",
-      "name": "cert-manager-acmesolver-image/linux/amd64"
-    },
-    {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/cert-manager-acmesolver-image/linux-arm64.json",
-      "name": "cert-manager-acmesolver-image/linux/arm64"
-    },
-    {
       "file": ".github/nvkr-plan-store/steps/nvke-release/cert-manager-cainjector-image/linux-amd64.json",
-      "name": "cert-manager-cainjector-image/linux/amd64"
+      "name": "cert-manager-cainjector-image"
     },
     {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/cert-manager-cainjector-image/linux-arm64.json",
-      "name": "cert-manager-cainjector-image/linux/arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke-release/cert-manager-cainjector-image-arm64/linux-arm64.json",
+      "name": "cert-manager-cainjector-image-arm64"
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/cert-manager-controller-image/linux-amd64.json",
-      "name": "cert-manager-controller-image/linux/amd64"
+      "name": "cert-manager-controller-image"
     },
     {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/cert-manager-controller-image/linux-arm64.json",
-      "name": "cert-manager-controller-image/linux/arm64"
-    },
-    {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/cert-manager-startupapicheck-image/linux-amd64.json",
-      "name": "cert-manager-startupapicheck-image/linux/amd64"
-    },
-    {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/cert-manager-startupapicheck-image/linux-arm64.json",
-      "name": "cert-manager-startupapicheck-image/linux/arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke-release/cert-manager-controller-image-arm64/linux-arm64.json",
+      "name": "cert-manager-controller-image-arm64"
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/cert-manager-webhook-image/linux-amd64.json",
-      "name": "cert-manager-webhook-image/linux/amd64"
+      "name": "cert-manager-webhook-image"
     },
     {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/cert-manager-webhook-image/linux-arm64.json",
-      "name": "cert-manager-webhook-image/linux/arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke-release/cert-manager-webhook-image-arm64/linux-arm64.json",
+      "name": "cert-manager-webhook-image-arm64"
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/cluster-api-provider-provisioned/linux-amd64.json",
@@ -117,11 +93,11 @@
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/csi-node-driver-registrar-image/linux-amd64.json",
-      "name": "csi-node-driver-registrar-image/linux/amd64"
+      "name": "csi-node-driver-registrar-image"
     },
     {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/csi-node-driver-registrar-image/linux-arm64.json",
-      "name": "csi-node-driver-registrar-image/linux/arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke-release/csi-node-driver-registrar-image-arm64/linux-arm64.json",
+      "name": "csi-node-driver-registrar-image-arm64"
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/local-path-helper-image/linux-amd64.json",
@@ -153,67 +129,67 @@
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/nktp-collector-image/linux-amd64.json",
-      "name": "nktp-collector-image/linux/amd64"
+      "name": "nktp-collector-image"
     },
     {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/nktp-collector-image/linux-arm64.json",
-      "name": "nktp-collector-image/linux/arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke-release/nktp-collector-image-arm64/linux-arm64.json",
+      "name": "nktp-collector-image-arm64"
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/nktp-kube-state-metrics-image/linux-amd64.json",
-      "name": "nktp-kube-state-metrics-image/linux/amd64"
+      "name": "nktp-kube-state-metrics-image"
     },
     {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/nktp-kube-state-metrics-image/linux-arm64.json",
-      "name": "nktp-kube-state-metrics-image/linux/arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke-release/nktp-kube-state-metrics-image-arm64/linux-arm64.json",
+      "name": "nktp-kube-state-metrics-image-arm64"
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/nktp-kubectl-image/linux-amd64.json",
-      "name": "nktp-kubectl-image/linux/amd64"
+      "name": "nktp-kubectl-image"
     },
     {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/nktp-kubectl-image/linux-arm64.json",
-      "name": "nktp-kubectl-image/linux/arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke-release/nktp-kubectl-image-arm64/linux-arm64.json",
+      "name": "nktp-kubectl-image-arm64"
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/nktp-lgtm-image/linux-amd64.json",
-      "name": "nktp-lgtm-image/linux/amd64"
+      "name": "nktp-lgtm-image"
     },
     {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/nktp-lgtm-image/linux-arm64.json",
-      "name": "nktp-lgtm-image/linux/arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke-release/nktp-lgtm-image-arm64/linux-arm64.json",
+      "name": "nktp-lgtm-image-arm64"
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/nktp-metrics-server-image/linux-amd64.json",
-      "name": "nktp-metrics-server-image/linux/amd64"
+      "name": "nktp-metrics-server-image"
     },
     {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/nktp-metrics-server-image/linux-arm64.json",
-      "name": "nktp-metrics-server-image/linux/arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke-release/nktp-metrics-server-image-arm64/linux-arm64.json",
+      "name": "nktp-metrics-server-image-arm64"
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/nktp-node-exporter-image/linux-amd64.json",
-      "name": "nktp-node-exporter-image/linux/amd64"
+      "name": "nktp-node-exporter-image"
     },
     {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/nktp-node-exporter-image/linux-arm64.json",
-      "name": "nktp-node-exporter-image/linux/arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke-release/nktp-node-exporter-image-arm64/linux-arm64.json",
+      "name": "nktp-node-exporter-image-arm64"
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/nktp-operator-image/linux-amd64.json",
-      "name": "nktp-operator-image/linux/amd64"
+      "name": "nktp-operator-image"
     },
     {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/nktp-operator-image/linux-arm64.json",
-      "name": "nktp-operator-image/linux/arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke-release/nktp-operator-image-arm64/linux-arm64.json",
+      "name": "nktp-operator-image-arm64"
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/nktp-target-allocator-image/linux-amd64.json",
-      "name": "nktp-target-allocator-image/linux/amd64"
+      "name": "nktp-target-allocator-image"
     },
     {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/nktp-target-allocator-image/linux-arm64.json",
-      "name": "nktp-target-allocator-image/linux/arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke-release/nktp-target-allocator-image-arm64/linux-arm64.json",
+      "name": "nktp-target-allocator-image-arm64"
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/nvke-controller/linux-amd64.json",
@@ -277,19 +253,19 @@
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/postgresql-image/linux-amd64.json",
-      "name": "postgresql-image/linux/amd64"
+      "name": "postgresql-image"
     },
     {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/postgresql-image/linux-arm64.json",
-      "name": "postgresql-image/linux/arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke-release/postgresql-image-arm64/linux-arm64.json",
+      "name": "postgresql-image-arm64"
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/spiffe-csi-image/linux-amd64.json",
-      "name": "spiffe-csi-image/linux/amd64"
+      "name": "spiffe-csi-image"
     },
     {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/spiffe-csi-image/linux-arm64.json",
-      "name": "spiffe-csi-image/linux/arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke-release/spiffe-csi-image-arm64/linux-arm64.json",
+      "name": "spiffe-csi-image-arm64"
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/spire/linux-amd64.json",
@@ -297,27 +273,27 @@
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/spire-agent-image/linux-amd64.json",
-      "name": "spire-agent-image/linux/amd64"
+      "name": "spire-agent-image"
     },
     {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/spire-agent-image/linux-arm64.json",
-      "name": "spire-agent-image/linux/arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke-release/spire-agent-image-arm64/linux-arm64.json",
+      "name": "spire-agent-image-arm64"
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/spire-bash-image/linux-amd64.json",
-      "name": "spire-bash-image/linux/amd64"
+      "name": "spire-bash-image"
     },
     {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/spire-bash-image/linux-arm64.json",
-      "name": "spire-bash-image/linux/arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke-release/spire-bash-image-arm64/linux-arm64.json",
+      "name": "spire-bash-image-arm64"
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/spire-controller-manager-image/linux-amd64.json",
-      "name": "spire-controller-manager-image/linux/amd64"
+      "name": "spire-controller-manager-image"
     },
     {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/spire-controller-manager-image/linux-arm64.json",
-      "name": "spire-controller-manager-image/linux/arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke-release/spire-controller-manager-image-arm64/linux-arm64.json",
+      "name": "spire-controller-manager-image-arm64"
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/spire-crds/linux-amd64.json",
@@ -325,51 +301,27 @@
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/spire-oidc-image/linux-amd64.json",
-      "name": "spire-oidc-image/linux/amd64"
+      "name": "spire-oidc-image"
     },
     {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/spire-oidc-image/linux-arm64.json",
-      "name": "spire-oidc-image/linux/arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke-release/spire-oidc-image-arm64/linux-arm64.json",
+      "name": "spire-oidc-image-arm64"
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/spire-server-image/linux-amd64.json",
-      "name": "spire-server-image/linux/amd64"
+      "name": "spire-server-image"
     },
     {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/spire-server-image/linux-arm64.json",
-      "name": "spire-server-image/linux/arm64"
-    },
-    {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/spire-test-busybox-image/linux-amd64.json",
-      "name": "spire-test-busybox-image/linux/amd64"
-    },
-    {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/spire-test-busybox-image/linux-arm64.json",
-      "name": "spire-test-busybox-image/linux/arm64"
-    },
-    {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/spire-test-step-image/linux-amd64.json",
-      "name": "spire-test-step-image/linux/amd64"
-    },
-    {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/spire-test-step-image/linux-arm64.json",
-      "name": "spire-test-step-image/linux/arm64"
-    },
-    {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/spire-test-toolkit-image/linux-amd64.json",
-      "name": "spire-test-toolkit-image/linux/amd64"
-    },
-    {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/spire-test-toolkit-image/linux-arm64.json",
-      "name": "spire-test-toolkit-image/linux/arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke-release/spire-server-image-arm64/linux-arm64.json",
+      "name": "spire-server-image-arm64"
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/spire-tpm-server-image/linux-amd64.json",
-      "name": "spire-tpm-server-image/linux/amd64"
+      "name": "spire-tpm-server-image"
     },
     {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/spire-tpm-server-image/linux-arm64.json",
-      "name": "spire-tpm-server-image/linux/arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke-release/spire-tpm-server-image-arm64/linux-arm64.json",
+      "name": "spire-tpm-server-image-arm64"
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/temporal/linux-amd64.json",
@@ -377,35 +329,34 @@
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/temporal-admin-tools-image/linux-amd64.json",
-      "name": "temporal-admin-tools-image/linux/amd64"
+      "name": "temporal-admin-tools-image"
     },
     {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/temporal-admin-tools-image/linux-arm64.json",
-      "name": "temporal-admin-tools-image/linux/arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke-release/temporal-admin-tools-image-arm64/linux-arm64.json",
+      "name": "temporal-admin-tools-image-arm64"
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/temporal-server-image/linux-amd64.json",
-      "name": "temporal-server-image/linux/amd64"
+      "name": "temporal-server-image"
     },
     {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/temporal-server-image/linux-arm64.json",
-      "name": "temporal-server-image/linux/arm64"
+      "file": ".github/nvkr-plan-store/steps/nvke-release/temporal-server-image-arm64/linux-arm64.json",
+      "name": "temporal-server-image-arm64"
     },
     {
       "file": ".github/nvkr-plan-store/steps/nvke-release/temporal-ui-image/linux-amd64.json",
-      "name": "temporal-ui-image/linux/amd64"
+      "name": "temporal-ui-image"
     },
     {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/temporal-ui-image/linux-arm64.json",
-      "name": "temporal-ui-image/linux/arm64"
-    },
-    {
-      "file": ".github/nvkr-plan-store/steps/nvke-release/internal/capnico-chart-runtime/linux-amd64.json",
-      "name": "internal/capnico-chart-runtime"
+      "file": ".github/nvkr-plan-store/steps/nvke-release/temporal-ui-image-arm64/linux-arm64.json",
+      "name": "temporal-ui-image-arm64"
     }
   ],
-  "catalogDigest": "sha256:fb467ea57ff95d06ef0560687fcc1355e872d94410b8ffaee224bf497ead54c0",
+  "catalogDigest": "sha256:84b9ecc3946d2ff92d75a413f45c9fffc7fb54f198589e5da8158ec6f397bbd2",
   "catalogSnapshots": {
+    "sha256:3da64c39ea2b1f78827b5b314b80084a4d8d8a66f816d01d1509e0a49f1fc8a1": {
+      "file": ".github/nvkr-plan-store/plan/catalog-tools@368aaf0d8d2f.json"
+    },
     "sha256:44586d2c9f8e869abcc98e0d63464a391cdcfbf34de857ebfb543485b254bc7e": {
       "file": ".github/nvkr-plan-store/plan/catalog-node-images@6113658b8b98.json"
     },
@@ -415,20 +366,14 @@
     "sha256:6e96f1ba2887009f8647f3b6e19d1ab633426c2e60acb80be824dd28b05e987d": {
       "file": ".github/nvkr-plan-store/plan/catalog-node-images@10e4bcb9b06b.json"
     },
+    "sha256:846dcc17957d283482e241ed117d4d61060b1a37930c85f2a799e3de717ba092": {
+      "file": ".github/nvkr-plan-store/plan/catalog-runtime-dependencies@d79f8fcceb24.json"
+    },
+    "sha256:84b9ecc3946d2ff92d75a413f45c9fffc7fb54f198589e5da8158ec6f397bbd2": {
+      "file": ".github/nvkr-plan-store/plan/catalog-nvke@d76e8a28662e.json"
+    },
     "sha256:9bc477c5d41d1a66c9cb5aca4e5e5b58d0f09a65ed0939b6a32f37ae971daa9e": {
       "file": ".github/nvkr-plan-store/plan/catalog-local-path-provisioner@fcddb073c9a6.json"
-    },
-    "sha256:a2127b8010b360837d6f9f3832780d03b86caf1c47ad82021afcac041d878812": {
-      "file": ".github/nvkr-plan-store/plan/catalog-capnico@a77e1299c932.json"
-    },
-    "sha256:b6ecdd63bf4f35cbe2cbee75bd573e3afba798e410a7e81cb73d7b4c8a7da8fe": {
-      "file": ".github/nvkr-plan-store/plan/catalog-tools@e236018c5f62.json"
-    },
-    "sha256:f438c60fce2db521ae8e18bbccccbaaa3cc40854e8c9ab9d098b9562bf05ae58": {
-      "file": ".github/nvkr-plan-store/plan/catalog-runtime-dependencies@1a9e87afbd34.json"
-    },
-    "sha256:fb467ea57ff95d06ef0560687fcc1355e872d94410b8ffaee224bf497ead54c0": {
-      "file": ".github/nvkr-plan-store/plan/catalog-nvke@0fa14214ef1a.json"
     }
   },
   "composition": {
@@ -437,7 +382,7 @@
   "definition": {
     "file": ".github/nvkr-plan-store/plan/definition-nvke-release.json"
   },
-  "definitionDigest": "sha256:91220afe9fcc3e242304c93c7d6b177214352baed2043e212c3402dac1fe041d",
+  "definitionDigest": "sha256:437ed6ee94409ee195cf5d824fd4f27985ff717b3d0378a9dab5468e0451ac62",
   "definitionPath": "inputs/definitions/nvke/nvke-release.composite.yaml",
   "environment": {
     "file": ".github/nvkr-plan-store/plan/environment-nvke-github-nvkr-run-nvke.json"
@@ -445,10 +390,7 @@
   "environmentDigest": "sha256:1f230bed54f0e370c8e42c4ae989f60f1e20d6c33f346fd4c5e784c9663e99e2",
   "environmentPath": "inputs/environments/github-nvke.yaml",
   "generatorVersion": "dev (unknown)",
-  "graphDigest": "sha256:da067c8da9fb24c9bedc9e9654d072144c401b27fc3059357a77dbdd6ff9eece",
-  "internalTools": {
-    "file": ".github/nvkr-plan-store/plan/tools-nvke-release.json"
-  },
+  "graphDigest": "sha256:f19e43b6e8672138b8d0d7cfb697fbb8eb7902a88ea46e14fd68c3880af4b4ab",
   "lifecycleOutputs": {
     "file": ".github/nvkr-plan-store/plan/outputs-nvke-release.json"
   },

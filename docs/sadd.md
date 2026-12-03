@@ -108,7 +108,7 @@ to the same 83 member payloads. Development retains the 83-output composite; ADR
 explicit exception to the shared-composite rule. Ordinary composite-owned outputs select a catalog
 inventory component without member attribution. Its materials bind exact named chart/image packages;
 the graph orders authenticated sibling packaging before inventory production and consuming builds.
-[ADR-33](adr/0033-management-cluster-bundle-inputs.md) owns this producer contract. Current authoring
+[ADR-34](adr/0034-management-cluster-bundle-inputs.md) owns this producer contract. Current authoring
 rejects the former derived syntax; historical records retain their original interpretation.
 The explicit ADR-26 U10 maintainer cutover supersedes the former retirement prerequisites; it does not
 establish independent consumer acceptance or change member Build identities.
@@ -384,13 +384,13 @@ package and combines its observed facts with the namespace fixed at compilation;
 Release readback. Its tagged logical identity binds encoding, namespace and named sibling Build identities.
 The qualifier re-projects final signed membership and compares the inventory document and canonical tar envelope from the held verified archive.
 
-The designed management-bundle extension (ADR-33) adds catalog-local file manifests and authenticated
+The designed management-bundle extension (ADR-34) adds catalog-local file manifests and authenticated
 regular-file staging inside declared directories. The complete Plan orders chart/image packages before
 inventory production, then recipe and bundle builds, fixed AICR verification and byte-preserving layout
 import. Inventory publication binding propagates to consuming builds. Toolchains are built inside the Run
 on native Linux AMD64 and ARM64; prebuilt toolchain selection and emulation do not satisfy this contract.
 Image references name one architecture-neutral index retaining both native children and evidence.
-ADR-33 permits three exact Temporal 0.74.0 image tags as a temporary, explicit exception;
+ADR-34 permits three exact Temporal 0.74.0 image tags as a temporary, explicit exception;
 those references do not bind deployed image bytes. Every other image retains the index contract.
 
 Planning checks inventory/binding names and kinds, not AICR component coverage. A selected Helm component
@@ -600,6 +600,7 @@ milestone specification.
 | M4 release cadence | Immutable manifest and channel discovery | Re-run, concurrent-run and interrupted-publication exercises |
 | Qualified reproduction and authorization | Profile, independent evidence, clearance, status | Two-environment reproduction; exact receipt and complete-release negatives |
 | Integrity under interruption | Owned I/O, explicit durable commit boundaries | Cancellation and recovery scenarios below |
+| Custom-formatted release metadata output (proposed) | A template the deployer owns and pins is filled from the Release and checked against the consumer's schema. CI signs the file after publish and, when the export opts in, pushes it to the registry by digest. The operator checks the signature and signer before using it | Test files for render, push and verify, and one real signed and pushed Run (see [ADR-34](adr/0033-release-export.md)) |
 
 ## Current support boundary
 
@@ -752,6 +753,9 @@ references without adding a topology model.
 
 Exact schema and lifecycle contracts belong in [ADR-17](adr/0017-cli-sdk-foundation-and-package-topology.md) and the owning
 ADRs; [the lifecycle guide](lifecycle.md) documents current commands. This interface view identifies architectural responsibility; it does not claim every listed adapter is enabled.
+ADR-17 requires a two-minor-release window for renamed visible commands, flags, authored-file forms and SDK
+names. ADR-01 requires authored inputs to converge on `apiVersion` plus `kind` and one current version,
+without rewriting generated or signed records. Individual interface and decoder migrations remain staged work.
 
 ### Dependencies {#dependencies-1}
 
@@ -931,7 +935,7 @@ Its Build identity binds the runtime producer's Build Digest and native platform
 execution and generic GitHub generation retain the original runtime receipt through
 all consumers in one process; recorded image IDs cannot restore it. Pinned-tool
 consumers still acquire their executable separately and run offline without credentials.
-The [ADR-33 ledger](adr/reconciliation/adr-33.md) distinguishes local ARM64 evidence
+The [ADR-34 ledger](adr/reconciliation/adr-34.md) distinguishes local ARM64 evidence
 from unexercised hosted and AMD64 runtime execution.
 
 A direct-Packer VM producer may explicitly request `buildNetwork: default`; the exact Environment must separately
@@ -1441,7 +1445,7 @@ already obtained.
 | Hosted acceptance of ADR-26 composite qualification; local rehearsal and member Release reuse | Release-engineering, catalog, qualification and result-reuse owners | Governed composite cutover and optional member Release reuse |
 | ADR-27 pinned-tool producers, then AICR layout output (NVIDIA/aicr#3534) and layout import | Catalog, execution, evidence and release-engineering owners | Outputs rendered by released tools, starting with AICR bundles, without rebuilding the tool from source |
 | ADR-28 multi-platform executables, then the AICR migration and the per-platform retrofits | Catalog, release-engineering, delivery and evidence owners | One tool source per release where [ADR-28 §1](adr/0028-multi-platform-executable-indexes.md#1-one-tool-source-declares-every-platform) admits it, and one image-index output per executable, consumable by standard OCI clients |
-| ADR-29 observation owner and AICR import exception, bounded access/log/field controls, host/package provider and downstream installation/boot records | NVKR observation, AICR and downstream deployment owners; operational owners unassigned | Standalone descriptive collection and supported exact chart/disk/package comparisons |
+| ADR-29 observation owner, bounded access/log/field controls, host/package provider and downstream installation/boot records, and AICR import exception for inventory and collection | NVKR observation, AICR and downstream deployment owners; operational owners unassigned | Standalone descriptive collection and supported exact chart/disk/package comparisons |
 
 Qualified helper-image use remains unavailable until it satisfies ADR-07/18's executable/runtime admission.
 Source bootstrap records only the identities that actually participated; delivery by image cannot imply

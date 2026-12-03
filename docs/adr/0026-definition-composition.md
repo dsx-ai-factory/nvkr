@@ -16,7 +16,7 @@
 - **Scope:** Composing complete, independently owned Definitions into one composite Definition that compiles to
   one complete Plan and produces one Run and one Release whose membership is the exact union of its members'
   named outputs plus explicitly declared composite-owned outputs, including production and development bundles.
-  Ordinary composite-owned outputs implement ADR-33; current authoring rejects `derivedOutputs`.
+  Ordinary composite-owned outputs implement ADR-34; current authoring rejects `derivedOutputs`.
   Reuse of already-published member Releases,
   nested composites and remote members are deferred and fail closed. Hosted pipeline-attested qualification
   covers the complete composite; local qualification rehearsal and qualified-lane composites remain deferred. The maintained NVKE production path selects the composite under the U10 maintainer cutover below;
@@ -95,7 +95,7 @@ locator finds bytes; only the digest admits them.
 
 #### Inventory outputs and migration
 
-ADR-33 replaces `derivedOutputs` and `derived.encoding` with ordinary composite-owned `outputs`.
+ADR-34 replaces `derivedOutputs` and `derived.encoding` with ordinary composite-owned `outputs`.
 The inventory builder authenticates chart/image packages before a consuming build runs. For example:
 
 ```yaml
@@ -197,7 +197,8 @@ cannot be selected with `--definition` and has no file. `definition inspect` may
 | Effective Definition | existing `nvkr.definition` | the derived v5 Definition | — |
 | Plan | existing `nvkr.run-plan/v1` | as today, plus a `composition` record | — |
 | Member-output Build Digest | existing `nvkr.build` | unchanged (ADR-11 §2) | output names, member attribution |
-| Composite-owned Build Digest | existing `nvkr.build` | selected producer graph; inventory schema, exact named material formats/Build Digests and publication namespace under ADR-20, propagated through consuming material edges | member attribution |
+| Composite-derived Build Digest (currently admitted) | existing `nvkr.build` | encoding, exact named sibling formats/Build Digests and publication namespace under ADR-20; no selected producer graph, and the result cannot be consumed as a derived material | member attribution |
+| Composite-owned Build Digest (designed) | existing `nvkr.build` | selected producer graph; inventory schema, exact named material formats/Build Digests and publication namespace under ADR-20, propagated through consuming material edges | member attribution |
 | Run, Release content, publication root | existing families | as today, plus the composition binding in their records | — |
 
 The new family is registered in ADR-01 when implemented. A composite's Plan, Run record and publication-root
