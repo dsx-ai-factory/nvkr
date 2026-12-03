@@ -47,6 +47,17 @@ preliminary availability, final original membership/proof publication and indepe
 receipt. `PublishBootSelection` and `VerifyBootSelection` issue only `SelectedBootReceipt` after cleanup.
 Original full Release metadata remains intact; unselected payloads and proofs are not required by this route.
 Old Environment, BinaryBundle and full-mirror inventory bytes retain compatibility coverage.
+The separate `delivery.BuildImagerBundle` producer constructor checks one captured PE32+ EFI application
+for the declared AMD64/ARM64 machine, bounded nonoverlapping sections, an executable stub entry point,
+and nonempty file-backed kernel/initrd sections. It packages that same immutable capture into the existing
+original member/profile metadata. `TestBuildImagerBundleChecksCapturedArchitectureAndLayout`,
+`TestBuildImagerBundleAdmissionBeforeCapture` and `TestImagerInspectionAndPackagingUseSameCapture`
+cover synthetic structural fixtures and refusal before output. This is not a complete PE loader, kernel/initrd
+semantic validation, firmware-signature verification or boot acceptance. Repeated/multiple-profile sections
+are not admitted. Factory selection and the maintained EFI producer remain unimplemented.
+The [experimental source preparation](../../../inputs/experiments/qcow-imager/README.md) pins the NVIDIA
+source and both child repositories plus the NVKE patches; its two producers remain explicitly excluded.
+Package-byte closure, in-Run runtime integration and NVKE compatibility acceptance remain outstanding.
 Selected descriptions retain unselected logical evidence entries; an omitted source on those entries is
 unchecked, never verified source absence. Source acquisition reserves the full 64-GiB layer ceiling for
 each selected output-local disk/executable, including the entire binary bundle around an EFI member.

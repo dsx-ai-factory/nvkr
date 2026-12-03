@@ -1,0 +1,24 @@
+# Machine-managed by `nvkr catalog pin` / `nvkr catalog bump`. Do not hand-edit.
+apiVersion: nvkr.dev/lock/v1
+kind: PinLock
+pins:
+  cargo-make:
+    commit: 8a354723f9009a4454e5da806e63903f8fd9805b
+    sourceDateEpoch: 1737213150
+    tag: 0.37.24
+    treeHash: 6ac7b527da0f69ff74a8816cabeb033809ec4dcc
+  qcow-imager:
+    commit: 288755ffba508af7086af5463779f5ebf6e8ef8f
+    sourceDateEpoch: 1788167491
+    tag: 288755ffba508af7086af5463779f5ebf6e8ef8f
+    treeHash: 95a6ad0b0c6e3e35fc12e922bb41b66788512097
+  qcow-imager-ipxe:
+    commit: bbd7821bd42da5456ee068a471ef73d525ea26a1
+    sourceDateEpoch: 1782747792
+    tag: bbd7821bd42da5456ee068a471ef73d525ea26a1
+    treeHash: 88aa7668cd368fa7a365acec44590543c49e86e6
+  qcow-imager-mkosi:
+    commit: 52448a27f6f869c108352ed82fcfb9be633703fb
+    sourceDateEpoch: 1737635742
+    tag: 52448a27f6f869c108352ed82fcfb9be633703fb
+    treeHash: 98cd860b3aadaaf31651e557788747c69e1b4ef1

@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: nvkr.dev/catalog/v3
+kind: SourceBuildRegistry
+metadata:
+  name: qcow-imager-candidate
+  description: Pinned upstream EFI source preparation; execution remains excluded pending complete package and in-Run runtime closure.
+sources:
+  cargo-make:
+    repo: https://github.com/sagiegurari/cargo-make.git
+    constraint: 0.37.24
+  qcow-imager:
+    repo: https://github.com/NVIDIA/infra-controller.git
+    patches:
+    - name: patches/release-stale-disk-state.patch
+      sha256: sha256:e8611156c997450e2baeda18b9546d999d2cb66c3e98f9e0a3d1682246f4edf7
+    submodules:
+      pxe/ipxe/upstream: qcow-imager-ipxe
+      pxe/mkosi: qcow-imager-mkosi
+  qcow-imager-ipxe:
+    repo: https://github.com/ipxe/ipxe.git
+  qcow-imager-mkosi:
+    repo: https://github.com/systemd/mkosi.git
+    patches:
+    - name: patches/mkosi-grub-architecture.patch
+      sha256: sha256:613ea16353e88934905eb9f4d6e1430fb549e642ffd8d2a03e72ef60a99c26d9
+components:
+  qcow-imager-amd64:
+    fromSource: false
+    platforms: [linux/amd64]
+    exclusionReason: The complete package closure, in-Run mkosi runtime and compatible imager profile are not yet admitted.
+  qcow-imager-arm64:
+    fromSource: false
+    platforms: [linux/arm64]
+    exclusionReason: The complete package closure, in-Run mkosi runtime and compatible imager profile are not yet admitted.
