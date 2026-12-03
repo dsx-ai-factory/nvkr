@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: nvkr.dev/catalog/v3
+kind: SourceBuildRegistry
+metadata:
+  name: management-clusters
+  description: Management-cluster recipe inputs and the native AICR release tool.
+sources:
+  management-aicr:
+    repo: https://github.com/NVIDIA/aicr
+    constraint: v1.4.0
+    tool:
+      format: tar-gzip
+      platforms:
+        - linux/amd64
+        - linux/arm64
+      executablePath: aicr
+      url: https://github.com/NVIDIA/aicr/releases/download/{{.Tag}}/aicr_{{.Version}}_{{.OS}}_{{.Arch}}.tar.gz
+components:
+  management-aicr:
+    source: management-aicr
+    outputType: host-package
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    prebuilt:
+      releaseExecutable: true
+      evidence:
+        none: true

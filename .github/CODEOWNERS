@@ -18,8 +18,8 @@
 # The LAST matching pattern wins, so the default is declared first and the
 # trust roots override it below.
 #
-# Every path currently resolves to @dsx-ai-factory/nvke-write. The path list below is
-# retained deliberately: it records which files are trust roots — anything that
+# Most paths resolve to @dsx-ai-factory/nvke-write. Management-cluster inputs have
+# explicit product and maintainer owners below. The path list records trust roots — anything that
 # determines WHAT GETS BUILT, WHAT IS TRUSTED, or WHAT RUNS IN CI.
 #
 # Roles are defined in GOVERNANCE.md. The team must hold write access to this
@@ -48,6 +48,13 @@
 /inputs/definitions/                    @dsx-ai-factory/nvke-write
 /inputs/environments/                   @dsx-ai-factory/nvke-write
 /inputs/catalogs/                       @dsx-ai-factory/nvke-write
+# Management tool/layout ownership follows MAINTAINERS.md. Product ownership
+# follows dsx-ai-factory/nvke's CODEOWNERS rules for /controller/deploy/ and
+# /deploy/; NKTP follows its /deploy/nico/nktp/ rule. Keep the specific rules last.
+/inputs/catalogs/management-clusters/    @bmcadams1 @njhensley @xdu31
+/inputs/catalogs/management-clusters/recipes/ @TerryHowe @vwilson-nvidia @danbudris @rbever-nvidia
+/inputs/catalogs/management-clusters/configs/ @TerryHowe @vwilson-nvidia @danbudris @rbever-nvidia
+/inputs/catalogs/management-clusters/recipes/components/nktp/ @dsx-ai-factory/nktp-maintainers
 /inputs/policies/                       @dsx-ai-factory/nvke-write
 /inputs/testing/                        @dsx-ai-factory/nvke-write
 /inputs/experiments/                    @dsx-ai-factory/nvke-write
