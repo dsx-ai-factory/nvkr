@@ -98,10 +98,11 @@ The selected child commit must match the gitlink; the repository must match the 
 Upstream branch labels do not select revisions. Hosted child acquisition uses public repositories only.
 
 Source-level `patches: [{name: patches/fix.patch, sha256: "sha256:…"}]` use the same file-and-digest form
-as component patches, but run before source closure hashing. Use them for an upstream link that must be
-repaired before admission. Source preparation cannot be combined with a vendor command or imported from a
-catalog fragment. The [NICo catalog](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/catalogs/nico/registry.yaml) demonstrates pinned nested
-sources and a relative-symlink patch. Every source bump must retain matching child pins and patch bytes.
+as component patches, but run before source closure hashing. Source preparation cannot be combined with a
+vendor command or imported from a catalog fragment. The [NICo catalog](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/catalogs/nico/registry.yaml)
+demonstrates pinned nested sources. Its upstream symlinks are preserved as exact link text without following
+their targets; no source patch is needed. Every source bump must retain matching child pins and, where
+declared, patch bytes.
 
 ## Choose components for an output
 

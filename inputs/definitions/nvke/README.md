@@ -88,9 +88,10 @@ both ([41789718662](https://github.com/dsx-ai-factory/nvkr/actions/runs/41789718
 and the [AICR publication bundle](https://github.com/dsx-ai-factory/nvkr/actions/runs/41789718662/job/126445930388).
 That Run's source admission refused infra-controller `v2.3.0` because
 `pxe/mkosi.profiles/scout-oss-aarch64/mkosi.extra/etc/systemd/system/multi-user.target.wants/forge-scout.service`
-is an absolute symlink ([#375](https://github.com/dsx-ai-factory/nvkr/issues/375)). The maintained catalog now
-repairs it with a digest-pinned source patch and declares all five transitive child repositories, including
-DOCA Platform's nested external-attacher. Hosted NICo build acceptance remains pending.
+is an absolute symlink ([#375](https://github.com/dsx-ai-factory/nvkr/issues/375)). Source acquisition now
+preserves that upstream link as exact link text without following it. The maintained catalog declares all
+five transitive child repositories, including DOCA Platform's nested external-attacher. Hosted NICo build
+acceptance remains pending.
 Publication requires one bundle entry per subject,
 and the AICR executable output carries its `aicr-attestation.sigstore.json` companion as a second entry. The
 GB200 AICR bundle builds AICR from its own pinned source and does not need this CLI.
