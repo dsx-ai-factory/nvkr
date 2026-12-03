@@ -81,8 +81,9 @@ release, read by the fast route with no per-output verification. It is proposed 
 or workflow consumes a plan.
 
 [ADR-33](../0033-management-cluster-bundle-inputs.md) records the accepted management-bundle design.
-Authored files, directory staging, inventory-consuming builds and in-Run toolchains for this route are
-not implemented or exercised. Existing inventory and pinned-tool evidence does not cover the extension.
+Authored files, directory staging and inventory-consuming builds for this route remain unimplemented.
+In-Run toolchain binding and receipt enforcement are implemented and contract-tested; execution acceptance
+is recorded in [ADR-33](adr-33.md). Existing inventory and pinned-tool evidence does not cover the extension.
 
 ## Ledger files
 

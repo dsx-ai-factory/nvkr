@@ -180,9 +180,11 @@ A pinned-tool node runs through the shared helper launcher as an ordinary build 
   `/nvkr/inputs/materials/<escaped binding>`; a binding name may carry the file extension a tool reads it by. The working directory is `/nvkr/work`, `HOME` is `/nvkr/home`,
   `TMPDIR` is `/nvkr/tmp`, and the executable is mounted read-only at `/nvkr/tool/<base name of the member>`,
   without the member's parent directories or archive siblings. The root
-  filesystem is read-only. An executor-owned bootstrap, `umask 022 && exec /usr/bin/env -i "$@"`, sets the umask
-  and replaces the image environment. The toolchain image must therefore provide `/bin/sh` and `/usr/bin/env`;
-  no producer value is interpreted by that shell. A tool path containing `=` is refused with `invalid-catalog`,
+  filesystem is read-only. For a prebuilt image, an executor-owned bootstrap,
+  `umask 022 && exec /usr/bin/env -i "$@"`, sets the umask and replaces the image environment.
+  That image must provide `/bin/sh` and `/usr/bin/env`; no producer value is interpreted by that shell.
+  The Run-built route uses the source-built `/nvkr-runtime` launcher for the same umask and environment
+  boundary, without requiring a shell. A tool path containing `=` is refused with `invalid-catalog`,
   because `env` would read the staged name as an assignment and run the next argument instead.
 - **Bounded and owned.** The node honors its execution requirements' wall-time budget and the caller's context;
   cancellation terminates and joins the child before returning.
@@ -208,8 +210,9 @@ closed. Arbitrary directory outputs, remote inputs and Environment-supplied cont
 
 ADR-19/20's in-process inventory becomes a designed `release-inventory` file component, authenticated from
 named sibling packages before consuming recipe/bundle builds. It reads neither a registry nor its own
-Release. This extension, including package-before-build edges, native in-Run toolchains and directory
-staging, is not implemented. Existing regular-file material admission remains until migration. A standalone
+Release. Native in-Run toolchains have an independent admission boundary.
+[Reconciliation](reconciliation/adr-33.md) records support for inventory, package-before-build and directory staging.
+Existing regular-file material admission remains until migration. A standalone
 `release-inventory` file may be packaged as its own inventory bundle; this exception does not allow an
 unbound ordinary pinned-tool `file` output.
 
@@ -279,8 +282,11 @@ build-type vocabulary.
 - **Production provenance (ADR-09 §5).** Any pinned-tool node makes the plan-level `buildType` `wrapped-build`
   under the existing weakest-lane rule. `resolvedDependencies` records the tool exactly as a selected release
   executable: the transport URL bound to the archive digest, plus a separate logical `nvkr:tool/<name>` URI with
-  `archive` and `member` parameters bound to the executable digest. The toolchain image is recorded as for other
-  builds. Material producers are already plan members and are not duplicated as external dependencies.
+  `archive` and `member` parameters bound to the executable digest, for either toolchain route.
+  Prebuilt toolchain images are recorded as for other builds. Run-built toolchains contribute their selected
+  source producer and construction inputs; the Plan binds the consumer to that producer's Build Digest.
+  Composition SBOMs record the internal tool selection as `nvkr:toolchainTool`; producer results retain the
+  observed runtime binding. Material producers are already plan members and are not duplicated as external dependencies.
 - **Release membership.** Each pinned-tool output's member records source lane `wrapped-build`.
 - **Evidence lanes (ADR-16 §5).** `static-unqualified` for local and dry-run use; `pipeline-attested` for hosted
   GitHub Runs. A matching tool digest or identical rendered bytes never turns a pinned-tool output into a
