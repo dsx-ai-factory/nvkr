@@ -80,9 +80,15 @@ func checkCrossMemberProducers(plan Plan, record *CompositionRecord) error {
 		bytes  []byte
 	}
 	seen := map[string][]producer{}
+	// Record validation binds every attribution to a member or an explicit
+	// composite-owned declaration. An empty member is an owner, not an omission.
+	owners := make(map[string]string, len(record.Outputs))
+	for _, attribution := range record.Outputs {
+		owners[attribution.Output] = attribution.Member
+	}
 	for _, build := range plan.Builds {
 		output, _, _ := strings.Cut(build.Name, "/")
-		member, ok := record.MemberOf(output)
+		member, ok := owners[output]
 		if !ok {
 			return e.New(e.CodeUnverifiedRef, "native build %q has no attributed output", build.Name)
 		}
