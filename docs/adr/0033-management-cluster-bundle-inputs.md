@@ -58,9 +58,10 @@ times do not enter it.
 
 The compile-input snapshot carries the captured bytes with the Plan through local and hosted execution,
 including dispatch-time compilation and retries. Workers do not reopen the current checkout to obtain them.
-Before launch, the executor authenticates the captured input and re-hashes every staged file against the
-manifest. It verifies the exact directory entries and modes as well, including empty directories. Missing,
-extra or changed entries fail with `verify-failed` and produce no result. Provenance records the file manifest
+Before adding material files, the executor authenticates its private copy of the captured authored tree
+against the authored manifest. It re-hashes every authored file and verifies the exact directory entries
+and modes, including empty directories. Missing, extra or changed authored entries fail with `verify-failed`
+and produce no result. Material files are verified separately under §3. Provenance records the file manifest
 alongside tool, recipe and inventory dependencies. Generated Plans must be regenerated after an input change.
 
 ### 3. Stage materials inside declared directories without overwriting authored files
@@ -71,7 +72,11 @@ argument token, not a host path or shell expansion. Unknown paths and template f
 
 For example, a producer declares `files: [recipes, configs/site-capnico.yaml]` and binds the regular-file
 inventory material at `recipes/artifacts/inventory.yaml`. The executor stages authenticated material bytes
-at that relative path inside its private copy of `recipes/`, then exposes the completed tree read-only.
+at that relative path inside the verified private copy of `recipes/`. Before launch, it verifies the completed
+tree against the union of the authored manifest and authenticated material bindings, then exposes it
+read-only. This union accounts for `recipes/artifacts/inventory.yaml` and any required parent directories;
+new parent directories use fixed mode `0755`. Authored entries retain their manifest modes. No other extra
+entry is admitted, and no material may overwrite an authored entry.
 The directory's `{{.File "recipes"}}` token accounts for the nested material; it does not also require a
 `{{.Material}}` token. Other bindings, such as `recipe.yaml`, retain ordinary material staging and tokens.
 
@@ -226,7 +231,8 @@ AICR retains all selection and recipe semantics.
 ## Acceptance evidence
 
 Implementation must supply table-driven coded-error tests for capture bounds, path and mode identity,
-snapshot replay, empty-directory identity and staging, staging mutation and collisions, directory-token
+snapshot replay, empty-directory identity and staging, authored/material union verification (accept the
+bound inventory and reject an undeclared extra file), staging mutation and collisions, directory-token
 accounting, unsupported platforms and in-Run toolchain substitution. Graph tests must cover missing packages, cycles, independent named uses,
 publication admission and prefix sensitivity, byte-preserving layout import and complete native index evidence.
 Name/kind tests must include all three rules, ignored entries, unknown schema and the missing-binding
