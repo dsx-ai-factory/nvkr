@@ -11,5 +11,8 @@ help, unchanged stdout, hook errors and advisory stderr failure.
 that notice handling preserves action execution and ordinary stdout SIGPIPE behavior.
 Unsupported parser modes and flags without arity metadata are rejected before command work. `TestInterfaceConventions` walks the
 visible command tree; `TestInterfaceConventionDetection` checks the rule detector. These are local
-contract tests. No existing command uses the helper yet, and no migration or release-window completion
-is claimed.
+contract tests. Catalog directory aliases, resolve projection aliases, and the generation runtime-plan alias
+now use the helper. Legacy catalog runtime options emit deprecation notices.
+`WithCatalogDir` is the SDK directory option; `WithData` forwards to it for compatibility.
+Contract tests compare old and new projection bytes and validate alias notices and admission.
+Other flag migrations and release-window completion remain pending.
