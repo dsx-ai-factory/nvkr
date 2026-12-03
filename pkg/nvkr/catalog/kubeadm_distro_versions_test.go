@@ -16,7 +16,8 @@ import (
 // Both kubeadm-distro build commands run against a synthetic NVKE tree whose
 // build-deb.sh, dpkg-deb and tar are recording stubs. A valid Makefile revision
 // must reach every packaging call and the checked filename and Version; an
-// invalid one must stop the build before any packaging call.
+// invalid one must stop the build before any packaging call, and a package
+// whose control Version disagrees must stop it before the archive.
 func TestKubeadmDistroBuildCommandsTakeTheSourceRevision(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash is required to execute the authored build commands")
@@ -33,7 +34,7 @@ func TestKubeadmDistroBuildCommandsTakeTheSourceRevision(t *testing.T) {
 set -e
 echo "$1 revision=$DEB_REVISION peers=$PEER_VERSIONS" >> "$PACKAGING_LOG"
 package="$3/nvke-kubeadm-distro-${1#v}_${DEB_REVISION}_${ARCH}.deb"
-printf 'Package: nvke-kubeadm-distro-%s\nArchitecture: %s\nVersion: %s\n' "${1#v}" "$ARCH" "$DEB_REVISION" > "$package"
+printf 'Package: nvke-kubeadm-distro-%s\nArchitecture: %s\nVersion: %s\n' "${1#v}" "$ARCH" "${CONTROL_VERSION:-$DEB_REVISION}" > "$package"
 `
 	const dpkgDeb = "#!/bin/sh\nsed -n \"s/^$3: //p\" \"$2\"\n"
 	for _, name := range []string{"nvke-kubeadm-distro", "nvke-kubeadm-distro-diagnostic"} {
@@ -41,18 +42,27 @@ printf 'Package: nvke-kubeadm-distro-%s\nArchitecture: %s\nVersion: %s\n' "${1#v
 		if len(command) != 3 || command[0] != "bash" || command[1] != "-ec" {
 			t.Fatalf("%s build command is not one bash -ec script: %q", name, command)
 		}
-		for _, tc := range []struct{ name, makefile, revision string }{
-			{"revision 1", "DEB_REVISION ?= 1\n", "1"},
-			{"revision 2", "K8S_VERSIONS ?= v1.36.3\nDEB_REVISION ?= 2\n", "2"},
-			{"missing", "K8S_VERSIONS ?= v1.36.3\n", ""},
-			{"duplicated", "DEB_REVISION ?= 2\nDEB_REVISION ?= 3\n", ""},
-			{"zero", "DEB_REVISION ?= 0\n", ""},
-			{"leading zero", "DEB_REVISION ?= 02\n", ""},
-			{"nonnumeric", "DEB_REVISION ?= 2a\n", ""},
-			{"other operator duplicate", "DEB_REVISION ?= 1\nDEB_REVISION := 2\n", ""},
-			{"empty duplicate", "DEB_REVISION ?= 2\nDEB_REVISION ?= \n", ""},
-			{"override", "DEB_REVISION ?= 1\noverride DEB_REVISION = 2\n", ""},
+		for _, tc := range []struct{ name, makefile, revision, controlVersion string }{
+			{"revision 1", "DEB_REVISION ?= 1\n", "1", ""},
+			{"revision 2", "K8S_VERSIONS ?= v1.36.3\nDEB_REVISION ?= 2\n", "2", ""},
+			{"missing", "K8S_VERSIONS ?= v1.36.3\n", "", ""},
+			{"duplicated", "DEB_REVISION ?= 2\nDEB_REVISION ?= 3\n", "", ""},
+			{"zero", "DEB_REVISION ?= 0\n", "", ""},
+			{"leading zero", "DEB_REVISION ?= 02\n", "", ""},
+			{"nonnumeric", "DEB_REVISION ?= 2a\n", "", ""},
+			{"other operator duplicate", "DEB_REVISION ?= 1\nDEB_REVISION := 2\n", "", ""},
+			{"empty duplicate", "DEB_REVISION ?= 2\nDEB_REVISION ?= \n", "", ""},
+			{"override", "DEB_REVISION ?= 1\noverride DEB_REVISION = 2\n", "", ""},
+			{"override export reassignment", "DEB_REVISION ?= 1\noverride export DEB_REVISION := 2\n", "", ""},
+			{"export override reassignment", "DEB_REVISION ?= 1\nexport override DEB_REVISION := 2\n", "", ""},
+			{"inactive conditional", "ifdef NEVER\nDEB_REVISION ?= 2\nendif\n", "", ""},
+			{"unspaced", "DEB_REVISION?=2\n", "", ""},
+			// Only the production command checks package control fields.
+			{"control version mismatch", "DEB_REVISION ?= 2\n", "", "9"},
 		} {
+			if tc.controlVersion != "" && name != "nvke-kubeadm-distro" {
+				continue
+			}
 			t.Run(name+"/"+tc.name, func(t *testing.T) {
 				root := t.TempDir()
 				src, stubs := filepath.Join(root, "src"), filepath.Join(root, "bin")
@@ -61,7 +71,7 @@ printf 'Package: nvke-kubeadm-distro-%s\nArchitecture: %s\nVersion: %s\n' "${1#v
 					filepath.Join(packaging, "build-deb.sh"):   buildDeb,
 					filepath.Join(packaging, "..", "Makefile"): tc.makefile,
 					filepath.Join(stubs, "dpkg-deb"):           dpkgDeb,
-					filepath.Join(stubs, "tar"):                "#!/bin/sh\n",
+					filepath.Join(stubs, "tar"):                "#!/bin/sh\necho tar >> \"$PACKAGING_LOG.tar\"\n",
 				} {
 					if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 						t.Fatal(err)
@@ -70,15 +80,23 @@ printf 'Package: nvke-kubeadm-distro-%s\nArchitecture: %s\nVersion: %s\n' "${1#v
 						t.Fatal(err)
 					}
 				}
-				script := strings.ReplaceAll(strings.ReplaceAll(command[2], "{{.Arch}}", "amd64"), "/src/", src+"/")
+				// Relative paths from the synthetic /src keep the script independent of the temp path's spelling.
+				script := strings.ReplaceAll(strings.ReplaceAll(command[2], "{{.Arch}}", "amd64"), "/src/", "./")
 				log := filepath.Join(root, "packaging.log")
 				run := exec.CommandContext(t.Context(), "bash", "-ec", script)
 				run.Dir = src
-				run.Env = append(os.Environ(), "PATH="+stubs+string(os.PathListSeparator)+os.Getenv("PATH"), "PACKAGING_LOG="+log, "SOURCE_DATE_EPOCH=1")
+				run.Env = append(os.Environ(), "PATH="+stubs+string(os.PathListSeparator)+os.Getenv("PATH"), "PACKAGING_LOG="+log, "SOURCE_DATE_EPOCH=1", "CONTROL_VERSION="+tc.controlVersion)
 				var stderr bytes.Buffer
 				run.Stderr = &stderr
 				err := run.Run()
 				calls, _ := os.ReadFile(log)
+				archives, _ := os.ReadFile(log + ".tar")
+				if tc.controlVersion != "" {
+					if err == nil || len(archives) != 0 {
+						t.Fatalf("control version mismatch admitted: err=%v archives=%q", err, archives)
+					}
+					return
+				}
 				if tc.revision == "" {
 					if err == nil || !strings.Contains(stderr.String(), "DEB_REVISION must be one positive integer") || len(calls) != 0 {
 						t.Fatalf("invalid revision admitted: err=%v stderr=%q calls=%q", err, stderr.String(), calls)
@@ -86,7 +104,7 @@ printf 'Package: nvke-kubeadm-distro-%s\nArchitecture: %s\nVersion: %s\n' "${1#v
 					return
 				}
 				want := "v1.36.3 revision=" + tc.revision + " peers=v1.36.3 v1.35.3\nv1.35.3 revision=" + tc.revision + " peers=v1.36.3 v1.35.3\n"
-				if err != nil || string(calls) != want {
+				if err != nil || string(calls) != want || string(archives) != "tar\n" {
 					t.Fatalf("revision %s: err=%v stderr=%q calls=%q", tc.revision, err, stderr.String(), calls)
 				}
 			})
