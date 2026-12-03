@@ -54,6 +54,10 @@ func TestNVKEIMDSSharedProducer(t *testing.T) {
 // fixtures. This proves input forwarding and embedded-byte verification, not an
 // NVKE package build, guest boot or SPIRE attestation.
 func TestNVKEIMDSPackageAdapter(t *testing.T) {
+	sha256sum, err := exec.LookPath("sha256sum")
+	if err != nil {
+		t.Skip("package adapter requires sha256sum")
+	}
 	cat, err := catalog.LoadContext(t.Context(), catalog.Dir("../../../inputs/catalogs/node-images"))
 	if err != nil {
 		t.Fatal(err)
@@ -63,7 +67,7 @@ func TestNVKEIMDSPackageAdapter(t *testing.T) {
 		t.Fatal("package adapter lost its final deterministic archive step")
 	}
 	for _, arch := range []string{"amd64", "arm64"} {
-		for _, variant := range []string{"included", "omitted", "substituted", "non-executable", "missing input", "symlink input", "wrong bundle path", "wrong package path"} {
+		for _, variant := range []string{"included", "omitted", "substituted", "non-executable", "missing input", "symlink input", "wrong bundle path", "wrong package path", "wrong Package", "wrong Architecture", "wrong Version"} {
 			t.Run(arch+"/"+variant, func(t *testing.T) {
 				root := t.TempDir()
 				write := func(name string, data []byte, mode os.FileMode) {
@@ -125,11 +129,25 @@ cp "$2/bundle-ready" "$3/spire-agent.deb"
 					t.Fatal(err)
 				}
 				write("package.tar", archive.Bytes(), 0600)
+				write("tools/sha256sum", []byte("#!/bin/sh\ntouch hash-entered\nexec \"$REAL_SHA256SUM\" \"$@\"\n"), 0700)
 				write("tools/dpkg-deb", []byte(`#!/bin/sh
 set -eu
-test "$1" = --fsys-tarfile
 test "$2" = "$EXPECTED_PACKAGE"
 test "$(cat "$2")" = "bundle-ready-$IMDS_AGENT_ARCH"
+if test "$1" = --field; then
+  if test "$VARIANT" = "wrong $3"; then
+    printf '%s\n' incorrect
+    exit 0
+  fi
+  case "$3" in
+    Package) echo spire-agent ;;
+    Architecture) echo "$IMDS_AGENT_ARCH" ;;
+    Version) echo 1.14.1+tpm1.9.0-5 ;;
+    *) exit 1 ;;
+  esac
+  exit 0
+fi
+test "$1" = --fsys-tarfile
 cat "$PACKAGE_TAR"
 `), 0700)
 				adapter := command
@@ -143,9 +161,15 @@ cat "$PACKAGE_TAR"
 				cmd := exec.CommandContext(t.Context(), "bash", "-ec", script)
 				cmd.Dir = root
 				cmd.Env = append(os.Environ(), "PATH="+filepath.Join(root, "tools")+string(os.PathListSeparator)+os.Getenv("PATH"), "PACKAGE_TAR="+filepath.Join(root, "package.tar"), "EXPECTED_PACKAGE="+filepath.Join(root, "nvkr-output/spire-agent/spire-agent.deb"), "EXPECTED_IMDS_SHA256="+strings.TrimPrefix(pipeline.FileDigest(materialBytes), "sha256:"))
+				cmd.Env = append(cmd.Env, "REAL_SHA256SUM="+sha256sum, "VARIANT="+variant)
 				output, err := cmd.CombinedOutput()
 				if (err == nil) != (variant == "included") {
 					t.Fatalf("package adapter: %v\n%s", err, output)
+				}
+				if variant == "missing input" || variant == "symlink input" {
+					if _, err := os.Stat(filepath.Join(root, "hash-entered")); !os.IsNotExist(err) {
+						t.Fatal("invalid input passed the pre-hash file guards")
+					}
 				}
 			})
 		}
@@ -214,10 +238,14 @@ func TestNVKEIMDSDiskClosure(t *testing.T) {
 					t.Fatalf("omitted material closure = %v, %v", got, err)
 				}
 				component := stack.Catalog.Components[imdsAgent]
-				component.Platforms = []string{"linux/riscv64"}
+				opposite := "linux/amd64"
+				if output.Platform == opposite {
+					opposite = "linux/arm64"
+				}
+				component.Platforms = []string{opposite}
 				stack.Catalog.Components[imdsAgent] = component
 				selection.Components = output.Components
-				if got, err := buildgraph.Resolve(stack.Catalog, selection); got != nil || wliCode(err) != e.CodeInvalidCatalog {
+				if got, err := buildgraph.Resolve(stack.Catalog, selection); got != nil || wliCode(err) != e.CodeEngineCapability || !strings.Contains(err.Error(), imdsAgent) || !strings.Contains(err.Error(), "does not support target") {
 					t.Fatalf("wrong-platform material = %v, %v", got, err)
 				}
 			})
