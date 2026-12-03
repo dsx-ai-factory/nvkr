@@ -23,6 +23,7 @@ outputs:
 - catalog:
     base: ../../catalogs/node-images
   components:
+  - dsx-imds-node-attestor-agent
   - guest-syft
   - nvke-agent
   - nvke-cni-calico

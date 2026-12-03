@@ -55,9 +55,9 @@ func TestNVKEUbuntu24NativeDiskSelections(t *testing.T) {
 				if variant.output == "fde" {
 					root = "nvke-node-fde-" + tc.arch
 				}
-				wantComponents := []string{"guest-syft", "nvke-agent", "nvke-cni-calico", "nvke-cni-ovn", "nvke-doca-ovs", "nvke-image-inputs", "nvke-kubeadm-distro",
+				wantComponents := []string{"dsx-imds-node-attestor-agent", "guest-syft", "nvke-agent", "nvke-cni-calico", "nvke-cni-ovn", "nvke-doca-ovs", "nvke-image-inputs", "nvke-kubeadm-distro",
 					root, tc.patched, "nvke-spire-agent", "ovn-kube-ubuntu", "ovn-kubernetes-chart", tc.installer}
-				if build.Platform != "linux/"+tc.arch || !slices.Equal(build.Components, wantComponents) || len(build.ResolvedComponents) != 13 {
+				if build.Platform != "linux/"+tc.arch || !slices.Equal(build.Components, wantComponents) || len(build.ResolvedComponents) != len(wantComponents) {
 					t.Fatalf("unexpected native material closure: %s / %v", build.Platform, build.Components)
 				}
 				if build.BuildDigest == original.BuildDigest || identities[build.BuildDigest] {
@@ -261,7 +261,7 @@ func TestNVKEUbuntu24LocalDiskSelections(t *testing.T) {
 			if build.BuildDigest != nvkeUbuntu24Build(t, hosted, build.Name).BuildDigest {
 				t.Fatal("local and hosted Ubuntu 24 selections must retain identical logical Build inputs")
 			}
-			if build.Platform != "linux/"+arch || len(build.Components) != 13 {
+			if build.Platform != "linux/"+arch || len(build.Components) != 14 || !slices.Contains(build.Components, "dsx-imds-node-attestor-agent") || !slices.Contains(build.Components, "guest-syft") {
 				t.Fatalf("local native closure = %s / %v", build.Platform, build.Components)
 			}
 			for _, node := range build.Graph.Nodes {

@@ -50,6 +50,15 @@ func ValidateGenerationEngine(engine string) error {
 	}
 }
 
+// rejectLocalPublicationGeneration keeps the local publication profile out of
+// every generated engine (ADR-18 §8): it is a local execution selection only.
+func rejectLocalPublicationGeneration(plan *Plan, engine string) error {
+	if plan != nil && plan.Environment.LocalPublication != nil {
+		return e.New(e.CodeEngineCapability, "%s generation cannot lower Environment.localPublication; use local execution", engine)
+	}
+	return nil
+}
+
 // Render selects a concrete topology/transport adapter at the engine seam. It
 // is the top-level generation seam: only `run generate` writes, its diagnostic
 // projection-pilot check, qualification generation and catalog maintenance
@@ -59,6 +68,9 @@ func ValidateGenerationEngine(engine string) error {
 // runs inside a generated stage.
 func Render(ctx context.Context, plan *Plan, engine string) (*GeneratedBundle, error) {
 	if err := ValidateGenerationEngine(engine); err != nil {
+		return nil, err
+	}
+	if err := rejectLocalPublicationGeneration(plan, engine); err != nil {
 		return nil, err
 	}
 	if plan != nil && plan.Environment.GitLab != nil &&
@@ -96,6 +108,9 @@ var renderSelected = func(ctx context.Context, plan *Plan, engine string) (*Gene
 // plan. Generated bootstraps run it through `run generate --check`.
 func CheckGenerated(ctx context.Context, plan *Plan, engine, root string) error {
 	if err := ValidateGenerationEngine(engine); err != nil {
+		return err
+	}
+	if err := rejectLocalPublicationGeneration(plan, engine); err != nil {
 		return err
 	}
 	if plan != nil && plan.Environment.GitLab != nil &&

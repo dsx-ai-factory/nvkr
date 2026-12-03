@@ -20,26 +20,48 @@ catalog:
   base: ../../catalogs/node-images
   overlays:
     - ../../catalogs/node-images/variants/diagnostic-arm64-kvm.yaml
+internalTools:
+  - name: nvke-node-image-arm64-runtime
+    catalog:
+      base: ../../catalogs/tools/packer-runtime
+    components:
+      - nvkr-packer-runtime
+    format: oci
+    platform: linux/arm64
+    result: nvkr-packer-runtime
+    sbomTool: syft-arm64
 outputs:
   - name: nvke-node-image-arm64
     platform: linux/arm64
     format: disk-image
     components:
-      - guest-syft
-      - nvke-agent
-      - nvke-cni-calico
-      - nvke-cni-ovn
-      - nvke-image-inputs
-      - nvke-kubeadm-distro
-      - nvke-node-image
+      - dsx-imds-node-attestor-agent
+      - nvke-agent-diagnostic
+      - nvke-cni-calico-diagnostic
+      - nvke-cni-ovn-diagnostic
+      - nvke-doca-ovs
+      - nvke-image-inputs-diagnostic
+      - nvke-kubeadm-distro-diagnostic
+      - nvke-node-image-diagnostic
       - nvke-patched-installer-iso
       - nvke-spire-agent
-      - ovn-kube-ubuntu
-      - ovn-kubernetes-chart
+      - ovn-kube-ubuntu-diagnostic
+      - ovn-kubernetes-chart-diagnostic
       - ubuntu-installer-iso
+    runtimeTools:
+      nvke-agent-diagnostic: nvke-node-image-arm64-runtime
+      nvke-cni-calico-diagnostic: nvke-node-image-arm64-runtime
+      nvke-cni-ovn-diagnostic: nvke-node-image-arm64-runtime
+      nvke-doca-ovs: nvke-node-image-arm64-runtime
+      nvke-image-inputs-diagnostic: nvke-node-image-arm64-runtime
+      nvke-kubeadm-distro-diagnostic: nvke-node-image-arm64-runtime
+      nvke-node-image-diagnostic: nvke-node-image-arm64-runtime
+      nvke-patched-installer-iso: nvke-node-image-arm64-runtime
+      nvke-spire-agent: nvke-node-image-arm64-runtime
+      ovn-kubernetes-chart-diagnostic: nvke-node-image-arm64-runtime
 ```
 
-`nvke-node-image` is the disk-producing root. NVKR requires exactly that root and all its direct and
+`nvke-node-image-diagnostic` is the disk-producing root. NVKR requires exactly that root and all its direct and
 transitive material producers. The explicit list repeats information reachable through the catalog graph:
 today this is a selection consistency check. Missing dependencies, unrelated extras and multiple roots
 are errors. **Selecting only the root does not expand its dependencies.**
@@ -50,9 +72,10 @@ The [catalog](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/catalogs/n
 
 | Consuming component | Binding name → supplying component |
 |---|---|
-| `nvke-node-image` | `guest-syft → guest-syft`; `image-inputs → nvke-image-inputs`; `installer-iso → nvke-patched-installer-iso` |
-| `nvke-image-inputs` | `agent → nvke-agent`; `calico → nvke-cni-calico`; `kubeadm-distro → nvke-kubeadm-distro`; `ovn → nvke-cni-ovn`; `spire-agent → nvke-spire-agent` |
-| `nvke-cni-ovn` | `ovn-chart → ovn-kubernetes-chart`; `ovn-image → ovn-kube-ubuntu` |
+| `nvke-node-image-diagnostic` | `image-inputs → nvke-image-inputs-diagnostic`; `installer-iso → nvke-patched-installer-iso` |
+| `nvke-image-inputs-diagnostic` | `agent → nvke-agent-diagnostic`; `calico → nvke-cni-calico-diagnostic`; `doca-ovs → nvke-doca-ovs`; `kubeadm-distro → nvke-kubeadm-distro-diagnostic`; `ovn → nvke-cni-ovn-diagnostic`; `spire-agent → nvke-spire-agent` |
+| `nvke-cni-ovn-diagnostic` | `ovn-chart → ovn-kubernetes-chart-diagnostic`; `ovn-image → ovn-kube-ubuntu-diagnostic` |
+| `nvke-spire-agent` | `imds-agent → dsx-imds-node-attestor-agent` |
 | `nvke-patched-installer-iso` | `installer-source → ubuntu-installer-iso` |
 
 The left side is the consumer's input label; the right side is an exact catalog component key.

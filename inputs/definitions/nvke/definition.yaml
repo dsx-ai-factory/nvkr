@@ -247,6 +247,7 @@ outputs:
   - linux/amd64
   - linux/arm64
 - components:
+  - dsx-imds-node-attestor-agent
   - guest-syft
   - nvke-agent
   - nvke-cni-calico
@@ -273,6 +274,7 @@ outputs:
     nvke-patched-installer-iso-amd64: nvke-node-fde-amd64-runtime
     nvke-spire-agent: nvke-node-fde-amd64-runtime
 - components:
+  - dsx-imds-node-attestor-agent
   - guest-syft
   - nvke-agent
   - nvke-cni-calico
@@ -299,6 +301,7 @@ outputs:
     nvke-patched-installer-iso: nvke-node-fde-arm64-runtime
     nvke-spire-agent: nvke-node-fde-arm64-runtime
 - components:
+  - dsx-imds-node-attestor-agent
   - guest-syft
   - nvke-agent
   - nvke-cni-calico
@@ -325,6 +328,7 @@ outputs:
     nvke-patched-installer-iso-amd64: nvke-node-image-amd64-runtime
     nvke-spire-agent: nvke-node-image-amd64-runtime
 - components:
+  - dsx-imds-node-attestor-agent
   - guest-syft
   - nvke-agent
   - nvke-cni-calico

@@ -157,6 +157,9 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 	if plan.Environment.Tekton != nil {
 		return nil, e.New(e.CodeEngineCapability, "Tekton execution policy cannot be lowered to GitHub")
 	}
+	if err := rejectLocalPublicationGeneration(plan, EngineGitHub); err != nil {
+		return nil, err
+	}
 	if len(plan.Environment.Runtime.NativeToolchains) != 0 {
 		return nil, e.New(e.CodeEngineCapability, "native toolchain bundle execution is local-only")
 	}

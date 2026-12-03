@@ -25,6 +25,7 @@ outputs:
     overlays:
     - ../../../catalogs/node-images/variants/ubuntu24.json
   components:
+  - dsx-imds-node-attestor-agent
   - guest-syft
   - nvke-agent
   - nvke-cni-calico

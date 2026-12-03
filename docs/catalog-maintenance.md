@@ -35,6 +35,12 @@ tag prefix and constraint text and resolve the same release identity. Their modu
 vendoring and packaging contracts remain distinct. Shared fragments already consolidate equivalent
 source declarations; equal commits alone do not make source roles interchangeable.
 
+The IMDS integration pins the node-images catalog's `nvke-os` and
+`nvke-spire-agent-source` to exact merged commit `643e5eb773a5d9834564089461403e1c16f37b64`.
+Their authored release constraints remain unchanged. Routine bumping refuses
+commit-mode pins; moving either source requires explicit `catalog pin --commit`
+or `catalog pin --tag` intent before resuming release-family maintenance.
+
 Family bump is supported only on a checkout the operator exclusively owns, with no uncoordinated writers during the run.
 
 Family preparation validates the current overlay and generated closure, resolves every selected lock,

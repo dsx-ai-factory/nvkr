@@ -96,18 +96,44 @@ components:
     - bash
     - -ec
     - |
+      set -o pipefail
       mkdir -p /src/nvkr-output/work/os-image/packages /src/nvkr-output/spire-agent
       cp -a os-image/packages/spire-agent /src/nvkr-output/work/os-image/packages/
       cp -a os-image/files /src/nvkr-output/work/os-image/
-      SPIRE_VERSION=1.14.1 TPM_PLUGIN_VERSION=1.9.0 DEB_REVISION=4 \
+      cp -a make /src/nvkr-output/work/
+      # The runtime authenticates this exact named producer material before
+      # staging it read-only and rechecks consumption after the command.
+      export IMDS_AGENT_FILE=/nvkr/inputs/materials/imds-agent
+      export IMDS_AGENT_ARCH={{.Arch}}
+      test -f "$IMDS_AGENT_FILE"
+      test ! -L "$IMDS_AGENT_FILE"
+      IMDS_AGENT_SHA256="$(sha256sum "$IMDS_AGENT_FILE")"
+      export IMDS_AGENT_SHA256="${IMDS_AGENT_SHA256%% *}"
+      # Reuse the verified vendor cache offline, staging IMDS only at build time.
+      make -C /src/nvkr-output/work/os-image/packages/spire-agent bundle \
+        ARCH={{.Arch}} SPIRE_VERSION=1.14.1 TPM_PLUGIN_VERSION=1.9.0 \
+        BIN_DIR=/usr/local/bin NFPM_BIN=/usr/local/bin/nfpm
+      SPIRE_VERSION=1.14.1 TPM_PLUGIN_VERSION=1.9.0 DEB_REVISION=5 \
         NFPM_BIN=/usr/local/bin/nfpm \
         /src/nvkr-output/work/os-image/packages/spire-agent/packaging/build-deb.sh \
-        {{.Arch}} /src/os-image/packages/spire-agent/dist/1.14.1+tpm1.9.0/{{.Arch}} \
+        {{.Arch}} /src/nvkr-output/work/os-image/packages/spire-agent/dist/1.14.1+tpm1.9.0/{{.Arch}} \
         /src/nvkr-output/spire-agent
+      packages=(/src/nvkr-output/spire-agent/*.deb)
+      test "${#packages[@]}" -eq 1
+      # Fail closed if an older package recipe ignores the optional input.
+      mkdir -p /src/nvkr-output/package-check
+      dpkg-deb --fsys-tarfile "${packages[0]}" | tar -xpf - --no-same-owner \
+        -C /src/nvkr-output/package-check \
+        ./usr/local/lib/spire-agent/dsx-imds-node-attestor-agent
+      packaged_imds=/src/nvkr-output/package-check/usr/local/lib/spire-agent/dsx-imds-node-attestor-agent
+      test "$(find "$packaged_imds" -type f -perm 0755)" = "$packaged_imds"
+      printf '%s  %s\n' "$IMDS_AGENT_SHA256" "$packaged_imds" | sha256sum -c -
       tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 \
         --numeric-owner -C /src/nvkr-output/spire-agent \
         -cf /src/nvkr-output/nvke-spire-agent.tar .
     fromSource: true
+    materials:
+      imds-agent: dsx-imds-node-attestor-agent
     outputType: tarball
     platforms:
     - linux/amd64
@@ -189,6 +215,20 @@ sources:
     - bash
     - -ec
     - |
+      # Retain the source-required compiler; the Packer image owns VM tools.
+      export GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=
+      case "$(uname -m)" in
+        x86_64) go_arch=amd64; go_sha=7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840 ;;
+        aarch64) go_arch=arm64; go_sha=3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92 ;;
+        *) echo 'Unsupported Go execution architecture' >&2; exit 1 ;;
+      esac
+      mkdir -p .nvkr-tools
+      curl --fail --location --max-time 120 --output .nvkr-tools/go.tar.gz \
+        "https://go.dev/dl/go1.27.4.linux-${go_arch}.tar.gz"
+      printf '%s  .nvkr-tools/go.tar.gz\n' "$go_sha" | sha256sum --quiet -c -
+      tar --no-same-owner -xzf .nvkr-tools/go.tar.gz -C .nvkr-tools
+      export PATH="${PWD}/.nvkr-tools/go/bin:$PATH"
+      test "$(go version)" = "go version go1.27.4 linux/${go_arch}"
       cd agent
       export GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=
       pins="$(sha256sum go.mod go.sum)"

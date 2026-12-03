@@ -221,7 +221,7 @@ func compileWithTargetStacksFor(ctx context.Context, definition authored.Definit
 		ownedCandidates[i] = candidate
 	}
 	plan := &Plan{CatalogCandidates: ownedCandidates, Actions: cloneActionPins(stack.Catalog.Actions), SchemaVersion: PlanSchemaVersion, Name: definition.Metadata.Name,
-		GeneratorVersion: generatorVersion, Qualification: planTier(delivery.Signing),
+		GeneratorVersion: generatorVersion, Qualification: planTier(delivery),
 		DefinitionDigest: definitionDigest, EnvironmentDigest: environmentDigest, Definition: definition, Environment: delivery,
 		DefinitionPath: definitionPath, EnvironmentPath: environmentPath,
 		CatalogDigest: stack.Digest, CatalogSnapshot: snapshot.Catalog, AppliedOverlays: append([]catalog.AppliedOverlay(nil), stack.Applied...),
