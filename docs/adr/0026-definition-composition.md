@@ -221,8 +221,11 @@ Plan's resolved producers; a saved Plan cannot drop a declaration it needs. Plan
 composite-derived declaration with the exact effective output, so a substituted effective digest cannot change it. A consumer that needs those checks
 binds the Plan through an exact-input expectation (§10).
 
-Each variant producer is attributed to the member that selected it. Every native build belongs to one named
-output, the record attributes that output to one member or its explicit composite owner, and the Plan records the build's resolved producers.
+Each variant producer is attributed to the member that selected it. Each native build of a delivered output
+belongs to that named output, which the record attributes to a member or its explicit composite owner.
+An internal-tool build belongs to its declaring member. The record carries those declaring Definitions and
+checks their digests against the pinned members before accepting tool attribution. The Plan records each
+build's resolved producers.
 
 The existing `definitionDigest` field binds the composite digest for a composite and the Definition digest for a
 plain Definition. Records carry an explicit definition kind so a verifier always recomputes under the right
