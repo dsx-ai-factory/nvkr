@@ -22,11 +22,11 @@ import (
 // is not representable here.
 type LogicalNode struct {
 	Inventory         *derivedoutput.ProducerBinding `json:"inventory,omitempty"`
+	Files             []material.FileTree            `json:"files,omitempty"`
 	ImageParentDigest string                         `json:"imageParentDigest,omitempty"`
 	ID                string                         `json:"id"`
 	Kind              string                         `json:"kind"`
 	Needs             []string                       `json:"needs,omitempty"`
-	Files             []material.FileTree            `json:"files,omitempty"`
 
 	Commit            string             `json:"commit,omitempty"`
 	TreeHash          string             `json:"treeHash,omitempty"`
@@ -212,8 +212,8 @@ func (g Graph) logicalGraph() LogicalGraph {
 	for _, node := range g.Nodes {
 		logical.Nodes = append(logical.Nodes, LogicalNode{
 			Inventory: node.Inventory.Clone(),
+			Files:     material.FileManifest(node.Files),
 			ID:        node.ID, Kind: node.Kind, Needs: append([]string(nil), node.Needs...),
-			Files:  material.FileManifest(node.Files),
 			Commit: node.Commit, TreeHash: node.TreeHash, Dest: node.Dest,
 			VendorCmd:   append([]string(nil), node.VendorCmd...),
 			VendorImage: imageDigestID(node.VendorImage), Digest: node.Digest, ImageParentDigest: node.ImageParentDigest,

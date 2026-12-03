@@ -31,8 +31,10 @@ func TestAuthoredFilesBuildIdentity(t *testing.T) {
 		name   string
 		change func(*material.FileTree)
 		code   e.Code
+		same   bool
 	}{
-		{name: "mode", change: func(tree *material.FileTree) { tree.Entries[1].Mode = 0600 }},
+		{name: "executable bit", change: func(tree *material.FileTree) { tree.Entries[1].Mode = 0755 }},
+		{name: "group write", same: true, change: func(tree *material.FileTree) { tree.Entries[1].Mode = 0664 }},
 		{name: "path", change: func(tree *material.FileTree) { tree.Entries[1].Path = "recipes/other" }},
 		{name: "bytes", change: func(tree *material.FileTree) {
 			entry := &tree.Entries[1]
@@ -54,7 +56,7 @@ func TestAuthoredFilesBuildIdentity(t *testing.T) {
 			if pinnedToolCode(err) != tc.code {
 				t.Fatalf("Digest: %v", err)
 			}
-			if err == nil && digest == base {
+			if err == nil && (digest == base) != tc.same {
 				t.Fatal("authored input change did not change Build identity")
 			}
 		})

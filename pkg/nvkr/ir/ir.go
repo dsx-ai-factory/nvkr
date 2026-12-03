@@ -153,11 +153,11 @@ type ArchiveMember struct {
 // fields are omitted from serialization so the digest stays tight.
 type Node struct {
 	Inventory         *derivedoutput.ProducerBinding `json:"inventory,omitempty"`
+	Files             []material.FileTree            `json:"files,omitempty"`
 	ImageParentDigest string                         `json:"imageParentDigest,omitempty"`
 	ID                string                         `json:"id"`
 	Kind              string                         `json:"kind"`
 	Needs             []string                       `json:"needs,omitempty"` // upstream node IDs (sorted)
-	Files             []material.FileTree            `json:"files,omitempty"`
 	// Requirements is the deterministic runner request for this step. Build nodes are
 	// the currently admitted kind; other kinds fail closed until their compiler
 	// projection exists. It travels with executable bytes but is excluded from

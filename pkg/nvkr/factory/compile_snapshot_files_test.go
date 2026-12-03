@@ -4,6 +4,8 @@
 package factory
 
 import (
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -65,9 +67,11 @@ func TestAuthoredTreeSnapshotReplay(t *testing.T) {
 	}
 }
 
-func TestAuthoredFilesCompileSnapshot(t *testing.T) {
+func authoredSnapshotFixture(t *testing.T, prefix string, secondFiles ...string) string {
+	t.Helper()
 	definition, environment, _ := pinnedToolFactoryInputs(t, nil)
 	root := t.TempDir()
+	definition.Catalog.Base = prefix
 	registry := map[string]any{
 		"apiVersion": "nvkr.dev/catalog/v3", "kind": "SourceBuildRegistry",
 		"sources": map[string]any{
@@ -83,15 +87,33 @@ func TestAuthoredFilesCompileSnapshot(t *testing.T) {
 		"aicr":     map[string]any{"tag": "v1.2.0-rc1", "commit": strings.Repeat("a", 40), "treeHash": strings.Repeat("b", 40), "sourceDateEpoch": 1, "tool": pinnedToolFixturePin},
 		"consumer": map[string]any{"tag": "v1.0.0", "commit": strings.Repeat("a", 40), "treeHash": strings.Repeat("b", 40), "sourceDateEpoch": 1},
 	}}
+	if len(secondFiles) != 0 {
+		components := registry["components"].(map[string]any)
+		second := maps.Clone(components["recipe"].(map[string]any))
+		second["files"] = secondFiles
+		second["toolArgs"] = []string{"--data", fmt.Sprintf("{{.File %q}}", secondFiles[0]), "--output", "{{.Output}}/recipe.yaml"}
+		components["second"] = second
+		definition.Outputs[0].Components = append(definition.Outputs[0].Components, "second")
+		components["consumer"].(map[string]any)["materials"].(map[string]string)["second"] = "second"
+	}
 	writeSnapshotFixtureDocument(t, root, "definition.json", definition)
 	writeSnapshotFixtureDocument(t, root, "environment.json", environment)
-	writeSnapshotFixtureDocument(t, root, "catalog/registry.yaml", registry)
-	writeSnapshotFixtureDocument(t, root, "catalog/pins.lock.yaml", lock)
-	writeSnapshotFixtureFile(t, root, "catalog/recipes/config", []byte("original"))
+	writeSnapshotFixtureDocument(t, root, prefix+"/registry.yaml", registry)
+	writeSnapshotFixtureDocument(t, root, prefix+"/pins.lock.yaml", lock)
+	writeSnapshotFixtureFile(t, root, prefix+"/recipes/config", []byte("original"))
+	return root
+}
+
+func TestAuthoredFilesCompileSnapshot(t *testing.T) {
+	root := authoredSnapshotFixture(t, "catalog")
 	plan, snapshot, err := CaptureCompileFiles(t.Context(), root, "definition.json", "environment.json", "files-test")
 	if err != nil {
 		t.Fatal(err)
 	}
+	unused := snapshot
+	unused.Trees = append(material.CloneFileTrees(snapshot.Trees), material.FileTree{Path: "unused", Entries: []material.FileEntry{{Path: "unused", Directory: true, Mode: 0555}}})
+	_, unusedErr := CompileSnapshot(t.Context(), unused, "files-test")
+	assertFactoryErrorCode(t, unusedErr, e.CodeInvalidCatalog)
 	fileDependencies, err := authoredFileDependencies(plan)
 	if err != nil || len(fileDependencies) != 1 {
 		t.Fatalf("file manifest dependency: %v %v", fileDependencies, err)
@@ -122,5 +144,42 @@ func TestAuthoredFilesCompileSnapshot(t *testing.T) {
 	got, err = changed.Digest()
 	if err != nil || got == baseline {
 		t.Fatal("fresh capture ignored changed file bytes and membership")
+	}
+}
+
+func TestAuthoredCrossProducerSnapshotDeclarations(t *testing.T) {
+	for _, prefix := range []string{"catalog", strings.Repeat("nested/", 14) + "catalog"} {
+		for _, selected := range []string{"recipes", "recipes/config"} {
+			t.Run(prefix+"/"+selected, func(t *testing.T) {
+				root := authoredSnapshotFixture(t, prefix, selected)
+				writeSnapshotFixtureFile(t, root, prefix+"/recipes/deep/config", []byte("deep data"))
+				if _, err := catalog.LoadContext(t.Context(), catalog.Dir(filepath.Join(root, prefix))); err != nil {
+					t.Fatal(err)
+				}
+				plan, snapshot, err := CaptureCompileFiles(t.Context(), root, "definition.json", "environment.json", "files-test")
+				if err != nil {
+					t.Fatal(err)
+				}
+				replay, err := CompileSnapshot(t.Context(), snapshot, "files-test")
+				if err != nil {
+					t.Fatal(err)
+				}
+				before, err := plan.Digest()
+				if err != nil {
+					t.Fatal(err)
+				}
+				after, err := replay.Digest()
+				if err != nil || before != after {
+					t.Fatalf("replay differs: %v", err)
+				}
+				want := 1
+				if selected != "recipes" {
+					want = 2
+				}
+				if len(snapshot.Trees) != want {
+					t.Fatalf("snapshot has %d trees want %d", len(snapshot.Trees), want)
+				}
+			})
+		}
 	}
 }

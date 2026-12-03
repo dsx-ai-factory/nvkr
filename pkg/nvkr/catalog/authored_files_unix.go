@@ -29,7 +29,7 @@ func readAuthoredTree(ctx context.Context, root, name string) (material.FileTree
 	}
 	defer file.Close()
 	var total int64
-	err = captureAuthoredEntry(ctx, file, info, name, &tree.Entries, &total)
+	err = captureAuthoredEntry(ctx, file, info, name, 0, &tree.Entries, &total)
 	if err != nil {
 		return material.FileTree{}, err
 	}
@@ -48,20 +48,20 @@ func readAuthoredTree(ctx context.Context, root, name string) (material.FileTree
 	return tree, nil
 }
 
-func captureAuthoredEntry(ctx context.Context, file *os.File, before os.FileInfo, name string, entries *[]material.FileEntry, total *int64) error {
+func captureAuthoredEntry(ctx context.Context, file *os.File, before os.FileInfo, name string, depth int, entries *[]material.FileEntry, total *int64) error {
 	if err := requireCatalogContext(ctx, "authored capture"); err != nil {
 		return err
 	}
 	if err := material.ValidateAuthoredPath(name); err != nil {
 		return err
 	}
-	if len(*entries) >= material.MaxAuthoredEntries {
+	if depth > material.MaxAuthoredDepth || len(*entries) >= material.MaxAuthoredEntries {
 		return fmt.Errorf("authored entry count exceeds bound")
 	}
 	if before.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0 {
 		return fmt.Errorf("authored path %q has special permission bits", name)
 	}
-	entry := material.FileEntry{Path: name, Mode: uint32(before.Mode().Perm()), Directory: before.IsDir()}
+	entry := material.FileEntry{Path: name, Mode: material.NormalizedFileMode(uint32(before.Mode().Perm()), before.IsDir()), Directory: before.IsDir()}
 	if !before.IsDir() {
 		if before.Size() < 0 || before.Size() > material.MaxAuthoredFileBytes || before.Size() > material.MaxAuthoredTotalBytes-*total {
 			return fmt.Errorf("authored file %q exceeds byte bound", name)
@@ -87,7 +87,7 @@ func captureAuthoredEntry(ctx context.Context, file *os.File, before os.FileInfo
 			if err != nil {
 				return err
 			}
-			captureErr := captureAuthoredEntry(ctx, opened, info, path.Join(name, child.Name()), entries, total)
+			captureErr := captureAuthoredEntry(ctx, opened, info, path.Join(name, child.Name()), depth+1, entries, total)
 			if err := errors.Join(captureErr, opened.Close()); err != nil {
 				return err
 			}

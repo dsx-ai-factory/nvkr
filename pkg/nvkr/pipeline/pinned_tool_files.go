@@ -86,7 +86,7 @@ func stagePinnedToolFiles(ctx context.Context, node ir.Node, materials *BuildMat
 			}
 			addParents(entry.Path)
 			if entry.Directory {
-				directories[entry.Path] = os.FileMode(entry.Mode) & 0555
+				directories[entry.Path] = os.FileMode(material.NormalizedFileMode(entry.Mode, entry.Directory))
 				parent, _, err := securepath.CreateParentBeneath(root, entry.Path+"/.nvkr-directory")
 				if err != nil {
 					return nil, e.Wrap(e.CodeBuildFailed, err, "staging authored directory")
@@ -96,7 +96,7 @@ func stagePinnedToolFiles(ctx context.Context, node ir.Node, materials *BuildMat
 				}
 				continue
 			}
-			mode := os.FileMode(entry.Mode) & 0555
+			mode := os.FileMode(material.NormalizedFileMode(entry.Mode, entry.Directory))
 			held, err := heldfile.FromBytesContext(ctx, entry.Data, heldfile.Options{
 				Label: "authored file " + entry.Path, MaxBytes: material.MaxAuthoredFileBytes, ExpectedDigest: entry.Digest,
 			})
@@ -128,9 +128,6 @@ func stagePinnedToolFiles(ctx context.Context, node ir.Node, materials *BuildMat
 		}
 	}
 	staged = &stagedPinnedToolFiles{stagedBuildMaterialInputs: &stagedBuildMaterialInputs{root: root, files: snapshots}, directories: directories}
-	if err := verifyPinnedToolFiles(ctx, staged); err != nil {
-		return nil, err
-	}
 	return staged, nil
 }
 
@@ -138,7 +135,7 @@ func verifyPinnedToolFiles(ctx context.Context, staged *stagedPinnedToolFiles) e
 	if staged == nil {
 		return nil
 	}
-	if err := staged.verify(ctx); err != nil {
+	if err := verifyPrivateFileSnapshot(ctx, staged.root, staged.files, "authored input"); err != nil {
 		if ctx.Err() != nil {
 			return e.Wrap(e.CodeTimeout, ctx.Err(), "verifying authored inputs")
 		}

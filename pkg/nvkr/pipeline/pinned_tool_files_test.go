@@ -42,6 +42,35 @@ func TestPinnedToolAuthoredStaging(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, code: e.CodeVerifyFailed},
+		{name: "extra empty directory", change: func(t *testing.T, root string) {
+			dir := filepath.Join(root, "recipes")
+			if err := os.Chmod(dir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(filepath.Join(dir, "extra"), 0555); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(dir, 0555); err != nil {
+				t.Fatal(err)
+			}
+		}, code: e.CodeVerifyFailed},
+		{name: "missing empty directory", change: func(t *testing.T, root string) {
+			dir := filepath.Join(root, "recipes")
+			if err := os.Chmod(dir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(filepath.Join(dir, "empty")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(dir, 0555); err != nil {
+				t.Fatal(err)
+			}
+		}, code: e.CodeVerifyFailed},
+		{name: "directory mode", change: func(t *testing.T, root string) {
+			if err := os.Chmod(filepath.Join(root, "recipes/empty"), 0500); err != nil {
+				t.Fatal(err)
+			}
+		}, code: e.CodeVerifyFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			node := pinnedToolNode([]byte("tool"))

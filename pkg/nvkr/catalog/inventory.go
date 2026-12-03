@@ -50,19 +50,12 @@ func InventoryContext(ctx context.Context, root string) ([]InventoryCatalog, err
 	if err != nil {
 		return nil, normalizeCatalogContextError(ctx, e.Wrap(e.CodeInvalidCatalog, err, "scanning catalog root %q", root), "catalog inventory")
 	}
-	// Parents must establish ownership before any nested registry is decoded.
-	slices.SortFunc(files, func(a, b string) int {
-		if d := strings.Count(a, "/") - strings.Count(b, "/"); d != 0 {
-			return d
-		}
-		return strings.Compare(a, b)
-	})
-	owned := []string{}
+	files, err = FilterProducerFilesContext(ctx, abs, files)
+	if err != nil {
+		return nil, err
+	}
 	result := []InventoryCatalog{}
 	for _, file := range files {
-		if slices.ContainsFunc(owned, func(root string) bool { return strings.HasPrefix(file, root+"/") }) {
-			continue
-		}
 		if path.Base(file) != RegistryFile {
 			continue
 		}
@@ -74,7 +67,7 @@ func InventoryContext(ctx context.Context, root string) ([]InventoryCatalog, err
 		if err != nil {
 			return nil, err
 		}
-		entry, err := inventoryCatalog(ctx, provider, rel, &owned)
+		entry, err := inventoryCatalog(ctx, provider, rel)
 		if err != nil {
 			return nil, normalizeCatalogContextError(ctx, err, "catalog inventory")
 		}
@@ -87,7 +80,7 @@ func InventoryContext(ctx context.Context, root string) ([]InventoryCatalog, err
 	return result, nil
 }
 
-func inventoryCatalog(ctx context.Context, provider DataProvider, relative string, owned *[]string) (InventoryCatalog, error) {
+func inventoryCatalog(ctx context.Context, provider DataProvider, relative string) (InventoryCatalog, error) {
 	reg, err := readRegistry(provider)
 	if err != nil {
 		return InventoryCatalog{}, err
@@ -102,13 +95,6 @@ func inventoryCatalog(ctx context.Context, provider DataProvider, relative strin
 	loaded, err := resolveRecordedCatalog(ctx, provider, reg, lock)
 	if err != nil {
 		return InventoryCatalog{}, err
-	}
-	for _, component := range loaded.Components {
-		for _, tree := range component.Files {
-			if tree.Entries[0].Directory {
-				*owned = append(*owned, path.Join(relative, tree.Path))
-			}
-		}
 	}
 	entry := InventoryCatalog{Path: relative, Name: loaded.Metadata.Name, Components: []ComponentDescription{}}
 	for _, name := range slices.Sorted(maps.Keys(loaded.Components)) {
