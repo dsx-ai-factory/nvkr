@@ -20,6 +20,7 @@ import (
 // immutable manifest digest while constructing this value; the registry/name prefix
 // is not representable here.
 type LogicalNode struct {
+	ToolchainProducer *RuntimeProducer    `json:"toolchainProducer,omitempty"`
 	Files             []material.FileTree `json:"files,omitempty"`
 	ImageParentDigest string              `json:"imageParentDigest,omitempty"`
 	ID                string              `json:"id"`
@@ -83,6 +84,7 @@ const (
 // decision instead of silently inheriting a serializer's behavior.
 var nodeBuildIdentityRules = map[string]buildIdentityFieldRule{
 	"Files":             includeLogicalValueInBuildIdentity,
+	"ToolchainProducer": includeLogicalValueInBuildIdentity,
 	"ID":                includeLogicalValueInBuildIdentity,
 	"Kind":              includeLogicalValueInBuildIdentity,
 	"Needs":             includeLogicalValueInBuildIdentity,
@@ -169,6 +171,7 @@ func (g Graph) normalizedCopy() Graph {
 		c.Nodes[i].Packer = clonePackerConfig(g.Nodes[i].Packer)
 		c.Nodes[i].Materials = append([]MaterialBinding(nil), g.Nodes[i].Materials...)
 		c.Nodes[i].ExecutableArchive = cloneExecutableArchive(g.Nodes[i].ExecutableArchive)
+		c.Nodes[i].ToolchainProducer = cloneRuntimeProducer(g.Nodes[i].ToolchainProducer)
 	}
 	c.Normalize()
 	return c
@@ -206,8 +209,9 @@ func (g Graph) logicalGraph() LogicalGraph {
 	}
 	for _, node := range g.Nodes {
 		logical.Nodes = append(logical.Nodes, LogicalNode{
-			Files: material.FileManifest(node.Files),
-			ID:    node.ID, Kind: node.Kind, Needs: append([]string(nil), node.Needs...),
+			Files:             material.FileManifest(node.Files),
+			ToolchainProducer: cloneRuntimeProducer(node.ToolchainProducer),
+			ID:                node.ID, Kind: node.Kind, Needs: append([]string(nil), node.Needs...),
 			Commit: node.Commit, TreeHash: node.TreeHash, Dest: node.Dest,
 			VendorCmd:   append([]string(nil), node.VendorCmd...),
 			VendorImage: imageDigestID(node.VendorImage), Digest: node.Digest, ImageParentDigest: node.ImageParentDigest,

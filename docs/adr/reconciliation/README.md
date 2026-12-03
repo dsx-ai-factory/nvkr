@@ -82,8 +82,9 @@ or workflow consumes a plan.
 
 [ADR-33](../0033-management-cluster-bundle-inputs.md) records the accepted management-bundle design.
 Authored file capture, snapshot replay, directory staging and discovery ownership are implemented;
-[ADR-33's row](adr-33.md) records their contract coverage. Inventory-consuming builds and in-Run toolchains
-remain separate implementation work. No management-bundle execution is established by these tests.
+In-Run toolchain binding and receipt enforcement are implemented and contract-tested; execution acceptance
+is recorded in [ADR-33](adr-33.md). Existing inventory and pinned-tool evidence does not cover the extension.
+Inventory-consuming builds remain separate implementation work.
 
 ## Ledger files
 

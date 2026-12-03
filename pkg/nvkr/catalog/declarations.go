@@ -63,6 +63,7 @@ type rawComponent struct {
 	BuilderType            string              `json:"builderType,omitempty"`    // oci-hermetic (default) | nix | buildkit-rootless | vm-image (ADR-10)
 	BuildNetwork           string              `json:"buildNetwork,omitempty"`   // none (default) | default; default is admitted separately by Environment
 	ToolchainImage         string              `json:"toolchainImage,omitempty"` // component-specific exact builder image
+	ToolchainTool          string              `json:"toolchainTool,omitempty"`  // selected Run-built internal OCI tool
 	Flake                  *FlakePin           `json:"flake,omitempty"`          // required iff builderType==nix
 	CGO                    bool                `json:"cgo,omitempty"`
 	OutputType             string              `json:"outputType,omitempty"`

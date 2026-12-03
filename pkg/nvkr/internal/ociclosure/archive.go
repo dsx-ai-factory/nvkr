@@ -1,0 +1,163 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package ociclosure
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"io"
+	"path"
+	"strings"
+
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/google/go-containerregistry/pkg/v1/types"
+)
+
+// RuntimeArchive identifies a single native image in a bounded OCI archive.
+// These are verified descriptions, never production or execution receipts.
+type RuntimeArchive struct{ Manifest, Config string }
+
+type archiveSource map[string][]byte
+
+func (source archiveSource) ReadRegular(ctx context.Context, name string, limit int64) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	raw, exists := source[name]
+	if !exists || int64(len(raw)) > limit {
+		return nil, fmt.Errorf("missing or oversized OCI member %q", name)
+	}
+	return bytes.Clone(raw), nil
+}
+
+func (source archiveSource) BlobInventory(ctx context.Context) (map[string]int64, error) {
+	result := map[string]int64{}
+	for name, raw := range source {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if !strings.HasPrefix(name, "blobs/sha256/") {
+			continue
+		}
+		digest := "sha256:" + strings.TrimPrefix(name, "blobs/sha256/")
+		if digestBytes(raw) != digest {
+			return nil, e.New(e.CodeVerifyFailed, "OCI archive blob differs from its name")
+		}
+		result[digest] = int64(len(raw))
+	}
+	return result, nil
+}
+
+// InspectRuntimeArchive admits small execution runtimes (at most 64 MiB encoded
+// and 256 MiB expanded per layer). It never extracts or executes layer entries.
+// Complete descriptor closure uses the same verifier as ordinary OCI transport.
+func InspectRuntimeArchive(ctx context.Context, input io.Reader, platform string) (RuntimeArchive, error) {
+	var zero RuntimeArchive
+	if ctx == nil {
+		return zero, e.New(e.CodeUsage, "runtime archive requires a context")
+	}
+	if platform != "linux/amd64" && platform != "linux/arm64" {
+		return zero, e.New(e.CodeEngineCapability, "unsupported runtime platform")
+	}
+	bounded := &io.LimitedReader{R: contextArchiveReader{ctx, input}, N: (64 << 20) + 1}
+	reader := tar.NewReader(bounded)
+	source := archiveSource{}
+	seen := map[string]bool{}
+	for {
+		header, err := reader.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return zero, e.Wrap(e.CodeVerifyFailed, err, "reading runtime archive")
+		}
+		name := strings.TrimSuffix(strings.TrimPrefix(header.Name, "./"), "/")
+		if name != path.Clean(name) || seen[name] || len(seen) >= 1024 || header.Size < 0 || header.Size > 64<<20 {
+			return zero, e.New(e.CodeVerifyFailed, "unsafe, repeated or oversized runtime archive member")
+		}
+		seen[name] = true
+		if header.Typeflag == tar.TypeDir && header.Size == 0 && (name == "blobs" || name == "blobs/sha256") {
+			continue
+		}
+		blob := strings.TrimPrefix(name, "blobs/sha256/")
+		if header.Typeflag != tar.TypeReg || (name != "index.json" && name != "oci-layout" &&
+			(!strings.HasPrefix(name, "blobs/sha256/") || validateSHA256("sha256:"+blob) != nil)) {
+			return zero, e.New(e.CodeVerifyFailed, "unexpected runtime archive member")
+		}
+		raw, err := io.ReadAll(reader)
+		if err != nil {
+			return zero, e.Wrap(e.CodeVerifyFailed, err, "reading runtime archive member")
+		}
+		source[name] = raw
+	}
+	// Consume and bound padding; nonzero trailing bytes cannot hide another archive.
+	tail, err := io.ReadAll(bounded)
+	if err != nil || bounded.N <= 0 || len(bytes.Trim(tail, "\x00")) != 0 {
+		return zero, e.New(e.CodeVerifyFailed, "oversized or trailing runtime archive data")
+	}
+	var index IndexDocument
+	if err := DecodeJSON(source["index.json"], &index); err != nil || len(index.Manifests) != 1 || !types.MediaType(index.Manifests[0].MediaType).IsImage() {
+		return zero, e.New(e.CodeVerifyFailed, "runtime archive requires exactly one native image")
+	}
+	manifestDigest := index.Manifests[0].Digest
+	if err := VerifySource(ctx, source, manifestDigest); err != nil {
+		return zero, err
+	}
+	var manifest ManifestDocument
+	if err := DecodeJSON(source["blobs/sha256/"+strings.TrimPrefix(manifestDigest, "sha256:")], &manifest); err != nil {
+		return zero, e.Wrap(e.CodeVerifyFailed, err, "decoding runtime manifest")
+	}
+	if manifest.Config.MediaType != string(types.OCIConfigJSON) && manifest.Config.MediaType != string(types.DockerConfigJSON) {
+		return zero, e.New(e.CodeVerifyFailed, "runtime requires an image config descriptor")
+	}
+	var config v1.ConfigFile
+	if err := DecodeJSON(source["blobs/sha256/"+strings.TrimPrefix(manifest.Config.Digest, "sha256:")], &config); err != nil {
+		return zero, e.Wrap(e.CodeVerifyFailed, err, "decoding runtime config")
+	}
+	if config.OS+"/"+config.Architecture != platform || (config.Variant != "" && (config.Architecture != "arm64" || config.Variant != "v8")) || config.RootFS.Type != "layers" || len(config.RootFS.DiffIDs) != len(manifest.Layers) || len(manifest.Layers) == 0 {
+		return zero, e.New(e.CodeVerifyFailed, "runtime config has a different platform or invalid layer identities")
+	}
+	for i, layer := range manifest.Layers {
+		raw := source["blobs/sha256/"+strings.TrimPrefix(layer.Digest, "sha256:")]
+		var payload io.Reader = bytes.NewReader(raw)
+		var compressed *gzip.Reader
+		switch types.MediaType(layer.MediaType) {
+		case types.OCILayer, types.DockerLayer:
+			compressed, err = gzip.NewReader(payload)
+			if err != nil {
+				return zero, e.Wrap(e.CodeVerifyFailed, err, "decoding runtime layer")
+			}
+			payload = compressed
+		case types.OCIUncompressedLayer, types.DockerUncompressedLayer:
+		default:
+			return zero, e.New(e.CodeEngineCapability, "runtime layer compression is unsupported")
+		}
+		hash := sha256.New()
+		count, copyErr := io.Copy(hash, io.LimitReader(contextArchiveReader{ctx, payload}, (256<<20)+1))
+		if compressed != nil {
+			_ = compressed.Close()
+		}
+		if copyErr != nil || count > 256<<20 || fmt.Sprintf("sha256:%x", hash.Sum(nil)) != config.RootFS.DiffIDs[i].String() {
+			return zero, e.New(e.CodeVerifyFailed, "runtime layer differs from its bounded uncompressed identity")
+		}
+	}
+	return RuntimeArchive{Manifest: manifestDigest, Config: manifest.Config.Digest}, nil
+}
+
+type contextArchiveReader struct {
+	ctx    context.Context
+	reader io.Reader
+}
+
+func (r contextArchiveReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.reader.Read(p)
+}

@@ -97,6 +97,7 @@ type LocalRunResult struct {
 	diskCompletions        []diskProducerCompletion
 	materialConsumptions   map[string]producerConsumption
 	internalExecutables    map[string]*pipeline.ProducedExecutable
+	internalRuntimes       map[string]*pipeline.ProducedRuntime
 	internalToolEvidence   map[string]map[string]string
 }
 
@@ -304,7 +305,7 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 		Qualification: TierLocalExecution, PlanDigest: planDigest,
 		Workspace: filepath.ToSlash(options.Workspace)}
 	owner := result
-	if hasLocalVMBuild(plan) {
+	if hasLocalVMBuild(plan) || len(plan.InternalTools) != 0 {
 		options.materialOwner = owner
 	}
 	completed := false
@@ -942,12 +943,18 @@ func localOperationSession(plan *Plan, options LocalRunOptions, runners map[stri
 			return run(instruction, settings)
 		},
 		contained: func(plan *Plan, node Node) bool {
+			if _, internal := plan.internalToolForTarget(node.BuildTarget); internal && node.Kind == NodeSBOM {
+				return false // The original owner records completion after the isolated scanner returns.
+			}
 			return node.Network == ir.NetworkNone && node.Kind != NodeVerify && !localRawComposition(plan, node)
 		},
 		launch: func(ctx context.Context, node Node) error {
 			return launchLocalUtility(ctx, plan, node, options, runners)
 		},
 		owned: func(plan *Plan, node Node) bool {
+			if _, internal := plan.internalToolForTarget(node.BuildTarget); internal && (node.Kind == NodeVerify || node.Kind == NodeSBOM) {
+				return true
+			}
 			return node.IRNode != "" || (localRawPackage(plan, node) && node.Kind == NodeVerify) || localRawComposition(plan, node)
 		},
 	}, options.Stdout, options.Stderr)
@@ -982,7 +989,9 @@ func launchLocalUtility(ctx context.Context, plan *Plan, node Node, options Loca
 	arch := strings.TrimPrefix(node.Platform, "linux/")
 	containerRunner := "/workspace/.nvkr/factory/.runner/nvkr-exec-" + arch
 	planDigest := ""
-	if hasLocalVMBuild(plan) {
+	_, internal := plan.internalToolForTarget(node.BuildTarget)
+	internalSBOM := internal && node.Kind == NodeSBOM
+	if hasLocalVMBuild(plan) || internalSBOM {
 		planDigest, err = plan.Digest()
 		if err != nil {
 			return err
@@ -995,7 +1004,7 @@ func launchLocalUtility(ctx context.Context, plan *Plan, node Node, options Loca
 	return executeUtilityNode(ctx, node, utilityRunnerLocation{
 		runtime: options.Runtime, imageAccess: access, mountSource: workspace, mountTarget: "/workspace/.nvkr/factory",
 		helper: containerRunner, plan: "/workspace/.nvkr/factory/" + localPlanPath, planDigest: planDigest,
-		user: localContainerUser(), home: true,
+		user: localContainerUser(), home: true, internalToolSBOM: internalSBOM,
 	}, options.Stdout, options.Stderr)
 }
 
