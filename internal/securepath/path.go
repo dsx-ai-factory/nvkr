@@ -196,9 +196,10 @@ type Entry struct {
 	Info   os.FileInfo
 }
 
-// InspectChild opens a regular file/directory or reads a relative symlink without
-// following it. Relative names the child's position in the containing tree and
-// prevents symlinks from escaping that tree.
+// InspectChild opens a regular file/directory or reads a symlink without following
+// it. Symlink targets are inert bytes, including absolute and dangling targets.
+// Relative names the child's position for diagnostics; directory traversal always
+// uses OpenChild, which refuses symlinks.
 func InspectChild(parent *os.File, name, relative string) (Entry, error) {
 	if parent == nil || name == "" || name == "." || name == ".." || filepath.Base(name) != name {
 		return Entry{}, fmt.Errorf("unsafe child path %q", name)
@@ -225,8 +226,8 @@ func InspectChild(parent *os.File, name, relative string) (Entry, error) {
 		if err != nil {
 			return Entry{}, fmt.Errorf("reading source symlink %s: %w", relative, err)
 		}
-		if !sourceSymlinkSafe(filepath.ToSlash(relative), target) {
-			return Entry{}, fmt.Errorf("source symlink %s escapes the authenticated closure", relative)
+		if !sourceSymlinkSafe(target) {
+			return Entry{}, fmt.Errorf("source symlink %s has invalid link text", relative)
 		}
 		return Entry{Kind: "symlink", Mode: fs.FileMode(stat.Mode & 0o777), Target: target}, nil
 	default:
@@ -256,12 +257,8 @@ func readSourceSymlink(parent *os.File, name string, before unix.Stat_t) (string
 	return "", fmt.Errorf("source symlink target is too long")
 }
 
-func sourceSymlinkSafe(relative, target string) bool {
-	if target == "" || filepath.IsAbs(target) || strings.ContainsRune(target, '\x00') {
-		return false
-	}
-	resolved := filepath.Clean(filepath.Join(filepath.Dir(filepath.FromSlash(relative)), target))
-	return resolved != ".." && !strings.HasPrefix(resolved, ".."+string(filepath.Separator)) && !filepath.IsAbs(resolved)
+func sourceSymlinkSafe(target string) bool {
+	return target != "" && !strings.ContainsRune(target, '\x00')
 }
 
 // SameMetadata joins device/inode identity, mode, size and modification time.

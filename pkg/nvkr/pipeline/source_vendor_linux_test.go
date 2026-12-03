@@ -134,9 +134,14 @@ func TestSourceVendorHeldTransportAndReceipt(t *testing.T) {
 					return vendor.run(ctx, workspace, checkout, io.Discard, io.Discard)
 				})
 			}
-			if kind == "success" {
+			if kind == "success" || kind == "escaped symlink" {
 				if err != nil {
 					t.Fatal(err)
+				}
+				if kind == "escaped symlink" {
+					if got, err := os.Readlink(filepath.Join(dir, "escape")); err != nil || got != "../../outside" {
+						t.Fatalf("vendored link text=%q: %v", got, err)
+					}
 				}
 				for path, want := range map[string]string{"input": "vendored input", "dependency": "pinned dependency"} {
 					got, err := os.ReadFile(filepath.Join(dir, path))

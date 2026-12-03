@@ -46,8 +46,8 @@ func TestNICoPreparedSourcePlans(t *testing.T) {
 				}
 			}
 			for _, node := range graph.Nodes {
-				if node.Kind == ir.KindFetch && (node.SourcePreparation == nil || len(node.SourcePreparation.Patches) != 1 || node.SourcePreparationDigest == "") {
-					t.Fatal("NICo fetch lost its authenticated source patch")
+				if node.Kind == ir.KindFetch && (node.SourcePreparation == nil || len(node.SourcePreparation.Patches) != 0 || len(node.SourcePreparation.Submodules) != 4 || node.SourcePreparationDigest == "") {
+					t.Fatal("NICo fetch must preserve upstream bytes and acquire all four pinned children")
 				}
 			}
 		})

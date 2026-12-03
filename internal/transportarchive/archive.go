@@ -313,8 +313,8 @@ func enumerateTransportEntriesWithSeed(ctx context.Context, root *os.File, bases
 		case "directory", "file":
 			entry.info = inspected.Info
 		case "symlink":
-			if !safeSymlinkWithin(filepath.ToSlash(filepath.Dir(relative)), inspected.Target, base) {
-				return fmt.Errorf("transport symlink %s escapes member root %s", relative, base)
+			if !validSymlinkText(inspected.Target) {
+				return fmt.Errorf("transport symlink %s has invalid link text", relative)
 			}
 			entry.info = transportSymlinkInfo{
 				name: filepath.Base(filepath.FromSlash(relative)),
@@ -710,7 +710,7 @@ func DetectAndUnpackChartRoot(ctx context.Context, archive, root string) (string
 // trailing carrier bytes, and matched against a stable rehash of the held source
 // before publication; extraction never needs a second full archive on disk.
 // Traversal, hard links, devices, duplicate entries,
-// escaping symlinks, missing roots, and destination overwrite all fail closed.
+// symlinked parents, missing roots, and destination overwrite all fail closed.
 // The carrier must be plain tar; a gzip-compressed carrier fails closed here
 // (see DetectAndUnpackChartRoot for the one caller that needs compression).
 func Unpack(ctx context.Context, archive, root string, allowed []string) error {
@@ -918,9 +918,8 @@ func unpackSource(ctx context.Context, file io.Reader, rootAbs string, cleanAllo
 				return e.New(e.CodeVerifyFailed, "transport file %s is truncated", name)
 			}
 		case tar.TypeSymlink:
-			base := containingTransportRoot(name, cleanAllowed)
-			if !safeSymlinkWithin(filepath.ToSlash(filepath.Dir(name)), header.Linkname, base) {
-				return e.New(e.CodeVerifyFailed, "transport symlink %s escapes member root %s", name, base)
+			if !validSymlinkText(header.Linkname) {
+				return e.New(e.CodeVerifyFailed, "transport symlink %s has invalid link text", name)
 			}
 			if err := stageRoot.Symlink(header.Linkname, filepath.FromSlash(name)); err != nil {
 				return e.Wrap(e.CodeVerifyFailed, err, "creating transport symlink %s", name)
@@ -1316,12 +1315,10 @@ func containingTransportRoot(name string, roots []string) string {
 	return ""
 }
 
-func safeSymlinkWithin(parent, target, base string) bool {
-	if target == "" || filepath.IsAbs(target) || strings.ContainsRune(target, '\x00') {
-		return false
-	}
-	resolved := filepath.ToSlash(filepath.Clean(filepath.Join(filepath.FromSlash(parent), target)))
-	return resolved == base || strings.HasPrefix(resolved, base+"/")
+// Link text is stored without resolution. Archive member names and every parent
+// directory remain confined separately; no operation follows a transported link.
+func validSymlinkText(target string) bool {
+	return target != "" && !strings.ContainsRune(target, '\x00')
 }
 
 func transportError(ctx context.Context, code e.Code, err error, format string, args ...any) error {

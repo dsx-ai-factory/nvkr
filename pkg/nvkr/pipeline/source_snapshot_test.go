@@ -304,23 +304,33 @@ func TestApplyPatchesRejectsForgedContent(t *testing.T) {
 	}
 }
 
-func TestSourceClosureRejectsEscapingSymlinks(t *testing.T) {
-	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "nested"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink("../../outside", filepath.Join(root, "nested", "escape")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := sourceTreeDigestContext(t.Context(), root); err == nil {
-		t.Fatal("source closure accepted a symlink escaping the authenticated root")
-	}
-	if err := copySourceTreeContext(t.Context(), root, t.TempDir(), 0); err == nil {
-		t.Fatal("source materializer copied a symlink escaping the authenticated root")
+func TestSourceClosurePreservesSymlinkText(t *testing.T) {
+	for _, target := range []string{"/etc/systemd/system/forge-scout.service", "../../outside", "missing/target", "../a/../missing"} {
+		t.Run(target, func(t *testing.T) {
+			root, destination := t.TempDir(), t.TempDir()
+			if err := os.Symlink(target, filepath.Join(root, "link")); err != nil {
+				t.Fatal(err)
+			}
+			before, err := sourceTreeDigestContext(t.Context(), root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := copySourceTreeContext(t.Context(), root, destination, 0); err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.Readlink(filepath.Join(destination, "link"))
+			if err != nil || got != target {
+				t.Fatalf("link text=%q, want %q: %v", got, target, err)
+			}
+			after, err := sourceTreeDigestContext(t.Context(), destination)
+			if err != nil || after != before {
+				t.Fatalf("copied closure=%s, want %s: %v", after, before, err)
+			}
+		})
 	}
 }
 
-func TestSourceInspectionRejectsDirectorySwappedToHostSymlink(t *testing.T) {
+func TestSourceInspectionPreservesDirectorySwappedToHostSymlink(t *testing.T) {
 	root := t.TempDir()
 	original := filepath.Join(root, "source")
 	if err := os.Mkdir(original, 0o755); err != nil {
@@ -350,15 +360,47 @@ func TestSourceInspectionRejectsDirectorySwappedToHostSymlink(t *testing.T) {
 	if err := os.Symlink(external, original); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := securepath.InspectChild(rootDir, names[0], names[0]); err == nil {
-		t.Fatal("source inspection followed a directory pathname swapped to a host symlink")
+	entry, err := securepath.InspectChild(rootDir, names[0], names[0])
+	if err != nil || entry.Kind != "symlink" || entry.Target != external || entry.File != nil {
+		t.Fatalf("source inspection must retain link text without opening its target: %+v %v", entry, err)
 	}
 	destination := t.TempDir()
-	if err := copySourceTreeContext(t.Context(), root, destination, 0); err == nil {
-		t.Fatal("source snapshot copied through a swapped host symlink")
+	if err := copySourceTreeContext(t.Context(), root, destination, 0); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(destination, "source", "host-canary")); !os.IsNotExist(err) {
-		t.Fatalf("host canary reached the private source snapshot: %v", err)
+	if got, err := os.Readlink(filepath.Join(destination, "source")); err != nil || got != external {
+		t.Fatalf("snapshot must copy only the symlink: %q %v", got, err)
+	}
+}
+
+func TestSourceCopyRejectsSymlinkedDestinationDirectory(t *testing.T) {
+	for _, targetKind := range []string{"absolute", "relative"} {
+		t.Run(targetKind, func(t *testing.T) {
+			root, destination, outside := t.TempDir(), t.TempDir(), t.TempDir()
+			if err := os.Mkdir(filepath.Join(root, "nested"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, "nested", "input"), []byte("source"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			target := outside
+			if targetKind == "relative" {
+				var err error
+				target, err = filepath.Rel(destination, outside)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Symlink(target, filepath.Join(destination, "nested")); err != nil {
+				t.Fatal(err)
+			}
+			if err := copySourceTreeContext(t.Context(), root, destination, 0); err == nil {
+				t.Fatal("copy wrote through a symlinked directory")
+			}
+			if _, err := os.Lstat(filepath.Join(outside, "input")); !os.IsNotExist(err) {
+				t.Fatalf("copy wrote outside destination: %v", err)
+			}
+		})
 	}
 }
 

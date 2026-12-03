@@ -324,7 +324,15 @@ func TestTransportArchiveRejectsUntrustedTarStructures(t *testing.T) {
 		{"directory-repeated-slash", []*tar.Header{{Name: "allowed//", Typeflag: tar.TypeDir}}},
 		{"unexpected", []*tar.Header{{Name: "other/file", Typeflag: tar.TypeReg, Size: 1}}},
 		{"hard-link", []*tar.Header{{Name: "allowed/hard", Typeflag: tar.TypeLink, Linkname: "allowed/file"}}},
-		{"absolute-symlink", []*tar.Header{{Name: "allowed/link", Typeflag: tar.TypeSymlink, Linkname: "/escape"}}},
+		{"empty-link-text", []*tar.Header{{Name: "allowed/link", Typeflag: tar.TypeSymlink}}},
+		{"absolute-symlink-parent", []*tar.Header{
+			{Name: "allowed/link", Typeflag: tar.TypeSymlink, Linkname: "/tmp"},
+			{Name: "allowed/link/file", Typeflag: tar.TypeReg, Size: 1},
+		}},
+		{"escaping-symlink-parent", []*tar.Header{
+			{Name: "allowed/link", Typeflag: tar.TypeSymlink, Linkname: "../../outside"},
+			{Name: "allowed/link/file", Typeflag: tar.TypeReg, Size: 1},
+		}},
 		{"symlink-parent-directory", []*tar.Header{
 			{Name: "allowed/link", Typeflag: tar.TypeSymlink, Linkname: "inside"},
 			{Name: "allowed/link/subdir", Typeflag: tar.TypeDir},
@@ -333,7 +341,6 @@ func TestTransportArchiveRejectsUntrustedTarStructures(t *testing.T) {
 			{Name: "allowed/link", Typeflag: tar.TypeSymlink, Linkname: "inside"},
 			{Name: "allowed/link/child", Typeflag: tar.TypeSymlink, Linkname: "target"},
 		}},
-		{"escaping-symlink", []*tar.Header{{Name: "allowed/link", Typeflag: tar.TypeSymlink, Linkname: "../../escape"}}},
 		{"symlink-parent", []*tar.Header{
 			{Name: "allowed/dir", Typeflag: tar.TypeSymlink, Linkname: "inside"},
 			{Name: "allowed/dir/file", Typeflag: tar.TypeReg, Size: 1},
@@ -358,7 +365,32 @@ func TestTransportArchiveRejectsUntrustedTarStructures(t *testing.T) {
 	}
 }
 
-func TestPackRejectsEscapingSymlinkAndCancellation(t *testing.T) {
+func TestTransportArchivePreservesSymlinkText(t *testing.T) {
+	for _, target := range []string{"/etc/systemd/system/forge-scout.service", "../../outside", "missing/target", "../a/../missing"} {
+		t.Run(target, func(t *testing.T) {
+			root, restored := t.TempDir(), t.TempDir()
+			if err := os.Mkdir(filepath.Join(root, "source"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, filepath.Join(root, "source", "link")); err != nil {
+				t.Fatal(err)
+			}
+			archive := filepath.Join(root, "carrier.tar")
+			if err := Pack(t.Context(), archive, root, []string{"source"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := Unpack(t.Context(), archive, restored, []string{"source"}); err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.Readlink(filepath.Join(restored, "source", "link"))
+			if err != nil || got != target {
+				t.Fatalf("restored link text=%q, want %q: %v", got, target, err)
+			}
+		})
+	}
+}
+
+func TestPackPreservesLinkTextAndRejectsCancellation(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "allowed"), 0o755); err != nil {
 		t.Fatal(err)
@@ -366,10 +398,7 @@ func TestPackRejectsEscapingSymlinkAndCancellation(t *testing.T) {
 	if err := os.Symlink("../../outside", filepath.Join(root, "allowed", "escape")); err != nil {
 		t.Fatal(err)
 	}
-	if err := Pack(context.Background(), filepath.Join(root, ".carrier", "bad.tar"), root, []string{"allowed"}); err == nil {
-		t.Fatal("escaping source symlink was accepted")
-	}
-	if err := os.Remove(filepath.Join(root, "allowed", "escape")); err != nil {
+	if err := Pack(context.Background(), filepath.Join(root, ".carrier", "links.tar"), root, []string{"allowed"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "allowed", "file"), []byte("x"), 0o644); err != nil {

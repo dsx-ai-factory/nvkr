@@ -202,16 +202,16 @@ func ensureSourceClosure(n ir.Node, dir string, opts RunOptions, runVendor func(
 			return err
 		}
 		if n.SourcePreparation != nil {
-			if err := verifyPreparedSource(n, dir, opts); err != nil {
+			if _, err := verifyPreparedSource(n, dir, opts); err != nil {
 				return err
 			}
 		}
 		return recheckSourceFetchDirectories(n, opts)
 	}
 
-	// A missing receipt is accepted only for a pristine checkout. Include ignored
-	// files in the inspection: stale build/vendor caches can affect compilation even
-	// though ordinary `git status` hides them.
+	// A missing receipt requires either a pristine checkout or a complete prepared
+	// closure that can be reconstructed independently. Include ignored files: stale
+	// build/vendor caches can affect compilation even when ordinary status hides them.
 	status, err := sourceFetchGitOut(opts, dir, "status", "--porcelain=v1", "--untracked-files=all", "--ignored=matching")
 	if err != nil {
 		if opts.ctx().Err() != nil || sourceGitBoundaryError(err) {
@@ -219,12 +219,25 @@ func ensureSourceClosure(n ir.Node, dir string, opts RunOptions, runVendor func(
 		}
 		return e.Wrap(e.CodeFetchFailed, err, "checking source cleanliness in %s", logicalDir)
 	}
-	if status != "" {
+	if status != "" && n.SourcePreparation == nil {
 		return e.New(e.CodeFetchFailed, "source %q has unreceipted tracked, untracked, or ignored files; use a fresh source root", n.Dest)
 	}
+	var closure string
 	if n.SourcePreparation != nil {
-		if err := prepareFetchedSource(n, dir, opts); err != nil {
-			return err
+		// A complete prepared checkout is recoverable even without its receipt.
+		// Only pristine, not-yet-prepared checkouts may start preparation again.
+		closure, err = verifyPreparedSource(n, dir, opts)
+		if err != nil {
+			if status != "" || opts.ctx().Err() != nil {
+				return err
+			}
+			if err := prepareFetchedSource(n, dir, opts); err != nil {
+				return err
+			}
+			closure, err = verifyPreparedSource(n, dir, opts)
+			if err != nil {
+				return err
+			}
 		}
 	}
 	if len(n.VendorCmd) > 0 {
@@ -235,7 +248,11 @@ func ensureSourceClosure(n ir.Node, dir string, opts RunOptions, runVendor func(
 			return err
 		}
 	}
-	closure, err := sourceTreeDigestContext(opts.ctx(), dir)
+	// Prepared closures keep the digest that matched the pinned reconstruction;
+	// a second hash must not bless edits made after that comparison.
+	if n.SourcePreparation == nil {
+		closure, err = sourceTreeDigestContext(opts.ctx(), dir)
+	}
 	if err != nil {
 		return e.Wrap(e.CodeFetchFailed, err, "hashing fetched source %s", n.Dest)
 	}
@@ -293,7 +310,7 @@ func InspectRestoredSource(ctx context.Context, n ir.Node, sourceRoot string) (s
 		return "", err
 	}
 	if n.SourcePreparation != nil {
-		if err := verifyPreparedSource(n, dir, RunOptions{Ctx: ctx, SourceRoot: sourceRoot, fetchInstruction: &n}); err != nil {
+		if _, err := verifyPreparedSource(n, dir, RunOptions{Ctx: ctx, SourceRoot: sourceRoot, fetchInstruction: &n}); err != nil {
 			return "", err
 		}
 		return receipt.ClosureDigest, nil

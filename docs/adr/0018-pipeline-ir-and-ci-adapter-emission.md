@@ -1194,6 +1194,10 @@ Each fetched source transports its exact receipt file, using the pipeline module
 path mapping. A receipt carrier must not include the shared receipt directory: independent fetch jobs can
 otherwise claim the same immutable destination during finalization. The path is a transport description;
 receipt authentication and no-replace restoration remain mandatory.
+Source and archive symlinks are stored, hashed and restored as exact link text, including absolute,
+escaping and dangling targets. Acquisition, export, hashing and restoration never resolve those targets.
+Directory traversal and restore writes still refuse symlinked parent components; archive member names
+must remain beneath their declared roots. A stored link grants no authority to read its target.
 
 GitHub may share source acquisition within one Run. The projection selects one network-fetch owner for
 each exact repository URL, commit and tree, and one prepared-closure owner for each additional vendor
@@ -1342,7 +1346,7 @@ check against their own parent. Relative repositories, unpinned branch selection
 ambiguous declarations fail closed. Acquisition never delegates to `git submodule update` or recursive fetch.
 An upstream descriptor's branch label is descriptive only; acquisition always fetches the independently locked
 commit that matches the gitlink, even when that branch has moved or does not exist.
-The read-only metadata inspector authenticates the parent commit/tree, complete gitlink set, descriptor
+The read-only metadata inspector checks parent commit/tree pin correspondence, the complete gitlink set, descriptor
 bytes/mode and index correspondence through bounded Git queries and the existing callback admission.
 This synchronous metadata check grants no acquisition authority; child tree pins remain descriptions until
 separate acquisition and source-closure authentication. Catalog sources explicitly map each child path to an
@@ -1357,10 +1361,14 @@ commit/tree pins and ordered patches into fetch identity, consumer instructions,
 repository transport remains outside logical Build identity. Restore reconstructs the expected tracked trees
 from their pinned Git objects, applies the declared patches and compares the complete resulting closure.
 Each export first re-hashes the parent or child's complete object database through Git fsck; restored object
-names alone do not authenticate their bytes. Reconstruction fixes the child process umask to 022.
-Untracked Git attributes, grafts, alternate object stores and local fsck overrides are refused. Absolute or escaping symlinks remain
-invalid in every admitted source closure; an unsafe upstream checkout is not admitted until its pinned patch
-has repaired it. The preparation description is bounded to eight nested levels and 256 child materials.
+names alone do not authenticate their bytes. Reconstruction fixes the child process umask to 022,
+disables system Git attributes and reads tracked attributes from its pinned index in a private empty worktree.
+Untracked Git attributes, grafts, alternate object stores and local fsck overrides are refused. Symlink targets
+remain upstream link text, including links intended for an installed image root. Complete prepared checkouts
+without a receipt can be recovered only by independently reconstructing and comparing their pinned closure;
+partial preparation or unrelated edits fail closed. The receipt retains the digest that passed this comparison,
+so a later hash cannot bless different bytes. The preparation description is bounded to eight nested levels
+and 256 child materials.
 Real Git fixtures exercise exact checkout bytes, callback exclusion, authenticated fetch and local redirects;
 they do not establish current private-source access or a held workspace receipt.
 

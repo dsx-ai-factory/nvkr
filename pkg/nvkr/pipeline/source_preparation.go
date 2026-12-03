@@ -110,7 +110,8 @@ func prepareFetchedSource(node ir.Node, dir string, opts RunOptions) error {
 	if err := comparePreparedTrees(opts.ctx(), dir, stage); err != nil {
 		return err
 	}
-	return verifyPreparedSource(node, dir, opts)
+	_, err = verifyPreparedSource(node, dir, opts)
+	return err
 }
 
 func acquirePreparedChild(node ir.Node, sourceRoot string, parent RunOptions) error {
@@ -224,34 +225,34 @@ func exportPreparedParent(node ir.Node, dir string, opts RunOptions) (string, fu
 	return tree, cleanup, nil
 }
 
-func verifyPreparedSource(node ir.Node, dir string, opts RunOptions) error {
+func verifyPreparedSource(node ir.Node, dir string, opts RunOptions) (string, error) {
 	defer sourcePreparationTiming(opts, node.ID, "reconstruct and compare")()
 	if err := ir.ValidateSourcePreparation(node); err != nil {
-		return err
+		return "", err
 	}
 	stage, cleanup, err := exportPreparedParent(node, dir, opts)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer cleanup()
 	if node.SourcePreparation != nil {
 		for _, child := range node.SourcePreparation.Submodules {
 			instruction, err := childSourceNode(child)
 			if err != nil {
-				return err
+				return "", err
 			}
 			childDirectory := filepath.Join(dir, ".git", "nvkr-materials", instruction.Dest)
 			// Reconstruct the child recursively, including ordinary children with
 			// no preparation. An unsigned child receipt cannot bless altered bytes.
-			if err := verifyPreparedSource(instruction, childDirectory, opts); err != nil {
-				return err
+			if _, err := verifyPreparedSource(instruction, childDirectory, opts); err != nil {
+				return "", err
 			}
 			if err := copyPreparedChild(opts.ctx(), childDirectory, stage, child.Path); err != nil {
-				return err
+				return "", err
 			}
 		}
 	}
-	return comparePreparedTrees(opts.ctx(), dir, stage)
+	return preparedTreeDigest(opts.ctx(), dir, stage)
 }
 
 func sourcePreparationTiming(opts RunOptions, source, phase string) func() {
@@ -263,16 +264,22 @@ func sourcePreparationTiming(opts RunOptions, source, phase string) func() {
 }
 
 func comparePreparedTrees(ctx context.Context, actual, expected string) error {
+	_, err := preparedTreeDigest(ctx, actual, expected)
+	return err
+}
+
+// preparedTreeDigest returns only the digest that matched the pinned reconstruction.
+func preparedTreeDigest(ctx context.Context, actual, expected string) (string, error) {
 	want, err := sourceTreeDigestContext(ctx, expected)
 	if err != nil {
-		return e.Wrap(e.CodeFetchFailed, err, "hashing reconstructed source")
+		return "", e.Wrap(e.CodeFetchFailed, err, "hashing reconstructed source")
 	}
 	got, err := sourceTreeDigestContext(ctx, actual)
 	if err != nil {
-		return e.Wrap(e.CodeFetchFailed, err, "hashing prepared source")
+		return "", e.Wrap(e.CodeFetchFailed, err, "hashing prepared source")
 	}
 	if got != want {
-		return e.New(e.CodeFetchFailed, "prepared source differs from its pinned trees and patches")
+		return "", e.New(e.CodeFetchFailed, "prepared source differs from its pinned trees and patches")
 	}
-	return nil
+	return want, nil
 }

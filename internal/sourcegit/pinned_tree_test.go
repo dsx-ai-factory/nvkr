@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
@@ -45,6 +46,67 @@ func TestExportPinnedTree(t *testing.T) {
 	got, err := os.ReadFile(filepath.Join(destinationPath, ".gitmodules"))
 	if err != nil || string(got) != string(want) {
 		t.Fatalf("export descriptor: %q, %v", got, err)
+	}
+}
+
+func TestExportPinnedTreeIgnoresLiveAttributes(t *testing.T) {
+	for _, scenario := range []string{"changed attributes", "tab filename", "system attributes disabled"} {
+		t.Run(scenario, func(t *testing.T) {
+			dir, commit := localFixtureRepository(t)
+			if scenario == "tab filename" {
+				if err := os.WriteFile(filepath.Join(dir, "notes\t.gitmodules"), []byte("ordinary file\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				localFixtureGit(t, dir, "add", ".")
+				localFixtureGit(t, dir, "-c", "commit.gpgsign=false", "commit", "-qm", "tab filename")
+				commit = localFixtureGit(t, dir, "rev-parse", "HEAD")
+			} else if scenario == "changed attributes" {
+				if err := os.WriteFile(filepath.Join(dir, ".gitattributes"), []byte("input.txt text eol=crlf\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tree := localFixtureGit(t, dir, "rev-parse", "HEAD^{tree}")
+			root, _, err := securepath.OpenDirectory(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer root.Close()
+			scratch, _, err := securepath.OpenDirectory(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer scratch.Close()
+			destinationPath := t.TempDir()
+			destination, _, err := securepath.OpenDirectory(destinationPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer destination.Close()
+			searchPath := os.Getenv("PATH")
+			if scenario == "system attributes disabled" {
+				git, err := exec.LookPath("git")
+				if err != nil {
+					t.Fatal(err)
+				}
+				wrapper := t.TempDir()
+				script := "#!/bin/sh\n[ \"$GIT_ATTR_NOSYSTEM\" = 1 ] || exit 97\nexec '" + strings.ReplaceAll(git, "'", "'\"'\"'") + "' \"$@\"\n"
+				if err := os.WriteFile(filepath.Join(wrapper, "git"), []byte(script), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				searchPath = wrapper + string(os.PathListSeparator) + searchPath
+			}
+			baseline, err := Baseline(searchPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := ExportPinnedTree(t.Context(), baseline, root, scratch, destination, commit, tree, nil); err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(filepath.Join(destinationPath, "input.txt"))
+			if err != nil || string(got) != "pinned source\n" {
+				t.Fatalf("export bytes=%q: %v", got, err)
+			}
+		})
 	}
 }
 

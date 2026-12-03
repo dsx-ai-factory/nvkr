@@ -49,6 +49,7 @@ var identityPackages = []string{
 	modulePath + "/pkg/nvkr/canonical",
 	modulePath + "/pkg/nvkr/internal/sourceenv",
 	modulePath + "/pkg/nvkr/ir",
+	modulePath + "/pkg/nvkr/sourceinput",
 	modulePath + "/pkg/nvkr/target",
 }
 
@@ -88,6 +89,7 @@ var allowedIdentityImports = map[string]bool{
 	modulePath + "/pkg/nvkr/internal/sourceenv":       true,
 	modulePath + "/pkg/nvkr/ir":                       true,
 	modulePath + "/pkg/nvkr/material":                 true,
+	modulePath + "/pkg/nvkr/sourceinput":              true,
 	modulePath + "/pkg/nvkr/target":                   true,
 }
 

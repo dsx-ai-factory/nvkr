@@ -133,10 +133,6 @@ sources:
       helm-prereqs/nv-rms: nico-nv-rms
       pxe/ipxe/upstream: nico-ipxe
       pxe/mkosi: nico-mkosi
-    # Remove after upstream ships a closure-safe Scout service link.
-    patches:
-      - name: patches/relative-scout-service.patch
-        sha256: sha256:2b95af22fa3aff1e50ed6cdcd0645cba830597523f5e34c6b4c87b882eff6c84
   nico-doca-platform:
     repo: https://github.com/NVIDIA/doca-platform.git
     submodules:

@@ -100,7 +100,7 @@ Upstream branch labels do not select revisions. Hosted child acquisition uses pu
 Source-level `patches: [{name: patches/fix.patch, sha256: "sha256:…"}]` use the same file-and-digest form
 as component patches, but run before source closure hashing. Use them for an upstream link that must be
 repaired before admission. Source preparation cannot be combined with a vendor command or imported from a
-catalog fragment. The [NICo catalog](../inputs/catalogs/nico/registry.yaml) demonstrates pinned nested
+catalog fragment. The [NICo catalog](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/catalogs/nico/registry.yaml) demonstrates pinned nested
 sources and a relative-symlink patch. Every source bump must retain matching child pins and patch bytes.
 
 ## Choose components for an output

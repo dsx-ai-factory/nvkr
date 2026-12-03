@@ -81,6 +81,7 @@ func ExportPinnedTree(ctx context.Context, environment []string, root, scratch, 
 	if err != nil {
 		return err
 	}
+	baseline = append(baseline, "GIT_ATTR_NOSYSTEM=1")
 	git, err := executable(path)
 	if err != nil {
 		return err
@@ -172,7 +173,8 @@ func ExportPinnedTree(ctx context.Context, environment []string, root, scratch, 
 			if bytes.HasPrefix(record, []byte("160000 ")) {
 				return e.New(e.CodeUnpinnedSource, "undeclared child gitlink in pinned tree")
 			}
-			if bytes.HasSuffix(record, []byte("\t.gitmodules")) {
+			_, name, hasPath := bytes.Cut(record, []byte{'\t'})
+			if hasPath && bytes.Equal(name, []byte(".gitmodules")) {
 				descriptor, err := read(maxSubmoduleDescriptor, "cat-file", "blob", commit+":.gitmodules")
 				if err != nil {
 					return err
@@ -191,6 +193,9 @@ func ExportPinnedTree(ctx context.Context, environment []string, root, scratch, 
 	if _, err := destination.Readdirnames(1); err != io.EOF {
 		return e.New(e.CodeFetchFailed, "source export destination must be empty")
 	}
+	// Read attributes from the pinned private index, never the live worktree.
+	// The scratch worktree contains only this export's index, not source files.
+	prefix = append(prefix, "--work-tree="+fdPath(5))
 	exportEnv := append(slices.Clone(baseline), "GIT_INDEX_FILE="+fdPath(5)+"/index")
 	if _, err := query(exportEnv, 64<<10, false, "read-tree", commit); err != nil {
 		return err

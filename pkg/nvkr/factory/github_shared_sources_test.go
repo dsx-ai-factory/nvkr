@@ -142,7 +142,7 @@ func TestGitHubSharedSourcesKeepConsumerAdmission(t *testing.T) {
 		vendor   string
 		platform string
 	}]int{}
-	fetches := 0
+	fetches, preparedFetches := 0, 0
 	for _, node := range ordered {
 		if node.Kind != NodeFetch || !irProjectedNode(node) {
 			continue
@@ -151,6 +151,13 @@ func TestGitHubSharedSourcesKeepConsumerAdmission(t *testing.T) {
 		_, instruction, err := plan.producerInstruction(node)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if instruction.SourcePreparation != nil {
+			preparedFetches++
+			if _, shared := seeds[node.ID]; shared {
+				t.Fatalf("prepared source %s must acquire independently", node.ID)
+			}
+			continue
 		}
 		key := pin{instruction.Repo, instruction.Commit, instruction.TreeHash}
 		vendor, err := ir.VendorSpecIdentity(instruction.VendorCmd, instruction.VendorImage)
@@ -205,13 +212,16 @@ func TestGitHubSharedSourcesKeepConsumerAdmission(t *testing.T) {
 			t.Fatalf("%+v has %d vendor owners", key, count)
 		}
 	}
-	if len(networkOwners) >= fetches || len(closureOwners) >= fetches {
+	if preparedFetches != 7 {
+		t.Fatalf("maintained NICo selection has %d prepared fetches, want 7", preparedFetches)
+	}
+	if len(networkOwners) >= fetches-preparedFetches || len(closureOwners) >= fetches-preparedFetches {
 		t.Fatal("fixture does not share source and vendor work")
 	}
-	// The maintained GPU-site Plan at b33c8d0e projects 197 operation jobs.
-	// Source sharing must not erase the publication setup reduction by expanding
-	// each multi-source consumer into one provider job per fetch.
-	if len(stages) >= 197 || carriers >= fetches {
+	// The maintained Plan with the five NICo outputs projects 198 operation
+	// jobs, including their independently acquired prepared sources. Source
+	// sharing must not expand each multi-source consumer into a job per fetch.
+	if len(stages) > 198 || carriers >= fetches {
 		t.Fatalf("sharing regressed maintained scheduling: %d jobs, %d source carriers for %d fetches", len(stages), carriers, fetches)
 	}
 	after, err := canonical.Marshal(plan)

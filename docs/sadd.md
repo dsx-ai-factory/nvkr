@@ -587,7 +587,9 @@ then independently fetches and verifies every locked child. Ordered catalog patc
 closure hashing. Fetch/build identities and receipts bind the complete preparation; restored-source inspection
 re-hashes restored Git objects and reconstructs the pinned trees and patches before accepting their closure.
 Prepared sources require complete child declarations; ordinary local sources refuse submodules, while the
-pre-existing held hosted route only disables recursive Git. Absolute or escaping symlinks remain rejected.
+pre-existing held hosted route only disables recursive Git. Absolute, escaping and dangling symlinks are
+preserved as exact link text without following them; source copying and archive restore refuse traversal
+through symlinked directories.
 Local Git contracts do not establish hosted NICo build or installation acceptance.
 
 ADR-20 specifies required object-store copying of complete existing signed publications, with S3 as the
