@@ -55,15 +55,11 @@ func compileOutputBuildWithInventories(target authored.DefinitionOutput, deliver
 		Graph:              graph}, nil
 }
 
-// compileBuildGraph owns the Environment transformations of a catalog-derived
+// compileBuildGraphWithInventories owns the Environment transformations of a catalog-derived
 // producer graph. Execution metadata remains outside Build identity, but a VM
 // class selects a host-architecture-specific toolchain before the graph digest is
 // computed because those toolchain bytes can affect the output. Validation uses
 // this same derivation before comparing the complete graph.
-func compileBuildGraph(resolved *buildgraph.Resolved, environment authored.Environment) (*ir.Graph, error) {
-	return compileBuildGraphWithInventories(resolved, environment, nil)
-}
-
 func compileBuildGraphWithInventories(resolved *buildgraph.Resolved, environment authored.Environment, inventories map[string]*derivedoutput.ProducerBinding) (*ir.Graph, error) {
 	vmHosts, err := selectVMHostPlatforms(resolved.Components, resolved.Platform, environment.ExecutionClasses)
 	if err != nil {
