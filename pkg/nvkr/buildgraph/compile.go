@@ -38,7 +38,13 @@ func CompileForHostPlatforms(r *Resolved, vmHosts map[string]execution.HostPlatf
 	return compile(r, vmHosts)
 }
 
-func compile(r *Resolved, vmHosts map[string]execution.HostPlatform) (*ir.Graph, error) {
+// CompileForRuntimeProducers lowers compiler-selected internal runtime identities.
+// Missing selections fail before a partial graph can be returned.
+func CompileForRuntimeProducers(r *Resolved, vmHosts map[string]execution.HostPlatform, runtimes map[string]ir.RuntimeProducer) (*ir.Graph, error) {
+	return compile(r, vmHosts, runtimes)
+}
+
+func compile(r *Resolved, vmHosts map[string]execution.HostPlatform, runtimeSelections ...map[string]ir.RuntimeProducer) (*ir.Graph, error) {
 	if r == nil {
 		return nil, e.New(e.CodeInvalidCatalog, "cannot compile a nil resolved output")
 	}
@@ -152,6 +158,16 @@ func compile(r *Resolved, vmHosts map[string]execution.HostPlatform) (*ir.Graph,
 			node, err := pinnedToolNode(nc, components, r.Platform)
 			if err != nil {
 				return nil, err
+			}
+			if nc.ToolchainTool != "" {
+				if len(runtimeSelections) != 1 {
+					return nil, e.New(e.CodeEngineCapability, "pinned tool %q requires a selected Run-built runtime", nc.Name)
+				}
+				producer, ok := runtimeSelections[0][nc.ToolchainTool]
+				if !ok || producer.Name != nc.ToolchainTool || producer.Platform != r.Platform {
+					return nil, e.New(e.CodeEngineCapability, "pinned tool %q lacks its native runtime producer", nc.Name)
+				}
+				node.ToolchainProducer = &producer
 			}
 			verifyNeeds = append(verifyNeeds, node.ID)
 			g.Nodes = append(g.Nodes, node)

@@ -159,6 +159,12 @@ owner authenticates the exact produced image closure before every consumer use, 
 `aicr verify` step. Toolchain production and consumption are explicit acyclic edges; missing or substituted results prevent completion. Toolchains are not published or
 selected as prebuilt execution images. Existing producers retain their current behavior until migrated.
 
+A pinned compiler or build-service image may be an explicit construction input. It does not authorize
+consumer execution. The runtime is built from pinned source in the Run, and a process-local receipt binds
+its native image closure to the producer and Build Digest. Hosted production and consumption share one
+native runner process; serialized results and caller-supplied image IDs cannot restore that receipt.
+The pinned AICR release executable remains a separate tool input.
+
 An inventory image reference is one architecture-neutral OCI image-index digest covering the required
 `linux/amd64` and `linux/arm64` children. It retains both native subjects and evidence; it must not substitute
 the renderer's native child digest. An acquired image pair needs admitted aggregate packaging before this

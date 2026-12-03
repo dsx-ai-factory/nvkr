@@ -26,7 +26,7 @@ func validatePinnedToolNode(n Node) error {
 	if err := rejectUnexpectedNodeFields(n, allowFields(
 		"requirements", "executionBinding", "component", "builderType", "tool", "artifact", "digest",
 		"executableArchive", "toolchain", "platform", "network", "env", "command", "workdir",
-		"materials", "outputType", "artifactPath", "version")); err != nil {
+		"materials", "outputType", "artifactPath", "version", "toolchainProducer")); err != nil {
 		return err
 	}
 	if n.ExecutionBinding != nil {
@@ -47,7 +47,12 @@ func validatePinnedToolNode(n Node) error {
 		(archive.Format == "raw" && archive.Digest != n.Digest) {
 		return e.New(e.CodeUnpinnedSource, "pinned-tool node %q requires an exact HTTPS tool archive, member and executable digest", n.ID)
 	}
-	if !exactOCIIdentity(n.Toolchain) {
+	if n.ToolchainProducer != nil {
+		producer := n.ToolchainProducer
+		if n.Toolchain != "" || !canonicalNodeID.MatchString(producer.Name) || !canonicalNodeID.MatchString(producer.Component) || !canonical.IsDigest(producer.BuildDigest) || producer.Platform != n.Platform {
+			return e.New(e.CodeEngineCapability, "pinned-tool node %q lacks an exact native runtime producer", n.ID)
+		}
+	} else if !exactOCIIdentity(n.Toolchain) {
 		return e.New(e.CodeTagToolchain, "pinned-tool node %q toolchain %q is not an exact OCI digest pin", n.ID, n.Toolchain)
 	}
 	if err := target.ValidatePlatform(n.Platform); err != nil {

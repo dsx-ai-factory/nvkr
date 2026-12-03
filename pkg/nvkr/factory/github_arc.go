@@ -77,10 +77,8 @@ func admitGitHubRequirements(plan *Plan, adapter string) error {
 	if err := admitBootPublicationRoute(plan); err != nil {
 		return err
 	}
-	for _, tool := range plan.InternalTools {
-		if _, err := internalToolDiskOutput(plan, tool); err != nil {
-			return err
-		}
+	if err := admitInternalToolExecution(plan); err != nil {
+		return err
 	}
 	if err := admitSharedExecutionRequirements(plan, adapter); err != nil {
 		return err

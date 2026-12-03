@@ -1,0 +1,316 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package pipeline
+
+import (
+	"archive/tar"
+	"bytes"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/assemble"
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/ociclosure"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+)
+
+func runtimeArchiveFixture(t *testing.T, arch string) []byte {
+	t.Helper()
+	root := t.TempDir()
+	binary := filepath.Join(root, "fixture")
+	if err := os.WriteFile(binary, []byte("synthetic runtime payload"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	layout := filepath.Join(root, "layout")
+	if _, err := assemble.OCIImage(binary, "fixture", 1, arch, layout); err != nil {
+		t.Fatal(err)
+	}
+	var archive bytes.Buffer
+	w := tar.NewWriter(&archive)
+	if err := filepath.WalkDir(layout, func(p string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		name, err := filepath.Rel(layout, p)
+		if err != nil {
+			return err
+		}
+		if err := w.WriteHeader(&tar.Header{Name: filepath.ToSlash(name), Mode: 0644, Size: int64(len(raw)), Typeflag: tar.TypeReg}); err != nil {
+			return err
+		}
+		_, err = w.Write(raw)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return archive.Bytes()
+}
+
+func TestProducedRuntimeNativeArchive(t *testing.T) {
+	for _, arch := range []string{"amd64", "arm64"} {
+		for _, change := range []string{"exact", "foreign architecture", "corrupt archive", "trailing data"} {
+			t.Run(arch+"/"+change, func(t *testing.T) {
+				raw := runtimeArchiveFixture(t, arch)
+				platform := "linux/" + arch
+				switch change {
+				case "foreign architecture":
+					if arch == "amd64" {
+						platform = "linux/arm64"
+					} else {
+						platform = "linux/amd64"
+					}
+				case "corrupt archive":
+					raw[600] ^= 1
+				case "trailing data":
+					raw = append(raw, []byte("hidden")...)
+				}
+				image, err := ociclosure.InspectRuntimeArchive(t.Context(), bytes.NewReader(raw), platform)
+				if change == "exact" {
+					if err != nil || image.Manifest == "" || image.Config == "" {
+						t.Fatalf("image=%+v error=%v", image, err)
+					}
+				} else if code(err) != e.CodeVerifyFailed {
+					t.Fatalf("error=%v", err)
+				}
+			})
+		}
+	}
+}
+
+func TestProducedRuntimeAdmission(t *testing.T) {
+	for _, change := range []string{"exact", "absent", "changed recipe", "changed input", "prebuilt", "no launch"} {
+		t.Run(change, func(t *testing.T) {
+			graph := sampleGraph()
+			graph.Nodes[0].OutputType = "oci-image"
+			digest := mustGraphDigest(t, graph)
+			component := "kubectl"
+			want := e.CodeEngineCapability
+			switch change {
+			case "absent":
+				component = "missing"
+			case "changed recipe":
+				graph.Nodes[0].Command = []string{"changed"}
+				want = e.CodeVerifyFailed
+			case "changed input":
+				graph.Nodes[0].Toolchain = "compiler@sha256:" + strings.Repeat("e", 64)
+				want = e.CodeVerifyFailed
+			case "prebuilt":
+				graph = producedExecutableGraph("linux/amd64", "sha256:"+strings.Repeat("a", 64))
+				graph.Nodes[0].OutputType = "oci-image"
+				component = "helper"
+			}
+			if change == "exact" {
+				if err := ValidateProducedRuntimeProducer(graph, digest, component); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if change == "prebuilt" { // A valid executable acquisition is still not source production.
+				graph.Nodes[0].OutputType = "host-package"
+				digest = mustGraphDigest(t, graph)
+			}
+			_, receipt, err := (Local{}).ExecuteProducedRuntime(graph, digest, component, RunOptions{Ctx: t.Context()})
+			if receipt != nil || code(err) != want {
+				t.Fatalf("receipt=%v error=%v, want %s", receipt, err, want)
+			}
+		})
+	}
+}
+
+func TestProducedRuntimeReceiptRevocation(t *testing.T) {
+	for _, change := range []string{"exact", "changed archive", "replaced inode", "closed copy", "zero receipt"} {
+		t.Run(change, func(t *testing.T) {
+			opts := RunOptions{SourceRoot: filepath.Join(t.TempDir(), "src")}
+			graph := sampleGraph()
+			node := graph.Nodes[0]
+			node.OutputType = "oci-image"
+			raw := runtimeArchiveFixture(t, "amd64")
+			payload := artifactHostPath(opts, node)
+			if err := os.MkdirAll(filepath.Dir(payload), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(payload, raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+			result := ArtifactResult{Component: node.Component, OutputType: node.OutputType, Qualification: ArtifactUnqualified,
+				Toolchain: node.Toolchain, BuilderType: node.BuilderType, EngineClass: node.BuilderType, Path: node.ArtifactPath,
+				AbsPath: payload, SHA256: FileDigest(raw), Size: int64(len(raw)), InputDigest: FileDigest([]byte("source"))}
+			receipt, err := captureProducedRuntime(t.Context(), mustGraphDigest(t, graph), node, result, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer receipt.Close()
+			switch change {
+			case "changed archive":
+				if err := os.WriteFile(payload, []byte("changed"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			case "replaced inode":
+				if err := os.Rename(payload, payload+"-old"); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(payload, raw, 0600); err != nil {
+					t.Fatal(err)
+				}
+			case "closed copy":
+				copied := *receipt
+				if err := copied.Close(); err != nil {
+					t.Fatal(err)
+				}
+			case "zero receipt":
+				receipt = &ProducedRuntime{}
+			}
+			binding, err := receipt.BindingContext(t.Context())
+			if change == "exact" {
+				if err != nil || binding.ArchiveDigest != result.SHA256 || binding.ConfigDigest == "" {
+					t.Fatalf("binding=%+v error=%v", binding, err)
+				}
+			} else if code(err) != e.CodeVerifyFailed {
+				t.Fatalf("error=%v", err)
+			}
+		})
+	}
+}
+
+// This process test uses a controlled runtime executable. It exercises receipt
+// continuity and loading exact bytes, not a container daemon or customer AICR.
+func TestProducedRuntimeProcessContinuity(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("runtime consumption requires native Linux")
+	}
+	for _, change := range []string{"exact", "daemon", "image", "archive", "closed", "wrong build"} {
+		t.Run(change, func(t *testing.T) {
+			opts := RunOptions{SourceRoot: filepath.Join(t.TempDir(), "src")}
+			graph := sampleGraph()
+			graph.Platform = "linux/" + runtime.GOARCH
+			graph.Nodes[0].Env = testBuildEnv(runtime.GOARCH)
+			for i := range graph.Nodes {
+				if graph.Nodes[i].Platform != "" {
+					graph.Nodes[i].Platform = graph.Platform
+				}
+				if graph.Nodes[i].ToolchainPlatform != "" {
+					graph.Nodes[i].ToolchainPlatform = graph.Platform
+				}
+			}
+			graph.Nodes[0].OutputType = "oci-image"
+			node := graph.Nodes[0]
+			raw := runtimeArchiveFixture(t, runtime.GOARCH)
+			payload := artifactHostPath(opts, node)
+			if err := os.MkdirAll(filepath.Dir(payload), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(payload, raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+			digest := mustGraphDigest(t, graph)
+			result := ArtifactResult{Component: node.Component, OutputType: node.OutputType, Qualification: ArtifactUnqualified,
+				Toolchain: node.Toolchain, BuilderType: node.BuilderType, EngineClass: node.BuilderType, Path: node.ArtifactPath,
+				AbsPath: payload, SHA256: FileDigest(raw), Size: int64(len(raw)), InputDigest: FileDigest([]byte("source"))}
+			receipt, err := captureProducedRuntime(t.Context(), digest, node, result, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer receipt.Close()
+			binding, err := receipt.BindingContext(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := t.TempDir()
+			write := func(name, body string) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write("daemon", fmt.Sprintf(`{"ID":"original","OSType":"linux","Architecture":%q}`, runtime.GOARCH))
+			write("image", fmt.Sprintf(`{"Id":%q,"Os":"linux","Architecture":%q}`, binding.ConfigDigest, runtime.GOARCH))
+			write("docker", fmt.Sprintf(`#!/bin/sh
+case "$1" in
+load) cat > %q; printf 'load\n' >> %q;;
+info) cat %q;;
+version) printf '{}';;
+image) cat %q;;
+*) exit 99;;
+esac
+`, filepath.Join(dir, "loaded"), filepath.Join(dir, "loads"), filepath.Join(dir, "daemon"), filepath.Join(dir, "image")))
+			binary := filepath.Join(dir, "docker")
+			if _, err := receipt.prepare(t.Context(), binary, digest, node.Component, node.Platform); err != nil {
+				t.Fatal(err)
+			}
+			loaded, err := os.ReadFile(filepath.Join(dir, "loaded"))
+			if err != nil || !bytes.Equal(loaded, raw) {
+				t.Fatal("runtime did not load held production bytes", err)
+			}
+			want := e.CodePreflightFailed
+			switch change {
+			case "exact":
+				want = ""
+			case "daemon":
+				write("daemon", fmt.Sprintf(`{"ID":"substituted","OSType":"linux","Architecture":%q}`, runtime.GOARCH))
+			case "image":
+				write("image", fmt.Sprintf(`{"Id":%q,"Os":"linux","Architecture":%q}`, FileDigest([]byte("other")), runtime.GOARCH))
+			case "archive":
+				writePayloadErr := os.WriteFile(payload, []byte("changed"), 0600)
+				if writePayloadErr != nil {
+					t.Fatal(writePayloadErr)
+				}
+				want = e.CodeVerifyFailed
+			case "closed":
+				if err := receipt.Close(); err != nil {
+					t.Fatal(err)
+				}
+				want = e.CodeVerifyFailed
+			case "wrong build":
+				digest = FileDigest([]byte("foreign"))
+				want = e.CodeVerifyFailed
+			}
+			_, err = receipt.prepare(t.Context(), binary, digest, node.Component, node.Platform)
+			if code(err) != want {
+				t.Fatalf("got %v, want %s", err, want)
+			}
+			loads, err := os.ReadFile(filepath.Join(dir, "loads"))
+			if err != nil || string(loads) != "load\n" {
+				t.Fatal("subsequent consumption reloaded runtime", err)
+			}
+		})
+	}
+}
+
+func TestProducedRuntimeConsumerRequiresOriginalReceipt(t *testing.T) {
+	for _, override := range []ImageAccess{"", ImageAnonymous, ImageMeasuredLocal} {
+		t.Run(string(override), func(t *testing.T) {
+			node := pinnedToolNode([]byte("synthetic executable"))
+			node.Platform = "linux/" + runtime.GOARCH
+			node.Toolchain = ""
+			node.ToolchainProducer = &ir.RuntimeProducer{Name: "runtime", BuildDigest: FileDigest([]byte("build")), Component: "runtime", Platform: node.Platform}
+			root := filepath.Join(t.TempDir(), "absent")
+			result, err := (Local{}).ExecNode(node, RunOptions{Ctx: t.Context(), Launch: true, RuntimeTool: &ProducedRuntime{}, ImageAccess: override, SourceRoot: root, ToolExecutable: "absent"})
+			want := e.CodeEngineCapability
+			if override == "" && runtime.GOOS == "linux" {
+				want = e.CodeVerifyFailed
+			}
+			if result != nil || code(err) != want {
+				t.Fatalf("result=%v error=%v, want %s", result, err, want)
+			}
+			if _, err := os.Stat(root); !os.IsNotExist(err) {
+				t.Fatal("failed admission wrote outputs")
+			}
+		})
+	}
+}

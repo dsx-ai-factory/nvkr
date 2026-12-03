@@ -46,6 +46,15 @@ func ValidateAICRBundle(ctx context.Context, n ir.Node, archive []byte, opts Run
 	if n.BuilderType != ir.BuilderPinnedTool || n.OutputType != ir.OutputOCILayout {
 		return e.New(e.CodeEngineCapability, "AICR validation requires a pinned layout producer")
 	}
+	if n.ToolchainProducer != nil {
+		var err error
+		opts.preparedImage, err = prepareProducedRuntime(n, opts)
+		if err != nil {
+			return err
+		}
+	} else if opts.RuntimeTool != nil {
+		return e.New(e.CodeEngineCapability, "undeclared AICR runtime receipt")
+	}
 	if opts.ImageAccess != "" {
 		var err error
 		opts.preparedImage, err = PrepareContainerImage(ctx, opts.Runtime, n.Toolchain, n.Platform, opts.ImageAccess)
@@ -81,6 +90,9 @@ func ValidateAICRBundle(ctx context.Context, n ir.Node, archive []byte, opts Run
 		return e.Wrap(e.CodeBuildFailed, err, "creating validator output")
 	}
 	validation := n
+	if n.ToolchainProducer != nil {
+		validation.Toolchain = opts.preparedImage.subject
+	}
 	validation.ID += "-aicr-verify"
 	validation.Command = []string{"verify", ir.PinnedToolInputsRoot + "/bundle"}
 	name := containerName(validation)

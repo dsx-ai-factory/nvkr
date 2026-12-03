@@ -25,7 +25,7 @@ func executeProducer(ctx context.Context, plan *Plan, node Node, runtime string,
 	}
 	tool, internal := plan.internalToolForTarget(node.BuildTarget)
 	selectedTool := internal && instruction.Kind != ir.KindFetch && instruction.Component == tool.Component
-	if selectedTool && (owner == nil || tool.Format != "executable") {
+	if selectedTool && (owner == nil || (tool.Format != "executable" && tool.Format != "oci")) {
 		return e.New(e.CodeEngineCapability, "internal executable production requires its original Run owner")
 	}
 	if selectedTool {
@@ -83,12 +83,24 @@ func executeProducer(ctx context.Context, plan *Plan, node Node, runtime string,
 	}
 	var result *pipeline.ArtifactResult
 	var produced *pipeline.ProducedExecutable
-	if selectedTool {
+	var producedRuntime *pipeline.ProducedRuntime
+	if instruction.ToolchainProducer != nil {
+		opts.RuntimeTool, err = owner.borrowInternalRuntime(ctx, plan, node, instruction.ToolchainProducer)
+		if err != nil {
+			return err
+		}
+	}
+	if selectedTool && tool.Format == "oci" {
+		result, producedRuntime, err = (pipeline.Local{}).ExecuteProducedRuntime(build.Graph, build.BuildDigest, instruction.Component, opts)
+	} else if selectedTool {
 		result, produced, err = (pipeline.Local{}).ExecuteProducedExecutable(build.Graph, build.BuildDigest, instruction.Component, opts)
 	} else {
 		result, err = run(instruction, opts)
 	}
 	defer func() {
+		if producedRuntime != nil {
+			returnErr = joinFactoryCleanupError(returnErr, producedRuntime.Close(), "closing unowned internal runtime")
+		}
 		if produced != nil {
 			returnErr = joinFactoryCleanupError(returnErr, produced.Close(), "closing unowned internal executable")
 		}
@@ -122,7 +134,7 @@ func executeProducer(ctx context.Context, plan *Plan, node Node, runtime string,
 		return e.New(e.CodePipelineDrift, "producer %q materialized outside its planned output", node.ID)
 	}
 	if pinnedTool && instruction.OutputType == ir.OutputOCILayout {
-		if err := validateAICRProducer(ctx, instruction, result, toolExecutable, runtime, access, stdout, stderr); err != nil {
+		if err := validateAICRProducer(ctx, instruction, result, toolExecutable, runtime, access, stdout, stderr, opts.RuntimeTool); err != nil {
 			return err
 		}
 	}
@@ -143,6 +155,12 @@ func executeProducer(ctx context.Context, plan *Plan, node Node, runtime string,
 			return err
 		}
 		produced = nil // The Run now owns revocation and cleanup.
+	}
+	if producedRuntime != nil {
+		if err := owner.retainInternalRuntime(ctx, plan, tool, producedRuntime); err != nil {
+			return err
+		}
+		producedRuntime = nil
 	}
 	return nil
 }
