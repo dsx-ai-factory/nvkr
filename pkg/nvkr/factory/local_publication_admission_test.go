@@ -96,6 +96,12 @@ func TestLocalPublicationRefusesEveryGenerationEngine(t *testing.T) {
 			}
 		})
 	}
+	// The GitHub renderer refuses this conflicting Plan for Tekton first, so only the
+	// check-mode entry guard can return the profile diagnostic.
+	conflicting := *plan
+	conflicting.Environment = plan.Environment.Clone()
+	conflicting.Environment.Tekton = &authored.TektonExecution{}
+	assertProfileRefusal(t, CheckGenerated(t.Context(), &conflicting, EngineGitHub, filepath.Join(t.TempDir(), "generated")))
 	// The exported renderers refuse the profile independently of the engine seam.
 	bundle, err := RenderGitHub(t.Context(), plan)
 	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
@@ -110,8 +116,12 @@ func TestLocalPublicationRunAdmission(t *testing.T) {
 	plan := localPublicationPlan(t)
 	t.Chdir(t.TempDir())
 	workspace := filepath.Join(".nvkr", "must-not-exist")
-	err := AdmitLocal(t.Context(), plan, LocalRunOptions{Workspace: workspace, Publish: true})
+	options := withLocalDefaults(LocalRunOptions{Workspace: workspace, Publish: true, Runtime: "/nonexistent/nvkr-runtime/" + plan.Environment.RuntimeBinary()})
+	err := AdmitLocal(t.Context(), plan, options)
 	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	if !strings.Contains(err.Error(), "local publication profile") {
+		t.Fatalf("AdmitLocal refusal did not come from the profile: %v", err)
+	}
 	if _, err := os.Stat(".nvkr"); !os.IsNotExist(err) {
 		t.Fatal("refused local publication touched the workspace", err)
 	}
@@ -124,7 +134,6 @@ func TestLocalPublicationRunAdmission(t *testing.T) {
 		calls++
 		return nil, nil
 	}}
-	options := withLocalDefaults(LocalRunOptions{Workspace: workspace, Publish: true, Runtime: "/nonexistent/nvkr-runtime/" + plan.Environment.RuntimeBinary()})
 	result, err := runLocal(t.Context(), plan, options, deps)
 	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
 	if !strings.Contains(err.Error(), "local publication profile") {
@@ -135,6 +144,16 @@ func TestLocalPublicationRunAdmission(t *testing.T) {
 	}
 	if _, err := os.Stat(".nvkr"); !os.IsNotExist(err) {
 		t.Fatal("refused runLocal touched the workspace", err)
+	}
+	// The normal entry point returns the static graph for a publishing dry run on any host.
+	options.DryRun = true
+	result, err = RunLocal(t.Context(), plan, options)
+	if err != nil || result == nil {
+		t.Fatalf("profile dry run with publication unavailable: %v", err)
+	}
+	defer result.Close()
+	if _, err := os.Stat(".nvkr"); !os.IsNotExist(err) {
+		t.Fatal("profile dry run touched the workspace", err)
 	}
 	for _, tc := range []struct {
 		name    string
