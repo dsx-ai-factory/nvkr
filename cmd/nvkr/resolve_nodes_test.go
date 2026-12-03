@@ -79,8 +79,8 @@ func TestResolveComponentsListsEverySelectedProducer(t *testing.T) {
 			components: []string{"acme-pause", "acme-kubectl-bin", "acme-kubectl"},
 			rows: []string{
 				"acme-kubectl               host-package  source      toolchain=sha256:9e4d7fdad5d2b10609edfb3f0cadb7b4ca7bea6a9d2e42bca6b175de85c8d8d2",
-				"acme-kubectl-bin           host-package  acquisition digest=sha256:646d58f6d98ee670a71d9cdffbf6625aeea2849d567f214bc43a35f8ccb7bf70",
-				"acme-pause                 oci-image     acquisition digest=sha256:7c38f24774e3cbd906d2d33c38354ccf787635581c122965132c9bd309754d4a",
+				"acme-kubectl-bin           host-package  acquired    digest=sha256:646d58f6d98ee670a71d9cdffbf6625aeea2849d567f214bc43a35f8ccb7bf70",
+				"acme-pause                 oci-image     acquired    digest=sha256:7c38f24774e3cbd906d2d33c38354ccf787635581c122965132c9bd309754d4a",
 			},
 		},
 		{
@@ -90,8 +90,8 @@ func TestResolveComponentsListsEverySelectedProducer(t *testing.T) {
 			components: []string{"recipe", "pause", "helm", "consumer"},
 			rows: []string{
 				"consumer                   raw           source      toolchain=example.invalid/toolchain@" + verifyTestDigest('7'),
-				"helm                       host-package  acquisition digest=" + verifyTestDigest('2') + " archive=" + verifyTestDigest('1'),
-				"pause                      oci-image     acquisition digest=" + verifyTestDigest('4') + " parent=" + verifyTestDigest('5'),
+				"helm                       host-package  acquired    digest=" + verifyTestDigest('2') + " archive=" + verifyTestDigest('1'),
+				"pause                      oci-image     acquired    digest=" + verifyTestDigest('4') + " parent=" + verifyTestDigest('5'),
 				"recipe                     file          pinned-tool tool=renderer executable=" + verifyTestDigest('3') +
 					" toolchain=example.invalid/runner@" + verifyTestDigest('6'),
 			},

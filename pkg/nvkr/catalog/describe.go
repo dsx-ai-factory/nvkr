@@ -18,10 +18,10 @@ import (
 
 // Producer modes reported by a ComponentDescription.
 const (
-	ProducerModeSource      = "source"
-	ProducerModeAcquisition = "acquisition"
-	ProducerModePinnedTool  = "pinned-tool"
-	ProducerModeExcluded    = "excluded"
+	ProducerModeSource      = ProducerSource
+	ProducerModeAcquisition = ProducerAcquired
+	ProducerModePinnedTool  = ProducerPinnedTool
+	ProducerModeExcluded    = ProducerExcluded
 )
 
 // ComponentDescription is a detached explanation of one validated component. It
