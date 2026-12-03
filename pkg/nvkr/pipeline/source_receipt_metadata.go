@@ -27,5 +27,8 @@ func ValidateSourceReceiptMetadata(raw []byte) error {
 		receipt.TreeHash == "" || len(receipt.TreeHash) > 128 || !canonical.IsDigest(receipt.VendorSpecDigest) || !canonical.IsDigest(receipt.ClosureDigest) {
 		return e.New(e.CodeVerifyFailed, "source receipt metadata has invalid identities")
 	}
+	if receipt.SourcePreparationDigest != "" && !canonical.IsDigest(receipt.SourcePreparationDigest) {
+		return e.New(e.CodeVerifyFailed, "source receipt metadata has invalid preparation identity")
+	}
 	return nil
 }

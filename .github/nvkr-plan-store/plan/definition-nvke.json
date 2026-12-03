@@ -335,6 +335,67 @@
     },
     {
       "catalog": {
+        "base": "../../catalogs/nico"
+      },
+      "components": [
+        "nico-chart"
+      ],
+      "format": "helm-oci",
+      "name": "nico",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nico"
+      },
+      "components": [
+        "nico-core-image"
+      ],
+      "format": "oci",
+      "name": "nico-core-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nico"
+      },
+      "components": [
+        "nico-flow-chart"
+      ],
+      "format": "helm-oci",
+      "name": "nico-flow",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nico"
+      },
+      "components": [
+        "nico-flow-image"
+      ],
+      "format": "oci",
+      "name": "nico-flow-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nico"
+      },
+      "components": [
+        "nico-prereqs-chart"
+      ],
+      "format": "helm-oci",
+      "name": "nico-prereqs",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
         "base": "../../catalogs/nvke"
       },
       "components": [

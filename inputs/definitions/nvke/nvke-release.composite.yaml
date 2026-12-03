@@ -13,7 +13,7 @@ members:
     digest: sha256:06013783f5647a30e988f297adfd3c83941b0d5d4e9973b72372810b0d90eae2
   - name: nvke-core
     definition: core.yaml
-    digest: sha256:2e5fe8538411eb9504238011100499d8dfd0ed889616d687641b6f5c5184f7fe
+    digest: sha256:bb92bcab0fa6decbdcd1dd536d14bab21a85139b2f0a1ef5b2a23a0a5fee6082
   - name: nvke-disks
     definition: disks.yaml
     digest: sha256:37e4ee792ec089a1169236403426dd7545984cc9f3cb165abc8b68d599d4f9d6

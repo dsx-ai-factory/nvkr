@@ -47,10 +47,15 @@ Pinned-submodule metadata admission has real local Git contract coverage in
 `TestSubmodulePinsRejectBeforeFilesystemWork` separately covers pin validation before filesystem access.
 The inspector authenticates the exact parent commit/tree, complete
 gitlink/descriptor correspondence and current descriptor/index state, preserves callback refusal, and
-returns an owner-issued metadata selection. It does not fetch or authenticate a child tree. Ordinary local
-fetch still rejects submodule sources. Catalog declarations/lowering, independent child acquisition,
-provenance materials, pre-hash source patches and execution integration remain deferred. NICo's current
-pin therefore remains blocked; these tests are not NICo build or hosted acceptance evidence.
+returns an owner-issued metadata selection. Source preparation now integrates that inspection with separately
+pinned child acquisition and pre-hash patches. `TestPreparedSourceAcquiresChildAndPatchesSymlink` exercises
+real local Git fetching, relative-link repair and rejection of altered parent or child bytes despite rewritten
+receipts. `TestExportPinnedTree` exercises tracked-tree reconstruction on macOS; the held-directory case is
+Linux-only and requires CI evidence. Catalog and identity contracts cover patch authentication, independent
+child pins, cycles, transport-independent identity and exact fetch/consumer binding. Ordinary sources without
+explicit child declarations still reject submodules. Private hosted child credentials, shared prepared-source
+seeds and preparation declared inside catalog fragments remain unsupported. These contracts are not NICo
+build, hosted Run or installation acceptance evidence.
 
 The quick machinery E2E [fork Run](https://github.com/njhensley/nvkr/actions/runs/44043009475)
 at `ee807779f8122a0cce1105853a0a82c88dbb4c56` passed on stock Ubuntu in 91 seconds (71 seconds

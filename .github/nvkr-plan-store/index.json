@@ -4916,6 +4916,186 @@
         ]
       }
     ],
+    "nvkr-process-attest-sboms-output-nico-cor-573b7feb5cbc": [
+      {
+        "operations": [
+          {
+            "node": "attest-sboms/output-nico-core-image",
+            "step": "nvkr-attest-sboms-output-nico-core-image"
+          },
+          {
+            "node": "publish/output-nico-core-image",
+            "step": "nvkr-publish-output-nico-core-image"
+          },
+          {
+            "node": "sign/output-nico-core-image",
+            "step": "nvkr-sign-output-nico-core-image"
+          },
+          {
+            "node": "verify-publication/output-nico-core-image",
+            "step": "nvkr-verify-publication-output-nico-core-image"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-dev",
+            "file": ".github/workflows/nvkr-dev.yml"
+          },
+          {
+            "bundle": "nvkr-run-nvke",
+            "file": ".github/workflows/nvkr-run-nvke.yml"
+          },
+          {
+            "bundle": "nvkr-run-nvke-nightly",
+            "file": ".github/workflows/nvkr-run-nvke-nightly.yml"
+          }
+        ]
+      }
+    ],
+    "nvkr-process-attest-sboms-output-nico-flo-1ddb8e482def": [
+      {
+        "operations": [
+          {
+            "node": "attest-sboms/output-nico-flow",
+            "step": "nvkr-attest-sboms-output-nico-flow"
+          },
+          {
+            "node": "publish/output-nico-flow",
+            "step": "nvkr-publish-output-nico-flow"
+          },
+          {
+            "node": "sign/output-nico-flow",
+            "step": "nvkr-sign-output-nico-flow"
+          },
+          {
+            "node": "verify-publication/output-nico-flow",
+            "step": "nvkr-verify-publication-output-nico-flow"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-dev",
+            "file": ".github/workflows/nvkr-dev.yml"
+          },
+          {
+            "bundle": "nvkr-run-nvke",
+            "file": ".github/workflows/nvkr-run-nvke.yml"
+          },
+          {
+            "bundle": "nvkr-run-nvke-nightly",
+            "file": ".github/workflows/nvkr-run-nvke-nightly.yml"
+          }
+        ]
+      }
+    ],
+    "nvkr-process-attest-sboms-output-nico-flo-906e431d5cc6": [
+      {
+        "operations": [
+          {
+            "node": "attest-sboms/output-nico-flow-image",
+            "step": "nvkr-attest-sboms-output-nico-flow-image"
+          },
+          {
+            "node": "publish/output-nico-flow-image",
+            "step": "nvkr-publish-output-nico-flow-image"
+          },
+          {
+            "node": "sign/output-nico-flow-image",
+            "step": "nvkr-sign-output-nico-flow-image"
+          },
+          {
+            "node": "verify-publication/output-nico-flow-image",
+            "step": "nvkr-verify-publication-output-nico-flow-image"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-dev",
+            "file": ".github/workflows/nvkr-dev.yml"
+          },
+          {
+            "bundle": "nvkr-run-nvke",
+            "file": ".github/workflows/nvkr-run-nvke.yml"
+          },
+          {
+            "bundle": "nvkr-run-nvke-nightly",
+            "file": ".github/workflows/nvkr-run-nvke-nightly.yml"
+          }
+        ]
+      }
+    ],
+    "nvkr-process-attest-sboms-output-nico-pre-8dbd25e19698": [
+      {
+        "operations": [
+          {
+            "node": "attest-sboms/output-nico-prereqs",
+            "step": "nvkr-attest-sboms-output-nico-prereqs"
+          },
+          {
+            "node": "publish/output-nico-prereqs",
+            "step": "nvkr-publish-output-nico-prereqs"
+          },
+          {
+            "node": "sign/output-nico-prereqs",
+            "step": "nvkr-sign-output-nico-prereqs"
+          },
+          {
+            "node": "verify-publication/output-nico-prereqs",
+            "step": "nvkr-verify-publication-output-nico-prereqs"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-dev",
+            "file": ".github/workflows/nvkr-dev.yml"
+          },
+          {
+            "bundle": "nvkr-run-nvke",
+            "file": ".github/workflows/nvkr-run-nvke.yml"
+          },
+          {
+            "bundle": "nvkr-run-nvke-nightly",
+            "file": ".github/workflows/nvkr-run-nvke-nightly.yml"
+          }
+        ]
+      }
+    ],
+    "nvkr-process-attest-sboms-output-nico-pub-a8e8b5cc068d": [
+      {
+        "operations": [
+          {
+            "node": "attest-sboms/output-nico",
+            "step": "nvkr-attest-sboms-output-nico"
+          },
+          {
+            "node": "publish/output-nico",
+            "step": "nvkr-publish-output-nico"
+          },
+          {
+            "node": "sign/output-nico",
+            "step": "nvkr-sign-output-nico"
+          },
+          {
+            "node": "verify-publication/output-nico",
+            "step": "nvkr-verify-publication-output-nico"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-dev",
+            "file": ".github/workflows/nvkr-dev.yml"
+          },
+          {
+            "bundle": "nvkr-run-nvke",
+            "file": ".github/workflows/nvkr-run-nvke.yml"
+          },
+          {
+            "bundle": "nvkr-run-nvke-nightly",
+            "file": ".github/workflows/nvkr-run-nvke-nightly.yml"
+          }
+        ]
+      }
+    ],
     "nvkr-process-attest-sboms-output-nktp-col-a4e9448c85f5": [
       {
         "operations": [
@@ -9004,6 +9184,824 @@
           {
             "node": "package/publication-local-path-provisioner-image",
             "step": "nvkr-package-publication-local-path-provisioner-image"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-run-nvke-nightly",
+            "file": ".github/workflows/nvkr-run-nvke-nightly.yml"
+          }
+        ]
+      }
+    ],
+    "nvkr-process-nico-core-image-linux-amd64-1b1247791aab": [
+      {
+        "operations": [
+          {
+            "node": "nico-core-image/linux/amd64/fetch-source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109",
+            "producer": "fetch-source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109",
+            "record": ".github/nvkr-plan-store/steps/nvke/nico-core-image/linux-amd64.json",
+            "step": "nvkr-nico-core-image-linux-amd64-fetch-so-93ca8cae86d7",
+            "target": "nico-core-image/linux/amd64"
+          },
+          {
+            "node": "nico-core-image/linux/amd64/build-nico-core-image",
+            "producer": "build-nico-core-image",
+            "record": ".github/nvkr-plan-store/steps/nvke/nico-core-image/linux-amd64.json",
+            "scripts": [
+              ".github/nvkr-plan-store/scripts/nico-core-image/build@a6235d00bd88.sh"
+            ],
+            "step": "nvkr-nico-core-image-linux-amd64-build-ni-94a2a9987441",
+            "target": "nico-core-image/linux/amd64"
+          },
+          {
+            "node": "nico-core-image/linux/amd64/terminal-observe",
+            "step": "nvkr-nico-core-image-linux-amd64-terminal-observe",
+            "target": "nico-core-image/linux/amd64"
+          },
+          {
+            "node": "nico-core-image/linux/amd64/sbom",
+            "step": "nvkr-nico-core-image-linux-amd64-sbom",
+            "target": "nico-core-image/linux/amd64"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-dev",
+            "file": ".github/workflows/nvkr-dev.yml"
+          }
+        ]
+      },
+      {
+        "operations": [
+          {
+            "node": "nico-core-image/linux/amd64/fetch-source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109",
+            "producer": "fetch-source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109",
+            "record": ".github/nvkr-plan-store/steps/nvke-release/nico-core-image/linux-amd64.json",
+            "step": "nvkr-nico-core-image-linux-amd64-fetch-so-93ca8cae86d7",
+            "target": "nico-core-image/linux/amd64"
+          },
+          {
+            "node": "nico-core-image/linux/amd64/build-nico-core-image",
+            "producer": "build-nico-core-image",
+            "record": ".github/nvkr-plan-store/steps/nvke-release/nico-core-image/linux-amd64.json",
+            "scripts": [
+              ".github/nvkr-plan-store/scripts/nico-core-image/build@a6235d00bd88.sh"
+            ],
+            "step": "nvkr-nico-core-image-linux-amd64-build-ni-94a2a9987441",
+            "target": "nico-core-image/linux/amd64"
+          },
+          {
+            "node": "nico-core-image/linux/amd64/terminal-observe",
+            "step": "nvkr-nico-core-image-linux-amd64-terminal-observe",
+            "target": "nico-core-image/linux/amd64"
+          },
+          {
+            "node": "nico-core-image/linux/amd64/sbom",
+            "step": "nvkr-nico-core-image-linux-amd64-sbom",
+            "target": "nico-core-image/linux/amd64"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-run-nvke",
+            "file": ".github/workflows/nvkr-run-nvke.yml"
+          }
+        ]
+      },
+      {
+        "operations": [
+          {
+            "node": "nico-core-image/linux/amd64/fetch-source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109",
+            "producer": "fetch-source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109",
+            "record": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico-core-image/linux-amd64.json",
+            "step": "nvkr-nico-core-image-linux-amd64-fetch-so-93ca8cae86d7",
+            "target": "nico-core-image/linux/amd64"
+          },
+          {
+            "node": "nico-core-image/linux/amd64/build-nico-core-image",
+            "producer": "build-nico-core-image",
+            "record": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico-core-image/linux-amd64.json",
+            "scripts": [
+              ".github/nvkr-plan-store/scripts/nico-core-image/build@a6235d00bd88.sh"
+            ],
+            "step": "nvkr-nico-core-image-linux-amd64-build-ni-94a2a9987441",
+            "target": "nico-core-image/linux/amd64"
+          },
+          {
+            "node": "nico-core-image/linux/amd64/terminal-observe",
+            "step": "nvkr-nico-core-image-linux-amd64-terminal-observe",
+            "target": "nico-core-image/linux/amd64"
+          },
+          {
+            "node": "nico-core-image/linux/amd64/sbom",
+            "step": "nvkr-nico-core-image-linux-amd64-sbom",
+            "target": "nico-core-image/linux/amd64"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-run-nvke-nightly",
+            "file": ".github/workflows/nvkr-run-nvke-nightly.yml"
+          }
+        ]
+      }
+    ],
+    "nvkr-process-nico-core-image-linux-arm64-c72a220a6135": [
+      {
+        "operations": [
+          {
+            "node": "nico-core-image/linux/arm64/fetch-source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109",
+            "producer": "fetch-source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109",
+            "record": ".github/nvkr-plan-store/steps/nvke/nico-core-image/linux-arm64.json",
+            "step": "nvkr-nico-core-image-linux-arm64-fetch-so-ec3ba9e70077",
+            "target": "nico-core-image/linux/arm64"
+          },
+          {
+            "node": "nico-core-image/linux/arm64/build-nico-core-image",
+            "producer": "build-nico-core-image",
+            "record": ".github/nvkr-plan-store/steps/nvke/nico-core-image/linux-arm64.json",
+            "scripts": [
+              ".github/nvkr-plan-store/scripts/nico-core-image/build@3d28544b4851.sh"
+            ],
+            "step": "nvkr-nico-core-image-linux-arm64-build-ni-12b022c65acc",
+            "target": "nico-core-image/linux/arm64"
+          },
+          {
+            "node": "nico-core-image/linux/arm64/terminal-observe",
+            "step": "nvkr-nico-core-image-linux-arm64-terminal-observe",
+            "target": "nico-core-image/linux/arm64"
+          },
+          {
+            "node": "nico-core-image/linux/arm64/sbom",
+            "step": "nvkr-nico-core-image-linux-arm64-sbom",
+            "target": "nico-core-image/linux/arm64"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-dev",
+            "file": ".github/workflows/nvkr-dev.yml"
+          }
+        ]
+      },
+      {
+        "operations": [
+          {
+            "node": "nico-core-image/linux/arm64/fetch-source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109",
+            "producer": "fetch-source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109",
+            "record": ".github/nvkr-plan-store/steps/nvke-release/nico-core-image/linux-arm64.json",
+            "step": "nvkr-nico-core-image-linux-arm64-fetch-so-ec3ba9e70077",
+            "target": "nico-core-image/linux/arm64"
+          },
+          {
+            "node": "nico-core-image/linux/arm64/build-nico-core-image",
+            "producer": "build-nico-core-image",
+            "record": ".github/nvkr-plan-store/steps/nvke-release/nico-core-image/linux-arm64.json",
+            "scripts": [
+              ".github/nvkr-plan-store/scripts/nico-core-image/build@3d28544b4851.sh"
+            ],
+            "step": "nvkr-nico-core-image-linux-arm64-build-ni-12b022c65acc",
+            "target": "nico-core-image/linux/arm64"
+          },
+          {
+            "node": "nico-core-image/linux/arm64/terminal-observe",
+            "step": "nvkr-nico-core-image-linux-arm64-terminal-observe",
+            "target": "nico-core-image/linux/arm64"
+          },
+          {
+            "node": "nico-core-image/linux/arm64/sbom",
+            "step": "nvkr-nico-core-image-linux-arm64-sbom",
+            "target": "nico-core-image/linux/arm64"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-run-nvke",
+            "file": ".github/workflows/nvkr-run-nvke.yml"
+          }
+        ]
+      },
+      {
+        "operations": [
+          {
+            "node": "nico-core-image/linux/arm64/fetch-source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109",
+            "producer": "fetch-source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109",
+            "record": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico-core-image/linux-arm64.json",
+            "step": "nvkr-nico-core-image-linux-arm64-fetch-so-ec3ba9e70077",
+            "target": "nico-core-image/linux/arm64"
+          },
+          {
+            "node": "nico-core-image/linux/arm64/build-nico-core-image",
+            "producer": "build-nico-core-image",
+            "record": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico-core-image/linux-arm64.json",
+            "scripts": [
+              ".github/nvkr-plan-store/scripts/nico-core-image/build@3d28544b4851.sh"
+            ],
+            "step": "nvkr-nico-core-image-linux-arm64-build-ni-12b022c65acc",
+            "target": "nico-core-image/linux/arm64"
+          },
+          {
+            "node": "nico-core-image/linux/arm64/terminal-observe",
+            "step": "nvkr-nico-core-image-linux-arm64-terminal-observe",
+            "target": "nico-core-image/linux/arm64"
+          },
+          {
+            "node": "nico-core-image/linux/arm64/sbom",
+            "step": "nvkr-nico-core-image-linux-arm64-sbom",
+            "target": "nico-core-image/linux/arm64"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-run-nvke-nightly",
+            "file": ".github/workflows/nvkr-run-nvke-nightly.yml"
+          }
+        ]
+      }
+    ],
+    "nvkr-process-nico-fetch-nico-chart-nico-b-4bb0dafd905e": [
+      {
+        "operations": [
+          {
+            "node": "nico/fetch-source-7269dc97327a2baa733c3d4f345818fced67e45d713c1205a54bb45532947fd1",
+            "producer": "fetch-source-7269dc97327a2baa733c3d4f345818fced67e45d713c1205a54bb45532947fd1",
+            "record": ".github/nvkr-plan-store/steps/nvke/nico/linux-amd64.json",
+            "step": "nvkr-nico-fetch-source-7269dc97327a2baa73-b44e68fc585b",
+            "target": "nico"
+          },
+          {
+            "node": "nico/build-nico-chart",
+            "producer": "build-nico-chart",
+            "record": ".github/nvkr-plan-store/steps/nvke/nico/linux-amd64.json",
+            "step": "nvkr-nico-build-nico-chart",
+            "target": "nico"
+          },
+          {
+            "node": "nico/terminal-observe",
+            "step": "nvkr-nico-terminal-observe",
+            "target": "nico"
+          },
+          {
+            "node": "package/nico",
+            "step": "nvkr-package-nico"
+          },
+          {
+            "node": "nico/sbom",
+            "step": "nvkr-nico-sbom",
+            "target": "nico"
+          },
+          {
+            "node": "package/publication-nico",
+            "step": "nvkr-package-publication-nico"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-dev",
+            "file": ".github/workflows/nvkr-dev.yml"
+          }
+        ]
+      },
+      {
+        "operations": [
+          {
+            "node": "nico/fetch-source-7269dc97327a2baa733c3d4f345818fced67e45d713c1205a54bb45532947fd1",
+            "producer": "fetch-source-7269dc97327a2baa733c3d4f345818fced67e45d713c1205a54bb45532947fd1",
+            "record": ".github/nvkr-plan-store/steps/nvke-release/nico/linux-amd64.json",
+            "step": "nvkr-nico-fetch-source-7269dc97327a2baa73-b44e68fc585b",
+            "target": "nico"
+          },
+          {
+            "node": "nico/build-nico-chart",
+            "producer": "build-nico-chart",
+            "record": ".github/nvkr-plan-store/steps/nvke-release/nico/linux-amd64.json",
+            "step": "nvkr-nico-build-nico-chart",
+            "target": "nico"
+          },
+          {
+            "node": "nico/terminal-observe",
+            "step": "nvkr-nico-terminal-observe",
+            "target": "nico"
+          },
+          {
+            "node": "package/nico",
+            "step": "nvkr-package-nico"
+          },
+          {
+            "node": "nico/sbom",
+            "step": "nvkr-nico-sbom",
+            "target": "nico"
+          },
+          {
+            "node": "package/publication-nico",
+            "step": "nvkr-package-publication-nico"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-run-nvke",
+            "file": ".github/workflows/nvkr-run-nvke.yml"
+          }
+        ]
+      },
+      {
+        "operations": [
+          {
+            "node": "nico/fetch-source-7269dc97327a2baa733c3d4f345818fced67e45d713c1205a54bb45532947fd1",
+            "producer": "fetch-source-7269dc97327a2baa733c3d4f345818fced67e45d713c1205a54bb45532947fd1",
+            "record": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico/linux-amd64.json",
+            "step": "nvkr-nico-fetch-source-7269dc97327a2baa73-b44e68fc585b",
+            "target": "nico"
+          },
+          {
+            "node": "nico/build-nico-chart",
+            "producer": "build-nico-chart",
+            "record": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico/linux-amd64.json",
+            "step": "nvkr-nico-build-nico-chart",
+            "target": "nico"
+          },
+          {
+            "node": "nico/terminal-observe",
+            "step": "nvkr-nico-terminal-observe",
+            "target": "nico"
+          },
+          {
+            "node": "package/nico",
+            "step": "nvkr-package-nico"
+          },
+          {
+            "node": "nico/sbom",
+            "step": "nvkr-nico-sbom",
+            "target": "nico"
+          },
+          {
+            "node": "package/publication-nico",
+            "step": "nvkr-package-publication-nico"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-run-nvke-nightly",
+            "file": ".github/workflows/nvkr-run-nvke-nightly.yml"
+          }
+        ]
+      }
+    ],
+    "nvkr-process-nico-flow-fetch-nico-flow-ch-56dae6afa2b0": [
+      {
+        "operations": [
+          {
+            "node": "nico-flow/fetch-source-7269dc97327a2baa733c3d4f345818fced67e45d713c1205a54bb45532947fd1",
+            "producer": "fetch-source-7269dc97327a2baa733c3d4f345818fced67e45d713c1205a54bb45532947fd1",
+            "record": ".github/nvkr-plan-store/steps/nvke/nico-flow/linux-amd64.json",
+            "step": "nvkr-nico-flow-fetch-source-7269dc97327a2-d1b98fcd77d2",
+            "target": "nico-flow"
+          },
+          {
+            "node": "nico-flow/build-nico-flow-chart",
+            "producer": "build-nico-flow-chart",
+            "record": ".github/nvkr-plan-store/steps/nvke/nico-flow/linux-amd64.json",
+            "step": "nvkr-nico-flow-build-nico-flow-chart",
+            "target": "nico-flow"
+          },
+          {
+            "node": "nico-flow/terminal-observe",
+            "step": "nvkr-nico-flow-terminal-observe",
+            "target": "nico-flow"
+          },
+          {
+            "node": "package/nico-flow",
+            "step": "nvkr-package-nico-flow"
+          },
+          {
+            "node": "nico-flow/sbom",
+            "step": "nvkr-nico-flow-sbom",
+            "target": "nico-flow"
+          },
+          {
+            "node": "package/publication-nico-flow",
+            "step": "nvkr-package-publication-nico-flow"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-dev",
+            "file": ".github/workflows/nvkr-dev.yml"
+          }
+        ]
+      },
+      {
+        "operations": [
+          {
+            "node": "nico-flow/fetch-source-7269dc97327a2baa733c3d4f345818fced67e45d713c1205a54bb45532947fd1",
+            "producer": "fetch-source-7269dc97327a2baa733c3d4f345818fced67e45d713c1205a54bb45532947fd1",
+            "record": ".github/nvkr-plan-store/steps/nvke-release/nico-flow/linux-amd64.json",
+            "step": "nvkr-nico-flow-fetch-source-7269dc97327a2-d1b98fcd77d2",
+            "target": "nico-flow"
+          },
+          {
+            "node": "nico-flow/build-nico-flow-chart",
+            "producer": "build-nico-flow-chart",
+            "record": ".github/nvkr-plan-store/steps/nvke-release/nico-flow/linux-amd64.json",
+            "step": "nvkr-nico-flow-build-nico-flow-chart",
+            "target": "nico-flow"
+          },
+          {
+            "node": "nico-flow/terminal-observe",
+            "step": "nvkr-nico-flow-terminal-observe",
+            "target": "nico-flow"
+          },
+          {
+            "node": "package/nico-flow",
+            "step": "nvkr-package-nico-flow"
+          },
+          {
+            "node": "nico-flow/sbom",
+            "step": "nvkr-nico-flow-sbom",
+            "target": "nico-flow"
+          },
+          {
+            "node": "package/publication-nico-flow",
+            "step": "nvkr-package-publication-nico-flow"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-run-nvke",
+            "file": ".github/workflows/nvkr-run-nvke.yml"
+          }
+        ]
+      },
+      {
+        "operations": [
+          {
+            "node": "nico-flow/fetch-source-7269dc97327a2baa733c3d4f345818fced67e45d713c1205a54bb45532947fd1",
+            "producer": "fetch-source-7269dc97327a2baa733c3d4f345818fced67e45d713c1205a54bb45532947fd1",
+            "record": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico-flow/linux-amd64.json",
+            "step": "nvkr-nico-flow-fetch-source-7269dc97327a2-d1b98fcd77d2",
+            "target": "nico-flow"
+          },
+          {
+            "node": "nico-flow/build-nico-flow-chart",
+            "producer": "build-nico-flow-chart",
+            "record": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico-flow/linux-amd64.json",
+            "step": "nvkr-nico-flow-build-nico-flow-chart",
+            "target": "nico-flow"
+          },
+          {
+            "node": "nico-flow/terminal-observe",
+            "step": "nvkr-nico-flow-terminal-observe",
+            "target": "nico-flow"
+          },
+          {
+            "node": "package/nico-flow",
+            "step": "nvkr-package-nico-flow"
+          },
+          {
+            "node": "nico-flow/sbom",
+            "step": "nvkr-nico-flow-sbom",
+            "target": "nico-flow"
+          },
+          {
+            "node": "package/publication-nico-flow",
+            "step": "nvkr-package-publication-nico-flow"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-run-nvke-nightly",
+            "file": ".github/workflows/nvkr-run-nvke-nightly.yml"
+          }
+        ]
+      }
+    ],
+    "nvkr-process-nico-flow-image-linux-amd64-3c6227ad8672": [
+      {
+        "operations": [
+          {
+            "node": "nico-flow-image/linux/amd64/fetch-source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109",
+            "producer": "fetch-source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109",
+            "record": ".github/nvkr-plan-store/steps/nvke/nico-flow-image/linux-amd64.json",
+            "step": "nvkr-nico-flow-image-linux-amd64-fetch-so-cd3a9b038a68",
+            "target": "nico-flow-image/linux/amd64"
+          },
+          {
+            "node": "nico-flow-image/linux/amd64/build-nico-flow-image",
+            "producer": "build-nico-flow-image",
+            "record": ".github/nvkr-plan-store/steps/nvke/nico-flow-image/linux-amd64.json",
+            "step": "nvkr-nico-flow-image-linux-amd64-build-ni-330dbb4f7378",
+            "target": "nico-flow-image/linux/amd64"
+          },
+          {
+            "node": "nico-flow-image/linux/amd64/terminal-observe",
+            "step": "nvkr-nico-flow-image-linux-amd64-terminal-observe",
+            "target": "nico-flow-image/linux/amd64"
+          },
+          {
+            "node": "nico-flow-image/linux/amd64/sbom",
+            "step": "nvkr-nico-flow-image-linux-amd64-sbom",
+            "target": "nico-flow-image/linux/amd64"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-dev",
+            "file": ".github/workflows/nvkr-dev.yml"
+          }
+        ]
+      },
+      {
+        "operations": [
+          {
+            "node": "nico-flow-image/linux/amd64/fetch-source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109",
+            "producer": "fetch-source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109",
+            "record": ".github/nvkr-plan-store/steps/nvke-release/nico-flow-image/linux-amd64.json",
+            "step": "nvkr-nico-flow-image-linux-amd64-fetch-so-cd3a9b038a68",
+            "target": "nico-flow-image/linux/amd64"
+          },
+          {
+            "node": "nico-flow-image/linux/amd64/build-nico-flow-image",
+            "producer": "build-nico-flow-image",
+            "record": ".github/nvkr-plan-store/steps/nvke-release/nico-flow-image/linux-amd64.json",
+            "step": "nvkr-nico-flow-image-linux-amd64-build-ni-330dbb4f7378",
+            "target": "nico-flow-image/linux/amd64"
+          },
+          {
+            "node": "nico-flow-image/linux/amd64/terminal-observe",
+            "step": "nvkr-nico-flow-image-linux-amd64-terminal-observe",
+            "target": "nico-flow-image/linux/amd64"
+          },
+          {
+            "node": "nico-flow-image/linux/amd64/sbom",
+            "step": "nvkr-nico-flow-image-linux-amd64-sbom",
+            "target": "nico-flow-image/linux/amd64"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-run-nvke",
+            "file": ".github/workflows/nvkr-run-nvke.yml"
+          }
+        ]
+      },
+      {
+        "operations": [
+          {
+            "node": "nico-flow-image/linux/amd64/fetch-source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109",
+            "producer": "fetch-source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109",
+            "record": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico-flow-image/linux-amd64.json",
+            "step": "nvkr-nico-flow-image-linux-amd64-fetch-so-cd3a9b038a68",
+            "target": "nico-flow-image/linux/amd64"
+          },
+          {
+            "node": "nico-flow-image/linux/amd64/build-nico-flow-image",
+            "producer": "build-nico-flow-image",
+            "record": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico-flow-image/linux-amd64.json",
+            "step": "nvkr-nico-flow-image-linux-amd64-build-ni-330dbb4f7378",
+            "target": "nico-flow-image/linux/amd64"
+          },
+          {
+            "node": "nico-flow-image/linux/amd64/terminal-observe",
+            "step": "nvkr-nico-flow-image-linux-amd64-terminal-observe",
+            "target": "nico-flow-image/linux/amd64"
+          },
+          {
+            "node": "nico-flow-image/linux/amd64/sbom",
+            "step": "nvkr-nico-flow-image-linux-amd64-sbom",
+            "target": "nico-flow-image/linux/amd64"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-run-nvke-nightly",
+            "file": ".github/workflows/nvkr-run-nvke-nightly.yml"
+          }
+        ]
+      }
+    ],
+    "nvkr-process-nico-flow-image-linux-arm64-d4917d8e7155": [
+      {
+        "operations": [
+          {
+            "node": "nico-flow-image/linux/arm64/fetch-source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109",
+            "producer": "fetch-source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109",
+            "record": ".github/nvkr-plan-store/steps/nvke/nico-flow-image/linux-arm64.json",
+            "step": "nvkr-nico-flow-image-linux-arm64-fetch-so-848f9281d0ad",
+            "target": "nico-flow-image/linux/arm64"
+          },
+          {
+            "node": "nico-flow-image/linux/arm64/build-nico-flow-image",
+            "producer": "build-nico-flow-image",
+            "record": ".github/nvkr-plan-store/steps/nvke/nico-flow-image/linux-arm64.json",
+            "step": "nvkr-nico-flow-image-linux-arm64-build-ni-fa5169c9de57",
+            "target": "nico-flow-image/linux/arm64"
+          },
+          {
+            "node": "nico-flow-image/linux/arm64/terminal-observe",
+            "step": "nvkr-nico-flow-image-linux-arm64-terminal-observe",
+            "target": "nico-flow-image/linux/arm64"
+          },
+          {
+            "node": "nico-flow-image/linux/arm64/sbom",
+            "step": "nvkr-nico-flow-image-linux-arm64-sbom",
+            "target": "nico-flow-image/linux/arm64"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-dev",
+            "file": ".github/workflows/nvkr-dev.yml"
+          }
+        ]
+      },
+      {
+        "operations": [
+          {
+            "node": "nico-flow-image/linux/arm64/fetch-source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109",
+            "producer": "fetch-source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109",
+            "record": ".github/nvkr-plan-store/steps/nvke-release/nico-flow-image/linux-arm64.json",
+            "step": "nvkr-nico-flow-image-linux-arm64-fetch-so-848f9281d0ad",
+            "target": "nico-flow-image/linux/arm64"
+          },
+          {
+            "node": "nico-flow-image/linux/arm64/build-nico-flow-image",
+            "producer": "build-nico-flow-image",
+            "record": ".github/nvkr-plan-store/steps/nvke-release/nico-flow-image/linux-arm64.json",
+            "step": "nvkr-nico-flow-image-linux-arm64-build-ni-fa5169c9de57",
+            "target": "nico-flow-image/linux/arm64"
+          },
+          {
+            "node": "nico-flow-image/linux/arm64/terminal-observe",
+            "step": "nvkr-nico-flow-image-linux-arm64-terminal-observe",
+            "target": "nico-flow-image/linux/arm64"
+          },
+          {
+            "node": "nico-flow-image/linux/arm64/sbom",
+            "step": "nvkr-nico-flow-image-linux-arm64-sbom",
+            "target": "nico-flow-image/linux/arm64"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-run-nvke",
+            "file": ".github/workflows/nvkr-run-nvke.yml"
+          }
+        ]
+      },
+      {
+        "operations": [
+          {
+            "node": "nico-flow-image/linux/arm64/fetch-source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109",
+            "producer": "fetch-source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109",
+            "record": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico-flow-image/linux-arm64.json",
+            "step": "nvkr-nico-flow-image-linux-arm64-fetch-so-848f9281d0ad",
+            "target": "nico-flow-image/linux/arm64"
+          },
+          {
+            "node": "nico-flow-image/linux/arm64/build-nico-flow-image",
+            "producer": "build-nico-flow-image",
+            "record": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico-flow-image/linux-arm64.json",
+            "step": "nvkr-nico-flow-image-linux-arm64-build-ni-fa5169c9de57",
+            "target": "nico-flow-image/linux/arm64"
+          },
+          {
+            "node": "nico-flow-image/linux/arm64/terminal-observe",
+            "step": "nvkr-nico-flow-image-linux-arm64-terminal-observe",
+            "target": "nico-flow-image/linux/arm64"
+          },
+          {
+            "node": "nico-flow-image/linux/arm64/sbom",
+            "step": "nvkr-nico-flow-image-linux-arm64-sbom",
+            "target": "nico-flow-image/linux/arm64"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-run-nvke-nightly",
+            "file": ".github/workflows/nvkr-run-nvke-nightly.yml"
+          }
+        ]
+      }
+    ],
+    "nvkr-process-nico-prereqs-fetch-nico-prer-f8cc996cdafb": [
+      {
+        "operations": [
+          {
+            "node": "nico-prereqs/fetch-source-7269dc97327a2baa733c3d4f345818fced67e45d713c1205a54bb45532947fd1",
+            "producer": "fetch-source-7269dc97327a2baa733c3d4f345818fced67e45d713c1205a54bb45532947fd1",
+            "record": ".github/nvkr-plan-store/steps/nvke/nico-prereqs/linux-amd64.json",
+            "step": "nvkr-nico-prereqs-fetch-source-7269dc9732-562023bd6890",
+            "target": "nico-prereqs"
+          },
+          {
+            "node": "nico-prereqs/build-nico-prereqs-chart",
+            "producer": "build-nico-prereqs-chart",
+            "record": ".github/nvkr-plan-store/steps/nvke/nico-prereqs/linux-amd64.json",
+            "step": "nvkr-nico-prereqs-build-nico-prereqs-chart",
+            "target": "nico-prereqs"
+          },
+          {
+            "node": "nico-prereqs/terminal-observe",
+            "step": "nvkr-nico-prereqs-terminal-observe",
+            "target": "nico-prereqs"
+          },
+          {
+            "node": "package/nico-prereqs",
+            "step": "nvkr-package-nico-prereqs"
+          },
+          {
+            "node": "nico-prereqs/sbom",
+            "step": "nvkr-nico-prereqs-sbom",
+            "target": "nico-prereqs"
+          },
+          {
+            "node": "package/publication-nico-prereqs",
+            "step": "nvkr-package-publication-nico-prereqs"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-dev",
+            "file": ".github/workflows/nvkr-dev.yml"
+          }
+        ]
+      },
+      {
+        "operations": [
+          {
+            "node": "nico-prereqs/fetch-source-7269dc97327a2baa733c3d4f345818fced67e45d713c1205a54bb45532947fd1",
+            "producer": "fetch-source-7269dc97327a2baa733c3d4f345818fced67e45d713c1205a54bb45532947fd1",
+            "record": ".github/nvkr-plan-store/steps/nvke-release/nico-prereqs/linux-amd64.json",
+            "step": "nvkr-nico-prereqs-fetch-source-7269dc9732-562023bd6890",
+            "target": "nico-prereqs"
+          },
+          {
+            "node": "nico-prereqs/build-nico-prereqs-chart",
+            "producer": "build-nico-prereqs-chart",
+            "record": ".github/nvkr-plan-store/steps/nvke-release/nico-prereqs/linux-amd64.json",
+            "step": "nvkr-nico-prereqs-build-nico-prereqs-chart",
+            "target": "nico-prereqs"
+          },
+          {
+            "node": "nico-prereqs/terminal-observe",
+            "step": "nvkr-nico-prereqs-terminal-observe",
+            "target": "nico-prereqs"
+          },
+          {
+            "node": "package/nico-prereqs",
+            "step": "nvkr-package-nico-prereqs"
+          },
+          {
+            "node": "nico-prereqs/sbom",
+            "step": "nvkr-nico-prereqs-sbom",
+            "target": "nico-prereqs"
+          },
+          {
+            "node": "package/publication-nico-prereqs",
+            "step": "nvkr-package-publication-nico-prereqs"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-run-nvke",
+            "file": ".github/workflows/nvkr-run-nvke.yml"
+          }
+        ]
+      },
+      {
+        "operations": [
+          {
+            "node": "nico-prereqs/fetch-source-7269dc97327a2baa733c3d4f345818fced67e45d713c1205a54bb45532947fd1",
+            "producer": "fetch-source-7269dc97327a2baa733c3d4f345818fced67e45d713c1205a54bb45532947fd1",
+            "record": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico-prereqs/linux-amd64.json",
+            "step": "nvkr-nico-prereqs-fetch-source-7269dc9732-562023bd6890",
+            "target": "nico-prereqs"
+          },
+          {
+            "node": "nico-prereqs/build-nico-prereqs-chart",
+            "producer": "build-nico-prereqs-chart",
+            "record": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico-prereqs/linux-amd64.json",
+            "step": "nvkr-nico-prereqs-build-nico-prereqs-chart",
+            "target": "nico-prereqs"
+          },
+          {
+            "node": "nico-prereqs/terminal-observe",
+            "step": "nvkr-nico-prereqs-terminal-observe",
+            "target": "nico-prereqs"
+          },
+          {
+            "node": "package/nico-prereqs",
+            "step": "nvkr-package-nico-prereqs"
+          },
+          {
+            "node": "nico-prereqs/sbom",
+            "step": "nvkr-nico-prereqs-sbom",
+            "target": "nico-prereqs"
+          },
+          {
+            "node": "package/publication-nico-prereqs",
+            "step": "nvkr-package-publication-nico-prereqs"
           }
         ],
         "workflows": [
@@ -14387,6 +15385,62 @@
         ]
       }
     ],
+    "nvkr-process-package-nico-core-image-pack-510edf9d1018": [
+      {
+        "operations": [
+          {
+            "node": "package/nico-core-image",
+            "step": "nvkr-package-nico-core-image"
+          },
+          {
+            "node": "package/publication-nico-core-image",
+            "step": "nvkr-package-publication-nico-core-image"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-dev",
+            "file": ".github/workflows/nvkr-dev.yml"
+          },
+          {
+            "bundle": "nvkr-run-nvke",
+            "file": ".github/workflows/nvkr-run-nvke.yml"
+          },
+          {
+            "bundle": "nvkr-run-nvke-nightly",
+            "file": ".github/workflows/nvkr-run-nvke-nightly.yml"
+          }
+        ]
+      }
+    ],
+    "nvkr-process-package-nico-flow-image-pack-c8817c2ac1af": [
+      {
+        "operations": [
+          {
+            "node": "package/nico-flow-image",
+            "step": "nvkr-package-nico-flow-image"
+          },
+          {
+            "node": "package/publication-nico-flow-image",
+            "step": "nvkr-package-publication-nico-flow-image"
+          }
+        ],
+        "workflows": [
+          {
+            "bundle": "nvkr-dev",
+            "file": ".github/workflows/nvkr-dev.yml"
+          },
+          {
+            "bundle": "nvkr-run-nvke",
+            "file": ".github/workflows/nvkr-run-nvke.yml"
+          },
+          {
+            "bundle": "nvkr-run-nvke-nightly",
+            "file": ".github/workflows/nvkr-run-nvke-nightly.yml"
+          }
+        ]
+      }
+    ],
     "nvkr-process-package-nvke-controller-pack-0055177c76e7": [
       {
         "operations": [
@@ -18169,6 +19223,17 @@
         "sha256": "sha256:fcddb073c9a6a8f928598af000d240e48620b03dc0b5f4533f5afbbef0a0b1b5"
       }
     ],
+    "plan/catalog-nico": [
+      {
+        "bundles": [
+          "nvkr-dev",
+          "nvkr-run-nvke",
+          "nvkr-run-nvke-nightly"
+        ],
+        "file": "plan/catalog-nico@6e17d8dca1d9.json",
+        "sha256": "sha256:6e17d8dca1d95473bbd6c51ee47f5ff8a6afcc34017bca8a29ed69455b2995a7"
+      }
+    ],
     "plan/catalog-node-images": [
       {
         "bundles": [
@@ -18237,7 +19302,7 @@
           "nvkr-dev"
         ],
         "file": "plan/composition-nvke.json",
-        "sha256": "sha256:1649383a9ad04700fad7c4392002bb027e66c1495de28bb542739a44ead06e62"
+        "sha256": "sha256:95179effe196acac4a1b54a1c9e2bf169a322ecb06e282fc807a4edebad8559c"
       }
     ],
     "plan/composition-nvke-release": [
@@ -18246,7 +19311,7 @@
           "nvkr-run-nvke"
         ],
         "file": "plan/composition-nvke-release.json",
-        "sha256": "sha256:be4450ebb09c5a0b070df99ab48bc6571bc82d423c2e510f3557f9d11e61c936"
+        "sha256": "sha256:c2f17bf9e8e54e0d39fbe5987aac06613f3bc8db3016ff6063a01c6bae34298e"
       }
     ],
     "plan/composition-nvke-release-nvkr-run-nvke-nightly": [
@@ -18255,7 +19320,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "plan/composition-nvke-release-nvkr-run-nvke-nightly.json",
-        "sha256": "sha256:be4450ebb09c5a0b070df99ab48bc6571bc82d423c2e510f3557f9d11e61c936"
+        "sha256": "sha256:c2f17bf9e8e54e0d39fbe5987aac06613f3bc8db3016ff6063a01c6bae34298e"
       }
     ],
     "plan/definition-nvke": [
@@ -18264,7 +19329,7 @@
           "nvkr-dev"
         ],
         "file": "plan/definition-nvke.json",
-        "sha256": "sha256:7a655340de3c0f440a5b7b1d23af1d3a9825195f51a6079afe46d06f9a9c182a"
+        "sha256": "sha256:7b6d8c9d9b0c4261f097189e8dc15540a3c26c863dcdcff9884048dcbabd1cfe"
       }
     ],
     "plan/definition-nvke-release": [
@@ -18273,7 +19338,7 @@
           "nvkr-run-nvke"
         ],
         "file": "plan/definition-nvke-release.json",
-        "sha256": "sha256:c332f986a32d8db2e3be1ab93537a63603311f9df2a0d498aad6a084f9755347"
+        "sha256": "sha256:49460cdcec281576c52ac00a606a2e11bb2de87bf7c8fa14965b02a13d5cab81"
       }
     ],
     "plan/definition-nvke-release-nvkr-run-nvke-nightly": [
@@ -18282,7 +19347,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "plan/definition-nvke-release-nvkr-run-nvke-nightly.json",
-        "sha256": "sha256:c332f986a32d8db2e3be1ab93537a63603311f9df2a0d498aad6a084f9755347"
+        "sha256": "sha256:49460cdcec281576c52ac00a606a2e11bb2de87bf7c8fa14965b02a13d5cab81"
       }
     ],
     "plan/definition-wli-imds-agent": [
@@ -18336,7 +19401,7 @@
           "nvkr-dev"
         ],
         "file": "plan/outputs-nvke.json",
-        "sha256": "sha256:eb52d487c7450d751f57940e356c0ea485c5f003d9c38481c9f486dad057ac8d"
+        "sha256": "sha256:b93431de1c92e15dc89dd3ecdaed47409d282f2662138cc201b35a283c88731f"
       }
     ],
     "plan/outputs-nvke-release": [
@@ -18345,7 +19410,7 @@
           "nvkr-run-nvke"
         ],
         "file": "plan/outputs-nvke-release.json",
-        "sha256": "sha256:a0fc4a06aed0a9b38e5fc9031cea5bc2d97f68e18f233eda8f867cc905aa0eb9"
+        "sha256": "sha256:245f30346deca548a2dd37b21058bb6d415ac92a47fdbfcd1a48dc86a22b0806"
       }
     ],
     "plan/outputs-nvke-release-nvkr-run-nvke-nightly": [
@@ -18354,7 +19419,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "plan/outputs-nvke-release-nvkr-run-nvke-nightly.json",
-        "sha256": "sha256:a0fc4a06aed0a9b38e5fc9031cea5bc2d97f68e18f233eda8f867cc905aa0eb9"
+        "sha256": "sha256:245f30346deca548a2dd37b21058bb6d415ac92a47fdbfcd1a48dc86a22b0806"
       }
     ],
     "plan/outputs-wli-imds-agent": [
@@ -18372,7 +19437,7 @@
           "nvkr-dev"
         ],
         "file": "plan/routes-nvke.json",
-        "sha256": "sha256:0ad15842cec4a702879ee87d6d0b4d068e25738b0ad37466090aaada5d4243fa"
+        "sha256": "sha256:58af800387283a90f3abe292df554e22d860e2fde792b184213c07b474943c65"
       }
     ],
     "plan/routes-nvke-release": [
@@ -18381,7 +19446,7 @@
           "nvkr-run-nvke"
         ],
         "file": "plan/routes-nvke-release.json",
-        "sha256": "sha256:88aaff8ab371bbb824333b2797ede95b4c5070996cfedf4a8fe8c759c4e88fab"
+        "sha256": "sha256:a771045cd57e9e34fd3d89383e8ac700bc770ffb5f3020579163e5e6e163f190"
       }
     ],
     "plan/routes-nvke-release-nvkr-run-nvke-nightly": [
@@ -18390,7 +19455,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "plan/routes-nvke-release-nvkr-run-nvke-nightly.json",
-        "sha256": "sha256:88aaff8ab371bbb824333b2797ede95b4c5070996cfedf4a8fe8c759c4e88fab"
+        "sha256": "sha256:a771045cd57e9e34fd3d89383e8ac700bc770ffb5f3020579163e5e6e163f190"
       }
     ],
     "plan/targets-nvke-nvkr-dev": [
@@ -18399,7 +19464,7 @@
           "nvkr-dev"
         ],
         "file": "plan/targets-nvke-nvkr-dev.json",
-        "sha256": "sha256:396d5b4a32f7c8caf6e86b52fe10f19cd90f88f06182b61fc4a325ab7cd1e69b"
+        "sha256": "sha256:5baebf87da48c7e656fb01661e7bb2c69f8c3e4df2cd7e2438b0ef52d4745deb"
       }
     ],
     "plan/targets-nvke-release-nvkr-run-nvke": [
@@ -18408,7 +19473,7 @@
           "nvkr-run-nvke"
         ],
         "file": "plan/targets-nvke-release-nvkr-run-nvke.json",
-        "sha256": "sha256:66359721e6991964cc218885fd4d3cb24bfe3c3b66cecbf051334b71473303ba"
+        "sha256": "sha256:40f30f30dda35711ffb4741b7620ad479d993857b7ac16c940aa780c11f9c2b0"
       }
     ],
     "plan/targets-nvke-release-nvkr-run-nvke-nightly": [
@@ -18417,7 +19482,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "plan/targets-nvke-release-nvkr-run-nvke-nightly.json",
-        "sha256": "sha256:ffe0f9f339a2800b6a09cd97b3a0b0a9aff0212ac6e8d536d7e197f1ad810b4b"
+        "sha256": "sha256:ed7b4fd6f9c2f9afb0b245a260e047a36504deca0bd977e5b618d73a51108de7"
       }
     ],
     "plan/targets-wli-imds-agent-nvkr-run-wli-imds-agent": [
@@ -18657,6 +19722,35 @@
         ],
         "file": "scripts/nerdctl/vendor@9b922ddbf2a1.sh",
         "sha256": "sha256:9b922ddbf2a142e91d1c460c0cf60545f8be436bc82c791418a50ac74539533c"
+      }
+    ],
+    "scripts/nico-core-image/build": [
+      {
+        "bundles": [
+          "nvkr-dev",
+          "nvkr-run-nvke",
+          "nvkr-run-nvke-nightly"
+        ],
+        "file": "scripts/nico-core-image/build@3d28544b4851.sh",
+        "sha256": "sha256:3d28544b48511a165ddcbb5c416a3bfdd4dc3b10d57d9c8ab01abb4ab498ad42"
+      },
+      {
+        "bundles": [
+          "nvkr-dev",
+          "nvkr-run-nvke",
+          "nvkr-run-nvke-nightly"
+        ],
+        "file": "scripts/nico-core-image/build@a6235d00bd88.sh",
+        "sha256": "sha256:a6235d00bd8816870718e4220761f811c4b8d76b53ac95dc2bd45f7bceda0fae"
+      },
+      {
+        "bundles": [
+          "nvkr-dev",
+          "nvkr-run-nvke",
+          "nvkr-run-nvke-nightly"
+        ],
+        "file": "scripts/nico-core-image/build@f384e42d3d90.sh",
+        "sha256": "sha256:f384e42d3d90c635a3288faafcbca1b5802da81a0ff2d9fc1fdb7e7f024ff280"
       }
     ],
     "scripts/nico-sim-runtime-assets-nicosim/build": [
@@ -19749,6 +20843,69 @@
         "sha256": "sha256:d09a0eda5b816e2c4f108f3acefd8d9f9ecfa43a16475c62d3fe5aa3f31df5d6"
       }
     ],
+    "steps/nvke-release-nvkr-run-nvke-nightly/nico-core-image/linux-amd64": [
+      {
+        "bundles": [
+          "nvkr-run-nvke-nightly"
+        ],
+        "file": "steps/nvke-release-nvkr-run-nvke-nightly/nico-core-image/linux-amd64.json",
+        "sha256": "sha256:cdc5192d9a43c3dec17d6d5ead2d9534127f4ee6677dbe2f8c99e91a29f3d7f0"
+      }
+    ],
+    "steps/nvke-release-nvkr-run-nvke-nightly/nico-core-image/linux-arm64": [
+      {
+        "bundles": [
+          "nvkr-run-nvke-nightly"
+        ],
+        "file": "steps/nvke-release-nvkr-run-nvke-nightly/nico-core-image/linux-arm64.json",
+        "sha256": "sha256:8c260e5b66941d092f1b5ca74822a4febcab7d01e2439eb178aba00cfd5d400e"
+      }
+    ],
+    "steps/nvke-release-nvkr-run-nvke-nightly/nico-flow-image/linux-amd64": [
+      {
+        "bundles": [
+          "nvkr-run-nvke-nightly"
+        ],
+        "file": "steps/nvke-release-nvkr-run-nvke-nightly/nico-flow-image/linux-amd64.json",
+        "sha256": "sha256:588d59f705de3133c4afe260c87900995999d93a34dad284f8d0b8fc7868c7db"
+      }
+    ],
+    "steps/nvke-release-nvkr-run-nvke-nightly/nico-flow-image/linux-arm64": [
+      {
+        "bundles": [
+          "nvkr-run-nvke-nightly"
+        ],
+        "file": "steps/nvke-release-nvkr-run-nvke-nightly/nico-flow-image/linux-arm64.json",
+        "sha256": "sha256:772bc42ee9b7e1271a6a89c4f1647d07dc6f434837edda03344088f71c6ae86a"
+      }
+    ],
+    "steps/nvke-release-nvkr-run-nvke-nightly/nico-flow/linux-amd64": [
+      {
+        "bundles": [
+          "nvkr-run-nvke-nightly"
+        ],
+        "file": "steps/nvke-release-nvkr-run-nvke-nightly/nico-flow/linux-amd64.json",
+        "sha256": "sha256:4499a76b2c22c24fb494aa5746a1be5e61ccb68417b518b84ea7c8cddaad127c"
+      }
+    ],
+    "steps/nvke-release-nvkr-run-nvke-nightly/nico-prereqs/linux-amd64": [
+      {
+        "bundles": [
+          "nvkr-run-nvke-nightly"
+        ],
+        "file": "steps/nvke-release-nvkr-run-nvke-nightly/nico-prereqs/linux-amd64.json",
+        "sha256": "sha256:2a8eed58180bde3642686353bb5bd85090b7df8be5c37640bdcb70a3ecc9b530"
+      }
+    ],
+    "steps/nvke-release-nvkr-run-nvke-nightly/nico/linux-amd64": [
+      {
+        "bundles": [
+          "nvkr-run-nvke-nightly"
+        ],
+        "file": "steps/nvke-release-nvkr-run-nvke-nightly/nico/linux-amd64.json",
+        "sha256": "sha256:e11ef3b71b5d2f9ef767881362a4feed6a9e46ef64c04afe54e68dd0de5b9547"
+      }
+    ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nktp-collector-image-arm64/linux-arm64": [
       {
         "bundles": [
@@ -20532,6 +21689,69 @@
         "sha256": "sha256:d09a0eda5b816e2c4f108f3acefd8d9f9ecfa43a16475c62d3fe5aa3f31df5d6"
       }
     ],
+    "steps/nvke-release/nico-core-image/linux-amd64": [
+      {
+        "bundles": [
+          "nvkr-run-nvke"
+        ],
+        "file": "steps/nvke-release/nico-core-image/linux-amd64.json",
+        "sha256": "sha256:cdc5192d9a43c3dec17d6d5ead2d9534127f4ee6677dbe2f8c99e91a29f3d7f0"
+      }
+    ],
+    "steps/nvke-release/nico-core-image/linux-arm64": [
+      {
+        "bundles": [
+          "nvkr-run-nvke"
+        ],
+        "file": "steps/nvke-release/nico-core-image/linux-arm64.json",
+        "sha256": "sha256:8c260e5b66941d092f1b5ca74822a4febcab7d01e2439eb178aba00cfd5d400e"
+      }
+    ],
+    "steps/nvke-release/nico-flow-image/linux-amd64": [
+      {
+        "bundles": [
+          "nvkr-run-nvke"
+        ],
+        "file": "steps/nvke-release/nico-flow-image/linux-amd64.json",
+        "sha256": "sha256:588d59f705de3133c4afe260c87900995999d93a34dad284f8d0b8fc7868c7db"
+      }
+    ],
+    "steps/nvke-release/nico-flow-image/linux-arm64": [
+      {
+        "bundles": [
+          "nvkr-run-nvke"
+        ],
+        "file": "steps/nvke-release/nico-flow-image/linux-arm64.json",
+        "sha256": "sha256:772bc42ee9b7e1271a6a89c4f1647d07dc6f434837edda03344088f71c6ae86a"
+      }
+    ],
+    "steps/nvke-release/nico-flow/linux-amd64": [
+      {
+        "bundles": [
+          "nvkr-run-nvke"
+        ],
+        "file": "steps/nvke-release/nico-flow/linux-amd64.json",
+        "sha256": "sha256:4499a76b2c22c24fb494aa5746a1be5e61ccb68417b518b84ea7c8cddaad127c"
+      }
+    ],
+    "steps/nvke-release/nico-prereqs/linux-amd64": [
+      {
+        "bundles": [
+          "nvkr-run-nvke"
+        ],
+        "file": "steps/nvke-release/nico-prereqs/linux-amd64.json",
+        "sha256": "sha256:2a8eed58180bde3642686353bb5bd85090b7df8be5c37640bdcb70a3ecc9b530"
+      }
+    ],
+    "steps/nvke-release/nico/linux-amd64": [
+      {
+        "bundles": [
+          "nvkr-run-nvke"
+        ],
+        "file": "steps/nvke-release/nico/linux-amd64.json",
+        "sha256": "sha256:e11ef3b71b5d2f9ef767881362a4feed6a9e46ef64c04afe54e68dd0de5b9547"
+      }
+    ],
     "steps/nvke-release/nktp-collector-image-arm64/linux-arm64": [
       {
         "bundles": [
@@ -21313,6 +22533,69 @@
         ],
         "file": "steps/nvke/local-path-provisioner/linux-amd64.json",
         "sha256": "sha256:d09a0eda5b816e2c4f108f3acefd8d9f9ecfa43a16475c62d3fe5aa3f31df5d6"
+      }
+    ],
+    "steps/nvke/nico-core-image/linux-amd64": [
+      {
+        "bundles": [
+          "nvkr-dev"
+        ],
+        "file": "steps/nvke/nico-core-image/linux-amd64.json",
+        "sha256": "sha256:cdc5192d9a43c3dec17d6d5ead2d9534127f4ee6677dbe2f8c99e91a29f3d7f0"
+      }
+    ],
+    "steps/nvke/nico-core-image/linux-arm64": [
+      {
+        "bundles": [
+          "nvkr-dev"
+        ],
+        "file": "steps/nvke/nico-core-image/linux-arm64.json",
+        "sha256": "sha256:8c260e5b66941d092f1b5ca74822a4febcab7d01e2439eb178aba00cfd5d400e"
+      }
+    ],
+    "steps/nvke/nico-flow-image/linux-amd64": [
+      {
+        "bundles": [
+          "nvkr-dev"
+        ],
+        "file": "steps/nvke/nico-flow-image/linux-amd64.json",
+        "sha256": "sha256:588d59f705de3133c4afe260c87900995999d93a34dad284f8d0b8fc7868c7db"
+      }
+    ],
+    "steps/nvke/nico-flow-image/linux-arm64": [
+      {
+        "bundles": [
+          "nvkr-dev"
+        ],
+        "file": "steps/nvke/nico-flow-image/linux-arm64.json",
+        "sha256": "sha256:772bc42ee9b7e1271a6a89c4f1647d07dc6f434837edda03344088f71c6ae86a"
+      }
+    ],
+    "steps/nvke/nico-flow/linux-amd64": [
+      {
+        "bundles": [
+          "nvkr-dev"
+        ],
+        "file": "steps/nvke/nico-flow/linux-amd64.json",
+        "sha256": "sha256:4499a76b2c22c24fb494aa5746a1be5e61ccb68417b518b84ea7c8cddaad127c"
+      }
+    ],
+    "steps/nvke/nico-prereqs/linux-amd64": [
+      {
+        "bundles": [
+          "nvkr-dev"
+        ],
+        "file": "steps/nvke/nico-prereqs/linux-amd64.json",
+        "sha256": "sha256:2a8eed58180bde3642686353bb5bd85090b7df8be5c37640bdcb70a3ecc9b530"
+      }
+    ],
+    "steps/nvke/nico/linux-amd64": [
+      {
+        "bundles": [
+          "nvkr-dev"
+        ],
+        "file": "steps/nvke/nico/linux-amd64.json",
+        "sha256": "sha256:e11ef3b71b5d2f9ef767881362a4feed6a9e46ef64c04afe54e68dd0de5b9547"
       }
     ],
     "steps/nvke/nktp-collector-image-arm64/linux-arm64": [

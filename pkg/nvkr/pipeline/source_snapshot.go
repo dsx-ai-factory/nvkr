@@ -40,11 +40,12 @@ const (
 // fetch/build TOCTOU gaps. Later consumers in the same run may share that exact
 // already-verified snapshot only when their complete preparation key matches.
 type sourceReceipt struct {
-	Schema           string `json:"schema"`
-	Commit           string `json:"commit"`
-	TreeHash         string `json:"treeHash"`
-	VendorSpecDigest string `json:"vendorSpecDigest"`
-	ClosureDigest    string `json:"closureDigest"`
+	Schema                  string `json:"schema"`
+	Commit                  string `json:"commit"`
+	TreeHash                string `json:"treeHash"`
+	VendorSpecDigest        string `json:"vendorSpecDigest"`
+	ClosureDigest           string `json:"closureDigest"`
+	SourcePreparationDigest string `json:"sourcePreparationDigest,omitempty"`
 }
 
 type materializedSource struct {
@@ -102,17 +103,19 @@ func preparedSourceKey(n ir.Node) (string, error) {
 	// identities: they determine the held checkout/receipt and the mountpoint that
 	// must exist before concurrent consumers may use the shared snapshot.
 	key, err := canonical.Marshal(struct {
-		SourceDest       string        `json:"sourceDest"`
-		SourceCommit     string        `json:"sourceCommit"`
-		SourceTreeHash   string        `json:"sourceTreeHash"`
-		VendorSpecDigest string        `json:"vendorSpecDigest"`
-		Epoch            int64         `json:"epoch"`
-		WriteDir         string        `json:"writeDir"`
-		Patches          []ir.PatchRef `json:"patches,omitempty"`
+		SourceDest              string        `json:"sourceDest"`
+		SourceCommit            string        `json:"sourceCommit"`
+		SourceTreeHash          string        `json:"sourceTreeHash"`
+		VendorSpecDigest        string        `json:"vendorSpecDigest"`
+		SourcePreparationDigest string        `json:"sourcePreparationDigest,omitempty"`
+		Epoch                   int64         `json:"epoch"`
+		WriteDir                string        `json:"writeDir"`
+		Patches                 []ir.PatchRef `json:"patches,omitempty"`
 	}{
 		SourceDest: n.SourceDest, SourceCommit: n.SourceCommit,
 		SourceTreeHash: n.SourceTreeHash, VendorSpecDigest: n.VendorSpecDigest,
-		Epoch: envEpoch(n.Env), WriteDir: n.WriteDir, Patches: n.Patches,
+		SourcePreparationDigest: n.SourcePreparationDigest,
+		Epoch:                   envEpoch(n.Env), WriteDir: n.WriteDir, Patches: n.Patches,
 	})
 	if err != nil {
 		return "", err
@@ -167,6 +170,10 @@ func (c *preparedSourceCache) materialize(n ir.Node, opts RunOptions) (*material
 // Existing receipts are reusable only when both their declaration and current bytes
 // still match. Any drift fails closed; this function never silently blesses it.
 func ensureSourceClosure(n ir.Node, dir string, opts RunOptions, runVendor func() error) error {
+	if err := ir.ValidateSourcePreparation(n); err != nil {
+		return err
+	}
+	opts.fetchInstruction = &n
 	logicalDir := dir
 	if opts.fetchDirectory != nil {
 		var err error
@@ -194,6 +201,11 @@ func ensureSourceClosure(n ir.Node, dir string, opts RunOptions, runVendor func(
 		if err := verifyRestoredClosure(opts.ctx(), n, dir, wantVendor, receipt); err != nil {
 			return err
 		}
+		if n.SourcePreparation != nil {
+			if err := verifyPreparedSource(n, dir, opts); err != nil {
+				return err
+			}
+		}
 		return recheckSourceFetchDirectories(n, opts)
 	}
 
@@ -209,6 +221,11 @@ func ensureSourceClosure(n ir.Node, dir string, opts RunOptions, runVendor func(
 	}
 	if status != "" {
 		return e.New(e.CodeFetchFailed, "source %q has unreceipted tracked, untracked, or ignored files; use a fresh source root", n.Dest)
+	}
+	if n.SourcePreparation != nil {
+		if err := prepareFetchedSource(n, dir, opts); err != nil {
+			return err
+		}
 	}
 	if len(n.VendorCmd) > 0 {
 		if runVendor == nil {
@@ -228,6 +245,7 @@ func ensureSourceClosure(n ir.Node, dir string, opts RunOptions, runVendor func(
 	return writeSourceReceiptContext(opts.ctx(), receiptPath, sourceReceipt{
 		Schema: sourceReceiptSchema, Commit: n.Commit, TreeHash: n.TreeHash,
 		VendorSpecDigest: wantVendor, ClosureDigest: closure,
+		SourcePreparationDigest: n.SourcePreparationDigest,
 	}, opts.fetchReceiptDirectory)
 }
 
@@ -248,6 +266,9 @@ func InspectRestoredSource(ctx context.Context, n ir.Node, sourceRoot string) (s
 	}
 	if n.Kind != ir.KindFetch || n.Commit == "" || n.TreeHash == "" || n.Dest == "" {
 		return "", e.New(e.CodeInvalidCatalog, "restored source inspection requires an exact fetch declaration")
+	}
+	if err := ir.ValidateSourcePreparation(n); err != nil {
+		return "", err
 	}
 	dir, err := pathWithin(sourceRoot, n.Dest)
 	if err != nil {
@@ -270,6 +291,12 @@ func InspectRestoredSource(ctx context.Context, n ir.Node, sourceRoot string) (s
 	}
 	if err := verifyRestoredClosure(ctx, n, dir, wantVendor, receipt); err != nil {
 		return "", err
+	}
+	if n.SourcePreparation != nil {
+		if err := verifyPreparedSource(n, dir, RunOptions{Ctx: ctx, SourceRoot: sourceRoot, fetchInstruction: &n}); err != nil {
+			return "", err
+		}
+		return receipt.ClosureDigest, nil
 	}
 	if err := (Local{}).verifyTree(dir, n, RunOptions{Ctx: ctx, SourceRoot: sourceRoot}); err != nil {
 		return "", err
@@ -295,7 +322,7 @@ func InspectRestoredSource(ctx context.Context, n ir.Node, sourceRoot string) (s
 }
 
 func verifyRestoredClosure(ctx context.Context, n ir.Node, dir, wantVendor string, receipt sourceReceipt) error {
-	if receipt.Schema != sourceReceiptSchema || receipt.Commit != n.Commit || receipt.TreeHash != n.TreeHash || receipt.VendorSpecDigest != wantVendor {
+	if receipt.Schema != sourceReceiptSchema || receipt.Commit != n.Commit || receipt.TreeHash != n.TreeHash || receipt.VendorSpecDigest != wantVendor || receipt.SourcePreparationDigest != n.SourcePreparationDigest {
 		return e.New(e.CodeFetchFailed, "source receipt for %q does not match the pinned fetch declaration", n.Dest)
 	}
 	got, err := sourceTreeDigestContext(ctx, dir)
@@ -339,7 +366,7 @@ func materializeSourceUncached(n ir.Node, opts RunOptions) (*materializedSource,
 	if !exists {
 		return nil, e.New(e.CodeBuildFailed, "build %q has no authenticated fetch receipt for source %q", n.Component, n.SourceDest)
 	}
-	if receipt.Schema != sourceReceiptSchema || receipt.Commit != n.SourceCommit || receipt.TreeHash != n.SourceTreeHash || receipt.VendorSpecDigest != n.VendorSpecDigest {
+	if receipt.Schema != sourceReceiptSchema || receipt.Commit != n.SourceCommit || receipt.TreeHash != n.SourceTreeHash || receipt.VendorSpecDigest != n.VendorSpecDigest || receipt.SourcePreparationDigest != n.SourcePreparationDigest {
 		return nil, e.New(e.CodeBuildFailed, "build %q source receipt does not match its pinned source declaration", n.Component)
 	}
 	phaseStarted := time.Now()

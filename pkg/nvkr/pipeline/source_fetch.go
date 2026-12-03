@@ -37,6 +37,13 @@ func (l Local) fetch(n ir.Node, opts RunOptions) (returnErr error) {
 func (l Local) fetchWithSourceVendorAdmission(n ir.Node, opts RunOptions,
 	admitVendor func(context.Context, ir.Node, string) (*sourceVendor, error),
 ) (returnErr error) {
+	if err := ir.ValidateSourcePreparation(n); err != nil {
+		return err
+	}
+	if n.SourcePreparation != nil && opts.SourceSeed != nil {
+		return e.New(e.CodeEngineCapability, "prepared sources require independent acquisition")
+	}
+	opts.fetchInstruction = &n
 	if opts.SourceSeed != nil && opts.SourceWorkspace == nil {
 		return e.New(e.CodeEngineCapability, "shared source requires a held source workspace")
 	}

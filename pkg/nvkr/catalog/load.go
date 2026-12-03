@@ -98,6 +98,12 @@ func resolveRecordedCatalog(ctx context.Context, p DataProvider, reg *registryDo
 		if err := resolvePatches(p, name, &c, reg.Components[name].Patches); err != nil {
 			return nil, err
 		}
+		if c.FromSource && reg.Components[name].Source != "" {
+			c.SourcePreparation, err = resolveSourcePreparation(p, reg.Sources, lock, reg.Components[name].Source, nil)
+			if err != nil {
+				return nil, err
+			}
+		}
 		cat.Components[name] = c
 		if c.FromSource {
 			cat.sourceNames[name] = reg.Components[name].Source

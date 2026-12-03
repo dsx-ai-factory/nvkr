@@ -128,3 +128,24 @@ sources:
     repo: https://github.com/dsx-ai-factory/infra-controller
     constraint: v2.3.0
     toolchainImage: alpine/helm@sha256:a6cf54599ccb99d90cf0712b30f03fdb3cab062e6b94e0418cc4db7e8a1464b2
+    submodules:
+      helm-prereqs/doca-platform: nico-doca-platform
+      helm-prereqs/nv-rms: nico-nv-rms
+      pxe/ipxe/upstream: nico-ipxe
+      pxe/mkosi: nico-mkosi
+    # Remove after upstream ships a closure-safe Scout service link.
+    patches:
+      - name: patches/relative-scout-service.patch
+        sha256: sha256:2b95af22fa3aff1e50ed6cdcd0645cba830597523f5e34c6b4c87b882eff6c84
+  nico-doca-platform:
+    repo: https://github.com/NVIDIA/doca-platform.git
+    submodules:
+      third_party/forked/nvidia-external-attacher/external-attacher: nico-csi-external-attacher
+  nico-csi-external-attacher:
+    repo: https://github.com/kubernetes-csi/external-attacher.git
+  nico-nv-rms:
+    repo: https://github.com/dsx-ai-factory/nv-rms.git
+  nico-ipxe:
+    repo: https://github.com/ipxe/ipxe.git
+  nico-mkosi:
+    repo: https://github.com/systemd/mkosi.git

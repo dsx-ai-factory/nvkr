@@ -1,0 +1,219 @@
+{
+  "buildDigest": "sha256:a1dbbd9d55f47b5462078410f84630a57ce160b54950d890c06e3e48117aa9bd",
+  "catalogDigest": "sha256:1269df77ee9de6c769825ec61e806f17e06637a0db39c63231f3ad465d5d102e",
+  "components": [
+    "nico-prereqs-chart"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifactPath": "charts/nico-prereqs-2.3.0.tgz",
+        "builderType": "oci-hermetic",
+        "command": [
+          "package",
+          "helm-prereqs",
+          "--version=2.3.0",
+          "--app-version=v2.3.0",
+          "--destination=charts/"
+        ],
+        "component": "nico-prereqs-chart",
+        "env": [
+          {
+            "name": "CGO_ENABLED",
+            "value": "0"
+          },
+          {
+            "name": "GOAMD64",
+            "value": "v1"
+          },
+          {
+            "name": "GOARCH",
+            "value": "amd64"
+          },
+          {
+            "name": "GOFLAGS",
+            "value": "-trimpath -buildvcs=false"
+          },
+          {
+            "name": "GOOS",
+            "value": "linux"
+          },
+          {
+            "name": "GOTOOLCHAIN",
+            "value": "local"
+          },
+          {
+            "name": "LC_ALL",
+            "value": "C"
+          },
+          {
+            "name": "SOURCE_DATE_EPOCH",
+            "value": "1793405579"
+          },
+          {
+            "name": "TZ",
+            "value": "UTC"
+          }
+        ],
+        "id": "build-nico-prereqs-chart",
+        "kind": "build",
+        "needs": [
+          "fetch-source-7269dc97327a2baa733c3d4f345818fced67e45d713c1205a54bb45532947fd1"
+        ],
+        "network": "none",
+        "outputType": "tarball",
+        "platform": "linux/amd64",
+        "sourceCommit": "abc446b33dc773d9b8c7f41b54cccf812758b165",
+        "sourceDest": "source-7269dc97327a2baa733c3d4f345818fced67e45d713c1205a54bb45532947fd1",
+        "sourcePreparationDigest": "sha256:75963f03caddc7881e4dc31511d76aa7f38d21a7e17977fc456f85468f362274",
+        "sourceReadOnly": true,
+        "sourceTreeHash": "328295ebab68c4895083b76233f9a8d2803b3045",
+        "toolchain": "alpine/helm@sha256:a6cf54599ccb99d90cf0712b30f03fdb3cab062e6b94e0418cc4db7e8a1464b2",
+        "vendorSpecDigest": "sha256:b3dcbeb9ede80496ba2709c276f1b3e16ee802dd7bebab907c9b738cafb8c0c3",
+        "version": "2.3.0",
+        "workdir": "/src",
+        "writeDir": "charts"
+      },
+      {
+        "commit": "abc446b33dc773d9b8c7f41b54cccf812758b165",
+        "dest": "source-7269dc97327a2baa733c3d4f345818fced67e45d713c1205a54bb45532947fd1",
+        "id": "fetch-source-7269dc97327a2baa733c3d4f345818fced67e45d713c1205a54bb45532947fd1",
+        "kind": "fetch",
+        "network": "default",
+        "repo": "https://github.com/dsx-ai-factory/infra-controller",
+        "sourcePreparation": {
+          "patches": [
+            {
+              "content": "diff --git a/pxe/mkosi.profiles/scout-oss-aarch64/mkosi.extra/etc/systemd/system/multi-user.target.wants/forge-scout.service b/pxe/mkosi.profiles/scout-oss-aarch64/mkosi.extra/etc/systemd/system/multi-user.target.wants/forge-scout.service\nindex 419854ac82655ddd5dd7b081450fff5632bf4299..96a46204f4a7a75ac924ca9f265d620a30d70cae 120000\n--- a/pxe/mkosi.profiles/scout-oss-aarch64/mkosi.extra/etc/systemd/system/multi-user.target.wants/forge-scout.service\n+++ b/pxe/mkosi.profiles/scout-oss-aarch64/mkosi.extra/etc/systemd/system/multi-user.target.wants/forge-scout.service\n@@ -1 +1 @@\n-/etc/systemd/system/forge-scout.service\n\\ No newline at end of file\n+../forge-scout.service\n\\ No newline at end of file\n",
+              "name": "patches/relative-scout-service.patch",
+              "sha256": "sha256:2b95af22fa3aff1e50ed6cdcd0645cba830597523f5e34c6b4c87b882eff6c84"
+            }
+          ],
+          "submodules": [
+            {
+              "commit": "8551df0d3ac4ed51a67d4a5148a7646493a30e10",
+              "path": "helm-prereqs/doca-platform",
+              "preparation": {
+                "submodules": [
+                  {
+                    "commit": "cc32e8cebcb4433b84c26aacc59e200aecd9f5be",
+                    "path": "third_party/forked/nvidia-external-attacher/external-attacher",
+                    "repo": "https://github.com/kubernetes-csi/external-attacher.git",
+                    "treeHash": "531f94647971d31232907f11a8f47649b9bd42f8"
+                  }
+                ]
+              },
+              "repo": "https://github.com/NVIDIA/doca-platform.git",
+              "treeHash": "799e9b5eb381d645bbb1e6363923787ff167376b"
+            },
+            {
+              "commit": "5db9c6b3c3805a8549920111c097358d67b4c2c4",
+              "path": "helm-prereqs/nv-rms",
+              "repo": "https://github.com/dsx-ai-factory/nv-rms.git",
+              "treeHash": "f12b8a6c803b07801afbac1d981753c2851a4d7f"
+            },
+            {
+              "commit": "bbd7821bd42da5456ee068a471ef73d525ea26a1",
+              "path": "pxe/ipxe/upstream",
+              "repo": "https://github.com/ipxe/ipxe.git",
+              "treeHash": "88aa7668cd368fa7a365acec44590543c49e86e6"
+            },
+            {
+              "commit": "52448a27f6f869c108352ed82fcfb9be633703fb",
+              "path": "pxe/mkosi",
+              "repo": "https://github.com/systemd/mkosi.git",
+              "treeHash": "98cd860b3aadaaf31651e557788747c69e1b4ef1"
+            }
+          ]
+        },
+        "sourcePreparationDigest": "sha256:75963f03caddc7881e4dc31511d76aa7f38d21a7e17977fc456f85468f362274",
+        "treeHash": "328295ebab68c4895083b76233f9a8d2803b3045",
+        "vendorImage": "alpine/helm@sha256:a6cf54599ccb99d90cf0712b30f03fdb3cab062e6b94e0418cc4db7e8a1464b2",
+        "vendorSpecDigest": "sha256:b3dcbeb9ede80496ba2709c276f1b3e16ee802dd7bebab907c9b738cafb8c0c3"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "build-nico-prereqs-chart"
+        ]
+      }
+    ],
+    "platform": "linux/amd64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "nico-prereqs",
+  "platform": "linux/amd64",
+  "resolvedComponents": [
+    {
+      "Name": "nico-prereqs-chart",
+      "artifactPath": "charts/nico-prereqs-2.3.0.tgz",
+      "buildCommand": [
+        "package",
+        "helm-prereqs",
+        "--version=2.3.0",
+        "--app-version=v2.3.0",
+        "--destination=charts/"
+      ],
+      "builderType": "oci-hermetic",
+      "commit": "abc446b33dc773d9b8c7f41b54cccf812758b165",
+      "fromSource": true,
+      "outputType": "tarball",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "repo": "https://github.com/dsx-ai-factory/infra-controller",
+      "sourceDateEpoch": 1793405579,
+      "sourcePreparation": {
+        "patches": [
+          {
+            "content": "diff --git a/pxe/mkosi.profiles/scout-oss-aarch64/mkosi.extra/etc/systemd/system/multi-user.target.wants/forge-scout.service b/pxe/mkosi.profiles/scout-oss-aarch64/mkosi.extra/etc/systemd/system/multi-user.target.wants/forge-scout.service\nindex 419854ac82655ddd5dd7b081450fff5632bf4299..96a46204f4a7a75ac924ca9f265d620a30d70cae 120000\n--- a/pxe/mkosi.profiles/scout-oss-aarch64/mkosi.extra/etc/systemd/system/multi-user.target.wants/forge-scout.service\n+++ b/pxe/mkosi.profiles/scout-oss-aarch64/mkosi.extra/etc/systemd/system/multi-user.target.wants/forge-scout.service\n@@ -1 +1 @@\n-/etc/systemd/system/forge-scout.service\n\\ No newline at end of file\n+../forge-scout.service\n\\ No newline at end of file\n",
+            "name": "patches/relative-scout-service.patch",
+            "sha256": "sha256:2b95af22fa3aff1e50ed6cdcd0645cba830597523f5e34c6b4c87b882eff6c84"
+          }
+        ],
+        "submodules": [
+          {
+            "commit": "8551df0d3ac4ed51a67d4a5148a7646493a30e10",
+            "path": "helm-prereqs/doca-platform",
+            "preparation": {
+              "submodules": [
+                {
+                  "commit": "cc32e8cebcb4433b84c26aacc59e200aecd9f5be",
+                  "path": "third_party/forked/nvidia-external-attacher/external-attacher",
+                  "repo": "https://github.com/kubernetes-csi/external-attacher.git",
+                  "treeHash": "531f94647971d31232907f11a8f47649b9bd42f8"
+                }
+              ]
+            },
+            "repo": "https://github.com/NVIDIA/doca-platform.git",
+            "treeHash": "799e9b5eb381d645bbb1e6363923787ff167376b"
+          },
+          {
+            "commit": "5db9c6b3c3805a8549920111c097358d67b4c2c4",
+            "path": "helm-prereqs/nv-rms",
+            "repo": "https://github.com/dsx-ai-factory/nv-rms.git",
+            "treeHash": "f12b8a6c803b07801afbac1d981753c2851a4d7f"
+          },
+          {
+            "commit": "bbd7821bd42da5456ee068a471ef73d525ea26a1",
+            "path": "pxe/ipxe/upstream",
+            "repo": "https://github.com/ipxe/ipxe.git",
+            "treeHash": "88aa7668cd368fa7a365acec44590543c49e86e6"
+          },
+          {
+            "commit": "52448a27f6f869c108352ed82fcfb9be633703fb",
+            "path": "pxe/mkosi",
+            "repo": "https://github.com/systemd/mkosi.git",
+            "treeHash": "98cd860b3aadaaf31651e557788747c69e1b4ef1"
+          }
+        ]
+      },
+      "tag": "v2.3.0",
+      "toolchainImage": "alpine/helm@sha256:a6cf54599ccb99d90cf0712b30f03fdb3cab062e6b94e0418cc4db7e8a1464b2",
+      "treeHash": "328295ebab68c4895083b76233f9a8d2803b3045",
+      "writeDir": "charts"
+    }
+  ]
+}

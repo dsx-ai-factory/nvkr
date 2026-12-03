@@ -1,5 +1,5 @@
 {
-  "effectiveDefinitionDigest": "sha256:037249d20852809a73cdc55627a2b3e94cd21df408938f0aa633d617455348d1",
+  "effectiveDefinitionDigest": "sha256:3c60139c9d65418c1087f1410146847c3d4aa5b95a0fb5b23e0874d35086d96d",
   "kind": "CompositeDefinition",
   "members": [
     {
@@ -7,7 +7,7 @@
       "name": "aicr-nvke-gb200"
     },
     {
-      "digest": "sha256:2e5fe8538411eb9504238011100499d8dfd0ed889616d687641b6f5c5184f7fe",
+      "digest": "sha256:bb92bcab0fa6decbdcd1dd536d14bab21a85139b2f0a1ef5b2a23a0a5fee6082",
       "name": "nvke-core"
     },
     {
@@ -139,6 +139,26 @@
     {
       "member": "nvke-services",
       "output": "local-path-provisioner-image-arm64"
+    },
+    {
+      "member": "nvke-core",
+      "output": "nico"
+    },
+    {
+      "member": "nvke-core",
+      "output": "nico-core-image"
+    },
+    {
+      "member": "nvke-core",
+      "output": "nico-flow"
+    },
+    {
+      "member": "nvke-core",
+      "output": "nico-flow-image"
+    },
+    {
+      "member": "nvke-core",
+      "output": "nico-prereqs"
     },
     {
       "member": "nvke-telemetry",

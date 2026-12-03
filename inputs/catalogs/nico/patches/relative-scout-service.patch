@@ -1,0 +1,9 @@
+diff --git a/pxe/mkosi.profiles/scout-oss-aarch64/mkosi.extra/etc/systemd/system/multi-user.target.wants/forge-scout.service b/pxe/mkosi.profiles/scout-oss-aarch64/mkosi.extra/etc/systemd/system/multi-user.target.wants/forge-scout.service
+index 419854ac82655ddd5dd7b081450fff5632bf4299..96a46204f4a7a75ac924ca9f265d620a30d70cae 120000
+--- a/pxe/mkosi.profiles/scout-oss-aarch64/mkosi.extra/etc/systemd/system/multi-user.target.wants/forge-scout.service
++++ b/pxe/mkosi.profiles/scout-oss-aarch64/mkosi.extra/etc/systemd/system/multi-user.target.wants/forge-scout.service
+@@ -1 +1 @@
+-/etc/systemd/system/forge-scout.service
+\ No newline at end of file
++../forge-scout.service
+\ No newline at end of file

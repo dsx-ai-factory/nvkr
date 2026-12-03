@@ -9,7 +9,8 @@ import (
 	"io"
 	"io/fs"
 	"net/url"
-	"path/filepath"
+	"os"
+	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
@@ -157,6 +158,15 @@ func safeSubmodulePath(name string) bool {
 type submoduleQuery func(limit int, args ...string) ([]byte, error)
 
 func inspectSubmoduleParent(directory, commit, tree string, pins []SubmodulePin, query submoduleQuery) error {
+	root, _, err := securepath.OpenDirectory(directory)
+	if err != nil {
+		return e.Wrap(e.CodeFetchFailed, err, "opening submodule parent")
+	}
+	defer root.Close()
+	return inspectSubmoduleParentHeld(root, commit, tree, pins, query)
+}
+
+func inspectSubmoduleParentHeld(root *os.File, commit, tree string, pins []SubmodulePin, query submoduleQuery) error {
 	// HEAD identifies the selected checkout. Derive its expected tree from the
 	// exact commit pin, not a second read of the mutable HEAD reference.
 	for _, item := range []struct{ revision, want string }{{"HEAD", commit}, {commit + "^{tree}", tree}} {
@@ -189,7 +199,7 @@ func inspectSubmoduleParent(directory, commit, tree string, pins []SubmodulePin,
 	if err != nil {
 		return err
 	}
-	file, before, err := securepath.OpenRegular(filepath.Join(directory, ".gitmodules"))
+	file, before, err := securepath.OpenChild(root, ".gitmodules", false)
 	if err != nil {
 		return e.Wrap(e.CodeFetchFailed, err, "opening pinned submodule descriptor")
 	}
@@ -208,6 +218,24 @@ func inspectSubmoduleParent(directory, commit, tree string, pins []SubmodulePin,
 		return err
 	}
 	return matchSubmoduleDescriptor(data, pins)
+}
+
+// PinnedCommand retains ordinary local Git isolation while admitting precisely
+// the independently pinned parent descriptor. It never enables recursive Git.
+// The caller owns command execution and must authenticate each child separately.
+func PinnedCommand(ctx context.Context, environment []string, directory, commit, tree string, pins []SubmodulePin, args ...string) (*exec.Cmd, error) {
+	if !gitObjectID.MatchString(commit) || !gitObjectID.MatchString(tree) {
+		return nil, e.New(e.CodeUnpinnedSource, "invalid submodule parent pins")
+	}
+	if err := validateSubmodulePins(pins); err != nil {
+		return nil, err
+	}
+	pins = slices.Clone(pins)
+	return localCommand(ctx, environment, directory, func(executable string, baseline, prefix []string) error {
+		return inspectSubmoduleParent(directory, commit, tree, pins, func(limit int, query ...string) ([]byte, error) {
+			return localGitQuery(ctx, executable, baseline, append(slices.Clone(prefix), query...), "pinned submodules", limit, false)
+		})
+	}, args...)
 }
 
 func submoduleTree(data []byte) (map[string]string, string, error) {
@@ -260,6 +288,13 @@ func matchSubmoduleDescriptor(data []byte, pins []SubmodulePin) error {
 			entry.path = value
 		case "url":
 			entry.repository = value
+		case "branch":
+			// Upstream may record a branch for its own recursive-update workflow.
+			// NVKR never runs that workflow or uses this value as a selector: the
+			// explicit child commit must still equal the authenticated gitlink.
+			if value == "" || strings.ContainsAny(value, "\x00\r\n") {
+				return e.New(e.CodeEngineCapability, "invalid descriptive submodule branch")
+			}
 		case "ignore":
 			if !slices.Contains([]string{"all", "dirty", "untracked", "none"}, value) {
 				return e.New(e.CodeEngineCapability, "unsupported pinned submodule ignore setting")

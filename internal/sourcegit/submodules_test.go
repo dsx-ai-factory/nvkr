@@ -144,7 +144,8 @@ func TestPinnedSubmoduleDescriptorAdmission(t *testing.T) {
 		{"undeclared child", base + "[submodule \"other\"]\npath=other\nurl=https://example.test/other.git\n", e.CodeUnpinnedSource},
 		{"relative URL", strings.ReplaceAll(base, "https://example.test/child.git", "../child.git"), e.CodeUnpinnedSource},
 		{"custom update", base + "update=!must-not-run\n", e.CodeEngineCapability},
-		{"moving branch", base + "branch=main\n", e.CodeEngineCapability},
+		{"descriptive branch with exact gitlink", base + "branch=main\n", ""},
+		{"empty branch metadata", base + "branch=\n", e.CodeEngineCapability},
 		{"include delegation", base + "[include]\npath=/must-not-read\n", e.CodeFetchFailed},
 		{"invalid ignore", base + "ignore=arbitrary\n", e.CodeEngineCapability},
 	} {

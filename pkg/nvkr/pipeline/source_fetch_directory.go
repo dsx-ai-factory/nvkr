@@ -46,6 +46,21 @@ func sourceFetchDescriptorPath(fd uintptr) (string, error) {
 
 func sourceFetchGitOut(opts RunOptions, dir string, args ...string) (result string, returnErr error) {
 	if opts.fetchDirectory == nil {
+		if opts.fetchInstruction != nil && opts.fetchInstruction.SourcePreparation != nil && len(opts.fetchInstruction.SourcePreparation.Submodules) > 0 {
+			if _, err := os.Lstat(filepath.Join(dir, ".gitmodules")); err == nil {
+				n := *opts.fetchInstruction
+				abs, err := filepath.Abs(dir)
+				if err != nil {
+					return "", err
+				}
+				cmd, err := sourcegit.PinnedCommand(opts.ctx(), os.Environ(), abs, n.Commit, n.TreeHash, sourceSubmodulePins(n), args...)
+				if err != nil {
+					return "", err
+				}
+				out, err := outputOwnedCommand(opts.ctx(), cmd)
+				return strings.TrimSpace(string(out)), err
+			}
+		}
 		return gitOut(opts.ctx(), dir, args...)
 	}
 	if len(args) > 0 && args[0] == "fetch" && opts.fetchRepository == "" {

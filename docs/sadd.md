@@ -582,9 +582,11 @@ milestone specification.
 
 ## Current support boundary
 
-ADR-18's pinned-submodule metadata inspector authenticates the parent commit/tree and complete declared
-gitlink/descriptor set without entering child repositories. Independent child acquisition, catalog lowering,
-material evidence and pre-hash source patches remain deferred; ordinary local fetch still refuses submodules.
+ADR-18's source preparation authenticates the parent commit/tree and complete declared gitlink/descriptor set,
+then independently fetches and verifies every locked child. Ordered catalog patches repair upstream files before
+closure hashing. Fetch/build identities and receipts bind the complete preparation; restored-source inspection
+reconstructs the pinned trees and patches before accepting their closure. Undeclared submodules and absolute or
+escaping symlinks remain rejected. Local Git contracts do not establish hosted NICo build or installation acceptance.
 
 ADR-20 specifies required object-store copying of complete existing signed publications, with S3 as the
 first byte provider. It reuses original artifacts, provenance and SBOMs, complete Plan verification and ordinary

@@ -14,6 +14,7 @@ import (
 	"os"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
 // RunOptions parameterize a local run.
@@ -66,6 +67,7 @@ type RunOptions struct {
 	fetchRepository       string
 	fetchReceiptDirectory *os.File
 	fetchWorkspace        *os.File
+	fetchInstruction      *ir.Node
 	// Private transport seam for acquisition contract tests; production retains
 	// the default HTTPS transport and the owning redirect policy.
 	releaseExecutableTransport http.RoundTripper

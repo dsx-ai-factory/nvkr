@@ -575,6 +575,9 @@ func resolvedDependencies(plan *Plan) []provenance.Dependency {
 			switch {
 			case node.Kind == ir.KindFetch && node.Repo != "" && node.Commit != "":
 				dependency = provenance.SourceDependency(node.Repo, node.Commit, node.TreeHash)
+				for _, material := range sourcePreparationDependencies(node.SourcePreparation) {
+					byURI[material.URI] = material
+				}
 			case node.Kind == ir.KindBuild && node.Toolchain != "":
 				dependency = provenance.ToolchainDependency(node.Toolchain)
 				if node.BuilderType == ir.BuilderPinnedTool && node.ExecutableArchive != nil {

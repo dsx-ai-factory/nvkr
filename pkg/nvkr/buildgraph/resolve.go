@@ -16,6 +16,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sourceinput"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/target"
 )
 
@@ -212,6 +213,7 @@ func DiskRootName(components []catalog.NamedComponent) (string, error) {
 // cloneComponent preserves exact strings, including malformed bytes that downstream
 // graph validation must reject. A JSON round-trip would repair invalid UTF-8.
 func cloneComponent(component catalog.Component) catalog.Component {
+	component.SourcePreparation = sourceinput.Clone(component.SourcePreparation)
 	component.Embeds = catalog.CloneEmbeddedComponents(component.Embeds)
 	component.Platforms = slices.Clone(component.Platforms)
 	if component.Helm != nil {
