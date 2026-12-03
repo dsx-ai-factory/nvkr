@@ -196,10 +196,10 @@ func TestLoadSnapshotFileAICRCollectorOutput(t *testing.T) {
 	}
 	want := []key{
 		{"pending-0", "app", ContainerRegular, RowStatusMissing, "", ""},
-		{"web-0", "debug", ContainerEphemeral, RowObserved, "docker://" + config, config},
+		{"web-0", "debug", ContainerEphemeral, RowObserved, "docker://" + config, ""},
 		{"web-0", "setup", ContainerInit, RowObserved, "docker-pullable://registry.example/team/setup@" + manifest, manifest},
 		{"web-0", "app", ContainerRegular, RowObserved, "registry.example/team/app@" + manifest, manifest},
-		{"web-0", "local", ContainerRegular, RowObserved, config, config},
+		{"web-0", "local", ContainerRegular, RowObserved, config, ""},
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("rows = %+v\nwant   %+v", got, want)
@@ -300,7 +300,9 @@ func TestLoadSnapshotFileDigestDerivedFromImageID(t *testing.T) {
 		want string
 	}{
 		{"pullable without runtime digest", row("docker-pullable://registry.example/team/app@"+digestA, ""), digestA},
-		{"bare digest without runtime digest", row(digestB, ""), digestB},
+		{"bare digest without runtime digest", row(digestB, ""), ""},
+		{"docker bare digest without runtime digest", row("docker://"+digestB, ""), ""},
+		{"bare digest with matching runtime digest", row(digestB, "              runtime-digest: "+digestB+"\n"), ""},
 		{"no digest and no runtime digest", row("sha256-unparseable-vendor-id", ""), ""},
 		{"matching runtime digest", row("docker-pullable://registry.example/team/app@"+digestA, "              runtime-digest: "+digestA+"\n"), digestA},
 	}

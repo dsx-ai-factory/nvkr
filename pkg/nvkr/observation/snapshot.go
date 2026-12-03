@@ -112,9 +112,11 @@ type Node struct {
 }
 
 // ContainerImage is one container's requested and observed image identity.
-// RuntimeImageID is the raw kubelet-reported value; Digest is always derived
-// from it (never from a separate runtime-digest field, the requested reference
-// or a tag) and is empty when the ID carries none.
+// RuntimeImageID is the raw kubelet-reported value. Digest is the registry
+// digest taken from a name@digest image ID (never from a separate
+// runtime-digest field, the requested reference or a tag). It is empty when
+// the ID carries none, and also for a bare sha256: or docker://sha256: ID,
+// which is the runtime's local image (config) ID and not a registry digest.
 type ContainerImage struct {
 	Namespace      string
 	Pod            string
@@ -558,7 +560,9 @@ func projectRow(item workloadImageItem) (ContainerImage, error) {
 				"runtime digest %s differs from the digest %s derived from runtime image ID", d.String(), derived)
 		}
 	}
-	row.Digest = derived
+	if derived != "" && !isBareImageID(imageID) {
+		row.Digest = derived
+	}
 	return row, nil
 }
 
@@ -589,6 +593,18 @@ func observedImageDigest(raw string) string {
 		return digested.Digest().String()
 	}
 	return ""
+}
+
+// isBareImageID reports whether the runtime image ID, after an optional known
+// scheme, is only a digest. The runtime reports that form for an image with no
+// registry digest, and the value is its local (config) ID.
+func isBareImageID(raw string) bool {
+	value := raw
+	if _, rest, ok := strings.Cut(raw, "://"); ok {
+		value = rest
+	}
+	_, err := digest.Parse(value)
+	return err == nil
 }
 
 func requiredText(data map[string]text, key string) (string, error) {
