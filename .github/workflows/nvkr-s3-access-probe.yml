@@ -20,9 +20,10 @@ name: NVKR S3 access probe
 # S3_PUBLISH_AWS_REGION. None of the three is in this file, and the run never prints them. This
 # repository is public, so nothing about the AWS account belongs in the source.
 #
-# s3:ListMultipartUploadParts and s3:GetObjectVersion are listed by ADR-20 for the writer and may be
-# missing from the role's policy. The multipart step records the first as information, not as a failure,
-# so a missing grant is visible without blocking this check.
+# s3:ListMultipartUploadParts is listed by ADR-20 for the writer and may be missing from the role's
+# policy. The multipart step records it as information, not as a failure, so a missing grant is visible
+# without blocking this check. s3:GetObjectVersion is also listed by ADR-20 but this probe does not
+# exercise it, so a green run says nothing about that grant.
 
 'on':
   workflow_dispatch:
@@ -135,12 +136,19 @@ jobs:
           probe_key="$PREFIX/_probe/$PROBE_ID.txt"
           outside_key="nvkr-packages/_outside-probe/$PROBE_ID.txt"
 
+          # When a check that must be denied is allowed it may write an object, and the role cannot
+          # delete it. The key is recorded so the bucket owner can find and remove it.
+          leftover=''
           expect_denied() {
             local label="$1"
             shift
             if "$@" > /dev/null 2> "$RUNNER_TEMP/denied.err"; then
               echo "::error::$label was allowed; the role is broader than intended"
               printf '| %s | allowed | UNEXPECTED |\n' "$label" >> "$GITHUB_STEP_SUMMARY"
+              if [ -n "$leftover" ]; then
+                echo "::error::the object $leftover was written and the role cannot delete it; ask the bucket owner to remove it"
+                printf '| remove this object (the role cannot delete it) | %s | ACTION: bucket owner |\n' "$leftover" >> "$GITHUB_STEP_SUMMARY"
+              fi
               failed=1
             elif grep -Eq 'AccessDenied|\(403\)|Forbidden' "$RUNNER_TEMP/denied.err"; then
               printf '| %s | denied | ok |\n' "$label" >> "$GITHUB_STEP_SUMMARY"
@@ -153,9 +161,11 @@ jobs:
 
           # Sends the same create-only header as the real publisher, so a bucket rule that requires it
           # cannot turn this into a denial for the wrong reason.
+          leftover="$outside_key"
           expect_denied 'write outside the os-image prefix' \
             aws s3api put-object --bucket "$BUCKET" --key "$outside_key" \
             --body "$RUNNER_TEMP/probe.txt" --if-none-match '*' --no-cli-pager
+          leftover=''
           expect_denied 'delete an object' \
             aws s3api delete-object --bucket "$BUCKET" --key "$probe_key" --no-cli-pager
           expect_denied 'list the prefix' \
@@ -172,7 +182,17 @@ jobs:
           key="$PREFIX/_probe/$PROBE_ID-multipart.bin"
           upload_id="$(aws s3api create-multipart-upload --bucket "$BUCKET" --key "$key" \
             --query UploadId --output text --no-cli-pager)"
-          trap 'aws s3api abort-multipart-upload --bucket "$BUCKET" --key "$key" --upload-id "$upload_id" --no-cli-pager > /dev/null 2>&1 || true' EXIT
+
+          # An upload that is started and not aborted holds storage until the bucket owner removes it,
+          # so a failed cleanup is reported with the key and upload ID instead of being swallowed.
+          abort_upload() {
+            if ! aws s3api abort-multipart-upload --bucket "$BUCKET" --key "$key" --upload-id "$upload_id" --no-cli-pager > /dev/null 2>&1; then
+              echo "::error::could not abort the multipart upload $upload_id for $key; ask the bucket owner to abort it"
+              printf '| abort the multipart upload | failed | ACTION: bucket owner aborts upload %s of %s |\n' "$upload_id" "$key" >> "$GITHUB_STEP_SUMMARY"
+              return 1
+            fi
+          }
+          trap abort_upload EXIT
           echo '| start a multipart upload | allowed | ok |' >> "$GITHUB_STEP_SUMMARY"
 
           aws s3api upload-part --bucket "$BUCKET" --key "$key" --upload-id "$upload_id" \
@@ -188,6 +208,6 @@ jobs:
             echo '| list the upload'"'"'s parts | failed | INFO: another reason |' >> "$GITHUB_STEP_SUMMARY"
           fi
 
-          aws s3api abort-multipart-upload --bucket "$BUCKET" --key "$key" --upload-id "$upload_id" --no-cli-pager > /dev/null
           trap - EXIT
+          abort_upload
           echo '| abort the multipart upload | allowed | ok |' >> "$GITHUB_STEP_SUMMARY"
