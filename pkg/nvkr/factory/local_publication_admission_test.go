@@ -152,6 +152,22 @@ func TestLocalPublicationRunAdmission(t *testing.T) {
 		t.Fatalf("profile dry run with publication unavailable: %v", err)
 	}
 	defer result.Close()
+	// Publication was requested, so every planned node, publication included, is listed as dry-run.
+	if len(result.Nodes) != len(plan.Graph.Nodes) {
+		t.Fatalf("profile dry run listed %d nodes, want %d", len(result.Nodes), len(plan.Graph.Nodes))
+	}
+	publication := 0
+	for _, node := range result.Nodes {
+		if node.Status != "dry-run" {
+			t.Fatalf("profile dry run node %s status = %q, want dry-run", node.ID, node.Status)
+		}
+		if requiresPublication(node.Kind) {
+			publication++
+		}
+	}
+	if publication == 0 {
+		t.Fatal("profile dry run listed no publication node")
+	}
 	if _, err := os.Stat(".nvkr"); !os.IsNotExist(err) {
 		t.Fatal("profile dry run touched the workspace", err)
 	}
