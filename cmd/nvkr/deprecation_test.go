@@ -9,9 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"os/exec"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	nvkrerr "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/urfave/cli/v2"
@@ -115,14 +119,24 @@ func TestDeprecatedNamesInvocationIsolation(t *testing.T) {
 	var out, diagnostic bytes.Buffer
 	cmd := deprecatedNames(&cli.Command{Name: "inspect", Flags: []cli.Flag{&cli.StringFlag{Name: "catalog", Aliases: []string{"data"}, EnvVars: []string{"NVKR_TEST_CATALOG"}, Required: true}}, Action: func(*cli.Context) error { return nil }}, map[string]string{"--data": "--catalog"})
 	app := &cli.App{Writer: &out, ErrWriter: &diagnostic, Commands: []*cli.Command{cmd}}
-	for _, args := range [][]string{{"nvkr", "inspect"}, {"nvkr", "inspect", "--data=inputs"}, {"nvkr", "inspect", "--catalog=inputs"}, {"nvkr", "inspect", "--data=inputs"}} {
-		if err := app.RunContext(context.Background(), args); err != nil {
+	for _, invocation := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"nvkr", "inspect"}, ""},
+		{[]string{"nvkr", "inspect", "--data=inputs"}, "nvkr: --data is deprecated; use --catalog\n"},
+		{[]string{"nvkr", "inspect", "--catalog=inputs"}, ""},
+		{[]string{"nvkr", "inspect", "--data=inputs"}, "nvkr: --data is deprecated; use --catalog\n"},
+	} {
+		diagnostic.Reset()
+		if err := app.RunContext(context.Background(), invocation.args); err != nil {
 			t.Fatal(err)
 		}
+		if got := diagnostic.String(); got != invocation.want {
+			t.Fatalf("args %v: stderr = %q, want %q", invocation.args, got, invocation.want)
+		}
 	}
-	if got := diagnostic.String(); got != strings.Repeat("nvkr: --data is deprecated; use --catalog\n", 2) {
-		t.Fatalf("stderr = %q", got)
-	}
+
 }
 
 func TestDeprecatedNamesRejectsUndeclaredKeys(t *testing.T) {
@@ -159,4 +173,93 @@ func TestDeprecatedNamesHelpSpacing(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDeprecatedNamesClosedStderr(t *testing.T) {
+	if mode := os.Getenv("NVKR_TEST_DEPRECATED_PIPE"); mode != "" {
+		command := deprecatedNames(&cli.Command{Name: "inspect", Aliases: []string{"show"}, Action: func(*cli.Context) error {
+			if mode == "stdout" {
+				_, _ = os.Stdout.Write([]byte("ordinary output\n"))
+				os.Exit(11)
+			}
+			os.Exit(0) // Reaching the action is the success marker; avoid harness output.
+			return nil
+		}}, map[string]string{"show": "inspect"})
+		app := &cli.App{Writer: io.Discard, ErrWriter: os.Stderr, Commands: []*cli.Command{command}}
+		if err := app.RunContext(t.Context(), []string{"nvkr", "show"}); err != nil {
+			os.Exit(12)
+		}
+		os.Exit(13)
+	}
+	for _, mode := range []string{"stderr", "stdout"} {
+		t.Run(mode, func(t *testing.T) {
+			reader, writer, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := reader.Close(); err != nil {
+				t.Fatal(err)
+			}
+			defer writer.Close()
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			command := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestDeprecatedNamesClosedStderr$")
+			command.Env = append(os.Environ(), "NVKR_TEST_DEPRECATED_PIPE="+mode)
+			command.Stderr = writer
+			if mode == "stdout" {
+				command.Stdout = writer
+			}
+			err = command.Run()
+			if mode == "stderr" {
+				if err != nil {
+					t.Fatalf("notice prevented the action: %v", err)
+				}
+			} else {
+				if command.ProcessState == nil {
+					t.Fatalf("missing process state: %v", err)
+				}
+				status, ok := command.ProcessState.Sys().(syscall.WaitStatus)
+				if !ok || !status.Signaled() || status.Signal() != syscall.SIGPIPE {
+					t.Fatalf("stdout SIGPIPE behavior changed: %v", err)
+				}
+			}
+		})
+	}
+}
+
+// Embedding only cli.Flag models a custom flag without arity metadata.
+type flagWithoutArity struct{ cli.Flag }
+
+func TestDeprecatedNamesRejectsUnsupportedParser(t *testing.T) {
+	for _, mode := range []string{"command grouping", "skip parsing", "custom flag"} {
+		t.Run(mode, func(t *testing.T) {
+			command := &cli.Command{Name: "inspect"}
+			switch mode {
+			case "command grouping":
+				command.UseShortOptionHandling = true
+			case "skip parsing":
+				command.SkipFlagParsing = true
+			case "custom flag":
+				command.Flags = []cli.Flag{flagWithoutArity{&cli.StringFlag{Name: "custom"}}}
+			}
+			defer func() {
+				failure, ok := recover().(error)
+				if !ok {
+					t.Fatal("unsupported parser was admitted")
+				}
+				assertLifecycleCommandCode(t, failure, nvkrerr.CodeInternal)
+			}()
+			deprecatedNames(command, map[string]string{"inspect": "show"})
+		})
+	}
+	t.Run("app grouping", func(t *testing.T) {
+		called := false
+		command := deprecatedNames(&cli.Command{Name: "inspect", Action: func(*cli.Context) error { called = true; return nil }}, map[string]string{"inspect": "show"})
+		app := &cli.App{UseShortOptionHandling: true, Writer: io.Discard, ErrWriter: io.Discard, Commands: []*cli.Command{command}}
+		err := app.RunContext(t.Context(), []string{"nvkr", "inspect"})
+		assertLifecycleCommandCode(t, err, nvkrerr.CodeInternal)
+		if called {
+			t.Fatal("unsupported parser reached the action")
+		}
+	})
 }
