@@ -467,7 +467,7 @@ imports:
 - components:
     native-capi-exec-init-image: native-capi-exec-init-image
   path: ../shared/native-tools.yaml
-  sha256: 1bbf5dee7d410d481fb75e4e962163c3a9cc3cf96051380ea736291f355d99b6
+  sha256: d4e0e290814cfb3ab6150dc26485503f0b5e8a1a50899b76900433e4e8219807
 kind: SourceBuildRegistry
 metadata:
   description: Shared tools domain catalog; explicit producer variants preserve existing
@@ -583,9 +583,9 @@ sources:
       GOPROXY=off timeout --kill-after=10s 180s go mod vendor
       printf '%s\n' "$pins" | sha256sum --quiet -c -
   nvke-cli:
-    constraint: v0.23.0
+    constraint: v0.24.0
     repo: https://github.com/dsx-ai-factory/nvke.git
-    toolchainImage: golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b
+    toolchainImage: golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c
     vendorCommand:
     - bash
     - -euc
@@ -599,15 +599,15 @@ sources:
       GOPROXY=off timeout --kill-after=10s 180s go mod vendor
       printf '%s\n' "$pins" | sha256sum --quiet -c -
   nvke-deploy:
-    constraint: v0.23.0
+    constraint: v0.24.0
     repo: https://github.com/dsx-ai-factory/nvke.git
-    toolchainImage: golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b
+    toolchainImage: golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c
   nvke-nicosim:
-    constraint: v0.23.0
+    constraint: v0.24.0
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainImagesByArch:
-      amd64: golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b
-      arm64: golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b
+      amd64: golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c
+      arm64: golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c
     vendorCommand:
     - bash
     - -euc
@@ -621,7 +621,7 @@ sources:
       GOPROXY=off timeout --kill-after=10s 180s go mod vendor
       printf '%s\n' "$pins" | sha256sum --quiet -c -
   nvke-nicosim-nicosim:
-    constraint: v0.23.0
+    constraint: v0.24.0
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainImagesByArch:
       arm64: ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140

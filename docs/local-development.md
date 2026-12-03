@@ -380,7 +380,7 @@ For tight edit loops use NVKE's own Make/tests. To test NVKR packaging, commit y
 change in a dedicated NVKE clone and pin the changed producer. `NVKE_LOCAL_CLONE`
 changes transport only; it does not follow your branch or include dirty files.
 
-For the retained CLI example, start from its `v0.23.0` baseline.
+For the retained CLI example, start from its `v0.24.0` baseline.
 Use native `nvkr` built with the repository's pinned Go:
 
 ```sh

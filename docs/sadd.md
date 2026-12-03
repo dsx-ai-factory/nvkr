@@ -99,7 +99,7 @@ evidence and the production manifest; explicit policies select production/develo
 applicability without deployment claims. Member Release reuse and local composite qualification rehearsal remain
 deferred and refused.
 Production and floating-source nightly use a release composite that adds a publication-bound inventory
-to the same 83 member payloads. Development retains the 83-output composite; ADR-26 records this
+to the same 66 member payloads. Development retains the 66-output composite; ADR-26 records this
 explicit exception to the shared-composite rule. Composite-owned derived outputs bind their member
 materials without acquiring a producer or member attribution.
 The explicit ADR-26 U10 maintainer cutover supersedes the former retirement prerequisites; it does not

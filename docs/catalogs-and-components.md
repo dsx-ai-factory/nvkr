@@ -416,8 +416,8 @@ versionStamp:
   NVKECTL_DATE: '{{.Date}}'
 ```
 
-These are build inputs, not labels added after the build. For the pinned tag `v0.23.0`,
-`.ModuleTag` is `v0.23.0`; `.Version` is `0.23.0`.
+These are build inputs, not labels added after the build. For the pinned tag `v0.24.0`,
+`.ModuleTag` is `v0.24.0`; `.Version` is `0.24.0`.
 
 For new source-derived environment names, use the opt-in `sourceMetadata` namespace instead of adding
 component-specific names to NVKR's environment allowlist:

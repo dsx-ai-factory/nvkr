@@ -1,6 +1,6 @@
 {
-  "buildDigest": "sha256:b23a98744e3a7a0a2229bb0a777ef0fc33594188846c5bc42a4bceabf186c5fb",
-  "catalogDigest": "sha256:bdbe4a377fe8b6694df723de5fc49834ef067c7f5a2edeb0406ae49c492eae90",
+  "buildDigest": "sha256:ca548d554301e6e5d40554d0b325052bed1d763406e28168f7484b50d937064a",
+  "catalogDigest": "sha256:7b67b2dbfb85688cfcb1462756a79f25e15c3caf0837a552adcadb6abd303992",
   "components": [
     "nvke-controller"
   ],
@@ -18,7 +18,7 @@
         "env": [
           {
             "name": "BUILD_VERSION",
-            "value": "v0.23.0"
+            "value": "v0.24.0"
           },
           {
             "name": "CGO_ENABLED",
@@ -26,7 +26,7 @@
           },
           {
             "name": "GIT_VERSION",
-            "value": "2cfd00081b468d85a4894ec17e9deac13c9d8169"
+            "value": "bf25577b9f24e0f964f7fd8e449304270708e11e"
           },
           {
             "name": "GOAMD64",
@@ -54,7 +54,7 @@
           },
           {
             "name": "SOURCE_DATE_EPOCH",
-            "value": "1793236039"
+            "value": "1796088469"
           },
           {
             "name": "TZ",
@@ -64,29 +64,29 @@
         "id": "build-nvke-controller",
         "kind": "build",
         "needs": [
-          "fetch-source-3ede8e2ebf4a2c316e34228161b96a73f9ab9c319edee9ad912a634f24005df6"
+          "fetch-source-b29fa3c4ed4cd4fe3f5582c0799883fc5e2662df8b072b4f874ad4c3dffd6f7a"
         ],
         "network": "default",
         "outputType": "oci-image",
         "platform": "linux/amd64",
-        "sourceCommit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-        "sourceDest": "source-3ede8e2ebf4a2c316e34228161b96a73f9ab9c319edee9ad912a634f24005df6",
+        "sourceCommit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
+        "sourceDest": "source-b29fa3c4ed4cd4fe3f5582c0799883fc5e2662df8b072b4f874ad4c3dffd6f7a",
         "sourceReadOnly": true,
-        "sourceTreeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+        "sourceTreeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
         "toolchain": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
         "vendorSpecDigest": "sha256:aaf5ebb875afcad68e05c4b32ddf59e6c9616d9085effdbfb252d38b2c989e40",
-        "version": "0.23.0",
+        "version": "0.24.0",
         "workdir": "/src",
         "writeDir": "bin"
       },
       {
-        "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-        "dest": "source-3ede8e2ebf4a2c316e34228161b96a73f9ab9c319edee9ad912a634f24005df6",
-        "id": "fetch-source-3ede8e2ebf4a2c316e34228161b96a73f9ab9c319edee9ad912a634f24005df6",
+        "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
+        "dest": "source-b29fa3c4ed4cd4fe3f5582c0799883fc5e2662df8b072b4f874ad4c3dffd6f7a",
+        "id": "fetch-source-b29fa3c4ed4cd4fe3f5582c0799883fc5e2662df8b072b4f874ad4c3dffd6f7a",
         "kind": "fetch",
         "network": "default",
         "repo": "https://github.com/dsx-ai-factory/nvke",
-        "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+        "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
         "vendorImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
         "vendorSpecDigest": "sha256:aaf5ebb875afcad68e05c4b32ddf59e6c9616d9085effdbfb252d38b2c989e40"
       },
@@ -113,7 +113,7 @@
         "buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/. --local dockerfile=/src/controller --opt platform=linux/{{.Arch}} --opt \"build-arg:BUILD_VERSION=$BUILD_VERSION\" --opt \"build-arg:GIT_VERSION=$GIT_VERSION\" --opt \"build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH\" --output type=oci,dest=/src/bin/nvke-controller-image-{{.Arch}}.oci.tar,oci-mediatypes=true"
       ],
       "builderType": "buildkit-rootless",
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": true,
       "outputType": "oci-image",
       "platforms": [
@@ -121,13 +121,13 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1793236039,
-      "tag": "v0.23.0",
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0",
       "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
-      "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+      "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
       "versionStamp": {
-        "BUILD_VERSION": "v0.23.0",
-        "GIT_VERSION": "2cfd00081b468d85a4894ec17e9deac13c9d8169"
+        "BUILD_VERSION": "v0.24.0",
+        "GIT_VERSION": "bf25577b9f24e0f964f7fd8e449304270708e11e"
       },
       "writeDir": "bin"
     }

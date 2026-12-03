@@ -1,5 +1,5 @@
 {
-  "effectiveDefinitionDigest": "sha256:0076f9ff9f21d2e31f77251a2a6fbe2b60290fdfffd1fc6fd65f19259378fcb2",
+  "effectiveDefinitionDigest": "sha256:e0fe42ac2e74b4c4fd5d1f5e3db8ceb73fe176a3626239a11283f787b4f14cb7",
   "kind": "CompositeDefinition",
   "members": [
     {
@@ -21,14 +21,10 @@
     {
       "digest": "sha256:3a3f5c2ac3ef6edaf6fdf2edf577e65dbcabccac3370e9647996202e57aaf8a0",
       "name": "nvke-services"
-    },
-    {
-      "digest": "sha256:70fd73fd73541e434538163de5a4518fcf7082702f48e52e0abbef24a6a0cace",
-      "name": "nvke-telemetry"
     }
   ],
   "metadata": {
-    "description": "Build and publish NVKE as one Release from the five NVKE family Definitions and the GB200 AICR bundles.",
+    "description": "Build and publish NVKE as one Release from the four NVKE family Definitions and the GB200 AICR bundles.",
     "name": "nvke"
   },
   "outputs": [
@@ -139,74 +135,6 @@
     {
       "member": "nvke-services",
       "output": "local-path-provisioner-image-arm64"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-collector-image"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-collector-image-arm64"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-kube-state-metrics-image"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-kube-state-metrics-image-arm64"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-kubectl-image"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-kubectl-image-arm64"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-lgtm-image"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-lgtm-image-arm64"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-metrics-server-image"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-metrics-server-image-arm64"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-node-exporter-image"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-node-exporter-image-arm64"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-operator-image"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-operator-image-arm64"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-target-allocator-image"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-target-allocator-image-arm64"
     },
     {
       "member": "nvke-core",
