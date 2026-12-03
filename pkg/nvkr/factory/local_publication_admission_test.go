@@ -145,6 +145,16 @@ func TestLocalPublicationRunAdmission(t *testing.T) {
 	if _, err := os.Stat(".nvkr"); !os.IsNotExist(err) {
 		t.Fatal("refused runLocal touched the workspace", err)
 	}
+	// The normal entry point returns the static graph for a publishing dry run on any host.
+	options.DryRun = true
+	result, err = RunLocal(t.Context(), plan, options)
+	if err != nil || result == nil {
+		t.Fatalf("profile dry run with publication unavailable: %v", err)
+	}
+	defer result.Close()
+	if _, err := os.Stat(".nvkr"); !os.IsNotExist(err) {
+		t.Fatal("profile dry run touched the workspace", err)
+	}
 	for _, tc := range []struct {
 		name    string
 		options LocalRunOptions
