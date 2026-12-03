@@ -155,7 +155,8 @@ extracted executables use file comparison. Container imageID checks cannot cover
   and serialization boundary to this typed Go integration. Not selected for observation; reconsider explicitly if dependency admission fails.
 - **Adapt AICR source:** the contribution-policy route, and the one taken for the captured-snapshot reader. NVKR
   decodes its own allowlisted projection of AICR's snapshot format, contract-tested against a named collector
-  output, with no import exception. Copied helpers carry the AICR commit they were checked against.
+  output, without an import exception for the reader. An import exception is still requested for `inventory.Read`
+  and `CollectSnapshot`. Copied helpers carry the AICR commit they were checked against.
 - **Put deployment mapping in Definition:** violates ADR-19's downstream ownership boundary.
 
 ## Follow-ups
