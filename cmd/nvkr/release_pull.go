@@ -28,9 +28,9 @@ func releasePullCmdWithOperation(pull releasePullOperation) *cli.Command {
 		Name: "pull", Usage: "download one named output (signatures and policy not verified)",
 		OnUsageError: codedUsageError,
 		Flags: append([]cli.Flag{
-			&cli.StringFlag{Name: "reference", Usage: "publication root repository@sha256:digest (required)"},
-			&cli.StringFlag{Name: "output", Usage: "exact output name from release browse (required)"},
-			&cli.StringFlag{Name: "out", Usage: "new destination directory for the selected output (required)"},
+			&cli.StringFlag{Name: "reference", Required: true, Usage: "publication root repository@sha256:digest"},
+			&cli.StringFlag{Name: "output", Required: true, Usage: "exact output name from release browse"},
+			&cli.StringFlag{Name: "out", Required: true, Usage: "new destination directory for the selected output"},
 			&cli.StringFlag{Name: "workspace", Usage: "parent for temporary registry download storage"},
 			&cli.StringFlag{Name: "format", Value: "text", Usage: "text or json result on stdout"},
 			&cli.DurationFlag{Name: "timeout", Value: 10 * time.Minute, Usage: "bound the complete download and extraction"},

@@ -243,6 +243,9 @@ components:
         /src/nvkr-output/spire-agent
       packages=(/src/nvkr-output/spire-agent/*.deb)
       test "${#packages[@]}" -eq 1
+        test "$(dpkg-deb --field "${packages[0]}" Package)" = spire-agent
+        test "$(dpkg-deb --field "${packages[0]}" Architecture)" = '{{.Arch}}'
+        test "$(dpkg-deb --field "${packages[0]}" Version)" = 1.14.1+tpm1.9.0-5
       # Fail closed if an older package recipe ignores the optional input.
       mkdir -p /src/nvkr-output/package-check
       dpkg-deb --fsys-tarfile "${packages[0]}" | tar -xpf - --no-same-owner \

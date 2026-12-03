@@ -20,8 +20,8 @@ in `main` or double-author types.
 
 ### 1. A `client/v1` SDK facade; deep modules remain authoritative
 
-`client/v1` is experimental; its exported API is not a stable compatibility promise while the public
-boundary is refined. The domain modules continue to own authority.
+`client/v1` is experimental; renamed exported APIs follow the two-minor-release window below.
+The domain modules continue to own authority.
 
 The six public objects are **Definition, Environment, Run, Artifact, Release, and Verification Policy**.
 The main lifecycle is **Definition → Run → Release**. Bundles are Artifact formats. Deployment topology
@@ -257,10 +257,11 @@ local policy. The compiler records its exact Environment bytes and digest in the
 the Run binds both identities. The default grants no signing, publication or VM execution capability.
 Starter authoring requires an intended destination beneath the input root, renders relative catalog references,
 and validates output packaging through the same compiler. Artifact checking and qualification use the Run/policy interfaces above. Catalog maintenance
-and exact component/platform diagnostics remain available. The SDK resolves direct selections into generated graphs and Build Digests. Backward compatibility
-is not required. Remove superseded authoring APIs and wire fixtures; retain internal mechanics only when the
-current lifecycle uses them. SDK callers obtain an opaque prepared Run and execute/generate it; decoded
-JSON cannot restore executable authority. Consumer verification takes one pinned Release reference and explicit
+and exact component/platform diagnostics remain available. The SDK resolves direct selections into generated graphs and Build Digests.
+Renamed visible commands, flags, authored inputs and `client/v1` APIs follow the deprecation window below.
+Retain internal mechanics only when the current lifecycle uses them. SDK callers obtain an opaque prepared Run
+and execute/generate it; decoded JSON cannot restore executable authority. Consumer verification takes
+one pinned Release reference and explicit
 policy (ADR-04), returning inspectable views plus a closeable capability. The reference selects the sole
 ADR-20 release index: delivery owns its metadata/descriptor/evidence join, checked named outputs, exact sibling
 artifact references, exact Definition, Environment, Plan and content identities, and release content projection.
@@ -347,6 +348,56 @@ SDK validation-vector/profile authentication, qualified rebuild, vector creation
 publication methods and their injected authority options are removed. The legacy qualified commands and their attest, release, status and profile modules are retired.
 Trust and signing remain shared owners for the supported lifecycle. The unreachable qualified transport package and publication helper are removed. Qualified
 publication remains unavailable until its authenticated commit protocol exists.
+
+#### CLI naming and compatibility
+
+These rules govern new visible interfaces and the staged interface cleanup. Existing exceptions remain
+until their migration; they do not authorize new exceptions. Hidden execution and CI commands retain
+their interfaces. A shared hidden policy flag may migrate with its visible sibling only when the old
+spelling remains accepted and its generated callers are regenerated in the same change.
+
+1. Commands use `nvkr <object> <verb>` for `definition`, `catalog`, `run` and `release`.
+   `explain <file>` and `resolve` remain top-level input diagnostics; the suite runner is also top-level.
+2. `validate` checks authored inputs offline and writes nothing; `inspect` prints one validated local
+   object; `list` and `find` print many; `diff` compares two (`--exit-code` selects status 3);
+   `pin` writes exact identities (`--check` previews); `verify` authenticates under explicit policy;
+   `test` runs suites against artifacts; `browse` explores Release metadata without payload verification.
+   The current suite command remains `validate` until its separately implemented rename to `test`.
+3. Input-file flags name their document: `--definition`, `--environment`, `--plan`, `--catalog`,
+   `--qualification-policy`, `--maintenance-policy`, `--verification-policy`, `--validation-config`
+   or `--overlay-inputs`. Do not introduce an ambiguous `--config`.
+4. `--output` selects a Definition output name; `--out` names a written path; `--format` selects stdout
+   encoding (`text`, `json`, or a graph encoding such as `mermaid` or `dot`); `--output-format` selects
+   a Definition packaging format. A producer's output type remains a separate catalog concept.
+5. `--view` selects a projection; `--format` selects its encoding.
+6. `--runtime` selects a container executable, never a boolean refresh option.
+7. Target selection uses `--platform os/arch`, not `--arch`.
+8. `--workspace` is private scratch space; `--run` selects an existing Run directory.
+9. Required flags declare `Required: true`; help does not encode requiredness as "(required)".
+10. Every visible flag has one line of help. Visible leaf commands admit `--ui` and `--no-color`;
+    command groups that display help are exempt.
+11. Positional arguments use lower-case `<name>` for required and `[name]` for optional arguments.
+12. Hidden commands are excluded from the naming migration, subject to the shared-policy exception above.
+
+An old visible command or flag name retains its meaning, argument type and accepted values for two minor
+releases after its replacement ships. Its spelling is reserved for that meaning throughout the window:
+the boolean `run generate --runtime` cannot become an executable selector until removal, and the suite
+runner's `validate` alias cannot be reused for offline validation while compatibility remains promised.
+After successful argument admission, using it emits one stderr line per deprecated spelling per invocation
+naming the replacement; help identifies
+the deprecated name. Required flags retain old names as aliases of the same flag, so the parser still checks
+requiredness before command work. A required-flag migration must preserve the command's coded usage
+failure and keep diagnostic help off stdout, even when the parser's default behavior differs.
+Notices never enter stdout or change the command's exit status.
+Authored-file forms follow the same window: missing newly introduced `kind` remains accepted during the
+window, and a moved version field retains its original decoder. SDK renames retain forwarding wrappers
+with `// Deprecated:` comments. This window does not revive already removed APIs or wire formats.
+
+For example, a replacement shipped in v0.2.0 may remove its old name no earlier than v0.4.0. Removal changes
+must identify the replacement's release and show no remaining callers in this repository, generated bundles
+or NVKE. Published records keep their original version dispatch and signed bytes; a vocabulary cleanup alone
+does not justify changing a record's major version. The helper and convention tests establish the migration
+mechanism; each command or decoder migration remains separate implementation work.
 
 ### 2. Context threading + subprocess cleanup-on-cancel
 
