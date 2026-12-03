@@ -89,14 +89,15 @@ offline `aicr verify` gate precedes byte-preserving layout import and packaging.
 ### 4. Inventory production precedes consuming builds
 
 The `release-inventory` catalog builder is in-process and has no source or tool invocation. It
-declares `schema: aicr-inventory-v1`, `outputType: file`, `artifactPath: inventory.yaml`, a `bindings` file,
+declares `schema: aicr-inventory-v1`, `outputType: file`, `artifactPath: inventory.yaml`,
 and an explicit `materials` map from inventory names to this Run's named chart or image outputs. Unlike
 ordinary component materials, these edges name output packages. They cannot select arbitrary components,
 another inventory, a consuming bundle, the Release or its publication root.
 
 ADR-20 owns its canonical publication-bound identity: schema, exact publication prefix and sorted material
-names, output formats and logical Build Digests. The bindings file is captured as an admitted compile input
-and checked before work; the recipe tree's file manifest also binds its bytes into consuming builds.
+names, output formats and logical Build Digests. The designed bindings-file extension, tracked in
+[#620](https://github.com/dsx-ai-factory/nvkr/issues/620), will capture and check a declared `bindings` file
+before work; the recipe tree's file manifest will also bind its bytes into consuming builds.
 Runtime package digests enter the inventory payload; they never retroactively change logical identity.
 
 The complete acyclic Plan orders sibling packaging before inventory production, then recipe and bundle

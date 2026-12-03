@@ -38,6 +38,10 @@ func TestQualificationInventoryProducerMembership(t *testing.T) {
 			{"exact", nil, ""},
 			{"missing sibling", func(p *delivery.PublicationDescription) { p.Outputs = p.Outputs[1:] }, e.CodeReleaseIncomplete},
 			{"equal digest sibling substitution", func(p *delivery.PublicationDescription) { p.Outputs[0].Name = "other" }, e.CodeReleaseIncomplete},
+			{"changed sibling build", func(p *delivery.PublicationDescription) {
+				p.Outputs[0].BuildDigest = "sha256:" + strings.Repeat("e", 64)
+			}, e.CodeVerifyFailed},
+			{"changed sibling kind", func(p *delivery.PublicationDescription) { p.Outputs[0].Kind = "oci" }, e.CodeVerifyFailed},
 			{"changed subject", func(p *delivery.PublicationDescription) { p.Outputs[0].Digest = "sha256:" + strings.Repeat("c", 64) }, e.CodeVerifyFailed},
 			{"changed prefix", func(p *delivery.PublicationDescription) {
 				p.Outputs[0].Reference = "registry.example.com/other/chart@" + p.Outputs[0].Digest
