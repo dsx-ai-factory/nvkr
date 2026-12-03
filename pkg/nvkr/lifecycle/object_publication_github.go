@@ -116,16 +116,8 @@ func ExecuteGitHubObjectPublication(ctx context.Context, plan *factory.Plan, nod
 			if len(node.Outputs) != 1 || artifact.ID != node.Outputs[0] {
 				continue
 			}
-			if err := os.MkdirAll(filepath.Dir(artifact.Path), 0o700); err != nil {
-				return e.Wrap(e.CodeImmutableViolation, err, "creating object publication record directory")
-			}
-			file, err := os.OpenFile(artifact.Path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-			if err != nil {
-				return e.Wrap(e.CodeImmutableViolation, err, "creating object publication observation")
-			}
-			_, writeErr := file.Write(raw)
-			if err := errors.Join(writeErr, file.Sync(), file.Close()); err != nil {
-				return e.Wrap(e.CodeImmutableViolation, err, "recording object publication observation")
+			if err := writeExclusiveRecord(artifact.Path, raw, "object publication observation"); err != nil {
+				return err
 			}
 			if options.Stdout != nil {
 				fmt.Fprintf(options.Stdout, "Published original signed artifact closure: s3://%s/%s/%s\n", s3.Bucket, s3.Prefix, locator.Key)

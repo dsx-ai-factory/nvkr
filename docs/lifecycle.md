@@ -892,7 +892,9 @@ Clearance and publication roots explain authorization and transport. These recor
 normal product authors do not construct and join them manually.
 
 Maintained inputs under `inputs/` use Definition and Environment; teaching selections live in `docs/examples/`. Superseded factory authoring APIs
-and their migration fixtures are removed; backward compatibility is not a requirement.
+and their migration fixtures are already removed; the deprecation window does not restore them.
+Future renames of visible commands, flags, authored-file forms and SDK APIs retain their old forms for
+two minor releases after the replacement ships, as required by ADR-17.
 The direct-output model uses Definition v5, catalog v3 and producer IR v4. Generated Run Plans use v5; Run and Release use v4. Older recipe layouts and cluster/placement fields
 are rejected before work. Current migration checks and maintained-input build evidence are tracked in reconciliation;
 historical Runs retain the authoring and wire contracts exercised at the time.

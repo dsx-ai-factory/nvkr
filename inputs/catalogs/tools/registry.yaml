@@ -156,6 +156,16 @@ components:
         none: true
       releaseExecutable: true
     source: kubectl-operator
+  native-capi-exec-init-image-main:
+    outputType: oci-image
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    prebuilt:
+      evidence:
+        none: true
+      image: docker.io/library/alpine@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+    source: nvke-deploy
   native-capi-exec-plugin-image:
     outputType: oci-image
     platforms:
@@ -456,7 +466,6 @@ imports:
     syft: syft-arm64
 - components:
     native-capi-exec-init-image: native-capi-exec-init-image
-    native-capi-exec-init-image-main: native-capi-exec-init-image
   path: ../shared/native-tools.yaml
   sha256: 1bbf5dee7d410d481fb75e4e962163c3a9cc3cf96051380ea736291f355d99b6
 kind: SourceBuildRegistry
