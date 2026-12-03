@@ -52,8 +52,6 @@ template:
     installTimeSettings:
       - from: sitespec.clusterName
         to: {component: nvke-controller, path: cluster.name}
-    components:
-      nvke-controller: chart
 ```
 
 `{$from: <path>}` is replaced by a value from the Release. `{$literal: <value>}` is copied as written and
@@ -84,7 +82,6 @@ seed:
   location: oci://registry.example.com/nvke/seed-bundle
   digest: sha256:<seed-bundle-hex>
   installTimeSettings: [...]  # copied unchanged
-  components: {...}           # copied unchanged
 ```
 
 `$from` can read two facts about each output. A fact is added only when a consumer's file needs it.
@@ -106,7 +103,8 @@ exports:
 `push` is optional and off by default. When it is `true`, the CI job also pushes the signed file and its bundle
 to `<repositoryPrefix>/exports/<name>`, under the Environment's publication prefix from ADR-20 §2 (see section
 4). The deployer owns that repository like the output repositories, so no registry setting is added. A Plan
-with `push: true` and no publication is refused with `NVKR-E-INVALID-CATALOG`.
+with `push: true` and no publication is refused with `NVKR-E-INVALID-CATALOG`. An output may not be named
+`exports`, just as it may not be named `release` or `releases`.
 
 Only the root Definition of a Run may list exports, and each `/outputs/<name>` must be one of its outputs. A
 template has no conditions, so a seed-only manifest and a seed-plus-site manifest are two specs, and each
@@ -154,30 +152,43 @@ of the job signs under the new attempt, and verify prints it.
 
 The signature is an in-toto statement. Its subject is the file and its SHA-256. Its predicate,
 `https://nvkr.dev/release-export/v1`, records the Release reference, the Run and attempt, and the SHA-256 of
-the spec and schema. It is encoded with the canonical codec under a new digest family, `nvkr.release-export`.
-The statement goes to the public transparency log, so a template must never hold a secret.
+the spec and schema. The attempt is the one that ran the export job, not the one that published the Release.
+It is encoded with the canonical codec under a new digest family, `nvkr.release-export`. The statement goes to
+the public transparency log, so a template must never hold a secret.
 
 With `push: true`, a step after the upload pushes the two files unchanged, each as one OCI artifact through
 `delivery.PushDocumentArtifact` (`pkg/nvkr/delivery/document_registry.go`). NVKR already pushes local
 evidence this way. Each artifact is one untagged manifest pushed by digest, with one layer whose media type is
 also the config media type, which OCI reads as the artifact type. The file uses
 `application/vnd.nvkr.release-export.v1+yaml`. The bundle uses the Sigstore bundle type NVKR already uses for
-SBOM attestations, `application/vnd.dev.sigstore.bundle.v0.3+json`. Two artifacts are simpler than one with
-two layers or a referrer, because the existing push and pull carry exactly one document and nothing has to
-discover the bundle. The file's artifact digest depends only on the file bytes, so a re-run pushes the same
-file reference.
+SBOM attestations, `application/vnd.dev.sigstore.bundle.v0.3+json`. The file's artifact digest depends only on
+the file bytes, so a re-run pushes the same file reference.
+
+The bundle's manifest also has an OCI `subject` that points at the file's manifest. NVKR already binds signed
+SBOM attachments to their output this way (`pkg/nvkr/delivery/layout.go`). The registry then lists the bundle
+as a referrer of the file, so the file reference alone finds it. Each re-run adds another bundle for the same
+file. NVKR turns off go-containerregistry's referrers tag fallback, so on a registry without the referrers API
+the push fails instead of writing a `sha256-<hex>` tag. GHCR support for the referrers API is assumed, and the
+GHCR acceptance run confirms it.
 
 The step prints both references as `oci://<repository>@sha256:<hex>` and writes them to the Run's job summary.
 The NVKR Run record is already final, so they are not added to it. NVKE's `manifestRef` points at the file
-reference.
+reference, and nothing else has to be kept.
 
 Only the push step gets the writer credential. It is the release target's writer, the one
-`githubRegistryEnvironment` (`pkg/nvkr/factory/github.go`) already gives publish and sign steps. Under the
-platform-token profile the job then has `packages: write`, which lasts for the whole job and which GitHub
-doesn't narrow to one package. NVKR writes only to the export repository and admits it before the push the
-same way it admits every other GHCR destination under ADR-20 (`cistore.AdmitPublication`). So the deployer
-creates the package, links it to the repository and keeps it private unless `allowPublicPackages` is set.
-OIDC stays at job scope.
+`githubRegistryEnvironment` (`pkg/nvkr/factory/github.go`) already gives publish and sign steps. NVKR writes
+only to the export repository and admits it before the push the same way it admits every other GHCR
+destination under ADR-20 (`cistore.AdmitPublication`). That admission needs the workflow token, which today
+only publish steps get, so the push step gets it too. Each credential profile behaves differently.
+
+- Platform token: the whole job has `packages: write`. NVKR refuses a missing export package, so the
+  Environment owner creates it, links it to the repository and keeps it private unless
+  `allowPublicPackages` is set.
+- Scoped production (`NVKR_REGISTRY_WRITE`): the writer is a separate secret, and the job has no `packages`
+  permission. NVKR creates a missing export package as private.
+- Development: a Plan with `push: true` is refused with `NVKR-E-ENGINE-CAPABILITY`.
+
+OIDC stays at job scope. The ADR-18 §8 export job profile in Follow-ups records these grants.
 
 If the push fails, the job fails with the coded error the existing registry path returns, such as
 `NVKR-E-UNAVAILABLE` or `NVKR-E-TIMEOUT`. The signed file and its bundle are already in the Run artifact. No
@@ -185,13 +196,13 @@ reference is printed, so nothing is claimed, even when the file reached the regi
 The Release stays published.
 
 The registry write and read are existing code on go-containerregistry, with their auth, bounds and errors. The
-new code is the export job's push step and the reference input of `release export verify`. No dependency is
-added.
+new code is the export job's push step, setting `subject` on the bundle push and checking it on pull, and in
+`release export verify` the reference input and the referrers lookup. No dependency is added.
 
 ### 5. The operator verifies before using the file
 
 ```text
-nvkr release export verify --reference REF --identity ID --issuer ISS --file F --bundle B [--out PATH]
+nvkr release export verify --reference REF --identity ID --issuer ISS --file F [--bundle B] [--out PATH]
 ```
 
 This command grants no Release authority. The operator first runs `nvkr release verify` for the same
@@ -204,14 +215,23 @@ signer is `NVKR-E-UNTRUSTED-SIGNER`, and a wrong file or Release is `NVKR-E-VERI
 `--file` and `--bundle` each take a local path or a pushed `oci://...@sha256:...` reference. A reference is
 read with `delivery.PullDocumentArtifact`, which checks the media type, the layer digest and the manifest
 digest, with the registry read options of `release verify`. A reference without a digest is
-`NVKR-E-UNPINNED-SOURCE`. The checks after that are the same, and the command still grants no Release
-authority.
+`NVKR-E-UNPINNED-SOURCE`. A pushed bundle must have the file's manifest as its `subject`. The checks after
+that are the same, and the command still grants no Release authority.
+
+`--bundle` may be left out only when `--file` is a reference, and otherwise the command fails with
+`NVKR-E-USAGE`. Verify then lists the file's referrers of the bundle artifact type through the referrers API,
+with no tag fallback. It reads at most 32 and refuses more with `NVKR-E-VERIFY-FAILED`, so the operator then
+names one with `--bundle`. It checks each bundle in digest order under `--identity`, `--issuer` and
+`--reference`, and succeeds on the first that passes every check. It prints that bundle's reference, Run and
+attempt. A bundle that fails doesn't block a later one, because only a bundle from the trusted signer for this
+file and Release can pass. If none passes, it returns the first bundle's error. A file with no bundle is
+`NVKR-E-VERIFY-FAILED`.
 
 The operator then gives the file to nvkectl, which checks each bundle against the digest in it. NVKE must
 confirm that nvkectl checks the pulled manifest against that digest. The Run artifact is always produced and
 the generated workflow keeps it for 7 days. Without `push`, the operator archives the file and its bundle with
-the deployment. With `push`, both stay reachable by digest after the Run artifact expires,
-for as long as the deployer keeps the repository.
+the deployment. With `push`, the file reference alone finds the file and its bundles after the
+Run artifact expires, for as long as the Environment owner keeps the repository.
 
 ### 6. Local preview
 
@@ -229,7 +249,7 @@ output is unverified. Neither signs. `release export` without `--spec` keeps tod
 
 - Environment values, values files and per-value flags
 - Conditions, loops and expressions in templates
-- Tags or referrers for a pushed export
+- Tags for a pushed export, including the referrers tag fallback
 - Signing outside GitHub keyless
 
 ## Consequences
@@ -240,7 +260,8 @@ output is unverified. Neither signs. `release export` without `--spec` keeps tod
   signed it.
 - Any consumer can use it. NVKR has no NVKE-specific code.
 - No public object, no CLI values and no change to today's `release export`.
-- With `push`, NVKE's `manifestRef` can point at a verified file by digest that outlives the Run artifact.
+- With `push`, NVKE's `manifestRef` alone is enough to find and verify the file after the Run artifact
+  expires.
 
 **Negative**
 
@@ -252,8 +273,10 @@ output is unverified. Neither signs. `release export` without `--spec` keeps tod
 - A hard-coded location or digest that is not a Release output is refused unless it is wrapped in `$literal`.
   Review still has to judge each `$literal`.
 - Without `push`, the signed file lives only with the Run and expires with the Run artifact.
-- With `push`, the export job holds the release writer, and under the platform-token profile that grant covers
-  every package the repository can write. The deployer must create the export package first.
+- With `push` under the platform-token profile, the export job's `packages: write` covers every package the
+  repository can write, and the Environment owner must create the export package first. Scoped production
+  has no such job-wide grant.
+- With `push`, every re-run leaves another bundle for the same file. Past 32 bundles, verify needs `--bundle`.
 
 ## Alternatives considered
 
@@ -269,7 +292,7 @@ output is unverified. Neither signs. `release export` without `--spec` keeps tod
 ## Follow-ups
 
 Tracked in #605, in order: render and validate, local preview, Definition and pins, signing and verify, the
-push, and the CI job.
+push, and the CI job. The push adds `exports` to the output names the Plan refuses.
 
 At acceptance, update ADR-01 (the `nvkr.release-export` family and predicate row), ADR-17 (the
 `release export verify` leaf), ADR-22 (the `export-file/v1` lock entry type), ADR-18 §8 (the export job
