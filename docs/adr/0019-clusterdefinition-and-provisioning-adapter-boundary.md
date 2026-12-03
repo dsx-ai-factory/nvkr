@@ -142,6 +142,7 @@ only; selected-component coverage remains AICR's responsibility. These concerns 
 installation schema. Secret references may appear in values, but secret values never enter the bundle.
 Install-time overrides, credentials, chart archive verification and installation acceptance remain downstream.
 Seed PostgreSQL awaits NVKE's chart choice, including whether seed and site need different components.
+Other inventory schemas, fully rendered catalog and installer derivations remain unadmitted and fail closed.
 
 The description reports metadata inspection separately from the publisher's declared
 qualification and establishes no payload, signature, installation or release-policy acceptance. It owns no

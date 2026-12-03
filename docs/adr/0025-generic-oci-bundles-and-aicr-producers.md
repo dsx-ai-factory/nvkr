@@ -49,7 +49,7 @@ Management bundles have a designed, publication-bound exception under
 [ADR-33](0033-management-cluster-bundle-inputs.md). Their real registry references enter only through an
 authenticated inventory material governed by ADR-20. The ordinary pinned-tool root and complete recipe/
 inventory closure use `bundle-oci` with byte-preserving layout import. Their toolchain is built inside the
-Run, not selected as a prebuilt execution image. The current accelerated-cluster producers retain their
+Run, not selected as a prebuilt execution image. The current producers in `inputs/catalogs/aicr` retain their
 existing behavior until separately migrated. Management bundles are reference-only: charts use coordinates
 and versions, images use one architecture-neutral index digest covering both native architectures. Neither
 chart archives nor image bytes are vendored, and rendering grants no air-gap or install-time chart verification

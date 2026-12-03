@@ -37,6 +37,11 @@ validation rechecks selection against those snapshots and binds each native Buil
 catalog digest. A platform set must select one stack for the whole set, not one per child.
 Composite members must share the same rebased ordered list, just as they share the singular stack.
 
+The currently admitted release-derived inventory declares its encoding and a nonempty explicit selection
+of named sibling outputs, without components or a catalog. It does not participate in catalog candidate
+selection. Its concrete platform schedules packaging work without inventing a native producer. ADR-20
+defines its publication-bound derivation contract.
+
 The designed management-bundle contract selects a catalog `release-inventory` component with
 `schema: aicr-inventory-v1`, a `file` result and explicit named chart/image output materials. It participates
 in catalog selection; its concrete platform schedules in-process projection after sibling packaging.

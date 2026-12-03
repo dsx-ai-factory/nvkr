@@ -153,7 +153,7 @@ A pinned-tool node runs through the shared helper launcher as an ordinary build 
   platform. The image is part of Build identity, so a static executable does not make its execution root
   invisible to identity. Management bundles instead require a toolchain built inside the Run under ADR-19/33,
   with explicit producer and consumer edges, authenticated native bytes and evidence. Selecting or publishing
-  a prebuilt execution image is not that implementation plan. Existing producers retain their behavior until
+  a prebuilt execution image does not satisfy this contract. Existing producers retain their behavior until
   separately migrated; the management extension remains unavailable until its complete contract is admitted.
 - **Platforms agree exactly.** The tool pin's platform must equal the producer's target platform and its
   toolchain platform. There is no emulation, cross-platform fallback or inferred alternative pin. A source

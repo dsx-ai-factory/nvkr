@@ -396,7 +396,8 @@ and configs in the producer catalog; AICR owns their semantics. Reference bundle
 images. AICR's offline sandbox gets no credentials; Run input reads and publication use separate credentials.
 Secret references are permitted, secret values excluded. Install-time chart archive verification, values
 validation and cluster acceptance stay downstream; seed PostgreSQL awaits NVKE input. This extension is
-not implemented, and no external hosted acceptance follows from the existing inventory contracts.
+not implemented, and no external hosted acceptance follows from the existing inventory contracts. Other
+inventory schemas, fully rendered catalog and installer derivations remain unadmitted and fail closed.
 
 Raw Debian outputs select one ordinary `host-package` producer. Existing sessions, result authentication,
 held files and lifecycle staging own execution and archive retention; OS consumers use the existing material

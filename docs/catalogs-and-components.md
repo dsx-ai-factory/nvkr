@@ -390,13 +390,13 @@ production follows sibling packaging and precedes recipe/bundle builds. Ordinary
 replace `derivedOutputs` through explicit schema migration. No new delivery format is introduced.
 
 Management recipe and bundle producers require toolchains built inside the Run on native Linux AMD64 and
-ARM64; the current prebuilt `toolchainImage` example above is not their implementation plan. Planning does
-not run AICR or prove coverage: a selected Helm component with no binding passes name checks but must fail
+ARM64. The example above describes the existing pinned-tool route. Planning does not run AICR or prove
+coverage: a selected Helm component with no binding passes name checks but must fail
 AICR resolution. Bundles contain references, including one image-index reference for both architectures,
 not chart or image bytes. AICR runs offline without credentials; the rest of the Run and downstream installs
 use their separately scoped credentials. Values can name Secrets but cannot contain secret values.
 
-These fields and routes must remain unavailable until implemented. The
+These fields and routes are unavailable until implemented. The
 [ledger](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-33.md) records the gap.
 
 ## Build tools and version stamps

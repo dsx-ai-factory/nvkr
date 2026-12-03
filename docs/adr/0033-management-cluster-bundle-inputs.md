@@ -1,6 +1,6 @@
 # ADR-33 — Management-cluster bundle inputs
 
-- **Decision status:** Accepted design (2026-12-02), management-plane revision 4.1 and the in-Run toolchain requirement in [#615](https://github.com/dsx-ai-factory/nvkr/issues/615).
+- **Decision status:** Accepted design (2026-12-02), management-cluster bundles with in-Run toolchains under [#615](https://github.com/dsx-ai-factory/nvkr/issues/615).
 - **Implementation maturity:** Designed, not implemented. [Reconciliation](reconciliation/adr-33.md) separates this contract from existing inventory and pinned-tool capabilities.
 - **Acceptance-test maturity:** Required cases below are not executed evidence. No management bundle, hosted Run or install is recorded by this decision.
 - **Deciders:** njhensley
@@ -95,7 +95,7 @@ another inventory, a consuming bundle, the Release or its publication root.
 ADR-20 owns its canonical publication-bound identity: schema, exact publication prefix and sorted material
 names, output formats and logical Build Digests. The bindings file is captured as an admitted compile input
 and checked before work; the recipe tree's file manifest also binds its bytes into consuming builds.
-Runtime package digests enter the inventory payload, never retroactively change logical identity.
+Runtime package digests enter the inventory payload; they never retroactively change logical identity.
 
 The complete acyclic Plan orders sibling packaging before inventory production, then recipe and bundle
 builds, verification, packaging and publication. Every named sibling package and its native evidence must be
@@ -130,6 +130,8 @@ Plan compilation boundary, including generation, drift checks and nightly dispat
 
 Failures use `invalid-catalog` and identify the offending name before any build. An ignore permits an
 inventory entry without a chart/image binding; it does not require every ignored name to be supplied.
+Rule 2 assumes one composite ships every role in the shared tree. A Release shipping only some roles would
+need a separately reviewed relaxation; the current contract cannot silently omit their bindings.
 
 These rules do not establish coverage. Counterexample: a config selects an enabled Helm component with no
 chart binding at all. Every supplied inventory name can pass all three rules, yet the selected component
@@ -146,17 +148,16 @@ AICR nor asserts chart-version compatibility. Maintained configs must not bypass
 
 Both `linux/amd64` and `linux/arm64` must have exact native tool pins and execution routes. The pinned
 executable, toolchain and runner platform must agree. No emulation or cross-platform fallback is admitted.
-The execution platform of a bundle renderer is not the architecture of the workloads its bundle references.
-Each selected native output retains its own recipe, bundle and inventory producer requirements. The inventory
-projection is in-process, but its scheduling platform matches that use; identical inventory bytes do not
-authorize cross-platform or sibling-result substitution.
+There is one architecture-neutral bundle output per config. Each producer names one native execution
+platform; that choice does not select the architecture of the referenced workloads or require duplicate
+bundle outputs. Acceptance must exercise both native tool pins. Each required producer use retains its own
+result and evidence; identical inventory bytes do not authorize sibling-result substitution.
 
 Toolchains are built inside the same Run as explicit required internal producers under ADR-19. Their pinned
 construction inputs, Build identities, native results and evidence bind the consuming build. The execution
-owner authenticates the exact produced image closure before use. Toolchain production and consumption are
-explicit acyclic edges; missing or substituted results prevent completion. Toolchains are not published or
-selected as prebuilt execution images. The earlier sketch's registry-pinned `toolchainImage` is not the
-management-bundle implementation plan. Existing producers retain their current behavior until migrated.
+owner authenticates the exact produced image closure before every consumer use, including the fixed
+`aicr verify` step. Toolchain production and consumption are explicit acyclic edges; missing or substituted results prevent completion. Toolchains are not published or
+selected as prebuilt execution images. Existing producers retain their current behavior until migrated.
 
 An inventory image reference is one architecture-neutral OCI image-index digest covering the required
 `linux/amd64` and `linux/arm64` children. It retains both native subjects and evidence; it must not substitute
@@ -206,6 +207,18 @@ Product recipe content can be reviewed beside the producers that consume it, wit
 installation engine. Package-before-build edges and captured directory inputs extend the compiler and
 executor contracts. The small ArtifactBindings name/kind reader introduces explicit format coupling;
 AICR retains all selection and recipe semantics.
+
+## Alternatives considered
+
+| Alternative | Decision |
+|---|---|
+| Link the AICR SDK into NVKR | Rejected for this flow. It adds AICR's dependency graph to NVKR, runs rendering in-process and ties renderer updates to NVKR releases. The pinned executable keeps version selection in the catalog and execution in the sandbox. Revisit for a concrete in-process requirement. |
+| Reimplement rendering without AICR | Rejected because it duplicates role composition, binding checks and rendering that AICR owns. |
+| Derive inventory membership from bindings | Rejected because the build graph would depend on interpreting AICR data. Explicit output selection owns membership; the name/kind check only validates it. |
+| Resolve early against placeholder digests | Deferred. It requires a second inventory mode; reconsider only if failures after packaging prove costly. |
+| Vendor charts into the bundle | Not admitted. Vendoring needs network, credentials and Helm inside the offline sandbox and still copies no image bytes. Referenced packages already belong to the Release. |
+| Publish components and bundles in separate Releases | Deferred until independent recipe iteration warrants an authenticated cross-Release producer-input contract. |
+| Render only outside NVKR | Retained for development with matching recipes, config, tool pin and inventory. It does not produce a signed bundle member or declare supported configs in a Release. |
 
 ## Acceptance evidence
 

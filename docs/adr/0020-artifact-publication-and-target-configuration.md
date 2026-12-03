@@ -49,7 +49,8 @@ admission before work. The destination must be fixed at Plan compilation. A diff
 derivation, Build Digest, evidence and publication; copying or rewriting an old inventory does not authorize
 new locations. Other Environment changes remain bound by Environment and Plan identity. This exception
 does not change source producer identities, signing policy, credentials or the downstream deployment boundary.
-This member is artifact bytes, not an ADR-31 description.
+This member is artifact bytes, not an ADR-31 description. Other inventory schemas, fully rendered catalog
+and installer derivations remain unadmitted and fail closed.
 
 The designed management-bundle extension in [ADR-33](0033-management-cluster-bundle-inputs.md) moves the
 derivation to a catalog `release-inventory` component emitting one regular file. Its canonical tagged
