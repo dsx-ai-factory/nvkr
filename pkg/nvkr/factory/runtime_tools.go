@@ -155,8 +155,8 @@ func runtimeGroupTargets(plan *Plan) (map[string]string, error) {
 			if err != nil {
 				return nil, err
 			}
-			if node.Kind != NodeBuild || producer.Platform != tool.Platform || producer.BuilderType != ir.BuilderPinnedTool || producer.ToolchainProducer == nil || producer.ToolchainProducer.Name != tool.Name {
-				return nil, e.New(e.CodeEngineCapability, "runtime requires an exact native pinned-tool consumer")
+			if node.Kind != NodeBuild || producer.Platform != tool.Platform || (producer.BuilderType != ir.BuilderPinnedTool && producer.BuilderType != ir.BuilderOCIHermetic) || producer.ToolchainProducer == nil || producer.ToolchainProducer.Name != tool.Name {
+				return nil, e.New(e.CodeEngineCapability, "runtime requires an exact native consumer")
 			}
 			targets[node.BuildTarget] = tool.Platform
 			used = true
@@ -176,4 +176,47 @@ func runtimeGroupFor(node Node, targets map[string]string) string {
 		return targets[node.BuildTarget]
 	}
 	return ""
+}
+
+// Keep every operation between runtime users in the same process. Otherwise a
+// chart package or inventory step can leave and reenter the group, creating a
+// scheduling cycle and forcing a serialized receipt handoff.
+func runtimeGroupClosure(ordered []Node, targets map[string]string) (map[string]string, error) {
+	groups, platforms, producers := map[string]string{}, map[string]bool{}, map[string]string{}
+	for _, node := range ordered {
+		if group := runtimeGroupFor(node, targets); group != "" {
+			groups[node.ID], platforms[group] = group, true
+		}
+		for _, output := range node.Outputs {
+			producers[output] = node.ID
+		}
+	}
+	for _, platform := range sortedKeys(platforms) {
+		after, before := map[string]bool{}, map[string]bool{}
+		for _, node := range ordered {
+			after[node.ID] = groups[node.ID] == platform
+			for _, input := range node.Inputs {
+				after[node.ID] = after[node.ID] || after[producers[input]]
+			}
+		}
+		for i := len(ordered) - 1; i >= 0; i-- {
+			node := ordered[i]
+			before[node.ID] = before[node.ID] || groups[node.ID] == platform
+			if before[node.ID] {
+				for _, input := range node.Inputs {
+					before[producers[input]] = true
+				}
+			}
+		}
+		for _, node := range ordered {
+			if !before[node.ID] || !after[node.ID] {
+				continue
+			}
+			if previous := groups[node.ID]; previous != "" && previous != platform {
+				return nil, e.New(e.CodeEngineCapability, "runtime groups require incompatible native owners")
+			}
+			groups[node.ID] = platform
+		}
+	}
+	return groups, nil
 }

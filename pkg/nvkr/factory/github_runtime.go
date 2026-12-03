@@ -63,7 +63,7 @@ func RunGitHubRuntime(ctx context.Context, plan *Plan, stageID string, options G
 	for _, node := range stage.Nodes {
 		nodeCtx, stop := context.WithTimeout(ctx, time.Duration(githubNodeTimeoutMinutes(node))*time.Minute)
 		err := githubProgress(nodeCtx, options, githubNodeLabel(plan, node), githubNodeDetails(plan, node), func(_ *githubStepProgress) error {
-			if _, internal := plan.internalToolForTarget(node.BuildTarget); !internal && node.IRNode == "" && node.Kind == NodeSBOM {
+			if _, internal := plan.internalToolForTarget(node.BuildTarget); !internal && node.IRNode == "" && node.Container != "" {
 				return launchGitHubUtility(nodeCtx, plan, node, options)
 			}
 			return operations.dispatch(nodeCtx, plan, node)

@@ -31,3 +31,8 @@ only the executor-supplied environment. NVKR supplies the read-only mounts, priv
 writable output, no-network container, and owned cancellation. Runtime production
 and consumption must use the same native Linux architecture. The produced runtime
 has no qualification claim.
+
+Ordinary source packaging producers may also select `toolchainTool` with
+`builderType: oci-hermetic`, no vendoring command and offline execution. They need
+a source-built runtime containing their declared tools. This minimal AICR runtime
+contains neither shell nor tar and therefore cannot run chart packaging commands.

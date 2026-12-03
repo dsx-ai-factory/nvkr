@@ -223,7 +223,6 @@ func componentForEvidence(nc catalog.NamedComponent, artifactHash, arch string,
 	if nc.BuilderType == catalog.BuilderPinnedTool {
 		// A pinned-tool result is produced bytes, never from-source: it records the
 		// wrapped-build lane and the exact executable that made it (ADR-27 §7).
-		toolchain := nc.ToolchainImage
 		executable := ""
 		if nc.ToolExecutable != nil {
 			executable = nc.ToolExecutable.ExecutableDigest
@@ -234,7 +233,7 @@ func componentForEvidence(nc catalog.NamedComponent, artifactHash, arch string,
 			{Name: "nvkr:outputType", Value: nc.OutputType},
 			{Name: "nvkr:tool", Value: "nvkr:tool/" + nc.Tool},
 			{Name: "nvkr:toolExecutable", Value: executable},
-			{Name: "nvkr:toolchain", Value: toolchain},
+			toolchainProperty(nc, arch),
 		}}
 		if artifactHash != "" {
 			c.Hashes = []Hash{{Alg: "SHA-256", Content: strings.TrimPrefix(artifactHash, "sha256:")}}
@@ -254,14 +253,13 @@ func componentForEvidence(nc catalog.NamedComponent, artifactHash, arch string,
 		return component
 	}
 	sourceProperty := Property{Name: "nvkr:repo", Value: nc.Repo}
-	toolchain := selectedToolchain(nc, arch)
 	purlValue := purl(nc.Repo, nc.Commit)
 	props := []Property{
 		{Name: "nvkr:fromSource", Value: "true"},
 		sourceProperty,
 		{Name: "nvkr:commit", Value: nc.Commit},
 		{Name: "nvkr:treeHash", Value: nc.TreeHash},
-		{Name: "nvkr:toolchain", Value: toolchain},
+		toolchainProperty(nc, arch),
 		{Name: "nvkr:outputType", Value: nc.OutputType},
 	}
 	sort.Slice(props, func(i, j int) bool { return props[i].Name < props[j].Name })
@@ -276,6 +274,15 @@ func componentForEvidence(nc catalog.NamedComponent, artifactHash, arch string,
 		c.Hashes = []Hash{{Alg: "SHA-256", Content: strings.TrimPrefix(artifactHash, "sha256:")}}
 	}
 	return c
+}
+
+// The selection is descriptive. The Build Digest binds the runtime producer;
+// observed runtime identities remain in the producer result and Run evidence.
+func toolchainProperty(nc catalog.NamedComponent, arch string) Property {
+	if nc.ToolchainTool != "" {
+		return Property{Name: "nvkr:toolchainTool", Value: nc.ToolchainTool}
+	}
+	return Property{Name: "nvkr:toolchain", Value: selectedToolchain(nc, arch)}
 }
 
 func selectedToolchain(nc catalog.NamedComponent, arch string) string {

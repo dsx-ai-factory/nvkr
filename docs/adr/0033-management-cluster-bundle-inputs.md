@@ -165,6 +165,12 @@ its native image closure to the producer and Build Digest. Hosted production and
 native runner process; serialized results and caller-supplied image IDs cannot restore that receipt.
 The pinned AICR release executable remains a separate tool input.
 
+An ordinary source packaging producer may select the same internal toolchain. This route admits
+offline `oci-hermetic` builds without vendoring; it preserves authenticated source staging and read-only
+inputs. Its source-built runtime supplies the declared command's tools, such as shell and tar. The
+executor clears the image entrypoint and invokes the declared command using the authenticated runtime
+identity. Networked vendoring, alternate builders and prebuilt image overrides are not admitted by this route.
+
 An inventory image reference is one architecture-neutral OCI image-index digest covering the required
 `linux/amd64` and `linux/arm64` children. It retains both native subjects and evidence; it must not substitute
 the renderer's native child digest. An acquired image pair needs admitted aggregate packaging before this

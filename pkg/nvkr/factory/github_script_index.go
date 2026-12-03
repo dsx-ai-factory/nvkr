@@ -78,6 +78,9 @@ func githubScriptNavigation(plan *Plan, files map[string][]byte) (map[string]git
 			if stage.DiskOutput != "" {
 				step = "run-disk"
 			}
+			if stage.RuntimeGroup != "" {
+				step = "run-runtime"
+			}
 			operation := githubScriptOperation{Node: node.ID, Step: step, Target: node.BuildTarget, Producer: node.IRNode}
 			if node.IRNode != "" {
 				producer := producers[node.BuildTarget][node.IRNode]

@@ -435,7 +435,11 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 			continue
 		}
 		if stage.RuntimeGroup != "" {
-			fmt.Fprintf(&body, "      - name: %s\n        id: run-runtime\n        run: %s\n", yamlSingle(stage.Name), githubRunnerCommand(plan, "run-runtime", "stage", stage.ID))
+			minutes, err := githubStageTimeoutMinutes(stage)
+			if err != nil {
+				return nil, err
+			}
+			fmt.Fprintf(&body, "      - name: %s\n        id: run-runtime\n        timeout-minutes: %d\n        run: %s\n", yamlSingle(stage.Name), minutes, githubRunnerCommand(plan, "run-runtime", "stage", stage.ID))
 			for _, member := range stage.Nodes {
 				writeGitHubOutputSteps(&body, plan, member, artifacts, nodeJobs, actions)
 			}
