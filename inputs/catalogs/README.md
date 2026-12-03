@@ -12,7 +12,7 @@ consumers move together. Producer keys and pins keep their existing contracts.
 
 | Catalog | Pin cohort and ownership |
 |---|---|
-| [`aicr`](aicr/registry.yaml) | NVIDIA AICR source products and acquired CLI release; independent AICR releases |
+| [`accelerated-clusters`](accelerated-clusters/registry.yaml) | NVIDIA AICR source products and acquired CLI release; independent AICR releases |
 | [`capnico`](capnico/registry.yaml) | Cluster API provider for NICo; its own upstream repository and release selection |
 | [`kubernetes-conformance`](kubernetes-conformance/registry.yaml) | Kubernetes test-version cohorts and Hydrophone; selected independently of the NVKE controller release |
 | [`local-path-provisioner`](local-path-provisioner/registry.yaml) | Rancher provisioner release, chart and helper-image pins |

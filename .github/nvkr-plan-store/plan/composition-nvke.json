@@ -1,5 +1,5 @@
 {
-  "effectiveDefinitionDigest": "sha256:1389051763a56507af31a17ddcc4cd7bf08964d523d5d63ce88d9a625b7f5cd1",
+  "effectiveDefinitionDigest": "sha256:ac299f06119c597a11c336b814eecc3bd59a7fc26971edd43a8498f6f23c9a09",
   "internalToolMembers": [
     {
       "apiVersion": "nvkr.dev/definition/v5",
@@ -310,7 +310,7 @@
   "kind": "CompositeDefinition",
   "members": [
     {
-      "digest": "sha256:06013783f5647a30e988f297adfd3c83941b0d5d4e9973b72372810b0d90eae2",
+      "digest": "sha256:5c8dacf836dff0d66f448e41c6397245a5ce276d44c0b9ff556bc65d6e3650e6",
       "name": "aicr-nvke-gb200"
     },
     {

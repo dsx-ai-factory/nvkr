@@ -17,7 +17,7 @@
       "platform": "linux/amd64"
     }
   ],
-  "effectiveDefinitionDigest": "sha256:1c79629c2ad5b691beb48cc15b33ea7beda2b242a11a3a66b8f36aac8d0ec752",
+  "effectiveDefinitionDigest": "sha256:6fc581c1776491d4bca10f34cf3475b17fe51e3a893884648a717a29f8311e3f",
   "internalToolMembers": [
     {
       "apiVersion": "nvkr.dev/definition/v5",
@@ -328,7 +328,7 @@
   "kind": "CompositeDefinition",
   "members": [
     {
-      "digest": "sha256:06013783f5647a30e988f297adfd3c83941b0d5d4e9973b72372810b0d90eae2",
+      "digest": "sha256:5c8dacf836dff0d66f448e41c6397245a5ce276d44c0b9ff556bc65d6e3650e6",
       "name": "aicr-nvke-gb200"
     },
     {
