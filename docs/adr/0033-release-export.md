@@ -167,9 +167,9 @@ the file bytes, so a re-run pushes the same file reference.
 The bundle's manifest also has an OCI `subject` that points at the file's manifest. NVKR already binds signed
 SBOM attachments to their output this way (`pkg/nvkr/delivery/layout.go`). The registry then lists the bundle
 as a referrer of the file, so the file reference alone finds it. Each re-run adds another bundle for the same
-file. NVKR turns off go-containerregistry's referrers tag fallback, so on a registry without the referrers API
-the push fails instead of writing a `sha256-<hex>` tag. GHCR support for the referrers API is assumed, and the
-GHCR acceptance run confirms it.
+file. The push keeps go-containerregistry's referrers tag fallback on. The `sha256-<hex>` fallback tag is
+only an index. Verify selects by the file digest and trusts only a bundle that passes the signer check.
+The GHCR acceptance run confirms that the push and lookup work.
 
 The step prints both references as `oci://<repository>@sha256:<hex>` and writes them to the Run's job summary.
 The NVKR Run record is already final, so they are not added to it. NVKE's `manifestRef` points at the file
@@ -219,13 +219,15 @@ digest, with the registry read options of `release verify`. A reference without 
 that are the same, and the command still grants no Release authority.
 
 `--bundle` may be left out only when `--file` is a reference, and otherwise the command fails with
-`NVKR-E-USAGE`. Verify then lists the file's referrers of the bundle artifact type through the referrers API,
-with no tag fallback. It reads at most 32 and refuses more with `NVKR-E-VERIFY-FAILED`, so the operator then
-names one with `--bundle`. It checks each bundle in digest order under `--identity`, `--issuer` and
-`--reference`, and succeeds on the first that passes every check. It prints that bundle's reference, Run and
-attempt. A bundle that fails doesn't block a later one, because only a bundle from the trusted signer for this
-file and Release can pass. If none passes, it returns the first bundle's error. A file with no bundle is
-`NVKR-E-VERIFY-FAILED`.
+`NVKR-E-USAGE`. Verify then lists the file's referrers of the bundle artifact type, with the standard OCI
+referrers tag fallback on. It follows ADR-04 §5's discovery bounds, admitting at most 256 descriptors and
+searching at most 32 candidates for the predicate. Predicate annotations prioritize candidates without
+excluding them, and digest order normalizes the registry's ordering. Verify checks each candidate under
+`--identity`, `--issuer` and `--reference`, and succeeds on the first that passes every check. It prints that
+bundle's reference, Run and attempt. A bundle that fails doesn't block a later one, because only a bundle from
+the trusted signer for this file and Release can pass. If none passes, the last candidate failure determines
+the code. A file with no bundle is `NVKR-E-VERIFY-FAILED`. After the job summary expires, the operator can
+list the file's referrers with any OCI client to find a bundle reference for `--bundle`.
 
 The operator then gives the file to nvkectl, which checks each bundle against the digest in it. NVKE must
 confirm that nvkectl checks the pulled manifest against that digest. The Run artifact is always produced and
@@ -249,7 +251,7 @@ output is unverified. Neither signs. `release export` without `--spec` keeps tod
 
 - Environment values, values files and per-value flags
 - Conditions, loops and expressions in templates
-- Tags for a pushed export, including the referrers tag fallback
+- Human-readable tags for a pushed export
 - Signing outside GitHub keyless
 
 ## Consequences
@@ -276,7 +278,8 @@ output is unverified. Neither signs. `release export` without `--spec` keeps tod
 - With `push` under the platform-token profile, the export job's `packages: write` covers every package the
   repository can write, and the Environment owner must create the export package first. Scoped production
   has no such job-wide grant.
-- With `push`, every re-run leaves another bundle for the same file. Past 32 bundles, verify needs `--bundle`.
+- With `push`, every re-run leaves another bundle for the same file. A bundle beyond the 32-candidate search
+  budget needs `--bundle`.
 
 ## Alternatives considered
 
