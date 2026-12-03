@@ -179,6 +179,8 @@ func TestOSWorkflowNVKESourceHandoffRejectsInvalidLists(t *testing.T) {
 				{"object instead of array", `{ "commit": "` + strings.Repeat("a", 40) + `", "treeHash": "` + strings.Repeat("b", 40) + `" }`},
 				{"missing fields", `[{}]`},
 				{"non-string commit", `[{"commit":1,"treeHash":"` + strings.Repeat("b", 40) + `"}]`},
+				{"commit trailing newline", `[{"commit":"` + strings.Repeat("a", 40) + `\n","treeHash":"` + strings.Repeat("b", 40) + `"}]`},
+				{"tree trailing newline", `[{"commit":"` + strings.Repeat("a", 40) + `","treeHash":"` + strings.Repeat("b", 40) + `\n"}]`},
 				{"valid then malformed row", `[{"commit":"` + strings.Repeat("a", 40) + `","treeHash":"` + strings.Repeat("b", 40) + `"},{"commit":"invalid","treeHash":null}]`},
 			} {
 				t.Run(row.name, func(t *testing.T) {
