@@ -331,6 +331,7 @@ func cloneCatalog(in *Catalog) (*Catalog, error) {
 		return nil, e.Wrap(e.CodeInternal, err, "cloning catalog stack base")
 	}
 	out.sourcePins = make(map[string]Pin, len(in.sourcePins))
+	out.sourceNames = cloneStringMap(in.sourceNames)
 	for name, pin := range in.sourcePins {
 		out.sourcePins[name] = clonePin(pin)
 	}

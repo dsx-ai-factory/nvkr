@@ -1,0 +1,213 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+---
+name: NVKR S3 access probe
+
+# Shows that the AWS role NVKR publishes node images with does what it was granted and nothing more.
+# It assumes the role through GitHub OIDC from the nvkr-release environment, writes one tiny text file
+# under the role's prefix, reads it back, and checks that the actions the role must not have are denied.
+#
+# It publishes no NVKR artifact and writes no signed record. It does not show that the hardware site can
+# fetch an object, that the CDN serves the prefix, or that the publication route works end to end; it
+# shows only what the role and the bucket policy allow and refuse for this identity.
+#
+# The role trusts only this repository's nvkr-release environment on refs/heads/main, so a run from any
+# other branch is refused before a request is made. The role cannot delete objects, so each run leaves
+# one small text file under <prefix>/_probe/ for the bucket owner to remove.
+#
+# The role ARN is read from the nvkr-release environment secret S3_PUBLISH_AWS_ROLE_ARN, so the log
+# masks it. The bucket and region are read from the environment variables S3_PUBLISH_BUCKET and
+# S3_PUBLISH_AWS_REGION. None of the three is in this file, and the run never prints them. This
+# repository is public, so nothing about the AWS account belongs in the source.
+#
+# s3:ListMultipartUploadParts is listed by ADR-20 for the writer and may be missing from the role's
+# policy. The multipart step records it as information, not as a failure, so a missing grant is visible
+# without blocking this check. s3:GetObjectVersion is also listed by ADR-20 but this probe does not
+# exercise it, so a green run says nothing about that grant.
+
+'on':
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: nvkr-s3-access-probe-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: Probe the publishing role
+    if: github.repository == 'dsx-ai-factory/nvkr'
+    runs-on: ubuntu-24.04
+    environment: nvkr-release
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+    env:
+      PROBE_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+      BUCKET: ${{ vars.S3_PUBLISH_BUCKET }}
+      PREFIX: nvkr-packages/os-image
+    steps:
+      # The role trusts the main branch's environment, so a run from anywhere else would fail at the
+      # credential step. Say so first, and check the configured values before any request. A failure
+      # names the variable, never its value.
+      - name: Admit the dispatch
+        env:
+          REF: ${{ github.ref }}
+          ROLE_ARN: ${{ secrets.S3_PUBLISH_AWS_ROLE_ARN }}
+          REGION: ${{ vars.S3_PUBLISH_AWS_REGION }}
+        run: |
+          set -euo pipefail
+          if [ "$REF" != refs/heads/main ]; then
+            echo "::error::the role trusts refs/heads/main, not $REF"
+            exit 1
+          fi
+          if ! [[ "$ROLE_ARN" =~ ^arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$ ]]; then
+            echo "::error::the nvkr-release secret S3_PUBLISH_AWS_ROLE_ARN is missing or is not an IAM role ARN"
+            exit 1
+          fi
+          if ! [[ "$BUCKET" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]]; then
+            echo "::error::the nvkr-release variable S3_PUBLISH_BUCKET is missing or is not a plain bucket name"
+            exit 1
+          fi
+          if ! [[ "$REGION" =~ ^[a-z]{2}(-[a-z]+)+-[0-9]$ ]]; then
+            echo "::error::the nvkr-release variable S3_PUBLISH_AWS_REGION is missing or is not an AWS region"
+            exit 1
+          fi
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.S3_PUBLISH_AWS_ROLE_ARN }}
+          aws-region: ${{ vars.S3_PUBLISH_AWS_REGION }}
+
+      - name: Confirm the role was assumed
+        run: |
+          set -euo pipefail
+          aws sts get-caller-identity --no-cli-pager > /dev/null
+          echo 'the role was assumed'
+          {
+            echo '### S3 access probe'
+            echo
+            echo "Prefix \`$PREFIX/\`, probe \`$PROBE_ID\`."
+            echo
+            echo '| Check | Result | Verdict |'
+            echo '|---|---|---|'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Write a file under the prefix and read it back
+        run: |
+          set -euo pipefail
+          key="$PREFIX/_probe/$PROBE_ID.txt"
+          printf 'nvkr s3 access probe %s\n' "$PROBE_ID" > "$RUNNER_TEMP/probe.txt"
+          want="$(sha256sum "$RUNNER_TEMP/probe.txt" | cut -d ' ' -f 1)"
+
+          aws s3api put-object --bucket "$BUCKET" --key "$key" \
+            --body "$RUNNER_TEMP/probe.txt" --if-none-match '*' --no-cli-pager > /dev/null
+          echo '| write under the prefix (create-only) | allowed | ok |' >> "$GITHUB_STEP_SUMMARY"
+
+          aws s3api get-object --bucket "$BUCKET" --key "$key" \
+            "$RUNNER_TEMP/readback.txt" --no-cli-pager > /dev/null
+          got="$(sha256sum "$RUNNER_TEMP/readback.txt" | cut -d ' ' -f 1)"
+          if [ "$got" != "$want" ]; then
+            echo "::error::the object read back with a different digest than was written"
+            echo '| read back the same bytes | digest differs | FAILED |' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo '| read back the same bytes | allowed | ok |' >> "$GITHUB_STEP_SUMMARY"
+
+          # A second create-only write to the same key must be refused by S3 itself.
+          if aws s3api put-object --bucket "$BUCKET" --key "$key" \
+            --body "$RUNNER_TEMP/probe.txt" --if-none-match '*' --no-cli-pager \
+            > /dev/null 2> "$RUNNER_TEMP/second.err"; then
+            echo '| second create-only write to the same key | accepted | INFO: not refused |' >> "$GITHUB_STEP_SUMMARY"
+          elif grep -Eq 'PreconditionFailed|\(412\)' "$RUNNER_TEMP/second.err"; then
+            echo '| second create-only write to the same key | refused (412) | ok |' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo '| second create-only write to the same key | failed | INFO: another reason |' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # Each of these must be refused. An unexpected allow fails the run, because the role would be
+      # broader than the request that created it.
+      - name: Check what the role must not do
+        run: |
+          set -uo pipefail
+          failed=0
+          probe_key="$PREFIX/_probe/$PROBE_ID.txt"
+          outside_key="nvkr-packages/_outside-probe/$PROBE_ID.txt"
+
+          # When a check that must be denied is allowed it may write an object, and the role cannot
+          # delete it. The key is recorded so the bucket owner can find and remove it.
+          leftover=''
+          expect_denied() {
+            local label="$1"
+            shift
+            if "$@" > /dev/null 2> "$RUNNER_TEMP/denied.err"; then
+              echo "::error::$label was allowed; the role is broader than intended"
+              printf '| %s | allowed | UNEXPECTED |\n' "$label" >> "$GITHUB_STEP_SUMMARY"
+              if [ -n "$leftover" ]; then
+                echo "::error::the object $leftover was written and the role cannot delete it; ask the bucket owner to remove it"
+                printf '| remove this object (the role cannot delete it) | %s | ACTION: bucket owner |\n' "$leftover" >> "$GITHUB_STEP_SUMMARY"
+              fi
+              failed=1
+            elif grep -Eq 'AccessDenied|\(403\)|Forbidden' "$RUNNER_TEMP/denied.err"; then
+              printf '| %s | denied | ok |\n' "$label" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::error::$label failed for a reason other than access denied: $(head -c 300 "$RUNNER_TEMP/denied.err")"
+              printf '| %s | failed | NOT A DENIAL |\n' "$label" >> "$GITHUB_STEP_SUMMARY"
+              failed=1
+            fi
+          }
+
+          # Sends the same create-only header as the real publisher, so a bucket rule that requires it
+          # cannot turn this into a denial for the wrong reason.
+          leftover="$outside_key"
+          expect_denied 'write outside the os-image prefix' \
+            aws s3api put-object --bucket "$BUCKET" --key "$outside_key" \
+            --body "$RUNNER_TEMP/probe.txt" --if-none-match '*' --no-cli-pager
+          leftover=''
+          expect_denied 'delete an object' \
+            aws s3api delete-object --bucket "$BUCKET" --key "$probe_key" --no-cli-pager
+          expect_denied 'list the prefix' \
+            aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "$PREFIX/" --max-keys 1 --no-cli-pager
+
+          exit "$failed"
+
+      # A node image uploads in parts, so the multipart calls matter. The upload is aborted, never
+      # completed, so it leaves no object. ListParts needs s3:ListMultipartUploadParts, which ADR-20
+      # lists for the writer; its result is recorded, not enforced.
+      - name: Check a multipart upload
+        run: |
+          set -euo pipefail
+          key="$PREFIX/_probe/$PROBE_ID-multipart.bin"
+          upload_id="$(aws s3api create-multipart-upload --bucket "$BUCKET" --key "$key" \
+            --query UploadId --output text --no-cli-pager)"
+
+          # An upload that is started and not aborted holds storage until the bucket owner removes it,
+          # so a failed cleanup is reported with the key and upload ID instead of being swallowed.
+          abort_upload() {
+            if ! aws s3api abort-multipart-upload --bucket "$BUCKET" --key "$key" --upload-id "$upload_id" --no-cli-pager > /dev/null 2>&1; then
+              echo "::error::could not abort the multipart upload $upload_id for $key; ask the bucket owner to abort it"
+              printf '| abort the multipart upload | failed | ACTION: bucket owner aborts upload %s of %s |\n' "$upload_id" "$key" >> "$GITHUB_STEP_SUMMARY"
+              return 1
+            fi
+          }
+          trap abort_upload EXIT
+          echo '| start a multipart upload | allowed | ok |' >> "$GITHUB_STEP_SUMMARY"
+
+          aws s3api upload-part --bucket "$BUCKET" --key "$key" --upload-id "$upload_id" \
+            --part-number 1 --body "$RUNNER_TEMP/probe.txt" --no-cli-pager > /dev/null
+          echo '| upload a part | allowed | ok |' >> "$GITHUB_STEP_SUMMARY"
+
+          if aws s3api list-parts --bucket "$BUCKET" --key "$key" --upload-id "$upload_id" \
+            --no-cli-pager > /dev/null 2> "$RUNNER_TEMP/list-parts.err"; then
+            echo '| list the upload'"'"'s parts | allowed | ok |' >> "$GITHUB_STEP_SUMMARY"
+          elif grep -Eq 'AccessDenied|\(403\)|Forbidden' "$RUNNER_TEMP/list-parts.err"; then
+            echo '| list the upload'"'"'s parts | denied | INFO: s3:ListMultipartUploadParts is missing (ADR-20 lists it) |' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo '| list the upload'"'"'s parts | failed | INFO: another reason |' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          trap - EXIT
+          abort_upload
+          echo '| abort the multipart upload | allowed | ok |' >> "$GITHUB_STEP_SUMMARY"

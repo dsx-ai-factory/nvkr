@@ -36,7 +36,7 @@ func ValidateBootInventoryAttempt(reference string, attempt StoredObject) error 
 		return e.New(e.CodeVerifyFailed, "boot recovery requires its exact attempted inventory object")
 	}
 	if attempt.VersionID != "" || attempt.ETag != "" {
-		return validateBootPin(attempt)
+		return ValidateBootPin(attempt)
 	}
 	return nil
 }
@@ -63,7 +63,7 @@ func commitBootInventory(ctx context.Context, store ObjectStore, object Object, 
 			return StoredObject{}, e.New(e.CodeVerifyFailed, "boot inventory provider changed exact object")
 		}
 		attempt = observed
-		if err := validateBootPin(observed); err != nil {
+		if err := ValidateBootPin(observed); err != nil {
 			return StoredObject{}, err
 		}
 	}

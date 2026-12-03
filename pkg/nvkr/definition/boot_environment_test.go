@@ -5,6 +5,7 @@ package definition
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
@@ -188,6 +189,49 @@ func TestBootFieldsPreserveNativeYAMLVersionedRoundTrip(t *testing.T) {
 			after, err := decoded.Digest()
 			if err != nil || before != after {
 				t.Fatalf("native YAML roundtrip changed identity: before=%s after=%s err=%v", before, after, err)
+			}
+		})
+	}
+}
+
+func TestBootBearerReaderIsDedicatedSecret(t *testing.T) {
+	for _, tc := range []struct {
+		name, ref string
+		edit      func(*Environment)
+		code      e.Code
+	}{
+		{name: "dedicated secret", ref: "github:BOOT_READER_TOKEN"},
+		{name: "production registry writer", ref: ProductionRegistryWriteCredential, code: e.CodeTrustPolicyMissing},
+		{name: "production registry reader", ref: "github:NVKR_REGISTRY_READ", code: e.CodeTrustPolicyMissing},
+		{name: "development registry writer", ref: "github:nvkr_dev_registry_write", code: e.CodeTrustPolicyMissing},
+		{name: "CI storage writer", ref: "github:NVKR_CI_STORAGE_WRITE_TOKEN", code: e.CodeTrustPolicyMissing},
+		{name: "publication writer", ref: "github:registry", code: e.CodeTrustPolicyMissing},
+		{name: "toolchain reader", ref: "github:TOOL_READER", edit: func(x *Environment) {
+			x.ToolchainAccess = &ToolchainAccess{PrivateRoots: []string{"ghcr.io/example/tools"},
+				Reader: &ToolchainReader{CredentialRef: "github:TOOL_READER", UsernameRef: "github:TOOL_ACCOUNT"}}
+		}, code: e.CodeTrustPolicyMissing},
+		{name: "toolchain account variable name", ref: "github:TOOL_ACCOUNT", edit: func(x *Environment) {
+			x.ToolchainAccess = &ToolchainAccess{PrivateRoots: []string{"ghcr.io/example/tools"},
+				Reader: &ToolchainReader{CredentialRef: "github:TOOL_READER", UsernameRef: "github:TOOL_ACCOUNT"}}
+		}},
+		{name: "source reader", ref: "github:SOURCE_TOKEN", edit: func(x *Environment) {
+			x.SourceAccess = map[string]SourceAccess{"https://github.com/example/source.git": {CredentialRef: "github:SOURCE_TOKEN"}}
+		}, code: e.CodeTrustPolicyMissing},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			x := bootEnvironmentFixture()
+			x.Publication.ObjectStores[0].Serving.ReaderMode, x.Publication.ObjectStores[0].Serving.CredentialRef = "bearer", tc.ref
+			if tc.edit != nil {
+				tc.edit(&x)
+			}
+			err := x.Validate()
+			if tc.code != "" {
+				requireCode(t, err, tc.code)
+				if !strings.Contains(err.Error(), "dedicated secret") {
+					t.Fatalf("refusal is not the reader check: %v", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
 			}
 		})
 	}

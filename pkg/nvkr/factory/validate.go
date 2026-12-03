@@ -138,7 +138,7 @@ func (plan Plan) validatePlanInputs() ([]packageSpec, error) {
 	if environmentDigest != plan.EnvironmentDigest {
 		return nil, e.New(e.CodeUnverifiedRef, "run plan environment does not match environmentDigest")
 	}
-	if err := plan.Qualification.ValidatePlanTier(plan.Environment.Signing); err != nil {
+	if err := plan.Qualification.ValidatePlanTier(plan.Environment); err != nil {
 		return nil, err
 	}
 	packages, targets, routes, err := derivePublication(plan.Definition, plan.Environment, plan.Builds)

@@ -1,3 +1,4 @@
+# Machine-managed by `nvkr catalog pin` / `nvkr catalog bump`. Do not hand-edit.
 apiVersion: nvkr.dev/lock/v1
 artifacts:
   ubuntu-installer-iso:
@@ -10,6 +11,11 @@ artifacts:
     tag: 26.04.1
 kind: PinLock
 pins:
+  nvidia-workload-identity:
+    commit: cd76f1d5ab4a887b9577ff601ce7cda52d5003b4
+    sourceDateEpoch: 1792708538
+    tag: v1.15.0
+    treeHash: b9c85948e417d42d7529d2306f1b80db61c629ae
   nvke-cni-calico-source:
     commit: 2cfd00081b468d85a4894ec17e9deac13c9d8169
     sourceDateEpoch: 1793236039
@@ -31,15 +37,15 @@ pins:
     tag: v0.23.0
     treeHash: a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53
   nvke-os:
-    commit: 2cfd00081b468d85a4894ec17e9deac13c9d8169
-    sourceDateEpoch: 1793236039
-    tag: v0.23.0
-    treeHash: a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53
+    commit: 643e5eb773a5d9834564089461403e1c16f37b64
+    sourceDateEpoch: 1796146786
+    tag: 643e5eb773a5d9834564089461403e1c16f37b64
+    treeHash: d6a2a3af5ac4cced018a17663bfeb0b02601413e
   nvke-spire-agent-source:
-    commit: 2cfd00081b468d85a4894ec17e9deac13c9d8169
-    sourceDateEpoch: 1793236039
-    tag: v0.23.0
-    treeHash: a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53
+    commit: 643e5eb773a5d9834564089461403e1c16f37b64
+    sourceDateEpoch: 1796146786
+    tag: 643e5eb773a5d9834564089461403e1c16f37b64
+    treeHash: d6a2a3af5ac4cced018a17663bfeb0b02601413e
   ovn-kubernetes:
     commit: 8af51273d52dfa07454435d18d37230e582d797a
     sourceDateEpoch: 1792137152
