@@ -48,7 +48,7 @@ func TestCatalogRegenerateOverlaysFlags(t *testing.T) {
 			}
 			_, err := runCLIWithCapturedStdout(t, app, append([]string{"nvkr", "catalog", "regenerate-overlays"}, tc.args...)...)
 			if tc.args == nil {
-				if err == nil || !strings.Contains(err.Error(), `Required flag "config" not set`) {
+				if err == nil || !strings.Contains(err.Error(), `Required flag "overlay-inputs" not set`) {
 					t.Fatalf("missing config was not rejected before owner I/O: %v", err)
 				}
 			} else if !errors.Is(err, admitted) {
