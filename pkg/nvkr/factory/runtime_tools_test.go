@@ -62,6 +62,9 @@ func TestRunBuiltRuntimeCompilation(t *testing.T) {
 			if err := plan.Validate(); err != nil {
 				t.Fatal(err)
 			}
+			if err := requirePinnedToolDependencies(plan, resolvedDependencies(plan)); err != nil {
+				t.Fatalf("Run-built runtime lost separate pinned executable provenance: %v", err)
+			}
 			if err := admitInternalToolExecution(plan); err != nil {
 				t.Fatal(err)
 			}
