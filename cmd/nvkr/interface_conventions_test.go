@@ -240,6 +240,8 @@ func TestInterfaceConventionDetection(t *testing.T) {
 		want string
 	}{
 		{"self migration", deprecatedNames(&cli.Command{Name: "probe", Flags: []cli.Flag{&cli.StringFlag{Name: "config", Usage: "input"}}}, map[string]string{"--config": "--config"}), "probe | R03 | --config"},
+		{"migration without hook", &cli.Command{Name: "probe", Description: "Deprecated: --config is deprecated; use --catalog.", Flags: []cli.Flag{&cli.StringFlag{Name: "catalog", Aliases: []string{"config"}, Usage: "input"}}}, "probe | R03 | --config"},
+		{"migration without replacement", &cli.Command{Name: "probe", Description: "Deprecated: --config is deprecated; use --catalog.", Before: func(*cli.Context) error { return nil }, Flags: []cli.Flag{&cli.StringFlag{Name: "config", Usage: "input"}}}, "probe | R03 | --config"},
 		{"help-only migration", &cli.Command{Name: "probe", Description: "Deprecated: --config is deprecated; use --catalog.", Flags: []cli.Flag{&cli.StringFlag{Name: "config", Usage: "input"}}}, "probe | R03 | --config"},
 		{"document", &cli.Command{Name: "probe", Flags: []cli.Flag{&cli.StringFlag{Name: "config", Usage: "input"}}}, "probe | R03 | --config"},
 		{"encoding", &cli.Command{Name: "probe", Flags: []cli.Flag{&cli.BoolFlag{Name: "json", Usage: "JSON"}}}, "probe | R04 | --json"},
