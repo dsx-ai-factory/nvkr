@@ -257,6 +257,9 @@ func compileArtifactGraph(plan Plan, tools map[string]catalog.ToolPin, packageSp
 			MediaType: packageSpecMediaType(spec), Path: filepath.ToSlash(filepath.Join(".nvkr", "factory", "packages", spec.Name)), Producer: nodeID}
 	}
 
+	if err := bindInventoryPackageEdges(plan, nodes, artifacts); err != nil {
+		return ArtifactGraph{}, err
+	}
 	routes := append([]Route(nil), plan.Routes...)
 	sort.Slice(routes, func(i, j int) bool { return routes[i].Name < routes[j].Name })
 	for _, route := range routes {
@@ -294,6 +297,7 @@ func compileArtifactGraph(plan Plan, tools map[string]catalog.ToolPin, packageSp
 	if err := addObjectPublicationDataflow(&plan, runsOn); err != nil {
 		return ArtifactGraph{}, err
 	}
+	bindInventoryContexts(&plan)
 	return plan.Graph, nil
 }
 

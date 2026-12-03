@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"sort"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
@@ -18,6 +19,9 @@ import (
 func CompileDocuments(ctx context.Context, definitionPath string, definition authored.Definition,
 	environmentPath string, delivery authored.Environment, generatorVersion string,
 ) (*Plan, error) {
+	if err := definition.ValidateAuthored(); err != nil {
+		return nil, err
+	}
 	return compileDocumentsWithLoader(ctx, definitionPath, definition, environmentPath, delivery, generatorVersion,
 		func(ctx context.Context, spec authored.Catalog) (*catalog.Stack, error) {
 			return loadFactoryCatalogStack(ctx, definitionPath, spec)
@@ -151,6 +155,9 @@ func loadFactoryCatalogStack(ctx context.Context, definitionPath string, catalog
 // Compile derives the complete Run plan from admitted inputs and a resolved catalog.
 // Catalog overrides require CompileDocuments so each path has an explicit base.
 func Compile(ctx context.Context, definition authored.Definition, delivery authored.Environment, stack *catalog.Stack, generatorVersion string) (*Plan, error) {
+	if err := definition.ValidateAuthored(); err != nil {
+		return nil, err
+	}
 	if len(definition.Catalogs) != 0 {
 		return nil, e.New(e.CodeUsage, "catalog lists require CompileDocuments")
 	}
@@ -250,26 +257,39 @@ func compileWithTargetStacksFor(ctx context.Context, definition authored.Definit
 	}
 	internalBuilds := plan.Builds
 	plan.Builds = nil
-	for _, target := range definition.Outputs {
-		if err := ctx.Err(); err != nil {
-			return nil, e.Wrap(e.CodeTimeout, err, "factory compilation canceled")
-		}
-		if target.Derived != nil {
-			continue
-		}
-		targetStack := stack
-		if selected := targetStacks[target.Name]; selected != nil {
-			targetStack = selected
-		}
-
-		for _, selection := range nativeOutputSelections(target) {
-			build, err := compileOutputBuild(selection, delivery, targetStack, runtimes)
+	// Inventory inputs can name only chart/image packages. Compile those exact
+	// output requirements before binding inventory-containing bundle graphs.
+	for pass := 0; pass < 2; pass++ {
+		for _, target := range definition.Outputs {
+			if err := ctx.Err(); err != nil {
+				return nil, e.Wrap(e.CodeTimeout, err, "factory compilation canceled")
+			}
+			if target.Derived != nil {
+				continue
+			}
+			targetStack := stack
+			if selected := targetStacks[target.Name]; selected != nil {
+				targetStack = selected
+			}
+			inventory := len(inventoryComponents(target, targetStack.Catalog)) != 0
+			if inventory != (pass == 1) {
+				continue
+			}
+			bindings, err := inventoryBindings(target, definition, delivery, targetStack.Catalog, plan.Builds)
 			if err != nil {
 				return nil, err
 			}
-			plan.Builds = append(plan.Builds, build)
+
+			for _, selection := range nativeOutputSelections(target) {
+				build, err := compileOutputBuildWithInventories(selection, delivery, targetStack, bindings, runtimes)
+				if err != nil {
+					return nil, err
+				}
+				plan.Builds = append(plan.Builds, build)
+			}
 		}
 	}
+	sort.Slice(plan.Builds, func(i, j int) bool { return plan.Builds[i].Name < plan.Builds[j].Name })
 	plan.Builds = append(plan.Builds, internalBuilds...)
 	selections, err := plan.selectedCatalogs()
 	if err != nil {

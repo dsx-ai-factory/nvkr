@@ -20,6 +20,12 @@ import (
 )
 
 func resolveComponent(name string, raw rawComponent, sources map[string]Source, lock *PinLock) (Component, error) {
+	if raw.BuilderType == BuilderReleaseInventory {
+		return resolveReleaseInventory(name, raw)
+	}
+	if raw.Schema != "" {
+		return Component{}, e.New(e.CodeInvalidCatalog, "component %q: schema requires builderType release-inventory", name)
+	}
 	if raw.ToolchainImage != "" && !raw.FromSource && raw.BuilderType != BuilderPinnedTool {
 		return Component{}, e.New(e.CodeInvalidCatalog, "component %q: toolchain override requires a from-source build", name)
 	}

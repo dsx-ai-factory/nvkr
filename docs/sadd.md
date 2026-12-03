@@ -105,10 +105,11 @@ deferred and refused. The [hosted composite publication record](adr/reconciliati
 owns external execution evidence and its consumer-acceptance and qualification limits.
 Production and floating-source nightly use a release composite that adds a publication-bound inventory
 to the same 83 member payloads. Development retains the 83-output composite; ADR-26 records this
-explicit exception to the shared-composite rule. Composite-owned derived outputs bind their member
-materials without acquiring a producer or member attribution in the current implementation.
-[ADR-33](adr/0033-management-cluster-bundle-inputs.md) designs their replacement with ordinary
-composite-owned outputs and a catalog inventory component, with explicit schema migration.
+explicit exception to the shared-composite rule. Ordinary composite-owned outputs select a catalog
+inventory component without member attribution. Its materials bind exact named chart/image packages;
+the graph orders authenticated sibling packaging before inventory production and consuming builds.
+[ADR-33](adr/0033-management-cluster-bundle-inputs.md) owns this producer contract. Current authoring
+rejects the former derived syntax; historical records retain their original interpretation.
 The explicit ADR-26 U10 maintainer cutover supersedes the former retirement prerequisites; it does not
 establish independent consumer acceptance or change member Build identities.
 

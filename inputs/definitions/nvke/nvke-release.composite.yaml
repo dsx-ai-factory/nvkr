@@ -45,10 +45,11 @@ variants:
   - component: ubuntu-installer-iso-amd64
     members: [nvke-disks, nvke-disks-ubuntu24]
 
-# Derived only after the named member packages complete in this publication namespace.
-derivedOutputs:
+# The inventory producer runs after its named member packages complete.
+outputs:
   - name: aicr-inventory
     platform: linux/amd64
-    derived:
-      encoding: aicr-inventory-v1
-      outputs: [controller-chart, nktp, nvke-controller, postgresql, spire, spire-crds, temporal]
+    format: bundle-oci
+    catalog:
+      base: ../../catalogs/nvke
+    components: [aicr-inventory]

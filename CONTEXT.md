@@ -131,16 +131,15 @@ A Definition's declaration of exact selected producers, concrete target platform
 platform set, and the artifact format they must produce. Each named output is an independent required use, even when two outputs share a Build Digest.
 _Avoid_: Observed artifact, delivery route
 
-**Release-derived output**:
-An explicitly selected packaging derivation from authenticated named sibling results. The first admitted
-encoding is an AICR inventory in a bundle. Its logical identity binds the publication prefix, encoding and
-sibling Build identities; runtime package digests enter the payload. It is re-derived for a new destination
-and becomes an ordinary required, signed Release member. Topology and installation remain downstream.
-The designed [ADR-33 management-bundle extension](docs/adr/0033-management-cluster-bundle-inputs.md)
-expresses this as a catalog `release-inventory` file component consumed after sibling packaging. Ordinary
-composite-owned outputs select inventory, recipe and bundle components. Authored AICR files are captured
-in a canonical manifest and staged read-only, with authenticated regular-file materials inside declared
-directories. The current implementation retains the producer-less derivation until schema migration.
+**Release inventory producer**:
+An in-process catalog `release-inventory` component that emits a file from authenticated named chart/image
+packages in the same Run. Its logical identity binds the schema, publication prefix, inventory names,
+exact output names, kinds and Build identities. Runtime package digests enter the payload and provenance.
+Ordinary composite-owned outputs select the root and its complete material closure. The standalone
+inventory remains a required signed Release member, packaged at `artifacts/inventory.yaml` in gzip tar.
+Saved producer-less records retain their original meaning; current authoring rejects that syntax.
+[ADR-33](docs/adr/0033-management-cluster-bundle-inputs.md) also designs catalog-file capture and nested
+material staging for consuming tools; reconciliation records their separate implementation status.
 _Avoid_: Release readback, unsigned description, source producer
 
 **Management-cluster bundle**:

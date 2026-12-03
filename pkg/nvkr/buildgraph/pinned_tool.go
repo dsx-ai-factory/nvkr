@@ -96,6 +96,9 @@ func pinnedToolNode(nc catalog.NamedComponent, components map[string]catalog.Nam
 func validatePinnedToolOutputs(components []catalog.NamedComponent, format string) error {
 	bound := make(map[string]bool)
 	for _, component := range components {
+		if component.BuilderType == catalog.BuilderReleaseInventory {
+			continue
+		}
 		for _, name := range component.Materials {
 			bound[name] = true
 		}

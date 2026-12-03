@@ -16,8 +16,8 @@
 - **Scope:** Composing complete, independently owned Definitions into one composite Definition that compiles to
   one complete Plan and produces one Run and one Release whose membership is the exact union of its members'
   named outputs plus explicitly declared composite-owned outputs, including production and development bundles.
-  The ordinary output form below is designed under ADR-33; current admission retains `derivedOutputs` until
-  migration. Reuse of already-published member Releases,
+  Ordinary composite-owned outputs implement ADR-33; current authoring rejects `derivedOutputs`.
+  Reuse of already-published member Releases,
   nested composites and remote members are deferred and fail closed. Hosted pipeline-attested qualification
   covers the complete composite; local qualification rehearsal and qualified-lane composites remain deferred. The maintained NVKE production path selects the composite under the U10 maintainer cutover below;
   independent consumer acceptance remains a separate evidence requirement.
@@ -61,12 +61,12 @@ members:
 variants:                     # optional; see §3
   - component: <catalog component name>
     members: [<member name>, <member name>]
-derivedOutputs:               # optional; composite-owned bundles
+outputs:                      # optional; composite-owned outputs
   - name: <canonical output name>
     platform: linux/amd64
-    derived:
-      encoding: aicr-inventory-v1
-      outputs: [<member output name>, <member output name>]
+    format: bundle-oci
+    catalog: {base: <relative catalog directory>}
+    components: [<root and complete material closure>]
 ```
 
 - `members` is nonempty, sorted by `name` and unique. Each entry has exactly these three fields.
@@ -82,12 +82,10 @@ derivedOutputs:               # optional; composite-owned bundles
   exactly these two fields, a canonical component name and at least two members that are sorted, unique and
   listed in `members`. It is the only authored input that admits cross-member producer divergence (§3). It
   selects, overrides and defaults nothing.
-- `derivedOutputs` contains at most 64 declarations sorted by unique canonical name. Each declares only
-  `name`, one concrete `platform`, and the ADR-20 `derived` selection. It creates a source-less bundle;
-  ordinary producer fields are unavailable. Its explicit materials must be ordinary member outputs in the
-  admitted union, possibly across members. Missing materials, member-name collisions, self-reference and
-  references to another derived output fail before catalog access. The composite digest binds every declaration.
-- A composite carries no `catalog`, `sbomTool`, `cosignTool`, ordinary `outputs` or other Definition field. Unknown
+- `outputs` contains at most 64 ordinary declarations sorted by unique canonical name. Each selects an
+  explicit catalog, root component and complete material closure. The composite digest binds every declaration.
+  Names must be disjoint from member output names. Catalog locators stay within the admitted input root.
+- A composite carries no top-level `catalog`, `sbomTool`, `cosignTool` or other Definition field. Unknown
   fields, including unknown fields inside a variant, are rejected by strict decoding.
 
 Path inclusion without a digest is rejected: a member edit would silently change the composite's meaning, and a
@@ -95,11 +93,10 @@ moved or substituted file could not be detected. Pure digest addressing without 
 v1: NVKR has no content-addressed Definition store, and inventing one adds a discovery trust problem. The
 locator finds bytes; only the digest admits them.
 
-#### Designed ordinary-output replacement
+#### Inventory outputs and migration
 
 ADR-33 replaces `derivedOutputs` and `derived.encoding` with ordinary composite-owned `outputs`.
-The following output declarations are designed, not currently admitted; the other composite fields retain
-their roles above.
+The inventory builder authenticates chart/image packages before a consuming build runs. For example:
 
 ```yaml
 outputs:
@@ -121,12 +118,13 @@ every declaration. An inventory component may name chart/image outputs across th
 missing materials, name collisions, self-reference, derived-material references and graph cycles fail
 before execution. Catalog-dependent checks happen during compilation, before a Plan is returned.
 
-The migration retires the current derived form in the same change that admits ordinary outputs; the two
-forms never coexist. It regenerates affected Plans, preserves existing signed records' meaning and records
-identity changes, including whether the re-declared inventory's Build identity changes. Equality with the
-old projection is not assumed. [#619](https://github.com/dsx-ai-factory/nvkr/issues/619) owns the versioning
-mechanism and removal of the current-form text above. This decision does not mandate a new schema major.
-Existing admitted behavior stays until that migration lands.
+Current authoring entry points reject the retired derived form. Saved records and captured replay retain
+the original interpretation and canonical identities; historical validation does not grant new authoring
+support. New inventory components change the inventory Build identity by binding the producer graph,
+schema, prefix and exact named output requirements. Composite Definition, Plan, bundle and Release
+identities consequently change. Member Definition pins and unrelated payload Build identities do not.
+The gzip member remains `artifacts/inventory.yaml`. No schema major changes, and older readers reject
+the new fields rather than interpreting an inventory component as a producer-less output.
 
 ### 2. Admission happens before any catalog, network, subprocess or output work
 
@@ -156,9 +154,8 @@ consumes unchanged. The derivation is a pure, deterministic function of the comp
 | Input | Rule | Conflict |
 |---|---|---|
 | Named outputs | Disjoint union. Each output declaration is copied unchanged except for catalog path rebasing below. Output names are preserved; there is no prefixing, renaming or namespacing. The union is sorted by name. | The same output name in two members is an error, even if the declarations are identical. There is no deduplication. |
-| Composite-derived outputs (currently admitted) | Append the explicitly declared source-less bundles after member admission. They reference the complete ordinary member union and preserve every member output. Their attribution is composite-owned, with no member name. | Collision with a member output, a missing or incompatible material, or a derived material is an error. |
-| Composite-owned outputs (designed) | Append ordinary component-backed outputs after member admission. Inventory package dependencies may reference the complete ordinary member union; every member output is preserved. Attribution is composite-owned, with no member name. | Collision with a member output, missing or incompatible material, derived material, or cycle is an error. |
-| Per-output catalog | Without a catalog list, every ordinary output receives an explicit stack inherited from its member unless overridden. With a list, an omitted ordinary output override stays omitted and selects from the shared effective list under ADR-11. Designed composite-owned outputs resolve their explicit catalog locators relative to the composite; the currently implemented release-derived form retains no catalog stack. Base and overlay locators are rebased from the member's directory to the composite's directory. Member locators must be relative; absolute locators are rejected, not rebased, matching compile-input capture. | An absolute base or overlay locator, or a rebased locator outside the admitted input root, is an error. |
+| Composite-owned outputs | Append ordinary component-backed outputs after member admission. Inventory package dependencies may reference the complete ordinary member union; every member output is preserved. Attribution is composite-owned, with no member name. | Collision with a member output, missing or incompatible material, or cycle is an error. |
+| Per-output catalog | Without a catalog list, every ordinary output receives an explicit stack inherited from its member unless overridden. With a list, an omitted ordinary output override stays omitted and selects from the shared effective list under ADR-11. Composite-owned outputs resolve their explicit catalog locators relative to the composite. Base and overlay locators are rebased from the member's directory to the composite's directory. Member locators must be relative; absolute locators are rejected, not rebased, matching compile-input capture. | An absolute base or overlay locator, or a rebased locator outside the admitted input root, is an error. |
 | Top-level `catalogs` | Every member's optional ordered candidate list, after rebasing, must be identical. It becomes the effective Definition's list; order never breaks a producer collision. | Any difference, including an omitted list in only some members, is an error. |
 | Top-level `catalog` | Every member's top-level catalog stack, after rebasing, must be identical. It becomes the effective Definition's top-level stack. | Any difference is an error. |
 | `sbomTool` | Every member that selects one must select the same value; it becomes the effective `sbomTool`. A member that omits it inherits that shared value, so its outputs get SBOMs inside the composite while its standalone Runs stay unchanged. | Two different selected values are an error. |
@@ -204,20 +201,20 @@ cannot be selected with `--definition` and has no file. `definition inspect` may
 
 The new family is registered in ADR-01 when implemented. A composite's Plan, Run record and publication-root
 metadata carry a **composition record**: the composite digest, the effective Definition digest, every member's
-`(name, digest)`, the declared variants and composite-derived declarations, and every output's attribution. Plans, Run
+`(name, digest)`, the declared variants and composite-owned declarations, and every output's attribution. Plans, Run
 records and publication roots that carry a composition record use new schema majors; records of plain
 Definitions keep their current schemas and bytes. A record without declared variants omits the field and keeps
 its bytes. A reader that does not admit the new major rejects it. A reader that admits it requires a complete,
 consistent record that recomputes the composite digest: ordinary member outputs attributed to exactly one
 listed member, no unlisted member, and declared variants that name only listed members. Run-record and publication readers stop
 there; they establish the record's identity, membership and attribution and have no effective Definition. Composite-owned outputs have an empty member field only when
-the identity-bound output declaration names them (`derivedOutputs` in the existing schema, ordinary `outputs`
-in the designed replacement). Every declaration has exactly one attribution. Inventory materials name existing
+the identity-bound output declaration names them (ordinary `outputs`, or `derivedOutputs` in historical
+records). Every declaration has exactly one attribution. Inventory materials name existing
 chart/image outputs; ordinary component materials preserve their exact selected producer edges. Member-filtered views exclude these outputs. Plan
 validation has the effective Definition, so it also requires the effective Definition digest to recompute, every
 declared variant member to select its component, and the §3 cross-member producer comparison to hold over the
 Plan's resolved producers; a saved Plan cannot drop a declaration it needs. Plan validation also compares each
-composite-derived declaration with the exact effective output, so a substituted effective digest cannot change it. A consumer that needs those checks
+composite-owned declaration with the exact effective output, so a substituted effective digest cannot change it. A consumer that needs those checks
 binds the Plan through an exact-input expectation (§10).
 
 Each variant producer is attributed to the member that selected it. Every native build belongs to one named
@@ -249,7 +246,7 @@ observations or evidence, and a successful sibling never satisfies another outpu
 member's output fails the composite Run; there is no partial composite Release and no per-member success.
 
 Publication is the existing ADR-20 §6 route. The Release is one flat publication root whose membership is exactly
-the union of member outputs and declared composite-derived outputs, with the composition binding of §4 in its signed metadata. It is not a parent of
+the union of member outputs and declared composite-owned outputs, with the composition binding of §4 in its signed metadata. It is not a parent of
 member publication roots and references no member Release. Existing aggregate limits apply to the composite as a
 whole (Plan reader bound, publication object and metadata budgets, workflow size before partitioning); exceeding
 one is the existing coded failure, admitted before output work wherever the existing owner already admits it.
@@ -503,7 +500,7 @@ same-composite selection rule: production and floating-source nightly select `nv
 member pins and their 83 payload outputs and declares `aicr-inventory` as the 84th, composite-owned output.
 Development continues to select `nvke.composite.yaml` with its existing 83 outputs and bytes.
 The inventory is derived separately for each production/nightly publication namespace. Development
-attempt relocation remains unsupported for derived outputs; this exception does not change any
+attempt relocation remains unsupported for inventory producers; this exception does not change any
 Environment, signer identity, credential or publication prefix.
 
 The previous U10 gate required a complete hosted composite publication, independent consumer

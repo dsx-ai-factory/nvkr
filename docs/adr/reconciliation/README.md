@@ -81,10 +81,10 @@ release, read by the fast route with no per-output verification. It is proposed 
 or workflow consumes a plan.
 
 [ADR-33](../0033-management-cluster-bundle-inputs.md) records the accepted management-bundle design.
-Authored file capture, snapshot replay, directory staging and discovery ownership are implemented;
-In-Run toolchain binding and receipt enforcement are implemented and contract-tested; execution acceptance
-is recorded in [ADR-33](adr-33.md). Existing inventory and pinned-tool evidence does not cover the extension.
-Inventory-consuming builds remain separate implementation work.
+Authored file capture, snapshot replay, directory staging, discovery ownership, inventory producers,
+package-to-consuming-build ordering and in-Run toolchain binding are implemented and contract-tested.
+[ADR-33's row](adr-33.md) records their separate execution evidence and limits. No end-to-end
+management-cluster Run or hosted publication is recorded for this route.
 
 ## Ledger files
 

@@ -179,6 +179,9 @@ func (cat *Catalog) Describe(name string) (ComponentDescription, error) {
 	for len(pending) > 0 {
 		consumer := pending[0]
 		pending = pending[1:]
+		if cat.Components[consumer].BuilderType == BuilderReleaseInventory {
+			continue // Output package references are not component closure edges.
+		}
 		materials := cat.Components[consumer].Materials
 		for _, binding := range sortedStringKeys(materials) {
 			material := materials[binding]
@@ -206,6 +209,8 @@ func (cat *Catalog) Describe(name string) (ComponentDescription, error) {
 // nor an exclusion, although it sets neither FromSource nor Prebuilt.
 func producerMode(component Component) string {
 	switch {
+	case component.BuilderType == BuilderReleaseInventory:
+		return BuilderReleaseInventory
 	case component.BuilderType == BuilderPinnedTool:
 		return ProducerModePinnedTool
 	case component.FromSource:

@@ -37,18 +37,13 @@ validation rechecks selection against those snapshots and binds each native Buil
 catalog digest. A platform set must select one stack for the whole set, not one per child.
 Composite members must share the same rebased ordered list, just as they share the singular stack.
 
-The currently admitted release-derived inventory declares its encoding and a nonempty explicit selection
-of named sibling outputs, without components or a catalog. It does not participate in catalog candidate
-selection. Its concrete platform schedules packaging work without inventing a native producer. ADR-20
-defines its publication-bound derivation contract.
-
-The designed management-bundle contract selects a catalog `release-inventory` component with
+The inventory contract selects a catalog `release-inventory` component with
 `schema: aicr-inventory-v1`, a `file` result and explicit named chart/image output materials. It participates
 in catalog selection; its concrete platform schedules in-process projection after sibling packaging.
 A consuming bundle selects its root, recipe and complete component material closure. ADR-20 owns the
 publication-bound derivation and [ADR-33](0033-management-cluster-bundle-inputs.md) owns captured files,
-directory staging and plan-time names/kinds. This migration is designed, not implemented. The existing
-producer-less `derived` declaration remains the admitted representation until the explicit schema migration.
+directory staging and plan-time names/kinds. Current authoring rejects the former producer-less `derived`
+declaration. Historical saved records retain their original interpretation under ADR-26's migration.
 
 Catalog sources, tools and components are reusable. There is no authored Recipe, reusable build
 group, criteria query, wildcard, specificity rule, inheritance chain, mixin, enable/disable merge, or reserved-axis
@@ -81,10 +76,10 @@ The generated graph uses `nvkr.dev/ir/v4`; its transport-independent logical pro
 `nvkr.build` (ADR-01/02). An unrelated catalog producer cannot change the selected graph's identity. Changing
 selected membership, target, pins or output-affecting instructions must change it.
 For ordinary payloads, output labels, packaging and Environment settings remain outside build identity
-and inside their owning records. ADR-20 separately binds the encoding, prefix and named sibling Build
-identities of a release-derived inventory. Its declared package dependencies are explicit acyclic Plan edges;
-resolution cannot add a sibling or treat an equal-digest sibling as the selected use. In the designed
-ADR-33 extension, inventory production follows authenticated sibling packaging and precedes consuming
+and inside their owning records. ADR-20 separately binds the inventory schema, prefix and exact material
+names, output names, kinds and Build identities. Its package dependencies are explicit acyclic Plan edges;
+resolution cannot add a sibling or treat an equal-digest sibling as the selected use. Under ADR-33,
+inventory production follows authenticated sibling packaging and precedes consuming
 recipe/bundle builds. These package-before-build dependencies belong to the complete acyclic Plan and
 remain exact across hosted job partitioning; no registry readback supplies them.
 Deployment categories, node roles and cluster composition are removed rather than transported as unused metadata.

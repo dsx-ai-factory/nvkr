@@ -23,6 +23,9 @@ func executeProducer(ctx context.Context, plan *Plan, node Node, runtime string,
 	if err != nil {
 		return err
 	}
+	if instruction.BuilderType == ir.BuilderReleaseInventory {
+		return executeInventoryProducer(ctx, plan, node, instruction)
+	}
 	tool, internal := plan.internalToolForTarget(node.BuildTarget)
 	selectedTool := internal && instruction.Kind != ir.KindFetch && instruction.Component == tool.Component
 	if selectedTool && (owner == nil || (tool.Format != "executable" && tool.Format != "oci")) {
