@@ -726,7 +726,7 @@ imports:
     ubuntu-installer-iso: ubuntu-installer-iso
     ubuntu-installer-iso-amd64: ubuntu-installer-iso-amd64
   path: ../shared/node-images.yaml
-  sha256: 820548198d0afc99367d4b6f36f4d4dc311bd1d8d8828bdb9114e80173e44db6
+  sha256: a35c8c5414f6a99a0073be169fce8ac9a9901407bfb9d5ab444d17b008b2537f
   sources:
     nvke-cni-calico-source: nvke-cni-calico-source
     nvke-doca-ovs-source: nvke-doca-ovs-source

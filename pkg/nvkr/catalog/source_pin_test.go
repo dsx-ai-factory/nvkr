@@ -5,10 +5,49 @@ package catalog
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
+
+func TestSourceComponentsLoadsFetchConsumerBindings(t *testing.T) {
+	cat, err := LoadContext(t.Context(), Dir("../../../inputs/catalogs/node-images"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, err := cat.SourceComponents("nvke-os")
+	if err != nil || !slices.Contains(names, "nvke-agent") || slices.Contains(names, "ubuntu-installer-iso-amd64") {
+		t.Fatalf("source-built consumer projection = %v, %v", names, err)
+	}
+	// Candidate declarations own membership: rebinding a producer to one of the
+	// two admitted source names intentionally changes its exception membership.
+	for _, source := range []string{"nvke-os", "nvke-cni-calico-source"} {
+		t.Run(source, func(t *testing.T) {
+			registry := `apiVersion: nvkr.dev/catalog/v3
+kind: SourceBuildRegistry
+sources:
+  nvke-os: {repo: https://github.com/dsx-ai-factory/nvke.git, constraint: 0.x, toolchainImage: IMAGE}
+  nvke-cni-calico-source: {repo: https://github.com/dsx-ai-factory/nvke.git, constraint: 0.x, toolchainImage: IMAGE}
+components:
+  nvke-cni-calico-diagnostic: {source: SOURCE, fromSource: true, platforms: [linux/amd64], outputType: tarball, buildCommand: [make], artifactPath: calico.tar}
+`
+			registry = strings.NewReplacer("IMAGE", goodImage, "SOURCE", source).Replace(registry)
+			lock := "apiVersion: nvkr.dev/lock/v1\nkind: PinLock\npins:\n"
+			for _, name := range []string{"nvke-os", "nvke-cni-calico-source"} {
+				lock += "  " + name + ": {commit: " + goodCommit + ", treeHash: " + goodTree + ", tag: v0.23.0, sourceDateEpoch: 1733939955}\n"
+			}
+			loaded, err := LoadContext(t.Context(), bytesProvider{RegistryFile: []byte(registry), LockFile: []byte(lock)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			names, err := loaded.SourceComponents("nvke-os")
+			if err != nil || slices.Contains(names, "nvke-cni-calico-diagnostic") != (source == "nvke-os") {
+				t.Fatalf("candidate-declared membership = %v, %v", names, err)
+			}
+		})
+	}
+}
 
 func TestCatalogSourcePin(t *testing.T) {
 	tool := ToolPin{Format: "raw", URL: "https://example.com/tool", Platform: "linux/amd64", ExecutablePath: "tool"}

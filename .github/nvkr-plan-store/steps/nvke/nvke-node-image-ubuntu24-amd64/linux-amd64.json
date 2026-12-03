@@ -1,20 +1,20 @@
 {
   "appliedOverlays": [
     {
-      "inputCatalogDigest": "sha256:d47e64940e2e9dd3e4a822c915106a99f37fdb227505d143a8bbcc679c4ed514",
+      "inputCatalogDigest": "sha256:7c254a8a1859091c1513355991696a2c68d1cacb2d8e37d999ae49752ef4dcfc",
       "name": "nvke-native-toolchains",
-      "outputCatalogDigest": "sha256:a476f9719d44857508856dc397306111537473cd91b4f74f92839fe606613f28",
-      "overlayDigest": "sha256:43d58feea12af8a1d97f2f7b25cc197ab689bcbe627d353fa868775747875ee5"
+      "outputCatalogDigest": "sha256:debcad4ac5d908cd54ea9ea13b3f3f6d2b10aa2a6d4234666eb81408e3229ad2",
+      "overlayDigest": "sha256:fbc6e4c12296d49bd9b00b79e9ca629e0b53ea4faa759c2334ff16760e29f64f"
     },
     {
-      "inputCatalogDigest": "sha256:a476f9719d44857508856dc397306111537473cd91b4f74f92839fe606613f28",
+      "inputCatalogDigest": "sha256:debcad4ac5d908cd54ea9ea13b3f3f6d2b10aa2a6d4234666eb81408e3229ad2",
       "name": "nvke-os-ubuntu24",
-      "outputCatalogDigest": "sha256:6773793be6b8826d41b8fb69eedd243ab6ff2d7e47e27aa4fd8fae5ff9b38f2d",
-      "overlayDigest": "sha256:6c5771c2ae8f3fa6600bad7511e7a911bd44a17ed6458dcdd9ee779270e80278"
+      "outputCatalogDigest": "sha256:9f41ddd154f72b14d91906515b535753389f312dda5109bad1e208a863b1ccf2",
+      "overlayDigest": "sha256:0bb8c3c2657369ae00ecb91da7b0069aa146b3bb5fe3cfa918e1d61974b71825"
     }
   ],
-  "buildDigest": "sha256:7794ab4ee78628803b5e24807a31d7a6b9ec3abed3d76b5dff2e978ec570795f",
-  "catalogDigest": "sha256:6773793be6b8826d41b8fb69eedd243ab6ff2d7e47e27aa4fd8fae5ff9b38f2d",
+  "buildDigest": "sha256:cb524d9117434a0b21905524b3e0f8b689edf3a279a089815d5a3c38a24d49fb",
+  "catalogDigest": "sha256:9f41ddd154f72b14d91906515b535753389f312dda5109bad1e208a863b1ccf2",
   "components": [
     "dsx-imds-node-attestor-agent",
     "nvke-agent",
@@ -761,7 +761,7 @@
           "bash",
           "-ec",
           {
-            "file": ".github/nvkr-plan-store/scripts/nvke-spire-agent/build@0eed0019b05b.sh"
+            "file": ".github/nvkr-plan-store/scripts/nvke-spire-agent/build@26abf324e8b4.sh"
           }
         ],
         "component": "nvke-spire-agent",
@@ -1554,7 +1554,7 @@
         "bash",
         "-ec",
         {
-          "file": ".github/nvkr-plan-store/scripts/nvke-spire-agent/build@1e62d8faa2dd.sh"
+          "file": ".github/nvkr-plan-store/scripts/nvke-spire-agent/build@e7a936ab6f29.sh"
         }
       ],
       "builderType": "oci-hermetic",
