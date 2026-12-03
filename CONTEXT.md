@@ -136,7 +136,22 @@ An explicitly selected packaging derivation from authenticated named sibling res
 encoding is an AICR inventory in a bundle. Its logical identity binds the publication prefix, encoding and
 sibling Build identities; runtime package digests enter the payload. It is re-derived for a new destination
 and becomes an ordinary required, signed Release member. Topology and installation remain downstream.
+The designed [ADR-33 management-bundle extension](docs/adr/0033-management-cluster-bundle-inputs.md)
+expresses this as a catalog `release-inventory` file component consumed after sibling packaging. Ordinary
+composite-owned outputs select inventory, recipe and bundle components. Authored AICR files are captured
+in a canonical manifest and staged read-only, with authenticated regular-file materials inside declared
+directories. The current implementation retains the producer-less derivation until schema migration.
 _Avoid_: Release readback, unsigned description, source producer
+
+**Management-cluster bundle**:
+A designed reference-only AICR bundle, with product-owned recipes and configs beside the producer catalog.
+AICR owns selection and rendering; NVKR's planned name/kind checks do not prove selected-component coverage.
+Its inventory binds the publication namespace; image references name one index covering both native Linux
+architectures. The toolchain is built inside the Run, and AICR executes offline without credentials.
+The Run's registry reader and publication writer are separate from downstream install credentials. Values
+may name Secrets but never contain their values. Chart archive verification and installation are downstream.
+This extension is not implemented; seed PostgreSQL awaits NVKE input.
+_Avoid_: Installation schema, vendored dependencies, cluster acceptance, seventh lifecycle object
 
 **Disk-image output**:
 A named output containing exactly one disk-producing catalog root plus every explicitly selected component in

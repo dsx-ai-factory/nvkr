@@ -37,10 +37,18 @@ validation rechecks selection against those snapshots and binds each native Buil
 catalog digest. A platform set must select one stack for the whole set, not one per child.
 Composite members must share the same rebased ordered list, just as they share the singular stack.
 
-A release-derived inventory instead declares its encoding and a nonempty explicit selection of named sibling
-outputs, without components or a catalog. It does not participate in catalog candidate selection. Its concrete
-platform schedules packaging work without inventing a native producer. ADR-20 defines its publication-bound
-derivation contract.
+The currently admitted release-derived inventory declares its encoding and a nonempty explicit selection
+of named sibling outputs, without components or a catalog. It does not participate in catalog candidate
+selection. Its concrete platform schedules packaging work without inventing a native producer. ADR-20
+defines its publication-bound derivation contract.
+
+The designed management-bundle contract selects a catalog `release-inventory` component with
+`schema: aicr-inventory-v1`, a `file` result and explicit named chart/image output materials. It participates
+in catalog selection; its concrete platform schedules in-process projection after sibling packaging.
+A consuming bundle selects its root, recipe and complete component material closure. ADR-20 owns the
+publication-bound derivation and [ADR-33](0033-management-cluster-bundle-inputs.md) owns captured files,
+directory staging and plan-time names/kinds. This migration is designed, not implemented. The existing
+producer-less `derived` declaration remains the admitted representation until the explicit schema migration.
 
 Catalog sources, tools and components are reusable. There is no authored Recipe, reusable build
 group, criteria query, wildcard, specificity rule, inheritance chain, mixin, enable/disable merge, or reserved-axis
@@ -65,7 +73,7 @@ use this same owner rather than implementing another resolver.
 ### 2. Generated closure and identity
 
 The compiler selects exactly the requested producers and their pinned inputs. It lowers supported
-fetch/build/acquire/terminal-verification relationships plus declared VM material edges; it does not infer an
+fetch/build/acquire/terminal-verification relationships plus declared VM and pinned-tool material edges; it does not infer an
 arbitrary producer dependency language. Duplicate fetches of the same pinned source can be shared within one graph. Every selected producer
 must be covered by the terminal node, and the full graph is validated before identity or execution.
 
@@ -75,7 +83,10 @@ selected membership, target, pins or output-affecting instructions must change i
 For ordinary payloads, output labels, packaging and Environment settings remain outside build identity
 and inside their owning records. ADR-20 separately binds the encoding, prefix and named sibling Build
 identities of a release-derived inventory. Its declared package dependencies are explicit acyclic Plan edges;
-resolution cannot add a sibling or treat an equal-digest sibling as the selected use.
+resolution cannot add a sibling or treat an equal-digest sibling as the selected use. In the designed
+ADR-33 extension, inventory production follows authenticated sibling packaging and precedes consuming
+recipe/bundle builds. These package-before-build dependencies belong to the complete acyclic Plan and
+remain exact across hosted job partitioning; no registry readback supplies them.
 Deployment categories, node roles and cluster composition are removed rather than transported as unused metadata.
 
 For an image index, the compiler expands the single named output into independent native producer uses
