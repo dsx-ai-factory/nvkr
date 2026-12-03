@@ -11,5 +11,5 @@ help, unchanged stdout, hook errors and advisory stderr failure.
 that notice handling preserves action execution and ordinary stdout SIGPIPE behavior.
 Unsupported parser modes and flags without arity metadata are rejected before command work. `TestInterfaceConventions` walks the
 visible command tree; `TestInterfaceConventionDetection` checks the rule detector. These are local
-contract tests. No existing command uses the helper yet, and no migration or release-window completion
-is claimed.
+contract tests. The migrated document flags and six stdout encoding selectors use the helper.
+Other migrations and release-window completion remain pending.
