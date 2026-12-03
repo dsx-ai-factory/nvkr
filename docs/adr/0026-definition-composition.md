@@ -199,7 +199,8 @@ cannot be selected with `--definition` and has no file. `definition inspect` may
 | Effective Definition | existing `nvkr.definition` | the derived v5 Definition | — |
 | Plan | existing `nvkr.run-plan/v1` | as today, plus a `composition` record | — |
 | Member-output Build Digest | existing `nvkr.build` | unchanged (ADR-11 §2) | output names, member attribution |
-| Composite-owned Build Digest | existing `nvkr.build` | selected producer graph; inventory schema, exact named material formats/Build Digests and publication namespace under ADR-20, propagated through consuming material edges | member attribution |
+| Composite-derived Build Digest (currently admitted) | existing `nvkr.build` | encoding, exact named sibling formats/Build Digests and publication namespace under ADR-20; no selected producer graph, and the result cannot be consumed as a derived material | member attribution |
+| Composite-owned Build Digest (designed) | existing `nvkr.build` | selected producer graph; inventory schema, exact named material formats/Build Digests and publication namespace under ADR-20, propagated through consuming material edges | member attribution |
 | Run, Release content, publication root | existing families | as today, plus the composition binding in their records | — |
 
 The new family is registered in ADR-01 when implemented. A composite's Plan, Run record and publication-root

@@ -49,7 +49,9 @@ and size or count overflow fail before work. Bounds must be explicit in the impl
 contract tests; this decision does not grant an unbounded directory reader.
 
 The compiler records a sorted manifest of normalized relative path, size, permission mode and SHA-256 of
-each file's exact bytes. The canonical manifest is an input to the producer's typed `nvkr.build` identity
+each file's exact bytes. Directory entries record normalized relative path, entry type and permission mode,
+including empty directories; file entries carry their entry type as well. Adding or removing an empty
+directory changes the manifest. The canonical manifest is an input to the producer's typed `nvkr.build` identity
 under ADR-01/02. Raw SHA-256 identifies only a file's bytes. It does not replace the structured identity or
 authenticate a caller's manifest. A path, mode or byte change changes the Build Digest; host paths and read
 times do not enter it.
@@ -57,7 +59,8 @@ times do not enter it.
 The compile-input snapshot carries the captured bytes with the Plan through local and hosted execution,
 including dispatch-time compilation and retries. Workers do not reopen the current checkout to obtain them.
 Before launch, the executor authenticates the captured input and re-hashes every staged file against the
-manifest. Mutation fails with `verify-failed` and produces no result. Provenance records the file manifest
+manifest. It verifies the exact directory entries and modes as well, including empty directories. Missing,
+extra or changed entries fail with `verify-failed` and produce no result. Provenance records the file manifest
 alongside tool, recipe and inventory dependencies. Generated Plans must be regenerated after an input change.
 
 ### 3. Stage materials inside declared directories without overwriting authored files
@@ -223,8 +226,8 @@ AICR retains all selection and recipe semantics.
 ## Acceptance evidence
 
 Implementation must supply table-driven coded-error tests for capture bounds, path and mode identity,
-snapshot replay, staging mutation and collisions, directory-token accounting, unsupported platforms and
-in-Run toolchain substitution. Graph tests must cover missing packages, cycles, independent named uses,
+snapshot replay, empty-directory identity and staging, staging mutation and collisions, directory-token
+accounting, unsupported platforms and in-Run toolchain substitution. Graph tests must cover missing packages, cycles, independent named uses,
 publication admission and prefix sensitivity, byte-preserving layout import and complete native index evidence.
 Name/kind tests must include all three rules, ignored entries, unknown schema and the missing-binding
 counterexample. Resolver tests must separately demonstrate refusal of that counterexample.
