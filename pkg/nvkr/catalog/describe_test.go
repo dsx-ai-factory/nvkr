@@ -369,9 +369,17 @@ func TestDescribeAcquiredModeMatchesDiscovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	found := false
 	for _, row := range rows {
-		if row.Name == "runtime" && row.ProducerMode != description.Mode {
+		if row.Name != "runtime" {
+			continue
+		}
+		found = true
+		if row.ProducerMode != description.Mode {
 			t.Fatalf("discovery mode %q differs from description %q", row.ProducerMode, description.Mode)
 		}
+	}
+	if !found {
+		t.Fatal("discovery omitted the runtime component")
 	}
 }
