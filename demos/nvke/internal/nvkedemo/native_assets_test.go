@@ -209,7 +209,7 @@ func TestNativeAcquiredImageRequiresSelectedNativeChild(t *testing.T) {
 }
 
 func TestNativeCAPIAuthPreservesSourceAndRejectsChangedSlots(t *testing.T) {
-	for _, mutation := range []string{"none", "updated source", "missing", "duplicate", "missing mount", "changed copy path", "later overlay mismatch", "stale capi-exec-init parent", "stale capi-exec-plugin parent", "malformed credential reference"} {
+	for _, mutation := range []string{"none", "updated source", "missing", "duplicate", "missing mount", "changed copy path", "later overlay mismatch", "stale capi-exec-init parent", "stale capi-exec-plugin parent", "malformed credential reference", "malformed acquired parent", "later stale parent", "same digest other repository"} {
 		t.Run(mutation, func(t *testing.T) {
 			assets := NativeAssets{Installer: t.TempDir(), Images: map[string]NativeImageAsset{}}
 			parent := "sha256:" + strings.Repeat("b", 64)
@@ -229,6 +229,13 @@ func TestNativeCAPIAuthPreservesSourceAndRejectsChangedSlots(t *testing.T) {
 			if mutation == "malformed credential reference" {
 				// Synthetic userinfo; an unparsed reference must not reach the error.
 				sourceRefs["capi-exec-init"] = "user:synthetic-credential@example.invalid/capi-exec-init@" + parent
+			}
+			if mutation == "malformed acquired parent" {
+				acquired["capi-exec-plugin"] = "user:synthetic-credential@example.invalid/capi-exec-plugin@" + parent
+			}
+			if mutation == "same digest other repository" {
+				// Repository identity is compared as well as the digest.
+				sourceRefs["capi-exec-init"] = "example.invalid/other-repository:selected@" + parent
 			}
 			source := fmt.Sprintf("spec:\n  template:\n    spec:\n      securityContext: {runAsNonRoot: true, readOnlyRootFilesystem: true}\n      volumes:\n        - name: spiffe-exec-plugin\n          image:\n            reference: %s\n      initContainers:\n        - name: install-spiffe-exec-plugin\n          image: %s\n          command: [/bin/cp, /plugin/cmd]\n          volumeMounts:\n            - name: spiffe-exec-plugin\n              subPath: ko-app\n", sourceRefs["capi-exec-plugin"], sourceRefs["capi-exec-init"])
 			if mutation == "missing" {
@@ -253,6 +260,9 @@ func TestNativeCAPIAuthPreservesSourceAndRejectsChangedSlots(t *testing.T) {
 				if mutation == "later overlay mismatch" && controller == controllers[len(controllers)-1] {
 					raw = strings.Replace(raw, sourceRefs["capi-exec-init"], "changed-source", 1)
 				}
+				if mutation == "later stale parent" && controller == controllers[len(controllers)-1] {
+					raw = strings.Replace(raw, sourceRefs["capi-exec-init"], "example.invalid/capi-exec-init:next@sha256:"+strings.Repeat("d", 64), 1)
+				}
 				if err := os.WriteFile(filepath.Join(directory, controller+".yaml"), []byte(raw), 0o600); err != nil {
 					t.Fatal(err)
 				}
@@ -262,11 +272,24 @@ func TestNativeCAPIAuthPreservesSourceAndRejectsChangedSlots(t *testing.T) {
 				if err == nil {
 					t.Fatal("changed source escaped admission")
 				}
-				if role, stale := strings.CutSuffix(strings.TrimPrefix(mutation, "stale "), " parent"); stale && (!strings.Contains(err.Error(), "differs from its acquired producer image: "+role+" ") || !strings.Contains(err.Error(), strings.Repeat("d", 64)) || !strings.Contains(err.Error(), parent)) {
-					t.Fatalf("stale %s acquisition reported %v", role, err)
+				// Each refusal names its failed check, controller and role, never an unparsed value.
+				stale := func(controller, role string) []string {
+					return []string{"overlay " + controller + " differs from its acquired producer image: " + role + " overlay", strings.Repeat("d", 64), parent}
 				}
-				if mutation == "malformed credential reference" && (strings.Contains(err.Error(), "synthetic-credential") || !strings.Contains(err.Error(), "capi-exec-init")) {
-					t.Fatalf("malformed reference reported %v", err)
+				wants := map[string][]string{
+					"missing":                        {"overlay capi-controller-manager has a malformed capi-exec-init reference"},
+					"duplicate":                      {"overlay capi-controller-manager repeats its capi-exec-init reference"},
+					"malformed credential reference": {"overlay capi-controller-manager has a malformed capi-exec-init reference"},
+					"malformed acquired parent":      {"acquired capi-exec-plugin parent for CAPI authentication overlay capi-controller-manager is malformed"},
+					"stale capi-exec-init parent":    stale("capi-controller-manager", "capi-exec-init"),
+					"stale capi-exec-plugin parent":  stale("capi-controller-manager", "capi-exec-plugin"),
+					"later stale parent":             stale("capd-controller-manager", "capi-exec-init"),
+					"same digest other repository":   {"overlay capi-controller-manager differs from its acquired producer image: capi-exec-init overlay example.invalid/other-repository@" + parent},
+				}
+				for _, want := range wants[mutation] {
+					if !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "synthetic-credential") {
+						t.Fatalf("%s reported %v, want %q", mutation, err, want)
+					}
 				}
 				raw, readErr := os.ReadFile(filepath.Join(directory, controllers[0]+".yaml"))
 				if readErr != nil || string(raw) != source {

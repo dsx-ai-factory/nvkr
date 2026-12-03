@@ -361,6 +361,8 @@ func TestCurrentMainCAPIInitRequiresReviewedAcquisition(t *testing.T) {
 		mutate func(*catalog.Component) bool
 	}{
 		{"reviewed", func(*catalog.Component) bool { return true }},
+		// A tagged release that catches up with main is still a valid selection.
+		{"converged", func(c *catalog.Component) bool { *c = tagged; return true }},
 		{"missing", func(*catalog.Component) bool { return false }},
 		{"from source", func(c *catalog.Component) bool { c.FromSource = true; return true }},
 		{"no prebuilt", func(c *catalog.Component) bool { c.Prebuilt = nil; return true }},
@@ -374,8 +376,8 @@ func TestCurrentMainCAPIInitRequiresReviewedAcquisition(t *testing.T) {
 				components[localNVKECAPIInitMain] = candidate
 			}
 			got, err := currentMainCAPIInit(components, tagged)
-			if test.name == "reviewed" {
-				if err != nil || !reflect.DeepEqual(got, reviewed) {
+			if test.name == "reviewed" || test.name == "converged" {
+				if err != nil || !reflect.DeepEqual(got, candidate) {
 					t.Fatalf("reviewed acquisition not selected: %v", err)
 				}
 				return

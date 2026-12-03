@@ -58,6 +58,9 @@ When NVKE main changes that parent, repin it in one change:
 
 1. Set the `native-capi-exec-init-image-main` image in `registry.yaml` to NVKE main's index digest.
    Name the full NVKE main commit whose overlays select it in the commit message.
+   First read all four `controller/deploy/k8s/capi-spiffe-exec-auth/*.yaml` overlays at that commit:
+   every `install-spiffe-exec-plugin` image must name the new repository and index digest, and every
+   `spiffe-exec-plugin` volume reference must still match `native-capi-exec-plugin-image`.
 2. Run `nvkr catalog pin-artifacts --catalog inputs/catalogs/tools native-capi-exec-init-image-main`.
    It admits the stale lock entry, resolves the new image and rewrites the entry only after resolution
    succeeds; do not delete the entry first.
