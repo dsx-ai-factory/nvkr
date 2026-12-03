@@ -17,13 +17,9 @@ import (
 	"github.com/urfave/cli/v2"
 )
 
-const releaseVerificationResultSchemaVersion = "nvkr.dev/release-verification-result/v1"
+const releaseVerificationResultSchemaVersion = lifecycle.ReleaseVerificationResultSchemaVersion
 
-type releaseVerificationResult struct {
-	SchemaVersion string                           `json:"schemaVersion"`
-	Release       lifecycle.Release                `json:"release"`
-	ExactInputs   *lifecycle.ExactInputDescription `json:"exactInputs,omitempty"`
-}
+type releaseVerificationResult = lifecycle.ReleaseVerificationResult
 
 type releaseVerifyOperation func(context.Context, string, lifecycle.VerificationPolicy,
 	lifecycle.ConsumerOptions, *lifecycle.ExactInputExpectation, releaseExportOptions) (releaseVerificationResult, error)
