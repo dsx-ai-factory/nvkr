@@ -113,7 +113,14 @@ func codedUsageError(_ *cli.Context, err error, _ bool) error {
 }
 
 func configureCommandUsage(command *cli.Command) {
+	configureCommandUsageFor(command, !command.Hidden)
+}
+
+func configureCommandUsageFor(command *cli.Command, visible bool) {
 	command.OnUsageError = codedUsageError
+	if visible {
+		configureRequiredFlags(command)
+	}
 	if command.Action == nil && len(command.Subcommands) > 0 {
 		command.Action = func(c *cli.Context) error {
 			if c.Args().Present() {
@@ -123,7 +130,7 @@ func configureCommandUsage(command *cli.Command) {
 		}
 	}
 	for _, child := range command.Subcommands {
-		configureCommandUsage(child)
+		configureCommandUsageFor(child, visible && !child.Hidden)
 	}
 }
 

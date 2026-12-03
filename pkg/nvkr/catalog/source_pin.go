@@ -26,7 +26,8 @@ func (c *Catalog) SourcePin(name string) (Pin, error) {
 	return clonePin(pin), nil
 }
 
-// SourceComponents describes which base registry components declare this source.
+// SourceComponents lists source-built fetch consumers that declare this source
+// in the base registry. Prebuilt components do not consume a source fetch.
 // It does not infer bindings from equal revisions, or authorize an overlay's
 // replacement bytes. Consumers must check those bytes against the selected pin.
 // Remove this exception-only query once an NVKE rc includes
