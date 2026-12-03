@@ -374,11 +374,15 @@ spelling remains accepted and its generated callers are regenerated in the same 
 7. Target selection uses `--platform os/arch`, not `--arch`.
 8. `--workspace` is private scratch space; `--run` selects an existing Run directory.
 9. Required flags declare `Required: true`; help does not encode requiredness as "(required)".
-10. Every visible flag has one line of help. Visible commands admit `--ui` and `--no-color`.
+10. Every visible flag has one line of help. Visible leaf commands admit `--ui` and `--no-color`;
+    command groups that display help are exempt.
 11. Positional arguments use lower-case `<name>` for required and `[name]` for optional arguments.
 12. Hidden commands are excluded from the naming migration, subject to the shared-policy exception above.
 
-An old visible command or flag name remains accepted for two minor releases after its replacement ships.
+An old visible command or flag name retains its meaning, argument type and accepted values for two minor
+releases after its replacement ships. Its spelling is reserved for that meaning throughout the window:
+the boolean `run generate --runtime` cannot become an executable selector until removal, and the suite
+runner's `validate` alias cannot be reused for offline validation while compatibility remains promised.
 After successful argument admission, using it emits one stderr line per deprecated spelling per invocation
 naming the replacement; help identifies
 the deprecated name. Required flags retain old names as aliases of the same flag, so the parser still checks

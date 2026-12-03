@@ -18,14 +18,21 @@ import (
 // the SAME flag/command, preserving required-flag validation and value parsing.
 // For a changed flag type, callers own the separate compatibility flag and its
 // conversion. Install once after defining the command's flags and Before hook.
-// Invalid registration keys panic with CodeInternal during command construction.
+// Invalid registration keys, unsupported parser modes, or flags without arity
+// metadata fail with CodeInternal. The helper supports ordinary urfave flag parsing.
 // Notices are advisory: a closed stderr must not change the command's exit code.
 func deprecatedNames(command *cli.Command, replacements map[string]string) *cli.Command {
+	if command.UseShortOptionHandling || command.SkipFlagParsing {
+		panic(nvkrerr.New(nvkrerr.CodeInternal, "deprecated names require ordinary flag parsing on command %q", command.Name))
+	}
 	valid := make(map[string]bool)
 	for _, name := range command.Names() {
 		valid[name] = true
 	}
 	for _, f := range command.Flags {
+		if _, ok := f.(cli.DocGenerationFlag); !ok {
+			panic(nvkrerr.New(nvkrerr.CodeInternal, "deprecated names require flag arity metadata on command %q", command.Name))
+		}
 		for _, name := range f.Names() {
 			prefix := "--"
 			if len(name) == 1 {
@@ -56,6 +63,9 @@ func deprecatedNames(command *cli.Command, replacements map[string]string) *cli.
 	}
 	before := command.Before
 	command.Before = func(c *cli.Context) error {
+		if c.App.UseShortOptionHandling {
+			return nvkrerr.New(nvkrerr.CodeInternal, "deprecated names do not support grouped short options")
+		}
 		// The parent retains the exact child invocation, before the child's alias
 		// normalization. IsSet and LocalFlagNames include normalized aliases and
 		// therefore cannot distinguish which spelling the caller typed.
@@ -65,6 +75,9 @@ func deprecatedNames(command *cli.Command, replacements map[string]string) *cli.
 			seen := make(map[string]bool)
 			report := func(name string) {
 				if notice, ok := notices[name]; ok && !seen[name] {
+					// Writers may wrap stderr. Scope signal handling to this notice,
+					// before command hooks or actions, regardless of writer type.
+					defer checkedOutputSignals()()
 					_, _ = fmt.Fprintln(c.App.ErrWriter, "nvkr: "+notice)
 					seen[name] = true
 				}

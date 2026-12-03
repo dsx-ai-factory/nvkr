@@ -74,7 +74,10 @@ Authored files carry `apiVersion: nvkr.dev/<name>/vN` and `kind: <Name>`; genera
 whose absence preserves the old bytes does not require a new major; incompatible fields or meanings do.
 The two-minor-release window in ADR-17 governs migration from existing headers and accepted older versions.
 Adding `kind` accepts its absence during the window. Moving `schemaVersion` to `apiVersion` takes a new major
-and retains the original decoder. These decoder changes are staged work, not implemented by this rule alone.
+and retains the original decoder. Migration acceptance tests must reject mixed `apiVersion`/`schemaVersion`
+selectors (even when they agree), conflicting selectors and a wrong `kind`. Missing-kind compatibility
+applies only to the designated legacy forms. These decoder changes are staged work, not implemented by
+this rule alone.
 Generated and signed records retain their existing schemas, exact bytes and version-specific decoders.
 
 ### 3. Domain-separated digests

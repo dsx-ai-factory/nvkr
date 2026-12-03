@@ -6,7 +6,10 @@
 
 `TestDeprecatedNames`, `TestDeprecatedNamesHelpAndHookFailure` and
 `TestDeprecatedNamesInvocationIsolation` exercise required aliases, command aliases, argument spelling,
-help, unchanged stdout, hook errors and advisory stderr failure. `TestInterfaceConventions` walks the
+help, unchanged stdout, hook errors and advisory stderr failure.
+`TestDeprecatedNamesClosedStderr` reproduces the real closed-fd2 failure in a subprocess and checks
+that notice handling preserves action execution and ordinary stdout SIGPIPE behavior.
+Unsupported parser modes and flags without arity metadata are rejected before command work. `TestInterfaceConventions` walks the
 visible command tree; `TestInterfaceConventionDetection` checks the rule detector. These are local
 contract tests. No existing command uses the helper yet, and no migration or release-window completion
 is claimed.

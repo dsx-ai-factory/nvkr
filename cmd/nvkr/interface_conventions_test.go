@@ -123,9 +123,25 @@ func interfaceViolations(commands []*cli.Command) []string {
 					add(9, "--"+name+" required in help")
 				}
 				for _, n := range flag.Names() {
-					if strings.Contains(cmd.Description, "Deprecated: --"+n+" is deprecated; use ") {
+					if declaredFlagMigration(cmd, n) {
 						continue // An explicitly documented migration alias is allowed through its window.
 					}
+					if n == "runtime" && !df.TakesValue() {
+						add(6, "--runtime boolean")
+					}
+					if n == "format" && (path == "definition init" || strings.Contains(strings.ToLower(usage), "output format")) {
+						add(4, "--format packaging")
+					}
+					if path == "release browse" && n == "kind" {
+						add(4, "--kind packaging")
+					}
+					if n == "output" && (path == "resolve" || strings.Contains(strings.ToLower(usage), "projection")) {
+						add(5, "--output projection")
+					}
+					if n == "workspace" && (path == "run qualify-local" || strings.Contains(strings.ToLower(usage), "existing run")) {
+						add(8, "--workspace input")
+					}
+
 					switch n {
 					case "config", "family-config", "data", "dir", "policy":
 						add(3, "--"+n)
@@ -134,21 +150,6 @@ func interfaceViolations(commands []*cli.Command) []string {
 					case "arch":
 						add(7, "--arch")
 					}
-				}
-				if name == "runtime" && !df.TakesValue() {
-					add(6, "--runtime boolean")
-				}
-				if name == "format" && (path == "definition init" || strings.Contains(strings.ToLower(usage), "output format")) {
-					add(4, "--format packaging")
-				}
-				if path == "release browse" && name == "kind" {
-					add(4, "--kind packaging")
-				}
-				if name == "output" && (path == "resolve" || strings.Contains(strings.ToLower(usage), "projection")) {
-					add(5, "--output projection")
-				}
-				if name == "workspace" && (path == "run qualify-local" || strings.Contains(strings.ToLower(usage), "existing run")) {
-					add(8, "--workspace input")
 				}
 				if path == "resolve" && name == "catalog" {
 					required, ok := requiredFlagDeclaration(flag)
@@ -175,15 +176,47 @@ func interfaceViolations(commands []*cli.Command) []string {
 	return violations
 }
 
+// An exemption needs a declared replacement and a notice hook, not help prose
+// alone. Command behavior tests still own whether that hook emits the notice.
+func declaredFlagMigration(command *cli.Command, name string) bool {
+	if command.Before == nil {
+		return false
+	}
+	prefix := "Deprecated: --" + name + " is deprecated; use "
+	for _, line := range strings.Split(command.Description, "\n") {
+		replacement, ok := strings.CutPrefix(line, prefix)
+		if !ok {
+			continue
+		}
+		words := strings.Fields(strings.TrimSuffix(replacement, "."))
+		if len(words) == 0 || !strings.HasPrefix(words[0], "-") {
+			continue
+		}
+		target := strings.TrimLeft(words[0], "-")
+		if target == name {
+			continue
+		}
+		for _, flag := range command.Flags {
+			if slices.Contains(flag.Names(), target) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func TestInterfaceConventionDetection(t *testing.T) {
 	for _, tt := range []struct {
 		name string
 		cmd  *cli.Command
 		want string
 	}{
+		{"self migration", deprecatedNames(&cli.Command{Name: "probe", Flags: []cli.Flag{&cli.StringFlag{Name: "config", Usage: "input"}}}, map[string]string{"--config": "--config"}), "probe | R03 | --config"},
+		{"help-only migration", &cli.Command{Name: "probe", Description: "Deprecated: --config is deprecated; use --catalog.", Flags: []cli.Flag{&cli.StringFlag{Name: "config", Usage: "input"}}}, "probe | R03 | --config"},
 		{"document", &cli.Command{Name: "probe", Flags: []cli.Flag{&cli.StringFlag{Name: "config", Usage: "input"}}}, "probe | R03 | --config"},
 		{"encoding", &cli.Command{Name: "probe", Flags: []cli.Flag{&cli.BoolFlag{Name: "json", Usage: "JSON"}}}, "probe | R04 | --json"},
 		{"projection", &cli.Command{Name: "probe", Flags: []cli.Flag{&cli.StringFlag{Name: "output", Usage: "projection"}}}, "probe | R05 | --output projection"},
+		{"runtime alias", &cli.Command{Name: "probe", Flags: []cli.Flag{&cli.BoolFlag{Name: "refresh", Aliases: []string{"runtime"}, Usage: "refresh"}}}, "probe | R06 | --runtime boolean"},
 		{"runtime", &cli.Command{Name: "probe", Flags: []cli.Flag{&cli.BoolFlag{Name: "runtime", Usage: "refresh"}}}, "probe | R06 | --runtime boolean"},
 		{"platform", &cli.Command{Name: "probe", Flags: []cli.Flag{&cli.StringFlag{Name: "arch", Usage: "architecture"}}}, "probe | R07 | --arch"},
 		{"workspace", &cli.Command{Name: "probe", Flags: []cli.Flag{&cli.StringFlag{Name: "workspace", Usage: "existing Run"}}}, "probe | R08 | --workspace input"},
@@ -204,6 +237,10 @@ func TestInterfaceConventionDetection(t *testing.T) {
 	}}, map[string]string{"--data": "--catalog"})
 	if got := interfaceViolations([]*cli.Command{migrated}); len(got) != 0 {
 		t.Fatalf("conforming command rejected: %v", got)
+	}
+	group := &cli.Command{Name: "group", Subcommands: []*cli.Command{{Name: "hidden", Hidden: true}}}
+	if got := interfaceViolations([]*cli.Command{group}); len(got) != 0 {
+		t.Fatalf("help-only group rejected: %v", got)
 	}
 	hidden := &cli.Command{Name: "hidden", Hidden: true, Subcommands: []*cli.Command{{Name: "child", ArgsUsage: "FILE"}}}
 	if got := interfaceViolations([]*cli.Command{hidden}); len(got) != 0 {
