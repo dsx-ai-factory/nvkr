@@ -15,7 +15,7 @@ schema results do not transfer to a changed candidate.
 test interfaces in the consolidated set. Implementation and local CLI proof
 are tracked below; organizational approval, CI and broader acceptance remain pending.
 
-[ADR-24](../0024-imported-validator-catalog.md), revised 2026-11-30, defines validator registrations discovered
+[ADR-24](../0024-imported-validator-catalog.md), revised 2026-12-02, defines validator registrations discovered
 by path, ordered selection, binding to a completed Run, one TestEnvironment per invocation, the
 `container-command/v1` executor and ValidationResult. `validators run` runs registrations through discovery,
 ordered selection, Run binding (existing or build-first) and the `container-command/v1` executor, and prints one

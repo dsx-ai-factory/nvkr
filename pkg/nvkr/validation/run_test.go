@@ -81,8 +81,8 @@ func TestRunRecordsEverySelectedSuite(t *testing.T) {
 	if len(f.opened) != 1 || f.opened[0] != request.Run || len(f.builds) != 0 || f.run.closes != 1 {
 		t.Fatalf("existing Run not bound once and released: opened=%v builds=%d closes=%d", f.opened, len(f.builds), f.run.closes)
 	}
-	if result.APIVersion != ResultAPIVersion || result.Kind != ResultKind || result.ID != fixtureResultID || result.Status != ResultPassed ||
-		result.TestEnvironment.Name != "local" || result.Build.Run != (ResultRun{Attempt: "build-001", PlanDigest: f.run.description.PlanDigest, ContentSubject: fixtureContent}) {
+	if result.SchemaVersion != ResultSchemaVersion || result.ID != fixtureResultID || result.Status != ResultPassed ||
+		result.TestEnvironment.Name != "local" || result.Build.Run == nil || *result.Build.Run != (ResultRun{Attempt: "build-001", PlanDigest: f.run.description.PlanDigest, ContentSubject: fixtureContent}) {
 		t.Fatalf("unexpected result header: %+v", result)
 	}
 	if len(result.Suites) != 2 || result.Suites[0].ID != bothSuites[0] || result.Suites[1].ID != bothSuites[1] {
@@ -121,7 +121,9 @@ func TestRunRecordsEverySelectedSuite(t *testing.T) {
 			t.Fatalf("suite record lacks %q: %s", key, raw)
 		}
 	}
-	if document["apiVersion"] != ResultAPIVersion || document["kind"] != ResultKind || document["build"].(map[string]any)["run"] == nil {
+	_, hasAPIVersion := document["apiVersion"]
+	_, hasKind := document["kind"]
+	if document["schemaVersion"] != ResultSchemaVersion || hasAPIVersion || hasKind || document["build"].(map[string]any)["run"] == nil {
 		t.Fatalf("record header: %s", raw)
 	}
 	// No interpreter decided: the record says so explicitly, as ADR-24 §7 requires.

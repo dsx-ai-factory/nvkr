@@ -18,11 +18,9 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
 
-// ValidationResult document identity.
-const (
-	ResultAPIVersion = "nvkr.dev/validation-result/v1"
-	ResultKind       = "ValidationResult"
-)
+// ResultSchemaVersion identifies a ValidationResult. It is a generated record,
+// so it carries schemaVersion and no kind (ADR-01).
+const ResultSchemaVersion = "nvkr.dev/validation-result/v1"
 
 // Request is one validation invocation: ordered selections from one catalog,
 // one test environment, and either an existing completed Run or a Run to build
@@ -58,11 +56,10 @@ const (
 
 // Result is a ValidationResult: one completed Run, the admitted test
 // environment and every selected suite's execution, verdict and cleanup. It is
-// a diagnostic description, not evidence. Readers must ignore unknown fields so
-// that later fields can be added within this version.
+// a diagnostic description, not evidence. Fields are added within this version
+// only as optional fields omitted when unset (ADR-01).
 type Result struct {
-	APIVersion      string                `json:"apiVersion"`
-	Kind            string                `json:"kind"`
+	SchemaVersion   string                `json:"schemaVersion"`
 	ID              string                `json:"id"`
 	Build           ResultBuild           `json:"build"`
 	TestEnvironment ResultTestEnvironment `json:"testEnvironment"`
@@ -70,9 +67,10 @@ type Result struct {
 	Suites          []ResultSuite         `json:"suites"`
 }
 
-// ResultBuild names the completed Run the suites tested.
+// ResultBuild names the completed Run the suites tested. Run is null when no
+// Run was bound; today a record is printed only for a bound Run.
 type ResultBuild struct {
-	Run ResultRun `json:"run"`
+	Run *ResultRun `json:"run"`
 }
 
 // ResultRun is the bound Run's attempt, Plan digest and committed content.
@@ -209,8 +207,9 @@ func run(ctx context.Context, request Request, x invocation) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	result := &Result{APIVersion: ResultAPIVersion, Kind: ResultKind, ID: id,
-		Build:           ResultBuild{Run: ResultRun(bound.Run())},
+	boundRun := ResultRun(bound.Run())
+	result := &Result{SchemaVersion: ResultSchemaVersion, ID: id,
+		Build:           ResultBuild{Run: &boundRun},
 		TestEnvironment: ResultTestEnvironment{Name: prepared.Environment()}}
 	options := ExecuteOptions{WorkspaceRoot: request.WorkspaceRoot, Stdout: request.Stdout, Stderr: request.Stderr}
 	var firstErr error

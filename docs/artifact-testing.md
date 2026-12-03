@@ -90,8 +90,7 @@ JSON, shown here formatted and with one suite:
 
 ```json
 {
-  "apiVersion": "nvkr.dev/validation-result/v1",
-  "kind": "ValidationResult",
+  "schemaVersion": "nvkr.dev/validation-result/v1",
   "id": "<random 128-bit hex>",
   "build": {"run": {"attempt": "<attempt>", "planDigest": "sha256:…", "contentSubject": "sha256:…"}},
   "testEnvironment": {"name": "local"},
@@ -119,9 +118,11 @@ interrupted by the time it released the Run, otherwise `execution-error` if any 
 suite's cleanup failed or the Run could not be released, `failed` if any suite failed, and `passed`
 only when every suite passed and cleaned up and the Run was released. The exit status is that of the first suite error (a failed
 suite is `build-failed`, a timeout `timeout`), or `timeout` when interrupted without one, or else a failure to
-release the Run; it is 0 only when every suite passed and cleaned up and the Run was released. The record is a description, not evidence. Readers
-must ignore unknown fields, since fields may be added within `v1`. It is printed only; no record
-is retained.
+release the Run; it is 0 only when every suite passed and cleaned up and the Run was released. The record is a description, not evidence. Like other
+generated records it carries `schemaVersion` and no `kind`, and fields are added within `v1` only as
+optional fields omitted when unset. `build.run` is null when no Run was bound; today a record is
+printed only for a bound Run, so readers must not assume it is set once failed builds are recorded.
+It is printed only; no record is retained.
 
 Preparation resolves selections
 (exact suite IDs or parent paths such as `nvke/nvkectl`, in argument order without duplicates),

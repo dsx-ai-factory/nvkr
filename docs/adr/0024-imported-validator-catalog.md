@@ -179,7 +179,9 @@ Four records carry an invocation from input to result:
 The ValidationResult (`nvkr.dev/validation-result/v1`) is created before any build and updated as execution
 progresses. In the first stage it is printed once, after the last suite and the Run's release, and only for a
 bound Run: a refusal or failed build prints none, and its build field names the bound Run rather than a build
-outcome. Recording a failed build, progress updates and retention come later, as fields added within `v1`. Each suite reports passed, failed or execution error. A registration may declare a versioned result
+outcome. Recording a failed build, progress updates and retention come later within `v1`: a failed build's
+record has a null `build.run`, which the first stage already allows, and other additions are optional fields
+omitted when unset. Each suite reports passed, failed or execution error. A registration may declare a versioned result
 interpreter that decides the verdict from the suite's output; the existing CLI result checks, which reject
 missing, empty, skipped or incomplete results, are the first such interpreter, and the result records which
 interpreter decided. Until a registration declares one, the verdict is the process outcome: exit zero is passed,

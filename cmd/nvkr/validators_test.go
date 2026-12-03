@@ -175,7 +175,7 @@ func TestValidatorsRunRoutesRequestAndOutput(t *testing.T) {
 				if !tc.result {
 					return nil, tc.err
 				}
-				return &client.ValidationResult{APIVersion: validation.ResultAPIVersion, Kind: validation.ResultKind, ID: "id", Status: validation.ResultPassed}, tc.err
+				return &client.ValidationResult{SchemaVersion: validation.ResultSchemaVersion, ID: "id", Status: validation.ResultPassed}, tc.err
 			}
 			app := &cli.App{Writer: &stdout, ErrWriter: &stderr, Commands: []*cli.Command{cmdValidators()}}
 			err := app.RunContext(t.Context(), append([]string{"nvkr", "validators", "run"}, tc.args...))
@@ -195,7 +195,7 @@ func TestValidatorsRunRoutesRequestAndOutput(t *testing.T) {
 				return
 			}
 			var record map[string]any
-			if err := json.Unmarshal(stdout.Bytes(), &record); err != nil || record["kind"] != validation.ResultKind || !bytes.HasSuffix(stdout.Bytes(), []byte("}\n")) {
+			if err := json.Unmarshal(stdout.Bytes(), &record); err != nil || record["schemaVersion"] != validation.ResultSchemaVersion || !bytes.HasSuffix(stdout.Bytes(), []byte("}\n")) {
 				t.Fatalf("stdout is not exactly one record: %q %v", stdout.String(), err)
 			}
 		})
