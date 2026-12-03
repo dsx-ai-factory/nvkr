@@ -165,6 +165,10 @@ func TestNVKEImageInputsSelectSeriesDOCAOVS(t *testing.T) {
 }
 
 func TestNVKERetainedCompilerRejectsBadAcquisition(t *testing.T) {
+	sha256sum, err := exec.LookPath("sha256sum")
+	if err != nil {
+		t.Skip("compiler acquisition requires sha256sum")
+	}
 	bound, err := BindContext(t.Context(), Dir("../../../inputs/catalogs/node-images"))
 	if err != nil {
 		t.Fatal(err)
@@ -205,9 +209,10 @@ func TestNVKERetainedCompilerRejectsBadAcquisition(t *testing.T) {
 					t.Fatal(err)
 				}
 				for name, body := range map[string]string{
-					"uname": "#!/bin/sh\necho " + arch + "\n",
-					"curl":  "#!/bin/sh\nprintf '%s\\n' \"$@\" > curl-args\nprintf corrupt > .nvkr-tools/go.tar.gz\n",
-					"tar":   "#!/bin/sh\ntouch extracted\nexit 99\n",
+					"uname":     "#!/bin/sh\necho " + arch + "\n",
+					"curl":      "#!/bin/sh\nprintf '%s\\n' \"$@\" > curl-args\nprintf corrupt > .nvkr-tools/go.tar.gz\n",
+					"tar":       "#!/bin/sh\ntouch extracted\nexit 99\n",
+					"sha256sum": "#!/bin/sh\ncat > checksum-input\nexec \"$REAL_SHA256SUM\" \"$@\" < checksum-input\n",
 				} {
 					if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0700); err != nil {
 						t.Fatal(err)
@@ -215,7 +220,7 @@ func TestNVKERetainedCompilerRejectsBadAcquisition(t *testing.T) {
 				}
 				cmd := exec.CommandContext(t.Context(), command[0], command[1:]...)
 				cmd.Dir = root
-				cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+				cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "REAL_SHA256SUM="+sha256sum)
 				output, err := cmd.CombinedOutput()
 				if err == nil {
 					t.Fatalf("invalid compiler acquisition succeeded: %s", output)
@@ -230,6 +235,14 @@ func TestNVKERetainedCompilerRejectsBadAcquisition(t *testing.T) {
 					t.Fatalf("checksum was not checked: %s", output)
 				}
 				if arch != "unsupported" {
+					wantChecksum := map[string]string{
+						"x86_64":  "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840",
+						"aarch64": "3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92",
+					}[arch]
+					checksum, err := os.ReadFile(filepath.Join(root, "checksum-input"))
+					if err != nil || string(checksum) != wantChecksum+"  .nvkr-tools/go.tar.gz\n" {
+						t.Fatalf("compiler checksum input = %q, %v", checksum, err)
+					}
 					goArch := map[string]string{"x86_64": "amd64", "aarch64": "arm64"}[arch]
 					args, err := os.ReadFile(filepath.Join(root, "curl-args"))
 					if err != nil || !strings.Contains(string(args), "https://go.dev/dl/go1.27.4.linux-"+goArch+".tar.gz\n") {

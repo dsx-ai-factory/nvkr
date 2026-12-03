@@ -37,7 +37,7 @@ func cmdCatalog() *cli.Command {
 					&cli.StringFlag{Name: "catalog", Aliases: []string{"data", "dir"}, Required: true, Usage: "path to the catalog directory"},
 					// Remove this exception-only flag once an NVKE rc includes
 					// https://github.com/dsx-ai-factory/nvke/pull/2419.
-					&cli.BoolFlag{Name: "components", Usage: "include base registry component names bound to this source"},
+					&cli.BoolFlag{Name: "components", Usage: "include source-built fetch consumers of this source in the base registry"},
 				},
 				Action: func(c *cli.Context) error {
 					view, err := selectCommandPresentation(c)
@@ -57,11 +57,13 @@ func cmdCatalog() *cli.Command {
 						return showCommandResult(c, view, display, err)
 					}
 					var components []string
+					var projectedComponents *[]string
 					if c.Bool("components") {
 						components, err = loaded.SourceComponents(c.Args().First())
 						if err != nil {
 							return showCommandResult(c, view, display, err)
 						}
+						projectedComponents = &components
 					}
 					if view.tui {
 						display.Items = []progress.Item{{ID: c.Args().First(), Name: c.Args().First(), Kind: "source pin", State: "recorded", Fields: sourcePinFields(pin)}}
@@ -71,10 +73,10 @@ func cmdCatalog() *cli.Command {
 						return showCommandResult(c, view, display, nil)
 					}
 					return json.NewEncoder(os.Stdout).Encode(struct {
-						Commit     string   `json:"commit"`
-						TreeHash   string   `json:"treeHash"`
-						Components []string `json:"components,omitempty"`
-					}{Commit: pin.Commit, TreeHash: pin.TreeHash, Components: components})
+						Commit     string    `json:"commit"`
+						TreeHash   string    `json:"treeHash"`
+						Components *[]string `json:"components,omitempty"`
+					}{Commit: pin.Commit, TreeHash: pin.TreeHash, Components: projectedComponents})
 				},
 			},
 			{
