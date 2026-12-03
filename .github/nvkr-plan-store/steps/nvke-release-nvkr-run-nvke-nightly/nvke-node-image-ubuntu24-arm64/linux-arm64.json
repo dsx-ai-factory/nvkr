@@ -1,14 +1,14 @@
 {
   "appliedOverlays": [
     {
-      "inputCatalogDigest": "sha256:c2eb3ccc5ba709a38a84e1686d51debae2d46cb3fb31549c22a4ab81282e445c",
+      "inputCatalogDigest": "sha256:87937fcfd6546e2d5ef8e6a05ac56b24f5eef60be247a3c73ffa4e34a744335b",
       "name": "nvke-os-ubuntu24",
-      "outputCatalogDigest": "sha256:3250130c6c60bf3274a521b4b88470442a1d33dea830dbe96760a795c191b86f",
-      "overlayDigest": "sha256:e40efbae1c545020e50486107e35389bfd87a5964c90b2e1c9be75bad664e2e3"
+      "outputCatalogDigest": "sha256:ed55b128e39a77aa6064cf11c3eb07074ca46e1ec750da5bebce305f98817687",
+      "overlayDigest": "sha256:ce1e735ed1b54315b27e6a489ddc7f84fc1ec8c7cd8e6f98aa721d3fe96bbd8d"
     }
   ],
-  "buildDigest": "sha256:e9775c41e289f47d3a291af4863a4fe6f192ec2f1579bea793f4226c19e269b2",
-  "catalogDigest": "sha256:3250130c6c60bf3274a521b4b88470442a1d33dea830dbe96760a795c191b86f",
+  "buildDigest": "sha256:8ba8e66f6871bd63f60757aae1639c27dabbf9766a100fa0d054879a2570e177",
+  "catalogDigest": "sha256:ed55b128e39a77aa6064cf11c3eb07074ca46e1ec750da5bebce305f98817687",
   "components": [
     "dsx-imds-node-attestor-agent",
     "guest-syft",
@@ -797,7 +797,7 @@
           "bash",
           "-ec",
           {
-            "file": ".github/nvkr-plan-store/scripts/nvke-spire-agent/build@a55d191331d7.sh"
+            "file": ".github/nvkr-plan-store/scripts/nvke-spire-agent/build@1ce70df8ebd4.sh"
           }
         ],
         "component": "nvke-spire-agent",
@@ -1658,7 +1658,7 @@
         "bash",
         "-ec",
         {
-          "file": ".github/nvkr-plan-store/scripts/nvke-spire-agent/build@1e62d8faa2dd.sh"
+          "file": ".github/nvkr-plan-store/scripts/nvke-spire-agent/build@e7a936ab6f29.sh"
         }
       ],
       "builderType": "oci-hermetic",
