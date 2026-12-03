@@ -5,8 +5,10 @@ package catalog
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -60,6 +62,15 @@ func TestAuthoredFilesCaptureAndAdmission(t *testing.T) {
 		}, code: e.CodeInvalidCatalog},
 		{name: "byte limit", change: func(t *testing.T, root string) {
 			if err := os.WriteFile(filepath.Join(root, "recipes/large"), make([]byte, MaxCatalogFileBytes+1), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}, code: e.CodeInvalidCatalog},
+		{name: "depth", change: func(t *testing.T, root string) {
+			name := filepath.Join(root, "recipes", strings.Repeat("nested/", 16), "config")
+			if err := os.MkdirAll(filepath.Dir(name), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(name, []byte("too deep"), 0644); err != nil {
 				t.Fatal(err)
 			}
 		}, code: e.CodeInvalidCatalog},
@@ -158,5 +169,137 @@ func TestAuthoredFileDoesNotHideNestedCatalog(t *testing.T) {
 	_, err := FilterProducerFilesContext(t.Context(), root, []string{RegistryFile, LockFile, "recipes/registry.yaml"})
 	if catalogErrorCode(err) != e.CodeInvalidCatalog {
 		t.Fatalf("individual file declaration hid an invalid nested catalog: %v", err)
+	}
+}
+
+func TestAuthoredSharedTreeCapturedOnce(t *testing.T) {
+	root := authoredCatalogFixture(t)
+	for i := 0; i < 600; i++ {
+		if err := os.WriteFile(filepath.Join(root, "recipes", fmt.Sprintf("item-%03d", i)), []byte("shared"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	replaceAuthoredRegistry(t, root, "  recipe:\n    builderType:", "  recipe:\n    files: [recipes]\n    builderType:")
+	loaded, err := LoadContext(t.Context(), Dir(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(loaded.Components["recipe"].Files, loaded.Components["bundle"].Files) {
+		t.Fatal("shared producer trees differ")
+	}
+	bound, err := BindContext(t.Context(), Dir(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := bound.(*boundContextProvider)
+	first, err := provider.readFileTree("recipes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	count, size := provider.directoryEntries, provider.totalBytes
+	if err := os.WriteFile(filepath.Join(root, "recipes/values.yaml"), []byte("after capture"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	again, err := provider.readFileTree("recipes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count != provider.directoryEntries || size != provider.totalBytes || !reflect.DeepEqual(first, again) {
+		t.Fatal("shared tree was recaptured or charged twice")
+	}
+	again.Entries[0].Path = "mutated"
+	final, err := provider.readFileTree("recipes")
+	if err != nil || !reflect.DeepEqual(first, final) {
+		t.Fatal("caller modified cached capture")
+	}
+}
+
+func TestAuthoredDirectoryOwnershipAdmission(t *testing.T) {
+	for _, tc := range []struct {
+		name, content string
+		code          e.Code
+	}{
+		{"external registry", "external: data\n", ""},
+		{"NVKR kind", "kind: SourceBuildRegistry\n", e.CodeAmbiguous},
+		{"NVKR version", "apiVersion: nvkr.dev/catalog/v3\n", e.CodeAmbiguous},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := authoredCatalogFixture(t)
+			name := filepath.Join(root, "recipes/tools/disk-inspector/registry.yaml")
+			if err := os.MkdirAll(filepath.Dir(name), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(name, []byte(tc.content), 0644); err != nil {
+				t.Fatal(err)
+			}
+			_, err := InventoryContext(t.Context(), root)
+			if catalogErrorCode(err) != tc.code {
+				t.Fatalf("inventory: %v", err)
+			}
+			_, err = FilterProducerFilesContext(t.Context(), root, []string{RegistryFile, "recipes/registry.yaml", "recipes/tools/disk-inspector/registry.yaml"})
+			if catalogErrorCode(err) != tc.code {
+				t.Fatalf("maintenance: %v", err)
+			}
+		})
+	}
+}
+
+func TestAuthoredCaptureNormalizesModes(t *testing.T) {
+	for _, tc := range []struct {
+		mode os.FileMode
+		want uint32
+	}{{0644, 0444}, {0664, 0444}, {0600, 0444}, {0755, 0555}, {0775, 0555}, {0700, 0555}} {
+		t.Run(fmt.Sprintf("%o", tc.mode), func(t *testing.T) {
+			root := authoredCatalogFixture(t)
+			if err := os.Chmod(filepath.Join(root, "recipes/values.yaml"), tc.mode); err != nil {
+				t.Fatal(err)
+			}
+			loaded, err := LoadContext(t.Context(), Dir(root))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, entry := range loaded.Components["bundle"].Files[0].Entries {
+				if entry.Directory && entry.Mode != 0555 {
+					t.Fatalf("directory mode %o", entry.Mode)
+				}
+				if entry.Path == "recipes/values.yaml" && entry.Mode != tc.want {
+					t.Fatalf("file mode %o want %o", entry.Mode, tc.want)
+				}
+			}
+		})
+	}
+}
+
+func TestAuthoredDiscoveryIgnoresUnrelatedNames(t *testing.T) {
+	for _, names := range [][]string{nil, {""}, {"docs/examples/a:b", `inputs/a\b`, strings.Repeat("x/", 20) + "data"}} {
+		got, err := FilterProducerFilesContext(t.Context(), t.TempDir(), names)
+		if err != nil || len(got) != len(names) {
+			t.Fatalf("unrelated names rejected: %v %v", got, err)
+		}
+	}
+}
+
+func TestAuthoredSharedTreeConcurrentCapture(t *testing.T) {
+	root := authoredCatalogFixture(t)
+	bound, err := BindContext(t.Context(), Dir(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := bound.(*boundContextProvider)
+	results := make(chan error, 16)
+	for range 16 {
+		go func() { _, err := provider.readFileTree("recipes"); results <- err }()
+	}
+	var firstErr error
+	for range 16 {
+		if err := <-results; err != nil {
+			firstErr = err
+		}
+	}
+	if firstErr != nil {
+		t.Fatal(firstErr)
+	}
+	if provider.directoryEntries != 4 {
+		t.Fatalf("concurrent capture charged %d entries, want 4", provider.directoryEntries)
 	}
 }

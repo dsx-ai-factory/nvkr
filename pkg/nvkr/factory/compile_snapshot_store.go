@@ -142,12 +142,17 @@ func validateInputSnapshot(snapshot InputSnapshot) error {
 	if entries > catalog.MaxCatalogDirectoryEntries {
 		return e.New(e.CodeInvalidCatalog, "input snapshot exceeds its entry bound")
 	}
-	if err := material.ValidateFileTrees(snapshot.Trees); err != nil {
-		return err
-	}
 	files := map[string]bool{}
 	var total int64
+	previousTree := ""
 	for _, tree := range snapshot.Trees {
+		if tree.Path <= previousTree {
+			return e.New(e.CodeInvalidCatalog, "snapshot trees must be sorted and unique")
+		}
+		previousTree = tree.Path
+		if err := material.ValidateFileTrees([]material.FileTree{tree}); err != nil {
+			return err
+		}
 		entries += len(tree.Entries)
 		for _, entry := range tree.Entries {
 			total += entry.Size

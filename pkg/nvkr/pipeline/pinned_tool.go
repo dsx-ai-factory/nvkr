@@ -268,7 +268,7 @@ func stagePinnedToolExecutable(ctx context.Context, n ir.Node, source, parent st
 // pinnedToolRunArgs is the complete, fixed container invocation. Only the exact
 // executable and declared materials are mounted, both read-only; HOME, TMPDIR and
 // the working directory are private and empty.
-func pinnedToolRunArgs(n ir.Node, runtimeName, name, toolDir, toolName, inputs, output string, filesRoot ...string) []string {
+func pinnedToolRunArgs(n ir.Node, runtimeName, name, toolDir, toolName, inputs, output, filesRoot string) []string {
 	args := []string{"run", "--rm", "--name", name, "--platform", n.Platform, "--network=none", "--read-only"}
 	// The tool always runs as the invoking user, never as an image-declared USER, so
 	// the executor can admit and remove everything it writes. ADR-18: Docker runs as
@@ -287,8 +287,8 @@ func pinnedToolRunArgs(n ir.Node, runtimeName, name, toolDir, toolName, inputs, 
 	if inputs != "" {
 		args = append(args, buildMaterialMountArgs(inputs)...)
 	}
-	if len(filesRoot) != 0 && filesRoot[0] != "" {
-		args = append(args, "-v", filesRoot[0]+":"+ir.PinnedToolInputsRoot+"/files:ro")
+	if filesRoot != "" {
+		args = append(args, "-v", filesRoot+":"+ir.PinnedToolInputsRoot+"/files:ro")
 	}
 	args = append(args, "-w", ir.PinnedToolWorkdir, "--entrypoint", "/bin/sh", n.Toolchain, "-c", pinnedToolBootstrap, "nvkr-pinned-tool")
 	owned := make([]string, 0, len(ir.PinnedToolExecutorEnv))
