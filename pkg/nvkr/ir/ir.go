@@ -157,6 +157,7 @@ type Node struct {
 	ID                string                         `json:"id"`
 	Kind              string                         `json:"kind"`
 	Needs             []string                       `json:"needs,omitempty"` // upstream node IDs (sorted)
+	Files             []material.FileTree            `json:"files,omitempty"`
 	// Requirements is the deterministic runner request for this step. Build nodes are
 	// the currently admitted kind; other kinds fail closed until their compiler
 	// projection exists. It travels with executable bytes but is excluded from

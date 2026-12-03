@@ -361,7 +361,7 @@ components:
 ```
 
 `toolArgs` is the argument vector after the executable; there is no shell. Arguments may use only
-`{{.Output}}`, `{{.Arch}}` and `{{.Material "<binding>"}}`, and every `materials` binding needs a token.
+`{{.Output}}`, `{{.Arch}}`, `{{.Material "<binding>"}}` and `{{.File "<path>"}}`. Each material needs its own token or a declared directory token that contains its destination.
 `toolEnv` adds literal variables but cannot set `HOME`, `TMPDIR`, `TZ` or `LC_ALL`. The run has no network,
 so tool modes that push, download or sign keylessly fail. The toolchain image must provide `/bin/sh` and
 `/usr/bin/env` for the executor's fixed bootstrap.
@@ -380,9 +380,21 @@ remaining limits.
 ## Designed management-bundle inputs
 
 [ADR-33](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0033-management-cluster-bundle-inputs.md)
-records a design, not currently accepted catalog syntax. It adds `files` and `{{.File "<path>"}}` for
-catalog-relative captured files, and regular-file material placement inside a declared directory. A sorted
-path/size/mode/hash manifest enters Build identity; the executor authenticates and re-hashes staged bytes.
+defines management-bundle inputs. Pinned-tool producers accept `files: [recipes, configs/site.yaml]`
+and resolve `{{.File "recipes"}}` or `{{.File "configs/site.yaml"}}` under `/nvkr/inputs/files/`.
+Paths are relative to the producer catalog. Captured bytes, permission modes, and complete directory
+membership travel with the Plan; execution does not reopen the checkout. The sorted manifest enters Build
+identity, so adding, removing, editing, or changing the mode of an input requires regeneration.
+
+A material binding such as `recipes/artifacts/inventory.yaml: inventory` places that authenticated regular
+file inside the staged recipe tree. `{{.File "recipes"}}` accounts for this binding; no additional Material
+token is required. Existing Material tokens and their escaped staging paths remain available. An authored
+file at the material destination, overlapping declarations, traversal, links, and special files are errors.
+The capture limits are 4 MiB per file, 32 MiB total, 1,024 entries including directories, and 16 directory
+levels beneath a root. Catalog and compile-snapshot aggregate limits also apply. Staged inputs retain their
+read and execute permissions with write permissions removed. The executor checks bytes, modes, and directory
+membership before launch; failed staging produces no result. Producer-owned directories are excluded from
+nested catalog discovery and toolchain refreshes.
 
 The designed `release-inventory` builder emits a `file` with `schema: aicr-inventory-v1`; its `materials`
 name this Run's chart/image outputs and its `bindings` file enables plan-time name/kind checks. Inventory
@@ -396,7 +408,7 @@ AICR resolution. Bundles contain references, including one image-index reference
 not chart or image bytes. AICR runs offline without credentials; the rest of the Run and downstream installs
 use their separately scoped credentials. Values can name Secrets but cannot contain secret values.
 
-These fields and routes are unavailable until implemented. The
+Inventory production, binding checks, composite schema migration, and in-Run toolchain routes remain separate implementation slices. The
 [ledger](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-33.md) records the gap.
 
 ## Build tools and version stamps

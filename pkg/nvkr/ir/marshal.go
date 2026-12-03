@@ -26,6 +26,7 @@ type LogicalNode struct {
 	ID                string                         `json:"id"`
 	Kind              string                         `json:"kind"`
 	Needs             []string                       `json:"needs,omitempty"`
+	Files             []material.FileTree            `json:"files,omitempty"`
 
 	Commit            string             `json:"commit,omitempty"`
 	TreeHash          string             `json:"treeHash,omitempty"`
@@ -84,6 +85,7 @@ const (
 // decision instead of silently inheriting a serializer's behavior.
 var nodeBuildIdentityRules = map[string]buildIdentityFieldRule{
 	"Inventory":         includeLogicalValueInBuildIdentity,
+	"Files":             includeLogicalValueInBuildIdentity,
 	"ID":                includeLogicalValueInBuildIdentity,
 	"Kind":              includeLogicalValueInBuildIdentity,
 	"Needs":             includeLogicalValueInBuildIdentity,
@@ -159,6 +161,7 @@ func (g Graph) normalizedCopy() Graph {
 	c.Nodes = append([]Node(nil), g.Nodes...)
 	for i := range c.Nodes {
 		c.Nodes[i].Inventory = g.Nodes[i].Inventory.Clone()
+		c.Nodes[i].Files = material.CloneFileTrees(g.Nodes[i].Files)
 		c.Nodes[i].Needs = append([]string(nil), g.Nodes[i].Needs...)
 		c.Nodes[i].Env = append([]EnvVar(nil), g.Nodes[i].Env...)
 		c.Nodes[i].Requirements = execution.Clone(g.Nodes[i].Requirements)
@@ -210,6 +213,7 @@ func (g Graph) logicalGraph() LogicalGraph {
 		logical.Nodes = append(logical.Nodes, LogicalNode{
 			Inventory: node.Inventory.Clone(),
 			ID:        node.ID, Kind: node.Kind, Needs: append([]string(nil), node.Needs...),
+			Files:  material.FileManifest(node.Files),
 			Commit: node.Commit, TreeHash: node.TreeHash, Dest: node.Dest,
 			VendorCmd:   append([]string(nil), node.VendorCmd...),
 			VendorImage: imageDigestID(node.VendorImage), Digest: node.Digest, ImageParentDigest: node.ImageParentDigest,

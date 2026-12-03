@@ -55,6 +55,7 @@ type registryDoc struct {
 type rawComponent struct {
 	Bindings               string              `json:"bindings,omitempty"`
 	Schema                 string              `json:"schema,omitempty"`
+	Files                  []string            `json:"files,omitempty"`
 	Embeds                 *EmbeddedComponents `json:"embeds,omitempty"`
 	Helm                   *HelmPackaging      `json:"helm,omitempty"`
 	PinnedBy               string              `json:"pinnedBy,omitempty"`

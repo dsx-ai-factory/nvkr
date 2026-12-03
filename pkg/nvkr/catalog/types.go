@@ -250,6 +250,7 @@ type Component struct {
 	Embeds          *EmbeddedComponents `json:"embeds,omitempty"`
 	Helm            *HelmPackaging      `json:"helm,omitempty"`
 	Schema          string              `json:"schema,omitempty"`
+	Files           []material.FileTree `json:"files,omitempty"`
 	// Platforms is the sorted, nonempty allowlist of supported output targets.
 	Platforms  []string `json:"platforms"`
 	FromSource bool     `json:"fromSource"`
