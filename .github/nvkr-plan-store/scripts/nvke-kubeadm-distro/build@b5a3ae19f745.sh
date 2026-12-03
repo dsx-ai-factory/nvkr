@@ -1,10 +1,12 @@
 mkdir -p /src/nvkr-output/work /src/nvkr-output/kubeadm-distro
 cp -a os-image/packages/kubeadm-distro /src/nvkr-output/work/
 # NVKE owns the Debian revision; take it from the checked-out source, as its Makefile does.
-assignments=$(grep -cE '^[[:space:]]*((export|override)[[:space:]]+)?DEB_REVISION[[:space:]]*(::=|[?:+!]?=)' os-image/packages/kubeadm-distro/Makefile || true)
+# Only one unconditional `DEB_REVISION ?= N` is read; any other Make form is refused.
+! grep -qE '^[[:space:]]*(ifdef|ifndef|ifeq|ifneq)([[:space:]]|$)' os-image/packages/kubeadm-distro/Makefile || { echo "kubeadm-distro DEB_REVISION must be one positive integer in a Makefile without conditional directives" >&2; exit 1; }
+assignments=$(grep -cE '^[[:space:]]*((export|override)[[:space:]]+)*DEB_REVISION[[:space:]]*(::=|[?:+!]?=)' os-image/packages/kubeadm-distro/Makefile || true)
 test "$assignments" = 1 || { echo "kubeadm-distro DEB_REVISION must be one positive integer assigned once; found $assignments assignments" >&2; exit 1; }
 revision=$(sed -n 's/^DEB_REVISION ?= //p' os-image/packages/kubeadm-distro/Makefile)
-case "$revision" in ''|*[!0-9]*|0*) echo "kubeadm-distro DEB_REVISION must be one positive integer: '$revision'" >&2; exit 1 ;; esac
+case "$revision" in ''|*[!0-9]*|0*) echo "kubeadm-distro DEB_REVISION must be one positive integer declared exactly as 'DEB_REVISION ?= <N>': '$revision'" >&2; exit 1 ;; esac
 versions=(v1.36.3 v1.35.3)
 for version in "${versions[@]}"; do
   PEER_VERSIONS="${versions[*]}" DEB_REVISION="$revision" \
