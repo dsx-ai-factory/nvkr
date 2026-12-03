@@ -152,10 +152,11 @@ the whole output's choice, including every native child of a platform set.
 
 The retained combined NVKE comparison fixture uses four stacks: `nvke`, `runtime-dependencies`, `node-images`
 with its native-toolchain overlay, and `tools`. Two explicit `nvkectl` overrides retain the
-module-tag producer selection within the consolidated `nvke` catalog. Its 69 output names and all
-73 native producer selections stay unchanged. Source-built image outputs already use platform sets. Acquired
-image pairs remain separate: aggregate packaging currently requires built OCI exports. Disk outputs
-remain native, and executable-index migration belongs to issues #297, #296 and #376 with their
+module-tag producer selection within the consolidated `nvke` catalog. The fixture declares 53 outputs
+and 85 native producer selections. Source-built and acquired image outputs use platform sets; acquired
+index packaging authenticates and preserves each pinned native child manifest. CAPNICo chart packaging
+uses an internal runtime producer from its own catalog. Disk outputs remain native, and executable-index
+migration belongs to issues #297, #296 and #376 with their
 qualification prerequisites. Catalog-list selection alone does not rename outputs or change consumer mappings.
 Maintained generation still uses the composite built from family files.
 

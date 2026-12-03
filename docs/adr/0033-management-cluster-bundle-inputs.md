@@ -173,8 +173,8 @@ identity. Networked vendoring, alternate builders and prebuilt image overrides a
 
 An inventory image reference is one architecture-neutral OCI image-index digest covering the required
 `linux/amd64` and `linux/arm64` children. It retains both native subjects and evidence; it must not substitute
-the renderer's native child digest. An acquired image pair needs admitted aggregate packaging before this
-contract can be exercised. Neither one native test nor an emulated run establishes both-architecture support.
+the renderer's native child digest. Acquired image-index packaging authenticates both native results
+and preserves their pinned child manifests. Neither one native test nor an emulated run establishes both-architecture support.
 
 ### 7. Reference-only delivery and credentials
 
