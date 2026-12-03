@@ -115,6 +115,11 @@ func readReleaseBuildWithPolicy(ctx context.Context, reference string, policy Qu
 	if err := policy.Validate(); err != nil {
 		return ReleaseBuild{}, err
 	}
+	// The root is verified against the hosted producer workflow the policy names,
+	// and a Tekton policy names none.
+	if policy.Tekton != nil {
+		return ReleaseBuild{}, e.New(e.CodeEngineCapability, "release build reading verifies a GitHub hosted producer and cannot use a Tekton qualification policy")
+	}
 	if authenticateRoot == nil {
 		return ReleaseBuild{}, e.New(e.CodeInternal, "release build dependencies are incomplete")
 	}
