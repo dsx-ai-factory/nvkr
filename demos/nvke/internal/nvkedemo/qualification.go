@@ -107,7 +107,7 @@ func qualifyBuiltArtifacts(ctx context.Context, cfg BuildConfig) (resultErr erro
 	// Factory's retained-output observation uses repository-relative graph paths.
 	// The child below runs in cfg.Repository, independently of its private logs.
 	args := []string{built.NVKR, "run", "qualify-local", "--workspace", filepath.Join(".nvkr", "runs", cfg.AttemptPrefix),
-		"--policy", cfg.QualificationPolicy, "--builder-key", q.BuilderKey, "--smoke-key", q.SmokeKey,
+		"--qualification-policy", cfg.QualificationPolicy, "--builder-key", q.BuilderKey, "--smoke-key", q.SmokeKey,
 		"--qualifier-key", q.QualifierKey, "--cosign", q.Cosign, "--runtime", "docker",
 		"--repository", q.Repository, "--scratch", q.Scratch, "--evidence-out", q.EvidenceOut}
 	if q.PlainHTTP {

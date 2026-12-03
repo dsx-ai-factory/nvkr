@@ -255,7 +255,7 @@ completed workspace as a clean relative path under `.nvkr/`, as required by fact
 mkdir -p .nvkr/qualification
 bin/nvkr run qualify-local \
   --workspace .nvkr/runs/first-all \
-  --policy local-qualification.json \
+  --qualification-policy local-qualification.json \
   --builder-key /secure/local-builder.key \
   --smoke-key /secure/local-smoke.key \
   --qualifier-key /secure/local-qualifier.key \

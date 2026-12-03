@@ -30,7 +30,7 @@ acceptance that remains.
 M3-A authenticates the complete selected publication against
 its producing Run, original attempt identities, commit and input identities, and returns subject-bound results without
 qualification signing authority. The Linux `run check-artifacts` command now takes `--run` with an exact
-attempt URL and `--policy`, with an optional workspace. `lifecycle.CheckQualificationRun` owns policy loading,
+attempt URL and `--qualification-policy`, with an optional workspace. `lifecycle.CheckQualificationRun` owns policy loading,
 source authentication, handoff download, captured-input recompilation and publication/evidence joins. The
 independent policy approves repository, workflow and default branch and pins cosign. The provider discovers
 the commit from the selected attempt and authenticates successful completion and the actual default branch;
@@ -118,7 +118,7 @@ preserving actual observations and distinguishing failed execution from checks n
 member checks remain pass when later cleanup or revocation fails the report. Failure-only rows are rejected
 by successful canonical report validation. Native diagnostic cases pass targeted Linux race tests.
 
-M3-C now exposes Linux `run qualify --policy` and an
+M3-C now exposes Linux `run qualify --qualification-policy` and an
 opaque-receipt publisher in `pkg/nvkr/qualification`. Its source comes only from the authenticated independent
 default-branch `workflow_run` invocation and exact successful source event. The command verifies the trusted
 checkout's generated workflow pair and full policy digest before signer/provider/candidate work, repeats A,

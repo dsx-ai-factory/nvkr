@@ -34,17 +34,17 @@ func cmdRunCheckArtifacts() *cli.Command {
 }
 
 func cmdRunCheckArtifactsWithChecker(check qualificationRunChecker) *cli.Command {
-	return &cli.Command{Name: "check-artifacts", Usage: "authenticate the complete published artifact set against its producing Run; grants no signing authority",
+	return deprecatedNames(&cli.Command{Name: "check-artifacts", Usage: "authenticate the complete published artifact set against its producing Run; grants no signing authority",
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "run", Usage: "exact producing GitHub Run URL, including /attempts/N"},
-			&cli.StringFlag{Name: "policy", Usage: "independently selected qualification policy YAML"},
+			&cli.StringFlag{Name: "qualification-policy", Aliases: []string{"policy"}, Usage: "independently selected qualification policy YAML"},
 			&cli.StringFlag{Name: "workspace", Value: ".nvkr/qualification", Usage: "private publication materialization workspace"},
 		}, Action: func(c *cli.Context) error {
 			// Keep missing-value admission coded; cli.Required emits an uncoded error.
-			if c.Args().Present() || strings.TrimSpace(c.String("run")) == "" || strings.TrimSpace(c.String("policy")) == "" || strings.TrimSpace(c.String("workspace")) == "" {
-				return e.New(e.CodeUsage, "check-artifacts requires --run and --policy, a non-empty workspace, and no positional arguments")
+			if c.Args().Present() || strings.TrimSpace(c.String("run")) == "" || strings.TrimSpace(c.String("qualification-policy")) == "" || strings.TrimSpace(c.String("workspace")) == "" {
+				return e.New(e.CodeUsage, "check-artifacts requires --run and --qualification-policy, a non-empty workspace, and no positional arguments")
 			}
-			receipt, report, checkErr := check(c.Context, c.String("run"), c.String("policy"), qualificationRuntimeOptions(c))
+			receipt, report, checkErr := check(c.Context, c.String("run"), c.String("qualification-policy"), qualificationRuntimeOptions(c))
 			if receipt != nil {
 				defer func() { _ = receipt.Close() }()
 			}
@@ -58,7 +58,7 @@ func cmdRunCheckArtifactsWithChecker(check qualificationRunChecker) *cli.Command
 				}
 			}
 			return checkErr
-		}}
+		}}, map[string]string{"--policy": "--qualification-policy"})
 }
 
 // The generated adapter emits a descriptive commit locator; later stages still

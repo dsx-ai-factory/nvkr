@@ -312,7 +312,7 @@ func RenderWorkflows(ctx context.Context, plan *factory.Plan, policy lifecycle.Q
 	if !policy.Source.Development {
 		manifestFlag = " --issue-manifest --out \"" + qualificationOutcomeFile + "\""
 	}
-	fmt.Fprintf(&top, "        run: |\n          set -euo pipefail\n%s          exec ./nvkr-exec run qualify --policy %s%s\n", sourceAuth.requireTokens(), qualificationShell(policyPath), manifestFlag)
+	fmt.Fprintf(&top, "        run: |\n          set -euo pipefail\n%s          exec ./nvkr-exec run qualify --qualification-policy %s%s\n", sourceAuth.requireTokens(), qualificationShell(policyPath), manifestFlag)
 	if !policy.Source.Development {
 		qualificationOutcomeUpload(&top, plan, actions)
 	}
