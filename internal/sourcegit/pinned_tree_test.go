@@ -5,6 +5,7 @@ package sourcegit
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -44,6 +45,87 @@ func TestExportPinnedTree(t *testing.T) {
 	got, err := os.ReadFile(filepath.Join(destinationPath, ".gitmodules"))
 	if err != nil || string(got) != string(want) {
 		t.Fatalf("export descriptor: %q, %v", got, err)
+	}
+}
+
+func TestExportPinnedTreeRejectsUndeclaredGitlink(t *testing.T) {
+	dir, _, _, _ := submoduleFixture(t, "")
+	// Omit the descriptor as well, so its separate refusal cannot hide a
+	// missing gitlink guard. Git permits this incomplete source declaration.
+	localFixtureGit(t, dir, "update-index", "--force-remove", ".gitmodules")
+	if err := os.Rename(filepath.Join(dir, ".gitmodules"), filepath.Join(t.TempDir(), "descriptor")); err != nil {
+		t.Fatal(err)
+	}
+	localFixtureGit(t, dir, "-c", "commit.gpgsign=false", "commit", "-qm", "undeclared gitlink")
+	commit := localFixtureGit(t, dir, "rev-parse", "HEAD")
+	tree := localFixtureGit(t, dir, "rev-parse", "HEAD^{tree}")
+	root, _, err := securepath.OpenDirectory(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	index, _, err := securepath.OpenDirectory(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer index.Close()
+	destination, _, err := securepath.OpenDirectory(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer destination.Close()
+	baseline, err := Baseline(os.Getenv("PATH"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ExportPinnedTree(t.Context(), baseline, root, index, destination, commit, tree, nil); errorCode(err) != e.CodeUnpinnedSource {
+		t.Fatalf("undeclared gitlink export: %v", err)
+	}
+}
+
+func TestExportPinnedTreePrivateUmask(t *testing.T) {
+	if os.Getenv("NVKR_TEST_EXPORT_MASK") != "1" {
+		binary, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", `umask 077; exec "$1" -test.run '^TestExportPinnedTreePrivateUmask$'`, "export-mask", binary)
+		cmd.Env = append(os.Environ(), "NVKR_TEST_EXPORT_MASK=1")
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("private-mask export: %v\n%s", err, output)
+		}
+		return
+	}
+	dir, commit, tree, pins := submoduleFixture(t, "")
+	root, _, err := securepath.OpenDirectory(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	index, _, err := securepath.OpenDirectory(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer index.Close()
+	destinationPath := t.TempDir()
+	destination, _, err := securepath.OpenDirectory(destinationPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer destination.Close()
+	baseline, err := Baseline(os.Getenv("PATH"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ExportPinnedTree(t.Context(), baseline, root, index, destination, commit, tree, pins); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(filepath.Join(destinationPath, ".gitmodules"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o644 {
+		t.Fatalf("reconstructed mode=%o, want 644", info.Mode().Perm())
 	}
 }
 

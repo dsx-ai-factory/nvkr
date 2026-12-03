@@ -62,24 +62,52 @@ func TestPreparedSourceRejectsSharedSeedBeforeWorkspace(t *testing.T) {
 }
 
 func TestPreparedSourceAcquiresChildAndPatchesSymlink(t *testing.T) {
-	for _, scenario := range []string{"valid", "held Linux", "forged parent receipt", "forged child receipt", "forged child material", "wrong child tree", "patch drift"} {
+	for _, scenario := range []string{"valid", "held Linux", "nested child", "forged parent receipt", "forged child receipt", "forged child material", "forged object", "forged child object", "fetch reuse", "fetch preparation drift", "wrong child tree", "patch drift", "missing repair", "patch introduces escape", "unsafe child"} {
 		t.Run(scenario, func(t *testing.T) {
 			if scenario == "held Linux" && runtime.GOOS != "linux" {
 				t.Skip("held source fetch is Linux-only")
 			}
-			valid := scenario == "valid" || scenario == "held Linux"
+			valid := scenario == "valid" || scenario == "held Linux" || scenario == "nested child"
 			child := t.TempDir()
 			preparationGit(t, child, "init", "-q")
 			if err := os.WriteFile(filepath.Join(child, "child.txt"), []byte("pinned child\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
+			if scenario == "unsafe child" {
+				if err := os.Symlink("/outside", filepath.Join(child, "unsafe")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var nested *sourceinput.Preparation
+			var leaf string
+			if scenario == "nested child" {
+				leaf = t.TempDir()
+				preparationGit(t, leaf, "init", "-q")
+				if err := os.WriteFile(filepath.Join(leaf, "leaf.txt"), []byte("nested pinned child\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				preparationGit(t, leaf, "add", ".")
+				leafCommit, leafTree := preparationCommit(t, leaf)
+				if err := os.WriteFile(filepath.Join(child, ".gitmodules"), []byte("[submodule \"leaf\"]\npath=deps/leaf\nurl=https://example.test/leaf.git\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				nested = &sourceinput.Preparation{Submodules: []sourceinput.Material{{Path: "deps/leaf", Repo: "https://example.test/leaf.git", Commit: leafCommit, TreeHash: leafTree}}}
+			}
 			preparationGit(t, child, "add", ".")
+			if nested != nil {
+				preparationGit(t, child, "update-index", "--add", "--cacheinfo", "160000,"+nested.Submodules[0].Commit+",deps/leaf")
+			}
 			commit, tree := preparationCommit(t, child)
 			// Exercise an actual isolated Git fetch through the supported explicit
 			// local redirect; the catalog/descriptor keep their canonical HTTPS URL.
 			t.Setenv("GIT_CONFIG_COUNT", "1")
 			t.Setenv("GIT_CONFIG_KEY_0", "url."+child+".insteadOf")
 			t.Setenv("GIT_CONFIG_VALUE_0", "https://example.test/child.git")
+			if leaf != "" {
+				t.Setenv("GIT_CONFIG_COUNT", "2")
+				t.Setenv("GIT_CONFIG_KEY_1", "url."+leaf+".insteadOf")
+				t.Setenv("GIT_CONFIG_VALUE_1", "https://example.test/leaf.git")
+			}
 			root := t.TempDir()
 			dir := filepath.Join(root, "parent")
 			if err := os.Mkdir(dir, 0o755); err != nil {
@@ -100,8 +128,14 @@ func TestPreparedSourceAcquiresChildAndPatchesSymlink(t *testing.T) {
 			preparationGit(t, dir, "update-index", "--add", "--cacheinfo", "160000,"+commit+",deps/child")
 			parentCommit, parentTree := preparationCommit(t, dir)
 			patch := "diff --git a/link b/link\nindex 0000000..0000000 120000\n--- a/link\n+++ b/link\n@@ -1 +1 @@\n-/target\n\\ No newline at end of file\n+target\n\\ No newline at end of file\n"
-			preparation := &sourceinput.Preparation{Submodules: []sourceinput.Material{{Path: "deps/child", Repo: "https://example.test/child.git", Commit: commit, TreeHash: tree}},
+			if scenario == "patch introduces escape" {
+				patch = strings.Replace(patch, "+target\n", "+../outside\n", 1)
+			}
+			preparation := &sourceinput.Preparation{Submodules: []sourceinput.Material{{Path: "deps/child", Repo: "https://example.test/child.git", Commit: commit, TreeHash: tree, Preparation: nested}},
 				Patches: []sourceinput.Patch{{Name: "source.patch", SHA256: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(patch))), Content: patch}}}
+			if scenario == "missing repair" {
+				preparation.Patches = nil
+			}
 			if scenario == "wrong child tree" {
 				preparation.Submodules[0].TreeHash = strings.Repeat("a", 40)
 			}
@@ -139,11 +173,18 @@ func TestPreparedSourceAcquiresChildAndPatchesSymlink(t *testing.T) {
 				t.Cleanup(func() { _ = workspace.Close() })
 				options.SourceWorkspace, options.SourceRoot = workspace, filepath.Base(root)
 			}
-			err = (Local{}).fetch(node, options)
-			if scenario == "wrong child tree" || scenario == "patch drift" {
-				want := e.CodeUnpinnedSource
-				if scenario == "wrong child tree" {
-					want = e.CodeFetchFailed
+			if scenario == "fetch preparation drift" {
+				if err := os.WriteFile(filepath.Join(dir, "target"), []byte("unreceipted drift\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				err = prepareFetchedSource(node, dir, options)
+			} else {
+				err = (Local{}).fetch(node, options)
+			}
+			if scenario == "wrong child tree" || scenario == "patch drift" || scenario == "fetch preparation drift" || scenario == "missing repair" || scenario == "patch introduces escape" || scenario == "unsafe child" {
+				want := e.CodeFetchFailed
+				if scenario == "patch drift" {
+					want = e.CodeUnpinnedSource
 				}
 				if code(err) != want {
 					t.Fatalf("fetch error=%v", err)
@@ -159,21 +200,33 @@ func TestPreparedSourceAcquiresChildAndPatchesSymlink(t *testing.T) {
 			if got, err := os.ReadFile(filepath.Join(dir, "deps/child/child.txt")); err != nil || string(got) != "pinned child\n" {
 				t.Fatalf("child=%q: %v", got, err)
 			}
+			if nested != nil {
+				if got, err := os.ReadFile(filepath.Join(dir, "deps/child/deps/leaf/leaf.txt")); err != nil || string(got) != "nested pinned child\n" {
+					t.Fatalf("nested child=%q: %v", got, err)
+				}
+			}
 			if !valid {
 				path := filepath.Join(dir, "target")
-				if scenario == "forged child receipt" || scenario == "forged child material" {
+				if scenario == "forged child receipt" || scenario == "forged child material" || scenario == "forged child object" {
 					path = filepath.Join(dir, "deps/child/child.txt")
 				}
 				if err := os.WriteFile(path, []byte("forged bytes\n"), 0o644); err != nil {
 					t.Fatal(err)
 				}
-				if scenario == "forged child material" {
+				if scenario == "forged object" {
+					forgePreparedObject(t, dir, "target")
+				}
+				if scenario == "forged child material" || scenario == "forged child object" {
 					childNode, err := childSourceNode(preparation.Submodules[0])
 					if err != nil {
 						t.Fatal(err)
 					}
-					if err := os.WriteFile(filepath.Join(dir, ".git/nvkr-materials", childNode.Dest, "child.txt"), []byte("forged bytes\n"), 0o644); err != nil {
+					stored := filepath.Join(dir, ".git/nvkr-materials", childNode.Dest)
+					if err := os.WriteFile(filepath.Join(stored, "child.txt"), []byte("forged bytes\n"), 0o644); err != nil {
 						t.Fatal(err)
+					}
+					if scenario == "forged child object" {
+						forgePreparedObject(t, stored, "child.txt")
 					}
 				}
 				receiptPath, err := sourceReceiptPath(root, node.Dest)
@@ -192,12 +245,92 @@ func TestPreparedSourceAcquiresChildAndPatchesSymlink(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			_, err = InspectRestoredSource(t.Context(), node, root)
+			if scenario == "fetch reuse" {
+				err = (Local{}).fetch(node, options)
+			} else {
+				_, err = InspectRestoredSource(t.Context(), node, root)
+			}
 			if valid && err != nil {
 				t.Fatal(err)
 			}
 			if !valid && code(err) != e.CodeFetchFailed {
 				t.Fatalf("restore error=%v", err)
+			}
+		})
+	}
+}
+
+func forgePreparedObject(t *testing.T, directory, tracked string) {
+	t.Helper()
+	good := preparationGit(t, directory, "rev-parse", "HEAD:"+tracked)
+	evil := preparationGit(t, directory, "hash-object", "-w", filepath.Join(directory, tracked))
+	objects := filepath.Join(directory, ".git", "objects")
+	if err := os.MkdirAll(filepath.Join(objects, good[:2]), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(objects, evil[:2], evil[2:]), filepath.Join(objects, good[:2], good[2:])); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPreparedSourceIdentityGuards(t *testing.T) {
+	for _, scenario := range []string{"cache key", "restore receipt", "build receipt"} {
+		t.Run(scenario, func(t *testing.T) {
+			root := filepath.Join(t.TempDir(), "sources")
+			directory := filepath.Join(root, "source")
+			if err := os.MkdirAll(directory, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(directory, "payload"), []byte("verified bytes\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			closure, err := sourceTreeDigestContext(t.Context(), directory)
+			if err != nil {
+				t.Fatal(err)
+			}
+			vendor, err := ir.VendorSpecIdentity(nil, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			receipt := sourceReceipt{Schema: sourceReceiptSchema, Commit: strings.Repeat("a", 40), TreeHash: strings.Repeat("b", 40), VendorSpecDigest: vendor, ClosureDigest: closure, SourcePreparationDigest: "sha256:" + strings.Repeat("1", 64)}
+			node := ir.Node{Kind: ir.KindBuild, Component: "fixture", SourceDest: "source", SourceCommit: receipt.Commit, SourceTreeHash: receipt.TreeHash, VendorSpecDigest: vendor, SourcePreparationDigest: receipt.SourcePreparationDigest}
+			other := "sha256:" + strings.Repeat("2", 64)
+			switch scenario {
+			case "cache key":
+				first, err := preparedSourceKey(node)
+				if err != nil {
+					t.Fatal(err)
+				}
+				node.SourcePreparationDigest = other
+				second, err := preparedSourceKey(node)
+				if err != nil || first == second {
+					t.Fatalf("different preparations share cache identity: %v", err)
+				}
+			case "restore receipt":
+				fetch := ir.Node{Kind: ir.KindFetch, Dest: "source", Commit: receipt.Commit, TreeHash: receipt.TreeHash, SourcePreparationDigest: receipt.SourcePreparationDigest}
+				if err := verifyRestoredClosure(t.Context(), fetch, directory, vendor, receipt); err != nil {
+					t.Fatal(err)
+				}
+				fetch.SourcePreparationDigest = other
+				if err := verifyRestoredClosure(t.Context(), fetch, directory, vendor, receipt); code(err) != e.CodeFetchFailed {
+					t.Fatalf("mismatched restored preparation: %v", err)
+				}
+			case "build receipt":
+				path, err := sourceReceiptPath(root, "source")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := writeSourceReceiptContext(t.Context(), path, receipt); err != nil {
+					t.Fatal(err)
+				}
+				node.SourcePreparationDigest = other
+				result, err := materializeSourceUncached(node, RunOptions{Ctx: t.Context(), SourceRoot: root})
+				if result != nil {
+					result.cleanup()
+				}
+				if code(err) != e.CodeBuildFailed {
+					t.Fatalf("mismatched build preparation: %v", err)
+				}
 			}
 		})
 	}

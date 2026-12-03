@@ -34,62 +34,35 @@ type SubmodulePin struct {
 	TreeHash   string
 }
 
-// SubmoduleSelection authenticates only a parent's exact submodule declarations.
-// It grants no child checkout, filesystem-closure or build authority. In
-// particular, a child tree hash is not authenticated by its parent's gitlink.
-type SubmoduleSelection struct {
-	commit string
-	tree   string
-	pins   []SubmodulePin
-}
-
-// Parent returns the exact parent commit/tree pair checked by this inspection.
-// A zero or nil selection has no parent binding.
-func (selection *SubmoduleSelection) Parent() (commit, tree string) {
-	if selection == nil {
-		return "", ""
-	}
-	return selection.commit, selection.tree
-}
-
-// Materials returns independent descriptions for the next acquisition phase.
-// Mutating them cannot alter the inspected selection.
-func (selection *SubmoduleSelection) Materials() []SubmodulePin {
-	if selection == nil {
-		return nil
-	}
-	return slices.Clone(selection.pins)
-}
-
 // InspectPinnedSubmodules checks the complete parent gitlink/descriptor set and
 // its current index/worktree correspondence without entering a child repository.
 // It never fetches, updates submodules, changes source bytes or permits ordinary
 // LocalCommand callers to bypass their existing submodule rejection.
-func InspectPinnedSubmodules(ctx context.Context, environment []string, directory, commit, tree string, pins []SubmodulePin) (*SubmoduleSelection, error) {
+func InspectPinnedSubmodules(ctx context.Context, environment []string, directory, commit, tree string, pins []SubmodulePin) error {
 	if ctx == nil {
-		return nil, e.New(e.CodeUsage, "submodule inspection requires a context")
+		return e.New(e.CodeUsage, "submodule inspection requires a context")
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, e.Wrap(e.CodeTimeout, err, "submodule inspection canceled")
+		return e.Wrap(e.CodeTimeout, err, "submodule inspection canceled")
 	}
 	pins = slices.Clone(pins)
 	if !gitObjectID.MatchString(commit) || !gitObjectID.MatchString(tree) {
-		return nil, e.New(e.CodeUnpinnedSource, "submodule inspection requires exact parent commit and tree pins")
+		return e.New(e.CodeUnpinnedSource, "submodule inspection requires exact parent commit and tree pins")
 	}
 	if err := validateSubmodulePins(pins); err != nil {
-		return nil, err
+		return err
 	}
 	// Never let Git discover metadata outside the selected checkout. Holding
 	// these handles establishes the initial directory identity; as with ordinary
 	// local source inspection, a hostile concurrent host writer is not admitted.
 	root, _, err := securepath.OpenDirectory(directory)
 	if err != nil {
-		return nil, e.Wrap(e.CodeFetchFailed, err, "opening submodule parent checkout")
+		return e.Wrap(e.CodeFetchFailed, err, "opening submodule parent checkout")
 	}
 	defer root.Close()
 	metadata, _, err := securepath.OpenChild(root, ".git", true)
 	if err != nil {
-		return nil, e.Wrap(e.CodeFetchFailed, err, "opening submodule parent Git metadata")
+		return e.Wrap(e.CodeFetchFailed, err, "opening submodule parent Git metadata")
 	}
 	defer metadata.Close()
 	checked := false
@@ -106,15 +79,15 @@ func InspectPinnedSubmodules(ctx context.Context, environment []string, director
 	// Command construction performs the existing callback/configuration
 	// admission and the private check. The returned command is never executed.
 	if _, err := localCommand(ctx, environment, directory, check, "rev-parse", "HEAD"); err != nil {
-		return nil, err
+		return err
 	}
 	if !checked {
-		return nil, e.New(e.CodeFetchFailed, "submodule parent metadata disappeared during inspection")
+		return e.New(e.CodeFetchFailed, "submodule parent metadata disappeared during inspection")
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, e.Wrap(e.CodeTimeout, err, "submodule inspection canceled")
+		return e.Wrap(e.CodeTimeout, err, "submodule inspection canceled")
 	}
-	return &SubmoduleSelection{commit: commit, tree: tree, pins: pins}, nil
+	return nil
 }
 
 func validateSubmodulePins(pins []SubmodulePin) error {

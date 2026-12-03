@@ -111,7 +111,10 @@ func ExportPinnedTree(ctx context.Context, environment []string, root, scratch, 
 	query := func(environment []string, limit int, allowNoMatch bool, args ...string) ([]byte, error) {
 		call, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
-		cmd := exec.CommandContext(call, git, append(slices.Clone(prefix), args...)...)
+		// Normalize only this child's mask, as the ordinary patch path does.
+		// Reconstruction must not depend on the inspecting process's umask.
+		arguments := append([]string{"-c", `umask 022 || exit 125; exec "$@"`, "nvkr-source-export", git}, prefix...)
+		cmd := exec.CommandContext(call, "/bin/sh", append(arguments, args...)...)
 		cmd.Env, cmd.ExtraFiles = environment, files
 		stdout, stderr := localQueryBuffer{limit: limit}, localQueryBuffer{limit: 64 << 10}
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -128,7 +131,7 @@ func ExportPinnedTree(ctx context.Context, environment []string, root, scratch, 
 		}
 		return stdout.Bytes(), nil
 	}
-	config, err := query(baseline, 64<<10, true, "config", "--local", "--no-includes", "--name-only", "--null", "--get-regexp", UnsupportedConfiguration)
+	config, err := query(baseline, 64<<10, true, "config", "--local", "--no-includes", "--name-only", "--null", "--get-regexp", UnsupportedConfiguration+`|^fsck\.`)
 	if err != nil {
 		return err
 	}
@@ -136,13 +139,18 @@ func ExportPinnedTree(ctx context.Context, environment []string, root, scratch, 
 		return e.New(e.CodeEngineCapability, "pinned tree contains unsupported Git configuration")
 	}
 	read := func(limit int, args ...string) ([]byte, error) { return query(baseline, limit, false, args...) }
+	// Restored object databases are descriptions, not proof. Git checkout does
+	// not re-hash objects; fsck must authenticate every object before export.
+	if _, err := read(64<<10, "fsck", "--full", "--no-reflogs", "--no-dangling", commit); err != nil {
+		return err
+	}
 	if len(pins) > 0 {
 		if runtime.GOOS == "linux" {
 			if err := inspectSubmoduleParentHeld(root, commit, tree, pins, read); err != nil {
 				return err
 			}
 		} else {
-			if _, err := InspectPinnedSubmodules(ctx, baseline, localPaths[0], commit, tree, pins); err != nil {
+			if err := InspectPinnedSubmodules(ctx, baseline, localPaths[0], commit, tree, pins); err != nil {
 				return err
 			}
 		}

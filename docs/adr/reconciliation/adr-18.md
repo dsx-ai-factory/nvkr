@@ -47,15 +47,33 @@ Pinned-submodule metadata admission has real local Git contract coverage in
 `TestSubmodulePinsRejectBeforeFilesystemWork` separately covers pin validation before filesystem access.
 The inspector authenticates the exact parent commit/tree, complete
 gitlink/descriptor correspondence and current descriptor/index state, preserves callback refusal, and
-returns an owner-issued metadata selection. Source preparation now integrates that inspection with separately
+grants no child acquisition authority. Source preparation integrates that inspection with separately
 pinned child acquisition and pre-hash patches. `TestPreparedSourceAcquiresChildAndPatchesSymlink` exercises
 real local Git fetching, relative-link repair and rejection of altered parent or child bytes despite rewritten
-receipts. `TestExportPinnedTree` exercises tracked-tree reconstruction on macOS; the held-directory case is
-Linux-only and requires CI evidence. Catalog and identity contracts cover patch authentication, independent
-child pins, cycles, transport-independent identity and exact fetch/consumer binding. Ordinary sources without
-explicit child declarations still reject submodules. Private hosted child credentials, shared prepared-source
+receipts, including swapped parent and child Git objects. Each export runs Git fsck before using object bytes.
+`TestExportPinnedTreePrivateUmask` checks reconstruction under umask 077 in a separate process.
+`TestExportPinnedTree` exercises tracked-tree reconstruction on macOS and held-directory reconstruction
+on Linux. Catalog and identity contracts cover patch authentication, independent
+child pins, cycles, transport-independent identity and exact fetch/consumer binding. Ordinary local sources without
+explicit child declarations still reject submodules. The pre-existing held hosted route only disables recursion;
+this change does not claim undeclared-submodule refusal on that route. Private hosted child credentials, shared prepared-source
 seeds and preparation declared inside catalog fragments remain unsupported. These contracts are not NICo
 build, hosted Run or installation acceptance evidence.
+
+On 2026-12-03, a local native Linux arm64 container with Go 1.27.4 passed the six affected package
+groups and eight discriminating guard mutations, including swapped Git objects and a restrictive umask.
+The source snapshot archive was SHA-256 `829d39662a08984cfc542f2a268c40d7f8b090dbacd5fa30884bbc41e7dc5233`.
+Both distinct fetch instructions selected by all five maintained NICo outputs completed real network
+acquisition and independent restore inspection of infra-controller
+`abc446b33dc773d9b8c7f41b54cccf812758b165` and its five independently pinned descendants. Each produced
+closure `sha256:b19479456eadd1cd4f019d60e254868a3d343fb90cfc0693fbf6c1151b940492`, containing 29,808 entries
+and 340,827,889 file bytes, with Scout's service link repaired to `../forge-scout.service`.
+Fetches took 86 and 90 seconds; restore inspections took 4.9 and 5.1 seconds. Across the exercise,
+Git fetch commands accounted for 148.3 seconds and object integrity checks for 8.5 seconds. These are
+single-run diagnostics, not a performance guarantee. Two earlier macOS probes timed out at ten and
+thirty minutes. Both architecture graphs compiled, but execution evidence covers Linux arm64 source
+acquisition and inspection only: no native amd64 execution, NICo artifact build, signing, publication
+or hosted acceptance was exercised. The container was a test environment, not a product toolchain.
 
 The quick machinery E2E [fork Run](https://github.com/njhensley/nvkr/actions/runs/44043009475)
 at `ee807779f8122a0cce1105853a0a82c88dbb4c56` passed on stock Ubuntu in 91 seconds (71 seconds

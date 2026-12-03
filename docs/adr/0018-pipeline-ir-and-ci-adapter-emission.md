@@ -1344,8 +1344,8 @@ An upstream descriptor's branch label is descriptive only; acquisition always fe
 commit that matches the gitlink, even when that branch has moved or does not exist.
 The read-only metadata inspector authenticates the parent commit/tree, complete gitlink set, descriptor
 bytes/mode and index correspondence through bounded Git queries and the existing callback admission.
-Its package-issued selection binds parent metadata only; child tree pins remain descriptions until separate
-child acquisition and source-closure authentication. Catalog sources explicitly map each child path to an
+This synchronous metadata check grants no acquisition authority; child tree pins remain descriptions until
+separate acquisition and source-closure authentication. Catalog sources explicitly map each child path to an
 independently locked source. Acquisition fetches those exact child commits separately and verifies their trees;
 only their closure bytes enter the parent gitlink paths. Child Git databases remain beneath the parent's
 excluded metadata directory. Hosted children use the public source baseline, without the parent's credential;
@@ -1356,7 +1356,9 @@ and catalog-fragment preparation are not combined with this lane. Source prepara
 commit/tree pins and ordered patches into fetch identity, consumer instructions, receipts and provenance;
 repository transport remains outside logical Build identity. Restore reconstructs the expected tracked trees
 from their pinned Git objects, applies the declared patches and compares the complete resulting closure.
-Untracked Git attributes, grafts and alternate object stores are refused. Absolute or escaping symlinks remain
+Each export first re-hashes the parent or child's complete object database through Git fsck; restored object
+names alone do not authenticate their bytes. Reconstruction fixes the child process umask to 022.
+Untracked Git attributes, grafts, alternate object stores and local fsck overrides are refused. Absolute or escaping symlinks remain
 invalid in every admitted source closure; an unsafe upstream checkout is not admitted until its pinned patch
 has repaired it. The preparation description is bounded to eight nested levels and 256 child materials.
 Real Git fixtures exercise exact checkout bytes, callback exclusion, authenticated fetch and local redirects;

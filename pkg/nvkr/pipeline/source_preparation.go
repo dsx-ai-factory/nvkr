@@ -67,6 +67,7 @@ func sourcePatchNode(node ir.Node) ir.Node {
 // metadata directory. Only its authenticated closure is copied to the gitlink;
 // no nested Git configuration is exposed to a build or traversed by parent Git.
 func prepareFetchedSource(node ir.Node, dir string, opts RunOptions) error {
+	defer sourcePreparationTiming(opts, node.ID, "prepare")()
 	if err := ir.ValidateSourcePreparation(node); err != nil {
 		return err
 	}
@@ -113,6 +114,7 @@ func prepareFetchedSource(node ir.Node, dir string, opts RunOptions) error {
 }
 
 func acquirePreparedChild(node ir.Node, sourceRoot string, parent RunOptions) error {
+	defer sourcePreparationTiming(parent, node.ID, "acquire child")()
 	child := parent
 	child.SourceRoot, child.SourceSeed, child.SourceWorkspace = sourceRoot, nil, nil
 	// Parent credentials are scoped to its exact repository. Hosted children use
@@ -177,6 +179,7 @@ func copyPreparedChild(ctx context.Context, source, parent, relative string) err
 }
 
 func exportPreparedParent(node ir.Node, dir string, opts RunOptions) (string, func(), error) {
+	defer sourcePreparationTiming(opts, node.ID, "export and patch")()
 	root, _, err := securepath.OpenDirectory(dir)
 	if err != nil {
 		return "", nil, e.Wrap(e.CodeFetchFailed, err, "opening prepared source")
@@ -222,6 +225,7 @@ func exportPreparedParent(node ir.Node, dir string, opts RunOptions) (string, fu
 }
 
 func verifyPreparedSource(node ir.Node, dir string, opts RunOptions) error {
+	defer sourcePreparationTiming(opts, node.ID, "reconstruct and compare")()
 	if err := ir.ValidateSourcePreparation(node); err != nil {
 		return err
 	}
@@ -248,6 +252,14 @@ func verifyPreparedSource(node ir.Node, dir string, opts RunOptions) error {
 		}
 	}
 	return comparePreparedTrees(opts.ctx(), dir, stage)
+}
+
+func sourcePreparationTiming(opts RunOptions, source, phase string) func() {
+	started := time.Now()
+	opts.progress.printf("[source] %s — %s started\n", source, phase)
+	return func() {
+		opts.progress.printf("[source] %s — %s elapsed %s\n", source, phase, time.Since(started).Round(time.Millisecond))
+	}
 }
 
 func comparePreparedTrees(ctx context.Context, actual, expected string) error {

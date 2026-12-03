@@ -95,7 +95,7 @@ func TestInspectPinnedSubmodules(t *testing.T) {
 			case "nil context":
 				ctx, want = nil, e.CodeUsage
 			}
-			selection, err := InspectPinnedSubmodules(ctx, []string{"PATH=" + os.Getenv("PATH")}, directory, commit, tree, pins)
+			err := InspectPinnedSubmodules(ctx, []string{"PATH=" + os.Getenv("PATH")}, directory, commit, tree, pins)
 			if got := errorCode(err); got != want {
 				t.Fatalf("inspection error=%v, want code %s", err, want)
 			}
@@ -103,20 +103,7 @@ func TestInspectPinnedSubmodules(t *testing.T) {
 				t.Fatalf("gitlink set refusal must identify %q: %v", wantPath, err)
 			}
 			if err != nil {
-				if selection != nil {
-					t.Fatal("refused submodules yielded a selection")
-				}
 				return
-			}
-			gotCommit, gotTree := selection.Parent()
-			if gotCommit != commit || gotTree != tree || len(selection.Materials()) != 1 || selection.Materials()[0] != pins[0] {
-				t.Fatalf("selection lost exact parent/material bindings: %+v", selection)
-			}
-			pins[0].Commit = "changed caller data"
-			materials := selection.Materials()
-			materials[0].Path = "changed returned data"
-			if selection.Materials()[0].Commit == pins[0].Commit || selection.Materials()[0].Path == materials[0].Path {
-				t.Fatal("selection aliases caller-owned material descriptions")
 			}
 			// No admission leaks to ordinary execution, and inspection never
 			// creates or enters a child's worktree.
@@ -151,7 +138,7 @@ func TestPinnedSubmoduleDescriptorAdmission(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			directory, commit, tree, pins := submoduleFixture(t, row.descriptor)
-			_, err := InspectPinnedSubmodules(t.Context(), []string{"PATH=" + os.Getenv("PATH")}, directory, commit, tree, pins)
+			err := InspectPinnedSubmodules(t.Context(), []string{"PATH=" + os.Getenv("PATH")}, directory, commit, tree, pins)
 			if got := errorCode(err); got != row.want {
 				t.Fatalf("inspection error=%v, want code %s", err, row.want)
 			}
@@ -231,7 +218,7 @@ func TestSubmodulePinsRejectBeforeFilesystemWork(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			pin := valid
 			row.edit(&pin)
-			_, err := InspectPinnedSubmodules(t.Context(), nil, "/nonexistent/submodule-inspection", valid.Commit, valid.TreeHash, []SubmodulePin{pin})
+			err := InspectPinnedSubmodules(t.Context(), nil, "/nonexistent/submodule-inspection", valid.Commit, valid.TreeHash, []SubmodulePin{pin})
 			if got := errorCode(err); got != row.want {
 				t.Fatalf("admission error=%v, want code %s", err, row.want)
 			}
