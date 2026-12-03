@@ -125,6 +125,11 @@ func ExportPinnedTree(ctx context.Context, environment []string, root, scratch, 
 		cmd.Env, cmd.ExtraFiles = environment, files
 		stdout, stderr := localQueryBuffer{limit: limit}, localQueryBuffer{limit: 64 << 10}
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if args[0] == "fsck" {
+			// Diagnostics are never returned. Drain them without buffering so a
+			// warning-heavy valid tree can finish within the command deadline.
+			cmd.Stderr = io.Discard
+		}
 		err := ownedcmd.Run(call, cmd)
 		if call.Err() != nil {
 			return nil, e.Wrap(e.CodeTimeout, call.Err(), "pinned tree export canceled")
@@ -135,7 +140,7 @@ func ExportPinnedTree(ctx context.Context, environment []string, root, scratch, 
 		}
 		// fsck distinguishes malformed object errors from warning-only findings
 		// by exit status. Warnings do not invalidate authenticated object bytes.
-		if err != nil || (stderr.Len() != 0 && args[0] != "fsck") {
+		if err != nil || stderr.Len() != 0 {
 			return nil, e.Wrap(e.CodeFetchFailed, err, "pinned tree Git %s failed", args[0])
 		}
 		return stdout.Bytes(), nil

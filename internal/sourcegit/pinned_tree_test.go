@@ -164,6 +164,57 @@ func TestExportPinnedTreeAcceptsFsckWarnings(t *testing.T) {
 	}
 }
 
+func TestExportPinnedTreeDrainsFsckDiagnostics(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, scenario := range []struct {
+		name, operation string
+		fail, wantError bool
+	}{
+		{"large warnings", "fsck", false, false},
+		{"large errors", "fsck", true, true},
+		{"metadata diagnostics remain bounded", "config", false, true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			dir, commit := localFixtureRepository(t)
+			tree := localFixtureGit(t, dir, "rev-parse", "HEAD^{tree}")
+			wrapper := t.TempDir()
+			script := "#!/bin/sh\nfor arg in \"$@\"; do\n  if [ \"$arg\" = " + scenario.operation + " ]; then\n" +
+				"    i=0; while [ \"$i\" -lt 4096 ]; do printf '%s\\n' 'warning: synthetic diagnostic payload larger than 64 KiB' >&2; i=$((i+1)); done\n"
+			if scenario.fail {
+				script += "    exit 1\n"
+			}
+			script += "  fi\ndone\nexec '" + strings.ReplaceAll(git, "'", "'\"'\"'") + "' \"$@\"\n"
+			if err := os.WriteFile(filepath.Join(wrapper, "git"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			var directories []*os.File
+			for _, path := range []string{dir, t.TempDir(), t.TempDir()} {
+				directory, _, err := securepath.OpenDirectory(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer directory.Close()
+				directories = append(directories, directory)
+			}
+			baseline, err := Baseline(wrapper + string(os.PathListSeparator) + os.Getenv("PATH"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = ExportPinnedTree(t.Context(), baseline, directories[0], directories[1], directories[2], commit, tree, nil)
+			if scenario.wantError {
+				if errorCode(err) != e.CodeFetchFailed {
+					t.Fatalf("Git failure or metadata overflow accepted: %v", err)
+				}
+			} else if err != nil {
+				t.Fatalf("warning-only export rejected: %v", err)
+			}
+		})
+	}
+}
+
 func TestExportPinnedTreeRejectsUndeclaredGitlink(t *testing.T) {
 	dir, _, _, _ := submoduleFixture(t, "")
 	// Omit the descriptor as well, so its separate refusal cannot hide a
