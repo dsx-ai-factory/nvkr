@@ -48,6 +48,11 @@ const MaxContainers = 1024
 // rejected here for size.
 const maxFieldBytes = 64 << 10
 
+// ProjectionVersion identifies the allowlist of snapshot fields that this
+// package keeps. Change it whenever a field is added to or removed from the
+// projection, so a stored record shows which allowlist produced it.
+const ProjectionVersion = "workload-images/v1"
+
 // Assertion states who vouches for imported facts. Imported snapshots are
 // always reporter-asserted.
 const Assertion = "reporter-asserted"
@@ -140,7 +145,9 @@ type Source struct {
 // Snapshot is the NVKR-owned projection of an imported AICR snapshot. It holds
 // no raw payload, environment, ConfigMap or Secret data.
 type Snapshot struct {
-	Assertion  string
+	Assertion string
+	// Projection is ProjectionVersion at the time of the import.
+	Projection string
 	Source     Source
 	APIVersion string
 	Kind       string
@@ -381,6 +388,7 @@ func parseCaptured(ctx context.Context, data []byte) (*capturedSnapshot, error) 
 func project(loaded *capturedSnapshot) (*Snapshot, error) {
 	out := &Snapshot{
 		Assertion:  Assertion,
+		Projection: ProjectionVersion,
 		APIVersion: loaded.APIVersion,
 		Kind:       loaded.Kind,
 	}

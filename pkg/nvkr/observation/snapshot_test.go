@@ -209,6 +209,27 @@ func TestLoadSnapshotFileAICRCollectorOutput(t *testing.T) {
 	}
 }
 
+func TestLoadSnapshotFileProjectionVersion(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{"with workload images", imagesSubtype("complete", rowObserved)},
+		{"without workload images", fixtureHeader},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			snap, err := LoadSnapshotFile(context.Background(), write(t, "s.yaml", tt.body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if snap.Projection != ProjectionVersion || ProjectionVersion != "workload-images/v1" {
+				t.Fatalf("projection = %q", snap.Projection)
+			}
+		})
+	}
+}
+
 func TestLoadSnapshotFileDeterministic(t *testing.T) {
 	forward := imagesSubtype("complete", rowObserved+rowMissing+rowAmbiguous)
 	reverse := imagesSubtype("complete", rowAmbiguous+rowMissing+rowObserved)
@@ -282,7 +303,7 @@ func TestLoadSnapshotFileOlderFormat(t *testing.T) {
 	}
 }
 
-func TestLoadSnapshotFileDigestDerivedFromImageID(t *testing.T) {
+func TestLoadSnapshotFileDigestOnlyFromRegistryImageID(t *testing.T) {
 	row := func(imageID, extra string) string {
 		return imagesSubtype("complete", `          - context:
               namespace: n
