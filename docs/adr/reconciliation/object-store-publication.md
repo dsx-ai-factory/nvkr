@@ -76,6 +76,13 @@ runner is synthetic; it is not a live Sigstore or S3 acceptance transcript.
 The round trip obtains its expectation and limits from a compiled v7 Plan and calls the exported
 preparation, publication, retry and verification APIs. Private test adapters replace trust and OCI acquisition;
 they preserve phase bounds and exercise post-inventory cleanup failure without claiming integrated live trust acceptance.
+`TestBootSelectionAgainstS3Service` runs the same exported preparation, publication and S3-only verification
+against a real S3-compatible service: `make test-boot-s3` starts a throwaway loopback SeaweedFS with a fresh TLS
+CA and an anonymously readable bucket. Conditional writes, pinned reads, session-shaped credentials and
+anonymous serving reads go over the wire. A same-size payload replacement fails verification at the
+ETag-pinned read, which the service refuses with 412. Merge Gate runs it on AMD64 and ARM64 hosted runners
+without secrets; each runner selects a synthetic non-FDE disk and imager for its own architecture. The
+fixture keeps the replayed trust and OCI adapters, so this is not AWS, CDN, signing or produced-disk acceptance.
 
 Bounded keyless verification authenticates public-good Sigstore trust through the same pinned TUF libraries
 and bootstrap as cosign 3.1.3, with a fresh private cache and one phase read budget. Cosign receives that exact
@@ -107,8 +114,11 @@ jobs. The ordinary object publication executor routes them to `lifecycle.Execute
 which calls `WithPreparedBootAssets` and `PublishBootSelection`; the command layer only dispatches. Only
 those jobs receive the S3 writer role and serving reader. A bearer reader must be a dedicated secret:
 Environment validation refuses `NVKR_` secrets and any credential the Environment already binds
-(`TestBootBearerReaderIsDedicatedSecret`). The final phase reads the aggregate invocation
-from release metadata as a description that membership authentication must match. Hosted finalization
+(`TestBootBearerReaderIsDedicatedSecret`); a bearer phase with an unset token fails before reading carriers.
+`TestBootGeneratedReaderBindingRefusesSubstitution` refuses a missing or substituted generated reader binding.
+The final phase reads the aggregate invocation from release metadata as a description that membership
+authentication must match, and refuses one from another run or a later attempt before publishing. Its
+completion record names its destination; finalization refuses a relabeled or oversized record. Hosted finalization
 requires every provider job, including both phases, and records each destination's pinned inventory
 locator as `bootInventories` in a `nvkr.dev/run/v6` Run. Only a complete v6 Run carries locators, one per
 sorted destination; v4/v5 Runs refuse the field. Local/dry-run, development, Tekton, GitLab, projection-plugin,
@@ -120,8 +130,10 @@ cover order, credential split, refusals and finalization on a synthetic Environm
 `TestBootFinalSourcesBindAggregateMetadata` binds the final phase's invocation to release metadata whose
 root matches the published aggregate. `TestBootRunMajorCarriesOnlyCompleteLocators` covers the Run major.
 `TestBootPhasesRoundTripRecordsIntoRunLocator` carries the preparation record to the final phase and the
-final record into the Run locator through a synthetic lifecycle publisher. No local fixture reaches a
-completed per-output hosted finalization, so `bootInventories` in a written Run is first exercised by #383.
+final record into the Run locator through a synthetic lifecycle publisher. It then runs finalization's
+locator step on a synthetic completed v6 Run, writes and inspects that record, and records a failed Run
+without locators when the carrier is missing. No local fixture authenticates a hosted reference release,
+so a complete per-output finalization writing `bootInventories` is first exercised by #383.
 No maintained Environment carries a selective destination yet, and no maintained bundle changed. These
 are generation and contract checks only. No selective provider Run, independent provisioning-client,
 chainload, boot, qualification or organizational ratification evidence is claimed.

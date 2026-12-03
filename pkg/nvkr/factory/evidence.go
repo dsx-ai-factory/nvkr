@@ -18,6 +18,10 @@ import (
 type EvidenceTier string
 
 const (
+	// TierQualified is reserved for the deferred reproduction lane. A Plan
+	// cannot claim it; ValidatePlanTier rejects it.
+	TierQualified EvidenceTier = "qualified"
+
 	// TierStaticUnqualified is the legacy, default tier and the zero value's
 	// meaning: the artifacts are real, the plan is exact, and NOTHING here is a
 	// producer receipt, validation vector, clearance, or release authority. Every
