@@ -71,7 +71,7 @@ func RenderToolArgs(args []string, values ToolArgValues) ([]string, error) {
 			}
 			binding, err := strconv.Unquote(match[2])
 			if err != nil {
-				renderErr = e.Wrap(e.CodeInvalidCatalog, err, "toolArgs[%d] material binding %s", index, match[1])
+				renderErr = e.Wrap(e.CodeInvalidCatalog, err, "toolArgs[%d] material binding %s", index, match[2])
 				return ""
 			}
 			resolve := values.Material
@@ -201,7 +201,7 @@ func validatePinnedTool(name string, c Component) error {
 	if err := validateMaterialBindings(name, c); err != nil {
 		return err
 	}
-	return validateToolArgs(name, c.ToolArgs, c.Materials, c.Files...)
+	return validateToolArgs(name, c.ToolArgs, c.Materials, c.Files)
 }
 
 func validToolOutputName(name string) bool {
@@ -230,7 +230,7 @@ func validateToolEnv(name string, env map[string]string) error {
 
 // validateToolArgs checks the token grammar with sentinel values and requires every
 // material binding to be named by at least one token, and every token to name one.
-func validateToolArgs(name string, args []string, materials map[string]string, files ...material.FileTree) error {
+func validateToolArgs(name string, args []string, materials map[string]string, files []material.FileTree) error {
 	if err := material.ValidateFileDestinations(files, sortedStringKeys(materials)); err != nil {
 		return err
 	}

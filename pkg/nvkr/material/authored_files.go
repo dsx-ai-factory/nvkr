@@ -32,7 +32,7 @@ type FileEntry struct {
 	Data      []byte `json:"data,omitempty"`
 }
 
-// FileTree is one catalog-relative declaration and its complete captured closure.
+// FileTree is one rooted declaration and its complete captured closure.
 // It is descriptive; ValidateFileTrees authenticates its byte correspondence.
 type FileTree struct {
 	Path    string      `json:"path"`
@@ -40,10 +40,29 @@ type FileTree struct {
 }
 
 func ValidateAuthoredPath(name string) error {
-	if name == "." || !fs.ValidPath(name) || strings.ContainsAny(name, "\\:\x00") || !canonicalText(name, 4096) || strings.Count(name, "/") > MaxAuthoredDepth {
+	if name == "." || !fs.ValidPath(name) || strings.ContainsAny(name, "\\:\x00") || !canonicalText(name, 4096) {
 		return e.New(e.CodeInvalidCatalog, "unsafe authored-file path %q", name)
 	}
 	return nil
+}
+
+// ValidateAuthoredDepth applies to catalog-relative names, never checkout prefixes.
+func ValidateAuthoredDepth(name string) error {
+	if err := ValidateAuthoredPath(name); err != nil {
+		return err
+	}
+	if strings.Count(name, "/") > MaxAuthoredDepth {
+		return e.New(e.CodeInvalidCatalog, "authored path %q exceeds depth bound", name)
+	}
+	return nil
+}
+
+// NormalizedFileMode is the permission mode exposed by staging and Build identity.
+func NormalizedFileMode(mode uint32, directory bool) uint32 {
+	if directory || mode&0111 != 0 {
+		return 0555
+	}
+	return 0444
 }
 
 func ValidateFileDeclarations(names []string) error {
@@ -91,6 +110,9 @@ func ValidateFileTrees(trees []FileTree) error {
 			if err := ValidateAuthoredPath(entry.Path); err != nil {
 				return err
 			}
+			if strings.Count(strings.TrimPrefix(entry.Path, tree.Path), "/") > MaxAuthoredDepth {
+				return e.New(e.CodeInvalidCatalog, "authored tree exceeds depth bound")
+			}
 			if entry.Path <= last || entry.Mode & ^uint32(0777) != 0 {
 				return e.New(e.CodeInvalidCatalog, "authored entries must have sorted unique paths and permission-only modes")
 			}
@@ -131,6 +153,8 @@ func FileManifest(trees []FileTree) []FileTree {
 		result[i].Entries = slices.Clone(trees[i].Entries)
 		for j := range result[i].Entries {
 			result[i].Entries[j].Data = nil
+			entry := &result[i].Entries[j]
+			entry.Mode = NormalizedFileMode(entry.Mode, entry.Directory)
 		}
 	}
 	return result
@@ -146,7 +170,7 @@ func FileDestination(binding string, trees []FileTree) (string, error) {
 		if !strings.HasPrefix(binding, tree.Path+"/") {
 			continue
 		}
-		if err := ValidateAuthoredPath(binding); err != nil {
+		if err := ValidateAuthoredDepth(binding); err != nil {
 			return "", err
 		}
 		if len(tree.Entries) == 0 || !tree.Entries[0].Directory {
@@ -165,6 +189,13 @@ func FileDestination(binding string, trees []FileTree) (string, error) {
 func ValidateFileDestinations(trees []FileTree, bindings []string) error {
 	if err := ValidateFileTrees(trees); err != nil {
 		return err
+	}
+	for _, tree := range trees {
+		for _, entry := range tree.Entries {
+			if err := ValidateAuthoredDepth(entry.Path); err != nil {
+				return err
+			}
+		}
 	}
 	destinations := make([]string, 0, len(bindings))
 	for _, binding := range bindings {

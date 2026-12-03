@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -22,6 +23,7 @@ func TestAuthoredFileBoundsAndDestinations(t *testing.T) {
 		{name: "nested destination", bindings: []string{"recipes/artifacts/inventory.yaml"}},
 		{name: "overlapping materials", bindings: []string{"recipes/a", "recipes/a/b"}, code: e.CodeInvalidCatalog},
 		{name: "traversal", bindings: []string{"recipes/../outside"}, code: e.CodeInvalidCatalog},
+		{name: "nested destination depth", bindings: []string{"recipes/" + strings.Repeat("nested/", 16) + "inventory.yaml"}, code: e.CodeInvalidCatalog},
 		{name: "root collision", bindings: []string{"recipes"}, code: e.CodeInvalidCatalog},
 		{name: "count overflow", trees: func() []FileTree {
 			entries := []FileEntry{{Path: "recipes", Directory: true, Mode: 0755}}
