@@ -17,6 +17,10 @@ need not reject a name that storage cannot represent: generation refuses parent 
 characters and other unsafe path spellings with `NVKR-E-PIPELINE-DRIFT`. It does not normalize names.
 Uppercase letters and safe nested names are permitted. See the [tree layout](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/generated-plan-tree.md).
 
+`catalog pin-artifacts --platform linux/amd64 --platform linux/arm64` selects the exact declared
+platform set. The deprecated `--arch` form still takes bare architectures; do not mix the two flags.
+Catalog list filters `--platform` and `--output-type` each take one value; repeats are errors.
+
 ## Author declarations; generate pins
 
 The catalog has two files:

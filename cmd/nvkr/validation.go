@@ -44,10 +44,14 @@ func validationProgressReporter(c *cli.Context) validation.Reporter {
 	}
 }
 func cmdValidateWithRunner(run validationRunner) *cli.Command {
-	return &cli.Command{Name: "validate", ArgsUsage: "[check-name]", Usage: "run configured diagnostic checks against a published source or complete local Run; retain original reports without qualification signing", Flags: []cli.Flag{
+	return &cli.Command{Name: "validate", ArgsUsage: "[check-name]", Usage: "run configured diagnostic checks against a published source or complete local Run; retain original reports without qualification signing", Flags: append(commandPresentationFlags(), []cli.Flag{
 		&cli.StringFlag{Name: "config", Usage: "independently selected validation profile JSON"},
 		&cli.StringFlag{Name: "workspace", Value: ".nvkr/validation", Usage: "private validation workspace"},
-	}, Action: func(c *cli.Context) error {
+	}...), Action: func(c *cli.Context) error {
+		view, err := selectCommandPresentation(c)
+		if err != nil {
+			return err
+		}
 		if c.NArg() > 1 || strings.TrimSpace(c.String("config")) == "" || strings.TrimSpace(c.String("workspace")) == "" || c.NArg() == 1 && strings.TrimSpace(c.Args().First()) == "" {
 			return e.New(e.CodeUsage, "validate requires --config, a non-empty workspace, and at most one check name")
 		}
@@ -57,6 +61,9 @@ func cmdValidateWithRunner(run validationRunner) *cli.Command {
 		}
 		ctx := validation.WithReporter(c.Context, validationProgressReporter(c))
 		outputs, runErr := run(ctx, c.Args().First(), c.String("config"), options)
+		if view.tui {
+			return showCommandResult(c, view, commandDisplay{Title: "Diagnostic checks", Note: "Diagnostic reports grant no qualification signing authority."}, runErr)
+		}
 		if len(outputs) == 0 {
 			return runErr
 		}

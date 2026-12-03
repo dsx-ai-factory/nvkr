@@ -11,7 +11,8 @@ The CLI naming contract is [ADR-17](docs/adr/0017-cli-sdk-foundation-and-package
 `validate` suite command keeps its name until its migration. `inspect` describes one validated local object;
 `verify` authenticates under consumer policy; `browse` explores Release metadata without payload checks.
 `--output` selects an output name, `--out` a written path, `--format` an encoding, and `--output-format`
-a Definition packaging format. `--view` selects a projection. `--workspace` is scratch; `--run` selects a Run.
+a Definition packaging format. `catalog list --output-type` instead filters producer emissions
+(`host-package`, `oci-image`, `disk-image`, `raw`, or `tarball`). `--view` selects a projection. `--workspace` is scratch; `--run` selects a Run.
 
 Renamed visible commands, flags, authored-file forms and SDK names retain their old forms for two minor
 releases after the replacement ships. Hidden interfaces remain outside the naming cleanup. Authored files

@@ -229,8 +229,9 @@ excludes a live owner. Inspection admits only currently producible lanes, not
 qualified lifecycle records. It validates the existing output slot bindings, without opening payload
 locators, restoring execution authority or inferring current availability/health.
 The CLI may show these views as plain/JSON or an explicitly selected read-only
-terminal explorer. Of the 27 public command leaves, 23 admit an explicitly selected result browser;
-`validate`, `run check-artifacts`, `run qualify` and `run qualify-local` retain canonical machine-readable diagnostics. The hidden native
+terminal explorer. Public command leaves admit explicitly selected result views.
+`validate`, `run check-artifacts`, `run qualify` and `run qualify-local` offer completion summaries;
+their default plain mode retains complete canonical machine-readable diagnostics. The hidden native
 worker is not a public command.
 Owning operations, including maintenance transactions
 and verification, finish and release receipts before this read-only view opens.

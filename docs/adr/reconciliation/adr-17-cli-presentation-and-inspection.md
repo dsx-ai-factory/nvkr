@@ -1,8 +1,9 @@
 ## ADR-17 CLI presentation and inspection
 
-Of the 36 public command leaves, 32 expose typed terminal result browsers; local Run
-execution additionally supplies bounded operation/output progress. The separate `validate`,
-`run check-artifacts`, `run qualify` and `run qualify-local` commands retain canonical machine-readable diagnostics. The hidden native worker is
+Public command leaves expose terminal result views; local Run execution additionally
+supplies bounded operation/output progress. `validate`, `run check-artifacts`, `run qualify` and
+`run qualify-local` offer completion summaries without raw diagnostics or private paths; their
+default plain mode retains canonical machine-readable diagnostics. The hidden native worker is
 not a public command. Owners retain
 execution, record, artifact and verification authority. Lifecycle alone finalizes
 live telemetry from its returned Run/error; complete output retention and a coded

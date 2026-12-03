@@ -100,7 +100,7 @@ func cmdReleaseWithVerify(verify releaseVerifyOperation) *cli.Command {
 }
 
 func cmdReleaseWithOperations(verify releaseVerifyOperation, authenticate releaseAuthenticateOperation) *cli.Command {
-	return &cli.Command{
+	command := &cli.Command{
 		Name:            "release",
 		Usage:           "inspect, compare, pull outputs from, or verify an immutable release closure",
 		HideHelpCommand: true,
@@ -152,7 +152,7 @@ func cmdReleaseWithOperations(verify releaseVerifyOperation, authenticate releas
 					&cli.DurationFlag{Name: "timeout", Value: time.Hour, Usage: "overall release verification timeout"},
 					&cli.BoolFlag{Name: "no-cache", Usage: "disable the authenticity metadata cache"},
 					&cli.StringFlag{Name: "minimum-disk-evidence", Usage: "minimum accepted disk evidence: strict, packages or build-provenance-v1 (default: build-provenance-v1)"},
-					&cli.StringFlag{Name: "identity"}, &cli.StringFlag{Name: "issuer"}, &cli.StringFlag{Name: "cosign"}, &cli.StringFlag{Name: "cosign-digest"},
+					&cli.StringFlag{Name: "identity-regexp", Aliases: []string{"identity"}, Usage: "regular expression matching the signing certificate identity"}, &cli.StringFlag{Name: "issuer"}, &cli.StringFlag{Name: "cosign"}, &cli.StringFlag{Name: "cosign-digest"},
 					&cli.StringFlag{Name: "definition", Usage: "exact authored Definition to require with --environment and --plan"},
 					&cli.StringFlag{Name: "environment", Usage: "exact selected Environment to require with --definition and --plan"},
 					&cli.StringFlag{Name: "plan", Usage: "exact generated compiled Plan to require with --definition and --environment; unreadable or undecodable Plan bytes report pipeline drift, while validation errors keep their code"},
@@ -197,7 +197,7 @@ func cmdReleaseWithOperations(verify releaseVerifyOperation, authenticate releas
 							return e.New(e.CodeUsage, "publication export requires exact inputs, --export-layout and --expected-invocation")
 						}
 					}
-					policy := lifecycle.VerificationPolicy{Lane: c.String("lane"), Scope: c.String("scope"), IdentityRegexp: c.String("identity"), Issuer: c.String("issuer"),
+					policy := lifecycle.VerificationPolicy{Lane: c.String("lane"), Scope: c.String("scope"), IdentityRegexp: c.String("identity-regexp"), Issuer: c.String("issuer"),
 						MinimumDiskEvidence: lifecycle.DiskEvidenceRequirement(c.String("minimum-disk-evidence"))}
 					if err := policy.Validate(); err != nil {
 						return err
@@ -294,4 +294,10 @@ func cmdReleaseWithOperations(verify releaseVerifyOperation, authenticate releas
 			},
 		},
 	}
+	for _, leaf := range command.Subcommands {
+		if leaf.Name == "verify" {
+			deprecatedNames(leaf, map[string]string{"--identity": "--identity-regexp"})
+		}
+	}
+	return command
 }

@@ -254,7 +254,7 @@ completed workspace as a clean relative path under `.nvkr/`, as required by fact
 ```sh
 mkdir -p .nvkr/qualification
 bin/nvkr run qualify-local \
-  --workspace .nvkr/runs/first-all \
+  --run .nvkr/runs/first-all \
   --policy local-qualification.json \
   --builder-key /secure/local-builder.key \
   --smoke-key /secure/local-smoke.key \
@@ -267,7 +267,8 @@ bin/nvkr run qualify-local \
 ```
 
 Authenticated registries use `NVKR_REGISTRY_USER` and `NVKR_REGISTRY_PASSWORD`; explicit anonymous
-access rejects those credentials when present. The command emits one canonical JSON result on stdout.
+access rejects those credentials when present. The command emits one canonical JSON result on stdout in the default plain mode.
+`--workspace` remains a deprecated alias of `--run`.
 `passed` requires signing, smoke, complete registry read-back and cleanup. A failure may leave signed
 evidence or remote artifacts; the result lists attempted references without claiming their acceptance.
 Use a new evidence destination for a retry. This command does not provision a tenant; the configured
