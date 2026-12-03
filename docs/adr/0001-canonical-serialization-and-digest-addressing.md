@@ -53,8 +53,8 @@ substitutes for that object's domain-separated identity or its authenticated rec
 - Every generated structured digest-addressed record carries **`schemaVersion`**. JCS orders object members
   lexicographically, so field position has no meaning and implementations MUST NOT require `schemaVersion` to
   appear first.
-- A reader of generated records performs **strict version dispatch before interpreting semantic fields**:
-  it extracts `schemaVersion`, selects the exact version-specific schema/decoder, rejects a missing or unsupported major
+- A reader of a generated record performs **strict version dispatch before interpreting semantic fields**: it extracts
+  `schemaVersion`, selects the exact version-specific schema/decoder, rejects a missing or unsupported major
   version, and rejects unknown fields for that version. It MUST NOT decode an unknown version into the newest
   known structure or silently ignore fields.
 - **Additive** evolution: a new field is optional and serializes to nothing when unset, so an object that does
