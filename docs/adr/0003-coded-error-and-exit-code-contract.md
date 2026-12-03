@@ -71,7 +71,14 @@ A caller-defined error type or an arbitrary subprocess error cannot choose the C
 
 A **retryable band** (`unavailable`, `timeout`) plus a `Retryable()` predicate lets a gate distinguish a
 transient failure from an input error. Network 5xx, dial, and EOF classify as `unavailable`; a deadline or
-cancellation classifies as `timeout`. A gate retries the retryable class and fails closed on the rest.
+cancellation classifies as `timeout`. For failures classified by NVKR, a gate retries the retryable
+class and fails closed on the rest.
+
+The step-process exception above preserves child statuses without establishing their meaning. A hosted
+utility can exit 30 for a permanent failure; NVKR preserves 30 and maps its cause to `unavailable`, so
+neither the integer nor `Retryable()` alone proves that failure is transient. A gate consuming these
+step outcomes must use the child command's exit contract or independent failure evidence before
+retrying. Without that evidence, it must fail closed.
 
 Publication classifies structured registry responses without inferring a vendor or protocol version.
 Registry authentication or authorization refusal uses `registry-auth-failed` (55); other permanent
