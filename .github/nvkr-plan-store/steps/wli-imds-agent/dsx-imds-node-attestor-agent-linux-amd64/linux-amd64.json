@@ -1,6 +1,6 @@
 {
-  "buildDigest": "sha256:5c1584d50c59d7c934c8d929ec7dd6f378ac5833fb03fad5097888b422f3d6db",
-  "catalogDigest": "sha256:b6bc23d432c2468d3594dc0d81687d99b6bd00aa1882eb5077c629cb8440ac08",
+  "buildDigest": "sha256:c590e432092da76efc97b2adbb54d69cd0ad7bac699a4f382c763ed72dd7c01c",
+  "catalogDigest": "sha256:d7f749f3611b978ffce392b8b9ea00146740fd10a1c210cd1d13d59c14146931",
   "components": [
     "dsx-imds-node-attestor-agent"
   ],
@@ -13,7 +13,7 @@
           "sh",
           "-ec",
           {
-            "file": ".github/nvkr-plan-store/scripts/dsx-imds-node-attestor-agent/build@328b8eb305bb.sh"
+            "file": ".github/nvkr-plan-store/scripts/dsx-imds-node-attestor-agent/build@2a69b604f363.sh"
           }
         ],
         "component": "dsx-imds-node-attestor-agent",
@@ -58,25 +58,25 @@
         "id": "build-dsx-imds-node-attestor-agent",
         "kind": "build",
         "needs": [
-          "fetch-source-d0d65fb9b8739216432bb3812f069a7b8c0bd695c0fafaa598071db72c23c6a0"
+          "fetch-source-4b7ed2c15bdcbaefcf4d534e4ff2e6767fc665ef3e2f9e51bec9040ddff1e0e7"
         ],
         "network": "none",
         "outputType": "host-package",
         "platform": "linux/amd64",
         "sourceCommit": "cd76f1d5ab4a887b9577ff601ce7cda52d5003b4",
-        "sourceDest": "source-d0d65fb9b8739216432bb3812f069a7b8c0bd695c0fafaa598071db72c23c6a0",
+        "sourceDest": "source-4b7ed2c15bdcbaefcf4d534e4ff2e6767fc665ef3e2f9e51bec9040ddff1e0e7",
         "sourceReadOnly": true,
         "sourceTreeHash": "b9c85948e417d42d7529d2306f1b80db61c629ae",
         "toolchain": "docker.io/library/golang@sha256:78773c59d6d4ecedc0845b1a8e5379e7bf0e0be62f4ea796e689bbc97dab3ceb",
-        "vendorSpecDigest": "sha256:b9aa452f89f5d59781b7e78cec1aa69051235f8d099a99786643371e8fead69a",
+        "vendorSpecDigest": "sha256:f3b518ca0480acbd4b8246784c9e820effe2bcde304a0056c2a557ce7168b2ca",
         "version": "1.15.0",
         "workdir": "/src",
         "writeDir": "nvkr-output"
       },
       {
         "commit": "cd76f1d5ab4a887b9577ff601ce7cda52d5003b4",
-        "dest": "source-d0d65fb9b8739216432bb3812f069a7b8c0bd695c0fafaa598071db72c23c6a0",
-        "id": "fetch-source-d0d65fb9b8739216432bb3812f069a7b8c0bd695c0fafaa598071db72c23c6a0",
+        "dest": "source-4b7ed2c15bdcbaefcf4d534e4ff2e6767fc665ef3e2f9e51bec9040ddff1e0e7",
+        "id": "fetch-source-4b7ed2c15bdcbaefcf4d534e4ff2e6767fc665ef3e2f9e51bec9040ddff1e0e7",
         "kind": "fetch",
         "network": "default",
         "repo": "https://github.com/dsx-ai-factory/nvidia-workload-identity",
@@ -85,11 +85,11 @@
           "sh",
           "-ec",
           {
-            "file": ".github/nvkr-plan-store/scripts/nvidia-workload-identity/vendor@47bdd564b19b.sh"
+            "file": ".github/nvkr-plan-store/scripts/nvidia-workload-identity/vendor@3e0907fc8b01.sh"
           }
         ],
         "vendorImage": "docker.io/library/golang@sha256:78773c59d6d4ecedc0845b1a8e5379e7bf0e0be62f4ea796e689bbc97dab3ceb",
-        "vendorSpecDigest": "sha256:b9aa452f89f5d59781b7e78cec1aa69051235f8d099a99786643371e8fead69a"
+        "vendorSpecDigest": "sha256:f3b518ca0480acbd4b8246784c9e820effe2bcde304a0056c2a557ce7168b2ca"
       },
       {
         "id": "verify",
@@ -112,7 +112,7 @@
         "sh",
         "-ec",
         {
-          "file": ".github/nvkr-plan-store/scripts/dsx-imds-node-attestor-agent/build@c3db711d9a0c.sh"
+          "file": ".github/nvkr-plan-store/scripts/dsx-imds-node-attestor-agent/build@a5d08b90e376.sh"
         }
       ],
       "builderType": "oci-hermetic",
@@ -135,7 +135,7 @@
         "sh",
         "-ec",
         {
-          "file": ".github/nvkr-plan-store/scripts/nvidia-workload-identity/vendor@47bdd564b19b.sh"
+          "file": ".github/nvkr-plan-store/scripts/nvidia-workload-identity/vendor@3e0907fc8b01.sh"
         }
       ],
       "writeDir": "nvkr-output"

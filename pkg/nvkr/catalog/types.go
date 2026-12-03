@@ -336,6 +336,9 @@ type Catalog struct {
 	// resolved catalog while still allowing read-only projections from the exact
 	// snapshot that produced this Catalog.
 	sourcePins map[string]Pin
+	// sourceNames retains the loader's component-to-source declarations for
+	// read-only inspection; it is not part of the resolved build identity.
+	sourceNames map[string]string
 	// stampDeclarations retains loader-issued templates across defensive stack
 	// copies. Serialized resolved components cannot recreate this provenance.
 	stampDeclarations map[string]sourceStampDeclaration
