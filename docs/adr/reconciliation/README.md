@@ -82,7 +82,7 @@ or workflow consumes a plan.
 
 [ADR-33](../0033-management-cluster-bundle-inputs.md) records the accepted management-bundle design.
 Authored file capture, snapshot replay, directory staging, discovery ownership, inventory producers,
-package-to-consuming-build ordering and in-Run toolchain binding are implemented and contract-tested.
+package-to-consuming-build ordering, binding name/kind checks and in-Run toolchain binding are implemented and contract-tested.
 [ADR-33's row](adr-33.md) records their separate execution evidence and limits. No end-to-end
 management-cluster Run or hosted publication is recorded for this route.
 
