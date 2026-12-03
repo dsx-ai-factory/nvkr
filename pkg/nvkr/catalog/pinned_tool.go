@@ -30,6 +30,7 @@ var (
 	// pinnedToolExecutorEnv names are fixed by the executor (ADR-27 §3); a literal
 	// producer variable cannot redefine them.
 	pinnedToolExecutorEnv = map[string]bool{"HOME": true, "TMPDIR": true, "TZ": true, "LC_ALL": true}
+	pinnedToolSelector    = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$`)
 	pinnedToolEnvName     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	// A token consumes a quoted string whole, so a binding may contain "}}".
 	pinnedToolToken    = regexp.MustCompile(`\{\{(?:[^"]|"(?:[^"\\]|\\.)*")*?\}\}`)
@@ -128,6 +129,7 @@ func resolvePinnedTool(name string, raw rawComponent, sources map[string]Source,
 	c.ToolArgs = slices.Clone(raw.ToolArgs)
 	c.ToolEnv = cloneStringMap(raw.ToolEnv)
 	c.ToolchainImage = raw.ToolchainImage
+	c.ToolchainTool = raw.ToolchainTool
 	c.Tag = pin.Tag
 	return c, nil
 }
@@ -163,13 +165,17 @@ func validatePinnedTool(name string, c Component) error {
 		return e.New(e.CodeEngineCapability,
 			"pinned-tool component %q: tool platform %q must equal its single target platform %v", name, toolPlatform, c.Platforms)
 	}
-	if c.ToolchainImage == "" {
+	if c.ToolchainTool != "" {
+		if !pinnedToolSelector.MatchString(c.ToolchainTool) || c.ToolchainImage != "" {
+			return e.New(e.CodeInvalidCatalog, "pinned-tool component %q requires one canonical internal tool selector and no toolchainImage", name)
+		}
+	} else if c.ToolchainImage == "" {
 		return e.New(e.CodeTagToolchain, "pinned-tool component %q requires a digest-pinned toolchainImage", name)
 	}
 	if err := checkOCIRefScheme(name, "toolchain", c.ToolchainImage); err != nil {
 		return err
 	}
-	if !digestPinned.MatchString(c.ToolchainImage) || !strings.Contains(c.ToolchainImage, "@sha256:") {
+	if c.ToolchainTool == "" && (!digestPinned.MatchString(c.ToolchainImage) || !strings.Contains(c.ToolchainImage, "@sha256:")) {
 		return e.New(e.CodeTagToolchain, "pinned-tool component %q toolchain %q is not pinned by name@sha256: digest", name, c.ToolchainImage)
 	}
 	switch c.OutputType {

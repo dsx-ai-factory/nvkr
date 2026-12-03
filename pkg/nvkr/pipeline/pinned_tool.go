@@ -161,7 +161,11 @@ func buildPinnedTool(n ir.Node, opts RunOptions) (result *ArtifactResult, return
 	if err := registerContainer(opts, name); err != nil {
 		return nil, err
 	}
-	if err := runContainerRuntime(opts, pinnedToolRunArgs(n, filepath.Base(opts.Runtime), name, toolDir, toolName, inputs, mount)...); err != nil {
+	invocation := n
+	if n.ToolchainProducer != nil {
+		invocation.Toolchain = opts.preparedImage.subject
+	}
+	if err := runContainerRuntime(opts, pinnedToolRunArgs(invocation, filepath.Base(opts.Runtime), name, toolDir, toolName, inputs, mount)...); err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, e.Wrap(e.CodeTimeout, ctxErr, "pinned tool for %s did not finish", n.Component)
 		}
@@ -179,6 +183,13 @@ func buildPinnedTool(n ir.Node, opts RunOptions) (result *ArtifactResult, return
 		BuilderType:            n.BuilderType,
 		EngineClass:            n.BuilderType,
 		Path:                   n.ArtifactPath,
+	}
+	if n.ToolchainProducer != nil {
+		binding, bindingErr := opts.RuntimeTool.BindingContext(ctx)
+		if bindingErr != nil {
+			return nil, bindingErr
+		}
+		result.Runtime = &binding
 	}
 	if n.OutputType == ir.OutputOCILayout {
 		// The layout's index.json is its observed root; the layout import owns
@@ -258,7 +269,11 @@ func pinnedToolRunArgs(n ir.Node, runtimeName, name, toolDir, toolName, inputs, 
 	if inputs != "" {
 		args = append(args, buildMaterialMountArgs(inputs)...)
 	}
-	args = append(args, "-w", ir.PinnedToolWorkdir, "--entrypoint", "/bin/sh", n.Toolchain, "-c", pinnedToolBootstrap, "nvkr-pinned-tool")
+	if n.ToolchainProducer != nil {
+		args = append(args, "-w", ir.PinnedToolWorkdir, "--entrypoint", "/nvkr-runtime", n.Toolchain)
+	} else {
+		args = append(args, "-w", ir.PinnedToolWorkdir, "--entrypoint", "/bin/sh", n.Toolchain, "-c", pinnedToolBootstrap, "nvkr-pinned-tool")
+	}
 	owned := make([]string, 0, len(ir.PinnedToolExecutorEnv))
 	for key, value := range ir.PinnedToolExecutorEnv {
 		owned = append(owned, key+"="+value)

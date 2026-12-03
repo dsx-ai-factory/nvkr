@@ -1,0 +1,140 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package factory
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
+	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+)
+
+func TestRunBuiltRuntimeCompilation(t *testing.T) {
+	base, err := catalog.LoadContext(t.Context(), testCatalogProvider(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
+		t.Run(platform, func(t *testing.T) {
+			definition, environment, stack := pinnedToolFactoryInputs(t, func(cat *catalog.Catalog, def *authored.Definition) {
+				cat.Actions = base.Actions
+				for name, component := range cat.Components {
+					component.Platforms = []string{platform}
+					if component.ToolExecutable != nil {
+						pin := *component.ToolExecutable
+						pin.Platform = platform
+						component.ToolExecutable = &pin
+					}
+					cat.Components[name] = component
+				}
+				def.Outputs[0].Platform = platform
+				runtime := cat.Components["consumer"]
+				runtime.Materials = nil
+				runtime.OutputType = "oci-image"
+				runtime.ArtifactPath = "out/runtime.tar"
+				cat.Components["runtime"] = runtime
+				recipe := cat.Components["recipe"]
+				recipe.ToolchainImage = ""
+				recipe.ToolchainTool = "runtime"
+				cat.Components["recipe"] = recipe
+				bundle := recipe
+				bundle.OutputType, bundle.ArtifactPath = "oci-layout", ""
+				bundle.Materials = map[string]string{"recipe.yaml": "recipe"}
+				bundle.ToolArgs = []string{"bundle", "--recipe", `{{.Material "recipe.yaml"}}`, "--deployer", "flux", "--output", "oci-layout:{{.Output}}"}
+				cat.Components["consumer"] = bundle
+				def.Outputs[0].Format = authored.OutputBundle
+
+				def.InternalTools = []authored.InternalTool{{Name: "runtime", Platform: platform, Format: authored.OutputOCI, Components: []string{"runtime"}, Result: "runtime"}}
+			})
+			environment.RunsOn = ""
+			environment.UtilityPlatform = platform
+			environment.GitHubRunners = map[string]string{"linux/amd64": "ubuntu-24.04", "linux/arm64": "ubuntu-24.04-arm"}
+			plan, err := Compile(t.Context(), definition, environment, stack, "v0.0.0 (test)")
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan.DefinitionPath, plan.EnvironmentPath = "examples/definition.yaml", "examples/environment.yaml"
+			if err := plan.Validate(); err != nil {
+				t.Fatal(err)
+			}
+			if err := admitInternalToolExecution(plan); err != nil {
+				t.Fatal(err)
+			}
+			stages, jobs, err := githubStages(plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			producerJob := jobs["internal/runtime/build-runtime"]
+			if producerJob == "" || producerJob != jobs["rendered/build-recipe"] || producerJob != jobs["rendered/build-consumer"] {
+				t.Fatal("runtime production and consumption lost their shared owner")
+			}
+			for _, stage := range stages {
+				if stage.ID != producerJob {
+					continue
+				}
+				if stage.RuntimeGroup != platform {
+					t.Fatal("missing native runtime group")
+				}
+				seenProducer := false
+				for _, node := range stage.Nodes {
+					if node.ID == "internal/runtime/build-runtime" {
+						seenProducer = true
+					}
+					if node.ID == "rendered/build-recipe" && !seenProducer {
+						t.Fatal("consumer precedes production")
+					}
+				}
+			}
+			for _, build := range plan.Builds {
+				for _, node := range build.Graph.Nodes {
+					if node.Kind == ir.KindBuild && node.Component == "recipe" && (node.Toolchain != "" || node.ToolchainProducer == nil) {
+						t.Fatal("recipe retained prebuilt runtime")
+					}
+				}
+			}
+			bundle, err := RenderGitHub(t.Context(), plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := ValidateGitHubBundle(t.Context(), plan, bundle); err != nil {
+				t.Fatal(err)
+			}
+			invocations := 0
+			for _, raw := range bundle.Files {
+				invocations += strings.Count(string(raw), "factory github run-runtime ")
+			}
+			if invocations != 1 {
+				t.Fatalf("runtime owner invocations=%d", invocations)
+			}
+			withoutRuntime := definition
+			withoutRuntime.InternalTools = nil
+			if _, err := Compile(t.Context(), withoutRuntime, environment, stack, "v0.0.0 (test)"); factoryErrorCode(err) != e.CodeEngineCapability {
+				t.Fatalf("absent runtime admitted: %v", err)
+			}
+			before := plan.Builds[0].BuildDigest
+			changed := stack.Catalog.Components["runtime"]
+			changed.BuildCommand = []string{"sh", "changed-recipe.sh"}
+			stack.Catalog.Components["runtime"] = changed
+			changedPlan, err := Compile(t.Context(), definition, environment, stack, "v0.0.0 (test)")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if changedPlan.Builds[0].BuildDigest == before {
+				t.Fatal("changed runtime recipe did not change consumer Build identity")
+			}
+			uses, err := plan.ImageUses("github")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, use := range uses {
+				if strings.Contains(use.Reference, "example.test/runner") {
+					t.Fatal("prebuilt consumer runtime admitted")
+				}
+			}
+		})
+	}
+}

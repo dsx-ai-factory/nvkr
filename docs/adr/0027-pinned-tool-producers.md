@@ -96,7 +96,10 @@ components:
 ```
 
 The implemented field names are `tool`, `toolArgs` and `toolEnv`; the loader resolves the tool pin from the named
-source's lock record. The contract is:
+source's lock record. The management route selects a required internal OCI producer with `toolchainTool`
+instead of `toolchainImage`. The compiler binds its name, Build Digest, component and native platform into
+the consumer's logical identity. Execution requires the original Run's production receipt, including for
+fixed AICR verification (ADR-33 §6). The contract is:
 
 - **Exactly one tool invocation per producer.** A producer runs the pinned executable once with a fixed argument
   vector. A multi-step tool flow is a chain of producers joined by material bindings (§4), never an ordered step
@@ -124,7 +127,7 @@ A pinned-tool producer lowers to an IR `KindBuild` node with `builderType: pinne
 |---|---|
 | Tool platform, archive format, selected member path, archive digest, executable digest | Logical; any change is a new Build Digest |
 | Tool release URL | Transport (ADR-02 §3); excluded from Build Digest, retained in the Plan |
-| Toolchain image digest and target platform | Logical (ADR-10 §4, ADR-12 §1); the designed management route binds the in-Run toolchain producer identity under ADR-19/33; observed bytes remain execution evidence |
+| Toolchain image digest and target platform | Logical (ADR-10 §4, ADR-12 §1); the management route binds the in-Run toolchain producer identity under ADR-19/33; observed bytes remain execution evidence |
 | Authored file manifest (designed) | Canonical sorted path, size, mode and exact-byte digest entries under ADR-33 |
 | Rendered argument vector and literal environment | Logical |
 | Material bindings, each with its exact producer edge | Logical, as for VM materials |

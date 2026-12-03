@@ -232,6 +232,24 @@ func compileWithTargetStacksFor(ctx context.Context, definition authored.Definit
 	if len(runtimeSourceCommit) == 1 {
 		plan.RuntimeSourceCommit = runtimeSourceCommit[0]
 	}
+	for _, tool := range definition.InternalTools {
+		selection := internalToolSelection(tool)
+		selectedStack := stack
+		if selected := targetStacks[selection.Name]; selected != nil {
+			selectedStack = selected
+		}
+		build, err := compileOutputBuild(selection, delivery, selectedStack)
+		if err != nil {
+			return nil, err
+		}
+		plan.Builds = append(plan.Builds, build)
+	}
+	runtimes, err := runtimeProducerSelections(definition, plan.Builds)
+	if err != nil {
+		return nil, err
+	}
+	internalBuilds := plan.Builds
+	plan.Builds = nil
 	for _, target := range definition.Outputs {
 		if err := ctx.Err(); err != nil {
 			return nil, e.Wrap(e.CodeTimeout, err, "factory compilation canceled")
@@ -245,25 +263,14 @@ func compileWithTargetStacksFor(ctx context.Context, definition authored.Definit
 		}
 
 		for _, selection := range nativeOutputSelections(target) {
-			build, err := compileOutputBuild(selection, delivery, targetStack)
+			build, err := compileOutputBuild(selection, delivery, targetStack, runtimes)
 			if err != nil {
 				return nil, err
 			}
 			plan.Builds = append(plan.Builds, build)
 		}
 	}
-	for _, tool := range definition.InternalTools {
-		selection := internalToolSelection(tool)
-		selectedStack := stack
-		if selected := targetStacks[selection.Name]; selected != nil {
-			selectedStack = selected
-		}
-		build, err := compileOutputBuild(selection, delivery, selectedStack)
-		if err != nil {
-			return nil, err
-		}
-		plan.Builds = append(plan.Builds, build)
-	}
+	plan.Builds = append(plan.Builds, internalBuilds...)
 	selections, err := plan.selectedCatalogs()
 	if err != nil {
 		return nil, err
