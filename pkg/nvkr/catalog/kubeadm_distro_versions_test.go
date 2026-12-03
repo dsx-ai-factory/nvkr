@@ -49,6 +49,9 @@ printf 'Package: nvke-kubeadm-distro-%s\nArchitecture: %s\nVersion: %s\n' "${1#v
 			{"zero", "DEB_REVISION ?= 0\n", ""},
 			{"leading zero", "DEB_REVISION ?= 02\n", ""},
 			{"nonnumeric", "DEB_REVISION ?= 2a\n", ""},
+			{"other operator duplicate", "DEB_REVISION ?= 1\nDEB_REVISION := 2\n", ""},
+			{"empty duplicate", "DEB_REVISION ?= 2\nDEB_REVISION ?= \n", ""},
+			{"override", "DEB_REVISION ?= 1\noverride DEB_REVISION = 2\n", ""},
 		} {
 			t.Run(name+"/"+tc.name, func(t *testing.T) {
 				root := t.TempDir()

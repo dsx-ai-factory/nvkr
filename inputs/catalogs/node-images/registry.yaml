@@ -192,6 +192,8 @@ components:
       mkdir -p /src/nvkr-output/work /src/nvkr-output/kubeadm-distro
       cp -a os-image/packages/kubeadm-distro /src/nvkr-output/work/
       # NVKE owns the Debian revision; take it from the checked-out source, as its Makefile does.
+      assignments=$(grep -cE '^[[:space:]]*((export|override)[[:space:]]+)?DEB_REVISION[[:space:]]*(::=|[?:+!]?=)' os-image/packages/kubeadm-distro/Makefile || true)
+      test "$assignments" = 1 || { echo "kubeadm-distro DEB_REVISION must be one positive integer assigned once; found $assignments assignments" >&2; exit 1; }
       revision=$(sed -n 's/^DEB_REVISION ?= //p' os-image/packages/kubeadm-distro/Makefile)
       case "$revision" in ''|*[!0-9]*|0*) echo "kubeadm-distro DEB_REVISION must be one positive integer: '$revision'" >&2; exit 1 ;; esac
       versions=(v1.36.3 v1.35.3)
@@ -230,6 +232,8 @@ components:
       mkdir -p /src/nvkr-output/work /src/nvkr-output/kubeadm-distro
       cp -a os-image/packages/kubeadm-distro /src/nvkr-output/work/
       # NVKE owns the Debian revision; take it from the checked-out source, as its Makefile does.
+      assignments=$(grep -cE '^[[:space:]]*((export|override)[[:space:]]+)?DEB_REVISION[[:space:]]*(::=|[?:+!]?=)' os-image/packages/kubeadm-distro/Makefile || true)
+      test "$assignments" = 1 || { echo "kubeadm-distro DEB_REVISION must be one positive integer assigned once; found $assignments assignments" >&2; exit 1; }
       revision=$(sed -n 's/^DEB_REVISION ?= //p' os-image/packages/kubeadm-distro/Makefile)
       case "$revision" in ''|*[!0-9]*|0*) echo "kubeadm-distro DEB_REVISION must be one positive integer: '$revision'" >&2; exit 1 ;; esac
       versions=(v1.36.3 v1.35.3)
