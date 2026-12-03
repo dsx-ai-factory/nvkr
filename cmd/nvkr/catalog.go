@@ -35,8 +35,9 @@ func cmdCatalog() *cli.Command {
 				ArgsUsage: "<source>",
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "catalog", Aliases: []string{"data", "dir"}, Required: true, Usage: "path to the catalog directory"},
-					// Remove this exception-only flag once an NVKE rc includes
-					// https://github.com/dsx-ai-factory/nvke/pull/2419.
+					// The workflow exception can retire after NVKE includes
+					// https://github.com/dsx-ai-factory/nvke/pull/2419; public projection
+					// removal still follows ADR-17's compatibility window.
 					&cli.BoolFlag{Name: "components", Usage: "include source-built fetch consumers of this source in the base registry"},
 				},
 				Action: func(c *cli.Context) error {
@@ -191,7 +192,7 @@ func cmdCatalog() *cli.Command {
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "catalog", Aliases: []string{"data", "dir"}, Required: true, Usage: "path to the catalog directory"},
 					&cli.StringFlag{Name: "source", Usage: "inspect this source pin instead of a component; plain output is JSON (use --format json for machine output)"},
-					&cli.BoolFlag{Name: "components", Usage: "with --source, include base registry component names bound to this source"},
+					&cli.BoolFlag{Name: "components", Usage: "with --source, include source-built fetch consumers in the base registry"},
 					&cli.StringFlag{Name: "format", Value: "text", Usage: "plain encoding: text or json for components, json for --source"},
 				},
 				Action: func(c *cli.Context) error {
@@ -581,7 +582,7 @@ func inspectCatalogSource(c *cli.Context, source string, view runPresentation) e
 		}
 		return showCommandResult(c, view, display, nil)
 	}
-	return json.NewEncoder(os.Stdout).Encode(struct {
+	return json.NewEncoder(commandOutput(c)).Encode(struct {
 		Commit     string    `json:"commit"`
 		TreeHash   string    `json:"treeHash"`
 		Components *[]string `json:"components,omitempty"`

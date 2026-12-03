@@ -6,7 +6,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"maps"
 	"os"
 	"os/exec"
@@ -57,24 +56,15 @@ func TestCatalogInspectCompatibility(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.name == "source components" {
-				var fields map[string]json.RawMessage
-				if err := json.Unmarshal(current, &fields); err != nil {
-					t.Fatal(err)
+				wantBytes := "{\"commit\":\"70d3cc986aa8221cd1dfb1121852688902d3bf53\",\"treeHash\":\"195abcc8a74b362b88fc76b0ee676a3354e4937e\",\"components\":[\"kube-apiserver\",\"kube-controller-manager\",\"kube-proxy\",\"kube-scheduler\",\"kubeadm\",\"kubectl\",\"kubelet\",\"pause\"]}\n"
+				if string(current) != wantBytes {
+					t.Fatalf("source components bytes changed: %s", current)
 				}
-				if len(fields) != 3 || fields["commit"] == nil || fields["treeHash"] == nil || fields["components"] == nil {
-					t.Fatalf("unexpected source projection keys: %s", current)
-				}
-				var pin struct {
-					Commit     string
-					TreeHash   string
-					Components []string
-				}
-				if err := json.Unmarshal(current, &pin); err != nil {
-					t.Fatal(err)
-				}
-				want := []string{"kube-apiserver", "kube-controller-manager", "kube-proxy", "kube-scheduler", "kubeadm", "kubectl", "kubelet", "pause"}
-				if pin.Commit != "70d3cc986aa8221cd1dfb1121852688902d3bf53" || pin.TreeHash != "195abcc8a74b362b88fc76b0ee676a3354e4937e" || !slices.Equal(pin.Components, want) {
-					t.Fatalf("source projection differs from the fixture: %+v", pin)
+			}
+			if tc.name == "empty source components" {
+				want := "{\"commit\":\"3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c\",\"treeHash\":\"f008da01d74dc8156ff9b1d22b2bccec8ff2ee72\",\"components\":[]}\n"
+				if string(current) != want {
+					t.Fatalf("empty source components bytes changed: %s", current)
 				}
 			}
 			if len(current) == 0 || !bytes.Equal(old, current) || stderr.Len() != 0 {
@@ -84,6 +74,42 @@ func TestCatalogInspectCompatibility(t *testing.T) {
 	}
 	if !maps.Equal(before, catalogFileBytes(t, data)) {
 		t.Fatal("inspection changed catalog bytes")
+	}
+}
+
+func TestCatalogInspectExplicitSourceJSON(t *testing.T) {
+	t.Setenv("CI", "")
+	for _, mode := range []string{"auto", "tui"} {
+		t.Run(mode, func(t *testing.T) {
+			var output bytes.Buffer
+			app := catalogPresentationApp(true, func(progress.Snapshot) runpresenter.Result {
+				t.Fatal("explicit JSON opened the viewer")
+				return runpresenter.Result{}
+			})
+			app.Writer = &output
+			data := filepath.Join("..", "..", "testdata", "catalogs", "kubernetes-layered")
+			if mode == "tui" {
+				data = "must-not-be-read"
+			}
+			stdout, err := runCLIWithCapturedStdout(t, app, "nvkr", "catalog", "inspect", "--catalog", data, "--source", "kubernetes", "--format", "json", "--ui", mode)
+			if len(stdout) != 0 {
+				t.Fatalf("source result bypassed the application writer: %s", stdout)
+			}
+			if mode == "tui" {
+				assertLifecycleCommandCode(t, err, e.CodeUsage)
+				if output.Len() != 0 {
+					t.Fatalf("rejected presentation emitted %s", &output)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "{\"commit\":\"70d3cc986aa8221cd1dfb1121852688902d3bf53\",\"treeHash\":\"195abcc8a74b362b88fc76b0ee676a3354e4937e\"}\n"
+			if output.String() != want {
+				t.Fatalf("source JSON bytes changed: %s", &output)
+			}
+		})
 	}
 }
 
@@ -144,6 +170,17 @@ func TestStageHelp(t *testing.T) {
 			var help bytes.Buffer
 			app := newApp()
 			app.Writer = &help
+			// Snapshot authored commands before urfave inserts its synthetic help leaf.
+			var visible []string
+			for _, command := range app.Commands {
+				if command.Name == tc.command {
+					for _, leaf := range command.Subcommands {
+						if !leaf.Hidden {
+							visible = append(visible, strings.Join(leaf.Names(), ", "))
+						}
+					}
+				}
+			}
 			if err := app.RunContext(t.Context(), []string{"nvkr", tc.command, "--help"}); err != nil {
 				t.Fatal(err)
 			}
@@ -170,6 +207,15 @@ func TestStageHelp(t *testing.T) {
 			}
 			if len(members) != len(wantMembers) {
 				t.Fatalf("unexpected stages: %v", members)
+			}
+			var rendered []string
+			for _, names := range members {
+				rendered = append(rendered, names...)
+			}
+			slices.Sort(visible)
+			slices.Sort(rendered)
+			if !slices.Equal(visible, rendered) {
+				t.Fatalf("rendered commands = %v, visible commands = %v", rendered, visible)
 			}
 			for stage, want := range wantMembers {
 				slices.Sort(want)
