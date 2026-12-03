@@ -240,6 +240,7 @@ type EvidenceSigner struct {
 // (NVKR-FR-RC-026). It is the concrete shape every downstream stage consumes; the
 // loader produces it from the raw registry entry + its source + the lock.
 type Component struct {
+	Files  []material.FileTree `json:"files,omitempty"`
 	Embeds *EmbeddedComponents `json:"embeds,omitempty"`
 	Helm   *HelmPackaging      `json:"helm,omitempty"`
 	// Platforms is the sorted, nonempty allowlist of supported output targets.

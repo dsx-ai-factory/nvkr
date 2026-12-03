@@ -16,6 +16,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
 	"sigs.k8s.io/yaml"
 )
 
@@ -44,11 +45,15 @@ func repin(ctx context.Context, root string, record Record, stage bool) ([]strin
 	if err != nil {
 		return nil, err
 	}
+	names, err := catalog.FilterProducerFilesContext(ctx, root, strings.Split(strings.TrimSuffix(string(files), "\x00"), "\x00"))
+	if err != nil {
+		return nil, err
+	}
 	edits := map[string]edit{}
 	localIDs := map[string]string{}
 	fileReplacements := map[string]map[string]string{}
 	var registries, overlays []string
-	for _, name := range strings.Split(strings.TrimSuffix(string(files), "\x00"), "\x00") {
+	for _, name := range names {
 		if !(strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".json")) || strings.HasSuffix(name, "/pins.lock.yaml") {
 			continue
 		}
@@ -394,4 +399,12 @@ func (p editedRegistry) rebindFragments() error {
 	}
 	p.edits[p.registry] = change
 	return nil
+}
+
+func (p editedRegistry) ReadFileTreeContext(ctx context.Context, name string) (material.FileTree, error) {
+	reader, ok := p.base.(catalog.FileTreeProvider)
+	if !ok {
+		return material.FileTree{}, e.New(e.CodeEngineCapability, "maintenance reader cannot capture authored files")
+	}
+	return reader.ReadFileTreeContext(ctx, name)
 }

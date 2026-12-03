@@ -1,7 +1,7 @@
 # ADR-33 — Management-cluster bundle inputs
 
 - **Decision status:** Accepted design (2026-12-02), management-cluster bundles with in-Run toolchains under [#615](https://github.com/dsx-ai-factory/nvkr/issues/615).
-- **Implementation maturity:** Designed, not implemented. [Reconciliation](reconciliation/adr-33.md) separates this contract from existing inventory and pinned-tool capabilities.
+- **Implementation maturity:** Authored input capture and staging are implemented; inventory production, binding checks, composite migration, and in-Run toolchains remain designed. [Reconciliation](reconciliation/adr-33.md) separates this contract from existing inventory and pinned-tool capabilities.
 - **Acceptance-test maturity:** Required cases below are not executed evidence. No management bundle, hosted Run or install is recorded by this decision.
 - **Deciders:** njhensley
 - **Index:** ADR-33 in the consolidated NVKR ADR set.

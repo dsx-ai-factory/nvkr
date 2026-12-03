@@ -18,6 +18,7 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
 )
 
 const (
@@ -34,6 +35,16 @@ const (
 func admitPinnedTool(n ir.Node, opts RunOptions) error {
 	if n.Kind != ir.KindBuild || n.BuilderType != ir.BuilderPinnedTool {
 		return nil
+	}
+	bindings := make([]string, 0, len(n.Materials))
+	for _, binding := range n.Materials {
+		bindings = append(bindings, binding.Binding)
+	}
+	if err := material.ValidateFileDestinations(n.Files, bindings); err != nil {
+		return err
+	}
+	if err := opts.ctx().Err(); err != nil {
+		return e.Wrap(e.CodeTimeout, err, "admitting pinned tool")
 	}
 	if opts.Package {
 		return e.New(e.CodeEngineCapability, "pinned-tool build %q has no packaging lane", n.ID)
@@ -151,6 +162,24 @@ func buildPinnedTool(n ir.Node, opts RunOptions) (result *ArtifactResult, return
 		}()
 		inputs, manifestDigest = staged.root, staged.manifestDigest
 	}
+	files, err := stagePinnedToolFiles(ctx, n, opts.BuildMaterials, filepath.Dir(outRoot))
+	if err != nil {
+		return nil, err
+	}
+	if files != nil {
+		defer func() {
+			if err := removePrivateTree(files.root); err != nil {
+				returnErr = errors.Join(returnErr, e.Wrap(e.CodeInternal, err, "removing authored inputs"))
+			}
+		}()
+	}
+	if err := verifyPinnedToolFiles(ctx, files); err != nil {
+		return nil, err
+	}
+	filesRoot := ""
+	if files != nil {
+		filesRoot = files.root
+	}
 	// Re-hash the staged executable immediately before launch; the acquisition's own
 	// check never substitutes for this comparison (ADR-27 §2).
 	if sum, _, _, err := hashRegularBeneathContext(ctx, toolDir, toolName); err != nil || sum != n.Digest {
@@ -161,7 +190,7 @@ func buildPinnedTool(n ir.Node, opts RunOptions) (result *ArtifactResult, return
 	if err := registerContainer(opts, name); err != nil {
 		return nil, err
 	}
-	if err := runContainerRuntime(opts, pinnedToolRunArgs(n, filepath.Base(opts.Runtime), name, toolDir, toolName, inputs, mount)...); err != nil {
+	if err := runContainerRuntime(opts, pinnedToolRunArgs(n, filepath.Base(opts.Runtime), name, toolDir, toolName, inputs, mount, filesRoot)...); err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, e.Wrap(e.CodeTimeout, ctxErr, "pinned tool for %s did not finish", n.Component)
 		}
@@ -239,7 +268,7 @@ func stagePinnedToolExecutable(ctx context.Context, n ir.Node, source, parent st
 // pinnedToolRunArgs is the complete, fixed container invocation. Only the exact
 // executable and declared materials are mounted, both read-only; HOME, TMPDIR and
 // the working directory are private and empty.
-func pinnedToolRunArgs(n ir.Node, runtimeName, name, toolDir, toolName, inputs, output string) []string {
+func pinnedToolRunArgs(n ir.Node, runtimeName, name, toolDir, toolName, inputs, output string, filesRoot ...string) []string {
 	args := []string{"run", "--rm", "--name", name, "--platform", n.Platform, "--network=none", "--read-only"}
 	// The tool always runs as the invoking user, never as an image-declared USER, so
 	// the executor can admit and remove everything it writes. ADR-18: Docker runs as
@@ -257,6 +286,9 @@ func pinnedToolRunArgs(n ir.Node, runtimeName, name, toolDir, toolName, inputs, 
 		"-v", toolDir+":"+pinnedToolContainerDir+":ro", "-v", output+":"+ir.PinnedToolOutputDir)
 	if inputs != "" {
 		args = append(args, buildMaterialMountArgs(inputs)...)
+	}
+	if len(filesRoot) != 0 && filesRoot[0] != "" {
+		args = append(args, "-v", filesRoot[0]+":"+ir.PinnedToolInputsRoot+"/files:ro")
 	}
 	args = append(args, "-w", ir.PinnedToolWorkdir, "--entrypoint", "/bin/sh", n.Toolchain, "-c", pinnedToolBootstrap, "nvkr-pinned-tool")
 	owned := make([]string, 0, len(ir.PinnedToolExecutorEnv))

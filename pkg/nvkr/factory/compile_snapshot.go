@@ -13,6 +13,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
 )
 
 const InputSnapshotSchema = "nvkr.dev/compile-inputs/v1"
@@ -22,6 +23,7 @@ const InputSnapshotSchema = "nvkr.dev/compile-inputs/v1"
 // Catalog-owned authentication of upstream pinned Git trees is deliberately not
 // captured here: replay retains those bounded external checks.
 type InputSnapshot struct {
+	Trees           []material.FileTree       `json:"trees,omitempty"`
 	Sources         []catalog.SourceSelection `json:"sources,omitempty"`
 	SchemaVersion   string                    `json:"schemaVersion"`
 	DefinitionPath  string                    `json:"definitionPath"`
@@ -123,6 +125,9 @@ func CompileSnapshot(ctx context.Context, snapshot InputSnapshot, generatorVersi
 		return nil, err
 	}
 	state := newInputState()
+	for _, tree := range snapshot.Trees {
+		state.trees[tree.Path] = material.CloneFileTrees([]material.FileTree{tree})[0]
+	}
 	for _, file := range snapshot.Files {
 		state.files[file.Path] = append([]byte(nil), file.Data...)
 	}
@@ -155,7 +160,7 @@ func CompileSnapshot(ctx context.Context, snapshot InputSnapshot, generatorVersi
 			return nil, err
 		}
 	}
-	if len(state.usedFiles) != len(state.files) || len(state.usedDirectories) != len(state.directories) {
+	if len(state.usedTrees) != len(state.trees) || len(state.usedFiles) != len(state.files) || len(state.usedDirectories) != len(state.directories) {
 		return nil, e.New(e.CodeInvalidCatalog, "input snapshot contains files or directory facts outside the compiled closure")
 	}
 	return plan, nil
