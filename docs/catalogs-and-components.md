@@ -388,7 +388,14 @@ outputs; layout import preserves and verifies its OCI closure. Execution require
 and [reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/README.md) record the
 remaining limits.
 
-## Designed management-bundle inputs
+## Management-bundle inputs
+
+The [management-cluster catalog](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/catalogs/management-clusters/README.md)
+contains a shared AICR tree with the `site-capnico` config. Its explicit native
+producers emit an inventory, a resolved recipe file and an architecture-neutral
+OCI bundle. Definitions bind the runtime as a Run-built internal tool. The
+catalog guide describes matching inventory, credentials and fixture checks;
+seed content awaits the PostgreSQL choice in issue 622.
 
 [ADR-33](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0033-management-cluster-bundle-inputs.md)
 defines management-bundle inputs. Pinned-tool producers accept `files: [recipes, configs/site.yaml]`

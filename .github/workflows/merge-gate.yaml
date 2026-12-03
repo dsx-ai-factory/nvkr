@@ -94,6 +94,7 @@ jobs:
     # would diff against an empty range, skip every check, and let the gate go
     # green having verified nothing.
     outputs:
+      management: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.management }}
       demo: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.demo }}
       code: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.code }}
       actions: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.actions }}
@@ -132,6 +133,16 @@ jobs:
         if: github.event_name == 'pull_request'
         with:
           filters: |
+            management:
+              - 'inputs/catalogs/management-clusters/**'
+              - 'inputs/catalogs/nvke/**'
+              - 'inputs/catalogs/capnico/**'
+              - 'inputs/catalogs/shared/**'
+              - 'inputs/catalogs/runtime-dependencies/**'
+              - 'inputs/catalogs/tools/**'
+              - 'scripts/*management*'
+              - 'Makefile'
+              - '.github/workflows/merge-gate.yaml'
             demo:
               # This separate module temporarily imports root libraries. Keep
               # those compatibility checks before merge while excluding the
@@ -904,6 +915,31 @@ jobs:
   # A port of AICR's 197-line composite action; kept separate because it
   # introduces a new local action rather than reusing an upstream one.
 
+  management-catalog:
+    needs: [check-paths]
+    if: needs.check-paths.outputs.management == 'true'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON('{"runner":["ubuntu-24.04","ubuntu-24.04-arm"]}') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Resolve, bundle, verify and render every management config
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: make management-catalog-check
+
+  management-catalog-skip:
+    needs: [check-paths]
+    if: needs.check-paths.outputs.management != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo 'Management catalog inputs unchanged'
+
   gate:
     if: always()
     needs:
@@ -928,6 +964,8 @@ jobs:
       - docs-skip
       - status-restated
       - status-restated-skip
+      - management-catalog
+      - management-catalog-skip
     runs-on: ubuntu-latest
     # Allow runner finalization after the checks; a one-minute job budget can
     # expire even after this script reports success.
@@ -977,6 +1015,8 @@ jobs:
             | [
                 {skip: "check-skip", jobs: ["check", "lint", "vulnerabilities", "tests", "hello"],
                  run: flag($paths.code; "code classification")},
+                {skip: "management-catalog-skip", jobs: ["management-catalog"],
+                 run: flag($paths.management; "management classification")},
                 {skip: "demo-skip", jobs: ["demo"],
                  run: flag($paths.demo; "demo classification")},
                 {skip: "actionlint-skip", jobs: ["actionlint"],

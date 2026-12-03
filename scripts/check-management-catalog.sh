@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Offline fixture diagnostics. Native CI prepares tools/charts from catalog pins.
+# These checks do not authenticate a Release or establish installation acceptance.
+set -Eeuo pipefail
+fail() { printf 'NVKR-E-INVALID-CATALOG: %s\n' "$*" >&2; exit 16; }
+trap 'fail "management catalog check failed at line $LINENO"' ERR
+[[ $# -ge 2 && $# -le 3 ]] || fail 'usage: check-management-catalog.sh AICR CHARTS_DIRECTORY [CATALOG_ROOT]'
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+aicr=$(cd -- "$(dirname -- "$1")" && printf '%s/%s' "$PWD" "$(basename -- "$1")")
+charts=$(cd -- "$2" && pwd -P)
+catalog_root=${3:-"$script_dir/../inputs/catalogs"}
+catalog_root=$(cd -- "$catalog_root" && pwd -P)
+root="$catalog_root/management-clusters"
+for tool in helm jq yq sha256sum tar; do command -v "$tool" >/dev/null || fail "required tool is missing: $tool"; done
+expected_version=$(yq -r '.pins."management-aicr".tag' "$root/pins.lock.yaml")
+[[ $("$aicr" --version) == "aicr version ${expected_version#v} "* ]] || fail 'AICR release differs from the catalog pin'
+bash "$script_dir/generate-management-image-values.sh" --check "$catalog_root"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/nvkr-management-check.XXXXXXXX")
+export KUBECONFIG=/dev/null
+shopt -s nullglob
+configs=("$root"/configs/*.yaml)
+[[ ${#configs[@]} -gt 0 ]] || fail 'no supported management configs'
+expect_failure() {
+  local pattern=$1 label=$2
+  shift 2
+  if "$@" > "$scratch/negative.log" 2>&1; then fail "negative check was accepted: $label"; fi
+  grep -Eq "$pattern" "$scratch/negative.log" || { cat "$scratch/negative.log" >&2; fail "unexpected failure: $label"; }
+}
+for config in "${configs[@]}"; do
+  name=$(basename "$config" .yaml)
+  work="$scratch/$name"
+  mkdir -p "$work/rendered"
+  cp -R "$root/recipes" "$work/data"
+  cp "$root/testdata/inventory.yaml" "$work/data/artifacts/inventory.yaml"
+  # Source-built chart archives can have fresh packaging timestamps. Keep the
+  # fixture's synthetic OCI subjects, but bind each render to its actual archive.
+  yq -o=json -I=0 '.' "$work/data/artifacts/inventory.yaml" > "$work/inventory.json"
+  yq -o=json -I=0 '.' "$work/data/artifacts/bindings.yaml" | jq -r '.charts | to_entries[] | [.key, .value.component] | @tsv' > "$work/chart-map.tsv"
+  while IFS=$'\t' read -r artifact component; do
+    chart="$charts/$component.tgz"
+    [[ -f $chart ]] || fail "missing chart archive for $component"
+    version=$(helm show chart "$chart" | yq -r '.version')
+    expected=$(jq -r --arg name "$artifact" '.artifacts[] | select(.name == $name) | .version' "$work/inventory.json")
+    [[ $version == "$expected" ]] || fail "chart version differs from fixture: $component"
+    digest="sha256:$(sha256sum "$chart" | cut -d ' ' -f 1)"
+    jq --arg name "$artifact" --arg digest "$digest" '(.artifacts[] | select(.name == $name) | .archiveDigest) = $digest' "$work/inventory.json" > "$work/updated.json"
+    cp "$work/updated.json" "$work/inventory.json"
+  done < "$work/chart-map.tsv"
+  yq -o=yaml -P '.' "$work/inventory.json" > "$work/data/artifacts/inventory.yaml"
+  bash "$script_dir/check-management-chart-versions.sh" "$work/data" "$work/data/artifacts/inventory.yaml"
+  "$aicr" recipe --config "$config" --data "$work/data" --external-only --output "$work/recipe.yaml"
+  bash "$script_dir/check-management-dynamic-paths.sh" "$config" "$work/data" "$work/recipe.yaml"
+  (
+    cd "$work"
+    "$aicr" bundle --config "$config" --data "$work/data" --external-only --recipe "$work/recipe.yaml" --output "oci-layout:$work/layout"
+  )
+  # Verify the exact layer emitted into the OCI layout, not only the staging tree.
+  manifest=$(jq -er 'if (.manifests | length) == 1 and (.manifests[0] | has("platform") | not) then .manifests[0].digest else error("bundle must have one architecture-neutral manifest") end' "$work/layout/index.json")
+  [[ $manifest =~ ^sha256:[a-f0-9]{64}$ ]] || fail 'invalid OCI manifest digest'
+  manifest_file="$work/layout/blobs/sha256/${manifest#sha256:}"
+  printf '%s  %s\n' "${manifest#sha256:}" "$manifest_file" | sha256sum -c - >/dev/null
+  layer=$(jq -er 'if (.layers | length) == 1 then .layers[0].digest else error("expected one bundle layer") end' "$manifest_file")
+  [[ $layer =~ ^sha256:[a-f0-9]{64}$ ]] || fail 'invalid OCI layer digest'
+  layer_file="$work/layout/blobs/sha256/${layer#sha256:}"
+  printf '%s  %s\n' "${layer#sha256:}" "$layer_file" | sha256sum -c - >/dev/null
+  mkdir "$work/verified"
+  tar -xzf "$layer_file" -C "$work/verified"
+  "$aicr" verify "$work/verified"
+  rendered=()
+  for values in "$work"/verified/[0-9][0-9][0-9]-*/values.yaml; do
+    folder=${values%/values.yaml}
+    component=${folder##*/}
+    component=${component#???-}
+    namespace=$(COMPONENT="$component" yq -r '.components[] | select(.name == strenv(COMPONENT)) | .helm.defaultNamespace' "$work/data/registry.yaml")
+    output="$work/rendered/$component.yaml"
+    # cluster-values.yaml restores exported fixture values for this render only.
+    helm template "$component" "$charts/$component.tgz" --namespace "$namespace" --include-crds -f "$values" -f "$folder/cluster-values.yaml" > "$output"
+    inventory="$work/data/artifacts/inventory.yaml"
+    [[ ! -f $work/data/components/$component/pinned-images.yaml ]] || inventory="$work/data/components/$component/pinned-images.yaml"
+    options=()
+    [[ $component != temporal ]] || options=(--allow-temporal-0.74.0-tags)
+    bash "$script_dir/check-management-rendered-images.sh" "${options[@]}" "$inventory" "$output"
+    rendered+=("$output")
+  done
+  [[ ${#rendered[@]} -gt 0 ]] || fail 'bundle has no rendered components'
+  bash "$script_dir/check-management-crds.sh" "${rendered[@]}"
+  # Check the reviewed CRD set and each chart's own retention mechanism.
+  for output in "${rendered[@]}"; do
+    component=$(basename "$output" .yaml)
+    contract=$(COMPONENT="$component" yq -o=json -I=0 '.[strenv(COMPONENT)]' "$root/testdata/crd-contracts.yaml")
+    yq -o=json -I=0 '.' "$output" | jq -s --argjson contract "$contract" -e '
+      [.[] | select(.kind == "CustomResourceDefinition")] as $crds |
+      ($contract | type == "object") and
+      (($crds | map(.metadata.name) | sort) == ($contract.names | sort)) and
+      (if $contract.retention == "keep-annotation" then
+         all($crds[]; .metadata.annotations["helm.sh/resource-policy"] == "keep")
+       elif $contract.retention == "none" then ($crds | length) == 0
+       else $contract.retention == "crds-directory" end)' >/dev/null || fail "CRD contract differs: $component"
+    if [[ $(jq -r '.retention' <<< "$contract") == crds-directory ]]; then
+      # Helm emits a Source comment per file, possibly before a preserved YAML
+      # separator. All documents in that file share its path. CRDs in crds/
+      # are retained automatically; template CRDs are not.
+      awk '
+        /^# Source: / { source = $0 }
+        /^kind: CustomResourceDefinition$/ {
+          if (source !~ /\/crds\//) exit 1
+          count++
+        }
+        END { if (count == 0) exit 1 }
+      ' "$output" || fail "CRDs moved out of Helm crds directory: $component"
+    fi
+  done
+  expect_failure 'CRD ownership conflict' 'duplicate CRD owner' bash "$script_dir/check-management-crds.sh" "${rendered[@]}" "$work/rendered/cert-manager.yaml"
+  cp "$work/data/artifacts/inventory.yaml" "$work/wrong-version.yaml"
+  yq -i '(.artifacts[] | select(.name == "postgresql") | .version) = "99.0.0"' "$work/wrong-version.yaml"
+  expect_failure 'inventory chart version differs' 'wrong chart version' bash "$script_dir/check-management-chart-versions.sh" "$work/data" "$work/wrong-version.yaml"
+  cp "$config" "$work/unsupported.yaml"
+  yq -i '.spec.recipe.criteria.platform = "unsupported-provider"' "$work/unsupported.yaml"
+  expect_failure 'criteria|match|coverage' 'unsupported role/provider pair' "$aicr" recipe --config "$work/unsupported.yaml" --data "$work/data" --external-only --output "$work/negative-recipe.yaml"
+  cp -R "$work/data" "$work/missing-binding"
+  yq -i 'del(.charts."capnico-chart", .images."capnico-controller")' "$work/missing-binding/artifacts/bindings.yaml"
+  yq -i '.artifacts |= map(select(.name != "capnico-chart" and .name != "capnico-controller"))' "$work/missing-binding/artifacts/inventory.yaml"
+  expect_failure 'artifact-coverage-required' 'selected component without bindings' "$aicr" recipe --config "$config" --data "$work/missing-binding" --external-only --output "$work/negative-recipe.yaml"
+  cp -R "$work/data" "$work/invalid-binding"
+  yq -i '.charts."unselected-chart" = {"component": "missing-component", "crdOwnership": "retain"}' "$work/invalid-binding/artifacts/bindings.yaml"
+  expect_failure 'artifact-|unknown|missing-component' 'invalid whole-tree binding' "$aicr" recipe --config "$config" --data "$work/invalid-binding" --external-only --output "$work/negative-recipe.yaml"
+  printf 'management catalog check passed: %s (%s/%s), fixture rendering only\n' "$name" "$(uname -s)" "$(uname -m)"
+done

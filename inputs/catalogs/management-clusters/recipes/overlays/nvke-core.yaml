@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+---
+apiVersion: aicr.run/v1beta1
+kind: RecipeMetadata
+metadata:
+  name: nvke-core
+spec:
+  base: base
+  criteria:
+    service: nvke-core
+  componentRefs:
+  - name: controller
+    type: Helm
+    version: 0.23.0
+  - name: spire
+    type: Helm
+    version: 0.30.1
+  - name: spire-crds
+    type: Helm
+    version: 0.6.1
+  - name: temporal
+    type: Helm
+    version: 0.74.0

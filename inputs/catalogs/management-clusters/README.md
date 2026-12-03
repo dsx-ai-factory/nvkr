@@ -1,8 +1,9 @@
 # Management-cluster recipe catalog
 
-This catalog pins AICR v1.4.0 for native Linux AMD64 and ARM64. It is under
-construction and declares no supported management bundle yet. The released
-executable is an input; its execution toolchain must be built inside the Run.
+This catalog declares the `site-capnico` Helm config and pins AICR v1.4.0 for
+native Linux AMD64 and ARM64. The released executable is an input; its execution
+toolchain must be built inside the Run. Seed content remains pending the
+PostgreSQL choice below.
 
 `management-aicr-runtime` declares that internal OCI producer for both Linux
 architectures. It builds an Alpine runtime with the pinned BuildKit builder.
@@ -10,10 +11,46 @@ Definitions must select its native platform as an internal tool and recipe
 producers must select that tool through `toolchainTool`. No published runtime
 image is an execution prerequisite.
 
-The intended shared tree uses AICR role overlays and provider mixins, with Helm
-and `--external-only`. Recipes and configs will also work outside NVKR with the
-same AICR version and a matching inventory. Such rendering does not establish
-signed Release membership or installation acceptance.
+The shared tree uses the `nvke-core` and `nvke-site` role overlays and the
+`provider-capnico` mixin. `site-capnico` selects their Helm content with
+`--external-only`. Each native architecture has explicit inventory, recipe/file
+and bundle/oci-layout producers. The recipe and bundle producers select
+`management-runtime-amd64` or `management-runtime-arm64` as their internal tool;
+the containing Definition must bind that name to `management-aicr-runtime` on
+the matching platform. Inventory material names refer to sibling output names.
+
+The resulting OCI bundle has no platform field. Its image references use
+two-platform indexes; choosing a native resolver does not narrow those indexes.
+Recipe and bundle producers consume captured catalog files and staged inventory.
+Standalone AICR callers must stage a matching inventory at
+`recipes/artifacts/inventory.yaml` before resolving the config.
+
+## Config checks
+
+On native Linux, run `make management-catalog-check`. It verifies the pinned
+AICR and Helm archive and executable hashes, checks out pinned chart sources,
+checks vendor archives and renders every config against fixture inventory.
+Merge Gate runs the same target on AMD64 and ARM64 when catalog content, bound
+chart pins, tool pins or check scripts change.
+
+To use already prepared diagnostic inputs on another host:
+
+```sh
+make management-catalog-check MANAGEMENT_AICR=/absolute/path/aicr \
+  MANAGEMENT_CHARTS=/absolute/path/charts
+```
+
+The chart directory contains `COMPONENT.tgz` for each component in
+`recipes/registry.yaml`. Use AICR v1.4.0 and Helm v4.2.4. The check resolves,
+bundles and verifies the exact OCI layer, then checks chart versions, binding
+coverage, dynamic paths, rendered images and each chart's CRD contract.
+Negative cases exercise invalid versions, role/provider pairs, missing and
+invalid bindings, and conflicting CRD ownership.
+
+Fixture inventory has synthetic OCI identities. Chart archive hashes are filled
+from the supplied diagnostic archives before rendering. These checks establish
+neither signed Release membership nor installation acceptance. Native CI
+resolver runs and production Run evidence must be recorded separately.
 
 ## Deferred inputs
 
@@ -35,8 +72,8 @@ ConfigMap strings or scripts also require chart-specific checks.
 
 The [CRD ownership check](../../../scripts/check-management-crds.sh) rejects
 duplicate CRD names across chart renders and CRDs with conversion webhooks.
-Chart-specific checks must also verify each chart's expected CRD names and
-retention settings.
+The catalog check compares each chart with `testdata/crd-contracts.yaml`,
+including its exact CRD names and retention mechanism.
 
 The [chart version check](../../../scripts/check-management-chart-versions.sh)
 requires inventory and overlay versions to match the checked component registry
@@ -64,7 +101,9 @@ child pins and the parent image-index digest are required. The generated
 
 Controller chart 0.23.0 has a catalog source patch exposing `tests.enabled`.
 Management values set it to `false` to omit the hardcoded BusyBox test hook.
-Other users of the patched chart retain its default test behavior.
+Other users of the patched chart retain its default test behavior. The controller's
+three templated CRDs already carry keep annotations; NKTP's eight CRDs use Helm's
+`crds/` directory and need no added annotation.
 
 ## Ownership and credentials
 

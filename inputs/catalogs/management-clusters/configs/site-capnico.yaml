@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+---
+apiVersion: aicr.run/v1beta1
+kind: AICRConfig
+spec:
+  recipe:
+    criteria:
+      service: nvke-site
+      platform: capnico
+    externalOnly: true
+  bundle:
+    deployment:
+      deployer: helm
+      dynamic:
+      - capnico:manager.imagePullSecrets
+      - controller:imagePullSecrets
+      - controller:secrets.dbSecretName
+      - controller:nvkeOIDCAuth.issuerURL
+      - postgres:auth.existingSecret
+      - postgres:primary.persistence.storageClass
+      - spire:global.spire.trustDomain
+      - spire:global.spire.jwtIssuer
+      - spire:spire-server.adminIDs
+      - spire:spiffe-oidc-discovery-provider.tls.certManager.certificate.dnsNames
+      - spire:spiffe-oidc-discovery-provider.tls.certManager.certificate.issuerRef
+      - spire:spiffe-oidc-discovery-provider.config.additionalDomains
+      - temporal:server.config.persistence.default.sql.existingSecret
+      - temporal:server.config.persistence.visibility.sql.existingSecret

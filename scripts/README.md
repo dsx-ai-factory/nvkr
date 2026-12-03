@@ -22,6 +22,13 @@ The launcher runs in a child shell, so failure does not change the caller's SSH 
 
 ## Repository CI tests
 
+`make management-catalog-check` verifies pinned tools and chart inputs on native
+Linux, then resolves, bundles, verifies and renders every management config.
+`prepare-management-check-inputs.sh` fills a fresh diagnostic directory from
+catalog pins. `check-management-catalog.sh AICR CHARTS_DIRECTORY` runs the same
+fixture checks with supplied tools and charts. The [catalog guide](../inputs/catalogs/management-clusters/README.md#config-checks)
+describes standalone use and the limits of fixture evidence.
+
 `bash scripts/generate-management-image-values.sh --write` generates chart image
 values and their coverage inventory from catalog image-index pins. Use `--check`
 to reject drift. The mapping selects each chart's tag/digest fields; missing
