@@ -163,6 +163,8 @@ A pinned compiler or build-service image may be an explicit construction input. 
 consumer execution. The runtime is built from pinned source in the Run, and a process-local receipt binds
 its native image closure to the producer and Build Digest. Hosted production and consumption share one
 native runner process; serialized results and caller-supplied image IDs cannot restore that receipt.
+A digest-pinned base image may supply a runtime's content when the runtime is built inside the Run
+and its produced image closure is authenticated before consumer execution.
 The pinned AICR release executable remains a separate tool input.
 
 An ordinary source packaging producer may select the same internal toolchain. This route admits
