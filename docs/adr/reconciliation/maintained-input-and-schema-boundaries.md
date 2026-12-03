@@ -164,24 +164,27 @@ Native children are locked separately from source-owned index parents, and mater
 membership. Controlled source/pin/image tests and exact-source approval do not prove external layer acquisition,
 scanner acceptance or complete production input approval. The
 [acquisition observations](https://github.com/dsx-ai-factory/nvkr/blob/a187d6b702cbc1a70452760c606c2c4de1ed6618/docs/evidence/producer-acquisition-observations.md#temporary-spire-source-selection) retain the historical mixed-source candidate and HTTP-403 limits.
-The maintained release and retained native demo baseline select the same stock NVKE `v0.23.0`
-source, `2cfd00081b468d85a4894ec17e9deac13c9d8169`, for OS assembly, agent, Calico,
-kubeadm, SPIRE packaging and DOCA OVS acquisition, including the renamed Packer targets, disk filenames,
-material schema and required Ubuntu-series input. NVKE telemetry pipelines is packaged from its own repository,
+The maintained release selects NVKE `643e5eb773a5d9834564089461403e1c16f37b64`
+for OS assembly, the base agent and SPIRE packaging. The native demo shares that SPIRE pin;
+its explicit local/TCG agent, image-input and disk overrides retain `v0.23.0` at
+`2cfd00081b468d85a4894ec17e9deac13c9d8169`.
+Calico, kubeadm and DOCA OVS acquisition also retain that release baseline. These selections include
+the renamed Packer targets, disk filenames, material schema and required Ubuntu-series input.
+NVKE telemetry pipelines is packaged from its own repository,
 `dsx-ai-factory/nvke-telemetry-pipeline`, at `nktp/v0.1.0`, the release that `v0.23.0`'s site values target.
 The native installer bundle carries the in-tree chart when the selected NVKE source has it, and extraction
 requires it when that source installs NKTP by path, as `v0.23.0` does. The nightly's NVKE `main` installs
 the published chart instead ([#465](https://github.com/dsx-ai-factory/nvkr/issues/465)).
-That source contains the revision-4 SPIRE package and public acquisition commands;
-no pre-DSX source rollback is selected. The current adapter requests revision 5 with
-the native WLI IMDS material. It requires a future NVKE source pin containing the
-optional-input contract and fails its embedded-byte check at the retained v0.23.0
-pin; [ADR-22 reconciliation](adr-22.md#nvidia-workload-identity-agent) records that
-pending integration and its test scope. Historical DSX source,
+The selected SPIRE source contains the optional-input contract and public acquisition commands;
+no pre-DSX source rollback is selected. The adapter requests revision 5 with
+the native WLI IMDS material and checks package control fields and embedded bytes.
+[ADR-22 reconciliation](adr-22.md#nvidia-workload-identity-agent) records this
+integration and its contract-test scope. Real package execution, guest boots and two-architecture
+attestation acceptance remain unrecorded. Historical DSX source,
 distribution and compatibility questions are recorded in
 [NVKE #1641](https://github.com/dsx-ai-factory/nvke/issues/1641); the older HTTP-403
 observations are not a current v0.23.0 build blocker. No source gate, submodule rejection
-or security requirement is weakened. Execution of the retained v0.23.0 selection remains
+or security requirement is weakened. Execution of the current mixed-source selection remains
 unverified here until its own complete recorded attempt succeeds. The
 [recorded fork nightly](consumer-acceptance-scopes.md) establishes native build/site/tenant
 acceptance only for its exact November 18 NVKE main source pair;
