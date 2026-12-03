@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/kubeprofile"
 )
 
@@ -37,6 +38,7 @@ func TestKubeconfigAdmissionCodes(t *testing.T) {
 		message      string
 	}{
 		{name: "owner only"},
+		{name: "exactly MaxBytes", raw: kubeFixture + "#" + strings.Repeat(" ", kubeprofile.MaxBytes-len(kubeFixture)-2) + "\n"},
 		{name: "missing pin before open", missing: true, missingPin: true, code: e.CodeUnpinnedInput,
 			message: "[NVKR-E-UNPINNED-INPUT] conformance requires an exact kubeconfig access pin"},
 		{name: "malformed pin before open", missing: true, malformedPin: true, code: e.CodeUnpinnedInput,
@@ -52,6 +54,10 @@ func TestKubeconfigAdmissionCodes(t *testing.T) {
 		{name: "missing file", missing: true, code: e.CodeUnpinnedInput},
 		{name: "wrong context", context: "other", code: e.CodeVerifyFailed,
 			message: "[NVKR-E-VERIFY-FAILED] conformance: single exact kubeconfig context required"},
+		{name: "invalid YAML", raw: "a: [", code: e.CodeVerifyFailed,
+			message: "[NVKR-E-VERIFY-FAILED] conformance: invalid private kubeconfig YAML"},
+		{name: "exec plugin", raw: strings.Replace(kubeFixture, "token: private-token", "exec: {command: unpinned}", 1), code: e.CodeVerifyFailed,
+			message: "[NVKR-E-VERIFY-FAILED] conformance: kubeconfig requires embedded credentials without external files or plugins"},
 		{name: "already canceled", missing: true, canceled: true, code: e.CodeTimeout,
 			message: "[NVKR-E-TIMEOUT] conformance canceled before admission: context canceled"},
 	} {
@@ -131,11 +137,7 @@ func TestKubeconfigHeldReadFailureCodes(t *testing.T) {
 		{"canceled read", false, true, e.CodeTimeout, "[NVKR-E-TIMEOUT] reading held kubeconfig: context canceled"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "kubeconfig")
-			if err := os.WriteFile(path, []byte(kubeFixture), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			f, err := kubeprofile.Open(t.Context(), path, blobDigest([]byte(kubeFixture)))
+			f, err := heldfile.FromBytesContext(t.Context(), []byte(kubeFixture), heldfile.Options{Label: "private kubeconfig", MaxBytes: kubeprofile.MaxBytes})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -150,7 +152,10 @@ func TestKubeconfigHeldReadFailureCodes(t *testing.T) {
 			if tc.canceled {
 				cancel()
 			}
-			_, err = readKubeconfig(ctx, f)
+			_, err = f.ReadAllContext(ctx, kubeprofile.MaxBytes)
+			if err != nil {
+				err = kubeconfigAdmissionFailure(ctx, &kubeprofile.AdmissionError{Stage: kubeprofile.StageRead, Err: err})
+			}
 			if err == nil {
 				t.Fatal("held read succeeded")
 			}
