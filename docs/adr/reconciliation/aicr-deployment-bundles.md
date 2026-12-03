@@ -27,7 +27,7 @@ The other eight components continue emitting their original layer into NVKR's wr
 runs below do not establish acceptance of the current v1.3.0 pin. Its source/tool pins and generated
 bundles are refreshed; no v1.3.0 producer execution is recorded here.
 
-The [focused AICR example](../../../inputs/definitions/aicr/README.md) retains one GB300
+The [focused AICR example](../../../inputs/definitions/accelerated-clusters/README.md) retains one GB300
 selection across six renderer formats and one local build-only Environment. A second Definition
 selects AICR's Preview `gb200-nvke-ubuntu-training-kubeflow` leaf in the `helm`, `flux` and
 `argocd-helm` formats from the same catalog. AICR `v1.2.0` refuses criteria that no applied overlay covers;
@@ -86,3 +86,23 @@ malformed-input refusal are contract-tested separately.
 Hosted AICR publication/signing and independent production consumption remain unexercised. Argo CD
 reconciliation, cluster installation, hardware behavior, air-gap dependency closure and qualified bundle
 reproduction remain outside these results. No test or render upgrades VR200 Preview to operational acceptance.
+
+## Accelerated-cluster input paths
+
+The catalog and its Definitions now live under `accelerated-clusters`. Local regeneration against
+upstream main `1f4954f9abce42420213b9c9ca511cd4b24790a1` preserves all 263 stored native Build
+Digests, component selections and platforms, and every maintained lifecycle output. The pin lock is
+byte-for-byte unchanged. Catalog metadata and authored paths change the catalog snapshot and dependent
+Definition and Plan identities; this is not an identity-preserving rename.
+
+The catalog snapshot changes from
+`sha256:89be7d16270fba4550ba69b239af96a04351889196f3c7508cff9dd3270b3d29` to
+`sha256:4ebb0f44e2f30273cb974c833cc56c9a405e820fd3e3a7e7b4ed064430201a4f`.
+
+Scratch compilation before and after the rename preserves three GB200 outputs on each of linux/amd64
+and linux/arm64, five source-built GB300 outputs on linux/amd64, and all six GB300 outputs on linux/arm64,
+including their Build Digests. The pinned-tool GB300 Flux output remains ARM64-only. GB200 GitHub bundles
+were also generated for both architectures with matching native utility runners.
+
+The independent WLI Plan stays unchanged. These comparisons establish local compilation and generated
+identity changes only; they execute no producer and add no hosted, registry or installation acceptance.
