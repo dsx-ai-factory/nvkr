@@ -177,9 +177,8 @@ validator catalog), and its inputs and test environment. The executor job hands 
 validator catalog's loader (ADR-24) resolves the registration and admits it. The plan creates no registration and
 interprets none, and it carries no result. The other executor today, `nvke-e2e-gotest`, runs NVKE's suite directly.
 
-The model ADR-24 (validator catalog) decides for `validators run` takes suite selections and one local Run, existing
-or built first. It is proposed in ADR-24 and not yet on `main`, where the command still runs only a `--profile`. Neither
-route accepts a release reference, so a plan made from a published release has nothing to hand it today. No planner
+`validators run`, as ADR-24 (validator catalog) decides, takes suite selections and one local Run, existing or built
+first. It accepts no release reference, so a plan made from a published release has nothing to hand it today. No planner
 emits `validators` targets until the validator catalog binds a published release (ADR-24 §9 and its follow-ups).
 
 A target's `suite` identifies the suite and nothing more. Until a `validators` executor exists, the `nvke/e2e`
@@ -325,8 +324,8 @@ the `none` authority are repeated at every surface that prints one.
    The hardware job generates the plan inside its own run, as §4 requires, and does not read a committed one.
    Neither exists.
 3. **Share the test-origin derivation** between the validator catalog (ADR-24) and the planner, so one package owns the rule.
-   This waits for the catalog's `validators run` implementation to merge, since until then there is no stable
-   implementation to share.
+   The catalog's implementation is on `main`; what remains is moving the rule, that a test origin is the source of the
+   component bound to the `testOrigin` input, into one package that both the catalog and the planner call.
 4. **A `validators` executor.** Once the validator catalog (ADR-24) can bind a published release, a planner emits
    `validators` targets that carry its suite IDs, and the executor job runs them through the catalog. `nvke/e2e` is registered
    there or retired.
