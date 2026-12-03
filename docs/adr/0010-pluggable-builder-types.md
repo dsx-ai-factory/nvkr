@@ -292,7 +292,9 @@ An output-scoped catalog overlay binds the measured toolchain without changing s
    (ADR-09 §3). The origin is one of three: substituted, built locally, or a source that Nix copied into the
    store during evaluation, such as a patch file in the catalog flake. The record stops there: when a compiler is substituted, the
    inputs that once built that compiler are never realized in this store and are not part of it. ADR-08 §5 compares this record across environments. A target output that was substituted rather than built locally fails the Run; whether this Run built
-   the target or reused it from the local store is recorded, not required.
+   the target or reused it from the local store is recorded, not required. For a reused target the input record
+   describes this Run's store, not the build that produced the target: a derivation path fixes the recipe, not
+   the input bytes. The bake-off's rebuild is what ties a target to inputs that were hashed.
    The goal is that every Nix-built component reproduces bit-for-bit, in the sense tracked publicly for NixOS
    at <https://reproducible.nixos.org/>. That is reached component by component: a component whose target does
    not yet reproduce across the bake-off stays outside the qualified reproduction claim until it does, and its
