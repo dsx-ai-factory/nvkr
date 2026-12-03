@@ -80,3 +80,61 @@ artifacts:
 		})
 	}
 }
+
+func TestManagementTemporalException(t *testing.T) {
+	const inventory = `apiVersion: aicr.run/v1beta1
+kind: ArtifactInventory
+artifacts:
+  - name: temporal
+    type: chart
+    version: "0.74.0"
+    archiveDigest: sha256:14a8efe1cc92c91befac151db91f20f9a13962788e9d710c86655add6d966d37
+`
+	for _, tc := range []struct {
+		name, image, chartLabel string
+		optIn, wrongArchive, ok bool
+	}{
+		{"server", "temporalio/server:1.30.3", "temporal-0.74.0", true, false, true},
+		{"admin tools", "temporalio/admin-tools:1.30.3", "temporal-0.74.0", true, false, true},
+		{"web", "temporalio/ui:2.48.1", "temporal-0.74.0", true, false, true},
+		{"no opt-in", "temporalio/server:1.30.3", "temporal-0.74.0", false, false, false},
+		{"different tag", "temporalio/server:1.30.4", "temporal-0.74.0", true, false, false},
+		{"different registry", "registry.example.com/temporalio/server:1.30.3", "temporal-0.74.0", true, false, false},
+		{"different image", "busybox:1.36", "temporal-0.74.0", true, false, false},
+		{"different chart", "temporalio/server:1.30.3", "other-0.74.0", true, false, false},
+		{"different chart version", "temporalio/server:1.30.3", "temporal-0.75.0", true, false, false},
+		{"different chart archive", "temporalio/server:1.30.3", "temporal-0.74.0", true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			inv := inventory
+			if tc.wrongArchive {
+				inv = strings.ReplaceAll(inv, "sha256:14a8", "sha256:ffff")
+			}
+			inventoryPath, renderedPath := filepath.Join(root, "inventory.yaml"), filepath.Join(root, "rendered.yaml")
+			swapWrite(t, inventoryPath, inv)
+			swapWrite(t, renderedPath, "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  labels:\n    helm.sh/chart: "+tc.chartLabel+"\nspec:\n  template:\n    spec:\n      containers:\n        - name: temporal\n          image: "+tc.image+"\n")
+			args := []string{"check-management-rendered-images.sh"}
+			if tc.optIn {
+				args = append(args, "--allow-temporal-0.74.0-tags")
+			}
+			args = append(args, inventoryPath, renderedPath)
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "bash", args...)
+			cmd.Env = append(os.Environ(), "TMPDIR="+root)
+			cmd.WaitDelay = time.Second
+			out, err := cmd.CombinedOutput()
+			if tc.ok {
+				if err != nil {
+					t.Fatalf("expected exact Temporal exception to pass: %v\n%s", err, out)
+				}
+				return
+			}
+			exit, ok := err.(*exec.ExitError)
+			if !ok || exit.ExitCode() != 16 || !strings.Contains(string(out), "NVKR-E-INVALID-CATALOG") {
+				t.Fatalf("expected coded refusal, got %v\n%s", err, out)
+			}
+		})
+	}
+}

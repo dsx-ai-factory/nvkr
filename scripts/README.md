@@ -26,6 +26,10 @@ The launcher runs in a child shell, so failure does not change the caller's SSH 
 compares Helm-rendered image fields with an AICR-validated inventory. It requires
 Mike Farah yq v4 and jq. Every rendered image must use an exact inventory image-index
 reference; mutable tags, unknown digests and native-child inventory entries fail.
+The explicit `--allow-temporal-0.74.0-tags` option permits three exact Temporal
+tags only for the pinned chart archive and resources with its Helm chart label;
+[the catalog guide](../inputs/catalogs/management-clusters/README.md#rendered-image-checks)
+lists this temporary exception and its removal issue.
 The check covers nested pod templates and operator resources. Chart-specific checks
 must also cover images assembled inside ConfigMap strings or scripts. It does not
 authenticate the inventory, fetch charts or establish installation acceptance.

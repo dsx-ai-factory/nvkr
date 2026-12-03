@@ -164,6 +164,15 @@ An inventory image reference is one architecture-neutral OCI image-index digest 
 the renderer's native child digest. An acquired image pair needs admitted aggregate packaging before this
 contract can be exercised. Neither one native test nor an emulated run establishes both-architecture support.
 
+For Temporal chart 0.74.0 only, njhensley accepted a temporary exception on 2026-12-03:
+`temporalio/server:1.30.3`, `temporalio/admin-tools:1.30.3` and `temporalio/ui:2.48.1` may
+remain tag-rendered in seed and site bundles. The rendered-image check requires explicit opt-in,
+the exact pinned chart archive and its Helm chart label; every other image remains digest-bound.
+These three references do not authenticate deployed image bytes. They must not be described as
+inventory-bound image identities. Chart selection and version checks still apply, and no general
+catalog-pin exception is granted. [Issue 644](https://github.com/dsx-ai-factory/nvkr/issues/644)
+tracks chart digest support and removal of this exception.
+
 ### 7. Reference-only delivery and credentials
 
 Management bundles contain chart coordinates and versions and image-index digest references. They do not

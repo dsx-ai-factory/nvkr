@@ -389,6 +389,8 @@ inventory production, then recipe and bundle builds, fixed AICR verification and
 import. Inventory publication binding propagates to consuming builds. Toolchains are built inside the Run
 on native Linux AMD64 and ARM64; prebuilt toolchain selection and emulation do not satisfy this contract.
 Image references name one architecture-neutral index retaining both native children and evidence.
+ADR-33 permits three exact Temporal 0.74.0 image tags as a temporary, explicit exception;
+those references do not bind deployed image bytes. Every other image retains the index contract.
 
 Planning checks inventory/binding names and kinds, not AICR component coverage. A selected Helm component
 with no binding can pass the name check and must still fail AICR resolution. Product owners author recipes

@@ -7,7 +7,12 @@
 set -euo pipefail
 
 fail() { printf 'NVKR-E-INVALID-CATALOG: %s\n' "$*" >&2; exit 16; }
-[[ $# -ge 2 ]] || fail 'usage: check-management-rendered-images.sh INVENTORY RENDERED_YAML...'
+temporal_exception=false
+if [[ ${1:-} == --allow-temporal-0.74.0-tags ]]; then
+  temporal_exception=true
+  shift
+fi
+[[ $# -ge 2 ]] || fail 'usage: check-management-rendered-images.sh [--allow-temporal-0.74.0-tags] INVENTORY RENDERED_YAML...'
 for tool in jq yq; do
   command -v "$tool" >/dev/null || fail "required tool is missing: $tool"
 done
@@ -34,18 +39,32 @@ jq -se '
       (has("platform") | not)))
 ' "$scratch/inventory.json" >/dev/null || fail 'inventory must supply unique image-index identities'
 
+# Temporary product exception: https://github.com/dsx-ai-factory/nvkr/issues/644.
+# Require the exact chart archive, not just an opt-in or a matching version string.
+if [[ $temporal_exception == true ]]; then
+  jq -e 'any(.artifacts[];
+    .name == "temporal" and .type == "chart" and .version == "0.74.0" and
+    .archiveDigest == "sha256:14a8efe1cc92c91befac151db91f20f9a13962788e9d710c86655add6d966d37")' \
+    "$scratch/inventory.json" >/dev/null || fail 'Temporal exception requires the pinned temporal 0.74.0 chart archive'
+fi
+
 for rendered in "$@"; do
   # Walk image fields in pod templates, init containers and operator resources.
   # Shell snippets and arbitrary strings inside ConfigMaps are not Kubernetes
   # image fields; the chart-specific checks must account for those separately.
-  if ! yq -o=json -I=0 '.' "$rendered" | jq -se --slurpfile inventory "$scratch/inventory.json" '
+  if ! yq -o=json -I=0 '.' "$rendered" | jq -se --argjson temporalException "$temporal_exception" --slurpfile inventory "$scratch/inventory.json" '
     ($inventory[0].artifacts | map(select(.type == "image") |
       (.reference | ltrimstr("oci://")) + "@" + .manifestDigest) | unique) as $allowed |
     if length == 0 or all(.[]; . == null) then error("empty Helm render") else . end |
     if any(.[] | select(. != null);
       type != "object" or (.apiVersion | type != "string") or (.kind | type != "string"))
     then error("rendered document is not a Kubernetes resource") else . end |
-    [.[] | select(. != null and .kind != "Secret") | .. | objects | select(has("image")) | .image] |
+    [.[] | select(. != null and .kind != "Secret") |
+      (if $temporalException and .metadata.labels["helm.sh/chart"] == "temporal-0.74.0"
+       then ["temporalio/server:1.30.3", "temporalio/admin-tools:1.30.3", "temporalio/ui:2.48.1"]
+       else [] end) as $exceptions |
+      .. | objects | select(has("image")) | .image |
+      select(. as $image | $exceptions | index($image) | not)] |
     if any(.[]; type != "string") then error("non-string rendered image field") else . end |
     unique |
     map(select(. as $image | $allowed | index($image) | not)) as $unbound |

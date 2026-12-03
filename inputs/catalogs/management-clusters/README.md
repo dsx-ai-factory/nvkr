@@ -13,18 +13,27 @@ signed Release membership or installation acceptance.
 
 - Seed PostgreSQL awaits the NVKE team's chart choice in
   [issue 622](https://github.com/dsx-ai-factory/nvkr/issues/622).
-- The pinned Temporal 0.74.0 chart renders image references as `repository:tag`.
-  It needs a chart change before it can consume AICR's digest bindings.
+- The pinned Temporal 0.74.0 chart has a temporary image-tag exception described
+  below; digest support is tracked in [issue 644](https://github.com/dsx-ai-factory/nvkr/issues/644).
 - Provisioned-provider and site-configuration charts are deferred to NVKE.
   Their bundles remain unavailable until those charts supply the required values
   interfaces. A raw-manifest substitution cannot satisfy inventory coverage.
 
-## Ownership and credentials
+## Rendered-image checks
 
 The [rendered-image check](../../../scripts/check-management-rendered-images.sh)
 compares Helm output with an AICR-validated inventory. It rejects image fields
 that do not exactly match an inventory digest reference. Images assembled in
 ConfigMap strings or scripts also require chart-specific checks.
+
+`--allow-temporal-0.74.0-tags` permits only `temporalio/server:1.30.3`,
+`temporalio/admin-tools:1.30.3` and `temporalio/ui:2.48.1`. It requires the exact
+Temporal 0.74.0 chart archive in the inventory and the matching Helm chart label
+on each resource using the exception. Every other image still needs an inventory
+digest reference. This exception permits mutable tags; it does not authenticate
+the deployed Temporal image bytes. Remove it when issue 644 supplies digest support.
+
+## Ownership and credentials
 
 NVKR maintainers review tool pins, producer layout and checks. NVKE chart owners
 review recipe values, bindings and role/provider content; NKTP maintainers review
