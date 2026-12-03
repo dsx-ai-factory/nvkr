@@ -35,6 +35,22 @@ the deployed Temporal image bytes. Remove it when issue 644 supplies digest supp
 
 ## Ownership and credentials
 
+The prepared site PostgreSQL and Temporal values come from
+[NVKE's draft catalog](https://github.com/dsx-ai-factory/nvke/tree/42ce4803d9ce396d875a8ea5e605bb41938a10cd/aicr-catalog),
+with credential references and inventory-filled image fields. They target chart
+versions 18.5.15 and 0.74.0 respectively. They do not select a seed database.
+
+Operators create `nvke-postgresql` in namespace `postgres`, with the
+`postgres-password` key, and `temporal-postgresql-default` and
+`temporal-postgresql-visibility` in namespace `temporal`, each with a `password`
+key. The Temporal credentials must match PostgreSQL's configured user. The empty
+Temporal password fields suppress chart defaults; no credential value is authored.
+
+PostgreSQL's `global.security.allowInsecureImages` permits the image repository
+relocation performed by inventory bindings. The rendered-image check still
+requires the inventory's exact digest reference. The placeholder image fields
+must be filled before these values can be used.
+
 NVKR maintainers review tool pins, producer layout and checks. NVKE chart owners
 review recipe values, bindings and role/provider content; NKTP maintainers review
 its values. The path rules in [CODEOWNERS](../../../.github/CODEOWNERS) use the
