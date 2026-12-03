@@ -199,11 +199,11 @@ var retryable = map[Code]bool{
 	CodeTimeout:     true,
 }
 
-// Retryable reports whether err carries CodeUnavailable or CodeTimeout. It
-// returns false for every other code and for non-coded errors. A hosted child
-// status can map to this band without proving a transient failure; gates must
-// consult the child's exit contract or independent evidence before retrying
-// owner-issued step errors (ADR-03 §2).
+// Retryable uses the first *Error matched by errors.As and reports whether its
+// code is CodeUnavailable or CodeTimeout. It returns false for every other code
+// and when no *Error matches. A hosted child status can map to this band without
+// proving a transient failure; gates must consult the child's exit contract or
+// independent evidence before retrying owner-issued step errors (ADR-03 §2).
 func Retryable(err error) bool {
 	if err == nil {
 		return false
