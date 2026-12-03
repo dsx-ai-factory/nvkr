@@ -11,9 +11,10 @@
 ## Context
 
 Management bundles need product-owned AICR recipes and configs alongside exact references to charts and images
-packaged by the same Run. Existing pinned-tool producers accept regular-file materials but cannot consume an
-authored data tree or an inventory placed inside it without the file/staging extension below. The inventory
-is now an in-process file producer following sibling packaging. This decision defines the input contract; the owning ADRs define selection,
+packaged by the same Run. Before this extension, pinned-tool producers accepted regular-file materials but
+could not consume an authored data tree or a material placed inside it. Authored capture and nested file
+staging are now implemented and contract-tested. The inventory is an in-process file producer following
+sibling packaging. This decision defines the input contract; the owning ADRs define selection,
 membership, publication and composite declarations.
 
 The lifecycle remains Definition → Run → Release. AICR owns its recipe schema, overlays, selection,

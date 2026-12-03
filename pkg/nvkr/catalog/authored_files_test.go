@@ -220,6 +220,8 @@ func TestAuthoredDirectoryOwnershipAdmission(t *testing.T) {
 		code          e.Code
 	}{
 		{"external registry", "external: data\n", ""},
+		{"external sequence", "- external\n- registry\n", ""},
+		{"external scalar", "external-registry\n", ""},
 		{"NVKR kind", "kind: SourceBuildRegistry\n", e.CodeAmbiguous},
 		{"NVKR version", "apiVersion: nvkr.dev/catalog/v3\n", e.CodeAmbiguous},
 	} {
@@ -239,6 +241,33 @@ func TestAuthoredDirectoryOwnershipAdmission(t *testing.T) {
 			_, err = FilterProducerFilesContext(t.Context(), root, []string{RegistryFile, "recipes/registry.yaml", "recipes/tools/disk-inspector/registry.yaml"})
 			if catalogErrorCode(err) != tc.code {
 				t.Fatalf("maintenance: %v", err)
+			}
+		})
+	}
+}
+
+func TestAuthoredIndividualOwnership(t *testing.T) {
+	for _, name := range []string{"args.yaml", "data/registry.yaml"} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			registry := strings.Replace(pinnedToolRegistry, "    materials: {recipe: recipe}", "    files: ["+name+"]\n    materials: {recipe: recipe}", 1)
+			registry = strings.Replace(registry, "toolArgs: [bundle,", `toolArgs: [bundle, '{{.File "`+name+`"}}',`, 1)
+			for relative, raw := range map[string]string{RegistryFile: registry, LockFile: pinnedToolLock, name: pinnedToolRegistry, "data/" + LockFile: pinnedToolLock} {
+				filename := filepath.Join(root, relative)
+				if err := os.MkdirAll(filepath.Dir(filename), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filename, []byte(raw), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := FilterProducerFilesContext(t.Context(), root, []string{name, RegistryFile})
+			want := []string{RegistryFile}
+			if name == "data/registry.yaml" {
+				want = []string{name, RegistryFile}
+			}
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("got %v, %v; want %v", got, err, want)
 			}
 		})
 	}

@@ -104,11 +104,12 @@ source's lock record. The contract is:
 - **No shell.** `toolArgs` is the argument vector after the executable. The executable is always the pinned tool;
   a producer cannot name another program, interpreter or entrypoint.
 - **Typed tokens only.** `{{.Output}}` resolves to the private output directory and `{{.Material "<binding>"}}`
-  to a declared material's read-only staged path. The existing `{{.Arch}}` target token remains available.
+  to a declared material's read-only staged path. `{{.File "<path>"}}` resolves to a declared authored file
+  or directory. The existing `{{.Arch}}` target token remains available.
   Tokens are rendered by the compiler into fixed sandbox paths, so the rendered vector is identity-bearing and
   contains no host path. Any other template syntax, an unknown binding, or a binding with no token fails catalog
-  loading. ADR-33 designs `{{.File "<path>"}}` and directory-token accounting for nested materials;
-  current admission retains the existing token set until implementation.
+  loading. A declared directory's File token also accounts for regular-file materials staged beneath it
+  under ADR-33.
 - **Literal environment only.** A producer may author literal environment variables as ordinary identity-bearing
   inputs. The executor-owned names `HOME`, `TMPDIR`, `TZ` and `LC_ALL` (§3) are rejected. Credentials,
   credential references and Environment-supplied values are not admitted.
@@ -125,7 +126,7 @@ A pinned-tool producer lowers to an IR `KindBuild` node with `builderType: pinne
 | Tool platform, archive format, selected member path, archive digest, executable digest | Logical; any change is a new Build Digest |
 | Tool release URL | Transport (ADR-02 §3); excluded from Build Digest, retained in the Plan |
 | Toolchain image digest and target platform | Logical (ADR-10 §4, ADR-12 §1); the designed management route binds the in-Run toolchain producer identity under ADR-19/33; observed bytes remain execution evidence |
-| Authored file manifest (designed) | Canonical sorted path, size, mode and exact-byte digest entries under ADR-33 |
+| Authored file manifest | Canonical sorted path, size, normalized executable mode and exact-byte digest entries under ADR-33, including directory membership |
 | Rendered argument vector and literal environment | Logical |
 | Material bindings, each with its exact producer edge | Logical, as for VM materials |
 | Output type and artifact path | Logical |
@@ -159,7 +160,7 @@ A pinned-tool node runs through the shared helper launcher as an ordinary build 
   toolchain platform. There is no emulation, cross-platform fallback or inferred alternative pin. A source
   may carry the complete per-platform `tools` lock set under ADR-22; each concrete producer selects its exact
   target entry.
-- **Inputs are exact and read-only.** Only the digest-checked executable and the declared materials are staged,
+- **Inputs are exact and read-only.** Only the digest-checked executable, captured authored files and declared materials are staged,
   read-only, at fixed paths. Other members of the tool archive, including companion files, are never staged
   (§6).
 - **Fixed, credential-free environment.** The executor fixes the working directory, a private empty `HOME` and
@@ -185,9 +186,9 @@ A pinned-tool node runs through the shared helper launcher as an ordinary build 
   cancellation terminates and joins the child before returning.
 - **Linux only.** Held executable capabilities are Linux-only (ADR-22); other hosts fail admission.
 
-### 4. Declared inputs are typed material bindings
+### 4. Declared inputs are captured files and typed material bindings
 
-The currently admitted pinned-tool inputs besides its tool are other component outputs bound through the existing
+Pinned-tool inputs besides the tool are captured authored files and other component outputs bound through the
 `materials` map. Each binding names a component in the same output's selected producer set and becomes an exact
 IR producer edge. The executor stages each bound output only after authenticating its producer result and
 observed digest, at the fixed path its `{{.Material}}` token resolves to.
@@ -197,16 +198,16 @@ closure; resolution never adds an unselected component. Each material must be on
 layouts and directory payloads are not admitted as materials. A material that is missing, unselected, bound
 twice, produced for another platform or not a regular file fails before work.
 
-[ADR-33](0033-management-cluster-bundle-inputs.md) supplies the designed content-addressed authored-file
+[ADR-33](0033-management-cluster-bundle-inputs.md) supplies the implemented content-addressed authored-file
 contract. Catalog-relative `files` become a bounded canonical manifest in Build identity and captured Plan
-bytes. The executor re-hashes them before read-only staging. A regular-file material may be staged beneath
+bytes. The executor stages them read-only and re-hashes them before execution. A regular-file material may be staged beneath
 a declared directory and accounted for by that directory's File token; collisions, traversal and links fail
 closed. Arbitrary directory outputs, remote inputs and Environment-supplied content remain unadmitted.
 
 ADR-19/20's in-process inventory becomes a designed `release-inventory` file component, authenticated from
 named sibling packages before consuming recipe/bundle builds. It reads neither a registry nor its own
-Release. This extension, including package-before-build edges, native in-Run toolchains and directory
-staging, is not implemented. Existing regular-file material admission remains until migration. A standalone
+Release. This extension, including package-before-build edges and native in-Run toolchains,
+is not implemented. Authored directory staging retains regular-file material admission. A standalone
 `release-inventory` file may be packaged as its own inventory bundle; this exception does not allow an
 unbound ordinary pinned-tool `file` output.
 
@@ -296,7 +297,7 @@ Admission runs before tool acquisition, staging, subprocess or output work.
 | Native ARC disk route | Not admitted; `engine-capability`, as ADR-18 limits it to disk producers |
 | Qualified execution, `run check-artifacts`, `run qualify` over a pinned-tool output | Deferred; `engine-capability` |
 | Directory output form, companion staging | Deferred; `engine-capability`, or `invalid-catalog` for a malformed declaration (§11) |
-| Authored-file inputs and nested file staging | Designed under ADR-33, not implemented; current admission fails closed |
+| Authored-file inputs and nested file staging | Implemented and contract-tested under ADR-33; bounded captured files and authenticated regular-file materials only |
 | Networked tool modes | Not admitted. An authored network request fails with `invalid-catalog`; a tool flag that needs network is not parsed (§3), so network denial stops it at run time with `build-failed` |
 | Tool-side signing or attestation | Not a producer capability and no catalog field to reject. Network denial or an extra output entry fails with `build-failed`; an offline in-place signature is not detected and confers no authority (§6) |
 
