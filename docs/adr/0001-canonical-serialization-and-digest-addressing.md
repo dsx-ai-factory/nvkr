@@ -50,7 +50,7 @@ substitutes for that object's domain-separated identity or its authenticated rec
 
 ### 2. Versioning, strict dispatch & additive migration
 
-- Every structured digest-addressed object carries **`schemaVersion`**. JCS orders object members
+- Every generated structured digest-addressed record carries **`schemaVersion`**. JCS orders object members
   lexicographically, so field position has no meaning and implementations MUST NOT require `schemaVersion` to
   appear first.
 - A reader performs **strict version dispatch before interpreting semantic fields**: it extracts
@@ -67,6 +67,15 @@ substitutes for that object's domain-separated identity or its authenticated rec
 - Golden-bytes tests pin each object's **valid minimal** and fully populated forms, so any accidental reordering
   or format drift is caught. Intentionally invalid zero values get fail-closed tests, not impossible golden
   output.
+
+Authored files carry `apiVersion: nvkr.dev/<name>/vN` and `kind: <Name>`; generated records carry
+`schemaVersion: nvkr.dev/<name>/vN` and no `kind`. Authored readers dispatch on `apiVersion` and validate
+`kind` before interpreting fields. Each authored document has one current version. An optional section
+whose absence preserves the old bytes does not require a new major; incompatible fields or meanings do.
+The two-minor-release window in ADR-17 governs migration from existing headers and accepted older versions.
+Adding kind accepts its absence during the window. Moving schemaVersion to apiVersion takes a new major
+and retains the original decoder. These decoder changes are staged work, not implemented by this rule alone.
+Generated and signed records retain their existing schemas, exact bytes and version-specific decoders.
 
 ### 3. Domain-separated digests
 
@@ -156,14 +165,15 @@ Production SLSA build-type URIs use `/v2` for the replacement of compiler-handof
 `definitionDigest` and `environmentDigest`. SLSA provenance/v1 and in-toto Statement/v1 remain unchanged.
 Historical production predicates are rejected rather than relabeled or re-signed under the current contract.
 
-Environment uses `nvkr.dev/environment/v1` without object-store destinations and
-`nvkr.dev/environment/v2` when they are configured (ADR-20); omission preserves the v1 wire shape.
+The current authored Environment version is `nvkr.dev/environment/v1`, with optional object-store and
+boot sections. Decoder convergence is pending: existing v2/v3 decoders remain supported through the
+ADR-17 window, and their bytes are never relabeled or rehashed as v1. Omitted sections preserve v1 bytes.
 The generated Run's unchanged exact-file commit manifest stays
 `nvkr.dev/generated-run/v1`. Unchanged wire shapes keep their existing major. Evidence,
 publication, and release owners version every field or meaning changed from Recipe identity to Build identity;
 they must not accept a former `recipeDigest` under a new `buildDigest` spelling. Existing family tags remain
 frozen even where their names contain a version; the schema inside the canonical bytes distinguishes changed
-major versions within a family. Run presentation and Release reference views do not acquire redundant identities
+major versions within a family. New family tags carry no `/vN` suffix. Run presentation and Release reference views do not acquire redundant identities
 without a canonical subject.
 
 M3 qualification evidence (ADR-16) registers the following distinct schema and family. This is
@@ -239,8 +249,9 @@ identities and inexact bindings fail closed. The canonical document is bounded b
 transport limit. Pretty-printed JSON hashes are insufficient for either document. Reconciliation records
 implementation and external acceptance independently of schema registration.
 
-Object-store copying in ADR-20 reuses the original publication and artifact identities. Environment v2
-adds required object-store destinations without changing old inputs or logical Build identity. The generated
+Object-store copying in ADR-20 reuses the original publication and artifact identities. The existing
+Environment v2 decoder admits required object-store destinations; the authored-version rule above governs
+its planned convergence onto v1 without changing old inputs or logical Build identity. The generated
 transport inventory uses strict canonical JSON and raw SHA-256 for exact bytes; it is not a new semantic trust
 object. Original signatures retain their original subjects. There is no native-file or derived file-delivery
 digest family in this transport implementation, and no new Definition, Run or PublicationRoot schema is needed.

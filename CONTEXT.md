@@ -4,6 +4,20 @@ NVKR describes product outputs, records their production, and connects immutable
 The public lifecycle is Definition → Run → Release. Its six public objects are listed below; internal trust
 vocabulary preserves the distinctions needed to authenticate them.
 
+## Interface vocabulary
+
+The CLI naming contract is [ADR-17](docs/adr/0017-cli-sdk-foundation-and-package-topology.md#cli-naming-and-compatibility).
+`validate` means offline authored-input checks; `test` means suites against artifacts. The existing top-level
+`validate` suite command keeps its name until its migration. `inspect` describes one validated local object;
+`verify` authenticates under consumer policy; `browse` explores Release metadata without payload checks.
+`--output` selects an output name, `--out` a written path, `--format` an encoding, and `--output-format`
+a Definition packaging format. `--view` selects a projection. `--workspace` is scratch; `--run` selects a Run.
+
+Renamed visible commands, flags, authored-file forms and SDK names retain their old forms for two minor
+releases after the replacement ships. Hidden interfaces remain outside the naming cleanup. Authored files
+converge on `apiVersion` plus `kind` and one current version; generated records retain `schemaVersion` and
+their original bytes. These are migration rules; individual renames and decoder changes are staged separately.
+
 ## Public objects
 
 **Definition**:
