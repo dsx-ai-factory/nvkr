@@ -79,6 +79,34 @@ func TestRunBuiltRuntimeCompilation(t *testing.T) {
 				if stage.RuntimeGroup != platform {
 					t.Fatal("missing native runtime group")
 				}
+				minutes, err := githubStageTimeoutMinutes(stage)
+				if err != nil {
+					t.Fatal(err)
+				}
+				executor := githubStep{ID: "run-runtime", Name: stage.Name, Run: githubRunnerCommand(plan, "run-runtime", "stage", stage.ID), TimeoutMinutes: minutes}
+				for _, tc := range []struct {
+					name string
+					edit func(*githubStep)
+				}{
+					{"substitution", func(step *githubStep) { step.Run += " --stage other" }},
+					{"conditional", func(step *githubStep) { step.If = "false" }},
+					{"credential", func(step *githubStep) { step.Env = map[string]string{"NVKR_CREDENTIAL": "synthetic"} }},
+					{"ignored failure", func(step *githubStep) { step.ContinueOnError = true }},
+					{"unbounded", func(step *githubStep) { step.TimeoutMinutes = 0 }},
+				} {
+					t.Run(tc.name, func(t *testing.T) {
+						step := executor
+						tc.edit(&step)
+						if err := validateGitHubStageExecution(plan, stage, []githubStep{step}); factoryErrorCode(err) != e.CodeEngineCapability {
+							t.Fatalf("changed runtime executor admitted: %v", err)
+						}
+					})
+				}
+				for _, steps := range [][]githubStep{nil, {executor, executor}} {
+					if err := validateGitHubStageExecution(plan, stage, steps); factoryErrorCode(err) != e.CodeEngineCapability {
+						t.Fatalf("missing or repeated runtime executor admitted: %v", err)
+					}
+				}
 				seenProducer := false
 				for _, node := range stage.Nodes {
 					if node.ID == "internal/runtime/build-runtime" {
@@ -119,6 +147,10 @@ func TestRunBuiltRuntimeCompilation(t *testing.T) {
 			changed := stack.Catalog.Components["runtime"]
 			changed.BuildCommand = []string{"sh", "changed-recipe.sh"}
 			stack.Catalog.Components["runtime"] = changed
+			stack, err = catalog.ApplyStack(stack.Catalog)
+			if err != nil {
+				t.Fatal(err)
+			}
 			changedPlan, err := Compile(t.Context(), definition, environment, stack, "v0.0.0 (test)")
 			if err != nil {
 				t.Fatal(err)
