@@ -27,7 +27,9 @@ role affinity, deployment category, cluster context, CNI declaration or cluster 
 Different deliverable sets can use separate Definitions. No replacement grouping object is introduced.
 [ADR-26](0026-definition-composition.md) designs a composite Definition, implemented and contract-tested only,
 whose Release membership is the exact union of complete member Definitions' named outputs plus explicitly
-declared composite-owned release-derived bundles. It does not override or deduplicate member outputs.
+declared composite-owned outputs. Ordinary component-backed composite outputs are designed under ADR-33;
+the existing implementation admits only release-derived inventory declarations. Neither form overrides or
+deduplicates member outputs.
 
 Each output remains an independent required use even if another output has the same Build Digest. Preparation
 freezes the exact required set; execution and hosted finalization join producer results, terminal observations,
@@ -132,8 +134,17 @@ No Plan, mapping file or producer workspace is required alongside the pinned pub
 Consumers own deployment-role mapping, installer formats, source compatibility and offline dependency
 completeness. NVKR admits an explicit named-output selection and the versioned AICR inventory encoding as
 a byte-changing packaging relationship. This inventory contains artifact facts, not topology, values or
-installation order. Fully rendered catalogs and seed/site bundles remain deferred; their deployment content
-belongs to pinned downstream source. These concerns do not become an NVKR-owned installation schema. The description reports metadata inspection separately from the publisher's declared
+installation order. Management seed/site bundles are designed under
+[ADR-33](0033-management-cluster-bundle-inputs.md), not implemented. Product-owned deployment content lives
+as AICR recipes and configs beside its NVKR producer catalog and is captured by content. AICR owns the schema,
+selection, binding composition, rendering and layout. NVKR's plan-time reader checks binding names and kinds
+only; selected-component coverage remains AICR's responsibility. These concerns do not become an NVKR-owned
+installation schema. Secret references may appear in values, but secret values never enter the bundle.
+Install-time overrides, credentials, chart archive verification and installation acceptance remain downstream.
+Seed PostgreSQL awaits NVKE's chart choice, including whether seed and site need different components.
+Other inventory schemas, fully rendered catalog and installer derivations remain unadmitted and fail closed.
+
+The description reports metadata inspection separately from the publisher's declared
 qualification and establishes no payload, signature, installation or release-policy acceptance. It owns no
 new build or release identity. See [release navigation](../release-navigation.md) for the data contract and
 the [NVKE handoff reference](../nvkr-to-nvke-demo.md) for that consumer's separate deployment boundary.
