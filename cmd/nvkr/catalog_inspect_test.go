@@ -32,6 +32,7 @@ func TestCatalogInspectCompatibility(t *testing.T) {
 		{"component JSON", []string{"show", "--catalog", data, "--format", "json", "kubelet"}, []string{"inspect", "--catalog", data, "--format", "json", "kubelet"}},
 		{"source", []string{"source-pin", "--catalog", data, "kubernetes"}, []string{"inspect", "--catalog", data, "--source", "kubernetes"}},
 		{"source components", []string{"source-pin", "--catalog", data, "--components", "kubernetes"}, []string{"inspect", "--catalog", data, "--components", "--source", "kubernetes"}},
+		{"empty source components", []string{"source-pin", "--catalog", data, "--components", "download-artifact"}, []string{"inspect", "--catalog", data, "--components", "--source", "download-artifact"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var stderr bytes.Buffer

@@ -12,21 +12,21 @@ metadata:
   name: aicr-nvke-gb200
 outputs:
 - catalog:
-    base: ../../catalogs/aicr
+    base: ../../catalogs/accelerated-clusters
   components:
   - aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm
   format: bundle-oci
   name: aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm
   platform: linux/arm64
 - catalog:
-    base: ../../catalogs/aicr
+    base: ../../catalogs/accelerated-clusters
   components:
   - aicr-nvke-gb200-ubuntu-training-kubeflow-flux
   format: bundle-oci
   name: aicr-nvke-gb200-ubuntu-training-kubeflow-flux
   platform: linux/arm64
 - catalog:
-    base: ../../catalogs/aicr
+    base: ../../catalogs/accelerated-clusters
   components:
   - aicr-nvke-gb200-ubuntu-training-kubeflow-helm
   format: bundle-oci
