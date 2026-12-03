@@ -479,6 +479,9 @@ Nix-built components (ADR-10 §2) add a third pinned file to their catalog: the 
 beside `flake.nix`, `registry.yaml` and `pins.lock.yaml` in the catalog directory. It is a lock with the same
 standing as `pins.lock.yaml`: committed, reviewed by diff, strictly read, and never edited by hand. Nix's own
 tooling (`nix flake lock`, `nix flake update`) owns its format and updates; NVKR reads it and never rewrites it.
+Updating it is always that explicit step, for one input or all of them. Pinning and building pass
+`--no-update-lock-file`, so a missing or incomplete lock fails with Nix's own message and is never resolved on
+the fly.
 Each catalog's flake locks its own inputs, nixpkgs included, so catalogs stay independent pin cohorts.
 
 - **Identity and evaluated tree.** The catalog snapshot includes the digest of the **catalog flake tree**:

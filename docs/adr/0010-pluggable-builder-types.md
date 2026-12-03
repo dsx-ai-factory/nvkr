@@ -110,7 +110,9 @@ An output-scoped catalog overlay binds the measured toolchain without changing s
      `flake.lock` pins every input, so the catalog has one Nix lock, not one per component.
    - **Platforms.** Each declared platform maps to a Nix system (`linux/amd64` → `x86_64-linux`, `linux/arm64`
      → `aarch64-linux`), and NVKR builds `packages.<system>.<attribute>`. Each architecture builds natively on
-     a runner of that architecture; cross-compilation and emulated builders are not admitted.
+     a runner of that architecture; cross-compilation and emulated builders are not admitted. The
+     `packages.<system>` name is only a convention, so NVKR also checks that the evaluated derivation's own
+     `system` equals the declared platform's.
    - **What it produces.** The package's store path and its runtime closure (§6).
 
    A toolchain image that happens to be built with Nix outside NVKR is not a `nix` component: an
@@ -155,14 +157,21 @@ An output-scoped catalog overlay binds the measured toolchain without changing s
    than the declared attribute. NVKR invokes the runner's Nix against the catalog flake tree from the
    authenticated catalog snapshot (ADR-22 §8), as a `path:` flake with `pins.lock.yaml` left out, never against
    a network flake reference or a Git checkout, with
-   `--no-link --print-out-paths` and the settings in §8. Artifact packaging and output selection remain an
+   `--print-out-paths`, `--no-update-lock-file` and the settings in §8. `--no-update-lock-file` makes a build
+   fail when `flake.lock` is missing or does not cover an input, where Nix would otherwise resolve that input
+   on the fly and build from an unpinned revision; updating the lock is always an explicit `nix flake lock` or
+   `nix flake update` (ADR-22 §8). NVKR passes `--out-link` into the Run's workspace, not `--no-link`, so Nix
+   holds a garbage-collection root on the output until the Run has observed and exported its closure. Artifact packaging and output selection remain an
    orthogonal axis and are not overloaded to carry builder type.
 
    **A `nix` artifact is always its output store path with its full runtime closure.** A Nix-built program
    references other store paths (its interpreter, libraries and scripts) and works only with them present, so
    NVKR never copies a file out of the store, and a `nix` component declaring `artifactPath` is a catalog
    error. The artifact is a **closure manifest**: for each store path in the output's runtime closure, its
-   path, NAR hash and references, sorted and serialized through the canonical codec. Its digest is the
+   path, NAR hash and references, sorted and serialized through the canonical codec. The manifest names its
+   **roots**: every output path Nix prints for the attribute. A package with several outputs has several roots,
+   and Nix's own default selects them. Verification checks that the manifest's paths are exactly the transitive
+   closure of those roots, with no path missing and none added. Its digest is the
    artifact identity, and because each NAR hash pins its path's bytes, it covers every store path the output
    references. Host dependencies resolved at run time, such as the kernel or `/etc`, are outside it. Within
    CI the store-path bytes travel in the pipeline's binary cache (§7); verification fetches each path and
@@ -189,7 +198,10 @@ An output-scoped catalog overlay binds the measured toolchain without changing s
      path signed only by keys outside it fails the Run (§9).
    - In either mode the flake's `nixConfig` is ignored (`accept-flake-config = false`), so no input can add a
      cache.
-   - An empty Environment substituter list means build everything from source. Removing a cache is an Environment change; it does not
+   - An empty Environment substituter list stops new substitution. It does not force a build of everything:
+     Nix reuses any input already in the local store, including one substituted under an earlier policy. The
+     realized input closure (§9) records each reused path's origin and signer, so that earlier policy stays
+     visible. Removing a cache is an Environment change; it does not
      change any flake, lock or Build identity, because derivation paths do not depend on where dependencies
      came from.
    - Dependencies may be substituted. The **declared output itself is never substituted**: NVKR first realizes
