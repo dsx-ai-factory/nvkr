@@ -5,11 +5,6 @@ name: Tekton kind core acceptance
 
 'on':
   workflow_dispatch:
-    inputs:
-      measure_memory:
-        description: 'Diagnostic only: measure cgroup peaks with a temporary 10Gi executor cap'
-        type: boolean
-        default: false
   pull_request:
     paths:
       - '.github/workflows/tekton-kind.yml'
@@ -54,15 +49,9 @@ jobs:
       - name: Install the pinned kind client
         run: go install sigs.k8s.io/kind@v0.31.0
       - name: Run the same kind test used locally
-        if: ${{ !inputs.measure_memory }}
         env:
           NVKR_TEKTON_EVIDENCE: ${{ runner.temp }}/tekton-evidence
         run: bash scripts/test-tekton-kind.sh
-      - name: Measure native executor memory (diagnostic, not acceptance)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.measure_memory }}
-        env:
-          NVKR_TEKTON_EVIDENCE: ${{ runner.temp }}/tekton-evidence
-        run: bash scripts/diagnostics/tekton-memory.sh
       - name: Retain bounded acceptance evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
