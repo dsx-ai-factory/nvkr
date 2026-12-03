@@ -4,3 +4,526 @@ The [release composite](nvke-release.composite.yaml) is the maintained productio
 It pins five NVKE family files and the [GB200 AICR member](../accelerated-clusters/nvke-gb200.yaml), selecting 67 payload
 outputs and the composite-owned `aicr-inventory` as the 68th required output.
 Development keeps the [payload-only composite](nvke.composite.yaml) and its 67 outputs.
+Family files remain authored selection owners; there are no maintained standalone family workflows.
+
+The inventory is derived after packaging from `controller-chart`, `nktp`, `nvke-controller`, `postgresql`,
+`spire`, `spire-crds` and `temporal`. It records exact sibling package subjects and known publication
+repositories without reading a registry or Release. It is signed and admitted to the qualifier's manifest;
+qualification re-projects the inventory and compares its canonical document and archive envelope.
+Production and nightly derive independently for their respective namespaces. Development attempt relocation
+remains unsupported for derived outputs. Catalog rendering and seed/site bundles remain follow-up work.
+
+## Working Definitions for an NVKE GPU site
+
+| Member | Outputs | Scope |
+|---|---:|---|
+| [Core](core.yaml) | 22 | Controller, CLI/operator tools, profiles and infrastructure images |
+| [Services](services.yaml) | 25 | SPIRE, PostgreSQL, Temporal and local-path charts/images |
+| [Telemetry](telemetry.yaml) | 9 | NKTP chart and images |
+| [Disks](disks.yaml) | 4 | Ubuntu 26.04 plain/public-bootstrap FDE, AMD64 and ARM64 |
+| [Disks Ubuntu24](disks-ubuntu24.yaml) | 4 | Ubuntu 24.04 plain/public-bootstrap FDE, AMD64 and ARM64 |
+| [GB200 AICR](../accelerated-clusters/nvke-gb200.yaml) | 3 | Kubeflow training Helm, Flux and Argo CD bundles |
+
+The [site consumption guide](../../../docs/release-quickstart.md#install-an-nvke-site-from-the-releases)
+owns consumer verification and downstream installation. The historical hosted publication covers its exact
+candidate; current-head execution, independent verification, qualification and guest boots remain separate
+acceptance work in [reconciliation](../../../docs/adr/reconciliation/adr-26.md).
+
+### GPU site composite
+
+| Purpose | Environment | Workflow | Publication prefix |
+|---|---|---|---|
+| Pinned production | [github-nvke.yaml](../../environments/github-nvke.yaml) | `nvkr-run-nvke.yml` | `ghcr.io/dsx-ai-factory/nvkr/candidate/nvke` |
+| Branch development | [github-development.yaml](../../environments/github-development.yaml) | `nvkr-dev.yml` | `ghcr.io/dsx-ai-factory/nvkr/development/runs/<run>/attempts/<attempt>` |
+| Floating-source candidate | [github-nvke-nightly.yaml](../../environments/github-nvke-nightly.yaml) | `nvkr-run-nvke-nightly.yml` | `ghcr.io/dsx-ai-factory/nvkr/nightly/nvke` |
+
+Future production and nightly releases use the prefixes above. Any artifacts already published under `candidate/gpu-site`, `nightly/gpu-site` or historical
+`m2-candidate/gpu-site` stay at their original paths; this rename does not move or delete them. External consumers may still pin those repository paths and digests. Keep those exact
+references when consuming existing releases; use a new Run's published reference when adopting the renamed
+namespace. Replacing a path segment in an old digest-pinned reference does not migrate that release.
+
+All three producers are manually dispatched. The separate [AMD64 nightly E2E](../../../docs/nvke-nightly.md)
+is scheduled and builds/tests locally. Floating-source NVKE nightly freezes its declared upstream main refs
+once per Run; it does not replace pinned production. Development retains isolated credentials and admitted
+branches. Production and nightly signing identities name their exact new workflows on main; consumers must
+explicitly select the corresponding trusted identity. Existing historical roots retain their original signer.
+
+```sh
+gh workflow run nvkr-run-nvke.yml --repo dsx-ai-factory/nvkr --ref main
+gh workflow run nvkr-run-nvke-nightly.yml --repo dsx-ai-factory/nvkr --ref main
+```
+
+Every composite Run rebuilds every output, including eight native disk bakes. Member Release reuse and local
+composite qualification rehearsal remain unsupported. Complete-composite qualification uses independent
+[production](../../policies/nvke-composite-qualification.yaml),
+[development](../../policies/nvke-composite-development-qualification.yaml) and
+[nightly](../../policies/nvke-composite-nightly-qualification.yaml) policies. The production/nightly qualifier
+runs after its exact producer completes; its native smoke worker is reusable only by the qualifier.
+AICR archive checks establish artifact validity, not deployment or application compatibility.
+
+## Generate and check the maintained workflow
+
+After editing a member, update its digest pin and regenerate through the owner:
+
+```sh
+bin/nvkr definition pin --definition inputs/definitions/nvke/nvke.composite.yaml
+bin/nvkr definition pin --definition inputs/definitions/nvke/nvke-release.composite.yaml
+make nvke-generate
+make nvke-check
+make workflows-generate
+make workflows-check
+```
+
+`make pipeline-dev-run PIPELINE_DEV_REPO=dsx-ai-factory/nvkr` dispatches a clean pushed admitted branch.
+See [development setup](../../../DEVELOPMENT.md#test-pipeline-changes-on-a-feature-branch).
+Source resolution may need network access even during generation. No generated file is hand-edited.
+
+## Historical core selection failures
+
+The core family no longer selects the five NICo outputs or the ARM64 AICR CLI; their catalogs remain. A
+development Run of the [GPU site composite](#gpu-site-composite) at `ee5d61d1`, before those outputs were
+removed from the core member's selection, failed
+both ([41789718662](https://github.com/dsx-ai-factory/nvkr/actions/runs/41789718662)): the
+[NICo `nico-chart` fetch](https://github.com/dsx-ai-factory/nvkr/actions/runs/41789718662/job/126440623326)
+and the [AICR publication bundle](https://github.com/dsx-ai-factory/nvkr/actions/runs/41789718662/job/126445930388).
+Source admission refuses infra-controller `v2.3.0` because
+`pxe/mkosi.profiles/scout-oss-aarch64/mkosi.extra/etc/systemd/system/multi-user.target.wants/forge-scout.service`
+is an absolute symlink, so no NICo output can be fetched
+([#375](https://github.com/dsx-ai-factory/nvkr/issues/375)). Publication requires one bundle entry per subject,
+and the AICR executable output carries its `aicr-attestation.sigstore.json` companion as a second entry. The
+GB200 AICR bundle builds AICR from its own pinned source and does not need this CLI.
+
+## Standalone workflow retirement
+
+The standalone family bundles and the old combined production/qualification bundle are retired by the
+explicit 2026-11-17 [ADR-26 U10 decision](../../../docs/adr/0026-definition-composition.md).
+The former [combined Definition](definition.yaml) and standalone family Environments remain comparison and
+authoring fixtures; they are not enrolled releases. The decision supersedes the former hosted/consumer/output-
+equivalence retirement prerequisites without claiming that missing acceptance evidence now exists.
+The composite keeps the same member selections and Build identities; production/nightly rename their workflow,
+Environment, Plan and qualification-policy identities. That retirement left existing registry prefixes unchanged.
+
+## Selected artifacts and their owners
+
+Rows marked "not selected" are catalogs that stay in the repository although no maintained Definition
+selects their outputs.
+
+| Output group | Owning inputs | Selection |
+|---|---|---|
+| CLI | `../../catalogs/nvke` | AMD64 `nvkectl` and ARM64 `nvkectl-linux-arm64`, from their shared NVKE v0.23.0 source pin |
+| Controller and charts | `../../catalogs/nvke` | AMD64/ARM64 aggregate `nvke-controller`, image-bound `controller-chart`, PostgreSQL, SPIRE, SPIRE CRDs and Temporal chart packages |
+| Operator tools | `../../catalogs/tools` | AMD64 `operator-tools` and, in the core family only, ARM64 `operator-tools-linux-arm64` Helm and kubectl executables, at the same pinned versions |
+| Node images | `../../catalogs/node-images`, `../../catalogs/node-images/variants/native-toolchains.yaml` | Separate native AMD64 and ARM64 plain and public-bootstrap FDE QCOW2s, with explicit material producers; the Disks Ubuntu 24 family adds `../../catalogs/node-images/variants/ubuntu24.json` |
+| Deployment images | `../../catalogs/runtime-dependencies` | Fifteen image indexes, each requiring AMD64 and ARM64: PostgreSQL, eleven SPIRE images including OIDC test hooks, and three Temporal images |
+| CAPNICo | `../../catalogs/nvke` and `../../catalogs/capnico` | Existing `capnico-controller` image index and `capnico-chart`, packaged from the same v0.0.45 source commit |
+| Default StorageClass (services family only) | `../../catalogs/local-path-provisioner` | Source-packaged `local-path-provisioner` chart from Rancher `v0.0.37`, one chart per native architecture with its acquired provisioner and BusyBox helper images bound by digest |
+| NICo charts (not selected) | `../../catalogs/nico` | Source-packaged `nico` umbrella, `nico-prereqs` and standalone `nico-flow` charts from one infra-controller `v2.3.0` pin, each stamped `2.3.0` |
+| NICo images (not selected) | `../../catalogs/nico` | Source-built `nico-core-image` and `nico-flow-image`, each one OCI index requiring AMD64 and ARM64, from the same infra-controller pin |
+| Controller profiles (core family only) | `../../catalogs/nvke` | `controller-profiles`, the same `nvke-nico-reference-profiles` build as `nico-reference-profiles-fixture`, which the core family therefore omits: the two NICO test config profiles and their runbooks, not fleet configuration. NVKE's `--release` deploy path requires this artifact name for the controller item, so the Release must carry it even when a site sets `images.profiles` to override the image. The composite selects this name through the core member |
+| Provisioned infrastructure provider | `../../catalogs/nvke` | Existing source-built `cluster-api-provider-provisioned`, independently delivered for both architectures; not CAPNICo or CAPI core |
+| Reference-profile fixture (combined Definition only) | `../../catalogs/nvke` | `nico-reference-profiles-fixture`, one AMD64/ARM64 content image containing the two NICO test config profiles and their runbooks, not production fleet configuration |
+| Telemetry | `../../catalogs/nvke` | Source-packaged `nktp` with its three vendored dependencies; eight runtime image indexes requiring both architectures, including the enabled Target Allocator and the uninstall hook's kubectl |
+| Bootstrap runtime images | `../../catalogs/nvke` | CAPI core and kubeadm bootstrap/control-plane retain separate native outputs. Five cert-manager image indexes cover controller, cainjector, webhook, startup API check and ACME solver; the cert-manager chart is pinned to v1.21.1 |
+
+### Runtime image output migration
+
+The unsuffixed PostgreSQL, Temporal, SPIRE, NKTP and cert-manager image outputs now contain exactly
+`linux/amd64` and `linux/arm64` children. Their former `-arm64` output names are removed; consumers use
+the unsuffixed name and the index digest on either architecture. This also applies to
+`spiffe-csi-image` and `csi-node-driver-registrar-image`. Every child retains its own acquisition result
+and evidence. CAPI and local-path-provisioner native pairs are unchanged.
+
+`capnico-chart` contains the upstream chart named `capi-provider-nico`. Its recipe stamps version
+`0.0.45` from `ReleaseVersion`, with the same authored `commitVersion` for nightly commit pins.
+Consumers use the output repository while Helm reads the chart's internal name. The chart accepts a
+complete digest reference through `manager.image.repository`; that value must use `capnico-controller`'s
+index digest. cert-manager includes the startup Job and the controller's ACME solver image argument,
+as well as its three long-running controllers. Rendering checks do not establish installation acceptance.
+
+The internal `capnico-chart-runtime` producer builds the shell/tar packaging environment inside each
+Run, using a digest-pinned Alpine construction base. The chart consumes that observed native runtime
+through `toolchainTool`; the runtime is never published or selected as a prebuilt toolchain.
+
+Rendering the pinned charts with NVKE v0.23.0 values accounts for 25 runtime images: one PostgreSQL,
+eight SPIRE, three Temporal, eight NKTP and five cert-manager images. This includes init containers,
+install/upgrade Jobs, NKTP's uninstall hook and cert-manager's dynamically selected ACME solver.
+SPIRE's OIDC test hooks add `spire-test-busybox-image`, `spire-test-step-image` and
+`spire-test-toolkit-image`, bringing the selected set to 28 images. NKTP's test-only BusyBox remains
+outside these bindings.
+
+The provisioned-provider and configuration chart outputs are deferred to NVKE's chart owners.
+Provisioned-platform and site-configuration bundles wait on them. Seed PostgreSQL remains a separate
+NVKE chart choice. No replacement chart source or configuration profile is authored here.
+
+### Additional release members and their source contracts
+
+These are declarative catalog additions, not NVKE-specific compiler behavior. The existing generic
+BuildKit, source-vendor, Helm and acquired-image routes build or acquire them. Each OCI index requires
+both native subjects, including acquired images whose child manifests retain their upstream digests. The architecture-independent NKTP chart is packaged once. Existing outputs remain required.
+
+| Member | Selection mirrored from pinned upstream inputs | Boundary |
+|---|---|---|
+| CAPNICo | NVKE's selected `deploy/nico/capnico/capnico.yaml` names controller `v0.0.45`; CAPNICo's own Dockerfile builds it | Independent source pin and source build, not the provisioned infrastructure provider |
+| NICo charts | Not selected by NVKE's pin set; the site installs `nico`, `nico-prereqs` and `nico-flow` from infra-controller's `helm`, `helm-prereqs` and `helm/nico-flow` directories. `v2.3.0` is the latest non-candidate release; subcharts are vendored as local directories and the Flow chart has no dependencies, so packaging is offline | Charts plus the Core and Flow images. Since `v2.3.0` Flow is a standalone release that the umbrella excludes, so it is packaged as its own chart. The prerequisite chart's helmfile-installed operators and third-party images are not selected |
+| NICo images | infra-controller `v2.3.0`'s own Dockerfiles. Flow: `rest-api/docker/production/Dockerfile.nico-flow` with `golang:1.26.4` and `nvcr.io/nvidia/distroless/go:v4.0.8`, both bound by index digest. Core: `dev/docker/Dockerfile.release-container-{x86_64,aarch64}` on bases built from the native `Dockerfile.build-container-*` and `Dockerfile.runtime-container-*`, bound by digest. Those bases' `FROM` lines carry upstream's own digest pins, and both receive the Kea package version recorded in `dev/docker/kea.version` | Flow is the only REST image the packaged charts reference, through the standalone `nico-flow` chart; the standalone REST charts are excluded from the umbrella package and not selected. A cold Core Rust build may exceed the generated hosted build-job budget; a hosted Run must prove it. Apart from Kea, both bases still install unpinned public packages and tools at build time. Core stamps version `v2.3.0`, revision `abc446b3` and the pinned commit's date from build arguments derived from the source lock; the date argument is upstream [#6896](https://github.com/dsx-ai-factory/infra-controller/pull/6896)'s `CI_COMMIT_TIMESTAMP`, rendered in UTC rather than with upstream CI's committer offset. Flow stamps the same version, but its Dockerfile declares no revision argument |
+| Default StorageClass | Rancher publishes `rancher/local-path-provisioner` images but no Helm repository; the chart is packaged from `deploy/chart/local-path-provisioner` at `v0.0.37`, whose values select image `v0.0.37`. The chart's `busybox:latest` helper is replaced by an explicit `1.37.0` selection | A hashed source patch adds empty `image.digest` and `helperImage.digest` values that render `@digest` when set; unset renders are unchanged. Acquired images are native outputs, so each chart binds one architecture's digests; a mixed-architecture cluster needs a separate index migration for these two images |
+| NKTP chart and dependencies | NKTP's own repository, `dsx-ai-factory/nvke-telemetry-pipeline`, at tag `nktp/v0.1.0`, the version that matches NVKE `v0.23.0`'s site values; `nktp/Chart.yaml` and `Chart.lock` select three exact dependencies; packaging stamps `ReleaseVersion`, with authored `commitVersion: 0.1.0` for nightly commit pins | Fetch verifies Helm `v4.2.4` and all three acquired chart archives; packaging uses the retained closure with no network |
+| NKTP images | NKTP `0.1.0`'s values and authenticated dependency charts, pinned under the NKTP source: collector `0.164.0`, operator `0.161.0` (the OpenTelemetry kube-stack `0.25.1` subchart's app version), LGTM `0.38.0`, kube-state-metrics `v2.20.0`, node-exporter `v1.12.1`, optional metrics-server `v0.8.1`, uninstall kubectl `registry.k8s.io/kubectl:v1.35.10`; the NKTP values select Target Allocator `0.161.0` | Acquired images, not source builds; native subjects and parent indexes are lock-owned. Helm test-only BusyBox is excluded. Images are delivered separately; chart references are not automatically rewritten to publication repositories |
+| Reference-profile fixture | The selected NVKE fixture Dockerfile, `nico-vms-cp.yaml`, `nico-vms-worker.yaml` and sibling runbooks | The composite delivers it as `controller-profiles`; `nico-reference-profiles-fixture` is only in the former combined comparison input. The control-plane profile skips its pre-join reboot. It must not be installed as production fleet configuration. No empty/failure-test config profile, placeholder example, copied OSProfile or new Dockerfile/patch is added |
+| CAPI and cert-manager images | Selected NVKE `make/tool-versions.mk` chooses CAPI `v1.13.6`; its published provider manifests name the three controllers, and its clusterctl config selects cert-manager `v1.21.1` | Acquired runtime images only. Provider manifests/metadata and installation remain a separate consumer contract |
+
+These version selections are explicit mirrors of the pinned upstream files, not live imports. A future
+upstream version bump requires a reviewed catalog/lock update; automatic source-to-catalog version drift
+detection is not implemented.
+
+### Setting NICo image values from the Release
+
+No maintained Definition selects the NICo outputs yet ([historical failures](#historical-core-selection-failures)); these steps apply once
+they return to the core family.
+
+The `nico` chart is not image-bound. It renders `<repository>:<tag>`, so the consumer sets the values.
+First authenticate the Release under your identity and issuer policy with `nvkr release verify --scope
+artifact-publication` ([Lifecycle](../../../docs/lifecycle.md)); `nvkr release browse` does not verify
+signatures or payloads. The maintained candidate publishes to private GHCR packages. Without
+`--anonymous`, `release verify` reads signature, provenance and SBOM bundles with the same registry
+keychain as payloads, so log in first. That private read is contract-tested only; no private-registry
+verification has been re-run since it changed ([consumer acceptance scopes](../../../docs/adr/reconciliation/consumer-acceptance-scopes.md#consumer-acceptance-scopes)).
+`release verify` writes the verified Release to stdout, so save it:
+
+```sh
+nvkr release verify \
+  --reference "$RELEASE_REF" \
+  --lane pipeline-attested --scope artifact-publication \
+  --identity "$BUILD_IDENTITY_REGEXP" --issuer "$OIDC_ISSUER" \
+  --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST" > release.json
+```
+
+Take each digest from the verified Release's `.artifacts[]` record with the matching `name`; with the
+exact-input flags, the Release is under `.release`, so read `.release.artifacts[]`. `nico` and `nico-flow` are
+chart manifest digests, and `nico-core-image` and `nico-flow-image` are their two-platform OCI image
+index digests, not the Release root or a per-platform child manifest. Then pass a digest-qualified tag,
+because Kubernetes pulls `name:tag@sha256:…` by digest. Upstream's
+[setup](https://github.com/dsx-ai-factory/infra-controller/blob/abc446b33dc773d9b8c7f41b54cccf812758b165/helm-prereqs/setup.sh)
+installs Core as `nico` in namespace `nico-system`, which its prerequisite phases prepare and Flow addresses
+as `nico-api.nico-system.svc.cluster.local:1079`. It installs Flow as its own `flow` release in
+namespace `flow`, where `nico-prereqs` delivers its database credentials and the site agent expects
+`flow.flow.svc.cluster.local:50051`; the umbrella no longer contains Flow. Install it from the separate
+`nico-flow` chart and set Flow's own repository, which otherwise derives
+`<global.image.repository>/nico-flow`. The chart renders its own `flow` Namespace, labeled so the site CA
+syncs into it, so `--create-namespace` would leave a namespace Helm refuses to adopt. As upstream's setup
+does, apply the chart's Namespace first and mark it for adoption by the `flow` release:
+
+```bash
+digest() { jq -er --arg n "$1" '[.artifacts[] | select(.name == $n)] | if length == 1 then .[0].digest else error("want one \($n)") end' release.json; }
+CHART_DIGEST="$(digest nico)"
+FLOW_CHART_DIGEST="$(digest nico-flow)"
+CORE_DIGEST="$(digest nico-core-image)"
+FLOW_DIGEST="$(digest nico-flow-image)"
+helm pull "oci://$PREFIX/nico@$CHART_DIGEST" --untar
+helm pull "oci://$PREFIX/nico-flow@$FLOW_CHART_DIGEST" --untar
+helm install nico ./nico --namespace nico-system --create-namespace \
+  --set global.image.repository="$PREFIX/nico-core-image" \
+  --set global.image.tag="v2.3.0@$CORE_DIGEST"
+FLOW_ARGS=(--namespace flow
+  --set images.flow.repository="$PREFIX/nico-flow-image"
+  --set images.flow.tag="v2.3.0@$FLOW_DIGEST")
+helm template flow ./nico-flow "${FLOW_ARGS[@]}" --show-only templates/namespace.yaml | kubectl apply -f -
+kubectl annotate namespace flow meta.helm.sh/release-name=flow meta.helm.sh/release-namespace=flow --overwrite
+kubectl label namespace flow app.kubernetes.io/managed-by=Helm --overwrite
+helm install flow ./nico-flow "${FLOW_ARGS[@]}"
+```
+
+`PREFIX` is the Environment's publication prefix. Each output is published at `$PREFIX/<output>`;
+`$PREFIX/releases-<output>` holds only its internal metadata root (ADR-20). Each chart's `2.3.0` tag is
+only a discovery hint; use `helm pull "oci://$PREFIX/<chart>" --version 2.3.0` only when your Helm version
+rejects `oci://…@sha256:…`, and then compare the pulled chart's manifest digest with its recorded digest before installing. The Core image
+serves the umbrella chart's services that read `global.image`. The default-enabled `nico-ntp` subchart uses
+its own upstream image (`dockurr/chrony`), which this Release does not build; consumers must assess or
+relocate it.
+
+NKTP image-reference binding remains a nonblocking follow-up, not a completed deployment contract.
+The signed chart still contains upstream tags, whereas the separately delivered native images have exact
+digests. Follow-up acceptance requires binding every enabled parent/subchart image to the corresponding
+published digest and testing rendered manifests for both architectures without mutable image tags.
+Until then, consumers must explicitly relocate/bind those references; chart and image delivery alone
+does not prove offline installation or that a deployed workload uses the signed image outputs.
+
+The controller and CLI now select NVKE `v0.23.0`. The config-only reference image is not a complete
+provisioning configuration. Fleet payload selection and delivery of the Kubernetes release resources
+remain separate consumer work; updating source pins does not establish deployment acceptance.
+
+The catalogs and their machine-managed locks own exact commits, versions, archive/member hashes and
+native image digests. Do not maintain a second digest table in documentation. PostgreSQL and SPIRE Bash
+retain their source-owned index digests as well as the selected native child pins; acquisition checks
+actual parent-to-child membership before using the native image.
+
+OS assembly, the base agent and SPIRE packaging select the merged NVKE optional-input implementation at
+`643e5eb773a5d9834564089461403e1c16f37b64`. Calico, kubeadm and DOCA OVS acquisition retain NVKE `v0.23.0` at
+`2cfd00081b468d85a4894ec17e9deac13c9d8169`. The `nvke-doca-ovs` producer fetches the source-locked DOCA OVS
+`3.5.0` debs for Ubuntu `26.04` (`24.04` under the Ubuntu 24 overlay) and supplies them as the sixth
+image-inputs material, which the source's composer requires. NVIDIA publishes these packages without source.
+SPIRE stages `1.14.1` and TPM plugin `1.9.0`. The updated package adapter selects the
+WLI v1.15.0 IMDS executable as an authenticated native material, passes its digest
+to NVKE's optional package input, and requests Debian revision `5`. It verifies the
+executable extracted from the Debian package before image-input composition and Packer.
+The selected OS and SPIRE pins contain that optional-input contract. TPM remains
+the default attestor; supplying the binary does not select `dsx_imds`.
+SPIRE server/container outputs retain their separately pinned chart-selected versions.
+The base agent package stamps its selected full commit; the explicitly frozen local/TCG
+agent, image-input and disk overrides retain `v0.23.0`. Real package execution, guest boot and two-architecture
+attestation acceptance remain separate follow-ups.
+These updated inputs do not establish a new build, source-review acceptance or runtime result.
+The pinned commit's source-owned direct-Packer contract receives `capture_apt_acquisitions=true` and exports
+`non-fde/apt-acquisitions.tar` or `fde/apt-acquisitions.tar`, which each producer declares through `packer.acquisitionArchive`.
+The source's composition command receives the required explicit native `--architecture` argument.
+The selected material projection binds `image-inputs` as `archive` and `installer-iso` as `disk-image`
+under `nvke.nvidia.com/os-image-materials/v1`; every selected material and disk target retains its own architecture.
+
+This composite remains a candidate; its selection does not complete product acceptance. The production target Environment reuses
+the existing registry credential, source access and workflow signing policy, but publishes only under
+the separately authored `ghcr.io/dsx-ai-factory/nvkr/candidate/nvke` prefix. The maintained signer identity
+admits only `main`; the temporary branch-test exception has been removed after the
+cancelled attempt. Candidate execution is not organizational publication acceptance. Native disk
+execution classes select the two ARC KVM pools under `githubARC: native-kvm-v1`. They describe requested
+capacity, not observed allocation. `../../catalogs/node-images/variants/native-toolchains.yaml` substitutes the exact published native
+Packer pin for the nine plain-image AMD64 producers plus the FDE root, retaining the separate BuildKit pin.
+The OS catalog directly retains its published ARM64 Docker Packer pin.
+The two inspector profiles use measured executable hashes and published native image manifests.
+Their bounded budgets cover up to an 8 GiB subject and 16 GiB filesystem: 28 GiB inspection memory,
+224 GiB private scratch and a ten-minute deadline. Execution classes request 36 GiB memory to
+include the held subject snapshot. These are admission budgets, not measured full-NVKE usage.
+The inspector and Packer source locks retain their outstanding organizational approval gates;
+the [candidate exception and publication evidence](https://github.com/dsx-ai-factory/nvkr/blob/e8bc47af0bc4c4017cf3dad1f13b03b1468f3643/docs/evidence/2026-10-06-native-arc.md)
+records the narrower authorization and exact registry read-back.
+The retained measurements came from developer-host preparation and publication. A hosted toolchain build,
+its matching measurements and provenance, and completed organizational clearance are not recorded here;
+native preparation commands alone do not supply that evidence.
+The candidate exception's organizational acceptance owner and expiry are not recorded. Leaving that exception
+requires recorded license/security clearance and the hosted closure/measurement/provenance evidence; a
+developer-host image push does not supply those approvals.
+The candidate Environment selects Docker through the existing typed runtime controls;
+it declares no storage-driver field or ambient runtime-variable workaround. Storage behavior
+is admitted and observed by the existing runtime owner. The historical explicit-VFS probe
+is diagnostic evidence, not this Environment's configuration or production approval.
+Runner labels do not supply runtime-capacity or full-inspector profile authority.
+The maintained development, production and nightly Environments retain
+`diskEvidence: build-provenance-v1`. Package mode is implemented, but their currently
+pinned appliances embed helpers that discard the observed distro/vendor. Activation
+requires authorized publication of refreshed AMD64/ARM64 appliances and measured
+pins in all three Environments. Only then select the policy below and regenerate:
+
+```yaml
+diskEvidence: installed-packages-v1
+diskEvidenceOverrides:
+  nvke-node-fde-amd64: build-provenance-v1
+  nvke-node-fde-arm64: build-provenance-v1
+  nvke-node-fde-ubuntu24-amd64: build-provenance-v1
+  nvke-node-fde-ubuntu24-arm64: build-provenance-v1
+```
+
+Package evidence carries observed Debian names, versions, architectures, vendor and
+purls bound to the final QCOW2 digest; missing vendor fails closed. Every held disk
+and its material producers remain authenticated. FDE evidence reports inspection as `not-performed`: no
+authenticated pre-encryption inventory handoff exists. Full disk inspection and
+material reconciliation remain separate hardening
+([ADR-13](../../../docs/adr/0013-supply-chain-evidence.md#6-pipeline-sbom-and-acquisition-scope)).
+The [ADR-13 reconciliation](../../../docs/adr/reconciliation/adr-13.md) owns
+hosted publication acceptance and the remaining appliance activation work.
+The product acceptance floor remains AMD64; this candidate retains the separately selected ARM64
+extension, and all eight disk outputs remain mandatory for completion of this Definition.
+Omitting producer `diskEvidence` still selects the strict contract. A complete producer-provenance
+composite candidate requires publication, signatures and consumer verification for every selected output.
+The [failed delivery attempt](https://github.com/dsx-ai-factory/nvkr/blob/e8bc47af0bc4c4017cf3dad1f13b03b1468f3643/docs/evidence/2026-10-06-m2-release-carrier-transport.md)
+records the earlier aggregate transport failure; the per-output route below avoids aggregate payload downloads.
+Per-output storage peaks still require measured admission.
+The signed disk mode is descriptive. `VerificationPolicy.minimumDiskEvidence` defaults to `build-provenance-v1`
+for pipeline-attested verification. Explicit `packages` accepts package-only or strict
+evidence and rejects producer-only FDE members; `strict` accepts only reconciled
+evidence. Qualified policy defaults to strict and rejects weaker minima. The selected minimum is
+policy-digest-bound. The historical validation run below predates these consumer-policy and timeout changes
+and does not validate this updated head, current main execution, strict inspection or independent full-payload
+consumer acceptance.
+
+The [customer choices guide](../../../docs/nvke-customer-choices.md) explains supplier replacement through
+the existing catalog interfaces and the precise scope of its graph tests. The
+[release transport evidence](https://github.com/dsx-ai-factory/nvkr/blob/e8bc47af0bc4c4017cf3dad1f13b03b1468f3643/docs/evidence/2026-10-06-m2-release-carrier-transport.md) records the
+failed candidate's storage exhaustion and why correcting carrier selection alone does not complete delivery.
+
+The [toolchain preparation guide](../../../toolchains/nvkr-packer/README.md)
+lists repository-owned native preparation and measurement commands, their current
+toolchain license/security gates, and the missing production inputs. The inspector's source
+README gives separate AMD64 and ARM64 assembly commands. The generated workflow uses isolated
+read-only image preparation with `NVKR_REGISTRY_READ` and `NVKR_REGISTRY_READ_USER`; provision access
+independently of the repository token, as described in the
+[production credential setup](../../../docs/generate-pipeline.md). Maintained manual dispatch and
+production signing admit only `main`. The October 7 branch attempt at `562a609` used a temporary exact
+`codex/nvke-native-arc-foundation` authored exception; it was cancelled after GitHub environment
+protection rejected that branch before attestation, disk execution and finalization steps ran
+([run 37661490433](https://github.com/dsx-ai-factory/nvkr/actions/runs/37661490433)).
+That exception is removed from the authored inputs and regenerated bundle. No deployment-policy
+entry was added, and existing unrelated entries are not changed here. Any further branch test
+needs a separate non-merge candidate and actual environment admission; this maintained bundle
+does not authorize it.
+The equivalent validation-branch bundle completed all jobs in
+[run 37533806963](https://github.com/dsx-ai-factory/nvkr/actions/runs/37533806963);
+that run used a different exact branch exception and is not evidence for this PR's head.
+
+Each disk selects its root and complete material closure: agent, Kubernetes distribution, Calico, OVN,
+SPIRE, installer ISO and aggregate inputs. The source composer receives an explicit native architecture.
+The direct-Packer contract opts into APT capture and declares the matching plain or FDE acquisition archive under the
+source-owned material projection. Capture byte correspondence alone does not authenticate repository
+origin or establish a complete installed-software inventory.
+
+The maintained Environment retains producer-only evidence pending the appliance
+refresh and activation described above. The composite authenticates each held
+disk and its live producer/material subjects, signing the actual per-output scope.
+Deep content inspection and reconciliation remain separate from package inventory.
+A successful composite pipeline still
+requires every named output, exact-subject evidence, publication, signing and verification; deferral
+cannot substitute for those gates or establish qualified reproduction.
+
+## Native execution and publication
+
+`nvke-node-fde-amd64` and `nvke-node-fde-arm64` select the pinned source's
+`nvke-node-fde.qemu.nvke-fde` target and `fde/nvke-node.qcow2` output. They reuse each architecture's existing
+material producers and native toolchain. Each explicitly declares the public bootstrap `luks_passphrase: changeit`;
+no private passphrase or new secret channel is admitted. Build-provenance publication binds `luks2` through
+the wrapper and signed release metadata. Strict FDE inspection/publication and qualified reproduction remain
+unsupported. The [historical source audit](../diagnostics/fde-audit.md) records the prior pin's shared-key
+limitations; it is not an audit of the beta update. These diagnostic images make no deployed confidentiality
+claim, even after TPM enrollment. `swtpm` is not required for the bake.
+
+The Disks Ubuntu 24 family's `nvke-node-image-ubuntu24-<arch>` and `nvke-node-fde-ubuntu24-<arch>` outputs add the
+[Ubuntu 24 overlay](../../catalogs/node-images/variants/ubuntu24.json) to the same catalog stack. It replaces the
+installers, the agent, DOCA OVS and the four disk producers with their 24.04 declarations; the targets,
+passphrase, evidence mode and every other material producer are unchanged. The
+[Ubuntu 24 inputs](../diagnostics/ubuntu24/README.md) record the agent's libc contract and installer pins.
+The composite Environment keeps the native ARC route, execution classes and inspection
+profiles; all Ubuntu 24 disks retain `build-provenance-v1` pending the same appliance
+refresh. The [Ubuntu 24 reconciliation record](../../../docs/adr/reconciliation/ubuntu-24-node-image-inputs.md)
+owns historical publication scope and current-candidate guest acceptance.
+
+The [recorded AMD64 diagnostic Run](https://github.com/dsx-ai-factory/nvkr/actions/runs/38443178035)
+completed a standalone FDE bake and raw artifact retention. It did not exercise FDE publication, an ARM64
+FDE bake, or the maintained release composite. Those operational acceptance checks remain outstanding.
+
+`../../environments/github-nvke.yaml` admits only ADR-18's `githubARC: native-kvm-v1` route on
+`arc-amd64-kvm` and `arc-arm64-kvm`, with required native KVM. Each execution class requests 8 CPUs,
+36 GiB memory, 224 GiB workspace capacity and a six-hour disk-producer budget. Declarations are admission
+budgets, not observed allocation or general runner-capacity guarantees. Docker uses the typed runtime
+and producer-declared build-network controls; no ambient storage-driver workaround is selected.
+
+`../../catalogs/node-images` directly retains the historical published ARM64 Docker Packer candidate.
+`../../catalogs/node-images/variants/native-toolchains.yaml` substitutes the measured published AMD64 Packer pin for its nine NVKE
+source-map consumers and the FDE root, preserving OVN's separate BuildKit pin. These historical images do not establish
+reproduction of the current Dockerfile or bootstrap compiler. Internal Packer/inspector images were
+published under the user's scoped candidate exception. Their source locks retain unresolved general
+license/security approval gates; the exception does not mark those reviews complete. See
+[Packer preparation and selection](../../../toolchains/nvkr-packer/README.md#native-preparation-and-catalog-selection)
+and [inspector measurement](../../../toolchains/nvkr-disk-inspect/README.md#local-measurement-not-publication-admission).
+
+Strict profiles contain actual native image/executable pins and conservative bounds: up to an 8 GiB
+subject, 16 GiB filesystem, 28 GiB inspection memory, 224 GiB private scratch and a ten-minute deadline.
+These retained profiles do not demonstrate a successful full NVKE inspection or measured peak usage.
+
+Publication uses the separate `ghcr.io/dsx-ai-factory/nvkr/candidate/nvke` prefix and
+`publication.mode: per-output-v1`. Each output is packaged, published, signed and verified independently.
+Assembly authenticates same-Plan, same-workflow metadata and evidence; it does not download payload layers.
+The release remains one signed entry point. Retry assembly may retain earlier attempt identities;
+[reconciliation](../../../docs/adr/reconciliation/m3-mvp-scope-and-acceptance-boundary.md#m3-mvp-scope-and-acceptance-boundary) records a successful
+producer completion with mixed original attempts. Successful independent retry qualification remains unproved.
+
+Source retrieval and pinned-source revalidation read the public NVKE and OVN repositories anonymously;
+native build jobs receive verified source bytes. Internal toolchain preparation uses separate ephemeral read-only package access, removed
+before producer execution. Grant the dedicated reader account only its required package roles and retire
+source-repository Actions access after migrating and validating the new workflow, as described in the
+[production credential setup](../../../docs/generate-pipeline.md). Restrict `nvkr-arc`, `nvkr-release`
+and the signing identity to the selected refs. Maintained production inputs
+admit `main` only and contain no validation-branch dispatch exception. Ephemeral runner isolation and
+provider access restrictions remain operator obligations.
+
+### GPU system matrix
+
+Definitions select outputs, not hardware: targets are platforms, and downstream systems own placement
+([ADR-12](../../../docs/adr/0012-criteria-model-and-aicr-activation.md#1-concrete-target-platforms),
+[ADR-19](../../../docs/adr/0019-clusterdefinition-and-provisioning-adapter-boundary.md#3-downstream-systems-own-deployment)).
+This table maps each GPU system to the outputs it uses. NVKE's node image excludes GPU drivers and NVIDIA fabric
+([NVKE `os-image/SPEC.md`](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/os-image/SPEC.md?plain=1#L192-L195)),
+so the disks are per Ubuntu series and architecture, not per GPU system. Each row's Ubuntu series, kernel and
+recipe requirements decide which disk a GPU system can use. Where a row names an AICR bundle, that bundle
+installs the GPU stack.
+
+| GPU system | CPU/arch | Worker disks | AICR bundle | Upstream status |
+|---|---|---|---|---|
+| GB200 | Grace, arm64 | `nvke-node-image-ubuntu24-arm64` (24.04, from the Disks Ubuntu 24 family) and its FDE variant. The 26.04 `nvke-node-image-arm64` and `nvke-node-fde-arm64` are built, but the GB200 AICR recipe does not admit 26.04 | `aicr-nvke-gb200-ubuntu-training-kubeflow-*` from the [GB200 Definition](../accelerated-clusters/README.md#gb200-nvke-kubeflow-training); hosted Release pending #325. Its recipe requires Ubuntu 24.04 ([leaf](https://github.com/NVIDIA/aicr/blob/935e0746dc54da890a23c1ecca998244b3a25de7/recipes/overlays/gb200-nvke-ubuntu-training-kubeflow.yaml#L25-L34), [`os-ubuntu`](https://github.com/NVIDIA/aicr/blob/935e0746dc54da890a23c1ecca998244b3a25de7/recipes/mixins/os-ubuntu.yaml#L23-L24)). AICR v1.2.0 has no NVKE inference leaf | NVKE's golden path is Ubuntu 24.04 on GB200, with streams on both series ([policy](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/release/policy.yaml#L23-L24), [streams](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/release/policy.yaml#L68-L75)). NVKE qualifies GB200 only to nodes Ready, with no GPU driver check ([overview](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/qualification/overview.md?plain=1#L185-L187)). NICo lists GB200 trays ([HCL](https://github.com/dsx-ai-factory/infra-controller/blob/abc446b33dc773d9b8c7f41b54cccf812758b165/docs/hcl.md?plain=1#L24-L25)) |
+| GB300 | Grace, arm64 | Same as GB200 | None: AICR v1.2.0 has no GB300 NVKE leaf ([overlays](https://github.com/NVIDIA/aicr/tree/935e0746dc54da890a23c1ecca998244b3a25de7/recipes/overlays)) | NVKE roadmap ([ROADMAP](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/ROADMAP.md?plain=1#L26)). NICo lists only the Lenovo GB300 tray ([HCL](https://github.com/dsx-ai-factory/infra-controller/blob/abc446b33dc773d9b8c7f41b54cccf812758b165/docs/hcl.md?plain=1#L27)) |
+| VR200 | Vera, arm64 | Same disk outputs; AICR's VR200 recipes require Ubuntu 26.04 and kernel 7.0 or later ([recipe](https://github.com/NVIDIA/aicr/blob/935e0746dc54da890a23c1ecca998244b3a25de7/recipes/overlays/vr200-rke2-ubuntu-training.yaml#L47-L65)), which NVKR does not check against the disk | None: AICR v1.2.0 VR200 leaves are RKE2-only | NVKE roadmap ([ROADMAP](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/ROADMAP.md?plain=1#L27)). Not in the NICo v2.3.0 [HCL](https://github.com/dsx-ai-factory/infra-controller/blob/abc446b33dc773d9b8c7f41b54cccf812758b165/docs/hcl.md) |
+| Site controller | amd64 or arm64 | The management nodes' architecture: Ubuntu 26.04 or 24.04, plain or FDE | n/a | NVKE management nodes are all one architecture, either one ([supported platforms](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/overview/supported-platforms.md?plain=1#L79)). NICo documents x86_64 site controller hardware on Ubuntu 24.04 ([hardware](https://github.com/dsx-ai-factory/infra-controller/blob/abc446b33dc773d9b8c7f41b54cccf812758b165/docs/getting-started/prerequisites/hardware.md?plain=1#L12-L21)) |
+
+NVKE links are at the retained `v0.23.0` release baseline, and NICo links at `v2.3.0`. The `nvke-node-fde-*` disks use
+a public bootstrap passphrase, so every node built from one shares its volume key and gets no data-at-rest
+protection ([Native execution and publication](#native-execution-and-publication)). NVKR does not build NICo's boot artifacts or the `qcow-imager.efi` that iPXE chainloads to write a disk; the site
+takes them from its NICo deployment or builds them as
+[NVKE describes](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/operate/build-node-images.md?plain=1#L22).
+
+NVKR's role ends at building, signing and publishing these outputs. GPU driver, fabric and runtime acceptance
+belongs to AICR and NVKE evidence, and NVKR records none ([reconciliation](../../../docs/adr/reconciliation/maintained-input-and-schema-boundaries.md#maintained-input-and-schema-boundaries)).
+
+## Qualification readiness
+
+The simplified [artifact check](../../../docs/lifecycle.md#authenticate-a-qualification-candidate) takes a Run URL and a
+reusable policy. Upstream embedded-component manifests are not a qualification prerequisite. The maintained
+catalogs omit the optional declarations, so their metadata checks are `not-applicable`. Any declaration added
+later must strictly match its referenced map at the pinned source revision, including exact membership,
+versions and known source pins. That comparison reads raw upstream metadata; it cannot establish effective
+composition after patches, configuration or material substitutions, or verify installed contents.
+
+Source, patch, configuration and selected material identities remain bound to production evidence. Exact
+producer Run, original attempt identities, output membership, signatures, provenance and applicable
+delivered-tool smoke remain required. Authenticated partial retries within the same producer or qualification
+run preserve successful output/worker evidence when its exact inputs and policy remain unchanged. No source
+or artifact pin changes are needed merely to satisfy the optional metadata check.
+
+The [candidate policy](../../policies/nvke-composite-qualification.yaml) records concrete cosign version/executable hashes, native
+smoke-image manifest digests, three tool profiles and the exact deployment-image and bundle-archive scope decisions. These
+independently authored trust selections are reviewed with the generated workflow pair; they are not inherited
+from the producing Run. The [hosted setup guide](../../../docs/lifecycle.md#publish-qualification-evidence)
+explains the policy and generated worker. Concrete pins and repository validation do not establish
+organizational approval or hosted acceptance.
+
+The verifier/native-image preparation evidence below was recorded for the former combined candidate.
+The composite policy retains these tool pins; this is not evidence of composite qualification.
+
+The verifier is [cosign v3.1.3](https://github.com/sigstore/cosign/releases/tag/v3.1.3); both Linux
+executables were downloaded and their hashes matched the release asset metadata and checksum file. Smoke
+uses Docker Official Debian `trixie-20261005-slim`, pinned to the native
+[AMD64 manifest](https://github.com/debuerreotype/docker-debian-artifacts/blob/a3751996111ce2c1c904050c84440184535e23b1/trixie/slim/oci/index.json)
+and [ARM64 manifest](https://github.com/debuerreotype/docker-debian-artifacts/blob/cf1f4a45447842b45e9952e0f018ae734a7341c7/trixie/slim/oci/index.json).
+Both passed the required utility, environment and container-isolation probes. Catalog-pinned Helm and
+kubectl bytes passed their fixed version commands. ARM64 utility execution was native; AMD64 probes used
+local emulation. No fresh nvkectl artifact or hosted qualification was exercised by these checks.
+
+The reviewed implementation, policy and generated workflows may merge before the real acceptance runs.
+After merge, complete a producer run with its original evidence and successful-attempt handoff, followed by native delivered-tool
+checks, hosted positive/negative qualification and independent complete-set consumer verification. Those
+results remain unproved and required before production-readiness or operational-acceptance claims. Earlier
+successful builds and local contract tests do not replace them. Runtime authority checks remain unchanged.
+
+## Recorded delivery and remaining acceptance
+
+[Run 37533806963](https://github.com/dsx-ai-factory/nvkr/blob/a187d6b702cbc1a70452760c606c2c4de1ed6618/docs/evidence/2026-10-06-team-demo-pipeline.md) completed all 34 outputs and aggregate
+publication, signing, verification and finalization. It used an exact validation-branch dispatch/signing
+exception absent from the maintained main-only inputs. Independent full-payload signed disk consumption,
+main-only acceptance and successful hosted mixed-attempt qualification remain unproved. Earlier deep inspections
+timed out; the successful candidate used the explicit build-provenance mode.
+
+CAPNICo, the provisioned provider, NKTP and the reference config-profile image are explicit required
+members, not substitutes for each other or claims of deployed acceptance. Production fleet-profile
+selection and provider/resource delivery remain separate gaps described above. Embedded SPIRE and
+chart-side SPIRE containers are distinct artifacts; one cannot satisfy the other's evidence row.
+M3 build/evidence qualification, delivered-tool smoke and organizational toolchain reviews remain product
+acceptance work. Full disk inspection is a separate deferred capability, not an M3 MVP prerequisite.
+
+[Reconciliation](../../../docs/adr/reconciliation/README.md) owns current implementation/evidence status;
+[the epic specification](../../../docs/epics-v1-spec.md) owns product acceptance. This README owns the
+candidate input selections and the maintained workflow instructions.
