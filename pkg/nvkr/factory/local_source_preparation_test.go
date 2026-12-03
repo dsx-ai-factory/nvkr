@@ -207,7 +207,7 @@ func TestPrepareLocalNVKESourceFreezesCapturedAMD64Graph(t *testing.T) {
 		}
 		cohorts[original.CatalogDigest] = build.CatalogDigest
 	}
-	frozen := 0
+	frozen, currentMainInit := 0, 0
 	for index, build := range after.Builds {
 		prior := before.Builds[index]
 		if len(prior.ResolvedComponents) != len(build.ResolvedComponents) {
@@ -216,9 +216,15 @@ func TestPrepareLocalNVKESourceFreezesCapturedAMD64Graph(t *testing.T) {
 		if prior.Name != build.Name || build.Platform != "linux/amd64" {
 			t.Fatal("source selection changed named target")
 		}
+		reviewedMain := prior.CatalogSnapshot.Components[localNVKECAPIInitMain]
 		for name, component := range build.CatalogSnapshot.Components {
 			original := prior.CatalogSnapshot.Components[name]
-			if component.FromSource && strings.TrimSuffix(component.Repo, ".git") == localNVKERepository {
+			if name == localNVKECAPIInit {
+				// NVKE main's CAPI overlays pin their own init parent; the tagged acquisition must not leak in.
+				if reviewedMain.Prebuilt == nil || !reflect.DeepEqual(component, reviewedMain) {
+					t.Fatalf("catalog member %s/%s does not select the reviewed current-main acquisition", build.Name, name)
+				}
+			} else if component.FromSource && strings.TrimSuffix(component.Repo, ".git") == localNVKERepository {
 				if component.Commit != commit || component.Tag != commit {
 					t.Fatalf("catalog member %s/%s was not frozen", build.Name, name)
 				}
@@ -242,7 +248,12 @@ func TestPrepareLocalNVKESourceFreezesCapturedAMD64Graph(t *testing.T) {
 			if original.Name != name {
 				t.Fatal("source selection changed component membership")
 			}
-			if component.FromSource && strings.TrimSuffix(component.Repo, ".git") == localNVKERepository {
+			if name == localNVKECAPIInit {
+				currentMainInit++
+				if !reflect.DeepEqual(component.Component, reviewedMain) {
+					t.Fatalf("%s/%s does not acquire the reviewed current-main parent", build.Name, name)
+				}
+			} else if component.FromSource && strings.TrimSuffix(component.Repo, ".git") == localNVKERepository {
 				frozen++
 				if component.Commit != commit || component.Tag != commit || component.SourceDate == 0 || component.TreeHash == "" {
 					t.Fatalf("%s/%s was not frozen", build.Name, name)
@@ -272,8 +283,8 @@ func TestPrepareLocalNVKESourceFreezesCapturedAMD64Graph(t *testing.T) {
 			}
 		}
 	}
-	if frozen == 0 {
-		t.Fatal("no NVKE source producers frozen")
+	if frozen == 0 || currentMainInit != 1 {
+		t.Fatal("no NVKE source producers frozen, or the CAPI init output kept its tagged acquisition")
 	}
 	captured, snapshot, err := CaptureCompileFiles(t.Context(), root, prepared.Definition, prepared.Environment, "source-test")
 	if err != nil {
@@ -337,6 +348,41 @@ func TestPrepareLocalNVKESourceRejectsDestinationBeforeSourceWork(t *testing.T) 
 			// network work, including when a caller reuses an existing attempt.
 			_, err := PrepareLocalNVKESource(t.Context(), root, "inputs/definitions/demo/amd64-nvidia-local-kvm.json", "inputs/environments/local-amd64-kvm.json", out, strings.Repeat("a", 40))
 			assertFactoryErrorCode(t, err, e.CodeUsage)
+		})
+	}
+}
+
+func TestCurrentMainCAPIInitRequiresReviewedAcquisition(t *testing.T) {
+	platforms := []string{"linux/amd64", "linux/arm64"}
+	tagged := catalog.Component{OutputType: "oci-image", Platforms: platforms, Prebuilt: &catalog.Prebuilt{Image: "docker.io/library/alpine@sha256:" + strings.Repeat("a", 64)}}
+	reviewed := catalog.Component{OutputType: "oci-image", Platforms: platforms, Prebuilt: &catalog.Prebuilt{Image: "docker.io/library/alpine@sha256:" + strings.Repeat("b", 64)}}
+	for _, test := range []struct {
+		name   string
+		mutate func(*catalog.Component) bool
+	}{
+		{"reviewed", func(*catalog.Component) bool { return true }},
+		// A tagged release that catches up with main is still a valid selection.
+		{"converged", func(c *catalog.Component) bool { *c = tagged; return true }},
+		{"missing", func(*catalog.Component) bool { return false }},
+		{"from source", func(c *catalog.Component) bool { c.FromSource = true; return true }},
+		{"no prebuilt", func(c *catalog.Component) bool { c.Prebuilt = nil; return true }},
+		{"other output type", func(c *catalog.Component) bool { c.OutputType = "tarball"; return true }},
+		{"other platforms", func(c *catalog.Component) bool { c.Platforms = platforms[:1]; return true }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			candidate := reviewed
+			components := map[string]catalog.Component{localNVKECAPIInit: tagged}
+			if test.mutate(&candidate) {
+				components[localNVKECAPIInitMain] = candidate
+			}
+			got, err := currentMainCAPIInit(components, tagged)
+			if test.name == "reviewed" || test.name == "converged" {
+				if err != nil || !reflect.DeepEqual(got, candidate) {
+					t.Fatalf("reviewed acquisition not selected: %v", err)
+				}
+				return
+			}
+			assertFactoryErrorCode(t, err, e.CodeInvalidCatalog)
 		})
 	}
 }

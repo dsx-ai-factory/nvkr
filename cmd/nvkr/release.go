@@ -17,13 +17,9 @@ import (
 	"github.com/urfave/cli/v2"
 )
 
-const releaseVerificationResultSchemaVersion = "nvkr.dev/release-verification-result/v1"
+const releaseVerificationResultSchemaVersion = lifecycle.ReleaseVerificationResultSchemaVersion
 
-type releaseVerificationResult struct {
-	SchemaVersion string                           `json:"schemaVersion"`
-	Release       lifecycle.Release                `json:"release"`
-	ExactInputs   *lifecycle.ExactInputDescription `json:"exactInputs,omitempty"`
-}
+type releaseVerificationResult = lifecycle.ReleaseVerificationResult
 
 type releaseVerifyOperation func(context.Context, string, lifecycle.VerificationPolicy,
 	lifecycle.ConsumerOptions, *lifecycle.ExactInputExpectation, releaseExportOptions) (releaseVerificationResult, error)
@@ -111,7 +107,7 @@ func cmdReleaseWithOperations(verify releaseVerifyOperation, authenticate releas
 			releasePullCmd(),
 			{
 				Name: "inspect", Usage: "inspect an exact local OCI release layout without granting authority",
-				Flags: append([]cli.Flag{&cli.StringFlag{Name: "reference", Required: true}, &cli.StringFlag{Name: "layout", Required: true}}, commandPresentationFlags()...),
+				Flags: append([]cli.Flag{&cli.StringFlag{Name: "reference", Required: true, Usage: "publication root repository@sha256:digest"}, &cli.StringFlag{Name: "layout", Required: true, Usage: "local OCI release layout directory"}}, commandPresentationFlags()...),
 				Action: func(c *cli.Context) (returnedErr error) {
 					view, err := selectCommandPresentation(c)
 					if err != nil {
@@ -142,7 +138,7 @@ func cmdReleaseWithOperations(verify releaseVerifyOperation, authenticate releas
 			{
 				Name: "verify", Usage: "verify one pinned reference under an explicit Verification Policy scope",
 				Flags: append([]cli.Flag{
-					&cli.StringFlag{Name: "reference", Required: true}, &cli.StringFlag{Name: "lane", Required: true, Usage: "evidence lane; only pipeline-attested is supported", Action: func(_ *cli.Context, value string) error {
+					&cli.StringFlag{Name: "reference", Required: true, Usage: "publication root repository@sha256:digest"}, &cli.StringFlag{Name: "lane", Required: true, Usage: "evidence lane; only pipeline-attested is supported", Action: func(_ *cli.Context, value string) error {
 						if value != lifecycle.LanePipeline {
 							return e.New(e.CodeUsage, "unsupported lane %q; use pipeline-attested", value)
 						}
@@ -152,13 +148,13 @@ func cmdReleaseWithOperations(verify releaseVerifyOperation, authenticate releas
 					&cli.DurationFlag{Name: "timeout", Value: time.Hour, Usage: "overall release verification timeout"},
 					&cli.BoolFlag{Name: "no-cache", Usage: "disable the authenticity metadata cache"},
 					&cli.StringFlag{Name: "minimum-disk-evidence", Usage: "minimum accepted disk evidence: strict, packages or build-provenance-v1 (default: build-provenance-v1)"},
-					&cli.StringFlag{Name: "identity"}, &cli.StringFlag{Name: "issuer"}, &cli.StringFlag{Name: "cosign"}, &cli.StringFlag{Name: "cosign-digest"},
+					&cli.StringFlag{Name: "identity", Usage: "regular expression matching the accepted signing identity"}, &cli.StringFlag{Name: "issuer", Usage: "accepted signing certificate OIDC issuer"}, &cli.StringFlag{Name: "cosign", Usage: "cosign executable used for signature verification"}, &cli.StringFlag{Name: "cosign-digest", Usage: "expected SHA-256 digest of the cosign executable"},
 					&cli.StringFlag{Name: "definition", Usage: "exact authored Definition to require with --environment and --plan"},
 					&cli.StringFlag{Name: "environment", Usage: "exact selected Environment to require with --definition and --plan"},
 					&cli.StringFlag{Name: "plan", Usage: "exact generated compiled Plan to require with --definition and --environment; unreadable or undecodable Plan bytes report pipeline drift, while validation errors keep their code"},
 					&cli.StringFlag{Name: "export-layout", Usage: "export held verified bytes to a new layout; requires exact inputs and --expected-invocation"},
 					&cli.StringFlag{Name: "expected-invocation", Usage: "exact originating invocation required for --export-layout"},
-					&cli.StringFlag{Name: "workspace", Value: ".nvkr/verified-releases"}, &cli.BoolFlag{Name: "anonymous"}, &cli.BoolFlag{Name: "plain-http"},
+					&cli.StringFlag{Name: "workspace", Value: ".nvkr/verified-releases", Usage: "parent directory for private verification storage"}, &cli.BoolFlag{Name: "anonymous", Usage: "disable ambient registry credentials"}, &cli.BoolFlag{Name: "plain-http", Usage: "use HTTP for a local registry"},
 				}, commandPresentationFlags()...),
 				Action: func(c *cli.Context) (returnedErr error) {
 					view, err := selectCommandPresentation(c)

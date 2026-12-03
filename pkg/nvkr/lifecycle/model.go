@@ -50,9 +50,9 @@ const (
 	OutputBundle               = definition.OutputBundle
 	OutputDiskImage            = definition.OutputDiskImage
 	OutputDebianPackage        = definition.OutputDebianPackage
-	LaneQualified              = "qualified"
-	LanePipeline               = "pipeline-attested"
-	LaneUnqualified            = "static-unqualified"
+	LaneQualified              = string(factory.TierQualified)
+	LanePipeline               = string(factory.TierPipelineAttested)
+	LaneUnqualified            = string(factory.TierStaticUnqualified)
 	LaneLocalExecution         = string(factory.TierLocalExecution) // ADR-18 §8 local publication profile; never release scope
 	ScopeAuthenticity          = "authenticity"
 	ScopeArtifactPublication   = "artifact-publication"
