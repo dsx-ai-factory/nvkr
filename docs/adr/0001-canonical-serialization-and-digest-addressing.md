@@ -109,7 +109,7 @@ within the same family from being interpreted.
 - A separate **`--pretty` view** may render an object for humans. It is **display-only and never hashed**.
   Run Plan inspection validates the complete canonical source before producing text, pretty JSON, graph
   projections or semantic comparisons. These descriptive outputs cannot replace a canonical Plan or restore
-  execution/evidence authority. The exact `run plan --json` result has no appended whitespace.
+  execution/evidence authority. The exact `run plan --format json` result has no appended whitespace.
 - **Result streams** (canonical objects) go to **stdout** or `--out` files; **logs and diagnostics** go to
   **stderr**; `--output json` emits **exactly one** canonical document. `stdout` never carries a log line, so
   results are always machine-consumable.
