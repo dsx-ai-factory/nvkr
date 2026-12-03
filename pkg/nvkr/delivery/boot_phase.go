@@ -144,8 +144,11 @@ func WithBootPhase(ctx context.Context, request BootPhaseRequest, options S3Obje
 	}
 	s3 := request.Destination.S3
 	timeout := time.Duration(request.Destination.EffectiveTransfer().OperationTimeoutSeconds) * time.Second
+	// A referenced owner is resolved by the job; admitObjectOptions below then
+	// requires exactly twelve digits. A literal owner must match the Plan.
 	if options.Region != s3.Region || options.Endpoint != s3.Endpoint || options.Bucket != s3.Bucket || options.Prefix != s3.Prefix ||
-		options.ExpectedBucketOwner != s3.ExpectedBucketOwner || options.Addressing != s3.Addressing || options.OperationTimeout != timeout {
+		(s3.ExpectedBucketOwner != "" && options.ExpectedBucketOwner != s3.ExpectedBucketOwner) ||
+		options.Addressing != s3.Addressing || options.OperationTimeout != timeout {
 		return e.New(e.CodeVerifyFailed, "boot phase runtime destination differs from its admitted configuration")
 	}
 	if options.CleanupTimeout != 0 && options.CleanupTimeout != time.Minute {
