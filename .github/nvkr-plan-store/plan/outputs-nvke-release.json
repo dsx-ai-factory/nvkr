@@ -1,47 +1,10 @@
 [
   {
     "artifactId": "package/aicr-inventory",
-    "components": null,
-    "derived": {
-      "encoding": "aicr-inventory-v1",
-      "inputs": [
-        {
-          "buildDigest": "sha256:456d2d4697a8e36468e66fc7b16fb356f675b0deb617d7f86e1d6ac6f255af3b",
-          "kind": "helm-oci",
-          "name": "controller-chart"
-        },
-        {
-          "buildDigest": "sha256:357bf729dab423caa30620ea59658c77e8a2e2d4c781a6f68fa40f3b8d728fbf",
-          "kind": "helm-oci",
-          "name": "nktp"
-        },
-        {
-          "buildDigest": "sha256:6ff4ce3e7c4e361e60a2c3d31ddea52b1c8168f8b5e18d568e7c9dbd0b58efe9",
-          "kind": "oci",
-          "name": "nvke-controller"
-        },
-        {
-          "buildDigest": "sha256:52f24a801a287763679c9cec540af6751c4fea63781922b45409af5a98dee20d",
-          "kind": "helm-oci",
-          "name": "postgresql"
-        },
-        {
-          "buildDigest": "sha256:fd6fb5db96727b10307394ff1d158dfcf60fdfa0f7ea32d9a7a5bb9bf5b4dc12",
-          "kind": "helm-oci",
-          "name": "spire"
-        },
-        {
-          "buildDigest": "sha256:d73672244fa7ed51044ae2c8654eae25e0921f567ba480e3f92626361bd9948a",
-          "kind": "helm-oci",
-          "name": "spire-crds"
-        },
-        {
-          "buildDigest": "sha256:e09c78f63d4bcdbf48bb19ccbd75395aba819a3d8dbd48f88bca8364ea11f6fe",
-          "kind": "helm-oci",
-          "name": "temporal"
-        }
-      ]
-    },
+    "buildDigest": "sha256:25dbf57085835a67776b02e4bf9f74930605085873891ea821a356496196b1d9",
+    "components": [
+      "aicr-inventory"
+    ],
     "kind": "bundle-oci",
     "name": "aicr-inventory"
   },
@@ -391,7 +354,7 @@
   },
   {
     "artifactId": "package/controller-chart",
-    "buildDigest": "sha256:456d2d4697a8e36468e66fc7b16fb356f675b0deb617d7f86e1d6ac6f255af3b",
+    "buildDigest": "sha256:42dae3193f8999b0255a0c3aa0ddd7f8fa31cdd7b4a673283dc9a0c3d8701691",
     "components": [
       "nvke-controller-chart"
     ],
@@ -524,7 +487,7 @@
   },
   {
     "artifactId": "package/nktp",
-    "buildDigest": "sha256:357bf729dab423caa30620ea59658c77e8a2e2d4c781a6f68fa40f3b8d728fbf",
+    "buildDigest": "sha256:13f79b9767087322fbc44ac5cb60892e68eeb622ecbd978d41fe34e00aa57fad",
     "components": [
       "nktp-chart-release"
     ],

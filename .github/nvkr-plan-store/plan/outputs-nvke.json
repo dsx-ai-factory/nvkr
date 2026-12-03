@@ -345,7 +345,7 @@
   },
   {
     "artifactId": "package/controller-chart",
-    "buildDigest": "sha256:456d2d4697a8e36468e66fc7b16fb356f675b0deb617d7f86e1d6ac6f255af3b",
+    "buildDigest": "sha256:42dae3193f8999b0255a0c3aa0ddd7f8fa31cdd7b4a673283dc9a0c3d8701691",
     "components": [
       "nvke-controller-chart"
     ],
@@ -478,7 +478,7 @@
   },
   {
     "artifactId": "package/nktp",
-    "buildDigest": "sha256:357bf729dab423caa30620ea59658c77e8a2e2d4c781a6f68fa40f3b8d728fbf",
+    "buildDigest": "sha256:13f79b9767087322fbc44ac5cb60892e68eeb622ecbd978d41fe34e00aa57fad",
     "components": [
       "nktp-chart-release"
     ],

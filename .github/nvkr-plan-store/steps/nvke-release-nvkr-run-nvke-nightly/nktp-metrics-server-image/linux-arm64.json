@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:831d6d40f45487a9e590c63ce019fe2c4689448d78f37dd36a45a7a11bbe607e",
-  "catalogDigest": "sha256:fb467ea57ff95d06ef0560687fcc1355e872d94410b8ffaee224bf497ead54c0",
+  "catalogDigest": "sha256:861ea7f731b229bb98cad3eabf8f15cc5d20a14aed6ea0c01f7486dcc7e3c5c6",
   "components": [
     "nktp-metrics-server-image"
   ],

@@ -1,6 +1,6 @@
 {
-  "buildDigest": "sha256:456d2d4697a8e36468e66fc7b16fb356f675b0deb617d7f86e1d6ac6f255af3b",
-  "catalogDigest": "sha256:fb467ea57ff95d06ef0560687fcc1355e872d94410b8ffaee224bf497ead54c0",
+  "buildDigest": "sha256:42dae3193f8999b0255a0c3aa0ddd7f8fa31cdd7b4a673283dc9a0c3d8701691",
+  "catalogDigest": "sha256:861ea7f731b229bb98cad3eabf8f15cc5d20a14aed6ea0c01f7486dcc7e3c5c6",
   "components": [
     "nvke-controller-chart"
   ],
@@ -62,6 +62,13 @@
         ],
         "network": "none",
         "outputType": "tarball",
+        "patches": [
+          {
+            "content": "diff --git a/controller/deploy/charts/controller/templates/tests/test-connection.yaml b/controller/deploy/charts/controller/templates/tests/test-connection.yaml\n--- a/controller/deploy/charts/controller/templates/tests/test-connection.yaml\n+++ b/controller/deploy/charts/controller/templates/tests/test-connection.yaml\n@@ -1,16 +1,18 @@\n+{{- if dig \"enabled\" true (.Values.tests | default dict) }}\n apiVersion: v1\n kind: Pod\n metadata:\n   name: \"{{ include \"controller.fullname\" . }}-test-connection\"\n   namespace: {{ include \"controller.namespace\" . }}\n   labels:\n     {{- include \"controller.labels\" . | nindent 4 }}\n   annotations:\n     \"helm.sh/hook\": test\n spec:\n   containers:\n     - name: wget\n       image: busybox\n       command: ['wget']\n       args: ['{{ include \"controller.fullname\" . }}:{{ .Values.service.port }}']\n   restartPolicy: Never\n+{{- end }}\n",
+            "name": "patches/controller-tests-toggle.patch",
+            "sha256": "sha256:cad318dd4720806a427224f6bc82c87e60fac2b1bf0a9900c5b64cb9a021e7e2"
+          }
+        ],
         "platform": "linux/amd64",
         "sourceCommit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
         "sourceDest": "source-1ccfbe41b28eaf40d7aef2c0435d4ddea55a3b56df96efd82219be97952f8063",
@@ -127,6 +134,13 @@
         }
       },
       "outputType": "tarball",
+      "patches": [
+        {
+          "content": "diff --git a/controller/deploy/charts/controller/templates/tests/test-connection.yaml b/controller/deploy/charts/controller/templates/tests/test-connection.yaml\n--- a/controller/deploy/charts/controller/templates/tests/test-connection.yaml\n+++ b/controller/deploy/charts/controller/templates/tests/test-connection.yaml\n@@ -1,16 +1,18 @@\n+{{- if dig \"enabled\" true (.Values.tests | default dict) }}\n apiVersion: v1\n kind: Pod\n metadata:\n   name: \"{{ include \"controller.fullname\" . }}-test-connection\"\n   namespace: {{ include \"controller.namespace\" . }}\n   labels:\n     {{- include \"controller.labels\" . | nindent 4 }}\n   annotations:\n     \"helm.sh/hook\": test\n spec:\n   containers:\n     - name: wget\n       image: busybox\n       command: ['wget']\n       args: ['{{ include \"controller.fullname\" . }}:{{ .Values.service.port }}']\n   restartPolicy: Never\n+{{- end }}\n",
+          "name": "patches/controller-tests-toggle.patch",
+          "sha256": "sha256:cad318dd4720806a427224f6bc82c87e60fac2b1bf0a9900c5b64cb9a021e7e2"
+        }
+      ],
       "platforms": [
         "linux/amd64",
         "linux/arm64"
