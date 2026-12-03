@@ -35,10 +35,10 @@ the deployed Temporal image bytes. Remove it when issue 644 supplies digest supp
 
 ## Ownership and credentials
 
-The prepared site PostgreSQL and Temporal values come from
+The prepared site PostgreSQL, Temporal and SPIRE values come from
 [NVKE's draft catalog](https://github.com/dsx-ai-factory/nvke/tree/42ce4803d9ce396d875a8ea5e605bb41938a10cd/aicr-catalog),
 with credential references and inventory-filled image fields. They target chart
-versions 18.5.15 and 0.74.0 respectively. They do not select a seed database.
+versions 18.5.15, 0.74.0 and 0.30.1 respectively. They do not select a seed database.
 
 Operators create `nvke-postgresql` in namespace `postgres`, with the
 `postgres-password` key, and `temporal-postgresql-default` and
@@ -50,6 +50,13 @@ PostgreSQL's `global.security.allowInsecureImages` permits the image repository
 relocation performed by inventory bindings. The rendered-image check still
 requires the inventory's exact digest reference. The placeholder image fields
 must be filled before these values can be used.
+
+SPIRE reads digest values from its image `tag` fields. Bindings must write those
+fields as digests and keep each image `registry` empty, because the bound
+repository already includes its registry. Helm test hooks remain enabled and
+their images are part of the coverage check. Operators supply the trust domain,
+OIDC issuer address and certificate issuer, and the TPM hashes ConfigMap; the
+example domain and addresses in the site values are not installation defaults.
 
 NVKR maintainers review tool pins, producer layout and checks. NVKE chart owners
 review recipe values, bindings and role/provider content; NKTP maintainers review
