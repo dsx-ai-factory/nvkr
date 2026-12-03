@@ -49,7 +49,23 @@ admission before work. The destination must be fixed at Plan compilation. A diff
 derivation, Build Digest, evidence and publication; copying or rewriting an old inventory does not authorize
 new locations. Other Environment changes remain bound by Environment and Plan identity. This exception
 does not change source producer identities, signing policy, credentials or the downstream deployment boundary.
-Catalog and installer derivations are deferred. This member is artifact bytes, not an ADR-31 description.
+This member is artifact bytes, not an ADR-31 description. Other inventory schemas, fully rendered catalog
+and installer derivations remain unadmitted and fail closed.
+
+The designed management-bundle extension in [ADR-33](0033-management-cluster-bundle-inputs.md) moves the
+derivation to a catalog `release-inventory` component emitting one regular file. Its canonical tagged
+`nvkr.build` projection retains the schema, prefix and sorted named material formats and Build Digests.
+Standalone delivery retains the archive above. Recipe and bundle builds consume the authenticated file
+after sibling packaging, so publication binding propagates through their material edges. The compiler
+computes publication requirements from the complete closure and refuses build-only or attempt-relocated
+execution before work. A prefix change requires a new inventory and consuming bundle; ordinary sibling
+Build identities remain unchanged. No Release or registry readback is allowed.
+
+This extension is designed, not implemented. Bundles carry references to charts and image indexes in the
+same Release, not their bytes. Offline AICR execution receives no credentials; the Run's input reader and
+publication writer remain separate scoped principals. Bundle read access, chart pulls and node image pulls
+are downstream credential uses. A signature on a reference bundle does not verify a chart archive fetched
+by version at install time, validate install-time values or establish deployment acceptance.
 
 A proposed catalog-owned downstream renderer consumes serving configuration as content. Its Build includes that configuration,
 render profile and selected producer Build dependencies. Mapping changes alter its Build, artifact and enclosing identities;
