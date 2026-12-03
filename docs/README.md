@@ -152,7 +152,7 @@ defines, such as NVKE's install manifest, from a verified Release and signing it
 
 [ADR-34: Management-cluster bundle inputs](adr/0034-management-cluster-bundle-inputs.md) records the
 file-capture and directory-staging contract, which is implemented and contract-tested. Publication-bound
-inventory consumers, native in-Run toolchains and management-bundle delivery remain planned. Its
+inventory consumers and native in-Run toolchains are implemented; management-bundle acceptance remains pending. Its
 [ledger](adr/reconciliation/adr-34.md) records implementation and evidence separately.
 
 [Development](../DEVELOPMENT.md) covers setup, package ownership, generated files, and the completion gate.

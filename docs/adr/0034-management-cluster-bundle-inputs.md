@@ -1,7 +1,7 @@
 # ADR-34 — Management-cluster bundle inputs
 
 - **Decision status:** Accepted design (2026-12-02), management-cluster bundles with in-Run toolchains under [#615](https://github.com/dsx-ai-factory/nvkr/issues/615).
-- **Implementation maturity:** Authored input capture and staging, inventory production and ordinary composite outputs are implemented. [Reconciliation](reconciliation/adr-34.md) records the remaining management-bundle capabilities separately.
+- **Implementation maturity:** Authored input capture and staging, inventory production, binding name/kind checks and ordinary composite outputs are implemented. [Reconciliation](reconciliation/adr-34.md) records the remaining management-bundle capabilities separately.
 - **Acceptance-test maturity:** Required cases below are not executed evidence. No management bundle, hosted Run or install is recorded by this decision.
 - **Deciders:** njhensley
 - **Index:** ADR-34 in the consolidated NVKR ADR set.
@@ -124,7 +124,8 @@ image Build identities remain destination-free.
 
 ### 5. Planning checks names and kinds; AICR checks coverage
 
-The inventory's `bindings` field names an `aicr.run/v1beta1` `ArtifactBindings` document. NVKR reads the keys
+The inventory's `bindings` field names an `aicr.run/v1beta1` `ArtifactBindings` document. Catalog overlays
+must preserve the binding path and captured bytes; they cannot author, replace or remove them. NVKR reads the keys
 of `charts`, `images` and `ignoredArtifacts`, without interpreting values, overlays or component selection.
 Unknown API version or kind, malformed maps, ambiguous names and unknown input forms fail closed. At every
 Plan compilation boundary, including generation, drift checks and nightly dispatch, all three rules hold:

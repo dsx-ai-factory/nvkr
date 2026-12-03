@@ -158,15 +158,16 @@ _Avoid_: Release readback, unsigned description, source producer
 
 **Management-cluster bundle**:
 A designed reference-only AICR bundle, with product-owned recipes and configs beside the producer catalog.
-AICR owns selection and rendering; NVKR's planned name/kind checks do not prove selected-component coverage.
+AICR owns selection and rendering; NVKR's implemented name/kind checks do not prove selected-component coverage.
 Its inventory binds the publication namespace; image references name one index covering both native Linux
 architectures, except for ADR-34's three explicitly allowed Temporal 0.74.0 image tags.
 Those tags do not authenticate deployed image bytes. The toolchain is built inside the Run,
 and AICR executes offline without credentials.
 The Run's registry reader and publication writer are separate from downstream install credentials. Values
 may name Secrets but never contain their values. Chart archive verification and installation are downstream.
-The Run-built runtime route is implemented, with local ARM64 execution evidence;
-the complete management-bundle extension remains unimplemented. Seed PostgreSQL awaits NVKE input.
+The Run-built runtime route is implemented, with local ARM64 execution evidence.
+File capture, staging, inventory production and name/kind checks are implemented.
+[ADR-34 reconciliation](docs/adr/reconciliation/adr-34.md) owns current acceptance and product-input status.
 _Avoid_: Installation schema, vendored dependencies, cluster acceptance, seventh lifecycle object
 
 **Disk-image output**:
