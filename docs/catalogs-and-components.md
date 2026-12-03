@@ -377,6 +377,28 @@ outputs, and selecting it fails until layout import is available. Execution requ
 and [reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/README.md) record the
 remaining limits.
 
+## Designed management-bundle inputs
+
+[ADR-33](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0033-management-cluster-bundle-inputs.md)
+records a design, not currently accepted catalog syntax. It adds `files` and `{{.File "<path>"}}` for
+catalog-relative captured files, and regular-file material placement inside a declared directory. A sorted
+path/size/mode/hash manifest enters Build identity; the executor authenticates and re-hashes staged bytes.
+
+The designed `release-inventory` builder emits a `file` with `schema: aicr-inventory-v1`; its `materials`
+name this Run's chart/image outputs and its `bindings` file enables plan-time name/kind checks. Inventory
+production follows sibling packaging and precedes recipe/bundle builds. Ordinary composite-owned outputs
+replace `derivedOutputs` through explicit schema migration. No new delivery format is introduced.
+
+Management recipe and bundle producers require toolchains built inside the Run on native Linux AMD64 and
+ARM64. The example above describes the existing pinned-tool route. Planning does not run AICR or prove
+coverage: a selected Helm component with no binding passes name checks but must fail
+AICR resolution. Bundles contain references, including one image-index reference for both architectures,
+not chart or image bytes. AICR runs offline without credentials; the rest of the Run and downstream installs
+use their separately scoped credentials. Values can name Secrets but cannot contain secret values.
+
+These fields and routes are unavailable until implemented. The
+[ledger](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-33.md) records the gap.
+
 ## Build tools and version stamps
 
 The catalog also selects how source components are built:
