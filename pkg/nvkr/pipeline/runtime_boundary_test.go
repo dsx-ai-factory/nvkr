@@ -111,3 +111,17 @@ func TestProducedRuntimeFixedVerificationRequiresReceipt(t *testing.T) {
 		}
 	}
 }
+
+func TestProducedRuntimeRefusesInlinePackaging(t *testing.T) {
+	node := sampleGraph().Nodes[0]
+	node.Toolchain, node.ToolchainPlatform = "", ""
+	node.ToolchainProducer = &ir.RuntimeProducer{Name: "runtime", Component: "runtime", Platform: node.Platform, BuildDigest: FileDigest([]byte("build"))}
+	root := filepath.Join(t.TempDir(), "absent")
+	result, err := (Local{}).ExecNode(node, RunOptions{Ctx: t.Context(), Launch: true, Package: true, RuntimeTool: &ProducedRuntime{}, PackageDir: root, SourceRoot: root})
+	if result != nil || code(err) != e.CodeEngineCapability {
+		t.Fatalf("inline package admitted: %v, %v", result, err)
+	}
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Fatal("refused packaging created outputs")
+	}
+}

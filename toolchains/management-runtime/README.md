@@ -43,3 +43,7 @@ Ordinary source packaging producers may also select `toolchainTool` with
 `builderType: oci-hermetic`, no vendoring command and offline execution. They need
 a source-built runtime containing their declared tools. This minimal AICR runtime
 contains neither shell nor tar and therefore cannot run chart packaging commands.
+
+The factory packages completed source outputs in a separate operation. Direct
+pipeline execution with inline packaging is unavailable for Run-built runtimes;
+it is refused before acquisition or output work.

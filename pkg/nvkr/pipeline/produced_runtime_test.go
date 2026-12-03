@@ -216,7 +216,7 @@ func TestProducedRuntimeProcessContinuity(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("runtime consumption requires native Linux")
 	}
-	for _, change := range []string{"exact", "manifest", "daemon", "image", "archive", "closed", "wrong build"} {
+	for _, change := range []string{"exact", "manifest", "daemon", "image", "archive", "closed", "wrong build", "unsupported runtime"} {
 		t.Run(change, func(t *testing.T) {
 			opts := RunOptions{SourceRoot: filepath.Join(t.TempDir(), "src")}
 			graph := sampleGraph()
@@ -277,6 +277,20 @@ run|create) exit 0;;
 esac
 `, filepath.Join(dir, "loaded"), filepath.Join(dir, "loads"), filepath.Join(dir, "daemon"), imageID, filepath.Join(dir, "image")))
 			binary := filepath.Join(dir, "docker")
+			if change == "unsupported runtime" {
+				unsupported := filepath.Join(dir, "unsupported")
+				if err := os.Rename(binary, unsupported); err != nil {
+					t.Fatal(err)
+				}
+				_, err := receipt.prepare(t.Context(), unsupported, digest, node.Component, node.Platform)
+				if code(err) != e.CodeEngineCapability {
+					t.Fatalf("unsupported runtime: %v", err)
+				}
+				if _, err := os.Stat(filepath.Join(dir, "loads")); !os.IsNotExist(err) {
+					t.Fatal("unsupported runtime executed before admission")
+				}
+				return
+			}
 			if _, err := receipt.prepare(t.Context(), binary, digest, node.Component, node.Platform); err != nil {
 				t.Fatal(err)
 			}
