@@ -921,6 +921,11 @@ func unpackSource(ctx context.Context, file io.Reader, rootAbs string, cleanAllo
 			if !validSymlinkText(header.Linkname) {
 				return e.New(e.CodeVerifyFailed, "transport symlink %s has invalid link text", name)
 			}
+			// Chart extraction admits content to Helm's file readers, rather than
+			// carrying inert source bytes. Retain its confined-target contract.
+			if allowCompressed && !chartSymlinkWithin(filepath.ToSlash(filepath.Dir(name)), header.Linkname, containingTransportRoot(name, cleanAllowed)) {
+				return e.New(e.CodeVerifyFailed, "chart symlink %s escapes its chart root", name)
+			}
 			if err := stageRoot.Symlink(header.Linkname, filepath.FromSlash(name)); err != nil {
 				return e.Wrap(e.CodeVerifyFailed, err, "creating transport symlink %s", name)
 			}
@@ -1319,6 +1324,14 @@ func containingTransportRoot(name string, roots []string) string {
 // directory remain confined separately; no operation follows a transported link.
 func validSymlinkText(target string) bool {
 	return target != "" && !strings.ContainsRune(target, '\x00')
+}
+
+func chartSymlinkWithin(parent, target, base string) bool {
+	if !validSymlinkText(target) || filepath.IsAbs(target) {
+		return false
+	}
+	resolved := filepath.ToSlash(filepath.Clean(filepath.Join(filepath.FromSlash(parent), target)))
+	return resolved == base || strings.HasPrefix(resolved, base+"/")
 }
 
 func transportError(ctx context.Context, code e.Code, err error, format string, args ...any) error {

@@ -1,6 +1,6 @@
 {
-  "buildDigest": "sha256:dea46335bcf3d9161897bc6c63b4edff08eaad1b4944e6f12edc3514f5f9dc53",
-  "catalogDigest": "sha256:1269df77ee9de6c769825ec61e806f17e06637a0db39c63231f3ad465d5d102e",
+  "buildDigest": "sha256:e5bb6d0491dce1df90257646dc0624ac269dce65b523fb7dba7908988bba2d8b",
+  "catalogDigest": "sha256:63058dd1835fe2c5b5f607deb684c79945eae2afb1eefcbf44d9a099bdfa88f7",
   "components": [
     "nico-core-image"
   ],
@@ -70,14 +70,14 @@
         "id": "build-nico-core-image",
         "kind": "build",
         "needs": [
-          "fetch-source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109"
+          "fetch-source-f716ca7b766dceb593a27f38010b3a04d35dada9c22c1e9b969b98c6389e40a1"
         ],
         "network": "default",
         "outputType": "oci-image",
         "platform": "linux/arm64",
         "sourceCommit": "abc446b33dc773d9b8c7f41b54cccf812758b165",
-        "sourceDest": "source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109",
-        "sourcePreparationDigest": "sha256:75963f03caddc7881e4dc31511d76aa7f38d21a7e17977fc456f85468f362274",
+        "sourceDest": "source-f716ca7b766dceb593a27f38010b3a04d35dada9c22c1e9b969b98c6389e40a1",
+        "sourcePreparationDigest": "sha256:1169dd98138b3cc9419e5e07458b25285d09f1fd50d2fa6c1d4be39623e6dfa7",
         "sourceReadOnly": true,
         "sourceTreeHash": "328295ebab68c4895083b76233f9a8d2803b3045",
         "toolchain": "moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4",
@@ -88,19 +88,12 @@
       },
       {
         "commit": "abc446b33dc773d9b8c7f41b54cccf812758b165",
-        "dest": "source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109",
-        "id": "fetch-source-d0e0354679db137175e0ede7eef1a4b758940a27a9fd2d6ba23f98d7f247c109",
+        "dest": "source-f716ca7b766dceb593a27f38010b3a04d35dada9c22c1e9b969b98c6389e40a1",
+        "id": "fetch-source-f716ca7b766dceb593a27f38010b3a04d35dada9c22c1e9b969b98c6389e40a1",
         "kind": "fetch",
         "network": "default",
         "repo": "https://github.com/dsx-ai-factory/infra-controller",
         "sourcePreparation": {
-          "patches": [
-            {
-              "content": "diff --git a/pxe/mkosi.profiles/scout-oss-aarch64/mkosi.extra/etc/systemd/system/multi-user.target.wants/forge-scout.service b/pxe/mkosi.profiles/scout-oss-aarch64/mkosi.extra/etc/systemd/system/multi-user.target.wants/forge-scout.service\nindex 419854ac82655ddd5dd7b081450fff5632bf4299..96a46204f4a7a75ac924ca9f265d620a30d70cae 120000\n--- a/pxe/mkosi.profiles/scout-oss-aarch64/mkosi.extra/etc/systemd/system/multi-user.target.wants/forge-scout.service\n+++ b/pxe/mkosi.profiles/scout-oss-aarch64/mkosi.extra/etc/systemd/system/multi-user.target.wants/forge-scout.service\n@@ -1 +1 @@\n-/etc/systemd/system/forge-scout.service\n\\ No newline at end of file\n+../forge-scout.service\n\\ No newline at end of file\n",
-              "name": "patches/relative-scout-service.patch",
-              "sha256": "sha256:2b95af22fa3aff1e50ed6cdcd0645cba830597523f5e34c6b4c87b882eff6c84"
-            }
-          ],
           "submodules": [
             {
               "commit": "8551df0d3ac4ed51a67d4a5148a7646493a30e10",
@@ -138,7 +131,7 @@
             }
           ]
         },
-        "sourcePreparationDigest": "sha256:75963f03caddc7881e4dc31511d76aa7f38d21a7e17977fc456f85468f362274",
+        "sourcePreparationDigest": "sha256:1169dd98138b3cc9419e5e07458b25285d09f1fd50d2fa6c1d4be39623e6dfa7",
         "treeHash": "328295ebab68c4895083b76233f9a8d2803b3045",
         "vendorImage": "moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4",
         "vendorSpecDigest": "sha256:c5d8e2b1623e31ad8864aa9b8cf823cca004f3f45fa490a18f63aaf839216c62"
@@ -178,13 +171,6 @@
       "repo": "https://github.com/dsx-ai-factory/infra-controller",
       "sourceDateEpoch": 1793405579,
       "sourcePreparation": {
-        "patches": [
-          {
-            "content": "diff --git a/pxe/mkosi.profiles/scout-oss-aarch64/mkosi.extra/etc/systemd/system/multi-user.target.wants/forge-scout.service b/pxe/mkosi.profiles/scout-oss-aarch64/mkosi.extra/etc/systemd/system/multi-user.target.wants/forge-scout.service\nindex 419854ac82655ddd5dd7b081450fff5632bf4299..96a46204f4a7a75ac924ca9f265d620a30d70cae 120000\n--- a/pxe/mkosi.profiles/scout-oss-aarch64/mkosi.extra/etc/systemd/system/multi-user.target.wants/forge-scout.service\n+++ b/pxe/mkosi.profiles/scout-oss-aarch64/mkosi.extra/etc/systemd/system/multi-user.target.wants/forge-scout.service\n@@ -1 +1 @@\n-/etc/systemd/system/forge-scout.service\n\\ No newline at end of file\n+../forge-scout.service\n\\ No newline at end of file\n",
-            "name": "patches/relative-scout-service.patch",
-            "sha256": "sha256:2b95af22fa3aff1e50ed6cdcd0645cba830597523f5e34c6b4c87b882eff6c84"
-          }
-        ],
         "submodules": [
           {
             "commit": "8551df0d3ac4ed51a67d4a5148a7646493a30e10",

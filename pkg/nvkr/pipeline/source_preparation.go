@@ -227,32 +227,53 @@ func exportPreparedParent(node ir.Node, dir string, opts RunOptions) (string, fu
 
 func verifyPreparedSource(node ir.Node, dir string, opts RunOptions) (string, error) {
 	defer sourcePreparationTiming(opts, node.ID, "reconstruct and compare")()
-	if err := ir.ValidateSourcePreparation(node); err != nil {
-		return "", err
-	}
-	stage, cleanup, err := exportPreparedParent(node, dir, opts)
+	stage, cleanup, err := reconstructPreparedSource(node, dir, opts)
 	if err != nil {
 		return "", err
 	}
 	defer cleanup()
+	return preparedTreeDigest(opts.ctx(), dir, stage)
+}
+
+func reconstructPreparedSource(node ir.Node, dir string, opts RunOptions) (stage string, cleanup func(), err error) {
+	if err := ir.ValidateSourcePreparation(node); err != nil {
+		return "", nil, err
+	}
+	stage, cleanup, err = exportPreparedParent(node, dir, opts)
+	if err != nil {
+		return "", nil, err
+	}
+	defer func() {
+		if err != nil {
+			cleanup()
+		}
+	}()
 	if node.SourcePreparation != nil {
 		for _, child := range node.SourcePreparation.Submodules {
 			instruction, err := childSourceNode(child)
 			if err != nil {
-				return "", err
+				return "", cleanup, err
 			}
 			childDirectory := filepath.Join(dir, ".git", "nvkr-materials", instruction.Dest)
 			// Reconstruct the child recursively, including ordinary children with
 			// no preparation. An unsigned child receipt cannot bless altered bytes.
-			if _, err := verifyPreparedSource(instruction, childDirectory, opts); err != nil {
-				return "", err
+			childStage, childCleanup, err := reconstructPreparedSource(instruction, childDirectory, opts)
+			if err != nil {
+				return "", cleanup, err
 			}
-			if err := copyPreparedChild(opts.ctx(), childDirectory, stage, child.Path); err != nil {
-				return "", err
+			// Compare the restored child but copy only the private reconstruction.
+			// A later edit to that child must not enter the parent's expected tree.
+			_, err = preparedTreeDigest(opts.ctx(), childDirectory, childStage)
+			if err == nil {
+				err = copyPreparedChild(opts.ctx(), childStage, stage, child.Path)
+			}
+			childCleanup()
+			if err != nil {
+				return "", cleanup, err
 			}
 		}
 	}
-	return preparedTreeDigest(opts.ctx(), dir, stage)
+	return stage, cleanup, nil
 }
 
 func sourcePreparationTiming(opts RunOptions, source, phase string) func() {

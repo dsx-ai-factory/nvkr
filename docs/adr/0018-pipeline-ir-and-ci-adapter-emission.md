@@ -1194,10 +1194,11 @@ Each fetched source transports its exact receipt file, using the pipeline module
 path mapping. A receipt carrier must not include the shared receipt directory: independent fetch jobs can
 otherwise claim the same immutable destination during finalization. The path is a transport description;
 receipt authentication and no-replace restoration remain mandatory.
-Source and archive symlinks are stored, hashed and restored as exact link text, including absolute,
+Source and workspace-carrier symlinks are stored, hashed and restored as exact link text, including absolute,
 escaping and dangling targets. Acquisition, export, hashing and restoration never resolve those targets.
 Directory traversal and restore writes still refuse symlinked parent components; archive member names
 must remain beneath their declared roots. A stored link grants no authority to read its target.
+Helm chart extraction separately retains confined targets because Helm consumes those files.
 
 GitHub may share source acquisition within one Run. The projection selects one network-fetch owner for
 each exact repository URL, commit and tree, and one prepared-closure owner for each additional vendor

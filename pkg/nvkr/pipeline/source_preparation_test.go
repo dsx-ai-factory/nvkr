@@ -39,11 +39,23 @@ type preparationMutationWriter struct {
 	t         *testing.T
 	directory string
 	mutated   bool
+	trigger   string
+	remaining int
+	before    string
 }
 
 func (w *preparationMutationWriter) Write(data []byte) (int, error) {
-	if !w.mutated && strings.Contains(string(data), "fetch-parent — prepare elapsed") {
+	if !w.mutated && strings.Contains(string(data), w.trigger) {
+		w.remaining--
+		if w.remaining != 0 {
+			return len(data), nil
+		}
 		w.mutated = true
+		var err error
+		w.before, err = sourceTreeDigestContext(w.t.Context(), w.directory)
+		if err != nil {
+			w.t.Fatal(err)
+		}
 		if err := os.WriteFile(filepath.Join(w.directory, "target"), []byte("changed after preparation\n"), 0o644); err != nil {
 			w.t.Fatal(err)
 		}
@@ -78,7 +90,7 @@ func TestPreparedSourceRejectsSharedSeedBeforeWorkspace(t *testing.T) {
 }
 
 func TestPreparedSourceAcquiresChildAndPatchesSymlink(t *testing.T) {
-	for _, scenario := range []string{"valid", "held Linux", "nested child", "retry without receipt", "unpatched retry without receipt", "forged without receipt", "mutation after preparation", "forged parent receipt", "forged child receipt", "forged child material", "forged object", "forged child object", "fetch reuse", "fetch preparation drift", "wrong child tree", "patch drift", "unpatched", "patch introduces escape", "absolute child link"} {
+	for _, scenario := range []string{"valid", "held Linux", "nested child", "retry without receipt", "unpatched retry without receipt", "forged without receipt", "mutation after preparation", "mutation after comparison", "forged parent receipt", "forged child receipt", "forged child material", "forged object", "forged child object", "fetch reuse", "fetch preparation drift", "wrong child tree", "patch drift", "unpatched", "patch introduces escape", "absolute child link"} {
 		t.Run(scenario, func(t *testing.T) {
 			if scenario == "held Linux" && runtime.GOOS != "linux" {
 				t.Skip("held source fetch is Linux-only")
@@ -169,8 +181,12 @@ func TestPreparedSourceAcquiresChildAndPatchesSymlink(t *testing.T) {
 			node := ir.Node{Kind: ir.KindFetch, ID: "fetch-parent", Repo: "https://example.test/parent.git", Commit: parentCommit, TreeHash: parentTree, Dest: "parent", Network: ir.NetworkDefault,
 				VendorSpecDigest: vendor, SourcePreparation: preparation, SourcePreparationDigest: digest}
 			options := RunOptions{Ctx: t.Context(), SourceRoot: root, Stdout: io.Discard, Stderr: io.Discard}
-			mutation := &preparationMutationWriter{t: t, directory: dir}
-			if scenario == "mutation after preparation" {
+			mutation := &preparationMutationWriter{t: t, directory: dir, trigger: "fetch-parent — prepare elapsed", remaining: 1}
+			if scenario == "mutation after comparison" {
+				// Initial recovery probe, post-acquisition verification, final receipt comparison.
+				mutation.trigger, mutation.remaining = "fetch-parent — reconstruct and compare elapsed", 3
+			}
+			if strings.HasPrefix(scenario, "mutation after ") {
 				options.progress = &progressSink{w: mutation}
 			}
 			if scenario == "held Linux" {
@@ -201,6 +217,23 @@ func TestPreparedSourceAcquiresChildAndPatchesSymlink(t *testing.T) {
 			} else {
 				err = (Local{}).fetch(node, options)
 			}
+			if scenario == "mutation after comparison" {
+				if err != nil || !mutation.mutated {
+					t.Fatalf("mutation fixture: %v, mutated=%t", err, mutation.mutated)
+				}
+				path, pathErr := sourceReceiptPath(root, node.Dest)
+				if pathErr != nil {
+					t.Fatal(pathErr)
+				}
+				receipt, exists, readErr := readSourceReceiptContext(t.Context(), path)
+				if readErr != nil || !exists || receipt.ClosureDigest != mutation.before {
+					t.Fatalf("receipt did not retain the compared digest: %+v %v", receipt, readErr)
+				}
+				if _, err := InspectRestoredSource(t.Context(), node, root); code(err) != e.CodeFetchFailed {
+					t.Fatalf("post-comparison mutation accepted: %v", err)
+				}
+				return
+			}
 			if scenario == "mutation after preparation" {
 				if !mutation.mutated {
 					t.Fatal("mutation fixture did not run")
@@ -227,9 +260,10 @@ func TestPreparedSourceAcquiresChildAndPatchesSymlink(t *testing.T) {
 				t.Fatal(err)
 			}
 			wantLink := "target"
-			if scenario == "unpatched" || scenario == "unpatched retry without receipt" {
+			switch scenario {
+			case "unpatched", "unpatched retry without receipt":
 				wantLink = "/target"
-			} else if scenario == "patch introduces escape" {
+			case "patch introduces escape":
 				wantLink = "../outside"
 			}
 			if got, err := os.Readlink(filepath.Join(dir, "link")); err != nil || got != wantLink {
@@ -237,6 +271,11 @@ func TestPreparedSourceAcquiresChildAndPatchesSymlink(t *testing.T) {
 			}
 			if got, err := os.ReadFile(filepath.Join(dir, "deps/child/child.txt")); err != nil || string(got) != "pinned child\n" {
 				t.Fatalf("child=%q: %v", got, err)
+			}
+			if scenario == "absolute child link" {
+				if got, err := os.Readlink(filepath.Join(dir, "deps/child/unsafe")); err != nil || got != "/outside" {
+					t.Fatalf("child link text=%q: %v", got, err)
+				}
 			}
 			if nested != nil {
 				if got, err := os.ReadFile(filepath.Join(dir, "deps/child/deps/leaf/leaf.txt")); err != nil || string(got) != "nested pinned child\n" {

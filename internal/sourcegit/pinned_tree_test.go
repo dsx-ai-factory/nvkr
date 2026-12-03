@@ -53,14 +53,15 @@ func TestExportPinnedTreeIgnoresLiveAttributes(t *testing.T) {
 	for _, scenario := range []string{"changed attributes", "tab filename", "system attributes disabled"} {
 		t.Run(scenario, func(t *testing.T) {
 			dir, commit := localFixtureRepository(t)
-			if scenario == "tab filename" {
+			switch scenario {
+			case "tab filename":
 				if err := os.WriteFile(filepath.Join(dir, "notes\t.gitmodules"), []byte("ordinary file\n"), 0o644); err != nil {
 					t.Fatal(err)
 				}
 				localFixtureGit(t, dir, "add", ".")
 				localFixtureGit(t, dir, "-c", "commit.gpgsign=false", "commit", "-qm", "tab filename")
 				commit = localFixtureGit(t, dir, "rev-parse", "HEAD")
-			} else if scenario == "changed attributes" {
+			case "changed attributes":
 				if err := os.WriteFile(filepath.Join(dir, ".gitattributes"), []byte("input.txt text eol=crlf\n"), 0o644); err != nil {
 					t.Fatal(err)
 				}

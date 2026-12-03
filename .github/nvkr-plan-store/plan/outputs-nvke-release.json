@@ -368,7 +368,7 @@
   },
   {
     "artifactId": "package/nico",
-    "buildDigest": "sha256:18283a31edb9f44bf2f3aa71c543a8c93eb8d7d72fbdd934a99a1e2d8dbdd038",
+    "buildDigest": "sha256:75d1bcf0ebf5ba8fd6990ad3a006c11428a987257ff8a085c5a3d9a03cfd54e0",
     "components": [
       "nico-chart"
     ],
@@ -377,7 +377,7 @@
   },
   {
     "artifactId": "package/nico-core-image",
-    "buildDigest": "sha256:49b7f7bee8ac94c72f12a08dbf69aa05e1cb5c31a29bc3a399ad6b78e92ec855",
+    "buildDigest": "sha256:7b526f22bacdddddbd56fd8b3ad37f76cb714ad9879adca7fc1820f9f39dc522",
     "components": [
       "nico-core-image"
     ],
@@ -385,7 +385,7 @@
       "children": [
         {
           "artifactId": "artifact/nico-core-image/linux/amd64/nico-core-image",
-          "buildDigest": "sha256:331c274c0fa73b1e11378fb2b4abf3e062920ebc21a5618fd2275981fe17a8cd",
+          "buildDigest": "sha256:d92ddcc43e614be4221d6f3e607f38345990a0838008f074507a2f8877983748",
           "buildTarget": "nico-core-image/linux/amd64",
           "component": "nico-core-image",
           "platform": "linux/amd64",
@@ -394,7 +394,7 @@
         },
         {
           "artifactId": "artifact/nico-core-image/linux/arm64/nico-core-image",
-          "buildDigest": "sha256:dea46335bcf3d9161897bc6c63b4edff08eaad1b4944e6f12edc3514f5f9dc53",
+          "buildDigest": "sha256:e5bb6d0491dce1df90257646dc0624ac269dce65b523fb7dba7908988bba2d8b",
           "buildTarget": "nico-core-image/linux/arm64",
           "component": "nico-core-image",
           "platform": "linux/arm64",
@@ -412,7 +412,7 @@
   },
   {
     "artifactId": "package/nico-flow",
-    "buildDigest": "sha256:73e5ac204c0bba26e8e3de9617e7f343c7dd84ef059abc1b100eac3ae6115b9f",
+    "buildDigest": "sha256:f0dee568ed070e92c9b3130b370f5507656847a0d198ec50258a53273ec31524",
     "components": [
       "nico-flow-chart"
     ],
@@ -421,7 +421,7 @@
   },
   {
     "artifactId": "package/nico-flow-image",
-    "buildDigest": "sha256:0ed97e5b45479ecb09e204e7e84e78198d91d2eb9f5ebf4e80af3a0b48ce2ee2",
+    "buildDigest": "sha256:1ea49fac08537ad06f2e9d895b5e0245768b96e702091537db8bb06153f83cce",
     "components": [
       "nico-flow-image"
     ],
@@ -429,7 +429,7 @@
       "children": [
         {
           "artifactId": "artifact/nico-flow-image/linux/amd64/nico-flow-image",
-          "buildDigest": "sha256:7a36b684bf663cfce54c4cb5c8cff69ef4b3165a6a0c040f1630344ba7eccb76",
+          "buildDigest": "sha256:d4ad835f5430c79d3075b1562b680f45dd3ae15cd2e05ab1baa07569ef3cbde2",
           "buildTarget": "nico-flow-image/linux/amd64",
           "component": "nico-flow-image",
           "platform": "linux/amd64",
@@ -438,7 +438,7 @@
         },
         {
           "artifactId": "artifact/nico-flow-image/linux/arm64/nico-flow-image",
-          "buildDigest": "sha256:1eb54711847a5fa47725f2ce8e1ab871b2422417dff6521cde856e4f6c56a6a6",
+          "buildDigest": "sha256:a1352e37de048cdd914a9253ed1bccfab2f3ae32770346e54f76b696bc31e484",
           "buildTarget": "nico-flow-image/linux/arm64",
           "component": "nico-flow-image",
           "platform": "linux/arm64",
@@ -456,7 +456,7 @@
   },
   {
     "artifactId": "package/nico-prereqs",
-    "buildDigest": "sha256:a1dbbd9d55f47b5462078410f84630a57ce160b54950d890c06e3e48117aa9bd",
+    "buildDigest": "sha256:758860574545db604b49e4a54dd105327112715a59dad85bcaae1eb96de0c5c6",
     "components": [
       "nico-prereqs-chart"
     ],
