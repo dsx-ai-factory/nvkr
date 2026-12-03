@@ -2000,10 +2000,11 @@ unattested nvkr build may sign only under this profile. ADR-16's local qualifica
 rules, which this profile does not change.
 
 Status: Environment admission, generation refusal for every engine and the `unqualified-local-execution` Plan
-tier are implemented. Local signing, the profile-bound builder and signer selection in provenance, consumer
-verification in this lane and object-store operation are deferred; until they land, a publishing local Run
-under the profile and every local-lane verification policy fail closed. [Reconciliation](reconciliation/adr-18.md)
-records status.
+tier are implemented. A publishing Linux local Run under the ephemeral-key signer signs with the key named at
+run time, and refuses a missing key and a GitHub Actions host before work. Consumer verification in this lane
+admits only that signer's fixed key identity and issuer. The private Sigstore and public-keyless signers, the
+signer selection in provenance and object-store operation are deferred and fail closed.
+[Reconciliation](reconciliation/adr-18.md) records status.
 
 #### Proposed: signer relocation requires an explicit identity migration
 

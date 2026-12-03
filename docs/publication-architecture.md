@@ -426,8 +426,9 @@ Dry-run and local development can retain raw SBOM preparation layouts. They do n
 An Environment with the ADR-18 §8 local publication profile is admitted only for local execution. A dry run
 still passes base Plan admission, so an unsupported selection such as an object store is refused, but it
 needs neither Linux nor an executable local signer: a dry run with publication requested returns the static
-graph without creating a workspace. Other local Runs under the profile require Linux, and a non-dry
-publishing Run fails before work until its local signer lands. Generation refuses the profile.
+graph without creating a workspace. Other local Runs under the profile require Linux. A publishing Run signs
+with the ephemeral key named by `NVKR_LOCAL_SIGNING_KEY`; a missing key fails before work. Generation refuses
+the profile.
 Production publication and the authenticated Release consumer reject raw preparation evidence. Production
 SBOM creation uses pinned cosign `attest-blob --new-bundle-format --type cyclonedx --hash …`; the adapter then
 runs `verify-blob-attestation` with the exact digest, configured identity and issuer, and normal transparency

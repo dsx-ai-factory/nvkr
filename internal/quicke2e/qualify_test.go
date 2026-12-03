@@ -37,7 +37,7 @@ func TestPublicationBinding(t *testing.T) {
 			v := sign.VerificationRecord{Ref: reference, Digest: digest, DryRun: true,
 				Identity: s.Identity, Issuer: s.Issuer, PredicateType: s.PredicateType}
 			tc.change(&s, &v)
-			err := checkPublication(reference, predicate, s, v)
+			err := checkPublication(reference, predicate, s, v, false)
 			if (err == nil) != tc.valid {
 				t.Fatalf("valid=%v: %v", tc.valid, err)
 			}

@@ -11,9 +11,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
@@ -27,7 +29,7 @@ var errPredicateBinding = errors.New("dry-run predicate byte binding differs")
 var errPredicateInputs = errors.New("dry-run predicate input identities differ from compiled Plan")
 
 // qualifyBindings checks diagnostic records; it issues no receipt or trust claim.
-func qualifyBindings(ctx context.Context, work, reference string) error {
+func qualifyBindings(ctx context.Context, work, reference string, signer *localSigner) error {
 	plan, err := factory.LoadPlanContext(ctx, filepath.Join(work, "plan.json"))
 	if err != nil {
 		return err
@@ -108,7 +110,7 @@ func qualifyBindings(ctx context.Context, work, reference string) error {
 	if err != nil {
 		return err
 	}
-	if err := checkPublication(reference, predicate, signed, verified); err != nil {
+	if err := checkPublication(reference, predicate, signed, verified, signer != nil); err != nil {
 		return err
 	}
 	return checkPredicateInputs(predicate, digest, plan.DefinitionDigest, plan.EnvironmentDigest)
@@ -129,15 +131,22 @@ func checkPredicateInputs(raw []byte, planDigest, definitionDigest, environmentD
 	return nil
 }
 
-func checkPublication(reference string, predicate []byte, signed sign.SigningRecord, verified sign.VerificationRecord) error {
+func checkPublication(reference string, predicate []byte, signed sign.SigningRecord, verified sign.VerificationRecord, keySigned bool) error {
 	_, digest, ok := strings.Cut(reference, "@")
 	if !ok || !canonical.IsDigest(digest) || signed.Ref != reference || verified.Ref != reference || signed.Digest != digest || verified.Digest != digest {
 		return fmt.Errorf("publication/signing/verification subjects differ")
 	}
-	if !signed.DryRun || !verified.DryRun || verified.SignatureVerified || verified.AttestationVerified || len(signed.Ran) != 0 || len(verified.Ran) != 0 {
+	identity := "^quick-e2e-unsigned$"
+	if keySigned {
+		// The local profile signs and verifies for real under its fixed key identity.
+		identity = "^" + regexp.QuoteMeta(definition.LocalKeyIdentity) + "$"
+		if signed.DryRun || verified.DryRun || !verified.SignatureVerified || !verified.AttestationVerified || len(signed.Ran) == 0 || len(verified.Ran) == 0 {
+			return fmt.Errorf("local publication profile requires real signing and verification records")
+		}
+	} else if !signed.DryRun || !verified.DryRun || verified.SignatureVerified || verified.AttestationVerified || len(signed.Ran) != 0 || len(verified.Ran) != 0 {
 		return fmt.Errorf("quick E2E requires explicitly unsigned dry-run records")
 	}
-	if signed.Identity != "^quick-e2e-unsigned$" || signed.Issuer != "https://nvkr.dev/local" || verified.Identity != signed.Identity || verified.Issuer != signed.Issuer ||
+	if signed.Identity != identity || signed.Issuer != definition.LocalKeyIssuer || verified.Identity != signed.Identity || verified.Issuer != signed.Issuer ||
 		signed.PredicateType != sign.ProvenancePredicateType || verified.PredicateType != signed.PredicateType {
 		return fmt.Errorf("dry-run signer policy differs")
 	}
@@ -147,7 +156,7 @@ func checkPublication(reference string, predicate []byte, signed sign.SigningRec
 	return nil
 }
 
-func rejectChangedPredicate(ctx context.Context, work, reference string) (resultErr error) {
+func rejectChangedPredicate(ctx context.Context, work, reference string, signer *localSigner) (resultErr error) {
 	path := filepath.Join(work, ".nvkr/runs/quick/predicates/release.json")
 	signaturePath := filepath.Join(work, ".nvkr/runs/quick/signatures/release.json")
 	original, err := os.ReadFile(path)
@@ -185,7 +194,7 @@ func rejectChangedPredicate(ctx context.Context, work, reference string) (result
 	if err := writeJSON(signaturePath, signed); err != nil {
 		return err
 	}
-	err = qualifyBindings(ctx, work, reference)
+	err = qualifyBindings(ctx, work, reference, signer)
 	if !errors.Is(err, errPredicateInputs) {
 		return fmt.Errorf("wrong-Plan predicate was not rejected at its input binding: %v", err)
 	}
@@ -193,7 +202,7 @@ func rejectChangedPredicate(ctx context.Context, work, reference string) (result
 	if err := restore(); err != nil {
 		return err
 	}
-	return qualifyBindings(ctx, work, reference)
+	return qualifyBindings(ctx, work, reference, signer)
 }
 
 func readJSON(path string, value any) error {

@@ -488,20 +488,47 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 	return result, nil
 }
 
+// LocalSigningKeyVariable names the run-time path of the ephemeral-key signer's
+// private key. The key is a runtime input, never part of the Environment or Plan.
+const LocalSigningKeyVariable = "NVKR_LOCAL_SIGNING_KEY"
+
 // admitLocalPublicationProfile admits Environment.localPublication for local
-// execution on Linux (ADR-18 §8). Its signer is not wired yet, so a publishing
-// Run under the profile is refused before any build or registry work.
+// execution on Linux (ADR-18 §8). A publishing Run signs only with the
+// ephemeral-key signer, whose private key must be present before any build or
+// registry work; the other signers are refused until they are implemented.
 func admitLocalPublicationProfile(plan *Plan, options LocalRunOptions) error {
-	if plan.Environment.LocalPublication == nil || options.DryRun {
+	profile := plan.Environment.LocalPublication
+	if profile == nil || options.DryRun {
 		return nil
 	}
 	if runtime.GOOS != "linux" {
 		return e.New(e.CodeEngineCapability, "local publication profile requires Linux execution")
 	}
-	if options.Publish {
-		return e.New(e.CodeEngineCapability, "local publication profile signing is not implemented; run without --publish")
+	if !options.Publish {
+		return nil
 	}
-	return nil
+	if profile.Signer != authored.LocalSignerEphemeralKey {
+		return e.New(e.CodeEngineCapability, "local publication profile %s signing is not implemented", profile.Signer)
+	}
+	// The builder identity follows the profile; a hosted marker would make provenance ambiguous.
+	if strings.TrimSpace(os.Getenv("GITHUB_ACTIONS")) != "" {
+		return e.New(e.CodeEngineCapability, "local publication profile cannot run inside GitHub Actions")
+	}
+	_, err := localSigningKeyPath()
+	return err
+}
+
+// localSigningKeyPath returns the explicit absolute path of an existing regular
+// key file. Its bytes are read only by the signer, inside its private workspace.
+func localSigningKeyPath() (string, error) {
+	path := os.Getenv(LocalSigningKeyVariable)
+	if !filepath.IsAbs(path) {
+		return "", e.New(e.CodeTrustPolicyMissing, "local publication profile signing requires %s to name an absolute private key path", LocalSigningKeyVariable)
+	}
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return "", e.New(e.CodeTrustPolicyMissing, "local publication profile signing key named by %s is not a regular file", LocalSigningKeyVariable)
+	}
+	return path, nil
 }
 
 // Compilation can describe disk publication before the grouped live executor

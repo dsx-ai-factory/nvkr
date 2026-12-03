@@ -1399,8 +1399,9 @@ selected local services. They are not provider acceptance, production-registry a
 publication or a release. A consumer policy pinned to a hosted identity rejects them. Their lane is
 `unqualified-local-execution`.
 
-Status: Environment admission of loopback destinations is implemented. Local publication, signing,
-pull-back verification and object-store operation under the profile are deferred and refused before work;
+Status: Environment admission of loopback destinations and aggregate-route publication with ephemeral-key
+signing and pull-back verification are implemented. Object-store operation under the profile is deferred and
+refused before work;
 [reconciliation](reconciliation/adr-20.md) records status.
 
 ### 7. Operator release registration — deferred
