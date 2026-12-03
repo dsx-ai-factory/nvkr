@@ -58,6 +58,12 @@ their images are part of the coverage check. Operators supply the trust domain,
 OIDC issuer address and certificate issuer, and the TPM hashes ConfigMap; the
 example domain and addresses in the site values are not installation defaults.
 
+Cert-manager v1.21.1 uses `crds.enabled` and `crds.keep` for its six templated CRDs.
+SPIRE CRDs 0.6.1 uses `annotations.helm.sh/resource-policy` for its three CRDs.
+Both settings were checked against rendered chart resources. This does not grant
+another chart permission to own the same CRDs. Cert-manager's startup API check
+remains enabled and its image must also be inventory-bound.
+
 NVKR maintainers review tool pins, producer layout and checks. NVKE chart owners
 review recipe values, bindings and role/provider content; NKTP maintainers review
 its values. The path rules in [CODEOWNERS](../../../.github/CODEOWNERS) use the
