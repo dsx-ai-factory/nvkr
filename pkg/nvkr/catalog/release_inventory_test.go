@@ -5,6 +5,7 @@ package catalog
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -62,5 +63,22 @@ func TestReleaseInventoryAdmission(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestInventorySchemaRejectsOrdinaryProducer(t *testing.T) {
+	for _, schema := range []string{"aicr-inventory-v1", "unknown"} {
+		t.Run(schema, func(t *testing.T) {
+			raw := rawComponent{Schema: schema}
+			_, err := resolveComponent("ordinary", raw, nil, nil)
+			var coded *e.Error
+			if !errors.As(err, &coded) || coded.Code != e.CodeInvalidCatalog || !strings.Contains(err.Error(), "schema requires builderType release-inventory") {
+				t.Errorf("resolve: %v", err)
+			}
+			err = validateComponent("ordinary", Component{Schema: schema})
+			if !errors.As(err, &coded) || coded.Code != e.CodeInvalidCatalog || !strings.Contains(err.Error(), "schema requires builderType release-inventory") {
+				t.Errorf("validate: %v", err)
+			}
+		})
 	}
 }
