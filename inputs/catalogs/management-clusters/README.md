@@ -21,6 +21,11 @@ signed Release membership or installation acceptance.
 
 ## Ownership and credentials
 
+The [rendered-image check](../../../scripts/check-management-rendered-images.sh)
+compares Helm output with an AICR-validated inventory. It rejects image fields
+that do not exactly match an inventory digest reference. Images assembled in
+ConfigMap strings or scripts also require chart-specific checks.
+
 NVKR maintainers review tool pins, producer layout and checks. NVKE chart owners
 review recipe values, bindings and role/provider content; NKTP maintainers review
 its values. The path rules in [CODEOWNERS](../../../.github/CODEOWNERS) use the

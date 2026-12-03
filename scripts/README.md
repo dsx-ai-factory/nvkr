@@ -22,6 +22,14 @@ The launcher runs in a child shell, so failure does not change the caller's SSH 
 
 ## Repository CI tests
 
+`bash scripts/check-management-rendered-images.sh INVENTORY RENDERED_YAML...`
+compares Helm-rendered image fields with an AICR-validated inventory. It requires
+Mike Farah yq v4 and jq. Every rendered image must use an exact inventory image-index
+reference; mutable tags, unknown digests and native-child inventory entries fail.
+The check covers nested pod templates and operator resources. Chart-specific checks
+must also cover images assembled inside ConfigMap strings or scripts. It does not
+authenticate the inventory, fetch charts or establish installation acceptance.
+
 `test-tekton-kind.sh` runs the native AMD64 core Definition in an owned kind cluster with pinned Tekton
 and an in-cluster registry. The [Tekton guide](../docs/generate-pipeline.md#tekton-cluster-execution)
 lists prerequisites, trust scope and retained evidence. The GitHub acceptance workflow runs this same

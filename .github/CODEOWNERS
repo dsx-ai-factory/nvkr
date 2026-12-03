@@ -75,6 +75,7 @@
 # The CI contract: `make check` is what CI runs, so a Makefile change changes
 # the gate.
 /Makefile                               @dsx-ai-factory/nvke-write
+/scripts/check-management-*.sh          @bmcadams1 @njhensley @xdu31
 
 # Dependency surface. CONTRIBUTING names Apache-cleanliness a load-bearing
 # invariant, and it is enforced here by review until a license gate exists.

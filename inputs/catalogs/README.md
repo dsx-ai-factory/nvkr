@@ -1,6 +1,6 @@
 # Catalog ownership
 
-There are 14 maintained catalog entrypoints. Each owns one `registry.yaml` and `pins.lock.yaml` pair.
+Each maintained catalog entrypoint owns one `registry.yaml` and `pins.lock.yaml` pair.
 Architecture, Kubernetes version and site flavor are explicit producer selections within these catalogs;
 Definitions select the required producers and concrete platforms. Shared declaration owners remain in
 [`shared/`](shared/README.md), with digest-pinned imports and independent consuming locks.
