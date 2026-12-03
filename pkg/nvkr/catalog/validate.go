@@ -188,6 +188,12 @@ func sourceExecutableTarget(fromSource bool, builder string, output string) bool
 }
 
 func validateComponent(name string, c Component) error {
+	if c.BuilderType == BuilderReleaseInventory {
+		return validateReleaseInventory(name, c)
+	}
+	if c.Schema != "" {
+		return e.New(e.CodeInvalidCatalog, "component %q: schema requires builderType release-inventory", name)
+	}
 	if err := c.validateSourceRecipe(); err != nil {
 		return e.Wrap(e.CodeInvalidCatalog, err, "component %q", name)
 	}

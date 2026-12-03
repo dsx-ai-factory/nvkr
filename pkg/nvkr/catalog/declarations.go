@@ -53,6 +53,7 @@ type registryDoc struct {
 // rawComponent is a component as authored: it references a source by name and
 // carries version-stamp templates, not resolved pins.
 type rawComponent struct {
+	Schema                 string              `json:"schema,omitempty"`
 	Embeds                 *EmbeddedComponents `json:"embeds,omitempty"`
 	Helm                   *HelmPackaging      `json:"helm,omitempty"`
 	PinnedBy               string              `json:"pinnedBy,omitempty"`

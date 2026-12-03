@@ -28,6 +28,8 @@ const (
 	BuilderNativeGo    = "native-go"
 	// BuilderPinnedTool runs one pinned release executable with no source fetch (ADR-27).
 	BuilderPinnedTool = "pinned-tool"
+	// BuilderReleaseInventory projects authenticated packages from the same Run.
+	BuilderReleaseInventory = "release-inventory"
 )
 
 // DiskSpec describes the disk payload emitted by a component. It is required
@@ -240,6 +242,7 @@ type EvidenceSigner struct {
 // (NVKR-FR-RC-026). It is the concrete shape every downstream stage consumes; the
 // loader produces it from the raw registry entry + its source + the lock.
 type Component struct {
+	Schema string              `json:"schema,omitempty"`
 	Embeds *EmbeddedComponents `json:"embeds,omitempty"`
 	Helm   *HelmPackaging      `json:"helm,omitempty"`
 	// Platforms is the sorted, nonempty allowlist of supported output targets.
