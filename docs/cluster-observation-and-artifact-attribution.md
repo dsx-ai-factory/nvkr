@@ -63,9 +63,10 @@ AICR inventory matching needs caller-supplied component/deployer scope; it is no
 every unrelated chart. Missing whole-scope discovery must remain a coverage gap until an admitted API
 or provider supplies it.
 
-The proposed operator-host route uses bounded in-process Kubernetes reads, shared with the AICR adapter
-through its existing [GetKubeClientWithConfig](https://github.com/NVIDIA/aicr/blob/935e0746dc54da890a23c1ecca998244b3a25de7/pkg/k8s/client/client.go#L339)
-owner after dependency admission. It needs GET of the kube-system namespace identity, LIST nodes and scoped
+The proposed operator-host route uses bounded in-process Kubernetes reads through the NVKR-owned client-go
+`rest` client that [ADR-29 §2](adr/0029-cluster-observation-and-artifact-attribution.md#2-reuse-the-existing-owners)
+defines, not AICR's [GetKubeClientWithConfig](https://github.com/NVIDIA/aicr/blob/935e0746dc54da890a23c1ecca998244b3a25de7/pkg/k8s/client/client.go#L339)
+or its image collector. That AICR owner stays with the later inventory and agent routes. It needs GET of the kube-system namespace identity, LIST nodes and scoped
 LIST Pods. This route extends ADR-18 §3's operator-host model with bounded context, resources and
 owned resource cleanup. Its in-process transport does not inherit conformance's restricted subprocess
 environment; the access section defines the separate ADR-29 controls. It has
@@ -90,9 +91,10 @@ cannot substitute for either identity; unsupported or ambiguous forms remain unv
 ## Access, collection and privacy
 
 Every live route runs without signing/publication credentials. Reuse the existing static kubeconfig admission
-profile: one exact context, HTTPS with embedded CA and one embedded token or certificate/key pair. Reject
+profile: one exact context, HTTPS with embedded CA and one embedded token or certificate/key pair. Conformance
+and observation share it through one internal owner, and live reads require the kubeconfig digest pin. Reject
 ambient lookup, exec/auth-provider plugins, external credential files and insecure TLS before client creation.
-Pass the admitted capture to AICR at a fresh 0600 path in a private 0700 directory for each admission; its
+For AICR routes, pass the admitted capture to AICR at a fresh 0600 path in a private 0700 directory for each admission. Its
 client cache is path-keyed and unbounded, and retains the credential-bearing `rest.Config` after the file
 is removed. Never rewrite/reuse that path for another target. Restrict this cached entry point to one-shot
 CLI processes with one target admission. Join calls before removing owned credential files; residual cached
@@ -111,8 +113,8 @@ The in-process transport has explicit ADR-29 requirements rather than an inherit
 - Use a bounded request-owned warning handler that projects permitted diagnostics before retention. Never
   emit raw API warning text to process stderr or install a process-global handler.
 
-The named AICR APIs do not by themselves establish these controls. Require upstream configuration/client
-injection through the existing owner before enabling each affected read route, including inventory calls.
+The NVKR live client enforces these controls itself. The named AICR APIs do not, so require upstream
+configuration or client injection before enabling each AICR read route, including inventory calls.
 Reject an interface that cannot enforce the profile before network work; do not change process-global
 environment or transport state around a library call. All live routes run without signing/publication credentials.
 Live collection requires bounded get/list permissions for declared resources.
@@ -342,7 +344,7 @@ unimplemented. No live acceptance is established by this design or its examples.
 The proposed `pkg/nvkr/observation` module owns request/profile admission, the frozen scope, AICR adapter,
 observation records, comparison outcomes/coverage and descriptive serialization. `conformance` owns the
 shared pure OCI classification and its unchanged strict execution gate; `lifecycle` authenticates optional
-artifact baselines. CLI and admitted SDK routes delegate. The cached live route is one-shot CLI only until the upstream
+artifact baselines. CLI and admitted SDK routes delegate. The cached AICR route is one-shot CLI only until the upstream
 client-lifetime boundary supports long-lived callers. Deployment owners retain placement and installation records.
 
 Before implementation, assign named deciders and review the ADR-17 package map, ADR-18 host admission, pinned AICR dependency,

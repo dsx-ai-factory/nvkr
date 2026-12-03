@@ -47,8 +47,8 @@ separate ADR-13 prerequisites for stronger comparisons; missing baselines do not
 
 ### 2. Reuse the existing owners
 
-- **Proposed NVKR `observation`:** owns request admission, frozen scope, the AICR adapter, observation
-  records, comparison outcomes/coverage and descriptive serialization. CLI and admitted SDK routes delegate to it. Its comparison
+- **Proposed NVKR `observation`:** owns request admission, frozen scope, the live read client, the AICR
+  adapter, observation records, comparison outcomes/coverage and descriptive serialization. CLI and admitted SDK routes delegate to it. Its comparison
   profile is invocation settings, distinct from the public Verification Policy and not another lifecycle object.
 - **NVKR `conformance`:** owns shared pure OCI identity classification, extracted from its current internal
   helpers. Observation reports each outcome and retains partial facts. Existing `validate` keeps its strict
@@ -65,19 +65,36 @@ Go-library integration needs the contribution-policy exception and pinned depend
 review described in the [design](../cluster-observation-and-artifact-attribution.md#go-api-integration).
 If it cannot be admitted, revisit this decision with owners; there is no silent CLI or copied-code fallback.
 
-Standalone observation runs on the operator host under ADR-18 §3, using bounded in-process Kubernetes reads
-through the admitted AICR/client-go client owner shared with the inventory adapter. It needs no product/tools
-Release or disposable-cluster acknowledgement. Conformance retains its held-kubectl execution route unchanged.
+Standalone observation runs on the operator host under ADR-18 §3, using bounded in-process Kubernetes reads.
+It needs no product/tools Release or disposable-cluster acknowledgement. Conformance retains its held-kubectl execution route unchanged.
 Both require explicit target/TLS admission, bounded I/O and owned resource cleanup. In-process reads do not
 inherit conformance's restricted subprocess environment; §4 defines their separate transport controls.
 No generated-CI observation lane is admitted.
 This is a proposed read-only extension of that host model, without a filesystem, network or privilege sandbox claim.
+
+Live reads of the kube-system namespace, Nodes and scoped Pods use an NVKR-owned client in `observation`.
+It is built on `k8s.io/client-go` `rest` with NVKR's own `http.Client` and transport. It disables proxies,
+trusts only the embedded CA, refuses redirects, sends only GET requests to an allowlist of paths, enforces
+byte, time and request budgets, uses no auth plugins or ambient configuration, and is never cached.
+AICR's `GetKubeClientWithConfig` and AICR's image collector are not used for these reads. The collector lists
+Pods in all namespaces, keeps at most 256 rows and logs through the global `slog`, and the client is a
+path-keyed cache with ambient fallback and no transport hooks. AICR's client owner stays with the later
+inventory and agent routes under §4.
+
+The live client links client-go `rest`, `util/flowcontrol` and the `k8s.io/api` core types, at the version of
+the existing `k8s.io/api` requirement. That adds 15 modules under Apache-2.0, MIT, BSD-3-Clause and ISC licenses,
+with no `govulncheck` findings. The typed clientset and AICR client packages are not imported. If client-go is
+not admitted, the fallback is plain `net/http` with `k8s.io/api` types and the same controls.
 
 ### 3. Make collection scope and gaps visible
 
 The caller fixes namespaces, selectors, required targets/measurements and any expected counts before
 collection. Record the scope and available resourceVersion for each list, observed object/node identities,
 denied reads, missing data and exclusions. Do not shrink scope after a failed read.
+
+A live capture with a denied, missing, over-budget or interrupted read returns its facts with incomplete
+coverage and `verify-failed`, never an empty or complete result. Transient API failures use `unavailable` and
+deadlines use `timeout`, also with the facts retained.
 
 Use one comparison vocabulary: **matched**, **mismatched**, **not observed**, **unverified**, and
 **explicitly non-applicable**. The comparison profile declares non-applicability. An overall match requires every required
@@ -89,6 +106,10 @@ expected child for the node platform. A matching runtime index ID supports index
 independent measurement of that child. A requested index reference alone proves no running identity;
 an observed different native child is still mismatched. Unsupported or ambiguous runtime IDs stay unverified.
 
+Live image rows and imported AICR snapshot rows have the same meaning: the requested reference, the raw runtime imageID,
+the digest derived from that imageID alone, and the row's gaps. The digest kind is recorded as unknown when
+it cannot be established. Live reads do not read registries, so their digest kind stays unknown.
+
 Observation coverage and artifact matching are different results. Scope, listed objects, absence of
 extras and timestamps remain observation-source claims. A reporter-supplied digest or pass value carries
 no authority. Record the observed kube-system namespace UID and caller-selected target when available; missing imported
@@ -98,8 +119,9 @@ identity/time stays unknown. Compare an expected UID only when independently sup
 
 All live collection runs without signing/publication credentials and requires an explicit target and the
 existing self-contained kubeconfig profile: one exact context, HTTPS with embedded CA, and one embedded
-token or certificate/key pair. Reject ambient fallback, exec/auth-provider plugins, external files and insecure
-TLS before client creation. Pass AICR a fresh owner-only captured path for each admission; its client cache is
+token or certificate/key pair. Live reads and conformance share that profile through one internal owner,
+and live reads require its digest pin. Reject ambient fallback, exec/auth-provider plugins, external files and insecure
+TLS before client creation. An admitted AICR route passes AICR a fresh owner-only captured path for each admission. Its client cache is
 path-keyed and retains credential-bearing client configuration until process exit. That cached API is
 limited to one-shot CLI processes with one target admission; deleting its file does not erase the cache.
 Long-lived SDK collection requires an upstream uncached/config-taking or bounded, evicting client owner
@@ -108,8 +130,8 @@ and remains closed until its lifecycle is admitted. Existing exec-based EKS/GKE 
 The in-process transport must disable ambient proxy use explicitly, reject proxy environment variables and
 kubeconfig proxy URLs, reject redirects, bound response bytes, pagination, total requests and deadlines,
 and capture warnings through a bounded request-owned handler without raw stderr output. These controls
-are ADR-29 requirements, not protections inherited from ADR-18. Enforcing them requires upstream
-configuration/client injection before reads; unsupported APIs fail admission. Do not mutate global environment,
+are ADR-29 requirements, not protections inherited from ADR-18. The NVKR live client enforces them itself.
+AICR routes need upstream configuration or client injection before reads, and an API that cannot enforce them fails admission. Do not mutate global environment,
 transport or warning handlers. No signing/publication credentials are admitted to this route.
 Default reads are bounded get/list operations. Watch, Secret reads, exec, attach, port-forward and proxy are not admitted by default.
 Record the resources and verbs used. Current AICR inventory APIs can read Secrets across namespaces,
@@ -162,3 +184,15 @@ The [feature design](../cluster-observation-and-artifact-attribution.md) records
 collection modes, comparison prerequisites, examples and acceptance. Implementation must select and review
 the actual dependency versions and expose collection through the proposed `observation` owner. No CLI, wire schema, signed
 observation protocol or new qualification capability is admitted here.
+
+## Open questions
+
+1. **Acceptance cluster.** Whether a disposable cluster with a scoped ServiceAccount is enough for real scoped
+   acceptance of live reads, or a maintained NVKE cluster is required.
+2. **Operator command.** Whether a hidden command is acceptable for acceptance, and who approves its spelling
+   and the JSON preview output before it is unhidden.
+3. **`containerd://` imageIDs.** Observation derives digests with AICR's rule, which accepts `containerd://`,
+   while conformance accepts only `docker-pullable://` or a bare reference. Whether this difference stays until
+   the shared OCI classification is extracted.
+4. **Credentials in the environment.** Whether live reads refuse to start when the generated qualify step's
+   secrets are set, or whether never using them is enough.
