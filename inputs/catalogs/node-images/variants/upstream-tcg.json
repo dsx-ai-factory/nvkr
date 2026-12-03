@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-local-upstream-ovn",
-  "requiresCatalogDigest": "sha256:396dcec94ae6ea2f069ae8bc05076d823bb7a83d008f20fce0e38955f137a398",
+  "requiresCatalogDigest": "sha256:f791e443d59d5b8803f2e02f1f5f6f1bec8d04169eda3cb48846bc62a2492c31",
   "components": {
     "nvke-cni-ovn": {
       "component": {

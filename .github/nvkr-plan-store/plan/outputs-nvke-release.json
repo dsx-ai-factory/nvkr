@@ -556,7 +556,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-fde-amd64/nvke-node-fde-amd64",
-    "buildDigest": "sha256:696cf51a7de16ab2f845a0a3e33bc8ba502706d5085a8dea8c836176e9a7b98e",
+    "buildDigest": "sha256:430d40e9286f72234e5f3a459750ba798d35c88eb78de2f34d06c2e2004e1ebb",
     "components": [
       "nvke-agent",
       "nvke-cni-calico",
@@ -576,7 +576,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-fde-arm64/nvke-node-fde-arm64",
-    "buildDigest": "sha256:1b123e84d706dd9ebbabad4e3cc4b9b1c060582803fc5a39c89debcecd56d18c",
+    "buildDigest": "sha256:a52d4816d7feddd33268318eb696f8e5bb9613987e2597eb00dc21c1403f9cbe",
     "components": [
       "nvke-agent",
       "nvke-cni-calico",
@@ -596,7 +596,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-fde-ubuntu24-amd64/nvke-node-fde-amd64",
-    "buildDigest": "sha256:31202ab3436dff0c96e3401ff008315e793c6c8855e666c8f35323bb82e5fc13",
+    "buildDigest": "sha256:b059bebed909110324bdfb64fa8a5c5998ba5d7957dbfc667cb90a348ca27a63",
     "components": [
       "nvke-agent",
       "nvke-cni-calico",
@@ -616,7 +616,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-fde-ubuntu24-arm64/nvke-node-fde-arm64",
-    "buildDigest": "sha256:d97507f4ec2e442ec4973bcd4b2a8583e5c31a338d500e0cbc48c14d6130b882",
+    "buildDigest": "sha256:ec7b57aa29c64154cfd84886041ff32e681e68e40e28f6a1a4a367159167e5a6",
     "components": [
       "nvke-agent",
       "nvke-cni-calico",
@@ -636,7 +636,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-image-amd64/nvke-node-image-amd64",
-    "buildDigest": "sha256:8833f86aa1960b9f34e9dd5b3285d4b50d25582d018c571670609b98e4d13386",
+    "buildDigest": "sha256:2d6b479f0dee6bbb26794bb888244bf52f269a6f52d0226abf5b5be2153330a0",
     "components": [
       "nvke-agent",
       "nvke-cni-calico",
@@ -656,7 +656,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-image-arm64/nvke-node-image",
-    "buildDigest": "sha256:71fe2306897e4a9e85e294ac93d140c18639aea90a522b019a37737e96c6535a",
+    "buildDigest": "sha256:213b6341af7fdae213964a72ba312a8d000c09289774ac346fc0183204bcada0",
     "components": [
       "nvke-agent",
       "nvke-cni-calico",
@@ -676,7 +676,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-image-ubuntu24-amd64/nvke-node-image-amd64",
-    "buildDigest": "sha256:3aed4593b71261a2aff854f1736dc4c48a0b0f21535ce5aec5d4cf27452ac4a1",
+    "buildDigest": "sha256:aa439dc54e1778f694bbf81748b7aedbc7260bd760b83a9bfadd04553d1acfd7",
     "components": [
       "nvke-agent",
       "nvke-cni-calico",
@@ -696,7 +696,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-image-ubuntu24-arm64/nvke-node-image",
-    "buildDigest": "sha256:5cb46360f328a4c6bd731b3faeab97cb70934a8d07def405920413b4d9aae013",
+    "buildDigest": "sha256:550ff483bda374ae627b7493e5731d92a7e97091a50dc19e67728d0566d0782c",
     "components": [
       "nvke-agent",
       "nvke-cni-calico",
