@@ -12,21 +12,21 @@ metadata:
   name: aicr-gb300-generic-training
 outputs:
 - catalog:
-    base: ../../catalogs/aicr
+    base: ../../catalogs/accelerated-clusters
   components:
   - aicr-gb300-generic-training-argocd
   format: bundle-oci
   name: aicr-gb300-generic-training-argocd
   platform: linux/arm64
 - catalog:
-    base: ../../catalogs/aicr
+    base: ../../catalogs/accelerated-clusters
   components:
   - aicr-gb300-generic-training-argocd-helm
   format: bundle-oci
   name: aicr-gb300-generic-training-argocd-helm
   platform: linux/arm64
 - catalog:
-    base: ../../catalogs/aicr
+    base: ../../catalogs/accelerated-clusters
   components:
   - aicr-gb300-generic-training-flux
   - aicr-gb300-generic-training-recipe
@@ -34,21 +34,21 @@ outputs:
   name: aicr-gb300-generic-training-flux
   platform: linux/arm64
 - catalog:
-    base: ../../catalogs/aicr
+    base: ../../catalogs/accelerated-clusters
   components:
   - aicr-gb300-generic-training-helm
   format: bundle-oci
   name: aicr-gb300-generic-training-helm
   platform: linux/arm64
 - catalog:
-    base: ../../catalogs/aicr
+    base: ../../catalogs/accelerated-clusters
   components:
   - aicr-gb300-generic-training-helmfile
   format: bundle-oci
   name: aicr-gb300-generic-training-helmfile
   platform: linux/arm64
 - catalog:
-    base: ../../catalogs/aicr
+    base: ../../catalogs/accelerated-clusters
   components:
   - aicr-gb300-generic-training-terraform
   format: bundle-oci

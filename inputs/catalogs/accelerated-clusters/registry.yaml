@@ -398,9 +398,9 @@ components:
     writeDir: bin/nvkr-aicr
 kind: SourceBuildRegistry
 metadata:
-  description: Shared aicr domain catalog; explicit producer variants preserve existing
+  description: Accelerated cluster bundles and AICR tools; explicit producer variants preserve existing
     build and acquisition contracts.
-  name: aicr
+  name: accelerated-clusters
 sources:
   aicr-tool-arm64:
     repo: https://github.com/NVIDIA/aicr

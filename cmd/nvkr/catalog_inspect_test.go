@@ -32,6 +32,7 @@ func TestCatalogInspectCompatibility(t *testing.T) {
 		{"component JSON", []string{"show", "--catalog", data, "--format", "json", "kubelet"}, []string{"inspect", "--catalog", data, "--format", "json", "kubelet"}},
 		{"source", []string{"source-pin", "--catalog", data, "kubernetes"}, []string{"inspect", "--catalog", data, "--source", "kubernetes"}},
 		{"source components", []string{"source-pin", "--catalog", data, "--components", "kubernetes"}, []string{"inspect", "--catalog", data, "--components", "--source", "kubernetes"}},
+		{"empty source components", []string{"source-pin", "--catalog", data, "--components", "download-artifact"}, []string{"inspect", "--catalog", data, "--components", "--source", "download-artifact"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var stderr bytes.Buffer
@@ -56,6 +57,13 @@ func TestCatalogInspectCompatibility(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.name == "source components" {
+				var fields map[string]json.RawMessage
+				if err := json.Unmarshal(current, &fields); err != nil {
+					t.Fatal(err)
+				}
+				if len(fields) != 3 || fields["commit"] == nil || fields["treeHash"] == nil || fields["components"] == nil {
+					t.Fatalf("unexpected source projection keys: %s", current)
+				}
 				var pin struct {
 					Commit     string
 					TreeHash   string
@@ -108,6 +116,22 @@ func TestCatalogInspectRejectsConflictingSelectorsBeforeIO(t *testing.T) {
 	}
 }
 
+func TestCatalogInspectLegacyArityBeforeIO(t *testing.T) {
+	for _, args := range [][]string{nil, {"first", "second"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			var stderr bytes.Buffer
+			app := newApp()
+			app.ErrWriter = &stderr
+			argv := append([]string{"nvkr", "catalog", "source-pin", "--catalog", "must-not-be-read"}, args...)
+			out, err := runCLIWithCapturedStdout(t, app, argv...)
+			assertLifecycleCommandCode(t, err, e.CodeUsage)
+			if len(out) != 0 || stderr.String() != "nvkr: source-pin is deprecated; use inspect --source\n" {
+				t.Fatalf("usage error output: stdout=%q stderr=%q", out, &stderr)
+			}
+		})
+	}
+}
+
 func TestStageHelp(t *testing.T) {
 	for _, tc := range []struct {
 		command          string
@@ -128,10 +152,12 @@ func TestStageHelp(t *testing.T) {
 				"run":     {"plan": {"plan", "graph", "diff"}, "execute": {"generate", "local"}, "evidence": {"check-artifacts", "qualify", "qualify-local"}, "records": {"inspect", "list"}},
 			}[tc.command]
 			members := map[string][]string{}
+			var headings []string
 			stage := ""
 			for _, line := range strings.Split(help.String(), "\n") {
 				if strings.HasPrefix(line, "   ") && !strings.HasPrefix(line, "     ") && strings.HasSuffix(line, ":") {
 					stage = strings.TrimSuffix(strings.TrimSpace(line), ":")
+					headings = append(headings, strings.TrimSpace(line))
 				} else if stage != "" && strings.HasPrefix(line, "     ") {
 					name := strings.TrimSpace(line)
 					if end := strings.Index(name, "  "); end >= 0 {
@@ -152,13 +178,8 @@ func TestStageHelp(t *testing.T) {
 					t.Fatalf("%s members = %v, want %v", stage, members[stage], want)
 				}
 			}
-			previous := -1
-			for _, want := range tc.headings {
-				position := strings.Index(help.String(), want)
-				if position <= previous {
-					t.Fatalf("missing or out-of-order %q: %s", want, &help)
-				}
-				previous = position
+			if !slices.Equal(headings, tc.headings) {
+				t.Fatalf("headings = %v, want %v", headings, tc.headings)
 			}
 			for _, hidden := range tc.hidden {
 				if strings.Contains(help.String(), hidden) {
