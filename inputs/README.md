@@ -77,7 +77,7 @@ It is the fourth maintained bundle alongside the three NVKE composites, without
 adding WLI outputs to those composites. The shared refresh admits its complete
 generated closure and imported action pins; it does not repin the WLI source.
 
-The [AICR example](definitions/aicr/README.md) selects six deployment-bundle formats
+The [AICR example](definitions/accelerated-clusters/README.md) selects six deployment-bundle formats
 from one pinned catalog with a local build-only Environment. Its GB200 NVKE Kubeflow
 training Definition selects three of those formats from the same catalog.
 
@@ -95,7 +95,7 @@ remains supported per the migration map. Other authoring and pin-set teaching fi
 
 ## Designed management-cluster inputs
 
-[ADR-33](../docs/adr/0033-management-cluster-bundle-inputs.md) assigns management recipes and configs to
+[ADR-34](../docs/adr/0034-management-cluster-bundle-inputs.md) assigns management recipes and configs to
 `catalogs/management-clusters/`, beside their producer registry and lock. AICR owns their schema; product
 owners review their content. The planned production/nightly composite selects one reference bundle per
 config and the standalone inventory. Toolchains must be built inside the Run on native Linux AMD64 and

@@ -118,23 +118,30 @@ type BootInventoryLocator struct {
 	ETag        string `json:"etag,omitempty"`
 }
 
-// Validate checks the locator's own shape: a pinned JSON inventory at its
-// content-addressed key. Binding the key to the exact aggregate root belongs
+// StoredObject is the provider observation the locator describes.
+func (locator BootInventoryLocator) StoredObject() delivery.StoredObject {
+	return delivery.StoredObject{Object: delivery.Object{Key: locator.Key, SHA256: locator.SHA256, MediaType: locator.MediaType, Size: locator.Size},
+		VersionID: locator.VersionID, ETag: locator.ETag}
+}
+
+// Validate checks the locator's own shape: a pinned, size-bounded JSON inventory
+// at its content-addressed key. Binding the key to the exact aggregate root belongs
 // to HostedBootInventories and independent verification.
 func (locator BootInventoryLocator) Validate() error {
 	root, name, _ := strings.Cut(strings.TrimPrefix(locator.Key, "boot-publications/"), "/")
 	if locator.Destination == "" || !canonical.IsDigest(locator.SHA256) || !canonical.IsDigest("sha256:"+root) ||
 		locator.Key != "boot-publications/"+root+"/"+name || name != strings.TrimPrefix(locator.SHA256, "sha256:")+".json" ||
-		locator.MediaType != "application/json" || locator.Size <= 0 ||
-		delivery.ValidateBootPin(delivery.StoredObject{VersionID: locator.VersionID, ETag: locator.ETag}) != nil {
+		locator.MediaType != "application/json" || locator.Size <= 0 || locator.Size > delivery.MaxBootInventoryBytes ||
+		delivery.ValidateBootPin(locator.StoredObject()) != nil {
 		return e.New(e.CodeVerifyFailed, "boot inventory locator is not an exact pinned inventory")
 	}
 	return nil
 }
 
 // HostedBootInventories reads every compiled destination's restored completion
-// record. Callers first require provider-observed success of every job and the
-// authenticated aggregate; a missing or foreign record fails the Run.
+// record, which must name that destination. Callers first require
+// provider-observed success of every job and the authenticated aggregate; a
+// missing, foreign or relabeled record fails the Run.
 func HostedBootInventories(ctx context.Context, workspace string, plan *Plan) ([]BootInventoryLocator, error) {
 	if err := snapshotContext(ctx); err != nil {
 		return nil, err
@@ -160,18 +167,20 @@ func HostedBootInventories(ctx context.Context, workspace string, plan *Plan) ([
 		if err != nil {
 			return nil, e.Wrap(e.CodeProvenanceMissing, err, "selective boot destination %q has no completion record", bounds.Name)
 		}
-		var inventory delivery.StoredObject
-		if err := canonical.UnmarshalExact(raw, &inventory); err != nil {
+		var locator BootInventoryLocator
+		if err := canonical.UnmarshalExact(raw, &locator); err != nil {
 			return nil, e.Wrap(e.CodeVerifyFailed, err, "decoding selective boot inventory locator")
 		}
-		if err := delivery.ValidateBootInventoryAttempt(subject.Ref, inventory); err != nil {
+		if locator.Destination != bounds.Name {
+			return nil, e.New(e.CodeVerifyFailed, "selective boot completion record for %q names another destination", bounds.Name)
+		}
+		if err := delivery.ValidateBootInventoryAttempt(subject.Ref, locator.StoredObject()); err != nil {
 			return nil, err
 		}
-		if inventory.VersionID == "" && inventory.ETag == "" {
-			return nil, e.New(e.CodeVerifyFailed, "selective boot inventory locator has no provider pin")
+		if err := locator.Validate(); err != nil {
+			return nil, err
 		}
-		locators = append(locators, BootInventoryLocator{Destination: bounds.Name, Key: inventory.Key, SHA256: inventory.SHA256,
-			MediaType: inventory.MediaType, Size: inventory.Size, VersionID: inventory.VersionID, ETag: inventory.ETag})
+		locators = append(locators, locator)
 	}
 	return locators, nil
 }

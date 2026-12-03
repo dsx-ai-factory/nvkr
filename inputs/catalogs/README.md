@@ -12,7 +12,7 @@ consumers move together. Producer keys and pins keep their existing contracts.
 
 | Catalog | Pin cohort and ownership |
 |---|---|
-| [`aicr`](aicr/registry.yaml) | NVIDIA AICR source products and acquired CLI release; independent AICR releases |
+| [`accelerated-clusters`](accelerated-clusters/registry.yaml) | NVIDIA AICR source products and acquired CLI release; independent AICR releases |
 | [`capnico`](capnico/registry.yaml) | Cluster API provider for NICo; its own upstream repository and release selection |
 | [`kubernetes-conformance`](kubernetes-conformance/registry.yaml) | Kubernetes test-version cohorts and Hydrophone; selected independently of the NVKE controller release |
 | [`local-path-provisioner`](local-path-provisioner/registry.yaml) | Rancher provisioner release, chart and helper-image pins |
@@ -52,7 +52,7 @@ regenerate those copies and their predecessor bindings after editing their owner
 
 ## Designed management-cluster ownership
 
-[ADR-33](../../docs/adr/0033-management-cluster-bundle-inputs.md) assigns one shared external AICR tree to
+[ADR-34](../../docs/adr/0034-management-cluster-bundle-inputs.md) assigns one shared external AICR tree to
 `management-clusters/recipes/` and one config per bundle to `management-clusters/configs/`. These paths
 are designed, not present catalog entrypoints. The producer registry and lock stay at that catalog's root;
 a fixture inventory belongs in `testdata/`, outside captured recipe files. Product owners review recipe

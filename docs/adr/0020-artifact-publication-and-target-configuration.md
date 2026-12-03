@@ -52,7 +52,7 @@ does not change source producer identities, signing policy, credentials or the d
 This member is artifact bytes, not an ADR-31 description. Other inventory schemas, fully rendered catalog
 and installer derivations remain unadmitted and fail closed.
 
-The designed management-bundle extension in [ADR-33](0033-management-cluster-bundle-inputs.md) moves the
+The designed management-bundle extension in [ADR-34](0034-management-cluster-bundle-inputs.md) moves the
 derivation to a catalog `release-inventory` component emitting one regular file. Its canonical tagged
 `nvkr.build` projection retains the schema, prefix and sorted named material formats and Build Digests.
 Standalone delivery retains the archive above. Recipe and bundle builds consume the authenticated file

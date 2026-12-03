@@ -365,7 +365,7 @@ func aicrInputTestRoot(t *testing.T) {
 
 func compileAICRInput(t *testing.T, file, environment string) *Plan {
 	t.Helper()
-	definitionPath := filepath.Join("inputs/definitions/aicr", file)
+	definitionPath := filepath.Join("inputs/definitions/accelerated-clusters", file)
 	environmentPath := filepath.Join("inputs/environments", environment)
 	authored, err := definition.LoadDefinition(t.Context(), definitionPath)
 	if err != nil {
