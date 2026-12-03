@@ -24,7 +24,7 @@ func validateBindingsDeclaration(builder, name string) error {
 	if name == "" {
 		return nil
 	}
-	if builder != "release-inventory" {
+	if builder != BuilderReleaseInventory {
 		return e.New(e.CodeInvalidCatalog, "bindings %q requires builderType release-inventory", name)
 	}
 	return validateCatalogPath(name)

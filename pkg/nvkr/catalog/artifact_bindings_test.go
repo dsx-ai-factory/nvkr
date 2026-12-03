@@ -141,3 +141,74 @@ func TestInventoryBindingsCapturedContent(t *testing.T) {
 		})
 	}
 }
+
+func TestInventoryBindingsCatalogCapture(t *testing.T) {
+	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
+		t.Run(platform, func(t *testing.T) {
+			registry := `apiVersion: nvkr.dev/catalog/v3
+kind: SourceBuildRegistry
+sources: {}
+components:
+  inventory:
+    builderType: release-inventory
+    schema: aicr-inventory-v1
+    platforms: [` + platform + `]
+    outputType: file
+    artifactPath: inventory.yaml
+    bindings: recipes/artifacts/bindings.yaml
+    materials: {chart: chart-output, image: image-index}
+`
+			raw := bindingsHeader + "charts: {chart: {component: helm}}\nimages: {image: {targets: []}}\n"
+			provider := bytesProvider{
+				RegistryFile:                      []byte(registry),
+				LockFile:                          []byte("apiVersion: nvkr.dev/lock/v1\nkind: PinLock\npins: {}\n"),
+				"recipes/artifacts/bindings.yaml": []byte(raw),
+			}
+			loaded, err := LoadContext(t.Context(), provider)
+			if err != nil {
+				t.Fatal(err)
+			}
+			component := loaded.Components["inventory"]
+			if component.BindingsContent != raw {
+				t.Fatal("catalog lost exact binding bytes")
+			}
+			formats := map[string]string{"chart": "helm-oci", "image": "oci"}
+			if err := component.ValidateInventoryBindings(formats); err != nil {
+				t.Fatal(err)
+			}
+			stack, err := ApplyStack(loaded)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Stack copies and catalog identities retain captured input rather than
+			// reopening a path or retaining only the extracted names.
+			before, err := loaded.SnapshotDigest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			provider["recipes/artifacts/bindings.yaml"] = []byte(raw + "# changed bytes\n")
+			changed, err := LoadContext(t.Context(), provider)
+			if err != nil {
+				t.Fatal(err)
+			}
+			after, err := changed.SnapshotDigest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if before == after {
+				t.Fatal("binding bytes did not change catalog identity")
+			}
+			if stack.Digest != before || stack.Catalog.Components["inventory"].BindingsContent != raw {
+				t.Fatal("stack did not retain original catalog identity")
+			}
+			provider["recipes/artifacts/bindings.yaml"] = []byte(bindingsHeader + "charts: {chart: null}")
+			if _, err := LoadContext(t.Context(), provider); pinErrorCode(err) != e.CodeInvalidCatalog {
+				t.Fatalf("malformed captured binding admitted: %v", err)
+			}
+			delete(provider, "recipes/artifacts/bindings.yaml")
+			if _, err := LoadContext(t.Context(), provider); pinErrorCode(err) != e.CodeInvalidCatalog {
+				t.Fatalf("missing captured binding admitted: %v", err)
+			}
+		})
+	}
+}
