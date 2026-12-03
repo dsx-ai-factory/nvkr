@@ -20,7 +20,7 @@ func TestJSONFormatMigration(t *testing.T) {
 		{[]string{"run", "plan"}, nil},
 		{[]string{"run", "inspect"}, []string{"--record=record.json"}},
 		{[]string{"run", "list"}, nil},
-		{[]string{"explain"}, nil},
+		{[]string{"explain"}, []string{"--root=input-root"}},
 		{[]string{"catalog", "refresh"}, []string{"--maintenance-policy=policy.yaml"}},
 	} {
 		for _, tc := range []struct {

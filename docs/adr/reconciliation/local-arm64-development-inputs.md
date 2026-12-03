@@ -257,9 +257,12 @@ cancellation and continued rejection of delegated configuration. Command admissi
 errors retain the failing phase without exposing arguments or source paths. These
 tests do not establish a completed Ubuntu site replay.
 
-The local demo now selects stock NVKE `v0.23.0` at
-`2cfd00081b468d85a4894ec17e9deac13c9d8169`, including that release's public SPIRE
-packaging. The obsolete full Kind-site adapter and its typed NICo tenant-release
+The local demo selects NVKE `643e5eb773a5d9834564089461403e1c16f37b64` for SPIRE
+packaging, including the optional IMDS input. Its frozen agent, image-input and disk overrides,
+Calico, kubeadm and DOCA OVS retain `v0.23.0` at
+`2cfd00081b468d85a4894ec17e9deac13c9d8169`. The source pins have advanced; package,
+guest and attestation acceptance for this mixed-source selection remain unrecorded.
+The obsolete full Kind-site adapter and its typed NICo tenant-release
 workflow are removed. The maintained host workflow still uses NVKE's temporary
 Kind bootstrap. Earlier beta source-rendering and installer dry-run checks retain
 their historical scope and do not establish acceptance of the current host workflow.

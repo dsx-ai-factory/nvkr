@@ -191,7 +191,7 @@ func TestOSPlanSPIRERequiresReleaseSource(t *testing.T) {
 	}
 	for _, arch := range []string{"amd64", "arm64"} {
 		t.Run(arch, func(t *testing.T) {
-			for _, scenario := range []string{"release", "changed commit", "changed tree", "retired SPIRE exception", "third differing source"} {
+			for _, scenario := range []string{"release", "changed commit", "changed tree", "retired SPIRE exception", "third differing source", "candidate-declared exception"} {
 				t.Run(scenario, func(t *testing.T) {
 					_, plan := nvkeOSScriptPlan(t, arch)
 					pins := nvkeOSQueryPins(t)
@@ -220,7 +220,7 @@ func TestOSPlanSPIRERequiresReleaseSource(t *testing.T) {
 					case "retired SPIRE exception":
 						source.Commit = "726f76944404e1106626b8333d3576bdf67b575b"
 						source.TreeHash = "3d6ea77f85d5da2648038425f805a598e23464ba"
-					case "third differing source":
+					case "third differing source", "candidate-declared exception":
 						// Remove the [nvke-os, nvke-spire-agent-source] exception
 						// once an NVKE rc includes https://github.com/dsx-ai-factory/nvke/pull/2419.
 						// A third source cannot borrow even the approved IMDS identity.
@@ -239,13 +239,37 @@ func TestOSPlanSPIRERequiresReleaseSource(t *testing.T) {
 						if !changed {
 							t.Fatal("missing third NVKE source")
 						}
+						if scenario == "candidate-declared exception" {
+							// SourceComponents' loaded-catalog control covers rebinding
+							// this producer. The gate intentionally consumes that candidate
+							// membership instead of a trusted fixed component allowlist.
+							var projection struct {
+								Release    json.RawMessage `json:"release"`
+								Exceptions map[string]struct {
+									Commit     string   `json:"commit"`
+									TreeHash   string   `json:"treeHash"`
+									Components []string `json:"components"`
+								} `json:"exceptions"`
+							}
+							if err := json.Unmarshal([]byte(pins), &projection); err != nil {
+								t.Fatal(err)
+							}
+							binding := projection.Exceptions["nvke-os"]
+							binding.Components = append(binding.Components, "nvke-cni-calico-diagnostic")
+							projection.Exceptions["nvke-os"] = binding
+							raw, err := json.Marshal(projection)
+							if err != nil {
+								t.Fatal(err)
+							}
+							pins = string(raw)
+						}
 					}
 					changed, err := json.Marshal(plan)
 					if err != nil {
 						t.Fatal(err)
 					}
 					output, err := runOSPlanQuery(t, changed, "nvke_source_closure($pins)", "--argjson", "pins", pins)
-					if scenario == "release" {
+					if scenario == "release" || scenario == "candidate-declared exception" {
 						if err != nil || strings.TrimSpace(string(output)) != "true" {
 							t.Fatalf("release source rejected: %v: %s", err, output)
 						}

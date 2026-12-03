@@ -129,6 +129,8 @@ publication-manifest and vulnerability-report allocations likewise remain reserv
 release-content identities continue to serve the maintained publication path. Deployment topology and
 classification have no current authored or executable schema. Retired families are absent from the code
 registry and fail through the unregistered-domain check; the historical allocations above must not be reused.
+The code registry separately labels allocations with no current production caller as **reserved, registered**;
+these retain their existing tags and digest minting for compatibility, unlike retired, unregistered families.
 
 The authored schemas use `apiVersion`; generated structured records use `schemaVersion`. The migration's
 changed shapes are:

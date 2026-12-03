@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:e93076b706533036020127e8e6e9e0883837853c68b7b6b6f82801f4311f34fa",
-  "catalogDigest": "sha256:89be7d16270fba4550ba69b239af96a04351889196f3c7508cff9dd3270b3d29",
+  "catalogDigest": "sha256:4ebb0f44e2f30273cb974c833cc56c9a405e820fd3e3a7e7b4ed064430201a4f",
   "components": [
     "aicr-nvke-gb200-ubuntu-training-kubeflow-helm"
   ],

@@ -35,6 +35,9 @@ def nvke_source_closure($pins):
     .[-2:] | . == ["dsx-ai-factory", "nvke"] or . == ["dsx-ai-factory", "nvke.git"];
   # Remove this exact source-name exception once an NVKE rc includes
   # https://github.com/dsx-ai-factory/nvke/pull/2419.
+  # Membership comes from the candidate's loaded base catalog declarations.
+  # Rebinding a fetch consumer to an admitted source intentionally changes its
+  # membership; this is not a fixed component allowlist from the trusted checkout.
   ["nvke-os", "nvke-spire-agent-source"] as $exceptions |
   ($pins.exceptions | keys) == $exceptions and
   ($pins.exceptions["nvke-os"] | {commit, treeHash}) ==
