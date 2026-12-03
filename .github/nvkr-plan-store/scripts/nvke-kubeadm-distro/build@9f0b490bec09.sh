@@ -1,8 +1,13 @@
 mkdir -p /src/nvkr-output/work /src/nvkr-output/kubeadm-distro
 cp -a os-image/packages/kubeadm-distro /src/nvkr-output/work/
+# NVKE owns the Debian revision; take it from the checked-out source, as its Makefile does.
+assignments=$(grep -cE '^[[:space:]]*((export|override)[[:space:]]+)?DEB_REVISION[[:space:]]*(::=|[?:+!]?=)' os-image/packages/kubeadm-distro/Makefile || true)
+test "$assignments" = 1 || { echo "kubeadm-distro DEB_REVISION must be one positive integer assigned once; found $assignments assignments" >&2; exit 1; }
+revision=$(sed -n 's/^DEB_REVISION ?= //p' os-image/packages/kubeadm-distro/Makefile)
+case "$revision" in ''|*[!0-9]*|0*) echo "kubeadm-distro DEB_REVISION must be one positive integer: '$revision'" >&2; exit 1 ;; esac
 versions=(v1.36.3 v1.35.3)
 for version in "${versions[@]}"; do
-  PEER_VERSIONS="${versions[*]}" DEB_REVISION=1 \
+  PEER_VERSIONS="${versions[*]}" DEB_REVISION="$revision" \
     NFPM_BIN=/usr/local/bin/nfpm ARCH=amd64 \
     /src/nvkr-output/work/kubeadm-distro/packaging/build-deb.sh \
     "$version" "/src/os-image/packages/kubeadm-distro/dist/$version" \
@@ -11,10 +16,11 @@ done
 packages=("/src/nvkr-output/kubeadm-distro"/*.deb)
 test "${#packages[@]}" -eq "${#versions[@]}"
 for version in "${versions[@]}"; do
-  package="/src/nvkr-output/kubeadm-distro/nvke-kubeadm-distro-${version#v}_1_amd64.deb"
+  package="/src/nvkr-output/kubeadm-distro/nvke-kubeadm-distro-${version#v}_${revision}_amd64.deb"
   test -f "$package"
   test "$(dpkg-deb --field "$package" Package)" = "nvke-kubeadm-distro-${version#v}"
   test "$(dpkg-deb --field "$package" Architecture)" = "amd64"
+  test "$(dpkg-deb --field "$package" Version)" = "$revision"
 done
 tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 \
   --numeric-owner -C /src/nvkr-output/kubeadm-distro \
