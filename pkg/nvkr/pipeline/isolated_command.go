@@ -5,6 +5,7 @@ package pipeline
 
 import (
 	"context"
+	"encoding/csv"
 	"errors"
 	"fmt"
 	"io"
@@ -244,4 +245,17 @@ func runBoundedContainer(ctx context.Context, name string, timeout time.Duration
 		return e.Wrap(e.CodeBuildFailed, removal, "removing container %s", name)
 	}
 	return errors.Join(err, removal)
+}
+
+// diagnosticMount renders one --mount value; CSV quoting keeps commas and quotes in paths literal.
+func diagnosticMount(source, target string, readonly bool) string {
+	var output strings.Builder
+	writer := csv.NewWriter(&output)
+	fields := []string{"type=bind", "src=" + source, "dst=" + target}
+	if readonly {
+		fields = append(fields, "readonly")
+	}
+	_ = writer.Write(fields)
+	writer.Flush()
+	return strings.TrimSuffix(output.String(), "\n")
 }

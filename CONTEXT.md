@@ -426,8 +426,7 @@ A directory of validator registrations, organized as `{repository}/{suite-group}
 the producer catalog. Each registration describes one suite as a container command: its input roles, test
 origin, execution image and requirements. [ADR-24](docs/adr/0024-imported-validator-catalog.md) selects
 suites by ID or parent path and binds them to outputs of a completed Run; `validators run` executes them.
-`validators run --profile` still uses the provisional indexed catalog and local-plan profiles until it is retired. Existing legacy validation routes retain
-their separate admission and capture contracts.
+Existing legacy validation routes retain their separate admission and capture contracts.
 _Avoid_: Producer catalog, upstream test implementation, executable plugin, qualification policy
 
 **TestEnvironment**:
