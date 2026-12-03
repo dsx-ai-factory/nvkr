@@ -595,8 +595,9 @@ The [selective contract](adr/0020-artifact-publication-and-target-configuration.
 copies named QCOW2/EFI bytes and proofs while preserving complete OCI membership. Payload copy/readback precedes rendering;
 aggregate authentication precedes proof and final inventory publication/readback. [Reconciliation](adr/reconciliation/object-store-publication.md#selective-boot-asset-publication) tracks implementation.
 Environment v3 and Plan v7 describe the opt-in selection and two bounded phases. Core lifecycle APIs issue
-limited selected-artifact receipts after original authentication and cleanup; generated selective execution,
-production rendering and external provider/client acceptance remain separate work. The NVKE catalog owns a standalone Go module/template candidate checked against the CRD from pinned NVKE source. NVKR's root Go module has no MachineImage renderer; no producer or workflow enables the candidate.
+limited selected-artifact receipts after original authentication and cleanup. Generated GitHub execution runs
+both phases as separate provider jobs that Run finalization requires; production rendering and external
+provider/client acceptance remain separate work. The NVKE catalog owns a standalone Go module/template candidate checked against the CRD from pinned NVKE source. NVKR's root Go module has no MachineImage renderer; no producer or workflow enables the candidate.
 
 [Reconciliation](adr/reconciliation/README.md) owns the current support matrix. Local immutable attempts,
 Plan/graph inspection, GitHub generation, metadata-only release navigation and the scoped
@@ -617,6 +618,12 @@ explicit native ARC route, a validation-branch signing exception and `build-prov
 that records deferred inspection. This establishes candidate delivery for those exact inputs, not
 main-only execution, independent full-payload disk consumption, strict inventory/reconciliation,
 organizational approval or complete M1–M4 acceptance.
+
+ADR-18 §8 specifies a [local publication profile](adr/0018-pipeline-ir-and-ci-adapter-emission.md#local-publication-profile)
+for real local publication, signing and verification against literal-loopback services. Environment admission,
+generation refusal for every engine and the `unqualified-local-execution` Plan tier are implemented; local
+publishing Runs under the profile and consumer verification in its lane still fail closed until the local signer,
+object-publication executor and harness land ([reconciliation](adr/reconciliation/README.md)).
 
 Full v1 release qualification/tag automation, qualified release authorization and air-gap execution
 remain unavailable. Full disk inventory and material-to-filesystem reconciliation are outside the M3 MVP. Subject-bound
@@ -651,7 +658,8 @@ platforms. Artifact kinds and producer metadata govern format admission directly
 
 A Definition selects producers and output-affecting settings directly on named outputs. An Environment supplies
 runtime settings (Docker by default, with explicit Podman support), runner routes and execution classes, required publication transports and namespace,
-credential references, and signing identity/issuer policy. Local execution and starter validation may resolve a versioned
+credential references, and signing identity/issuer policy. An explicit local publication profile selects literal-loopback
+destinations and one fixed local signer for local execution only. Local execution and starter validation may resolve a versioned
 build-only default; compiler capture retains its exact policy bytes, the Plan records its digest and the Run
 binds both identities. It supplies no signing, publication or VM execution classes. Image access declares private and
 anonymous roots independently of publication, with one reader for private roots. Every GitHub image consumer

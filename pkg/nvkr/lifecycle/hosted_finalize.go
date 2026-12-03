@@ -118,6 +118,9 @@ func finalizeGenerated(ctx context.Context, definitionPath, environmentPath, pla
 		if err != nil {
 			return recordRunFailure(ctx, outputPath, run, err, "binding reference release content")
 		}
+		if bound.BootInventories, err = factory.HostedBootInventories(ctx, workspace, plan); err != nil {
+			return recordRunFailure(ctx, outputPath, run, err, "locating selective boot inventories")
+		}
 		if handoffPath != "" {
 			if err := writeQualificationHandoff(ctx, handoffPath, workspace, plan, inputs, source); err != nil {
 				return recordRunFailure(ctx, outputPath, run, err, "recording qualification handoff failure")

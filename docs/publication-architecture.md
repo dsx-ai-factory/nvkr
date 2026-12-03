@@ -194,8 +194,7 @@ The core lifecycle API supports an explicit Environment v3 `selective-boot-v1` d
 named QCOW2 outputs and one exact EFI bundle member/profile per selected architecture. Every selected
 asset is required at each boot destination. Plan v7 binds the selection, literal serving mapping and
 separate preparation/final phase budgets. Existing v2 destinations continue to copy the full publication.
-Generated selective execution and public CLI/client adapters remain unavailable; their owners are
-[#384](https://github.com/dsx-ai-factory/nvkr/issues/384) and [#385](https://github.com/dsx-ai-factory/nvkr/issues/385).
+Public CLI/client adapters remain unavailable; [#385](https://github.com/dsx-ai-factory/nvkr/issues/385) owns them.
 
 API integrators prepare an opaque expectation with `lifecycle.PrepareBootInputs`. In a fresh bounded phase,
 `Consumer.WithPreparedBootAssets` authenticates selected original output-local publications, copies raw
@@ -240,6 +239,76 @@ and [NVKE #2365](https://github.com/dsx-ai-factory/nvke/issues/2365). [#517](htt
 also retains authenticated render integration and amd64/arm64 boot acceptance. No MachineImage is
 registered or cluster changed. Signed provenance, served-byte integrity and TLS authentication are distinct
 from iPXE loader authentication and firmware Secure Boot; neither boot-enforcement claim is supported here.
+
+### Generated selective route
+
+`run generate` admits a selective Environment only for hosted GitHub Linux jobs, keyless cosign signing and
+`publication.mode: per-output-v1`. Local and dry-run execution, development, Tekton, GitLab, projection
+plugins and aggregate-only publication fail with `CodeEngineCapability` before any output. A selective
+destination looks like this; every value is an operator choice, not an approved production destination:
+
+```yaml
+apiVersion: nvkr.dev/environment/v3
+publication:
+  mode: per-output-v1
+  bootSelection:
+    schemaVersion: nvkr.dev/boot-selection/v1
+    disks:
+      - output: node-image
+        platform: linux/amd64
+    imagers:
+      - output: qcow-imager
+        member: imager.efi
+        platform: linux/amd64
+        profile: example-profile-v1
+  objectStores:
+    - name: boot
+      mode: selective-boot-v1
+      provider: s3
+      s3:
+        region: us-east-1
+        bucket: example-boot-bucket
+        prefix: product/boot
+        expectedBucketOwner: "123456789012"
+        roleRef: github:BOOT_PUBLISH_ROLE_ARN
+      serving:
+        profile: https-content-addressed-v1
+        origin: https://boot.example.test
+        prefix: /product/boot
+        readerMode: bearer
+        credentialRef: github:BOOT_READER_TOKEN
+```
+
+The workflow runs each destination in the ADR-20 order as separate jobs. `prepare-boot/<destination>`
+starts after the selected output-local publications are verified. It authenticates them, copies the raw
+QCOW2 and EFI bytes and checks pinned S3 and HTTPS readback. Aggregate assembly waits for that job.
+`publish-boot/<destination>` starts after the aggregate is signed and verified. It reauthenticates
+membership, publishes the original proofs and commits the inventory last. Only the two phase jobs receive
+the S3 writer role and the serving reader. Signing jobs keep only registry and signing credentials, and
+the finalizer reads the registry without S3 access. Run finalization requires provider-observed success of
+every phase job, so a failure after OCI publication completed still fails the Run. The Run uses schema
+`nvkr.dev/run/v6`, so readers that predate it refuse the record instead of misreading it. A completed Run
+lists each destination's pinned inventory locator under `bootInventories` in `run.json`. That locator is what
+[#383](https://github.com/dsx-ai-factory/nvkr/issues/383) and consumers pin; it is not a selected-artifact receipt.
+
+Operators provide:
+
+- The protected `nvkr-release` variable named by `roleRef`, holding the writer role ARN. Role trust, S3 and
+  KMS permissions follow [Required S3 copy](#required-s3-copy).
+- The secret named by `serving.credentialRef` when `readerMode: bearer`. It reaches only the two phase jobs
+  and is sent to the serving origin, so it must be a dedicated reader secret. Validation refuses any
+  `NVKR_` secret and any credential the Environment already binds, such as the registry writer.
+  `readerMode: anonymous` passes no credential.
+- A role session lifetime that covers each phase. Each phase job exchanges its own GitHub OIDC token for a
+  fresh session, which must outlast `operationTimeoutSeconds` plus the 60-second cleanup and 31-second
+  allowance. The default one-hour session covers the maximum.
+- Retention of the exact objects, versions and inventories, plus the DNS, TLS and read access behind the
+  serving origin, for the promised period. Rendered URLs are content-addressed and immutable. The transport
+  provides no retention guarantee or garbage collection.
+- Independent reader access for provisioning clients and verifiers. The writer role is not reader access.
+
+NVKR changes no IAM, bucket policy, DNS or credential. Generation and contract tests do not exercise a
+live provider; reconciliation records that evidence separately.
 
 ## Registry graph
 
@@ -346,6 +415,11 @@ their scoped registry access on their own steps. These effects are not an atomic
 no rollback or cross-run resume is claimed.
 
 Dry-run and local development can retain raw SBOM preparation layouts. They do not create signed bundles.
+An Environment with the ADR-18 §8 local publication profile is admitted only for local execution. A dry run
+still passes base Plan admission, so an unsupported selection such as an object store is refused, but it
+needs neither Linux nor an executable local signer: a dry run with publication requested returns the static
+graph without creating a workspace. Other local Runs under the profile require Linux, and a non-dry
+publishing Run fails before work until its local signer lands. Generation refuses the profile.
 Production publication and the authenticated Release consumer reject raw preparation evidence. Production
 SBOM creation uses pinned cosign `attest-blob --new-bundle-format --type cyclonedx --hash …`; the adapter then
 runs `verify-blob-attestation` with the exact digest, configured identity and issuer, and normal transparency
