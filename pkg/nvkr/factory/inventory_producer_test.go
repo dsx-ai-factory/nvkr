@@ -33,28 +33,13 @@ func inventoryProducerInputs(t *testing.T, platform string) (authored.Definition
 func TestInventoryProducerExecution(t *testing.T) {
 	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
 		t.Run(platform, func(t *testing.T) {
-			_, siblingArtifacts := derivedInventoryWorkspace(t)
-			d, environment, stack := inventoryProducerInputs(t, platform)
-			plan, err := Compile(t.Context(), d, environment, stack, "test")
-			if err != nil {
-				t.Fatal(err)
-			}
-			root := t.TempDir()
-			for i := range plan.Graph.Artifacts {
-				artifact := &plan.Graph.Artifacts[i]
-				if old, ok := siblingArtifacts[artifact.ID]; ok {
-					artifact.Path = old.Path
-				} else {
-					artifact.Path = filepath.Join(root, artifact.Path)
-				}
-			}
-			_, artifacts := planIndex(plan)
+			plan, artifacts := inventoryProducerWorkspace(t, platform)
 			node := planNode(plan, "inventory/build-inventory")
 			_, instruction, err := plan.producerInstruction(node)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := executeInventoryProducer(t.Context(), plan, node, instruction); err != nil {
+			if err := executeInventoryProducer(t.Context(), inventoryFixturePlan(plan, artifacts), node, instruction); err != nil {
 				t.Fatal(err)
 			}
 			payload := artifacts["artifact/inventory/inventory"]
@@ -89,6 +74,36 @@ func TestInventoryProducerExecution(t *testing.T) {
 			assertFactoryErrorCode(t, err, e.CodeVerifyFailed)
 		})
 	}
+}
+
+func inventoryProducerWorkspace(t *testing.T, platform string) (*Plan, map[string]Artifact) {
+	t.Helper()
+	_, siblings := derivedInventoryWorkspace(t)
+	d, environment, stack := inventoryProducerInputs(t, platform)
+	plan, err := Compile(t.Context(), d, environment, stack, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	_, artifacts := planIndex(plan)
+	for id, artifact := range artifacts {
+		if old, ok := siblings[artifact.ID]; ok {
+			artifact.Path = old.Path
+		} else {
+			artifact.Path = filepath.Join(root, artifact.Path)
+		}
+		artifacts[id] = artifact
+	}
+	return plan, artifacts
+}
+
+func inventoryFixturePlan(plan *Plan, artifacts map[string]Artifact) *Plan {
+	copy := *plan
+	copy.Graph.Artifacts = nil
+	for _, id := range sortedKeys(artifacts) {
+		copy.Graph.Artifacts = append(copy.Graph.Artifacts, artifacts[id])
+	}
+	return &copy
 }
 
 func TestInventoryProducerPlan(t *testing.T) {

@@ -20,7 +20,7 @@ func InventoryProducerBindings(plan *Plan, output string) []derivedoutput.Produc
 		return nil
 	}
 	for _, build := range plan.Builds {
-		if build.Name != output {
+		if build.Name != output || build.Graph == nil {
 			continue
 		}
 		for _, node := range build.Graph.Nodes {

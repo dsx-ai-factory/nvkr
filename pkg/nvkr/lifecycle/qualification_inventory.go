@@ -9,6 +9,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/releaseview"
 )
 
@@ -46,11 +47,24 @@ func checkQualificationInventory(ctx context.Context, plan *factory.Plan, public
 				}
 			}
 		}
-		if len(output.Components) == 1 && output.Components[0] == producer.Component {
-			inventory, err := releaseview.ArtifactInventory(selected)
-			if err != nil {
-				return err
+		inventory, err := releaseview.ArtifactInventory(selected)
+		if err != nil {
+			return err
+		}
+		matched := 0
+		for _, subject := range output.BuildSubjects {
+			if subject.Component != producer.Component {
+				continue
 			}
+			if subject.Digest != pipeline.FileDigest(inventory) {
+				return e.New(e.CodeVerifyFailed, "inventory producer file subject differs from authenticated sibling projection")
+			}
+			matched++
+		}
+		if matched != 1 {
+			return e.New(e.CodeVerifyFailed, "inventory producer lacks its exact file build subject")
+		}
+		if len(output.Components) == 1 && output.Components[0] == producer.Component {
 			if err := held.CompareDerivedInventory(ctx, output.Name, inventory); err != nil {
 				return err
 			}

@@ -94,11 +94,7 @@ func projectInventoryProducer(ctx context.Context, plan *Plan, binding *derivedo
 		aliases[input.Output] = input.Name
 	}
 	sort.Slice(selected.Inputs, func(i, j int) bool { return selected.Inputs[i].Name < selected.Inputs[j].Name })
-	materials, err := observeDerivedMaterials(ctx, plan, selected, artifacts)
-	if err != nil {
-		return nil, "", err
-	}
-	raw, err := projectPackagedInventoryAs(ctx, plan, selected, artifacts, aliases)
+	raw, materials, err := projectPackagedInventoryWithMaterials(ctx, plan, selected, artifacts, aliases)
 	if err != nil {
 		return nil, "", err
 	}

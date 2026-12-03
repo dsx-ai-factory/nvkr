@@ -3,7 +3,12 @@
 
 package delivery
 
-import e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+import (
+	"context"
+
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/derivedoutput"
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+)
 
 func standaloneInventory(binding *OutputBinding) bool {
 	return binding != nil && binding.Format == outputFormatBundle && binding.Bundle == nil && len(binding.Components) == 1 && len(binding.InventoryProducers) == 1 && binding.InventoryProducers[0].Component == binding.Components[0]
@@ -26,6 +31,28 @@ func validateInventoryMembership(outputs map[string]PublishedObject) error {
 				}
 			}
 		}
+	}
+	return nil
+}
+
+func verifyInventoryFileSubject(ctx context.Context, root string, object PublishedObject, subject string) error {
+	manifest, err := flatManifest(ctx, root, object)
+	if err != nil {
+		return err
+	}
+	if len(manifest.Layers) != 1 || manifest.Layers[0].Digest != object.BlobDigest {
+		return e.New(e.CodeVerifyFailed, "inventory requires its exact single archive layer")
+	}
+	raw, err := readBlob(ctx, root, manifest.Layers[0], maxDerivedInventoryArchiveBytes)
+	if err != nil {
+		return err
+	}
+	document, err := derivedoutput.ReadInventoryArchive(ctx, raw)
+	if err != nil {
+		return err
+	}
+	if digestBytes(document) != subject {
+		return e.New(e.CodeVerifyFailed, "inventory build subject differs from the preserved file")
 	}
 	return nil
 }

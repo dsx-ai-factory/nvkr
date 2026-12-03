@@ -1,7 +1,7 @@
 # ADR-33 — Management-cluster bundle inputs
 
 - **Decision status:** Accepted design (2026-12-02), management-cluster bundles with in-Run toolchains under [#615](https://github.com/dsx-ai-factory/nvkr/issues/615).
-- **Implementation maturity:** Designed, not implemented. [Reconciliation](reconciliation/adr-33.md) separates this contract from existing inventory and pinned-tool capabilities.
+- **Implementation maturity:** Inventory production and ordinary composite outputs are implemented. [Reconciliation](reconciliation/adr-33.md) records the remaining management-bundle capabilities separately.
 - **Acceptance-test maturity:** Required cases below are not executed evidence. No management bundle, hosted Run or install is recorded by this decision.
 - **Deciders:** njhensley
 - **Index:** ADR-33 in the consolidated NVKR ADR set.
@@ -12,8 +12,8 @@
 
 Management bundles need product-owned AICR recipes and configs alongside exact references to charts and images
 packaged by the same Run. Existing pinned-tool producers accept regular-file materials but cannot consume an
-authored data tree or an inventory placed inside it. The current inventory is a package-time derivation with
-no consuming producer. This decision defines the input contract; the owning ADRs define selection,
+authored data tree or an inventory placed inside it without the file/staging extension below. The inventory
+is now an in-process file producer following sibling packaging. This decision defines the input contract; the owning ADRs define selection,
 membership, publication and composite declarations.
 
 The lifecycle remains Definition → Run → Release. AICR owns its recipe schema, overlays, selection,
@@ -86,7 +86,7 @@ offline `aicr verify` gate precedes byte-preserving layout import and packaging.
 
 ### 4. Inventory production precedes consuming builds
 
-The designed `release-inventory` catalog builder is in-process and has no source or tool invocation. It
+The `release-inventory` catalog builder is in-process and has no source or tool invocation. It
 declares `schema: aicr-inventory-v1`, `outputType: file`, `artifactPath: inventory.yaml`, a `bindings` file,
 and an explicit `materials` map from inventory names to this Run's named chart or image outputs. Unlike
 ordinary component materials, these edges name output packages. They cannot select arbitrary components,

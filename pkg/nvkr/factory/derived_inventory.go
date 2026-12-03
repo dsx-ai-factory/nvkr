@@ -59,6 +59,12 @@ func projectPackagedInventory(ctx context.Context, plan *Plan, binding *derivedo
 }
 
 func projectPackagedInventoryAs(ctx context.Context, plan *Plan, binding *derivedoutput.Binding, artifacts map[string]Artifact, aliases map[string]string) ([]byte, error) {
+	raw, _, err := projectPackagedInventoryWithMaterials(ctx, plan, binding, artifacts, aliases)
+	return raw, err
+}
+
+func projectPackagedInventoryWithMaterials(ctx context.Context, plan *Plan, binding *derivedoutput.Binding, artifacts map[string]Artifact, aliases map[string]string) ([]byte, []derivedoutput.Material, error) {
+	var materials []derivedoutput.Material
 	var description releaseview.Description
 	for _, input := range binding.Inputs {
 		var required *LifecycleOutputPlan
@@ -69,29 +75,30 @@ func projectPackagedInventoryAs(ctx context.Context, plan *Plan, binding *derive
 			}
 		}
 		if required == nil {
-			return nil, e.New(e.CodeVerifyFailed, "inventory sibling differs from its exact compiled requirement")
+			return nil, nil, e.New(e.CodeVerifyFailed, "inventory sibling differs from its exact compiled requirement")
 		}
 		observed, err := ObserveLifecyclePayload(ctx, plan, *required, artifacts)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
+		materials = append(materials, derivedoutput.Material{Name: input.Name, Digest: observed.Digest})
 		output := releaseview.Output{Name: input.Name, Kind: input.Kind, Digest: observed.Digest, BuildDigest: input.BuildDigest,
 			Reference: binding.RepositoryPrefix + "/" + input.Name + "@" + observed.Digest}
 		if input.Kind == "helm-oci" {
 			descriptor, payload, err := delivery.ReadArtifact(ctx, artifacts[required.ArtifactID].Path)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			if descriptor.Digest != observed.Digest {
-				return nil, e.New(e.CodeVerifyFailed, "chart changed during inventory projection")
+				return nil, nil, e.New(e.CodeVerifyFailed, "chart changed during inventory projection")
 			}
 			identity, err := helmarchive.Inspect(ctx, payload)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			chart, _, err := delivery.ReadHelmChart(ctx, artifacts[required.ArtifactID].Path, observed.Digest, identity.Name, identity.Version)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			output.ChartVersion, output.Helm = chart.Version, &releaseview.Helm{DefaultDigest: chart.ArchiveDigest}
 		} else if required.ImageIndex != nil {
@@ -108,7 +115,8 @@ func projectPackagedInventoryAs(ctx context.Context, plan *Plan, binding *derive
 		}
 		description.Outputs = append(description.Outputs, output)
 	}
-	return releaseview.ArtifactInventory(description)
+	raw, err := releaseview.ArtifactInventory(description)
+	return raw, materials, err
 }
 
 func executeDerivedInventory(ctx context.Context, plan *Plan, node Node, output Artifact, artifacts map[string]Artifact) error {
