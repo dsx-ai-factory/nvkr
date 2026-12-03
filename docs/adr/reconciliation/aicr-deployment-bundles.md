@@ -90,7 +90,7 @@ reproduction remain outside these results. No test or render upgrades VR200 Prev
 ## Accelerated-cluster input paths
 
 The catalog and its Definitions now live under `accelerated-clusters`. Local regeneration against
-upstream main `c05fac2a5eebe3afe9e0aac450a41a74f68c74dd` preserves all 263 stored native Build
+upstream main `1f4954f9abce42420213b9c9ca511cd4b24790a1` preserves all 263 stored native Build
 Digests, component selections and platforms, and every maintained lifecycle output. The pin lock is
 byte-for-byte unchanged. Catalog metadata and authored paths change the catalog snapshot and dependent
 Definition and Plan identities; this is not an identity-preserving rename.
