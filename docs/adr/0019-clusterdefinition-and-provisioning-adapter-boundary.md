@@ -27,8 +27,8 @@ role affinity, deployment category, cluster context, CNI declaration or cluster 
 Different deliverable sets can use separate Definitions. No replacement grouping object is introduced.
 [ADR-26](0026-definition-composition.md) designs a composite Definition, implemented and contract-tested only,
 whose Release membership is the exact union of complete member Definitions' named outputs plus explicitly
-declared composite-owned outputs. Ordinary component-backed composite outputs are designed under ADR-33;
-the existing implementation admits only release-derived inventory declarations. Neither form overrides or
+declared composite-owned outputs. Ordinary component-backed composite outputs are implemented under ADR-33;
+current authoring rejects retired release-derived inventory declarations while saved records retain their original identity. Neither form overrides or
 deduplicates member outputs.
 
 Each output remains an independent required use even if another output has the same Build Digest. Preparation

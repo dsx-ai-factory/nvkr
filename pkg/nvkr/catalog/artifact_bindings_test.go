@@ -253,11 +253,14 @@ func TestInventoryBindingsOverlayPreservesCapture(t *testing.T) {
 }
 
 func TestInventoryBindingsRejectOtherRegistryBuilders(t *testing.T) {
-	for _, field := range []string{"bindings: bindings.yaml", "bindingsContent: inline"} {
-		t.Run(field, func(t *testing.T) {
-			registry := strings.Replace(pinnedToolRegistry, "    builderType: pinned-tool", "    "+field+"\n    builderType: pinned-tool", 1)
+	for _, tc := range []struct{ field, message string }{
+		{"bindings: bindings.yaml", "requires builderType release-inventory"},
+		{"bindingsContent: inline", "unknown field \"bindingsContent\""},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			registry := strings.Replace(pinnedToolRegistry, "    builderType: pinned-tool", "    "+tc.field+"\n    builderType: pinned-tool", 1)
 			_, err := LoadContext(t.Context(), bytesProvider{RegistryFile: []byte(registry), LockFile: []byte(pinnedToolLock)})
-			if pinErrorCode(err) != e.CodeInvalidCatalog || !strings.Contains(err.Error(), "bindings") {
+			if pinErrorCode(err) != e.CodeInvalidCatalog || !strings.Contains(err.Error(), tc.message) {
 				t.Fatalf("got %v", err)
 			}
 		})

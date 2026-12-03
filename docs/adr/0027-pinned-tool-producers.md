@@ -19,7 +19,7 @@
   with no shell, fixed arguments and declared inputs. `static-unqualified` local execution and the
   `pipeline-attested` hosted lane are designed. Qualified execution, directory outputs, companion-file staging
   and networked tool modes are deferred and fail closed. Authored files and nested regular-file staging are
-  designed under ADR-33, not implemented. Tool-side signing confers no authority (§6).
+  implemented and contract-tested under ADR-33. Tool-side signing confers no authority (§6).
 
 ## Context
 

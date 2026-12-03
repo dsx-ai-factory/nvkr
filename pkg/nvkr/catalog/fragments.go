@@ -168,8 +168,8 @@ func expandFragments(reg *registryDoc, providers []DataProvider) error {
 			if _, duplicate := reg.Components[local]; duplicate {
 				return e.New(e.CodeInvalidCatalog, "fragment component %q collides with another declaration", local)
 			}
-			if len(value.Patches) != 0 || len(value.Files) != 0 {
-				return e.New(e.CodeInvalidCatalog, "fragment component %q cannot contain catalog-relative patches or files", local)
+			if len(value.Patches) != 0 || len(value.Files) != 0 || value.Bindings != "" {
+				return e.New(e.CodeInvalidCatalog, "fragment component %q cannot contain catalog-relative patches, files or bindings", local)
 			}
 			if source, bound := imp.SourceNames[value.Source]; bound {
 				if value.Source == "" || source == "" {
