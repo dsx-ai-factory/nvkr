@@ -4,6 +4,10 @@
   },
   "builds": [
     {
+      "file": ".github/nvkr-plan-store/steps/nvke-release/aicr-inventory/linux-amd64.json",
+      "name": "aicr-inventory"
+    },
+    {
       "file": ".github/nvkr-plan-store/steps/nvke-release/aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm/linux-arm64.json",
       "name": "aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm"
     },
@@ -352,8 +356,11 @@
       "name": "temporal-ui-image-arm64"
     }
   ],
-  "catalogDigest": "sha256:84b9ecc3946d2ff92d75a413f45c9fffc7fb54f198589e5da8158ec6f397bbd2",
+  "catalogDigest": "sha256:3397f8677044418793b65e4fa4f1723187da873f245fd8188b87172c5cb71028",
   "catalogSnapshots": {
+    "sha256:3397f8677044418793b65e4fa4f1723187da873f245fd8188b87172c5cb71028": {
+      "file": ".github/nvkr-plan-store/plan/catalog-nvke@f50474b59450.json"
+    },
     "sha256:5e03c301d6cf4f074ac3335de250e9ce16a540153f8a445fe79184c977100c52": {
       "file": ".github/nvkr-plan-store/plan/catalog-node-images@03c75e4f79d4.json"
     },
@@ -362,9 +369,6 @@
     },
     "sha256:846dcc17957d283482e241ed117d4d61060b1a37930c85f2a799e3de717ba092": {
       "file": ".github/nvkr-plan-store/plan/catalog-runtime-dependencies@d79f8fcceb24.json"
-    },
-    "sha256:84b9ecc3946d2ff92d75a413f45c9fffc7fb54f198589e5da8158ec6f397bbd2": {
-      "file": ".github/nvkr-plan-store/plan/catalog-nvke@d76e8a28662e.json"
     },
     "sha256:89be7d16270fba4550ba69b239af96a04351889196f3c7508cff9dd3270b3d29": {
       "file": ".github/nvkr-plan-store/plan/catalog-aicr@809249666f0f.json"
@@ -382,7 +386,7 @@
   "definition": {
     "file": ".github/nvkr-plan-store/plan/definition-nvke-release.json"
   },
-  "definitionDigest": "sha256:1621493628597caf8b74573bb4b9c236ce28213656986126fd56872b8e4d4f54",
+  "definitionDigest": "sha256:fc8d46b63e8183a97f0b2d263d0937e4546acd357119c34112974171690ca9b3",
   "definitionPath": "inputs/definitions/nvke/nvke-release.composite.yaml",
   "environment": {
     "file": ".github/nvkr-plan-store/plan/environment-nvke-github-nvkr-run-nvke.json"
@@ -390,7 +394,7 @@
   "environmentDigest": "sha256:1f230bed54f0e370c8e42c4ae989f60f1e20d6c33f346fd4c5e784c9663e99e2",
   "environmentPath": "inputs/environments/github-nvke.yaml",
   "generatorVersion": "dev (unknown)",
-  "graphDigest": "sha256:f19e43b6e8672138b8d0d7cfb697fbb8eb7902a88ea46e14fd68c3880af4b4ab",
+  "graphDigest": "sha256:b54cb527cafb6916cd18c4a3682f6eb119397e4937b009cfe877cccbe9ceaec0",
   "lifecycleOutputs": {
     "file": ".github/nvkr-plan-store/plan/outputs-nvke-release.json"
   },
