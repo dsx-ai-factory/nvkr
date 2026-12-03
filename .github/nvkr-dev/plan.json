@@ -386,6 +386,9 @@
   ],
   "catalogDigest": "sha256:84b9ecc3946d2ff92d75a413f45c9fffc7fb54f198589e5da8158ec6f397bbd2",
   "catalogSnapshots": {
+    "sha256:37ea1c9b69ec0fe97055d2539e64dfd96e6d94775da8312120e482bc279d330e": {
+      "file": ".github/nvkr-plan-store/plan/catalog-node-images@62a3eb3d22db.json"
+    },
     "sha256:4ebb0f44e2f30273cb974c833cc56c9a405e820fd3e3a7e7b4ed064430201a4f": {
       "file": ".github/nvkr-plan-store/plan/catalog-accelerated-clusters@3f1114c0b5d0.json"
     },
@@ -398,17 +401,14 @@
     "sha256:84b9ecc3946d2ff92d75a413f45c9fffc7fb54f198589e5da8158ec6f397bbd2": {
       "file": ".github/nvkr-plan-store/plan/catalog-nvke@d76e8a28662e.json"
     },
-    "sha256:87937fcfd6546e2d5ef8e6a05ac56b24f5eef60be247a3c73ffa4e34a744335b": {
-      "file": ".github/nvkr-plan-store/plan/catalog-node-images@8cb3fe47bde5.json"
-    },
     "sha256:9bc477c5d41d1a66c9cb5aca4e5e5b58d0f09a65ed0939b6a32f37ae971daa9e": {
       "file": ".github/nvkr-plan-store/plan/catalog-local-path-provisioner@fcddb073c9a6.json"
     },
+    "sha256:a28b9f7299303ff0e618f7fdb6c2e97dd810db32714c4c8c387007e82019ae3e": {
+      "file": ".github/nvkr-plan-store/plan/catalog-node-images@2a966e878b53.json"
+    },
     "sha256:d2ef0a35718d7e1e7f3c1af7f9270a8e66df61399f0800b104418b8754c27fad": {
       "file": ".github/nvkr-plan-store/plan/catalog-tools@878a2010e844.json"
-    },
-    "sha256:ed55b128e39a77aa6064cf11c3eb07074ca46e1ec750da5bebce305f98817687": {
-      "file": ".github/nvkr-plan-store/plan/catalog-node-images@b9c2d23f84f4.json"
     }
   },
   "composition": {
