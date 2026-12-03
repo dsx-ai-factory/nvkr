@@ -17,7 +17,7 @@
       "platform": "linux/amd64"
     }
   ],
-  "effectiveDefinitionDigest": "sha256:e1adffa636a977651a40edea2a5e3304e715f664accaad7ceca85e59c2d9f771",
+  "effectiveDefinitionDigest": "sha256:c6db3ba1d7c2aa233d5e7bcf3843b49edaea31ce5760b897a1655c602815f819",
   "kind": "CompositeDefinition",
   "members": [
     {
@@ -29,11 +29,11 @@
       "name": "nvke-core"
     },
     {
-      "digest": "sha256:6d0770da5060e5a17620ee6678f16218172234b76f65a95fa37dd1c53fdec7b5",
+      "digest": "sha256:37e4ee792ec089a1169236403426dd7545984cc9f3cb165abc8b68d599d4f9d6",
       "name": "nvke-disks"
     },
     {
-      "digest": "sha256:4590053e9d1e607e9b37faf697a72d93237cebe3ba7139527b106da6715c61cf",
+      "digest": "sha256:43a9346ec46910091a6545fecdb45ceb0cb0f01b6c50bf0f4565b9926bcfe462",
       "name": "nvke-disks-ubuntu24"
     },
     {
