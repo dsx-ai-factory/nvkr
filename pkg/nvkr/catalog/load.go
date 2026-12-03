@@ -57,6 +57,7 @@ func resolveRecordedCatalog(ctx context.Context, p DataProvider, reg *registryDo
 		Tools:             map[string]ToolPin{},
 		Actions:           map[string]ActionPin{},
 		sourcePins:        make(map[string]Pin, len(lock.Pins)),
+		sourceNames:       make(map[string]string, len(reg.Components)),
 		stampDeclarations: make(map[string]sourceStampDeclaration, len(reg.Components)),
 	}
 
@@ -99,6 +100,7 @@ func resolveRecordedCatalog(ctx context.Context, p DataProvider, reg *registryDo
 		}
 		cat.Components[name] = c
 		if c.FromSource {
+			cat.sourceNames[name] = reg.Components[name].Source
 			cat.stampDeclarations[name] = sourceStampDeclarationFor(c, reg.Components[name].VersionStamp)
 		}
 	}

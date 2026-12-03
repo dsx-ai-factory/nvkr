@@ -34,6 +34,8 @@ implementation of rendered strings that must be kept in sync.
 ### 1. One IR, many adapters — topology/transport only
 
 The GitHub adapter, local runner and proposed bounded ordinary unsigned GitLab adapter use the same producer IR.
+The local runner additionally admits one explicit local publication profile (§8). It is a transport and
+trust selection for local execution only. No generated engine accepts it.
 Argo generation is unavailable. Separate qualified GitHub/GitLab renderers remain retired.
 Tekton's cluster execution and independent key policy are specified below. Generation admits only that
 explicit contract; reconciliation records implementation checks and external acceptance separately.
@@ -1970,6 +1972,38 @@ artifact/evidence acceptance gates remain unchanged. Generated worker membership
 match deterministic regeneration exactly before the existing flat semantic validator admits the logical graph.
 Lowering refuses any worker or worker caller that declares `id-token`, and maintained-bundle contracts
 require every committed producer's OIDC jobs to remain in the entry workflow named by its signer policy.
+
+#### Local publication profile
+
+`Environment.localPublication` selects real publication, signing and verification from a local Run. It
+requires local execution, on Linux except for a dry run, a literal-loopback registry with anonymous access and, when configured,
+literal-loopback object stores. A host name such as `localhost` is not a literal loopback address. It rejects
+every GitHub, GitLab and Tekton field, source credentials and generation for any engine. Unsupported
+combinations return `CodeEngineCapability` before work and produce no partial output.
+
+The profile selects exactly one signer: an ephemeral local key, a throwaway private Sigstore, or interactive
+public-good keyless signing. Signing identity and issuer are fixed by that selection and cannot name a
+hosted workflow: the ephemeral key uses the fixed local key identity, the private Sigstore uses the harness
+ServiceAccount identity and in-cluster issuer, and public-good keyless signing names one exact developer email
+under a public-good sign-in issuer. Private keys, identity tokens and object-store credentials are runtime
+inputs and never enter the Environment or Plan; the profile rejects authored runtime setup and runtime
+variables. The ephemeral key's public half and the private Sigstore trusted root digest are bound in the
+Environment.
+
+The production predicate always names the local builder and records the signer selection. The profile
+never reads a provider run identity from the process environment. The Run remains
+`unqualified-local-execution`: a profile Plan claims that tier, never `pipeline-attested`; it grants no
+qualification handoff and cannot issue a release manifest. Consumer verification in this lane is limited to
+artifact-publication and selected-boot scopes and never admits release scope. Among Run publications, an
+unattested nvkr build may sign only under this profile. ADR-16's local qualification rehearsal is a separate
+`unqualified-local-execution` path: it signs its rehearsal evidence with local keys under its own registry
+rules, which this profile does not change.
+
+Status: Environment admission, generation refusal for every engine and the `unqualified-local-execution` Plan
+tier are implemented. Local signing, the profile-bound builder and signer selection in provenance, consumer
+verification in this lane and object-store operation are deferred; until they land, a publishing local Run
+under the profile and every local-lane verification policy fail closed. [Reconciliation](reconciliation/adr-18.md)
+records status.
 
 #### Proposed: signer relocation requires an explicit identity migration
 

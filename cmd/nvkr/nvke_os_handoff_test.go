@@ -4,6 +4,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -57,6 +58,11 @@ func TestOSWorkflowTransfersExactSourceCommit(t *testing.T) {
 	git(origin, "add", "version")
 	git(origin, "-c", "commit.gpgsign=false", "commit", "-qm", "release fixture")
 	primary, primaryTree := git(origin, "rev-parse", "HEAD"), git(origin, "rev-parse", "HEAD^{tree}")
+	sources, err := json.Marshal([]map[string]string{{"commit": primary, "treeHash": primaryTree}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NVKE_SOURCES", string(sources))
 	git(origin, "branch", "primary")
 	for _, scenario := range []string{"exact source", "wrong tree"} {
 		t.Run(scenario, func(t *testing.T) {
