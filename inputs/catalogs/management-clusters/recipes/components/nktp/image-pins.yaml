@@ -5,42 +5,42 @@
 # Paths and formats describe NKTP 0.3.0 and its locked subcharts.
 images:
   - catalog: nvke
-    component: nktp-collector-image
+    component: management-nktp-collector-image
     valuesPath: [otelcol_image]
     format: tag-digest
     registryField: true
   - catalog: nvke
-    component: nktp-target-allocator-image
+    component: management-nktp-target-allocator-image
     valuesPath: [targetallocator_image]
     format: tag-digest
     registryField: true
   - catalog: nvke
-    component: nktp-kube-state-metrics-image
+    component: management-nktp-kube-state-metrics-image
     valuesPath: [kube-state-metrics, image]
     format: tag-digest
     registryField: true
   - catalog: nvke
-    component: nktp-lgtm-image
+    component: management-nktp-lgtm-image
     valuesPath: [otel-lgtm, image]
     format: tag-digest
     registryField: true
   - catalog: nvke
-    component: nktp-operator-image
+    component: management-nktp-operator-image
     valuesPath: [opentelemetry-kube-stack, opentelemetry-operator, manager, image]
     format: tag-digest
     registryField: false
   - catalog: nvke
-    component: nktp-kubectl-image
+    component: management-nktp-kubectl-image
     valuesPath: [opentelemetry-kube-stack, cleanupJob, image]
     format: digest
     registryField: false
   - catalog: nvke
-    component: nktp-metrics-server-image
+    component: management-nktp-metrics-server-image
     valuesPath: [metrics-server, image]
     format: tag-digest
     registryField: false
   - catalog: nvke
-    component: nktp-node-exporter-image
+    component: management-nktp-node-exporter-image
     valuesPath: [node-exporter, image]
     format: digest
     registryField: true

@@ -18,31 +18,29 @@ sources:
       - linux/arm64
       executablePath: aicr
       url: https://github.com/NVIDIA/aicr/releases/download/{{.Tag}}/aicr_{{.Version}}_{{.OS}}_{{.Arch}}.tar.gz
+  management-runtime:
+    repo: https://github.com/dsx-ai-factory/nvkr
 components:
   management-aicr-runtime:
     fromSource: true
-    source: management-aicr
+    source: management-runtime
     builderType: buildkit-rootless
     toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
     outputType: oci-image
     platforms:
-    - linux/amd64
-    - linux/arm64
+      - linux/amd64
+      - linux/arm64
     writeDir: out
-    artifactPath: out/aicr-runtime.oci.tar
+    artifactPath: out/management-runtime.oci.tar
     buildCommand:
-    - sh
-    - "-euc"
-    - |
-      mkdir -p out/runtime
-      printf '%s\n' \
-        'FROM alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6' \
-        'LABEL org.opencontainers.image.title="NVKR management recipe runtime"' \
-        > out/runtime/Dockerfile
-      buildctl-daemonless.sh build --frontend dockerfile.v0 \
-        --local context=/src/out/runtime --local dockerfile=/src/out/runtime \
-        --opt 'platform=linux/{{.Arch}}' \
-        --output type=oci,dest=/src/out/aicr-runtime.oci.tar,oci-mediatypes=true
+      - sh
+      - -euc
+      - |
+        buildctl-daemonless.sh build --frontend dockerfile.v0 \
+          --local context=/src --local dockerfile=/src/toolchains/management-runtime \
+          --opt 'platform=linux/{{.Arch}}' \
+          --opt 'build-arg:GOLANG_IMAGE=docker.io/library/golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b' \
+          --output type=oci,dest=/src/out/management-runtime.oci.tar,oci-mediatypes=true
   management-aicr:
     source: management-aicr
     outputType: host-package
@@ -72,15 +70,15 @@ components:
       controller-chart: controller-chart
       controller-profiles: controller-profiles
       csi-node-driver-registrar-image: csi-node-driver-registrar-image
-      nktp: nktp
-      nktp-collector-image: nktp-collector-image
-      nktp-kube-state-metrics-image: nktp-kube-state-metrics-image
-      nktp-kubectl-image: nktp-kubectl-image
-      nktp-lgtm-image: nktp-lgtm-image
-      nktp-metrics-server-image: nktp-metrics-server-image
-      nktp-node-exporter-image: nktp-node-exporter-image
-      nktp-operator-image: nktp-operator-image
-      nktp-target-allocator-image: nktp-target-allocator-image
+      nktp: management-nktp
+      nktp-collector-image: management-nktp-collector-image
+      nktp-kube-state-metrics-image: management-nktp-kube-state-metrics-image
+      nktp-kubectl-image: management-nktp-kubectl-image
+      nktp-lgtm-image: management-nktp-lgtm-image
+      nktp-metrics-server-image: management-nktp-metrics-server-image
+      nktp-node-exporter-image: management-nktp-node-exporter-image
+      nktp-operator-image: management-nktp-operator-image
+      nktp-target-allocator-image: management-nktp-target-allocator-image
       nvke-controller: nvke-controller
       postgresql: postgresql
       postgresql-image: postgresql-image
@@ -162,15 +160,15 @@ components:
       controller-chart: controller-chart
       controller-profiles: controller-profiles
       csi-node-driver-registrar-image: csi-node-driver-registrar-image
-      nktp: nktp
-      nktp-collector-image: nktp-collector-image
-      nktp-kube-state-metrics-image: nktp-kube-state-metrics-image
-      nktp-kubectl-image: nktp-kubectl-image
-      nktp-lgtm-image: nktp-lgtm-image
-      nktp-metrics-server-image: nktp-metrics-server-image
-      nktp-node-exporter-image: nktp-node-exporter-image
-      nktp-operator-image: nktp-operator-image
-      nktp-target-allocator-image: nktp-target-allocator-image
+      nktp: management-nktp
+      nktp-collector-image: management-nktp-collector-image
+      nktp-kube-state-metrics-image: management-nktp-kube-state-metrics-image
+      nktp-kubectl-image: management-nktp-kubectl-image
+      nktp-lgtm-image: management-nktp-lgtm-image
+      nktp-metrics-server-image: management-nktp-metrics-server-image
+      nktp-node-exporter-image: management-nktp-node-exporter-image
+      nktp-operator-image: management-nktp-operator-image
+      nktp-target-allocator-image: management-nktp-target-allocator-image
       nvke-controller: nvke-controller
       postgresql: postgresql
       postgresql-image: postgresql-image

@@ -17,6 +17,7 @@ case "$(yq --version)" in
   *) fail 'Mike Farah yq v4 is required' ;;
 esac
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/nvkr-management-values.XXXXXXXX")
+printf 'management image-value diagnostics: %s\n' "$scratch" >&2
 shopt -s nullglob
 mappings=("$catalog_root"/management-clusters/recipes/components/*/image-pins.yaml)
 [[ ${#mappings[@]} -gt 0 ]] || fail 'no management image mappings found'

@@ -16,11 +16,25 @@ import (
 // Exercise the authored release vendor/build pair without acquiring sources or
 // tools. Acquisition and checksum stubs do not prove upstream byte integrity.
 func TestReleaseNKTPRetainsHelmForPackaging(t *testing.T) {
+	for _, selection := range []struct {
+		component, version, dependencies, packageArgs string
+	}{
+		{"nktp-chart-release", "0.1.0", "metrics-server-3.13.1 opentelemetry-kube-stack-0.25.1 prometheus-node-exporter-4.56.1", "package nktp --destination=charts/"},
+		{"management-nktp-chart", "0.3.0", "metrics-server-3.14.0 opentelemetry-kube-stack-0.27.0 prometheus-node-exporter-4.56.1 prometheus-blackbox-exporter-11.20.2 nvcb-0.1.0", "package nktp --version=0.3.0 --app-version=nktp/v0.3.0 --destination=charts/"},
+	} {
+		t.Run(selection.component, func(t *testing.T) {
+			testNKTPRetainedHelm(t, selection.component, selection.version, selection.dependencies, selection.packageArgs)
+		})
+	}
+}
+
+func testNKTPRetainedHelm(t *testing.T, componentName, version, dependencies, packageArgs string) {
+	t.Helper()
 	cat, err := LoadContext(t.Context(), Dir("../../../inputs/catalogs/nvke"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	component := cat.Components["nktp-chart-release"]
+	component := cat.Components[componentName]
 	realCopy, err := exec.LookPath("cp")
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +61,7 @@ func TestReleaseNKTPRetainsHelmForPackaging(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			const helm = `#!/bin/sh
+			const helmTemplate = `#!/bin/sh
 set -eu
 case "$0" in .nvkr-tools/helm|"$(pwd -P)"/.nvkr-tools/helm) ;; *) exit 44 ;; esac
 printf '%s %s\n' "$0" "$*" >> "$NVKR_HELM_CALLS"
@@ -57,17 +71,18 @@ case "$1" in
     [ "$NVKR_FAILURE" != dependency ] || exit 42
     [ "$*" = 'dependency build nktp --skip-refresh' ] || exit 45
     mkdir -p nktp/charts
-    for name in metrics-server-3.14.0 opentelemetry-kube-stack-0.27.0 prometheus-node-exporter-4.56.1 prometheus-blackbox-exporter-11.20.2 nvcb-0.1.0; do
+    for name in @DEPENDENCIES@; do
       printf 'synthetic dependency\n' > "nktp/charts/$name.tgz"
     done ;;
   package)
     [ "$NVKR_FAILURE" != package ] || exit 43
-    [ "$*" = 'package nktp --version=0.3.0 --app-version=nktp/v0.3.0 --destination=charts/' ] || exit 46
+    [ "$*" = '@PACKAGE@' ] || exit 46
     mkdir -p charts
-    printf 'synthetic packaged chart\n' > charts/nktp-0.3.0.tgz ;;
+    printf 'synthetic packaged chart\n' > charts/nktp-@VERSION@.tgz ;;
   *) exit 47 ;;
 esac
 `
+			helm := strings.NewReplacer("@DEPENDENCIES@", dependencies, "@PACKAGE@", packageArgs, "@VERSION@", version).Replace(helmTemplate)
 			write("fixture/helm", helm, 0o700)
 			write("nktp/Chart.yaml", "synthetic chart\n", 0o600)
 			write("nktp/Chart.lock", "synthetic lock\n", 0o600)
@@ -145,7 +160,7 @@ fi
 					t.Fatal(err)
 				}
 				calls, err := os.ReadFile(filepath.Join(root, "calls"))
-				if err != nil || !strings.Contains(string(calls), ".nvkr-tools/helm package nktp --version=0.3.0 --app-version=nktp/v0.3.0 --destination=charts/\n") {
+				if err != nil || !strings.Contains(string(calls), ".nvkr-tools/helm "+packageArgs+"\n") {
 					t.Fatal("packaging did not execute the retained path", err)
 				}
 			}

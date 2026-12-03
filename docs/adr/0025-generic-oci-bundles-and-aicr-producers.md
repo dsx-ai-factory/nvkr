@@ -54,7 +54,7 @@ existing behavior until separately migrated. Management bundles are reference-on
 and versions, images use one architecture-neutral index digest covering both native architectures. Neither
 chart archives nor image bytes are vendored, and rendering grants no air-gap or install-time chart verification
 claim. File capture, nested regular-file staging and inventory production are implemented and contract-tested;
-[ADR-33 reconciliation](reconciliation/adr-33.md) owns management-rendering acceptance.
+[ADR-34 reconciliation](reconciliation/adr-34.md) owns management-rendering acceptance.
 
 Each selected renderer is an independent named output with its own required producer,
 terminal observation and evidence use. Equal Build Digests cannot satisfy sibling outputs. Unsupported

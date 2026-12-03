@@ -6,7 +6,8 @@ toolchain must be built inside the Run. Seed content remains pending the
 PostgreSQL choice below.
 
 `management-aicr-runtime` declares that internal OCI producer for both Linux
-architectures. It builds an Alpine runtime with the pinned BuildKit builder.
+architectures. It builds the static `/nvkr-runtime` launcher from a pinned NVKR
+source revision with the pinned BuildKit builder and Go construction image.
 Definitions must select its native platform as an internal tool and recipe
 producers must select that tool through `toolchainTool`. No published runtime
 image is an execution prerequisite.
@@ -18,6 +19,11 @@ and bundle/oci-layout producers. The recipe and bundle producers select
 `management-runtime-amd64` or `management-runtime-arm64` as their internal tool;
 the containing Definition must bind that name to `management-aicr-runtime` on
 the matching platform. Inventory material names refer to sibling output names.
+
+Management NKTP uses the
+`management-nktp-chart` producer and the eight `management-nktp-*-image` producers
+in the NVKE catalog, pinned independently to 0.3.0. Bind their sibling outputs as
+`management-nktp` and `management-nktp-*-image`; release/demo NKTP remains at 0.1.0.
 
 The resulting OCI bundle has no platform field. Its image references use
 two-platform indexes; choosing a native resolver does not narrow those indexes.
@@ -51,6 +57,9 @@ Fixture inventory has synthetic OCI identities. Chart archive hashes are filled
 from the supplied diagnostic archives before rendering. These checks establish
 neither signed Release membership nor installation acceptance. Native CI
 resolver runs and production Run evidence must be recorded separately.
+The scripts print their temporary diagnostic directories and retain them for
+failure analysis.
+CI discards runner scratch after the job; local callers manage retained diagnostics.
 
 ## Deferred inputs
 
@@ -98,6 +107,10 @@ changing those pins; `--check` detects stale generated values. The chart's
 helpers receive `tag@sha256:digest` or their native digest field. Both native
 child pins and the parent image-index digest are required. The generated
 `pinned-images.yaml` supplies the matching inventory for NKTP render checks.
+NKTP pulls these pinned indexes directly from docker.io, ghcr.io, quay.io and
+registry.k8s.io. Its generated values bypass the copies published by the NVKR
+Release; inventory bindings do not relocate NKTP repositories. Operators must
+provide pull access to those upstream registries.
 
 Controller chart 0.23.0 has a catalog source patch exposing `tests.enabled`.
 Management values set it to `false` to omit the hardcoded BusyBox test hook.

@@ -19,6 +19,7 @@ expected_version=$(yq -r '.pins."management-aicr".tag' "$root/pins.lock.yaml")
 [[ $("$aicr" --version) == "aicr version ${expected_version#v} "* ]] || fail 'AICR release differs from the catalog pin'
 bash "$script_dir/generate-management-image-values.sh" --check "$catalog_root"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/nvkr-management-check.XXXXXXXX")
+printf 'management check diagnostics: %s\n' "$scratch"
 export KUBECONFIG=/dev/null
 shopt -s nullglob
 configs=("$root"/configs/*.yaml)
@@ -83,6 +84,14 @@ for config in "${configs[@]}"; do
     options=()
     [[ $component != temporal ]] || options=(--allow-temporal-0.74.0-tags)
     bash "$script_dir/check-management-rendered-images.sh" "${options[@]}" "$inventory" "$output"
+    if [[ $component == controller ]]; then
+      yq -o=json -I=0 '.' "$output" | jq -se 'all(.[]; .metadata.annotations["helm.sh/hook"] != "test")' >/dev/null || fail 'controller test hook was not disabled'
+      # The same patched archive must preserve the upstream default for callers
+      # that omit tests.enabled. Remove our override before the control render.
+      yq 'del(.tests)' "$values" > "$work/controller-default-test-values.yaml"
+      helm template "$component" "$charts/$component.tgz" --namespace "$namespace" -f "$work/controller-default-test-values.yaml" -f "$folder/cluster-values.yaml" > "$work/controller-default-tests.yaml"
+      yq -o=json -I=0 '.' "$work/controller-default-tests.yaml" | jq -se 'any(.[]; .kind == "Pod" and .metadata.annotations["helm.sh/hook"] == "test")' >/dev/null || fail 'controller patch changed the default test hook behavior'
+    fi
     rendered+=("$output")
   done
   [[ ${#rendered[@]} -gt 0 ]] || fail 'bundle has no rendered components'
@@ -119,13 +128,13 @@ for config in "${configs[@]}"; do
   expect_failure 'inventory chart version differs' 'wrong chart version' bash "$script_dir/check-management-chart-versions.sh" "$work/data" "$work/wrong-version.yaml"
   cp "$config" "$work/unsupported.yaml"
   yq -i '.spec.recipe.criteria.platform = "unsupported-provider"' "$work/unsupported.yaml"
-  expect_failure 'criteria|match|coverage' 'unsupported role/provider pair' "$aicr" recipe --config "$work/unsupported.yaml" --data "$work/data" --external-only --output "$work/negative-recipe.yaml"
+  expect_failure '\[INVALID_REQUEST\] invalid platform type: unsupported-provider exitCode=2' 'unsupported role/provider pair' "$aicr" recipe --config "$work/unsupported.yaml" --data "$work/data" --external-only --output "$work/negative-recipe.yaml"
   cp -R "$work/data" "$work/missing-binding"
   yq -i 'del(.charts."capnico-chart", .images."capnico-controller")' "$work/missing-binding/artifacts/bindings.yaml"
   yq -i '.artifacts |= map(select(.name != "capnico-chart" and .name != "capnico-controller"))' "$work/missing-binding/artifacts/inventory.yaml"
   expect_failure 'artifact-coverage-required' 'selected component without bindings' "$aicr" recipe --config "$config" --data "$work/missing-binding" --external-only --output "$work/negative-recipe.yaml"
   cp -R "$work/data" "$work/invalid-binding"
   yq -i '.charts."unselected-chart" = {"component": "missing-component", "crdOwnership": "retain"}' "$work/invalid-binding/artifacts/bindings.yaml"
-  expect_failure 'artifact-|unknown|missing-component' 'invalid whole-tree binding' "$aicr" recipe --config "$config" --data "$work/invalid-binding" --external-only --output "$work/negative-recipe.yaml"
+  expect_failure 'artifact-target-invalid: crdOwnership requires an external binding and external registry entry: missing-component exitCode=2' 'invalid whole-tree binding' "$aicr" recipe --config "$config" --data "$work/invalid-binding" --external-only --output "$work/negative-recipe.yaml"
   printf 'management catalog check passed: %s (%s/%s), fixture rendering only\n' "$name" "$(uname -s)" "$(uname -m)"
 done

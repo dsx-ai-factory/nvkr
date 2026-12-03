@@ -109,7 +109,7 @@ while IFS=$'\t' read -r name digest; do
 done < <(yq -o=json -I=0 '.' "$catalog_root/nvke/registry.yaml" | jq -r '.components."nvke-controller-chart".patches[] | [.name, .sha256] | @tsv')
 [[ $(yq '.dependencies // [] | length' "$source_dir/controller/deploy/charts/controller/Chart.yaml") == 0 ]] || fail 'new controller chart dependencies require review'
 package_chart controller "$source_dir/controller/deploy/charts/controller"
-fetch_source nvke nvke-nktp nvke/registry.yaml nktp nvcb/chart
+fetch_source nvke management-nktp nvke/registry.yaml nktp nvcb/chart
 (
   cd "$source_dir"
   sha256sum nktp/Chart.yaml nktp/Chart.lock > "$out/nktp-input-checksums.txt"
@@ -122,7 +122,7 @@ fetch_source nvke nvke-nktp nvke/registry.yaml nktp nvcb/chart
   timeout --kill-after=10s 180s helm dependency build nktp --skip-refresh
   sha256sum -c "$out/nktp-input-checksums.txt"
   # Reuse the remote archive checks owned by the production vendor command.
-  yq -r '.sources."nvke-nktp".vendorCommand[2]' "$catalog_root/nvke/registry.yaml" | grep -Eo '[0-9a-f]{64}  nktp/charts/[A-Za-z0-9._-]+\.tgz' > "$out/nktp-dependency-checksums.txt"
+  yq -r '.sources."management-nktp".vendorCommand[2]' "$catalog_root/nvke/registry.yaml" | grep -Eo '[0-9a-f]{64}  nktp/charts/[A-Za-z0-9._-]+\.tgz' > "$out/nktp-dependency-checksums.txt"
   remote_count=$(yq -o=json -I=0 '.' nktp/Chart.lock | jq '[.dependencies[] | select(.repository | startswith("file://") | not)] | length')
   [[ $(wc -l < "$out/nktp-dependency-checksums.txt" | tr -d ' ') == "$remote_count" ]] || fail 'vendor checks do not cover the locked remote charts'
   sha256sum -c "$out/nktp-dependency-checksums.txt"

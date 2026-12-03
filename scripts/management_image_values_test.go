@@ -24,6 +24,8 @@ func TestManagementImageValues(t *testing.T) {
 		}
 	}
 	const digest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	const amd64Digest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	const arm64Digest = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
 	for _, tc := range []struct {
 		name, format, mutation string
 		valid                  bool
@@ -46,14 +48,14 @@ func TestManagementImageValues(t *testing.T) {
 				}
 			}
 			catalog := "components:\n  server:\n    source: upstream\n    platforms: [linux/amd64, linux/arm64]\n    prebuilt: {image: example/server:v1}\n"
-			lock := "pins:\n  upstream: {tag: v1}\nartifacts:\n  server:\n    tag: v1\n    imageParentDigest: " + digest + "\n    digests:\n      amd64: " + digest + "\n      arm64: " + digest + "\n"
+			lock := "pins:\n  upstream: {tag: v1}\nartifacts:\n  server:\n    tag: v1\n    imageParentDigest: " + digest + "\n    digests:\n      amd64: " + amd64Digest + "\n      arm64: " + arm64Digest + "\n"
 			switch tc.mutation {
 			case "release":
 				lock = strings.ReplaceAll(lock, "    tag: v1", "    tag: v0")
 			case "index":
 				lock = strings.ReplaceAll(lock, "    imageParentDigest: "+digest+"\n", "")
 			case "child":
-				lock = strings.ReplaceAll(lock, "      arm64: "+digest+"\n", "")
+				lock = strings.ReplaceAll(lock, "      arm64: "+arm64Digest+"\n", "")
 			case "platform":
 				catalog = strings.ReplaceAll(catalog, ", linux/arm64", "")
 			}
@@ -103,9 +105,24 @@ func TestManagementImageValues(t *testing.T) {
 			if out, err := run("--check"); err != nil {
 				t.Fatalf("fresh values drift: %v\n%s", err, out)
 			}
-			swapWrite(t, filepath.Join(componentDir, "site-values.yaml"), "replicas: 99\n")
-			if out, err := run("--check"); err == nil || !strings.Contains(string(out), "generated values drift") {
-				t.Fatalf("failed to detect drift: %v\n%s", err, out)
+			inventory, err := os.ReadFile(filepath.Join(componentDir, "pinned-images.yaml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(inventory), digest) || strings.Contains(string(inventory), amd64Digest) || strings.Contains(string(inventory), arm64Digest) {
+				t.Fatalf("coverage inventory must name the index, not a native child: %s", inventory)
+			}
+			for _, filename := range []string{"site-values.yaml", "pinned-images.yaml"} {
+				path := filepath.Join(componentDir, filename)
+				original, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				swapWrite(t, path, "invalid: drift\n")
+				if out, err := run("--check"); err == nil || !strings.Contains(string(out), "generated values drift: "+path) {
+					t.Fatalf("failed to detect %s drift: %v\n%s", filename, err, out)
+				}
+				swapWrite(t, path, string(original))
 			}
 		})
 	}
