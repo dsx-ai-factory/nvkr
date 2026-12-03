@@ -719,6 +719,8 @@ func TestFillInstanceProjection(t *testing.T) {
 		{"precision loss refused", "1.00000000000000001", `{}`, e.CodeInvalidCatalog},
 		{"hex float precision loss refused", "!!float 0x20000000000001", `{}`, e.CodeInvalidCatalog},
 		{"exact hex float accepted", "!!float 0x20000000000000", `{"const":9007199254740992}`, ""},
+		{"large exact hex float accepted", "!!float 0x1000000000000000", `{"const":1152921504606846976}`, ""},
+		{"large exact hex float rejects rounded const", "!!float 0x1000000000000000", `{"const":1152921504606847000}`, e.CodeInvalidCatalog},
 		{"octal float precision loss refused", "!!float 0400000000000000001", `{}`, e.CodeInvalidCatalog},
 		{"underflow refused", "1e-400", `{}`, e.CodeInvalidCatalog},
 		{"subnormal refused", "1e-320", `{}`, e.CodeInvalidCatalog},

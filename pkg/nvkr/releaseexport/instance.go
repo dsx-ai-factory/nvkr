@@ -116,7 +116,7 @@ func projectScalar(node *yaml.Node) (any, error) {
 				if accuracy != big.Exact || projected.Cmp(integer) != 0 {
 					return nil, e.New(e.CodeInvalidCatalog, "release export file number %q loses precision as a JSON number; quote it to keep a string", node.Value)
 				}
-				return json.Number(strconv.FormatFloat(value, 'g', -1, 64)), nil
+				return json.Number(integer.String()), nil
 			}
 		}
 		digits := significantDigits(node.Value)
