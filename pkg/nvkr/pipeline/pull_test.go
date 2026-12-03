@@ -247,6 +247,11 @@ func TestDownloadVerifyTransportErrorDoesNotRetry(t *testing.T) {
 		{"unexpected EOF", io.ErrUnexpectedEOF, nvkrerr.CodeUnavailable},
 		{"dial", &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("synthetic connection refusal")}, nvkrerr.CodeUnavailable},
 		{"dial timeout", &net.OpError{Op: "dial", Net: "tcp", Err: os.ErrDeadlineExceeded}, nvkrerr.CodeTimeout},
+		{"proxy dial", &net.OpError{Op: "proxyconnect", Net: "tcp", Err: &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("synthetic connection refusal")}}, nvkrerr.CodeUnavailable},
+		{"proxy dial timeout", &net.OpError{Op: "proxyconnect", Net: "tcp", Err: &net.OpError{Op: "dial", Net: "tcp", Err: os.ErrDeadlineExceeded}}, nvkrerr.CodeTimeout},
+		{"proxy dial canceled", &net.OpError{Op: "proxyconnect", Net: "tcp", Err: &net.OpError{Op: "dial", Net: "tcp", Err: context.Canceled}}, nvkrerr.CodeTimeout},
+		{"read", &net.OpError{Op: "read", Net: "tcp", Err: errors.New("synthetic connection reset")}, nvkrerr.CodeFetchFailed},
+		{"proxy read", &net.OpError{Op: "proxyconnect", Net: "tcp", Err: &net.OpError{Op: "read", Net: "tcp", Err: errors.New("synthetic connection reset")}}, nvkrerr.CodeFetchFailed},
 		{"canceled", context.Canceled, nvkrerr.CodeTimeout},
 		{"deadline", context.DeadlineExceeded, nvkrerr.CodeTimeout},
 	} {

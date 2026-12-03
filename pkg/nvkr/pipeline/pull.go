@@ -273,10 +273,16 @@ func downloadVerifyWithRetry(ctx context.Context, url, root, relative, want stri
 		if err != nil {
 			code := e.CodeFetchFailed
 			var network *net.OpError
+			// A proxyconnect operation can wrap the underlying dial failure.
+			for cause := err; errors.As(cause, &network); cause = network.Err {
+				if network.Op == "dial" {
+					break
+				}
+			}
 			switch {
 			case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 				code = e.CodeTimeout
-			case errors.As(err, &network) && network.Op == "dial":
+			case network != nil && network.Op == "dial":
 				code = e.CodeUnavailable
 				if network.Timeout() {
 					code = e.CodeTimeout
