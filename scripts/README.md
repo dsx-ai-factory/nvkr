@@ -41,6 +41,12 @@ chart render together so ownership conflicts cannot be hidden by separate checks
 It requires Mike Farah yq v4 and jq. Chart-specific checks own the expected CRD
 names and retention settings.
 
+`bash scripts/check-management-chart-versions.sh DATA INVENTORY` requires chart
+versions in the inventory and Helm overlay refs to match the component registry's
+checked versions. AICR otherwise accepts replacement inventory versions. This
+check does not authenticate chart archives; the catalog check must also compare
+their hashes and render their values.
+
 `test-tekton-kind.sh` runs the native AMD64 core Definition in an owned kind cluster with pinned Tekton
 and an in-cluster registry. The [Tekton guide](../docs/generate-pipeline.md#tekton-cluster-execution)
 lists prerequisites, trust scope and retained evidence. The GitHub acceptance workflow runs this same

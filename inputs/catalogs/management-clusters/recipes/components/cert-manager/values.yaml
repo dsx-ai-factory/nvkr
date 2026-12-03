@@ -29,3 +29,8 @@ startupapicheck:
     repository: registry.invalid/cert-manager-startupapicheck-image
     digest: ""
     tag: ""
+acmesolver:
+  image:
+    repository: registry.invalid/cert-manager-acmesolver-image
+    digest: ""
+    tag: ""

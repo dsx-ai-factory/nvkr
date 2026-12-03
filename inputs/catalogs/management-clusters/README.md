@@ -32,6 +32,11 @@ duplicate CRD names across chart renders and CRDs with conversion webhooks.
 Chart-specific checks must also verify each chart's expected CRD names and
 retention settings.
 
+The [chart version check](../../../scripts/check-management-chart-versions.sh)
+requires inventory and overlay versions to match the checked component registry
+versions. AICR's inventory composition otherwise replaces chart versions without
+validating whether the existing values still fit the chart.
+
 `--allow-temporal-0.74.0-tags` permits only `temporalio/server:1.30.3`,
 `temporalio/admin-tools:1.30.3` and `temporalio/ui:2.48.1`. It requires the exact
 Temporal 0.74.0 chart archive in the inventory and the matching Helm chart label
@@ -68,7 +73,9 @@ Cert-manager v1.21.1 uses `crds.enabled` and `crds.keep` for its six templated C
 SPIRE CRDs 0.6.1 uses `annotations.helm.sh/resource-policy` for its three CRDs.
 Both settings were checked against rendered chart resources. This does not grant
 another chart permission to own the same CRDs. Cert-manager's startup API check
-remains enabled and its image must also be inventory-bound.
+remains enabled and its image must also be inventory-bound. The rendered-image
+check also checks `--acme-http01-solver-image`, which selects the image for solver
+Pods created later by the controller.
 
 CAPNICo 0.0.45 accepts a complete digest reference in
 `manager.image.repository`. Its four templated CRDs use `crd.enabled` and

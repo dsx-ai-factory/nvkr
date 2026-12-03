@@ -63,7 +63,11 @@ for rendered in "$@"; do
       (if $temporalException and .metadata.labels["helm.sh/chart"] == "temporal-0.74.0"
        then ["temporalio/server:1.30.3", "temporalio/admin-tools:1.30.3", "temporalio/ui:2.48.1"]
        else [] end) as $exceptions |
-      .. | objects | select(has("image")) | .image |
+      .. | objects |
+      ((if has("image") then .image else empty end),
+       (.args? // empty | arrays | .[] | strings |
+        select(startswith("--acme-http01-solver-image=")) |
+        ltrimstr("--acme-http01-solver-image="))) |
       select(. as $image | $exceptions | index($image) | not)] |
     if any(.[]; type != "string") then error("non-string rendered image field") else . end |
     # A tag alongside a digest does not select different image bytes. Strip
