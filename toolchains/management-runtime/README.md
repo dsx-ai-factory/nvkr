@@ -1,0 +1,33 @@
+# Management runtime
+
+The Run builds this scratch image from the pinned NVKR source tree before it runs
+an AICR recipe, bundle, or fixed verification command. The Dockerfile's pinned Go
+image supplies the compiler during construction. The resulting consumer runtime
+contains only the static launcher. It is never published or pulled from a registry.
+
+Select an internal tool with `format: oci`, a native `platform`, and this source
+producer as its `result`. A pinned-tool consumer selects that internal tool by
+`toolchainTool` instead of `toolchainImage`. AICR remains a separately pinned release
+executable mounted read-only at execution time.
+
+The source producer uses `builderType: buildkit-rootless`, the pinned BuildKit
+construction image, `outputType: oci-image`, and an OCI archive output. With the
+repository mounted at `/src`, its build command is:
+
+```sh
+buildctl-daemonless.sh build --frontend dockerfile.v0 \
+  --local context=/src --local dockerfile=/src/toolchains/management-runtime \
+  --opt platform=linux/{{.Arch}} \
+  --output type=oci,dest=/src/out/management-runtime.oci.tar,oci-mediatypes=true
+```
+
+Set `writeDir: out` and `artifactPath: out/management-runtime.oci.tar`. The Definition
+must pin the source commit and tree through its catalog lock, and explicitly select
+the internal producer. A runtime archive, image ID, or recorded result alone cannot
+authorize execution.
+
+The launcher sets umask 022 and replaces itself with the mounted executable, using
+only the executor-supplied environment. NVKR supplies the read-only mounts, private
+writable output, no-network container, and owned cancellation. Runtime production
+and consumption must use the same native Linux architecture. The produced runtime
+has no qualification claim.
