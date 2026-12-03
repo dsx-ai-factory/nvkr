@@ -23,8 +23,14 @@ signed Release membership or installation acceptance.
 
 The [rendered-image check](../../../scripts/check-management-rendered-images.sh)
 compares Helm output with an AICR-validated inventory. It rejects image fields
-that do not exactly match an inventory digest reference. Images assembled in
+whose repository and digest do not exactly match an inventory reference. A tag
+alongside the matching digest is accepted. Images assembled in
 ConfigMap strings or scripts also require chart-specific checks.
+
+The [CRD ownership check](../../../scripts/check-management-crds.sh) rejects
+duplicate CRD names across chart renders and CRDs with conversion webhooks.
+Chart-specific checks must also verify each chart's expected CRD names and
+retention settings.
 
 `--allow-temporal-0.74.0-tags` permits only `temporalio/server:1.30.3`,
 `temporalio/admin-tools:1.30.3` and `temporalio/ui:2.48.1`. It requires the exact
@@ -63,6 +69,14 @@ SPIRE CRDs 0.6.1 uses `annotations.helm.sh/resource-policy` for its three CRDs.
 Both settings were checked against rendered chart resources. This does not grant
 another chart permission to own the same CRDs. Cert-manager's startup API check
 remains enabled and its image must also be inventory-bound.
+
+CAPNICo 0.0.45 accepts a complete digest reference in
+`manager.image.repository`. Its four templated CRDs use `crd.enabled` and
+`crd.keep`; all four were checked for retention and exclusive ownership alongside
+cert-manager and SPIRE CRDs. Operators supply NICo credentials separately and
+configure registry pull Secret references through `manager.imagePullSecrets`.
+The chart must be installed only once per management cluster because it owns
+fixed cluster-scoped RBAC names.
 
 NVKR maintainers review tool pins, producer layout and checks. NVKE chart owners
 review recipe values, bindings and role/provider content; NKTP maintainers review

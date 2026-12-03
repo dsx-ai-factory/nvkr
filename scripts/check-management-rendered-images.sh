@@ -66,6 +66,10 @@ for rendered in "$@"; do
       .. | objects | select(has("image")) | .image |
       select(. as $image | $exceptions | index($image) | not)] |
     if any(.[]; type != "string") then error("non-string rendered image field") else . end |
+    # A tag alongside a digest does not select different image bytes. Strip
+    # only a syntactically valid tag immediately before the digest separator;
+    # registry ports and repository names remain part of the exact comparison.
+    map(sub(":[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}@sha256:"; "@sha256:")) |
     unique |
     map(select(. as $image | $allowed | index($image) | not)) as $unbound |
     if ($unbound | length) == 0 then true

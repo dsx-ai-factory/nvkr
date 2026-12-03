@@ -25,7 +25,8 @@ The launcher runs in a child shell, so failure does not change the caller's SSH 
 `bash scripts/check-management-rendered-images.sh INVENTORY RENDERED_YAML...`
 compares Helm-rendered image fields with an AICR-validated inventory. It requires
 Mike Farah yq v4 and jq. Every rendered image must use an exact inventory image-index
-reference; mutable tags, unknown digests and native-child inventory entries fail.
+reference, optionally with a tag alongside the digest. Mutable tags without a
+digest, unknown digests and native-child inventory entries fail.
 The explicit `--allow-temporal-0.74.0-tags` option permits three exact Temporal
 tags only for the pinned chart archive and resources with its Helm chart label;
 [the catalog guide](../inputs/catalogs/management-clusters/README.md#rendered-image-checks)
@@ -33,6 +34,12 @@ lists this temporary exception and its removal issue.
 The check covers nested pod templates and operator resources. Chart-specific checks
 must also cover images assembled inside ConfigMap strings or scripts. It does not
 authenticate the inventory, fetch charts or establish installation acceptance.
+
+`bash scripts/check-management-crds.sh RENDERED_YAML...` checks the combined Helm
+renders for duplicate CRD names and conversion webhooks. Pass every selected
+chart render together so ownership conflicts cannot be hidden by separate checks.
+It requires Mike Farah yq v4 and jq. Chart-specific checks own the expected CRD
+names and retention settings.
 
 `test-tekton-kind.sh` runs the native AMD64 core Definition in an owned kind cluster with pinned Tekton
 and an in-cluster registry. The [Tekton guide](../docs/generate-pipeline.md#tekton-cluster-execution)

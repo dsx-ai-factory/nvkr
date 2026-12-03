@@ -37,6 +37,14 @@ artifacts:
 		ok                        bool
 	}{
 		{"bound digest", inventory, pod + image, true},
+		{"tag alongside bound digest", inventory, pod + "registry.example.com/server:v0.23.0@" + digest, true},
+		{"registry port with tag and digest", strings.ReplaceAll(inventory, "registry.example.com", "registry.example.com:5000"), pod + "registry.example.com:5000/server:v0.23.0@" + digest, true},
+		{"wrong registry port", inventory, pod + "registry.example.com:5000/server:v0.23.0@" + digest, false},
+		{"tag with wrong digest", inventory, pod + "registry.example.com/server:v0.23.0@" + strings.ReplaceAll(digest, "aaaa", "bbbb"), false},
+		{"tag with wrong repository", inventory, pod + "registry.example.com/other:v0.23.0@" + digest, false},
+		{"empty tag with digest", inventory, pod + "registry.example.com/server:@" + digest, false},
+		{"invalid tag with digest", inventory, pod + "registry.example.com/server:-bad@" + digest, false},
+		{"multiple tags with digest", inventory, pod + "registry.example.com/server:first:second@" + digest, false},
 		{"init container", inventory, strings.ReplaceAll(pod, "containers:", "initContainers:") + image, true},
 		{"operator resource", inventory, "apiVersion: opentelemetry.io/v1beta1\nkind: OpenTelemetryCollector\nspec:\n  image: " + image, true},
 		{"CRD without images", inventory, "apiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nmetadata:\n  name: fixtures.example.com", true},
