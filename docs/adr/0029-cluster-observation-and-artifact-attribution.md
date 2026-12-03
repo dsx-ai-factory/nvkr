@@ -1,7 +1,7 @@
 # ADR-29 — Cluster observation and artifact attribution
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Design only; the standalone collection route is not implemented.
+- **Implementation maturity:** Design, with a partial implementation. Only the captured-snapshot reader exists; the standalone collection route is not implemented.
 - **Acceptance-test maturity:** No live acceptance for this decision.
 - **Deciders:** njhensley
 - **Index:** ADR-29 in the consolidated NVKR ADR set.
@@ -55,7 +55,8 @@ separate ADR-13 prerequisites for stronger comparisons; missing baselines do not
   PodSpec reference, exact replicas, running/Ready state, IDs and restart checks in addition to identity checks.
   A matched runtime identity alone cannot satisfy that gate. Do not invoke `New`, `Produce` or a suite to collect facts.
 - **AICR Go APIs:** use `pkg/inventory.Read` / `ReadReleases` for admitted installed-release reads,
-  `pkg/client/v1.Client.LoadSnapshot` for a captured local file, and `Client.CollectSnapshot` only for
+  NVKR's own allowlisted projection of AICR's snapshot format for a captured local file (decoded by NVKR without
+  importing AICR and contract-tested against a named collector output), and `Client.CollectSnapshot` only for
   separately admitted agent collection. Do not introduce an AICR CLI subprocess or duplicate collectors.
 - **Deployment owners:** may supply pinned deployment declarations and installation/boot records as
   comparison inputs. These describe intended installation, not current state. They do not enter catalog
@@ -128,7 +129,7 @@ and exercised, the route fails with `engine-capability` before work. Current `Co
 logs directly to process stderr; enabling it requires request-scoped upstream log control or reviewed containment,
 not process-global stderr redirection. Do not delete preexisting shared RBAC.
 
-Admit `LoadSnapshot` only for a bounded, once-captured local file, not a URL or ConfigMap. Mark imported facts
+Admit captured-snapshot loading only for a bounded, once-captured local file, not a URL or ConfigMap. Mark imported facts
 as reporter-asserted. Keep observations private. Parse bounded raw bytes transiently and retain only a reviewed
 field-allowlisted projection, its projection description and, where permitted, original byte digest/length.
 Do not retain raw snapshots, Secret payloads, credentials, kubeconfigs, token-bearing values or provider logs.
@@ -152,8 +153,10 @@ extracted executables use file comparison. Container imageID checks cannot cover
 - **Run conformance to gather cluster facts:** unnecessarily couples information gathering to tests and mutations.
 - **Held pinned AICR executable (ADR-27/28):** useful for build producers, but adds a subprocess/tool-acquisition
   and serialization boundary to this typed Go integration. Not selected for observation; reconsider explicitly if dependency admission fails.
-- **Adapt AICR source:** the current contribution-policy route. It avoids a direct Go import but duplicates
-  maintenance. This proposal instead requests the explicit import exception; a refusal requires revisiting the decision.
+- **Adapt AICR source:** the contribution-policy route, and the one taken for the captured-snapshot reader. NVKR
+  decodes its own allowlisted projection of AICR's snapshot format, contract-tested against a named collector
+  output, without an import exception for the reader. An import exception is still requested for `inventory.Read`
+  and `CollectSnapshot`. Copied helpers carry the AICR commit they were checked against.
 - **Put deployment mapping in Definition:** violates ADR-19's downstream ownership boundary.
 
 ## Follow-ups

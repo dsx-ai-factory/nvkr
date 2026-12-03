@@ -16,7 +16,7 @@
 - **Scope:** Composing complete, independently owned Definitions into one composite Definition that compiles to
   one complete Plan and produces one Run and one Release whose membership is the exact union of its members'
   named outputs plus explicitly declared composite-owned outputs, including production and development bundles.
-  The ordinary output form below is designed under ADR-33; current admission retains `derivedOutputs` until
+  The ordinary output form below is designed under ADR-34; current admission retains `derivedOutputs` until
   migration. Reuse of already-published member Releases,
   nested composites and remote members are deferred and fail closed. Hosted pipeline-attested qualification
   covers the complete composite; local qualification rehearsal and qualified-lane composites remain deferred. The maintained NVKE production path selects the composite under the U10 maintainer cutover below;
@@ -97,7 +97,7 @@ locator finds bytes; only the digest admits them.
 
 #### Designed ordinary-output replacement
 
-ADR-33 replaces `derivedOutputs` and `derived.encoding` with ordinary composite-owned `outputs`.
+ADR-34 replaces `derivedOutputs` and `derived.encoding` with ordinary composite-owned `outputs`.
 The following output declarations are designed, not currently admitted; the other composite fields retain
 their roles above.
 

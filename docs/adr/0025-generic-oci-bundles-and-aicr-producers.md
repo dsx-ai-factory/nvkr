@@ -46,7 +46,7 @@ AICR's manifest unchanged through a pinned-tool producer, and dropping both this
 the ADR-27 follow-up ([ADR-27](0027-pinned-tool-producers.md) §5 and §9).
 
 Management bundles have a designed, publication-bound exception under
-[ADR-33](0033-management-cluster-bundle-inputs.md). Their real registry references enter only through an
+[ADR-34](0034-management-cluster-bundle-inputs.md). Their real registry references enter only through an
 authenticated inventory material governed by ADR-20. The ordinary pinned-tool root and complete recipe/
 inventory closure use `bundle-oci` with byte-preserving layout import. Their toolchain is built inside the
 Run, not selected as a prebuilt execution image. The current producers in `inputs/catalogs/aicr` retain their

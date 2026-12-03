@@ -50,9 +50,10 @@ const (
 	OutputBundle               = definition.OutputBundle
 	OutputDiskImage            = definition.OutputDiskImage
 	OutputDebianPackage        = definition.OutputDebianPackage
-	LaneQualified              = "qualified"
-	LanePipeline               = "pipeline-attested"
-	LaneUnqualified            = "static-unqualified"
+	LaneQualified              = string(factory.TierQualified)
+	LanePipeline               = string(factory.TierPipelineAttested)
+	LaneUnqualified            = string(factory.TierStaticUnqualified)
+	LaneLocalExecution         = string(factory.TierLocalExecution) // ADR-18 §8 local publication profile; never release scope
 	ScopeAuthenticity          = "authenticity"
 	ScopeArtifactPublication   = "artifact-publication"
 	ScopeSelectedBootArtifacts = "selected-boot-artifacts"
@@ -180,8 +181,8 @@ type VerificationPolicy struct {
 
 func (policy VerificationPolicy) Validate() error {
 	if policy.PublicKey != "" || policy.KeyIdentity != "" {
-		if policy.Lane != LanePipeline || policy.KeyIdentity == "" || policy.IdentityRegexp != "^"+regexp.QuoteMeta(policy.KeyIdentity)+"$" {
-			return e.New(e.CodeTrustPolicyMissing, "explicit-key verification requires a pipeline-attested exact key identity")
+		if (policy.Lane != LanePipeline && policy.Lane != LaneLocalExecution) || policy.KeyIdentity == "" || policy.IdentityRegexp != "^"+regexp.QuoteMeta(policy.KeyIdentity)+"$" {
+			return e.New(e.CodeTrustPolicyMissing, "explicit-key verification requires an exact key identity in the pipeline-attested or local execution lane")
 		}
 		if _, err := signkey.NormalizePublicKey([]byte(policy.PublicKey)); err != nil {
 			return err
@@ -212,6 +213,12 @@ func (policy VerificationPolicy) Validate() error {
 			return e.Wrap(e.CodeTrustPolicyMissing, err, "compiling verification identity policy")
 		}
 		return nil
+	case LaneLocalExecution:
+		if policy.Scope != ScopeArtifactPublication && policy.Scope != ScopeSelectedBootArtifacts {
+			return e.New(e.CodeTrustPolicyMissing, "local execution verification is limited to artifact publication scopes, never release")
+		}
+		// The local signer, its consumer and the builder cross-check land together.
+		return e.New(e.CodeEngineCapability, "local execution verification is not implemented")
 	default:
 		return e.New(e.CodeTrustPolicyMissing, "verification policy lane %q is unsupported", policy.Lane)
 	}

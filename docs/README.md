@@ -37,7 +37,7 @@ The task and reference indexes below retain the detailed command, schema, mainte
 | Start a small executable Definition from catalog components | [Definition init](lifecycle.md#start-a-small-executable-definition) |
 | Visualize dependencies and generate GitHub Actions, Tekton or the proposed native GitLab adapter | [Pipeline generation](generate-pipeline.md), [GitLab profile](generate-pipeline.md#native-gitlab-execution) |
 | Understand how heterogeneous materials become a disk | [Node images](node-images.md) |
-| Build AICR deployment bundles as OCI artifacts | [AICR inputs, supported hardware recipes and rendering limits](../inputs/definitions/aicr/README.md) |
+| Build AICR deployment bundles as OCI artifacts | [AICR inputs, supported hardware recipes and rendering limits](../inputs/definitions/accelerated-clusters/README.md) |
 | Find published outputs, download a named output, and verify a consumer claim | [Release quickstart](release-quickstart.md) |
 | Diagnose Helm/registry publication errors and select an explicit compatible format | [Registry troubleshooting](publication-architecture.md#troubleshoot-helm-and-registry-rejections), [format selection](publication-architecture.md#oci-representation) |
 | Plan an NVKE GPU site from NVKR Releases (not yet runnable end to end) | [Working Definitions and GPU system matrix](../inputs/definitions/nvke/README.md#working-definitions-for-an-nvke-gpu-site), [site install outline](release-quickstart.md#install-an-nvke-site-from-the-releases) |
@@ -147,10 +147,13 @@ implemented, and nothing has been published.
 [ADR-32: Validation plan](adr/0032-validation-plan.md) proposes describing what to validate for a published release
 as a list of targets in lane none. It is proposed and not implemented.
 
-[ADR-33: Management-cluster bundle inputs](adr/0033-management-cluster-bundle-inputs.md) records the
+[ADR-33: Release export](adr/0033-release-export.md) proposes filling a file in a format the consumer
+defines, such as NVKE's install manifest, from a verified Release and signing it in CI. It is not implemented.
+
+[ADR-34: Management-cluster bundle inputs](adr/0034-management-cluster-bundle-inputs.md) records the
 designed file-capture and directory-staging contract, publication-bound inventory consumers, native in-Run
 toolchains and reference-only delivery. It is not implemented; its
-[ledger](adr/reconciliation/adr-33.md) separates the design from existing pinned-tool and inventory evidence.
+[ledger](adr/reconciliation/adr-34.md) separates the design from existing pinned-tool and inventory evidence.
 
 [Development](../DEVELOPMENT.md) covers setup, package ownership, generated files, and the completion gate.
 Its [pipeline development loop](../DEVELOPMENT.md#test-pipeline-changes-on-a-feature-branch) covers branch

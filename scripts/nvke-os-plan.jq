@@ -28,13 +28,32 @@ def local_toolchain_definition($definition_dir; $repository_prefix; $scopes):
 # transport URL served by the private-source handoff. This lexical diagnostic
 # also rejects that project path on other hosts; it does not parse or authenticate
 # Git URLs. Catalog and Git still own source admission and byte verification.
-def nvke_source_closure($pin):
+def nvke_source_closure($pins):
   def nvke_alias:
     ascii_downcase | split("?")[0] | split("#")[0] |
     split(":") | join("/") | split("/") | map(select(length > 0)) |
     .[-2:] | . == ["dsx-ai-factory", "nvke"] or . == ["dsx-ai-factory", "nvke.git"];
-  [.builds[].executionGraph.nodes[] |
-    select(.kind == "fetch" and (.repo | nvke_alias))] as $sources |
-  ($sources | length) > 0 and
-  all($sources[]; .repo == "https://github.com/dsx-ai-factory/nvke.git" and
-    .commit == $pin.commit and .treeHash == $pin.treeHash);
+  # Remove this exact source-name exception once an NVKE rc includes
+  # https://github.com/dsx-ai-factory/nvke/pull/2419.
+  # Membership comes from the candidate's loaded base catalog declarations.
+  # Rebinding a fetch consumer to an admitted source intentionally changes its
+  # membership; this is not a fixed component allowlist from the trusted checkout.
+  ["nvke-os", "nvke-spire-agent-source"] as $exceptions |
+  ($pins.exceptions | keys) == $exceptions and
+  ($pins.exceptions["nvke-os"] | {commit, treeHash}) ==
+    ($pins.exceptions["nvke-spire-agent-source"] | {commit, treeHash}) and
+  all($exceptions[]; ($pins.exceptions[.].components | type) == "array" and
+    ($pins.exceptions[.].components | length) > 0) and
+  ([.builds[].executionGraph.nodes[] |
+    select(.kind == "fetch" and (.repo | nvke_alias))] | length) > 0 and
+  all(.builds[]; .executionGraph.nodes as $nodes |
+    all($nodes[] | select(.kind == "fetch" and (.repo | nvke_alias));
+      . as $source |
+      [$nodes[] | select(.kind == "build" and .sourceDest == $source.dest)] as $consumers |
+      .repo == "https://github.com/dsx-ai-factory/nvke.git" and
+      ($consumers | length) > 0 and
+      all($consumers[]; .component as $component |
+        [$exceptions[] | select($pins.exceptions[.].components | index($component))] as $bindings |
+        (if ($bindings | length) == 1 then $pins.exceptions[$bindings[0]] else $pins.release end) as $pin |
+        ($bindings | length) <= 1 and
+        $source.commit == $pin.commit and $source.treeHash == $pin.treeHash)));

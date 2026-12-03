@@ -1,0 +1,223 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package factory
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/pem"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
+	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+)
+
+func localPublicationPlan(t *testing.T, edits ...func(*authored.Environment)) *Plan {
+	t.Helper()
+	base := signedTestPlan(t, cosignSigningProfile(), Target{Kind: TargetOCI, Ref: "127.0.0.1:5000/nvkr-tools:latest", Anonymous: true, PlainHTTP: true})
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	environment := base.Environment.Clone()
+	environment.RunsOn = "" // a GitHub runner label is not local execution
+	environment.Signing = &authored.Signing{Mode: SigningModeCosign, Identity: "^" + regexp.QuoteMeta(authored.LocalKeyIdentity) + "$", Issuer: authored.LocalKeyIssuer}
+	environment.LocalPublication = &authored.LocalPublication{Signer: authored.LocalSignerEphemeralKey,
+		PublicKey: string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))}
+	for _, edit := range edits {
+		edit(&environment)
+	}
+	stack, err := catalog.ApplyStack(base.CatalogSnapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := Compile(t.Context(), base.Definition, environment, stack, base.GeneratorVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.DefinitionPath, plan.EnvironmentPath = base.DefinitionPath, base.EnvironmentPath
+	return plan
+}
+
+func TestLocalPublicationPlanClaimsLocalExecution(t *testing.T) {
+	plan := localPublicationPlan(t)
+	if plan.Qualification != TierLocalExecution {
+		t.Fatalf("local publication Plan claims %q, want %q", plan.Qualification, TierLocalExecution)
+	}
+	if err := AdmitLocalPlan(t.Context(), plan); err != nil {
+		t.Fatalf("local execution refused the profile: %v", err)
+	}
+	forged := *plan
+	forged.Qualification = TierPipelineAttested
+	assertFactoryErrorCode(t, forged.Validate(), e.CodeInvalidCatalog)
+}
+
+func assertProfileRefusal(t *testing.T, err error) {
+	t.Helper()
+	if err == nil || !strings.Contains(err.Error(), "Environment.localPublication") {
+		t.Fatalf("generation refusal did not come from the profile guard: %v", err)
+	}
+}
+
+func TestLocalPublicationRefusesEveryGenerationEngine(t *testing.T) {
+	plan := localPublicationPlan(t)
+	for _, engine := range []string{EngineGitHub, EngineGitLab, EngineTekton} {
+		t.Run(engine, func(t *testing.T) {
+			forbidGenerationSeam(t) // the profile guard, not a downstream renderer, must refuse
+			root := filepath.Join(t.TempDir(), "generated")
+			bundle, err := Render(t.Context(), plan, engine)
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			assertProfileRefusal(t, err)
+			if bundle != nil {
+				t.Fatal("refused generation returned a bundle")
+			}
+			err = CheckGenerated(t.Context(), plan, engine, root)
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			assertProfileRefusal(t, err)
+			_, err = Generate(t.Context(), plan, engine, root, false)
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			assertProfileRefusal(t, err)
+			if _, err := os.Stat(root); !os.IsNotExist(err) {
+				t.Fatal("refused generation wrote output", err)
+			}
+		})
+	}
+	// The GitHub renderer refuses this conflicting Plan for Tekton first, so only the
+	// check-mode entry guard can return the profile diagnostic.
+	conflicting := *plan
+	conflicting.Environment = plan.Environment.Clone()
+	conflicting.Environment.Tekton = &authored.TektonExecution{}
+	assertProfileRefusal(t, CheckGenerated(t.Context(), &conflicting, EngineGitHub, filepath.Join(t.TempDir(), "generated")))
+	// The exported renderers refuse the profile independently of the engine seam.
+	bundle, err := RenderGitHub(t.Context(), plan)
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	if bundle != nil {
+		t.Fatal("GitHub renderer returned a bundle for the local publication profile")
+	}
+	_, err = RenderGitLab(t.Context(), plan)
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+}
+
+func TestLocalPublicationRunAdmission(t *testing.T) {
+	plan := localPublicationPlan(t)
+	t.Chdir(t.TempDir())
+	workspace := filepath.Join(".nvkr", "must-not-exist")
+	options := withLocalDefaults(LocalRunOptions{Workspace: workspace, Publish: true, Runtime: "/nonexistent/nvkr-runtime/" + plan.Environment.RuntimeBinary()})
+	err := AdmitLocal(t.Context(), plan, options)
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	if !strings.Contains(err.Error(), "local publication profile") {
+		t.Fatalf("AdmitLocal refusal did not come from the profile: %v", err)
+	}
+	if _, err := os.Stat(".nvkr"); !os.IsNotExist(err) {
+		t.Fatal("refused local publication touched the workspace", err)
+	}
+	// VM execution enters runLocal without AdmitLocal, so its own guard must refuse.
+	calls := 0
+	deps := localRunDeps{makeDisk: func(*Plan, *LocalRunOptions) diskProducerCallback {
+		calls++
+		return nil
+	}, prepareRunner: func(context.Context, *Plan, LocalRunOptions, []string) (map[string]string, error) {
+		calls++
+		return nil, nil
+	}}
+	result, err := runLocal(t.Context(), plan, options, deps)
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	if !strings.Contains(err.Error(), "local publication profile") {
+		t.Fatalf("runLocal refusal did not come from the profile: %v", err)
+	}
+	if result != nil || calls != 0 {
+		t.Fatalf("refused profile reached execution: result=%v callbacks=%d", result, calls)
+	}
+	if _, err := os.Stat(".nvkr"); !os.IsNotExist(err) {
+		t.Fatal("refused runLocal touched the workspace", err)
+	}
+	// The normal entry point returns the static graph for a publishing dry run on any host.
+	// Snapshot the expected graph first, so a call that drops input nodes cannot shrink it.
+	planned := make(map[string]string, len(plan.Graph.Nodes))
+	for _, node := range plan.Graph.Nodes {
+		planned[node.ID] = node.Kind
+	}
+	want := len(planned)
+	options.DryRun = true
+	result, err = RunLocal(t.Context(), plan, options)
+	if err != nil || result == nil {
+		t.Fatalf("profile dry run with publication unavailable: %v", err)
+	}
+	defer result.Close()
+	// Publication was requested, so every planned node, publication included, is listed as dry-run.
+	if len(result.Nodes) != want {
+		t.Fatalf("profile dry run listed %d nodes, want %d", len(result.Nodes), want)
+	}
+	publication := 0
+	for _, node := range result.Nodes {
+		// Equal counts and one match per planned ID mean the result lists exactly the planned nodes.
+		kind, ok := planned[node.ID]
+		if !ok {
+			t.Fatalf("profile dry run listed unplanned or repeated node %s", node.ID)
+		}
+		if kind != node.Kind {
+			t.Fatalf("profile dry run node %s kind = %q, want %q", node.ID, node.Kind, kind)
+		}
+		delete(planned, node.ID)
+		if node.Status != "dry-run" {
+			t.Fatalf("profile dry run node %s status = %q, want dry-run", node.ID, node.Status)
+		}
+		if requiresPublication(node.Kind) {
+			publication++
+		}
+	}
+	if publication == 0 {
+		t.Fatal("profile dry run listed no publication node")
+	}
+	if _, err := os.Stat(".nvkr"); !os.IsNotExist(err) {
+		t.Fatal("profile dry run touched the workspace", err)
+	}
+	for _, tc := range []struct {
+		name    string
+		options LocalRunOptions
+		code    e.Code
+	}{
+		{"dry run lists the graph", LocalRunOptions{Publish: true, DryRun: true}, ""},
+		{"publish awaits the local signer", LocalRunOptions{Publish: true}, e.CodeEngineCapability},
+		{"build only", LocalRunOptions{}, map[bool]e.Code{true: "", false: e.CodeEngineCapability}[runtime.GOOS == "linux"]},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := admitLocalPublicationProfile(plan, tc.options)
+			if tc.code == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			assertFactoryErrorCode(t, err, tc.code)
+		})
+	}
+}
+
+func TestLocalPublicationObjectStoreRefusalNamesTheProfile(t *testing.T) {
+	plan := localPublicationPlan(t, func(environment *authored.Environment) {
+		environment.APIVersion = authored.EnvironmentObjectStoresAPIVersion
+		environment.Publication.ObjectStores = []authored.ObjectStoreDestination{{Name: "local", Provider: "s3", S3: &authored.S3ObjectStoreDestination{
+			Region: "us-east-1", Endpoint: "https://127.0.0.1:9000", Bucket: "synthetic", Prefix: "nvke", Addressing: "path",
+			ExpectedBucketOwner: "123456789012", RoleRef: "github:S3_PUBLISH_ROLE"}}}
+	})
+	err := AdmitLocalPlan(t.Context(), plan)
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	if !strings.Contains(err.Error(), "local publication profile") {
+		t.Fatalf("object-store refusal directs a profile Run to GitHub: %v", err)
+	}
+}

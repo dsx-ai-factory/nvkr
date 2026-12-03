@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: nvkr.dev/definition/v5
+catalog:
+  base: ../../catalogs/nvke
+cosignTool: cosign-module-tags
+kind: Definition
+metadata:
+  description: AICR nvke/gb200/ubuntu/training/kubeflow bundles for Helm, Flux and
+    Argo CD Helm; build evidence only.
+  name: aicr-nvke-gb200
+outputs:
+- catalog:
+    base: ../../catalogs/accelerated-clusters
+  components:
+  - aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm
+  format: bundle-oci
+  name: aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm
+  platform: linux/arm64
+- catalog:
+    base: ../../catalogs/accelerated-clusters
+  components:
+  - aicr-nvke-gb200-ubuntu-training-kubeflow-flux
+  format: bundle-oci
+  name: aicr-nvke-gb200-ubuntu-training-kubeflow-flux
+  platform: linux/arm64
+- catalog:
+    base: ../../catalogs/accelerated-clusters
+  components:
+  - aicr-nvke-gb200-ubuntu-training-kubeflow-helm
+  format: bundle-oci
+  name: aicr-nvke-gb200-ubuntu-training-kubeflow-helm
+  platform: linux/arm64

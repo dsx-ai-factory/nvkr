@@ -24,7 +24,7 @@ func TestNativeNVIDIADefinitionsAlignRenamedSourceContracts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Compare compiled source identities with the owning locks. Pin updates
+	// Compare compiled source identities with the owning locks and frozen overrides. Pin updates
 	// remain data changes without another revision list in Go.
 	locks := make(map[string]map[string]catalog.Pin)
 	for _, dir := range []string{"node-images", "nvke", "ovn/nvidia"} {
@@ -35,6 +35,18 @@ func TestNativeNVIDIADefinitionsAlignRenamedSourceContracts(t *testing.T) {
 		locks[dir] = lock.Pins
 	}
 	osPins, sitePins := locks["node-images"], locks["nvke"]
+	frozen, err := catalog.LoadOverlayContext(t.Context(), filepath.Join(repo, "inputs/catalogs/node-images/variants/native-local-kvm.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	frozenPin := func(name string) catalog.Pin {
+		t.Helper()
+		component := frozen.Components[name].Component
+		if component == nil {
+			t.Fatalf("local demo must declare its frozen %s override", name)
+		}
+		return catalog.Pin{Commit: component.Commit, TreeHash: component.TreeHash, SourceDateEpoch: component.SourceDate}
+	}
 	profilePins, ovnPins := locks["nvke"], locks["ovn/nvidia"]
 	for _, conformance := range []bool{false, true} {
 		name := "demo"
@@ -61,11 +73,11 @@ func TestNativeNVIDIADefinitionsAlignRenamedSourceContracts(t *testing.T) {
 				output, component string
 				pin               catalog.Pin
 			}{
-				{"nvke-node-image-arm64", "nvke-agent", osPins["nvke-os"]},
+				{"nvke-node-image-arm64", "nvke-agent", frozenPin("nvke-agent")},
 				{"nvke-node-image-arm64", "nvke-kubeadm-distro", osPins["nvke-kubeadm-distro-source"]},
 				{"nvke-node-image-arm64", "nvke-cni-calico", osPins["nvke-cni-calico-source"]},
-				{"nvke-node-image-arm64", "nvke-node-image", osPins["nvke-os"]},
-				{"nvke-node-image-arm64", "nvke-image-inputs", osPins["nvke-os"]},
+				{"nvke-node-image-arm64", "nvke-node-image", frozenPin("nvke-node-image")},
+				{"nvke-node-image-arm64", "nvke-image-inputs", frozenPin("nvke-image-inputs")},
 				{"nvke-node-image-arm64", "nvke-spire-agent", osPins["nvke-spire-agent-source"]},
 				{"nvke-node-image-arm64", "nvke-cni-ovn", ovnPins["ovn-kubernetes"]},
 				{"nvke-node-image-arm64", "ovn-kube-ubuntu", ovnPins["ovn-kubernetes"]},
@@ -90,7 +102,7 @@ func TestNativeNVIDIADefinitionsAlignRenamedSourceContracts(t *testing.T) {
 						}
 						matches++
 						if c.Commit != row.pin.Commit || c.TreeHash != row.pin.TreeHash || c.SourceDate != row.pin.SourceDateEpoch {
-							t.Fatalf("%s/%s source identity differs from its selected catalog lock", row.output, row.component)
+							t.Fatalf("%s/%s source identity differs from its selected lock or frozen override", row.output, row.component)
 						}
 						if (c.Name == "nvke-node-image" || c.Name == "nvke-local-profiles") && changesUpstreamSource(c.Name, c.Patches) {
 							t.Fatalf("%s must consume unchanged upstream source", c.Name)
@@ -121,17 +133,22 @@ func TestNativeNVIDIASelectionsAndPinsOffline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nvke := osLock.Pins["nvke-os"]
+	integration := osLock.Pins["nvke-os"]
+	release := osLock.Pins["nvke-cni-calico-source"]
 	for _, tc := range []struct {
 		dir     string
 		sources []string
+		want    catalog.Pin
 	}{
-		{"node-images", []string{"nvke-os", "nvke-cni-calico-source", "nvke-kubeadm-distro-source", "nvke-spire-agent-source"}},
+		// Remove this exact source-name exception once an NVKE rc includes
+		// https://github.com/dsx-ai-factory/nvke/pull/2419.
+		{"node-images", []string{"nvke-os", "nvke-spire-agent-source"}, integration},
+		{"node-images", []string{"nvke-cni-calico-source", "nvke-kubeadm-distro-source"}, release},
 		// NKTP has its own repository; TestNVKEReleasePinsStayAligned pins its variants.
-		{"nvke", []string{"nvke-cli-local-site", "nvke-controller", "nvke-controller-helm-native-site", "nvke-deploy"}},
-		{"nvke", []string{"nvke-profiles"}},
-		{"tools", []string{"nvke-cli", "nvke-deploy", "nvke-nicosim"}},
-		{"runtime-dependencies", []string{"nvke-deployment-selection"}},
+		{"nvke", []string{"nvke-cli-local-site", "nvke-controller", "nvke-controller-helm-native-site", "nvke-deploy"}, release},
+		{"nvke", []string{"nvke-profiles"}, release},
+		{"tools", []string{"nvke-cli", "nvke-deploy", "nvke-nicosim"}, release},
+		{"runtime-dependencies", []string{"nvke-deployment-selection"}, release},
 	} {
 		lock, err := catalog.LoadLockContext(t.Context(), filepath.Join(repo, "inputs/catalogs", tc.dir))
 		if err != nil {
@@ -140,8 +157,8 @@ func TestNativeNVIDIASelectionsAndPinsOffline(t *testing.T) {
 		for _, source := range tc.sources {
 			if pin, ok := lock.Pins[source]; !ok || pin.Commit == "" || pin.TreeHash == "" || pin.SourceDateEpoch <= 0 {
 				t.Fatalf("%s/%s lost selected NVKE source", tc.dir, source)
-			} else if pin.Commit != nvke.Commit || pin.TreeHash != nvke.TreeHash || pin.SourceDateEpoch != nvke.SourceDateEpoch {
-				t.Fatalf("%s/%s differs from the selected native OS source identity", tc.dir, source)
+			} else if pin.Tag != tc.want.Tag || pin.Commit != tc.want.Commit || pin.TreeHash != tc.want.TreeHash || pin.SourceDateEpoch != tc.want.SourceDateEpoch {
+				t.Fatalf("%s/%s differs from its selected NVKE source cohort", tc.dir, source)
 			}
 		}
 	}
