@@ -17,11 +17,11 @@
       "platform": "linux/amd64"
     }
   ],
-  "effectiveDefinitionDigest": "sha256:78cc9b3641d16ce7eb53a78c96adf684d4f9cd866b5470d24a358d6e05e382d6",
+  "effectiveDefinitionDigest": "sha256:c6db3ba1d7c2aa233d5e7bcf3843b49edaea31ce5760b897a1655c602815f819",
   "kind": "CompositeDefinition",
   "members": [
     {
-      "digest": "sha256:06013783f5647a30e988f297adfd3c83941b0d5d4e9973b72372810b0d90eae2",
+      "digest": "sha256:5c8dacf836dff0d66f448e41c6397245a5ce276d44c0b9ff556bc65d6e3650e6",
       "name": "aicr-nvke-gb200"
     },
     {

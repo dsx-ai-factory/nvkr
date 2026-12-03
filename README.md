@@ -106,7 +106,7 @@ Runs and the limits of what each establishes.
 | Select components, pins and overlays | [Catalogs and components](docs/catalogs-and-components.md) |
 | Inspect Plans, graphs and changes | [Plan and graph inspection](docs/plan-and-graph-inspection.md) |
 | Generate a hosted build and publication workflow | [Pipeline generation](docs/generate-pipeline.md) |
-| Build AICR deployment bundles | [AICR inputs and hardware limits](inputs/definitions/aicr/README.md) |
+| Build AICR deployment bundles | [AICR inputs and hardware limits](inputs/definitions/accelerated-clusters/README.md) |
 | Build NVKE node images | [Node images](docs/node-images.md) |
 | Browse, pull or verify a published Release | [Release quickstart](docs/release-quickstart.md) |
 | Diagnose Helm or registry publication errors | [Registry diagnostics and compatibility](docs/publication-architecture.md#troubleshoot-helm-and-registry-rejections) |
