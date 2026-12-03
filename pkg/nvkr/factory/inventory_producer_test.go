@@ -6,6 +6,7 @@ package factory
 import (
 	"io"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
@@ -168,4 +169,21 @@ func TestInventoryProducerRetiresAuthoredDerived(t *testing.T) {
 	assertFactoryErrorCode(t, err, e.CodeInvalidCatalog)
 	_, err = CompileDocuments(t.Context(), "definition.yaml", d, "environment.yaml", environment, "test")
 	assertFactoryErrorCode(t, err, e.CodeInvalidCatalog)
+}
+
+func TestInventoryProducerRejectsDiskOutputs(t *testing.T) {
+	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
+		t.Run(platform, func(t *testing.T) {
+			d, environment, stack := inventoryProducerInputs(t, platform)
+			d.Outputs[1].Format = authored.OutputDiskImage
+			if err := d.ValidateAuthored(); err != nil {
+				t.Fatal(err)
+			}
+			plan, err := Compile(t.Context(), d, environment, stack, "test")
+			assertFactoryErrorCode(t, err, e.CodeInvalidCatalog)
+			if plan != nil || !strings.Contains(err.Error(), "inventory component closure requires bundle-oci") {
+				t.Fatalf("disk inventory must fail at format admission before returning a Plan: %v", err)
+			}
+		})
+	}
 }
