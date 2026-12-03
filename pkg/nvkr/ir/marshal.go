@@ -20,10 +20,11 @@ import (
 // immutable manifest digest while constructing this value; the registry/name prefix
 // is not representable here.
 type LogicalNode struct {
-	ImageParentDigest string   `json:"imageParentDigest,omitempty"`
-	ID                string   `json:"id"`
-	Kind              string   `json:"kind"`
-	Needs             []string `json:"needs,omitempty"`
+	Files             []material.FileTree `json:"files,omitempty"`
+	ImageParentDigest string              `json:"imageParentDigest,omitempty"`
+	ID                string              `json:"id"`
+	Kind              string              `json:"kind"`
+	Needs             []string            `json:"needs,omitempty"`
 
 	Commit            string             `json:"commit,omitempty"`
 	TreeHash          string             `json:"treeHash,omitempty"`
@@ -81,6 +82,7 @@ const (
 // They make adding a field to a full graph type a deliberate Build-identity boundary
 // decision instead of silently inheriting a serializer's behavior.
 var nodeBuildIdentityRules = map[string]buildIdentityFieldRule{
+	"Files":             includeLogicalValueInBuildIdentity,
 	"ID":                includeLogicalValueInBuildIdentity,
 	"Kind":              includeLogicalValueInBuildIdentity,
 	"Needs":             includeLogicalValueInBuildIdentity,
@@ -155,6 +157,7 @@ func (g Graph) normalizedCopy() Graph {
 	c := g
 	c.Nodes = append([]Node(nil), g.Nodes...)
 	for i := range c.Nodes {
+		c.Nodes[i].Files = material.CloneFileTrees(g.Nodes[i].Files)
 		c.Nodes[i].Needs = append([]string(nil), g.Nodes[i].Needs...)
 		c.Nodes[i].Env = append([]EnvVar(nil), g.Nodes[i].Env...)
 		c.Nodes[i].Requirements = execution.Clone(g.Nodes[i].Requirements)
@@ -203,7 +206,8 @@ func (g Graph) logicalGraph() LogicalGraph {
 	}
 	for _, node := range g.Nodes {
 		logical.Nodes = append(logical.Nodes, LogicalNode{
-			ID: node.ID, Kind: node.Kind, Needs: append([]string(nil), node.Needs...),
+			Files: material.FileManifest(node.Files),
+			ID:    node.ID, Kind: node.Kind, Needs: append([]string(nil), node.Needs...),
 			Commit: node.Commit, TreeHash: node.TreeHash, Dest: node.Dest,
 			VendorCmd:   append([]string(nil), node.VendorCmd...),
 			VendorImage: imageDigestID(node.VendorImage), Digest: node.Digest, ImageParentDigest: node.ImageParentDigest,

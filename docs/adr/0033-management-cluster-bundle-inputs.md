@@ -1,7 +1,7 @@
 # ADR-33 — Management-cluster bundle inputs
 
 - **Decision status:** Accepted design (2026-12-02), management-cluster bundles with in-Run toolchains under [#615](https://github.com/dsx-ai-factory/nvkr/issues/615).
-- **Implementation maturity:** Designed, not implemented. [Reconciliation](reconciliation/adr-33.md) separates this contract from existing inventory and pinned-tool capabilities.
+- **Implementation maturity:** Authored input capture and staging are implemented; inventory production, binding checks, composite migration, and in-Run toolchains remain designed. [Reconciliation](reconciliation/adr-33.md) separates this contract from existing inventory and pinned-tool capabilities.
 - **Acceptance-test maturity:** Required cases below are not executed evidence. No management bundle, hosted Run or install is recorded by this decision.
 - **Deciders:** njhensley
 - **Index:** ADR-33 in the consolidated NVKR ADR set.
@@ -11,8 +11,9 @@
 ## Context
 
 Management bundles need product-owned AICR recipes and configs alongside exact references to charts and images
-packaged by the same Run. Existing pinned-tool producers accept regular-file materials but cannot consume an
-authored data tree or an inventory placed inside it. The current inventory is a package-time derivation with
+packaged by the same Run. Before this extension, pinned-tool producers accepted regular-file materials but
+could not consume an authored data tree or a material placed inside it. Authored capture and nested file
+staging are now implemented and contract-tested. The current inventory is a package-time derivation with
 no consuming producer. This decision defines the input contract; the owning ADRs define selection,
 membership, publication and composite declarations.
 
@@ -48,11 +49,12 @@ traversal, links, special files, duplicate or overlapping declarations, conflict
 and size or count overflow fail before work. Bounds must be explicit in the implementing owner and covered by
 contract tests; this decision does not grant an unbounded directory reader.
 
-The compiler records a sorted manifest of normalized relative path, size, permission mode and SHA-256 of
+The compiler records a sorted manifest of normalized relative path, size, normalized executable mode and SHA-256 of
 each file's exact bytes. The canonical manifest is an input to the producer's typed `nvkr.build` identity
 under ADR-01/02. Raw SHA-256 identifies only a file's bytes. It does not replace the structured identity or
-authenticate a caller's manifest. A path, mode or byte change changes the Build Digest; host paths and read
-times do not enter it.
+authenticate a caller's manifest. A path, executable-bit or byte change changes the Build Digest; host paths and read
+times do not enter it. Files normalize to 0444 or 0555 according to executable bits, directories to 0555;
+host read/write permissions and umask do not enter Build identity.
 
 The compile-input snapshot carries the captured bytes with the Plan through local and hosted execution,
 including dispatch-time compilation and retries. Workers do not reopen the current checkout to obtain them.
