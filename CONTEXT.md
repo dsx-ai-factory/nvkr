@@ -593,7 +593,8 @@ _Avoid_: Inventory, registry destination
 **Component producer**:
 A catalog declaration describing how to build or acquire a named component from pinned inputs and which target
 platforms it supports. It carries build or acquisition instructions, never a deployment placement taxonomy.
-Producer mode `acquired` describes byte-preserving acquisition of a pinned prebuilt artifact. Internal
+Producer mode `acquired` (formerly `acquisition`) describes byte-preserving acquisition of a pinned prebuilt
+artifact. Only the mode value changed; the `acquisition` JSON key is unchanged. Internal
 `pull` and `prebuilt-acquire` terms, and the `prebuilt-acquire/v2` and `acquired/v2` provenance build types,
 retain their existing identities.
 _Avoid_: Named output, artifact, authored build group

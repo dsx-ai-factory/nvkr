@@ -60,7 +60,9 @@ error. `factory github run-node` uses this for hosted utility execution; the pro
 route preserves a positive child exit status, while the hosted utility route also represents a
 signal as `128 + signal` and admits statuses 1–255. These are process outcomes, not new NVKR code
 allocations, and may coincide with a registered code's integer or a shell/signal status. The hosted
-utility cause uses the matching registered code when one exists, including a reserved allocation.
+utility cause uses the matching registered code when one exists, including a reserved allocation;
+unmatched statuses use `engine-capability` (29). The diagnostic route uses `build-failed` (21)
+for a positive child exit status, independently of the preserved CLI status.
 
 The error cause still carries a stable NVKR code. An owning timeout or cancellation classification
 wins over the retained child status and returns `timeout` (31). Without an owner-issued step-exit

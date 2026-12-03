@@ -1,17 +1,18 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-// Package errors defines nvkr's coded, structured errors. Every failure that a
-// user can hit carries a stable machine-readable Code that maps deterministically
-// to a process exit code, so the CLI and CI adapters can fail closed and name the
-// offending input (SRD §7.2, NVKR-FR-INT cross-cutting contracts).
+// Package errors defines nvkr's coded, structured errors. ExitCode maps each
+// stable machine-readable Code to its registered integer. The CLI normally uses
+// that mapping; owner-issued step errors instead preserve child process statuses
+// under ADR-03, so a CLI status alone does not always identify an NVKR failure.
 //
 // The exit-code contract is governed by ADR-03 (Coded-error & exit-code contract):
 // it is a PUBLIC, FROZEN, BANDED contract. A downstream gate (a CI job, or a
-// consumer such as NVKE) branches on the integer, so codes never change meaning and
-// are laid out with reserved gaps so new codes slot in without renumbering. The
-// POSIX/signal ranges (126–165) are avoided for NVKR code allocations; 1 is
-// reserved for the semantic "internal" status only.
+// consumer such as NVKE) can branch on the registered integer for NVKR-classified
+// failures. Codes never change meaning and have reserved gaps for new allocations.
+// The POSIX/signal ranges (126–165) are avoided for NVKR allocations; 1 is reserved
+// for the semantic "internal" status. Preserved child statuses can overlap these
+// integers and require the child command's exit contract for interpretation.
 //
 //	Band   Purpose                                     Integers
 //	0–3    Semantic (non-error)                        success 0, internal 1, usage 2, diff 3
@@ -192,17 +193,17 @@ func ExitCode(err error) int {
 	return 1
 }
 
-// retryable is the set of Codes a downstream gate may retry rather than fail
-// closed on: a transient availability failure or an elapsed deadline (ADR-03 §2).
+// retryable is the registered retryable band (ADR-03 §2).
 var retryable = map[Code]bool{
 	CodeUnavailable: true,
 	CodeTimeout:     true,
 }
 
-// Retryable reports whether err is a transient failure a gate should retry
-// (network 5xx / dial / EOF → unavailable; deadline / cancellation → timeout).
-// Every other coded failure — and every non-coded error — is non-retryable, so a
-// gate fails closed on it.
+// Retryable reports whether err carries CodeUnavailable or CodeTimeout. It
+// returns false for every other code and for non-coded errors. A hosted child
+// status can map to this band without proving a transient failure; gates must
+// consult the child's exit contract or independent evidence before retrying
+// owner-issued step errors (ADR-03 §2).
 func Retryable(err error) bool {
 	if err == nil {
 		return false
