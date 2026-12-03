@@ -98,8 +98,9 @@ locator finds bytes; only the digest admits them.
 #### Designed ordinary-output replacement
 
 ADR-34 replaces `derivedOutputs` and `derived.encoding` with ordinary composite-owned `outputs`.
-The following output declarations are designed, not currently admitted; the other composite fields retain
-their roles above.
+The following ordinary `outputs` declarations are designed, not currently admitted. The maintained
+release composite declares `aicr-inventory` through the admitted `derivedOutputs` form above; the
+replacement below does not change that form's current support.
 
 ```yaml
 outputs:
@@ -505,7 +506,8 @@ and family Environments are retained only as comparison/authoring fixtures, not 
 
 On 2026-11-19, njhensley (captain) approved the release-inventory decision as an explicit exception to the
 same-composite selection rule: production and floating-source nightly select `nvke-release.composite.yaml`, which retains the six
-member pins and their 83 payload outputs and declares `aicr-inventory` as the 84th, composite-owned output.
+member pins and their 83 payload outputs and declares `aicr-inventory` through `derivedOutputs` as the
+84th, composite-owned output.
 Development continues to select `nvke.composite.yaml` with its existing 83 outputs and bytes.
 The inventory is derived separately for each production/nightly publication namespace. Development
 attempt relocation remains unsupported for derived outputs; this exception does not change any

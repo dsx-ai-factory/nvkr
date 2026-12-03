@@ -88,8 +88,9 @@ signs it in CI after publish. Nothing is implemented.
 Authored files, directory staging and inventory-consuming builds for this route remain unimplemented.
 In-Run toolchain binding and receipt enforcement are implemented. Compilation, receipt revocation,
 recorded-result binding and credential refusals have contract tests; factory completed-evidence
-revalidation has local Run evidence but no dedicated substitution test. Execution acceptance
-is recorded in [ADR-34](adr-34.md). Existing inventory and pinned-tool evidence does not cover the extension.
+revalidation has local Run evidence but no dedicated substitution test. The [ADR-34 ledger](adr-34.md)
+records an unqualified local ARM64 Run; native AMD64 and hosted runtime execution remain unexercised.
+Existing inventory and pinned-tool evidence does not cover the extension.
 
 ## Ledger files
 

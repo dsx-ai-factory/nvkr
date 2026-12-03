@@ -92,6 +92,12 @@ root; no NVKR sandbox path must be authored into the config. A recipe producer e
 consumes that recipe and the same data/config/inventory closure and emits `oci-layout`. The existing fixed
 offline `aicr verify` gate precedes byte-preserving layout import and packaging.
 
+[AICR also permits inventory selection through `spec.recipe.artifacts.inventory`](https://docs.nvidia.com/aicr/user-guide/artifact-inventories-and-bindings).
+The designed admission boundary must bind the effective selection for both recipe and bundle execution
+to the authenticated inventory material. An authored override selecting another file fails before work,
+even if that file is valid and belongs to the captured tree. Default-path discovery must remain valid.
+This selection check belongs to the management-input route; runtime production alone does not implement it.
+
 ### 4. Inventory production precedes consuming builds
 
 The designed `release-inventory` catalog builder is in-process and has no source or tool invocation. It
@@ -244,7 +250,8 @@ AICR retains all selection and recipe semantics.
 
 Implementation must supply table-driven coded-error tests for capture bounds, path and mode identity,
 snapshot replay, empty-directory identity and staging, authored/material union verification (accept the
-bound inventory and reject an undeclared extra file), staging mutation and collisions, directory-token
+bound inventory and reject an undeclared extra file), default inventory discovery, refusal of a config
+override selecting another valid captured inventory, staging mutation and collisions, directory-token
 accounting, unsupported platforms and in-Run toolchain substitution. Graph tests must cover missing packages, cycles, independent named uses,
 publication admission and prefix sensitivity, byte-preserving layout import and complete native index evidence.
 Name/kind tests must include all three rules, ignored entries, unknown schema and the missing-binding
