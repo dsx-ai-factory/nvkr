@@ -18,6 +18,7 @@ for version in "${versions[@]}"; do
   test -f "$package"
   test "$(dpkg-deb --field "$package" Package)" = "nvke-kubeadm-distro-${version#v}"
   test "$(dpkg-deb --field "$package" Architecture)" = "amd64"
+  test "$(dpkg-deb --field "$package" Version)" = "$revision"
 done
 tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 \
   --numeric-owner -C /src/nvkr-output/kubeadm-distro \
