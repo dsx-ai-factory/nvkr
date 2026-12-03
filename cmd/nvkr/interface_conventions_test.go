@@ -221,6 +221,9 @@ func declaredFlagMigration(command *cli.Command, name string) bool {
 			continue
 		}
 		target := strings.TrimLeft(words[0], "-")
+		if target == name {
+			continue
+		}
 		for _, flag := range command.Flags {
 			if slices.Contains(flag.Names(), target) {
 				return true
@@ -236,6 +239,7 @@ func TestInterfaceConventionDetection(t *testing.T) {
 		cmd  *cli.Command
 		want string
 	}{
+		{"self migration", deprecatedNames(&cli.Command{Name: "probe", Flags: []cli.Flag{&cli.StringFlag{Name: "config", Usage: "input"}}}, map[string]string{"--config": "--config"}), "probe | R03 | --config"},
 		{"help-only migration", &cli.Command{Name: "probe", Description: "Deprecated: --config is deprecated; use --catalog.", Flags: []cli.Flag{&cli.StringFlag{Name: "config", Usage: "input"}}}, "probe | R03 | --config"},
 		{"document", &cli.Command{Name: "probe", Flags: []cli.Flag{&cli.StringFlag{Name: "config", Usage: "input"}}}, "probe | R03 | --config"},
 		{"encoding", &cli.Command{Name: "probe", Flags: []cli.Flag{&cli.BoolFlag{Name: "json", Usage: "JSON"}}}, "probe | R04 | --json"},
