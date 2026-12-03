@@ -305,7 +305,7 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 		Qualification: TierLocalExecution, PlanDigest: planDigest,
 		Workspace: filepath.ToSlash(options.Workspace)}
 	owner := result
-	if hasLocalVMBuild(plan) {
+	if hasLocalVMBuild(plan) || len(plan.InternalTools) != 0 {
 		options.materialOwner = owner
 	}
 	completed := false

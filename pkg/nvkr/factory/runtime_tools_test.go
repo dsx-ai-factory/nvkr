@@ -4,6 +4,7 @@
 package factory
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -208,6 +209,26 @@ func TestRunBuiltRuntimeSourceConsumer(t *testing.T) {
 					t.Fatal("source runtime selection retained a prebuilt vendoring runtime")
 				}
 			}
+			t.Run("local owner lifetime", func(t *testing.T) {
+				t.Chdir(t.TempDir())
+				localEnvironment := environment.Clone()
+				localEnvironment.GitHubRunners = nil
+				localPlan, err := Compile(t.Context(), definition, localEnvironment, stack, "v0.0.0 (test)")
+				if err != nil {
+					t.Fatal(err)
+				}
+				var owner *LocalRunResult
+				_, err = runLocal(t.Context(), localPlan, withLocalDefaults(LocalRunOptions{Workspace: ".nvkr/runtime-owner"}), localRunDeps{
+					prepareRunner: func(context.Context, *Plan, LocalRunOptions, []string) (map[string]string, error) { return nil, nil },
+					executeNode: func(_ context.Context, _ *Plan, _ Node, options LocalRunOptions, _ map[string]string) error {
+						owner = options.materialOwner
+						return e.New(e.CodeBuildFailed, "stop after observing original owner")
+					},
+				})
+				if factoryErrorCode(err) != e.CodeBuildFailed || owner == nil || !owner.diskClosed {
+					t.Fatalf("internal tool Run must pass and close its original owner: owner=%v error=%v", owner, err)
+				}
+			})
 			for _, tc := range []struct {
 				name string
 				edit func(*catalog.Component)
