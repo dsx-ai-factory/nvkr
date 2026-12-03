@@ -106,7 +106,7 @@ func cmdRunQualifyWithClock(publish qualificationRunPublisher, issue qualificati
 			}
 		}
 		if view.tui {
-			return showCommandResult(c, view, commandDisplay{Title: "Run qualification", Note: "Use --ui=plain for complete JSON diagnostics."}, publishErr)
+			return showCommandResult(c, view, commandDisplay{Title: "Run qualification", Note: "Qualification has finished; closing this view does not repeat publication."}, publishErr)
 		}
 		if diagnosticsErr == nil {
 			return publishErr

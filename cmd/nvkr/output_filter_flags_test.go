@@ -99,28 +99,42 @@ func TestArtifactPinPlatformCompatibility(t *testing.T) {
 
 func TestQualificationPresentationBeforeWorkAndPreservesStatus(t *testing.T) {
 	for _, name := range []string{"check-artifacts", "qualify", "qualify-local", "validate"} {
-		for _, mode := range []string{"plain", "tui", "auto", "invalid"} {
+		for _, mode := range []string{"plain", "tui", "auto", "invalid", "success-tui", "success-auto"} {
 			t.Run(name+"/"+mode, func(t *testing.T) {
 				calls, shown := 0, 0
-				ownerErr := e.New(e.CodeUnavailable, "synthetic owner refusal")
+				success := strings.HasPrefix(mode, "success-")
+				mode = strings.TrimPrefix(mode, "success-")
+				var ownerErr error = e.New(e.CodeUnavailable, "synthetic owner refusal")
+				if success {
+					ownerErr = nil
+				}
 				var command *cli.Command
 				var flags []string
 				switch name {
 				case "check-artifacts":
 					command = cmdRunCheckArtifactsWithChecker(func(context.Context, string, string, lifecycle.QualificationRuntimeOptions) (*lifecycle.ArtifactCheckReceipt, *lifecycle.ArtifactCheckDescription, error) {
 						calls++
+						if success {
+							return &lifecycle.ArtifactCheckReceipt{}, &lifecycle.ArtifactCheckDescription{GateVersion: "synthetic-diagnostics"}, nil
+						}
 						return nil, nil, ownerErr
 					})
 					flags = []string{"--run", "https://example.test/run", "--policy", "private-policy"}
 				case "qualify":
 					command = cmdRunQualifyWithPublisher(func(context.Context, string, lifecycle.QualificationRuntimeOptions) (*qualification.Publication, error) {
 						calls++
+						if success {
+							return &qualification.Publication{}, nil
+						}
 						return nil, ownerErr
 					})
 					flags = []string{"--policy", "private-policy"}
 				case "qualify-local":
 					command = cmdRunQualifyLocalWith(func(context.Context, lifecycle.LocalQualificationOptions) (*lifecycle.LocalQualificationResult, error) {
 						calls++
+						if success {
+							return &lifecycle.LocalQualificationResult{Attempt: "private-result"}, nil
+						}
 						return nil, ownerErr
 					})
 					for _, name := range []string{"run", "policy", "builder-key", "smoke-key", "qualifier-key", "cosign", "repository", "scratch", "evidence-out"} {
@@ -129,6 +143,9 @@ func TestQualificationPresentationBeforeWorkAndPreservesStatus(t *testing.T) {
 				case "validate":
 					command = cmdValidateWithRunner(func(context.Context, string, string, lifecycle.QualificationRuntimeOptions) ([]testresults.Output, error) {
 						calls++
+						if success {
+							return []testresults.Output{{}}, nil
+						}
 						return nil, ownerErr
 					})
 					flags = []string{"--config", "private-config"}
@@ -138,7 +155,11 @@ func TestQualificationPresentationBeforeWorkAndPreservesStatus(t *testing.T) {
 					commandPresentationServicesKey: runPresentationServices{eligible: func(io.Writer) bool { return true }, show: func(_ context.Context, options runpresenter.Options, source runSnapshotSource, work func(context.Context) error) runpresenter.Result {
 						shown++
 						snapshot := source.Snapshot()
-						if work != nil || !options.NoColor || snapshot.Status != "failed" || snapshot.FailureCode != string(e.CodeUnavailable) || len(snapshot.Fields) != 0 {
+						status, code := "failed", string(e.CodeUnavailable)
+						if success {
+							status, code = "complete", ""
+						}
+						if work != nil || !options.NoColor || snapshot.Status != status || snapshot.FailureCode != code || len(snapshot.Fields) != 0 {
 							t.Fatalf("invalid result view: %+v", snapshot)
 						}
 						return runpresenter.Result{}
@@ -152,7 +173,13 @@ func TestQualificationPresentationBeforeWorkAndPreservesStatus(t *testing.T) {
 						t.Fatal("invalid presentation reached work")
 					}
 				} else {
-					assertLifecycleCommandCode(t, err, e.CodeUnavailable)
+					if success {
+						if err != nil {
+							t.Fatal(err)
+						}
+					} else {
+						assertLifecycleCommandCode(t, err, e.CodeUnavailable)
+					}
 					expectedShown := 0
 					if mode != "plain" {
 						expectedShown = 1
@@ -249,5 +276,28 @@ func TestReleaseOutputFormatAliasesValidateBeforeAcquisition(t *testing.T) {
 				t.Fatalf("notice: %q", notices.String())
 			}
 		})
+	}
+}
+
+func TestDefinitionOutputFormatNondefaultReachesOwner(t *testing.T) {
+	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
+		for _, spelling := range []string{"--output-format", "--format"} {
+			t.Run(platform+"/"+spelling, func(t *testing.T) {
+				args := initOperatorArgs(t, "--component", "helm-operator", spelling, "oci")
+				for i := range args {
+					if args[i] == "linux/arm64" {
+						args[i] = platform
+					}
+				}
+				app := newApp()
+				app.ErrWriter = io.Discard
+				output, err := runCLIWithCapturedStdout(t, app, args...)
+				// This executable producer is valid under the default but cannot be packaged as OCI.
+				assertLifecycleCommandCode(t, err, e.CodeInvalidCatalog)
+				if len(output) != 0 {
+					t.Fatalf("refused packaging printed %q", output)
+				}
+			})
+		}
 	}
 }
