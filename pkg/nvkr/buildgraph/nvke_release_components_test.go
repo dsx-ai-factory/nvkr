@@ -43,6 +43,8 @@ func TestMaintainedNVKEAdditionalReleaseComponents(t *testing.T) {
 		{"capi-kubeadm-bootstrap-image", "capi-kubeadm-bootstrap-image"},
 		{"capi-kubeadm-control-plane-image", "capi-kubeadm-control-plane-image"},
 		{"cert-manager-cainjector-image", "cert-manager-cainjector-image"},
+		{"cert-manager-acmesolver-image", "cert-manager-acmesolver-image"},
+		{"cert-manager-startupapicheck-image", "cert-manager-startupapicheck-image"},
 		{"cert-manager-controller-image", "cert-manager-controller-image"},
 		{"cert-manager-webhook-image", "cert-manager-webhook-image"},
 		{"nktp-collector-image", "nktp-collector-image"},
@@ -70,7 +72,7 @@ func TestMaintainedNVKEAdditionalReleaseComponents(t *testing.T) {
 				if output.Format != definition.OutputHelm || output.Platform != "linux/amd64" {
 					t.Fatal("NKTP must be one architecture-independent Helm artifact")
 				}
-			} else if cat.Components[row.component].Prebuilt != nil {
+			} else if strings.HasPrefix(row.output, "capi-") {
 				arm, ok := outputs[row.output+"-arm64"]
 				if !ok || output.Format != definition.OutputOCI || output.Platform != "linux/amd64" ||
 					arm.Format != definition.OutputOCI || arm.Platform != "linux/arm64" || arm.Catalog != nil || !slices.Equal(arm.Components, output.Components) {

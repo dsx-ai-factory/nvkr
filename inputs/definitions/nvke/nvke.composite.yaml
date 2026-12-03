@@ -13,7 +13,7 @@ members:
     digest: sha256:06013783f5647a30e988f297adfd3c83941b0d5d4e9973b72372810b0d90eae2
   - name: nvke-core
     definition: core.yaml
-    digest: sha256:2e5fe8538411eb9504238011100499d8dfd0ed889616d687641b6f5c5184f7fe
+    digest: sha256:33a4c8cbdc25c646c62714d3f56a34f8b8d9ae8629bed54de9e3eecbb398eb7f
   - name: nvke-disks
     definition: disks.yaml
     digest: sha256:37e4ee792ec089a1169236403426dd7545984cc9f3cb165abc8b68d599d4f9d6
@@ -22,10 +22,10 @@ members:
     digest: sha256:43a9346ec46910091a6545fecdb45ceb0cb0f01b6c50bf0f4565b9926bcfe462
   - name: nvke-services
     definition: services.yaml
-    digest: sha256:3a3f5c2ac3ef6edaf6fdf2edf577e65dbcabccac3370e9647996202e57aaf8a0
+    digest: sha256:15d1db65d677760e323b7e94eecc02f7137358c355dddc4a823f0a93a111c165
   - name: nvke-telemetry
     definition: telemetry.yaml
-    digest: sha256:70fd73fd73541e434538163de5a4518fcf7082702f48e52e0abbef24a6a0cace
+    digest: sha256:a950d497be422cf9c179af4a1b8402521b98e28bd3ae9ed51847a48a94a25007
 # The Ubuntu 24.04 overlay replaces these components, so the two disk families resolve different producers for them.
 variants:
   - component: nvke-agent
