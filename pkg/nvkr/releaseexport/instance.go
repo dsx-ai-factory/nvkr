@@ -6,6 +6,7 @@ package releaseexport
 import (
 	"encoding/json"
 	"math"
+	"math/big"
 	"strconv"
 	"strings"
 
@@ -89,6 +90,34 @@ func projectScalar(node *yaml.Node) (any, error) {
 		}
 		if math.IsInf(value, 0) || math.IsNaN(value) {
 			return nil, e.New(e.CodeInvalidCatalog, "release export file number %q is not a finite JSON number", node.Value)
+		}
+		// Resolve the original spelling without the float tag to detect YAML's
+		// nondecimal integers before its int-to-float conversion can round them.
+		plain := *node
+		plain.Tag = ""
+		plain.Style = 0
+		var resolved any
+		if err := plain.Decode(&resolved); err != nil {
+			return nil, e.Wrap(e.CodeInvalidCatalog, err, "release export file has an unreadable number %q", node.Value)
+		}
+		text := strings.TrimLeft(node.Value, "+-")
+		if len(text) > 1 && text[0] == '0' {
+			var integer *big.Int
+			switch number := resolved.(type) {
+			case int:
+				integer = big.NewInt(int64(number))
+			case int64:
+				integer = big.NewInt(number)
+			case uint64:
+				integer = new(big.Int).SetUint64(number)
+			}
+			if integer != nil {
+				projected, accuracy := new(big.Float).SetFloat64(value).Int(nil)
+				if accuracy != big.Exact || projected.Cmp(integer) != 0 {
+					return nil, e.New(e.CodeInvalidCatalog, "release export file number %q loses precision as a JSON number; quote it to keep a string", node.Value)
+				}
+				return json.Number(strconv.FormatFloat(value, 'g', -1, 64)), nil
+			}
 		}
 		digits := significantDigits(node.Value)
 		if math.Abs(value) < 0x1p-1022 && digits > 0 {
