@@ -223,6 +223,21 @@ func TestReadReleaseBuildFailsClosed(t *testing.T) {
 	}
 }
 
+// A Tekton policy names no hosted producer workflow, so the root cannot be
+// verified against one, and the reader refuses it before any work.
+func TestReadReleaseBuildRefusesATektonPolicy(t *testing.T) {
+	probe := &planProbe{}
+	got, err := readReleaseBuildWithPolicy(t.Context(), releaseBuildReference, tektonPolicyFixture(t),
+		probe.root(releaseRootClaims{PlanDigest: "sha256:" + strings.Repeat("c", 64)}, nil))
+	if err == nil {
+		t.Fatalf("a description was returned: %+v", got)
+	}
+	assertCode(t, err, e.CodeEngineCapability)
+	if probe.rootCalls != 0 {
+		t.Fatal("the root was verified against a builder identity built from an empty hosted source")
+	}
+}
+
 func TestReadReleaseBuildAdmitsBeforeWork(t *testing.T) {
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
