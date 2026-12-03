@@ -156,8 +156,17 @@ func TestLocalPublicationRunAdmission(t *testing.T) {
 	if len(result.Nodes) != len(plan.Graph.Nodes) {
 		t.Fatalf("profile dry run listed %d nodes, want %d", len(result.Nodes), len(plan.Graph.Nodes))
 	}
+	planned := make(map[string]bool, len(plan.Graph.Nodes))
+	for _, node := range plan.Graph.Nodes {
+		planned[node.ID] = true
+	}
 	publication := 0
 	for _, node := range result.Nodes {
+		// Equal counts and one match per planned ID mean the result lists exactly the planned nodes.
+		if !planned[node.ID] {
+			t.Fatalf("profile dry run listed unplanned or repeated node %s", node.ID)
+		}
+		delete(planned, node.ID)
 		if node.Status != "dry-run" {
 			t.Fatalf("profile dry run node %s status = %q, want dry-run", node.ID, node.Status)
 		}
