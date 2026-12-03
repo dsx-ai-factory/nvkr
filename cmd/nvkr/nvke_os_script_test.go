@@ -315,7 +315,7 @@ func nvkeOSScriptPlan(t *testing.T, arch string) ([]byte, *factory.Plan) {
 	input := "inputs"
 	raw, err := runCLIWithCapturedStdout(t, newApp(), "nvkr", "run", "plan",
 		"--definition", filepath.Join(input, "definitions/diagnostics/os-"+arch+".yaml"),
-		"--environment", filepath.Join(input, "environments/local-linux-"+arch+"-kvm.yaml"), "--json")
+		"--environment", filepath.Join(input, "environments/local-linux-"+arch+"-kvm.yaml"), "--format", "json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -558,7 +558,7 @@ exec "$NVKR_AUTHORING_TEST_EXE" -test.run='^TestAuthoringLabCLIProcess$' -- "$@"
 				t.Chdir(root)
 				planRaw, err := runCLIWithCapturedStdout(t, newApp(), "nvkr", "run", "plan",
 					"--definition", ".nvkr/inputs/test-attempt/definition-attempt.json",
-					"--environment", ".nvkr/inputs/test-attempt/environment-local.yaml", "--json")
+					"--environment", ".nvkr/inputs/test-attempt/environment-local.yaml", "--format", "json")
 				if err != nil {
 					t.Fatal(err)
 				}

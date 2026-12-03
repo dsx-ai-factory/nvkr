@@ -250,6 +250,9 @@ func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
 		if leaf.Name == "generate" {
 			deprecatedNames(leaf, map[string]string{"--runtime": "--runtime-plan"})
 		}
+		if leaf.Name == "local" {
+			deprecatedNames(jsonOutputFormat(leaf), map[string]string{"--json": "--format json"})
+		}
 	}
 	return command
 }

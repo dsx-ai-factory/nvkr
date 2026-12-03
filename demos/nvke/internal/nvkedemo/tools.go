@@ -185,7 +185,7 @@ func produceToolRun(ctx context.Context, cfg ToolConfig, platform string) (produ
 	// NVKR's full graph validation precedes the consumer workspace. RunLocal
 	// independently admits runtime capabilities before reserving its attempt.
 	args := []string{tool, "run", "local", "--definition", definition, "--environment", environment, "--attempt", cfg.Attempt, "--attempts-root", runsRelative, "--runner-source", repo, "--go", goTool, "--runtime", "docker", "--jobs", fmt.Sprint(cfg.Jobs), "--capture-inputs-root=.", "--ui", "plain"}
-	raw, err := runner.Capture(ctx, []string{tool, "run", "plan", "--definition", definition, "--environment", environment, "--json"}, "native-tools-admission", 0)
+	raw, err := runner.Capture(ctx, []string{tool, "run", "plan", "--definition", definition, "--environment", environment, "--format", "json"}, "native-tools-admission", 0)
 	if err != nil {
 		return producedToolRun{}, err
 	}

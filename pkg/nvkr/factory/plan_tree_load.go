@@ -257,7 +257,7 @@ func loadPlanTreeIdentity(ctx context.Context, filename string, rootBytes []byte
 	raw, err := readGeneratedContext(ctx, filepath.Join(root, manifestPath))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, "", "", e.Wrap(e.CodePipelineDrift, err, "Plan tree root has no bundle manifest; load the committed bundle path or export with run plan --json")
+			return nil, "", "", e.Wrap(e.CodePipelineDrift, err, "Plan tree root has no bundle manifest; load the committed bundle path or export with run plan --format json")
 		}
 		return nil, "", "", classifyContext(ctx, e.Wrap(e.CodePipelineDrift, err, "reading Plan tree manifest"))
 	}

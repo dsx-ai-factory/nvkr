@@ -327,7 +327,7 @@ jobs:
             input_dir=.candidate-inputs/inputs
             plan="$(bin/nvkr run plan \
               --definition "${input_dir}/definitions/diagnostics/os-${target_arch}.yaml" \
-              --environment "${input_dir}/environments/local-linux-${target_arch}-kvm.yaml" --json)"
+              --environment "${input_dir}/environments/local-linux-${target_arch}-kvm.yaml" --format json)"
             jq -L scripts -e --argjson pins "${pins}" \
               'include "nvke-os-plan"; nvke_source_closure($pins)' \
               <<<"${plan}" >/dev/null || {

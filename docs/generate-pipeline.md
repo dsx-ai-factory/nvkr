@@ -23,12 +23,12 @@ NVKR_PIPELINE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/nvkr-pipeline.XXXXXX")
 bin/nvkr run plan \
   --definition docs/examples/nvke-module-tags/definition.yaml \
   --environment docs/examples/nvke-module-tags/environment-github.yaml \
-  --json > "$NVKR_PIPELINE_DIR/plan.json"
+  --format json > "$NVKR_PIPELINE_DIR/plan.json"
 bin/nvkr run plan --plan "$NVKR_PIPELINE_DIR/plan.json"
 ```
 
 The Plan freezes the selected inputs and describes the work. It is generated from your authored files,
-not another configuration file to maintain. `--json` preserves its exact canonical bytes; `--pretty` is
+not another configuration file to maintain. `--format json` preserves its exact canonical bytes; `--pretty` is
 only a display format and cannot replace that saved Plan.
 
 Export a diagram to trace producer instructions, artifacts, evidence, and publication dependencies:
