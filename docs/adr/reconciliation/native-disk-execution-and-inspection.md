@@ -60,5 +60,13 @@ cleanup and failure-only Packer diagnostics retain their separate bounded reserv
 operations no longer consume timeout or upload allowances. No per-step transfer throughput guarantee is
 claimed; near-ceiling transfer headroom remains an operational risk.
 
-Contract tests and patch apply/reverse checks are local evidence. Real Packer validation, guest scanning,
-both native hosted disk builds and signed populated-SBOM publication remain unexercised for this change.
+Contract tests and patch apply/reverse checks are local evidence. The
+[native Run at 5012cd18](https://github.com/dsx-ai-factory/nvkr/actions/runs/46826868582)
+completed guest inventory packaging and signed, attested publication for seven of eight
+outputs, including both architectures and all four FDE outputs. Ubuntu 24 plain ARM64
+failed KVM admission on attempt 1; attempt 2 admitted its built runtime but timed out
+waiting for guest SSH before scanning or producing a QCOW2. Its underlying cause is
+unestablished. These are development-root publications verified by the hosted workflow;
+they do not prove default-branch production release, independent local consumer
+verification, or native acceptance of subsequent merge/review fixes. ADR-13's
+[reconciliation](adr-13.md) records the current evidence and limits.

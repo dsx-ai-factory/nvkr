@@ -146,6 +146,9 @@ func filesystemFiles(ctx context.Context, file *os.File, maxBytes int64) ([]Arch
 // the package reader may pair an empty data filesystem with observed metadata;
 // filesystemFiles retains the nonempty requirement for all other subjects.
 func filesystemFileInventory(ctx context.Context, file *os.File, maxBytes int64) ([]ArchiveFile, error) {
+	if ctx == nil || file == nil || maxBytes <= 0 {
+		return nil, e.New(e.CodeEngineCapability, "filesystem inventory requires context, archive and byte budget")
+	}
 	info, err := file.Stat()
 	if err != nil || info.Size() <= 0 || info.Size() > maxBytes {
 		return nil, e.New(e.CodeVerifyFailed, "filesystem export is absent or oversized")
@@ -153,14 +156,28 @@ func filesystemFileInventory(ctx context.Context, file *os.File, maxBytes int64)
 	reader := tar.NewReader(filesystemContextReader{ctx: ctx, ReadCloser: io.NopCloser(io.NewSectionReader(file, 0, info.Size()))})
 	seen := make(map[string]bool)
 	var result []ArchiveFile
+	remaining := maxBytes
 	for {
+		if err := ctx.Err(); err != nil {
+			return nil, e.Wrap(e.CodeTimeout, err, "filesystem inventory canceled")
+		}
 		header, err := reader.Next()
+		if ctx.Err() != nil {
+			return nil, e.Wrap(e.CodeTimeout, ctx.Err(), "filesystem inventory canceled")
+		}
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
 			return nil, e.Wrap(e.CodeVerifyFailed, err, "reading exported filesystem")
 		}
+		// The tar decoder can synthesize sparse-file holes without reading
+		// physical archive bytes. Charge logical sizes before hashing or skipping
+		// a member, independently of the exported archive's physical byte cap.
+		if header.Size < 0 || header.Size > remaining {
+			return nil, e.New(e.CodeEngineCapability, "filesystem inventory exceeds its logical byte budget")
+		}
+		remaining -= header.Size
 		if len(seen) >= 200000 {
 			return nil, e.New(e.CodeEngineCapability, "filesystem inventory exceeds its file budget")
 		}
@@ -176,7 +193,10 @@ func filesystemFileInventory(ctx context.Context, file *os.File, maxBytes int64)
 		switch header.Typeflag {
 		case tar.TypeReg:
 			hash := sha256.New()
-			count, err := io.Copy(hash, reader)
+			count, err := io.Copy(hash, filesystemContextReader{ctx: ctx, ReadCloser: io.NopCloser(reader)})
+			if ctx.Err() != nil {
+				return nil, e.Wrap(e.CodeTimeout, ctx.Err(), "filesystem inventory canceled")
+			}
 			if err != nil || count != header.Size {
 				return nil, e.New(e.CodeVerifyFailed, "filesystem regular member is truncated")
 			}

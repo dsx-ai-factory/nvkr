@@ -52,6 +52,7 @@ func admitRuntimeImageRuntime(plan *Plan) error {
 // restored-Plan validation derive it before hashing the logical consumer Build.
 func outputRuntimeTools(output definition.DefinitionOutput, tools []InternalToolPlan) (map[string]ir.ProducedToolchain, error) {
 	result := make(map[string]ir.ProducedToolchain)
+	owners := make(map[ir.ProducedToolchain]string)
 	for _, component := range slices.Sorted(maps.Keys(output.RuntimeTools)) {
 		name := output.RuntimeTools[component]
 		found := false
@@ -62,7 +63,15 @@ func outputRuntimeTools(output definition.DefinitionOutput, tools []InternalTool
 			if tool.Format != definition.OutputOCI || tool.Platform != output.Platform || output.Format != definition.OutputDiskImage {
 				return nil, e.New(e.CodeEngineCapability, "runtime tool %q has no exact native OCI producer", name)
 			}
-			result[component] = ir.ProducedToolchain{BuildDigest: tool.BuildDigest, Component: tool.Component}
+			binding := ir.ProducedToolchain{BuildDigest: tool.BuildDigest, Component: tool.Component}
+			// Fetch nodes sharing one logical vendor identity cannot select two
+			// original production owners. Equal Build identities do not authorize
+			// substituting a separately named runtime from this Run.
+			if previous, ok := owners[binding]; ok && previous != name {
+				return nil, e.New(e.CodeEngineCapability, "runtime tools %q and %q select the same logical producer for output %q; use one exact runtime name", previous, name, output.Name)
+			}
+			owners[binding] = name
+			result[component] = binding
 			found = true
 		}
 		if !found {
@@ -95,9 +104,13 @@ func (plan Plan) runtimeToolForNode(node Node) (InternalToolPlan, bool) {
 		}
 		name := output.RuntimeTools[instruction.Component]
 		if instruction.Kind == ir.KindFetch {
+			name = ""
 			for _, candidate := range output.RuntimeTools {
 				for _, tool := range plan.InternalTools {
 					if tool.Name == candidate && tool.BuildDigest == instruction.ToolchainProducer.BuildDigest && tool.Component == instruction.ToolchainProducer.Component {
+						if name != "" && name != candidate {
+							return InternalToolPlan{}, false
+						}
 						name = candidate
 					}
 				}

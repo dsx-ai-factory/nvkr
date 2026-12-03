@@ -354,6 +354,7 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 			return nil, relocateErr
 		}
 		options.vmDrivers, err = options.vmResolver.Admit(ctx, relocated, options.producers, vmDriverRunConfig{
+			Owner: owner, DeferProduced: true,
 			Runtime: options.Runtime, Workspace: options.Workspace, Stdout: options.Stdout, Stderr: options.Stderr,
 			Diagnostics: options.Diagnostics, Activity: options.Activity,
 		})

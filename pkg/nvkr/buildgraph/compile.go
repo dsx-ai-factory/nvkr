@@ -51,12 +51,12 @@ func compile(r *Resolved, vmHosts map[string]execution.HostPlatform, tools map[s
 	for component := range tools {
 		found := false
 		for _, selected := range r.Components {
-			if selected.Name == component && selected.FromSource && (selected.BuilderType == "" || selected.BuilderType == catalog.BuilderOCIHermetic || selected.BuilderType == catalog.BuilderVMImage) {
+			if selected.Name == component && selected.FromSource && selected.ToolchainFromRun && (selected.BuilderType == "" || selected.BuilderType == catalog.BuilderOCIHermetic || selected.BuilderType == catalog.BuilderVMImage) {
 				found = true
 			}
 		}
 		if !found {
-			return nil, e.New(e.CodeEngineCapability, "runtime selection %q has no supported source producer", component)
+			return nil, e.New(e.CodeEngineCapability, "runtime selection %q has no supported source producer declaring toolchainFromRun", component)
 		}
 	}
 	for _, component := range r.Components {

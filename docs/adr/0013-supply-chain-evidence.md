@@ -257,6 +257,11 @@ an inventory from a sibling plain image to describe an encrypted image.
 The Packer owner retains the report from that exact invocation alongside the
 final compressed QCOW2. Guest report transport and readback enforce a hard 32 MiB
 (33,554,432-byte) report cap; oversized reports are refused without truncation.
+This collection cap is separate from the 32 MiB complete SBOM document and
+64 MiB signed SBOM bundle limits; provenance predicates retain their separate
+4 MiB limit. Passing collection does not guarantee that
+normalized or signed evidence fits its publication limit; each owner refuses
+oversize evidence without truncation.
 Factory requires the original open Run, named output, Plan,
 Build and Packer capability before projecting the report onto the final QCOW2 digest.
 A caller-supplied report path or equal-byte disk cannot restore that authority.
@@ -318,8 +323,13 @@ runtime owner. These replace the prebuilt `nvkr:toolchain` property for in-Run
 runtimes; an empty property or invented registry pin is invalid. Persisted disk
 evidence must match both the selected graph and the consumer's runtime observation.
 
-Changing runtime selection, scanner material, template patch or Packer report contract
-changes logical Build identity. Evidence-mode selection separately changes the
+Changing the runtime producer's Build digest or component, scanner material,
+template patch or Packer report contract changes logical Build identity. A name-only
+runtime change between equivalent producers changes Definition/Plan identity without
+changing that logical runtime input. Execution still binds the exact named original
+owner; one output cannot select distinct runtime names for the same logical producer,
+because their vendoring nodes would share an identity without sharing authority.
+Evidence-mode selection separately changes the
 Environment, Plan, SBOM/index, attestation and signed publication identities. It does
 not retroactively change a produced QCOW2. External native build and publication
 acceptance is recorded separately in reconciliation; contract tests alone do not
@@ -346,7 +356,7 @@ the digest after scanning. Its result uses the diagnostic method `syft-debian-ar
 dependency SBOM attachment and serialized BOM validation reject. Package/control metadata cannot become
 payload dependency evidence. The ordinary path-based `InspectDependencies` and held-only
 `InspectHeldDependencies` APIs retain hint-free host-file scanning; OCI scanning is unaffected.
-The Syft discovery premise is version-specific: rerun the opt-in regression when changing either
+The Syft discovery premise is version-specific: rerun the opt-in regression when changing
 the selected factory catalog Syft pin.
 
 No maintained factory output invokes the separate Debian metadata diagnostic. Original `debian-package`
@@ -357,7 +367,9 @@ Without a selected scanner, its existing composition document does not claim dep
 With `sbomTool`, standalone package inspection reuses the existing held Debian material reader, bounded
 payload export and offline scanner through the neutral `packageinspect` owner. The Environment's
 `packageInspectionProfiles` selects an in-Run OCI runtime producer, pinned package reader/scanner and
-expansion/time bounds. Runtime production and scanning share the original job owner; no published
+expansion/time bounds. Inventory bounds both the physical export and cumulative logical
+member bytes, including sparse holes, and observes cancellation during hashing.
+Runtime production and scanning share the original job owner; no published
 inspection appliance is required. Missing or changed tools/profile fail before work. The live scan receipt binds the exact raw subject,
 platform and tool pins before the `syft-debian-payload/v1` method may be attached. A filename hint, control
 metadata diagnostic, caller-created dependency list or archive member hashes cannot manufacture this receipt.
