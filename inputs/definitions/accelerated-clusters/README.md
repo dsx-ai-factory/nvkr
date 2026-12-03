@@ -6,8 +6,8 @@ as ordinary `bundle-oci` artifacts through Definition → Run → Release. One G
 Flux, Helm, Helmfile and Terraform without adding a hardware-profile model. A second
 Definition selects the [GB200 NVKE Kubeflow training](#gb200-nvke-kubeflow-training) bundles.
 
-The [catalog](../../catalogs/aicr/registry.yaml) owns the producers and
-[source lock](../../catalogs/aicr/pins.lock.yaml). Source preparation downloads,
+The [catalog](../../catalogs/accelerated-clusters/registry.yaml) owns the producers and
+[source lock](../../catalogs/accelerated-clusters/pins.lock.yaml). Source preparation downloads,
 verifies and vendors dependencies without changing upstream module pins. Builds
 compile and render offline with `aicr bundle --output oci-layout:<dir>`, check that
 the layout holds one manifest with one layer, and verify the unpacked bundle. The
@@ -31,7 +31,7 @@ OCIRepository name `aicr-bundle`; neither embeds a registry.
 ```sh
 make build
 bin/nvkr run local \
-  --definition inputs/definitions/aicr/definition.yaml \
+  --definition inputs/definitions/accelerated-clusters/definition.yaml \
   --environment inputs/environments/aicr-local-arm64.yaml \
   --attempt aicr-gb300-local-1 --jobs 1
 ```
@@ -75,7 +75,7 @@ list it cannot read fails the same way.
 
 ```sh
 bin/nvkr run local \
-  --definition inputs/definitions/aicr/nvke-gb200.yaml \
+  --definition inputs/definitions/accelerated-clusters/nvke-gb200.yaml \
   --environment inputs/environments/aicr-local-arm64.yaml \
   --attempt aicr-nvke-gb200-local-1 --jobs 1
 ```
