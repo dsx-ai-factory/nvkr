@@ -48,6 +48,12 @@ const (
 var dispatchBranchPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
 
 var namePattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$`)
+
+// ValidName reports whether value follows the name rule of Definition outputs:
+// lowercase letters, digits, '.', '_' and '-', starting and ending with a
+// letter or digit. Such a name is also one file name, never "." or "..".
+func ValidName(value string) bool { return namePattern.MatchString(value) }
+
 var containerPinPattern = regexp.MustCompile(`(?:@|^)sha256:[0-9a-f]{64}$`)
 
 type Metadata struct {
@@ -109,6 +115,9 @@ type Environment struct {
 	// GitLab explicitly selects native runner routes for the GitLab adapter.
 	// Runner selectors and bootstrap pins are configuration, not runtime proof.
 	GitLab *GitLab `json:"gitlab,omitempty"`
+	// LocalPublication admits loopback publication and a fixed local signer for
+	// local execution only (ADR-18 §8). No generated engine accepts it.
+	LocalPublication *LocalPublication `json:"localPublication,omitempty"`
 	// GitHubBundle selects an independent generated workflow namespace; empty
 	// preserves the original generated Run paths. Paths are never authored.
 	GitHubBundle string `json:"githubBundle,omitempty"`
@@ -334,6 +343,9 @@ func (environment Environment) Validate() error {
 		return e.New(e.CodeInvalidCatalog, "environment has unsupported apiVersion/kind or invalid name")
 	}
 	if err := environment.validateObjectStores(); err != nil {
+		return err
+	}
+	if err := environment.validateLocalPublication(); err != nil {
 		return err
 	}
 	if err := environment.validateTekton(); err != nil {

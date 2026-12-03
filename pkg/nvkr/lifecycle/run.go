@@ -48,6 +48,9 @@ func prepareRun(definition Definition, environment Environment, plan *factory.Pl
 		}
 		schema, definitionDigest = CompositeRunSchemaVersion, plan.DefinitionDigest
 	}
+	if plan.BootPublication != nil {
+		schema = BootRunSchemaVersion
+	}
 	if plan.DefinitionDigest != definitionDigest || plan.EnvironmentDigest != environmentDigest {
 		return nil, e.New(e.CodeUnverifiedRef, "compiled plan does not bind the supplied Definition and Environment")
 	}
@@ -170,13 +173,16 @@ func bindObserved(run *Run, artifacts []Artifact) (*Run, error) {
 	return &copyRun, nil
 }
 
-// validateRunComposition admits v4 Runs without a composition record and v5
-// Runs with a complete record attributing exactly the frozen outputs.
+// validateRunComposition admits v4 Runs without a composition record, v5
+// Runs with a complete record attributing exactly the frozen outputs and v6
+// selective boot Runs with or without one.
 func validateRunComposition(run *Run) error {
 	switch {
-	case run.SchemaVersion == RunSchemaVersion && run.Composition == nil:
+	case run.SchemaVersion == RunSchemaVersion && run.Composition == nil,
+		run.SchemaVersion == BootRunSchemaVersion && run.Composition == nil:
 		return nil
-	case run.SchemaVersion == CompositeRunSchemaVersion && run.Composition != nil:
+	case run.SchemaVersion == CompositeRunSchemaVersion && run.Composition != nil,
+		run.SchemaVersion == BootRunSchemaVersion && run.Composition != nil:
 		names := make([]string, 0, len(run.Expected))
 		for _, output := range run.Expected {
 			names = append(names, output.Name)
@@ -196,6 +202,9 @@ func validateRun(run *Run) error {
 		return e.New(e.CodeVerifyFailed, "run does not contain a complete frozen input and output description")
 	}
 	if err := validateRunComposition(run); err != nil {
+		return err
+	}
+	if err := validateRunBootInventories(run); err != nil {
 		return err
 	}
 	switch run.Status {
@@ -247,6 +256,7 @@ func failedRun(run *Run, cause error) *Run {
 	copyRun.Expected = cloneRequired(run.Expected)
 	copyRun.Composition = run.Composition.Clone()
 	copyRun.Observed = nil
+	copyRun.BootInventories = nil
 	copyRun.diskInventories = nil
 	copyRun.Status = RunFailed
 	code := e.CodeInternal
@@ -280,4 +290,30 @@ func cloneRequired(source []requiredOutput) []requiredOutput {
 		clone[index].ComponentResults = append([]string(nil), slot.ComponentResults...)
 	}
 	return clone
+}
+
+// validateRunBootInventories admits locators only on a complete v6 Run, one per
+// sorted unique destination. Finalization binds each key to the exact aggregate;
+// here the record must at least be a well-formed pinned locator.
+func validateRunBootInventories(run *Run) error {
+	if run.SchemaVersion != BootRunSchemaVersion || run.Status != RunComplete {
+		if len(run.BootInventories) != 0 {
+			return e.New(e.CodeVerifyFailed, "only a complete selective boot Run carries boot inventory locators")
+		}
+		return nil
+	}
+	if len(run.BootInventories) == 0 {
+		return e.New(e.CodeVerifyFailed, "complete selective boot Run omits its boot inventory locators")
+	}
+	previous := ""
+	for _, locator := range run.BootInventories {
+		if err := locator.Validate(); err != nil {
+			return err
+		}
+		if !namePattern.MatchString(locator.Destination) || locator.Destination <= previous {
+			return e.New(e.CodeVerifyFailed, "boot inventory locators must be sorted by unique destination")
+		}
+		previous = locator.Destination
+	}
+	return nil
 }

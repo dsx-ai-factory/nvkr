@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
 // evidenceTierDefinition is the ONE file allowed to spell the tier tokens. Every
@@ -65,25 +66,43 @@ func TestEvidenceTierZeroValueIsTheLegacyTier(t *testing.T) {
 	}
 }
 
-func TestPlanTierIsAttestedOnlyForCosignSigning(t *testing.T) {
-	if got := planTier(nil); got != TierStaticUnqualified {
-		t.Fatalf("unsigned delivery tier = %q", got)
-	}
+func TestPlanTierIsAttestedOnlyForHostedCosignSigning(t *testing.T) {
 	dryRun := &authored.Signing{Mode: SigningModeDryRun, Identity: "^local$", Issuer: "https://nvkr.dev/local"}
-	if got := planTier(dryRun); got != TierStaticUnqualified {
-		t.Fatalf("dry-run delivery tier = %q; a dry run signs nothing", got)
-	}
 	cosign := &authored.Signing{Mode: SigningModeCosign, Identity: "^local$", Issuer: "https://nvkr.dev/local"}
-	if got := planTier(cosign); got != TierPipelineAttested {
-		t.Fatalf("cosign delivery tier = %q", got)
+	local := &authored.LocalPublication{Signer: authored.LocalSignerEphemeralKey}
+	for _, tc := range []struct {
+		name        string
+		environment authored.Environment
+		want        EvidenceTier
+	}{
+		{"unsigned", authored.Environment{}, TierStaticUnqualified},
+		{"dry run signs nothing", authored.Environment{Signing: dryRun}, TierStaticUnqualified},
+		{"hosted cosign", authored.Environment{Signing: cosign}, TierPipelineAttested},
+		{"local publication profile", authored.Environment{Signing: cosign, LocalPublication: local}, TierLocalExecution},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := planTier(tc.environment); got != tc.want {
+				t.Fatalf("planTier = %q, want %q", got, tc.want)
+			}
+			if err := tc.want.ValidatePlanTier(tc.environment); err != nil {
+				t.Fatalf("compiled tier was not admitted: %v", err)
+			}
+		})
 	}
-	if err := TierPipelineAttested.ValidatePlanTier(dryRun); err == nil {
-		t.Fatal("a dry-run plan was allowed to claim pipeline-attested evidence")
-	}
-	if err := TierPipelineAttested.ValidatePlanTier(nil); err == nil {
-		t.Fatal("an unsigned plan was allowed to claim pipeline-attested evidence")
-	}
-	if err := EvidenceTier("qualified-release").ValidatePlanTier(cosign); err == nil {
-		t.Fatal("an unknown qualification tier was accepted")
+	for _, tc := range []struct {
+		name        string
+		tier        EvidenceTier
+		environment authored.Environment
+	}{
+		{"dry run claims attestation", TierPipelineAttested, authored.Environment{Signing: dryRun}},
+		{"unsigned claims attestation", TierPipelineAttested, authored.Environment{}},
+		{"local profile claims attestation", TierPipelineAttested, authored.Environment{Signing: cosign, LocalPublication: local}},
+		{"local profile claims static", TierStaticUnqualified, authored.Environment{Signing: cosign, LocalPublication: local}},
+		{"hosted claims local execution", TierLocalExecution, authored.Environment{Signing: cosign}},
+		{"unknown tier", EvidenceTier("qualified-release"), authored.Environment{Signing: cosign}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assertFactoryErrorCode(t, tc.tier.ValidatePlanTier(tc.environment), e.CodeInvalidCatalog)
+		})
 	}
 }

@@ -69,6 +69,10 @@ func (input Environment) Clone() Environment {
 		}
 		input.GitLab = &value
 	}
+	if input.LocalPublication != nil {
+		value := *input.LocalPublication
+		input.LocalPublication = &value
+	}
 	input.GitHubRuntimeSources = slices.Clone(input.GitHubRuntimeSources)
 	if input.ToolchainAccess != nil {
 		value := *input.ToolchainAccess
