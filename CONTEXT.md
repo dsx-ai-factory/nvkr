@@ -149,7 +149,8 @@ Its inventory binds the publication namespace; image references name one index c
 architectures. The toolchain is built inside the Run, and AICR executes offline without credentials.
 The Run's registry reader and publication writer are separate from downstream install credentials. Values
 may name Secrets but never contain their values. Chart archive verification and installation are downstream.
-File capture, staging, inventory production and name/kind checks are implemented; end-to-end management rendering remains unrecorded, and seed PostgreSQL awaits NVKE input.
+File capture, staging, inventory production and name/kind checks are implemented.
+[ADR-33 reconciliation](docs/adr/reconciliation/adr-33.md) owns current acceptance and product-input status.
 _Avoid_: Installation schema, vendored dependencies, cluster acceptance, seventh lifecycle object
 
 **Disk-image output**:
