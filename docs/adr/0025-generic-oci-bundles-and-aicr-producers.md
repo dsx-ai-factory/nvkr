@@ -53,7 +53,8 @@ Run, not selected as a prebuilt execution image. The current producers in `input
 existing behavior until separately migrated. Management bundles are reference-only: charts use coordinates
 and versions, images use one architecture-neutral index digest covering both native architectures. Neither
 chart archives nor image bytes are vendored, and rendering grants no air-gap or install-time chart verification
-claim. The file/staging and inventory-consumer extension is not implemented.
+claim. Authored-file capture and staging are implemented and contract-tested. The inventory-consumer
+extension remains planned.
 
 Each selected renderer is an independent named output with its own required producer,
 terminal observation and evidence use. Equal Build Digests cannot satisfy sibling outputs. Unsupported

@@ -5,7 +5,9 @@ package catalog
 
 import (
 	"context"
+	"errors"
 	"maps"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -111,11 +113,23 @@ func resolveFiles(p DataProvider, c *Component, names []string) error {
 	return nil
 }
 
-// FilterProducerFilesContext removes producer-owned directory contents from an
+// FilterProducerFilesContext removes producer-owned files and directory contents from an
 // authored-file discovery list. Ownership is admitted by the catalog parser and
 // resolved tool contract before it can hide nested registry names. Other nested
-// producer catalogs remain in the list. Names are repository-relative.
+// producer catalogs remain in the list, including individually declared registry
+// files. Names are repository-relative.
 func FilterProducerFilesContext(ctx context.Context, root string, names []string) ([]string, error) {
+	return filterProducerFiles(ctx, root, names, false)
+}
+
+// FilterMaintenanceFilesContext also retains lock-free templates for the caller
+// to check for changes. Their declarations never establish ownership: callers
+// must authenticate any template they change before staging edits.
+func FilterMaintenanceFilesContext(ctx context.Context, root string, names []string) ([]string, error) {
+	return filterProducerFiles(ctx, root, names, true)
+}
+
+func filterProducerFiles(ctx context.Context, root string, names []string, allowTemplates bool) ([]string, error) {
 	ordered := slices.Clone(names)
 	slices.SortFunc(ordered, func(a, b string) int {
 		if d := strings.Count(a, "/") - strings.Count(b, "/"); d != 0 {
@@ -124,6 +138,7 @@ func FilterProducerFilesContext(ctx context.Context, root string, names []string
 		return strings.Compare(a, b)
 	})
 	owned := []string{}
+	ownedFiles := map[string]bool{}
 	result := []string{}
 	for _, name := range ordered {
 		if err := requireCatalogContext(ctx, "producer discovery"); err != nil {
@@ -160,6 +175,9 @@ func FilterProducerFilesContext(ctx context.Context, root string, names []string
 			continue
 		}
 		lock, err := readLock(provider)
+		if allowTemplates && errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -174,11 +192,16 @@ func FilterProducerFilesContext(ctx context.Context, root string, names []string
 			for _, tree := range loaded.Components[component].Files {
 				if tree.Entries[0].Directory {
 					owned = append(owned, path.Join(path.Dir(name), tree.Path))
+				} else if path.Base(tree.Path) != RegistryFile {
+					ownedFiles[path.Join(path.Dir(name), tree.Path)] = true
 				}
 			}
 		}
 
 	}
+	// An individual file can sort before its declaring registry at the same
+	// depth. Remove it only after all ownership declarations have been admitted.
+	result = slices.DeleteFunc(result, func(name string) bool { return ownedFiles[name] })
 	slices.Sort(result)
 	return result, nil
 }
@@ -218,14 +241,17 @@ func rejectOwnedCatalog(ctx context.Context, root, name string) error {
 	if err != nil {
 		return err
 	}
-	var header struct {
-		APIVersion string `json:"apiVersion"`
-		Kind       string `json:"kind"`
-	}
-	if err := yaml.Unmarshal(raw, &header); err != nil {
+	var document any
+	if err := yaml.Unmarshal(raw, &document); err != nil {
 		return e.Wrap(e.CodeInvalidCatalog, err, "reading owned registry %q", name)
 	}
-	if header.Kind == "SourceBuildRegistry" || strings.HasPrefix(header.APIVersion, "nvkr.dev/catalog/") {
+	header, object := document.(map[string]any)
+	if !object {
+		return nil
+	}
+	kind, _ := header["kind"].(string)
+	version, _ := header["apiVersion"].(string)
+	if kind == "SourceBuildRegistry" || strings.HasPrefix(version, "nvkr.dev/catalog/") {
 		return e.New(e.CodeAmbiguous, "NVKR catalog %q is inside a producer-owned data directory", name)
 	}
 	return nil
