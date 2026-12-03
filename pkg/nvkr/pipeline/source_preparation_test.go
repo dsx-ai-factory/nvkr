@@ -226,6 +226,7 @@ func TestPreparedSourceAcquiresChildAndPatchesSymlink(t *testing.T) {
 						t.Fatal(err)
 					}
 					if scenario == "forged child object" {
+						unpackPreparedObjects(t, stored)
 						forgePreparedObject(t, stored, "child.txt")
 					}
 				}
@@ -257,6 +258,36 @@ func TestPreparedSourceAcquiresChildAndPatchesSymlink(t *testing.T) {
 				t.Fatalf("restore error=%v", err)
 			}
 		})
+	}
+}
+
+func unpackPreparedObjects(t *testing.T, directory string) {
+	t.Helper()
+	// Git can prefer a packed object over a forged loose object. Move the
+	// packs outside the repository before unpacking so this fixture tests fsck.
+	packs := filepath.Join(t.TempDir(), "packs")
+	if err := os.Rename(filepath.Join(directory, ".git", "objects", "pack"), packs); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(packs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if !strings.HasSuffix(entry.Name(), ".pack") {
+			continue
+		}
+		file, err := os.Open(filepath.Join(packs, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		command := exec.CommandContext(t.Context(), "git", "-C", directory, "unpack-objects", "-q")
+		command.Stdin = file
+		output, runErr := command.CombinedOutput()
+		closeErr := file.Close()
+		if runErr != nil || closeErr != nil {
+			t.Fatalf("unpack child fixture: %v, close: %v: %s", runErr, closeErr, output)
+		}
 	}
 }
 

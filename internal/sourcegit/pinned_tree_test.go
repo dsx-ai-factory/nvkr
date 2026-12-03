@@ -130,15 +130,19 @@ func TestExportPinnedTreePrivateUmask(t *testing.T) {
 }
 
 func TestExportPinnedTreeRejectsUnpinnedMetadata(t *testing.T) {
-	for _, relative := range []string{"info/attributes", "info/grafts", "objects/info/alternates", "objects/info/http-alternates"} {
+	for _, relative := range []string{"info/attributes", "info/grafts", "objects/info/alternates", "objects/info/http-alternates", "fsck configuration"} {
 		t.Run(relative, func(t *testing.T) {
 			dir, commit, tree, pins := submoduleFixture(t, "")
-			path := filepath.Join(dir, ".git", relative)
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, []byte("untracked configuration\n"), 0o644); err != nil {
-				t.Fatal(err)
+			if relative == "fsck configuration" {
+				localFixtureGit(t, dir, "config", "fsck.missingEmail", "ignore")
+			} else {
+				path := filepath.Join(dir, ".git", relative)
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte("untracked configuration\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
 			}
 			root, _, err := securepath.OpenDirectory(dir)
 			if err != nil {

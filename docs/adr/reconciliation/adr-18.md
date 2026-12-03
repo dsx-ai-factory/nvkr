@@ -62,6 +62,7 @@ build, hosted Run or installation acceptance evidence.
 
 On 2026-12-03, a local native Linux arm64 container with Go 1.27.4 passed the six affected package
 groups and eight discriminating guard mutations, including swapped Git objects and a restrictive umask.
+The tested code matches commit `2ca98ef93418ae79b52989553a0310e740311964`, apart from this evidence paragraph.
 The source snapshot archive was SHA-256 `829d39662a08984cfc542f2a268c40d7f8b090dbacd5fa30884bbc41e7dc5233`.
 Both distinct fetch instructions selected by all five maintained NICo outputs completed real network
 acquisition and independent restore inspection of infra-controller
