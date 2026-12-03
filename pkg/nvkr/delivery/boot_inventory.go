@@ -124,7 +124,7 @@ func validateBootInventory(inventory bootInventory, locator StoredObject, expect
 		!canonical.IsDigest(locator.SHA256) || locator.Size <= 0 || locator.Size > maxMirrorInventoryBytes {
 		return e.New(e.CodeVerifyFailed, "boot inventory differs from externally supplied subject, inputs, selection, destination or mapping")
 	}
-	if err := validateBootPin(locator); err != nil {
+	if err := ValidateBootPin(locator); err != nil {
 		return err
 	}
 	bindings := make([]BootAssetBinding, len(inventory.Uses))
@@ -146,7 +146,7 @@ func validateBootInventory(inventory bootInventory, locator StoredObject, expect
 		if !canonical.IsDigest(object.SHA256) || object.SHA256 <= previous || object.Key != mirrorBlobKey(object.SHA256) || object.MediaType != MediaOctetStream || object.Size < 0 {
 			return e.New(e.CodeVerifyFailed, "boot inventory has an invalid, repeated or unordered object")
 		}
-		if err := validateBootPin(object); err != nil {
+		if err := ValidateBootPin(object); err != nil {
 			return err
 		}
 		if object.Size > limits.Storage.MaxObjectBytes || object.Size > limits.Storage.MaxTotalBytes-total {

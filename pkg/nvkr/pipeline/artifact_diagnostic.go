@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/csv"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -30,7 +29,7 @@ type ArtifactDiagnostic struct {
 // RunArtifactDiagnostic acquires dependencies without the artifact and runs the
 // selected upstream suite offline against read-only source and staged bytes.
 func RunArtifactDiagnostic(ctx context.Context, input ArtifactDiagnostic, stdout, stderr io.Writer) error {
-	err := runArtifactDiagnostic(ctx, input, stdout, stderr, runContainerRuntime, runReaperCleanupCommand)
+	err := runArtifactDiagnostic(ctx, input, stdout, stderr, runContainerRuntime, removeIsolatedContainer)
 	var coded *e.Error
 	if err == nil || errors.As(err, &coded) {
 		return err
@@ -54,70 +53,46 @@ func runArtifactDiagnostic(ctx context.Context, input ArtifactDiagnostic, stdout
 		return e.Wrap(e.CodeTimeout, err, "artifact diagnostic canceled")
 	}
 	cache := filepath.Join(input.Workspace, "cache")
-	if err := os.Mkdir(cache, 0o700); err != nil {
-		return e.Wrap(e.CodeBuildFailed, err, "creating empty diagnostic cache")
-	}
+	// Both phases share one owned container name and the isolated-command baseline.
 	name := containerName(ir.Node{ID: "artifact-test"})
-	args := []string{"run", "--name", name, "--rm", "--init", "--platform", input.Platform,
-		"--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-		"--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), "--workdir", "/src/cli",
-		"--tmpfs", "/tmp:rw,exec,mode=1777", "--mount", diagnosticMount(filepath.Join(input.Workspace, "nvke"), "/src", true),
-		"--mount", diagnosticMount(cache, "/cache", false)}
-	for _, value := range []string{"GOTOOLCHAIN=local", "GOWORK=off", "GOFLAGS=-mod=readonly -modcacherw",
-		"CGO_ENABLED=0", "GOCACHE=/cache/go-build", "GOPATH=/cache/go", "HOME=/tmp"} {
-		args = append(args, "--env", value)
-	}
+	environment := []string{"GOTOOLCHAIN=local", "GOWORK=off", "GOFLAGS=-mod=readonly -modcacherw",
+		"CGO_ENABLED=0", "GOCACHE=/cache/go-build", "GOPATH=/cache/go", "HOME=/tmp"}
 	timeout := input.Timeout
 	if timeout <= 0 {
 		timeout = 30 * time.Minute
 	}
-	container := func(arguments []string, output io.Writer) error {
-		bounded, cancel := context.WithTimeout(ctx, timeout)
-		defer cancel()
-		// Use the existing runtime boundary and cleanup registry. Registration
-		// precedes process start; cleanup has an independent bounded context and
-		// is joined before the diagnostic can remove its workspace.
-		reap := newReaperWithCleanup(bounded, "docker", cleanup)
-		defer reap.close()
-		opts := RunOptions{Ctx: bounded, Runtime: "docker", Stdout: output, Stderr: stderr, reap: reap}
-		if err := registerContainer(opts, name); err != nil {
-			return err
-		}
-		err := run(opts, arguments...)
-		// Classify execution before independently bounded cleanup. Its deadline
-		// must not turn an already-completed failure into a timeout.
-		executionErr := bounded.Err()
-		if err == nil {
-			reap.forget(name)
-		}
-		cancel()
-		reap.close()
-		if executionErr != nil {
-			return e.Wrap(e.CodeTimeout, executionErr, "artifact diagnostic execution canceled")
-		}
-		return err
-	}
-	testTimeout := timeout
+	acquisitionTimeout := timeout
 	if input.DependencyTimeout > 0 {
-		timeout = input.DependencyTimeout
+		acquisitionTimeout = input.DependencyTimeout
 	}
-	if err := container(append(append([]string{}, args...), input.Image, "go", "mod", "download"), stdout); err != nil {
-		return err
-	}
-	timeout = testTimeout
-	log, err := os.Create(filepath.Join(input.Workspace, "tests.jsonl"))
-	if err != nil {
-		return e.Wrap(e.CodeBuildFailed, err, "creating diagnostic log")
-	}
+	acquire := IsolatedCommand{Image: input.Image, Platform: input.Platform, Source: filepath.Join(input.Workspace, "nvke"), Cache: cache,
+		WorkingDirectory: "cli", Command: []string{"go", "mod", "download"}, Environment: environment, Timeout: acquisitionTimeout}
 	target := "test-artifact"
 	if input.Suite == "cli" {
 		target = "test"
 	}
-	offline := append(append([]string{}, args...), "--network", "none", "--env", "GOPROXY=off",
-		"--mount", diagnosticMount(input.Artifact, "/artifact/nvkectl", true), input.Image,
-		"make", "--no-print-directory", target, "GO=go", "GO_TEST_FLAGS=-count=1 -timeout=15m -json",
-		"COVERAGE_DIR=/cache/coverage", "NVKECTL=/artifact/nvkectl", "NVKECTL_EXPECTED_VERSION="+input.Version)
-	runErr := container(offline, log)
+	const staged = IsolatedInputsPath + "/executable/nvkectl"
+	offline := acquire
+	offline.Offline, offline.Timeout = true, timeout
+	offline.Environment = append(append([]string{}, environment...), "GOPROXY=off")
+	offline.Inputs = []IsolatedMount{{Source: input.Artifact, Target: staged}}
+	offline.Command = []string{"make", "--no-print-directory", target, "GO=go", "GO_TEST_FLAGS=-count=1 -timeout=15m -json",
+		"COVERAGE_DIR=/cache/coverage", "NVKECTL=" + staged, "NVKECTL_EXPECTED_VERSION=" + input.Version}
+	// Both phases pass the same checks as any isolated command before work.
+	if !acquire.valid() || !offline.valid() {
+		return e.New(e.CodeUsage, "invalid artifact diagnostic execution inputs")
+	}
+	if err := os.Mkdir(cache, 0o700); err != nil {
+		return e.Wrap(e.CodeBuildFailed, err, "creating empty diagnostic cache")
+	}
+	if err := runBoundedContainer(ctx, name, acquire.Timeout, acquire.arguments(name), stdout, stderr, run, cleanup); err != nil {
+		return err
+	}
+	log, err := os.Create(filepath.Join(input.Workspace, "tests.jsonl"))
+	if err != nil {
+		return e.Wrap(e.CodeBuildFailed, err, "creating diagnostic log")
+	}
+	runErr := runBoundedContainer(ctx, name, offline.Timeout, offline.arguments(name), log, stderr, run, cleanup)
 	closeErr := log.Close()
 	// Replay only after child completion: a closed output consumer cannot replace
 	// the process's primary failure or truncate its retained raw log.

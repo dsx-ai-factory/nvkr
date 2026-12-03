@@ -36,7 +36,7 @@ func ValidateGitLabPlan(ctx context.Context, plan *Plan) error {
 	if err := rejectUnjoinedDebianPlan(plan, "GitLab generation"); err != nil {
 		return err
 	}
-	if err := admitBootPublicationExecution(plan); err != nil {
+	if err := rejectBootPublicationRoute(plan, "GitLab generation"); err != nil {
 		return err
 	}
 	if plan.Environment.GitLab == nil {

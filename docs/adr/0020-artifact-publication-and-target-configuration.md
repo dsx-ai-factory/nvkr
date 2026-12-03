@@ -15,8 +15,8 @@
   SEC-13 (registry-by-digest).
 
 - **Scope:** Sections 3–4 specify deferred qualified publication. Diagnostic transport construction is
-  implemented as stated in §4. Section 2's selective boot-asset extension has core lifecycle APIs;
-  generated execution, producer integration and rendering remain deferred.
+  implemented as stated in §4. Section 2's selective boot-asset extension has core lifecycle APIs and
+  generated GitHub phase orchestration; producer integration and rendering remain deferred.
   Section 6 defines v1 publication, including the accepted stage/release split;
   [reconciliation](reconciliation/adr-20.md) tracks its implementation boundary. Section 7 is deferred registration.
 
@@ -281,7 +281,8 @@ In full-mirror mode each destination is required for the whole selected Definiti
 success. A normal generated publish operation follows the original aggregate verification; the existing
 provider-job finalizer requires its success alongside every original operation. Missing or failed publication
 fails the Run. The publisher reauthenticates the exact whole-Plan input receipt and every original output
-before copying. It admits original signing, hosted execution on Linux, destination and budgets before writes.
+before copying. It admits original signing, hosted execution on Linux or the local publication profile, destination
+and budgets before writes. Local-profile object-store publication is deferred and refused before work.
 Development Environments reject object-store destinations before catalog or generation work.
 OCI remains required as the source; this does not satisfy a selected unavailable APT publication transport.
 Old inputs retain their original canonical bytes and logical Build identities. No new Definition, Run,
@@ -403,7 +404,7 @@ Organizational ratification is separate from implementation and these operationa
 
 Pipeline-attested contract from [#514](https://github.com/dsx-ai-factory/nvkr/issues/514), with core API implementation in [#515](https://github.com/dsx-ai-factory/nvkr/issues/515).
 [Reconciliation](reconciliation/object-store-publication.md#selective-boot-asset-publication) owns acceptance/implementation. Existing full-mirror schemas, bytes and verification stay unchanged.
-Generated execution, producer integration and rendering remain separate acceptance work; compiling the versioned Plan does not enable those routes.
+Generated GitHub phase orchestration is admitted only on the route below ([#384](https://github.com/dsx-ai-factory/nvkr/issues/384)); producer integration and rendering remain separate acceptance work.
 
 NVKR's root Go module remains independent of downstream CRDs and rendering conventions. The NVKE catalog owns
 its MachineImage candidate as a separate Go module and maintained template under
@@ -554,6 +555,9 @@ after inventory readback also retains the locator and withholds completion.
 The expected inventory invocation is the aggregate's exact authenticated invocation, including when retrying
 from a later process or workflow attempt; it is not the retry's current attempt. Earlier output-local
 preparation/signing invocations retain their same-run ordering checks.
+The generated final job reads that invocation from the aggregate release metadata, an input of its compiled
+phase, as a description that membership authentication must match. Adding that input changes opt-in v7
+Plan Digests on recompilation; it changes neither producer Build Digests nor existing full-mirror Plans.
 Aggregate signing may occur on a later same-run attempt than assembly. The original authenticated production
 proof supplies that signing invocation; it must not precede assembly or cross runs. It does not replace the
 aggregate assembly invocation in the inventory or receipt.
@@ -1371,6 +1375,25 @@ assumes deleted attempt namespaces are never repopulated by an external writer. 
 new namespaces while signatures may attach to retained earlier subjects. Cleanup cannot reserve packages
 against a retry starting after its final provider check; a missing subject fails closed. Provider ACL enforcement and successful real deletion require
 separate external evidence.
+
+### Local publication profile
+
+The local profile of ADR-18 §8 drives the same publication, referrer, signing, pull-back verification and
+object-store operations as hosted execution, against a loopback OCI registry and loopback S3-compatible
+store. Plain HTTP and anonymous access are admitted for the loopback registry only. Object-store
+destinations will use HTTPS with an explicitly declared certificate authority and explicit temporary
+credentials supplied at run time; no workload-identity exchange occurs and no role reference is resolved.
+The Environment schema does not yet admit that certificate authority, and destinations still carry the
+hosted role reference.
+
+Local publications are disposable. They establish interoperability of the publication code with the
+selected local services. They are not provider acceptance, production-registry acceptance, a development
+publication or a release. A consumer policy pinned to a hosted identity rejects them. Their lane is
+`unqualified-local-execution`.
+
+Status: Environment admission of loopback destinations is implemented. Local publication, signing,
+pull-back verification and object-store operation under the profile are deferred and refused before work;
+[reconciliation](reconciliation/adr-20.md) records status.
 
 ### 7. Operator release registration — deferred
 
