@@ -241,7 +241,8 @@ native image digests. Do not maintain a second digest table in documentation. Po
 retain their source-owned index digests as well as the selected native child pins; acquisition checks
 actual parent-to-child membership before using the native image.
 
-OS assembly, agent, Calico, kubeadm, SPIRE packaging and DOCA OVS acquisition all select NVKE `v0.23.0` at
+OS assembly, the base agent and SPIRE packaging select the merged NVKE optional-input implementation at
+`643e5eb773a5d9834564089461403e1c16f37b64`. Calico, kubeadm and DOCA OVS acquisition retain NVKE `v0.23.0` at
 `2cfd00081b468d85a4894ec17e9deac13c9d8169`. The `nvke-doca-ovs` producer fetches the source-locked DOCA OVS
 `3.5.0` debs for Ubuntu `26.04` (`24.04` under the Ubuntu 24 overlay) and supplies them as the sixth
 image-inputs material, which the source's composer requires. NVIDIA publishes these packages without source.
@@ -249,11 +250,12 @@ SPIRE stages `1.14.1` and TPM plugin `1.9.0`. The updated package adapter select
 WLI v1.15.0 IMDS executable as an authenticated native material, passes its digest
 to NVKE's optional package input, and requests Debian revision `5`. It verifies the
 executable extracted from the Debian package before image-input composition and Packer.
-The current v0.23.0 NVKE pin lacks that optional-input contract: disk builds fail
-closed until the pending NVKE source update lands and the pins advance. TPM remains
+The selected OS and SPIRE pins contain that optional-input contract. TPM remains
 the default attestor; supplying the binary does not select `dsx_imds`.
 SPIRE server/container outputs retain their separately pinned chart-selected versions.
-The agent package stamps `v0.23.0`.
+The base agent package stamps its selected full commit; the explicitly frozen local/TCG
+agent, image-input and disk overrides retain `v0.23.0`. Real package execution, guest boot and two-architecture
+attestation acceptance remain separate follow-ups.
 These updated inputs do not establish a new build, source-review acceptance or runtime result.
 The pinned commit's source-owned direct-Packer contract receives `capture_apt_acquisitions=true` and exports
 `non-fde/apt-acquisitions.tar` or `fde/apt-acquisitions.tar`, which each producer declares through `packer.acquisitionArchive`.
@@ -442,7 +444,7 @@ installs the GPU stack.
 | VR200 | Vera, arm64 | Same disk outputs; AICR's VR200 recipes require Ubuntu 26.04 and kernel 7.0 or later ([recipe](https://github.com/NVIDIA/aicr/blob/935e0746dc54da890a23c1ecca998244b3a25de7/recipes/overlays/vr200-rke2-ubuntu-training.yaml#L47-L65)), which NVKR does not check against the disk | None: AICR v1.2.0 VR200 leaves are RKE2-only | NVKE roadmap ([ROADMAP](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/ROADMAP.md?plain=1#L27)). Not in the NICo v2.3.0 [HCL](https://github.com/dsx-ai-factory/infra-controller/blob/abc446b33dc773d9b8c7f41b54cccf812758b165/docs/hcl.md) |
 | Site controller | amd64 or arm64 | The management nodes' architecture: Ubuntu 26.04 or 24.04, plain or FDE | n/a | NVKE management nodes are all one architecture, either one ([supported platforms](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/overview/supported-platforms.md?plain=1#L79)). NICo documents x86_64 site controller hardware on Ubuntu 24.04 ([hardware](https://github.com/dsx-ai-factory/infra-controller/blob/abc446b33dc773d9b8c7f41b54cccf812758b165/docs/getting-started/prerequisites/hardware.md?plain=1#L12-L21)) |
 
-NVKE links are at `v0.23.0`, which `main` pins, and NICo links at `v2.3.0`. The `nvke-node-fde-*` disks use
+NVKE links are at the retained `v0.23.0` release baseline, and NICo links at `v2.3.0`. The `nvke-node-fde-*` disks use
 a public bootstrap passphrase, so every node built from one shares its volume key and gets no data-at-rest
 protection ([Native execution and publication](#native-execution-and-publication)). NVKR does not build NICo's boot artifacts or the `qcow-imager.efi` that iPXE chainloads to write a disk; the site
 takes them from its NICo deployment or builds them as
