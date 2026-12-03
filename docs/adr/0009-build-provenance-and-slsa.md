@@ -77,8 +77,9 @@ The recipe does not depend on where dependencies came from; the bytes do. A subs
 store path its recipe names and the bytes its signer published, and a target built against different
 dependency bytes can differ. The substituter list and trusted keys therefore stay out of the reproducible
 statement, which identifies recipes, but every Run records the **realized build-time input closure**: for each
-input store path, its NAR hash, whether it was substituted or built locally, and for a substituted path the key
-that signed it (ADR-10 §9). Production provenance (§5) carries that record, and identical input closures yield
+input store path, its NAR hash, whether it was substituted, built locally or copied in as a source during
+evaluation, and for a substituted path the key
+that signed it, or that it is content-addressed and was verified by its hash (ADR-10 §9). Production provenance (§5) carries that record, and identical input closures yield
 identical path and NAR-hash entries. The trust it rests on is visible there rather than folded into identity.
 
 ### 4. `prebuilt` provenance

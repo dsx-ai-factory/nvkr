@@ -195,7 +195,9 @@ An output-scoped catalog overlay binds the measured toolchain without changing s
      change the key set. The Environment may declare a substituter list to narrow the daemon's, and NVKR passes
      it. An entry the daemon does not allow fails admission, where the daemon itself would only drop it with a
      warning. The Environment may also declare a key allowlist, which is enforced after the build: a consumed
-     path signed only by keys outside it fails the Run (§9).
+     path signed only by keys outside it fails the Run (§9). A content-addressed path, such as a fixed-output
+     source, is checked by Nix against its content hash and needs no signature, so it is recorded as verified
+     by content hash and the allowlist does not apply to it.
    - In either mode the flake's `nixConfig` is ignored (`accept-flake-config = false`), so no input can add a
      cache.
    - An empty Environment substituter list stops new substitution. It does not force a build of everything:
@@ -210,9 +212,9 @@ An output-scoped catalog overlay binds the measured toolchain without changing s
      not force a rebuild. Observation records which happened and rejects a target that entered the store by
      substitution (§9). Independent construction of the target is shown by the second-environment rebuild in
      §9, not by any single Run.
-   - The substitution policy in force — the Environment's declared list and keys, or in daemon mode the
-     builder profile's declaration of the daemon's — is recorded with the Run and in production provenance
-     (ADR-09), and the signer of every substituted path is observed (§9).
+   - Provenance records what substitution was used, not what was configured: the signer of every substituted
+     path is observed (§9) and carried in production provenance (ADR-09). A substituter that served nothing to
+     the build has no effect on it and is not recorded.
    - Store paths move between CI jobs through an ordinary Nix binary cache — a `file://`, object-store or CI
      cache signed by a key held as a CI secret — not a bespoke transport. The cache is internal to the
      pipeline: it lets later jobs and Runs reuse what is already built, and it is never published. A store path
@@ -248,7 +250,9 @@ An output-scoped catalog overlay binds the measured toolchain without changing s
 
    In both modes NVKR requires `sandbox = true`, `sandbox-fallback = false` (the default silently disables the
    sandbox when it cannot be created), empty `extra-sandbox-paths`, `allow-import-from-derivation = false`,
-   `accept-flake-config = false`, `require-sigs = true`, and pure evaluation. Build steps must run as
+   `accept-flake-config = false`, `require-sigs = true`, no `pre-build-hook`, and pure evaluation. A
+   `pre-build-hook` can add host paths to one chosen derivation, so the sandbox probe would pass while the
+   target sees more. Build steps must run as
    unprivileged build users, never under the uid of the Nix process: `build-users-group` is non-empty or
    `auto-allocate-uids = true`. A root single-user install with neither runs every build step as root. A host
    that cannot satisfy these settings fails capability admission; there is no unsandboxed fallback. The execution
@@ -259,12 +263,13 @@ An output-scoped catalog overlay binds the measured toolchain without changing s
    capability admission.
 
    NVKR also recommends settings that keep builds on the observed host and inside the sandbox: the default
-   `sandbox-paths`, no `impure-derivations` or `recursive-nix` in `experimental-features`, no `pre-build-hook`,
-   and empty `builders`. Single-user mode writes them. In daemon mode they belong to the operator: a declared
-   value that differs emits a warning and is recorded with the Run, and the build proceeds. `post-build-hook`
-   is not restricted, because it runs after the output is registered and is the usual way a daemon uploads to
-   its own cache. Remote builders are not supported yet; admitting them later means observing the remote
-   machine as part of the builder profile.
+   `sandbox-paths`, no `impure-derivations` or `recursive-nix` in `experimental-features`, and empty `builders`. Single-user mode
+   writes them. In daemon mode they belong to the operator: a declared value that differs emits a warning and
+   is recorded with the Run, and the build proceeds. `post-build-hook` is not restricted, because it runs after
+   the output is registered and is the usual way a daemon uploads to its own cache. Remote builders are not
+   supported yet but are not blocked: a Run on a daemon with `builders` configured records that, so its
+   evidence shows the sandbox checks may not cover the machine that ran the build. Admitting remote builders
+   later means observing that machine as part of the builder profile.
 
 9. **Reproducibility: verify, don't trust.** Nix raises the probability of bit-identical output — the reason it
    fits hard-to-reproduce upstreams like Kubernetes — but does not guarantee it for every derivation. NVKR's
@@ -281,9 +286,12 @@ An output-scoped catalog overlay binds the measured toolchain without changing s
    is observed with `nix path-info --json --recursive` (NAR hash, references, deriver, signatures and whether each
    path was built locally) and `nix derivation show --recursive` (the build-time closure and its fixed-output
    inputs). The runtime closure alone omits the build-time inputs, such as the compiler, so NVKR also records
-   the **realized build-time input closure**: every input source and every output of every derivation in that
-   build-time closure, each queried with `nix path-info --json` for its NAR hash, whether it was substituted or
-   built locally, and its signatures (ADR-09 §3). ADR-08 §5 compares this record across environments. A target output that was substituted rather than built locally fails the Run; whether this Run built
+   the **realized build-time input closure**: the store paths the target's build consumed, which are the target
+   derivation's input sources and the output of each of its direct input derivations, with that output's
+   runtime closure. Each is queried with `nix path-info --json` for its NAR hash, its origin and its signatures
+   (ADR-09 §3). The origin is one of three: substituted, built locally, or a source that Nix copied into the
+   store during evaluation, such as a patch file in the catalog flake. The record stops there: when a compiler is substituted, the
+   inputs that once built that compiler are never realized in this store and are not part of it. ADR-08 §5 compares this record across environments. A target output that was substituted rather than built locally fails the Run; whether this Run built
    the target or reused it from the local store is recorded, not required.
    The goal is that every Nix-built component reproduces bit-for-bit, in the sense tracked publicly for NixOS
    at <https://reproducible.nixos.org/>. That is reached component by component: a component whose target does
