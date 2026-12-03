@@ -194,7 +194,7 @@ func TestProducedRuntimeProcessContinuity(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("runtime consumption requires native Linux")
 	}
-	for _, change := range []string{"exact", "daemon", "image", "archive", "closed", "wrong build"} {
+	for _, change := range []string{"exact", "manifest", "daemon", "image", "archive", "closed", "wrong build"} {
 		t.Run(change, func(t *testing.T) {
 			opts := RunOptions{SourceRoot: filepath.Join(t.TempDir(), "src")}
 			graph := sampleGraph()
@@ -239,16 +239,20 @@ func TestProducedRuntimeProcessContinuity(t *testing.T) {
 				}
 			}
 			write("daemon", fmt.Sprintf(`{"ID":"original","OSType":"linux","Architecture":%q}`, runtime.GOARCH))
-			write("image", fmt.Sprintf(`{"Id":%q,"Os":"linux","Architecture":%q}`, binding.ConfigDigest, runtime.GOARCH))
+			imageID := binding.ConfigDigest
+			if change == "manifest" {
+				imageID = binding.ManifestDigest
+			}
+			write("image", fmt.Sprintf(`{"Id":%q,"Os":"linux","Architecture":%q}`, imageID, runtime.GOARCH))
 			write("docker", fmt.Sprintf(`#!/bin/sh
 case "$1" in
 load) cat > %q; printf 'load\n' >> %q;;
 info) cat %q;;
 version) printf '{}';;
-image) cat %q;;
+image) [ "$5" = %q ] || exit 1; cat %q;;
 *) exit 99;;
 esac
-`, filepath.Join(dir, "loaded"), filepath.Join(dir, "loads"), filepath.Join(dir, "daemon"), filepath.Join(dir, "image")))
+`, filepath.Join(dir, "loaded"), filepath.Join(dir, "loads"), filepath.Join(dir, "daemon"), imageID, filepath.Join(dir, "image")))
 			binary := filepath.Join(dir, "docker")
 			if _, err := receipt.prepare(t.Context(), binary, digest, node.Component, node.Platform); err != nil {
 				t.Fatal(err)
@@ -259,7 +263,7 @@ esac
 			}
 			want := e.CodePreflightFailed
 			switch change {
-			case "exact":
+			case "exact", "manifest":
 				want = ""
 			case "daemon":
 				write("daemon", fmt.Sprintf(`{"ID":"substituted","OSType":"linux","Architecture":%q}`, runtime.GOARCH))

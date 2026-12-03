@@ -6,6 +6,7 @@ package pipeline
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"runtime"
 	"sync"
@@ -189,7 +190,7 @@ func (produced *ProducedRuntime) prepare(ctx context.Context, runtimeBinary, bui
 		return nil, err
 	}
 	if s.prepared != nil {
-		if err := s.prepared.RequireFor(ctx, runtimeBinary, s.config, s.platform); err != nil {
+		if err := s.prepared.RequireFor(ctx, runtimeBinary, s.prepared.subject, s.platform); err != nil {
 			return nil, err
 		}
 		return s.prepared, nil
@@ -205,6 +206,12 @@ func (produced *ProducedRuntime) prepare(ctx context.Context, runtimeBinary, bui
 		return nil, err
 	}
 	prepared, err := PrepareContainerImage(ctx, opts.Runtime, s.config, s.platform, ImagePreparedOnly)
+	// Classic Docker indexes loaded images by config digest; containerd-backed
+	// Docker indexes them by manifest digest. Both identities come exclusively
+	// from the held, authenticated archive. An observed mismatch never retries.
+	if errors.Is(err, errPreparedImageUnavailable) {
+		prepared, err = PrepareContainerImage(ctx, opts.Runtime, s.manifest, s.platform, ImagePreparedOnly)
+	}
 	if err != nil {
 		return nil, err
 	}
