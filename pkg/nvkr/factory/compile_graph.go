@@ -182,9 +182,6 @@ func compileArtifactGraph(plan Plan, tools map[string]catalog.ToolPin, packageSp
 				switch nodes[input.Producer].Kind {
 				case NodeBuild:
 				case NodeAcquire:
-					if spec.ImageIndex != nil {
-						return ArtifactGraph{}, e.New(e.CodeEngineCapability, "aggregate image requires built OCI exports")
-					}
 					inputs = append(inputs, "result/"+input.BuildTarget+"/"+input.Component)
 				default:
 					return ArtifactGraph{}, e.New(e.CodeEngineCapability, "image package %q requires a build or acquired-image producer", spec.Name)
