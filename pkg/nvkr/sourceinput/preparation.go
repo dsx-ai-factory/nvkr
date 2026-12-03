@@ -65,10 +65,13 @@ func Validate(preparation *Preparation) error {
 }
 
 func validate(preparation *Preparation, depth int, remaining *int) error {
+	if depth > 8 {
+		return e.New(e.CodeInvalidCatalog, "source preparation exceeds its depth bound")
+	}
 	if preparation == nil {
 		return nil
 	}
-	if depth > 8 || len(preparation.Submodules)+len(preparation.Patches) == 0 || len(preparation.Patches) > 64 {
+	if len(preparation.Submodules)+len(preparation.Patches) == 0 || len(preparation.Patches) > 64 {
 		return e.New(e.CodeInvalidCatalog, "source preparation is empty or exceeds its depth/patch bound")
 	}
 	seen := map[string]bool{}
@@ -94,8 +97,7 @@ func validate(preparation *Preparation, depth int, remaining *int) error {
 		if !objectID.MatchString(material.Commit) || !objectID.MatchString(material.TreeHash) {
 			return e.New(e.CodeUnpinnedSource, "submodule %q needs exact commit/tree pins", material.Path)
 		}
-		uri, err := url.Parse(material.Repo)
-		if err != nil || uri.Scheme != "https" || uri.Host == "" || uri.Path == "" || uri.Path == "/" || uri.User != nil || strings.ContainsAny(material.Repo, "?#\x00\r\n\t ") {
+		if !SafeRepository(material.Repo) {
 			return e.New(e.CodeEngineCapability, "submodule %q requires a credential-free explicit HTTPS repository", material.Path)
 		}
 		if err := validate(material.Preparation, depth+1, remaining); err != nil {
@@ -103,6 +105,15 @@ func validate(preparation *Preparation, depth int, remaining *int) error {
 		}
 	}
 	return nil
+}
+
+// SafeRepository admits explicit credential-free HTTPS transport descriptions.
+// Empty query and fragment delimiters are excluded along with their values.
+func SafeRepository(repository string) bool {
+	uri, err := url.Parse(repository)
+	return err == nil && utf8.ValidString(repository) && uri.Scheme == "https" && uri.Host != "" &&
+		uri.Path != "" && uri.Path != "/" && uri.User == nil && uri.Opaque == "" &&
+		!strings.ContainsAny(repository, "?#\x00\r\n\t ")
 }
 
 // Clone detaches the complete bounded description from its caller.

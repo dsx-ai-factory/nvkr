@@ -81,7 +81,6 @@ func ExportPinnedTree(ctx context.Context, environment []string, root, scratch, 
 	if err != nil {
 		return err
 	}
-	baseline = append(baseline, "GIT_ATTR_NOSYSTEM=1")
 	git, err := executable(path)
 	if err != nil {
 		return err
@@ -221,7 +220,7 @@ func ExportPinnedTree(ctx context.Context, environment []string, root, scratch, 
 // reads without changing the selected commit. A fresh independent fetch needs
 // none of them, and restore must never treat them as authenticated source input.
 func rejectExportMetadata(metadata *os.File) error {
-	for _, relative := range []string{"info/attributes", "info/grafts", "objects/info/alternates", "objects/info/http-alternates"} {
+	for _, relative := range []string{"commondir", "info/attributes", "info/grafts", "objects/info/alternates", "objects/info/http-alternates"} {
 		current, owned := metadata, false
 		parts := strings.Split(relative, "/")
 		for i, part := range parts {

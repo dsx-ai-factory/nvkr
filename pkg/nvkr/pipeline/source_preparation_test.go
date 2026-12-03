@@ -114,12 +114,13 @@ func TestPreparedSourceIgnoresProcessUmask(t *testing.T) {
 }
 
 func TestPreparedSourceAcquiresChildAndPatchesSymlink(t *testing.T) {
-	for _, scenario := range []string{"valid", "held Linux", "nested child", "retry without receipt", "unpatched retry without receipt", "forged without receipt", "mutation after preparation", "mutation after comparison", "receipt changed before reconstruction", "forged parent receipt", "forged child receipt", "forged child material", "forged object", "forged child object", "fetch reuse", "fetch preparation drift", "wrong child tree", "patch drift", "unpatched", "patch introduces escape", "absolute child link"} {
+	for _, scenario := range []string{"valid", "held Linux", "held cold Linux", "nested child", "retry without receipt", "unpatched retry without receipt", "forged without receipt", "mutation after preparation", "mutation after comparison", "receipt changed before reconstruction", "forged parent receipt", "forged child receipt", "forged child material", "forged object", "forged child object", "fetch reuse", "fetch preparation drift", "wrong child tree", "patch drift", "unpatched", "patch introduces escape", "absolute child link"} {
 		t.Run(scenario, func(t *testing.T) {
-			if scenario == "held Linux" && runtime.GOOS != "linux" {
+			held := strings.HasPrefix(scenario, "held ")
+			if held && runtime.GOOS != "linux" {
 				t.Skip("held source fetch is Linux-only")
 			}
-			valid := scenario == "valid" || scenario == "held Linux" || scenario == "nested child" || scenario == "retry without receipt" || scenario == "unpatched" || scenario == "unpatched retry without receipt" || scenario == "patch introduces escape" || scenario == "absolute child link"
+			valid := scenario == "valid" || held || scenario == "nested child" || scenario == "retry without receipt" || scenario == "unpatched" || scenario == "unpatched retry without receipt" || scenario == "patch introduces escape" || scenario == "absolute child link"
 			child := t.TempDir()
 			preparationGit(t, child, "init", "-q")
 			if err := os.WriteFile(filepath.Join(child, "child.txt"), []byte("pinned child\n"), 0o644); err != nil {
@@ -214,15 +215,16 @@ func TestPreparedSourceAcquiresChildAndPatchesSymlink(t *testing.T) {
 			options := RunOptions{Ctx: t.Context(), SourceRoot: root, Stdout: io.Discard, Stderr: io.Discard}
 			mutation := &preparationMutationWriter{t: t, directory: dir, trigger: "fetch-parent — prepare elapsed", remaining: 1}
 			if scenario == "mutation after comparison" {
-				// Initial recovery probe, post-acquisition verification, final receipt comparison.
-				mutation.trigger, mutation.remaining = "fetch-parent — reconstruct and compare elapsed", 3
+				// Initial recovery probe, then the single final receipt comparison.
+				mutation.trigger, mutation.remaining = "fetch-parent — reconstruct and compare elapsed", 2
 			}
 			if strings.HasPrefix(scenario, "mutation after ") {
 				options.progress = &progressSink{w: mutation}
 			}
-			if scenario == "held Linux" {
-				// Stage the exact child Git database so the public hosted-child
-				// route needs no external service in this descriptor lifecycle test.
+			var gitCalls string
+			if held {
+				// Cover both an existing child database and cold acquisition through
+				// a controlled local transport, without an external service.
 				childNode, err := childSourceNode(preparation.Submodules[0])
 				if err != nil {
 					t.Fatal(err)
@@ -231,7 +233,14 @@ func TestPreparedSourceAcquiresChildAndPatchesSymlink(t *testing.T) {
 				if err := os.MkdirAll(filepath.Dir(childDirectory), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				preparationGit(t, root, "clone", "--quiet", "--local", "--no-hardlinks", child, childDirectory)
+				if scenario == "held Linux" {
+					preparationGit(t, root, "clone", "--quiet", "--local", "--no-hardlinks", child, childDirectory)
+				} else {
+					if _, err := os.Lstat(childDirectory); !os.IsNotExist(err) {
+						t.Fatalf("cold fixture already has child: %v", err)
+					}
+					gitCalls, options.SourceGitEnvironment = preparedChildGitFixture(t, child, node.Repo)
+				}
 				t.Chdir(filepath.Dir(root))
 				workspace, err := HoldSourceWorkspace(t.Context())
 				if err != nil {
@@ -244,7 +253,7 @@ func TestPreparedSourceAcquiresChildAndPatchesSymlink(t *testing.T) {
 				if err := os.WriteFile(filepath.Join(dir, "target"), []byte("unreceipted drift\n"), 0o644); err != nil {
 					t.Fatal(err)
 				}
-				err = prepareFetchedSource(node, dir, options)
+				_, err = prepareFetchedSource(node, dir, options)
 			} else {
 				err = (Local{}).fetch(node, options)
 			}
@@ -289,6 +298,19 @@ func TestPreparedSourceAcquiresChildAndPatchesSymlink(t *testing.T) {
 			}
 			if err != nil {
 				t.Fatal(err)
+			}
+			if gitCalls != "" {
+				calls, err := os.ReadFile(gitCalls)
+				if err != nil || strings.Count(string(calls), "fetch child\n") != 1 || !strings.Contains(string(calls), "apply\n") || !strings.Contains(string(calls), "fsck\n") {
+					t.Fatalf("selected Git did not fetch child, export and patch: %q, %v", calls, err)
+				}
+				if err := (Local{}).fetch(node, options); err != nil {
+					t.Fatalf("held cold reuse: %v", err)
+				}
+				calls, err = os.ReadFile(gitCalls)
+				if err != nil || strings.Count(string(calls), "fetch child\n") != 1 {
+					t.Fatalf("reuse fetched again: %q, %v", calls, err)
+				}
 			}
 			wantLink := "target"
 			switch scenario {
@@ -404,6 +426,30 @@ func TestPreparedSourceAcquiresChildAndPatchesSymlink(t *testing.T) {
 			}
 		})
 	}
+}
+
+func preparedChildGitFixture(t *testing.T, childRepository, parentRepository string) (string, []string) {
+	t.Helper()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapper := t.TempDir()
+	calls := filepath.Join(wrapper, "calls")
+	quote := func(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'" }
+	// A trusted test transport maps just the canonical child URL to a local
+	// repository. It observes the production environment before adding that map.
+	script := "#!/bin/sh\nset -eu\n[ -z \"${NVKR_SOURCE_TOKEN+x}\" ] || exit 91\n" +
+		"[ \"$GIT_CONFIG_COUNT\" = 1 ] && [ \"$GIT_CONFIG_KEY_0\" = credential.helper ] && [ -z \"$GIT_CONFIG_VALUE_0\" ] || exit 92\n" +
+		"[ \"$GIT_ATTR_NOSYSTEM\" = 1 ] || exit 93\n" +
+		"for arg do\ncase \"$arg\" in\nhttps://example.test/child.git) printf 'fetch child\\n' >> " + quote(calls) + ";;\n" +
+		"fsck|apply) printf '%s\\n' \"$arg\" >> " + quote(calls) + ";;\nesac\ndone\n" +
+		"export GIT_ALLOW_PROTOCOL=https:file\nexec " + quote(git) + " -c " + quote("url."+childRepository+".insteadOf=https://example.test/child.git") + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(wrapper, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := wrapper + string(os.PathListSeparator) + os.Getenv("PATH")
+	return calls, sourceGitPrivateTestEnvironment(t, parentRepository, path)
 }
 
 func unpackPreparedObjects(t *testing.T, directory string) {

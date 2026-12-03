@@ -66,6 +66,8 @@ func TestPreparationAdmission(t *testing.T) {
 		{"missing pin", func(p *Preparation) { p.Submodules[0].TreeHash = "" }, e.CodeUnpinnedSource},
 		{"relative URL", func(p *Preparation) { p.Submodules[0].Repo = "../child.git" }, e.CodeEngineCapability},
 		{"credential URL", func(p *Preparation) { p.Submodules[0].Repo = "https://user:secret@example.test/repo" }, e.CodeEngineCapability},
+		{"empty query", func(p *Preparation) { p.Submodules[0].Repo += "?" }, e.CodeEngineCapability},
+		{"empty fragment", func(p *Preparation) { p.Submodules[0].Repo += "#" }, e.CodeEngineCapability},
 		{"patch drift", func(p *Preparation) { p.Patches[0].Content += "drift" }, e.CodeUnpinnedSource},
 		{"cycle", func(p *Preparation) { p.Submodules[0].Preparation = p }, e.CodeInvalidCatalog},
 	} {
@@ -76,6 +78,30 @@ func TestPreparationAdmission(t *testing.T) {
 			var coded *e.Error
 			if !errors.As(err, &coded) || coded.Code != test.code {
 				t.Fatalf("error=%v, want code %s", err, test.code)
+			}
+		})
+	}
+}
+
+func TestPreparationLeafDepth(t *testing.T) {
+	for _, depth := range []int{8, 9} {
+		t.Run(fmt.Sprint(depth), func(t *testing.T) {
+			var preparation *Preparation
+			for range depth {
+				material := preparationFixture().Submodules[0]
+				material.Preparation = preparation
+				preparation = &Preparation{Submodules: []Material{material}}
+			}
+			err := Validate(preparation)
+			if depth == 8 {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				var coded *e.Error
+				if !errors.As(err, &coded) || coded.Code != e.CodeInvalidCatalog {
+					t.Fatalf("ninth leaf edge admitted: %v", err)
+				}
 			}
 		})
 	}

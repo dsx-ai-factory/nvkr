@@ -66,7 +66,14 @@ func sourcePatchNode(node ir.Node) ir.Node {
 // Each child's Git database and receipt remain beneath the parent's excluded
 // metadata directory. Only its authenticated closure is copied to the gitlink;
 // no nested Git configuration is exposed to a build or traversed by parent Git.
-func prepareFetchedSource(node ir.Node, dir string, opts RunOptions) error {
+func prepareFetchedSource(node ir.Node, dir string, opts RunOptions) (string, error) {
+	if err := populatePreparedSource(node, dir, opts); err != nil {
+		return "", err
+	}
+	return verifyPreparedSource(node, dir, opts)
+}
+
+func populatePreparedSource(node ir.Node, dir string, opts RunOptions) error {
 	defer sourcePreparationTiming(opts, node.ID, "prepare")()
 	if err := ir.ValidateSourcePreparation(node); err != nil {
 		return err
@@ -107,11 +114,7 @@ func prepareFetchedSource(node ir.Node, dir string, opts RunOptions) error {
 			return err
 		}
 	}
-	if err := comparePreparedTrees(opts.ctx(), dir, stage); err != nil {
-		return err
-	}
-	_, err = verifyPreparedSource(node, dir, opts)
-	return err
+	return comparePreparedTrees(opts.ctx(), dir, stage)
 }
 
 func acquirePreparedChild(node ir.Node, sourceRoot string, parent RunOptions) error {
@@ -121,7 +124,12 @@ func acquirePreparedChild(node ir.Node, sourceRoot string, parent RunOptions) er
 	// Parent credentials are scoped to its exact repository. Hosted children use
 	// a fresh public baseline; local diagnostic fetch retains its existing explicit
 	// local-repository redirect policy, never a SourceGitEnvironment token.
-	child.SourceGitEnvironment = nil
+	var err error
+	child.SourceGitEnvironment, err = publicSourceGitEnvironment(parent)
+	if err != nil {
+		return err
+	}
+	child.preparedSourceChild = true
 	child.fetchDirectory, child.fetchGitDirectory, child.fetchReceiptDirectory, child.fetchWorkspace = nil, nil, nil, nil
 	child.fetchRepository, child.fetchInstruction = "", nil
 	if parent.fetchGitDirectory != nil {
@@ -225,7 +233,7 @@ func exportPreparedParent(node ir.Node, dir string, opts RunOptions) (string, fu
 		return "", nil, e.Wrap(e.CodeFetchFailed, err, "opening source verification tree")
 	}
 	defer destination.Close()
-	baseline, err := sourcegit.Baseline(os.Getenv("PATH"))
+	baseline, err := publicSourceGitEnvironment(opts)
 	if err == nil {
 		err = sourcegit.ExportPinnedTree(opts.ctx(), baseline, root, index, destination, node.Commit, node.TreeHash, sourceSubmodulePins(node))
 	}
@@ -239,6 +247,16 @@ func exportPreparedParent(node ir.Node, dir string, opts RunOptions) (string, fu
 		return "", nil, err
 	}
 	return tree, cleanup, nil
+}
+
+// Keep the admitted executable selector while dropping repository credentials
+// and mirror rewrites before child acquisition, export or patch application.
+func publicSourceGitEnvironment(opts RunOptions) ([]string, error) {
+	path, err := sourcegit.SearchPath(opts.SourceGitEnvironment)
+	if err != nil {
+		return nil, err
+	}
+	return sourcegit.Baseline(path)
 }
 
 func verifyPreparedSource(node ir.Node, dir string, opts RunOptions) (string, error) {

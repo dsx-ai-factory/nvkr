@@ -2,8 +2,8 @@
 
 The [release composite](nvke-release.composite.yaml) is the maintained production/nightly entry point.
 It pins five NVKE family files and the [GB200 AICR member](../accelerated-clusters/nvke-gb200.yaml), preserving their
-83 payload outputs and adding the composite-owned `aicr-inventory` as the 84th required output.
-Development keeps the [payload-only composite](nvke.composite.yaml) and its 83 outputs.
+88 payload outputs and adding the composite-owned `aicr-inventory` as the 89th required output.
+Development keeps the [payload-only composite](nvke.composite.yaml) and its 88 outputs.
 Family files remain authored selection owners; there are no maintained standalone family workflows.
 
 The inventory is derived after packaging from `controller-chart`, `nktp`, `nvke-controller`, `postgresql`,
@@ -17,7 +17,7 @@ remains unsupported for derived outputs. Catalog rendering and seed/site bundles
 
 | Member | Outputs | Scope |
 |---|---:|---|
-| [Core](core.yaml) | 21 | Controller, CLI/operator tools, profiles and infrastructure images |
+| [Core](core.yaml) | 26 | Controller, CLI/operator tools, profiles, NICo charts/images and infrastructure images |
 | [Services](services.yaml) | 34 | SPIRE, PostgreSQL, Temporal and local-path charts/images |
 | [Telemetry](telemetry.yaml) | 17 | NKTP chart and images |
 | [Disks](disks.yaml) | 4 | Ubuntu 26.04 plain/public-bootstrap FDE, AMD64 and ARM64 |
@@ -152,8 +152,9 @@ detection is not implemented.
 
 ### Setting NICo image values from the Release
 
-No maintained Definition selects the NICo outputs yet ([historical failures](#historical-core-selection-failures)); these steps apply once
-they return to the core family.
+The core family selects the five NICo outputs again. Source acquisition is exercised, while hosted
+artifact-build and Release acceptance remain pending ([historical failures](#historical-core-selection-failures)).
+The following consumer steps require a successfully published and authenticated Release.
 
 The `nico` chart is not image-bound. It renders `<repository>:<tag>`, so the consumer sets the values.
 First authenticate the Release under your identity and issuer policy with `nvkr release verify --scope

@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 )
@@ -197,7 +198,7 @@ type Entry struct {
 }
 
 // InspectChild opens a regular file/directory or reads a symlink without following
-// it. Symlink targets are inert bytes, including absolute and dangling targets.
+// it. Symlink targets are inert UTF-8 text, including absolute and dangling targets.
 // Relative names the child's position for diagnostics; directory traversal always
 // uses OpenChild, which refuses symlinks.
 func InspectChild(parent *os.File, name, relative string) (Entry, error) {
@@ -258,7 +259,7 @@ func readSourceSymlink(parent *os.File, name string, before unix.Stat_t) (string
 }
 
 func sourceSymlinkSafe(target string) bool {
-	return target != "" && !strings.ContainsRune(target, '\x00')
+	return target != "" && utf8.ValidString(target) && !strings.ContainsRune(target, '\x00')
 }
 
 // SameMetadata joins device/inode identity, mode, size and modification time.

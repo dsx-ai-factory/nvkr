@@ -12,8 +12,8 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -231,10 +231,7 @@ func ensureSourceClosure(n ir.Node, dir string, opts RunOptions, runVendor func(
 			if status != "" || opts.ctx().Err() != nil {
 				return err
 			}
-			if err := prepareFetchedSource(n, dir, opts); err != nil {
-				return err
-			}
-			closure, err = verifyPreparedSource(n, dir, opts)
+			closure, err = prepareFetchedSource(n, dir, opts)
 			if err != nil {
 				return err
 			}
@@ -489,18 +486,25 @@ func materializeSourceUncached(n ir.Node, opts RunOptions) (*materializedSource,
 }
 
 func applyPatches(n ir.Node, dir string, opts RunOptions) error {
+	if len(n.Patches) == 0 {
+		return nil
+	}
 	ceiling, err := filepath.Abs(filepath.Dir(dir))
 	if err != nil {
 		return e.Wrap(e.CodeBuildFailed, err, "resolving private patch root for %s", n.Component)
+	}
+	baseline, err := publicSourceGitEnvironment(opts)
+	if err != nil {
+		return err
+	}
+	git, environment, err := sourcegit.Admit("", baseline)
+	if err != nil {
+		return err
 	}
 	for i, p := range n.Patches {
 		got := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(p.Content)))
 		if got != p.SHA256 {
 			return e.New(e.CodeBuildFailed, "build %q patch[%d] %q bytes do not match %s", n.Component, i, p.Name, p.SHA256)
-		}
-		git, err := exec.LookPath("git")
-		if err != nil {
-			return e.Wrap(e.CodeBuildFailed, err, "resolving Git for patch[%d] %q", i, p.Name)
 		}
 		for _, args := range [][]string{
 			{"apply", "--no-index", "--check", "--whitespace=nowarn", "-"},
@@ -517,10 +521,7 @@ func applyPatches(n ir.Node, dir string, opts RunOptions) error {
 			// Run snapshots may live beneath the nvkr checkout. Prevent Git
 			// from discovering that enclosing repository, which would make apply
 			// treat the snapshot as a subdirectory and silently skip unrelated paths.
-			cmd.Env = deterministicExecEnv(nil, map[string]string{
-				"GIT_CEILING_DIRECTORIES": ceiling,
-				"LC_ALL":                  "C",
-			})
+			cmd.Env = append(slices.Clone(environment), "GIT_CEILING_DIRECTORIES="+ceiling)
 			cmd.Stdin = strings.NewReader(p.Content)
 			cmd.Stdout, cmd.Stderr = opts.Stdout, opts.Stderr
 			if err := runOwnedCommand(opts.ctx(), cmd); err != nil {

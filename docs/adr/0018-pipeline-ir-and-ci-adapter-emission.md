@@ -1194,8 +1194,9 @@ Each fetched source transports its exact receipt file, using the pipeline module
 path mapping. A receipt carrier must not include the shared receipt directory: independent fetch jobs can
 otherwise claim the same immutable destination during finalization. The path is a transport description;
 receipt authentication and no-replace restoration remain mandatory.
-Source and workspace-carrier symlinks are stored, hashed and restored as exact link text, including absolute,
+Source and workspace-carrier symlinks are stored, hashed and restored as exact UTF-8 link text, including absolute,
 escaping and dangling targets. Acquisition, export, hashing and restoration never resolve those targets.
+Invalid UTF-8 link text is refused at source entry admission before canonical serialization.
 Directory traversal and restore writes still refuse symlinked parent components; archive member names
 must remain beneath their declared roots. A stored link grants no authority to read its target.
 Helm chart extraction separately retains confined targets because Helm consumes those files.
@@ -1365,9 +1366,10 @@ Each export first re-hashes the parent or child's complete object database throu
 names alone do not authenticate their bytes. A nonzero fsck exit rejects the objects; warning-only diagnostics
 do not invalidate their hashes. Whole-tree fsck and tracked-byte checkout operations each have a five-minute ceiling, shortened
 by any earlier caller deadline; metadata queries retain their thirty-second ceiling. Checkout and reconstruction
-fix the Git child process umask to 022, and child-placement directories use mode 0755. Reconstruction
+fix the Git child process umask to 022 only for prepared sources and their children; ordinary local
+checkouts retain the caller's mask. Child-placement directories use mode 0755. Reconstruction
 disables system Git attributes and reads tracked attributes from its pinned index in a private empty worktree.
-Untracked Git attributes, grafts, alternate object stores and local fsck overrides are refused. Symlink targets
+Untracked Git attributes, common-directory redirects, grafts, alternate object stores and local fsck overrides are refused. Symlink targets
 remain upstream link text, including links intended for an installed image root. Complete prepared checkouts
 without a receipt can be recovered only by independently reconstructing and comparing their pinned closure;
 partial preparation or unrelated edits fail closed. The receipt retains the digest that passed this comparison,

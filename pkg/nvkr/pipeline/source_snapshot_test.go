@@ -381,7 +381,7 @@ func TestApplyPatchesRejectsForgedContent(t *testing.T) {
 }
 
 func TestSourceClosurePreservesSymlinkText(t *testing.T) {
-	for _, target := range []string{"/etc/systemd/system/forge-scout.service", "../../outside", "missing/target", "../a/../missing"} {
+	for _, target := range []string{"/etc/systemd/system/forge-scout.service", "../../outside", "missing/target", "../a/../missing", "../未作成/é"} {
 		t.Run(target, func(t *testing.T) {
 			root, destination := t.TempDir(), t.TempDir()
 			if err := os.Symlink(target, filepath.Join(root, "link")); err != nil {
@@ -401,6 +401,21 @@ func TestSourceClosurePreservesSymlinkText(t *testing.T) {
 			after, err := sourceTreeDigestContext(t.Context(), destination)
 			if err != nil || after != before {
 				t.Fatalf("copied closure=%s, want %s: %v", after, before, err)
+			}
+		})
+	}
+}
+
+func TestSourceClosureRejectsInvalidSymlinkText(t *testing.T) {
+	for _, target := range []string{"\xff", "../valid/\xff/end"} {
+		t.Run(fmt.Sprintf("%x", target), func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.Symlink(target, filepath.Join(root, "invalid-link")); err != nil {
+				t.Fatal(err)
+			}
+			_, err := sourceTreeDigestContext(t.Context(), root)
+			if err == nil || code(err) == nvkrerr.CodeInternal || !strings.Contains(err.Error(), "invalid-link has invalid link text") {
+				t.Fatalf("invalid target reached canonical hashing: %v", err)
 			}
 		})
 	}

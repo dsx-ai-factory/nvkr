@@ -336,3 +336,42 @@ func TestExportPinnedTreeRejectsUnpinnedMetadata(t *testing.T) {
 		})
 	}
 }
+
+func TestExportPinnedTreeRejectsCommonDirectoryAttributes(t *testing.T) {
+	directory, commit := localFixtureRepository(t)
+	tree := localFixtureGit(t, directory, "rev-parse", "HEAD^{tree}")
+	common := filepath.Join(t.TempDir(), "common")
+	if err := os.CopyFS(common, os.DirFS(filepath.Join(directory, ".git"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(common, "info", "attributes"), []byte("input.txt text eol=crlf\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, ".git", "commondir"), []byte(common+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// The redirect names a functioning object database, not malformed metadata
+	// that would fail for an unrelated reason. Unconfined Git changes the bytes.
+	unsafeDestination := t.TempDir()
+	localFixtureGit(t, directory, "checkout-index", "--all", "--prefix="+unsafeDestination+string(os.PathSeparator))
+	if got, err := os.ReadFile(filepath.Join(unsafeDestination, "input.txt")); err != nil || string(got) != "pinned source\r\n" {
+		t.Fatalf("common attributes fixture did not transform bytes: %q, %v", got, err)
+	}
+	var directories []*os.File
+	for _, path := range []string{directory, t.TempDir(), t.TempDir()} {
+		file, _, err := securepath.OpenDirectory(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		directories = append(directories, file)
+	}
+	baseline, err := Baseline(os.Getenv("PATH"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = ExportPinnedTree(t.Context(), baseline, directories[0], directories[1], directories[2], commit, tree, nil)
+	if errorCode(err) != e.CodeEngineCapability || !strings.Contains(err.Error(), "commondir") {
+		t.Fatalf("common metadata redirect admitted: %v", err)
+	}
+}

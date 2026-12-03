@@ -45,6 +45,7 @@ func sourceFetchDescriptorPath(fd uintptr) (string, error) {
 }
 
 func sourceFetchGitOut(opts RunOptions, dir string, args ...string) (result string, returnErr error) {
+	normalize := opts.preparedSourceChild || opts.fetchInstruction != nil && opts.fetchInstruction.SourcePreparation != nil
 	if opts.fetchDirectory == nil {
 		if opts.fetchInstruction != nil && opts.fetchInstruction.SourcePreparation != nil && len(opts.fetchInstruction.SourcePreparation.Submodules) > 0 {
 			if _, err := os.Lstat(filepath.Join(dir, ".gitmodules")); err == nil {
@@ -58,11 +59,17 @@ func sourceFetchGitOut(opts RunOptions, dir string, args ...string) (result stri
 					return "", err
 				}
 				normalizeSourceCheckoutMask(cmd, args)
-				out, err := outputOwnedCommand(opts.ctx(), cmd)
-				return strings.TrimSpace(string(out)), err
+				return executeLocalSourceGit(opts.ctx(), cmd, args)
 			}
 		}
-		return gitOut(opts.ctx(), dir, args...)
+		cmd, err := sourcegit.LocalCommand(opts.ctx(), os.Environ(), dir, args...)
+		if err != nil {
+			return "", err
+		}
+		if normalize {
+			normalizeSourceCheckoutMask(cmd, args)
+		}
+		return executeLocalSourceGit(opts.ctx(), cmd, args)
 	}
 	if len(args) > 0 && args[0] == "fetch" && opts.fetchRepository == "" {
 		return "", e.New(e.CodeEngineCapability, "held source fetching requires its exact selected repository")
@@ -174,7 +181,9 @@ func sourceFetchGitOut(opts RunOptions, dir string, args ...string) (result stri
 	}
 	cmd.Env = append(cmd.Env, "GIT_ALLOW_PROTOCOL="+protocols)
 	cmd.ExtraFiles = files
-	normalizeSourceCheckoutMask(cmd, args)
+	if normalize {
+		normalizeSourceCheckoutMask(cmd, args)
+	}
 	out, err := outputOwnedCommand(opts.ctx(), cmd)
 	if err != nil {
 		if opts.ctx().Err() != nil {
