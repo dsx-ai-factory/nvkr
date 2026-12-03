@@ -52,7 +52,7 @@ Their identifiers and exit statuses stay in the registry and must not be reused.
 
 `NVKR-E-NO-MATCH` (10) and `NVKR-E-AMBIGUOUS` (11) are active selection errors, not reserved codes.
 
-### Step process statuses
+#### Step process statuses
 
 The CLI preserves a child process status only when the factory owner issues its private step-exit
 error. `factory github run-node` uses this for hosted utility execution; the provisional
@@ -153,3 +153,9 @@ Current evidence in `pkg/nvkr/errors/errors_test.go` proves that declared codes 
 and bands are respected. The currently named codes are allocated. Acceptance remains partial until CLI
 integration tests prove cancellation/deadline, network unavailability, stale-status, capability failure, and
 write-conflict causes reach their documented process status without collapsing to internal error 1.
+
+Factory tests `TestRunGitHubNodeUtilityStatusAndExactLaunch`,
+`TestGitHubStepExitCodeKeepsPublicMapping`, `TestGitHubReporterTimeoutOverridesRetainedProcessStatus`
+and `TestArtifactDiagnosticAdmissionAndExit` cover explicit child statuses, ordinary coded errors and
+timeout precedence. The `128 + signal` conversion is implemented but lacks a signalled-child contract
+test; an explicit `exit 137` case does not exercise that conversion.

@@ -13,8 +13,8 @@ package kinds, and separates a producer's build-network request from Environment
 For example, an `executable` Definition output is a `binary-bundle` in a Plan. A component's output type
 is a separate producer property; `catalog list --output-type` filters that property.
 
-Run work has four stages: Plan resolves and inspects inputs; Execute generates provider files or runs a
-local attempt; Evidence checks artifacts and runs the admitted qualification workflow; Records lists
+Run work can be organized into four conceptual stages. Plan resolves and inspects inputs; Execute
+generates provider files or runs a local attempt; Evidence checks artifacts and runs the admitted qualification workflow; Records lists
 and inspects attempts. These stages organize the Run object without adding lifecycle objects.
 
 Use the public evidence lane when describing a claim. A publication root's `qualification: diagnostic`

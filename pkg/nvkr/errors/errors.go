@@ -10,8 +10,8 @@
 // it is a PUBLIC, FROZEN, BANDED contract. A downstream gate (a CI job, or a
 // consumer such as NVKE) branches on the integer, so codes never change meaning and
 // are laid out with reserved gaps so new codes slot in without renumbering. The
-// POSIX/signal ranges (126–165) are avoided; 1 is reserved for the semantic
-// "internal" status only.
+// POSIX/signal ranges (126–165) are avoided for NVKR code allocations; 1 is
+// reserved for the semantic "internal" status only.
 //
 //	Band   Purpose                                     Integers
 //	0–3    Semantic (non-error)                        success 0, internal 1, usage 2, diff 3

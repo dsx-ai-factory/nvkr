@@ -100,12 +100,13 @@ _Avoid_: Signing configuration, verification result, producer assertion
 
 ## Shared vocabulary
 
-Use qualified names when a word has several meanings.
+Use qualified names when a word has several meanings. The table lists common uses; the entries below define further terms.
 
 | Word | Use | Meaning |
 |---|---|---|
 | Profile | Builder profile | A deferred signed description of the builder and its execution constraints. |
-| Profile | Validation profile | Diagnostic suite configuration; it does not select release acceptance policy. |
+| Profile | Validation profile | Legacy `validate --config` diagnostic configuration; it does not select release acceptance policy. |
+| Profile | Local-plan profile | Provisional `validators run --profile` configuration for diagnostics against a local Plan. |
 | Profile | Local publication profile | Environment settings for the bounded local publication contract. |
 | Catalog | Component catalog | Pinned producer declarations selected by a Definition. |
 | Catalog | Validator catalog | Suite registrations selected for diagnostic execution. |
@@ -422,7 +423,8 @@ Acceptance of a Release's signed membership, each named output's signatures and 
 _Avoid_: Payload verification, deployment readiness, full release acceptance
 
 **Evidence lane**:
-The public evidence lane and the factory evidence tier describe the same claim. The supported production
+The contract governing an artifact's evidence. Public lanes and factory evidence tiers share the values
+`static-unqualified`, `pipeline-attested` and `unqualified-local-execution`. The supported production
 lane is `pipeline-attested`; the `qualified` reproduction and release lane is retired. Static or dry-run
 output uses `static-unqualified`; local execution uses `unqualified-local-execution`.
 Under the contract, locally signed publications under the local publication profile use
