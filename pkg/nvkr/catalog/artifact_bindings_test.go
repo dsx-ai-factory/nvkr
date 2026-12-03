@@ -212,3 +212,54 @@ components:
 		})
 	}
 }
+
+func TestInventoryBindingsOverlayPreservesCapture(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		initial bool
+		mutate  func(*Component)
+		invalid bool
+	}{
+		{"unchanged", true, func(*Component) {}, false},
+		{"changed content", true, func(c *Component) { c.BindingsContent = bindingsHeader + "charts: {other: {}}" }, true},
+		{"changed path", true, func(c *Component) { c.Bindings = "other.yaml" }, true},
+		{"removed", true, func(c *Component) { c.Bindings, c.BindingsContent = "", "" }, true},
+		{"inline addition", false, func(c *Component) {
+			c.Bindings, c.BindingsContent = "bindings.yaml", bindingsHeader+"charts: {chart: {}}"
+		}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := Component{BuilderType: BuilderReleaseInventory, Schema: "aicr-inventory-v1", Platforms: []string{"linux/amd64"}, OutputType: "file", ArtifactPath: "inventory.yaml", Materials: map[string]string{"chart": "chart-output"}}
+			if tc.initial {
+				c.Bindings, c.BindingsContent = "bindings.yaml", bindingsHeader+"charts: {chart: {}}"
+			}
+			base := &Catalog{Components: map[string]Component{"inventory": c}}
+			digest, err := base.SnapshotDigest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.mutate(&c)
+			overlay := Overlay{APIVersion: OverlayAPIVersion, Kind: OverlayKind, Name: "binding-replacement", RequiresCatalogDigest: digest, Components: map[string]ComponentReplacement{"inventory": {Component: &c}}}
+			stack, err := ApplyStack(base, overlay)
+			if tc.invalid {
+				if pinErrorCode(err) != e.CodeInvalidCatalog || stack != nil {
+					t.Fatalf("replacement admitted: %v", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestInventoryBindingsRejectOtherRegistryBuilders(t *testing.T) {
+	for _, field := range []string{"bindings: bindings.yaml", "bindingsContent: inline"} {
+		t.Run(field, func(t *testing.T) {
+			registry := strings.Replace(pinnedToolRegistry, "    builderType: pinned-tool", "    "+field+"\n    builderType: pinned-tool", 1)
+			_, err := LoadContext(t.Context(), bytesProvider{RegistryFile: []byte(registry), LockFile: []byte(pinnedToolLock)})
+			if pinErrorCode(err) != e.CodeInvalidCatalog || !strings.Contains(err.Error(), "bindings") {
+				t.Fatalf("got %v", err)
+			}
+		})
+	}
+}
