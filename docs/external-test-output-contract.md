@@ -65,7 +65,8 @@ The former `nvkr validate` spelling is a deprecated alias: it runs the same chec
 stderr. SDK callers use `Client.Test`; `Client.Validate` forwards to it during the two-minor-release window.
 Result schemas, canonical stdout and exit statuses are unchanged.
 
-This route requires Linux execution support, a complete embedded HTTPS kubeconfig, and an explicitly
+Published-source execution requires Linux support. The [complete local Run route](#complete-local-diagnostic-runs)
+also admits Darwin ARM64 tools. Both routes require a complete embedded HTTPS kubeconfig and an explicitly
 acknowledged existing disposable local cluster. That acknowledgement proves neither locality nor exclusive
 ownership; selected tools execute on the host with cluster credentials, without a sandbox. See
 [ADR-18 §3](adr/0018-pipeline-ir-and-ci-adapter-emission.md#3-helper-owned-isolation-and-narrowly-admitted-native-arc-disks).
