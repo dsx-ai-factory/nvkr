@@ -30,6 +30,7 @@ func TestQualificationPolicyFlagMigration(t *testing.T) {
 			{"legacy failure", []string{"--policy=selected.yaml"}, true, false, true},
 			{"missing", nil, false, true, false},
 			{"empty", []string{"--qualification-policy="}, false, true, false},
+			{"empty legacy", []string{"--policy="}, false, true, true},
 			{"mixed", []string{"--qualification-policy=selected.yaml", "--policy=other.yaml"}, false, true, false},
 		} {
 			t.Run(name+"/"+tc.name, func(t *testing.T) {
@@ -80,6 +81,9 @@ func TestQualificationPolicyFlagMigration(t *testing.T) {
 				args := append([]string{"nvkr", name}, flags...)
 				args = append(args, tc.flags...)
 				err := app.RunContext(t.Context(), args)
+				if tc.legacy && diagnostic.String() != "nvkr: --policy is deprecated; use --qualification-policy\n" {
+					t.Fatalf("stderr=%q", diagnostic.String())
+				}
 				if tc.invalid {
 					var coded *e.Error
 					if !errors.As(err, &coded) || coded.Code != e.CodeUsage || calls != 0 || out.Len() != 0 {
