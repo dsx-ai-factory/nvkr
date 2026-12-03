@@ -259,7 +259,7 @@ Each stage links the NVKE `v0.23.0` page that owns it. Run them from an NVKE che
 8. [Register the image for provisioning](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/operate/build-node-images.md#register-the-image-for-provisioning).
 9. [Create a workload cluster](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/workload-clusters/create.md).
 10. Apply the GPU stack. The
-    [GB200 Kubeflow training Definition](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/aicr/README.md#gb200-nvke-kubeflow-training)
+    [GB200 Kubeflow training Definition](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/accelerated-clusters/README.md#gb200-nvke-kubeflow-training)
     contributes three bundles to the composite Release. Pull the bundle for your AICR deployer from the
     same verified reference, for example the Helm bundle:
 

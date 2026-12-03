@@ -12,7 +12,7 @@
   "outputs": [
     {
       "catalog": {
-        "base": "../../catalogs/aicr"
+        "base": "../../catalogs/accelerated-clusters"
       },
       "components": [
         "aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm"
@@ -23,7 +23,7 @@
     },
     {
       "catalog": {
-        "base": "../../catalogs/aicr"
+        "base": "../../catalogs/accelerated-clusters"
       },
       "components": [
         "aicr-nvke-gb200-ubuntu-training-kubeflow-flux"
@@ -34,7 +34,7 @@
     },
     {
       "catalog": {
-        "base": "../../catalogs/aicr"
+        "base": "../../catalogs/accelerated-clusters"
       },
       "components": [
         "aicr-nvke-gb200-ubuntu-training-kubeflow-helm"
