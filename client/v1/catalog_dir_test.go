@@ -6,6 +6,7 @@ package client_test
 import (
 	"bytes"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	client "github.com/dsx-ai-factory/nvkr/client/v1"
@@ -45,8 +46,8 @@ func TestCatalogDirectoryOptionCompatibility(t *testing.T) {
 		{"current", client.WithCatalogDir("")}, {"deprecated", client.WithData("")},
 	} {
 		t.Run(tc.name+" empty directory", func(t *testing.T) {
-			_, err := client.New(tc.option).ResolveBuild(t.Context(), client.ResolveRequest{})
-			if errorCode(err) != e.CodeUsage {
+			_, err := client.New(tc.option).ResolveBuild(t.Context(), client.ResolveRequest{Components: []string{"kubectl"}, Platform: "linux/amd64"})
+			if errorCode(err) != e.CodeUsage || !strings.Contains(err.Error(), "catalog directory is empty") {
 				t.Fatalf("empty directory: %v", err)
 			}
 		})

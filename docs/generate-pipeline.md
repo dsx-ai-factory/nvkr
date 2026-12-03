@@ -111,7 +111,8 @@ inputs and regenerate instead of editing generated files.
 
 The old boolean `run generate --runtime` remains a deprecated alias for `--runtime-plan`
 for two minor releases after the rename ships. Explicit use prints one stderr notice;
-generated content is unchanged.
+both spellings produce the same content with the same CLI build. After upgrading the generator,
+run ordinary generation without `--check` once and commit the regenerated workflow and manifest together.
 
 Named production Environments can opt into `githubRuntimePlan: true`. Generate their initial complete
 bundle normally. On each dispatch the first bootstrap compiles the repository's current catalog pins
