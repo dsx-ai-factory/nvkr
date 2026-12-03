@@ -6,17 +6,17 @@ Recorded declarations only; no producer selection or upstream pin-set verificati
 
 | Catalog path | Component | Producer |
 |---|---|---|
-| <code>"aicr"</code> | <code>"aicr"</code> | <code>"acquisition"</code> |
-| <code>"aicr"</code> | <code>"aicr-gb300-generic-training-argocd"</code> | <code>"source"</code> |
-| <code>"aicr"</code> | <code>"aicr-gb300-generic-training-argocd-helm"</code> | <code>"source"</code> |
-| <code>"aicr"</code> | <code>"aicr-gb300-generic-training-flux"</code> | <code>"pinned-tool"</code> |
-| <code>"aicr"</code> | <code>"aicr-gb300-generic-training-helm"</code> | <code>"source"</code> |
-| <code>"aicr"</code> | <code>"aicr-gb300-generic-training-helmfile"</code> | <code>"source"</code> |
-| <code>"aicr"</code> | <code>"aicr-gb300-generic-training-recipe"</code> | <code>"pinned-tool"</code> |
-| <code>"aicr"</code> | <code>"aicr-gb300-generic-training-terraform"</code> | <code>"source"</code> |
-| <code>"aicr"</code> | <code>"aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm"</code> | <code>"source"</code> |
-| <code>"aicr"</code> | <code>"aicr-nvke-gb200-ubuntu-training-kubeflow-flux"</code> | <code>"source"</code> |
-| <code>"aicr"</code> | <code>"aicr-nvke-gb200-ubuntu-training-kubeflow-helm"</code> | <code>"source"</code> |
+| <code>"accelerated-clusters"</code> | <code>"aicr"</code> | <code>"acquisition"</code> |
+| <code>"accelerated-clusters"</code> | <code>"aicr-gb300-generic-training-argocd"</code> | <code>"source"</code> |
+| <code>"accelerated-clusters"</code> | <code>"aicr-gb300-generic-training-argocd-helm"</code> | <code>"source"</code> |
+| <code>"accelerated-clusters"</code> | <code>"aicr-gb300-generic-training-flux"</code> | <code>"pinned-tool"</code> |
+| <code>"accelerated-clusters"</code> | <code>"aicr-gb300-generic-training-helm"</code> | <code>"source"</code> |
+| <code>"accelerated-clusters"</code> | <code>"aicr-gb300-generic-training-helmfile"</code> | <code>"source"</code> |
+| <code>"accelerated-clusters"</code> | <code>"aicr-gb300-generic-training-recipe"</code> | <code>"pinned-tool"</code> |
+| <code>"accelerated-clusters"</code> | <code>"aicr-gb300-generic-training-terraform"</code> | <code>"source"</code> |
+| <code>"accelerated-clusters"</code> | <code>"aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm"</code> | <code>"source"</code> |
+| <code>"accelerated-clusters"</code> | <code>"aicr-nvke-gb200-ubuntu-training-kubeflow-flux"</code> | <code>"source"</code> |
+| <code>"accelerated-clusters"</code> | <code>"aicr-nvke-gb200-ubuntu-training-kubeflow-helm"</code> | <code>"source"</code> |
 | <code>"capnico"</code> | <code>"capnico-controller"</code> | <code>"source"</code> |
 | <code>"kubernetes-conformance"</code> | <code>"busybox-image"</code> | <code>"acquisition"</code> |
 | <code>"kubernetes-conformance"</code> | <code>"conformance-image"</code> | <code>"acquisition"</code> |

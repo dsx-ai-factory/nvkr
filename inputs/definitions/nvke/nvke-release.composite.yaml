@@ -9,8 +9,8 @@ metadata:
   description: Publish NVKE and its package-derived inventory as one Release.
 members:
   - name: aicr-nvke-gb200
-    definition: ../aicr/nvke-gb200.yaml
-    digest: sha256:06013783f5647a30e988f297adfd3c83941b0d5d4e9973b72372810b0d90eae2
+    definition: ../accelerated-clusters/nvke-gb200.yaml
+    digest: sha256:5c8dacf836dff0d66f448e41c6397245a5ce276d44c0b9ff556bc65d6e3650e6
   - name: nvke-core
     definition: core.yaml
     digest: sha256:2e5fe8538411eb9504238011100499d8dfd0ed889616d687641b6f5c5184f7fe
