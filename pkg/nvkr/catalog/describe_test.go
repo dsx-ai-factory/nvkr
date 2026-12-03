@@ -344,3 +344,34 @@ func assertFieldsRendered(t *testing.T, description ComponentDescription) {
 		}
 	}
 }
+
+func TestDescribeAcquiredModeMatchesDiscovery(t *testing.T) {
+	cat := describeCatalog(t)
+	description, err := cat.Describe("runtime")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ format, want string }{
+		{"text", "mode: acquired\n"},
+		{"json", `"mode":"acquired"`},
+	} {
+		t.Run(tc.format, func(t *testing.T) {
+			raw, err := description.Render(tc.format)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(raw), tc.want) {
+				t.Fatalf("mode missing from %s", raw)
+			}
+		})
+	}
+	rows, err := cat.Discover("", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		if row.Name == "runtime" && row.ProducerMode != description.Mode {
+			t.Fatalf("discovery mode %q differs from description %q", row.ProducerMode, description.Mode)
+		}
+	}
+}
