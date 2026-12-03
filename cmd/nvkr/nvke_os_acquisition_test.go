@@ -42,8 +42,15 @@ func TestOSAgentAcquisitionUsesGoTransportFallback(t *testing.T) {
 	}
 	producer := overlay.Components["nvke-node-image-diagnostic"].Component
 	if producer == nil || !slices.Equal(producer.VendorCommand, command) {
-		t.Fatal("ARM64 KVM producer must retain the same tested acquisition command")
+		t.Fatal("ARM64 KVM producer must retain the shared compiler and module-acquisition command")
 	}
+	// Compare the complete preparation above before isolating module transport.
+	// Compiler acquisition is exercised separately by the catalog tests.
+	_, modules, found := strings.Cut(command[2], "cd agent\n")
+	if !found {
+		t.Fatal("agent preparation lost its module-acquisition boundary")
+	}
+	command = []string{command[0], command[1], "cd agent\n" + modules}
 	// Go recognizes GitHub's VCS route without a vanity-domain network lookup.
 	// GOVCS denies that route before any direct repository command can run.
 	const module = "github.com/nvkr-fixture/material"
