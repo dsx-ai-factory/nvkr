@@ -57,8 +57,8 @@ separate ADR-13 prerequisites for stronger comparisons; missing baselines do not
 - **AICR Go APIs:** use `pkg/inventory.Read` / `ReadReleases` for admitted installed-release reads,
   NVKR's own allowlisted projection of AICR's snapshot format for a captured local file (decoded by NVKR without
   importing AICR and contract-tested against a named collector output), and `Client.CollectSnapshot` only for
-  separately admitted agent collection. Do not introduce an AICR CLI subprocess or duplicate collectors.
-  The bounded live read client below is the only NVKR-owned Kubernetes reader.
+  separately admitted agent collection. Do not introduce an AICR CLI subprocess or duplicate AICR's non-image
+  collectors. The bounded live read client below is the only NVKR-owned Kubernetes reader.
 - **Deployment owners:** may supply pinned deployment declarations and installation/boot records as
   comparison inputs. These describe intended installation, not current state. They do not enter catalog
   locks or Build identity. NVKR consumes existing lifecycle receipts for any authenticated build baseline.
@@ -76,7 +76,8 @@ This is a proposed read-only extension of that host model, without a filesystem,
 
 Live reads of the kube-system namespace, Nodes and scoped Pods use an NVKR-owned client in `observation`.
 It is built on `k8s.io/client-go` `rest` with NVKR's own `http.Client` and transport. It disables proxies,
-trusts only the embedded CA, refuses redirects, uses no auth plugins or ambient configuration, and is never cached.
+trusts only the embedded CA, refuses redirects, uses only admitted credentials, and is never cached.
+It sets both content and accept types to `application/json` and uses an explicit no-op backoff on every request.
 It sends only GET requests whose method, path and query match an allowlist, so watch is refused. It enforces
 byte, time and request budgets, and the request budget counts every transport-level attempt, including client-go retries.
 AICR's `GetKubeClientWithConfig` and image collector are not used for these reads, for the reasons under
@@ -100,6 +101,7 @@ no fitting code for a denied or missing read or an exhausted byte or request bud
 with their facts retained, and their code is an open question. When a capture has several causes, a
 non-retryable cause decides the code over `unavailable` or `timeout`, because ADR-03 lets a gate retry only
 the retryable class.
+Valid imported captures return successfully with reporter-asserted coverage gaps, as the reader does.
 
 Use one comparison vocabulary: **matched**, **mismatched**, **not observed**, **unverified**, and
 **explicitly non-applicable**. The comparison profile declares non-applicability. An overall match requires every required
@@ -112,10 +114,12 @@ independent measurement of that child. A requested index reference alone proves 
 an observed different native child is still mismatched. Unsupported or ambiguous runtime IDs stay unverified.
 
 Live image rows and imported AICR snapshot rows have the same meaning: the requested reference, the raw runtime imageID,
-the digest derived from that imageID alone, and the row's gaps. The digest kind is recorded as unknown when
-it cannot be established. Live reads do not read registries, so their digest kind stays unknown. Until the
-imageID scheme question is decided, live rows keep the parsed digest as a fact but leave a digest from a
-scheme that conformance does not accept unverified.
+the digest derived from that imageID alone, and the row's gaps. Both set `Digest` only from a `name@digest`
+imageID after stripping an admitted scheme, if present. A bare digest, with or without a scheme, is recorded
+as the runtime's local config ID and leaves `Digest` empty. The digest kind is recorded as unknown when it
+cannot be established. Live reads do not read registries, so their digest kind stays unknown. Until the
+imageID question is decided, parsed digests remain facts, but comparison requires an exact `repository@digest`,
+optionally prefixed by `docker-pullable://`, as conformance does. Other forms stay unverified.
 
 Observation coverage and artifact matching are different results. Scope, listed objects, absence of
 extras and timestamps remain observation-source claims. A reporter-supplied digest or pass value carries
@@ -136,9 +140,12 @@ Long-lived SDK collection requires an upstream uncached/config-taking or bounded
 and remains closed until its lifecycle is admitted. Existing exec-based EKS/GKE configurations need a separately reviewed profile.
 
 The in-process transport must disable ambient proxy use explicitly, reject proxy environment variables and
-kubeconfig proxy URLs, reject redirects, bound response bytes, pagination, total requests and deadlines,
-and capture warnings through a bounded request-owned handler without raw stderr output. These controls
-are ADR-29 requirements, not protections inherited from ADR-18. The NVKR live client enforces them itself.
+kubeconfig proxy URLs, reject `KUBE_CLIENT_BACKOFF_*` and `KUBE_FEATURE_*` environment variables before
+client creation, reject redirects, bound response bytes, pagination, total requests and deadlines,
+and capture warnings through a bounded request-owned handler without raw stderr output. Run without a
+client-side rate limiter so client-go's throttling log cannot emit full request URLs to process stderr.
+These controls are ADR-29 requirements, not protections inherited from ADR-18.
+The NVKR live client enforces them itself.
 AICR routes need upstream configuration or client injection before reads, and an API that cannot enforce them fails admission. Do not mutate global environment,
 transport or warning handlers. No signing/publication credentials are admitted to this route.
 Live reads refuse to start when signing, publication or the generated qualify step's credentials are present in the environment.
@@ -202,9 +209,11 @@ observation protocol or new qualification capability is admitted here.
 
 ## Open questions
 
-1. **Runtime imageID schemes.** Observation derives digests with AICR's rule, which accepts `containerd://`,
-   `cri-o://`, `docker://` and `docker-pullable://`, while conformance accepts only `docker-pullable://` or a
-   bare reference. Whether this difference stays until the shared OCI classification is extracted.
+1. **Runtime imageID forms.** The snapshot reader derives `Digest` only from `name@digest`, optionally prefixed
+   by `containerd://`, `cri-o://`, `docker://` or `docker-pullable://`. Bare digests, with or without a scheme,
+   are local config IDs and leave `Digest` empty. Conformance requires an exact `repository@digest`, optionally
+   prefixed by `docker-pullable://`. Whether the accepted named-reference schemes stay different until the
+   shared OCI classification is extracted.
 2. **Codes for denied, missing and over-budget reads.** ADR-03 has no fitting code for a denied or missing
    live read or an exhausted byte or request budget. Which ADR-03 code these captures use.
 3. **client-go dependency exception.** Whether the ADR-29 decider admits client-go through a contribution-policy
