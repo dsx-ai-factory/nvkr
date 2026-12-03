@@ -57,6 +57,7 @@ func sourceFetchGitOut(opts RunOptions, dir string, args ...string) (result stri
 				if err != nil {
 					return "", err
 				}
+				normalizeSourceCheckoutMask(cmd, args)
 				out, err := outputOwnedCommand(opts.ctx(), cmd)
 				return strings.TrimSpace(string(out)), err
 			}
@@ -173,6 +174,7 @@ func sourceFetchGitOut(opts RunOptions, dir string, args ...string) (result stri
 	}
 	cmd.Env = append(cmd.Env, "GIT_ALLOW_PROTOCOL="+protocols)
 	cmd.ExtraFiles = files
+	normalizeSourceCheckoutMask(cmd, args)
 	out, err := outputOwnedCommand(opts.ctx(), cmd)
 	if err != nil {
 		if opts.ctx().Err() != nil {

@@ -242,6 +242,46 @@ func TestSourceFetchHeldGitDoesNotInheritAmbientCredentials(t *testing.T) {
 	}
 }
 
+func TestSourceFetchHeldCheckoutNormalizesMask(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("held checkout requires Linux")
+	}
+	if os.Getenv("NVKR_TEST_HELD_MASK") != "1" {
+		binary, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, mask := range []string{"002", "077"} {
+			t.Run(mask, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "/bin/sh", "-c", `umask "$1"; exec "$2" -test.run '^TestSourceFetchHeldCheckoutNormalizesMask$' -test.timeout=45s`, "held-mask", mask, binary)
+				cmd.Env = append(os.Environ(), "NVKR_TEST_HELD_MASK=1")
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("held checkout mask %s: %v\n%s", mask, err, out)
+				}
+			})
+		}
+		return
+	}
+	_, dir, opts := pristineClosureFixture(t)
+	if err := os.Rename(filepath.Join(dir, "input"), filepath.Join(t.TempDir(), "original")); err != nil {
+		t.Fatal(err)
+	}
+	checkout, err := holdSourceFetchDirectory(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer checkout.Close()
+	opts.fetchDirectory = checkout
+	if _, err := sourceFetchGitOut(opts, dir, "checkout", "-q", "HEAD", "--", "input"); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(filepath.Join(dir, "input")); err != nil || info.Mode().Perm() != 0o644 {
+		t.Fatalf("held checkout did not create mode 0644: %v %v", info, err)
+	}
+}
+
 func TestSourceFetchHeldDirectoryAndReceiptSurviveParentSubstitution(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("held Git directory execution is Linux-only")

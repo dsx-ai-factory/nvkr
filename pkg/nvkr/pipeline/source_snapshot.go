@@ -202,7 +202,7 @@ func ensureSourceClosure(n ir.Node, dir string, opts RunOptions, runVendor func(
 			return err
 		}
 		if n.SourcePreparation != nil {
-			if _, err := verifyPreparedSource(n, dir, opts); err != nil {
+			if _, err := verifyPreparedReceipt(n, dir, opts, receipt); err != nil {
 				return err
 			}
 		}
@@ -310,10 +310,7 @@ func InspectRestoredSource(ctx context.Context, n ir.Node, sourceRoot string) (s
 		return "", err
 	}
 	if n.SourcePreparation != nil {
-		if _, err := verifyPreparedSource(n, dir, RunOptions{Ctx: ctx, SourceRoot: sourceRoot, fetchInstruction: &n}); err != nil {
-			return "", err
-		}
-		return receipt.ClosureDigest, nil
+		return verifyPreparedReceipt(n, dir, RunOptions{Ctx: ctx, SourceRoot: sourceRoot, fetchInstruction: &n}, receipt)
 	}
 	if err := (Local{}).verifyTree(dir, n, RunOptions{Ctx: ctx, SourceRoot: sourceRoot}); err != nil {
 		return "", err
@@ -469,14 +466,21 @@ func materializeSourceUncached(n ir.Node, opts RunOptions) (*materializedSource,
 		return nil, err
 	}
 	if n.SourceReadOnly && n.WriteDir != "" {
-		mountpoint, err := pathWithin(dir, n.WriteDir)
+		_, err := pathWithin(dir, n.WriteDir)
 		if err != nil {
 			cleanup()
 			return nil, e.Wrap(e.CodeBuildFailed, err, "resolving output mountpoint for %s", n.Component)
 		}
-		if err := os.MkdirAll(mountpoint, 0o755); err != nil {
+		// Hold every mountpoint component without following source symlinks.
+		// The final placeholder is never created; its held parent is WriteDir.
+		mountpoint, _, err := securepath.CreateParentBeneath(dir, filepath.Join(n.WriteDir, ".nvkr-mountpoint"))
+		if err != nil {
 			cleanup()
 			return nil, e.Wrap(e.CodeBuildFailed, err, "preparing output mountpoint for %s", n.Component)
+		}
+		if err := mountpoint.Close(); err != nil {
+			cleanup()
+			return nil, e.Wrap(e.CodeBuildFailed, err, "closing output mountpoint for %s", n.Component)
 		}
 	}
 	opts.progress.printf("[source] build %s — source preparation complete in %s\n",

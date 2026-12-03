@@ -4,6 +4,7 @@
 package pipeline
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
@@ -42,6 +44,7 @@ type preparationMutationWriter struct {
 	trigger   string
 	remaining int
 	before    string
+	content   string
 }
 
 func (w *preparationMutationWriter) Write(data []byte) (int, error) {
@@ -56,7 +59,11 @@ func (w *preparationMutationWriter) Write(data []byte) (int, error) {
 		if err != nil {
 			w.t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(w.directory, "target"), []byte("changed after preparation\n"), 0o644); err != nil {
+		content := w.content
+		if content == "" {
+			content = "changed after preparation\n"
+		}
+		if err := os.WriteFile(filepath.Join(w.directory, "target"), []byte(content), 0o644); err != nil {
 			w.t.Fatal(err)
 		}
 	}
@@ -89,8 +96,25 @@ func TestPreparedSourceRejectsSharedSeedBeforeWorkspace(t *testing.T) {
 	}
 }
 
+func TestPreparedSourceIgnoresProcessUmask(t *testing.T) {
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mask := range []string{"002", "077"} {
+		t.Run(mask, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "/bin/sh", "-c", `umask "$1"; exec "$2" -test.run '^TestPreparedSourceAcquiresChildAndPatchesSymlink$/(valid|nested_child)$' -test.timeout=4m`, "source-mask", mask, binary)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("prepared source under mask %s: %v\n%s", mask, err, out)
+			}
+		})
+	}
+}
+
 func TestPreparedSourceAcquiresChildAndPatchesSymlink(t *testing.T) {
-	for _, scenario := range []string{"valid", "held Linux", "nested child", "retry without receipt", "unpatched retry without receipt", "forged without receipt", "mutation after preparation", "mutation after comparison", "forged parent receipt", "forged child receipt", "forged child material", "forged object", "forged child object", "fetch reuse", "fetch preparation drift", "wrong child tree", "patch drift", "unpatched", "patch introduces escape", "absolute child link"} {
+	for _, scenario := range []string{"valid", "held Linux", "nested child", "retry without receipt", "unpatched retry without receipt", "forged without receipt", "mutation after preparation", "mutation after comparison", "receipt changed before reconstruction", "forged parent receipt", "forged child receipt", "forged child material", "forged object", "forged child object", "fetch reuse", "fetch preparation drift", "wrong child tree", "patch drift", "unpatched", "patch introduces escape", "absolute child link"} {
 		t.Run(scenario, func(t *testing.T) {
 			if scenario == "held Linux" && runtime.GOOS != "linux" {
 				t.Skip("held source fetch is Linux-only")
@@ -155,6 +179,13 @@ func TestPreparedSourceAcquiresChildAndPatchesSymlink(t *testing.T) {
 			preparationGit(t, dir, "add", ".")
 			preparationGit(t, dir, "update-index", "--add", "--cacheinfo", "160000,"+commit+",deps/child")
 			parentCommit, parentTree := preparationCommit(t, dir)
+			// This parent is an already-checked-out fixture; give it the modes
+			// produced by normalized Git checkout even in the umask subprocess.
+			for _, name := range []string{".gitmodules", "target"} {
+				if err := os.Chmod(filepath.Join(dir, name), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
 			patch := "diff --git a/link b/link\nindex 0000000..0000000 120000\n--- a/link\n+++ b/link\n@@ -1 +1 @@\n-/target\n\\ No newline at end of file\n+target\n\\ No newline at end of file\n"
 			if scenario == "patch introduces escape" {
 				patch = strings.Replace(patch, "+target\n", "+../outside\n", 1)
@@ -293,7 +324,7 @@ func TestPreparedSourceAcquiresChildAndPatchesSymlink(t *testing.T) {
 				if scenario == "forged object" {
 					forgePreparedObject(t, dir, "target")
 				}
-				if scenario == "forged child material" || scenario == "forged child object" {
+				if scenario == "forged child receipt" || scenario == "forged child material" || scenario == "forged child object" {
 					childNode, err := childSourceNode(preparation.Submodules[0])
 					if err != nil {
 						t.Fatal(err)
@@ -305,6 +336,23 @@ func TestPreparedSourceAcquiresChildAndPatchesSymlink(t *testing.T) {
 					if scenario == "forged child object" {
 						unpackPreparedObjects(t, stored)
 						forgePreparedObject(t, stored, "child.txt")
+					}
+					if scenario == "forged child receipt" {
+						childReceiptPath, err := sourceReceiptPath(filepath.Dir(stored), childNode.Dest)
+						if err != nil {
+							t.Fatal(err)
+						}
+						childReceipt, exists, err := readSourceReceiptContext(t.Context(), childReceiptPath)
+						if err != nil || !exists {
+							t.Fatalf("missing child receipt: %v", err)
+						}
+						childReceipt.ClosureDigest, err = sourceTreeDigestContext(t.Context(), stored)
+						if err != nil {
+							t.Fatal(err)
+						}
+						if err := writeSourceReceiptContext(t.Context(), childReceiptPath, childReceipt); err != nil {
+							t.Fatal(err)
+						}
 					}
 				}
 				receiptPath, err := sourceReceiptPath(root, node.Dest)
@@ -322,6 +370,16 @@ func TestPreparedSourceAcquiresChildAndPatchesSymlink(t *testing.T) {
 				if err := writeSourceReceiptContext(t.Context(), receiptPath, receipt); err != nil {
 					t.Fatal(err)
 				}
+			}
+			if scenario == "receipt changed before reconstruction" {
+				mutation.trigger, mutation.remaining = "fetch-parent — reconstruct and compare started", 1
+				mutation.content = "service\n"
+				options.progress = &progressSink{w: mutation}
+				err = (Local{}).fetch(node, options)
+				if !mutation.mutated || code(err) != e.CodeFetchFailed || !strings.Contains(err.Error(), "closure changed during reconstruction") {
+					t.Fatalf("receipt drift was not rejected after reconstruction: mutated=%t error=%v", mutation.mutated, err)
+				}
+				return
 			}
 			if strings.HasSuffix(scenario, "without receipt") {
 				var path string

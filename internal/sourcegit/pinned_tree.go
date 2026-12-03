@@ -24,8 +24,8 @@ import (
 
 // ExportPinnedTree authenticates one Git tree and exports its tracked bytes to
 // an empty caller-owned staging directory. Gitlinks are directories only; this
-// function never enters or acquires a child repository. The caller must patch
-// and authenticate source symlinks before admitting the result as a closure.
+// function never enters or acquires a child repository. Symlinks remain exact
+// link text; the caller authenticates the resulting complete source closure.
 // scratch and destination are held private directories, distinct from root.
 func ExportPinnedTree(ctx context.Context, environment []string, root, scratch, destination *os.File, commit, tree string, pins []SubmodulePin) error {
 	if ctx == nil {
@@ -110,7 +110,13 @@ func ExportPinnedTree(ctx context.Context, environment []string, root, scratch, 
 		"-c", "core.symlinks=true", "-c", "core.filemode=true", "-c", "core.sparseCheckout=false", "-c", "index.sparse=false",
 		"-c", "core.attributesFile=/dev/null", "-c", "diff.ignoreSubmodules=all", "-c", "submodule.recurse=false"}
 	query := func(environment []string, limit int, allowNoMatch bool, args ...string) ([]byte, error) {
-		call, cancel := context.WithTimeout(ctx, 30*time.Second)
+		timeout := 30 * time.Second
+		if args[0] == "fsck" || args[0] == "checkout-index" {
+			// Whole-tree work shares the inspection boundary's five-minute ceiling;
+			// the caller's earlier deadline still wins. Metadata queries stay short.
+			timeout = 5 * time.Minute
+		}
+		call, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
 		// Normalize only this child's mask, as the ordinary patch path does.
 		// Reconstruction must not depend on the inspecting process's umask.
@@ -127,7 +133,9 @@ func ExportPinnedTree(ctx context.Context, environment []string, root, scratch, 
 		if allowNoMatch && errors.As(err, &exit) && exit.ExitCode() == 1 && stdout.Len() == 0 && stderr.Len() == 0 {
 			return nil, nil
 		}
-		if err != nil || stderr.Len() != 0 {
+		// fsck distinguishes malformed object errors from warning-only findings
+		// by exit status. Warnings do not invalidate authenticated object bytes.
+		if err != nil || (stderr.Len() != 0 && args[0] != "fsck") {
 			return nil, e.Wrap(e.CodeFetchFailed, err, "pinned tree Git %s failed", args[0])
 		}
 		return stdout.Bytes(), nil

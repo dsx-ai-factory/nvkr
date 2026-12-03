@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -262,6 +263,7 @@ func gitOut(ctx context.Context, dir string, args ...string) (string, error) {
 		return "", err
 	}
 	configureCommandCancellation(cmd, 10*time.Second)
+	normalizeSourceCheckoutMask(cmd, args)
 	out, err := outputOwnedCommand(ctx, cmd)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -273,4 +275,14 @@ func gitOut(ctx context.Context, dir string, args ...string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// Checkout and pinned reconstruction must create identical file modes. Change
+// only the child process mask; changing the Go process mask would race other work.
+func normalizeSourceCheckoutMask(cmd *exec.Cmd, args []string) {
+	if len(args) == 0 || args[0] != "checkout" {
+		return
+	}
+	cmd.Args = append([]string{"/bin/sh", "-c", `umask 022 || exit 125; exec "$@"`, "nvkr-source-checkout", cmd.Path}, cmd.Args[1:]...)
+	cmd.Path = "/bin/sh"
 }

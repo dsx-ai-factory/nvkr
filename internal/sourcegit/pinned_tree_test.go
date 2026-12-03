@@ -4,6 +4,8 @@
 package sourcegit
 
 import (
+	"bytes"
+	"encoding/hex"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -108,6 +110,57 @@ func TestExportPinnedTreeIgnoresLiveAttributes(t *testing.T) {
 				t.Fatalf("export bytes=%q: %v", got, err)
 			}
 		})
+	}
+}
+
+func TestExportPinnedTreeAcceptsFsckWarnings(t *testing.T) {
+	dir, _ := localFixtureRepository(t)
+	blob, err := hex.DecodeString(localFixtureGit(t, dir, "rev-parse", "HEAD:input.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A zero-padded file mode produces a warning while retaining valid object
+	// hashes. Build the exact tree bytes because mktree normalizes the mode.
+	data := append([]byte("0100644 input.txt\x00"), blob...)
+	command := exec.CommandContext(t.Context(), "git", "-C", dir, "hash-object", "-t", "tree", "--literally", "-w", "--stdin")
+	command.Stdin = bytes.NewReader(data)
+	out, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("warning tree fixture: %v %s", err, out)
+	}
+	tree := strings.TrimSpace(string(out))
+	commit := localFixtureGit(t, dir, "-c", "commit.gpgsign=false", "commit-tree", tree, "-m", "warning tree")
+	localFixtureGit(t, dir, "update-ref", "HEAD", commit)
+	command = exec.CommandContext(t.Context(), "git", "-C", dir, "fsck", "--full", "--no-reflogs", "--no-dangling", commit)
+	out, err = command.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "zeroPaddedFilemode") {
+		t.Fatalf("fixture must produce only fsck warnings: %v %s", err, out)
+	}
+	root, _, err := securepath.OpenDirectory(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	index, _, err := securepath.OpenDirectory(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer index.Close()
+	destinationPath := t.TempDir()
+	destination, _, err := securepath.OpenDirectory(destinationPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer destination.Close()
+	baseline, err := Baseline(os.Getenv("PATH"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ExportPinnedTree(t.Context(), baseline, root, index, destination, commit, tree, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(destinationPath, "input.txt")); err != nil || string(got) != "pinned source\n" {
+		t.Fatalf("warning-only export bytes=%q: %v", got, err)
 	}
 }
 

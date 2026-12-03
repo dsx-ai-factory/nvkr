@@ -158,11 +158,27 @@ func copyPreparedChild(ctx context.Context, source, parent, relative string) err
 		return e.Wrap(e.CodeFetchFailed, err, "opening prepared parent")
 	}
 	defer root.Close()
-	child, _, err := securepath.CreateParent(root, filepath.Join(relative, ".nvkr-child"))
-	if err != nil {
-		return e.Wrap(e.CodeFetchFailed, err, "opening prepared child destination")
+	child := root
+	defer func() {
+		if child != root {
+			_ = child.Close()
+		}
+	}()
+	for _, part := range strings.Split(relative, string(filepath.Separator)) {
+		next, _, err := securepath.CreateParent(child, filepath.Join(part, ".nvkr-child"))
+		if err != nil {
+			return e.Wrap(e.CodeFetchFailed, err, "opening prepared child destination")
+		}
+		if child != root {
+			_ = child.Close()
+		}
+		child = next
+		// Git trees carry no directory mode. Match checkout's normalized 0755
+		// even when this process has a restrictive mask and created the path.
+		if err := next.Chmod(0o755); err != nil {
+			return e.Wrap(e.CodeFetchFailed, err, "normalizing prepared child directory")
+		}
 	}
-	defer child.Close()
 	names, err := child.Readdirnames(1)
 	if len(names) != 0 || err != io.EOF {
 		return e.New(e.CodeFetchFailed, "prepared child destination %q must be empty", relative)
@@ -233,6 +249,17 @@ func verifyPreparedSource(node ir.Node, dir string, opts RunOptions) (string, er
 	}
 	defer cleanup()
 	return preparedTreeDigest(opts.ctx(), dir, stage)
+}
+
+func verifyPreparedReceipt(node ir.Node, dir string, opts RunOptions, receipt sourceReceipt) (string, error) {
+	closure, err := verifyPreparedSource(node, dir, opts)
+	if err != nil {
+		return "", err
+	}
+	if closure != receipt.ClosureDigest {
+		return "", e.New(e.CodeFetchFailed, "source %q closure changed during reconstruction", node.Dest)
+	}
+	return closure, nil
 }
 
 func reconstructPreparedSource(node ir.Node, dir string, opts RunOptions) (stage string, cleanup func(), err error) {

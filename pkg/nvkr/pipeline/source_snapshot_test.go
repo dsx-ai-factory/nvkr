@@ -279,6 +279,82 @@ func TestMaterializeSourceRejectsDriftAfterFetch(t *testing.T) {
 	}
 }
 
+func TestMaterializeSourceWriteDirectoryDoesNotFollowLinks(t *testing.T) {
+	for _, scenario := range []struct {
+		name, writeDir, target string
+		wantError              bool
+	}{
+		{"new directory", "build/output", "", false},
+		{"existing directory", "existing", "", false},
+		{"snapshot root", ".", "", false},
+		{"absolute parent", "link/output", "absolute", true},
+		{"absolute final", "link", "absolute", true},
+		{"contained parent", "link/output", "existing", true},
+		{"contained final", "link", "existing", true},
+		{"dangling parent", "link/output", "missing", true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			root, outside := filepath.Join(t.TempDir(), "src"), t.TempDir()
+			const dest = "repo-70d3cc986aa8"
+			source := filepath.Join(root, dest)
+			if err := os.MkdirAll(filepath.Join(source, "existing"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if scenario.target != "" {
+				target := scenario.target
+				if target == "absolute" {
+					target = outside
+				}
+				if err := os.Symlink(target, filepath.Join(source, "link")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			fetch := ir.Node{Dest: dest, Commit: goodSourceCommit, TreeHash: "tree"}
+			vendor, err := fetchVendorSpecDigest(fetch)
+			if err != nil {
+				t.Fatal(err)
+			}
+			closure, err := sourceTreeDigestContext(t.Context(), source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path, err := sourceReceiptPath(root, dest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := writeSourceReceiptContext(t.Context(), path, sourceReceipt{
+				Schema: sourceReceiptSchema, Commit: fetch.Commit, TreeHash: fetch.TreeHash,
+				VendorSpecDigest: vendor, ClosureDigest: closure,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			snapshot, err := materializeSource(ir.Node{
+				Component: "r", SourceDest: dest, SourceCommit: fetch.Commit,
+				SourceTreeHash: fetch.TreeHash, VendorSpecDigest: vendor,
+				SourceReadOnly: true, WriteDir: scenario.writeDir,
+			}, RunOptions{Ctx: t.Context(), SourceRoot: root})
+			if snapshot != nil {
+				defer snapshot.cleanup()
+			}
+			if scenario.wantError {
+				if code(err) != nvkrerr.CodeBuildFailed || snapshot != nil {
+					t.Fatalf("symlink mountpoint admitted: snapshot=%v error=%v", snapshot, err)
+				}
+			} else {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if info, err := os.Lstat(filepath.Join(snapshot.Dir, scenario.writeDir)); err != nil || !info.IsDir() {
+					t.Fatalf("missing mountpoint: %v %v", info, err)
+				}
+			}
+			if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
+				t.Fatalf("mountpoint creation changed outside directory: %v %v", entries, err)
+			}
+		})
+	}
+}
+
 func TestReadSourceReceiptTreatsMissingParentAsFreshCache(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "fresh", "src")
 	receiptPath, err := sourceReceiptPath(root, "source-"+strings.Repeat("a", 64))

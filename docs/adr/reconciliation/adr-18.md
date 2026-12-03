@@ -63,7 +63,10 @@ build, hosted Run or installation acceptance evidence.
 Local contracts cover absolute, escaping and dangling link text through source hashing, copying and
 archive restoration, plus refusal of writes through symlinked directories. Prepared-source retry coverage
 accepts only a complete reconstructed closure when its receipt is absent. NICo's upstream Scout service
-link is retained unchanged; no catalog patch rewrites it.
+link is retained unchanged; no catalog patch rewrites it. Focused contracts also cover build mountpoint
+refusal through preserved source links, receipt changes between hashing and reconstruction, independently
+forged child receipts and bytes, warning-only fsck findings, and source preparation under restrictive process
+masks. These local contracts do not extend the NICo build or hosted acceptance evidence below.
 
 On 2026-12-03, production code matching commit `6bcf25e8eb8eef3777f7ce60c63e9f9cce7ff859` passed
 real network acquisition and independent restored-source inspection for both distinct fetch instructions

@@ -199,6 +199,17 @@ retries and qualification reuse that selection; independent dependency and toolc
 remain fixed. The record is descriptive until authenticated through its producing invocation.
 _Avoid_: Authored definition, execution observation
 
+**Source preparation**:
+The pinned transformation of an acquired source into a **prepared source**: its tracked tree, explicitly
+declared child materials and ordered authenticated source patches. A **gitlink** is the parent Git tree's
+reference to an exact child commit. Pinned-submodule preparation acquires each **child material** independently
+and verifies its repository, commit and tree against the parent's declaration and gitlink; nested children
+repeat this contract. The **preparation identity** binds child paths, commit/tree pins and ordered patch bytes.
+Symlink **link text** is the exact stored target string, including absolute or dangling targets; preserving it
+grants no permission to follow it. Source preparation is an internal source-input operation, separate from
+runtime-image preparation and publication, and introduces no public lifecycle object.
+_Avoid_: Recursive submodule update, release preparation, source-path authority
+
 **Generated execution bundle**:
 The exact generated files and commit manifest that carry an execution plan to a selected execution engine.
 GitHub uses hosted workflow identity; Tekton uses ADR-18's explicit cluster-authenticated execution and

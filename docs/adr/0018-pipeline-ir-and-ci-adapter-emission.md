@@ -1362,13 +1362,18 @@ commit/tree pins and ordered patches into fetch identity, consumer instructions,
 repository transport remains outside logical Build identity. Restore reconstructs the expected tracked trees
 from their pinned Git objects, applies the declared patches and compares the complete resulting closure.
 Each export first re-hashes the parent or child's complete object database through Git fsck; restored object
-names alone do not authenticate their bytes. Reconstruction fixes the child process umask to 022,
+names alone do not authenticate their bytes. A nonzero fsck exit rejects the objects; warning-only diagnostics
+do not invalidate their hashes. Whole-tree fsck and tracked-byte checkout operations each have a five-minute ceiling, shortened
+by any earlier caller deadline; metadata queries retain their thirty-second ceiling. Checkout and reconstruction
+fix the Git child process umask to 022, and child-placement directories use mode 0755. Reconstruction
 disables system Git attributes and reads tracked attributes from its pinned index in a private empty worktree.
 Untracked Git attributes, grafts, alternate object stores and local fsck overrides are refused. Symlink targets
 remain upstream link text, including links intended for an installed image root. Complete prepared checkouts
 without a receipt can be recovered only by independently reconstructing and comparing their pinned closure;
 partial preparation or unrelated edits fail closed. The receipt retains the digest that passed this comparison,
-so a later hash cannot bless different bytes. The preparation description is bounded to eight nested levels
+so a later hash cannot bless different bytes. Receipt reuse and restored-source inspection also require the
+reconstructed digest to equal that receipt. Private build output mountpoints are created through held
+directory components without following preserved source links. The preparation description is bounded to eight nested levels
 and 256 child materials.
 Real Git fixtures exercise exact checkout bytes, callback exclusion, authenticated fetch and local redirects;
 they do not establish current private-source access or a held workspace receipt.
