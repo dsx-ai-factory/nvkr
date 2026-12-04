@@ -5,7 +5,7 @@ assignments=$(grep -cE '^[[:space:]]*((export|override)[[:space:]]+)?DEB_REVISIO
 test "$assignments" = 1 || { echo "kubeadm-distro DEB_REVISION must be one positive integer assigned once; found $assignments assignments" >&2; exit 1; }
 revision=$(sed -n 's/^DEB_REVISION ?= //p' os-image/packages/kubeadm-distro/Makefile)
 case "$revision" in ''|*[!0-9]*|0*) echo "kubeadm-distro DEB_REVISION must be one positive integer: '$revision'" >&2; exit 1 ;; esac
-versions=(v1.36.3 v1.35.3)
+versions=(v1.37.2 v1.36.3 v1.35.3)
 for version in "${versions[@]}"; do
   PEER_VERSIONS="${versions[*]}" DEB_REVISION="$revision" \
     NFPM_BIN=/usr/local/bin/nfpm ARCH={{.Arch}} \
