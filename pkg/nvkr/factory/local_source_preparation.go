@@ -18,6 +18,13 @@ import (
 
 const localNVKERepository = "https://github.com/dsx-ai-factory/nvke"
 
+// NVKE main pins its CAPI init parent independently of the tagged release, so
+// the main lane selects the separately reviewed current-main acquisition.
+const (
+	localNVKECAPIInit     = "native-capi-exec-init-image"
+	localNVKECAPIInitMain = "native-capi-exec-init-image-main"
+)
+
 // PrepareLocalNVKESource freezes an exact main revision into fresh unsigned local
 // inputs. The ordinary Run captures and replays these predecessor-pinned overlays;
 // neither authored inputs nor the NVKE checkout are changed.
@@ -120,6 +127,10 @@ func PrepareLocalNVKESource(ctx context.Context, repository, definitionPath, env
 			if !ok {
 				return original, false, e.New(e.CodeInvalidCatalog, "source preparation lost component %q", name)
 			}
+			if name == localNVKECAPIInit {
+				current, err := currentMainCAPIInit(components[output.Name], selected)
+				return current, err == nil, err
+			}
 			if !selected.FromSource || strings.TrimSuffix(selected.Repo, ".git") != localNVKERepository {
 				return original, false, nil
 			}
@@ -129,4 +140,14 @@ func PrepareLocalNVKESource(ctx context.Context, repository, definitionPath, env
 		return NativeBuildPreparation{}, err
 	}
 	return NativeBuildPreparation{Definition: prepared.Definition, Environment: prepared.Environment}, nil
+}
+
+// currentMainCAPIInit selects the reviewed current-main CAPI init acquisition in
+// place of the tagged one; it must be the same kind of prebuilt image.
+func currentMainCAPIInit(components map[string]catalog.Component, tagged catalog.Component) (catalog.Component, error) {
+	current, ok := components[localNVKECAPIInitMain]
+	if !ok || current.FromSource || current.Prebuilt == nil || current.OutputType != tagged.OutputType || !slices.Equal(current.Platforms, tagged.Platforms) {
+		return tagged, e.New(e.CodeInvalidCatalog, "local NVKE main source requires the reviewed %q acquisition", localNVKECAPIInitMain)
+	}
+	return current, nil
 }

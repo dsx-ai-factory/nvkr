@@ -324,7 +324,7 @@ shared tool declarations do not create executable image indexes.
 An archive `tool` may also list sorted `companions`, exact members that ship beside the executable. A
 companion is delivered under its base name with mode 0644 in the same executable output. `catalog pin`
 records each companion digest, and observation and packaging check it against that pin. The
-[AICR CLI catalog](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/catalogs/aicr/notes/tools-aicr-arm64-README.md)
+[AICR CLI catalog](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/catalogs/accelerated-clusters/notes/tools-aicr-arm64-README.md)
 delivers `aicr-attestation.sigstore.json` beside `aicr` this way. A companion is pinned bytes, not verified
 upstream evidence.
 
@@ -379,7 +379,7 @@ remaining limits.
 
 ## Designed management-bundle inputs
 
-[ADR-33](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0033-management-cluster-bundle-inputs.md)
+[ADR-34](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0034-management-cluster-bundle-inputs.md)
 defines management-bundle inputs. Pinned-tool producers accept `files: [recipes, configs/site.yaml]`
 and resolve `{{.File "recipes"}}` or `{{.File "configs/site.yaml"}}` under `/nvkr/inputs/files/`.
 Paths are relative to the producer catalog. Captured bytes, executable bits, and complete directory
@@ -412,7 +412,7 @@ not chart or image bytes. AICR runs offline without credentials; the rest of the
 use their separately scoped credentials. Values can name Secrets but cannot contain secret values.
 
 Inventory production, binding checks, composite schema migration, and in-Run toolchain routes remain separate implementation slices. The
-[ledger](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-33.md) records the gap.
+[ledger](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-34.md) records the gap.
 
 ## Build tools and version stamps
 

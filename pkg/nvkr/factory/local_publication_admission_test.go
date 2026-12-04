@@ -145,6 +145,47 @@ func TestLocalPublicationRunAdmission(t *testing.T) {
 	if _, err := os.Stat(".nvkr"); !os.IsNotExist(err) {
 		t.Fatal("refused runLocal touched the workspace", err)
 	}
+	// The normal entry point returns the static graph for a publishing dry run on any host.
+	// Snapshot the expected graph first, so a call that drops input nodes cannot shrink it.
+	planned := make(map[string]string, len(plan.Graph.Nodes))
+	for _, node := range plan.Graph.Nodes {
+		planned[node.ID] = node.Kind
+	}
+	want := len(planned)
+	options.DryRun = true
+	result, err = RunLocal(t.Context(), plan, options)
+	if err != nil || result == nil {
+		t.Fatalf("profile dry run with publication unavailable: %v", err)
+	}
+	defer result.Close()
+	// Publication was requested, so every planned node, publication included, is listed as dry-run.
+	if len(result.Nodes) != want {
+		t.Fatalf("profile dry run listed %d nodes, want %d", len(result.Nodes), want)
+	}
+	publication := 0
+	for _, node := range result.Nodes {
+		// Equal counts and one match per planned ID mean the result lists exactly the planned nodes.
+		kind, ok := planned[node.ID]
+		if !ok {
+			t.Fatalf("profile dry run listed unplanned or repeated node %s", node.ID)
+		}
+		if kind != node.Kind {
+			t.Fatalf("profile dry run node %s kind = %q, want %q", node.ID, node.Kind, kind)
+		}
+		delete(planned, node.ID)
+		if node.Status != "dry-run" {
+			t.Fatalf("profile dry run node %s status = %q, want dry-run", node.ID, node.Status)
+		}
+		if requiresPublication(node.Kind) {
+			publication++
+		}
+	}
+	if publication == 0 {
+		t.Fatal("profile dry run listed no publication node")
+	}
+	if _, err := os.Stat(".nvkr"); !os.IsNotExist(err) {
+		t.Fatal("profile dry run touched the workspace", err)
+	}
 	for _, tc := range []struct {
 		name    string
 		options LocalRunOptions

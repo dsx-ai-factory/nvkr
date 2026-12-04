@@ -59,6 +59,9 @@ func admitBootPhaseAccess(plan *factory.Plan, destination definition.ObjectStore
 	var reader delivery.BootReaderCredential
 	if destination.Serving.ReaderMode != "anonymous" {
 		reader = delivery.BootReaderCredential{Ref: destination.Serving.CredentialRef, Bearer: lookup(factory.BootReaderTokenEnv)}
+		if reader.Bearer == "" {
+			return bootPhaseAccess{}, e.New(e.CodeTrustPolicyMissing, "boot serving reader token is empty")
+		}
 	}
 	s3 := destination.S3
 	return bootPhaseAccess{invocation: run.InvocationID(), reader: reader, store: delivery.S3ObjectStoreOptions{
@@ -164,13 +167,19 @@ func executeBootPhase(ctx context.Context, plan *factory.Plan, request delivery.
 	if err := canonical.UnmarshalExact(bytes.TrimSuffix(sources.Preparation, []byte{'\n'}), &prepared); err != nil {
 		return e.Wrap(e.CodeVerifyFailed, err, "decoding preliminary boot description")
 	}
+	// The aggregate is this GitHub run's, from this or an earlier attempt.
+	if err := factory.ValidatePublicationInvocation(sources.Invocation, access.invocation); err != nil {
+		return err
+	}
 	receipt, err := publisher.PublishBootSelection(ctx, prepared, BootVerification{Reference: sources.Release, Invocation: sources.Invocation,
 		Destination: destination.Name, Policy: policy, Expectation: expectation}, access.store, access.reader)
 	if err != nil {
 		var inventory *delivery.BootInventoryError
 		if errors.As(err, &inventory) && stdout != nil {
 			// Descriptive only: an operator retry must reauthenticate every object.
-			fmt.Fprintf(stdout, "Attempted selective boot inventory: s3://%s/%s/%s\n", destination.S3.Bucket, destination.S3.Prefix, inventory.Attempt.Key)
+			attempt := inventory.Attempt
+			fmt.Fprintf(stdout, "Attempted selective boot inventory: s3://%s/%s/%s sha256=%s size=%d versionId=%q etag=%q\n",
+				destination.S3.Bucket, destination.S3.Prefix, attempt.Key, attempt.SHA256, attempt.Size, attempt.VersionID, attempt.ETag)
 		}
 		return err
 	}
@@ -180,7 +189,10 @@ func executeBootPhase(ctx context.Context, plan *factory.Plan, request delivery.
 	}
 	// The record is a transport locator; Run success still requires this job
 	// and every other provider job to have succeeded.
-	if err := writeBootPhaseRecord(sources.Record, description.Inventory); err != nil {
+	inventory := description.Inventory
+	locator := factory.BootInventoryLocator{Destination: destination.Name, Key: inventory.Key, SHA256: inventory.SHA256,
+		MediaType: inventory.MediaType, Size: inventory.Size, VersionID: inventory.VersionID, ETag: inventory.ETag}
+	if err := writeBootPhaseRecord(sources.Record, locator); err != nil {
 		return err
 	}
 	if stdout != nil {
@@ -194,16 +206,22 @@ func writeBootPhaseRecord(path string, value any) error {
 	if err != nil {
 		return err
 	}
+	return writeExclusiveRecord(path, raw, "boot phase record")
+}
+
+// writeExclusiveRecord creates one generated job's 0600 output record and
+// syncs it; an existing record is never replaced.
+func writeExclusiveRecord(path string, raw []byte, what string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return e.Wrap(e.CodeImmutableViolation, err, "creating boot phase record directory")
+		return e.Wrap(e.CodeImmutableViolation, err, "creating %s directory", what)
 	}
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return e.Wrap(e.CodeImmutableViolation, err, "creating boot phase record")
+		return e.Wrap(e.CodeImmutableViolation, err, "creating %s", what)
 	}
 	_, writeErr := file.Write(raw)
 	if err := errors.Join(writeErr, file.Sync(), file.Close()); err != nil {
-		return e.Wrap(e.CodeImmutableViolation, err, "recording boot phase observation")
+		return e.Wrap(e.CodeImmutableViolation, err, "recording %s", what)
 	}
 	return nil
 }
