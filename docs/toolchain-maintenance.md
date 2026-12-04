@@ -256,6 +256,5 @@ To roll back, revert the adopted authored pin and profile changes together,
 regenerate all dependent bundles through `make workflows-generate`, and check them
 with `make workflows-check`. Review and merge that rollback, then use the existing
 committed-pin native verification mode. Preserve both the superseded and restored
-exception/evidence records. See [reconciliation](adr/reconciliation/adr-21.md) for
-the implementation and external-exercise boundary; the first complete live refresh
+exception/evidence records. The first complete live refresh
 must be performed and recorded by a maintainer after merge.

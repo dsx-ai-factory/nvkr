@@ -3,7 +3,7 @@
 - **Decision status:** Accepted (2026-11-14)
 - **Implementation maturity:** The qualification outcome (ADR-17 §4), the selection of what a Run publishes and
   the publisher below are implemented and contract-tested. The generated publish job and its Environment
-  declaration are not implemented, so nothing publishes yet; see `reconciliation/README.md`.
+  declaration are not implemented, so nothing publishes yet.
 - **Acceptance-test maturity:** Contract tests only, against in-memory and local-directory stores, a scripted
   object-store client, and the SDK against a local fake of the object store and its token exchange. No hosted
   Run has published an outcome, and no TestGrid view has read one.

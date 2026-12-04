@@ -1,9 +1,9 @@
 # ADR-21 — Generated-pipeline maintenance & lifecycle
 
 - **Decision status:** Accepted (2026-11-14); GitLab extension below proposed for maintainer review.
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-21 in the consolidated NVKR ADR set (added to close the day-2 pipeline-maintenance gap).
@@ -56,7 +56,6 @@ No checkout chmod or mode-tolerant drift exception is admitted.
 ADR-18 owns native invocation, authenticated current-job/original-carrier admission and unsigned finalization;
 ADR-20 owns its bounded publication exception. Named GitHub bundles, GitHub runtime Plan/source refresh,
 qualification generation, catalog maintenance and the projection pilot do not extend this GitLab profile.
-The [generation ledger](reconciliation/adr-21.md#gitlab-generated-bundle) owns current checks and acceptance.
 
 In production mode, Environment's optional `githubBundle` selects an independent generated GitHub namespace.
 Empty preserves `.github/workflows/nvkr-run.yml` and `.github/nvkr-run/{plan,manifest}.json`
@@ -94,10 +93,9 @@ the largest worker at 134,308 bytes and unchanged signer jobs. These are local g
 Workers never contain OIDC jobs. A fixed `<entry-stem>__signer.yml` signer workflow is proposed only
 together with ADR-18 §8's explicit certificate-identity and trust-policy migration. It is not an admitted
 member name; the reserved child-namespace rules below fail closed on such a file. Workers share one complete Plan and do not add
-an authored lifecycle object or a child Release. ADR-18 owns scheduling and result propagation. [Reconciliation](reconciliation/output-local-publication-and-metadata-assembly.md#output-local-publication-and-metadata-assembly)
-records one successful earlier-head full development execution of this opt-in topology; it predates the core
-execution-model extraction and per-worker fragment forwarding, and proves neither current-head worker execution,
-full-product failure/cancellation recovery nor production qualification. Optional qualification
+an authored lifecycle object or a child Release. ADR-18 owns scheduling and result propagation.
+Local generation measurements do not establish current-head worker execution, full-product failure/cancellation
+recovery or production qualification. Optional qualification
 generation separately emits the admitted `workflow_run` qualifier and fixed `workflow_call` smoke pair (§4).
 Each named production producer may select an independent policy and owns
 `nvkr-qualify-<name>.yml`, `nvkr-smoke-<name>.yml` and `.github/nvkr-qualification-<name>/manifest.json`.
@@ -673,7 +671,7 @@ existing internal candidate packages inside the protected publication environmen
 registry read-back and native pulls precede a review-only catalog/overlay/Environment pin change; the existing
 owners regenerate all dependent bundles. Exceptions grant no general approval or qualification, and ordinary
 producer Runs never rebuild toolchains implicitly. The operational owner, cadence, retention and rollback
-procedure live in the maintenance guide; external exercise is recorded in reconciliation.
+procedure live in the maintenance guide.
 
 ## Consequences
 
@@ -729,7 +727,6 @@ procedure live in the maintenance guide; external exercise is recorded in reconc
 Current generated Run contract evidence in `pkg/nvkr/factory/bundle_io_test.go` covers idempotent generation,
 byte-exact drift checks, unchanged obsolete-member retirement, empty-directory cleanup, and preservation of
 modified or unlisted files. These tests do not establish a complete crash/kill-point matrix.
-Reconciliation records named-bundle contract evidence and its hosted-acceptance limits.
 
 Retired qualified renderer and bundle-transaction tests were removed with their unused implementation. The
 maintained Run writer keeps its ownership, retirement, cancellation and drift tests. Retired-engine admission

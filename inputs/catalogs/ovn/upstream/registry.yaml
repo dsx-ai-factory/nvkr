@@ -48,7 +48,7 @@ components:
     source: ovn-kubernetes
     sourceMetadata:
       NVKR_SOURCE_COMMIT: '{{.Commit}}'
-    toolchainImage: moby/buildkit@sha256:80b15f0735e87bab7bf59ec4d695dfb4a7cfb25521cf56dc75d6f256285b63ef
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     writeDir: nvkr-output
   ovn-kubernetes-chart:
     artifactPath: nvkr-output/ovn-kubernetes-chart.tar

@@ -1,9 +1,9 @@
 # ADR-10 — Pluggable builder types (OCI-hermetic · Nix · VM image · prebuilt)
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-10 in the consolidated NVKR ADR set.
@@ -138,8 +138,7 @@ producer/result subject through ordinary hosted execution,
 SBOM inspection, signing and publication. Packaging wraps the unchanged bytes in a standard one-layer OCI
 carrier; the wrapper descriptor never replaces the raw subject. Selected package readers and scanners must
 bind the exact package, platform and pinned tools through the existing evidence owner. Independent
-architecture/ABI acceptance, installation and full-content qualification remain separate; see the
-[implementation and evidence boundary](reconciliation/adr-13.md).
+architecture/ABI acceptance, installation and full-content qualification remain separate.
 
 ### Disk-image authoring contract
 
@@ -470,8 +469,7 @@ output membership. ADR-13 separately requires traced materials and read-only fin
 strict evidence route. Its explicit `build-provenance-v1` mode binds live producer/material
 evidence and records inspection as not performed. The intermediate `installed-packages-v1` package
 inventory is implemented; maintained activation awaits refreshed appliances with observed vendor and
-measured pins. FDE retains build provenance. Strict inspection is deferred hardening. Current implementation
-and evidence remain in [reconciliation](reconciliation/README.md). Embedded-software correctness and runtime validation
+measured pins. FDE retains build provenance. Strict inspection is deferred hardening. Embedded-software correctness and runtime validation
 remain the upstream build owner's duty. ADR-22's future curated-set derivation remains deferred.
 
 ## Consequences
