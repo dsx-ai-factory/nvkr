@@ -48,7 +48,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: capnico
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     writeDir: bin
   cert-manager-acmesolver-image:
     outputType: oci-image
@@ -119,7 +119,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvke
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     versionStamp:
       BUILD_VERSION: '{{.ModuleTag}}'
     writeDir: bin
@@ -138,7 +138,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvke-controller
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     versionStamp:
       BUILD_VERSION: git-{{.Commit}}
     writeDir: bin
@@ -157,7 +157,7 @@ components:
     platforms:
     - linux/amd64
     source: nvke-controller-module-tags
-    toolchainImage: moby/buildkit@sha256:80b15f0735e87bab7bf59ec4d695dfb4a7cfb25521cf56dc75d6f256285b63ef
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     versionStamp:
       BUILD_VERSION: '{{.ModuleTag}}'
       GIT_VERSION: '{{.Commit}}'
@@ -305,7 +305,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvke
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     versionStamp:
       BUILD_VERSION: '{{.ModuleTag}}'
       GIT_VERSION: '{{.Commit}}'
@@ -375,7 +375,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvke-controller
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     versionStamp:
       BUILD_VERSION: '{{.Commit}}'
       GIT_VERSION: '{{.Commit}}'
@@ -398,7 +398,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvke
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     writeDir: bin
   nvke-helm:
     artifactPath: bin/nvke-helm.tar
@@ -450,7 +450,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvke-profiles
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     writeDir: bin
   nvke-local-profiles-nvidia:
     artifactPath: bin/nvke-local-profiles-{{.Arch}}.oci.tar
@@ -486,7 +486,7 @@ components:
     platforms:
     - linux/arm64
     source: nvke-profiles
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     writeDir: bin
   nvke-local-profiles-upstream:
     artifactPath: bin/nvke-local-profiles-{{.Arch}}.oci.tar
@@ -522,7 +522,7 @@ components:
     platforms:
     - linux/arm64
     source: nvke-profiles
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     writeDir: bin
   nvke-nico-reference-profiles:
     artifactPath: bin/nico-reference-profiles-fixture-{{.Arch}}.oci.tar
@@ -548,7 +548,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: nvke-content
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     writeDir: bin
   nvkectl-arm64:
     artifactPath: cli/bin/nvkectl
@@ -697,7 +697,7 @@ imports:
     nvke-controller-local-site: nvke-controller
     nvkectl: nvkectl-release
   path: ../shared/nvke.yaml
-  sha256: 90dbe40c5ce58b88c2722343db8a12f8f2ea4ad7f853fd20a8f69fb908994def
+  sha256: 1e3e604079617f3a63ea473f8ceffa934e5b691a7ad9d965e018a6b9f141c225
   sources:
     nvke-cli: nvke-cli
     nvke-cli-local-site: nvke-cli-local-site-arm64
@@ -717,13 +717,13 @@ imports:
 - components:
     nvkectl-local-site: nvkectl
   path: ../shared/nvke.yaml
-  sha256: 90dbe40c5ce58b88c2722343db8a12f8f2ea4ad7f853fd20a8f69fb908994def
+  sha256: 1e3e604079617f3a63ea473f8ceffa934e5b691a7ad9d965e018a6b9f141c225
   sourceNames:
     nvke-cli: nvke-cli-local-site
 - components:
     nvkectl-module-tags: nvkectl-release
   path: ../shared/nvke.yaml
-  sha256: 90dbe40c5ce58b88c2722343db8a12f8f2ea4ad7f853fd20a8f69fb908994def
+  sha256: 1e3e604079617f3a63ea473f8ceffa934e5b691a7ad9d965e018a6b9f141c225
   sourceNames:
     nvke-cli: nvke-cli
 kind: SourceBuildRegistry

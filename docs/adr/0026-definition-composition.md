@@ -1,10 +1,8 @@
 # ADR-26 — Definition composition
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** [Reconciliation](reconciliation/adr-26.md#support-by-owner) owns implementation,
-  deferred capabilities and the U10 cutover scope.
-- **Acceptance-test maturity:** [Reconciliation](reconciliation/adr-26.md) owns contract coverage and external
-  execution evidence, including consumer-acceptance, combined-output equivalence and qualification limits.
+- **Implementation maturity:** See [Implementation plan](#implementation-plan) and [Decisions recorded](#decisions-recorded) for implementation, deferred capabilities and the U10 cutover scope.
+- **Acceptance-test maturity:** See [Acceptance evidence](#acceptance-evidence) for contract coverage and external execution limits.
 - **Deciders:** njhensley
 - **Index:** ADR-26 in the consolidated NVKR ADR set. It coordinates with the authenticated result-reuse decision,
   [ADR-30](0030-authenticated-result-reuse.md) (backlog item 4).
@@ -580,7 +578,7 @@ Acceptance tests per unit:
 - **U7:** composite expectation matches; member expectation against a composite Release and composite expectation
   against a member Release both fail; required member set mismatch fails; a member-filtered view grants no
   capability and its description cannot restore authority.
-- **Hosted:** before reconciliation may claim external exercise, one hosted Run of the NVKE composite must
+- **Hosted:** before claiming external exercise, one hosted Run of the NVKE composite must
   complete with every output of its members and one root, followed by independent consumer verification under
   explicit policy. This remains an acceptance requirement, independent of U10 retirement.
 - **U9 (follow-up):** the reuse decision's matrix, extended with: family output reused only for its same-name
@@ -671,7 +669,6 @@ declarations and admitted with the eight components the 24.04 overlay replaces d
 catalogs and shows that every composite output and native build keeps the Build Digest and native build records
 of the combined Definition and the four families, including family-only outputs the combined Definition lacks,
 and that its worker partitions equal those of its effective Definition compiled plainly under the same
-partitioned Environment. These are local contracts. The separate
-[hosted publication record](reconciliation/adr-26.md#hosted-gpu-site-publication) binds one 83-output
-composite to its Run, commit and root. It does not establish current-candidate execution, independent
+partitioned Environment. These are local contracts. The [November 6 composite Run, attempt 2](https://github.com/dsx-ai-factory/nvkr/actions/runs/42131864402/attempts/2)
+published one 83-output composite under one signed root. It does not establish current-candidate execution, independent
 consumer verification or qualification; no claim transfers from the family pilot or combined candidate.

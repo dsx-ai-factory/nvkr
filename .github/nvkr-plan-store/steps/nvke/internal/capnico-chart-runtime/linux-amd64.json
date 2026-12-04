@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:e2f490077fee1a1ba3dbff2af64a89631c5e5a94f3d827d2022958876d1304f9",
-  "catalogDigest": "sha256:a2127b8010b360837d6f9f3832780d03b86caf1c47ad82021afcac041d878812",
+  "catalogDigest": "sha256:58a3bc355de5c19ad8fbc44f9066d2ad9d265312a6402ef74af267822d207341",
   "components": [
     "capnico-chart-runtime"
   ],

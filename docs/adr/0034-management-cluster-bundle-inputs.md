@@ -1,7 +1,7 @@
 # ADR-34 — Management-cluster bundle inputs
 
 - **Decision status:** Accepted design (2026-12-02), management-cluster bundles with in-Run toolchains under [#615](https://github.com/dsx-ai-factory/nvkr/issues/615).
-- **Implementation maturity:** Native runtime binding and acquired image indexes are implemented and contract-tested. Authored file capture, nested material staging and management inventory consumers remain deferred. [Reconciliation](reconciliation/adr-34.md) records the implementation scope and execution evidence.
+- **Implementation maturity:** Native runtime binding and acquired image indexes are implemented and contract-tested. Authored file capture, nested material staging and management inventory consumers remain deferred.
 - **Acceptance-test maturity:** Required cases below are not executed evidence. No management bundle, hosted Run or install is recorded by this decision.
 - **Deciders:** njhensley
 - **Index:** ADR-34 in the consolidated NVKR ADR set.

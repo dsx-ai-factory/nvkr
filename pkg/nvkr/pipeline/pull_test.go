@@ -6,17 +6,23 @@ package pipeline
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
+	"testing/synctest"
 	"time"
 
 	nvkrerr "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -191,11 +197,15 @@ func (f downloadRoundTripper) RoundTrip(req *http.Request) (*http.Response, erro
 
 type downloadResponseBody struct {
 	io.Reader
-	closed bool
+	closed  bool
+	onClose func()
 }
 
 func (b *downloadResponseBody) Close() error {
 	b.closed = true
+	if b.onClose != nil {
+		b.onClose()
+	}
 	return nil
 }
 
@@ -226,22 +236,258 @@ func TestDownloadVerifyClosesResponsesBeforeRetry(t *testing.T) {
 }
 
 func TestDownloadVerifyTransportErrorDoesNotRetry(t *testing.T) {
-	transportErr := errors.New("synthetic transport failure")
-	tries := 0
-	client := &http.Client{Transport: downloadRoundTripper(func(_ *http.Request) (*http.Response, error) {
-		tries++
-		return nil, transportErr
-	})}
-	root := t.TempDir()
-	_, _, err := downloadVerifyWithRetry(context.Background(), "https://example.invalid/artifact", root, "artifact", sha256Of(nil), client, func(context.Context, time.Duration) error {
-		t.Fatal("transport error entered backoff")
-		return nil
-	})
-	if code(err) != nvkrerr.CodeFetchFailed || !errors.Is(err, transportErr) || tries != 1 {
-		t.Fatalf("transport error = %v, attempts = %d; want fetch failure after one attempt", err, tries)
+	for _, tt := range []struct {
+		name     string
+		cause    error
+		wantCode nvkrerr.Code
+	}{
+		{"generic", errors.New("synthetic transport failure"), nvkrerr.CodeFetchFailed},
+		{"EOF text only", errors.New("EOF"), nvkrerr.CodeFetchFailed},
+		{"certificate", x509.UnknownAuthorityError{}, nvkrerr.CodeFetchFailed},
+		{"EOF", io.EOF, nvkrerr.CodeUnavailable},
+		{"wrapped EOF", fmt.Errorf("transport: %w", io.EOF), nvkrerr.CodeUnavailable},
+		{"unexpected EOF", io.ErrUnexpectedEOF, nvkrerr.CodeUnavailable},
+		{"dial", &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("synthetic connection refusal")}, nvkrerr.CodeUnavailable},
+		{"dial timeout", &net.OpError{Op: "dial", Net: "tcp", Err: os.ErrDeadlineExceeded}, nvkrerr.CodeTimeout},
+		{"proxy dial", &net.OpError{Op: "proxyconnect", Net: "tcp", Err: &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("synthetic connection refusal")}}, nvkrerr.CodeUnavailable},
+		{"proxy dial timeout", &net.OpError{Op: "proxyconnect", Net: "tcp", Err: &net.OpError{Op: "dial", Net: "tcp", Err: os.ErrDeadlineExceeded}}, nvkrerr.CodeTimeout},
+		{"proxy dial canceled", &net.OpError{Op: "proxyconnect", Net: "tcp", Err: &net.OpError{Op: "dial", Net: "tcp", Err: context.Canceled}}, nvkrerr.CodeTimeout},
+		{"read", &net.OpError{Op: "read", Net: "tcp", Err: errors.New("synthetic connection reset")}, nvkrerr.CodeFetchFailed},
+		{"proxy read", &net.OpError{Op: "proxyconnect", Net: "tcp", Err: &net.OpError{Op: "read", Net: "tcp", Err: errors.New("synthetic connection reset")}}, nvkrerr.CodeFetchFailed},
+		{"canceled", context.Canceled, nvkrerr.CodeTimeout},
+		{"deadline", context.DeadlineExceeded, nvkrerr.CodeTimeout},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tries := 0
+			client := &http.Client{Transport: downloadRoundTripper(func(_ *http.Request) (*http.Response, error) {
+				tries++
+				return nil, tt.cause
+			})}
+			root := t.TempDir()
+			_, _, err := downloadVerifyWithRetry(context.Background(), "https://example.invalid/artifact", root, "artifact", sha256Of(nil), client, func(context.Context, time.Duration) error {
+				t.Fatal("transport error entered backoff")
+				return nil
+			})
+			if code(err) != tt.wantCode || !errors.Is(err, tt.cause) || tries != 1 {
+				t.Fatalf("transport error = %v, attempts = %d; want %s after one attempt", err, tries, tt.wantCode)
+			}
+			if nvkrerr.Retryable(err) != (tt.wantCode != nvkrerr.CodeFetchFailed) {
+				t.Fatalf("wrong transport retryability: %v", err)
+			}
+			if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
+				t.Fatalf("transport error left output: %v, %v", entries, err)
+			}
+		})
 	}
-	if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
-		t.Fatalf("transport error left output: %v, %v", entries, err)
+}
+
+func TestDownloadVerifyProxyTransportFailure(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		cause    error
+		wantCode nvkrerr.Code
+	}{
+		{"refused", errors.New("synthetic proxy connection refusal"), nvkrerr.CodeUnavailable},
+		{"timeout", os.ErrDeadlineExceeded, nvkrerr.CodeTimeout},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var dials atomic.Int32
+			transport := &http.Transport{
+				Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: "proxy.invalid:3128"}),
+				DialContext: func(_ context.Context, network, address string) (net.Conn, error) {
+					dials.Add(1)
+					if network != "tcp" || address != "proxy.invalid:3128" {
+						t.Errorf("dial = %s %s, want tcp proxy.invalid:3128", network, address)
+					}
+					return nil, &net.OpError{Op: "dial", Net: network, Err: tt.cause}
+				},
+			}
+			t.Cleanup(transport.CloseIdleConnections)
+			root := t.TempDir()
+			ctx := context.Background()
+			_, _, err := downloadVerifyWithRetry(ctx, "https://example.invalid/artifact", root, "artifact", sha256Of(nil), &http.Client{Transport: transport}, func(context.Context, time.Duration) error {
+				t.Fatal("proxy failure entered backoff")
+				return nil
+			})
+			if code(err) != tt.wantCode || !errors.Is(err, tt.cause) || !nvkrerr.Retryable(err) || dials.Load() != 1 {
+				t.Fatalf("proxy failure = %v, dials = %d; want retryable %s after one dial", err, dials.Load(), tt.wantCode)
+			}
+			var operation *net.OpError
+			if !errors.As(err, &operation) || operation.Op != "proxyconnect" {
+				t.Fatalf("standard transport did not supply the proxyconnect wrapper: %v", err)
+			}
+			if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
+				t.Fatalf("proxy failure left output: %v, %v", entries, err)
+			}
+		})
+	}
+}
+
+func TestDownloadVerifyBodyResultAfterClose(t *testing.T) {
+	readFailure := errors.New("synthetic body read failure")
+	for _, tt := range []struct {
+		name          string
+		readErr       error
+		mismatch      bool
+		cancelOnClose bool
+		wantCode      nvkrerr.Code
+	}{
+		{"unexpected EOF", io.ErrUnexpectedEOF, false, false, nvkrerr.CodeUnavailable},
+		{"non-EOF read failure", readFailure, false, false, nvkrerr.CodeFetchFailed},
+		{"unexpected EOF canceled on close", io.ErrUnexpectedEOF, false, true, nvkrerr.CodeTimeout},
+		{"non-EOF failure canceled on close", readFailure, false, true, nvkrerr.CodeTimeout},
+		{"digest mismatch", nil, true, false, nvkrerr.CodeVerifyFailed},
+		{"digest mismatch canceled on close", nil, true, true, nvkrerr.CodeTimeout},
+		{"success canceled on close", nil, false, true, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			root := t.TempDir()
+			dest := filepath.Join(root, "artifact")
+			const previous = "previous-good-bytes"
+			const contents = "pinned-artifact-bytes"
+			const location = "https://example.invalid/artifact"
+			if err := os.WriteFile(dest, []byte(previous), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var reader io.Reader = strings.NewReader(contents)
+			wantFile := contents
+			wantCause := tt.readErr
+			if tt.readErr != nil {
+				reader = io.MultiReader(reader, iotest.ErrReader(tt.readErr))
+			}
+			wantDigest := sha256Of([]byte(contents))
+			if tt.mismatch {
+				wantDigest = sha256Of([]byte("different-pinned-bytes"))
+			}
+			if tt.wantCode != "" {
+				wantFile = previous
+				if tt.cancelOnClose {
+					wantCause = context.Canceled
+				}
+			}
+			attempts, closes := 0, 0
+			body := &downloadResponseBody{Reader: reader, onClose: func() {
+				closes++
+				if got, err := os.ReadFile(dest); err != nil || string(got) != wantFile {
+					t.Errorf("destination at close = %q, %v; want %q", got, err, wantFile)
+				}
+				if tt.cancelOnClose {
+					cancel()
+				}
+			}}
+			client := &http.Client{Transport: downloadRoundTripper(func(*http.Request) (*http.Response, error) {
+				attempts++
+				return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
+			})}
+			sum, size, err := downloadVerifyWithRetry(ctx, location, root, "artifact", wantDigest, client, func(context.Context, time.Duration) error {
+				t.Fatal("body result entered backoff")
+				return nil
+			})
+			if code(err) != tt.wantCode || (wantCause != nil && !errors.Is(err, wantCause)) {
+				t.Fatalf("body result = %v, want %s with cause %v", err, tt.wantCode, wantCause)
+			}
+			if attempts != 1 || closes != 1 {
+				t.Fatalf("attempts = %d, closes = %d; want one each", attempts, closes)
+			}
+			if tt.wantCode == "" {
+				if err != nil || sum != sha256Of([]byte(contents)) || size != int64(len(contents)) {
+					t.Fatalf("published result = %q, %d, %v", sum, size, err)
+				}
+			} else {
+				wantRetryable := tt.wantCode == nvkrerr.CodeUnavailable || tt.wantCode == nvkrerr.CodeTimeout
+				if sum != "" || size != 0 || nvkrerr.Retryable(err) != wantRetryable {
+					t.Fatalf("failed result = %q, %d, %v", sum, size, err)
+				}
+				if strings.Count(err.Error(), "[NVKR-E-") != 1 || !strings.Contains(err.Error(), location) {
+					t.Fatalf("diagnostic must retain URL and exactly one code: %v", err)
+				}
+			}
+			if got, err := os.ReadFile(dest); err != nil || string(got) != wantFile {
+				t.Fatalf("destination after close = %q, %v; want %q", got, err, wantFile)
+			}
+			if entries, err := os.ReadDir(root); err != nil || len(entries) != 1 || entries[0].Name() != "artifact" {
+				t.Fatalf("body result left unexpected files: %v, %v", entries, err)
+			}
+		})
+	}
+}
+
+func TestWaitDownloadRetryCancellation(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		cancelAt  time.Duration
+		wantError error
+		wantTime  time.Duration
+	}{
+		{"already canceled", 0, context.Canceled, 0},
+		{"canceled during wait", time.Second, context.Canceled, time.Second},
+		{"watchdog deadline", -1, context.DeadlineExceeded, 10 * time.Second},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				if tt.cancelAt == 0 {
+					cancel()
+				} else if tt.cancelAt > 0 {
+					go func() {
+						time.Sleep(tt.cancelAt)
+						cancel()
+					}()
+				}
+				started := time.Now()
+				err := waitDownloadRetry(ctx, time.Hour)
+				if !errors.Is(err, tt.wantError) || time.Since(started) != tt.wantTime {
+					t.Fatalf("wait result = %v after %s, want %v after %s", err, time.Since(started), tt.wantError, tt.wantTime)
+				}
+			})
+		})
+	}
+}
+
+func TestDownloadVerifyCancellationDuringResponseClose(t *testing.T) {
+	for _, tt := range []struct {
+		name          string
+		status        int
+		cancelAttempt int
+		wantAttempts  int
+		wantCode      nvkrerr.Code
+	}{
+		{"before retry", 503, 1, 1, nvkrerr.CodeTimeout},
+		{"exhaustion canceled", 503, 4, 4, nvkrerr.CodeTimeout},
+		{"ordinary exhaustion", 503, 0, 4, nvkrerr.CodeUnavailable},
+		{"permanent canceled", 404, 1, 1, nvkrerr.CodeTimeout},
+		{"ordinary permanent", 404, 0, 1, nvkrerr.CodeFetchFailed},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			tries, waits := 0, 0
+			client := &http.Client{Transport: downloadRoundTripper(func(_ *http.Request) (*http.Response, error) {
+				tries++
+				body := &downloadResponseBody{Reader: strings.NewReader("")}
+				if tries == tt.cancelAttempt {
+					body.onClose = cancel
+				}
+				return &http.Response{StatusCode: tt.status, Status: http.StatusText(tt.status), Body: body}, nil
+			})}
+			root := t.TempDir()
+			_, _, err := downloadVerifyWithRetry(ctx, "https://example.invalid/artifact", root, "artifact", sha256Of(nil), client, func(context.Context, time.Duration) error {
+				waits++
+				return nil
+			})
+			if code(err) != tt.wantCode || tries != tt.wantAttempts || waits != tt.wantAttempts-1 {
+				t.Fatalf("close result = %v, attempts = %d, waits = %d", err, tries, waits)
+			}
+			if tt.wantCode == nvkrerr.CodeTimeout && !errors.Is(err, context.Canceled) {
+				t.Fatalf("cancellation cause was lost: %v", err)
+			}
+			if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
+				t.Fatalf("failed download left output: %v, %v", entries, err)
+			}
+		})
 	}
 }
 
@@ -309,8 +555,10 @@ func TestDownloadVerifySharesDeadline(t *testing.T) {
 
 func TestDownloadVerifyNeverFollowsDestinationSymlinksOrPublishesPartialBytes(t *testing.T) {
 	body := []byte("the-real-pinned-artifact-bytes")
+	var partialRequests atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/partial") {
+			partialRequests.Add(1)
 			w.Header().Set("Content-Length", "4096")
 			_, _ = w.Write(body[:4])
 			return
@@ -342,8 +590,11 @@ func TestDownloadVerifyNeverFollowsDestinationSymlinksOrPublishesPartialBytes(t 
 	if err := os.WriteFile(previous, []byte("previous-good-bytes"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := downloadVerify(context.Background(), srv.URL+"/partial", root, "partial", sha256Of(body)); code(err) != nvkrerr.CodeFetchFailed {
+	if _, _, err := downloadVerify(context.Background(), srv.URL+"/partial", root, "partial", sha256Of(body)); code(err) != nvkrerr.CodeUnavailable || !errors.Is(err, io.ErrUnexpectedEOF) || !nvkrerr.Retryable(err) {
 		t.Fatalf("partial response must fail without publishing bytes: %v", err)
+	}
+	if got := partialRequests.Load(); got != 1 {
+		t.Fatalf("partial response requests = %d, want one", got)
 	}
 	if got, err := os.ReadFile(previous); err != nil || string(got) != "previous-good-bytes" {
 		t.Fatalf("partial response changed the prior destination: %q %v", got, err)

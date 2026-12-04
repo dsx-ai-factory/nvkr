@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:e347a05ff853c9e021db0a54c3907219375c61966eb811df0dc422ccbf49d313",
-  "catalogDigest": "sha256:a2127b8010b360837d6f9f3832780d03b86caf1c47ad82021afcac041d878812",
+  "catalogDigest": "sha256:58a3bc355de5c19ad8fbc44f9066d2ad9d265312a6402ef74af267822d207341",
   "components": [
     "capnico-chart"
   ],
