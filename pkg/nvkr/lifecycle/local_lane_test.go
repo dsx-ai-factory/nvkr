@@ -8,10 +8,11 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/pem"
 	"regexp"
-	"strings"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
@@ -104,10 +105,15 @@ func TestConsumerVerifiesLocalKeyPublicationInTheLocalLane(t *testing.T) {
 	identity := "^" + regexp.QuoteMeta(definition.LocalKeyIdentity) + "$"
 	policy := VerificationPolicy{Lane: LaneLocalExecution, Scope: ScopeArtifactPublication, PublicKey: string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})),
 		KeyIdentity: definition.LocalKeyIdentity, IdentityRegexp: identity, Issuer: definition.LocalKeyIssuer}
+	normalized, err := sign.NormalizeLocalPublicKey([]byte(policy.PublicKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fingerprint := sha256.Sum256(normalized)
 	verifier := &releaseVerifier{record: sign.VerificationRecord{SchemaVersion: sign.VerificationRecordSchemaVersion,
 		Ref: reference, Digest: digest, Identity: identity, Issuer: definition.LocalKeyIssuer, PredicateType: sign.ProvenancePredicateType,
 		SignatureVerified: true, AttestationVerified: true, ObservedIdentity: definition.LocalKeyIdentity, ObservedIssuer: definition.LocalKeyIssuer,
-		PublicKeySHA256: "sha256:" + strings.Repeat("a", 64), Ran: [][]string{{"cosign", "verify"}}}}
+		PublicKeySHA256: "sha256:" + hex.EncodeToString(fingerprint[:]), Ran: [][]string{{"cosign", "verify"}}}}
 	consumer := &Consumer{verifier: verifier, materialize: func(ctx context.Context, _ string) (*delivery.Publication, error) {
 		return delivery.OpenPublication(ctx, layout, digest)
 	}}

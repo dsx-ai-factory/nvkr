@@ -25,8 +25,8 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sign"
 )
 
-var errPredicateBinding = errors.New("dry-run predicate byte binding differs")
-var errPredicateInputs = errors.New("dry-run predicate input identities differ from compiled Plan")
+var errPredicateBinding = errors.New("predicate byte binding differs")
+var errPredicateInputs = errors.New("predicate input identities differ from compiled Plan")
 
 // qualifyBindings checks diagnostic records; it issues no receipt or trust claim.
 func qualifyBindings(ctx context.Context, work, reference string, signer *localSigner) error {
@@ -159,7 +159,7 @@ func checkPublication(reference string, predicate []byte, signed sign.SigningRec
 	}
 	if signed.Identity != identity || signed.Issuer != definition.LocalKeyIssuer || verified.Identity != signed.Identity || verified.Issuer != signed.Issuer ||
 		signed.PredicateType != sign.ProvenancePredicateType || verified.PredicateType != signed.PredicateType {
-		return fmt.Errorf("dry-run signer policy differs")
+		return fmt.Errorf("signer policy differs")
 	}
 	if signed.PredicateSHA256 != pipeline.FileDigest(predicate) {
 		return errPredicateBinding
