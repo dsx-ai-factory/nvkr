@@ -193,10 +193,10 @@ components:
       cp -a os-image/packages/kubeadm-distro /src/nvkr-output/work/
       # NVKE owns the Debian revision; take it from the checked-out source, as its Makefile does.
       # Only one unconditional `DEB_REVISION ?= N` is read: the Makefile may use no conditional directive and may mention
-      # DEB_REVISION on no other line except its `DEB_REVISION="$(DEB_REVISION)"` pass-through. Assignments in included
-      # files and a declaration swallowed by a preceding line continuation are not detected.
+      # DEB_REVISION on no other line except its `DEB_REVISION="$(DEB_REVISION)"` pass-through in a tab-led recipe line.
+      # Assignments in included files and a declaration swallowed by a preceding line continuation are not detected.
       ! grep -qE '^[[:space:]]*(ifdef|ifndef|ifeq|ifneq)([[:space:]]|$)' os-image/packages/kubeadm-distro/Makefile || { echo "kubeadm-distro DEB_REVISION must be one positive integer in a Makefile without conditional directives" >&2; exit 1; }
-      mentions=$(sed 's/DEB_REVISION="\$(DEB_REVISION)"//g' os-image/packages/kubeadm-distro/Makefile | grep -c 'DEB_REVISION' || true)
+      mentions=$(awk '{ line = $0; if (line ~ /^\t/) gsub(/DEB_REVISION="\$\(DEB_REVISION\)"/, "", line); if (line ~ /DEB_REVISION/) n++ } END { print n + 0 }' os-image/packages/kubeadm-distro/Makefile)
       test "$mentions" = 1 || { echo "kubeadm-distro DEB_REVISION must be one positive integer assigned once; found $mentions mentions" >&2; exit 1; }
       revision=$(sed -n 's/^DEB_REVISION ?= //p' os-image/packages/kubeadm-distro/Makefile)
       case "$revision" in ''|*[!0-9]*|0*) echo "kubeadm-distro DEB_REVISION must be one positive integer declared exactly as 'DEB_REVISION ?= <N>': '$revision'" >&2; exit 1 ;; esac
@@ -237,10 +237,10 @@ components:
       cp -a os-image/packages/kubeadm-distro /src/nvkr-output/work/
       # NVKE owns the Debian revision; take it from the checked-out source, as its Makefile does.
       # Only one unconditional `DEB_REVISION ?= N` is read: the Makefile may use no conditional directive and may mention
-      # DEB_REVISION on no other line except its `DEB_REVISION="$(DEB_REVISION)"` pass-through. Assignments in included
-      # files and a declaration swallowed by a preceding line continuation are not detected.
+      # DEB_REVISION on no other line except its `DEB_REVISION="$(DEB_REVISION)"` pass-through in a tab-led recipe line.
+      # Assignments in included files and a declaration swallowed by a preceding line continuation are not detected.
       ! grep -qE '^[[:space:]]*(ifdef|ifndef|ifeq|ifneq)([[:space:]]|$)' os-image/packages/kubeadm-distro/Makefile || { echo "kubeadm-distro DEB_REVISION must be one positive integer in a Makefile without conditional directives" >&2; exit 1; }
-      mentions=$(sed 's/DEB_REVISION="\$(DEB_REVISION)"//g' os-image/packages/kubeadm-distro/Makefile | grep -c 'DEB_REVISION' || true)
+      mentions=$(awk '{ line = $0; if (line ~ /^\t/) gsub(/DEB_REVISION="\$\(DEB_REVISION\)"/, "", line); if (line ~ /DEB_REVISION/) n++ } END { print n + 0 }' os-image/packages/kubeadm-distro/Makefile)
       test "$mentions" = 1 || { echo "kubeadm-distro DEB_REVISION must be one positive integer assigned once; found $mentions mentions" >&2; exit 1; }
       revision=$(sed -n 's/^DEB_REVISION ?= //p' os-image/packages/kubeadm-distro/Makefile)
       case "$revision" in ''|*[!0-9]*|0*) echo "kubeadm-distro DEB_REVISION must be one positive integer declared exactly as 'DEB_REVISION ?= <N>': '$revision'" >&2; exit 1 ;; esac

@@ -59,6 +59,7 @@ printf 'Package: nvke-kubeadm-distro-%s\nArchitecture: %s\nVersion: %s\n' "${1#v
 			{"target-specific reassignment", "DEB_REVISION ?= 1\ndebs: DEB_REVISION := 2\n", "", "", ""},
 			{"define reassignment", "DEB_REVISION ?= 1\ndefine DEB_REVISION\n2\nendef\n", "", "", ""},
 			{"pass-through only", "DEB_REVISION ?= 2\ndebs:\n\tbuild DEB_REVISION=\"$(DEB_REVISION)\"\n", "2", "", ""},
+			{"top-level pass-through assignment", "DEB_REVISION ?= 2\nDEB_REVISION=\"$(DEB_REVISION)\"\n", "", "", ""},
 			{"unspaced", "DEB_REVISION?=2\n", "", "", "declared exactly as 'DEB_REVISION ?= <N>'"},
 			// Only the production command checks package control fields.
 			{"control version mismatch", "DEB_REVISION ?= 2\n", "2", "9", ""},
