@@ -50,22 +50,26 @@ name: Merge Gate
 # artifact elsewhere in the tree — nothing re-checks the paths the PR did not
 # touch. The push run is that watchdog, and it forces every check-paths output
 # true because a merged commit has no base to diff against.
+# Merge groups also run every category against the combined queue commit.
 #
 # This workflow does not establish who can bypass live repository rules; verify
 # bypass grants in repository settings when evaluating merge policy.
-on:
+'on':
   pull_request:
     branches:
       - main
   push:
     branches:
       - main
+  merge_group:
+    types: [checks_requested]
+    branches: [main]
   workflow_dispatch: {}
 
 permissions:
   contents: read
 
-# Push runs key on the SHA, not the ref, and never cancel. Superseding a PR's
+# Push and merge-group runs key on the SHA and never cancel. Superseding a PR's
 # older run is the point of cancel-in-progress; superseding a merged commit's
 # run is how a broken commit goes unverified.
 concurrency:
@@ -93,6 +97,7 @@ jobs:
     # here for. A workflow_dispatch likewise has no base — filtering there
     # would diff against an empty range, skip every check, and let the gate go
     # green having verified nothing.
+    # Merge groups must validate the entire combined commit, not a PR diff.
     outputs:
       demo: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.demo }}
       code: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.code }}

@@ -150,7 +150,7 @@ run:
   out: /native/first-all-deployment
 ```
 
-Setup downloads cosign v3.1.3 over HTTPS and checks its maintained ARM64 byte digest before executing
+Setup downloads cosign v3.1.6 over HTTPS and checks its maintained ARM64 byte digest before executing
 it, generates three fresh passwordless local keys, writes a public policy bound to the prepared Plan,
 recompiles the inputs and runs signing preflight, pulls the pinned smoke and registry images, and starts
 a dedicated registry on a dynamically allocated loopback port. Its fixed demo profile covers the exact

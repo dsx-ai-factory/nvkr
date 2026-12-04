@@ -122,7 +122,7 @@ Trust must originate from **outside** the verified object. Resolution precedence
 
 ### 5. Pipeline-attested OCI signing and consumer verification
 
-The v1 registry signer uses the catalog-pinned cosign 3.1.3 executable. Artifact signatures, SLSA production
+The v1 registry signer uses the catalog-pinned cosign 3.1.6 executable. Artifact signatures, SLSA production
 provenance and CycloneDX SBOMs all use standard Sigstore v0.3 DSSE bundles published as OCI referrers.
 `sign` and `attest` explicitly select bundle format; SBOM creation uses `attest-blob` with the same format.
 The signature predicate is `https://sigstore.dev/cosign/sign/v1`; SLSA and CycloneDX retain their distinct
