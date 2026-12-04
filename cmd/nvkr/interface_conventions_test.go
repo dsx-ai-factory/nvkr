@@ -19,29 +19,51 @@ var argumentNotation = regexp.MustCompile(`^(?:(?:<[a-z][a-z0-9.-]*>|\[[a-z][a-z
 // Remove its row when the spelling conforms or is removed; never exempt a whole
 // command or rule. Type-changing compatibility flags retain an explicit row until
 // their legacy spelling is removed, with command tests covering conversion.
+// Keep a blank line between rows so gofmt does not realign neighboring entries.
 var interfaceExceptions = map[string]string{
-	"catalog pin-artifacts | R07 | --arch":           "P14: platform and Run inputs",
-	"catalog refresh | R04 | --json":                 "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
-	"definition init | R04 | --format packaging":     "P12: output format",
-	"explain | R04 | --json":                         "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
-	"explain | R11 | arguments FILE":                 "P15: presentation and arguments",
-	"release browse | R04 | --kind packaging":        "P12: output format",
-	"run check-artifacts | R03 | --policy":           "P10: qualification policy",
+	"catalog pin-artifacts | R07 | --arch": "P14: platform and Run inputs",
+
+	"catalog refresh | R04 | --json": "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
+
+	"definition init | R04 | --format packaging": "P12: output format",
+
+	"explain | R04 | --json": "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
+
+	"explain | R11 | arguments FILE": "P15: presentation and arguments",
+
+	"release browse | R04 | --kind packaging": "P12: output format",
+
+	"run check-artifacts | R03 | --policy": "P10: qualification policy",
+
 	"run check-artifacts | R10 | --no-color missing": "P15: presentation and arguments",
-	"run check-artifacts | R10 | --ui missing":       "P15: presentation and arguments",
-	"run inspect | R04 | --json":                     "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
-	"run list | R04 | --json":                        "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
-	"run local | R04 | --json":                       "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
-	"run plan | R04 | --json":                        "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
-	"run qualify | R03 | --policy":                   "P10: qualification policy",
-	"run qualify | R10 | --no-color missing":         "P15: presentation and arguments",
-	"run qualify | R10 | --ui missing":               "P15: presentation and arguments",
-	"run qualify-local | R03 | --policy":             "P10: qualification policy",
-	"run qualify-local | R08 | --workspace input":    "P14: platform and Run inputs",
-	"run qualify-local | R10 | --no-color missing":   "P15: presentation and arguments",
-	"run qualify-local | R10 | --ui missing":         "P15: presentation and arguments",
-	"validate | R10 | --no-color missing":            "P15: presentation and arguments",
-	"validate | R10 | --ui missing":                  "P15: presentation and arguments",
+
+	"run check-artifacts | R10 | --ui missing": "P15: presentation and arguments",
+
+	"run inspect | R04 | --json": "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
+
+	"run list | R04 | --json": "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
+
+	"run local | R04 | --json": "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
+
+	"run plan | R04 | --json": "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
+
+	"run qualify | R03 | --policy": "P10: qualification policy",
+
+	"run qualify | R10 | --no-color missing": "P15: presentation and arguments",
+
+	"run qualify | R10 | --ui missing": "P15: presentation and arguments",
+
+	"run qualify-local | R03 | --policy": "P10: qualification policy",
+
+	"run qualify-local | R08 | --workspace input": "P14: platform and Run inputs",
+
+	"run qualify-local | R10 | --no-color missing": "P15: presentation and arguments",
+
+	"run qualify-local | R10 | --ui missing": "P15: presentation and arguments",
+
+	"validate | R10 | --no-color missing": "P15: presentation and arguments",
+
+	"validate | R10 | --ui missing": "P15: presentation and arguments",
 }
 
 func TestInterfaceConventions(t *testing.T) {
