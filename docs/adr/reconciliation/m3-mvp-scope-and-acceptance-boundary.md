@@ -475,7 +475,7 @@ The simplified flow passed `make check` with uncached tests, targeted automatic-
 
 The demo now offers `qualification-setup` for a fresh prepare-only ARM64 attempt. It generates three
 distinct private local keys and a public policy using the maintained exact 29-output NVIDIA/upstream
-OVN demo scope, downloads and checks pinned cosign v3.1.3, recompiles the selected inputs, runs key
+OVN demo scope, downloads and checks pinned cosign v3.1.6, recompiles the selected inputs, runs key
 preflight and starts a pinned disk-backed registry on a dynamic loopback port. It writes prepared demo
 YAML and retains private diagnostics. `qualification-registry-stop` checks exact ownership, image,
 mount and port configuration before stopping the container, retaining its data, keys and evidence.
@@ -483,7 +483,8 @@ Contract tests cover authored scope parity, changed/missing/duplicate outputs, c
 formats, unknown networks, registry ownership/configuration refusal, readiness/redirect/cancellation,
 wrong executable bytes and unsupported-host admission. Build-only configuration now preserves its
 network selection, so a prepared upstream-OVN attempt keeps its selected inputs.
-The setup command passed on native ARM64 Linux with prepared attempt `m3-auto-setup-01`, Plan
+The v3.1.6 pin has not been exercised in a hosted Run or fresh local qualification setup.
+The setup command previously passed with cosign v3.1.3 on native ARM64 Linux with prepared attempt `m3-auto-setup-01`, Plan
 `sha256:1b5a8df0f16346d5ba8d79e4db98aaff4b50b457ccb354492565b516264199f3`:
 actual cosign download and pin verification, three-role key generation, compiler replay, signing
 preflight, image pulls and registry readiness succeeded. A separate check confirmed distinct public
