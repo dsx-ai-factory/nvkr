@@ -103,23 +103,41 @@ func TestCheckLocalDescriptionRequiresTheHelloPublication(t *testing.T) {
 	valid := lifecycle.Release{Subject: reference, Lane: lifecycle.LaneLocalExecution, Scope: lifecycle.ScopeArtifactPublication,
 		Artifacts: []lifecycle.Artifact{{Name: "hello"}}}
 	for _, tc := range []struct {
-		name  string
-		edit  func(*lifecycle.Release)
-		valid bool
+		name string
+		edit func(*lifecycle.Release)
+		// failed names each binding the error must report; empty means valid.
+		failed []string
 	}{
-		{name: "hello publication", edit: func(*lifecycle.Release) {}, valid: true},
-		{name: "other scope", edit: func(r *lifecycle.Release) { r.Scope = lifecycle.ScopeSelectedBootArtifacts }},
-		{name: "other lane", edit: func(r *lifecycle.Release) { r.Lane = lifecycle.LanePipeline }},
-		{name: "other subject", edit: func(r *lifecycle.Release) { r.Subject += "b" }},
-		{name: "no hello", edit: func(r *lifecycle.Release) { r.Artifacts = []lifecycle.Artifact{{Name: "other"}} }},
-		{name: "no artifacts", edit: func(r *lifecycle.Release) { r.Artifacts = nil }},
+		{name: "hello publication", edit: func(*lifecycle.Release) {}},
+		{name: "other scope", edit: func(r *lifecycle.Release) { r.Scope = lifecycle.ScopeSelectedBootArtifacts }, failed: []string{"scope"}},
+		{name: "other lane", edit: func(r *lifecycle.Release) { r.Lane = lifecycle.LanePipeline }, failed: []string{"lane"}},
+		{name: "other subject", edit: func(r *lifecycle.Release) { r.Subject += "b" }, failed: []string{"subject"}},
+		{name: "no hello", edit: func(r *lifecycle.Release) { r.Artifacts = []lifecycle.Artifact{{Name: "other"}} }, failed: []string{"no hello output among 1"}},
+		{name: "no artifacts", edit: func(r *lifecycle.Release) { r.Artifacts = nil }, failed: []string{"no hello output among 0"}},
+		{name: "lane and subject", edit: func(r *lifecycle.Release) { r.Lane, r.Subject = lifecycle.LanePipeline, "" }, failed: []string{"lane", "subject"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			description := valid
 			description.Artifacts = slices.Clone(valid.Artifacts)
 			tc.edit(&description)
-			if err := checkLocalDescription(description, reference); (err == nil) != tc.valid {
-				t.Fatalf("checkLocalDescription = %v, want valid=%v", err, tc.valid)
+			err := checkLocalDescription(description, reference)
+			if (err == nil) != (len(tc.failed) == 0) {
+				t.Fatalf("checkLocalDescription = %v, want failures %q", err, tc.failed)
+			}
+			if err == nil {
+				return
+			}
+			for _, binding := range []string{"lane", "scope", "subject", "no hello output"} {
+				reported := strings.Contains(err.Error(), binding)
+				wanted := slices.ContainsFunc(tc.failed, func(f string) bool { return strings.HasPrefix(f, binding) })
+				if reported != wanted {
+					t.Errorf("error %q reports %s=%v, want %v", err, binding, reported, wanted)
+				}
+			}
+			for _, f := range tc.failed {
+				if !strings.Contains(err.Error(), f) {
+					t.Errorf("error %q does not report %q", err, f)
+				}
 			}
 		})
 	}
