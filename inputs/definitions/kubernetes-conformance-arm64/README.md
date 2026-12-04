@@ -56,7 +56,7 @@ bin/nvkr definition validate \
 bin/nvkr run plan \
   --definition inputs/definitions/kubernetes-conformance-arm64/definition.yaml \
   --environment inputs/environments/local-conformance-tools-arm64.yaml \
-  --json
+  --format json
 bin/nvkr run local \
   --definition inputs/definitions/kubernetes-conformance-arm64/definition.yaml \
   --environment inputs/environments/local-conformance-tools-arm64.yaml \

@@ -57,12 +57,13 @@ the profile's configured supported checks; one positional name selects that conf
 flags before the optional check name, following the existing CLI parser convention:
 
 ```sh
-nvkr test --config validation.json --workspace .nvkr/validation
-nvkr test --config validation.json --workspace .nvkr/validation cluster-conformance
+nvkr test --validation-config validation.json --workspace .nvkr/validation
+nvkr test --validation-config validation.json --workspace .nvkr/validation cluster-conformance
 ```
 
 The former `nvkr validate` spelling is a deprecated alias: it runs the same checks and writes a notice to
 stderr. SDK callers use `Client.Test`; `Client.Validate` forwards to it during the two-minor-release window.
+The deprecated `--config` flag also remains accepted for two minor releases and emits its own notice on stderr.
 Result schemas, canonical stdout and exit statuses are unchanged.
 
 Published-source execution requires Linux support. The [complete local Run route](#complete-local-diagnostic-runs)

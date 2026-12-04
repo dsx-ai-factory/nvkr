@@ -271,7 +271,7 @@ func (s *nativeSiteAttempt) runConformance(ctx context.Context, runner Runner, t
 
 func captureNativeConformance(ctx context.Context, runner Runner, cfg nativeConformanceConfig, scratch, profilePath, reports string) ([]byte, error) {
 	invocation := nativeConformanceInvocation(runner, cfg.repository, scratch)
-	return invocation.Capture(ctx, []string{cfg.nvkr, "test", "--config", profilePath, "--workspace", reports}, "tenant-conformance", 0)
+	return invocation.Capture(ctx, []string{cfg.nvkr, "test", "--validation-config", profilePath, "--workspace", reports}, "tenant-conformance", 0)
 }
 
 func nativeConformanceInvocation(runner Runner, repository, scratch string) Runner {

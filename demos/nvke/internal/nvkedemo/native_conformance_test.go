@@ -315,7 +315,7 @@ func TestNativeConformanceChildReceivesTestArguments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := strings.Join([]string{program, "test", "--config", profile, "--workspace", reports, ""}, "\n")
+	want := strings.Join([]string{program, "test", "--validation-config", profile, "--workspace", reports, ""}, "\n")
 	if string(raw) != want {
 		t.Fatalf("conformance child arguments = %q, want %q", raw, want)
 	}

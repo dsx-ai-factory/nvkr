@@ -79,7 +79,7 @@ After execution has written the Run record:
 
 ```sh
 bin/nvkr run inspect --record ".nvkr/runs/$NVKR_ATTEMPT/lifecycle.json"
-bin/nvkr run inspect --record ".nvkr/runs/$NVKR_ATTEMPT/lifecycle.json" --json
+bin/nvkr run inspect --record ".nvkr/runs/$NVKR_ATTEMPT/lifecycle.json" --format json
 ```
 
 The Plan explains intended work; the Run records actual results. A Build Digest identifies logical

@@ -247,6 +247,9 @@ func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
 		}},
 	}}
 	for _, leaf := range command.Subcommands {
+		if leaf.Name == "local" {
+			deprecatedNames(jsonOutputFormat(leaf), map[string]string{"--json": "--format json"})
+		}
 		if leaf.Hidden {
 			continue
 		}

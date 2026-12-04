@@ -53,7 +53,7 @@ do not infer an OCI feature version from the V2 base endpoint or request a hidde
 
 ## Run diagnostic suites
 
-Use `nvkr test --config <validation-profile> [check-name]` only for an explicitly requested suite run
+Use `nvkr test --validation-config <validation-profile> [check-name]` only for an explicitly requested suite run
 against built artifacts. Read the [diagnostic checks guide](../../../../docs/external-test-output-contract.md#run-configured-diagnostic-checks)
 for supported sources, prerequisites and capture limits. These outputs grant no qualification authority.
 `definition validate` and `catalog validate` remain offline input checks; the old top-level `validate`
@@ -71,11 +71,11 @@ The normal validation sequence uses:
 
 ```sh
 bin/nvkr definition validate --definition <definition-file>
-bin/nvkr run plan --definition <definition-file> --environment <environment-file> --json
+bin/nvkr run plan --definition <definition-file> --environment <environment-file> --format json
 bin/nvkr run diff --before <baseline-plan> --after <changed-plan> --format json
 ```
 
-Angle-bracket values are placeholders, not runnable examples. Save `run plan --json` stdout unchanged as the
+Angle-bracket values are placeholders, not runnable examples. Save `run plan --format json` stdout unchanged as the
 canonical Plan; pretty JSON is display-only. For newly created inputs without a valid baseline, explain their
 new required outputs instead of fabricating a comparison.
 

@@ -47,6 +47,30 @@ func TestObjectStoreEnvironmentAdmission(t *testing.T) {
 		{"bucket control", func(x *Environment) { x.Publication.ObjectStores[0].S3.Bucket = "synthetic\x01bucket" }, e.CodeInvalidCatalog},
 		{"bucket invalid UTF8", func(x *Environment) { x.Publication.ObjectStores[0].S3.Bucket = "synthetic\xffbucket" }, e.CodeInvalidCatalog},
 		{"owner", func(x *Environment) { x.Publication.ObjectStores[0].S3.ExpectedBucketOwner = "unknown" }, e.CodeTrustPolicyMissing},
+		{"owner reference", func(x *Environment) {
+			s3 := x.Publication.ObjectStores[0].S3
+			s3.ExpectedBucketOwner, s3.ExpectedBucketOwnerRef = "", "github:S3_BUCKET_OWNER"
+		}, ""},
+		{"owner literal and reference", func(x *Environment) {
+			x.Publication.ObjectStores[0].S3.ExpectedBucketOwnerRef = "github:S3_BUCKET_OWNER"
+		}, e.CodeTrustPolicyMissing},
+		{"owner neither", func(x *Environment) { x.Publication.ObjectStores[0].S3.ExpectedBucketOwner = "" }, e.CodeTrustPolicyMissing},
+		{"owner reference value", func(x *Environment) {
+			s3 := x.Publication.ObjectStores[0].S3
+			s3.ExpectedBucketOwner, s3.ExpectedBucketOwnerRef = "", "123456789012"
+		}, e.CodeTrustPolicyMissing},
+		{"owner reference not a variable name", func(x *Environment) {
+			s3 := x.Publication.ObjectStores[0].S3
+			s3.ExpectedBucketOwner, s3.ExpectedBucketOwnerRef = "", "github:S3-BUCKET.OWNER"
+		}, e.CodeTrustPolicyMissing},
+		{"owner reference reserved name", func(x *Environment) {
+			s3 := x.Publication.ObjectStores[0].S3
+			s3.ExpectedBucketOwner, s3.ExpectedBucketOwnerRef = "", "github:GITHUB_OWNER"
+		}, e.CodeTrustPolicyMissing},
+		{"owner reference reuses role variable", func(x *Environment) {
+			s3 := x.Publication.ObjectStores[0].S3
+			s3.ExpectedBucketOwner, s3.ExpectedBucketOwnerRef = "", "github:s3_publish_role"
+		}, e.CodeTrustPolicyMissing},
 		{"role value", func(x *Environment) {
 			x.Publication.ObjectStores[0].S3.RoleRef = "arn:aws:iam::123456789012:role/publisher"
 		}, e.CodeTrustPolicyMissing},
