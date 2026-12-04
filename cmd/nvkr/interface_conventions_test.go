@@ -50,6 +50,8 @@ var interfaceExceptions = map[string]string{
 
 	"catalog pin-artifacts | R07 | --arch": "P14: platform and Run inputs",
 
+	"catalog refresh | R04 | --json": "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
+
 	"catalog show | R03 | --data": "P08: catalog aliases",
 
 	"catalog show | R03 | --dir": "P08: catalog aliases",
@@ -68,6 +70,8 @@ var interfaceExceptions = map[string]string{
 
 	"definition init | R04 | --format packaging": "P12: output format",
 
+	"explain | R04 | --json": "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
+
 	"explain | R11 | arguments FILE": "P15: presentation and arguments",
 
 	"release browse | R04 | --kind packaging": "P12: output format",
@@ -85,6 +89,14 @@ var interfaceExceptions = map[string]string{
 	"run check-artifacts | R10 | --ui missing": "P15: presentation and arguments",
 
 	"run generate | R06 | --runtime boolean": "P07: runtime plan",
+
+	"run inspect | R04 | --json": "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
+
+	"run list | R04 | --json": "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
+
+	"run local | R04 | --json": "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
+
+	"run plan | R04 | --json": "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
 
 	"run qualify | R03 | --policy": "P10: qualification policy",
 
