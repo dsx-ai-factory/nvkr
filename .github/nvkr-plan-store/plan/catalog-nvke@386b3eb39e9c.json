@@ -283,8 +283,8 @@
       "sourceDateEpoch": 1793913052,
       "tag": "nktp/v0.1.0",
       "toolchainImages": {
-        "amd64": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
-        "arm64": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b"
+        "amd64": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+        "arm64": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5"
       },
       "treeHash": "4125b283eacc8842210bf405e7dc5f04090e8b05",
       "vendorCommand": [
@@ -314,7 +314,7 @@
       "repo": "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline",
       "sourceDateEpoch": 1793913052,
       "tag": "nktp/v0.1.0",
-      "toolchainImage": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
+      "toolchainImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
       "treeHash": "4125b283eacc8842210bf405e7dc5f04090e8b05",
       "vendorCommand": [
         "sh",
@@ -663,8 +663,8 @@
       "sourceDateEpoch": 1793236039,
       "tag": "v0.23.0",
       "toolchainImages": {
-        "amd64": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
-        "arm64": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b"
+        "amd64": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+        "arm64": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5"
       },
       "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
       "vendorCommand": [
@@ -681,7 +681,7 @@
       "buildCommand": [
         "sh",
         "-ec",
-        "buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/. --local dockerfile=/src/controller --opt platform=linux/{{.Arch}} --opt build-arg:GOLANG_IMAGE=docker.io/library/golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b --opt \"build-arg:BUILD_VERSION=$BUILD_VERSION\" --opt \"build-arg:GIT_VERSION=$GIT_VERSION\" --opt \"build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH\" --output type=oci,dest=/src/bin/nvke-controller-image-{{.Arch}}.oci.tar,oci-mediatypes=true"
+        "buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/. --local dockerfile=/src/controller --opt platform=linux/{{.Arch}} --opt build-arg:GOLANG_IMAGE=docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 --opt \"build-arg:BUILD_VERSION=$BUILD_VERSION\" --opt \"build-arg:GIT_VERSION=$GIT_VERSION\" --opt \"build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH\" --output type=oci,dest=/src/bin/nvke-controller-image-{{.Arch}}.oci.tar,oci-mediatypes=true"
       ],
       "builderType": "buildkit-rootless",
       "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
@@ -731,7 +731,7 @@
       "buildCommand": [
         "sh",
         "-ec",
-        "buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/. --local dockerfile=/src/controller --opt platform=linux/{{.Arch}} --opt build-arg:GOLANG_IMAGE=docker.io/library/golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b --opt \"build-arg:BUILD_VERSION=$BUILD_VERSION\" --opt \"build-arg:GIT_VERSION=$GIT_VERSION\" --opt \"build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH\" --output type=oci,dest=/src/bin/nvke-controller-image-{{.Arch}}.oci.tar,oci-mediatypes=true"
+        "buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/. --local dockerfile=/src/controller --opt platform=linux/{{.Arch}} --opt build-arg:GOLANG_IMAGE=docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 --opt \"build-arg:BUILD_VERSION=$BUILD_VERSION\" --opt \"build-arg:GIT_VERSION=$GIT_VERSION\" --opt \"build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH\" --output type=oci,dest=/src/bin/nvke-controller-image-{{.Arch}}.oci.tar,oci-mediatypes=true"
       ],
       "builderType": "buildkit-rootless",
       "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
@@ -808,7 +808,7 @@
       "repo": "https://github.com/dsx-ai-factory/nvke",
       "sourceDateEpoch": 1793236039,
       "tag": "v0.23.0",
-      "toolchainImage": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
+      "toolchainImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
       "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
       "writeDir": "bin"
     },
@@ -940,7 +940,7 @@
       "repo": "https://github.com/dsx-ai-factory/nvke",
       "sourceDateEpoch": 1793236039,
       "tag": "v0.23.0",
-      "toolchainImage": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
+      "toolchainImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
       "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
       "vendorCommand": [
         "bash",
@@ -975,7 +975,7 @@
       "repo": "https://github.com/dsx-ai-factory/nvke",
       "sourceDateEpoch": 1793236039,
       "tag": "v0.23.0",
-      "toolchainImage": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
+      "toolchainImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
       "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
       "vendorCommand": [
         "bash",
@@ -1010,7 +1010,7 @@
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
       "sourceDateEpoch": 1793236039,
       "tag": "v0.23.0",
-      "toolchainImage": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
+      "toolchainImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
       "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
       "vendorCommand": [
         "bash",
@@ -1046,7 +1046,7 @@
       "repo": "https://github.com/dsx-ai-factory/nvke",
       "sourceDateEpoch": 1793236039,
       "tag": "v0.23.0",
-      "toolchainImage": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
+      "toolchainImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
       "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
       "vendorCommand": [
         "bash",
@@ -1082,7 +1082,7 @@
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
       "sourceDateEpoch": 1793236039,
       "tag": "v0.23.0",
-      "toolchainImage": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
+      "toolchainImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
       "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
       "vendorCommand": [
         "bash",
@@ -1378,7 +1378,7 @@
     "nvke-cli": {
       "constraint": "v0.23.0",
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "toolchainImage": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
+      "toolchainImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
       "vendorCommand": [
         "bash",
         "-euc",
@@ -1390,7 +1390,7 @@
     "nvke-cli-local-site": {
       "constraint": "v0.23.0",
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "toolchainImage": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
+      "toolchainImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
       "vendorCommand": [
         "bash",
         "-euc",
@@ -1426,8 +1426,8 @@
       "constraint": "v0.23.0",
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
       "toolchainImagesByArch": {
-        "amd64": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
-        "arm64": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b"
+        "amd64": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+        "arm64": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5"
       },
       "vendorCommand": [
         "sh",
@@ -1440,7 +1440,7 @@
     "nvke-controller-module-tags": {
       "constraint": "v0.23.0",
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "toolchainImage": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b"
+      "toolchainImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5"
     },
     "nvke-deploy": {
       "constraint": "v0.23.0",
@@ -1505,7 +1505,7 @@
       "constraint": "0.1.0",
       "repo": "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline",
       "tagPrefix": "nktp/v",
-      "toolchainImage": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
+      "toolchainImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
       "vendorCommand": [
         "sh",
         "-euc",
@@ -1534,8 +1534,8 @@
       "repo": "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline.git",
       "tagPrefix": "nktp/v",
       "toolchainImagesByArch": {
-        "amd64": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
-        "arm64": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b"
+        "amd64": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+        "arm64": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5"
       },
       "vendorCommand": [
         "sh",
@@ -1548,7 +1548,7 @@
     "nvke-profiles": {
       "constraint": "v0.23.0",
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "toolchainImage": "docker.io/library/golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b"
+      "toolchainImage": "docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5"
     },
     "setup-go": {
       "constraint": "7.x",
@@ -1556,7 +1556,7 @@
       "repo": "https://github.com/actions/setup-go"
     },
     "syft": {
-      "constraint": "1.51.1",
+      "constraint": "1.57.2",
       "repo": "https://github.com/anchore/syft",
       "tool": {
         "executablePath": "syft",
@@ -1569,7 +1569,7 @@
       }
     },
     "syft-module-tags": {
-      "constraint": "1.51.x",
+      "constraint": "1.57.2",
       "repo": "https://github.com/anchore/syft",
       "tool": {
         "executablePath": "syft",
@@ -1590,38 +1590,38 @@
   "ToolPlatforms": {
     "syft": [
       {
-        "archiveDigest": "sha256:8fcb33017a0dc1058298c923c436d19dfa68ae93968e0b423248542e3afb9fc3",
-        "executableDigest": "sha256:abca2def61de9952fa06d3977bb1e064818facb9badfce502b450d3d6846a91f",
+        "archiveDigest": "sha256:ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b",
+        "executableDigest": "sha256:17cc40c1e40dbfdeb8c84b6d9928909bceb793f22e8a8023ef408625f1d96ec5",
         "executablePath": "syft",
         "format": "tar-gzip",
         "platform": "linux/amd64",
-        "url": "https://github.com/anchore/syft/releases/download/v1.51.1/syft_1.51.1_linux_amd64.tar.gz"
+        "url": "https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz"
       },
       {
-        "archiveDigest": "sha256:a7fd2b784e6664acd44719270574f6cd8c6864fc2b1700bf9099bd1cccda7d7f",
-        "executableDigest": "sha256:617cef943234e0cae184b4901414ca4059ad6c6923a9c9decb46f49f6a2c6573",
+        "archiveDigest": "sha256:8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6",
+        "executableDigest": "sha256:2bbe674996bbe831dcc68fa50b0c5e68acd728c5d9da7cc68d88713a9ef6b748",
         "executablePath": "syft",
         "format": "tar-gzip",
         "platform": "linux/arm64",
-        "url": "https://github.com/anchore/syft/releases/download/v1.51.1/syft_1.51.1_linux_arm64.tar.gz"
+        "url": "https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_arm64.tar.gz"
       }
     ],
     "syft-module-tags": [
       {
-        "archiveDigest": "sha256:8fcb33017a0dc1058298c923c436d19dfa68ae93968e0b423248542e3afb9fc3",
-        "executableDigest": "sha256:abca2def61de9952fa06d3977bb1e064818facb9badfce502b450d3d6846a91f",
+        "archiveDigest": "sha256:ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b",
+        "executableDigest": "sha256:17cc40c1e40dbfdeb8c84b6d9928909bceb793f22e8a8023ef408625f1d96ec5",
         "executablePath": "syft",
         "format": "tar-gzip",
         "platform": "linux/amd64",
-        "url": "https://github.com/anchore/syft/releases/download/v1.51.1/syft_1.51.1_linux_amd64.tar.gz"
+        "url": "https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz"
       },
       {
-        "archiveDigest": "sha256:a7fd2b784e6664acd44719270574f6cd8c6864fc2b1700bf9099bd1cccda7d7f",
-        "executableDigest": "sha256:617cef943234e0cae184b4901414ca4059ad6c6923a9c9decb46f49f6a2c6573",
+        "archiveDigest": "sha256:8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6",
+        "executableDigest": "sha256:2bbe674996bbe831dcc68fa50b0c5e68acd728c5d9da7cc68d88713a9ef6b748",
         "executablePath": "syft",
         "format": "tar-gzip",
         "platform": "linux/arm64",
-        "url": "https://github.com/anchore/syft/releases/download/v1.51.1/syft_1.51.1_linux_arm64.tar.gz"
+        "url": "https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_arm64.tar.gz"
       }
     ]
   },

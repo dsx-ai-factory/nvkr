@@ -335,7 +335,7 @@ components:
     - sh
     - -ec
     - buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/.
-      --local dockerfile=/src/controller --opt platform=linux/{{.Arch}} --opt build-arg:GOLANG_IMAGE=docker.io/library/golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b
+      --local dockerfile=/src/controller --opt platform=linux/{{.Arch}} --opt build-arg:GOLANG_IMAGE=docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
       --opt "build-arg:BUILD_VERSION=$BUILD_VERSION" --opt "build-arg:GIT_VERSION=$GIT_VERSION"
       --opt "build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" --output type=oci,dest=/src/bin/nvke-controller-image-{{.Arch}}.oci.tar,oci-mediatypes=true
     builderType: buildkit-rootless
@@ -667,17 +667,17 @@ imports:
     nvke-controller-local-site: nvke-controller
     nvkectl: nvkectl-release
   path: ../shared/nvke.yaml
-  sha256: 90dbe40c5ce58b88c2722343db8a12f8f2ea4ad7f853fd20a8f69fb908994def
+  sha256: 9dba03d4ea1a3969884c2e1ba7229756277618e0ebc411ef8dbebd316ebcd495
   sources:
     nvke-cli: nvke-cli
     nvke-cli-local-site: nvke-cli-local-site-arm64
     nvke-controller: nvke-controller
 - path: ../shared/syft.yaml
-  sha256: 17aaf50bd52ce3e979d6bdd7aaed43c23f363862028c30a3834d2d44128e6207
+  sha256: 79eece1d502d8de4642bbefca09daceac564d15f0bfa4fcca3a2578aadc09435
   sources:
     syft: syft-native
 - path: ../shared/controller-profiles.yaml
-  sha256: c6273cedf8c36b19509ec1933d57c680b0651539d21bda3048b1ad1a2e6f146f
+  sha256: 4bac092b12dfb4fef25ecbddbb4c96fb87b86f43afd28993cf98402e29b264f1
   sources:
     nvke-profiles: nvke-profiles
 - path: ../shared/capnico.yaml
@@ -687,13 +687,13 @@ imports:
 - components:
     nvkectl-local-site: nvkectl
   path: ../shared/nvke.yaml
-  sha256: 90dbe40c5ce58b88c2722343db8a12f8f2ea4ad7f853fd20a8f69fb908994def
+  sha256: 9dba03d4ea1a3969884c2e1ba7229756277618e0ebc411ef8dbebd316ebcd495
   sourceNames:
     nvke-cli: nvke-cli-local-site
 - components:
     nvkectl-module-tags: nvkectl-release
   path: ../shared/nvke.yaml
-  sha256: 90dbe40c5ce58b88c2722343db8a12f8f2ea4ad7f853fd20a8f69fb908994def
+  sha256: 9dba03d4ea1a3969884c2e1ba7229756277618e0ebc411ef8dbebd316ebcd495
   sourceNames:
     nvke-cli: nvke-cli
 kind: SourceBuildRegistry
@@ -778,8 +778,8 @@ sources:
     constraint: v0.23.0
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainImagesByArch:
-      amd64: golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b
-      arm64: golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b
+      amd64: golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+      arm64: golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
     vendorCommand:
     - sh
     - -euc
@@ -821,7 +821,7 @@ sources:
   nvke-controller-module-tags:
     constraint: v0.23.0
     repo: https://github.com/dsx-ai-factory/nvke
-    toolchainImage: golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b
+    toolchainImage: golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
   nvke-deploy:
     constraint: v0.23.0
     pinSet:
@@ -870,7 +870,7 @@ sources:
     constraint: 0.1.0
     tagPrefix: nktp/v
     repo: https://github.com/dsx-ai-factory/nvke-telemetry-pipeline
-    toolchainImage: golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b
+    toolchainImage: golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
     vendorCommand:
     - sh
     - -euc
@@ -935,14 +935,14 @@ sources:
     tagPrefix: nktp/v
     repo: https://github.com/dsx-ai-factory/nvke-telemetry-pipeline.git
     toolchainImagesByArch:
-      amd64: golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b
-      arm64: golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b
+      amd64: golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+      arm64: golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
     vendorCommand:
     - sh
     - -euc
     - {file: scripts/vendor-nktp-helm.sh.tmpl}
   syft-module-tags:
-    constraint: 1.51.x
+    constraint: 1.57.2
     repo: https://github.com/anchore/syft
     tool:
       executablePath: syft

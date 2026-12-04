@@ -7,7 +7,7 @@ metadata:
   name: nvsentinel-os-amd64-local
   description: Docker and KVM on a local Linux AMD64 development host; not a production
     runner profile.
-utilityContainer: docker.io/library/golang@sha256:2d658507a011f1eadc0114d7a421b312b2e77d9042a24036a26e267cc9231677
+utilityContainer: docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
 utilityPlatform: linux/amd64
 executionClasses:
 - name: linux-amd64-kvm-local-docker

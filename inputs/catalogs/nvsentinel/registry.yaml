@@ -1375,7 +1375,7 @@ sources:
       GOTOOLCHAIN=local GOWORK=off go mod vendor
       GOTOOLCHAIN=local GOWORK=off go mod verify
   syft:
-    constraint: 1.51.1
+    constraint: 1.57.2
     repo: https://github.com/anchore/syft
     tool:
       executablePath: syft

@@ -27,6 +27,10 @@ func TestToolchainAccessClassification(t *testing.T) {
 		{"public shorthand", "golang", false, ""},
 		{"public explicit", "docker.io/library/golang", false, ""},
 		{"public canonical", "index.docker.io/library/golang", false, ""},
+		{"public tagged shorthand", "golang:1.27.4", false, ""},
+		{"public tagged explicit", "docker.io/library/golang:1.27.4", false, ""},
+		{"private tagged child", "ghcr.io/example/tools/packer:1.16.2", true, ""},
+		{"tagged foreign owner", "ghcr.io/foreign/tools/packer:1.16.2", false, e.CodeEngineCapability},
 		{"foreign owner", "ghcr.io/foreign/tools/packer", false, e.CodeEngineCapability},
 		{"owner lookalike", "ghcr.io/example-other/tools/packer", false, e.CodeEngineCapability},
 		{"root lookalike", "ghcr.io/example/tools-other/packer", false, e.CodeEngineCapability},
@@ -45,7 +49,7 @@ func TestToolchainAccessClassification(t *testing.T) {
 			}
 		})
 	}
-	for _, image := range []string{"ghcr.io/example/tools:latest", "ghcr.io/example/tools@sha256:abc", "sha256:" + strings.Repeat("a", 64)} {
+	for _, image := range []string{"ghcr.io/example/tools:latest", "golang:1.27.4", "golang:1.27.4@sha256:abc", "ghcr.io/example/tools@sha256:abc", "sha256:" + strings.Repeat("a", 64)} {
 		for _, classify := range []func(string) (bool, error){access.ClassifyImage, classifier.ClassifyImage} {
 			if _, err := classify(image); !toolchainErrorCode(err, e.CodeUnpinnedInput) {
 				t.Fatalf("unpinned image: %v", err)

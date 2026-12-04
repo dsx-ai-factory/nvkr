@@ -1,7 +1,7 @@
 {
   "outputs": {
     "aicr-inventory": {
-      "buildDigest": "sha256:6db14480413c0cb3efd809943583e3821ae0fd2e4d1e663de71f501ef87f0e9b"
+      "buildDigest": "sha256:8618b82fb3fd2249ffa558f198a527b271a3a7e7f472304217e95736cf19bd35"
     }
   },
   "repositoryPrefix": "ghcr.io/dsx-ai-factory/nvkr/nightly/nvke",
