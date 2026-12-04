@@ -240,6 +240,18 @@ func run(ctx context.Context) (resultErr error) {
 	if profile {
 		report = fmt.Sprintf("PASS: local publication profile, ephemeral key (unqualified-local-execution)\nplatform: %s\nruntime: %s\nreference: %s\nelapsed: %s\nreal cosign key signature and provenance attestation verified by the artifact-publication consumer in the local execution lane; full-mirror copy to a throwaway loopback S3 over TLS with a run-time CA and identity, restored and verified from S3 alone in the local lane; registry read-back and isolated greeting: pass\nnegative proof: the pipeline-attested lane refused the local key policy for the registry and S3 copies, a different local key verified neither, and GitHub generation refused the profile\nLocal publications are disposable interoperability evidence, never release, qualification or provider acceptance.\n", platform, engine, reference, time.Since(started).Round(time.Second))
 	}
+	return writeReport(work, report, signer)
+}
+
+// writeReport removes the session's private key before recording a pass, so a
+// cleanup failure cannot leave a passing report; the deferred close covers
+// earlier exits.
+func writeReport(work, report string, signer *localSigner) error {
+	if signer != nil {
+		if err := signer.close(); err != nil {
+			return err
+		}
+	}
 	if err := os.WriteFile(filepath.Join(work, "qualification.txt"), []byte(report), 0o644); err != nil {
 		return err
 	}
