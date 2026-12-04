@@ -46,11 +46,11 @@ binary-scan finding is not cleared by tool compilation or demo checks. Installin
 containerd daemon or make Docker's API a containerd endpoint. Tool acquisition, native compilation and daemon
 readiness remain separate from complete demo acceptance.
 
-The tagged-release `native-capi-exec-init-image` pins the CAPI init image parent that NVKE v0.23.0
-selects. NVKE main pins its own parent, so the separately reviewed `native-capi-exec-init-image-main`
+The tagged-release `native-capi-exec-init-image` pins the CAPI init image parent that NVKE v0.24.0
+selects; it currently equals the `-main` parent. NVKE main pins its own parent, so the separately reviewed `native-capi-exec-init-image-main`
 acquisition follows current main, and exact-main local source preparation for the nightly selects it in
 place of the tagged acquisition. The runtime still verifies the source-owned image parent exactly. The
-`-main` lock entry keeps the `nvke-deploy` tag, `v0.23.0`, so it does not record which NVKE main commit
+`-main` lock entry keeps the `nvke-deploy` tag, `v0.24.0`, so it does not record which NVKE main commit
 selects the parent; each repin change records that commit instead. A nightly that freezes a commit from
 before a parent change still selects the newer acquisition and fails the runtime comparison.
 

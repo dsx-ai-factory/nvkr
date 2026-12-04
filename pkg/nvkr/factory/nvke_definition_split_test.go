@@ -24,7 +24,6 @@ var nvkeSplitFamilies = []struct {
 }{
 	{"core", 21, 25},
 	{"services", 34, 34},
-	{"telemetry", 17, 17},
 	{"disks", 4, 4},
 	{"disks-ubuntu24", 4, 4},
 }

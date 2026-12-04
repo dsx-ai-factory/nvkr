@@ -100,7 +100,7 @@
         "buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/. --local dockerfile=/src --opt platform=linux/{{.Arch}} --opt \"build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH\" --output type=oci,dest=/src/bin/capnico-controller-{{.Arch}}.oci.tar,oci-mediatypes=true,rewrite-timestamp=true"
       ],
       "builderType": "buildkit-rootless",
-      "commit": "30882520888ab7bb75d125cb7bb9aa89e48acd6a",
+      "commit": "ce8599df59477caee27ffc0b050fc9bcc113bffa",
       "fromSource": true,
       "outputType": "oci-image",
       "platforms": [
@@ -108,10 +108,10 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/cluster-api-provider-nico",
-      "sourceDateEpoch": 1789170151,
-      "tag": "v0.0.45",
+      "sourceDateEpoch": 1796059159,
+      "tag": "v0.3.0",
       "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
-      "treeHash": "4bc81a40160d655bddaadc1b96f9413703351b0e",
+      "treeHash": "e346088dfea27865574fbcff96dc655fd8ac10fa",
       "writeDir": "bin"
     },
     "cert-manager-cainjector-image": {
@@ -191,7 +191,7 @@
         "buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/. --local dockerfile=/src/cluster-api-provider-provisioned --opt platform=linux/{{.Arch}} --opt \"build-arg:BUILD_VERSION=$BUILD_VERSION\" --output type=oci,dest=/src/bin/cluster-api-provider-provisioned-image-{{.Arch}}.oci.tar,oci-mediatypes=true"
       ],
       "builderType": "buildkit-rootless",
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": true,
       "outputType": "oci-image",
       "platforms": [
@@ -199,12 +199,12 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1793236039,
-      "tag": "v0.23.0",
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0",
       "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
-      "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+      "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
       "versionStamp": {
-        "BUILD_VERSION": "v0.23.0"
+        "BUILD_VERSION": "v0.24.0"
       },
       "writeDir": "bin"
     },
@@ -216,7 +216,7 @@
         "buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/. --local dockerfile=/src/cluster-api-provider-provisioned --opt platform=linux/{{.Arch}} --opt \"build-arg:BUILD_VERSION=$BUILD_VERSION\" --output type=oci,dest=/src/bin/cluster-api-provider-provisioned-image-{{.Arch}}.oci.tar,oci-mediatypes=true"
       ],
       "builderType": "buildkit-rootless",
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": true,
       "outputType": "oci-image",
       "platforms": [
@@ -224,12 +224,12 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "sourceDateEpoch": 1793236039,
-      "tag": "v0.23.0",
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0",
       "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
-      "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+      "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
       "versionStamp": {
-        "BUILD_VERSION": "git-2cfd00081b468d85a4894ec17e9deac13c9d8169"
+        "BUILD_VERSION": "git-bf25577b9f24e0f964f7fd8e449304270708e11e"
       },
       "writeDir": "bin"
     },
@@ -295,6 +295,50 @@
         }
       ],
       "writeDir": "charts"
+    },
+    "nktp-chart-ngc": {
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
+      "fromSource": false,
+      "outputType": "raw",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:c86a00088deec847d0bc390ee7b9f4752be0d4d6aa761da94ad7cb729d8beb80",
+          "arm64": "sha256:c86a00088deec847d0bc390ee7b9f4752be0d4d6aa761da94ad7cb729d8beb80"
+        },
+        "evidence": {
+          "none": true
+        },
+        "url": "https://helm.ngc.nvidia.com/nvidia/charts/nktp-0.2.0.tgz"
+      },
+      "repo": "https://github.com/dsx-ai-factory/nvke",
+      "sourceDateEpoch": 1796088469,
+      "tag": "0.2.0"
+    },
+    "nktp-chart-ngc-native-site": {
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
+      "fromSource": false,
+      "outputType": "raw",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:c86a00088deec847d0bc390ee7b9f4752be0d4d6aa761da94ad7cb729d8beb80",
+          "arm64": "sha256:c86a00088deec847d0bc390ee7b9f4752be0d4d6aa761da94ad7cb729d8beb80"
+        },
+        "evidence": {
+          "none": true
+        },
+        "url": "https://helm.ngc.nvidia.com/nvidia/charts/nktp-0.2.0.tgz"
+      },
+      "repo": "https://github.com/dsx-ai-factory/nvke.git",
+      "sourceDateEpoch": 1796088469,
+      "tag": "0.2.0"
     },
     "nktp-chart-release": {
       "artifactPath": "charts/nktp-0.1.0.tgz",
@@ -517,7 +561,7 @@
         "buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/. --local dockerfile=/src/controller --opt platform=linux/{{.Arch}} --opt \"build-arg:BUILD_VERSION=$BUILD_VERSION\" --opt \"build-arg:GIT_VERSION=$GIT_VERSION\" --opt \"build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH\" --output type=oci,dest=/src/bin/nvke-controller-image-{{.Arch}}.oci.tar,oci-mediatypes=true"
       ],
       "builderType": "buildkit-rootless",
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": true,
       "outputType": "oci-image",
       "platforms": [
@@ -525,27 +569,27 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1793236039,
-      "tag": "v0.23.0",
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0",
       "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
-      "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+      "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
       "versionStamp": {
-        "BUILD_VERSION": "v0.23.0",
-        "GIT_VERSION": "2cfd00081b468d85a4894ec17e9deac13c9d8169"
+        "BUILD_VERSION": "v0.24.0",
+        "GIT_VERSION": "bf25577b9f24e0f964f7fd8e449304270708e11e"
       },
       "writeDir": "bin"
     },
     "nvke-controller-chart": {
-      "artifactPath": "charts/nvke-controller-0.23.0.tgz",
+      "artifactPath": "charts/nvke-controller-0.24.0.tgz",
       "buildCommand": [
         "package",
         "controller/deploy/charts/controller",
-        "--version=0.23.0",
-        "--app-version=v0.23.0",
+        "--version=0.24.0",
+        "--app-version=v0.24.0",
         "--destination=charts/"
       ],
       "builderType": "oci-hermetic",
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": true,
       "helm": {
         "chart": ".",
@@ -563,7 +607,7 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1793236039,
+      "sourceDateEpoch": 1796088469,
       "sourceRecipe": {
         "artifactPath": "charts/nvke-controller-{{.ReleaseVersion}}.tgz",
         "buildCommand": [
@@ -573,11 +617,11 @@
           "--app-version={{.Tag}}",
           "--destination=charts/"
         ],
-        "commitVersion": "0.23.0"
+        "commitVersion": "0.24.0"
       },
-      "tag": "v0.23.0",
+      "tag": "v0.24.0",
       "toolchainImage": "alpine/helm@sha256:a6cf54599ccb99d90cf0712b30f03fdb3cab062e6b94e0418cc4db7e8a1464b2",
-      "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+      "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
       "vendorCommand": [
         "dependency",
         "build",
@@ -586,14 +630,14 @@
       "writeDir": "charts"
     },
     "nvke-controller-chart-local-site": {
-      "artifactPath": "charts/nvke-controller-0.23.0.tgz",
+      "artifactPath": "charts/nvke-controller-0.24.0.tgz",
       "buildCommand": [
         "sh",
         "-euc",
-        "helm package controller/deploy/charts/controller --version=0.23.0 --app-version=v0.23.0 --destination=charts/"
+        "helm package controller/deploy/charts/controller --version=0.24.0 --app-version=v0.24.0 --destination=charts/"
       ],
       "builderType": "oci-hermetic",
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": true,
       "helm": {
         "chart": ".",
@@ -610,7 +654,7 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "sourceDateEpoch": 1793236039,
+      "sourceDateEpoch": 1796088469,
       "sourceRecipe": {
         "artifactPath": "charts/nvke-controller-{{.ReleaseVersion}}.tgz",
         "buildCommand": [
@@ -618,13 +662,13 @@
           "-euc",
           "helm package controller/deploy/charts/controller --version={{.ReleaseVersion}} --app-version={{.Tag}} --destination=charts/"
         ],
-        "commitVersion": "0.23.0"
+        "commitVersion": "0.24.0"
       },
-      "tag": "v0.23.0",
+      "tag": "v0.24.0",
       "toolchainImages": {
         "arm64": "sha256:8fae65b2d2366fe8370d8e10f34ef5c11c43a8341bb727bb48b2fa2b1035dbf0"
       },
-      "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+      "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
       "vendorCommand": [
         "helm",
         "dependency",
@@ -642,7 +686,7 @@
         "--destination=charts/"
       ],
       "builderType": "oci-hermetic",
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": true,
       "helm": {
         "chart": ".",
@@ -660,13 +704,13 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "sourceDateEpoch": 1793236039,
-      "tag": "v0.23.0",
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0",
       "toolchainImages": {
         "amd64": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
         "arm64": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b"
       },
-      "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+      "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
       "vendorCommand": [
         "sh",
         "-euc",
@@ -681,23 +725,23 @@
       "buildCommand": [
         "sh",
         "-ec",
-        "buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/. --local dockerfile=/src/controller --opt platform=linux/{{.Arch}} --opt build-arg:GOLANG_IMAGE=docker.io/library/golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b --opt \"build-arg:BUILD_VERSION=$BUILD_VERSION\" --opt \"build-arg:GIT_VERSION=$GIT_VERSION\" --opt \"build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH\" --output type=oci,dest=/src/bin/nvke-controller-image-{{.Arch}}.oci.tar,oci-mediatypes=true"
+        "buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/. --local dockerfile=/src/controller --opt platform=linux/{{.Arch}} --opt build-arg:GOLANG_IMAGE=docker.io/library/golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c --opt \"build-arg:BUILD_VERSION=$BUILD_VERSION\" --opt \"build-arg:GIT_VERSION=$GIT_VERSION\" --opt \"build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH\" --output type=oci,dest=/src/bin/nvke-controller-image-{{.Arch}}.oci.tar,oci-mediatypes=true"
       ],
       "builderType": "buildkit-rootless",
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": true,
       "outputType": "oci-image",
       "platforms": [
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "sourceDateEpoch": 1793236039,
-      "tag": "v0.23.0",
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0",
       "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
-      "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+      "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
       "versionStamp": {
-        "BUILD_VERSION": "v0.23.0",
-        "GIT_VERSION": "2cfd00081b468d85a4894ec17e9deac13c9d8169"
+        "BUILD_VERSION": "v0.24.0",
+        "GIT_VERSION": "bf25577b9f24e0f964f7fd8e449304270708e11e"
       },
       "writeDir": "bin"
     },
@@ -709,20 +753,20 @@
         "buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src --local dockerfile=/src/controller --opt platform=linux/amd64 --opt \"build-arg:BUILD_VERSION=$BUILD_VERSION\" --opt \"build-arg:GIT_VERSION=$GIT_VERSION\" --opt \"build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH\" --output type=oci,dest=/src/bin/nvke-controller.oci.tar,oci-mediatypes=true"
       ],
       "builderType": "buildkit-rootless",
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": true,
       "outputType": "oci-image",
       "platforms": [
         "linux/amd64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1793236039,
-      "tag": "v0.23.0",
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0",
       "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
-      "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+      "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
       "versionStamp": {
-        "BUILD_VERSION": "v0.23.0",
-        "GIT_VERSION": "2cfd00081b468d85a4894ec17e9deac13c9d8169"
+        "BUILD_VERSION": "v0.24.0",
+        "GIT_VERSION": "bf25577b9f24e0f964f7fd8e449304270708e11e"
       },
       "writeDir": "bin"
     },
@@ -731,10 +775,10 @@
       "buildCommand": [
         "sh",
         "-ec",
-        "buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/. --local dockerfile=/src/controller --opt platform=linux/{{.Arch}} --opt build-arg:GOLANG_IMAGE=docker.io/library/golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b --opt \"build-arg:BUILD_VERSION=$BUILD_VERSION\" --opt \"build-arg:GIT_VERSION=$GIT_VERSION\" --opt \"build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH\" --output type=oci,dest=/src/bin/nvke-controller-image-{{.Arch}}.oci.tar,oci-mediatypes=true"
+        "buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/. --local dockerfile=/src/controller --opt platform=linux/{{.Arch}} --opt build-arg:GOLANG_IMAGE=docker.io/library/golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c --opt \"build-arg:BUILD_VERSION=$BUILD_VERSION\" --opt \"build-arg:GIT_VERSION=$GIT_VERSION\" --opt \"build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH\" --output type=oci,dest=/src/bin/nvke-controller-image-{{.Arch}}.oci.tar,oci-mediatypes=true"
       ],
       "builderType": "buildkit-rootless",
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": true,
       "outputType": "oci-image",
       "platforms": [
@@ -742,13 +786,13 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "sourceDateEpoch": 1793236039,
-      "tag": "v0.23.0",
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0",
       "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
-      "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+      "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
       "versionStamp": {
-        "BUILD_VERSION": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-        "GIT_VERSION": "2cfd00081b468d85a4894ec17e9deac13c9d8169"
+        "BUILD_VERSION": "bf25577b9f24e0f964f7fd8e449304270708e11e",
+        "GIT_VERSION": "bf25577b9f24e0f964f7fd8e449304270708e11e"
       },
       "writeDir": "bin"
     },
@@ -760,7 +804,7 @@
         "buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/. --local dockerfile=/src/nvkr-controller-profiles --opt platform=linux/{{.Arch}} --opt \"build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH\" --output type=oci,dest=/src/bin/nvke-controller-profiles-image-{{.Arch}}.oci.tar,oci-mediatypes=true"
       ],
       "builderType": "buildkit-rootless",
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": true,
       "outputType": "oci-image",
       "patches": [
@@ -775,10 +819,10 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1793236039,
-      "tag": "v0.23.0",
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0",
       "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
-      "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+      "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
       "writeDir": "bin"
     },
     "nvke-helm": {
@@ -789,7 +833,7 @@
         "tar --sort=name --mtime=\"@$SOURCE_DATE_EPOCH\" --owner=0 --group=0 --numeric-owner -C /src/controller/deploy/charts -cf /src/bin/nvke-helm.tar controller"
       ],
       "builderType": "oci-hermetic",
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": true,
       "helm": {
         "chart": ".",
@@ -806,10 +850,10 @@
         "linux/amd64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1793236039,
-      "tag": "v0.23.0",
-      "toolchainImage": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
-      "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0",
+      "toolchainImage": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
+      "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
       "writeDir": "bin"
     },
     "nvke-local-profiles": {
@@ -822,7 +866,7 @@
         }
       ],
       "builderType": "buildkit-rootless",
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": true,
       "outputType": "oci-image",
       "platforms": [
@@ -830,10 +874,10 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "sourceDateEpoch": 1793236039,
-      "tag": "v0.23.0",
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0",
       "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
-      "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+      "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
       "writeDir": "bin"
     },
     "nvke-local-profiles-nvidia": {
@@ -846,7 +890,7 @@
         }
       ],
       "builderType": "buildkit-rootless",
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": true,
       "outputType": "oci-image",
       "patches": [
@@ -860,10 +904,10 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "sourceDateEpoch": 1793236039,
-      "tag": "v0.23.0",
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0",
       "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
-      "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+      "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
       "writeDir": "bin"
     },
     "nvke-local-profiles-upstream": {
@@ -876,7 +920,7 @@
         }
       ],
       "builderType": "buildkit-rootless",
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": true,
       "outputType": "oci-image",
       "patches": [
@@ -890,10 +934,10 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "sourceDateEpoch": 1793236039,
-      "tag": "v0.23.0",
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0",
       "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
-      "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+      "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
       "writeDir": "bin"
     },
     "nvke-nico-reference-profiles": {
@@ -906,7 +950,7 @@
         }
       ],
       "builderType": "buildkit-rootless",
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": true,
       "outputType": "oci-image",
       "platforms": [
@@ -914,10 +958,10 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1793236039,
-      "tag": "v0.23.0",
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0",
       "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
-      "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+      "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
       "writeDir": "bin"
     },
     "nvkectl": {
@@ -930,7 +974,7 @@
         }
       ],
       "builderType": "oci-hermetic",
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": true,
       "outputType": "host-package",
       "platforms": [
@@ -938,10 +982,10 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1793236039,
-      "tag": "v0.23.0",
-      "toolchainImage": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
-      "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0",
+      "toolchainImage": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
+      "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
       "vendorCommand": [
         "bash",
         "-euc",
@@ -950,9 +994,9 @@
         }
       ],
       "versionStamp": {
-        "NVKECTL_COMMIT": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-        "NVKECTL_DATE": "2026-10-29T01:07:19Z",
-        "NVKECTL_VERSION": "v0.23.0"
+        "NVKECTL_COMMIT": "bf25577b9f24e0f964f7fd8e449304270708e11e",
+        "NVKECTL_DATE": "2026-12-01T01:27:49Z",
+        "NVKECTL_VERSION": "v0.24.0"
       },
       "writeDir": "cli/bin"
     },
@@ -966,17 +1010,17 @@
         }
       ],
       "builderType": "oci-hermetic",
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": true,
       "outputType": "host-package",
       "platforms": [
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1793236039,
-      "tag": "v0.23.0",
-      "toolchainImage": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
-      "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0",
+      "toolchainImage": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
+      "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
       "vendorCommand": [
         "bash",
         "-euc",
@@ -985,9 +1029,9 @@
         }
       ],
       "versionStamp": {
-        "NVKECTL_COMMIT": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-        "NVKECTL_DATE": "2026-10-29T01:07:19Z",
-        "NVKECTL_VERSION": "v0.23.0"
+        "NVKECTL_COMMIT": "bf25577b9f24e0f964f7fd8e449304270708e11e",
+        "NVKECTL_DATE": "2026-12-01T01:27:49Z",
+        "NVKECTL_VERSION": "v0.24.0"
       },
       "writeDir": "cli/bin"
     },
@@ -1001,17 +1045,17 @@
         }
       ],
       "builderType": "oci-hermetic",
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": true,
       "outputType": "host-package",
       "platforms": [
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "sourceDateEpoch": 1793236039,
-      "tag": "v0.23.0",
-      "toolchainImage": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
-      "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0",
+      "toolchainImage": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
+      "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
       "vendorCommand": [
         "bash",
         "-euc",
@@ -1020,9 +1064,9 @@
         }
       ],
       "versionStamp": {
-        "NVKECTL_COMMIT": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-        "NVKECTL_DATE": "2026-10-29T01:07:19Z",
-        "NVKECTL_VERSION": "v0.23.0"
+        "NVKECTL_COMMIT": "bf25577b9f24e0f964f7fd8e449304270708e11e",
+        "NVKECTL_DATE": "2026-12-01T01:27:49Z",
+        "NVKECTL_VERSION": "v0.24.0"
       },
       "writeDir": "cli/bin"
     },
@@ -1036,7 +1080,7 @@
         }
       ],
       "builderType": "oci-hermetic",
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": true,
       "outputType": "host-package",
       "platforms": [
@@ -1044,10 +1088,10 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1793236039,
-      "tag": "v0.23.0",
-      "toolchainImage": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
-      "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0",
+      "toolchainImage": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
+      "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
       "vendorCommand": [
         "bash",
         "-euc",
@@ -1056,9 +1100,9 @@
         }
       ],
       "versionStamp": {
-        "NVKECTL_COMMIT": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-        "NVKECTL_DATE": "2026-10-29T01:07:19Z",
-        "NVKECTL_VERSION": "v0.23.0"
+        "NVKECTL_COMMIT": "bf25577b9f24e0f964f7fd8e449304270708e11e",
+        "NVKECTL_DATE": "2026-12-01T01:27:49Z",
+        "NVKECTL_VERSION": "v0.24.0"
       },
       "writeDir": "cli/bin"
     },
@@ -1072,7 +1116,7 @@
         }
       ],
       "builderType": "oci-hermetic",
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": true,
       "outputType": "host-package",
       "platforms": [
@@ -1080,10 +1124,10 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "sourceDateEpoch": 1793236039,
-      "tag": "v0.23.0",
-      "toolchainImage": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
-      "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0",
+      "toolchainImage": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
+      "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
       "vendorCommand": [
         "bash",
         "-euc",
@@ -1092,14 +1136,14 @@
         }
       ],
       "versionStamp": {
-        "NVKECTL_COMMIT": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-        "NVKECTL_DATE": "2026-10-29T01:07:19Z",
-        "NVKECTL_VERSION": "git-2cfd00081b468d85a4894ec17e9deac13c9d8169"
+        "NVKECTL_COMMIT": "bf25577b9f24e0f964f7fd8e449304270708e11e",
+        "NVKECTL_DATE": "2026-12-01T01:27:49Z",
+        "NVKECTL_VERSION": "git-bf25577b9f24e0f964f7fd8e449304270708e11e"
       },
       "writeDir": "cli/bin"
     },
     "postgresql-chart": {
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": false,
       "outputType": "raw",
       "platforms": [
@@ -1117,11 +1161,11 @@
         "ociArchive": "registry-1.docker.io/bitnamicharts/postgresql@sha256:c350143d2e21c1e1a3670dd32ab64fd11d49198a66fae87c63a3112531c0cd17"
       },
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1793236039,
+      "sourceDateEpoch": 1796088469,
       "tag": "18.5.15"
     },
     "postgresql-chart-native-site": {
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": false,
       "outputType": "raw",
       "platforms": [
@@ -1139,11 +1183,11 @@
         "ociArchive": "registry-1.docker.io/bitnamicharts/postgresql@sha256:c350143d2e21c1e1a3670dd32ab64fd11d49198a66fae87c63a3112531c0cd17"
       },
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "sourceDateEpoch": 1793236039,
+      "sourceDateEpoch": 1796088469,
       "tag": "18.5.15"
     },
     "spire-chart": {
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": false,
       "outputType": "raw",
       "platforms": [
@@ -1161,11 +1205,11 @@
         "url": "https://github.com/spiffe/helm-charts-hardened/releases/download/spire-0.30.1/spire-0.30.1.tgz"
       },
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1793236039,
+      "sourceDateEpoch": 1796088469,
       "tag": "0.30.1"
     },
     "spire-chart-native-site": {
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": false,
       "outputType": "raw",
       "platforms": [
@@ -1183,11 +1227,11 @@
         "url": "https://github.com/spiffe/helm-charts-hardened/releases/download/spire-0.30.1/spire-0.30.1.tgz"
       },
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "sourceDateEpoch": 1793236039,
+      "sourceDateEpoch": 1796088469,
       "tag": "0.30.1"
     },
     "spire-crds-chart": {
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": false,
       "outputType": "raw",
       "platforms": [
@@ -1205,11 +1249,11 @@
         "url": "https://github.com/spiffe/helm-charts-hardened/releases/download/spire-crds-0.6.1/spire-crds-0.6.1.tgz"
       },
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1793236039,
+      "sourceDateEpoch": 1796088469,
       "tag": "0.6.1"
     },
     "spire-crds-chart-native-site": {
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": false,
       "outputType": "raw",
       "platforms": [
@@ -1227,11 +1271,11 @@
         "url": "https://github.com/spiffe/helm-charts-hardened/releases/download/spire-crds-0.6.1/spire-crds-0.6.1.tgz"
       },
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "sourceDateEpoch": 1793236039,
+      "sourceDateEpoch": 1796088469,
       "tag": "0.6.1"
     },
     "temporal-chart": {
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": false,
       "outputType": "raw",
       "platforms": [
@@ -1249,11 +1293,11 @@
         "url": "https://github.com/temporalio/helm-charts/releases/download/temporal-0.74.0/temporal-0.74.0.tgz"
       },
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1793236039,
+      "sourceDateEpoch": 1796088469,
       "tag": "0.74.0"
     },
     "temporal-chart-native-site": {
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": false,
       "outputType": "raw",
       "platforms": [
@@ -1271,7 +1315,7 @@
         "url": "https://github.com/temporalio/helm-charts/releases/download/temporal-0.74.0/temporal-0.74.0.tgz"
       },
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "sourceDateEpoch": 1793236039,
+      "sourceDateEpoch": 1796088469,
       "tag": "0.74.0"
     }
   },
@@ -1287,7 +1331,7 @@
       "toolchainImage": "alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"
     },
     "capnico": {
-      "constraint": "0.0.45",
+      "constraint": "0.3.0",
       "repo": "https://github.com/dsx-ai-factory/cluster-api-provider-nico",
       "toolchainImage": "alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"
     },
@@ -1327,7 +1371,7 @@
       "repo": "https://github.com/actions/download-artifact"
     },
     "nvke": {
-      "constraint": "v0.23.0",
+      "constraint": "v0.24.0",
       "pinSet": {
         "accounted": {
           "capnico": {
@@ -1336,10 +1380,6 @@
           "controller": {
             "chartName": "nvke-controller",
             "path": "../../controller/deploy/charts/controller",
-            "type": "helm"
-          },
-          "nktp": {
-            "path": "../../nktp/deploy/charts/nktp",
             "type": "helm"
           },
           "nvke-base-config": {
@@ -1358,6 +1398,9 @@
         "file": "deploy/nico/nvke-deploy.yaml",
         "format": "nvke-deploy-v1",
         "members": {
+          "nktp": {
+            "artifact": "nktp-chart-ngc"
+          },
           "postgresql": {
             "artifact": "postgresql-chart"
           },
@@ -1376,9 +1419,9 @@
       "toolchainImage": "alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"
     },
     "nvke-cli": {
-      "constraint": "v0.23.0",
+      "constraint": "v0.24.0",
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "toolchainImage": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
+      "toolchainImage": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
       "vendorCommand": [
         "bash",
         "-euc",
@@ -1388,9 +1431,9 @@
       ]
     },
     "nvke-cli-local-site": {
-      "constraint": "v0.23.0",
+      "constraint": "v0.24.0",
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "toolchainImage": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
+      "toolchainImage": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
       "vendorCommand": [
         "bash",
         "-euc",
@@ -1400,17 +1443,17 @@
       ]
     },
     "nvke-content": {
-      "constraint": "v0.23.0",
+      "constraint": "v0.24.0",
       "repo": "https://github.com/dsx-ai-factory/nvke",
       "toolchainImage": "alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"
     },
     "nvke-controller": {
-      "constraint": "v0.23.0",
+      "constraint": "v0.24.0",
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
       "toolchainImage": "alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"
     },
     "nvke-controller-helm": {
-      "constraint": "v0.23.0",
+      "constraint": "v0.24.0",
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
       "toolchainImagesByArch": {
         "arm64": "sha256:8fae65b2d2366fe8370d8e10f34ef5c11c43a8341bb727bb48b2fa2b1035dbf0"
@@ -1423,7 +1466,7 @@
       ]
     },
     "nvke-controller-helm-native-site": {
-      "constraint": "v0.23.0",
+      "constraint": "v0.24.0",
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
       "toolchainImagesByArch": {
         "amd64": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
@@ -1438,12 +1481,12 @@
       ]
     },
     "nvke-controller-module-tags": {
-      "constraint": "v0.23.0",
+      "constraint": "v0.24.0",
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "toolchainImage": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b"
+      "toolchainImage": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c"
     },
     "nvke-deploy": {
-      "constraint": "v0.23.0",
+      "constraint": "v0.24.0",
       "pinSet": {
         "accounted": {
           "capnico": {
@@ -1452,10 +1495,6 @@
           "controller": {
             "chartName": "nvke-controller",
             "path": "../../controller/deploy/charts/controller",
-            "type": "helm"
-          },
-          "nktp": {
-            "path": "../../nktp/deploy/charts/nktp",
             "type": "helm"
           },
           "nvke-base-config": {
@@ -1474,6 +1513,9 @@
         "file": "deploy/nico/nvke-deploy.yaml",
         "format": "nvke-deploy-v1",
         "members": {
+          "nktp": {
+            "artifact": "nktp-chart-ngc-native-site"
+          },
           "postgresql": {
             "artifact": "postgresql-chart-native-site"
           },
@@ -1492,7 +1534,7 @@
       "toolchainImage": "alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"
     },
     "nvke-helm": {
-      "constraint": "v0.23.0",
+      "constraint": "v0.24.0",
       "repo": "https://github.com/dsx-ai-factory/nvke",
       "toolchainImage": "alpine/helm@sha256:a6cf54599ccb99d90cf0712b30f03fdb3cab062e6b94e0418cc4db7e8a1464b2",
       "vendorCommand": [
@@ -1546,9 +1588,9 @@
       ]
     },
     "nvke-profiles": {
-      "constraint": "v0.23.0",
+      "constraint": "v0.24.0",
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "toolchainImage": "docker.io/library/golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b"
+      "toolchainImage": "docker.io/library/golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c"
     },
     "setup-go": {
       "constraint": "7.x",

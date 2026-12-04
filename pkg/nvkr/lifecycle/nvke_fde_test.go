@@ -100,11 +100,7 @@ func TestNVKEIncludesBothNativeFDEImages(t *testing.T) {
 		cert-manager-webhook-image cert-manager-webhook-image-arm64
 		cluster-api-provider-provisioned controller-chart
 		csi-node-driver-registrar-image csi-node-driver-registrar-image-arm64
-		nico-reference-profiles-fixture nktp nktp-collector-image nktp-collector-image-arm64
-		nktp-kube-state-metrics-image nktp-kube-state-metrics-image-arm64
-		nktp-kubectl-image nktp-kubectl-image-arm64 nktp-lgtm-image nktp-lgtm-image-arm64
-		nktp-metrics-server-image nktp-metrics-server-image-arm64 nktp-node-exporter-image nktp-node-exporter-image-arm64
-		nktp-operator-image nktp-operator-image-arm64 nktp-target-allocator-image nktp-target-allocator-image-arm64
+		nico-reference-profiles-fixture
 		nvke-controller nvke-node-fde-amd64 nvke-node-fde-arm64 nvke-node-image-amd64 nvke-node-image-arm64
 		nvkectl nvkectl-linux-arm64 operator-tools postgresql postgresql-image postgresql-image-arm64
 		spiffe-csi-image spiffe-csi-image-arm64 spire spire-agent-image spire-agent-image-arm64
@@ -121,7 +117,7 @@ func TestNVKEIncludesBothNativeFDEImages(t *testing.T) {
 		}
 	}
 	if !slices.Equal(names, wantNames) || len(diskOutputs) != 4 {
-		t.Fatalf("maintained NVKE must retain all 69 outputs and four native disks: names=%v, disks=%d", names, len(diskOutputs))
+		t.Fatalf("maintained NVKE must retain all 52 outputs and four native disks: names=%v, disks=%d", names, len(diskOutputs))
 	}
 	// This contract concerns the four native disk closures. Compiling unrelated
 	// controllers and charts adds no FDE signal and requires a synthetic Git source.

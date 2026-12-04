@@ -4,7 +4,7 @@ Catalog maintenance combines existing atomic pin updates with matching generated
 choose a new release policy: each selected independent source still uses the exact constraint in its
 registry. The maintained policy,
 [`inputs/policies/nvke-catalog-maintenance.yaml`](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/policies/nvke-catalog-maintenance.yaml),
-selects `nvke` and `nvke-helm`, whose constraints remain `v0.23.0`. A normal upstream check therefore preserves
+selects `nvke` and `nvke-helm`, whose constraints remain `v0.24.0`. A normal upstream check therefore preserves
 the current pins. Broader constraints or a different exact release require an authored, reviewed registry change.
 The opted-in controller chart `sourceRecipe` derives its package version and artifact path from the
 selected semantic tag, removing a leading `v` while preserving prerelease identifiers. Its app-version
@@ -384,7 +384,7 @@ claims remain with the production Run and consumer policy. Even a green candidat
 
 `.github/workflows/catalog-refresh.yaml` is installed in this repository. It is the output of `catalog update-ci`, and it is regenerated rather than edited.
 It permits manual dispatch from the default branch and runs daily at 02:00 UTC. The exact stable
-`v0.23.0` constraints keep refreshes at that release until an authored change widens them.
+`v0.24.0` constraints keep refreshes at that release until an authored change widens them.
 A newer run for the same ref cancels one still in progress. The next run moves the review branch to the current
 candidate (leaving it alone when it already holds that candidate) and opens or edits the pull request, so an
 interruption between the two converges on the next run. The one file matching
@@ -514,7 +514,7 @@ The maintained Definition's deployment images are selected outside the maintenan
 catalog pins, declares each image reference, and locks each image's native digests; the Definition lists one OCI
 output per image and platform, and the qualification policy names those outputs as deployment images. A refresh
 moves only the `nvke` and `nvke-helm` pins and regenerates the bundles, so it changes none of these inputs.
-Today the exact `v0.23.0` constraints keep refreshes a no-op. Before a constraint allows the NVKE release to
+Today the exact `v0.24.0` constraints keep refreshes a no-op. Before a constraint allows the NVKE release to
 move, review and update together, in one authored change: the selection source pin, the image references and
 their native digest locks, the Definition's image outputs, the qualification policy's `nonToolOutputs`, and the
 expected images in `TestMaintainedNVKEDeploymentImageMembership` in `pkg/nvkr/buildgraph/nvke_images_test.go`.

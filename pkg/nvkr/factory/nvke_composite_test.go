@@ -23,7 +23,7 @@ const nvkeCompositePath = "inputs/definitions/nvke/composite.yaml"
 // family shares component names with the Ubuntu 26.04 one at different pins, so
 // ADR-26 refuses it as a separate member unless the composite declares those
 // components as variants of the two disk families.
-var nvkeCompositeFamilies = []string{"core", "disks", "services", "telemetry"}
+var nvkeCompositeFamilies = []string{"core", "disks", "services"}
 
 const nvkeCompositeExcludedFamily = "disks-ubuntu24"
 

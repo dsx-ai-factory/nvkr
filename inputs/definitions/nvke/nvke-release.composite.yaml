@@ -23,9 +23,6 @@ members:
   - name: nvke-services
     definition: services.yaml
     digest: sha256:3a3f5c2ac3ef6edaf6fdf2edf577e65dbcabccac3370e9647996202e57aaf8a0
-  - name: nvke-telemetry
-    definition: telemetry.yaml
-    digest: sha256:70fd73fd73541e434538163de5a4518fcf7082702f48e52e0abbef24a6a0cace
 # The Ubuntu 24.04 overlay replaces these components, so the two disk families resolve different producers for them.
 variants:
   - component: nvke-agent
@@ -51,4 +48,4 @@ derivedOutputs:
     platform: linux/amd64
     derived:
       encoding: aicr-inventory-v1
-      outputs: [controller-chart, nktp, nvke-controller, postgresql, spire, spire-crds, temporal]
+      outputs: [controller-chart, nvke-controller, postgresql, spire, spire-crds, temporal]
