@@ -1,14 +1,14 @@
 {
   "appliedOverlays": [
     {
-      "inputCatalogDigest": "sha256:a8cc4956431e7e218b27183f294a0e76cbb9213d380bd29ca18be5256ad63d17",
+      "inputCatalogDigest": "sha256:aee10bdb808219e33295a0b0c84a832cc727114aacd74222d3fb29ec08f6ad77",
       "name": "nvke-native-toolchains",
-      "outputCatalogDigest": "sha256:142560323ad984f9916c837e65111bef436b5fe6e1512a00e0e46579bd71a3d6",
-      "overlayDigest": "sha256:e767fa27158f5e4af3aa3b491d9902a26c6da786691b76429b8ec5da572bc47a"
+      "outputCatalogDigest": "sha256:604c9dda6952e1fdf95657b25496f36cf72b0dcfc6dc664ee2cd1a60e64bc7f3",
+      "overlayDigest": "sha256:a4f71c1e0ba8e441e41ad75b301705f87f7735f0465f6a1a8f00110c4433e724"
     }
   ],
-  "buildDigest": "sha256:d30785243ccfe14ed6fd7359f611d5762ffb3d3fe99536f07ab9be7cd6999abb",
-  "catalogDigest": "sha256:142560323ad984f9916c837e65111bef436b5fe6e1512a00e0e46579bd71a3d6",
+  "buildDigest": "sha256:3589fa1be901e41199cb91ee5d123c4bce2ed97274f7d90c92f05b2011218016",
+  "catalogDigest": "sha256:604c9dda6952e1fdf95657b25496f36cf72b0dcfc6dc664ee2cd1a60e64bc7f3",
   "components": [
     "dsx-imds-node-attestor-agent",
     "nvke-agent",
@@ -491,7 +491,7 @@
           "bash",
           "-ec",
           {
-            "file": ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@b5a3ae19f745.sh"
+            "file": ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@bdd9724c4366.sh"
           }
         ],
         "component": "nvke-kubeadm-distro",
@@ -1377,7 +1377,7 @@
         "bash",
         "-ec",
         {
-          "file": ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@38f6e3febad4.sh"
+          "file": ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@227fd9fec62a.sh"
         }
       ],
       "builderType": "oci-hermetic",
