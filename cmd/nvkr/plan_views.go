@@ -26,7 +26,7 @@ func planViewInputFlags() []cli.Flag {
 }
 
 func cmdRunPlan() *cli.Command {
-	return &cli.Command{Name: "plan", Usage: "compile or inspect a complete Plan; views grant no execution authority", Flags: append(planViewInputFlags(),
+	return deprecatedNames(jsonOutputFormat(&cli.Command{Name: "plan", Usage: "compile or inspect a complete Plan; views grant no execution authority", Flags: append(planViewInputFlags(),
 		&cli.BoolFlag{Name: "json", Usage: "emit exact canonical generated Plan bytes"},
 		&cli.BoolFlag{Name: "pretty", Usage: "emit a display-only indented JSON view"},
 		&cli.StringFlag{Name: "ui", Value: "plain", Usage: "plain, auto, or tui Plan exploration"},
@@ -61,7 +61,7 @@ func cmdRunPlan() *cli.Command {
 			return err
 		}
 		return writePlanView(c.Context, raw)
-	}}
+	}}), map[string]string{"--json": "--format json"})
 }
 
 func loadPlanProgress(c *cli.Context) (*progress.Monitor, error) {

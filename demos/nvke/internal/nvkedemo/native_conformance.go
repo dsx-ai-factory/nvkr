@@ -250,7 +250,7 @@ func (s *nativeSiteAttempt) runConformance(ctx context.Context, runner Runner, t
 		return err
 	}
 	invocation := nativeConformanceInvocation(runner, cfg.repository, scratch)
-	raw, runErr := invocation.Capture(ctx, []string{cfg.nvkr, "validate", "--config", profilePath, "--workspace", reports}, "tenant-conformance", 0)
+	raw, runErr := invocation.Capture(ctx, []string{cfg.nvkr, "validate", "--validation-config", profilePath, "--workspace", reports}, "tenant-conformance", 0)
 	// Capture stdout even when the harness exits unsuccessfully. The original
 	// reports are retained by NVKR; this wrapper does not rewrite their verdicts.
 	if len(raw) > 0 {

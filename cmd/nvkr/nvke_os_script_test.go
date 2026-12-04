@@ -279,7 +279,7 @@ func nvkeOSScriptPlan(t *testing.T, arch string) ([]byte, *factory.Plan) {
 	input := "inputs"
 	raw, err := runCLIWithCapturedStdout(t, newApp(), "nvkr", "run", "plan",
 		"--definition", filepath.Join(input, "definitions/diagnostics/os-"+arch+".yaml"),
-		"--environment", filepath.Join(input, "environments/local-linux-"+arch+"-kvm.yaml"), "--json")
+		"--environment", filepath.Join(input, "environments/local-linux-"+arch+"-kvm.yaml"), "--format", "json")
 	if err != nil {
 		t.Fatal(err)
 	}

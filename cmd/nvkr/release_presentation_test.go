@@ -191,9 +191,11 @@ func TestReleaseVerificationPlainRetainsExactJSONBytes(t *testing.T) {
 				}
 				var expected []byte
 				if exact {
-					copy := result
-					copy.SchemaVersion = "nvkr.dev/release-verification-result/v1"
-					expected, err = canonical.Marshal(copy)
+					expected, err = canonical.Marshal(map[string]any{
+						"schemaVersion": "nvkr.dev/release-verification-result/v1",
+						"release":       result.Release,
+						"exactInputs":   result.ExactInputs,
+					})
 				} else {
 					expected, err = canonical.Marshal(result.Release)
 				}
