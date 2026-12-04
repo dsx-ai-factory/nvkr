@@ -5,11 +5,14 @@ package sign
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -326,6 +329,59 @@ func TestBoundedCandidateJoinedFailures(t *testing.T) {
 				t.Fatal("candidate or cleanup cause lost", err)
 			}
 		})
+	}
+}
+
+// A keyed signer driven through VerifyBundles in a metered phase records exactly
+// the arguments it executed: the explicit key, the empty root and offline flags,
+// without keyless identity or snapshot arguments.
+func TestKeyedVerifyBundlesRecordsTheExecutedArguments(t *testing.T) {
+	ctx, _, err := readbudget.WithLimit(t.Context(), 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := testOCIKeyTrust(t)
+	keyed := func(predicate string) []byte {
+		var object map[string]any
+		if err := json.Unmarshal([]byte(testOCIBundle(t, ociTestDigest, predicate, ociObservedIdentity, ociTestIssuer)), &object); err != nil {
+			t.Fatal(err)
+		}
+		object["verificationMaterial"] = map[string]any{"publicKey": map[string]string{"hint": "synthetic-key-hint"}}
+		raw, err := json.Marshal(object)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	stub := &cosignStub{stdout: map[string]string{"version": cosignVersionJSON}}
+	signer, err := NewCosignOCISigner(CosignOCIOptions{KeyTrust: key, Identity: "^" + regexp.QuoteMeta(key.Identity) + "$",
+		Issuer: "https://cluster.example.invalid", Runner: stub})
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, proof, err := signer.VerifyBundles(ctx, ociSubject(), VerifyPolicy{RequireAttestation: true},
+		keyed(CosignSignaturePredicateType), keyed(ProvenancePredicateType))
+	if err != nil || proof == nil {
+		t.Fatal("keyed bundle verification failed", err)
+	}
+	var executed [][]string
+	for _, call := range stub.calls {
+		if call.args[0] == "verify-blob-attestation" {
+			executed = append(executed, argv(call.binary, call.args))
+		}
+	}
+	if len(executed) != 2 || !slices.EqualFunc(record.Ran, executed, slices.Equal[[]string]) {
+		t.Fatalf("keyed verification recorded %q, ran %q", record.Ran, executed)
+	}
+	for _, args := range executed {
+		key, root := slices.Index(args, "--key"), slices.Index(args, "--trusted-root")
+		if key < 0 || root < 0 || slices.Index(args[root+1:], "--trusted-root") >= 0 ||
+			filepath.Base(args[key+1]) != "public-key.pem" || filepath.Base(args[root+1]) != "key-trusted-root.json" ||
+			!slices.Contains(args, "--offline") || !slices.Contains(args, "--insecure-ignore-tlog") ||
+			slices.Contains(args, "--new-bundle-format=true") || slices.Contains(args, "${NVKR_TRUSTED_ROOT}") ||
+			slices.Contains(args, "--certificate-identity-regexp") || slices.Contains(args, "--certificate-oidc-issuer") {
+			t.Fatalf("keyed verification ran %q", args)
+		}
 	}
 }
 

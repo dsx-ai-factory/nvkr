@@ -426,8 +426,8 @@ func (s *localSigner) verifyLocalBootSelection(ctx context.Context, work, refere
 	if err != nil {
 		return err
 	}
-	if len(description.Assets) != 2 {
-		return fmt.Errorf("selective boot verification returned %d assets, want the mock disk and its imager", len(description.Assets))
+	if err := checkBootAssets(description.Assets, *plan.Environment.Publication.BootSelection); err != nil {
+		return err
 	}
 	for _, asset := range description.Assets {
 		fmt.Printf("Selected boot asset verified from S3 alone: %s %s %s %s\n", asset.Binding.Output, asset.Binding.Kind, asset.Object.SHA256, asset.URL)
@@ -443,6 +443,32 @@ func (s *localSigner) verifyLocalBootSelection(ctx context.Context, work, refere
 		return fmt.Errorf("a different local key was not refused by signature verification of the boot selection: %v", err)
 	}
 	fmt.Printf("Selective boot inventory verified from %s alone: key %s\n", s3.endpoint, locator.Key)
+	return nil
+}
+
+// checkBootAssets requires the verified selection to return each selected disk
+// and imager exactly once, with its kind, platform and imager member and profile.
+func checkBootAssets(assets []lifecycle.PreparedBootAsset, selection definition.BootSelection) error {
+	var want []delivery.BootAssetBinding
+	for _, disk := range selection.Disks {
+		want = append(want, delivery.BootAssetBinding{Output: disk.Output, Kind: definition.OutputDiskImage, Platform: disk.Platform})
+	}
+	for _, imager := range selection.Imagers {
+		want = append(want, delivery.BootAssetBinding{Output: imager.Output, Kind: definition.OutputExecutable, Platform: imager.Platform,
+			Member: imager.Member, Profile: imager.Profile})
+	}
+	if len(assets) != len(want) {
+		return fmt.Errorf("selective boot verification returned %d assets, want %d", len(assets), len(want))
+	}
+	for _, asset := range assets {
+		got := delivery.BootAssetBinding{Output: asset.Binding.Output, Kind: asset.Binding.Kind, Platform: asset.Binding.Platform,
+			Member: asset.Binding.Member, Profile: asset.Binding.Profile}
+		index := slices.Index(want, got)
+		if index < 0 {
+			return fmt.Errorf("selective boot verification returned an unselected or repeated asset %+v", got)
+		}
+		want = slices.Delete(want, index, index+1)
+	}
 	return nil
 }
 
