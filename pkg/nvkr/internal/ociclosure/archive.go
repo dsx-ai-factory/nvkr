@@ -106,7 +106,10 @@ func InspectRuntimeArchive(ctx context.Context, input io.Reader, platform string
 	}
 	// Consume and bound padding; nonzero trailing bytes cannot hide another archive.
 	tail, err := io.ReadAll(bounded)
-	if err != nil || bounded.N <= 0 || len(bytes.Trim(tail, "\x00")) != 0 {
+	if err != nil {
+		return zero, e.Wrap(e.CodeVerifyFailed, err, "reading runtime archive padding")
+	}
+	if bounded.N <= 0 || len(bytes.Trim(tail, "\x00")) != 0 {
 		return zero, e.New(e.CodeVerifyFailed, "oversized or trailing runtime archive data")
 	}
 	var index IndexDocument
@@ -146,16 +149,27 @@ func InspectRuntimeArchive(ctx context.Context, input io.Reader, platform string
 		default:
 			return zero, e.New(e.CodeEngineCapability, "runtime layer compression is unsupported")
 		}
-		hash := sha256.New()
-		count, copyErr := io.Copy(hash, io.LimitReader(contextArchiveReader{ctx, payload}, (256<<20)+1))
+		err = verifyRuntimeLayerIdentity(ctx, payload, config.RootFS.DiffIDs[i].String())
 		if compressed != nil {
 			_ = compressed.Close()
 		}
-		if copyErr != nil || count > 256<<20 || fmt.Sprintf("sha256:%x", hash.Sum(nil)) != config.RootFS.DiffIDs[i].String() {
-			return zero, e.New(e.CodeVerifyFailed, "runtime layer differs from its bounded uncompressed identity")
+		if err != nil {
+			return zero, err
 		}
 	}
 	return RuntimeArchive{Manifest: manifestDigest, Config: manifest.Config.Digest}, nil
+}
+
+func verifyRuntimeLayerIdentity(ctx context.Context, payload io.Reader, want string) error {
+	hash := sha256.New()
+	count, err := io.Copy(hash, io.LimitReader(contextArchiveReader{ctx, payload}, (256<<20)+1))
+	if err != nil {
+		return e.Wrap(e.CodeVerifyFailed, err, "reading runtime layer")
+	}
+	if count > 256<<20 || fmt.Sprintf("sha256:%x", hash.Sum(nil)) != want {
+		return e.New(e.CodeVerifyFailed, "runtime layer differs from its bounded uncompressed identity")
+	}
+	return nil
 }
 
 type contextArchiveReader struct {

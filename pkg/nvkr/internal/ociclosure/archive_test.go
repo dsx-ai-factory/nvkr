@@ -6,14 +6,80 @@ package ociclosure
 import (
 	"archive/tar"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
+
+type archiveReadFunc func([]byte) (int, error)
+
+func (f archiveReadFunc) Read(p []byte) (int, error) { return f(p) }
+
+func TestRuntimeArchiveReadErrorsPreserveCause(t *testing.T) {
+	for _, stage := range []string{"padding", "layer"} {
+		for _, cause := range []error{context.Canceled, io.ErrUnexpectedEOF} {
+			t.Run(stage+"/"+cause.Error(), func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				failure := archiveReadFunc(func([]byte) (int, error) {
+					if cause == context.Canceled {
+						cancel()
+					}
+					return 0, cause
+				})
+				var err error
+				if stage == "padding" {
+					// Two zero blocks finish the tar stream; the failure occurs only
+					// when the verifier reads trailing archive bytes.
+					input := io.MultiReader(bytes.NewReader(make([]byte, 1024)), failure)
+					var result RuntimeArchive
+					result, err = InspectRuntimeArchive(ctx, input, "linux/amd64")
+					if result != (RuntimeArchive{}) {
+						t.Fatal("failed archive returned an identity")
+					}
+				} else {
+					// Hash some bytes before cancellation or the underlying read fails.
+					payload := io.MultiReader(strings.NewReader("layer"), failure)
+					err = verifyRuntimeLayerIdentity(ctx, payload, digestBytes([]byte("layer")))
+				}
+				var coded *e.Error
+				if !errors.As(err, &coded) || coded.Code != e.CodeVerifyFailed || !errors.Is(err, cause) {
+					t.Fatalf("read failure lost its code or cause: %v", err)
+				}
+			})
+		}
+	}
+}
+
+func TestRuntimeLayerIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		valid      bool
+	}{
+		{"matching", digestBytes([]byte("layer")), true},
+		{"substituted", digestBytes([]byte("other layer")), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := verifyRuntimeLayerIdentity(t.Context(), strings.NewReader("layer"), tc.want)
+			if tc.valid {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			var coded *e.Error
+			if !errors.As(err, &coded) || coded.Code != e.CodeVerifyFailed {
+				t.Fatalf("substituted layer was not refused: %v", err)
+			}
+		})
+	}
+}
 
 // The standard writer does not emit sparse archives. Build each PAX header as
 // an ordinary entry, then change its type and checksum to the PAX wire format.
