@@ -294,7 +294,11 @@ func downloadVerifyWithRetry(ctx context.Context, url, root, relative, want stri
 		}
 		if resp.StatusCode == http.StatusOK {
 			defer resp.Body.Close()
-			return writeVerifiedDownload(ctx, resp.Body, url, root, relative, want, 0)
+			sum, size, err := writeVerifiedDownload(ctx, resp.Body, url, root, relative, want, 0)
+			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+				err = mapCancellation(ctx, e.Wrap(e.CodeUnavailable, err, "HTTP response body ended early"), "downloading "+url)
+			}
+			return sum, size, err
 		}
 		// Retry only transient HTTP responses, closing each body before waiting.
 		_ = resp.Body.Close()

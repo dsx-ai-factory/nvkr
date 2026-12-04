@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -279,6 +280,51 @@ func TestDownloadVerifyTransportErrorDoesNotRetry(t *testing.T) {
 	}
 }
 
+func TestDownloadVerifyProxyTransportFailure(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		cause    error
+		wantCode nvkrerr.Code
+	}{
+		{"refused", errors.New("synthetic proxy connection refusal"), nvkrerr.CodeUnavailable},
+		{"timeout", os.ErrDeadlineExceeded, nvkrerr.CodeTimeout},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var dials atomic.Int32
+			transport := &http.Transport{
+				Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: "proxy.invalid:3128"}),
+				DialContext: func(_ context.Context, network, address string) (net.Conn, error) {
+					dials.Add(1)
+					if network != "tcp" || address != "proxy.invalid:3128" {
+						t.Errorf("dial = %s %s, want tcp proxy.invalid:3128", network, address)
+					}
+					return nil, &net.OpError{Op: "dial", Net: network, Err: tt.cause}
+				},
+			}
+			t.Cleanup(transport.CloseIdleConnections)
+			root := t.TempDir()
+			ctx := context.Background()
+			_, _, err := downloadVerifyWithRetry(ctx, "https://example.invalid/artifact", root, "artifact", sha256Of(nil), &http.Client{Transport: transport}, func(context.Context, time.Duration) error {
+				t.Fatal("proxy failure entered backoff")
+				return nil
+			})
+			if code(err) != tt.wantCode || !errors.Is(err, tt.cause) || !nvkrerr.Retryable(err) || dials.Load() != 1 {
+				t.Fatalf("proxy failure = %v, dials = %d; want retryable %s after one dial", err, dials.Load(), tt.wantCode)
+			}
+			var operation *net.OpError
+			if !errors.As(err, &operation) || operation.Op != "proxyconnect" {
+				t.Fatalf("standard transport did not supply the proxyconnect wrapper: %v", err)
+			}
+			if ctx.Err() != nil {
+				t.Fatalf("proxy failure canceled caller context: %v", ctx.Err())
+			}
+			if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
+				t.Fatalf("proxy failure left output: %v, %v", entries, err)
+			}
+		})
+	}
+}
+
 func TestWaitDownloadRetryCancellation(t *testing.T) {
 	for _, tt := range []struct {
 		name      string
@@ -420,8 +466,10 @@ func TestDownloadVerifySharesDeadline(t *testing.T) {
 
 func TestDownloadVerifyNeverFollowsDestinationSymlinksOrPublishesPartialBytes(t *testing.T) {
 	body := []byte("the-real-pinned-artifact-bytes")
+	var partialRequests atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/partial") {
+			partialRequests.Add(1)
 			w.Header().Set("Content-Length", "4096")
 			_, _ = w.Write(body[:4])
 			return
@@ -453,8 +501,11 @@ func TestDownloadVerifyNeverFollowsDestinationSymlinksOrPublishesPartialBytes(t 
 	if err := os.WriteFile(previous, []byte("previous-good-bytes"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := downloadVerify(context.Background(), srv.URL+"/partial", root, "partial", sha256Of(body)); code(err) != nvkrerr.CodeFetchFailed {
+	if _, _, err := downloadVerify(context.Background(), srv.URL+"/partial", root, "partial", sha256Of(body)); code(err) != nvkrerr.CodeUnavailable || !errors.Is(err, io.ErrUnexpectedEOF) || !nvkrerr.Retryable(err) {
 		t.Fatalf("partial response must fail without publishing bytes: %v", err)
+	}
+	if got := partialRequests.Load(); got != 1 {
+		t.Fatalf("partial response requests = %d, want one", got)
 	}
 	if got, err := os.ReadFile(previous); err != nil || string(got) != "previous-good-bytes" {
 		t.Fatalf("partial response changed the prior destination: %q %v", got, err)
