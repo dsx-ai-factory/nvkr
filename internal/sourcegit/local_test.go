@@ -25,9 +25,8 @@ import (
 
 func localFixtureGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...)
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull,
-		"GIT_AUTHOR_NAME=NVKR Fixture", "GIT_AUTHOR_EMAIL=nvkr@example.test", "GIT_COMMITTER_NAME=NVKR Fixture", "GIT_COMMITTER_EMAIL=nvkr@example.test"}
+	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir, "-c", "user.name=NVKR Fixture", "-c", "user.email=nvkr@example.test", "-c", "commit.gpgsign=false"}, args...)...)
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("fixture Git failed: %v: %s", err, out)

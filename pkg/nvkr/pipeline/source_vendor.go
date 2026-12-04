@@ -210,9 +210,6 @@ func (vendor *sourceVendor) run(ctx context.Context, workspace, checkout *os.Fil
 	if err != nil {
 		return err
 	}
-	if err := refuseSubmoduleMentions(ignored, vendor.command); err != nil {
-		return err
-	}
 	before, err := sourceTreeDigestContext(ctx, checkoutPath, ignored)
 	if err != nil {
 		if sourceGitBoundaryError(err) {
@@ -378,7 +375,7 @@ func replaceVendoredSource(ctx context.Context, checkout *os.File, source, befor
 			return e.New(e.CodeEngineCapability, "vendor result changed the pinned submodule descriptor")
 		}
 		resultFile.Close()
-		if (originalInfo.Mode().Perm()&0111 != 0) != (resultInfo.Mode().Perm()&0111 != 0) {
+		if originalInfo.Mode().Perm() != resultInfo.Mode().Perm() {
 			return e.New(e.CodeEngineCapability, "vendor result changed the pinned submodule descriptor mode")
 		}
 		result, err := readRegularBeneathContext(ctx, source, ".gitmodules", 64<<10)
@@ -421,9 +418,15 @@ func replaceVendoredSource(ctx context.Context, checkout *os.File, source, befor
 	}
 	entries := 0
 	if err := copySourceDirectoryContext(ctx, returned, checkout, "", time.Unix(0, 0).UTC(), &entries); err != nil {
+		if sourceGitBoundaryError(err) {
+			return err
+		}
 		return e.Wrap(e.CodeFetchFailed, err, "copying validated vendor closure to held checkout")
 	}
 	got, err := sourceTreeDigestContext(ctx, path)
+	if sourceGitBoundaryError(err) {
+		return err
+	}
 	if err != nil || got != want {
 		return e.Wrap(e.CodeFetchFailed, errors.Join(err, errors.New("vendor copy-back differs from validated closure")), "authenticating vendor copy-back")
 	}

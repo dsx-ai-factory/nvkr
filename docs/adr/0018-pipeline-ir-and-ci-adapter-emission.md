@@ -1330,32 +1330,30 @@ not inherited. This is bounded helper compatibility, not a claim that every deve
 Explicit redirects admit canonical absolute filesystem paths (including one terminal slash), not file URIs.
 Repository-local filters, includes, HTTP/SSH callbacks, delegated worktrees and object sources fail admission.
 For all lanes, source inspection admits a regular tracked `.gitmodules` descriptor only when its exact
-HEAD blob, index entry and worktree bytes match. Git parses its path entries without includes or recursion.
-The sorted descriptor paths must match the indexed gitlinks exactly. Local `submodule.*` configuration,
-`.git/modules`, symlinked paths and populated gitlink directories remain capability refusals. A gitlink path
-may be absent or an empty directory. This is inert descriptor admission, not nested-source acceptance,
-and grants no qualified claim. No submodule content is fetched or initialized.
+HEAD blob, index entry and worktree bytes match. Git parses its path entries without includes. Their
+sorted set must equal the indexed gitlinks. Local `submodule.*` configuration, `.git/modules`, populated
+or initialized gitlink paths, symlinks and path escapes remain capability refusals. Gitlink paths may be
+absent or empty directories. Fetch and clone disable recursion, and `submodule.recurse=false` remains
+set. Submodules are never fetched or initialized, and inspection receives no source credentials.
 
-Build admission uses the selected producer declaration and the private source snapshot. An offline OCI
-producer with read-only source, a separate output directory and no additional material mounts may consume
-the checkout closure with every gitlink path omitted. Hashing and copying omit empty gitlink directories
+Prepared snapshots omit every gitlink path. Hashing and copying also omit empty gitlink directories
 and ancestors containing only omitted directories, so absent and empty paths have identical identities.
-The pinned tree hash still binds each gitlink path and commit. The private snapshot contains no gitlink
-member or Git metadata. Submodule content is never readable as build input. This rule bounds the available
-source bytes without claiming static dependency analysis of Go or shell programs. An indirect attempt to
-read an omitted path fails inside the build container. Explicit submodule references in producer commands,
-environment values, output selections or patch declarations fail capability admission and name the path.
-Git supplies patch target paths for an additional check before patch application. Symlinks into omitted
-paths and gitlink members in returned vendor closures also fail capability admission. Other producer
-substrates or input mounts remain refused when source usage cannot be bounded this way, including
-networked Dockerfile producers. No Dockerfile language is approximated to infer non-use.
+The pinned tree hash still binds each gitlink path and commit. No gitlink member may appear in a closure
+or vendor result. Vendoring may not change `.gitmodules` bytes or mode. Parent-tree path and symlink
+escape checks remain in force. There is no scan of build declarations and no submodule-specific producer
+restriction. A build that needs omitted content fails on the missing files during execution. Admission
+does not prove that a build will avoid those paths.
 
-Source receipts record sorted `ignoredSubmodules` paths and recheck them against the checkout on reuse.
-This optional descriptive field is not added to a digest family or generated Plan identity. Existing
-receipts without submodules retain their bytes and identities. Successful build preparation prints one
-warning naming the source destination, commit and sorted ignored paths. Held vendoring uses the same
-metadata-free snapshot omission and rejects returned gitlink members before copy-back. Ordinary host-bind
-vendoring remains refused for these sources because it exposes the checkout directly.
+Receipts record the sorted omitted paths in `ignoredSubmodules`. Checkout, seed and carrier validation
+preserve that record. Seed carriers are checked against reconstructed pinned Git metadata. Without Git
+metadata, a recorded omission is admitted only when Git parses the descriptor bytes to exactly the
+recorded sorted paths and every path is absent. An empty descriptor without Git metadata or recorded
+omissions remains admitted. A nonempty descriptor without metadata or a matching record is refused.
+The prepared-source cache key includes the omission record. Each successful source preparation,
+including a cache hit, emits exactly one line naming the source destination, commit and sorted paths:
+`source <dest>@<commit> has submodules <p1,p2> that are not fetched; their paths are omitted from the build`.
+These behaviors are contract-tested only. They establish no successful source build, hosted acceptance
+or qualified claim.
 
 Git owns the bounded nonrecursive index-mode query. Its `ls-files --format` capability requires Git 2.38+.
 A failed capability query names that floor without interpreting private Git output. Disabling submodule

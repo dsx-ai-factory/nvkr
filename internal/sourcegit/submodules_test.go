@@ -257,3 +257,38 @@ func TestIndexGitlinkPathEncoding(t *testing.T) {
 		})
 	}
 }
+
+func TestSubmoduleDescriptorPaths(t *testing.T) {
+	for _, test := range []struct {
+		name, descriptor string
+		paths            []string
+		refuse           bool
+	}{
+		{name: "empty"},
+		{name: "invalid Git escape", descriptor: "[submodule \"a\"]\npath = \"third-party/\\141\"\n", refuse: true},
+		{name: "quoted value", descriptor: "[submodule \"z\"]\npath = third-party/z\n[submodule \"a\"]\npath = \"third-party/a\" # comment\n", paths: []string{"third-party/a", "third-party/z"}},
+		{name: "includes disabled", descriptor: "[include]\npath = /absent-must-not-be-read\n[submodule \"a\"]\npath = third-party/a\n", paths: []string{"third-party/a"}},
+		{name: "malformed", descriptor: "[invalid\n", refuse: true},
+		{name: "duplicate", descriptor: "[submodule \"a\"]\npath = third-party/a\npath = third-party/a\n", refuse: true},
+		{name: "ancestor", descriptor: "[submodule \"a\"]\npath = third-party/a\n[submodule \"b\"]\npath = third-party/a/b\n", refuse: true},
+		{name: "escape", descriptor: "[submodule \"a\"]\npath = ../third-party/a\n", refuse: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if test.name == "includes disabled" {
+				included := filepath.Join(t.TempDir(), "included.config")
+				if err := os.WriteFile(included, []byte("[invalid\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				test.descriptor = fmt.Sprintf("[include]\npath = %q\n[submodule \"a\"]\npath = third-party/a\n", included)
+			}
+			paths, err := SubmoduleDescriptorPaths(t.Context(), os.Environ(), []byte(test.descriptor))
+			if test.refuse {
+				if errorCode(err) != e.CodeEngineCapability || paths != nil || !strings.Contains(err.Error(), ".gitmodules") && !strings.Contains(err.Error(), "descriptor") {
+					t.Fatalf("invalid descriptor admitted: %v / %v", paths, err)
+				}
+			} else if err != nil || !slices.Equal(paths, test.paths) {
+				t.Fatalf("descriptor paths = %v / %v, want %v", paths, err, test.paths)
+			}
+		})
+	}
+}

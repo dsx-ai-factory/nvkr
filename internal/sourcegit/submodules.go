@@ -150,9 +150,46 @@ func CheckSubmodules(ctx context.Context, dir, executable string, environment, p
 	if _, err := query(false, "diff", "--quiet", "--no-ext-diff", "--no-textconv", "--cached", "HEAD", "--", ".gitmodules"); err != nil {
 		return nil, err
 	}
-	raw, err = localGitInputQuery(ctx, executable, environment,
+	declared, err := submoduleDescriptorPaths(ctx, executable, environment, prefix, worktree, files...)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Equal(declared, links) {
+		return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules entries and indexed gitlinks differ")
+	}
+	for _, path := range links {
+		if _, err := query(false, "diff", "--quiet", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", "--cached", "HEAD", "--", path); err != nil {
+			return nil, err
+		}
+	}
+	if err := checkUninitialized(ctx, dir, links); err != nil {
+		return nil, err
+	}
+	return links, nil
+}
+
+// SubmoduleDescriptorPaths lets Git parse descriptor bytes without repository
+// discovery or includes. The result describes paths; it grants no source authority.
+func SubmoduleDescriptorPaths(ctx context.Context, environment []string, raw []byte) ([]string, error) {
+	searchPath, err := SearchPath(environment)
+	if err != nil {
+		return nil, err
+	}
+	baseline, err := Baseline(searchPath)
+	if err != nil {
+		return nil, err
+	}
+	executable, err := executable(searchPath)
+	if err != nil {
+		return nil, err
+	}
+	return submoduleDescriptorPaths(ctx, executable, baseline, nil, raw)
+}
+
+func submoduleDescriptorPaths(ctx context.Context, executable string, environment, prefix []string, descriptor []byte, files ...*os.File) ([]string, error) {
+	raw, err := localGitInputQuery(ctx, executable, environment,
 		append(slices.Clone(prefix), "config", "--file", "-", "--no-includes", "--null", "--get-regexp", `^submodule\..*\.path$`),
-		"submodule descriptor correspondence", 16<<20, true, bytes.NewReader(worktree), files...)
+		"submodule descriptor correspondence", 16<<20, true, bytes.NewReader(descriptor), files...)
 	if err != nil {
 		return nil, err
 	}
@@ -167,18 +204,10 @@ func CheckSubmodules(ctx context.Context, dir, executable string, environment, p
 		raw = rest
 	}
 	slices.Sort(declared)
-	if !slices.Equal(declared, links) {
-		return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules entries and indexed gitlinks differ")
+	if !ValidSubmodulePaths(declared) {
+		return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules has ambiguous path entries")
 	}
-	for _, path := range links {
-		if _, err := query(false, "diff", "--quiet", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", "--cached", "HEAD", "--", path); err != nil {
-			return nil, err
-		}
-	}
-	if err := checkUninitialized(ctx, dir, links); err != nil {
-		return nil, err
-	}
-	return links, nil
+	return declared, nil
 }
 
 // checkUninitialized never enters a nested repository or follows a path symlink.
@@ -229,9 +258,9 @@ func checkUninitialized(ctx context.Context, dir string, paths []string) error {
 	return nil
 }
 
-// RefuseSubmoduleInputs checks literal checkout-relative file selections. It does
-// not interpret shell programs, patterns or producer languages.
-func RefuseSubmoduleInputs(submodules, inputs []string) error {
+// RefuseGitlinkMembers rejects gitlink members in a selected checkout closure.
+// It does not inspect build declarations or commands.
+func RefuseGitlinkMembers(submodules, inputs []string) error {
 	for _, input := range inputs {
 		input = filepath.ToSlash(filepath.Clean(input))
 		for _, path := range submodules {

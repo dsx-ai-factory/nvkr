@@ -5,16 +5,15 @@ package pipeline
 
 import (
 	"bytes"
-	"crypto/sha256"
+	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
-	"github.com/dsx-ai-factory/nvkr/internal/sourcegit"
 	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -24,20 +23,7 @@ import (
 func submoduleClosureFixture(t *testing.T) (ir.Node, string, RunOptions) {
 	t.Helper()
 	node, dir, opts := pristineClosureFixture(t)
-	git := func(args ...string) string {
-		t.Helper()
-		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...)
-		var err error
-		cmd.Env, err = sourcegit.Baseline(os.Getenv("PATH"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		raw, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %s %v", args, raw, err)
-		}
-		return strings.TrimSpace(string(raw))
-	}
+	git := func(args ...string) string { t.Helper(); return sourceFixtureGit(t, dir, args...) }
 	if err := os.WriteFile(filepath.Join(dir, ".gitmodules"), []byte("[submodule \"z\"]\n path = third-party/z\n[submodule \"a\"]\n path = third-party/a\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -49,134 +35,6 @@ func submoduleClosureFixture(t *testing.T) (ir.Node, string, RunOptions) {
 	node.Commit, node.TreeHash = git("rev-parse", "HEAD"), git("rev-parse", "HEAD^{tree}")
 	node.VendorSpecDigest, _ = fetchVendorSpecDigest(node)
 	return node, dir, withDefaults(opts)
-}
-
-func TestSubmoduleSnapshotAdmission(t *testing.T) {
-	for _, state := range []string{"unused", "used command", "used workdir command", "used mapped workdir command", "used sibling workdir command", "used mapped sibling workdir command", "used normalized sibling command", "used sibling output", "used workdir env", "used workdir patch", "used normalized output", "used patch", "used quoted patch", "outside patch", "ambiguous producer", "network producer", "writable source", "host vendor", "populated closure", "symlink into submodule", "receipt paths changed", "unsorted receipt paths", "cache used command"} {
-		t.Run(state, func(t *testing.T) {
-			fetch, dir, opts := submoduleClosureFixture(t)
-			var warning bytes.Buffer
-			opts.Stderr = &warning
-			if err := ensureSourceClosure(fetch, dir, opts, nil); err != nil {
-				t.Fatal(err)
-			}
-			build := completeTestBuild(ir.Node{ID: "build", Kind: ir.KindBuild, Component: "fixture"}, fetch)
-			var err error
-			switch state {
-			case "used command":
-				build.Command = []string{"cat", "third-party/a/input"}
-			case "used workdir command", "used mapped workdir command":
-				build.Workdir = "third-party"
-				if state == "used mapped workdir command" {
-					build.Workdir = "/src/third-party"
-				}
-				build.Command = []string{"cat", "a/input"}
-			case "used workdir env":
-				build.Workdir = "third-party"
-				build.Env = []ir.EnvVar{{Name: "INPUT", Value: "a/input"}}
-			case "used sibling workdir command", "used mapped sibling workdir command", "used normalized sibling command", "used sibling output":
-				build.Workdir = "third-party/tool"
-				build.Command = []string{"cat", "../a/input"}
-				if state == "used mapped sibling workdir command" {
-					build.Workdir = "/src/third-party/tool"
-				}
-				if state == "used normalized sibling command" {
-					build.Command = []string{"cat", "../tool/../a/input"}
-				}
-				if state == "used sibling output" {
-					build.Command = []string{"build"}
-					build.ArtifactPath = "../a/input"
-				}
-			case "used workdir patch":
-				build.Workdir = "third-party"
-				patch := "diff --git a/a/input b/a/input\nnew file mode 100644\n--- /dev/null\n+++ b/a/input\n@@ -0,0 +1 @@\n+new\n"
-				build.Patches = []ir.PatchRef{{Name: "new.patch", Content: patch, SHA256: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(patch)))}}
-			case "used normalized output":
-				build.ArtifactPath = "output/../third-party/a/input"
-			case "used patch", "used quoted patch", "outside patch":
-				path := "third-party/a/new"
-				if state == "outside patch" {
-					path = "new"
-				}
-				if state == "used quoted patch" {
-					patch := "diff --git \"a/third-party/\\141/new\" \"b/third-party/\\141/new\"\nnew file mode 100644\n--- /dev/null\n+++ \"b/third-party/\\141/new\"\n@@ -0,0 +1 @@\n+new\n"
-					build.Patches = []ir.PatchRef{{Name: "new.patch", Content: patch, SHA256: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(patch)))}}
-					break
-				}
-				patch := "diff --git a/" + path + " b/" + path + "\nnew file mode 100644\n--- /dev/null\n+++ b/" + path + "\n@@ -0,0 +1 @@\n+new\n"
-				build.Patches = []ir.PatchRef{{Name: "new.patch", Content: patch, SHA256: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(patch)))}}
-			case "ambiguous producer":
-				build.BuilderType = ir.BuilderBuildKit
-			case "network producer":
-				build.Network = ir.NetworkDefault
-			case "writable source":
-				build.SourceReadOnly = false
-			case "host vendor":
-				fetch.VendorCmd = []string{"vendor"}
-				err = ensureSourceClosure(fetch, dir, opts, nil)
-			case "populated closure":
-				if err := os.MkdirAll(filepath.Join(dir, "third-party/a"), 0755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(dir, "third-party/a/input"), []byte("untrusted"), 0644); err != nil {
-					t.Fatal(err)
-				}
-			case "symlink into submodule":
-				if err := os.Symlink("third-party/a/input", filepath.Join(dir, "alias")); err != nil {
-					t.Fatal(err)
-				}
-			case "receipt paths changed", "unsorted receipt paths":
-				path, _ := sourceReceiptPath(opts.SourceRoot, fetch.Dest)
-				receipt, _, _ := readSourceReceiptContext(t.Context(), path)
-				receipt.IgnoredSubmodules = nil
-				if state == "unsorted receipt paths" {
-					receipt.IgnoredSubmodules = []string{"third-party/z", "third-party/a"}
-				}
-				if err := writeSourceReceiptContext(t.Context(), path, receipt); err != nil {
-					t.Fatal(err)
-				}
-			case "cache used command":
-				opts.sources = newPreparedSourceCache()
-				defer opts.sources.close()
-				if _, err := materializeSource(build, opts); err != nil {
-					t.Fatal(err)
-				}
-				warning.Reset()
-				build.Command = []string{"cat", "third-party/a/input"}
-			}
-			var snapshot *materializedSource
-			if err == nil {
-				snapshot, err = materializeSource(build, opts)
-			}
-			if snapshot != nil {
-				defer snapshot.cleanup()
-			}
-			if state == "unused" || state == "outside patch" {
-				if err != nil {
-					t.Fatal(err)
-				}
-				for _, path := range []string{"third-party", "third-party/a", "third-party/z"} {
-					if _, err := os.Lstat(filepath.Join(snapshot.Dir, path)); !os.IsNotExist(err) {
-						t.Fatalf("gitlink directory reached snapshot: %s %v", path, err)
-					}
-				}
-				want := "source source@" + fetch.Commit + " has submodules third-party/a,third-party/z that this build does not use; they are not fetched\n"
-				if warning.String() != want {
-					t.Fatalf("warning got %q want %q", warning.String(), want)
-				}
-			} else {
-				if code(err) != e.CodeEngineCapability || !strings.Contains(err.Error(), "submodule") {
-					t.Fatalf("got %v, want capability refusal", err)
-				}
-				if warning.Len() != 0 {
-					t.Fatalf("refused input warned as unused: %q", warning.String())
-				}
-				if strings.HasPrefix(state, "used ") && !strings.Contains(err.Error(), "third-party/a") {
-					t.Fatalf("needed path missing: %v", err)
-				}
-			}
-		})
-	}
 }
 
 func TestSubmoduleOmissionAndRecordAreDeterministic(t *testing.T) {
@@ -219,8 +77,8 @@ func TestSubmoduleOmissionAndRecordAreDeterministic(t *testing.T) {
 			var warning bytes.Buffer
 			opts.Stderr = &warning
 			snapshot, err := materializeSource(build, opts)
-			if err != nil {
-				t.Fatal(err)
+			if err != nil || snapshot == nil {
+				t.Fatalf("snapshot=%v err=%v", snapshot, err)
 			}
 			defer snapshot.cleanup()
 			if previousReceipt != nil && (!bytes.Equal(raw, previousReceipt) || !bytes.Equal(warning.Bytes(), previousWarning) || previousClosure != receipt.ClosureDigest || previousInput != snapshot.InputDigest) {
@@ -322,8 +180,8 @@ func TestSubmoduleCheckoutRequiresGitMetadata(t *testing.T) {
 				opts.sources = newPreparedSourceCache()
 				defer opts.sources.close()
 				snapshot, err := materializeSource(build, opts)
-				if err != nil {
-					t.Fatal(err)
+				if err != nil || snapshot == nil {
+					t.Fatalf("snapshot=%v err=%v", snapshot, err)
 				}
 				snapshot.cleanup()
 			}
@@ -363,127 +221,8 @@ func TestSubmoduleCheckoutRequiresGitMetadata(t *testing.T) {
 	}
 }
 
-func TestSubmoduleLiteralMentionsUseComponentBoundaries(t *testing.T) {
-	for _, test := range []struct {
-		name, declaration, wantPath string
-		paths                       []string
-	}{
-		{"unrelated producer", "go build ./library", "", []string{"lib"}},
-		{"shared prefix", "cat third-party/ab/input", "third-party/ab", []string{"third-party/a", "third-party/ab"}},
-		{"shared prefix unrelated", "cat third-party/abc/input", "", []string{"third-party/a", "third-party/ab"}},
-		{"leading component", "cat otherlib/input", "", []string{"lib"}},
-		{"quoted relative path", "cat './lib/input'", "lib", []string{"lib"}},
-		{"exact argument", "lib", "lib", []string{"lib"}},
-		{"later matching occurrence", "library lib/input", "lib", []string{"lib"}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			err := refuseSubmoduleMentions(test.paths, []string{test.declaration})
-			if test.wantPath == "" {
-				if err != nil {
-					t.Fatal(err)
-				}
-			} else if code(err) != e.CodeEngineCapability || !strings.Contains(err.Error(), "submodule "+test.wantPath+",") {
-				t.Fatalf("wrong needed path: %v", err)
-			}
-		})
-	}
-}
-
-func TestSubmoduleSymlinkAliases(t *testing.T) {
-	for _, test := range []struct {
-		name    string
-		targets map[string]string
-		refuse  bool
-	}{
-		{"direct", map[string]string{"input": "third-party/a/input"}, true},
-		{"directory alias", map[string]string{"alias": "third-party", "input": "alias/a/input"}, true},
-		{"chained alias", map[string]string{"alias": "third-party", "alias2": "alias", "input": "alias2/a/input"}, true},
-		{"parent after alias", map[string]string{"alias": "third-party/nested", "input": "alias/../a/input"}, true},
-		{"cycle", map[string]string{"one": "two", "two": "one"}, true},
-		{"unrelated dangling", map[string]string{"input": "third-party/ab/input"}, false},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			root := t.TempDir()
-			for name, target := range test.targets {
-				if err := os.Symlink(target, filepath.Join(root, name)); err != nil {
-					t.Fatal(err)
-				}
-			}
-			paths := []string{"third-party/a"}
-			for _, route := range []string{"digest", "copy"} {
-				var err error
-				if route == "digest" {
-					_, err = sourceTreeDigestContext(t.Context(), root, paths)
-				} else {
-					err = copySourceTreeContext(t.Context(), root, t.TempDir(), 0, paths)
-				}
-				if test.refuse {
-					if code(err) != e.CodeEngineCapability {
-						t.Fatalf("%s admitted alias: %v", route, err)
-					}
-				} else if err != nil {
-					t.Fatalf("%s: %v", route, err)
-				}
-			}
-		})
-	}
-}
-
-func TestSubmoduleCacheRetainsVerifiedOmissions(t *testing.T) {
-	for _, descriptor := range []string{"absent", "empty"} {
-		for _, consumer := range []string{"unused", "explicit input"} {
-			t.Run(descriptor+"/"+consumer, func(t *testing.T) {
-				fetch, dir, opts := submoduleClosureFixture(t)
-				if err := ensureSourceClosure(fetch, dir, opts, nil); err != nil {
-					t.Fatal(err)
-				}
-				opts.sources = newPreparedSourceCache()
-				defer opts.sources.close()
-				var warning bytes.Buffer
-				opts.Stderr = &warning
-				build := completeTestBuild(ir.Node{ID: "build", Kind: ir.KindBuild, Component: "fixture"}, fetch)
-				if _, err := materializeSource(build, opts); err != nil {
-					t.Fatal(err)
-				}
-				warning.Reset()
-				// Replace both checkout metadata and descriptor, then clear the
-				// descriptive receipt. Neither may erase the cached omission set.
-				for _, name := range []string{".git", ".gitmodules"} {
-					if err := os.Rename(filepath.Join(dir, name), filepath.Join(t.TempDir(), "saved")); err != nil {
-						t.Fatal(err)
-					}
-				}
-				if descriptor == "empty" {
-					if err := os.WriteFile(filepath.Join(dir, ".gitmodules"), nil, 0644); err != nil {
-						t.Fatal(err)
-					}
-				}
-				path, _ := sourceReceiptPath(opts.SourceRoot, fetch.Dest)
-				receipt, _, err := readSourceReceiptContext(t.Context(), path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				receipt.IgnoredSubmodules = nil
-				if err := writeSourceReceiptContext(t.Context(), path, receipt); err != nil {
-					t.Fatal(err)
-				}
-				if consumer == "explicit input" {
-					build.Command = []string{"cat", "third-party/a/input"}
-				}
-				result, err := materializeSource(build, opts)
-				if result != nil {
-					result.cleanup()
-				}
-				if code(err) != e.CodeEngineCapability || warning.Len() != 0 {
-					t.Fatalf("cache admitted replaced omission policy: %v, warning %q", err, warning.String())
-				}
-			})
-		}
-	}
-}
-
 func TestSourceSnapshotTransportedEmptySubmoduleDescriptor(t *testing.T) {
-	for _, state := range []string{"empty", "empty cached", "nonempty", "recorded omissions", "changed closure"} {
+	for _, state := range []string{"empty", "empty cached", "nonempty", "comments only", "recorded omissions", "changed closure"} {
 		t.Run(state, func(t *testing.T) {
 			fetch, dir, opts := pristineClosureFixture(t)
 			opts = withDefaults(opts)
@@ -491,15 +230,7 @@ func TestSourceSnapshotTransportedEmptySubmoduleDescriptor(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, args := range [][]string{{"add", ".gitmodules"}, {"-c", "user.name=Test", "-c", "user.email=test@example.test", "-c", "commit.gpgsign=false", "commit", "-qm", "empty descriptor"}} {
-				cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...)
-				var err error
-				cmd.Env, err = sourcegit.Baseline(os.Getenv("PATH"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				if raw, err := cmd.CombinedOutput(); err != nil {
-					t.Fatalf("git %v: %s / %v", args, raw, err)
-				}
+				sourceFixtureGit(t, dir, args...)
 			}
 			var err error
 			fetch.Commit, err = gitOut(t.Context(), dir, "rev-parse", "HEAD")
@@ -547,8 +278,12 @@ func TestSourceSnapshotTransportedEmptySubmoduleDescriptor(t *testing.T) {
 			case "empty cached":
 				opts.sources = newPreparedSourceCache()
 				defer opts.sources.close()
-			case "nonempty":
-				if err := os.WriteFile(filepath.Join(dir, ".gitmodules"), []byte("[submodule \"nested\"]\npath = nested\n"), 0644); err != nil {
+			case "nonempty", "comments only":
+				descriptor := "[submodule \"nested\"]\npath = nested\n"
+				if state == "comments only" {
+					descriptor = "# descriptor without a recorded list\n"
+				}
+				if err := os.WriteFile(filepath.Join(dir, ".gitmodules"), []byte(descriptor), 0644); err != nil {
 					t.Fatal(err)
 				}
 				// Even a matching closure receipt cannot admit a nonempty
@@ -573,6 +308,9 @@ func TestSourceSnapshotTransportedEmptySubmoduleDescriptor(t *testing.T) {
 			build := completeTestBuild(ir.Node{ID: "build", Kind: ir.KindBuild, Component: "fixture"}, fetch)
 			for range 2 {
 				result, err := materializeSource(build, opts)
+				if want == "" && (err != nil || result == nil) {
+					t.Fatalf("successful transported closure requires a snapshot: %v / %v", result, err)
+				}
 				if code(err) != want {
 					t.Fatalf("transported closure: %v, want code %s", err, want)
 				}
@@ -605,152 +343,324 @@ func TestSubmoduleReceiptAncestorConflicts(t *testing.T) {
 	}
 }
 
-func TestSubmoduleOutputAncestorSymlinks(t *testing.T) {
-	for _, test := range []struct {
-		name, output string
-		targets      map[string]string
-		refuse       bool
-	}{
-		{"direct alias", "alias/a", map[string]string{"alias": "third-party"}, true},
-		{"chained alias", "alias2/a/result", map[string]string{"alias": "third-party", "alias2": "alias"}, true},
-		{"parent after alias", "alias/a/result", map[string]string{"alias": "nested/../third-party"}, true},
-		{"safe sibling", "alias/ab/result", map[string]string{"alias": "third-party"}, false},
-	} {
-		for _, field := range []string{"write directory", "artifact", "cached artifact", "patched artifact"} {
-			t.Run(test.name+"/"+field, func(t *testing.T) {
+func TestSubmoduleSnapshotAdmission(t *testing.T) {
+	for _, state := range []string{"ordinary", "cached", "command reads omitted path", "networked producer", "writable source", "other producer", "populated gitlink", "initialized gitlink", "changed descriptor", "missing receipt paths", "unsorted receipt paths"} {
+		t.Run(state, func(t *testing.T) {
+			fetch, dir, opts := submoduleClosureFixture(t)
+			if err := ensureSourceClosure(fetch, dir, opts, nil); err != nil {
+				t.Fatal(err)
+			}
+			build := completeTestBuild(ir.Node{ID: "build", Kind: ir.KindBuild, Component: "fixture"}, fetch)
+			var warning bytes.Buffer
+			opts.Stderr = &warning
+			want := e.Code("")
+			switch state {
+			case "cached":
+				opts.sources = newPreparedSourceCache()
+				defer opts.sources.close()
+			case "command reads omitted path":
+				build.Command = []string{"cat", "third-party/a/input"}
+			case "networked producer":
+				build.Network = ir.NetworkDefault
+			case "writable source":
+				build.SourceReadOnly = false
+			case "other producer":
+				build.BuilderType = ir.BuilderBuildKit
+			case "populated gitlink", "initialized gitlink":
+				if err := os.MkdirAll(filepath.Join(dir, "third-party/a"), 0755); err != nil {
+					t.Fatal(err)
+				}
+				name := "input"
+				if state == "initialized gitlink" {
+					name = ".git"
+				}
+				if err := os.WriteFile(filepath.Join(dir, "third-party/a", name), []byte("untrusted"), 0644); err != nil {
+					t.Fatal(err)
+				}
+				want = e.CodeEngineCapability
+			case "changed descriptor":
+				if err := os.WriteFile(filepath.Join(dir, ".gitmodules"), []byte("# changed\n"), 0644); err != nil {
+					t.Fatal(err)
+				}
+				want = e.CodeEngineCapability
+			case "missing receipt paths", "unsorted receipt paths":
+				path, err := sourceReceiptPath(opts.SourceRoot, fetch.Dest)
+				if err != nil {
+					t.Fatal(err)
+				}
+				receipt, exists, err := readSourceReceiptContext(t.Context(), path)
+				if err != nil || !exists {
+					t.Fatalf("receipt=%t err=%v", exists, err)
+				}
+				receipt.IgnoredSubmodules = nil
+				if state == "unsorted receipt paths" {
+					receipt.IgnoredSubmodules = []string{"third-party/z", "third-party/a"}
+				}
+				if err := writeSourceReceiptContext(t.Context(), path, receipt); err != nil {
+					t.Fatal(err)
+				}
+				want = e.CodeEngineCapability
+			}
+			var firstDir string
+			for range 2 {
+				warning.Reset()
+				snapshot, err := materializeSource(build, opts)
+				if want != "" {
+					if code(err) != want || snapshot != nil || warning.Len() != 0 {
+						t.Fatalf("snapshot=%v err=%v warning=%q", snapshot, err, warning.String())
+					}
+					continue
+				}
+				if err != nil || snapshot == nil {
+					t.Fatalf("snapshot=%v err=%v", snapshot, err)
+				}
+				defer snapshot.cleanup()
+				if !slices.Equal(snapshot.ignoredSubmodules, []string{"third-party/a", "third-party/z"}) {
+					t.Fatalf("snapshot lost omissions: %v", snapshot.ignoredSubmodules)
+				}
+				for _, path := range []string{"third-party", "third-party/a", "third-party/z"} {
+					if _, err := os.Lstat(filepath.Join(snapshot.Dir, path)); !os.IsNotExist(err) {
+						t.Fatalf("snapshot retained %s: %v", path, err)
+					}
+				}
+				if state == "cached" && firstDir != "" && firstDir != snapshot.Dir {
+					t.Fatal("cache did not reuse snapshot")
+				}
+				firstDir = snapshot.Dir
+				wantWarning := "source source@" + fetch.Commit + " has submodules third-party/a,third-party/z that are not fetched; their paths are omitted from the build\n"
+				if warning.String() != wantWarning {
+					t.Fatalf("warning=%q want=%q", warning.String(), wantWarning)
+				}
+			}
+		})
+	}
+}
+
+func TestPreparedSourceKeyIncludesSubmoduleRecord(t *testing.T) {
+	node := completeTestBuild(ir.Node{Component: "fixture"}, ir.Node{})
+	keys := make(map[string]bool)
+	for _, paths := range [][]string{nil, {"third-party/a"}, {"third-party/a", "third-party/z"}} {
+		t.Run(strings.Join(paths, ","), func(t *testing.T) {
+			key, err := preparedSourceKey(node, paths)
+			if err != nil {
+				t.Fatal(err)
+			}
+			repeated, err := preparedSourceKey(node, slices.Clone(paths))
+			if err != nil || key != repeated {
+				t.Fatalf("unstable key: %q / %q / %v", key, repeated, err)
+			}
+			if keys[key] {
+				t.Fatal("different omission records share a cache entry")
+			}
+			keys[key] = true
+		})
+	}
+}
+
+func TestSubmoduleCacheSeparatesOmissionRecords(t *testing.T) {
+	fetch, dir, opts := submoduleClosureFixture(t)
+	if err := ensureSourceClosure(fetch, dir, opts, nil); err != nil {
+		t.Fatal(err)
+	}
+	build := completeTestBuild(ir.Node{ID: "build", Kind: ir.KindBuild, Component: "fixture"}, fetch)
+	opts.sources = newPreparedSourceCache()
+	defer opts.sources.close()
+	first, err := materializeSource(build, opts)
+	if err != nil || first == nil {
+		t.Fatalf("snapshot=%v err=%v", first, err)
+	}
+	// A separate transported source has the same build declaration but a
+	// different authenticated closure and omission record. It must be rehashed.
+	other := t.TempDir()
+	if err := os.WriteFile(filepath.Join(other, "input"), []byte("other source"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	opts.SourceRoot = filepath.Dir(other)
+	if err := os.Rename(other, filepath.Join(opts.SourceRoot, fetch.Dest)); err != nil {
+		t.Fatal(err)
+	}
+	other = filepath.Join(opts.SourceRoot, fetch.Dest)
+	closure, err := sourceTreeDigestContext(t.Context(), other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receiptPath, err := sourceReceiptPath(opts.SourceRoot, fetch.Dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeSourceReceiptContext(t.Context(), receiptPath, sourceReceipt{Schema: sourceReceiptSchema, Commit: fetch.Commit, TreeHash: fetch.TreeHash, VendorSpecDigest: fetch.VendorSpecDigest, ClosureDigest: closure}); err != nil {
+		t.Fatal(err)
+	}
+	second, err := materializeSource(build, opts)
+	if err != nil || second == nil {
+		t.Fatalf("snapshot=%v err=%v", second, err)
+	}
+	if first.Dir == second.Dir || len(opts.sources.entries) != 2 || len(second.ignoredSubmodules) != 0 {
+		t.Fatal("different omission record reused earlier source")
+	}
+}
+
+func TestSubmoduleMissingInputFailsDuringBuild(t *testing.T) {
+	for _, transported := range []bool{false, true} {
+		for _, input := range []string{"input", "third-party/a/input"} {
+			t.Run(fmt.Sprintf("transported=%t/%s", transported, input), func(t *testing.T) {
 				fetch, dir, opts := submoduleClosureFixture(t)
-				for _, name := range []string{"third-party", "nested"} {
-					if err := os.MkdirAll(filepath.Join(dir, name), 0755); err != nil {
-						t.Fatal(err)
-					}
-					if err := os.WriteFile(filepath.Join(dir, name, "keep"), []byte("tracked"), 0644); err != nil {
-						t.Fatal(err)
-					}
-				}
-				for name, target := range test.targets {
-					if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
-						t.Fatal(err)
-					}
-				}
-				tracked := []string{"add", "third-party/keep", "nested/keep"}
-				for name := range test.targets {
-					tracked = append(tracked, name)
-				}
-				for _, args := range [][]string{tracked, {"-c", "user.name=Test", "-c", "user.email=test@example.test", "-c", "commit.gpgsign=false", "commit", "-qm", "tracked aliases"}} {
-					if raw, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
-						t.Fatalf("git %v: %s %v", args, raw, err)
-					}
-				}
-				var err error
-				fetch.Commit, err = gitOut(t.Context(), dir, "rev-parse", "HEAD")
-				if err != nil {
-					t.Fatal(err)
-				}
-				fetch.TreeHash, err = gitOut(t.Context(), dir, "rev-parse", "HEAD^{tree}")
-				if err != nil {
-					t.Fatal(err)
-				}
 				if err := ensureSourceClosure(fetch, dir, opts, nil); err != nil {
 					t.Fatal(err)
 				}
-				build := completeTestBuild(ir.Node{ID: "build", Kind: ir.KindBuild, Component: "fixture"}, fetch)
-				if field == "cached artifact" {
-					opts.sources = newPreparedSourceCache()
-					defer opts.sources.close()
-					if _, err := materializeSource(build, opts); err != nil {
+				if transported {
+					if err := os.Rename(filepath.Join(dir, ".git"), filepath.Join(t.TempDir(), "metadata")); err != nil {
 						t.Fatal(err)
 					}
 				}
-				if field == "write directory" {
-					build.WriteDir = test.output
-				} else {
-					build.ArtifactPath = test.output
-				}
-				if field == "patched artifact" {
-					target, suffix, _ := strings.Cut(test.output, "/")
-					patch := "diff --git a/patched b/patched\nnew file mode 120000\n--- /dev/null\n+++ b/patched\n@@ -0,0 +1 @@\n+" + target + "\n\\ No newline at end of file\n"
-					build.Patches = []ir.PatchRef{{Name: "alias.patch", Content: patch, SHA256: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(patch)))}}
-					build.ArtifactPath = "patched/" + suffix
-				}
-				result, err := materializeSource(build, opts)
-				if result != nil {
-					defer result.cleanup()
-				}
-				if test.refuse {
-					if code(err) != e.CodeEngineCapability || !strings.Contains(err.Error(), "submodule third-party/a,") {
-						t.Fatalf("output admitted omitted gitlink: %v", err)
-					}
-				} else if err != nil {
+				build := completeTestBuild(ir.Node{ID: "build", Kind: ir.KindBuild, Component: "fixture"}, fetch)
+				build.Command = []string{"cat", input}
+				tools := t.TempDir()
+				marker := filepath.Join(tools, "executed")
+				// Model the runtime adapter by executing the declared command in
+				// the real prepared snapshot. This proves missing-file behavior,
+				// not container isolation or hosted runtime acceptance.
+				body := fmt.Sprintf(`#!/bin/sh
+set -eu
+source_root=
+output_root=
+while [ "$#" -gt 0 ]; do
+ case "$1" in
+ run|--rm|--network=*) shift ;;
+ --name|--platform|-w|-e) shift 2 ;;
+ -v)
+  case "$2" in *:/src:ro) source_root=${2%%:/src:ro} ;; *:/src/out) output_root=${2%%:/src/out} ;; esac
+  shift 2 ;;
+ *) break ;;
+ esac
+done
+[ -n "$source_root" ]
+shift
+cd "$source_root"
+printf 'executed\n' > %q
+"$@"
+mkdir -p "$output_root"
+printf artifact > "$output_root/fixture"
+`, marker)
+				opts.Runtime = filepath.Join(tools, "runtime")
+				if err := os.WriteFile(opts.Runtime, []byte(body), 0700); err != nil {
 					t.Fatal(err)
+				}
+				opts.reap = newReaper(t.Context(), opts.Runtime)
+				defer opts.reap.close()
+				var warning bytes.Buffer
+				opts.Stderr = &warning
+				result, err := (Local{}).build(build, opts)
+				if _, statErr := os.Stat(marker); statErr != nil {
+					t.Fatalf("build command never ran: %v / %v", err, statErr)
+				}
+				if input == "third-party/a/input" {
+					if code(err) != e.CodeBuildFailed || result != nil || !strings.Contains(err.Error(), "building fixture") || !strings.Contains(warning.String(), "third-party/a/input") {
+						t.Fatalf("missing input did not fail during execution: result=%v err=%v stderr=%q", result, err, warning.String())
+					}
+				} else if err != nil || result == nil {
+					t.Fatalf("ordinary build command failed: result=%v err=%v", result, err)
 				}
 			})
 		}
 	}
 }
 
-func TestSubmoduleSourceMountDeclarations(t *testing.T) {
-	for _, field := range []string{"workdir", "command", "shell command", "env", "write directory", "artifact", "patch"} {
-		for _, test := range []struct {
-			value  string
-			refuse bool
-		}{
-			{"/src", false}, {"/src/input", false}, {"/src/src", true}, {"/src/src/input", true}, {"src/input", true},
-		} {
-			t.Run(field+test.value, func(t *testing.T) {
-				n := completeTestBuild(ir.Node{Component: "fixture"}, ir.Node{})
-				switch field {
-				case "workdir":
-					n.Workdir = test.value
-				case "command":
-					n.Command = []string{"cat", test.value}
-				case "shell command":
-					n.Command = []string{"sh", "-c", "cat '" + test.value + "'"}
-				case "env":
-					n.Env = append(n.Env, ir.EnvVar{Name: "INPUT", Value: test.value})
-				case "write directory":
-					n.WriteDir = test.value
-				case "artifact":
-					n.ArtifactPath = test.value
-				case "patch":
-					n.Patches = []ir.PatchRef{{Content: test.value}}
-				}
-				err := admitSubmoduleBuild(n, []string{"src"})
-				if test.refuse {
-					if code(err) != e.CodeEngineCapability || !strings.Contains(err.Error(), "submodule src,") {
-						t.Fatalf("wrong refusal: %v", err)
+func TestSubmoduleHostVendorAdmission(t *testing.T) {
+	for _, state := range []string{"admitted", "descriptor bytes", "descriptor executable mode", "descriptor permissions", "gitlink member"} {
+		t.Run(state, func(t *testing.T) {
+			fetch, dir, opts := submoduleClosureFixture(t)
+			fetch.VendorCmd = []string{"vendor", "third-party/a"}
+			fetch.VendorSpecDigest = ""
+			calls := 0
+			err := ensureSourceClosure(fetch, dir, opts, func() error {
+				calls++
+				switch state {
+				case "descriptor bytes":
+					return os.WriteFile(filepath.Join(dir, ".gitmodules"), []byte("# changed\n"), 0644)
+				case "descriptor executable mode":
+					return os.Chmod(filepath.Join(dir, ".gitmodules"), 0755)
+				case "descriptor permissions":
+					return os.Chmod(filepath.Join(dir, ".gitmodules"), 0600)
+				case "gitlink member":
+					if err := os.MkdirAll(filepath.Join(dir, "third-party/a"), 0755); err != nil {
+						return err
 					}
-				} else if err != nil {
-					t.Fatal(err)
+					return os.WriteFile(filepath.Join(dir, "third-party/a/input"), []byte("untrusted"), 0644)
 				}
+				return os.WriteFile(filepath.Join(dir, "vendored"), []byte("dependencies"), 0644)
 			})
-		}
-	}
-}
-
-func TestSubmodulePatchRenameEndpoints(t *testing.T) {
-	for _, test := range []struct {
-		name, oldPath, newPath string
-		refuse                 bool
-	}{
-		{"old endpoint", `third-party/\141/input`, "outside", true},
-		{"new endpoint", "outside", `third-party/\141/input`, true},
-		{"outside endpoints", "before", "after", false},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			patch := fmt.Sprintf("diff --git \"a/%s\" \"b/%s\"\nsimilarity index 100%%\nrename from \"%s\"\nrename to \"%s\"\n", test.oldPath, test.newPath, test.oldPath, test.newPath)
-			n := completeTestBuild(ir.Node{Component: "fixture"}, ir.Node{})
-			n.Patches = []ir.PatchRef{{Content: patch}}
-			paths := []string{"third-party/a"}
-			if err := admitSubmoduleBuild(n, paths); err != nil {
-				t.Fatalf("literal scan must defer quoted endpoints to Git: %v", err)
+			if calls != 1 {
+				t.Fatalf("vendor calls=%d", calls)
 			}
-			err := admitSubmodulePatches(t.Context(), n, t.TempDir(), paths)
-			if test.refuse {
-				if code(err) != e.CodeEngineCapability || !strings.Contains(err.Error(), "submodule third-party/a,") {
-					t.Fatalf("wrong endpoint refusal: %v", err)
+			if state == "admitted" {
+				if err != nil {
+					t.Fatal(err)
 				}
-			} else if err != nil {
+			} else if code(err) != e.CodeEngineCapability {
+				t.Fatalf("vendor result admitted: %v", err)
+			}
+			path, pathErr := sourceReceiptPath(opts.SourceRoot, fetch.Dest)
+			if pathErr != nil {
+				t.Fatal(pathErr)
+			}
+			receipt, exists, readErr := readSourceReceiptContext(t.Context(), path)
+			if readErr != nil || exists != (state == "admitted") {
+				t.Fatalf("receipt exists=%t err=%v", exists, readErr)
+			}
+			if exists && !slices.Equal(receipt.IgnoredSubmodules, []string{"third-party/a", "third-party/z"}) {
+				t.Fatalf("receipt lost omissions: %+v", receipt)
+			}
+		})
+	}
+}
+
+func TestSubmoduleGitFreeDescriptorCancellation(t *testing.T) {
+	for _, phase := range []string{"before read", "during Git parse"} {
+		t.Run(phase, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.WriteFile(filepath.Join(root, ".gitmodules"), []byte("[submodule \"nested\"]\npath = nested\n"), 0644); err != nil {
 				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			if phase == "before read" {
+				cancel()
+			} else {
+				tools := t.TempDir()
+				marker := filepath.Join(tools, "parsing")
+				body := fmt.Sprintf("#!/bin/sh\nprintf parsing > %q\nexec /bin/sleep 30\n", marker)
+				if err := os.WriteFile(filepath.Join(tools, "git"), []byte(body), 0700); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					ticker := time.NewTicker(5 * time.Millisecond)
+					defer ticker.Stop()
+					for {
+						select {
+						case <-ctx.Done():
+							return
+						case <-ticker.C:
+							if _, err := os.Stat(marker); err == nil {
+								cancel()
+								return
+							}
+						}
+					}
+				}()
+				defer func() { cancel(); <-done }()
+				defer func() {
+					if _, err := os.Stat(marker); err != nil {
+						t.Errorf("descriptor parser was never entered: %v", err)
+					}
+				}()
+			}
+			paths, err := sourceBuildSubmodules(ctx, root, []string{"nested"})
+			if code(err) != e.CodeTimeout || paths != nil {
+				t.Fatalf("descriptor cancellation: paths=%v err=%v", paths, err)
 			}
 		})
 	}

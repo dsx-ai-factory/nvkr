@@ -230,24 +230,31 @@ recursive submodules; ref discovery also fixes upload-pack.
 Neither expands developer credential projection beyond fetch. Real Git fixtures
 exercise TLS-verified helper fetch, plaintext refusal and exact local clone/ref
 results; these are not current private-source access or held receipt evidence.
-Across all lanes, source inspection admits an inert regular tracked `.gitmodules` descriptor with exact
-HEAD, index and worktree correspondence. Git parses its path entries and checks that their sorted set equals
-the indexed gitlinks. Local `submodule.*` configuration, `.git/modules`, populated paths, symlinks and
-mismatched or missing descriptor entries remain capability refusals. This does not admit nested sources
-or grant a qualified claim. Recursive fetch, clone and checkout remain disabled.
-An offline OCI producer with read-only source, a separate output directory and no additional material
-mounts may use a private snapshot that omits every gitlink path. Empty gitlink directories and ancestors
-containing only omitted directories are omitted deterministically from hashing and copying. Submodule
-content is never fetched, initialized or readable by that build. The pinned tree hash binds gitlink paths
-and commits. Explicit input and patch references into a gitlink fail with a capability error naming the
-needed path. Other producer substrates remain refused when usage cannot be bounded by the snapshot.
-Held vendoring uses the same omission rule and refuses returned gitlink members before copy-back.
-Ordinary host-bind vendoring remains refused for these sources.
-Receipts record sorted `ignoredSubmodules` paths and verify them on reuse. The optional descriptive field
-changes neither a digest family nor generated Plan identity. Successful build preparation emits one
-warning with the source destination, commit and sorted ignored paths. Real Git fixtures contract-test
-admission, refusal, exact warning text and deterministic receipt, closure and snapshot identities.
-This contract is not externally exercised. It establishes no successful source build or hosted acceptance.
+Across all lanes, source inspection admits a regular tracked `.gitmodules` descriptor with exact
+HEAD, index and worktree byte correspondence. Git parses the descriptor without includes, and the sorted
+paths must equal the indexed gitlinks. Local `submodule.*` configuration, `.git/modules`, populated or
+initialized paths, symlinks and path escapes remain capability refusals. Gitlink paths may be absent or
+empty directories. Fetch and clone disable recursion, and `submodule.recurse=false` stays set. Submodules
+are never fetched or initialized, and inspection receives no source credentials.
+
+Prepared snapshots omit every gitlink path. Empty gitlink directories and ancestors containing only
+omitted directories are omitted deterministically from hashing and copying. Absent and empty paths have
+identical identities. The pinned tree hash still binds gitlink paths and commits. Parent-tree escape
+checks remain. Closures and vendor results may contain no gitlink member, and vendoring may not change
+`.gitmodules` bytes or mode. No static usage scan or submodule-specific producer restriction remains.
+Admission does not prove non-use. A build that needs omitted content fails on the missing files during
+execution.
+
+Receipts record sorted omitted paths in `ignoredSubmodules`. Checkout, seed, carrier and cache checks
+preserve that record. Seed carriers are validated against reconstructed pinned Git metadata. Git-free
+sources with recorded omissions require descriptor bytes parsed by Git to exactly the recorded sorted
+paths, with every path absent. Empty descriptors without Git metadata or omissions remain admitted;
+nonempty descriptors without metadata or a matching record are refused. The prepared-source cache key
+includes the omission record. Each successful preparation, including a cache hit, prints exactly one line:
+`source <dest>@<commit> has submodules <p1,p2> that are not fetched; their paths are omitted from the build`.
+Real Git fixtures contract-test admission, refusal, warning text and deterministic receipt, closure and
+snapshot identities. This is contract-tested only, with no external source-build or hosted acceptance
+and no qualified claim.
 Git owns the bounded index-mode query. Its Git 2.38+ capability floor is named on query failure.
 Ignoring submodules during status is not evidence of clean nested sources.
 The ordinary adapter accepts operation-first arguments only; its explicit

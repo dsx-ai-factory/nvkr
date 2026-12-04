@@ -4,6 +4,7 @@
 package pipeline
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -53,7 +54,6 @@ type materializedSource struct {
 	Dir               string
 	InputDigest       string
 	ignoredSubmodules []string
-	symlinks          map[string]string
 	cleanup           func()
 }
 
@@ -101,22 +101,23 @@ func (c *preparedSourceCache) close() {
 	}
 }
 
-func preparedSourceKey(n ir.Node) (string, error) {
+func preparedSourceKey(n ir.Node, ignored []string) (string, error) {
 	// SourceDest and WriteDir are included even though they are not content
 	// identities: they determine the held checkout/receipt and the mountpoint that
 	// must exist before concurrent consumers may use the shared snapshot.
 	key, err := canonical.Marshal(struct {
-		SourceDest       string        `json:"sourceDest"`
-		SourceCommit     string        `json:"sourceCommit"`
-		SourceTreeHash   string        `json:"sourceTreeHash"`
-		VendorSpecDigest string        `json:"vendorSpecDigest"`
-		Epoch            int64         `json:"epoch"`
-		WriteDir         string        `json:"writeDir"`
-		Patches          []ir.PatchRef `json:"patches,omitempty"`
+		SourceDest        string        `json:"sourceDest"`
+		SourceCommit      string        `json:"sourceCommit"`
+		SourceTreeHash    string        `json:"sourceTreeHash"`
+		VendorSpecDigest  string        `json:"vendorSpecDigest"`
+		Epoch             int64         `json:"epoch"`
+		WriteDir          string        `json:"writeDir"`
+		Patches           []ir.PatchRef `json:"patches,omitempty"`
+		IgnoredSubmodules []string      `json:"ignoredSubmodules,omitempty"`
 	}{
 		SourceDest: n.SourceDest, SourceCommit: n.SourceCommit,
 		SourceTreeHash: n.SourceTreeHash, VendorSpecDigest: n.VendorSpecDigest,
-		Epoch: envEpoch(n.Env), WriteDir: n.WriteDir, Patches: n.Patches,
+		Epoch: envEpoch(n.Env), WriteDir: n.WriteDir, Patches: n.Patches, IgnoredSubmodules: ignored,
 	})
 	if err != nil {
 		return "", err
@@ -144,10 +145,7 @@ func (c *preparedSourceCache) materialize(n ir.Node, opts RunOptions) (*material
 	if err != nil {
 		return nil, err
 	}
-	if err := admitSubmoduleBuild(n, paths); err != nil {
-		return nil, err
-	}
-	key, err := preparedSourceKey(n)
+	key, err := preparedSourceKey(n, paths)
 	if err != nil {
 		return nil, err
 	}
@@ -175,14 +173,9 @@ func (c *preparedSourceCache) materialize(n ir.Node, opts RunOptions) (*material
 		if !slices.Equal(paths, entry.value.ignoredSubmodules) {
 			return nil, e.New(e.CodeEngineCapability, "source submodule omissions differ from the verified private snapshot")
 		}
-		if err := admitSubmoduleBuild(n, entry.value.ignoredSubmodules); err != nil {
-			return nil, err
-		}
-		if err := admitSubmoduleOutputs(opts.ctx(), n, paths, entry.value.symlinks); err != nil {
-			return nil, err
-		}
 		opts.progress.printf("[source] build %s — reused the run's exact verified private snapshot\n", n.Component)
-		return &materializedSource{Dir: entry.value.Dir, InputDigest: entry.value.InputDigest, cleanup: func() {}}, nil
+		warnIgnoredSubmodules(opts.Stderr, n, paths)
+		return &materializedSource{Dir: entry.value.Dir, InputDigest: entry.value.InputDigest, ignoredSubmodules: slices.Clone(paths), cleanup: func() {}}, nil
 	}
 
 	value, materializeErr := materializeSourceUncached(n, opts)
@@ -194,7 +187,7 @@ func (c *preparedSourceCache) materialize(n ir.Node, opts RunOptions) (*material
 	if materializeErr != nil {
 		return nil, materializeErr
 	}
-	return &materializedSource{Dir: value.Dir, InputDigest: value.InputDigest, cleanup: func() {}}, nil
+	return &materializedSource{Dir: value.Dir, InputDigest: value.InputDigest, ignoredSubmodules: slices.Clone(value.ignoredSubmodules), cleanup: func() {}}, nil
 }
 
 // ensureSourceClosure completes a fetch: a pristine pinned checkout is optionally
@@ -213,14 +206,6 @@ func ensureSourceClosure(n ir.Node, dir string, opts RunOptions, runVendor func(
 	ignored, err := sourceSubmodules(opts.ctx(), dir)
 	if err != nil {
 		return err
-	}
-	if len(ignored) != 0 && len(n.VendorCmd) != 0 {
-		if opts.fetchDirectory == nil {
-			return e.New(e.CodeEngineCapability, "cannot bound vendor inputs outside submodule %s without private source transport", ignored[0])
-		}
-		if err := refuseSubmoduleMentions(ignored, n.VendorCmd); err != nil {
-			return err
-		}
 	}
 	wantVendor, err := fetchVendorSpecDigest(n)
 	if err != nil {
@@ -261,8 +246,34 @@ func ensureSourceClosure(n ir.Node, dir string, opts RunOptions, runVendor func(
 		if runVendor == nil {
 			return e.New(e.CodeFetchFailed, "source %q requires vendoring but no vendor runner was provided", n.Dest)
 		}
+		var descriptor []byte
+		var mode os.FileMode
+		if len(ignored) != 0 {
+			descriptor, err = readRegularBeneathContext(opts.ctx(), dir, ".gitmodules", 64<<10)
+			if err != nil {
+				if opts.ctx().Err() != nil {
+					return e.Wrap(e.CodeTimeout, opts.ctx().Err(), "vendor source descriptor inspection canceled")
+				}
+				return e.New(e.CodeEngineCapability, "vendor source submodule descriptor is unavailable")
+			}
+			info, err := os.Lstat(filepath.Join(dir, ".gitmodules"))
+			if err != nil {
+				return e.New(e.CodeEngineCapability, "vendor source submodule descriptor is unavailable")
+			}
+			mode = info.Mode()
+		}
 		if err := runVendor(); err != nil {
 			return err
+		}
+		if len(ignored) != 0 {
+			result, err := readRegularBeneathContext(opts.ctx(), dir, ".gitmodules", 64<<10)
+			if opts.ctx().Err() != nil {
+				return e.Wrap(e.CodeTimeout, opts.ctx().Err(), "vendor result descriptor inspection canceled")
+			}
+			info, statErr := os.Lstat(filepath.Join(dir, ".gitmodules"))
+			if err != nil || statErr != nil || info.Mode() != mode || !bytes.Equal(descriptor, result) {
+				return e.New(e.CodeEngineCapability, "vendor result changed the pinned submodule descriptor bytes or mode")
+			}
 		}
 	}
 	closure, err := sourceTreeDigestContext(opts.ctx(), dir)
@@ -402,12 +413,6 @@ func materializeSourceUncached(n ir.Node, opts RunOptions) (*materializedSource,
 	if err != nil {
 		return nil, err
 	}
-	if err := admitSubmoduleBuild(n, ignored); err != nil {
-		return nil, err
-	}
-	if err := admitSubmodulePatches(opts.ctx(), n, src, ignored); err != nil {
-		return nil, err
-	}
 	phaseStarted := time.Now()
 	current, err := sourceTreeDigestContext(opts.ctx(), src, ignored)
 	if err != nil {
@@ -446,7 +451,7 @@ func materializeSourceUncached(n ir.Node, opts RunOptions) (*materializedSource,
 	opts.progress.printf("[source] build %s — private normalized snapshot copied in %s\n",
 		n.Component, time.Since(phaseStarted).Round(time.Millisecond))
 	phaseStarted = time.Now()
-	copied, symlinks, err := sourceTreeDigestWithSymlinksContext(opts.ctx(), dir, ignored)
+	copied, err := sourceTreeDigestContext(opts.ctx(), dir, ignored)
 	if err != nil {
 		cleanup()
 		if sourceGitBoundaryError(err) {
@@ -469,7 +474,7 @@ func materializeSourceUncached(n ir.Node, opts RunOptions) (*materializedSource,
 			return nil, err
 		}
 		phaseStarted = time.Now()
-		prepared, symlinks, err = sourceTreeDigestWithSymlinksContext(opts.ctx(), dir, ignored)
+		prepared, err = sourceTreeDigestContext(opts.ctx(), dir, ignored)
 		if err != nil {
 			cleanup()
 			if sourceGitBoundaryError(err) {
@@ -484,10 +489,6 @@ func materializeSourceUncached(n ir.Node, opts RunOptions) (*materializedSource,
 		}
 		opts.progress.printf("[source] build %s — final patched-input hash computed in %s\n",
 			n.Component, time.Since(phaseStarted).Round(time.Millisecond))
-	}
-	if err := admitSubmoduleOutputs(opts.ctx(), n, ignored, symlinks); err != nil {
-		cleanup()
-		return nil, err
 	}
 	type patchIdentity struct {
 		Name   string `json:"name"`
@@ -520,7 +521,7 @@ func materializeSourceUncached(n ir.Node, opts RunOptions) (*materializedSource,
 	opts.progress.printf("[source] build %s — source preparation complete in %s\n",
 		n.Component, time.Since(totalStarted).Round(time.Millisecond))
 	warnIgnoredSubmodules(opts.Stderr, n, ignored)
-	return &materializedSource{Dir: dir, InputDigest: inputDigest, ignoredSubmodules: slices.Clone(ignored), symlinks: symlinks, cleanup: cleanup}, nil
+	return &materializedSource{Dir: dir, InputDigest: inputDigest, ignoredSubmodules: slices.Clone(ignored), cleanup: cleanup}, nil
 }
 
 func applyPatches(n ir.Node, dir string, opts RunOptions) error {
@@ -595,26 +596,6 @@ func sourceTreeDigestContext(ctx context.Context, root string, ignored ...[]stri
 	return canonical.Digest(canonical.KindSourceClosure, manifest)
 }
 
-// Retain the inspected symlink record for output admission without resolving
-// paths through the filesystem or walking the private snapshot a second time.
-func sourceTreeDigestWithSymlinksContext(ctx context.Context, root string, ignored []string) (string, map[string]string, error) {
-	manifest, err := sourceTreeManifestContext(ctx, root, ignored)
-	if err != nil {
-		return "", nil, err
-	}
-	var symlinks map[string]string
-	if len(ignored) != 0 {
-		symlinks = make(map[string]string)
-		for _, entry := range manifest.Entries {
-			if entry.Type == "symlink" {
-				symlinks[entry.Path] = entry.Target
-			}
-		}
-	}
-	digest, err := canonical.Digest(canonical.KindSourceClosure, manifest)
-	return digest, symlinks, err
-}
-
 func sourceTreeManifestContext(ctx context.Context, root string, ignored ...[]string) (sourceClosureManifest, error) {
 	if ctx == nil {
 		return sourceClosureManifest{}, fmt.Errorf("source-tree hashing requires a non-nil context")
@@ -629,13 +610,19 @@ func sourceTreeManifestContext(ctx context.Context, root string, ignored ...[]st
 	if err := checkSnapshotSubmoduleAbsence(root, paths); err != nil {
 		return sourceClosureManifest{}, err
 	}
+	return sourceTreeManifestAdmittedContext(ctx, root, paths)
+}
+
+// Call only after the boundary owner has authenticated the omission policy.
+// Seed carriers have no checkout index; their policy comes from reconstructed
+// pinned Git metadata instead of the carrier's deliberately absent HEAD/index.
+func sourceTreeManifestAdmittedContext(ctx context.Context, root string, paths []string) (sourceClosureManifest, error) {
 	rootDir, _, err := securepath.OpenDirectory(root)
 	if err != nil {
 		return sourceClosureManifest{}, fmt.Errorf("source root %s is not a real directory: %w", root, err)
 	}
 	defer rootDir.Close()
 	entries := make([]sourceClosureEntry, 0)
-	symlinks := make(map[string]string)
 	var walk func(*os.File, string) error
 	walk = func(directory *os.File, prefix string) error {
 		if err := ctx.Err(); err != nil {
@@ -689,7 +676,6 @@ func sourceTreeManifestContext(ctx context.Context, root string, ignored ...[]st
 					Path: slashPath, Type: entry.Kind, Mode: mode, ContentDigest: contentDigest,
 				})
 			case "symlink":
-				symlinks[slashPath] = entry.Target
 				entries = append(entries, sourceClosureEntry{
 					Path: slashPath, Type: entry.Kind, Mode: mode, Target: entry.Target,
 				})
@@ -701,9 +687,6 @@ func sourceTreeManifestContext(ctx context.Context, root string, ignored ...[]st
 	}
 	err = walk(rootDir, "")
 	if err != nil {
-		return sourceClosureManifest{}, err
-	}
-	if err := refuseSubmoduleSymlinks(ctx, paths, symlinks); err != nil {
 		return sourceClosureManifest{}, err
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
@@ -771,18 +754,14 @@ func copySourceTreeContext(ctx context.Context, src, dst string, epoch int64, ig
 }
 
 func copySourceDirectoryContext(ctx context.Context, source, destination *os.File, prefix string, stamp time.Time, entries *int, ignored ...[]string) error {
-	symlinks := make(map[string]string)
 	var paths []string
 	if len(ignored) > 0 {
 		paths = ignored[0]
 	}
-	if err := copySourceDirectoryEntries(ctx, source, destination, prefix, stamp, entries, paths, symlinks); err != nil {
-		return err
-	}
-	return refuseSubmoduleSymlinks(ctx, paths, symlinks)
+	return copySourceDirectoryEntries(ctx, source, destination, prefix, stamp, entries, paths)
 }
 
-func copySourceDirectoryEntries(ctx context.Context, source, destination *os.File, prefix string, stamp time.Time, entries *int, paths []string, symlinks map[string]string) error {
+func copySourceDirectoryEntries(ctx context.Context, source, destination *os.File, prefix string, stamp time.Time, entries *int, paths []string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -820,7 +799,7 @@ func copySourceDirectoryEntries(ctx context.Context, source, destination *os.Fil
 				entry.File.Close()
 				return fmt.Errorf("opening snapshot directory %s: %w", relative, err)
 			}
-			copyErr := copySourceDirectoryEntries(ctx, entry.File, to, relative, stamp, entries, paths, symlinks)
+			copyErr := copySourceDirectoryEntries(ctx, entry.File, to, relative, stamp, entries, paths)
 			if copyErr == nil {
 				copyErr = to.Chmod(entry.Mode.Perm())
 			}
@@ -847,7 +826,6 @@ func copySourceDirectoryEntries(ctx context.Context, source, destination *os.Fil
 				return err
 			}
 		case "symlink":
-			symlinks[filepath.ToSlash(relative)] = entry.Target
 			if err := unix.Symlinkat(entry.Target, int(destination.Fd()), name); err != nil {
 				return fmt.Errorf("creating snapshot symlink %s: %w", relative, err)
 			}

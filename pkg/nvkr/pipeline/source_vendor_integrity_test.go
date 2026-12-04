@@ -313,17 +313,17 @@ func assertVendorReceiptAbsent(t *testing.T, node ir.Node, opts RunOptions) {
 }
 
 func TestSourceVendorPreservesSubmoduleBoundaryCode(t *testing.T) {
-	for _, alias := range []bool{false, true} {
-		t.Run(fmt.Sprintf("directory alias=%t", alias), func(t *testing.T) {
+	for _, state := range []string{"populated gitlink", "modules directory"} {
+		t.Run(state, func(t *testing.T) {
 			_, checkoutPath, _ := submoduleClosureFixture(t)
-			target := "third-party/a/input"
-			if alias {
-				if err := os.Symlink("third-party", filepath.Join(checkoutPath, "alias")); err != nil {
+			if state == "populated gitlink" {
+				if err := os.MkdirAll(filepath.Join(checkoutPath, "third-party/a"), 0755); err != nil {
 					t.Fatal(err)
 				}
-				target = "alias/a/input"
-			}
-			if err := os.Symlink(target, filepath.Join(checkoutPath, "input-alias")); err != nil {
+				if err := os.WriteFile(filepath.Join(checkoutPath, "third-party/a/input"), []byte("untrusted"), 0644); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.Mkdir(filepath.Join(checkoutPath, ".git/modules"), 0755); err != nil {
 				t.Fatal(err)
 			}
 			checkout, _, err := securepath.OpenDirectory(checkoutPath)
@@ -343,7 +343,7 @@ func TestSourceVendorPreservesSubmoduleBoundaryCode(t *testing.T) {
 			vendor := &sourceVendor{runtime: adapter, image: "sha256:" + strings.Repeat("b", 64), platform: platform,
 				network: ir.NetworkNone, command: []string{"vendor"}}
 			err = vendor.run(ctx, workspace, checkout, io.Discard, io.Discard)
-			if code(err) != e.CodeEngineCapability || !strings.Contains(err.Error(), "submodule third-party/a") {
+			if code(err) != e.CodeEngineCapability {
 				t.Fatalf("held vendor masked boundary code: %v", err)
 			}
 			for _, command := range adapter.commands {
@@ -422,7 +422,7 @@ func TestSourceVendorSubmoduleDescriptorReadCancellation(t *testing.T) {
 }
 
 func TestSourceVendorRefusesSubmoduleDescriptorModeBeforeCopyBack(t *testing.T) {
-	for _, mode := range []os.FileMode{0744, 0755} {
+	for _, mode := range []os.FileMode{0600, 0744, 0755} {
 		t.Run(fmt.Sprintf("mode=%o", mode), func(t *testing.T) {
 			_, checkoutPath, _ := submoduleClosureFixture(t)
 			before, err := sourceTreeDigestContext(t.Context(), checkoutPath)

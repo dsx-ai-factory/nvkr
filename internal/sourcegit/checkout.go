@@ -138,7 +138,7 @@ func VerifyCheckout(ctx context.Context, environment []string, dir, commit strin
 	if err != nil {
 		return err
 	}
-	if err := RefuseSubmoduleInputs(submodules, paths); err != nil {
+	if err := RefuseGitlinkMembers(submodules, paths); err != nil {
 		return err
 	}
 	records, err := query("ls-files", "--cached", "-v", "-z")

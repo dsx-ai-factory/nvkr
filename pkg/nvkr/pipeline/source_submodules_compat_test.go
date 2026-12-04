@@ -58,7 +58,7 @@ func TestSourceClosureWithoutSubmodulesDoesNotQueryGit(t *testing.T) {
 			if state == "closure drift" {
 				want = e.CodeFetchFailed
 			}
-			if code(err) != want {
+			if (want == "" && err != nil) || code(err) != want {
 				t.Fatalf("restored closure: %v, want code %s", err, want)
 			}
 			if err := copySourceTreeContext(t.Context(), dir, t.TempDir(), 0, receipt.IgnoredSubmodules); err != nil {
