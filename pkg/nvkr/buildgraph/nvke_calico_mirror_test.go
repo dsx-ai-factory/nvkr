@@ -33,11 +33,6 @@ func TestNVKECalicoVendorMirror(t *testing.T) {
 				t.Fatal(err)
 			}
 			baseComponent := cat.Components[tc.producer]
-			baseImage := baseComponent.ToolchainImages["amd64"]
-			if baseImage == "" {
-				baseImage = baseComponent.ToolchainImage
-			}
-			arches := []string{"amd64", "arm64"}
 			if tc.overlay != "" {
 				overlay, err := catalog.LoadOverlayContext(t.Context(), tc.data+"/variants/"+tc.overlay)
 				if err != nil {
@@ -48,13 +43,12 @@ func TestNVKECalicoVendorMirror(t *testing.T) {
 					t.Fatal(err)
 				}
 				cat = stack.Catalog
-				arches = []string{"amd64"}
 			}
 			component, ok := cat.Components[tc.producer]
 			if !ok {
 				t.Fatal("Calico producer is missing")
 			}
-			for _, arch := range arches {
+			for _, arch := range []string{"amd64", "arm64"} {
 				t.Run(arch, func(t *testing.T) {
 					graph := mustCompile(t, &Resolved{
 						Platform:   "linux/" + arch,
@@ -84,12 +78,23 @@ func TestNVKECalicoVendorMirror(t *testing.T) {
 							t.Fatal("Calico fetch must bind the selected toolchain image and mirrored argv")
 						}
 						if tc.overlay != "" {
+							baseImage := baseComponent.ToolchainImages[arch]
+							if baseImage == "" {
+								baseImage = baseComponent.ToolchainImage
+							}
 							baseIdentity, err := ir.VendorSpecIdentity(want, baseImage)
 							if err != nil {
 								t.Fatal(err)
 							}
-							if node.VendorImage == baseImage || node.VendorSpecDigest == baseIdentity {
-								t.Fatal("release overlay must select a distinct image and vendor identity")
+							switch arch {
+							case "amd64":
+								if node.VendorImage == baseImage || node.VendorSpecDigest == baseIdentity {
+									t.Fatal("AMD64 release overlay must select a distinct image and vendor identity")
+								}
+							case "arm64":
+								if node.VendorImage != baseImage || node.VendorSpecDigest != baseIdentity {
+									t.Fatal("ARM64 release overlay must retain the base image and mirrored vendor identity")
+								}
 							}
 						}
 						unmirrored := slices.Clone(want)
