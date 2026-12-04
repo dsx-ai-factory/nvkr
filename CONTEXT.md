@@ -348,6 +348,26 @@ Top-level `validate` runs diagnostics, whereas `definition validate` checks stat
 Outputs remain descriptive and cannot authorize qualification or promotion.
 _Avoid_: Recipe, test dispatcher framework, verification policy
 
+**Validation plan**:
+A descriptive list of targets for one published release, produced by `release validation-plan` from the planners an
+authored directory lists. The release is read under a policy that authenticates its signed root. Each target names an
+executor and the inputs it takes. A plan carries no qualification authority and is distinct from the build Plan.
+_Avoid_: Run plan, qualification plan, test verdict
+
+**Target**:
+One entry of a validation plan, run as its own workflow job. Its inputs list every component the executor is
+given, each resolved to a version, a registry reference (digest-pinned when it comes from the release) or a served URL, and an origin.
+_Avoid_: Profile, stream, check
+
+**Planner**:
+A compiled, built-in implementation that turns a published release and its own configuration into targets.
+It runs nothing and claims no authority. The set is closed and is not a plugin mechanism.
+_Avoid_: Adapter, strategy, validator
+
+**Executor**:
+The workflow job that runs a target's inputs. It is named by a planners entry and is not NVKR code.
+_Avoid_: Planner, harness
+
 **Validator catalog**:
 A directory of validator registrations, organized as `{repository}/{suite-group}/{suite}.yaml`, separate from
 the producer catalog. Each registration describes one suite as a container command: its input roles, test
