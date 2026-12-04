@@ -302,7 +302,7 @@ func (r sourceRefResolver) Resolve(inputs map[string]string) (map[string]string,
 	found := map[[2]string]validationplan.BuiltSource{}
 	for _, source := range r.sources {
 		if slices.Contains(source.Components, r.component) {
-			found[[2]string{source.Repo, source.Commit}] = source
+			found[[2]string{repoKey(source.Repo), source.Commit}] = source
 		}
 	}
 	if len(found) != 1 {

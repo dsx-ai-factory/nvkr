@@ -238,8 +238,8 @@ func ServeChild(ctx context.Context, r io.Reader, w io.Writer, planners map[stri
 	if err := decoder.Decode(&request); err != nil {
 		return e.Wrap(e.CodeUsage, err, "decoding the planner request")
 	}
-	if decoder.More() {
-		return e.New(e.CodeUsage, "the planner request holds more than one document")
+	if err := noMoreDocuments(decoder); err != nil {
+		return e.Wrap(e.CodeUsage, err, "the planner request holds more than one document")
 	}
 	planner, ok := planners[request.Planner]
 	var response childResponse
@@ -251,10 +251,13 @@ func ServeChild(ctx context.Context, r io.Reader, w io.Writer, planners map[stri
 		if planErr != nil {
 			var coded *e.Error
 			code := e.CodeInternal
+			message := strings.TrimSpace(planErr.Error())
 			if stderrors.As(planErr, &coded) {
 				code = coded.Code
+				// The parent adds the code back, so the message travels without it.
+				message = strings.TrimSpace(strings.TrimPrefix(message, "["+string(code)+"]"))
 			}
-			response = childResponse{Code: code, Error: strings.TrimSpace(planErr.Error())}
+			response = childResponse{Code: code, Error: message}
 		} else {
 			response = childResponse{Result: &result}
 		}
@@ -289,8 +292,16 @@ func decodeChildResponse(raw []byte, into *childResponse) error {
 	if err := decoder.Decode(into); err != nil {
 		return err
 	}
-	if decoder.More() {
-		return stderrors.New("more than one document")
+	return noMoreDocuments(decoder)
+}
+
+// noMoreDocuments fails unless the decoder is at the end of its input. Unlike
+// Decoder.More, it also refuses a stray closing bracket or brace after the
+// document.
+func noMoreDocuments(decoder *json.Decoder) error {
+	var extra json.RawMessage
+	if err := decoder.Decode(&extra); !stderrors.Is(err, io.EOF) {
+		return stderrors.New("trailing data after the document")
 	}
 	return nil
 }

@@ -47,7 +47,7 @@ branch or a path a person typed. `planner.json` names the component with `testOr
 where the component is a key in the target's `components`, and the default is `controller`. A stream can take its
 tests from another component with `streams: {<stream name>: {testOrigin: {fromInput: <component>}}}`, and a stream
 name the plan does not contain fails the plan. The component must come from one release output that was built from
-one source at one commit. A component that is declared or resolved, an output built from several sources such as
+one source at one commit. A repository recorded with and without a trailing `.git` is one repository. A component that is declared or resolved, an output built from several sources such as
 a node image, and an output whose source the SBOMs do not record all fail the plan.
 
 `kube`, `cni-ovn`, `kind`, `clusterctl` and `nerdctl` are resolved by NVKE's own strategies against NVKE's source at the

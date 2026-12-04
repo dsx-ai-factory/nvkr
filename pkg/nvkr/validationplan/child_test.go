@@ -137,7 +137,7 @@ func TestChildReturnsWhatThePlannerReturns(t *testing.T) {
 
 func TestChildKeepsAPlannersErrorCode(t *testing.T) {
 	_, err := helperChild(t, "error").Plan(context.Background(), Input{Config: "c.json"})
-	if err == nil || codeOf(t, err) != e.CodeAmbiguous || !strings.Contains(err.Error(), "two things matched c.json") {
+	if err == nil || codeOf(t, err) != e.CodeAmbiguous || err.Error() != "[NVKR-E-AMBIGUOUS] two things matched c.json" {
 		t.Fatalf("err = %v, want the planner's ambiguity error", err)
 	}
 }
@@ -201,6 +201,8 @@ func TestServeChildRefusesAMalformedRequest(t *testing.T) {
 		"two documents":  `{"Planner":"fake","Input":{}}{"Planner":"fake","Input":{}}`,
 		"empty request":  "",
 		"trailing value": `{"Planner":"fake","Input":{}} 1`,
+		"stray bracket":  `{"Planner":"fake","Input":{}}]`,
+		"stray brace":    `{"Planner":"fake","Input":{}}}`,
 	} {
 		var out strings.Builder
 		err := ServeChild(context.Background(), strings.NewReader(request), &out, map[string]Planner{"fake": helperPlanner{mode: "ok"}})
@@ -351,5 +353,23 @@ func TestDetachGitEnvironmentRemovesGitVariablesAndReturnsThem(t *testing.T) {
 	}
 	if os.Getenv("KEEP_ME") != "yes" {
 		t.Error("a variable that is not a Git variable was removed")
+	}
+}
+
+func TestDecodeChildResponseRefusesAnythingAfterTheDocument(t *testing.T) {
+	for name, raw := range map[string]string{
+		"second document": `{"Code":"x"}{"Code":"x"}`,
+		"trailing value":  `{"Code":"x"} 1`,
+		"stray bracket":   `{"Code":"x"}]`,
+		"stray brace":     `{"Code":"x"}}`,
+	} {
+		var response childResponse
+		if err := decodeChildResponse([]byte(raw), &response); err == nil {
+			t.Errorf("%s: decoded %q without an error", name, raw)
+		}
+	}
+	var response childResponse
+	if err := decodeChildResponse([]byte(`{"Error":"x"}`+"\n"), &response); err != nil {
+		t.Errorf("one document and a newline: %v", err)
 	}
 }

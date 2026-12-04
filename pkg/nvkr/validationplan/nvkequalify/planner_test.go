@@ -1392,6 +1392,14 @@ func TestAdmitChecksThePlannersOwnFilesBeforeAnyRelease(t *testing.T) {
 			})
 			return Planner{}.Admit(dir, config, nil)
 		}, e.CodeUsage},
+		{"a document that is not a subject", func(t *testing.T) error {
+			dir, config := broken(t, func(dir string) {
+				if err := os.WriteFile(filepath.Join(dir, "subject.yaml"), []byte("not: [a subject"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			})
+			return Planner{}.Admit(dir, config, nil)
+		}, e.CodeUsage},
 		{"a registry that names a strategy outside the admitted set", func(t *testing.T) error {
 			config := plannersEdited(t, "registry.yaml", func(s string) string {
 				return strings.Replace(s, "{strategy: makeVar, with: {var: KIND_VERSION}}", "{strategy: aptPackage, with: {package: kind}}", 1)
@@ -1433,6 +1441,63 @@ func TestAComponentBuiltAtDifferentCommitsPerPlatformNamesNoSingleSource(t *test
 	_, err = singleSource(output(source("linux/amd64", "1"), source("linux/arm64", "2")), []string{"svc"})
 	if err == nil || codeOf(t, err) != e.CodeAmbiguous {
 		t.Fatalf("two commits across platforms: err = %v, want an ambiguity error", err)
+	}
+}
+
+// A real release records the NVKE repository as "https://github.com/dsx-ai-factory/nvke"
+// for some outputs and with a ".git" suffix for others, at one commit. The two
+// spellings name one repository, so they are one source, while another
+// repository at the same commit is still another source.
+func TestEquivalentRepositorySpellingsAreOneSource(t *testing.T) {
+	commit := strings.Repeat("2", 40)
+	source := func(repo string) validationplan.BuiltSource {
+		return validationplan.BuiltSource{Platform: "linux/amd64", Repo: repo, Tag: "v1.0.0", Commit: commit, TreeHash: strings.Repeat("e", 40), Components: []string{"svc"}}
+	}
+	plain, suffixed := "https://github.com/dsx-ai-factory/nvke", "https://github.com/dsx-ai-factory/nvke.git"
+	output := validationplan.Output{Name: "index", Components: []string{"svc"}, Sources: []validationplan.BuiltSource{source(plain), source(suffixed)}}
+
+	if _, err := singleSource(output, []string{"svc"}); err != nil {
+		t.Fatalf("one repository in two spellings: %v, want one source", err)
+	}
+	if _, err := (sourceRefResolver{sources: output.Sources, component: "svc"}).Resolve(map[string]string{}); err != nil {
+		t.Fatalf("resolver, one repository in two spellings: %v, want one ref", err)
+	}
+
+	other := validationplan.Output{Name: "index", Components: []string{"svc"}, Sources: []validationplan.BuiltSource{source(plain), source("https://github.com/someone-else/nvke")}}
+	if _, err := singleSource(other, []string{"svc"}); err == nil || codeOf(t, err) != e.CodeAmbiguous {
+		t.Fatalf("two repositories at one commit: err = %v, want an ambiguity error", err)
+	}
+	if _, err := (sourceRefResolver{sources: other.Sources, component: "svc"}).Resolve(map[string]string{}); err == nil {
+		t.Fatal("resolver, two repositories at one commit: want an error")
+	}
+
+	reg := &qualification.Registry{}
+	reg.Spec.Components = []qualification.Component{{Name: "svc", Resolve: qualification.Resolve{Version: &qualification.Rule{Strategy: StrategySourceRef, With: map[string]string{withOutput: "index", withComponent: "svc"}}}}}
+	rel := validationplan.Release{Outputs: []validationplan.Output{output}}
+	if err := checkLockCommits(reg, rel, source(suffixed)); err != nil {
+		t.Fatalf("tree and output in two spellings: %v, want agreement", err)
+	}
+	if err := checkLockCommits(reg, rel, source("https://github.com/someone-else/nvke")); err == nil || codeOf(t, err) != e.CodeAmbiguous {
+		t.Fatalf("tree from another repository: err = %v, want an ambiguity error", err)
+	}
+}
+
+func TestRepoKey(t *testing.T) {
+	same := [][2]string{
+		{"https://github.com/o/r", "https://github.com/o/r.git"},
+		{"HTTPS://GitHub.com/o/r/", "https://github.com/o/r.git"},
+		{"https://user:pw@github.com/o/r.git", "https://github.com/o/r"},
+	}
+	for _, c := range same {
+		if repoKey(c[0]) != repoKey(c[1]) {
+			t.Errorf("repoKey(%q) = %q, repoKey(%q) = %q, want equal", c[0], repoKey(c[0]), c[1], repoKey(c[1]))
+		}
+	}
+	if repoKey("https://github.com/o/r") == repoKey("https://github.com/o/R") {
+		t.Error("the path is case-sensitive, so these name different repositories")
+	}
+	if repoKey("/tmp/a") == repoKey("/tmp/a.git") {
+		t.Error("a local path is compared as written")
 	}
 }
 

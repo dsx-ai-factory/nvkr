@@ -232,6 +232,9 @@ func loadDocuments(root, rel string, vars map[string]string) (documents, error) 
 	if err != nil {
 		return fail(e.Wrap(e.CodeUsage, err, "loading the %s registry", Name))
 	}
+	if _, err := qualification.LoadSubject(paths.subject); err != nil {
+		return fail(e.Wrap(e.CodeUsage, err, "loading the %s subject", Name))
+	}
 	if err := checkPairedSelectors(registry); err != nil {
 		return fail(err)
 	}
@@ -429,7 +432,7 @@ func singleSource(built validationplan.Output, components []string) (validationp
 	for _, name := range components {
 		for _, source := range built.Sources {
 			if slices.Contains(source.Components, name) {
-				found[[2]string{source.Repo, source.Commit}] = source
+				found[[2]string{repoKey(source.Repo), source.Commit}] = source
 			}
 		}
 	}
@@ -457,7 +460,7 @@ func checkLockCommits(registry *qualification.Registry, release validationplan.R
 	var firstWhat string
 	have := false
 	note := func(what string, repo, commit string) error {
-		p := pin{repo, commit}
+		p := pin{repoKey(repo), commit}
 		if !have {
 			first, firstWhat, have = p, what, true
 			return nil
@@ -653,6 +656,23 @@ func component(v qualification.ComponentVersion) (validationplan.Component, erro
 		c.Origin = validationplan.OriginDeclared
 	}
 	return c, nil
+}
+
+// repoKey names a repository so that its equivalent spellings compare equal.
+// A release records the same repository with and without a trailing ".git"
+// across its outputs, so the comparison drops that suffix, any trailing slash,
+// and the case of the scheme and host. Credentials are dropped as well, because
+// they do not identify a repository. A local path is compared as written.
+func repoKey(repo string) string {
+	parsed, err := url.Parse(repo)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return repo
+	}
+	parsed.User = nil
+	parsed.Scheme = strings.ToLower(parsed.Scheme)
+	parsed.Host = strings.ToLower(parsed.Host)
+	parsed.Path = strings.TrimSuffix(strings.TrimRight(parsed.Path, "/"), ".git")
+	return parsed.String()
 }
 
 // redactRepo drops the credentials a repository URL carries, so an error never
