@@ -1,23 +1,5 @@
 {
-  "derivedOutputs": [
-    {
-      "derived": {
-        "encoding": "aicr-inventory-v1",
-        "outputs": [
-          "controller-chart",
-          "nktp",
-          "nvke-controller",
-          "postgresql",
-          "spire",
-          "spire-crds",
-          "temporal"
-        ]
-      },
-      "name": "aicr-inventory",
-      "platform": "linux/amd64"
-    }
-  ],
-  "effectiveDefinitionDigest": "sha256:01379c162f32df299cd6cfc0c0415810c502b647b05058ba1f735e2c26415d14",
+  "effectiveDefinitionDigest": "sha256:c2f8ad448eae947fc45f62e623e1b7abddd906117e2423ba43c7784a44ae2b94",
   "kind": "CompositeDefinition",
   "members": [
     {
@@ -404,6 +386,19 @@
     {
       "member": "nvke-services",
       "output": "temporal-ui-image-arm64"
+    }
+  ],
+  "ownedOutputs": [
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "aicr-inventory"
+      ],
+      "format": "bundle-oci",
+      "name": "aicr-inventory",
+      "platform": "linux/amd64"
     }
   ],
   "variants": [

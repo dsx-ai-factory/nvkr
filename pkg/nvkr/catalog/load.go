@@ -104,6 +104,16 @@ func resolveRecordedCatalog(ctx context.Context, p DataProvider, reg *registryDo
 				return nil, err
 			}
 		}
+		if c.Bindings != "" {
+			bindings, err := readArtifactBindings(p, c.Bindings)
+			if err != nil {
+				return nil, e.Wrap(e.CodeInvalidCatalog, err, "component %q", name)
+			}
+			c.BindingsContent = bindings.content
+		}
+		if err := resolveFiles(p, &c, reg.Components[name].Files); err != nil {
+			return nil, err
+		}
 		cat.Components[name] = c
 		if c.FromSource {
 			cat.sourceNames[name] = reg.Components[name].Source

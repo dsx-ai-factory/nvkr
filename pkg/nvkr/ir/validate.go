@@ -159,6 +159,9 @@ func (g *Graph) Validate() error {
 		if node.Kind != KindBuild {
 			continue
 		}
+		if node.BuilderType == BuilderReleaseInventory {
+			continue // Named package edges are checked by the complete Run graph.
+		}
 		if node.BuilderType == BuilderPinnedTool {
 			if err := validateMaterialDependencies(node, byID, ""); err != nil {
 				return err
@@ -329,6 +332,9 @@ func VendorSpecIdentity(command []string, image string) (string, error) {
 func validateBuildNode(n Node) error {
 	if err := ValidateSourcePreparation(n); err != nil {
 		return err
+	}
+	if n.BuilderType == BuilderReleaseInventory {
+		return validateInventoryNode(n)
 	}
 	if n.BuilderType == BuilderVMImage {
 		return validateVMImageNode(n)

@@ -31,9 +31,10 @@ type ReleaseMetadata struct {
 // OutputBinding adds meaning to the object's one descriptor; it does not repeat
 // the name or artifact digest already owned by the release index object.
 type OutputBinding struct {
-	DerivedMaterials []derivedoutput.Material `json:"derivedMaterials,omitempty"`
-	Derived          *derivedoutput.Binding   `json:"derived,omitempty"`
-	Bundle           *BundleBinding           `json:"bundle,omitempty"`
+	InventoryProducers []derivedoutput.ProducerEvidence `json:"inventoryProducers,omitempty"`
+	DerivedMaterials   []derivedoutput.Material         `json:"derivedMaterials,omitempty"`
+	Derived            *derivedoutput.Binding           `json:"derived,omitempty"`
+	Bundle             *BundleBinding                   `json:"bundle,omitempty"`
 	// Publication retains the authenticated output-local handoff selected by assembly.
 	Publication *PublicationOrigin `json:"publication,omitempty"`
 	// Repository is a sibling name in the original Publication namespace when
@@ -105,6 +106,12 @@ func validateReleaseMetadata(root PublicationRoot) error {
 
 		if o.Output == nil {
 			continue
+		}
+		if err := derivedoutput.ValidateProducerEvidence(o.Output.InventoryProducers, o.Output.Components); err != nil {
+			return err
+		}
+		if o.Output.Derived != nil && len(o.Output.InventoryProducers) != 0 {
+			return e.New(e.CodeVerifyFailed, "legacy derived and inventory producer records cannot coexist")
 		}
 		if o.Output.Derived != nil {
 			if err := o.Output.Derived.ValidateMaterials(o.Output.DerivedMaterials); err != nil {
@@ -218,6 +225,9 @@ func validateReleaseMetadata(root PublicationRoot) error {
 		return e.New(e.CodeReleaseIncomplete, "release has no deliverables")
 	}
 	if err := validateDerivedMembership(outputs); err != nil {
+		return err
+	}
+	if err := validateInventoryMembership(outputs); err != nil {
 		return err
 	}
 	if m.Composition != nil {
