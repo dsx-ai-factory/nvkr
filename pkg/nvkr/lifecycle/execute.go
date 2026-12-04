@@ -156,8 +156,13 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 	if err := deps.admitLocal(ctx, prepared.plan, factoryOptions); err != nil {
 		return nil, err
 	}
-	// Run-time S3 access is read only for an admitted Plan, host and signer, and
-	// its endpoint is probed before the attempt is reserved.
+	if options.DiskInspection != nil && !options.DryRun {
+		if err := deps.admitInspection(ctx, prepared.plan, options.DiskInspection); err != nil {
+			return nil, err
+		}
+	}
+	// Run-time S3 access is read only for an admitted Plan, host, signer and
+	// inspection request, and its endpoint is probed before the attempt is reserved.
 	if objectCopy {
 		var err error
 		if access, err = admitLocalObjectAccess(os.Getenv, localObjectLifetime(prepared.plan)); err != nil {
@@ -178,11 +183,6 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 		}
 		description := prepared.Description()
 		return &description, nil
-	}
-	if options.DiskInspection != nil {
-		if err := deps.admitInspection(ctx, prepared.plan, options.DiskInspection); err != nil {
-			return nil, err
-		}
 	}
 	if !options.DryRun {
 		if err := os.MkdirAll(root, 0o700); err != nil {

@@ -22,6 +22,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	nvkrerr "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 )
 
 func TestLocalObjectAccessRequiresTemporaryIdentityAndCA(t *testing.T) {
@@ -153,27 +154,37 @@ func TestLocalObjectAccessFollowsPlanAdmission(t *testing.T) {
 	for _, key := range []string{LocalS3AccessKeyIDVariable, LocalS3SecretAccessKeyVariable, LocalS3SessionTokenVariable, LocalS3ExpirationVariable, LocalS3CAFileVariable} {
 		t.Setenv(key, "")
 	}
-	refused := nvkrerr.New(nvkrerr.CodeEngineCapability, "synthetic route refusal")
-	executor := false
-	deps := localExecutionDependencies{
-		admitLocal: func(_ context.Context, _ *factory.Plan, options factory.LocalRunOptions) error {
-			executor = options.ObjectPublication != nil
-			return refused
-		},
-		runFactory: func(context.Context, *factory.Plan, factory.LocalRunOptions) (localExecutionResult, error) {
-			t.Fatal("refused Run reached the factory")
-			return nil, nil
-		},
-		writeRecordState: func(context.Context, string, *Run) (bool, error) {
-			t.Fatal("refused Run wrote a record")
-			return false, nil
-		},
-		beginDiskCommit: func(string) (*diskAttemptTransaction, error) { t.Fatal("refused Run began a commit"); return nil, nil },
-	}
-	prepared := &PreparedRun{plan: localObjectTestPlan("https://127.0.0.1:9000"), run: &Run{Attempt: "synthetic"}}
-	_, err := executeLocalWithDependencies(t.Context(), prepared, LocalOptions{Publish: true, AttemptsRoot: t.TempDir()}, deps)
-	if !errors.Is(err, refused) || !executor {
-		t.Fatalf("local Run returned %v with executor %t; want the route refusal first", err, executor)
+	// The S3 identity is missing, so reading it first would return a trust error.
+	for _, stage := range []string{"route", "inspection"} {
+		t.Run(stage, func(t *testing.T) {
+			refused := nvkrerr.New(nvkrerr.CodeEngineCapability, "synthetic %s refusal", stage)
+			executor := false
+			deps := localExecutionDependencies{
+				admitLocal: func(_ context.Context, _ *factory.Plan, options factory.LocalRunOptions) error {
+					executor = options.ObjectPublication != nil
+					if stage == "route" {
+						return refused
+					}
+					return nil
+				},
+				admitInspection: func(context.Context, *factory.Plan, *sbom.DiskInspectionRuntime) error { return refused },
+				runFactory: func(context.Context, *factory.Plan, factory.LocalRunOptions) (localExecutionResult, error) {
+					t.Fatal("refused Run reached the factory")
+					return nil, nil
+				},
+				writeRecordState: func(context.Context, string, *Run) (bool, error) {
+					t.Fatal("refused Run wrote a record")
+					return false, nil
+				},
+				beginDiskCommit: func(string) (*diskAttemptTransaction, error) { t.Fatal("refused Run began a commit"); return nil, nil },
+			}
+			prepared := &PreparedRun{plan: localObjectTestPlan("https://127.0.0.1:9000"), run: &Run{Attempt: "synthetic"}}
+			options := LocalOptions{Publish: true, AttemptsRoot: t.TempDir(), DiskInspection: &sbom.DiskInspectionRuntime{}}
+			_, err := executeLocalWithDependencies(t.Context(), prepared, options, deps)
+			if !errors.Is(err, refused) || !executor {
+				t.Fatalf("local Run returned %v with executor %t; want the %s refusal first", err, executor, stage)
+			}
+		})
 	}
 }
 
