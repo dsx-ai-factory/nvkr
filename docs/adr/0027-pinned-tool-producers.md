@@ -3,10 +3,8 @@
 - **Decision status:** Accepted (2026-11-14)
 - **Implementation maturity:** Units T1–T7 are implemented, including one `bundle-oci` layout root and its explicit
   regular-file material closure.
-- **Acceptance-test maturity:** Contract-tested. Linux subprocess tests use a fake container runtime. A recorded
-  native Linux ARM64 Docker Run exercises the released AICR v1.2.0 recipe, Flux layout, fixed validation and
-  packaging path. No hosted Run or independent
-  consumer verification exercises the converted path.
+- **Acceptance-test maturity:** Contract-tested. Linux subprocess tests use a fake container runtime.
+  No hosted Run or independent consumer verification exercises the converted path.
 - **Deciders:** njhensley
 - **Index:** ADR-27 in the consolidated NVKR ADR set. It builds on ADR-25, whose generic OCI bundle selection
   and packaging are implemented, and uses producer OCI layout import (#285) for T6.

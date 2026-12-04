@@ -72,7 +72,7 @@ strict inventory hardening, M3 qualification acceptance and organizational accep
 Definition v5, Run/Release v4, and compiled Run Plan/artifact graph v5 records reject the
 retired cluster, role, category and composition fields. Signer policy roles remain a distinct security concept.
 [ADR-26](0026-definition-composition.md) designs a separate composite Definition form that joins
-complete, digest-pinned Definitions into one Plan, Run and Release. Its units U1–U7 are implemented and contract-tested
+complete, digest-pinned Definitions into one Plan, Run and Release. Its units U1–U8 are implemented and contract-tested
 only; it adds no Recipe,
 selection group or inheritance, and does not reintroduce those retired fields.
 

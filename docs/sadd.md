@@ -963,10 +963,8 @@ shutdown around this flow; cleanup failure blocks handoff, and private evidence/
 An explicit setup command automates fresh local keys, a policy bound to a
 prepared Plan and fixed complete demo scope, pinned cosign, scratch and a disk-backed loopback registry.
 It rechecks the prepared inputs and signing roles before registry startup; generated descriptions confer
-no authority. An ownership-checked stop retains data and evidence. Real-signature integration fixtures use simulated smoke; the separately
-recorded native ARM64 rehearsal has now checked all 29 actual outputs, executed all 10 delivered tools,
-signed through the three local roles and passed registry read-back. The demo handoff has process-fixture
-coverage; downstream cluster deployment is a separate scope.
+no authority. An ownership-checked stop retains data and evidence. Real-signature integration fixtures use simulated smoke.
+The demo handoff has process-fixture coverage; downstream cluster deployment is a separate scope.
 
 Maintained disk evidence stays producer-only pending the appliance refresh required by ADR-13's
 implemented package-only mode. Qualification reports retain the authenticated disk evidence scope;

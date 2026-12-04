@@ -63,7 +63,7 @@ Choose a [task guide](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/READ
 
 | Concept | Meaning | Read more |
 |---|---|---|
-| Evidence lanes | `static-unqualified` describes previews; `pipeline-attested` uses hosted production evidence; `qualified` has stronger reproduction and authentication requirements that remain unavailable in the public acceptance path. | [Verification scopes](release-quickstart.md) |
+| Evidence lanes | `static-unqualified` describes previews; `pipeline-attested` uses hosted production evidence; `qualified` has stronger reproduction and authentication requirements that remain unavailable in the public acceptance path. | [Evidence limits](overview/preview-status.md#evidence-and-verification) |
 | Software inventories and SBOMs | A software bill of materials describes software for an exact subject and stage. It is not a vulnerability verdict; disk build provenance is not a full disk inventory. | [Dependency SBOMs](dependency-sboms.md) |
 | Production provenance | A subject-bound statement describing the production process and inputs. It answers a different question from an inventory or a signature. | [Publication architecture](publication-architecture.md) |
 | Signing and attestations | Authenticate the signer of an exact artifact or statement. Keyless GitHub signing uses a workflow identity and OIDC issuer; consumer policy chooses which are accepted. | [Release quickstart](release-quickstart.md) |
