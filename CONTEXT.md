@@ -143,7 +143,7 @@ its producer emits. They are separate choices: a `host-package` producer can sup
 | `helm-oci` | `helm-oci` |
 | `bundle-oci` | `bundle-oci` |
 | `disk-image` | `disk-image` |
-| `debian-package` | `host-package` |
+| `debian-package` | `debian-package` |
 
 Release browsing uses the Definition words. Plan package kinds retain their existing bytes until the
 Plan needs a new major version for another reason; vocabulary alone does not trigger a version bump.
