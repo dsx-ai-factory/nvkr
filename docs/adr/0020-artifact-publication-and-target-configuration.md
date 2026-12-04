@@ -53,14 +53,22 @@ does not change source producer identities, signing policy, credentials or the d
 This member is artifact bytes, not an ADR-31 description. Other inventory schemas, fully rendered catalog
 and installer derivations remain unadmitted and fail closed.
 
-Under [ADR-34](0034-management-cluster-bundle-inputs.md), recipe and bundle builds consume the authenticated file
+The management-bundle contract in [ADR-34](0034-management-cluster-bundle-inputs.md) binds both the
+inventory key and selected output name in that projection. Rebinding a key to another output changes identity even when their formats
+and Build Digests match; equal Build Digests do not authorize sibling package or reference substitution.
+Standalone delivery retains the archive above. Recipe and bundle builds consume the authenticated file
 after sibling packaging, so publication binding propagates through their material edges. The compiler
 computes publication requirements from the complete closure and refuses build-only or attempt-relocated
 execution before work. A prefix change requires a new inventory and consuming bundle; ordinary sibling
-Build identities remain unchanged. No Release or registry readback is allowed.
+Build identities remain unchanged. Inventory production reads neither the Release nor the registry.
+The post-sign publication qualifier authenticates the producing Plan's inventory-key to named-output
+mapping against its exact signed Run evidence and Release binding, validates the Plan and recomputes the
+inventory Build projection (ADR-34 §4). It re-projects authenticated signed membership and compares both the
+retained inventory archive and the authenticated consumer inventory with that projection, including the
+archive's canonical envelope (ADR-34 §4). This verification does not enable qualified execution.
 
-The bundle contract carries references to charts and image indexes in the same Release. Offline AICR
-execution receives no credentials; the Run's input reader and
+Management rendering remains designed. Bundles carry references to charts and image indexes in the
+same Release, not their bytes. Offline AICR execution receives no credentials; the Run's input reader and
 publication writer remain separate scoped principals. Bundle read access, chart pulls and node image pulls
 are downstream credential uses. A signature on a reference bundle does not verify a chart archive fetched
 by version at install time, validate install-time values or establish deployment acceptance.
