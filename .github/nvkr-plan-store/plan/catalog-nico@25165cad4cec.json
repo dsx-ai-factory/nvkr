@@ -77,6 +77,13 @@
       "commit": "abc446b33dc773d9b8c7f41b54cccf812758b165",
       "fromSource": true,
       "outputType": "oci-image",
+      "patches": [
+        {
+          "content": "diff --git a/dev/docker/Dockerfile.release-container-aarch64 b/dev/docker/Dockerfile.release-container-aarch64\n--- a/dev/docker/Dockerfile.release-container-aarch64\n+++ b/dev/docker/Dockerfile.release-container-aarch64\n@@ -30,6 +30,9 @@ ENV VERSION $VERSION\n ARG CARBIDE_BUILD_HELM_VERSION\n ENV CARBIDE_BUILD_HELM_VERSION $CARBIDE_BUILD_HELM_VERSION\n ENV CONTAINER_REPO_ROOT=/carbide\n+# NVKR cold builds serialize Cargo jobs; this is not a memory limit.\n+# Keep upstream's release profile and linker settings.\n+ENV CARGO_BUILD_JOBS=1\n \n RUN USER=root cargo new --bin carbide\n WORKDIR ./carbide\ndiff --git a/dev/docker/Dockerfile.release-container-x86_64 b/dev/docker/Dockerfile.release-container-x86_64\n--- a/dev/docker/Dockerfile.release-container-x86_64\n+++ b/dev/docker/Dockerfile.release-container-x86_64\n@@ -30,6 +30,9 @@ ENV VERSION $VERSION\n ARG CARBIDE_BUILD_HELM_VERSION\n ENV CARBIDE_BUILD_HELM_VERSION $CARBIDE_BUILD_HELM_VERSION\n ENV CONTAINER_REPO_ROOT=/carbide\n+# NVKR cold builds serialize Cargo jobs; this is not a memory limit.\n+# Keep upstream's release profile and linker settings.\n+ENV CARGO_BUILD_JOBS=1\n \n RUN USER=root cargo new --bin carbide\n WORKDIR ./carbide\n",
+          "name": "patches/core-cargo-jobs.patch",
+          "sha256": "sha256:f3fb04058f0a94f98f10a3762a56b84c45f1cb18a18aa7fc4311584e0464d5b4"
+        }
+      ],
       "platforms": [
         "linux/amd64",
         "linux/arm64"

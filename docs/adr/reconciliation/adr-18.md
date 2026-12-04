@@ -95,6 +95,20 @@ container was a test environment, not a product toolchain. A first rerun used a 
 with the previous workspace's receipts and correctly failed closure matching; the recorded successful
 rerun used an independent workspace and receipt directory.
 
+The NICo Core producer carries an authenticated component patch setting `CARGO_BUILD_JOBS=1`
+in both native release builder stages. It retains upstream's full-debug release profile, assertions,
+overflow checks and linkers; both base images still build inside the Run. The patch bounds Cargo
+compiler concurrency, not process memory or LLVM/linker parallelism. Upstream's pinned CI selects
+[`cpu32` release runners](https://github.com/dsx-ai-factory/infra-controller/blob/abc446b33dc773d9b8c7f41b54cccf812758b165/.github/workflows/ci.yaml#L766-L837)
+and supplies remote compiler-cache credentials. Before this patch, NVKR's cold build had neither
+an explicit Cargo job limit nor that remote cache. The chosen single job is conservative, not a measured
+optimum. The earlier [diagnostic Run](https://github.com/njhensley/nvkr/actions/runs/47175293864)
+failed during Core compilation, before export. Its executor peak was 2.639 GiB under a temporary
+10 GiB diagnostic cap, while a nested Docker child without exact build attribution reached 10.976 GiB.
+Those observations establish neither export headroom nor a sufficient replacement limit. Executor
+and sidecar limits remain unchanged. Patched native builds, completion time and export capacity
+remain unverified on both architectures.
+
 The quick machinery E2E [fork Run](https://github.com/njhensley/nvkr/actions/runs/44043009475)
 at `ee807779f8122a0cce1105853a0a82c88dbb4c56` passed on stock Ubuntu in 91 seconds (71 seconds
 for the shared Make target): real hello build, registry round-trip, unprivileged smoke and harness

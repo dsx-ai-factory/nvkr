@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:f0dee568ed070e92c9b3130b370f5507656847a0d198ec50258a53273ec31524",
-  "catalogDigest": "sha256:63058dd1835fe2c5b5f607deb684c79945eae2afb1eefcbf44d9a099bdfa88f7",
+  "catalogDigest": "sha256:f902ee83f8ffb25353eabe0095d50fe6ff8cb4518105c94d59eea66bd8cb8093",
   "components": [
     "nico-flow-chart"
   ],

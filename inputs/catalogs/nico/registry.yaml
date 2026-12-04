@@ -40,6 +40,11 @@ components:
   nico-core-image:
     fromSource: true
     source: nico
+    # Bound cold-build Cargo concurrency in both release builders without changing
+    # upstream's release profile. This is not a memory or completion guarantee.
+    patches:
+      - name: patches/core-cargo-jobs.patch
+        sha256: sha256:f3fb04058f0a94f98f10a3762a56b84c45f1cb18a18aa7fc4311584e0464d5b4
     builderType: buildkit-rootless
     toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
     artifactPath: bin/nico-core-{{.Arch}}.oci.tar
