@@ -169,6 +169,12 @@ consumes unchanged. The derivation is a pure, deterministic function of the comp
 | Environment | Not merged. A composite Run selects exactly one Environment authored for the composite. Member Environments are not inputs and are never read. | The composite Environment is admitted against the effective Definition by the existing rules: unsupported platforms, missing execution classes and unrelated source-access entries fail as they do today. |
 | Metadata | The composite's own `metadata` names the effective Definition. Member descriptions are not concatenated. | — |
 
+For the designed ordinary composite-owned form, the same `(component, target platform)` comparison also
+covers overlaps with member outputs and between composite-owned outputs. Effective producer snapshots must
+match. The existing `variants` syntax names members only and grants no exception to an output with empty
+member attribution. Put intentionally divergent producers in explicitly named variant members instead.
+Compilation and saved-Plan admission enforce this rule, including when the difference is a source or tool pin.
+
 The cross-member producer rule is deliberately stricter than a single Definition: two family owners releasing the
 same component at different pins is exactly the silent incompatibility a combined Release must not hide. An
 author who intends different producers of one component in different members declares that in the composite. A
@@ -205,7 +211,8 @@ cannot be selected with `--definition` and has no file. `definition inspect` may
 
 The new family is registered in ADR-01 when implemented. A composite's Plan, Run record and publication-root
 metadata carry a **composition record**: the composite digest, the effective Definition digest, every member's
-`(name, digest)`, the declared variants and composite-derived declarations, and every output's attribution. Plans, Run
+`(name, digest)`, the declared variants and composite-owned declarations (historical derived declarations or designed ordinary
+outputs, according to the admitted schema), and every output's attribution. Plans, Run
 records and publication roots that carry a composition record use new schema majors; records of plain
 Definitions keep their current schemas and bytes. A record without declared variants omits the field and keeps
 its bytes. A reader that does not admit the new major rejects it. A reader that admits it requires a complete,
@@ -218,7 +225,8 @@ chart/image outputs; ordinary component materials preserve their exact selected 
 validation has the effective Definition, so it also requires the effective Definition digest to recompute, every
 declared variant member to select its component, and the §3 cross-member producer comparison to hold over the
 Plan's resolved producers; a saved Plan cannot drop a declaration it needs. Plan validation also compares each
-composite-derived declaration with the exact effective output, so a substituted effective digest cannot change it. A consumer that needs those checks
+composite-owned declaration, including the designed ordinary form and historical derived form, with the exact
+effective output, so a substituted effective digest cannot change it. A consumer that needs those checks
 binds the Plan through an exact-input expectation (§10).
 
 Each variant producer is attributed to the member that selected it. Every native build belongs to one named

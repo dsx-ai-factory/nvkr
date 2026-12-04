@@ -98,9 +98,10 @@ remains supported per the migration map. Other authoring and pin-set teaching fi
 [ADR-34](../docs/adr/0034-management-cluster-bundle-inputs.md) assigns management recipes and configs to
 `catalogs/management-clusters/`, beside their producer registry and lock. AICR owns their schema; product
 owners review their content. The planned production/nightly composite selects one reference bundle per
-config and the standalone inventory. Toolchains must be built inside the Run on native Linux AMD64 and
-ARM64. This design adds no current input files or outputs; the `aicr` to `accelerated-clusters` rename and
-management catalog are separate implementation work. Seed PostgreSQL awaits NVKE input.
+config and the standalone inventory. Each producer builds and consumes its toolchain inside the Run on one
+selected native platform, Linux AMD64 or ARM64. Acceptance must exercise both routes. This design adds no
+current management input files or outputs; the management catalog is separate implementation work.
+Seed PostgreSQL awaits NVKE input.
 
 ## Maintenance
 

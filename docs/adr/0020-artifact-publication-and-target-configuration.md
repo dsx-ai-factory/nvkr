@@ -59,7 +59,10 @@ Standalone delivery retains the archive above. Recipe and bundle builds consume 
 after sibling packaging, so publication binding propagates through their material edges. The compiler
 computes publication requirements from the complete closure and refuses build-only or attempt-relocated
 execution before work. A prefix change requires a new inventory and consuming bundle; ordinary sibling
-Build identities remain unchanged. No Release or registry readback is allowed.
+Build identities remain unchanged. Inventory production reads neither the Release nor the registry.
+The post-sign publication qualifier re-projects authenticated signed membership and compares both the
+retained inventory archive and the authenticated consumer inventory with that projection, including the
+archive's canonical envelope (ADR-34 §4). This verification does not enable qualified execution.
 
 This extension is designed, not implemented. Bundles carry references to charts and image indexes in the
 same Release, not their bytes. Offline AICR execution receives no credentials; the Run's input reader and

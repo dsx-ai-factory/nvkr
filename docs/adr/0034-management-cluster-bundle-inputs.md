@@ -56,6 +56,13 @@ under ADR-01/02. Raw SHA-256 identifies only a file's bytes. It does not replace
 authenticate a caller's manifest. A path, mode or byte change changes the Build Digest; host paths and read
 times do not enter it.
 
+Maintained catalogs must reproduce the captured tree from a fresh checkout. They use tracked regular files,
+with file modes derived from Git's executable bit (`0644` or `0755`) and directory mode `0755` before capture.
+They do not depend on untracked empty directories or local permission changes. A directory that must exist
+in a maintained tree contains a tracked, product-approved file; the captured file is part of the input.
+Capture of other admitted local trees still records their actual modes and empty directories. Snapshot
+replay preserves those entries but does not claim that Git can recreate them.
+
 The compile-input snapshot carries the captured bytes with the Plan through local and hosted execution,
 including dispatch-time compilation and retries. Workers do not reopen the current checkout to obtain them.
 Before adding material files, the executor authenticates its private copy of the captured authored tree
@@ -90,7 +97,10 @@ failure exposes no partial input tree to the tool and yields no producer result.
 AICR receives ordinary `--data` and `--config` paths. It discovers `artifacts/inventory.yaml` under the data
 root; no NVKR sandbox path must be authored into the config. A recipe producer emits `file`; a bundle producer
 consumes that recipe and the same data/config/inventory closure and emits `oci-layout`. The existing fixed
-offline `aicr verify` gate precedes byte-preserving layout import and packaging.
+offline gate first imports an exact private layout snapshot, extracts its layer through the bounded archive
+owner, and runs fixed `aicr verify` arguments against that snapshot. Only after verification succeeds may
+the producer result be accepted and its verified bytes packaged without rewrapping. Private snapshot import
+before verification grants no publication authority.
 
 ### 4. Inventory production precedes consuming builds
 
@@ -102,7 +112,11 @@ another inventory, a consuming bundle, the Release or its publication root.
 
 ADR-20 owns its canonical publication-bound identity: schema, exact publication prefix and sorted material
 names, output formats and logical Build Digests. The bindings file is captured as an admitted compile input
-and checked before work; the recipe tree's file manifest also binds its bytes into consuming builds.
+and checked before work. It must resolve to the same captured entry that AICR consumes under the recipe
+data tree. The compiler compares the admitted entry identity and exact-byte digest across the inventory,
+recipe and bundle inputs; matching binding names in different documents is insufficient. A mismatched
+captured path or digest fails with `invalid-catalog`. The recipe tree's file manifest binds those same bytes
+into consuming builds.
 Runtime package digests enter the inventory payload; they never retroactively change logical identity.
 
 The complete acyclic Plan orders sibling packaging before inventory production, then recipe and bundle
@@ -116,6 +130,20 @@ An output selects the root and its complete component material closure. An inven
 output keeps the deterministic gzip tar containing `artifacts/inventory.yaml`. Composite-owned ordinary
 outputs replace `derivedOutputs` under ADR-26's explicit schema migration. Existing saved and signed records
 retain their original meaning; the contract does not silently reinterpret them.
+
+ADR-20's publication verification owner must retain the inventory comparison after migration. The qualifier
+re-projects the exact named chart/image membership authenticated from the signed Release using the admitted
+schema and publication prefix. It compares that projection with both the standalone archive's inventory
+and the authenticated inventory file consumed by the recipe and bundle. The retained archive must also
+match its canonical tar envelope. Missing consumer-input evidence, different bytes or a different named
+output fails verification; matching Build Digests alone is insufficient. This is publication verification
+in the `pipeline-attested` lane, not admission of the deferred qualified-execution lane.
+
+The effective composite's selected SBOM tool applies to these file producers too. Current file-payload
+inspection returns `engine-capability`; management production remains blocked until the evidence owner
+admits exact file-payload inspection and binds its evidence to each named producer result. An implementation
+must supply that evidence or refuse the route before work. Omitting the selected scanner or relabeling a
+file as an archive is not a fallback. The final bundle's file inventory does not replace producer evidence.
 
 Any output whose closure contains `release-inventory` requires publication, computed from the closure.
 Build-only Runs and development attempt relocation fail admission with `engine-capability` before work.
@@ -170,7 +198,10 @@ selected as prebuilt execution images. Existing producers retain their current b
 An inventory image reference is one architecture-neutral OCI image-index digest covering the required
 `linux/amd64` and `linux/arm64` children. It retains both native subjects and evidence; it must not substitute
 the renderer's native child digest. An acquired image pair needs admitted aggregate packaging before this
-contract can be exercised. Neither one native test nor an emulated run establishes both-architecture support.
+contract can be exercised. Planning refuses a named single-platform image where this inventory requires an
+index, before execution. Inventory production authenticates the packaged index and both required native
+children and their evidence; a missing child or evidence prevents inventory and bundle production.
+Neither one native test nor an emulated run establishes both-architecture support.
 
 ### 7. Reference-only delivery and credentials
 
@@ -238,6 +269,22 @@ publication admission and prefix sensitivity, byte-preserving layout import and 
 Name/kind tests must include all three rules, ignored entries, unknown schema and the missing-binding
 counterexample. Resolver tests must separately demonstrate refusal of that counterexample.
 
+Capture tests must compare fresh-checkout manifests with the maintained tree's expected modes and entries.
+Binding tests must refuse a different captured entry or digest even when both documents have identical keys.
+Saved-Plan tests must reject a changed ordinary composite-owned declaration and a composite-owned/member
+producer pin conflict under ADR-26. Publication verification tests must re-project signed membership and
+reject a changed consumer inventory, changed archive inventory or noncanonical archive envelope.
+Test the management composite with its selected SBOM tool: supported file inspection must produce exact
+subject-bound evidence, and unsupported inspection must refuse admission without output.
+
+Image tests must refuse a named single-platform image at planning and an index missing either required
+authenticated native child or its evidence before inventory production. A positive publishing Plan must
+authenticate an in-Run toolchain result and deliver its exact image closure to a separately scheduled
+consumer without a registry push or prebuilt fallback.
+
 Native execution must be recorded independently for AMD64 and ARM64, including fixture resolution and
-real-inventory rendering. Hosted signing/publication, independent consumer verification and downstream
-installation each require their own evidence. This documentation change supplies none of those runs.
+real-inventory rendering. For every config, compare the successful layout's rendered chart coordinates and
+workload image-index references with its intended selection and same-Run inventory. On each native route,
+a structurally valid management layout that fails the fixed AICR verification must yield no producer result
+or packaged output. These are bundle-content checks; they do not establish installation acceptance.
+Hosted signing/publication, independent consumer verification and downstream installation each require their own evidence. This documentation change supplies none of those runs.

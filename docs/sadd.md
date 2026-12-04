@@ -385,9 +385,10 @@ The qualifier re-projects final signed membership and compares the inventory doc
 
 The designed management-bundle extension (ADR-34) adds catalog-local file manifests and authenticated
 regular-file staging inside declared directories. The complete Plan orders chart/image packages before
-inventory production, then recipe and bundle builds, fixed AICR verification and byte-preserving layout
-import. Inventory publication binding propagates to consuming builds. Toolchains are built inside the Run
-on native Linux AMD64 and ARM64; prebuilt toolchain selection and emulation do not satisfy this contract.
+inventory production, then recipe and bundle builds, private layout snapshot import, fixed AICR verification
+and byte-preserving packaging. Inventory publication binding propagates to consuming builds. Each producer
+builds and consumes its toolchain inside the Run on one selected native Linux platform, AMD64 or ARM64;
+acceptance covers both routes. In this design, prebuilt toolchain selection and emulation do not satisfy this contract.
 Image references name one architecture-neutral index retaining both native children and evidence.
 
 Planning checks inventory/binding names and kinds, not AICR component coverage. A selected Helm component
