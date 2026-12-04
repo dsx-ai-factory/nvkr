@@ -70,6 +70,9 @@ Angle-bracket values are placeholders, not runnable examples. Save `run plan --f
 canonical Plan; pretty JSON is display-only. For newly created inputs without a valid baseline, explain their
 new required outputs instead of fabricating a comparison.
 
+Use `catalog inspect --catalog <catalog-dir> <component>` to read a component and its material closure.
+Use `catalog inspect --catalog <catalog-dir> --source <source>` for the validated source pin as JSON.
+
 For source changes, inspect `catalog pin --help` and `catalog bump --help`; use their documented `--check`
 preview where supported, then apply the explicitly requested update. Source pin flags precede the positional
 source key. Use `catalog pin-artifacts` for its supported acquired-artifact path, reading its distinct options
