@@ -128,7 +128,11 @@ case "$2" in
     test "$(cat .github/nvkr-test/manifest.json)" = main
     test "$(cat .github/nvkr-test/main-only.json)" = ancestor
     test ! -e .github/nvkr-test/obsolete.json
-    printf 'derived\n' > inputs/catalogs/test/variants/derived.json ;;
+    printf 'derived\n' > inputs/catalogs/test/variants/derived.json
+    if [ "${NVKR_MERGE_TEST_YAML:-}" = 1 ]; then
+      test "$(cat inputs/catalogs/test/variants/extra.yaml)" = 'name: main'
+      printf 'name: derived\n' > inputs/catalogs/test/variants/extra.yaml
+    fi ;;
   catalog-index-generate) printf 'index\n' > inputs/catalogs/INDEX.md ;;
   workflows-generate)
     cat main.txt feature.txt > .github/nvkr-test/manifest.json
@@ -340,6 +344,54 @@ func TestMergeMainProtectsIgnoredFiles(t *testing.T) {
 	}
 }
 
+func TestMergeMainRejectsIgnoredGeneratedMember(t *testing.T) {
+	t.Parallel()
+	f := newMergeMainFixture(t, false)
+	f.env = append(f.env, "NVKR_MERGE_TEST_NEW_MEMBER=1")
+	path := ".github/nvkr-test/new.json"
+	f.write(f.root, ".git/info/exclude", path+"\n")
+	if out, err := f.run(); err == nil || !strings.Contains(out, "ignored generated output") {
+		t.Fatal(err, out)
+	}
+	if f.must(f.root, "git", "rev-parse", "HEAD") != f.head {
+		t.Fatal("merge committed without its ignored generated member")
+	}
+	if got := string(readFile(t, filepath.Join(f.root, path))); got != "new member\n" {
+		t.Fatal("ignored generated member was not retained", got)
+	}
+}
+
+func TestMergeMainAllowsIgnoredNeighbors(t *testing.T) {
+	for _, tc := range []struct{ dir, ignored, tracked string }{
+		{"build", "foo.o", "README.md"},
+		{".github/nvkr-run-new", "manifest.json.lease", "bundle.json"},
+	} {
+		t.Run(tc.dir, func(t *testing.T) {
+			t.Parallel()
+			f := newMergeMainFixture(t, false)
+			ignored, tracked := tc.dir+"/"+tc.ignored, tc.dir+"/"+tc.tracked
+			f.write(f.upstream, tracked, "main member\n")
+			f.commit(f.upstream, "new directory member")
+			f.base = f.must(f.upstream, "git", "rev-parse", "HEAD")
+			f.write(f.root, ".git/info/exclude", ignored+"\n")
+			f.write(f.root, ignored, "local bytes\n")
+			if out, err := f.run(); err != nil {
+				t.Fatal(err, out)
+			}
+			f.assertMerged()
+			if got := string(readFile(t, filepath.Join(f.root, ignored))); got != "local bytes\n" {
+				t.Fatal("ignored neighbor changed", got)
+			}
+			if got := f.must(f.root, "git", "show", "HEAD:"+tracked); got != "main member" {
+				t.Fatal("upstream member missing", got)
+			}
+			if _, err := f.command(f.root, "git", "ls-files", "--error-unmatch", "--", ignored); err == nil {
+				t.Fatal("ignored neighbor was staged")
+			}
+		})
+	}
+}
+
 func TestMergeMainRejectsDirectoryDestination(t *testing.T) {
 	for _, destination := range []string{"inputs/catalogs/test/variants", "inputs/catalogs/test/variants/directory.json"} {
 		t.Run(destination, func(t *testing.T) {
@@ -375,20 +427,21 @@ func TestMergeMainAcceptsYAMLDestination(t *testing.T) {
 	t.Parallel()
 	f := newMergeMainFixture(t, false)
 	path := "inputs/catalogs/test/variants/extra.yaml"
-	for _, dir := range []string{f.upstream, f.root} {
-		f.write(dir, path, "name: extra\n")
-		f.commit(dir, "YAML overlay")
+	for _, side := range []struct{ dir, name string }{{f.upstream, "main"}, {f.root, "feature"}} {
+		f.write(side.dir, path, "name: "+side.name+"\n")
+		f.commit(side.dir, "YAML overlay")
 	}
 	f.base = f.must(f.upstream, "git", "rev-parse", "HEAD")
 	f.write(f.root, "inputs/policies/ovn-producer-overlays.json", `{"overlays":[{"destination":"inputs/catalogs/test/variants/derived.json"},{"destination":"`+path+`"}]}`)
 	f.commit(f.root, "declare YAML overlay")
 	f.head = f.must(f.root, "git", "rev-parse", "HEAD")
+	f.env = append(f.env, "NVKR_MERGE_TEST_YAML=1")
 	if out, err := f.run(); err != nil {
 		t.Fatal(err, out)
 	}
 	f.assertMerged()
-	if got := f.must(f.root, "git", "show", "HEAD:"+path); got != "name: extra" {
-		t.Fatal("YAML overlay lost", got)
+	if got := f.must(f.root, "git", "show", "HEAD:"+path); got != "name: derived" {
+		t.Fatal("regenerated YAML overlay was not committed", got)
 	}
 }
 

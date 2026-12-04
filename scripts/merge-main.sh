@@ -25,7 +25,9 @@ require_no_untracked() {
 }
 protect_ignored() {
   local ignored path
-  read_paths git ls-files --others --ignored --exclude-standard --directory --no-empty-directory -z
+  # Compare individual ignored paths: a directory containing only an unrelated
+  # cache or lease must not block a new tracked sibling within that directory.
+  read_paths git ls-files --others --ignored --exclude-standard -z
   if [ "${#paths[@]}" -gt 0 ]; then
     for ignored in "${paths[@]}"; do
       ignored=${ignored%/}
@@ -175,6 +177,15 @@ main() {
       fail "$target failed; merge remains uncommitted. Retry with --continue, or restore only modified tracked generated files from the index before git merge --abort; see DEVELOPMENT.md"
     fi
   done
+  # Local ignore rules must not hide a newly generated member from the commit.
+  # Bundle owners reserve manifest.json.lease for their persistent writer guard.
+  read_paths git ls-files --others --ignored --exclude-standard -z -- "${generated[@]}" \
+    ':(top,glob,exclude).github/nvkr-*/manifest.json.lease'
+  if [ "${#paths[@]}" -gt 0 ]; then
+    printf 'Ignored generated paths; adjust local ignore rules before retrying:\n' >&2
+    printf '  %q\n' "${paths[@]}" >&2
+    fail 'ignored generated output would be omitted from the commit; merge remains uncommitted'
+  fi
   read_paths git ls-files --cached --others --exclude-standard --deduplicate -z -- "${generated[@]}"
   [ "${#paths[@]}" -gt 0 ] || fail 'no generated paths to stage'
   printf '%s\0' "${paths[@]}" | git --literal-pathspecs add -A --pathspec-from-file=- --pathspec-file-nul

@@ -124,6 +124,8 @@ generation. The helper refuses pre-existing untracked files rather than signing 
 that happens to match a generated-path pattern. Newly generated members from the current successful
 attempt can still be committed. Ignored files that obstruct the merge or generated-baseline restore
 must also be retained or moved aside. Ordinary ignored build caches and owner locks may remain.
+Local ignore rules must not hide newly generated members: the helper refuses to commit them until
+the rules are corrected. Bundle owners' `manifest.json.lease` writer guards remain unstaged.
 
 Use `git merge --abort` to abandon the merge. After failed regeneration, abort can report that a
 tracked generated file is not up to date: its worktree bytes differ from the staged baseline.
