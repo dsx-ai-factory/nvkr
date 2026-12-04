@@ -106,7 +106,8 @@ profile where it is off (see section 4). Set `push: false` to opt out.
 When push is on, the CI job pushes the signed file and its bundle to `<repositoryPrefix>/exports/<name>`, under
 the Environment's publication prefix from ADR-20 §2 (see section 4). The deployer owns that repository like
 the output repositories, so no registry setting is added. The default is off when the Plan has no publication.
-An explicit `push: true` with no publication is refused with `NVKR-E-INVALID-CATALOG`. An output may not be
+An explicit `push: true` with no publication is refused with `NVKR-E-INVALID-CATALOG`. In development,
+`NVKR-E-ENGINE-CAPABILITY` takes precedence because capability admission runs first. An output may not be
 named `exports`, just as it may not be named `release` or `releases`.
 
 Only the root Definition of a Run may list exports, and each `/outputs/<name>` must be one of its outputs. A
@@ -240,7 +241,8 @@ The operator then gives the file to nvkectl, which checks each bundle against th
 confirm that nvkectl checks the pulled manifest against that digest. The Run artifact is always produced and
 the generated workflow keeps it for 7 days. With `push: false`, the operator archives the file and its bundle
 with the deployment. When push is on, the file reference alone finds the file and its bundles after the
-Run artifact expires, for as long as the Environment owner keeps the repository.
+Run artifact expires, for as long as the Environment owner keeps the repository, within the 32-candidate
+search budget. For a bundle beyond that budget, the operator passes `--bundle`.
 
 ### 6. Local preview
 
@@ -270,7 +272,8 @@ output is unverified. Neither signs. `release export` without `--spec` keeps tod
 - Any consumer can use it. NVKR has no NVKE-specific code.
 - No public object, no CLI values and no change to today's `release export`.
 - By default outside development, NVKE's `manifestRef` alone is enough to find and verify the file after the
-  Run artifact expires.
+  Run artifact expires within the 32-candidate search budget. For a bundle beyond that budget, the operator
+  passes `--bundle`.
 
 **Negative**
 
