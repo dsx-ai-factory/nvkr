@@ -38,6 +38,7 @@ func TestExplainCommand(t *testing.T) {
 	}{
 		{"plain", []string{"--root", root, file}, ""},
 		{"json", []string{"--root", root, "--json", file}, ""},
+		{"format json", []string{"--root", root, "--format=json", file}, ""},
 		{"missing root", []string{file}, e.CodeUsage},
 		{"extra file", []string{"--root", root, file, file}, e.CodeUsage},
 		{"json tui", []string{"--root", root, "--json", "--ui=tui", file}, e.CodeUsage},
@@ -64,7 +65,7 @@ func TestExplainCommand(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if tc.name == "json" {
+			if tc.name == "json" || tc.name == "format json" {
 				var got inputinspect.Report
 				if err := json.Unmarshal(out.Bytes(), &got); err != nil || got.Kind != "Environment" {
 					t.Fatalf("JSON: %s %v", out.String(), err)
