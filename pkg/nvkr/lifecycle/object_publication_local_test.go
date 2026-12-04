@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	nvkrerr "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -67,6 +68,29 @@ func TestLocalObjectAccessRequiresTemporaryIdentityAndCA(t *testing.T) {
 			if access.roots == nil || !access.credentials.CanExpire || access.credentials.SessionToken != "synthetic-token" {
 				t.Fatalf("admitted incomplete access: %+v", access.credentials)
 			}
+		})
+	}
+}
+
+func TestLocalBootPhaseServesOnlyAnonymousReaders(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		serving *definition.BootServing
+		code    nvkrerr.Code
+	}{
+		{"anonymous", &definition.BootServing{ReaderMode: "anonymous"}, ""},
+		{"bearer", &definition.BootServing{ReaderMode: "bearer", CredentialRef: "github:BOOT_READER"}, nvkrerr.CodeEngineCapability},
+		{"no serving", nil, nvkrerr.CodeEngineCapability},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := admitLocalBootServing(definition.ObjectStoreDestination{Serving: tc.serving})
+			if tc.code == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			assertCode(t, err, tc.code)
 		})
 	}
 }

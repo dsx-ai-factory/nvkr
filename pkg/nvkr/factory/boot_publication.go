@@ -4,8 +4,6 @@
 package factory
 
 import (
-	"context"
-	"io"
 	"math"
 	"path/filepath"
 	"reflect"
@@ -243,61 +241,4 @@ func IsBootPublicationNode(plan *Plan, nodeID string) bool {
 // nvkrbootmock binary, whose mock disk producer stands in for KVM Packer.
 func localBootMock(plan *Plan) bool {
 	return localBootMockBuild && plan != nil && plan.Environment.LocalPublication != nil
-}
-
-// localMockDiskNode returns the in-process role of a mock disk operation:
-// "evidence", "package" or "publication", with that output's lifecycle binding.
-func localMockDiskNode(plan *Plan, node Node) (LifecycleOutputPlan, string) {
-	if !localBootMock(plan) {
-		return LifecycleOutputPlan{}, ""
-	}
-	_, artifacts := planIndex(plan)
-	for _, expected := range plan.LifecycleOutputs {
-		if expected.Kind != PackageDiskImage {
-			continue
-		}
-		switch node.ID {
-		case artifacts["sbom/"+expected.Name].Producer:
-			return expected, "evidence"
-		case artifacts["package/"+expected.Name].Producer:
-			return expected, "package"
-		case "package/" + outputPublicationPackage(expected.Name):
-			return expected, "publication"
-		}
-	}
-	return LifecycleOutputPlan{}, ""
-}
-
-// completeLocalMockDisk runs a mock disk's evidence, package and output-local
-// publication package in process, as the ARC grouped executor does. The
-// build-provenance packager writes the package with the evidence set, so it
-// runs at the evidence operation and the package operation keeps its outputs.
-func completeLocalMockDisk(ctx context.Context, plan *Plan, node Node, workspace string, owner *LocalRunResult, stdout io.Writer) error {
-	expected, role := localMockDiskNode(plan, node)
-	if role == "package" {
-		return nil
-	}
-	relocated, err := relocateFactoryPlan(plan, workspace)
-	if err != nil {
-		return err
-	}
-	switch role {
-	case "evidence":
-		if err := CompleteHostedDiskPublication(ctx, relocated, expected, owner, nil); err != nil {
-			return err
-		}
-		// The local scheduler records both operations itself as each finishes.
-		_, artifacts := planIndex(plan)
-		owner.diskMu.Lock()
-		owner.Nodes = slices.DeleteFunc(owner.Nodes, func(previous LocalNodeResult) bool {
-			return previous.ID == node.ID || previous.ID == artifacts["package/"+expected.Name].Producer
-		})
-		owner.diskMu.Unlock()
-		return nil
-	case "publication":
-		_, artifacts := planIndex(relocated)
-		return executePackage(ctx, relocated, planNode(relocated, node.ID), artifacts, stdout)
-	default:
-		return e.New(e.CodeInternal, "not a mock disk operation")
-	}
 }

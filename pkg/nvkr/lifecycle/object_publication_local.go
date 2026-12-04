@@ -160,8 +160,8 @@ func localBootPhase(ctx context.Context, plan *factory.Plan, node factory.Node, 
 		return err
 	}
 	destination := request.Destination
-	if destination.Serving == nil || destination.Serving.ReaderMode != "anonymous" {
-		return e.New(e.CodeEngineCapability, "local selective boot publication serves anonymous readers only")
+	if err := admitLocalBootServing(destination); err != nil {
+		return err
 	}
 	invocation, err := factory.LocalRunInvocation(plan)
 	if err != nil {
@@ -219,4 +219,14 @@ func finalizeLocalReferenceRelease(ctx context.Context, recordPath string, run *
 		return nil, err
 	}
 	return bound, nil
+}
+
+// admitLocalBootServing keeps a local phase to anonymous readers: no reader
+// secret exists outside a generated GitHub job. Environment admission refuses
+// the same shapes; the phase repeats the check at its own boundary.
+func admitLocalBootServing(destination definition.ObjectStoreDestination) error {
+	if destination.Serving == nil || destination.Serving.ReaderMode != "anonymous" {
+		return e.New(e.CodeEngineCapability, "local selective boot publication serves anonymous readers only")
+	}
+	return nil
 }

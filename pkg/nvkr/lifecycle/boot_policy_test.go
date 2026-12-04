@@ -102,6 +102,11 @@ func TestSelectedBootPolicyAdmitsOnlyTheLocalKeyLocally(t *testing.T) {
 		{name: "local key"},
 		{name: "whole publication", edit: func(p *VerificationPolicy) { p.Scope = ScopeArtifactPublication }, code: e.CodeEngineCapability},
 		{name: "pipeline lane", edit: func(p *VerificationPolicy) { p.Lane = LanePipeline }, code: e.CodeTrustPolicyMissing},
+		// Validate admits another explicit key in the pipeline lane; selected boot does not.
+		{name: "pipeline lane with another key", edit: func(p *VerificationPolicy) {
+			p.Lane, p.KeyIdentity = LanePipeline, "https://example.test/signers/other"
+			p.IdentityRegexp = "^" + regexp.QuoteMeta(p.KeyIdentity) + "$"
+		}, code: e.CodeEngineCapability},
 		{name: "local keyless", edit: func(p *VerificationPolicy) { p.PublicKey, p.KeyIdentity = "", "" }, code: e.CodeEngineCapability},
 		{name: "another issuer", edit: func(p *VerificationPolicy) { p.Issuer = "https://token.actions.githubusercontent.com" }, code: e.CodeTrustPolicyMissing},
 	} {

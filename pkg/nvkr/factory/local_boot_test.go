@@ -4,6 +4,12 @@
 package factory
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/pem"
+	"regexp"
 	"testing"
 	"time"
 
@@ -54,6 +60,14 @@ func TestLocalProfilePredicateNamesTheLocalBuilder(t *testing.T) {
 			assertFactoryErrorCode(t, err, tc.code)
 		})
 	}
+	// A Plan that is not an executing Run has no invocation to bind, so its
+	// predicate is refused rather than checked by builder name alone.
+	raw, err := productionPredicateForRun(&run, plan.Environment.Signing, hostedPredicateRun{builderID: provenance.LocalBuilderID,
+		invocationID: "unbound", startedOn: started, finishedOn: started.Add(time.Second)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertFactoryErrorCode(t, validateHostedProductionPredicate(raw, plan, plan.Environment.Signing), e.CodeEngineCapability)
 }
 
 // The local profile admits per-output publication; every other local Run
@@ -99,5 +113,68 @@ func TestLocalBootMockIsAbsentFromProductionBuilds(t *testing.T) {
 	applyLocalBootMock(plan, &options, &deps)
 	if options.vmResolver != nil || deps.makeDisk == nil {
 		t.Fatal("production build replaced the VM producer")
+	}
+}
+
+// profileBootPlan turns the hosted boot fixture into a local publication
+// profile Plan with a loopback selective destination.
+func profileBootPlan(t *testing.T, edit func(*authored.Environment)) *Plan {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, _ := bootPlanFixtureWith(t, func(environment *authored.Environment) {
+		environment.GitHubARC, environment.DiskEvidence, environment.RunsOn, environment.GitHubRunners = "", "", "", nil
+		environment.Publication.RepositoryPrefix, environment.Publication.Anonymous, environment.Publication.PlainHTTP = "127.0.0.1:5000/local", true, true
+		environment.Publication.CredentialRef = ""
+		environment.Signing = &authored.Signing{Mode: SigningModeCosign, Identity: "^" + regexp.QuoteMeta(authored.LocalKeyIdentity) + "$", Issuer: authored.LocalKeyIssuer}
+		environment.LocalPublication = &authored.LocalPublication{Signer: authored.LocalSignerEphemeralKey,
+			PublicKey: string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))}
+		destination := &environment.Publication.ObjectStores[0]
+		destination.S3.Endpoint, destination.S3.Addressing, destination.S3.RoleRef = "https://127.0.0.1:9000", "path", ""
+		destination.Serving.Origin = "https://127.0.0.1:9000"
+		if edit != nil {
+			edit(environment)
+		}
+	})
+	return plan
+}
+
+// The local profile admits a selective boot Plan for local execution; the
+// same selection outside the profile is still refused before work.
+func TestLocalProfileAdmitsSelectiveBoot(t *testing.T) {
+	plan := profileBootPlan(t, nil)
+	if plan.BootPublication == nil || plan.Environment.LocalPublication == nil {
+		t.Fatal("fixture is not a profile boot Plan")
+	}
+	if err := AdmitLocalPlan(t.Context(), plan); err != nil {
+		t.Fatal(err)
+	}
+	hosted, _ := bootPlanFixture(t)
+	assertFactoryErrorCode(t, AdmitLocalPlan(t.Context(), hosted), e.CodeEngineCapability)
+}
+
+// ReferenceRelease authenticates only a completed, publishing profile Run.
+func TestLocalReferenceReleaseRequiresAPublishingProfileRun(t *testing.T) {
+	profile := localPublicationPlan(t)
+	hosted := signedTestPlan(t, cosignSigningProfile(), ghcrTarget())
+	for _, tc := range []struct {
+		name   string
+		result *LocalRunResult
+	}{
+		{"no result", nil},
+		{"no executed Plan", &LocalRunResult{}},
+		{"outside the profile", &LocalRunResult{runPlan: hosted}},
+		{"unstarted profile Run", &LocalRunResult{runPlan: profile}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := tc.result.ReferenceRelease(t.Context())
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+		})
 	}
 }

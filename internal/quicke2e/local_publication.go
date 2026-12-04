@@ -361,8 +361,8 @@ func (s *localSigner) verifyLocalBootSelection(ctx context.Context, work, refere
 	}
 	wrong := options
 	wrong.Policy.PublicKey = s.otherKey
-	if _, err := consumer.VerifyBootSelection(ctx, locator, wrong, s3.bootStoreOptions(), delivery.BootReaderCredential{}); err == nil {
-		return fmt.Errorf("a different local key verified the boot selection")
+	if _, err := consumer.VerifyBootSelection(ctx, locator, wrong, s3.bootStoreOptions(), delivery.BootReaderCredential{}); !hasCode(err, e.CodeSignatureInvalid) {
+		return fmt.Errorf("a different local key was not refused by signature verification of the boot selection: %v", err)
 	}
 	fmt.Printf("Selective boot inventory verified from %s alone: key %s\n", s3.endpoint, locator.Key)
 	return nil

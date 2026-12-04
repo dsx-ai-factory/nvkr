@@ -146,7 +146,8 @@ identity and CA, and anonymous loopback serving. It finalizes from its authentic
 release and records `bootInventories` like hosted finalization. Explicit-key verification inside a metered
 phase acquires no keyless trust root. `make e2e-local-boot` runs this end to end with hello as the imager
 and a test-only mock disk: the `nvkrbootmock` build replaces the KVM Packer producer with a synthetic QCOW2
-header and widens the native-ARC disk packaging admission for that disk only; release builds contain neither.
+header and widens the native-ARC disk packaging admission for every local-profile Plan in that build; release
+builds contain neither.
 The selected disk and imager, the inventory and the full mirror then verify from a throwaway loopback
 SeaweedFS over TLS alone, and the pipeline lane and an unrelated key are refused. This is one local
 linux/amd64 run on 2026-12-04 under emulation. It exercises no built disk image, no producer-emitted imager
