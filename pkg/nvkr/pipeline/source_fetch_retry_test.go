@@ -18,6 +18,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/internal/sourcegit"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
 func TestSourceFetchTransient(t *testing.T) {
@@ -26,6 +27,31 @@ func TestSourceFetchTransient(t *testing.T) {
 		want    bool
 	}{
 		{"fatal: Could not resolve host: example.test", true},
+		{"error: RPC failed; HTTP 502 curl 22 The requested URL returned error: 502", true},
+		{"error: RPC failed; HTTP 503 curl 22 The requested URL returned error: 503", true},
+		{"error: RPC failed; HTTP 504 curl 22 The requested URL returned error: 504", true},
+		{"error: RPC failed; HTTP 429 curl 22 The requested URL returned error: 429", true},
+		{"error: RPC failed; HTTP 403 curl 22 The requested URL returned error: 403", false},
+		{"error: RPC failed; HTTP 404 curl 22 The requested URL returned error: 404", false},
+		{"error: RPC failed; HTTP 401 curl 22 The requested URL returned error: 401", false},
+		{"error: RPC failed; HTTP 200 curl 22 The requested URL returned error: 200\nfatal: early EOF", false},
+		{"error: RPC failed; curl 22 The requested URL returned error\nHTTP 503", false},
+		{"error: RPC failed; curl 22 The requested URL returned error\nfatal: early EOF", false},
+		{"error: RPC failed; curl 56 OpenSSL SSL_read: Connection reset by peer, errno 104\nfatal: early EOF", true},
+		{"error: RPC failed; curl 56 LibreSSL SSL_read: Connection reset by peer", true},
+		{"SSL certificate problem: unable to get local issuer certificate", false},
+		{"SSL_connect: handshake failure", false},
+		{"fatal: unable to access 'https://h/r.git/': Operation timed out after 30001 milliseconds with 0 bytes received", true},
+		{"fatal: unable to access 'https://h/r.git/': Empty reply from server", true},
+		{"fatal: unable to access 'https://h/r.git/': Send failure: Broken pipe", true},
+		{"error: RPC failed; curl 92 HTTP/2 stream 5 was not closed cleanly: CANCEL (err 8)", true},
+		{"error: RPC failed; curl 92 HTTP/2 stream 5 was not closed cleanly: PROTOCOL_ERROR (err 1)\nfatal: early EOF", false},
+		{"error: RPC failed; curl 92 unknown failure\nHTTP/2 stream 5 was not closed cleanly: CANCEL (err 8)", false},
+		{"error: RPC failed; curl 16 HTTP/2 stream 5 was not closed cleanly: CANCEL (err 8)", false},
+		{"remote: HTTP 503 Service Unavailable\nfatal: repository not found", false},
+		{"remote: please verify your credentials\nerror: RPC failed; curl 56 OpenSSL SSL_read: Connection reset by peer\nfatal: early EOF", true},
+		{"  ReMoTe: HTTP 503 Service Unavailable\nfatal: repository not found", false},
+		{"  ReMoTe: please verify your credentials\nerror: RPC failed; curl 56 Recv failure: Connection reset by peer", true},
 		{"Connection reset by peer", true},
 		{"Connection timed out", true},
 		{"fatal: early EOF", true},
@@ -39,13 +65,11 @@ func TestSourceFetchTransient(t *testing.T) {
 		{"error: RPC failed; curl 55 send failure", true},
 		{"error: RPC failed; curl 3 malformed URL\nfatal: early EOF", false},
 		{"error: RPC failed; curl 3 malformed URL\nHTTP 503", false},
-		{"error: RPC failed; HTTP/2 503", true},
-		{"error: RPC failed; HTTP/2 stream 1 was not closed cleanly: PROTOCOL_ERROR (err 1)", false},
-		{"error: RPC failed; HTTP/2 stream 1 was not closed cleanly: INTERNAL_ERROR (err 2)", true},
-		{"fatal: rpc failed; http/2 stream 12 was not closed cleanly: cancel", true},
-		{"error: RPC failed; HTTP/2 stream 3 was not closed cleanly: REFUSED_STREAM", true},
-		{"error: RPC failed; HTTP/2 stream 4 was not closed cleanly: ENHANCE_YOUR_CALM", true},
-		{"error: RPC failed; HTTP/2 stream 1 was not closed cleanly: INTERNAL_ERROR_EXTRA", false},
+		{"error: RPC failed; curl 92 HTTP/2 stream 1 was not closed cleanly: PROTOCOL_ERROR (err 1)", false},
+		{"error: RPC failed; curl 92 HTTP/2 stream 1 was not closed cleanly: INTERNAL_ERROR (err 2)", true},
+		{"error: RPC failed; curl 92 HTTP/2 stream 3 was not closed cleanly: REFUSED_STREAM", true},
+		{"error: RPC failed; curl 92 HTTP/2 stream 4 was not closed cleanly: ENHANCE_YOUR_CALM", true},
+		{"error: RPC failed; curl 92 HTTP/2 stream 1 was not closed cleanly: INTERNAL_ERROR_EXTRA", false},
 		{"error: RPC failed; HTTP/2", false},
 		{"fetch-pack: unexpected disconnect while reading sideband packet", true},
 		{"HTTP/1.1 503 Service Unavailable", true},
@@ -127,7 +151,7 @@ func TestSourceFetchRetryPreservesNonTransportErrors(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			calls, waits := 0, 0
-			err := fetchSourceWithRetry(t.Context(), func() error {
+			err := fetchSourceWithRetry(t.Context(), "abc", "checkout", func(context.Context) error {
 				calls++
 				return tt.err
 			}, func(context.Context, time.Duration) error {
@@ -148,14 +172,26 @@ func TestSourceFetchStderrRedaction(t *testing.T) {
 	for _, tt := range []struct {
 		name, input string
 		forbidden   []string
+		want        string
 	}{
-		{"url and header", "https://user:secret@host/x Authorization: Bearer hidden\nnext", []string{"user", "secret", "Bearer hidden"}},
-		{"controls", "https://user:\x1bsecret@host/x\rAuthorization: hidden", []string{"secret", "hidden", "\x1b", "\r"}},
-		{"tail", strings.Repeat("x", 3000) + " trailing", []string{strings.Repeat("x", 2049)}},
-		{"truncated line", "prefix\n... omitting 123 bytes ...\nsecret-fragment\nsafe tail", []string{"secret-fragment", "prefix"}},
+		{"query", "fatal: unable to access 'https://h/r.git?private_token=SECRET9/': Could not resolve host: h", []string{"SECRET9", "private_token"}, "fatal: unable to access 'https://h/r.git?[redacted]': Could not resolve host: h"},
+		{"apostrophe in path", "'https://h/team's/repo?access_token=SYNTHETIC_PATH'", []string{"SYNTHETIC_PATH", "access_token"}, "'https://h/team's/repo?[redacted]'"},
+		{"apostrophe in query", "'https://h/r.git?access_token=SYNTHETIC'QUERY': Could not resolve host: h", []string{"SYNTHETIC", "QUERY", "access_token"}, "'https://h/r.git?[redacted]': Could not resolve host: h"},
+		{"normal quoted URL", "'https://h/r.git?access_token=SYNTHETIC_QUOTED'", []string{"SYNTHETIC_QUOTED", "access_token"}, "'https://h/r.git?[redacted]'"},
+		{"URL without query unchanged", "fatal: unable to access 'https://h/r.git': Could not resolve host: h", nil, "fatal: unable to access 'https://h/r.git': Could not resolve host: h"},
+		{"query whitespace", "https://h/r.git?private_token=SECRET9 next", []string{"SECRET9"}, "https://h/r.git?[redacted] next"},
+		{"query double quote", `"ssh://h/r.git?private_token=SECRET9" next`, []string{"SECRET9"}, `"ssh://h/r.git?[redacted] next`},
+		{"remote output retained", "remote: please verify your credentials", nil, "remote: please verify your credentials"},
+		{"url and header", "https://user:secret@host/x Authorization: Bearer hidden\nnext", []string{"user", "secret", "Bearer hidden"}, ""},
+		{"controls", "https://user:\x1bsecret@host/x\rAuthorization: hidden", []string{"secret", "hidden", "\x1b", "\r"}, ""},
+		{"tail", strings.Repeat("x", 3000) + " trailing", []string{strings.Repeat("x", 2049)}, ""},
+		{"truncated line", "prefix\n... omitting 123 bytes ...\nsecret-fragment\nsafe tail", []string{"secret-fragment", "prefix"}, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got := sourceFetchStderr(tt.input, nil)
+			if tt.want != "" && got != tt.want {
+				t.Fatalf("stderr=%q, want %q", got, tt.want)
+			}
 			if len(got) > 2048 {
 				t.Fatalf("stderr exceeds 2 KiB: %d", len(got))
 			}
@@ -179,13 +215,13 @@ func TestSourceFetchRetryOverlappingTokens(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv(sourcegit.Token, tt.ambient)
-			err := fetchSourceWithRetry(t.Context(), func() error {
+			err := fetchSourceWithRetry(t.Context(), "abc", "checkout", func(context.Context) error {
 				return &exec.ExitError{Stderr: []byte("fatal: synthetic abcdef")}
 			}, func(context.Context, time.Duration) error {
 				t.Fatal("unexpected retry")
 				return nil
 			}, []string{sourcegit.Token + "=" + tt.explicit}, false)
-			want := e.New(e.CodeFetchFailed, "source Git fetch failed after 1 attempts: fatal: synthetic [redacted]")
+			want := e.New(e.CodeFetchFailed, "source Git fetch of commit abc into checkout failed after attempt 1 of 3: fatal: synthetic [redacted]")
 			if err == nil || code(err) != e.CodeFetchFailed || err.Error() != want.Error() {
 				t.Fatal("expected fully redacted fetch error")
 			}
@@ -208,7 +244,7 @@ func TestSourceFetchRetryCanceledRun(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			calls := 0
-			err := fetchSourceWithRetry(ctx, func() error {
+			err := fetchSourceWithRetry(ctx, "abc", "checkout", func(ctx context.Context) error {
 				calls++
 				cancel()
 				return tt.err
@@ -240,10 +276,10 @@ func TestSourceFetchRetry(t *testing.T) {
 		{"eventual success", "Connection reset", 2, 3, "", false},
 		{"curl 3 permanent", "error: RPC failed; curl 3 malformed URL", 9, 1, e.CodeFetchFailed, false},
 		{"HTTP 403 permanent", "HTTP 403 curl 22\nfatal: early EOF", 9, 1, e.CodeFetchFailed, false},
-		{"HTTP/2 protocol error permanent", "error: RPC failed; HTTP/2 stream 1 was not closed cleanly: PROTOCOL_ERROR (err 1)", 9, 1, e.CodeFetchFailed, false},
-		{"HTTP/2 internal error retry", "error: RPC failed; HTTP/2 stream 1 was not closed cleanly: INTERNAL_ERROR (err 2)", 2, 3, "", false},
+		{"HTTP/2 protocol error permanent", "error: RPC failed; curl 92 HTTP/2 stream 1 was not closed cleanly: PROTOCOL_ERROR (err 1)", 9, 1, e.CodeFetchFailed, false},
+		{"HTTP/2 internal error retry", "error: RPC failed; curl 92 HTTP/2 stream 1 was not closed cleanly: INTERNAL_ERROR (err 2)", 2, 3, "", false},
 		{"HTTP/2 bare permanent", "error: RPC failed; HTTP/2", 9, 1, e.CodeFetchFailed, false},
-		{"HTTP/2 503 retry", "error: RPC failed; HTTP/2 503", 2, 3, "", false},
+		{"HTTP 503 retry", "error: RPC failed; HTTP 503 curl 22 The requested URL returned error: 503", 2, 3, "", false},
 		{"curl 56 retry", "error: RPC failed; curl 56 Recv failure: Connection reset by peer", 2, 3, "", false},
 		{"HTTP 200 curl 56 retry", "error: RPC failed; HTTP 200 curl 56 Recv failure: Connection reset by peer", 2, 3, "", false},
 		{"HTTP 200 curl 3 permanent", "error: RPC failed; HTTP 200 curl 3 malformed URL\nfatal: early EOF", 9, 1, e.CodeFetchFailed, false},
@@ -259,7 +295,7 @@ func TestSourceFetchRetry(t *testing.T) {
 				}
 				toolDir, dir := t.TempDir(), t.TempDir()
 				counter := filepath.Join(toolDir, "count")
-				// The fixture uses shell builtins only; the admitted Git environment is isolated.
+				// The fixture uses shell builtins in the isolated Git environment.
 				script := fmt.Sprintf("#!/bin/sh\nn=0\n[ ! -f %q ] || read -r n < %q\nn=$((n+1))\nprintf '%%s' \"$n\" > %q\nif [ \"$n\" -le %d ]; then printf '%%b\\n' %q >&2; exit 128; fi\n", counter, counter, counter, tt.failures, tt.stderr)
 				if err := os.WriteFile(filepath.Join(toolDir, "git"), []byte(script), 0o700); err != nil {
 					t.Fatal(err)
@@ -281,8 +317,10 @@ func TestSourceFetchRetry(t *testing.T) {
 					opts.fetchDirectory, opts.fetchRepository = file, "https://example.test/repo"
 				}
 				var delays []time.Duration
-				err := fetchSourceWithRetry(ctx, func() error {
-					_, err := sourceFetchGitOut(opts, dir, "fetch", "origin", "abc")
+				err := fetchSourceWithRetry(ctx, "abc", dir, func(ctx context.Context) error {
+					attemptOpts := opts
+					attemptOpts.Ctx = ctx
+					_, err := sourceFetchGitOut(attemptOpts, dir, "fetch", "origin", "abc")
 					return err
 				}, func(ctx context.Context, delay time.Duration) error {
 					delays = append(delays, delay)
@@ -308,7 +346,7 @@ func TestSourceFetchRetry(t *testing.T) {
 				if tt.name == "permanent" && !strings.Contains(err.Error(), "couldn't find remote ref") {
 					t.Fatal(err)
 				}
-				if tt.name == "exhausted" && (!strings.Contains(err.Error(), "after 3 attempts") || !strings.Contains(err.Error(), "final-tail")) {
+				if tt.name == "exhausted" && (!strings.Contains(err.Error(), "after attempt 3 of 3") || !strings.Contains(err.Error(), "final-tail")) {
 					t.Fatal(err)
 				}
 				if tt.name == "redaction" && (strings.Contains(err.Error(), "user:secret") || strings.Contains(err.Error(), "SYNTHETIC_TOKEN") || strings.Contains(err.Error(), "Bearer hidden")) {
@@ -316,5 +354,182 @@ func TestSourceFetchRetry(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestSourceFetchRetryFailureSource(t *testing.T) {
+	const commit, dir, repo = "0123456789abcdef", "/source/checkout", "https://h/r.git"
+	for _, tt := range []struct {
+		name string
+		err  error
+	}{
+		{"Git stderr", &exec.ExitError{Stderr: []byte("fatal: repository not found")}},
+		{"empty Git stderr", &exec.ExitError{}},
+		{"process error", errors.New("synthetic process start failure")},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			err := fetchSourceWithRetry(t.Context(), commit, dir, func(context.Context) error {
+				return tt.err
+			}, func(context.Context, time.Duration) error {
+				t.Fatal("unexpected retry")
+				return nil
+			}, nil, true)
+			if code(err) != e.CodeFetchFailed {
+				t.Fatalf("code=%s, want %s", code(err), e.CodeFetchFailed)
+			}
+			message := err.Error()
+			for _, want := range []string{commit, dir, "failed after attempt 1 of 3", sourcegit.LocalCredentialPolicy} {
+				if !strings.Contains(message, want) {
+					t.Fatalf("error %q missing %q", message, want)
+				}
+			}
+			if strings.Contains(message, repo) || strings.Contains(message, "1 attempts") {
+				t.Fatalf("unexpected source failure message: %s", message)
+			}
+			if tt.name == "Git stderr" && !strings.Contains(message, "fatal: repository not found") {
+				t.Fatal("Git stderr was lost")
+			}
+		})
+	}
+}
+
+func TestSourceFetchRetryAttemptDeadline(t *testing.T) {
+	original := sourceFetchAttemptTimeout
+	sourceFetchAttemptTimeout = 5 * time.Millisecond
+	t.Cleanup(func() { sourceFetchAttemptTimeout = original })
+	for _, tt := range []struct {
+		name       string
+		cancelRun  bool
+		wantCode   e.Code
+		wantCause  error
+		wantDetail string
+	}{
+		{"attempt deadline", false, e.CodeFetchFailed, context.DeadlineExceeded, "exceeded its time limit"},
+		{"parent cancellation", true, e.CodeTimeout, context.Canceled, "canceled"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			calls := 0
+			err := fetchSourceWithRetry(ctx, "pinned-commit", "/source/checkout", func(attemptCtx context.Context) error {
+				calls++
+				if _, ok := attemptCtx.Deadline(); !ok {
+					t.Fatal("attempt context has no deadline")
+				}
+				if tt.cancelRun {
+					cancel()
+				}
+				<-attemptCtx.Done()
+				return e.Wrap(e.CodeTimeout, attemptCtx.Err(), "Git execution canceled")
+			}, func(context.Context, time.Duration) error {
+				t.Fatal("unexpected retry")
+				return nil
+			}, nil, false)
+			if calls != 1 || code(err) != tt.wantCode || !errors.Is(err, tt.wantCause) {
+				t.Fatalf("calls=%d error=%v", calls, err)
+			}
+			if !strings.Contains(err.Error(), tt.wantDetail) {
+				t.Fatalf("error missing deadline detail: %v", err)
+			}
+			if !tt.cancelRun {
+				if ctx.Err() != nil || !strings.Contains(err.Error(), "pinned-commit") || !strings.Contains(err.Error(), "/source/checkout") {
+					t.Fatalf("attempt deadline lost source or canceled parent: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestSourceFetchLocalRoute(t *testing.T) {
+	originalWait, originalTimeout := sourceFetchWait, sourceFetchAttemptTimeout
+	sourceFetchWait = func(context.Context, time.Duration) error { return nil }
+	t.Cleanup(func() {
+		sourceFetchWait, sourceFetchAttemptTimeout = originalWait, originalTimeout
+	})
+	for _, tt := range []struct {
+		name, stderr string
+		attempts     int
+		wantCode     e.Code
+		block        bool
+	}{
+		{"transient", "error: RPC failed; HTTP 503 curl 22 The requested URL returned error: 503", 2, "", false},
+		{"permanent", "fatal: repository not found", 1, e.CodeFetchFailed, false},
+		{"attempt deadline", "", 1, e.CodeFetchFailed, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tools, root := t.TempDir(), t.TempDir()
+			counter := filepath.Join(tools, "count")
+			node := ir.Node{Kind: ir.KindFetch, Repo: "https://h/r.git", Commit: testSourceCommit, TreeHash: testSourceTree, Dest: "checkout"}
+			// Match operations after the same global options used by the local Git owner.
+			script := fmt.Sprintf(`#!/bin/sh
+for arg do
+  case "$arg" in
+    fetch)
+      n=0
+      [ ! -f %[1]q ] || read -r n < %[1]q
+      n=$((n+1))
+      printf '%%s' "$n" > %[1]q
+      if [ %[2]t = true ]
+      then
+        while :
+        do
+          :
+        done
+      fi
+      if [ "$n" -eq 1 ]
+      then
+        printf '%%s\n' %[3]q >&2
+        exit 128
+      fi
+      exit 0
+      ;;
+    rev-parse)
+      [ -f %[1]q ] || exit 128
+      case "$*" in
+        *'HEAD^{tree}'*) printf '%%s\n' %[5]q ;;
+        *) printf '%%s\n' %[4]q ;;
+      esac
+      exit 0
+      ;;
+    init|remote|checkout|status) exit 0 ;;
+  esac
+done
+exit 128
+`, counter, tt.block, tt.stderr, node.Commit, node.TreeHash)
+			if err := os.WriteFile(filepath.Join(tools, "git"), []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv("HOME", "")
+			t.Setenv("XDG_CONFIG_HOME", "")
+			t.Setenv("GIT_CONFIG_COUNT", "")
+			sourceFetchAttemptTimeout = originalTimeout
+			if tt.block {
+				sourceFetchAttemptTimeout = 500 * time.Millisecond
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			err := (Local{}).fetch(node, RunOptions{Ctx: ctx, SourceRoot: root})
+			if code(err) != tt.wantCode {
+				t.Fatalf("code=%s, want %s, error=%v", code(err), tt.wantCode, err)
+			}
+			count, readErr := os.ReadFile(counter)
+			if readErr != nil || string(count) != fmt.Sprint(tt.attempts) {
+				t.Fatalf("fetch calls=%s, want %d, read error=%v", count, tt.attempts, readErr)
+			}
+			if err != nil {
+				for _, want := range []string{node.Commit, filepath.Join(root, node.Dest), sourcegit.LocalCredentialPolicy} {
+					if !strings.Contains(err.Error(), want) {
+						t.Fatalf("error %q missing %q", err, want)
+					}
+				}
+				if strings.Contains(err.Error(), node.Repo) {
+					t.Fatalf("error contains repository URL: %v", err)
+				}
+				if tt.block && !strings.Contains(err.Error(), "exceeded its time limit") {
+					t.Fatalf("attempt deadline detail lost: %v", err)
+				}
+			}
+		})
 	}
 }

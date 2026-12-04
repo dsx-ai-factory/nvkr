@@ -167,10 +167,12 @@ func (l Local) fetchWithSourceVendorAdmission(n ir.Node, opts RunOptions,
 	}
 	for _, s := range steps {
 		if s[0] == "fetch" {
-			err := fetchSourceWithRetry(opts.ctx(), func() error {
-				_, err := sourceFetchGitOut(opts, dir, s...)
+			err := fetchSourceWithRetry(opts.ctx(), n.Commit, dir, func(ctx context.Context) error {
+				attemptOpts := opts
+				attemptOpts.Ctx = ctx
+				_, err := sourceFetchGitOut(attemptOpts, dir, s...)
 				return err
-			}, waitDownloadRetry, opts.SourceGitEnvironment, opts.fetchDirectory == nil)
+			}, sourceFetchWait, opts.SourceGitEnvironment, opts.fetchDirectory == nil)
 			if err != nil {
 				return err
 			}
