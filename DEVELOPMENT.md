@@ -93,6 +93,45 @@ Changes to sign/pipeline authority also need Linux tests. Containerized tests re
 children; Linux signing fixtures build static helpers while retaining race instrumentation in the parent suite.
 Passing these checks proves contracts, not CI, signing-service or registry acceptance.
 
+## Merge upstream main into a feature branch
+
+Start from a clean named feature branch, with commit signing configured as described in
+[Contributing](CONTRIBUTING.md#signing-your-commits), then run:
+
+```sh
+make merge-main
+```
+
+The helper fetches `main` directly from `dsx-ai-factory/nvkr`, records that exact commit in a
+worktree-local ref, and starts a non-fast-forward merge. It restores the complete generated
+baseline from that commit, regenerates producer overlays, the catalog index and maintained
+workflows through their owners, runs `make workflows-check`, and creates a cryptographically
+signed merge commit with your DCO sign-off. It requires the workflow-generation prerequisites
+above, `jq`, and `timeout` or `gtimeout`; fetching and regeneration require network access.
+It never pushes. When the branch already contains current upstream main it exits without a commit.
+
+Hand-written conflicts stop before restoration or generation and list the files to resolve.
+Resolve them, stage each resolution, then resume the same captured merge:
+
+```sh
+git add -- path/to/resolved-file
+make merge-main ARGS=--continue
+```
+
+Use `git merge --abort` to abandon the merge. A generator, drift-check or signing failure also
+leaves the merge uncommitted for inspection and retry. Git abort does not remove untracked files
+created by a failed generator; inspect `git status` and retain or set those files aside before
+starting again. Do not overlap this helper with another editor or generator in the same checkout.
+
+The reset inventory is the `nvkr-regenerate` patterns in [`.gitattributes`](.gitattributes), plus
+the exact destinations in the producer-overlay policy. Review that inventory when adding a new
+generated surface. Locks, other catalog variants and authored workflows require manual resolution.
+The helper restores all tracked generated members together because a partially merged ownership
+manifest is not a valid regeneration baseline. Resuming repeats that restoration, so edits to
+generated files must instead be expressed in their authored inputs. Review the resulting merge
+and run checks appropriate to the combined source changes before pushing; `workflows-check`
+checks drift, not the full code gate.
+
 ## NVKE demo module
 
 The VM/site/tenant stack is in `demos/nvke`, with its own `go.mod` and checks.
