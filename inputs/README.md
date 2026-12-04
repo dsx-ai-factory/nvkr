@@ -14,6 +14,7 @@ inputs/
   environments/  # Execution, credentials, signing and publication policy
   policies/      # Verification policy and maintained generation selections
   testing/       # Retained downstream test inputs; maintained hosted nightly configuration lives in demos/
+  qualification/ # NVKE hardware E2E validation plans and node image manifests; absent until the first is committed
   experiments/   # Producers outside the maintained release catalog
 ```
 
@@ -92,6 +93,22 @@ The [three-output tutorial](../docs/examples/nvke-tutorial/README.md) and
 [deploy example](../docs/examples/nvke-deploy/README.md) keep their example-specific Environments
 beside their Definitions. The [module-tags build-only development Environment](../docs/examples/nvke-module-tags/environment-github-dev.yaml)
 remains supported per the migration map. Other authoring and pin-set teaching fixtures remain in `docs/examples/`.
+
+## NVKE hardware E2E plan
+
+`qualification/` holds the two documents a hardware E2E dispatch names, each added directly under it in a reviewed
+change: an NVKR validation plan (`nvkr.dev/validation-plan/v1`) and the node image manifest. Neither is committed yet. The
+plan names the Release it describes and one target per run; the NVKE hardware E2E workflow
+(`.github/workflows/nvkr-nvke-hardware-e2e.yml`) runs one leg for each target, and each target's `testOrigin` must
+be at the harness commit (the dispatch's `subject-commit` unless it names another) and, when it names a tag, at the dispatch's `subject-version`. Until `nvkr validate --plan` generates the plan from
+an authenticated Release, a person writes it, so its content is as trusted as its reviewer: the intake validates its
+shape, pins and versions, and nothing authenticates the Release it names. The plan is a description, not an authored
+Definition, and the run summary records its raw SHA-256.
+
+The plan carries each node image's served HTTPS `url` and the `payloadDigest` of its bytes. The node image manifest
+supplies what the plan does not: the source and the NVKE version the image was built at, and a verification,
+`http-get` or `s3-readback` with the publication run it cites. It may repeat the `url` and `sha256`, which must then
+equal the plan's. An `override` in the plan is a person's word and is listed in the run summary. `scripts/hardware-e2e-plan.sh` owns both schemas.
 
 ## Maintenance
 
