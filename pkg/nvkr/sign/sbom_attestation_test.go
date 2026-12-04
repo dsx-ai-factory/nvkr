@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -343,6 +345,38 @@ func TestSBOMAttestationRekorConflictRecovery(t *testing.T) {
 					t.Fatalf("attempts=%d verification=%d elapsed=%v; want %d, %d, %v", attempts, verifies, time.Since(started), tc.attempts, tc.verifies, tc.elapsed)
 				}
 			})
+		})
+	}
+}
+
+// A nil context is a coded usage error for keyless and explicit-key signers alike.
+func TestSBOMVerificationRefusesANilContext(t *testing.T) {
+	key := testOCIKeyTrust(t)
+	path := filepath.Join(t.TempDir(), "key.pem")
+	if err := os.WriteFile(path, []byte("SYNTHETIC-PRIVATE-KEY-BYTES"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	runner := EnvRunnerFunc(func(context.Context, string, []string, []string, io.Writer, io.Writer) error { calls++; return nil })
+	for _, tc := range []struct {
+		name    string
+		options CosignOCIOptions
+	}{
+		{name: "keyless", options: CosignOCIOptions{Identity: ociTestIdentity, Issuer: ociTestIssuer, Runner: runner}},
+		{name: "keyed", options: CosignOCIOptions{KeyTrust: key, PrivateKeyPath: path, Identity: "^" + regexp.QuoteMeta(key.Identity) + "$", Issuer: "https://cluster.example.invalid", Runner: runner}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			signer, err := NewCosignOCISigner(tc.options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls = 0
+			//nolint:staticcheck // The nil context is the input under test.
+			err = signer.VerifySBOM(nil, ociTestDigest, []byte("{}"))
+			requireSignCode(t, err, e.CodeUsage)
+			if calls != 0 {
+				t.Fatal("nil-context verification reached cosign")
+			}
 		})
 	}
 }

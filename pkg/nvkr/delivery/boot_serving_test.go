@@ -273,3 +273,43 @@ func TestBootServingClientTrustsOnlyTheOperatorCA(t *testing.T) {
 		t.Fatal("serving client replaced the default trust without an operator CA")
 	}
 }
+
+// The roots a boot phase receives anchor its serving origin: the phase reads an
+// asset over TLS with the server's CA, and under default roots the handshake fails
+// as a coded fetch failure (the public error drops the transport cause).
+func TestBootPhaseServingTrustsTheSuppliedRoots(t *testing.T) {
+	const payload = "synthetic served payload"
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, payload) }))
+	defer server.Close()
+	roots := x509.NewCertPool()
+	roots.AddCert(server.Certificate())
+	selection, _, _, limits := bootTransferFixture(t)
+	request := bootPhaseRequestFixture(t, selection, limits, server.URL)
+	object := Object{SHA256: digestBytes([]byte(payload)), Size: int64(len(payload))}
+	object.Key = mirrorBlobKey(object.SHA256)
+	for _, tc := range []struct {
+		name    string
+		roots   *x509.CertPool
+		trusted bool
+	}{{name: "operator CA", roots: roots, trusted: true}, {name: "default roots", roots: nil}} {
+		t.Run(tc.name, func(t *testing.T) {
+			var verifyErr error
+			err := withBootPhase(t.Context(), request, BootReaderCredential{}, tc.roots, func(context.Context) (ObjectStore, error) {
+				return &mirrorMemoryStore{}, nil
+			}, func(ctx context.Context, phase *BootPhase) error {
+				_, verifyErr = phase.state.reader.verify(ctx, object)
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.trusted {
+				if verifyErr != nil {
+					t.Fatalf("serving read under the operator CA: %v", verifyErr)
+				}
+				return
+			}
+			requireObjectCode(t, verifyErr, e.CodeFetchFailed)
+		})
+	}
+}

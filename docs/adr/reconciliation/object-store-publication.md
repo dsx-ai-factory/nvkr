@@ -149,9 +149,9 @@ and a test-only mock disk: the `nvkrbootmock` build replaces the KVM Packer prod
 header and widens the native-ARC disk packaging admission for every local-profile Plan in that build; release
 builds contain neither.
 The selected disk and imager, the inventory and the full mirror then verify from a throwaway loopback
-SeaweedFS over TLS alone, and the pipeline lane and an unrelated key are refused. Evidence: local
-linux/amd64 runs on 2026-12-04 under emulation and the fork CI run
-https://github.com/njhensley/nvkr/actions/runs/47254222887 (ubuntu-24.04). It exercises no built disk image, no
+SeaweedFS over TLS alone, and the pipeline lane and an unrelated key are refused. Evidence: the fork CI run
+https://github.com/njhensley/nvkr/actions/runs/47287042922 (ubuntu-24.04, linux/amd64, commit `f28fff8f`).
+It exercises no built disk image, no
 producer-emitted imager binding (#516) and no hosted Run.
 Existing full-mirror evidence is unchanged. See the [operator boundary](../../publication-architecture.md#selective-boot-assets).
 

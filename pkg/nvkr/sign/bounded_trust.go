@@ -182,10 +182,7 @@ func admitBoundedTrust(ctx context.Context) (*boundedTrust, error) {
 	if err := boundedVerificationFailure(ctx); err != nil {
 		return nil, err
 	}
-	if keyed, _ := ctx.Value(keyedVerificationKey{}).(bool); keyed {
-		return nil, nil
-	}
-	if !readbudget.Active(ctx) {
+	if keyedVerification(ctx) || !readbudget.Active(ctx) {
 		return nil, nil
 	}
 	budget, err := readbudget.Require(ctx)
@@ -248,7 +245,8 @@ func beginBoundedVerification(ctx context.Context) (func(), error) {
 // Verification records use a stable placeholder for private per-invocation
 // paths while retaining every trust/format argument actually executed.
 func boundedVerificationRecordedArgs(ctx context.Context, args []string) []string {
-	if !readbudget.Active(ctx) {
+	// A keyed verification runs its arguments unchanged (admitBoundedTrust).
+	if keyedVerification(ctx) || !readbudget.Active(ctx) {
 		return args
 	}
 	return append(append([]string(nil), args...), "--new-bundle-format=true", "--trusted-root", "${NVKR_TRUSTED_ROOT}")
@@ -337,4 +335,9 @@ type keyedVerificationKey struct{}
 // snapshot; the caller's read budget still meters every read.
 func withKeyedVerification(ctx context.Context) context.Context {
 	return context.WithValue(ctx, keyedVerificationKey{}, true)
+}
+
+func keyedVerification(ctx context.Context) bool {
+	keyed, _ := ctx.Value(keyedVerificationKey{}).(bool)
+	return keyed
 }

@@ -452,7 +452,7 @@ e2e-local-boot: export GOFLAGS := -p=2
 # source-built helper would drop the tag and refuse the mock Plan.
 e2e-local-boot: export CGO_ENABLED := 0
 e2e-local-boot: go-version-check ## Selective boot under the local publication profile with the TEST-ONLY mock disk build (nvkrbootmock; Linux AMD64, Docker).
-	go test -tags nvkrbootmock ./pkg/nvkr/definition ./pkg/nvkr/factory -run 'DiskEvidenceOutsideARC|LocalBootMock' -count=1
+	go test -tags nvkrbootmock ./pkg/nvkr/definition ./pkg/nvkr/factory -run 'DiskEvidenceOutsideARC|InstalledPackageEvidence|LocalBootMock' -count=1
 	go build -tags nvkrbootmock -o bin/nvkr-bootmock ./cmd/nvkr
 	go run -tags nvkrbootmock ./internal/quicke2e local-boot
 

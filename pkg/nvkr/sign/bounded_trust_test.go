@@ -344,9 +344,17 @@ func TestKeyedVerificationNeedsNoKeylessTrustSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	finish()
-	ran := false
-	if err := withBoundedBundleVerification(keyed, []string{"verify", "--key", "local.pub"}, func([]string) error { ran = true; return nil }); err != nil || !ran {
-		t.Fatalf("keyed verification did not run unmodified: %v", err)
+	args := []string{"verify", "--key", "local.pub", "--trusted-root", ""}
+	var executed []string
+	if err := withBoundedBundleVerification(keyed, args, func(ran []string) error { executed = ran; return nil }); err != nil || !slices.Equal(executed, args) {
+		t.Fatalf("keyed verification did not run unmodified: %v %v", executed, err)
+	}
+	// The record names exactly the executed arguments, with their one empty trusted root.
+	if recorded := boundedVerificationRecordedArgs(keyed, args); !slices.Equal(recorded, executed) {
+		t.Fatalf("keyed verification recorded %v, ran %v", recorded, executed)
+	}
+	if recorded := boundedVerificationRecordedArgs(ctx, args); slices.Equal(recorded, args) {
+		t.Fatal("metered keyless record omitted its trust arguments")
 	}
 	if active, err := readbudget.Require(keyed); err != nil || active != budget {
 		t.Fatal("keyed verification dropped the phase read budget", err)
