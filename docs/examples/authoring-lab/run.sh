@@ -86,7 +86,7 @@ cli() { run_checked 0 '' command.stdout "$binary" "$@"; }
 cli_to() { local output=$1; shift; run_checked 0 '' "$output" "$binary" "$@"; }
 compile_plan() {
   cli_to "plans/$1.json" run plan --definition "${2:-definition.yaml}" \
-    --environment environment.yaml --json
+    --environment environment.yaml --format json
 }
 unchanged_lock() {
   bounded cmp -s original-pins.lock.yaml catalog/pins.lock.yaml || die "$1 changed the lock"
@@ -164,7 +164,7 @@ unchanged_lock 'pin preview'
 cli catalog bump --catalog catalog platform
 compile_plan source-pin
 run_checked 43 NVKR-E-UNVERIFIED-REF command.stdout "$binary" run plan --definition whole-producer.json \
-  --environment environment.yaml --json
+  --environment environment.yaml --format json
 
 bounded jq -nS --slurpfile baseline plans/baseline.json --slurpfile source plans/source-pin.json \
   --slurpfile producer plans/whole-producer.json --slurpfile catalog plans/output-catalog.json \
