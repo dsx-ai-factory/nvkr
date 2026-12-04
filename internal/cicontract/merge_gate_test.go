@@ -273,6 +273,11 @@ func TestMergeGateRequiresCompleteCheckPairs(t *testing.T) {
 		for mode, consistent := range modes {
 			mode = pair.skip + " pair " + mode
 			cases = append(cases, gateCase{mode, consistent, true})
+			opposite := with(consistent, pair.skip, consistent.results[pair.jobs[0]])
+			for _, job := range pair.jobs {
+				opposite = with(opposite, job, consistent.results[pair.skip])
+			}
+			cases = append(cases, gateCase{mode + "/opposite complementary pair", opposite, false})
 			// Any other result on either side of the pair, including both
 			// skipped or both successful, means the selected work did not run.
 			for _, job := range append(slices.Clone(pair.jobs), pair.skip) {

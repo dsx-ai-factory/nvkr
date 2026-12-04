@@ -30,6 +30,7 @@ func resolveComponent(name string, raw rawComponent, sources map[string]Source, 
 		return Component{}, e.New(e.CodeInvalidCatalog, "component %q: toolchain override requires a from-source build", name)
 	}
 	c := Component{
+		Bindings:               raw.Bindings,
 		Embeds:                 CloneEmbeddedComponents(raw.Embeds),
 		Helm:                   raw.Helm,
 		Platforms:              append([]string(nil), raw.Platforms...),

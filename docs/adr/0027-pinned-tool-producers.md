@@ -202,10 +202,10 @@ bytes. The executor stages them read-only and re-hashes them before execution. A
 a declared directory and accounted for by that directory's File token; collisions, traversal and links fail
 closed. Arbitrary directory outputs, remote inputs and Environment-supplied content remain unadmitted.
 
-ADR-19/20's in-process inventory is a `release-inventory` file component, authenticated from
+ADR-19/20's in-process inventory is an implemented `release-inventory` file component, authenticated from
 named sibling packages before consuming recipe/bundle builds. It reads neither a registry nor its own
-Release. The component and its package-before-build edges are implemented. Native in-Run toolchains
-remain unimplemented. Authored directory staging retains regular-file material admission. A standalone
+Release. Package-before-build ordering is implemented. Native in-Run toolchains remain deferred.
+Authored directory staging retains regular-file material admission. A standalone
 `release-inventory` file may be packaged as its own inventory bundle; this exception does not allow an
 unbound ordinary pinned-tool `file` output.
 

@@ -29,6 +29,9 @@ func validateRegistryDeclarations(reg *registryDoc) error {
 	sort.Strings(componentNames)
 	for _, name := range componentNames {
 		c := reg.Components[name]
+		if err := validateBindingsDeclaration(c.BuilderType, c.Bindings); err != nil {
+			return e.Wrap(e.CodeInvalidCatalog, err, "component %q", name)
+		}
 		if err := validateEmbeddedDeclaration(c.Embeds, c.FromSource); err != nil {
 			return e.Wrap(e.CodeInvalidCatalog, err, "component %q embeds", name)
 		}
@@ -188,6 +191,9 @@ func sourceExecutableTarget(fromSource bool, builder string, output string) bool
 }
 
 func validateComponent(name string, c Component) error {
+	if err := c.validateBindingsContent(); err != nil {
+		return e.Wrap(e.CodeInvalidCatalog, err, "component %q", name)
+	}
 	if c.BuilderType == BuilderReleaseInventory {
 		return validateReleaseInventory(name, c)
 	}
