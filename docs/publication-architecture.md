@@ -422,7 +422,8 @@ has OIDC access, and the step itself receives no registry credentials. Artifact 
 their scoped registry access on their own steps. These effects are not an atomic remote transaction: failure can leave payloads or partial evidence;
 no rollback or cross-run resume is claimed.
 
-Dry-run and local development can retain raw SBOM preparation layouts. They do not create signed bundles.
+Dry runs and unsigned local development can retain raw SBOM preparation layouts and create no signed bundles. A
+publishing local Run under the local publication profile signs its SBOM bundles with the profile's ephemeral key.
 An Environment with the ADR-18 §8 local publication profile is admitted only for local execution. A dry run
 still passes base Plan admission, so an unsupported selection such as per-output publication is refused, but it
 needs neither Linux nor an executable local signer: a dry run with publication requested returns the static
