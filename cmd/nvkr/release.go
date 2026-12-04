@@ -98,13 +98,14 @@ func cmdReleaseWithVerify(verify releaseVerifyOperation) *cli.Command {
 func cmdReleaseWithOperations(verify releaseVerifyOperation, authenticate releaseAuthenticateOperation) *cli.Command {
 	command := &cli.Command{
 		Name:            "release",
-		Usage:           "inspect, compare, pull outputs from, or verify an immutable release closure",
+		Usage:           "inspect, compare, pull outputs from, plan validation for, or verify an immutable release closure",
 		HideHelpCommand: true,
 		Subcommands: []*cli.Command{
 			releaseBrowseCmd(),
 			releaseDiffCmd(),
 			releaseExportCmd(),
 			releasePullCmd(),
+			releaseValidationPlanCmd(),
 			{
 				Name: "inspect", Usage: "inspect an exact local OCI release layout without granting authority",
 				Flags: append([]cli.Flag{&cli.StringFlag{Name: "reference", Required: true, Usage: "publication root repository@sha256:digest"}, &cli.StringFlag{Name: "layout", Required: true, Usage: "local OCI release layout directory"}}, commandPresentationFlags()...),

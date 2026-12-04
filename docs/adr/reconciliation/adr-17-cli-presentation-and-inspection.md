@@ -63,3 +63,6 @@ owners. Catalog inspection returns detached descriptions and never exposes an ex
 unverified upstream pin sets. Fixture contracts cover local loader parity, direct and reverse references,
 fragment mappings and hashes, overlay predecessor joins, composite cycles, cancellation and no partial
 CLI output. These are descriptive contracts, not producer execution or authenticated release evidence.
+
+CLI contract tests cover catalog inspection alias output bytes and deprecation notices, selector admission,
+and catalog/Run help headings in lifecycle order.

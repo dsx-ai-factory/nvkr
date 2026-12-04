@@ -304,13 +304,23 @@ unrelated extras. Root-only selection does not expand dependencies automatically
 To see what to select, explain the root component:
 
 ```sh
-bin/nvkr catalog show --catalog inputs/catalogs/node-images nvke-node-fde-amd64
+bin/nvkr catalog inspect --catalog inputs/catalogs/node-images nvke-node-fde-amd64
 ```
 
 It prints the producer mode, exact pins and platforms, the sorted material closure, and every binding
 edge, including each consumer of a shared material. Add `--format json` for a machine-readable copy.
 It explains declarations only: it changes no Definition or lock, fetches and builds nothing, and a listed
 platform is not a claim that the current host can execute it.
+
+To print one source pin as JSON, use `catalog inspect --catalog <catalog-dir> --source <source> --format json`.
+The projection contains `commit` and `treeHash`, omitting other pin fields such as tags and tool pins.
+Add `--components` for a sorted list of source-built fetch consumers in the base registry, including an
+empty array when none exist. Prebuilt components are excluded; this list does not attest overlay replacement
+bytes. Retiring a workflow exception does not retire this public projection: removal follows ADR-17's
+two-minor-release compatibility window.
+The deprecated `catalog show` and `catalog source-pin` spellings remain accepted for two minor releases
+and print a notice to stderr. Catalog help groups commands under read, pin and maintain;
+Run help groups them under plan, execute, evidence and records. These headings do not add command levels.
 
 ## Acquired executables
 

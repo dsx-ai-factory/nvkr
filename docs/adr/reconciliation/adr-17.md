@@ -12,6 +12,8 @@ that notice handling preserves action execution and ordinary stdout SIGPIPE beha
 Unsupported parser modes and flags without arity metadata are rejected before command work. `TestInterfaceConventions` walks the
 visible command tree; `TestInterfaceConventionDetection` checks the rule detector. These are local
 contract tests. The migrated document flags and six stdout encoding selectors use the helper.
+Catalog inspection also uses the helper for its deprecated command spellings, with output-byte
+and notice coverage in `TestCatalogInspectCompatibility`.
 Output-format, signing-identity and retained-Run flag aliases use the helper.
 CLI fixtures compare starter bytes on linux/amd64 and linux/arm64, check platform conversion and
 mixed-name refusal, and preserve owner status through plain and terminal summary views.
@@ -21,5 +23,6 @@ Other migrations, release-window completion and human usability validation remai
 `TestDefinitionInitMissingFlagIsCodedAndPrintsNothing` cover missing required inputs,
 usage exit 2, empty stdout, alias and repeated-value parsing, and explicit help.
 Required flag declarations are adapted before CLI dispatch because the pinned parser
-otherwise writes help to stdout and returns an uncoded error. Hidden commands retain
-their parser behavior. These tests establish the local CLI contract only.
+otherwise writes help to stdout and returns an uncoded error. Hidden internal commands retain
+their parser behavior; the deprecated public `catalog source-pin` spelling retains coded admission,
+covered by `TestCatalogInspectLegacyRequiredCatalog` and `TestRequiredFlagAdapterCoverage`. These tests establish the local CLI contract only.

@@ -284,11 +284,14 @@ that registry digest from the vendoring check. The field is a registry input, no
 override. Export still checks metadata only; it does not hash downloaded payloads or authenticate the
 publisher. Authenticate the accepted release under your policy separately.
 
-Source-built evidence may carry `source.repo` and `source.commit` alongside its exact `binding`. Source
-metadata is not collapsed into one release-wide repository or revision, and uses of one repository at
-different commits remain distinct records. Missing or redacted properties remain absent or partial; a
-normalized component version does not reconstruct an original Git tag. Consumers join sources to outputs
-through evidence bindings and decide which revisions are compatible with their own use.
+Source-built evidence may carry `source.repo`, `source.tag`, `source.commit` and `source.treeHash` alongside its
+exact `binding`. The fields are additive, so `schemaVersion` stays v1. Readers that reject unknown JSON fields must
+accept `source.tag` and `source.treeHash` before reading descriptions from this version of NVKR. The tag is the exact Git tag the pin resolved, module prefix included. Source metadata is not
+collapsed into one release-wide repository or revision, and uses of one repository at different commits remain
+distinct records. Missing or redacted properties remain absent or partial, and evidence from a release built
+before the tag was recorded has no `source.tag`. A normalized component version does not reconstruct an original
+Git tag. Consumers join sources to outputs through evidence bindings and decide which revisions are compatible
+with their own use.
 
 NVKR does not rename components into installer roles or create consumer-specific installation formats.
 Consumers own role mapping, target selection, deployment topology, compatibility and complete offline

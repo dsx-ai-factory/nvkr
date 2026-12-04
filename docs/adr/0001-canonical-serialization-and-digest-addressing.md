@@ -77,7 +77,8 @@ Adding `kind` accepts its absence during the window. Moving `schemaVersion` to `
 and retains the original decoder. Migration acceptance tests must reject mixed `apiVersion`/`schemaVersion`
 selectors (even when they agree), conflicting selectors and a wrong `kind`. Missing-kind compatibility
 applies only to the designated legacy forms. For each supported legacy Environment version, migration
-acceptance tests must replay captured inputs and assert unchanged Environment and Plan identities.
+acceptance tests must replay captured inputs, including populated object-store (v2) and boot (v3)
+sections, and compare Environment and Plan identities with values recorded before the migration.
 These decoder changes are staged work, not implemented by this rule alone.
 Generated and signed records retain their existing schemas, exact bytes and version-specific decoders.
 
@@ -263,6 +264,12 @@ transport inventory uses strict canonical JSON and raw SHA-256 for exact bytes; 
 object. Original signatures retain their original subjects. There is no native-file or derived file-delivery
 digest family in this transport implementation, and no new Definition, Run or PublicationRoot schema is needed.
 Old schema readers reject the new Environment version rather than silently dropping a required destination.
+
+**Descriptive validation plan records (lane none).** These records are not qualification evidence, issue no
+receipt and are never signed or attached. A planner plan written beside a validation plan has the family kind
+`nvkr.planner-plan/v1`, which ADR-32 (proposed) defines. It is the planner's own file, and each target names its digest in `source.plannerPlanDigest` in
+`nvkr.dev/validation-plan/v1`. The schemas `nvkr.dev/validation-plan/v1` and `nvkr.dev/validation-planners/v1` are
+descriptive and carry no digest family of their own.
 
 ## Consequences
 
