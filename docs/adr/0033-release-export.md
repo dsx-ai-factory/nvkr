@@ -1,7 +1,8 @@
 # ADR-33 — Release export
 
 - **Decision status:** Proposed
-- **Implementation maturity:** Not implemented. [Reconciliation](reconciliation/adr-33.md) tracks progress.
+- **Implementation maturity:** Partly implemented. Only rendering from Release facts and offline schema
+  validation exist.
 - **Acceptance-test maturity:** None. No test or Run exercises it.
 - **Deciders:** depohmel, njhensley
 - **Index:** ADR-33 in the consolidated NVKR ADR set. It is tracked in #605.
@@ -118,6 +119,9 @@ The consumer publishes the spec and the schema in its own repository. One new lo
 schema each get an entry. The lock entry for the schema records its dialect. Only one dialect is admitted in
 v1, chosen to match what NVKE publishes. Resolution is offline, and a remote `$ref` is refused. NVKE
 publishing a pinnable schema is a dependency for acceptance.
+
+Schema validation uses `github.com/santhosh-tekuri/jsonschema/v6` v6.0.3 (Apache-2.0) with its default
+Go `regexp` engine and a deny-all loader for external schemas.
 
 Tests and local work may name a schema file next to the spec with its SHA-256 instead. A hosted export job
 accepts only the pinned lock entry and refuses the local form with `NVKR-E-INVALID-CATALOG`.
