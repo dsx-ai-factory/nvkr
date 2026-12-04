@@ -34,7 +34,9 @@ func TestKubeadmDistroBuildCommandsTakeTheSourceRevision(t *testing.T) {
 set -e
 echo "$1 revision=$DEB_REVISION peers=$PEER_VERSIONS" >> "$PACKAGING_LOG"
 package="$3/nvke-kubeadm-distro-${1#v}_${DEB_REVISION}_${ARCH}.deb"
-printf 'Package: nvke-kubeadm-distro-%s\nArchitecture: %s\nVersion: %s\n' "${1#v}" "$ARCH" "${CONTROL_VERSION:-$DEB_REVISION}" > "$package"
+version=$DEB_REVISION
+[ "$1" != v1.35.3 ] || version=${CONTROL_VERSION:-$DEB_REVISION}
+printf 'Package: nvke-kubeadm-distro-%s\nArchitecture: %s\nVersion: %s\n' "${1#v}" "$ARCH" "$version" > "$package"
 `
 	const dpkgDeb = "#!/bin/sh\nsed -n \"s/^$3: //p\" \"$2\"\n"
 	for _, name := range []string{"nvke-kubeadm-distro", "nvke-kubeadm-distro-diagnostic"} {
@@ -42,29 +44,42 @@ printf 'Package: nvke-kubeadm-distro-%s\nArchitecture: %s\nVersion: %s\n' "${1#v
 		if len(command) != 3 || command[0] != "bash" || command[1] != "-ec" {
 			t.Fatalf("%s build command is not one bash -ec script: %q", name, command)
 		}
-		for _, tc := range []struct{ name, makefile, revision, controlVersion, message string }{
-			{"revision 1", "DEB_REVISION ?= 1\n", "1", "", ""},
-			{"revision 2", "K8S_VERSIONS ?= v1.36.3\nDEB_REVISION ?= 2\n", "2", "", ""},
-			{"missing", "K8S_VERSIONS ?= v1.36.3\n", "", "", ""},
-			{"duplicated", "DEB_REVISION ?= 2\nDEB_REVISION ?= 3\n", "", "", ""},
-			{"zero", "DEB_REVISION ?= 0\n", "", "", ""},
-			{"leading zero", "DEB_REVISION ?= 02\n", "", "", ""},
-			{"nonnumeric", "DEB_REVISION ?= 2a\n", "", "", ""},
-			{"other operator duplicate", "DEB_REVISION ?= 1\nDEB_REVISION := 2\n", "", "", ""},
-			{"empty duplicate", "DEB_REVISION ?= 2\nDEB_REVISION ?= \n", "", "", ""},
-			{"override", "DEB_REVISION ?= 1\noverride DEB_REVISION = 2\n", "", "", ""},
-			{"override export reassignment", "DEB_REVISION ?= 1\noverride export DEB_REVISION := 2\n", "", "", ""},
-			{"export override reassignment", "DEB_REVISION ?= 1\nexport override DEB_REVISION := 2\n", "", "", ""},
-			{"inactive conditional", "ifdef NEVER\nDEB_REVISION ?= 2\nendif\n", "", "", ""},
-			{"target-specific reassignment", "DEB_REVISION ?= 1\ndebs: DEB_REVISION := 2\n", "", "", ""},
-			{"define reassignment", "DEB_REVISION ?= 1\ndefine DEB_REVISION\n2\nendef\n", "", "", ""},
-			{"pass-through only", "DEB_REVISION ?= 2\ndebs:\n\tbuild DEB_REVISION=\"$(DEB_REVISION)\"\n", "2", "", ""},
-			{"top-level pass-through assignment", "DEB_REVISION ?= 2\nDEB_REVISION=\"$(DEB_REVISION)\"\n", "", "", ""},
-			{"declaration inside define", "define UNUSED\nDEB_REVISION ?= 2\nendef\n", "", "", ""},
-			{"computed assignment name", "DEB_REVISION ?= 2\nDEB_$(strip REVISION) := 3\n", "", "", ""},
-			{"unspaced", "DEB_REVISION?=2\n", "", "", "declared exactly as 'DEB_REVISION ?= <N>'"},
-			// Only the production command checks package control fields.
-			{"control version mismatch", "DEB_REVISION ?= 2\n", "2", "9", ""},
+		for _, tc := range []struct {
+			name, makefile, revision, controlVersion, message string
+			brokenScan                                        bool
+		}{
+			{"revision 1", "DEB_REVISION ?= 1\n", "1", "", "", false},
+			{"revision 2", "K8S_VERSIONS ?= v1.36.3\nDEB_REVISION ?= 2\n", "2", "", "", false},
+			{"missing", "K8S_VERSIONS ?= v1.36.3\n", "", "", "", false},
+			{"duplicated", "DEB_REVISION ?= 2\nDEB_REVISION ?= 3\n", "", "", "", false},
+			{"zero", "DEB_REVISION ?= 0\n", "", "", "", false},
+			{"leading zero", "DEB_REVISION ?= 02\n", "", "", "", false},
+			{"nonnumeric", "DEB_REVISION ?= 2a\n", "", "", "", false},
+			{"other operator duplicate", "DEB_REVISION ?= 1\nDEB_REVISION := 2\n", "", "", "", false},
+			{"empty duplicate", "DEB_REVISION ?= 2\nDEB_REVISION ?= \n", "", "", "", false},
+			{"override", "DEB_REVISION ?= 1\noverride DEB_REVISION = 2\n", "", "", "", false},
+			{"override export reassignment", "DEB_REVISION ?= 1\noverride export DEB_REVISION := 2\n", "", "", "", false},
+			{"export override reassignment", "DEB_REVISION ?= 1\nexport override DEB_REVISION := 2\n", "", "", "", false},
+			{"inactive conditional", "ifdef NEVER\nDEB_REVISION ?= 2\nendif\n", "", "", "", false},
+			{"target-specific reassignment", "DEB_REVISION ?= 1\ndebs: DEB_REVISION := 2\n", "", "", "", false},
+			{"define reassignment", "DEB_REVISION ?= 1\ndefine DEB_REVISION\n2\nendef\n", "", "", "", false},
+			{"pass-through only", "DEB_REVISION ?= 2\ndebs:\n\tbuild DEB_REVISION=\"$(DEB_REVISION)\"\n", "2", "", "", false},
+			{"top-level pass-through assignment", "DEB_REVISION ?= 2\nDEB_REVISION=\"$(DEB_REVISION)\"\n", "", "", "", false},
+			{"declaration inside define", "define UNUSED\nDEB_REVISION ?= 2\nendef\n", "", "", "", false},
+			{"computed assignment name", "DEB_REVISION ?= 2\nDEB_$(strip REVISION) := 3\n", "", "", "", false},
+			{"unspaced", "DEB_REVISION?=2\n", "", "", "declared exactly as 'DEB_REVISION ?= <N>'", false},
+			{"inactive ifndef", "ifndef DEB_REVISION\nendif\nDEB_REVISION ?= 2\n", "", "", "conditional or define directive", false},
+			{"inactive ifeq", "ifeq (a,b)\nDEB_REVISION ?= 2\nendif\n", "", "", "conditional or define directive", false},
+			{"inactive ifneq", "ifneq (a,a)\nDEB_REVISION ?= 2\nendif\n", "", "", "conditional or define directive", false},
+			{"modifier-prefixed define", "override define UNUSED\nDEB_REVISION ?= 2\nendef\n", "", "", "conditional or define directive", false},
+			{"single-character computed name", "R := REVISION\nDEB_REVISION ?= 2\nDEB_$R := 3\n", "", "", "computed assignment name", false},
+			{"declaration after a continued comment", "# note \\\nDEB_REVISION ?= 2\n", "", "", "continued from the previous line", false},
+			{"declaration after a continued recipe", "debs:\n\tbuild \\\nDEB_REVISION ?= 2\n", "", "", "continued from the previous line", false},
+			{"continued pass-through", "DEB_REVISION ?= 2\ndebs:\n\tset -e; \\\n\tbuild DEB_REVISION=\"$(DEB_REVISION)\" \\\n\t\tnext\n", "2", "", "", false},
+			{"pass-through with a suffix", "DEB_REVISION ?= 2\ndebs:\n\tbuild DEB_REVISION=\"$(DEB_REVISION)\"0\n", "", "", "only its declaration may", false},
+			{"scan failure", "DEB_REVISION ?= 2\n", "", "", "the Makefile scan failed", true},
+			// Only the production command checks package control fields; only the second package's Version is wrong.
+			{"control version mismatch", "DEB_REVISION ?= 2\n", "2", "9", "", false},
 		} {
 			if tc.controlVersion != "" && name != "nvke-kubeadm-distro" {
 				continue
@@ -73,12 +88,17 @@ printf 'Package: nvke-kubeadm-distro-%s\nArchitecture: %s\nVersion: %s\n' "${1#v
 				root := t.TempDir()
 				src, stubs := filepath.Join(root, "src"), filepath.Join(root, "bin")
 				packaging := filepath.Join(src, "os-image", "packages", "kubeadm-distro", "packaging")
-				for path, content := range map[string]string{
+				files := map[string]string{
 					filepath.Join(packaging, "build-deb.sh"):   buildDeb,
 					filepath.Join(packaging, "..", "Makefile"): tc.makefile,
 					filepath.Join(stubs, "dpkg-deb"):           dpkgDeb,
 					filepath.Join(stubs, "tar"):                "#!/bin/sh\necho tar >> \"$PACKAGING_LOG.tar\"\n",
-				} {
+				}
+				if tc.brokenScan {
+					// The scan prints a clean verdict and then fails; the failure alone must refuse the build.
+					files[filepath.Join(stubs, "awk")] = "#!/bin/sh\necho none\nexit 2\n"
+				}
+				for path, content := range files {
 					if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 						t.Fatal(err)
 					}
