@@ -356,13 +356,13 @@
       "name": "temporal-ui-image-arm64"
     }
   ],
-  "catalogDigest": "sha256:3397f8677044418793b65e4fa4f1723187da873f245fd8188b87172c5cb71028",
+  "catalogDigest": "sha256:3ff603bd9cea4b3bae45786ecbe754e031724a0a8a772df02c22fe4a6c3cafd7",
   "catalogSnapshots": {
-    "sha256:3397f8677044418793b65e4fa4f1723187da873f245fd8188b87172c5cb71028": {
-      "file": ".github/nvkr-plan-store/plan/catalog-nvke@f50474b59450.json"
-    },
     "sha256:3da64c39ea2b1f78827b5b314b80084a4d8d8a66f816d01d1509e0a49f1fc8a1": {
       "file": ".github/nvkr-plan-store/plan/catalog-tools@368aaf0d8d2f.json"
+    },
+    "sha256:3ff603bd9cea4b3bae45786ecbe754e031724a0a8a772df02c22fe4a6c3cafd7": {
+      "file": ".github/nvkr-plan-store/plan/catalog-nvke@acc4e55c5f9d.json"
     },
     "sha256:4ebb0f44e2f30273cb974c833cc56c9a405e820fd3e3a7e7b4ed064430201a4f": {
       "file": ".github/nvkr-plan-store/plan/catalog-accelerated-clusters@3f1114c0b5d0.json"
@@ -394,7 +394,7 @@
   "environmentDigest": "sha256:1f230bed54f0e370c8e42c4ae989f60f1e20d6c33f346fd4c5e784c9663e99e2",
   "environmentPath": "inputs/environments/github-nvke.yaml",
   "generatorVersion": "dev (unknown)",
-  "graphDigest": "sha256:b54cb527cafb6916cd18c4a3682f6eb119397e4937b009cfe877cccbe9ceaec0",
+  "graphDigest": "sha256:872510106cf2ea119a323d1969d0f6cd26d99ce135ce89daa0f3bd09ccb31ecd",
   "lifecycleOutputs": {
     "file": ".github/nvkr-plan-store/plan/outputs-nvke-release.json"
   },

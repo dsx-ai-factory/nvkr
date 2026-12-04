@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:9ab7d4bb9d82d77ec7df61fa0e115a4e6e7b22511e4dee1c4e890688e188f0a0",
-  "catalogDigest": "sha256:3397f8677044418793b65e4fa4f1723187da873f245fd8188b87172c5cb71028",
+  "catalogDigest": "sha256:3ff603bd9cea4b3bae45786ecbe754e031724a0a8a772df02c22fe4a6c3cafd7",
   "components": [
     "aicr-inventory"
   ],
