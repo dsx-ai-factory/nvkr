@@ -239,3 +239,19 @@ func TestDiskEvidenceOutsideARCIsMockOnly(t *testing.T) {
 		t.Fatalf("production build admitted disk evidence outside native ARC: %v", err)
 	}
 }
+
+// Outside native ARC no build can complete installed-package inspection, so
+// the mode is refused at admission rather than at the disk's completion.
+func TestInstalledPackageEvidenceNeedsNativeARC(t *testing.T) {
+	for _, edit := range []func(*Environment){
+		func(x *Environment) { x.DiskEvidence = "installed-packages-v1" },
+		func(x *Environment) { x.DiskEvidenceOverrides = map[string]string{"disk": "installed-packages-v1"} },
+	} {
+		x := localPublicationFixture(t)
+		edit(&x)
+		var coded *e.Error
+		if err := x.validateDiskEvidence(); !errors.As(err, &coded) || coded.Code != e.CodeEngineCapability {
+			t.Fatalf("installed-package evidence admitted outside native ARC: %v", err)
+		}
+	}
+}

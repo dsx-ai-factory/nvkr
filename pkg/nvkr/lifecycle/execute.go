@@ -170,6 +170,11 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 		return &description, nil
 	}
 	if options.DiskInspection != nil {
+		// A publishing per-output Run finalizes from its reference release, which
+		// carries no installed inventories; refuse the request before any work.
+		if factory.PerOutputPublication(prepared.plan) && options.Publish {
+			return nil, e.New(e.CodeEngineCapability, "installed-package disk inspection is not available for a publishing per-output local Run")
+		}
 		if err := deps.admitInspection(ctx, prepared.plan, options.DiskInspection); err != nil {
 			return nil, err
 		}

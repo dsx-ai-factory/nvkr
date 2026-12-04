@@ -23,8 +23,13 @@ func (environment Environment) validateDiskEvidence() error {
 	valid := func(mode string) bool {
 		return mode == "" || mode == "build-provenance-v1" || mode == "installed-packages-v1"
 	}
-	// Only the test-only mock disk producer may claim evidence outside native ARC.
-	route := environment.GitHubARC == "native-kvm-v1" || localBootMockBuild && environment.LocalPublication != nil
+	// Only the test-only mock disk producer may claim evidence outside native ARC,
+	// and it completes build provenance alone: it has no installed-package inspector.
+	arc := environment.GitHubARC == "native-kvm-v1"
+	route := arc || localBootMockBuild && environment.LocalPublication != nil
+	if !arc && route {
+		valid = func(mode string) bool { return mode == "" || mode == "build-provenance-v1" }
+	}
 	if !valid(environment.DiskEvidence) ||
 		((environment.DiskEvidence != "" || len(environment.DiskEvidenceOverrides) != 0) &&
 			(!route || environment.Publication == nil)) {

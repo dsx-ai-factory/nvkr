@@ -310,14 +310,22 @@ func (s *localSigner) verifyLocalBootSelection(ctx context.Context, work, refere
 	if err := readJSON(filepath.Join(work, ".nvkr/runs/quick/lifecycle.json"), &run); err != nil {
 		return err
 	}
-	if len(run.BootInventories) != 1 || run.BootInventories[0].Destination != "boot" {
-		return fmt.Errorf("the local boot Run recorded %d selective boot inventories", len(run.BootInventories))
-	}
-	locator := run.BootInventories[0].StoredObject()
 	plan, err := factory.LoadPlanContext(ctx, filepath.Join(work, "plan.json"))
 	if err != nil {
 		return err
 	}
+	digest, err := plan.Digest()
+	if err != nil {
+		return err
+	}
+	// Only a complete local-lane Run of this exact Plan supplies the locator.
+	if run.Status != "complete" || run.Lane != lifecycle.LaneLocalExecution || run.PlanDigest != digest {
+		return fmt.Errorf("the boot inventory comes from a %s %s Run of Plan %s, not a complete local Run of %s", run.Status, run.Lane, run.PlanDigest, digest)
+	}
+	if len(run.BootInventories) != 1 || run.BootInventories[0].Destination != "boot" {
+		return fmt.Errorf("the local boot Run recorded %d selective boot inventories", len(run.BootInventories))
+	}
+	locator := run.BootInventories[0].StoredObject()
 	expectation, err := lifecycle.PrepareBootInputs(plan)
 	if err != nil {
 		return err
