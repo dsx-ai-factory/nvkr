@@ -15,7 +15,7 @@ import (
 // definitionInitCommand prints a starter Definition. The lifecycle
 // owner admits the selection; this adapter maps flags and prints the YAML.
 func definitionInitCommand() *cli.Command {
-	return &cli.Command{
+	return deprecatedNames(&cli.Command{
 		Name:  "init",
 		Usage: "print a starter Definition for existing catalog components",
 		Flags: append(commandPresentationFlags(),
@@ -60,5 +60,5 @@ func definitionInitCommand() *cli.Command {
 			}
 			return nil
 		},
-	}
+	}, map[string]string{"--data": "--catalog", "--dir": "--catalog"})
 }
