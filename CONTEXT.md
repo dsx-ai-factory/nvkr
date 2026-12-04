@@ -207,7 +207,7 @@ Ordinary composite-owned outputs select the root and its complete material closu
 inventory remains a required signed Release member, packaged at `artifacts/inventory.yaml` in gzip tar.
 Saved producer-less records retain their original meaning; current authoring rejects that syntax.
 [ADR-34](docs/adr/0034-management-cluster-bundle-inputs.md) also designs catalog-file capture and nested
-material staging for consuming tools; their implementation and evidence are recorded in the owning pull requests.
+material staging for consuming tools; the ADR distinguishes implemented capabilities from remaining acceptance.
 _Avoid_: Release readback, unsigned description, source producer
 
 **Management-cluster bundle**:

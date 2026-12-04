@@ -123,6 +123,9 @@ schema, prefix and exact named output requirements. Composite Definition, Plan, 
 identities consequently change. Member Definition pins and unrelated payload Build identities do not.
 The gzip member remains `artifacts/inventory.yaml`. No schema major changes, and older readers reject
 the new fields rather than interpreting an inventory component as a producer-less output.
+Migration acceptance under #619 must verify a historical signed record with nonempty `derivedOutputs`
+using its original digest and attribution, and reject newly authored inputs mixing the retired and ordinary
+forms. Historical verification does not reinterpret an old declaration as the replacement form.
 
 ### 2. Admission happens before any catalog, network, subprocess or output work
 
@@ -164,6 +167,12 @@ consumes unchanged. The derivation is a pure, deterministic function of the comp
 | Producer pins | Catalog locks remain the only pin owner (ADR-22). One catalog file loads once per compile. For every `(component, target platform)` that outputs of **different** members select, the effective producer snapshot (after overlays and toolchain substitutions) must be identical unless the composite declares both members as variants of that component. | Divergent effective producers for the same component and platform across members are an error unless both members are listed in that component's declared variant. A declared member that selects the component in none of its outputs is an error. Within one member, existing ADR-11 semantics are unchanged. |
 | Environment | Not merged. A composite Run selects exactly one Environment authored for the composite. Member Environments are not inputs and are never read. | The composite Environment is admitted against the effective Definition by the existing rules: unsupported platforms, missing execution classes and unrelated source-access entries fail as they do today. |
 | Metadata | The composite's own `metadata` names the effective Definition. Member descriptions are not concatenated. | — |
+
+For the designed ordinary composite-owned form, the same `(component, target platform)` comparison also
+covers overlaps with member outputs and between composite-owned outputs. Effective producer snapshots must
+match. The existing `variants` syntax names members only and grants no exception to an output with empty
+member attribution. Put intentionally divergent producers in explicitly named variant members instead.
+Compilation and saved-Plan admission enforce this rule, including when the difference is a source or tool pin.
 
 The cross-member producer rule is deliberately stricter than a single Definition: two family owners releasing the
 same component at different pins is exactly the silent incompatibility a combined Release must not hide. An
@@ -216,6 +225,12 @@ declared variant member to select its component, and the §3 cross-member produc
 Plan's resolved producers; a saved Plan cannot drop a declaration it needs. Plan validation also compares each
 composite-owned declaration with the exact effective output, so a substituted effective digest cannot change it. A consumer that needs those checks
 binds the Plan through an exact-input expectation (§10).
+
+Authored `outputs` are ordinary declarations, while the signed composition
+record's `outputs` field remains output attribution. Ordinary composite-owned declarations occupy the
+separate `ownedOutputs` field; readers must not overload or reinterpret the attribution field.
+Migration acceptance under #619 must include a round-trip test that preserves both declarations
+and attribution, recomputes their identity bindings and rejects a record that conflates the two.
 
 Each variant producer is attributed to the member that selected it. Each native build of a delivered output
 belongs to that named output, which the record attributes to a member or its explicit composite owner.
