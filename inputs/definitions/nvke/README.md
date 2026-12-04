@@ -25,9 +25,8 @@ remains unsupported for derived outputs. Catalog rendering and seed/site bundles
 | [GB200 AICR](../accelerated-clusters/nvke-gb200.yaml) | 3 | Kubeflow training Helm, Flux and Argo CD bundles |
 
 The [site consumption guide](../../../docs/release-quickstart.md#install-an-nvke-site-from-the-releases)
-owns consumer verification and downstream installation. The historical hosted publication covers its exact
-candidate; current-head execution, independent verification, qualification and guest boots remain separate
-acceptance work in [reconciliation](../../../docs/adr/reconciliation/adr-26.md).
+owns consumer verification and downstream installation. The [November 6 composite Run, attempt 2](https://github.com/dsx-ai-factory/nvkr/actions/runs/42131864402/attempts/2)
+covers its exact candidate; current-head execution, independent verification, qualification and guest boots remain separate acceptance work.
 
 ### GPU site composite
 
@@ -158,7 +157,7 @@ artifact-publication` ([Lifecycle](../../../docs/lifecycle.md)); `nvkr release b
 signatures or payloads. The maintained candidate publishes to private GHCR packages. Without
 `--anonymous`, `release verify` reads signature, provenance and SBOM bundles with the same registry
 keychain as payloads, so log in first. That private read is contract-tested only; no private-registry
-verification has been re-run since it changed ([consumer acceptance scopes](../../../docs/adr/reconciliation/consumer-acceptance-scopes.md#consumer-acceptance-scopes)).
+verification has been re-run since it changed.
 `release verify` writes the verified Release to stdout, so save it:
 
 ```sh
@@ -284,7 +283,7 @@ eight disk outputs remain mandatory. `VerificationPolicy.minimumDiskEvidence`
 defaults to `build-provenance-v1`; `guest-inventory-v1` rejects fallback evidence.
 The selected minimum is policy-digest-bound. Qualified disk publication remains
 unavailable. Historical runs below do not validate this runtime or evidence change;
-[ADR-13 reconciliation](../../../docs/adr/reconciliation/adr-13.md) records its limits.
+the [live evidence reference](../../../docs/nvke-os-live-inspection.md#validation-boundary) describes validation limits.
 
 The [customer choices guide](../../../docs/nvke-customer-choices.md) explains supplier replacement through
 the existing catalog interfaces and the precise scope of its graph tests. The
@@ -338,9 +337,8 @@ installers, the agent, DOCA OVS and the four disk producers with their 24.04 dec
 passphrase, evidence mode and every other material producer are unchanged. The
 [Ubuntu 24 inputs](../diagnostics/ubuntu24/README.md) record the agent's libc contract and installer pins.
 The composite Environment keeps the native ARC route and execution classes;
-all Ubuntu 24 disks select `guest-inventory-v1`, including FDE. Hosted acceptance
-remains pending. The [Ubuntu 24 reconciliation record](../../../docs/adr/reconciliation/ubuntu-24-node-image-inputs.md)
-owns historical publication scope and current-candidate guest acceptance.
+all Ubuntu 24 disks select `guest-inventory-v1`, including FDE. Native Run evidence
+must identify the exact outputs and commit; contract tests do not establish hosted acceptance.
 
 The [recorded AMD64 diagnostic Run](https://github.com/dsx-ai-factory/nvkr/actions/runs/38443178035)
 completed a standalone FDE bake and raw artifact retention. It did not exercise FDE publication, an ARM64
@@ -361,9 +359,7 @@ published Packer pin is selected.
 Publication uses the separate `ghcr.io/dsx-ai-factory/nvkr/candidate/nvke` prefix and
 `publication.mode: per-output-v1`. Each output is packaged, published, signed and verified independently.
 Assembly authenticates same-Plan, same-workflow metadata and evidence; it does not download payload layers.
-The release remains one signed entry point. Retry assembly may retain earlier attempt identities;
-[reconciliation](../../../docs/adr/reconciliation/m3-mvp-scope-and-acceptance-boundary.md#m3-mvp-scope-and-acceptance-boundary) records a successful
-producer completion with mixed original attempts. Successful independent retry qualification remains unproved.
+The release remains one signed entry point. Retry assembly may retain earlier attempt identities. Successful independent retry qualification remains unproved.
 
 Source retrieval and pinned-source revalidation read the public NVKE and OVN repositories anonymously;
 native build jobs receive verified source bytes. Runtime preparation uses public
@@ -397,7 +393,7 @@ takes them from its NICo deployment or builds them as
 [NVKE describes](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/operate/build-node-images.md?plain=1#L22).
 
 NVKR's role ends at building, signing and publishing these outputs. GPU driver, fabric and runtime acceptance
-belongs to AICR and NVKE evidence, and NVKR records none ([reconciliation](../../../docs/adr/reconciliation/maintained-input-and-schema-boundaries.md#maintained-input-and-schema-boundaries)).
+belongs to AICR and NVKE evidence, and NVKR records none.
 
 ## Qualification readiness
 
@@ -456,6 +452,5 @@ chart-side SPIRE containers are distinct artifacts; one cannot satisfy the other
 M3 build/evidence qualification, delivered-tool smoke and organizational toolchain reviews remain product
 acceptance work. Full disk inspection is a separate deferred capability, not an M3 MVP prerequisite.
 
-[Reconciliation](../../../docs/adr/reconciliation/README.md) owns current implementation/evidence status;
-[the epic specification](../../../docs/epics-v1-spec.md) owns product acceptance. This README owns the
+[The epic specification](../../../docs/epics-v1-spec.md) owns product acceptance. This README owns the
 candidate input selections and the maintained workflow instructions.

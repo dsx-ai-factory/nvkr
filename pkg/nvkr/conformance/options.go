@@ -60,10 +60,11 @@ type Options struct {
 }
 
 type admitted struct {
-	options                         Options
-	hydrophone, kubectl, kubeconfig *heldfile.File
-	kubeBytes                       []byte
-	native                          nativeExecution
+	options             Options
+	hydrophone, kubectl *heldfile.File
+	kubeconfig          *kubeprofile.Admission
+	kubeBytes           []byte
+	native              nativeExecution
 }
 
 func failure(reason string) error { return e.New(e.CodeVerifyFailed, "conformance: %s", reason) }
@@ -113,17 +114,11 @@ func admit(ctx context.Context, o Options) (*admitted, error) {
 			a.close()
 		}
 	}()
-	a.kubeconfig, err = kubeprofile.Open(ctx, o.Kubeconfig.Path, o.Kubeconfig.Digest)
+	a.kubeconfig, err = kubeprofile.Admit(ctx, o.Kubeconfig.Path, o.Kubeconfig.Digest, o.Context)
 	if err != nil {
-		return nil, captureFailure(ctx, kubeconfigFailure(err), e.CodeUnpinnedInput, "holding private kubeconfig")
+		return nil, kubeconfigAdmissionFailure(ctx, err)
 	}
-	a.kubeBytes, err = readKubeconfig(ctx, a.kubeconfig)
-	if err != nil {
-		return nil, err
-	}
-	if err = checkKubeconfig(a.kubeBytes, o.Context); err != nil {
-		return nil, err
-	}
+	a.kubeBytes = a.kubeconfig.Bytes()
 	if ctx.Err() != nil {
 		return nil, e.Wrap(e.CodeTimeout, ctx.Err(), "conformance canceled after capture")
 	}
@@ -131,28 +126,34 @@ func admit(ctx context.Context, o Options) (*admitted, error) {
 	return a, nil
 }
 
-func readKubeconfig(ctx context.Context, f *heldfile.File) ([]byte, error) {
-	raw, err := kubeprofile.Read(ctx, f)
-	if err != nil {
-		return nil, captureFailure(ctx, err, e.CodeVerifyFailed, "reading held kubeconfig")
-	}
-	return raw, nil
-}
-
 func (a *admitted) close() {
-	for _, f := range []*heldfile.File{a.hydrophone, a.kubectl, a.kubeconfig} {
+	for _, f := range []*heldfile.File{a.hydrophone, a.kubectl} {
 		if f != nil {
 			_ = f.Close()
 		}
 	}
+	_ = a.kubeconfig.Close()
 }
 
 func (a *admitted) closeNative() error { return a.native.close() }
 
-// The self-contained static credential profile is owned by kubeprofile; this
-// keeps the conformance code and message for every refusal.
-func checkKubeconfig(raw []byte, want string) error {
-	return kubeconfigFailure(kubeprofile.Check(raw, want))
+// Keep conformance's existing codes and messages at each admission boundary.
+func kubeconfigAdmissionFailure(ctx context.Context, err error) error {
+	if err == nil {
+		return nil
+	}
+	var admission *kubeprofile.AdmissionError
+	if errors.As(err, &admission) {
+		switch admission.Stage {
+		case kubeprofile.StageOpen:
+			return captureFailure(ctx, kubeconfigFailure(admission.Err), e.CodeUnpinnedInput, "holding private kubeconfig")
+		case kubeprofile.StageRead:
+			return captureFailure(ctx, admission.Err, e.CodeVerifyFailed, "reading held kubeconfig")
+		case kubeprofile.StageProfile:
+			return kubeconfigFailure(admission.Err)
+		}
+	}
+	return captureFailure(ctx, err, e.CodeVerifyFailed, "reading held kubeconfig")
 }
 
 func kubeconfigFailure(err error) error {

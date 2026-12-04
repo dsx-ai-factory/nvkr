@@ -1,6 +1,6 @@
 {
-  "buildDigest": "sha256:df4569c1809d122d48cd7b21538962eea0fa08006dc3101948ac3d7af72bd3c7",
-  "catalogDigest": "sha256:62bb44c4f7551bbbbc39650e3044b9e645f8dd2d01198569258de03d646e7288",
+  "buildDigest": "sha256:cdf59595d39bcf808b4f51e88598e2bc0f8f99a659fb96ca9bc3d6ccd4c96f81",
+  "catalogDigest": "sha256:2920ac93c154614904ec58d8994c961ba77612ab4bd667d4e749e8df2b817cf0",
   "components": [
     "nvkr-packer-runtime"
   ],
@@ -61,31 +61,31 @@
         "id": "build-nvkr-packer-runtime",
         "kind": "build",
         "needs": [
-          "fetch-source-b191ed80767ba8d10973d4223948da5f80d71294946a03b4be4c7da2684bb447"
+          "fetch-source-0f17160e8b05dcc055ac410a615302d262f395bd6b2242bf53662286e283cd71"
         ],
         "network": "default",
         "outputType": "oci-image",
         "platform": "linux/arm64",
         "sourceCommit": "27beccdc6c8976a81526e0db01d22d6ec9b1dc74",
-        "sourceDest": "source-b191ed80767ba8d10973d4223948da5f80d71294946a03b4be4c7da2684bb447",
+        "sourceDest": "source-0f17160e8b05dcc055ac410a615302d262f395bd6b2242bf53662286e283cd71",
         "sourceReadOnly": true,
         "sourceTreeHash": "c9fe9fffb7e94480a3475b41bcb1b7a6e1bcf7ed",
-        "toolchain": "moby/buildkit@sha256:80b15f0735e87bab7bf59ec4d695dfb4a7cfb25521cf56dc75d6f256285b63ef",
-        "vendorSpecDigest": "sha256:21687f128768974ac8bcdb14ba9906a8bed7006248c4d8fcfcb5eb3a67785f00",
+        "toolchain": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
+        "vendorSpecDigest": "sha256:aaf5ebb875afcad68e05c4b32ddf59e6c9616d9085effdbfb252d38b2c989e40",
         "version": "27beccdc6c8976a81526e0db01d22d6ec9b1dc74",
         "workdir": "/src",
         "writeDir": "nvkr-output"
       },
       {
         "commit": "27beccdc6c8976a81526e0db01d22d6ec9b1dc74",
-        "dest": "source-b191ed80767ba8d10973d4223948da5f80d71294946a03b4be4c7da2684bb447",
-        "id": "fetch-source-b191ed80767ba8d10973d4223948da5f80d71294946a03b4be4c7da2684bb447",
+        "dest": "source-0f17160e8b05dcc055ac410a615302d262f395bd6b2242bf53662286e283cd71",
+        "id": "fetch-source-0f17160e8b05dcc055ac410a615302d262f395bd6b2242bf53662286e283cd71",
         "kind": "fetch",
         "network": "default",
         "repo": "https://github.com/dsx-ai-factory/nvkr.git",
         "treeHash": "c9fe9fffb7e94480a3475b41bcb1b7a6e1bcf7ed",
-        "vendorImage": "moby/buildkit@sha256:80b15f0735e87bab7bf59ec4d695dfb4a7cfb25521cf56dc75d6f256285b63ef",
-        "vendorSpecDigest": "sha256:21687f128768974ac8bcdb14ba9906a8bed7006248c4d8fcfcb5eb3a67785f00"
+        "vendorImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
+        "vendorSpecDigest": "sha256:aaf5ebb875afcad68e05c4b32ddf59e6c9616d9085effdbfb252d38b2c989e40"
       },
       {
         "id": "verify",
@@ -125,7 +125,7 @@
       "repo": "https://github.com/dsx-ai-factory/nvkr.git",
       "sourceDateEpoch": 1795215368,
       "tag": "27beccdc6c8976a81526e0db01d22d6ec9b1dc74",
-      "toolchainImage": "moby/buildkit@sha256:80b15f0735e87bab7bf59ec4d695dfb4a7cfb25521cf56dc75d6f256285b63ef",
+      "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
       "treeHash": "c9fe9fffb7e94480a3475b41bcb1b7a6e1bcf7ed",
       "writeDir": "nvkr-output"
     }

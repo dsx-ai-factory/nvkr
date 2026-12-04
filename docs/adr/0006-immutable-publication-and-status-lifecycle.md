@@ -1,9 +1,9 @@
 # ADR-06 — Immutable publication & status lifecycle
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-06 in the consolidated NVKR ADR set.
@@ -183,7 +183,7 @@ mark, or freshness window. These v1 lifecycle operations remain unimplemented.
 ## Acceptance evidence
 
 The retired checkpoint and durable-state tests are available in Git history.
-[Reconciliation](reconciliation/adr-06.md) records the current boundary. Future acceptance would require publishing two successive checkpoints as OCI referrers, replaying the first
+Future acceptance would require publishing two successive checkpoints as OCI referrers, replaying the first
 through the registry discovery adapter, proving a consumer that observed the second fails closed,
 rotating the authorized signer set without resetting the authority sequence, and exercising the chosen time
 authority's epoch mapping, skew, outage, and rollback policy. A fresh installation must also prove that a pinned

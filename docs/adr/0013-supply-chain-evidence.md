@@ -1,9 +1,9 @@
 # ADR-13 — Supply-chain evidence: SBOM, external references, vulnerability
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-13 in the consolidated NVKR ADR set.
@@ -332,7 +332,7 @@ because their vendoring nodes would share an identity without sharing authority.
 Evidence-mode selection separately changes the
 Environment, Plan, SBOM/index, attestation and signed publication identities. It does
 not retroactively change a produced QCOW2. External native build and publication
-acceptance is recorded separately in reconciliation; contract tests alone do not
+acceptance requires evidence for the exact outputs and commit; contract tests alone do not
 establish hosted execution on either architecture.
 
 For binaries and OCI image exports, the SBOM owner invokes the pinned scanner as an owned, bounded subprocess
@@ -502,7 +502,6 @@ Curated/embedded aggregates use dependency edges from aggregate to members (ADR-
 ## Acceptance evidence
 
 The qualified publisher-evidence adapter and its tests are retired; Git history retains them.
-[Reconciliation](reconciliation/adr-13.md) records the retained SBOM and external-evidence boundary.
 Future qualified acceptance would require a boundary fixture that promotes same-process capabilities into canonical
 signed receipts, publishes and reloads them, recomputes the exact artifact/evidence bytes, rejects receipt-type
 and signer-role confusion, rejects replay to another artifact or policy, proves `evidence: none` fails an

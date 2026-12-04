@@ -135,7 +135,7 @@ complete customer setup/runtime acceptance.
 A successful local Run retains its disk and record under `.nvkr/runs/<attempt>/`; it remains unqualified.
 Material tracing and published `build-provenance-v1` evidence do not establish a complete installed-software
 inventory or exact-byte reproduction. [Release inspection and verification](release-quickstart.md) apply
-their own scopes; current evidence limits are recorded in [reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/README.md).
+their own scopes; native evidence limits are recorded in the [live evidence reference](nvke-os-live-inspection.md#validation-boundary).
 
 ## Migrate from published native toolchains and out-of-band disk inspection
 
@@ -184,5 +184,5 @@ reinterpreted by the new verifier; use the verifier and policy appropriate to th
 historical release, or rebuild and publish under the new contract. Before accepting
 new disk releases, inspect evidence from native Runs on both architectures. Unit
 tests and successful runtime-container SBOM scans do not establish that the guest
-scan ran. [ADR-13 reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-13.md) records the current
+scan ran. The [live evidence reference](nvke-os-live-inspection.md#validation-boundary) records the current
 external acceptance limits.

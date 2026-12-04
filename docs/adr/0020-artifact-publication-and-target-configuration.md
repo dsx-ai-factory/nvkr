@@ -3,9 +3,9 @@
 - **Decision status:** Accepted (2026-11-14); selective boot-asset extension below proposed for review in issue #514; GitLab extension below proposed for maintainer review.
 - **Revised:** Accepted by njhensley on 2026-11-20 on the maintainer's own behalf — destination staging
   by digest, with platform-token access as the adopter default.
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-20 in the consolidated NVKR ADR set (added to close the publish-targets gap).
@@ -17,8 +17,8 @@
 - **Scope:** Sections 3–4 specify deferred qualified publication. Diagnostic transport construction is
   implemented as stated in §4. Section 2's selective boot-asset extension has core lifecycle APIs and
   generated GitHub phase orchestration; producer integration and rendering remain deferred.
-  Section 6 defines v1 publication, including the accepted stage/release split;
-  [reconciliation](reconciliation/adr-20.md) tracks its implementation boundary. Section 7 is deferred registration.
+  Section 6 defines v1 publication, including the accepted stage/release split.
+  Section 7 is deferred registration.
 
 ## Context
 
@@ -116,7 +116,6 @@ user-selected image aliases and object-store destinations. Existing chart-scoped
 ordinary non-authoritative semantics. Format compatibility remains an explicit packaging choice, never a
 response-driven rewrite. Publication and its Run remain unsigned and `static-unqualified`; byte integrity
 does not establish signer authenticity, qualification or production acceptance.
-The [publication ledger](reconciliation/adr-20.md#gitlab-ordinary-unsigned-publication) owns validation and provider acceptance.
 
 #### Shared destination and output rules
 
@@ -229,8 +228,8 @@ restored pathname or decoded description as live producer authority. The compile
 Receipt-gated packaging and consumer APIs are implemented. The explicit native ARC grouped executor consumes
 the live producer-evidence packaging operation. Maintained NVKE inputs select guest inventory for plain
 and FDE disks on both architectures. Guest inventory is a before-shutdown producer report, not independent
-final-disk inspection or material/file reconciliation (ADR-13 §6). Run outcomes and remaining operational evidence are tracked
-in [reconciliation: Native ARC disk route](reconciliation/native-arc-disk-route.md#native-arc-disk-route). The ordinary local scheduler
+final-disk inspection or material/file reconciliation (ADR-13 §6). Validation limits are described
+in the [live evidence reference](../nvke-os-live-inspection.md#validation-boundary). The ordinary local scheduler
 still rejects disk publication.
 Local admission rejects that unsupported publication graph before runtime, source or workspace work;
 compiler-only and dry-run inspection remain available. Transport construction alone does not authenticate
@@ -395,19 +394,18 @@ scope, not qualified Release acceptance or a signature authorizing the chosen bu
 
 Provider dependencies must be pinned, permissively licensed and reviewed through the repository dependency,
 notice and vulnerability gates before engineering admission. Record the dated scan result and its exact
-implementation head in reconciliation or linked evidence; engineering admission does not establish
+implementation head in linked evidence; engineering admission does not establish
 organizational license approval or operational provider acceptance.
 
 The byte transport requires no new artifact parser or signer. New artifact formats, direct APT serving,
 EFI/iPXE extraction, clean boot URLs, Secure Boot, installation and runtime qualification retain their owning
-contracts and independent acceptance. Publication tests establish transport and ownership behavior; live
-provider, generated-workflow and downstream boot/install evidence are recorded separately in reconciliation.
-Organizational ratification is separate from implementation and these operational observations.
+contracts and independent acceptance. Publication tests establish transport and ownership behavior.
+Organizational ratification is separate from implementation.
 
 #### Selective boot-asset publication and MachineImage binding
 
 Pipeline-attested contract from [#514](https://github.com/dsx-ai-factory/nvkr/issues/514), with core API implementation in [#515](https://github.com/dsx-ai-factory/nvkr/issues/515).
-[Reconciliation](reconciliation/object-store-publication.md#selective-boot-asset-publication) owns acceptance/implementation. Existing full-mirror schemas, bytes and verification stay unchanged.
+Existing full-mirror schemas, bytes and verification stay unchanged.
 Generated GitHub phase orchestration is admitted only on the route below ([#384](https://github.com/dsx-ai-factory/nvkr/issues/384)); producer integration and rendering remain separate acceptance work.
 
 NVKR's root Go module remains independent of downstream CRDs and rendering conventions. The NVKE catalog owns
@@ -908,7 +906,7 @@ setup for newly created fixed packages or changed grants before dispatch. Dispos
 names require separate setup support; that route remains deferred below.
 Zero configured
 registry secrets does not mean zero package setup. The [pipeline setup guide](../generate-pipeline.md#platform-token-destination-setup)
-records this prerequisite; reconciliation owns implementation and provider-validation status.
+records this prerequisite.
 
 The fixed `github:NVKR_REGISTRY_WRITE` policy is opt-in for maintained production lanes and external
 registries. Its release writer stays in `nvkr-release`; producers require a distinct stage-only writer
@@ -1396,8 +1394,7 @@ publication or a release. A consumer policy pinned to a hosted identity rejects 
 `unqualified-local-execution`.
 
 Status: Environment admission of loopback destinations is implemented. Local publication, signing,
-pull-back verification and object-store operation under the profile are deferred and refused before work;
-[reconciliation](reconciliation/adr-20.md) records status.
+pull-back verification and object-store operation under the profile are deferred and refused before work.
 
 ### 7. Operator release registration — deferred
 
@@ -1469,11 +1466,9 @@ Current contract evidence in `pkg/nvkr/factory/*_test.go` and `pkg/nvkr/delivery
 from build identity, independently required output membership, exact evidence closure, semantic-versus-blob
 digest separation, no implicit I/O, deterministic binary and
 APT layouts, recursive OCI closure verification, extraction, and rejection of missing, extra, or substituted
-bytes. The dated local NVKE record in reconciliation establishes development registry interoperability for
-earlier inputs, not authenticated release publication or production-registry acceptance.
+bytes.
 
-The single-entry layout and stage-bound evidence require a new authorized hosted publication run; the earlier
-NVIDIA run does not establish their external behavior.
+The single-entry layout and stage-bound evidence require a new authorized hosted publication run.
 
 Synthetic disk transport tests cover both declared native platforms, distinct raw-payload and wrapper identities,
 component evidence membership, held consumer projection and loopback-registry byte-preserving transport.

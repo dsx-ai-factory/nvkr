@@ -51,10 +51,12 @@ documents to explicit stage subjects, and adds the final Helm packaging inventor
 separate stage creates and verifies subject-bound Sigstore bundles, then derives the final release index. The native management-plane image
 SBOM targets the delivered image manifest and records the scanned export digest. Signing the release index
 covers all these exact bytes recursively. Source-archive evidence is never relabeled as final-chart evidence.
+A from-source component's SBOM records the source it was built from as the component properties `nvkr:repo`, `nvkr:tag`
+(the exact git tag, module prefix included), `nvkr:commit` and `nvkr:treeHash`. A release built before `nvkr:tag` was
+recorded has SBOMs without it.
 See [the registry graph](publication-architecture.md) for every remaining manifest and attachment.
 
-Current contract coverage and hosted publication evidence are recorded in
-[reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/README.md). Signed producer evidence in the producer-only disk mode explicitly records
+Signed producer evidence in the producer-only disk mode explicitly records
 deferred inspection; it is not the dependency inventory described for binaries, images and charts above.
 Maintained NVKE Environments select `guest-inventory-v1` for AMD64 and ARM64, including FDE.
 Packer downloads the report and removes the scanner and report from the guest before shutdown.
@@ -62,8 +64,8 @@ Missing, malformed or empty reports fail the Run; they never select the fallback
 `release verify --minimum-disk-evidence guest-inventory-v1` requires this signed scope for every
 selected disk and rejects producer-only members. The old strict and installed-package modes are retired.
 Guest inventory describes the guest before shutdown, not an independent scan of the final QCOW2.
-The [ADR-13 reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-13.md)
-records contract coverage, hosted acceptance status and the limits of historical producer-only Runs.
+The [live evidence reference](nvke-os-live-inspection.md#validation-boundary)
+describes contract coverage and validation limits.
 
 ## Verification on real outputs
 
@@ -80,9 +82,7 @@ The separate opt-in `TestRealDebianArtifactDependencies` exercises `InspectDebia
 gzip/xz fixtures, not a compiled factory output. [Development prerequisites](https://github.com/dsx-ai-factory/nvkr/blob/main/DEVELOPMENT.md#opt-in-integration-checks)
 identify its tool pins and command. The same bytes scanned without the diagnostic's hint must return
 `CodeProvenanceMissing`, with no accepted inventory, under the selected Syft version. Revalidate the discovery
-premise when changing the selected factory catalog Syft pin. The
-[dated local observations](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/external-run-references.md#external-run-references) record native ARM64 tool and
-fixture identities; native amd64 execution has not been recorded. Non-archive bytes named `.deb` produce no
+premise when changing the selected factory catalog Syft pin. Native amd64 execution has not been recorded. Non-archive bytes named `.deb` produce no
 accepted inventory; corrupt payload members and complete embedded dependency discovery are not established.
 
 Contract tests also cover stable ordering/version identities, detached dependency graphs, malformed/empty

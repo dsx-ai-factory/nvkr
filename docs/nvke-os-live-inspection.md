@@ -2,7 +2,7 @@
 
 This engineering reference describes the original producer ownership used by disk evidence.
 [Node images](node-images.md) covers authoring and execution; [ADR-13](adr/0013-supply-chain-evidence.md)
-owns evidence contracts and [reconciliation](adr/reconciliation/adr-13.md) records validation limits.
+owns evidence contracts. Validation limits are stated below.
 
 Factory retains staged producer/material observations during successful disk execution. The validated
 Plan owns the selected graph; each catalog producer owns its exact material edges. Held handoffs bind
