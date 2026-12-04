@@ -32,7 +32,7 @@ func recheckPreparedQualificationPlan(ctx context.Context, runner Runner, cfg Bu
 		return nvkrerr.Wrap(nvkrerr.CodeBuildFailed, err, "invalid prepared build environment")
 	}
 	runner.directory = cfg.Repository
-	raw, err := runner.Capture(ctx, []string{filepath.Join(cfg.Repository, args[0]), "run", "plan", "--definition", args[4], "--environment", args[6], "--json"}, "qualification-plan", 5*time.Minute)
+	raw, err := runner.Capture(ctx, []string{filepath.Join(cfg.Repository, args[0]), "run", "plan", "--definition", args[4], "--environment", args[6], "--format", "json"}, "qualification-plan", 5*time.Minute)
 	if err != nil {
 		return nvkrerr.Wrap(nvkrerr.CodeBuildFailed, err, "recompile prepared qualification Plan")
 	}

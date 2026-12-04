@@ -486,8 +486,11 @@ an explicit SDK coupling, like `LocalRunOptions` below.
 The provisional diagnostic methods `ListValidators`, `DescribeValidator` and `PrepareValidatorProfile`
 delegate to `validation` for catalog discovery and frozen local-plan admission (ADR-24).
 `ValidatorDescription`, `ValidatorInvocation` and `ValidatorRuntime` alias that package's types, so changes
-to the provisional catalog/profile surfaces also affect `client/v1`. They provide no authenticated receipt,
-artifact membership or qualification authority. The corresponding hidden CLI group is `validators`.
+to the provisional catalog/profile surfaces also affect `client/v1`. `RunValidators` delegates registration
+selection, Run binding or building, suite execution and the ValidationResult to `validation.Run`;
+`ValidationRequest`, `ValidationBuildRequest` and `ValidationResult` alias that package's types. They provide no
+authenticated receipt, artifact membership or qualification authority. The corresponding hidden CLI group is
+`validators`.
 
 The non-owning installed-inventory receipt in ADR-13 borrows the issuing Run's
 lifetime; it has no separate close obligation or resource ownership. The Run's

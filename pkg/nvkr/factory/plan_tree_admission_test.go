@@ -83,7 +83,7 @@ func TestPlanTreeRelativeAndLoneRoot(t *testing.T) {
 	}
 	_, err := LoadPlanContext(t.Context(), lone)
 	assertFactoryErrorCode(t, err, e.CodePipelineDrift)
-	if !strings.Contains(err.Error(), "export with run plan --json") {
+	if !strings.Contains(err.Error(), "export with run plan --format json") {
 		t.Fatal("missing recovery guidance", err)
 	}
 }
