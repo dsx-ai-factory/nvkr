@@ -42,23 +42,26 @@ printf 'Package: nvke-kubeadm-distro-%s\nArchitecture: %s\nVersion: %s\n' "${1#v
 		if len(command) != 3 || command[0] != "bash" || command[1] != "-ec" {
 			t.Fatalf("%s build command is not one bash -ec script: %q", name, command)
 		}
-		for _, tc := range []struct{ name, makefile, revision, controlVersion string }{
-			{"revision 1", "DEB_REVISION ?= 1\n", "1", ""},
-			{"revision 2", "K8S_VERSIONS ?= v1.36.3\nDEB_REVISION ?= 2\n", "2", ""},
-			{"missing", "K8S_VERSIONS ?= v1.36.3\n", "", ""},
-			{"duplicated", "DEB_REVISION ?= 2\nDEB_REVISION ?= 3\n", "", ""},
-			{"zero", "DEB_REVISION ?= 0\n", "", ""},
-			{"leading zero", "DEB_REVISION ?= 02\n", "", ""},
-			{"nonnumeric", "DEB_REVISION ?= 2a\n", "", ""},
-			{"other operator duplicate", "DEB_REVISION ?= 1\nDEB_REVISION := 2\n", "", ""},
-			{"empty duplicate", "DEB_REVISION ?= 2\nDEB_REVISION ?= \n", "", ""},
-			{"override", "DEB_REVISION ?= 1\noverride DEB_REVISION = 2\n", "", ""},
-			{"override export reassignment", "DEB_REVISION ?= 1\noverride export DEB_REVISION := 2\n", "", ""},
-			{"export override reassignment", "DEB_REVISION ?= 1\nexport override DEB_REVISION := 2\n", "", ""},
-			{"inactive conditional", "ifdef NEVER\nDEB_REVISION ?= 2\nendif\n", "", ""},
-			{"unspaced", "DEB_REVISION?=2\n", "", ""},
+		for _, tc := range []struct{ name, makefile, revision, controlVersion, message string }{
+			{"revision 1", "DEB_REVISION ?= 1\n", "1", "", ""},
+			{"revision 2", "K8S_VERSIONS ?= v1.36.3\nDEB_REVISION ?= 2\n", "2", "", ""},
+			{"missing", "K8S_VERSIONS ?= v1.36.3\n", "", "", ""},
+			{"duplicated", "DEB_REVISION ?= 2\nDEB_REVISION ?= 3\n", "", "", ""},
+			{"zero", "DEB_REVISION ?= 0\n", "", "", ""},
+			{"leading zero", "DEB_REVISION ?= 02\n", "", "", ""},
+			{"nonnumeric", "DEB_REVISION ?= 2a\n", "", "", ""},
+			{"other operator duplicate", "DEB_REVISION ?= 1\nDEB_REVISION := 2\n", "", "", ""},
+			{"empty duplicate", "DEB_REVISION ?= 2\nDEB_REVISION ?= \n", "", "", ""},
+			{"override", "DEB_REVISION ?= 1\noverride DEB_REVISION = 2\n", "", "", ""},
+			{"override export reassignment", "DEB_REVISION ?= 1\noverride export DEB_REVISION := 2\n", "", "", ""},
+			{"export override reassignment", "DEB_REVISION ?= 1\nexport override DEB_REVISION := 2\n", "", "", ""},
+			{"inactive conditional", "ifdef NEVER\nDEB_REVISION ?= 2\nendif\n", "", "", ""},
+			{"target-specific reassignment", "DEB_REVISION ?= 1\ndebs: DEB_REVISION := 2\n", "", "", ""},
+			{"define reassignment", "DEB_REVISION ?= 1\ndefine DEB_REVISION\n2\nendef\n", "", "", ""},
+			{"pass-through only", "DEB_REVISION ?= 2\ndebs:\n\tbuild DEB_REVISION=\"$(DEB_REVISION)\"\n", "2", "", ""},
+			{"unspaced", "DEB_REVISION?=2\n", "", "", "declared exactly as 'DEB_REVISION ?= <N>'"},
 			// Only the production command checks package control fields.
-			{"control version mismatch", "DEB_REVISION ?= 2\n", "", "9"},
+			{"control version mismatch", "DEB_REVISION ?= 2\n", "2", "9", ""},
 		} {
 			if tc.controlVersion != "" && name != "nvke-kubeadm-distro" {
 				continue
@@ -91,19 +94,20 @@ printf 'Package: nvke-kubeadm-distro-%s\nArchitecture: %s\nVersion: %s\n' "${1#v
 				err := run.Run()
 				calls, _ := os.ReadFile(log)
 				archives, _ := os.ReadFile(log + ".tar")
-				if tc.controlVersion != "" {
-					if err == nil || len(archives) != 0 {
-						t.Fatalf("control version mismatch admitted: err=%v archives=%q", err, archives)
-					}
-					return
-				}
 				if tc.revision == "" {
-					if err == nil || !strings.Contains(stderr.String(), "DEB_REVISION must be one positive integer") || len(calls) != 0 {
+					if err == nil || !strings.Contains(stderr.String(), "DEB_REVISION must be one positive integer") || !strings.Contains(stderr.String(), tc.message) || len(calls) != 0 {
 						t.Fatalf("invalid revision admitted: err=%v stderr=%q calls=%q", err, stderr.String(), calls)
 					}
 					return
 				}
 				want := "v1.36.3 revision=" + tc.revision + " peers=v1.36.3 v1.35.3\nv1.35.3 revision=" + tc.revision + " peers=v1.36.3 v1.35.3\n"
+				if tc.controlVersion != "" {
+					// Packaging ran with the right revision; only the control Version check may stop the archive.
+					if err == nil || string(calls) != want || len(archives) != 0 {
+						t.Fatalf("control version mismatch admitted: err=%v calls=%q archives=%q", err, calls, archives)
+					}
+					return
+				}
 				if err != nil || string(calls) != want || string(archives) != "tar\n" {
 					t.Fatalf("revision %s: err=%v stderr=%q calls=%q", tc.revision, err, stderr.String(), calls)
 				}
