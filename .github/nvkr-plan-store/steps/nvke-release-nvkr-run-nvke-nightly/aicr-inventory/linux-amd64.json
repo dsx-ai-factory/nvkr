@@ -1,6 +1,6 @@
 {
-  "buildDigest": "sha256:d10b5f8dfbe45a633b649310a0be23259943c7d4655e54093b3645a09a0134d3",
-  "catalogDigest": "sha256:3ff603bd9cea4b3bae45786ecbe754e031724a0a8a772df02c22fe4a6c3cafd7",
+  "buildDigest": "sha256:8b78cbaeb1b1daa6b1c4c0e1b101d127aede0d1d101d1ffdfb425a64ab1d2efb",
+  "catalogDigest": "sha256:d3734481c55c59d2e58ed45f3a184b0f6775af191aae1c6aeb71bf8823893a50",
   "components": [
     "aicr-inventory"
   ],
@@ -26,7 +26,7 @@
               "output": "nktp"
             },
             {
-              "buildDigest": "sha256:6ff4ce3e7c4e361e60a2c3d31ddea52b1c8168f8b5e18d568e7c9dbd0b58efe9",
+              "buildDigest": "sha256:e05fdf7aa00d7a564ecb901beb99b986c2cdde837f0349a15fbbae2295d57104",
               "kind": "oci",
               "name": "nvke-controller",
               "output": "nvke-controller"

@@ -1,7 +1,7 @@
 # ADR-34 — Management-cluster bundle inputs
 
 - **Decision status:** Accepted design (2026-12-02), management-cluster bundles with in-Run toolchains under [#615](https://github.com/dsx-ai-factory/nvkr/issues/615).
-- **Implementation maturity:** Authored input capture and staging, inventory production, binding name/kind checks and ordinary composite outputs are implemented. [Reconciliation](reconciliation/adr-34.md) records the remaining management-bundle capabilities separately.
+- **Implementation maturity:** Authored input capture and staging, inventory production, binding name/kind checks and ordinary composite outputs are implemented.
 - **Acceptance-test maturity:** Required cases below are not executed evidence. No management bundle, hosted Run or install is recorded by this decision.
 - **Deciders:** njhensley
 - **Index:** ADR-34 in the consolidated NVKR ADR set.

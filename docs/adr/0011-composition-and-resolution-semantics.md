@@ -1,9 +1,9 @@
 # ADR-11 — Direct producer selection & build graph derivation
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-11 in the consolidated NVKR ADR set.
@@ -152,5 +152,4 @@ and identity/full-graph tests in `pkg/nvkr/ir`. Preserve source pins, complete t
 admission, source deduplication within a graph, deterministic ordering, transport purity and target sensitivity.
 Deleted matching/merge mechanisms need rejection coverage, not replacement golden inheritance fixtures.
 
-Focused IR vectors and producer-selection tests exercise these contracts. The completion
-gate, generated-bundle checks and external evidence limits remain recorded in reconciliation.
+Focused IR vectors and producer-selection tests exercise these contracts.

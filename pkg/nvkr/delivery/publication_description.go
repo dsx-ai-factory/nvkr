@@ -63,11 +63,14 @@ type PublicationEvidence struct {
 }
 
 // PublicationSource describes the source-built subject of exact release evidence.
-// Empty fields preserve missing or redacted properties; this is not a source or
-// signer authorization. The original tag cannot be reconstructed from an SBOM.
+// Tag is the exact git tag the pin resolved, module prefix included. Empty fields
+// preserve missing or redacted properties, and an SBOM written before it recorded
+// the tag leaves Tag empty. This is not a source or signer authorization.
 type PublicationSource struct {
-	Repo   string `json:"repo,omitempty"`
-	Commit string `json:"commit,omitempty"`
+	Repo     string `json:"repo,omitempty"`
+	Tag      string `json:"tag,omitempty"`
+	Commit   string `json:"commit,omitempty"`
+	TreeHash string `json:"treeHash,omitempty"`
 }
 
 // Description joins outputs and evidence from this exact held publication.

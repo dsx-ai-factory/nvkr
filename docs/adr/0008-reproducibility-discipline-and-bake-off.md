@@ -1,9 +1,9 @@
 # ADR-08 — Reproducibility discipline & two-machine bake-off
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-08 in the consolidated NVKR ADR set.
@@ -132,8 +132,7 @@ agreement, boot success, and dependency identity are not alternate reproduction 
 
 ## Acceptance evidence
 
-The retired comparison and profile tests are available in Git history. See
-[reconciliation](reconciliation/adr-07-08.md) for the current boundary.
+The retired comparison and profile tests are available in Git history.
 
 Acceptance requires a recorded publisher qualification across two deliberately different machines for every
 release builder class, including identical authenticated input-closure receipts and artifact bytes. Any proposed

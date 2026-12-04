@@ -12,8 +12,7 @@ This catalog selects four output families from `NVIDIA/NVSentinel` at
 | `debian-ubuntu-{24.04,26.04}-{amd64,arm64}.yaml` | The platform-connectors DEB only |
 
 These are development inputs. Static Plans describe selected work; they do not establish fresh product
-builds, installation, deployment, qualification, signing or publication. Current support and the retired
-recipes' dated evidence are recorded in [reconciliation](../../../docs/adr/reconciliation/m3-mvp-scope-and-acceptance-boundary.md#nvsentinel-catalog-and-package-inputs).
+builds, installation, deployment, qualification, signing or publication.
 
 ## Debian package
 
