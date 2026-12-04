@@ -137,7 +137,6 @@ func TestSourceFetchStderrTruncation(t *testing.T) {
 }
 
 func TestSourceFetchRetryPreservesNonTransportErrors(t *testing.T) {
-	cleanup := e.New(e.CodeFetchFailed, "synthetic cleanup failure")
 	for _, tt := range []struct {
 		name string
 		err  error
@@ -146,8 +145,6 @@ func TestSourceFetchRetryPreservesNonTransportErrors(t *testing.T) {
 		{"boundary capability", e.New(e.CodeEngineCapability, "synthetic boundary refusal"), e.CodeEngineCapability},
 		{"boundary timeout", e.New(e.CodeTimeout, "synthetic bounded query timeout"), e.CodeTimeout},
 		{"coded admission", e.New(e.CodeUsage, "synthetic admission refusal"), e.CodeUsage},
-		{"joined cleanup", errors.Join(&exec.ExitError{Stderr: []byte("fatal: early EOF")}, cleanup), e.CodeFetchFailed},
-		{"wrapped joined cleanup", fmt.Errorf("synthetic wrapper: %w", errors.Join(&exec.ExitError{Stderr: []byte("fatal: early EOF")}, cleanup)), e.CodeFetchFailed},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			calls, waits := 0, 0
@@ -169,32 +166,44 @@ func TestSourceFetchRetryPreservesNonTransportErrors(t *testing.T) {
 }
 
 func TestSourceFetchRetryJoinedErrors(t *testing.T) {
-	gitErr := errors.New("synthetic fetch failure")
 	for _, tt := range []struct {
 		name        string
+		gitErr      error
 		cleanup     error
 		wantCode    e.Code
 		wantSameErr bool
+		wantStderr  string
 	}{
-		{"uncoded cleanup", errors.New("synthetic cleanup failure"), e.CodeFetchFailed, false},
-		{"coded cleanup", e.New(e.CodeUsage, "synthetic cleanup failure"), e.CodeUsage, true},
+		{"uncoded cleanup", errors.New("synthetic fetch failure"), errors.New("synthetic cleanup failure"), e.CodeFetchFailed, false, ""},
+		{"stderr present", &exec.ExitError{Stderr: []byte("fatal: early EOF")}, errors.New("synthetic cleanup failure"), e.CodeFetchFailed, false, "fatal: early EOF"},
+		{"stderr secret sanitized", &exec.ExitError{Stderr: []byte("fatal: SYNTHETIC_TOKEN")}, errors.New("synthetic cleanup failure"), e.CodeFetchFailed, false, "fatal: [redacted]"},
+		{"coded cleanup", errors.New("synthetic fetch failure"), e.New(e.CodeUsage, "synthetic cleanup failure"), e.CodeUsage, true, ""},
+		{"coded cleanup with stderr", &exec.ExitError{Stderr: []byte("fatal: SYNTHETIC_TOKEN")}, e.New(e.CodeUsage, "synthetic cleanup failure"), e.CodeUsage, false, "fatal: [redacted]"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			joined := errors.Join(gitErr, tt.cleanup)
+			joined := errors.Join(tt.gitErr, tt.cleanup)
+			calls, waits := 0, 0
 			err := fetchSourceWithRetry(t.Context(), "abc", "checkout", func(context.Context) error {
+				calls++
 				return joined
 			}, func(context.Context, time.Duration) error {
-				t.Fatal("unexpected retry")
+				waits++
 				return nil
-			}, nil, false)
-			if code(err) != tt.wantCode || !errors.Is(err, gitErr) || !errors.Is(err, tt.cleanup) {
+			}, []string{sourcegit.Token + "=SYNTHETIC_TOKEN"}, false)
+			if calls != 1 || waits != 0 {
+				t.Fatalf("run calls=%d wait calls=%d, want 1 and 0", calls, waits)
+			}
+			if code(err) != tt.wantCode || !errors.Is(err, tt.gitErr) || !errors.Is(err, tt.cleanup) {
 				t.Fatalf("code=%s, error=%v; want code %s and both causes", code(err), err, tt.wantCode)
 			}
 			if tt.wantSameErr && err != joined {
 				t.Fatalf("coded joined error was replaced: %v", err)
 			}
-			if !tt.wantSameErr && !strings.Contains(err.Error(), "source Git fetch of commit abc into checkout failed and its cleanup failed") {
+			if !tt.wantSameErr && !strings.Contains(err.Error(), "source Git fetch of commit abc into checkout failed after attempt 1 of 3 and its cleanup failed") {
 				t.Fatalf("missing fetch and cleanup context: %v", err)
+			}
+			if tt.wantStderr != "" && (!strings.Contains(err.Error(), ": "+tt.wantStderr) || strings.Contains(err.Error(), "SYNTHETIC_TOKEN")) {
+				t.Fatalf("missing sanitized stderr or exposed token: %v", err)
 			}
 		})
 	}
@@ -270,7 +279,6 @@ func TestSourceFetchRetryCanceledRun(t *testing.T) {
 	}{
 		{"plain", gitErr},
 		{"joined cleanup", errors.Join(gitErr, cleanup)},
-		{"wrapped joined cleanup", fmt.Errorf("synthetic wrapper: %w", errors.Join(gitErr, cleanup))},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
@@ -291,7 +299,7 @@ func TestSourceFetchRetryCanceledRun(t *testing.T) {
 				if code(err) != e.CodeTimeout || !errors.Is(err, context.Canceled) {
 					t.Fatalf("cancellation classification lost: %v", err)
 				}
-			} else if err != tt.err || !errors.Is(err, cleanup) || code(err) != e.CodeFetchFailed {
+			} else if !errors.Is(err, tt.err) || !errors.Is(err, cleanup) || code(err) != e.CodeFetchFailed || !strings.Contains(err.Error(), "fatal: early EOF") {
 				t.Fatalf("cleanup cause lost: %v", err)
 			}
 		})

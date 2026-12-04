@@ -203,11 +203,23 @@ func fetchSourceWithRetry(ctx context.Context, commit, dir string, run func(cont
 		attemptErr := attemptCtx.Err()
 		cancel()
 		if sourceFetchMultipleErrors(err) {
+			message := fmt.Sprintf("source Git fetch of commit %s into %s failed after attempt %d of 3 and its cleanup failed", commit, dir, attempt)
+			var exit *exec.ExitError
+			stderr := ""
+			if errors.As(err, &exit) {
+				stderr = sourceFetchStderr(string(exit.Stderr), environment)
+			}
 			var coded *e.Error
 			if errors.As(err, &coded) {
-				return err // Preserve coded cleanup failures, including on cancellation.
+				if stderr == "" {
+					return err
+				}
+				return e.Wrap(coded.Code, err, "%s: %s", message, stderr)
 			}
-			return e.Wrap(e.CodeFetchFailed, err, "source Git fetch of commit %s into %s failed and its cleanup failed", commit, dir)
+			if stderr != "" {
+				message += ": " + stderr
+			}
+			return e.Wrap(e.CodeFetchFailed, err, "%s", message)
 		}
 		if ctx.Err() != nil {
 			return e.Wrap(e.CodeTimeout, ctx.Err(), "source Git fetch canceled")
