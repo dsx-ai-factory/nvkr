@@ -133,6 +133,10 @@ run URL and tested commit in your PR.
   [maintainers](MAINTAINERS.md) handle the review, requests for changes and the merge decision under
   [GOVERNANCE.md](GOVERNANCE.md). The branch rules on `main` require one approving review from a code owner and a
   green `gate` check before a merge.
+- **Merge queue.** Once an administrator enables the queue for `main`, a maintainer
+  explicitly adds an approved PR to it. The queue runs `gate` on the combined commit
+  with every check category enabled, as on a push to `main`. PR feedback keeps its
+  path filters. Do not enable auto-merge by default; queue entry remains deliberate.
 - **What to expect.** A non-trivial change stays open for at least five business days so that any maintainer can
   raise a blocking objection (lazy consensus, [GOVERNANCE.md](GOVERNANCE.md#decision-making)). A draft pull request
   is not reviewed until you mark it ready. The repository does not publish a response-time target for pull requests;
@@ -142,6 +146,36 @@ run URL and tested commit in your PR.
   `@dsx-ai-factory/nvke-write` or a maintainer from [MAINTAINERS.md](MAINTAINERS.md). If you are not sure who owns the
   change, ask in [GitHub Discussions Q&A](https://github.com/dsx-ai-factory/nvkr/discussions/categories/q-a). Pull
   requests are not closed automatically for inactivity; issues are (see the procedure).
+
+### Enable the merge queue (repository administrators)
+
+After the merge-group workflow change reaches `main`, confirm that the
+[CLI interface-gate fix](https://github.com/dsx-ai-factory/nvkr/pull/670)
+is present and the full push-to-`main` gate succeeds. Then edit
+the active repository ruleset targeting `main` under **Settings → Rules → Rulesets** and enable **Require
+merge queue** (`merge_queue`). Keep the required `gate` check from GitHub Actions,
+the existing review requirements, and squash merging enabled. Start with these
+recommended settings:
+
+| Setting | Value |
+| --- | --- |
+| Merge method | Squash (`SQUASH`) |
+| Require all queue entries to pass required checks | Enabled (`grouping_strategy: ALLGREEN`) |
+| Build concurrency | 1 (`max_entries_to_build: 1`) |
+| Minimum group size | 1 (`min_entries_to_merge: 1`) |
+| Maximum group size | 1 (`max_entries_to_merge: 1`) |
+| Wait time to meet minimum group size | 0 minutes (`min_entries_to_merge_wait_minutes: 0`) |
+| Required status check timeout | 60 minutes (`check_response_timeout_minutes: 60`) |
+
+These values serialize queue builds and merge one PR at a time; the timeout allows
+runner scheduling plus the full gate. This is an administrator follow-up, not a
+setting applied by the workflow. Verify the first queued PR by checking that its
+workflow event is `merge_group`, that `gate` succeeds on the merge-group commit SHA,
+and that the queued entry merges. Independently confirm that the real jobs for all
+six check categories succeed and their skip companions are skipped. The PR-only
+`status-restated` job is skipped, with `status-restated-skip` succeeding. Retain the
+Run URL and group SHA; a green PR or push run alone does not verify the queue path.
+See [GitHub's merge queue settings](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#require-merge-queue).
 
 ## Signing your commits
 
