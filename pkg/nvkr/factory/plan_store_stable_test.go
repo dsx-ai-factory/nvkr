@@ -16,7 +16,7 @@ import (
 
 func TestPlanTreeEnvironmentProjectionPreservesIdentity(t *testing.T) {
 	definition, environment, stack := derivedTestInputs(t)
-	first, err := Compile(t.Context(), definition, environment, stack, "test")
+	first, err := compileHistoricalInventory(t.Context(), definition, environment, stack, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestPlanTreeEnvironmentProjectionPreservesIdentity(t *testing.T) {
 			case "native utility routing":
 				env.UtilityContainers = map[string]string{"linux/amd64": env.UtilityContainer}
 			}
-			second, err := Compile(t.Context(), definition, env, stack, "test")
+			second, err := compileHistoricalInventory(t.Context(), definition, env, stack, "test")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -159,7 +159,7 @@ func TestPlanStoreConflictingSelectedRecords(t *testing.T) {
 
 func TestPlanTreeStorageVersions(t *testing.T) {
 	definition, environment, stack := derivedTestInputs(t)
-	plan, err := Compile(t.Context(), definition, environment, stack, "test")
+	plan, err := compileHistoricalInventory(t.Context(), definition, environment, stack, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestPlanTreePrefixUpdateTouchesOnlyEnvironmentRecords(t *testing.T) {
 	var previous map[string][]byte
 	for _, prefix := range []string{"localhost:5000/candidate", "localhost:5000/nightly"} {
 		environment.Publication.RepositoryPrefix = prefix
-		plan, err := Compile(t.Context(), definition, environment, stack, "test")
+		plan, err := compileHistoricalInventory(t.Context(), definition, environment, stack, "test")
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -216,6 +216,9 @@ type ArtifactGraph struct {
 }
 
 type Node struct {
+	// InventoryInputs is the compiler-derived subset of Inputs carried solely
+	// to authenticate an inventory producer against its packaged siblings.
+	InventoryInputs  []string               `json:"inventoryInputs,omitempty"`
 	Derived          *derivedoutput.Binding `json:"derived,omitempty"`
 	ImageIndex       *ImageIndexPlan        `json:"imageIndex,omitempty"`
 	HelmImage        *HelmImageBinding      `json:"helmImage,omitempty"`

@@ -199,12 +199,26 @@ A Definition's declaration of exact selected producers, concrete target platform
 platform set, and the artifact format they must produce. Each named output is an independent required use, even when two outputs share a Build Digest.
 _Avoid_: Observed artifact, delivery route
 
-**Release-derived output**:
-An explicitly selected packaging derivation from authenticated named sibling results. The first admitted
-encoding is an AICR inventory in a bundle. Its logical identity binds the publication prefix, encoding and
-sibling Build identities; runtime package digests enter the payload. It is re-derived for a new destination
-and becomes an ordinary required, signed Release member. Topology and installation remain downstream.
+**Release inventory producer**:
+An in-process catalog `release-inventory` component that emits a file from authenticated named chart/image
+packages in the same Run. Its logical identity binds the schema, publication prefix, inventory names,
+exact output names, kinds and Build identities. Runtime package digests enter the payload and provenance.
+Ordinary composite-owned outputs select the root and its complete material closure. The standalone
+inventory remains a required signed Release member, packaged at `artifacts/inventory.yaml` in gzip tar.
+Saved producer-less records retain their original meaning; current authoring rejects that syntax.
+[ADR-34](docs/adr/0034-management-cluster-bundle-inputs.md) also designs catalog-file capture and nested
+material staging for consuming tools; reconciliation records their separate implementation status.
 _Avoid_: Release readback, unsigned description, source producer
+
+**Management-cluster bundle**:
+A designed reference-only AICR bundle, with product-owned recipes and configs beside the producer catalog.
+AICR owns selection and rendering; NVKR's implemented name/kind checks do not prove selected-component coverage.
+Its inventory binds the publication namespace; image references name one index covering both native Linux
+architectures. The toolchain is built inside the Run, and AICR executes offline without credentials.
+The Run's registry reader and publication writer are separate from downstream install credentials. Values
+may name Secrets but never contain their values. Chart archive verification and installation are downstream.
+File capture, staging, inventory production and name/kind checks are implemented.
+_Avoid_: Installation schema, vendored dependencies, cluster acceptance, seventh lifecycle object
 
 **Disk-image output**:
 A named output containing exactly one disk-producing catalog root plus every explicitly selected component in
