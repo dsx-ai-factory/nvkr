@@ -53,7 +53,7 @@ does not change source producer identities, signing policy, credentials or the d
 This member is artifact bytes, not an ADR-31 description. Other inventory schemas, fully rendered catalog
 and installer derivations remain unadmitted and fail closed.
 
-Under [ADR-33](0033-management-cluster-bundle-inputs.md), recipe and bundle builds consume the authenticated file
+Under [ADR-34](0034-management-cluster-bundle-inputs.md), recipe and bundle builds consume the authenticated file
 after sibling packaging, so publication binding propagates through their material edges. The compiler
 computes publication requirements from the complete closure and refuses build-only or attempt-relocated
 execution before work. A prefix change requires a new inventory and consuming bundle; ordinary sibling

@@ -41,7 +41,7 @@ The inventory contract selects a catalog `release-inventory` component with
 `schema: aicr-inventory-v1`, a `file` result and explicit named chart/image output materials. It participates
 in catalog selection; its concrete platform schedules in-process projection after sibling packaging.
 A consuming bundle selects its root, recipe and complete component material closure. ADR-20 owns the
-publication-bound derivation and [ADR-33](0033-management-cluster-bundle-inputs.md) owns captured files,
+publication-bound derivation and [ADR-34](0034-management-cluster-bundle-inputs.md) owns captured files,
 directory staging and plan-time names/kinds. Current authoring rejects the former producer-less `derived`
 declaration. Historical saved records retain their original interpretation under ADR-26's migration.
 
@@ -78,7 +78,7 @@ selected membership, target, pins or output-affecting instructions must change i
 For ordinary payloads, output labels, packaging and Environment settings remain outside build identity
 and inside their owning records. ADR-20 separately binds the inventory schema, prefix and exact material
 names, output names, kinds and Build identities. Its package dependencies are explicit acyclic Plan edges;
-resolution cannot add a sibling or treat an equal-digest sibling as the selected use. Under ADR-33,
+resolution cannot add a sibling or treat an equal-digest sibling as the selected use. Under ADR-34,
 inventory production follows authenticated sibling packaging and precedes consuming
 recipe/bundle builds. These package-before-build dependencies belong to the complete acyclic Plan and
 remain exact across hosted job partitioning; no registry readback supplies them.
