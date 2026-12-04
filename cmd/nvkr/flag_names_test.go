@@ -46,7 +46,7 @@ func TestResolveViewAliasesPreserveBytes(t *testing.T) {
 func TestCatalogFlagDeprecationNotices(t *testing.T) {
 	for _, path := range [][]string{
 		{"catalog", "list"}, {"catalog", "find"}, {"catalog", "index"}, {"catalog", "pin"},
-		{"catalog", "source-pin"}, {"catalog", "digest"}, {"catalog", "validate"}, {"catalog", "show"},
+		{"catalog", "source-pin"}, {"catalog", "digest"}, {"catalog", "validate"}, {"catalog", "show"}, {"catalog", "inspect"},
 		{"catalog", "bump"}, {"catalog", "pin-artifacts"}, {"definition", "init"}, {"resolve"},
 	} {
 		for _, flag := range []string{"--catalog", "--data", "--dir"} {
@@ -76,8 +76,16 @@ func TestCatalogFlagDeprecationNotices(t *testing.T) {
 					t.Fatalf("dispatch: %v", err)
 				}
 				expected := ""
+				if len(path) > 1 {
+					switch path[1] {
+					case "show":
+						expected = "nvkr: show is deprecated; use inspect\n"
+					case "source-pin":
+						expected = "nvkr: source-pin is deprecated; use inspect --catalog <dir> --source <source>\n"
+					}
+				}
 				if flag != "--catalog" {
-					expected = "nvkr: " + flag + " is deprecated; use --catalog\n"
+					expected += "nvkr: " + flag + " is deprecated; use --catalog\n"
 				}
 				if diagnostic.String() != expected || out.Len() != 0 {
 					t.Fatalf("stdout=%q stderr=%q want=%q", out.String(), diagnostic.String(), expected)
