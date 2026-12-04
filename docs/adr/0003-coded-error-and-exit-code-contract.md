@@ -1,9 +1,9 @@
 # ADR-03 — Coded-error & exit-code contract
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-03 in the consolidated NVKR ADR set.

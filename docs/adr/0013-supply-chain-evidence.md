@@ -1,9 +1,9 @@
 # ADR-13 — Supply-chain evidence: SBOM, external references, vulnerability
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-13 in the consolidated NVKR ADR set.
@@ -294,8 +294,7 @@ producer work; inspection failure never downgrades evidence. The current produce
 has no authenticated plaintext-to-final-ciphertext inventory handoff, and a sibling
 plain image cannot establish the FDE image's contents. Pre-encryption inventory
 and decrypted FDE inspection remain unsupported. This extension changes no hosted
-privileges or guest-execution policy. External publication acceptance is recorded
-separately in reconciliation.
+privileges or guest-execution policy.
 
 Under the current scope, embedded-component declarations are optional: omission is not
 applicable, while any authored declaration must match its referenced upstream manifest at the pinned commit. This checks source-metadata consistency only;
@@ -720,7 +719,6 @@ Curated/embedded aggregates use dependency edges from aggregate to members (ADR-
 ## Acceptance evidence
 
 The qualified publisher-evidence adapter and its tests are retired; Git history retains them.
-[Reconciliation](reconciliation/adr-13.md) records the retained SBOM and external-evidence boundary.
 Future qualified acceptance would require a boundary fixture that promotes same-process capabilities into canonical
 signed receipts, publishes and reloads them, recomputes the exact artifact/evidence bytes, rejects receipt-type
 and signer-role confusion, rejects replay to another artifact or policy, proves `evidence: none` fails an
