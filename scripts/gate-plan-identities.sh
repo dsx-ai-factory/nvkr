@@ -48,6 +48,7 @@ identity() {
 head=$(git -C "$root" rev-parse HEAD)
 printf '## Maintained Plan identities\n\nBefore commit: `%s`\n\nAfter commit: `%s`\n\n' "$base" "$head"
 printf 'Digests are recomputed by the current reader. Unreadable Plans are unavailable, never unchanged.\n\n'
+printf 'This report is informational and does not change the generated-file drift verdict.\n\n'
 printf '| Bundle | Before | After |\n|---|---|---|\n'
 status=0
 while IFS= read -r bundle; do
@@ -56,7 +57,7 @@ while IFS= read -r bundle; do
   if [ "$base" = 'unavailable (event has no baseline)' ]; then
     old='unavailable (no baseline)'
   elif jq -e --arg name "$bundle" 'index($name) != null' <<<"$before" >/dev/null; then
-    if ! old=$(identity "$before_root" "$bundle"); then old='unavailable (read failed)'; status=1; fi
+    if ! old=$(identity "$before_root" "$bundle"); then old='unavailable (read failed)'; fi
   fi
   if jq -e --arg name "$bundle" 'index($name) != null' <<<"$after" >/dev/null; then
     if ! new=$(identity "$root" "$bundle"); then new='unavailable (read failed)'; status=1; fi

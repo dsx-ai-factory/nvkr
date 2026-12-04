@@ -28,6 +28,7 @@ func TestGatePlanIdentities(t *testing.T) {
 		{"initial push", "zero base", "unavailable (no baseline)", 0},
 		{"invalid baseline", "bad base", "invalid event base SHA", 1},
 		{"unavailable baseline", "unknown base", "cannot fetch event base", 1},
+		{"unreadable baseline plan", "bad baseline plan", "| `nvkr-a` | `unavailable (read failed)` | `" + changed + "` |", 0},
 		{"invalid digest", "bad digest", "unavailable (read failed)", 1},
 		{"missing plan", "missing plan", "unavailable (read failed)", 1},
 		{"unsorted inventory", "unsorted", "invalid current inventory", 1},
@@ -53,6 +54,9 @@ func TestGatePlanIdentities(t *testing.T) {
 			}
 			plan("nvkr-a", old)
 			plan("nvkr-z", old)
+			if tc.mutation == "bad baseline plan" {
+				plan("nvkr-a", "not-readable-by-current-reader")
+			}
 			swapWrite(t, inventory, `[{"bundle":"nvkr-a"},{"bundle":"nvkr-z"}]`)
 			git("init", "-q")
 			git("add", ".github", "inputs")

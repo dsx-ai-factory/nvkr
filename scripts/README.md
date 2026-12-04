@@ -98,7 +98,9 @@ baseline without freezing dispatch-time source heads; the Environment owns runti
 a change. The gate selects the pull-request base, merge-group base or push predecessor. A dispatch or
 initial push without a baseline labels that side unavailable. The script reads an archived baseline's
 frozen records with the current CLI; it never executes baseline code. Added and removed inventory entries
-are explicit, and an unreadable Plan fails the report instead of claiming an unchanged identity.
+are explicit. An unreadable baseline Plan is labeled unavailable and does not fail the report. Current-side
+read failures still fail the script, but the workflow treats the entire identity report as informational:
+report failures remain visible in diagnostics and never change the generated-file drift verdict.
 The drift job retains the independently reconstructed navigation index as `merge-gate-plan-index` for
 seven days. Diagnostics run after an attempted drift check, including a failed check, and cannot turn a
 red drift result green. An index from a failed check may omit missing owners and grants no completeness

@@ -27,8 +27,11 @@ func TestMergeGatePlanDiagnostics(t *testing.T) {
 	}
 	for _, id := range []string{"plan-identities", "plan-index", "upload"} {
 		step, ok := steps[id]
-		if !ok || positions[id] <= positions["drift"] || step.ContinueOnError == true || step.TimeoutMinutes <= 0 {
-			t.Fatalf("%s must run after drift with bounded failure propagation", id)
+		if !ok || positions[id] <= positions["drift"] || step.TimeoutMinutes <= 0 {
+			t.Fatalf("%s must run after drift with a bounded timeout", id)
+		}
+		if (step.ContinueOnError == true) != (id == "plan-identities") {
+			t.Fatalf("%s: only the identity report must be informational", id)
 		}
 	}
 	if job.TimeoutMinutes < 15+steps["plan-identities"].TimeoutMinutes+steps["plan-index"].TimeoutMinutes+steps["upload"].TimeoutMinutes {
@@ -42,7 +45,7 @@ func TestMergeGatePlanDiagnostics(t *testing.T) {
 	}
 	identity := steps["plan-identities"]
 	if identity.Env["PLAN_BASE_SHA"] != "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}" ||
-		identity.Run != `bash scripts/gate-plan-identities.sh "$PLAN_BASE_SHA" | tee -a "$GITHUB_STEP_SUMMARY"` {
+		!strings.Contains(identity.Run, `bash scripts/gate-plan-identities.sh "$PLAN_BASE_SHA" | tee -a "$GITHUB_STEP_SUMMARY"`) {
 		t.Fatal("identity report must bind the event baseline through an environment variable")
 	}
 	upload := steps["upload"]
@@ -95,6 +98,29 @@ func TestMergeGatePlanDiagnostics(t *testing.T) {
 		out, code := runMergeGateStep(t, identity, root, []string{"PLAN_BASE_SHA=" + strings.Repeat("a", 40), "GITHUB_STEP_SUMMARY=" + summary})
 		if code != 51 || !strings.Contains(out, "unavailable (read failed)") {
 			t.Fatalf("identity failure was hidden: exit %d, %s", code, out)
+		}
+		raw, err := os.ReadFile(summary)
+		if err != nil || !strings.Contains(string(raw), "Plan identity report incomplete; consult step diagnostics. Drift verification is unchanged.") {
+			t.Fatalf("report failure must remain visible in the summary: %s, %v", raw, err)
+		}
+		for _, drift := range []string{"success", "failure"} {
+			t.Run("drift "+drift, func(t *testing.T) {
+				in := newMergeGateInputs(map[string]string{
+					"pipeline": "true", "code": "false", "actions": "false",
+					"demo": "false", "notices": "false", "docs": "false",
+				}, false)
+				in.results["workflows-regen"] = drift
+				// Apply the workflow's reporting-step failure policy to the job
+				// result, then exercise the real aggregate gate.
+				if code != 0 && identity.ContinueOnError != true {
+					in.results["workflows-regen"] = "failure"
+				}
+				gate := readMergeGateJobs(t)["gate"].Steps[0]
+				output, gateCode := runMergeGateStep(t, gate, t.TempDir(), in.env(t))
+				if (gateCode == 0) != (drift == "success") {
+					t.Fatalf("report changed %s drift verdict: exit %d, %s", drift, gateCode, output)
+				}
+			})
 		}
 	})
 }

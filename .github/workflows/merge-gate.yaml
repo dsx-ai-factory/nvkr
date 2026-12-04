@@ -716,12 +716,22 @@ jobs:
       - name: Compare maintained Plan identities
         id: plan-identities
         if: ${{ !cancelled() && (steps.drift.outcome == 'success' || steps.drift.outcome == 'failure') }}
+        # Historical Plans need not be readable by today's compiler. Reporting
+        # failures must not change the preceding generated-file drift verdict.
+        continue-on-error: true
         timeout-minutes: 5
         shell: bash
         env:
           PLAN_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           GIT_TERMINAL_PROMPT: '0'
-        run: bash scripts/gate-plan-identities.sh "$PLAN_BASE_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          if bash scripts/gate-plan-identities.sh "$PLAN_BASE_SHA" | tee -a "$GITHUB_STEP_SUMMARY"; then
+            :
+          else
+            status=$?
+            echo 'Plan identity report incomplete; consult step diagnostics. Drift verification is unchanged.' | tee -a "$GITHUB_STEP_SUMMARY"
+            exit "$status"
+          fi
 
       # This is descriptive navigation for this gate checkout. A red drift run
       # can have omitted owners; the artifact never establishes completeness.
