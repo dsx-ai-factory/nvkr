@@ -135,7 +135,7 @@ func run(ctx context.Context) (resultErr error) {
 	}
 	environment.Runtime.Runtime = filepath.Base(engine)
 	environment.Publication = &definition.Publication{RepositoryPrefix: endpoint + "/quick", Anonymous: true, PlainHTTP: true}
-	environment.Signing = &definition.Signing{Mode: "dry-run", Identity: "^quick-e2e-unsigned$", Issuer: "https://nvkr.dev/local"}
+	environment.Signing = &definition.Signing{Mode: "dry-run", Identity: "^quick-e2e-unsigned$", Issuer: definition.LocalKeyIssuer}
 	var signer *localSigner
 	var s3 *localS3
 	if profile {
@@ -182,8 +182,12 @@ func run(ctx context.Context) (resultErr error) {
 	generate = append(generate, "--engine", "github", "--root", filepath.Join(work, "generated"))
 	if _, err := r.cli(ctx, "generate", generate...); err != nil && !profile {
 		return err
-	} else if err == nil && profile {
-		return fmt.Errorf("GitHub generation accepted the local publication profile")
+	} else if profile {
+		// The negative proof is the profile refusal itself, not any failure.
+		log, readErr := os.ReadFile(filepath.Join(work, "logs/generate.log"))
+		if err == nil || readErr != nil || !strings.Contains(string(log), "NVKR-E-ENGINE-CAPABILITY") || !strings.Contains(string(log), "Environment.localPublication") {
+			return fmt.Errorf("GitHub generation did not refuse the local publication profile: %v", errors.Join(err, readErr))
+		}
 	}
 	if !profile {
 		if _, err := r.cli(ctx, "generation-check", append(generate, "--check")...); err != nil {

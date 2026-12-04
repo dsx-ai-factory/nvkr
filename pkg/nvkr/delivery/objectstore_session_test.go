@@ -5,6 +5,7 @@ package delivery
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -177,4 +178,20 @@ func TestObjectStoreWorkloadSessionAllowsBoundedClockSkew(t *testing.T) {
 			})
 		}
 	}
+}
+
+// An operator-supplied root CA pairs only with operator-supplied credentials.
+func TestObjectStoreRootCAsRequireExplicitCredentials(t *testing.T) {
+	explicit := objectTestOptions()
+	explicit.RootCAs = x509.NewCertPool()
+	if _, err := admitObjectOptions(explicit); err != nil {
+		t.Fatal(err)
+	}
+	workload := objectTestOptions()
+	workload.Credentials = nil
+	workload.RoleARN = "arn:aws:iam::123456789012:role/synthetic"
+	workload.TokenSource = func(context.Context) ([]byte, error) { return nil, errors.New("unused") }
+	workload.RootCAs = x509.NewCertPool()
+	_, err := admitObjectOptions(workload)
+	requireObjectCode(t, err, e.CodeUsage)
 }

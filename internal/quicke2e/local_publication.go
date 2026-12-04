@@ -188,9 +188,11 @@ func (s *localSigner) verifyLocalPublication(ctx context.Context, work, referenc
 	wrong := policy
 	wrong.PublicKey = other
 	s.otherKey = other
-	if verified, err := consumer.Verify(ctx, reference, wrong); err == nil {
-		_ = verified.Close()
-		return fmt.Errorf("a different local key verified the publication")
+	if verified, err := consumer.Verify(ctx, reference, wrong); !hasCode(err, e.CodeSignatureInvalid) {
+		if verified != nil {
+			_ = verified.Close()
+		}
+		return fmt.Errorf("a different local key was not refused by signature verification: %v", err)
 	}
 	return nil
 }
@@ -289,9 +291,11 @@ func (s *localSigner) verifyLocalObjectPublication(ctx context.Context, work, re
 	}
 	wrong := options
 	wrong.Policy.PublicKey = s.otherKey
-	if verified, _, err := consumer.VerifyObjectPublication(ctx, store, locator, wrong); err == nil {
-		_ = verified.Close()
-		return fmt.Errorf("a different local key verified the S3 copy")
+	if verified, _, err := consumer.VerifyObjectPublication(ctx, store, locator, wrong); !hasCode(err, e.CodeSignatureInvalid) {
+		if verified != nil {
+			_ = verified.Close()
+		}
+		return fmt.Errorf("a different local key was not refused by signature verification of the S3 copy: %v", err)
 	}
 	fmt.Printf("S3 copy verified from %s alone: key %s\n", s3.endpoint, locator.Key)
 	return nil

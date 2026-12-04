@@ -143,6 +143,10 @@ func admitObjectOptions(o S3ObjectStoreOptions) (S3ObjectStoreOptions, error) {
 	if explicit == workload || (explicit && (o.RoleARN != "" || o.TokenSource != nil)) || (!explicit && !workload) || !objectText(o.RoleARN) || !objectText(o.SessionName) {
 		return o, e.New(e.CodeTrustPolicyMissing, "select exactly one temporary S3 identity")
 	}
+	// An operator CA accompanies only an operator-supplied identity.
+	if workload && o.RootCAs != nil {
+		return o, e.New(e.CodeUsage, "an explicit S3 root CA requires explicit temporary credentials")
+	}
 	if workload {
 		parsed, err := arn.Parse(o.RoleARN)
 		if err != nil || parsed.Service != "iam" || !strings.HasPrefix(parsed.Resource, "role/") || parsed.AccountID == "" {
