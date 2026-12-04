@@ -7,8 +7,7 @@ not authenticate artifact membership in a Run or grant release qualification.
 ## Run locally
 
 `nvkr validators` is a hidden command group (omitted from normal help) in development, and its schemas remain provisional.
-Discovery and `validators run` read validator registrations from a catalog directory;
-`validators run --profile` keeps the earlier versioned local-plan profile below until it is removed.
+Discovery and `validators run` read validator registrations from a catalog directory.
 
 ### Validator catalog
 
@@ -20,8 +19,9 @@ its `id` must equal that path without the extension. A suite group need not name
 
 Discovery opens the directory once and reads every registration through it. Any other entry
 (including hidden files, other extensions and empty directories), a symlink, an invalid
-document or a registration whose `id` differs from its path fails the whole catalog. Documents use
-the same strict YAML/JSON rules as profiles. Discovery neither imports source, probes Docker nor
+document or a registration whose `id` differs from its path fails the whole catalog. Documents are
+strict YAML or JSON: unknown or case-variant fields, duplicate keys, nulls, YAML anchors, aliases
+and merge keys, and multi-document streams fail loading. Discovery neither imports source, probes Docker nor
 checks that any requirement can be met; `requires` is a declaration.
 
 ```yaml
@@ -46,6 +46,9 @@ environment:             # literals or ${inputs.<role>.path|version}
   GOCACHE: /cache/go-build   # the shipped suites also set GOPATH, GOFLAGS, HOME, ...
   NVKECTL: ${inputs.executable.path}
   NVKECTL_EXPECTED_VERSION: ${inputs.executable.version}
+results:                 # optional result interpreter
+  interpreter: go-test-json/v1
+  requiredPackages: [command-line-arguments]
 requires:
   platforms: [linux/amd64, linux/arm64]
   capabilities: [docker]
@@ -61,6 +64,13 @@ argument. Any other `${` text, including a literal `${`, fails loading. `acquisi
 not reference `path`, because acquisition runs without inputs; an `environment` value that does names
 a path that exists only while `command` runs. The catalog directory
 may be given in any spelling (`./dir`, `dir/`); a symlinked catalog root is refused.
+
+`results` is optional. `interpreter` must be `go-test-json/v1`, and `requiredPackages` lists 1 to 64
+unique Go package paths, whose elements neither start nor end with a dot, each of which must have a
+passing top-level test. Both shipped
+registrations declare it: `nvke/nvkectl/cli` requires `github.com/dsx-ai-factory/nvke/cli/cmd/nvkectl`
+and `nvke/nvkectl/contract` requires `command-line-arguments`, the package name Go gives the
+contract tests' files.
 
 ### Run registrations
 
@@ -104,7 +114,7 @@ JSON, shown here formatted and with one suite:
                 "format": "executable", "digest": "sha256:…"}],
     "testOrigin": {"repository": "https://github.com/dsx-ai-factory/nvke", "commit": "…", "tree": "…"},
     "executionImage": {"reference": "golang@sha256:…"},
-    "results": {"status": "passed", "interpreter": null},
+    "results": {"status": "passed", "interpreter": "go-test-json/v1"},
     "cleanup": {"state": "complete"}
   }]
 }
@@ -112,8 +122,8 @@ JSON, shown here formatted and with one suite:
 
 `documentDigest` is the SHA-256 of the registration file's exact bytes and `inputs[].digest` the
 tested build subject. Fields that were not observed are null; a suite that never started has a
-null `results.status` and a reason. `results.interpreter` is null because no registration
-declares a result interpreter yet, so the verdict follows ADR-24's interim process-outcome rule. The overall `status` is `canceled` when the command was
+null `results.status` and a reason. `results.interpreter` names the interpreter that was applied,
+and is null when none was: the registration declares none, or the command did not exit 0. The overall `status` is `canceled` when the command was
 interrupted by the time it released the Run, otherwise `execution-error` if any suite had one, a
 suite's cleanup failed or the Run could not be released, `failed` if any suite failed, and `passed`
 only when every suite passed and cleaned up and the Run was released. The exit status is that of the first suite error (a failed
@@ -169,12 +179,20 @@ at `/cache` or `/tmp`, as the shipped suites do. Proxy variables (`HTTP_PROXY`, 
 are bound empty, so proxies configured for the Docker client, which may carry credentials, never
 reach either command. Acquisition through a proxy needs a later environment that delivers it explicitly.
 
-No registration declares a result interpreter yet, so under ADR-24's interim rule the verdict
-comes from the process outcome only. Exit status 0 is passed and any other exit status is failed. Exit status 125–127 (which the container runtime uses when it cannot launch the command, and which a suite's own use cannot be told apart from), a timeout,
-a cancellation, a setup failure or input bytes that changed during the run are an execution
-error. Raw output is passed through unchanged. Unlike the profile route below, the result checks
-for missing, empty, skipped or incomplete Go test results are not applied, so a suite that
-exits 0 having skipped its tests passes. A pass also becomes an execution error if the Run is
+Any exit status other than 0 is failed. Exit status 125–127 (which the container runtime uses when
+it cannot launch the command, and which a suite's own use cannot be told apart from), a timeout, a
+cancellation, a setup failure or input bytes that changed during the run are an execution error.
+At exit 0, a registration without `results` passes. With
+`go-test-json/v1`, the command's standard output is passed through unchanged, and up to 256 MiB of it is
+also kept in the suite workspace, then read as `go test -json` events; more output is an execution error.
+Lines that do not start with `{` and build output events are ignored. A suite canceled by the time its
+output has been read is an execution error, not an interpreted verdict. The suite fails
+when a package fails to build, when any test or package fails or is skipped, when no top-level test ran, when a run of a top-level test
+did not pass, when a started package did not pass, when a required package has no passing top-level test, or
+when an event is malformed or a line exceeds 16 MiB. These
+are the checks of the removed `--profile` route, with the required packages moved into the registration.
+Package membership is a guard, not an upstream inventory of required tests, so a pass still does
+not establish that testing was complete. A pass also becomes an execution error if the Run is
 not held intact through the suite or the input recheck is canceled. Cleanup is recorded
 separately and never replaces a suite failure: it fails when the workspace cannot be removed or
 a failed, timed-out or canceled container cannot be confirmed removed. Directories a suite left
@@ -182,13 +200,14 @@ read-only in its workspace, such as Go's module cache without `-modcacherw`, are
 before removal unless a container may still be running.
 
 Execution and the command are contract-tested with mocked Run access, source import and container
-runs. Manual runs of `validators run` on macOS ARM64 Docker, against an existing local Run and
-building first, passed both `nvke/nvkectl` suites, and the failure, timeout, interruption and
-changed-byte cases produced the records described above. No logs of those runs were retained, so
-they are not recorded runtime acceptance. Native Linux AMD64 and ARM64 acceptance remains open.
-
-`validators run --profile` below still uses the earlier indexed catalog under
-`inputs/testing/validators/` until it is migrated.
+runs. Manual runs of `validators run` at an NVKE #1578 candidate revision passed both
+`nvke/nvkectl` suites against an existing local Run and building first, on macOS ARM64 Docker and
+as a non-root user in a Linux ARM64 virtual machine. On macOS, a broken executable, wrong version,
+missing entrypoint, launch error, a suite that ran no tests, timeout, SIGINT, SIGTERM, changed
+bytes, an unknown output, an unsupported capability, an incomplete Run and an unreachable source
+produced the records described above; in the Linux virtual machine, a broken executable, a suite
+that ran no tests, timeout, SIGINT and changed bytes did. No logs of those runs were retained, so they are not recorded runtime
+acceptance. Native Linux AMD64 acceptance remains open.
 
 ```sh
 GOTOOLCHAIN=local go build -o bin/nvkr ./cmd/nvkr
@@ -197,8 +216,8 @@ GOTOOLCHAIN=local go build -o bin/nvkr ./cmd/nvkr
 bin/nvkr validators list
 bin/nvkr validators describe --validator-catalog ./company-validators nvke/nvkectl/contract
 
-# Execute a validation profile
-bin/nvkr validators run --profile /path/to/validation.yaml --keep
+# Run both nvkectl suites against an existing completed local Run, from the repository root
+bin/nvkr validators run --run .nvkr/runs/<attempt> nvke/nvkectl
 ```
 
 Requires the repository-pinned Go version to build NVKR, Git, and Docker.
@@ -210,136 +229,7 @@ Linux AMD64 and ARM64 are supported; foreign-architecture execution needs
 emulation and may affect timing and signal tests. The selected toolchain image
 must provide Go and Make; Plan validation does not prove those tools are present.
 
-### Profile
-
-`validators run --profile` is the earlier NVKR route for these artifact tests. It requires a
-profile that selects the validator, the source Plan, and an explicit artifact binding.
-Paths below are relative to the profile file:
-
-```yaml
-apiVersion: nvkr.dev/validation-profile/v1
-kind: ValidationProfile
-catalog: /path/to/nvkr/inputs/testing/validators/catalog.yaml
-source:
-  kind: local-plan
-  plan: ./plan.json
-checks:
-  - name: cli-contract
-    validator: nvke/nvkectl/contract
-    inputs:
-      executable:
-        output: nvkectl
-        artifact: ./nvkectl
-```
-
-Use `nvke/nvkectl/cli` instead of `nvke/nvkectl/contract` for the full CLI suite.
-
-```sh
-bin/nvkr validators run --profile /path/to/validation.yaml --keep
-```
-
-`output` is required in every binding; use the Plan's output name. The `catalog` path may be
-absolute or relative to the profile file; use an absolute path to decouple the profile
-from its location.
-
-The SDK exposes `ListValidators` and `DescribeValidator` for the catalog directory, and
-`PrepareValidatorProfile` for profiles; execute the returned invocation with `Run(ctx)`.
-Profiles have no implicit catalog or suite fallback.
-
-Every selected instance must explicitly bind `executable` to one named output and one
-artifact path; no inference, glob or run-all behavior exists. Multiple instances
-execute in profile order and stop at the first failure. Complete structural, adapter
-and Plan admission finishes before any workspace creation, source acquisition, artifact
-staging or execution. Executable paths are checked for regular executable files during
-admission; supplied bytes are copied and hashed by the existing private staging owner
-when each check starts. Artifact locations remain descriptions, not authenticated
-membership.
-
-One admitted invocation holds the selected entries, resolved absolute artifact paths,
-validated Plan, producer/source descriptions and suite selectors. `Run` does not reopen
-profiles, entries or Plans. With `--keep`, each existing CLI workspace also retains
-`selection.json`: canonical resolved configuration, exact profile/index/entry document
-SHA-256 values, the admitted Plan document SHA-256 and that check's factory inputs.
-The SDK's `Configuration()` returns a detached canonical description of the full
-selection and resolved inputs. These are diagnostic records, not new semantic identities.
-Original `tests.jsonl` and success-only `result.json` retain their existing meanings.
-Default cleanup still removes the workspace, including selection metadata.
-
-The new format currently admits **local-plan only**, through `nvke-cli/v1` with no
-adapter-configuration extension. Unknown fields, versions, duplicate keys/IDs/instances,
-missing or extra roles, unknown outputs, unsupported adapters or requirements fail
-without executable work or fallback. YAML aliases, merge keys, multi-document streams,
-symlink traversal and escaping index paths are forbidden. YAML and JSON use the same
-strict typed model. See ADR-24 for document, catalog and instance limits.
-
-`timeout` in an entry bounds its test container and cannot exceed the adapter's
-30-minute maximum. Dependency acquisition has its own fixed 30-minute bound; source
-Git commands and cleanup retain their existing independent bounds. A shorter caller
-context wins. `validate --validation-config` retains its separate published-source
-authentication and capture-only semantics, together with its independently admitted
-complete-local-Run conformance route. New profiles are not reinterpreted as
-`validate --validation-config` documents. A new-format published adapter remains unsupported in
-this slice.
-
-### Profile requirements and limits
-
-- A profile is required. The Plan, suite (by validator ID) and artifact are set in it,
-  not by command-line flags.
-- `output` is required in every binding and there is no default suite or inference of
-  a Plan's sole CLI output; a profile must name it (for example `nvkectl`), and a
-  missing value fails with `invalid input binding`.
-- Test execution is capped at 30 minutes per check and dependency acquisition has its
-  own fixed 30-minute bound; longer bounds are not accepted.
-- There is no per-run timeout override. The test-container bound comes only from the
-  catalog entry's `timeout`, so a shorter bound needs a separate catalog entry.
-- Admission errors use the profile loader's codes (for example unknown validator exits
-  13 and an excluded platform exits 29); a missing `--profile`, an empty
-  `--validator-catalog` or a missing catalog directory is a coded usage error (exit 2).
-  Suite-failure status, timeout classification and cleanup follow the execution owners.
-- Workspaces use `--workspace-root` and `--keep`; with `--keep` each also retains
-  `selection.json`.
-- Both phases now run through the registration executor's isolated command, so proxy
-  variables configured for the Docker client are bound empty here too. Acquisition
-  (`go mod download`) needs direct access to the module proxy; a run that reached it only
-  through a Docker-client proxy now fails in acquisition.
-- Relative `plan`, `artifact` and `catalog` paths resolve against the profile file's
-  directory, not the working directory.
-
-Contract tests cover deterministic discovery, strict refusal, complete admission before
-execution, edits during dispatch, both suite/architecture selections and retained
-configuration. Factory import/container dispatch is mocked in these tests;
-these tests do not constitute a fresh actual upstream execution or native-host evidence.
-The prior actual CLI execution records below exercised the earlier Go diagnostic adapter
-and remain the baseline; the profile route has only its own source contracts and
-separately scoped manual observations. New catalog execution
-on native Linux AMD64/ARM64, upstream adoption, bootstrap, controller/chart adapters,
-CI migration and shared schema stabilization remain separate work.
-
-## How it works
-
-1. Factory validates the complete canonical Plan and selects one CLI producer
-   using the same loader as `nvkr run artifact-test-inputs`. `validators run`
-   reaches it through `factory.CLIArtifactPlan.Admit`.
-2. Shallow-fetch the exact source commit, check its tree and clean worktree, and
-   require the upstream `test-artifact` entrypoint.
-3. Copy and hash the supplied executable in a private workspace. Dependency
-   acquisition runs without the artifact; test execution mounts it read-only.
-4. Run upstream Make offline, with dropped capabilities, no new privileges,
-   explicit binary/version inputs, and writable temporary/cache/coverage paths.
-5. Reject failed, skipped, empty, incomplete or missing contract-package results
-   and check that staged bytes are unchanged. Package membership alone is not
-   an upstream-owned guarantee that every required binary contract ran.
-
-`--keep` retains the printed `.nvkr/artifact-tests/cli-*/` workspace. Source and
-cache exist only after their phases run; `tests.jsonl` is created for test execution
-and `result.json` only on success. Otherwise the workspace is removed on exit.
-The test container is bounded by the entry's `timeout` (at most 30 minutes) and
-dependency acquisition has its own fixed 30-minute bound. Each source Git command has
-its own fixed 30-minute bound; the entry `timeout` does not shorten fetch. Cancellation stops
-and joins the client and requests container removal; removal is best effort.
-Removal uses the existing reaper's separate two-second budget with reserved
-termination grace. The execution outcome is captured before cleanup, so a later
-deadline during cleanup cannot replace an already-completed process failure.
+## Source import
 
 Source import uses the existing Go local-source policy: global credential helpers
 are projected only into fetch; ambient Git routing, hooks, filters and configuration
@@ -350,14 +240,6 @@ a Git search-path separator for colon-containing paths. This keeps ordinary
 cross-filesystem workspaces independent of the system temporary filesystem.
 The verified checkout must still share a filesystem with that ancestor for
 atomic publication; an intervening mount boundary fails without partial output.
-
-Errors use NVKR's coded exit contract; timeouts and cancellation use the timeout
-code, while a failed suite preserves its positive process exit status. A failed
-suite never writes a successful result. Output delivery failures also return a
-coded error after otherwise successful execution; with `--keep`, a completed
-passing result may still be retained. Output failures do not replace a failed
-suite's primary status. Executable staging and rehashing observe cancellation at
-copy chunk boundaries; cancellation cannot interrupt an already-blocked kernel I/O.
 
 ## Bootstrap E2E interface candidate (IV1 first slice)
 
@@ -373,11 +255,10 @@ sudo -E env "PATH=$PATH" make -C cli test-e2e-bootstrap-artifact \
 ```
 
 This is a candidate upstream interface, **not an implemented NVKR bootstrap
-adapter**. `nvkr validators run --profile`
-still admits only `contract` and `cli`; their selection, source import,
-offline containers and error semantics are unchanged. Do not point the offline
-runner at bootstrap or patch an imported checkout to add this target. Once adopted, the target must exist at the exact
-artifact source commit selected by `LoadCLIArtifactTestInputs` and imported by
+registration**. The shipped registrations cover only `nvke/nvkectl/contract` and
+`nvke/nvkectl/cli`. Do not register this target for the offline `container-command/v1`
+executor or patch an imported checkout to add it. Once adopted, the target must exist at the exact
+artifact source commit recorded in the bound Run's Plan and imported by
 `sourcegit`; a convenient local checkout is not an alternative test revision.
 
 The new target has no CLI build prerequisite, requires an explicit executable
@@ -468,6 +349,11 @@ IV1 acceptance. Local contract logs are validation, not operational evidence.
 
 ## Validation and remaining work
 
+The records below exercised the Go diagnostic adapter behind the removed
+`validators run --profile` route. They remain the baseline for the upstream suites
+but are not evidence for the registration executor, whose runs are described under
+[Run registrations](#run-registrations).
+
 The Go replacement was exercised on 2026-10-15 from the main-based migration
 working tree (base `c722be5`). A fresh recipe build and both separately imported,
 cold-cache suites passed: **9 process contracts** and **532 top-level CLI tests
@@ -522,7 +408,7 @@ fallback, permitted relocation, unsupported producers and complete Plan admissio
 The current main base admits renamed `NVKECTL_VERSION` stamps; loader contracts
 cover renamed/equal aliases and reject conflicting values.
 
-The checker deliberately retains the diagnostic limitation that a completed
+The checker, now the `go-test-json/v1` interpreter, deliberately retains the diagnostic limitation that a completed
 ordinary test in the expected package can satisfy the package guard. A Go
 regression records that behavior. Exhaustive acceptance needs an upstream-owned
 inventory or marker; NVKR does not copy upstream test names or authenticate

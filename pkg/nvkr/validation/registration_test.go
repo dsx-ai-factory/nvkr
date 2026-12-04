@@ -60,6 +60,13 @@ func TestRegistrationsShippedCatalogDeterministicAndDetached(t *testing.T) {
 		strings.Join(contract.Requires.Capabilities, ",") != "docker" {
 		t.Fatalf("shipped contract registration changed: %+v", contract)
 	}
+	// Both shipped suites carry the earlier CLI result checks, each requiring its own contract package.
+	for i, want := range []string{"github.com/dsx-ai-factory/nvke/cli/cmd/nvkectl", "command-line-arguments"} {
+		if results := list[i].Results; results == nil || results.Interpreter != GoTestJSONInterpreter ||
+			strings.Join(results.RequiredPackages, ",") != want {
+			t.Fatalf("%s results not interpreted by %s requiring %s: %+v", list[i].ID, GoTestJSONInterpreter, want, results)
+		}
+	}
 	before, err := canonical.Marshal(c.List())
 	if err != nil {
 		t.Fatal(err)
@@ -70,6 +77,8 @@ func TestRegistrationsShippedCatalogDeterministicAndDetached(t *testing.T) {
 	list[0].Environment["NVKECTL"] = "poison"
 	list[0].Requires.Platforms[0] = "poison"
 	list[0].Requires.Capabilities[0] = "poison"
+	list[0].Results.Interpreter = "poison"
+	list[0].Results.RequiredPackages[0] = "poison"
 	after, _ := canonical.Marshal(c.List())
 	if !bytes.Equal(before, after) {
 		t.Fatal("caller mutated loaded registrations")
@@ -204,6 +213,24 @@ func TestRegistrationFieldValidation(t *testing.T) {
 		{"timeout-zero", "timeout: 30m", "timeout: 0s"},
 		{"timeout-negative", "timeout: 30m", "timeout: -1m"},
 		{"timeout-form", "timeout: 30m", "timeout: soon"},
+		{"results-empty", "results:\n  interpreter: go-test-json/v1\n  requiredPackages: [command-line-arguments]\n", "results: {}\n"},
+		{"results-interpreter-missing", "  interpreter: go-test-json/v1\n", ""},
+		{"results-interpreter-unknown", "interpreter: go-test-json/v1", "interpreter: junit/v1"},
+		{"results-interpreter-unversioned", "interpreter: go-test-json/v1", "interpreter: go-test-json"},
+		{"results-packages-missing", "  requiredPackages: [command-line-arguments]\n", ""},
+		{"results-packages-empty", "requiredPackages: [command-line-arguments]", "requiredPackages: []"},
+		{"results-package-empty", "requiredPackages: [command-line-arguments]", "requiredPackages: ['']"},
+		{"results-package-space", "requiredPackages: [command-line-arguments]", "requiredPackages: ['a b']"},
+		{"results-package-absolute", "requiredPackages: [command-line-arguments]", "requiredPackages: [/a/b]"},
+		{"results-package-trailing-slash", "requiredPackages: [command-line-arguments]", "requiredPackages: [a/b/]"},
+		{"results-package-empty-element", "requiredPackages: [command-line-arguments]", "requiredPackages: [a//b]"},
+		{"results-package-duplicate", "requiredPackages: [command-line-arguments]", "requiredPackages: [a, a]"},
+		// Go rejects path elements that start or end with a dot, including . and ..
+		{"results-package-dot-dot", "requiredPackages: [command-line-arguments]", "requiredPackages: [example.com/a/../b]"},
+		{"results-package-dot", "requiredPackages: [command-line-arguments]", "requiredPackages: [example.com/a/./b]"},
+		{"results-package-leading-dot", "requiredPackages: [command-line-arguments]", "requiredPackages: [example.com/.a]"},
+		{"results-package-trailing-dot", "requiredPackages: [command-line-arguments]", "requiredPackages: [example.com/a./b]"},
+		{"results-unknown-field", "  requiredPackages: [command-line-arguments]\n", "  requiredPackages: [command-line-arguments]\n  report: junit.xml\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := shippedContract(t)
@@ -232,6 +259,9 @@ func TestRegistrationOptionalFields(t *testing.T) {
 		{"empty-literal-environment", "${inputs.executable.path}", "''"},
 		{"embedded-reference", "${inputs.executable.path}", "path=${inputs.executable.path};v=${inputs.executable.version}"},
 		{"command-reference", "  - --no-print-directory\n", "  - ${inputs.executable.path}\n"},
+		// Without results, the verdict follows the process outcome.
+		{"no-results", "results:\n  interpreter: go-test-json/v1\n  requiredPackages: [command-line-arguments]\n", ""},
+		{"several-required-packages", "requiredPackages: [command-line-arguments]", "requiredPackages: [command-line-arguments, example.com/a.b/c_d-e~f+g]"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := shippedContract(t)
@@ -387,6 +417,7 @@ func TestRegistrationFieldBounds(t *testing.T) {
 		{"acquisition-arguments", "command: [go, mod, download]", "command: [go" + repeat(256, func(int) string { return ", x" }) + "]", "acquisition command requires"},
 		{"environment-bindings", "environment:\n", "environment:\n" + repeat(255, func(i int) string { return fmt.Sprintf("  E%d: x\n", i) }), "256 bindings"},
 		{"platforms", "platforms: [linux/amd64, linux/arm64]", "platforms: [linux/amd64, linux/arm64" + repeat(63, func(i int) string { return fmt.Sprintf(", linux/a%d", i) }) + "]", "requires.platforms"},
+		{"required-packages", "requiredPackages: [command-line-arguments]", "requiredPackages: [command-line-arguments" + repeat(64, func(i int) string { return fmt.Sprintf(", p%d", i) }) + "]", "requiredPackages"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := shippedContract(t)

@@ -20,6 +20,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -29,6 +31,10 @@ import (
 )
 
 var fixturePayload = []byte("#!/bin/sh\necho nvkectl\n")
+
+// fixtureTestOutput passes both shipped suites' result interpreter, after a
+// line that is not a test event.
+var fixtureTestOutput = "raw test output\n" + passingGoTests(contractPackage, cliPackage)
 
 func payloadDigest(raw []byte) string {
 	sum := sha256.Sum256(raw)
@@ -70,8 +76,17 @@ type fakeExecutor struct {
 	commands  []pipeline.IsolatedCommand
 	results   []error
 	during    func(pipeline.IsolatedCommand)
-	tick      time.Time
-	userErr   error
+	// output is what a command writes to stdout; nil writes fixtureTestOutput
+	// from the test command only.
+	output  func(pipeline.IsolatedCommand) string
+	tick    time.Time
+	userErr error
+	// outputLimit overrides the kept test output limit when set.
+	outputLimit int64
+	// cancel cancels the execution's context, when the test provides one.
+	cancel context.CancelFunc
+	// writers, if set, is called with the writers each command receives.
+	writers func(stdout, stderr io.Writer)
 }
 
 func (f *fakeExecutor) admitUser() error { return f.userErr }
@@ -87,10 +102,18 @@ func (f *fakeExecutor) importSource(_ context.Context, _ []string, directory, re
 	return os.MkdirAll(filepath.Join(directory, "cli"), 0o700)
 }
 
-func (f *fakeExecutor) run(_ context.Context, command pipeline.IsolatedCommand, stdout, _ io.Writer) error {
+func (f *fakeExecutor) run(_ context.Context, command pipeline.IsolatedCommand, stdout, stderr io.Writer) error {
 	f.commands = append(f.commands, command)
-	if command.Offline {
-		_, _ = io.WriteString(stdout, "raw test output\n")
+	if f.writers != nil {
+		f.writers(stdout, stderr)
+	}
+	switch {
+	case f.output != nil:
+		if output := f.output(command); output != "" {
+			_, _ = io.WriteString(stdout, output)
+		}
+	case command.Offline:
+		_, _ = io.WriteString(stdout, fixtureTestOutput)
 	}
 	if f.during != nil {
 		f.during(command)
@@ -107,7 +130,11 @@ func (f *fakeExecutor) now() time.Time {
 }
 
 func (f *fakeExecutor) executor() suiteExecutor {
-	return suiteExecutor{admitUser: f.admitUser, importSource: f.importSource, run: f.run, now: f.now}
+	limit := f.outputLimit
+	if limit == 0 {
+		limit = maxSuiteOutputBytes
+	}
+	return suiteExecutor{admitUser: f.admitUser, importSource: f.importSource, run: f.run, now: f.now, outputLimit: limit}
 }
 
 func exitStatus(t *testing.T, code int) error {
@@ -179,7 +206,10 @@ func TestExecuteRunsRegisteredCommand(t *testing.T) {
 		!result.StartedAt.Equal(time.Date(2026, 11, 24, 0, 0, 1, 0, time.UTC)) || !result.FinishedAt.After(result.StartedAt) {
 		t.Fatalf("unexpected execution: %+v", result)
 	}
-	if stdout.String() != "raw test output\n" {
+	if result.Interpreter != GoTestJSONInterpreter {
+		t.Fatalf("passing results not decided by the registered interpreter: %+v", result)
+	}
+	if stdout.String() != fixtureTestOutput {
 		t.Fatalf("raw output changed: %q", stdout.String())
 	}
 	if len(fake.imports) != 1 || fake.imports[0] != suite.TestOrigin {
@@ -273,14 +303,16 @@ func TestExecuteSubstitutesInputReferences(t *testing.T) {
 	}
 }
 
-func TestExecuteOutcomes(t *testing.T) {
-	changeStaged := func(command pipeline.IsolatedCommand) {
-		if command.Offline {
-			staged := command.Inputs[0].Source
-			_ = os.Chmod(staged, 0o700)
-			_ = os.WriteFile(staged, []byte("changed"), 0o700)
-		}
+// changeStaged rewrites the staged input while the test command runs.
+func changeStaged(command pipeline.IsolatedCommand) {
+	if command.Offline {
+		staged := command.Inputs[0].Source
+		_ = os.Chmod(staged, 0o700)
+		_ = os.WriteFile(staged, []byte("changed"), 0o700)
 	}
+}
+
+func TestExecuteOutcomes(t *testing.T) {
 	timedOut := e.Wrap(e.CodeTimeout, pipeline.ErrCommandTimedOut, "container execution canceled")
 	for _, tc := range []struct {
 		name        string
@@ -617,5 +649,200 @@ func TestExecuteRefusesBeforeWork(t *testing.T) {
 		t.Fatal("nil bound validation executed")
 	} else {
 		catalogCode(t, err, e.CodeUsage)
+	}
+}
+
+// uninterpretedFixture binds the shipped contract registration without its
+// results declaration.
+func uninterpretedFixture(t *testing.T) *BoundValidation {
+	t.Helper()
+	raw := shippedContract(t)
+	declaration := []byte("results:\n  interpreter: go-test-json/v1\n  requiredPackages: [command-line-arguments]\n")
+	if !bytes.Contains(raw, declaration) {
+		t.Fatal("shipped contract no longer declares its interpreter")
+	}
+	root := t.TempDir()
+	writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), bytes.Replace(raw, declaration, nil, 1))
+	prepared, err := Prepare(t.Context(), root, []string{"nvke/nvkectl/contract"}, "local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound, _ := boundFixture(t, prepared)
+	return bound
+}
+
+func TestExecuteInterpretsResults(t *testing.T) {
+	skipped := "raw test output\n" + passingGoTests(cliPackage) + goTestEvents(goTestEvent("skip", contractPackage, ""))
+	testOutput := func(output string) func(pipeline.IsolatedCommand) string {
+		return func(command pipeline.IsolatedCommand) string {
+			if command.Offline {
+				return output
+			}
+			return ""
+		}
+	}
+	for _, tc := range []struct {
+		name          string
+		uninterpreted bool
+		setup         func(*testing.T, *fakeExecutor)
+		status        SuiteStatus
+		exitCode      int
+		code          e.Code // empty for success
+		interpreter   string
+		reason        string
+	}{
+		{"passed", false, func(*testing.T, *fakeExecutor) {}, StatusPassed, 0, "", GoTestJSONInterpreter, ""},
+		{"skipped-at-exit-zero", false, func(_ *testing.T, f *fakeExecutor) { f.output = testOutput(skipped) },
+			StatusFailed, 0, e.CodeBuildFailed, GoTestJSONInterpreter, "go-test-json/v1: "},
+		{"no-tests-at-exit-zero", false, func(_ *testing.T, f *fakeExecutor) { f.output = testOutput("raw test output\n") },
+			StatusFailed, 0, e.CodeBuildFailed, GoTestJSONInterpreter, "go-test-json/v1: "},
+		{"required-package-missing-at-exit-zero", false, func(_ *testing.T, f *fakeExecutor) { f.output = testOutput(passingGoTests(cliPackage)) },
+			StatusFailed, 0, e.CodeBuildFailed, GoTestJSONInterpreter, "go-test-json/v1: "},
+		// A failed process keeps the process verdict; the interpreter did not decide.
+		{"exit-status-with-passing-output", false, func(t *testing.T, f *fakeExecutor) { f.results = []error{nil, exitStatus(t, 2)} },
+			StatusFailed, 2, e.CodeBuildFailed, "", "exited with status 2"},
+		// Acquisition output is not test output.
+		{"acquisition-output-not-interpreted", false, func(_ *testing.T, f *fakeExecutor) {
+			f.output = func(command pipeline.IsolatedCommand) string {
+				if command.Offline {
+					return fixtureTestOutput
+				}
+				return goTestEvents(goTestEvent("fail", contractPackage, ""))
+			}
+		}, StatusPassed, 0, "", GoTestJSONInterpreter, ""},
+		// A later execution error replaces the interpreted verdict.
+		{"bytes-changed-after-interpreted-pass", false, func(_ *testing.T, f *fakeExecutor) { f.during = changeStaged },
+			StatusExecutionError, 0, e.CodeVerifyFailed, GoTestJSONInterpreter, "bytes changed"},
+		{"bytes-changed-after-interpreted-failure", false, func(_ *testing.T, f *fakeExecutor) {
+			f.output, f.during = testOutput(skipped), changeStaged
+		}, StatusExecutionError, 0, e.CodeVerifyFailed, GoTestJSONInterpreter, "bytes changed"},
+		// The kept copy of the test output is bounded; the stream itself is not.
+		{"output-at-limit", false, func(_ *testing.T, f *fakeExecutor) { f.outputLimit = int64(len(fixtureTestOutput)) },
+			StatusPassed, 0, "", GoTestJSONInterpreter, ""},
+		{"output-over-limit", false, func(_ *testing.T, f *fakeExecutor) { f.outputLimit = int64(len(fixtureTestOutput)) - 1 },
+			StatusExecutionError, 0, e.CodeBuildFailed, "", "suite output exceeded"},
+		// Cancellation after the command exits 0 is not an interpreted failure.
+		{"canceled-after-exit-zero", false, func(_ *testing.T, f *fakeExecutor) {
+			f.output, f.during = testOutput(skipped), func(pipeline.IsolatedCommand) { f.cancel() }
+		}, StatusExecutionError, 0, e.CodeTimeout, "", "canceled"},
+		// Without a declared interpreter, the verdict follows the process outcome.
+		{"uninterpreted-exit-zero", true, func(_ *testing.T, f *fakeExecutor) { f.output = testOutput("raw test output\n") },
+			StatusPassed, 0, "", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var bound *BoundValidation
+			if tc.uninterpreted {
+				bound = uninterpretedFixture(t)
+			} else {
+				bound, _ = boundFixture(t, preparedFixture(t))
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			fake, root := &fakeExecutor{t: t, cancel: cancel}, t.TempDir()
+			tc.setup(t, fake)
+			var stdout bytes.Buffer
+			result, err := bound.execute(ctx, "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: root, Stdout: &stdout}, fake.executor())
+			if tc.code == "" && err != nil {
+				t.Fatal(err)
+			}
+			if tc.code != "" {
+				catalogCode(t, err, tc.code)
+			}
+			if result.Status != tc.status || result.Interpreter != tc.interpreter || result.ExitCode == nil || *result.ExitCode != tc.exitCode ||
+				result.Termination != TerminationExited || result.Cleanup != CleanupComplete || !strings.Contains(result.Reason, tc.reason) {
+				t.Fatalf("execution %+v", result)
+			}
+			// Interpretation never alters the raw output stream.
+			want := ""
+			for _, command := range fake.commands {
+				if fake.output != nil {
+					want += fake.output(command)
+				} else if command.Offline {
+					want += fixtureTestOutput
+				}
+			}
+			if stdout.String() != want {
+				t.Fatalf("raw output changed: %q", stdout.String())
+			}
+			requireEmptyRoot(t, root)
+		})
+	}
+}
+
+func TestHostExecutorBoundsKeptOutput(t *testing.T) {
+	if limit := hostExecutor().outputLimit; limit != maxSuiteOutputBytes {
+		t.Fatalf("host executor keeps up to %d bytes, want %d", limit, maxSuiteOutputBytes)
+	}
+}
+
+func TestKeptOutputStopsAtLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		writes   []string
+		kept     string
+		overflow bool
+	}{
+		{"under", []string{"ab", "c"}, "abc", false},
+		{"at", []string{"ab", "cd"}, "abcd", false},
+		{"over", []string{"ab", "cde"}, "ab", true},
+		// A write that would fit after an overflow is not kept either.
+		{"after-overflow", []string{"ab", "cde", "f"}, "ab", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var kept bytes.Buffer
+			output := &keptOutput{file: &kept, left: 4}
+			for _, write := range tc.writes {
+				if n, err := output.Write([]byte(write)); n != len(write) || err != nil {
+					t.Fatalf("write %q = %d, %v", write, n, err)
+				}
+			}
+			if kept.String() != tc.kept || output.overflow != tc.overflow {
+				t.Fatalf("kept %q overflow %v", kept.String(), output.overflow)
+			}
+		})
+	}
+}
+
+// overlapWriter records whether two writes ever overlapped.
+type overlapWriter struct {
+	active, overlapped atomic.Bool
+}
+
+func (o *overlapWriter) Write(p []byte) (int, error) {
+	if !o.active.CompareAndSwap(false, true) {
+		o.overlapped.Store(true)
+		return len(p), nil
+	}
+	time.Sleep(time.Millisecond)
+	o.active.Store(false)
+	return len(p), nil
+}
+
+// A caller may pass one writer for both streams; the commands' copies of
+// stdout and stderr then must not write to it concurrently.
+func TestExecuteSerializesSharedOutputWriter(t *testing.T) {
+	bound, _ := boundFixture(t, preparedFixture(t))
+	shared := &overlapWriter{}
+	fake := &fakeExecutor{t: t}
+	fake.writers = func(stdout, stderr io.Writer) {
+		// os/exec copies one writer passed as both streams through one pipe.
+		if stdout == stderr {
+			return
+		}
+		var wg sync.WaitGroup
+		for _, w := range []io.Writer{stdout, stderr} {
+			wg.Go(func() {
+				for range 20 {
+					_, _ = w.Write([]byte("x"))
+				}
+			})
+		}
+		wg.Wait()
+	}
+	if _, err := bound.execute(t.Context(), "nvke/nvkectl/contract", ExecuteOptions{WorkspaceRoot: t.TempDir(), Stdout: shared, Stderr: shared}, fake.executor()); err != nil {
+		t.Fatal(err)
+	}
+	if shared.overlapped.Load() {
+		t.Fatal("stdout and stderr wrote to the shared writer concurrently")
 	}
 }

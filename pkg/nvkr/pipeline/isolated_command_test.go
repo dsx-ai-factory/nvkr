@@ -443,3 +443,11 @@ func runIsolatedFixture(t *testing.T, command IsolatedCommand, run func(RunOptio
 	t.Helper()
 	return runIsolatedCommand(t.Context(), "nvkr-fixture", command, io.Discard, io.Discard, run, cleanup)
 }
+
+func unexpectedArtifactCleanup(t *testing.T) reaperCleanupCommand {
+	t.Helper()
+	return func(context.Context, time.Duration, string, []string) error {
+		t.Error("successful invocation requested cleanup")
+		return nil
+	}
+}

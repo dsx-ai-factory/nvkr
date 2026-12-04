@@ -481,10 +481,9 @@ The CLI supplies the explicit anonymous-registry default; SDK callers must selec
 complete host-scoped credentials themselves. The alias exposes future changes to that owner and remains
 an explicit SDK coupling, like `LocalRunOptions` below.
 
-The provisional diagnostic methods `ListValidators`, `DescribeValidator` and `PrepareValidatorProfile`
-delegate to `validation` for catalog discovery and frozen local-plan admission (ADR-24).
-`ValidatorDescription`, `ValidatorInvocation` and `ValidatorRuntime` alias that package's types, so changes
-to the provisional catalog/profile surfaces also affect `client/v1`. `RunValidators` delegates registration
+The provisional diagnostic methods `ListValidators` and `DescribeValidator` delegate registration discovery
+to `validation` (ADR-24), and `ValidatorDescription` aliases its registration type, so changes to the
+provisional registration schema also affect `client/v1`. `RunValidators` delegates registration
 selection, Run binding or building, suite execution and the ValidationResult to `validation.Run`;
 `ValidationRequest`, `ValidationBuildRequest` and `ValidationResult` alias that package's types. They provide no
 authenticated receipt, artifact membership or qualification authority. The corresponding hidden CLI group is

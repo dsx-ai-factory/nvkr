@@ -126,9 +126,9 @@ func TestRunRecordsEverySelectedSuite(t *testing.T) {
 	if document["schemaVersion"] != ResultSchemaVersion || hasAPIVersion || hasKind || document["build"].(map[string]any)["run"] == nil {
 		t.Fatalf("record header: %s", raw)
 	}
-	// No interpreter decided: the record says so explicitly, as ADR-24 §7 requires.
-	if interpreter, ok := suite["results"].(map[string]any)["interpreter"]; !ok || interpreter != nil {
-		t.Fatalf("results.interpreter must be present and null: %s", raw)
+	// The record names the interpreter that decided, as ADR-24 §7 requires.
+	if interpreter := suite["results"].(map[string]any)["interpreter"]; interpreter != GoTestJSONInterpreter {
+		t.Fatalf("results.interpreter must name %s: %s", GoTestJSONInterpreter, raw)
 	}
 }
 
@@ -188,6 +188,11 @@ func TestRunOverallStatusAndError(t *testing.T) {
 			for i, want := range tc.statuses {
 				if got := result.Suites[i].Results.Status; got == nil || *got != want {
 					t.Fatalf("suite %d status %v, want %s", i, got, want)
+				}
+				// Only an exit-zero suite is interpreted; a process failure records no interpreter.
+				interpreter := result.Suites[i].Results.Interpreter
+				if (want == StatusPassed) != (interpreter != nil && *interpreter == GoTestJSONInterpreter) {
+					t.Fatalf("suite %d interpreter %v for status %s", i, interpreter, want)
 				}
 			}
 		})

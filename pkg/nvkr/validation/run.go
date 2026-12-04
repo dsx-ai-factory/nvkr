@@ -131,8 +131,7 @@ type ResultImage struct {
 
 // ResultVerdict is a suite's verdict; Status is null when the suite never ran.
 // Interpreter names the versioned result interpreter that decided; it is null
-// while no registration declares one, and the verdict then follows ADR-24's
-// interim process-outcome rule.
+// when none did, and the verdict then follows the process outcome.
 type ResultVerdict struct {
 	Status      *SuiteStatus `json:"status"`
 	Reason      string       `json:"reason,omitempty"`
@@ -283,6 +282,10 @@ func resultSuite(suite BoundSuite, execution SuiteExecution) ResultSuite {
 	if execution.Status != "" {
 		status := execution.Status
 		record.Results.Status = &status
+	}
+	if execution.Interpreter != "" {
+		interpreter := execution.Interpreter
+		record.Results.Interpreter = &interpreter
 	}
 	if execution.State == ExecutionNotStarted && execution.Reason == "" {
 		record.Results.Reason = "not started: validation was canceled"

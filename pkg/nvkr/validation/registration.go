@@ -41,6 +41,15 @@ type Registration struct {
 	Environment      map[string]string            `json:"environment,omitempty" yaml:"environment,omitempty"`
 	Requires         Requirements                 `json:"requires" yaml:"requires"`
 	Timeout          string                       `json:"timeout" yaml:"timeout"`
+	// Results is optional; without it the verdict follows the process outcome.
+	Results *Results `json:"results,omitempty" yaml:"results,omitempty"`
+}
+
+// Results declares the versioned interpreter that decides a suite's verdict
+// from its output when the command exits zero, and the packages it requires.
+type Results struct {
+	Interpreter      string   `json:"interpreter" yaml:"interpreter"`
+	RequiredPackages []string `json:"requiredPackages" yaml:"requiredPackages"`
 }
 
 // RegistrationInput names the exact Run output, producer component and format of one input role.
@@ -69,6 +78,8 @@ type Requirements struct {
 var (
 	environmentName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,255}$`)
 	inputReference  = regexp.MustCompile(`^inputs\.([a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)\.(path|version)$`)
+	// goPackage elements, like Go's import paths, neither start nor end with a dot.
+	goPackage = regexp.MustCompile(`^[A-Za-z0-9_~+-](?:[A-Za-z0-9._~+-]*[A-Za-z0-9_~+-])?(?:/[A-Za-z0-9_~+-](?:[A-Za-z0-9._~+-]*[A-Za-z0-9_~+-])?)*$`)
 )
 
 // validate checks one decoded registration against the identity derived from its path.
@@ -130,6 +141,14 @@ func (r *Registration) validate(id string) error {
 	timeout, err := time.ParseDuration(r.Timeout)
 	if err != nil || timeout <= 0 {
 		return usage("timeout requires a positive duration")
+	}
+	if r.Results != nil {
+		if r.Results.Interpreter != GoTestJSONInterpreter {
+			return usage("results.interpreter must be " + GoTestJSONInterpreter)
+		}
+		if !validList(r.Results.RequiredPackages, false, func(p string) bool { return len(p) <= 256 && goPackage.MatchString(p) }) {
+			return usage("results.requiredPackages requires 1..64 unique Go package paths")
+		}
 	}
 	sort.Strings(r.Requires.Platforms)
 	sort.Strings(r.Requires.Capabilities)
@@ -330,5 +349,8 @@ func (r Registration) detached() Registration {
 	r.Environment = maps.Clone(r.Environment)
 	r.Requires.Platforms = slices.Clone(r.Requires.Platforms)
 	r.Requires.Capabilities = slices.Clone(r.Requires.Capabilities)
+	if r.Results != nil {
+		r.Results = &Results{Interpreter: r.Results.Interpreter, RequiredPackages: slices.Clone(r.Results.RequiredPackages)}
+	}
 	return r
 }
