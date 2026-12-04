@@ -168,6 +168,38 @@ func TestSourceFetchRetryPreservesNonTransportErrors(t *testing.T) {
 	}
 }
 
+func TestSourceFetchRetryJoinedErrors(t *testing.T) {
+	gitErr := errors.New("synthetic fetch failure")
+	for _, tt := range []struct {
+		name        string
+		cleanup     error
+		wantCode    e.Code
+		wantSameErr bool
+	}{
+		{"uncoded cleanup", errors.New("synthetic cleanup failure"), e.CodeFetchFailed, false},
+		{"coded cleanup", e.New(e.CodeUsage, "synthetic cleanup failure"), e.CodeUsage, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			joined := errors.Join(gitErr, tt.cleanup)
+			err := fetchSourceWithRetry(t.Context(), "abc", "checkout", func(context.Context) error {
+				return joined
+			}, func(context.Context, time.Duration) error {
+				t.Fatal("unexpected retry")
+				return nil
+			}, nil, false)
+			if code(err) != tt.wantCode || !errors.Is(err, gitErr) || !errors.Is(err, tt.cleanup) {
+				t.Fatalf("code=%s, error=%v; want code %s and both causes", code(err), err, tt.wantCode)
+			}
+			if tt.wantSameErr && err != joined {
+				t.Fatalf("coded joined error was replaced: %v", err)
+			}
+			if !tt.wantSameErr && !strings.Contains(err.Error(), "source Git fetch of commit abc into checkout failed and its cleanup failed") {
+				t.Fatalf("missing fetch and cleanup context: %v", err)
+			}
+		})
+	}
+}
+
 func TestSourceFetchStderrRedaction(t *testing.T) {
 	for _, tt := range []struct {
 		name, input string

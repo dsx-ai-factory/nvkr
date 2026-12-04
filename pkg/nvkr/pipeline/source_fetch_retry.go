@@ -203,7 +203,11 @@ func fetchSourceWithRetry(ctx context.Context, commit, dir string, run func(cont
 		attemptErr := attemptCtx.Err()
 		cancel()
 		if sourceFetchMultipleErrors(err) {
-			return err // Preserve cleanup failures that arrive as joined errors, including on cancellation.
+			var coded *e.Error
+			if errors.As(err, &coded) {
+				return err // Preserve coded cleanup failures, including on cancellation.
+			}
+			return e.Wrap(e.CodeFetchFailed, err, "source Git fetch of commit %s into %s failed and its cleanup failed", commit, dir)
 		}
 		if ctx.Err() != nil {
 			return e.Wrap(e.CodeTimeout, ctx.Err(), "source Git fetch canceled")
