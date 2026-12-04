@@ -28,7 +28,7 @@ var sourceFetchTransport = regexp.MustCompile(`(?im)` +
 	`^(?:(?:fatal|error):[ \t]*)?(?:could not resolve host\b|connection (?:reset|timed out)\b)|` +
 	`^(?:fatal|error):[ \t]*early eof\b|` +
 	`^(?:fatal|error|fetch-pack|send-pack):[ \t]*unexpected disconnect\b|` +
-	`^(?:fatal|error):[ \t]*rpc failed;[ \t]*http/[0-9.]+\b|` +
+	`^(?:fatal|error):[ \t]*rpc failed;[ \t]*http/2[ \t]+stream[ \t]+[0-9]+[ \t]+was not closed cleanly:[ \t]*(?:internal_error|cancel|refused_stream|enhance_your_calm)\b|` +
 	`^(?:fatal|error):[ \t]*unable to access (?:'[^'\n]*'|url):[ \t]*(?:failed to connect\b|could not resolve host\b|connection (?:reset|timed out)\b|recv failure:[ \t]*connection reset by peer\b)`)
 var sourceFetchTruncationMarker = regexp.MustCompile(`(?m)^\.\.\. omitting [1-9][0-9]* bytes \.\.\.\n`)
 
