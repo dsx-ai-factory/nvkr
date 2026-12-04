@@ -129,6 +129,10 @@ func repin(ctx context.Context, root string, record Record, stage bool) ([]strin
 	// digest through the same owner. Never hash marshaled YAML or patch a digest
 	// based on its spelling alone.
 	states := map[string]catalogPair{}
+	var predecessors []struct {
+		catalog  *catalog.Catalog
+		provider editedRegistry
+	}
 	for _, name := range registries {
 		dir := filepath.Join(root, filepath.Dir(name))
 		// Tutorial templates with no lock are authored examples, not executable
@@ -144,15 +148,23 @@ func repin(ctx context.Context, root string, record Record, stage bool) ([]strin
 		if err := provider.rebindFragments(); err != nil {
 			return nil, err
 		}
-		updated, err := catalog.LoadContext(ctx, provider)
+		predecessors = append(predecessors, struct {
+			catalog  *catalog.Catalog
+			provider editedRegistry
+		}{old, provider})
+	}
+	// Finish every registry's fragment bindings before capturing any registry
+	// as another producer's authored file.
+	for _, predecessor := range predecessors {
+		updated, err := catalog.LoadContext(ctx, predecessor.provider)
 		if err != nil {
 			return nil, err
 		}
-		digest, err := old.SnapshotDigest()
+		digest, err := predecessor.catalog.SnapshotDigest()
 		if err != nil {
 			return nil, err
 		}
-		states[digest] = catalogPair{old, updated}
+		states[digest] = catalogPair{predecessor.catalog, updated}
 	}
 	pending := append([]string(nil), overlays...)
 	for len(pending) > 0 {
@@ -406,5 +418,29 @@ func (p editedRegistry) ReadFileTreeContext(ctx context.Context, name string) (m
 	if !ok {
 		return material.FileTree{}, e.New(e.CodeEngineCapability, "maintenance reader cannot capture authored files")
 	}
-	return reader.ReadFileTreeContext(ctx, name)
+	tree, err := reader.ReadFileTreeContext(ctx, name)
+	if err != nil {
+		return material.FileTree{}, err
+	}
+	for i := range tree.Entries {
+		entry := &tree.Entries[i]
+		if entry.Directory {
+			continue
+		}
+		key := filepath.ToSlash(filepath.Join(filepath.Dir(p.registry), filepath.FromSlash(entry.Path)))
+		change, tracked := p.edits[key]
+		if !tracked {
+			continue
+		}
+		if !bytes.Equal(entry.Data, change.before) {
+			return material.FileTree{}, e.New(e.CodeWriteConflict, "authored input changed during repin: %s", key)
+		}
+		entry.Data = bytes.Clone(change.after)
+		entry.Size = int64(len(entry.Data))
+		entry.Digest = fmt.Sprintf("sha256:%x", sha256.Sum256(entry.Data))
+	}
+	if err := material.ValidateFileTrees([]material.FileTree{tree}); err != nil {
+		return material.FileTree{}, err
+	}
+	return tree, nil
 }

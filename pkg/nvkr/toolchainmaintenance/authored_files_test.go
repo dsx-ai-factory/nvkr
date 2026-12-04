@@ -5,7 +5,9 @@ package toolchainmaintenance
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,6 +19,19 @@ import (
 )
 
 func TestRepinPreservesAuthoredFilesAndDiscoversNestedProducer(t *testing.T) {
+	testRepinAuthoredFiles(t, false, false)
+}
+
+func TestRepinRebindsCapturedNestedRegistry(t *testing.T) {
+	for _, fragments := range []bool{false, true} {
+		t.Run(fmt.Sprintf("fragments=%t", fragments), func(t *testing.T) {
+			testRepinAuthoredFiles(t, true, fragments)
+		})
+	}
+}
+
+func testRepinAuthoredFiles(t *testing.T, captureNested, fragments bool) {
+	t.Helper()
 	isolateGitEnvironment(t)
 	root := t.TempDir()
 	base := "inputs/catalogs/bundle"
@@ -31,6 +46,12 @@ func TestRepinPreservesAuthoredFilesAndDiscoversNestedProducer(t *testing.T) {
 	component["files"] = []string{"recipes", "args.yaml"}
 	component["toolArgs"] = append(component["toolArgs"].([]string), `{{.File "args.yaml"}}`)
 	nested := base + "/tools/disk-inspector"
+	if captureNested {
+		component["files"] = append(component["files"].([]string), "tools/disk-inspector/registry.yaml")
+		component["toolArgs"] = append(component["toolArgs"].([]string), `{{.File "tools/disk-inspector/registry.yaml"}}`)
+		registry["sources"].(map[string]any)["tool"].(map[string]any)["toolchainImagesByArch"] = map[string]string{"arm64": "registry.example/runner@" + digest("runner")}
+		registry["components"].(map[string]any)["ordinary"] = map[string]any{"fromSource": true, "source": "tool", "platforms": []string{"linux/arm64"}, "outputType": "host-package", "artifactPath": "tool", "buildCommand": []string{"go", "build", "-o", "tool", "."}}
+	}
 	for _, directory := range []string{base, nested} {
 		producer := registry
 		if directory == nested {
@@ -38,6 +59,16 @@ func TestRepinPreservesAuthoredFilesAndDiscoversNestedProducer(t *testing.T) {
 				"apiVersion": "nvkr.dev/catalog/v3", "kind": "SourceBuildRegistry",
 				"sources":    map[string]any{"tool": map[string]any{"repo": "https://example.invalid/tool", "toolchainImagesByArch": map[string]string{"arm64": oldImage}, "tool": registry["sources"].(map[string]any)["tool"].(map[string]any)["tool"]}},
 				"components": map[string]any{"tool": map[string]any{"fromSource": true, "source": "tool", "platforms": []string{"linux/arm64"}, "outputType": "host-package", "artifactPath": "tool", "buildCommand": []string{"go", "build", "-o", "tool", "."}}},
+			}
+			if fragments {
+				fragmentPath := filepath.Join(root, nested, "sources.yaml")
+				writeJSON(t, fragmentPath, map[string]any{"apiVersion": "nvkr.dev/catalog-fragment/v1", "kind": "CatalogFragment", "sources": producer["sources"]})
+				fragment, err := os.ReadFile(fragmentPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				delete(producer, "sources")
+				producer["imports"] = []any{map[string]any{"path": "sources.yaml", "sha256": fmt.Sprintf("%x", sha256.Sum256(fragment)), "sources": map[string]string{"tool": "tool"}}}
 			}
 		}
 		writeJSON(t, filepath.Join(root, directory, catalog.RegistryFile), producer)
@@ -49,6 +80,20 @@ func TestRepinPreservesAuthoredFilesAndDiscoversNestedProducer(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+	}
+	overlayPath := filepath.Join(root, "inputs/catalogs/variants/overlay.yaml")
+	if captureNested {
+		parent, err := catalog.LoadContext(t.Context(), catalog.Dir(filepath.Join(root, base)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		parentDigest, err := parent.SnapshotDigest()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ordinary := parent.Components["ordinary"]
+		writeJSON(t, overlayPath, catalog.Overlay{APIVersion: catalog.OverlayAPIVersion, Kind: catalog.OverlayKind, Name: "parent", RequiresCatalogDigest: parentDigest,
+			Components: map[string]catalog.ComponentReplacement{"ordinary": {Component: &ordinary}}})
 	}
 	for _, args := range [][]string{{"init", "--quiet"}, {"add", "inputs"}} {
 		if _, err := command(t.Context(), root, "git", args...); err != nil {
@@ -88,6 +133,23 @@ func TestRepinPreservesAuthoredFilesAndDiscoversNestedProducer(t *testing.T) {
 		after, err := os.ReadFile(name)
 		if err != nil || !bytes.Equal(raw, after) {
 			t.Fatalf("authored recipe was rewritten: %s: %v", name, err)
+		}
+	}
+	if captureNested {
+		parent, err := catalog.LoadContext(t.Context(), catalog.Dir(filepath.Join(root, base)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		overlay, err := catalog.LoadOverlayContext(t.Context(), overlayPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := catalog.ApplyStack(parent, overlay); err != nil {
+			t.Fatalf("parent overlay does not describe staged files: %v", err)
+		}
+		changed, err := repin(t.Context(), root, recordFixture(), true)
+		if err != nil || len(changed) != 0 {
+			t.Fatalf("repin not idempotent: %v %v", changed, err)
 		}
 	}
 }

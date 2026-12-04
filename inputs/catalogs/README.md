@@ -58,8 +58,9 @@ are designed, not present catalog entrypoints. The producer registry and lock st
 a fixture inventory belongs in `testdata/`, outside captured recipe files. Product owners review recipe
 values, bindings, install order and roles; NVKR maintainers own tool pins and execution contracts.
 
-Declared `files` subtrees must be excluded from producer-registry discovery, including maintenance, so
-`recipes/registry.yaml` is read only as AICR data. Ordinary nested producer catalogs remain discoverable.
+Declared `files` subtrees are excluded from producer-registry discovery, including maintenance. A non-NVKR
+`recipes/registry.yaml` is read as AICR data; an NVKR registry inside an owned subtree is rejected as an
+ownership error. Ordinary nested producer catalogs outside those subtrees remain discoverable.
 Discovery filtering, content capture and directory material staging are implemented and contract-tested.
 The management catalog and inventory consumer remain planned. The separate
 `aicr` to `accelerated-clusters` rename must coordinate locators and generated Plans without renaming
