@@ -1,7 +1,7 @@
 # ADR-01 — Canonical serialization & digest-addressing
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Implementation and test evidence do not
+- **Implementation maturity:** See [Acceptance evidence](#acceptance-evidence) for the implemented codec and identity boundaries. Implementation and test evidence do not
   constitute governance ratification.
 - **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.

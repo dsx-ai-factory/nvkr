@@ -502,7 +502,9 @@ or verify least-privilege scopes. Provision a project-limited read-only private-
 `read_api`), without write or broader account grants; an overprivileged token is not refused solely for
 its scopes. Keep API access and masking/protection
 policy scoped to the intended project and permitted pipeline sources; never put tokens in authored inputs,
-generated Plans or logs. The optional API-reader job-token route has instance-specific permission requirements. A separately provisioned `private-token` reader is the alternative mechanism.
+generated Plans or logs. The optional API-reader job-token route has instance-specific permission requirements; project/pipeline metadata,
+job-list and protected-branch reads have not been verified with this route. A separately provisioned
+`private-token` reader is the alternative mechanism.
 
 Artifact downloads may follow one authenticated provider redirect to a different HTTPS storage host,
 without forwarding API credentials. Selecting the provider also trusts its storage destinations; use

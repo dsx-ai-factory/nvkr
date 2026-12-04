@@ -360,8 +360,8 @@ authority. `artifact-publication` additionally verifies the complete held payloa
 and diagnostic pulling do not replace policy verification. Neither scope grants full-release/qualified
 acceptance or proves that independently accepted Releases work together.
 
-[Publication architecture](publication-architecture.md#signing-and-publication-order),
-[downstream ownership](adr/0019-clusterdefinition-and-provisioning-adapter-boundary.md#3-downstream-systems-own-deployment)
+See [Publication architecture](publication-architecture.md#signing-and-publication-order) and
+[downstream ownership](adr/0019-clusterdefinition-and-provisioning-adapter-boundary.md#3-downstream-systems-own-deployment).
 
 The current assembler cannot implement the parent option by accepting more references. Output-local roots
 are internal handoffs bound to one Definition, Environment and Plan, and one GitHub run. Ordered earlier

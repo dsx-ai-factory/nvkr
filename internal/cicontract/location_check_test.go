@@ -35,6 +35,8 @@ func TestRetiredPathChecksRejectOnlyTrackedRetiredPaths(t *testing.T) {
 	}{
 		{name: "definitions clean", target: "definitions-location-check",
 			tracked: []string{"inputs/definitions/nvke/core.yaml"}},
+		{name: "definitions untracked", target: "definitions-location-check",
+			untracked: []string{"definitions/nvke.yaml"}},
 		{name: "definitions tracked", target: "definitions-location-check",
 			tracked:   []string{"definitions/nvke.yaml"},
 			wantError: "authored Definitions belong under inputs/"},

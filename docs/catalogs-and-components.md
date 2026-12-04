@@ -371,8 +371,8 @@ leave exactly that one regular file. Like every selected component, the file is 
 An executable bundle installs it at `/usr/local/bin/<name>` with mode 0644, as it does tarball assets, never as
 an executable. A material is staged under its binding name, so name the binding with the
 extension the tool expects, such as `recipe.yaml` for AICR. For `outputType: oci-layout`, `{{.Output}}` is an
-absent path the tool creates, and it must leave exactly one OCI layout there. That form is reserved for bundle
-outputs, and selecting it fails until layout import is available. Execution requires Linux, and a Definition that selects `sbomTool` cannot yet include a
+absent path the tool creates, and it must leave exactly one OCI layout there. That form is admitted only for
+`bundle-oci` outputs, whose import owner validates and preserves the layout bytes. Execution requires Linux, and a Definition that selects `sbomTool` cannot yet include a
 `file` producer. [ADR-27](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0027-pinned-tool-producers.md)
 records the remaining limits.
 

@@ -187,9 +187,11 @@ these independent byte limits. The operation timeout is at most 3509 seconds, le
 cleanup plus 30 seconds of clock skew and one second of expiry precision within a one-hour workload session.
 A temporary session must cover
 both deadlines; insufficient lifetime fails before writes. SDK callers use the same publication owner and
-byte-provider interface. A consumer restores
-the original closure and verifies every original proof and exact input/output binding under its own policy;
-an inventory, ETag or S3 metadata alone is not authenticity evidence.
+byte-provider interface. A consumer uses lifecycle's
+[`Consumer.VerifyObjectPublication`](https://github.com/dsx-ai-factory/nvkr/blob/main/pkg/nvkr/lifecycle/object_publication_verify.go)
+to restore the original closure and verify every original proof and exact input/output binding under its own
+policy, with the originating invocation and an issued exact-input expectation. No public CLI/client adapter
+exposes this full-mirror verification path. An inventory, ETag or S3 metadata alone is not authenticity evidence.
 
 This is artifact publication. Serving an APT repository, extracting a new boot-file format, booting a disk,
 installing a package and qualifying a release retain their separate contracts and acceptance evidence.

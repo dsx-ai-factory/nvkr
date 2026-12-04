@@ -46,7 +46,7 @@ workflows; consumers verify the results with standard tooling and no NVKR softwa
   virtualization-pool exception for disk jobs. Pool isolation and capacity require separate evidence.
 - Evidence for every acceptance criterion is a workflow run URL plus, where a consumer can check the criterion, a
   consumer-side verification transcript, and, for negative criteria, the run log showing the refusal and its error
-  code. All of it is recorded in PR descriptions, Run links and release notes.
+  code. The release notes link this evidence through PR descriptions and Run links.
 
 **Public objects.**
 
@@ -183,9 +183,9 @@ any CI engine other than GitHub Actions.
 - Continuous integration is green on Linux: the full automated test suite including concurrency-safety checks, static analysis, and the regeneration check. Tests cover the signing step refusing a digest that differs from the run record, the build step's re-hash rejecting altered bytes, the fetch credential being absent from every build step, and finalization refusing a Run whose required output is missing or altered after job transport or whose provenance predicate does not match the plan.
 - An independent review of the trust-bearing code (pipeline helper, signing adapter, provenance predicate, finalization, signing and verification steps, trigger and credential model) is closed with no open critical findings.
 - The decision records that define the `pipeline-attested` tier and the three source lanes, the production-provenance predicate, the keyless signing model and the cosign executable pin, the trigger, identity, and credential rules, the private-mirror arrangement, and the v1 relaxation of builder-profile and byte-identity requirements are approved by named deciders; contributor guidance points to them.
-- Repository settings are captured in the evidence log: branch protection requiring review on the default branch; code ownership over the workflows, generator, helper, and signing code; publish and sign jobs confined to a protected environment restricted to the default branch and manual dispatch.
+- Repository settings are linked from the release notes: branch protection requiring review on the default branch; code ownership over the workflows, generator, helper, and signing code; publish and sign jobs confined to a protected environment restricted to the default branch and manual dispatch.
 - Consumer instructions are published: the exact commands, the build-workflow identity, the issuer, and the registry access needed.
-- The evidence log records the run URL, commit, definition digest, published reference, cosign version and digest, the consumer transcript, and the transparency-log index.
+- The release notes link the run URL, commit, definition digest, published reference, cosign version and digest, the consumer transcript, and the transparency-log index.
 
 ---
 
@@ -265,7 +265,7 @@ incomplete; a build failure cannot create an implicit deferral.
 
 **Definition of done**
 - Tests cover tag-move refusal for image, blob, and package pushes; skip-if-present idempotency; wrapped-build policy rejecting undeclared privilege, network or credentials before any output is written; the credential-free build phase; release membership rejecting a member digest that differs from the published digest; optional embedded metadata that is omitted, agrees with its pinned upstream reference, or fails because referenced upstream metadata is missing, malformed or inconsistent.
-- The evidence log has one row per artifact-matrix row: published reference and digest with its source lane, "inside the OS image" (node-agent, Kubernetes, CNI, and spire-agent if so decided), or the deferral reason and date; plus the single run URL from criterion 5 and the consumer transcripts from criteria 1-4.
+- The release notes link evidence for each artifact-matrix row: published reference and digest with its source lane, "inside the OS image" (node-agent, Kubernetes, CNI, and spire-agent if so decided), or the deferral reason and date; plus the single run URL from criterion 5 and the consumer transcripts from criteria 1-4.
 - Every fallback taken and every deferral is recorded in the owning decision record and this specification's artifact source/delivery matrix.
 - An independent review of the publication code, the wrapped-build policy (where privilege and network are allowed, and that no credential is present), and the definition and lockfile changes is closed.
 - The OS-build feasibility result (entrypoint, container, privilege, network, disk, wall time, output size, registry blob limit) and the owner decisions (OS build path, NVKE image path, spire-agent placement, NVKE images outside the OS image) are recorded.
@@ -431,7 +431,7 @@ anti-rollback guarantees on revocation; cluster-scoped qualification.
 **Definition of done**
 - Tests cover the pin refresh end to end on a fixture definition and lockfile, deterministic serialization of the release manifest, the "already released" no-op on a re-run, tag immutability and conditional tag creation against a registry, the channel winner rule, the interrupted-publication re-run, the revocation marker's shape and role, and release-scope verification rejecting a revoked digest.
 - An independent review of the release step, the pin tooling, the revocation dispatch's identity and environment restriction, and the pin-update workflow (App permission scope, key storage and rotation, least privilege, code-owner approval required, and the repository settings that protect the pull-request branch) is closed before the release run is declared evidence; the final decision-record text is reviewed.
-- The evidence log records the pull request URL, run URLs, manifest reference, consumer transcripts, the tag-move refusal, the overlapping-run and interrupted-run logs, and the revocation transcript.
+- The release notes link the pull request URL, run URLs, manifest reference, consumer transcripts, the tag-move refusal, the overlapping-run and interrupted-run logs, and the revocation transcript.
 - The owning decision records are final, including the release-manifest and revocation-marker schemas registered before implementation, the tag rule, the winner rule and the durable-record store and retention period; contributor guidance (including the explicit list of capabilities excluded from v1) and this specification's artifact source/delivery matrix match what shipped.
 
 ---
