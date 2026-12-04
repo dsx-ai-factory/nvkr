@@ -5,6 +5,8 @@ package lifecycle
 
 import (
 	"context"
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -235,6 +237,39 @@ func TestReadReleaseBuildRefusesATektonPolicy(t *testing.T) {
 	assertCode(t, err, e.CodeEngineCapability)
 	if probe.rootCalls != 0 {
 		t.Fatal("the root was verified against a builder identity built from an empty hosted source")
+	}
+}
+
+// The public entry point refuses a Tekton policy right after loading it, before
+// the pinned signature tool is looked at. The policy names a signature tool that
+// does not exist, so a refusal that came after the tool check would carry another
+// code.
+func anonymousQualificationOptions() QualificationRuntimeOptions {
+	var options QualificationRuntimeOptions
+	options.Registry.Anonymous = true
+	return options
+}
+
+func TestReadReleaseBuildRefusesATektonPolicyBeforeTouchingTheSignatureTool(t *testing.T) {
+	policy := tektonPolicyFixture(t)
+	policy.Cosign.Path = filepath.Join(t.TempDir(), "no-such-cosign")
+	raw, err := json.Marshal(policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "policy.json")
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadReleaseBuild(t.Context(), releaseBuildReference, path, anonymousQualificationOptions())
+	if err == nil {
+		t.Fatalf("a description was returned: %+v", got)
+	}
+	assertCode(t, err, e.CodeEngineCapability)
+	// A missing signature tool is refused with the same code, so the message says
+	// which refusal came first.
+	if !strings.Contains(err.Error(), "Tekton qualification policy") || strings.Contains(err.Error(), "cosign executable") {
+		t.Fatalf("err = %v, want the Tekton refusal and not the signature tool check", err)
 	}
 }
 

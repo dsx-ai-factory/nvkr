@@ -21,7 +21,7 @@ import (
 // complete source Run. The returned receipt owns its source and payload lifetime.
 // Neither a detached description nor an unsigned local Run can restore it.
 func CheckQualificationReference(ctx context.Context, reference, policyPath string, options QualificationRuntimeOptions) (*ArtifactCheckReceipt, *ArtifactCheckDescription, error) {
-	policy, consumer, err := prepareQualificationReference(ctx, reference, policyPath, options)
+	policy, consumer, err := prepareQualificationReference(ctx, reference, policyPath, options, nil)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -35,7 +35,10 @@ func CheckQualificationReference(ctx context.Context, reference, policyPath stri
 // transport, loads the policy, pins and preflights the signature tool, and builds
 // the consumer that holds the producer trust. The full artifact check and the
 // fast read of a release's build both start here, so they cannot drift apart.
-func prepareQualificationReference(ctx context.Context, reference, policyPath string, options QualificationRuntimeOptions) (QualificationPolicy, *Consumer, error) {
+// admitPolicy, when it is not nil, runs on the loaded policy before the signature
+// tool is snapshotted, so a caller that cannot use some policy refuses it before
+// any local executable work.
+func prepareQualificationReference(ctx context.Context, reference, policyPath string, options QualificationRuntimeOptions, admitPolicy func(QualificationPolicy) error) (QualificationPolicy, *Consumer, error) {
 	if err := admitQualificationRun(ctx); err != nil {
 		return QualificationPolicy{}, nil, err
 	}
@@ -48,6 +51,11 @@ func prepareQualificationReference(ctx context.Context, reference, policyPath st
 	policy, err := LoadQualificationPolicy(ctx, policyPath)
 	if err != nil {
 		return QualificationPolicy{}, nil, err
+	}
+	if admitPolicy != nil {
+		if err := admitPolicy(policy); err != nil {
+			return QualificationPolicy{}, nil, err
+		}
 	}
 	binary := policy.Cosign.Path
 	if binary == "" {

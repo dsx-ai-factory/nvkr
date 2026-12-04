@@ -91,11 +91,21 @@ type authenticateRootFunc func(context.Context, string, VerificationPolicy) (rel
 // fails the read with CodeProvenanceMissing, which is how a release built before
 // SBOMs recorded the tag presents.
 func ReadReleaseBuild(ctx context.Context, reference, policyPath string, options QualificationRuntimeOptions) (ReleaseBuild, error) {
-	policy, consumer, err := prepareQualificationReference(ctx, reference, policyPath, options)
+	policy, consumer, err := prepareQualificationReference(ctx, reference, policyPath, options, refuseTektonPolicy)
 	if err != nil {
 		return ReleaseBuild{}, err
 	}
 	return readReleaseBuildWithPolicy(ctx, reference, policy, consumer.authenticateRoot)
+}
+
+// refuseTektonPolicy refuses a policy that names no hosted producer workflow. The
+// release root is verified against that workflow, so a Tekton policy has nothing
+// to verify it against.
+func refuseTektonPolicy(policy QualificationPolicy) error {
+	if policy.Tekton != nil {
+		return e.New(e.CodeEngineCapability, "release build reading verifies a GitHub hosted producer and cannot use a Tekton qualification policy")
+	}
+	return nil
 }
 
 // readReleaseBuildWithPolicy keeps ownership and exact-binding checks in one
@@ -115,10 +125,8 @@ func readReleaseBuildWithPolicy(ctx context.Context, reference string, policy Qu
 	if err := policy.Validate(); err != nil {
 		return ReleaseBuild{}, err
 	}
-	// The root is verified against the hosted producer workflow the policy names,
-	// and a Tekton policy names none.
-	if policy.Tekton != nil {
-		return ReleaseBuild{}, e.New(e.CodeEngineCapability, "release build reading verifies a GitHub hosted producer and cannot use a Tekton qualification policy")
+	if err := refuseTektonPolicy(policy); err != nil {
+		return ReleaseBuild{}, err
 	}
 	if authenticateRoot == nil {
 		return ReleaseBuild{}, e.New(e.CodeInternal, "release build dependencies are incomplete")
