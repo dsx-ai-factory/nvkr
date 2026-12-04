@@ -126,7 +126,10 @@ forms never coexist. It regenerates affected Plans, preserves existing signed re
 identity changes, including whether the re-declared inventory's Build identity changes. Equality with the
 old projection is not assumed. [#619](https://github.com/dsx-ai-factory/nvkr/issues/619) owns the versioning
 mechanism and removal of the current-form text above. This decision does not mandate a new schema major.
-Existing admitted behavior stays until that migration lands.
+Existing admitted behavior stays until that migration lands. Migration acceptance under #619 must verify
+a pre-migration signed record with nonempty `derivedOutputs` using its original digest and output
+attribution. Newly authored inputs mixing `derivedOutputs` and ordinary composite-owned `outputs` must
+be rejected. Historical verification does not read an old declaration as the replacement form.
 
 ### 2. Admission happens before any catalog, network, subprocess or output work
 

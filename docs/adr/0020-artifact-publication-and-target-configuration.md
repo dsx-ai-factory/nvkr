@@ -54,7 +54,9 @@ and installer derivations remain unadmitted and fail closed.
 
 The designed management-bundle extension in [ADR-34](0034-management-cluster-bundle-inputs.md) moves the
 derivation to a catalog `release-inventory` component emitting one regular file. Its canonical tagged
-`nvkr.build` projection retains the schema, prefix and sorted named material formats and Build Digests.
+`nvkr.build` projection retains the schema, prefix and sorted tuples of inventory key, selected output
+name, format and Build Digest. Rebinding a key to another output changes identity even when their formats
+and Build Digests match; equal Build Digests do not authorize sibling package or reference substitution.
 Standalone delivery retains the archive above. Recipe and bundle builds consume the authenticated file
 after sibling packaging, so publication binding propagates through their material edges. The compiler
 computes publication requirements from the complete closure and refuses build-only or attempt-relocated
