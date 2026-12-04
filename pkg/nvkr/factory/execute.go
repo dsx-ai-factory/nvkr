@@ -99,21 +99,23 @@ func ExecuteNode(ctx context.Context, plan *Plan, nodeID string, stdout, stderr 
 	return newOperationSession(plan, compiledPlacement(plan), stdout, stderr).dispatch(ctx, plan, node)
 }
 
-// localRunFromEnvironment gives a local profile operation the Run-wide start
-// its launcher names. It describes the invocation and grants nothing a local
-// Run does not already have. Outside that Run no operation can bind the
-// invocation, so none runs; other Plans are returned unchanged.
+// localRunFromEnvironment propagates the Run-wide start its launcher names, so
+// a contained operation binds the same invocation. The value is descriptive and
+// caller-supplied, not proof that RunLocal launched the operation; it grants
+// nothing, and signing still needs its own key admission. An operation with no
+// start has no invocation to bind, so none runs; other Plans are unchanged.
 func localRunFromEnvironment(plan *Plan, lookup func(string) string) (*Plan, error) {
 	if plan.Environment.LocalPublication == nil {
 		return plan, nil
 	}
 	raw := lookup(localRunStartedVariable)
 	if raw == "" {
-		return nil, e.New(e.CodeEngineCapability, "local publication profile operations run only inside their local Run")
+		return nil, e.New(e.CodeEngineCapability, "local publication profile operations require the start their local Run names in %s", localRunStartedVariable)
 	}
 	started, err := time.Parse(time.RFC3339Nano, raw)
-	if err != nil {
-		return nil, e.New(e.CodeUsage, "%s requires an RFC 3339 instant", localRunStartedVariable)
+	// The zero instant is how a Plan says it has no local Run.
+	if err != nil || started.IsZero() {
+		return nil, e.New(e.CodeUsage, "%s requires a nonzero RFC 3339 instant", localRunStartedVariable)
 	}
 	run := *plan
 	run.localRun = started.UTC()
