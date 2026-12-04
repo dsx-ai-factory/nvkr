@@ -197,6 +197,13 @@ func TestLocalPublicationRunAdmission(t *testing.T) {
 	if err := os.WriteFile(key, []byte("synthetic"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	sized := func(name string, size int) string {
+		path := filepath.Join(filepath.Dir(key), name)
+		if err := os.WriteFile(path, make([]byte, size), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
 	sigstore := localPublicationPlan(t, func(environment *authored.Environment) {
 		environment.Signing.Identity = "^" + regexp.QuoteMeta(authored.LocalSigstoreIdentity) + "$"
 		environment.Signing.Issuer = authored.LocalSigstoreIssuer
@@ -227,6 +234,9 @@ func TestLocalPublicationRunAdmission(t *testing.T) {
 		{"publish with a relative key path", plan, "cosign.key", "", LocalRunOptions{Publish: true}, linux(e.CodeTrustPolicyMissing)},
 		{"publish with a missing key", plan, key + ".missing", "", LocalRunOptions{Publish: true}, linux(e.CodeTrustPolicyMissing)},
 		{"publish with a key directory", plan, filepath.Dir(key), "", LocalRunOptions{Publish: true}, linux(e.CodeTrustPolicyMissing)},
+		{"publish with an empty key", plan, sized("empty.key", 0), "", LocalRunOptions{Publish: true}, linux(e.CodeTrustPolicyMissing)},
+		{"publish with a key at the signer bound", plan, sized("bound.key", sign.MaxLocalKeyBytes), "", LocalRunOptions{Publish: true}, linux("")},
+		{"publish with an oversized key", plan, sized("oversized.key", sign.MaxLocalKeyBytes+1), "", LocalRunOptions{Publish: true}, linux(e.CodeTrustPolicyMissing)},
 		{"publish inside GitHub Actions", plan, key, "true", LocalRunOptions{Publish: true}, linux(e.CodeEngineCapability)},
 		{"publish with private Sigstore", sigstore, key, "", LocalRunOptions{Publish: true}, linux(e.CodeEngineCapability)},
 		{"publish with public keyless", keyless, key, "", LocalRunOptions{Publish: true}, linux(e.CodeEngineCapability)},

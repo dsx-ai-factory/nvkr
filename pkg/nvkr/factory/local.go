@@ -29,6 +29,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/progress"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sign"
 )
 
 const (
@@ -531,8 +532,13 @@ func localSigningKeyPath() (string, error) {
 	if !filepath.IsAbs(path) {
 		return "", e.New(e.CodeTrustPolicyMissing, "local publication profile signing requires %s to name an absolute private key path", LocalSigningKeyVariable)
 	}
-	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
 		return "", e.New(e.CodeTrustPolicyMissing, "local publication profile signing key named by %s is not a regular file", LocalSigningKeyVariable)
+	}
+	// The signer re-checks this bound when it reads the key after admission.
+	if info.Size() == 0 || info.Size() > sign.MaxLocalKeyBytes {
+		return "", e.New(e.CodeTrustPolicyMissing, "local publication profile signing key named by %s is empty or larger than %d bytes", LocalSigningKeyVariable, sign.MaxLocalKeyBytes)
 	}
 	return path, nil
 }
