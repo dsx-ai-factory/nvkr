@@ -149,8 +149,9 @@ run URL and tested commit in your PR.
 
 ### Enable the merge queue (repository administrators)
 
-After the merge-group workflow change reaches `main`, confirm that the CLI
-interface-gate fix is present and the full push-to-`main` gate succeeds. Then edit
+After the merge-group workflow change reaches `main`, confirm that the
+[CLI interface-gate fix](https://github.com/dsx-ai-factory/nvkr/pull/670)
+is present and the full push-to-`main` gate succeeds. Then edit
 the active repository ruleset targeting `main` under **Settings → Rules → Rulesets** and enable **Require
 merge queue** (`merge_queue`). Keep the required `gate` check from GitHub Actions,
 the existing review requirements, and squash merging enabled. Start with these
