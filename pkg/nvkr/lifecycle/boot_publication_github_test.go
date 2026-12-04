@@ -122,6 +122,57 @@ func TestBootPhaseAccessBindsOnlyItsDestinationReader(t *testing.T) {
 	}
 }
 
+func TestBootPhaseAccessResolvesExpectedBucketOwner(t *testing.T) {
+	plan := githubBootPhasePlan(t, "anonymous")
+	request, _, err := factory.BootPhaseForNode(plan, "publish-boot/boot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const synthetic = "210987654321"
+	for _, tc := range []struct {
+		name      string
+		reference string
+		value     string
+		want      string
+		code      e.Code
+	}{
+		{name: "literal ignores a stray variable", value: "999999999999", want: "123456789012"},
+		{name: "reference", reference: "github:BOOT_OWNER", value: synthetic, want: synthetic},
+		{name: "reference unset", reference: "github:BOOT_OWNER", code: e.CodeTrustPolicyMissing},
+		{name: "reference short", reference: "github:BOOT_OWNER", value: "12345678901", code: e.CodeTrustPolicyMissing},
+		{name: "reference long", reference: "github:BOOT_OWNER", value: "1234567890123", code: e.CodeTrustPolicyMissing},
+		{name: "reference not digits", reference: "github:BOOT_OWNER", value: "12345678901x", code: e.CodeTrustPolicyMissing},
+		{name: "reference padded", reference: "github:BOOT_OWNER", value: " 21098765432", code: e.CodeTrustPolicyMissing},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			destination := request.Destination
+			s3 := *destination.S3
+			if tc.reference != "" {
+				s3.ExpectedBucketOwner, s3.ExpectedBucketOwnerRef = "", tc.reference
+			}
+			destination.S3 = &s3
+			access, err := admitBootPhaseAccess(plan, destination, githubBootLookup(func(v map[string]string) {
+				if tc.value != "" {
+					v[factory.ObjectBucketOwnerEnv] = tc.value
+				}
+			}), http.DefaultClient)
+			if tc.code != "" {
+				requireBootPolicyCode(t, err, tc.code)
+				if err != nil && tc.value != "" && strings.Contains(err.Error(), tc.value) {
+					t.Fatal("refusal echoed the owner variable")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if access.store.ExpectedBucketOwner != tc.want {
+				t.Fatal("phase access asserts the wrong bucket owner")
+			}
+		})
+	}
+}
+
 func TestBootPhaseRecordNeverReplaces(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "records", "boot.json")
 	if err := writeBootPhaseRecord(path, delivery.StoredObject{VersionID: "v1"}); err != nil {

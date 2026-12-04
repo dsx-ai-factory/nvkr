@@ -158,7 +158,7 @@ jobs:
         run: |
           set -euo pipefail
           "$RUNNER_TEMP/nvkr-plan-inspect" run plan \
-            --plan .github/nvkr-run-nvke/plan.json --json \
+            --plan .github/nvkr-run-nvke/plan.json --format json \
             > "$RUNNER_TEMP/native-toolchain-plan.json"
           plan="$RUNNER_TEMP/native-toolchain-plan.json"
           platform="linux/$NATIVE_ARCH"

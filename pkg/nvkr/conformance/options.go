@@ -7,7 +7,6 @@
 package conformance
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,9 +18,9 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/kubeprofile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/safetext"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
-	"sigs.k8s.io/yaml"
 )
 
 const maxToolBytes = 256 << 20
@@ -114,13 +113,13 @@ func admit(ctx context.Context, o Options) (*admitted, error) {
 			a.close()
 		}
 	}()
-	a.kubeconfig, err = openPrivateKubeconfig(ctx, o.Kubeconfig)
+	a.kubeconfig, err = kubeprofile.Open(ctx, o.Kubeconfig.Path, o.Kubeconfig.Digest)
 	if err != nil {
-		return nil, captureFailure(ctx, err, e.CodeUnpinnedInput, "holding private kubeconfig")
+		return nil, captureFailure(ctx, kubeconfigFailure(err), e.CodeUnpinnedInput, "holding private kubeconfig")
 	}
-	a.kubeBytes, err = a.kubeconfig.ReadAllContext(ctx, 1<<20)
+	a.kubeBytes, err = readKubeconfig(ctx, a.kubeconfig)
 	if err != nil {
-		return nil, captureFailure(ctx, err, e.CodeVerifyFailed, "reading held kubeconfig")
+		return nil, err
 	}
 	if err = checkKubeconfig(a.kubeBytes, o.Context); err != nil {
 		return nil, err
@@ -131,6 +130,15 @@ func admit(ctx context.Context, o Options) (*admitted, error) {
 	complete = true
 	return a, nil
 }
+
+func readKubeconfig(ctx context.Context, f *heldfile.File) ([]byte, error) {
+	raw, err := kubeprofile.Read(ctx, f)
+	if err != nil {
+		return nil, captureFailure(ctx, err, e.CodeVerifyFailed, "reading held kubeconfig")
+	}
+	return raw, nil
+}
+
 func (a *admitted) close() {
 	for _, f := range []*heldfile.File{a.hydrophone, a.kubectl, a.kubeconfig} {
 		if f != nil {
@@ -141,67 +149,23 @@ func (a *admitted) close() {
 
 func (a *admitted) closeNative() error { return a.native.close() }
 
-// Kubeconfig syntax is owned by the established sigs.k8s.io/yaml decoder.
-// This deliberately narrow admission profile admits only self-contained static
-// credentials; client-go in the pinned executable owns connection semantics.
+// The self-contained static credential profile is owned by kubeprofile; this
+// keeps the conformance code and message for every refusal.
 func checkKubeconfig(raw []byte, want string) error {
-	document, err := yaml.YAMLToJSONStrict(raw)
-	if err != nil {
-		return failure("invalid private kubeconfig YAML")
-	}
-	if err = canonical.ValidateJSONDocument(document); err != nil {
-		return failure("ambiguous private kubeconfig")
-	}
-	var config struct {
-		APIVersion  string          `json:"apiVersion"`
-		Kind        string          `json:"kind"`
-		Current     string          `json:"current-context"`
-		Preferences json.RawMessage `json:"preferences"`
-		Clusters    []struct {
-			Name    string `json:"name"`
-			Cluster struct {
-				Server  string `json:"server"`
-				CA      string `json:"certificate-authority-data"`
-				TLSName string `json:"tls-server-name"`
-			} `json:"cluster"`
-		} `json:"clusters"`
-		Users []struct {
-			Name string `json:"name"`
-			User struct {
-				Token       string `json:"token"`
-				Certificate string `json:"client-certificate-data"`
-				Key         string `json:"client-key-data"`
-			} `json:"user"`
-		} `json:"users"`
-		Contexts []struct {
-			Name    string `json:"name"`
-			Context struct {
-				Cluster   string `json:"cluster"`
-				User      string `json:"user"`
-				Namespace string `json:"namespace"`
-			} `json:"context"`
-		} `json:"contexts"`
-	}
-	d := json.NewDecoder(bytes.NewReader(document))
-	d.DisallowUnknownFields()
-	if err = d.Decode(&config); err != nil {
-		return failure("kubeconfig requires embedded credentials without external files or plugins")
-	}
-	if config.APIVersion != "v1" || config.Kind != "Config" || config.Current != want || len(config.Clusters) != 1 || len(config.Users) != 1 || len(config.Contexts) != 1 {
-		return failure("single exact kubeconfig context required")
-	}
-	c, u, x := config.Clusters[0], config.Users[0], config.Contexts[0]
-	if x.Name != want || x.Context.Cluster != c.Name || x.Context.User != u.Name || !strings.HasPrefix(c.Cluster.Server, "https://") || c.Cluster.CA == "" || ((u.User.Token == "") == (u.User.Certificate == "" || u.User.Key == "")) {
-		return failure("kubeconfig requires exact TLS target and one embedded authentication method")
-	}
-	if u.User.Token != "" && (u.User.Certificate != "" || u.User.Key != "") {
-		return failure("kubeconfig has multiple authentication methods")
-	}
-	if len(config.Preferences) > 0 && string(config.Preferences) != "{}" && string(config.Preferences) != "null" {
-		return failure("kubeconfig preferences unsupported")
-	}
-	return nil
+	return kubeconfigFailure(kubeprofile.Check(raw, want))
 }
+
+func kubeconfigFailure(err error) error {
+	var refusal *kubeprofile.Refusal
+	if errors.As(err, &refusal) {
+		if refusal == kubeprofile.ErrUnsupportedPlatform {
+			return e.New(e.CodeEngineCapability, "%s", refusal.Reason)
+		}
+		return failure(refusal.Reason)
+	}
+	return err
+}
+
 func decodeAPI(raw []byte, out any) error {
 	if len(raw) == 0 || len(raw) > maxAPIBytes {
 		return failure("cluster API response byte budget")

@@ -16,7 +16,7 @@ import (
 )
 
 func cmdExplain() *cli.Command {
-	return &cli.Command{Name: "explain", Usage: "explain one authored file and references within an explicit root (offline)", ArgsUsage: "FILE",
+	return deprecatedNames(jsonOutputFormat(&cli.Command{Name: "explain", Usage: "explain one authored file and references within an explicit root (offline)", ArgsUsage: "FILE",
 		Flags: append(commandPresentationFlags(), []cli.Flag{&cli.StringFlag{Name: "root", Required: true, Usage: "root containing the complete input closure and reverse-reference scan"}, &cli.BoolFlag{Name: "json", Usage: "emit a descriptive JSON report"}}...),
 		Action: func(c *cli.Context) error {
 			if c.NArg() != 1 {
@@ -64,7 +64,7 @@ func cmdExplain() *cli.Command {
 				return e.Wrap(e.CodeInternal, err, "writing explanation")
 			}
 			return nil
-		}}
+		}}), map[string]string{"--json": "--format json"})
 }
 
 func explanationDisplay(report inputinspect.Report) commandDisplay {
