@@ -9,7 +9,6 @@ import (
 	"maps"
 	"os"
 	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -162,7 +161,7 @@ func filterProducerFiles(ctx context.Context, root string, names []string, allow
 		if err := material.ValidateAuthoredPath(name); err != nil {
 			return nil, err
 		}
-		provider, err := BindContext(ctx, Dir(filepath.Join(root, filepath.FromSlash(path.Dir(name)))))
+		provider, err := BindContext(ctx, inspectionProvider{source: Dir(root).(ContextDataProvider), directory: path.Dir(name)})
 		if err != nil {
 			return nil, err
 		}
@@ -261,7 +260,7 @@ func rejectOwnedCatalog(ctx context.Context, root, name string) error {
 		return err
 	}
 	var document any
-	if err := yaml.Unmarshal(raw, &document); err != nil {
+	if err := yaml.UnmarshalStrict(raw, &document); err != nil {
 		return e.Wrap(e.CodeInvalidCatalog, err, "reading owned registry %q", name)
 	}
 	header, object := document.(map[string]any)

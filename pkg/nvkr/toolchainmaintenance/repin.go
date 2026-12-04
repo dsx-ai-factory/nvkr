@@ -135,16 +135,21 @@ func repin(ctx context.Context, root string, record Record, stage bool) ([]strin
 	}
 	for _, name := range registries {
 		dir := filepath.Join(root, filepath.Dir(name))
+		provider := editedRegistry{base: catalog.Dir(dir).(catalog.ContextDataProvider), registry: name, edits: edits}
 		// Tutorial templates with no lock are authored examples, not executable
 		// catalogs. They may be ignored only when this refresh leaves them alone.
-		if _, err := os.Lstat(filepath.Join(dir, catalog.LockFile)); os.IsNotExist(err) && bytes.Equal(edits[name].before, edits[name].after) {
-			continue
+		if _, err := os.Lstat(filepath.Join(dir, catalog.LockFile)); os.IsNotExist(err) {
+			if err := provider.rebindFragments(); err != nil {
+				return nil, err
+			}
+			if bytes.Equal(edits[name].before, edits[name].after) {
+				continue
+			}
 		}
 		old, err := catalog.LoadContext(ctx, catalog.Dir(dir))
 		if err != nil {
 			return nil, err
 		}
-		provider := editedRegistry{base: catalog.Dir(dir).(catalog.ContextDataProvider), registry: name, edits: edits}
 		if err := provider.rebindFragments(); err != nil {
 			return nil, err
 		}

@@ -224,6 +224,8 @@ func TestAuthoredDirectoryOwnershipAdmission(t *testing.T) {
 		{"external scalar", "external-registry\n", ""},
 		{"NVKR kind", "kind: SourceBuildRegistry\n", e.CodeAmbiguous},
 		{"NVKR version", "apiVersion: nvkr.dev/catalog/v3\n", e.CodeAmbiguous},
+		{"duplicate kind", "kind: SourceBuildRegistry\nkind: OtherKind\n", e.CodeInvalidCatalog},
+		{"duplicate version", "apiVersion: nvkr.dev/catalog/v3\napiVersion: foreign/v1\n", e.CodeInvalidCatalog},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := authoredCatalogFixture(t)
@@ -241,6 +243,28 @@ func TestAuthoredDirectoryOwnershipAdmission(t *testing.T) {
 			_, err = FilterProducerFilesContext(t.Context(), root, []string{RegistryFile, "recipes/registry.yaml", "recipes/tools/disk-inspector/registry.yaml"})
 			if catalogErrorCode(err) != tc.code {
 				t.Fatalf("maintenance: %v", err)
+			}
+		})
+	}
+}
+
+func TestAuthoredDiscoveryRejectsIntermediateSymlink(t *testing.T) {
+	for _, maintenance := range []bool{false, true} {
+		t.Run(fmt.Sprintf("maintenance=%t", maintenance), func(t *testing.T) {
+			outside := authoredCatalogFixture(t)
+			root := t.TempDir()
+			if err := os.Symlink(filepath.Dir(outside), filepath.Join(root, "redirect")); err != nil {
+				t.Fatal(err)
+			}
+			name := "redirect/" + filepath.Base(outside) + "/registry.yaml"
+			var err error
+			if maintenance {
+				_, err = FilterMaintenanceFilesContext(t.Context(), root, []string{name})
+			} else {
+				_, err = FilterProducerFilesContext(t.Context(), root, []string{name})
+			}
+			if catalogErrorCode(err) != e.CodeInvalidCatalog {
+				t.Fatalf("intermediate symlink: %v", err)
 			}
 		})
 	}

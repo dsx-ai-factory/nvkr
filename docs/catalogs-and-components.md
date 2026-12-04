@@ -403,7 +403,8 @@ files are errors.
 The capture limits are 4 MiB per file, 32 MiB total, 1,024 entries including directories, and 16 directory
 levels beneath the catalog root. Existing catalog and compile-snapshot reader limits also apply, including
 their repository-relative path-depth bound. Staged files normalize to 0444 or 0555 according to their
-executable bits; directories normalize to 0555. Host read/write permissions and umask do not affect Build
+executable bits; authored directories normalize to 0555. New material-parent directories are created with
+mode 0755 and sealed to 0555 before execution. Host read/write permissions and umask do not affect Build
 identity. The executor checks bytes, modes, and directory
 membership before launch; failed staging produces no result. Producer-owned directories are excluded from
 nested catalog discovery and toolchain refreshes. An NVKR registry inside an owned directory is an ownership error.

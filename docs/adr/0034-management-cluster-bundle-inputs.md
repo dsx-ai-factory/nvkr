@@ -77,8 +77,8 @@ inventory material at `recipes/artifacts/inventory.yaml`. The executor stages au
 at that relative path inside the verified private copy of `recipes/`. Before launch, it verifies the completed
 tree against the union of the authored manifest and authenticated material bindings, then exposes it
 read-only. This union accounts for `recipes/artifacts/inventory.yaml` and any required parent directories;
-new parent directories use fixed mode `0755`. Authored entries retain their manifest modes. No other extra
-entry is admitted, and no material may overwrite an authored entry.
+new parent directories are created with mode `0755` and sealed to `0555` before execution. Authored entries
+retain their manifest modes. No other extra entry is admitted, and no material may overwrite an authored entry.
 The directory's `{{.File "recipes"}}` token accounts for the nested material; it does not also require a
 `{{.Material}}` token. Other bindings, such as `recipe.yaml`, retain ordinary material staging and tokens.
 

@@ -169,13 +169,15 @@ func testRepinAuthoredFiles(t *testing.T, captureNested, fragments bool, capture
 
 func TestRepinLockFreeAuthoredTemplate(t *testing.T) {
 	for _, tc := range []struct {
-		name           string
-		change, nested bool
-		code           e.Code
+		name                     string
+		change, nested, fragment bool
+		code                     e.Code
 	}{
-		{"unchanged", false, false, ""},
-		{"changed requires lock", true, false, e.CodeUnpinnedSource},
-		{"does not hide nested registry", false, true, e.CodeInvalidCatalog},
+		{"unchanged", false, false, false, ""},
+		{"changed requires lock", true, false, false, e.CodeUnpinnedSource},
+		{"unchanged fragment", false, false, true, ""},
+		{"changed fragment requires lock", true, false, true, e.CodeUnpinnedSource},
+		{"does not hide nested registry", false, true, false, e.CodeInvalidCatalog},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			isolateGitEnvironment(t)
@@ -193,6 +195,18 @@ func TestRepinLockFreeAuthoredTemplate(t *testing.T) {
 			source := registry["sources"].(map[string]any)["tool"].(map[string]any)
 			source["toolchainImagesByArch"] = map[string]string{"arm64": image}
 			registry["components"].(map[string]any)["bundle"].(map[string]any)["toolchainImage"] = "registry.example/runner@" + digest("runner")
+			var fragmentBefore []byte
+			fragmentPath := filepath.Join(root, base, "sources.yaml")
+			if tc.fragment {
+				writeJSON(t, fragmentPath, map[string]any{"apiVersion": "nvkr.dev/catalog-fragment/v1", "kind": "CatalogFragment", "sources": registry["sources"]})
+				var err error
+				fragmentBefore, err = os.ReadFile(fragmentPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				delete(registry, "sources")
+				registry["imports"] = []any{map[string]any{"path": "sources.yaml", "sha256": fmt.Sprintf("%x", sha256.Sum256(fragmentBefore)), "sources": map[string]string{"tool": "tool"}}}
+			}
 			writeJSON(t, filepath.Join(root, base, catalog.RegistryFile), registry)
 			if err := os.MkdirAll(filepath.Join(root, base, "recipes"), 0755); err != nil {
 				t.Fatal(err)
@@ -211,6 +225,12 @@ func TestRepinLockFreeAuthoredTemplate(t *testing.T) {
 				}
 			}
 			changed, err := repin(t.Context(), root, recordFixture(), true)
+			if tc.fragment {
+				after, readErr := os.ReadFile(fragmentPath)
+				if readErr != nil || !bytes.Equal(fragmentBefore, after) {
+					t.Fatalf("lock-free fragment was changed: %v", readErr)
+				}
+			}
 			if tc.code == "" {
 				if err != nil || len(changed) != 0 {
 					t.Fatalf("unchanged template: %v, %v", changed, err)
