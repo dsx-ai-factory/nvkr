@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-os-arm64-tcg-local",
-  "requiresCatalogDigest": "sha256:aee10bdb808219e33295a0b0c84a832cc727114aacd74222d3fb29ec08f6ad77",
+  "requiresCatalogDigest": "sha256:a7ffe7f2c1c1c1470614f8f34dbb035fd3e6c7234bb64d50ad4e19c599a626ca",
   "components": {
     "nvke-cni-ovn": {
       "component": {
