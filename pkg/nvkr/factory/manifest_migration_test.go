@@ -71,11 +71,16 @@ func TestPathManifestExactDecoding(t *testing.T) {
 	bundle := &GeneratedBundle{Engine: EngineGitHub, WorkflowPath: ".github/workflows/nvkr-run.yml",
 		Files: map[string][]byte{".github/nvkr-run/plan.json": []byte("{}")}}
 	raw := pathManifestFixture(t, bundle)
+	emptyDigestV1 := GeneratedManifest{SchemaVersion: generatedManifestSchema, Engine: bundle.Engine,
+		WorkflowPath: bundle.WorkflowPath, PlanDigest: pipeline.FileDigest([]byte("plan")),
+		WorkflowDigest: pipeline.FileDigest([]byte("workflow")),
+		Members:        []GeneratedMember{{Path: ".github/nvkr-run/plan.json", Mode: 0o644, SHA256: ""}}}
 	for _, tc := range []struct {
 		name string
 		raw  []byte
 	}{
 		{"valid", raw},
+		{"v1 empty member digest", append(mustCanonical(t, emptyDigestV1), '\n')},
 		{"compact", bytes.ReplaceAll(raw, []byte("\n"), nil)},
 		{"whole plan digest", bytes.Replace(raw, []byte("{\n"), []byte("{\n  \"planDigest\": \"\",\n"), 1)},
 		{"workflow digest", bytes.Replace(raw, []byte("{\n"), []byte("{\n  \"workflowDigest\": \"\",\n"), 1)},
@@ -112,6 +117,25 @@ func TestPathManifestPlanAdmission(t *testing.T) {
 		t.Fatal("writer switched formats", err)
 	}
 	next := pathTreeFixture(t, bundle)
+	for _, trailingNewline := range []bool{true, false} {
+		name := "v1 with trailing newline"
+		raw := before
+		if !trailingNewline {
+			name = "v1 without trailing newline"
+			raw = bytes.TrimSuffix(before, []byte{'\n'})
+		}
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			writePathBundleFixture(t, root, bundle)
+			writeGeneratedFixture(t, filepath.Join(root, bundle.ManifestPath), raw)
+			loaded, err := LoadPlanContext(t.Context(), filepath.Join(root, bundle.PlanPath))
+			if !trailingNewline {
+				assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+			} else if err != nil || !bytes.Equal(mustCanonical(t, loaded), mustCanonical(t, plan)) {
+				t.Fatal("v1 manifest with its trailing newline was not admitted", err)
+			}
+		})
+	}
 	for _, storage := range []string{"v3", "v4"} {
 		t.Run(storage, func(t *testing.T) {
 			selected := next
@@ -144,7 +168,7 @@ func TestPathTreeRejectsAmbiguity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mutation := range []string{"graph", "graph digest", "snapshot map", "duplicate snapshot", "unsafe snapshot", "missing snapshot", "unknown reference field", "unknown root", "altered step", "missing member", "mode", "symlink"} {
+	for _, mutation := range []string{"unknown storage", "graph", "graph digest", "snapshot map", "duplicate snapshot", "unsafe snapshot", "missing snapshot", "unknown reference field", "unknown root", "altered step", "missing member", "mode", "symlink"} {
 		t.Run(mutation, func(t *testing.T) {
 			next := pathTreeFixture(t, bundle)
 			var document planFields
@@ -157,6 +181,8 @@ func TestPathTreeRejectsAmbiguity(t *testing.T) {
 			}
 			step := treeStepPath(t, next.PlanPath, next.Files, 0)
 			switch mutation {
+			case "unknown storage":
+				document["storage"] = mustCanonical(t, "nvkr-plan-tree-v5")
 			case "graph":
 				document["graph"] = mustCanonical(t, plan.Graph)
 			case "graph digest":
@@ -202,6 +228,32 @@ func TestPathTreeRejectsAmbiguity(t *testing.T) {
 			}
 			_, err := LoadPlanContext(t.Context(), filepath.Join(root, next.PlanPath))
 			assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+		})
+	}
+}
+
+func TestPathManifestNavigationContentAddress(t *testing.T) {
+	raw := []byte("printf navigation\n")
+	name := testNamedStorePath(t, "scripts/navigation/run", raw, ".sh")
+	for _, changed := range []bool{false, true} {
+		label := "matching bytes"
+		data := raw
+		if changed {
+			label = "changed bytes"
+			data = []byte("printf altered\n")
+		}
+		t.Run(label, func(t *testing.T) {
+			root := t.TempDir()
+			bundle := &GeneratedBundle{Engine: EngineGitHub, WorkflowPath: GitHubWorkflowPath,
+				PlanPath: FactoryPlanPath, ManifestPath: GeneratedManifestPath,
+				Files: map[string][]byte{name: data}}
+			writePathBundleFixture(t, root, bundle)
+			files, err := readPlanStoreNavigation(t.Context(), root, bundle, nil)
+			if changed {
+				assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+			} else if err != nil || !bytes.Equal(files[name], raw) {
+				t.Fatal("matching navigation content address was not admitted", err)
+			}
 		})
 	}
 }

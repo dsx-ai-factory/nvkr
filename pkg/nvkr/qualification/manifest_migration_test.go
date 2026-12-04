@@ -6,6 +6,7 @@ package qualification
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"testing"
@@ -36,14 +37,22 @@ func TestQualificationManifestV2Reader(t *testing.T) {
 	}
 	buffer.WriteByte('\n')
 	v2 := buffer.Bytes()
-	for _, mutation := range []string{"valid", "retained plan digest", "policy", "workflow bytes", "member digest", "unknown field", "compact"} {
+	for _, mutation := range []string{"valid", "retained plan digest", "v1 without plan digest", "policy", "workflow bytes", "member digest", "unknown field", "compact"} {
 		t.Run(mutation, func(t *testing.T) {
 			root := t.TempDir()
 			mustWriteQualification(t, root, bundle)
 			raw := bytes.Clone(v2)
 			switch mutation {
 			case "retained plan digest":
-				raw = bytes.Replace(raw, []byte("{\n"), []byte("{\n  \"planDigest\": \"\",\n"), 1)
+				raw = bytes.Replace(raw, []byte("  \"policyDigest\":"), []byte("  \"planDigest\": \""+bundle.manifest.PlanDigest+"\",\n  \"policyDigest\":"), 1)
+			case "v1 without plan digest":
+				legacy := maps.Clone(fields)
+				legacy["schemaVersion"] = json.RawMessage(`"nvkr.dev/generated-qualification/v1"`)
+				raw, err = canonical.Marshal(legacy)
+				if err != nil {
+					t.Fatal(err)
+				}
+				raw = append(raw, '\n')
 			case "policy":
 				raw = bytes.ReplaceAll(raw, []byte(bundle.manifest.PolicyDigest), []byte("sha256:invalid"))
 			case "workflow bytes":
