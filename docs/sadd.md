@@ -100,10 +100,11 @@ applicability without deployment claims. Member Release reuse and local composit
 deferred and refused.
 Production and floating-source nightly use a release composite that adds a publication-bound inventory
 to the same 83 member payloads. Development retains the 83-output composite; ADR-26 records this
-explicit exception to the shared-composite rule. Composite-owned derived outputs bind their member
-materials without acquiring a producer or member attribution in the current implementation.
-[ADR-34](adr/0034-management-cluster-bundle-inputs.md) designs their replacement with ordinary
-composite-owned outputs and a catalog inventory component, with explicit schema migration.
+explicit exception to the shared-composite rule. Ordinary composite-owned outputs select a catalog
+inventory component without member attribution. Its materials bind exact named chart/image packages;
+the graph orders authenticated sibling packaging before inventory production and consuming builds.
+[ADR-34](adr/0034-management-cluster-bundle-inputs.md) owns this producer contract. Current authoring
+rejects the former derived syntax; historical records retain their original interpretation.
 The explicit ADR-26 U10 maintainer cutover supersedes the former retirement prerequisites; it does not
 establish independent consumer acceptance or change member Build identities.
 
@@ -384,15 +385,13 @@ import. Inventory publication binding propagates to consuming builds. Toolchains
 on native Linux AMD64 and ARM64; prebuilt toolchain selection and emulation do not satisfy this contract.
 Image references name one architecture-neutral index retaining both native children and evidence.
 
-Planned admission checks inventory/binding names, kinds and exact AMD64/ARM64 image-index membership.
-AICR checks selected-component coverage. A selected Helm component with no binding can pass the name check
-and must still fail AICR resolution. Product owners author recipes
+Planning checks inventory/binding names and kinds, not AICR component coverage. A selected Helm component
+with no binding can pass the name check and must still fail AICR resolution. Product owners author recipes
 and configs in the producer catalog; AICR owns their semantics. Reference bundles carry neither charts nor
 images. AICR's offline sandbox gets no credentials; Run input reads and publication use separate credentials.
 Secret references are permitted, secret values excluded. Install-time chart archive verification, values
-validation and cluster acceptance stay downstream; seed PostgreSQL awaits NVKE input. Native runtime binding
-and acquired image indexes are implemented; file capture, nested staging and management inventory consumers
-remain deferred. No external hosted acceptance follows from the existing inventory contracts. Other
+validation and cluster acceptance stay downstream; seed PostgreSQL awaits NVKE input. Authored file capture,
+manifest identity and staging are implemented; only executable bits enter file-mode identity. Native runtime binding, acquired image indexes and inventory production are implemented. Exact two-platform inventory admission remains a design requirement. No external hosted acceptance follows from these contracts. Other
 inventory schemas, fully rendered catalog and installer derivations remain unadmitted and fail closed.
 
 Raw Debian outputs select one ordinary `host-package` producer. Existing sessions, result authentication,

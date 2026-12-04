@@ -13,6 +13,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/derivedoutput"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
@@ -27,7 +28,7 @@ import (
 // artifact producers (NVKR-FR-BLD-001, NVKR-FR-BLD-006). Tier-4 exclusions are never
 // emitted as build nodes (NVKR-FR-RC-026).
 func Compile(r *Resolved) (*ir.Graph, error) {
-	return compile(r, nil)
+	return compile(r, nil, nil)
 }
 
 // CompileForHostPlatforms lowers a resolved graph after the factory has selected
@@ -35,16 +36,22 @@ func Compile(r *Resolved) (*ir.Graph, error) {
 // which digest-pinned VM toolchain enters Build identity; the guest/output
 // platform remains Graph.Platform and node.Platform.
 func CompileForHostPlatforms(r *Resolved, vmHosts map[string]execution.HostPlatform) (*ir.Graph, error) {
-	return compile(r, vmHosts)
+	return compile(r, vmHosts, nil)
 }
 
 // CompileForRuntimeProducers lowers compiler-selected internal runtime identities.
 // Missing selections fail before a partial graph can be returned.
 func CompileForRuntimeProducers(r *Resolved, vmHosts map[string]execution.HostPlatform, runtimes map[string]ir.RuntimeProducer) (*ir.Graph, error) {
-	return compile(r, vmHosts, runtimes)
+	return compile(r, vmHosts, nil, runtimes)
 }
 
-func compile(r *Resolved, vmHosts map[string]execution.HostPlatform, runtimeSelections ...map[string]ir.RuntimeProducer) (*ir.Graph, error) {
+// CompileWithInventories binds exact named package requirements selected by the Run.
+// Bindings are descriptions: the factory authenticates them against every output.
+func CompileWithInventories(r *Resolved, vmHosts map[string]execution.HostPlatform, inventories map[string]*derivedoutput.ProducerBinding, runtimeSelections ...map[string]ir.RuntimeProducer) (*ir.Graph, error) {
+	return compile(r, vmHosts, inventories, runtimeSelections...)
+}
+
+func compile(r *Resolved, vmHosts map[string]execution.HostPlatform, inventories map[string]*derivedoutput.ProducerBinding, runtimeSelections ...map[string]ir.RuntimeProducer) (*ir.Graph, error) {
 	if r == nil {
 		return nil, e.New(e.CodeInvalidCatalog, "cannot compile a nil resolved output")
 	}
@@ -88,11 +95,39 @@ func compile(r *Resolved, vmHosts map[string]execution.HostPlatform, runtimeSele
 	for _, component := range r.Components {
 		components[component.Name] = component
 	}
+	for name := range inventories {
+		if components[name].BuilderType != catalog.BuilderReleaseInventory {
+			return nil, e.New(e.CodeInvalidCatalog, "inventory binding names unselected or non-inventory producer %q", name)
+		}
+	}
 	if err := rejectUnsupportedMaterialTransports(r.Components, components); err != nil {
 		return nil, err
 	}
 
 	for _, nc := range r.Components {
+		if nc.BuilderType == catalog.BuilderReleaseInventory {
+			binding := inventories[nc.Name]
+			if binding == nil {
+				return nil, e.New(e.CodeEngineCapability, "inventory producer %q requires a publication-bound Run", nc.Name)
+			}
+			if err := binding.Validate(); err != nil {
+				return nil, err
+			}
+			if binding.Schema != nc.Schema || len(binding.Inputs) != len(nc.Materials) {
+				return nil, e.New(e.CodeInvalidCatalog, "inventory producer %q changes its declared materials", nc.Name)
+			}
+			for _, input := range binding.Inputs {
+				if nc.Materials[input.Name] != input.Output {
+					return nil, e.New(e.CodeInvalidCatalog, "inventory producer %q substitutes material %q", nc.Name, input.Name)
+				}
+			}
+			id := "build-" + nc.Name
+			verifyNeeds = append(verifyNeeds, id)
+			g.Nodes = append(g.Nodes, ir.Node{ID: id, Kind: ir.KindBuild, Component: nc.Name,
+				BuilderType: ir.BuilderReleaseInventory, Platform: r.Platform, Network: ir.NetworkNone,
+				OutputType: ir.OutputFile, ArtifactPath: nc.ArtifactPath, Inventory: binding.Clone()})
+			continue
+		}
 		// Prebuilt (no-compile) lane: one pull node acquires a pinned, content-addressed
 		// artifact — no fetch, no toolchain, no build. Its Digest is the reproducibility
 		// pin (part of buildDigest); the runner verifies the acquired bytes against it.
@@ -406,6 +441,9 @@ func vmRequiresKVM(requirements *execution.Requirements) bool {
 }
 
 func materialBindings(component catalog.NamedComponent, components map[string]catalog.NamedComponent) []ir.MaterialBinding {
+	if component.BuilderType == catalog.BuilderReleaseInventory {
+		return nil
+	}
 	if len(component.Materials) == 0 {
 		return nil
 	}

@@ -29,6 +29,9 @@ func validateRegistryDeclarations(reg *registryDoc) error {
 	sort.Strings(componentNames)
 	for _, name := range componentNames {
 		c := reg.Components[name]
+		if err := validateBindingsDeclaration(c.BuilderType, c.Bindings); err != nil {
+			return e.Wrap(e.CodeInvalidCatalog, err, "component %q", name)
+		}
 		if err := validateEmbeddedDeclaration(c.Embeds, c.FromSource); err != nil {
 			return e.Wrap(e.CodeInvalidCatalog, err, "component %q embeds", name)
 		}
@@ -188,6 +191,15 @@ func sourceExecutableTarget(fromSource bool, builder string, output string) bool
 }
 
 func validateComponent(name string, c Component) error {
+	if err := c.validateBindingsContent(); err != nil {
+		return e.Wrap(e.CodeInvalidCatalog, err, "component %q", name)
+	}
+	if c.BuilderType == BuilderReleaseInventory {
+		return validateReleaseInventory(name, c)
+	}
+	if c.Schema != "" {
+		return e.New(e.CodeInvalidCatalog, "component %q: schema requires builderType release-inventory", name)
+	}
 	if err := c.validateSourceRecipe(); err != nil {
 		return e.Wrap(e.CodeInvalidCatalog, err, "component %q", name)
 	}
@@ -197,7 +209,7 @@ func validateComponent(name string, c Component) error {
 	if c.BuilderType == BuilderPinnedTool {
 		return validatePinnedTool(name, c)
 	}
-	if c.Tool != "" || c.ToolExecutable != nil || len(c.ToolArgs) != 0 || len(c.ToolEnv) != 0 {
+	if len(c.Files) != 0 || c.Tool != "" || c.ToolExecutable != nil || len(c.ToolArgs) != 0 || len(c.ToolEnv) != 0 {
 		return e.New(e.CodeInvalidCatalog, "component %q: tool fields require builderType pinned-tool", name)
 	}
 	if c.ToolchainTool != "" && (!pinnedToolSelector.MatchString(c.ToolchainTool) || !c.FromSource || (c.BuilderType != "" && c.BuilderType != BuilderOCIHermetic) || c.ToolchainImage != "" || len(c.ToolchainImages) != 0 || len(c.VendorCommand) != 0 || c.BuildNetwork != "" && c.BuildNetwork != "none") {

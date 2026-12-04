@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:c4a770ef1c797cc7cea102ff5181683acda34287da14ef798ae229f9cdee3ccb",
-  "catalogDigest": "sha256:799c93bed5a341226d02729e744941b3757cadacc52aba5842d21b83c2076c54",
+  "catalogDigest": "sha256:008f263499e908c95e9975b596e9d584ac9060e6af51103e395c6d20b30293c9",
   "components": [
     "cert-manager-webhook-image"
   ],

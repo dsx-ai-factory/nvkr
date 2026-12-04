@@ -1,9 +1,4 @@
 {
-  "outputs": {
-    "aicr-inventory": {
-      "buildDigest": "sha256:b6e9f51ef580529eea5f3d5093bdfba36af60b9ef12ead0d30d92c371af0d2ca"
-    }
-  },
   "repositoryPrefix": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke",
   "targets": {
     "output-aicr-inventory": {

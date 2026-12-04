@@ -54,8 +54,8 @@ smoke:
       reason: deployment-image
     - output: aicr-inventory
       kind: bundle-oci
-      components: []
-      reason: derived-inventory
+      components: [aicr-inventory]
+      reason: bundle-archive
     # Exact bundle wrappers and complete archives are validated by delivery.
     # No cluster deployment or application compatibility is evaluated.
     - output: aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/derivedoutput"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
@@ -20,11 +21,13 @@ import (
 // immutable manifest digest while constructing this value; the registry/name prefix
 // is not representable here.
 type LogicalNode struct {
-	ToolchainProducer *RuntimeProducer `json:"toolchainProducer,omitempty"`
-	ImageParentDigest string           `json:"imageParentDigest,omitempty"`
-	ID                string           `json:"id"`
-	Kind              string           `json:"kind"`
-	Needs             []string         `json:"needs,omitempty"`
+	ToolchainProducer *RuntimeProducer               `json:"toolchainProducer,omitempty"`
+	Inventory         *derivedoutput.ProducerBinding `json:"inventory,omitempty"`
+	Files             []material.FileTree            `json:"files,omitempty"`
+	ImageParentDigest string                         `json:"imageParentDigest,omitempty"`
+	ID                string                         `json:"id"`
+	Kind              string                         `json:"kind"`
+	Needs             []string                       `json:"needs,omitempty"`
 
 	Commit            string             `json:"commit,omitempty"`
 	TreeHash          string             `json:"treeHash,omitempty"`
@@ -83,6 +86,8 @@ const (
 // decision instead of silently inheriting a serializer's behavior.
 var nodeBuildIdentityRules = map[string]buildIdentityFieldRule{
 	"ToolchainProducer": includeLogicalValueInBuildIdentity,
+	"Inventory":         includeLogicalValueInBuildIdentity,
+	"Files":             includeLogicalValueInBuildIdentity,
 	"ID":                includeLogicalValueInBuildIdentity,
 	"Kind":              includeLogicalValueInBuildIdentity,
 	"Needs":             includeLogicalValueInBuildIdentity,
@@ -157,6 +162,8 @@ func (g Graph) normalizedCopy() Graph {
 	c := g
 	c.Nodes = append([]Node(nil), g.Nodes...)
 	for i := range c.Nodes {
+		c.Nodes[i].Inventory = g.Nodes[i].Inventory.Clone()
+		c.Nodes[i].Files = material.CloneFileTrees(g.Nodes[i].Files)
 		c.Nodes[i].Needs = append([]string(nil), g.Nodes[i].Needs...)
 		c.Nodes[i].Env = append([]EnvVar(nil), g.Nodes[i].Env...)
 		c.Nodes[i].Requirements = execution.Clone(g.Nodes[i].Requirements)
@@ -194,9 +201,10 @@ func (g Graph) MarshalDeterministic() ([]byte, error) {
 }
 
 // logicalGraph projects a previously validated execution graph into a distinct DTO
-// that cannot represent transport. This structural split prevents a newly added URL,
-// registry, credential, or mirror field from leaking into build identity merely
-// because a sanitizer forgot to clear it. Validation already requires canonical
+// that omits acquisition transport. Inventory publication prefixes are explicit
+// content inputs because they determine the emitted inventory bytes. This split
+// prevents acquisition fields from entering identity through an omitted sanitizer.
+// Validation already requires canonical
 // ordering, so clone the retained fields directly without copying the full graph.
 func (g Graph) logicalGraph() LogicalGraph {
 	logical := LogicalGraph{
@@ -207,6 +215,8 @@ func (g Graph) logicalGraph() LogicalGraph {
 	for _, node := range g.Nodes {
 		logical.Nodes = append(logical.Nodes, LogicalNode{
 			ToolchainProducer: cloneRuntimeProducer(node.ToolchainProducer),
+			Inventory:         node.Inventory.Clone(),
+			Files:             material.FileManifest(node.Files),
 			ID:                node.ID, Kind: node.Kind, Needs: append([]string(nil), node.Needs...),
 			Commit: node.Commit, TreeHash: node.TreeHash, Dest: node.Dest,
 			VendorCmd:   append([]string(nil), node.VendorCmd...),

@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
 )
 
 // Pinned-tool output forms (ADR-27 §5). They are valid only for builderType
@@ -34,7 +35,7 @@ var (
 	pinnedToolEnvName     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	// A token consumes a quoted string whole, so a binding may contain "}}".
 	pinnedToolToken    = regexp.MustCompile(`\{\{(?:[^"]|"(?:[^"\\]|\\.)*")*?\}\}`)
-	pinnedToolMaterial = regexp.MustCompile(`^\{\{\.Material ("(?:[^"\\]|\\.)*")\}\}$`)
+	pinnedToolMaterial = regexp.MustCompile(`^\{\{\.(Material|File) ("(?:[^"\\]|\\.)*")\}\}$`)
 )
 
 // ToolArgValues supplies the sandbox values a pinned-tool argument vector's typed
@@ -43,6 +44,7 @@ type ToolArgValues struct {
 	Output   string
 	Arch     string
 	Material func(binding string) (string, error)
+	File     func(name string) (string, error)
 }
 
 // RenderToolArgs is the single token grammar for pinned-tool arguments (ADR-27 §1):
@@ -68,12 +70,20 @@ func RenderToolArgs(args []string, values ToolArgValues) ([]string, error) {
 				renderErr = e.New(e.CodeInvalidCatalog, "toolArgs[%d] uses unknown template %q", index, token)
 				return ""
 			}
-			binding, err := strconv.Unquote(match[1])
+			binding, err := strconv.Unquote(match[2])
 			if err != nil {
-				renderErr = e.Wrap(e.CodeInvalidCatalog, err, "toolArgs[%d] material binding %s", index, match[1])
+				renderErr = e.Wrap(e.CodeInvalidCatalog, err, "toolArgs[%d] material binding %s", index, match[2])
 				return ""
 			}
-			path, err := values.Material(binding)
+			resolve := values.Material
+			if match[1] == "File" {
+				resolve = values.File
+			}
+			if resolve == nil {
+				renderErr = e.New(e.CodeInvalidCatalog, "unsupported %s token", match[1])
+				return ""
+			}
+			path, err := resolve(binding)
 			if err != nil {
 				renderErr = err
 				return ""
@@ -147,7 +157,7 @@ func validatePinnedTool(name string, c Component) error {
 		len(c.VendorCommand) != 0 || len(c.Patches) != 0 || len(c.VersionStamp) != 0 || len(c.ToolchainImages) != 0 ||
 		c.Repo != "" || c.Commit != "" || c.TreeHash != "" || c.SourceDate != 0 {
 		return e.New(e.CodeInvalidCatalog,
-			"pinned-tool component %q may declare only tool, toolArgs, toolEnv, materials, toolchainImage, platforms, outputType and artifactPath", name)
+			"pinned-tool component %q may declare only tool, toolArgs, toolEnv, files, materials, toolchainImage, platforms, outputType and artifactPath", name)
 	}
 	if c.BuildRequirements != nil {
 		if err := c.BuildRequirements.Validate(); err != nil {
@@ -197,7 +207,7 @@ func validatePinnedTool(name string, c Component) error {
 	if err := validateMaterialBindings(name, c); err != nil {
 		return err
 	}
-	return validateToolArgs(name, c.ToolArgs, c.Materials)
+	return validateToolArgs(name, c.ToolArgs, c.Materials, c.Files)
 }
 
 func validToolOutputName(name string) bool {
@@ -226,7 +236,10 @@ func validateToolEnv(name string, env map[string]string) error {
 
 // validateToolArgs checks the token grammar with sentinel values and requires every
 // material binding to be named by at least one token, and every token to name one.
-func validateToolArgs(name string, args []string, materials map[string]string) error {
+func validateToolArgs(name string, args []string, materials map[string]string, files []material.FileTree) error {
+	if err := material.ValidateFileDestinations(files, sortedStringKeys(materials)); err != nil {
+		return err
+	}
 	if len(args) > maxPinnedToolArgs {
 		return e.New(e.CodeInvalidCatalog, "pinned-tool component %q declares too many toolArgs", name)
 	}
@@ -236,7 +249,21 @@ func validateToolArgs(name string, args []string, materials map[string]string) e
 		}
 	}
 	used := make(map[string]bool, len(materials))
-	_, err := RenderToolArgs(args, ToolArgValues{Output: "/output", Arch: "arch", Material: func(binding string) (string, error) {
+	_, err := RenderToolArgs(args, ToolArgValues{Output: "/output", Arch: "arch", File: func(name string) (string, error) {
+		for _, tree := range files {
+			if tree.Path == name {
+				if tree.Entries[0].Directory {
+					for binding := range materials {
+						if strings.HasPrefix(binding, name+"/") {
+							used[binding] = true
+						}
+					}
+				}
+				return "/files/" + name, nil
+			}
+		}
+		return "", e.New(e.CodeInvalidCatalog, "undeclared File token %q", name)
+	}, Material: func(binding string) (string, error) {
 		if _, ok := materials[binding]; !ok {
 			return "", e.New(e.CodeInvalidCatalog, "toolArgs name undeclared material %q", binding)
 		}

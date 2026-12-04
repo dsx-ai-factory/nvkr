@@ -3954,14 +3954,22 @@ jobs:
     permissions:
       actions: read
       contents: read
-  nvkr-process-package-aicr-inventory-packa-652cb36224b6:
-    # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-process-package-aicr-inventory-packa-652cb36224b6)
-    name: 'Verify and package outputs: aicr-inventory, publication-aicr-inventory'
+  nvkr-process-aicr-inventory-build-aicr-in-7e5cfbf60969:
+    # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-process-aicr-inventory-build-aicr-in-7e5cfbf60969)
+    name: 'Build and prepare aicr-inventory'
     runs-on: 'ubuntu-24.04'
-    timeout-minutes: 120
+    timeout-minutes: 300
     needs: [nvkr-process-nktp-fetch-nktp-chart-releas-01451ab7018c, nvkr-process-package-controller-chart-pac-f9fd13dcc99f, nvkr-process-postgresql-pull-postgresql-c-d1405b5f9a79, nvkr-process-spire-crds-pull-spire-crds-c-ab0b4a82912f, nvkr-process-spire-pull-spire-chart-spire-eefb94154fba, nvkr-process-temporal-pull-temporal-chart-054215f9d85b]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    steps: *steps-ubuntu-24-04-two-nodes
+    steps:
+      - *check-native-linux-amd64
+      - *checkout-workflow-source
+      - *prepare-stage-nvkr-exec-ubuntu-24-04
+      - *operation-execute-node-part-1
+      - *operation-execute-node-part-2
+      - *operation-execute-node-part-3
+      - *operation-execute-node-part-4
+      - *operation-execute-node-part-5
     permissions:
       actions: read
       contents: read
@@ -3970,7 +3978,7 @@ jobs:
     name: 'Attest, publish, sign and verify output-aicr-inventory'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-package-aicr-inventory-packa-652cb36224b6, nvkr-tool-cosign-module-tags]
+    needs: [nvkr-process-aicr-inventory-build-aicr-in-7e5cfbf60969, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     environment: 'nvkr-release'
     permissions:
@@ -5079,7 +5087,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-05'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [nvkr-disk-nvke-node-image-amd64, nvkr-process-attest-sboms-output-controll-a838a306b212, nvkr-process-attest-sboms-output-temporal-2b42edeb4497, nvkr-process-attest-sboms-output-temporal-50a38a9f05f0, nvkr-process-capi-controller-image-arm64-7b5dfbda4bd3, nvkr-process-cert-manager-pull-cert-manag-137edbacd0d7, nvkr-process-csi-node-driver-registrar-im-5b813df27346, nvkr-process-local-path-helper-image-arm6-ee133d2fe086, nvkr-process-nktp-kube-state-metrics-imag-ba4a984c3907, nvkr-process-nktp-lgtm-image-linux-amd64-2df92ffd2651, nvkr-process-nktp-operator-image-linux-am-e4dd9952d65f, nvkr-process-package-aicr-inventory-packa-652cb36224b6, nvkr-process-package-cluster-api-provider-0b87890035a6, nvkr-process-spiffe-csi-image-linux-arm64-35b1dbae732e, nvkr-process-spire-oidc-image-linux-arm64-05affc163fe8, nvkr-process-spire-test-step-image-linux-e226c7aee1bf, nvkr-process-temporal-server-image-linux-df9103776ce5]
+    needs: [nvkr-disk-nvke-node-image-amd64, nvkr-process-attest-sboms-output-controll-a838a306b212, nvkr-process-attest-sboms-output-temporal-2b42edeb4497, nvkr-process-attest-sboms-output-temporal-50a38a9f05f0, nvkr-process-capi-controller-image-arm64-7b5dfbda4bd3, nvkr-process-cert-manager-pull-cert-manag-137edbacd0d7, nvkr-process-csi-node-driver-registrar-im-5b813df27346, nvkr-process-local-path-helper-image-arm6-ee133d2fe086, nvkr-process-nktp-kube-state-metrics-imag-ba4a984c3907, nvkr-process-nktp-lgtm-image-linux-amd64-2df92ffd2651, nvkr-process-nktp-operator-image-linux-am-e4dd9952d65f, nvkr-process-package-cluster-api-provider-0b87890035a6, nvkr-process-spiffe-csi-image-linux-arm64-35b1dbae732e, nvkr-process-spire-oidc-image-linux-arm64-05affc163fe8, nvkr-process-spire-test-step-image-linux-e226c7aee1bf, nvkr-process-temporal-server-image-linux-df9103776ce5]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     permissions: {}
     outputs:
@@ -5183,7 +5191,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-0d'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [nvkr-disk-nvke-node-fde-arm64, nvkr-process-attest-sboms-output-cert-man-9a7a8eb4fbc5, nvkr-process-attest-sboms-output-nvke-nod-49ea879f4e2d, nvkr-process-attest-sboms-output-nvke-nod-f8e29abf6a17, nvkr-process-attest-sboms-output-nvkectl-33326ff307d8, nvkr-process-attest-sboms-output-spire-tp-671d9f2c0ee8, nvkr-process-attest-sboms-output-temporal-55456dc4a7c9, nvkr-process-capi-kubeadm-control-plane-i-ddad2ab73e3e, nvkr-process-cert-manager-webhook-image-l-75853f6f2b73, nvkr-process-nvke-node-image-amd64-fetch-af1cf316bb45, nvkr-process-nvkectl-fetch-nvkectl-module-ad2136bd335f, nvkr-process-package-spire-test-busybox-i-a4aed097227a, nvkr-process-package-temporal-server-imag-45593c70d328, nvkr-process-spire-crds-pull-spire-crds-c-ab0b4a82912f, nvkr-tool-syft-module-tags]
+    needs: [nvkr-disk-nvke-node-fde-arm64, nvkr-process-aicr-inventory-build-aicr-in-7e5cfbf60969, nvkr-process-attest-sboms-output-cert-man-9a7a8eb4fbc5, nvkr-process-attest-sboms-output-nvke-nod-49ea879f4e2d, nvkr-process-attest-sboms-output-nvke-nod-f8e29abf6a17, nvkr-process-attest-sboms-output-nvkectl-33326ff307d8, nvkr-process-attest-sboms-output-spire-tp-671d9f2c0ee8, nvkr-process-attest-sboms-output-temporal-55456dc4a7c9, nvkr-process-capi-kubeadm-control-plane-i-ddad2ab73e3e, nvkr-process-cert-manager-webhook-image-l-75853f6f2b73, nvkr-process-nvke-node-image-amd64-fetch-af1cf316bb45, nvkr-process-nvkectl-fetch-nvkectl-module-ad2136bd335f, nvkr-process-package-spire-test-busybox-i-a4aed097227a, nvkr-process-package-temporal-server-imag-45593c70d328, nvkr-process-spire-crds-pull-spire-crds-c-ab0b4a82912f, nvkr-tool-syft-module-tags]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     permissions: {}
     outputs:

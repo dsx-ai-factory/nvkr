@@ -86,6 +86,15 @@ func requirePinnedToolDependencies(plan *Plan, dependencies []provenance.Depende
 	for _, dependency := range dependencies {
 		recorded[dependency.URI] = dependency.Digest["sha256"]
 	}
+	files, err := authoredFileDependencies(plan)
+	if err != nil {
+		return err
+	}
+	for _, want := range files {
+		if got, ok := recorded[want.URI]; !ok || got != want.Digest["sha256"] {
+			return e.New(e.CodeProvenanceMissing, "production provenance omits or alters authored file manifest %q", want.URI)
+		}
+	}
 	for _, build := range plan.Builds {
 		if build.Graph == nil {
 			continue
