@@ -81,8 +81,10 @@ For example, a producer declares `files: [recipes, configs/site-capnico.yaml]` a
 inventory material at `recipes/artifacts/inventory.yaml`. The executor stages authenticated material bytes
 at that relative path inside the verified private copy of `recipes/`. Before launch, it verifies the completed
 tree against the union of the authored manifest and authenticated material bindings, then exposes it
-read-only. This union accounts for `recipes/artifacts/inventory.yaml` and any required parent directories;
-new parent directories use fixed mode `0755`. Authored entries retain their manifest modes. No other extra
+read-only. This union accounts for `recipes/artifacts/inventory.yaml` and any required parent directories.
+New material files use canonical mode `0644`, independent of producer or transport modes; new parent
+directories use mode `0755`. The executor verifies those modes along with bytes and paths before each
+consumer launch, including after worker handoff. Authored entries retain their manifest modes. No other extra
 entry is admitted, and no material may overwrite an authored entry.
 The directory's `{{.File "recipes"}}` token accounts for the nested material; it does not also require a
 `{{.Material}}` token. Other bindings, such as `recipe.yaml`, retain ordinary material staging and tokens.
@@ -135,7 +137,12 @@ retain their original meaning; the contract does not silently reinterpret them.
 
 ADR-20's publication verification owner must retain the inventory comparison after migration. The qualifier
 re-projects the exact named chart/image membership authenticated from the signed Release using the admitted
-schema and publication prefix. It compares that projection with both the standalone archive's inventory
+schema and publication prefix. The inventory-key to named-output mapping comes from the producing Plan's
+identity-bound material declarations, authenticated against the exact Plan identity in the signed Run
+evidence and Release binding. A caller-supplied Plan or either inventory cannot supply that authority.
+Verification must validate the Plan and recompute the inventory Build projection, then join each declared
+output name to authenticated signed membership; missing Plan evidence fails closed.
+It compares that projection with both the standalone archive's inventory
 and the authenticated inventory file consumed by the recipe and bundle. The retained archive must also
 match its canonical tar envelope. Missing consumer-input evidence, different bytes or a different named
 output fails verification; matching Build Digests alone is insufficient. This is publication verification
@@ -211,6 +218,10 @@ Management bundles contain chart coordinates and versions and image-index digest
 contain chart archives or image bytes. The referenced charts and images are signed members of the same
 Release. AICR runs offline with no credentials; chart vendoring, registry push and networked signing are not
 admitted inside its sandbox. NVKR imports the original layout and signs through its own publication owner.
+Product-owned payload expectations list the permitted rendered entries for each config. Bounded layout-layer
+inspection must compare actual payload membership with those expectations and reject vendored chart or image
+payloads; correct reference values alone do not satisfy the reference-only contract. #623 owns the content
+check and must refuse a layout containing correct references plus a vendored chart archive.
 
 The rest of the Run uses its separately scoped registry reader for acquired inputs and publication writer
 for delivery. Those credentials never enter the AICR sandbox. An integrator needs Release read access;
@@ -240,6 +251,9 @@ No development chart is selected by this decision. A different chart requires a 
 inventory entry because the shared tree has one component namespace and at most one chart per component.
 
 Management outputs belong to the production and floating-source nightly release composite once implemented.
+#624 must compare both Plan selections with the product-owned config set from #623: each config must map
+to exactly one selected bundle with that config's captured identity. Tests must reject a missing config
+and duplicate config selection even when the duplicates use distinct output names.
 Recipes target exact chart versions; source repins, authored nightly `commitVersion`, recipe versions and
 values move together. The nightly repins from-source producers and preserves the released AICR tool pin.
 Successful nightly rendering would establish resolution against that dispatch's artifacts, not that the
@@ -281,9 +295,13 @@ change selecting an unbound component must trigger the fixture catalog check and
 
 Capture tests must compare fresh-checkout manifests with the maintained tree's expected modes and entries.
 Binding tests must refuse a different captured entry or digest even when both documents have identical keys.
+#617 must test nested-material mode `0644` on initial staging and worker handoff, including refusal when
+the completed tree's mode differs despite unchanged bytes.
 Saved-Plan tests must reject a changed ordinary composite-owned declaration and a composite-owned/member
 producer pin conflict under ADR-26. Publication verification tests must re-project signed membership and
-reject a changed consumer inventory, changed archive inventory or noncanonical archive envelope.
+reject a changed consumer inventory, changed archive inventory or noncanonical archive envelope. #619 must
+also reject swapping two same-format signed siblings in both inventories while leaving the authenticated
+Plan mapping unchanged, including when the siblings have equal Build Digests.
 Test the management composite with its selected SBOM tool: supported file inspection must produce exact
 subject-bound evidence, and unsupported inspection must refuse admission without output.
 

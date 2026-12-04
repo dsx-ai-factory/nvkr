@@ -230,6 +230,12 @@ composite-owned declaration, including the designed ordinary form and historical
 effective output, so a substituted effective digest cannot change it. A consumer that needs those checks
 binds the Plan through an exact-input expectation (§10).
 
+In the designed migration, authored `outputs` are ordinary declarations, while the signed composition
+record's existing `outputs` field remains output attribution. The record must carry ordinary composite-owned
+declarations in a separate, unambiguous field; it must not overload or reinterpret the attribution field.
+#619 owns the field's wire name and schema admission. Its round-trip test must preserve both declarations
+and attribution, recompute their identity bindings and reject a record that conflates the two.
+
 Each variant producer is attributed to the member that selected it. Every native build belongs to one named
 output, the record attributes that output to one member or its explicit composite owner, and the Plan records the build's resolved producers.
 

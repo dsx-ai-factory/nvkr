@@ -62,7 +62,9 @@ after sibling packaging, so publication binding propagates through their materia
 computes publication requirements from the complete closure and refuses build-only or attempt-relocated
 execution before work. A prefix change requires a new inventory and consuming bundle; ordinary sibling
 Build identities remain unchanged. Inventory production reads neither the Release nor the registry.
-The post-sign publication qualifier re-projects authenticated signed membership and compares both the
+The post-sign publication qualifier authenticates the producing Plan's inventory-key to named-output
+mapping against its exact signed Run evidence and Release binding, validates the Plan and recomputes the
+inventory Build projection (ADR-34 §4). It re-projects authenticated signed membership and compares both the
 retained inventory archive and the authenticated consumer inventory with that projection, including the
 archive's canonical envelope (ADR-34 §4). This verification does not enable qualified execution.
 
