@@ -543,7 +543,7 @@ Everything else is copied as written, and `{$literal: <value>}` marks a delibera
 filled file against the consumer's pinned schema and signs it in CI after publish. An export can opt in to
 pushing the signed file and its bundle to the registry by digest. The consumer owns the spec,
 the schema and what each field means. An export isn't a Release output, a Release member or a public
-object. Proposed in [ADR-34](docs/adr/0033-release-export.md).
+object. Proposed in [ADR-33](docs/adr/0033-release-export.md).
 _Avoid_: Install manifest generator, deployment plan, seventh public object
 
 **Lifecycle status**:
