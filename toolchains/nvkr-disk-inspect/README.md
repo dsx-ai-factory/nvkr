@@ -281,8 +281,7 @@ go test ./pkg/nvkr/pipeline \
 ```
 
 That controlled test does not scan a real disk, measure a native closure or prove original live-Run
-reconciliation. The [inspection reconciliation](../../docs/adr/reconciliation/native-disk-execution-and-inspection.md)
-owns full-content discovery/receipt status and external validation limits. The implemented
+reconciliation. The implemented
 `installed-packages-v1` mode uses these frozen profiles for package-database inspection.
 Maintained NVKE inputs retain `build-provenance-v1` pending the appliance refresh and
 measured pins. Activation must retain producer-only FDE overrides; strict content/material reconciliation remains separate.
