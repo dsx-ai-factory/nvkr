@@ -98,7 +98,6 @@ seed:
 exports:
   - name: nvke-install
     spec: {pin: nvke-install-spec}
-    push: false
 ```
 
 `push` is optional and on by default for a root export on a Plan that publishes, except in the development
@@ -189,9 +188,10 @@ only to the export repository and admits it before the push the same way it admi
 destination under ADR-20 (`cistore.AdmitPublication`). That admission needs the workflow token, which today
 only publish steps get, so the push step gets it too. Each credential profile behaves differently.
 
-- Platform token: the whole job has `packages: write`. NVKR refuses a missing export package, so the
-  Environment owner creates it, links it to the repository and keeps it private unless
-  `allowPublicPackages` is set.
+- Platform token: push is on by default, so every publishing Plan needs the `<repositoryPrefix>/exports/<name>`
+  package created in advance and the whole job gets `packages: write`. The Environment owner creates it, links
+  it to the repository and keeps it private unless `allowPublicPackages` is set. NVKR refuses a missing export
+  package, so the first Run's export job fails if it was not created. Set `push: false` to opt out.
 - Scoped production (`NVKR_REGISTRY_WRITE`): the writer is a separate secret, and the job has no `packages`
   permission. NVKR creates a missing export package as private.
 - Development: push is off by default. An explicit `push: true` is refused with `NVKR-E-ENGINE-CAPABILITY`.
@@ -306,6 +306,9 @@ output is unverified. Neither signs. `release export` without `--spec` keeps tod
 
 Tracked in #605, in order: render and validate, local preview, Definition and pins, signing and verify, the
 default push, and the CI job. The push adds `exports` to the output names the Plan refuses.
+
+- Show the required export repository in the Plan or `run generate` output so the deployer can create the
+  package before the first Run.
 
 At acceptance, update ADR-01 (the `nvkr.release-export` family and predicate row), ADR-17 (the
 `release export verify` leaf), ADR-22 (the `export-file/v1` lock entry type), ADR-18 §8 (the export job
