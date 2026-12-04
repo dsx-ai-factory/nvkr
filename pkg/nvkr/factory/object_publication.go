@@ -254,8 +254,9 @@ func ObjectPublicationSourceReference(ctx context.Context, workspace string, pla
 }
 
 // LocalRunInvocation is the one invocation of an executing local publication
-// profile Run. Only RunLocal sets the start instant, so a Plan read from bytes
-// has none.
+// profile Run. The start instant comes from RunLocal or, in a contained helper,
+// from the launcher's NVKR_LOCAL_RUN_STARTED (localRunFromEnvironment); a Plan
+// read from bytes has none.
 func LocalRunInvocation(plan *Plan) (string, error) {
 	if plan == nil || plan.Environment.LocalPublication == nil || plan.localRun.IsZero() {
 		return "", e.New(e.CodeEngineCapability, "local invocation requires an executing local publication profile Run")
