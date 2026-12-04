@@ -6,9 +6,33 @@ package cicontract
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"sigs.k8s.io/yaml"
 )
+
+func TestPlanDiagnosticScriptsTriggerPipeline(t *testing.T) {
+	var filters map[string][]string
+	for _, step := range readMergeGateJobs(t)["check-paths"].Steps {
+		if !strings.HasPrefix(step.Uses, "dorny/paths-filter@") {
+			continue
+		}
+		raw, ok := step.With["filters"].(string)
+		if !ok {
+			t.Fatal("path filters must be a YAML document")
+		}
+		if err := yaml.Unmarshal([]byte(raw), &filters); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"scripts/gate-plan-identities.sh", "scripts/check-plan-index.sh"} {
+		if !slices.Contains(filters["pipeline"], name) {
+			t.Fatalf("%s changes must activate pipeline checks", name)
+		}
+	}
+}
 
 func TestMergeGatePlanDiagnostics(t *testing.T) {
 	job := readMergeGateJobs(t)["workflows-regen"]

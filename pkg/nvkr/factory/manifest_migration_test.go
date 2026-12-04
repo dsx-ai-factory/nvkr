@@ -112,9 +112,15 @@ func TestPathManifestPlanAdmission(t *testing.T) {
 	}
 	// Freeze the unchanged writer contract as well as the reader round trip.
 	manifest, before, err := ManifestFor(bundle)
-	if err != nil || manifest.SchemaVersion != generatedManifestSchema || manifest.PlanDigest == "" ||
-		manifest.WorkflowDigest == "" || !bytes.Contains(bundle.Files[bundle.PlanPath], []byte(planTreeStorage)) {
+	if err != nil || manifest.SchemaVersion != "nvkr.dev/generated-run/v1" || manifest.PlanDigest == "" ||
+		manifest.WorkflowDigest == "" {
 		t.Fatal("writer switched formats", err)
+	}
+	var root struct {
+		Storage string `json:"storage"`
+	}
+	if err := json.Unmarshal(bundle.Files[bundle.PlanPath], &root); err != nil || root.Storage != "nvkr-plan-tree-v3" {
+		t.Fatal("writer switched Plan storage", err)
 	}
 	next := pathTreeFixture(t, bundle)
 	for _, trailingNewline := range []bool{true, false} {
