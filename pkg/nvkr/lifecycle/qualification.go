@@ -391,7 +391,7 @@ func (consumer *Consumer) checkQualification(ctx context.Context, request Qualif
 		pinErr := checkAcquiredQualificationSubjects(&plan, output)
 		checks = append(checks, qualificationCheck("payload-pins", pinErr))
 		derivedErr := checkQualificationDerived(ctx, &plan, publication, output, verified.publication)
-		if output.Derived != nil {
+		if output.Derived != nil || len(factory.InventoryProducerBindings(&plan, output.Name)) != 0 || len(output.InventoryProducers) != 0 || derivedErr != nil {
 			checks = append(checks, qualificationCheck("derived-inventory", derivedErr))
 		}
 		embeddedStatus, embeddedErr := checkQualificationEmbedded(ctx, &plan, output.Name)
