@@ -140,7 +140,8 @@ func readPlanStoreNavigation(ctx context.Context, root string, bundle, incoming 
 			return nil, err
 		}
 		size += int64(len(raw))
-		if size > maxPlanTreeBytes || pipeline.FileDigest(raw) != member.SHA256 {
+		if size > maxPlanTreeBytes || (member.SHA256 != "" && pipeline.FileDigest(raw) != member.SHA256) ||
+			(isPlanStorePath(member.Path) && !planStoreMatches(member.Path, raw)) {
 			return nil, e.New(e.CodePipelineDrift, "navigation member differs from manifest")
 		}
 		files[member.Path] = raw

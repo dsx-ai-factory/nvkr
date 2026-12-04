@@ -42,6 +42,19 @@ Plan against its manifest identity. Use `nvkr run graph` to inspect the graph; p
 V1 and v2 trees remain readable, and regeneration retires their stored graph objects. Graph omission reduces
 the committed tree, not the packed Plan size or its 8 MiB limit.
 
+Readers also accept the migration formats: a `nvkr.dev/generated-run/v2` manifest contains only
+the engine, workflow path, and ordered member paths and modes; a `nvkr-plan-tree-v4` root omits
+`graphDigest` and lists catalog snapshot files in path order. Loading recomputes catalog identities,
+derives the graph and validates the reconstructed Plan. It does not compare a stored whole-Plan identity
+for a v2 manifest. An internally consistent stale tree requires the separate byte-exact regeneration
+check to detect it. Legacy formats retain their digest checks.
+
+Generation still emits manifest v1 and tree v3. For a previous v2 manifest, shared-record updates compare
+the existing disk bytes with incoming bytes and require all changing owners in the write. Missing shared
+bytes owned by an unselected v2 bundle require restoring the file or regenerating all owners together.
+Retirement checks paths, regular-file types and modes, but has no historical hash with which to protect
+manual edits to obsolete v2-owned files. Generated files must remain unedited.
+
 Plan and step names remain stable when their bytes change. Environment records include the bundle name.
 Static Environments can share output records when only their bindings differ. For `githubRuntimePlan`
 Environments, all stable Plan and step records additionally include the bundle name. Nightly keeps separate

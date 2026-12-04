@@ -44,6 +44,8 @@ func ReadPlanStoreIndex(ctx context.Context, root string) ([]byte, error) {
 type planStoreOwner struct {
 	Member  GeneratedMember
 	Bundles []string
+	// Observed is populated only for path-only owners, with bounded disk bytes.
+	Observed []byte
 }
 
 type planStoreVariant struct {

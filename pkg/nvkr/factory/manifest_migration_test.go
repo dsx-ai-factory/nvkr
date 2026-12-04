@@ -1,0 +1,230 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package factory
+
+import (
+	"bytes"
+	"encoding/json"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
+)
+
+func pathManifestFixture(t *testing.T, bundle *GeneratedBundle) []byte {
+	t.Helper()
+	wire := pathManifest{SchemaVersion: pathManifestSchema, Engine: bundle.Engine, WorkflowPath: bundle.WorkflowPath}
+	for _, name := range sortedKeys(bundle.Files) {
+		wire.Members = append(wire.Members, pathManifestMember{Path: name, Mode: 0o644})
+	}
+	raw, err := treeJSON(wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+// Convert the old writer's root independently of the v4 admission renderer.
+func pathTreeFixture(t *testing.T, bundle *GeneratedBundle) *GeneratedBundle {
+	t.Helper()
+	next := *bundle
+	next.Files = maps.Clone(bundle.Files)
+	var root planFields
+	if err := json.Unmarshal(next.Files[next.PlanPath], &root); err != nil {
+		t.Fatal(err)
+	}
+	var snapshots map[string]json.RawMessage
+	if err := json.Unmarshal(root["catalogSnapshots"], &snapshots); err != nil {
+		t.Fatal(err)
+	}
+	list := make([]json.RawMessage, 0, len(snapshots))
+	for _, ref := range snapshots {
+		list = append(list, ref)
+	}
+	slices.SortFunc(list, func(a, b json.RawMessage) int { return bytes.Compare(a, b) })
+	root["catalogSnapshots"] = mustCanonical(t, list)
+	root["storage"] = mustCanonical(t, pathListPlanTreeStorage)
+	delete(root, "graphDigest")
+	var err error
+	next.Files[next.PlanPath], err = treeJSON(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &next
+}
+
+func writePathBundleFixture(t *testing.T, root string, bundle *GeneratedBundle) {
+	t.Helper()
+	for name, raw := range bundle.Files {
+		writeGeneratedFixture(t, filepath.Join(root, name), raw)
+	}
+	writeGeneratedFixture(t, filepath.Join(root, bundle.ManifestPath), pathManifestFixture(t, bundle))
+}
+
+func TestPathManifestExactDecoding(t *testing.T) {
+	bundle := &GeneratedBundle{Engine: EngineGitHub, WorkflowPath: ".github/workflows/nvkr-run.yml",
+		Files: map[string][]byte{".github/nvkr-run/plan.json": []byte("{}")}}
+	raw := pathManifestFixture(t, bundle)
+	for _, tc := range []struct {
+		name string
+		raw  []byte
+	}{
+		{"valid", raw},
+		{"compact", bytes.ReplaceAll(raw, []byte("\n"), nil)},
+		{"whole plan digest", bytes.Replace(raw, []byte("{\n"), []byte("{\n  \"planDigest\": \"\",\n"), 1)},
+		{"workflow digest", bytes.Replace(raw, []byte("{\n"), []byte("{\n  \"workflowDigest\": \"\",\n"), 1)},
+		{"member digest", bytes.Replace(raw, []byte("\"mode\": 420"), []byte("\"mode\": 420, \"sha256\": \"\""), 1)},
+		{"unknown field", bytes.Replace(raw, []byte("{\n"), []byte("{\n  \"ignored\": true,\n"), 1)},
+		{"duplicate field", bytes.Replace(raw, []byte("\"engine\": \"github\""), []byte("\"engine\": \"github\", \"engine\": \"github\""), 1)},
+		{"unknown version", bytes.ReplaceAll(raw, []byte(pathManifestSchema), []byte("nvkr.dev/generated-run/v9"))},
+		{"missing mode", bytes.ReplaceAll(raw, []byte("      \"mode\": 420,\n"), nil)},
+		{"trailing value", append(bytes.Clone(raw), []byte("{}")...)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			manifest, err := readGeneratedManifest(tc.raw)
+			if tc.name == "valid" {
+				if err != nil || len(manifest.Members) != 1 || manifest.Members[0].SHA256 != "" || manifest.PlanDigest != "" {
+					t.Fatal("path-only manifest was not decoded", manifest, err)
+				}
+			} else {
+				assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+			}
+		})
+	}
+}
+
+func TestPathManifestPlanAdmission(t *testing.T) {
+	plan := namedGitHubTestPlan(t, "path-reader")
+	bundle, err := RenderGitHub(t.Context(), plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Freeze the unchanged writer contract as well as the reader round trip.
+	manifest, before, err := ManifestFor(bundle)
+	if err != nil || manifest.SchemaVersion != generatedManifestSchema || manifest.PlanDigest == "" ||
+		manifest.WorkflowDigest == "" || !bytes.Contains(bundle.Files[bundle.PlanPath], []byte(planTreeStorage)) {
+		t.Fatal("writer switched formats", err)
+	}
+	next := pathTreeFixture(t, bundle)
+	for _, storage := range []string{"v3", "v4"} {
+		t.Run(storage, func(t *testing.T) {
+			selected := next
+			if storage == "v3" {
+				selected = bundle
+			}
+			root := t.TempDir()
+			writePathBundleFixture(t, root, selected)
+			loaded, err := LoadPlanContext(t.Context(), filepath.Join(root, selected.PlanPath))
+			if err != nil || !bytes.Equal(mustCanonical(t, loaded), mustCanonical(t, plan)) {
+				t.Fatal("path manifest changed canonical Plan", err)
+			}
+			index, err := ReadPlanStoreIndex(t.Context(), root)
+			if err != nil || !bytes.Contains(index, []byte(pipeline.FileDigest(selected.Files[treeStepPath(t, selected.PlanPath, selected.Files, 0)]))) {
+				t.Fatal("navigation did not recompute member identity", err)
+			}
+			// A v2 manifest is not the old writer's expected output.
+			assertFactoryErrorCode(t, CheckGeneratedBundle(t.Context(), root, bundle), e.CodePipelineDrift)
+		})
+	}
+	_, after, err := ManifestFor(bundle)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("reader altered writer bytes", err)
+	}
+}
+
+func TestPathTreeRejectsAmbiguity(t *testing.T) {
+	plan := namedGitHubTestPlan(t, "path-refusal")
+	bundle, err := RenderGitHub(t.Context(), plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mutation := range []string{"graph", "graph digest", "snapshot map", "duplicate snapshot", "unsafe snapshot", "missing snapshot", "unknown reference field", "unknown root", "altered step", "missing member", "mode", "symlink"} {
+		t.Run(mutation, func(t *testing.T) {
+			next := pathTreeFixture(t, bundle)
+			var document planFields
+			if err := json.Unmarshal(next.Files[next.PlanPath], &document); err != nil {
+				t.Fatal(err)
+			}
+			var refs []map[string]string
+			if err := json.Unmarshal(document["catalogSnapshots"], &refs); err != nil || len(refs) == 0 {
+				t.Fatal("fixture has no snapshots", err)
+			}
+			step := treeStepPath(t, next.PlanPath, next.Files, 0)
+			switch mutation {
+			case "graph":
+				document["graph"] = mustCanonical(t, plan.Graph)
+			case "graph digest":
+				document["graphDigest"] = mustCanonical(t, "sha256:"+strings.Repeat("a", 64))
+			case "snapshot map":
+				document["catalogSnapshots"] = mustCanonical(t, map[string]any{})
+			case "duplicate snapshot":
+				document["catalogSnapshots"] = mustCanonical(t, append(refs, refs[0]))
+			case "unsafe snapshot":
+				refs[0]["file"] = "../outside.json"
+				document["catalogSnapshots"] = mustCanonical(t, refs)
+			case "missing snapshot":
+				delete(next.Files, refs[0]["file"])
+			case "unknown reference field":
+				refs[0]["ignored"] = "value"
+				document["catalogSnapshots"] = mustCanonical(t, refs)
+			case "unknown root":
+				document["ignored"] = mustCanonical(t, true)
+			case "altered step":
+				next.Files[step] = append(bytes.Clone(next.Files[step]), '\n')
+			case "missing member":
+				delete(next.Files, step)
+			}
+			next.Files[next.PlanPath], err = treeJSON(document)
+			if err != nil {
+				t.Fatal(err)
+			}
+			root := t.TempDir()
+			writePathBundleFixture(t, root, next)
+			switch mutation {
+			case "mode":
+				if err := os.Chmod(filepath.Join(root, step), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			case "symlink":
+				saved := filepath.Join(root, "saved-step")
+				if err := os.Rename(filepath.Join(root, step), saved); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(saved, filepath.Join(root, step)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, err := LoadPlanContext(t.Context(), filepath.Join(root, next.PlanPath))
+			assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+		})
+	}
+}
+
+func TestPathManifestRetirement(t *testing.T) {
+	for _, schema := range []string{generatedManifestSchema, pathManifestSchema} {
+		t.Run(schema, func(t *testing.T) {
+			root := t.TempDir()
+			member := GeneratedMember{Path: ".github/nvkr-run/obsolete.json", Mode: 0o644}
+			if schema == generatedManifestSchema {
+				member.SHA256 = pipeline.FileDigest([]byte("original"))
+			}
+			writeGeneratedFixture(t, filepath.Join(root, member.Path), []byte("changed"))
+			err := checkRetiredGeneratedMembers(t.Context(), root, []GeneratedMember{member})
+			if schema == generatedManifestSchema {
+				assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+			} else if err != nil {
+				t.Fatal("path-owned retirement still requires old bytes", err)
+			}
+			if err := os.Chmod(filepath.Join(root, member.Path), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			assertFactoryErrorCode(t, checkRetiredGeneratedMembers(t.Context(), root, []GeneratedMember{member}), e.CodePipelineDrift)
+		})
+	}
+}
