@@ -1329,12 +1329,37 @@ system helpers, GH/GCM/keyring environment, arbitrary SSH commands and global SS
 not inherited. This is bounded helper compatibility, not a claim that every developer login works.
 Explicit redirects admit canonical absolute filesystem paths (including one terminal slash), not file URIs.
 Repository-local filters, includes, HTTP/SSH callbacks, delegated worktrees and object sources fail admission.
-Ordinary local source roots refuse nonempty, untracked, missing, symlinked or mismatched `.gitmodules`
-descriptors and indexed gitlinks. A regular tracked empty descriptor is admitted only when bounded Git
-queries confirm its empty HEAD blob and matching index and worktree; it grants no nested-source acceptance.
-Git owns the bounded nonrecursive index-mode query, whose `ls-files --format` capability requires Git 2.38+;
-a failed capability query names that floor without interpreting private Git output. Disabling
-submodule recursion or ignoring submodules during status does not authenticate nested source cleanliness.
+For all lanes, source inspection admits a regular tracked `.gitmodules` descriptor only when its exact
+HEAD blob, index entry and worktree bytes match. Git parses its path entries without includes or recursion.
+The sorted descriptor paths must match the indexed gitlinks exactly. Local `submodule.*` configuration,
+`.git/modules`, symlinked paths and populated gitlink directories remain capability refusals. A gitlink path
+may be absent or an empty directory. This is inert descriptor admission, not nested-source acceptance,
+and grants no qualified claim. No submodule content is fetched or initialized.
+
+Build admission uses the selected producer declaration and the private source snapshot. An offline OCI
+producer with read-only source, a separate output directory and no additional material mounts may consume
+the checkout closure with every gitlink path omitted. Hashing and copying omit empty gitlink directories
+and ancestors containing only omitted directories, so absent and empty paths have identical identities.
+The pinned tree hash still binds each gitlink path and commit. The private snapshot contains no gitlink
+member or Git metadata. Submodule content is never readable as build input. This rule bounds the available
+source bytes without claiming static dependency analysis of Go or shell programs. An indirect attempt to
+read an omitted path fails inside the build container. Explicit submodule references in producer commands,
+environment values, output selections or patch declarations fail capability admission and name the path.
+Git supplies patch target paths for an additional check before patch application. Symlinks into omitted
+paths and gitlink members in returned vendor closures also fail capability admission. Other producer
+substrates or input mounts remain refused when source usage cannot be bounded this way, including
+networked Dockerfile producers. No Dockerfile language is approximated to infer non-use.
+
+Source receipts record sorted `ignoredSubmodules` paths and recheck them against the checkout on reuse.
+This optional descriptive field is not added to a digest family or generated Plan identity. Existing
+receipts without submodules retain their bytes and identities. Successful build preparation prints one
+warning naming the source destination, commit and sorted ignored paths. Held vendoring uses the same
+metadata-free snapshot omission and rejects returned gitlink members before copy-back. Ordinary host-bind
+vendoring remains refused for these sources because it exposes the checkout directly.
+
+Git owns the bounded nonrecursive index-mode query. Its `ls-files --format` capability requires Git 2.38+.
+A failed capability query names that floor without interpreting private Git output. Disabling submodule
+recursion or ignoring submodules during status does not authenticate nested source cleanliness.
 Real Git fixtures exercise exact checkout bytes, callback exclusion, authenticated fetch and local redirects;
 they do not establish current private-source access or a held workspace receipt.
 

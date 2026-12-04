@@ -1,0 +1,276 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package sourcegit
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/dsx-ai-factory/nvkr/internal/securepath"
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+)
+
+const gitlinkFormat = "--format=%(objectmode)%x09%(path)"
+
+// IndexGitlinks reads Git's documented NUL-framed mode/path projection, not its
+// index format. Git owns configuration syntax and index decoding.
+func IndexGitlinks(raw []byte) ([]string, error) {
+	var paths []string
+	for len(raw) > 0 {
+		record, rest, ok := bytes.Cut(raw, []byte{0})
+		mode, path, separated := strings.Cut(string(record), "\t")
+		if !ok || !separated {
+			return nil, e.New(e.CodeEngineCapability, "source Git returned invalid index path framing")
+		}
+		if mode == "160000" {
+			if !submodulePath(path) {
+				return nil, e.New(e.CodeEngineCapability, "source Git has an unsupported submodule path")
+			}
+			paths = append(paths, path)
+		}
+		raw = rest
+	}
+	slices.Sort(paths)
+	if !ValidSubmodulePaths(paths) {
+		return nil, e.New(e.CodeEngineCapability, "source Git has ambiguous submodule paths")
+	}
+	return paths, nil
+}
+
+func submodulePath(path string) bool {
+	if !utf8.ValidString(path) || !securepath.WorkspaceRelative(path) || filepath.ToSlash(filepath.Clean(path)) != path || strings.ContainsAny(path, "\\,") || strings.IndexFunc(path, unicode.IsControl) >= 0 {
+		return false
+	}
+	for _, part := range strings.Split(path, "/") {
+		if strings.EqualFold(part, ".git") {
+			return false
+		}
+	}
+	return true
+}
+
+// CheckSubmodules admits inert descriptors and uninitialized gitlinks only.
+// prefix and files belong to the calling Git owner, including held-directory
+// selectors when present. This grants inspection, never build-input admission.
+func CheckSubmodules(ctx context.Context, dir, executable string, environment, prefix []string, files ...*os.File) ([]string, error) {
+	query := func(noMatch bool, args ...string) ([]byte, error) {
+		description := "submodule descriptor correspondence"
+		if args[0] == "ls-files" {
+			description = "index modes"
+		}
+		return localGitQuery(ctx, executable, environment, append(slices.Clone(prefix), args...), description, 16<<20, noMatch, files...)
+	}
+	if err := checkUninitialized(ctx, dir, nil); err != nil {
+		return nil, err
+	}
+	raw, err := query(false, "ls-files", "--cached", gitlinkFormat, "-z")
+	if err != nil {
+		return nil, err
+	}
+	links, err := IndexGitlinks(raw)
+	if err != nil {
+		return nil, err
+	}
+	// Compare the complete sets before any success return. The per-path diff
+	// below also binds each remaining gitlink's object ID to HEAD.
+	head, err := query(true, "rev-parse", "--verify", "--quiet", "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	if len(head) != 0 {
+		raw, err := query(false, "ls-tree", "-r", "--full-tree", gitlinkFormat, "-z", "HEAD")
+		if err != nil {
+			return nil, err
+		}
+		headLinks, err := IndexGitlinks(raw)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Equal(headLinks, links) {
+			return nil, e.New(e.CodeEngineCapability, "selected source repository HEAD and indexed gitlinks differ")
+		}
+	}
+	worktree, before, err := readSubmoduleDescriptor(ctx, filepath.Join(dir, ".gitmodules"))
+	if ctx.Err() != nil {
+		return nil, e.Wrap(e.CodeTimeout, ctx.Err(), "source submodule inspection canceled")
+	}
+	if os.IsNotExist(err) {
+		modes, queryErr := query(false, "ls-files", "--cached", "--format=%(objectmode)", "--", ".gitmodules")
+		if queryErr != nil {
+			return nil, queryErr
+		}
+		if len(links) != 0 {
+			return nil, e.New(e.CodeEngineCapability, "selected source repository gitlinks are unsupported without a matching .gitmodules entry")
+		}
+		if len(modes) == 0 {
+			if len(head) != 0 {
+				tracked, err := query(false, "ls-tree", "--name-only", "HEAD", "--", ".gitmodules")
+				if err != nil {
+					return nil, err
+				}
+				if len(tracked) != 0 {
+					return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules is missing from its index and worktree")
+				}
+			}
+			return nil, nil
+		}
+	}
+	if err != nil {
+		return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules is unsupported")
+	}
+
+	modes, err := query(false, "ls-files", "--cached", "--format=%(objectmode)", "--", ".gitmodules")
+	if err != nil {
+		return nil, err
+	}
+	wantMode := "100644\n"
+	if before.Mode().Perm()&0111 != 0 {
+		wantMode = "100755\n"
+	}
+	if string(modes) != wantMode {
+		return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules is unsupported")
+	}
+	for _, object := range []string{"HEAD:.gitmodules", ":.gitmodules"} {
+		blob, err := query(false, "cat-file", "blob", object)
+		if err != nil {
+			return nil, err
+		}
+		if !bytes.Equal(blob, worktree) {
+			return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules is unsupported because its bytes differ")
+		}
+	}
+	if _, err := query(false, "diff", "--quiet", "--no-ext-diff", "--no-textconv", "--cached", "HEAD", "--", ".gitmodules"); err != nil {
+		return nil, err
+	}
+	raw, err = localGitInputQuery(ctx, executable, environment,
+		append(slices.Clone(prefix), "config", "--file", "-", "--no-includes", "--null", "--get-regexp", `^submodule\..*\.path$`),
+		"submodule descriptor correspondence", 16<<20, true, bytes.NewReader(worktree), files...)
+	if err != nil {
+		return nil, err
+	}
+	var declared []string
+	for len(raw) > 0 {
+		record, rest, ok := bytes.Cut(raw, []byte{0})
+		_, path, separated := strings.Cut(string(record), "\n")
+		if !ok || !separated || !submodulePath(path) {
+			return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules has an unsupported path entry")
+		}
+		declared = append(declared, path)
+		raw = rest
+	}
+	slices.Sort(declared)
+	if !slices.Equal(declared, links) {
+		return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules entries and indexed gitlinks differ")
+	}
+	for _, path := range links {
+		if _, err := query(false, "diff", "--quiet", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", "--cached", "HEAD", "--", path); err != nil {
+			return nil, err
+		}
+	}
+	if err := checkUninitialized(ctx, dir, links); err != nil {
+		return nil, err
+	}
+	return links, nil
+}
+
+// checkUninitialized never enters a nested repository or follows a path symlink.
+// Missing paths and empty directories are the only admitted worktree forms.
+func checkUninitialized(ctx context.Context, dir string, paths []string) error {
+	root, _, err := securepath.OpenDirectory(dir)
+	if err != nil {
+		return e.New(e.CodeEngineCapability, "cannot inspect source submodule worktree")
+	}
+	defer root.Close()
+	git, _, err := securepath.OpenChild(root, ".git", true)
+	if err != nil {
+		return e.New(e.CodeEngineCapability, "cannot inspect source submodule metadata")
+	}
+	// Lstat detects even a dangling symlink without following it.
+	_, modulesErr := os.Lstat(filepath.Join(dir, ".git", "modules"))
+	git.Close()
+	if !os.IsNotExist(modulesErr) {
+		return e.New(e.CodeEngineCapability, "source .git/modules is unsupported")
+	}
+	for _, path := range paths {
+		if err := ctx.Err(); err != nil {
+			return e.Wrap(e.CodeTimeout, err, "source submodule inspection canceled")
+		}
+		current, owned := root, false
+		for _, part := range strings.Split(path, "/") {
+			next, _, openErr := securepath.OpenChild(current, part, true)
+			if owned {
+				current.Close()
+			}
+			current, owned = next, next != nil
+			if os.IsNotExist(openErr) {
+				break
+			}
+			if openErr != nil {
+				return e.New(e.CodeEngineCapability, "source submodule %s is initialized or has an unsupported worktree", path)
+			}
+		}
+		if !owned {
+			continue
+		}
+		entries, readErr := current.ReadDir(1)
+		closeErr := current.Close()
+		if (readErr != nil && readErr != io.EOF) || closeErr != nil || len(entries) != 0 {
+			return e.New(e.CodeEngineCapability, "source submodule %s is populated", path)
+		}
+	}
+	return nil
+}
+
+// RefuseSubmoduleInputs checks literal checkout-relative file selections. It does
+// not interpret shell programs, patterns or producer languages.
+func RefuseSubmoduleInputs(submodules, inputs []string) error {
+	for _, input := range inputs {
+		input = filepath.ToSlash(filepath.Clean(input))
+		for _, path := range submodules {
+			if input == path || strings.HasPrefix(input, path+"/") {
+				return e.New(e.CodeEngineCapability, "selected input needs submodule %s, which is not fetched", path)
+			}
+		}
+	}
+	return nil
+}
+
+// ValidSubmodulePaths checks a descriptive record without granting authority.
+func ValidSubmodulePaths(paths []string) bool {
+	for i, path := range paths {
+		if !submodulePath(path) || (i > 0 && paths[i-1] >= path) {
+			return false
+		}
+		for ancestor := filepath.ToSlash(filepath.Dir(path)); ancestor != "."; ancestor = filepath.ToSlash(filepath.Dir(ancestor)) {
+			if _, found := slices.BinarySearch(paths, ancestor); found {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func readSubmoduleDescriptor(ctx context.Context, path string) ([]byte, os.FileInfo, error) {
+	file, before, err := securepath.OpenRegular(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	raw, readErr := io.ReadAll(io.LimitReader(file, (64<<10)+1))
+	after, statErr := file.Stat()
+	closeErr := file.Close()
+	if err := ctx.Err(); err != nil {
+		return nil, nil, e.Wrap(e.CodeTimeout, err, "submodule descriptor read canceled")
+	}
+	if readErr != nil || statErr != nil || closeErr != nil || len(raw) > 64<<10 || !securepath.SameMetadata(before, after) {
+		return nil, nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules is unsupported")
+	}
+	return raw, before, nil
+}

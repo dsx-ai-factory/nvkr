@@ -112,7 +112,7 @@ func seedSourceWorkspace(ctx context.Context, root *os.File, seed ir.Node, seedR
 	}
 	stamp, entries := time.Unix(0, 0).UTC(), 0
 	if reuseClosure {
-		if err := copySourceDirectoryContext(ctx, seedDirectory, consumerDirectory, "", stamp, &entries); err != nil {
+		if err := copySourceDirectoryContext(ctx, seedDirectory, consumerDirectory, "", stamp, &entries, receipt.IgnoredSubmodules); err != nil {
 			return e.Wrap(e.CodeFetchFailed, err, "copying shared source closure")
 		}
 	}

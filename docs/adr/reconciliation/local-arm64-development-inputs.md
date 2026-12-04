@@ -230,12 +230,26 @@ recursive submodules; ref discovery also fixes upload-pack.
 Neither expands developer credential projection beyond fetch. Real Git fixtures
 exercise TLS-verified helper fetch, plaintext refusal and exact local clone/ref
 results; these are not current private-source access or held receipt evidence.
-Ordinary local sources reject indexed gitlinks and nonempty, untracked, missing,
-symlinked or mismatched root `.gitmodules` descriptors. A regular tracked empty
-descriptor requires Git's empty-HEAD and index/worktree correspondence checks;
-the maintained OVN fork's inert descriptor does not authorize nested sources.
-Git owns the bounded index-mode query; its Git 2.38+ capability floor is named on
-query failure. Ignoring submodules during status is not evidence of clean nested sources.
+Across all lanes, source inspection admits an inert regular tracked `.gitmodules` descriptor with exact
+HEAD, index and worktree correspondence. Git parses its path entries and checks that their sorted set equals
+the indexed gitlinks. Local `submodule.*` configuration, `.git/modules`, populated paths, symlinks and
+mismatched or missing descriptor entries remain capability refusals. This does not admit nested sources
+or grant a qualified claim. Recursive fetch, clone and checkout remain disabled.
+An offline OCI producer with read-only source, a separate output directory and no additional material
+mounts may use a private snapshot that omits every gitlink path. Empty gitlink directories and ancestors
+containing only omitted directories are omitted deterministically from hashing and copying. Submodule
+content is never fetched, initialized or readable by that build. The pinned tree hash binds gitlink paths
+and commits. Explicit input and patch references into a gitlink fail with a capability error naming the
+needed path. Other producer substrates remain refused when usage cannot be bounded by the snapshot.
+Held vendoring uses the same omission rule and refuses returned gitlink members before copy-back.
+Ordinary host-bind vendoring remains refused for these sources.
+Receipts record sorted `ignoredSubmodules` paths and verify them on reuse. The optional descriptive field
+changes neither a digest family nor generated Plan identity. Successful build preparation emits one
+warning with the source destination, commit and sorted ignored paths. Real Git fixtures contract-test
+admission, refusal, exact warning text and deterministic receipt, closure and snapshot identities.
+This contract is not externally exercised. It establishes no successful source build or hosted acceptance.
+Git owns the bounded index-mode query. Its Git 2.38+ capability floor is named on query failure.
+Ignoring submodules during status is not evidence of clean nested sources.
 The ordinary adapter accepts operation-first arguments only; its explicit
 directory owns repository selection. The demo may consume one leading `-C`
 before that admission; additional global options are refused before repository
