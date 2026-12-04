@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"maps"
 	"reflect"
 	"runtime"
 	"slices"
@@ -17,9 +18,18 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
 
 func objectPublicationPlan(t *testing.T, perOutput bool) (*Plan, *Plan) {
+	t.Helper()
+	return objectPublicationPlanWith(t, perOutput, nil)
+}
+
+// objectPublicationPlanWith compiles the object-publication fixture after an
+// optional edit of its S3 destination, so owner-reference Plans share the
+// ordinary fixture.
+func objectPublicationPlanWith(t *testing.T, perOutput bool, edit func(*definition.S3ObjectStoreDestination)) (*Plan, *Plan) {
 	t.Helper()
 	base := referenceTestPlan(t)
 	if !perOutput {
@@ -28,6 +38,9 @@ func objectPublicationPlan(t *testing.T, perOutput bool) (*Plan, *Plan) {
 	environment := base.Environment.Clone()
 	environment.APIVersion = definition.EnvironmentObjectStoresAPIVersion
 	environment.Publication.ObjectStores = []definition.ObjectStoreDestination{{Name: "customer", Provider: "s3", S3: &definition.S3ObjectStoreDestination{Region: "us-east-1", Bucket: "synthetic-artifacts", Prefix: "products/nvke", ExpectedBucketOwner: "123456789012", RoleRef: "github:S3_PUBLISH_ROLE"}}}
+	if edit != nil {
+		edit(environment.Publication.ObjectStores[0].S3)
+	}
 	stack, err := catalog.ApplyStack(base.CatalogSnapshot)
 	if err != nil {
 		t.Fatal(err)
@@ -84,6 +97,94 @@ func TestObjectPublicationUsesOrdinaryRequiredGraph(t *testing.T) {
 				}
 			}
 			assertFactoryErrorCode(t, weakened.Validate(), e.CodePipelineDrift)
+		})
+	}
+}
+
+func TestObjectPublicationBucketOwnerReference(t *testing.T) {
+	_, referenced := objectPublicationPlanWith(t, true, func(s3 *definition.S3ObjectStoreDestination) {
+		s3.ExpectedBucketOwner, s3.ExpectedBucketOwnerRef = "", "github:S3_BUCKET_OWNER"
+	})
+	_, literal := objectPublicationPlan(t, true)
+	const owner = "${{ vars['S3_BUCKET_OWNER'] }}"
+	render := func(plan *Plan) (*GeneratedBundle, githubWorkflowDocument, string) {
+		t.Helper()
+		bundle, err := RenderGitHub(t.Context(), plan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ValidateGitHubBundle(t.Context(), plan, bundle); err != nil {
+			t.Fatal("generated bundle failed its own admission", err)
+		}
+		_, jobs, err := githubStages(plan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return bundle, decodeGitHubWorkflow(t, expandedGitHubWorkflow(t, bundle)), jobs["publish-object/customer"]
+	}
+
+	t.Run("reference reaches only the publisher and keeps the owner out of the file", func(t *testing.T) {
+		bundle, document, publisher := render(referenced)
+		if document.Jobs[publisher].Env[ObjectBucketOwnerEnv] != owner {
+			t.Fatal("object publisher does not bind its owner reference")
+		}
+		for id, job := range document.Jobs {
+			if id != publisher && job.Env[ObjectBucketOwnerEnv] != "" {
+				t.Fatal("bucket owner escaped the object publisher")
+			}
+		}
+		if bytes.Contains(bundle.Files[GitHubWorkflowPath], []byte("123456789012")) {
+			t.Fatal("workflow carries a literal bucket owner")
+		}
+	})
+	t.Run("literal binds no owner variable", func(t *testing.T) {
+		_, document, _ := render(literal)
+		for id, job := range document.Jobs {
+			if _, present := job.Env[ObjectBucketOwnerEnv]; present {
+				t.Fatalf("literal owner Plan binds an owner variable in %s", id)
+			}
+		}
+	})
+	t.Run("owner reference changes Plan identity", func(t *testing.T) {
+		referencedDigest, err := referenced.Digest()
+		if err != nil {
+			t.Fatal(err)
+		}
+		literalDigest, err := literal.Digest()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if referencedDigest == literalDigest {
+			t.Fatal("owner reference did not move Plan identity")
+		}
+	})
+
+	for _, test := range []struct {
+		name   string
+		plan   *Plan
+		old    string
+		new    string
+		reason string
+	}{
+		{"missing reference", referenced, ObjectBucketOwnerEnv + ":", "X_BUCKET_OWNER:", "differs from its configured reference"},
+		{"other variable", referenced, "vars[''S3_BUCKET_OWNER'']", "vars[''OTHER_OWNER'']", "workload role must stay"},
+		{"unplanned owner", literal, "      NVKR_S3_ROLE_ARN:", "      " + ObjectBucketOwnerEnv + ": '123456789012'\n      NVKR_S3_ROLE_ARN:", "workload role must stay"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			bundle, _, _ := render(test.plan)
+			original := bundle.Files[GitHubWorkflowPath]
+			replaced := bytes.Replace(original, []byte(test.old), []byte(test.new), 1)
+			if bytes.Equal(replaced, original) {
+				t.Fatalf("mutation changed nothing; the rendered workflow no longer has %q", test.old)
+			}
+			mutated := *bundle
+			mutated.Files = maps.Clone(bundle.Files)
+			mutated.Files[GitHubWorkflowPath], mutated.WorkflowDigest = replaced, pipeline.FileDigest(replaced)
+			err := ValidateGitHubBundle(t.Context(), test.plan, &mutated)
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if !strings.Contains(err.Error(), test.reason) {
+				t.Fatalf("refusal is not the owner-binding check: %v", err)
+			}
 		})
 	}
 }

@@ -579,6 +579,7 @@ milestone specification.
 | M4 release cadence | Immutable manifest and channel discovery | Re-run, concurrent-run and interrupted-publication exercises |
 | Qualified reproduction and authorization | Profile, independent evidence, clearance, status | Two-environment reproduction; exact receipt and complete-release negatives |
 | Integrity under interruption | Owned I/O, explicit durable commit boundaries | Cancellation and recovery scenarios below |
+| Custom-formatted release metadata output (proposed) | A template the deployer owns and pins is filled from the Release and checked against the consumer's schema. CI signs the file after publish and, when the export opts in, pushes it to the registry by digest. The operator checks the signature and signer before using it | Test files for render, push and verify, and one real signed and pushed Run (see [ADR-33](adr/0033-release-export.md)) |
 
 ## Current support boundary
 
@@ -591,8 +592,9 @@ The [selective contract](adr/0020-artifact-publication-and-target-configuration.
 copies named QCOW2/EFI bytes and proofs while preserving complete OCI membership. Payload copy/readback precedes rendering;
 aggregate authentication precedes proof and final inventory publication/readback. [Reconciliation](adr/reconciliation/object-store-publication.md#selective-boot-asset-publication) tracks implementation.
 Environment v3 and Plan v7 describe the opt-in selection and two bounded phases. Core lifecycle APIs issue
-limited selected-artifact receipts after original authentication and cleanup; generated selective execution,
-production rendering and external provider/client acceptance remain separate work. The NVKE catalog owns a standalone Go module/template candidate checked against the CRD from pinned NVKE source. NVKR's root Go module has no MachineImage renderer; no producer or workflow enables the candidate.
+limited selected-artifact receipts after original authentication and cleanup. Generated GitHub execution runs
+both phases as separate provider jobs that Run finalization requires; production rendering and external
+provider/client acceptance remain separate work. The NVKE catalog owns a standalone Go module/template candidate checked against the CRD from pinned NVKE source. NVKR's root Go module has no MachineImage renderer; no producer or workflow enables the candidate.
 
 [Reconciliation](adr/reconciliation/README.md) owns the current support matrix. Local immutable attempts,
 Plan/graph inspection, GitHub generation, metadata-only release navigation and the scoped
@@ -613,6 +615,12 @@ explicit native ARC route, a validation-branch signing exception and `build-prov
 that records deferred inspection. This establishes candidate delivery for those exact inputs, not
 main-only execution, independent full-payload disk consumption, strict inventory/reconciliation,
 organizational approval or complete M1–M4 acceptance.
+
+ADR-18 §8 specifies a [local publication profile](adr/0018-pipeline-ir-and-ci-adapter-emission.md#local-publication-profile)
+for real local publication, signing and verification against literal-loopback services. Environment admission,
+generation refusal for every engine and the `unqualified-local-execution` Plan tier are implemented; local
+publishing Runs under the profile and consumer verification in its lane still fail closed until the local signer,
+object-publication executor and harness land ([reconciliation](adr/reconciliation/README.md)).
 
 Full v1 release qualification/tag automation, qualified release authorization and air-gap execution
 remain unavailable. Full disk inventory and material-to-filesystem reconciliation are outside the M3 MVP. Subject-bound
@@ -647,7 +655,8 @@ platforms. Artifact kinds and producer metadata govern format admission directly
 
 A Definition selects producers and output-affecting settings directly on named outputs. An Environment supplies
 runtime settings (Docker by default, with explicit Podman support), runner routes and execution classes, required publication transports and namespace,
-credential references, and signing identity/issuer policy. Local execution and starter validation may resolve a versioned
+credential references, and signing identity/issuer policy. An explicit local publication profile selects literal-loopback
+destinations and one fixed local signer for local execution only. Local execution and starter validation may resolve a versioned
 build-only default; compiler capture retains its exact policy bytes, the Plan records its digest and the Run
 binds both identities. It supplies no signing, publication or VM execution classes. Image access declares private and
 anonymous roots independently of publication, with one reader for private roots. Every GitHub image consumer
@@ -723,6 +732,9 @@ references without adding a topology model.
 
 Exact schema and lifecycle contracts belong in [ADR-17](adr/0017-cli-sdk-foundation-and-package-topology.md) and the owning
 ADRs; [the lifecycle guide](lifecycle.md) documents current commands. This interface view identifies architectural responsibility; it does not claim every listed adapter is enabled.
+ADR-17 requires a two-minor-release window for renamed visible commands, flags, authored-file forms and SDK
+names. ADR-01 requires authored inputs to converge on `apiVersion` plus `kind` and one current version,
+without rewriting generated or signed records. Individual interface and decoder migrations remain staged work.
 
 ### Dependencies {#dependencies-1}
 
@@ -1071,7 +1083,7 @@ Neither adds qualified reproduction or cross-run publication reuse.
 
 Independent artifact consumption uses a signature and subject-bound production attestation on each deliverable
 manifest in its own repository. The release signature remains the authority for membership and SBOM coverage;
-standalone artifact verification does not establish those release-wide claims (ADR-04/20). The pinned cosign 3.1.3
+standalone artifact verification does not establish those release-wide claims (ADR-04/20). The pinned cosign 3.1.6
 adapter publishes signatures, production provenance and SBOMs as standard Sigstore bundles. It downloads only
 required bundles, verifies their exact bytes and predicate/subject bindings, and reads identity from the verified
 embedded certificate. Legacy attachment reports and artifact-copy verification are not supported. Hosted candidate results
@@ -1404,7 +1416,7 @@ already obtained.
 | Hosted acceptance of ADR-26 composite qualification; local rehearsal and member Release reuse | Release-engineering, catalog, qualification and result-reuse owners | Governed composite cutover and optional member Release reuse |
 | ADR-27 pinned-tool producers, then AICR layout output (NVIDIA/aicr#3534) and layout import | Catalog, execution, evidence and release-engineering owners | Outputs rendered by released tools, starting with AICR bundles, without rebuilding the tool from source |
 | ADR-28 multi-platform executables, then the AICR migration and the per-platform retrofits | Catalog, release-engineering, delivery and evidence owners | One tool source per release where [ADR-28 §1](adr/0028-multi-platform-executable-indexes.md#1-one-tool-source-declares-every-platform) admits it, and one image-index output per executable, consumable by standard OCI clients |
-| ADR-29 observation owner and AICR import exception, bounded access/log/field controls, host/package provider and downstream installation/boot records | NVKR observation, AICR and downstream deployment owners; operational owners unassigned | Standalone descriptive collection and supported exact chart/disk/package comparisons |
+| ADR-29 observation owner, the ADR-29 decision between a client-go dependency exception and the `net/http` fallback, bounded access/log/field controls, host/package provider, downstream installation/boot records, and AICR import exception for inventory and collection | NVKR observation, AICR and downstream deployment owners, with operational owners unassigned | Standalone descriptive collection and supported exact chart/disk/package comparisons |
 
 Qualified helper-image use remains unavailable until it satisfies ADR-07/18's executable/runtime admission.
 Source bootstrap records only the identities that actually participated; delivery by image cannot imply

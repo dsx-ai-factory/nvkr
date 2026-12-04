@@ -218,7 +218,7 @@ Use an explicit input root to inspect a file and the supported authored files th
 
 ```sh
 nvkr explain --root inputs inputs/definitions/nvke/definition.yaml
-nvkr explain --root inputs inputs/catalogs/shared/nvke.yaml --json
+nvkr explain --root inputs --format json inputs/catalogs/shared/nvke.yaml
 ```
 
 The command recognizes Definitions, Environments, composites, catalogs, overlays, catalog fragments,
@@ -324,7 +324,7 @@ shared tool declarations do not create executable image indexes.
 An archive `tool` may also list sorted `companions`, exact members that ship beside the executable. A
 companion is delivered under its base name with mode 0644 in the same executable output. `catalog pin`
 records each companion digest, and observation and packaging check it against that pin. The
-[AICR CLI catalog](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/catalogs/aicr/notes/tools-aicr-arm64-README.md)
+[AICR CLI catalog](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/catalogs/accelerated-clusters/notes/tools-aicr-arm64-README.md)
 delivers `aicr-attestation.sigstore.json` beside `aicr` this way. A companion is pinned bytes, not verified
 upstream evidence.
 

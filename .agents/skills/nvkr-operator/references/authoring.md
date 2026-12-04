@@ -6,7 +6,7 @@ reference](../../../../docs/user-concepts.md), [input index](../../../../inputs/
 [reconciliation](../../../../docs/adr/reconciliation/README.md) for execution/evidence limits. Customer requests for
 "recipes" usually mean catalog producers; do not introduce a retired authored Recipe schema.
 
-For AICR, read the [maintained bundle inputs](../../../../inputs/definitions/aicr/README.md). Select exact upstream
+For AICR, read the [maintained bundle inputs](../../../../inputs/definitions/accelerated-clusters/README.md). Select exact upstream
 recipe coordinates and renderer producers through `bundle-oci`; upstream AICR recipes remain producer
 inputs. Preserve preview and hardware support limits. Generic Helm deployment bundles are distinct from
 native `helm-oci` chart artifacts, and file inventories do not establish deployment or air-gap readiness.
@@ -63,11 +63,11 @@ The normal validation sequence uses:
 
 ```sh
 bin/nvkr definition validate --definition <definition-file>
-bin/nvkr run plan --definition <definition-file> --environment <environment-file> --json
+bin/nvkr run plan --definition <definition-file> --environment <environment-file> --format json
 bin/nvkr run diff --before <baseline-plan> --after <changed-plan> --format json
 ```
 
-Angle-bracket values are placeholders, not runnable examples. Save `run plan --json` stdout unchanged as the
+Angle-bracket values are placeholders, not runnable examples. Save `run plan --format json` stdout unchanged as the
 canonical Plan; pretty JSON is display-only. For newly created inputs without a valid baseline, explain their
 new required outputs instead of fabricating a comparison.
 

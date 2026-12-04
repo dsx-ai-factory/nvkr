@@ -38,8 +38,9 @@ make check
 ```
 
 `make ci-check` runs every merge-gate check that can run locally: the code gate plus the build, actionlint,
-notices drift, workflow drift and Fern docs checks. Workflow drift re-reads the pinned NVKE source, so it needs
-network access to the public NVKE repository; the docs check needs Node and the Fern CLI. CodeQL runs only on
+notices drift, workflow drift, Fern docs and throwaway-S3 boot publication checks. Workflow drift re-reads the
+pinned NVKE source, so it needs network access to the public NVKE repository; the docs check needs Node and the
+Fern CLI; `make test-boot-s3` needs Docker, `openssl`, `curl` and a Docker Hub image pull. CodeQL runs only on
 GitHub.
 
 `make zizmor-report` runs optional report-only workflow security diagnostics, separate from
@@ -91,6 +92,66 @@ GitHub URL for those. Registered release versions are ignored by this check (it 
 Changes to sign/pipeline authority also need Linux tests. Containerized tests require an init process to reap
 children; Linux signing fixtures build static helpers while retaining race instrumentation in the parent suite.
 Passing these checks proves contracts, not CI, signing-service or registry acceptance.
+
+## Merge upstream main into a feature branch
+
+Start from a clean named feature branch, with commit signing configured as described in
+[Contributing](CONTRIBUTING.md#signing-your-commits), then run:
+
+```sh
+make merge-main
+```
+
+The helper fetches `main` directly from `dsx-ai-factory/nvkr`, records that exact commit in a
+worktree-local ref, and starts a non-fast-forward merge. It restores the complete generated
+baseline from that commit, regenerates producer overlays, the catalog index and maintained
+workflows through their owners, runs `make workflows-check`, and creates a cryptographically
+signed merge commit with your DCO sign-off. It requires the workflow-generation prerequisites
+above, `jq`, and `timeout` or `gtimeout`; fetching and regeneration require network access.
+It never pushes. When the branch already contains current upstream main it exits without a commit.
+
+Hand-written conflicts stop before restoration or generation and list the files to resolve.
+Resolve them, stage each resolution, then resume the same captured merge:
+
+```sh
+git add -- path/to/resolved-file
+make merge-main ARGS=--continue
+```
+
+A generator, drift-check or signing failure leaves the merge uncommitted for inspection and retry.
+Before `--continue`, retain or set aside every untracked file, including new outputs from a failed
+generation. The helper refuses pre-existing untracked files rather than signing an unrelated file
+that happens to match a generated-path pattern. Newly generated members from the current successful
+attempt can still be committed. Ignored files that obstruct the merge or generated-baseline restore
+must also be retained or moved aside. Ordinary ignored build caches and owner locks may remain.
+Local ignore rules must not hide newly generated members: the helper refuses to commit them until
+the rules are corrected. Bundle owners' `manifest.json.lease` writer guards remain unstaged.
+
+Use `git merge --abort` to abandon the merge. After failed regeneration, abort can report that a
+tracked generated file is not up to date: its worktree bytes differ from the staged baseline.
+Inspect `git diff`, then restore **only those tracked generated files** from the index before retrying
+abort. For each generated path you identified in the reset inventory below:
+
+```sh
+git diff --name-only
+git restore --worktree -- path/to/modified-generated-file
+git merge --abort
+```
+
+The selective restore leaves authored resolutions alone; do not use a repository-wide restore.
+Save any authored resolutions you want to retain before aborting the merge itself. Abort does not
+remove untracked files created by a failed generator; retain or set them aside separately.
+An aborted helper merge cannot be resumed through a later manual merge at the same base.
+Do not overlap this helper with another editor or generator in the same checkout.
+
+The reset inventory is the `nvkr-regenerate` patterns in [`.gitattributes`](.gitattributes), plus
+the exact destinations in the producer-overlay policy. Review that inventory when adding a new
+generated surface. Locks, other catalog variants and authored workflows require manual resolution.
+The helper restores all tracked generated members together because a partially merged ownership
+manifest is not a valid regeneration baseline. Resuming repeats that restoration, so edits to
+generated files must instead be expressed in their authored inputs. Review the resulting merge
+and run checks appropriate to the combined source changes before pushing; `workflows-check`
+checks drift, not the full code gate.
 
 ## NVKE demo module
 
@@ -379,7 +440,7 @@ Qualification generation separately owns the production `nvkr-qualify-nvke.yml`/
 through `.github/nvkr-qualification-nvke/manifest.json`. Development and nightly own their separate
 qualification policies, manifests and workflow pairs.
 Its checker rejects unexpected managed-directory entries, including symlinks. Human-maintained repository
-workflows, Dependabot configuration, and issue templates have separate ownership. Action pins for generated
+workflows, Renovate configuration, and issue templates have separate ownership. Action pins for generated
 CI come from its selected catalog and lock, rather than edits to rendered YAML.
 
 Pull requests check both producer bundles and the qualification pair. The maintained publication route admits default-branch manual dispatch;

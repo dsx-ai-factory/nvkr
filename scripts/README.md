@@ -22,6 +22,10 @@ The launcher runs in a child shell, so failure does not change the caller's SSH 
 
 ## Repository CI tests
 
+`merge-main.sh` backs [`make merge-main`](../DEVELOPMENT.md#merge-upstream-main-into-a-feature-branch):
+fetch upstream main, stop for authored conflicts, regenerate derived files, check drift and create
+a signed DCO merge on the current feature branch. It leaves failures uncommitted and never pushes.
+
 `test-tekton-kind.sh` runs the native AMD64 core Definition in an owned kind cluster with pinned Tekton
 and an in-cluster registry. The [Tekton guide](../docs/generate-pipeline.md#tekton-cluster-execution)
 lists prerequisites, trust scope and retained evidence. The GitHub acceptance workflow runs this same
@@ -32,6 +36,18 @@ Docker-executor Runner. It requires a local native AMD64/ARM64 Docker daemon, fo
 The [development guide](../DEVELOPMENT.md#test-the-gitlab-adapter-against-a-real-server) describes owned
 resources, token isolation, HTTPS trust, API submission and retained evidence. It is opt-in and fails
 when prerequisites are absent. This is an ordinary unsigned build, not signing or qualification.
+
+`boot-s3-harness.sh` starts a throwaway loopback SeaweedFS, pinned by multi-arch digest, with a fresh
+one-day TLS CA, a fixed public test key pair and a bucket that serves anonymous reads. `make test-boot-s3`
+runs `boot-s3-harness.sh test`: selective boot-asset preparation, publication and S3-only verification
+against that service, then a same-size payload replacement that the pinned S3 read must refuse. Each run publishes
+a synthetic non-FDE disk and imager for the host architecture; Merge Gate runs it on AMD64 and ARM64 hosted
+runners without secrets. `up DIR` and `down DIR` keep a service running for other local tests; `DIR/env` names
+its endpoint, CA, bucket and test keys. Only `DIR/service` (config, certificate and server key) is
+mounted into the container. `down` stops only the labeled container started from that directory and fails on
+Docker errors other than an already absent container; `test` keeps its temporary root and prints its path.
+Trust and OCI acquisition are fixture replays, so this exercises S3 and anonymous serving only, not AWS,
+signing or a produced disk.
 
 `go run ./internal/citestshard` discovers the ordinary Go suite and partitions it across the Merge Gate's nineteen
 test jobs. It includes examples and fuzz seed tests, and requires exact completion of the discovered

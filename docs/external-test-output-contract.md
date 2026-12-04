@@ -57,9 +57,11 @@ the profile's configured supported checks; one positional name selects that conf
 flags before the optional check name, following the existing CLI parser convention:
 
 ```sh
-nvkr validate --config validation.json --workspace .nvkr/validation
-nvkr validate --config validation.json --workspace .nvkr/validation cluster-conformance
+nvkr validate --validation-config validation.json --workspace .nvkr/validation
+nvkr validate --validation-config validation.json --workspace .nvkr/validation cluster-conformance
 ```
+
+The deprecated `--config` name remains accepted for two minor releases and emits a notice on stderr.
 
 This route requires Linux execution support, a complete embedded HTTPS kubeconfig, and an explicitly
 acknowledged existing disposable local cluster. That acknowledgement proves neither locality nor exclusive

@@ -25,14 +25,19 @@ type ObjectStoreDestination struct {
 	Transfer ObjectStoreTransfer       `json:"transfer,omitempty"`
 }
 
+// S3ObjectStoreDestination authors exactly one expected bucket owner:
+// ExpectedBucketOwner is the literal twelve-digit owner committed with the
+// Environment, and ExpectedBucketOwnerRef names a GitHub variable the
+// publication job reads at run time.
 type S3ObjectStoreDestination struct {
-	Region              string `json:"region"`
-	Endpoint            string `json:"endpoint,omitempty"`
-	Bucket              string `json:"bucket"`
-	Prefix              string `json:"prefix"`
-	Addressing          string `json:"addressing,omitempty"`
-	ExpectedBucketOwner string `json:"expectedBucketOwner"`
-	RoleRef             string `json:"roleRef"`
+	Region                 string `json:"region"`
+	Endpoint               string `json:"endpoint,omitempty"`
+	Bucket                 string `json:"bucket"`
+	Prefix                 string `json:"prefix"`
+	Addressing             string `json:"addressing,omitempty"`
+	ExpectedBucketOwner    string `json:"expectedBucketOwner,omitempty"`
+	ExpectedBucketOwnerRef string `json:"expectedBucketOwnerRef,omitempty"`
+	RoleRef                string `json:"roleRef"`
 }
 
 type ObjectStoreTransfer struct {
@@ -98,6 +103,35 @@ func (environment Environment) validateObjectStores() error {
 			return err
 		}
 	}
+	return environment.validateBootReaderCredentials(destinations)
+}
+
+// validateBootReaderCredentials keeps each bearer serving reader a dedicated
+// secret. Phase jobs bind it and send it to the serving origin, so it may name
+// neither a generator-assigned NVKR_ secret nor another credential this
+// Environment binds. Secret names compare case-insensitively, as GitHub does.
+func (environment Environment) validateBootReaderCredentials(destinations []ObjectStoreDestination) error {
+	bound := map[string]bool{}
+	if environment.Publication != nil && environment.Publication.CredentialRef != "" {
+		bound[strings.ToUpper(environment.Publication.CredentialRef)] = true
+	}
+	if access := environment.ToolchainAccess; access != nil && access.Reader != nil {
+		// UsernameRef names a variable, not a secret, so it cannot collide.
+		bound[strings.ToUpper(access.Reader.CredentialRef)] = true
+	}
+	for _, access := range environment.SourceAccess {
+		bound[strings.ToUpper(access.CredentialRef)] = true
+	}
+	for _, destination := range destinations {
+		if destination.Serving == nil || destination.Serving.ReaderMode != "bearer" {
+			continue
+		}
+		ref := strings.ToUpper(destination.Serving.CredentialRef)
+		if strings.HasPrefix(ref, "GITHUB:NVKR_") || bound[ref] {
+			return e.New(e.CodeTrustPolicyMissing,
+				"boot serving reader for destination %q must be a dedicated secret, not an NVKR or other bound credential", destination.Name)
+		}
+	}
 	return nil
 }
 
@@ -145,11 +179,21 @@ func (destination ObjectStoreDestination) Validate() error {
 	if s3.Addressing != "" && s3.Addressing != "virtual" && s3.Addressing != "path" {
 		return e.New(e.CodeInvalidCatalog, "S3 addressing must be virtual or path")
 	}
-	if len(s3.ExpectedBucketOwner) != 12 || strings.ContainsFunc(s3.ExpectedBucketOwner, func(c rune) bool { return c < '0' || c > '9' }) {
+	if (s3.ExpectedBucketOwner == "") == (s3.ExpectedBucketOwnerRef == "") {
+		return e.New(e.CodeTrustPolicyMissing, "S3 publication requires exactly one of expectedBucketOwner or expectedBucketOwnerRef")
+	}
+	if s3.ExpectedBucketOwner != "" && (len(s3.ExpectedBucketOwner) != 12 || strings.ContainsFunc(s3.ExpectedBucketOwner, func(c rune) bool { return c < '0' || c > '9' })) {
 		return e.New(e.CodeTrustPolicyMissing, "S3 publication requires an exact twelve-digit expected bucket owner")
 	}
 	if !githubCredentialRefPattern.MatchString(s3.RoleRef) || strings.HasPrefix(strings.ToUpper(strings.TrimPrefix(s3.RoleRef, "github:")), "GITHUB_") {
 		return e.New(e.CodeTrustPolicyMissing, "S3 workload role must reference github:VARIABLE_NAME")
+	}
+	if s3.ExpectedBucketOwnerRef != "" {
+		owner := strings.ToUpper(strings.TrimPrefix(s3.ExpectedBucketOwnerRef, "github:"))
+		if !githubCredentialRefPattern.MatchString(s3.ExpectedBucketOwnerRef) || strings.HasPrefix(owner, "GITHUB_") ||
+			owner == strings.ToUpper(strings.TrimPrefix(s3.RoleRef, "github:")) {
+			return e.New(e.CodeTrustPolicyMissing, "S3 expected bucket owner must reference its own github:VARIABLE_NAME")
+		}
 	}
 	limits := destination.EffectiveTransfer()
 	// Reserve cleanup plus the provider's 30-second skew and one-second precision margin.
