@@ -210,6 +210,11 @@ func TestInventoryBindingsImageIndexCompile(t *testing.T) {
 
 func TestCompilePreservesDefinitionBuildOrder(t *testing.T) {
 	definition, environment, stack := inventoryProducerInputs(t, "linux/amd64")
+	inventory := definition.Outputs[1]
+	inventory.Name = "a-inventory"
+	producer := stack.Catalog.Components["inventory"]
+	producer.Materials = map[string]string{"chart": "controller-chart", "image": "controller"}
+	stack.Catalog.Components["inventory"] = producer
 	chart := definition.Outputs[0]
 	chart.Name = "controller-chart"
 	image := stack.Catalog.Components["containerd"]
@@ -217,6 +222,7 @@ func TestCompilePreservesDefinitionBuildOrder(t *testing.T) {
 	image.Platforms = []string{"linux/amd64", "linux/arm64"}
 	stack.Catalog.Components["controller"] = image
 	definition.Outputs = []authored.DefinitionOutput{
+		inventory,
 		{Name: "controller", Format: authored.OutputOCI, Platforms: []string{"linux/amd64", "linux/arm64"}, Components: []string{"controller"}},
 		chart,
 	}
@@ -228,7 +234,7 @@ func TestCompilePreservesDefinitionBuildOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"controller/linux/amd64", "controller/linux/arm64", "controller-chart"}
+	want := []string{"a-inventory", "controller/linux/amd64", "controller/linux/arm64", "controller-chart"}
 	if len(plan.Builds) != len(want) {
 		t.Fatalf("builds: %d", len(plan.Builds))
 	}

@@ -74,9 +74,9 @@ For example, a producer declares `files: [recipes, configs/site-capnico.yaml]` a
 inventory material at `recipes/artifacts/inventory.yaml`. The executor stages authenticated material bytes
 at that relative path inside the verified private copy of `recipes/`. Before launch, it verifies the completed
 tree against the union of the authored manifest and authenticated material bindings, then exposes it
-read-only. This union accounts for `recipes/artifacts/inventory.yaml` and any required parent directories;
-new parent directories use fixed mode `0755`. Authored entries retain their manifest modes. No other extra
-entry is admitted, and no material may overwrite an authored entry.
+read-only. This union accounts for `recipes/artifacts/inventory.yaml` and any required parent directories.
+Every directory in the exposed tree, including implicit parents, has mode `0555`. Authored files retain
+their manifest modes. No other entry is admitted, and no material may overwrite an authored entry.
 The directory's `{{.File "recipes"}}` token accounts for the nested material; it does not also require a
 `{{.Material}}` token. Other bindings, such as `recipe.yaml`, retain ordinary material staging and tokens.
 

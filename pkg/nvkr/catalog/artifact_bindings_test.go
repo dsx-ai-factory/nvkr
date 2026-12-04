@@ -84,13 +84,16 @@ func TestArtifactBindingsMalformed(t *testing.T) {
 }
 
 func TestArtifactBindingsBoundedReader(t *testing.T) {
+	validPrefix := bindingsHeader + "charts: {}\n#"
+	atLimit := validPrefix + strings.Repeat("x", int(MaxCatalogFileBytes)-len(validPrefix))
 	for _, test := range []struct {
 		name, path string
 		raw        []byte
 		code       e.Code
 	}{
 		{name: "captured provider", path: "recipes/artifacts/bindings.yaml", raw: []byte(bindingsHeader + "charts: {}")},
-		{name: "oversized", path: "bindings.yaml", raw: make([]byte, MaxCatalogFileBytes+1), code: e.CodeInvalidCatalog},
+		{name: "exact limit", path: "bindings.yaml", raw: []byte(atLimit)},
+		{name: "oversized", path: "bindings.yaml", raw: []byte(atLimit + "x"), code: e.CodeInvalidCatalog},
 		{name: "escaping path", path: "../bindings.yaml", raw: []byte(bindingsHeader), code: e.CodeInvalidCatalog},
 	} {
 		t.Run(test.name, func(t *testing.T) {
