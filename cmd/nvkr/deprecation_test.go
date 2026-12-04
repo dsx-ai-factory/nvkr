@@ -210,7 +210,7 @@ func TestDeprecatedNamesClosedStderr(t *testing.T) {
 			command.Env = append(os.Environ(), "NVKR_TEST_DEPRECATED_PIPE="+mode)
 			var diagnostic bytes.Buffer
 			if strings.HasSuffix(mode, "stdout") {
-				// Capture the notice so SIGPIPE proves restoration after its write.
+				// Capture the notice so the SIGPIPE check runs after a real notice write.
 				command.Stderr = &diagnostic
 				command.Stdout = writer
 			} else {
