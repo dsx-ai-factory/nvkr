@@ -403,6 +403,8 @@ func TestLocalPublicationExecuteNodeRequiresItsRun(t *testing.T) {
 	}{
 		{"outside the Run", "", e.CodeEngineCapability},
 		{"unparsed start", "yesterday", e.CodeUsage},
+		// The zero instant parses but names no Run.
+		{"zero start", time.Time{}.Format(time.RFC3339Nano), e.CodeUsage},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
