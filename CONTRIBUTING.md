@@ -116,7 +116,8 @@ may go directly to a focused PR. Report security vulnerabilities privately throu
 4. **Update authority and docs** when behavior changes: update the owning primary ADR directly when its decision
    changes; add an ADR only for a distinct decision. Current product requirements belong in the milestone specification; engineering contracts belong
    in the owning ADR. Superseded plans and requirement exports are available in Git history.
-5. Open the PR with a clear description of *what* and *why*; link any issue.
+5. Open the PR with a clear description of *what* and *why*; link any issue. For an external acceptance claim,
+   include its revision, Run attempt or artifact, exercised scope and remaining limits so release notes can link it.
 
 To test your PR's full build/site/tenant flow before merging, follow
 [Run E2E tests for your pull request](docs/nvke-nightly.md#run-a-workflow-branch-before-merging). You can trigger it on your

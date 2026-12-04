@@ -85,8 +85,8 @@ func readMergeGateJobs(t *testing.T) map[string]mergeGateJob {
 }
 
 // mergeGatePairs is the aggregate gate's inventory: each check and its skip
-// companion, the check-paths output that selects the check (empty when no path
-// filter applies) and whether a fork pull request deselects it.
+// companion, the check-paths output that selects the check and whether a fork
+// pull request deselects it.
 var mergeGatePairs = []struct {
 	skip, output string
 	jobs         []string
@@ -116,7 +116,7 @@ func newMergeGateInputs(outputs map[string]string, fork bool) mergeGateInputs {
 	in := mergeGateInputs{checkPaths: "success", outputs: outputs, fork: fork, results: map[string]string{}}
 	for _, pair := range mergeGatePairs {
 		jobResult, skipResult := "skipped", "success"
-		if (pair.output == "" || outputs[pair.output] == "true") && !(fork && pair.forkExempt) {
+		if outputs[pair.output] == "true" && !(fork && pair.forkExempt) {
 			jobResult, skipResult = "success", "skipped"
 		}
 		for _, job := range pair.jobs {
@@ -154,6 +154,9 @@ func TestMergeGateRequiresCompleteCheckPairs(t *testing.T) {
 	}
 	inventory := []string{"check-paths"}
 	for _, pair := range mergeGatePairs {
+		if _, ok := jobs["check-paths"].Outputs[pair.output]; !ok {
+			t.Fatalf("%s pair must name a declared check-paths output, got %q", pair.skip, pair.output)
+		}
 		inventory = append(append(inventory, pair.skip), pair.jobs...)
 	}
 	slices.Sort(inventory)
@@ -205,9 +208,9 @@ func TestMergeGateRequiresCompleteCheckPairs(t *testing.T) {
 	}
 	results := []string{"success", "skipped", "failure", "cancelled", "neutral", "missing"} //nolint:misspell // GitHub result enum spelling.
 	for _, pair := range mergeGatePairs {
-		modes := map[string]mergeGateInputs{"selected": newMergeGateInputs(allTrue(nil), false)}
-		if pair.output != "" {
-			modes["unselected"] = newMergeGateInputs(allTrue(map[string]string{pair.output: "false"}), false)
+		modes := map[string]mergeGateInputs{
+			"selected":   newMergeGateInputs(allTrue(nil), false),
+			"unselected": newMergeGateInputs(allTrue(map[string]string{pair.output: "false"}), false),
 		}
 		if pair.forkExempt {
 			modes["fork pull request"] = newMergeGateInputs(allTrue(nil), true)

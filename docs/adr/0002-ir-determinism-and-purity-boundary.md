@@ -1,7 +1,8 @@
 # ADR-02 — IR determinism & the purity boundary
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Implementation and test evidence do not
+- **Implementation maturity:** See [Acceptance evidence](#acceptance-evidence) for the IR/compiler checks and their limits.
+  Implementation and test evidence do not
   constitute governance ratification.
 - **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
