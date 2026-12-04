@@ -391,6 +391,20 @@ func TestIsolatedCommandKeepsFirstStopCause(t *testing.T) {
 
 var errSuperseded = errors.New("request superseded")
 
+// A command refused before start because the caller stopped with its own cause
+// keeps that cause and still reads as a cancellation.
+func TestIsolatedCommandKeepsCallerCauseBeforeStart(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(t.Context())
+	cancel(errSuperseded)
+	err := runIsolatedCommand(ctx, "nvkr-fixture", isolatedFixture(t), io.Discard, io.Discard,
+		func(RunOptions, ...string) error { t.Fatal("command started after cancellation"); return nil },
+		unexpectedArtifactCleanup(t))
+	var coded *e.Error
+	if !errors.As(err, &coded) || coded.Code != e.CodeTimeout || !errors.Is(err, context.Canceled) || !errors.Is(err, errSuperseded) {
+		t.Fatalf("got %v", err)
+	}
+}
+
 // A registration refused after the caller stopped with its own cause still
 // reads as a cancellation, so setup is recorded as canceled.
 func TestRegisterContainerKeepsCallerStop(t *testing.T) {
