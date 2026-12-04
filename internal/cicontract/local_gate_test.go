@@ -38,6 +38,8 @@ var (
 	// Run steps that prepare sources, install a tool or report results, keyed by job and step name.
 	supportSteps = [][2]string{
 		{"workflows-regen", "Fetch public NVKE validation inputs"},
+		{"workflows-regen", "Compare maintained Plan identities"},
+		{"workflows-regen", "Reconstruct Plan-store navigation"},
 		{"docs", "Install Fern CLI"},
 		{"lint", "Install checksum-pinned golangci-lint"},
 		{"demo", "Install checksum-pinned golangci-lint"},

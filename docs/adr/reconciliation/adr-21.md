@@ -175,7 +175,11 @@ exact command operands remain in the step record. Plan loads do not consult this
 `run index --root` reconstructs the same JSON without consulting the stored index or writing files.
 `TestReadPlanStoreIndexMaintained`, `TestReadPlanStoreIndex` and `TestRunIndex` cover committed-byte equality,
 shared ownership, missing/damaged stored indexes, damaged navigation inputs, cancellation and no partial output.
-The index remains committed; gate artifacts and hosted Run attachments are not implemented by this command.
+The index remains committed. The merge gate now reports before/after maintained Plan identities using
+the current reader and uploads reconstructed navigation after an attempted drift check. Baseline selection,
+added/removed bundles, unavailable identities, failure propagation and withholding partial index bytes
+are covered by `TestGatePlanIdentities` and `TestMergeGatePlanDiagnostics`. Hosted gate artifact delivery
+has not been exercised; attaching the index to hosted producer Runs remains deferred.
 `TestGitHubScriptIndexConnectsJobsToExactCommands` covers flat/partition routing, byte-exact script references,
 shared job and bundle-user lookup, and separate object/navigation drift without adding a Plan-loader dependency.
 Bundle independence contracts cover damaged neighboring private Plans and workflows; each bundle checks its own job mapping.

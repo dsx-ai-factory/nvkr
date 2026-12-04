@@ -1,0 +1,100 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package cicontract
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestMergeGatePlanDiagnostics(t *testing.T) {
+	job := readMergeGateJobs(t)["workflows-regen"]
+	steps := map[string]mergeGateStep{}
+	positions := map[string]int{}
+	for i, step := range job.Steps {
+		steps[step.ID] = step
+		positions[step.ID] = i
+		if step.Name == "Retain Plan-store navigation" {
+			steps["upload"] = step
+			positions["upload"] = i
+		}
+	}
+	if steps["drift"].Run != "make workflows-check" || steps["drift"].ContinueOnError == true {
+		t.Fatal("drift must remain a required check")
+	}
+	for _, id := range []string{"plan-identities", "plan-index", "upload"} {
+		step, ok := steps[id]
+		if !ok || positions[id] <= positions["drift"] || step.ContinueOnError == true || step.TimeoutMinutes <= 0 {
+			t.Fatalf("%s must run after drift with bounded failure propagation", id)
+		}
+	}
+	if job.TimeoutMinutes < 15+steps["plan-identities"].TimeoutMinutes+steps["plan-index"].TimeoutMinutes+steps["upload"].TimeoutMinutes {
+		t.Fatal("diagnostics consume the original drift job budget")
+	}
+	const afterDrift = "${{ !cancelled() && (steps.drift.outcome == 'success' || steps.drift.outcome == 'failure') }}" //nolint:misspell // GitHub expression function spelling.
+	for _, id := range []string{"plan-identities", "plan-index"} {
+		if steps[id].If != afterDrift || steps[id].Shell != "bash" {
+			t.Fatalf("%s must retain failed-check diagnostics and propagate shell pipeline failures", id)
+		}
+	}
+	identity := steps["plan-identities"]
+	if identity.Env["PLAN_BASE_SHA"] != "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}" ||
+		identity.Run != `bash scripts/gate-plan-identities.sh "$PLAN_BASE_SHA" | tee -a "$GITHUB_STEP_SUMMARY"` {
+		t.Fatal("identity report must bind the event baseline through an environment variable")
+	}
+	upload := steps["upload"]
+	const afterIndex = "${{ !cancelled() && steps.plan-index.outcome == 'success' }}" //nolint:misspell // GitHub expression function spelling.
+	if upload.If != afterIndex ||
+		upload.Uses != "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9" ||
+		upload.With["path"] != "${{ runner.temp }}/plan-store-index.json" ||
+		upload.With["name"] != "merge-gate-plan-index" || upload.With["if-no-files-found"] != "error" {
+		t.Fatal("upload must retain only a completed gate navigation index through the pinned action")
+	}
+	for _, tc := range []struct {
+		name, result string
+		code         int
+	}{
+		{"complete index", "0", 0},
+		{"partial index refusal", "51", 51},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.Mkdir(filepath.Join(root, "bin"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			stub := "#!/bin/sh\n[ \"$*\" = 'run index --root .' ] || exit 99\nprintf '%s' '{\"jobs\":{},\"objects\":{}}'\nexit " + tc.result + "\n"
+			if err := os.WriteFile(filepath.Join(root, "bin/nvkr-exec"), []byte(stub), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			out, code := runMergeGateStep(t, steps["plan-index"], root, nil)
+			if code != tc.code {
+				t.Fatalf("index exited %d, want %d: %s", code, tc.code, out)
+			}
+			raw, err := os.ReadFile(filepath.Join(root, "plan-store-index.json"))
+			if tc.code == 0 {
+				if err != nil || string(raw) != `{"jobs":{},"objects":{}}` {
+					t.Fatalf("wrong uploaded bytes %q: %v", raw, err)
+				}
+			} else if !os.IsNotExist(err) {
+				t.Fatal("failed reconstruction exposed partial bytes to upload")
+			}
+		})
+	}
+	t.Run("identity failure survives tee", func(t *testing.T) {
+		root := t.TempDir()
+		if err := os.Mkdir(filepath.Join(root, "scripts"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "scripts/gate-plan-identities.sh"), []byte("echo 'unavailable (read failed)'\nexit 51\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		summary := filepath.Join(root, "summary.md")
+		out, code := runMergeGateStep(t, identity, root, []string{"PLAN_BASE_SHA=" + strings.Repeat("a", 40), "GITHUB_STEP_SUMMARY=" + summary})
+		if code != 51 || !strings.Contains(out, "unavailable (read failed)") {
+			t.Fatalf("identity failure was hidden: exit %d, %s", code, out)
+		}
+	})
+}
