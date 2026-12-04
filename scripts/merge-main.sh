@@ -23,21 +23,38 @@ inspect_status() {
 require_no_untracked() {
   case $'\n'"$git_status" in *$'\n?? '*) fail "$1" ;; esac
 }
+paths_overlap() {
+  [[ "$1" = "$2" || "$1" = "$2/"* || "$2" = "$1/"* ]]
+}
 protect_ignored() {
-  local ignored path
-  # Compare individual ignored paths: a directory containing only an unrelated
-  # cache or lease must not block a new tracked sibling within that directory.
-  read_paths git ls-files --others --ignored --exclude-standard -z
-  if [ "${#paths[@]}" -gt 0 ]; then
-    for ignored in "${paths[@]}"; do
-      ignored=${ignored%/}
-      for path in "${reset_paths[@]}"; do
-        if [[ "$path" = "$ignored" || "$path" = "$ignored/"* || "$ignored" = "$path/"* ]]; then
-          fail "ignored path obstructs merge or generated restore; set it aside first: $ignored"
-        fi
-      done
+  local entry ignored path
+  local -a entries=() relevant=()
+  # Prune unrelated caches before expanding their files. For overlapping
+  # directories, compare individual files so ignored siblings remain permitted.
+  read_paths git ls-files --others --ignored --exclude-standard --directory --no-empty-directory -z
+  [ "${#paths[@]}" -gt 0 ] || return 0
+  entries=("${paths[@]}")
+  for entry in "${entries[@]}"; do
+    ignored=${entry%/}
+    relevant=()
+    for path in "${reset_paths[@]}"; do
+      if paths_overlap "$path" "$ignored"; then relevant+=("$path"); fi
     done
-  fi
+    [ "${#relevant[@]}" -gt 0 ] || continue
+    case "$entry" in
+      */) read_paths git --literal-pathspecs ls-files --others --ignored --exclude-standard -z -- "$ignored" ;;
+      *) paths=("$ignored") ;;
+    esac
+    if [ "${#paths[@]}" -gt 0 ]; then
+      for ignored in "${paths[@]}"; do
+        for path in "${relevant[@]}"; do
+          if paths_overlap "$path" "$ignored"; then
+            fail "ignored path obstructs merge or generated restore; set it aside first: $ignored"
+          fi
+        done
+      done
+    fi
+  done
 }
 
 main() {

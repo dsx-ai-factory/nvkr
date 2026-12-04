@@ -392,6 +392,72 @@ func TestMergeMainAllowsIgnoredNeighbors(t *testing.T) {
 	}
 }
 
+func TestMergeMainPrunesIgnoredDirectories(t *testing.T) {
+	t.Parallel()
+	f := newMergeMainFixture(t, false)
+	f.write(f.root, ".git/info/exclude", ".nvkr/\n")
+	f.write(f.root, ".nvkr/cache/blob", "local cache\n")
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.env = append(f.env, "NVKR_MERGE_REAL_GIT="+realGit)
+	// Reject a global file-by-file scan, or expansion of the unrelated cache.
+	// This asserts pruning without a wall-clock threshold or a huge fixture.
+	f.write(filepath.Join(filepath.Dir(f.root), "bin"), "git", `#!/usr/bin/env bash
+set -euo pipefail
+ignored=0 compact=0 pathspec=0 cache=0
+for arg in "$@"; do
+  case "$arg" in
+    --ignored) ignored=1 ;;
+    --directory) compact=1 ;;
+    --) pathspec=1 ;;
+    .nvkr|.nvkr/) cache=1 ;;
+  esac
+done
+if [ "$ignored" = 1 ] && [ "$compact" = 0 ] && { [ "$pathspec" = 0 ] || [ "$cache" = 1 ]; }; then
+  echo 'unrelated ignored cache was expanded' >&2
+  exit 1
+fi
+exec "$NVKR_MERGE_REAL_GIT" "$@"
+`)
+	if out, err := f.run(); err != nil {
+		t.Fatal(err, out)
+	}
+	f.assertMerged()
+	if got := string(readFile(t, filepath.Join(f.root, ".nvkr/cache/blob"))); got != "local cache\n" {
+		t.Fatal("ignored cache changed", got)
+	}
+}
+
+func TestMergeMainProtectsIgnoredDirectoryCollisions(t *testing.T) {
+	for _, tc := range []struct{ ignored, tracked string }{
+		{"build/cache/blob", "build"},
+		{"build/cache", "build/cache/member.json"},
+	} {
+		t.Run(tc.tracked, func(t *testing.T) {
+			t.Parallel()
+			f := newMergeMainFixture(t, false)
+			f.write(f.upstream, tc.tracked, "main member\n")
+			f.commit(f.upstream, "upstream directory collision")
+			f.write(f.root, ".git/info/exclude", "build/\n")
+			f.write(f.root, tc.ignored, "local bytes\n")
+			if out, err := f.run(); err == nil || !strings.Contains(out, "ignored path obstructs") {
+				t.Fatal(err, out)
+			}
+			if f.must(f.root, "git", "rev-parse", "HEAD") != f.head {
+				t.Fatal("ignored directory collision was committed")
+			}
+			if _, err := f.command(f.root, "git", "rev-parse", "--verify", "MERGE_HEAD"); err == nil {
+				t.Fatal("ignored directory collision started a merge")
+			}
+			if got := string(readFile(t, filepath.Join(f.root, tc.ignored))); got != "local bytes\n" {
+				t.Fatal("ignored file changed", got)
+			}
+		})
+	}
+}
+
 func TestMergeMainRejectsDirectoryDestination(t *testing.T) {
 	for _, destination := range []string{"inputs/catalogs/test/variants", "inputs/catalogs/test/variants/directory.json"} {
 		t.Run(destination, func(t *testing.T) {
