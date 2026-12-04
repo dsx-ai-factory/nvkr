@@ -16,11 +16,12 @@ import (
 var argumentNotation = regexp.MustCompile(`^(?:(?:<[a-z][a-z0-9.-]*>|\[[a-z][a-z0-9.-]*\])(?: (?:<[a-z][a-z0-9.-]*>|\[[a-z][a-z0-9.-]*\]))*)?$`)
 
 // Each exception identifies one existing violation of ADR-17 rules 3–11.
-// Delete its row with the migration; never exempt a whole command or rule.
+// Remove its row when the spelling conforms or is removed; never exempt a whole
+// command or rule. Type-changing compatibility flags retain an explicit row until
+// their legacy spelling is removed, with command tests covering conversion.
 var interfaceExceptions = map[string]string{
 	"catalog bump | R03 | --data":                    "P08: catalog aliases",
 	"catalog bump | R03 | --dir":                     "P08: catalog aliases",
-	"catalog bump | R03 | --family-config":           "P09: document input names",
 	"catalog digest | R03 | --data":                  "P08: catalog aliases",
 	"catalog digest | R03 | --dir":                   "P08: catalog aliases",
 	"catalog find | R03 | --data":                    "P08: catalog aliases",
@@ -34,9 +35,7 @@ var interfaceExceptions = map[string]string{
 	"catalog pin-artifacts | R03 | --data":           "P08: catalog aliases",
 	"catalog pin-artifacts | R03 | --dir":            "P08: catalog aliases",
 	"catalog pin-artifacts | R07 | --arch":           "P14: platform and Run inputs",
-	"catalog refresh | R03 | --config":               "P09: document input names",
-	"catalog refresh | R04 | --json":                 "P11: stdout encoding",
-	"catalog regenerate-overlays | R03 | --config":   "P09: document input names",
+	"catalog refresh | R04 | --json":                 "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
 	"catalog show | R03 | --data":                    "P08: catalog aliases",
 	"catalog show | R03 | --dir":                     "P08: catalog aliases",
 	"catalog source-pin | R03 | --data":              "P08: catalog aliases",
@@ -46,7 +45,7 @@ var interfaceExceptions = map[string]string{
 	"definition init | R03 | --data":                 "P08: catalog aliases",
 	"definition init | R03 | --dir":                  "P08: catalog aliases",
 	"definition init | R04 | --format packaging":     "P12: output format",
-	"explain | R04 | --json":                         "P11: stdout encoding",
+	"explain | R04 | --json":                         "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
 	"explain | R11 | arguments FILE":                 "P15: presentation and arguments",
 	"release browse | R04 | --kind packaging":        "P12: output format",
 	"resolve | R03 | --data":                         "P08: catalog aliases",
@@ -56,10 +55,10 @@ var interfaceExceptions = map[string]string{
 	"run check-artifacts | R10 | --no-color missing": "P15: presentation and arguments",
 	"run check-artifacts | R10 | --ui missing":       "P15: presentation and arguments",
 	"run generate | R06 | --runtime boolean":         "P07: runtime plan",
-	"run inspect | R04 | --json":                     "P11: stdout encoding",
-	"run list | R04 | --json":                        "P11: stdout encoding",
-	"run local | R04 | --json":                       "P11: stdout encoding",
-	"run plan | R04 | --json":                        "P11: stdout encoding",
+	"run inspect | R04 | --json":                     "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
+	"run list | R04 | --json":                        "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
+	"run local | R04 | --json":                       "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
+	"run plan | R04 | --json":                        "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
 	"run qualify | R03 | --policy":                   "P10: qualification policy",
 	"run qualify | R10 | --no-color missing":         "P15: presentation and arguments",
 	"run qualify | R10 | --ui missing":               "P15: presentation and arguments",
@@ -67,7 +66,6 @@ var interfaceExceptions = map[string]string{
 	"run qualify-local | R08 | --workspace input":    "P14: platform and Run inputs",
 	"run qualify-local | R10 | --no-color missing":   "P15: presentation and arguments",
 	"run qualify-local | R10 | --ui missing":         "P15: presentation and arguments",
-	"validate | R03 | --config":                      "P09: document input names",
 	"validate | R10 | --no-color missing":            "P15: presentation and arguments",
 	"validate | R10 | --ui missing":                  "P15: presentation and arguments",
 }
@@ -176,8 +174,9 @@ func interfaceViolations(commands []*cli.Command) []string {
 	return violations
 }
 
-// An exemption needs a declared replacement and a notice hook, not help prose
-// alone. Command behavior tests still own whether that hook emits the notice.
+// An ordinary rename exemption needs both spellings on one flag and a notice
+// hook, not help prose alone. Separate type-changing compatibility flags use
+// interfaceExceptions. Command tests still own whether the hook emits the notice.
 func declaredFlagMigration(command *cli.Command, name string) bool {
 	if command.Before == nil {
 		return false
@@ -197,7 +196,7 @@ func declaredFlagMigration(command *cli.Command, name string) bool {
 			continue
 		}
 		for _, flag := range command.Flags {
-			if slices.Contains(flag.Names(), target) {
+			if slices.Contains(flag.Names(), name) && slices.Contains(flag.Names(), target) {
 				return true
 			}
 		}
@@ -212,6 +211,10 @@ func TestInterfaceConventionDetection(t *testing.T) {
 		want string
 	}{
 		{"self migration", deprecatedNames(&cli.Command{Name: "probe", Flags: []cli.Flag{&cli.StringFlag{Name: "config", Usage: "input"}}}, map[string]string{"--config": "--config"}), "probe | R03 | --config"},
+		{"migration without hook", &cli.Command{Name: "probe", Description: "Deprecated: --config is deprecated; use --catalog.", Flags: []cli.Flag{&cli.StringFlag{Name: "catalog", Aliases: []string{"config"}, Usage: "input"}}}, "probe | R03 | --config"},
+		{"migration without replacement", &cli.Command{Name: "probe", Description: "Deprecated: --config is deprecated; use --catalog.", Before: func(*cli.Context) error { return nil }, Flags: []cli.Flag{&cli.StringFlag{Name: "config", Usage: "input"}}}, "probe | R03 | --config"},
+		{"independent same-type flags", &cli.Command{Name: "probe", Description: "Deprecated: --config is deprecated; use --catalog.", Before: func(*cli.Context) error { return nil }, Flags: []cli.Flag{&cli.StringFlag{Name: "config", Usage: "legacy input"}, &cli.StringFlag{Name: "catalog", Usage: "input"}}}, "probe | R03 | --config"},
+		{"type change needs explicit exception", &cli.Command{Name: "probe", Description: "Deprecated: --runtime is deprecated; use --runtime-path.", Before: func(*cli.Context) error { return nil }, Flags: []cli.Flag{&cli.BoolFlag{Name: "runtime", Usage: "legacy toggle"}, &cli.StringFlag{Name: "runtime-path", Usage: "executable"}}}, "probe | R06 | --runtime boolean"},
 		{"help-only migration", &cli.Command{Name: "probe", Description: "Deprecated: --config is deprecated; use --catalog.", Flags: []cli.Flag{&cli.StringFlag{Name: "config", Usage: "input"}}}, "probe | R03 | --config"},
 		{"document", &cli.Command{Name: "probe", Flags: []cli.Flag{&cli.StringFlag{Name: "config", Usage: "input"}}}, "probe | R03 | --config"},
 		{"encoding", &cli.Command{Name: "probe", Flags: []cli.Flag{&cli.BoolFlag{Name: "json", Usage: "JSON"}}}, "probe | R04 | --json"},

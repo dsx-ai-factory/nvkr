@@ -33,7 +33,7 @@ From the repository root:
 bin/nvkr run plan \
   --definition inputs/definitions/kubernetes-conformance-arm64/demo-1.34/definition.yaml \
   --environment inputs/environments/local-conformance-tools-arm64.yaml \
-  --json
+  --format json
 bin/nvkr run local \
   --definition inputs/definitions/kubernetes-conformance-arm64/demo-1.34/definition.yaml \
   --environment inputs/environments/local-conformance-tools-arm64.yaml \

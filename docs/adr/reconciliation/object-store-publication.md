@@ -7,6 +7,18 @@ closure, retains original signatures/provenance, verifies every remote byte and 
 inventory last. Existing Run finalization requires every provider operation to succeed, including each S3 copy.
 The source artifact and signature identities are unchanged; object metadata supplies no signing authority.
 
+An S3 destination authors exactly one expected bucket owner: a literal `expectedBucketOwner`, or an
+`expectedBucketOwnerRef` naming a protected GitHub workflow variable so the account ID need not appear in a
+public repository. The generator binds that variable only on the destination's own publication job, the Plan
+records the variable name, and both GitHub publishers require exactly twelve digits before opening a session.
+`TestObjectStoreEnvironmentAdmission` (exactly-one, malformed, reserved and role-colliding references),
+`TestObjectPublicationBucketOwnerReference` (binding to the one publisher job, no literal in the workflow file,
+Plan identity and refusals of a missing, redirected or unplanned owner variable) and
+`TestBootPhaseAccessResolvesExpectedBucketOwner` (unset, short, long, non-digit and padded values, no echo of
+the value) cover this as local contracts. The Plan-versus-runtime owner comparison in the selective phase
+store admission has no direct test of the reference branch. A reference makes the owner an administrator-set
+variable rather than reviewed Plan bytes. No hosted Run has resolved an owner reference.
+
 `delivery.ObjectStore` is the byte-provider boundary; the first implementation uses pinned official AWS SDK
 clients, conditional creation, version/ETag-pinned reads and bounded sequential multipart cleanup. Workload OIDC
 is exchanged once for a temporary session covering the operation/cleanup deadlines. Ambient profiles,
@@ -65,6 +77,13 @@ runner is synthetic; it is not a live Sigstore or S3 acceptance transcript.
 The round trip obtains its expectation and limits from a compiled v7 Plan and calls the exported
 preparation, publication, retry and verification APIs. Private test adapters replace trust and OCI acquisition;
 they preserve phase bounds and exercise post-inventory cleanup failure without claiming integrated live trust acceptance.
+`TestBootSelectionAgainstS3Service` runs the same exported preparation, publication and S3-only verification
+against a real S3-compatible service: `make test-boot-s3` starts a throwaway loopback SeaweedFS with a fresh TLS
+CA and an anonymously readable bucket. Conditional writes, pinned reads, session-shaped credentials and
+anonymous serving reads go over the wire. A same-size payload replacement fails verification at the
+ETag-pinned read, which the service refuses with 412. Merge Gate runs it on AMD64 and ARM64 hosted runners
+without secrets; each runner selects a synthetic non-FDE disk and imager for its own architecture. The
+fixture keeps the replayed trust and OCI adapters, so this is not AWS, CDN, signing or produced-disk acceptance.
 
 Bounded keyless verification authenticates public-good Sigstore trust through the same pinned TUF libraries
 and bootstrap as cosign 3.1.3, with a fresh private cache and one phase read budget. Cosign receives that exact
