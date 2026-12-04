@@ -218,12 +218,16 @@ func TestMergeGateRequiresCompleteCheckPairs(t *testing.T) {
 		modes := map[string]mergeGateInputs{"selected": newMergeGateInputs(allTrue(nil), false)}
 		if pair.output != "" {
 			modes["unselected"] = newMergeGateInputs(allTrue(map[string]string{pair.output: "false"}), false)
-			modes["fork pull request unselected"] = newMergeGateInputs(allTrue(map[string]string{pair.output: "false"}), true)
+			if pair.output == "pipeline" {
+				modes["fork pull request unselected"] = newMergeGateInputs(allTrue(map[string]string{pair.output: "false"}), true)
+			}
 		}
 		if pair.pullRequestOnly {
 			modes["push"] = newMergeGateRun(allTrue(nil), false, true)
 		}
-		modes["fork pull request"] = newMergeGateInputs(allTrue(nil), true)
+		if pair.forkExempt || pair.output == "pipeline" {
+			modes["fork pull request"] = newMergeGateInputs(allTrue(nil), true)
+		}
 		for mode, consistent := range modes {
 			mode = pair.skip + " pair " + mode
 			cases = append(cases, gateCase{mode, consistent, true})
@@ -276,11 +280,11 @@ func TestMergeGateJobConditionsMatchGate(t *testing.T) {
 	step := jobs["gate"].Steps[0]
 	outputNames := []string{"demo", "code", "actions", "pipeline", "notices", "docs"}
 	events := []struct {
-		name, eventName, headRepository, fork string
+		name, eventName, fork string
 	}{
-		{"push", `"push"`, "null", "null"},
-		{"same-repository pull request", `"pull_request"`, `"dsx-ai-factory/nvkr"`, "false"},
-		{"fork pull request", `"pull_request"`, `"contributor/nvkr"`, "true"},
+		{"push", `"push"`, "null"},
+		{"same-repository pull request", `"pull_request"`, "false"},
+		{"fork pull request", `"pull_request"`, "true"},
 	}
 	for _, event := range events {
 		selections := []map[string]string{{}}
@@ -290,10 +294,8 @@ func TestMergeGateJobConditionsMatchGate(t *testing.T) {
 		for _, overrides := range selections {
 			outputs := map[string]string{}
 			replacements := []string{
-				"github.event.pull_request.head.repo.full_name", event.headRepository,
 				"github.event.pull_request.head.repo.fork", event.fork,
 				"github.event_name", event.eventName,
-				"github.repository", `"dsx-ai-factory/nvkr"`,
 				"&&", " and ", "||", " or ", "'", `"`,
 			}
 			for _, output := range outputNames {
