@@ -2,7 +2,7 @@
 
 - **Decision status:** Proposed
 - **Implementation maturity:** Partly implemented. Only rendering from Release facts and offline schema
-  validation exist. [Reconciliation](reconciliation/adr-33.md) tracks progress.
+  validation exist.
 - **Acceptance-test maturity:** None. No test or Run exercises it.
 - **Deciders:** depohmel, njhensley
 - **Index:** ADR-33 in the consolidated NVKR ADR set. It is tracked in #605.
