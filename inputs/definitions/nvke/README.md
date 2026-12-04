@@ -475,10 +475,12 @@ from the producing Run. The [hosted setup guide](../../../docs/lifecycle.md#publ
 explains the policy and generated worker. Concrete pins and repository validation do not establish
 organizational approval or hosted acceptance.
 
-The verifier/native-image preparation evidence below was recorded for the former combined candidate.
-The composite policy retains these tool pins; this is not evidence of composite qualification.
+The current verifier is [cosign v3.1.6](https://github.com/sigstore/cosign/releases/tag/v3.1.6), pinned for
+Linux AMD64 and ARM64. This version has no recorded hosted signing or qualification acceptance.
+The verifier/native-image preparation evidence below was recorded for the former combined candidate
+using cosign v3.1.3; it does not establish acceptance of the updated verifier or composite qualification.
 
-The verifier is [cosign v3.1.3](https://github.com/sigstore/cosign/releases/tag/v3.1.3); both Linux
+The earlier verifier was [cosign v3.1.3](https://github.com/sigstore/cosign/releases/tag/v3.1.3); both Linux
 executables were downloaded and their hashes matched the release asset metadata and checksum file. Smoke
 uses Docker Official Debian `trixie-20261005-slim`, pinned to the native
 [AMD64 manifest](https://github.com/debuerreotype/docker-debian-artifacts/blob/a3751996111ce2c1c904050c84440184535e23b1/trixie/slim/oci/index.json)
