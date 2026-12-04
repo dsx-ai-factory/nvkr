@@ -342,10 +342,10 @@ workflows-check: workflow-generator producer-overlays-check catalog-refresh-chec
 
 .PHONY: producer-overlays-check producer-overlays-generate
 producer-overlays-check: workflow-generator ## Check configured producer copies and predecessor bindings.
-	bin/nvkr-exec catalog regenerate-overlays --config inputs/policies/ovn-producer-overlays.json --check
+	bin/nvkr-exec catalog regenerate-overlays --overlay-inputs inputs/policies/ovn-producer-overlays.json --check
 
 producer-overlays-generate: workflow-generator ## Regenerate configured producer copies and predecessor bindings.
-	bin/nvkr-exec catalog regenerate-overlays --config inputs/policies/ovn-producer-overlays.json
+	bin/nvkr-exec catalog regenerate-overlays --overlay-inputs inputs/policies/ovn-producer-overlays.json
 
 # Maintained catalog sources are public and fetched anonymously.
 

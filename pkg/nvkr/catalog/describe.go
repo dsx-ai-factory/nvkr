@@ -19,6 +19,9 @@ import (
 // Producer modes reported by a ComponentDescription.
 const (
 	ProducerModeSource = ProducerSource
+	// ProducerModeAcquisition now has value "acquired", formerly "acquisition".
+	// Readers of older saved descriptions must also recognize "acquisition".
+	//
 	// Deprecated: Use ProducerAcquired.
 	ProducerModeAcquisition = ProducerAcquired
 	ProducerModePinnedTool  = ProducerPinnedTool
@@ -153,7 +156,7 @@ func (cat *Catalog) Describe(name string) (ComponentDescription, error) {
 		if flake := component.Flake; flake != nil {
 			description.Source.Flake = &DescribedFlakePin{Ref: flake.Ref, LockDigest: flake.LockDigest, Output: flake.Output, Image: flake.Image}
 		}
-	case ProducerModeAcquisition:
+	case ProducerAcquired:
 		prebuilt := component.Prebuilt
 		description.Acquisition = &DescribedAcquisition{
 			URL: prebuilt.URL, Image: prebuilt.Image, OCIArchive: prebuilt.OCIArchive,

@@ -7,7 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-wAidbJ8ockPGCS43b796q7nMr1M/Ku/mAo87OCnCZFo='; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-xg5iGts8qJ5W40Fu1Mojen8zNM4QSFBJ+YWi3f2mJrs='; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'">
 <link rel="icon" href="data:,"><title>NVKR · Plan and release explorer</title>
 <style>
 :root{color-scheme:dark;--bg:#0b0d10;--panel:#14181d;--panel2:#1b2026;--border:#2a313a;--ink:#e6edf3;--muted:#9aa7b4;--blue:#93d22a;--green:#93d22a;--amber:#edc587;--violet:#c1a4f0;--mono:ui-monospace,SFMono-Regular,Consolas,monospace}
@@ -139,7 +139,7 @@ body{height:100vh;display:flex;flex-direction:column;overflow:hidden}.tour-nav,h
     return result;
   }
   function load(data,label,note,source,preferredOutput=''){
-    if(data.schemaVersion==='nvkr.dev/plan-graph-view/v1')fail('This companion opens canonical Plan JSON from run plan --plan FILE --json. Native run graph JSON is a different descriptive format; open the canonical plan.json here, or render the native Mermaid/DOT export.');
+    if(data.schemaVersion==='nvkr.dev/plan-graph-view/v1')fail('This companion opens canonical Plan JSON from run plan --plan FILE --format json. Native run graph JSON is a different descriptive format; open the canonical plan.json here, or render the native Mermaid/DOT export.');
     const candidate=data.graph ? planModel(data,label,note) : data.objects ? controlModel(data,label,note) : releaseModel(data,label,note);
     candidate.forward=new Map(candidate.nodes.map(n=>[n.id,[]]));candidate.reverse=new Map(candidate.nodes.map(n=>[n.id,[]]));
     for(const edge of candidate.edges){candidate.forward.get(edge.from).push(edge.to);candidate.reverse.get(edge.to).push(edge.from);}
@@ -241,7 +241,7 @@ body{height:100vh;display:flex;flex-direction:column;overflow:hidden}.tour-nav,h
     if(Array.isArray(data.buildSubjects))detailPair(dl,'Recorded build subjects',data.buildSubjects.length+'; exact bindings are in the node data below.');
   }
   function showDetails(){const pane=$('details');pane.replaceChildren();const n=model.nodes.find(n=>n.id===selected);pane.append(element('p',n?'Selected node':'About this snapshot','section-label'));pane.append(element('h2',n?n.title:model.label));pane.append(element('p',model.warning,'detail-hint'));
-    if(!n){const dl=element('dl');Object.entries(model.rawSummary).forEach(([k,v])=>detailPair(dl,k,v));pane.append(dl);pane.append(element('p','Open a local Run Plan (run plan --json) or release inspection (release browse --format json). This companion draws operation dependencies; native run graph also exposes producer instructions, artifacts, slots and routes. Files are read in this browser and are never uploaded.','detail-hint'));return;}
+    if(!n){const dl=element('dl');Object.entries(model.rawSummary).forEach(([k,v])=>detailPair(dl,k,v));pane.append(dl);pane.append(element('p','Open a local Run Plan (run plan --format json) or release inspection (release browse --format json). This companion draws operation dependencies; native run graph also exposes producer instructions, artifacts, slots and routes. Files are read in this browser and are never uploaded.','detail-hint'));return;}
     pane.append(element('span',n.kind,'pill'));
     const neighbors=model.edges.filter(e=>e.from===n.id||e.to===n.id),evidenceLinks=n.kind==='output'?neighbors.filter(e=>model.nodes.some(node=>node.id===e.from&&node.kind==='evidence')):[];
     if(evidenceLinks.length){const jump=element('button','Explore '+evidenceLinks.length+' evidence records','detail-action');jump.type='button';jump.addEventListener('click',()=>{const target=pane.querySelector('[data-evidence-jumps]');if(target){target.open=true;target.scrollIntoView({block:'start'});const button=target.querySelector('button');if(button)button.focus({preventScroll:true});}});pane.append(jump);}

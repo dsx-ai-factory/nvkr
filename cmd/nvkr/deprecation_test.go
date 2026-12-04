@@ -210,6 +210,13 @@ func TestDeprecatedNamesClosedStderr(t *testing.T) {
 			command.Env = append(os.Environ(), "NVKR_TEST_DEPRECATED_PIPE="+mode)
 			command.Stderr = writer
 			if strings.HasSuffix(mode, "stdout") {
+				// Keep stderr open so only the action's stdout write can cause SIGPIPE.
+				diagnostic, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer diagnostic.Close()
+				command.Stderr = diagnostic
 				command.Stdout = writer
 			}
 			err = command.Run()
