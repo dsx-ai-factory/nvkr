@@ -24,6 +24,7 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sign"
 	"sigs.k8s.io/yaml"
 )
 
@@ -274,4 +275,15 @@ func (s *localSigner) verifyLocalObjectPublication(ctx context.Context, work, re
 	}
 	fmt.Printf("S3 copy verified from %s alone: key %s\n", s3.endpoint, locator.Key)
 	return nil
+}
+
+// keyDigest is the fingerprint the signer records for this session's key: the
+// SHA-256 of the normalized public key, as sign computes it.
+func (s *localSigner) keyDigest() (string, error) {
+	normalized, err := sign.NormalizeLocalPublicKey([]byte(s.publicKey))
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(normalized)
+	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }
