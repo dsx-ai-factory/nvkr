@@ -379,7 +379,7 @@ remaining limits.
 
 ## Designed management-bundle inputs
 
-[ADR-33](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0033-management-cluster-bundle-inputs.md)
+[ADR-34](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0034-management-cluster-bundle-inputs.md)
 defines management-bundle inputs. Pinned-tool producers accept `files: [recipes, configs/site.yaml]`
 and resolve `{{.File "recipes"}}` or `{{.File "configs/site.yaml"}}` under `/nvkr/inputs/files/`.
 Paths are relative to the producer catalog. Captured bytes, executable bits, and complete directory
@@ -419,7 +419,7 @@ not chart or image bytes. AICR runs offline without credentials; the rest of the
 use their separately scoped credentials. Values can name Secrets but cannot contain secret values.
 
 In-Run toolchain routes remain a separate implementation slice. The
-[ledger](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-33.md) records the remaining acceptance work.
+[ledger](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-34.md) records the remaining acceptance work.
 
 ## Build tools and version stamps
 

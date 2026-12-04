@@ -99,6 +99,7 @@ func TestPlanTierIsAttestedOnlyForHostedCosignSigning(t *testing.T) {
 		{"local profile claims attestation", TierPipelineAttested, authored.Environment{Signing: cosign, LocalPublication: local}},
 		{"local profile claims static", TierStaticUnqualified, authored.Environment{Signing: cosign, LocalPublication: local}},
 		{"hosted claims local execution", TierLocalExecution, authored.Environment{Signing: cosign}},
+		{"reserved qualified tier", TierQualified, authored.Environment{Signing: cosign}},
 		{"unknown tier", EvidenceTier("qualified-release"), authored.Environment{Signing: cosign}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -27,7 +27,7 @@ role affinity, deployment category, cluster context, CNI declaration or cluster 
 Different deliverable sets can use separate Definitions. No replacement grouping object is introduced.
 [ADR-26](0026-definition-composition.md) designs a composite Definition, implemented and contract-tested only,
 whose Release membership is the exact union of complete member Definitions' named outputs plus explicitly
-declared composite-owned outputs. Ordinary component-backed composite outputs are implemented under ADR-33;
+declared composite-owned outputs. Ordinary component-backed composite outputs are implemented under ADR-34;
 current authoring rejects retired release-derived inventory declarations while saved records retain their original identity. Neither form overrides or
 deduplicates member outputs.
 
@@ -135,7 +135,7 @@ Consumers own deployment-role mapping, installer formats, source compatibility a
 completeness. NVKR admits an explicit named-output selection and the versioned AICR inventory encoding as
 a byte-changing packaging relationship. This inventory contains artifact facts, not topology, values or
 installation order. Management seed/site bundles are designed under
-[ADR-33](0033-management-cluster-bundle-inputs.md), not implemented. Product-owned deployment content lives
+[ADR-34](0034-management-cluster-bundle-inputs.md), not implemented. Product-owned deployment content lives
 as AICR recipes and configs beside its NVKR producer catalog and is captured by content. AICR owns the schema,
 selection, binding composition, rendering and layout. NVKR's plan-time reader checks binding names and kinds
 only; selected-component coverage remains AICR's responsibility. These concerns do not become an NVKR-owned
