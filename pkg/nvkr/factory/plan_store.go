@@ -92,11 +92,6 @@ func isPlanStoreScript(name string) bool { return isPlanStorePath(name) && path.
 
 // Other manifests describe shared-file ownership, not executable authority.
 // Inspect only the finite producer namespace, never arbitrary repository paths.
-func planStoreOwners(ctx context.Context, root string, except ...string) (map[string]planStoreOwner, error) {
-	owners, _, err := planStoreOwnership(ctx, root, except...)
-	return owners, err
-}
-
 // Keep present bundles even when their manifests own no shared records.
 func planStoreOwnership(ctx context.Context, root string, except ...string) (map[string]planStoreOwner, map[string]bool, error) {
 	result := map[string]planStoreOwner{}
@@ -121,6 +116,9 @@ func planStoreOwnership(ctx context.Context, root string, except ...string) (map
 		layout, ok := githubWorkflowNamespace(".github/workflows/" + entry.Name() + ".yml")
 		if !ok || slices.Contains(except, layout.manifestPath) {
 			continue
+		}
+		if err := validateGeneratedDirectoryChain(root, path.Dir(layout.manifestPath)); err != nil {
+			return nil, nil, e.Wrap(e.CodePipelineDrift, err, "unsafe Plan owner directory")
 		}
 		if _, err := os.Lstat(filepath.Join(root, layout.manifestPath)); errors.Is(err, os.ErrNotExist) {
 			continue
@@ -201,7 +199,7 @@ func inspectPlanStoreSet(ctx context.Context, root string, bundles []*GeneratedB
 			incoming[name] = raw
 		}
 	}
-	owners, err := planStoreOwners(ctx, root, except...)
+	owners, presentBundles, err := planStoreOwnership(ctx, root, except...)
 	if err != nil {
 		return nil, err
 	}
@@ -210,6 +208,7 @@ func inspectPlanStoreSet(ctx context.Context, root string, bundles []*GeneratedB
 		allowed[name] = owner.Member.SHA256
 	}
 	for _, next := range bundles {
+		presentBundles[path.Base(path.Dir(next.ManifestPath))] = true
 		for name, raw := range next.Files {
 			if isPlanStorePath(name) {
 				if observed := owners[name].Observed; observed != nil && !bytes.Equal(observed, raw) {
@@ -325,7 +324,7 @@ func inspectPlanStoreSet(ctx context.Context, root string, bundles []*GeneratedB
 	}
 
 	if !writing {
-		if err := checkPlanStoreIndex(ctx, root, bundle, owners); err != nil {
+		if err := checkPlanStoreIndex(ctx, root, bundle, owners, presentBundles); err != nil {
 			return nil, err
 		}
 		files, directories := map[string]bool{path.Base(PlanStoreIndexPath): true}, map[string]bool{".": true}
