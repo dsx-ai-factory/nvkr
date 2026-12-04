@@ -64,7 +64,7 @@ Missing, malformed or empty reports fail the Run; they never select the fallback
 `release verify --minimum-disk-evidence guest-inventory-v1` requires this signed scope for every
 selected disk and rejects producer-only members. The old strict and installed-package modes are retired.
 Guest inventory describes the guest before shutdown, not an independent scan of the final QCOW2.
-The [live evidence reference](nvke-os-live-inspection.md#validation-boundary)
+The [live evidence reference](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/nvke-os-live-inspection.md#validation-boundary)
 describes contract coverage and validation limits.
 
 ## Verification on real outputs
