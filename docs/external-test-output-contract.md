@@ -211,7 +211,7 @@ release. Passing the plan between the jobs of that same run, for example as a ru
 The command takes flags only. The plan flags belong to it alone, and `validate` refuses them.
 `--planner-var` is `planner.key=value`, and each occurrence is taken as given and never split at a comma, so one
 value can hold two assignments. Only that planner receives it, and each planner rejects a variable it does not take
-and owns the form of its values. Before the release is reached, the planners directory is copied, the configuration is
+and owns the form of its values. A malformed assignment is refused by its position and its value is not printed. Before the release is reached, the planners directory is copied, the configuration is
 admitted, each planner's own configuration file must exist and be a regular file, and a planner that checks its own
 documents and values does so. The same release and inputs produce byte-identical output.
 
@@ -222,7 +222,9 @@ file. Cancellation is checked after planning, before each file is published and 
 printed to standard output, and a write that has started completes. A cancellation after some planner plans were
 published therefore leaves them in `--planner-out`. `--plan-out` and `--planner-out` are refused before the first
 write when they name the same file, and also when their paths differ only by case, because on a case-insensitive
-filesystem they are one file.
+filesystem they are one file. Paths are compared after symbolic links and parent references are resolved the way the
+filesystem resolves them, so `link/../plan.json` names the parent of the link's target. A parent reference that
+follows a directory that does not exist is refused as ambiguous.
 
 A target also carries a `testOrigin`, which is the repository, commit and tree hash its tests are checked out
 from. It is the source of the producer of one of the target's components, read from the SBOMs the release's signed root binds to the output,

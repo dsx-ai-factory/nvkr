@@ -6,3 +6,5 @@
 package validationplan
 
 const openNonblock = 0
+
+const openDirectory = 0

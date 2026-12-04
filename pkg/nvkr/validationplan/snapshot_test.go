@@ -298,3 +298,81 @@ func TestTakeSnapshotWhenAParentOfTheWorkingDirectoryIsALink(t *testing.T) {
 		t.Fatalf("the snapshot holds %v, %v, want no nested copy of itself", entries, err)
 	}
 }
+
+// The entry limit is one budget for the whole tree. A subdirectory that sorts
+// before its siblings must not let the siblings escape the count.
+func TestTakeSnapshotCountsEntriesAcrossDirectories(t *testing.T) {
+	fill := func(t *testing.T, dir string, files int) {
+		t.Helper()
+		for i := 0; i < files; i++ {
+			if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("f%03d", i)), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	nested := func(t *testing.T, rootFiles, childFiles int) string {
+		t.Helper()
+		dir := writePlanners(t, oneE2E)
+		// The planners directory already holds config.yaml and the planner's own
+		// file, so the counts below leave room for them.
+		child := filepath.Join(dir, "a")
+		if err := os.Mkdir(child, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		fill(t, dir, rootFiles)
+		fill(t, child, childFiles)
+		return dir
+	}
+	existing := countEntries(t, writePlanners(t, oneE2E))
+	t.Run("a tree at the limit is accepted", func(t *testing.T) {
+		// 1 directory, and the rest split across both levels.
+		rootFiles := (snapshotMaxFiles - existing - 1) / 2
+		childFiles := snapshotMaxFiles - existing - 1 - rootFiles
+		snap, err := takeSnapshot(nested(t, rootFiles, childFiles))
+		if err != nil {
+			t.Fatalf("a tree of exactly %d entries was refused: %v", snapshotMaxFiles, err)
+		}
+		_ = snap.Close()
+	})
+	t.Run("a tree one entry over the limit is refused", func(t *testing.T) {
+		rootFiles := (snapshotMaxFiles - existing - 1) / 2
+		childFiles := snapshotMaxFiles - existing - rootFiles
+		snap, err := takeSnapshot(nested(t, rootFiles, childFiles))
+		if err == nil {
+			_ = snap.Close()
+			t.Fatal("a tree one entry over the limit was accepted")
+		}
+		if codeOf(t, err) != e.CodeUsage {
+			t.Fatalf("code = %v, want usage", codeOf(t, err))
+		}
+	})
+	t.Run("each level filled to the per-directory limit is refused", func(t *testing.T) {
+		snap, err := takeSnapshot(nested(t, snapshotMaxFiles-2, snapshotMaxFiles-1))
+		if err == nil {
+			_ = snap.Close()
+			t.Fatal("two levels that each fit alone were accepted together")
+		}
+		if codeOf(t, err) != e.CodeUsage {
+			t.Fatalf("code = %v, want usage", codeOf(t, err))
+		}
+	})
+}
+
+// countEntries is the number of files and directories under dir.
+func countEntries(t *testing.T, dir string) int {
+	t.Helper()
+	n := 0
+	err := filepath.WalkDir(dir, func(path string, _ os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if path != dir {
+			n++
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}

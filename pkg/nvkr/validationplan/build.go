@@ -27,25 +27,39 @@ type Request struct {
 }
 
 // Admission is a planners directory that has been copied and admitted, with the
-// run-scoped values that were admitted alongside it. Only Admit makes one, so a
-// plan is never built from a configuration that was read from one directory and
-// run against another, from values that were not the ones checked, or from a
-// directory that was not copied first. Close removes the copy and spends the
-// admission, and Build refuses a spent one. An Admission is not safe for
-// concurrent use.
+// run-scoped values and the planners that were admitted alongside it. Only Admit
+// makes one, so a plan is never built from a configuration that was read from
+// one directory and run against another, from values that were not the ones
+// checked, from a different implementation of a planner than the one that
+// checked its files, or from a directory that was not copied first. Close removes
+// the copy and spends the admission, and Build refuses a spent one. A copy of the
+// value shares the admission it was copied from, so closing either spends both.
+// An Admission is not safe for concurrent use.
 type Admission struct {
+	state *admissionState
+}
+
+// admissionState is what an admission holds. Every copy of an Admission points at
+// one of it, so spending one spends all.
+type admissionState struct {
 	snapshot *Snapshot
 	cfg      Config
 	vars     map[string]map[string]string
+	planners map[string]Planner
+}
+
+// live reports whether the admission can still be built from.
+func (a *Admission) live() bool {
+	return a != nil && a.state != nil && a.state.snapshot != nil
 }
 
 // Close removes the copy of the planners directory and spends the admission.
 func (a *Admission) Close() error {
-	if a == nil || a.snapshot == nil {
+	if !a.live() {
 		return nil
 	}
-	snapshot := a.snapshot
-	a.snapshot = nil
+	snapshot := a.state.snapshot
+	a.state.snapshot = nil
 	return snapshot.Close()
 }
 
@@ -82,6 +96,7 @@ func Admit(dir string, vars map[string]map[string]string, planners map[string]Pl
 		return nil, err
 	}
 	listed := make(map[string]bool, len(cfg.Planners))
+	admittedPlanners := make(map[string]Planner, len(cfg.Planners))
 	for _, entry := range cfg.Planners {
 		listed[entry.Name] = true
 		planner, ok := planners[entry.Name]
@@ -91,6 +106,7 @@ func Admit(dir string, vars map[string]map[string]string, planners map[string]Pl
 		if _, err := ReadFile(snapshot.Dir(), entry.Config, configByteLimit); err != nil {
 			return nil, e.Wrap(e.CodeUsage, err, "reading the configuration of planner %q", entry.Name)
 		}
+		admittedPlanners[entry.Name] = planner
 		if a, ok := planner.(Admitter); ok {
 			config := filepath.Join(snapshot.Dir(), filepath.FromSlash(entry.Config))
 			if err := a.Admit(snapshot.Dir(), config, vars[entry.Name]); err != nil {
@@ -107,15 +123,16 @@ func Admit(dir string, vars map[string]map[string]string, planners map[string]Pl
 	for name, values := range vars {
 		admitted[name] = maps.Clone(values)
 	}
-	return &Admission{snapshot: snapshot, cfg: cfg, vars: admitted}, nil
+	return &Admission{state: &admissionState{snapshot: snapshot, cfg: cfg, vars: admitted, planners: admittedPlanners}}, nil
 }
 
-// Build runs every planner the configuration lists and joins their targets
-// into one plan. Any failure returns a coded error and no plan.
+// Build runs every planner the configuration lists, the implementations that
+// Admit checked, and joins their targets into one plan. Any failure returns a
+// coded error and no plan.
 //
 // Build does not authenticate the release. The caller owns that, and Release is
 // a description until it has.
-func Build(ctx context.Context, req Request, planners map[string]Planner) (*Plan, error) {
+func Build(ctx context.Context, req Request) (*Plan, error) {
 	if ctx == nil {
 		return nil, e.New(e.CodeUsage, "validation planning requires context")
 	}
@@ -128,10 +145,11 @@ func Build(ctx context.Context, req Request, planners map[string]Planner) (*Plan
 	if err := delivery.ValidatePublicationReference(req.Release.Reference); err != nil {
 		return nil, err
 	}
-	if req.Admission == nil || req.Admission.snapshot == nil {
+	if !req.Admission.live() {
 		return nil, e.New(e.CodeUsage, "validation planning requires an admitted planners directory that has not been closed")
 	}
-	root := req.Admission.snapshot.Dir()
+	admitted := req.Admission.state
+	root := admitted.snapshot.Dir()
 
 	plan := &Plan{
 		SchemaVersion:          SchemaVersion,
@@ -139,15 +157,12 @@ func Build(ctx context.Context, req Request, planners map[string]Planner) (*Plan
 		Release:                ReleaseRef{Reference: req.Release.Reference},
 		Targets:                []Target{},
 	}
-	for _, entry := range req.Admission.cfg.Planners {
+	for _, entry := range admitted.cfg.Planners {
 		if err := ctx.Err(); err != nil {
 			return nil, e.Wrap(e.CodeTimeout, err, "validation planning canceled")
 		}
-		planner, ok := planners[entry.Name]
-		if !ok {
-			return nil, e.New(e.CodeUnsupported, "planner %q is not built in", entry.Name)
-		}
-		vars := maps.Clone(req.Admission.vars[entry.Name])
+		planner := admitted.planners[entry.Name]
+		vars := maps.Clone(admitted.vars[entry.Name])
 		if vars == nil {
 			vars = map[string]string{}
 		}

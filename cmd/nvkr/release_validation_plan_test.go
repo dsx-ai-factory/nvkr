@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -293,6 +294,102 @@ func TestReleaseValidationPlanNeverPrintsAPartialPlanWhenCanceled(t *testing.T) 
 	}
 	if printed == 0 || atFinalCheck != 1 {
 		t.Fatalf("%d runs completed and %d were stopped by the check before printing, want some and exactly one", printed, atFinalCheck)
+	}
+}
+
+// A parent reference that follows a symbolic link names the parent of the link's
+// target, and that is the file the rename reaches. The path is built by
+// concatenation, because joining it would clean the reference away.
+func TestReleaseValidationPlanRefusesAParentReferenceThatReachesThePlannerPlan(t *testing.T) {
+	root := t.TempDir()
+	real := filepath.Join(root, "real")
+	child := filepath.Join(real, "child")
+	if err := os.MkdirAll(child, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(root, "alias")
+	if err := os.Symlink(child, alias); err != nil {
+		t.Skip("symbolic links are unavailable:", err)
+	}
+	own, err := validationplan.NewPlannerPlan("p", map[string]string{"k": "v"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(planOut string) error {
+		var output bytes.Buffer
+		app := planCLI(func(context.Context, validationplan.GenerateRequest, lifecycle.QualificationRuntimeOptions) (*validationplan.Plan, error) {
+			plan := samplePlan()
+			plan.PlannerPlans = []validationplan.PlannerPlan{own}
+			return plan, nil
+		}, &output)
+		return app.RunContext(t.Context(), planArgs("--planner-out", real, "--plan-out", planOut))
+	}
+	reaches := alias + string(filepath.Separator) + ".." + string(filepath.Separator) + "p.json"
+	if err := run(reaches); cliErrorCode(err) != e.CodeUsage {
+		t.Fatalf("error = %v, want a usage error for a path that reaches the planner plan", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(real, "p.json")); !os.IsNotExist(statErr) {
+		t.Fatalf("a refused run wrote the planner plan: %v", statErr)
+	}
+	// A path through the same link that stays below it is another file.
+	if err := run(filepath.Join(alias, "plan.json")); err != nil {
+		t.Fatalf("a separate path through the link failed: %v", err)
+	}
+}
+
+// A malformed assignment can be a misplaced secret, and the error is printed.
+func TestReleaseValidationPlanDoesNotEchoAMalformedPlannerVar(t *testing.T) {
+	const secret = "super-secret-signed-token"
+	app := planCLI(func(context.Context, validationplan.GenerateRequest, lifecycle.QualificationRuntimeOptions) (*validationplan.Plan, error) {
+		t.Fatal("planning ran with a malformed value")
+		return nil, nil
+	}, io.Discard)
+	err := app.RunContext(t.Context(), planArgs("--planner-var", "p.k=ok", "--planner-var", "token="+secret))
+	if cliErrorCode(err) != e.CodeUsage {
+		t.Fatalf("error = %v, want a usage error", err)
+	}
+	if strings.Contains(err.Error(), secret) || !strings.Contains(err.Error(), "number 2") {
+		t.Fatalf("error = %q, want the argument position and not its value", err)
+	}
+}
+
+// With the registry this binary has, a well formed directory that names a planner
+// stops at admission, before any registry or credential is used.
+func TestReleaseValidationPlanWithTheRealRegistryStopsAtAdmission(t *testing.T) {
+	dir := t.TempDir()
+	config := "apiVersion: nvkr.dev/validation-planners/v1\nkind: ValidationPlanners\nplanners:\n  - name: no-such-planner\n    executor: nvke-e2e-gotest\n    config: no-such-planner/planner.json\n"
+	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(config), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "no-such-planner"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "no-such-planner", "planner.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	command := &cli.Command{Name: "release", Subcommands: []*cli.Command{releaseValidationPlanCmd()}}
+	configureCommandUsage(command)
+	app := &cli.App{Commands: []*cli.Command{command}, Writer: &output, ErrWriter: io.Discard}
+	err := app.RunContext(t.Context(), []string{"nvkr", "release", "validation-plan",
+		"--reference", planTestReference, "--policy", filepath.Join(dir, "no-policy.yaml"), "--planners", dir})
+	if cliErrorCode(err) != e.CodeUnsupported || !strings.Contains(err.Error(), "not built in") {
+		t.Fatalf("error = %v, want an unsupported error that names the planner", err)
+	}
+	if output.Len() != 0 {
+		t.Fatalf("a refused run printed %q", output.String())
+	}
+}
+
+// Standard output that accepts fewer bytes than it was given is a failure, and
+// the documented partial output is all the command can leave.
+func TestReleaseValidationPlanReportsAShortWriteToStandardOutput(t *testing.T) {
+	app := planCLI(func(context.Context, validationplan.GenerateRequest, lifecycle.QualificationRuntimeOptions) (*validationplan.Plan, error) {
+		return samplePlan(), nil
+	}, validationShortWriter{})
+	err := app.RunContext(t.Context(), planArgs())
+	if cliErrorCode(err) != e.CodeInternal || !errors.Is(err, io.ErrShortWrite) {
+		t.Fatalf("error = %v, want an internal error wrapping a short write", err)
 	}
 }
 

@@ -125,7 +125,13 @@ Planners are compiled into `nvkr`. There is no plugin mechanism. A planners dire
 (`nvkr.dev/validation-planners/v1`) pairs each built-in planner with the executor that runs its targets and the
 planner's own configuration. Every document in the directory, the planner configuration and each planner's own files, is read once
 through a root that refuses escapes, snapshotted, strictly decoded and admitted before any release is acquired,
-so the configuration that runs is the one that was admitted. A planner rejects a variable it does not take and owns the form of its values.
+so the configuration that runs is the one that was admitted. The admission keeps the values and the planner
+implementations it admitted, and a plan is built from those and never from a registry passed in again. A planner
+rejects a variable it does not take and owns the form of its values.
+
+Semantic admission of a planner's own files and values is the optional `Admitter` hook. A planner without it gets
+the shape and size checks that every file gets, and its files and values can reach the release reader unexamined.
+A planner that takes configuration or values therefore implements `Admitter`, and the first built-in planner does.
 
 The first built-in planner, `nvke-qualify`, reuses NVKE's qualification planner and does not reimplement it. It
 links the `qualification` and `resolve` packages of NVKE's `release` module, which read NVKE's qualification,
@@ -325,5 +331,15 @@ the `none` authority are repeated at every surface that prints one.
    planning) as the owning packages.
 9. **Runner and trust constraints of the hardware workflow.** Record in ADR-18 §3 the runner and trust constraints
    of the workflow that consumes a plan, which that section does not describe today.
+10. **Check release-origin values against the release.** `Build` checks the shape of a target and its planner
+    attribution and does not compare a component marked `release` with the authenticated output it names. Before
+    the first planner is enabled, provide a binding check that the reference, version and payload digest of such a
+    component come from the same selected output, keeping alternate URLs that the output's payload digest
+    authenticates.
+11. **Require the checkout input of the end-to-end executor.** The executor's required inputs do not include
+    `testOrigin`, and a supplied origin is checked for shape and component membership and not for equality with the
+    source the component's SBOM records. Before the executor is enabled, require the input and check its repository,
+    commit and tree hash against the selected component's recorded source, and say which checks belong to planner
+    resolution and which to standalone shape validation.
 
 Named validation, planning and NVKE owners must approve the schemas before maintained adoption.

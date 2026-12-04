@@ -84,8 +84,9 @@ type Inputs struct {
 	TestParams map[string]string `json:"testParams,omitempty"`
 
 	// TestOrigin is the source the suite's tests are checked out from. It is the
-	// source of the producer of one of the target's components, as the build
-	// Plan recorded it, and never a branch or a path a person typed.
+	// source of the producer of one of the target's components, as the SBOMs the
+	// release's signed root binds to the component's output record it, and never a
+	// branch or a path a person typed.
 	TestOrigin *TestOrigin `json:"testOrigin,omitempty"`
 
 	// Components maps each name the suite knows a component by to what the
@@ -190,8 +191,11 @@ type Component struct {
 	// Version is the value the suite takes for the component.
 	Version string `json:"version,omitempty"`
 
-	// Reference is a registry reference. For a release component it names the
-	// output by digest.
+	// Reference is a registry reference with no scheme. For a release component it
+	// names the output by digest, and that is checked. Another origin may carry a
+	// reference a reviewer or a planner chose, which is not required to be
+	// digest-pinned and is not vouched for, so an executor pulls it only as far as
+	// that origin allows. A URL belongs in URL and a bare version in Version.
 	Reference string `json:"reference,omitempty"`
 
 	// URL is an https location, such as where a node image is served. It says

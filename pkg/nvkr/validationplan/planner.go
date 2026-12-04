@@ -55,8 +55,11 @@ type Release struct {
 }
 
 // BuiltSource is one source repository a release was built from, at the exact
-// commit its pin resolved, with the components built from it.
+// commit its pin resolved, with the components built from it. Platform is set
+// when the source was recorded for one platform child of an image index, so
+// children built from different revisions stay apart.
 type BuiltSource struct {
+	Platform   string
 	Repo       string
 	Commit     string
 	TreeHash   string

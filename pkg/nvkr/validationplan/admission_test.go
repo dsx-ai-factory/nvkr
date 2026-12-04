@@ -25,7 +25,7 @@ func TestAnAdmissionHoldsTheValuesItAdmitted(t *testing.T) {
 	// A caller that changes its map after admission changes nothing that runs.
 	vars["fake"]["x"] = "changed"
 	vars["fake"]["extra"] = "added"
-	if _, err := Build(context.Background(), Request{Release: Release{Reference: reference}, Admission: admission}, planners); err != nil {
+	if _, err := Build(context.Background(), Request{Release: Release{Reference: reference}, Admission: admission}); err != nil {
 		t.Fatal(err)
 	}
 	if got := planner.got.Vars; len(got) != 1 || got["x"] != "admitted" {
@@ -47,7 +47,7 @@ func TestBuildRefusesAnAdmissionThatIsNotLive(t *testing.T) {
 	}
 	for name, admission := range map[string]*Admission{"none": nil, "a zero value": {}, "a closed one": closed} {
 		t.Run(name, func(t *testing.T) {
-			plan, err := Build(context.Background(), Request{Release: Release{Reference: reference}, Admission: admission}, planners)
+			plan, err := Build(context.Background(), Request{Release: Release{Reference: reference}, Admission: admission})
 			if err == nil || codeOf(t, err) != e.CodeUsage {
 				t.Fatalf("plan = %+v, err = %v, want a usage error", plan, err)
 			}
@@ -155,5 +155,81 @@ func TestGenerateStillPlansWhenTheReaderReturnsTheRequestedReference(t *testing.
 	planner := &fakePlanner{targets: []Target{runnable("fake", "e2e/a")}}
 	if _, err := generate(context.Background(), generateReq(writePlanners(t, oneE2E)), map[string]Planner{"fake": planner}, lifecycle.QualificationRuntimeOptions{}, read); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// An Admission can be copied, because it is a plain value. Closing one spends
+// every copy of it, so a copy cannot build from a directory that was removed.
+func TestClosingAnAdmissionSpendsItsCopies(t *testing.T) {
+	planners := map[string]Planner{"fake": &fakePlanner{targets: []Target{runnable("fake", "e2e/a")}}}
+	admission, err := Admit(writePlanners(t, oneE2E), nil, planners)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied := *admission
+	if err := admission.Close(); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := Build(context.Background(), Request{Release: Release{Reference: reference}, Admission: &copied})
+	if err == nil || codeOf(t, err) != e.CodeUsage {
+		t.Fatalf("plan = %+v, err = %v, want a usage error for a copy of a closed admission", plan, err)
+	}
+	if err := copied.Close(); err != nil {
+		t.Fatalf("closing the copy of a spent admission failed: %v", err)
+	}
+}
+
+// Build runs the planner that Admit checked, whatever happens to the registry
+// the caller passed to Admit afterwards.
+func TestBuildRunsThePlannerThatWasAdmitted(t *testing.T) {
+	admitted := &fakePlanner{targets: []Target{runnable("fake", "e2e/a")}}
+	substitute := &fakePlanner{targets: []Target{runnable("fake", "e2e/other")}}
+	planners := map[string]Planner{"fake": admitted}
+	admission, err := Admit(writePlanners(t, oneE2E), nil, planners)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = admission.Close() }()
+	planners["fake"] = substitute
+	plan, err := Build(context.Background(), Request{Release: Release{Reference: reference}, Admission: admission})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Targets) != 1 || plan.Targets[0].ID != "e2e/a" || substitute.got.Root != "" {
+		t.Fatalf("targets = %+v, substitute ran = %v, want only the admitted planner", plan.Targets, substitute.got.Root != "")
+	}
+}
+
+// Only a release component is required to name its output by digest. Another
+// origin carries a reference that nothing here vouches for, and every origin
+// refuses a scheme, because a URL belongs in its own field.
+func TestAReferenceIsHeldToADigestOnlyForAReleaseComponent(t *testing.T) {
+	pinned := "registry.example.test/nvkr/a@" + digest("a")
+	tagged := "registry.example.test/nvkr/a:v1.2.3"
+	tests := []struct {
+		name   string
+		origin string
+		ref    string
+		ok     bool
+	}{
+		{"a release component by digest", OriginRelease, pinned, true},
+		{"a release component by tag", OriginRelease, tagged, false},
+		{"a declared component by tag", OriginDeclared, tagged, true},
+		{"a resolved component by tag", OriginResolved, tagged, true},
+		{"a release component with a scheme", OriginRelease, "oci://" + pinned, false},
+		{"a declared component with a scheme", OriginDeclared, "https://registry.example.test/a", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			target := runnable("p", "e2e/a")
+			target.Inputs.Components = map[string]Component{"c": {Reference: tc.ref, Origin: tc.origin}}
+			err := planOf(target).Validate()
+			if tc.ok && err != nil {
+				t.Fatalf("err = %v, want it accepted", err)
+			}
+			if !tc.ok && (err == nil || codeOf(t, err) != e.CodeUsage) {
+				t.Fatalf("err = %v, want a usage error", err)
+			}
+		})
 	}
 }

@@ -79,9 +79,9 @@ func takeSnapshot(dir string) (snap *Snapshot, err error) {
 	// a very large number of entries is never listed in full.
 	var walk func(name string) error
 	walk = func(name string) error {
-		dirFile, err := root.Open(filepath.FromSlash(name))
+		dirFile, err := openRootDir(root, filepath.FromSlash(name))
 		if err != nil {
-			return e.Wrap(e.CodeUsage, err, "reading the planners directory")
+			return err
 		}
 		defer func() { _ = dirFile.Close() }()
 		var listed []fs.DirEntry
@@ -103,6 +103,9 @@ func takeSnapshot(dir string) (snap *Snapshot, err error) {
 				return e.Wrap(e.CodeUsage, readErr, "reading the planners directory")
 			}
 		}
+		// Every entry of this directory is counted before any child is entered, so
+		// the limit holds across directories as well as within one.
+		entries += len(listed)
 		sort.Slice(listed, func(i, j int) bool { return listed[i].Name() < listed[j].Name() })
 		for _, entry := range listed {
 			child := path.Join(name, entry.Name())
@@ -112,8 +115,6 @@ func takeSnapshot(dir string) (snap *Snapshot, err error) {
 			if !entry.IsDir() && !entry.Type().IsRegular() {
 				return e.New(e.CodeUsage, "%s in the planners directory is not a regular file", child)
 			}
-			// Directories count with files, so a tree of empty directories is bounded too.
-			entries++
 			target := filepath.Join(tmp, filepath.FromSlash(child))
 			if entry.IsDir() {
 				if err := os.Mkdir(target, 0o700); err != nil {
@@ -142,6 +143,27 @@ func takeSnapshot(dir string) (snap *Snapshot, err error) {
 		return nil, err
 	}
 	return &Snapshot{dir: tmp}, nil
+}
+
+// openRootDir opens a directory inside root. The open asks for a directory and
+// does not wait, and the descriptor is checked afterwards, so a directory that
+// was replaced by a pipe or a file between listing and opening is refused and
+// never waited on.
+func openRootDir(root *os.Root, name string) (*os.File, error) {
+	f, err := root.OpenFile(name, os.O_RDONLY|openDirectory, 0)
+	if err != nil {
+		return nil, e.Wrap(e.CodeUsage, err, "opening %s in the planners directory", name)
+	}
+	info, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, e.Wrap(e.CodeUsage, err, "reading %s in the planners directory", name)
+	}
+	if !info.IsDir() {
+		_ = f.Close()
+		return nil, e.New(e.CodeUsage, "%s in the planners directory is not a directory", name)
+	}
+	return f, nil
 }
 
 // snapshotPathInside returns the slash-separated path of dest relative to src when

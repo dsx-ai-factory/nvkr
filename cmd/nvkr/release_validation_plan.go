@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -31,7 +32,7 @@ func releaseValidationPlanCmd() *cli.Command {
 func releaseValidationPlanCmdWith(plan validationPlanner) *cli.Command {
 	return &cli.Command{
 		Name:         "validation-plan",
-		Usage:        "describe what to validate for a published release and run nothing (descriptive, no qualification authority)",
+		Usage:        "describe what to validate for a published release and run nothing (descriptive, no qualification authority). No planner is built in yet, so the command stops at admission with an unsupported error",
 		OnUsageError: codedUsageError,
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "reference", Usage: "the immutable release reference, repository@sha256:digest"},
@@ -149,15 +150,44 @@ func refuseOverlappingOutputs(result *validationplan.Plan, plannerDir, planOut s
 	return nil
 }
 
+// hasParentElement reports whether a path has a ".." element.
+func hasParentElement(path string) bool {
+	for _, element := range strings.Split(path, string(filepath.Separator)) {
+		if element == ".." {
+			return true
+		}
+	}
+	return false
+}
+
 // canonicalOutputPath makes a path absolute and resolves symbolic links in its
 // directory, which exists or is created by the command, so two spellings of one
 // file compare equal.
 func canonicalOutputPath(path string) (string, error) {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return "", err
+	abs := path
+	if !filepath.IsAbs(abs) {
+		wd, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		abs = wd + string(filepath.Separator) + path
 	}
-	dir, name := filepath.Split(abs)
+	// The path is not cleaned first. A parent reference that follows a symbolic
+	// link names the parent of what the link points at, and cleaning it away
+	// would name another file than the one the write reaches.
+	trimmed := strings.TrimRight(abs, string(filepath.Separator))
+	cut := strings.LastIndex(trimmed, string(filepath.Separator))
+	name := trimmed[cut+1:]
+	if cut < 0 || name == "" || name == "." || name == ".." {
+		return "", fmt.Errorf("%q does not name a file", path)
+	}
+	dir := trimmed[:cut+1]
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		return filepath.Join(real, name), nil
+	}
+	if hasParentElement(dir) {
+		return "", fmt.Errorf("%q has a parent reference after a directory that does not exist, so its destination is ambiguous", path)
+	}
 	for resolved := filepath.Clean(dir); ; resolved = filepath.Dir(resolved) {
 		real, err := filepath.EvalSymlinks(resolved)
 		if err == nil {
@@ -204,11 +234,13 @@ func plannerVarValues(c *cli.Context) []string {
 // repeated key is an error, so a value is never silently replaced.
 func parsePlannerVars(values []string) (map[string]map[string]string, error) {
 	vars := map[string]map[string]string{}
-	for _, value := range values {
+	for i, value := range values {
 		pair, text, ok := strings.Cut(value, "=")
 		planner, key, dotted := strings.Cut(pair, ".")
 		if !ok || !dotted || planner == "" || key == "" || text == "" {
-			return nil, e.New(e.CodeUsage, "--planner-var %q must be planner.key=value", value)
+			// The value is not echoed, because a malformed assignment can be a
+			// misplaced secret or signed URL and the error is printed and logged.
+			return nil, e.New(e.CodeUsage, "--planner-var number %d must be planner.key=value", i+1)
 		}
 		if vars[planner] == nil {
 			vars[planner] = map[string]string{}

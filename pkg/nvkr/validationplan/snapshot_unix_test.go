@@ -62,3 +62,47 @@ func TestReadFileRefusesANamedPipeWithoutWaiting(t *testing.T) {
 		t.Fatal("the read waited for a writer")
 	}
 }
+
+// A directory that is replaced after it was listed is opened the way a
+// directory is, so a pipe in its place is refused at once.
+func TestOpenRootDirRefusesWhatIsNotADirectoryWithoutWaiting(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "f"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(dir, "p"), 0o600); err != nil {
+		t.Skip("named pipes are unavailable:", err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+
+	f, err := openRootDir(root, "d")
+	if err != nil {
+		t.Fatalf("a directory was refused: %v", err)
+	}
+	_ = f.Close()
+	for _, name := range []string{"f", "p"} {
+		done := make(chan error, 1)
+		go func() {
+			f, err := openRootDir(root, name)
+			if f != nil {
+				_ = f.Close()
+			}
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			if err == nil || codeOf(t, err) != e.CodeUsage {
+				t.Fatalf("%s: err = %v, want a usage error", name, err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: opening it as a directory waited", name)
+		}
+	}
+}

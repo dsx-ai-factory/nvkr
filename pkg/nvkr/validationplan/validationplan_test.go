@@ -120,7 +120,7 @@ func buildFrom(ctx context.Context, r testRequest, planners map[string]Planner) 
 		return nil, err
 	}
 	defer func() { _ = admission.Close() }()
-	return Build(ctx, Request{Release: r.Release, Admission: admission}, planners)
+	return Build(ctx, Request{Release: r.Release, Admission: admission})
 }
 
 func TestBuildJoinsSortsAndAssignsExecutors(t *testing.T) {
@@ -740,7 +740,7 @@ func TestAnOutputsVersionKeepsTheExactTag(t *testing.T) {
 
 func TestBuildRefusesARequestWithNoAdmission(t *testing.T) {
 	planner := &fakePlanner{targets: []Target{runnable("fake", "e2e/a")}}
-	_, err := Build(context.Background(), Request{Release: Release{Reference: reference}}, map[string]Planner{"fake": planner})
+	_, err := Build(context.Background(), Request{Release: Release{Reference: reference}})
 	if err == nil || codeOf(t, err) != e.CodeUsage {
 		t.Fatalf("err = %v, want a usage error for a request that was never admitted", err)
 	}

@@ -49,11 +49,11 @@ func outputSources(outputs []lifecycle.PublishedOutput) (map[string][]BuiltSourc
 	return out, nil
 }
 
-// groupSources groups components by the repository, tag, commit and tree hash
-// each resolved to, sorted by repository, commit and tag. It fails on two tree
+// groupSources groups components by the platform, repository, tag, commit and
+// tree hash each resolved to, sorted by repository, commit, tag and platform. It fails on two tree
 // hashes for one repository and commit.
 func groupSources(listed []lifecycle.PublishedSource) ([]BuiltSource, error) {
-	type key struct{ repo, tag, commit, tree string }
+	type key struct{ platform, repo, tag, commit, tree string }
 	found := map[key]*BuiltSource{}
 	treeFor := map[[2]string]string{}
 	for _, s := range listed {
@@ -61,10 +61,10 @@ func groupSources(listed []lifecycle.PublishedSource) ([]BuiltSource, error) {
 			return nil, e.New(e.CodeVerifyFailed, "the release records %s at %s with two tree hashes", s.Repo, s.Commit)
 		}
 		treeFor[[2]string{s.Repo, s.Commit}] = s.TreeHash
-		k := key{s.Repo, s.Tag, s.Commit, s.TreeHash}
+		k := key{s.Platform, s.Repo, s.Tag, s.Commit, s.TreeHash}
 		entry, ok := found[k]
 		if !ok {
-			entry = &BuiltSource{Repo: s.Repo, Tag: s.Tag, Commit: s.Commit, TreeHash: s.TreeHash}
+			entry = &BuiltSource{Platform: s.Platform, Repo: s.Repo, Tag: s.Tag, Commit: s.Commit, TreeHash: s.TreeHash}
 			found[k] = entry
 		}
 		if !slices.Contains(entry.Components, s.Component) {
@@ -84,7 +84,10 @@ func groupSources(listed []lifecycle.PublishedSource) ([]BuiltSource, error) {
 		if a.Commit != b.Commit {
 			return a.Commit < b.Commit
 		}
-		return a.Tag < b.Tag
+		if a.Tag != b.Tag {
+			return a.Tag < b.Tag
+		}
+		return a.Platform < b.Platform
 	})
 	return sources, nil
 }

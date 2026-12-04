@@ -142,3 +142,28 @@ func TestOutputSourcesKeepsASiblingVariantsPinApart(t *testing.T) {
 		t.Error("an output the release does not list has an entry")
 	}
 }
+
+// An image index whose platform children were built from different revisions
+// keeps each child's source, and its output has no single version.
+func TestSourcesKeepAnImageIndexsPlatformChildrenApart(t *testing.T) {
+	tree := strings.Repeat("e", 40)
+	amd64 := lifecycle.PublishedSource{Component: "svc", Platform: "linux/amd64", Repo: "https://example.test/nvke", Tag: "v1.0.1", Commit: strings.Repeat("1", 40), TreeHash: tree}
+	arm64 := lifecycle.PublishedSource{Component: "svc", Platform: "linux/arm64", Repo: "https://example.test/nvke", Tag: "v1.0.2", Commit: strings.Repeat("2", 40), TreeHash: tree}
+	outputs := []lifecycle.PublishedOutput{{Name: "index", Components: []string{"svc"}, Sources: []lifecycle.PublishedSource{amd64, arm64}}}
+	got, err := outputSources(outputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got["index"]) != 2 || got["index"][0].Platform != "linux/amd64" || got["index"][1].Platform != "linux/arm64" {
+		t.Fatalf("sources = %+v, want one for each platform child", got["index"])
+	}
+	if v := outputVersion([]string{"svc"}, got["index"]); v != "" {
+		t.Fatalf("version = %q, want none for two revisions", v)
+	}
+	// One revision across both children is one source for both platforms.
+	arm64.Tag, arm64.Commit = amd64.Tag, amd64.Commit
+	same, err := outputSources([]lifecycle.PublishedOutput{{Name: "index", Components: []string{"svc"}, Sources: []lifecycle.PublishedSource{amd64, arm64}}})
+	if err != nil || len(same["index"]) != 2 {
+		t.Fatalf("sources = %+v, %v", same["index"], err)
+	}
+}

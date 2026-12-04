@@ -77,7 +77,7 @@ func generate(ctx context.Context, req GenerateRequest, planners map[string]Plan
 	if err != nil {
 		return nil, err
 	}
-	return Build(ctx, Request{Release: release, Admission: admission}, planners)
+	return Build(ctx, Request{Release: release, Admission: admission})
 }
 
 // ReleaseFromBuild reads the release a planner sees out of what the release
