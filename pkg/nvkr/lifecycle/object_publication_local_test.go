@@ -4,15 +4,24 @@
 package lifecycle
 
 import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
 	"encoding/pem"
+	"errors"
+	"math/big"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	nvkrerr "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 )
 
 func TestLocalObjectAccessRequiresTemporaryIdentityAndCA(t *testing.T) {
@@ -31,6 +40,10 @@ func TestLocalObjectAccessRequiresTemporaryIdentityAndCA(t *testing.T) {
 	if err := os.WriteFile(notCA, []byte("synthetic"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	fifo := filepath.Join(directory, "ca.fifo")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	complete := map[string]string{LocalS3AccessKeyIDVariable: "SYNTHETICACCESS", LocalS3SecretAccessKeyVariable: "synthetic-secret",
 		LocalS3SessionTokenVariable: "synthetic-token", LocalS3ExpirationVariable: time.Now().Add(time.Hour).UTC().Format(time.RFC3339), LocalS3CAFileVariable: ca}
 	for _, tc := range []struct {
@@ -44,10 +57,14 @@ func TestLocalObjectAccessRequiresTemporaryIdentityAndCA(t *testing.T) {
 		{"no expiration", LocalS3ExpirationVariable, "", nvkrerr.CodeTrustPolicyMissing},
 		{"unparsed expiration", LocalS3ExpirationVariable, "tomorrow", nvkrerr.CodeTrustPolicyMissing},
 		{"expired identity", LocalS3ExpirationVariable, time.Now().Add(-time.Minute).UTC().Format(time.RFC3339), nvkrerr.CodeTrustPolicyMissing},
+		// The default copy needs 1200 s plus 60 s of cleanup; 15 minutes cannot cover it.
+		{"identity shorter than the copy", LocalS3ExpirationVariable, time.Now().Add(15 * time.Minute).UTC().Format(time.RFC3339), nvkrerr.CodeTrustPolicyMissing},
 		{"oversized CA", LocalS3CAFileVariable, oversized, nvkrerr.CodeTrustPolicyMissing},
 		{"no CA", LocalS3CAFileVariable, "", nvkrerr.CodeTrustPolicyMissing},
 		{"relative CA", LocalS3CAFileVariable, "ca.pem", nvkrerr.CodeTrustPolicyMissing},
 		{"missing CA", LocalS3CAFileVariable, filepath.Join(directory, "absent.pem"), nvkrerr.CodeTrustPolicyMissing},
+		{"CA directory", LocalS3CAFileVariable, directory, nvkrerr.CodeTrustPolicyMissing},
+		{"CA FIFO", LocalS3CAFileVariable, fifo, nvkrerr.CodeTrustPolicyMissing},
 		{"not a certificate", LocalS3CAFileVariable, notCA, nvkrerr.CodeTrustPolicyMissing},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -57,7 +74,7 @@ func TestLocalObjectAccessRequiresTemporaryIdentityAndCA(t *testing.T) {
 				}
 				return complete[key]
 			}
-			access, err := admitLocalObjectAccess(lookup)
+			access, err := admitLocalObjectAccess(lookup, 1260*time.Second)
 			if tc.code != "" {
 				assertCode(t, err, tc.code)
 				return
@@ -70,6 +87,102 @@ func TestLocalObjectAccessRequiresTemporaryIdentityAndCA(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The identity must outlive the longest destination's operation timeout plus
+// the store's cleanup.
+func TestLocalObjectLifetimeCoversTheLongestCopy(t *testing.T) {
+	plan := localObjectTestPlan("https://127.0.0.1:9000")
+	plan.Environment.Publication.ObjectStores = append(plan.Environment.Publication.ObjectStores,
+		definition.ObjectStoreDestination{Name: "longer", S3: plan.Environment.Publication.ObjectStores[0].S3,
+			Transfer: definition.ObjectStoreTransfer{OperationTimeoutSeconds: 1800}})
+	if got := localObjectLifetime(plan); got != 1800*time.Second+localObjectCleanup {
+		t.Fatalf("lifetime = %s", got)
+	}
+}
+
+// The probe names an unreachable endpoint and a CA mismatch before any build.
+func TestLocalObjectEndpointProbeUsesOnlyTheAdmittedCA(t *testing.T) {
+	server := httptest.NewTLSServer(nil)
+	defer server.Close()
+	closed := httptest.NewTLSServer(nil)
+	closed.Close()
+	trusted := x509.NewCertPool()
+	trusted.AddCert(server.Certificate())
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		BasicConstraintsValid: true, IsCA: true, KeyUsage: x509.KeyUsageCertSign}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	untrusted := x509.NewCertPool()
+	untrusted.AddCert(other)
+	for _, tc := range []struct {
+		name, endpoint string
+		roots          *x509.CertPool
+		code           nvkrerr.Code
+	}{
+		{"trusted endpoint", server.URL, trusted, ""},
+		{"another CA", server.URL, untrusted, nvkrerr.CodeTrustPolicyMissing},
+		{"closed endpoint", closed.URL, trusted, nvkrerr.CodeUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := probeLocalObjectEndpoints(t.Context(), localObjectTestPlan(tc.endpoint), tc.roots)
+			if tc.code == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			assertCode(t, err, tc.code)
+		})
+	}
+}
+
+// Run-time S3 access is read only after the Plan, host and signer are admitted,
+// and the executor is present for that admission.
+func TestLocalObjectAccessFollowsPlanAdmission(t *testing.T) {
+	for _, key := range []string{LocalS3AccessKeyIDVariable, LocalS3SecretAccessKeyVariable, LocalS3SessionTokenVariable, LocalS3ExpirationVariable, LocalS3CAFileVariable} {
+		t.Setenv(key, "")
+	}
+	refused := nvkrerr.New(nvkrerr.CodeEngineCapability, "synthetic route refusal")
+	executor := false
+	deps := localExecutionDependencies{
+		admitLocal: func(_ context.Context, _ *factory.Plan, options factory.LocalRunOptions) error {
+			executor = options.ObjectPublication != nil
+			return refused
+		},
+		runFactory: func(context.Context, *factory.Plan, factory.LocalRunOptions) (localExecutionResult, error) {
+			t.Fatal("refused Run reached the factory")
+			return nil, nil
+		},
+		writeRecordState: func(context.Context, string, *Run) (bool, error) {
+			t.Fatal("refused Run wrote a record")
+			return false, nil
+		},
+		beginDiskCommit: func(string) (*diskAttemptTransaction, error) { t.Fatal("refused Run began a commit"); return nil, nil },
+	}
+	prepared := &PreparedRun{plan: localObjectTestPlan("https://127.0.0.1:9000"), run: &Run{Attempt: "synthetic"}}
+	_, err := executeLocalWithDependencies(t.Context(), prepared, LocalOptions{Publish: true, AttemptsRoot: t.TempDir()}, deps)
+	if !errors.Is(err, refused) || !executor {
+		t.Fatalf("local Run returned %v with executor %t; want the route refusal first", err, executor)
+	}
+}
+
+func localObjectTestPlan(endpoint string) *factory.Plan {
+	return &factory.Plan{Environment: definition.Environment{
+		LocalPublication: &definition.LocalPublication{Signer: definition.LocalSignerEphemeralKey},
+		Publication: &definition.Publication{ObjectStores: []definition.ObjectStoreDestination{{Name: "local", Provider: "s3",
+			S3: &definition.S3ObjectStoreDestination{Region: "us-east-1", Endpoint: endpoint, Bucket: "synthetic", Prefix: "nvke", Addressing: "path"}}}},
+	}}
 }
 
 func TestLocalBootPhaseServesOnlyAnonymousReaders(t *testing.T) {

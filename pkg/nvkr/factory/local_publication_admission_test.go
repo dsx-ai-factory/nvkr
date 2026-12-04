@@ -405,3 +405,64 @@ func TestLocalPublicationExecuteNodeRequiresItsRun(t *testing.T) {
 		})
 	}
 }
+
+// One executing local Run names one invocation wherever it is joined: each
+// operation's run context, the release metadata, the relocated workspace Plan
+// and the helper that runs a contained package operation.
+func TestLocalRunInvocationJoinsTheWholeRun(t *testing.T) {
+	plan := localPublicationPlan(t)
+	// A Plan read from bytes is not an executing Run.
+	_, err := LocalRunInvocation(plan)
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	run := *plan
+	run.localRun = time.Date(2026, 12, 4, 1, 2, 3, 456789000, time.UTC)
+	executing := &run
+	want, err := LocalRunInvocation(executing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := executing.IdentityDigest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Each operation names the Run-wide start, whatever its own start.
+	operation, err := publicationRunContext(executing, digest, run.localRun.Add(time.Hour), run.localRun.Add(2*time.Hour))
+	if err != nil || operation.InvocationID() != want {
+		t.Fatalf("operation invocation = %v, %v; want %s", operation, err, want)
+	}
+	if got, err := publicationMetadataInvocation(executing, digest); err != nil || got != want {
+		t.Fatalf("release metadata invocation = %q, %v; want %s", got, err, want)
+	}
+	if !PerOutputPublication(plan) {
+		if got, err := publicationMetadataInvocation(plan, digest); err != nil || got != "" {
+			t.Fatalf("aggregate metadata outside a local Run bound %q, %v", got, err)
+		}
+	}
+	relocated, err := relocateFactoryPlan(executing, filepath.Join(".nvkr", "runs", "synthetic"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := LocalRunInvocation(relocated); err != nil || got != want {
+		t.Fatalf("relocated invocation = %q, %v; want %s", got, err, want)
+	}
+	environment := utilityRunnerLocation{localRun: executing.localRun}.localRunEnvironment()
+	if len(environment) != 2 || environment[0] != "-e" {
+		t.Fatalf("helper environment = %q", environment)
+	}
+	name, value, _ := strings.Cut(environment[1], "=")
+	helper, err := localRunFromEnvironment(plan, func(key string) string {
+		if key == name {
+			return value
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := LocalRunInvocation(helper); err != nil || got != want {
+		t.Fatalf("helper invocation = %q, %v; want %s", got, err, want)
+	}
+	// Outside its Run no profile operation runs.
+	_, err = localRunFromEnvironment(plan, func(string) string { return "" })
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+}
