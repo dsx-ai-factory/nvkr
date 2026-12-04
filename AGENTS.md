@@ -45,8 +45,7 @@ paths; macOS builds and runs tests and diagnostics.
    Each section states its lane and any deferred capability; this is one maintainer's acceptance, not an
    organizational one. Sections explicitly marked proposed, including the GitLab extension, remain outside
    that acceptance.
-2. `docs/adr/reconciliation/` (index: `README.md`) owns current implementation, evidence and disabled-path status.
-3. Code and tests establish implementation; unit tests do not prove external services or production workflows.
+2. Code and tests establish implementation; unit tests do not prove external services or production workflows.
 
 `docs/sadd.md` explains architecture, `CONTEXT.md` defines vocabulary, `docs/milestones.md` is the outcome
 roadmap, and `docs/epics-v1-spec.md` owns detailed product acceptance. `docs/README.md` maps active documentation. Dated evidence
@@ -54,7 +53,7 @@ retains its original scope; superseded requirements and plans are available only
 
 ## Working contract
 
-- Read the relevant ADRs and their reconciliation rows before changing an authority-bearing path.
+- Read the relevant ADRs before changing an authority-bearing path.
 - Put each invariant in one deep module under `pkg/nvkr`; keep `cmd/nvkr` focused on flags, presentation, and
   error mapping. Existing command-layer orchestration is migration debt, not a model for new authority.
 - Represent authority with package-issued opaque receipts bound to exact bytes, subjects, policies, and
@@ -87,7 +86,7 @@ retains its original scope; superseded requirements and plans are available only
    route. GitLab has no hosted-runner default: operators provision runners selected by authored native tags.
    Bootstrap images must be digest-pinned; GitLab grants no signing or qualification capability.
    Tekton publication and signing require explicit cluster keys; external acceptance
-   scope is recorded in reconciliation.
+   scope is recorded in PR descriptions, Run links and release notes.
    ADR-31's unsigned qualification results index is a description, not publication.
 6. **Do not commit, push, tag, or open PRs unless explicitly asked.** Leave the working tree for the user to
    review.
@@ -128,7 +127,7 @@ NVKE_LOCAL_CLONE=/path/to/nvke scripts/demo-m1-local.sh
 
 ## Architecture routing
 
-Read `docs/adr/reconciliation/README.md` for current support before claiming a capability. Read ADR-17 for public
+Read ADR-17 for public
 lifecycle/SDK ownership, ADR-18 for hosted execution/isolation, ADR-04/09/16 for evidence lanes, ADR-19 for
 artifact membership and downstream ownership, ADR-20 for publication, and ADR-21/22 for generated files and pins. `pkg/nvkr/lifecycle`
 owns the public workflow; `buildgraph` derives graphs from direct producer selections; `factory` owns
@@ -174,9 +173,9 @@ and excluded from logical build identity; attempt metadata may affect its own Ru
 | Log a warning and continue on a validation, pin, or signature problem | Return a coded error; fail closed |
 | Emit an arbitrary GitHub self-hosted runner label or a `git tag` signing trigger | Generic GitHub hosted runners with ADR-18's native ARC disk exception; GitLab uses its separate authored native routes and stays unsigned |
 | Hand-edit `.github/workflows/nvkr-run-nvke.yml`, `.gitlab/nvkr-run/` members or `pins.lock.yaml` | Regenerate with `run generate` from the Definition and Environment, or `catalog pin`; edit authored inputs, not generated output. Root `.gitlab-ci.yml` is operator-owned and must contain only the generated local include |
-| Claim a feature works because a unit test with a fake passes | Cite the exact external Run or release artifact and its scope in reconciliation |
+| Claim a feature works because a unit test with a fake passes | Cite the exact external Run or release artifact and its scope |
 | Write repo paths, commands, or code identifiers into a product spec or epic | Specs use product nouns only; implementation detail belongs in ADRs and code |
-| Append an amendment chain for an existing decision | Update its owning ADR section and reconciliation directly; label lane and deferred behavior |
+| Append an amendment chain for an existing decision | Update its owning ADR section directly; label lane and deferred behavior |
 | Modify the NVKE checkout or catalog to make a local run work | Use the Git `insteadOf` override in the demo script; the catalog stays canonical |
 
 ## Git Configuration
@@ -196,7 +195,7 @@ and excluded from logical build identity; attempt metadata may affect its own Ru
 - Guides, plans, and specifications go in `docs/`; guided presentations and demos go in `demos/`.
   Keep raw Run records and logs with CI or release artifacts; summarize deliverables in chat.
 - ADRs follow the header template in `docs/adr/0001-*.md`. Update the current owning decision directly; create
-  a new ADR only for a distinct decision. Update reconciliation and preserve lane-specific authority. Avoid
+  a new ADR only for a distinct decision. Preserve lane-specific authority. Avoid
   amendment/addendum histories when updating an accepted design.
 - Product specs and epics (`docs/epics-v1-spec.md`) describe production behavior in product terms. No repo
   paths, `nvkr` commands, code identifiers, or POC tactics.
@@ -209,7 +208,7 @@ and excluded from logical build identity; attempt metadata may affect its own Ru
   App" section of `docs/catalog-maintenance.md` in the same change.
 - Put example-specific commands beside their Definition or toolchain. Before adding a user guide, consult
   `docs/README.md` and update the existing task or reference owner. Cite immutable external Run/artifact
-  references and their limits in reconciliation; historical investigations belong in Git history.
+  references and their limits in PR descriptions and release notes; historical investigations belong in Git history.
 
 ## Key files
 
@@ -224,7 +223,7 @@ are generated. Root `.gitlab-ci.yml` is operator-owned and must contain only the
 sources and helper pins. `CONTRIBUTING.md` owns contribution rules.
 
 `.agents/skills/nvkr-operator/` is the customer agent entry point; maintainers keep it consistent with
-`CONTEXT.md`, reconciliation, current task guides and CLI help when those contracts change.
+`CONTEXT.md`, current task guides and CLI help when those contracts change.
 
 After renaming a linked guide, audit the skill's relative links from each containing Markdown file.
 From the repository root, inventory links using standard `grep`:

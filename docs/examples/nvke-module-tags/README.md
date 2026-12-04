@@ -15,7 +15,7 @@ This three-output Definition retains a smaller unsigned development example for 
 Its [historical hosted run](https://github.com/dsx-ai-factory/nvkr/blob/a187d6b702cbc1a70452760c606c2c4de1ed6618/docs/evidence/2026-09-10-combined-run.md)
 passed real signing, complete Run finalization and independent consumption in a personal namespace.
 That record predates the current schema, tool pins, Helm binding and namespace; it does not validate
-a hosted run of these updated inputs. See the [implementation and evidence record](../../adr/reconciliation/README.md) for current publication scope.
+a hosted run of these updated inputs.
 
 | File | Purpose |
 |---|---|
@@ -169,8 +169,6 @@ environment `nvkr-release` with a deployment branch policy admitting only `main`
 access must be available to the hosted runner. This example selects `github:GITHUB_TOKEN` for publication;
 complete the [platform-token destination setup](../../generate-pipeline.md#platform-token-destination-setup)
 before dispatch, retaining the publishing-repository connection and its **Write** Actions grant.
-Real operational acceptance is recorded separately in the
-[implementation/evidence record](../../adr/reconciliation/README.md).
 
 The GitHub Environment fetches pinned source anonymously from the public `dsx-ai-factory/nvke` repository.
 No source credential is configured. Git configuration is process-local, and the pinned commit/tree checks
