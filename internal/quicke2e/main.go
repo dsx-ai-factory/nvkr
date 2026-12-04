@@ -137,6 +137,7 @@ func run(ctx context.Context) (resultErr error) {
 		if signer, err = r.newLocalSigner(ctx); err != nil {
 			return err
 		}
+		defer func() { resultErr = errors.Join(resultErr, signer.close()) }()
 		s3ID := filepath.Join(work, "s3.cid")
 		defer func() {
 			resultErr = errors.Join(resultErr, r.cleanupContainer(s3ID, "stop-s3", true))
@@ -177,6 +178,10 @@ func run(ctx context.Context) (resultErr error) {
 		log, readErr := os.ReadFile(filepath.Join(work, "logs/generate.log"))
 		if err == nil || readErr != nil || !strings.Contains(string(log), "NVKR-E-ENGINE-CAPABILITY") || !strings.Contains(string(log), "Environment.localPublication") {
 			return fmt.Errorf("GitHub generation did not refuse the local publication profile: %v", errors.Join(err, readErr))
+		}
+		// The refusal leaves no partial output.
+		if entries, err := os.ReadDir(filepath.Join(work, "generated")); err != nil || len(entries) != 0 {
+			return fmt.Errorf("refused GitHub generation left output: %d entries, %v", len(entries), err)
 		}
 	}
 	if !profile {
