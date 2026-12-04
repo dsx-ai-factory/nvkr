@@ -102,7 +102,7 @@ func encodePlanStoreIndex(owners map[string]planStoreOwner, jobs map[string][]pl
 	return raw, nil
 }
 
-func checkPlanStoreIndex(ctx context.Context, root string, bundle *GeneratedBundle, owners map[string]planStoreOwner) error {
+func checkPlanStoreIndex(ctx context.Context, root string, bundle *GeneratedBundle, owners map[string]planStoreOwner, bundles map[string]bool) error {
 	filename := filepath.Join(root, PlanStoreIndexPath)
 	info, err := os.Lstat(filename)
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o644 {
@@ -123,7 +123,7 @@ func checkPlanStoreIndex(ctx context.Context, root string, bundle *GeneratedBund
 	if !bytes.Equal(raw, expected) {
 		return e.New(e.CodePipelineDrift, "shared Plan index differs from bundle ownership; regenerate the bundle")
 	}
-	return checkPlanStoreNavigation(ctx, bundle, owners, index.Jobs)
+	return checkPlanStoreNavigation(ctx, bundle, bundles, index.Jobs)
 }
 
 // Publication follows the bundle manifests and sweep. An interruption leaves a

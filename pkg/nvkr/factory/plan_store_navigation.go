@@ -178,7 +178,7 @@ func legacyPlanStoreNavigation(raw []byte) (map[string]githubScriptJob, error) {
 // Check navigation owned by this bundle without reading a neighbor's private
 // Plan or workflows. The shared object inventory is checked across all owners;
 // checking every maintained bundle covers every bundle's navigation as well.
-func checkPlanStoreNavigation(ctx context.Context, bundle *GeneratedBundle, owners map[string]planStoreOwner, jobs map[string][]planStoreJobVariant) error {
+func checkPlanStoreNavigation(ctx context.Context, bundle *GeneratedBundle, known map[string]bool, jobs map[string][]planStoreJobVariant) error {
 	plan, _, err := joinPlanTree(ctx, bundle.PlanPath, bundle.Files)
 	if err != nil {
 		return err
@@ -186,12 +186,6 @@ func checkPlanStoreNavigation(ctx context.Context, bundle *GeneratedBundle, owne
 	expected, err := githubScriptNavigation(plan, maps.Clone(bundle.Files))
 	if err != nil {
 		return err
-	}
-	known := map[string]bool{}
-	for _, owner := range owners {
-		for _, name := range owner.Bundles {
-			known[name] = true
-		}
 	}
 	selected := path.Base(path.Dir(bundle.ManifestPath))
 	actual := map[string]githubScriptJob{}
