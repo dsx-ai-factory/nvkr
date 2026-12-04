@@ -101,7 +101,8 @@ main() {
   [ -z "$(git status --porcelain=v1 --untracked-files=all | sed -n '/^??/p')" ] || fail 'unexpected untracked files; inspect before committing'
   git diff --quiet || fail 'generation changed files outside the generated inventory; inspect before committing'
   git diff --cached --check || fail 'staged merge has whitespace errors or conflict markers'
-  git -c core.editor=true commit -S -s --no-edit || fail 'signed commit failed; fix signing and rerun with --continue'
+  git -c core.editor=true commit -S -s --cleanup=strip -m "chore: merge upstream main into $branch" ||
+    fail 'signed commit failed; fix signing and rerun with --continue'
   printf 'Signed DCO merge complete. Review git show, then push your feature branch when ready.\n'
 }
 

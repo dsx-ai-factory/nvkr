@@ -70,19 +70,24 @@ func newMergeMainFixture(t *testing.T, authoredConflict bool) *mergeMainFixture 
 	}
 	scratch := t.TempDir()
 	f := &mergeMainFixture{t: t, root: filepath.Join(scratch, "branch"), upstream: filepath.Join(scratch, "upstream"), log: filepath.Join(scratch, "make.log")}
-	f.env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0", "MAKEFLAGS=", "MFLAGS=", "NVKR_MERGE_TEST_LOG="+f.log)
+	f.env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0", "MAKEFLAGS=-j8", "MFLAGS=-j8", "MAKELEVEL=4", "GNUMAKEFLAGS=-n", "MAKEOVERRIDES=ARGS=--continue", "NVKR_MERGE_TEST_LOG="+f.log)
 	f.must(scratch, "git", "init", "-b", "main", f.upstream)
 	f.must(f.upstream, "git", "config", "user.name", "Merge Fixture")
 	f.must(f.upstream, "git", "config", "user.email", "fixture@example.invalid")
 	f.write(f.upstream, "scripts/merge-main.sh", string(readFile(t, "../../scripts/merge-main.sh")))
 	f.write(f.upstream, ".gitattributes", string(readFile(t, "../../.gitattributes")))
 	f.write(f.upstream, "inputs/policies/ovn-producer-overlays.json", `{"overlays":[{"destination":"inputs/catalogs/test/variants/derived.json"}]}`)
-	for _, path := range []string{".github/nvkr-test/manifest.json", "inputs/catalogs/INDEX.md", "inputs/catalogs/test/variants/derived.json", "authored.txt"} {
+	for _, path := range []string{".github/nvkr-test/manifest.json", ".github/nvkr-test/main-only.json", "inputs/catalogs/INDEX.md", "inputs/catalogs/test/variants/derived.json", "authored.txt"} {
 		f.write(f.upstream, path, "ancestor\n")
 	}
 	f.commit(f.upstream, "ancestor")
 	f.must(scratch, "git", "clone", "--quiet", f.upstream, f.root)
 	f.must(f.root, "git", "checkout", "-b", "feature")
+	// An unchanged main member deleted by the branch vanishes from the merge index.
+	// Restoring the complete main baseline must discover it through --with-tree.
+	if err := os.Remove(filepath.Join(f.root, ".github/nvkr-test/main-only.json")); err != nil {
+		t.Fatal(err)
+	}
 	f.must(f.root, "git", "config", "user.name", "Merge Fixture")
 	f.must(f.root, "git", "config", "user.email", "fixture@example.invalid")
 	f.must(f.root, "git", "config", "url."+f.upstream+".insteadOf", "https://github.com/dsx-ai-factory/nvkr.git")
@@ -112,11 +117,16 @@ func newMergeMainFixture(t *testing.T, authoredConflict bool) *mergeMainFixture 
 set -euo pipefail
 printf '%s\n' "$*" >> "$NVKR_MERGE_TEST_LOG"
 test -z "$MAKEFLAGS"
+test -z "$MFLAGS"
+test -z "$MAKELEVEL"
+test -z "$GNUMAKEFLAGS"
+test -z "$MAKEOVERRIDES"
 test "$1" = -j1
 test "${NVKR_MERGE_TEST_FAIL:-}" != "$2"
 case "$2" in
   producer-overlays-generate)
     test "$(cat .github/nvkr-test/manifest.json)" = main
+    test "$(cat .github/nvkr-test/main-only.json)" = ancestor
     test ! -e .github/nvkr-test/obsolete.json
     printf 'derived\n' > inputs/catalogs/test/variants/derived.json ;;
   catalog-index-generate) printf 'index\n' > inputs/catalogs/INDEX.md ;;
@@ -145,6 +155,12 @@ func (f *mergeMainFixture) assertMerged() {
 		f.t.Fatal("missing signature or DCO", commit)
 	}
 	f.must(f.root, "git", "verify-commit", "HEAD")
+	if subject := f.must(f.root, "git", "show", "-s", "--format=%s", "HEAD"); subject != "chore: merge upstream main into feature" {
+		f.t.Fatal("non-conventional merge subject:", subject)
+	}
+	if strings.Contains(commit, "\n# Conflicts:") {
+		f.t.Fatal("merge commit retained conflict comments", commit)
+	}
 	if status := f.must(f.root, "git", "status", "--porcelain"); status != "" {
 		f.t.Fatal("dirty merge:", status)
 	}
