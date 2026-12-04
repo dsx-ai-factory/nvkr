@@ -17,7 +17,8 @@ requires its own reviewed change when that stream advances.
 
 From the repository root, `bin/nvkr-exec catalog bump --all --check nvke` previews the `family`
 selection in `inputs/policies/nvke-catalog-maintenance.yaml`. Omit `--check` to apply it, or use
-`--family-config` to select another reviewed policy. Flags precede the positional family name.
+`--maintenance-policy` to select another reviewed policy. Flags precede the positional family name.
+The old `--family-config` name remains accepted for two minor releases and emits a notice on stderr.
 The preview lists each catalog's old/new pins, recipe versions, maintained overlays and generated
 consumers. It compiles the candidate privately before returning `NVKR-E-DIFF` when changes are needed.
 Family mode defaults to a 15-minute timeout; `--timeout` overrides it.
@@ -153,7 +154,7 @@ make producer-overlays-generate
 make producer-overlays-check
 ```
 
-The CLI equivalent is `catalog regenerate-overlays --config inputs/policies/ovn-producer-overlays.json`,
+The CLI equivalent is `catalog regenerate-overlays --overlay-inputs inputs/policies/ovn-producer-overlays.json`,
 with `--check` for a read-only byte comparison. Unchanged inputs preserve file bytes and modification times.
 Check mode creates neither output nor a writer guard. Applying stages the set and checks destination bytes
 under a persistent writer guard, then replaces each changed file and syncs its directory. Regenerate all
@@ -183,9 +184,13 @@ Build the CLI and supply existing Git access to the canonical sources, then run:
 
 ```sh
 go build -trimpath -ldflags '-X main.version=dev -X main.commit=unknown' -o bin/nvkr ./cmd/nvkr
-bin/nvkr catalog refresh --config inputs/policies/nvke-catalog-maintenance.yaml --check --json
-bin/nvkr catalog refresh --config inputs/policies/nvke-catalog-maintenance.yaml --json
+bin/nvkr catalog refresh --maintenance-policy inputs/policies/nvke-catalog-maintenance.yaml --check --format json
+bin/nvkr catalog refresh --maintenance-policy inputs/policies/nvke-catalog-maintenance.yaml --format json
 ```
+
+`refresh --config` remains an alias for `--maintenance-policy`, and
+`regenerate-overlays --config` remains an alias for `--overlay-inputs`, for two minor releases.
+Both old names emit a notice on stderr.
 
 The owner first checks configured producer overlays, compiles and validates the full current Plan, then checks the existing generated bundle.
 This detects unrelated generation drift before any pin update. The CLI version must match the
@@ -321,7 +326,7 @@ The `pull-request` job alone writes, with a GitHub App installation token minted
 limited to contents, pull requests and workflows, and revoked when the job ends. For a changed Definition it
 applies the patch to `catalog-maintenance/<definition>` and opens or updates the PR; for an unchanged one it
 closes a stale PR and deletes its branch. The `refresh` job writes the PR body with `jq` from the `catalog
-refresh --json` result, so the body is part of the rendered workflow. Unlike `GITHUB_TOKEN` writes, the App's
+refresh --format json` result, so the body is part of the rendered workflow. Unlike `GITHUB_TOKEN` writes, the App's
 branch updates and PR events start the PR's own workflow runs without a maintainer approving them. Because the
 token can write workflows, a candidate whose closure regenerates a generated workflow file (`nvkr-run-nvke.yml` and,
 when named, `nvkr-dev.yml`, `nvkr-qualify-nvke.yml`, `nvkr-smoke-nvke.yml` or an additional Run's workflow) is published
@@ -435,7 +440,7 @@ constraints. It cannot widen them.
     truncated, so enough fork PRs cannot hide the bot's own open or declined PR.
   - For an unchanged Definition the job closes the open PR for the branch with a comment, then deletes the
     branch. If the deletion fails, the next run finds no open PR and deletes it then.
-- **PR body.** `refresh` renders it with `jq` from the `catalog refresh --json` output; the command itself
+- **PR body.** `refresh` renders it with `jq` from the `catalog refresh --format json` output; the command itself
   writes no description. For every changed pin: old and new tag, commit, tree hash and derived-from provenance
   for source pins; old and new per-architecture digests, derived-from provenance and transport (chart repository
   and URL) for artifact pins; and, for both, the names of the fields that changed, so a provenance- or

@@ -160,7 +160,7 @@ func prepareSelectedBuild(ctx context.Context, runner Runner, cfg BuildConfig) e
 	}
 	runner.Env = env
 	raw, err := runner.Capture(ctx, []string{cfg.NVKR, "run", "plan", "--definition", cfg.Definition,
-		"--environment", cfg.Environment, "--json"}, "selected-build-admission", 2*time.Minute)
+		"--environment", cfg.Environment, "--format", "json"}, "selected-build-admission", 2*time.Minute)
 	if err != nil {
 		return err
 	}

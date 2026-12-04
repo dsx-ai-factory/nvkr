@@ -274,7 +274,7 @@ func cmdCatalog() *cli.Command {
 					&cli.BoolFlag{Name: "all", Usage: "with --catalog, bump every source in that catalog; with a family name and no --catalog, coordinate its declared catalogs"},
 					&cli.BoolFlag{Name: "check", Usage: "dry-run: print the lockfile diff, write nothing (ADR-22 §4)"},
 					&cli.StringFlag{Name: "catalog", Aliases: []string{"data", "dir"}, Usage: "on-disk catalog directory for single-catalog bump"},
-					&cli.StringFlag{Name: "family-config", Value: "inputs/policies/nvke-catalog-maintenance.yaml", Usage: "reviewed family maintenance policy (family mode only)"},
+					&cli.StringFlag{Name: "maintenance-policy", Aliases: []string{"family-config"}, Value: "inputs/policies/nvke-catalog-maintenance.yaml", Usage: "reviewed family maintenance policy (family mode only)"},
 					&cli.StringFlag{Name: "runtime", Value: "docker", Usage: "legacy default-only option (docker); image pins use anonymous HTTPS"},
 					&cli.DurationFlag{Name: "timeout", Value: 5 * time.Minute, Usage: "maximum duration for upstream git/container resolution"},
 				},
@@ -285,8 +285,8 @@ func cmdCatalog() *cli.Command {
 					if c.String("catalog") == "" {
 						return e.New(e.CodeUsage, "bump requires --catalog, or --all followed by one declared family name")
 					}
-					if c.IsSet("family-config") {
-						return e.New(e.CodeUsage, "--family-config requires family mode without --catalog")
+					if c.IsSet("maintenance-policy") {
+						return e.New(e.CodeUsage, "--maintenance-policy requires family mode without --catalog")
 					}
 					return pinSources(c, true)
 				},
@@ -312,6 +312,9 @@ func cmdCatalog() *cli.Command {
 	for _, leaf := range command.Subcommands {
 		if leaf.Name != "refresh" && leaf.Name != "update-ci" && leaf.Name != "regenerate-overlays" {
 			leaf.Flags = append(leaf.Flags, commandPresentationFlags()...)
+		}
+		if leaf.Name == "bump" {
+			deprecatedNames(leaf, map[string]string{"--family-config": "--maintenance-policy"})
 		}
 	}
 	return command

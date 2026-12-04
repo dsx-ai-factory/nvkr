@@ -44,19 +44,19 @@ func validationProgressReporter(c *cli.Context) validation.Reporter {
 	}
 }
 func cmdValidateWithRunner(run validationRunner) *cli.Command {
-	return &cli.Command{Name: "validate", ArgsUsage: "[check-name]", Usage: "run configured diagnostic checks against a published source or complete local Run; retain original reports without qualification signing", Flags: []cli.Flag{
-		&cli.StringFlag{Name: "config", Usage: "independently selected validation profile JSON"},
+	return deprecatedNames(&cli.Command{Name: "validate", ArgsUsage: "[check-name]", Usage: "run configured diagnostic checks against a published source or complete local Run; retain original reports without qualification signing", Flags: []cli.Flag{
+		&cli.StringFlag{Name: "validation-config", Aliases: []string{"config"}, Usage: "independently selected validation profile JSON"},
 		&cli.StringFlag{Name: "workspace", Value: ".nvkr/validation", Usage: "private validation workspace"},
 	}, Action: func(c *cli.Context) error {
-		if c.NArg() > 1 || strings.TrimSpace(c.String("config")) == "" || strings.TrimSpace(c.String("workspace")) == "" || c.NArg() == 1 && strings.TrimSpace(c.Args().First()) == "" {
-			return e.New(e.CodeUsage, "validate requires --config, a non-empty workspace, and at most one check name")
+		if c.NArg() > 1 || strings.TrimSpace(c.String("validation-config")) == "" || strings.TrimSpace(c.String("workspace")) == "" || c.NArg() == 1 && strings.TrimSpace(c.Args().First()) == "" {
+			return e.New(e.CodeUsage, "validate requires --validation-config, a non-empty workspace, and at most one check name")
 		}
 		options := qualificationRuntimeOptions(c)
 		if options.Credential.Registry == "" && options.Registry.Username == "" && options.Registry.Password == "" {
 			options.Registry.Anonymous = true
 		}
 		ctx := validation.WithReporter(c.Context, validationProgressReporter(c))
-		outputs, runErr := run(ctx, c.Args().First(), c.String("config"), options)
+		outputs, runErr := run(ctx, c.Args().First(), c.String("validation-config"), options)
 		if len(outputs) == 0 {
 			return runErr
 		}
@@ -81,5 +81,5 @@ func cmdValidateWithRunner(run validationRunner) *cli.Command {
 			return errors.Join(runErr, e.Wrap(e.CodeInternal, err, "writing validation output descriptions"))
 		}
 		return runErr
-	}}
+	}}, map[string]string{"--config": "--validation-config"})
 }

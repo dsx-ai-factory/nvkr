@@ -90,8 +90,8 @@ func runIsolatedCommand(ctx context.Context, name string, command IsolatedComman
 	if ctx == nil || !command.valid() {
 		return e.New(e.CodeUsage, "invalid isolated command")
 	}
-	if err := ctx.Err(); err != nil {
-		return e.Wrap(e.CodeTimeout, err, "isolated command canceled")
+	if ctx.Err() != nil {
+		return e.Wrap(e.CodeTimeout, stopCause(ctx), "isolated command canceled")
 	}
 	return runBoundedContainer(ctx, name, command.Timeout, command.arguments(name), stdout, stderr, run, cleanup)
 }
