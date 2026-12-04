@@ -60,6 +60,14 @@ func TestSDKValidatorMethodsRefuseMissingConfiguration(t *testing.T) {
 			}
 			return err
 		}},
+		{"run", func(t *testing.T, path string) error {
+			result, err := sdk.RunValidators(t.Context(), client.ValidationRequest{Catalog: path, Selections: []string{"nvke/nvkectl/contract"},
+				TestEnvironment: "local", Run: "/not-opened/run", WorkspaceRoot: "/not-created/workspace"})
+			if result != nil {
+				t.Fatal("returned a result on refusal")
+			}
+			return err
+		}},
 		{"prepare", func(t *testing.T, path string) error {
 			result, err := sdk.PrepareValidatorProfile(t.Context(), path, client.ValidatorRuntime{})
 			if result != nil {

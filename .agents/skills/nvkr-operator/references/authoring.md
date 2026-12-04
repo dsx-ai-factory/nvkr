@@ -63,11 +63,11 @@ The normal validation sequence uses:
 
 ```sh
 bin/nvkr definition validate --definition <definition-file>
-bin/nvkr run plan --definition <definition-file> --environment <environment-file> --json
+bin/nvkr run plan --definition <definition-file> --environment <environment-file> --format json
 bin/nvkr run diff --before <baseline-plan> --after <changed-plan> --format json
 ```
 
-Angle-bracket values are placeholders, not runnable examples. Save `run plan --json` stdout unchanged as the
+Angle-bracket values are placeholders, not runnable examples. Save `run plan --format json` stdout unchanged as the
 canonical Plan; pretty JSON is display-only. For newly created inputs without a valid baseline, explain their
 new required outputs instead of fabricating a comparison.
 
