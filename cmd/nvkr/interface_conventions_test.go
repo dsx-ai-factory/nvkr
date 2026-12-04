@@ -53,13 +53,9 @@ var interfaceExceptions = map[string]string{
 
 	"catalog refresh | R04 | --json": "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
 
-	"catalog show | R03 | --data": "P08: catalog aliases",
+	"catalog inspect | R03 | --data": "P08: catalog aliases",
 
-	"catalog show | R03 | --dir": "P08: catalog aliases",
-
-	"catalog source-pin | R03 | --data": "P08: catalog aliases",
-
-	"catalog source-pin | R03 | --dir": "P08: catalog aliases",
+	"catalog inspect | R03 | --dir": "P08: catalog aliases",
 
 	"catalog validate | R03 | --data": "P08: catalog aliases",
 
