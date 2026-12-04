@@ -79,8 +79,7 @@ Reserved/SystemReserved/KubeReserved memory to 256Mi, appends the guest kubelet
 `--kube-reserved=cpu=1000m,memory=256Mi,ephemeral-storage=1Gi` override and restarts
 it, sets OVN control-plane/node-zone memory requests to 128Mi, and adds 64Mi
 memory requests to the seven site telemetry collector roles and three target
-allocators. Recorded small-profile guest-reservation evidence is scoped to the
-exact revisions in the [reconciliation record](adr/reconciliation/consumer-acceptance-scopes.md).
+allocators.
 
 The demo's default StorageClass has no dynamic provisioner. It supplies four
 1-GiB volumes and writable guest directories for NKTP's persistent queues, in
@@ -130,8 +129,6 @@ invalid JSON, changed ownership, cancellation and unjoined work remain failures.
 
 ## Evidence and privacy
 
-The [reconciliation record](adr/reconciliation/consumer-acceptance-scopes.md#consumer-acceptance-scopes)
-owns completed runtime evidence, its exact NVKR/NVKE revisions and its limits.
 A passing run covers only its recorded revision; it does not prove the causes of
 earlier failures, minimum hardware, conformance or qualification.
 

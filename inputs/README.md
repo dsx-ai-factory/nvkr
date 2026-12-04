@@ -108,5 +108,3 @@ combined input are comparison fixtures, not maintained releases.
 
 The [qualification policy](policies/nvke-composite-qualification.yaml) and
 [nightly build/test workflow](../.github/workflows/nvkr-nightly.yml) have independent owners and scopes.
-[Reconciliation](../docs/adr/reconciliation/README.md) remains the evidence ledger for implementation and
-external acceptance.
