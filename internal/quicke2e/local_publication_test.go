@@ -18,6 +18,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 )
 
@@ -93,6 +95,27 @@ func TestWriteReportRemovesTheKeyFirst(t *testing.T) {
 				t.Fatalf("report written %v, %v; key %v", err, reportErr, keyErr)
 			}
 		})
+	}
+}
+
+// Only the publishing Run's environment names the session key; the shared
+// runner keeps neither the key, the S3 identity nor the hosted marker.
+func TestOnlyThePublishingRunReceivesTheKey(t *testing.T) {
+	key := factory.LocalSigningKeyVariable
+	r := &runner{env: []string{"PATH=/bin", "GITHUB_ACTIONS=true", key + "=/stale.key", "NVKR_LOCAL_S3_SECRET_ACCESS_KEY=stale"}}
+	signer := &localSigner{privateKey: "/session/signer.key"}
+	var input definition.Definition
+	environment := definition.Environment{Publication: &definition.Publication{}}
+	signer.applyLocalPublication(r, &input, &environment, &localS3{})
+	if !slices.Equal(r.env, []string{"PATH=/bin"}) {
+		t.Fatalf("shared runner environment is %q", r.env)
+	}
+	publish := signer.publishing(r, "NVKR_LOCAL_S3_ACCESS_KEY_ID=synthetic")
+	if !slices.Equal(publish.env, []string{"PATH=/bin", key + "=/session/signer.key", "NVKR_LOCAL_S3_ACCESS_KEY_ID=synthetic"}) {
+		t.Fatalf("publishing environment is %q", publish.env)
+	}
+	if !slices.Equal(r.env, []string{"PATH=/bin"}) {
+		t.Fatalf("publishing changed the shared runner environment to %q", r.env)
 	}
 }
 

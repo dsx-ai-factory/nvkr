@@ -162,7 +162,8 @@ func download(ctx context.Context, url, digest, path string) error {
 
 // applyLocalPublication selects the profile in the scratch inputs. A profile
 // Plan admits no runner label, and the run itself must not look hosted. The
-// throwaway S3 service becomes the Run's one full-mirror destination.
+// throwaway S3 service becomes the Run's one full-mirror destination. No
+// command inherits a signing key or S3 identity; only the publishing Run does.
 func (s *localSigner) applyLocalPublication(r *runner, input *definition.Definition, environment *definition.Environment, s3 *localS3) {
 	input.CosignTool = "cosign-module-tags"
 	environment.APIVersion = definition.EnvironmentObjectStoresAPIVersion
@@ -170,13 +171,21 @@ func (s *localSigner) applyLocalPublication(r *runner, input *definition.Definit
 	environment.Signing = &definition.Signing{Mode: "cosign", Identity: "^" + regexp.QuoteMeta(definition.LocalKeyIdentity) + "$", Issuer: definition.LocalKeyIssuer}
 	environment.LocalPublication = &definition.LocalPublication{Signer: definition.LocalSignerEphemeralKey, PublicKey: s.publicKey}
 	environment.Publication.ObjectStores = []definition.ObjectStoreDestination{s3.destination()}
-	env := make([]string, 0, len(r.env)+6)
+	env := make([]string, 0, len(r.env))
 	for _, item := range r.env {
 		if key, _, _ := strings.Cut(item, "="); key != "GITHUB_ACTIONS" && key != factory.LocalSigningKeyVariable && !strings.HasPrefix(key, "NVKR_LOCAL_S3_") {
 			env = append(env, item)
 		}
 	}
-	r.env = append(append(env, factory.LocalSigningKeyVariable+"="+s.privateKey), s3.environment()...)
+	r.env = env
+}
+
+// publishing returns a copy of the runner whose commands also name the session
+// key and any extra run-time inputs; the shared runner environment never holds them.
+func (s *localSigner) publishing(r *runner, extra ...string) *runner {
+	publish := *r
+	publish.env = append(append(slices.Clip(r.env), factory.LocalSigningKeyVariable+"="+s.privateKey), extra...)
+	return &publish
 }
 
 // verifyLocalPublication authenticates the published root under the local

@@ -191,7 +191,11 @@ func run(ctx context.Context) (resultErr error) {
 	}
 	local := append([]string{"run", "local"}, common...)
 	local = append(local, "--attempt", "quick", "--publish", "--jobs", "1", "--runtime", engine, "--runner-source", root, "--go", "go", "--ui", "plain")
-	if _, err := r.cli(ctx, "execute", local...); err != nil {
+	execute := r
+	if profile {
+		execute = signer.publishing(r, s3.environment()...)
+	}
+	if _, err := execute.cli(ctx, "execute", local...); err != nil {
 		return err
 	}
 	ref, err := os.ReadFile(filepath.Join(work, ".nvkr/runs/quick/publications/release.txt"))
