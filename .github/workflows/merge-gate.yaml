@@ -236,6 +236,7 @@ jobs:
               - 'toolchains/**'
               - 'Makefile'
               - 'scripts/gate-plan-identities.sh'
+              - 'scripts/check-plan-index.sh'
               - '.github/workflows/merge-gate.yaml'
             notices:
               # The linked-module set derives from the full import graph of

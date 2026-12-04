@@ -42,7 +42,9 @@ func TestGatePlanIdentities(t *testing.T) {
 			root := t.TempDir()
 			git := func(args ...string) string {
 				t.Helper()
-				cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", root}, args...)...)
+				ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...)
 				cmd.WaitDelay = time.Second
 				out, err := cmd.CombinedOutput()
 				if err != nil {
@@ -104,9 +106,16 @@ func TestGatePlanIdentities(t *testing.T) {
 				shallow := t.TempDir()
 				git("clone", "--depth=1", "file://"+root, shallow)
 				root = shallow
-				probe := exec.CommandContext(t.Context(), "git", "-C", root, "cat-file", "-e", base+"^{commit}")
+				probeCtx, stopProbe := context.WithTimeout(t.Context(), 30*time.Second)
+				probe := exec.CommandContext(probeCtx, "git", "-C", root, "cat-file", "-e", base+"^{commit}")
 				probe.WaitDelay = time.Second
-				if err := probe.Run(); err == nil {
+				probeErr := probe.Run()
+				probeContextErr := probeCtx.Err()
+				stopProbe()
+				if probeContextErr != nil {
+					t.Fatal("shallow baseline probe exceeded its deadline", probeContextErr)
+				}
+				if probeErr == nil {
 					t.Fatal("shallow fixture already contains the baseline")
 				}
 			}

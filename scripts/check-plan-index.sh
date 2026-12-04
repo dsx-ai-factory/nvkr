@@ -8,8 +8,24 @@ elif command -v gtimeout >/dev/null; then timer=gtimeout
 else printf 'NVKR-E-PIPELINE-DRIFT: Plan index check requires timeout or gtimeout\n' >&2; exit 1; fi
 
 if [ -n "${PLAN_INDEX_OUTPUT:-}" ]; then
-  "$timer" --kill-after=10s 90 bin/nvkr-exec run index --root . > "$PLAN_INDEX_OUTPUT.pending"
-  mv "$PLAN_INDEX_OUTPUT.pending" "$PLAN_INDEX_OUTPUT"
+  case "$PLAN_INDEX_OUTPUT" in
+    /*) destination=$PLAN_INDEX_OUTPUT ;;
+    *) destination=./$PLAN_INDEX_OUTPUT ;;
+  esac
+  if [ -d "$destination" ]; then
+    printf 'NVKR-E-PIPELINE-DRIFT: Plan index output must be a file\n' >&2
+    exit 1
+  fi
+  pending=$(mktemp "$destination.pending.XXXXXX")
+  cleanup() {
+    local index_status=$?
+    trap - EXIT
+    unlink "$pending" 2>/dev/null || true
+    exit "$index_status"
+  }
+  trap cleanup EXIT
+  "$timer" --kill-after=10s 90 bin/nvkr-exec run index --root . > "$pending"
+  mv "$pending" "$destination"
 else
   "$timer" --kill-after=10s 90 bin/nvkr-exec run index --root . > /dev/null
 fi
