@@ -511,10 +511,7 @@ for arg do
       printf '%%s' "$n" > %[1]q
       if [ %[2]t = true ]
       then
-        while :
-        do
-          :
-        done
+        exec sleep 600
       fi
       if [ "$n" -eq 1 ]
       then
@@ -544,10 +541,13 @@ exit 128
 			t.Setenv("XDG_CONFIG_HOME", "")
 			t.Setenv("GIT_CONFIG_COUNT", "")
 			sourceFetchAttemptTimeout = originalTimeout
+			parentTimeout := 5 * time.Second
 			if tt.block {
-				sourceFetchAttemptTimeout = 500 * time.Millisecond
+				// The deadline only needs to outlast shell startup of the fake git.
+				sourceFetchAttemptTimeout = 3 * time.Second
+				parentTimeout = 30 * time.Second
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), parentTimeout)
 			defer cancel()
 			err := (Local{}).fetch(node, RunOptions{Ctx: ctx, SourceRoot: root})
 			if code(err) != tt.wantCode {
