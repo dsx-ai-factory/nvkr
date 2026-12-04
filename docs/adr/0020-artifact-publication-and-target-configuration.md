@@ -37,12 +37,13 @@ and repositories are **environment configuration**, declared **outside producer 
 because they are transport rather than a build input. This preserves define-once / publish-many and
 cross-environment byte-identity for ordinary payload outputs.
 
-The bounded exception is an explicitly declared release-derived inventory (`aicr-inventory-v1`), delivered as
-`bundle-oci`. Its `nvkr.build` identity hashes a tagged canonical derivation binding: encoding, exact
-publication repository prefix and sorted sibling names, formats and logical Build Digests. Observed package
+The bounded exception is a catalog `release-inventory` producer with schema `aicr-inventory-v1`. Its
+`nvkr.build` identity includes the producer graph, schema, exact publication repository prefix and sorted
+material names, output names, formats and logical Build Digests. Observed package
 digests are runtime dataflow, not retroactive logical identity. Derivation authenticates every named sibling
-package and uses the same inventory projection as release export, then emits a deterministic archive with
-one regular `artifacts/inventory.yaml` file. It reads neither the registry nor the Release.
+package and uses the same inventory projection as release export to emit one regular file. Standalone
+`bundle-oci` packaging emits a deterministic gzip archive with one regular `artifacts/inventory.yaml` file.
+It reads neither the registry nor the Release.
 
 A publication block is mandatory; missing publication and development attempt relocation fail capability
 admission before work. The destination must be fixed at Plan compilation. A different prefix requires a new
@@ -52,10 +53,8 @@ does not change source producer identities, signing policy, credentials or the d
 This member is artifact bytes, not an ADR-31 description. Other inventory schemas, fully rendered catalog
 and installer derivations remain unadmitted and fail closed.
 
-The designed management-bundle extension in [ADR-34](0034-management-cluster-bundle-inputs.md) moves the
-derivation to a catalog `release-inventory` component emitting one regular file. Its canonical tagged
-`nvkr.build` projection retains the schema, prefix and sorted tuples of inventory key, selected output
-name, format and Build Digest. Rebinding a key to another output changes identity even when their formats
+The management-bundle contract in [ADR-34](0034-management-cluster-bundle-inputs.md) binds both the
+inventory key and selected output name in that projection. Rebinding a key to another output changes identity even when their formats
 and Build Digests match; equal Build Digests do not authorize sibling package or reference substitution.
 Standalone delivery retains the archive above. Recipe and bundle builds consume the authenticated file
 after sibling packaging, so publication binding propagates through their material edges. The compiler
@@ -68,7 +67,7 @@ inventory Build projection (ADR-34 §4). It re-projects authenticated signed mem
 retained inventory archive and the authenticated consumer inventory with that projection, including the
 archive's canonical envelope (ADR-34 §4). This verification does not enable qualified execution.
 
-This extension is designed, not implemented. Bundles carry references to charts and image indexes in the
+Management rendering remains designed. Bundles carry references to charts and image indexes in the
 same Release, not their bytes. Offline AICR execution receives no credentials; the Run's input reader and
 publication writer remain separate scoped principals. Bundle read access, chart pulls and node image pulls
 are downstream credential uses. A signature on a reference bundle does not verify a chart archive fetched

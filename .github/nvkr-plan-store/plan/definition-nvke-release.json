@@ -11,18 +11,12 @@
   },
   "outputs": [
     {
-      "derived": {
-        "encoding": "aicr-inventory-v1",
-        "outputs": [
-          "controller-chart",
-          "nktp",
-          "nvke-controller",
-          "postgresql",
-          "spire",
-          "spire-crds",
-          "temporal"
-        ]
+      "catalog": {
+        "base": "../../catalogs/nvke"
       },
+      "components": [
+        "aicr-inventory"
+      ],
       "format": "bundle-oci",
       "name": "aicr-inventory",
       "platform": "linux/amd64"

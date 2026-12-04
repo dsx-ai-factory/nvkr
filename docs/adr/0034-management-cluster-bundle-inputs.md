@@ -1,7 +1,7 @@
 # ADR-34 — Management-cluster bundle inputs
 
 - **Decision status:** Accepted design (2026-12-02), management-cluster bundles with in-Run toolchains under [#615](https://github.com/dsx-ai-factory/nvkr/issues/615).
-- **Implementation maturity:** Designed, not implemented. Existing inventory and pinned-tool capabilities do not establish this extension.
+- **Implementation maturity:** Authored input capture and staging, inventory production, binding name/kind checks and ordinary composite outputs are implemented.
 - **Acceptance-test maturity:** Required cases below are not executed evidence. No management bundle, hosted Run or install is recorded by this decision.
 - **Deciders:** njhensley
 - **Index:** ADR-34 in the consolidated NVKR ADR set.
@@ -11,9 +11,10 @@
 ## Context
 
 Management bundles need product-owned AICR recipes and configs alongside exact references to charts and images
-packaged by the same Run. Existing pinned-tool producers accept regular-file materials but cannot consume an
-authored data tree or an inventory placed inside it. The current inventory is a package-time derivation with
-no consuming producer. This decision defines the input contract; the owning ADRs define selection,
+packaged by the same Run. Before this extension, pinned-tool producers accepted regular-file materials but
+could not consume an authored data tree or a material placed inside it. Authored capture and nested file
+staging are now implemented and contract-tested. The inventory is an in-process file producer following
+sibling packaging. This decision defines the input contract; the owning ADRs define selection,
 membership, publication and composite declarations.
 
 The lifecycle remains Definition → Run → Release. AICR owns its recipe schema, overlays, selection,
@@ -48,20 +49,18 @@ traversal, links, special files, duplicate or overlapping declarations, conflict
 and size or count overflow fail before work. Bounds must be explicit in the implementing owner and covered by
 contract tests; this decision does not grant an unbounded directory reader.
 
-The compiler records a sorted manifest of normalized relative path, size, permission mode and SHA-256 of
-each file's exact bytes. Directory entries record normalized relative path, entry type and permission mode,
-including empty directories; file entries carry their entry type as well. Adding or removing an empty
-directory changes the manifest. The canonical manifest is an input to the producer's typed `nvkr.build` identity
+The compiler records a sorted manifest of normalized relative path, size, normalized executable mode and SHA-256 of
+each file's exact bytes. The canonical manifest is an input to the producer's typed `nvkr.build` identity
 under ADR-01/02. Raw SHA-256 identifies only a file's bytes. It does not replace the structured identity or
-authenticate a caller's manifest. A path, mode or byte change changes the Build Digest; host paths and read
-times do not enter it.
+authenticate a caller's manifest. A path, executable-bit or byte change changes the Build Digest; host paths and read
+times do not enter it. Files normalize to 0444 or 0555 according to executable bits, directories to 0555;
+host read/write permissions and umask do not enter Build identity.
 
-Maintained catalogs must reproduce the captured tree from a fresh checkout. They use tracked regular files,
-with file modes derived from Git's executable bit (`0644` or `0755`) and directory mode `0755` before capture.
-They do not depend on untracked empty directories or local permission changes. A directory that must exist
-in a maintained tree contains a tracked, product-approved file; the captured file is part of the input.
-Capture of other admitted local trees still records their actual modes and empty directories. Snapshot
-replay preserves those entries but does not claim that Git can recreate them.
+Directory entries bind normalized paths and types, including empty directories; adding or removing one changes the manifest.
+Maintained catalogs must reproduce their manifest from a fresh checkout using tracked files and Git's
+executable bit. They do not depend on untracked empty directories or local read/write permission changes.
+A required directory contains a tracked, product-approved file that is itself captured. Snapshot replay
+preserves admitted empty directories but does not claim that Git can recreate them.
 
 The compile-input snapshot carries the captured bytes with the Plan through local and hosted execution,
 including dispatch-time compilation and retries. Workers do not reopen the current checkout to obtain them.
@@ -82,10 +81,11 @@ inventory material at `recipes/artifacts/inventory.yaml`. The executor stages au
 at that relative path inside the verified private copy of `recipes/`. Before launch, it verifies the completed
 tree against the union of the authored manifest and authenticated material bindings, then exposes it
 read-only. This union accounts for `recipes/artifacts/inventory.yaml` and any required parent directories.
-New material files use canonical mode `0644`, independent of producer or transport modes; new parent
-directories use mode `0755`. The executor verifies those modes along with bytes and paths before each
-consumer launch, including after worker handoff. Authored entries retain their manifest modes. No other extra
-entry is admitted, and no material may overwrite an authored entry.
+Nested material files use canonical read-only mode `0444`, independent of producer or transport modes.
+Every directory in the exposed tree, including implicit parents, has mode `0555`. The executor verifies
+those modes along with bytes and paths before each consumer launch, including after worker handoff.
+Authored files retain their normalized manifest modes. No other entry is admitted, and no material may
+overwrite an authored entry.
 The directory's `{{.File "recipes"}}` token accounts for the nested material; it does not also require a
 `{{.Material}}` token. Other bindings, such as `recipe.yaml`, retain ordinary material staging and tokens.
 
@@ -106,7 +106,7 @@ before verification grants no publication authority.
 
 ### 4. Inventory production precedes consuming builds
 
-The designed `release-inventory` catalog builder is in-process and has no source or tool invocation. It
+The `release-inventory` catalog builder is in-process and has no source or tool invocation. It
 declares `schema: aicr-inventory-v1`, `outputType: file`, `artifactPath: inventory.yaml`, a `bindings` file,
 and an explicit `materials` map from inventory names to this Run's named chart or image outputs. Unlike
 ordinary component materials, these edges name output packages. They cannot select arbitrary components,
@@ -161,10 +161,14 @@ image Build identities remain destination-free.
 
 ### 5. Planning checks names and kinds; AICR checks coverage
 
-The inventory's `bindings` field names an `aicr.run/v1beta1` `ArtifactBindings` document. NVKR reads the keys
+The inventory's `bindings` field names an `aicr.run/v1beta1` `ArtifactBindings` document. Catalog overlays
+must preserve the binding path and captured bytes; they cannot author, replace or remove them. NVKR reads the keys
 of `charts`, `images` and `ignoredArtifacts`, without interpreting values, overlays or component selection.
 Unknown API version or kind, malformed maps, ambiguous names and unknown input forms fail closed. At every
-Plan compilation boundary, including generation, drift checks and nightly dispatch, all three rules hold:
+Plan compilation boundary, including generation, drift checks and nightly dispatch, rule 3 holds.
+Rules 1 and 2 also hold when the producer declares `bindings`; the general inventory producer permits
+omitting it. The management catalog must supply the resolver's binding document as a prerequisite.
+The maintained inventory without `bindings` has no plan-time binding name/kind coverage:
 
 1. Every inventory name is in `charts` for a `helm-oci` output, in `images` for an `oci` output, or explicitly
    in `ignoredArtifacts`. A name cannot authorize a kind mismatch or ambiguous binding.
@@ -295,7 +299,7 @@ change selecting an unbound component must trigger the fixture catalog check and
 
 Capture tests must compare fresh-checkout manifests with the maintained tree's expected modes and entries.
 Binding tests must refuse a different captured entry or digest even when both documents have identical keys.
-#617 must test nested-material mode `0644` on initial staging and worker handoff, including refusal when
+#617 must test nested-material mode `0444` on initial staging and worker handoff, including refusal when
 the completed tree's mode differs despite unchanged bytes.
 Saved-Plan tests must reject a changed ordinary composite-owned declaration and a composite-owned/member
 producer pin conflict under ADR-26. Publication verification tests must re-project signed membership and
