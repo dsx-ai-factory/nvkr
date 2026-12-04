@@ -293,12 +293,15 @@ func downloadVerifyWithRetry(ctx context.Context, url, root, relative, want stri
 			return "", 0, mapCancellation(ctx, e.Wrap(code, err, "GET %s", url), "downloading "+url)
 		}
 		if resp.StatusCode == http.StatusOK {
-			defer resp.Body.Close()
 			sum, size, err := writeVerifiedDownload(ctx, resp.Body, url, root, relative, want, 0)
-			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-				err = mapCancellation(ctx, e.Wrap(e.CodeUnavailable, err, "HTTP response body ended early"), "downloading "+url)
+			// Observe cancellation during Close before classifying a failed download.
+			_ = resp.Body.Close()
+			var downloadErr *e.Error
+			if errors.As(err, &downloadErr) && downloadErr.Code == e.CodeFetchFailed &&
+				(errors.Is(downloadErr.Err, io.EOF) || errors.Is(downloadErr.Err, io.ErrUnexpectedEOF)) {
+				err = e.Wrap(e.CodeUnavailable, downloadErr.Err, "%s", downloadErr.Msg)
 			}
-			return sum, size, err
+			return sum, size, mapCancellation(ctx, err, "downloading "+url)
 		}
 		// Retry only transient HTTP responses, closing each body before waiting.
 		_ = resp.Body.Close()

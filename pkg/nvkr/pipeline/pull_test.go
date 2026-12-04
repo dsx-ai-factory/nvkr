@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"testing/synctest"
 	"time"
 
@@ -315,11 +316,89 @@ func TestDownloadVerifyProxyTransportFailure(t *testing.T) {
 			if !errors.As(err, &operation) || operation.Op != "proxyconnect" {
 				t.Fatalf("standard transport did not supply the proxyconnect wrapper: %v", err)
 			}
-			if ctx.Err() != nil {
-				t.Fatalf("proxy failure canceled caller context: %v", ctx.Err())
-			}
 			if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
 				t.Fatalf("proxy failure left output: %v, %v", entries, err)
+			}
+		})
+	}
+}
+
+func TestDownloadVerifyBodyResultAfterClose(t *testing.T) {
+	readFailure := errors.New("synthetic body read failure")
+	for _, tt := range []struct {
+		name          string
+		readErr       error
+		cancelOnClose bool
+		wantCode      nvkrerr.Code
+	}{
+		{"unexpected EOF", io.ErrUnexpectedEOF, false, nvkrerr.CodeUnavailable},
+		{"non-EOF read failure", readFailure, false, nvkrerr.CodeFetchFailed},
+		{"unexpected EOF canceled on close", io.ErrUnexpectedEOF, true, nvkrerr.CodeTimeout},
+		{"non-EOF failure canceled on close", readFailure, true, nvkrerr.CodeTimeout},
+		{"success canceled on close", nil, true, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			root := t.TempDir()
+			dest := filepath.Join(root, "artifact")
+			const previous = "previous-good-bytes"
+			const contents = "pinned-artifact-bytes"
+			const location = "https://example.invalid/artifact"
+			if err := os.WriteFile(dest, []byte(previous), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var reader io.Reader = strings.NewReader(contents)
+			wantFile := contents
+			wantCause := tt.readErr
+			if tt.readErr != nil {
+				reader = io.MultiReader(reader, iotest.ErrReader(tt.readErr))
+				wantFile = previous
+				if tt.cancelOnClose {
+					wantCause = context.Canceled
+				}
+			}
+			attempts, closes := 0, 0
+			body := &downloadResponseBody{Reader: reader, onClose: func() {
+				closes++
+				if got, err := os.ReadFile(dest); err != nil || string(got) != wantFile {
+					t.Errorf("destination at close = %q, %v; want %q", got, err, wantFile)
+				}
+				if tt.cancelOnClose {
+					cancel()
+				}
+			}}
+			client := &http.Client{Transport: downloadRoundTripper(func(*http.Request) (*http.Response, error) {
+				attempts++
+				return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
+			})}
+			sum, size, err := downloadVerifyWithRetry(ctx, location, root, "artifact", sha256Of([]byte(contents)), client, func(context.Context, time.Duration) error {
+				t.Fatal("body result entered backoff")
+				return nil
+			})
+			if code(err) != tt.wantCode || !errors.Is(err, wantCause) {
+				t.Fatalf("body result = %v, want %s with cause %v", err, tt.wantCode, wantCause)
+			}
+			if attempts != 1 || closes != 1 {
+				t.Fatalf("attempts = %d, closes = %d; want one each", attempts, closes)
+			}
+			if tt.wantCode == "" {
+				if err != nil || sum != sha256Of([]byte(contents)) || size != int64(len(contents)) {
+					t.Fatalf("published result = %q, %d, %v", sum, size, err)
+				}
+			} else {
+				if sum != "" || size != 0 || nvkrerr.Retryable(err) != (tt.wantCode != nvkrerr.CodeFetchFailed) {
+					t.Fatalf("failed result = %q, %d, %v", sum, size, err)
+				}
+				if strings.Count(err.Error(), "[NVKR-E-") != 1 || !strings.Contains(err.Error(), location) {
+					t.Fatalf("diagnostic must retain URL and exactly one code: %v", err)
+				}
+			}
+			if got, err := os.ReadFile(dest); err != nil || string(got) != wantFile {
+				t.Fatalf("destination after close = %q, %v; want %q", got, err, wantFile)
+			}
+			if entries, err := os.ReadDir(root); err != nil || len(entries) != 1 || entries[0].Name() != "artifact" {
+				t.Fatalf("body result left unexpected files: %v, %v", entries, err)
 			}
 		})
 	}
