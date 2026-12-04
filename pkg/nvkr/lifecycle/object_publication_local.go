@@ -83,6 +83,9 @@ func localPublicationPolicy(plan *factory.Plan, scope string) VerificationPolicy
 // credential source and the trust lane differ.
 func localObjectPublication(access localObjectAccess, stdout io.Writer) func(context.Context, *factory.Plan, factory.Node, string) error {
 	return func(ctx context.Context, plan *factory.Plan, node factory.Node, workspace string) (resultErr error) {
+		if factory.IsBootPublicationNode(plan, node.ID) {
+			return localBootPhase(ctx, plan, node, workspace, access, stdout)
+		}
 		destination, _, err := factory.ObjectPublicationForNode(plan, node.ID)
 		if err != nil {
 			return err
@@ -142,4 +145,74 @@ func localObjectPublication(access localObjectAccess, stdout io.Writer) func(con
 		}
 		return nil
 	}
+}
+
+// localBootPhase runs one selective boot phase of a local profile Run with the
+// same body as the hosted phase job. Only the invocation, the run-time access
+// and the local-key policy differ; serving is anonymous.
+func localBootPhase(ctx context.Context, plan *factory.Plan, node factory.Node, workspace string, access localObjectAccess, stdout io.Writer) error {
+	request, final, err := factory.BootPhaseForNode(plan, node.ID)
+	if err != nil {
+		return err
+	}
+	destination := request.Destination
+	if destination.Serving == nil || destination.Serving.ReaderMode != "anonymous" {
+		return e.New(e.CodeEngineCapability, "local selective boot publication serves anonymous readers only")
+	}
+	invocation, err := factory.LocalRunInvocation(plan)
+	if err != nil {
+		return err
+	}
+	sources, err := factory.BootPublicationSourcesFor(ctx, workspace, plan, node.ID)
+	if err != nil {
+		return err
+	}
+	publisher, err := NewConsumer(ConsumerOptions{CosignBinary: sources.Signing.Binary, CosignDigest: sources.Signing.BinaryDigest,
+		Credential: sources.Signing.Credential, Registry: sources.Registry})
+	if err != nil {
+		return err
+	}
+	s3, credentials := destination.S3, access.credentials
+	phase := bootPhaseAccess{invocation: invocation, store: delivery.S3ObjectStoreOptions{
+		Region: s3.Region, Endpoint: s3.Endpoint, Bucket: s3.Bucket, Prefix: s3.Prefix, Addressing: s3.Addressing,
+		ExpectedBucketOwner: s3.ExpectedBucketOwner, Credentials: &credentials, RootCAs: access.roots,
+		OperationTimeout: time.Duration(destination.EffectiveTransfer().OperationTimeoutSeconds) * time.Second,
+	}}
+	return runBootPhase(ctx, plan, request, final, phase, sources, publisher, localPublicationPolicy(plan, ScopeSelectedBootArtifacts), stdout)
+}
+
+// finalizeLocalReferenceRelease completes a per-output local profile Run the
+// way hosted finalization completes its own: from the authenticated reference
+// release and its selective boot inventory locators, not producer workspaces.
+func finalizeLocalReferenceRelease(ctx context.Context, recordPath string, run *Run, plan *factory.Plan, result localExecutionResult,
+	deps localExecutionDependencies,
+) (*Run, error) {
+	fail := func(err error, message string) (*Run, error) {
+		return recordRunFailure(ctx, recordPath, run, closeLocalExecutionResult(result, err), message)
+	}
+	release, ok := result.(interface {
+		ReferenceRelease(context.Context) ([]delivery.Output, []factory.BootInventoryLocator, error)
+	})
+	if !ok {
+		return fail(e.New(e.CodeEngineCapability, "per-output local execution requires its reference release"), "recording failed run attempt")
+	}
+	observed, inventories, err := release.ReferenceRelease(ctx)
+	if err != nil {
+		return fail(err, "authenticating local reference release")
+	}
+	bound, err := bindObserved(run, observed)
+	if err != nil {
+		return fail(err, "binding local reference release")
+	}
+	if bound, err = bindReleaseContent(plan, bound); err != nil {
+		return fail(err, "binding local reference release content")
+	}
+	bound.BootInventories = inventories
+	if err := result.Close(); err != nil {
+		return recordRunFailure(ctx, recordPath, run, err, "recording failed run attempt")
+	}
+	if _, err := deps.writeRecordState(ctx, recordPath, bound); err != nil {
+		return nil, err
+	}
+	return bound, nil
 }

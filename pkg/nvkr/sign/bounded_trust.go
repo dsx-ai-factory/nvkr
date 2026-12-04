@@ -182,6 +182,9 @@ func admitBoundedTrust(ctx context.Context) (*boundedTrust, error) {
 	if err := boundedVerificationFailure(ctx); err != nil {
 		return nil, err
 	}
+	if keyed, _ := ctx.Value(keyedVerificationKey{}).(bool); keyed {
+		return nil, nil
+	}
 	if !readbudget.Active(ctx) {
 		return nil, nil
 	}
@@ -325,4 +328,13 @@ func withBoundedBundleVerification(ctx context.Context, args []string, run func(
 		rootErr = e.Wrap(e.CodeImmutableViolation, rootErr, "trusted root changed during verification")
 	}
 	return errors.Join(contextError(ctx), owned.budget.Check(), rootErr, err)
+}
+
+type keyedVerificationKey struct{}
+
+// withKeyedVerification marks one explicit-key verification. Its trust is the
+// configured public key, so it neither acquires nor needs a keyless trust
+// snapshot; the caller's read budget still meters every read.
+func withKeyedVerification(ctx context.Context) context.Context {
+	return context.WithValue(ctx, keyedVerificationKey{}, true)
 }

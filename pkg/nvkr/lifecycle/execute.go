@@ -226,6 +226,9 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 	defer func() { _ = result.Close() }()
 	runForObservation := prepared.Description()
 	runForObservation.Lane = result.QualificationLane()
+	if factory.PerOutputPublication(prepared.plan) && options.Publish {
+		return finalizeLocalReferenceRelease(ctx, recordPath, &runForObservation, prepared.plan, result, deps)
+	}
 	options.Progress.SetPhase("observation")
 	if prepared.inputs != "" {
 		if err := retainLocalDiskMaterials(ctx, workspace, prepared, result); err != nil {

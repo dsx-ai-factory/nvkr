@@ -144,6 +144,9 @@ func sbomRekorEntryConflict(stderr string) bool {
 }
 
 func (s *CosignOCISigner) VerifySBOM(ctx context.Context, digest string, bundle []byte) error {
+	if s != nil && s.keyTrust != nil {
+		ctx = withKeyedVerification(ctx)
+	}
 	finish, err := beginBoundedVerification(ctx)
 	if err != nil {
 		return err

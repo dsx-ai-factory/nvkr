@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"regexp"
 	"strings"
 	"testing"
@@ -184,5 +185,57 @@ func TestLocalPublicationRegistryRefusalOmitsUserinfo(t *testing.T) {
 	requireCode(t, err, e.CodeEngineCapability)
 	if strings.Contains(err.Error(), "synthetic-secret") {
 		t.Fatalf("registry refusal echoed authored userinfo: %v", err)
+	}
+}
+
+// A profile boot destination serves anonymous readers from a literal loopback
+// origin; bearer readers and other origins are refused before any work.
+func TestLocalPublicationBootServing(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		serving BootServing
+		ok      bool
+	}{
+		{"anonymous loopback", BootServing{Profile: BootServingProfile, Origin: "https://127.0.0.1:9000", Prefix: "/boot", ReaderMode: "anonymous"}, true},
+		{"bearer reader", BootServing{Profile: BootServingProfile, Origin: "https://127.0.0.1:9000", Prefix: "/boot", ReaderMode: "bearer", CredentialRef: "github:BOOT_READER"}, false},
+		{"remote origin", BootServing{Profile: BootServingProfile, Origin: "https://boot.example.test", Prefix: "/boot", ReaderMode: "anonymous"}, false},
+		{"named loopback origin", BootServing{Profile: BootServingProfile, Origin: "https://localhost:9000", Prefix: "/boot", ReaderMode: "anonymous"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			x := localPublicationFixture(t)
+			serving := tc.serving
+			x.Publication.ObjectStores = []ObjectStoreDestination{{Name: "boot", Mode: ObjectStoreBootMode, Provider: "s3", Serving: &serving,
+				S3: &S3ObjectStoreDestination{Region: "us-east-1", Endpoint: "https://127.0.0.1:9000", Bucket: "synthetic", Prefix: "boot",
+					Addressing: "path", ExpectedBucketOwner: "123456789012"}}}
+			err := x.validateLocalPublication()
+			if tc.ok {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			var coded *e.Error
+			if !errors.As(err, &coded) || coded.Code != e.CodeEngineCapability {
+				t.Fatalf("want %s, got %v", e.CodeEngineCapability, err)
+			}
+		})
+	}
+}
+
+// Disk evidence outside native ARC is admitted only in the test-only mock
+// build; production builds keep refusing it under the local profile.
+func TestDiskEvidenceOutsideARCIsMockOnly(t *testing.T) {
+	x := localPublicationFixture(t)
+	x.DiskEvidence = "build-provenance-v1"
+	err := x.validateDiskEvidence()
+	if localBootMockBuild {
+		if err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	var coded *e.Error
+	if !errors.As(err, &coded) || coded.Code != e.CodeEngineCapability {
+		t.Fatalf("production build admitted disk evidence outside native ARC: %v", err)
 	}
 }

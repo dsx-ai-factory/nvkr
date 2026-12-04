@@ -96,6 +96,7 @@ func executeBinaryPackage(ctx context.Context, plan *Plan, output Artifact, inpu
 	_, err = delivery.BuildBinaryBundle(ctx, output.Path, delivery.BinaryBundleRequest{
 		OCIRepresentation: publicationOCIRepresentation(plan),
 		OS:                osName, Arch: arch, Purpose: output.Name, Files: files,
+		Boot: localBootMockBinding(plan, output.Name),
 	})
 	return err
 }

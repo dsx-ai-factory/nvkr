@@ -23,9 +23,11 @@ func (environment Environment) validateDiskEvidence() error {
 	valid := func(mode string) bool {
 		return mode == "" || mode == "build-provenance-v1" || mode == "installed-packages-v1"
 	}
+	// Only the test-only mock disk producer may claim evidence outside native ARC.
+	route := environment.GitHubARC == "native-kvm-v1" || localBootMockBuild && environment.LocalPublication != nil
 	if !valid(environment.DiskEvidence) ||
 		((environment.DiskEvidence != "" || len(environment.DiskEvidenceOverrides) != 0) &&
-			(environment.GitHubARC != "native-kvm-v1" || environment.Publication == nil)) {
+			(!route || environment.Publication == nil)) {
 		return e.New(e.CodeEngineCapability, "disk evidence mode requires the explicit native ARC publication route")
 	}
 	for _, name := range slices.Sorted(maps.Keys(environment.DiskEvidenceOverrides)) {

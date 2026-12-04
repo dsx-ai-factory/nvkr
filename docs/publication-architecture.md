@@ -424,7 +424,7 @@ no rollback or cross-run resume is claimed.
 
 Dry-run and local development can retain raw SBOM preparation layouts. They do not create signed bundles.
 An Environment with the ADR-18 §8 local publication profile is admitted only for local execution. A dry run
-still passes base Plan admission, so an unsupported selection such as per-output publication is refused, but it
+still passes base Plan admission, so an unsupported selection such as a bearer boot reader is refused, but it
 needs neither Linux nor an executable local signer: a dry run with publication requested returns the static
 graph without creating a workspace. Other local Runs under the profile require Linux. A publishing Run signs
 with the ephemeral key named by `NVKR_LOCAL_SIGNING_KEY` and copies each full-mirror object store with the

@@ -328,3 +328,32 @@ func TestBoundedCandidateJoinedFailures(t *testing.T) {
 		})
 	}
 }
+
+// A metered phase refuses keyless verification without its trust snapshot, but
+// an explicit-key verification needs no keyless root; reads stay metered.
+func TestKeyedVerificationNeedsNoKeylessTrustSnapshot(t *testing.T) {
+	ctx, budget, err := readbudget.WithLimit(t.Context(), 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = beginBoundedVerification(ctx)
+	requireSignCode(t, err, e.CodeEngineCapability)
+	keyed := withKeyedVerification(ctx)
+	finish, err := beginBoundedVerification(keyed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finish()
+	ran := false
+	if err := withBoundedBundleVerification(keyed, []string{"verify", "--key", "local.pub"}, func([]string) error { ran = true; return nil }); err != nil || !ran {
+		t.Fatalf("keyed verification did not run unmodified: %v", err)
+	}
+	if active, err := readbudget.Require(keyed); err != nil || active != budget {
+		t.Fatal("keyed verification dropped the phase read budget", err)
+	}
+	canceled, cancel := context.WithCancel(keyed)
+	cancel()
+	if _, err := beginBoundedVerification(canceled); err == nil {
+		t.Fatal("keyed verification ignored phase cancellation")
+	}
+}

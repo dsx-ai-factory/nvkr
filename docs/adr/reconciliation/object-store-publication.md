@@ -122,8 +122,9 @@ authentication must match, and refuses one from another run or a later attempt b
 completion record names its destination; finalization refuses a relabeled or oversized record. Hosted finalization
 requires every provider job, including both phases, and records each destination's pinned inventory
 locator as `bootInventories` in a `nvkr.dev/run/v6` Run. Only a complete v6 Run carries locators, one per
-sorted destination; v4/v5 Runs refuse the field. Local/dry-run, development, Tekton, GitLab, projection-plugin,
-aggregate-only and `execute-node` phase routes return `CodeEngineCapability` before output.
+sorted destination; v4/v5 Runs refuse the field. Local and dry-run Runs outside the local publication profile,
+development, Tekton, GitLab, projection-plugin, aggregate-only and `execute-node` phase routes return
+`CodeEngineCapability` before output.
 `TestBootGeneratedWorkflowOrdersPhasesAndSplitsCredentials`,
 `TestBootPhaseJobsReadRegistryWithoutWriteCredential`, `TestBootPublicationRefusesUnadmittedRoutes`,
 `TestBootFinalizationRequiresEveryPhaseJob` (Linux) and `TestHostedBootInventoriesRequireExactPinnedLocators`
@@ -138,6 +139,18 @@ so a complete per-output finalization writing `bootInventories` is first exercis
 No maintained Environment carries a selective destination yet, and no maintained bundle changed. These
 are generation and contract checks only. No selective provider Run, independent provisioning-client,
 chainload, boot, qualification or organizational ratification evidence is claimed.
+
+Under the ADR-18 §8 local publication profile, a local Run runs both phases itself through the same phase
+body with the profile's key policy in the `unqualified-local-execution` lane, the operator's run-time S3
+identity and CA, and anonymous loopback serving. It finalizes from its authenticated per-output reference
+release and records `bootInventories` like hosted finalization. Explicit-key verification inside a metered
+phase acquires no keyless trust root. `make e2e-local-boot` runs this end to end with hello as the imager
+and a test-only mock disk: the `nvkrbootmock` build replaces the KVM Packer producer with a synthetic QCOW2
+header and widens the native-ARC disk packaging admission for that disk only; release builds contain neither.
+The selected disk and imager, the inventory and the full mirror then verify from a throwaway loopback
+SeaweedFS over TLS alone, and the pipeline lane and an unrelated key are refused. This is one local
+linux/amd64 run on 2026-12-04 under emulation. It exercises no built disk image, no producer-emitted imager
+binding (#516) and no hosted Run.
 Existing full-mirror evidence is unchanged. See the [operator boundary](../../publication-architecture.md#selective-boot-assets).
 
 | Owner | Outstanding scope |

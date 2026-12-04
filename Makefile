@@ -445,6 +445,14 @@ e2e-local-publication: export GOFLAGS := -p=2
 e2e-local-publication: build ## Publish hello under the local publication profile: ephemeral-key signing, a throwaway TLS S3 copy and local-lane verification (Linux AMD64, Docker).
 	go run ./internal/quicke2e local-publication
 
+.PHONY: e2e-local-boot
+e2e-local-boot: export GOMAXPROCS := 2
+e2e-local-boot: export GOFLAGS := -p=2
+e2e-local-boot: export CGO_ENABLED := 0
+e2e-local-boot: go-version-check ## Selective boot under the local publication profile with the TEST-ONLY mock disk build (nvkrbootmock; Linux AMD64, Docker).
+	go build -tags nvkrbootmock -o bin/nvkr-bootmock ./cmd/nvkr
+	go run -tags nvkrbootmock ./internal/quicke2e local-boot
+
 .PHONY: test-boot-s3
 test-boot-s3: go-version-check ## Publish and S3-only verify selected boot assets against a throwaway SeaweedFS (Docker).
 	bash scripts/boot-s3-harness.sh test

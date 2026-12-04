@@ -89,7 +89,7 @@ func TestBootServingChecksCompleteExactRawResponse(t *testing.T) {
 				config.ReaderMode, config.CredentialRef = "bearer", "github:BOOT_READER"
 				credential = BootReaderCredential{Ref: config.CredentialRef, Bearer: "synthetic-reader-token"}
 			}
-			reader, err := newBootServingClient(t.Context(), config, credential, time.Second)
+			reader, err := newBootServingClient(t.Context(), config, credential, nil, time.Second)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -161,7 +161,7 @@ func TestBootServingAdmissionDoesNotInheritWriterAccess(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			config := definition.BootServing{Profile: definition.BootServingProfile, Origin: "https://synthetic.invalid", Prefix: "/", ReaderMode: tc.mode, CredentialRef: tc.ref}
-			_, err := newBootServingClient(t.Context(), config, tc.credential, time.Second)
+			_, err := newBootServingClient(t.Context(), config, tc.credential, nil, time.Second)
 			requireObjectCode(t, err, e.CodeTrustPolicyMissing)
 		})
 	}
@@ -178,7 +178,7 @@ func TestBootServingReadUsesOperationBudgetAndCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reader, err := newBootServingClient(ctx, config, BootReaderCredential{}, time.Second)
+	reader, err := newBootServingClient(ctx, config, BootReaderCredential{}, nil, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestBootServingCloseCancelsAndJoinsRead(t *testing.T) {
 	http.DefaultTransport = server.Client().Transport
 	defer func() { http.DefaultTransport = originalTransport }()
 	config := definition.BootServing{Profile: definition.BootServingProfile, Origin: server.URL, Prefix: "/", ReaderMode: "anonymous"}
-	reader, err := newBootServingClient(t.Context(), config, BootReaderCredential{}, 5*time.Second)
+	reader, err := newBootServingClient(t.Context(), config, BootReaderCredential{}, nil, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestBootServingCloseCancelsAndJoinsRead(t *testing.T) {
 
 func TestBootServingLifetimeDoesNotRestartForAnotherRead(t *testing.T) {
 	config := definition.BootServing{Profile: definition.BootServingProfile, Origin: "https://synthetic.invalid", Prefix: "/", ReaderMode: "anonymous"}
-	reader, err := newBootServingClient(t.Context(), config, BootReaderCredential{}, time.Millisecond)
+	reader, err := newBootServingClient(t.Context(), config, BootReaderCredential{}, nil, time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}
