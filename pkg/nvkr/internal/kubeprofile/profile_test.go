@@ -39,7 +39,10 @@ const certAuth = "client-certificate-data: Y2VydA==\n    client-key-data: a2V5"
 
 func edit(old, replacement string) string { return strings.Replace(fixture, old, replacement, 1) }
 
-func TestCheck(t *testing.T) {
+func TestAdmitProfile(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("private kubeconfig admission requires Linux or macOS")
+	}
 	for _, tc := range []struct {
 		name, raw, context string
 		want               error
@@ -68,12 +71,20 @@ func TestCheck(t *testing.T) {
 		{"not YAML", "a: [", "exact", ErrInvalidYAML},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := Check([]byte(tc.raw), tc.context)
+			path, digest := write(t, 0o600, tc.raw)
+			a, err := Admit(t.Context(), path, digest, tc.context)
+			if a != nil {
+				defer a.Close()
+			}
 			if tc.want == nil {
-				if err != nil {
-					t.Fatal(err)
+				if err != nil || a == nil || string(a.Bytes()) != tc.raw {
+					t.Fatalf("admission=%v err=%v", a != nil, err)
 				}
 				return
+			}
+			var staged *AdmissionError
+			if a != nil || !errors.As(err, &staged) || staged.Stage != StageProfile {
+				t.Fatalf("admission=%v err=%v; want profile refusal", a != nil, err)
 			}
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("err=%v want=%v", err, tc.want)
@@ -95,7 +106,7 @@ func write(t *testing.T, mode os.FileMode, body string) (string, string) {
 	return path, "sha256:" + hex.EncodeToString(sum[:])
 }
 
-func TestOpen(t *testing.T) {
+func TestAdmitOpen(t *testing.T) {
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("private kubeconfig admission requires Linux or macOS")
 	}
@@ -107,7 +118,9 @@ func TestOpen(t *testing.T) {
 	}{
 		{"owner only", func(t *testing.T) (string, string) { return write(t, 0o600, fixture) }, nil, false},
 		{"read only", func(t *testing.T) (string, string) { return write(t, 0o400, fixture) }, nil, false},
-		{"no pin", func(t *testing.T) (string, string) { p, _ := write(t, 0o600, fixture); return p, "" }, nil, false},
+		{"no pin", func(t *testing.T) (string, string) { p, _ := write(t, 0o600, fixture); return p, "" }, ErrUnpinned, false},
+		{"malformed pin", func(t *testing.T) (string, string) { return "/not-opened", "sha256:abc" }, ErrUnpinned, false},
+		{"uppercase pin", func(t *testing.T) (string, string) { return "/not-opened", "sha256:" + strings.Repeat("A", 64) }, ErrUnpinned, false},
 		{"group readable", func(t *testing.T) (string, string) { return write(t, 0o640, fixture) }, ErrNotPrivate, false},
 		{"world readable", func(t *testing.T) (string, string) { return write(t, 0o644, fixture) }, ErrNotPrivate, false},
 		{"symlink", func(t *testing.T) (string, string) {
@@ -118,31 +131,36 @@ func TestOpen(t *testing.T) {
 			}
 			return link, d
 		}, nil, true},
-		{"directory", func(t *testing.T) (string, string) { return t.TempDir(), "" }, ErrNotPrivate, false},
+		{"directory", func(t *testing.T) (string, string) { return t.TempDir(), "sha256:" + strings.Repeat("0", 64) }, ErrNotPrivate, false},
 		{"oversize", func(t *testing.T) (string, string) { return write(t, 0o600, strings.Repeat("a", MaxBytes+1)) }, ErrByteBudget, false},
 		{"digest mismatch", func(t *testing.T) (string, string) {
 			p, _ := write(t, 0o600, fixture)
 			return p, "sha256:" + strings.Repeat("0", 64)
 		}, nil, true},
-		{"missing", func(t *testing.T) (string, string) { return filepath.Join(t.TempDir(), "absent"), "" }, nil, true},
+		{"missing", func(t *testing.T) (string, string) {
+			return filepath.Join(t.TempDir(), "absent"), "sha256:" + strings.Repeat("0", 64)
+		}, nil, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path, digest := tc.setup(t)
-			f, err := Open(t.Context(), path, digest)
+			f, err := Admit(t.Context(), path, digest, "exact")
 			if tc.want == nil && !tc.any {
 				if err != nil {
 					t.Fatal(err)
 				}
 				defer f.Close()
-				raw, err := f.ReadAllContext(t.Context(), MaxBytes)
-				if err != nil || string(raw) != fixture {
-					t.Fatalf("held bytes err=%v", err)
+				if string(f.Bytes()) != fixture {
+					t.Fatal("admitted bytes differ")
 				}
 				return
 			}
 			if err == nil {
 				_ = f.Close()
 				t.Fatal("unsafe kubeconfig opened")
+			}
+			var staged *AdmissionError
+			if f != nil || !errors.As(err, &staged) || staged.Stage != StageOpen {
+				t.Fatalf("admission=%v err=%v; want open refusal", f != nil, err)
 			}
 			if tc.want != nil && !errors.Is(err, tc.want) {
 				t.Fatalf("err=%v want=%v", err, tc.want)
@@ -153,7 +171,7 @@ func TestOpen(t *testing.T) {
 		path, digest := write(t, 0o600, fixture)
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		if _, err := Open(ctx, path, digest); !errors.Is(err, context.Canceled) {
+		if _, err := Admit(ctx, path, digest, "exact"); !errors.Is(err, context.Canceled) {
 			t.Fatalf("err=%v", err)
 		}
 	})
@@ -177,7 +195,7 @@ func TestRead(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path, digest := write(t, 0o600, tc.body)
-			f, err := Open(t.Context(), path, digest)
+			f, err := open(t.Context(), path, digest)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -192,7 +210,7 @@ func TestRead(t *testing.T) {
 			if tc.canceled {
 				cancel()
 			}
-			raw, err := Read(ctx, f)
+			raw, err := read(ctx, f)
 			if tc.want == "" {
 				if err != nil || len(raw) != len(tc.body) || string(raw) != tc.body {
 					t.Fatalf("read length=%d want=%d bytes match=%t err=%v", len(raw), len(tc.body), string(raw) == tc.body, err)
@@ -206,6 +224,88 @@ func TestRead(t *testing.T) {
 				t.Fatalf("cancellation cause lost: %v", err)
 			}
 		})
+	}
+}
+
+func TestAdmitHeldFailureClosesFile(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("private kubeconfig admission requires Linux or macOS")
+	}
+	for _, tc := range []struct {
+		name     string
+		closed   bool
+		canceled bool
+		context  string
+		stage    Stage
+		cause    error
+	}{
+		{name: "closed read", closed: true, context: "exact", stage: StageRead},
+		{name: "canceled read", canceled: true, context: "exact", stage: StageRead, cause: context.Canceled},
+		{name: "profile refusal", context: "other", stage: StageProfile, cause: ErrContext},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path, digest := write(t, 0o600, fixture)
+			f, err := open(t.Context(), path, digest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			if tc.closed {
+				if err := f.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.canceled {
+				cancel()
+			}
+			a, err := admitHeld(ctx, f, tc.context)
+			var staged *AdmissionError
+			if a != nil || !errors.As(err, &staged) || staged.Stage != tc.stage {
+				t.Fatalf("admission=%v err=%v; want stage %s", a != nil, err, tc.stage)
+			}
+			if tc.cause != nil && !errors.Is(err, tc.cause) {
+				t.Fatalf("cause lost: %v", err)
+			}
+			if _, err := f.ReadAllContext(t.Context(), MaxBytes); err == nil || err.Error() != "held file is closed" {
+				t.Fatalf("refusal did not close held file: %v", err)
+			}
+		})
+	}
+}
+
+func TestAdmissionOwnsSnapshot(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("private kubeconfig admission requires Linux or macOS")
+	}
+	// Admit a valid profile at the boundary, rather than merely reading MaxBytes.
+	body := fixture + "#" + strings.Repeat(" ", MaxBytes-len(fixture)-2) + "\n"
+	path, digest := write(t, 0o600, body)
+	a, err := Admit(t.Context(), path, digest, "exact")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if err := os.WriteFile(path, []byte("replaced"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	raw := a.Bytes()
+	if len(raw) != MaxBytes || string(raw) != body || a.file.Digest() != digest {
+		t.Fatal("admission lost its pinned bytes")
+	}
+	raw[0] ^= 1
+	held, err := a.file.ReadAllContext(t.Context(), MaxBytes)
+	if err != nil || string(held) != body || string(a.Bytes()) != body {
+		t.Fatalf("caller or source mutation changed admitted bytes: %v", err)
+	}
+	for range 2 {
+		if err := a.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := a.file.ReadAllContext(t.Context(), MaxBytes); err == nil || err.Error() != "held file is closed" {
+		t.Fatalf("close did not release held file: %v", err)
 	}
 }
 
@@ -250,7 +350,7 @@ func TestOpenPinMismatchClosesSource(t *testing.T) {
 	if !visible {
 		t.Skip("open source descriptors cannot be identified on this host")
 	}
-	f, err := Open(t.Context(), path, "sha256:"+strings.Repeat("0", 64))
+	f, err := Admit(t.Context(), path, "sha256:"+strings.Repeat("0", 64), "exact")
 	if f != nil {
 		_ = f.Close()
 		t.Fatal("pin mismatch returned a held file")

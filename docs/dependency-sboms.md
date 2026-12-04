@@ -51,6 +51,9 @@ documents to explicit stage subjects, and adds the final Helm packaging inventor
 separate stage creates and verifies subject-bound Sigstore bundles, then derives the final release index. The native management-plane image
 SBOM targets the delivered image manifest and records the scanned export digest. Signing the release index
 covers all these exact bytes recursively. Source-archive evidence is never relabeled as final-chart evidence.
+A from-source component's SBOM records the source it was built from as the component properties `nvkr:repo`, `nvkr:tag`
+(the exact git tag, module prefix included), `nvkr:commit` and `nvkr:treeHash`. A release built before `nvkr:tag` was
+recorded has SBOMs without it.
 See [the registry graph](publication-architecture.md) for every remaining manifest and attachment.
 
 Current contract coverage and hosted publication evidence are recorded in
