@@ -67,6 +67,8 @@ func TestKeySignedPublicationBinding(t *testing.T) {
 		{"unverified signature", func(_ *sign.SigningRecord, v *sign.VerificationRecord) { v.SignatureVerified = false }, false},
 		{"unverified attestation", func(_ *sign.SigningRecord, v *sign.VerificationRecord) { v.AttestationVerified = false }, false},
 		{"no verify command", func(_ *sign.SigningRecord, v *sign.VerificationRecord) { v.Ran = nil }, false},
+		{"dry-run verification", func(_ *sign.SigningRecord, v *sign.VerificationRecord) { v.DryRun = true }, false},
+		{"no sign command", func(s *sign.SigningRecord, _ *sign.VerificationRecord) { s.Ran = nil }, false},
 		{"unsigned identity", func(s *sign.SigningRecord, v *sign.VerificationRecord) {
 			s.Identity, v.Identity = "^quick-e2e-unsigned$", "^quick-e2e-unsigned$"
 		}, false},

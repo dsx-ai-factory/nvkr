@@ -2003,9 +2003,9 @@ Status: Environment admission, generation refusal for every engine and the `unqu
 tier are implemented. A publishing Linux local Run under the ephemeral-key signer signs with the key named at
 run time, and refuses a missing key and a GitHub Actions host before work; a directly executed sign operation
 shares those refusals. Its predicate names the local builder whatever the process environment holds. Consumer
-verification in this lane admits only that signer's fixed key identity and issuer. The private Sigstore and public-keyless signers, the
-signer selection in provenance and object-store operation are deferred and fail closed.
-[Reconciliation](reconciliation/adr-18.md) records status.
+verification in this lane admits only that signer's fixed key identity and issuer. The private Sigstore and
+public-keyless signers, the signer selection in provenance and object-store operation are deferred and fail
+closed. [Reconciliation](reconciliation/adr-18.md) records status.
 
 #### Proposed: signer relocation requires an explicit identity migration
 
