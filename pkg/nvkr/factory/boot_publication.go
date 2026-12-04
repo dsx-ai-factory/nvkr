@@ -199,10 +199,6 @@ func admitBootPublicationRoute(plan *Plan) error {
 			if nodes[id].ID == "" {
 				return e.New(e.CodePipelineDrift, "selective boot Plan lacks compiled phase %q", id)
 			}
-			// The local publication profile runs both phases in its own Linux Run.
-			if environment.LocalPublication != nil {
-				continue
-			}
 			node, err := plan.GitHubExecutionFor(nodes[id])
 			if err != nil {
 				return err
