@@ -61,13 +61,16 @@ type LocalRunOptions struct {
 	Progress      *progress.Monitor   // Optional descriptive latest state only.
 	// Diagnostics is an opaque lifecycle-issued attempt-directory capability.
 	// A path or serialized description cannot substitute for it.
-	Diagnostics   *pipeline.PackerDiagnosticSink
-	producers     *pipeline.NodeSession
-	vmResolver    vmDriverResolver
-	vmDrivers     vmDriverExecutor
-	vmAdmissions  map[string]vmAdmission
-	materialOwner *LocalRunResult
-	nativeGo      map[string]*pipeline.NativeGoToolchain
+	Diagnostics *pipeline.PackerDiagnosticSink
+	// ObjectPublication is the lifecycle-owned executor of a local publication
+	// profile's full-mirror object copy; factory cannot import its verifier.
+	ObjectPublication func(ctx context.Context, plan *Plan, node Node, workspace string) error
+	producers         *pipeline.NodeSession
+	vmResolver        vmDriverResolver
+	vmDrivers         vmDriverExecutor
+	vmAdmissions      map[string]vmAdmission
+	materialOwner     *LocalRunResult
+	nativeGo          map[string]*pipeline.NativeGoToolchain
 }
 
 // LocalNodeResult is a deterministic, unqualified execution observation.
@@ -253,6 +256,12 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 	}
 	if err := admitLocalPublicationProfile(plan, options); err != nil {
 		return nil, err
+	}
+	if plan.Environment.LocalPublication != nil && !options.DryRun {
+		// One invocation for the whole Run joins its publish, sign and copy records.
+		run := *plan
+		run.localRun = time.Now().UTC()
+		plan = &run
 	}
 	if err := validateLocalWorkspace(options.Workspace, plan); err != nil {
 		return nil, err
@@ -492,6 +501,10 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 // private key. The key is a runtime input, never part of the Environment or Plan.
 const LocalSigningKeyVariable = "NVKR_LOCAL_SIGNING_KEY"
 
+// localRunStartedVariable carries a local profile Run's start instant to its
+// contained utility helpers.
+const localRunStartedVariable = "NVKR_LOCAL_RUN_STARTED"
+
 // admitLocalPublicationProfile admits Environment.localPublication for local
 // execution on Linux (ADR-18 §8). A publishing Run signs only with the
 // ephemeral-key signer, whose private key must be present before any build or
@@ -513,6 +526,9 @@ func admitLocalPublicationProfile(plan *Plan, options LocalRunOptions) error {
 	// The builder identity follows the profile; a hosted marker would make provenance ambiguous.
 	if strings.TrimSpace(os.Getenv("GITHUB_ACTIONS")) != "" {
 		return e.New(e.CodeEngineCapability, "local publication profile cannot run inside GitHub Actions")
+	}
+	if len(plan.Environment.Publication.ObjectStores) != 0 && options.ObjectPublication == nil {
+		return e.New(e.CodeEngineCapability, "local object publication requires its lifecycle executor")
 	}
 	_, err := localSigningKeyPath()
 	return err
@@ -656,6 +672,12 @@ func runLocalNode(ctx context.Context, plan *Plan, node Node, options LocalRunOp
 	defer stopHeartbeat()
 	if directPacker {
 		err = populateDiskProducerCompletion(ctx, plan, node.ID, owner, deps.executeDisk)
+	} else if IsObjectPublicationNode(plan, node.ID) {
+		if options.ObjectPublication == nil {
+			err = e.New(e.CodeEngineCapability, "local object publication requires its lifecycle executor")
+		} else {
+			err = options.ObjectPublication(ctx, plan, node, options.Workspace)
+		}
 	} else if node.Kind == NodeVerify {
 		_, artifacts := planIndex(plan)
 		if plan.hasCompiledDiskTarget(node.BuildTarget, artifacts) {
@@ -750,10 +772,8 @@ func admitLocalPlanBase(ctx context.Context, plan *Plan) error {
 	if err := rejectBootPublicationRoute(plan, "local execution"); err != nil {
 		return err
 	}
-	if plan.Environment.Publication != nil && len(plan.Environment.Publication.ObjectStores) != 0 {
-		if plan.Environment.LocalPublication != nil {
-			return e.New(e.CodeEngineCapability, "local publication profile object-store publication is not implemented")
-		}
+	// The local profile copies full mirrors itself; selective boot was refused above.
+	if plan.Environment.Publication != nil && len(plan.Environment.Publication.ObjectStores) != 0 && plan.Environment.LocalPublication == nil {
 		return e.New(e.CodeEngineCapability, "required object-store publication uses GitHub execution")
 	}
 	if PerOutputPublication(plan) {
@@ -1023,6 +1043,7 @@ func launchLocalUtility(ctx context.Context, plan *Plan, node Node, options Loca
 		runtime: options.Runtime, imageAccess: access, mountSource: workspace, mountTarget: "/workspace/.nvkr/factory",
 		helper: containerRunner, plan: "/workspace/.nvkr/factory/" + localPlanPath, planDigest: planDigest,
 		user: localContainerUser(), home: true,
+		localRun: plan.localRun,
 	}, options.Stdout, options.Stderr)
 }
 
@@ -1126,6 +1147,7 @@ func relocateFactoryPlan(plan *Plan, workspace string) (*Plan, error) {
 		relocated.Graph.Artifacts[index].Path = filepath.ToSlash(path)
 	}
 	relocated.workspace = workspace
+	relocated.localRun = plan.localRun
 	if err := relocated.Validate(); err != nil {
 		return nil, err
 	}

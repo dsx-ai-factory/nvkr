@@ -619,8 +619,9 @@ organizational approval or complete M1–M4 acceptance.
 ADR-18 §8 specifies a [local publication profile](adr/0018-pipeline-ir-and-ci-adapter-emission.md#local-publication-profile)
 for real local publication, signing and verification against literal-loopback services. Environment admission,
 generation refusal for every engine and the `unqualified-local-execution` Plan tier are implemented. A publishing
-Linux local Run signs with the ephemeral-key signer and consumer verification in its lane admits only that key;
-object-store copies and the other signers still fail closed ([reconciliation](adr/reconciliation/README.md)).
+Linux local Run signs with the ephemeral-key signer, consumer verification in its lane admits only that key, and
+full-mirror object copies run locally; the other signers and local selective boot publication still fail closed
+([reconciliation](adr/reconciliation/README.md)).
 
 Full v1 release qualification/tag automation, qualified release authorization and air-gap execution
 remain unavailable. Full disk inventory and material-to-filesystem reconciliation are outside the M3 MVP. Subject-bound

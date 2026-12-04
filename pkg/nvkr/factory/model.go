@@ -13,6 +13,7 @@ import (
 	"context"
 	"regexp"
 	"sort"
+	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
@@ -178,6 +179,10 @@ type Plan struct {
 	// tektonExecution is installed only after the selected API authenticates the
 	// generated task. Serialized Plans cannot restore this execution authority.
 	tektonExecution *tekton.TaskReceipt
+	// localRun is the one start instant of a local publication profile Run, so
+	// every publish, sign and copy names the same invocation. Serialized Plans
+	// cannot set it.
+	localRun time.Time
 }
 
 type LifecycleOutputPlan struct {

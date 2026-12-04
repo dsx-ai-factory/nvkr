@@ -236,17 +236,48 @@ func TestLocalPublicationRunAdmission(t *testing.T) {
 	}
 }
 
-func TestLocalPublicationObjectStoreRefusalNamesTheProfile(t *testing.T) {
+// A profile Run copies its full mirror locally, but only through the
+// lifecycle executor; without it the Run is refused before any work.
+func TestLocalPublicationAdmitsFullMirrorThroughItsExecutor(t *testing.T) {
 	plan := localPublicationPlan(t, func(environment *authored.Environment) {
 		environment.APIVersion = authored.EnvironmentObjectStoresAPIVersion
 		environment.Publication.ObjectStores = []authored.ObjectStoreDestination{{Name: "local", Provider: "s3", S3: &authored.S3ObjectStoreDestination{
 			Region: "us-east-1", Endpoint: "https://127.0.0.1:9000", Bucket: "synthetic", Prefix: "nvke", Addressing: "path",
-			ExpectedBucketOwner: "123456789012", RoleRef: "github:S3_PUBLISH_ROLE"}}}
+			ExpectedBucketOwner: "123456789012"}}}
 	})
-	err := AdmitLocalPlan(t.Context(), plan)
-	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
-	if !strings.Contains(err.Error(), "local publication profile") {
-		t.Fatalf("object-store refusal directs a profile Run to GitHub: %v", err)
+	if err := AdmitLocalPlan(t.Context(), plan); err != nil {
+		t.Fatal(err)
+	}
+	key := filepath.Join(t.TempDir(), "cosign.key")
+	if err := os.WriteFile(key, []byte("synthetic"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(LocalSigningKeyVariable, key)
+	t.Setenv("GITHUB_ACTIONS", "")
+	executor := func(context.Context, *Plan, Node, string) error { return nil }
+	for _, tc := range []struct {
+		name    string
+		options LocalRunOptions
+		code    e.Code
+	}{
+		{"executor", LocalRunOptions{Publish: true, ObjectPublication: executor}, ""},
+		{"no executor", LocalRunOptions{Publish: true}, e.CodeEngineCapability},
+		{"build only", LocalRunOptions{}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := admitLocalPublicationProfile(plan, tc.options)
+			if runtime.GOOS != "linux" {
+				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+				return
+			}
+			if tc.code == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			assertFactoryErrorCode(t, err, tc.code)
+		})
 	}
 }
 

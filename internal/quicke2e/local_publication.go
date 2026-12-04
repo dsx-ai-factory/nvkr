@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -34,6 +36,8 @@ const localPublicationMode = "local-publication"
 // made it. The private half stays in the 0700 workspace and never enters inputs.
 type localSigner struct {
 	cosign, cosignDigest, privateKey, publicKey string
+	// otherKey is an unrelated public key that must never verify.
+	otherKey string
 }
 
 // newLocalSigner downloads the catalog's pinned cosign, checks its digest and
@@ -107,19 +111,22 @@ func download(ctx context.Context, url, digest, path string) error {
 }
 
 // applyLocalPublication selects the profile in the scratch inputs. A profile
-// Plan admits no runner label, and the run itself must not look hosted.
-func (s *localSigner) applyLocalPublication(r *runner, input *definition.Definition, environment *definition.Environment) {
+// Plan admits no runner label, and the run itself must not look hosted. The
+// throwaway S3 service becomes the Run's one full-mirror destination.
+func (s *localSigner) applyLocalPublication(r *runner, input *definition.Definition, environment *definition.Environment, s3 *localS3) {
 	input.CosignTool = "cosign-module-tags"
+	environment.APIVersion = definition.EnvironmentObjectStoresAPIVersion
 	environment.RunsOn = ""
 	environment.Signing = &definition.Signing{Mode: "cosign", Identity: "^" + regexp.QuoteMeta(definition.LocalKeyIdentity) + "$", Issuer: definition.LocalKeyIssuer}
 	environment.LocalPublication = &definition.LocalPublication{Signer: definition.LocalSignerEphemeralKey, PublicKey: s.publicKey}
-	env := make([]string, 0, len(r.env)+1)
+	environment.Publication.ObjectStores = []definition.ObjectStoreDestination{s3.destination()}
+	env := make([]string, 0, len(r.env)+6)
 	for _, item := range r.env {
-		if key, _, _ := strings.Cut(item, "="); key != "GITHUB_ACTIONS" && key != factory.LocalSigningKeyVariable {
+		if key, _, _ := strings.Cut(item, "="); key != "GITHUB_ACTIONS" && key != factory.LocalSigningKeyVariable && !strings.HasPrefix(key, "NVKR_LOCAL_S3_") {
 			env = append(env, item)
 		}
 	}
-	r.env = append(env, factory.LocalSigningKeyVariable+"="+s.privateKey)
+	r.env = append(append(env, factory.LocalSigningKeyVariable+"="+s.privateKey), s3.environment()...)
 }
 
 // verifyLocalPublication authenticates the published root under the local
@@ -155,6 +162,7 @@ func (s *localSigner) verifyLocalPublication(ctx context.Context, work, referenc
 	}
 	wrong := policy
 	wrong.PublicKey = other
+	s.otherKey = other
 	if verified, err := consumer.Verify(ctx, reference, wrong); err == nil {
 		_ = verified.Close()
 		return fmt.Errorf("a different local key verified the publication")
@@ -180,4 +188,86 @@ func (*runner) otherPublicKey(ctx context.Context, cosign, work string) (string,
 func hasCode(err error, code e.Code) bool {
 	var coded *e.Error
 	return errors.As(err, &coded) && coded.Code == code
+}
+
+// verifyLocalObjectPublication restores the Run's full-mirror copy from the
+// throwaway S3 service alone and authenticates it under the local lane; the
+// pipeline lane and another key must refuse the same copy.
+func (s *localSigner) verifyLocalObjectPublication(ctx context.Context, work, reference string, s3 *localS3) error {
+	var record string
+	if err := filepath.WalkDir(filepath.Join(work, ".nvkr/runs/quick"), func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() && strings.HasSuffix(path, "/object-publications/local.json") {
+			record = path
+		}
+		return err
+	}); err != nil {
+		return err
+	}
+	raw, err := os.ReadFile(record)
+	if err != nil {
+		return fmt.Errorf("reading the object publication record: %w", err)
+	}
+	var locator delivery.StoredObject
+	if err := canonical.UnmarshalExact(raw, &locator); err != nil {
+		return err
+	}
+	plan, err := factory.LoadPlanContext(ctx, filepath.Join(work, "plan.json"))
+	if err != nil {
+		return err
+	}
+	expectation, err := lifecycle.PrepareExactInputs(plan.Definition, plan.Environment, plan)
+	if err != nil {
+		return err
+	}
+	inspection, err := delivery.Inspect(ctx, filepath.Join(work, "readback"))
+	if err != nil {
+		return err
+	}
+	if inspection.Root.Release == nil || inspection.Root.Release.InvocationID == "" {
+		return fmt.Errorf("the local profile release names no Run invocation")
+	}
+	store, err := s3.store(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = store.Close() }()
+	if err := os.Mkdir(filepath.Join(work, "verified-s3"), 0o700); err != nil {
+		return err
+	}
+	consumer, err := lifecycle.NewConsumer(lifecycle.ConsumerOptions{CosignBinary: s.cosign, CosignDigest: s.cosignDigest,
+		WorkspaceRoot: filepath.Join(work, "verified-s3")})
+	if err != nil {
+		return err
+	}
+	limits := definition.ObjectStoreDestination{}.EffectiveTransfer()
+	options := lifecycle.ObjectPublicationVerification{Reference: reference, Invocation: inspection.Root.Release.InvocationID, Expectation: expectation,
+		Limits: delivery.MirrorLimits{MaxObjectBytes: int64(limits.MaxObjectBytes), MaxTotalBytes: int64(limits.MaxTotalBytes), MaxObjects: int(limits.MaxObjects)},
+		Policy: lifecycle.VerificationPolicy{Lane: lifecycle.LaneLocalExecution, Scope: lifecycle.ScopeArtifactPublication, PublicKey: s.publicKey,
+			KeyIdentity: definition.LocalKeyIdentity, IdentityRegexp: "^" + regexp.QuoteMeta(definition.LocalKeyIdentity) + "$", Issuer: definition.LocalKeyIssuer,
+			MinimumDiskEvidence: lifecycle.DiskEvidenceBuildProvenance}}
+	verified, _, err := consumer.VerifyObjectPublication(ctx, store, locator, options)
+	if err != nil {
+		return fmt.Errorf("S3-only local lane verification: %w", err)
+	}
+	description, err := verified.Description()
+	closeErr := verified.Close()
+	if err != nil || closeErr != nil {
+		return errors.Join(err, closeErr)
+	}
+	if description.Lane != lifecycle.LaneLocalExecution || description.Subject != reference {
+		return fmt.Errorf("S3-only verification described %s %s", description.Lane, description.Subject)
+	}
+	pipeline := options
+	pipeline.Policy.Lane = lifecycle.LanePipeline
+	if _, _, err := consumer.VerifyObjectPublication(ctx, store, locator, pipeline); !hasCode(err, e.CodeTrustPolicyMissing) {
+		return fmt.Errorf("pipeline-attested policy did not refuse the local S3 copy: %v", err)
+	}
+	wrong := options
+	wrong.Policy.PublicKey = s.otherKey
+	if verified, _, err := consumer.VerifyObjectPublication(ctx, store, locator, wrong); err == nil {
+		_ = verified.Close()
+		return fmt.Errorf("a different local key verified the S3 copy")
+	}
+	fmt.Printf("S3 copy verified from %s alone: key %s\n", s3.endpoint, locator.Key)
+	return nil
 }

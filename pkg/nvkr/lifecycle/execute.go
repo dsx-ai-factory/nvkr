@@ -143,6 +143,14 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 		CompileInputs: prepared.inputs,
 		Jobs:          options.Jobs, Runtime: options.Runtime, Go: options.Go, Publish: options.Publish,
 		DryRun: options.DryRun, Verbose: options.Verbose, Stdout: options.Stdout, Stderr: options.Stderr, Activity: options.Activity, Progress: options.Progress}
+	if environment := prepared.plan.Environment; environment.LocalPublication != nil && environment.Publication != nil &&
+		len(environment.Publication.ObjectStores) != 0 && options.Publish && !options.DryRun {
+		access, err := admitLocalObjectAccess(os.Getenv)
+		if err != nil {
+			return nil, err
+		}
+		factoryOptions.ObjectPublication = localObjectPublication(access, options.Stdout)
+	}
 	// Workspace-independent admission always precedes immutable attempt
 	// reservation. RunLocal owns only the later held-workspace, capacity, and
 	// KVM admission for disk plans.

@@ -442,7 +442,7 @@ e2e-quick: build ## Build, publish, recover and smoke hello; unsigned qualificat
 .PHONY: e2e-local-publication
 e2e-local-publication: export GOMAXPROCS := 2
 e2e-local-publication: export GOFLAGS := -p=2
-e2e-local-publication: build ## Publish hello under the local publication profile, sign with an ephemeral key and verify in the local lane (Linux AMD64).
+e2e-local-publication: build ## Publish hello under the local publication profile: ephemeral-key signing, a throwaway TLS S3 copy and local-lane verification (Linux AMD64, Docker).
 	go run ./internal/quicke2e local-publication
 
 .PHONY: test-boot-s3

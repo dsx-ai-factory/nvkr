@@ -242,7 +242,8 @@ func bindPublicationMetadata(ctx context.Context, plan *Plan, node Node, artifac
 		}
 		metadata = &delivery.ReleaseMetadata{DefinitionDigest: plan.DefinitionDigest, EnvironmentDigest: plan.EnvironmentDigest,
 			PlanDigest: planDigest, ContentSubject: contentSubject, Composition: plan.Composition.Clone()}
-		if PerOutputPublication(plan) {
+		// A local profile Run binds its one invocation so an object copy can join it.
+		if PerOutputPublication(plan) || !plan.localRun.IsZero() {
 			run, err := publicationRunContext(plan, planDigest, time.Now().UTC(), time.Now().UTC())
 			if err != nil {
 				return nil, err

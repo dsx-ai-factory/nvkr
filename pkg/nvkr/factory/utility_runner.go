@@ -30,6 +30,9 @@ type utilityRunnerLocation struct {
 	publicationRunContext    bool
 	developmentRunContext    bool
 	internalToolSBOM         bool
+	// localRun crosses to the helper so a contained package names the Run-wide
+	// local profile invocation.
+	localRun time.Time
 }
 
 // executeUtilityNode is shared by local orchestration and hosted helper steps.
@@ -56,6 +59,9 @@ func executeUtilityNode(ctx context.Context, node Node, location utilityRunnerLo
 		for _, key := range []string{"GITHUB_ACTIONS", "GITHUB_SERVER_URL", "GITHUB_REPOSITORY", "GITHUB_WORKFLOW_REF", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"} {
 			args = append(args, "-e", key)
 		}
+	}
+	if !location.localRun.IsZero() {
+		args = append(args, "-e", localRunStartedVariable+"="+location.localRun.Format(time.RFC3339Nano))
 	}
 	if location.developmentRunContext {
 		for _, key := range []string{"GITHUB_EVENT_NAME", "GITHUB_REF"} {

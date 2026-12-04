@@ -6,6 +6,8 @@ package delivery
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -42,9 +44,12 @@ type S3ObjectStoreOptions struct {
 	RoleARN, SessionName                                              string
 	TokenSource                                                       func(context.Context) ([]byte, error)
 	Credentials                                                       *aws.Credentials
-	OperationTimeout, CleanupTimeout                                  time.Duration
-	PartSizeBytes                                                     int64
-	MaxAttempts, MaxUploadAttempts                                    int
+	// RootCAs, when set, is the only trust for the endpoint's TLS certificate:
+	// an operator's throwaway local service names its own CA at run time.
+	RootCAs                          *x509.CertPool
+	OperationTimeout, CleanupTimeout time.Duration
+	PartSizeBytes                    int64
+	MaxAttempts, MaxUploadAttempts   int
 }
 
 type s3ObjectAPI interface {
@@ -81,6 +86,9 @@ func newS3ObjectStore(ctx context.Context, options S3ObjectStoreOptions) (Object
 	}
 	transport := base.Clone()
 	transport.ResponseHeaderTimeout = min(30*time.Second, options.OperationTimeout)
+	if options.RootCAs != nil {
+		transport.TLSClientConfig = &tls.Config{RootCAs: options.RootCAs, MinVersion: tls.VersionTLS12}
+	}
 	lifetime, cancel := context.WithTimeout(ctx, options.OperationTimeout)
 	client := &http.Client{Transport: objectMetadataTransport{readbudget.Transport(ctx, transport)}, Timeout: options.OperationTimeout + options.CleanupTimeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}

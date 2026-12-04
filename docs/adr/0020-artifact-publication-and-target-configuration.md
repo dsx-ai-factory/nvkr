@@ -290,7 +290,8 @@ success. A normal generated publish operation follows the original aggregate ver
 provider-job finalizer requires its success alongside every original operation. Missing or failed publication
 fails the Run. The publisher reauthenticates the exact whole-Plan input receipt and every original output
 before copying. It admits original signing, hosted execution on Linux or the local publication profile, destination
-and budgets before writes. Local-profile object-store publication is deferred and refused before work.
+and budgets before writes. Under the local publication profile a full-mirror copy runs in the local Run with
+run-time credentials; local selective boot publication is deferred and refused before work.
 Development Environments reject object-store destinations before catalog or generation work.
 OCI remains required as the source; this does not satisfy a selected unavailable APT publication transport.
 Old inputs retain their original canonical bytes and logical Build identities. No new Definition, Run,
@@ -1389,20 +1390,22 @@ separate external evidence.
 The local profile of ADR-18 §8 drives the same publication, referrer, signing, pull-back verification and
 object-store operations as hosted execution, against a loopback OCI registry and loopback S3-compatible
 store. Plain HTTP and anonymous access are admitted for the loopback registry only. Object-store
-destinations will use HTTPS with an explicitly declared certificate authority and explicit temporary
-credentials supplied at run time; no workload-identity exchange occurs and no role reference is resolved.
-The Environment schema does not yet admit that certificate authority, and destinations still carry the
-hosted role reference.
+destinations use HTTPS. The operator supplies the endpoint's certificate authority and an explicit temporary
+identity at run time; the authority is the only trust for that endpoint. No workload-identity exchange
+occurs, and a profile destination omits the role reference, which every other route requires, and authors a
+literal expected bucket owner, since a local Run has no variables to resolve a reference from. Like the
+signing key, neither the authority nor the credentials enter the Environment, Plan or any record.
+The Run's publish, sign and copy operations name one Run-wide local invocation, which the copy joins.
 
 Local publications are disposable. They establish interoperability of the publication code with the
 selected local services. They are not provider acceptance, production-registry acceptance, a development
 publication or a release. A consumer policy pinned to a hosted identity rejects them. Their lane is
 `unqualified-local-execution`.
 
-Status: Environment admission of loopback destinations and aggregate-route publication with ephemeral-key
-signing and pull-back verification are implemented. Object-store operation under the profile is deferred and
-refused before work;
-[reconciliation](reconciliation/adr-20.md) records status.
+Status: Environment admission of loopback destinations, aggregate-route publication with ephemeral-key
+signing and pull-back verification, the full-mirror copy and its S3-only consumption in the local lane are
+implemented. Per-output publication and selective boot publication under the profile are deferred and
+refused before work; [reconciliation](reconciliation/adr-20.md) records status.
 
 ### 7. Operator release registration — deferred
 
