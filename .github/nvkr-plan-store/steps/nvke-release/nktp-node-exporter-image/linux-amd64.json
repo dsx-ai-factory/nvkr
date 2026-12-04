@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:eb587f751d87068b114e2d0b8ce9991a5b0d7e2c3e38c5431e554d498ea77cc9",
-  "catalogDigest": "sha256:0ed204bc14e11e5cbda685036fd99329010652f2e4713ed8fd3e3f3df6a5a9b8",
+  "catalogDigest": "sha256:fa5548d1c1dfb09c02428eebe4b2758ec22b33b9c240703c051f96726cde0846",
   "components": [
     "nktp-node-exporter-image"
   ],

@@ -20,6 +20,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/kubeprofile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/testresults"
 )
@@ -98,6 +99,9 @@ func TestConfigurationAdmissionBeforeIO(t *testing.T) {
 	}
 }
 func TestKubeconfigAdmission(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("private kubeconfig admission requires Linux or macOS")
+	}
 	for _, tc := range []struct{ name, raw, context, message string }{
 		{"embedded token", kubeFixture, "exact", ""},
 		{"embedded client certificate", strings.Replace(kubeFixture, "token: private-token", "client-certificate-data: Y2VydA==\n    client-key-data: a2V5", 1), "exact", ""},
@@ -116,7 +120,15 @@ func TestKubeconfigAdmission(t *testing.T) {
 		{"nonempty preferences", strings.Replace(kubeFixture, "preferences: {}", "preferences: {colors: true}", 1), "exact", "preferences unsupported"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := checkKubeconfig([]byte(tc.raw), tc.context)
+			path := filepath.Join(t.TempDir(), "kubeconfig")
+			if err := os.WriteFile(path, []byte(tc.raw), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			a, err := kubeprofile.Admit(t.Context(), path, blobDigest([]byte(tc.raw)), tc.context)
+			if a != nil {
+				defer a.Close()
+			}
+			err = kubeconfigAdmissionFailure(t.Context(), err)
 			if tc.message == "" {
 				if err != nil {
 					t.Fatal(err)

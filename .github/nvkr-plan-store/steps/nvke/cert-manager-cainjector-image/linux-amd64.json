@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:d15a354ffc1bdc69d020a0c4f76f85e505f3e7eb944a2d80872dda8c0ff366b4",
-  "catalogDigest": "sha256:0ed204bc14e11e5cbda685036fd99329010652f2e4713ed8fd3e3f3df6a5a9b8",
+  "catalogDigest": "sha256:fa5548d1c1dfb09c02428eebe4b2758ec22b33b9c240703c051f96726cde0846",
   "components": [
     "cert-manager-cainjector-image"
   ],

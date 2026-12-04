@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:d73672244fa7ed51044ae2c8654eae25e0921f567ba480e3f92626361bd9948a",
-  "catalogDigest": "sha256:0ed204bc14e11e5cbda685036fd99329010652f2e4713ed8fd3e3f3df6a5a9b8",
+  "catalogDigest": "sha256:fa5548d1c1dfb09c02428eebe4b2758ec22b33b9c240703c051f96726cde0846",
   "components": [
     "spire-crds-chart"
   ],

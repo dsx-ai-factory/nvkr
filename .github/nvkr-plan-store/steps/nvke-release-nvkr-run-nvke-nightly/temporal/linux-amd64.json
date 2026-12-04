@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:e09c78f63d4bcdbf48bb19ccbd75395aba819a3d8dbd48f88bca8364ea11f6fe",
-  "catalogDigest": "sha256:0ed204bc14e11e5cbda685036fd99329010652f2e4713ed8fd3e3f3df6a5a9b8",
+  "catalogDigest": "sha256:fa5548d1c1dfb09c02428eebe4b2758ec22b33b9c240703c051f96726cde0846",
   "components": [
     "temporal-chart"
   ],

@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-os-arm64-nvidia-local-kvm",
-  "requiresCatalogDigest": "sha256:001ccdb959cb97054d3721d9e94389da98e6e47976be6375d4d1f648689e6453",
+  "requiresCatalogDigest": "sha256:074f984cc554600dbfbbf9f6b0dee18164e9af818f4fddb1455695af9b7133c4",
   "components": {
     "nvke-node-image": {
       "component": {

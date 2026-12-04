@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvsentinel-os-ubuntu2604-arm64",
-  "requiresCatalogDigest": "sha256:283c375c81a0024d4d146ee505f516de58b577e241f31ccca2e45952aca5e662",
+  "requiresCatalogDigest": "sha256:5132dd097143601d6d7d9418c833cefdfbe88d310a44b5aa8835b44a72e0bccf",
   "components": {
     "nvke-cni-ovn": {
       "component": {
@@ -47,7 +47,7 @@
         "tag": "12ca20e67b516f1a023da85a22deeaf8d2d70d0b",
         "commit": "12ca20e67b516f1a023da85a22deeaf8d2d70d0b",
         "treeHash": "0b393737bebdd8b1ed44827fc1155189bb74aaa0",
-        "toolchainImage": "moby/buildkit@sha256:80b15f0735e87bab7bf59ec4d695dfb4a7cfb25521cf56dc75d6f256285b63ef",
+        "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
         "outputType": "oci-image",
         "buildCommand": [
           "sh",

@@ -352,16 +352,13 @@
       "name": "temporal-ui-image-arm64"
     }
   ],
-  "catalogDigest": "sha256:0ed204bc14e11e5cbda685036fd99329010652f2e4713ed8fd3e3f3df6a5a9b8",
+  "catalogDigest": "sha256:fa5548d1c1dfb09c02428eebe4b2758ec22b33b9c240703c051f96726cde0846",
   "catalogSnapshots": {
-    "sha256:0ed204bc14e11e5cbda685036fd99329010652f2e4713ed8fd3e3f3df6a5a9b8": {
-      "file": ".github/nvkr-plan-store/plan/catalog-nvke@c3b6aeb303ec.json"
+    "sha256:29ac8b6753f53a58dd961e2a361dbe14a6ff30c66356cc073cd445b57111e4a0": {
+      "file": ".github/nvkr-plan-store/plan/catalog-node-images@b627062d79f7.json"
     },
-    "sha256:1b4d0c20479c6aa453df8a39048723ff98ea8b7a46b9075dd2c1f37fbae94ff6": {
-      "file": ".github/nvkr-plan-store/plan/catalog-node-images@47413dcb49e9.json"
-    },
-    "sha256:5ddd90415ee9b64c93e0dc674e8b3bc66ed585644f051489fd67f2f1ff7f2bb3": {
-      "file": ".github/nvkr-plan-store/plan/catalog-node-images@77b7dbefab98.json"
+    "sha256:662fc956a4d9af464ff76b0ade5227c738c47dc0dafcd1dc3a8ccfd2ea0ba670": {
+      "file": ".github/nvkr-plan-store/plan/catalog-node-images@d01a130d04f9.json"
     },
     "sha256:846dcc17957d283482e241ed117d4d61060b1a37930c85f2a799e3de717ba092": {
       "file": ".github/nvkr-plan-store/plan/catalog-runtime-dependencies@d79f8fcceb24.json"
@@ -374,6 +371,9 @@
     },
     "sha256:ea5bcd6bda3fee1e6844ac2e03f0825952491e88d1ab23f9fb20ee62369ebcd0": {
       "file": ".github/nvkr-plan-store/plan/catalog-tools@25fa364cb30b.json"
+    },
+    "sha256:fa5548d1c1dfb09c02428eebe4b2758ec22b33b9c240703c051f96726cde0846": {
+      "file": ".github/nvkr-plan-store/plan/catalog-nvke@afaba3dc28f2.json"
     }
   },
   "composition": {
@@ -390,7 +390,7 @@
   "environmentDigest": "sha256:6cfc17a822fe089862a222c5a5894abb9434cd5dbc253480b6c2947d46e0d3ed",
   "environmentPath": "inputs/environments/github-development.yaml",
   "generatorVersion": "dev (unknown)",
-  "graphDigest": "sha256:686975c8f17c11915edc7147945bbe6672f1d527e467c2a14c6b0941d4609c46",
+  "graphDigest": "sha256:99f2d0a5fb202024216fdf2ed6cec82b72a273348e01eb6ea4b88f6f1767fabe",
   "lifecycleOutputs": {
     "file": ".github/nvkr-plan-store/plan/outputs-nvke.json"
   },

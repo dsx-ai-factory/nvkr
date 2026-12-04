@@ -1,20 +1,20 @@
 {
   "appliedOverlays": [
     {
-      "inputCatalogDigest": "sha256:c659bf60eaa0559efbd48643315a5e9e12a9ca9ba583342f0aa398da1e213949",
+      "inputCatalogDigest": "sha256:7f8184f209a9aeb4638afe10b9e15b6bddfcebb98aa80988a3ecffcf81e5d9c7",
       "name": "nvke-native-toolchains",
-      "outputCatalogDigest": "sha256:1b4d0c20479c6aa453df8a39048723ff98ea8b7a46b9075dd2c1f37fbae94ff6",
-      "overlayDigest": "sha256:d2e4219587f03e75a46e19e180999975d2c30cb5f6e7b7a3b063fd1c657938c3"
+      "outputCatalogDigest": "sha256:29ac8b6753f53a58dd961e2a361dbe14a6ff30c66356cc073cd445b57111e4a0",
+      "overlayDigest": "sha256:813b60d28d38ecb7f8ccbf0680ca9f1ee5172de2a23b42990c60facc3726d847"
     },
     {
-      "inputCatalogDigest": "sha256:1b4d0c20479c6aa453df8a39048723ff98ea8b7a46b9075dd2c1f37fbae94ff6",
+      "inputCatalogDigest": "sha256:29ac8b6753f53a58dd961e2a361dbe14a6ff30c66356cc073cd445b57111e4a0",
       "name": "nvke-os-ubuntu24",
-      "outputCatalogDigest": "sha256:5ddd90415ee9b64c93e0dc674e8b3bc66ed585644f051489fd67f2f1ff7f2bb3",
-      "overlayDigest": "sha256:2f88522537766c804a2b91e460189d47dc7ab5f1fa6b895dca206b01102b80c0"
+      "outputCatalogDigest": "sha256:662fc956a4d9af464ff76b0ade5227c738c47dc0dafcd1dc3a8ccfd2ea0ba670",
+      "overlayDigest": "sha256:8326209eebf2d0516d5cb6c65abe580586d45e9b663edb5c021cb5d7dde325c1"
     }
   ],
-  "buildDigest": "sha256:265fcf241c5fe76174f0f8384a48a0c904a79e8b089375d4c06567c9b7f1e07d",
-  "catalogDigest": "sha256:5ddd90415ee9b64c93e0dc674e8b3bc66ed585644f051489fd67f2f1ff7f2bb3",
+  "buildDigest": "sha256:9c6865ee763519dfbc670ba41fa7b64eb245d51ba1502a08f7c894ebf2d1a457",
+  "catalogDigest": "sha256:662fc956a4d9af464ff76b0ade5227c738c47dc0dafcd1dc3a8ccfd2ea0ba670",
   "components": [
     "dsx-imds-node-attestor-agent",
     "nvke-agent",
@@ -881,7 +881,7 @@
         "id": "build-ovn-kube-ubuntu",
         "kind": "build",
         "needs": [
-          "fetch-source-cf1266760164ee1f78d52cdae26ac814a7f02404bffbd484b73eda017ef47f2a"
+          "fetch-source-ac656aab9f908156600d00333c02605054d86e088edd08116c3af2d48deeae56"
         ],
         "network": "default",
         "outputType": "oci-image",
@@ -894,11 +894,11 @@
         ],
         "platform": "linux/amd64",
         "sourceCommit": "8af51273d52dfa07454435d18d37230e582d797a",
-        "sourceDest": "source-cf1266760164ee1f78d52cdae26ac814a7f02404bffbd484b73eda017ef47f2a",
+        "sourceDest": "source-ac656aab9f908156600d00333c02605054d86e088edd08116c3af2d48deeae56",
         "sourceReadOnly": true,
         "sourceTreeHash": "c4a54b0b3b615e5bd6df2d591451d7ab03dffc08",
-        "toolchain": "moby/buildkit@sha256:80b15f0735e87bab7bf59ec4d695dfb4a7cfb25521cf56dc75d6f256285b63ef",
-        "vendorSpecDigest": "sha256:21687f128768974ac8bcdb14ba9906a8bed7006248c4d8fcfcb5eb3a67785f00",
+        "toolchain": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
+        "vendorSpecDigest": "sha256:aaf5ebb875afcad68e05c4b32ddf59e6c9616d9085effdbfb252d38b2c989e40",
         "version": "2.4.2",
         "workdir": "/src",
         "writeDir": "nvkr-output"
@@ -1102,14 +1102,14 @@
       },
       {
         "commit": "8af51273d52dfa07454435d18d37230e582d797a",
-        "dest": "source-cf1266760164ee1f78d52cdae26ac814a7f02404bffbd484b73eda017ef47f2a",
-        "id": "fetch-source-cf1266760164ee1f78d52cdae26ac814a7f02404bffbd484b73eda017ef47f2a",
+        "dest": "source-ac656aab9f908156600d00333c02605054d86e088edd08116c3af2d48deeae56",
+        "id": "fetch-source-ac656aab9f908156600d00333c02605054d86e088edd08116c3af2d48deeae56",
         "kind": "fetch",
         "network": "default",
         "repo": "https://github.com/dsx-ai-factory/ovn-kubernetes",
         "treeHash": "c4a54b0b3b615e5bd6df2d591451d7ab03dffc08",
-        "vendorImage": "moby/buildkit@sha256:80b15f0735e87bab7bf59ec4d695dfb4a7cfb25521cf56dc75d6f256285b63ef",
-        "vendorSpecDigest": "sha256:21687f128768974ac8bcdb14ba9906a8bed7006248c4d8fcfcb5eb3a67785f00"
+        "vendorImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
+        "vendorSpecDigest": "sha256:aaf5ebb875afcad68e05c4b32ddf59e6c9616d9085effdbfb252d38b2c989e40"
       },
       {
         "commit": "643e5eb773a5d9834564089461403e1c16f37b64",
@@ -1613,7 +1613,7 @@
       "repo": "https://github.com/dsx-ai-factory/ovn-kubernetes",
       "sourceDateEpoch": 1792137152,
       "tag": "v2.4.2",
-      "toolchainImage": "moby/buildkit@sha256:80b15f0735e87bab7bf59ec4d695dfb4a7cfb25521cf56dc75d6f256285b63ef",
+      "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
       "treeHash": "c4a54b0b3b615e5bd6df2d591451d7ab03dffc08",
       "writeDir": "nvkr-output"
     },

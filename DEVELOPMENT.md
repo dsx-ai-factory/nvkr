@@ -21,8 +21,6 @@ hash-locked dependencies are already cached.
 Python is optional for the Packer observer's script-specific tests, which skip when `python3` is absent.
 The Packer toolchain image retains Python for that observer and NVKE's image-input composer. NVKE's
 native deployment scripts also require Python on the execution host; see the native demo prerequisites.
-The restated-status check in `make check` diffs against `origin/main`; set `STATUS_BASE` when your base
-branch has another name, and fetch full history in a shallow clone.
 On macOS with Homebrew, install the additional JSON and timeout tools with:
 
 ```sh
@@ -221,7 +219,7 @@ ARC/KVM or private registry. The target creates and stops its own digest-pinned 
 Enable Actions in the fork; manual dispatch requires the workflow to be registered on its default branch.
 Public image/module downloads need network access. Compiler parallelism is bounded to two; the harness
 has a twelve-minute deadline and the hosted job has a fifteen-minute budget. These are limits, not
-measured performance guarantees; [reconciliation](docs/adr/reconciliation/adr-18.md) records exercised scope.
+measured performance guarantees.
 
 The scenario derives scratch inputs from the maintained [hello example](demos/hello/README.md). It keeps
 hello's output catalog, uses the NVKE module-tags base for action pins, and selects the native platform,
@@ -335,7 +333,7 @@ development packages. Use the same dedicated development package principal for s
 read and cleanup tokens: the stage token creates run/attempt-derived packages that cannot be
 granted to separate accounts before dispatch. The release writer needs read/write access to these
 packages, the release reader needs read access, and cleanup needs delete/admin access. Verify the
-actual token scopes and package ACLs; see [staging acceptance](docs/adr/reconciliation/adr-20.md#support-by-owner).
+actual token scopes and package ACLs.
 A missing or under-scoped stage writer fails in the fixed push step after the disk build has completed;
 the build does not preflight these credentials.
 The staged digest and bounded controls travel through Actions metadata. The release job reads the
@@ -400,9 +398,7 @@ After locator transfers expire, start a complete new Run.
 The maintained GPU-site development qualifier and native smoke worker are
 `.github/workflows/nvkr-dev-qualify.yml` and `.github/workflows/nvkr-dev-smoke.yml`.
 `make pipeline-dev-generate` regenerates these with the other maintained owners.
-Use the separate development qualification policy for a development Run; see
-[ADR-26 reconciliation](docs/adr/reconciliation/adr-26.md#support-by-owner) for hosted acceptance and the
-separate local composite rehearsal boundary. Generating workflows does not establish hosted qualification.
+Use the separate development qualification policy for a development Run. Generating workflows does not establish hosted qualification.
 
 ### Disposable registry cleanup
 
@@ -445,8 +441,7 @@ CI come from its selected catalog and lock, rather than edits to rendered YAML.
 
 Pull requests check both producer bundles and the qualification pair. The maintained publication route admits default-branch manual dispatch;
 only its isolated artifact-signing and SBOM-attestation jobs receive OIDC minting permission. Generic hosted
-runners are the default, with ADR-18's explicitly admitted native ARC disk routes. Dated validation-branch
-exceptions and completed Runs are scoped in [reconciliation](docs/adr/reconciliation/README.md).
+runners are the default, with ADR-18's explicitly admitted native ARC disk routes.
 
 ## Test timing and cache use
 
@@ -539,7 +534,6 @@ NVKR_TEST_DISK_EVIDENCE_RUNTIME=1 go test -race ./pkg/nvkr/factory \
 
 An opted-in run fails on inadequate capacity rather than skipping its positive case. It checks public
 owner/receipt/export boundaries, without executing Docker, Packer, guestfish, Syft or a real NVKE image.
-Actual native disk build/inspection evidence remains separately scoped in the evidence index.
 
 The independent Debian inspector API regression requires native Linux amd64 or arm64. Use the locked Syft
 archive pins and executable measurement procedure in
@@ -563,8 +557,7 @@ inventory, under the selected Syft version. It does not test corrupted payload m
 is rejected by dependency SBOM attachment and serialized BOM validation. Factory callers retain the ordinary
 dependency API; no maintained factory output invokes this separate diagnostic. This is not delivered-package
 inspection, payload dependency coverage, installation, signing or publication.
-See [the dependency SBOM reference](docs/dependency-sboms.md) and the
-[dated local fixture observation](docs/adr/reconciliation/external-run-references.md#external-run-references). Native amd64 execution
+See [the dependency SBOM reference](docs/dependency-sboms.md). Native amd64 execution
 has not been recorded. Rerun the opt-in regression when changing either the factory catalog Syft pin or the
 Syft pin in `toolchains/nvkr-disk-inspect`; record which selected native executable was exercised.
 
@@ -603,7 +596,7 @@ Catalog resolution, pin maintenance, and producer admission have distinct files 
 | Delivery | `delivery` |
 | Public adapters | `client/v1`, `cmd/nvkr` — delegate authority |
 
-Read the relevant current ADR and [reconciliation row](docs/adr/reconciliation/README.md) before changing authority.
+Read the relevant current ADR before changing authority.
 Use package-issued opaque receipts, admit capabilities before side effects, validate the complete graph at
 executable boundaries, and preserve exact subject/policy identities. Low-level diagnostic APIs cannot turn
 caller-authored descriptions into authority.
@@ -615,8 +608,7 @@ identifies active references; historical drafts and dated evidence do not overri
 
 Run the opt-in integration test locally. The manual **GitLab Docker acceptance** workflow remains
 available, but its standard `ubuntu-24.04` runner does not guarantee the disk requirement below.
-See the [GitLab acceptance ledger](docs/adr/reconciliation/adr-18.md#gitlab-ordinary-unsigned-profile)
-for recorded execution scope. The workflow's [`nvkectl` job](.github/workflows/gitlab-docker.yml)
+The workflow's [`nvkectl` job](.github/workflows/gitlab-docker.yml)
 has a fixed `runs-on: ubuntu-24.04`; dispatch offers no runner selector. Before dispatch, change that
 job's `runs-on` to an adequately sized GitHub-hosted runner configured for the repository, or use
 the local path below.
