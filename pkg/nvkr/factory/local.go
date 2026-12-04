@@ -517,9 +517,13 @@ func admitLocalPublicationProfile(plan *Plan, options LocalRunOptions) error {
 // localSigningKeyPath returns the explicit absolute path of an existing regular
 // key file. Its bytes are read only by the signer, inside its private workspace.
 func localSigningKeyPath() (string, error) {
-	// Every reader of the key shares this refusal: run local admission and the
+	// Every reader of the key shares these refusals: run local admission and the
 	// sign operations of a directly executed node. The builder is profile-bound,
 	// but a hosted marker beside a developer key would still make the Run ambiguous.
+	// Public-key verification never reads the key, so it stays available on any host.
+	if runtime.GOOS != "linux" {
+		return "", e.New(e.CodeEngineCapability, "local publication profile signing requires Linux execution")
+	}
 	if strings.TrimSpace(os.Getenv("GITHUB_ACTIONS")) != "" {
 		return "", e.New(e.CodeEngineCapability, "local publication profile cannot sign inside GitHub Actions")
 	}

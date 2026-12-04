@@ -206,10 +206,12 @@ func TestLocalPublicationRunAdmission(t *testing.T) {
 	if err := os.WriteFile("cosign.key", []byte("synthetic"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	keyless := localPublicationPlan(t, func(environment *authored.Environment) {
+		environment.Signing.Identity = "^" + regexp.QuoteMeta("developer@example.com") + "$"
+		environment.Signing.Issuer = "https://accounts.google.com"
+		environment.LocalPublication = &authored.LocalPublication{Signer: authored.LocalSignerPublicKeyless}
+	})
 	// Every non-dry-run row is refused off Linux before its own check.
-	linux := func(code e.Code) e.Code {
-		return map[bool]e.Code{true: code, false: e.CodeEngineCapability}[runtime.GOOS == "linux"]
-	}
 	for _, tc := range []struct {
 		name    string
 		plan    *Plan
@@ -227,6 +229,7 @@ func TestLocalPublicationRunAdmission(t *testing.T) {
 		{"publish with a key directory", plan, filepath.Dir(key), "", LocalRunOptions{Publish: true}, linux(e.CodeTrustPolicyMissing)},
 		{"publish inside GitHub Actions", plan, key, "true", LocalRunOptions{Publish: true}, linux(e.CodeEngineCapability)},
 		{"publish with private Sigstore", sigstore, key, "", LocalRunOptions{Publish: true}, linux(e.CodeEngineCapability)},
+		{"publish with public keyless", keyless, key, "", LocalRunOptions{Publish: true}, linux(e.CodeEngineCapability)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(LocalSigningKeyVariable, tc.key)
@@ -239,8 +242,18 @@ func TestLocalPublicationRunAdmission(t *testing.T) {
 				return
 			}
 			assertFactoryErrorCode(t, err, tc.code)
+			// A deferred signer is refused for itself, with a key present and no hosted marker.
+			if signer := tc.plan.Environment.LocalPublication.Signer; runtime.GOOS == "linux" && signer != authored.LocalSignerEphemeralKey &&
+				!strings.Contains(err.Error(), signer+" signing is not implemented") {
+				t.Fatalf("%s signer refused for another reason: %v", signer, err)
+			}
 		})
 	}
+}
+
+// linux maps an expected refusal to the profile's Linux gate on other hosts.
+func linux(code e.Code) e.Code {
+	return map[bool]e.Code{true: code, false: e.CodeEngineCapability}[runtime.GOOS == "linux"]
 }
 
 func TestLocalPublicationObjectStoreRefusalNamesTheProfile(t *testing.T) {
@@ -267,11 +280,13 @@ func TestLocalPublicationSignerUsesTheEphemeralKey(t *testing.T) {
 		kind, key, private string
 		code               e.Code
 	}{
-		{NodeSign, key, key, ""},
-		{NodeAttestEvidence, key, key, ""},
+		// Signing reads the key and shares the profile's Linux gate; public-key
+		// verification needs no key and runs on any host.
+		{NodeSign, key, key, linux("")},
+		{NodeAttestEvidence, key, key, linux("")},
 		{NodePublish, "", "", ""},
 		{NodeVerifyPublication, "", "", ""},
-		{NodeSign, "", "", e.CodeTrustPolicyMissing},
+		{NodeSign, "", "", linux(e.CodeTrustPolicyMissing)},
 		{NodeBuild, key, "", e.CodeEngineCapability},
 	} {
 		t.Run(tc.kind+"/"+tc.key, func(t *testing.T) {
@@ -297,8 +312,8 @@ func TestLocalPublicationSignerUsesTheEphemeralKey(t *testing.T) {
 }
 
 // The direct-node path shares the profile's refusals: a sign operation inside
-// GitHub Actions never receives the key, and the builder stays local even with
-// hosted run variables present.
+// GitHub Actions or off Linux never receives the key, and the builder stays
+// local even with hosted run variables present.
 func TestLocalPublicationDirectNodeSharesTheProfileRefusals(t *testing.T) {
 	plan := localPublicationPlan(t)
 	key := filepath.Join(t.TempDir(), "cosign.key")
@@ -328,7 +343,10 @@ func TestLocalPublicationDirectNodeSharesTheProfileRefusals(t *testing.T) {
 		t.Fatalf("profile builder = %q, want the local builder", run.BuilderID())
 	}
 	t.Setenv("GITHUB_ACTIONS", "")
-	if _, err := productionOCISigner(t.Context(), plan, node, artifacts); err != nil {
+	_, err = productionOCISigner(t.Context(), plan, node, artifacts)
+	if code := linux(""); code != "" {
+		assertFactoryErrorCode(t, err, code)
+	} else if err != nil {
 		t.Fatal(err)
 	}
 }
