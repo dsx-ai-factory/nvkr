@@ -1,6 +1,6 @@
 {
-  "buildDigest": "sha256:8af9dfb467428b3e738c285023fc1a63d0e9ce1e5cc50d212f626601918706ab",
-  "catalogDigest": "sha256:84b9ecc3946d2ff92d75a413f45c9fffc7fb54f198589e5da8158ec6f397bbd2",
+  "buildDigest": "sha256:18ecc8214c930b22afd693730cda5cdffacd4ae8d45638554b0f3205fd477377",
+  "catalogDigest": "sha256:d3734481c55c59d2e58ed45f3a184b0f6775af191aae1c6aeb71bf8823893a50",
   "components": [
     "capnico-controller"
   ],
@@ -56,31 +56,31 @@
         "id": "build-capnico-controller",
         "kind": "build",
         "needs": [
-          "fetch-source-dd9e8997ac5820a246ca1cb74549be46e3ee7669a17d947a754b45eff552246b"
+          "fetch-source-1e302e0158c044542022f7a1ee03ab22fa96b9ec554ae90efea95b63d3d9e073"
         ],
         "network": "default",
         "outputType": "oci-image",
         "platform": "linux/arm64",
         "sourceCommit": "30882520888ab7bb75d125cb7bb9aa89e48acd6a",
-        "sourceDest": "source-dd9e8997ac5820a246ca1cb74549be46e3ee7669a17d947a754b45eff552246b",
+        "sourceDest": "source-1e302e0158c044542022f7a1ee03ab22fa96b9ec554ae90efea95b63d3d9e073",
         "sourceReadOnly": true,
         "sourceTreeHash": "4bc81a40160d655bddaadc1b96f9413703351b0e",
-        "toolchain": "moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4",
-        "vendorSpecDigest": "sha256:c5d8e2b1623e31ad8864aa9b8cf823cca004f3f45fa490a18f63aaf839216c62",
+        "toolchain": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
+        "vendorSpecDigest": "sha256:aaf5ebb875afcad68e05c4b32ddf59e6c9616d9085effdbfb252d38b2c989e40",
         "version": "0.0.45",
         "workdir": "/src",
         "writeDir": "bin"
       },
       {
         "commit": "30882520888ab7bb75d125cb7bb9aa89e48acd6a",
-        "dest": "source-dd9e8997ac5820a246ca1cb74549be46e3ee7669a17d947a754b45eff552246b",
-        "id": "fetch-source-dd9e8997ac5820a246ca1cb74549be46e3ee7669a17d947a754b45eff552246b",
+        "dest": "source-1e302e0158c044542022f7a1ee03ab22fa96b9ec554ae90efea95b63d3d9e073",
+        "id": "fetch-source-1e302e0158c044542022f7a1ee03ab22fa96b9ec554ae90efea95b63d3d9e073",
         "kind": "fetch",
         "network": "default",
         "repo": "https://github.com/dsx-ai-factory/cluster-api-provider-nico",
         "treeHash": "4bc81a40160d655bddaadc1b96f9413703351b0e",
-        "vendorImage": "moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4",
-        "vendorSpecDigest": "sha256:c5d8e2b1623e31ad8864aa9b8cf823cca004f3f45fa490a18f63aaf839216c62"
+        "vendorImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
+        "vendorSpecDigest": "sha256:aaf5ebb875afcad68e05c4b32ddf59e6c9616d9085effdbfb252d38b2c989e40"
       },
       {
         "id": "verify",
@@ -115,7 +115,7 @@
       "repo": "https://github.com/dsx-ai-factory/cluster-api-provider-nico",
       "sourceDateEpoch": 1789170151,
       "tag": "v0.0.45",
-      "toolchainImage": "moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4",
+      "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
       "treeHash": "4bc81a40160d655bddaadc1b96f9413703351b0e",
       "writeDir": "bin"
     }

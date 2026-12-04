@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-nightly-site-go-1-27-4",
-  "requiresCatalogDigest": "sha256:84b9ecc3946d2ff92d75a413f45c9fffc7fb54f198589e5da8158ec6f397bbd2",
+  "requiresCatalogDigest": "sha256:d3734481c55c59d2e58ed45f3a184b0f6775af191aae1c6aeb71bf8823893a50",
   "components": {
     "nvke-controller-native-site": {
       "component": {
@@ -16,7 +16,7 @@
         "tag": "v0.23.0",
         "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
         "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
-        "toolchainImage": "moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4",
+        "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
         "outputType": "oci-image",
         "buildCommand": [
           "sh",

@@ -56,6 +56,14 @@ func testGeneratedTextMerge(t *testing.T, change func(*githubStabilityInputs), w
 	right, combined := mergeProfileBundle(t, rightPlan), mergeProfileBundle(t, combinedPlan)
 	baseFiles, leftFiles := mergeProfileFiles(t, base), mergeProfileFiles(t, left)
 	rightFiles, combinedFiles := mergeProfileFiles(t, right), mergeProfileFiles(t, combined)
+	if maps.EqualFunc(baseFiles, leftFiles, bytes.Equal) || maps.EqualFunc(baseFiles, rightFiles, bytes.Equal) {
+		t.Fatal("both independent changes must alter the generated inventory")
+	}
+	if base.PlanPath == "" || base.PlanPath != left.PlanPath || base.PlanPath != right.PlanPath ||
+		len(baseFiles[base.PlanPath]) == 0 || len(leftFiles[left.PlanPath]) == 0 || len(rightFiles[right.PlanPath]) == 0 ||
+		bytes.Equal(baseFiles[base.PlanPath], leftFiles[left.PlanPath]) || bytes.Equal(baseFiles[base.PlanPath], rightFiles[right.PlanPath]) {
+		t.Fatal("both independent changes must alter the same Plan root")
+	}
 	for _, order := range []struct {
 		name         string
 		ours, theirs map[string][]byte
@@ -90,8 +98,8 @@ func testGeneratedTextMerge(t *testing.T, change func(*githubStabilityInputs), w
 					if !bytes.Equal(merged[name], combined.Files[name]) {
 						if _, existed := base.Files[name]; existed || !strings.Contains(name, "bootstrap-linux-arm64") ||
 							!bytes.Equal(merged[name], right.Files[name]) ||
-							!bytes.Contains(merged[name], []byte("main.commit=deadbeef")) ||
-							!bytes.Contains(combined.Files[name], []byte("main.commit=cafefeed")) {
+							!bytes.Contains(merged[name], []byte("-X main.version=v1.2.3 -X main.commit=deadbeef")) ||
+							!bytes.Contains(combined.Files[name], []byte("-X main.version=v1.2.4 -X main.commit=cafefeed")) {
 							t.Fatalf("unexpected stale member: %s", name)
 						}
 						stalePath = name

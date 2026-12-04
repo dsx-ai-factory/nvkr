@@ -19,7 +19,7 @@ import (
 
 func TestDerivedInventoryProvenanceBindsObservedMaterials(t *testing.T) {
 	definition, environment, stack := derivedTestInputs(t)
-	plan, err := Compile(t.Context(), definition, environment, stack, "test")
+	plan, err := compileHistoricalInventory(t.Context(), definition, environment, stack, "test")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -251,6 +251,20 @@ func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
 		if leaf.Name == "local" {
 			deprecatedNames(jsonOutputFormat(leaf), map[string]string{"--json": "--format json"})
 		}
+		if leaf.Hidden {
+			continue
+		}
+		switch leaf.Name {
+		case "plan", "graph", "diff":
+			leaf.Category = "plan"
+		case "generate", "local":
+			leaf.Category = "execute"
+		case "check-artifacts", "qualify", "qualify-local":
+			leaf.Category = "evidence"
+		case "inspect", "list", "index":
+			leaf.Category = "records"
+		}
 	}
+	command.CustomHelpTemplate = stageHelpTemplate("plan", "execute", "evidence", "records")
 	return command
 }

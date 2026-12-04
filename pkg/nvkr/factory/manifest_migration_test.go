@@ -228,6 +228,10 @@ func TestPathTreeRejectsAmbiguity(t *testing.T) {
 			}
 			_, err := LoadPlanContext(t.Context(), filepath.Join(root, next.PlanPath))
 			assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+			want := map[string]string{"unknown storage": "unknown Plan storage format", "graph digest": "Plan tree v4 cannot store graphDigest"}[mutation]
+			if want != "" && !strings.Contains(err.Error(), want) {
+				t.Fatalf("wrong refusal: %v, want %q", err, want)
+			}
 		})
 	}
 }
@@ -277,6 +281,29 @@ func TestPathManifestRetirement(t *testing.T) {
 				t.Fatal(err)
 			}
 			assertFactoryErrorCode(t, checkRetiredGeneratedMembers(t.Context(), root, []GeneratedMember{member}), e.CodePipelineDrift)
+		})
+	}
+}
+
+func TestPathManifestRetirementDoesNotReadUnhashedPayload(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		t.Run(map[bool]string{false: "path ownership", true: "legacy digest"}[legacy], func(t *testing.T) {
+			root := t.TempDir()
+			member := GeneratedMember{Path: ".github/nvkr-run/obsolete.json", Mode: 0o644}
+			if legacy {
+				member.SHA256 = pipeline.FileDigest([]byte("original"))
+			}
+			filename := filepath.Join(root, member.Path)
+			writeGeneratedFixture(t, filename, nil)
+			if err := os.Truncate(filename, maxGeneratedFileBytes+1); err != nil {
+				t.Fatal(err)
+			}
+			err := checkRetiredGeneratedMembers(t.Context(), root, []GeneratedMember{member})
+			if legacy {
+				assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+			} else if err != nil {
+				t.Fatal("path-owned retirement unnecessarily read oversized obsolete bytes", err)
+			}
 		})
 	}
 }

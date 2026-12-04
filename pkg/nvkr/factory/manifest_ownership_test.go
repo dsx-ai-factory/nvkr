@@ -5,6 +5,7 @@ package factory
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -125,6 +126,92 @@ func TestPathManifestSharedOwnership(t *testing.T) {
 				if err := CheckGeneratedBundle(t.Context(), root, bundle); err != nil {
 					t.Fatal("accepted write did not reproduce the old writer's exact bytes", err)
 				}
+			}
+		})
+	}
+}
+
+func TestPathManifestMixedSelectedOwnership(t *testing.T) {
+	const shared = PlanStoreDirectory + "/plan/mixed-selected.json"
+	original, modified, replacement := []byte(`{"value":"original"}`), []byte(`{"value":"hand edited"}`), []byte(`{"value":"replacement"}`)
+	for _, mode := range []string{"replacement", "retirement"} {
+		for _, mixed := range []bool{false, true} {
+			for _, reverse := range []bool{false, true} {
+				name := mode + "/" + map[bool]string{false: "legacy only", true: "mixed"}[mixed] + "/" + map[bool]string{false: "forward", true: "reverse"}[reverse]
+				t.Run(name, func(t *testing.T) {
+					root := t.TempDir()
+					var incoming []*GeneratedBundle
+					for i, owner := range []string{"first", "second"} {
+						layout := githubBundleLayout(owner)
+						prior := &GeneratedBundle{Engine: EngineGitHub, WorkflowPath: layout.workflowPath, ManifestPath: layout.manifestPath, PlanPath: layout.planPath,
+							Files:      map[string][]byte{layout.workflowPath: []byte("{}"), layout.planPath: []byte("{}"), shared: original},
+							PlanDigest: pipeline.FileDigest([]byte("fixture plan")), WorkflowDigest: pipeline.FileDigest([]byte("{}"))}
+						_, raw, err := ManifestFor(prior)
+						if err != nil {
+							t.Fatal(err)
+						}
+						if mixed && i == 1 {
+							raw = pathManifestFixture(t, prior)
+						}
+						writeGeneratedFixture(t, filepath.Join(root, prior.ManifestPath), raw)
+						next := *prior
+						next.Files = map[string][]byte{}
+						if mode == "replacement" {
+							next.Files[shared] = replacement
+						}
+						incoming = append(incoming, &next)
+					}
+					writeGeneratedFixture(t, filepath.Join(root, shared), modified)
+					if reverse {
+						incoming[0], incoming[1] = incoming[1], incoming[0]
+					}
+					// Exercise ownership preflight directly: no executable Plan or
+					// workflow authority is inferred from these tiny descriptions.
+					garbage, err := inspectPlanStoreSet(t.Context(), root, incoming, true)
+					if !mixed {
+						assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+						return
+					}
+					if err != nil {
+						t.Fatal("all selected mixed owners did not admit path ownership", err)
+					}
+					if mode == "retirement" {
+						if len(garbage) != 1 || garbage[0].Path != shared || garbage[0].SHA256 != pipeline.FileDigest(modified) {
+							t.Fatal("retirement did not bind the observed obsolete file", garbage)
+						}
+					} else if len(garbage) != 0 {
+						t.Fatal("replacement was incorrectly marked for retirement")
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestReadPathOwnedStoreMemberCancellation(t *testing.T) {
+	root := t.TempDir()
+	const name = PlanStoreDirectory + "/plan/cancellation.json"
+	raw := []byte("{}\n")
+	writeGeneratedFixture(t, filepath.Join(root, name), raw)
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+		code e.Code
+	}{
+		{"read", t.Context(), ""},
+		{"canceled read", canceled, e.CodeTimeout},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := readPathOwnedStoreMember(tc.ctx, root, name, maxPlanTreeBytes)
+			if tc.code != "" {
+				assertFactoryErrorCode(t, err, tc.code)
+				if len(got) != 0 {
+					t.Fatal("canceled read returned bytes")
+				}
+			} else if err != nil || !bytes.Equal(got, raw) {
+				t.Fatal("valid path-owned read failed", err)
 			}
 		})
 	}

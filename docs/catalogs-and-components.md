@@ -49,7 +49,7 @@ and flags in the argv array. This does not add a shell mode or execute a file du
 
 Before using script files beneath sibling fragments, note that toolchain repinning does not yet capture
 those files in its edited-fragment input set. Loading and snapshot replay work, but that maintenance
-operation fails closed. See the [current limitation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-22.md).
+operation fails closed.
 
 A source can serve several components. A pin set can derive several source or acquired-artifact versions
 from one upstream release's version file. Update those members through their owning source. Use
@@ -300,13 +300,23 @@ unrelated extras. Root-only selection does not expand dependencies automatically
 To see what to select, explain the root component:
 
 ```sh
-bin/nvkr catalog show --catalog inputs/catalogs/node-images nvke-node-fde-amd64
+bin/nvkr catalog inspect --catalog inputs/catalogs/node-images nvke-node-fde-amd64
 ```
 
 It prints the producer mode, exact pins and platforms, the sorted material closure, and every binding
 edge, including each consumer of a shared material. Add `--format json` for a machine-readable copy.
 It explains declarations only: it changes no Definition or lock, fetches and builds nothing, and a listed
 platform is not a claim that the current host can execute it.
+
+To print one source pin as JSON, use `catalog inspect --catalog <catalog-dir> --source <source> --format json`.
+The projection contains `commit` and `treeHash`, omitting other pin fields such as tags and tool pins.
+Add `--components` for a sorted list of source-built fetch consumers in the base registry, including an
+empty array when none exist. Prebuilt components are excluded; this list does not attest overlay replacement
+bytes. Retiring a workflow exception does not retire this public projection: removal follows ADR-17's
+two-minor-release compatibility window.
+The deprecated `catalog show` and `catalog source-pin` spellings remain accepted for two minor releases
+and print a notice to stderr. Catalog help groups commands under read, pin and maintain;
+Run help groups them under plan, execute, evidence and records. These headings do not add command levels.
 
 ## Acquired executables
 
@@ -361,7 +371,7 @@ components:
 ```
 
 `toolArgs` is the argument vector after the executable; there is no shell. Arguments may use only
-`{{.Output}}`, `{{.Arch}}` and `{{.Material "<binding>"}}`, and every `materials` binding needs a token.
+`{{.Output}}`, `{{.Arch}}`, `{{.Material "<binding>"}}` and `{{.File "<path>"}}`. Each material needs its own token or a declared directory token that contains its destination.
 `toolEnv` adds literal variables but cannot set `HOME`, `TMPDIR`, `TZ` or `LC_ALL`. The run has no network,
 so tool modes that push, download or sign keylessly fail. The toolchain image must provide `/bin/sh` and
 `/usr/bin/env` for the executor's fixed bootstrap.
@@ -371,11 +381,54 @@ leave exactly that one regular file. Like every selected component, the file is 
 An executable bundle installs it at `/usr/local/bin/<name>` with mode 0644, as it does tarball assets, never as
 an executable. A material is staged under its binding name, so name the binding with the
 extension the tool expects, such as `recipe.yaml` for AICR. For `outputType: oci-layout`, `{{.Output}}` is an
-absent path the tool creates, and it must leave exactly one OCI layout there. That form is reserved for bundle
-outputs, and selecting it fails until layout import is available. Execution requires Linux, and a Definition that selects `sbomTool` cannot yet include a
+absent path the tool creates, and it must leave exactly one OCI layout there. That form is admitted only for
+`bundle-oci` outputs, whose import owner validates and preserves the layout bytes. Execution requires Linux, and a Definition that selects `sbomTool` cannot yet include a
 `file` producer. [ADR-27](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0027-pinned-tool-producers.md)
-and [reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/README.md) record the
-remaining limits.
+records the remaining limits.
+
+## Designed management-bundle inputs
+
+[ADR-34](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0034-management-cluster-bundle-inputs.md)
+defines management-bundle inputs. Pinned-tool producers accept `files: [recipes, configs/site.yaml]`
+and resolve `{{.File "recipes"}}` or `{{.File "configs/site.yaml"}}` under `/nvkr/inputs/files/`.
+Paths are relative to the producer catalog. Captured bytes, executable bits, and complete directory
+membership travel with the Plan; execution does not reopen the checkout. The sorted manifest enters Build
+identity, so adding, removing, editing, or changing the executable bit of an input requires regeneration.
+
+A material binding such as `recipes/artifacts/inventory.yaml: inventory` places that authenticated regular
+file inside the staged recipe tree. `{{.File "recipes"}}` accounts for this binding; no additional Material
+token is required. Existing Material tokens and their escaped staging paths remain available. An authored
+file at the material destination, overlapping declarations within one producer, traversal, links, and special
+files are errors.
+The capture limits are 4 MiB per file, 32 MiB total, 1,024 entries including directories, and 16 directory
+levels beneath the catalog root. Existing catalog and compile-snapshot reader limits also apply, including
+their repository-relative path-depth bound. Staged files normalize to 0444 or 0555 according to their
+executable bits; directories normalize to 0555. Host read/write permissions and umask do not affect Build
+identity. The executor checks bytes, modes, and directory
+membership before launch; failed staging produces no result. Producer-owned directories are excluded from
+nested catalog discovery and toolchain refreshes. An NVKR registry inside an owned directory is an ownership error.
+
+The `release-inventory` builder emits a `file` with `schema: aicr-inventory-v1`; its `materials`
+name this Run's chart/image outputs and its `bindings` file enables plan-time name/kind checks. Inventory
+production follows sibling packaging and precedes recipe/bundle builds. Ordinary composite-owned outputs
+replace `derivedOutputs` through explicit schema migration. No new delivery format is introduced.
+
+The optional `bindings: recipes/artifacts/bindings.yaml` field reads an `aicr.run/v1beta1`
+`ArtifactBindings` document through the bounded catalog reader. Every chart and image binding name must
+be supplied, even for components the recipe does not select. Every supplied name must have the matching
+kind or an explicit ignore. A supplied name that is ignored must still be a chart or image output of this
+Run; an ignored name need not be supplied. Unknown headers,
+duplicate or ambiguous mappings, missing names and wrong kinds fail with `invalid-catalog` before builds.
+The same compiler check applies to planning, generation, workflow drift and nightly dispatch.
+
+Management recipe and bundle producers require toolchains built inside the Run on native Linux AMD64 and
+ARM64. The example above describes the existing pinned-tool route. Planning does not run AICR or prove
+coverage: a selected Helm component with no binding passes name checks but must fail
+AICR resolution. Bundles contain references, including one image-index reference for both architectures,
+not chart or image bytes. AICR runs offline without credentials; the rest of the Run and downstream installs
+use their separately scoped credentials. Values can name Secrets but cannot contain secret values.
+
+In-Run toolchain routes remain a separate implementation slice.
 
 ## Build tools and version stamps
 
@@ -390,7 +443,7 @@ The catalog also selects how source components are built:
 | `pinned-tool` | One run of a source's pinned release tool, offline, with no source fetch. See [Pinned-tool producers](#pinned-tool-producers). |
 
 A builder type describes production, while an output format describes delivery. Runtime and evidence limits
-still apply; [ADR-10](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0010-pluggable-builder-types.md) and [reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/README.md) record them.
+still apply; [ADR-10](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0010-pluggable-builder-types.md) records them.
 
 A **toolchain substitution** changes the build container for explicitly named components and an architecture,
 checking the expected old digest. It keeps the existing source and command declarations. The
@@ -444,7 +497,7 @@ The [NVSentinel catalog](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs
 declares OCI, Helm, executable and Debian outputs. Its OS experiment places the same DEB in the existing
 composer/Packer `debs/` folder and regenerates the local APT index. Upstream source is unchanged. Placement
 does not install or enable NVSentinel; local composition metadata is not a full-content dependency SBOM,
-ABI proof or runtime acceptance. See [reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/README.md).
+ABI proof or runtime acceptance.
 
 ## Run the local lab
 

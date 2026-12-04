@@ -9,9 +9,13 @@ Start with the store's `index.json` to find catalogs, target steps, outputs and 
 Reconstruct that same descriptive JSON on demand with `nvkr run index --root .`.
 The command reads owning manifests, frozen records and workflows without resolving catalogs,
 rendering workflows, reading the stored index, or writing repository files. It emits JSON only;
-redirect it outside the generated directories to save a copy. A missing or altered Plan, workflow or shared
-record named by a manifest fails before output. A bundle whose manifest is absent is omitted.
+redirect it outside the generated directories to save a copy. Missing members, unsafe paths or modes,
+malformed records, and mismatches against legacy hashes or content-addressed names fail before output.
+A path-only v2 manifest cannot detect every internally consistent edit to stable-path records or workflows;
+the byte-exact regeneration check detects that drift. A bundle whose manifest is absent is omitted.
 This view grants no execution authority and does not replace the generated-file drift check.
+Do not run index inspection concurrently with generation in the same checkout: it reads manifests
+and their records in separate passes and does not provide a transactional snapshot.
 The v3 tree omits the artifact graph and records its typed `graphDigest` in the root. Loading derives the
 graph from the verified stored inputs and checks that digest and the complete Plan identity. Use `run graph`
 below to inspect the complete graph; packed Plan exports retain it unchanged.

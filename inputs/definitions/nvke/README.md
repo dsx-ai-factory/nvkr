@@ -6,12 +6,25 @@ It pins five NVKE family files and the [GB200 AICR member](../accelerated-cluste
 Development keeps the [payload-only composite](nvke.composite.yaml) and its 83 outputs.
 Family files remain authored selection owners; there are no maintained standalone family workflows.
 
-The inventory is derived after packaging from `controller-chart`, `nktp`, `nvke-controller`, `postgresql`,
+The `aicr-inventory` catalog component runs after packaging `controller-chart`, `nktp`, `nvke-controller`, `postgresql`,
 `spire`, `spire-crds` and `temporal`. It records exact sibling package subjects and known publication
 repositories without reading a registry or Release. It is signed and admitted to the qualifier's manifest;
 qualification re-projects the inventory and compares its canonical document and archive envelope.
 Production and nightly derive independently for their respective namespaces. Development attempt relocation
-remains unsupported for derived outputs. Catalog rendering and seed/site bundles remain follow-up work.
+remains unsupported for outputs containing this producer. Catalog rendering and seed/site bundles remain follow-up work.
+
+The composite declares `aicr-inventory` as an ordinary `bundle-oci` output with an explicit catalog and
+component selection. The `release-inventory` builder emits one file using `schema: aicr-inventory-v1`;
+packaging preserves the gzip archive member `artifacts/inventory.yaml`. Its `materials` map binds each
+inventory name to an exact chart or image output in this Run. Tool producers can consume this file as a
+material after those sibling packages complete.
+
+New authored inputs must replace `derivedOutputs` and `derived.encoding` with this declaration.
+The inventory Build identity changes because it now binds a producer graph, schema, publication prefix,
+and every material's inventory name, output name, kind and Build Digest. The composite Definition, Plan,
+generated bundle and Release identities also change. Member Definition pins and unrelated payload Build
+identities remain unchanged. Historical saved records retain their original interpretation; the migration
+does not make their derived inventories into component outputs.
 
 ## Working Definitions for an NVKE GPU site
 
@@ -25,9 +38,8 @@ remains unsupported for derived outputs. Catalog rendering and seed/site bundles
 | [GB200 AICR](../accelerated-clusters/nvke-gb200.yaml) | 3 | Kubeflow training Helm, Flux and Argo CD bundles |
 
 The [site consumption guide](../../../docs/release-quickstart.md#install-an-nvke-site-from-the-releases)
-owns consumer verification and downstream installation. The historical hosted publication covers its exact
-candidate; current-head execution, independent verification, qualification and guest boots remain separate
-acceptance work in [reconciliation](../../../docs/adr/reconciliation/adr-26.md).
+owns consumer verification and downstream installation. The [November 6 composite Run, attempt 2](https://github.com/dsx-ai-factory/nvkr/actions/runs/42131864402/attempts/2)
+covers its exact candidate; current-head execution, independent verification, qualification and guest boots remain separate acceptance work.
 
 ### GPU site composite
 
@@ -158,7 +170,7 @@ artifact-publication` ([Lifecycle](../../../docs/lifecycle.md)); `nvkr release b
 signatures or payloads. The maintained candidate publishes to private GHCR packages. Without
 `--anonymous`, `release verify` reads signature, provenance and SBOM bundles with the same registry
 keychain as payloads, so log in first. That private read is contract-tested only; no private-registry
-verification has been re-run since it changed ([consumer acceptance scopes](../../../docs/adr/reconciliation/consumer-acceptance-scopes.md#consumer-acceptance-scopes)).
+verification has been re-run since it changed.
 `release verify` writes the verified Release to stdout, so save it:
 
 ```sh
@@ -298,8 +310,6 @@ and its material producers remain authenticated. FDE evidence reports inspection
 authenticated pre-encryption inventory handoff exists. Full disk inspection and
 material reconciliation remain separate hardening
 ([ADR-13](../../../docs/adr/0013-supply-chain-evidence.md#6-pipeline-sbom-and-acquisition-scope)).
-The [ADR-13 reconciliation](../../../docs/adr/reconciliation/adr-13.md) owns
-hosted publication acceptance and the remaining appliance activation work.
 The product acceptance floor remains AMD64; this candidate retains the separately selected ARM64
 extension, and all eight disk outputs remain mandatory for completion of this Definition.
 Omitting producer `diskEvidence` still selects the strict contract. A complete producer-provenance
@@ -371,8 +381,7 @@ passphrase, evidence mode and every other material producer are unchanged. The
 [Ubuntu 24 inputs](../diagnostics/ubuntu24/README.md) record the agent's libc contract and installer pins.
 The composite Environment keeps the native ARC route, execution classes and inspection
 profiles; all Ubuntu 24 disks retain `build-provenance-v1` pending the same appliance
-refresh. The [Ubuntu 24 reconciliation record](../../../docs/adr/reconciliation/ubuntu-24-node-image-inputs.md)
-owns historical publication scope and current-candidate guest acceptance.
+refresh.
 
 The [recorded AMD64 diagnostic Run](https://github.com/dsx-ai-factory/nvkr/actions/runs/38443178035)
 completed a standalone FDE bake and raw artifact retention. It did not exercise FDE publication, an ARM64
@@ -400,9 +409,7 @@ These retained profiles do not demonstrate a successful full NVKE inspection or 
 Publication uses the separate `ghcr.io/dsx-ai-factory/nvkr/candidate/nvke` prefix and
 `publication.mode: per-output-v1`. Each output is packaged, published, signed and verified independently.
 Assembly authenticates same-Plan, same-workflow metadata and evidence; it does not download payload layers.
-The release remains one signed entry point. Retry assembly may retain earlier attempt identities;
-[reconciliation](../../../docs/adr/reconciliation/m3-mvp-scope-and-acceptance-boundary.md#m3-mvp-scope-and-acceptance-boundary) records a successful
-producer completion with mixed original attempts. Successful independent retry qualification remains unproved.
+The release remains one signed entry point. Retry assembly may retain earlier attempt identities. Successful independent retry qualification remains unproved.
 
 Source retrieval and pinned-source revalidation read the public NVKE and OVN repositories anonymously;
 native build jobs receive verified source bytes. Internal toolchain preparation uses separate ephemeral read-only package access, removed
@@ -438,7 +445,7 @@ takes them from its NICo deployment or builds them as
 [NVKE describes](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/operate/build-node-images.md?plain=1#L22).
 
 NVKR's role ends at building, signing and publishing these outputs. GPU driver, fabric and runtime acceptance
-belongs to AICR and NVKE evidence, and NVKR records none ([reconciliation](../../../docs/adr/reconciliation/maintained-input-and-schema-boundaries.md#maintained-input-and-schema-boundaries)).
+belongs to AICR and NVKE evidence, and NVKR records none.
 
 ## Qualification readiness
 
@@ -462,10 +469,12 @@ from the producing Run. The [hosted setup guide](../../../docs/lifecycle.md#publ
 explains the policy and generated worker. Concrete pins and repository validation do not establish
 organizational approval or hosted acceptance.
 
-The verifier/native-image preparation evidence below was recorded for the former combined candidate.
-The composite policy retains these tool pins; this is not evidence of composite qualification.
+The current verifier is [cosign v3.1.6](https://github.com/sigstore/cosign/releases/tag/v3.1.6), pinned for
+Linux AMD64 and ARM64. This version has no recorded hosted signing or qualification acceptance.
+The verifier/native-image preparation evidence below was recorded for the former combined candidate
+using cosign v3.1.3; it does not establish acceptance of the updated verifier or composite qualification.
 
-The verifier is [cosign v3.1.3](https://github.com/sigstore/cosign/releases/tag/v3.1.3); both Linux
+The earlier verifier was [cosign v3.1.3](https://github.com/sigstore/cosign/releases/tag/v3.1.3); both Linux
 executables were downloaded and their hashes matched the release asset metadata and checksum file. Smoke
 uses Docker Official Debian `trixie-20261005-slim`, pinned to the native
 [AMD64 manifest](https://github.com/debuerreotype/docker-debian-artifacts/blob/a3751996111ce2c1c904050c84440184535e23b1/trixie/slim/oci/index.json)
@@ -495,6 +504,5 @@ chart-side SPIRE containers are distinct artifacts; one cannot satisfy the other
 M3 build/evidence qualification, delivered-tool smoke and organizational toolchain reviews remain product
 acceptance work. Full disk inspection is a separate deferred capability, not an M3 MVP prerequisite.
 
-[Reconciliation](../../../docs/adr/reconciliation/README.md) owns current implementation/evidence status;
-[the epic specification](../../../docs/epics-v1-spec.md) owns product acceptance. This README owns the
+[The epic specification](../../../docs/epics-v1-spec.md) owns product acceptance. This README owns the
 candidate input selections and the maintained workflow instructions.

@@ -3,9 +3,9 @@
 - **Decision status:** Accepted (2026-11-14); selective boot-asset extension below proposed for review in issue #514; GitLab extension below proposed for maintainer review.
 - **Revised:** Accepted by njhensley on 2026-11-20 on the maintainer's own behalf — destination staging
   by digest, with platform-token access as the adopter default.
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-20 in the consolidated NVKR ADR set (added to close the publish-targets gap).
@@ -17,8 +17,8 @@
 - **Scope:** Sections 3–4 specify deferred qualified publication. Diagnostic transport construction is
   implemented as stated in §4. Section 2's selective boot-asset extension has core lifecycle APIs and
   generated GitHub phase orchestration; producer integration and rendering remain deferred.
-  Section 6 defines v1 publication, including the accepted stage/release split;
-  [reconciliation](reconciliation/adr-20.md) tracks its implementation boundary. Section 7 is deferred registration.
+  Section 6 defines v1 publication, including the accepted stage/release split.
+  Section 7 is deferred registration.
 
 ## Context
 
@@ -37,19 +37,33 @@ and repositories are **environment configuration**, declared **outside producer 
 because they are transport rather than a build input. This preserves define-once / publish-many and
 cross-environment byte-identity for ordinary payload outputs.
 
-The bounded exception is an explicitly declared release-derived inventory (`aicr-inventory-v1`), delivered as
-`bundle-oci`. Its `nvkr.build` identity hashes a tagged canonical derivation binding: encoding, exact
-publication repository prefix and sorted sibling names, formats and logical Build Digests. Observed package
+The bounded exception is a catalog `release-inventory` producer with schema `aicr-inventory-v1`. Its
+`nvkr.build` identity includes the producer graph, schema, exact publication repository prefix and sorted
+material names, output names, formats and logical Build Digests. Observed package
 digests are runtime dataflow, not retroactive logical identity. Derivation authenticates every named sibling
-package and uses the same inventory projection as release export, then emits a deterministic archive with
-one regular `artifacts/inventory.yaml` file. It reads neither the registry nor the Release.
+package and uses the same inventory projection as release export to emit one regular file. Standalone
+`bundle-oci` packaging emits a deterministic gzip archive with one regular `artifacts/inventory.yaml` file.
+It reads neither the registry nor the Release.
 
 A publication block is mandatory; missing publication and development attempt relocation fail capability
 admission before work. The destination must be fixed at Plan compilation. A different prefix requires a new
 derivation, Build Digest, evidence and publication; copying or rewriting an old inventory does not authorize
 new locations. Other Environment changes remain bound by Environment and Plan identity. This exception
 does not change source producer identities, signing policy, credentials or the downstream deployment boundary.
-Catalog and installer derivations are deferred. This member is artifact bytes, not an ADR-31 description.
+This member is artifact bytes, not an ADR-31 description. Other inventory schemas, fully rendered catalog
+and installer derivations remain unadmitted and fail closed.
+
+Under [ADR-34](0034-management-cluster-bundle-inputs.md), recipe and bundle builds consume the authenticated file
+after sibling packaging, so publication binding propagates through their material edges. The compiler
+computes publication requirements from the complete closure and refuses build-only or attempt-relocated
+execution before work. A prefix change requires a new inventory and consuming bundle; ordinary sibling
+Build identities remain unchanged. No Release or registry readback is allowed.
+
+The bundle contract carries references to charts and image indexes in the same Release. Offline AICR
+execution receives no credentials; the Run's input reader and
+publication writer remain separate scoped principals. Bundle read access, chart pulls and node image pulls
+are downstream credential uses. A signature on a reference bundle does not verify a chart archive fetched
+by version at install time, validate install-time values or establish deployment acceptance.
 
 A proposed catalog-owned downstream renderer consumes serving configuration as content. Its Build includes that configuration,
 render profile and selected producer Build dependencies. Mapping changes alter its Build, artifact and enclosing identities;
@@ -116,7 +130,6 @@ user-selected image aliases and object-store destinations. Existing chart-scoped
 ordinary non-authoritative semantics. Format compatibility remains an explicit packaging choice, never a
 response-driven rewrite. Publication and its Run remain unsigned and `static-unqualified`; byte integrity
 does not establish signer authenticity, qualification or production acceptance.
-The [publication ledger](reconciliation/adr-20.md#gitlab-ordinary-unsigned-publication) owns validation and provider acceptance.
 
 #### Shared destination and output rules
 
@@ -233,8 +246,7 @@ the live inspection-and-packaging operation in strict or package-only mode; prod
 the original producer/material owners instead. Maintained NVKE inputs retain producer provenance
 until refreshed appliances preserve observed vendor and their measured pins are recorded; activation
 will select package-only evidence for plain disks with producer-only FDE overrides.
-Full content/material reconciliation remains deferred hardening (ADR-13 §6). Run outcomes and remaining operational evidence are tracked
-in [reconciliation: Native ARC disk route](reconciliation/native-arc-disk-route.md#native-arc-disk-route). The ordinary local scheduler
+Full content/material reconciliation remains deferred hardening (ADR-13 §6). The ordinary local scheduler
 still rejects disk publication.
 Local admission rejects that unsupported publication graph before runtime, source or workspace work;
 compiler-only and dry-run inspection remain available. Transport construction alone does not authenticate
@@ -399,19 +411,18 @@ scope, not qualified Release acceptance or a signature authorizing the chosen bu
 
 Provider dependencies must be pinned, permissively licensed and reviewed through the repository dependency,
 notice and vulnerability gates before engineering admission. Record the dated scan result and its exact
-implementation head in reconciliation or linked evidence; engineering admission does not establish
+implementation head in linked evidence; engineering admission does not establish
 organizational license approval or operational provider acceptance.
 
 The byte transport requires no new artifact parser or signer. New artifact formats, direct APT serving,
 EFI/iPXE extraction, clean boot URLs, Secure Boot, installation and runtime qualification retain their owning
-contracts and independent acceptance. Publication tests establish transport and ownership behavior; live
-provider, generated-workflow and downstream boot/install evidence are recorded separately in reconciliation.
-Organizational ratification is separate from implementation and these operational observations.
+contracts and independent acceptance. Publication tests establish transport and ownership behavior.
+Organizational ratification is separate from implementation.
 
 #### Selective boot-asset publication and MachineImage binding
 
 Pipeline-attested contract from [#514](https://github.com/dsx-ai-factory/nvkr/issues/514), with core API implementation in [#515](https://github.com/dsx-ai-factory/nvkr/issues/515).
-[Reconciliation](reconciliation/object-store-publication.md#selective-boot-asset-publication) owns acceptance/implementation. Existing full-mirror schemas, bytes and verification stay unchanged.
+Existing full-mirror schemas, bytes and verification stay unchanged.
 Generated GitHub phase orchestration is admitted only on the route below ([#384](https://github.com/dsx-ai-factory/nvkr/issues/384)); producer integration and rendering remain separate acceptance work.
 
 NVKR's root Go module remains independent of downstream CRDs and rendering conventions. The NVKE catalog owns
@@ -912,7 +923,7 @@ setup for newly created fixed packages or changed grants before dispatch. Dispos
 names require separate setup support; that route remains deferred below.
 Zero configured
 registry secrets does not mean zero package setup. The [pipeline setup guide](../generate-pipeline.md#platform-token-destination-setup)
-records this prerequisite; reconciliation owns implementation and provider-validation status.
+records this prerequisite.
 
 The fixed `github:NVKR_REGISTRY_WRITE` policy is opt-in for maintained production lanes and external
 registries. Its release writer stays in `nvkr-release`; producers require a distinct stage-only writer
@@ -1400,8 +1411,7 @@ publication or a release. A consumer policy pinned to a hosted identity rejects 
 `unqualified-local-execution`.
 
 Status: Environment admission of loopback destinations is implemented. Local publication, signing,
-pull-back verification and object-store operation under the profile are deferred and refused before work;
-[reconciliation](reconciliation/adr-20.md) records status.
+pull-back verification and object-store operation under the profile are deferred and refused before work.
 
 ### 7. Operator release registration — deferred
 
@@ -1473,11 +1483,9 @@ Current contract evidence in `pkg/nvkr/factory/*_test.go` and `pkg/nvkr/delivery
 from build identity, independently required output membership, exact evidence closure, semantic-versus-blob
 digest separation, no implicit I/O, deterministic binary and
 APT layouts, recursive OCI closure verification, extraction, and rejection of missing, extra, or substituted
-bytes. The dated local NVKE record in reconciliation establishes development registry interoperability for
-earlier inputs, not authenticated release publication or production-registry acceptance.
+bytes.
 
-The single-entry layout and stage-bound evidence require a new authorized hosted publication run; the earlier
-NVIDIA run does not establish their external behavior.
+The single-entry layout and stage-bound evidence require a new authorized hosted publication run.
 
 Synthetic disk transport tests cover both declared native platforms, distinct raw-payload and wrapper identities,
 component evidence membership, held consumer projection and loopback-registry byte-preserving transport.

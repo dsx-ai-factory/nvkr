@@ -15,23 +15,28 @@ import (
 func joinTreeCatalogs(ctx context.Context, raw json.RawMessage, files map[string][]byte, storage string) (planFields, error) {
 	refs := planFields{}
 	if storage == pathListPlanTreeStorage {
-		var list []struct {
-			File string `json:"file"`
+		if err := canonical.ValidateJSONDocument(raw); err != nil {
+			return nil, e.Wrap(e.CodePipelineDrift, err, "invalid Plan snapshot list")
 		}
+		var list []map[string]string
 		if err := json.Unmarshal(raw, &list); err != nil || len(list) == 0 || len(list) > maxGeneratedDirEntries {
 			return nil, e.New(e.CodePipelineDrift, "invalid Plan snapshot list")
 		}
 		previous := ""
 		for _, ref := range list {
-			if !isPlanStoreRecord(ref.File) || ref.File <= previous {
+			file, present := ref["file"]
+			if len(ref) != 1 || !present {
+				return nil, e.New(e.CodePipelineDrift, "invalid Plan snapshot reference")
+			}
+			if !isPlanStoreRecord(file) || file <= previous {
 				return nil, e.New(e.CodePipelineDrift, "unordered, duplicate or unsafe Plan snapshot")
 			}
-			previous = ref.File
+			previous = file
 			encoded, err := canonical.Marshal(ref)
 			if err != nil {
 				return nil, err
 			}
-			refs[ref.File] = encoded
+			refs[file] = encoded
 		}
 	} else if err := json.Unmarshal(raw, &refs); err != nil {
 		return nil, e.Wrap(e.CodePipelineDrift, err, "reading Plan snapshots")

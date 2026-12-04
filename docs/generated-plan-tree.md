@@ -52,6 +52,9 @@ check to detect it. Legacy formats retain their digest checks.
 Generation still emits manifest v1 and tree v3. For a previous v2 manifest, shared-record updates compare
 the existing disk bytes with incoming bytes and require all changing owners in the write. Missing shared
 bytes owned by an unselected v2 bundle require restoring the file or regenerating all owners together.
+When all owners of a stable record are selected and at least one prior manifest is v2, replacement and
+retirement use path/mode ownership even if another selected prior manifest is v1. That mixed selected
+set does not preserve v1's prior-byte protection for hand-edited records.
 Retirement checks paths, regular-file types and modes, but has no historical hash with which to protect
 manual edits to obsolete v2-owned files. Generated files must remain unedited.
 

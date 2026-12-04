@@ -1,6 +1,18 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+# Consume jq --slurp input so a stream of JSON values cannot masquerade as one
+# pin list. Validate the whole list before projecting any rows for handoff work.
+def nvke_source_pin_rows:
+  def sha40: type == "string" and length == 40 and test("^[0-9a-f]{40}$");
+  if length != 1 then error("expected exactly one source pin array")
+  else .[0] |
+    if type == "array" and length > 0 and
+      all(.[]; type == "object" and (.commit | sha40) and (.treeHash | sha40))
+    then .[] | [.commit, .treeHash] | @tsv
+    else error("expected a nonempty array of exact commit/tree pins") end
+  end;
+
 def disk_root:
   [.builds[0].executionGraph.nodes[] |
     select(.kind == "build" and .builderType == "vm-image") | .component] |

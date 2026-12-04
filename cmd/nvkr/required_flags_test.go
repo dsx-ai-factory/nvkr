@@ -21,6 +21,7 @@ func TestRequiredFlagsCodedWithoutStdout(t *testing.T) {
 		{[]string{"explain", "missing.yaml"}, []string{"root"}},
 		{[]string{"definition", "init"}, []string{"destination", "name", "catalog", "platform", "component"}},
 		{[]string{"resolve"}, []string{"catalog"}},
+		{[]string{"catalog", "source-pin", "kubernetes"}, []string{"catalog"}},
 		{[]string{"release", "pull"}, []string{"reference", "output", "out"}},
 		{[]string{"release", "pull", "--reference", "invalid"}, []string{"output", "out"}},
 		{[]string{"release", "pull", "--reference", "invalid", "--output", "cli"}, []string{"out"}},
@@ -91,22 +92,25 @@ func TestRequiredFlagAdapterParsing(t *testing.T) {
 }
 
 func TestRequiredFlagAdapterCoverage(t *testing.T) {
-	var walk func([]*cli.Command, bool)
-	walk = func(commands []*cli.Command, hidden bool) {
+	var walk func([]*cli.Command, bool, string)
+	walk = func(commands []*cli.Command, hidden bool, parent string) {
 		for _, command := range commands {
 			isHidden := hidden || command.Hidden
+			path := strings.TrimSpace(parent + " " + command.Name)
+			// The hidden public compatibility spelling retains coded usage admission.
+			parserRequired := isHidden && path != "catalog source-pin"
 			for _, flag := range command.Flags {
 				declared, ok := requiredFlagDeclaration(flag)
 				if !ok || !declared.IsRequired() {
 					continue
 				}
 				parser, ok := flag.(cli.RequiredFlag)
-				if !ok || parser.IsRequired() != isHidden {
-					t.Errorf("%s --%s: parser required = %v, hidden = %v", command.Name, flag.Names()[0], ok && parser.IsRequired(), isHidden)
+				if !ok || parser.IsRequired() != parserRequired {
+					t.Errorf("%s --%s: parser required = %v, hidden = %v", path, flag.Names()[0], ok && parser.IsRequired(), isHidden)
 				}
 			}
-			walk(command.Subcommands, isHidden)
+			walk(command.Subcommands, isHidden, path)
 		}
 	}
-	walk(newApp().Commands, false)
+	walk(newApp().Commands, false, "")
 }

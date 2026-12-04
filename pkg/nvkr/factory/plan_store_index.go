@@ -59,11 +59,12 @@ func planStoreIndex(ctx context.Context, root string, incoming ...*GeneratedBund
 	for _, bundle := range incoming {
 		except = append(except, bundle.ManifestPath)
 	}
-	owners, err := planStoreOwners(ctx, root, except...)
+	owners, bundles, err := planStoreOwnership(ctx, root, except...)
 	if err != nil {
 		return nil, err
 	}
 	for _, bundle := range incoming {
+		bundles[path.Base(path.Dir(bundle.ManifestPath))] = true
 		for name, raw := range bundle.Files {
 			if !isPlanStorePath(name) {
 				continue
@@ -74,7 +75,7 @@ func planStoreIndex(ctx context.Context, root string, incoming ...*GeneratedBund
 			owners[name] = owner
 		}
 	}
-	jobs, err := planStoreNavigation(ctx, root, owners, incoming)
+	jobs, err := planStoreNavigation(ctx, root, bundles, incoming)
 	if err != nil {
 		return nil, err
 	}
