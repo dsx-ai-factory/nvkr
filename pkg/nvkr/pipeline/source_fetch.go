@@ -166,6 +166,18 @@ func (l Local) fetchWithSourceVendorAdmission(n ir.Node, opts RunOptions,
 		steps = [][]string{{"init", "-q"}, {"fetch", "-q", "--depth", "1", n.Repo, n.Commit}, {"checkout", "-q", "--detach", "FETCH_HEAD"}}
 	}
 	for _, s := range steps {
+		if s[0] == "fetch" {
+			err := fetchSourceWithRetry(opts.ctx(), n.Commit, dir, func(ctx context.Context) error {
+				attemptOpts := opts
+				attemptOpts.Ctx = ctx
+				_, err := sourceFetchGitOut(attemptOpts, dir, s...)
+				return err
+			}, sourceFetchWait, opts.SourceGitEnvironment, opts.fetchDirectory == nil)
+			if err != nil {
+				return err
+			}
+			continue
+		}
 		if _, err := sourceFetchGitOut(opts, dir, s...); err != nil {
 			if opts.ctx().Err() != nil || sourceGitBoundaryError(err) {
 				return err
