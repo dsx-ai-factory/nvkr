@@ -373,7 +373,7 @@
         "bash",
         "-ec",
         {
-          "file": ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@aff5c3e39bff.sh"
+          "file": ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@a6f9559518fc.sh"
         }
       ],
       "builderType": "oci-hermetic",
@@ -407,7 +407,7 @@
         "bash",
         "-ec",
         {
-          "file": ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro-diagnostic/build@58906c37fe24.sh"
+          "file": ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro-diagnostic/build@1d40a05b5f66.sh"
         }
       ],
       "builderType": "oci-hermetic",

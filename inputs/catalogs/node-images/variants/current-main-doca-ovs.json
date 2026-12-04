@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-current-main-doca-ovs",
-  "requiresCatalogDigest": "sha256:eff6bbb4f7910420e419c0f129b94ecc118002e47093dbbe2740a6bebe5891d0",
+  "requiresCatalogDigest": "sha256:e54ed18677dcf773194d92b479f273c2f7a2236afc256b68d7215191dcab0301",
   "components": {
     "nvke-image-inputs": {
       "component": {
