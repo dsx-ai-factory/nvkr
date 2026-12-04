@@ -156,8 +156,18 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 	if err := deps.admitLocal(ctx, prepared.plan, factoryOptions); err != nil {
 		return nil, err
 	}
-	// Run-time S3 access is read only for an admitted Plan, host and signer, and
-	// its endpoint is probed before the attempt is reserved.
+	if options.DiskInspection != nil && !options.DryRun {
+		// A publishing per-output Run finalizes from its reference release, which
+		// carries no installed inventories; refuse the request before any work.
+		if factory.PerOutputPublication(prepared.plan) && options.Publish {
+			return nil, e.New(e.CodeEngineCapability, "installed-package disk inspection is not available for a publishing per-output local Run")
+		}
+		if err := deps.admitInspection(ctx, prepared.plan, options.DiskInspection); err != nil {
+			return nil, err
+		}
+	}
+	// Run-time S3 access is read only for an admitted Plan, host, signer and
+	// inspection request, and its endpoint is probed before the attempt is reserved.
 	if objectCopy {
 		var err error
 		if access, err = admitLocalObjectAccess(os.Getenv, localObjectLifetime(prepared.plan)); err != nil {
@@ -178,16 +188,6 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 		}
 		description := prepared.Description()
 		return &description, nil
-	}
-	if options.DiskInspection != nil {
-		// A publishing per-output Run finalizes from its reference release, which
-		// carries no installed inventories; refuse the request before any work.
-		if factory.PerOutputPublication(prepared.plan) && options.Publish {
-			return nil, e.New(e.CodeEngineCapability, "installed-package disk inspection is not available for a publishing per-output local Run")
-		}
-		if err := deps.admitInspection(ctx, prepared.plan, options.DiskInspection); err != nil {
-			return nil, err
-		}
 	}
 	if !options.DryRun {
 		if err := os.MkdirAll(root, 0o700); err != nil {

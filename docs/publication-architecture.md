@@ -436,10 +436,10 @@ boot, with a temporary identity and CA supplied at run time:
 | `NVKR_LOCAL_S3_ACCESS_KEY_ID` | Access key ID of the temporary identity |
 | `NVKR_LOCAL_S3_SECRET_ACCESS_KEY` | Its secret access key |
 | `NVKR_LOCAL_S3_SESSION_TOKEN` | Its session token; required, so a long-lived key pair is refused |
-| `NVKR_LOCAL_S3_EXPIRATION` | RFC 3339 expiry; it must outlive the longest destination's operation timeout (20 minutes by default) plus 60 seconds of cleanup |
+| `NVKR_LOCAL_S3_EXPIRATION` | RFC 3339 expiry. Admission requires it to outlive the longest destination's operation timeout (20 minutes by default) plus 60 seconds of cleanup, and each copy checks its own timeout and cleanup again when it opens its session, so budget for the build and earlier destination copies too |
 | `NVKR_LOCAL_S3_CA_FILE` | Absolute path to a regular PEM file of at most 1 MiB holding the endpoint's CA, the only trust for that endpoint |
 
-After the Plan, host and signer are admitted and before any build, the Run reads these inputs and completes one
+After the Plan, host, signer and any inspection request are admitted and before any build, the Run reads these inputs and completes one
 TLS handshake with each endpoint under that CA. A missing or short-lived input, an unreachable endpoint or a CA
 the endpoint's certificate does not chain to fails there. Generation refuses the profile.
 Production publication and the authenticated Release consumer reject raw preparation evidence. Production
