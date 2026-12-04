@@ -409,10 +409,18 @@ identity. The executor checks bytes, modes, and directory
 membership before launch; failed staging produces no result. Producer-owned directories are excluded from
 nested catalog discovery and toolchain refreshes. An NVKR registry inside an owned directory is an ownership error.
 
-The designed `release-inventory` builder emits a `file` with `schema: aicr-inventory-v1`; its `materials`
+The `release-inventory` builder emits a `file` with `schema: aicr-inventory-v1`; its `materials`
 name this Run's chart/image outputs and its `bindings` file enables plan-time name/kind checks. Inventory
 production follows sibling packaging and precedes recipe/bundle builds. Ordinary composite-owned outputs
 replace `derivedOutputs` through explicit schema migration. No new delivery format is introduced.
+
+The optional `bindings: recipes/artifacts/bindings.yaml` field reads an `aicr.run/v1beta1`
+`ArtifactBindings` document through the bounded catalog reader. Every chart and image binding name must
+be supplied, even for components the recipe does not select. Every supplied name must have the matching
+kind or an explicit ignore. A supplied name that is ignored must still be a chart or image output of this
+Run; an ignored name need not be supplied. Unknown headers,
+duplicate or ambiguous mappings, missing names and wrong kinds fail with `invalid-catalog` before builds.
+The same compiler check applies to planning, generation, workflow drift and nightly dispatch.
 
 Management recipe and bundle producers require toolchains built inside the Run on native Linux AMD64 and
 ARM64. The example above describes the existing pinned-tool route. Planning does not run AICR or prove
@@ -421,8 +429,7 @@ AICR resolution. Bundles contain references, including one image-index reference
 not chart or image bytes. AICR runs offline without credentials; the rest of the Run and downstream installs
 use their separately scoped credentials. Values can name Secrets but cannot contain secret values.
 
-Inventory production, binding checks, composite schema migration, and in-Run toolchain routes remain separate implementation slices. The
-[ledger](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-34.md) records the gap.
+In-Run toolchain routes remain a separate implementation slice.
 
 ## Build tools and version stamps
 

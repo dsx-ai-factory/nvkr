@@ -187,6 +187,11 @@ func compileAuthoredInputState(ctx context.Context, state *inputState, definitio
 	if err != nil {
 		return nil, err
 	}
+	if state.source != nil {
+		if err := definition.ValidateAuthored(); err != nil {
+			return nil, err
+		}
+	}
 	rawEnvironment, err := state.readFile(ctx, environmentPath)
 	if err != nil {
 		return nil, err
@@ -209,6 +214,15 @@ func compileAuthoredInputState(ctx context.Context, state *inputState, definitio
 func compileCompositeInputState(ctx context.Context, state *inputState, compositePath string, raw []byte,
 	environmentPath, generatorVersion string,
 ) (*Plan, error) {
+	if state.source != nil {
+		composite, err := authored.DecodeComposite(raw)
+		if err != nil {
+			return nil, err
+		}
+		if err := composite.ValidateAuthored(); err != nil {
+			return nil, err
+		}
+	}
 	rawEnvironment, err := state.readFile(ctx, environmentPath)
 	if err != nil {
 		return nil, err
@@ -224,6 +238,11 @@ func compileCompositeInputState(ctx context.Context, state *inputState, composit
 	composition, err := authored.AdmitComposite(ctx, compositePath, raw, state.readFile)
 	if err != nil {
 		return nil, err
+	}
+	if state.source != nil {
+		if err := composition.Effective().ValidateAuthored(); err != nil {
+			return nil, err
+		}
 	}
 	return compileComposition(ctx, composition, environmentPath, environment, generatorVersion,
 		func(ctx context.Context, spec authored.Catalog) (*catalog.Stack, error) {

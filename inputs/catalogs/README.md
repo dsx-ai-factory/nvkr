@@ -62,7 +62,7 @@ Declared `files` subtrees are excluded from producer-registry discovery, includi
 `recipes/registry.yaml` is read as AICR data; an NVKR registry inside an owned subtree is rejected as an
 ownership error. Ordinary nested producer catalogs outside those subtrees remain discoverable.
 Discovery filtering, content capture and directory material staging are implemented and contract-tested.
-The management catalog and inventory consumer remain planned. The separate
+The management catalog remains planned. The separate
 `aicr` to `accelerated-clusters` rename must coordinate locators and generated Plans without renaming
 Release members. No rename or generated-file change is made by the contract update.
 

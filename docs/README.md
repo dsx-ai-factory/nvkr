@@ -147,8 +147,9 @@ as a list of targets in lane none. It is proposed and not implemented.
 defines, such as NVKE's install manifest, from a verified Release and signing it in CI. It is not implemented.
 
 [ADR-34: Management-cluster bundle inputs](adr/0034-management-cluster-bundle-inputs.md) records the
-file-capture and directory-staging contract, which is implemented and contract-tested. Publication-bound
-inventory consumers, native in-Run toolchains and management-bundle delivery remain planned.
+designed file-capture and directory-staging contract, publication-bound inventory consumers, native in-Run
+toolchains and reference-only delivery. File capture, staging, inventory production and binding name/kind checks
+are implemented.
 
 [Development](../DEVELOPMENT.md) covers setup, package ownership, generated files, and the completion gate.
 Its [pipeline development loop](../DEVELOPMENT.md#test-pipeline-changes-on-a-feature-branch) covers branch

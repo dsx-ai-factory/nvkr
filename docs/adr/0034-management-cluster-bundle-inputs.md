@@ -1,7 +1,7 @@
 # ADR-34 — Management-cluster bundle inputs
 
 - **Decision status:** Accepted design (2026-12-02), management-cluster bundles with in-Run toolchains under [#615](https://github.com/dsx-ai-factory/nvkr/issues/615).
-- **Implementation maturity:** Authored input capture and staging are implemented; inventory production, binding checks, composite migration, and in-Run toolchains remain designed.
+- **Implementation maturity:** Authored input capture and staging, inventory production, binding name/kind checks and ordinary composite outputs are implemented.
 - **Acceptance-test maturity:** Required cases below are not executed evidence. No management bundle, hosted Run or install is recorded by this decision.
 - **Deciders:** njhensley
 - **Index:** ADR-34 in the consolidated NVKR ADR set.
@@ -13,8 +13,8 @@
 Management bundles need product-owned AICR recipes and configs alongside exact references to charts and images
 packaged by the same Run. Before this extension, pinned-tool producers accepted regular-file materials but
 could not consume an authored data tree or a material placed inside it. Authored capture and nested file
-staging are now implemented and contract-tested. The current inventory is a package-time derivation with
-no consuming producer. This decision defines the input contract; the owning ADRs define selection,
+staging are now implemented and contract-tested. The inventory is an in-process file producer following
+sibling packaging. This decision defines the input contract; the owning ADRs define selection,
 membership, publication and composite declarations.
 
 The lifecycle remains Definition → Run → Release. AICR owns its recipe schema, overlays, selection,
@@ -96,7 +96,7 @@ offline `aicr verify` gate precedes byte-preserving layout import and packaging.
 
 ### 4. Inventory production precedes consuming builds
 
-The designed `release-inventory` catalog builder is in-process and has no source or tool invocation. It
+The `release-inventory` catalog builder is in-process and has no source or tool invocation. It
 declares `schema: aicr-inventory-v1`, `outputType: file`, `artifactPath: inventory.yaml`, a `bindings` file,
 and an explicit `materials` map from inventory names to this Run's named chart or image outputs. Unlike
 ordinary component materials, these edges name output packages. They cannot select arbitrary components,
@@ -126,10 +126,14 @@ image Build identities remain destination-free.
 
 ### 5. Planning checks names and kinds; AICR checks coverage
 
-The inventory's `bindings` field names an `aicr.run/v1beta1` `ArtifactBindings` document. NVKR reads the keys
+The inventory's `bindings` field names an `aicr.run/v1beta1` `ArtifactBindings` document. Catalog overlays
+must preserve the binding path and captured bytes; they cannot author, replace or remove them. NVKR reads the keys
 of `charts`, `images` and `ignoredArtifacts`, without interpreting values, overlays or component selection.
 Unknown API version or kind, malformed maps, ambiguous names and unknown input forms fail closed. At every
-Plan compilation boundary, including generation, drift checks and nightly dispatch, all three rules hold:
+Plan compilation boundary, including generation, drift checks and nightly dispatch, rule 3 holds.
+Rules 1 and 2 also hold when the producer declares `bindings`; the general inventory producer permits
+omitting it. The management catalog must supply the resolver's binding document as a prerequisite.
+The maintained inventory without `bindings` has no plan-time binding name/kind coverage:
 
 1. Every inventory name is in `charts` for a `helm-oci` output, in `images` for an `oci` output, or explicitly
    in `ignoredArtifacts`. A name cannot authorize a kind mismatch or ambiguous binding.
