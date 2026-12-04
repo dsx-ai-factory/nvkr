@@ -69,7 +69,7 @@ func TestReleaseConsumerDockerTransportsAdmittedPlan(t *testing.T) {
 				t.Fatal(err)
 			}
 			args, err := os.ReadFile(filepath.Join(root, "loader-args"))
-			if err != nil || string(args) != "run\nplan\n--plan\n"+filepath.Join(physical, "plan")+"\n--json\n" {
+			if err != nil || string(args) != "run\nplan\n--plan\n"+filepath.Join(physical, "plan")+"\n--format\njson\n" {
 				t.Fatalf("wrong Plan admission: %s %v", args, err)
 			}
 			packed := filepath.Join(root, ".nvkr/consumer/plan.json")

@@ -205,7 +205,8 @@ func TestReleasePullEscapesRegistryLabels(t *testing.T) {
 
 func runReleasePull(ctx context.Context, flags ...string) (string, error) {
 	var out bytes.Buffer
-	app := &cli.App{Commands: []*cli.Command{cmdRelease()}, Writer: &out}
+	app := newApp()
+	app.Writer = &out
 	err := app.RunContext(ctx, append([]string{"nvkr", "release", "pull"}, flags...))
 	return out.String(), err
 }

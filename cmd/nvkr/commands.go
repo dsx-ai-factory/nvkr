@@ -12,7 +12,7 @@ import (
 
 func selectionFlags() []cli.Flag {
 	return []cli.Flag{
-		&cli.StringFlag{Name: "catalog", Aliases: []string{"data", "dir"}, Usage: "explicit catalog directory"},
+		&cli.StringFlag{Name: "catalog", Required: true, Aliases: []string{"data", "dir"}, Usage: "explicit catalog directory"},
 		&cli.StringSliceFlag{Name: "component", Usage: "exact component ID to build (repeatable)"},
 		&cli.StringFlag{Name: "platform", Usage: "target platform: linux/amd64 | linux/arm64"},
 	}

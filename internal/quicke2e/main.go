@@ -136,7 +136,7 @@ func run(ctx context.Context) (resultErr error) {
 		return err
 	}
 	common := []string{"--definition", "definition.json", "--environment", "environment.json"}
-	plan, err := r.cli(ctx, "plan", append([]string{"run", "plan"}, append(common, "--json")...)...)
+	plan, err := r.cli(ctx, "plan", append([]string{"run", "plan"}, append(common, "--format", "json")...)...)
 	if err != nil {
 		return err
 	}

@@ -114,6 +114,8 @@ func main() {
 		}
 		if mode == "signal" {
 			_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+			// Delivery is asynchronous; returning here could exit 0 before the signal lands.
+			time.Sleep(time.Minute)
 		}
 		return
 	}

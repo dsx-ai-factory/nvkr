@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
@@ -27,6 +28,21 @@ import (
 // githubBootPublication is the selective phase executor; tests replace it to
 // observe dispatch without hosted execution.
 var githubBootPublication = ExecuteGitHubBootPublication
+
+// expectedBucketOwner returns the owner the S3 session must assert. A literal
+// travels in the authenticated Plan; a reference is read from the one job
+// variable the generator bound for it and must be exactly twelve digits. The
+// value is never echoed.
+func expectedBucketOwner(s3 *definition.S3ObjectStoreDestination, lookup func(string) string) (string, error) {
+	if s3.ExpectedBucketOwnerRef == "" {
+		return s3.ExpectedBucketOwner, nil
+	}
+	owner := lookup(factory.ObjectBucketOwnerEnv)
+	if len(owner) != 12 || strings.Trim(owner, "0123456789") != "" {
+		return "", e.New(e.CodeTrustPolicyMissing, "object publication expected bucket owner reference is empty or not twelve digits")
+	}
+	return owner, nil
+}
 
 // ExecuteGitHubObjectPublication is the ordinary required publication operation.
 // Factory owns hosted admission and reporting; lifecycle joins the original
@@ -89,9 +105,13 @@ func ExecuteGitHubObjectPublication(ctx context.Context, plan *factory.Plan, nod
 		client := &http.Client{Transport: transport, Timeout: 30 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 		s3 := destination.S3
+		owner, err := expectedBucketOwner(s3, os.Getenv)
+		if err != nil {
+			return err
+		}
 		store, err := delivery.NewObjectStore(ctx, delivery.ObjectStoreOptions{Provider: destination.Provider, S3: delivery.S3ObjectStoreOptions{
 			Region: s3.Region, Endpoint: s3.Endpoint, Bucket: s3.Bucket, Prefix: s3.Prefix, Addressing: s3.Addressing,
-			ExpectedBucketOwner: s3.ExpectedBucketOwner, RoleARN: role, SessionName: "nvkr-" + os.Getenv("GITHUB_RUN_ID") + "-" + os.Getenv("GITHUB_RUN_ATTEMPT"),
+			ExpectedBucketOwner: owner, RoleARN: role, SessionName: "nvkr-" + os.Getenv("GITHUB_RUN_ID") + "-" + os.Getenv("GITHUB_RUN_ATTEMPT"),
 			OperationTimeout: time.Duration(limits.OperationTimeoutSeconds) * time.Second,
 			TokenSource:      func(ctx context.Context) ([]byte, error) { return objectGitHubToken(ctx, client, os.Getenv) },
 		}})
@@ -116,16 +136,8 @@ func ExecuteGitHubObjectPublication(ctx context.Context, plan *factory.Plan, nod
 			if len(node.Outputs) != 1 || artifact.ID != node.Outputs[0] {
 				continue
 			}
-			if err := os.MkdirAll(filepath.Dir(artifact.Path), 0o700); err != nil {
-				return e.Wrap(e.CodeImmutableViolation, err, "creating object publication record directory")
-			}
-			file, err := os.OpenFile(artifact.Path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-			if err != nil {
-				return e.Wrap(e.CodeImmutableViolation, err, "creating object publication observation")
-			}
-			_, writeErr := file.Write(raw)
-			if err := errors.Join(writeErr, file.Sync(), file.Close()); err != nil {
-				return e.Wrap(e.CodeImmutableViolation, err, "recording object publication observation")
+			if err := writeExclusiveRecord(artifact.Path, raw, "object publication observation"); err != nil {
+				return err
 			}
 			if options.Stdout != nil {
 				fmt.Fprintf(options.Stdout, "Published original signed artifact closure: s3://%s/%s/%s\n", s3.Bucket, s3.Prefix, locator.Key)

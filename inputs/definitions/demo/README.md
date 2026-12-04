@@ -78,9 +78,11 @@ uncommitted checkout bytes; omit it for canonical remote fetch. Compilation can
 require authenticated Git access because NVKE chart pin sets are checked against
 the pinned tree. Dry-run/preflight are not runtime acceptance.
 
-The site catalog pins CLI, controller and its chart to one exact NVKE candidate;
-the installer and every NVKE source, including SPIRE, select v0.23.0 at
-`2cfd00081b468d85a4894ec17e9deac13c9d8169`. Its separate NKTP 0.1.0 pin preserves
+The site catalog pins CLI, controller, its chart and the installer to NVKE `v0.23.0` at
+`2cfd00081b468d85a4894ec17e9deac13c9d8169`. The local/TCG agent, image-input and disk
+overrides, Calico, kubeadm and DOCA OVS retain that release baseline. SPIRE packaging
+selects `643e5eb773a5d9834564089461403e1c16f37b64`, which contains the optional IMDS
+input contract. The separate NKTP 0.1.0 pin preserves
 compatibility with that NVKE release's telemetry values. The demo uses its site-spec renderer
 and deployment entrypoint with verified local charts and image digests. Tenant
 setup creates MachineImage, ClusterRelease and NodePoolRelease resources from
@@ -96,12 +98,14 @@ packages and demo tenant select stream `2.4.0`. Packer still consumes staged
 materials; it does not fetch the fork or compile OVN. A fresh bake and tenant
 acceptance are separate gates from compiling this selection.
 
-The shared OS catalog still pins NVKE producers to `v0.23.0`. Its SPIRE adapter now
-requests Debian revision `5` with the source-built WLI v1.15.0 IMDS agent and checks
-the packaged executable's bytes. The NVKE pin must advance to the optional-input
-implementation before the package can build; the old source fails that check.
-TPM remains the default attestor. The updated inputs do not establish a new runtime
-acceptance result.
+The shared OS catalog pins its base OS and SPIRE sources to
+`643e5eb773a5d9834564089461403e1c16f37b64`; the explicit local/TCG overrides retain
+the release baseline described above. The SPIRE adapter requests Debian revision `5`
+with the source-built WLI v1.15.0 IMDS agent and checks package control fields and
+the packaged executable's bytes. The selected SPIRE pin contains the optional-input
+implementation. TPM remains the default attestor. The
+[demo reconciliation entry](../../../docs/adr/reconciliation/local-arm64-demo-presentation.md)
+owns package, guest and attestation acceptance status for this mixed-source selection.
 
 The combined selection also produces standalone OVN OCI image and image-bound
 Helm OCI outputs. They have their own build identities; do not assume their bytes
@@ -137,7 +141,8 @@ build/deploy/cleanup acceptance record remains required.
 [tools](../../catalogs/tools/variants/nightly-go.json) Go 1.27.4 overlays for NVKE's CLI,
 controller, installer sources, NICoSim and shared chart toolchain. These overlays retain the source-version
 stamp templates used when the nightly freezes NVKE `main`. They apply only to this Definition;
-the shared catalogs and release Plans keep their existing pins. Catalog changes must refresh each
+the shared catalogs and release Plans keep their existing pins. Freezing `main` also replaces the tagged
+CAPI init acquisition with the tools catalog's separately reviewed current-main one. Catalog changes must refresh each
 overlay's predecessor digest and copied producers together. The AMD64 Go predecessor bindings in
 `toolchains/nvkr-packer/local-bindings.json` track these images for local utility preparation;
 the Packer version and image pins are unchanged.

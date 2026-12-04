@@ -4,6 +4,20 @@ NVKR describes product outputs, records their production, and connects immutable
 The public lifecycle is Definition → Run → Release. Its six public objects are listed below; internal trust
 vocabulary preserves the distinctions needed to authenticate them.
 
+## Interface vocabulary
+
+The CLI naming contract is [ADR-17](docs/adr/0017-cli-sdk-foundation-and-package-topology.md#cli-naming-and-compatibility).
+`validate` means offline authored-input checks; `test` means suites against artifacts. The existing top-level
+`validate` suite command keeps its name until its migration. `inspect` describes one validated local object;
+`verify` authenticates under consumer policy; `browse` explores Release metadata without payload checks.
+`--output` selects an output name, `--out` a written path, `--format` an encoding, and `--output-format`
+a Definition packaging format. `--view` selects a projection. `--workspace` is scratch; `--run` selects a Run.
+
+Renamed visible commands, flags, authored-file forms and SDK names retain their old forms for two minor
+releases after the replacement ships. Hidden interfaces remain outside the naming cleanup. Authored files
+converge on `apiVersion` plus `kind` and one current version; generated records retain `schemaVersion` and
+their original bytes. These are migration rules; individual renames and decoder changes are staged separately.
+
 ## Public objects
 
 **Definition**:
@@ -381,7 +395,7 @@ owns its execution and authority boundary.
 _Avoid_: Component producer, qualified verifier, conformance receipt
 
 **Validation profile**:
-The legacy `validate --config` diagnostic configuration selecting a product publication and named check instances with
+The legacy `validate --validation-config` diagnostic configuration selecting a product publication and named check instances with
 separate suite/harness protocols and configuration. Tools are independently selected exact members
 of authenticated catalog-produced executable outputs. Its source and tools policy paths reference the existing
 qualification-policy format for artifact authentication; the profile does not replace those policies.
@@ -393,8 +407,8 @@ _Avoid_: Recipe, test dispatcher framework, verification policy
 A directory of validator registrations, organized as `{repository}/{suite-group}/{suite}.yaml`, separate from
 the producer catalog. Each registration describes one suite as a container command: its input roles, test
 origin, execution image and requirements. [ADR-24](docs/adr/0024-imported-validator-catalog.md) selects
-suites by ID or parent path and binds them to outputs of a completed Run. The provisional CLI slice still
-uses an indexed catalog and local-plan profiles until it migrates. Existing legacy validation routes retain
+suites by ID or parent path and binds them to outputs of a completed Run; `validators run` executes them.
+`validators run --profile` still uses the provisional indexed catalog and local-plan profiles until it is retired. Existing legacy validation routes retain
 their separate admission and capture contracts.
 _Avoid_: Producer catalog, upstream test implementation, executable plugin, qualification policy
 
@@ -571,6 +585,16 @@ The root's `qualification` field is separate from the public evidence lane. Root
 nor refuses a public lane. It will adopt the lane vocabulary when the root next needs a major version
 for another reason.
 _Avoid_: Mutable tag, clearance, separately authored product object
+
+**ReleaseExport** (custom-formatted release metadata output, proposed, not implemented):
+A spec the deployer owns and the root Definition refers to by pin, holding a template shaped like a file the
+consumer defines and filled with facts from one verified Release. Only `{$from: <path>}` reads a Release fact.
+Everything else is copied as written, and `{$literal: <value>}` marks a deliberate constant. NVKR validates the
+filled file against the consumer's pinned schema and signs it in CI after publish. An export can opt in to
+pushing the signed file and its bundle to the registry by digest. The consumer owns the spec,
+the schema and what each field means. An export isn't a Release output, a Release member or a public
+object. Proposed in [ADR-33](docs/adr/0033-release-export.md).
+_Avoid_: Install manifest generator, deployment plan, seventh public object
 
 **Lifecycle status**:
 The deferred qualified-lane acceptance or withdrawal contract, requiring authenticated freshness and time authority; its diagnostic status implementation is retired.
