@@ -8,6 +8,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -143,17 +145,34 @@ func TestLocalObjectEndpointProbeUsesOnlyTheAdmittedCA(t *testing.T) {
 			t.Cleanup(func() { _ = conn.Close() })
 		}
 	}()
+	// A distinct boot serving origin: one under the admitted CA, one under a
+	// certificate no admitted CA issued.
+	serving := httptest.NewTLSServer(nil)
+	defer serving.Close()
+	leaf := &x509.Certificate{SerialNumber: big.NewInt(2), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)}, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	leafDER, err := x509.CreateCertificate(rand.Reader, leaf, leaf, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	strange := httptest.NewUnstartedServer(nil)
+	strange.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{leafDER}, PrivateKey: key}}}
+	strange.StartTLS()
+	defer strange.Close()
 	for _, tc := range []struct {
-		name, endpoint string
-		roots          *x509.CertPool
-		cancel         bool
-		code           nvkrerr.Code
+		name, endpoint, serving string
+		roots                   *x509.CertPool
+		cancel                  bool
+		code                    nvkrerr.Code
 	}{
-		{"trusted endpoint", server.URL, trusted, false, ""},
-		{"another CA", server.URL, untrusted, false, nvkrerr.CodeTrustPolicyMissing},
-		{"closed endpoint", closed.URL, trusted, false, nvkrerr.CodeUnavailable},
+		{"trusted endpoint", server.URL, "", trusted, false, ""},
+		{"another CA", server.URL, "", untrusted, false, nvkrerr.CodeTrustPolicyMissing},
+		{"closed endpoint", closed.URL, "", trusted, false, nvkrerr.CodeUnavailable},
 		// Canceling the Run during the handshake is not the endpoint's failure.
-		{"Run canceled during the probe", "https://" + silent.Addr().String(), trusted, true, nvkrerr.CodeTimeout},
+		{"Run canceled during the probe", "https://" + silent.Addr().String(), "", trusted, true, nvkrerr.CodeTimeout},
+		{"trusted distinct serving origin", server.URL, serving.URL, trusted, false, ""},
+		{"closed serving origin", server.URL, closed.URL, trusted, false, nvkrerr.CodeUnavailable},
+		{"untrusted serving origin", server.URL, strange.URL, trusted, false, nvkrerr.CodeTrustPolicyMissing},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
@@ -162,7 +181,11 @@ func TestLocalObjectEndpointProbeUsesOnlyTheAdmittedCA(t *testing.T) {
 				ctx, cancel = context.WithCancel(ctx)
 				time.AfterFunc(100*time.Millisecond, cancel)
 			}
-			err := probeLocalObjectEndpoints(ctx, localObjectTestPlan(tc.endpoint), tc.roots)
+			plan := localObjectTestPlan(tc.endpoint)
+			if tc.serving != "" {
+				plan.Environment.Publication.ObjectStores[0].Serving = &definition.BootServing{Origin: tc.serving}
+			}
+			err := probeLocalObjectEndpoints(ctx, plan, tc.roots)
 			if tc.code == "" {
 				if err != nil {
 					t.Fatal(err)
@@ -170,6 +193,10 @@ func TestLocalObjectEndpointProbeUsesOnlyTheAdmittedCA(t *testing.T) {
 				return
 			}
 			assertCode(t, err, tc.code)
+			// The S3 endpoint passed, so the refusal names the serving origin.
+			if tc.serving != "" && !strings.Contains(err.Error(), "boot serving origin "+tc.serving) {
+				t.Fatalf("refusal does not name the serving origin: %v", err)
+			}
 		})
 	}
 }

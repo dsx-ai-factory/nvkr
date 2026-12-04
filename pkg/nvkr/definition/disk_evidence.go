@@ -29,6 +29,12 @@ func (environment Environment) validateDiskEvidence() error {
 	route := arc || localBootMockBuild && environment.LocalPublication != nil
 	if !arc && route {
 		valid = func(mode string) bool { return mode == "" || mode == "build-provenance-v1" }
+		for _, mode := range append([]string{environment.DiskEvidence}, slices.Collect(maps.Values(environment.DiskEvidenceOverrides))...) {
+			if !valid(mode) {
+				return e.New(e.CodeEngineCapability,
+					"disk evidence mode %q is unsupported under the local publication profile's test-only mock disk producer, which completes build-provenance-v1 only", mode)
+			}
+		}
 	}
 	if !valid(environment.DiskEvidence) ||
 		((environment.DiskEvidence != "" || len(environment.DiskEvidenceOverrides) != 0) &&

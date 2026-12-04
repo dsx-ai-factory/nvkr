@@ -440,8 +440,9 @@ boot, with a temporary identity and CA supplied at run time:
 | `NVKR_LOCAL_S3_CA_FILE` | Absolute path to a regular PEM file of at most 1 MiB holding the endpoint's CA, the only trust for that endpoint |
 
 After the Plan, host, signer and any inspection request are admitted and before any build, the Run reads these inputs and completes one
-TLS handshake with each endpoint under that CA. A missing or short-lived input, an unreachable endpoint or a CA
-the endpoint's certificate does not chain to fails there. Generation refuses the profile.
+TLS handshake with each endpoint, and with a boot destination's distinct serving origin, under that CA. A missing
+or short-lived input, an unreachable endpoint or origin, or a CA its certificate does not chain to fails there. The
+probe checks reachability and trust only, not that any asset will be served. Generation refuses the profile.
 Production publication and the authenticated Release consumer reject raw preparation evidence. Production
 SBOM creation uses pinned cosign `attest-blob --new-bundle-format --type cyclonedx --hash …`; the adapter then
 runs `verify-blob-attestation` with the exact digest, configured identity and issuer, and normal transparency

@@ -250,8 +250,13 @@ func TestInstalledPackageEvidenceNeedsNativeARC(t *testing.T) {
 		x := localPublicationFixture(t)
 		edit(&x)
 		var coded *e.Error
-		if err := x.validateDiskEvidence(); !errors.As(err, &coded) || coded.Code != e.CodeEngineCapability {
+		err := x.validateDiskEvidence()
+		if !errors.As(err, &coded) || coded.Code != e.CodeEngineCapability {
 			t.Fatalf("installed-package evidence admitted outside native ARC: %v", err)
+		}
+		// The mock profile names the refused mode and its own build-provenance limit.
+		if localBootMockBuild && (!strings.Contains(err.Error(), `"installed-packages-v1"`) || !strings.Contains(err.Error(), "build-provenance-v1 only")) {
+			t.Fatalf("mock profile refusal does not name the mode and its limit: %v", err)
 		}
 	}
 }

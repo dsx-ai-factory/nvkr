@@ -99,34 +99,48 @@ func admitLocalObjectAccess(lookup func(string) string, lifetime time.Duration) 
 // probeLocalObjectEndpoints completes one bounded TLS handshake with each
 // destination under the admitted CA before the attempt is reserved, so an
 // unreachable endpoint or a CA mismatch is named before any build. It sends no
-// S3 request; the copy still authenticates every response.
+// S3 request; the copy still authenticates every response. A boot destination's
+// distinct serving origin is probed under the same CA: early reachability and
+// trust, not the availability of any asset it will serve.
 func probeLocalObjectEndpoints(ctx context.Context, plan *factory.Plan, roots *x509.CertPool) error {
 	for _, destination := range plan.Environment.Publication.ObjectStores {
-		endpoint, err := url.Parse(destination.S3.Endpoint)
-		if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() == "" {
-			return e.New(e.CodeUsage, "local object destination %q requires an https endpoint", destination.Name)
+		if err := probeLocalOrigin(ctx, destination.Name, "S3 endpoint", destination.S3.Endpoint, roots); err != nil {
+			return err
 		}
-		address := endpoint.Host
-		if endpoint.Port() == "" {
-			address = net.JoinHostPort(endpoint.Hostname(), "443")
+		if destination.Serving != nil && destination.Serving.Origin != destination.S3.Endpoint {
+			if err := probeLocalOrigin(ctx, destination.Name, "boot serving origin", destination.Serving.Origin, roots); err != nil {
+				return err
+			}
 		}
-		dialer := &tls.Dialer{NetDialer: &net.Dialer{}, Config: &tls.Config{RootCAs: roots, ServerName: endpoint.Hostname(), MinVersion: tls.VersionTLS12}}
-		probe, cancel := context.WithTimeout(ctx, 10*time.Second)
-		conn, err := dialer.DialContext(probe, "tcp", address)
-		cancel()
-		var untrusted *tls.CertificateVerificationError
-		switch {
-		case errors.As(err, &untrusted):
-			return e.Wrap(e.CodeTrustPolicyMissing, err, "local S3 endpoint %s is not trusted by the CA in %s", destination.S3.Endpoint, LocalS3CAFileVariable)
-		case err != nil && ctx.Err() != nil:
-			// The Run itself was canceled; the endpoint did nothing.
-			return e.Wrap(e.CodeTimeout, ctx.Err(), "local S3 endpoint probe canceled")
-		case err != nil:
-			return e.Wrap(e.CodeUnavailable, err, "cannot reach local S3 endpoint %s", destination.S3.Endpoint)
-		}
-		if err := conn.Close(); err != nil {
-			return e.Wrap(e.CodeUnavailable, err, "closing the probe of local S3 endpoint %s", destination.S3.Endpoint)
-		}
+	}
+	return nil
+}
+
+func probeLocalOrigin(ctx context.Context, name, role, origin string, roots *x509.CertPool) error {
+	endpoint, err := url.Parse(origin)
+	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() == "" {
+		return e.New(e.CodeUsage, "local object destination %q requires an https %s", name, role)
+	}
+	address := endpoint.Host
+	if endpoint.Port() == "" {
+		address = net.JoinHostPort(endpoint.Hostname(), "443")
+	}
+	dialer := &tls.Dialer{NetDialer: &net.Dialer{}, Config: &tls.Config{RootCAs: roots, ServerName: endpoint.Hostname(), MinVersion: tls.VersionTLS12}}
+	probe, cancel := context.WithTimeout(ctx, 10*time.Second)
+	conn, err := dialer.DialContext(probe, "tcp", address)
+	cancel()
+	var untrusted *tls.CertificateVerificationError
+	switch {
+	case errors.As(err, &untrusted):
+		return e.Wrap(e.CodeTrustPolicyMissing, err, "local %s %s is not trusted by the CA in %s", role, origin, LocalS3CAFileVariable)
+	case err != nil && ctx.Err() != nil:
+		// The Run itself was canceled; the origin did nothing.
+		return e.Wrap(e.CodeTimeout, ctx.Err(), "local %s probe canceled", role)
+	case err != nil:
+		return e.Wrap(e.CodeUnavailable, err, "cannot reach local %s %s", role, origin)
+	}
+	if err := conn.Close(); err != nil {
+		return e.Wrap(e.CodeUnavailable, err, "closing the probe of local %s %s", role, origin)
 	}
 	return nil
 }
