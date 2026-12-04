@@ -129,6 +129,5 @@ deployer. Rendering does not vendor referenced dependencies or establish air-gap
 
 Contracts cover strict output/producer admission, deterministic OCI wrapping, bounded archive safety,
 exact producer/output joins, always-on file inventories, staged evidence membership, metadata/full
-inspection, and selected-output registry retrieval. Maintained input compilation and real upstream
-rendering have separate recorded scope in Run records. Hosted signing/publication, standard client
+inspection, and selected-output registry retrieval. Hosted signing/publication, standard client
 interoperability and actual hardware/deployment acceptance require their own recorded external Runs.

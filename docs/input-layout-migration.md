@@ -33,7 +33,7 @@ The [NVSentinel development catalog](../inputs/catalogs/nvsentinel/README.md) no
 predecessor-bound OS overlays remain an explicit [experiment](../inputs/experiments/nvsentinel/README.md).
 The old `definitions/nvsentinel/` candidate exception is retired. These additions sit outside the retained
 NVKE migration counts above; they do not change its maintained release selections or establish acceptance.
-Current producers leave upstream source unchanged. Retired patch-based Run observations remain historical; they do not validate the corrected recipes or reproduce their changed build identities.
+Current producers leave upstream source unchanged.
 
 ## Supported target inputs
 

@@ -120,8 +120,7 @@ limit.
 ## Limits
 
 These results come from a local, simulated contract. They are not hosted wall-time measurements and not
-qualification evidence. The recorded hosted development Run used the original depth
-layout; the adopted layout has not been externally exercised. Confirming the gain requires a dispatched
+qualification evidence. The adopted layout has not been externally exercised. Confirming the gain requires a dispatched
 development Run of the regenerated bundle and its recorded per-job timings, which then become recorded
 anchors for this harness. Reusable-workflow call start, runner pickup and ARC pool sizes remain assumptions.
 

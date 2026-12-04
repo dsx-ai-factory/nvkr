@@ -178,8 +178,7 @@ bin/nvkr run local \
 
 The dry-run remains pending with no observed outputs. Actual execution uses an explicit attempt name under the
 selected attempts root; the default root is `.nvkr/runs`. The attempts root must be a clean repository-relative
-path under `.nvkr`. Publication is a separately enabled operation. The
-implementation record distinguishes contract tests from external execution.
+path under `.nvkr`. Publication is a separately enabled operation.
 
 A local `debian-package` output is retained as a read-only archive at
 `<attempts-root>/<attempt>/outputs/<output-name>.deb`. The plain result prints its
@@ -675,8 +674,7 @@ the manifest, its digest and subject. A manifest failure returns a nonzero exit 
 qualification diagnostics, including a successful qualification whose later manifest step failed. Earlier
 attachments may remain; failure does not imply rollback. Without the option, the command retains its
 qualification-only output shape. Neither mode creates a release tag, moves a channel, issues qualified-lane
-clearance or establishes full-release consumer acceptance. Hosted OIDC and registry acceptance remain
-subject to the evidence recorded in PR descriptions and Run records.
+clearance or establishes full-release consumer acceptance.
 
 The generated production qualifier also records each attempt's qualification outcome with `--out`:
 
@@ -902,5 +900,4 @@ and their migration fixtures are already removed; the deprecation window does no
 Future renames of visible commands, flags, authored-file forms and SDK APIs retain their old forms for
 two minor releases after the replacement ships, as required by ADR-17.
 The direct-output model uses Definition v5, catalog v3 and producer IR v4. Generated Run Plans use v5; Run and Release use v4. Older recipe layouts and cluster/placement fields
-are rejected before work. Current migration checks and maintained-input build evidence are tracked in PR descriptions;
-historical Runs retain the authoring and wire contracts exercised at the time.
+are rejected before work. Historical Runs retain the authoring and wire contracts exercised at the time.

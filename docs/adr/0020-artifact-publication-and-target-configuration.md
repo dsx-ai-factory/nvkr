@@ -402,9 +402,8 @@ organizational license approval or operational provider acceptance.
 
 The byte transport requires no new artifact parser or signer. New artifact formats, direct APT serving,
 EFI/iPXE extraction, clean boot URLs, Secure Boot, installation and runtime qualification retain their owning
-contracts and independent acceptance. Publication tests establish transport and ownership behavior; live
-provider, generated-workflow and downstream boot/install evidence are recorded separately in PR descriptions and Run records.
-Organizational ratification is separate from implementation and these operational observations.
+contracts and independent acceptance. Publication tests establish transport and ownership behavior.
+Organizational ratification is separate from implementation.
 
 #### Selective boot-asset publication and MachineImage binding
 
@@ -1470,11 +1469,9 @@ Current contract evidence in `pkg/nvkr/factory/*_test.go` and `pkg/nvkr/delivery
 from build identity, independently required output membership, exact evidence closure, semantic-versus-blob
 digest separation, no implicit I/O, deterministic binary and
 APT layouts, recursive OCI closure verification, extraction, and rejection of missing, extra, or substituted
-bytes. The dated local NVKE Run record establishes development registry interoperability for
-earlier inputs, not authenticated release publication or production-registry acceptance.
+bytes.
 
-The single-entry layout and stage-bound evidence require a new authorized hosted publication run; the earlier
-NVIDIA run does not establish their external behavior.
+The single-entry layout and stage-bound evidence require a new authorized hosted publication run.
 
 Synthetic disk transport tests cover both declared native platforms, distinct raw-payload and wrapper identities,
 component evidence membership, held consumer projection and loopback-registry byte-preserving transport.

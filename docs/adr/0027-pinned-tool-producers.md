@@ -415,5 +415,4 @@ bound to the tool executable digest. With that recipe as its material, the `bund
 oci-layout:{{.Output}}` producer wrote one OCI layout at the absent path; its index names the manifest digest AICR
 reported. `catalog pin` resolves the `1.2.x` constraint to stable releases only, so that run's lock record named
 `v1.2.0-rc1` directly. These are not recorded Runs and prove nothing about hosted isolation. No hosted Run or consumer
-verification exists, and no claim follows from the #239 source-built AICR renders. Current T6 validation and
-local execution are recorded separately in PR descriptions and Run records.
+verification exists, and no claim follows from the #239 source-built AICR renders.

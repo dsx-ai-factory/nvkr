@@ -21,8 +21,6 @@ hash-locked dependencies are already cached.
 Python is optional for the Packer observer's script-specific tests, which skip when `python3` is absent.
 The Packer toolchain image retains Python for that observer and NVKE's image-input composer. NVKE's
 native deployment scripts also require Python on the execution host; see the native demo prerequisites.
-The restated-status check in `make check` diffs against `origin/main`; set `STATUS_BASE` when your base
-branch has another name, and fetch full history in a shallow clone.
 On macOS with Homebrew, install the additional JSON and timeout tools with:
 
 ```sh
@@ -476,7 +474,6 @@ NVKR_TEST_DISK_EVIDENCE_RUNTIME=1 go test -race ./pkg/nvkr/factory \
 
 An opted-in run fails on inadequate capacity rather than skipping its positive case. It checks public
 owner/receipt/export boundaries, without executing Docker, Packer, guestfish, Syft or a real NVKE image.
-Actual native disk build/inspection evidence remains separately scoped in Run records.
 
 The independent Debian inspector API regression requires native Linux amd64 or arm64. Use the Syft
 v1.51.1 archive pins and executable measurement procedure in

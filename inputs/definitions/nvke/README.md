@@ -25,8 +25,8 @@ remains unsupported for derived outputs. Catalog rendering and seed/site bundles
 | [GB200 AICR](../accelerated-clusters/nvke-gb200.yaml) | 3 | Kubeflow training Helm, Flux and Argo CD bundles |
 
 The [site consumption guide](../../../docs/release-quickstart.md#install-an-nvke-site-from-the-releases)
-owns consumer verification and downstream installation. The historical hosted publication covers its exact
-candidate; current-head execution, independent verification, qualification and guest boots remain separate acceptance work.
+owns consumer verification and downstream installation. The [November 6 composite Run, attempt 2](https://github.com/dsx-ai-factory/nvkr/actions/runs/42131864402/attempts/2)
+covers its exact candidate; current-head execution, independent verification, qualification and guest boots remain separate acceptance work.
 
 ### GPU site composite
 
@@ -297,7 +297,6 @@ and its material producers remain authenticated. FDE evidence reports inspection
 authenticated pre-encryption inventory handoff exists. Full disk inspection and
 material reconciliation remain separate hardening
 ([ADR-13](../../../docs/adr/0013-supply-chain-evidence.md#6-pipeline-sbom-and-acquisition-scope)).
-
 The product acceptance floor remains AMD64; this candidate retains the separately selected ARM64
 extension, and all eight disk outputs remain mandatory for completion of this Definition.
 Omitting producer `diskEvidence` still selects the strict contract. A complete producer-provenance

@@ -557,7 +557,6 @@ acquisition of the tool. Defined in [ADR-27](docs/adr/0027-pinned-tool-producers
 [outputs](docs/adr/0027-pinned-tool-producers.md#5-outputs-one-file-or-a-producer-written-oci-layout);
 the file form and one layout root with its explicit regular-file material closure are implemented.
 AICR layouts pass a fixed, separately owned post-render integrity check before packaging.
-
 _Avoid_: Run-wide pipeline tool, release executable output, build script
 
 **Internal tool artifact**:

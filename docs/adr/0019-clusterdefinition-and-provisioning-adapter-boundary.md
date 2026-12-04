@@ -62,8 +62,7 @@ to a decoded legacy description.
 
 ### Internal tools are required Run artifacts
 
-**Lane and maturity:** This contract applies to ordinary local and pipeline-attested Runs. The
-supported graph, execution and receipt integration are recorded in PR descriptions and Run records. Native hosted
+**Lane and maturity:** This contract applies to ordinary local and pipeline-attested Runs. Native hosted
 inspection currently requires one disk consumer and its tool production in the same original owner;
 other consumers, composite tool merging and cross-job capability transport remain deferred. It grants
 no qualified execution, reproduction or new publication capability.

@@ -361,8 +361,7 @@ exact provenance despite stale candidates or misleading annotations, and exercis
 credential scope, search limits, cancellation and cleanup-error refusal. A negative overlay restoring eager
 fetching fails the historical-referrer request-count regression. `pkg/nvkr/sign/oci_interop_test.go` compares
 the reader's bytes with independent pinned cosign discovery and verifies those bytes using explicit local-key
-fixture trust. That fixture does not establish hosted keyless acceptance; the bounded real keyless replays
-and their limits are recorded in PR descriptions and Run records.
+fixture trust. That fixture does not establish hosted keyless acceptance.
 
 The contract and local-key suites do not exercise a public keyless service, trusted-root rotation, or a separately
 linked verifier binary. The stock signing subprocess is an operational producer tool, not consumer trust

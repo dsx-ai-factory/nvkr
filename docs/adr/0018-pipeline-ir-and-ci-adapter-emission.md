@@ -196,7 +196,8 @@ cannot satisfy this real-server acceptance requirement.
 #### Tekton execution, signing and qualification contract
 
 This is the implementation contract for the Tekton adapter, not recorded provider acceptance. Its status
-and exact exercised scope belong in PR descriptions and Run records. Tekton uses `tekton.dev/v1` PipelineRuns with embedded
+and exact exercised scope belong in PR descriptions, Run links and release notes.
+Tekton uses `tekton.dev/v1` PipelineRuns with embedded
 PipelineSpecs and TaskSpecs. The complete canonical Plan, shared execution graph and NVKR runner own
 producer instructions, dependency conditions, artifact membership and completion. Kubernetes resources
 schedule those operations and carry their declared inputs/results; they do not contain replacement build
@@ -354,8 +355,7 @@ workflows, which gain no release destination or authority implicitly. Their resi
 be resolved before deleting CI storage. Until each edge migrates, the existing private carrier's visibility,
 credential and integrity checks continue to apply; there is no unchecked fallback. Migration proceeds through
 development disks with release-root byte comparison, all outputs and indexes, then residual edges and deletion
-of the private CI package dependency and every `NVKR_CI_STORAGE_*` secret/variable. These are separate changes;
-the current boundary is recorded in PR descriptions and Run records.
+of the private CI package dependency and every `NVKR_CI_STORAGE_*` secret/variable. These are separate changes.
 
 A separate `nvkr.dev/ci-metadata/v1` record carries admitted metadata directly in Actions storage.
 The factory derives its selection from the complete Plan and validates the held carrier's exact inventory:
@@ -848,8 +848,7 @@ producer workflows remain available under their existing ARC admission policies,
 but no nightly invokes them or the legacy published-artifact consumer.
 
 KVM and observed capacity are prerequisites. The six-hour job passes its remaining
-deadline to Go, which preserves two hours for independent cleanup. The explicit
-smaller hosted resource profile has its runtime evidence and limits recorded in PR descriptions and Run records.
+deadline to Go, which preserves two hours for independent cleanup.
 Trusted source code has sudo and Docker access on the disposable hosted VM.
 Results remain unsigned local diagnostics, outside qualified release acceptance.
 
@@ -1918,8 +1917,7 @@ workflow completed on the default branch with 580 explicitly listed jobs in one 
 A partitioned Run is one Definition, complete Plan, provider Run and final Release;
 workers do not publish independent family Releases. Local generation contracts are implemented. A minimal
 hosted diagnostic at commit `902f3febd10cd61abecb82571f66283857169851` exercised the earlier member-by-member
-result forwarding on success, failure and cancellation. The full development Run recorded in PR descriptions and Run records
-exercised generated-bundle execution and signing identity with that earlier forwarding. Hosted execution of
+result forwarding on success, failure and cancellation. Hosted execution of
 per-worker fragment forwarding (§8) is unrecorded, and qualification remains unestablished for this topology. The retained flat mode
 remains the default and is the form every maintained bundle uses.
 

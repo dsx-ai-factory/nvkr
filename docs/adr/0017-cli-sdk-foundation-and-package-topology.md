@@ -594,7 +594,7 @@ insufficient. The owning package tests record these current
 ownership and contract boundaries; completed organization reports are not a second status owner.
 
 The Recipe-removal migration changes public requests, generated graphs and their wire versions. Native and
-Linux race tests provide contract evidence; repository checks are recorded in PR descriptions and Run records.
+Linux race tests provide contract evidence.
 
 End-to-end acceptance requires a separate consumer module using only `client/v1` to load inputs, prepare and
 execute a Run, and verify its published Release under explicit policy, plus cancellation tests against every

@@ -46,7 +46,7 @@ workflows; consumers verify the results with standard tooling and no NVKR softwa
   virtualization-pool exception for disk jobs. Pool isolation and capacity require separate evidence.
 - Evidence for every acceptance criterion is a workflow run URL plus, where a consumer can check the criterion, a
   consumer-side verification transcript, and, for negative criteria, the run log showing the refusal and its error
-  code. All of it is recorded in the evidence log and referenced from the implementation record.
+  code. All of it is recorded in PR descriptions, Run links and release notes.
 
 **Public objects.**
 
@@ -73,8 +73,8 @@ signed Release manifest in M4 strengthen v1 acceptance without claiming qualifie
 
 The *decision records* state the current engineering contracts directly; each
 v1 contract lives in the record that owns the topic (signing, publication, provenance, source lanes, evidence
-tiers, generated pipelines, release tags). The *implementation record* tracks support, the *evidence log* records
-actual runs, and *consumer instructions* describe independent verification.
+tiers, generated pipelines, release tags). PR descriptions, Run links and release notes record actual runs, and *consumer instructions*
+describe independent verification.
 
 ## Artifact scope
 
@@ -266,7 +266,7 @@ incomplete; a build failure cannot create an implicit deferral.
 **Definition of done**
 - Tests cover tag-move refusal for image, blob, and package pushes; skip-if-present idempotency; wrapped-build policy rejecting undeclared privilege, network or credentials before any output is written; the credential-free build phase; release membership rejecting a member digest that differs from the published digest; optional embedded metadata that is omitted, agrees with its pinned upstream reference, or fails because referenced upstream metadata is missing, malformed or inconsistent.
 - The evidence log has one row per artifact-matrix row: published reference and digest with its source lane, "inside the OS image" (node-agent, Kubernetes, CNI, and spire-agent if so decided), or the deferral reason and date; plus the single run URL from criterion 5 and the consumer transcripts from criteria 1-4.
-- Every fallback taken and every deferral is recorded in the owning decision record, the implementation record, and this specification's artifact source/delivery matrix.
+- Every fallback taken and every deferral is recorded in the owning decision record and this specification's artifact source/delivery matrix.
 - An independent review of the publication code, the wrapped-build policy (where privilege and network are allowed, and that no credential is present), and the definition and lockfile changes is closed.
 - The OS-build feasibility result (entrypoint, container, privilege, network, disk, wall time, output size, registry blob limit) and the owner decisions (OS build path, NVKE image path, spire-agent placement, NVKE images outside the OS image) are recorded.
 
@@ -357,8 +357,8 @@ results bound to exact artifact subjects; missing or failing required results bl
 - Consumer instructions identify the build and qualification identities and issuer, and explain independent
   verification and rejection of absent, incomplete or mismatched evidence.
 - The positive Run, per-artifact evidence, independent consumer transcript and controlled failures are linked.
-- The qualification evidence schema and reduced milestone scope are recorded in the owning decisions,
-  implementation record and this specification. M4 integration consumes the failure contract; implementing
+- The qualification evidence schema and reduced milestone scope are recorded in the owning decisions and this
+  specification. M4 integration consumes the failure contract; implementing
   M4 first is not a prerequisite for closing M3 acceptance.
 
 ---
@@ -432,7 +432,7 @@ anti-rollback guarantees on revocation; cluster-scoped qualification.
 - Tests cover the pin refresh end to end on a fixture definition and lockfile, deterministic serialization of the release manifest, the "already released" no-op on a re-run, tag immutability and conditional tag creation against a registry, the channel winner rule, the interrupted-publication re-run, the revocation marker's shape and role, and release-scope verification rejecting a revoked digest.
 - An independent review of the release step, the pin tooling, the revocation dispatch's identity and environment restriction, and the pin-update workflow (App permission scope, key storage and rotation, least privilege, code-owner approval required, and the repository settings that protect the pull-request branch) is closed before the release run is declared evidence; the final decision-record text is reviewed.
 - The evidence log records the pull request URL, run URLs, manifest reference, consumer transcripts, the tag-move refusal, the overlapping-run and interrupted-run logs, and the revocation transcript.
-- The owning decision records are final, including the release-manifest and revocation-marker schemas registered before implementation, the tag rule, the winner rule and the durable-record store and retention period; the implementation record, contributor guidance (including the explicit list of capabilities excluded from v1), and this specification's artifact source/delivery matrix match what shipped.
+- The owning decision records are final, including the release-manifest and revocation-marker schemas registered before implementation, the tag rule, the winner rule and the durable-record store and retention period; contributor guidance (including the explicit list of capabilities excluded from v1) and this specification's artifact source/delivery matrix match what shipped.
 
 ---
 

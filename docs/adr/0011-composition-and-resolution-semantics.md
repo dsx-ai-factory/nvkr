@@ -146,5 +146,4 @@ and identity/full-graph tests in `pkg/nvkr/ir`. Preserve source pins, complete t
 admission, source deduplication within a graph, deterministic ordering, transport purity and target sensitivity.
 Deleted matching/merge mechanisms need rejection coverage, not replacement golden inheritance fixtures.
 
-Focused IR vectors and producer-selection tests exercise these contracts. The completion
-gate, generated-bundle checks and external evidence limits remain recorded in PR descriptions and Run records.
+Focused IR vectors and producer-selection tests exercise these contracts.

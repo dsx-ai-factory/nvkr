@@ -93,9 +93,9 @@ the largest worker at 134,308 bytes and unchanged signer jobs. These are local g
 Workers never contain OIDC jobs. A fixed `<entry-stem>__signer.yml` signer workflow is proposed only
 together with ADR-18 §8's explicit certificate-identity and trust-policy migration. It is not an admitted
 member name; the reserved child-namespace rules below fail closed on such a file. Workers share one complete Plan and do not add
-an authored lifecycle object or a child Release. ADR-18 owns scheduling and result propagation. One successful earlier-head full development execution of this opt-in topology was recorded; it predates the core
-execution-model extraction and per-worker fragment forwarding, and proves neither current-head worker execution,
-full-product failure/cancellation recovery nor production qualification. Optional qualification
+an authored lifecycle object or a child Release. ADR-18 owns scheduling and result propagation.
+Local generation measurements do not establish current-head worker execution, full-product failure/cancellation
+recovery or production qualification. Optional qualification
 generation separately emits the admitted `workflow_run` qualifier and fixed `workflow_call` smoke pair (§4).
 Each named production producer may select an independent policy and owns
 `nvkr-qualify-<name>.yml`, `nvkr-smoke-<name>.yml` and `.github/nvkr-qualification-<name>/manifest.json`.
@@ -671,7 +671,7 @@ existing internal candidate packages inside the protected publication environmen
 registry read-back and native pulls precede a review-only catalog/overlay/Environment pin change; the existing
 owners regenerate all dependent bundles. Exceptions grant no general approval or qualification, and ordinary
 producer Runs never rebuild toolchains implicitly. The operational owner, cadence, retention and rollback
-procedure live in the maintenance guide; external exercise is recorded in PR descriptions and Run records.
+procedure live in the maintenance guide.
 
 ## Consequences
 
