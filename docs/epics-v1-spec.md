@@ -1,9 +1,7 @@
 # NVKR v1 acceptance specification
 
 This specification owns M1–M4 artifact scope, numbered acceptance criteria, approved fallbacks and
-completion requirements. The [roadmap](milestones.md) summarizes outcomes; the
-[implementation record](adr/reconciliation/README.md) owns current support and operational evidence. Current
-ADRs own the engineering contracts. Candidate success is not
+completion requirements. The [roadmap](milestones.md) summarizes outcomes; current ADRs own the engineering contracts. Candidate success is not
 organizational approval or complete milestone acceptance.
 
 **What NVKR v1 is.** A generator and evidence layer. From a digest-pinned Definition of NVKE and AICR artifacts and a
@@ -22,8 +20,7 @@ workflows; consumers verify the results with standard tooling and no NVKR softwa
   authenticated build/evidence checks while retaining producer-only disk scope. The
   approved initial scope
   defers strict inspection and material reconciliation; scope approval is not organizational ADR ratification.
-  ARM64 is an implementation extension recorded in the
-  [implementation record](adr/reconciliation/native-arc-disk-route.md#native-arc-disk-route). Any additional architecture explicitly selected
+  ARM64 is an implementation extension. Any additional architecture explicitly selected
   by a Definition remains mandatory for that Run and Release; the product floor cannot waive its completeness.
   The selected execution route must admit the OS build's
   virtualization and privilege requirements; broader upstream architecture support does not expand this scope.
@@ -50,7 +47,7 @@ workflows; consumers verify the results with standard tooling and no NVKR softwa
   virtualization-pool exception for disk jobs. Pool isolation and capacity require separate evidence.
 - Evidence for every acceptance criterion is a workflow run URL plus, where a consumer can check the criterion, a
   consumer-side verification transcript, and, for negative criteria, the run log showing the refusal and its error
-  code. All of it is recorded in the evidence log and referenced from the implementation record.
+  code. The release notes link this evidence through PR descriptions and Run links.
 
 **Public objects.**
 
@@ -77,8 +74,8 @@ signed Release manifest in M4 strengthen v1 acceptance without claiming qualifie
 
 The *decision records* state the current engineering contracts directly; each
 v1 contract lives in the record that owns the topic (signing, publication, provenance, source lanes, evidence
-tiers, generated pipelines, release tags). The *implementation record* tracks support, the *evidence log* records
-actual runs, and *consumer instructions* describe independent verification.
+tiers, generated pipelines, release tags). PR descriptions, Run links and release notes record actual runs, and *consumer instructions*
+describe independent verification.
 
 ## Artifact scope
 
@@ -188,9 +185,9 @@ any CI engine other than GitHub Actions.
 - Continuous integration is green on Linux: the full automated test suite including concurrency-safety checks, static analysis, and the regeneration check. Tests cover the signing step refusing a digest that differs from the run record, the build step's re-hash rejecting altered bytes, the fetch credential being absent from every build step, and finalization refusing a Run whose required output is missing or altered after job transport or whose provenance predicate does not match the plan.
 - An independent review of the trust-bearing code (pipeline helper, signing adapter, provenance predicate, finalization, signing and verification steps, trigger and credential model) is closed with no open critical findings.
 - The decision records that define the `pipeline-attested` tier and the three source lanes, the production-provenance predicate, the keyless signing model and the cosign executable pin, the trigger, identity, and credential rules, the private-mirror arrangement, and the v1 relaxation of builder-profile and byte-identity requirements are approved by named deciders; contributor guidance points to them.
-- Repository settings are captured in the evidence log: branch protection requiring review on the default branch; code ownership over the workflows, generator, helper, and signing code; publish and sign jobs confined to a protected environment restricted to the default branch and manual dispatch.
+- Repository settings for the release Run are captured and linked from the release notes: branch protection requiring review on the default branch; code ownership over the workflows, generator, helper, and signing code; publish and sign jobs confined to a protected environment restricted to the default branch and manual dispatch.
 - Consumer instructions are published: the exact commands, the build-workflow identity, the issuer, and the registry access needed.
-- The evidence log records the run URL, commit, definition digest, published reference, cosign version and digest, the consumer transcript, and the transparency-log index.
+- The release notes link the run URL, commit, definition digest, published reference, cosign version and digest, the consumer transcript, and the transparency-log index.
 
 ---
 
@@ -270,8 +267,8 @@ incomplete; a build failure cannot create an implicit deferral.
 
 **Definition of done**
 - Tests cover tag-move refusal for image, blob, and package pushes; skip-if-present idempotency; wrapped-build policy rejecting undeclared privilege, network or credentials before any output is written; the credential-free build phase; release membership rejecting a member digest that differs from the published digest; optional embedded metadata that is omitted, agrees with its pinned upstream reference, or fails because referenced upstream metadata is missing, malformed or inconsistent.
-- The evidence log has one row per artifact-matrix row: published reference and digest with its source lane, "inside the OS image" (node-agent, Kubernetes, CNI, and spire-agent if so decided), or the deferral reason and date; plus the single run URL from criterion 5 and the consumer transcripts from criteria 1-4.
-- Every fallback taken and every deferral is recorded in the owning decision record, the implementation record, and this specification's artifact source/delivery matrix.
+- The release notes link evidence for each artifact-matrix row: published reference and digest with its source lane, "inside the OS image" (node-agent, Kubernetes, CNI, and spire-agent if so decided), or the deferral reason and date; plus the single run URL from criterion 5 and the consumer transcripts from criteria 1-4.
+- Every fallback taken and every deferral is recorded in the owning decision record and this specification's artifact source/delivery matrix.
 - An independent review of the publication code, the wrapped-build policy (where privilege and network are allowed, and that no credential is present), and the definition and lockfile changes is closed.
 - The OS-build feasibility result (entrypoint, container, privilege, network, disk, wall time, output size, registry blob limit) and the owner decisions (OS build path, NVKE image path, spire-agent placement, NVKE images outside the OS image) are recorded.
 
@@ -362,8 +359,8 @@ results bound to exact artifact subjects; missing or failing required results bl
 - Consumer instructions identify the build and qualification identities and issuer, and explain independent
   verification and rejection of absent, incomplete or mismatched evidence.
 - The positive Run, per-artifact evidence, independent consumer transcript and controlled failures are linked.
-- The qualification evidence schema and reduced milestone scope are recorded in the owning decisions,
-  implementation record and this specification. M4 integration consumes the failure contract; implementing
+- The qualification evidence schema and reduced milestone scope are recorded in the owning decisions and this
+  specification. M4 integration consumes the failure contract; implementing
   M4 first is not a prerequisite for closing M3 acceptance.
 
 ---
@@ -436,8 +433,8 @@ anti-rollback guarantees on revocation; cluster-scoped qualification.
 **Definition of done**
 - Tests cover the pin refresh end to end on a fixture definition and lockfile, deterministic serialization of the release manifest, the "already released" no-op on a re-run, tag immutability and conditional tag creation against a registry, the channel winner rule, the interrupted-publication re-run, the revocation marker's shape and role, and release-scope verification rejecting a revoked digest.
 - An independent review of the release step, the pin tooling, the revocation dispatch's identity and environment restriction, and the pin-update workflow (App permission scope, key storage and rotation, least privilege, code-owner approval required, and the repository settings that protect the pull-request branch) is closed before the release run is declared evidence; the final decision-record text is reviewed.
-- The evidence log records the pull request URL, run URLs, manifest reference, consumer transcripts, the tag-move refusal, the overlapping-run and interrupted-run logs, and the revocation transcript.
-- The owning decision records are final, including the release-manifest and revocation-marker schemas registered before implementation, the tag rule, the winner rule and the durable-record store and retention period; the implementation record, contributor guidance (including the explicit list of capabilities excluded from v1), and this specification's artifact source/delivery matrix match what shipped.
+- The release notes link the pull request URL, run URLs, manifest reference, consumer transcripts, the tag-move refusal, the overlapping-run and interrupted-run logs, and the revocation transcript.
+- The owning decision records are final, including the release-manifest and revocation-marker schemas registered before implementation, the tag rule, the winner rule and the durable-record store and retention period; contributor guidance (including the explicit list of capabilities excluded from v1) and this specification's artifact source/delivery matrix match what shipped.
 
 ---
 

@@ -1,6 +1,6 @@
 {
-  "buildDigest": "sha256:d92ddcc43e614be4221d6f3e607f38345990a0838008f074507a2f8877983748",
-  "catalogDigest": "sha256:63058dd1835fe2c5b5f607deb684c79945eae2afb1eefcbf44d9a099bdfa88f7",
+  "buildDigest": "sha256:146ef0d4274319ebb2db57e7e3340d79c1fd2c78a0a94093aff5e5eda11b843f",
+  "catalogDigest": "sha256:abaf6dfe8142e19b447f7f5f6fa8df825f7fea154d9778eed0a3706b10c33fbc",
   "components": [
     "nico-core-image"
   ],
@@ -70,26 +70,26 @@
         "id": "build-nico-core-image",
         "kind": "build",
         "needs": [
-          "fetch-source-f716ca7b766dceb593a27f38010b3a04d35dada9c22c1e9b969b98c6389e40a1"
+          "fetch-source-def39412a95205cc25754a8cd8a50e2f661bc205e084b9c0008a3f6b6b420053"
         ],
         "network": "default",
         "outputType": "oci-image",
         "platform": "linux/amd64",
         "sourceCommit": "abc446b33dc773d9b8c7f41b54cccf812758b165",
-        "sourceDest": "source-f716ca7b766dceb593a27f38010b3a04d35dada9c22c1e9b969b98c6389e40a1",
+        "sourceDest": "source-def39412a95205cc25754a8cd8a50e2f661bc205e084b9c0008a3f6b6b420053",
         "sourcePreparationDigest": "sha256:1169dd98138b3cc9419e5e07458b25285d09f1fd50d2fa6c1d4be39623e6dfa7",
         "sourceReadOnly": true,
         "sourceTreeHash": "328295ebab68c4895083b76233f9a8d2803b3045",
-        "toolchain": "moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4",
-        "vendorSpecDigest": "sha256:c5d8e2b1623e31ad8864aa9b8cf823cca004f3f45fa490a18f63aaf839216c62",
+        "toolchain": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
+        "vendorSpecDigest": "sha256:aaf5ebb875afcad68e05c4b32ddf59e6c9616d9085effdbfb252d38b2c989e40",
         "version": "2.3.0",
         "workdir": "/src",
         "writeDir": "bin"
       },
       {
         "commit": "abc446b33dc773d9b8c7f41b54cccf812758b165",
-        "dest": "source-f716ca7b766dceb593a27f38010b3a04d35dada9c22c1e9b969b98c6389e40a1",
-        "id": "fetch-source-f716ca7b766dceb593a27f38010b3a04d35dada9c22c1e9b969b98c6389e40a1",
+        "dest": "source-def39412a95205cc25754a8cd8a50e2f661bc205e084b9c0008a3f6b6b420053",
+        "id": "fetch-source-def39412a95205cc25754a8cd8a50e2f661bc205e084b9c0008a3f6b6b420053",
         "kind": "fetch",
         "network": "default",
         "repo": "https://github.com/dsx-ai-factory/infra-controller",
@@ -133,8 +133,8 @@
         },
         "sourcePreparationDigest": "sha256:1169dd98138b3cc9419e5e07458b25285d09f1fd50d2fa6c1d4be39623e6dfa7",
         "treeHash": "328295ebab68c4895083b76233f9a8d2803b3045",
-        "vendorImage": "moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4",
-        "vendorSpecDigest": "sha256:c5d8e2b1623e31ad8864aa9b8cf823cca004f3f45fa490a18f63aaf839216c62"
+        "vendorImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
+        "vendorSpecDigest": "sha256:aaf5ebb875afcad68e05c4b32ddf59e6c9616d9085effdbfb252d38b2c989e40"
       },
       {
         "id": "verify",
@@ -209,7 +209,7 @@
         ]
       },
       "tag": "v2.3.0",
-      "toolchainImage": "moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4",
+      "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
       "treeHash": "328295ebab68c4895083b76233f9a8d2803b3045",
       "versionStamp": {
         "NICO_COMMIT": "abc446b33dc773d9b8c7f41b54cccf812758b165",
