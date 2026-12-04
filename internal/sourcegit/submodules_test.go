@@ -292,3 +292,132 @@ func TestSubmoduleDescriptorPaths(t *testing.T) {
 		})
 	}
 }
+
+func TestSubmoduleFreeLocalAdmission(t *testing.T) {
+	for _, state := range []string{"worktree", "modules", "config"} {
+		t.Run(state, func(t *testing.T) {
+			root, _ := localFixtureRepository(t)
+			if state == "worktree" {
+				checkout := filepath.Join(t.TempDir(), "checkout")
+				localFixtureGit(t, root, "worktree", "add", "--detach", checkout)
+				root = checkout
+			}
+			descriptor := filepath.Join(root, ".gitmodules")
+			if err := os.WriteFile(descriptor, []byte("# no submodules\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			localFixtureGit(t, root, "add", ".gitmodules")
+			localFixtureGit(t, root, "commit", "-qm", "descriptor")
+			if err := os.Rename(descriptor, descriptor+".saved"); err != nil {
+				t.Fatal(err)
+			}
+			localFixtureGit(t, root, "add", "-u")
+			localFixtureGit(t, root, "commit", "-qm", "remove descriptor")
+			if state == "modules" {
+				if err := os.MkdirAll(filepath.Join(root, ".git/modules/old"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if state == "config" {
+				localFixtureGit(t, root, "config", "submodule.old.url", "https://example.test/old")
+			}
+			if _, err := LocalCommand(t.Context(), os.Environ(), root, "status", "--porcelain"); err != nil {
+				t.Fatalf("submodule-free %s refused: %v", state, err)
+			}
+			if err := os.Rename(descriptor+".saved", descriptor); err != nil {
+				t.Fatal(err)
+			}
+			localFixtureGit(t, root, "add", ".gitmodules")
+			localFixtureGit(t, root, "commit", "-qm", "restore descriptor")
+			if _, err := LocalCommand(t.Context(), os.Environ(), root, "status", "--porcelain"); errorCode(err) != e.CodeEngineCapability {
+				t.Fatalf("descriptor with %s admitted: %v", state, err)
+			}
+		})
+	}
+}
+
+func TestSubmoduleFreeLargeIndex(t *testing.T) {
+	root, _ := localFixtureRepository(t)
+	blob := localFixtureGit(t, root, "hash-object", "-w", "input.txt")
+	var index strings.Builder
+	for i := range 90000 {
+		fmt.Fprintf(&index, "100644 %s\t%06d%s\n", blob, i, strings.Repeat("x", 184))
+	}
+	command := exec.CommandContext(t.Context(), "git", "-C", root, "update-index", "--index-info")
+	command.Env = []string{"PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull}
+	command.Stdin = strings.NewReader(index.String())
+	if out, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("large index: %v / %s", err, out)
+	}
+	localFixtureGit(t, root, "commit", "-qm", "large tree")
+	runLocalFixture(t, os.Environ(), root, "rev-parse", "HEAD")
+}
+
+func TestSubmoduleRawHEADPaths(t *testing.T) {
+	root, commit := localFixtureRepository(t)
+	for name, body := range map[string]string{
+		".gitmodules":       "[submodule \"cafe\"]\npath = deps/café\n",
+		"ordinary,filename": "ordinary file",
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	localFixtureGit(t, root, "add", ".")
+	localFixtureGit(t, root, "update-index", "--add", "--cacheinfo", "160000,"+commit+",deps/café")
+	localFixtureGit(t, root, "commit", "-qm", "unicode gitlink")
+	paths, err := LocalSubmodules(t.Context(), os.Environ(), root)
+	if err != nil || !slices.Equal(paths, []string{"deps/café"}) {
+		t.Fatalf("raw HEAD paths: %v / %v", paths, err)
+	}
+}
+
+func TestSubmoduleDescriptorIgnoresWorkingDirectory(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, ".git"), []byte("gitdir: /nonexistent\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	paths, err := SubmoduleDescriptorPaths(t.Context(), os.Environ(), []byte("[submodule \"a\"]\npath = deps/a\n"))
+	if err != nil || !slices.Equal(paths, []string{"deps/a"}) {
+		t.Fatalf("descriptor depended on working directory: %v / %v", paths, err)
+	}
+}
+
+func TestSubmoduleDescriptorIgnoresWorkingDirectoryWithRelativeTemp(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, ".git"), []byte("gitdir: /nonexistent\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	t.Setenv("TMPDIR", ".")
+	paths, err := SubmoduleDescriptorPaths(t.Context(), os.Environ(), []byte("[submodule \"a\"]\npath = deps/a\n"))
+	if err != nil || !slices.Equal(paths, []string{"deps/a"}) {
+		t.Fatalf("descriptor depended on working directory: %v / %v", paths, err)
+	}
+}
+
+func TestTreeGitlinks(t *testing.T) {
+	for _, test := range []struct {
+		name, record string
+		refuse       bool
+	}{
+		{"unicode", "160000 commit " + strings.Repeat("1", 40) + "\tdeps/café\x00", false},
+		{"ordinary path", "100644 blob " + strings.Repeat("1", 40) + "\tordinary,\tfile\x00", false},
+		{"missing terminator", "160000 commit hash\tdeps/a", true},
+		{"missing tab", "160000 commit hash deps/a\x00", true},
+		{"wrong type", "160000 blob hash\tdeps/a\x00", true},
+		{"backslash", "160000 commit hash\tdeps/a\\b\x00", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			paths, err := treeGitlinks([]byte(test.record))
+			if test.refuse {
+				if errorCode(err) != e.CodeEngineCapability {
+					t.Fatalf("invalid tree admitted: %v", err)
+				}
+			} else if err != nil || test.name == "unicode" && !slices.Equal(paths, []string{"deps/café"}) || test.name == "ordinary path" && len(paths) != 0 {
+				t.Fatalf("tree paths: %v / %v", paths, err)
+			}
+		})
+	}
+}

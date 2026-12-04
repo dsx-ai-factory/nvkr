@@ -622,7 +622,7 @@ func sourceTreeManifestContext(ctx context.Context, root string, ignored ...[]st
 	if err != nil {
 		return sourceClosureManifest{}, err
 	}
-	if err := checkSnapshotSubmoduleAbsence(root, paths); err != nil {
+	if err := checkSnapshotSubmoduleAbsence(ctx, root, paths); err != nil {
 		return sourceClosureManifest{}, err
 	}
 	return sourceTreeManifestAdmittedContext(ctx, root, paths)
@@ -744,7 +744,7 @@ func copySourceTreeContext(ctx context.Context, src, dst string, epoch int64, ig
 	if err != nil {
 		return err
 	}
-	if err := checkSnapshotSubmoduleAbsence(src, paths); err != nil {
+	if err := checkSnapshotSubmoduleAbsence(ctx, src, paths); err != nil {
 		return err
 	}
 	sourceRoot, _, err := securepath.OpenDirectory(src)

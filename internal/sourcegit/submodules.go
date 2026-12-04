@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -47,6 +48,37 @@ func IndexGitlinks(raw []byte) ([]string, error) {
 	return paths, nil
 }
 
+func hasGitlinkMode(raw []byte) (bool, error) {
+	found := false
+	for len(raw) > 0 {
+		mode, rest, ok := bytes.Cut(raw, []byte{'\n'})
+		if _, err := strconv.ParseUint(string(mode), 8, 32); !ok || len(mode) != 6 || err != nil {
+			return false, e.New(e.CodeEngineCapability, "source Git returned invalid mode framing")
+		}
+		found = found || string(mode) == "160000"
+		raw = rest
+	}
+	return found, nil
+}
+
+func treeGitlinks(raw []byte) ([]string, error) {
+	var projection bytes.Buffer
+	for len(raw) > 0 {
+		record, rest, ok := bytes.Cut(raw, []byte{0})
+		header, path, separated := bytes.Cut(record, []byte{'\t'})
+		fields := strings.Fields(string(header))
+		if !ok || !separated || len(fields) != 3 || fields[0] == "160000" && fields[1] != "commit" {
+			return nil, e.New(e.CodeEngineCapability, "source Git returned invalid tree path framing")
+		}
+		projection.WriteString(fields[0])
+		projection.WriteByte('\t')
+		projection.Write(path)
+		projection.WriteByte(0)
+		raw = rest
+	}
+	return IndexGitlinks(projection.Bytes())
+}
+
 func submodulePath(path string) bool {
 	if !utf8.ValidString(path) || !securepath.WorkspaceRelative(path) || filepath.ToSlash(filepath.Clean(path)) != path || strings.ContainsAny(path, "\\,") || strings.IndexFunc(path, unicode.IsControl) >= 0 {
 		return false
@@ -70,6 +102,60 @@ func CheckSubmodules(ctx context.Context, dir, executable string, environment, p
 		}
 		return localGitQuery(ctx, executable, environment, append(slices.Clone(prefix), args...), description, 16<<20, noMatch, files...)
 	}
+	worktree, before, descriptorErr := readSubmoduleDescriptor(ctx, filepath.Join(dir, ".gitmodules"))
+	if ctx.Err() != nil {
+		return nil, e.Wrap(e.CodeTimeout, ctx.Err(), "source submodule inspection canceled")
+	}
+	head, err := query(true, "rev-parse", "--verify", "--quiet", "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	if os.IsNotExist(descriptorErr) {
+		projections := [][]string{{"ls-files", "--cached", "--format=%(objectmode)"}}
+		if len(head) != 0 {
+			projections = append(projections, []string{"ls-tree", "-r", "--full-tree", "--format=%(objectmode)", "HEAD"})
+		}
+		for _, args := range projections {
+			raw, err := query(false, args...)
+			if err != nil {
+				return nil, err
+			}
+			found, err := hasGitlinkMode(raw)
+			if err != nil {
+				return nil, err
+			}
+			if found {
+				return nil, e.New(e.CodeEngineCapability, "selected source repository gitlinks are unsupported without a matching .gitmodules entry")
+			}
+		}
+		modes, err := query(false, "ls-files", "--cached", "--format=%(objectmode)", "--", ".gitmodules")
+		if err != nil {
+			return nil, err
+		}
+		if len(modes) != 0 {
+			return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules is missing from its worktree")
+		}
+		if len(head) != 0 {
+			tracked, err := query(false, "ls-tree", "--format=%(objectmode)", "HEAD", "--", ".gitmodules")
+			if err != nil {
+				return nil, err
+			}
+			if len(tracked) != 0 {
+				return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules is missing from its index and worktree")
+			}
+		}
+		return nil, nil
+	}
+	if descriptorErr != nil {
+		return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules is unsupported")
+	}
+	config, err := query(true, "config", "--local", "--no-includes", "--name-only", "--null", "--get-regexp", `^submodule\.`)
+	if err != nil {
+		return nil, err
+	}
+	if len(config) != 0 {
+		return nil, e.New(e.CodeEngineCapability, "selected source repository contains unsupported Git configuration families: submodule.*")
+	}
 	if err := checkUninitialized(ctx, dir, nil); err != nil {
 		return nil, err
 	}
@@ -81,52 +167,18 @@ func CheckSubmodules(ctx context.Context, dir, executable string, environment, p
 	if err != nil {
 		return nil, err
 	}
-	// Compare the complete sets before any success return. The per-path diff
-	// below also binds each remaining gitlink's object ID to HEAD.
-	head, err := query(true, "rev-parse", "--verify", "--quiet", "HEAD")
-	if err != nil {
-		return nil, err
-	}
 	if len(head) != 0 {
-		raw, err := query(false, "ls-tree", "-r", "--full-tree", gitlinkFormat, "-z", "HEAD")
+		raw, err := query(false, "ls-tree", "-r", "--full-tree", "-z", "HEAD")
 		if err != nil {
 			return nil, err
 		}
-		headLinks, err := IndexGitlinks(raw)
+		headLinks, err := treeGitlinks(raw)
 		if err != nil {
 			return nil, err
 		}
 		if !slices.Equal(headLinks, links) {
 			return nil, e.New(e.CodeEngineCapability, "selected source repository HEAD and indexed gitlinks differ")
 		}
-	}
-	worktree, before, err := readSubmoduleDescriptor(ctx, filepath.Join(dir, ".gitmodules"))
-	if ctx.Err() != nil {
-		return nil, e.Wrap(e.CodeTimeout, ctx.Err(), "source submodule inspection canceled")
-	}
-	if os.IsNotExist(err) {
-		modes, queryErr := query(false, "ls-files", "--cached", "--format=%(objectmode)", "--", ".gitmodules")
-		if queryErr != nil {
-			return nil, queryErr
-		}
-		if len(links) != 0 {
-			return nil, e.New(e.CodeEngineCapability, "selected source repository gitlinks are unsupported without a matching .gitmodules entry")
-		}
-		if len(modes) == 0 {
-			if len(head) != 0 {
-				tracked, err := query(false, "ls-tree", "--name-only", "HEAD", "--", ".gitmodules")
-				if err != nil {
-					return nil, err
-				}
-				if len(tracked) != 0 {
-					return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules is missing from its index and worktree")
-				}
-			}
-			return nil, nil
-		}
-	}
-	if err != nil {
-		return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules is unsupported")
 	}
 
 	modes, err := query(false, "ls-files", "--cached", "--format=%(objectmode)", "--", ".gitmodules")
@@ -231,7 +283,27 @@ func SubmoduleDescriptorPaths(ctx context.Context, environment []string, raw []b
 	if err != nil {
 		return nil, err
 	}
-	return submoduleDescriptorPaths(ctx, executable, baseline, nil, raw)
+	if err := ctx.Err(); err != nil {
+		return nil, e.Wrap(e.CodeTimeout, err, "source submodule descriptor inspection canceled")
+	}
+	dir, err := os.MkdirTemp("", "nvkr-gitmodules-*")
+	if err != nil {
+		return nil, e.Wrap(e.CodeEngineCapability, err, "creating submodule descriptor directory")
+	}
+	defer os.RemoveAll(dir)
+	dir, err = filepath.Abs(dir)
+	if err != nil {
+		return nil, e.Wrap(e.CodeEngineCapability, err, "resolving submodule descriptor directory")
+	}
+	dir, err = filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, e.Wrap(e.CodeEngineCapability, err, "resolving submodule descriptor directory")
+	}
+	if strings.ContainsRune(dir, os.PathListSeparator) {
+		return nil, e.New(e.CodeEngineCapability, "submodule descriptor directory contains a search-path separator")
+	}
+	baseline = append(baseline, "GIT_CEILING_DIRECTORIES="+filepath.Dir(dir))
+	return submoduleDescriptorPaths(ctx, executable, baseline, []string{"-C", dir}, raw)
 }
 
 func submoduleDescriptorPaths(ctx context.Context, executable string, environment, prefix []string, descriptor []byte, files ...*os.File) ([]string, error) {

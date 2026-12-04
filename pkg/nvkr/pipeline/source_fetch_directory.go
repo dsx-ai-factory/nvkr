@@ -44,8 +44,24 @@ func sourceFetchDescriptorPath(fd uintptr) (string, error) {
 	}
 }
 
-func sourceFetchGitOut(opts RunOptions, dir string, args ...string) (result string, returnErr error) {
+func sourceFetchGitOut(opts RunOptions, dir string, args ...string) (string, error) {
+	return sourceFetchGit(opts, dir, nil, args...)
+}
+
+func sourceFetchGit(opts RunOptions, dir string, submodules *[]string, args ...string) (result string, returnErr error) {
 	if opts.fetchDirectory == nil {
+		if submodules != nil {
+			environment := opts.SourceGitEnvironment
+			if environment == nil {
+				environment = os.Environ()
+			}
+			root, err := filepath.Abs(dir)
+			if err != nil {
+				return "", e.Wrap(e.CodeEngineCapability, err, "resolving source submodule root")
+			}
+			*submodules, err = sourcegit.LocalSubmodules(opts.ctx(), environment, root)
+			return "", err
+		}
 		return gitOut(opts.ctx(), dir, args...)
 	}
 	if len(args) > 0 && args[0] == "fetch" && opts.fetchRepository == "" {
@@ -136,32 +152,29 @@ func sourceFetchGitOut(opts RunOptions, dir string, args ...string) (result stri
 		if err := recheckSourceFetchGitDirectory(opts); err != nil {
 			return "", err
 		}
+	}
+	if submodules != nil {
 		rootPath, err := sourceFetchDescriptorPath(opts.fetchDirectory.Fd())
 		if err != nil {
 			return "", err
 		}
-		// Seed assembly binds copied Git objects, index and HEAD in separate
-		// metadata-only steps. These operations never inspect a nested worktree.
-		// Inspect operational reads only when a descriptor exists. Ordinary
-		// sources retain their existing admission and Git invocation sequence.
-		metadataOnly := len(args) > 0 && (args[0] == "init" || args[0] == "fsck" || args[0] == "read-tree" || args[0] == "update-ref")
-		_, descriptorErr := os.Lstat(filepath.Join(rootPath, ".gitmodules"))
-		if !metadataOnly && !os.IsNotExist(descriptorErr) {
-			searchPath, err := sourcegit.SearchPath(admitted)
-			if err != nil {
-				return "", err
-			}
-			public, err := sourcegit.Baseline(searchPath)
-			if err != nil {
-				return "", err
-			}
-			public = append(public, "HOME="+homePath, "XDG_CONFIG_HOME="+homePath, "GIT_ALLOW_PROTOCOL=https:file")
-			inspection := append([]string{"--no-replace-objects", "--literal-pathspecs", "--no-pager"}, command...)
-			if _, err := sourcegit.CheckSubmodules(opts.ctx(), rootPath, executable, public, inspection, files...); err != nil {
-				return "", err
-			}
+		publicPath, err := sourcegit.SearchPath(admitted)
+		if err != nil {
+			return "", err
 		}
+		public, err := sourcegit.Baseline(publicPath)
+		if err != nil {
+			return "", err
+		}
+		public = append(public, "HOME="+homePath, "XDG_CONFIG_HOME="+homePath, "GIT_ALLOW_PROTOCOL=https:file")
+		inspection := append([]string{"--no-replace-objects", "--literal-pathspecs", "--no-pager"}, command...)
+		*submodules, err = sourcegit.CheckSubmodules(opts.ctx(), rootPath, executable, public, inspection, files...)
+		if err != nil {
+			return "", err
+		}
+		return "", recheckSourceFetchGitDirectory(opts)
 	}
+
 	if len(args) > 0 && args[0] == "fetch" {
 		// Repository-local upload-pack and fetch-recurse settings cannot select
 		// a different host program or additional repositories for this fetch.

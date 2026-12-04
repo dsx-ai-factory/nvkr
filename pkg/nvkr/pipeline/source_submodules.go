@@ -21,9 +21,8 @@ import (
 )
 
 // sourceSubmodules uses the normal Git owner even for a descriptor-held root.
-// Sources with neither a descriptor nor recorded omissions retain their existing
-// admission path without new Git queries. Receipt paths are descriptive, never
-// proof of omission.
+// Assembled checkouts always bind descriptors to index and HEAD gitlinks.
+// Receipt paths are descriptive, never proof of omission.
 func sourceSubmodules(ctx context.Context, root string, expected ...[]string) ([]string, error) {
 	return sourceSubmodulesWithEnvironment(ctx, root, nil, expected...)
 }
@@ -37,10 +36,12 @@ func sourceSubmodulesWithEnvironment(ctx context.Context, root string, environme
 		return nil, e.New(e.CodeEngineCapability, "source submodule inspection requires plain Git metadata")
 	}
 	if _, descriptorErr := os.Lstat(filepath.Join(root, ".gitmodules")); os.IsNotExist(descriptorErr) {
-		if len(expected) == 0 || len(expected[0]) == 0 {
+		if len(expected) > 0 && len(expected[0]) != 0 {
+			return nil, e.New(e.CodeEngineCapability, "source receipt records ignored submodules without a .gitmodules descriptor")
+		}
+		if os.IsNotExist(err) {
 			return nil, nil
 		}
-		return nil, e.New(e.CodeEngineCapability, "source receipt records ignored submodules without a .gitmodules descriptor")
 	}
 	if err != nil {
 		return nil, e.New(e.CodeEngineCapability, "source submodule inspection requires plain Git metadata")
@@ -73,25 +74,13 @@ func sourceSubmodulesWithEnvironment(ctx context.Context, root string, environme
 		if err != nil {
 			return nil, err
 		}
-		if environment != nil {
-			paths, err := sourcegit.LocalSubmodules(ctx, opts.SourceGitEnvironment, root)
-			if err != nil {
-				return nil, err
-			}
-			if len(expected) > 0 && !slices.Equal(paths, expected[0]) {
-				return nil, e.New(e.CodeEngineCapability, "source receipt ignored submodules differ from its pinned checkout")
-			}
-			return paths, nil
-		}
 	}
-	raw, err := sourceFetchGitOut(opts, root, "ls-files", "--cached", "--format=%(objectmode)%x09%(path)", "-z")
+	var paths []string
+	_, err = sourceFetchGit(opts, root, &paths)
 	if err != nil {
 		return nil, err
 	}
-	paths, err := sourcegit.IndexGitlinks([]byte(raw))
-	if err != nil {
-		return nil, err
-	}
+
 	if len(expected) > 0 && !slices.Equal(paths, expected[0]) {
 		return nil, e.New(e.CodeEngineCapability, "source receipt ignored submodules differ from its pinned checkout")
 	}
@@ -136,7 +125,7 @@ func sourceBuildSubmodules(ctx context.Context, root string, expected []string) 
 		if !slices.Equal(paths, expected) {
 			return nil, e.New(e.CodeEngineCapability, "source .gitmodules paths %s differ from recorded submodule paths %s", strings.Join(paths, ","), strings.Join(expected, ","))
 		}
-		if err := checkSnapshotSubmoduleAbsence(root, paths); err != nil {
+		if err := checkSnapshotSubmoduleAbsence(ctx, root, paths); err != nil {
 			return nil, err
 		}
 		return paths, nil
@@ -210,12 +199,18 @@ func sourceVisibleNames(ctx context.Context, directory *os.File, prefix string, 
 
 // A metadata-free snapshot may contain no gitlink member, including an empty
 // directory. Checkout emptiness is checked separately by the Git owner.
-func checkSnapshotSubmoduleAbsence(root string, paths []string) error {
+func checkSnapshotSubmoduleAbsence(ctx context.Context, root string, paths []string) error {
+	if err := ctx.Err(); err != nil {
+		return e.Wrap(e.CodeTimeout, err, "source submodule absence inspection canceled")
+	}
 	if len(paths) == 0 {
 		return nil
 	}
 	if _, err := os.Lstat(filepath.Join(root, ".git")); err == nil {
 		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return e.Wrap(e.CodeTimeout, err, "source submodule absence inspection canceled")
 	}
 	directory, _, err := securepath.OpenDirectory(root)
 	if err != nil {
@@ -223,9 +218,18 @@ func checkSnapshotSubmoduleAbsence(root string, paths []string) error {
 	}
 	defer directory.Close()
 	for _, path := range paths {
+		if err := ctx.Err(); err != nil {
+			return e.Wrap(e.CodeTimeout, err, "source submodule absence inspection canceled")
+		}
 		current, owned := directory, false
 		parts := strings.Split(path, "/")
 		for i, part := range parts {
+			if err := ctx.Err(); err != nil {
+				if owned {
+					current.Close()
+				}
+				return e.Wrap(e.CodeTimeout, err, "source submodule absence inspection canceled")
+			}
 			next, _, openErr := securepath.OpenChild(current, part, true)
 			if owned {
 				current.Close()

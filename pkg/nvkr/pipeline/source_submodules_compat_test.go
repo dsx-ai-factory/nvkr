@@ -11,7 +11,7 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
-func TestSourceClosureWithoutSubmodulesRetainsLegacyBehavior(t *testing.T) {
+func TestSourceClosureWithoutSubmodulesAdmission(t *testing.T) {
 	for _, state := range []string{"checkout", "carrier without index", "object alternates", "closure drift"} {
 		t.Run(state, func(t *testing.T) {
 			node, dir, opts := pristineClosureFixture(t)
@@ -45,11 +45,19 @@ func TestSourceClosureWithoutSubmodulesRetainsLegacyBehavior(t *testing.T) {
 			if state == "closure drift" {
 				want = e.CodeFetchFailed
 			}
+			if state == "object alternates" {
+				want = e.CodeEngineCapability
+			}
 			if (want == "" && err != nil) || code(err) != want {
 				t.Fatalf("restored closure: %v, want code %s", err, want)
 			}
-			if err := copySourceTreeContext(t.Context(), dir, t.TempDir(), 0, receipt.IgnoredSubmodules); err != nil {
-				t.Fatalf("copy closure: %v", err)
+			copyErr := copySourceTreeContext(t.Context(), dir, t.TempDir(), 0, receipt.IgnoredSubmodules)
+			if state == "object alternates" {
+				if code(copyErr) != e.CodeEngineCapability {
+					t.Fatalf("copy accepted unsupported Git metadata: %v", copyErr)
+				}
+			} else if copyErr != nil {
+				t.Fatalf("copy closure: %v", copyErr)
 			}
 		})
 	}

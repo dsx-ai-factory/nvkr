@@ -6,6 +6,7 @@ package pipeline
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -56,6 +57,7 @@ func TestSubmoduleFixtureIgnoresProcessUmask(t *testing.T) {
 			t.Fatalf("descriptor permissions = %o, want 644", info.Mode().Perm())
 		}
 		TestSubmoduleHostVendorAdmission(t)
+		TestEmptyDescriptorHostVendorMode(t)
 		return
 	}
 	executable, err := os.Executable()
@@ -324,7 +326,7 @@ func TestSourceSnapshotTransportedEmptySubmoduleDescriptor(t *testing.T) {
 			}
 			archive := filepath.Join(originalRoot, "source.tar")
 			members := []string{filepath.Join("src", fetch.Dest), receiptRelative}
-			if err := transportarchive.Pack(t.Context(), archive, originalRoot, members); err != nil {
+			if err := transportarchive.PackSource(t.Context(), archive, originalRoot, members); err != nil {
 				t.Fatal(err)
 			}
 			restoredRoot := t.TempDir()
@@ -764,6 +766,9 @@ func TestSubmoduleGitFreeDescriptorCancellation(t *testing.T) {
 			if code(err) != e.CodeTimeout || paths != nil {
 				t.Fatalf("descriptor cancellation: paths=%v err=%v", paths, err)
 			}
+			if !errors.Is(ctx.Err(), context.Canceled) {
+				t.Fatalf("descriptor parser was not explicitly canceled: %v", ctx.Err())
+			}
 		})
 	}
 }
@@ -772,6 +777,9 @@ func emptyDescriptorClosureFixture(t *testing.T) (ir.Node, string, RunOptions) {
 	t.Helper()
 	fetch, dir, opts := pristineClosureFixture(t)
 	if err := os.WriteFile(filepath.Join(dir, ".gitmodules"), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(dir, ".gitmodules"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	sourceFixtureGit(t, dir, "add", ".gitmodules")
@@ -800,5 +808,65 @@ func TestEmptyDescriptorHostVendorMode(t *testing.T) {
 				t.Fatalf("receipt exists=%t: %v", exists, err)
 			}
 		})
+	}
+}
+
+func TestSourceCheckoutRequiresDescriptorForGitlinks(t *testing.T) {
+	for _, state := range []string{"index only", "HEAD only", "deleted descriptor", "clean"} {
+		t.Run(state, func(t *testing.T) {
+			fetch, dir, opts := pristineClosureFixture(t)
+			if err := ensureSourceClosure(fetch, dir, opts, nil); err != nil {
+				t.Fatal(err)
+			}
+			receiptPath, err := sourceReceiptPath(opts.SourceRoot, fetch.Dest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			receipt, exists, err := readSourceReceiptContext(t.Context(), receiptPath)
+			if err != nil || !exists {
+				t.Fatalf("receipt: %t / %v", exists, err)
+			}
+			switch state {
+			case "index only", "HEAD only":
+				sourceFixtureGit(t, dir, "update-index", "--add", "--cacheinfo", "160000,"+fetch.Commit+",deps/sub")
+				if state == "HEAD only" {
+					sourceFixtureGit(t, dir, "commit", "-qm", "undeclared gitlink")
+					sourceFixtureGit(t, dir, "update-index", "--force-remove", "deps/sub")
+				}
+			case "deleted descriptor":
+				descriptor := filepath.Join(dir, ".gitmodules")
+				if err := os.WriteFile(descriptor, nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				sourceFixtureGit(t, dir, "add", ".gitmodules")
+				sourceFixtureGit(t, dir, "commit", "-qm", "descriptor")
+				if err := os.Remove(descriptor); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, route := range []string{"checkout", "seed"} {
+				var err error
+				if route == "checkout" {
+					_, err = sourceSubmodules(t.Context(), dir)
+				} else {
+					err = verifySeedClosure(t.Context(), fetch, dir, receipt.VendorSpecDigest, receipt, filepath.Join(dir, ".git"), nil)
+				}
+				want := e.CodeEngineCapability
+				if state == "clean" {
+					want = ""
+				}
+				if code(err) != want {
+					t.Errorf("%s: %v, want %s", route, err, want)
+				}
+			}
+		})
+	}
+}
+
+func TestSnapshotSubmoduleAbsenceCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := checkSnapshotSubmoduleAbsence(ctx, t.TempDir(), []string{"deps/sub"}); code(err) != e.CodeTimeout || !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled absence inspection: %v", err)
 	}
 }

@@ -210,33 +210,28 @@ func verifySeedClosure(ctx context.Context, n ir.Node, dir, wantVendor string, r
 	if receipt.Schema != sourceReceiptSchema || receipt.Commit != n.Commit || receipt.TreeHash != n.TreeHash || receipt.VendorSpecDigest != wantVendor {
 		return e.New(e.CodeFetchFailed, "source receipt for %q does not match the pinned fetch declaration", n.Dest)
 	}
-	var paths []string
-	// Ordinary carriers keep their existing Git-free closure checks. Reconstruct
-	// and inspect descriptor authority only when a descriptor or omission exists.
-	if _, descriptorErr := os.Lstat(filepath.Join(dir, ".gitmodules")); !os.IsNotExist(descriptorErr) || len(receipt.IgnoredSubmodules) != 0 {
-		searchPath, err := sourcegit.SearchPath(selectedEnvironment)
-		if err != nil {
-			return err
-		}
-		environment, err := sourcegit.Baseline(searchPath)
-		if err != nil {
-			return err
-		}
-		executable, environment, err := sourcegit.Admit("", environment)
-		if err != nil {
-			return err
-		}
-		// All Git queries in CheckSubmodules read metadata, not worktree files.
-		// The separate dir argument binds descriptor and absence checks to the carrier.
-		paths, err = sourcegit.CheckSubmodules(ctx, dir, executable, environment,
-			[]string{"--no-replace-objects", "--literal-pathspecs", "--no-pager", "--git-dir=" + gitDirectory, "--work-tree=."}, files...)
-		if err != nil {
-			return err
-		}
-		if !slices.Equal(paths, receipt.IgnoredSubmodules) {
-			return e.New(e.CodeEngineCapability, "seed submodule paths %s differ from recorded submodule paths %s", strings.Join(paths, ","), strings.Join(receipt.IgnoredSubmodules, ","))
-		}
+	searchPath, err := sourcegit.SearchPath(selectedEnvironment)
+	if err != nil {
+		return err
 	}
+	environment, err := sourcegit.Baseline(searchPath)
+	if err != nil {
+		return err
+	}
+	executable, environment, err := sourcegit.Admit("", environment)
+	if err != nil {
+		return err
+	}
+	// The reconstructed index and HEAD are complete before this inspection.
+	paths, err := sourcegit.CheckSubmodules(ctx, dir, executable, environment,
+		[]string{"--no-replace-objects", "--literal-pathspecs", "--no-pager", "--git-dir=" + gitDirectory, "--work-tree=."}, files...)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(paths, receipt.IgnoredSubmodules) {
+		return e.New(e.CodeEngineCapability, "seed submodule paths %s differ from recorded submodule paths %s", strings.Join(paths, ","), strings.Join(receipt.IgnoredSubmodules, ","))
+	}
+
 	manifest, err := sourceTreeManifestAdmittedContext(ctx, dir, paths)
 	if err != nil {
 		if sourceGitBoundaryError(err) {

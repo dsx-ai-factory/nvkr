@@ -1325,22 +1325,28 @@ Explicit redirects admit canonical absolute filesystem paths (including one term
 Repository-local filters, includes, HTTP/SSH callbacks, delegated worktrees and object sources fail admission.
 For all lanes, source inspection admits a regular tracked `.gitmodules` descriptor only when its exact
 HEAD blob, index entry and worktree bytes match. Git parses its path entries without includes. Their
-sorted set must equal the indexed gitlinks. Local `submodule.*` configuration, `.git/modules`, populated
-or initialized gitlink paths, symlinks and path escapes remain capability refusals. Gitlink paths may be
-absent or empty directories. Fetch and clone disable recursion, and `submodule.recurse=false` remains
-set. Submodules are never fetched or initialized, and inspection receives no source credentials.
+sorted set must equal the indexed gitlinks. Gitlinks in either the index or HEAD without a descriptor
+are refused. For local repositories with a descriptor in the worktree, index or HEAD, or any gitlink,
+`submodule.*` configuration, `.git/modules` and a `.git` file remain capability refusals.
+Submodule-free local worktree checkouts and leftover submodule metadata or configuration retain their
+ordinary admission. Populated or initialized gitlink paths, symlinks and path escapes remain capability
+refusals. Gitlink paths may be absent or empty directories. Fetch and clone disable recursion, and
+`submodule.recurse=false` remains set. Submodules are never fetched or initialized, and inspection receives no source credentials.
 
 Prepared snapshots omit every gitlink path. Hashing and copying also omit empty gitlink directories
 and ancestors containing only omitted directories, so absent and empty paths have identical identities.
 The pinned tree hash still binds each gitlink path and commit. No gitlink member may appear in a closure
 or vendor result. Vendoring may not change `.gitmodules` bytes or mode. Parent-tree path and symlink
 escape checks remain in force. There is no scan of build declarations and no submodule-specific producer
-restriction. A build that needs omitted content fails on the missing files during execution. Admission
-does not prove that a build will avoid those paths.
+restriction. A build may fail on missing files or succeed without the omitted content. The warning line
+and receipt record are the signals. Admission does not prove that a build will avoid those paths.
 
 Receipts record the sorted omitted paths in `ignoredSubmodules`. Checkout, seed and carrier validation
-preserve that record. Seed carriers are checked against reconstructed pinned Git metadata. Without Git
-metadata, a recorded omission is admitted only when Git parses the descriptor bytes to exactly the
+preserve that record. Populating an omitted gitlink directory after receipt issuance now fails at
+submodule admission with `NVKR-E-ENGINE-CAPABILITY` (`is populated`). Previously it failed at closure
+verification with `NVKR-E-BUILD-FAILED` (`source changed after fetch`). Other closure-digest mismatches
+retain their existing codes. Seed carriers are checked against reconstructed pinned Git metadata.
+Without Git metadata, a recorded omission is admitted only when Git parses the descriptor bytes to exactly the
 recorded sorted paths and every path is absent. An empty descriptor without Git metadata or recorded
 omissions remains admitted. A nonempty descriptor without metadata or a matching record is refused.
 The prepared-source cache validates the receipt pins and keys on its closure digest and omission record.

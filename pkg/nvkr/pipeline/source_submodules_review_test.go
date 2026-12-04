@@ -35,7 +35,7 @@ func TestSubmoduleTransportedOmissions(t *testing.T) {
 				original := filepath.Dir(opts.SourceRoot)
 				archive := filepath.Join(original, "source.tar")
 				member := filepath.Join("src", fetch.Dest)
-				if err := transportarchive.Pack(t.Context(), archive, original, []string{member}); err != nil {
+				if err := transportarchive.PackSource(t.Context(), archive, original, []string{member}); err != nil {
 					t.Fatal(err)
 				}
 				if err := os.Rename(dir, filepath.Join(t.TempDir(), "original")); err != nil {
@@ -273,7 +273,7 @@ func TestSubmoduleCarrierAuthenticatesOmissions(t *testing.T) {
 				if seed {
 					err = transportarchive.PackSourceSeed(t.Context(), archive, root, member)
 				} else {
-					err = transportarchive.Pack(t.Context(), archive, root, []string{member})
+					err = transportarchive.PackSource(t.Context(), archive, root, []string{member})
 				}
 				if code(err) != e.CodeReleaseIncomplete {
 					t.Fatalf("unauthenticated omission packed: %v", err)

@@ -69,7 +69,13 @@ func (info transportSymlinkInfo) Sys() any           { return nil }
 // source receipts, runner bytes, result receipts, and artifact digests independently.
 // The archive must be beneath root so publication can remain descriptor-relative.
 func Pack(ctx context.Context, archive, root string, paths []string) error {
-	return pack(ctx, archive, root, paths, false)
+	return pack(ctx, archive, root, paths, false, false)
+}
+
+// PackSource omits admitted gitlinks from source checkout members.
+// Admission stays bound to the same held member used for enumeration.
+func PackSource(ctx context.Context, archive, root string, paths []string) error {
+	return pack(ctx, archive, root, paths, false, true)
 }
 
 // PackSourceSeed preserves only the Git object store and optional shallow
@@ -77,10 +83,10 @@ func Pack(ctx context.Context, archive, root string, paths []string) error {
 // hooks, refs or index state. Consumers must authenticate both closure and Git
 // objects independently; this transport grants no source authority.
 func PackSourceSeed(ctx context.Context, archive, root, source string) error {
-	return pack(ctx, archive, root, []string{source}, true)
+	return pack(ctx, archive, root, []string{source}, true, true)
 }
 
-func pack(ctx context.Context, archive, root string, paths []string, sourceSeed bool) error {
+func pack(ctx context.Context, archive, root string, paths []string, sourceSeed, sourceCarrier bool) error {
 	if err := requireTransportContext(ctx, "packing transport"); err != nil {
 		return err
 	}
@@ -97,7 +103,7 @@ func pack(ctx context.Context, archive, root string, paths []string, sourceSeed 
 		return e.Wrap(e.CodeReleaseIncomplete, err, "opening transport root %s", rootAbs)
 	}
 	defer rootDir.Close()
-	entries, err := enumerateTransportEntriesWithSeed(ctx, rootDir, cleanPaths, maxTransportEntries, sourceSeed)
+	entries, err := enumerateTransportEntriesWithSeed(ctx, rootDir, cleanPaths, maxTransportEntries, sourceSeed, sourceCarrier)
 	if err != nil {
 		return transportError(ctx, e.CodeReleaseIncomplete, err, "enumerating transport members")
 	}
@@ -263,10 +269,10 @@ func pack(ctx context.Context, archive, root string, paths []string, sourceSeed 
 // queued descendants are processed so a deeply nested input cannot exhaust the
 // process descriptor table before reaching the entry bound.
 func enumerateTransportEntries(ctx context.Context, root *os.File, bases []string, limit int) ([]transportEntry, error) {
-	return enumerateTransportEntriesWithSeed(ctx, root, bases, limit, false)
+	return enumerateTransportEntriesWithSeed(ctx, root, bases, limit, false, false)
 }
 
-func enumerateTransportEntriesWithSeed(ctx context.Context, root *os.File, bases []string, limit int, sourceSeed bool) ([]transportEntry, error) {
+func enumerateTransportEntriesWithSeed(ctx context.Context, root *os.File, bases []string, limit int, sourceSeed, sourceCarrier bool) ([]transportEntry, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("transport enumeration requires a non-nil context")
 	}
@@ -361,7 +367,7 @@ func enumerateTransportEntriesWithSeed(ctx context.Context, root *os.File, bases
 		// Authenticate omissions from a complete checkout, never from a
 		// transport receipt or descriptor alone. Metadata-free closures retain
 		// their exact members for validation at the consuming source boundary.
-		if inspected.Kind == "directory" {
+		if sourceCarrier && inspected.Kind == "directory" {
 			path := filepath.Join(root.Name(), filepath.FromSlash(base))
 			var stat unix.Stat_t
 			descriptorErr := unix.Fstatat(int(inspected.File.Fd()), ".gitmodules", &stat, unix.AT_SYMLINK_NOFOLLOW)
@@ -427,13 +433,13 @@ func enumerateTransportEntriesWithSeed(ctx context.Context, root *os.File, bases
 				if sourceSeed && parent.relative == parent.base+"/.git" && name != "objects" && name != "shallow" {
 					continue
 				}
-				if len(entries) >= limit {
-					_ = directory.Close()
-					return nil, fmt.Errorf("transport exceeds its %d-entry bound", limit)
-				}
 				relative := filepath.ToSlash(filepath.Join(filepath.FromSlash(parent.relative), name))
 				if omitted[relative] {
 					continue
+				}
+				if len(entries) >= limit {
+					_ = directory.Close()
+					return nil, fmt.Errorf("transport exceeds its %d-entry bound", limit)
 				}
 				inspected, err := securepath.InspectChild(directory, name, relative)
 				if err != nil {

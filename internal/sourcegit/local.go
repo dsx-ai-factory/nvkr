@@ -125,7 +125,7 @@ func localCommand(ctx context.Context, environment []string, dir string, directo
 	// Fresh init has no metadata; never query a discovered ancestor repository.
 	if dir != "" {
 		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-			query := append(append([]string{}, prefix...), "config", "--local", "--no-includes", "--name-only", "--null", "--get-regexp", UnsupportedConfiguration)
+			query := append(append([]string{}, prefix...), "config", "--local", "--no-includes", "--name-only", "--null", "--get-regexp", unsupportedLocalConfiguration)
 			data, err := localConfigQuery(ctx, executable, baseline, query)
 			if err != nil {
 				return nil, err
@@ -284,8 +284,11 @@ func LocalRedirectEnvironment(environment []string) ([]string, error) {
 	return result, nil
 }
 
-// UnsupportedConfiguration is the shared Git-owned query used at both local
-// and held source boundaries. Hooks/fsmonitor are forcibly disabled separately.
+// Local submodule configuration is checked by checkout inspection.
+const unsupportedLocalConfiguration = `^(filter|include|includeif|hook|url|http)\.|^extensions\.(worktreeconfig|partialclone)$|^remote\..*\.promisor$|^core\.(alternaterefscommand|sshcommand|gitproxy|askpass|worktree)$`
+
+// UnsupportedConfiguration is the held source Git-owned refusal query.
+// Hooks and fsmonitor are forcibly disabled separately.
 const UnsupportedConfiguration = `^(filter|include|includeif|hook|url|http|submodule)\.|^extensions\.(worktreeconfig|partialclone)$|^remote\..*\.promisor$|^core\.(alternaterefscommand|sshcommand|gitproxy|askpass|worktree)$`
 
 // localConfigurationFamilies labels Git's already-refused name-only NUL output,
