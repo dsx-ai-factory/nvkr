@@ -1,5 +1,10 @@
 ## Support by owner
 
+The maintained catalog signer, five qualification policies and ARM64 demo verifier select cosign
+v3.1.6. The Linux AMD64 and ARM64 executable digests were resolved through `catalog bump`/`catalog pin`
+and match the upstream release asset metadata. No hosted Run is recorded for this pin;
+earlier v3.1.3 evidence retains its original scope.
+
 Concurrent bundle verification uses per-subprocess private TUF caches unless the metered path supplies
 its authenticated root snapshot. `TestConcurrentBundleVerificationIsolatesTUFCache` exercises four
 overlapping verifier calls, distinct cache contents, cleanup on success/failure/cancellation and unchanged
