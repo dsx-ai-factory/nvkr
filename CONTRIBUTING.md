@@ -170,8 +170,11 @@ These values serialize queue builds and merge one PR at a time; the timeout allo
 runner scheduling plus the full gate. This is an administrator follow-up, not a
 setting applied by the workflow. Verify the first queued PR by checking that its
 workflow event is `merge_group`, that `gate` succeeds on the merge-group commit SHA,
-and that the queued entry merges. Retain the Run URL and group SHA; a green PR or
-push run alone does not verify the queue path. See [GitHub's merge queue settings](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#require-merge-queue).
+and that the queued entry merges. Independently confirm that the real jobs for all
+six check categories succeed and their skip companions are skipped. The PR-only
+`status-restated` job is skipped, with `status-restated-skip` succeeding. Retain the
+Run URL and group SHA; a green PR or push run alone does not verify the queue path.
+See [GitHub's merge queue settings](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#require-merge-queue).
 
 ## Signing your commits
 

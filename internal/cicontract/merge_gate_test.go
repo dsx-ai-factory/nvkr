@@ -377,6 +377,14 @@ func TestMergeGateJobConditionsMatchGate(t *testing.T) {
 				if err := json.Unmarshal(raw, &selected); err != nil {
 					t.Fatal(err)
 				}
+				if event.name == "merge group" && len(overrides) == 0 {
+					expected := newMergeGateRun(outputs, false, true)
+					for name, result := range expected.results {
+						if run, ok := selected[name]; !ok || run != (result == "success") {
+							t.Fatalf("merge group job %s must have result %s, selected=%v (present=%v)", name, result, run, ok)
+						}
+					}
+				}
 				in := mergeGateInputs{checkPaths: "success", outputs: outputs, results: map[string]string{}}
 				env := []string{}
 				for name, run := range selected {
