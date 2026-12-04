@@ -194,15 +194,17 @@ components:
       # NVKE owns the Debian revision; take it from the checked-out source, as its Makefile does.
       # Only one unconditional `DEB_REVISION ?= N` is read. The scan joins continued lines and treats a tab-led line as a
       # recipe only after a rule line. The Makefile may use no conditional or define directive, with or without modifiers,
-      # and no `$` before `=` outside a recipe, which refuses computed assignment names and also target-specific assignments
-      # on computed targets. The declaration may not be continued from a previous line, and no other line may mention
-      # DEB_REVISION except as the whole word `DEB_REVISION="$(DEB_REVISION)"` in a recipe. Assignments in included files
-      # are not detected. A scan that fails to run refuses the build.
+      # no eval function and no .RECIPEPREFIX anywhere, and no `$` before `=` outside a recipe, which refuses computed
+      # assignment names and also target-specific assignments on computed targets. The declaration may not be continued
+      # from a previous line, and no other line may mention DEB_REVISION except as the whole word
+      # `DEB_REVISION="$(DEB_REVISION)"` in a recipe. Assignments in included files are not detected. A scan that fails
+      # to run refuses the build.
       problem=$(awk '
         function refuse(why) { if (problem == "") problem = why }
         function scan(line, tab, joined,    i, n, word) {
           if (!tab && line !~ /^[[:space:]]*(#|$)/) inrule = line ~ /^[^=#]*:([^=]|$)/ && line !~ /^[^=#:]*:+=/
           recipe = tab && inrule
+          if (line ~ /[$][({]eval([[:space:]]|$)/) refuse("an eval function")
           if (!recipe && line ~ /^[^=#]*\$[^=#]*=/) refuse("a $ reference before = outside a recipe")
           n = split(line, word, /[[:space:]]+/)
           for (i = 1; i <= n; i++) if (word[i] ~ /DEB_REVISION/ && !(recipe && word[i] == "DEB_REVISION=\"$(DEB_REVISION)\"")) {
@@ -211,7 +213,8 @@ components:
             break
           }
         }
-        /^[[:space:]]*((override|export|unexport|private)[[:space:]]+)*(ifdef|ifndef|ifeq|ifneq|define)([^[:alnum:]_]|$)/ { refuse("a conditional or define directive") }
+        /^[[:space:]]*((override|export|unexport|private)[[:space:]]+)*(ifdef|ifndef|ifeq|ifneq|define)([[:space:](]|$)/ { refuse("a conditional or define directive") }
+        /\.RECIPEPREFIX/ { refuse("a custom recipe prefix") }
         {
           if (held == "") { logical = $0; tab = /^\t/; joined = 0 } else { logical = held " " $0; joined = 1 }
           if (/\\$/) { held = substr(logical, 1, length(logical) - 1); next }
@@ -264,15 +267,17 @@ components:
       # NVKE owns the Debian revision; take it from the checked-out source, as its Makefile does.
       # Only one unconditional `DEB_REVISION ?= N` is read. The scan joins continued lines and treats a tab-led line as a
       # recipe only after a rule line. The Makefile may use no conditional or define directive, with or without modifiers,
-      # and no `$` before `=` outside a recipe, which refuses computed assignment names and also target-specific assignments
-      # on computed targets. The declaration may not be continued from a previous line, and no other line may mention
-      # DEB_REVISION except as the whole word `DEB_REVISION="$(DEB_REVISION)"` in a recipe. Assignments in included files
-      # are not detected. A scan that fails to run refuses the build.
+      # no eval function and no .RECIPEPREFIX anywhere, and no `$` before `=` outside a recipe, which refuses computed
+      # assignment names and also target-specific assignments on computed targets. The declaration may not be continued
+      # from a previous line, and no other line may mention DEB_REVISION except as the whole word
+      # `DEB_REVISION="$(DEB_REVISION)"` in a recipe. Assignments in included files are not detected. A scan that fails
+      # to run refuses the build.
       problem=$(awk '
         function refuse(why) { if (problem == "") problem = why }
         function scan(line, tab, joined,    i, n, word) {
           if (!tab && line !~ /^[[:space:]]*(#|$)/) inrule = line ~ /^[^=#]*:([^=]|$)/ && line !~ /^[^=#:]*:+=/
           recipe = tab && inrule
+          if (line ~ /[$][({]eval([[:space:]]|$)/) refuse("an eval function")
           if (!recipe && line ~ /^[^=#]*\$[^=#]*=/) refuse("a $ reference before = outside a recipe")
           n = split(line, word, /[[:space:]]+/)
           for (i = 1; i <= n; i++) if (word[i] ~ /DEB_REVISION/ && !(recipe && word[i] == "DEB_REVISION=\"$(DEB_REVISION)\"")) {
@@ -281,7 +286,8 @@ components:
             break
           }
         }
-        /^[[:space:]]*((override|export|unexport|private)[[:space:]]+)*(ifdef|ifndef|ifeq|ifneq|define)([^[:alnum:]_]|$)/ { refuse("a conditional or define directive") }
+        /^[[:space:]]*((override|export|unexport|private)[[:space:]]+)*(ifdef|ifndef|ifeq|ifneq|define)([[:space:](]|$)/ { refuse("a conditional or define directive") }
+        /\.RECIPEPREFIX/ { refuse("a custom recipe prefix") }
         {
           if (held == "") { logical = $0; tab = /^\t/; joined = 0 } else { logical = held " " $0; joined = 1 }
           if (/\\$/) { held = substr(logical, 1, length(logical) - 1); next }
