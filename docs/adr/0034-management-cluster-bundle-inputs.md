@@ -1,7 +1,7 @@
 # ADR-34 — Management-cluster bundle inputs
 
 - **Decision status:** Accepted design (2026-12-02), management-cluster bundles with in-Run toolchains under [#615](https://github.com/dsx-ai-factory/nvkr/issues/615).
-- **Implementation maturity:** The Run-built runtime route is implemented; file capture, directory staging and publication-bound inventory consumers remain designed. [Implementation and execution evidence](https://github.com/dsx-ai-factory/nvkr/pull/651) records the runtime scope.
+- **Implementation maturity:** Authored input capture and staging, inventory production, binding name/kind checks and ordinary composite outputs are implemented. The Run-built runtime route is implemented; [runtime evidence](https://github.com/dsx-ai-factory/nvkr/pull/651) records its execution scope.
 - **Acceptance-test maturity:** Required cases below are not executed evidence. No management bundle, hosted Run or install is recorded by this decision.
 - **Deciders:** njhensley
 - **Index:** ADR-34 in the consolidated NVKR ADR set.
@@ -11,9 +11,10 @@
 ## Context
 
 Management bundles need product-owned AICR recipes and configs alongside exact references to charts and images
-packaged by the same Run. Existing pinned-tool producers accept regular-file materials but cannot consume an
-authored data tree or an inventory placed inside it. The current inventory is a package-time derivation with
-no consuming producer. This decision defines the input contract; the owning ADRs define selection,
+packaged by the same Run. Before this extension, pinned-tool producers accepted regular-file materials but
+could not consume an authored data tree or a material placed inside it. Authored capture and nested file
+staging are now implemented and contract-tested. The inventory is an in-process file producer following
+sibling packaging. This decision defines the input contract; the owning ADRs define selection,
 membership, publication and composite declarations.
 
 The lifecycle remains Definition → Run → Release. AICR owns its recipe schema, overlays, selection,
@@ -48,13 +49,14 @@ traversal, links, special files, duplicate or overlapping declarations, conflict
 and size or count overflow fail before work. Bounds must be explicit in the implementing owner and covered by
 contract tests; this decision does not grant an unbounded directory reader.
 
-The compiler records a sorted manifest of normalized relative path, size, permission mode and SHA-256 of
-each file's exact bytes. Directory entries record normalized relative path, entry type and permission mode,
-including empty directories; file entries carry their entry type as well. Adding or removing an empty
-directory changes the manifest. The canonical manifest is an input to the producer's typed `nvkr.build` identity
+The compiler records a sorted manifest of normalized relative path, size, normalized executable mode and SHA-256 of
+each file's exact bytes. Directory entries include their path, entry type and normalized mode, including
+empty directories; adding or removing an empty directory changes the manifest. The canonical manifest is
+an input to the producer's typed `nvkr.build` identity
 under ADR-01/02. Raw SHA-256 identifies only a file's bytes. It does not replace the structured identity or
-authenticate a caller's manifest. A path, mode or byte change changes the Build Digest; host paths and read
-times do not enter it.
+authenticate a caller's manifest. A path, executable-bit or byte change changes the Build Digest; host paths and read
+times do not enter it. Files normalize to 0444 or 0555 according to executable bits, directories to 0555;
+host read/write permissions and umask do not enter Build identity.
 
 The compile-input snapshot carries the captured bytes with the Plan through local and hosted execution,
 including dispatch-time compilation and retries. Workers do not reopen the current checkout to obtain them.
@@ -74,9 +76,9 @@ For example, a producer declares `files: [recipes, configs/site-capnico.yaml]` a
 inventory material at `recipes/artifacts/inventory.yaml`. The executor stages authenticated material bytes
 at that relative path inside the verified private copy of `recipes/`. Before launch, it verifies the completed
 tree against the union of the authored manifest and authenticated material bindings, then exposes it
-read-only. This union accounts for `recipes/artifacts/inventory.yaml` and any required parent directories;
-new parent directories use fixed mode `0755`. Authored entries retain their manifest modes. No other extra
-entry is admitted, and no material may overwrite an authored entry.
+read-only. This union accounts for `recipes/artifacts/inventory.yaml` and any required parent directories.
+Every directory in the exposed tree, including implicit parents, has mode `0555`. Authored files retain
+their manifest modes. No other entry is admitted, and no material may overwrite an authored entry.
 The directory's `{{.File "recipes"}}` token accounts for the nested material; it does not also require a
 `{{.Material}}` token. Other bindings, such as `recipe.yaml`, retain ordinary material staging and tokens.
 
@@ -100,7 +102,7 @@ This selection check belongs to the management-input route; runtime production a
 
 ### 4. Inventory production precedes consuming builds
 
-The designed `release-inventory` catalog builder is in-process and has no source or tool invocation. It
+The `release-inventory` catalog builder is in-process and has no source or tool invocation. It
 declares `schema: aicr-inventory-v1`, `outputType: file`, `artifactPath: inventory.yaml`, a `bindings` file,
 and an explicit `materials` map from inventory names to this Run's named chart or image outputs. Unlike
 ordinary component materials, these edges name output packages. They cannot select arbitrary components,
@@ -130,10 +132,14 @@ image Build identities remain destination-free.
 
 ### 5. Planning checks names and kinds; AICR checks coverage
 
-The inventory's `bindings` field names an `aicr.run/v1beta1` `ArtifactBindings` document. NVKR reads the keys
+The inventory's `bindings` field names an `aicr.run/v1beta1` `ArtifactBindings` document. Catalog overlays
+must preserve the binding path and captured bytes; they cannot author, replace or remove them. NVKR reads the keys
 of `charts`, `images` and `ignoredArtifacts`, without interpreting values, overlays or component selection.
 Unknown API version or kind, malformed maps, ambiguous names and unknown input forms fail closed. At every
-Plan compilation boundary, including generation, drift checks and nightly dispatch, all three rules hold:
+Plan compilation boundary, including generation, drift checks and nightly dispatch, rule 3 holds.
+Rules 1 and 2 also hold when the producer declares `bindings`; the general inventory producer permits
+omitting it. The management catalog must supply the resolver's binding document as a prerequisite.
+The maintained inventory without `bindings` has no plan-time binding name/kind coverage:
 
 1. Every inventory name is in `charts` for a `helm-oci` output, in `images` for an `oci` output, or explicitly
    in `ignoredArtifacts`. A name cannot authorize a kind mismatch or ambiguous binding.

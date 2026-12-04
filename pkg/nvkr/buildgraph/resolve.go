@@ -318,6 +318,8 @@ func requireComponentRoute(name string, component catalog.Component, platform st
 	}
 	arch := target.ExecutableArch(platform)
 	switch {
+	case component.BuilderType == catalog.BuilderReleaseInventory:
+		return nil
 	case component.BuilderType == catalog.BuilderPinnedTool:
 		if component.ToolExecutable == nil || component.ToolExecutable.Platform != platform {
 			return e.New(e.CodeEngineCapability, "pinned-tool component %q has no tool pinned for target %q", name, platform)

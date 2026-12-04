@@ -99,7 +99,7 @@ func ValidateAICRBundle(ctx context.Context, n ir.Node, archive []byte, opts Run
 	if err := registerContainer(opts, name); err != nil {
 		return err
 	}
-	if err := runContainerRuntime(opts, pinnedToolRunArgs(validation, filepath.Base(opts.Runtime), name, toolDir, toolName, inputs, output)...); err != nil {
+	if err := runContainerRuntime(opts, pinnedToolRunArgs(validation, filepath.Base(opts.Runtime), name, toolDir, toolName, inputs, output, "")...); err != nil {
 		return mapCancellation(ctx, e.Wrap(e.CodeVerifyFailed, err, "AICR post-render verification failed"), "AICR validation")
 	}
 	opts.reap.forget(name)
