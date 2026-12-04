@@ -1,0 +1,264 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package kubeprofile
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+const fixture = `apiVersion: v1
+kind: Config
+current-context: exact
+clusters:
+- name: private-cluster
+  cluster:
+    server: https://private.invalid
+    certificate-authority-data: Y2E=
+users:
+- name: private-user
+  user:
+    token: private-token
+contexts:
+- name: exact
+  context:
+    cluster: private-cluster
+    user: private-user
+preferences: {}
+`
+
+const certAuth = "client-certificate-data: Y2VydA==\n    client-key-data: a2V5"
+
+func edit(old, replacement string) string { return strings.Replace(fixture, old, replacement, 1) }
+
+func TestCheck(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw, context string
+		want               error
+	}{
+		{"embedded token", fixture, "exact", nil},
+		{"embedded client certificate", edit("token: private-token", certAuth), "exact", nil},
+		{"wrong context", fixture, "other", ErrContext},
+		{"wrong cluster reference", edit("cluster: private-cluster", "cluster: other-cluster"), "exact", ErrTarget},
+		{"wrong user reference", edit("user: private-user", "user: other-user"), "exact", ErrTarget},
+		{"two contexts", edit("    user: private-user\n", "    user: private-user\n- name: second\n  context:\n    cluster: private-cluster\n    user: private-user\n"), "exact", ErrContext},
+		{"external CA", edit("certificate-authority-data: Y2E=", "certificate-authority: /private/ca.pem"), "exact", ErrExternalReferences},
+		{"exec plugin", edit("token: private-token", "exec: {command: unpinned}"), "exact", ErrExternalReferences},
+		{"auth provider", edit("token: private-token", "auth-provider: {name: gcp}"), "exact", ErrExternalReferences},
+		{"proxy url", edit("server: https://private.invalid", "server: https://private.invalid\n    proxy-url: http://proxy.invalid"), "exact", ErrExternalReferences},
+		{"token file", edit("token: private-token", "tokenFile: /private/token"), "exact", ErrExternalReferences},
+		{"client certificate file", edit("token: private-token", "client-certificate: /private/cert"), "exact", ErrExternalReferences},
+		{"duplicate target", edit("current-context: exact", "current-context: exact\ncurrent-context: other"), "exact", ErrInvalidYAML},
+		{"TLS bypass", edit("certificate-authority-data: Y2E=", "insecure-skip-tls-verify: true"), "exact", ErrExternalReferences},
+		{"plaintext server", edit("https://private.invalid", "http://private.invalid"), "exact", ErrTarget},
+		{"missing CA", edit("certificate-authority-data: Y2E=", `certificate-authority-data: ""`), "exact", ErrTarget},
+		{"token and certificate", edit("token: private-token", "token: private-token\n    "+certAuth), "exact", ErrTarget},
+		{"token and partial certificate", edit("token: private-token", "token: private-token\n    client-certificate-data: Y2VydA=="), "exact", ErrMultipleAuth},
+		{"no authentication", edit("token: private-token", `token: ""`), "exact", ErrTarget},
+		{"missing client key", edit("token: private-token", "client-certificate-data: Y2VydA=="), "exact", ErrTarget},
+		{"nonempty preferences", edit("preferences: {}", "preferences: {colors: true}"), "exact", ErrPreferences},
+		{"not YAML", "a: [", "exact", ErrInvalidYAML},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := Check([]byte(tc.raw), tc.context)
+			if tc.want == nil {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("err=%v want=%v", err, tc.want)
+			}
+		})
+	}
+}
+
+func write(t *testing.T, mode os.FileMode, body string) (string, string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "kubeconfig")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(body))
+	return path, "sha256:" + hex.EncodeToString(sum[:])
+}
+
+func TestOpen(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("private kubeconfig admission requires Linux or macOS")
+	}
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T) (string, string)
+		want  error
+		any   bool
+	}{
+		{"owner only", func(t *testing.T) (string, string) { return write(t, 0o600, fixture) }, nil, false},
+		{"read only", func(t *testing.T) (string, string) { return write(t, 0o400, fixture) }, nil, false},
+		{"no pin", func(t *testing.T) (string, string) { p, _ := write(t, 0o600, fixture); return p, "" }, nil, false},
+		{"group readable", func(t *testing.T) (string, string) { return write(t, 0o640, fixture) }, ErrNotPrivate, false},
+		{"world readable", func(t *testing.T) (string, string) { return write(t, 0o644, fixture) }, ErrNotPrivate, false},
+		{"symlink", func(t *testing.T) (string, string) {
+			p, d := write(t, 0o600, fixture)
+			link := filepath.Join(t.TempDir(), "link")
+			if err := os.Symlink(p, link); err != nil {
+				t.Fatal(err)
+			}
+			return link, d
+		}, nil, true},
+		{"directory", func(t *testing.T) (string, string) { return t.TempDir(), "" }, ErrNotPrivate, false},
+		{"oversize", func(t *testing.T) (string, string) { return write(t, 0o600, strings.Repeat("a", MaxBytes+1)) }, ErrByteBudget, false},
+		{"digest mismatch", func(t *testing.T) (string, string) {
+			p, _ := write(t, 0o600, fixture)
+			return p, "sha256:" + strings.Repeat("0", 64)
+		}, nil, true},
+		{"missing", func(t *testing.T) (string, string) { return filepath.Join(t.TempDir(), "absent"), "" }, nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path, digest := tc.setup(t)
+			f, err := Open(t.Context(), path, digest)
+			if tc.want == nil && !tc.any {
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer f.Close()
+				raw, err := f.ReadAllContext(t.Context(), MaxBytes)
+				if err != nil || string(raw) != fixture {
+					t.Fatalf("held bytes err=%v", err)
+				}
+				return
+			}
+			if err == nil {
+				_ = f.Close()
+				t.Fatal("unsafe kubeconfig opened")
+			}
+			if tc.want != nil && !errors.Is(err, tc.want) {
+				t.Fatalf("err=%v want=%v", err, tc.want)
+			}
+		})
+	}
+	t.Run("canceled", func(t *testing.T) {
+		path, digest := write(t, 0o600, fixture)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := Open(ctx, path, digest); !errors.Is(err, context.Canceled) {
+			t.Fatalf("err=%v", err)
+		}
+	})
+}
+
+func TestRead(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("private kubeconfig admission requires Linux or macOS")
+	}
+	for _, tc := range []struct {
+		name     string
+		body     string
+		closed   bool
+		canceled bool
+		want     string
+	}{
+		{name: "success", body: fixture},
+		{name: "exactly MaxBytes", body: strings.Repeat("a", MaxBytes)},
+		{name: "closed file", body: fixture, closed: true, want: "held file is closed"},
+		{name: "canceled context", body: fixture, canceled: true, want: context.Canceled.Error()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path, digest := write(t, 0o600, tc.body)
+			f, err := Open(t.Context(), path, digest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			if tc.closed {
+				if err := f.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.canceled {
+				cancel()
+			}
+			raw, err := Read(ctx, f)
+			if tc.want == "" {
+				if err != nil || len(raw) != len(tc.body) || string(raw) != tc.body {
+					t.Fatalf("read length=%d want=%d bytes match=%t err=%v", len(raw), len(tc.body), string(raw) == tc.body, err)
+				}
+				return
+			}
+			if err == nil || err.Error() != tc.want || raw != nil {
+				t.Fatalf("read bytes=%q err=%v want=%q", raw, err, tc.want)
+			}
+			if tc.canceled && !errors.Is(err, context.Canceled) {
+				t.Fatalf("cancellation cause lost: %v", err)
+			}
+		})
+	}
+}
+
+func TestOpenPinMismatchClosesSource(t *testing.T) {
+	var descriptors string
+	switch runtime.GOOS {
+	case "linux":
+		descriptors = "/proc/self/fd"
+	case "darwin":
+		descriptors = "/dev/fd"
+	default:
+		t.Skip("private kubeconfig admission requires Linux or macOS")
+	}
+	path, _ := write(t, 0o600, fixture)
+	source, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sourceIsOpen := func() bool {
+		t.Helper()
+		entries, err := os.ReadDir(descriptors)
+		if err != nil {
+			t.Skipf("cannot inspect open descriptors: %v", err)
+		}
+		for _, entry := range entries {
+			info, err := os.Stat(filepath.Join(descriptors, entry.Name()))
+			if err == nil && os.SameFile(source, info) {
+				return true
+			}
+		}
+		return false
+	}
+	probe, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer probe.Close()
+	visible := sourceIsOpen()
+	if err := probe.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !visible {
+		t.Skip("open source descriptors cannot be identified on this host")
+	}
+	f, err := Open(t.Context(), path, "sha256:"+strings.Repeat("0", 64))
+	if f != nil {
+		_ = f.Close()
+		t.Fatal("pin mismatch returned a held file")
+	}
+	if err == nil || !strings.Contains(err.Error(), "does not match pinned") {
+		t.Fatalf("expected pin mismatch: %v", err)
+	}
+	if sourceIsOpen() {
+		t.Fatal("pin mismatch left the source file open")
+	}
+}
