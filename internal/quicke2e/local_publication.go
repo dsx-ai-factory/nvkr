@@ -360,8 +360,8 @@ func (s *localSigner) verifyLocalObjectPublication(ctx context.Context, work, re
 	if err != nil || closeErr != nil {
 		return errors.Join(err, closeErr)
 	}
-	if description.Lane != lifecycle.LaneLocalExecution || description.Subject != reference {
-		return fmt.Errorf("S3-only verification described %s %s", description.Lane, description.Subject)
+	if err := checkLocalDescription(description, reference); err != nil {
+		return fmt.Errorf("S3-only verification: %w", err)
 	}
 	pipeline := options
 	pipeline.Policy.Lane = lifecycle.LanePipeline
