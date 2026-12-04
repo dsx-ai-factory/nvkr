@@ -155,9 +155,11 @@ func (s *localSigner) verifyLocalPublication(ctx context.Context, work, referenc
 	}
 	wrong := policy
 	wrong.PublicKey = other
-	if verified, err := consumer.Verify(ctx, reference, wrong); err == nil {
-		_ = verified.Close()
-		return fmt.Errorf("a different local key verified the publication")
+	if verified, err := consumer.Verify(ctx, reference, wrong); !hasCode(err, e.CodeSignatureInvalid) {
+		if verified != nil {
+			_ = verified.Close()
+		}
+		return fmt.Errorf("a different local key was not refused by signature verification: %v", err)
 	}
 	return nil
 }
