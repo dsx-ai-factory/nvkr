@@ -106,7 +106,8 @@ follow the problem and agreed scope. Small bug fixes, typo corrections, and docu
 may go directly to a focused PR. Report security vulnerabilities privately through
 [SECURITY.md](SECURITY.md), rather than opening a public issue or PR.
 
-1. **Branch** off `main`; keep the change focused.
+1. **Branch** off `main`; keep the change focused. Use [`make merge-main`](DEVELOPMENT.md#merge-upstream-main-into-a-feature-branch)
+   to bring upstream main into a clean feature branch, regenerate derived files, check drift and create a signed DCO merge.
 2. **`make check` is green** and new behavior has a test (pure-logic where possible).
 3. **Use Conventional Commits** as described below, cryptographically sign every commit, and sign off with the [Developer Certificate of Origin](https://developercertificate.org):
    ```sh
