@@ -1,9 +1,9 @@
 # ADR-04 — Signing & verification architecture
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-04 in the consolidated NVKR ADR set.
@@ -74,8 +74,7 @@ Local signing explicitly disables public transparency submission; verification i
 The receipt binds exact document and public-key bytes and cannot be used as a keyless `SignedDocument`,
 hosted workflow identity or qualification verdict. The local qualification owner must independently
 enforce signer roles, complete artifact/input membership and all gates before invoking it. This is an
-explicit local rehearsal adapter, never a fallback when hosted signing fails. Reconciliation records
-real-key interoperability and the remaining end-to-end work separately.
+explicit local rehearsal adapter, never a fallback when hosted signing fails.
 
 Local rehearsal key admission currently supports one P-256 PKIX `PUBLIC KEY` PEM block per role,
 matching the local cosign key-generation path. Parsing rejects other curves, malformed points,
@@ -123,7 +122,7 @@ Trust must originate from **outside** the verified object. Resolution precedence
 
 ### 5. Pipeline-attested OCI signing and consumer verification
 
-The v1 registry signer uses the catalog-pinned cosign 3.1.3 executable. Artifact signatures, SLSA production
+The v1 registry signer uses the catalog-pinned cosign 3.1.6 executable. Artifact signatures, SLSA production
 provenance and CycloneDX SBOMs all use standard Sigstore v0.3 DSSE bundles published as OCI referrers.
 `sign` and `attest` explicitly select bundle format; SBOM creation uses `attest-blob` with the same format.
 The signature predicate is `https://sigstore.dev/cosign/sign/v1`; SLSA and CycloneDX retain their distinct
@@ -180,7 +179,7 @@ expected root digest as a trust-policy input, as above, and refuse a signature c
 including another installation that issues the same fixed identity and issuer. None of these modes can satisfy a hosted keyless
 policy, and their consumer lane is `unqualified-local-execution`, never `pipeline-attested`.
 Status: Environment admission of these signers and the lane's scope restriction are implemented; the three signing
-modes and local-lane consumer verification are deferred and fail closed ([reconciliation](reconciliation/adr-04.md)).
+modes and local-lane consumer verification are deferred and fail closed.
 Catalog tool sources and locks own the acquisition reference and exact executable digest; Environment selects
 the expected identity and issuer. Ambient PATH or a version string is not a pin. Production retains normal
 transparency checks in keyless mode. Local-key tests deliberately substitute fixture trust and do not establish hosted acceptance.
@@ -362,8 +361,7 @@ exact provenance despite stale candidates or misleading annotations, and exercis
 credential scope, search limits, cancellation and cleanup-error refusal. A negative overlay restoring eager
 fetching fails the historical-referrer request-count regression. `pkg/nvkr/sign/oci_interop_test.go` compares
 the reader's bytes with independent pinned cosign discovery and verifies those bytes using explicit local-key
-fixture trust. That fixture does not establish hosted keyless acceptance; the bounded real keyless replays
-and their limits are recorded in reconciliation.
+fixture trust. That fixture does not establish hosted keyless acceptance.
 
 The contract and local-key suites do not exercise a public keyless service, trusted-root rotation, or a separately
 linked verifier binary. The stock signing subprocess is an operational producer tool, not consumer trust

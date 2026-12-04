@@ -1,8 +1,8 @@
 # ADR-23 — Upstream-owned artifact test interfaces
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; draft code is not acceptance.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; local checks do not establish broader acceptance.
+- **Implementation maturity:** Draft code is not acceptance.
+- **Acceptance-test maturity:** Local checks do not establish broader acceptance.
 - **Deciders:** njhensley
 - **Index:** ADR-23 in the consolidated NVKR ADR set.
 - **Relates to:** ADR-03 (coded errors), ADR-13 (evidence), ADR-16 (conformance boundary),

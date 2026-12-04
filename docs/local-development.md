@@ -103,9 +103,7 @@ On native Linux, `run qualify-local` verifies every output of a completed captur
 its build evidence, and checks each selected native tool's version in isolation. Separate keys sign the
 tool-check report and qualification statement. It then publishes artifacts and signed evidence, downloads
 the complete set again and independently verifies the bytes, saved inputs and signatures.
-Its result remains `unqualified-local-execution`. A recorded 2026-10-16 native ARM64 run passed for
-29 outputs and 10 delivered tools. Exact artifact references and remaining checks are tracked in
-[reconciliation](adr/reconciliation/m3-mvp-scope-and-acceptance-boundary.md#local-qualification-demo).
+Its result remains `unqualified-local-execution`.
 
 For a new complete demo, add `--qualify-local` to the normal native Linux ARM64 command:
 
@@ -152,7 +150,7 @@ run:
   out: /native/first-all-deployment
 ```
 
-Setup downloads cosign v3.1.3 over HTTPS and checks its maintained ARM64 byte digest before executing
+Setup downloads cosign v3.1.6 over HTTPS and checks its maintained ARM64 byte digest before executing
 it, generates three fresh passwordless local keys, writes a public policy bound to the prepared Plan,
 recompiles the inputs and runs signing preflight, pulls the pinned smoke and registry images, and starts
 a dedicated registry on a dynamically allocated loopback port. Its fixed demo profile covers the exact
@@ -409,5 +407,4 @@ repinning. Copy shared catalogs before experimenting with controller/OS changes.
 
 Unit/contract tests do not prove clean-machine setup, a fresh complete E2E run,
 full-source membership, a complete disk smoke or qualification. Require terminal
-Run records and real consumer checks for your own invocation. Current limits
-belong in [reconciliation](adr/reconciliation/README.md), not a second quickstart.
+Run records and real consumer checks for your own invocation.

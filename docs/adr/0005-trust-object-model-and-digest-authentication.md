@@ -1,9 +1,9 @@
 # ADR-05 — Trust object model & digest-authentication chain
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-05 in the consolidated NVKR ADR set.
@@ -179,6 +179,6 @@ vector and require a separately specified subject and policy before any future a
 ## Acceptance evidence
 
 The retired vector, publisher-evidence and ReleaseSet tests are available in Git history.
-[Reconciliation](reconciliation/adr-05.md) records the current boundary. Future acceptance would require detached signing and reloading the complete publisher-evidence → ValidationVector
+Future acceptance would require detached signing and reloading the complete publisher-evidence → ValidationVector
 → ReleaseSet → Authorization (clearance) chain across process boundaries, then proving that a side-loaded digest,
 a swapped evidence row, a self-comparison observation, or a different Inventory cannot satisfy any link.
