@@ -251,7 +251,13 @@ reads the source the release was built from. The planner admits only the registr
 strategies that read the source tree or the release, which are `makeVar` without a `path`, `lockedPackage`, `url` and
 its own release strategies, and refuses a registry that names another of NVKE's strategies. Source import refuses
 `GIT_CONFIG_COUNT` and `GIT_CONFIG_KEY_n` entries that are not `insteadOf` redirects, so planning fails when the
-environment carries them.
+environment carries them. NVKE starts its own `git` commands with the planner process's environment, and Git reads
+`GIT_DIR`, `GIT_OBJECT_DIRECTORY` and similar variables ahead of the directory a command runs in. The planner therefore
+runs in a child process with a closed environment, which has the variables Git, source import and the executables they
+start need (`PATH`, `HOME`, `XDG_CONFIG_HOME`, `TMPDIR`, the locale, `SSH_AUTH_SOCK`, the proxy and certificate settings,
+`NVKR_SOURCE_TOKEN` and the `GIT_CONFIG_*` redirects) and no registry password or CI token. The child removes every
+`GIT_*` variable from its own process before NVKE runs and hands them to source import alone. A Git variable in the
+caller's environment cannot send a read of the release's lock files to another repository.
 
 A planner can make a plan in its own format. `--planner-out <dir>` writes it to
 `<dir>/<planner>.json` in canonical encoding, and a target the planner links to it names its typed digest in
@@ -293,7 +299,9 @@ file `config.yaml` and each planner's own configuration file are limited to 1 Mi
 
 Each planner runs in a child process of `nvkr`, because the planner behind it calls code that takes no context and
 starts its own processes. When the command is canceled, or a planner has run for 15 minutes, the child is stopped
-with every process it started, and no process outlives the command. A planner that is stopped returns no result.
+with every process it started, and no process outlives the command. A planner that is stopped returns no result. The
+child's temporary directory is made for the call and removed when the call ends, so a stopped child leaves no fetched
+source tree behind.
 
 A plan is descriptive and carries `qualificationAuthority: "none"`. It issues no receipt, signs nothing,
 and gates no release. Planning establishes neither that a target passes nor that its inputs exist where an

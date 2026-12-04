@@ -22,7 +22,7 @@ import (
 func startedChild(t *testing.T, child Child, ctx context.Context) (<-chan error, int) {
 	t.Helper()
 	pidFile := filepath.Join(t.TempDir(), "pid")
-	t.Setenv(helperPIDFile, pidFile)
+	child.Env = append(append([]string{}, child.Env...), helperPIDFile+"="+pidFile)
 	done := make(chan error, 1)
 	go func() {
 		_, err := child.Plan(ctx, Input{})
@@ -90,11 +90,56 @@ func TestChildRefusesACanceledContextWithoutStartingAProcess(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	pidFile := filepath.Join(t.TempDir(), "pid")
-	t.Setenv(helperPIDFile, pidFile)
-	if _, err := helperChild(t, "sleep").Plan(ctx, Input{}); err == nil || codeOf(t, err) != e.CodeTimeout {
+	child := helperChild(t, "sleep")
+	child.Env = append(child.Env, helperPIDFile+"="+pidFile)
+	if _, err := child.Plan(ctx, Input{}); err == nil || codeOf(t, err) != e.CodeTimeout {
 		t.Fatalf("err = %v, want a timeout error", err)
 	}
 	if _, err := os.Stat(pidFile); !os.IsNotExist(err) {
 		t.Fatalf("a process was started for a canceled context: %v", err)
+	}
+}
+
+// A planner that fetches a source tree leaves it in its temporary directory, and
+// a child that is stopped cannot remove it. The directory is the parent's, made
+// for the call and removed when the call ends, so a stopped child leaves nothing.
+func TestAStoppedChildLeavesNoScratchBehind(t *testing.T) {
+	parentTmp := t.TempDir()
+	t.Setenv("TMPDIR", parentTmp)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	pidFile := filepath.Join(t.TempDir(), "scratch")
+	child := helperChild(t, "scratch")
+	child.Env = append(child.Env, helperPIDFile+"="+pidFile)
+	done := make(chan error, 1)
+	go func() {
+		_, err := child.Plan(ctx, Input{})
+		done <- err
+	}()
+	var scratch string
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) && scratch == "" {
+		if raw, err := os.ReadFile(pidFile); err == nil && len(raw) > 0 {
+			scratch = strings.TrimSpace(string(raw))
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if scratch == "" {
+		t.Fatal("the child never started")
+	}
+	if filepath.Dir(scratch) != parentTmp {
+		t.Fatalf("the child's temporary directory %q is not one made for it under %q", scratch, parentTmp)
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("Plan did not return after the context was canceled")
+	}
+	if _, err := os.Stat(scratch); !os.IsNotExist(err) {
+		t.Fatalf("the stopped child left %q behind: %v", scratch, err)
+	}
+	if entries, _ := os.ReadDir(parentTmp); len(entries) != 0 {
+		t.Fatalf("the caller's temporary directory holds %d entries after the call", len(entries))
 	}
 }

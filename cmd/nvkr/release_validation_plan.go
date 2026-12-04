@@ -54,7 +54,11 @@ func cmdRunValidationPlanner() *cli.Command {
 			if c.Args().Present() {
 				return e.New(e.CodeUsage, "%s does not accept arguments", runValidationPlannerCommand)
 			}
-			return validationplan.ServeChild(c.Context, os.Stdin, os.Stdout, builtin.Planners())
+			// Git settings in this process would redirect the Git commands that
+			// NVKE starts, so they are removed and the planner is given them for
+			// source import alone.
+			environment := validationplan.DetachGitEnvironment()
+			return validationplan.ServeChild(c.Context, os.Stdin, os.Stdout, builtin.PlannersWith(environment))
 		},
 	}
 }

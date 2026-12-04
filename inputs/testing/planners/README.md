@@ -48,7 +48,7 @@ where the component is a key in the target's `components`, and the default is `c
 tests from another component with `streams: {<stream name>: {testOrigin: {fromInput: <component>}}}`, and a stream
 name the plan does not contain fails the plan. The component must come from one release output that was built from
 one source at one commit. A component that is declared or resolved, an output built from several sources such as
-a node image, and an output whose source the Plan does not record all fail the plan.
+a node image, and an output whose source the SBOMs do not record all fail the plan.
 
 `kube`, `cni-ovn`, `kind`, `clusterctl` and `nerdctl` are resolved by NVKE's own strategies against NVKE's source at the
 commit the release was built from. The planner fetches that source itself, so a run needs no NVKE checkout. It takes
@@ -56,8 +56,8 @@ the repository, commit and tree hash from the SBOMs the release's signed root bi
 `sourceTree: {fromInput: <component>}` (the default is `controller`), imports that one commit into a private directory,
 verifies its tree hash and deletes the directory when planning ends. `kind`, `clusterctl` and `nerdctl` are read from
 `make/tool-versions.mk` there. `kube` and `cni-ovn` are read from the lock files under `os-image/packages` at the
-commit, through the `os-image` component, whose version is the tag of the source that built the node image and whose
-ref is that commit. The node image's lock files are what it carries, and NVKE reads them at its `os-image` tag, which
+commit, through the `os-image` component, whose version is the module tag of the source that built the node image and
+whose ref is that commit. The node image's lock files are what it carries, and NVKE reads them at its `os-image` tag, which
 is the same commit when the tag points there. The component named by `sourceTree` has to be built from the same
 repository as the node image, or the lock files cannot be read at that commit and the plan fails. This configuration
 is separate from `testOrigin`, although both read the release's recorded sources.

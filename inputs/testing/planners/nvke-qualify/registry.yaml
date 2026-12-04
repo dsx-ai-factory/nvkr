@@ -93,7 +93,7 @@ spec:
         location: {strategy: url, with: {source: artifact-cdn}}
 
     # The source the node image was built from, as the release's SBOMs
-    # record it. Its version is that source's tag and its ref is that source's
+    # record it. Its version is that source's module tag and its ref is that source's
     # commit, which is the ref NVKE's lock file strategies read at.
     - name: os-image
       resolve:

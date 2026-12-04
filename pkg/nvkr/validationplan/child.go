@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	stderrors "errors"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -43,8 +44,79 @@ type Child struct {
 	// Timeout bounds the run. Zero means DefaultChildTimeout.
 	Timeout time.Duration
 
+	// Env is the environment the child starts with. Nil means ChildEnvironment of
+	// this process's environment, so a child never receives more than a planner
+	// needs, and never a credential that planning does not use. TMPDIR is always
+	// the scratch directory made for the call, whatever Env says.
+	Env []string
+
 	// Local answers Admit, which needs no release and no process.
 	Local Planner
+}
+
+// withTempDir returns environ with TMPDIR set to dir.
+func withTempDir(environ []string, dir string) []string {
+	out := make([]string, 0, len(environ)+1)
+	for _, field := range environ {
+		if !strings.HasPrefix(field, "TMPDIR=") {
+			out = append(out, field)
+		}
+	}
+	return append(out, "TMPDIR="+dir)
+}
+
+func (c Child) environment() []string {
+	if c.Env != nil {
+		return c.Env
+	}
+	return ChildEnvironment(os.Environ())
+}
+
+// childEnvironmentNames are the variables a planner's child process is given. They
+// are the ones that Git, the executables it starts and source import consult to
+// find programs, configuration, credentials and certificates, and nothing else.
+var childEnvironmentNames = map[string]bool{
+	"PATH": true, "HOME": true, "XDG_CONFIG_HOME": true, "TMPDIR": true, "LANG": true,
+	"SSH_AUTH_SOCK": true,
+	"HTTPS_PROXY":   true, "https_proxy": true, "HTTP_PROXY": true, "http_proxy": true,
+	"NO_PROXY": true, "no_proxy": true, "ALL_PROXY": true, "all_proxy": true,
+	"GIT_SSL_CAINFO": true, "SSL_CERT_FILE": true, "SSL_CERT_DIR": true,
+	"NVKR_SOURCE_TOKEN": true,
+	"GIT_CONFIG_COUNT":  true,
+}
+
+// ChildEnvironment keeps the variables of environ that a planner's child process
+// needs. A registry password, a CI storage token or a Git variable that points
+// at another repository is not among them. The GIT_CONFIG_* redirects are kept
+// because source import admits an insteadOf redirect and refuses any other
+// entry, and it is the child that checks them.
+func ChildEnvironment(environ []string) []string {
+	var kept []string
+	for _, field := range environ {
+		name, _, _ := strings.Cut(field, "=")
+		if childEnvironmentNames[name] || strings.HasPrefix(name, "LC_") ||
+			strings.HasPrefix(name, "GIT_CONFIG_KEY_") || strings.HasPrefix(name, "GIT_CONFIG_VALUE_") {
+			kept = append(kept, field)
+		}
+	}
+	return kept
+}
+
+// DetachGitEnvironment removes every GIT_* variable from this process and
+// returns the environment as it was. Git reads GIT_DIR, GIT_OBJECT_DIRECTORY,
+// GIT_REPLACE_REF_BASE, GIT_CONFIG_PARAMETERS and similar settings ahead of the
+// directory a command runs in, so a Git command that code in this process
+// starts would otherwise read another repository than the one it was pointed
+// at. The returned list is for the code that passes Git its settings explicitly.
+func DetachGitEnvironment() []string {
+	environ := os.Environ()
+	for _, field := range environ {
+		name, _, _ := strings.Cut(field, "=")
+		if strings.HasPrefix(name, "GIT_") {
+			_ = os.Unsetenv(name)
+		}
+	}
+	return environ
 }
 
 // Admit checks the planner's own files and run-scoped values in this process,
@@ -68,7 +140,7 @@ type childResponse struct {
 }
 
 // Plan runs the planner in a child process and returns what it returns.
-func (c Child) Plan(ctx context.Context, in Input) (Result, error) {
+func (c Child) Plan(ctx context.Context, in Input) (result Result, err error) {
 	if ctx == nil {
 		return Result{}, e.New(e.CodeUsage, "planning in a child process requires context")
 	}
@@ -93,7 +165,22 @@ func (c Child) Plan(ctx context.Context, in Input) (Result, error) {
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	// The child's temporary directory is made here and removed when the call ends,
+	// because a child that is stopped cannot remove what it wrote, and a planner
+	// that fetches a source tree writes a large one.
+	scratch, err := os.MkdirTemp("", "nvkr-planner-")
+	if err != nil {
+		return Result{}, e.Wrap(e.CodeInternal, err, "creating the scratch directory for planner %q", c.Name)
+	}
+	defer func() {
+		if removeErr := os.RemoveAll(scratch); removeErr != nil {
+			result = Result{}
+			err = stderrors.Join(err, e.Wrap(e.CodeInternal, removeErr, "removing the scratch directory of planner %q", c.Name))
+		}
+	}()
+
 	cmd := exec.CommandContext(runCtx, c.Command[0], c.Command[1:]...)
+	cmd.Env = withTempDir(c.environment(), scratch)
 	if err := ownedcmd.ConfigureCancellation(cmd, childGrace); err != nil {
 		return Result{}, e.Wrap(e.CodeEngineCapability, err, "planner %q cannot run in an owned child process on this host", c.Name)
 	}

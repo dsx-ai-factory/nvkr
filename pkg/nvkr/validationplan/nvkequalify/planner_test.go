@@ -7,8 +7,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -468,12 +470,21 @@ func TestAPrefixedSourceTagReachesTheSuiteAsItsModuleTag(t *testing.T) {
 			o.ComponentVersions = map[string]string{"nvke-node-image": "images/v0.23.0", "nvke-cni-ovn": "v2.4.2"}
 		}
 	}
+	// The recorded sources carry the exact tags, module prefix included.
+	for i := range prefixed.Sources {
+		prefixed.Sources[i].Tag = "mod/" + prefixed.Sources[i].Tag
+	}
 	result, err := Planner{}.Plan(context.Background(), input(t, prefixed, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, target := range result.Targets {
-		for _, name := range []string{"controller", "capi-provisioned", "cli-amd64", "cli-arm64", "os-image-amd64", "os-image-arm64"} {
+		// The test origin keeps the exact tag, and the source ref component, which
+		// the suite is given like any other release component, takes the module tag.
+		if got := target.Inputs.TestOrigin.Tag; got != "mod/v0.23.0" {
+			t.Errorf("target %s test origin tag = %q, want the exact tag", target.ID, got)
+		}
+		for _, name := range []string{"controller", "capi-provisioned", "cli-amd64", "cli-arm64", "os-image", "os-image-amd64", "os-image-arm64"} {
 			if got := target.Inputs.Components[name].Version; got != "v0.23.0" {
 				t.Errorf("target %s %s version = %q, want the module tag v0.23.0", target.ID, name, got)
 			}
@@ -1211,6 +1222,9 @@ func TestARegistryThatNamesAnotherStrategyIsRefused(t *testing.T) {
 		"a makeVar that names a file": func(s string) string {
 			return strings.Replace(s, "{strategy: makeVar, with: {var: KIND_VERSION}}", "{strategy: makeVar, with: {var: KIND_VERSION, path: ../outside.mk}}", 1)
 		},
+		"a location strategy outside the set": func(s string) string {
+			return strings.Replace(s, "location: {strategy: url, with: {source: artifact-cdn}}", "location: {strategy: releaseAsset, with: {repo: example}}", 1)
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			in := input(t, release(t), nil)
@@ -1218,6 +1232,9 @@ func TestARegistryThatNamesAnotherStrategyIsRefused(t *testing.T) {
 			result, err := Planner{}.Plan(context.Background(), in)
 			if err == nil || codeOf(t, err) != e.CodeInvalidCatalog {
 				t.Fatalf("err = %v, want a refusal of the registry", err)
+			}
+			if strings.Contains(name, "location") && !strings.Contains(err.Error(), "resolves its location with") {
+				t.Fatalf("err = %v, want the planner's own refusal of the location strategy", err)
 			}
 			if len(result.Targets) != 0 {
 				t.Fatalf("a refusal returned targets: %+v", result)
@@ -1289,13 +1306,20 @@ func TestATestOriginComponentSuppliedForTheRunIsRefused(t *testing.T) {
 	}
 }
 
+// childFlag starts the child on its command line, for a test that runs it with
+// the closed environment a real child gets and so cannot pass a variable.
+var childFlag = flag.Bool("nvkr.child", false, "run as the child process of the planner tests")
+
 // TestPlannerServesAChild is the child process of the test below. It is not a
 // test when the variable is unset.
 func TestPlannerServesAChild(t *testing.T) {
-	if os.Getenv("NVKR_NVKEQUALIFY_CHILD") == "" {
+	if os.Getenv("NVKR_NVKEQUALIFY_CHILD") == "" && !*childFlag {
 		t.Skip("runs only as a child process")
 	}
-	if err := validationplan.ServeChild(context.Background(), os.Stdin, os.Stdout, map[string]validationplan.Planner{Name: Planner{}}); err != nil {
+	// The same steps as the command a real child runs: the Git variables leave
+	// the process, and the planner is given them for source import alone.
+	environment := validationplan.DetachGitEnvironment()
+	if err := validationplan.ServeChild(context.Background(), os.Stdin, os.Stdout, map[string]validationplan.Planner{Name: Planner{SourceEnvironment: environment}}); err != nil {
 		fmt.Fprint(os.Stderr, err)
 		os.Exit(2)
 	}
@@ -1308,12 +1332,12 @@ func TestPlanThroughAChildProcessMatchesPlanInProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("NVKR_NVKEQUALIFY_CHILD", "1")
 	child := validationplan.Child{
 		Name:    Name,
 		Command: []string{os.Args[0], "-test.run=^TestPlannerServesAChild$"},
 		Timeout: 2 * time.Minute,
 		Local:   Planner{},
+		Env:     append(validationplan.ChildEnvironment(os.Environ()), "NVKR_NVKEQUALIFY_CHILD=1"),
 	}
 	got, err := child.Plan(context.Background(), in)
 	if err != nil {
@@ -1409,5 +1433,111 @@ func TestAComponentBuiltAtDifferentCommitsPerPlatformNamesNoSingleSource(t *test
 	_, err = singleSource(output(source("linux/amd64", "1"), source("linux/arm64", "2")), []string{"svc"})
 	if err == nil || codeOf(t, err) != e.CodeAmbiguous {
 		t.Fatalf("two commits across platforms: err = %v, want an ambiguity error", err)
+	}
+}
+
+// NVKE's Git commands read the process environment, and Git honors GIT_DIR and
+// its relatives ahead of the directory a command runs in. A planner in a child
+// reads the verified tree whatever Git variables its caller had, and whatever
+// Git variable it was handed, so the plan is the one the release's source gives.
+func TestAPlanThroughAChildIgnoresGitVariablesThatPointElsewhere(t *testing.T) {
+	in := input(t, release(t), nil)
+	want, err := Planner{}.Plan(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := t.TempDir()
+	if out, err := exec.Command("git", "init", "-q", other).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v: %s", err, out)
+	}
+	elsewhere := filepath.Join(other, ".git")
+	wantJSON, _ := json.Marshal(want)
+
+	child := func(extra ...string) validationplan.Child {
+		return validationplan.Child{
+			Name:    Name,
+			Command: []string{os.Args[0], "-test.run=^TestPlannerServesAChild$"},
+			Timeout: 2 * time.Minute,
+			Local:   Planner{},
+			Env:     append(validationplan.ChildEnvironment(os.Environ()), append([]string{"NVKR_NVKEQUALIFY_CHILD=1"}, extra...)...),
+		}
+	}
+	t.Run("a Git variable in the caller's environment", func(t *testing.T) {
+		t.Setenv("GIT_DIR", elsewhere)
+		// No environment is given, so the child gets the default closed one.
+		withCaller := validationplan.Child{
+			Name:    Name,
+			Command: []string{os.Args[0], "-test.run=^TestPlannerServesAChild$", "-nvkr.child"},
+			Timeout: 2 * time.Minute,
+			Local:   Planner{},
+		}
+		got, err := withCaller.Plan(context.Background(), in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gotJSON, _ := json.Marshal(got); string(gotJSON) != string(wantJSON) {
+			t.Fatalf("the plan changed with GIT_DIR set in the caller\nchild:      %.300s\nin process: %.300s", gotJSON, wantJSON)
+		}
+	})
+	t.Run("a Git variable handed to the child", func(t *testing.T) {
+		got, err := child("GIT_DIR="+elsewhere, "GIT_OBJECT_DIRECTORY="+filepath.Join(elsewhere, "objects")).Plan(context.Background(), in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gotJSON, _ := json.Marshal(got); string(gotJSON) != string(wantJSON) {
+			t.Fatalf("the plan changed with GIT_DIR handed to the child\nchild:      %.300s\nin process: %.300s", gotJSON, wantJSON)
+		}
+	})
+}
+
+// A component that names an output the release does not have is an error that
+// is reported, and not a component that quietly has no identity.
+func TestReleaseIdentitiesReportsAnOutputTheReleaseLacks(t *testing.T) {
+	registry, err := qualification.LoadRegistry(filepath.Join(filepath.Dir(authoredConfig), "registry.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	whole := release(t)
+	identities, err := releaseIdentities(registry, whole)
+	if err != nil || len(identities) == 0 {
+		t.Fatalf("a release with every output: %d identities, %v", len(identities), err)
+	}
+	missing := whole
+	missing.Outputs = nil
+	for _, o := range whole.Outputs {
+		if o.Name != "nvke-controller" {
+			missing.Outputs = append(missing.Outputs, o)
+		}
+	}
+	got, err := releaseIdentities(registry, missing)
+	if err == nil || codeOf(t, err) != e.CodeUsage {
+		t.Fatalf("identities = %v, err = %v, want a usage error for the missing output", got, err)
+	}
+}
+
+// A served copy of an image is refused by the resolver itself, with its own
+// message and without echoing the value. The plan's own URL check refuses some of
+// the same shapes later with the same code, so the code alone would not show that
+// the resolver's check is still there.
+func TestTheResolverRefusesAServedImageThatIsNotAnHTTPSObjectURL(t *testing.T) {
+	for name, served := range map[string]string{
+		"http":        "http://images.example.test/a.qcow2",
+		"credentials": "https://user:hunter2@images.example.test/a.qcow2",
+		"a query":     "https://images.example.test/a.qcow2?sig=hunter2",
+		"a fragment":  "https://images.example.test/a.qcow2#hunter2",
+		"no host":     "https:///a.qcow2",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Planner{}.Plan(context.Background(), input(t, release(t), map[string]string{VarOverrides: "os-image-amd64=" + served}))
+			if err == nil || codeOf(t, err) != e.CodeUsage {
+				t.Fatalf("err = %v, want a usage error", err)
+			}
+			if !strings.Contains(err.Error(), "a location override for nvke-node-image-amd64 must be an https URL") {
+				t.Fatalf("err = %v, want the resolver's own refusal", err)
+			}
+			if strings.Contains(err.Error(), "hunter2") {
+				t.Fatalf("err = %v, echoes the rejected value", err)
+			}
+		})
 	}
 }

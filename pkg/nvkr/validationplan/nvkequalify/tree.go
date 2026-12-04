@@ -27,7 +27,7 @@ const treeTimeout = 5 * time.Minute
 // It uses the ordinary developer source policy: one commit is fetched, and Git
 // is given the caller's PATH and the credential configuration that policy
 // projects into the fetch alone.
-func acquireTree(ctx context.Context, source validationplan.BuiltSource) (string, func(), error) {
+func acquireTree(ctx context.Context, environment []string, source validationplan.BuiltSource) (string, func(), error) {
 	if source.Repo == "" || source.Commit == "" || source.TreeHash == "" {
 		return "", nil, e.New(e.CodeProvenanceMissing, "the release's SBOMs record no repository, commit and tree hash to resolve against")
 	}
@@ -39,7 +39,7 @@ func acquireTree(ctx context.Context, source validationplan.BuiltSource) (string
 	ctx, cancel := context.WithTimeout(ctx, treeTimeout)
 	defer cancel()
 	dir := filepath.Join(parent, "tree")
-	if err := sourcegit.ImportLocal(ctx, os.Environ(), dir, source.Repo, source.Commit, source.TreeHash, io.Discard); err != nil {
+	if err := sourcegit.ImportLocal(ctx, environment, dir, source.Repo, source.Commit, source.TreeHash, io.Discard); err != nil {
 		cleanup()
 		return "", nil, err
 	}

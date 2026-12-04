@@ -42,7 +42,8 @@ const (
 )
 
 const (
-	// withOutput names a release output. Both strategies take it.
+	// withOutput names a release output. The version, location and source ref
+	// strategies take it.
 	withOutput = "output"
 
 	// withVersionComponent names the component of the output whose source tag is
@@ -286,7 +287,7 @@ func (r locationResolver) Resolve(inputs map[string]string) (map[string]string, 
 }
 
 // sourceRefResolver answers the tag and commit of the one source that built a
-// component, from the Plan the release records. A person's override is refused,
+// component, from the SBOMs the release records. A person's override is refused,
 // as it is for any value the release supplies.
 type sourceRefResolver struct {
 	// sources are the ones the output's own build resolved.
@@ -311,7 +312,7 @@ func (r sourceRefResolver) Resolve(inputs map[string]string) (map[string]string,
 		if source.Tag == "" || source.Commit == "" {
 			return nil, fmt.Errorf("the source of component %q records no tag and commit", r.component)
 		}
-		return map[string]string{resolve.ResultVersionKey: source.Tag, resolve.ResultRefKey: source.Commit}, nil
+		return map[string]string{resolve.ResultVersionKey: moduleTag(source.Tag), resolve.ResultRefKey: source.Commit}, nil
 	}
 	return nil, nil
 }

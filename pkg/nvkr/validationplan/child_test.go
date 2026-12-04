@@ -6,8 +6,10 @@ package validationplan
 import (
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -20,10 +22,17 @@ const (
 	helperPIDFile = "NVKR_VALIDATIONPLAN_CHILD_PIDFILE"
 )
 
+// helperModeFlag selects the helper's mode on its command line, for a test that
+// starts the child with the closed environment a real child gets.
+var helperModeFlag = flag.String("nvkr.helpermode", "", "mode of the child helper process")
+
 // TestChildHelper is the child process of the tests below. It is not a test when
 // the mode is unset.
 func TestChildHelper(t *testing.T) {
 	mode := os.Getenv(helperEnv)
+	if mode == "" {
+		mode = *helperModeFlag
+	}
 	if mode == "" {
 		t.Skip("runs only as a child process")
 	}
@@ -56,6 +65,29 @@ type helperPlanner struct{ mode string }
 
 func (p helperPlanner) Plan(ctx context.Context, in Input) (Result, error) {
 	switch p.mode {
+	case "scratch":
+		// Leave something in the temporary directory, as a planner that fetches a
+		// source tree does, and then wait to be stopped.
+		_ = os.WriteFile(os.TempDir()+"/left-behind", []byte("x"), 0o600)
+		if file := os.Getenv(helperPIDFile); file != "" {
+			_ = os.WriteFile(file, []byte(os.TempDir()), 0o600)
+		}
+		time.Sleep(time.Hour)
+	case "environment":
+		// Report the names of the variables this process was started with.
+		var names []string
+		for _, field := range os.Environ() {
+			name, _, _ := strings.Cut(field, "=")
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		embedded, err := NewPlannerPlan("fake", map[string]string{"names": strings.Join(names, ",")})
+		if err != nil {
+			return Result{}, err
+		}
+		target := runnable("fake", "e2e/a")
+		target.Source.PlannerPlanDigest = embedded.Digest
+		return Result{Targets: []Target{target}, Plans: []PlannerPlan{embedded}}, nil
 	case "error":
 		return Result{}, e.New(e.CodeAmbiguous, "two things matched %s", in.Config)
 	case "sleep":
@@ -73,10 +105,12 @@ func (p helperPlanner) Plan(ctx context.Context, in Input) (Result, error) {
 	return Result{Targets: []Target{target}, Plans: []PlannerPlan{embedded}}, nil
 }
 
+// helperChild is a child that runs this test binary as the planner. It starts with
+// a closed environment, as a real child does, plus the mode it is to run in.
 func helperChild(t *testing.T, mode string) Child {
 	t.Helper()
-	t.Setenv(helperEnv, mode)
 	return Child{
+		Env:     append(ChildEnvironment(os.Environ()), helperEnv+"="+mode),
 		Name:    "fake",
 		Command: []string{os.Args[0], "-test.run=^TestChildHelper$"},
 		Timeout: 30 * time.Second,
@@ -208,5 +242,114 @@ func TestChildAdmitsThroughTheLocalPlannerWithoutAProcess(t *testing.T) {
 	// A planner that checks nothing admits.
 	if err := (Child{Name: "fake", Command: []string{"x"}, Local: helperPlanner{}}).Admit("r", "c", nil); err != nil {
 		t.Fatalf("a planner with no admission step was refused: %v", err)
+	}
+}
+
+// secretsAndGitVariables are variables that must never reach a planner's child.
+var secretsAndGitVariables = map[string]string{
+	"NVKR_REGISTRY_PASSWORD":           "registry-secret",
+	"NVKR_GITHUB_TOKEN":                "github-secret",
+	"NVKR_CI_STORAGE_TOKEN":            "storage-secret",
+	"GIT_DIR":                          "/somewhere/else/.git",
+	"GIT_OBJECT_DIRECTORY":             "/somewhere/else/objects",
+	"GIT_ALTERNATE_OBJECT_DIRECTORIES": "/somewhere/else/alternates",
+	"GIT_REPLACE_REF_BASE":             "refs/replace-elsewhere/",
+	"GIT_CONFIG_PARAMETERS":            "'core.hooksPath=/x'",
+}
+
+// A child starts with the variables a planner needs and none of the caller's
+// credentials, and none of the Git variables that redirect Git to another
+// repository.
+func TestChildStartsWithAClosedEnvironment(t *testing.T) {
+	for name, value := range secretsAndGitVariables {
+		t.Setenv(name, value)
+	}
+	t.Setenv("LC_ALL", "C")
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "url./srv/repo.insteadOf")
+	t.Setenv("GIT_CONFIG_VALUE_0", "https://example.test/repo")
+	child := Child{
+		Name:    "fake",
+		Command: []string{os.Args[0], "-test.run=^TestChildHelper$", "-nvkr.helpermode=environment"},
+		Timeout: 30 * time.Second,
+	}
+	result, err := child.Plan(context.Background(), Input{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report map[string]string
+	if err := json.Unmarshal(result.Plans[0].Plan, &report); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, name := range strings.Split(report["names"], ",") {
+		seen[name] = true
+	}
+	for name := range secretsAndGitVariables {
+		if seen[name] {
+			t.Errorf("the child was started with %s", name)
+		}
+	}
+	for _, name := range []string{"PATH", "LC_ALL", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"} {
+		if !seen[name] {
+			t.Errorf("the child was not given %s, which a planner needs", name)
+		}
+	}
+}
+
+func TestChildEnvironmentKeepsOnlyWhatAPlannerNeeds(t *testing.T) {
+	environ := []string{"PATH=/bin", "HOME=/h", "TMPDIR=/t", "LANG=C", "LC_ALL=C", "SSH_AUTH_SOCK=/s", "HTTPS_PROXY=p",
+		"NVKR_SOURCE_TOKEN=t", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=k", "GIT_CONFIG_VALUE_0=v",
+		"AWS_SECRET_ACCESS_KEY=x", "NVKR_REGISTRY_PASSWORD=y", "GIT_DIR=/g", "GIT_CONFIG_PARAMETERS=z", "GIT_CONFIG_GLOBAL=/etc/x"}
+	got := map[string]bool{}
+	for _, field := range ChildEnvironment(environ) {
+		name, _, _ := strings.Cut(field, "=")
+		got[name] = true
+	}
+	for _, name := range []string{"PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "SSH_AUTH_SOCK", "HTTPS_PROXY", "NVKR_SOURCE_TOKEN", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"} {
+		if !got[name] {
+			t.Errorf("%s was dropped", name)
+		}
+	}
+	for _, name := range []string{"AWS_SECRET_ACCESS_KEY", "NVKR_REGISTRY_PASSWORD", "GIT_DIR", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_GLOBAL"} {
+		if got[name] {
+			t.Errorf("%s was kept", name)
+		}
+	}
+}
+
+// DetachGitEnvironment removes the Git variables from the process and returns
+// them, so the code that passes Git its settings explicitly can still use them.
+func TestDetachGitEnvironmentRemovesGitVariablesAndReturnsThem(t *testing.T) {
+	t.Setenv("GIT_DIR", "/somewhere/else/.git")
+	t.Setenv("GIT_CONFIG_COUNT", "0")
+	t.Setenv("KEEP_ME", "yes")
+	// The call removes variables that t.Setenv knows nothing about, so the test
+	// puts every one of them back.
+	original := os.Environ()
+	t.Cleanup(func() {
+		for _, field := range original {
+			if name, value, ok := strings.Cut(field, "="); ok && strings.HasPrefix(name, "GIT_") {
+				_ = os.Setenv(name, value)
+			}
+		}
+	})
+	before := DetachGitEnvironment()
+	var hadDir bool
+	for _, field := range before {
+		if strings.HasPrefix(field, "GIT_DIR=") {
+			hadDir = true
+		}
+	}
+	if !hadDir {
+		t.Fatal("the returned environment lost GIT_DIR")
+	}
+	for _, field := range os.Environ() {
+		if strings.HasPrefix(field, "GIT_") {
+			t.Errorf("%s is still set in the process", field)
+		}
+	}
+	if os.Getenv("KEEP_ME") != "yes" {
+		t.Error("a variable that is not a Git variable was removed")
 	}
 }

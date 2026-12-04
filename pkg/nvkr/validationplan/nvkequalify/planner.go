@@ -6,9 +6,10 @@
 // reads NVKE's three documents (subject, policy and registry) from NVKR's own
 // authored inputs.
 //
-// A component the authenticated release supplies resolves through the two
+// A component the authenticated release supplies resolves through the
 // strategies in resolver.go. NVKE's built-in strategies resolve the rest, from
-// an NVKE tree the caller names.
+// the source tree the release was built from, imported at the repository,
+// commit and tree hash the release's SBOMs record.
 package nvkequalify
 
 import (
@@ -16,6 +17,7 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -42,12 +44,25 @@ const (
 )
 
 // Planner plans for NVKE's end-to-end suite. It keeps no state.
-type Planner struct{}
+type Planner struct {
+	// SourceEnvironment is the environment source import reads, as a list of
+	// NAME=value fields. Nil means this process's environment. A planner that
+	// runs in a child process is given the environment the process was started
+	// with, because the process itself has had its Git variables removed.
+	SourceEnvironment []string
+}
+
+func (p Planner) sourceEnvironment() []string {
+	if p.SourceEnvironment != nil {
+		return p.SourceEnvironment
+	}
+	return os.Environ()
+}
 
 // Plan resolves the release into one NVKE plan and one target for each stream
 // in it. It fails closed on a plan with more than one combination, which none
 // of the maintained subjects can produce.
-func (Planner) Plan(ctx context.Context, in validationplan.Input) (validationplan.Result, error) {
+func (p Planner) Plan(ctx context.Context, in validationplan.Input) (validationplan.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return validationplan.Result{}, e.Wrap(e.CodeTimeout, err, "%s planning canceled", Name)
 	}
@@ -71,10 +86,10 @@ func (Planner) Plan(ctx context.Context, in validationplan.Input) (validationpla
 	if err != nil {
 		return validationplan.Result{}, e.Wrap(e.CodeUsage, err, "choosing the source tree from %q", cfg.treeInput())
 	}
-	if err := checkLockCommits(registry, in.Release, &source); err != nil {
+	if err := checkLockCommits(registry, in.Release, source); err != nil {
 		return validationplan.Result{}, err
 	}
-	tree, cleanup, err := acquireTree(ctx, source)
+	tree, cleanup, err := acquireTree(ctx, p.sourceEnvironment(), source)
 	if err != nil {
 		return validationplan.Result{}, err
 	}
@@ -113,7 +128,10 @@ func (Planner) Plan(ctx context.Context, in validationplan.Input) (validationpla
 	if err != nil {
 		return validationplan.Result{}, err
 	}
-	identities := releaseIdentities(registry, in.Release)
+	identities, err := releaseIdentities(registry, in.Release)
+	if err != nil {
+		return validationplan.Result{}, err
+	}
 	combination := plan.Combinations[0]
 	if err := checkStreamNames(cfg, combination); err != nil {
 		return validationplan.Result{}, err
@@ -432,9 +450,8 @@ func singleSource(built validationplan.Output, components []string) (validationp
 // at were built at more than one commit, or at a commit other than the one the
 // source tree is fetched at. NVKE's lock strategies read one tree, so a release
 // whose roles disagree would fail inside the tree, or give an image a package
-// version that its own commit does not lock. tree is nil when a person supplies
-// the tree.
-func checkLockCommits(registry *qualification.Registry, release validationplan.Release, tree *validationplan.BuiltSource) error {
+// version that its own commit does not lock.
+func checkLockCommits(registry *qualification.Registry, release validationplan.Release, tree validationplan.BuiltSource) error {
 	type pin struct{ repo, commit string }
 	var first pin
 	var firstWhat string
@@ -450,10 +467,8 @@ func checkLockCommits(registry *qualification.Registry, release validationplan.R
 		}
 		return nil
 	}
-	if tree != nil {
-		if err := note("the source tree", tree.Repo, tree.Commit); err != nil {
-			return err
-		}
+	if err := note("the source tree", tree.Repo, tree.Commit); err != nil {
+		return err
 	}
 	for _, c := range registry.Spec.Components {
 		for _, rule := range []*qualification.Rule{c.Resolve.Version, c.Resolve.Location} {
@@ -514,20 +529,23 @@ func componentOutput(registry *qualification.Registry, name string) (string, err
 
 // releaseIdentities maps each registry component that takes an output from the
 // release to that output, so the plan can state the output's reference and raw
-// digest whatever location the component resolved to.
-func releaseIdentities(registry *qualification.Registry, release validationplan.Release) map[string]validationplan.Output {
+// digest whatever location the component resolved to. It fails when a component
+// names an output the release does not have, which the strategies refuse first.
+func releaseIdentities(registry *qualification.Registry, release validationplan.Release) (map[string]validationplan.Output, error) {
 	identities := map[string]validationplan.Output{}
 	for _, c := range registry.Spec.Components {
 		for _, rule := range []*qualification.Rule{c.Resolve.Version, c.Resolve.Location} {
 			if rule == nil || (rule.Strategy != StrategyVersion && rule.Strategy != StrategyLocation) || rule.With[withOutput] == "" {
 				continue
 			}
-			if out, err := release.Output(rule.With[withOutput]); err == nil {
-				identities[c.Name] = out
+			out, err := release.Output(rule.With[withOutput])
+			if err != nil {
+				return nil, e.Wrap(e.CodeUsage, err, "reading the release output of %s", c.Name)
 			}
+			identities[c.Name] = out
 		}
 	}
-	return identities
+	return identities, nil
 }
 
 // roleVersions gives each registry component that names a versionComponent the
