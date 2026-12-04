@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -61,7 +62,7 @@ func (r *runner) newLocalSigner(ctx context.Context) (*localSigner, error) {
 	if tool.Platform != "linux/amd64" || !strings.HasPrefix(tool.URL, "https://github.com/sigstore/cosign/releases/download/") {
 		return nil, fmt.Errorf("pinned cosign is not the expected linux/amd64 release asset")
 	}
-	directory := filepath.Join(r.work, "signer")
+	directory := filepath.Join(r.work, "cosign")
 	if err := os.Mkdir(directory, 0o700); err != nil {
 		return nil, err
 	}
@@ -69,18 +70,52 @@ func (r *runner) newLocalSigner(ctx context.Context) (*localSigner, error) {
 	if err := download(ctx, tool.URL, tool.ArchiveDigest, cosign); err != nil {
 		return nil, err
 	}
-	env := append(append([]string(nil), r.env...), "COSIGN_PASSWORD=")
-	keys := &runner{root: r.root, work: r.work, engine: r.engine, nvkr: r.nvkr, env: env}
-	if _, err := keys.command(ctx, directory, "generate-key", cosign, "generate-key-pair", "--output-key-prefix", "local"); err != nil {
-		return nil, err
-	}
-	public, err := os.ReadFile(filepath.Join(directory, "local.pub"))
+	private, public, err := generateKeyPair(ctx, r.work, cosign, "signer", "local")
 	if err != nil {
 		return nil, err
 	}
-	return &localSigner{cosign: cosign, cosignDigest: tool.ArchiveDigest, privateKey: filepath.Join(directory, "local.key"), publicKey: string(public)}, nil
+	return &localSigner{cosign: cosign, cosignDigest: tool.ArchiveDigest, privateKey: private, publicKey: public}, nil
 }
 
+// generateKeyPair makes an unencrypted key pair in its own new 0700 directory
+// under work, with only the environment cosign needs. On failure no private key remains.
+func generateKeyPair(ctx context.Context, work, cosign, name, prefix string) (private, public string, resultErr error) {
+	directory := filepath.Join(work, name)
+	if err := os.Mkdir(directory, 0o700); err != nil {
+		return "", "", err
+	}
+	private = filepath.Join(directory, prefix+".key")
+	defer func() {
+		if resultErr != nil {
+			resultErr = errors.Join(resultErr, removeKey(private))
+		}
+	}()
+	keys := &runner{work: work, env: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + directory, "TMPDIR=" + directory, "COSIGN_PASSWORD="}}
+	if _, err := keys.command(ctx, directory, "generate-"+name+"-key", cosign, "generate-key-pair", "--output-key-prefix", prefix); err != nil {
+		return "", "", err
+	}
+	raw, err := os.ReadFile(filepath.Join(directory, prefix+".pub"))
+	if err != nil {
+		return "", "", err
+	}
+	return private, string(raw), nil
+}
+
+// removeKey removes a generated private key; the quick E2E workspace is retained.
+func removeKey(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// close removes this session's private key on every harness exit.
+func (s *localSigner) close() error {
+	return removeKey(s.privateKey)
+}
+
+// download streams the pinned asset to a private partial file while hashing it,
+// and installs it only when it is within the size limit and matches its digest.
 func download(ctx context.Context, url, digest, path string) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
@@ -96,15 +131,30 @@ func download(ctx context.Context, url, digest, path string) error {
 	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("downloading pinned cosign: status %d", response.StatusCode)
 	}
-	raw, err := io.ReadAll(io.LimitReader(response.Body, 256<<20))
+	const limit = 256 << 20
+	partial := path + ".partial"
+	file, err := os.OpenFile(partial, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
-	sum := sha256.Sum256(raw)
-	if "sha256:"+hex.EncodeToString(sum[:]) != digest {
-		return fmt.Errorf("downloaded cosign does not match its pinned digest")
+	hash := sha256.New()
+	// Read one byte past the limit so an oversized response is refused, not truncated.
+	written, err := io.Copy(io.MultiWriter(file, hash), io.LimitReader(response.Body, limit+1))
+	err = errors.Join(err, file.Close())
+	switch {
+	case err != nil:
+	case written > limit:
+		err = fmt.Errorf("downloaded cosign exceeds %d bytes", limit)
+	case "sha256:"+hex.EncodeToString(hash.Sum(nil)) != digest:
+		err = fmt.Errorf("downloaded cosign does not match its pinned digest")
+	default:
+		if err = os.Chmod(partial, 0o700); err == nil {
+			if err = os.Rename(partial, path); err == nil {
+				return nil
+			}
+		}
 	}
-	return os.WriteFile(path, raw, 0o700)
+	return errors.Join(err, os.Remove(partial))
 }
 
 // applyLocalPublication selects the profile in the scratch inputs. A profile
@@ -147,10 +197,13 @@ func (s *localSigner) verifyLocalPublication(ctx context.Context, work, referenc
 	}
 	pipeline := policy
 	pipeline.Lane = lifecycle.LanePipeline
-	if _, err := consumer.Verify(ctx, reference, pipeline); !hasCode(err, e.CodeTrustPolicyMissing) {
+	if verified, err := consumer.Verify(ctx, reference, pipeline); !hasCode(err, e.CodeTrustPolicyMissing) {
+		if verified != nil {
+			_ = verified.Close()
+		}
 		return fmt.Errorf("pipeline-attested policy did not refuse the local key: %v", err)
 	}
-	other, err := (&runner{}).otherPublicKey(ctx, s.cosign, work)
+	other, err := otherPublicKey(ctx, s.cosign, work)
 	if err != nil {
 		return err
 	}
@@ -166,18 +219,13 @@ func (s *localSigner) verifyLocalPublication(ctx context.Context, work, referenc
 }
 
 // otherPublicKey generates a second, unrelated key whose public half must not
-// verify the publication.
-func (*runner) otherPublicKey(ctx context.Context, cosign, work string) (string, error) {
-	directory := filepath.Join(work, "other-signer")
-	if err := os.Mkdir(directory, 0o700); err != nil {
+// verify the publication. Its private half is removed at once.
+func otherPublicKey(ctx context.Context, cosign, work string) (string, error) {
+	private, public, err := generateKeyPair(ctx, work, cosign, "other-signer", "other")
+	if err != nil {
 		return "", err
 	}
-	keys := &runner{work: work, env: append(cleanEnvironment(), "COSIGN_PASSWORD=")}
-	if _, err := keys.command(ctx, directory, "generate-other-key", cosign, "generate-key-pair", "--output-key-prefix", "other"); err != nil {
-		return "", err
-	}
-	public, err := os.ReadFile(filepath.Join(directory, "other.pub"))
-	return string(public), err
+	return public, removeKey(private)
 }
 
 func hasCode(err error, code e.Code) bool {
