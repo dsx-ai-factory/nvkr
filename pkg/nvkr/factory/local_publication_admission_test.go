@@ -476,3 +476,39 @@ func TestLocalRunInvocationJoinsTheWholeRun(t *testing.T) {
 	_, err = localRunFromEnvironment(plan, func(string) string { return "" })
 	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
 }
+
+// The launcher of a contained local package hands the Run-wide start to its
+// helper through the runtime, and only an executing local Run names one.
+func TestLocalUtilityLaunchNamesTheRunStart(t *testing.T) {
+	started := time.Date(2026, 12, 4, 1, 2, 3, 456789000, time.UTC)
+	for _, tc := range []struct {
+		name     string
+		localRun time.Time
+		want     string
+	}{
+		{"executing local Run", started, "-e\n" + localRunStartedVariable + "=" + started.Format(time.RFC3339Nano) + "\n"},
+		{"no local Run", time.Time{}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan, node, calls := githubRunnerRuntimeFixture(t, "exit 0\n")
+			plan.localRun = tc.localRun
+			options := LocalRunOptions{Workspace: t.TempDir(), Runtime: plan.Environment.RuntimeBinary(), Stdout: io.Discard, Stderr: io.Discard}
+			if err := launchLocalUtility(t.Context(), plan, node, options, map[string]string{node.Platform: "runner"}); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := os.ReadFile(calls)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == "" {
+				if strings.Contains(string(raw), localRunStartedVariable) {
+					t.Fatalf("a Plan outside a local Run named a start:\n%s", raw)
+				}
+				return
+			}
+			if !strings.Contains(string(raw), tc.want) {
+				t.Fatalf("runtime calls do not name the Run start %q:\n%s", tc.want, raw)
+			}
+		})
+	}
+}

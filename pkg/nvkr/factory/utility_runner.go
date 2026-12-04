@@ -35,8 +35,6 @@ type utilityRunnerLocation struct {
 	localRun time.Time
 }
 
-// executeUtilityNode is shared by local orchestration and hosted helper steps.
-// The caller validates its complete Plan before invoking this private launcher.
 // localRunEnvironment names a local profile Run's start to its contained helper,
 // which localRunFromEnvironment reads back.
 func (location utilityRunnerLocation) localRunEnvironment() []string {
@@ -46,6 +44,8 @@ func (location utilityRunnerLocation) localRunEnvironment() []string {
 	return []string{"-e", localRunStartedVariable + "=" + location.localRun.Format(time.RFC3339Nano)}
 }
 
+// executeUtilityNode is shared by local orchestration and hosted helper steps.
+// The caller validates its complete Plan before invoking this private launcher.
 func executeUtilityNode(ctx context.Context, node Node, location utilityRunnerLocation, stdout, stderr io.Writer) error {
 	if ctx == nil {
 		return e.New(e.CodeUsage, "utility execution requires a context")

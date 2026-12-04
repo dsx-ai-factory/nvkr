@@ -12,6 +12,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"math/big"
+	"net"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -94,9 +95,10 @@ func TestLocalObjectAccessRequiresTemporaryIdentityAndCA(t *testing.T) {
 // the store's cleanup.
 func TestLocalObjectLifetimeCoversTheLongestCopy(t *testing.T) {
 	plan := localObjectTestPlan("https://127.0.0.1:9000")
-	plan.Environment.Publication.ObjectStores = append(plan.Environment.Publication.ObjectStores,
-		definition.ObjectStoreDestination{Name: "longer", S3: plan.Environment.Publication.ObjectStores[0].S3,
-			Transfer: definition.ObjectStoreTransfer{OperationTimeoutSeconds: 1800}})
+	// The longest copy comes first, so the last destination cannot stand in for it.
+	plan.Environment.Publication.ObjectStores = append([]definition.ObjectStoreDestination{
+		{Name: "longer", S3: plan.Environment.Publication.ObjectStores[0].S3, Transfer: definition.ObjectStoreTransfer{OperationTimeoutSeconds: 1800}}},
+		plan.Environment.Publication.ObjectStores...)
 	if got := localObjectLifetime(plan); got != 1800*time.Second+localObjectCleanup {
 		t.Fatalf("lifetime = %s", got)
 	}
@@ -126,17 +128,41 @@ func TestLocalObjectEndpointProbeUsesOnlyTheAdmittedCA(t *testing.T) {
 	}
 	untrusted := x509.NewCertPool()
 	untrusted.AddCert(other)
+	// A silent endpoint accepts and never answers the handshake.
+	silent, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = silent.Close() }()
+	go func() {
+		for {
+			conn, err := silent.Accept()
+			if err != nil {
+				return
+			}
+			t.Cleanup(func() { _ = conn.Close() })
+		}
+	}()
 	for _, tc := range []struct {
 		name, endpoint string
 		roots          *x509.CertPool
+		cancel         bool
 		code           nvkrerr.Code
 	}{
-		{"trusted endpoint", server.URL, trusted, ""},
-		{"another CA", server.URL, untrusted, nvkrerr.CodeTrustPolicyMissing},
-		{"closed endpoint", closed.URL, trusted, nvkrerr.CodeUnavailable},
+		{"trusted endpoint", server.URL, trusted, false, ""},
+		{"another CA", server.URL, untrusted, false, nvkrerr.CodeTrustPolicyMissing},
+		{"closed endpoint", closed.URL, trusted, false, nvkrerr.CodeUnavailable},
+		// Canceling the Run during the handshake is not the endpoint's failure.
+		{"Run canceled during the probe", "https://" + silent.Addr().String(), trusted, true, nvkrerr.CodeTimeout},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := probeLocalObjectEndpoints(t.Context(), localObjectTestPlan(tc.endpoint), tc.roots)
+			ctx := t.Context()
+			if tc.cancel {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithCancel(ctx)
+				time.AfterFunc(100*time.Millisecond, cancel)
+			}
+			err := probeLocalObjectEndpoints(ctx, localObjectTestPlan(tc.endpoint), tc.roots)
 			if tc.code == "" {
 				if err != nil {
 					t.Fatal(err)
@@ -183,6 +209,90 @@ func TestLocalObjectAccessFollowsPlanAdmission(t *testing.T) {
 			_, err := executeLocalWithDependencies(t.Context(), prepared, options, deps)
 			if !errors.Is(err, refused) || !executor {
 				t.Fatalf("local Run returned %v with executor %t; want the %s refusal first", err, executor, stage)
+			}
+		})
+	}
+}
+
+// Through the entry point, an admitted Plan with complete S3 inputs probes the
+// endpoint before the attempt is reserved: a closed endpoint or another CA is
+// refused with no factory call and no attempt storage, and a reachable endpoint
+// under its own CA reaches the factory.
+func TestLocalRunProbesTheObjectEndpointBeforeReservation(t *testing.T) {
+	server := httptest.NewTLSServer(nil)
+	defer server.Close()
+	closed := httptest.NewTLSServer(nil)
+	closed.Close()
+	directory := t.TempDir()
+	certificate := func(name string, raw []byte) string {
+		path := filepath.Join(directory, name)
+		if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: raw}), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	serverCA := certificate("server.pem", server.Certificate().Raw)
+	// Every httptest server shares one certificate, so another CA is generated.
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		BasicConstraintsValid: true, IsCA: true, KeyUsage: x509.KeyUsageCertSign}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherCA := certificate("other.pem", der)
+	reached := errors.New("synthetic factory stop")
+	for _, tc := range []struct {
+		name, endpoint, ca string
+		code               nvkrerr.Code
+	}{
+		{"closed endpoint", closed.URL, serverCA, nvkrerr.CodeUnavailable},
+		{"another CA", server.URL, otherCA, nvkrerr.CodeTrustPolicyMissing},
+		{"reachable endpoint under its CA", server.URL, serverCA, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(LocalS3AccessKeyIDVariable, "SYNTHETICACCESS")
+			t.Setenv(LocalS3SecretAccessKeyVariable, "synthetic-secret")
+			t.Setenv(LocalS3SessionTokenVariable, "synthetic-token")
+			t.Setenv(LocalS3ExpirationVariable, time.Now().Add(2*time.Hour).UTC().Format(time.RFC3339))
+			t.Setenv(LocalS3CAFileVariable, tc.ca)
+			factoryCalls := 0
+			deps := localExecutionDependencies{
+				admitLocal: func(context.Context, *factory.Plan, factory.LocalRunOptions) error { return nil },
+				runFactory: func(_ context.Context, _ *factory.Plan, options factory.LocalRunOptions) (localExecutionResult, error) {
+					factoryCalls++
+					if options.ObjectPublication == nil {
+						t.Fatal("the factory received no object executor")
+					}
+					return nil, reached
+				},
+				writeRecordState: func(context.Context, string, *Run) (bool, error) {
+					t.Fatal("the stopped Run wrote a success record")
+					return false, nil
+				},
+				beginDiskCommit: func(string) (*diskAttemptTransaction, error) {
+					t.Fatal("the stopped Run began a commit")
+					return nil, nil
+				},
+			}
+			root := filepath.Join(t.TempDir(), "attempts")
+			prepared := &PreparedRun{plan: localObjectTestPlan(tc.endpoint), run: &Run{Attempt: "synthetic"}}
+			_, err := executeLocalWithDependencies(t.Context(), prepared, LocalOptions{Publish: true, AttemptsRoot: root}, deps)
+			if tc.code == "" {
+				if !errors.Is(err, reached) || factoryCalls != 1 {
+					t.Fatalf("admitted Run returned %v after %d factory calls; want the factory reached once", err, factoryCalls)
+				}
+				return
+			}
+			assertCode(t, err, tc.code)
+			if factoryCalls != 0 {
+				t.Fatal("a refused probe reached the factory")
+			}
+			if _, err := os.Stat(root); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("a refused probe left attempt storage: %v", err)
 			}
 		})
 	}

@@ -118,6 +118,9 @@ func probeLocalObjectEndpoints(ctx context.Context, plan *factory.Plan, roots *x
 		switch {
 		case errors.As(err, &untrusted):
 			return e.Wrap(e.CodeTrustPolicyMissing, err, "local S3 endpoint %s is not trusted by the CA in %s", destination.S3.Endpoint, LocalS3CAFileVariable)
+		case err != nil && ctx.Err() != nil:
+			// The Run itself was canceled; the endpoint did nothing.
+			return e.Wrap(e.CodeTimeout, ctx.Err(), "local S3 endpoint probe canceled")
 		case err != nil:
 			return e.Wrap(e.CodeUnavailable, err, "cannot reach local S3 endpoint %s", destination.S3.Endpoint)
 		}
