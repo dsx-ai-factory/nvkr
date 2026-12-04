@@ -263,6 +263,18 @@ func run(ctx context.Context) (resultErr error) {
 	if boot {
 		report = fmt.Sprintf("PASS: local publication profile with selective boot, ephemeral key (unqualified-local-execution)\nplatform: %s\nruntime: %s\nreference: %s\nelapsed: %s\nper-output publication of hello (imager) and a TEST-ONLY MOCK disk (a synthetic QCOW2 header from the nvkrbootmock build; no image was built), each signed with a real cosign key; full-mirror and selective boot copies to a throwaway loopback S3 over TLS; selected disk and imager verified from S3 alone in the local lane; isolated greeting: pass\nnegative proof: the pipeline-attested lane and a different local key refused the registry, full-mirror and boot copies, and GitHub generation refused the profile\nLocal publications are disposable interoperability evidence, never release, qualification or provider acceptance.\n", platform, engine, reference, time.Since(started).Round(time.Second))
 	}
+	return writeReport(work, report, signer)
+}
+
+// writeReport removes the session's private key before recording a pass, so a
+// cleanup failure cannot leave a passing report; the deferred close covers
+// earlier exits.
+func writeReport(work, report string, signer *localSigner) error {
+	if signer != nil {
+		if err := signer.close(); err != nil {
+			return err
+		}
+	}
 	if err := os.WriteFile(filepath.Join(work, "qualification.txt"), []byte(report), 0o644); err != nil {
 		return err
 	}

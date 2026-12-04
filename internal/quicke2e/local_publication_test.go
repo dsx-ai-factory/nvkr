@@ -14,8 +14,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 )
 
 // A generation that writes the private key and then fails leaves no private key,
@@ -54,6 +57,69 @@ func TestGenerateKeyPairRemovesThePrivateKeyOnFailure(t *testing.T) {
 			}
 			if _, err := os.Stat(filepath.Join(directory, "local.key")); !errors.Is(err, fs.ErrNotExist) {
 				t.Fatalf("private key remains after failed generation: %v", err)
+			}
+		})
+	}
+}
+
+// A key that cannot be removed leaves no passing report; a removed key does.
+func TestWriteReportRemovesTheKeyFirst(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		stuck bool
+	}{{name: "removed"}, {name: "cleanup failure", stuck: true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			work := t.TempDir()
+			key := filepath.Join(work, "local.key")
+			if err := os.WriteFile(key, []byte("synthetic"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.stuck {
+				// A non-empty directory in the key's place cannot be removed.
+				key = filepath.Join(work, "stuck")
+				if err := os.MkdirAll(filepath.Join(key, "child"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := writeReport(work, "PASS: synthetic\n", &localSigner{privateKey: key})
+			_, reportErr := os.Stat(filepath.Join(work, "qualification.txt"))
+			if tc.stuck {
+				if err == nil || !errors.Is(reportErr, fs.ErrNotExist) {
+					t.Fatalf("cleanup failure returned %v and left a report: %v", err, reportErr)
+				}
+				return
+			}
+			if _, keyErr := os.Stat(key); err != nil || reportErr != nil || !errors.Is(keyErr, fs.ErrNotExist) {
+				t.Fatalf("report written %v, %v; key %v", err, reportErr, keyErr)
+			}
+		})
+	}
+}
+
+// The verified view must itself be the local-lane artifact publication of the
+// reference and contain the hello output.
+func TestCheckLocalDescriptionRequiresTheHelloPublication(t *testing.T) {
+	reference := "127.0.0.1:5000/quick/releases@sha256:" + strings.Repeat("a", 64)
+	valid := lifecycle.Release{Subject: reference, Lane: lifecycle.LaneLocalExecution, Scope: lifecycle.ScopeArtifactPublication,
+		Artifacts: []lifecycle.Artifact{{Name: "hello"}}}
+	for _, tc := range []struct {
+		name  string
+		edit  func(*lifecycle.Release)
+		valid bool
+	}{
+		{name: "hello publication", edit: func(*lifecycle.Release) {}, valid: true},
+		{name: "other scope", edit: func(r *lifecycle.Release) { r.Scope = lifecycle.ScopeSelectedBootArtifacts }},
+		{name: "other lane", edit: func(r *lifecycle.Release) { r.Lane = lifecycle.LanePipeline }},
+		{name: "other subject", edit: func(r *lifecycle.Release) { r.Subject += "b" }},
+		{name: "no hello", edit: func(r *lifecycle.Release) { r.Artifacts = []lifecycle.Artifact{{Name: "other"}} }},
+		{name: "no artifacts", edit: func(r *lifecycle.Release) { r.Artifacts = nil }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			description := valid
+			description.Artifacts = slices.Clone(valid.Artifacts)
+			tc.edit(&description)
+			if err := checkLocalDescription(description, reference); (err == nil) != tc.valid {
+				t.Fatalf("checkLocalDescription = %v, want valid=%v", err, tc.valid)
 			}
 		})
 	}

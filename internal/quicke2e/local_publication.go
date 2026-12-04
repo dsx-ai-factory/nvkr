@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -222,8 +223,8 @@ func (s *localSigner) verifyLocalPublication(ctx context.Context, work, referenc
 	if err != nil || closeErr != nil {
 		return errors.Join(err, closeErr)
 	}
-	if description.Lane != lifecycle.LaneLocalExecution || description.Subject != reference || len(description.Artifacts) == 0 {
-		return fmt.Errorf("local lane verification described %s %s with %d artifacts", description.Lane, description.Subject, len(description.Artifacts))
+	if err := checkLocalDescription(description, reference); err != nil {
+		return err
 	}
 	pipeline := policy
 	pipeline.Lane = lifecycle.LanePipeline
@@ -245,6 +246,17 @@ func (s *localSigner) verifyLocalPublication(ctx context.Context, work, referenc
 			_ = verified.Close()
 		}
 		return fmt.Errorf("a different local key was not refused by signature verification: %v", err)
+	}
+	return nil
+}
+
+// checkLocalDescription requires the verified view itself to be the local-lane
+// artifact publication of this reference and to contain the hello output.
+func checkLocalDescription(description lifecycle.Release, reference string) error {
+	hello := slices.ContainsFunc(description.Artifacts, func(artifact lifecycle.Artifact) bool { return artifact.Name == "hello" })
+	if description.Lane != lifecycle.LaneLocalExecution || description.Scope != lifecycle.ScopeArtifactPublication || description.Subject != reference || !hello {
+		return fmt.Errorf("local lane verification described %s %s %s without the hello output (%d artifacts)",
+			description.Lane, description.Scope, description.Subject, len(description.Artifacts))
 	}
 	return nil
 }
