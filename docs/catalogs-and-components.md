@@ -218,7 +218,7 @@ Use an explicit input root to inspect a file and the supported authored files th
 
 ```sh
 nvkr explain --root inputs inputs/definitions/nvke/definition.yaml
-nvkr explain --root inputs inputs/catalogs/shared/nvke.yaml --json
+nvkr explain --root inputs --format json inputs/catalogs/shared/nvke.yaml
 ```
 
 The command recognizes Definitions, Environments, composites, catalogs, overlays, catalog fragments,
