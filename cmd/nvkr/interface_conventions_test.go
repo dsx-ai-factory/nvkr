@@ -19,6 +19,7 @@ var argumentNotation = regexp.MustCompile(`^(?:(?:<[a-z][a-z0-9.-]*>|\[[a-z][a-z
 // Remove its row when the spelling conforms or is removed; never exempt a whole
 // command or rule. Type-changing compatibility flags retain an explicit row until
 // their legacy spelling is removed, with command tests covering conversion.
+// Keep a blank line between rows so gofmt does not realign neighboring entries.
 var interfaceExceptions = map[string]string{
 	"catalog bump | R03 | --data": "P08: catalog aliases",
 
