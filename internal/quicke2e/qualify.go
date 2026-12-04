@@ -110,7 +110,13 @@ func qualifyBindings(ctx context.Context, work, reference string, signer *localS
 	if err != nil {
 		return err
 	}
-	if err := checkPublication(reference, predicate, signed, verified, signer != nil); err != nil {
+	keyDigest := ""
+	if signer != nil {
+		if keyDigest, err = signer.keyDigest(); err != nil {
+			return err
+		}
+	}
+	if err := checkPublication(reference, predicate, signed, verified, keyDigest); err != nil {
 		return err
 	}
 	return checkPredicateInputs(predicate, digest, plan.DefinitionDigest, plan.EnvironmentDigest)
@@ -131,17 +137,22 @@ func checkPredicateInputs(raw []byte, planDigest, definitionDigest, environmentD
 	return nil
 }
 
-func checkPublication(reference string, predicate []byte, signed sign.SigningRecord, verified sign.VerificationRecord, keySigned bool) error {
+// checkPublication checks the saved records. keyDigest is the session key's
+// fingerprint under the local profile and empty for unsigned dry-run records.
+func checkPublication(reference string, predicate []byte, signed sign.SigningRecord, verified sign.VerificationRecord, keyDigest string) error {
 	_, digest, ok := strings.Cut(reference, "@")
 	if !ok || !canonical.IsDigest(digest) || signed.Ref != reference || verified.Ref != reference || signed.Digest != digest || verified.Digest != digest {
 		return fmt.Errorf("publication/signing/verification subjects differ")
 	}
 	identity := "^quick-e2e-unsigned$"
-	if keySigned {
-		// The local profile signs and verifies for real under its fixed key identity.
+	if keyDigest != "" {
+		// The local profile signs and verifies for real with this session's key.
 		identity = "^" + regexp.QuoteMeta(definition.LocalKeyIdentity) + "$"
 		if signed.DryRun || verified.DryRun || !verified.SignatureVerified || !verified.AttestationVerified || len(signed.Ran) == 0 || len(verified.Ran) == 0 {
 			return fmt.Errorf("local publication profile requires real signing and verification records")
+		}
+		if signed.PublicKeySHA256 != keyDigest || verified.PublicKeySHA256 != keyDigest {
+			return fmt.Errorf("local publication records name a key other than this session's")
 		}
 	} else if !signed.DryRun || !verified.DryRun || verified.SignatureVerified || verified.AttestationVerified || len(signed.Ran) != 0 || len(verified.Ran) != 0 {
 		return fmt.Errorf("quick E2E requires explicitly unsigned dry-run records")

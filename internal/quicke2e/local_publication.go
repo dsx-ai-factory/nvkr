@@ -22,6 +22,7 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sign"
 	"sigs.k8s.io/yaml"
 )
 
@@ -182,4 +183,15 @@ func (*runner) otherPublicKey(ctx context.Context, cosign, work string) (string,
 func hasCode(err error, code e.Code) bool {
 	var coded *e.Error
 	return errors.As(err, &coded) && coded.Code == code
+}
+
+// keyDigest is the fingerprint the signer records for this session's key: the
+// SHA-256 of the normalized public key, as sign computes it.
+func (s *localSigner) keyDigest() (string, error) {
+	normalized, err := sign.NormalizeLocalPublicKey([]byte(s.publicKey))
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(normalized)
+	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }

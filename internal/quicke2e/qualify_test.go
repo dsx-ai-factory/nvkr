@@ -39,7 +39,7 @@ func TestPublicationBinding(t *testing.T) {
 			v := sign.VerificationRecord{Ref: reference, Digest: digest, DryRun: true,
 				Identity: s.Identity, Issuer: s.Issuer, PredicateType: s.PredicateType}
 			tc.change(&s, &v)
-			err := checkPublication(reference, predicate, s, v, false)
+			err := checkPublication(reference, predicate, s, v, "")
 			if (err == nil) != tc.valid {
 				t.Fatalf("valid=%v: %v", tc.valid, err)
 			}
@@ -57,6 +57,7 @@ func TestKeySignedPublicationBinding(t *testing.T) {
 	reference := "127.0.0.1:5000/quick/releases@" + digest
 	predicate := []byte(`{"buildDefinition":{}}`)
 	identity := "^" + regexp.QuoteMeta(definition.LocalKeyIdentity) + "$"
+	keyDigest := "sha256:" + strings.Repeat("b", 64)
 	for _, tc := range []struct {
 		name   string
 		change func(*sign.SigningRecord, *sign.VerificationRecord)
@@ -69,17 +70,21 @@ func TestKeySignedPublicationBinding(t *testing.T) {
 		{"no verify command", func(_ *sign.SigningRecord, v *sign.VerificationRecord) { v.Ran = nil }, false},
 		{"dry-run verification", func(_ *sign.SigningRecord, v *sign.VerificationRecord) { v.DryRun = true }, false},
 		{"no sign command", func(s *sign.SigningRecord, _ *sign.VerificationRecord) { s.Ran = nil }, false},
+		{"signed with another key", func(s *sign.SigningRecord, _ *sign.VerificationRecord) {
+			s.PublicKeySHA256 = "sha256:" + strings.Repeat("c", 64)
+		}, false},
+		{"verified with another key", func(_ *sign.SigningRecord, v *sign.VerificationRecord) { v.PublicKeySHA256 = "" }, false},
 		{"unsigned identity", func(s *sign.SigningRecord, v *sign.VerificationRecord) {
 			s.Identity, v.Identity = "^quick-e2e-unsigned$", "^quick-e2e-unsigned$"
 		}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := sign.SigningRecord{Ref: reference, Digest: digest, Identity: identity, Issuer: definition.LocalKeyIssuer,
-				PredicateType: sign.ProvenancePredicateType, PredicateSHA256: pipeline.FileDigest(predicate), Ran: [][]string{{"cosign", "sign"}}}
+				PredicateType: sign.ProvenancePredicateType, PredicateSHA256: pipeline.FileDigest(predicate), Ran: [][]string{{"cosign", "sign"}}, PublicKeySHA256: keyDigest}
 			v := sign.VerificationRecord{Ref: reference, Digest: digest, Identity: identity, Issuer: definition.LocalKeyIssuer,
-				PredicateType: s.PredicateType, SignatureVerified: true, AttestationVerified: true, Ran: [][]string{{"cosign", "verify"}}}
+				PredicateType: s.PredicateType, SignatureVerified: true, AttestationVerified: true, Ran: [][]string{{"cosign", "verify"}}, PublicKeySHA256: keyDigest}
 			tc.change(&s, &v)
-			if err := checkPublication(reference, predicate, s, v, true); (err == nil) != tc.valid {
+			if err := checkPublication(reference, predicate, s, v, keyDigest); (err == nil) != tc.valid {
 				t.Fatalf("valid=%v: %v", tc.valid, err)
 			}
 		})
