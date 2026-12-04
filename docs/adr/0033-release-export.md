@@ -188,10 +188,11 @@ only to the export repository and admits it before the push the same way it admi
 destination under ADR-20 (`cistore.AdmitPublication`). That admission needs the workflow token, which today
 only publish steps get, so the push step gets it too. Each credential profile behaves differently.
 
-- Platform token: push is on by default, so every publishing Plan needs the `<repositoryPrefix>/exports/<name>`
-  package created in advance and the whole job gets `packages: write`. The Environment owner creates it, links
-  it to the repository and keeps it private unless `allowPublicPackages` is set. NVKR refuses a missing export
-  package, so the first Run's export job fails if it was not created. Set `push: false` to opt out.
+- Platform token: when a root export's effective `push` is on, it needs the
+  `<repositoryPrefix>/exports/<name>` package created in advance and the whole job gets `packages: write`.
+  The Environment owner creates it, links it to the repository and keeps it private unless
+  `allowPublicPackages` is set. NVKR refuses a missing export package, so the first Run's export job fails if
+  it was not created. Set `push: false` to opt out.
 - Scoped production (`NVKR_REGISTRY_WRITE`): the writer is a separate secret, and the job has no `packages`
   permission. NVKR creates a missing export package as private.
 - Development: push is off by default. An explicit `push: true` is refused with `NVKR-E-ENGINE-CAPABILITY`.
@@ -271,9 +272,9 @@ output is unverified. Neither signs. `release export` without `--spec` keeps tod
   signed it.
 - Any consumer can use it. NVKR has no NVKE-specific code.
 - No public object, no CLI values and no change to today's `release export`.
-- By default outside development, NVKE's `manifestRef` alone is enough to find and verify the file after the
-  Run artifact expires within the 32-candidate search budget. For a bundle beyond that budget, the operator
-  passes `--bundle`.
+- By default on a publishing Plan outside development, NVKE's `manifestRef` alone is enough to find and
+  verify the file after the Run artifact expires within the 32-candidate search budget. For a bundle beyond
+  that budget, the operator passes `--bundle`.
 
 **Negative**
 
@@ -285,11 +286,11 @@ output is unverified. Neither signs. `release export` without `--spec` keeps tod
 - A hard-coded location or digest that is not a Release output is refused unless it is wrapped in `$literal`.
   Review still has to judge each `$literal`.
 - With `push: false`, the signed file lives only with the Run and expires with the Run artifact.
-- By default under the platform-token profile, the export job's `packages: write` covers every package the
-  repository can write, and the Environment owner must create the export package first. Scoped production
-  has no such job-wide grant.
-- By default outside development, every re-run leaves another bundle for the same file. A bundle beyond the
-  32-candidate search budget needs `--bundle`.
+- When a root export's effective `push` is on under the platform-token profile, the export job's
+  `packages: write` covers every package the repository can write, and the Environment owner must create the
+  export package first. Scoped production has no such job-wide grant.
+- By default on a publishing Plan outside development, every re-run leaves another bundle for the same file.
+  A bundle beyond the 32-candidate search budget needs `--bundle`.
 
 ## Alternatives considered
 
