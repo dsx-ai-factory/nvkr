@@ -85,7 +85,8 @@ printf 'Package: nvke-kubeadm-distro-%s\nArchitecture: %s\nVersion: %s\n' "${1#v
 					}
 					return
 				}
-				want := "v1.36.3 revision=" + tc.revision + " peers=v1.36.3 v1.35.3\nv1.35.3 revision=" + tc.revision + " peers=v1.36.3 v1.35.3\n"
+				peers := " peers=v1.37.2 v1.36.3 v1.35.3\n"
+				want := "v1.37.2 revision=" + tc.revision + peers + "v1.36.3 revision=" + tc.revision + peers + "v1.35.3 revision=" + tc.revision + peers
 				if err != nil || string(calls) != want {
 					t.Fatalf("revision %s: err=%v stderr=%q calls=%q", tc.revision, err, stderr.String(), calls)
 				}
@@ -119,7 +120,14 @@ func TestKubeadmDistroProducersShareOneVersionSet(t *testing.T) {
 		if len(matches) != 1 || len(strings.Fields(matches[0][1])) == 0 {
 			t.Fatalf("%s must declare one non-empty versions list, got %q", name, matches)
 		}
-		for _, use := range []string{`for version in "${versions[@]}"; do`, `PEER_VERSIONS="${versions[*]}"`, `"$version" "/src/os-image/packages/kubeadm-distro/dist/$version"`} {
+		for _, use := range []string{
+			`for version in "${versions[@]}"; do`,
+			`PEER_VERSIONS="${versions[*]}"`,
+			`"$version" "/src/os-image/packages/kubeadm-distro/dist/$version"`,
+			// Both producers check the packages they built against the same list.
+			`test "${#packages[@]}" -eq "${#versions[@]}"`,
+			`test "$(dpkg-deb --field "$package" Version)" = "$revision"`,
+		} {
 			if strings.Count(script, use) == 0 {
 				t.Fatalf("%s does not derive %q from its versions list", name, use)
 			}

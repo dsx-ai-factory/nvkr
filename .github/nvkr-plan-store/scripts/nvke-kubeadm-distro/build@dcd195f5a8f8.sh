@@ -5,13 +5,22 @@ assignments=$(grep -cE '^[[:space:]]*((export|override)[[:space:]]+)?DEB_REVISIO
 test "$assignments" = 1 || { echo "kubeadm-distro DEB_REVISION must be one positive integer assigned once; found $assignments assignments" >&2; exit 1; }
 revision=$(sed -n 's/^DEB_REVISION ?= //p' os-image/packages/kubeadm-distro/Makefile)
 case "$revision" in ''|*[!0-9]*|0*) echo "kubeadm-distro DEB_REVISION must be one positive integer: '$revision'" >&2; exit 1 ;; esac
-versions=(v1.36.3 v1.35.3)
+versions=(v1.37.2 v1.36.3 v1.35.3)
 for version in "${versions[@]}"; do
   PEER_VERSIONS="${versions[*]}" DEB_REVISION="$revision" \
-    NFPM_BIN=/usr/local/bin/nfpm ARCH={{.Arch}} \
+    NFPM_BIN=/usr/local/bin/nfpm ARCH=arm64 \
     /src/nvkr-output/work/kubeadm-distro/packaging/build-deb.sh \
     "$version" "/src/os-image/packages/kubeadm-distro/dist/$version" \
     /src/nvkr-output/kubeadm-distro
+done
+packages=("/src/nvkr-output/kubeadm-distro"/*.deb)
+test "${#packages[@]}" -eq "${#versions[@]}"
+for version in "${versions[@]}"; do
+  package="/src/nvkr-output/kubeadm-distro/nvke-kubeadm-distro-${version#v}_${revision}_arm64.deb"
+  test -f "$package"
+  test "$(dpkg-deb --field "$package" Package)" = "nvke-kubeadm-distro-${version#v}"
+  test "$(dpkg-deb --field "$package" Architecture)" = "arm64"
+  test "$(dpkg-deb --field "$package" Version)" = "$revision"
 done
 tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 \
   --numeric-owner -C /src/nvkr-output/kubeadm-distro \
