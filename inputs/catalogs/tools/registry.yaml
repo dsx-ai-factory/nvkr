@@ -454,7 +454,7 @@ components:
     source: vmnet-helper
 imports:
 - path: ../shared/installer-tools.yaml
-  sha256: 9d082bb3e3981d98428f94a18fab3caad49b130526edb2d648f2ba534fe92381
+  sha256: f3f1a51924e6fabeee85673700b49bec540fc838496ca088a1a43d581a91637b
   sources:
     clusterctl-installer-hosted: clusterctl
     kind-installer-hosted: kind
@@ -500,7 +500,7 @@ sources:
     constraint: 4.2.4
     repo: https://github.com/helm/helm
     toolchainImagesByArch:
-      arm64: docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+      arm64: docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34
     vendorCommand:
     - bash
     - -euc

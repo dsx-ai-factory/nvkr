@@ -183,7 +183,7 @@ use the existing command-scoped mirror override described above.
 `../../../inputs/catalogs/nvke/registry.yaml`; `../../../inputs/catalogs/nvke/pins.lock.yaml` binds source and executable bytes. Update through:
 
 ```sh
-bin/nvkr catalog pin --catalog inputs/catalogs/nvke --tag v1.51.1 syft-module-tags
+bin/nvkr catalog pin --catalog inputs/catalogs/nvke --tag v1.57.2 syft-module-tags
 bin/nvkr catalog bump --catalog inputs/catalogs/nvke syft-module-tags cosign-module-tags
 ```
 

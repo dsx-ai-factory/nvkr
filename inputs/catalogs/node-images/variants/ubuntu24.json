@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-os-ubuntu24",
-  "requiresCatalogDigest": "sha256:33f6d2b85d6aeba87222fac848fe0db9b2fc9bc82f57ef9b45705379249056b1",
+  "requiresCatalogDigest": "sha256:1b4d0c20479c6aa453df8a39048723ff98ea8b7a46b9075dd2c1f37fbae94ff6",
   "components": {
     "nvke-agent": {
       "component": {
@@ -17,8 +17,8 @@
         "commit": "643e5eb773a5d9834564089461403e1c16f37b64",
         "treeHash": "d6a2a3af5ac4cced018a17663bfeb0b02601413e",
         "toolchainImages": {
-          "amd64": "docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
-          "arm64": "docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5"
+          "amd64": "docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34",
+          "arm64": "docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34"
         },
         "cgo": true,
         "outputType": "host-package",

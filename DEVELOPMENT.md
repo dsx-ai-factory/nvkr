@@ -481,8 +481,8 @@ An opted-in run fails on inadequate capacity rather than skipping its positive c
 owner/receipt/export boundaries, without executing Docker, Packer, guestfish, Syft or a real NVKE image.
 Actual native disk build/inspection evidence remains separately scoped in the evidence index.
 
-The independent Debian inspector API regression requires native Linux amd64 or arm64. Use the Syft
-v1.51.1 archive pins and executable measurement procedure in
+The independent Debian inspector API regression requires native Linux amd64 or arm64. Use the locked Syft
+archive pins and executable measurement procedure in
 [`toolchains/nvkr-disk-inspect`](toolchains/nvkr-disk-inspect/README.md) as the source for the selected tools.
 Export `NVKR_SBOM_SCANNER` with the selected Syft executable path and `NVKR_SBOM_SCANNER_DIGEST` with
 its measured `sha256:` executable digest. `NVKR_SBOM_PACKAGE_READER_DIGEST` must match the actual

@@ -108,7 +108,7 @@ func TestLaptopInstallerToolsContract(t *testing.T) {
 				case ir.KindBuild:
 					producers++
 					if node.BuilderType != ir.BuilderOCIHermetic || node.Network != ir.NetworkNone || !node.SourceReadOnly ||
-						node.Toolchain != "docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5" {
+						node.Toolchain != "docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34" {
 						t.Fatal("prepared tools must build offline in the exact native compiler image")
 					}
 					command := strings.Join(node.Command, " ")
