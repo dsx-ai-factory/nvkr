@@ -53,6 +53,23 @@ func (c *Client) DescribeValidator(ctx context.Context, catalog, id string) (Val
 	return registrations.Describe(id)
 }
 
+// ValidationRequest, ValidationBuildRequest and ValidationResult are
+// provisional diagnostic surfaces. A ValidationResult is a description, not
+// evidence: it grants no qualification or release authority.
+type ValidationRequest = validation.Request
+type ValidationBuildRequest = validation.BuildRequest
+type ValidationResult = validation.Result
+
+// RunValidators binds selected registrations to an existing or newly built
+// local Run and executes them in order. It returns no result when the
+// invocation is refused or its build fails.
+func (c *Client) RunValidators(ctx context.Context, request ValidationRequest) (*ValidationResult, error) {
+	if err := c.ready(ctx, "validator execution"); err != nil {
+		return nil, err
+	}
+	return validation.Run(ctx, request)
+}
+
 // PrepareValidatorProfile freezes a versioned local diagnostic selection before work.
 func (c *Client) PrepareValidatorProfile(ctx context.Context, path string, runtime ValidatorRuntime) (*ValidatorInvocation, error) {
 	if err := c.ready(ctx, "validator admission"); err != nil {

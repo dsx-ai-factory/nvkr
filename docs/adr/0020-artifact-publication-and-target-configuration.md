@@ -286,10 +286,18 @@ archive preserves its members without creating a new native-file schema or claim
 
 **Configuration and required execution.** Environment v2 adds sorted, uniquely named
 `publication.objectStores` destinations. Each has `name`, `provider: s3`, `s3` and optional `transfer` bounds.
-The S3 configuration contains explicit `region`, `bucket`, nonempty literal relative `prefix`,
-`expectedBucketOwner`, and a `roleRef` of the form `github:VARIABLE_NAME`. Optional `endpoint` is an HTTPS
+The S3 configuration contains explicit `region`, `bucket`, nonempty literal relative `prefix`, exactly one of
+a literal twelve-digit `expectedBucketOwner` or an `expectedBucketOwnerRef` of the form
+`github:VARIABLE_NAME`, and a `roleRef` of the form `github:VARIABLE_NAME`. Optional `endpoint` is an HTTPS
 origin; `addressing` is `virtual` or `path`. Omission selects the SDK's regional AWS endpoint and virtual
 addressing. The role reference resolves a protected workflow variable, never a credential value in a Plan.
+The owner is a pin sent with every S3 call, not a credential. A literal is reviewed with the Environment and
+is part of the Plan identity. A reference keeps the account ID out of a public repository: the generator binds
+the named workflow variable on the one publication job that writes the destination, the Plan records only the
+variable name, and the publisher requires exactly twelve digits before it opens a session. Changing that
+variable changes the pin without changing Plan bytes, so it is a protected-environment setting. The reference
+variable must differ from the role variable and from every reserved `GITHUB_` name. Only the generated GitHub publication jobs resolve an
+owner reference.
 
 In full-mirror mode each destination is required for the whole selected Definition. There is no implicit subset or best-effort
 success. A normal generated publish operation follows the original aggregate verification; the existing

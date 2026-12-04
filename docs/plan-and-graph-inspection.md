@@ -27,7 +27,9 @@ The text view lists required output slots and Build Digests, every producer inst
 and each stored producer field in sorted order. This includes source and vendor pins, patch order, environment
 values, build/prepare argv, Nix flake inputs, Packer/material inputs and artifact paths when present. It also
 lists artifact operations and publication routes. Nonprinting characters are escaped for display. `--pretty` shows every stored field as indented JSON; it is a display view and is rejected as a
-canonical Plan input. `--json` emits the exact canonical Plan bytes, with no appended newline.
+canonical Plan input. `--format text --pretty` is a usage error; use `--pretty` alone or
+`--format json --pretty` for the indented display view. `--format json` emits the exact canonical Plan
+bytes, with no appended newline.
 
 The same views can compile authored inputs directly:
 
@@ -39,7 +41,7 @@ nvkr run plan \
 
 Use either `--plan` or the pair `--definition` and `--environment`. Compilation can need access to pinned
 Git objects for catalog pin-set revalidation. Reading an existing generated Plan needs its bundle index, its manifest and the store objects that manifest lists;
-a packed Plan exported with `--json` needs only that one file.
+a packed Plan exported with `--format json` needs only that one file.
 Readers require the current schema, canonical bytes, safe bounded regular files, and complete graph and
 binding validation. Invalid input produces a coded error before any result bytes are emitted.
 
@@ -60,7 +62,7 @@ this read-only view: y or Ctrl+C closes it; n, Esc or Enter keeps it open. Closu
 execute a Plan or clean up a Run. Small terminals use a single pane.
 `--no-color` and nonempty `NO_COLOR` preserve textual state and focus.
 
-The default Plan output remains plain; `--json` retains byte-exact canonical
+The default Plan output remains plain; `--format json` retains byte-exact canonical
 output and `--pretty` retains its display-only JSON format. Explicit terminal mode
 requires usable interactive stdin/stdout and cannot be combined with JSON/pretty
 output. Planned operations and declared evidence lanes are descriptions, not
@@ -114,7 +116,7 @@ from a publication root or infer producer edges from matching artifact names.
 Save the previous exact Plan before regeneration, then compare it to the regenerated file:
 
 ```sh
-nvkr run plan --plan .github/nvkr-run-nvke/plan.json --json > /tmp/nvkr-plan-before.json
+nvkr run plan --plan .github/nvkr-run-nvke/plan.json --format json > /tmp/nvkr-plan-before.json
 GOTOOLCHAIN=local go run ./cmd/nvkr run generate \
   --definition inputs/definitions/nvke/nvke-release.composite.yaml \
   --environment inputs/environments/github-nvke.yaml --engine github --root .
