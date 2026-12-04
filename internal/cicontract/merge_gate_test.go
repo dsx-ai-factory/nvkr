@@ -267,6 +267,12 @@ func TestMergeGateRequiresCompleteCheckPairs(t *testing.T) {
 		in.results[job] = result
 		return in
 	}
+	for _, pipeline := range []string{"true", "false"} {
+		in := newMergeGateInputs(allTrue(map[string]string{"pipeline": pipeline}), true)
+		in.results["workflows-regen"], in.results["workflows-regen-skip"] =
+			in.results["workflows-regen-skip"], in.results["workflows-regen"]
+		cases = append(cases, gateCase{"fork pipeline " + pipeline + "/opposite complementary pair", in, false})
+	}
 	results := []string{"success", "skipped", "failure", "cancelled", "neutral", "missing"} //nolint:misspell // GitHub result enum spelling.
 	for _, pair := range mergeGatePairs {
 		modes := map[string]mergeGateInputs{"selected": newMergeGateInputs(allTrue(nil), false)}
