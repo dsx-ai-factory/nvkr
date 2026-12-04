@@ -1,9 +1,9 @@
 # ADR-25 — Generic OCI bundles and AICR producers
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; local contracts and rendering do not
+- **Acceptance-test maturity:** Local contracts and rendering do not
   establish hosted publication, deployment compatibility or hardware acceptance.
 - **Deciders:** njhensley
 - **Index:** ADR-25 in the consolidated NVKR ADR set.
@@ -44,6 +44,17 @@ URL. Build identity cannot take a publication destination from the Environment, 
 non-resolving literal `oci://registry.invalid/aicr-bundle` and consumers set their own `repoURL`. Importing
 AICR's manifest unchanged through a pinned-tool producer, and dropping both this wrapper and the literal, is
 the ADR-27 follow-up ([ADR-27](0027-pinned-tool-producers.md) §5 and §9).
+
+Management bundles have a designed, publication-bound exception under
+[ADR-34](0034-management-cluster-bundle-inputs.md). Their real registry references enter only through an
+authenticated inventory material governed by ADR-20. The ordinary pinned-tool root and complete recipe/
+inventory closure use `bundle-oci` with byte-preserving layout import. Their toolchain is built inside the
+Run, not selected as a prebuilt execution image. The current producers in `inputs/catalogs/aicr` retain their
+existing behavior until separately migrated. Management bundles are reference-only: charts use coordinates
+and versions, images use one architecture-neutral index digest covering both native architectures. Neither
+chart archives nor image bytes are vendored, and rendering grants no air-gap or install-time chart verification
+claim. File capture, nested regular-file staging and inventory production are implemented and contract-tested.
+
 Each selected renderer is an independent named output with its own required producer,
 terminal observation and evidence use. Equal Build Digests cannot satisfy sibling outputs. Unsupported
 NVKR formats, platforms, component selections and producer representations fail before source or output
@@ -129,6 +140,5 @@ deployer. Rendering does not vendor referenced dependencies or establish air-gap
 
 Contracts cover strict output/producer admission, deterministic OCI wrapping, bounded archive safety,
 exact producer/output joins, always-on file inventories, staged evidence membership, metadata/full
-inspection, and selected-output registry retrieval. Maintained input compilation and real upstream
-rendering have separate recorded scope in reconciliation. Hosted signing/publication, standard client
+inspection, and selected-output registry retrieval. Hosted signing/publication, standard client
 interoperability and actual hardware/deployment acceptance require their own recorded external Runs.

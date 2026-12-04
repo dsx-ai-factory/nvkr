@@ -36,7 +36,7 @@ func derivedInventoryWorkspace(t *testing.T, configure ...func(*authored.Environ
 	for _, change := range configure {
 		change(&environment)
 	}
-	plan, err := Compile(t.Context(), definition, environment, stack, "test")
+	plan, err := compileHistoricalInventory(t.Context(), definition, environment, stack, "test")
 	if err != nil {
 		t.Fatal(err)
 	}

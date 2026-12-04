@@ -1,9 +1,9 @@
 # ADR-03 — Coded-error & exit-code contract
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-03 in the consolidated NVKR ADR set.
@@ -22,7 +22,7 @@ therefore a **public contract**, not an internal detail.
 
 Exit codes are a **published contract with specific integers**. They are **banded** with reserved gaps so new
 codes slot in without renumbering, and they **never change meaning**. Shell command/permission/signal statuses
-`126–165` are avoided; status `1` is deliberately retained as the generic internal-error fallback.
+`126–165` are avoided for NVKR code allocations; status `1` is deliberately retained as the generic internal-error fallback.
 
 | Band | Purpose | Examples |
 | :---- | :---- | :---- |
@@ -35,15 +35,52 @@ codes slot in without renumbering, and they **never change meaning**. Shell comm
 Unused codes `reserved-axis` (12), `vector-unpinned` (40), `compat-mismatch` (44), and
 `mirror-mismatch` (50) are removed. Their integers remain unassigned and must not be reused.
 
-Builder-preflight failures live in the resolve/preflight band. A profile that does not provide a required
+The deferred builder-profile preflight contract uses the resolve/preflight band. A profile that does not provide a required
 builder maps to `builder-not-provided`; a builder version, executable-identity, sandbox, or privilege mismatch
 maps to `preflight-failed`. "Builder-version-mismatch" is a failure scenario, not a third public code.
+
+The following codes remain allocated but reserved for deferred contracts. No dedicated production
+failure path currently emits them.
+Their identifiers and exit statuses stay in the registry and must not be reused.
+
+| Reserved code | Exit status | Deferred contract |
+|---|---|---|
+| `NVKR-E-BUILDER-NOT-PROVIDED` | 18 | A builder profile lacks a required builder. |
+| `NVKR-E-INVENTORY-UNPINNED` | 46 | An inventory reference is not pinned by digest. |
+| `NVKR-E-WITHDRAWN` | 48 | A signed withdrawal applies. |
+| `NVKR-E-STATUS-CHECKPOINT` | 52 | A signed lifecycle checkpoint is missing, stale or rolled back. |
+
+`NVKR-E-NO-MATCH` (10) and `NVKR-E-AMBIGUOUS` (11) are active selection errors, not reserved codes.
+
+#### Step process statuses
+
+The CLI preserves a child process status only when the factory owner issues its private step-exit
+error. `factory github run-node` uses this for hosted utility execution; the provisional
+`validators run --profile` route uses it for an `nvke-cli/v1` diagnostic container. The diagnostic
+route preserves a positive child exit status, while the hosted utility route also represents a
+signal as `128 + signal` and admits statuses 1–255. These are process outcomes, not new NVKR code
+allocations, and may coincide with a registered code's integer or a shell/signal status. The hosted
+utility cause uses the matching registered code when one exists, including a reserved allocation;
+unmatched statuses use `engine-capability` (29). The diagnostic route uses `build-failed` (21)
+for a positive child exit status, independently of the preserved CLI status.
+
+The error cause still carries a stable NVKR code. An owning timeout or cancellation classification
+wins over the retained child status and returns `timeout` (31). Without an owner-issued step-exit
+error, the CLI uses the normal coded-error map, including internal status 1 for an unknown error.
+A caller-defined error type or an arbitrary subprocess error cannot choose the CLI status.
 
 ### 2. Retryable vs input classification
 
 A **retryable band** (`unavailable`, `timeout`) plus a `Retryable()` predicate lets a gate distinguish a
 transient failure from an input error. Network 5xx, dial, and EOF classify as `unavailable`; a deadline or
-cancellation classifies as `timeout`. A gate retries the retryable class and fails closed on the rest.
+cancellation classifies as `timeout`. For failures classified by NVKR, a gate retries the retryable
+class and fails closed on the rest.
+
+The step-process exception above preserves child statuses without establishing their meaning. A hosted
+utility can exit 30 for a permanent failure; NVKR preserves 30 and maps its cause to `unavailable`, so
+neither the integer nor `Retryable()` alone proves that failure is transient. A gate consuming these
+step outcomes must use the child command's exit contract or independent failure evidence before
+retrying. Without that evidence, it must fail closed.
 
 Publication classifies structured registry responses without inferring a vendor or protocol version.
 Registry authentication or authorization refusal uses `registry-auth-failed` (55); other permanent
@@ -125,3 +162,9 @@ Current evidence in `pkg/nvkr/errors/errors_test.go` proves that declared codes 
 and bands are respected. The currently named codes are allocated. Acceptance remains partial until CLI
 integration tests prove cancellation/deadline, network unavailability, stale-status, capability failure, and
 write-conflict causes reach their documented process status without collapsing to internal error 1.
+
+Factory tests `TestRunGitHubNodeUtilityStatusAndExactLaunch`,
+`TestGitHubStepExitCodeKeepsPublicMapping`, `TestGitHubReporterTimeoutOverridesRetainedProcessStatus`
+and `TestArtifactDiagnosticAdmissionAndExit` cover explicit child statuses, ordinary coded errors and
+timeout precedence. The `128 + signal` conversion is implemented but lacks a signalled-child contract
+test; an explicit `exit 137` case does not exercise that conversion.

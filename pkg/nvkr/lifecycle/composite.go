@@ -32,6 +32,7 @@ type CompositeView struct {
 	Members                   []CompositeMemberView               `json:"members"`
 	Variants                  []definition.DeclaredVariant        `json:"variants,omitempty"`
 	DerivedOutputs            []definition.CompositeDerivedOutput `json:"derivedOutputs,omitempty"`
+	OwnedOutputs              []definition.DefinitionOutput       `json:"ownedOutputs,omitempty"`
 	EffectiveDefinitionDigest string                              `json:"effectiveDefinitionDigest"`
 	EffectiveDefinition       Definition                          `json:"effectiveDefinition"`
 	Outputs                   []definition.OutputAttribution      `json:"outputs"`
@@ -56,7 +57,8 @@ func InspectComposite(input DefinitionInput) (CompositeView, error) {
 	}
 	view := CompositeView{Kind: definition.CompositeKind, Name: effective.Metadata.Name, Digest: input.Composition.Digest(),
 		Variants: input.Composition.Composite().Variants, DerivedOutputs: input.Composition.Composite().DerivedOutputs, EffectiveDefinitionDigest: effectiveDigest, EffectiveDefinition: effective,
-		Outputs: input.Composition.Attribution()}
+		OwnedOutputs: input.Composition.Composite().Outputs,
+		Outputs:      input.Composition.Attribution()}
 	for _, member := range input.Composition.Members() {
 		view.Members = append(view.Members, CompositeMemberView{Name: member.Name, Digest: member.Digest, Definition: member.Path})
 	}

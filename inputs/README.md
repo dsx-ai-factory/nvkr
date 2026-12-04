@@ -93,6 +93,15 @@ The [three-output tutorial](../docs/examples/nvke-tutorial/README.md) and
 beside their Definitions. The [module-tags build-only development Environment](../docs/examples/nvke-module-tags/environment-github-dev.yaml)
 remains supported per the migration map. Other authoring and pin-set teaching fixtures remain in `docs/examples/`.
 
+## Designed management-cluster inputs
+
+[ADR-34](../docs/adr/0034-management-cluster-bundle-inputs.md) assigns management recipes and configs to
+`catalogs/management-clusters/`, beside their producer registry and lock. AICR owns their schema; product
+owners review their content. The planned production/nightly composite selects one reference bundle per
+config and the standalone inventory. Toolchains must be built inside the Run on native Linux AMD64 and
+ARM64. This design adds no current input files or outputs; the `aicr` to `accelerated-clusters` rename and
+management catalog are separate implementation work. Seed PostgreSQL awaits NVKE input.
+
 ## Maintenance
 
 Resolve catalog paths relative to the containing Definition. Keep registry, lock and patch ownership
@@ -108,5 +117,3 @@ combined input are comparison fixtures, not maintained releases.
 
 The [qualification policy](policies/nvke-composite-qualification.yaml) and
 [nightly build/test workflow](../.github/workflows/nvkr-nightly.yml) have independent owners and scopes.
-[Reconciliation](../docs/adr/reconciliation/README.md) remains the evidence ledger for implementation and
-external acceptance.
