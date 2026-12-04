@@ -30,6 +30,7 @@ func TestOSWorkflowNVKESourceHandoffPreservesBothPins(t *testing.T) {
 		}
 	}
 	jobs := osValidationWorkflow(t)
+	workspace := filepath.Dir(filepath.Dir(demoScript(t, "nvke-os-local.sh")))
 	var fetch, pack, unpack string
 	for _, step := range jobs["fetch-nvke-source"].Steps {
 		switch step.Name {
@@ -83,6 +84,7 @@ func TestOSWorkflowNVKESourceHandoffPreservesBothPins(t *testing.T) {
 			cmd := exec.CommandContext(t.Context(), "bash", "-ec", script)
 			cmd.Dir = root
 			cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_COUNT=0",
+				"GITHUB_WORKSPACE="+workspace,
 				"TEST_NVKE_REPOSITORY="+seed, "NVKE_REF="+pins[1]["commit"], "NVKE_COMMIT="+pins[1]["commit"],
 				"NVKE_TREE="+pins[1]["treeHash"], "NVKE_SOURCES="+string(raw), "GITHUB_OUTPUT="+filepath.Join(root, "output"))
 			output, err := cmd.CombinedOutput()
@@ -110,50 +112,92 @@ func TestOSWorkflowNVKESourceHandoffPreservesBothPins(t *testing.T) {
 			if !ok || len(digest) != 64 {
 				t.Fatal("source package omitted its archive digest")
 			}
-			// Transfer only the archive and its declared digest to a clean receiver.
-			receiver := t.TempDir()
-			if err := os.Mkdir(filepath.Join(receiver, ".trusted-transfer"), 0700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(receiver, ".trusted-transfer/nvke-source.tar"), archive, 0600); err != nil {
-				t.Fatal(err)
-			}
-			cmd = exec.CommandContext(t.Context(), "bash", "-ec", unpack)
-			cmd.Dir = receiver
-			cmd.Env = append(os.Environ(), "NVKE_COMMIT="+pins[1]["commit"], "NVKE_TREE="+pins[1]["treeHash"],
-				"NVKE_SOURCES="+string(raw), "SOURCE_ARCHIVE_DIGEST="+digest)
-			if output, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("two-commit unpack: %v: %s", err, output)
-			}
-			for _, pin := range pins {
-				consumer := t.TempDir()
-				for _, args := range [][]string{
-					{"init"},
-					{"-c", "protocol.file.allow=always", "fetch", "--depth=1", "file://" + filepath.Join(receiver, ".trusted/nvke"), pin["commit"]},
-					{"rev-parse", "FETCH_HEAD^{tree}"},
-				} {
-					cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", consumer}, args...)...)
-					cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_COUNT=0")
+			for _, receive := range []string{"valid archive", "wrong archive digest", "wrong other pin tree"} {
+				t.Run(receive, func(t *testing.T) {
+					// Transfer only the archive and its declared digest to a clean receiver;
+					// the validator comes from the runner's trusted workflow checkout.
+					receiver := t.TempDir()
+					if err := os.Mkdir(filepath.Join(receiver, ".trusted-transfer"), 0700); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(filepath.Join(receiver, ".trusted-transfer/nvke-source.tar"), archive, 0600); err != nil {
+						t.Fatal(err)
+					}
+					receivedDigest, receivedPins := digest, string(raw)
+					if receive == "wrong archive digest" {
+						receivedDigest = "0" + digest[1:]
+						if receivedDigest == digest {
+							receivedDigest = "1" + digest[1:]
+						}
+					}
+					if receive == "wrong other pin tree" {
+						// Keep the selected IMDS HEAD/tree and archive digest correct;
+						// only the other (release) pin's tree is substituted.
+						receivedPins = strings.Replace(string(raw), pins[0]["treeHash"], pins[1]["treeHash"], 1)
+					}
+					cmd := exec.CommandContext(t.Context(), "bash", "-ec", unpack)
+					cmd.Dir = receiver
+					cmd.Env = append(os.Environ(), "GITHUB_WORKSPACE="+workspace,
+						"NVKE_COMMIT="+pins[1]["commit"], "NVKE_TREE="+pins[1]["treeHash"],
+						"NVKE_SOURCES="+receivedPins, "SOURCE_ARCHIVE_DIGEST="+receivedDigest)
 					output, err := cmd.CombinedOutput()
+					if receive != "valid archive" {
+						if err == nil {
+							t.Fatal("receiver accepted unauthenticated source")
+						}
+						if receive == "wrong archive digest" {
+							if !strings.Contains(string(output), "FAILED") {
+								t.Fatalf("receiver did not reject the checksum: %v: %s", err, output)
+							}
+							if _, err := os.Stat(filepath.Join(receiver, ".trusted")); !os.IsNotExist(err) {
+								t.Fatal("receiver extracted an archive with the wrong digest")
+							}
+							return
+						}
+						cmd = exec.CommandContext(t.Context(), "git", "-C", filepath.Join(receiver, ".trusted/nvke"), "rev-parse", "HEAD", "HEAD^{tree}")
+						cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_COUNT=0")
+						output, err = cmd.CombinedOutput()
+						if err != nil || strings.TrimSpace(string(output)) != pins[1]["commit"]+"\n"+pins[1]["treeHash"] {
+							t.Fatalf("wrong-other-tree control did not retain the correct selected HEAD/tree: %v: %s", err, output)
+						}
+						return
+					}
 					if err != nil {
-						t.Fatalf("consumer fetch: %v: %s", err, output)
+						t.Fatalf("two-commit unpack: %v: %s", err, output)
 					}
-					if args[0] == "rev-parse" && strings.TrimSpace(string(output)) != pin["treeHash"] {
-						t.Fatalf("consumer received another tree: %s", output)
+					for _, pin := range pins {
+						consumer := t.TempDir()
+						for _, args := range [][]string{
+							{"init"},
+							{"-c", "protocol.file.allow=always", "fetch", "--depth=1", "file://" + filepath.Join(receiver, ".trusted/nvke"), pin["commit"]},
+							{"rev-parse", "FETCH_HEAD^{tree}"},
+						} {
+							cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", consumer}, args...)...)
+							cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_COUNT=0")
+							output, err := cmd.CombinedOutput()
+							if err != nil {
+								t.Fatalf("consumer fetch: %v: %s", err, output)
+							}
+							if args[0] == "rev-parse" && strings.TrimSpace(string(output)) != pin["treeHash"] {
+								t.Fatalf("consumer received another tree: %s", output)
+							}
+						}
 					}
-				}
+				})
 			}
 		})
 	}
 }
 
-// Remove this multi-pin handoff test with the exception once an NVKE rc includes
-// https://github.com/dsx-ai-factory/nvke/pull/2419.
+// Keep these validation checks after the temporary two-pin exception is removed.
+// TestOSWorkflowTransfersExactSourceCommit covers the permanent single-pin handoff.
 func TestOSWorkflowNVKESourceHandoffRejectsInvalidLists(t *testing.T) {
 	if _, err := exec.LookPath("jq"); err != nil {
 		t.Skip("source handoff requires jq")
 	}
 	jobs := osValidationWorkflow(t)
+	workspace := filepath.Dir(filepath.Dir(demoScript(t, "nvke-os-local.sh")))
+	valid := `[{"commit":"` + strings.Repeat("a", 40) + `","treeHash":"` + strings.Repeat("b", 40) + `"}]`
 	for _, boundary := range []struct{ job, step string }{
 		{"fetch-nvke-source", "Check out exact pinned NVKE source"},
 		{"fetch-nvke-source", "Authenticate and package credential-free source"},
@@ -175,6 +219,9 @@ func TestOSWorkflowNVKESourceHandoffRejectsInvalidLists(t *testing.T) {
 				{"malformed JSON", "["},
 				{"empty array", "[]"},
 				{"empty input", ""},
+				{"two valid arrays", valid + "\n" + valid},
+				{"valid then empty array", valid + "\n[]"},
+				{"empty then valid array", "[]\n" + valid},
 				{"failed iteration", "null"},
 				{"object instead of array", `{ "commit": "` + strings.Repeat("a", 40) + `", "treeHash": "` + strings.Repeat("b", 40) + `" }`},
 				{"missing fields", `[{}]`},
@@ -187,7 +234,7 @@ func TestOSWorkflowNVKESourceHandoffRejectsInvalidLists(t *testing.T) {
 					root := t.TempDir()
 					cmd := exec.CommandContext(t.Context(), "bash", "-ec", script)
 					cmd.Dir = root
-					cmd.Env = append(os.Environ(), "NVKE_SOURCES="+row.sources)
+					cmd.Env = append(os.Environ(), "GITHUB_WORKSPACE="+workspace, "NVKE_SOURCES="+row.sources)
 					output, err := cmd.CombinedOutput()
 					if exit, ok := err.(*exec.ExitError); !ok || (exit.ExitCode() != 4 && exit.ExitCode() != 5) {
 						t.Fatalf("source-list failure must stop the step with jq status: %v: %s", err, output)

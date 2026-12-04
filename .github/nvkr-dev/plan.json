@@ -384,7 +384,7 @@
       "name": "internal/nvke-node-image-ubuntu24-arm64-runtime"
     }
   ],
-  "catalogDigest": "sha256:84b9ecc3946d2ff92d75a413f45c9fffc7fb54f198589e5da8158ec6f397bbd2",
+  "catalogDigest": "sha256:7d512cca8047cf16219269b5b8232c9962229f8ac60bc2ddef23ab71815e2bf7",
   "catalogSnapshots": {
     "sha256:37ea1c9b69ec0fe97055d2539e64dfd96e6d94775da8312120e482bc279d330e": {
       "file": ".github/nvkr-plan-store/plan/catalog-node-images@62a3eb3d22db.json"
@@ -395,11 +395,11 @@
     "sha256:62bb44c4f7551bbbbc39650e3044b9e645f8dd2d01198569258de03d646e7288": {
       "file": ".github/nvkr-plan-store/plan/catalog-tools/packer-runtime@22b639d535a8.json"
     },
+    "sha256:7d512cca8047cf16219269b5b8232c9962229f8ac60bc2ddef23ab71815e2bf7": {
+      "file": ".github/nvkr-plan-store/plan/catalog-nvke@dba9836868bf.json"
+    },
     "sha256:846dcc17957d283482e241ed117d4d61060b1a37930c85f2a799e3de717ba092": {
       "file": ".github/nvkr-plan-store/plan/catalog-runtime-dependencies@d79f8fcceb24.json"
-    },
-    "sha256:84b9ecc3946d2ff92d75a413f45c9fffc7fb54f198589e5da8158ec6f397bbd2": {
-      "file": ".github/nvkr-plan-store/plan/catalog-nvke@d76e8a28662e.json"
     },
     "sha256:9bc477c5d41d1a66c9cb5aca4e5e5b58d0f09a65ed0939b6a32f37ae971daa9e": {
       "file": ".github/nvkr-plan-store/plan/catalog-local-path-provisioner@fcddb073c9a6.json"
@@ -425,7 +425,7 @@
   "environmentDigest": "sha256:08c789b0e4f369de7d8643dc6a74083add00a9a414aaf761ad9042e7b66597ab",
   "environmentPath": "inputs/environments/github-development.yaml",
   "generatorVersion": "dev (unknown)",
-  "graphDigest": "sha256:5fe1eebc1f0e0732c239b08afea40351ff9d74e963ecd6e0a265d70bcbc6900f",
+  "graphDigest": "sha256:0530996f5cd84b82b87100c5b343b55b694b7bdd1f322db408a1fe0729a7558c",
   "internalTools": {
     "file": ".github/nvkr-plan-store/plan/tools-nvke.json"
   },

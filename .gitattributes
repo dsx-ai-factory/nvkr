@@ -9,16 +9,16 @@ inputs/catalogs/nicosim/patches/version-interface.patch -whitespace
 inputs/catalogs/local-path-provisioner/patches/chart-image-digest.patch -whitespace
 
 # Generated workflow bundles collapse in pull request diffs. Regenerate them;
-# never edit them by hand.
-.github/nvkr-*/** linguist-generated
-.github/workflows/nvkr-run*.yml linguist-generated
-.github/workflows/nvkr-dev.yml linguist-generated
-.github/workflows/nvkr-dev__partition-*.yml linguist-generated
-.github/workflows/nvkr-dev-qualify.yml linguist-generated
-.github/workflows/nvkr-dev-smoke.yml linguist-generated
-.github/workflows/nvkr-qualify*.yml linguist-generated
-.github/workflows/nvkr-smoke*.yml linguist-generated
-.github/workflows/catalog-refresh.yaml linguist-generated
-
+# never edit them by hand. nvkr-regenerate is also the merge-main reset inventory.
+.github/nvkr-*/** linguist-generated nvkr-regenerate
 # Collapse every generated Plan-store member, including command bodies and index.
 .github/nvkr-plan-store/** linguist-generated=true
+.github/workflows/nvkr-run*.yml linguist-generated nvkr-regenerate
+.github/workflows/nvkr-dev.yml linguist-generated nvkr-regenerate
+.github/workflows/nvkr-dev__partition-*.yml linguist-generated nvkr-regenerate
+.github/workflows/nvkr-dev-qualify.yml linguist-generated nvkr-regenerate
+.github/workflows/nvkr-dev-smoke.yml linguist-generated nvkr-regenerate
+.github/workflows/nvkr-qualify*.yml linguist-generated nvkr-regenerate
+.github/workflows/nvkr-smoke*.yml linguist-generated nvkr-regenerate
+.github/workflows/catalog-refresh.yaml linguist-generated nvkr-regenerate
+inputs/catalogs/INDEX.md nvkr-regenerate

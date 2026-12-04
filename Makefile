@@ -317,6 +317,10 @@ license-header-check: ## Fail when a source file has no license header.
 		done); \
 	 [ -z "$$missing" ] || { echo "ERROR: no license line in the first 20 lines of:"; echo "$$missing" | sed 's/^/    /'; echo "Run 'make license'; add the header by hand to a Makefile or *.jq." >&2; exit 1; }
 
+.PHONY: merge-main
+merge-main: ## Merge current upstream main, regenerate, check, and create a signed DCO merge (ARGS=--continue to resume).
+	bash scripts/merge-main.sh $(ARGS)
+
 .PHONY: workflow-generator
 workflow-generator: go-version-check
 	@# The generator version is an input to regeneration (ADR-21 §1) and is recorded
