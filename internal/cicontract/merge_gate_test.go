@@ -97,7 +97,7 @@ var mergeGatePairs = []struct {
 	{"check-skip", "code", []string{"check", "lint", "vulnerabilities", "tests", "hello", "boot-s3"}, false, false},
 	{"demo-skip", "demo", []string{"demo"}, false, false},
 	{"actionlint-skip", "actions", []string{"actionlint"}, false, false},
-	{"workflows-regen-skip", "pipeline", []string{"workflows-regen"}, true, false},
+	{"workflows-regen-skip", "pipeline", []string{"workflows-regen"}, false, false},
 	{"notices-regen-skip", "notices", []string{"notices-regen"}, false, false},
 	{"docs-skip", "docs", []string{"docs"}, false, false},
 	{"analyze-skip", "code", []string{"analyze"}, true, false},
@@ -151,7 +151,6 @@ func (in mergeGateInputs) env(t *testing.T) []string {
 	}
 	return []string{
 		"NEEDS=" + string(encoded),
-		fmt.Sprintf("SAME_REPOSITORY=%t", !in.fork),
 		fmt.Sprintf("FORK_PULL_REQUEST=%t", in.fork),
 		fmt.Sprintf("PULL_REQUEST=%t", !in.push),
 	}
@@ -185,7 +184,6 @@ func TestMergeGateRequiresCompleteCheckPairs(t *testing.T) {
 	step := gate.Steps[0]
 	for name, want := range map[string]string{
 		"NEEDS":             "${{ toJSON(needs) }}",
-		"SAME_REPOSITORY":   "${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}",
 		"FORK_PULL_REQUEST": "${{ github.event.pull_request.head.repo.fork == true }}",
 		"PULL_REQUEST":      "${{ github.event_name == 'pull_request' }}",
 	} {
@@ -220,13 +218,12 @@ func TestMergeGateRequiresCompleteCheckPairs(t *testing.T) {
 		modes := map[string]mergeGateInputs{"selected": newMergeGateInputs(allTrue(nil), false)}
 		if pair.output != "" {
 			modes["unselected"] = newMergeGateInputs(allTrue(map[string]string{pair.output: "false"}), false)
+			modes["fork pull request unselected"] = newMergeGateInputs(allTrue(map[string]string{pair.output: "false"}), true)
 		}
 		if pair.pullRequestOnly {
 			modes["push"] = newMergeGateRun(allTrue(nil), false, true)
 		}
-		if pair.forkExempt {
-			modes["fork pull request"] = newMergeGateInputs(allTrue(nil), true)
-		}
+		modes["fork pull request"] = newMergeGateInputs(allTrue(nil), true)
 		for mode, consistent := range modes {
 			mode = pair.skip + " pair " + mode
 			cases = append(cases, gateCase{mode, consistent, true})
@@ -259,7 +256,7 @@ func TestMergeGateRequiresCompleteCheckPairs(t *testing.T) {
 			}
 		})
 	}
-	for _, env := range []string{"SAME_REPOSITORY=", "FORK_PULL_REQUEST=", "PULL_REQUEST="} {
+	for _, env := range []string{"FORK_PULL_REQUEST=", "PULL_REQUEST="} {
 		t.Run("unknown event "+strings.TrimSuffix(env, "="), func(t *testing.T) {
 			t.Parallel()
 			output, code := runMergeGateStep(t, step, t.TempDir(), append(newMergeGateInputs(allTrue(nil), false).env(t), env))
@@ -313,7 +310,7 @@ func TestMergeGateJobConditionsMatchGate(t *testing.T) {
 					expressions[name] = job.If
 				}
 			}
-			for _, name := range []string{"SAME_REPOSITORY", "FORK_PULL_REQUEST", "PULL_REQUEST"} {
+			for _, name := range []string{"FORK_PULL_REQUEST", "PULL_REQUEST"} {
 				expressions[name] = strings.TrimSuffix(strings.TrimPrefix(step.Env[name], "${{ "), " }}")
 			}
 			var program []string
@@ -334,7 +331,7 @@ func TestMergeGateJobConditionsMatchGate(t *testing.T) {
 				env := []string{}
 				for name, run := range selected {
 					switch {
-					case name == "SAME_REPOSITORY" || name == "FORK_PULL_REQUEST" || name == "PULL_REQUEST":
+					case name == "FORK_PULL_REQUEST" || name == "PULL_REQUEST":
 						env = append(env, fmt.Sprintf("%s=%t", name, run))
 					case run:
 						in.results[name] = "success"
