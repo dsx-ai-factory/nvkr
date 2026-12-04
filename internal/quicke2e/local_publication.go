@@ -253,10 +253,21 @@ func (s *localSigner) verifyLocalPublication(ctx context.Context, work, referenc
 // checkLocalDescription requires the verified view itself to be the local-lane
 // artifact publication of this reference and to contain the hello output.
 func checkLocalDescription(description lifecycle.Release, reference string) error {
-	hello := slices.ContainsFunc(description.Artifacts, func(artifact lifecycle.Artifact) bool { return artifact.Name == "hello" })
-	if description.Lane != lifecycle.LaneLocalExecution || description.Scope != lifecycle.ScopeArtifactPublication || description.Subject != reference || !hello {
-		return fmt.Errorf("local lane verification described %s %s %s without the hello output (%d artifacts)",
-			description.Lane, description.Scope, description.Subject, len(description.Artifacts))
+	var failed []string
+	if description.Lane != lifecycle.LaneLocalExecution {
+		failed = append(failed, fmt.Sprintf("lane %s, want %s", description.Lane, lifecycle.LaneLocalExecution))
+	}
+	if description.Scope != lifecycle.ScopeArtifactPublication {
+		failed = append(failed, fmt.Sprintf("scope %s, want %s", description.Scope, lifecycle.ScopeArtifactPublication))
+	}
+	if description.Subject != reference {
+		failed = append(failed, fmt.Sprintf("subject %s, want %s", description.Subject, reference))
+	}
+	if !slices.ContainsFunc(description.Artifacts, func(artifact lifecycle.Artifact) bool { return artifact.Name == "hello" }) {
+		failed = append(failed, fmt.Sprintf("no hello output among %d artifacts", len(description.Artifacts)))
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("local verification described the wrong release: %s", strings.Join(failed, "; "))
 	}
 	return nil
 }

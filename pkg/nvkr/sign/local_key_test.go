@@ -42,7 +42,7 @@ func TestNormalizeLocalPublicKey(t *testing.T) {
 		{"exact", valid, true},
 		{"presentation", append([]byte("\n\t"), bytes.ReplaceAll(valid, []byte("\n"), []byte("\r\n"))...), true},
 		{"empty", nil, false},
-		{"oversized", make([]byte, maxLocalKeyBytes+1), false},
+		{"oversized", make([]byte, MaxLocalKeyBytes+1), false},
 		{"wrong curve", pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: otherDER}), false},
 		{"invalid DER", pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: []byte("invalid")}), false},
 		{"private label", pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), false},
