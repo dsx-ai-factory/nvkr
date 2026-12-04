@@ -267,12 +267,6 @@ func TestMergeGateRequiresCompleteCheckPairs(t *testing.T) {
 		in.results[job] = result
 		return in
 	}
-	for _, pipeline := range []string{"true", "false"} {
-		in := newMergeGateInputs(allTrue(map[string]string{"pipeline": pipeline}), true)
-		in.results["workflows-regen"], in.results["workflows-regen-skip"] =
-			in.results["workflows-regen-skip"], in.results["workflows-regen"]
-		cases = append(cases, gateCase{"fork pipeline " + pipeline + "/opposite complementary pair", in, false})
-	}
 	results := []string{"success", "skipped", "failure", "cancelled", "neutral", "missing"} //nolint:misspell // GitHub result enum spelling.
 	for _, pair := range mergeGatePairs {
 		modes := map[string]mergeGateInputs{"selected": newMergeGateInputs(allTrue(nil), false)}
@@ -291,6 +285,11 @@ func TestMergeGateRequiresCompleteCheckPairs(t *testing.T) {
 		for mode, consistent := range modes {
 			mode = pair.skip + " pair " + mode
 			cases = append(cases, gateCase{mode, consistent, true})
+			opposite := with(consistent, pair.skip, consistent.results[pair.jobs[0]])
+			for _, job := range pair.jobs {
+				opposite = with(opposite, job, consistent.results[pair.skip])
+			}
+			cases = append(cases, gateCase{mode + "/opposite complementary pair", opposite, false})
 			// Any other result on either side of the pair, including both
 			// skipped or both successful, means the selected work did not run.
 			for _, job := range append(slices.Clone(pair.jobs), pair.skip) {
