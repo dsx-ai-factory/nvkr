@@ -20,5 +20,6 @@ Other migrations and release-window completion remain pending.
 `TestDefinitionInitMissingFlagIsCodedAndPrintsNothing` cover missing required inputs,
 usage exit 2, empty stdout, alias and repeated-value parsing, and explicit help.
 Required flag declarations are adapted before CLI dispatch because the pinned parser
-otherwise writes help to stdout and returns an uncoded error. Hidden commands retain
-their parser behavior. These tests establish the local CLI contract only.
+otherwise writes help to stdout and returns an uncoded error. Hidden internal commands retain
+their parser behavior; the deprecated public `catalog source-pin` spelling retains coded admission,
+covered by `TestCatalogInspectLegacyRequiredCatalog` and `TestRequiredFlagAdapterCoverage`. These tests establish the local CLI contract only.

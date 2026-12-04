@@ -133,14 +133,21 @@ func TestCatalogInspectRejectsConflictingSelectorsBeforeIO(t *testing.T) {
 		{"--source", "kubernetes", "--format", "yaml"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			blankSource := args[0] == "--source" && strings.TrimSpace(args[1]) == ""
 			out, err := runCLIWithCapturedStdout(t, newApp(), append([]string{"nvkr", "catalog", "inspect", "--catalog", "must-not-be-read"}, args...)...)
 			assertLifecycleCommandCode(t, err, e.CodeUsage)
+			if blankSource && !strings.Contains(err.Error(), "--source requires a nonempty source name") {
+				t.Fatalf("wrong blank-source refusal: %v", err)
+			}
 			if len(out) != 0 {
 				t.Fatalf("usage error emitted %s", out)
 			}
 			shown := false
 			app := catalogPresentationApp(true, func(snapshot progress.Snapshot) runpresenter.Result {
 				shown = true
+				if blankSource && snapshot.Title != "Catalog source pin" {
+					t.Errorf("blank source used wrong result title: %q", snapshot.Title)
+				}
 				if snapshot.FailureCode != string(e.CodeUsage) {
 					t.Errorf("selector failure not shown: %+v", snapshot)
 				}
@@ -319,6 +326,41 @@ func TestCatalogInspectComponentWriter(t *testing.T) {
 			}
 			if len(out) != 0 || !bytes.Equal(output.Bytes(), want) {
 				t.Fatalf("component writer output: stdout=%q writer=%q want=%q", out, &output, want)
+			}
+		})
+	}
+}
+
+func TestCatalogInspectSourceComponentsViewer(t *testing.T) {
+	data := filepath.Join("..", "..", "testdata", "catalogs", "kubernetes-layered")
+	for _, tc := range []struct{ source, components string }{
+		{"kubernetes", "kube-apiserver, kube-controller-manager, kube-proxy, kube-scheduler, kubeadm, kubectl, kubelet, pause"},
+		{"download-artifact", ""},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			var snapshot progress.Snapshot
+			app := catalogPresentationApp(true, func(value progress.Snapshot) runpresenter.Result {
+				snapshot = value
+				return runpresenter.Result{}
+			})
+			out, err := runCLIWithCapturedStdout(t, app, "nvkr", "catalog", "inspect", "--catalog", data, "--source", tc.source, "--components", "--ui=tui")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(out) != 0 || snapshot.Status != "complete" || snapshot.Title != "Catalog source pin" {
+				t.Fatalf("source viewer result: stdout=%q snapshot=%+v", out, snapshot)
+			}
+			matches := 0
+			for _, field := range snapshot.Fields {
+				if field.Label == "Components" {
+					matches++
+					if field.Value != tc.components {
+						t.Errorf("components = %q, want %q", field.Value, tc.components)
+					}
+				}
+			}
+			if matches != 1 {
+				t.Fatalf("expected one Components field, got %d: %+v", matches, snapshot.Fields)
 			}
 		})
 	}
