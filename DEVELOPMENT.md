@@ -118,10 +118,29 @@ git add -- path/to/resolved-file
 make merge-main ARGS=--continue
 ```
 
-Use `git merge --abort` to abandon the merge. A generator, drift-check or signing failure also
-leaves the merge uncommitted for inspection and retry. Git abort does not remove untracked files
-created by a failed generator; inspect `git status` and retain or set those files aside before
-starting again. Do not overlap this helper with another editor or generator in the same checkout.
+A generator, drift-check or signing failure leaves the merge uncommitted for inspection and retry.
+Before `--continue`, retain or set aside every untracked file, including new outputs from a failed
+generation. The helper refuses pre-existing untracked files rather than signing an unrelated file
+that happens to match a generated-path pattern. Newly generated members from the current successful
+attempt can still be committed. Ignored files that obstruct the merge or generated-baseline restore
+must also be retained or moved aside. Ordinary ignored build caches and owner locks may remain.
+
+Use `git merge --abort` to abandon the merge. After failed regeneration, abort can report that a
+tracked generated file is not up to date: its worktree bytes differ from the staged baseline.
+Inspect `git diff`, then restore **only those tracked generated files** from the index before retrying
+abort. For each generated path you identified in the reset inventory below:
+
+```sh
+git diff --name-only
+git restore --worktree -- path/to/modified-generated-file
+git merge --abort
+```
+
+The selective restore leaves authored resolutions alone; do not use a repository-wide restore.
+Save any authored resolutions you want to retain before aborting the merge itself. Abort does not
+remove untracked files created by a failed generator; retain or set them aside separately.
+An aborted helper merge cannot be resumed through a later manual merge at the same base.
+Do not overlap this helper with another editor or generator in the same checkout.
 
 The reset inventory is the `nvkr-regenerate` patterns in [`.gitattributes`](.gitattributes), plus
 the exact destinations in the producer-overlay policy. Review that inventory when adding a new

@@ -130,7 +130,11 @@ case "$2" in
     test ! -e .github/nvkr-test/obsolete.json
     printf 'derived\n' > inputs/catalogs/test/variants/derived.json ;;
   catalog-index-generate) printf 'index\n' > inputs/catalogs/INDEX.md ;;
-  workflows-generate) cat main.txt feature.txt > .github/nvkr-test/manifest.json ;;
+  workflows-generate)
+    cat main.txt feature.txt > .github/nvkr-test/manifest.json
+    if [ "${NVKR_MERGE_TEST_NEW_MEMBER:-}" = 1 ]; then
+      printf 'new member\n' > .github/nvkr-test/new.json
+    fi ;;
   workflows-check) test "$(cat .github/nvkr-test/manifest.json)" = $'main\nfeature' ;;
   *) exit 99 ;;
 esac
@@ -178,10 +182,14 @@ func TestMergeMainGeneratedConflicts(t *testing.T) {
 	f.write(f.root, "inputs/policies/ovn-producer-overlays.json", `{"overlays":[{"destination":"inputs/catalogs/test/variants/derived.json"},{"destination":"inputs/catalogs/test/variants/new.json"}]}`)
 	f.commit(f.root, "new overlay")
 	f.head = f.must(f.root, "git", "rev-parse", "HEAD")
+	f.env = append(f.env, "NVKR_MERGE_TEST_NEW_MEMBER=1")
 	if out, err := f.run(); err != nil {
 		t.Fatal(err, out)
 	}
 	f.assertMerged()
+	if got := f.must(f.root, "git", "show", "HEAD:.github/nvkr-test/new.json"); got != "new member" {
+		t.Fatal("newly generated member was not committed", got)
+	}
 	if got := string(readFile(t, filepath.Join(f.root, "inputs/catalogs/test/variants/new.json"))); got != "new overlay\n" {
 		t.Fatal("branch-added overlay was lost", got)
 	}
@@ -209,10 +217,13 @@ func TestMergeMainAuthoredConflictResume(t *testing.T) {
 		t.Fatal(err, out)
 	}
 	f.assertMerged()
+	if got := f.must(f.root, "git", "show", "HEAD:authored.txt"); got != "manual resolution" {
+		t.Fatal("manual resolution was not committed", got)
+	}
 }
 
 func TestMergeMainRefusesUnsafeStart(t *testing.T) {
-	for _, scenario := range []string{"dirty", "untracked", "detached", "main", "fetch", "continue"} {
+	for _, scenario := range []string{"dirty", "untracked", "detached", "main", "main tag collision", "fetch", "continue"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
 			f := newMergeMainFixture(t, false)
@@ -224,9 +235,12 @@ func TestMergeMainRefusesUnsafeStart(t *testing.T) {
 				f.write(f.root, "untracked.txt", "unsaved\n")
 			case "detached":
 				f.must(f.root, "git", "checkout", "--detach")
-			case "main":
+			case "main", "main tag collision":
 				f.must(f.root, "git", "branch", "-m", "main-feature")
 				f.must(f.root, "git", "checkout", "main")
+				if scenario == "main tag collision" {
+					f.must(f.root, "git", "tag", "main")
+				}
 			case "fetch":
 				f.must(f.root, "git", "config", "--unset-all", "url."+f.upstream+".insteadOf")
 				f.must(f.root, "git", "config", "url."+filepath.Join(f.root, "missing")+".insteadOf", "https://github.com/dsx-ai-factory/nvkr.git")
@@ -234,7 +248,15 @@ func TestMergeMainRefusesUnsafeStart(t *testing.T) {
 				args = []string{"--continue"}
 			}
 			head := f.must(f.root, "git", "rev-parse", "HEAD")
-			if out, err := f.run(args...); err == nil || !strings.Contains(out, "NVKR-E-USAGE") {
+			before := f.must(f.root, "git", "status", "--porcelain=v1", "--untracked-files=all")
+			messages := map[string]string{
+				"dirty":     "commit or set aside all tracked and untracked changes first",
+				"untracked": "commit or set aside all tracked and untracked changes first",
+				"detached":  "check out a named feature branch first",
+				"main":      "refusing to merge into main", "main tag collision": "refusing to merge into main",
+				"fetch": "upstream fetch failed", "continue": "no merge to continue",
+			}
+			if out, err := f.run(args...); err == nil || !strings.Contains(out, "NVKR-E-USAGE") || !strings.Contains(out, messages[scenario]) {
 				t.Fatal(err, out)
 			}
 			if f.must(f.root, "git", "rev-parse", "HEAD") != head {
@@ -243,7 +265,219 @@ func TestMergeMainRefusesUnsafeStart(t *testing.T) {
 			if _, err := os.Stat(f.log); !os.IsNotExist(err) {
 				t.Fatal("refused operation ran generators")
 			}
+			if _, err := f.command(f.root, "git", "rev-parse", "--verify", "MERGE_HEAD"); err == nil {
+				t.Fatal("refused operation started a merge")
+			}
+			if after := f.must(f.root, "git", "status", "--porcelain=v1", "--untracked-files=all"); before != after {
+				t.Fatal("refused operation changed the original dirty state", before, after)
+			}
+			if scenario == "dirty" && string(readFile(t, filepath.Join(f.root, "authored.txt"))) != "unsaved\n" {
+				t.Fatal("refused operation changed dirty file contents")
+			}
 		})
+	}
+}
+
+func TestMergeMainResumeRejectsUntracked(t *testing.T) {
+	t.Parallel()
+	f := newMergeMainFixture(t, false)
+	f.env = append(f.env, "NVKR_MERGE_TEST_FAIL=workflows-check")
+	if out, err := f.run(); err == nil || !strings.Contains(out, "workflows-check failed") {
+		t.Fatal(err, out)
+	}
+	f.write(f.root, ".github/nvkr-test/stray.txt", "keep unowned bytes\n")
+	f.env = append(f.env, "NVKR_MERGE_TEST_FAIL=")
+	before := string(readFile(t, f.log))
+	if out, err := f.run("--continue"); err == nil || !strings.Contains(out, "set aside untracked files before continuing") {
+		t.Fatal(err, out)
+	}
+	if string(readFile(t, f.log)) != before || f.must(f.root, "git", "rev-parse", "HEAD") != f.head {
+		t.Fatal("unsafe continuation generated or committed")
+	}
+	if got := string(readFile(t, filepath.Join(f.root, ".github/nvkr-test/stray.txt"))); got != "keep unowned bytes\n" {
+		t.Fatal("unowned file changed", got)
+	}
+}
+
+func TestMergeMainProtectsIgnoredFiles(t *testing.T) {
+	for _, stage := range []string{"merge", "restore"} {
+		t.Run(stage, func(t *testing.T) {
+			t.Parallel()
+			f := newMergeMainFixture(t, stage == "restore")
+			path := ".github/nvkr-test/main-only.json"
+			if stage == "merge" {
+				path = ".github/nvkr-test/ignored.json"
+				f.write(f.upstream, path, "upstream bytes\n")
+				f.commit(f.upstream, "track ignored path")
+				f.base = f.must(f.upstream, "git", "rev-parse", "HEAD")
+			}
+			f.write(f.root, ".gitignore", path+"\n")
+			f.commit(f.root, "ignore local file")
+			f.head = f.must(f.root, "git", "rev-parse", "HEAD")
+			var args []string
+			if stage == "restore" {
+				if out, err := f.run(); err == nil || !strings.Contains(out, "Hand-written conflicts") {
+					t.Fatal(err, out)
+				}
+				f.write(f.root, "authored.txt", "manual resolution\n")
+				f.must(f.root, "git", "add", "authored.txt")
+				args = []string{"--continue"}
+			}
+			f.write(f.root, path, "preserve ignored bytes\n")
+			if out, err := f.run(args...); err == nil || !strings.Contains(out, "ignored path obstructs") {
+				t.Fatal(err, out)
+			}
+			if got := string(readFile(t, filepath.Join(f.root, path))); got != "preserve ignored bytes\n" {
+				t.Fatal("ignored file was overwritten", got)
+			}
+			if f.must(f.root, "git", "rev-parse", "HEAD") != f.head {
+				t.Fatal("ignored-file obstruction was committed")
+			}
+			if _, err := os.Stat(f.log); !os.IsNotExist(err) {
+				t.Fatal("ignored-file obstruction reached generation")
+			}
+		})
+	}
+}
+
+func TestMergeMainRejectsDirectoryDestination(t *testing.T) {
+	for _, destination := range []string{"inputs/catalogs/test/variants", "inputs/catalogs/test/variants/directory.json"} {
+		t.Run(destination, func(t *testing.T) {
+			t.Parallel()
+			f := newMergeMainFixture(t, false)
+			path := destination + "/authored.txt"
+			for _, dir := range []string{f.upstream, f.root} {
+				f.write(dir, path, "ancestor\n")
+				f.commit(dir, "authored directory")
+			}
+			// The conflicting authored descendants must never be excluded as generated.
+			f.write(f.upstream, path, "upstream\n")
+			f.commit(f.upstream, "upstream edit")
+			f.base = f.must(f.upstream, "git", "rev-parse", "HEAD")
+			f.write(f.root, path, "feature\n")
+			f.write(f.root, "inputs/policies/ovn-producer-overlays.json", `{"overlays":[{"destination":"inputs/catalogs/test/variants/derived.json"},{"destination":"`+destination+`"}]}`)
+			f.commit(f.root, "invalid directory destination")
+			f.head = f.must(f.root, "git", "rev-parse", "HEAD")
+			if out, err := f.run(); err == nil || !strings.Contains(out, "overlay destination") {
+				t.Fatal(err, out)
+			}
+			if f.must(f.root, "git", "rev-parse", "HEAD") != f.head {
+				t.Fatal("directory destination was committed")
+			}
+			if _, err := os.Stat(f.log); !os.IsNotExist(err) {
+				t.Fatal("directory destination reached generation")
+			}
+		})
+	}
+}
+
+func TestMergeMainAcceptsYAMLDestination(t *testing.T) {
+	t.Parallel()
+	f := newMergeMainFixture(t, false)
+	path := "inputs/catalogs/test/variants/extra.yaml"
+	for _, dir := range []string{f.upstream, f.root} {
+		f.write(dir, path, "name: extra\n")
+		f.commit(dir, "YAML overlay")
+	}
+	f.base = f.must(f.upstream, "git", "rev-parse", "HEAD")
+	f.write(f.root, "inputs/policies/ovn-producer-overlays.json", `{"overlays":[{"destination":"inputs/catalogs/test/variants/derived.json"},{"destination":"`+path+`"}]}`)
+	f.commit(f.root, "declare YAML overlay")
+	f.head = f.must(f.root, "git", "rev-parse", "HEAD")
+	if out, err := f.run(); err != nil {
+		t.Fatal(err, out)
+	}
+	f.assertMerged()
+	if got := f.must(f.root, "git", "show", "HEAD:"+path); got != "name: extra" {
+		t.Fatal("YAML overlay lost", got)
+	}
+}
+
+func TestMergeMainRejectsManualMergeAfterAbort(t *testing.T) {
+	t.Parallel()
+	f := newMergeMainFixture(t, true)
+	if _, err := f.run(); err == nil {
+		t.Fatal("expected authored conflict")
+	}
+	f.must(f.root, "git", "merge", "--abort")
+	if _, err := f.command(f.root, "git", "-c", "rerere.enabled=false", "merge", "--no-commit", "--no-ff", f.base); err == nil {
+		t.Fatal("expected manual merge conflict")
+	}
+	f.write(f.root, "authored.txt", "manual resolution\n")
+	f.must(f.root, "git", "add", "authored.txt")
+	before := f.must(f.root, "git", "status", "--porcelain")
+	if out, err := f.run("--continue"); err == nil || !strings.Contains(out, "active helper operation") {
+		t.Fatal(err, out)
+	}
+	if f.must(f.root, "git", "status", "--porcelain") != before || f.must(f.root, "git", "rev-parse", "HEAD") != f.head {
+		t.Fatal("manual merge was reset or committed")
+	}
+	if _, err := os.Stat(f.log); !os.IsNotExist(err) {
+		t.Fatal("manual merge reached generation")
+	}
+}
+
+func TestMergeMainRejectsStatusFailure(t *testing.T) {
+	for _, stage := range []string{"start", "final"} {
+		t.Run(stage, func(t *testing.T) {
+			t.Parallel()
+			f := newMergeMainFixture(t, false)
+			realGit, err := exec.LookPath("git")
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.env = append(f.env, "NVKR_MERGE_REAL_GIT="+realGit, "NVKR_MERGE_STATUS_STAGE="+stage, "NVKR_MERGE_STATUS_COUNT="+filepath.Join(filepath.Dir(f.root), "status-count"))
+			f.write(filepath.Join(filepath.Dir(f.root), "bin"), "git", `#!/usr/bin/env bash
+set -euo pipefail
+if [ "$1" = status ]; then
+  count=0
+  if [ -f "$NVKR_MERGE_STATUS_COUNT" ]; then count=$(cat "$NVKR_MERGE_STATUS_COUNT"); fi
+  count=$((count + 1))
+  printf '%s\n' "$count" > "$NVKR_MERGE_STATUS_COUNT"
+  if { [ "$NVKR_MERGE_STATUS_STAGE" = start ] && [ "$count" = 1 ]; } ||
+     { [ "$NVKR_MERGE_STATUS_STAGE" = final ] && [ "$count" = 2 ]; }; then
+    echo 'synthetic status failure' >&2
+    exit 1
+  fi
+fi
+exec "$NVKR_MERGE_REAL_GIT" "$@"
+`)
+			if out, err := f.run(); err == nil || !strings.Contains(out, "cannot inspect Git status") {
+				t.Fatal(err, out)
+			}
+			if f.must(f.root, "git", "rev-parse", "HEAD") != f.head {
+				t.Fatal("failed status allowed a commit")
+			}
+			if stage == "start" {
+				if _, err := f.command(f.root, "git", "rev-parse", "--verify", "MERGE_HEAD"); err == nil {
+					t.Fatal("failed status allowed a merge")
+				}
+			}
+		})
+	}
+}
+
+func TestMergeMainAbortAfterGenerationFailure(t *testing.T) {
+	t.Parallel()
+	f := newMergeMainFixture(t, true)
+	if _, err := f.run(); err == nil {
+		t.Fatal("expected authored conflict")
+	}
+	f.write(f.root, "authored.txt", "manual resolution\n")
+	f.must(f.root, "git", "add", "authored.txt")
+	f.env = append(f.env, "NVKR_MERGE_TEST_FAIL=workflows-check")
+	if out, err := f.run("--continue"); err == nil || !strings.Contains(out, "workflows-check failed") {
+		t.Fatal(err, out)
+	}
+	if _, err := f.command(f.root, "git", "merge", "--abort"); err == nil {
+		t.Fatal("fixture did not reproduce tracked generated output blocking abort")
+	}
+	f.must(f.root, "git", "restore", "--worktree", "--", ".github/nvkr-test/manifest.json", "inputs/catalogs/INDEX.md", "inputs/catalogs/test/variants/derived.json")
+	if f.must(f.root, "git", "show", ":authored.txt") != "manual resolution" || string(readFile(t, filepath.Join(f.root, "authored.txt"))) != "manual resolution\n" {
+		t.Fatal("generated-only cleanup changed authored resolution")
+	}
+	f.must(f.root, "git", "merge", "--abort")
+	if f.must(f.root, "git", "rev-parse", "HEAD") != f.head {
+		t.Fatal("abort moved branch head")
 	}
 }
 
