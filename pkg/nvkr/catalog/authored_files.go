@@ -161,7 +161,7 @@ func filterProducerFiles(ctx context.Context, root string, names []string, allow
 		if err := material.ValidateAuthoredPath(name); err != nil {
 			return nil, err
 		}
-		provider, err := BindContext(ctx, inspectionProvider{source: Dir(root).(ContextDataProvider), directory: path.Dir(name)})
+		provider, err := BindContext(ctx, discoveryProvider{inspectionProvider{source: Dir(root).(ContextDataProvider), directory: path.Dir(name)}})
 		if err != nil {
 			return nil, err
 		}
@@ -222,6 +222,22 @@ func filterProducerFiles(ctx context.Context, root string, names []string, allow
 	}
 	slices.Sort(result)
 	return slices.Compact(result), nil
+}
+
+// Discovery confines ordinary paths beneath the supplied root, but an explicit
+// fragment import retains its independent sibling-root boundary. Inventory may
+// start at a leaf catalog whose authenticated fragments are beside that leaf.
+type discoveryProvider struct{ inspectionProvider }
+
+func (p discoveryProvider) ReadFragmentContext(ctx context.Context, name string) ([]byte, error) {
+	if err := ValidateFragmentPath(name); err != nil {
+		return nil, err
+	}
+	reader, ok := p.source.(FragmentDataProvider)
+	if !ok {
+		return nil, e.New(e.CodeEngineCapability, "discovery reader cannot read catalog fragments")
+	}
+	return reader.ReadFragmentContext(ctx, path.Join(p.directory, name))
 }
 
 func (p inspectionProvider) ReadFileTreeContext(ctx context.Context, name string) (material.FileTree, error) {
