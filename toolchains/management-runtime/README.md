@@ -33,7 +33,7 @@ writable output, no-network container, and owned cancellation. Runtime productio
 and consumption must use the same native Linux architecture. The produced runtime
 has no qualification claim.
 
-See the [ADR-34 ledger](../../docs/adr/reconciliation/adr-34.md) for Docker image-store
+See the [runtime execution evidence](https://github.com/dsx-ai-factory/nvkr/pull/651) for Docker image-store
 and hosted execution coverage. A loaded image can remain in the daemon cache after
 Run cleanup; closing the Run revokes its receipt. Cache
 contents cannot authorize another Run. Cleanup does not delete daemon images that

@@ -38,14 +38,28 @@ func bootReaderTokenExpression(destination definition.ObjectStoreDestination) st
 	return "${{ secrets." + strings.TrimPrefix(destination.Serving.CredentialRef, "github:") + " }}"
 }
 
+// ObjectBucketOwnerEnv carries a referenced expected bucket owner into the one
+// job that publishes to that destination. A literal owner travels in the Plan.
+const ObjectBucketOwnerEnv = "NVKR_S3_BUCKET_OWNER"
+
+// objectBucketOwnerExpression is the run-time reference of a destination whose
+// expected bucket owner is a GitHub variable; a literal owner receives none.
+func objectBucketOwnerExpression(destination definition.ObjectStoreDestination) string {
+	if destination.S3 == nil || destination.S3.ExpectedBucketOwnerRef == "" {
+		return ""
+	}
+	return "${{ vars['" + strings.TrimPrefix(destination.S3.ExpectedBucketOwnerRef, "github:") + "'] }}"
+}
+
 func validateObjectPublicationJob(plan *Plan, node Node, stage githubStage, job githubJob) error {
-	wantRole, wantReader := "", ""
+	wantRole, wantOwner, wantReader := "", "", ""
 	if IsObjectPublicationNode(plan, node.ID) {
 		destination, err := objectPublicationDestination(plan, node.Target)
 		if err != nil {
 			return err
 		}
 		wantRole = "${{ vars['" + strings.TrimPrefix(destination.S3.RoleRef, "github:") + "'] }}"
+		wantOwner = objectBucketOwnerExpression(destination)
 		wantReader = bootReaderTokenExpression(destination)
 		permissions, err := githubStagePermissions(plan, stage)
 		if err != nil {
@@ -59,12 +73,18 @@ func validateObjectPublicationJob(plan *Plan, node Node, stage githubStage, job 
 		}
 	}
 	for key, value := range job.Env {
-		if strings.HasPrefix(key, "NVKR_S3_") && (key != "NVKR_S3_ROLE_ARN" || wantRole == "" || value != wantRole) {
+		if !strings.HasPrefix(key, "NVKR_S3_") {
+			continue
+		}
+		if wantRole == "" || (key != "NVKR_S3_ROLE_ARN" || value != wantRole) && (key != ObjectBucketOwnerEnv || wantOwner == "" || value != wantOwner) {
 			return e.New(e.CodeEngineCapability, "workload role must stay on its exact object publication job")
 		}
 	}
 	if job.Env["NVKR_S3_ROLE_ARN"] != wantRole {
 		return e.New(e.CodeEngineCapability, "object workload role differs from its configured reference")
+	}
+	if job.Env[ObjectBucketOwnerEnv] != wantOwner {
+		return e.New(e.CodeEngineCapability, "object bucket owner differs from its configured reference")
 	}
 	if job.Env[BootReaderTokenEnv] != wantReader {
 		return e.New(e.CodeEngineCapability, "boot serving reader must stay on its exact selective phase job")

@@ -1,9 +1,7 @@
 # NVKR v1 acceptance specification
 
 This specification owns M1–M4 artifact scope, numbered acceptance criteria, approved fallbacks and
-completion requirements. The [roadmap](milestones.md) summarizes outcomes; the
-[implementation record](adr/reconciliation/README.md) owns current support and operational evidence. Current
-ADRs own the engineering contracts. Candidate success is not
+completion requirements. The [roadmap](milestones.md) summarizes outcomes; current ADRs own the engineering contracts. Candidate success is not
 organizational approval or complete milestone acceptance.
 
 **What NVKR v1 is.** A generator and evidence layer. From a digest-pinned Definition of NVKE and AICR artifacts and a
@@ -22,8 +20,7 @@ workflows; consumers verify the results with standard tooling and no NVKR softwa
   authenticated build/evidence checks while retaining producer-only disk scope. The
   approved initial scope
   defers strict inspection and material reconciliation; scope approval is not organizational ADR ratification.
-  ARM64 is an implementation extension recorded in the
-  [implementation record](adr/reconciliation/native-arc-disk-route.md#native-arc-disk-route). Any additional architecture explicitly selected
+  ARM64 is an implementation extension. Any additional architecture explicitly selected
   by a Definition remains mandatory for that Run and Release; the product floor cannot waive its completeness.
   The selected execution route must admit the OS build's
   virtualization and privilege requirements; broader upstream architecture support does not expand this scope.
@@ -35,8 +32,9 @@ workflows; consumers verify the results with standard tooling and no NVKR softwa
   evidence, but do not make an aggregate OS image reproducible. v1 does not consume qualified reproduction
   evidence. A rebuilt disk with matching traced materials and inspected contents is content-validated; its exact
   QCOW2 digest is still a new Artifact identity.
-- Verification by a consumer means `cosign verify` and `cosign verify-attestation` (provenance and, from M3,
-  qualification evidence) succeed on a machine with only cosign installed, using the published signer identities
+- Verification by a consumer means `cosign verify-attestation --type https://sigstore.dev/cosign/sign/v1`
+  and `cosign verify-attestation` (provenance and, from M3, qualification evidence) succeed on a machine
+  with only cosign installed, using the published signer identities
   and issuer. A Verification Policy names its acceptance scope explicitly: *artifact publication* (exact
   published bytes, build identity, signature and production provenance; the M1 scope) or *release* (artifact
   publication plus qualification identity and verdicts, manifest membership and revocation state; the M3/M4
@@ -49,7 +47,7 @@ workflows; consumers verify the results with standard tooling and no NVKR softwa
   virtualization-pool exception for disk jobs. Pool isolation and capacity require separate evidence.
 - Evidence for every acceptance criterion is a workflow run URL plus, where a consumer can check the criterion, a
   consumer-side verification transcript, and, for negative criteria, the run log showing the refusal and its error
-  code. All of it is recorded in the evidence log and referenced from the implementation record.
+  code. The release notes link this evidence through PR descriptions and Run links.
 
 **Public objects.**
 
@@ -76,8 +74,8 @@ signed Release manifest in M4 strengthen v1 acceptance without claiming qualifie
 
 The *decision records* state the current engineering contracts directly; each
 v1 contract lives in the record that owns the topic (signing, publication, provenance, source lanes, evidence
-tiers, generated pipelines, release tags). The *implementation record* tracks support, the *evidence log* records
-actual runs, and *consumer instructions* describe independent verification.
+tiers, generated pipelines, release tags). PR descriptions, Run links and release notes record actual runs, and *consumer instructions*
+describe independent verification.
 
 ## Artifact scope
 
@@ -158,8 +156,9 @@ pushes everything to OCI, and verifies it. Acceptance requires every signing and
   failed, any required output is missing or differs from its observed digest after job transport, any SBOM or
   observation is malformed or substituted, or the provenance predicate does not match the admitted plan. Job
   success and a successful artifact download are not completion.
-- **Verification step.** `cosign verify` and `cosign verify-attestation` against the published reference with the
-  pinned identity and issuer; the workflow fails if either fails.
+- **Verification step.** `cosign verify-attestation --type https://sigstore.dev/cosign/sign/v1` and
+  `cosign verify-attestation --type slsaprovenance1` against the published reference with the pinned
+  identity and issuer; the workflow fails if either fails.
 - **Trigger and credential model.** Pull requests from branches in this repository build and package only; the
   only credential they hold is the read-only mirror-fetch credential, present on fetch steps only; they request no
   OIDC token and have no registry-push credential or environment access. Pull requests from forks run the
@@ -178,7 +177,7 @@ any CI engine other than GitHub Actions.
 1. A run of the generated workflow on a GitHub-hosted runner, triggered by a push to the default branch, is green end to end.
 2. The run's provenance names the NVKE repository, commit, and tree hash, each equal to the value in the committed definition; the run log shows the tree-hash check passing before the build step; the built NVKE CLI is the subject of the published reference.
 3. The published reference carries a keyless cosign signature and an SLSA v1 production-provenance attestation whose builder identity is the committed workflow path and ref, whose invocation identifies the run, whose build type is `hermetic-build`, whose external parameters name the Definition, Environment and plan identities, whose resolved dependencies name the NVKE commit, tree hash and toolchain image digest, and whose internal parameters record a real (not dry-run) signing mode and the pipeline helper digest. The Run and its Release record the evidence tier `pipeline-attested`.
-4. On a clean machine with only cosign, `cosign verify` and `cosign verify-attestation --type slsaprovenance1` succeed against the published digest with the published identity and issuer. The same publication passes the artifact-publication acceptance scope; the release scope is reported as unavailable, not as passed.
+4. On a clean machine with only cosign, `cosign verify-attestation --type https://sigstore.dev/cosign/sign/v1` and `cosign verify-attestation --type slsaprovenance1` succeed against the published digest with the published identity and issuer. The same publication passes the artifact-publication acceptance scope; the release scope is reported as unavailable, not as passed.
 5. The committed workflow is pinned: the regeneration check passes; every action reference is a full commit SHA; regenerating from the same Definition, Environment and generator version yields byte-identical workflows; and every job verifies the pipeline helper's digest before running it, shown once by a job that fails on a wrong digest.
 6. A pull request run (including one from a fork) completes with read-only token permissions, runs no publish, sign, attest, or verify step, requests no OIDC token, and the registry shows no new digests or tag changes afterwards; the mirror-fetch credential is absent from every build, package, and check step's environment.
 
@@ -186,9 +185,9 @@ any CI engine other than GitHub Actions.
 - Continuous integration is green on Linux: the full automated test suite including concurrency-safety checks, static analysis, and the regeneration check. Tests cover the signing step refusing a digest that differs from the run record, the build step's re-hash rejecting altered bytes, the fetch credential being absent from every build step, and finalization refusing a Run whose required output is missing or altered after job transport or whose provenance predicate does not match the plan.
 - An independent review of the trust-bearing code (pipeline helper, signing adapter, provenance predicate, finalization, signing and verification steps, trigger and credential model) is closed with no open critical findings.
 - The decision records that define the `pipeline-attested` tier and the three source lanes, the production-provenance predicate, the keyless signing model and the cosign executable pin, the trigger, identity, and credential rules, the private-mirror arrangement, and the v1 relaxation of builder-profile and byte-identity requirements are approved by named deciders; contributor guidance points to them.
-- Repository settings are captured in the evidence log: branch protection requiring review on the default branch; code ownership over the workflows, generator, helper, and signing code; publish and sign jobs confined to a protected environment restricted to the default branch and manual dispatch.
+- Repository settings for the release Run are captured and linked from the release notes: branch protection requiring review on the default branch; code ownership over the workflows, generator, helper, and signing code; publish and sign jobs confined to a protected environment restricted to the default branch and manual dispatch.
 - Consumer instructions are published: the exact commands, the build-workflow identity, the issuer, and the registry access needed.
-- The evidence log records the run URL, commit, definition digest, published reference, cosign version and digest, the consumer transcript, and the transparency-log index.
+- The release notes link the run URL, commit, definition digest, published reference, cosign version and digest, the consumer transcript, and the transparency-log index.
 
 ---
 
@@ -262,14 +261,14 @@ incomplete; a build failure cannot create an implicit deferral.
 **Acceptance criteria**
 1. The native AMD64 OS image is published as one signed, attested disk-image artifact built from its pinned NVKE commit. Its provenance identifies the source commit, tree hash and wrapped-build scope; exact-subject producer/material evidence and consumer verification succeed. An admitted acquired-disk fallback preserves the pinned bytes and carries acquisition provenance. Inspection is reported honestly and is outside the M3 MVP. Any additional disk selected by the Definition independently satisfies the same delivery and evidence checks.
 2. Every artifact-matrix row assigned to artifact breadth that is not inside the OS image and not deferred by a recorded decision (nvke-controller, NVKE container images, Helm, spire-agent if acquired, third-party images, NVKE chart packages, operator tooling package) is published under a digest-pinned reference, signed, carries provenance for its source lane, passes the workflow's verification step, and passes consumer verification. Every acquired artifact's lockfile pin equals its published digest; every built artifact's run-record digest equals its published digest. Each selected disk's provenance binds its selected source and material inputs; every required inside-image component is accounted for in those production inputs. Missing producer/material evidence or a digest mismatch fails acceptance; producer-only evidence cannot claim an inspected inventory.
-3. nvke-controller and NVKE container images are either built (`wrapped-build`, provenance naming the NVKE commit and tree hash) or, under the Sep 10 fallback, mirrored by digest and recorded as `acquired`. For each nvke-controller, NVKE, and third-party image, `docker pull` by digest succeeds and `cosign verify` passes. A second default-branch run with no pin changes skips every already-present image and blob (each skip in the run log) and every pre-existing tag resolves to the same digest afterwards.
+3. nvke-controller and NVKE container images are either built (`wrapped-build`, provenance naming the NVKE commit and tree hash) or, under the Sep 10 fallback, mirrored by digest and recorded as `acquired`. For each nvke-controller, NVKE, and third-party image, `docker pull` by digest succeeds and `cosign verify-attestation --type https://sigstore.dev/cosign/sign/v1` passes. A second default-branch run with no pin changes skips every already-present image and blob (each skip in the run log) and every pre-existing tag resolves to the same digest afterwards.
 4. The operator tooling package is published as one signed, attested OCI artifact and passes consumer verification. The same Run's Release binds every required output to its exact published digest and evidence. Consumer verification rejects any missing, extra or substituted output. An approved deferred artifact remains explicitly recorded in the requirements and qualification evidence; it cannot be reported as a successful output.
 5. Criteria 1-4 are satisfied by a single default-branch run identified by one run URL. Partial retries may retain authenticated successful outputs from earlier attempts of that run, with unchanged inputs and original evidence. Artifacts from different runs cannot be combined to satisfy this criterion.
 
 **Definition of done**
 - Tests cover tag-move refusal for image, blob, and package pushes; skip-if-present idempotency; wrapped-build policy rejecting undeclared privilege, network or credentials before any output is written; the credential-free build phase; release membership rejecting a member digest that differs from the published digest; optional embedded metadata that is omitted, agrees with its pinned upstream reference, or fails because referenced upstream metadata is missing, malformed or inconsistent.
-- The evidence log has one row per artifact-matrix row: published reference and digest with its source lane, "inside the OS image" (node-agent, Kubernetes, CNI, and spire-agent if so decided), or the deferral reason and date; plus the single run URL from criterion 5 and the consumer transcripts from criteria 1-4.
-- Every fallback taken and every deferral is recorded in the owning decision record, the implementation record, and this specification's artifact source/delivery matrix.
+- The release notes link evidence for each artifact-matrix row: published reference and digest with its source lane, "inside the OS image" (node-agent, Kubernetes, CNI, and spire-agent if so decided), or the deferral reason and date; plus the single run URL from criterion 5 and the consumer transcripts from criteria 1-4.
+- Every fallback taken and every deferral is recorded in the owning decision record and this specification's artifact source/delivery matrix.
 - An independent review of the publication code, the wrapped-build policy (where privilege and network are allowed, and that no credential is present), and the definition and lockfile changes is closed.
 - The OS-build feasibility result (entrypoint, container, privilege, network, disk, wall time, output size, registry blob limit) and the owner decisions (OS build path, NVKE image path, spire-agent placement, NVKE images outside the OS image) are recorded.
 
@@ -360,8 +359,8 @@ results bound to exact artifact subjects; missing or failing required results bl
 - Consumer instructions identify the build and qualification identities and issuer, and explain independent
   verification and rejection of absent, incomplete or mismatched evidence.
 - The positive Run, per-artifact evidence, independent consumer transcript and controlled failures are linked.
-- The qualification evidence schema and reduced milestone scope are recorded in the owning decisions,
-  implementation record and this specification. M4 integration consumes the failure contract; implementing
+- The qualification evidence schema and reduced milestone scope are recorded in the owning decisions and this
+  specification. M4 integration consumes the failure contract; implementing
   M4 first is not a prerequisite for closing M3 acceptance.
 
 ---
@@ -429,13 +428,13 @@ anti-rollback guarantees on revocation; cluster-scoped qualification.
 4. A dispatch with a new release-tag input and a source-manifest reference publishes a manifest under the requested tag whose member digests are identical to the source manifest's, without running any build or acquisition job; consumer verification of the new manifest succeeds.
 5. Two default-branch runs started for different commits within the same window both complete: each creates its own immutable tag exactly once, no existing tag moves, the channel tag ends at the manifest chosen by the recorded winner rule, and the run logs show the conditional tag creation. A run for the same commit started while the first is still publishing records "already released" and publishes no second manifest.
 6. A release run cancelled after the manifest is published and before the channel tag moves leaves the immutable tag resolving to the manifest and the channel unchanged; the re-run records "already released", moves the channel, and publishes nothing new. The run, plan and subject records for the interrupted attempt are retrievable from the durable store after the CI log has expired or been deleted.
-7. A revocation dispatch against a released manifest digest attaches a signed revocation marker under the qualification identity, the channel tag no longer resolves to that digest, the immutable tag still does, `cosign verify` against the revoked digest still succeeds, and release-scope consumer verification of the revoked digest fails naming the revocation. A revocation dispatch from a pull-request ref or without the qualification environment is refused.
+7. A revocation dispatch against a released manifest digest attaches a signed revocation marker under the qualification identity, the channel tag no longer resolves to that digest, the immutable tag still does, `cosign verify-attestation --type https://sigstore.dev/cosign/sign/v1` against the revoked digest still succeeds, and release-scope consumer verification of the revoked digest fails naming the revocation. A revocation dispatch from a pull-request ref or without the qualification environment is refused.
 
 **Definition of done**
 - Tests cover the pin refresh end to end on a fixture definition and lockfile, deterministic serialization of the release manifest, the "already released" no-op on a re-run, tag immutability and conditional tag creation against a registry, the channel winner rule, the interrupted-publication re-run, the revocation marker's shape and role, and release-scope verification rejecting a revoked digest.
 - An independent review of the release step, the pin tooling, the revocation dispatch's identity and environment restriction, and the pin-update workflow (App permission scope, key storage and rotation, least privilege, code-owner approval required, and the repository settings that protect the pull-request branch) is closed before the release run is declared evidence; the final decision-record text is reviewed.
-- The evidence log records the pull request URL, run URLs, manifest reference, consumer transcripts, the tag-move refusal, the overlapping-run and interrupted-run logs, and the revocation transcript.
-- The owning decision records are final, including the release-manifest and revocation-marker schemas registered before implementation, the tag rule, the winner rule and the durable-record store and retention period; the implementation record, contributor guidance (including the explicit list of capabilities excluded from v1), and this specification's artifact source/delivery matrix match what shipped.
+- The release notes link the pull request URL, run URLs, manifest reference, consumer transcripts, the tag-move refusal, the overlapping-run and interrupted-run logs, and the revocation transcript.
+- The owning decision records are final, including the release-manifest and revocation-marker schemas registered before implementation, the tag rule, the winner rule and the durable-record store and retention period; contributor guidance (including the explicit list of capabilities excluded from v1) and this specification's artifact source/delivery matrix match what shipped.
 
 ---
 

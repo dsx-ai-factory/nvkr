@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-local-upstream-ovn",
-  "requiresCatalogDigest": "sha256:a07423692f8a5a5d46a6e58d619f82c7a0406999f98cc0090ce38b56011a7cfd",
+  "requiresCatalogDigest": "sha256:ee058aec9805c924b3f3842ea1514fd167ad989c3981970e5c6e7c87f16a45fb",
   "components": {
     "nvke-cni-ovn": {
       "component": {
@@ -52,7 +52,7 @@
         "tag": "v1.4.0",
         "commit": "d6a3812d1bc1c36bf24c7eda0e86e9b13d84907d",
         "treeHash": "ce0cb49cd14f2fc260457e61a5a222c027a07f79",
-        "toolchainImage": "moby/buildkit@sha256:80b15f0735e87bab7bf59ec4d695dfb4a7cfb25521cf56dc75d6f256285b63ef",
+        "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
         "outputType": "oci-image",
         "buildCommand": [
           "sh",

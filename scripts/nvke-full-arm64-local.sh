@@ -263,7 +263,7 @@ if [[ "${conformance}" == 1 ]]; then definition="${definition%.json}-conformance
 if [[ "${lane}" == all || "${lane}" == os || "${lane}" == simulator || "${lane}" == site ]]; then
   # Admit the compiled selection before building/loading/probing a replacement
   # toolchain. The narrow utility bootstrap above supplies this Plan owner.
-  plan_command=("${runner}" run plan --definition "${definition}" --environment "${environment}" --json)
+  plan_command=("${runner}" run plan --definition "${definition}" --environment "${environment}" --format json)
   print_nvkr_command "${plan_command[@]}"
   "${plan_command[@]}" >"${bootstrap}/baseline-plan.json"
   graph_command=("${runner}" run graph --plan "${bootstrap}/baseline-plan.json" --view complete --format mermaid)
@@ -317,7 +317,7 @@ if [[ "${lane}" == all || "${lane}" == os || "${lane}" == simulator || "${lane}"
   definition="${bootstrap}/definition.json"
   fi
 fi
-selected_plan_command=("${runner}" run plan --definition "${definition}" --environment "${environment}" --json)
+selected_plan_command=("${runner}" run plan --definition "${definition}" --environment "${environment}" --format json)
 print_nvkr_command "${selected_plan_command[@]}"
 "${selected_plan_command[@]}" >"${bootstrap}/selected-plan.json"
 if [[ "${lane}" == all || "${lane}" == os || "${lane}" == simulator || "${lane}" == site ]]; then

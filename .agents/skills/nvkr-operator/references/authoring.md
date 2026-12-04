@@ -2,8 +2,7 @@
 
 Translate the requested outcome into named outputs and supported capabilities before choosing files. Read the
 selected revision's [catalog guide](../../../../docs/catalogs-and-components.md), [concept
-reference](../../../../docs/user-concepts.md), [input index](../../../../inputs/README.md), and the nearest maintained example. Consult
-[reconciliation](../../../../docs/adr/reconciliation/README.md) for execution/evidence limits. Customer requests for
+reference](../../../../docs/user-concepts.md), [input index](../../../../inputs/README.md), and the nearest maintained example. Customer requests for
 "recipes" usually mean catalog producers; do not introduce a retired authored Recipe schema.
 
 For AICR, read the [maintained bundle inputs](../../../../inputs/definitions/accelerated-clusters/README.md). Select exact upstream
@@ -63,13 +62,16 @@ The normal validation sequence uses:
 
 ```sh
 bin/nvkr definition validate --definition <definition-file>
-bin/nvkr run plan --definition <definition-file> --environment <environment-file> --json
+bin/nvkr run plan --definition <definition-file> --environment <environment-file> --format json
 bin/nvkr run diff --before <baseline-plan> --after <changed-plan> --format json
 ```
 
-Angle-bracket values are placeholders, not runnable examples. Save `run plan --json` stdout unchanged as the
+Angle-bracket values are placeholders, not runnable examples. Save `run plan --format json` stdout unchanged as the
 canonical Plan; pretty JSON is display-only. For newly created inputs without a valid baseline, explain their
 new required outputs instead of fabricating a comparison.
+
+Use `catalog inspect --catalog <catalog-dir> <component>` to read a component and its material closure.
+Use `catalog inspect --catalog <catalog-dir> --source <source>` for the validated source pin as JSON.
 
 For source changes, inspect `catalog pin --help` and `catalog bump --help`; use their documented `--check`
 preview where supported, then apply the explicitly requested update. Source pin flags precede the positional
