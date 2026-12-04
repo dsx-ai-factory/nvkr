@@ -87,12 +87,13 @@ not an independent observation. The root binds every output's reference and dige
 digest gets the bytes the plan names. The full artifact check of ADR-16 (release gates) remains the authority for
 membership.
 
-A source is kept for the output whose SBOM names it. The same component can resolve to another source in a
-sibling output, such as a variant that overlays a different pin, so sources are never merged across outputs. A
-component's SBOM appears once for each evidence stage, and the stages must record the same source. The reading
-fails closed when a from-source SBOM lacks any of the four properties, which is how a release built before
-SBOMs recorded the tag presents, when an SBOM is bound to an output the release does not list, and when two
-stages of one component disagree.
+A source is kept for the output and platform whose SBOM names it. The same component can resolve to another
+source in a sibling output, such as a variant that overlays a different pin, and in another platform child of one
+image index, so sources are never merged across outputs or platforms. A component's SBOM appears once for each
+evidence stage, and the stages of one output, platform and component must agree, including on whether the
+component was built from a source at all. The reading fails closed when a from-source SBOM lacks any of the four
+properties, which is how a release built before SBOMs recorded the tag presents, when an SBOM is bound to an
+output the release does not list, and when two stages of one component disagree.
 
 The reading is split by ownership. `lifecycle` authenticates the root and returns the outputs the root lists, each
 with its sources read from its SBOMs. Planning groups and orders them as it needs. The reading is an in-process

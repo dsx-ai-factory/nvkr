@@ -369,6 +369,63 @@ func TestEvidenceSourcesKeepsEachOutputsOwnSource(t *testing.T) {
 	}
 }
 
+// evidenceOn is evidence for one platform child of an image index.
+func evidenceOn(platform, component, tag string, outputs ...string) delivery.PublicationEvidence {
+	ev := evidenceFor(component, tag, outputs...)
+	ev.Binding.Platform = platform
+	ev.Source.Commit = strings.Repeat(string(tag[len(tag)-1]), 40)
+	return ev
+}
+
+// An image index can bind one component at different revisions in its amd64 and
+// arm64 children, and each child's source is kept apart.
+func TestEvidenceSourcesKeepsEachPlatformChildsSource(t *testing.T) {
+	listed := []delivery.PublicationOutput{{Output: delivery.Output{Name: "index"}}}
+	evidence := []delivery.PublicationEvidence{
+		evidenceOn("linux/amd64", "svc", "v1.0.1", "index"), evidenceOn("linux/amd64", "svc", "v1.0.1", "index"),
+		evidenceOn("linux/arm64", "svc", "v1.0.2", "index"), evidenceOn("linux/arm64", "svc", "v1.0.2", "index"),
+	}
+	got, err := evidenceSources(listed, evidence)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources := got["index"]
+	if len(sources) != 2 || sources[0].Platform != "linux/amd64" || sources[0].Tag != "v1.0.1" || sources[1].Platform != "linux/arm64" || sources[1].Tag != "v1.0.2" {
+		t.Fatalf("sources = %+v, want one for each platform with its own tag", sources)
+	}
+	// The stages of one platform still have to agree.
+	evidence[1] = evidenceOn("linux/amd64", "svc", "v1.0.9", "index")
+	if _, err := evidenceSources(listed, evidence); err == nil {
+		t.Fatal("two stages of one platform that record different sources were accepted")
+	} else {
+		assertCode(t, err, e.CodeVerifyFailed)
+	}
+}
+
+// A component that one stage records as built from a source and another stage
+// records as built from none is a disagreement, not a source.
+func TestEvidenceSourcesRefusesStagesThatDisagreeAboutHavingASource(t *testing.T) {
+	listed := []delivery.PublicationOutput{{Output: delivery.Output{Name: "one"}}}
+	acquired := delivery.PublicationEvidence{Binding: delivery.EvidenceBinding{Component: "ctl", Outputs: []string{"one"}}}
+	for name, evidence := range map[string][]delivery.PublicationEvidence{
+		"a source first":  {evidenceFor("ctl", "v1.0.0", "one"), acquired},
+		"a source second": {acquired, evidenceFor("ctl", "v1.0.0", "one")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := evidenceSources(listed, evidence)
+			if err == nil {
+				t.Fatalf("sources were returned: %+v", got)
+			}
+			assertCode(t, err, e.CodeVerifyFailed)
+		})
+	}
+	// Stages that agree that there is no source leave the component without one.
+	got, err := evidenceSources(listed, []delivery.PublicationEvidence{acquired, acquired})
+	if err != nil || len(got) != 0 {
+		t.Fatalf("a component built from no source produced %+v, %v", got, err)
+	}
+}
+
 func TestEvidenceSourcesFailsClosed(t *testing.T) {
 	listed := []delivery.PublicationOutput{{Output: delivery.Output{Name: "one"}}}
 	missing := func(edit func(*delivery.PublicationSource)) delivery.PublicationEvidence {

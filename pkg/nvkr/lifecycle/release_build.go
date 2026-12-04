@@ -5,7 +5,6 @@ package lifecycle
 
 import (
 	"context"
-	"regexp"
 	"slices"
 	"sort"
 
@@ -16,10 +15,14 @@ import (
 
 // PublishedSource is a source one output was built from, as the output's own
 // SBOM records it. Tag is the exact git tag the pin resolved, module prefix
-// included. The SBOM is bound to the output by the signed root, but it is not
-// verified here beyond that binding.
+// included. Platform is the platform of the image-index child the SBOM describes,
+// and is empty for an output with no platform children, so an index whose
+// children were built from different revisions keeps each one apart. The SBOM is
+// bound to the output by the signed root, but it is not verified here beyond that
+// binding.
 type PublishedSource struct {
 	Component string `json:"component"`
+	Platform  string `json:"platform,omitempty"`
 	Repo      string `json:"repo"`
 	Tag       string `json:"tag"`
 	Commit    string `json:"commit"`
@@ -131,9 +134,7 @@ func readReleaseBuildWithPolicy(ctx context.Context, reference string, policy Qu
 	if authenticateRoot == nil {
 		return ReleaseBuild{}, e.New(e.CodeInternal, "release build dependencies are incomplete")
 	}
-	builder := "https://github.com/" + policy.Source.Repository + "/" + policy.Source.Workflow + "@refs/heads/" + policy.Source.DefaultBranch
-	trust := VerificationPolicy{Lane: LanePipeline, Scope: ScopeAuthenticity, IdentityRegexp: "^" + regexp.QuoteMeta(builder) + "$", Issuer: "https://token.actions.githubusercontent.com"}
-	claims, err := authenticateRoot(ctx, reference, trust)
+	claims, err := authenticateRoot(ctx, reference, hostedProducerTrust(policy))
 	if err != nil {
 		return ReleaseBuild{}, err
 	}
@@ -237,42 +238,63 @@ func rootOutputs(listed []delivery.PublicationOutput, evidence []delivery.Public
 
 // evidenceSources reads the source each from-source component of each output
 // resolved from the SBOMs the root binds to that output. The same component can
-// resolve to another source in a sibling output's build, so a source is kept per
-// output and never merged across outputs. A component's SBOM appears once for
-// each evidence stage, and the stages must agree.
+// resolve to another source in a sibling output's build, and in another platform
+// child of one image index, so a source is kept per output and platform and never
+// merged across either. A component's SBOM appears once for each evidence stage,
+// and the stages of one output, platform and component must agree, including on
+// whether the component was built from a source at all. It reads a complete
+// inspection, in which an evidence object with no source describes a component
+// that was not built from one, and not evidence that was left unchecked.
 func evidenceSources(listed []delivery.PublicationOutput, evidence []delivery.PublicationEvidence) (map[string][]PublishedSource, error) {
 	names := make(map[string]bool, len(listed))
 	for _, o := range listed {
 		names[o.Name] = true
 	}
-	type slot struct{ output, component string }
-	found := map[slot]PublishedSource{}
+	type slot struct{ output, platform, component string }
+	// recorded is what one stage says about a slot. A stage that records no
+	// source is kept, so a slot whose stages disagree about having one is refused.
+	type recorded struct {
+		built  bool
+		source PublishedSource
+	}
+	found := map[slot]recorded{}
 	for _, item := range evidence {
-		if item.Source == nil {
-			continue
-		}
-		component := item.Binding.Component
-		source := PublishedSource{Component: component, Repo: item.Source.Repo, Tag: item.Source.Tag, Commit: item.Source.Commit, TreeHash: item.Source.TreeHash}
-		if component == "" || source.Repo == "" || source.Tag == "" || source.Commit == "" || source.TreeHash == "" {
-			return nil, e.New(e.CodeProvenanceMissing, "the SBOM of component %q does not record its source repository, tag, commit and tree hash", component)
+		component, platform := item.Binding.Component, item.Binding.Platform
+		var stage recorded
+		if item.Source != nil {
+			stage = recorded{built: true, source: PublishedSource{
+				Component: component, Platform: platform,
+				Repo: item.Source.Repo, Tag: item.Source.Tag, Commit: item.Source.Commit, TreeHash: item.Source.TreeHash,
+			}}
+			s := stage.source
+			if component == "" || s.Repo == "" || s.Tag == "" || s.Commit == "" || s.TreeHash == "" {
+				return nil, e.New(e.CodeProvenanceMissing, "the SBOM of component %q does not record its source repository, tag, commit and tree hash", component)
+			}
 		}
 		for _, output := range item.Binding.Outputs {
 			if !names[output] {
 				return nil, e.New(e.CodeVerifyFailed, "the SBOM of component %q is bound to output %q, which the release does not list", component, output)
 			}
-			key := slot{output, component}
-			if prior, ok := found[key]; ok && prior != source {
-				return nil, e.New(e.CodeVerifyFailed, "output %q has two SBOMs for component %q that record different sources", output, component)
+			key := slot{output, platform, component}
+			if prior, ok := found[key]; ok && prior != stage {
+				return nil, e.New(e.CodeVerifyFailed, "output %q has two SBOMs for component %q on platform %q that disagree about the source it was built from", output, component, platform)
 			}
-			found[key] = source
+			found[key] = stage
 		}
 	}
 	out := map[string][]PublishedSource{}
-	for key, source := range found {
-		out[key.output] = append(out[key.output], source)
+	for key, stage := range found {
+		if stage.built {
+			out[key.output] = append(out[key.output], stage.source)
+		}
 	}
 	for _, list := range out {
-		sort.Slice(list, func(i, j int) bool { return list[i].Component < list[j].Component })
+		sort.Slice(list, func(i, j int) bool {
+			if list[i].Component != list[j].Component {
+				return list[i].Component < list[j].Component
+			}
+			return list[i].Platform < list[j].Platform
+		})
 	}
 	return out, nil
 }

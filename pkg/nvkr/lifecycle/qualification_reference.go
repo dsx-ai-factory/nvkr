@@ -79,6 +79,15 @@ func prepareQualificationReference(ctx context.Context, reference, policyPath st
 	return policy, consumer, nil
 }
 
+// hostedProducerTrust is the trust a release root is verified under: the policy's
+// hosted producer workflow on its default branch, signed through GitHub Actions.
+// Both readers of a published release take their trust from this one derivation,
+// and each keeps its own policy admission and verification steps.
+func hostedProducerTrust(policy QualificationPolicy) VerificationPolicy {
+	builder := "https://github.com/" + policy.Source.Repository + "/" + policy.Source.Workflow + "@refs/heads/" + policy.Source.DefaultBranch
+	return VerificationPolicy{Lane: LanePipeline, Scope: ScopeAuthenticity, IdentityRegexp: "^" + regexp.QuoteMeta(builder) + "$", Issuer: "https://token.actions.githubusercontent.com"}
+}
+
 func admitQualificationReference(reference string) error {
 	if strings.Contains(reference, "://") {
 		return e.New(e.CodeUnverifiedRef, "qualification publication requires an OCI reference, not a URL")
@@ -107,8 +116,7 @@ func checkQualificationReferenceWithPolicy(ctx context.Context, reference string
 	if authenticate == nil || checkRun == nil {
 		return nil, nil, e.New(e.CodeInternal, "qualification reference dependencies are incomplete")
 	}
-	builder := "https://github.com/" + policy.Source.Repository + "/" + policy.Source.Workflow + "@refs/heads/" + policy.Source.DefaultBranch
-	trust := VerificationPolicy{Lane: LanePipeline, Scope: ScopeAuthenticity, IdentityRegexp: "^" + regexp.QuoteMeta(builder) + "$", Issuer: "https://token.actions.githubusercontent.com"}
+	trust := hostedProducerTrust(policy)
 	authenticated, err := authenticate(ctx, reference, trust)
 	if err != nil {
 		return nil, nil, err
