@@ -24,10 +24,13 @@ func TestToolchainAccessClassification(t *testing.T) {
 	}{
 		{"private repository", "ghcr.io/example/tools", true, ""},
 		{"private child", "ghcr.io/example/tools/packer", true, ""},
+		{"private tagged child", "ghcr.io/example/tools/packer:v1.0.0", true, ""},
 		{"public shorthand", "golang", false, ""},
+		{"public tagged shorthand", "golang:1.27.4", false, ""},
 		{"public explicit", "docker.io/library/golang", false, ""},
 		{"public canonical", "index.docker.io/library/golang", false, ""},
 		{"foreign owner", "ghcr.io/foreign/tools/packer", false, e.CodeEngineCapability},
+		{"foreign tagged owner", "ghcr.io/foreign/tools/packer:v1.0.0", false, e.CodeEngineCapability},
 		{"owner lookalike", "ghcr.io/example-other/tools/packer", false, e.CodeEngineCapability},
 		{"root lookalike", "ghcr.io/example/tools-other/packer", false, e.CodeEngineCapability},
 		{"parent", "ghcr.io/example", false, e.CodeEngineCapability},

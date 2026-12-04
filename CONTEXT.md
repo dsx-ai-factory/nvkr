@@ -121,8 +121,7 @@ releases their named outputs through one Plan, Run and Release.
 [merge rules](docs/adr/0026-definition-composition.md#3-merge-rules-exact-union-never-precedence) and
 [member Release reuse](docs/adr/0026-definition-composition.md#6-reusing-already-published-member-releases-only-through-authenticated-acceptance-a-planned-follow-up);
 units U1–U8, including complete-composite hosted qualification with independent policies, are implemented
-and contract-tested. The [evidence ledger](docs/adr/reconciliation/adr-26.md#hosted-gpu-site-publication)
-owns hosted publication, qualification and independent consumer-acceptance status.
+and contract-tested.
 The composite supplies all maintained NVKE production, development and floating-source nightly bundles.
 The explicit ADR-26 U10 maintainer cutover supersedes the former retirement prerequisites; it does not
 establish independent consumer acceptance or change member Build identities.
@@ -239,8 +238,7 @@ scheduling structure, not a Definition, Run or Release, and never follows compos
 boundaries. It forwards original
 job results to the single finalizer; it does not authorize artifact acceptance. The complete Plan and required
 output set remain shared. The provider-independent execution graph owns membership, dependency conditions,
-partition validation and exact outcome accounting; adapters project this internal structure. Reconciliation
-records the full development execution and its hosted verification evidence. Qualification and full-product
+partition validation and exact outcome accounting; adapters project this internal structure. Qualification and full-product
 failure/cancellation recovery remain unproven.
 Production and development partial retries may transport retained same-Run artifacts from earlier attempts while preserving
 their original source bindings. Same-name candidates are bounded and authenticated before selecting the
@@ -348,6 +346,26 @@ Local sources select a Run workspace and do not accept publication references or
 Top-level `test` runs diagnostics, whereas `definition validate` checks static authored-input shape.
 Outputs remain descriptive and cannot authorize qualification or promotion.
 _Avoid_: Recipe, test dispatcher framework, verification policy
+
+**Validation plan**:
+A descriptive list of targets for one published release, produced by `release validation-plan` from the planners an
+authored directory lists. The release is read under a policy that authenticates its signed root. Each target names an
+executor and the inputs it takes. A plan carries no qualification authority and is distinct from the build Plan.
+_Avoid_: Run plan, qualification plan, test verdict
+
+**Target**:
+One entry of a validation plan, run as its own workflow job. Its inputs list every component the executor is
+given, each resolved to a version, a registry reference (digest-pinned when it comes from the release) or a served URL, and an origin.
+_Avoid_: Profile, stream, check
+
+**Planner**:
+A compiled, built-in implementation that turns a published release and its own configuration into targets.
+It runs nothing and claims no authority. The set is closed and is not a plugin mechanism.
+_Avoid_: Adapter, strategy, validator
+
+**Executor**:
+The workflow job that runs a target's inputs. It is named by a planners entry and is not NVKR code.
+_Avoid_: Planner, harness
 
 **Validator catalog**:
 A directory of validator registrations, organized as `{repository}/{suite-group}/{suite}.yaml`, separate from
@@ -457,8 +475,7 @@ canonical result describes that local check only. An explicitly configured demo 
 on successful qualification of its built attempt. The demo’s explicit `qualifyLocal` opt-in owns preparation and registry shutdown around qualification.
 Explicit demo setup can also generate disposable local keys
 and a Plan-bound policy from the maintained complete demo scope; this is local operator trust, not
-independent organizational approval. Setup files grant no verification receipt. Reconciliation records actual demo-tool execution,
-consumer verification, negative cases and the scope of deployment-gate testing separately.
+independent organizational approval. Setup files grant no verification receipt.
 External suites outside the MVP are reported as not evaluated, never passed; a required suite needs authenticated
 subject-bound evidence.
 _Avoid_: Qualified reproduction, disk-content inspection, cluster conformance, build success
@@ -561,7 +578,6 @@ acquisition of the tool. Defined in [ADR-27](docs/adr/0027-pinned-tool-producers
 [outputs](docs/adr/0027-pinned-tool-producers.md#5-outputs-one-file-or-a-producer-written-oci-layout);
 the file form and one layout root with its explicit regular-file material closure are implemented.
 AICR layouts pass a fixed, separately owned post-render integrity check before packaging.
-Execution and acceptance evidence are scoped in the ADR-27 reconciliation.
 _Avoid_: Run-wide pipeline tool, release executable output, build script
 
 **Internal tool artifact**:

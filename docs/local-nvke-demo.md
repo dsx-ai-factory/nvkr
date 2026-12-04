@@ -65,8 +65,7 @@ matching 1.36.3 suite image and tools.
 
 Site installation adds a controller startup probe through the source installer's
 Helm extension point so migrations can finish before HTTP liveness checks start.
-Its allowance follows the remaining operation budget; see the
-[implementation and evidence limits](adr/reconciliation/local-arm64-demo-presentation.md#local-arm64-demo-presentation).
+Its allowance follows the remaining operation budget.
 
 The native path remains a local diagnostic.
 Ordinary `build` and `e2e` select the host-matched Definition and Environment
@@ -88,8 +87,7 @@ creation. An ordinary Run without those outputs is rejected at admission.
 Local qualification retains its separate ARM64 evidence lane. Architecture contract tests and Plan compilation do not
 establish a completed AMD64 KVM deployment.
 A complete fresh Mac/Linux build, deployment and cleanup result has not yet been
-established for this candidate. See [current implementation and evidence](adr/reconciliation/README.md)
-and [remaining source-build gaps](full-nvke-source-build.md).
+established for this candidate. See [remaining source-build gaps](full-nvke-source-build.md).
 
 ## 1. Choose your Linux execution host
 
@@ -964,13 +962,11 @@ pins public SPIRE 1.14.1 and TPM plugin 1.9.0 archives. The NVKR adapter request
 revision `1.14.1+tpm1.9.0-5` with the source-built WLI v1.15.0 IMDS material and
 verifies the packaged executable's bytes and mode 0755. The selected NVKE source
 accepts that optional input; real package execution remains separate from these
-pins and contract tests. See the [source selection and evidence scope](adr/reconciliation/adr-22.md#nvidia-workload-identity-agent).
+pins and contract tests.
 Tenant nodes use join-token attestation and the site uses TPM. This wiring does
 not change those defaults or establish real IMDS attestation acceptance.
 
-The [implementation and evidence ledger](adr/reconciliation/local-arm64-demo-presentation.md#local-arm64-demo-presentation)
-owns the exact Ubuntu conformance result, completed cleanup, failed Mac attempt
-and limits of each recorded revision. Earlier retained-artifact diagnostics used
+Earlier retained-artifact diagnostics used
 a two-node tenant and do not establish the current four-guest conformance topology.
 
 `bin/nvkr definition inspect --definition <path>` prints each Definition's exact
