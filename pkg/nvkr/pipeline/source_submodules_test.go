@@ -8,12 +8,15 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/sourcegit"
 	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -27,6 +30,9 @@ func submoduleClosureFixture(t *testing.T) (ir.Node, string, RunOptions) {
 	if err := os.WriteFile(filepath.Join(dir, ".gitmodules"), []byte("[submodule \"z\"]\n path = third-party/z\n[submodule \"a\"]\n path = third-party/a\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Chmod(filepath.Join(dir, ".gitmodules"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	git("add", ".gitmodules")
 	for _, path := range []string{"third-party/z", "third-party/a"} {
 		git("update-index", "--add", "--cacheinfo", "160000,"+node.Commit+","+path)
@@ -35,6 +41,68 @@ func submoduleClosureFixture(t *testing.T) (ir.Node, string, RunOptions) {
 	node.Commit, node.TreeHash = git("rev-parse", "HEAD"), git("rev-parse", "HEAD^{tree}")
 	node.VendorSpecDigest, _ = fetchVendorSpecDigest(node)
 	return node, dir, withDefaults(opts)
+}
+
+func TestSubmoduleFixtureIgnoresProcessUmask(t *testing.T) {
+	if os.Getenv("NVKR_SUBMODULE_UMASK_HELPER") == "1" {
+		previous := syscall.Umask(0o077)
+		defer syscall.Umask(previous)
+		_, dir, _ := submoduleClosureFixture(t)
+		info, err := os.Stat(filepath.Join(dir, ".gitmodules"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o644 {
+			t.Fatalf("descriptor permissions = %o, want 644", info.Mode().Perm())
+		}
+		TestSubmoduleHostVendorAdmission(t)
+		return
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := exec.CommandContext(t.Context(), executable, "-test.run=^TestSubmoduleFixtureIgnoresProcessUmask$", "-test.timeout=60s")
+	command.Env = append(os.Environ(), "NVKR_SUBMODULE_UMASK_HELPER=1")
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("isolated umask regression: %v\n%s", err, output)
+	}
+}
+
+func TestSeedClosureChecksUseSelectedGitEnvironment(t *testing.T) {
+	for _, check := range []string{"seed descriptor", "restored closure"} {
+		t.Run(check, func(t *testing.T) {
+			fetch, dir, opts := submoduleClosureFixture(t)
+			if err := ensureSourceClosure(fetch, dir, opts, nil); err != nil {
+				t.Fatal(err)
+			}
+			receiptPath, err := sourceReceiptPath(opts.SourceRoot, fetch.Dest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			receipt, exists, err := readSourceReceiptContext(t.Context(), receiptPath)
+			if err != nil || !exists {
+				t.Fatalf("receipt: %t / %v", exists, err)
+			}
+			executable, err := exec.LookPath("git")
+			if err != nil {
+				t.Fatal(err)
+			}
+			environment, err := sourcegit.Baseline(filepath.Dir(executable))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", t.TempDir())
+			if check == "seed descriptor" {
+				err = verifySeedClosure(t.Context(), fetch, dir, receipt.VendorSpecDigest, receipt, filepath.Join(dir, ".git"), environment)
+			} else {
+				err = verifyRestoredClosure(t.Context(), fetch, dir, receipt.VendorSpecDigest, receipt, environment)
+			}
+			if err != nil {
+				t.Fatalf("selected Git environment was ignored: %v", err)
+			}
+		})
+	}
 }
 
 func TestSubmoduleOmissionAndRecordAreDeterministic(t *testing.T) {

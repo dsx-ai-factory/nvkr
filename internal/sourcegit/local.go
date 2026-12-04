@@ -74,6 +74,10 @@ func checkWorktreeIndexRecords(data []byte, maxEntries int) error {
 // belongs exclusively to dir; Git still owns each operation's argument grammar.
 // The caller owns execution and stop/join of the returned command.
 func LocalCommand(ctx context.Context, environment []string, dir string, args ...string) (*exec.Cmd, error) {
+	return localCommand(ctx, environment, dir, nil, args...)
+}
+
+func localCommand(ctx context.Context, environment []string, dir string, directory *os.File, args ...string) (*exec.Cmd, error) {
 	if ctx == nil {
 		return nil, e.New(e.CodeUsage, "local source Git requires a context")
 	}
@@ -86,6 +90,7 @@ func LocalCommand(ctx context.Context, environment []string, dir string, args ..
 	if dir != "" && (!filepath.IsAbs(dir) || filepath.Clean(dir) != dir || strings.ContainsRune(dir, os.PathListSeparator)) {
 		return nil, e.New(e.CodeEngineCapability, "local source Git requires a canonical absolute explicit repository directory without a search-path separator")
 	}
+	dir = localSubmoduleDirectory(dir, directory)
 	path, err := SearchPath(environment)
 	if err != nil {
 		return nil, err

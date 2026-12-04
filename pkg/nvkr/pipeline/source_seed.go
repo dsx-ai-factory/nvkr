@@ -110,9 +110,29 @@ func seedSourceWorkspace(ctx context.Context, root *os.File, seed ir.Node, seedR
 	if len(names) != 0 {
 		return e.New(e.CodeFetchFailed, "source seed destination is not empty")
 	}
+	consumerDescriptor, err := sourceFetchDescriptorPath(consumerDirectory.Fd())
+	if err != nil {
+		return err
+	}
+	consumerRootHandle, err := os.OpenRoot(consumerDescriptor)
+	if err != nil {
+		return e.Wrap(e.CodeFetchFailed, err, "holding source consumer cleanup root")
+	}
+	defer func() {
+		if err := consumerRootHandle.Close(); err != nil {
+			returnErr = errors.Join(returnErr, e.Wrap(e.CodeFetchFailed, err, "closing source consumer cleanup root"))
+		}
+	}()
 	if err := unix.Mkdirat(int(consumerDirectory.Fd()), ".git", 0700); err != nil {
 		return e.Wrap(e.CodeFetchFailed, err, "creating source consumer Git directory")
 	}
+	defer func() {
+		if returnErr != nil {
+			if err := consumerRootHandle.RemoveAll(".git"); err != nil {
+				returnErr = errors.Join(returnErr, e.Wrap(e.CodeFetchFailed, err, "cleaning failed source consumer Git metadata"))
+			}
+		}
+	}()
 	consumerGit, _, err := securepath.OpenChild(consumerDirectory, ".git", true)
 	if err != nil {
 		return e.Wrap(e.CodeFetchFailed, err, "holding source consumer Git directory")
@@ -137,7 +157,7 @@ func seedSourceWorkspace(ctx context.Context, root *os.File, seed ir.Node, seedR
 	if err != nil {
 		return err
 	}
-	if err := verifySeedClosure(ctx, seed, seedDescriptor, seedVendor, receipt, metadata, consumerGit); err != nil {
+	if err := verifySeedClosure(ctx, seed, seedDescriptor, seedVendor, receipt, metadata, environment, consumerGit); err != nil {
 		return err
 	}
 	if !reuseClosure {
@@ -161,7 +181,7 @@ func seedSourceWorkspace(ctx context.Context, root *os.File, seed ir.Node, seedR
 	if err != nil {
 		return err
 	}
-	if err := verifyRestoredClosure(ctx, consumer, path, consumerVendor, receipt); err != nil {
+	if err := verifyRestoredClosure(ctx, consumer, path, consumerVendor, receipt, environment); err != nil {
 		return err
 	}
 	if err := (Local{}).verifyTree(consumerPath, consumer, opts); err != nil {
@@ -186,7 +206,7 @@ func seedSourceWorkspace(ctx context.Context, root *os.File, seed ir.Node, seedR
 // gitDirectory selects only freshly reconstructed, integrity-checked pinned
 // metadata. Git compares that HEAD/index with the carrier's descriptor and checks
 // its gitlinks are uninitialized; carrier checkout metadata is never required.
-func verifySeedClosure(ctx context.Context, n ir.Node, dir, wantVendor string, receipt sourceReceipt, gitDirectory string, files ...*os.File) error {
+func verifySeedClosure(ctx context.Context, n ir.Node, dir, wantVendor string, receipt sourceReceipt, gitDirectory string, selectedEnvironment []string, files ...*os.File) error {
 	if receipt.Schema != sourceReceiptSchema || receipt.Commit != n.Commit || receipt.TreeHash != n.TreeHash || receipt.VendorSpecDigest != wantVendor {
 		return e.New(e.CodeFetchFailed, "source receipt for %q does not match the pinned fetch declaration", n.Dest)
 	}
@@ -194,7 +214,11 @@ func verifySeedClosure(ctx context.Context, n ir.Node, dir, wantVendor string, r
 	// Ordinary carriers keep their existing Git-free closure checks. Reconstruct
 	// and inspect descriptor authority only when a descriptor or omission exists.
 	if _, descriptorErr := os.Lstat(filepath.Join(dir, ".gitmodules")); !os.IsNotExist(descriptorErr) || len(receipt.IgnoredSubmodules) != 0 {
-		environment, err := sourcegit.Baseline(os.Getenv("PATH"))
+		searchPath, err := sourcegit.SearchPath(selectedEnvironment)
+		if err != nil {
+			return err
+		}
+		environment, err := sourcegit.Baseline(searchPath)
 		if err != nil {
 			return err
 		}

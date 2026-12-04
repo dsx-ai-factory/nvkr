@@ -201,7 +201,7 @@ func TestSeedCarrierDescriptorPolicy(t *testing.T) {
 				}
 				want, named = e.CodeFetchFailed, fetch.Dest
 			}
-			err = verifySeedClosure(t.Context(), fetch, dir, receipt.VendorSpecDigest, receipt, filepath.Join(metadataRoot, ".git"))
+			err = verifySeedClosure(t.Context(), fetch, dir, receipt.VendorSpecDigest, receipt, filepath.Join(metadataRoot, ".git"), nil)
 			if want == "" {
 				if err != nil {
 					t.Fatal(err)

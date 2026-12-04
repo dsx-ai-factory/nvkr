@@ -6,9 +6,11 @@ package sourcegit
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"unicode"
@@ -172,14 +174,46 @@ func CheckSubmodules(ctx context.Context, dir, executable string, environment, p
 // Git owner and returns its bounded, Git-decoded omission paths for transport.
 // It grants no receipt or source identity authority.
 func LocalSubmodules(ctx context.Context, environment []string, dir string) ([]string, error) {
-	command, err := LocalCommand(ctx, environment, dir, "ls-files")
+	return LocalSubmodulesHeld(ctx, environment, dir, nil)
+}
+
+// LocalSubmodulesHeld binds inspection to directory on Linux. Other platforms
+// recheck the pathname against the held directory before and after inspection.
+func LocalSubmodulesHeld(ctx context.Context, environment []string, dir string, directory *os.File) (paths []string, returnErr error) {
+	if directory != nil && runtime.GOOS != "linux" {
+		recheck := func() error {
+			held, heldErr := directory.Stat()
+			current, pathErr := os.Stat(dir)
+			if heldErr != nil || pathErr != nil || !os.SameFile(held, current) {
+				return e.New(e.CodeEngineCapability, "source submodule directory no longer matches its held checkout")
+			}
+			return nil
+		}
+		if err := recheck(); err != nil {
+			return nil, err
+		}
+		defer func() {
+			if err := recheck(); err != nil {
+				paths, returnErr = nil, err
+			}
+		}()
+	}
+	command, err := localCommand(ctx, environment, dir, directory, "ls-files")
 	if err != nil {
 		return nil, err
 	}
 	// Keep the ordinary owner's repository selection, callback admission and
 	// isolated environment. Remove only our fixed trailing operation so the
 	// existing submodule owner can issue its complete correspondence queries.
-	return CheckSubmodules(ctx, dir, command.Path, command.Env, command.Args[1:len(command.Args)-1])
+	return CheckSubmodules(ctx, localSubmoduleDirectory(dir, directory), command.Path, command.Env, command.Args[1:len(command.Args)-1])
+}
+
+func localSubmoduleDirectory(dir string, directory *os.File) string {
+	if directory != nil && runtime.GOOS == "linux" {
+		// Children address the parent's held descriptor while the query runs.
+		return fmt.Sprintf("/proc/%d/fd/%d/.", os.Getpid(), directory.Fd())
+	}
+	return dir
 }
 
 // SubmoduleDescriptorPaths lets Git parse descriptor bytes without repository

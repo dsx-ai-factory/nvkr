@@ -361,14 +361,19 @@ func InspectRestoredSource(ctx context.Context, n ir.Node, sourceRoot string) (s
 	return receipt.ClosureDigest, nil
 }
 
-func verifyRestoredClosure(ctx context.Context, n ir.Node, dir, wantVendor string, receipt sourceReceipt) error {
+func verifyRestoredClosure(ctx context.Context, n ir.Node, dir, wantVendor string, receipt sourceReceipt, environment ...[]string) error {
 	if receipt.Schema != sourceReceiptSchema || receipt.Commit != n.Commit || receipt.TreeHash != n.TreeHash || receipt.VendorSpecDigest != wantVendor {
 		return e.New(e.CodeFetchFailed, "source receipt for %q does not match the pinned fetch declaration", n.Dest)
 	}
-	if _, err := sourceSubmodules(ctx, dir, receipt.IgnoredSubmodules); err != nil {
+	var selected []string
+	if len(environment) != 0 {
+		selected = environment[0]
+	}
+	paths, err := sourceSubmodulesWithEnvironment(ctx, dir, selected, receipt.IgnoredSubmodules)
+	if err != nil {
 		return err
 	}
-	got, err := sourceTreeDigestContext(ctx, dir)
+	manifest, err := sourceTreeManifestAdmittedContext(ctx, dir, paths)
 	if err != nil {
 		if ctx.Err() != nil {
 			return e.Wrap(e.CodeTimeout, ctx.Err(), "restored source inspection canceled")
@@ -377,6 +382,10 @@ func verifyRestoredClosure(ctx context.Context, n ir.Node, dir, wantVendor strin
 			return err
 		}
 		return e.Wrap(e.CodeFetchFailed, err, "hashing fetched source %s", n.Dest)
+	}
+	got, err := canonical.Digest(canonical.KindSourceClosure, manifest)
+	if err != nil {
+		return err
 	}
 	if got != receipt.ClosureDigest {
 		return e.New(e.CodeFetchFailed, "source closure drift for %q: got %s want %s", n.Dest, got, receipt.ClosureDigest)

@@ -25,6 +25,10 @@ import (
 // admission path without new Git queries. Receipt paths are descriptive, never
 // proof of omission.
 func sourceSubmodules(ctx context.Context, root string, expected ...[]string) ([]string, error) {
+	return sourceSubmodulesWithEnvironment(ctx, root, nil, expected...)
+}
+
+func sourceSubmodulesWithEnvironment(ctx context.Context, root string, environment []string, expected ...[]string) ([]string, error) {
 	if len(expected) > 0 && !sourcegit.ValidSubmodulePaths(expected[0]) {
 		return nil, e.New(e.CodeEngineCapability, "source receipt has invalid ignored submodule paths")
 	}
@@ -42,6 +46,16 @@ func sourceSubmodules(ctx context.Context, root string, expected ...[]string) ([
 		return nil, e.New(e.CodeEngineCapability, "source submodule inspection requires plain Git metadata")
 	}
 	opts := RunOptions{Ctx: ctx}
+	if environment != nil {
+		searchPath, err := sourcegit.SearchPath(environment)
+		if err != nil {
+			return nil, err
+		}
+		opts.SourceGitEnvironment, err = sourcegit.Baseline(searchPath)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if runtime.GOOS == "linux" {
 		directory, _, err := securepath.OpenDirectory(root)
 		if err != nil {
@@ -58,6 +72,16 @@ func sourceSubmodules(ctx context.Context, root string, expected ...[]string) ([
 		root, err = filepath.Abs(root)
 		if err != nil {
 			return nil, err
+		}
+		if environment != nil {
+			paths, err := sourcegit.LocalSubmodules(ctx, opts.SourceGitEnvironment, root)
+			if err != nil {
+				return nil, err
+			}
+			if len(expected) > 0 && !slices.Equal(paths, expected[0]) {
+				return nil, e.New(e.CodeEngineCapability, "source receipt ignored submodules differ from its pinned checkout")
+			}
+			return paths, nil
 		}
 	}
 	raw, err := sourceFetchGitOut(opts, root, "ls-files", "--cached", "--format=%(objectmode)%x09%(path)", "-z")

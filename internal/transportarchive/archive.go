@@ -363,10 +363,11 @@ func enumerateTransportEntriesWithSeed(ctx context.Context, root *os.File, bases
 		// their exact members for validation at the consuming source boundary.
 		if inspected.Kind == "directory" {
 			path := filepath.Join(root.Name(), filepath.FromSlash(base))
-			_, descriptorErr := os.Lstat(filepath.Join(path, ".gitmodules"))
-			_, gitErr := os.Lstat(filepath.Join(path, ".git"))
+			var stat unix.Stat_t
+			descriptorErr := unix.Fstatat(int(inspected.File.Fd()), ".gitmodules", &stat, unix.AT_SYMLINK_NOFOLLOW)
+			gitErr := unix.Fstatat(int(inspected.File.Fd()), ".git", &stat, unix.AT_SYMLINK_NOFOLLOW)
 			if !os.IsNotExist(descriptorErr) && !os.IsNotExist(gitErr) {
-				paths, err := sourcegit.LocalSubmodules(ctx, os.Environ(), path)
+				paths, err := sourcegit.LocalSubmodulesHeld(ctx, os.Environ(), path, inspected.File)
 				if err != nil {
 					_ = inspected.File.Close()
 					return nil, err

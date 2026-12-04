@@ -15,10 +15,100 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/sourcegit"
 	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
+
+func TestSharedSourceSeedRetriesCorrectedCarrier(t *testing.T) {
+	seed, directory, options := submoduleClosureFixture(t)
+	seed.Kind, seed.Repo = ir.KindFetch, "https://example.invalid/source"
+	if err := ensureSourceClosure(seed, directory, options, nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(filepath.Dir(options.SourceRoot))
+	workspace, err := HoldSourceWorkspace(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer workspace.Close()
+	ctx, root, release, err := workspace.borrow(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	consumer := seed
+	consumer.ID, consumer.Dest = "consumer-fetch", "consumer-source"
+	member := filepath.Join("src", seed.Dest)
+	if err := transportarchive.PackSourceSeed(ctx, "seed.tar", ".", member); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(member, filepath.Join(t.TempDir(), "original")); err != nil {
+		t.Fatal(err)
+	}
+	if err := transportarchive.Unpack(ctx, "seed.tar", ".", []string{member}); err != nil {
+		t.Fatal(err)
+	}
+	input := filepath.Join(member, "input")
+	if err := os.WriteFile(input, []byte("corrupt carrier"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err = seedSourceWorkspace(ctx, root, seed, "src", consumer, "consumer", "linux/"+runtime.GOARCH, nil)
+	if code(err) != e.CodeFetchFailed || !strings.Contains(err.Error(), "source closure drift") {
+		t.Fatalf("corrupt carrier did not reach closure verification: %v", err)
+	}
+	names, err := os.ReadDir(filepath.Join("consumer", consumer.Dest))
+	if err != nil || len(names) != 0 {
+		t.Fatalf("failed attempt left consumer metadata: %v / %v", names, err)
+	}
+	if err := os.WriteFile(input, []byte("source bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := seedSourceWorkspace(ctx, root, seed, "src", consumer, "consumer", "linux/"+runtime.GOARCH, nil); err != nil {
+		t.Fatalf("corrected carrier could not reuse destination: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join("consumer", consumer.Dest, "input"))
+	if err != nil || string(got) != "source bytes" {
+		t.Fatalf("retry restored wrong source: %q / %v", got, err)
+	}
+}
+
+func TestSharedSourceSeedUsesSelectedGitEnvironment(t *testing.T) {
+	for _, reuse := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reuse=%t", reuse), func(t *testing.T) {
+			seed, directory, options := submoduleClosureFixture(t)
+			seed.Kind, seed.Repo = ir.KindFetch, "https://example.invalid/source"
+			if err := ensureSourceClosure(seed, directory, options, nil); err != nil {
+				t.Fatal(err)
+			}
+			environment, err := sourcegit.Baseline(os.Getenv("PATH"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(filepath.Dir(options.SourceRoot))
+			workspace, err := HoldSourceWorkspace(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer workspace.Close()
+			ctx, root, release, err := workspace.borrow(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer release()
+			consumer := seed
+			consumer.ID, consumer.Dest = "consumer-fetch", "consumer-source"
+			if !reuse {
+				consumer.VendorCmd, consumer.VendorSpecDigest = []string{"vendor"}, ""
+			}
+			t.Setenv("PATH", t.TempDir())
+			if err := seedSourceWorkspace(ctx, root, seed, "src", consumer, "consumer", "linux/"+runtime.GOARCH, environment); err != nil {
+				t.Fatalf("selected Git environment was ignored: %v", err)
+			}
+		})
+	}
+}
 
 func TestSharedSourceSeedPreservesSubmoduleBoundaryCode(t *testing.T) {
 	for _, state := range []string{"gitlink symlink", "gitlink ancestor"} {
