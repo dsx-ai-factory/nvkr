@@ -168,7 +168,7 @@ func interfaceViolations(commands []*cli.Command) []string {
 					add(9, "--"+name+" required in help")
 				}
 				for _, n := range flag.Names() {
-					if declaredFlagMigration(cmd, n) {
+					if declaredFlagMigration(cmd, n, flag.Names()) {
 						continue // An explicitly documented migration alias is allowed through its window.
 					}
 					if n == "runtime" && !df.TakesValue() {
@@ -224,7 +224,7 @@ func interfaceViolations(commands []*cli.Command) []string {
 // An ordinary rename exemption needs both spellings on one flag and a notice
 // hook, not help prose alone. Separate type-changing compatibility flags use
 // interfaceExceptions. Command tests still own whether the hook emits the notice.
-func declaredFlagMigration(command *cli.Command, name string) bool {
+func declaredFlagMigration(command *cli.Command, name string, flagNames []string) bool {
 	if command.Before == nil {
 		return false
 	}
@@ -242,10 +242,8 @@ func declaredFlagMigration(command *cli.Command, name string) bool {
 		if target == name {
 			continue
 		}
-		for _, flag := range command.Flags {
-			if slices.Contains(flag.Names(), name) && slices.Contains(flag.Names(), target) {
-				return true
-			}
+		if slices.Contains(flagNames, target) {
+			return true
 		}
 	}
 	return false
