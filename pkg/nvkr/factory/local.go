@@ -523,10 +523,6 @@ func admitLocalPublicationProfile(plan *Plan, options LocalRunOptions) error {
 	if profile.Signer != authored.LocalSignerEphemeralKey {
 		return e.New(e.CodeEngineCapability, "local publication profile %s signing is not implemented", profile.Signer)
 	}
-	// The builder identity follows the profile; a hosted marker would make provenance ambiguous.
-	if strings.TrimSpace(os.Getenv("GITHUB_ACTIONS")) != "" {
-		return e.New(e.CodeEngineCapability, "local publication profile cannot run inside GitHub Actions")
-	}
 	if len(plan.Environment.Publication.ObjectStores) != 0 && options.ObjectPublication == nil {
 		return e.New(e.CodeEngineCapability, "local object publication requires its lifecycle executor")
 	}
@@ -537,6 +533,12 @@ func admitLocalPublicationProfile(plan *Plan, options LocalRunOptions) error {
 // localSigningKeyPath returns the explicit absolute path of an existing regular
 // key file. Its bytes are read only by the signer, inside its private workspace.
 func localSigningKeyPath() (string, error) {
+	// Every reader of the key shares this refusal: run local admission and the
+	// sign operations of a directly executed node. The builder is profile-bound,
+	// but a hosted marker beside a developer key would still make the Run ambiguous.
+	if strings.TrimSpace(os.Getenv("GITHUB_ACTIONS")) != "" {
+		return "", e.New(e.CodeEngineCapability, "local publication profile cannot sign inside GitHub Actions")
+	}
 	path := os.Getenv(LocalSigningKeyVariable)
 	if !filepath.IsAbs(path) {
 		return "", e.New(e.CodeTrustPolicyMissing, "local publication profile signing requires %s to name an absolute private key path", LocalSigningKeyVariable)

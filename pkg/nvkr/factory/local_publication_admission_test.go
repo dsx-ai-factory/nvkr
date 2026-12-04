@@ -16,10 +16,12 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/provenance"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sign"
 )
 
@@ -200,6 +202,10 @@ func TestLocalPublicationRunAdmission(t *testing.T) {
 		environment.Signing.Issuer = authored.LocalSigstoreIssuer
 		environment.LocalPublication = &authored.LocalPublication{Signer: authored.LocalSignerPrivateSigstore, TrustedRoot: "sha256:" + strings.Repeat("a", 64)}
 	})
+	// A relative path must be refused for being relative, not for being absent.
+	if err := os.WriteFile("cosign.key", []byte("synthetic"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	// Every non-dry-run row is refused off Linux before its own check.
 	linux := func(code e.Code) e.Code {
 		return map[bool]e.Code{true: code, false: e.CodeEngineCapability}[runtime.GOOS == "linux"]
@@ -218,6 +224,7 @@ func TestLocalPublicationRunAdmission(t *testing.T) {
 		{"publish without a key", plan, "", "", LocalRunOptions{Publish: true}, linux(e.CodeTrustPolicyMissing)},
 		{"publish with a relative key path", plan, "cosign.key", "", LocalRunOptions{Publish: true}, linux(e.CodeTrustPolicyMissing)},
 		{"publish with a missing key", plan, key + ".missing", "", LocalRunOptions{Publish: true}, linux(e.CodeTrustPolicyMissing)},
+		{"publish with a key directory", plan, filepath.Dir(key), "", LocalRunOptions{Publish: true}, linux(e.CodeTrustPolicyMissing)},
 		{"publish inside GitHub Actions", plan, key, "true", LocalRunOptions{Publish: true}, linux(e.CodeEngineCapability)},
 		{"publish with private Sigstore", sigstore, key, "", LocalRunOptions{Publish: true}, linux(e.CodeEngineCapability)},
 	} {
@@ -300,6 +307,7 @@ func TestLocalPublicationSignerUsesTheEphemeralKey(t *testing.T) {
 	} {
 		t.Run(tc.kind+"/"+tc.key, func(t *testing.T) {
 			t.Setenv(LocalSigningKeyVariable, tc.key)
+			t.Setenv("GITHUB_ACTIONS", "")
 			var options sign.CosignOCIOptions
 			err := configureLocalOCI(plan, Node{Kind: tc.kind}, &options)
 			if tc.code != "" {
@@ -317,4 +325,41 @@ func TestLocalPublicationSignerUsesTheEphemeralKey(t *testing.T) {
 	}
 	plan.Environment.LocalPublication = &authored.LocalPublication{Signer: authored.LocalSignerPrivateSigstore}
 	assertFactoryErrorCode(t, configureLocalOCI(plan, Node{Kind: NodeVerifyPublication}, &sign.CosignOCIOptions{}), e.CodeEngineCapability)
+}
+
+// The direct-node path shares the profile's refusals: a sign operation inside
+// GitHub Actions never receives the key, and the builder stays local even with
+// hosted run variables present.
+func TestLocalPublicationDirectNodeSharesTheProfileRefusals(t *testing.T) {
+	plan := localPublicationPlan(t)
+	key := filepath.Join(t.TempDir(), "cosign.key")
+	if err := os.WriteFile(key, []byte("synthetic"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, artifacts := planIndex(plan)
+	node := planNode(plan, NodeSign+"/release")
+	t.Setenv(LocalSigningKeyVariable, key)
+	for name, value := range map[string]string{"GITHUB_ACTIONS": "true", "GITHUB_SERVER_URL": "https://github.com",
+		"GITHUB_REPOSITORY": "example/repo", "GITHUB_WORKFLOW_REF": "example/repo/.github/workflows/hand.yml@refs/heads/main",
+		"GITHUB_RUN_ID": "1", "GITHUB_RUN_ATTEMPT": "1"} {
+		t.Setenv(name, value)
+	}
+	_, err := productionOCISigner(t.Context(), plan, node, artifacts)
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	digest, err := plan.IdentityDigest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	run, err := publicationRunContext(plan, digest, now, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.BuilderID() != provenance.LocalBuilderID {
+		t.Fatalf("profile builder = %q, want the local builder", run.BuilderID())
+	}
+	t.Setenv("GITHUB_ACTIONS", "")
+	if _, err := productionOCISigner(t.Context(), plan, node, artifacts); err != nil {
+		t.Fatal(err)
+	}
 }

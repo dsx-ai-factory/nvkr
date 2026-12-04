@@ -2001,10 +2001,12 @@ rules, which this profile does not change.
 
 Status: Environment admission, generation refusal for every engine and the `unqualified-local-execution` Plan
 tier are implemented. A publishing Linux local Run under the ephemeral-key signer signs with the key named at
-run time, and refuses a missing key and a GitHub Actions host before work. Consumer verification in this lane
-admits only that signer's fixed key identity and issuer, and the full-mirror object copy runs in the local
-Run. The private Sigstore and public-keyless signers, the signer selection in provenance and local selective
-boot publication are deferred and fail closed. [Reconciliation](reconciliation/adr-18.md) records status.
+run time, and refuses a missing key and a GitHub Actions host before work; a directly executed sign operation
+shares those refusals. Its predicate names the local builder whatever the process environment holds. Consumer
+verification in this lane admits only that signer's fixed key identity and issuer, and the full-mirror object
+copy runs in the local Run. The private Sigstore and public-keyless signers, the signer selection in provenance
+and local selective boot publication are deferred and fail closed. [Reconciliation](reconciliation/adr-18.md)
+records status.
 
 #### Proposed: signer relocation requires an explicit identity migration
 

@@ -382,7 +382,7 @@ Acceptance of a Release's signed membership, each named output's signatures and 
 _Avoid_: Payload verification, deployment readiness, full release acceptance
 
 **Evidence lane**:
-The contract governing an artifact's evidence. The supported production lane is pipeline-attested; the qualified reproduction and release lane is retired. Static or dry-run output is unqualified. Under the contract, locally signed publications under the local publication profile use the `unqualified-local-execution` lane, limited to artifact-publication and selected-boot scopes and never release; that publication and its verification are deferred and fail closed. ADR-16's implemented local qualification rehearsal signs locally in that lane under its own rules.
+The contract governing an artifact's evidence. The supported production lane is pipeline-attested; the qualified reproduction and release lane is retired. Static or dry-run output is unqualified. Under the contract, locally signed publications under the local publication profile use the `unqualified-local-execution` lane, limited to artifact-publication and selected-boot scopes and never release. Ephemeral-key signing and artifact-publication verification in that lane are implemented; selected-boot consumption and the other local signers are deferred and fail closed. ADR-16's implemented local qualification rehearsal signs locally in that lane under its own rules.
 _Avoid_: Build category, signing mode, release status
 
 **Authenticated receipt**:
