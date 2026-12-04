@@ -92,9 +92,14 @@ func ExecuteNode(ctx context.Context, plan *Plan, nodeID string, stdout, stderr 
 	if err != nil {
 		return err
 	}
-	if raw := os.Getenv(localRunStartedVariable); raw != "" && plan.Environment.LocalPublication != nil {
+	if plan.Environment.LocalPublication != nil {
 		// The local profile's launcher names its Run-wide start; it describes the
-		// invocation and grants nothing a local Run does not already have.
+		// invocation and grants nothing a local Run does not already have. Outside
+		// that Run no operation can bind the invocation, so none runs.
+		raw := os.Getenv(localRunStartedVariable)
+		if raw == "" {
+			return e.New(e.CodeEngineCapability, "local publication profile operations run only inside their local Run")
+		}
 		started, err := time.Parse(time.RFC3339Nano, raw)
 		if err != nil {
 			return e.New(e.CodeUsage, "%s requires an RFC 3339 instant", localRunStartedVariable)
