@@ -59,13 +59,13 @@ func TestRunIndex(t *testing.T) {
 }
 
 func TestRunIndexOutputFailure(t *testing.T) {
-	root, err := filepath.Abs("../..")
-	if err != nil {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, ".github"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	app := newApp()
 	app.Writer = failingRunWriter{err: errors.New("synthetic output failure")}
-	err = app.RunContext(t.Context(), []string{"nvkr", "run", "index", "--root", root})
+	err := app.RunContext(t.Context(), []string{"nvkr", "run", "index", "--root", root})
 	var coded *e.Error
 	if !errors.As(err, &coded) || coded.Code != e.CodeInternal {
 		t.Fatalf("want internal output failure, got %v", err)
