@@ -8,9 +8,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/x509"
-	"encoding/hex"
 	"encoding/pem"
 	"regexp"
 	"testing"
@@ -19,6 +17,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	nvkrerr "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sign"
 )
 
@@ -109,11 +108,10 @@ func TestConsumerVerifiesLocalKeyPublicationInTheLocalLane(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fingerprint := sha256.Sum256(normalized)
 	verifier := &releaseVerifier{record: sign.VerificationRecord{SchemaVersion: sign.VerificationRecordSchemaVersion,
 		Ref: reference, Digest: digest, Identity: identity, Issuer: definition.LocalKeyIssuer, PredicateType: sign.ProvenancePredicateType,
 		SignatureVerified: true, AttestationVerified: true, ObservedIdentity: definition.LocalKeyIdentity, ObservedIssuer: definition.LocalKeyIssuer,
-		PublicKeySHA256: "sha256:" + hex.EncodeToString(fingerprint[:]), Ran: [][]string{{"cosign", "verify"}}}}
+		PublicKeySHA256: pipeline.FileDigest(normalized), Ran: [][]string{{"cosign", "verify"}}}}
 	consumer := &Consumer{verifier: verifier, materialize: func(ctx context.Context, _ string) (*delivery.Publication, error) {
 		return delivery.OpenPublication(ctx, layout, digest)
 	}}
