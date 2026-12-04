@@ -482,6 +482,11 @@ are refused by execution admission. The project must use its default root CI con
 commit the root and complete generated bundle together; never hand-edit generated members. The profile
 uses native GitLab pipeline invocation and adds no cron or trigger API. Debug tracing and service debugging
 must be off. The bounded projection permits at most 256 operations and 50 needs per job.
+The publish job uses the per-ref resource group `nvkr-publish-$CI_PROJECT_ID-$CI_COMMIT_REF_SLUG` to serialize publication.
+GitLab expands the name before the job starts, so serialization holds only while `CI_PROJECT_ID` and `CI_COMMIT_REF_SLUG`
+keep their native values. Do not override them in project, group or pipeline variables.
+The group is per project and ref slug, so refs such as `release/1` and `release-1` share it and wait on each other.
+It prevents overlapping publication and does not order pipelines, so an older pipeline can publish after a newer one.
 
 Reserve `GIT_STRATEGY=clone`, `FF_DISABLE_UMASK_FOR_DOCKER_EXECUTOR=true` and
 `FF_GIT_URLS_WITHOUT_TOKENS=true` for the generated checkout policy. [GitLab variable precedence](https://docs.gitlab.com/ci/variables/#ci-cd-variable-precedence)
