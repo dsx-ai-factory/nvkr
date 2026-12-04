@@ -276,7 +276,10 @@ The S3 configuration contains explicit `region`, `bucket`, nonempty literal rela
 a literal twelve-digit `expectedBucketOwner` or an `expectedBucketOwnerRef` of the form
 `github:VARIABLE_NAME`, and a `roleRef` of the form `github:VARIABLE_NAME`. Optional `endpoint` is an HTTPS
 origin; `addressing` is `virtual` or `path`. Omission selects the SDK's regional AWS endpoint and virtual
-addressing. The role reference resolves a protected workflow variable, never a credential value in a Plan.
+addressing. The role reference resolves a protected workflow variable, never a credential value in a Plan. Under
+the ADR-18 §8 local publication profile a destination omits `roleRef`, authors a literal `expectedBucketOwner`
+and names a literal-loopback HTTPS `endpoint`; its temporary identity and CA are run-time inputs
+([local publication profile](#local-publication-profile)).
 The owner is a pin sent with every S3 call, not a credential. A literal is reviewed with the Environment and
 is part of the Plan identity. A reference keeps the account ID out of a public repository: the generator binds
 the named workflow variable on the one publication job that writes the destination, the Plan records only the

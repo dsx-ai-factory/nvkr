@@ -143,19 +143,29 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 		CompileInputs: prepared.inputs,
 		Jobs:          options.Jobs, Runtime: options.Runtime, Go: options.Go, Publish: options.Publish,
 		DryRun: options.DryRun, Verbose: options.Verbose, Stdout: options.Stdout, Stderr: options.Stderr, Activity: options.Activity, Progress: options.Progress}
-	if environment := prepared.plan.Environment; environment.LocalPublication != nil && environment.Publication != nil &&
-		len(environment.Publication.ObjectStores) != 0 && options.Publish && !options.DryRun {
-		access, err := admitLocalObjectAccess(os.Getenv)
-		if err != nil {
-			return nil, err
-		}
-		factoryOptions.ObjectPublication = localObjectPublication(access, options.Stdout)
+	environment := prepared.plan.Environment
+	objectCopy := environment.LocalPublication != nil && environment.Publication != nil &&
+		len(environment.Publication.ObjectStores) != 0 && options.Publish && !options.DryRun
+	var access localObjectAccess
+	if objectCopy {
+		factoryOptions.ObjectPublication = localObjectPublication(&access, options.Stdout)
 	}
 	// Workspace-independent admission always precedes immutable attempt
 	// reservation. RunLocal owns only the later held-workspace, capacity, and
 	// KVM admission for disk plans.
 	if err := deps.admitLocal(ctx, prepared.plan, factoryOptions); err != nil {
 		return nil, err
+	}
+	// Run-time S3 access is read only for an admitted Plan, host and signer, and
+	// its endpoint is probed before the attempt is reserved.
+	if objectCopy {
+		var err error
+		if access, err = admitLocalObjectAccess(os.Getenv, localObjectLifetime(prepared.plan)); err != nil {
+			return nil, err
+		}
+		if err := probeLocalObjectEndpoints(ctx, prepared.plan, access.roots); err != nil {
+			return nil, err
+		}
 	}
 	mode := "local"
 	if options.DryRun {

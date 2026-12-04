@@ -428,9 +428,20 @@ An Environment with the ADR-18 §8 local publication profile is admitted only fo
 still passes base Plan admission, so an unsupported selection such as per-output publication is refused, but it
 needs neither Linux nor an executable local signer: a dry run with publication requested returns the static
 graph without creating a workspace. Other local Runs under the profile require Linux. A publishing Run signs
-with the ephemeral key named by `NVKR_LOCAL_SIGNING_KEY` and copies each full-mirror object store with the
-temporary identity and CA named by the `NVKR_LOCAL_S3_*` variables; a missing input fails before work.
-Generation refuses the profile.
+with the ephemeral key named by `NVKR_LOCAL_SIGNING_KEY` and copies each full-mirror object store with a
+temporary identity and CA supplied at run time:
+
+| Variable | Requirement |
+|---|---|
+| `NVKR_LOCAL_S3_ACCESS_KEY_ID` | Access key ID of the temporary identity |
+| `NVKR_LOCAL_S3_SECRET_ACCESS_KEY` | Its secret access key |
+| `NVKR_LOCAL_S3_SESSION_TOKEN` | Its session token; required, so a long-lived key pair is refused |
+| `NVKR_LOCAL_S3_EXPIRATION` | RFC 3339 expiry; it must outlive the longest destination's operation timeout (20 minutes by default) plus 60 seconds of cleanup |
+| `NVKR_LOCAL_S3_CA_FILE` | Absolute path to a regular PEM file of at most 1 MiB holding the endpoint's CA, the only trust for that endpoint |
+
+After the Plan, host and signer are admitted and before any build, the Run reads these inputs and completes one
+TLS handshake with each endpoint under that CA. A missing or short-lived input, an unreachable endpoint or a CA
+the endpoint's certificate does not chain to fails there. Generation refuses the profile.
 Production publication and the authenticated Release consumer reject raw preparation evidence. Production
 SBOM creation uses pinned cosign `attest-blob --new-bundle-format --type cyclonedx --hash …`; the adapter then
 runs `verify-blob-attestation` with the exact digest, configured identity and issuer, and normal transparency

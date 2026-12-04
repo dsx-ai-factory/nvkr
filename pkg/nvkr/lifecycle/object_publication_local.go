@@ -5,10 +5,13 @@ package lifecycle
 
 import (
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"time"
@@ -34,14 +37,29 @@ const (
 
 const maxLocalS3CABytes = 1 << 20
 
+// localObjectCleanup is the store's cleanup allowance after its operation
+// timeout; delivery requires the identity to outlive both.
+const localObjectCleanup = time.Minute
+
 type localObjectAccess struct {
 	credentials aws.Credentials
 	roots       *x509.CertPool
 }
 
+// localObjectLifetime is the longest any of the Plan's object copies may need
+// its identity: one destination's operation timeout plus the store's cleanup.
+func localObjectLifetime(plan *factory.Plan) time.Duration {
+	longest := time.Duration(0)
+	for _, destination := range plan.Environment.Publication.ObjectStores {
+		longest = max(longest, time.Duration(destination.EffectiveTransfer().OperationTimeoutSeconds)*time.Second)
+	}
+	return longest + localObjectCleanup
+}
+
 // admitLocalObjectAccess reads the operator's run-time S3 identity and CA
-// before any build, registry or object work.
-func admitLocalObjectAccess(lookup func(string) string) (localObjectAccess, error) {
+// before any build, registry or object work. The identity must outlive
+// lifetime from now; the store checks again at the copy, after the build.
+func admitLocalObjectAccess(lookup func(string) string, lifetime time.Duration) (localObjectAccess, error) {
 	credentials := aws.Credentials{AccessKeyID: lookup(LocalS3AccessKeyIDVariable), SecretAccessKey: lookup(LocalS3SecretAccessKeyVariable),
 		SessionToken: lookup(LocalS3SessionTokenVariable), CanExpire: true}
 	expires, err := time.Parse(time.RFC3339, lookup(LocalS3ExpirationVariable))
@@ -49,14 +67,19 @@ func admitLocalObjectAccess(lookup func(string) string) (localObjectAccess, erro
 		return localObjectAccess{}, e.New(e.CodeTrustPolicyMissing, "local object publication requires a temporary S3 identity in %s, %s, %s and an RFC 3339 %s",
 			LocalS3AccessKeyIDVariable, LocalS3SecretAccessKeyVariable, LocalS3SessionTokenVariable, LocalS3ExpirationVariable)
 	}
-	if !expires.After(time.Now()) {
+	if expires.Before(time.Now().Add(lifetime)) {
 		// Refuse before any build or registry work rather than at the copy.
-		return localObjectAccess{}, e.New(e.CodeTrustPolicyMissing, "the temporary S3 identity in %s has already expired", LocalS3ExpirationVariable)
+		return localObjectAccess{}, e.New(e.CodeTrustPolicyMissing, "the temporary S3 identity in %s must remain valid for %s, the copy's operation timeout and cleanup",
+			LocalS3ExpirationVariable, lifetime)
 	}
 	credentials.Expires = expires
 	path := lookup(LocalS3CAFileVariable)
 	if !filepath.IsAbs(path) {
 		return localObjectAccess{}, e.New(e.CodeTrustPolicyMissing, "local object publication requires %s to name the endpoint's CA by absolute path", LocalS3CAFileVariable)
+	}
+	// A FIFO or device would block or stream; only a regular file is opened.
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return localObjectAccess{}, e.New(e.CodeTrustPolicyMissing, "%s must name a regular PEM file", LocalS3CAFileVariable)
 	}
 	file, err := os.Open(path)
 	if err != nil {
@@ -73,6 +96,38 @@ func admitLocalObjectAccess(lookup func(string) string) (localObjectAccess, erro
 	return localObjectAccess{credentials: credentials, roots: roots}, nil
 }
 
+// probeLocalObjectEndpoints completes one bounded TLS handshake with each
+// destination under the admitted CA before the attempt is reserved, so an
+// unreachable endpoint or a CA mismatch is named before any build. It sends no
+// S3 request; the copy still authenticates every response.
+func probeLocalObjectEndpoints(ctx context.Context, plan *factory.Plan, roots *x509.CertPool) error {
+	for _, destination := range plan.Environment.Publication.ObjectStores {
+		endpoint, err := url.Parse(destination.S3.Endpoint)
+		if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() == "" {
+			return e.New(e.CodeUsage, "local object destination %q requires an https endpoint", destination.Name)
+		}
+		address := endpoint.Host
+		if endpoint.Port() == "" {
+			address = net.JoinHostPort(endpoint.Hostname(), "443")
+		}
+		dialer := &tls.Dialer{NetDialer: &net.Dialer{}, Config: &tls.Config{RootCAs: roots, ServerName: endpoint.Hostname(), MinVersion: tls.VersionTLS12}}
+		probe, cancel := context.WithTimeout(ctx, 10*time.Second)
+		conn, err := dialer.DialContext(probe, "tcp", address)
+		cancel()
+		var untrusted *tls.CertificateVerificationError
+		switch {
+		case errors.As(err, &untrusted):
+			return e.Wrap(e.CodeTrustPolicyMissing, err, "local S3 endpoint %s is not trusted by the CA in %s", destination.S3.Endpoint, LocalS3CAFileVariable)
+		case err != nil:
+			return e.Wrap(e.CodeUnavailable, err, "cannot reach local S3 endpoint %s", destination.S3.Endpoint)
+		}
+		if err := conn.Close(); err != nil {
+			return e.Wrap(e.CodeUnavailable, err, "closing the probe of local S3 endpoint %s", destination.S3.Endpoint)
+		}
+	}
+	return nil
+}
+
 // localPublicationPolicy is the only policy a local profile Run authenticates
 // its own publication under: the local lane and the profile's fixed key.
 func localPublicationPolicy(plan *factory.Plan, scope string) VerificationPolicy {
@@ -85,8 +140,11 @@ func localPublicationPolicy(plan *factory.Plan, scope string) VerificationPolicy
 // closure to its loopback destination. It joins the same exact-input and
 // original-proof checks as the hosted executor; only the run context, the
 // credential source and the trust lane differ.
-func localObjectPublication(access localObjectAccess, stdout io.Writer) func(context.Context, *factory.Plan, factory.Node, string) error {
+func localObjectPublication(access *localObjectAccess, stdout io.Writer) func(context.Context, *factory.Plan, factory.Node, string) error {
 	return func(ctx context.Context, plan *factory.Plan, node factory.Node, workspace string) (resultErr error) {
+		if access == nil || access.roots == nil {
+			return e.New(e.CodeInternal, "local object publication access was not admitted")
+		}
 		destination, _, err := factory.ObjectPublicationForNode(plan, node.ID)
 		if err != nil {
 			return err
