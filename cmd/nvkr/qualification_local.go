@@ -24,7 +24,7 @@ func cmdRunQualifyLocal() *cli.Command { return cmdRunQualifyLocalWith(lifecycle
 func cmdRunQualifyLocalWith(qualify localQualifier) *cli.Command {
 	return deprecatedNames(&cli.Command{Name: "qualify-local", Usage: "check, smoke, sign and publish a retained local Run with independent registry read-back; remains unqualified-local-execution",
 		Flags: append(commandPresentationFlags(), []cli.Flag{
-			&cli.StringFlag{Name: "run", Aliases: []string{"workspace"}, Usage: "completed local attempt with captured compiler inputs"},
+			&cli.StringFlag{Name: "run", Aliases: []string{"workspace"}, Required: true, Usage: "completed local attempt with captured compiler inputs"},
 			&cli.StringFlag{Name: "policy", Usage: "independent local qualification policy JSON"},
 			&cli.StringFlag{Name: "builder-key", Usage: "explicit passwordless local builder private-key file"},
 			&cli.StringFlag{Name: "smoke-key", Usage: "distinct local smoke private-key file"},

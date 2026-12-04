@@ -99,63 +99,67 @@ func TestArtifactPinPlatformCompatibility(t *testing.T) {
 
 func TestQualificationPresentationBeforeWorkAndPreservesStatus(t *testing.T) {
 	for _, name := range []string{"check-artifacts", "qualify", "qualify-local", "validate"} {
-		for _, mode := range []string{"plain", "tui", "auto", "ci-auto", "invalid", "success-tui", "success-auto"} {
+		for _, mode := range []string{"success-plain", "success-ci-auto", "plain", "tui", "auto", "ci-auto", "invalid", "success-tui", "success-auto"} {
 			t.Run(name+"/"+mode, func(t *testing.T) {
 				t.Setenv("CI", "")
+				success := strings.HasPrefix(mode, "success-")
+				mode = strings.TrimPrefix(mode, "success-")
 				ci := mode == "ci-auto"
 				if ci {
 					t.Setenv("CI", "true")
 					mode = "auto"
 				}
 				calls, shown := 0, 0
-				success := strings.HasPrefix(mode, "success-")
-				mode = strings.TrimPrefix(mode, "success-")
 				var ownerErr error = e.New(e.CodeUnavailable, "synthetic owner refusal")
 				if success {
 					ownerErr = nil
 				}
-				var command *cli.Command
-				var flags []string
-				switch name {
-				case "check-artifacts":
-					command = cmdRunCheckArtifactsWithChecker(func(context.Context, string, string, lifecycle.QualificationRuntimeOptions) (*lifecycle.ArtifactCheckReceipt, *lifecycle.ArtifactCheckDescription, error) {
-						calls++
-						if success {
-							return &lifecycle.ArtifactCheckReceipt{}, &lifecycle.ArtifactCheckDescription{GateVersion: "synthetic-diagnostics"}, nil
+				newCommand := func() (*cli.Command, []string) {
+					var command *cli.Command
+					var flags []string
+					switch name {
+					case "check-artifacts":
+						command = cmdRunCheckArtifactsWithChecker(func(context.Context, string, string, lifecycle.QualificationRuntimeOptions) (*lifecycle.ArtifactCheckReceipt, *lifecycle.ArtifactCheckDescription, error) {
+							calls++
+							if success {
+								return &lifecycle.ArtifactCheckReceipt{}, &lifecycle.ArtifactCheckDescription{GateVersion: "synthetic-diagnostics"}, nil
+							}
+							return nil, nil, ownerErr
+						})
+						flags = []string{"--run", "https://example.test/run", "--policy", "private-policy"}
+					case "qualify":
+						command = cmdRunQualifyWithPublisher(func(context.Context, string, lifecycle.QualificationRuntimeOptions) (*qualification.Publication, error) {
+							calls++
+							if success {
+								return &qualification.Publication{}, nil
+							}
+							return nil, ownerErr
+						})
+						flags = []string{"--policy", "private-policy"}
+					case "qualify-local":
+						command = cmdRunQualifyLocalWith(func(context.Context, lifecycle.LocalQualificationOptions) (*lifecycle.LocalQualificationResult, error) {
+							calls++
+							if success {
+								return &lifecycle.LocalQualificationResult{Attempt: "private-result"}, nil
+							}
+							return nil, ownerErr
+						})
+						for _, name := range []string{"run", "policy", "builder-key", "smoke-key", "qualifier-key", "cosign", "repository", "scratch", "evidence-out"} {
+							flags = append(flags, "--"+name, "private-input")
 						}
-						return nil, nil, ownerErr
-					})
-					flags = []string{"--run", "https://example.test/run", "--policy", "private-policy"}
-				case "qualify":
-					command = cmdRunQualifyWithPublisher(func(context.Context, string, lifecycle.QualificationRuntimeOptions) (*qualification.Publication, error) {
-						calls++
-						if success {
-							return &qualification.Publication{}, nil
-						}
-						return nil, ownerErr
-					})
-					flags = []string{"--policy", "private-policy"}
-				case "qualify-local":
-					command = cmdRunQualifyLocalWith(func(context.Context, lifecycle.LocalQualificationOptions) (*lifecycle.LocalQualificationResult, error) {
-						calls++
-						if success {
-							return &lifecycle.LocalQualificationResult{Attempt: "private-result"}, nil
-						}
-						return nil, ownerErr
-					})
-					for _, name := range []string{"run", "policy", "builder-key", "smoke-key", "qualifier-key", "cosign", "repository", "scratch", "evidence-out"} {
-						flags = append(flags, "--"+name, "private-input")
+					case "validate":
+						command = cmdValidateWithRunner(func(context.Context, string, string, lifecycle.QualificationRuntimeOptions) ([]testresults.Output, error) {
+							calls++
+							if success {
+								return []testresults.Output{validationOutput()}, nil
+							}
+							return nil, ownerErr
+						})
+						flags = []string{"--config", "private-config"}
 					}
-				case "validate":
-					command = cmdValidateWithRunner(func(context.Context, string, string, lifecycle.QualificationRuntimeOptions) ([]testresults.Output, error) {
-						calls++
-						if success {
-							return []testresults.Output{{}}, nil
-						}
-						return nil, ownerErr
-					})
-					flags = []string{"--config", "private-config"}
+					return command, flags
 				}
+				command, flags := newCommand()
 				var out bytes.Buffer
 				app := &cli.App{Commands: []*cli.Command{command}, Writer: &out, ErrWriter: io.Discard, Metadata: map[string]interface{}{
 					commandPresentationServicesKey: runPresentationServices{eligible: func(io.Writer) bool { return true }, show: func(_ context.Context, options runpresenter.Options, source runSnapshotSource, work func(context.Context) error) runpresenter.Result {
@@ -171,7 +175,11 @@ func TestQualificationPresentationBeforeWorkAndPreservesStatus(t *testing.T) {
 						return runpresenter.Result{}
 					}},
 				}}
-				args := append([]string{"nvkr", name, "--ui", mode, "--no-color"}, flags...)
+				args := []string{"nvkr", name, "--no-color"}
+				if mode != "plain" {
+					args = append(args, "--ui", mode)
+				}
+				args = append(args, flags...)
 				err := app.RunContext(t.Context(), args)
 				if mode == "invalid" {
 					assertLifecycleCommandCode(t, err, e.CodeUsage)
@@ -194,7 +202,22 @@ func TestQualificationPresentationBeforeWorkAndPreservesStatus(t *testing.T) {
 						t.Fatalf("calls=%d shown=%d", calls, shown)
 					}
 				}
-				if out.Len() != 0 {
+				if success && (mode == "plain" || ci) {
+					if out.Len() == 0 {
+						t.Fatal("successful plain result is empty")
+					}
+					if ci {
+						plainCommand, plainFlags := newCommand()
+						var plainOut bytes.Buffer
+						plainApp := &cli.App{Commands: []*cli.Command{plainCommand}, Writer: &plainOut, ErrWriter: io.Discard}
+						if err := plainApp.RunContext(t.Context(), append([]string{"nvkr", name}, plainFlags...)); err != nil {
+							t.Fatal(err)
+						}
+						if calls != 2 || !bytes.Equal(out.Bytes(), plainOut.Bytes()) {
+							t.Fatalf("CI auto changed plain result: %q != %q; calls=%d", out.String(), plainOut.String(), calls)
+						}
+					}
+				} else if out.Len() != 0 {
 					t.Fatalf("unexpected output: %q", out.String())
 				}
 			})
@@ -305,5 +328,56 @@ func TestDefinitionOutputFormatNondefaultReachesOwner(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestLocalRunAliasesRequiredAdmission(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		flags []string
+		valid bool
+	}{
+		{"missing", nil, false},
+		{"empty run", []string{"--run="}, false},
+		{"empty workspace", []string{"--workspace="}, false},
+		{"run", []string{"--run", "retained-run"}, true},
+		{"workspace", []string{"--workspace", "retained-run"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			command := cmdRunQualifyLocalWith(func(_ context.Context, options lifecycle.LocalQualificationOptions) (*lifecycle.LocalQualificationResult, error) {
+				calls++
+				if options.Workspace != "retained-run" {
+					t.Fatalf("Run lost: %q", options.Workspace)
+				}
+				return nil, e.New(e.CodeUnavailable, "synthetic refusal")
+			})
+			declared := false
+			for _, flag := range command.Flags {
+				if flag.Names()[0] == "run" {
+					required, ok := requiredFlagDeclaration(flag)
+					declared = ok && required.IsRequired()
+				}
+			}
+			if !declared {
+				t.Fatal("run flag is not declared required")
+			}
+			configureRequiredFlags(command)
+			var out bytes.Buffer
+			app := &cli.App{Commands: []*cli.Command{command}, Writer: &out, ErrWriter: io.Discard}
+			args := append([]string{"nvkr", "qualify-local"}, tc.flags...)
+			for _, name := range []string{"policy", "builder-key", "smoke-key", "qualifier-key", "cosign", "repository", "scratch", "evidence-out"} {
+				args = append(args, "--"+name, "synthetic-input")
+			}
+			err := app.RunContext(t.Context(), args)
+			wantCode, wantCalls := e.CodeUsage, 0
+			if tc.valid {
+				wantCode, wantCalls = e.CodeUnavailable, 1
+			}
+			assertLifecycleCommandCode(t, err, wantCode)
+			if calls != wantCalls || out.Len() != 0 {
+				t.Fatalf("calls=%d stdout=%q", calls, out.String())
+			}
+		})
 	}
 }

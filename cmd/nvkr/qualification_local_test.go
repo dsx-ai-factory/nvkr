@@ -75,6 +75,7 @@ func TestQualifyLocalCommand(t *testing.T) {
 			if mode == "invalid progress" {
 				args = append(args, "--qualification-progress-fd", "2")
 			}
+			configureRequiredFlags(command)
 			app := &cli.App{Commands: []*cli.Command{command}, Writer: &output, ErrWriter: &diagnostics}
 			err := app.RunContext(t.Context(), args)
 			wantNotice := "nvkr: --workspace is deprecated; use --run\n"

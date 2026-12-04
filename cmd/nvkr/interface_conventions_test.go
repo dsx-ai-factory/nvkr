@@ -88,8 +88,6 @@ var interfaceExceptions = map[string]string{
 	"run qualify | R03 | --policy": "P10: qualification policy",
 
 	"run qualify-local | R03 | --policy": "P10: qualification policy",
-
-	"validate | R10 | --ui missing": "P15: presentation and arguments",
 }
 
 func TestInterfaceConventions(t *testing.T) {
