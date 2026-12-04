@@ -210,16 +210,17 @@ func TestGitHubSharedSourcesKeepConsumerAdmission(t *testing.T) {
 	if len(networkOwners) >= fetches || len(closureOwners) >= fetches {
 		t.Fatal("fixture does not share source and vendor work")
 	}
-	// Compare against this Plan's fetches so new outputs do not invalidate the
-	// bound; one provider job per fetch must still fail this sharing check.
-	if len(fetchJobs) >= fetches || carriers >= fetches {
-		t.Fatalf("sharing regressed maintained scheduling: %d jobs, %d source carriers for %d fetches", len(stages), carriers, fetches)
+	// Require fewer than half as many fetch jobs as logical fetches. The current
+	// Plan uses 35 jobs for 95 fetches; this permits growth but catches partial loss
+	// of sharing without tying the bound to unrelated operation jobs.
+	if 2*len(fetchJobs) >= fetches || carriers >= fetches {
+		t.Fatalf("sharing regressed maintained scheduling: %d fetch jobs, %d source carriers for %d fetches", len(fetchJobs), carriers, fetches)
 	}
 	after, err := canonical.Marshal(plan)
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatalf("shared source projection changed Plan bytes: %v", err)
 	}
-	t.Logf("%d logical fetches, %d network owners, %d vendor closure owners", fetches, len(networkOwners), len(closureOwners))
+	t.Logf("%d logical fetches, %d fetch jobs, %d network owners, %d vendor closure owners", fetches, len(fetchJobs), len(networkOwners), len(closureOwners))
 	t.Logf("%d operation jobs, %d source-closure carriers", len(stages), carriers)
 }
 
