@@ -2005,8 +2005,9 @@ run time, and refuses a missing key and a GitHub Actions host before work; a dir
 shares those refusals. Its predicate names the local builder whatever the process environment holds. Consumer
 verification in this lane admits only that signer's fixed key identity and issuer. Full-mirror copies,
 per-output publication and both selective boot phases run in the local Run (ADR-20). The private Sigstore and
-public-keyless signers and the signer selection in provenance are deferred and fail closed.
-[Reconciliation](reconciliation/adr-18.md) records status.
+public-keyless signers are deferred and fail closed. Recording the signer selection in provenance is also
+deferred; its absence blocks no ephemeral-key publication. [Reconciliation](reconciliation/adr-18.md) records
+status.
 
 #### Proposed: signer relocation requires an explicit identity migration
 

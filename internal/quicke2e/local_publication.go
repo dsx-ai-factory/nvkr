@@ -117,6 +117,9 @@ func (s *localSigner) close() error {
 	return removeKey(s.privateKey)
 }
 
+// downloadLimit bounds the pinned cosign download; tests lower it.
+var downloadLimit int64 = 256 << 20
+
 // download streams the pinned asset to a private partial file while hashing it,
 // and installs it only when it is within the size limit and matches its digest.
 func download(ctx context.Context, url, digest, path string) error {
@@ -134,7 +137,7 @@ func download(ctx context.Context, url, digest, path string) error {
 	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("downloading pinned cosign: status %d", response.StatusCode)
 	}
-	const limit = 256 << 20
+	limit := downloadLimit
 	partial := path + ".partial"
 	file, err := os.OpenFile(partial, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
