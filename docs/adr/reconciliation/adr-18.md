@@ -190,6 +190,7 @@ The bounded adapter implements native runner/bootstrap policy, complete-Plan pro
 provider-authenticated current jobs, original-job outcomes/carriers and shared lifecycle finalization.
 Producer placement and budgets use the executable producer view. Generated jobs select the native
 Docker-helper umask switch and fresh-clone strategy before checkout; shared exact `0644` checks remain.
+Only the publish job selects the per-ref resource group `nvkr-publish-$CI_PROJECT_ID-$CI_COMMIT_REF_SLUG`.
 Pinned Runner source and local Git reproductions establish why both settings are needed: default helper
 `umask 0000` creates `0666` files, and fetch/forced checkout retain those non-executable permissions.
 A fresh normal-umask clone passes with identical bytes. Nonstandard helper/repository policies still fail closed.

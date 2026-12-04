@@ -130,7 +130,7 @@
       "repo": "https://github.com/dsx-ai-factory/cluster-api-provider-nico",
       "sourceDateEpoch": 1789170151,
       "tag": "v0.0.45",
-      "toolchainImage": "moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4",
+      "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
       "treeHash": "4bc81a40160d655bddaadc1b96f9413703351b0e",
       "writeDir": "bin"
     },
@@ -221,7 +221,7 @@
       "repo": "https://github.com/dsx-ai-factory/nvke",
       "sourceDateEpoch": 1793236039,
       "tag": "v0.23.0",
-      "toolchainImage": "moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4",
+      "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
       "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
       "versionStamp": {
         "BUILD_VERSION": "v0.23.0"
@@ -246,7 +246,7 @@
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
       "sourceDateEpoch": 1793236039,
       "tag": "v0.23.0",
-      "toolchainImage": "moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4",
+      "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
       "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
       "versionStamp": {
         "BUILD_VERSION": "git-2cfd00081b468d85a4894ec17e9deac13c9d8169"
@@ -547,7 +547,7 @@
       "repo": "https://github.com/dsx-ai-factory/nvke",
       "sourceDateEpoch": 1793236039,
       "tag": "v0.23.0",
-      "toolchainImage": "moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4",
+      "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
       "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
       "versionStamp": {
         "BUILD_VERSION": "v0.23.0",
@@ -713,7 +713,7 @@
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
       "sourceDateEpoch": 1793236039,
       "tag": "v0.23.0",
-      "toolchainImage": "moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4",
+      "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
       "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
       "versionStamp": {
         "BUILD_VERSION": "v0.23.0",
@@ -738,7 +738,7 @@
       "repo": "https://github.com/dsx-ai-factory/nvke",
       "sourceDateEpoch": 1793236039,
       "tag": "v0.23.0",
-      "toolchainImage": "moby/buildkit@sha256:80b15f0735e87bab7bf59ec4d695dfb4a7cfb25521cf56dc75d6f256285b63ef",
+      "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
       "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
       "versionStamp": {
         "BUILD_VERSION": "v0.23.0",
@@ -764,7 +764,7 @@
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
       "sourceDateEpoch": 1793236039,
       "tag": "v0.23.0",
-      "toolchainImage": "moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4",
+      "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
       "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
       "versionStamp": {
         "BUILD_VERSION": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
@@ -797,7 +797,7 @@
       "repo": "https://github.com/dsx-ai-factory/nvke",
       "sourceDateEpoch": 1793236039,
       "tag": "v0.23.0",
-      "toolchainImage": "moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4",
+      "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
       "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
       "writeDir": "bin"
     },
@@ -852,7 +852,7 @@
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
       "sourceDateEpoch": 1793236039,
       "tag": "v0.23.0",
-      "toolchainImage": "moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4",
+      "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
       "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
       "writeDir": "bin"
     },
@@ -882,7 +882,7 @@
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
       "sourceDateEpoch": 1793236039,
       "tag": "v0.23.0",
-      "toolchainImage": "moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4",
+      "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
       "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
       "writeDir": "bin"
     },
@@ -912,7 +912,7 @@
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
       "sourceDateEpoch": 1793236039,
       "tag": "v0.23.0",
-      "toolchainImage": "moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4",
+      "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
       "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
       "writeDir": "bin"
     },
@@ -936,7 +936,7 @@
       "repo": "https://github.com/dsx-ai-factory/nvke",
       "sourceDateEpoch": 1793236039,
       "tag": "v0.23.0",
-      "toolchainImage": "moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4",
+      "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
       "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
       "writeDir": "bin"
     },

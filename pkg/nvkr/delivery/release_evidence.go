@@ -319,7 +319,10 @@ func verifySelectedReleaseEvidenceSources(ctx context.Context, root string, publ
 				componentProperties[property.Name] = property.Value
 			}
 			if componentProperties["nvkr:fromSource"] == "true" {
-				sources[object.Name] = PublicationSource{Repo: componentProperties["nvkr:repo"], Commit: componentProperties["nvkr:commit"]}
+				sources[object.Name] = PublicationSource{
+					Repo: componentProperties["nvkr:repo"], Tag: componentProperties["nvkr:tag"],
+					Commit: componentProperties["nvkr:commit"], TreeHash: componentProperties["nvkr:treeHash"],
+				}
 			}
 		}
 	}
