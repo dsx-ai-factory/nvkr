@@ -10,6 +10,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/target"
 )
 
@@ -26,7 +27,7 @@ func validatePinnedToolNode(n Node) error {
 	if err := rejectUnexpectedNodeFields(n, allowFields(
 		"requirements", "executionBinding", "component", "builderType", "tool", "artifact", "digest",
 		"executableArchive", "toolchain", "platform", "network", "env", "command", "workdir",
-		"materials", "outputType", "artifactPath", "version")); err != nil {
+		"files", "materials", "outputType", "artifactPath", "version")); err != nil {
 		return err
 	}
 	if n.ExecutionBinding != nil {
@@ -88,6 +89,13 @@ func validatePinnedToolNode(n Node) error {
 	}
 	if !safeVersion(n.Version) {
 		return e.New(e.CodeInvalidCatalog, "pinned-tool node %q has no canonical tool version", n.ID)
+	}
+	bindings := make([]string, 0, len(n.Materials))
+	for _, binding := range n.Materials {
+		bindings = append(bindings, binding.Binding)
+	}
+	if err := material.ValidateFileDestinations(n.Files, bindings); err != nil {
+		return err
 	}
 	return validateMaterialBindings(n.ID, n.Materials)
 }

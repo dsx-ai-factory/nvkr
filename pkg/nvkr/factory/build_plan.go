@@ -12,12 +12,17 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/derivedoutput"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
 // compileOutputBuild resolves one exact named output into its owned producer graph.
 func compileOutputBuild(target authored.DefinitionOutput, delivery authored.Environment, targetStack *catalog.Stack, runtimeTools ...[]InternalToolPlan) (BuildPlan, error) {
+	return compileOutputBuildWithInventories(target, delivery, targetStack, nil, runtimeTools...)
+}
+
+func compileOutputBuildWithInventories(target authored.DefinitionOutput, delivery authored.Environment, targetStack *catalog.Stack, inventories map[string]*derivedoutput.ProducerBinding, runtimeTools ...[]InternalToolPlan) (BuildPlan, error) {
 	resolved, err := buildgraph.Resolve(targetStack.Catalog, buildgraph.Selection{Components: target.Components, Platform: target.Platform, OutputFormat: target.Format})
 	if err != nil {
 		return BuildPlan{}, e.Wrap(e.CodeNoMatch, err, "factory build target %q", target.Name)
@@ -30,7 +35,7 @@ func compileOutputBuild(target authored.DefinitionOutput, delivery authored.Envi
 	if err != nil {
 		return BuildPlan{}, err
 	}
-	graph, err := compileBuildGraph(resolved, delivery, bindings)
+	graph, err := compileBuildGraphWithInventories(resolved, delivery, inventories, bindings)
 	if err != nil {
 		return BuildPlan{}, err
 	}
@@ -58,17 +63,17 @@ func compileOutputBuild(target authored.DefinitionOutput, delivery authored.Envi
 		Graph:              graph}, nil
 }
 
-// compileBuildGraph owns the Environment transformations of a catalog-derived
+// compileBuildGraphWithInventories owns the Environment transformations of a catalog-derived
 // producer graph. Execution metadata remains outside Build identity, but a VM
 // class selects a host-architecture-specific toolchain before the graph digest is
 // computed because those toolchain bytes can affect the output. Validation uses
 // this same derivation before comparing the complete graph.
-func compileBuildGraph(resolved *buildgraph.Resolved, environment authored.Environment, runtimeTools map[string]ir.ProducedToolchain) (*ir.Graph, error) {
+func compileBuildGraphWithInventories(resolved *buildgraph.Resolved, environment authored.Environment, inventories map[string]*derivedoutput.ProducerBinding, runtimeTools map[string]ir.ProducedToolchain) (*ir.Graph, error) {
 	vmHosts, err := selectVMHostPlatforms(resolved.Components, resolved.Platform, environment.ExecutionClasses)
 	if err != nil {
 		return nil, e.Wrap(e.CodeEngineCapability, err, "VM build cannot select an execution host")
 	}
-	graph, err := buildgraph.CompileWithRuntimeTools(resolved, vmHosts, runtimeTools)
+	graph, err := buildgraph.CompileWithBindings(resolved, vmHosts, runtimeTools, inventories)
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +193,11 @@ func (plan Plan) validatePlanBuilds() error {
 		if !ok || selection.Platform != buildPlan.Platform {
 			return e.New(e.CodeUnverifiedRef, "native build %q graph identity is not selected by its Definition", buildPlan.Name)
 		}
-		if err := validateBuildCatalog(buildPlan, selection, plan.Environment, plan.InternalTools); err != nil {
+		inventories, err := inventoryBindings(selection, plan.Definition, plan.Environment, buildPlan.CatalogSnapshot, plan.Builds)
+		if err != nil {
+			return err
+		}
+		if err := validateBuildCatalogWithInventories(buildPlan, selection, plan.Environment, inventories, plan.InternalTools); err != nil {
 			return err
 		}
 		for _, node := range buildPlan.Graph.Nodes {
@@ -246,6 +255,10 @@ func (plan *Plan) catalogPinSetRepositories() map[string]bool {
 // validateBuildCatalog binds the complete executable graph to its catalog and
 // Environment. Logical identity alone excludes transport and execution metadata.
 func validateBuildCatalog(build BuildPlan, output authored.DefinitionOutput, environment authored.Environment, runtimeTools ...[]InternalToolPlan) error {
+	return validateBuildCatalogWithInventories(build, output, environment, nil, runtimeTools...)
+}
+
+func validateBuildCatalogWithInventories(build BuildPlan, output authored.DefinitionOutput, environment authored.Environment, inventories map[string]*derivedoutput.ProducerBinding, runtimeTools ...[]InternalToolPlan) error {
 	if build.CatalogSnapshot == nil {
 		return e.New(e.CodeUnverifiedRef, "output %q has no catalog snapshot", build.Name)
 	}
@@ -272,7 +285,7 @@ func validateBuildCatalog(build BuildPlan, output authored.DefinitionOutput, env
 	if err != nil {
 		return err
 	}
-	graph, err := compileBuildGraph(selected, environment, bindings)
+	graph, err := compileBuildGraphWithInventories(selected, environment, inventories, bindings)
 	if err != nil {
 		return err
 	}

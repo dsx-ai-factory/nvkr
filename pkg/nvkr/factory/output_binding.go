@@ -90,6 +90,9 @@ func (plan Plan) validateLifecyclePlans() error {
 			actualBuild = artifact.BuildTarget
 		} else {
 			for _, inputID := range producer.Inputs {
+				if containsString(producer.InventoryInputs, inputID) {
+					continue
+				}
 				input := artifacts[inputID]
 				if input.Kind == "producer-result" || input.BuildTarget == "" {
 					continue
