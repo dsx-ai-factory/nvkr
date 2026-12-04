@@ -233,4 +233,48 @@ func TestReadPlanStoreIndexOmitsAbsentManifest(t *testing.T) {
 	if !shared || !reflect.DeepEqual(files, githubRuntimeTree(t, root)) {
 		t.Fatal("fixture lacks shared ownership or inspection changed files")
 	}
+	onlySurvivor := t.TempDir()
+	if err := WriteGeneratedBundle(t.Context(), onlySurvivor, bundles[1]); err != nil {
+		t.Fatal(err)
+	}
+	want, err := ReadPlanStoreIndex(t.Context(), onlySurvivor)
+	if err != nil || !bytes.Equal(raw, want) {
+		t.Fatal("omission changed the surviving bundle's complete index", err)
+	}
+}
+
+func TestReadPlanStoreIndexBundleDirectorySafety(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		symlink bool
+	}{
+		{"empty real bundle", false},
+		{"dangling bundle link", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.Mkdir(filepath.Join(root, ".github"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			bundle := filepath.Join(root, ".github/nvkr-dev")
+			var err error
+			if tc.symlink {
+				err = os.Symlink(filepath.Join(root, "absent"), bundle)
+			} else {
+				err = os.Mkdir(bundle, 0o755)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := ReadPlanStoreIndex(t.Context(), root)
+			if tc.symlink {
+				assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+				if len(raw) != 0 {
+					t.Fatal("unsafe bundle directory returned navigation")
+				}
+			} else if err != nil {
+				t.Fatal("empty real bundle directory must be omitted", err)
+			}
+		})
+	}
 }
