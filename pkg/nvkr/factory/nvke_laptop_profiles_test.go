@@ -534,7 +534,7 @@ func TestLaptopProfilesArtifactContract(t *testing.T) {
 					producers++
 					if node.BuilderType != ir.BuilderBuildKit || node.Network != ir.NetworkDefault || node.OutputType != "oci-image" || node.WriteDir != "bin" ||
 						node.ArtifactPath != "bin/nvke-local-profiles-arm64.oci.tar" || !node.SourceReadOnly ||
-						node.Toolchain != "moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4" {
+						node.Toolchain != "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be" {
 						t.Fatalf("unexpected producer: %+v", node)
 					}
 					if len(node.Command) != 3 || node.Command[0] != "sh" || node.Command[1] != "-ec" {

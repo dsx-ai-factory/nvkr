@@ -22,8 +22,7 @@ acceptance. The [input index](../inputs/README.md) describes current entry point
 
 The engineering contracts remain [ADR-19](adr/0019-clusterdefinition-and-provisioning-adapter-boundary.md),
 [ADR-21](adr/0021-generated-pipeline-maintenance-and-lifecycle.md) and
-[ADR-22](adr/0022-catalog-pinning-and-the-lock-contract.md); [reconciliation](adr/reconciliation/README.md)
-owns current implementation and external evidence. Product source, output membership and publication
+[ADR-22](adr/0022-catalog-pinning-and-the-lock-contract.md). Product source, output membership and publication
 policy changes require their own explicit review, even when performed during this migration.
 
 ## NVSentinel ownership
@@ -34,8 +33,7 @@ The [NVSentinel development catalog](../inputs/catalogs/nvsentinel/README.md) no
 predecessor-bound OS overlays remain an explicit [experiment](../inputs/experiments/nvsentinel/README.md).
 The old `definitions/nvsentinel/` candidate exception is retired. These additions sit outside the retained
 NVKE migration counts above; they do not change its maintained release selections or establish acceptance.
-Current producers leave upstream source unchanged. Retired patch-based Run observations remain historical
-in reconciliation; they do not validate the corrected recipes or reproduce their changed build identities.
+Current producers leave upstream source unchanged.
 
 ## Supported target inputs
 

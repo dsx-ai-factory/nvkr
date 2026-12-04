@@ -212,6 +212,4 @@ Your dry-run describes intended work without producing artifacts. Generating and
 bundle establishes reproducible generation for those selected inputs. Neither establishes registry,
 signer, runner or deployment acceptance.
 Publication and verification here require your configured repository and accepted consumer policy.
-The [Preview limits](overview/preview-status.md) page owns shared restrictions, while
-[reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/README.md)
-keeps the exact scope of external evidence.
+The [Preview limits](overview/preview-status.md) page owns shared restrictions.

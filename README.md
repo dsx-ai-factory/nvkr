@@ -95,9 +95,7 @@ walks through the commands and Docker-based verification from macOS.
 **No NVKR Release is qualified at preview.** Supported verification does not
 establish exact-byte reproduction, freedom from vulnerabilities or deployment
 readiness. The maintained node-image SBOMs record producer and material subjects;
-they do not inspect installed disk contents. See the
-[implementation and evidence record](docs/adr/reconciliation/README.md) for recorded
-Runs and the limits of what each establishes.
+they do not inspect installed disk contents.
 
 ## Choose your next step
 
