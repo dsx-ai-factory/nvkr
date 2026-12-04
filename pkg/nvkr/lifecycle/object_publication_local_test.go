@@ -22,6 +22,10 @@ func TestLocalObjectAccessRequiresTemporaryIdentityAndCA(t *testing.T) {
 	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	oversized := filepath.Join(directory, "oversized.pem")
+	if err := os.WriteFile(oversized, append(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), make([]byte, maxLocalS3CABytes)...), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	notCA := filepath.Join(directory, "not-ca.pem")
 	if err := os.WriteFile(notCA, []byte("synthetic"), 0o600); err != nil {
 		t.Fatal(err)
@@ -38,6 +42,8 @@ func TestLocalObjectAccessRequiresTemporaryIdentityAndCA(t *testing.T) {
 		{"static identity", LocalS3SessionTokenVariable, "", nvkrerr.CodeTrustPolicyMissing},
 		{"no expiration", LocalS3ExpirationVariable, "", nvkrerr.CodeTrustPolicyMissing},
 		{"unparsed expiration", LocalS3ExpirationVariable, "tomorrow", nvkrerr.CodeTrustPolicyMissing},
+		{"expired identity", LocalS3ExpirationVariable, time.Now().Add(-time.Minute).UTC().Format(time.RFC3339), nvkrerr.CodeTrustPolicyMissing},
+		{"oversized CA", LocalS3CAFileVariable, oversized, nvkrerr.CodeTrustPolicyMissing},
 		{"no CA", LocalS3CAFileVariable, "", nvkrerr.CodeTrustPolicyMissing},
 		{"relative CA", LocalS3CAFileVariable, "ca.pem", nvkrerr.CodeTrustPolicyMissing},
 		{"missing CA", LocalS3CAFileVariable, filepath.Join(directory, "absent.pem"), nvkrerr.CodeTrustPolicyMissing},

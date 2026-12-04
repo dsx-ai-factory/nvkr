@@ -12,6 +12,8 @@ import (
 func TestReferenceInvocationRetryScope(t *testing.T) {
 	const base = "https://github.com/example/nvkr/actions/runs/12345/attempts/"
 	const tektonRun = "https://cluster.example.invalid/apis/tekton.dev/v1/namespaces/nvkr/pipelineruns/run?uid=11111111-1111-1111-1111-111111111111"
+	// A local publication profile Run has one invocation and no retry reuse.
+	const localRun = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/2026-12-04T00:00:00Z"
 	for _, tc := range []struct {
 		name, candidate, current string
 		valid                    bool
@@ -31,6 +33,10 @@ func TestReferenceInvocationRetryScope(t *testing.T) {
 		{"overflow", base + "18446744073709551616", base + "2", false},
 		{"suffix", base + "1/extra", base + "2", false},
 		{"local", "local:run", "local:run", false},
+		{"same local Run", localRun, localRun, true},
+		{"another local Run", "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/2026-12-04T00:00:01Z", localRun, false},
+		{"another local Plan", "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/2026-12-04T00:00:00Z", localRun, false},
+		{"local into GitHub", localRun, base + "2", false},
 		{"invalid current", base + "1", base + "02", false},
 		{"same Tekton UID", tektonRun, tektonRun, true},
 		{"Tekton without UID", tektonRun[:len(tektonRun)-41], tektonRun, false},

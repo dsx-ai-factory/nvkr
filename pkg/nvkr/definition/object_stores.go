@@ -192,13 +192,10 @@ func (destination ObjectStoreDestination) Validate() error {
 	if s3.ExpectedBucketOwner != "" && (len(s3.ExpectedBucketOwner) != 12 || strings.ContainsFunc(s3.ExpectedBucketOwner, func(c rune) bool { return c < '0' || c > '9' })) {
 		return e.New(e.CodeTrustPolicyMissing, "S3 publication requires an exact twelve-digit expected bucket owner")
 	}
-	if s3.RoleRef == "" {
-		// Only a literal loopback endpoint may omit the workload role: the local
-		// publication profile supplies its credentials at run time.
-		if endpoint, err := url.Parse(s3.Endpoint); s3.Endpoint == "" || err != nil || !literalLoopback(endpoint.Host) {
-			return e.New(e.CodeTrustPolicyMissing, "S3 workload role must reference github:VARIABLE_NAME")
-		}
-	} else if !githubCredentialRefPattern.MatchString(s3.RoleRef) || strings.HasPrefix(strings.ToUpper(strings.TrimPrefix(s3.RoleRef, "github:")), "GITHUB_") {
+	// An empty role is admitted here. Environment admission requires one on every
+	// route except the local publication profile, whose own admission requires a
+	// literal loopback endpoint.
+	if s3.RoleRef != "" && (!githubCredentialRefPattern.MatchString(s3.RoleRef) || strings.HasPrefix(strings.ToUpper(strings.TrimPrefix(s3.RoleRef, "github:")), "GITHUB_")) {
 		return e.New(e.CodeTrustPolicyMissing, "S3 workload role must reference github:VARIABLE_NAME")
 	}
 	if s3.ExpectedBucketOwnerRef != "" {

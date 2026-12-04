@@ -49,6 +49,10 @@ func admitLocalObjectAccess(lookup func(string) string) (localObjectAccess, erro
 		return localObjectAccess{}, e.New(e.CodeTrustPolicyMissing, "local object publication requires a temporary S3 identity in %s, %s, %s and an RFC 3339 %s",
 			LocalS3AccessKeyIDVariable, LocalS3SecretAccessKeyVariable, LocalS3SessionTokenVariable, LocalS3ExpirationVariable)
 	}
+	if !expires.After(time.Now()) {
+		// Refuse before any build or registry work rather than at the copy.
+		return localObjectAccess{}, e.New(e.CodeTrustPolicyMissing, "the temporary S3 identity in %s has already expired", LocalS3ExpirationVariable)
+	}
 	credentials.Expires = expires
 	path := lookup(LocalS3CAFileVariable)
 	if !filepath.IsAbs(path) {

@@ -77,10 +77,10 @@ func TestLocalPublicationEnvironmentAdmission(t *testing.T) {
 			objectStore("https://127.0.0.1:9000")(x)
 			x.Publication.ObjectStores[0].S3.ExpectedBucketOwner, x.Publication.ObjectStores[0].S3.ExpectedBucketOwnerRef = "", "github:S3_BUCKET_OWNER"
 		}, e.CodeTrustPolicyMissing},
-		// Without a workload role, a destination admits only a literal loopback endpoint.
-		{"default object store endpoint", objectStore(""), e.CodeTrustPolicyMissing},
-		{"remote object store", objectStore("https://s3.example.test"), e.CodeTrustPolicyMissing},
-		{"named loopback object store", objectStore("https://localhost:9000"), e.CodeTrustPolicyMissing},
+		// The profile requires a literal loopback endpoint (ADR-18 §8).
+		{"default object store endpoint", objectStore(""), e.CodeEngineCapability},
+		{"remote object store", objectStore("https://s3.example.test"), e.CodeEngineCapability},
+		{"named loopback object store", objectStore("https://localhost:9000"), e.CodeEngineCapability},
 		{"GitHub bundle", func(x *Environment) { x.GitHubBundle = "local" }, e.CodeEngineCapability},
 		{"GitHub runtime plan", func(x *Environment) { x.GitHubRuntimePlan = true }, e.CodeEngineCapability},
 		{"GitHub partitions", func(x *Environment) { x.GitHubExecutionPartitions = true }, e.CodeEngineCapability},

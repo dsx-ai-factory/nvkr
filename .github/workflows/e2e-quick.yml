@@ -44,7 +44,7 @@ jobs:
           retention-days: 7
 
   local-publication:
-    name: Local publication profile, ephemeral-key signing and local-lane verification
+    name: Local publication profile, ephemeral-key signing, local S3 copy and local-lane verification
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
