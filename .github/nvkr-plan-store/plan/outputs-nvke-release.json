@@ -1,47 +1,10 @@
 [
   {
     "artifactId": "package/aicr-inventory",
-    "components": null,
-    "derived": {
-      "encoding": "aicr-inventory-v1",
-      "inputs": [
-        {
-          "buildDigest": "sha256:456d2d4697a8e36468e66fc7b16fb356f675b0deb617d7f86e1d6ac6f255af3b",
-          "kind": "helm-oci",
-          "name": "controller-chart"
-        },
-        {
-          "buildDigest": "sha256:bec061de85c4ead7f73928dfbcb748c49c9acbb24ea583e53be1b15731155f59",
-          "kind": "helm-oci",
-          "name": "nktp"
-        },
-        {
-          "buildDigest": "sha256:e05fdf7aa00d7a564ecb901beb99b986c2cdde837f0349a15fbbae2295d57104",
-          "kind": "oci",
-          "name": "nvke-controller"
-        },
-        {
-          "buildDigest": "sha256:52f24a801a287763679c9cec540af6751c4fea63781922b45409af5a98dee20d",
-          "kind": "helm-oci",
-          "name": "postgresql"
-        },
-        {
-          "buildDigest": "sha256:fd6fb5db96727b10307394ff1d158dfcf60fdfa0f7ea32d9a7a5bb9bf5b4dc12",
-          "kind": "helm-oci",
-          "name": "spire"
-        },
-        {
-          "buildDigest": "sha256:d73672244fa7ed51044ae2c8654eae25e0921f567ba480e3f92626361bd9948a",
-          "kind": "helm-oci",
-          "name": "spire-crds"
-        },
-        {
-          "buildDigest": "sha256:e09c78f63d4bcdbf48bb19ccbd75395aba819a3d8dbd48f88bca8364ea11f6fe",
-          "kind": "helm-oci",
-          "name": "temporal"
-        }
-      ]
-    },
+    "buildDigest": "sha256:41ccb24c255bf02e97269b0d3a209ec49aa07f008722d98bfac7387f68aa66da",
+    "components": [
+      "aicr-inventory"
+    ],
     "kind": "bundle-oci",
     "name": "aicr-inventory"
   },

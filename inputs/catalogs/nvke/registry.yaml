@@ -3,6 +3,20 @@
 
 apiVersion: nvkr.dev/catalog/v3
 components:
+  aicr-inventory:
+    builderType: release-inventory
+    schema: aicr-inventory-v1
+    outputType: file
+    artifactPath: inventory.yaml
+    platforms: [linux/amd64, linux/arm64]
+    materials:
+      controller-chart: controller-chart
+      nktp: nktp
+      nvke-controller: nvke-controller
+      postgresql: postgresql
+      spire: spire
+      spire-crds: spire-crds
+      temporal: temporal
   capi-controller-image:
     outputType: oci-image
     platforms:

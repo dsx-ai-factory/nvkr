@@ -48,6 +48,7 @@ func verifySelectedReleaseEvidenceSources(ctx context.Context, root string, publ
 	diskModes := map[string]string{}
 	bundleOutputs := map[string]bool{}
 	bundleRoots := map[string]string{}
+	inventoryRoots := map[string]string{}
 	for _, o := range publication.Objects {
 		output := o.Output
 		if output == nil {
@@ -56,6 +57,9 @@ func verifySelectedReleaseEvidenceSources(ctx context.Context, root string, publ
 		bundleOutputs[o.Name] = output.Format == outputFormatBundle
 		if output.Bundle != nil {
 			bundleRoots[o.Name] = output.Bundle.Component
+		}
+		if standaloneInventory(output) {
+			inventoryRoots[o.Name] = output.Components[0]
 		}
 		if output.ImageIndex != nil {
 			if err := validateImageIndexObject(o); err != nil {
@@ -128,6 +132,14 @@ func verifySelectedReleaseEvidenceSources(ctx context.Context, root string, publ
 					binding.InspectionInputDigest = subject
 				}
 			case outputFormatHelm, outputFormatBundle:
+				if standaloneInventory(output) {
+					if selection.includes(o) {
+						if err := verifyInventoryFileSubject(ctx, root, o, subject); err != nil {
+							return err
+						}
+					}
+					break
+				}
 				if output.Bundle != nil {
 					if component == output.Bundle.Component {
 						binding.SubjectKind = "oci-layout"
@@ -283,7 +295,8 @@ func verifySelectedReleaseEvidenceSources(ctx context.Context, root string, publ
 			}
 			diskRoot := diskRoots[outputName]
 			method := props["nvkr:dependencyInspection"]
-			if bundleOutputs[outputName] && (bundleRoots[outputName] == "" || binding.Stage == "packaging" || bundleRoots[outputName] == binding.Component) {
+			inventoryFile := inventoryRoots[outputName] == binding.Component && binding.Stage == "build-output"
+			if bundleOutputs[outputName] && !inventoryFile && (bundleRoots[outputName] == "" || binding.Stage == "packaging" || bundleRoots[outputName] == binding.Component) {
 				if len(bom.Components) == 0 || method != sbom.BundleFilesMethod {
 					return e.New(e.CodeProvenanceMissing, "bundle requires an exact file inventory at both evidence stages")
 				}

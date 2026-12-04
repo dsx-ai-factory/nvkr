@@ -493,6 +493,11 @@ func productionPredicateForRun(plan *Plan, signing *definition.Signing, run prov
 			"run plan carries no definition digest to attest; recompile it with signing configured")
 	}
 	dependencies := resolvedDependencies(plan)
+	files, err := authoredFileDependencies(plan)
+	if err != nil {
+		return nil, err
+	}
+	dependencies = append(dependencies, files...)
 	if _, err := declaredDerivedDependencies(plan, materials); err != nil {
 		return nil, err
 	}
