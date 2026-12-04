@@ -47,7 +47,7 @@ observed outputs: 3
 
 The launcher lists the three payload files and prints the full path to their build directory.
 It then prints commands for `run inspect`, `run graph --output nvke-controller-chart`
-and `catalog show nvkectl`, with the paths and attempt filled in.
+and `catalog inspect nvkectl`, with the paths and attempt filled in.
 NVKR runs directly on your host; Docker runs the NVKE build tools. The native CLI is `bin/nvkr`.
 The checkout and results are inside the new `nvkr` folder. To build again from there, run
 `bash scripts/nvkr-quickstart.sh`; it selects a fresh build directory and retains earlier results.
