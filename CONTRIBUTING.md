@@ -4,8 +4,7 @@ Thanks for your interest. NVKR is an Apache-2.0 implementation of a pinned, veri
 Definition → Run → Release architecture. Exact-byte reproduction is a separate qualified claim for an exact
 subject; it is not inherited by every pipeline or aggregate artifact. This guide covers the dev loop, the
 contribution mechanics, and the invariants a change must respect. See **[DEVELOPMENT.md](DEVELOPMENT.md)**
-for a deeper environment walkthrough and **[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)**. The
-**[ADR reconciliation](docs/adr/reconciliation/README.md)** is the authority for current support and evidence claims.
+for a deeper environment walkthrough and **[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)**.
 
 ## Getting started
 
@@ -34,7 +33,7 @@ make ci-check      # every merge-gate check that runs locally
 ## Local development equals CI
 
 `make ci-check` runs every check in the merge gate (`.github/workflows/merge-gate.yaml`) that can run locally:
-the `make check` code gate (format, Definition and ledger location, license header, restated status, vet, lint,
+the `make check` code gate (format, Definition location, license header, vet, lint,
 shellcheck, CI tooling tests, fast tests and Go vulnerability checks), the binary build, actionlint,
 third-party notices drift, generated-workflow drift, the Fern docs check and the hello container demo (requires running Docker). Workflow drift needs network access
 to the public NVKE source, and the docs check needs Node and the Fern CLI. CodeQL and the DCO App run only on
@@ -64,8 +63,7 @@ New source files carry the two-line SPDX header; run `make license` to add it. G
 ## The invariants your change must respect
 
 These are load-bearing. The accepted decisions in [`docs/adr/`](docs/adr/) are the maintained engineering
-baseline, and [`docs/adr/reconciliation/`](docs/adr/reconciliation/README.md) records the
-current implementation boundary:
+baseline:
 
 - **Fail closed.** An unpinned source ref, a tag-pinned toolchain, an unknown component or unsupported target platform must error with a coded, distinct exit status — never a silent default.
 - **Deterministic IR.** `buildDigest` identifies the validated graph's logical projection under `nvkr.build`.
@@ -92,7 +90,7 @@ Select it directly in an output with a concrete platform, with every source, too
 content identity. A qualified prebuilt entry must also declare digest-pinned typed evidence or an exact authenticated
 waiver; v1 acquisition uses the separate production-evidence contract. Run `make build` and validate the changed Definition with `bin/nvkr definition validate --definition <path>`. The source bake-off command is retired;
 release qualification also requires the authenticated producer, terminal, evidence, policy, and status chain
-described in the ADR reconciliation. Operators may ship an entirely separate catalog via `--catalog` (see
+described in the ADRs. Operators may ship an entirely separate catalog via `--catalog` (see
 `testdata/examples/operator-catalog/`).
 
 Catalog diagnostics require an explicit `--catalog` path. There is no embedded worker catalog or backward-compatibility
@@ -116,8 +114,7 @@ may go directly to a focused PR. Report security vulnerabilities privately throu
    contribute the change under Apache-2.0. The `-S` cryptographically signs the commit. See
    [Signing your commits](#signing-your-commits) for one-time setup — both are required.
 4. **Update authority and docs** when behavior changes: update the owning primary ADR directly when its decision
-   changes; add an ADR only for a distinct decision, and update the affected ADR or section file under `docs/adr/reconciliation/` when implementation maturity, evidence, or a disabled path
-   changes. Current product requirements belong in the milestone specification; engineering contracts belong
+   changes; add an ADR only for a distinct decision. Current product requirements belong in the milestone specification; engineering contracts belong
    in the owning ADR. Superseded plans and requirement exports are available in Git history.
 5. Open the PR with a clear description of *what* and *why*; link any issue.
 

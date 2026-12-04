@@ -1,9 +1,9 @@
 # ADR-25 — Generic OCI bundles and AICR producers
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; local contracts and rendering do not
+- **Acceptance-test maturity:** Local contracts and rendering do not
   establish hosted publication, deployment compatibility or hardware acceptance.
 - **Deciders:** njhensley
 - **Index:** ADR-25 in the consolidated NVKR ADR set.
@@ -130,5 +130,5 @@ deployer. Rendering does not vendor referenced dependencies or establish air-gap
 Contracts cover strict output/producer admission, deterministic OCI wrapping, bounded archive safety,
 exact producer/output joins, always-on file inventories, staged evidence membership, metadata/full
 inspection, and selected-output registry retrieval. Maintained input compilation and real upstream
-rendering have separate recorded scope in reconciliation. Hosted signing/publication, standard client
+rendering have separate recorded scope in Run records. Hosted signing/publication, standard client
 interoperability and actual hardware/deployment acceptance require their own recorded external Runs.

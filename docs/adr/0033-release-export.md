@@ -1,7 +1,7 @@
 # ADR-33 — Release export
 
 - **Decision status:** Proposed
-- **Implementation maturity:** Not implemented. [Reconciliation](reconciliation/adr-33.md) tracks progress.
+- **Implementation maturity:** Not implemented.
 - **Acceptance-test maturity:** None. No test or Run exercises it.
 - **Deciders:** depohmel, njhensley
 - **Index:** ADR-33 in the consolidated NVKR ADR set. It is tracked in #605.

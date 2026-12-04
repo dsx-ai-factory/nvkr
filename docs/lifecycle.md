@@ -3,7 +3,7 @@
 This reference covers output completeness, immutable attempts, release verification and SDK use.
 Start with the [quickstart](quickstart.md#build-only-the-cli) for CLI setup and the [concept reference](user-concepts.md)
 for the six public objects. [ADR-17](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0017-cli-sdk-foundation-and-package-topology.md) owns the
-lifecycle contract; [reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/README.md) owns current implementation and evidence.
+lifecycle contract.
 
 ## Declare outputs
 
@@ -643,8 +643,6 @@ checks remain required. The maintained candidate needs no new upstream component
 Delivered-tool smoke still requires the complete native worker results described below. An A receipt alone
 cannot sign evidence or authorize release. Local tests do not establish real hosted signing or complete-set
 consumer acceptance.
-[Reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/m3-mvp-scope-and-acceptance-boundary.md#m3-mvp-scope-and-acceptance-boundary) records contract coverage and
-the outstanding hosted signing, exact-input candidate and consumer acceptance evidence.
 
 ## Publish qualification evidence
 
@@ -678,7 +676,7 @@ qualification diagnostics, including a successful qualification whose later mani
 attachments may remain; failure does not imply rollback. Without the option, the command retains its
 qualification-only output shape. Neither mode creates a release tag, moves a channel, issues qualified-lane
 clearance or establishes full-release consumer acceptance. Hosted OIDC and registry acceptance remain
-subject to the evidence recorded in reconciliation.
+subject to the evidence recorded in PR descriptions and Run records.
 
 The generated production qualifier also records each attempt's qualification outcome with `--out`:
 
@@ -839,9 +837,7 @@ completion attempt; authenticated partial retries are permitted. The hosted
 worker/qualifier and independent consumer then exercise positive and negative cases. These observations
 remain unproved and are required before production-readiness claims. Local native-container, race and protocol
 tests do not establish GitHub's actual reusable-job names, OIDC claims, production attachment/read-back or
-independent complete-set consumer acceptance. Merge does not waive any runtime verification;
-[reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/m3-mvp-scope-and-acceptance-boundary.md#m3-mvp-scope-and-acceptance-boundary)
-records their scope and status.
+independent complete-set consumer acceptance. Merge does not waive any runtime verification.
 
 ## Use the SDK
 
@@ -906,5 +902,5 @@ and their migration fixtures are already removed; the deprecation window does no
 Future renames of visible commands, flags, authored-file forms and SDK APIs retain their old forms for
 two minor releases after the replacement ships, as required by ADR-17.
 The direct-output model uses Definition v5, catalog v3 and producer IR v4. Generated Run Plans use v5; Run and Release use v4. Older recipe layouts and cluster/placement fields
-are rejected before work. Current migration checks and maintained-input build evidence are tracked in reconciliation;
+are rejected before work. Current migration checks and maintained-input build evidence are tracked in PR descriptions;
 historical Runs retain the authoring and wire contracts exercised at the time.

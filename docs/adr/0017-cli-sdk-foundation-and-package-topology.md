@@ -1,9 +1,9 @@
 # ADR-17 — CLI/SDK foundation, seams & package topology
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-17 in the consolidated NVKR ADR set.
@@ -67,14 +67,13 @@ binding. General hosted VM adapters, secret-valued FDE, encrypted inspection, st
 qualified execution remain capability-gated.
 The strict live full-disk evidence/publication path has guarded APIs
 without a successful real NVKE join; main-only execution, independent full-payload disk consumption,
-strict inventory hardening, M3 qualification acceptance and organizational acceptance remain separate gaps in
-[reconciliation](reconciliation/README.md).
+strict inventory hardening, M3 qualification acceptance and organizational acceptance remain separate gaps.
 
 Definition v5, Run/Release v4, and compiled Run Plan/artifact graph v5 records reject the
 retired cluster, role, category and composition fields. Signer policy roles remain a distinct security concept.
 [ADR-26](0026-definition-composition.md) designs a separate composite Definition form that joins
 complete, digest-pinned Definitions into one Plan, Run and Release. Its units U1–U7 are implemented and contract-tested
-only (see reconciliation); it adds no Recipe,
+only; it adds no Recipe,
 selection group or inheritance, and does not reintroduce those retired fields.
 
 An explicit `debian-package` output selects one ordinary from-source `host-package` producer on an
@@ -188,8 +187,7 @@ selected private pipe can carry bounded stage and public output/tool observation
 These optional descriptions contain no private paths, keys or subprocess logs and cannot grant
 qualification or deployment authority. Lost progress does not replace the owned command's result.
 This separate local lane accepts no hosted invocation and supplies no hosted qualification or release authority.
-ADR-16 owns verdict and publication rules, and reconciliation records the separate A/B/C implementation and
-acceptance boundaries.
+ADR-16 owns verdict and publication rules.
 
 `catalog.UpdateSourcePins` and `UpdateArtifactPins` own selection, resolution, change detection and the existing
 lock transaction. Commands map flags, select bounded contexts and present structured change summaries; they do
@@ -592,11 +590,11 @@ snapshot/update behavior.
 Catalog maintenance contracts cover no-op bytes, source check mode,
 whole-update CAS and artifact selection before upstream calls. Lifecycle binary observation now requires its
 complete Plan and retained raw producer bytes, including exact IR/result metadata; packaged bytes alone are
-insufficient. The owning package tests and [reconciliation](reconciliation/README.md) record these current
+insufficient. The owning package tests record these current
 ownership and contract boundaries; completed organization reports are not a second status owner.
 
 The Recipe-removal migration changes public requests, generated graphs and their wire versions. Native and
-Linux race tests provide contract evidence; repository checks are recorded in reconciliation.
+Linux race tests provide contract evidence; repository checks are recorded in PR descriptions and Run records.
 
 End-to-end acceptance requires a separate consumer module using only `client/v1` to load inputs, prepare and
 execute a Run, and verify its published Release under explicit policy, plus cancellation tests against every

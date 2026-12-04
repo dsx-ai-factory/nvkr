@@ -2,10 +2,10 @@
 
 - **Decision status:** Accepted (2026-11-14)
 - **Implementation maturity:** Units T1–T7 are implemented, including one `bundle-oci` layout root and its explicit
-  regular-file material closure; see `reconciliation/README.md` for validation and execution evidence.
+  regular-file material closure.
 - **Acceptance-test maturity:** Contract-tested. Linux subprocess tests use a fake container runtime. A recorded
   native Linux ARM64 Docker Run exercises the released AICR v1.2.0 recipe, Flux layout, fixed validation and
-  packaging path; see [reconciliation](reconciliation/aicr-deployment-bundles.md). No hosted Run or independent
+  packaging path. No hosted Run or independent
   consumer verification exercises the converted path.
 - **Deciders:** njhensley
 - **Index:** ADR-27 in the consolidated NVKR ADR set. It builds on ADR-25, whose generic OCI bundle selection
@@ -416,4 +416,4 @@ oci-layout:{{.Output}}` producer wrote one OCI layout at the absent path; its in
 reported. `catalog pin` resolves the `1.2.x` constraint to stable releases only, so that run's lock record named
 `v1.2.0-rc1` directly. These are not recorded Runs and prove nothing about hosted isolation. No hosted Run or consumer
 verification exists, and no claim follows from the #239 source-built AICR renders. Current T6 validation and
-local execution are recorded separately in reconciliation.
+local execution are recorded separately in PR descriptions and Run records.

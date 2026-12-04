@@ -178,11 +178,11 @@ list each family's outputs and the disk and AICR bundle for GB200, GB300 and VR2
 version `main` pins, takes its management-plane inputs from the core member. The composite also supplies
 PostgreSQL, SPIRE and Temporal charts through the services member. NVKE consumption of this 83-output
 composite description, including those charts, is outside the
-[recorded acceptance scope](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-26.md#hosted-gpu-site-publication).
+recorded acceptance scope.
 
 The [GPU site composite](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/nvke/README.md#gpu-site-composite)
 publishes every family output under one reference; `qcow-imager.efi` and the GPU stack still come
-separately, as in the steps below. The [accepted hosted publication proof](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-26.md#hosted-gpu-site-publication)
+separately, as in the steps below. The accepted hosted publication proof
 for [#342](https://github.com/dsx-ai-factory/nvkr/issues/342) is the November 6 composite Run,
 attempt 2, with 83 outputs under one signed root. It covers that exact candidate; a fresh Run is
 not required for this proof. [#352](https://github.com/dsx-ai-factory/nvkr/issues/352) is the next

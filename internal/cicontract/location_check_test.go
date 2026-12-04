@@ -33,14 +33,6 @@ func TestRetiredPathChecksRejectOnlyTrackedRetiredPaths(t *testing.T) {
 		untracked []string
 		wantError string // empty: the check passes
 	}{
-		{name: "ledger clean", target: "reconciliation-location-check"},
-		{name: "ledger split files", target: "reconciliation-location-check",
-			tracked: []string{"docs/adr/reconciliation/README.md", "docs/adr/reconciliation/adr-04.md"}},
-		{name: "ledger untracked", target: "reconciliation-location-check",
-			untracked: []string{"docs/adr/reconciliation.md"}},
-		{name: "ledger tracked", target: "reconciliation-location-check",
-			tracked:   []string{"docs/adr/reconciliation.md"},
-			wantError: "the reconciliation ledger is split under docs/adr/reconciliation/"},
 		{name: "definitions clean", target: "definitions-location-check",
 			tracked: []string{"inputs/definitions/nvke/core.yaml"}},
 		{name: "definitions tracked", target: "definitions-location-check",
@@ -59,7 +51,7 @@ func TestRetiredPathChecksRejectOnlyTrackedRetiredPaths(t *testing.T) {
 					// makes the clean cases fail or changes the caller's index.
 					caller := t.TempDir()
 					runIn(t, caller, "git", "init", "-q")
-					retired := []string{"docs/adr/reconciliation.md", "definitions/nvke.yaml"}
+					retired := []string{"definitions/nvke.yaml"}
 					for _, name := range retired {
 						writeFile(t, filepath.Join(caller, name))
 					}

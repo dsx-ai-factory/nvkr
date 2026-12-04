@@ -1,9 +1,9 @@
 # ADR-01 — Canonical serialization & digest-addressing
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-01 in the consolidated NVKR ADR set.
@@ -227,8 +227,7 @@ per-member byte identities, expected and observed versions and fixed command pro
 qualification signing authority. The final owner authenticates the distinct worker certificate identity,
 issuer, exact qualifier Run-attempt URI and top-level workflow configuration URI/commit from the same
 verified certificate, then validates complete, disjoint member coverage. Generated transport names and
-unsigned report fields never restore a smoke receipt. These registrations state the wire contracts;
-reconciliation separately records runtime, worker authentication and hosted acceptance implementation.
+unsigned report fields never restore a smoke receipt. These registrations state the wire contracts.
 
 M4 release issuance (ADR-16 §5) registers the following distinct schema and family. It is
 pipeline-attested release membership; it does not reuse the reserved clearance, publication or
@@ -253,8 +252,7 @@ and complete member list. The exact qualification evidence and live artifact rec
 Plain-Definition manifest bytes are unchanged; older strict readers reject the composite extension.
 Members are sorted by name and unique. Unknown fields, versions, lanes or kinds, noncanonical bytes, missing
 identities and inexact bindings fail closed. The canonical document is bounded by the qualification signing
-transport limit. Pretty-printed JSON hashes are insufficient for either document. Reconciliation records
-implementation and external acceptance independently of schema registration.
+transport limit. Pretty-printed JSON hashes are insufficient for either document.
 
 Object-store copying in ADR-20 reuses the original publication and artifact identities. The existing
 Environment v2 decoder admits required object-store destinations; the authored-version rule above governs

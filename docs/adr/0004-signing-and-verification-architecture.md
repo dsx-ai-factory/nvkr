@@ -1,9 +1,9 @@
 # ADR-04 — Signing & verification architecture
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-04 in the consolidated NVKR ADR set.
@@ -74,8 +74,7 @@ Local signing explicitly disables public transparency submission; verification i
 The receipt binds exact document and public-key bytes and cannot be used as a keyless `SignedDocument`,
 hosted workflow identity or qualification verdict. The local qualification owner must independently
 enforce signer roles, complete artifact/input membership and all gates before invoking it. This is an
-explicit local rehearsal adapter, never a fallback when hosted signing fails. Reconciliation records
-real-key interoperability and the remaining end-to-end work separately.
+explicit local rehearsal adapter, never a fallback when hosted signing fails.
 
 Local rehearsal key admission currently supports one P-256 PKIX `PUBLIC KEY` PEM block per role,
 matching the local cosign key-generation path. Parsing rejects other curves, malformed points,
@@ -180,7 +179,7 @@ expected root digest as a trust-policy input, as above, and refuse a signature c
 including another installation that issues the same fixed identity and issuer. None of these modes can satisfy a hosted keyless
 policy, and their consumer lane is `unqualified-local-execution`, never `pipeline-attested`.
 Status: Environment admission of these signers and the lane's scope restriction are implemented; the three signing
-modes and local-lane consumer verification are deferred and fail closed ([reconciliation](reconciliation/adr-04.md)).
+modes and local-lane consumer verification are deferred and fail closed.
 Catalog tool sources and locks own the acquisition reference and exact executable digest; Environment selects
 the expected identity and issuer. Ambient PATH or a version string is not a pin. Production retains normal
 transparency checks in keyless mode. Local-key tests deliberately substitute fixture trust and do not establish hosted acceptance.
@@ -363,7 +362,7 @@ credential scope, search limits, cancellation and cleanup-error refusal. A negat
 fetching fails the historical-referrer request-count regression. `pkg/nvkr/sign/oci_interop_test.go` compares
 the reader's bytes with independent pinned cosign discovery and verifies those bytes using explicit local-key
 fixture trust. That fixture does not establish hosted keyless acceptance; the bounded real keyless replays
-and their limits are recorded in reconciliation.
+and their limits are recorded in PR descriptions and Run records.
 
 The contract and local-key suites do not exercise a public keyless service, trusted-root rotation, or a separately
 linked verifier binary. The stock signing subprocess is an operational producer tool, not consumer trust

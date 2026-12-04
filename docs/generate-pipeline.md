@@ -233,8 +233,7 @@ generated producer would attempt to repair.
 The operator-trusted ARC policy explicitly accepts this bootstrap: changing a host-backed/shared device
 to mode 0666 can affect access outside the runner job. It does not establish SLSA Build L3 isolation or
 upgrade the evidence lane. Provisioning the correct numeric device group on runners avoids the mutation.
-The generated bootstrap has not yet completed a real full build; see [reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/README.md)
-for the separately observed NVKE bootstrap and the remaining NVKR acceptance evidence.
+The generated bootstrap has not yet completed a real full build.
 
 The per-output pipeline gives each remaining payload transfer a specific purpose:
 
@@ -352,9 +351,8 @@ publication secrets. Private native toolchain and smoke-image pulls still requir
 described above. Select `publication.credentialRef: github:GITHUB_TOKEN` and a `publication.repositoryPrefix`
 at or beneath `ghcr.io/<owner>/<publishing-repository>`. Packages are published beneath that prefix.
 This profile is admitted for the existing hosted publisher;
-producer destination staging remains a separate migration. The instructions above describe the maintained private-carrier and independent-credential setup;
-the [publication implementation boundary](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-20.md)
-tracks the migration. Maintained lanes retain their explicit independent credentials.
+producer destination staging remains a separate migration. The instructions above describe the maintained private-carrier and independent-credential setup.
+Maintained lanes retain their explicit independent credentials.
 Destinations default to internal/private visibility; an unexpected public package must stop publication.
 The Environment field `publication.allowPublicPackages: true` is the explicit public-visibility opt-in;
 omission or `false` admits only internal/private packages. The field is bound to Environment and Plan identity
@@ -427,7 +425,6 @@ the repository's exact Go version, and kind v0.31.0 installed. The same command 
 in-cluster registry and test-only keys, selects the maintained core Definition's AMD64 outputs, and checks
 publication, signing, qualification, transport faults and cancellation. Set `NVKR_TEKTON_EVIDENCE` to an
 external directory to retain public reports; keys and kubeconfig stay in disposable scratch storage.
-See [reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-18.md) for the exact externally exercised scope.
 
 ## Native GitLab execution
 
@@ -505,9 +502,7 @@ or verify least-privilege scopes. Provision a project-limited read-only private-
 `read_api`), without write or broader account grants; an overprivileged token is not refused solely for
 its scopes. Keep API access and masking/protection
 policy scoped to the intended project and permitted pipeline sources; never put tokens in authored inputs,
-generated Plans or logs. The optional API-reader job-token route has instance-specific permission requirements;
-consult the [credential-access ledger](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-18.md#gitlab-ordinary-unsigned-profile)
-before choosing it. A separately provisioned `private-token` reader is the alternative mechanism.
+generated Plans or logs. The optional API-reader job-token route has instance-specific permission requirements. A separately provisioned `private-token` reader is the alternative mechanism.
 
 Artifact downloads may follow one authenticated provider redirect to a different HTTPS storage host,
 without forwarding API credentials. Selecting the provider also trusts its storage destinations; use
@@ -531,10 +526,7 @@ Signing, stronger evidence lanes, disk outputs, private-source and private execu
 native-toolchain/runtime-source profiles, unsupported execution requirements, arbitrary runtime setup,
 variables/services, storage extensions, object-store copying and user-selected image aliases fail admission.
 GitHub-specific runtime/source refresh, qualification generation, catalog maintenance and the diagnostic
-projection pilot are also outside this profile. The
-[GitLab execution ledger](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-18.md#gitlab-ordinary-unsigned-profile)
-and [publication ledger](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-20.md#gitlab-ordinary-unsigned-publication)
-own exact validation and external acceptance scope.
+projection pilot are also outside this profile.
 
 ## Diagnostic projection pilot
 

@@ -1,9 +1,7 @@
 # NVKR v1 acceptance specification
 
 This specification owns M1–M4 artifact scope, numbered acceptance criteria, approved fallbacks and
-completion requirements. The [roadmap](milestones.md) summarizes outcomes; the
-[implementation record](adr/reconciliation/README.md) owns current support and operational evidence. Current
-ADRs own the engineering contracts. Candidate success is not
+completion requirements. The [roadmap](milestones.md) summarizes outcomes; current ADRs own the engineering contracts. Candidate success is not
 organizational approval or complete milestone acceptance.
 
 **What NVKR v1 is.** A generator and evidence layer. From a digest-pinned Definition of NVKE and AICR artifacts and a
@@ -22,8 +20,7 @@ workflows; consumers verify the results with standard tooling and no NVKR softwa
   authenticated build/evidence checks while retaining producer-only disk scope. The
   approved initial scope
   defers strict inspection and material reconciliation; scope approval is not organizational ADR ratification.
-  ARM64 is an implementation extension recorded in the
-  [implementation record](adr/reconciliation/native-arc-disk-route.md#native-arc-disk-route). Any additional architecture explicitly selected
+  ARM64 is an implementation extension. Any additional architecture explicitly selected
   by a Definition remains mandatory for that Run and Release; the product floor cannot waive its completeness.
   The selected execution route must admit the OS build's
   virtualization and privilege requirements; broader upstream architecture support does not expand this scope.

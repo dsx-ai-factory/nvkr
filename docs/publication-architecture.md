@@ -189,8 +189,7 @@ A temporary session must cover
 both deadlines; insufficient lifetime fails before writes. SDK callers use the same publication owner and
 byte-provider interface. A consumer restores
 the original closure and verifies every original proof and exact input/output binding under its own policy;
-an inventory, ETag or S3 metadata alone is not authenticity evidence. See the
-[consumer API and implementation boundary](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/object-store-publication.md#object-store-publication).
+an inventory, ETag or S3 metadata alone is not authenticity evidence.
 
 This is artifact publication. Serving an APT repository, extracting a new boot-file format, booting a disk,
 installing a package and qualifying a release retain their separate contracts and acceptance evidence.
@@ -315,8 +314,7 @@ Operators provide:
   provides no retention guarantee or garbage collection.
 - Independent reader access for provisioning clients and verifiers. The writer role is not reader access.
 
-NVKR changes no IAM, bucket policy, DNS or credential. Generation and contract tests do not exercise a
-live provider; reconciliation records that evidence separately.
+NVKR changes no IAM, bucket policy, DNS or credential. Generation and contract tests do not exercise a live provider.
 
 ## Registry graph
 
@@ -514,8 +512,7 @@ Independent acceptance must also:
 
 Retain the exact Run/artifact references and positive and controlled-failure verification transcript for
 hosted acceptance. The commands and contract tests are not that transcript. There is no general release
-authorization command in this stack; verifying one attachment cannot grant it. Current qualification
-acceptance gaps remain in [reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/m3-mvp-scope-and-acceptance-boundary.md#m3-mvp-scope-and-acceptance-boundary).
+authorization command in this stack; verifying one attachment cannot grant it.
 
 ## Validation boundary
 
@@ -528,8 +525,7 @@ finalization authenticates exact document bindings through signed metadata and i
 The [recorded hosted candidate](https://github.com/dsx-ai-factory/nvkr/blob/a187d6b702cbc1a70452760c606c2c4de1ed6618/docs/evidence/2026-10-06-team-demo-pipeline.md) completed hosted publication,
 signing, verification and finalization for 34 outputs, including both native disks. It used an explicitly
 admitted validation branch and `build-provenance-v1` disk evidence. This does not establish main-only
-execution, independent full-payload disk consumption, strict disk inspection or qualification. Current
-support and remaining acceptance are owned by [reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/README.md).
+execution, independent full-payload disk consumption, strict disk inspection or qualification.
 
 Earlier [hosted release history](https://github.com/dsx-ai-factory/nvkr/blob/a187d6b702cbc1a70452760c606c2c4de1ed6618/docs/evidence/hosted-release-history.md#cosign-bundle-discovery) retains
 the mixed-attestation discovery incident and its exact cosign interoperability limits. Historical
