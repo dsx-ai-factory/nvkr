@@ -87,24 +87,19 @@ func (r *runner) newLocalSigner(ctx context.Context) (*localSigner, error) {
 
 // generateKeyPair makes an unencrypted key pair in its own new 0700 directory
 // under work, with only the environment cosign needs. On failure no private key remains.
-func generateKeyPair(ctx context.Context, work, cosign, name, prefix string) (private, public string, resultErr error) {
+func generateKeyPair(ctx context.Context, work, cosign, name, prefix string) (string, string, error) {
 	directory := filepath.Join(work, name)
 	if err := os.Mkdir(directory, 0o700); err != nil {
 		return "", "", err
 	}
-	private = filepath.Join(directory, prefix+".key")
-	defer func() {
-		if resultErr != nil {
-			resultErr = errors.Join(resultErr, removeKey(private))
-		}
-	}()
+	private := filepath.Join(directory, prefix+".key")
 	keys := &runner{work: work, env: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + directory, "TMPDIR=" + directory, "COSIGN_PASSWORD="}}
 	if _, err := keys.command(ctx, directory, "generate-"+name+"-key", cosign, "generate-key-pair", "--output-key-prefix", prefix); err != nil {
-		return "", "", err
+		return "", "", errors.Join(err, removeKey(private))
 	}
 	raw, err := os.ReadFile(filepath.Join(directory, prefix+".pub"))
 	if err != nil {
-		return "", "", err
+		return "", "", errors.Join(err, removeKey(private))
 	}
 	return private, string(raw), nil
 }
