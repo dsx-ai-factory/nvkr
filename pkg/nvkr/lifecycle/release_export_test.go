@@ -234,7 +234,7 @@ func exportReleaseFixture(t *testing.T) (string, map[string]bool, []Artifact, ma
 			Layout: true, ArtifactType: delivery.MediaBinaryBundle, SemanticDigest: bundle.SemanticDigest, BlobDigest: bundle.RootDigest})
 		subjects[spec.name] = pipeline.FileDigest(payload)
 		if spec.repository != "" {
-			sources[spec.name] = &delivery.PublicationSource{Repo: spec.repository, Tag: spec.tag, Commit: spec.commit, TreeHash: repeat(string(rune('a'+i)), 40)}
+			sources[spec.name] = &delivery.PublicationSource{Repo: spec.repository, Tag: spec.tag, Commit: spec.commit, TreeHash: repeat(string(rune('5'+i)), 40)}
 		}
 		var manifest struct {
 			Layers []struct {

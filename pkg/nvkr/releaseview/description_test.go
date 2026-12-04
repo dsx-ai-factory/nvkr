@@ -378,7 +378,7 @@ func descriptionFixture() delivery.PublicationDescription {
 				Component: item.component, Stage: "build-output", SubjectKind: kind, SubjectDigest: digest(item.subject),
 				InspectionInputDigest: digest("c"),
 			},
-			Source: &delivery.PublicationSource{Repo: item.repo, Tag: "cli/v" + item.commit, Commit: strings.Repeat(item.commit, 40), TreeHash: strings.Repeat(item.commit, 40)},
+			Source: &delivery.PublicationSource{Repo: item.repo, Tag: "cli/v" + item.commit, Commit: strings.Repeat(item.commit, 40), TreeHash: strings.Repeat("9", 40)},
 		})
 	}
 	return result
