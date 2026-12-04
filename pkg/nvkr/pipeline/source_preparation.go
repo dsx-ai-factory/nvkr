@@ -338,10 +338,16 @@ func comparePreparedTrees(ctx context.Context, actual, expected string) error {
 func preparedTreeDigest(ctx context.Context, actual, expected string) (string, error) {
 	want, err := sourceTreeDigestContext(ctx, expected)
 	if err != nil {
+		if ctx != nil && ctx.Err() != nil {
+			return "", e.Wrap(e.CodeTimeout, ctx.Err(), "reconstructed source inspection canceled")
+		}
 		return "", e.Wrap(e.CodeFetchFailed, err, "hashing reconstructed source")
 	}
 	got, err := sourceTreeDigestContext(ctx, actual)
 	if err != nil {
+		if ctx != nil && ctx.Err() != nil {
+			return "", e.Wrap(e.CodeTimeout, ctx.Err(), "prepared source inspection canceled")
+		}
 		return "", e.Wrap(e.CodeFetchFailed, err, "hashing prepared source")
 	}
 	if got != want {

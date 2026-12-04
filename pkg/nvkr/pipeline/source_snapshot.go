@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -764,6 +765,14 @@ func copySourceDirectoryContext(ctx context.Context, source, destination *os.Fil
 		case "symlink":
 			if err := unix.Symlinkat(entry.Target, int(destination.Fd()), name); err != nil {
 				return fmt.Errorf("creating snapshot symlink %s: %w", relative, err)
+			}
+			// Darwin applies the creating process's mask to link permissions.
+			// Preserve the inspected mode without following even an absolute target.
+			// Linux link permissions are fixed and do not support this operation.
+			if runtime.GOOS == "darwin" {
+				if err := unix.Fchmodat(int(destination.Fd()), name, uint32(entry.Mode.Perm()), unix.AT_SYMLINK_NOFOLLOW); err != nil {
+					return fmt.Errorf("preserving snapshot symlink mode %s: %w", relative, err)
+				}
 			}
 			times := []unix.Timespec{unix.NsecToTimespec(stamp.UnixNano()), unix.NsecToTimespec(stamp.UnixNano())}
 			if err := unix.UtimesNanoAt(int(destination.Fd()), name, times, unix.AT_SYMLINK_NOFOLLOW); err != nil {

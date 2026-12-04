@@ -313,7 +313,7 @@ func enumerateTransportEntriesWithSeed(ctx context.Context, root *os.File, bases
 		case "directory", "file":
 			entry.info = inspected.Info
 		case "symlink":
-			if !validSymlinkText(inspected.Target) {
+			if !securepath.ValidSourceSymlinkText(inspected.Target) {
 				return fmt.Errorf("transport symlink %s has invalid link text", relative)
 			}
 			entry.info = transportSymlinkInfo{
@@ -918,7 +918,7 @@ func unpackSource(ctx context.Context, file io.Reader, rootAbs string, cleanAllo
 				return e.New(e.CodeVerifyFailed, "transport file %s is truncated", name)
 			}
 		case tar.TypeSymlink:
-			if !validSymlinkText(header.Linkname) {
+			if !securepath.ValidSourceSymlinkText(header.Linkname) {
 				return e.New(e.CodeVerifyFailed, "transport symlink %s has invalid link text", name)
 			}
 			// Chart extraction admits content to Helm's file readers, rather than
@@ -1320,14 +1320,8 @@ func containingTransportRoot(name string, roots []string) string {
 	return ""
 }
 
-// Link text is stored without resolution. Archive member names and every parent
-// directory remain confined separately; no operation follows a transported link.
-func validSymlinkText(target string) bool {
-	return target != "" && !strings.ContainsRune(target, '\x00')
-}
-
 func chartSymlinkWithin(parent, target, base string) bool {
-	if !validSymlinkText(target) || filepath.IsAbs(target) {
+	if !securepath.ValidSourceSymlinkText(target) || filepath.IsAbs(target) {
 		return false
 	}
 	resolved := filepath.ToSlash(filepath.Clean(filepath.Join(filepath.FromSlash(parent), target)))

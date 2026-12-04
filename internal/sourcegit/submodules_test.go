@@ -5,6 +5,7 @@ package sourcegit
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -152,19 +153,26 @@ func TestPinnedSubmoduleDescriptorAdmission(t *testing.T) {
 
 func TestSubmodulePinSetBounds(t *testing.T) {
 	pin := SubmodulePin{Path: "deps/child", Repository: "https://example.test/child.git", Commit: strings.Repeat("a", 40), TreeHash: strings.Repeat("b", 40)}
+	valid := make([]SubmodulePin, 257)
+	for i := range valid {
+		valid[i] = pin
+		valid[i].Path = fmt.Sprintf("deps/child-%03d", i)
+	}
 	for _, row := range []struct {
 		name string
 		pins []SubmodulePin
+		want e.Code
 	}{
-		{"empty", nil},
-		{"duplicate", []SubmodulePin{pin, pin}},
-		{"unsorted", []SubmodulePin{{Path: "z", Repository: pin.Repository, Commit: pin.Commit, TreeHash: pin.TreeHash}, pin}},
-		{"nested", []SubmodulePin{pin, {Path: "deps/child/nested", Repository: pin.Repository, Commit: pin.Commit, TreeHash: pin.TreeHash}}},
-		{"excessive", make([]SubmodulePin, 257)},
+		{"empty", nil, e.CodeInvalidCatalog},
+		{"duplicate", []SubmodulePin{pin, pin}, e.CodeInvalidCatalog},
+		{"unsorted", []SubmodulePin{{Path: "z", Repository: pin.Repository, Commit: pin.Commit, TreeHash: pin.TreeHash}, pin}, e.CodeInvalidCatalog},
+		{"nested", []SubmodulePin{pin, {Path: "deps/child/nested", Repository: pin.Repository, Commit: pin.Commit, TreeHash: pin.TreeHash}}, e.CodeInvalidCatalog},
+		{"maximum valid set", valid[:256], ""},
+		{"excessive", valid, e.CodeInvalidCatalog},
 	} {
 		t.Run(row.name, func(t *testing.T) {
-			if err := validateSubmodulePins(row.pins); errorCode(err) != e.CodeInvalidCatalog {
-				t.Fatalf("invalid material set admitted: %v", err)
+			if err := validateSubmodulePins(row.pins); errorCode(err) != row.want {
+				t.Fatalf("material set error=%v, want %s", err, row.want)
 			}
 		})
 	}

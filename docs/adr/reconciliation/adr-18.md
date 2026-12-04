@@ -78,6 +78,12 @@ Checkout mode normalization is limited to prepared parents and children; ordinar
 umask 077 retains mode 0600. These are local contract tests, not additional NICo build acceptance.
 Cancellation after prepared-source Git admission returns the timeout code and stops the final command's
 process group; the focused Linux cancellation test also passes with the race detector.
+Prepared-tree hashing preserves retryable timeout classification, and source inspection and archive
+restoration share the UTF-8 link-text predicate. Immediate material-set validation is shared with the
+preparation owner; recursion retains its separate total-material and depth budgets. Focused controls
+distinguish 256 valid materials from 257 and 64 KiB of metadata diagnostics from 64 KiB plus one byte.
+Private source copies preserve inspected Darwin symlink modes across process masks without following
+their targets. These are local contract checks, not complete native build or hosted acceptance evidence.
 
 On 2026-12-03, production code matching commit `6bcf25e8eb8eef3777f7ce60c63e9f9cce7ff859` passed
 real network acquisition and independent restored-source inspection for both distinct fetch instructions

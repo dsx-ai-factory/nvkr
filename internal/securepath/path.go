@@ -227,7 +227,7 @@ func InspectChild(parent *os.File, name, relative string) (Entry, error) {
 		if err != nil {
 			return Entry{}, fmt.Errorf("reading source symlink %s: %w", relative, err)
 		}
-		if !sourceSymlinkSafe(target) {
+		if !ValidSourceSymlinkText(target) {
 			return Entry{}, fmt.Errorf("source symlink %s has invalid link text", relative)
 		}
 		return Entry{Kind: "symlink", Mode: fs.FileMode(stat.Mode & 0o777), Target: target}, nil
@@ -258,7 +258,9 @@ func readSourceSymlink(parent *os.File, name string, before unix.Stat_t) (string
 	return "", fmt.Errorf("source symlink target is too long")
 }
 
-func sourceSymlinkSafe(target string) bool {
+// ValidSourceSymlinkText admits inert UTF-8 link text. It grants no authority to
+// follow the target; traversal and chart confinement are separate checks.
+func ValidSourceSymlinkText(target string) bool {
 	return target != "" && utf8.ValidString(target) && !strings.ContainsRune(target, '\x00')
 }
 

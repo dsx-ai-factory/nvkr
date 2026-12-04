@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -20,8 +19,6 @@ import (
 )
 
 const maxSubmoduleDescriptor = 64 << 10
-
-var gitObjectID = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // SubmodulePin describes an independently selected source material. Commit must
 // equal its parent's gitlink; Repository must equal the pinned descriptor URL.
@@ -46,7 +43,7 @@ func InspectPinnedSubmodules(ctx context.Context, environment []string, director
 		return e.Wrap(e.CodeTimeout, err, "submodule inspection canceled")
 	}
 	pins = slices.Clone(pins)
-	if !gitObjectID.MatchString(commit) || !gitObjectID.MatchString(tree) {
+	if !sourceinput.ExactObjectID(commit) || !sourceinput.ExactObjectID(tree) {
 		return e.New(e.CodeUnpinnedSource, "submodule inspection requires exact parent commit and tree pins")
 	}
 	if err := validateSubmodulePins(pins); err != nil {
@@ -91,26 +88,14 @@ func InspectPinnedSubmodules(ctx context.Context, environment []string, director
 }
 
 func validateSubmodulePins(pins []SubmodulePin) error {
-	if len(pins) == 0 || len(pins) > 256 {
-		return e.New(e.CodeInvalidCatalog, "submodule inspection requires between 1 and 256 explicit materials")
+	if len(pins) == 0 {
+		return e.New(e.CodeInvalidCatalog, "submodule inspection requires explicit materials")
 	}
+	materials := make([]sourceinput.Material, len(pins))
 	for i, pin := range pins {
-		if !sourceinput.SafePath(pin.Path) || i > 0 && pins[i-1].Path >= pin.Path {
-			return e.New(e.CodeInvalidCatalog, "submodule paths must be safe, unique and sorted")
-		}
-		for _, previous := range pins[:i] {
-			if strings.HasPrefix(pin.Path, previous.Path+"/") {
-				return e.New(e.CodeInvalidCatalog, "nested submodule declarations belong to their immediate parent")
-			}
-		}
-		if !gitObjectID.MatchString(pin.Commit) || !gitObjectID.MatchString(pin.TreeHash) {
-			return e.New(e.CodeUnpinnedSource, "submodule %q requires exact commit and tree pins", pin.Path)
-		}
-		if !sourceinput.SafeRepository(pin.Repository) {
-			return e.New(e.CodeEngineCapability, "submodule %q requires an explicit credential-free HTTPS repository", pin.Path)
-		}
+		materials[i] = sourceinput.Material{Path: pin.Path, Repo: pin.Repository, Commit: pin.Commit, TreeHash: pin.TreeHash}
 	}
-	return nil
+	return sourceinput.ValidateMaterials(materials)
 }
 
 type submoduleQuery func(limit int, args ...string) ([]byte, error)
@@ -186,7 +171,7 @@ func inspectSubmoduleParentHeld(root *os.File, commit, tree string, pins []Submo
 // the independently pinned parent descriptor. It never enables recursive Git.
 // The caller owns command execution and must authenticate each child separately.
 func PinnedCommand(ctx context.Context, environment []string, directory, commit, tree string, pins []SubmodulePin, args ...string) (*exec.Cmd, error) {
-	if !gitObjectID.MatchString(commit) || !gitObjectID.MatchString(tree) {
+	if !sourceinput.ExactObjectID(commit) || !sourceinput.ExactObjectID(tree) {
 		return nil, e.New(e.CodeUnpinnedSource, "invalid submodule parent pins")
 	}
 	if err := validateSubmodulePins(pins); err != nil {
@@ -207,7 +192,7 @@ func submoduleTree(data []byte) (map[string]string, string, error) {
 		record, rest, terminated := bytes.Cut(data, []byte{0})
 		header, path, separated := bytes.Cut(record, []byte{'\t'})
 		fields := strings.Split(string(header), " ")
-		if !terminated || !separated || len(fields) != 3 || !gitObjectID.MatchString(fields[2]) {
+		if !terminated || !separated || len(fields) != 3 || !sourceinput.ExactObjectID(fields[2]) {
 			return nil, "", e.New(e.CodeFetchFailed, "invalid pinned Git tree record")
 		}
 		name := string(path)
