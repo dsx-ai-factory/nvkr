@@ -301,6 +301,20 @@ func TestLoadConfigRejects(t *testing.T) {
 	})
 }
 
+func TestShippedPlannersConfigsLoad(t *testing.T) {
+	for _, dir := range []string{"../../../inputs/testing/planners"} {
+		t.Run(dir, func(t *testing.T) {
+			cfg, err := LoadConfig(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(cfg.Planners) == 0 {
+				t.Fatal("the shipped configuration lists no planner")
+			}
+		})
+	}
+}
+
 // runnable is a target an executor can take, so a plan holding it validates.
 func runnable(planner, id string) Target {
 	t := e2eTarget(planner, id)

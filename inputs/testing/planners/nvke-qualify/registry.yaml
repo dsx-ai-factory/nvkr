@@ -1,0 +1,115 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# How each component resolves. This file holds the rule that finds a value and
+# never a value itself.
+#
+# nvkrReleaseVersion and nvkrReleaseLocation read the release. Each takes the
+# name of one release output in with.output, and the release fails the plan when
+# no output, or more than one, has that name. An output's version is the tag of
+# the source that built it, and its location is its digest-pinned reference. With
+# no output, the version is the digest of the release itself, which is the
+# subject's.
+#
+# An entry takes one output for both halves, and a registry that pairs one
+# output's version with another's location is refused.
+#
+# An override goes to the version half of an entry that has one. So the node
+# images have a location only, and an override of one names the https URL a
+# copy is served at, which is how a run points the node image at where
+# hardware can boot it. Until it is overridden, the location is assumed on the
+# artifact CDN.
+#
+# nvkrSourceRef reads the source that built one component of an output, and
+# gives NVKE's strategies that read files at a ref the commit to read at.
+#
+# nvkrDeclared returns what is declared for the entry, either as written in the
+# subject or, with a table in with, looked up from the subject's constraint. It
+# reads nothing, so it cannot say whether the declaration matches what the
+# release contains. No entry here uses it.
+#
+# A component's name is also its key in the end-to-end suite's version flag, so
+# the plan hands the suite what it resolved without a mapping in between.
+
+apiVersion: nvke.nvidia.com/v1alpha1
+kind: QualificationRegistry
+metadata:
+  name: nvkr
+  description: How each component resolves to a version and a location.
+spec:
+  sources:
+    - {name: artifact-cdn, base: https://d1veq6e8nuk2fy.cloudfront.net}
+
+  components:
+    - name: nvkr
+      resolve:
+        version: {strategy: nvkrReleaseVersion}
+
+    - name: controller
+      resolve:
+        version:  {strategy: nvkrReleaseVersion,  with: {output: nvke-controller}}
+        location: {strategy: nvkrReleaseLocation, with: {output: nvke-controller}}
+
+    - name: capi-provisioned
+      resolve:
+        version:  {strategy: nvkrReleaseVersion,  with: {output: cluster-api-provider-provisioned}}
+        location: {strategy: nvkrReleaseLocation, with: {output: cluster-api-provider-provisioned}}
+
+    # nvkectl is one output for each platform, so each architecture names its own.
+    - name: cli-amd64
+      resolve:
+        version:  {strategy: nvkrReleaseVersion,  with: {output: nvkectl}}
+        location: {strategy: nvkrReleaseLocation, with: {output: nvkectl}}
+    - name: cli-arm64
+      resolve:
+        version:  {strategy: nvkrReleaseVersion,  with: {output: nvkectl-linux-arm64}}
+        location: {strategy: nvkrReleaseLocation, with: {output: nvkectl-linux-arm64}}
+
+    # A node image is built from components at different source tags, so its
+    # version is the tag of its operating system image component, which NVKE
+    # builds and tags. The arm64 output takes that component under a different
+    # name.
+    #
+    # The CDN location assumes the image was published to the object store at
+    # <artifact-cdn>/<path>/blobs/sha256/<raw payload digest>, which is the key
+    # object-store publication gives a payload. Nothing checks that an object is
+    # there. The plan also carries the output's registry reference and raw payload
+    # digest, and the payloadDigest is what authenticates the bytes a job fetches.
+    # The path must match the destination's serving prefix.
+    - name: os-image-amd64
+      resolve:
+        location: {strategy: nvkrReleaseLocation, with: {output: nvke-node-image-amd64, versionComponent: nvke-node-image-amd64, source: artifact-cdn, path: nvkr-packages/os-image}}
+    - name: os-image-arm64
+      resolve:
+        location: {strategy: nvkrReleaseLocation, with: {output: nvke-node-image-arm64, versionComponent: nvke-node-image, source: artifact-cdn, path: nvkr-packages/os-image}}
+
+    # The bootloader is declared because nothing derives it, so it has a
+    # location and no version.
+    - name: os-image-bootloader-amd64
+      resolve:
+        location: {strategy: url, with: {source: artifact-cdn}}
+    - name: os-image-bootloader-arm64
+      resolve:
+        location: {strategy: url, with: {source: artifact-cdn}}
+
+    # The source the node image was built from, as the release's SBOMs
+    # record it. Its version is that source's tag and its ref is that source's
+    # commit, which is the ref NVKE's lock file strategies read at.
+    - name: os-image
+      resolve:
+        version: {strategy: nvkrSourceRef, with: {output: nvke-node-image-amd64, component: nvke-node-image-amd64}}
+
+    # What an image carries is read from the lock files its source commits, at
+    # the commit above. A node installs these from the image's own apt
+    # repository, so the lock files are the versions it can offer.
+    - name: kube
+      resolve:
+        version: {strategy: lockedPackage, with: {lockDir: os-image/packages/kubeadm-distro/lock, at: os-image}}
+    - name: cni-ovn
+      resolve:
+        version: {strategy: lockedPackage, with: {lockDir: os-image/packages/cni-ovn/lock, at: os-image}}
+
+    # Read from make/tool-versions.mk in the NVKE tree, which owns every tool pin.
+    - {name: kind,       resolve: {version: {strategy: makeVar, with: {var: KIND_VERSION}}}}
+    - {name: clusterctl, resolve: {version: {strategy: makeVar, with: {var: CAPI_VERSION}}}}
+    - {name: nerdctl,    resolve: {version: {strategy: makeVar, with: {var: NERDCTL_VERSION}}}}

@@ -21,7 +21,42 @@ import (
 type validationPlanner func(context.Context, validationplan.GenerateRequest, lifecycle.QualificationRuntimeOptions) (*validationplan.Plan, error)
 
 func generateValidationPlan(ctx context.Context, req validationplan.GenerateRequest, options lifecycle.QualificationRuntimeOptions) (*validationplan.Plan, error) {
-	return validationplan.Generate(ctx, req, builtin.Planners(), options)
+	planners, err := isolatedPlanners()
+	if err != nil {
+		return nil, err
+	}
+	return validationplan.Generate(ctx, req, planners, options)
+}
+
+// isolatedPlanners runs each planner in a child process of this executable, so
+// a planner that takes no context and starts its own processes is stopped with
+// the command.
+func isolatedPlanners() (map[string]validationplan.Planner, error) {
+	self, err := os.Executable()
+	if err != nil {
+		return nil, e.Wrap(e.CodeEngineCapability, err, "resolving the executable that runs planners")
+	}
+	return builtin.Isolated([]string{self, runValidationPlannerCommand}), nil
+}
+
+// runValidationPlannerCommand is the hidden command a planner's child process runs.
+const runValidationPlannerCommand = "run-validation-planner"
+
+// cmdRunValidationPlanner serves one planner request on standard input and
+// answers on standard output. It exists only for the process that
+// release validation-plan starts.
+func cmdRunValidationPlanner() *cli.Command {
+	return &cli.Command{
+		Name:   runValidationPlannerCommand,
+		Hidden: true,
+		Usage:  "run one built-in validation planner for release validation-plan",
+		Action: func(c *cli.Context) error {
+			if c.Args().Present() {
+				return e.New(e.CodeUsage, "%s does not accept arguments", runValidationPlannerCommand)
+			}
+			return validationplan.ServeChild(c.Context, os.Stdin, os.Stdout, builtin.Planners())
+		},
+	}
 }
 
 // releaseValidationPlanCmd describes what to validate for a published release.
@@ -32,7 +67,7 @@ func releaseValidationPlanCmd() *cli.Command {
 func releaseValidationPlanCmdWith(plan validationPlanner) *cli.Command {
 	return &cli.Command{
 		Name:         "validation-plan",
-		Usage:        "describe what to validate for a published release and run nothing (descriptive, no qualification authority). No planner is built in yet, so the command stops at admission with an unsupported error",
+		Usage:        "describe what to validate for a published release and run nothing (descriptive, no qualification authority)",
 		OnUsageError: codedUsageError,
 		Flags: append([]cli.Flag{
 			&cli.StringFlag{Name: "reference", Usage: "the immutable release reference, repository@sha256:digest"},
