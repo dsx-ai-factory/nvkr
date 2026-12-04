@@ -328,14 +328,17 @@ func TestDownloadVerifyBodyResultAfterClose(t *testing.T) {
 	for _, tt := range []struct {
 		name          string
 		readErr       error
+		mismatch      bool
 		cancelOnClose bool
 		wantCode      nvkrerr.Code
 	}{
-		{"unexpected EOF", io.ErrUnexpectedEOF, false, nvkrerr.CodeUnavailable},
-		{"non-EOF read failure", readFailure, false, nvkrerr.CodeFetchFailed},
-		{"unexpected EOF canceled on close", io.ErrUnexpectedEOF, true, nvkrerr.CodeTimeout},
-		{"non-EOF failure canceled on close", readFailure, true, nvkrerr.CodeTimeout},
-		{"success canceled on close", nil, true, ""},
+		{"unexpected EOF", io.ErrUnexpectedEOF, false, false, nvkrerr.CodeUnavailable},
+		{"non-EOF read failure", readFailure, false, false, nvkrerr.CodeFetchFailed},
+		{"unexpected EOF canceled on close", io.ErrUnexpectedEOF, false, true, nvkrerr.CodeTimeout},
+		{"non-EOF failure canceled on close", readFailure, false, true, nvkrerr.CodeTimeout},
+		{"digest mismatch", nil, true, false, nvkrerr.CodeVerifyFailed},
+		{"digest mismatch canceled on close", nil, true, true, nvkrerr.CodeTimeout},
+		{"success canceled on close", nil, false, true, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
@@ -353,6 +356,12 @@ func TestDownloadVerifyBodyResultAfterClose(t *testing.T) {
 			wantCause := tt.readErr
 			if tt.readErr != nil {
 				reader = io.MultiReader(reader, iotest.ErrReader(tt.readErr))
+			}
+			wantDigest := sha256Of([]byte(contents))
+			if tt.mismatch {
+				wantDigest = sha256Of([]byte("different-pinned-bytes"))
+			}
+			if tt.wantCode != "" {
 				wantFile = previous
 				if tt.cancelOnClose {
 					wantCause = context.Canceled
@@ -372,11 +381,11 @@ func TestDownloadVerifyBodyResultAfterClose(t *testing.T) {
 				attempts++
 				return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
 			})}
-			sum, size, err := downloadVerifyWithRetry(ctx, location, root, "artifact", sha256Of([]byte(contents)), client, func(context.Context, time.Duration) error {
+			sum, size, err := downloadVerifyWithRetry(ctx, location, root, "artifact", wantDigest, client, func(context.Context, time.Duration) error {
 				t.Fatal("body result entered backoff")
 				return nil
 			})
-			if code(err) != tt.wantCode || !errors.Is(err, wantCause) {
+			if code(err) != tt.wantCode || (wantCause != nil && !errors.Is(err, wantCause)) {
 				t.Fatalf("body result = %v, want %s with cause %v", err, tt.wantCode, wantCause)
 			}
 			if attempts != 1 || closes != 1 {
@@ -387,7 +396,8 @@ func TestDownloadVerifyBodyResultAfterClose(t *testing.T) {
 					t.Fatalf("published result = %q, %d, %v", sum, size, err)
 				}
 			} else {
-				if sum != "" || size != 0 || nvkrerr.Retryable(err) != (tt.wantCode != nvkrerr.CodeFetchFailed) {
+				wantRetryable := tt.wantCode == nvkrerr.CodeUnavailable || tt.wantCode == nvkrerr.CodeTimeout
+				if sum != "" || size != 0 || nvkrerr.Retryable(err) != wantRetryable {
 					t.Fatalf("failed result = %q, %d, %v", sum, size, err)
 				}
 				if strings.Count(err.Error(), "[NVKR-E-") != 1 || !strings.Contains(err.Error(), location) {
