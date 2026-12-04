@@ -429,8 +429,7 @@ still passes base Plan admission, so an unsupported selection such as a bearer b
 needs neither Linux nor an executable local signer: a dry run with publication requested returns the static
 graph without creating a workspace. Other local Runs under the profile require Linux. A publishing Run signs
 with the ephemeral key named by `NVKR_LOCAL_SIGNING_KEY` and copies to each object store, full-mirror or selective
-boot, with a
-temporary identity and CA supplied at run time:
+boot, with a temporary identity and CA supplied at run time:
 
 | Variable | Requirement |
 |---|---|
