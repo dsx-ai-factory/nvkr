@@ -1,0 +1,187 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package pipeline
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"regexp"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/dsx-ai-factory/nvkr/internal/sourcegit"
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+)
+
+var sourceFetchURLUserinfo = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^\s/]*@`)
+var sourceFetchAuthorization = regexp.MustCompile(`(?i)authorization\s*:[^\n\r]*`)
+var sourceFetchQuotedURL = regexp.MustCompile(`(?i)'[a-z][a-z0-9+.-]*://[^'\n]*'`)
+var sourceFetchHTTPStatus = regexp.MustCompile(`(?im)(?:\bthe requested url returned error:[ \t]*|\bhttp(?:/[0-9]+(?:\.[0-9]+)?)?[ \t]+)([0-9]{3})\b`)
+var sourceFetchRPCCurl = regexp.MustCompile(`(?im)^(?:fatal|error):[ \t]*rpc failed;[ \t]*curl ([0-9]+)\b`)
+var sourceFetchTransport = regexp.MustCompile(`(?im)` +
+	`^(?:(?:fatal|error):[ \t]*)?(?:could not resolve host\b|connection (?:reset|timed out)\b)|` +
+	`^(?:fatal|error):[ \t]*early eof\b|` +
+	`^(?:fatal|error|fetch-pack|send-pack):[ \t]*unexpected disconnect\b|` +
+	`^(?:fatal|error):[ \t]*rpc failed;[ \t]*http/[0-9.]+\b|` +
+	`^(?:fatal|error):[ \t]*unable to access (?:'[^'\n]*'|url):[ \t]*(?:failed to connect\b|could not resolve host\b|connection (?:reset|timed out)\b|recv failure:[ \t]*connection reset by peer\b)`)
+var sourceFetchTruncationMarker = regexp.MustCompile(`(?m)^\.\.\. omitting [1-9][0-9]* bytes \.\.\.\n`)
+
+// sourceFetchTransient recognizes only specific transport failures. Permanent
+// responses take precedence even if another line mentions a transient failure.
+func sourceFetchTransient(stderr string) bool {
+	s := sourceFetchQuotedURL.ReplaceAllString(strings.ToLower(stderr), "url")
+	for _, phrase := range []string{"not our ref", "couldn't find remote ref", "unsupported protocol", "authentication failed", "permission denied", "credential", "authorization failed", "certificate", "verify", "verification", "handshake", "ssl"} {
+		if strings.Contains(s, phrase) {
+			return false
+		}
+	}
+	transientCurl := false
+	for _, match := range sourceFetchRPCCurl.FindAllStringSubmatch(s, -1) {
+		switch match[1] {
+		case "18", "28", "52", "55", "56":
+			transientCurl = true
+		default:
+			return false
+		}
+	}
+	transientStatus := false
+	for _, match := range sourceFetchHTTPStatus.FindAllStringSubmatch(s, -1) {
+		status := match[1]
+		if status[0] == '4' && status != "429" {
+			return false
+		}
+		if status == "429" || status[0] == '5' {
+			transientStatus = true
+		}
+	}
+	if transientStatus || transientCurl {
+		return true
+	}
+	return sourceFetchTransport.MatchString(s)
+}
+
+// sourceFetchStderr sanitizes before taking the tail, so a cut cannot expose a
+// partial credential. If os/exec truncated a long stream, discard its partial
+// suffix line before processing it.
+func sourceFetchStderr(stderr string, environment []string) string {
+	markers := sourceFetchTruncationMarker.FindAllStringIndex(stderr, 2)
+	if len(markers) > 1 {
+		return "" // A retained line can impersonate the os/exec marker.
+	}
+	// Cmd.Output retains 32 KiB at each end. At that size, require the
+	// exact prefix/marker/suffix layout; otherwise truncation is ambiguous.
+	const retained = 32 << 10
+	if len(stderr) >= 2*retained && (len(markers) != 1 || markers[0][0] != retained+1 || len(stderr)-markers[0][1] != retained) {
+		return ""
+	}
+	if len(markers) == 1 {
+		if markers[0][0] == 0 {
+			return "" // The full marker must start with a preceding newline.
+		}
+		stderr = stderr[markers[0][1]:]
+		if j := strings.IndexByte(stderr, '\n'); j >= 0 {
+			stderr = stderr[j+1:]
+		} else {
+			return ""
+		}
+	}
+	clean := func(s string) string {
+		return strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) && r != '\n' {
+				return -1
+			}
+			return r
+		}, s)
+	}
+	stderr = clean(stderr)
+	tokens := []string{os.Getenv(sourcegit.Token)}
+	for _, field := range environment {
+		if value, ok := strings.CutPrefix(field, sourcegit.Token+"="); ok {
+			tokens = append(tokens, value)
+		}
+	}
+	for _, token := range tokens {
+		if token = clean(token); token != "" {
+			stderr = strings.ReplaceAll(stderr, token, "[redacted]")
+		}
+	}
+	stderr = sourceFetchAuthorization.ReplaceAllString(stderr, "Authorization: [redacted]")
+	stderr = sourceFetchURLUserinfo.ReplaceAllString(stderr, "${1}[redacted]@")
+	stderr = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, stderr)
+	if len(stderr) > 2048 {
+		stderr = stderr[len(stderr)-2048:]
+		for len(stderr) > 0 && !utf8.RuneStart(stderr[0]) {
+			stderr = stderr[1:]
+		}
+	}
+	return strings.TrimSpace(stderr)
+}
+
+func fetchSourceWithRetry(ctx context.Context, run func() error, wait func(context.Context, time.Duration) error, environment []string, local bool) error {
+	delays := [...]time.Duration{2 * time.Second, 6 * time.Second}
+	for attempt := 1; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return e.Wrap(e.CodeTimeout, err, "source Git fetch canceled")
+		}
+		err := run()
+		if ctx.Err() != nil {
+			return e.Wrap(e.CodeTimeout, ctx.Err(), "source Git fetch canceled")
+		}
+		if err == nil {
+			return nil
+		}
+		if sourceGitBoundaryError(err) {
+			return err
+		}
+		if sourceFetchMultipleErrors(err) {
+			return err // Cleanup failed too; never retry over a failed boundary.
+		}
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) {
+			var coded *e.Error
+			if errors.As(err, &coded) {
+				return err // Admission and cleanup failures retain their own code.
+			}
+			return e.Wrap(e.CodeFetchFailed, err, "source Git fetch failed after %d attempts", attempt)
+		}
+		stderr := string(exit.Stderr)
+		if attempt > len(delays) || !sourceFetchTransient(stderr) {
+			message := sourceFetchStderr(stderr, environment)
+			policy := ""
+			if local {
+				policy = "; " + sourcegit.LocalCredentialPolicy
+			}
+			if message == "" {
+				return e.New(e.CodeFetchFailed, "source Git fetch failed after %d attempts%s", attempt, policy)
+			}
+			return e.New(e.CodeFetchFailed, "source Git fetch failed after %d attempts: %s%s", attempt, message, policy)
+		}
+		if err := wait(ctx, delays[attempt-1]); err != nil {
+			return e.Wrap(e.CodeTimeout, err, "source Git fetch retry canceled")
+		}
+	}
+}
+
+func sourceFetchMultipleErrors(err error) bool {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		children := joined.Unwrap()
+		if len(children) > 1 {
+			return true
+		}
+		return len(children) == 1 && sourceFetchMultipleErrors(children[0])
+	}
+	if wrapped, ok := err.(interface{ Unwrap() error }); ok && wrapped.Unwrap() != nil {
+		return sourceFetchMultipleErrors(wrapped.Unwrap())
+	}
+	return false
+}
