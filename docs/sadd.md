@@ -390,13 +390,15 @@ import. Inventory publication binding propagates to consuming builds. Toolchains
 on native Linux AMD64 and ARM64; prebuilt toolchain selection and emulation do not satisfy this contract.
 Image references name one architecture-neutral index retaining both native children and evidence.
 
-Planning checks inventory/binding names and kinds, not AICR component coverage. A selected Helm component
-with no binding can pass the name check and must still fail AICR resolution. Product owners author recipes
+Planned admission checks inventory/binding names, kinds and exact AMD64/ARM64 image-index membership.
+AICR checks selected-component coverage. A selected Helm component with no binding can pass the name check
+and must still fail AICR resolution. Product owners author recipes
 and configs in the producer catalog; AICR owns their semantics. Reference bundles carry neither charts nor
 images. AICR's offline sandbox gets no credentials; Run input reads and publication use separate credentials.
 Secret references are permitted, secret values excluded. Install-time chart archive verification, values
-validation and cluster acceptance stay downstream; seed PostgreSQL awaits NVKE input. This extension is
-not implemented, and no external hosted acceptance follows from the existing inventory contracts. Other
+validation and cluster acceptance stay downstream; seed PostgreSQL awaits NVKE input. Native runtime binding
+and acquired image indexes are implemented; file capture, nested staging and management inventory consumers
+remain deferred. No external hosted acceptance follows from the existing inventory contracts. Other
 inventory schemas, fully rendered catalog and installer derivations remain unadmitted and fail closed.
 
 Raw Debian outputs select one ordinary `host-package` producer. Existing sessions, result authentication,

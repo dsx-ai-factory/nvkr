@@ -159,7 +159,8 @@ _Avoid_: Release readback, unsigned description, source producer
 
 **Management-cluster bundle**:
 A designed reference-only AICR bundle, with product-owned recipes and configs beside the producer catalog.
-AICR owns selection and rendering; NVKR's planned name/kind checks do not prove selected-component coverage.
+AICR owns selection and rendering; NVKR's planned name, kind and platform checks do not prove
+selected-component coverage.
 Its inventory binds the publication namespace; image references name one index covering both native Linux
 architectures. The toolchain is built inside the Run, and AICR executes offline without credentials.
 The Run's registry reader and publication writer are separate from downstream install credentials. Values

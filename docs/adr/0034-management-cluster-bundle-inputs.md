@@ -1,7 +1,7 @@
 # ADR-34 — Management-cluster bundle inputs
 
 - **Decision status:** Accepted design (2026-12-02), management-cluster bundles with in-Run toolchains under [#615](https://github.com/dsx-ai-factory/nvkr/issues/615).
-- **Implementation maturity:** Designed, not implemented. [Reconciliation](reconciliation/adr-34.md) separates this contract from existing inventory and pinned-tool capabilities.
+- **Implementation maturity:** Native runtime binding and acquired image indexes are implemented and contract-tested. Authored file capture, nested material staging and management inventory consumers remain deferred. [Reconciliation](reconciliation/adr-34.md) records the implementation scope and execution evidence.
 - **Acceptance-test maturity:** Required cases below are not executed evidence. No management bundle, hosted Run or install is recorded by this decision.
 - **Deciders:** njhensley
 - **Index:** ADR-34 in the consolidated NVKR ADR set.
@@ -122,12 +122,12 @@ Build-only Runs and development attempt relocation fail admission with `engine-c
 Changing the prefix requires a new inventory and consuming bundle identity and evidence. Ordinary chart and
 image Build identities remain destination-free.
 
-### 5. Planning checks names and kinds; AICR checks coverage
+### 5. Planning checks names, kinds and platforms; AICR checks coverage
 
 The inventory's `bindings` field names an `aicr.run/v1beta1` `ArtifactBindings` document. NVKR reads the keys
 of `charts`, `images` and `ignoredArtifacts`, without interpreting values, overlays or component selection.
 Unknown API version or kind, malformed maps, ambiguous names and unknown input forms fail closed. At every
-Plan compilation boundary, including generation, drift checks and nightly dispatch, all three rules hold:
+Plan compilation boundary, including generation, drift checks and nightly dispatch, all four rules hold:
 
 1. Every inventory name is in `charts` for a `helm-oci` output, in `images` for an `oci` output, or explicitly
    in `ignoredArtifacts`. A name cannot authorize a kind mismatch or ambiguous binding.
@@ -135,14 +135,17 @@ Plan compilation boundary, including generation, drift checks and nightly dispat
    component coverage: an unselected component's binding still needs an entry here.
 3. Every inventory material resolves to a named output of this Run whose format is chart or image. Missing
    outputs and other formats are refused, including for ignored names.
+4. Every inventory image material resolves to one OCI image-index output whose declared platforms are
+   exactly `linux/amd64` and `linux/arm64`. A valid single-platform image output, an incomplete index or an
+   index with additional platforms is refused before work, including for ignored names.
 
 Failures use `invalid-catalog` and identify the offending name before any build. An ignore permits an
 inventory entry without a chart/image binding; it does not require every ignored name to be supplied.
 Rule 2 assumes one composite ships every role in the shared tree. A Release shipping only some roles would
 need a separately reviewed relaxation; the current contract cannot silently omit their bindings.
 
-These rules do not establish coverage. Counterexample: a config selects an enabled Helm component with no
-chart binding at all. Every supplied inventory name can pass all three rules, yet the selected component
+These rules do not establish selected-component coverage. Counterexample: a config selects an enabled Helm
+component with no chart binding at all. Every supplied inventory name can pass all four rules, yet the selected component
 has no covered chart. The pinned AICR resolver must reject it with `artifact-coverage-required`.
 
 The planned catalog check resolves and bundles every config against a fixture inventory when recipes,
@@ -249,8 +252,11 @@ snapshot replay, empty-directory identity and staging, authored/material union v
 bound inventory and reject an undeclared extra file), staging mutation and collisions, directory-token
 accounting, unsupported platforms and in-Run toolchain substitution. Graph tests must cover missing packages, cycles, independent named uses,
 publication admission and prefix sensitivity, byte-preserving layout import and complete native index evidence.
-Name/kind tests must include all three rules, ignored entries, unknown schema and the missing-binding
-counterexample. Resolver tests must separately demonstrate refusal of that counterexample.
+Binding admission tests must include all four rules, ignored entries, unknown schema and the missing-binding
+counterexample. Platform cases must reject a valid single-platform sibling image (such as
+`capi-controller-image-arm64`), an incomplete index and an index with additional platforms with
+`invalid-catalog` before any build. Resolver tests must separately demonstrate refusal of the missing-binding
+counterexample.
 
 Native execution must be recorded independently for AMD64 and ARM64, including fixture resolution and
 real-inventory rendering. Hosted signing/publication, independent consumer verification and downstream
