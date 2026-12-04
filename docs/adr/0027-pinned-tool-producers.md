@@ -127,7 +127,7 @@ A pinned-tool producer lowers to an IR `KindBuild` node with `builderType: pinne
 | Tool platform, archive format, selected member path, archive digest, executable digest | Logical; any change is a new Build Digest |
 | Tool release URL | Transport (ADR-02 §3); excluded from Build Digest, retained in the Plan |
 | Toolchain image digest and target platform | Logical (ADR-10 §4, ADR-12 §1); the management route binds the in-Run toolchain producer identity under ADR-19/34; observed bytes remain execution evidence |
-| Authored file manifest | Canonical sorted path, size, normalized executable mode and exact-byte digest entries under ADR-34, including directory membership |
+| Authored file manifest | Canonical sorted path, size, normalized executable mode and exact-byte digest entries under ADR-34, including directory paths and entry types for empty directories |
 | Rendered argument vector and literal environment | Logical |
 | Material bindings, each with its exact producer edge | Logical, as for VM materials |
 | Output type and artifact path | Logical |
