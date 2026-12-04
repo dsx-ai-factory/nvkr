@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -61,6 +62,10 @@ func TestReadPlanStoreIndex(t *testing.T) {
 		{name: "damaged workflow", ctx: t.Context(), code: e.CodePipelineDrift, change: func(t *testing.T, root string) {
 			writeGeneratedFixture(t, filepath.Join(root, bundles[0].WorkflowPath), []byte("broken"))
 		}},
+		{name: "workflow comment changes exact bytes", ctx: t.Context(), code: e.CodePipelineDrift, change: func(t *testing.T, root string) {
+			raw := append(bytes.Clone(bundles[0].Files[bundles[0].WorkflowPath]), []byte("\n# harmless comment\n")...)
+			writeGeneratedFixture(t, filepath.Join(root, bundles[0].WorkflowPath), raw)
+		}},
 		{name: "damaged plan", ctx: t.Context(), code: e.CodePipelineDrift, change: func(t *testing.T, root string) {
 			writeGeneratedFixture(t, filepath.Join(root, bundles[0].PlanPath), []byte("broken"))
 		}},
@@ -111,5 +116,121 @@ func TestReadPlanStoreIndex(t *testing.T) {
 				t.Fatal("inspection mutated the repository")
 			}
 		})
+	}
+}
+
+func TestReadPlanStoreIndexPresentManifestWithoutSharedMembers(t *testing.T) {
+	_, bundles := sharedPlanStoreFixtures(t)
+	for _, mode := range []string{"retained plan", "missing plan", "empty members"} {
+		t.Run(mode, func(t *testing.T) {
+			root := t.TempDir()
+			bundle := bundles[0]
+			if err := WriteGeneratedBundle(t.Context(), root, bundle); err != nil {
+				t.Fatal(err)
+			}
+			manifest, _, err := ManifestFor(bundle)
+			if err != nil {
+				t.Fatal(err)
+			}
+			manifest.Members = slices.DeleteFunc(manifest.Members, func(member GeneratedMember) bool {
+				return isPlanStorePath(member.Path)
+			})
+			if mode == "empty members" {
+				manifest.Members = nil
+			}
+			writeGeneratedFixture(t, filepath.Join(root, bundle.ManifestPath), append(mustCanonical(t, manifest), '\n'))
+			if mode == "missing plan" {
+				if err := os.Rename(filepath.Join(root, bundle.PlanPath), filepath.Join(root, "saved-plan.json")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := githubRuntimeTree(t, root)
+			raw, err := ReadPlanStoreIndex(t.Context(), root)
+			assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+			if len(raw) != 0 || !reflect.DeepEqual(before, githubRuntimeTree(t, root)) {
+				t.Fatal("damaged present manifest produced output or changed files")
+			}
+		})
+	}
+}
+
+func TestReadPlanStoreIndexEmptyDirectory(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, ".github"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := ReadPlanStoreIndex(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var index planStoreIndexDocument
+	if err := decodeTreeJSON(raw, &index); err != nil || len(index.Objects) != 0 || len(index.Jobs) != 0 {
+		t.Fatal("existing empty directory must produce an empty index", err)
+	}
+}
+
+func TestReadPlanStoreIndexOmitsAbsentManifest(t *testing.T) {
+	_, bundles := sharedPlanStoreFixtures(t)
+	root := t.TempDir()
+	if err := WriteGeneratedBundles(t.Context(), root, bundles); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := ReadPlanStoreIndex(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before planStoreIndexDocument
+	if err := decodeTreeJSON(raw, &before); err != nil {
+		t.Fatal(err)
+	}
+	omitted := filepath.Base(filepath.Dir(bundles[0].ManifestPath))
+	survivor := filepath.Base(filepath.Dir(bundles[1].ManifestPath))
+	if err := os.Rename(filepath.Join(root, bundles[0].ManifestPath), filepath.Join(root, "saved-manifest.json")); err != nil {
+		t.Fatal(err)
+	}
+	files := githubRuntimeTree(t, root)
+	raw, err = ReadPlanStoreIndex(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var after planStoreIndexDocument
+	if err := decodeTreeJSON(raw, &after); err != nil || len(after.Jobs) == 0 || len(after.Objects) == 0 {
+		t.Fatal("surviving bundle lost navigation", err)
+	}
+	shared := false
+	for name, variants := range before.Objects {
+		for _, variant := range variants {
+			if !slices.Contains(variant.Bundles, omitted) || !slices.Contains(variant.Bundles, survivor) {
+				continue
+			}
+			found := false
+			for _, remaining := range after.Objects[name] {
+				if remaining.File == variant.File && slices.Equal(remaining.Bundles, []string{survivor}) {
+					found, shared = true, true
+				}
+			}
+			if !found {
+				t.Fatalf("shared record lost surviving owner: %s", variant.File)
+			}
+		}
+	}
+	for _, variants := range after.Objects {
+		for _, variant := range variants {
+			if !slices.Equal(variant.Bundles, []string{survivor}) {
+				t.Fatal("omitted bundle retained object ownership")
+			}
+		}
+	}
+	for _, variants := range after.Jobs {
+		for _, variant := range variants {
+			for _, workflow := range variant.Workflows {
+				if workflow.Bundle != survivor {
+					t.Fatal("omitted bundle retained job navigation")
+				}
+			}
+		}
+	}
+	if !shared || !reflect.DeepEqual(files, githubRuntimeTree(t, root)) {
+		t.Fatal("fixture lacks shared ownership or inspection changed files")
 	}
 }

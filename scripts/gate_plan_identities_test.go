@@ -29,6 +29,8 @@ func TestGatePlanIdentities(t *testing.T) {
 		{"invalid baseline", "bad base", "invalid event base SHA", 1},
 		{"unavailable baseline", "unknown base", "cannot fetch event base", 1},
 		{"unreadable baseline plan", "bad baseline plan", "| `nvkr-a` | `unavailable (read failed)` | `" + changed + "` |", 0},
+		{"baseline predates inventory", "old baseline", "| `nvkr-a` | `unavailable (baseline predates inventory)` | `" + changed + "` |", 0},
+		{"shallow checkout fetches baseline", "shallow baseline", "| `nvkr-a` | `" + old + "` | `" + changed + "` |", 0},
 		{"invalid digest", "bad digest", "unavailable (read failed)", 1},
 		{"missing plan", "missing plan", "unavailable (read failed)", 1},
 		{"unsorted inventory", "unsorted", "invalid current inventory", 1},
@@ -57,7 +59,11 @@ func TestGatePlanIdentities(t *testing.T) {
 			if tc.mutation == "bad baseline plan" {
 				plan("nvkr-a", "not-readable-by-current-reader")
 			}
-			swapWrite(t, inventory, `[{"bundle":"nvkr-a"},{"bundle":"nvkr-z"}]`)
+			if tc.mutation == "old baseline" {
+				swapWrite(t, filepath.Join(root, "inputs/old.txt"), "before maintained inventory\n")
+			} else {
+				swapWrite(t, inventory, `[{"bundle":"nvkr-a"},{"bundle":"nvkr-z"}]`)
+			}
 			git("init", "-q")
 			git("add", ".github", "inputs")
 			git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "baseline fixture")
@@ -94,6 +100,16 @@ func TestGatePlanIdentities(t *testing.T) {
 			git("add", ".github", "inputs")
 			git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "current fixture")
 			head := git("rev-parse", "HEAD")
+			if tc.mutation == "shallow baseline" {
+				shallow := t.TempDir()
+				git("clone", "--depth=1", "file://"+root, shallow)
+				root = shallow
+				probe := exec.CommandContext(t.Context(), "git", "-C", root, "cat-file", "-e", base+"^{commit}")
+				probe.WaitDelay = time.Second
+				if err := probe.Run(); err == nil {
+					t.Fatal("shallow fixture already contains the baseline")
+				}
+			}
 			// Only the reader is stubbed. Git supplies the real baseline snapshot;
 			// the fixture isolates event/report behavior from factory admission.
 			swapWrite(t, filepath.Join(root, "bin/nvkr-exec"), `#!/usr/bin/env bash
@@ -120,12 +136,15 @@ jq -c '{authority:"description-only",planDigest:.planDigest}' "$4"
 			if code != tc.code || !strings.Contains(string(out), tc.want) {
 				t.Fatalf("exit %d, want %d and %q: %s", code, tc.code, tc.want, out)
 			}
+			if tc.mutation == "shallow baseline" {
+				git("cat-file", "-e", base+"^{commit}")
+			}
 			if tc.mutation == "" {
 				for _, row := range []string{
 					"| `nvkr-b` | `not maintained` | `" + added + "` |",
 					"| `nvkr-z` | `" + old + "` | `not maintained` |",
 					"Before commit: `" + base + "`",
-					"After commit: `" + head + "`",
+					"Checked-out commit: `" + head + "`",
 				} {
 					if !strings.Contains(string(out), row) {
 						t.Fatalf("missing %q: %s", row, out)

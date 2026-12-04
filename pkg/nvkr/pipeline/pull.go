@@ -8,8 +8,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path"
@@ -269,14 +271,43 @@ func downloadVerifyWithRetry(ctx context.Context, url, root, relative, want stri
 	for attempt := 0; ; attempt++ {
 		resp, err := client.Do(req)
 		if err != nil {
-			return "", 0, mapCancellation(ctx, e.Wrap(e.CodeFetchFailed, err, "GET %s", url), "downloading "+url)
+			code := e.CodeFetchFailed
+			var network *net.OpError
+			// A proxyconnect operation can wrap the underlying dial failure.
+			for cause := err; errors.As(cause, &network); cause = network.Err {
+				if network.Op == "dial" {
+					break
+				}
+			}
+			switch {
+			case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+				code = e.CodeTimeout
+			case network != nil && network.Op == "dial":
+				code = e.CodeUnavailable
+				if network.Timeout() {
+					code = e.CodeTimeout
+				}
+			case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+				code = e.CodeUnavailable
+			}
+			return "", 0, mapCancellation(ctx, e.Wrap(code, err, "GET %s", url), "downloading "+url)
 		}
 		if resp.StatusCode == http.StatusOK {
-			defer resp.Body.Close()
-			return writeVerifiedDownload(ctx, resp.Body, url, root, relative, want, 0)
+			sum, size, err := writeVerifiedDownload(ctx, resp.Body, url, root, relative, want, 0)
+			// Observe cancellation during Close before classifying a failed download.
+			_ = resp.Body.Close()
+			var downloadErr *e.Error
+			if errors.As(err, &downloadErr) && downloadErr.Code == e.CodeFetchFailed &&
+				(errors.Is(downloadErr.Err, io.EOF) || errors.Is(downloadErr.Err, io.ErrUnexpectedEOF)) {
+				err = e.Wrap(e.CodeUnavailable, downloadErr.Err, "%s", downloadErr.Msg)
+			}
+			return sum, size, mapCancellation(ctx, err, "downloading "+url)
 		}
 		// Retry only transient HTTP responses, closing each body before waiting.
 		_ = resp.Body.Close()
+		if err := ctx.Err(); err != nil {
+			return "", 0, e.Wrap(e.CodeTimeout, err, "downloading %s canceled", url)
+		}
 		retryable := resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode >= 500 && resp.StatusCode < 700)
 		if !retryable {
 			return "", 0, e.New(e.CodeFetchFailed, "GET %s: HTTP %s", url, resp.Status)

@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
@@ -37,6 +38,10 @@ func TestQualificationManifestV2Reader(t *testing.T) {
 	}
 	buffer.WriteByte('\n')
 	v2 := buffer.Bytes()
+	wrongDigest := "sha256:" + strings.Repeat("0", 64)
+	if wrongDigest == bundle.manifest.PolicyDigest || wrongDigest == bundle.manifest.Members[0].SHA256 {
+		t.Fatal("wrong-digest fixture must differ from the committed identities")
+	}
 	for _, mutation := range []string{"valid", "retained plan digest", "v1 without plan digest", "policy", "workflow bytes", "member digest", "unknown field", "compact"} {
 		t.Run(mutation, func(t *testing.T) {
 			root := t.TempDir()
@@ -54,11 +59,11 @@ func TestQualificationManifestV2Reader(t *testing.T) {
 				}
 				raw = append(raw, '\n')
 			case "policy":
-				raw = bytes.ReplaceAll(raw, []byte(bundle.manifest.PolicyDigest), []byte("sha256:invalid"))
+				raw = bytes.ReplaceAll(raw, []byte(bundle.manifest.PolicyDigest), []byte(wrongDigest))
 			case "workflow bytes":
 				writeQualificationTestFile(t, root, bundle.manifest.SmokeWorkflow, []byte(qualificationGeneratedHeader+"changed"))
 			case "member digest":
-				raw = bytes.ReplaceAll(raw, []byte(bundle.manifest.Members[0].SHA256), []byte("sha256:invalid"))
+				raw = bytes.ReplaceAll(raw, []byte(bundle.manifest.Members[0].SHA256), []byte(wrongDigest))
 			case "unknown field":
 				raw = bytes.Replace(raw, []byte("{\n"), []byte("{\n  \"ignored\": true,\n"), 1)
 			case "compact":
@@ -68,6 +73,10 @@ func TestQualificationManifestV2Reader(t *testing.T) {
 			err := CheckGeneratedPolicy(t.Context(), root, policy)
 			if mutation != "valid" {
 				requireCode(t, err, e.CodePipelineDrift)
+				want := map[string]string{"policy": "qualification policy differs", "member digest": "differs from its committed manifest"}[mutation]
+				if want != "" && !strings.Contains(err.Error(), want) {
+					t.Fatalf("wrong refusal: %v, want %q", err, want)
+				}
 				return
 			}
 			if err != nil {

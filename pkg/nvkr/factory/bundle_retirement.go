@@ -87,6 +87,9 @@ func retiredGeneratedMembers(ctx context.Context, root string, bundle *Generated
 
 func checkRetiredGeneratedMembers(ctx context.Context, root string, retired []GeneratedMember) error {
 	for _, member := range retired {
+		if err := ctx.Err(); err != nil {
+			return e.Wrap(e.CodeTimeout, err, "checking obsolete generated Run members")
+		}
 		path, err := generatedDestination(root, member.Path)
 		if err != nil {
 			return err
@@ -101,9 +104,11 @@ func checkRetiredGeneratedMembers(ctx context.Context, root string, retired []Ge
 		if err := validateGeneratedDirectoryChain(root, filepath.ToSlash(filepath.Dir(member.Path))); err != nil {
 			return e.Wrap(e.CodePipelineDrift, err, "obsolete generated Run member has unsafe parents")
 		}
-		raw, err := readGeneratedContext(ctx, path)
-		if err != nil || (member.SHA256 != "" && pipeline.FileDigest(raw) != member.SHA256) {
-			return e.New(e.CodePipelineDrift, "obsolete generated Run member %s differs from its prior manifest", member.Path)
+		if member.SHA256 != "" {
+			raw, err := readGeneratedContext(ctx, path)
+			if err != nil || pipeline.FileDigest(raw) != member.SHA256 {
+				return e.New(e.CodePipelineDrift, "obsolete generated Run member %s differs from its prior manifest", member.Path)
+			}
 		}
 		after, err := os.Lstat(path)
 		if err != nil || !os.SameFile(info, after) {

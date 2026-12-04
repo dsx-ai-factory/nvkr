@@ -130,9 +130,6 @@ func CheckGeneratedPolicy(ctx context.Context, root string, policy lifecycle.Qua
 	if err != nil {
 		return err
 	}
-	if err := manifest.validate(); err != nil {
-		return err
-	}
 	if manifest.PolicyDigest != digest || manifest.ProducerWorkflow != policy.Source.Workflow || manifest.QualificationWorkflow != policy.QualificationWorkflow || manifest.SmokeWorkflow != policy.Smoke.Workflow {
 		return e.New(e.CodePipelineDrift, "qualification policy differs from the generated workflow pair")
 	}
@@ -260,9 +257,6 @@ func qualificationPreflight(ctx context.Context, fs *os.Root, bundle *GeneratedW
 	if present {
 		prior, err = readQualificationManifest(raw)
 		if err != nil {
-			return prior, err
-		}
-		if err := prior.validate(); err != nil {
 			return prior, err
 		}
 		if prior.ProducerWorkflow != bundle.manifest.ProducerWorkflow {
