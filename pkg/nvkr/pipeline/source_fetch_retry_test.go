@@ -30,6 +30,9 @@ func TestSourceFetchTransient(t *testing.T) {
 		{"Connection timed out", true},
 		{"fatal: early EOF", true},
 		{"error: RPC failed; curl 56 Recv failure: Connection reset by peer", true},
+		{"error: RPC failed; HTTP 200 curl 56 Recv failure: Connection reset by peer", true},
+		{"error: RPC failed; HTTP 200 curl 3 malformed URL\nfatal: early EOF", false},
+		{"error: RPC failed; HTTP 403 curl 22 requested URL returned error\nfatal: early EOF", false},
 		{"error: RPC failed; curl 18 partial file", true},
 		{"error: RPC failed; curl 28 timeout", true},
 		{"error: RPC failed; curl 52 empty reply", true},
@@ -158,6 +161,68 @@ func TestSourceFetchStderrRedaction(t *testing.T) {
 	}
 }
 
+func TestSourceFetchRetryOverlappingTokens(t *testing.T) {
+	for _, tt := range []struct {
+		name, ambient, explicit string
+	}{
+		{"ambient prefix", "abc", "abcdef"},
+		{"explicit prefix", "abcdef", "abc"},
+		{"ambient overlap", "abcd", "cdef"},
+		{"explicit overlap", "cdef", "abcd"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(sourcegit.Token, tt.ambient)
+			err := fetchSourceWithRetry(t.Context(), func() error {
+				return &exec.ExitError{Stderr: []byte("fatal: synthetic abcdef")}
+			}, func(context.Context, time.Duration) error {
+				t.Fatal("unexpected retry")
+				return nil
+			}, []string{sourcegit.Token + "=" + tt.explicit}, false)
+			want := e.New(e.CodeFetchFailed, "source Git fetch failed after 1 attempts: fatal: synthetic [redacted]")
+			if err == nil || code(err) != e.CodeFetchFailed || err.Error() != want.Error() {
+				t.Fatal("expected fully redacted fetch error")
+			}
+		})
+	}
+}
+
+func TestSourceFetchRetryCanceledRun(t *testing.T) {
+	gitErr := &exec.ExitError{Stderr: []byte("fatal: early EOF")}
+	cleanup := e.New(e.CodeFetchFailed, "synthetic cleanup failure")
+	for _, tt := range []struct {
+		name string
+		err  error
+	}{
+		{"plain", gitErr},
+		{"joined cleanup", errors.Join(gitErr, cleanup)},
+		{"wrapped joined cleanup", fmt.Errorf("synthetic wrapper: %w", errors.Join(gitErr, cleanup))},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			calls := 0
+			err := fetchSourceWithRetry(ctx, func() error {
+				calls++
+				cancel()
+				return tt.err
+			}, func(context.Context, time.Duration) error {
+				t.Fatal("unexpected retry")
+				return nil
+			}, nil, false)
+			if calls != 1 {
+				t.Fatalf("run calls=%d, want 1", calls)
+			}
+			if tt.name == "plain" {
+				if code(err) != e.CodeTimeout || !errors.Is(err, context.Canceled) {
+					t.Fatalf("cancellation classification lost: %v", err)
+				}
+			} else if err != tt.err || !errors.Is(err, cleanup) || code(err) != e.CodeFetchFailed {
+				t.Fatalf("cleanup cause lost: %v", err)
+			}
+		})
+	}
+}
+
 func TestSourceFetchRetry(t *testing.T) {
 	for _, tt := range []struct {
 		name, stderr       string
@@ -169,6 +234,8 @@ func TestSourceFetchRetry(t *testing.T) {
 		{"curl 3 permanent", "error: RPC failed; curl 3 malformed URL", 9, 1, e.CodeFetchFailed, false},
 		{"HTTP 403 permanent", "HTTP 403 curl 22\nfatal: early EOF", 9, 1, e.CodeFetchFailed, false},
 		{"curl 56 retry", "error: RPC failed; curl 56 Recv failure: Connection reset by peer", 2, 3, "", false},
+		{"HTTP 200 curl 56 retry", "error: RPC failed; HTTP 200 curl 56 Recv failure: Connection reset by peer", 2, 3, "", false},
+		{"HTTP 200 curl 3 permanent", "error: RPC failed; HTTP 200 curl 3 malformed URL\nfatal: early EOF", 9, 1, e.CodeFetchFailed, false},
 		{"permanent", "fatal: couldn't find remote ref", 9, 1, e.CodeFetchFailed, false},
 		{"exhausted", "fatal: early EOF final-tail", 9, 3, e.CodeFetchFailed, false},
 		{"redaction", "fatal: couldn't find remote ref https://user:secret@host/x SYNTHETIC_TOKEN Authorization: Bearer hidden", 9, 1, e.CodeFetchFailed, false},

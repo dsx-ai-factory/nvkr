@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -22,7 +23,7 @@ var sourceFetchURLUserinfo = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^\s/
 var sourceFetchAuthorization = regexp.MustCompile(`(?i)authorization\s*:[^\n\r]*`)
 var sourceFetchQuotedURL = regexp.MustCompile(`(?i)'[a-z][a-z0-9+.-]*://[^'\n]*'`)
 var sourceFetchHTTPStatus = regexp.MustCompile(`(?im)(?:\bthe requested url returned error:[ \t]*|\bhttp(?:/[0-9]+(?:\.[0-9]+)?)?[ \t]+)([0-9]{3})\b`)
-var sourceFetchRPCCurl = regexp.MustCompile(`(?im)^(?:fatal|error):[ \t]*rpc failed;[ \t]*curl ([0-9]+)\b`)
+var sourceFetchRPCCurl = regexp.MustCompile(`(?im)^(?:fatal|error):[ \t]*rpc failed;[ \t]*(?:http[ \t]+[0-9]{3}[ \t]+)?curl ([0-9]+)\b`)
 var sourceFetchTransport = regexp.MustCompile(`(?im)` +
 	`^(?:(?:fatal|error):[ \t]*)?(?:could not resolve host\b|connection (?:reset|timed out)\b)|` +
 	`^(?:fatal|error):[ \t]*early eof\b|` +
@@ -105,11 +106,38 @@ func sourceFetchStderr(stderr string, environment []string) string {
 			tokens = append(tokens, value)
 		}
 	}
+	cleanTokens := tokens[:0]
 	for _, token := range tokens {
 		if token = clean(token); token != "" {
-			stderr = strings.ReplaceAll(stderr, token, "[redacted]")
+			cleanTokens = append(cleanTokens, token)
 		}
 	}
+	slices.SortFunc(cleanTokens, func(a, b string) int {
+		if len(a) != len(b) {
+			return len(b) - len(a)
+		}
+		return strings.Compare(a, b)
+	})
+	tokens = slices.Compact(cleanTokens)
+	var redacted strings.Builder
+	redactedUntil := 0
+	// Scan every original position, including inside a match, so overlapping
+	// tokens extend the redacted range without exposing either token's suffix.
+	for i := 0; i < len(stderr); i++ {
+		for _, token := range tokens {
+			if strings.HasPrefix(stderr[i:], token) {
+				if i >= redactedUntil {
+					redacted.WriteString("[redacted]")
+				}
+				redactedUntil = max(redactedUntil, i+len(token))
+				break // The longest match at this position covers shorter ones.
+			}
+		}
+		if i >= redactedUntil {
+			redacted.WriteByte(stderr[i])
+		}
+	}
+	stderr = redacted.String()
 	stderr = sourceFetchAuthorization.ReplaceAllString(stderr, "Authorization: [redacted]")
 	stderr = sourceFetchURLUserinfo.ReplaceAllString(stderr, "${1}[redacted]@")
 	stderr = strings.Map(func(r rune) rune {
@@ -134,6 +162,9 @@ func fetchSourceWithRetry(ctx context.Context, run func() error, wait func(conte
 			return e.Wrap(e.CodeTimeout, err, "source Git fetch canceled")
 		}
 		err := run()
+		if sourceFetchMultipleErrors(err) {
+			return err // Cleanup failed too; preserve it even on cancellation.
+		}
 		if ctx.Err() != nil {
 			return e.Wrap(e.CodeTimeout, ctx.Err(), "source Git fetch canceled")
 		}
@@ -142,9 +173,6 @@ func fetchSourceWithRetry(ctx context.Context, run func() error, wait func(conte
 		}
 		if sourceGitBoundaryError(err) {
 			return err
-		}
-		if sourceFetchMultipleErrors(err) {
-			return err // Cleanup failed too; never retry over a failed boundary.
 		}
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) {
