@@ -137,7 +137,7 @@ func PerArtifact(res *buildgraph.Resolved, buildDigest string, artifactHashes ma
 	boms := make(map[string]*BOM, len(comps))
 	idx := &Index{SchemaVersion: IndexSchemaVersion, BuildDigest: buildDigest}
 	for _, nc := range comps {
-		if !nc.FromSource && nc.Prebuilt == nil && nc.BuilderType != catalog.BuilderPinnedTool {
+		if !nc.FromSource && nc.Prebuilt == nil && nc.BuilderType != catalog.BuilderPinnedTool && nc.BuilderType != catalog.BuilderReleaseInventory {
 			continue // an exclusion has no artifact SBOM
 		}
 		b := fromComponentForArch(nc, buildDigest, artifactHashes[nc.Name], target.ExecutableArch(res.Platform))
@@ -215,6 +215,18 @@ func componentForEvidence(nc catalog.NamedComponent, artifactHash, arch string,
 		props = append(props, evidenceProps...)
 		sort.Slice(props, func(i, j int) bool { return props[i].Name < props[j].Name })
 		c := Component{Type: "application", Name: nc.Name, Version: catalog.NormalizeVersion(nc.Tag), Properties: props}
+		if artifactHash != "" {
+			c.Hashes = []Hash{{Alg: "SHA-256", Content: strings.TrimPrefix(artifactHash, "sha256:")}}
+		}
+		return c
+	}
+	if nc.BuilderType == catalog.BuilderReleaseInventory {
+		c := Component{Type: "file", Name: nc.Name, Properties: []Property{
+			{Name: "nvkr:fromSource", Value: "false"},
+			{Name: "nvkr:lane", Value: catalog.BuilderReleaseInventory},
+			{Name: "nvkr:outputType", Value: nc.OutputType},
+			{Name: "nvkr:schema", Value: nc.Schema},
+		}}
 		if artifactHash != "" {
 			c.Hashes = []Hash{{Alg: "SHA-256", Content: strings.TrimPrefix(artifactHash, "sha256:")}}
 		}

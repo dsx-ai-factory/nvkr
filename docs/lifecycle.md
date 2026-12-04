@@ -5,6 +5,23 @@ Start with the [quickstart](quickstart.md#build-only-the-cli) for CLI setup and 
 for the six public objects. [ADR-17](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0017-cli-sdk-foundation-and-package-topology.md) owns the
 lifecycle contract.
 
+## Read the shared vocabulary
+
+The [domain vocabulary](https://github.com/dsx-ai-factory/nvkr/blob/main/CONTEXT.md#shared-vocabulary)
+defines qualified uses of profile, catalog and bundle, pairs Definition formats with internal Plan
+package kinds, and separates a producer's build-network request from Environment admission.
+For example, an `executable` Definition output is a `binary-bundle` in a Plan. A component's output type
+is a separate producer property; `catalog list --output-type` filters that property.
+
+Run work can be organized into four conceptual stages. Plan resolves and inspects inputs; Execute
+generates provider files or runs a local attempt; Evidence checks artifacts and runs the admitted qualification workflow; Records lists
+and inspects attempts. These stages organize the Run object without adding lifecycle objects.
+
+Use the public evidence lane when describing a claim. A publication root's `qualification: diagnostic`
+can accompany pipeline-attested verification; the field alone does not decide consumer acceptance.
+Acquired producer mode describes pinned prebuilt bytes, while internal IR and provenance retain their
+existing terms and identities. The domain vocabulary owns these distinctions.
+
 ## Declare outputs
 
 A Definition declares named outputs. Each output selects exact catalog components and a concrete target

@@ -1,17 +1,18 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-// Package errors defines nvkr's coded, structured errors. Every failure that a
-// user can hit carries a stable machine-readable Code that maps deterministically
-// to a process exit code, so the CLI and CI adapters can fail closed and name the
-// offending input (SRD §7.2, NVKR-FR-INT cross-cutting contracts).
+// Package errors defines nvkr's coded, structured errors. ExitCode maps each
+// stable machine-readable Code to its registered integer. The CLI normally uses
+// that mapping; owner-issued step errors instead preserve child process statuses
+// under ADR-03, so a CLI status alone does not always identify an NVKR failure.
 //
 // The exit-code contract is governed by ADR-03 (Coded-error & exit-code contract):
 // it is a PUBLIC, FROZEN, BANDED contract. A downstream gate (a CI job, or a
-// consumer such as NVKE) branches on the integer, so codes never change meaning and
-// are laid out with reserved gaps so new codes slot in without renumbering. The
-// POSIX/signal ranges (126–165) are avoided; 1 is reserved for the semantic
-// "internal" status only.
+// consumer such as NVKE) can branch on the registered integer for NVKR-classified
+// failures. Codes never change meaning and have reserved gaps for new allocations.
+// The POSIX/signal ranges (126–165) are avoided for NVKR allocations; 1 is reserved
+// for the semantic "internal" status. Preserved child statuses can overlap these
+// integers and require the child command's exit contract for interpretation.
 //
 //	Band   Purpose                                     Integers
 //	0–3    Semantic (non-error)                        success 0, internal 1, usage 2, diff 3
@@ -38,14 +39,14 @@ const (
 
 	// Band 10–19 — resolve / input / preflight / crypto. The signature/trust gate
 	// (signature-invalid) runs BEFORE the digest comparison (ADR-04).
-	CodeNoMatch            Code = "NVKR-E-NO-MATCH"             // reserved historical selector code: no match
-	CodeAmbiguous          Code = "NVKR-E-AMBIGUOUS"            // reserved historical selector code: ambiguous match
+	CodeNoMatch            Code = "NVKR-E-NO-MATCH"             // active selection error: no match
+	CodeAmbiguous          Code = "NVKR-E-AMBIGUOUS"            // active selection error: ambiguous match
 	CodeUnsupported        Code = "NVKR-E-UNSUPPORTED"          // active axis value outside its v1 domain
 	CodeUnpinnedSource     Code = "NVKR-E-UNPINNED-SOURCE"      // component lacks a full commit SHA / tree hash
 	CodeTagToolchain       Code = "NVKR-E-TOOLCHAIN-TAG"        // toolchain image referenced by tag, not digest
 	CodeInvalidCatalog     Code = "NVKR-E-INVALID-CATALOG"      // catalog failed schema/consistency validation
 	CodePreflightFailed    Code = "NVKR-E-PREFLIGHT-FAILED"     // host diverges from the selected builder profile on a fail-closed field
-	CodeBuilderNotProvided Code = "NVKR-E-BUILDER-NOT-PROVIDED" // builder profile does not provide a builder the selected build requires
+	CodeBuilderNotProvided Code = "NVKR-E-BUILDER-NOT-PROVIDED" // reserved: deferred builder profile lacks a required builder
 	CodeSignatureInvalid   Code = "NVKR-E-SIGNATURE-INVALID"    // a signature failed to verify (crypto gate, before digest compare)
 
 	// Band 20–29 — build / verify / trust-policy / disk.
@@ -68,12 +69,12 @@ const (
 	CodeGateUnmet          Code = "NVKR-E-GATE-UNMET"           // an independent gate (e.g. conformance) has no matching passing result
 	CodeUnverifiedRef      Code = "NVKR-E-UNVERIFIED-REF"       // a resolved digest/signature did not verify
 	CodeProvenanceMissing  Code = "NVKR-E-PROVENANCE-MISSING"   // required provenance/evidence is absent
-	CodeInventoryUnpinned  Code = "NVKR-E-INVENTORY-UNPINNED"   // the inventory ref is not pinned by digest
+	CodeInventoryUnpinned  Code = "NVKR-E-INVENTORY-UNPINNED"   // reserved: deferred inventory ref is not pinned by digest
 	CodeImmutableViolation Code = "NVKR-E-IMMUTABLE-VIOLATION"  // an attempt to mutate an immutable publication
-	CodeWithdrawn          Code = "NVKR-E-WITHDRAWN"            // a signed withdrawn status declaration applies (fail closed)
+	CodeWithdrawn          Code = "NVKR-E-WITHDRAWN"            // reserved: deferred signed withdrawal applies
 	CodeUnpinnedInput      Code = "NVKR-E-UNPINNED-INPUT"       // a non-content-addressable input under air-gap/mirror
 	CodePipelineDrift      Code = "NVKR-E-PIPELINE-DRIFT"       // a committed pipeline diverges from its IR (ADR-21)
-	CodeStatusCheckpoint   Code = "NVKR-E-STATUS-CHECKPOINT"    // a signed lifecycle checkpoint is missing, stale, or rolled back
+	CodeStatusCheckpoint   Code = "NVKR-E-STATUS-CHECKPOINT"    // reserved: deferred lifecycle checkpoint is missing, stale, or rolled back
 	CodePinSetMismatch     Code = "NVKR-E-PIN-SET-MISMATCH"     // derived member disagrees with its pinned umbrella
 	CodeRegistryAuthFailed Code = "NVKR-E-REGISTRY-AUTH-FAILED" // registry authentication or authorization was refused
 	CodeRegistryRejected   Code = "NVKR-E-REGISTRY-REJECTED"    // registry permanently rejected a publication request
@@ -192,17 +193,17 @@ func ExitCode(err error) int {
 	return 1
 }
 
-// retryable is the set of Codes a downstream gate may retry rather than fail
-// closed on: a transient availability failure or an elapsed deadline (ADR-03 §2).
+// retryable is the registered retryable band (ADR-03 §2).
 var retryable = map[Code]bool{
 	CodeUnavailable: true,
 	CodeTimeout:     true,
 }
 
-// Retryable reports whether err is a transient failure a gate should retry
-// (network 5xx / dial / EOF → unavailable; deadline / cancellation → timeout).
-// Every other coded failure — and every non-coded error — is non-retryable, so a
-// gate fails closed on it.
+// Retryable uses the first *Error matched by errors.As and reports whether its
+// code is CodeUnavailable or CodeTimeout. It returns false for every other code
+// and when no *Error matches. A hosted child status can map to this band without
+// proving a transient failure; gates must consult the child's exit contract or
+// independent evidence before retrying owner-issued step errors (ADR-03 §2).
 func Retryable(err error) bool {
 	if err == nil {
 		return false
