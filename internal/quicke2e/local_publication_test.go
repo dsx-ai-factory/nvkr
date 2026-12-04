@@ -98,8 +98,6 @@ func TestWriteReportRemovesTheKeyFirst(t *testing.T) {
 	}
 }
 
-// The verified view must itself be the local-lane artifact publication of the
-// reference and contain the hello output.
 // Only the publishing Run's environment names the session key; the shared
 // runner keeps neither the key nor the hosted marker.
 func TestOnlyThePublishingRunReceivesTheKey(t *testing.T) {
@@ -121,6 +119,8 @@ func TestOnlyThePublishingRunReceivesTheKey(t *testing.T) {
 	}
 }
 
+// The verified view must itself be the local-lane artifact publication of the
+// reference and contain the hello output.
 func TestCheckLocalDescriptionRequiresTheHelloPublication(t *testing.T) {
 	reference := "127.0.0.1:5000/quick/releases@sha256:" + strings.Repeat("a", 64)
 	valid := lifecycle.Release{Subject: reference, Lane: lifecycle.LaneLocalExecution, Scope: lifecycle.ScopeArtifactPublication,
