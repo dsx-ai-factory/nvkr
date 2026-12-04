@@ -25,6 +25,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sign"
 	"sigs.k8s.io/yaml"
 )
 
@@ -429,4 +430,15 @@ func (r *runner) addMockDisk(ctx context.Context) error {
 	}
 	_, err = r.cli(ctx, "pin-mock-disk", "catalog", "pin", "--catalog", "catalog", "--tag", "v1.0.0", mockDiskOutput)
 	return err
+}
+
+// keyDigest is the fingerprint the signer records for this session's key: the
+// SHA-256 of the normalized public key, as sign computes it.
+func (s *localSigner) keyDigest() (string, error) {
+	normalized, err := sign.NormalizeLocalPublicKey([]byte(s.publicKey))
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(normalized)
+	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }
