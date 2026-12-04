@@ -64,9 +64,13 @@ func admitBootPhaseAccess(plan *factory.Plan, destination definition.ObjectStore
 		}
 	}
 	s3 := destination.S3
+	owner, err := expectedBucketOwner(s3, lookup)
+	if err != nil {
+		return bootPhaseAccess{}, err
+	}
 	return bootPhaseAccess{invocation: run.InvocationID(), reader: reader, store: delivery.S3ObjectStoreOptions{
 		Region: s3.Region, Endpoint: s3.Endpoint, Bucket: s3.Bucket, Prefix: s3.Prefix, Addressing: s3.Addressing,
-		ExpectedBucketOwner: s3.ExpectedBucketOwner, RoleARN: role, SessionName: "nvkr-" + lookup("GITHUB_RUN_ID") + "-" + lookup("GITHUB_RUN_ATTEMPT"),
+		ExpectedBucketOwner: owner, RoleARN: role, SessionName: "nvkr-" + lookup("GITHUB_RUN_ID") + "-" + lookup("GITHUB_RUN_ATTEMPT"),
 		OperationTimeout: time.Duration(destination.EffectiveTransfer().OperationTimeoutSeconds) * time.Second,
 		TokenSource:      func(ctx context.Context) ([]byte, error) { return objectGitHubToken(ctx, client, lookup) },
 	}}, nil
