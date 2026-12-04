@@ -41,6 +41,45 @@ type mergeGateJob struct {
 	} `json:"strategy"`
 }
 
+func TestMergeGateQueueAdmission(t *testing.T) {
+	raw, err := os.ReadFile("../../.github/workflows/merge-gate.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var workflow struct {
+		On map[string]struct {
+			Types []string `json:"types"`
+		} `json:"on"`
+		Concurrency struct {
+			Group            string `json:"group"`
+			CancelInProgress string `json:"cancel-in-progress"`
+		} `json:"concurrency"`
+	}
+	if err := yaml.Unmarshal(raw, &workflow); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(workflow.On["merge_group"].Types, []string{"checks_requested"}) {
+		t.Fatal("required gate must run when the merge queue requests checks")
+	}
+	if workflow.Concurrency.Group != "${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}" ||
+		workflow.Concurrency.CancelInProgress != "${{ github.event_name == 'pull_request' }}" {
+		t.Fatal("queue runs must be keyed by commit and must not cancel earlier queue checks")
+	}
+	classifier := readMergeGateJobs(t)["check-paths"]
+	changes := slices.IndexFunc(classifier.Steps, func(step mergeGateStep) bool { return step.ID == "changes" })
+	if changes < 0 || classifier.Steps[changes].If != "github.event_name == 'pull_request'" {
+		t.Fatal("merge groups must not invoke PR path filtering")
+	}
+	for _, category := range []string{"demo", "code", "actions", "pipeline", "notices", "docs"} {
+		t.Run(category, func(t *testing.T) {
+			want := "${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs." + category + " }}"
+			if classifier.Outputs[category] != want {
+				t.Fatalf("%s must force checks on for merge groups and pushes, got %q", category, classifier.Outputs[category])
+			}
+		})
+	}
+}
+
 func TestZizmorDiagnosticTimeoutBudget(t *testing.T) {
 	job := readMergeGateJobs(t)["actionlint"]
 	budget := 5 // Original required-check budget must remain available.
@@ -282,6 +321,7 @@ func TestMergeGateJobConditionsMatchGate(t *testing.T) {
 		name, eventName, headRepository, fork string
 	}{
 		{"push", `"push"`, "null", "null"},
+		{"merge group", `"merge_group"`, "null", "null"},
 		{"same-repository pull request", `"pull_request"`, `"dsx-ai-factory/nvkr"`, "false"},
 		{"fork pull request", `"pull_request"`, `"contributor/nvkr"`, "true"},
 	}
