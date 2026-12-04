@@ -126,6 +126,8 @@ func TestKubeconfigHeldReadFailureCodes(t *testing.T) {
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("private kubeconfig admission requires Linux or macOS")
 	}
+	// TestAdmitHeldFailureClosesFile in kubeprofile owns the stage-tagging assertion.
+	// This test checks conformance's mapping of StageRead errors.
 	for _, tc := range []struct {
 		name     string
 		closed   bool
@@ -165,6 +167,25 @@ func TestKubeconfigHeldReadFailureCodes(t *testing.T) {
 			}
 			if tc.canceled && !errors.Is(err, context.Canceled) {
 				t.Fatalf("cancellation cause lost: %v", err)
+			}
+		})
+	}
+}
+
+func TestKubeconfigAdmissionUnknownFailureCodes(t *testing.T) {
+	cause := errors.New("unexpected admission failure")
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"unrecognized error", cause},
+		{"unrecognized stage", &kubeprofile.AdmissionError{Stage: "future", Err: cause}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := kubeconfigAdmissionFailure(t.Context(), tc.err)
+			requireCode(t, err, e.CodeVerifyFailed)
+			if !errors.Is(err, cause) {
+				t.Fatalf("cause lost: %v", err)
 			}
 		})
 	}

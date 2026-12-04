@@ -139,6 +139,9 @@ func (a *admitted) closeNative() error { return a.native.close() }
 
 // Keep conformance's existing codes and messages at each admission boundary.
 func kubeconfigAdmissionFailure(ctx context.Context, err error) error {
+	if err == nil {
+		return nil
+	}
 	var admission *kubeprofile.AdmissionError
 	if errors.As(err, &admission) {
 		switch admission.Stage {
@@ -150,7 +153,7 @@ func kubeconfigAdmissionFailure(ctx context.Context, err error) error {
 			return kubeconfigFailure(admission.Err)
 		}
 	}
-	return err
+	return captureFailure(ctx, err, e.CodeVerifyFailed, "reading held kubeconfig")
 }
 
 func kubeconfigFailure(err error) error {
