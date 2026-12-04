@@ -441,11 +441,11 @@ func TestPreparedSourceKeyIncludesSubmoduleRecord(t *testing.T) {
 	keys := make(map[string]bool)
 	for _, paths := range [][]string{nil, {"third-party/a"}, {"third-party/a", "third-party/z"}} {
 		t.Run(strings.Join(paths, ","), func(t *testing.T) {
-			key, err := preparedSourceKey(node, paths)
+			key, err := preparedSourceKey(node, paths, "closure")
 			if err != nil {
 				t.Fatal(err)
 			}
-			repeated, err := preparedSourceKey(node, slices.Clone(paths))
+			repeated, err := preparedSourceKey(node, slices.Clone(paths), "closure")
 			if err != nil || key != repeated {
 				t.Fatalf("unstable key: %q / %q / %v", key, repeated, err)
 			}
@@ -457,46 +457,80 @@ func TestPreparedSourceKeyIncludesSubmoduleRecord(t *testing.T) {
 	}
 }
 
-func TestSubmoduleCacheSeparatesOmissionRecords(t *testing.T) {
-	fetch, dir, opts := submoduleClosureFixture(t)
-	if err := ensureSourceClosure(fetch, dir, opts, nil); err != nil {
-		t.Fatal(err)
-	}
-	build := completeTestBuild(ir.Node{ID: "build", Kind: ir.KindBuild, Component: "fixture"}, fetch)
-	opts.sources = newPreparedSourceCache()
-	defer opts.sources.close()
-	first, err := materializeSource(build, opts)
-	if err != nil || first == nil {
-		t.Fatalf("snapshot=%v err=%v", first, err)
-	}
-	// A separate transported source has the same build declaration but a
-	// different authenticated closure and omission record. It must be rehashed.
-	other := t.TempDir()
-	if err := os.WriteFile(filepath.Join(other, "input"), []byte("other source"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	opts.SourceRoot = filepath.Dir(other)
-	if err := os.Rename(other, filepath.Join(opts.SourceRoot, fetch.Dest)); err != nil {
-		t.Fatal(err)
-	}
-	other = filepath.Join(opts.SourceRoot, fetch.Dest)
-	closure, err := sourceTreeDigestContext(t.Context(), other)
-	if err != nil {
-		t.Fatal(err)
-	}
-	receiptPath, err := sourceReceiptPath(opts.SourceRoot, fetch.Dest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := writeSourceReceiptContext(t.Context(), receiptPath, sourceReceipt{Schema: sourceReceiptSchema, Commit: fetch.Commit, TreeHash: fetch.TreeHash, VendorSpecDigest: fetch.VendorSpecDigest, ClosureDigest: closure}); err != nil {
-		t.Fatal(err)
-	}
-	second, err := materializeSource(build, opts)
-	if err != nil || second == nil {
-		t.Fatalf("snapshot=%v err=%v", second, err)
-	}
-	if first.Dir == second.Dir || len(opts.sources.entries) != 2 || len(second.ignoredSubmodules) != 0 {
-		t.Fatal("different omission record reused earlier source")
+func TestSubmoduleCacheSeparatesReceipts(t *testing.T) {
+	for _, state := range []string{"different omissions", "equal omissions different closure", "wrong commit", "wrong tree", "wrong vendor"} {
+		t.Run(state, func(t *testing.T) {
+			fetch, dir, opts := submoduleClosureFixture(t)
+			if err := ensureSourceClosure(fetch, dir, opts, nil); err != nil {
+				t.Fatal(err)
+			}
+			build := completeTestBuild(ir.Node{ID: "build", Kind: ir.KindBuild, Component: "fixture"}, fetch)
+			opts.sources = newPreparedSourceCache()
+			defer opts.sources.close()
+			first, err := materializeSource(build, opts)
+			if err != nil || first == nil {
+				t.Fatalf("snapshot=%v err=%v", first, err)
+			}
+			// A separate transported source has the same build declaration but a
+			// different authenticated closure and omission record. It must be rehashed.
+			other := t.TempDir()
+			if err := os.WriteFile(filepath.Join(other, "input"), []byte("other source"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			opts.SourceRoot = filepath.Dir(other)
+			if err := os.Rename(other, filepath.Join(opts.SourceRoot, fetch.Dest)); err != nil {
+				t.Fatal(err)
+			}
+			other = filepath.Join(opts.SourceRoot, fetch.Dest)
+			var paths []string
+			if state != "different omissions" {
+				paths = []string{"third-party/a", "third-party/z"}
+				descriptor, err := os.ReadFile(filepath.Join(dir, ".gitmodules"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(other, ".gitmodules"), descriptor, 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			closure, err := sourceTreeDigestContext(t.Context(), other, paths)
+			if err != nil {
+				t.Fatal(err)
+			}
+			receiptPath, err := sourceReceiptPath(opts.SourceRoot, fetch.Dest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			receipt := sourceReceipt{Schema: sourceReceiptSchema, Commit: fetch.Commit, TreeHash: fetch.TreeHash, VendorSpecDigest: fetch.VendorSpecDigest, ClosureDigest: closure, IgnoredSubmodules: paths}
+			switch state {
+			case "wrong commit":
+				receipt.Commit = strings.Repeat("1", 40)
+			case "wrong tree":
+				receipt.TreeHash = strings.Repeat("2", 40)
+			case "wrong vendor":
+				receipt.VendorSpecDigest = "sha256:" + strings.Repeat("3", 64)
+			}
+			if err := writeSourceReceiptContext(t.Context(), receiptPath, receipt); err != nil {
+				t.Fatal(err)
+			}
+			second, err := materializeSource(build, opts)
+			if strings.HasPrefix(state, "wrong ") {
+				if code(err) != e.CodeBuildFailed || second != nil {
+					t.Fatalf("mismatched receipt reused snapshot: %v / %v", second, err)
+				}
+				return
+			}
+			if err != nil || second == nil {
+				t.Fatalf("snapshot=%v err=%v", second, err)
+			}
+			if first.Dir == second.Dir || len(opts.sources.entries) != 2 || !slices.Equal(second.ignoredSubmodules, paths) || first.InputDigest == second.InputDigest {
+				t.Fatal("different receipt reused earlier source")
+			}
+			input, err := os.ReadFile(filepath.Join(second.Dir, "input"))
+			if err != nil || string(input) != "other source" {
+				t.Fatalf("wrong snapshot bytes: %q / %v", input, err)
+			}
+		})
 	}
 }
 
@@ -661,6 +695,41 @@ func TestSubmoduleGitFreeDescriptorCancellation(t *testing.T) {
 			paths, err := sourceBuildSubmodules(ctx, root, []string{"nested"})
 			if code(err) != e.CodeTimeout || paths != nil {
 				t.Fatalf("descriptor cancellation: paths=%v err=%v", paths, err)
+			}
+		})
+	}
+}
+
+func emptyDescriptorClosureFixture(t *testing.T) (ir.Node, string, RunOptions) {
+	t.Helper()
+	fetch, dir, opts := pristineClosureFixture(t)
+	if err := os.WriteFile(filepath.Join(dir, ".gitmodules"), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	sourceFixtureGit(t, dir, "add", ".gitmodules")
+	sourceFixtureGit(t, dir, "-c", "user.name=Test", "-c", "user.email=test@example.test", "-c", "commit.gpgsign=false", "commit", "-qm", "empty descriptor")
+	fetch.Commit = sourceFixtureGit(t, dir, "rev-parse", "HEAD")
+	fetch.TreeHash = sourceFixtureGit(t, dir, "rev-parse", "HEAD^{tree}")
+	return fetch, dir, opts
+}
+
+func TestEmptyDescriptorHostVendorMode(t *testing.T) {
+	for _, mode := range []os.FileMode{0644, 0600, 0755} {
+		t.Run(fmt.Sprintf("%o", mode), func(t *testing.T) {
+			fetch, dir, opts := emptyDescriptorClosureFixture(t)
+			fetch.VendorCmd, fetch.VendorSpecDigest = []string{"vendor"}, ""
+			err := ensureSourceClosure(fetch, dir, opts, func() error { return os.Chmod(filepath.Join(dir, ".gitmodules"), mode) })
+			want := e.Code("")
+			if mode != 0644 {
+				want = e.CodeEngineCapability
+			}
+			if code(err) != want {
+				t.Fatalf("vendor mode guard: %v, want %s", err, want)
+			}
+			path, _ := sourceReceiptPath(opts.SourceRoot, fetch.Dest)
+			_, exists, err := readSourceReceiptContext(t.Context(), path)
+			if err != nil || exists != (want == "") {
+				t.Fatalf("receipt exists=%t: %v", exists, err)
 			}
 		})
 	}

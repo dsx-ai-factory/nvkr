@@ -168,6 +168,20 @@ func CheckSubmodules(ctx context.Context, dir, executable string, environment, p
 	return links, nil
 }
 
+// LocalSubmodules authenticates an assembled local checkout with the ordinary
+// Git owner and returns its bounded, Git-decoded omission paths for transport.
+// It grants no receipt or source identity authority.
+func LocalSubmodules(ctx context.Context, environment []string, dir string) ([]string, error) {
+	command, err := LocalCommand(ctx, environment, dir, "ls-files")
+	if err != nil {
+		return nil, err
+	}
+	// Keep the ordinary owner's repository selection, callback admission and
+	// isolated environment. Remove only our fixed trailing operation so the
+	// existing submodule owner can issue its complete correspondence queries.
+	return CheckSubmodules(ctx, dir, command.Path, command.Env, command.Args[1:len(command.Args)-1])
+}
+
 // SubmoduleDescriptorPaths lets Git parse descriptor bytes without repository
 // discovery or includes. The result describes paths; it grants no source authority.
 func SubmoduleDescriptorPaths(ctx context.Context, environment []string, raw []byte) ([]string, error) {

@@ -101,7 +101,7 @@ func (c *preparedSourceCache) close() {
 	}
 }
 
-func preparedSourceKey(n ir.Node, ignored []string) (string, error) {
+func preparedSourceKey(n ir.Node, ignored []string, closure string) (string, error) {
 	// SourceDest and WriteDir are included even though they are not content
 	// identities: they determine the held checkout/receipt and the mountpoint that
 	// must exist before concurrent consumers may use the shared snapshot.
@@ -110,6 +110,7 @@ func preparedSourceKey(n ir.Node, ignored []string) (string, error) {
 		SourceCommit      string        `json:"sourceCommit"`
 		SourceTreeHash    string        `json:"sourceTreeHash"`
 		VendorSpecDigest  string        `json:"vendorSpecDigest"`
+		ClosureDigest     string        `json:"closureDigest"`
 		Epoch             int64         `json:"epoch"`
 		WriteDir          string        `json:"writeDir"`
 		Patches           []ir.PatchRef `json:"patches,omitempty"`
@@ -117,7 +118,7 @@ func preparedSourceKey(n ir.Node, ignored []string) (string, error) {
 	}{
 		SourceDest: n.SourceDest, SourceCommit: n.SourceCommit,
 		SourceTreeHash: n.SourceTreeHash, VendorSpecDigest: n.VendorSpecDigest,
-		Epoch: envEpoch(n.Env), WriteDir: n.WriteDir, Patches: n.Patches, IgnoredSubmodules: ignored,
+		Epoch: envEpoch(n.Env), WriteDir: n.WriteDir, Patches: n.Patches, IgnoredSubmodules: ignored, ClosureDigest: closure,
 	})
 	if err != nil {
 		return "", err
@@ -141,11 +142,14 @@ func (c *preparedSourceCache) materialize(n ir.Node, opts RunOptions) (*material
 	if !exists {
 		return nil, e.New(e.CodeBuildFailed, "build source has no fetch receipt")
 	}
+	if receipt.Schema != sourceReceiptSchema || receipt.Commit != n.SourceCommit || receipt.TreeHash != n.SourceTreeHash || receipt.VendorSpecDigest != n.VendorSpecDigest {
+		return nil, e.New(e.CodeBuildFailed, "build %q source receipt does not match its pinned source declaration", n.Component)
+	}
 	paths, err := sourceBuildSubmodules(opts.ctx(), src, receipt.IgnoredSubmodules)
 	if err != nil {
 		return nil, err
 	}
-	key, err := preparedSourceKey(n, paths)
+	key, err := preparedSourceKey(n, paths, receipt.ClosureDigest)
 	if err != nil {
 		return nil, err
 	}
@@ -248,7 +252,9 @@ func ensureSourceClosure(n ir.Node, dir string, opts RunOptions, runVendor func(
 		}
 		var descriptor []byte
 		var mode os.FileMode
-		if len(ignored) != 0 {
+		_, descriptorErr := os.Lstat(filepath.Join(dir, ".gitmodules"))
+		hasDescriptor := !os.IsNotExist(descriptorErr)
+		if hasDescriptor {
 			descriptor, err = readRegularBeneathContext(opts.ctx(), dir, ".gitmodules", 64<<10)
 			if err != nil {
 				if opts.ctx().Err() != nil {
@@ -265,7 +271,7 @@ func ensureSourceClosure(n ir.Node, dir string, opts RunOptions, runVendor func(
 		if err := runVendor(); err != nil {
 			return err
 		}
-		if len(ignored) != 0 {
+		if hasDescriptor {
 			result, err := readRegularBeneathContext(opts.ctx(), dir, ".gitmodules", 64<<10)
 			if opts.ctx().Err() != nil {
 				return e.Wrap(e.CodeTimeout, opts.ctx().Err(), "vendor result descriptor inspection canceled")

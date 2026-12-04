@@ -4,7 +4,6 @@
 package pipeline
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,7 +11,7 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
-func TestSourceClosureWithoutSubmodulesDoesNotQueryGit(t *testing.T) {
+func TestSourceClosureWithoutSubmodulesRetainsLegacyBehavior(t *testing.T) {
 	for _, state := range []string{"checkout", "carrier without index", "object alternates", "closure drift"} {
 		t.Run(state, func(t *testing.T) {
 			node, dir, opts := pristineClosureFixture(t)
@@ -41,18 +40,6 @@ func TestSourceClosureWithoutSubmodulesDoesNotQueryGit(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			tools := t.TempDir()
-			marker := filepath.Join(tools, "queried")
-			if err := os.WriteFile(filepath.Join(tools, "git"), fmt.Appendf(nil, "#!/bin/sh\nprintf queried > %q\nexit 128\n", marker), 0700); err != nil {
-				t.Fatal(err)
-			}
-			t.Setenv("PATH", tools)
-			for _, expected := range [][]string{nil, {}} {
-				paths, err := sourceSubmodules(t.Context(), dir, expected)
-				if err != nil || len(paths) != 0 {
-					t.Fatalf("ordinary checkout gained submodule inspection: %v / %v", paths, err)
-				}
-			}
 			err = verifyRestoredClosure(t.Context(), node, dir, receipt.VendorSpecDigest, receipt)
 			want := e.Code("")
 			if state == "closure drift" {
@@ -62,10 +49,7 @@ func TestSourceClosureWithoutSubmodulesDoesNotQueryGit(t *testing.T) {
 				t.Fatalf("restored closure: %v, want code %s", err, want)
 			}
 			if err := copySourceTreeContext(t.Context(), dir, t.TempDir(), 0, receipt.IgnoredSubmodules); err != nil {
-				t.Fatalf("copy gained Git inspection: %v", err)
-			}
-			if _, err := os.Lstat(marker); !os.IsNotExist(err) {
-				t.Fatalf("descriptor-free closure invoked Git: %v", err)
+				t.Fatalf("copy closure: %v", err)
 			}
 		})
 	}

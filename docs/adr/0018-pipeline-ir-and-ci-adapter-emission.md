@@ -1349,7 +1349,8 @@ preserve that record. Seed carriers are checked against reconstructed pinned Git
 metadata, a recorded omission is admitted only when Git parses the descriptor bytes to exactly the
 recorded sorted paths and every path is absent. An empty descriptor without Git metadata or recorded
 omissions remains admitted. A nonempty descriptor without metadata or a matching record is refused.
-The prepared-source cache key includes the omission record. Each successful source preparation,
+The prepared-source cache validates the receipt pins and keys on its closure digest and omission record.
+Each successful source preparation,
 including a cache hit, emits exactly one line naming the source destination, commit and sorted paths:
 `source <dest>@<commit> has submodules <p1,p2> that are not fetched; their paths are omitted from the build`.
 These behaviors are contract-tested only. They establish no successful source build, hosted acceptance

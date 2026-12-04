@@ -357,7 +357,8 @@ func replaceVendoredSource(ctx context.Context, checkout *os.File, source, befor
 	if err != nil {
 		return err
 	}
-	if len(ignored) != 0 && len(ignored[0]) != 0 {
+	_, descriptorErr := os.Lstat(filepath.Join(path, ".gitmodules"))
+	if !os.IsNotExist(descriptorErr) {
 		original, err := readRegularBeneathContext(ctx, path, ".gitmodules", 64<<10)
 		if err != nil {
 			if ctx.Err() != nil {

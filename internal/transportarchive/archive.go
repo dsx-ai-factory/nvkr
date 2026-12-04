@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
+	"github.com/dsx-ai-factory/nvkr/internal/sourcegit"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"golang.org/x/sys/unix"
 )
@@ -279,6 +280,7 @@ func enumerateTransportEntriesWithSeed(ctx context.Context, root *os.File, bases
 	entries := make([]transportEntry, 0)
 	pending := make([]int, 0)
 	seen := make(map[string]bool)
+	omitted := make(map[string]bool)
 	appendEntry := func(relative, base string, inspected securepath.Entry) error {
 		if len(entries) >= limit {
 			if inspected.File != nil {
@@ -356,6 +358,24 @@ func enumerateTransportEntriesWithSeed(ctx context.Context, root *os.File, bases
 			}
 			return nil, err
 		}
+		// Authenticate omissions from a complete checkout, never from a
+		// transport receipt or descriptor alone. Metadata-free closures retain
+		// their exact members for validation at the consuming source boundary.
+		if inspected.Kind == "directory" {
+			path := filepath.Join(root.Name(), filepath.FromSlash(base))
+			_, descriptorErr := os.Lstat(filepath.Join(path, ".gitmodules"))
+			_, gitErr := os.Lstat(filepath.Join(path, ".git"))
+			if !os.IsNotExist(descriptorErr) && !os.IsNotExist(gitErr) {
+				paths, err := sourcegit.LocalSubmodules(ctx, os.Environ(), path)
+				if err != nil {
+					_ = inspected.File.Close()
+					return nil, err
+				}
+				for _, ignored := range paths {
+					omitted[base+"/"+ignored] = true
+				}
+			}
+		}
 		if err := appendEntry(base, base, inspected); err != nil {
 			return nil, err
 		}
@@ -411,6 +431,9 @@ func enumerateTransportEntriesWithSeed(ctx context.Context, root *os.File, bases
 					return nil, fmt.Errorf("transport exceeds its %d-entry bound", limit)
 				}
 				relative := filepath.ToSlash(filepath.Join(filepath.FromSlash(parent.relative), name))
+				if omitted[relative] {
+					continue
+				}
 				inspected, err := securepath.InspectChild(directory, name, relative)
 				if err != nil {
 					_ = directory.Close()

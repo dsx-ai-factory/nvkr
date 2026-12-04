@@ -193,9 +193,29 @@ func checkSnapshotSubmoduleAbsence(root string, paths []string) error {
 	if _, err := os.Lstat(filepath.Join(root, ".git")); err == nil {
 		return nil
 	}
+	directory, _, err := securepath.OpenDirectory(root)
+	if err != nil {
+		return e.Wrap(e.CodeEngineCapability, err, "holding source closure for submodule absence inspection")
+	}
+	defer directory.Close()
 	for _, path := range paths {
-		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(path))); !os.IsNotExist(err) {
-			return e.New(e.CodeEngineCapability, "source closure member needs submodule %s, which is not fetched", path)
+		current, owned := directory, false
+		parts := strings.Split(path, "/")
+		for i, part := range parts {
+			next, _, openErr := securepath.OpenChild(current, part, true)
+			if owned {
+				current.Close()
+			}
+			current, owned = next, next != nil
+			if os.IsNotExist(openErr) {
+				break
+			}
+			if openErr != nil || i == len(parts)-1 {
+				if owned {
+					current.Close()
+				}
+				return e.New(e.CodeEngineCapability, "source closure member needs submodule %s, which is not fetched, or has an unsupported ancestor", path)
+			}
 		}
 	}
 	return nil

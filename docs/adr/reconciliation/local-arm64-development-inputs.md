@@ -249,8 +249,9 @@ Receipts record sorted omitted paths in `ignoredSubmodules`. Checkout, seed, car
 preserve that record. Seed carriers are validated against reconstructed pinned Git metadata. Git-free
 sources with recorded omissions require descriptor bytes parsed by Git to exactly the recorded sorted
 paths, with every path absent. Empty descriptors without Git metadata or omissions remain admitted;
-nonempty descriptors without metadata or a matching record are refused. The prepared-source cache key
-includes the omission record. Each successful preparation, including a cache hit, prints exactly one line:
+nonempty descriptors without metadata or a matching record are refused. The prepared-source cache
+validates the receipt pins and keys on its closure digest and omission record. Each successful
+preparation, including a cache hit, prints exactly one line:
 `source <dest>@<commit> has submodules <p1,p2> that are not fetched; their paths are omitted from the build`.
 Real Git fixtures contract-test admission, refusal, warning text and deterministic receipt, closure and
 snapshot identities. This is contract-tested only, with no external source-build or hosted acceptance
