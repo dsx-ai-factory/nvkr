@@ -43,10 +43,14 @@ type activityLaunchLockRuntime struct {
 // cancellation. This exercises the same Close lock contention as a blocked
 // Start, without a heldfile test hook or a deliberately kernel-stuck process.
 func (runtime *activityLaunchLockRuntime) lockedCommand(ctx context.Context) error {
+	// heldfile also uses this grace as exec.Cmd.WaitDelay. Keep it longer than
+	// the test deadlines so pipe closure cannot race the copier entering Write.
+	// Wait still joins the blocked writer and returns promptly after release.
+	const terminationGrace = 30 * time.Second
 	capability := runtime.runtime.capability
 	return heldfile.RunContext(ctx, capability, nil, heldfile.RunOptions{
 		Stdout: runtime.writer, Stderr: io.Discard, Env: []string{"PATH=/nonexistent"},
-		TerminationGrace: time.Millisecond,
+		TerminationGrace: terminationGrace,
 	}, capability)
 }
 
