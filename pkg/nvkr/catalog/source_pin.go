@@ -30,8 +30,9 @@ func (c *Catalog) SourcePin(name string) (Pin, error) {
 // in the base registry. Prebuilt components do not consume a source fetch.
 // It does not infer bindings from equal revisions, or authorize an overlay's
 // replacement bytes. Consumers must check those bytes against the selected pin.
-// Remove this exception-only query once an NVKE rc includes
-// https://github.com/dsx-ai-factory/nvke/pull/2419.
+// The workflow exception can retire once an NVKE rc includes
+// https://github.com/dsx-ai-factory/nvke/pull/2419. Removing this public query or
+// its CLI projection still requires ADR-17's two-minor-release compatibility window.
 func (c *Catalog) SourceComponents(name string) ([]string, error) {
 	if _, err := c.SourcePin(name); err != nil {
 		return nil, err

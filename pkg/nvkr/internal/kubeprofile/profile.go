@@ -28,6 +28,7 @@ func (r *Refusal) Error() string { return r.Reason }
 
 var (
 	ErrNotPrivate          = &Refusal{"kubeconfig must be an owner-only regular file"}
+	ErrUnpinned            = &Refusal{"kubeconfig requires an exact digest pin"}
 	ErrByteBudget          = &Refusal{"kubeconfig byte budget"}
 	ErrUnsupportedPlatform = &Refusal{"private conformance kubeconfig admission requires Linux or macOS"}
 	ErrInvalidYAML         = &Refusal{"invalid private kubeconfig YAML"}
@@ -39,22 +40,88 @@ var (
 	ErrPreferences         = &Refusal{"kubeconfig preferences unsupported"}
 )
 
-// Open holds the private kubeconfig at path. The file must be an owner-only
-// regular file within MaxBytes and, when digest is nonempty, match it.
-func Open(ctx context.Context, path, digest string) (*heldfile.File, error) {
+// Stage identifies the boundary that refused admission.
+type Stage string
+
+const (
+	StageOpen    Stage = "open"
+	StageRead    Stage = "read"
+	StageProfile Stage = "profile"
+)
+
+// AdmissionError preserves the failed stage and its cause for caller-specific
+// error mapping. Error reports only the original cause.
+type AdmissionError struct {
+	Stage Stage
+	Err   error
+}
+
+func (e *AdmissionError) Error() string { return e.Err.Error() }
+func (e *AdmissionError) Unwrap() error { return e.Err }
+
+// Admission holds the exact pinned file and bytes that passed the static
+// profile. Only Admit populates its private state. The caller must Close it.
+type Admission struct {
+	file *heldfile.File
+	raw  []byte
+}
+
+// Bytes returns a defensive copy of the admitted bytes.
+func (a *Admission) Bytes() []byte {
+	if a == nil {
+		return nil
+	}
+	return bytes.Clone(a.raw)
+}
+
+// Close releases the held file. It is safe to call more than once or on nil.
+func (a *Admission) Close() error {
+	if a == nil {
+		return nil
+	}
+	return a.file.Close()
+}
+
+// Admit opens an owner-only regular file whose final path component is not a
+// symlink, enforces MaxBytes and an exact digest pin, then reads and checks
+// those held bytes for context want. No admission is returned unless every
+// stage succeeds.
+func Admit(ctx context.Context, path, digest, want string) (*Admission, error) {
+	f, err := open(ctx, path, digest)
+	if err != nil {
+		return nil, &AdmissionError{Stage: StageOpen, Err: err}
+	}
+	return admitHeld(ctx, f, want)
+}
+
+// admitHeld takes ownership of f, including on failure.
+func admitHeld(ctx context.Context, f *heldfile.File, want string) (*Admission, error) {
+	raw, err := read(ctx, f)
+	if err != nil {
+		_ = f.Close()
+		return nil, &AdmissionError{Stage: StageRead, Err: err}
+	}
+	if err := check(raw, want); err != nil {
+		_ = f.Close()
+		return nil, &AdmissionError{Stage: StageProfile, Err: err}
+	}
+	return &Admission{file: f, raw: raw}, nil
+}
+
+func open(ctx context.Context, path, digest string) (*heldfile.File, error) {
+	if !canonical.IsDigest(digest) {
+		return nil, ErrUnpinned
+	}
 	return openPrivate(ctx, path, digest)
 }
 
-// Read returns the held kubeconfig bytes within the profile's byte budget.
-// Callers map read errors to their own codes.
-func Read(ctx context.Context, f *heldfile.File) ([]byte, error) {
+func read(ctx context.Context, f *heldfile.File) ([]byte, error) {
 	return f.ReadAllContext(ctx, MaxBytes)
 }
 
-// Check validates raw against the profile for context want. It is the
-// structural admission: embedded data is not decoded. Open and Read enforce
-// MaxBytes; Check assumes its caller has already bounded the input.
-func Check(raw []byte, want string) error {
+// check is structural only: embedded data is not decoded. Admission bounds and
+// authenticates the bytes before reaching this private step.
+func check(raw []byte, want string) error {
 	return decode(raw, want)
 }
 
