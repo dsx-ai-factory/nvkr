@@ -25,14 +25,19 @@ type ObjectStoreDestination struct {
 	Transfer ObjectStoreTransfer       `json:"transfer,omitempty"`
 }
 
+// S3ObjectStoreDestination authors exactly one expected bucket owner:
+// ExpectedBucketOwner is the literal twelve-digit owner committed with the
+// Environment, and ExpectedBucketOwnerRef names a GitHub variable the
+// publication job reads at run time.
 type S3ObjectStoreDestination struct {
-	Region              string `json:"region"`
-	Endpoint            string `json:"endpoint,omitempty"`
-	Bucket              string `json:"bucket"`
-	Prefix              string `json:"prefix"`
-	Addressing          string `json:"addressing,omitempty"`
-	ExpectedBucketOwner string `json:"expectedBucketOwner"`
-	RoleRef             string `json:"roleRef"`
+	Region                 string `json:"region"`
+	Endpoint               string `json:"endpoint,omitempty"`
+	Bucket                 string `json:"bucket"`
+	Prefix                 string `json:"prefix"`
+	Addressing             string `json:"addressing,omitempty"`
+	ExpectedBucketOwner    string `json:"expectedBucketOwner,omitempty"`
+	ExpectedBucketOwnerRef string `json:"expectedBucketOwnerRef,omitempty"`
+	RoleRef                string `json:"roleRef"`
 }
 
 type ObjectStoreTransfer struct {
@@ -174,11 +179,21 @@ func (destination ObjectStoreDestination) Validate() error {
 	if s3.Addressing != "" && s3.Addressing != "virtual" && s3.Addressing != "path" {
 		return e.New(e.CodeInvalidCatalog, "S3 addressing must be virtual or path")
 	}
-	if len(s3.ExpectedBucketOwner) != 12 || strings.ContainsFunc(s3.ExpectedBucketOwner, func(c rune) bool { return c < '0' || c > '9' }) {
+	if (s3.ExpectedBucketOwner == "") == (s3.ExpectedBucketOwnerRef == "") {
+		return e.New(e.CodeTrustPolicyMissing, "S3 publication requires exactly one of expectedBucketOwner or expectedBucketOwnerRef")
+	}
+	if s3.ExpectedBucketOwner != "" && (len(s3.ExpectedBucketOwner) != 12 || strings.ContainsFunc(s3.ExpectedBucketOwner, func(c rune) bool { return c < '0' || c > '9' })) {
 		return e.New(e.CodeTrustPolicyMissing, "S3 publication requires an exact twelve-digit expected bucket owner")
 	}
 	if !githubCredentialRefPattern.MatchString(s3.RoleRef) || strings.HasPrefix(strings.ToUpper(strings.TrimPrefix(s3.RoleRef, "github:")), "GITHUB_") {
 		return e.New(e.CodeTrustPolicyMissing, "S3 workload role must reference github:VARIABLE_NAME")
+	}
+	if s3.ExpectedBucketOwnerRef != "" {
+		owner := strings.ToUpper(strings.TrimPrefix(s3.ExpectedBucketOwnerRef, "github:"))
+		if !githubCredentialRefPattern.MatchString(s3.ExpectedBucketOwnerRef) || strings.HasPrefix(owner, "GITHUB_") ||
+			owner == strings.ToUpper(strings.TrimPrefix(s3.RoleRef, "github:")) {
+			return e.New(e.CodeTrustPolicyMissing, "S3 expected bucket owner must reference its own github:VARIABLE_NAME")
+		}
 	}
 	limits := destination.EffectiveTransfer()
 	// Reserve cleanup plus the provider's 30-second skew and one-second precision margin.

@@ -238,14 +238,14 @@ func TestRunPlanFileViewsRetainCanonicalBytes(t *testing.T) {
 	for _, test := range []struct {
 		name  string
 		flags []string
-	}{{"canonical", []string{"--json"}}, {"pretty", []string{"--pretty"}}, {"text", nil}} {
+	}{{"canonical", []string{"--format=json"}}, {"legacy canonical", []string{"--json"}}, {"pretty", []string{"--pretty"}}, {"text", nil}} {
 		t.Run(test.name, func(t *testing.T) {
 			args := append([]string{"run", "plan", "--plan", path}, test.flags...)
 			output, err := invokeLifecycleCLI(t, args...)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if test.name == "canonical" && !bytes.Equal([]byte(output), packed) {
+			if strings.Contains(test.name, "canonical") && !bytes.Equal([]byte(output), packed) {
 				t.Fatal("canonical CLI output is not exact reconstructed Plan bytes")
 			}
 			if test.name == "pretty" {

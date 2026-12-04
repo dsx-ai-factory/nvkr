@@ -931,7 +931,7 @@ Its Build identity binds the runtime producer's Build Digest and native platform
 execution and generic GitHub generation retain the original runtime receipt through
 all consumers in one process; recorded image IDs cannot restore it. Pinned-tool
 consumers still acquire their executable separately and run offline without credentials.
-The [ADR-33 ledger](adr/reconciliation/adr-33.md) distinguishes local ARM64 evidence
+The [ADR-34 ledger](adr/reconciliation/adr-34.md) distinguishes local ARM64 evidence
 from unexercised hosted and AMD64 runtime execution.
 
 A direct-Packer VM producer may explicitly request `buildNetwork: default`; the exact Environment must separately
@@ -1441,7 +1441,7 @@ already obtained.
 | Hosted acceptance of ADR-26 composite qualification; local rehearsal and member Release reuse | Release-engineering, catalog, qualification and result-reuse owners | Governed composite cutover and optional member Release reuse |
 | ADR-27 pinned-tool producers, then AICR layout output (NVIDIA/aicr#3534) and layout import | Catalog, execution, evidence and release-engineering owners | Outputs rendered by released tools, starting with AICR bundles, without rebuilding the tool from source |
 | ADR-28 multi-platform executables, then the AICR migration and the per-platform retrofits | Catalog, release-engineering, delivery and evidence owners | One tool source per release where [ADR-28 §1](adr/0028-multi-platform-executable-indexes.md#1-one-tool-source-declares-every-platform) admits it, and one image-index output per executable, consumable by standard OCI clients |
-| ADR-29 observation owner, bounded access/log/field controls, host/package provider and downstream installation/boot records, and AICR import exception for inventory and collection | NVKR observation, AICR and downstream deployment owners; operational owners unassigned | Standalone descriptive collection and supported exact chart/disk/package comparisons |
+| ADR-29 observation owner, the ADR-29 decision between a client-go dependency exception and the `net/http` fallback, bounded access/log/field controls, host/package provider, downstream installation/boot records, and AICR import exception for inventory and collection | NVKR observation, AICR and downstream deployment owners, with operational owners unassigned | Standalone descriptive collection and supported exact chart/disk/package comparisons |
 
 Qualified helper-image use remains unavailable until it satisfies ADR-07/18's executable/runtime admission.
 Source bootstrap records only the identities that actually participated; delivery by image cannot imply

@@ -143,11 +143,13 @@ func TestGitHubSharedSourcesKeepConsumerAdmission(t *testing.T) {
 		platform string
 	}]int{}
 	fetches := 0
+	fetchJobs := map[string]bool{}
 	for _, node := range ordered {
 		if node.Kind != NodeFetch || !irProjectedNode(node) {
 			continue
 		}
 		fetches++
+		fetchJobs[jobs[node.ID]] = true
 		_, instruction, err := plan.producerInstruction(node)
 		if err != nil {
 			t.Fatal(err)
@@ -208,10 +210,9 @@ func TestGitHubSharedSourcesKeepConsumerAdmission(t *testing.T) {
 	if len(networkOwners) >= fetches || len(closureOwners) >= fetches {
 		t.Fatal("fixture does not share source and vendor work")
 	}
-	// The maintained GPU-site Plan at b33c8d0e projects 197 operation jobs.
-	// Source sharing must not erase the publication setup reduction by expanding
-	// each multi-source consumer into one provider job per fetch.
-	if len(stages) >= 197 || carriers >= fetches {
+	// Compare against this Plan's fetches so new outputs do not invalidate the
+	// bound; one provider job per fetch must still fail this sharing check.
+	if len(fetchJobs) >= fetches || carriers >= fetches {
 		t.Fatalf("sharing regressed maintained scheduling: %d jobs, %d source carriers for %d fetches", len(stages), carriers, fetches)
 	}
 	after, err := canonical.Marshal(plan)

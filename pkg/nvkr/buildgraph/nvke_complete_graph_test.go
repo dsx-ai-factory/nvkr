@@ -80,7 +80,7 @@ func TestMaintainedNVKEAllOutputGraphs(t *testing.T) {
 	if err := plan.Graph.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.Builds) != 85 || len(plan.LifecycleOutputs) != len(authored.Outputs) {
+	if len(plan.Builds) != 85+len(plan.InternalTools) || len(plan.LifecycleOutputs) != len(authored.Outputs) {
 		t.Fatal("compiled Plan does not preserve every required output")
 	}
 	builds := make(map[string]factory.BuildPlan, len(plan.Builds))
@@ -89,6 +89,16 @@ func TestMaintainedNVKEAllOutputGraphs(t *testing.T) {
 			t.Fatalf("duplicate compiled Build %q", build.Name)
 		}
 		builds[build.Name] = build
+	}
+	if len(plan.InternalTools) != 1 {
+		t.Fatal("missing internal chart runtime")
+	}
+	runtime, ok := builds["internal/capnico-chart-runtime"]
+	if !ok {
+		t.Fatal("missing internal chart runtime build")
+	}
+	if err := runtime.Graph.Validate(); err != nil {
+		t.Fatal(err)
 	}
 	images := 0
 	graphs := 0

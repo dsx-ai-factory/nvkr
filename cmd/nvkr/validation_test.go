@@ -152,7 +152,7 @@ func TestValidateCLIRegisteredHelp(t *testing.T) {
 	if err := app.RunContext(t.Context(), []string{"nvkr", "validate", "--help"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"[check-name]", "--config", "--workspace", ".nvkr/validation", "without qualification signing"} {
+	for _, want := range []string{"[check-name]", "--validation-config", "--config", "--workspace", ".nvkr/validation", "without qualification signing"} {
 		if !strings.Contains(output.String(), want) {
 			t.Fatalf("missing help %q", want)
 		}
@@ -210,7 +210,7 @@ func TestValidateCLIProgressStaysOnStderrWithUnchangedJSON(t *testing.T) {
 		return []testresults.Output{validationOutput()}, nil
 	}, &output)
 	app.ErrWriter = &diagnostics
-	err := app.RunContext(t.Context(), []string{"nvkr", "validate", "--config", "profile.json"})
+	err := app.RunContext(t.Context(), []string{"nvkr", "validate", "--validation-config", "profile.json"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +230,7 @@ func TestValidateCLIProgressPreservesOwnerFailure(t *testing.T) {
 		return []testresults.Output{validationOutput()}, original
 	}, &output)
 	app.ErrWriter = &diagnostics
-	err := app.RunContext(t.Context(), []string{"nvkr", "validate", "--config", "profile.json"})
+	err := app.RunContext(t.Context(), []string{"nvkr", "validate", "--validation-config", "profile.json"})
 	if !errors.Is(err, original) || e.ExitCode(err) != e.ExitCode(original) {
 		t.Fatalf("owner failure changed: %v", err)
 	}

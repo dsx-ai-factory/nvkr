@@ -132,6 +132,8 @@ The unsuffixed PostgreSQL, Temporal, SPIRE, NKTP and cert-manager image outputs 
 the unsuffixed name and the index digest on either architecture. This also applies to
 `spiffe-csi-image` and `csi-node-driver-registrar-image`. Every child retains its own acquisition result
 and evidence. CAPI and local-path-provisioner native pairs are unchanged.
+For example, replace `postgresql-image-arm64` with `postgresql-image` and its index digest;
+keep `capi-controller-image-arm64` for the existing native ARM64 CAPI output.
 
 `capnico-chart` contains the upstream chart named `capi-provider-nico`. Its recipe stamps version
 `0.0.45` from `ReleaseVersion`, with the same authored `commitVersion` for nightly commit pins.
