@@ -21,8 +21,6 @@ hash-locked dependencies are already cached.
 Python is optional for the Packer observer's script-specific tests, which skip when `python3` is absent.
 The Packer toolchain image retains Python for that observer and NVKE's image-input composer. NVKE's
 native deployment scripts also require Python on the execution host; see the native demo prerequisites.
-The restated-status check in `make check` diffs against `origin/main`; set `STATUS_BASE` when your base
-branch has another name, and fetch full history in a shallow clone.
 On macOS with Homebrew, install the additional JSON and timeout tools with:
 
 ```sh
@@ -38,8 +36,9 @@ make check
 ```
 
 `make ci-check` runs every merge-gate check that can run locally: the code gate plus the build, actionlint,
-notices drift, workflow drift and Fern docs checks. Workflow drift re-reads the pinned NVKE source, so it needs
-network access to the public NVKE repository; the docs check needs Node and the Fern CLI. CodeQL runs only on
+notices drift, workflow drift, Fern docs and throwaway-S3 boot publication checks. Workflow drift re-reads the
+pinned NVKE source, so it needs network access to the public NVKE repository; the docs check needs Node and the
+Fern CLI; `make test-boot-s3` needs Docker, `openssl`, `curl` and a Docker Hub image pull. CodeQL runs only on
 GitHub.
 
 `make zizmor-report` runs optional report-only workflow security diagnostics, separate from
@@ -91,6 +90,66 @@ GitHub URL for those. Registered release versions are ignored by this check (it 
 Changes to sign/pipeline authority also need Linux tests. Containerized tests require an init process to reap
 children; Linux signing fixtures build static helpers while retaining race instrumentation in the parent suite.
 Passing these checks proves contracts, not CI, signing-service or registry acceptance.
+
+## Merge upstream main into a feature branch
+
+Start from a clean named feature branch, with commit signing configured as described in
+[Contributing](CONTRIBUTING.md#signing-your-commits), then run:
+
+```sh
+make merge-main
+```
+
+The helper fetches `main` directly from `dsx-ai-factory/nvkr`, records that exact commit in a
+worktree-local ref, and starts a non-fast-forward merge. It restores the complete generated
+baseline from that commit, regenerates producer overlays, the catalog index and maintained
+workflows through their owners, runs `make workflows-check`, and creates a cryptographically
+signed merge commit with your DCO sign-off. It requires the workflow-generation prerequisites
+above, `jq`, and `timeout` or `gtimeout`; fetching and regeneration require network access.
+It never pushes. When the branch already contains current upstream main it exits without a commit.
+
+Hand-written conflicts stop before restoration or generation and list the files to resolve.
+Resolve them, stage each resolution, then resume the same captured merge:
+
+```sh
+git add -- path/to/resolved-file
+make merge-main ARGS=--continue
+```
+
+A generator, drift-check or signing failure leaves the merge uncommitted for inspection and retry.
+Before `--continue`, retain or set aside every untracked file, including new outputs from a failed
+generation. The helper refuses pre-existing untracked files rather than signing an unrelated file
+that happens to match a generated-path pattern. Newly generated members from the current successful
+attempt can still be committed. Ignored files that obstruct the merge or generated-baseline restore
+must also be retained or moved aside. Ordinary ignored build caches and owner locks may remain.
+Local ignore rules must not hide newly generated members: the helper refuses to commit them until
+the rules are corrected. Bundle owners' `manifest.json.lease` writer guards remain unstaged.
+
+Use `git merge --abort` to abandon the merge. After failed regeneration, abort can report that a
+tracked generated file is not up to date: its worktree bytes differ from the staged baseline.
+Inspect `git diff`, then restore **only those tracked generated files** from the index before retrying
+abort. For each generated path you identified in the reset inventory below:
+
+```sh
+git diff --name-only
+git restore --worktree -- path/to/modified-generated-file
+git merge --abort
+```
+
+The selective restore leaves authored resolutions alone; do not use a repository-wide restore.
+Save any authored resolutions you want to retain before aborting the merge itself. Abort does not
+remove untracked files created by a failed generator; retain or set them aside separately.
+An aborted helper merge cannot be resumed through a later manual merge at the same base.
+Do not overlap this helper with another editor or generator in the same checkout.
+
+The reset inventory is the `nvkr-regenerate` patterns in [`.gitattributes`](.gitattributes), plus
+the exact destinations in the producer-overlay policy. Review that inventory when adding a new
+generated surface. Locks, other catalog variants and authored workflows require manual resolution.
+The helper restores all tracked generated members together because a partially merged ownership
+manifest is not a valid regeneration baseline. Resuming repeats that restoration, so edits to
+generated files must instead be expressed in their authored inputs. Review the resulting merge
+and run checks appropriate to the combined source changes before pushing; `workflows-check`
+checks drift, not the full code gate.
 
 ## NVKE demo module
 
@@ -160,7 +219,7 @@ ARC/KVM or private registry. The target creates and stops its own digest-pinned 
 Enable Actions in the fork; manual dispatch requires the workflow to be registered on its default branch.
 Public image/module downloads need network access. Compiler parallelism is bounded to two; the harness
 has a twelve-minute deadline and the hosted job has a fifteen-minute budget. These are limits, not
-measured performance guarantees; [reconciliation](docs/adr/reconciliation/adr-18.md) records exercised scope.
+measured performance guarantees.
 
 The scenario derives scratch inputs from the maintained [hello example](demos/hello/README.md). It keeps
 hello's output catalog, uses the NVKE module-tags base for action pins, and selects the native platform,
@@ -274,7 +333,7 @@ development packages. Use the same dedicated development package principal for s
 read and cleanup tokens: the stage token creates run/attempt-derived packages that cannot be
 granted to separate accounts before dispatch. The release writer needs read/write access to these
 packages, the release reader needs read access, and cleanup needs delete/admin access. Verify the
-actual token scopes and package ACLs; see [staging acceptance](docs/adr/reconciliation/adr-20.md#support-by-owner).
+actual token scopes and package ACLs.
 A missing or under-scoped stage writer fails in the fixed push step after the disk build has completed;
 the build does not preflight these credentials.
 The staged digest and bounded controls travel through Actions metadata. The release job reads the
@@ -339,9 +398,7 @@ After locator transfers expire, start a complete new Run.
 The maintained GPU-site development qualifier and native smoke worker are
 `.github/workflows/nvkr-dev-qualify.yml` and `.github/workflows/nvkr-dev-smoke.yml`.
 `make pipeline-dev-generate` regenerates these with the other maintained owners.
-Use the separate development qualification policy for a development Run; see
-[ADR-26 reconciliation](docs/adr/reconciliation/adr-26.md#support-by-owner) for hosted acceptance and the
-separate local composite rehearsal boundary. Generating workflows does not establish hosted qualification.
+Use the separate development qualification policy for a development Run. Generating workflows does not establish hosted qualification.
 
 ### Disposable registry cleanup
 
@@ -384,8 +441,7 @@ CI come from its selected catalog and lock, rather than edits to rendered YAML.
 
 Pull requests check both producer bundles and the qualification pair. The maintained publication route admits default-branch manual dispatch;
 only its isolated artifact-signing and SBOM-attestation jobs receive OIDC minting permission. Generic hosted
-runners are the default, with ADR-18's explicitly admitted native ARC disk routes. Dated validation-branch
-exceptions and completed Runs are scoped in [reconciliation](docs/adr/reconciliation/README.md).
+runners are the default, with ADR-18's explicitly admitted native ARC disk routes.
 
 ## Test timing and cache use
 
@@ -478,7 +534,6 @@ NVKR_TEST_DISK_EVIDENCE_RUNTIME=1 go test -race ./pkg/nvkr/factory \
 
 An opted-in run fails on inadequate capacity rather than skipping its positive case. It checks public
 owner/receipt/export boundaries, without executing Docker, Packer, guestfish, Syft or a real NVKE image.
-Actual native disk build/inspection evidence remains separately scoped in the evidence index.
 
 The independent Debian inspector API regression requires native Linux amd64 or arm64. Use the Syft
 v1.51.1 archive pins and executable measurement procedure in
@@ -502,8 +557,7 @@ inventory, under the selected Syft version. It does not test corrupted payload m
 is rejected by dependency SBOM attachment and serialized BOM validation. Factory callers retain the ordinary
 dependency API; no maintained factory output invokes this separate diagnostic. This is not delivered-package
 inspection, payload dependency coverage, installation, signing or publication.
-See [the dependency SBOM reference](docs/dependency-sboms.md) and the
-[dated local fixture observation](docs/adr/reconciliation/external-run-references.md#external-run-references). Native amd64 execution
+See [the dependency SBOM reference](docs/dependency-sboms.md). Native amd64 execution
 has not been recorded. Rerun the opt-in regression when changing either the factory catalog Syft pin or the
 Syft pin in `toolchains/nvkr-disk-inspect`; record which selected native executable was exercised.
 
@@ -542,7 +596,7 @@ Catalog resolution, pin maintenance, and producer admission have distinct files 
 | Delivery | `delivery` |
 | Public adapters | `client/v1`, `cmd/nvkr` — delegate authority |
 
-Read the relevant current ADR and [reconciliation row](docs/adr/reconciliation/README.md) before changing authority.
+Read the relevant current ADR before changing authority.
 Use package-issued opaque receipts, admit capabilities before side effects, validate the complete graph at
 executable boundaries, and preserve exact subject/policy identities. Low-level diagnostic APIs cannot turn
 caller-authored descriptions into authority.
@@ -554,8 +608,7 @@ identifies active references; historical drafts and dated evidence do not overri
 
 Run the opt-in integration test locally. The manual **GitLab Docker acceptance** workflow remains
 available, but its standard `ubuntu-24.04` runner does not guarantee the disk requirement below.
-See the [GitLab acceptance ledger](docs/adr/reconciliation/adr-18.md#gitlab-ordinary-unsigned-profile)
-for recorded execution scope. The workflow's [`nvkectl` job](.github/workflows/gitlab-docker.yml)
+The workflow's [`nvkectl` job](.github/workflows/gitlab-docker.yml)
 has a fixed `runs-on: ubuntu-24.04`; dispatch offers no runner selector. Before dispatch, change that
 job's `runs-on` to an adequately sized GitHub-hosted runner configured for the repository, or use
 the local path below.

@@ -185,22 +185,12 @@ test-full: ## Include extended capacity/integration fixtures with race + coverag
 
 .PHONY: test-ci-tools
 test-ci-tools: ## Check CI tooling, local adapters and the catalog renderer with Go and shell tools.
-	go test ./internal/citestshard ./internal/checkstatus ./internal/gennotices -count=1
+	go test ./internal/citestshard ./internal/gennotices -count=1
 	go test ./internal/checkdocs -count=1
 	go test ./scripts -run 'TestMaintainedGeneration|TestCITestSummary|TestDemoShellTools' -count=1
 	go test ./internal/cicontract -run 'TestDemoHTML|TestHeartbeat|TestVulncheckTools|TestPipelineDev|TestZizmor' -count=1
 	go -C inputs/catalogs/nvke/machineimage vet ./...
 	go -C inputs/catalogs/nvke/machineimage test ./... -count=1
-
-# Diff-scoped: only Markdown lines added since the merge base with STATUS_BASE are checked.
-# An empty STATUS_HEAD checks the working tree, including uncommitted and untracked files;
-# CI sets both to the pull request's base and head commits.
-STATUS_BASE ?= origin/main
-STATUS_HEAD ?=
-
-.PHONY: status-restated-check
-status-restated-check: ## Fail when added docs restate validation status outside the reconciliation ledger.
-	go run ./internal/checkstatus '$(STATUS_BASE)' '$(STATUS_HEAD)'
 
 .PHONY: cover
 cover: test-race ## Open the HTML coverage report in a browser.
@@ -299,12 +289,6 @@ definitions-location-check: ## Fail when a file is tracked under the retired top
 	if [ -n "$$files" ]; then printf '%s\n' "$$files" >&2; \
 		echo "ERROR: authored Definitions belong under inputs/ (see inputs/README.md), not top-level definitions/" >&2; exit 1; fi
 
-.PHONY: reconciliation-location-check
-reconciliation-location-check: ## Fail when the retired single-file reconciliation ledger is tracked again.
-	@files=$$(git ls-files -- ':/docs/adr/reconciliation.md') || exit 1; \
-	if [ -n "$$files" ]; then printf '%s\n' "$$files" >&2; \
-		echo "ERROR: the reconciliation ledger is split under docs/adr/reconciliation/ (index: docs/adr/reconciliation/README.md); edit the matching file there, not docs/adr/reconciliation.md" >&2; exit 1; fi
-
 .PHONY: license-header-check
 license-header-check: ## Fail when a source file has no license header.
 	@$(LICENSE_FILES) | xargs -0 $(ADDLICENSE) -check -f scripts/license-header.tmpl -c "$(LICENSE_HOLDER)" $(LICENSE_IGNORES) \
@@ -316,6 +300,10 @@ license-header-check: ## Fail when a source file has no license header.
 			head -20 "$$f" | grep -q -E 'SPDX-License-Identifier|Licensed under the Apache License' || echo "$$f"; \
 		done); \
 	 [ -z "$$missing" ] || { echo "ERROR: no license line in the first 20 lines of:"; echo "$$missing" | sed 's/^/    /'; echo "Run 'make license'; add the header by hand to a Makefile or *.jq." >&2; exit 1; }
+
+.PHONY: merge-main
+merge-main: ## Merge current upstream main, regenerate, check, and create a signed DCO merge (ARGS=--continue to resume).
+	bash scripts/merge-main.sh $(ARGS)
 
 .PHONY: workflow-generator
 workflow-generator: go-version-check
@@ -342,10 +330,10 @@ workflows-check: workflow-generator producer-overlays-check catalog-refresh-chec
 
 .PHONY: producer-overlays-check producer-overlays-generate
 producer-overlays-check: workflow-generator ## Check configured producer copies and predecessor bindings.
-	bin/nvkr-exec catalog regenerate-overlays --config inputs/policies/ovn-producer-overlays.json --check
+	bin/nvkr-exec catalog regenerate-overlays --overlay-inputs inputs/policies/ovn-producer-overlays.json --check
 
 producer-overlays-generate: workflow-generator ## Regenerate configured producer copies and predecessor bindings.
-	bin/nvkr-exec catalog regenerate-overlays --config inputs/policies/ovn-producer-overlays.json
+	bin/nvkr-exec catalog regenerate-overlays --overlay-inputs inputs/policies/ovn-producer-overlays.json
 
 # Maintained catalog sources are public and fetched anonymously.
 
@@ -408,14 +396,14 @@ pipeline-dev-run: pipeline-dev-check ## Dispatch the clean, pushed current branc
 	bash scripts/pipeline-dev.sh --repo "$$PIPELINE_DEV_REPO"
 
 .PHONY: check
-check: go-version-check fmt-check definitions-location-check reconciliation-location-check license-header-check status-restated-check vet lint shellcheck test-ci-tools test vulncheck ## Code gate: format, Definition and ledger location, license, restated status, vet, lint, shell, tool tests, Go tests, vulnerabilities.
+check: go-version-check fmt-check definitions-location-check license-header-check vet lint shellcheck test-ci-tools test vulncheck ## Code gate: format, Definition location, license, vet, lint, shell, tool tests, Go tests, vulnerabilities.
 
 # Every merge-gate check that can run locally; CI runs `make test` as test-shard
 # slices. internal/cicontract requires this list to equal the make targets the
 # merge gate runs. CodeQL and the DCO App run only on GitHub.
 # Checks needing extra tools or network access run before the long test suite.
-CI_CHECKS := fmt-check definitions-location-check reconciliation-location-check license-header-check status-restated-check shellcheck actionlint test-workflow-scripts \
-	notices-check workflows-check docs-check vet test-ci-tools build lint vulncheck test demo-hello demo-check
+CI_CHECKS := fmt-check definitions-location-check license-header-check shellcheck actionlint test-workflow-scripts \
+	notices-check workflows-check docs-check vet test-ci-tools build lint vulncheck test demo-hello demo-check test-boot-s3
 
 .PHONY: ci-check
 ci-check: go-version-check $(CI_CHECKS) ## Complete local merge gate (needs public NVKE access, Node and Fern; see CONTRIBUTING.md).
@@ -438,6 +426,10 @@ e2e-quick: export GOMAXPROCS := 2
 e2e-quick: export GOFLAGS := -p=2
 e2e-quick: build ## Build, publish, recover and smoke hello; unsigned qualification (Docker or CONTAINER_RUNTIME=podman).
 	go run ./internal/quicke2e
+
+.PHONY: test-boot-s3
+test-boot-s3: go-version-check ## Publish and S3-only verify selected boot assets against a throwaway SeaweedFS (Docker).
+	bash scripts/boot-s3-harness.sh test
 
 .PHONY: test-gitlab-docker
 test-gitlab-docker: go-version-check ## Run the real, owned GitLab server/Runner nvkectl integration (Docker, 12 GiB RAM).

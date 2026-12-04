@@ -130,7 +130,7 @@ type localLifecycleExecutor func(context.Context, *lifecycle.PreparedRun, lifecy
 
 func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
 	generationFlags := append(append(lifecycleInputFlags(), commandPresentationFlags()...), &cli.StringFlag{Name: "engine", Value: factory.EngineGitHub, Usage: "CI adapter: github, tekton, or gitlab (proposed; maintainer review pending)"})
-	return &cli.Command{Name: "run", Usage: "plan, generate, and execute Definition runs", Subcommands: []*cli.Command{
+	command := &cli.Command{Name: "run", Usage: "plan, generate, and execute Definition runs", Subcommands: []*cli.Command{
 		cmdRunFinalizeGitLab(),
 		{Name: "finalize", Hidden: true, Usage: "finalize one generated hosted Run from restored carriers", Flags: append(lifecycleInputFlags(),
 			&cli.StringFlag{Name: "plan", Required: true}, &cli.StringFlag{Name: "attempt", Required: true},
@@ -246,4 +246,24 @@ func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
 			return runLocalCommand(c, executeLocal)
 		}},
 	}}
+	for _, leaf := range command.Subcommands {
+		if leaf.Name == "local" {
+			deprecatedNames(jsonOutputFormat(leaf), map[string]string{"--json": "--format json"})
+		}
+		if leaf.Hidden {
+			continue
+		}
+		switch leaf.Name {
+		case "plan", "graph", "diff":
+			leaf.Category = "plan"
+		case "generate", "local":
+			leaf.Category = "execute"
+		case "check-artifacts", "qualify", "qualify-local":
+			leaf.Category = "evidence"
+		case "inspect", "list":
+			leaf.Category = "records"
+		}
+	}
+	command.CustomHelpTemplate = stageHelpTemplate("plan", "execute", "evidence", "records")
+	return command
 }

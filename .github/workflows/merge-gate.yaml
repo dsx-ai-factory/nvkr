@@ -50,22 +50,26 @@ name: Merge Gate
 # artifact elsewhere in the tree — nothing re-checks the paths the PR did not
 # touch. The push run is that watchdog, and it forces every check-paths output
 # true because a merged commit has no base to diff against.
+# Merge groups also run every category against the combined queue commit.
 #
 # This workflow does not establish who can bypass live repository rules; verify
 # bypass grants in repository settings when evaluating merge policy.
-on:
+'on':
   pull_request:
     branches:
       - main
   push:
     branches:
       - main
+  merge_group:
+    types: [checks_requested]
+    branches: [main]
   workflow_dispatch: {}
 
 permissions:
   contents: read
 
-# Push runs key on the SHA, not the ref, and never cancel. Superseding a PR's
+# Push and merge-group runs key on the SHA and never cancel. Superseding a PR's
 # older run is the point of cancel-in-progress; superseding a merged commit's
 # run is how a broken commit goes unverified.
 concurrency:
@@ -93,6 +97,7 @@ jobs:
     # here for. A workflow_dispatch likewise has no base — filtering there
     # would diff against an empty range, skip every check, and let the gate go
     # green having verified nothing.
+    # Merge groups must validate the entire combined commit, not a PR diff.
     outputs:
       demo: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.demo }}
       code: ${{ github.event_name != 'pull_request' && 'true' || steps.changes.outputs.code }}
@@ -167,8 +172,6 @@ jobs:
               - 'inputs/**'
               # Watched so definitions-location-check runs on any re-addition.
               - 'definitions/**'
-              # Watched so reconciliation-location-check runs on any re-addition.
-              - 'docs/adr/reconciliation.md'
               - 'docs/examples/**'
               - 'scripts/**'
               - 'demos/**'
@@ -319,9 +322,6 @@ jobs:
 
       - name: definitions-location-check
         run: make definitions-location-check
-
-      - name: reconciliation-location-check
-        run: make reconciliation-location-check
 
       - name: license-header-check
         run: make license-header-check
@@ -540,6 +540,30 @@ jobs:
       - name: Build and verify hello
         run: make demo-hello
 
+  boot-s3:
+    needs: [check-paths]
+    if: needs.check-paths.outputs.code == 'true'
+    # Selective boot-asset publication and S3-only verification against a
+    # throwaway loopback SeaweedFS on each hosted architecture. No secrets.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+          cache: false
+      - name: Publish and verify selected boot assets through S3
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: make test-boot-s3
+
   check-skip:
     needs: [check-paths]
     if: needs.check-paths.outputs.code != 'true'
@@ -637,18 +661,14 @@ jobs:
   # requires matching regeneration when a lock changes.
   #
   # PR drift checks live here; the generated nvkr-run workflow is manual-only.
-  # Fork PRs temporarily skip this check because NVKE inputs are private.
-  # Same-repository PRs and main retain the generation drift gate.
+  # Public inputs are fetched anonymously, so fork PRs use the same drift gate.
   #
   # Per ADR-21 §2 this job lives OUTSIDE the emitted pipeline and does not
   # self-check recursively.
 
   workflows-regen:
     needs: [check-paths]
-    if: >-
-      needs.check-paths.outputs.pipeline == 'true' &&
-      (github.event_name != 'pull_request' ||
-       github.event.pull_request.head.repo.full_name == github.repository)
+    if: needs.check-paths.outputs.pipeline == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -663,8 +683,7 @@ jobs:
 
       # Catalog validation re-reads the pinned NVKE tree. Acquire it with a
       # bounded anonymous fetch before running checkout code.
-      # Forks skip this job; do not use
-      # pull_request_target to bypass that boundary.
+      # Keep fork checks on pull_request with no persisted credentials.
       - name: Fetch public NVKE validation inputs
         env:
           NVKE_REF: 6991e36bef8f15b42b6f6519ccff089c587a6e49
@@ -688,24 +707,11 @@ jobs:
 
   workflows-regen-skip:
     needs: [check-paths]
-    if: >-
-      needs.check-paths.outputs.pipeline != 'true' ||
-      (github.event_name == 'pull_request' &&
-       github.event.pull_request.head.repo.full_name != github.repository)
+    if: needs.check-paths.outputs.pipeline != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:
-      - name: Explain fork exemption
-        if: >-
-          github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.full_name != github.repository
-        run: >-
-          echo "Regeneration check skipped for fork PR —
-          private NVKE inputs are unavailable"
       - name: Explain unchanged inputs
-        if: >-
-          github.event_name != 'pull_request' ||
-          github.event.pull_request.head.repo.full_name == github.repository
         run: echo "No pipeline inputs changed — regeneration check not required"
 
   # Third-party notices drift — THIRD_PARTY_NOTICES.md must regenerate
@@ -780,47 +786,6 @@ jobs:
     timeout-minutes: 1
     steps:
       - run: echo "No docs or Fern inputs changed — docs check not required"
-
-  # Restated validation status
-  #
-  # Status lives in the per-section ledger under docs/adr/reconciliation/
-  # (index README.md, owner files adr-NN.md) and in docs/evidence/ records;
-  # other documents link the owning row instead of restating it. The check reads only
-  # the Markdown lines a PR adds, so it runs on pull requests only: a push or
-  # dispatch has no base to diff against. Full history is fetched so the
-  # merge base of the PR's base and head is available.
-
-  status-restated:
-    needs: [check-paths]
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: .go-version
-          cache: false
-        env:
-          GOTOOLCHAIN: local
-
-      - name: Check added docs for restated status
-        env:
-          STATUS_BASE: ${{ github.event.pull_request.base.sha }}
-          STATUS_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: make status-restated-check
-
-  status-restated-skip:
-    needs: [check-paths]
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 1
-    steps:
-      - run: echo "Not a pull request — no base to check restated status against"
 
   # Static analysis (CodeQL)
   #
@@ -913,6 +878,7 @@ jobs:
       - vulnerabilities
       - tests
       - hello
+      - boot-s3
       - check-skip
       - demo
       - demo-skip
@@ -926,22 +892,17 @@ jobs:
       - notices-regen-skip
       - docs
       - docs-skip
-      - status-restated
-      - status-restated-skip
     runs-on: ubuntu-latest
     # Allow runner finalization after the checks; a one-minute job budget can
     # expire even after this script reports success.
     timeout-minutes: 5
     steps:
       - name: Check gate
-        # Each `if:` above is mirrored here: the fork predicates exactly as
-        # workflows-regen and analyze evaluate them, and the pull request
-        # predicate as status-restated does.
+        # Each `if:` above is mirrored here: the fork predicate exactly as
+        # analyze evaluates it.
         env:
           NEEDS: ${{ toJSON(needs) }}
-          SAME_REPOSITORY: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
           FORK_PULL_REQUEST: ${{ github.event.pull_request.head.repo.fork == true }}
-          PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
         run: |
           set -euo pipefail
           echo "Gate results:"
@@ -961,9 +922,7 @@ jobs:
           # any other result, a classifier value other than true/false, or a
           # dependency absent from this table fails the gate.
           if ! violations=$(jq -r \
-            --arg same_repository "$SAME_REPOSITORY" \
-            --arg fork_pull_request "$FORK_PULL_REQUEST" \
-            --arg pull_request "$PULL_REQUEST" '
+            --arg fork_pull_request "$FORK_PULL_REQUEST" '
             def flag($value; $label):
               if $value == "true" then true
               elif $value == "false" then false
@@ -971,24 +930,20 @@ jobs:
               end;
             . as $needs
             | $needs["check-paths"].outputs as $paths
-            | flag($same_repository; "same-repository status") as $same_repository
             | flag($fork_pull_request; "fork status") as $fork_pull_request
-            | flag($pull_request; "pull request status") as $pull_request
             | [
-                {skip: "check-skip", jobs: ["check", "lint", "vulnerabilities", "tests", "hello"],
+                {skip: "check-skip", jobs: ["check", "lint", "vulnerabilities", "tests", "hello", "boot-s3"],
                  run: flag($paths.code; "code classification")},
                 {skip: "demo-skip", jobs: ["demo"],
                  run: flag($paths.demo; "demo classification")},
                 {skip: "actionlint-skip", jobs: ["actionlint"],
                  run: flag($paths.actions; "actions classification")},
                 {skip: "workflows-regen-skip", jobs: ["workflows-regen"],
-                 run: (flag($paths.pipeline; "pipeline classification") and $same_repository)},
+                 run: flag($paths.pipeline; "pipeline classification")},
                 {skip: "notices-regen-skip", jobs: ["notices-regen"],
                  run: flag($paths.notices; "notices classification")},
                 {skip: "docs-skip", jobs: ["docs"],
                  run: flag($paths.docs; "docs classification")},
-                {skip: "status-restated-skip", jobs: ["status-restated"],
-                 run: $pull_request},
                 {skip: "analyze-skip", jobs: ["analyze"],
                  run: (flag($paths.code; "code classification") and ($fork_pull_request | not))}
               ] as $pairs

@@ -35,8 +35,9 @@ func cmdCatalog() *cli.Command {
 				ArgsUsage: "<source>",
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "catalog", Aliases: []string{"data", "dir"}, Required: true, Usage: "path to the catalog directory"},
-					// Remove this exception-only flag once an NVKE rc includes
-					// https://github.com/dsx-ai-factory/nvke/pull/2419.
+					// The workflow exception can retire after NVKE includes
+					// https://github.com/dsx-ai-factory/nvke/pull/2419; public projection
+					// removal still follows ADR-17's compatibility window.
 					&cli.BoolFlag{Name: "components", Usage: "include source-built fetch consumers of this source in the base registry"},
 				},
 				Action: func(c *cli.Context) error {
@@ -44,39 +45,10 @@ func cmdCatalog() *cli.Command {
 					if err != nil {
 						return err
 					}
-					display := catalogCommandDisplay("Catalog source pin")
 					if c.Args().Len() != 1 {
-						return showCommandResult(c, view, display, e.New(e.CodeUsage, "catalog source-pin requires exactly one source name"))
+						return showCommandResult(c, view, catalogCommandDisplay("Catalog source pin"), e.New(e.CodeUsage, "catalog source-pin requires exactly one source name"))
 					}
-					loaded, err := catalog.LoadContext(c.Context, providerFor(c))
-					if err != nil {
-						return showCommandResult(c, view, display, err)
-					}
-					pin, err := loaded.SourcePin(c.Args().First())
-					if err != nil {
-						return showCommandResult(c, view, display, err)
-					}
-					var components []string
-					var projectedComponents *[]string
-					if c.Bool("components") {
-						components, err = loaded.SourceComponents(c.Args().First())
-						if err != nil {
-							return showCommandResult(c, view, display, err)
-						}
-						projectedComponents = &components
-					}
-					if view.tui {
-						display.Items = []progress.Item{{ID: c.Args().First(), Name: c.Args().First(), Kind: "source pin", State: "recorded", Fields: sourcePinFields(pin)}}
-						if c.Bool("components") {
-							display.Fields = append(display.Fields, progress.Field{Label: "Components", Value: strings.Join(components, ", ")})
-						}
-						return showCommandResult(c, view, display, nil)
-					}
-					return json.NewEncoder(os.Stdout).Encode(struct {
-						Commit     string    `json:"commit"`
-						TreeHash   string    `json:"treeHash"`
-						Components *[]string `json:"components,omitempty"`
-					}{Commit: pin.Commit, TreeHash: pin.TreeHash, Components: projectedComponents})
+					return inspectCatalogSource(c, c.Args().First(), view)
 				},
 			},
 			{
@@ -213,12 +185,15 @@ func cmdCatalog() *cli.Command {
 				},
 			},
 			{
-				Name:      "show",
-				Usage:     "explain one validated component: producer mode, pins, platforms and material closure",
-				ArgsUsage: "<component>",
+				Name:      "inspect",
+				Aliases:   []string{"show"},
+				Usage:     "inspect a validated component and its material closure, or a source pin with --source",
+				ArgsUsage: "[component]",
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "catalog", Aliases: []string{"data", "dir"}, Required: true, Usage: "path to the catalog directory"},
-					&cli.StringFlag{Name: "format", Value: "text", Usage: "text or json"},
+					&cli.StringFlag{Name: "source", Usage: "inspect this source pin instead of a component; plain output is JSON (use --format json for machine output)"},
+					&cli.BoolFlag{Name: "components", Usage: "with --source, include source-built fetch consumers in the base registry"},
+					&cli.StringFlag{Name: "format", Value: "text", Usage: "plain encoding: text or json for components, json for --source"},
 				},
 				Action: func(c *cli.Context) error {
 					view, err := selectCommandPresentation(c)
@@ -226,8 +201,24 @@ func cmdCatalog() *cli.Command {
 						return err
 					}
 					display := catalogCommandDisplay("Catalog component")
+					if c.IsSet("source") {
+						display = catalogCommandDisplay("Catalog source pin")
+						switch {
+						case strings.TrimSpace(c.String("source")) == "":
+							return showCommandResult(c, view, display, e.New(e.CodeUsage, "--source requires a nonempty source name"))
+						case c.Args().Present():
+							return showCommandResult(c, view, display, e.New(e.CodeUsage, "--source cannot be combined with a component argument"))
+						case c.IsSet("format") && c.String("format") != "json":
+							return showCommandResult(c, view, display, e.New(e.CodeUsage, "--source supports only --format json"))
+						}
+						return inspectCatalogSource(c, c.String("source"), view)
+					}
+					if c.IsSet("components") {
+						return showCommandResult(c, view, display, e.New(e.CodeUsage, "--components requires --source"))
+					}
+
 					if c.Args().Len() != 1 {
-						return showCommandResult(c, view, display, e.New(e.CodeUsage, "catalog show requires exactly one component name"))
+						return showCommandResult(c, view, display, e.New(e.CodeUsage, "catalog inspect requires exactly one component name"))
 					}
 					if format := c.String("format"); format != "text" && format != "json" {
 						return showCommandResult(c, view, display, e.New(e.CodeUsage, "unknown component description format %q (use text or json)", format))
@@ -247,7 +238,7 @@ func cmdCatalog() *cli.Command {
 					if err != nil {
 						return err
 					}
-					_, err = os.Stdout.Write(raw)
+					_, err = commandOutput(c).Write(raw)
 					return err
 				},
 			},
@@ -274,7 +265,7 @@ func cmdCatalog() *cli.Command {
 					&cli.BoolFlag{Name: "all", Usage: "with --catalog, bump every source in that catalog; with a family name and no --catalog, coordinate its declared catalogs"},
 					&cli.BoolFlag{Name: "check", Usage: "dry-run: print the lockfile diff, write nothing (ADR-22 §4)"},
 					&cli.StringFlag{Name: "catalog", Aliases: []string{"data", "dir"}, Usage: "on-disk catalog directory for single-catalog bump"},
-					&cli.StringFlag{Name: "family-config", Value: "inputs/policies/nvke-catalog-maintenance.yaml", Usage: "reviewed family maintenance policy (family mode only)"},
+					&cli.StringFlag{Name: "maintenance-policy", Aliases: []string{"family-config"}, Value: "inputs/policies/nvke-catalog-maintenance.yaml", Usage: "reviewed family maintenance policy (family mode only)"},
 					&cli.StringFlag{Name: "runtime", Value: "docker", Usage: "legacy default-only option (docker); image pins use anonymous HTTPS"},
 					&cli.DurationFlag{Name: "timeout", Value: 5 * time.Minute, Usage: "maximum duration for upstream git/container resolution"},
 				},
@@ -285,8 +276,8 @@ func cmdCatalog() *cli.Command {
 					if c.String("catalog") == "" {
 						return e.New(e.CodeUsage, "bump requires --catalog, or --all followed by one declared family name")
 					}
-					if c.IsSet("family-config") {
-						return e.New(e.CodeUsage, "--family-config requires family mode without --catalog")
+					if c.IsSet("maintenance-policy") {
+						return e.New(e.CodeUsage, "--maintenance-policy requires family mode without --catalog")
 					}
 					return pinSources(c, true)
 				},
@@ -313,7 +304,28 @@ func cmdCatalog() *cli.Command {
 		if leaf.Name != "refresh" && leaf.Name != "update-ci" && leaf.Name != "regenerate-overlays" {
 			leaf.Flags = append(leaf.Flags, commandPresentationFlags()...)
 		}
+		if leaf.Name == "bump" {
+			deprecatedNames(leaf, map[string]string{"--family-config": "--maintenance-policy"})
+		}
 	}
+	for _, leaf := range command.Subcommands {
+		switch leaf.Name {
+		case "inspect":
+			deprecatedNames(leaf, map[string]string{"show": "inspect"})
+			leaf.Category = "read"
+		case "source-pin":
+			leaf.Hidden = true
+			deprecatedNames(leaf, map[string]string{"source-pin": "inspect --catalog <dir> --source <source>"})
+			configureRequiredFlags(leaf)
+		case "pin", "pin-artifacts", "bump":
+			leaf.Category = "pin"
+		case "refresh", "regenerate-overlays", "update-ci":
+			leaf.Category = "maintain"
+		default:
+			leaf.Category = "read"
+		}
+	}
+	command.CustomHelpTemplate = stageHelpTemplate("read", "pin", "maintain")
 	return command
 }
 
@@ -546,4 +558,37 @@ func catalogPinItemState(check, changed bool, ownerErr error) string {
 		return "changed"
 	}
 	return "unchanged"
+}
+
+func inspectCatalogSource(c *cli.Context, source string, view runPresentation) error {
+	display := catalogCommandDisplay("Catalog source pin")
+	loaded, err := catalog.LoadContext(c.Context, providerFor(c))
+	if err != nil {
+		return showCommandResult(c, view, display, err)
+	}
+	pin, err := loaded.SourcePin(source)
+	if err != nil {
+		return showCommandResult(c, view, display, err)
+	}
+	var components []string
+	var projectedComponents *[]string
+	if c.Bool("components") {
+		components, err = loaded.SourceComponents(source)
+		if err != nil {
+			return showCommandResult(c, view, display, err)
+		}
+		projectedComponents = &components
+	}
+	if view.tui {
+		display.Items = []progress.Item{{ID: source, Name: source, Kind: "source pin", State: "recorded", Fields: sourcePinFields(pin)}}
+		if c.Bool("components") {
+			display.Fields = append(display.Fields, progress.Field{Label: "Components", Value: strings.Join(components, ", ")})
+		}
+		return showCommandResult(c, view, display, nil)
+	}
+	return json.NewEncoder(commandOutput(c)).Encode(struct {
+		Commit     string    `json:"commit"`
+		TreeHash   string    `json:"treeHash"`
+		Components *[]string `json:"components,omitempty"`
+	}{Commit: pin.Commit, TreeHash: pin.TreeHash, Components: projectedComponents})
 }

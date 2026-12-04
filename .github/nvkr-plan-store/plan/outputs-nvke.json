@@ -82,7 +82,7 @@
   },
   {
     "artifactId": "package/capnico-controller",
-    "buildDigest": "sha256:d368c08ae9dff76f486c6c7d81e52fd1757dcee4e66e558c9fb35abf928fac93",
+    "buildDigest": "sha256:13c71637fc262721e4713a79c884963cb102e3f030cff077302bce8a905c08ef",
     "components": [
       "capnico-controller"
     ],
@@ -90,7 +90,7 @@
       "children": [
         {
           "artifactId": "artifact/capnico-controller/linux/amd64/capnico-controller",
-          "buildDigest": "sha256:6cabe7a8ba5adb5853f927d525935cb45e09eee7b5ed6b08e2883233c243aa94",
+          "buildDigest": "sha256:d8072185bf760cef6e801de52fc8404355595de2f808a1bcf43625a15c265ed0",
           "buildTarget": "capnico-controller/linux/amd64",
           "component": "capnico-controller",
           "platform": "linux/amd64",
@@ -99,7 +99,7 @@
         },
         {
           "artifactId": "artifact/capnico-controller/linux/arm64/capnico-controller",
-          "buildDigest": "sha256:8af9dfb467428b3e738c285023fc1a63d0e9ce1e5cc50d212f626601918706ab",
+          "buildDigest": "sha256:18ecc8214c930b22afd693730cda5cdffacd4ae8d45638554b0f3205fd477377",
           "buildTarget": "capnico-controller/linux/arm64",
           "component": "capnico-controller",
           "platform": "linux/arm64",
@@ -171,7 +171,7 @@
   },
   {
     "artifactId": "package/cluster-api-provider-provisioned",
-    "buildDigest": "sha256:aed393e4a7367bf796bc90b2aa50c6141926b9076e2cc08c05439c0c46ccabb5",
+    "buildDigest": "sha256:2cfaa45c8f2d9cb60e5998590f5bcb7130a0e9d65ec8b61a4e88344c304fda21",
     "components": [
       "cluster-api-provider-provisioned"
     ],
@@ -179,7 +179,7 @@
       "children": [
         {
           "artifactId": "artifact/cluster-api-provider-provisioned/linux/amd64/cluster-api-provider-provisioned",
-          "buildDigest": "sha256:7b6071c2efdf09c5e5537a9196531001a69916993b6ea7d38832af8e99d70495",
+          "buildDigest": "sha256:fd66f276395102f7a079682d0c4027b5529cc8ba93bbb6f43aeaddc7530fc4bc",
           "buildTarget": "cluster-api-provider-provisioned/linux/amd64",
           "component": "cluster-api-provider-provisioned",
           "platform": "linux/amd64",
@@ -188,7 +188,7 @@
         },
         {
           "artifactId": "artifact/cluster-api-provider-provisioned/linux/arm64/cluster-api-provider-provisioned",
-          "buildDigest": "sha256:59dc2953847c0461b6727d50d2b22b00e6d5662000366f7fc3947144238f1599",
+          "buildDigest": "sha256:508d934d7736bfd45042606e2c016eb73fe497760aeb7785499ebc0bfe382666",
           "buildTarget": "cluster-api-provider-provisioned/linux/arm64",
           "component": "cluster-api-provider-provisioned",
           "platform": "linux/arm64",
@@ -215,7 +215,7 @@
   },
   {
     "artifactId": "package/controller-profiles",
-    "buildDigest": "sha256:3433a601f29aaa15e3fe520db50b02cc50e3b730331bc9785938b29af5740c2b",
+    "buildDigest": "sha256:26af99a28878abdac64f3d0f970177b9ab22776bc7c555c3eb13a646b6313888",
     "components": [
       "nvke-nico-reference-profiles"
     ],
@@ -223,7 +223,7 @@
       "children": [
         {
           "artifactId": "artifact/controller-profiles/linux/amd64/nvke-nico-reference-profiles",
-          "buildDigest": "sha256:efb63314fda04589283c4d42a3b3246069521ce80a15e53d04c3336dae1fa71b",
+          "buildDigest": "sha256:fe9b365f40a0547d438408db410509cd9bb7efab8a67823963ebce685c846238",
           "buildTarget": "controller-profiles/linux/amd64",
           "component": "nvke-nico-reference-profiles",
           "platform": "linux/amd64",
@@ -232,7 +232,7 @@
         },
         {
           "artifactId": "artifact/controller-profiles/linux/arm64/nvke-nico-reference-profiles",
-          "buildDigest": "sha256:1ec0a288965265686c3fa5ea82176a49382294c9b78b10389c632b0152f2dce6",
+          "buildDigest": "sha256:b167b00adbadc7882772c89a7a833566af425faaa57ba37195c6fb497777840f",
           "buildTarget": "controller-profiles/linux/arm64",
           "component": "nvke-nico-reference-profiles",
           "platform": "linux/arm64",
@@ -475,7 +475,7 @@
   },
   {
     "artifactId": "package/nvke-controller",
-    "buildDigest": "sha256:6ff4ce3e7c4e361e60a2c3d31ddea52b1c8168f8b5e18d568e7c9dbd0b58efe9",
+    "buildDigest": "sha256:e05fdf7aa00d7a564ecb901beb99b986c2cdde837f0349a15fbbae2295d57104",
     "components": [
       "nvke-controller"
     ],
@@ -483,7 +483,7 @@
       "children": [
         {
           "artifactId": "artifact/nvke-controller/linux/amd64/nvke-controller",
-          "buildDigest": "sha256:61ccf2ba324853ee4329620cd8a5fb62404f5913c7f74b12a90c0c3fdf496e3d",
+          "buildDigest": "sha256:b23a98744e3a7a0a2229bb0a777ef0fc33594188846c5bc42a4bceabf186c5fb",
           "buildTarget": "nvke-controller/linux/amd64",
           "component": "nvke-controller",
           "platform": "linux/amd64",
@@ -492,7 +492,7 @@
         },
         {
           "artifactId": "artifact/nvke-controller/linux/arm64/nvke-controller",
-          "buildDigest": "sha256:4281adf17161726f35ecb00934c66b87a70811fc67bc5a228a17a1c021071fd5",
+          "buildDigest": "sha256:9c77a0bc5bc44993dd43812f87f5c0d8f4442e46db7fa8ecbd91b9ad67495788",
           "buildTarget": "nvke-controller/linux/arm64",
           "component": "nvke-controller",
           "platform": "linux/arm64",
@@ -510,7 +510,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-fde-amd64/nvke-node-fde-amd64",
-    "buildDigest": "sha256:5a04d4ca7e9b5ca15c745bde2d11f434092a767471b90e63b6963fe290c92c6f",
+    "buildDigest": "sha256:0d746958f2a3ab5bd8e1922109a2c0271961a7c2f6f7e4a07ea56f1db19de770",
     "components": [
       "dsx-imds-node-attestor-agent",
       "nvke-agent",
@@ -531,7 +531,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-fde-arm64/nvke-node-fde-arm64",
-    "buildDigest": "sha256:29510ce9461d54a22cc01bd702e3c02515e6b9d791f670bdfe8f776ca31c79e5",
+    "buildDigest": "sha256:63b07d413cd76dc8c04b9c544136703cec9b1e3c248c655034d0e8957fcb98f3",
     "components": [
       "dsx-imds-node-attestor-agent",
       "nvke-agent",
@@ -552,7 +552,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-fde-ubuntu24-amd64/nvke-node-fde-amd64",
-    "buildDigest": "sha256:71cf9de5ef79e0c1000ce114cda0e75d721e91a76a440f34515148fbb2772807",
+    "buildDigest": "sha256:3a65e87c9885e3a5a1761a5e2f1cb4b82e492b7145f81360bb8fd30b578d7017",
     "components": [
       "dsx-imds-node-attestor-agent",
       "nvke-agent",
@@ -573,7 +573,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-fde-ubuntu24-arm64/nvke-node-fde-arm64",
-    "buildDigest": "sha256:14ba789b208054ca88915fede335708c79534d03a56939c78bb5be2563b3d795",
+    "buildDigest": "sha256:83d4bf5bd9d7a8016d7d109582343a30a8dee1ae3c1108f37dc353ad396d4c43",
     "components": [
       "dsx-imds-node-attestor-agent",
       "nvke-agent",
@@ -594,7 +594,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-image-amd64/nvke-node-image-amd64",
-    "buildDigest": "sha256:d255eb84a695d0f1af67df8518dd1e66c02d987e2385b362ba07037c8c530339",
+    "buildDigest": "sha256:9c3b7b19e86e4217ecf81ee1a00c724865d5097f6e6dcacde891b75f9fcc8a2b",
     "components": [
       "dsx-imds-node-attestor-agent",
       "nvke-agent",
@@ -615,7 +615,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-image-arm64/nvke-node-image",
-    "buildDigest": "sha256:15c489d80b89f843fc63b1061b569b8971fbac1cb35ef058f55f8cb39e08d7e5",
+    "buildDigest": "sha256:ab99dd0d97d7de46b0321f37d32b66b741ad5efc570f98da8d87d62d3cffbfb1",
     "components": [
       "dsx-imds-node-attestor-agent",
       "nvke-agent",
@@ -636,7 +636,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-image-ubuntu24-amd64/nvke-node-image-amd64",
-    "buildDigest": "sha256:ca16a5e19bdb0d9cdbfb775da9f7bacaf424ceb666a9a445e69edb4d855bfe82",
+    "buildDigest": "sha256:9a0a6c96eb7080fa95f635e92f8845baa98406d68fef64d0ad74aba80819ae01",
     "components": [
       "dsx-imds-node-attestor-agent",
       "nvke-agent",
@@ -657,7 +657,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-image-ubuntu24-arm64/nvke-node-image",
-    "buildDigest": "sha256:21f4de684d57d52f520a1b365999b0df759d553d7b8bd7d3fb461e885849f85f",
+    "buildDigest": "sha256:b572e2073c43744e8e590616b2439f743534e1c09d8c5dc6aa7b7d62d9dc2477",
     "components": [
       "dsx-imds-node-attestor-agent",
       "nvke-agent",

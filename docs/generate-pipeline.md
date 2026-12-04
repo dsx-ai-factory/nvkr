@@ -23,12 +23,12 @@ NVKR_PIPELINE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/nvkr-pipeline.XXXXXX")
 bin/nvkr run plan \
   --definition docs/examples/nvke-module-tags/definition.yaml \
   --environment docs/examples/nvke-module-tags/environment-github.yaml \
-  --json > "$NVKR_PIPELINE_DIR/plan.json"
+  --format json > "$NVKR_PIPELINE_DIR/plan.json"
 bin/nvkr run plan --plan "$NVKR_PIPELINE_DIR/plan.json"
 ```
 
 The Plan freezes the selected inputs and describes the work. It is generated from your authored files,
-not another configuration file to maintain. `--json` preserves its exact canonical bytes; `--pretty` is
+not another configuration file to maintain. `--format json` preserves its exact canonical bytes; `--pretty` is
 only a display format and cannot replace that saved Plan.
 
 Export a diagram to trace producer instructions, artifacts, evidence, and publication dependencies:
@@ -233,8 +233,7 @@ generated producer would attempt to repair.
 The operator-trusted ARC policy explicitly accepts this bootstrap: changing a host-backed/shared device
 to mode 0666 can affect access outside the runner job. It does not establish SLSA Build L3 isolation or
 upgrade the evidence lane. Provisioning the correct numeric device group on runners avoids the mutation.
-The generated bootstrap has not yet completed a real full build; see [reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/README.md)
-for the separately observed NVKE bootstrap and the remaining NVKR acceptance evidence.
+The generated bootstrap has not yet completed a real full build.
 
 The per-output pipeline gives each remaining payload transfer a specific purpose:
 
@@ -352,9 +351,8 @@ publication secrets. Private native toolchain and smoke-image pulls still requir
 described above. Select `publication.credentialRef: github:GITHUB_TOKEN` and a `publication.repositoryPrefix`
 at or beneath `ghcr.io/<owner>/<publishing-repository>`. Packages are published beneath that prefix.
 This profile is admitted for the existing hosted publisher;
-producer destination staging remains a separate migration. The instructions above describe the maintained private-carrier and independent-credential setup;
-the [publication implementation boundary](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-20.md)
-tracks the migration. Maintained lanes retain their explicit independent credentials.
+producer destination staging remains a separate migration. The instructions above describe the maintained private-carrier and independent-credential setup.
+Maintained lanes retain their explicit independent credentials.
 Destinations default to internal/private visibility; an unexpected public package must stop publication.
 The Environment field `publication.allowPublicPackages: true` is the explicit public-visibility opt-in;
 omission or `false` admits only internal/private packages. The field is bound to Environment and Plan identity
@@ -427,7 +425,6 @@ the repository's exact Go version, and kind v0.31.0 installed. The same command 
 in-cluster registry and test-only keys, selects the maintained core Definition's AMD64 outputs, and checks
 publication, signing, qualification, transport faults and cancellation. Set `NVKR_TEKTON_EVIDENCE` to an
 external directory to retain public reports; keys and kubeconfig stay in disposable scratch storage.
-See [reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-18.md) for the exact externally exercised scope.
 
 ## Native GitLab execution
 
@@ -482,6 +479,11 @@ are refused by execution admission. The project must use its default root CI con
 commit the root and complete generated bundle together; never hand-edit generated members. The profile
 uses native GitLab pipeline invocation and adds no cron or trigger API. Debug tracing and service debugging
 must be off. The bounded projection permits at most 256 operations and 50 needs per job.
+The publish job uses the per-ref resource group `nvkr-publish-$CI_PROJECT_ID-$CI_COMMIT_REF_SLUG` to serialize publication.
+GitLab expands the name before the job starts, so serialization holds only while `CI_PROJECT_ID` and `CI_COMMIT_REF_SLUG`
+keep their native values. Do not override them in project, group or pipeline variables.
+The group is per project and ref slug, so refs such as `release/1` and `release-1` share it and wait on each other.
+It prevents overlapping publication and does not order pipelines, so an older pipeline can publish after a newer one.
 
 Reserve `GIT_STRATEGY=clone`, `FF_DISABLE_UMASK_FOR_DOCKER_EXECUTOR=true` and
 `FF_GIT_URLS_WITHOUT_TOKENS=true` for the generated checkout policy. [GitLab variable precedence](https://docs.gitlab.com/ci/variables/#ci-cd-variable-precedence)
@@ -505,9 +507,9 @@ or verify least-privilege scopes. Provision a project-limited read-only private-
 `read_api`), without write or broader account grants; an overprivileged token is not refused solely for
 its scopes. Keep API access and masking/protection
 policy scoped to the intended project and permitted pipeline sources; never put tokens in authored inputs,
-generated Plans or logs. The optional API-reader job-token route has instance-specific permission requirements;
-consult the [credential-access ledger](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-18.md#gitlab-ordinary-unsigned-profile)
-before choosing it. A separately provisioned `private-token` reader is the alternative mechanism.
+generated Plans or logs. The optional API-reader job-token route has instance-specific permission requirements; project/pipeline metadata,
+job-list and protected-branch reads have not been verified with this route. A separately provisioned
+`private-token` reader is the alternative mechanism.
 
 Artifact downloads may follow one authenticated provider redirect to a different HTTPS storage host,
 without forwarding API credentials. Selecting the provider also trusts its storage destinations; use
@@ -531,10 +533,7 @@ Signing, stronger evidence lanes, disk outputs, private-source and private execu
 native-toolchain/runtime-source profiles, unsupported execution requirements, arbitrary runtime setup,
 variables/services, storage extensions, object-store copying and user-selected image aliases fail admission.
 GitHub-specific runtime/source refresh, qualification generation, catalog maintenance and the diagnostic
-projection pilot are also outside this profile. The
-[GitLab execution ledger](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-18.md#gitlab-ordinary-unsigned-profile)
-and [publication ledger](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-20.md#gitlab-ordinary-unsigned-publication)
-own exact validation and external acceptance scope.
+projection pilot are also outside this profile.
 
 ## Diagnostic projection pilot
 

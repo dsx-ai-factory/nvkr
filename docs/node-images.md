@@ -82,7 +82,7 @@ NVKR_OS_DIR=$(mktemp -d "${TMPDIR:-/tmp}/nvkr-os.XXXXXX")
 bin/nvkr run plan \
   --definition inputs/definitions/diagnostics/os-amd64.yaml \
   --environment inputs/environments/local-linux-amd64-kvm.yaml \
-  --json > "$NVKR_OS_DIR/plan.json"
+  --format json > "$NVKR_OS_DIR/plan.json"
 bin/nvkr run graph --plan "$NVKR_OS_DIR/plan.json" \
   --view producers --format mermaid > "$NVKR_OS_DIR/materials.mmd"
 bin/nvkr run local \
@@ -114,5 +114,4 @@ complete customer setup/runtime acceptance.
 
 A successful local Run retains its disk and record under `.nvkr/runs/<attempt>/`; it remains unqualified.
 Material tracing and published `build-provenance-v1` evidence do not establish a complete installed-software
-inventory or exact-byte reproduction. [Release inspection and verification](release-quickstart.md) apply
-their own scopes; current evidence limits are recorded in [reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/README.md).
+inventory or exact-byte reproduction. [Release inspection and verification](release-quickstart.md) apply their own scopes.
