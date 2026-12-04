@@ -52,7 +52,7 @@ regenerate those copies and their predecessor bindings after editing their owner
 
 ## Designed management-cluster ownership
 
-[ADR-33](../../docs/adr/0033-management-cluster-bundle-inputs.md) assigns one shared external AICR tree to
+[ADR-34](../../docs/adr/0034-management-cluster-bundle-inputs.md) assigns one shared external AICR tree to
 `management-clusters/recipes/` and one config per bundle to `management-clusters/configs/`. These paths
 are designed, not present catalog entrypoints. The producer registry and lock stay at that catalog's root;
 a fixture inventory belongs in `testdata/`, outside captured recipe files. Product owners review recipe

@@ -147,10 +147,13 @@ implemented, and nothing has been published.
 [ADR-32: Validation plan](adr/0032-validation-plan.md) proposes describing what to validate for a published release
 as a list of targets in lane none. It is proposed and not implemented.
 
-[ADR-33: Management-cluster bundle inputs](adr/0033-management-cluster-bundle-inputs.md) records the
+[ADR-33: Release export](adr/0033-release-export.md) proposes filling a file in a format the consumer
+defines, such as NVKE's install manifest, from a verified Release and signing it in CI. It is not implemented.
+
+[ADR-34: Management-cluster bundle inputs](adr/0034-management-cluster-bundle-inputs.md) records the
 designed file-capture and directory-staging contract, publication-bound inventory consumers, native in-Run
 toolchains and reference-only delivery. It is not implemented; its
-[ledger](adr/reconciliation/adr-33.md) separates the design from existing pinned-tool and inventory evidence.
+[ledger](adr/reconciliation/adr-34.md) separates the design from existing pinned-tool and inventory evidence.
 
 [Development](../DEVELOPMENT.md) covers setup, package ownership, generated files, and the completion gate.
 Its [pipeline development loop](../DEVELOPMENT.md#test-pipeline-changes-on-a-feature-branch) covers branch

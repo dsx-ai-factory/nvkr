@@ -4,6 +4,20 @@ NVKR describes product outputs, records their production, and connects immutable
 The public lifecycle is Definition → Run → Release. Its six public objects are listed below; internal trust
 vocabulary preserves the distinctions needed to authenticate them.
 
+## Interface vocabulary
+
+The CLI naming contract is [ADR-17](docs/adr/0017-cli-sdk-foundation-and-package-topology.md#cli-naming-and-compatibility).
+`validate` means offline authored-input checks; `test` means suites against artifacts. The existing top-level
+`validate` suite command keeps its name until its migration. `inspect` describes one validated local object;
+`verify` authenticates under consumer policy; `browse` explores Release metadata without payload checks.
+`--output` selects an output name, `--out` a written path, `--format` an encoding, and `--output-format`
+a Definition packaging format. `--view` selects a projection. `--workspace` is scratch; `--run` selects a Run.
+
+Renamed visible commands, flags, authored-file forms and SDK names retain their old forms for two minor
+releases after the replacement ships. Hidden interfaces remain outside the naming cleanup. Authored files
+converge on `apiVersion` plus `kind` and one current version; generated records retain `schemaVersion` and
+their original bytes. These are migration rules; individual renames and decoder changes are staged separately.
+
 ## Public objects
 
 **Definition**:
@@ -136,7 +150,7 @@ An explicitly selected packaging derivation from authenticated named sibling res
 encoding is an AICR inventory in a bundle. Its logical identity binds the publication prefix, encoding and
 sibling Build identities; runtime package digests enter the payload. It is re-derived for a new destination
 and becomes an ordinary required, signed Release member. Topology and installation remain downstream.
-The designed [ADR-33 management-bundle extension](docs/adr/0033-management-cluster-bundle-inputs.md)
+The designed [ADR-34 management-bundle extension](docs/adr/0034-management-cluster-bundle-inputs.md)
 expresses this as a catalog `release-inventory` file component consumed after sibling packaging. Ordinary
 composite-owned outputs select inventory, recipe and bundle components. Authored AICR files are captured
 in a canonical manifest and staged read-only, with authenticated regular-file materials inside declared
@@ -519,6 +533,16 @@ authored lifecycle objects or qualified evidence receipts. Run completion remain
 An explicit OCI representation is recorded in the digest-bound root-index annotation; inspecting that
 selection does not authorize rewriting a member or infer registry support.
 _Avoid_: Mutable tag, clearance, separately authored product object
+
+**ReleaseExport** (custom-formatted release metadata output, proposed, not implemented):
+A spec the deployer owns and the root Definition refers to by pin, holding a template shaped like a file the
+consumer defines and filled with facts from one verified Release. Only `{$from: <path>}` reads a Release fact.
+Everything else is copied as written, and `{$literal: <value>}` marks a deliberate constant. NVKR validates the
+filled file against the consumer's pinned schema and signs it in CI after publish. An export can opt in to
+pushing the signed file and its bundle to the registry by digest. The consumer owns the spec,
+the schema and what each field means. An export isn't a Release output, a Release member or a public
+object. Proposed in [ADR-33](docs/adr/0033-release-export.md).
+_Avoid_: Install manifest generator, deployment plan, seventh public object
 
 **Lifecycle status**:
 The deferred qualified-lane acceptance or withdrawal contract, requiring authenticated freshness and time authority; its diagnostic status implementation is retired.
