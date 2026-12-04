@@ -187,7 +187,7 @@ it produces a plan.
 ```sh
 nvkr release validation-plan \
   --reference <repository>@sha256:<reviewed-root-digest> \
-  --policy qualification.yaml \
+  --qualification-policy qualification.yaml \
   --planners <planners directory> \
   --planner-var <planner>.<key>=<value> \
   --plan-out validation-plan.json
@@ -195,7 +195,7 @@ nvkr release validation-plan \
 
 The plan is a list of targets sorted by id. Each target names the executor that runs it and the inputs that
 executor takes, so independent workflow jobs can run the targets in parallel. A target's inputs list every
-component the executor is given, each with the version, the digest-pinned registry reference or served URL
+component the executor is given, each with the version, the registry reference (digest-pinned for a release component) or served URL
 that applies to it, and an origin: `release` for a value read from the authenticated release, `declared` for a
 version a reviewer wrote down, `override` for a version or a url a person supplied for this run, and `resolved` for a value
 the planner's own strategies produced, which the release does not vouch for. The plan checks what it can see. A
@@ -210,7 +210,9 @@ A plan is used only inside the workflow run that generated it. It is never store
 are claims made by an unsigned file and mean something only while the plan stays in the run that checked the
 release. Passing the plan between the jobs of that same run, for example as a run artifact, stays inside the run.
 
-The command takes flags only. The plan flags belong to it alone, and `validate` refuses them.
+The command takes flags only. The plan flags belong to it alone, and `validate` refuses them. It also takes the
+common `--ui` and `--no-color` flags. The plan is one document with no interactive view and no color, so they change
+nothing about it, and `--ui=tui` is refused.
 `--planner-var` is `planner.key=value`, and each occurrence is taken as given and never split at a comma, so one
 value can hold two assignments. Only that planner receives it, and each planner rejects a variable it does not take
 and owns the form of its values. A malformed assignment is refused by its position and its value is not printed. Before the release is reached, the planners directory is copied, the configuration is

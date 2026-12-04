@@ -34,14 +34,14 @@ func releaseValidationPlanCmdWith(plan validationPlanner) *cli.Command {
 		Name:         "validation-plan",
 		Usage:        "describe what to validate for a published release and run nothing (descriptive, no qualification authority). No planner is built in yet, so the command stops at admission with an unsupported error",
 		OnUsageError: codedUsageError,
-		Flags: []cli.Flag{
+		Flags: append([]cli.Flag{
 			&cli.StringFlag{Name: "reference", Usage: "the immutable release reference, repository@sha256:digest"},
-			&cli.StringFlag{Name: "policy", Usage: "the qualification policy that authenticates the release"},
+			&cli.StringFlag{Name: "qualification-policy", Usage: "the qualification policy that authenticates the release"},
 			&cli.StringFlag{Name: "planners", Usage: "the directory holding config.yaml and each planner's files"},
 			&cli.GenericFlag{Name: "planner-var", Value: &verbatimList{}, Usage: "a run-scoped value for one planner as planner.key=value, repeatable. A value is taken as given and is never split at a comma"},
 			&cli.StringFlag{Name: "planner-out", Usage: "write each planner's own plan to <planner>.json in this directory, which the plan's targets name by digest"},
 			&cli.StringFlag{Name: "plan-out", Usage: "write the plan here instead of standard output"},
-		},
+		}, commandPresentationFlags()...),
 		Action: func(c *cli.Context) error { return runValidationPlan(c, plan) },
 	}
 }
@@ -52,10 +52,19 @@ func runValidationPlan(c *cli.Context, plan validationPlanner) error {
 	if c.NArg() != 0 {
 		return e.New(e.CodeUsage, "release validation-plan takes flags only")
 	}
+	// The plan is one document with no interactive view and no color, so the
+	// common presentation flags are accepted and the one view it cannot give is
+	// refused. Any other value is checked the way every command checks it.
+	if c.String("ui") == "tui" {
+		return e.New(e.CodeUsage, "release validation-plan prints one document and has no interactive view, so --ui=tui is not available")
+	}
+	if _, err := selectCommandPresentation(c); err != nil {
+		return err
+	}
 	if strings.TrimSpace(c.String("planners")) == "" {
 		return e.New(e.CodeUsage, "release validation-plan requires --planners")
 	}
-	for _, name := range []string{"reference", "policy"} {
+	for _, name := range []string{"reference", "qualification-policy"} {
 		if strings.TrimSpace(c.String(name)) == "" {
 			return e.New(e.CodeUsage, "release validation-plan requires --%s", name)
 		}
@@ -76,7 +85,7 @@ func runValidationPlan(c *cli.Context, plan validationPlanner) error {
 	}
 	result, err := plan(c.Context, validationplan.GenerateRequest{
 		Reference:   c.String("reference"),
-		Policy:      c.String("policy"),
+		Policy:      c.String("qualification-policy"),
 		PlannersDir: c.String("planners"),
 		Vars:        vars,
 	}, options)

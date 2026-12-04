@@ -356,7 +356,7 @@ _Avoid_: Run plan, qualification plan, test verdict
 
 **Target**:
 One entry of a validation plan, run as its own workflow job. Its inputs list every component the executor is
-given, each resolved to a version, a digest-pinned reference or a served URL, and an origin.
+given, each resolved to a version, a registry reference (digest-pinned when it comes from the release) or a served URL, and an origin.
 _Avoid_: Profile, stream, check
 
 **Planner**:

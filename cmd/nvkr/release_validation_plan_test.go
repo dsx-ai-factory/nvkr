@@ -45,7 +45,7 @@ func samplePlan() *validationplan.Plan {
 
 func planArgs(extra ...string) []string {
 	return append([]string{"nvkr", "release", "validation-plan",
-		"--reference", planTestReference, "--policy", "policy.yaml", "--planners", "planners"}, extra...)
+		"--reference", planTestReference, "--qualification-policy", "policy.yaml", "--planners", "planners"}, extra...)
 }
 
 func TestReleaseValidationPlanForwardsFlagsAndWritesThePlan(t *testing.T) {
@@ -149,10 +149,10 @@ func TestReleaseValidationPlanAdmitsBeforeWork(t *testing.T) {
 		name string
 		args []string
 	}{
-		{"no reference", []string{"nvkr", "release", "validation-plan", "--policy", "p", "--planners", "d"}},
+		{"no reference", []string{"nvkr", "release", "validation-plan", "--qualification-policy", "p", "--planners", "d"}},
 		{"no policy", []string{"nvkr", "release", "validation-plan", "--reference", planTestReference, "--planners", "d"}},
 		{"no source at all", []string{"nvkr", "release", "validation-plan", "--planners", "d"}},
-		{"no planners directory", []string{"nvkr", "release", "validation-plan", "--reference", planTestReference, "--policy", "p"}},
+		{"no planners directory", []string{"nvkr", "release", "validation-plan", "--reference", planTestReference, "--qualification-policy", "p"}},
 		{"a validation profile", planArgs("--config", "profile.json")},
 		{"a workspace", planArgs("--workspace", "w")},
 		{"a check name", append(planArgs(), "cluster-conformance")},
@@ -372,7 +372,7 @@ func TestReleaseValidationPlanWithTheRealRegistryStopsAtAdmission(t *testing.T) 
 	configureCommandUsage(command)
 	app := &cli.App{Commands: []*cli.Command{command}, Writer: &output, ErrWriter: io.Discard}
 	err := app.RunContext(t.Context(), []string{"nvkr", "release", "validation-plan",
-		"--reference", planTestReference, "--policy", filepath.Join(dir, "no-policy.yaml"), "--planners", dir})
+		"--reference", planTestReference, "--qualification-policy", filepath.Join(dir, "no-policy.yaml"), "--planners", dir})
 	if cliErrorCode(err) != e.CodeUnsupported || !strings.Contains(err.Error(), "not built in") {
 		t.Fatalf("error = %v, want an unsupported error that names the planner", err)
 	}
@@ -393,8 +393,46 @@ func TestReleaseValidationPlanReportsAShortWriteToStandardOutput(t *testing.T) {
 	}
 }
 
+// The common presentation flags exist so the command follows the interface
+// rules. The plan is a document, so they change nothing about it, and the one
+// view it cannot give is refused.
+func TestReleaseValidationPlanTakesThePresentationFlagsWithoutChangingThePlan(t *testing.T) {
+	run := func(extra ...string) (string, error) {
+		var output bytes.Buffer
+		app := planCLI(func(context.Context, validationplan.GenerateRequest, lifecycle.QualificationRuntimeOptions) (*validationplan.Plan, error) {
+			return samplePlan(), nil
+		}, &output)
+		err := app.RunContext(t.Context(), planArgs(extra...))
+		return output.String(), err
+	}
+	plain, err := run()
+	if err != nil || plain == "" {
+		t.Fatalf("plain output = %q, %v", plain, err)
+	}
+	for _, extra := range [][]string{{"--ui", "plain"}, {"--ui", "auto"}, {"--no-color"}, {"--ui", "plain", "--no-color"}} {
+		got, err := run(extra...)
+		if err != nil || got != plain {
+			t.Errorf("%v: output differs from the default or failed: %v", extra, err)
+		}
+	}
+	for name, tc := range map[string]struct {
+		extra []string
+		want  string
+	}{
+		// The generic check also refuses a view when there is no terminal, so the
+		// message tells the command's own refusal, which holds on a terminal too.
+		"an interactive view": {[]string{"--ui", "tui"}, "has no interactive view"},
+		"an unknown view":     {[]string{"--ui", "fancy"}, "--ui must be"},
+	} {
+		got, err := run(tc.extra...)
+		if cliErrorCode(err) != e.CodeUsage || got != "" || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: output = %q, error = %v, want a usage error containing %q and no output", name, got, err, tc.want)
+		}
+	}
+}
+
 func TestValidateNoLongerTakesPlanFlags(t *testing.T) {
-	for _, flag := range []string{"--plan", "--reference", "--policy", "--planners", "--planner-var", "--planner-out", "--plan-out"} {
+	for _, flag := range []string{"--plan", "--reference", "--qualification-policy", "--planners", "--planner-var", "--planner-out", "--plan-out"} {
 		t.Run(flag, func(t *testing.T) {
 			ran := false
 			run := func(context.Context, string, string, lifecycle.QualificationRuntimeOptions) ([]testresults.Output, error) {

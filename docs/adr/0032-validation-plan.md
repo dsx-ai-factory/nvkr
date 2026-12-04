@@ -18,7 +18,7 @@
 ## Context
 
 NVKE's hardware end-to-end suite needs the NVKR-built artifacts of a release resolved into the inputs it runs
-on: component versions, digest-pinned references, download locations, and the source its tests are checked
+on: component versions, registry references, download locations, and the source its tests are checked
 out from. Those inputs are hand-written today, so nothing authenticates them and they can drift from the release
 under test.
 
@@ -144,8 +144,9 @@ The validation plan does not carry it.
 
 ### 6. Each component in a plan says who vouches for it
 
-A component has an optional version, a digest-pinned registry `reference`, an https `url`, a `payloadDigest` and
-an `origin`:
+A component has an optional version, a registry `reference`, an https `url`, a `payloadDigest` and an `origin`. The
+reference of a `release` component is digest-pinned. A reference of another origin is carried as given, is not
+required to be digest-pinned, and is not vouched for:
 
 | Origin | Meaning |
 |---|---|
