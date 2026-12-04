@@ -18,6 +18,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 )
 
@@ -98,6 +100,27 @@ func TestWriteReportRemovesTheKeyFirst(t *testing.T) {
 
 // The verified view must itself be the local-lane artifact publication of the
 // reference and contain the hello output.
+// Only the publishing Run's environment names the session key; the shared
+// runner keeps neither the key nor the hosted marker.
+func TestOnlyThePublishingRunReceivesTheKey(t *testing.T) {
+	key := factory.LocalSigningKeyVariable
+	r := &runner{env: []string{"PATH=/bin", "GITHUB_ACTIONS=true", key + "=/stale.key"}}
+	signer := &localSigner{privateKey: "/session/signer.key"}
+	var input definition.Definition
+	var environment definition.Environment
+	signer.applyLocalPublication(r, &input, &environment)
+	if !slices.Equal(r.env, []string{"PATH=/bin"}) {
+		t.Fatalf("shared runner environment is %q", r.env)
+	}
+	publish := signer.publishing(r)
+	if !slices.Equal(publish.env, []string{"PATH=/bin", key + "=/session/signer.key"}) {
+		t.Fatalf("publishing environment is %q", publish.env)
+	}
+	if !slices.Equal(r.env, []string{"PATH=/bin"}) {
+		t.Fatalf("publishing changed the shared runner environment to %q", r.env)
+	}
+}
+
 func TestCheckLocalDescriptionRequiresTheHelloPublication(t *testing.T) {
 	reference := "127.0.0.1:5000/quick/releases@sha256:" + strings.Repeat("a", 64)
 	valid := lifecycle.Release{Subject: reference, Lane: lifecycle.LaneLocalExecution, Scope: lifecycle.ScopeArtifactPublication,

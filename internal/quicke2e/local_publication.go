@@ -158,19 +158,28 @@ func download(ctx context.Context, url, digest, path string) error {
 }
 
 // applyLocalPublication selects the profile in the scratch inputs. A profile
-// Plan admits no runner label, and the run itself must not look hosted.
+// Plan admits no runner label, and the run itself must not look hosted. No
+// command inherits a signing key; only the publishing Run receives one.
 func (s *localSigner) applyLocalPublication(r *runner, input *definition.Definition, environment *definition.Environment) {
 	input.CosignTool = "cosign-module-tags"
 	environment.RunsOn = ""
 	environment.Signing = &definition.Signing{Mode: "cosign", Identity: "^" + regexp.QuoteMeta(definition.LocalKeyIdentity) + "$", Issuer: definition.LocalKeyIssuer}
 	environment.LocalPublication = &definition.LocalPublication{Signer: definition.LocalSignerEphemeralKey, PublicKey: s.publicKey}
-	env := make([]string, 0, len(r.env)+1)
+	env := make([]string, 0, len(r.env))
 	for _, item := range r.env {
 		if key, _, _ := strings.Cut(item, "="); key != "GITHUB_ACTIONS" && key != factory.LocalSigningKeyVariable {
 			env = append(env, item)
 		}
 	}
-	r.env = append(env, factory.LocalSigningKeyVariable+"="+s.privateKey)
+	r.env = env
+}
+
+// publishing returns a copy of the runner whose commands also name the session
+// key; the shared runner environment never holds it.
+func (s *localSigner) publishing(r *runner) *runner {
+	publish := *r
+	publish.env = append(slices.Clip(r.env), factory.LocalSigningKeyVariable+"="+s.privateKey)
+	return &publish
 }
 
 // verifyLocalPublication authenticates the published root under the local
