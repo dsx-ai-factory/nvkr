@@ -117,7 +117,7 @@ func admitSubmoduleBuild(n ir.Node, paths []string) error {
 	if len(paths) == 0 {
 		return nil
 	}
-	inputs := []string{n.Workdir, n.WriteDir, n.ArtifactPath}
+	inputs := []string{sourceRelativeDeclaration(n.Workdir), sourceRelativeDeclaration(n.WriteDir), sourceRelativeDeclaration(n.ArtifactPath)}
 	if err := sourcegit.RefuseSubmoduleInputs(paths, inputs); err != nil {
 		return err
 	}
@@ -128,21 +128,23 @@ func admitSubmoduleBuild(n ir.Node, paths []string) error {
 	for _, patch := range n.Patches {
 		declarations = append(declarations, patch.Content)
 	}
+	for i := range declarations {
+		declarations[i] = sourceRelativeDeclaration(declarations[i])
+	}
 	if err := refuseSubmoduleMentions(paths, declarations); err != nil {
 		return err
 	}
-	workdir := strings.TrimPrefix(n.Workdir, "/src/")
-	if workdir == "/src" {
-		workdir = "."
-	}
+	workdir := sourceRelativeDeclaration(n.Workdir)
 	if workdir == "" {
 		workdir = "."
 	}
 	for _, input := range append(slices.Clone(n.Command), n.WriteDir, n.ArtifactPath) {
-		if !filepath.IsAbs(input) {
+		if filepath.IsAbs(input) {
+			input = sourceRelativeDeclaration(input)
+		} else {
 			input = filepath.Join(workdir, input)
 		}
-		if err := sourcegit.RefuseSubmoduleInputs(paths, []string{strings.TrimPrefix(input, "/src/")}); err != nil {
+		if err := sourcegit.RefuseSubmoduleInputs(paths, []string{input}); err != nil {
 			return err
 		}
 	}
@@ -166,42 +168,89 @@ func admitSubmodulePatches(ctx context.Context, n ir.Node, root string, paths []
 		return nil
 	}
 	for _, patch := range n.Patches {
-		bounded, cancel := context.WithTimeout(ctx, 30*time.Second)
-		command, err := sourcegit.LocalCommand(bounded, os.Environ(), "", "apply", "--no-index", "--numstat", "-z", "-")
-		if err != nil {
-			cancel()
-			return err
-		}
-		configureCommandCancellation(command, 10*time.Second)
-		command.Dir = root
-		command.Stdin = strings.NewReader(patch.Content)
-		command.Env = append(command.Env, "GIT_CEILING_DIRECTORIES="+filepath.Dir(root))
-		var stdout, stderr containerPlatformBuffer
-		command.Stdout, command.Stderr = &stdout, &stderr
-		err = runOwnedCommand(bounded, command)
-		canceled := bounded.Err()
-		cancel()
-		if canceled != nil {
-			return e.Wrap(e.CodeTimeout, canceled, "submodule patch inspection canceled")
-		}
-		if err != nil || stdout.overflow || stderr.overflow || stderr.buffer.Len() != 0 {
-			return e.New(e.CodeEngineCapability, "cannot bound patch inputs outside submodule %s", paths[0])
-		}
-		raw := stdout.buffer.Bytes()
-		for len(raw) > 0 {
-			record, rest, terminated := bytes.Cut(raw, []byte{0})
-			_, record, first := bytes.Cut(record, []byte{'\t'})
-			_, path, second := bytes.Cut(record, []byte{'\t'})
-			if !terminated || !first || !second || len(path) == 0 {
-				return e.New(e.CodeEngineCapability, "cannot bound patch inputs outside submodule %s", paths[0])
+		// Forward numstat reports the destination; reverse reports the source.
+		// Let Git decode both, including octal-quoted rename endpoints.
+		for _, reverse := range []bool{false, true} {
+			args := []string{"apply", "--no-index", "--numstat", "-z"}
+			if reverse {
+				args = append(args, "--reverse")
 			}
-			if err := sourcegit.RefuseSubmoduleInputs(paths, []string{string(path)}); err != nil {
+			args = append(args, "-")
+			bounded, cancel := context.WithTimeout(ctx, 30*time.Second)
+			command, err := sourcegit.LocalCommand(bounded, os.Environ(), "", args...)
+			if err != nil {
+				cancel()
 				return err
 			}
-			raw = rest
+			configureCommandCancellation(command, 10*time.Second)
+			command.Dir = root
+			command.Stdin = strings.NewReader(patch.Content)
+			command.Env = append(command.Env, "GIT_CEILING_DIRECTORIES="+filepath.Dir(root))
+			var stdout, stderr containerPlatformBuffer
+			command.Stdout, command.Stderr = &stdout, &stderr
+			err = runOwnedCommand(bounded, command)
+			canceled := bounded.Err()
+			cancel()
+			if canceled != nil {
+				return e.Wrap(e.CodeTimeout, canceled, "submodule patch inspection canceled")
+			}
+			if err != nil || stdout.overflow || stderr.overflow || stderr.buffer.Len() != 0 {
+				return e.New(e.CodeEngineCapability, "cannot bound patch inputs outside submodule %s", paths[0])
+			}
+			raw := stdout.buffer.Bytes()
+			for len(raw) > 0 {
+				record, rest, terminated := bytes.Cut(raw, []byte{0})
+				_, record, first := bytes.Cut(record, []byte{'\t'})
+				_, path, second := bytes.Cut(record, []byte{'\t'})
+				if !terminated || !first || !second || len(path) == 0 {
+					return e.New(e.CodeEngineCapability, "cannot bound patch inputs outside submodule %s", paths[0])
+				}
+				if err := sourcegit.RefuseSubmoduleInputs(paths, []string{string(path)}); err != nil {
+					return err
+				}
+				raw = rest
+			}
 		}
 	}
 	return nil
+}
+
+// Map source mount references to checkout-relative declarations before literal
+// scanning. Boundaries preserve component names such as /src-other and /other/src.
+// This remains a conservative text scan, not shell or patch syntax interpretation.
+func sourceRelativeDeclaration(declaration string) string {
+	var mapped strings.Builder
+	for offset := 0; ; {
+		at := strings.Index(declaration[offset:], "/src")
+		if at < 0 {
+			mapped.WriteString(declaration[offset:])
+			return mapped.String()
+		}
+		at += offset
+		before, _ := utf8.DecodeLastRuneInString(declaration[:at])
+		after, _ := utf8.DecodeRuneInString(declaration[at+len("/src"):])
+		mapped.WriteString(declaration[offset:at])
+		if before != '/' && !submoduleReferenceComponent(before) && !submoduleReferenceComponent(after) {
+			mapped.WriteByte('.')
+		} else {
+			mapped.WriteString("/src")
+		}
+		offset = at + len("/src")
+	}
+}
+
+// Outputs are checked against the same recorded symlinks as source members,
+// before mountpoint creation and again for each consumer of a cached snapshot.
+func admitSubmoduleOutputs(ctx context.Context, n ir.Node, paths []string, symlinks map[string]string) error {
+	inputs := []string{sourceRelativeDeclaration(n.WriteDir), sourceRelativeDeclaration(n.ArtifactPath)}
+	workdir := sourceRelativeDeclaration(n.Workdir)
+	for _, output := range []string{n.WriteDir, n.ArtifactPath} {
+		if !filepath.IsAbs(output) && workdir != "" && workdir != "." {
+			// Preserve components until symlinks have been substituted.
+			inputs = append(inputs, workdir+"/"+output)
+		}
+	}
+	return refuseSubmoduleResolvedInputs(ctx, paths, symlinks, inputs)
 }
 
 func refuseSubmoduleMentions(paths, declarations []string) error {
@@ -292,8 +341,20 @@ func refuseSubmoduleSymlinks(ctx context.Context, paths []string, symlinks map[s
 		names = append(names, name)
 	}
 	slices.Sort(names)
-	for _, name := range names {
-		pending := strings.Split(filepath.ToSlash(filepath.Dir(name))+"/"+symlinks[name], "/")
+	return refuseSubmoduleResolvedInputs(ctx, paths, symlinks, names)
+}
+
+// Resolve only the symlinks recorded by the closure walker. Unlike filesystem
+// resolution, this also checks missing gitlinks and not-yet-created output paths.
+func refuseSubmoduleResolvedInputs(ctx context.Context, paths []string, symlinks map[string]string, inputs []string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	for _, input := range inputs {
+		if filepath.IsAbs(input) {
+			return e.New(e.CodeEngineCapability, "source submodule path escapes the closure")
+		}
+		pending := strings.Split(filepath.ToSlash(input), "/")
 		var resolved []string
 		seen := make(map[string]bool)
 		links := 0
@@ -318,6 +379,9 @@ func refuseSubmoduleSymlinks(ctx context.Context, paths []string, symlinks map[s
 				return err
 			}
 			if target, ok := symlinks[candidate]; ok {
+				if filepath.IsAbs(target) {
+					return e.New(e.CodeEngineCapability, "source submodule symlink escapes the closure")
+				}
 				state := candidate + "\x00" + strings.Join(pending, "/")
 				links++
 				if seen[state] || links > 40 || len(target)+len(strings.Join(pending, "/")) > 1<<20 {

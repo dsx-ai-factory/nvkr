@@ -53,6 +53,7 @@ type materializedSource struct {
 	Dir               string
 	InputDigest       string
 	ignoredSubmodules []string
+	symlinks          map[string]string
 	cleanup           func()
 }
 
@@ -175,6 +176,9 @@ func (c *preparedSourceCache) materialize(n ir.Node, opts RunOptions) (*material
 			return nil, e.New(e.CodeEngineCapability, "source submodule omissions differ from the verified private snapshot")
 		}
 		if err := admitSubmoduleBuild(n, entry.value.ignoredSubmodules); err != nil {
+			return nil, err
+		}
+		if err := admitSubmoduleOutputs(opts.ctx(), n, paths, entry.value.symlinks); err != nil {
 			return nil, err
 		}
 		opts.progress.printf("[source] build %s — reused the run's exact verified private snapshot\n", n.Component)
@@ -442,7 +446,7 @@ func materializeSourceUncached(n ir.Node, opts RunOptions) (*materializedSource,
 	opts.progress.printf("[source] build %s — private normalized snapshot copied in %s\n",
 		n.Component, time.Since(phaseStarted).Round(time.Millisecond))
 	phaseStarted = time.Now()
-	copied, err := sourceTreeDigestContext(opts.ctx(), dir, ignored)
+	copied, symlinks, err := sourceTreeDigestWithSymlinksContext(opts.ctx(), dir, ignored)
 	if err != nil {
 		cleanup()
 		if sourceGitBoundaryError(err) {
@@ -465,7 +469,7 @@ func materializeSourceUncached(n ir.Node, opts RunOptions) (*materializedSource,
 			return nil, err
 		}
 		phaseStarted = time.Now()
-		prepared, err = sourceTreeDigestContext(opts.ctx(), dir, ignored)
+		prepared, symlinks, err = sourceTreeDigestWithSymlinksContext(opts.ctx(), dir, ignored)
 		if err != nil {
 			cleanup()
 			if sourceGitBoundaryError(err) {
@@ -480,6 +484,10 @@ func materializeSourceUncached(n ir.Node, opts RunOptions) (*materializedSource,
 		}
 		opts.progress.printf("[source] build %s — final patched-input hash computed in %s\n",
 			n.Component, time.Since(phaseStarted).Round(time.Millisecond))
+	}
+	if err := admitSubmoduleOutputs(opts.ctx(), n, ignored, symlinks); err != nil {
+		cleanup()
+		return nil, err
 	}
 	type patchIdentity struct {
 		Name   string `json:"name"`
@@ -512,7 +520,7 @@ func materializeSourceUncached(n ir.Node, opts RunOptions) (*materializedSource,
 	opts.progress.printf("[source] build %s — source preparation complete in %s\n",
 		n.Component, time.Since(totalStarted).Round(time.Millisecond))
 	warnIgnoredSubmodules(opts.Stderr, n, ignored)
-	return &materializedSource{Dir: dir, InputDigest: inputDigest, ignoredSubmodules: slices.Clone(ignored), cleanup: cleanup}, nil
+	return &materializedSource{Dir: dir, InputDigest: inputDigest, ignoredSubmodules: slices.Clone(ignored), symlinks: symlinks, cleanup: cleanup}, nil
 }
 
 func applyPatches(n ir.Node, dir string, opts RunOptions) error {
@@ -585,6 +593,26 @@ func sourceTreeDigestContext(ctx context.Context, root string, ignored ...[]stri
 		return "", err
 	}
 	return canonical.Digest(canonical.KindSourceClosure, manifest)
+}
+
+// Retain the inspected symlink record for output admission without resolving
+// paths through the filesystem or walking the private snapshot a second time.
+func sourceTreeDigestWithSymlinksContext(ctx context.Context, root string, ignored []string) (string, map[string]string, error) {
+	manifest, err := sourceTreeManifestContext(ctx, root, ignored)
+	if err != nil {
+		return "", nil, err
+	}
+	var symlinks map[string]string
+	if len(ignored) != 0 {
+		symlinks = make(map[string]string)
+		for _, entry := range manifest.Entries {
+			if entry.Type == "symlink" {
+				symlinks[entry.Path] = entry.Target
+			}
+		}
+	}
+	digest, err := canonical.Digest(canonical.KindSourceClosure, manifest)
+	return digest, symlinks, err
 }
 
 func sourceTreeManifestContext(ctx context.Context, root string, ignored ...[]string) (sourceClosureManifest, error) {

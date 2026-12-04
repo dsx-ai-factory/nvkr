@@ -604,3 +604,154 @@ func TestSubmoduleReceiptAncestorConflicts(t *testing.T) {
 		})
 	}
 }
+
+func TestSubmoduleOutputAncestorSymlinks(t *testing.T) {
+	for _, test := range []struct {
+		name, output string
+		targets      map[string]string
+		refuse       bool
+	}{
+		{"direct alias", "alias/a", map[string]string{"alias": "third-party"}, true},
+		{"chained alias", "alias2/a/result", map[string]string{"alias": "third-party", "alias2": "alias"}, true},
+		{"parent after alias", "alias/a/result", map[string]string{"alias": "nested/../third-party"}, true},
+		{"safe sibling", "alias/ab/result", map[string]string{"alias": "third-party"}, false},
+	} {
+		for _, field := range []string{"write directory", "artifact", "cached artifact", "patched artifact"} {
+			t.Run(test.name+"/"+field, func(t *testing.T) {
+				fetch, dir, opts := submoduleClosureFixture(t)
+				for _, name := range []string{"third-party", "nested"} {
+					if err := os.MkdirAll(filepath.Join(dir, name), 0755); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(filepath.Join(dir, name, "keep"), []byte("tracked"), 0644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				for name, target := range test.targets {
+					if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				tracked := []string{"add", "third-party/keep", "nested/keep"}
+				for name := range test.targets {
+					tracked = append(tracked, name)
+				}
+				for _, args := range [][]string{tracked, {"-c", "user.name=Test", "-c", "user.email=test@example.test", "-c", "commit.gpgsign=false", "commit", "-qm", "tracked aliases"}} {
+					if raw, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+						t.Fatalf("git %v: %s %v", args, raw, err)
+					}
+				}
+				var err error
+				fetch.Commit, err = gitOut(t.Context(), dir, "rev-parse", "HEAD")
+				if err != nil {
+					t.Fatal(err)
+				}
+				fetch.TreeHash, err = gitOut(t.Context(), dir, "rev-parse", "HEAD^{tree}")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := ensureSourceClosure(fetch, dir, opts, nil); err != nil {
+					t.Fatal(err)
+				}
+				build := completeTestBuild(ir.Node{ID: "build", Kind: ir.KindBuild, Component: "fixture"}, fetch)
+				if field == "cached artifact" {
+					opts.sources = newPreparedSourceCache()
+					defer opts.sources.close()
+					if _, err := materializeSource(build, opts); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if field == "write directory" {
+					build.WriteDir = test.output
+				} else {
+					build.ArtifactPath = test.output
+				}
+				if field == "patched artifact" {
+					target, suffix, _ := strings.Cut(test.output, "/")
+					patch := "diff --git a/patched b/patched\nnew file mode 120000\n--- /dev/null\n+++ b/patched\n@@ -0,0 +1 @@\n+" + target + "\n\\ No newline at end of file\n"
+					build.Patches = []ir.PatchRef{{Name: "alias.patch", Content: patch, SHA256: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(patch)))}}
+					build.ArtifactPath = "patched/" + suffix
+				}
+				result, err := materializeSource(build, opts)
+				if result != nil {
+					defer result.cleanup()
+				}
+				if test.refuse {
+					if code(err) != e.CodeEngineCapability || !strings.Contains(err.Error(), "submodule third-party/a,") {
+						t.Fatalf("output admitted omitted gitlink: %v", err)
+					}
+				} else if err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}
+
+func TestSubmoduleSourceMountDeclarations(t *testing.T) {
+	for _, field := range []string{"workdir", "command", "shell command", "env", "write directory", "artifact", "patch"} {
+		for _, test := range []struct {
+			value  string
+			refuse bool
+		}{
+			{"/src", false}, {"/src/input", false}, {"/src/src", true}, {"/src/src/input", true}, {"src/input", true},
+		} {
+			t.Run(field+test.value, func(t *testing.T) {
+				n := completeTestBuild(ir.Node{Component: "fixture"}, ir.Node{})
+				switch field {
+				case "workdir":
+					n.Workdir = test.value
+				case "command":
+					n.Command = []string{"cat", test.value}
+				case "shell command":
+					n.Command = []string{"sh", "-c", "cat '" + test.value + "'"}
+				case "env":
+					n.Env = append(n.Env, ir.EnvVar{Name: "INPUT", Value: test.value})
+				case "write directory":
+					n.WriteDir = test.value
+				case "artifact":
+					n.ArtifactPath = test.value
+				case "patch":
+					n.Patches = []ir.PatchRef{{Content: test.value}}
+				}
+				err := admitSubmoduleBuild(n, []string{"src"})
+				if test.refuse {
+					if code(err) != e.CodeEngineCapability || !strings.Contains(err.Error(), "submodule src,") {
+						t.Fatalf("wrong refusal: %v", err)
+					}
+				} else if err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}
+
+func TestSubmodulePatchRenameEndpoints(t *testing.T) {
+	for _, test := range []struct {
+		name, oldPath, newPath string
+		refuse                 bool
+	}{
+		{"old endpoint", `third-party/\141/input`, "outside", true},
+		{"new endpoint", "outside", `third-party/\141/input`, true},
+		{"outside endpoints", "before", "after", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			patch := fmt.Sprintf("diff --git \"a/%s\" \"b/%s\"\nsimilarity index 100%%\nrename from \"%s\"\nrename to \"%s\"\n", test.oldPath, test.newPath, test.oldPath, test.newPath)
+			n := completeTestBuild(ir.Node{Component: "fixture"}, ir.Node{})
+			n.Patches = []ir.PatchRef{{Content: patch}}
+			paths := []string{"third-party/a"}
+			if err := admitSubmoduleBuild(n, paths); err != nil {
+				t.Fatalf("literal scan must defer quoted endpoints to Git: %v", err)
+			}
+			err := admitSubmodulePatches(t.Context(), n, t.TempDir(), paths)
+			if test.refuse {
+				if code(err) != e.CodeEngineCapability || !strings.Contains(err.Error(), "submodule third-party/a,") {
+					t.Fatalf("wrong endpoint refusal: %v", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
