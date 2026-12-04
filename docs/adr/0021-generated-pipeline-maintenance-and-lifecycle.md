@@ -1,6 +1,7 @@
 # ADR-21 — Generated-pipeline maintenance & lifecycle
 
-- **Decision status:** Accepted (2026-11-14); GitLab extension below proposed for maintainer review.
+- **Decision status:** Accepted (2026-11-14); Phase 2 storage and merge-queue decision accepted
+  by njhensley (2026-12-04). GitLab extension below proposed for maintainer review.
 - **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
 - **Acceptance-test maturity:** Green unit tests alone do not
@@ -85,7 +86,7 @@ callable trigger. By default every producer job remains in its bundle's entry wo
 Only those exact Plan-derived sibling names
 belong to this entry's current manifest; arbitrary reusable workflows and another owner's siblings remain
 outside its namespace. Every worker receives the same per-file size and parsing bounds as the entry.
-The root manifest binds every worker's exact bytes. Regeneration checks and retirement cover the complete
+The root manifest owns every worker's path and mode; regeneration binds its exact bytes. Checks and retirement cover the complete
 worker inventory, including changed or unowned leftovers. Workers export per-consumer result fragments so the
 entry does not repeat member-by-member projections (ADR-18 §8). This moved most result-forwarding bytes into
 workers. The maintained development entry measured 373,817 bytes before the change and 264,038 after, with
@@ -125,20 +126,39 @@ returns `CodeEngineCapability` before catalog resolution or generated-output wor
 fixed layout or a named development layout; only composites may use a named one (ADR-26 §9).
 Unnamed development and named production remain separate supported selections.
 
-Execution identity and transaction identity are separate. The Plan binds authored inputs and every executable
-operation; the workflow has its own exact-byte digest. The commit manifest lists each owned file's safe relative path, mode and exact whole-file digest,
-plus plan and workflow identities. It is written last and never lists itself. No self-referential identity is permitted.
+Execution identity and generated-file ownership are separate. The Plan binds authored inputs and every
+executable operation; workflows retain their exact-byte identity where execution or qualification requires it.
+The generated-run v2 commit manifest lists each owned file's safe relative path and mode, plus the engine
+and workflow path. It stores no per-file hashes, Plan Digest or workflow digest. It is written last and
+never lists itself. No self-referential identity is permitted.
+
+Phase 2 is an accepted storage contract, with writer activation held for the announced regeneration day.
+The current writer still emits generated-run v1, qualification v1 and Plan tree v3 and commits the
+navigation index. The staged reader and merge-equivalence changes do not activate the new writer.
+The migration separates the following concerns:
+
+| Record | Phase 2 representation | Preserved guarantee |
+| --- | --- | --- |
+| Producer manifest | Indented v2 path/mode inventory; no per-file or Plan/workflow hashes | Ownership, safe namespaces and byte-exact regeneration |
+| Plan root | Tree v4; ordered snapshot references, no graph digest | Reconstructed canonical Plan and unchanged typed identities |
+| Qualification manifest | V2 without Plan summary; policy digest and both workflow hashes retained | Qualification policy and workflow binding |
+| Navigation | On-demand JSON and merge-gate artifact; no committed index | Descriptive inspection, without executable authority |
+
+Generated maintenance records do not store a whole-Plan summary or a checksum of each independently
+mergeable generated file. This rule does not remove per-input digests, producer Build Digests, packed
+Plan identity or authenticated runtime/evidence bindings. Legacy manifests and trees retain their
+original digest checks while their readers remain supported.
 
 GitHub stores that same Plan as a generated file tree.
-Each bundle's small `plan.json` index carries the `storage: nvkr-plan-tree-v3` discriminator, outside the executable Plan schema.
-The loader also admits v1 and v2 trees for migration; new generation emits v3 and retires the old manifest-owned objects.
-V3 does not store the artifact graph. After authenticating and joining the stored inputs, the loader derives
-the graph with the same compiler used by Plan validation. The root's `graphDigest` records the existing
-typed graph digest as a review signal and must match the derived graph. The owning manifest's Plan Digest
-still binds the entire reconstructed Plan; `graphDigest` does not grant authority independently.
+Each bundle's small `plan.json` index uses `storage: nvkr-plan-tree-v4`, outside the executable Plan schema.
+The loader also admits v1 through v3 trees under their original contracts. New generation retires old
+manifest-owned objects. Like v3, v4 does not store the artifact graph. After admitting and joining the
+stored inputs, the loader derives the graph with the same compiler used by Plan validation. V4 stores
+no `graphDigest`; the Plan Digest is recomputed from the joined Plan, not read from its ownership
+manifest. The merge gate reports maintained Plan identities before and after the change for review.
 Graph inspection uses `run graph`; the packed Plan and its schemas retain the full graph unchanged.
 Legacy readers preserve admitted historical graph encodings. If the current compiler cannot reproduce
-such an encoding exactly, v3 generation fails before emission rather than rewriting its identity.
+such an encoding exactly, generation fails before emission rather than rewriting its identity.
 Frozen JSON records and raw scripts live in one repository store, `.github/nvkr-plan-store/`.
 The store has three directories: `scripts/`, `steps/` and `plan/`.
 Plan records use stable logical filenames, such as `plan/definition-<selection>.json`,
@@ -153,10 +173,12 @@ Catalog snapshots and scripts can have multiple simultaneous variants within one
 `plan/catalog-<name>@<digest>.json` and `scripts/<component>/build@<digest>.sh`, with the first
 12 hex characters of the exact-byte SHA-256 as their suffix. Their full hashes remain authoritative;
 a suffix collision with different full bytes fails closed.
-Every owning manifest authenticates every object's exact bytes and mode, including stable filenames.
-A filename is a locator, never an identity or evidence of integrity.
+The v2 ownership manifest admits each object's path and mode, including stable filenames; it is not a
+checksum commitment. Content-addressed locators are checked against recomputed bytes, and legacy
+manifests retain their full digest checks. A filename alone is never proof of identity or integrity.
 Changing a shared stable record requires coordinated regeneration of all owners. A single-bundle update
-that conflicts with another owner's full digest fails before payload publication. Independent selections
+whose proposed bytes conflict with the observed bytes of an omitted v2 owner's shared record fails before
+payload publication; legacy omitted owners retain their digest checks. Independent selections
 have separate step records; differing source pins for the same selection cannot coexist at one stable name.
 Likewise, static Environments for one Definition must agree on the remaining shared records after
 output bindings are projected out. Differing shared producer or output content needs distinct Definition names.
@@ -167,23 +189,25 @@ The maintained generation driver renders the selected producer set before callin
 `workflows-generate`, `nvke-generate` and `pipeline-dev-generate` regenerate every maintained producer
 and qualifier owner together; group-specific check targets remain read-only and scoped to their group.
 It holds the store lock and selected bundle locks, admits the complete prospective union, stages all
-payloads and manifests, publishes payloads before manifests, then sweeps unreferenced files and rebuilds
-the descriptive index. An interrupted write is not an atomic repository snapshot: affected readers fail
-closed on their own exact-byte manifest checks. Retrying the same coordinated inputs completes it;
+payloads and manifests, publishes payloads before manifests, then sweeps unreferenced files.
+An interrupted write is not an atomic repository snapshot: structural admission can detect damage,
+but an internally consistent v2 tree can still load. The byte-exact drift check detects a tree that
+differs from generation. Retrying the same coordinated inputs completes an interrupted write;
 if inputs changed after an interrupted replacement, restore the committed generated files before regenerating.
 Unselected owners retain their exact bytes. Concurrent updates cannot bypass the store lock.
-The generated `index.json` groups object variants by logical name, with each object's path, full digest
+On-demand navigation groups object variants by logical name, with each object's path, full digest
 and sorted bundle users. Its job entries link workflow jobs and execution steps to frozen producer records
 and exact scripts. Identical job descriptions share one entry with their workflow and bundle users.
-Job comments point to this one index; no per-bundle script index is emitted. Generation reconstructs
-navigation from each published manifest's current records and workflows without rendering workflows
-or resolving catalogs; retirement-only workflows are excluded. A bundle drift check validates the global
-object inventory and its own job mapping without reading neighboring private Plans or workflows.
-Checking all maintained bundles covers the entire navigation index. Plan loads do not consult the
-descriptive index or neighboring bundles.
+One workflow header names `nvkr run index --root .`; no per-job index links or committed navigation
+file are emitted. The command reconstructs navigation from published manifests, frozen records and
+current-format workflows without rendering workflows or resolving catalogs; retirement-only workflows
+are excluded. The merge gate uploads the index as a diagnostic artifact. Attaching it to hosted producer
+Runs remains deferred. A leftover store `index.json` fails drift checking as unreferenced and is swept
+by regeneration. Plan loads consult neither descriptive navigation nor neighboring bundles.
 Runtime pin refresh retains the existing target/script-binding and exact workflow/action checks; the
-shared index is rebuilt when generation publishes changed records. Navigation does not change executable identity.
-Each bundle's `plan.json` retains scalar metadata, ordered build names and references, and a `catalogSnapshots` map keyed by the existing `catalogDigest`.
+on-demand view reflects the published records. Navigation does not change executable identity.
+Each bundle's `plan.json` retains scalar metadata, ordered build names and references, and a
+`catalogSnapshots` list sorted by filename. Each snapshot's typed digest is recomputed at load.
 Every distinct snapshot is stored once; identical snapshots across bundles share the same object under `plan/`.
 Snapshots keep component and source configuration inline. Each step record keeps its resolved component
 configuration inline beside the unchanged target name, platform, Build Digest, component selection,
@@ -207,18 +231,22 @@ Other operands remain strings.
 Raw script bytes gain no header, shebang or newline.
 References admit only safe named objects beneath the fixed store; arbitrary paths and symlinks fail closed.
 
-Loading admits the manifest's root and shared objects, their bounded inventory, regular-file modes, hashes and Plan digest.
+Loading admits the manifest's root and shared objects, their bounded inventory, safe paths, regular-file
+modes, per-input identities and content-addressed locators; legacy formats additionally require their hashes.
 It reconstructs and validates the complete existing Plan and compares the exact regenerated tree without rendering or reading workflows and actions, fetching catalogs, or resolving inputs again.
-Duplicate or unknown fields, alternate encodings, missing, extra, symlinked, edited or mixed-generation members fail admission.
+Duplicate or unknown fields, alternate encodings, missing members, symlinks and invalid Plan semantics fail
+admission. V2 loading alone does not reject every internally consistent edit or mixed-generation tree.
+The byte-exact check from authored inputs owns that guarantee at the merge gate, every merge group and
+Run bootstrap. Inspection does not imply successful regeneration or execution.
 The union of producer manifests describes ownership of the shared store; a manifest does not grant executable authority over another bundle.
 A load verifies only the objects listed by its own manifest. A malformed neighboring manifest,
 an unreferenced object, a stale generated index or an interrupted neighboring write cannot prevent that load.
-Generation and drift checks validate the union's store inventory and manifest hashes; drift checks
+Generation and drift checks validate the union's store inventory and applicable ownership bindings; drift checks
 report unreferenced objects without changing files, and generation sweeps them under the store lock.
 Complete workflow/action closure checks remain with generation and runtime bootstrap, so read-only inspection does not depend on the binary's workflow renderer.
 Execution uses the captured Plan without reopening command files.
 The object store has a 64 MiB aggregate bound and 4,096-entry inventory bound, including directories.
-The generated index has the existing 32 MiB member bound; reconstructed Plans retain their 8 MiB bound.
+The reconstructed index retains the 32 MiB bound; reconstructed Plans retain their 8 MiB bound.
 Diagnostic `planSha256` denotes the reconstructed packed bytes.
 The tree adds no Plan schema, digest family, Build identity or execution authority.
 Packed canonical bytes remain the wire and non-GitHub storage form, including Tekton.
@@ -410,7 +438,8 @@ A pin or catalog change moves the IR, which moves the emitted pipeline. The two 
   external edits detected by these checks are preserved and retained backups are reported. The shared Plan-store
   guard covers publication and retirement. Ordinary generation in staging authenticates the baseline and
   final ownership sets; family commitment may retire only captured shared objects removed by that owner.
-  It publishes payloads, manifests, shared-object retirements and the derived index in that order. Retired
+  It publishes payloads, manifests and shared-object retirements in that order. Navigation is reconstructed
+  on demand rather than published as a committed file. Retired
   objects retain recovery copies and use no-replace restoration on rollback. Directory additions or retirements
   fail before commitment and require authored regeneration. Other file retirement requires
   ordinary regeneration. This does not promise crash atomicity across files: an interrupted checkout must pass owner
@@ -521,8 +550,10 @@ bytes; the writer cannot infer authority to discard another generation. Restore 
 original authored inputs, pins, policy and generator version, repeat generation and confirm `--check`, then
 reapply the intended changes and regenerate. If those original inputs cannot be established, preserve the
 ambiguous state for investigation; deleting stages or ownership records is not the recovery protocol.
-The `nvkr.dev/generated-qualification/v1` manifest records the trusted Plan and full policy digests,
-producer/qualifier/worker paths and both workflow byte hashes and modes. Worker and final qualifier admission
+The Phase 2 `nvkr.dev/generated-qualification/v2` manifest omits the Plan summary while retaining the
+full policy digest, producer/qualifier/worker paths and both workflow byte hashes and modes. It uses
+indented canonical JSON with a final LF. Legacy v1 admission retains its Plan digest field and syntax validation.
+Worker and final qualifier admission
 verify this manifest, policy binding and exact finite owner directory before candidate or signing work. This
 read-only runtime check does not recompile source inputs or repair drift.
 
@@ -574,12 +605,13 @@ GitHub generation acquires the repository Plan-store kernel lock before its sele
 in sorted manifest order. Writers stage and fsync all payloads and manifests before publication.
 Unchanged shared objects are reused. New content-addressed objects use no-replace publication;
 stable objects may replace bytes verified against the selected owners' previous manifests or the exact
-incoming generation. An omitted owner's conflicting digest refuses the complete update before payload
+incoming generation. V2 owners use bounded observed bytes; an omitted owner's conflicting shared bytes
+or a legacy owner's conflicting digest refuses the complete update before payload
 publication. All payloads are published before any selected manifest. Obsolete private members are retired
 before the manifests; objects unreferenced by every resulting owner are swept afterward.
 Generation migrates previous hashed paths through the prior manifests and sweep; it does not preserve a
-second committed layout. After sweeping, generation publishes the derived index and removes empty
-generated store directories. A stale index after interruption is repaired by regeneration.
+second committed layout. Sweeping also retires the former navigation index and removes empty
+generated store directories. Navigation is regenerated on demand from the surviving owned records.
 Each named namespace owns its distinct manifest and lock. Write and check reject mixed
 namespace paths or members before output work; retirement cannot claim another bundle's
 workflow or generated directory. Default and multiple named bundles may coexist. Changing
@@ -587,10 +619,14 @@ a bundle name creates a separate owner and does not delete the previously named 
 The current generated Run writer serializes same-checkout writers; it does not promise an optimistic CAS
 conflict for two separately compiled bundles.
 
-Retirement reads the previous generated-run/v1 manifest as a bounded ownership description. It validates
-its schema, engine, workflow path, sorted member paths, digests and modes. A member may be retired only
+Retirement reads the previous generated-run v1 or v2 manifest as a bounded ownership description. It validates
+its schema, engine, workflow path, sorted member paths, modes and any legacy digests. A member may be retired only
 inside the generator-owned directory or the exact owner's reserved legacy child workflow namespace,
-and only when it is a regular file whose current bytes and mode still match that manifest.
+and only when it remains a regular file with the owned mode and safe parent chain. Legacy v1 requires
+matching prior bytes; v2 has no prior checksum and does not protect hand edits to obsolete generated files.
+When all owners of a stable record are selected and any selected prior owner is v2, replacement and
+retirement use path/mode ownership, including in a mixed v1/v2 selected set. Proposed replacement bytes
+must still agree across all selected owners. Git history supplies recovery for hand edits.
 Missing obsolete private members are tolerated for retry after an interrupted retirement.
 
 The shared store has separate sweep authority over admitted stable and content-addressed objects and regular files
@@ -599,7 +635,7 @@ remaining owners before payload publication. A referenced object survives while 
 lists it, including a script removed from another bundle. Unreferenced objects and abandoned staging
 files are rechecked against the inspected bytes and modes immediately before removal. Staging files
 may have the writer's initial 0600 mode or final 0644 mode; symlinks, directories, arbitrary names,
-altered content-addressed objects, stable objects that disagree with their prior owner, and malformed
+altered content-addressed objects, stable objects that violate the applicable prior-owner checks, and malformed
 ownership manifests fail generation without being swept.
 The reserved `plan/` and `steps/` directories are entirely generator-owned. An unmanifested regular
 file with an admitted stable `.json` name is unreferenced garbage and is swept even without a content
@@ -619,7 +655,8 @@ from version control, or remove that bundle's generated private directory and wo
 then regenerate. Regenerating over the damaged manifest cannot recover its ownership information.
 Drift checks are read-only and take no store lock. Do not overlap them with generation in the same checkout:
 they can observe staging files or an unfinished sweep and report transient drift. Rerun after generation finishes.
-Symlinks, changed obsolete members and unlisted directory members fail closed before payload publication.
+Symlinks, changed legacy-digest-owned obsolete members and unlisted private directory members fail closed
+before payload publication.
 Outside the shared store, a missing prior manifest grants no ownership over unexpected files. Empty directories made obsolete by
 retired members are removed nonrecursively; unknown files are never swept by a recursive cleanup.
 
@@ -629,7 +666,8 @@ covered by the prior manifest's retirement authority before payload publication.
 file may leave the private directory and lock, but no new payloads or manifest. Retained prior-owned members
 keep the existing regeneration repair behavior.
 
-Payload replacement and retirement are not atomic across the directory. The writer rechecks retired bytes
+Payload replacement and retirement are not atomic across the directory. The writer rechecks applicable
+retirement bindings (including prior bytes for legacy digest-owned members)
 before removal, writes the new manifest last, and fsyncs generated directories. A process crash may leave
 mixed payloads or incomplete retirement that fails the byte-exact check; regeneration is the recovery path
 when the prior ownership record remains available. The writer does not claim a crash-wide transaction or
@@ -641,10 +679,23 @@ The persistent owner-only lock inode is opened without following symlinks and is
 releases kernel ownership automatically. Acquisition uses nonblocking attempts with context-aware retries;
 unsupported lock platforms fail closed. Staging honors cancellation; after publication begins the small
 commit finishes without voluntary cancellation. No daemon or distributed lock is required. Separate branches
-and worktrees retain Git's ordinary review and merge-conflict behavior. A textual merge can remove an
-object another branch newly references without a Git conflict. The repository-wide drift check on the
-merged tree, including `main`, detects that missing reference; regenerate from the merged inputs before
-accepting the tree. Per-bundle loads are not a replacement for that gate.
+and worktrees retain Git's ordinary review and merge-conflict behavior for conflicting authored changes.
+Independent generated changes are designed to merge as text. A clean merge can still retain an old
+bootstrap action or remove an object another branch newly references.
+
+`main` therefore requires the merge queue. Its required `gate` checks the exact merge-group tree,
+including byte-exact generation from authored inputs, with every check category enabled for all entries,
+including fork contributions. Merge-group runs are not canceled by newer PR runs. A stale tree must fail
+with `pipeline-drift` before it reaches `main`; per-bundle loads do not replace that gate.
+Queue entry remains a deliberate maintainer merge decision, with no default auto-merge. If the queue is
+disabled, require branches to be up to date before merging until it is restored. Emergency bypasses are
+permitted only for fixes touching no generated files. The push gate on `main` remains the watchdog;
+bypassing the queue is outside its pre-merge guarantee.
+
+Writer activation requires the queue to be enabled and one recorded successful trial merge. The index
+removal and format switch land together on an announced regeneration day, then open branches merge
+`main` and regenerate with the existing helper. A failed queue group or an unmergeable entry is diagnosed
+before retry; do not bypass the interlock to land generated changes.
 
 ### 7. Single-owner rule for "the CI files"
 
@@ -726,7 +777,8 @@ procedure live in the maintenance guide.
 
 Current generated Run contract evidence in `pkg/nvkr/factory/bundle_io_test.go` covers idempotent generation,
 byte-exact drift checks, unchanged obsolete-member retirement, empty-directory cleanup, and preservation of
-modified or unlisted files. These tests do not establish a complete crash/kill-point matrix.
+modified legacy-digest-owned or unlisted private files. Phase 2 path-only retirement intentionally drops
+the obsolete-byte checksum protection. These tests do not establish a complete crash/kill-point matrix.
 
 Retired qualified renderer and bundle-transaction tests were removed with their unused implementation. The
 maintained Run writer keeps its ownership, retirement, cancellation and drift tests. Retired-engine admission
@@ -739,5 +791,25 @@ appear valid. Future extensions, general callable producer workflows and meta-li
 before admission. The fixed M3 worker pair requires its own byte-exact generation, ownership and negative
 admission tests; local rendering does not establish provider job names, reusable-workflow certificate claims
 or hosted qualification acceptance. Two worktree branches updating the same lock must preserve the ordinary Git merge-conflict path.
+Phase 2 additionally requires contracts proving that independent text merges equal coordinated
+regeneration and stale text merges fail with `pipeline-drift`, in both merge orders.
 The CLI contract test must also prove the legacy `--toolchain` option cannot be mistaken for a component
 toolchain update.
+
+The queue was externally exercised on 2026-12-04: the
+[successful merge-group run](https://github.com/dsx-ai-factory/nvkr/actions/runs/47442836749)
+tested commit `c4b83de371542f4e98dee62c9f2322ea600d393c`, tree
+`2af72354a7c503676b68c16056ae924797df4edf`. That exact signed squash commit landed through
+[the trial change](https://github.com/dsx-ai-factory/nvkr/pull/702) at 23:06:59Z.
+The [subsequent main push watchdog](https://github.com/dsx-ai-factory/nvkr/actions/runs/47444047811)
+also passed. The repository rule observed on that date requires `gate` and a squash queue with
+`ALLGREEN`, build/merge limits of five and a 60-minute check timeout. This establishes a working queue
+for that trial; it does not prove every failure, fork-permission or production execution scenario.
+
+On the same date the maintainer reported
+[the source acquisition change](https://github.com/dsx-ai-factory/nvkr/pull/654),
+[the qualification flag change](https://github.com/dsx-ai-factory/nvkr/pull/659), and
+[the DEB_REVISION admission change](https://github.com/dsx-ai-factory/nvkr/pull/681) as `UNMERGEABLE` in one queue
+group because of whole-tree generated files. This records the operational collision motivating Phase 2,
+not a successful combined-tree trial or a demonstrated drift-check rejection. The approved storage change
+reduces those summary-file conflicts; the merge-group drift check remains necessary for clean but stale merges.
