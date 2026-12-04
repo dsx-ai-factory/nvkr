@@ -125,6 +125,8 @@ func FilterProducerFilesContext(ctx context.Context, root string, names []string
 // FilterMaintenanceFilesContext also retains lock-free templates for the caller
 // to check for changes. Their declarations never establish ownership: callers
 // must authenticate any template they change before staging edits.
+// Explicitly imported fragments remain maintenance inputs even when captured by
+// a producer; unrelated captured files remain excluded.
 func FilterMaintenanceFilesContext(ctx context.Context, root string, names []string) ([]string, error) {
 	return filterProducerFiles(ctx, root, names, true)
 }
@@ -139,6 +141,7 @@ func filterProducerFiles(ctx context.Context, root string, names []string, allow
 	})
 	owned := []string{}
 	ownedFiles := map[string]bool{}
+	imports := map[string]bool{}
 	result := []string{}
 	for _, name := range ordered {
 		if err := requireCatalogContext(ctx, "producer discovery"); err != nil {
@@ -166,6 +169,17 @@ func filterProducerFiles(ctx context.Context, root string, names []string, allow
 		reg, err := readRegistry(provider)
 		if err != nil {
 			return nil, err
+		}
+		if allowTemplates {
+			// readRegistry has authenticated each explicit fragment against its
+			// digest. Retain only names already present in the caller's inventory.
+			for _, imp := range reg.Imports {
+				fragmentName := path.Join(path.Dir(name), imp.Path)
+				if err := material.ValidateAuthoredPath(fragmentName); err != nil {
+					return nil, err
+				}
+				imports[fragmentName] = true
+			}
 		}
 		hasFiles := false
 		for _, component := range reg.Components {
@@ -202,8 +216,13 @@ func filterProducerFiles(ctx context.Context, root string, names []string, allow
 	// An individual file can sort before its declaring registry at the same
 	// depth. Remove it only after all ownership declarations have been admitted.
 	result = slices.DeleteFunc(result, func(name string) bool { return ownedFiles[name] })
+	for _, name := range names {
+		if imports[name] {
+			result = append(result, name)
+		}
+	}
 	slices.Sort(result)
-	return result, nil
+	return slices.Compact(result), nil
 }
 
 func (p inspectionProvider) ReadFileTreeContext(ctx context.Context, name string) (material.FileTree, error) {

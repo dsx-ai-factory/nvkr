@@ -19,18 +19,27 @@ import (
 )
 
 func TestRepinPreservesAuthoredFilesAndDiscoversNestedProducer(t *testing.T) {
-	testRepinAuthoredFiles(t, false, false)
+	testRepinAuthoredFiles(t, false, false, "")
 }
 
 func TestRepinRebindsCapturedNestedRegistry(t *testing.T) {
-	for _, fragments := range []bool{false, true} {
-		t.Run(fmt.Sprintf("fragments=%t", fragments), func(t *testing.T) {
-			testRepinAuthoredFiles(t, true, fragments)
+	for _, tc := range []struct {
+		name      string
+		fragments bool
+		capture   string
+	}{
+		{"direct", false, ""},
+		{"imported", true, ""},
+		{"captured fragment", true, "tools/disk-inspector/fragments/sources.yaml"},
+		{"captured fragment directory", true, "tools/disk-inspector/fragments"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testRepinAuthoredFiles(t, true, tc.fragments, tc.capture)
 		})
 	}
 }
 
-func testRepinAuthoredFiles(t *testing.T, captureNested, fragments bool) {
+func testRepinAuthoredFiles(t *testing.T, captureNested, fragments bool, captureFragment string) {
 	t.Helper()
 	isolateGitEnvironment(t)
 	root := t.TempDir()
@@ -46,6 +55,10 @@ func testRepinAuthoredFiles(t *testing.T, captureNested, fragments bool) {
 	component["files"] = []string{"recipes", "args.yaml"}
 	component["toolArgs"] = append(component["toolArgs"].([]string), `{{.File "args.yaml"}}`)
 	nested := base + "/tools/disk-inspector"
+	if captureFragment != "" {
+		component["files"] = append(component["files"].([]string), captureFragment)
+		component["toolArgs"] = append(component["toolArgs"].([]string), fmt.Sprintf(`{{.File %q}}`, captureFragment))
+	}
 	if captureNested {
 		component["files"] = append(component["files"].([]string), "tools/disk-inspector/registry.yaml")
 		component["toolArgs"] = append(component["toolArgs"].([]string), `{{.File "tools/disk-inspector/registry.yaml"}}`)
@@ -61,14 +74,14 @@ func testRepinAuthoredFiles(t *testing.T, captureNested, fragments bool) {
 				"components": map[string]any{"tool": map[string]any{"fromSource": true, "source": "tool", "platforms": []string{"linux/arm64"}, "outputType": "host-package", "artifactPath": "tool", "buildCommand": []string{"go", "build", "-o", "tool", "."}}},
 			}
 			if fragments {
-				fragmentPath := filepath.Join(root, nested, "sources.yaml")
+				fragmentPath := filepath.Join(root, nested, "fragments/sources.yaml")
 				writeJSON(t, fragmentPath, map[string]any{"apiVersion": "nvkr.dev/catalog-fragment/v1", "kind": "CatalogFragment", "sources": producer["sources"]})
 				fragment, err := os.ReadFile(fragmentPath)
 				if err != nil {
 					t.Fatal(err)
 				}
 				delete(producer, "sources")
-				producer["imports"] = []any{map[string]any{"path": "sources.yaml", "sha256": fmt.Sprintf("%x", sha256.Sum256(fragment)), "sources": map[string]string{"tool": "tool"}}}
+				producer["imports"] = []any{map[string]any{"path": "fragments/sources.yaml", "sha256": fmt.Sprintf("%x", sha256.Sum256(fragment)), "sources": map[string]string{"tool": "tool"}}}
 			}
 		}
 		writeJSON(t, filepath.Join(root, directory, catalog.RegistryFile), producer)
