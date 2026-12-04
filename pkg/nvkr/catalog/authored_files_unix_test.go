@@ -26,7 +26,8 @@ func TestAuthoredFilesRefuseSpecialFiles(t *testing.T) {
 					t.Fatal(err)
 				}
 			} else {
-				listener, err := net.Listen("unix", name)
+				t.Chdir(root)
+				listener, err := net.Listen("unix", "recipes/special")
 				if err != nil {
 					t.Fatal(err)
 				}
