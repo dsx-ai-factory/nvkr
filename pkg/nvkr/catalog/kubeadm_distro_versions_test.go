@@ -72,10 +72,15 @@ printf 'Package: nvke-kubeadm-distro-%s\nArchitecture: %s\nVersion: %s\n' "${1#v
 			{"inactive ifeq", "ifeq (a,b)\nDEB_REVISION ?= 2\nendif\n", "", "", "conditional or define directive", false},
 			{"inactive ifneq", "ifneq (a,a)\nDEB_REVISION ?= 2\nendif\n", "", "", "conditional or define directive", false},
 			{"modifier-prefixed define", "override define UNUSED\nDEB_REVISION ?= 2\nendef\n", "", "", "conditional or define directive", false},
-			{"single-character computed name", "R := REVISION\nDEB_REVISION ?= 2\nDEB_$R := 3\n", "", "", "computed assignment name", false},
+			{"single-character computed name", "R := REVISION\nDEB_REVISION ?= 2\nDEB_$R := 3\n", "", "", "$ reference before = outside a recipe", false},
+			{"tab-led computed name before any rule", "R := REVISION\nDEB_REVISION ?= 2\n\tDEB_$R := 3\n", "", "", "$ reference before = outside a recipe", false},
+			{"computed name split by a continuation", "R := REVISION\nDEB_REVISION ?= 2\nDEB_$(R)\\\n := 3\n", "", "", "$ reference before = outside a recipe", false},
+			// Broader than Make requires: a computed target refuses its target-specific assignment too.
+			{"target-specific assignment on a computed target", "TARGET := debs\nDEB_REVISION ?= 2\n$(TARGET): CFLAGS += -g\n", "", "", "$ reference before = outside a recipe", false},
 			{"declaration after a continued comment", "# note \\\nDEB_REVISION ?= 2\n", "", "", "continued from the previous line", false},
 			{"declaration after a continued recipe", "debs:\n\tbuild \\\nDEB_REVISION ?= 2\n", "", "", "continued from the previous line", false},
 			{"continued pass-through", "DEB_REVISION ?= 2\ndebs:\n\tset -e; \\\n\tbuild DEB_REVISION=\"$(DEB_REVISION)\" \\\n\t\tnext\n", "2", "", "", false},
+			{"recipe with a reference before =", "DEB_REVISION ?= 2\ndebs:\n\t$(MAKE) build OUT=x DEB_REVISION=\"$(DEB_REVISION)\"\n", "2", "", "", false},
 			{"pass-through with a suffix", "DEB_REVISION ?= 2\ndebs:\n\tbuild DEB_REVISION=\"$(DEB_REVISION)\"0\n", "", "", "only its declaration may", false},
 			{"scan failure", "DEB_REVISION ?= 2\n", "", "", "the Makefile scan failed", true},
 			// Only the production command checks package control fields; only the second package's Version is wrong.
