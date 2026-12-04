@@ -269,7 +269,7 @@
             "producer": "build-nvke-kubeadm-distro",
             "record": ".github/nvkr-plan-store/steps/nvke/nvke-node-fde-amd64/linux-amd64.json",
             "scripts": [
-              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@bf7a67c74130.sh"
+              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@3cf4869f70ee.sh"
             ],
             "step": "run-disk",
             "target": "nvke-node-fde-amd64"
@@ -418,7 +418,7 @@
             "producer": "build-nvke-kubeadm-distro",
             "record": ".github/nvkr-plan-store/steps/nvke-release/nvke-node-fde-amd64/linux-amd64.json",
             "scripts": [
-              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@bf7a67c74130.sh"
+              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@3cf4869f70ee.sh"
             ],
             "step": "run-disk",
             "target": "nvke-node-fde-amd64"
@@ -567,7 +567,7 @@
             "producer": "build-nvke-kubeadm-distro",
             "record": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nvke-node-fde-amd64/linux-amd64.json",
             "scripts": [
-              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@bf7a67c74130.sh"
+              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@3cf4869f70ee.sh"
             ],
             "step": "run-disk",
             "target": "nvke-node-fde-amd64"
@@ -718,7 +718,7 @@
             "producer": "build-nvke-kubeadm-distro",
             "record": ".github/nvkr-plan-store/steps/nvke/nvke-node-fde-arm64/linux-arm64.json",
             "scripts": [
-              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@af676f6374f8.sh"
+              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@8749501dd07a.sh"
             ],
             "step": "run-disk",
             "target": "nvke-node-fde-arm64"
@@ -867,7 +867,7 @@
             "producer": "build-nvke-kubeadm-distro",
             "record": ".github/nvkr-plan-store/steps/nvke-release/nvke-node-fde-arm64/linux-arm64.json",
             "scripts": [
-              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@af676f6374f8.sh"
+              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@8749501dd07a.sh"
             ],
             "step": "run-disk",
             "target": "nvke-node-fde-arm64"
@@ -1016,7 +1016,7 @@
             "producer": "build-nvke-kubeadm-distro",
             "record": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nvke-node-fde-arm64/linux-arm64.json",
             "scripts": [
-              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@af676f6374f8.sh"
+              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@8749501dd07a.sh"
             ],
             "step": "run-disk",
             "target": "nvke-node-fde-arm64"
@@ -1167,7 +1167,7 @@
             "producer": "build-nvke-kubeadm-distro",
             "record": ".github/nvkr-plan-store/steps/nvke/nvke-node-fde-ubuntu24-amd64/linux-amd64.json",
             "scripts": [
-              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@bf7a67c74130.sh"
+              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@3cf4869f70ee.sh"
             ],
             "step": "run-disk",
             "target": "nvke-node-fde-ubuntu24-amd64"
@@ -1316,7 +1316,7 @@
             "producer": "build-nvke-kubeadm-distro",
             "record": ".github/nvkr-plan-store/steps/nvke-release/nvke-node-fde-ubuntu24-amd64/linux-amd64.json",
             "scripts": [
-              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@bf7a67c74130.sh"
+              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@3cf4869f70ee.sh"
             ],
             "step": "run-disk",
             "target": "nvke-node-fde-ubuntu24-amd64"
@@ -1465,7 +1465,7 @@
             "producer": "build-nvke-kubeadm-distro",
             "record": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nvke-node-fde-ubuntu24-amd64/linux-amd64.json",
             "scripts": [
-              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@bf7a67c74130.sh"
+              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@3cf4869f70ee.sh"
             ],
             "step": "run-disk",
             "target": "nvke-node-fde-ubuntu24-amd64"
@@ -1616,7 +1616,7 @@
             "producer": "build-nvke-kubeadm-distro",
             "record": ".github/nvkr-plan-store/steps/nvke/nvke-node-fde-ubuntu24-arm64/linux-arm64.json",
             "scripts": [
-              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@af676f6374f8.sh"
+              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@8749501dd07a.sh"
             ],
             "step": "run-disk",
             "target": "nvke-node-fde-ubuntu24-arm64"
@@ -1765,7 +1765,7 @@
             "producer": "build-nvke-kubeadm-distro",
             "record": ".github/nvkr-plan-store/steps/nvke-release/nvke-node-fde-ubuntu24-arm64/linux-arm64.json",
             "scripts": [
-              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@af676f6374f8.sh"
+              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@8749501dd07a.sh"
             ],
             "step": "run-disk",
             "target": "nvke-node-fde-ubuntu24-arm64"
@@ -1914,7 +1914,7 @@
             "producer": "build-nvke-kubeadm-distro",
             "record": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nvke-node-fde-ubuntu24-arm64/linux-arm64.json",
             "scripts": [
-              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@af676f6374f8.sh"
+              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@8749501dd07a.sh"
             ],
             "step": "run-disk",
             "target": "nvke-node-fde-ubuntu24-arm64"
@@ -2065,7 +2065,7 @@
             "producer": "build-nvke-kubeadm-distro",
             "record": ".github/nvkr-plan-store/steps/nvke/nvke-node-image-amd64/linux-amd64.json",
             "scripts": [
-              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@bf7a67c74130.sh"
+              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@3cf4869f70ee.sh"
             ],
             "step": "run-disk",
             "target": "nvke-node-image-amd64"
@@ -2214,7 +2214,7 @@
             "producer": "build-nvke-kubeadm-distro",
             "record": ".github/nvkr-plan-store/steps/nvke-release/nvke-node-image-amd64/linux-amd64.json",
             "scripts": [
-              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@bf7a67c74130.sh"
+              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@3cf4869f70ee.sh"
             ],
             "step": "run-disk",
             "target": "nvke-node-image-amd64"
@@ -2363,7 +2363,7 @@
             "producer": "build-nvke-kubeadm-distro",
             "record": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nvke-node-image-amd64/linux-amd64.json",
             "scripts": [
-              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@bf7a67c74130.sh"
+              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@3cf4869f70ee.sh"
             ],
             "step": "run-disk",
             "target": "nvke-node-image-amd64"
@@ -2514,7 +2514,7 @@
             "producer": "build-nvke-kubeadm-distro",
             "record": ".github/nvkr-plan-store/steps/nvke/nvke-node-image-arm64/linux-arm64.json",
             "scripts": [
-              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@af676f6374f8.sh"
+              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@8749501dd07a.sh"
             ],
             "step": "run-disk",
             "target": "nvke-node-image-arm64"
@@ -2663,7 +2663,7 @@
             "producer": "build-nvke-kubeadm-distro",
             "record": ".github/nvkr-plan-store/steps/nvke-release/nvke-node-image-arm64/linux-arm64.json",
             "scripts": [
-              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@af676f6374f8.sh"
+              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@8749501dd07a.sh"
             ],
             "step": "run-disk",
             "target": "nvke-node-image-arm64"
@@ -2812,7 +2812,7 @@
             "producer": "build-nvke-kubeadm-distro",
             "record": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nvke-node-image-arm64/linux-arm64.json",
             "scripts": [
-              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@af676f6374f8.sh"
+              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@8749501dd07a.sh"
             ],
             "step": "run-disk",
             "target": "nvke-node-image-arm64"
@@ -2963,7 +2963,7 @@
             "producer": "build-nvke-kubeadm-distro",
             "record": ".github/nvkr-plan-store/steps/nvke/nvke-node-image-ubuntu24-amd64/linux-amd64.json",
             "scripts": [
-              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@bf7a67c74130.sh"
+              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@3cf4869f70ee.sh"
             ],
             "step": "run-disk",
             "target": "nvke-node-image-ubuntu24-amd64"
@@ -3112,7 +3112,7 @@
             "producer": "build-nvke-kubeadm-distro",
             "record": ".github/nvkr-plan-store/steps/nvke-release/nvke-node-image-ubuntu24-amd64/linux-amd64.json",
             "scripts": [
-              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@bf7a67c74130.sh"
+              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@3cf4869f70ee.sh"
             ],
             "step": "run-disk",
             "target": "nvke-node-image-ubuntu24-amd64"
@@ -3261,7 +3261,7 @@
             "producer": "build-nvke-kubeadm-distro",
             "record": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nvke-node-image-ubuntu24-amd64/linux-amd64.json",
             "scripts": [
-              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@bf7a67c74130.sh"
+              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@3cf4869f70ee.sh"
             ],
             "step": "run-disk",
             "target": "nvke-node-image-ubuntu24-amd64"
@@ -3412,7 +3412,7 @@
             "producer": "build-nvke-kubeadm-distro",
             "record": ".github/nvkr-plan-store/steps/nvke/nvke-node-image-ubuntu24-arm64/linux-arm64.json",
             "scripts": [
-              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@af676f6374f8.sh"
+              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@8749501dd07a.sh"
             ],
             "step": "run-disk",
             "target": "nvke-node-image-ubuntu24-arm64"
@@ -3561,7 +3561,7 @@
             "producer": "build-nvke-kubeadm-distro",
             "record": ".github/nvkr-plan-store/steps/nvke-release/nvke-node-image-ubuntu24-arm64/linux-arm64.json",
             "scripts": [
-              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@af676f6374f8.sh"
+              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@8749501dd07a.sh"
             ],
             "step": "run-disk",
             "target": "nvke-node-image-ubuntu24-arm64"
@@ -3710,7 +3710,7 @@
             "producer": "build-nvke-kubeadm-distro",
             "record": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nvke-node-image-ubuntu24-arm64/linux-arm64.json",
             "scripts": [
-              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@af676f6374f8.sh"
+              ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@8749501dd07a.sh"
             ],
             "step": "run-disk",
             "target": "nvke-node-image-ubuntu24-arm64"
@@ -18176,8 +18176,8 @@
           "nvkr-run-nvke",
           "nvkr-run-nvke-nightly"
         ],
-        "file": "plan/catalog-node-images@8be81852deb6.json",
-        "sha256": "sha256:8be81852deb672db50dac318494ca718bd05f3ae1a7dd305c975ece709073167"
+        "file": "plan/catalog-node-images@3b9835744f24.json",
+        "sha256": "sha256:3b9835744f2444dae59081fe1336ddbff07c0078be329b4e570bc2ec7649415f"
       },
       {
         "bundles": [
@@ -18185,8 +18185,8 @@
           "nvkr-run-nvke",
           "nvkr-run-nvke-nightly"
         ],
-        "file": "plan/catalog-node-images@d3a07f050c5a.json",
-        "sha256": "sha256:d3a07f050c5a7bbfdb95cf5d194353f03a809f330ff47a5d4336e1bb2d2d3eef"
+        "file": "plan/catalog-node-images@60d00a7bca77.json",
+        "sha256": "sha256:60d00a7bca77b264593413e3b7189177fe81fdaa6c22db9f06df090fafe09c2b"
       }
     ],
     "plan/catalog-nvidia-workload-identity": [
@@ -18336,7 +18336,7 @@
           "nvkr-dev"
         ],
         "file": "plan/outputs-nvke.json",
-        "sha256": "sha256:ff68308836074c4d8c4a4e8b393dc9c031fedc2ae33d88a74e7f37537088f08b"
+        "sha256": "sha256:534ba281c37ea2e10e6dbe86feb88b58547fb6ecb20d435b6a40ec3aeb787bf6"
       }
     ],
     "plan/outputs-nvke-release": [
@@ -18345,7 +18345,7 @@
           "nvkr-run-nvke"
         ],
         "file": "plan/outputs-nvke-release.json",
-        "sha256": "sha256:e3a92e83e2148d5d9c37ddecc8e04643e0f0883f9068e806bee0d738f8039f92"
+        "sha256": "sha256:943181c99a898b5e5a9798315abf4c3514dec24eceabbb3d62a62e283f8caa88"
       }
     ],
     "plan/outputs-nvke-release-nvkr-run-nvke-nightly": [
@@ -18354,7 +18354,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "plan/outputs-nvke-release-nvkr-run-nvke-nightly.json",
-        "sha256": "sha256:e3a92e83e2148d5d9c37ddecc8e04643e0f0883f9068e806bee0d738f8039f92"
+        "sha256": "sha256:943181c99a898b5e5a9798315abf4c3514dec24eceabbb3d62a62e283f8caa88"
       }
     ],
     "plan/outputs-wli-imds-agent": [
@@ -18949,8 +18949,8 @@
           "nvkr-run-nvke",
           "nvkr-run-nvke-nightly"
         ],
-        "file": "scripts/nvke-kubeadm-distro-diagnostic/build@c0401d8dc251.sh",
-        "sha256": "sha256:c0401d8dc2511ce0c305c2d6329a1e3711380edcd3a5a7dfca04643984e3e97c"
+        "file": "scripts/nvke-kubeadm-distro-diagnostic/build@58906c37fe24.sh",
+        "sha256": "sha256:58906c37fe2411a05f8383e4a4800f3013d6304f07982131c52f98017dd315e0"
       }
     ],
     "scripts/nvke-kubeadm-distro/build": [
@@ -18960,8 +18960,8 @@
           "nvkr-run-nvke",
           "nvkr-run-nvke-nightly"
         ],
-        "file": "scripts/nvke-kubeadm-distro/build@81d504b0dbc3.sh",
-        "sha256": "sha256:81d504b0dbc39e9a809a2536b2ff48d6e37d6ae6df82d2e8f241a8d9ab5b2ed4"
+        "file": "scripts/nvke-kubeadm-distro/build@3cf4869f70ee.sh",
+        "sha256": "sha256:3cf4869f70ee60fed1ef0158263d0c876d39389e0c62de992ca289391c5dbb3a"
       },
       {
         "bundles": [
@@ -18969,8 +18969,8 @@
           "nvkr-run-nvke",
           "nvkr-run-nvke-nightly"
         ],
-        "file": "scripts/nvke-kubeadm-distro/build@af676f6374f8.sh",
-        "sha256": "sha256:af676f6374f8816ff1076ce72a16f85ddef716d0b1a78e5e8944901daf0e0275"
+        "file": "scripts/nvke-kubeadm-distro/build@8749501dd07a.sh",
+        "sha256": "sha256:8749501dd07a8fbb21fc3be395ab5ca39daa96b3f3bbaeef42ba3cb3cfa5357d"
       },
       {
         "bundles": [
@@ -18978,8 +18978,8 @@
           "nvkr-run-nvke",
           "nvkr-run-nvke-nightly"
         ],
-        "file": "scripts/nvke-kubeadm-distro/build@bf7a67c74130.sh",
-        "sha256": "sha256:bf7a67c741306d0c938aa3ec94bab0914bcf079153d8abcb27b28adc9ef6ac17"
+        "file": "scripts/nvke-kubeadm-distro/build@aff5c3e39bff.sh",
+        "sha256": "sha256:aff5c3e39bff0642cff8d4a62097ae01d163ecc55e04bc25d311861aaf32578f"
       }
     ],
     "scripts/nvke-local-profiles-nvidia/build": [
@@ -19926,7 +19926,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nvke-node-fde-amd64/linux-amd64.json",
-        "sha256": "sha256:063065792117e8c8d9f4e492ef467cd93121988cf9ddcc9cc387ef3a3c86894e"
+        "sha256": "sha256:e5968c42fb0116690095fdfabcb4d67344ab55752a4280db9761083adf06a661"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nvke-node-fde-arm64/linux-arm64": [
@@ -19935,7 +19935,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nvke-node-fde-arm64/linux-arm64.json",
-        "sha256": "sha256:8b684c8cf02616e8ca32239d0ae1a14891b39b51ddd5f79e1aaf93901aefc689"
+        "sha256": "sha256:c7e3a03f21ba9f5e624457d3e37a3de2b5b63822d43fabf079414db0ffea395c"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nvke-node-fde-ubuntu24-amd64/linux-amd64": [
@@ -19944,7 +19944,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nvke-node-fde-ubuntu24-amd64/linux-amd64.json",
-        "sha256": "sha256:9d6332954574653fb6b41a7b9c7737347a3a89220d0b46a2775d0e7df7f2925a"
+        "sha256": "sha256:8900c22da28671b27bb5f07e9d08718e5be0cb8367c544830d5b22d791305745"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nvke-node-fde-ubuntu24-arm64/linux-arm64": [
@@ -19953,7 +19953,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nvke-node-fde-ubuntu24-arm64/linux-arm64.json",
-        "sha256": "sha256:ce44712b6326f151c76fc11541d8d8368e3759665c217f41aa38cc7338687a40"
+        "sha256": "sha256:b71c3c43b27b6d8ae2e0a78ac25519eb8017d4e1ee064c4f2414b430873be6cc"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nvke-node-image-amd64/linux-amd64": [
@@ -19962,7 +19962,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nvke-node-image-amd64/linux-amd64.json",
-        "sha256": "sha256:8bfab898c168059af39e80b769aad3ce1e789a0775463be567a3eb7a15a220e9"
+        "sha256": "sha256:98b7dbdd8ec5aa46ea14af8f0148f96e544af4c4aabb028abc88aa296ea1820c"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nvke-node-image-arm64/linux-arm64": [
@@ -19971,7 +19971,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nvke-node-image-arm64/linux-arm64.json",
-        "sha256": "sha256:6091991ecf1c16b93bdb23623ae32c6fefcdfd23e1af0e93b37f5c9fd9af7db0"
+        "sha256": "sha256:dee7caf298d565aaccd1bbb4f5b6871c047e0b9071d3242f6efff9ecb9787100"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nvke-node-image-ubuntu24-amd64/linux-amd64": [
@@ -19980,7 +19980,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nvke-node-image-ubuntu24-amd64/linux-amd64.json",
-        "sha256": "sha256:c2701484dad9a3f14da84096893f43d6f814aa835db0ab85a8e8ec6df246bc52"
+        "sha256": "sha256:93e02126a5b2f2d555c3ff09cd67e6bb53d67e0b2ce3c085747a2c62c96006fc"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nvke-node-image-ubuntu24-arm64/linux-arm64": [
@@ -19989,7 +19989,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nvke-node-image-ubuntu24-arm64/linux-arm64.json",
-        "sha256": "sha256:713f2e657f03bd4d56d837c0a88a274596bfe06d8922e9f84700e874cbb4aacd"
+        "sha256": "sha256:806180383fa03c76bd88af3d70db7e637224893301e42b6d51ec61c2d9bec889"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nvkectl-linux-arm64/linux-arm64": [
@@ -20709,7 +20709,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nvke-node-fde-amd64/linux-amd64.json",
-        "sha256": "sha256:063065792117e8c8d9f4e492ef467cd93121988cf9ddcc9cc387ef3a3c86894e"
+        "sha256": "sha256:e5968c42fb0116690095fdfabcb4d67344ab55752a4280db9761083adf06a661"
       }
     ],
     "steps/nvke-release/nvke-node-fde-arm64/linux-arm64": [
@@ -20718,7 +20718,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nvke-node-fde-arm64/linux-arm64.json",
-        "sha256": "sha256:8b684c8cf02616e8ca32239d0ae1a14891b39b51ddd5f79e1aaf93901aefc689"
+        "sha256": "sha256:c7e3a03f21ba9f5e624457d3e37a3de2b5b63822d43fabf079414db0ffea395c"
       }
     ],
     "steps/nvke-release/nvke-node-fde-ubuntu24-amd64/linux-amd64": [
@@ -20727,7 +20727,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nvke-node-fde-ubuntu24-amd64/linux-amd64.json",
-        "sha256": "sha256:9d6332954574653fb6b41a7b9c7737347a3a89220d0b46a2775d0e7df7f2925a"
+        "sha256": "sha256:8900c22da28671b27bb5f07e9d08718e5be0cb8367c544830d5b22d791305745"
       }
     ],
     "steps/nvke-release/nvke-node-fde-ubuntu24-arm64/linux-arm64": [
@@ -20736,7 +20736,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nvke-node-fde-ubuntu24-arm64/linux-arm64.json",
-        "sha256": "sha256:ce44712b6326f151c76fc11541d8d8368e3759665c217f41aa38cc7338687a40"
+        "sha256": "sha256:b71c3c43b27b6d8ae2e0a78ac25519eb8017d4e1ee064c4f2414b430873be6cc"
       }
     ],
     "steps/nvke-release/nvke-node-image-amd64/linux-amd64": [
@@ -20745,7 +20745,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nvke-node-image-amd64/linux-amd64.json",
-        "sha256": "sha256:8bfab898c168059af39e80b769aad3ce1e789a0775463be567a3eb7a15a220e9"
+        "sha256": "sha256:98b7dbdd8ec5aa46ea14af8f0148f96e544af4c4aabb028abc88aa296ea1820c"
       }
     ],
     "steps/nvke-release/nvke-node-image-arm64/linux-arm64": [
@@ -20754,7 +20754,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nvke-node-image-arm64/linux-arm64.json",
-        "sha256": "sha256:6091991ecf1c16b93bdb23623ae32c6fefcdfd23e1af0e93b37f5c9fd9af7db0"
+        "sha256": "sha256:dee7caf298d565aaccd1bbb4f5b6871c047e0b9071d3242f6efff9ecb9787100"
       }
     ],
     "steps/nvke-release/nvke-node-image-ubuntu24-amd64/linux-amd64": [
@@ -20763,7 +20763,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nvke-node-image-ubuntu24-amd64/linux-amd64.json",
-        "sha256": "sha256:c2701484dad9a3f14da84096893f43d6f814aa835db0ab85a8e8ec6df246bc52"
+        "sha256": "sha256:93e02126a5b2f2d555c3ff09cd67e6bb53d67e0b2ce3c085747a2c62c96006fc"
       }
     ],
     "steps/nvke-release/nvke-node-image-ubuntu24-arm64/linux-arm64": [
@@ -20772,7 +20772,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nvke-node-image-ubuntu24-arm64/linux-arm64.json",
-        "sha256": "sha256:713f2e657f03bd4d56d837c0a88a274596bfe06d8922e9f84700e874cbb4aacd"
+        "sha256": "sha256:806180383fa03c76bd88af3d70db7e637224893301e42b6d51ec61c2d9bec889"
       }
     ],
     "steps/nvke-release/nvkectl-linux-arm64/linux-arm64": [
@@ -21492,7 +21492,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nvke-node-fde-amd64/linux-amd64.json",
-        "sha256": "sha256:063065792117e8c8d9f4e492ef467cd93121988cf9ddcc9cc387ef3a3c86894e"
+        "sha256": "sha256:e5968c42fb0116690095fdfabcb4d67344ab55752a4280db9761083adf06a661"
       }
     ],
     "steps/nvke/nvke-node-fde-arm64/linux-arm64": [
@@ -21501,7 +21501,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nvke-node-fde-arm64/linux-arm64.json",
-        "sha256": "sha256:8b684c8cf02616e8ca32239d0ae1a14891b39b51ddd5f79e1aaf93901aefc689"
+        "sha256": "sha256:c7e3a03f21ba9f5e624457d3e37a3de2b5b63822d43fabf079414db0ffea395c"
       }
     ],
     "steps/nvke/nvke-node-fde-ubuntu24-amd64/linux-amd64": [
@@ -21510,7 +21510,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nvke-node-fde-ubuntu24-amd64/linux-amd64.json",
-        "sha256": "sha256:9d6332954574653fb6b41a7b9c7737347a3a89220d0b46a2775d0e7df7f2925a"
+        "sha256": "sha256:8900c22da28671b27bb5f07e9d08718e5be0cb8367c544830d5b22d791305745"
       }
     ],
     "steps/nvke/nvke-node-fde-ubuntu24-arm64/linux-arm64": [
@@ -21519,7 +21519,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nvke-node-fde-ubuntu24-arm64/linux-arm64.json",
-        "sha256": "sha256:ce44712b6326f151c76fc11541d8d8368e3759665c217f41aa38cc7338687a40"
+        "sha256": "sha256:b71c3c43b27b6d8ae2e0a78ac25519eb8017d4e1ee064c4f2414b430873be6cc"
       }
     ],
     "steps/nvke/nvke-node-image-amd64/linux-amd64": [
@@ -21528,7 +21528,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nvke-node-image-amd64/linux-amd64.json",
-        "sha256": "sha256:8bfab898c168059af39e80b769aad3ce1e789a0775463be567a3eb7a15a220e9"
+        "sha256": "sha256:98b7dbdd8ec5aa46ea14af8f0148f96e544af4c4aabb028abc88aa296ea1820c"
       }
     ],
     "steps/nvke/nvke-node-image-arm64/linux-arm64": [
@@ -21537,7 +21537,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nvke-node-image-arm64/linux-arm64.json",
-        "sha256": "sha256:6091991ecf1c16b93bdb23623ae32c6fefcdfd23e1af0e93b37f5c9fd9af7db0"
+        "sha256": "sha256:dee7caf298d565aaccd1bbb4f5b6871c047e0b9071d3242f6efff9ecb9787100"
       }
     ],
     "steps/nvke/nvke-node-image-ubuntu24-amd64/linux-amd64": [
@@ -21546,7 +21546,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nvke-node-image-ubuntu24-amd64/linux-amd64.json",
-        "sha256": "sha256:c2701484dad9a3f14da84096893f43d6f814aa835db0ab85a8e8ec6df246bc52"
+        "sha256": "sha256:93e02126a5b2f2d555c3ff09cd67e6bb53d67e0b2ce3c085747a2c62c96006fc"
       }
     ],
     "steps/nvke/nvke-node-image-ubuntu24-arm64/linux-arm64": [
@@ -21555,7 +21555,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nvke-node-image-ubuntu24-arm64/linux-arm64.json",
-        "sha256": "sha256:713f2e657f03bd4d56d837c0a88a274596bfe06d8922e9f84700e874cbb4aacd"
+        "sha256": "sha256:806180383fa03c76bd88af3d70db7e637224893301e42b6d51ec61c2d9bec889"
       }
     ],
     "steps/nvke/nvkectl-linux-arm64/linux-arm64": [
