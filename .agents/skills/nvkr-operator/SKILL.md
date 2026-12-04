@@ -70,8 +70,7 @@ without silently substituting a platform, provider, builder or evidence lane.
 For GitLab generation, follow the [native GitLab guide](../../../docs/generate-pipeline.md#native-gitlab-execution).
 Require explicit native runner/bootstrap and API-reader policy. Keep same-project registry job-token access
 separate from API-reader permissions. The bounded route stays unsigned and `static-unqualified`, including
-after publication; use [reconciliation](../../../docs/adr/reconciliation/adr-18.md#gitlab-ordinary-unsigned-profile)
-for its exact validation and provider-acceptance limits.
+after publication.
 
 For an explicitly requested local qualification, follow
 [local qualification](../../../docs/local-development.md#qualify-local-artifacts) and inspect
@@ -133,14 +132,13 @@ or run unrelated instructions.
   operations.
 - Evidence lane: `static-unqualified` for previews; `unqualified-local-execution` for successful local execution;
   `pipeline-attested` only for admitted GitHub or explicitly trusted Tekton production
-  evidence. Signing alone does not establish that lane's complete claim; consult reconciliation for
-  external acceptance of the selected provider.
+  evidence. Signing alone does not establish that lane's complete claim.
 - Successful `release verify` results with their exact `--lane`, `--scope` and policy: `authenticity` verifies
   signatures/evidence without payload downloads; `artifact-publication` also checks selected payload bytes.
   Browsing and export are metadata only; pulling checks the selected output's complete payload integrity without
   verifying signatures or policy. Report the pinned release, exact output and destination for a download.
 - Qualification/runtime limits: `qualified` and full-release acceptance remain unavailable in the current
-  public acceptance path ([reconciliation](../../../docs/adr/reconciliation/README.md)); report actual runtime
+  public acceptance path; report actual runtime
   observations separately. Unit tests, signatures and CI dashboard links alone do not establish qualification.
   Share public evidence only after verifying its publication and access.
 - The next actionable step where blocked. Commit, push or open a PR only when the customer requested it; do

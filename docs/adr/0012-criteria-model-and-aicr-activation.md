@@ -1,9 +1,9 @@
 # ADR-12 — Target platforms
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-12 in the consolidated NVKR ADR set.
@@ -43,7 +43,7 @@ This executable-index contract applies to `static-unqualified` and `pipeline-att
 is deferred under ADR-28 E1–E8. The current runtime continues to reject executable `platforms` with
 `invalid-catalog`; accepting the contract does not enable it. Darwin children are excluded, qualification
 over an index requires E7, and the qualified lane remains deferred. See ADR-28 for packaging, identity,
-evidence and consumption, and [the ledger](reconciliation/adr-28.md) for implementation status.
+evidence and consumption.
 
 The Darwin exception admits HTTPS executable acquisition and CGO-free `oci-hermetic` host-package or
 tarball producers. Its payload target is `darwin/arm64`; its explicit `toolchainPlatform` is `linux/arm64`.
@@ -96,4 +96,3 @@ Target route admission has an explicit owner and no selector fallback.
 ## Acceptance evidence
 
 `pkg/nvkr/target` and `pkg/nvkr/ir` cover concrete targets, exact pins, and fail-before-output admission.
-Repository checks and external evidence limits are recorded in reconciliation.
