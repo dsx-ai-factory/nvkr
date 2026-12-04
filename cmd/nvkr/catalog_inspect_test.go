@@ -43,7 +43,7 @@ func TestCatalogInspectCompatibility(t *testing.T) {
 			}
 			replacement := "inspect"
 			if tc.old[0] == "source-pin" {
-				replacement = "inspect --source"
+				replacement = "inspect --catalog <dir> --source <source>"
 			}
 			if stderr.String() != "nvkr: "+tc.old[0]+" is deprecated; use "+replacement+"\n" {
 				t.Fatalf("notice: %q", stderr.String())
@@ -54,6 +54,19 @@ func TestCatalogInspectCompatibility(t *testing.T) {
 			current, err := runCLIWithCapturedStdout(t, app, append([]string{"nvkr", "catalog"}, tc.current...)...)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if strings.HasPrefix(tc.name, "component ") {
+				format := "text"
+				if tc.name == "component JSON" {
+					format = "json"
+				}
+				want, err := os.ReadFile(filepath.Join("testdata", "catalog-inspect-kubelet."+format))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(current, want) {
+					t.Fatalf("component bytes changed: got %s want %s", current, want)
+				}
 			}
 			if tc.name == "source components" {
 				wantBytes := "{\"commit\":\"70d3cc986aa8221cd1dfb1121852688902d3bf53\",\"treeHash\":\"195abcc8a74b362b88fc76b0ee676a3354e4937e\",\"components\":[\"kube-apiserver\",\"kube-controller-manager\",\"kube-proxy\",\"kube-scheduler\",\"kubeadm\",\"kubectl\",\"kubelet\",\"pause\"]}\n"
@@ -115,7 +128,7 @@ func TestCatalogInspectExplicitSourceJSON(t *testing.T) {
 
 func TestCatalogInspectRejectsConflictingSelectorsBeforeIO(t *testing.T) {
 	for _, args := range [][]string{
-		{"--source", ""}, {"--source", "kubernetes", "kubelet"},
+		{"--source", ""}, {"--source", "   "}, {"--components=false", "kubelet"}, {"--source", "kubernetes", "kubelet"},
 		{"--source", "kubernetes", "--format", "text"}, {"--components", "kubelet"},
 		{"--source", "kubernetes", "--format", "yaml"},
 	} {
@@ -151,7 +164,7 @@ func TestCatalogInspectLegacyArityBeforeIO(t *testing.T) {
 			argv := append([]string{"nvkr", "catalog", "source-pin", "--catalog", "must-not-be-read"}, args...)
 			out, err := runCLIWithCapturedStdout(t, app, argv...)
 			assertLifecycleCommandCode(t, err, e.CodeUsage)
-			if len(out) != 0 || stderr.String() != "nvkr: source-pin is deprecated; use inspect --source\n" {
+			if len(out) != 0 || stderr.String() != "nvkr: source-pin is deprecated; use inspect --catalog <dir> --source <source>\n" {
 				t.Fatalf("usage error output: stdout=%q stderr=%q", out, &stderr)
 			}
 		})
@@ -273,6 +286,39 @@ func TestCatalogInspectLegacyClosedStderr(t *testing.T) {
 			got, err := child.Output()
 			if err != nil || len(got) == 0 || !bytes.Equal(got, want) {
 				t.Fatalf("closed stderr changed %s: error=%v stdout=%s", command, err, got)
+			}
+		})
+	}
+}
+
+func TestCatalogInspectLegacyRequiredCatalog(t *testing.T) {
+	var stderr bytes.Buffer
+	app := newApp()
+	app.ErrWriter = &stderr
+	out, err := runCLIWithCapturedStdout(t, app, "nvkr", "catalog", "source-pin", "kubernetes")
+	assertLifecycleCommandCode(t, err, e.CodeUsage)
+	if len(out) != 0 || stderr.Len() != 0 {
+		t.Fatalf("missing catalog output: stdout=%q stderr=%q", out, &stderr)
+	}
+}
+
+func TestCatalogInspectComponentWriter(t *testing.T) {
+	for _, format := range []string{"text", "json"} {
+		t.Run(format, func(t *testing.T) {
+			var output bytes.Buffer
+			app := newApp()
+			app.Writer = &output
+			data := filepath.Join("..", "..", "testdata", "catalogs", "kubernetes-layered")
+			out, err := runCLIWithCapturedStdout(t, app, "nvkr", "catalog", "inspect", "--catalog", data, "--format", format, "kubelet")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := os.ReadFile(filepath.Join("testdata", "catalog-inspect-kubelet."+format))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(out) != 0 || !bytes.Equal(output.Bytes(), want) {
+				t.Fatalf("component writer output: stdout=%q writer=%q want=%q", out, &output, want)
 			}
 		})
 	}

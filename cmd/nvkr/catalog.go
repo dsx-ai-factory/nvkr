@@ -238,7 +238,7 @@ func cmdCatalog() *cli.Command {
 					if err != nil {
 						return err
 					}
-					_, err = os.Stdout.Write(raw)
+					_, err = commandOutput(c).Write(raw)
 					return err
 				},
 			},
@@ -315,7 +315,8 @@ func cmdCatalog() *cli.Command {
 			leaf.Category = "read"
 		case "source-pin":
 			leaf.Hidden = true
-			deprecatedNames(leaf, map[string]string{"source-pin": "inspect --source"})
+			deprecatedNames(leaf, map[string]string{"source-pin": "inspect --catalog <dir> --source <source>"})
+			configureRequiredFlags(leaf)
 		case "pin", "pin-artifacts", "bump":
 			leaf.Category = "pin"
 		case "refresh", "regenerate-overlays", "update-ci":
