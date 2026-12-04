@@ -42,6 +42,9 @@ func sbomPublicationObjects(ctx context.Context, plan *Plan, artifact Artifact, 
 	}
 	results := map[string]pipeline.ArtifactResult{}
 	for _, inputID := range node.Inputs {
+		if containsString(node.InventoryInputs, inputID) {
+			continue
+		}
 		input := artifacts[inputID]
 		if input.Kind != "producer-result" || plan.internalToolInput(node, input) {
 			continue
@@ -117,7 +120,7 @@ func sbomPublicationObjects(ctx context.Context, plan *Plan, artifact Artifact, 
 					if err != nil {
 						return nil, err
 					}
-					material = kind == "bundle-material"
+					material = kind == "bundle-material" || kind == "inventory-file"
 				}
 			}
 			if material {

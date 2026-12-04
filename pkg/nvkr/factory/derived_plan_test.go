@@ -47,7 +47,7 @@ func TestDerivedInventoryPlan(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			definition, environment, stack := derivedTestInputs(t)
 			environment.Publication.Mode = mode
-			plan, err := Compile(t.Context(), definition, environment, stack, "test")
+			plan, err := compileHistoricalInventory(t.Context(), definition, environment, stack, "test")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -59,7 +59,7 @@ func TestDerivedInventoryPlan(t *testing.T) {
 				t.Fatalf("missing package-to-derive authority edges: %#v", node)
 			}
 			environment.Publication.RepositoryPrefix = "localhost:5000/relocated"
-			relocated, err := Compile(t.Context(), definition, environment, stack, "test")
+			relocated, err := compileHistoricalInventory(t.Context(), definition, environment, stack, "test")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -85,7 +85,7 @@ func TestDerivedInventoryCatalogCandidates(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			definition, environment, stack := derivedTestInputs(t)
-			baseline, err := Compile(t.Context(), definition, environment, stack, "test")
+			baseline, err := compileHistoricalInventory(t.Context(), definition, environment, stack, "test")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -145,7 +145,7 @@ func TestDerivedInventoryAdmission(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			definition, environment, stack := derivedTestInputs(t)
 			tc.change(&definition, &environment)
-			_, err := Compile(t.Context(), definition, environment, stack, "test")
+			_, err := compileHistoricalInventory(t.Context(), definition, environment, stack, "test")
 			assertFactoryErrorCode(t, err, tc.code)
 		})
 	}

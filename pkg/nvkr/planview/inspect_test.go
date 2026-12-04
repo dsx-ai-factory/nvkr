@@ -115,12 +115,12 @@ func TestInspectionRejectsInvalidCompletePlans(t *testing.T) {
 		{"stale definition", func(p *factory.Plan) { p.Definition.Metadata.Description = "replaced" }, e.CodeUnverifiedRef},
 		{"dangling edge", func(p *factory.Plan) { p.Graph.Nodes[0].Inputs = []string{"absent"} }, e.CodeInvalidCatalog},
 		{"producer substitution", func(p *factory.Plan) {
-			// Select a command-producing node by kind, not the first output:
-			// acquired outputs may legitimately precede source builds.
+			// Select an existing command, not the first build: acquired outputs
+			// and in-process inventory producers may precede source builds.
 			for build := range p.Builds {
 				for node := range p.Builds[build].Graph.Nodes {
 					producer := &p.Builds[build].Graph.Nodes[node]
-					if producer.Kind == ir.KindBuild && producer.BuilderType != ir.BuilderVMImage {
+					if producer.Kind == ir.KindBuild && len(producer.Command) > 0 {
 						producer.Command = []string{"arbitrary"}
 						return
 					}

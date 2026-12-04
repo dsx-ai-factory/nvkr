@@ -271,3 +271,25 @@ func TestFragmentReadCancellationCode(t *testing.T) {
 		t.Fatalf("fragment read cancellation: %v", err)
 	}
 }
+
+func TestFragmentBindingsCannotCaptureConsumerFile(t *testing.T) {
+	dir, reg, raw, _ := fragmentFixture(t)
+	var fragment registryFragment
+	if err := yaml.UnmarshalStrict(raw, &fragment); err != nil {
+		t.Fatal(err)
+	}
+	fragment.Components["inventory"] = rawComponent{BuilderType: BuilderReleaseInventory, Schema: "aicr-inventory-v1", Platforms: []string{"linux/amd64"}, OutputType: "file", ArtifactPath: "inventory.yaml", Materials: map[string]string{"chart": "chart-output"}, Bindings: "bindings.yaml"}
+	reg.Imports[0].Components["inventory"] = "inventory"
+	raw, err := yaml.Marshal(fragment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg.Imports[0].SHA256 = fmt.Sprintf("%x", sha256.Sum256(raw))
+	writeFragmentFixture(t, filepath.Join(dir, "../shared.yaml"), raw)
+	writeFragmentFixture(t, filepath.Join(dir, "bindings.yaml"), []byte(bindingsHeader+"charts: {chart: {}}"))
+	writeFragmentRegistry(t, dir, reg)
+	_, err = LoadContext(t.Context(), Dir(dir))
+	if catalogErrorCode(err) != e.CodeInvalidCatalog || !strings.Contains(err.Error(), `fragment component "inventory" cannot contain catalog-relative patches, files or bindings`) {
+		t.Fatalf("fragment captured consumer binding file: %v", err)
+	}
+}

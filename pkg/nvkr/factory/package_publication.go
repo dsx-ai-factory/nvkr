@@ -283,6 +283,11 @@ func bindPublicationOutputObjects(ctx context.Context, plan *Plan, node Node, ar
 		objects[i].Output = &delivery.OutputBinding{Repository: output.Name, Format: output.Kind,
 			Derived:     output.Derived.Clone(),
 			BuildDigest: output.BuildDigest, Components: output.Components, BuildSubjects: subjects, Disk: output.Disk, ImageIndex: output.ImageIndex.Clone()}
+		inventoryEvidence, err := observeInventoryEvidence(ctx, plan, output.Name, artifacts)
+		if err != nil {
+			return err
+		}
+		objects[i].Output.InventoryProducers = inventoryEvidence
 		if output.Derived != nil {
 			materials, err := observeDerivedMaterials(ctx, plan, output.Derived, artifacts)
 			if err != nil {
