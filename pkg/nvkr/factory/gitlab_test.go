@@ -108,6 +108,90 @@ func TestGitLabCompleteGraphProjectionDifferentAuthoredSelections(t *testing.T) 
 	}
 }
 
+func TestGitLabPublishResourceGroup(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		publish bool
+	}{
+		{"publishing", true},
+		{"build-only", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, plan := gitlabFixture(t, 1)
+			if tc.publish {
+				environment := plan.Environment
+				environment.Publication = &authored.Publication{RepositoryPrefix: "registry.example.com/release", Anonymous: true}
+				writeSnapshotFixtureDocument(t, root, snapshotEnvironment, environment)
+				var err error
+				plan, _, err = CaptureCompileFiles(t.Context(), root, snapshotDefinition, snapshotEnvironment, "v0.0.0 (test)")
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			bundle, err := RenderGitLab(t.Context(), plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var document map[string]any
+			if err := yaml.Unmarshal(bundle.Files[GitLabWorkflowPath], &document); err != nil {
+				t.Fatal(err)
+			}
+			groups := 0
+			for name, value := range document {
+				job, ok := value.(map[string]any)
+				if !ok {
+					continue
+				}
+				group, ok := job["resource_group"]
+				if !ok {
+					continue
+				}
+				groups++
+				if name != gitlabNodeJob("publish/release") || group != "nvkr-publish-$CI_PROJECT_ID-$CI_COMMIT_REF_SLUG" {
+					t.Fatalf("unexpected resource_group on %q: %v", name, group)
+				}
+			}
+			wantGroups := 0
+			if tc.publish {
+				wantGroups = 1
+				if planNode(plan, "publish/release").Kind != NodePublish {
+					t.Fatal("publishing fixture has no release publication node")
+				}
+			}
+			if groups != wantGroups {
+				t.Fatalf("got %d jobs with resource_group, want %d", groups, wantGroups)
+			}
+			again, err := RenderGitLab(t.Context(), plan)
+			if err != nil || !reflect.DeepEqual(bundle, again) {
+				t.Fatalf("generation nondeterminism: %v", err)
+			}
+			if err := WriteGeneratedBundle(t.Context(), root, bundle); err != nil {
+				t.Fatal(err)
+			}
+			if err := CheckGenerated(t.Context(), plan, EngineGitLab, root); err != nil {
+				t.Fatal(err)
+			}
+			if tc.publish {
+				job := document[gitlabNodeJob("publish/release")].(map[string]any)
+				delete(job, "resource_group")
+				raw, err := yaml.Marshal(document)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(root, GitLabWorkflowPath), raw, 0644); err != nil {
+					t.Fatal(err)
+				}
+				assertFactoryErrorCode(t, CheckGenerated(t.Context(), plan, EngineGitLab, root), e.CodePipelineDrift)
+				candidate := *bundle
+				candidate.Files = maps.Clone(bundle.Files)
+				candidate.Files[GitLabWorkflowPath] = raw
+				candidate.WorkflowDigest = pipeline.FileDigest(raw)
+				assertFactoryErrorCode(t, ValidateGitLabBundle(t.Context(), plan, &candidate), e.CodePipelineDrift)
+			}
+		})
+	}
+}
+
 func TestGitLabNativeCheckoutModePolicy(t *testing.T) {
 	root, plan := gitlabFixture(t, 1)
 	bundle, err := RenderGitLab(t.Context(), plan)

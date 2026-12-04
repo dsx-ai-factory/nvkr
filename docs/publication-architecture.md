@@ -187,10 +187,11 @@ these independent byte limits. The operation timeout is at most 3509 seconds, le
 cleanup plus 30 seconds of clock skew and one second of expiry precision within a one-hour workload session.
 A temporary session must cover
 both deadlines; insufficient lifetime fails before writes. SDK callers use the same publication owner and
-byte-provider interface. A consumer restores
-the original closure and verifies every original proof and exact input/output binding under its own policy;
-an inventory, ETag or S3 metadata alone is not authenticity evidence. See the
-[consumer API and implementation boundary](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/object-store-publication.md#object-store-publication).
+byte-provider interface. A consumer uses lifecycle's
+[`Consumer.VerifyObjectPublication`](https://github.com/dsx-ai-factory/nvkr/blob/main/pkg/nvkr/lifecycle/object_publication_verify.go)
+to restore the original closure and verify every original proof and exact input/output binding under its own
+policy, with the originating invocation and an issued exact-input expectation. No public CLI/client adapter
+exposes this full-mirror verification path. An inventory, ETag or S3 metadata alone is not authenticity evidence.
 
 This is artifact publication. Serving an APT repository, extracting a new boot-file format, booting a disk,
 installing a package and qualifying a release retain their separate contracts and acceptance evidence.
@@ -315,8 +316,7 @@ Operators provide:
   provides no retention guarantee or garbage collection.
 - Independent reader access for provisioning clients and verifiers. The writer role is not reader access.
 
-NVKR changes no IAM, bucket policy, DNS or credential. Generation and contract tests do not exercise a
-live provider; reconciliation records that evidence separately.
+NVKR changes no IAM, bucket policy, DNS or credential. Generation and contract tests do not exercise a live provider.
 
 ## Registry graph
 
@@ -454,7 +454,7 @@ claim, and none of these checks establishes qualified reproduction, vulnerabilit
 ## Independent consumption
 
 Use a trusted cosign installation and an externally selected workflow identity/issuer. Artifact signatures and
-SLSA attestations are standard Sigstore v0.3 bundles under the cosign 3.1.3 contract. Select each required
+SLSA attestations are standard Sigstore v0.3 bundles under the cosign 3.1.6 contract. Select each required
 predicate explicitly at the deliverable's exact manifest reference. The examples use the current NVKE
 producer identity; historical Releases require their original independently trusted signer identity:
 
@@ -516,8 +516,7 @@ Independent acceptance must also:
 
 Retain the exact Run/artifact references and positive and controlled-failure verification transcript for
 hosted acceptance. The commands and contract tests are not that transcript. There is no general release
-authorization command in this stack; verifying one attachment cannot grant it. Current qualification
-acceptance gaps remain in [reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/m3-mvp-scope-and-acceptance-boundary.md#m3-mvp-scope-and-acceptance-boundary).
+authorization command in this stack; verifying one attachment cannot grant it.
 
 ## Validation boundary
 
@@ -530,12 +529,11 @@ finalization authenticates exact document bindings through signed metadata and i
 The [recorded hosted candidate](https://github.com/dsx-ai-factory/nvkr/blob/a187d6b702cbc1a70452760c606c2c4de1ed6618/docs/evidence/2026-10-06-team-demo-pipeline.md) completed hosted publication,
 signing, verification and finalization for 34 outputs, including both native disks. It used an explicitly
 admitted validation branch and `build-provenance-v1` disk evidence. This does not establish main-only
-execution, independent full-payload disk consumption, strict disk inspection or qualification. Current
-support and remaining acceptance are owned by [reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/README.md).
+execution, independent full-payload disk consumption, strict disk inspection or qualification.
 
 Earlier [hosted release history](https://github.com/dsx-ai-factory/nvkr/blob/a187d6b702cbc1a70452760c606c2c4de1ed6618/docs/evidence/hosted-release-history.md#cosign-bundle-discovery) retains
 the mixed-attestation discovery incident and its exact cosign interoperability limits. Historical
 layouts and unsigned loopback replays do not establish acceptance of the current publication format.
 
-See the pinned [cosign attestation options](https://github.com/sigstore/cosign/blob/v3.1.3/cmd/cosign/cli/options/attest_blob.go)
-and [verification options](https://github.com/sigstore/cosign/blob/v3.1.3/cmd/cosign/cli/options/verify.go) for the adapter's command contract.
+See the pinned [cosign attestation options](https://github.com/sigstore/cosign/blob/v3.1.6/cmd/cosign/cli/options/attest_blob.go)
+and [verification options](https://github.com/sigstore/cosign/blob/v3.1.6/cmd/cosign/cli/options/verify.go) for the adapter's command contract.
