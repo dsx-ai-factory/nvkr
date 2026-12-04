@@ -142,6 +142,13 @@ publication:
         roleRef: github:ARTIFACT_PUBLISH_ROLE_ARN
 ```
 
+The expected bucket owner is a pin sent with every S3 call, not a credential. Author it as the literal above, or
+replace it with `expectedBucketOwnerRef: github:ARTIFACT_BUCKET_OWNER` (exactly one of the two) to keep the
+account ID out of a public repository. Then set the protected workflow variable `ARTIFACT_BUCKET_OWNER` in
+`nvkr-release` to the twelve-digit account ID that owns the bucket. The publisher refuses any other value before
+it opens a session. The Plan records the variable name, not the ID, so changing the variable changes the pin
+without a Plan change; protect it like the role variable. Only the generated GitHub publication jobs resolve it.
+
 Keep the original signing identity, pinned cosign selection and hosted execution settings. Set the protected
 workflow variable `ARTIFACT_PUBLISH_ROLE_ARN` in `nvkr-release` to the operator-provisioned workload role. The publisher obtains
 a short-lived AWS session from GitHub OIDC; credentials are never authored in the Environment. Configure
@@ -271,6 +278,7 @@ publication:
         prefix: product/boot
         expectedBucketOwner: "123456789012"
         roleRef: github:BOOT_PUBLISH_ROLE_ARN
+        # Or, instead of the literal owner: expectedBucketOwnerRef: github:BOOT_BUCKET_OWNER
       serving:
         profile: https-content-addressed-v1
         origin: https://boot.example.test
@@ -444,7 +452,7 @@ claim, and none of these checks establishes qualified reproduction, vulnerabilit
 ## Independent consumption
 
 Use a trusted cosign installation and an externally selected workflow identity/issuer. Artifact signatures and
-SLSA attestations are standard Sigstore v0.3 bundles under the cosign 3.1.3 contract. Select each required
+SLSA attestations are standard Sigstore v0.3 bundles under the cosign 3.1.6 contract. Select each required
 predicate explicitly at the deliverable's exact manifest reference. The examples use the current NVKE
 producer identity; historical Releases require their original independently trusted signer identity:
 
@@ -527,5 +535,5 @@ Earlier [hosted release history](https://github.com/dsx-ai-factory/nvkr/blob/a18
 the mixed-attestation discovery incident and its exact cosign interoperability limits. Historical
 layouts and unsigned loopback replays do not establish acceptance of the current publication format.
 
-See the pinned [cosign attestation options](https://github.com/sigstore/cosign/blob/v3.1.3/cmd/cosign/cli/options/attest_blob.go)
-and [verification options](https://github.com/sigstore/cosign/blob/v3.1.3/cmd/cosign/cli/options/verify.go) for the adapter's command contract.
+See the pinned [cosign attestation options](https://github.com/sigstore/cosign/blob/v3.1.6/cmd/cosign/cli/options/attest_blob.go)
+and [verification options](https://github.com/sigstore/cosign/blob/v3.1.6/cmd/cosign/cli/options/verify.go) for the adapter's command contract.

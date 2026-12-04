@@ -317,6 +317,10 @@ license-header-check: ## Fail when a source file has no license header.
 		done); \
 	 [ -z "$$missing" ] || { echo "ERROR: no license line in the first 20 lines of:"; echo "$$missing" | sed 's/^/    /'; echo "Run 'make license'; add the header by hand to a Makefile or *.jq." >&2; exit 1; }
 
+.PHONY: merge-main
+merge-main: ## Merge current upstream main, regenerate, check, and create a signed DCO merge (ARGS=--continue to resume).
+	bash scripts/merge-main.sh $(ARGS)
+
 .PHONY: workflow-generator
 workflow-generator: go-version-check
 	@# The generator version is an input to regeneration (ADR-21 §1) and is recorded
@@ -342,10 +346,10 @@ workflows-check: workflow-generator producer-overlays-check catalog-refresh-chec
 
 .PHONY: producer-overlays-check producer-overlays-generate
 producer-overlays-check: workflow-generator ## Check configured producer copies and predecessor bindings.
-	bin/nvkr-exec catalog regenerate-overlays --config inputs/policies/ovn-producer-overlays.json --check
+	bin/nvkr-exec catalog regenerate-overlays --overlay-inputs inputs/policies/ovn-producer-overlays.json --check
 
 producer-overlays-generate: workflow-generator ## Regenerate configured producer copies and predecessor bindings.
-	bin/nvkr-exec catalog regenerate-overlays --config inputs/policies/ovn-producer-overlays.json
+	bin/nvkr-exec catalog regenerate-overlays --overlay-inputs inputs/policies/ovn-producer-overlays.json
 
 # Maintained catalog sources are public and fetched anonymously.
 
