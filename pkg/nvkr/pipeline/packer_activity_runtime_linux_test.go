@@ -47,9 +47,14 @@ func (runtime *activityLaunchLockRuntime) lockedCommand(ctx context.Context) err
 	// the test deadlines so pipe closure cannot race the copier entering Write.
 	// Wait still joins the blocked writer and returns promptly after release.
 	const terminationGrace = 30 * time.Second
+	// This deadline is only a backstop for a stuck helper and is independent
+	// of the observer's 50 ms stop deadline.
+	const helperTimeout = 30 * time.Second
+	commandCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), helperTimeout)
+	defer cancel()
 	capability := runtime.runtime.capability
 	// This helper represents a client that keeps its launch lock despite cancellation.
-	return heldfile.RunContext(context.WithoutCancel(ctx), capability, nil, heldfile.RunOptions{
+	return heldfile.RunContext(commandCtx, capability, nil, heldfile.RunOptions{
 		Stdout: runtime.writer, Stderr: io.Discard, Env: []string{"PATH=/nonexistent"},
 		TerminationGrace: terminationGrace,
 	}, capability)
