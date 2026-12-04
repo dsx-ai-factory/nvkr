@@ -18,14 +18,20 @@ scratch=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/nvkr-plan-identities.XXXXXX
 before_root=$scratch/before
 mkdir "$before_root"
 before='[]'
+baseline_unavailable=''
 if [ -n "$base" ] && [ "$base" != 0000000000000000000000000000000000000000 ]; then
   if ! git -C "$root" cat-file -e "$base^{commit}" 2>/dev/null; then
     "$timer" --kill-after=10s 120 git -C "$root" -c credential.helper= fetch --no-tags --depth=1 origin "$base" || fail 'cannot fetch event base'
   fi
-  git -C "$root" archive "$base" .github inputs/policies/maintained-generation.json |
-    tar -xf - -C "$before_root" || fail 'cannot read event base snapshot'
+  if git -C "$root" cat-file -e "$base:inputs/policies/maintained-generation.json" 2>/dev/null; then
+    git -C "$root" archive "$base" .github inputs/policies/maintained-generation.json |
+      tar -xf - -C "$before_root" || fail 'cannot read event base snapshot'
+  else
+    baseline_unavailable='unavailable (baseline predates inventory)'
+  fi
 else
   base='unavailable (event has no baseline)'
+  baseline_unavailable='unavailable (no baseline)'
 fi
 bundle_names() {
   jq -sce '
@@ -36,7 +42,7 @@ bundle_names() {
   ' "$1/inputs/policies/maintained-generation.json"
 }
 after=$(bundle_names "$root") || fail 'invalid current inventory'
-if [ "$base" != 'unavailable (event has no baseline)' ]; then
+if [ -z "$baseline_unavailable" ]; then
   before=$(bundle_names "$before_root") || fail 'invalid baseline inventory'
 fi
 bundles=$(jq -nr --argjson before "$before" --argjson after "$after" '$before + $after | unique[]')
@@ -46,7 +52,8 @@ identity() {
       select(type == "string" and test("^sha256:[0-9a-f]{64}\\z")) else error("invalid Plan identity view") end'
 }
 head=$(git -C "$root" rev-parse HEAD)
-printf '## Maintained Plan identities\n\nBefore commit: `%s`\n\nAfter commit: `%s`\n\n' "$base" "$head"
+printf '## Maintained Plan identities\n\nBefore commit: `%s`\n\nChecked-out commit: `%s`\n\n' "$base" "$head"
+printf 'The checked-out commit may be a synthetic pull-request or merge-group commit.\n\n'
 printf 'Digests are recomputed by the current reader. Unreadable Plans are unavailable, never unchanged.\n\n'
 printf 'This report is informational and does not change the generated-file drift verdict.\n\n'
 printf '| Bundle | Before | After |\n|---|---|---|\n'
@@ -54,8 +61,8 @@ status=0
 while IFS= read -r bundle; do
   old='not maintained'
   new='not maintained'
-  if [ "$base" = 'unavailable (event has no baseline)' ]; then
-    old='unavailable (no baseline)'
+  if [ -n "$baseline_unavailable" ]; then
+    old=$baseline_unavailable
   elif jq -e --arg name "$bundle" 'index($name) != null' <<<"$before" >/dev/null; then
     if ! old=$(identity "$before_root" "$bundle"); then old='unavailable (read failed)'; fi
   fi

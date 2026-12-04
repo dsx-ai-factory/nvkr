@@ -50,18 +50,21 @@ func TestMergeGatePlanDiagnostics(t *testing.T) {
 	}
 	upload := steps["upload"]
 	const afterIndex = "${{ !cancelled() && steps.plan-index.outcome == 'success' }}" //nolint:misspell // GitHub expression function spelling.
-	if upload.If != afterIndex ||
+	if positions["upload"] <= positions["plan-index"] || upload.If != afterIndex ||
 		upload.Uses != "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9" ||
 		upload.With["path"] != "${{ runner.temp }}/plan-store-index.json" ||
-		upload.With["name"] != "merge-gate-plan-index" || upload.With["if-no-files-found"] != "error" {
+		upload.With["name"] != "merge-gate-plan-index" || upload.With["if-no-files-found"] != "error" || upload.With["retention-days"] != float64(7) {
 		t.Fatal("upload must retain only a completed gate navigation index through the pinned action")
+	}
+	if steps["plan-index"].Run != "make plan-index-check" || steps["plan-index"].Env["PLAN_INDEX_OUTPUT"] != "${{ runner.temp }}/plan-store-index.json" {
+		t.Fatal("required reconstruction must use the local gate target with an optional artifact destination")
 	}
 	for _, tc := range []struct {
 		name, result string
 		code         int
 	}{
 		{"complete index", "0", 0},
-		{"partial index refusal", "51", 51},
+		{"partial index refusal", "51", 2}, // Make preserves failure as exit 2.
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -72,7 +75,26 @@ func TestMergeGatePlanDiagnostics(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(root, "bin/nvkr-exec"), []byte(stub), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			out, code := runMergeGateStep(t, steps["plan-index"], root, nil)
+			for _, name := range []string{"Makefile", "scripts/check-plan-index.sh"} {
+				raw, err := os.ReadFile(filepath.Join("../..", name))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if name == "Makefile" {
+					raw = append(raw, []byte("\nworkflow-generator go-version-check:\n\t@:\n")...)
+				}
+				destination := filepath.Join(root, name)
+				if err := os.MkdirAll(filepath.Dir(destination), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(destination, raw, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Stub only compilation; execute the real target and reconstruction script.
+			out, code := runMergeGateStep(t, steps["plan-index"], root, []string{
+				"PLAN_INDEX_OUTPUT=" + filepath.Join(root, "plan-store-index.json"),
+			})
 			if code != tc.code {
 				t.Fatalf("index exited %d, want %d: %s", code, tc.code, out)
 			}

@@ -35,19 +35,13 @@ type planStoreWorkflow struct {
 
 // Reconstruct navigation from each published bundle's manifest-owned records.
 // This is a generation/drift operation; ordinary Plan loads never consult it.
-func planStoreNavigation(ctx context.Context, root string, owners map[string]planStoreOwner, incoming []*GeneratedBundle) (map[string][]planStoreJobVariant, error) {
+func planStoreNavigation(ctx context.Context, root string, bundles map[string]bool, incoming []*GeneratedBundle) (map[string][]planStoreJobVariant, error) {
 	selected := map[string]*GeneratedBundle{}
 	repairs := &GeneratedBundle{Files: map[string][]byte{}}
 	for _, bundle := range incoming {
 		selected[bundle.ManifestPath] = bundle
 		for name, raw := range bundle.Files {
 			repairs.Files[name] = raw
-		}
-	}
-	bundles := map[string]bool{}
-	for _, owner := range owners {
-		for _, bundle := range owner.Bundles {
-			bundles[bundle] = true
 		}
 	}
 	jobs := map[string][]planStoreJobVariant{}

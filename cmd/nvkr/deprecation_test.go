@@ -208,16 +208,13 @@ func TestDeprecatedNamesClosedStderr(t *testing.T) {
 			defer cancel()
 			command := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestDeprecatedNamesClosedStderr$")
 			command.Env = append(os.Environ(), "NVKR_TEST_DEPRECATED_PIPE="+mode)
-			command.Stderr = writer
+			var diagnostic bytes.Buffer
 			if strings.HasSuffix(mode, "stdout") {
-				// Keep stderr open so only the action's stdout write can cause SIGPIPE.
-				diagnostic, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer diagnostic.Close()
-				command.Stderr = diagnostic
+				// Capture the notice so the SIGPIPE check runs after a real notice write.
+				command.Stderr = &diagnostic
 				command.Stdout = writer
+			} else {
+				command.Stderr = writer
 			}
 			err = command.Run()
 			if strings.HasSuffix(mode, "stderr") {
@@ -225,6 +222,9 @@ func TestDeprecatedNamesClosedStderr(t *testing.T) {
 					t.Fatalf("notice prevented the action: %v", err)
 				}
 			} else {
+				if got, want := diagnostic.String(), "nvkr: show is deprecated; use inspect\n"; got != want {
+					t.Fatalf("notice = %q, want %q", got, want)
+				}
 				if command.ProcessState == nil {
 					t.Fatalf("missing process state: %v", err)
 				}
