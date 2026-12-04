@@ -136,23 +136,20 @@ func readMergeGateWorkflow(t *testing.T) mergeGateWorkflow {
 }
 
 // mergeGatePairs is the aggregate gate's inventory: each check and its skip
-// companion, the check-paths output that selects the check (empty when no path
-// filter applies), whether a fork pull request deselects it, and whether it
-// runs only on pull requests.
+// companion, the check-paths output that selects the check and whether a fork
+// pull request deselects it.
 var mergeGatePairs = []struct {
-	skip, output    string
-	jobs            []string
-	forkExempt      bool
-	pullRequestOnly bool
+	skip, output string
+	jobs         []string
+	forkExempt   bool
 }{
-	{"check-skip", "code", []string{"check", "lint", "vulnerabilities", "tests", "hello", "boot-s3"}, false, false},
-	{"demo-skip", "demo", []string{"demo"}, false, false},
-	{"actionlint-skip", "actions", []string{"actionlint"}, false, false},
-	{"workflows-regen-skip", "pipeline", []string{"workflows-regen"}, false, false},
-	{"notices-regen-skip", "notices", []string{"notices-regen"}, false, false},
-	{"docs-skip", "docs", []string{"docs"}, false, false},
-	{"analyze-skip", "code", []string{"analyze"}, true, false},
-	{"status-restated-skip", "", []string{"status-restated"}, false, true},
+	{"check-skip", "code", []string{"check", "lint", "vulnerabilities", "tests", "hello", "boot-s3"}, false},
+	{"demo-skip", "demo", []string{"demo"}, false},
+	{"actionlint-skip", "actions", []string{"actionlint"}, false},
+	{"workflows-regen-skip", "pipeline", []string{"workflows-regen"}, false},
+	{"notices-regen-skip", "notices", []string{"notices-regen"}, false},
+	{"docs-skip", "docs", []string{"docs"}, false},
+	{"analyze-skip", "code", []string{"analyze"}, true},
 }
 
 // mergeGateInputs is one observed gate run: classifier outputs, event origin,
@@ -160,24 +157,17 @@ var mergeGatePairs = []struct {
 type mergeGateInputs struct {
 	checkPaths string
 	outputs    map[string]string
-	fork, push bool
+	fork       bool
 	results    map[string]string
 }
 
-// newMergeGateInputs returns the consistent pull request run for the given
+// newMergeGateInputs returns the consistent gate run for the given
 // classifier outputs: each selected check succeeds and its companion is skipped.
 func newMergeGateInputs(outputs map[string]string, fork bool) mergeGateInputs {
-	return newMergeGateRun(outputs, fork, false)
-}
-
-// newMergeGateRun is newMergeGateInputs for any event origin; a push has no
-// fork and runs no pull-request-only check.
-func newMergeGateRun(outputs map[string]string, fork, push bool) mergeGateInputs {
-	in := mergeGateInputs{checkPaths: "success", outputs: outputs, fork: fork, push: push, results: map[string]string{}}
+	in := mergeGateInputs{checkPaths: "success", outputs: outputs, fork: fork, results: map[string]string{}}
 	for _, pair := range mergeGatePairs {
 		jobResult, skipResult := "skipped", "success"
-		if (pair.output == "" || outputs[pair.output] == "true") && !(fork && pair.forkExempt) &&
-			!(push && pair.pullRequestOnly) {
+		if outputs[pair.output] == "true" && !(fork && pair.forkExempt) {
 			jobResult, skipResult = "success", "skipped"
 		}
 		for _, job := range pair.jobs {
@@ -203,7 +193,6 @@ func (in mergeGateInputs) env(t *testing.T) []string {
 	return []string{
 		"NEEDS=" + string(encoded),
 		fmt.Sprintf("FORK_PULL_REQUEST=%t", in.fork),
-		fmt.Sprintf("PULL_REQUEST=%t", !in.push),
 	}
 }
 
@@ -215,6 +204,9 @@ func TestMergeGateRequiresCompleteCheckPairs(t *testing.T) {
 	}
 	inventory := []string{"check-paths"}
 	for _, pair := range mergeGatePairs {
+		if _, ok := jobs["check-paths"].Outputs[pair.output]; !ok {
+			t.Fatalf("%s pair must name a declared check-paths output, got %q", pair.skip, pair.output)
+		}
 		inventory = append(append(inventory, pair.skip), pair.jobs...)
 	}
 	slices.Sort(inventory)
@@ -236,7 +228,6 @@ func TestMergeGateRequiresCompleteCheckPairs(t *testing.T) {
 	for name, want := range map[string]string{
 		"NEEDS":             "${{ toJSON(needs) }}",
 		"FORK_PULL_REQUEST": "${{ github.event.pull_request.head.repo.fork == true }}",
-		"PULL_REQUEST":      "${{ github.event_name == 'pull_request' }}",
 	} {
 		if step.Env[name] != want {
 			t.Fatalf("%s must bind to %s, got %q", name, want, step.Env[name])
@@ -269,15 +260,12 @@ func TestMergeGateRequiresCompleteCheckPairs(t *testing.T) {
 	}
 	results := []string{"success", "skipped", "failure", "cancelled", "neutral", "missing"} //nolint:misspell // GitHub result enum spelling.
 	for _, pair := range mergeGatePairs {
-		modes := map[string]mergeGateInputs{"selected": newMergeGateInputs(allTrue(nil), false)}
-		if pair.output != "" {
-			modes["unselected"] = newMergeGateInputs(allTrue(map[string]string{pair.output: "false"}), false)
-			if pair.output == "pipeline" {
-				modes["fork pull request unselected"] = newMergeGateInputs(allTrue(map[string]string{pair.output: "false"}), true)
-			}
+		modes := map[string]mergeGateInputs{
+			"selected":   newMergeGateInputs(allTrue(nil), false),
+			"unselected": newMergeGateInputs(allTrue(map[string]string{pair.output: "false"}), false),
 		}
-		if pair.pullRequestOnly {
-			modes["push"] = newMergeGateRun(allTrue(nil), false, true)
+		if pair.output == "pipeline" {
+			modes["fork pull request unselected"] = newMergeGateInputs(allTrue(map[string]string{pair.output: "false"}), true)
 		}
 		if pair.forkExempt || pair.output == "pipeline" {
 			modes["fork pull request"] = newMergeGateInputs(allTrue(nil), true)
@@ -285,6 +273,11 @@ func TestMergeGateRequiresCompleteCheckPairs(t *testing.T) {
 		for mode, consistent := range modes {
 			mode = pair.skip + " pair " + mode
 			cases = append(cases, gateCase{mode, consistent, true})
+			opposite := with(consistent, pair.skip, consistent.results[pair.jobs[0]])
+			for _, job := range pair.jobs {
+				opposite = with(opposite, job, consistent.results[pair.skip])
+			}
+			cases = append(cases, gateCase{mode + "/opposite complementary pair", opposite, false})
 			// Any other result on either side of the pair, including both
 			// skipped or both successful, means the selected work did not run.
 			for _, job := range append(slices.Clone(pair.jobs), pair.skip) {
@@ -314,7 +307,7 @@ func TestMergeGateRequiresCompleteCheckPairs(t *testing.T) {
 			}
 		})
 	}
-	for _, env := range []string{"FORK_PULL_REQUEST=", "PULL_REQUEST="} {
+	for _, env := range []string{"FORK_PULL_REQUEST="} {
 		t.Run("unknown event "+strings.TrimSuffix(env, "="), func(t *testing.T) {
 			t.Parallel()
 			output, code := runMergeGateStep(t, step, t.TempDir(), append(newMergeGateInputs(allTrue(nil), false).env(t), env))
@@ -367,7 +360,7 @@ func TestMergeGateJobConditionsMatchGate(t *testing.T) {
 					expressions[name] = job.If
 				}
 			}
-			for _, name := range []string{"FORK_PULL_REQUEST", "PULL_REQUEST"} {
+			for _, name := range []string{"FORK_PULL_REQUEST"} {
 				expressions[name] = strings.TrimSuffix(strings.TrimPrefix(step.Env[name], "${{ "), " }}")
 			}
 			var program []string
@@ -385,7 +378,7 @@ func TestMergeGateJobConditionsMatchGate(t *testing.T) {
 					t.Fatal(err)
 				}
 				if event.name == "merge group" && len(overrides) == 0 {
-					expected := newMergeGateRun(outputs, false, true)
+					expected := newMergeGateInputs(outputs, false)
 					for name, result := range expected.results {
 						if run, ok := selected[name]; !ok || run != (result == "success") {
 							t.Fatalf("merge group job %s must have result %s, selected=%v (present=%v)", name, result, run, ok)
@@ -396,7 +389,7 @@ func TestMergeGateJobConditionsMatchGate(t *testing.T) {
 				env := []string{}
 				for name, run := range selected {
 					switch {
-					case name == "FORK_PULL_REQUEST" || name == "PULL_REQUEST":
+					case name == "FORK_PULL_REQUEST":
 						env = append(env, fmt.Sprintf("%s=%t", name, run))
 					case run:
 						in.results[name] = "success"

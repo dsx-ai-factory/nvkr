@@ -3,8 +3,7 @@
 - **Decision status:** Accepted (2026-11-14; revised 2026-12-02)
 - **Implementation maturity:** `main` implements registration discovery, selection, Run binding, the
   `container-command/v1` executor and `validators run` over registrations, alongside the earlier provisional
-  slice (indexed catalog, typed `nvke-cli/v1` dispatch, `validators run --profile`) until §9 retires it; see
-  `reconciliation/README.md`.
+  slice (indexed catalog, typed `nvke-cli/v1` dispatch, `validators run --profile`) until §9 retires it.
 - **Acceptance-test maturity:** No catalog execution against an actual upstream suite and no native-platform
   catalog acceptance is claimed.
 - **Deciders:** njhensley
