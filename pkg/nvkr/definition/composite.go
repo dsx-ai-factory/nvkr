@@ -31,6 +31,7 @@ const (
 // CompositeDefinition joins complete member Definitions pinned by exact
 // nvkr.definition digest. It may additionally declare source-less derived bundles (ADR-26 §1).
 type CompositeDefinition struct {
+	Outputs        []DefinitionOutput       `json:"outputs,omitempty"`
 	APIVersion     string                   `json:"apiVersion"`
 	Kind           string                   `json:"kind"`
 	Metadata       Metadata                 `json:"metadata"`
@@ -61,6 +62,7 @@ type MemberIdentity struct {
 }
 
 type compositeIdentity struct {
+	Outputs        []DefinitionOutput       `json:"outputs,omitempty"`
 	Metadata       Metadata                 `json:"metadata"`
 	Members        []MemberIdentity         `json:"members"`
 	Variants       []DeclaredVariant        `json:"variants,omitempty"`
@@ -82,6 +84,12 @@ func (composite CompositeDefinition) Validate() error {
 	}
 	if err := validateCompositeDerived(composite.DerivedOutputs); err != nil {
 		return err
+	}
+	if err := validateCompositeOutputs(composite.Outputs); err != nil {
+		return err
+	}
+	if len(composite.Outputs) != 0 && len(composite.DerivedOutputs) != 0 {
+		return e.New(e.CodeInvalidCatalog, "composite outputs cannot coexist with retired derivedOutputs")
 	}
 	for _, member := range composite.Members {
 		if err := validateLocator(member.Definition); err != nil {
@@ -159,7 +167,7 @@ func (composite CompositeDefinition) Digest() (string, error) {
 	if err := composite.Validate(); err != nil {
 		return "", err
 	}
-	return compositeDigest(composite.Metadata, composite.MemberIdentities(), composite.Variants, composite.DerivedOutputs)
+	return compositeDigest(composite.Metadata, composite.MemberIdentities(), composite.Variants, composite.DerivedOutputs, composite.Outputs)
 }
 
 // MemberIdentities returns the sorted identity-bearing member pins.
@@ -178,14 +186,27 @@ func CompositeDigest(metadata Metadata, members []MemberIdentity, variants ...De
 	return compositeDigest(metadata, members, variants, nil)
 }
 
-func compositeDigest(metadata Metadata, members []MemberIdentity, variants []DeclaredVariant, derived []CompositeDerivedOutput) (string, error) {
+func compositeDigest(metadata Metadata, members []MemberIdentity, variants []DeclaredVariant, derived []CompositeDerivedOutput, owned ...[]DefinitionOutput) (string, error) {
 	if err := validateCompositeIdentity(metadata, members, variants); err != nil {
 		return "", err
 	}
 	if err := validateCompositeDerived(derived); err != nil {
 		return "", err
 	}
-	return canonical.Digest(canonical.KindCompositeDefinition, compositeIdentity{Metadata: metadata, Members: members, Variants: variants, DerivedOutputs: derived})
+	var outputs []DefinitionOutput
+	if len(owned) > 1 {
+		return "", e.New(e.CodeInvalidCatalog, "multiple composite output sets")
+	}
+	if len(owned) == 1 {
+		outputs = owned[0]
+	}
+	if err := validateCompositeOutputs(outputs); err != nil {
+		return "", err
+	}
+	if len(outputs) != 0 && len(derived) != 0 {
+		return "", e.New(e.CodeInvalidCatalog, "composite outputs cannot coexist with retired derivedOutputs")
+	}
+	return canonical.Digest(canonical.KindCompositeDefinition, compositeIdentity{Metadata: metadata, Members: members, Variants: variants, DerivedOutputs: derived, Outputs: outputs})
 }
 
 // Clone returns an independent composite value.
@@ -193,6 +214,7 @@ func (composite CompositeDefinition) Clone() CompositeDefinition {
 	composite.Members = append([]CompositeMember(nil), composite.Members...)
 	composite.Variants = cloneVariants(composite.Variants)
 	composite.DerivedOutputs = cloneCompositeDerived(composite.DerivedOutputs)
+	composite.Outputs = cloneDefinitionOutputs(composite.Outputs)
 	return composite
 }
 
@@ -324,7 +346,21 @@ func LoadComposite(ctx context.Context, root, compositePath string) (Composition
 	if err != nil {
 		return Composition{}, err
 	}
-	return AdmitComposite(ctx, compositePath, raw, read)
+	composite, err := DecodeComposite(raw)
+	if err != nil {
+		return Composition{}, err
+	}
+	if err := composite.ValidateAuthored(); err != nil {
+		return Composition{}, err
+	}
+	composition, err := AdmitComposite(ctx, compositePath, raw, read)
+	if err != nil {
+		return Composition{}, err
+	}
+	if err := composition.Effective().ValidateAuthored(); err != nil {
+		return Composition{}, err
+	}
+	return composition, nil
 }
 
 // RootReader returns the bounded, no-follow regular-file reader beneath root.
@@ -366,6 +402,11 @@ func AdmitComposite(ctx context.Context, compositePath string, raw []byte, read 
 	if err != nil {
 		return Composition{}, err
 	}
+	for _, output := range composite.Outputs {
+		if _, err := rebaseCatalog(compositePath, compositePath, *output.Catalog); err != nil {
+			return Composition{}, e.Wrap(e.CodeInvalidCatalog, err, "composite output %q catalog", output.Name)
+		}
+	}
 	digest, err := composite.Digest()
 	if err != nil {
 		return Composition{}, err
@@ -398,6 +439,9 @@ func AdmitComposite(ctx context.Context, compositePath string, raw []byte, read 
 		return Composition{}, err
 	}
 	if err := appendCompositeDerived(&composition.effective, &composition.attribution, composite.DerivedOutputs); err != nil {
+		return Composition{}, err
+	}
+	if err := appendCompositeOutputs(&composition.effective, &composition.attribution, composite.Outputs); err != nil {
 		return Composition{}, err
 	}
 	if err := checkVariantSelection(composition.effective, composition.attribution, composite.Variants); err != nil {

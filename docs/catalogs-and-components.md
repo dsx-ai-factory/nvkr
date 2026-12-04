@@ -376,7 +376,7 @@ components:
 ```
 
 `toolArgs` is the argument vector after the executable; there is no shell. Arguments may use only
-`{{.Output}}`, `{{.Arch}}` and `{{.Material "<binding>"}}`, and every `materials` binding needs a token.
+`{{.Output}}`, `{{.Arch}}`, `{{.Material "<binding>"}}` and `{{.File "<path>"}}`. Each material needs its own token or a declared directory token that contains its destination.
 `toolEnv` adds literal variables but cannot set `HOME`, `TMPDIR`, `TZ` or `LC_ALL`. The run has no network,
 so tool modes that push, download or sign keylessly fail. The toolchain image must provide `/bin/sh` and
 `/usr/bin/env` for the executor's fixed bootstrap.
@@ -390,6 +390,50 @@ absent path the tool creates, and it must leave exactly one OCI layout there. Th
 `bundle-oci` outputs, whose import owner validates and preserves the layout bytes. Execution requires Linux, and a Definition that selects `sbomTool` cannot yet include a
 `file` producer. [ADR-27](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0027-pinned-tool-producers.md)
 records the remaining limits.
+
+## Designed management-bundle inputs
+
+[ADR-34](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0034-management-cluster-bundle-inputs.md)
+defines management-bundle inputs. Pinned-tool producers accept `files: [recipes, configs/site.yaml]`
+and resolve `{{.File "recipes"}}` or `{{.File "configs/site.yaml"}}` under `/nvkr/inputs/files/`.
+Paths are relative to the producer catalog. Captured bytes, executable bits, and complete directory
+membership travel with the Plan; execution does not reopen the checkout. The sorted manifest enters Build
+identity, so adding, removing, editing, or changing the executable bit of an input requires regeneration.
+
+A material binding such as `recipes/artifacts/inventory.yaml: inventory` places that authenticated regular
+file inside the staged recipe tree. `{{.File "recipes"}}` accounts for this binding; no additional Material
+token is required. Existing Material tokens and their escaped staging paths remain available. An authored
+file at the material destination, overlapping declarations within one producer, traversal, links, and special
+files are errors.
+The capture limits are 4 MiB per file, 32 MiB total, 1,024 entries including directories, and 16 directory
+levels beneath the catalog root. Existing catalog and compile-snapshot reader limits also apply, including
+their repository-relative path-depth bound. Staged files normalize to 0444 or 0555 according to their
+executable bits; directories normalize to 0555. Host read/write permissions and umask do not affect Build
+identity. The executor checks bytes, modes, and directory
+membership before launch; failed staging produces no result. Producer-owned directories are excluded from
+nested catalog discovery and toolchain refreshes. An NVKR registry inside an owned directory is an ownership error.
+
+The `release-inventory` builder emits a `file` with `schema: aicr-inventory-v1`; its `materials`
+name this Run's chart/image outputs and its `bindings` file enables plan-time name/kind checks. Inventory
+production follows sibling packaging and precedes recipe/bundle builds. Ordinary composite-owned outputs
+replace `derivedOutputs` through explicit schema migration. No new delivery format is introduced.
+
+The optional `bindings: recipes/artifacts/bindings.yaml` field reads an `aicr.run/v1beta1`
+`ArtifactBindings` document through the bounded catalog reader. Every chart and image binding name must
+be supplied, even for components the recipe does not select. Every supplied name must have the matching
+kind or an explicit ignore. A supplied name that is ignored must still be a chart or image output of this
+Run; an ignored name need not be supplied. Unknown headers,
+duplicate or ambiguous mappings, missing names and wrong kinds fail with `invalid-catalog` before builds.
+The same compiler check applies to planning, generation, workflow drift and nightly dispatch.
+
+Management recipe and bundle producers require toolchains built inside the Run on native Linux AMD64 and
+ARM64. The example above describes the existing pinned-tool route. Planning does not run AICR or prove
+coverage: a selected Helm component with no binding passes name checks but must fail
+AICR resolution. Bundles contain references, including one image-index reference for both architectures,
+not chart or image bytes. AICR runs offline without credentials; the rest of the Run and downstream installs
+use their separately scoped credentials. Values can name Secrets but cannot contain secret values.
+
+In-Run toolchain routes remain a separate implementation slice.
 
 ## Build tools and version stamps
 

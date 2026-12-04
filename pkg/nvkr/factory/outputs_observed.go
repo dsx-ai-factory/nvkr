@@ -125,6 +125,11 @@ func observeProducerPayload(ctx context.Context, plan *Plan, input Artifact, art
 	if err != nil {
 		return pipeline.ArtifactResult{}, err
 	}
+	if instruction.BuilderType == ir.BuilderReleaseInventory {
+		if err := observeInventoryProducer(ctx, plan, instruction, result, artifacts); err != nil {
+			return pipeline.ArtifactResult{}, err
+		}
+	}
 	if instruction.BuilderType == ir.BuilderPinnedTool && instruction.OutputType == ir.OutputOCILayout {
 		if err := observeAICRValidation(ctx, instruction, input.Path, result); err != nil {
 			return pipeline.ArtifactResult{}, err
@@ -215,6 +220,9 @@ func ObserveLifecyclePayload(ctx context.Context, plan *Plan, expected Lifecycle
 	verifyRawResults := func() error {
 		seen := map[string]bool{}
 		for _, inputID := range node.Inputs {
+			if containsString(node.InventoryInputs, inputID) {
+				continue
+			}
 			input := artifacts[inputID]
 			if input.BuildTarget == "" || input.Component == "" || input.Kind == "producer-result" || input.Kind == ArtifactReleaseCompanion {
 				continue
