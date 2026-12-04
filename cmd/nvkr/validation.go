@@ -45,7 +45,7 @@ func validationProgressReporter(c *cli.Context) validation.Reporter {
 }
 func cmdTestWithRunner(run validationRunner) *cli.Command {
 	command := &cli.Command{Name: "test", Aliases: []string{"validate"}, ArgsUsage: "[check-name]", Usage: "run configured diagnostic checks against a published source or complete local Run; retain original reports without qualification signing", Flags: []cli.Flag{
-		&cli.StringFlag{Name: "validation-config", Aliases: []string{"config"}, Usage: "independently selected validation profile JSON"},
+		&cli.StringFlag{Name: "validation-config", Aliases: []string{"config"}, Required: true, Usage: "independently selected validation profile JSON"},
 		&cli.StringFlag{Name: "workspace", Value: ".nvkr/validation", Usage: "private validation workspace"},
 	}, Action: func(c *cli.Context) error {
 		if c.NArg() > 1 || strings.TrimSpace(c.String("validation-config")) == "" || strings.TrimSpace(c.String("workspace")) == "" || c.NArg() == 1 && strings.TrimSpace(c.Args().First()) == "" {

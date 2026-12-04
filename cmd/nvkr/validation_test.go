@@ -362,3 +362,21 @@ func TestSuiteCommandCompatibility(t *testing.T) {
 		})
 	}
 }
+
+func TestSuiteCommandRequiresProfileBeforeNotice(t *testing.T) {
+	for _, name := range []string{"test", "validate"} {
+		t.Run(name, func(t *testing.T) {
+			var output, stderr bytes.Buffer
+			app := validationCLI(func(context.Context, string, string, lifecycle.QualificationRuntimeOptions) ([]testresults.Output, error) {
+				t.Fatal("missing profile reached runner")
+				return nil, nil
+			}, &output)
+			app.ErrWriter = &stderr
+			err := app.RunContext(t.Context(), []string{"nvkr", name})
+			assertLifecycleCommandCode(t, err, e.CodeUsage)
+			if output.Len() != 0 || stderr.Len() != 0 {
+				t.Fatalf("missing profile output: stdout=%q stderr=%q", &output, &stderr)
+			}
+		})
+	}
+}
