@@ -452,7 +452,7 @@ claim, and none of these checks establishes qualified reproduction, vulnerabilit
 ## Independent consumption
 
 Use a trusted cosign installation and an externally selected workflow identity/issuer. Artifact signatures and
-SLSA attestations are standard Sigstore v0.3 bundles under the cosign 3.1.3 contract. Select each required
+SLSA attestations are standard Sigstore v0.3 bundles under the cosign 3.1.6 contract. Select each required
 predicate explicitly at the deliverable's exact manifest reference. The examples use the current NVKE
 producer identity; historical Releases require their original independently trusted signer identity:
 
@@ -535,5 +535,5 @@ Earlier [hosted release history](https://github.com/dsx-ai-factory/nvkr/blob/a18
 the mixed-attestation discovery incident and its exact cosign interoperability limits. Historical
 layouts and unsigned loopback replays do not establish acceptance of the current publication format.
 
-See the pinned [cosign attestation options](https://github.com/sigstore/cosign/blob/v3.1.3/cmd/cosign/cli/options/attest_blob.go)
-and [verification options](https://github.com/sigstore/cosign/blob/v3.1.3/cmd/cosign/cli/options/verify.go) for the adapter's command contract.
+See the pinned [cosign attestation options](https://github.com/sigstore/cosign/blob/v3.1.6/cmd/cosign/cli/options/attest_blob.go)
+and [verification options](https://github.com/sigstore/cosign/blob/v3.1.6/cmd/cosign/cli/options/verify.go) for the adapter's command contract.

@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:feee7d25c4e20032d417b4d5007e26d4300e4a83bfad6f7f7304b822d0315390",
-  "catalogDigest": "sha256:b8e3494c11cd9c821aefb1a66fb290aca7c642cbca1ff5d8ed3e290aaf295943",
+  "catalogDigest": "sha256:bdbe4a377fe8b6694df723de5fc49834ef067c7f5a2edeb0406ae49c492eae90",
   "components": [
     "nktp-target-allocator-image"
   ],
