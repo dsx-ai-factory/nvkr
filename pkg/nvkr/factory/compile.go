@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"sort"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
@@ -241,6 +240,7 @@ func compileWithTargetStacksFor(ctx context.Context, definition authored.Definit
 	}
 	// Inventory inputs can name only chart/image packages. Compile those exact
 	// output requirements before binding inventory-containing bundle graphs.
+	buildsByOutput := make(map[string][]BuildPlan, len(definition.Outputs))
 	for pass := 0; pass < 2; pass++ {
 		for _, target := range definition.Outputs {
 			if err := ctx.Err(); err != nil {
@@ -268,10 +268,15 @@ func compileWithTargetStacksFor(ctx context.Context, definition authored.Definit
 					return nil, err
 				}
 				plan.Builds = append(plan.Builds, build)
+				buildsByOutput[target.Name] = append(buildsByOutput[target.Name], build)
 			}
 		}
 	}
-	sort.Slice(plan.Builds, func(i, j int) bool { return plan.Builds[i].Name < plan.Builds[j].Name })
+	// Preserve the pre-inventory Plan order, including native platform order.
+	plan.Builds = nil
+	for _, target := range definition.Outputs {
+		plan.Builds = append(plan.Builds, buildsByOutput[target.Name]...)
+	}
 	for _, tool := range definition.InternalTools {
 		selection := internalToolSelection(tool)
 		selectedStack := stack

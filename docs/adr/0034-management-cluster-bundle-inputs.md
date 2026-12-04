@@ -128,7 +128,10 @@ The inventory's `bindings` field names an `aicr.run/v1beta1` `ArtifactBindings` 
 must preserve the binding path and captured bytes; they cannot author, replace or remove them. NVKR reads the keys
 of `charts`, `images` and `ignoredArtifacts`, without interpreting values, overlays or component selection.
 Unknown API version or kind, malformed maps, ambiguous names and unknown input forms fail closed. At every
-Plan compilation boundary, including generation, drift checks and nightly dispatch, all three rules hold:
+Plan compilation boundary, including generation, drift checks and nightly dispatch, rule 3 holds.
+Rules 1 and 2 also hold when the producer declares `bindings`; the general inventory producer permits
+omitting it. The management catalog must supply the resolver's binding document as a prerequisite.
+The maintained inventory without `bindings` has no plan-time binding name/kind coverage:
 
 1. Every inventory name is in `charts` for a `helm-oci` output, in `images` for an `oci` output, or explicitly
    in `ignoredArtifacts`. A name cannot authorize a kind mismatch or ambiguous binding.

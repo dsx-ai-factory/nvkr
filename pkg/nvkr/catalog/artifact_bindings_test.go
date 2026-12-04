@@ -68,6 +68,7 @@ func TestArtifactBindingsMalformed(t *testing.T) {
 		{"null section", bindingsHeader + "charts: null", "charts"},
 		{"null binding", bindingsHeader + "charts: {chart: null}", "chart"},
 		{"scalar binding", bindingsHeader + "charts: {chart: target}", "chart"},
+		{"key anchor", bindingsHeader + "charts: {&k chart: {}}", "chart"},
 		{"anchor", bindingsHeader + "charts: {chart: &c {}}", "chart"},
 		{"merge", bindingsHeader + "charts: {<<: {chart: {}}}", "charts"},
 		{"second document", bindingsHeader + "---\n{}", "document"},

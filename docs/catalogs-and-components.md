@@ -407,7 +407,8 @@ replace `derivedOutputs` through explicit schema migration. No new delivery form
 The optional `bindings: recipes/artifacts/bindings.yaml` field reads an `aicr.run/v1beta1`
 `ArtifactBindings` document through the bounded catalog reader. Every chart and image binding name must
 be supplied, even for components the recipe does not select. Every supplied name must have the matching
-kind or an explicit ignore. Ignored entries still require chart/image outputs of this Run. Unknown headers,
+kind or an explicit ignore. A supplied name that is ignored must still be a chart or image output of this
+Run; an ignored name need not be supplied. Unknown headers,
 duplicate or ambiguous mappings, missing names and wrong kinds fail with `invalid-catalog` before builds.
 The same compiler check applies to planning, generation, workflow drift and nightly dispatch.
 

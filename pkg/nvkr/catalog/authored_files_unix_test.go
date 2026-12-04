@@ -26,7 +26,9 @@ func TestAuthoredFilesRefuseSpecialFiles(t *testing.T) {
 					t.Fatal(err)
 				}
 			} else {
-				listener, err := net.Listen("unix", name)
+				// Bind a short relative address: Darwin limits Unix socket paths.
+				t.Chdir(filepath.Dir(name))
+				listener, err := net.Listen("unix", filepath.Base(name))
 				if err != nil {
 					t.Fatal(err)
 				}
