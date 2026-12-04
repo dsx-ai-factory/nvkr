@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/internal/sourcegit"
+	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
@@ -51,7 +52,7 @@ func submoduleClosureFixture(t *testing.T) (ir.Node, string, RunOptions) {
 }
 
 func TestSubmoduleSnapshotAdmission(t *testing.T) {
-	for _, state := range []string{"unused", "used command", "used workdir command", "used mapped workdir command", "used workdir env", "used workdir patch", "used normalized output", "used patch", "used quoted patch", "outside patch", "ambiguous producer", "network producer", "writable source", "host vendor", "populated closure", "symlink into submodule", "receipt paths changed", "unsorted receipt paths", "cache used command"} {
+	for _, state := range []string{"unused", "used command", "used workdir command", "used mapped workdir command", "used sibling workdir command", "used mapped sibling workdir command", "used normalized sibling command", "used sibling output", "used workdir env", "used workdir patch", "used normalized output", "used patch", "used quoted patch", "outside patch", "ambiguous producer", "network producer", "writable source", "host vendor", "populated closure", "symlink into submodule", "receipt paths changed", "unsorted receipt paths", "cache used command"} {
 		t.Run(state, func(t *testing.T) {
 			fetch, dir, opts := submoduleClosureFixture(t)
 			var warning bytes.Buffer
@@ -73,6 +74,19 @@ func TestSubmoduleSnapshotAdmission(t *testing.T) {
 			case "used workdir env":
 				build.Workdir = "third-party"
 				build.Env = []ir.EnvVar{{Name: "INPUT", Value: "a/input"}}
+			case "used sibling workdir command", "used mapped sibling workdir command", "used normalized sibling command", "used sibling output":
+				build.Workdir = "third-party/tool"
+				build.Command = []string{"cat", "../a/input"}
+				if state == "used mapped sibling workdir command" {
+					build.Workdir = "/src/third-party/tool"
+				}
+				if state == "used normalized sibling command" {
+					build.Command = []string{"cat", "../tool/../a/input"}
+				}
+				if state == "used sibling output" {
+					build.Command = []string{"build"}
+					build.ArtifactPath = "../a/input"
+				}
 			case "used workdir patch":
 				build.Workdir = "third-party"
 				patch := "diff --git a/a/input b/a/input\nnew file mode 100644\n--- /dev/null\n+++ b/a/input\n@@ -0,0 +1 @@\n+new\n"
@@ -409,6 +423,161 @@ func TestSubmoduleSymlinkAliases(t *testing.T) {
 					}
 				} else if err != nil {
 					t.Fatalf("%s: %v", route, err)
+				}
+			}
+		})
+	}
+}
+
+func TestSubmoduleCacheRetainsVerifiedOmissions(t *testing.T) {
+	for _, descriptor := range []string{"absent", "empty"} {
+		for _, consumer := range []string{"unused", "explicit input"} {
+			t.Run(descriptor+"/"+consumer, func(t *testing.T) {
+				fetch, dir, opts := submoduleClosureFixture(t)
+				if err := ensureSourceClosure(fetch, dir, opts, nil); err != nil {
+					t.Fatal(err)
+				}
+				opts.sources = newPreparedSourceCache()
+				defer opts.sources.close()
+				var warning bytes.Buffer
+				opts.Stderr = &warning
+				build := completeTestBuild(ir.Node{ID: "build", Kind: ir.KindBuild, Component: "fixture"}, fetch)
+				if _, err := materializeSource(build, opts); err != nil {
+					t.Fatal(err)
+				}
+				warning.Reset()
+				// Replace both checkout metadata and descriptor, then clear the
+				// descriptive receipt. Neither may erase the cached omission set.
+				for _, name := range []string{".git", ".gitmodules"} {
+					if err := os.Rename(filepath.Join(dir, name), filepath.Join(t.TempDir(), "saved")); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if descriptor == "empty" {
+					if err := os.WriteFile(filepath.Join(dir, ".gitmodules"), nil, 0644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				path, _ := sourceReceiptPath(opts.SourceRoot, fetch.Dest)
+				receipt, _, err := readSourceReceiptContext(t.Context(), path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				receipt.IgnoredSubmodules = nil
+				if err := writeSourceReceiptContext(t.Context(), path, receipt); err != nil {
+					t.Fatal(err)
+				}
+				if consumer == "explicit input" {
+					build.Command = []string{"cat", "third-party/a/input"}
+				}
+				result, err := materializeSource(build, opts)
+				if result != nil {
+					result.cleanup()
+				}
+				if code(err) != e.CodeEngineCapability || warning.Len() != 0 {
+					t.Fatalf("cache admitted replaced omission policy: %v, warning %q", err, warning.String())
+				}
+			})
+		}
+	}
+}
+
+func TestSourceSnapshotTransportedEmptySubmoduleDescriptor(t *testing.T) {
+	for _, state := range []string{"empty", "empty cached", "nonempty", "recorded omissions", "changed closure"} {
+		t.Run(state, func(t *testing.T) {
+			fetch, dir, opts := pristineClosureFixture(t)
+			opts = withDefaults(opts)
+			if err := os.WriteFile(filepath.Join(dir, ".gitmodules"), nil, 0644); err != nil {
+				t.Fatal(err)
+			}
+			for _, args := range [][]string{{"add", ".gitmodules"}, {"-c", "user.name=Test", "-c", "user.email=test@example.test", "-c", "commit.gpgsign=false", "commit", "-qm", "empty descriptor"}} {
+				cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...)
+				var err error
+				cmd.Env, err = sourcegit.Baseline(os.Getenv("PATH"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if raw, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("git %v: %s / %v", args, raw, err)
+				}
+			}
+			var err error
+			fetch.Commit, err = gitOut(t.Context(), dir, "rev-parse", "HEAD")
+			if err != nil {
+				t.Fatal(err)
+			}
+			fetch.TreeHash, err = gitOut(t.Context(), dir, "rev-parse", "HEAD^{tree}")
+			if err != nil {
+				t.Fatal(err)
+			}
+			fetch.VendorSpecDigest, err = fetchVendorSpecDigest(fetch)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := ensureSourceClosure(fetch, dir, opts, nil); err != nil {
+				t.Fatal(err)
+			}
+			originalRoot := filepath.Dir(opts.SourceRoot)
+			receiptPath, _ := sourceReceiptPath(opts.SourceRoot, fetch.Dest)
+			receiptRelative, err := filepath.Rel(originalRoot, receiptPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			archive := filepath.Join(originalRoot, "source.tar")
+			members := []string{filepath.Join("src", fetch.Dest), receiptRelative}
+			if err := transportarchive.Pack(t.Context(), archive, originalRoot, members); err != nil {
+				t.Fatal(err)
+			}
+			restoredRoot := t.TempDir()
+			opts.SourceRoot = filepath.Join(restoredRoot, "src")
+			if err := transportarchive.Unpack(t.Context(), archive, restoredRoot, members); err != nil {
+				t.Fatal(err)
+			}
+			dir = filepath.Join(opts.SourceRoot, fetch.Dest)
+			if _, err := os.Lstat(filepath.Join(dir, ".git")); !os.IsNotExist(err) {
+				t.Fatalf("ordinary carrier retained Git metadata: %v", err)
+			}
+			receiptPath, _ = sourceReceiptPath(opts.SourceRoot, fetch.Dest)
+			receipt, _, err := readSourceReceiptContext(t.Context(), receiptPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := e.Code("")
+			switch state {
+			case "empty cached":
+				opts.sources = newPreparedSourceCache()
+				defer opts.sources.close()
+			case "nonempty":
+				if err := os.WriteFile(filepath.Join(dir, ".gitmodules"), []byte("[submodule \"nested\"]\npath = nested\n"), 0644); err != nil {
+					t.Fatal(err)
+				}
+				// Even a matching closure receipt cannot admit a nonempty
+				// descriptor without checkout metadata.
+				receipt.ClosureDigest, err = sourceTreeDigestContext(t.Context(), dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want = e.CodeEngineCapability
+			case "recorded omissions":
+				receipt.IgnoredSubmodules = []string{"nested"}
+				want = e.CodeEngineCapability
+			case "changed closure":
+				if err := os.WriteFile(filepath.Join(dir, "input"), []byte("changed"), 0644); err != nil {
+					t.Fatal(err)
+				}
+				want = e.CodeBuildFailed
+			}
+			if err := writeSourceReceiptContext(t.Context(), receiptPath, receipt); err != nil {
+				t.Fatal(err)
+			}
+			build := completeTestBuild(ir.Node{ID: "build", Kind: ir.KindBuild, Component: "fixture"}, fetch)
+			for range 2 {
+				result, err := materializeSource(build, opts)
+				if code(err) != want {
+					t.Fatalf("transported closure: %v, want code %s", err, want)
+				}
+				if result != nil {
+					result.cleanup()
 				}
 			}
 		})

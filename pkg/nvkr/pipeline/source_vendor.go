@@ -363,6 +363,9 @@ func replaceVendoredSource(ctx context.Context, checkout *os.File, source, befor
 	if len(ignored) != 0 && len(ignored[0]) != 0 {
 		original, err := readRegularBeneathContext(ctx, path, ".gitmodules", 64<<10)
 		if err != nil {
+			if ctx.Err() != nil {
+				return e.Wrap(e.CodeTimeout, ctx.Err(), "vendor source submodule descriptor inspection canceled")
+			}
 			return e.New(e.CodeEngineCapability, "vendor source submodule descriptor is unavailable")
 		}
 		originalFile, originalInfo, err := securepath.OpenChild(checkout, ".gitmodules", false)
@@ -379,6 +382,9 @@ func replaceVendoredSource(ctx context.Context, checkout *os.File, source, befor
 			return e.New(e.CodeEngineCapability, "vendor result changed the pinned submodule descriptor mode")
 		}
 		result, err := readRegularBeneathContext(ctx, source, ".gitmodules", 64<<10)
+		if err != nil && ctx.Err() != nil {
+			return e.Wrap(e.CodeTimeout, ctx.Err(), "vendor result submodule descriptor inspection canceled")
+		}
 		if err != nil || !bytes.Equal(original, result) {
 			return e.New(e.CodeEngineCapability, "vendor result changed the pinned submodule descriptor")
 		}

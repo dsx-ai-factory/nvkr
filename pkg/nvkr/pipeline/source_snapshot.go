@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -49,9 +50,10 @@ type sourceReceipt struct {
 }
 
 type materializedSource struct {
-	Dir         string
-	InputDigest string
-	cleanup     func()
+	Dir               string
+	InputDigest       string
+	ignoredSubmodules []string
+	cleanup           func()
 }
 
 type preparedSourceEntry struct {
@@ -137,7 +139,7 @@ func (c *preparedSourceCache) materialize(n ir.Node, opts RunOptions) (*material
 	if !exists {
 		return nil, e.New(e.CodeBuildFailed, "build source has no fetch receipt")
 	}
-	paths, err := sourceSubmodules(opts.ctx(), src, receipt.IgnoredSubmodules)
+	paths, err := sourceBuildSubmodules(opts.ctx(), src, receipt.IgnoredSubmodules)
 	if err != nil {
 		return nil, err
 	}
@@ -168,6 +170,12 @@ func (c *preparedSourceCache) materialize(n ir.Node, opts RunOptions) (*material
 		}
 		if entry.err != nil {
 			return nil, entry.err
+		}
+		if !slices.Equal(paths, entry.value.ignoredSubmodules) {
+			return nil, e.New(e.CodeEngineCapability, "source submodule omissions differ from the verified private snapshot")
+		}
+		if err := admitSubmoduleBuild(n, entry.value.ignoredSubmodules); err != nil {
+			return nil, err
 		}
 		opts.progress.printf("[source] build %s — reused the run's exact verified private snapshot\n", n.Component)
 		return &materializedSource{Dir: entry.value.Dir, InputDigest: entry.value.InputDigest, cleanup: func() {}}, nil
@@ -386,7 +394,7 @@ func materializeSourceUncached(n ir.Node, opts RunOptions) (*materializedSource,
 	if receipt.Schema != sourceReceiptSchema || receipt.Commit != n.SourceCommit || receipt.TreeHash != n.SourceTreeHash || receipt.VendorSpecDigest != n.VendorSpecDigest {
 		return nil, e.New(e.CodeBuildFailed, "build %q source receipt does not match its pinned source declaration", n.Component)
 	}
-	ignored, err := sourceSubmodules(opts.ctx(), src, receipt.IgnoredSubmodules)
+	ignored, err := sourceBuildSubmodules(opts.ctx(), src, receipt.IgnoredSubmodules)
 	if err != nil {
 		return nil, err
 	}
@@ -504,7 +512,7 @@ func materializeSourceUncached(n ir.Node, opts RunOptions) (*materializedSource,
 	opts.progress.printf("[source] build %s — source preparation complete in %s\n",
 		n.Component, time.Since(totalStarted).Round(time.Millisecond))
 	warnIgnoredSubmodules(opts.Stderr, n, ignored)
-	return &materializedSource{Dir: dir, InputDigest: inputDigest, cleanup: cleanup}, nil
+	return &materializedSource{Dir: dir, InputDigest: inputDigest, ignoredSubmodules: slices.Clone(ignored), cleanup: cleanup}, nil
 }
 
 func applyPatches(n ir.Node, dir string, opts RunOptions) error {

@@ -24,19 +24,24 @@ import (
 )
 
 // sourceSubmodules uses the normal Git owner even for a descriptor-held root.
-// Only plain snapshots with neither a descriptor nor recorded omissions may
-// lack Git metadata. Receipt paths are descriptive, never proof of omission.
+// Sources with neither a descriptor nor recorded omissions retain their existing
+// admission path without new Git queries. Receipt paths are descriptive, never
+// proof of omission.
 func sourceSubmodules(ctx context.Context, root string, expected ...[]string) ([]string, error) {
 	if len(expected) > 0 && !sourcegit.ValidSubmodulePaths(expected[0]) {
 		return nil, e.New(e.CodeEngineCapability, "source receipt has invalid ignored submodule paths")
 	}
 	info, err := os.Lstat(filepath.Join(root, ".git"))
-	if os.IsNotExist(err) && (len(expected) == 0 || len(expected[0]) == 0) {
-		if _, descriptorErr := os.Lstat(filepath.Join(root, ".gitmodules")); os.IsNotExist(descriptorErr) {
+	if (err != nil && !os.IsNotExist(err)) || (err == nil && !info.IsDir()) {
+		return nil, e.New(e.CodeEngineCapability, "source submodule inspection requires plain Git metadata")
+	}
+	if _, descriptorErr := os.Lstat(filepath.Join(root, ".gitmodules")); os.IsNotExist(descriptorErr) {
+		if len(expected) == 0 || len(expected[0]) == 0 {
 			return nil, nil
 		}
+		return nil, e.New(e.CodeEngineCapability, "source receipt records ignored submodules without a .gitmodules descriptor")
 	}
-	if err != nil || !info.IsDir() {
+	if err != nil {
 		return nil, e.New(e.CodeEngineCapability, "source submodule inspection requires plain Git metadata")
 	}
 	opts := RunOptions{Ctx: ctx}
@@ -70,6 +75,23 @@ func sourceSubmodules(ctx context.Context, root string, expected ...[]string) ([
 		return nil, e.New(e.CodeEngineCapability, "source receipt ignored submodules differ from its pinned checkout")
 	}
 	return paths, nil
+}
+
+// Ordinary transported closures omit Git metadata. At the build boundary only,
+// permit an empty regular descriptor with no recorded omissions; materialization
+// still authenticates the complete closure against its fetch receipt. Checkout
+// admission and sources recording any omissions continue to require Git.
+func sourceBuildSubmodules(ctx context.Context, root string, expected []string) ([]string, error) {
+	if _, err := os.Lstat(filepath.Join(root, ".git")); os.IsNotExist(err) && len(expected) == 0 {
+		raw, readErr := readRegularBeneathContext(ctx, root, ".gitmodules", 0)
+		if ctx.Err() != nil {
+			return nil, e.Wrap(e.CodeTimeout, ctx.Err(), "source submodule descriptor inspection canceled")
+		}
+		if readErr == nil && len(raw) == 0 {
+			return nil, nil
+		}
+	}
+	return sourceSubmodules(ctx, root, expected)
 }
 
 // sourceClosureSubmodules permits metadata-free private closures only at hash
@@ -109,9 +131,23 @@ func admitSubmoduleBuild(n ir.Node, paths []string) error {
 	if err := refuseSubmoduleMentions(paths, declarations); err != nil {
 		return err
 	}
-	workdirPrefix := filepath.ToSlash(filepath.Clean(strings.TrimPrefix(n.Workdir, "/src/"))) + "/"
+	workdir := strings.TrimPrefix(n.Workdir, "/src/")
+	if workdir == "/src" {
+		workdir = "."
+	}
+	if workdir == "" {
+		workdir = "."
+	}
+	for _, input := range append(slices.Clone(n.Command), n.WriteDir, n.ArtifactPath) {
+		if !filepath.IsAbs(input) {
+			input = filepath.Join(workdir, input)
+		}
+		if err := sourcegit.RefuseSubmoduleInputs(paths, []string{strings.TrimPrefix(input, "/src/")}); err != nil {
+			return err
+		}
+	}
 	for _, path := range paths {
-		if relative, ok := strings.CutPrefix(path, workdirPrefix); ok {
+		if relative, err := filepath.Rel(workdir, path); err == nil {
 			if err := refuseSubmoduleMentions([]string{relative}, declarations); err != nil {
 				return e.New(e.CodeEngineCapability, "selected build input needs submodule %s, which is not fetched", path)
 			}

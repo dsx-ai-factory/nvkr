@@ -80,7 +80,7 @@ func sourceFetchGitOut(opts RunOptions, dir string, args ...string) (result stri
 	if err != nil {
 		return "", err
 	}
-	command := []string{"--no-replace-objects", "--literal-pathspecs", "--no-pager", "-C", path}
+	command := []string{"-C", path}
 	files := []*os.File{opts.fetchDirectory}
 	if opts.fetchGitDirectory != nil {
 		if err := recheckSourceFetchGitDirectory(opts); err != nil {
@@ -142,9 +142,11 @@ func sourceFetchGitOut(opts RunOptions, dir string, args ...string) (result stri
 		}
 		// Seed assembly binds copied Git objects, index and HEAD in separate
 		// metadata-only steps. These operations never inspect a nested worktree.
-		// All operational reads and closure issuance inspect the completed source.
+		// Inspect operational reads only when a descriptor exists. Ordinary
+		// sources retain their existing admission and Git invocation sequence.
 		metadataOnly := len(args) > 0 && (args[0] == "init" || args[0] == "fsck" || args[0] == "read-tree" || args[0] == "update-ref")
-		if !metadataOnly {
+		_, descriptorErr := os.Lstat(filepath.Join(rootPath, ".gitmodules"))
+		if !metadataOnly && !os.IsNotExist(descriptorErr) {
 			searchPath, err := sourcegit.SearchPath(admitted)
 			if err != nil {
 				return "", err
@@ -154,7 +156,8 @@ func sourceFetchGitOut(opts RunOptions, dir string, args ...string) (result stri
 				return "", err
 			}
 			public = append(public, "HOME="+homePath, "XDG_CONFIG_HOME="+homePath, "GIT_ALLOW_PROTOCOL=https:file")
-			if _, err := sourcegit.CheckSubmodules(opts.ctx(), rootPath, executable, public, command, files...); err != nil {
+			inspection := append([]string{"--no-replace-objects", "--literal-pathspecs", "--no-pager"}, command...)
+			if _, err := sourcegit.CheckSubmodules(opts.ctx(), rootPath, executable, public, inspection, files...); err != nil {
 				return "", err
 			}
 		}

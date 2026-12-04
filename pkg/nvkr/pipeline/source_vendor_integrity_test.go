@@ -355,6 +355,72 @@ func TestSourceVendorPreservesSubmoduleBoundaryCode(t *testing.T) {
 	}
 }
 
+// Observe existing context checkpoints for deterministic faults during I/O,
+// without adding production hooks or racing filesystem mutation with a walker.
+type sourceErrBoundaryContext struct {
+	context.Context
+	beforeErr func()
+}
+
+func (ctx sourceErrBoundaryContext) Err() error {
+	ctx.beforeErr()
+	return ctx.Context.Err()
+}
+
+func TestSourceVendorSubmoduleDescriptorReadCancellation(t *testing.T) {
+	for _, target := range []string{"source", "result"} {
+		t.Run(target, func(t *testing.T) {
+			_, checkoutPath, _ := submoduleClosureFixture(t)
+			before, err := sourceTreeDigestContext(t.Context(), checkoutPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkout, _, err := securepath.OpenDirectory(checkoutPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer checkout.Close()
+			returned := t.TempDir()
+			paths := []string{"third-party/a", "third-party/z"}
+			if err := copySourceTreeContext(t.Context(), checkoutPath, returned, 0, paths); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(returned, "new-vendor-output"), []byte("must not copy back"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			// Measure the actual validation prefix instead of relying on a
+			// fixed number of walker or bounded-reader context checkpoints.
+			checks := 0
+			counter := sourceErrBoundaryContext{Context: t.Context(), beforeErr: func() { checks++ }}
+			if _, err := sourceTreeManifestContext(counter, returned, paths); err != nil {
+				t.Fatal(err)
+			}
+			if target == "result" {
+				if _, err := readRegularBeneathContext(counter, checkoutPath, ".gitmodules", 64<<10); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cancelAt := checks + 1
+			checks = 0
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			fault := sourceErrBoundaryContext{Context: ctx, beforeErr: func() {
+				checks++
+				if checks == cancelAt {
+					cancel()
+				}
+			}}
+			err = replaceVendoredSource(fault, checkout, returned, before, paths)
+			if code(err) != e.CodeTimeout || !strings.Contains(err.Error(), "vendor "+target+" submodule descriptor inspection canceled") {
+				t.Fatalf("descriptor cancellation misclassified: %v", err)
+			}
+			if after, err := sourceTreeDigestContext(t.Context(), checkoutPath); err != nil || after != before {
+				t.Fatalf("cancellation modified checkout: %s / %v", after, err)
+			}
+		})
+	}
+}
+
 func TestSourceVendorRefusesSubmoduleDescriptorModeBeforeCopyBack(t *testing.T) {
 	for _, mode := range []os.FileMode{0744, 0755} {
 		t.Run(fmt.Sprintf("mode=%o", mode), func(t *testing.T) {

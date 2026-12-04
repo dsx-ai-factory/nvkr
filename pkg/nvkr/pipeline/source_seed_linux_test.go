@@ -21,6 +21,60 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
+func TestSharedSourceSeedCopyPreservesSubmoduleBoundaryCode(t *testing.T) {
+	for _, state := range []string{"symlink", "gitlink ancestor"} {
+		t.Run(state, func(t *testing.T) {
+			seed, directory, options := submoduleClosureFixture(t)
+			seed.Kind, seed.Repo = ir.KindFetch, "https://example.invalid/source"
+			if err := ensureSourceClosure(seed, directory, options, nil); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(filepath.Dir(options.SourceRoot))
+			workspace, err := HoldSourceWorkspace(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = workspace.Close() })
+			ctx, root, release, err := workspace.borrow(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer release()
+			consumer := seed
+			consumer.ID, consumer.Dest = "consumer-fetch", "consumer-source"
+			consumerPath := filepath.Join("consumer", consumer.Dest)
+			injected := false
+			fault := sourceErrBoundaryContext{Context: ctx, beforeErr: func() {
+				if injected {
+					return
+				}
+				if _, err := os.Lstat(consumerPath); err != nil {
+					return
+				}
+				// The consumer is created only after seed authentication.
+				// Mutate at the copy's first context checkpoint so this test
+				// reaches the seed-copy error mapping, not an earlier check.
+				injected = true
+				name, target := "alias", "third-party/a/input"
+				if state == "gitlink ancestor" {
+					name, target = "third-party", "input"
+				}
+				if err := os.Symlink(target, filepath.Join(directory, name)); err != nil {
+					t.Fatal(err)
+				}
+			}}
+			err = seedSourceWorkspace(fault, root, seed, "src", consumer, "consumer", "linux/"+runtime.GOARCH, nil)
+			if !injected || code(err) != e.CodeEngineCapability {
+				t.Fatalf("seed copy masked boundary code (injected=%t): %v", injected, err)
+			}
+			path, _ := sourceReceiptPath("consumer", consumer.Dest)
+			if _, err := os.Lstat(path); !os.IsNotExist(err) {
+				t.Fatalf("failed seed copy issued receipt: %v", err)
+			}
+		})
+	}
+}
+
 func TestSharedSourceSeedAuthenticatesEachConsumer(t *testing.T) {
 	for _, transport := range []bool{false, true} {
 		for _, scenario := range []string{"same vendor", "shallow same vendor", "shallow different vendor", "different vendor", "different vendor with hidden index entries", "different vendor with attributes", "different vendor with sparse checkout", "corrupt Git object", "object alternates", "different platform", "unknown platform", "repository mismatch", "commit mismatch", "tree mismatch", "closure drift", "missing receipt", "occupied destination", "symlink destination", "canceled"} {
