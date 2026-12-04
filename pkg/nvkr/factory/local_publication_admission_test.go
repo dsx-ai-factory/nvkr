@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -361,5 +362,28 @@ func TestLocalPublicationDirectNodeSharesTheProfileRefusals(t *testing.T) {
 	t.Setenv("GITHUB_ACTIONS", "")
 	if _, err := productionOCISigner(t.Context(), plan, node, artifacts); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A directly executed operation of a profile Plan needs its Run's start;
+// without it, it is refused before any output.
+func TestLocalPublicationExecuteNodeRequiresItsRun(t *testing.T) {
+	plan := localPublicationPlan(t)
+	for _, tc := range []struct {
+		name, started string
+		code          e.Code
+	}{
+		{"outside the Run", "", e.CodeEngineCapability},
+		{"unparsed start", "yesterday", e.CodeUsage},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			t.Setenv(localRunStartedVariable, tc.started)
+			err := ExecuteNode(t.Context(), plan, planNode(plan, "package/release").ID, io.Discard, io.Discard)
+			assertFactoryErrorCode(t, err, tc.code)
+			if _, statErr := os.Stat(".nvkr"); !os.IsNotExist(statErr) {
+				t.Fatal("refused operation wrote output", statErr)
+			}
+		})
 	}
 }
