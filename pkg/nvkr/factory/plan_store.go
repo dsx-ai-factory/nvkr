@@ -91,49 +91,60 @@ func isPlanStoreScript(name string) bool { return isPlanStorePath(name) && path.
 // Other manifests describe shared-file ownership, not executable authority.
 // Inspect only the finite producer namespace, never arbitrary repository paths.
 func planStoreOwners(ctx context.Context, root string, except ...string) (map[string]planStoreOwner, error) {
+	owners, _, err := planStoreOwnership(ctx, root, except...)
+	return owners, err
+}
+
+// Keep present bundles even when their manifests own no shared records.
+func planStoreOwnership(ctx context.Context, root string, except ...string) (map[string]planStoreOwner, map[string]bool, error) {
 	result := map[string]planStoreOwner{}
+	bundles := map[string]bool{}
 	if err := validateGeneratedDirectoryChain(root, ".github"); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	directory, _, err := securepath.OpenDirectory(filepath.Join(root, ".github"))
 	if err != nil {
-		return nil, e.Wrap(e.CodePipelineDrift, err, "opening shared Plan owners")
+		return nil, nil, e.Wrap(e.CodePipelineDrift, err, "opening shared Plan owners")
 	}
 	defer func() { _ = directory.Close() }()
 	entries, err := directory.ReadDir(maxGeneratedDirEntries + 1)
 	if (err != nil && !errors.Is(err, io.EOF)) || len(entries) > maxGeneratedDirEntries {
-		return nil, e.New(e.CodePipelineDrift, "shared Plan owners exceed directory bound")
+		return nil, nil, e.New(e.CodePipelineDrift, "shared Plan owners exceed directory bound")
 	}
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
-			return nil, e.Wrap(e.CodeTimeout, err, "reading shared Plan owners")
+			return nil, nil, e.Wrap(e.CodeTimeout, err, "reading shared Plan owners")
 		}
 		layout, ok := githubWorkflowNamespace(".github/workflows/" + entry.Name() + ".yml")
 		if !ok || slices.Contains(except, layout.manifestPath) {
 			continue
 		}
+		if _, err := os.Lstat(filepath.Join(root, layout.manifestPath)); errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		owner := &GeneratedBundle{Engine: EngineGitHub, WorkflowPath: layout.workflowPath, ManifestPath: layout.manifestPath, PlanPath: layout.planPath}
 		members, err := priorGeneratedMembers(ctx, root, owner)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
+		bundles[entry.Name()] = true
 		for _, member := range members {
 			if !isPlanStorePath(member.Path) {
 				continue
 			}
 			prior := result[member.Path]
 			if prior.Member.Path != "" && prior.Member.SHA256 != member.SHA256 {
-				return nil, e.New(e.CodePipelineDrift, "shared Plan owners disagree on full digest for %s", member.Path)
+				return nil, nil, e.New(e.CodePipelineDrift, "shared Plan owners disagree on full digest for %s", member.Path)
 			}
 			prior.Member = member
 			prior.Bundles = append(prior.Bundles, entry.Name())
 			result[member.Path] = prior
 			if len(result) > maxGeneratedDirEntries {
-				return nil, e.New(e.CodePipelineDrift, "shared Plan store exceeds member bound")
+				return nil, nil, e.New(e.CodePipelineDrift, "shared Plan store exceeds member bound")
 			}
 		}
 	}
-	return result, nil
+	return result, bundles, nil
 }
 
 // Store-wide admission belongs to generation and drift checks, never Plan loads.
