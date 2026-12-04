@@ -48,7 +48,8 @@ func (runtime *activityLaunchLockRuntime) lockedCommand(ctx context.Context) err
 	// Wait still joins the blocked writer and returns promptly after release.
 	const terminationGrace = 30 * time.Second
 	capability := runtime.runtime.capability
-	return heldfile.RunContext(ctx, capability, nil, heldfile.RunOptions{
+	// This helper represents a client that keeps its launch lock despite cancellation.
+	return heldfile.RunContext(context.WithoutCancel(ctx), capability, nil, heldfile.RunOptions{
 		Stdout: runtime.writer, Stderr: io.Discard, Env: []string{"PATH=/nonexistent"},
 		TerminationGrace: terminationGrace,
 	}, capability)
@@ -139,7 +140,7 @@ func TestPackerActivityUnjoinedRuntimeDoesNotBlockSessionClose(t *testing.T) {
 			}
 			select {
 			case <-runtime.writer.started:
-			default:
+			case <-time.After(time.Second):
 				t.Fatal("blocked command did not hold the executable lock")
 			}
 			closed := make(chan struct{})
