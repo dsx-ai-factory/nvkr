@@ -185,6 +185,12 @@ bin/nvkr catalog pin --catalog inputs/catalogs/nvke --tag v1.57.2 syft-module-ta
 bin/nvkr catalog bump --catalog inputs/catalogs/nvke syft-module-tags cosign-module-tags
 ```
 
+`syft-module-tags` currently has the exact constraint `1.57.2`, matching the other
+Syft catalog selections in the security refresh. Its bump command cannot advance
+beyond that version until the authored constraint is changed. To select a later
+release, update the constraint first, refresh the lock through `catalog pin` or
+`catalog bump`, and review both architectures' archive and executable digests.
+
 Regenerate the workflow after changing the lock. Each Environment configures one
 `publication.repositoryPrefix`; the release index and SBOMs live under `<repositoryPrefix>/releases`, while each output has its own sibling repository. Publication writes the
 root by digest and records `<prefix>/<output>@sha256:…`. No mutable tag is updated automatically.

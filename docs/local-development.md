@@ -321,8 +321,9 @@ bash scripts/nvke-full-arm64-local.sh first-tools 1 tools
 ```
 
 The bundle contains Linux ARM64 Helm 4.2.4, kubectl 1.36.0, clusterctl 1.13.6,
-ORAS 1.3.3 and Kind 0.32.0, matching
-[NVKE's pinned installer declarations](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/make/tool-versions.mk).
+ORAS 1.3.6 and Kind 0.32.0. NVKR advances ORAS for the security refresh;
+[NVKE's pinned installer declarations](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/make/tool-versions.mk)
+still select ORAS 1.3.3, so the bundle does not promise exact version parity.
 See [catalog producers](../inputs/catalogs/tools/registry.yaml)
 and generated pins for exact commits, compiler and preparation instructions.
 
