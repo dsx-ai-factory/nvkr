@@ -149,8 +149,9 @@ run URL and tested commit in your PR.
 
 ### Enable the merge queue (repository administrators)
 
-After the merge-group workflow change reaches `main`, edit the active repository
-ruleset targeting `main` under **Settings → Rules → Rulesets** and enable **Require
+After the merge-group workflow change reaches `main`, confirm that the CLI
+interface-gate fix is present and the full push-to-`main` gate succeeds. Then edit
+the active repository ruleset targeting `main` under **Settings → Rules → Rulesets** and enable **Require
 merge queue** (`merge_queue`). Keep the required `gate` check from GitHub Actions,
 the existing review requirements, and squash merging enabled. Start with these
 recommended settings:
@@ -167,8 +168,10 @@ recommended settings:
 
 These values serialize queue builds and merge one PR at a time; the timeout allows
 runner scheduling plus the full gate. This is an administrator follow-up, not a
-setting applied by the workflow. Queue operation still needs a live queued PR to
-verify it. See [GitHub's merge queue settings](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#require-merge-queue).
+setting applied by the workflow. Verify the first queued PR by checking that its
+workflow event is `merge_group`, that `gate` succeeds on the merge-group commit SHA,
+and that the queued entry merges. Retain the Run URL and group SHA; a green PR or
+push run alone does not verify the queue path. See [GitHub's merge queue settings](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#require-merge-queue).
 
 ## Signing your commits
 

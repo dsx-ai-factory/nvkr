@@ -41,31 +41,35 @@ type mergeGateJob struct {
 	} `json:"strategy"`
 }
 
+type mergeGateWorkflow struct {
+	On map[string]struct {
+		Types    []string `json:"types"`
+		Branches []string `json:"branches"`
+	} `json:"on"`
+	Concurrency struct {
+		Group            string `json:"group"`
+		CancelInProgress string `json:"cancel-in-progress"`
+	} `json:"concurrency"`
+	Jobs map[string]mergeGateJob `json:"jobs"`
+}
+
 func TestMergeGateQueueAdmission(t *testing.T) {
-	raw, err := os.ReadFile("../../.github/workflows/merge-gate.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow struct {
-		On map[string]struct {
-			Types []string `json:"types"`
-		} `json:"on"`
-		Concurrency struct {
-			Group            string `json:"group"`
-			CancelInProgress string `json:"cancel-in-progress"`
-		} `json:"concurrency"`
-	}
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	workflow := readMergeGateWorkflow(t)
 	if !slices.Equal(workflow.On["merge_group"].Types, []string{"checks_requested"}) {
 		t.Fatal("required gate must run when the merge queue requests checks")
+	}
+	for _, event := range []string{"pull_request", "push", "merge_group"} {
+		t.Run(event, func(t *testing.T) {
+			if !slices.Equal(workflow.On[event].Branches, []string{"main"}) {
+				t.Fatalf("%s must retain its trigger targeting main", event)
+			}
+		})
 	}
 	if workflow.Concurrency.Group != "${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}" ||
 		workflow.Concurrency.CancelInProgress != "${{ github.event_name == 'pull_request' }}" {
 		t.Fatal("queue runs must be keyed by commit and must not cancel earlier queue checks")
 	}
-	classifier := readMergeGateJobs(t)["check-paths"]
+	classifier := workflow.Jobs["check-paths"]
 	changes := slices.IndexFunc(classifier.Steps, func(step mergeGateStep) bool { return step.ID == "changes" })
 	if changes < 0 || classifier.Steps[changes].If != "github.event_name == 'pull_request'" {
 		t.Fatal("merge groups must not invoke PR path filtering")
@@ -110,17 +114,20 @@ func TestZizmorDiagnosticTimeoutBudget(t *testing.T) {
 
 func readMergeGateJobs(t *testing.T) map[string]mergeGateJob {
 	t.Helper()
+	return readMergeGateWorkflow(t).Jobs
+}
+
+func readMergeGateWorkflow(t *testing.T) mergeGateWorkflow {
+	t.Helper()
 	raw, err := os.ReadFile("../../.github/workflows/merge-gate.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var workflow struct {
-		Jobs map[string]mergeGateJob `json:"jobs"`
-	}
+	var workflow mergeGateWorkflow
 	if err := yaml.Unmarshal(raw, &workflow); err != nil {
 		t.Fatal(err)
 	}
-	return workflow.Jobs
+	return workflow
 }
 
 // mergeGatePairs is the aggregate gate's inventory: each check and its skip
