@@ -172,6 +172,10 @@ modified or unowned copies. Hosted execution of the regenerated bundles remains 
 The generated shared `index.json` links each GitHub execution job/step to its frozen producer record,
 exact script files and owning bundle workflows. Identical operations share one entry across bundles;
 exact command operands remain in the step record. Plan loads do not consult this descriptive index.
+`run index --root` reconstructs the same JSON without consulting the stored index or writing files.
+`TestReadPlanStoreIndexMaintained`, `TestReadPlanStoreIndex` and `TestRunIndex` cover committed-byte equality,
+shared ownership, missing/damaged stored indexes, damaged navigation inputs, cancellation and no partial output.
+The index remains committed; gate artifacts and hosted Run attachments are not implemented by this command.
 `TestGitHubScriptIndexConnectsJobsToExactCommands` covers flat/partition routing, byte-exact script references,
 shared job and bundle-user lookup, and separate object/navigation drift without adding a Plan-loader dependency.
 Bundle independence contracts cover damaged neighboring private Plans and workflows; each bundle checks its own job mapping.

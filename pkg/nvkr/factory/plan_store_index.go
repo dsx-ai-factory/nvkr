@@ -23,6 +23,24 @@ import (
 // and their owners. Loads authenticate their own manifests without consulting it.
 const PlanStoreIndexPath = PlanStoreDirectory + "/index.json"
 
+// ReadPlanStoreIndex reconstructs descriptive navigation from the repository's
+// owning manifests and frozen records. It does not read the stored index, write
+// files, resolve catalogs, or confer execution authority.
+func ReadPlanStoreIndex(ctx context.Context, root string) ([]byte, error) {
+	if ctx == nil || strings.TrimSpace(root) == "" {
+		return nil, e.New(e.CodeUsage, "Plan-store navigation requires context and repository root")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, e.Wrap(e.CodeTimeout, err, "reading Plan-store navigation")
+	}
+	raw, err := planStoreIndex(ctx, root)
+	var coded *e.Error
+	if err != nil && !errors.As(err, &coded) {
+		return nil, e.Wrap(e.CodePipelineDrift, err, "reading Plan-store navigation")
+	}
+	return raw, err
+}
+
 type planStoreOwner struct {
 	Member  GeneratedMember
 	Bundles []string
