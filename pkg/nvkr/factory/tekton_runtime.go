@@ -187,13 +187,11 @@ func openTektonRuntime(ctx context.Context, options TektonTaskOptions) (*tektonR
 			break
 		}
 	}
-	var plan Plan
-	if err := canonical.UnmarshalExact(raw, &plan); err != nil {
+	decoded, _, err := decodePackedPlan(ctx, raw)
+	if err != nil {
 		return nil, e.Wrap(e.CodePipelineDrift, err, "decoding Tekton Plan")
 	}
-	if err := plan.Validate(); err != nil {
-		return nil, err
-	}
+	plan := *decoded
 	if plan.Environment.Tekton == nil || plan.Environment.Tekton.Platform != runtime.GOOS+"/"+runtime.GOARCH {
 		return nil, e.New(e.CodeEngineCapability, "Tekton task differs from its selected native platform")
 	}

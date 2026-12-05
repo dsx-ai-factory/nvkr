@@ -319,17 +319,34 @@ current pinned inputs and distributes its exact data through same-Run helper art
 and derived manifest may change; every workflow/action byte and path, script body and consumer binding,
 Environment digest and authored input path stays fixed. Source-version updates within that contract need
 no regeneration commit. `--runtime --check` validates that contract without writes; ordinary `--check`
-still compares the complete current bundle. The two-file carrier contains the packed canonical Plan
+still compares the complete current bundle. The two-file carrier contains a compact packed Plan carrier
 and the manifest of the rendered tree. Secondary bootstraps and
 helper consumers restore these two runtime JSON files into a fresh staging directory, then admit
 their exact bytes and current authored selection. Bootstraps render and check the complete committed
 baseline. Stage jobs load and validate that baseline Plan, render only the delivered candidate, match its
-packed bytes and manifest, and compare every fixed member's path, mode and bytes with the checkout.
+expanded canonical bytes and manifest, and compare every fixed member's path, mode and bytes with the checkout.
 The stage path preserves the same Environment, authored selection, target and script-consumer bindings
 without rendering the baseline workflow again. A secondary bootstrap's runtime-input check also stages
 the two-file carrier, avoiding a duplicate check/render for export.
 The generation owner installs the admitted bundle using its existing
 lock, per-file atomic replacement and manifest-last semantics; this is not an atomic directory transaction.
+
+The separate compact-carrier rollout follows writer activation. The canonical JSON envelope uses
+`storage: nvkr-plan-packed-v1`, a `plan` document and a `catalogs` map keyed by existing typed catalog
+digests. Each build omits its repeated `catalogSnapshot` and references that map through its existing
+`catalogDigest`. The complete catalog snapshot is stored once per digest; different bytes under one
+digest, missing references, embedded snapshots, unused entries and noncanonical envelopes are refused.
+Decoding restores every build snapshot before admitting the complete canonical Plan. Existing packed
+canonical Plans remain readable. Plan schema, canonical Plan bytes, Plan Digest and every named Build
+Digest remain unchanged; transport bytes are not substituted for identity bytes.
+GitLab, Tekton, local helper files and GitHub runtime handoffs use this carrier. Canonical exports and
+projection requests retain their existing representation. Tekton carrier resources use a distinct name
+suffix so unchanged Plan identity cannot collide with immutable resources from the previous encoding.
+The encoded carrier and its expanded Plan are both bounded; repeated snapshots count toward the full
+expanded Plan limit before allocation. The bound raise is independent. A canonical-schema reduction
+is deferred and revisited only if expanded Plans approach that raised limit. This storage contract
+does not establish external execution of the compact carrier.
+
 The root and stored JSON objects are refreshable Plan data. Plan and step paths stay stable; catalog
 variants retain content addresses. Runtime Plan records are bundle-scoped, allowing a nightly refresh
 beside an unchanged production bundle. Static shared records still require coordinated owner updates.

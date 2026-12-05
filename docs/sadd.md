@@ -865,8 +865,9 @@ Navigation is descriptive, reconstructed on demand and retained as a merge-gate 
 navigation index is removed; producer Run attachment remains deferred. ADR-21 records implementation
 status and rollout.
 Environment bindings are stored separately in each bundle's targets record. Shared-record updates require
-coordinated regeneration of all owners. Runtime carriers and Tekton retain the packed canonical
-form; helper consumers stage that form and let the generation owner reconstruct the GitHub bundle.
+coordinated regeneration of all owners. Runtime carriers and Tekton intern repeated build catalogs
+in a compact envelope. Helpers expand it to the unchanged canonical Plan before validation and identity
+calculation, then let the generation owner reconstruct the GitHub bundle. Expanded bytes remain bounded.
 [ADR-18 §8](adr/0018-pipeline-ir-and-ci-adapter-emission.md#8-pipeline-attested-generation-and-credential-admission)
 owns the grouping, the jobs that stay in the entry workflow, result forwarding and the proposed signer
 migration; [ADR-21](adr/0021-generated-pipeline-maintenance-and-lifecycle.md#1-the-emitted-pipeline-is-a-generated-artifact-not-an-owned-scaffold)
