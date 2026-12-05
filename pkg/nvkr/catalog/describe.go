@@ -183,6 +183,9 @@ func (cat *Catalog) Describe(name string) (ComponentDescription, error) {
 	for len(pending) > 0 {
 		consumer := pending[0]
 		pending = pending[1:]
+		if cat.Components[consumer].BuilderType == BuilderReleaseInventory {
+			continue // Output package references are not component closure edges.
+		}
 		materials := cat.Components[consumer].Materials
 		for _, binding := range sortedStringKeys(materials) {
 			material := materials[binding]

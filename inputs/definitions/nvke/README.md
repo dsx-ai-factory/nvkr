@@ -6,12 +6,25 @@ It pins five NVKE family files and the [GB200 AICR member](../accelerated-cluste
 Development keeps the [payload-only composite](nvke.composite.yaml) and its 83 outputs.
 Family files remain authored selection owners; there are no maintained standalone family workflows.
 
-The inventory is derived after packaging from `controller-chart`, `nktp`, `nvke-controller`, `postgresql`,
+The `aicr-inventory` catalog component runs after packaging `controller-chart`, `nktp`, `nvke-controller`, `postgresql`,
 `spire`, `spire-crds` and `temporal`. It records exact sibling package subjects and known publication
 repositories without reading a registry or Release. It is signed and admitted to the qualifier's manifest;
 qualification re-projects the inventory and compares its canonical document and archive envelope.
 Production and nightly derive independently for their respective namespaces. Development attempt relocation
-remains unsupported for derived outputs. Catalog rendering and seed/site bundles remain follow-up work.
+remains unsupported for outputs containing this producer. Catalog rendering and seed/site bundles remain follow-up work.
+
+The composite declares `aicr-inventory` as an ordinary `bundle-oci` output with an explicit catalog and
+component selection. The `release-inventory` builder emits one file using `schema: aicr-inventory-v1`;
+packaging preserves the gzip archive member `artifacts/inventory.yaml`. Its `materials` map binds each
+inventory name to an exact chart or image output in this Run. Tool producers can consume this file as a
+material after those sibling packages complete.
+
+New authored inputs must replace `derivedOutputs` and `derived.encoding` with this declaration.
+The inventory Build identity changes because it now binds a producer graph, schema, publication prefix,
+and every material's inventory name, output name, kind and Build Digest. The composite Definition, Plan,
+generated bundle and Release identities also change. Member Definition pins and unrelated payload Build
+identities remain unchanged. Historical saved records retain their original interpretation; the migration
+does not make their derived inventories into component outputs.
 
 ## Working Definitions for an NVKE GPU site
 

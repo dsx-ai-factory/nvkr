@@ -43,7 +43,7 @@ type AtomicOutput interface {
 }
 
 // Client is a small orchestration facade over the authoritative domain modules.
-// Construct it with New and supply catalog data with WithData, WithProvider, or
+// Construct it with New and supply catalog data with WithCatalogDir, WithProvider, or
 // WithCatalogIO for producer resolution. Graph export and Release consumption are opt-in.
 type Client struct {
 	catalogIO CatalogIO
@@ -71,10 +71,10 @@ func WithReleaseConsumer(options lifecycle.ConsumerOptions) Option {
 	}
 }
 
-// WithData supplies a bounded on-disk catalog provider. It resolves
+// WithCatalogDir supplies a bounded on-disk catalog provider. It resolves
 // every component beneath a held root without following symlinks and observes the
 // operation context throughout reads and recursive listings.
-func WithData(dir string) Option {
+func WithCatalogDir(dir string) Option {
 	return func(c *Client) {
 		if dir == "" {
 			c.setConfigError("catalog directory is empty")
@@ -83,6 +83,11 @@ func WithData(dir string) Option {
 		c.catalogIO = providerCatalogIO{provider: catalog.Dir(dir)}
 	}
 }
+
+// WithData supplies a bounded on-disk catalog provider.
+//
+// Deprecated: use WithCatalogDir.
+func WithData(dir string) Option { return WithCatalogDir(dir) }
 
 // WithProvider injects a catalog data provider. Authority-bearing SDK operations
 // admit only providers that also implement catalog.ContextDataProvider.

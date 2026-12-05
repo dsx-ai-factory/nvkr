@@ -60,5 +60,5 @@ func definitionInitCommand() *cli.Command {
 			}
 			return nil
 		},
-	}, map[string]string{"--format": "--output-format"})
+	}, map[string]string{"--format": "--output-format", "--data": "--catalog", "--dir": "--catalog"})
 }
