@@ -339,7 +339,11 @@ func cmdCatalog() *cli.Command {
 		notices := make(map[string]string)
 		for _, flag := range leaf.Flags {
 			if flag.Names()[0] == "catalog" {
-				notices["--data"], notices["--dir"] = "--catalog", "--catalog"
+				for _, name := range flag.Names()[1:] {
+					if name == "data" || name == "dir" {
+						notices["--"+name] = "--catalog"
+					}
+				}
 			}
 			if flag.Names()[0] == "runtime" {
 				notices["--runtime"] = "the default registry transport (omit --runtime)"
