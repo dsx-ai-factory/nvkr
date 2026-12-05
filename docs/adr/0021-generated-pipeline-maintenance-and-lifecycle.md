@@ -86,7 +86,8 @@ callable trigger. By default every producer job remains in its bundle's entry wo
 Only those exact Plan-derived sibling names
 belong to this entry's current manifest; arbitrary reusable workflows and another owner's siblings remain
 outside its namespace. Every worker receives the same per-file size and parsing bounds as the entry.
-The root manifest owns every worker's path and mode; regeneration binds its exact bytes. Checks and retirement cover the complete
+Under the target storage contract below, the root manifest owns every worker's path and mode;
+regeneration binds its exact bytes. Checks and retirement cover the complete
 worker inventory, including changed or unowned leftovers. Workers export per-consumer result fragments so the
 entry does not repeat member-by-member projections (ADR-18 §8). This moved most result-forwarding bytes into
 workers. The maintained development entry measured 373,817 bytes before the change and 264,038 after, with
@@ -128,13 +129,19 @@ Unnamed development and named production remain separate supported selections.
 
 Execution identity and generated-file ownership are separate. The Plan binds authored inputs and every
 executable operation; workflows retain their exact-byte identity where execution or qualification requires it.
-The generated-run v2 commit manifest lists each owned file's safe relative path and mode, plus the engine
+The target generated-run v2 commit manifest lists each owned file's safe relative path and mode, plus the engine
 and workflow path. It stores no per-file hashes, Plan Digest or workflow digest. It is written last and
 never lists itself. No self-referential identity is permitted.
 
-Phase 2 is an accepted storage contract, with writer activation held for the announced regeneration day.
-The current writer still emits generated-run v1, qualification v1 and Plan tree v3 and commits the
-navigation index. The staged reader and merge-equivalence changes do not activate the new writer.
+Phase 2 means the merge-friendly storage change defined in this section. It is an accepted target
+contract, not a statement that its implementation is on `main`. At this decision's review, the v2/v4
+readers, on-demand `run index` command, merge-gate Plan identity report and index artifact, and
+merge-equivalence tests are still separate open changes. Index removal and writer activation have not
+landed either. Until those last two changes land, generation emits generated-run v1 with per-file
+hashes and Plan/workflow digests, qualification v1 and Plan tree v3 with `graphDigest`; it writes,
+checks and requires the committed navigation index and per-job index comments.
+The regeneration day is the maintainer-announced date for landing index removal and writer activation
+back to back, then regenerating affected open branches once. Both changes remain held for that date.
 The migration separates the following concerns:
 
 | Record | Phase 2 representation | Preserved guarantee |
@@ -146,16 +153,19 @@ The migration separates the following concerns:
 
 Generated maintenance records do not store a whole-Plan summary or a checksum of each independently
 mergeable generated file. This rule does not remove per-input digests, producer Build Digests, packed
-Plan identity or authenticated runtime/evidence bindings. Legacy manifests and trees retain their
+Plan identity, qualification workflow hashes or authenticated runtime/evidence bindings. Qualification
+keeps both workflow hashes because worker and qualifier admission check them before signing work.
+Two changes to the same qualifier or smoke workflow can therefore still conflict on those hash lines;
+removing that conflict is outside this storage change. Legacy manifests and trees retain their
 original digest checks while their readers remain supported.
 
 GitHub stores that same Plan as a generated file tree.
-Each bundle's small `plan.json` index uses `storage: nvkr-plan-tree-v4`, outside the executable Plan schema.
+The target bundle's small `plan.json` index uses `storage: nvkr-plan-tree-v4`, outside the executable Plan schema.
 The loader also admits v1 through v3 trees under their original contracts. New generation retires old
 manifest-owned objects. Like v3, v4 does not store the artifact graph. After admitting and joining the
 stored inputs, the loader derives the graph with the same compiler used by Plan validation. V4 stores
 no `graphDigest`; the Plan Digest is recomputed from the joined Plan, not read from its ownership
-manifest. The merge gate reports maintained Plan identities before and after the change for review.
+manifest. The planned merge-gate report shows maintained Plan identities before and after the change for review.
 Graph inspection uses `run graph`; the packed Plan and its schemas retain the full graph unchanged.
 Legacy readers preserve admitted historical graph encodings. If the current compiler cannot reproduce
 such an encoding exactly, generation fails before emission rather than rewriting its identity.
@@ -198,10 +208,10 @@ Unselected owners retain their exact bytes. Concurrent updates cannot bypass the
 On-demand navigation groups object variants by logical name, with each object's path, full digest
 and sorted bundle users. Its job entries link workflow jobs and execution steps to frozen producer records
 and exact scripts. Identical job descriptions share one entry with their workflow and bundle users.
-One workflow header names `nvkr run index --root .`; no per-job index links or committed navigation
-file are emitted. The command reconstructs navigation from published manifests, frozen records and
+In the target layout, one workflow header names `nvkr run index --root .`; no per-job index links or
+committed navigation file are emitted. The planned command reconstructs navigation from published manifests, frozen records and
 current-format workflows without rendering workflows or resolving catalogs; retirement-only workflows
-are excluded. The merge gate uploads the index as a diagnostic artifact. Attaching it to hosted producer
+are excluded. The planned merge-gate step uploads the index as a diagnostic artifact. Attaching it to hosted producer
 Runs remains deferred. A leftover store `index.json` fails drift checking as unreferenced and is swept
 by regeneration. Plan loads consult neither descriptive navigation nor neighboring bundles.
 Runtime pin refresh retains the existing target/script-binding and exact workflow/action checks; the
@@ -240,7 +250,7 @@ The byte-exact check from authored inputs owns that guarantee at the merge gate,
 Run bootstrap. Inspection does not imply successful regeneration or execution.
 The union of producer manifests describes ownership of the shared store; a manifest does not grant executable authority over another bundle.
 A load verifies only the objects listed by its own manifest. A malformed neighboring manifest,
-an unreferenced object, a stale generated index or an interrupted neighboring write cannot prevent that load.
+an unreferenced object (including a leftover legacy navigation index) or an interrupted neighboring write cannot prevent that load.
 Generation and drift checks validate the union's store inventory and applicable ownership bindings; drift checks
 report unreferenced objects without changing files, and generation sweeps them under the store lock.
 Complete workflow/action closure checks remain with generation and runtime bootstrap, so read-only inspection does not depend on the binary's workflow renderer.
@@ -802,14 +812,26 @@ tested commit `c4b83de371542f4e98dee62c9f2322ea600d393c`, tree
 `2af72354a7c503676b68c16056ae924797df4edf`. That exact signed squash commit landed through
 [the trial change](https://github.com/dsx-ai-factory/nvkr/pull/702) at 23:06:59Z.
 The [subsequent main push watchdog](https://github.com/dsx-ai-factory/nvkr/actions/runs/47444047811)
-also passed. The repository rule observed on that date requires `gate` and a squash queue with
+also passed. This fork contribution changed pipeline source files and no generated files. Its merge-group
+run executed all check categories, including workflow regeneration and CodeQL analysis.
+A [second successful merge-group run](https://github.com/dsx-ai-factory/nvkr/actions/runs/47448569568)
+tested `9c6bcbeb5e0dfbc528352adf0074d4c0fb9743c9`, which landed through
+[the nightly workflow change](https://github.com/dsx-ai-factory/nvkr/pull/650) at 23:50:09Z and included
+generated nightly workflow and manifest changes.
+The repository rule observed on that date requires `gate` and a squash queue with
 `ALLGREEN`, build/merge limits of five and a 60-minute check timeout. This establishes a working queue
-for that trial; it does not prove every failure, fork-permission or production execution scenario.
+for those trials, including one fork and one generated-file change; it does not prove every failure,
+permission configuration or production execution scenario.
 
-On the same date the maintainer reported
+At 23:50:09–10Z on the same date, the queue removed
 [the source acquisition change](https://github.com/dsx-ai-factory/nvkr/pull/654),
 [the qualification flag change](https://github.com/dsx-ai-factory/nvkr/pull/659), and
-[the DEB_REVISION admission change](https://github.com/dsx-ai-factory/nvkr/pull/681) as `UNMERGEABLE` in one queue
-group because of whole-tree generated files. This records the operational collision motivating Phase 2,
-not a successful combined-tree trial or a demonstrated drift-check rejection. The approved storage change
-reduces those summary-file conflicts; the merge-group drift check remains necessary for clean but stale merges.
+[the DEB_REVISION admission change](https://github.com/dsx-ai-factory/nvkr/pull/681) with reason
+`merge_conflict` after the nightly workflow change above landed. Review replay against that queue head
+found only a generated nightly producer-manifest conflict for the source acquisition and DEB_REVISION
+changes. The qualification flag change instead conflicted in the hand-written
+`cmd/nvkr/interface_conventions_test.go`; this storage change does not address that conflict.
+The three entries also conflicted pairwise in generated summaries before the queue head advanced.
+This records merge conflicts, not a successful combined-tree trial or a demonstrated drift-check rejection.
+Removing whole-Plan summaries reduces the generated conflicts; the merge-group drift check remains necessary
+for clean but stale merges.
