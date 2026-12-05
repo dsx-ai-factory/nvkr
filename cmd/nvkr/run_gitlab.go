@@ -27,7 +27,7 @@ func admitGitLabGenerationFlags(c *cli.Context) error {
 		name     string
 		selected bool
 	}{
-		{"runtime", c.Bool("runtime")},
+		{"runtime-plan", c.Bool("runtime-plan")},
 		{"source-commit", c.IsSet("source-commit")},
 		{"projection-pilot", c.IsSet("projection-pilot")},
 		{"qualification-policy", c.IsSet("qualification-policy")},
