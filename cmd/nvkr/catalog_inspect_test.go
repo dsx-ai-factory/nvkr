@@ -206,7 +206,7 @@ func TestStageHelp(t *testing.T) {
 			}
 			wantMembers := map[string]map[string][]string{
 				"catalog": {"read": {"find", "index", "digest", "validate", "list", "inspect, show"}, "pin": {"pin", "bump", "pin-artifacts"}, "maintain": {"refresh", "regenerate-overlays", "update-ci"}},
-				"run":     {"plan": {"plan", "graph", "diff"}, "execute": {"generate", "local"}, "evidence": {"check-artifacts", "qualify", "qualify-local"}, "records": {"inspect", "list"}},
+				"run":     {"plan": {"plan", "graph", "diff"}, "execute": {"generate", "local"}, "evidence": {"check-artifacts", "qualify", "qualify-local"}, "records": {"inspect", "list", "index"}},
 			}[tc.command]
 			members := map[string][]string{}
 			var headings []string

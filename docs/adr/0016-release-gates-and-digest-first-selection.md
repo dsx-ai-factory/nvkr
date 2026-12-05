@@ -677,12 +677,13 @@ outside the NVKR product lifecycle and v1 qualification acceptance. ADR-18 §3 r
 runner and trust constraints. It uses artifact-consumer APIs and issues no conformance receipt;
 it does not change this passive product boundary or establish organizational ratification.
 
-The separate user-invoked `validate` command runs explicit named diagnostic checks in lane **none
+The separate user-invoked `test` command runs explicit named diagnostic checks in lane **none
 (descriptive)**. `validation` owns profile admission and dispatch; `conformance` implements the
 `kube-conformance` / `hydrophone` adapter. `testresults` owns descriptions and serialization, not
 execution or interpretation. The [operator reference](../external-test-output-contract.md) owns
 configuration, prerequisites and field limits. This is an implemented diagnostic path under this
-contract, not organizational ratification or production cluster qualification.
+contract, not organizational ratification or production cluster qualification. The deprecated `validate`
+alias retains the same execution, output and exit behavior for ADR-17's two-minor-release window.
 
 The profile independently selects product and tools publication roots and qualification-policy documents.
 Lifecycle authenticates each root and its exact producing Run, retains live receipts, and exports selected
