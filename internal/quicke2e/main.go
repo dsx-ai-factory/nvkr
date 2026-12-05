@@ -147,7 +147,7 @@ func run(ctx context.Context) (resultErr error) {
 		defer func() {
 			resultErr = errors.Join(resultErr, r.cleanupContainer(s3ID, "stop-s3", true))
 		}()
-		if s3, err = r.startLocalS3(ctx, s3ID); err != nil {
+		if s3, err = r.startLocalS3(ctx, s3ID, boot); err != nil {
 			return err
 		}
 		signer.applyLocalPublication(r, &input, &environment, s3, boot)
