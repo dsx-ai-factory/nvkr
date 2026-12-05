@@ -20,6 +20,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/internal/ownedcmd"
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sourceinput"
 )
 
 // ExportPinnedTree authenticates one Git tree and exports its tracked bytes to
@@ -34,7 +35,7 @@ func ExportPinnedTree(ctx context.Context, environment []string, root, scratch, 
 	if err := ctx.Err(); err != nil {
 		return e.Wrap(e.CodeTimeout, err, "pinned tree export canceled")
 	}
-	if !gitObjectID.MatchString(commit) || !gitObjectID.MatchString(tree) {
+	if !sourceinput.ExactObjectID(commit) || !sourceinput.ExactObjectID(tree) {
 		return e.New(e.CodeUnpinnedSource, "pinned tree export requires exact commit/tree pins")
 	}
 	if len(pins) > 0 {

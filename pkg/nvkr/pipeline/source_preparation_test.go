@@ -55,7 +55,7 @@ func (w *preparationMutationWriter) Write(data []byte) (int, error) {
 		}
 		w.mutated = true
 		var err error
-		w.before, err = sourceTreeDigestContext(w.t.Context(), w.directory)
+		w.before, err = sourceTreeDigestAdmittedContext(w.t.Context(), w.directory, nil)
 		if err != nil {
 			w.t.Fatal(err)
 		}
@@ -101,7 +101,7 @@ func TestPreparedSourceIgnoresProcessUmask(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mask := range []string{"002", "077"} {
+	for _, mask := range []string{"002", "022", "077"} {
 		t.Run(mask, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 			defer cancel()
@@ -385,7 +385,7 @@ func TestPreparedSourceAcquiresChildAndPatchesSymlink(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				receipt.ClosureDigest, err = sourceTreeDigestContext(t.Context(), dir)
+				receipt.ClosureDigest, err = sourceTreeDigestAdmittedContext(t.Context(), dir, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -423,6 +423,9 @@ func TestPreparedSourceAcquiresChildAndPatchesSymlink(t *testing.T) {
 			}
 			if !valid && code(err) != e.CodeFetchFailed {
 				t.Fatalf("restore error=%v", err)
+			}
+			if scenario == "valid" {
+				checkPreparedSubmoduleBoundaries(t, node, dir, options)
 			}
 		})
 	}
@@ -519,12 +522,12 @@ func TestPreparedSourceIdentityGuards(t *testing.T) {
 			other := "sha256:" + strings.Repeat("2", 64)
 			switch scenario {
 			case "cache key":
-				first, err := preparedSourceKey(node)
+				first, err := preparedSourceKey(node, nil, closure)
 				if err != nil {
 					t.Fatal(err)
 				}
 				node.SourcePreparationDigest = other
-				second, err := preparedSourceKey(node)
+				second, err := preparedSourceKey(node, nil, closure)
 				if err != nil || first == second {
 					t.Fatalf("different preparations share cache identity: %v", err)
 				}

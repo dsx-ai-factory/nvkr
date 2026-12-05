@@ -49,6 +49,24 @@ artifacts:
       arm64: sha256:b2fb59ac8ec292b2d0e3685008b4a72726fc2298923a569ada9b2700f8b86380
     imageParentDigest: sha256:4082f30d3e0ddc4000a171392c4ea174345ee44d161ee917c70b97b2ecfba141
     tag: v0.23.0
+  spire-test-busybox-image:
+    digests:
+      amd64: sha256:9aaccd1b59f428e39ab1cafebbb507eb5b0deb8cb3edbe7b77a323a83e7eda1c
+      arm64: sha256:dd2d5a2415157ccda11caa5a083dce93abb9956951a09a74bb03fb9a0000a9c4
+    imageParentDigest: sha256:7aa3d3c53cc1ed823c6a5967ebaac87700a5b0766af45ff599dbca3506c8b072
+    tag: v0.23.0
+  spire-test-step-image:
+    digests:
+      amd64: sha256:db8b7021183252b5ff1e0f7e24778a140131e320bb14c1f2198d4e41cc67c908
+      arm64: sha256:e6f777c401b830ae1e427f71ef0ca24635d1f076a641e19b144a338359d21e0d
+    imageParentDigest: sha256:c75414251d4d8234945fb01e1374707dcc6a7adced88679bae4f0fd526331e74
+    tag: v0.23.0
+  spire-test-toolkit-image:
+    digests:
+      amd64: sha256:88b00081b855ea1a8e41a6617cb36b986017bac8e6a33ac6cf21276e9bfb3b8a
+      arm64: sha256:a477d6fcbf640d3393b8ff8190f4c1c0bf44d63e350d5127484773c7ed489a64
+    imageParentDigest: sha256:9e45e6836c28489a6e57ca1210ec66927e88eca2409e403616a1278e210e86c9
+    tag: v0.23.0
   spire-tpm-server-image:
     digests:
       amd64: sha256:0ba43be0bd5cee7afc54fb351989692ddd07c106111ecda3cf6e9cbe23da137c

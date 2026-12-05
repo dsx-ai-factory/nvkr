@@ -15,8 +15,60 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/buildgraph"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
+
+// Keep the cold-build job bound in both native producer graphs. Catalog patch
+// authentication alone cannot catch removal or a changed value with a new pin.
+func TestNICoCoreImageBoundsCargoJobs(t *testing.T) {
+	cat, err := catalog.LoadContext(t.Context(), catalog.Dir(filepath.Join("..", "..", "..", "inputs/catalogs/nico")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
+		t.Run(platform, func(t *testing.T) {
+			resolved, err := buildgraph.Resolve(cat, buildgraph.Selection{Platform: platform, Components: []string{"nico-core-image"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			graph, err := buildgraph.Compile(resolved)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var patches []ir.PatchRef
+			for _, node := range graph.Nodes {
+				if node.Kind == ir.KindBuild && node.Component == "nico-core-image" {
+					for _, patch := range node.Patches {
+						if patch.Name == "patches/core-cargo-jobs.patch" {
+							patches = append(patches, patch)
+						}
+					}
+				}
+			}
+			if len(patches) != 1 {
+				t.Fatalf("Core graph carries %d Cargo job patches, want one", len(patches))
+			}
+			for _, suffix := range []string{"x86_64", "aarch64"} {
+				files := 0
+				for _, section := range strings.Split(patches[0].Content, "diff --git ") {
+					if !strings.Contains(section, "\n+++ b/dev/docker/Dockerfile.release-container-"+suffix+"\n") {
+						continue
+					}
+					files++
+					if strings.Count(section, "+ENV CARGO_BUILD_JOBS=") != 1 ||
+						strings.Count(section, "+ENV CARGO_BUILD_JOBS=1\n") != 1 {
+						t.Errorf("%s release builder must receive exactly one Cargo job", suffix)
+					}
+				}
+				if files != 1 {
+					t.Errorf("Cargo patch covers %d %s release Dockerfiles, want one", files, suffix)
+				}
+			}
+		})
+	}
+}
 
 // Records every BuildKit invocation as NUL-terminated arguments with an empty
 // argument between invocations. Base stages write the metadata the test supplies.

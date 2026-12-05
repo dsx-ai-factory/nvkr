@@ -45,6 +45,37 @@ type Preparation struct {
 
 var objectID = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
+const maxMaterials = 256
+
+// ExactObjectID recognizes an exact lowercase Git commit/tree pin.
+func ExactObjectID(value string) bool { return objectID.MatchString(value) }
+
+// ValidateMaterials admits one immediate material set without entering nested
+// preparations. Empty sets permit patch-only preparation; inspectors may require
+// a nonempty set separately. Validate owns the complete recursive budgets.
+func ValidateMaterials(materials []Material) error {
+	if len(materials) > maxMaterials {
+		return e.New(e.CodeInvalidCatalog, "source material set exceeds its 256-material bound")
+	}
+	for i, material := range materials {
+		if !SafePath(material.Path) || i > 0 && materials[i-1].Path >= material.Path {
+			return e.New(e.CodeInvalidCatalog, "submodule paths must be safe, sorted and unique")
+		}
+		for _, previous := range materials[:i] {
+			if strings.HasPrefix(material.Path, previous.Path+"/") {
+				return e.New(e.CodeInvalidCatalog, "nested submodule belongs to its immediate parent")
+			}
+		}
+		if !ExactObjectID(material.Commit) || !ExactObjectID(material.TreeHash) {
+			return e.New(e.CodeUnpinnedSource, "submodule %q needs exact commit/tree pins", material.Path)
+		}
+		if !SafeRepository(material.Repo) {
+			return e.New(e.CodeEngineCapability, "submodule %q requires a credential-free explicit HTTPS repository", material.Path)
+		}
+	}
+	return nil
+}
+
 // SafePath excludes Git metadata and parent/absolute paths on every admitted host.
 func SafePath(name string) bool {
 	if name == "." || !fs.ValidPath(name) || strings.ContainsAny(name, "\\\x00\r\n\t") {
@@ -60,7 +91,7 @@ func SafePath(name string) bool {
 
 // Validate admits a complete bounded preparation before any source work.
 func Validate(preparation *Preparation) error {
-	remaining := 256
+	remaining := maxMaterials
 	return validate(preparation, 0, &remaining)
 }
 
@@ -84,21 +115,13 @@ func validate(preparation *Preparation, depth int, remaining *int) error {
 			return e.New(e.CodeUnpinnedSource, "source patch %q bytes do not match its digest", patch.Name)
 		}
 	}
-	for i, material := range preparation.Submodules {
+	if err := ValidateMaterials(preparation.Submodules); err != nil {
+		return err
+	}
+	for _, material := range preparation.Submodules {
 		*remaining--
-		if *remaining < 0 || !SafePath(material.Path) || i > 0 && preparation.Submodules[i-1].Path >= material.Path {
-			return e.New(e.CodeInvalidCatalog, "submodule paths must be safe, sorted and unique within the 256-material bound")
-		}
-		for _, previous := range preparation.Submodules[:i] {
-			if strings.HasPrefix(material.Path, previous.Path+"/") {
-				return e.New(e.CodeInvalidCatalog, "nested submodule belongs to its immediate parent")
-			}
-		}
-		if !objectID.MatchString(material.Commit) || !objectID.MatchString(material.TreeHash) {
-			return e.New(e.CodeUnpinnedSource, "submodule %q needs exact commit/tree pins", material.Path)
-		}
-		if !SafeRepository(material.Repo) {
-			return e.New(e.CodeEngineCapability, "submodule %q requires a credential-free explicit HTTPS repository", material.Path)
+		if *remaining < 0 {
+			return e.New(e.CodeInvalidCatalog, "source preparation exceeds its 256-material bound")
 		}
 		if err := validate(material.Preparation, depth+1, remaining); err != nil {
 			return err

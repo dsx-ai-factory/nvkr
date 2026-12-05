@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -130,7 +131,7 @@ func TestTransportArchiveModesIgnoreProcessUmask(t *testing.T) {
 		t.Fatal(err)
 	}
 	outputs := t.TempDir()
-	for _, mask := range []string{"022", "077"} {
+	for _, mask := range []string{"002", "022", "077"} {
 		t.Run(mask, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
@@ -149,12 +150,14 @@ func TestTransportArchiveModesIgnoreProcessUmask(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	two, err := os.ReadFile(filepath.Join(outputs, "077", "carrier.tar"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(one, two) {
-		t.Fatal("file-only Helm chart repacking changed with the extracting process's umask")
+	for _, mask := range []string{"002", "077"} {
+		two, err := os.ReadFile(filepath.Join(outputs, mask, "carrier.tar"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(one, two) {
+			t.Fatalf("Helm chart repacking changed with the extracting process's umask %s", mask)
+		}
 	}
 }
 
@@ -180,17 +183,23 @@ func TestTransportArchiveModesHelper(t *testing.T) {
 		{Name: "chart/Chart.yaml", Typeflag: tar.TypeReg, Mode: 0o644, Size: 4},
 		{Name: "chart/templates/deployment.yaml", Typeflag: tar.TypeReg, Mode: 0o640, Size: 4},
 		{Name: "chart/bin/hook", Typeflag: tar.TypeReg, Mode: 0o755, Size: 4},
+		{Name: "chart/current", Typeflag: tar.TypeSymlink, Mode: 0o755, Linkname: "templates/deployment.yaml"},
 	})
 	destination := filepath.Join(root, "extracted")
 	if _, err := DetectAndUnpackChartRoot(t.Context(), archive, destination); err != nil {
 		t.Fatal(err)
 	}
+	linkMode := fs.FileMode(0o777)
+	if runtime.GOOS == "darwin" {
+		linkMode = 0o755
+	}
 	for name, mode := range map[string]fs.FileMode{
 		"chart": 0o755, "chart/templates": 0o755, "chart/bin": 0o755,
 		"chart/Chart.yaml": 0o644, "chart/templates/deployment.yaml": 0o640,
 		"chart/bin/hook": 0o755,
+		"chart/current":  linkMode,
 	} {
-		info, err := os.Stat(filepath.Join(destination, name))
+		info, err := os.Lstat(filepath.Join(destination, name))
 		if err != nil {
 			t.Fatal(err)
 		}

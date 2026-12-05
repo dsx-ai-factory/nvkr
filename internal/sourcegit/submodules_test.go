@@ -4,263 +4,419 @@
 package sourcegit
 
 import (
-	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
-func submoduleFixture(t *testing.T, descriptor string) (directory, commit, tree string, pins []SubmodulePin) {
+func inertSubmoduleFixture(t *testing.T) (string, string) {
 	t.Helper()
-	directory, _ = localFixtureRepository(t)
-	child, childCommit := localFixtureRepository(t)
-	pins = []SubmodulePin{{Path: "deps/child", Repository: "https://example.test/child.git", Commit: childCommit,
-		TreeHash: localFixtureGit(t, child, "rev-parse", "HEAD^{tree}")}}
-	if descriptor == "" {
-		descriptor = "[submodule \"child\"]\n\tpath = deps/child\n\turl = https://example.test/child.git\n\tignore = dirty\n"
-	}
-	if err := os.WriteFile(filepath.Join(directory, ".gitmodules"), []byte(descriptor), 0o644); err != nil {
+	root, commit := localFixtureRepository(t)
+	descriptor := "[submodule \"z\"]\n path = third-party/z\n url = https://example.test/z\n[submodule \"a\"]\n path = third-party/a\n url = https://example.test/a\n"
+	if err := os.WriteFile(filepath.Join(root, ".gitmodules"), []byte(descriptor), 0644); err != nil {
 		t.Fatal(err)
 	}
-	localFixtureGit(t, directory, "add", ".gitmodules")
-	localFixtureGit(t, directory, "update-index", "--add", "--cacheinfo", "160000,"+childCommit+",deps/child")
-	localFixtureGit(t, directory, "-c", "commit.gpgsign=false", "commit", "-qm", "submodule fixture")
-	return directory, localFixtureGit(t, directory, "rev-parse", "HEAD"), localFixtureGit(t, directory, "rev-parse", "HEAD^{tree}"), pins
+	localFixtureGit(t, root, "add", ".gitmodules")
+	for _, path := range []string{"third-party/z", "third-party/a"} {
+		localFixtureGit(t, root, "update-index", "--add", "--cacheinfo", "160000,"+commit+","+path)
+	}
+	localFixtureGit(t, root, "-c", "commit.gpgsign=false", "commit", "-qm", "inert submodules")
+	return root, localFixtureGit(t, root, "rev-parse", "HEAD")
 }
 
-func TestInspectPinnedSubmodules(t *testing.T) {
-	for _, scenario := range []string{"exact", "wrong parent commit", "wrong parent tree", "wrong gitlink", "wrong repository", "extra material", "undeclared gitlink", "undeclared gitlink and descriptor", "staged gitlink", "staged descriptor", "hidden descriptor edit", "descriptor symlink", "callback configuration", "canceled", "nil context"} {
-		t.Run(scenario, func(t *testing.T) {
-			directory, commit, tree, pins := submoduleFixture(t, "")
-			ctx := t.Context()
-			want := e.Code("")
-			wantPath := ""
-			switch scenario {
-			case "wrong parent commit":
-				commit, want = strings.Repeat("a", 40), e.CodeUnpinnedSource
-			case "wrong parent tree":
-				tree, want = strings.Repeat("a", 40), e.CodeUnpinnedSource
-			case "wrong gitlink":
-				pins[0].Commit, want = strings.Repeat("a", 40), e.CodeUnpinnedSource
-			case "wrong repository":
-				pins[0].Repository, want = "https://example.test/foreign.git", e.CodeUnpinnedSource
-			case "extra material":
-				pins = append(pins, SubmodulePin{Path: "extra", Repository: pins[0].Repository, Commit: pins[0].Commit, TreeHash: pins[0].TreeHash})
-				want = e.CodeUnpinnedSource
-				wantPath = "extra"
-			case "undeclared gitlink", "undeclared gitlink and descriptor":
-				localFixtureGit(t, directory, "update-index", "--add", "--cacheinfo", "160000,"+pins[0].Commit+",deps/undeclared")
-				if scenario == "undeclared gitlink and descriptor" {
-					localFixtureGit(t, directory, "config", "--file", ".gitmodules", "submodule.undeclared.path", "deps/undeclared")
-					localFixtureGit(t, directory, "config", "--file", ".gitmodules", "submodule.undeclared.url", "https://example.test/undeclared.git")
-					localFixtureGit(t, directory, "add", ".gitmodules")
-				}
-				localFixtureGit(t, directory, "-c", "commit.gpgsign=false", "commit", "-qm", "undeclared gitlink fixture")
-				commit = localFixtureGit(t, directory, "rev-parse", "HEAD")
-				tree = localFixtureGit(t, directory, "rev-parse", "HEAD^{tree}")
-				want, wantPath = e.CodeUnpinnedSource, "deps/undeclared"
-			case "staged gitlink":
-				localFixtureGit(t, directory, "update-index", "--cacheinfo", "160000,"+strings.Repeat("a", 40)+",deps/child")
-				want = e.CodeFetchFailed
-			case "staged descriptor", "hidden descriptor edit":
-				if err := os.WriteFile(filepath.Join(directory, ".gitmodules"), []byte("[submodule \"child\"]\npath=elsewhere\n"), 0o644); err != nil {
+func TestInertSubmoduleAdmission(t *testing.T) {
+	for _, state := range []string{"absent", "empty", "populated", "git file", "git directory", "modules", "submodule config", "worktree edit", "staged edit", "untracked descriptor", "symlink descriptor", "missing descriptor", "no HEAD descriptor", "missing entry", "extra entry", "gitlink index edit", "gitlink symlink", "ancestor symlink", "selected gitlink", "selected child"} {
+		t.Run(state, func(t *testing.T) {
+			root, commit := inertSubmoduleFixture(t)
+			module := filepath.Join(root, "third-party", "a")
+			descriptor := filepath.Join(root, ".gitmodules")
+			write := func(path, body string) {
+				t.Helper()
+				if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 					t.Fatal(err)
 				}
-				if scenario == "staged descriptor" {
-					localFixtureGit(t, directory, "add", ".gitmodules")
+				if err := os.WriteFile(path, []byte(body), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			paths := []string{"input.txt"}
+			switch state {
+			case "empty":
+				if err := os.MkdirAll(module, 0755); err != nil {
+					t.Fatal(err)
+				}
+			case "populated":
+				write(filepath.Join(module, "payload"), "untrusted")
+			case "git file":
+				write(filepath.Join(module, ".git"), "gitdir: foreign")
+			case "git directory":
+				if err := os.MkdirAll(filepath.Join(module, ".git"), 0755); err != nil {
+					t.Fatal(err)
+				}
+			case "modules":
+				if err := os.Mkdir(filepath.Join(root, ".git", "modules"), 0755); err != nil {
+					t.Fatal(err)
+				}
+			case "gitlink index edit":
+				localFixtureGit(t, root, "update-index", "--cacheinfo", "160000,"+strings.Repeat("3", 40)+",third-party/a")
+			case "submodule config":
+				localFixtureGit(t, root, "config", "submodule.a.active", "true")
+			case "worktree edit", "staged edit":
+				write(descriptor, "# edited\n")
+				if state == "staged edit" {
+					localFixtureGit(t, root, "add", ".gitmodules")
+				}
+			case "untracked descriptor":
+				localFixtureGit(t, root, "update-index", "--force-remove", ".gitmodules")
+			case "symlink descriptor":
+				if err := os.Remove(descriptor); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink("input.txt", descriptor); err != nil {
+					t.Fatal(err)
+				}
+			case "missing descriptor":
+				if err := os.Remove(descriptor); err != nil {
+					t.Fatal(err)
+				}
+			case "no HEAD descriptor":
+				localFixtureGit(t, root, "update-index", "--force-remove", ".gitmodules")
+				localFixtureGit(t, root, "-c", "commit.gpgsign=false", "commit", "-qm", "remove descriptor")
+				localFixtureGit(t, root, "add", ".gitmodules")
+				commit = localFixtureGit(t, root, "rev-parse", "HEAD")
+			case "missing entry", "extra entry":
+				body := "[submodule \"a\"]\n path = third-party/a\n"
+				if state == "extra entry" {
+					body += "[submodule \"z\"]\n path = third-party/z\n[submodule \"extra\"]\n path = third-party/extra\n"
+				}
+				write(descriptor, body)
+				localFixtureGit(t, root, "add", ".gitmodules")
+				localFixtureGit(t, root, "-c", "commit.gpgsign=false", "commit", "-qm", "mismatched descriptor")
+				commit = localFixtureGit(t, root, "rev-parse", "HEAD")
+			case "gitlink symlink":
+				if err := os.MkdirAll(filepath.Dir(module), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(t.TempDir(), module); err != nil {
+					t.Fatal(err)
+				}
+			case "ancestor symlink":
+				if err := os.Symlink(t.TempDir(), filepath.Dir(module)); err != nil {
+					t.Fatal(err)
+				}
+			case "selected gitlink":
+				paths = []string{"third-party/a"}
+			case "selected child":
+				paths = []string{"third-party/a/payload"}
+			}
+			for _, route := range []string{"local", "checkout"} {
+				var err error
+				if route == "local" {
+					cmd, commandErr := LocalCommand(t.Context(), os.Environ(), root, "status", "--porcelain")
+					err = commandErr
+					if err == nil && (cmd == nil || !strings.Contains(strings.Join(cmd.Args, " "), "submodule.recurse=false")) {
+						t.Fatal("submodule recursion override missing")
+					}
 				} else {
-					localFixtureGit(t, directory, "update-index", "--assume-unchanged", ".gitmodules")
+					err = VerifyCheckout(t.Context(), os.Environ(), root, commit, paths, 100)
 				}
-				want = e.CodeFetchFailed
-			case "descriptor symlink":
-				original := filepath.Join(directory, ".gitmodules")
-				if err := os.Rename(original, original+".saved"); err != nil {
+				admit := state == "absent" || state == "empty" || (route == "local" && strings.HasPrefix(state, "selected "))
+				if admit {
+					if err != nil {
+						t.Fatalf("%s refused inert submodules: %v", route, err)
+					}
+				} else if errorCode(err) != e.CodeEngineCapability {
+					t.Fatalf("%s: got %v, want capability refusal", route, err)
+				}
+			}
+		})
+	}
+}
+
+func TestSubmoduleHEADOnlyGitlink(t *testing.T) {
+	for _, descriptor := range []bool{false, true} {
+		t.Run(fmt.Sprintf("descriptor=%t", descriptor), func(t *testing.T) {
+			root, commit := localFixtureRepository(t)
+			localFixtureGit(t, root, "update-index", "--add", "--cacheinfo", "160000,"+commit+",hidden")
+			if descriptor {
+				if err := os.WriteFile(filepath.Join(root, ".gitmodules"), []byte("# no declared submodules\n"), 0644); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.Symlink(original+".saved", original); err != nil {
+				localFixtureGit(t, root, "add", ".gitmodules")
+			}
+			localFixtureGit(t, root, "-c", "commit.gpgsign=false", "commit", "-qm", "undeclared gitlink")
+			commit = localFixtureGit(t, root, "rev-parse", "HEAD")
+			localFixtureGit(t, root, "update-index", "--force-remove", "hidden")
+			for _, route := range []string{"local", "checkout"} {
+				var err error
+				if route == "local" {
+					_, err = LocalCommand(t.Context(), os.Environ(), root, "status", "--porcelain")
+				} else {
+					err = VerifyCheckout(t.Context(), os.Environ(), root, commit, []string{"input.txt"}, 100)
+				}
+				if errorCode(err) != e.CodeEngineCapability {
+					t.Fatalf("%s admitted HEAD-only gitlink: %v", route, err)
+				}
+			}
+		})
+	}
+}
+
+func TestSubmoduleDescriptorParsesAuthenticatedBytes(t *testing.T) {
+	for _, test := range []struct {
+		name, replacement string
+		invalidOriginal   bool
+	}{
+		{"replacement omits paths", "# replacement\n", false},
+		{"replacement is invalid", "[invalid", false},
+		{"replacement cannot bless original", "[submodule \"a\"]\n path = third-party/a\n[submodule \"z\"]\n path = third-party/z\n", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root, _ := inertSubmoduleFixture(t)
+			if test.invalidOriginal {
+				if err := os.WriteFile(filepath.Join(root, ".gitmodules"), []byte("# no path declarations\n"), 0644); err != nil {
 					t.Fatal(err)
 				}
-				want = e.CodeFetchFailed
-			case "callback configuration":
-				localFixtureGit(t, directory, "config", "filter.poison.clean", "must-not-run")
-				want = e.CodeEngineCapability
-			case "canceled":
-				var cancel context.CancelFunc
-				ctx, cancel = context.WithCancel(ctx)
-				cancel()
-				want = e.CodeTimeout
-			case "nil context":
-				ctx, want = nil, e.CodeUsage
+				localFixtureGit(t, root, "add", ".gitmodules")
+				localFixtureGit(t, root, "-c", "commit.gpgsign=false", "commit", "-qm", "undeclared gitlinks")
 			}
-			err := InspectPinnedSubmodules(ctx, []string{"PATH=" + os.Getenv("PATH")}, directory, commit, tree, pins)
-			if got := errorCode(err); got != want {
-				t.Fatalf("inspection error=%v, want code %s", err, want)
-			}
-			if wantPath != "" && (err == nil || !strings.Contains(err.Error(), wantPath) || !strings.Contains(err.Error(), "gitlinks")) {
-				t.Fatalf("gitlink set refusal must identify %q: %v", wantPath, err)
-			}
+			realGit, err := exec.LookPath("git")
 			if err != nil {
-				return
+				t.Fatal(err)
 			}
-			// No admission leaks to ordinary execution, and inspection never
-			// creates or enters a child's worktree.
-			_, err = LocalCommand(t.Context(), []string{"PATH=" + os.Getenv("PATH")}, directory, "status", "--porcelain")
-			if errorCode(err) != e.CodeEngineCapability {
-				t.Fatalf("ordinary source submodule refusal changed: %v", err)
+			wrapper := filepath.Join(t.TempDir(), "git-query")
+			// Substitute only when the parser is about to run, after HEAD/index
+			// byte correspondence. Git still owns the real config parsing.
+			script := "#!/bin/sh\ncase \" $* \" in *' --get-regexp '*) printf '%s' \"$REPLACEMENT\" > \"$DESCRIPTOR\" ;; esac\nexec \"$REAL_GIT\" \"$@\"\n"
+			if err := os.WriteFile(wrapper, []byte(script), 0700); err != nil {
+				t.Fatal(err)
 			}
-			if _, err := os.Lstat(filepath.Join(directory, "deps")); !os.IsNotExist(err) {
-				t.Fatalf("inspection created child workspace: %v", err)
+			env, err := Baseline(os.Getenv("PATH"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			env = append(env, "REAL_GIT="+realGit, "REPLACEMENT="+test.replacement, "DESCRIPTOR="+filepath.Join(root, ".gitmodules"))
+			paths, err := CheckSubmodules(t.Context(), root, wrapper, env, []string{"-C", root})
+			if test.invalidOriginal {
+				if errorCode(err) != e.CodeEngineCapability {
+					t.Fatalf("replacement blessed unauthenticated declarations: %v", err)
+				}
+			} else if err != nil || !slices.Equal(paths, []string{"third-party/a", "third-party/z"}) {
+				t.Fatalf("parser did not consume authenticated bytes: %v / %v", paths, err)
+			}
+			if raw, err := os.ReadFile(filepath.Join(root, ".gitmodules")); err != nil || string(raw) != test.replacement {
+				t.Fatalf("fixture did not replace descriptor at parser boundary: %q / %v", raw, err)
 			}
 		})
 	}
 }
 
-func TestPinnedSubmoduleDescriptorAdmission(t *testing.T) {
-	base := "[submodule \"child\"]\npath = deps/child\nurl = https://example.test/child.git\n"
-	for _, row := range []struct {
+func TestIndexGitlinkAncestorConflicts(t *testing.T) {
+	for _, paths := range [][]string{{"a", "a/c"}, {"a", "a-b", "a/c"}, {"a-b", "a/c"}} {
+		t.Run(strings.Join(paths, ","), func(t *testing.T) {
+			raw := []byte("160000\t" + strings.Join(paths, "\x00160000\t") + "\x00")
+			_, err := IndexGitlinks(raw)
+			if paths[0] == "a" {
+				if errorCode(err) != e.CodeEngineCapability {
+					t.Fatalf("admitted ancestors: %v", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestIndexGitlinkPathEncoding(t *testing.T) {
+	for _, test := range []struct {
+		name, path string
+		invalid    bool
+	}{
+		{"ASCII", "third-party/a", false},
+		{"Unicode", "third-party/日本語", false},
+		{"replacement rune", "third-party/\ufffd", false},
+		{"invalid byte", "third-party/\xff", true},
+		{"continuation byte", "third-party/\x80", true},
+		{"truncated sequence", "third-party/\xe2\x82", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			paths, err := IndexGitlinks([]byte("160000\t" + test.path + "\x00"))
+			if test.invalid {
+				if errorCode(err) != e.CodeEngineCapability || paths != nil {
+					t.Fatalf("invalid UTF-8 path admitted: %q / %v", paths, err)
+				}
+			} else if err != nil || !slices.Equal(paths, []string{test.path}) {
+				t.Fatalf("valid path changed or refused: %q / %v", paths, err)
+			}
+		})
+	}
+}
+
+func TestSubmoduleDescriptorPaths(t *testing.T) {
+	for _, test := range []struct {
 		name, descriptor string
-		want             e.Code
+		paths            []string
+		refuse           bool
 	}{
-		{"git syntax quoting", "[submodule \"a.b\"]\npath = \"deps/child\"\nurl = \"https://example.test/child.git\"\n", ""},
-		{"missing path", "[submodule \"child\"]\nurl=https://example.test/child.git\n", e.CodeFetchFailed},
-		{"duplicate path", base + "path=deps/child\n", e.CodeFetchFailed},
-		{"duplicate URL", base + "url=https://example.test/child.git\n", e.CodeFetchFailed},
-		{"undeclared child", base + "[submodule \"other\"]\npath=other\nurl=https://example.test/other.git\n", e.CodeUnpinnedSource},
-		{"relative URL", strings.ReplaceAll(base, "https://example.test/child.git", "../child.git"), e.CodeUnpinnedSource},
-		{"custom update", base + "update=!must-not-run\n", e.CodeEngineCapability},
-		{"descriptive branch with exact gitlink", base + "branch=main\n", ""},
-		{"empty branch metadata", base + "branch=\n", e.CodeEngineCapability},
-		{"include delegation", base + "[include]\npath=/must-not-read\n", e.CodeFetchFailed},
-		{"invalid ignore", base + "ignore=arbitrary\n", e.CodeEngineCapability},
+		{name: "empty"},
+		{name: "invalid Git escape", descriptor: "[submodule \"a\"]\npath = \"third-party/\\141\"\n", refuse: true},
+		{name: "quoted value", descriptor: "[submodule \"z\"]\npath = third-party/z\n[submodule \"a\"]\npath = \"third-party/a\" # comment\n", paths: []string{"third-party/a", "third-party/z"}},
+		{name: "includes disabled", descriptor: "[include]\npath = /absent-must-not-be-read\n[submodule \"a\"]\npath = third-party/a\n", paths: []string{"third-party/a"}},
+		{name: "malformed", descriptor: "[invalid\n", refuse: true},
+		{name: "duplicate", descriptor: "[submodule \"a\"]\npath = third-party/a\npath = third-party/a\n", refuse: true},
+		{name: "ancestor", descriptor: "[submodule \"a\"]\npath = third-party/a\n[submodule \"b\"]\npath = third-party/a/b\n", refuse: true},
+		{name: "escape", descriptor: "[submodule \"a\"]\npath = ../third-party/a\n", refuse: true},
 	} {
-		t.Run(row.name, func(t *testing.T) {
-			directory, commit, tree, pins := submoduleFixture(t, row.descriptor)
-			err := InspectPinnedSubmodules(t.Context(), []string{"PATH=" + os.Getenv("PATH")}, directory, commit, tree, pins)
-			if got := errorCode(err); got != row.want {
-				t.Fatalf("inspection error=%v, want code %s", err, row.want)
-			}
-			if row.name == "undeclared child" && (err == nil || !strings.Contains(err.Error(), `"other"`)) {
-				t.Fatalf("descriptor set refusal must identify the unmatched path: %v", err)
-			}
-		})
-	}
-}
-
-func TestSubmodulePinSetBounds(t *testing.T) {
-	pin := SubmodulePin{Path: "deps/child", Repository: "https://example.test/child.git", Commit: strings.Repeat("a", 40), TreeHash: strings.Repeat("b", 40)}
-	for _, row := range []struct {
-		name string
-		pins []SubmodulePin
-	}{
-		{"empty", nil},
-		{"duplicate", []SubmodulePin{pin, pin}},
-		{"unsorted", []SubmodulePin{{Path: "z", Repository: pin.Repository, Commit: pin.Commit, TreeHash: pin.TreeHash}, pin}},
-		{"nested", []SubmodulePin{pin, {Path: "deps/child/nested", Repository: pin.Repository, Commit: pin.Commit, TreeHash: pin.TreeHash}}},
-		{"excessive", make([]SubmodulePin, 257)},
-	} {
-		t.Run(row.name, func(t *testing.T) {
-			if err := validateSubmodulePins(row.pins); errorCode(err) != e.CodeInvalidCatalog {
-				t.Fatalf("invalid material set admitted: %v", err)
-			}
-		})
-	}
-}
-
-func TestSubmoduleTreeRecordAdmission(t *testing.T) {
-	sha := strings.Repeat("a", 40)
-	descriptor := "100644 blob " + sha + "\t.gitmodules\x00"
-	gitlink := "160000 commit " + sha + "\tdeps/child\x00"
-	for _, row := range []struct {
-		name, data string
-		valid      bool
-	}{
-		{"complete", descriptor + gitlink, true},
-		{"missing descriptor", gitlink, false},
-		{"duplicate gitlink", descriptor + gitlink + gitlink, false},
-		{"duplicate descriptor", descriptor + descriptor + gitlink, false},
-		{"symlink descriptor", strings.Replace(descriptor, "100644", "120000", 1) + gitlink, false},
-		{"unterminated", descriptor + strings.TrimSuffix(gitlink, "\x00"), false},
-		{"malformed", descriptor + "160000\tdeps/child\x00", false},
-		{"escaping", descriptor + strings.Replace(gitlink, "deps/child", "../child", 1), false},
-		{"metadata", descriptor + strings.Replace(gitlink, "deps/child", ".git/child", 1), false},
-	} {
-		t.Run(row.name, func(t *testing.T) {
-			links, _, err := submoduleTree([]byte(row.data))
-			if row.valid {
-				if err != nil || links["deps/child"] != sha {
-					t.Fatalf("exact gitlink lost: %v, %v", links, err)
+		t.Run(test.name, func(t *testing.T) {
+			if test.name == "includes disabled" {
+				included := filepath.Join(t.TempDir(), "included.config")
+				if err := os.WriteFile(included, []byte("[invalid\n"), 0600); err != nil {
+					t.Fatal(err)
 				}
-			} else if errorCode(err) != e.CodeFetchFailed {
-				t.Fatalf("invalid tree records admitted: %v", err)
+				test.descriptor = fmt.Sprintf("[include]\npath = %q\n[submodule \"a\"]\npath = third-party/a\n", included)
+			}
+			paths, err := SubmoduleDescriptorPaths(t.Context(), os.Environ(), []byte(test.descriptor))
+			if test.refuse {
+				if errorCode(err) != e.CodeEngineCapability || paths != nil || !strings.Contains(err.Error(), ".gitmodules") && !strings.Contains(err.Error(), "descriptor") {
+					t.Fatalf("invalid descriptor admitted: %v / %v", paths, err)
+				}
+			} else if err != nil || !slices.Equal(paths, test.paths) {
+				t.Fatalf("descriptor paths = %v / %v, want %v", paths, err, test.paths)
 			}
 		})
 	}
 }
 
-func TestSubmodulePinsRejectBeforeFilesystemWork(t *testing.T) {
-	valid := SubmodulePin{Path: "deps/child", Repository: "https://example.test/child.git", Commit: strings.Repeat("a", 40), TreeHash: strings.Repeat("b", 40)}
-	for _, row := range []struct {
-		name string
-		edit func(*SubmodulePin)
-		want e.Code
-	}{
-		{"escaping path", func(p *SubmodulePin) { p.Path = "../child" }, e.CodeInvalidCatalog},
-		{"metadata path", func(p *SubmodulePin) { p.Path = "deps/.GiT/child" }, e.CodeInvalidCatalog},
-		{"floating commit", func(p *SubmodulePin) { p.Commit = "main" }, e.CodeUnpinnedSource},
-		{"missing tree", func(p *SubmodulePin) { p.TreeHash = "" }, e.CodeUnpinnedSource},
-		{"credential URL", func(p *SubmodulePin) { p.Repository = "https://synthetic@example.test/child" }, e.CodeEngineCapability},
-		{"empty query", func(p *SubmodulePin) { p.Repository += "?" }, e.CodeEngineCapability},
-		{"empty fragment", func(p *SubmodulePin) { p.Repository += "#" }, e.CodeEngineCapability},
-		{"remote helper", func(p *SubmodulePin) { p.Repository = "ext::must-not-run" }, e.CodeEngineCapability},
-		{"relative URL", func(p *SubmodulePin) { p.Repository = "../child" }, e.CodeEngineCapability},
-	} {
-		t.Run(row.name, func(t *testing.T) {
-			pin := valid
-			row.edit(&pin)
-			err := InspectPinnedSubmodules(t.Context(), nil, "/nonexistent/submodule-inspection", valid.Commit, valid.TreeHash, []SubmodulePin{pin})
-			if got := errorCode(err); got != row.want {
-				t.Fatalf("admission error=%v, want code %s", err, row.want)
+func TestSubmoduleFreeLocalAdmission(t *testing.T) {
+	for _, state := range []string{"worktree", "modules", "config"} {
+		t.Run(state, func(t *testing.T) {
+			root, _ := localFixtureRepository(t)
+			if state == "worktree" {
+				checkout := filepath.Join(t.TempDir(), "checkout")
+				localFixtureGit(t, root, "worktree", "add", "--detach", checkout)
+				root = checkout
+			}
+			descriptor := filepath.Join(root, ".gitmodules")
+			if err := os.WriteFile(descriptor, []byte("# no submodules\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			localFixtureGit(t, root, "add", ".gitmodules")
+			localFixtureGit(t, root, "commit", "-qm", "descriptor")
+			if err := os.Rename(descriptor, descriptor+".saved"); err != nil {
+				t.Fatal(err)
+			}
+			localFixtureGit(t, root, "add", "-u")
+			localFixtureGit(t, root, "commit", "-qm", "remove descriptor")
+			if state == "modules" {
+				if err := os.MkdirAll(filepath.Join(root, ".git/modules/old"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if state == "config" {
+				localFixtureGit(t, root, "config", "submodule.old.url", "https://example.test/old")
+			}
+			if _, err := LocalCommand(t.Context(), os.Environ(), root, "status", "--porcelain"); err != nil {
+				t.Fatalf("submodule-free %s refused: %v", state, err)
+			}
+			if err := os.Rename(descriptor+".saved", descriptor); err != nil {
+				t.Fatal(err)
+			}
+			localFixtureGit(t, root, "add", ".gitmodules")
+			localFixtureGit(t, root, "commit", "-qm", "restore descriptor")
+			if _, err := LocalCommand(t.Context(), os.Environ(), root, "status", "--porcelain"); errorCode(err) != e.CodeEngineCapability {
+				t.Fatalf("descriptor with %s admitted: %v", state, err)
 			}
 		})
 	}
 }
 
-func TestSubmoduleIndexQueryErrors(t *testing.T) {
-	directory, commit, tree, pins := submoduleFixture(t, "")
-	exitOne := exec.CommandContext(t.Context(), "/bin/sh", "-c", "exit 1").Run()
-	for _, row := range []struct {
-		name    string
-		failure error
-		want    e.Code
-	}{
-		{"index mismatch", e.Wrap(e.CodeEngineCapability, exitOne, "Git diff"), e.CodeFetchFailed},
-		{"timeout", e.Wrap(e.CodeTimeout, context.DeadlineExceeded, "query deadline"), e.CodeTimeout},
-		{"bounded output", e.New(e.CodeEngineCapability, "query output exceeded bound"), e.CodeEngineCapability},
+func TestSubmoduleFreeLargeIndex(t *testing.T) {
+	root, _ := localFixtureRepository(t)
+	blob := localFixtureGit(t, root, "hash-object", "-w", "input.txt")
+	var index strings.Builder
+	for i := range 90000 {
+		fmt.Fprintf(&index, "100644 %s\t%06d%s\n", blob, i, strings.Repeat("x", 184))
+	}
+	command := exec.CommandContext(t.Context(), "git", "-C", root, "update-index", "--index-info")
+	command.Env = []string{"PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull}
+	command.Stdin = strings.NewReader(index.String())
+	if out, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("large index: %v / %s", err, out)
+	}
+	localFixtureGit(t, root, "commit", "-qm", "large tree")
+	runLocalFixture(t, os.Environ(), root, "rev-parse", "HEAD")
+}
+
+func TestSubmoduleRawHEADPaths(t *testing.T) {
+	root, commit := localFixtureRepository(t)
+	for name, body := range map[string]string{
+		".gitmodules":       "[submodule \"cafe\"]\npath = deps/café\n",
+		"ordinary,filename": "ordinary file",
 	} {
-		t.Run(row.name, func(t *testing.T) {
-			called := false
-			query := func(_ int, args ...string) ([]byte, error) {
-				if args[0] == "diff" {
-					called = true
-					return nil, row.failure
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	localFixtureGit(t, root, "add", ".")
+	localFixtureGit(t, root, "update-index", "--add", "--cacheinfo", "160000,"+commit+",deps/café")
+	localFixtureGit(t, root, "commit", "-qm", "unicode gitlink")
+	paths, err := LocalSubmodules(t.Context(), os.Environ(), root)
+	if err != nil || !slices.Equal(paths, []string{"deps/café"}) {
+		t.Fatalf("raw HEAD paths: %v / %v", paths, err)
+	}
+}
+
+func TestSubmoduleDescriptorIgnoresWorkingDirectory(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, ".git"), []byte("gitdir: /nonexistent\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	paths, err := SubmoduleDescriptorPaths(t.Context(), os.Environ(), []byte("[submodule \"a\"]\npath = deps/a\n"))
+	if err != nil || !slices.Equal(paths, []string{"deps/a"}) {
+		t.Fatalf("descriptor depended on working directory: %v / %v", paths, err)
+	}
+}
+
+func TestSubmoduleDescriptorIgnoresWorkingDirectoryWithRelativeTemp(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, ".git"), []byte("gitdir: /nonexistent\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	t.Setenv("TMPDIR", ".")
+	paths, err := SubmoduleDescriptorPaths(t.Context(), os.Environ(), []byte("[submodule \"a\"]\npath = deps/a\n"))
+	if err != nil || !slices.Equal(paths, []string{"deps/a"}) {
+		t.Fatalf("descriptor depended on working directory: %v / %v", paths, err)
+	}
+}
+
+func TestTreeGitlinks(t *testing.T) {
+	for _, test := range []struct {
+		name, record string
+		refuse       bool
+	}{
+		{"unicode", "160000 commit " + strings.Repeat("1", 40) + "\tdeps/café\x00", false},
+		{"ordinary path", "100644 blob " + strings.Repeat("1", 40) + "\tordinary,\tfile\x00", false},
+		{"missing terminator", "160000 commit hash\tdeps/a", true},
+		{"missing tab", "160000 commit hash deps/a\x00", true},
+		{"wrong type", "160000 blob hash\tdeps/a\x00", true},
+		{"backslash", "160000 commit hash\tdeps/a\\b\x00", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			paths, err := treeGitlinks([]byte(test.record))
+			if test.refuse {
+				if errorCode(err) != e.CodeEngineCapability {
+					t.Fatalf("invalid tree admitted: %v", err)
 				}
-				return []byte(localFixtureGit(t, directory, args...) + "\n"), nil
-			}
-			// Preserve NUL-delimited tree records and the exact descriptor bytes.
-			exactQuery := func(limit int, args ...string) ([]byte, error) {
-				if args[0] == "ls-tree" || args[0] == "cat-file" {
-					command := exec.CommandContext(t.Context(), "git", append([]string{"-C", directory}, args...)...)
-					return command.Output()
-				}
-				return query(limit, args...)
-			}
-			err := inspectSubmoduleParent(directory, commit, tree, pins, exactQuery)
-			if !called || errorCode(err) != row.want {
-				t.Fatalf("diff called=%v error=%v, want %s", called, err, row.want)
+			} else if err != nil || test.name == "unicode" && !slices.Equal(paths, []string{"deps/café"}) || test.name == "ordinary path" && len(paths) != 0 {
+				t.Fatalf("tree paths: %v / %v", paths, err)
 			}
 		})
 	}

@@ -26,6 +26,12 @@ func (l Local) ExecNode(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 	if err := n.Validate(); err != nil {
 		return nil, err
 	}
+	if n.ToolchainProducer == nil && opts.RuntimeTool != nil {
+		return nil, e.New(e.CodeEngineCapability, "undeclared produced runtime")
+	}
+	if n.ToolchainProducer != nil && (!opts.Launch || opts.RuntimeTool == nil || opts.ImageAccess != "") {
+		return nil, e.New(e.CodeEngineCapability, "Run-built runtime requires its original receipt and no image-access bypass")
+	}
 	if err := admitNativeGo(n, opts); err != nil {
 		return nil, err
 	}
@@ -81,6 +87,13 @@ func (l Local) ExecNode(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 // Isolation is enforced by the flag the verified helper passes, portable to any generic
 // runner — no engine-native container block, no bespoke network-none runner tag.
 func (l Local) execNodeLaunch(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
+	if n.ToolchainProducer != nil {
+		var err error
+		opts.preparedImage, err = prepareProducedRuntime(n, opts)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if opts.ImageAccess != "" && !opts.DryRun && opts.SourceWorkspace == nil {
 		image, platform := n.Toolchain, localToolchainPlatform(n)
 		if n.Kind == ir.KindFetch {

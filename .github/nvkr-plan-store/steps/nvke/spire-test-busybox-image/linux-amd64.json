@@ -1,0 +1,60 @@
+{
+  "buildDigest": "sha256:c8baa3d026faad024652d4efdc38f1455d9a56b9dda9eae6876a7e5342d546d3",
+  "catalogDigest": "sha256:f438c60fce2db521ae8e18bbccccbaaa3cc40854e8c9ab9d098b9562bf05ae58",
+  "components": [
+    "spire-test-busybox-image"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifact": "docker.io/library/busybox:1.37.0-uclibc",
+        "component": "spire-test-busybox-image",
+        "digest": "sha256:9aaccd1b59f428e39ab1cafebbb507eb5b0deb8cb3edbe7b77a323a83e7eda1c",
+        "id": "pull-spire-test-busybox-image",
+        "imageParentDigest": "sha256:7aa3d3c53cc1ed823c6a5967ebaac87700a5b0766af45ff599dbca3506c8b072",
+        "kind": "pull",
+        "network": "default",
+        "outputType": "oci-image",
+        "platform": "linux/amd64",
+        "version": "0.23.0"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "pull-spire-test-busybox-image"
+        ]
+      }
+    ],
+    "platform": "linux/amd64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "spire-test-busybox-image/linux/amd64",
+  "platform": "linux/amd64",
+  "resolvedComponents": [
+    {
+      "Name": "spire-test-busybox-image",
+      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "fromSource": false,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:9aaccd1b59f428e39ab1cafebbb507eb5b0deb8cb3edbe7b77a323a83e7eda1c",
+          "arm64": "sha256:dd2d5a2415157ccda11caa5a083dce93abb9956951a09a74bb03fb9a0000a9c4"
+        },
+        "evidence": {
+          "none": true
+        },
+        "image": "docker.io/library/busybox:1.37.0-uclibc",
+        "imageParentDigest": "sha256:7aa3d3c53cc1ed823c6a5967ebaac87700a5b0766af45ff599dbca3506c8b072"
+      },
+      "repo": "https://github.com/dsx-ai-factory/nvke",
+      "sourceDateEpoch": 1793236039,
+      "tag": "v0.23.0"
+    }
+  ]
+}

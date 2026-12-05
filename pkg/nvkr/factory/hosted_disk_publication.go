@@ -29,7 +29,7 @@ func CompleteHostedDiskPublication(ctx context.Context, plan *Plan, expected Lif
 	if err := ctx.Err(); err != nil {
 		return e.Wrap(e.CodeTimeout, err, "hosted disk completion canceled")
 	}
-	if plan.Qualification != TierPipelineAttested || plan.Environment.Publication == nil {
+	if (plan.Qualification != TierPipelineAttested && !localBootMock(plan)) || plan.Environment.Publication == nil {
 		return e.New(e.CodeEngineCapability, "hosted disk completion requires the production pipeline-attested route")
 	}
 	if err := plan.Validate(); err != nil {

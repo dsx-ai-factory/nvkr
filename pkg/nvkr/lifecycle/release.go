@@ -438,7 +438,7 @@ func InspectReleaseLayout(ctx context.Context, reference, layoutPath string) ([]
 }
 
 func (release Release) validate() error {
-	if release.SchemaVersion != ReleaseSchemaVersion || release.Lane != LanePipeline || release.Scope != ScopeArtifactPublication ||
+	if release.SchemaVersion != ReleaseSchemaVersion || (release.Lane != LanePipeline && release.Lane != LaneLocalExecution) || release.Scope != ScopeArtifactPublication ||
 		!canonical.IsDigest(release.PolicyDigest) || !canonical.IsDigest(release.ContentSubject) || len(release.Artifacts) == 0 {
 		return e.New(e.CodeGateUnmet, "Release does not contain a supported policy-bound verified closure")
 	}

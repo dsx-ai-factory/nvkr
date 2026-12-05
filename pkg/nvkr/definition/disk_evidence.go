@@ -23,9 +23,26 @@ func (environment Environment) validateDiskEvidence() error {
 	valid := func(mode string) bool {
 		return mode == "" || mode == "build-provenance-v1" || mode == "installed-packages-v1"
 	}
+	// Only the test-only mock disk producer may claim evidence outside native ARC,
+	// and it completes build provenance alone: it has no installed-package inspector.
+	arc := environment.GitHubARC == "native-kvm-v1"
+	route := arc || localBootMockBuild && environment.LocalPublication != nil
+	if !arc && route {
+		const mockOnly = "is unsupported under the local publication profile's test-only mock disk producer, which completes build-provenance-v1 only"
+		valid = func(mode string) bool { return mode == "" || mode == "build-provenance-v1" }
+		if !valid(environment.DiskEvidence) {
+			return e.New(e.CodeEngineCapability, "disk evidence mode %q "+mockOnly, environment.DiskEvidence)
+		}
+		// Sorted, so the refusal names the same output and mode on every run.
+		for _, name := range slices.Sorted(maps.Keys(environment.DiskEvidenceOverrides)) {
+			if mode := environment.DiskEvidenceOverrides[name]; !valid(mode) {
+				return e.New(e.CodeEngineCapability, "disk evidence override %q mode %q "+mockOnly, name, mode)
+			}
+		}
+	}
 	if !valid(environment.DiskEvidence) ||
 		((environment.DiskEvidence != "" || len(environment.DiskEvidenceOverrides) != 0) &&
-			(environment.GitHubARC != "native-kvm-v1" || environment.Publication == nil)) {
+			(!route || environment.Publication == nil)) {
 		return e.New(e.CodeEngineCapability, "disk evidence mode requires the explicit native ARC publication route")
 	}
 	for _, name := range slices.Sorted(maps.Keys(environment.DiskEvidenceOverrides)) {

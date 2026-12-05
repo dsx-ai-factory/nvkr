@@ -6,6 +6,7 @@ package sourcegit
 import (
 	"bytes"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -172,19 +173,27 @@ func TestExportPinnedTreeDrainsFsckDiagnostics(t *testing.T) {
 	for _, scenario := range []struct {
 		name, operation string
 		fail, wantError bool
+		size            int
+		wantBound       bool
 	}{
-		{"large warnings", "fsck", false, false},
-		{"large errors", "fsck", true, true},
-		{"metadata diagnostics remain bounded", "config", false, true},
+		{"large warnings", "fsck", false, false, 256 << 10, false},
+		{"large errors", "fsck", true, true, 256 << 10, false},
+		{"metadata diagnostics at limit", "config", false, true, 64 << 10, false},
+		{"metadata diagnostics exceed limit", "config", false, true, (64 << 10) + 1, true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			dir, commit := localFixtureRepository(t)
 			tree := localFixtureGit(t, dir, "rev-parse", "HEAD^{tree}")
 			wrapper := t.TempDir()
 			script := "#!/bin/sh\nfor arg in \"$@\"; do\n  if [ \"$arg\" = " + scenario.operation + " ]; then\n" +
-				"    i=0; while [ \"$i\" -lt 4096 ]; do printf '%s\\n' 'warning: synthetic diagnostic payload larger than 64 KiB' >&2; i=$((i+1)); done\n"
+				fmt.Sprintf("    printf '%%%ds' '' >&2\n", scenario.size)
 			if scenario.fail {
 				script += "    exit 1\n"
+			}
+			if scenario.operation == "config" {
+				// A successful child leaves the pipe-copy error observable; a
+				// nonzero exit would mask it with the process failure instead.
+				script += "    exit 0\n"
 			}
 			script += "  fi\ndone\nexec '" + strings.ReplaceAll(git, "'", "'\"'\"'") + "' \"$@\"\n"
 			if err := os.WriteFile(filepath.Join(wrapper, "git"), []byte(script), 0o755); err != nil {
@@ -207,6 +216,9 @@ func TestExportPinnedTreeDrainsFsckDiagnostics(t *testing.T) {
 			if scenario.wantError {
 				if errorCode(err) != e.CodeFetchFailed {
 					t.Fatalf("Git failure or metadata overflow accepted: %v", err)
+				}
+				if got := strings.Contains(err.Error(), "query exceeds its bound"); got != scenario.wantBound {
+					t.Fatalf("metadata byte-bound refusal=%t, want %t: %v", got, scenario.wantBound, err)
 				}
 			} else if err != nil {
 				t.Fatalf("warning-only export rejected: %v", err)

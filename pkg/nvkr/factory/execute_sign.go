@@ -89,6 +89,11 @@ func productionOCISigner(_ context.Context, plan *Plan, node Node, artifacts map
 				return nil, err
 			}
 		}
+		if plan.Environment.LocalPublication != nil {
+			if err := configureLocalOCI(plan, node, &options); err != nil {
+				return nil, err
+			}
+		}
 		return sign.NewCosignOCISigner(options)
 	default:
 		return nil, e.New(e.CodeEngineCapability, "delivery signing mode %q has no adapter", signing.Mode)
@@ -118,6 +123,32 @@ func configureTektonOCI(plan *Plan, node Node, options *sign.CosignOCIOptions) e
 	settings := plan.Environment.Tekton
 	options.KeyTrust = &sign.OCIKeyTrust{PublicKey: []byte(settings.PublisherPublicKey),
 		Identity: settings.APIServer + "/api/v1/namespaces/" + settings.Namespace + "/serviceaccounts/nvkr-publisher"}
+	options.PrivateKeyPath = privateKey
+	options.PlainHTTP = plan.Environment.Publication.PlainHTTP
+	return nil
+}
+
+// configureLocalOCI selects the local publication profile's ephemeral key
+// (ADR-18 §8). Verification needs only the Environment's public half; signing
+// reads the private key the operator names at run time.
+func configureLocalOCI(plan *Plan, node Node, options *sign.CosignOCIOptions) error {
+	profile := plan.Environment.LocalPublication
+	if profile.Signer != definition.LocalSignerEphemeralKey {
+		return e.New(e.CodeEngineCapability, "local publication profile %s signing is not implemented", profile.Signer)
+	}
+	privateKey := ""
+	switch node.Kind {
+	case NodeVerifyPublication, NodePublish:
+	case NodeSign, NodeAttestEvidence:
+		path, err := localSigningKeyPath()
+		if err != nil {
+			return err
+		}
+		privateKey = path
+	default:
+		return e.New(e.CodeEngineCapability, "local publication OCI operation %q has no signing or verification capability", node.Kind)
+	}
+	options.KeyTrust = &sign.OCIKeyTrust{PublicKey: []byte(profile.PublicKey), Identity: definition.LocalKeyIdentity}
 	options.PrivateKeyPath = privateKey
 	options.PlainHTTP = plan.Environment.Publication.PlainHTTP
 	return nil
@@ -576,6 +607,13 @@ func resolvedDependencies(plan *Plan) []provenance.Dependency {
 			continue
 		}
 		for _, node := range buildPlan.Graph.Nodes {
+			if node.Kind == ir.KindBuild && node.BuilderType == ir.BuilderPinnedTool && node.ExecutableArchive != nil {
+				for _, tool := range pinnedToolDependencies(node) {
+					if _, seen := byURI[tool.URI]; !seen {
+						byURI[tool.URI] = tool
+					}
+				}
+			}
 			var dependency provenance.Dependency
 			switch {
 			case node.Kind == ir.KindFetch && node.Repo != "" && node.Commit != "":
@@ -585,13 +623,6 @@ func resolvedDependencies(plan *Plan) []provenance.Dependency {
 				}
 			case node.Kind == ir.KindBuild && node.Toolchain != "":
 				dependency = provenance.ToolchainDependency(node.Toolchain)
-				if node.BuilderType == ir.BuilderPinnedTool && node.ExecutableArchive != nil {
-					for _, tool := range pinnedToolDependencies(node) {
-						if _, seen := byURI[tool.URI]; !seen {
-							byURI[tool.URI] = tool
-						}
-					}
-				}
 			case node.Kind == ir.KindPull && node.Artifact != "" && node.Digest != "":
 				digest := node.Digest
 				if node.OutputType == "oci-image" && node.ImageParentDigest != "" {
