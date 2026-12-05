@@ -17,6 +17,10 @@ need not reject a name that storage cannot represent: generation refuses parent 
 characters and other unsafe path spellings with `NVKR-E-PIPELINE-DRIFT`. It does not normalize names.
 Uppercase letters and safe nested names are permitted. See the [tree layout](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/generated-plan-tree.md).
 
+`catalog pin-artifacts --platform linux/amd64 --platform linux/arm64` selects the exact declared
+platform set. The deprecated `--arch` form still takes bare architectures; do not mix the two flags.
+Catalog list filters `--platform` and `--output-type` each take one value; repeats are errors.
+
 ## Author declarations; generate pins
 
 The catalog has two files:
@@ -56,9 +60,14 @@ from one upstream release's version file. Update those members through their own
 `catalog bump --check` to preview changes without writing the lock; pending changes return `NVKR-E-DIFF`.
 
 `--catalog` is the catalog-directory flag for inspection, resolution, pinning and starter authoring.
-`--data` and `--dir` remain compatibility aliases. Supply only one spelling per invocation;
+`--data` and `--dir` remain deprecated compatibility aliases for two minor releases after this rename ships.
+Each old spelling emits a notice on stderr; stdout is unchanged. Supply only one spelling per invocation;
 combining aliases is a coded usage error before catalog reads or writes. The separate validator
 commands use `--catalog` for a validator index, not a producer catalog directory; these aliases do not apply there.
+
+`resolve --view` selects `ir`, `canonical`, `nodes`, `digest`, or `components`.
+The old `--output` and `-o` spellings remain deprecated aliases for the same window.
+SDK callers use `WithCatalogDir`; `WithData` remains a deprecated forwarding wrapper.
 
 ## Producer bytes and final formats
 
@@ -403,7 +412,8 @@ files are errors.
 The capture limits are 4 MiB per file, 32 MiB total, 1,024 entries including directories, and 16 directory
 levels beneath the catalog root. Existing catalog and compile-snapshot reader limits also apply, including
 their repository-relative path-depth bound. Staged files normalize to 0444 or 0555 according to their
-executable bits; directories normalize to 0555. Host read/write permissions and umask do not affect Build
+executable bits; authored directories normalize to 0555. New material-parent directories are created with
+mode 0755 and sealed to 0555 before execution. Host read/write permissions and umask do not affect Build
 identity. The executor checks bytes, modes, and directory
 membership before launch; failed staging produces no result. Producer-owned directories are excluded from
 nested catalog discovery and toolchain refreshes. An NVKR registry inside an owned directory is an ownership error.

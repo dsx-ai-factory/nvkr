@@ -186,6 +186,17 @@ func NewLocalRunContext(planDigest string, startedOn, finishedOn time.Time) (*Lo
 	}, nil
 }
 
+// ValidateLocalInvocation admits only the exact invocation form a
+// LocalRunContext issues: a plan digest and a canonical UTC start instant.
+func ValidateLocalInvocation(raw string) error {
+	digest, instant, ok := strings.Cut(raw, "/")
+	started, err := time.Parse(timestampLayout, instant)
+	if !ok || !canonical.IsDigest(digest) || err != nil || started.UTC().Format(timestampLayout) != instant {
+		return e.New(e.CodeVerifyFailed, "local invocation requires an exact plan digest and UTC start instant")
+	}
+	return nil
+}
+
 func (l *LocalRunContext) BuilderID() string    { return LocalBuilderID }
 func (l *LocalRunContext) InvocationID() string { return l.invocationID }
 

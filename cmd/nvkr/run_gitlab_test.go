@@ -27,7 +27,7 @@ func TestGitLabGenerateRefusesGitHubOptionsBeforePluginOrInputWork(t *testing.T)
 	for _, engine := range []string{"gitlab", " GitLab "} {
 		for _, check := range []bool{false, true} {
 			for _, option := range []string{
-				"--runtime", "--source-commit=" + strings.Repeat("a", 40),
+				"--runtime-plan", "--runtime", "--source-commit=" + strings.Repeat("a", 40),
 				"--projection-pilot=in-process", "--projection-pilot=out-of-process",
 				"--qualification-policy=missing-policy.yaml",
 			} {
