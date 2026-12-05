@@ -179,11 +179,47 @@ func TestReleaseExportLegacyMissingReference(t *testing.T) {
 	var out, stderr bytes.Buffer
 	app.Writer, app.ErrWriter = &out, &stderr
 	err := app.RunContext(t.Context(), []string{"nvkr", "release", "export"})
-	if err == nil || err.Error() != "Required flag \"reference\" not set" || out.Len() != 0 {
+	if cliErrorCode(err) != e.CodeUsage || !strings.Contains(err.Error(), "required flags missing: --reference") || out.Len() != 0 {
 		t.Fatalf("err=%v stdout=%q", err, out.String())
 	}
-	if e.ExitCode(err) != e.ExitCode(errors.New("required flag")) {
-		t.Fatalf("exit=%v", err)
+	if e.ExitCode(err) != 2 {
+		t.Fatalf("exit=%d", e.ExitCode(err))
+	}
+}
+
+func TestReleaseExportPreviewNoticeFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"offline", []string{"--spec", "spec", "--dry-run", "--description", "description"}},
+		{"live authenticity", []string{"--spec", "spec", "--reference", "ref", "--lane", lifecycle.LanePipeline, "--scope", lifecycle.ScopeAuthenticity}},
+	} {
+		for _, fileOutput := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/file=%t", tc.name, fileOutput), func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "output")
+				if err := os.WriteFile(path, []byte("existing"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				calls := 0
+				live := func(context.Context, lifecycle.ExportPreviewOptions) ([]byte, error) {
+					calls++
+					return []byte("preview"), nil
+				}
+				offline := func(context.Context, string, string, string) ([]byte, error) { calls++; return []byte("preview"), nil }
+				var out bytes.Buffer
+				app := &cli.App{Writer: &out, ErrWriter: failingRunWriter{err: io.ErrClosedPipe}, Commands: []*cli.Command{releaseExportCmdWithPreviews(nil, live, offline)}}
+				args := append([]string{"nvkr", "export"}, tc.args...)
+				if fileOutput {
+					args = append(args, "--out", path)
+				}
+				err := app.RunContext(t.Context(), args)
+				contents, readErr := os.ReadFile(path)
+				if cliErrorCode(err) != e.CodeUnavailable || !errors.Is(err, io.ErrClosedPipe) || !strings.Contains(err.Error(), "writing release export notice") || calls != 1 || out.Len() != 0 || readErr != nil || string(contents) != "existing" {
+					t.Fatalf("err=%v calls=%d stdout=%q file=%q read=%v", err, calls, out.String(), contents, readErr)
+				}
+			})
+		}
 	}
 }
 

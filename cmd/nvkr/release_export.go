@@ -61,7 +61,7 @@ func releaseExportCmdWithPreviews(export releaseExportOperation, live func(conte
 				}
 			}
 			if !c.IsSet("reference") {
-				return fmt.Errorf("Required flag \"reference\" not set") //nolint:staticcheck // Preserve urfave's legacy required-flag message.
+				return e.New(e.CodeUsage, "required flags missing: --reference")
 			}
 			view, err := selectCommandPresentation(c)
 			if err != nil {
@@ -174,6 +174,17 @@ func runReleaseExportPreview(c *cli.Context, live func(context.Context, lifecycl
 	if err != nil {
 		return err
 	}
+	var notice string
+	if c.Bool("dry-run") {
+		notice = "Release export preview is unverified."
+	} else if c.String("scope") == lifecycle.ScopeAuthenticity {
+		notice = "Payload integrity was not checked."
+	}
+	if notice != "" {
+		if _, err := fmt.Fprintln(c.App.ErrWriter, notice); err != nil {
+			return e.Wrap(e.CodeUnavailable, err, "writing release export notice")
+		}
+	}
 	if c.IsSet("out") {
 		if err := writeAtomic(ctx, c.String("out"), raw, 0o644); err != nil {
 			return err
@@ -186,14 +197,6 @@ func runReleaseExportPreview(c *cli.Context, live func(context.Context, lifecycl
 		if err != nil {
 			return e.Wrap(e.CodeUnavailable, err, "writing release export preview")
 		}
-	}
-	if c.Bool("dry-run") {
-		_, err = fmt.Fprintln(c.App.ErrWriter, "Release export preview is unverified.")
-	} else if c.String("scope") == lifecycle.ScopeAuthenticity {
-		_, err = fmt.Fprintln(c.App.ErrWriter, "Payload integrity was not checked.")
-	}
-	if err != nil {
-		return e.Wrap(e.CodeUnavailable, err, "writing release export notice")
 	}
 	return nil
 }
