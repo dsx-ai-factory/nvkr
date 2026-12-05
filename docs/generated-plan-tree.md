@@ -40,7 +40,7 @@ The `nvkr-plan-tree-v3` format omits the artifact graph. Loading derives it from
 with the existing compiler, checks the root's typed `graphDigest`, and validates the complete reconstructed
 Plan against its manifest identity. Use `nvkr run graph` to inspect the graph; packed exports retain it in full.
 V1 and v2 trees remain readable, and regeneration retires their stored graph objects. Graph omission reduces
-the committed tree, not the packed Plan size or its 8 MiB limit.
+the committed tree, not the packed Plan size or its 16 MiB limit.
 
 Plan and step names remain stable when their bytes change. Environment records include the bundle name.
 Static Environments can share output records when only their bindings differ. For `githubRuntimePlan`

@@ -26,9 +26,9 @@ import (
 )
 
 const (
-	// MaxPlanBytes bounds complete captured domain catalogs; maintained composite
-	// Plans require more than 4 MiB after catalog consolidation.
-	MaxPlanBytes        = int64(8 << 20)
+	// MaxPlanBytes bounds decoded complete Plans, including captured catalogs.
+	// ADR-21 records size growth and the threshold for revisiting this bound.
+	MaxPlanBytes        = int64(16 << 20)
 	PlanSchemaVersion   = "nvkr.dev/run-plan/v5"
 	ArtifactGraphSchema = "nvkr.dev/artifact-graph/v5"
 	// DefaultRunsOn is the runner an unset Environment.runsOn falls back to. ADR-18 §8
