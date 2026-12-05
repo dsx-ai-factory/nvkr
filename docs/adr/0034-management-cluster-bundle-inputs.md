@@ -56,6 +56,12 @@ authenticate a caller's manifest. A path, executable-bit or byte change changes 
 times do not enter it. Files normalize to 0444 or 0555 according to executable bits, directories to 0555;
 host read/write permissions and umask do not enter Build identity.
 
+Directory entries bind normalized paths and types, including empty directories; adding or removing one changes the manifest.
+Maintained catalogs must reproduce their manifest from a fresh checkout using tracked files and Git's
+executable bit. They do not depend on untracked empty directories or local read/write permission changes.
+A required directory contains a tracked, product-approved file that is itself captured. Snapshot replay
+preserves admitted empty directories but does not claim that Git can recreate them.
+
 The compile-input snapshot carries the captured bytes with the Plan through local and hosted execution,
 including dispatch-time compilation and retries. Workers do not reopen the current checkout to obtain them.
 Before adding material files, the executor authenticates its private copy of the captured authored tree
@@ -75,8 +81,11 @@ inventory material at `recipes/artifacts/inventory.yaml`. The executor stages au
 at that relative path inside the verified private copy of `recipes/`. Before launch, it verifies the completed
 tree against the union of the authored manifest and authenticated material bindings, then exposes it
 read-only. This union accounts for `recipes/artifacts/inventory.yaml` and any required parent directories.
-Every directory in the exposed tree, including implicit parents, has mode `0555`. Authored files retain
-their manifest modes. No other entry is admitted, and no material may overwrite an authored entry.
+Nested material files use canonical read-only mode `0444`, independent of producer or transport modes.
+Every directory in the exposed tree, including implicit parents, has mode `0555`. The executor verifies
+those modes along with bytes and paths before each consumer launch, including after worker handoff.
+Authored files retain their normalized manifest modes. No other entry is admitted, and no material may
+overwrite an authored entry.
 The directory's `{{.File "recipes"}}` token accounts for the nested material; it does not also require a
 `{{.Material}}` token. Other bindings, such as `recipe.yaml`, retain ordinary material staging and tokens.
 
@@ -90,7 +99,10 @@ failure exposes no partial input tree to the tool and yields no producer result.
 AICR receives ordinary `--data` and `--config` paths. It discovers `artifacts/inventory.yaml` under the data
 root; no NVKR sandbox path must be authored into the config. A recipe producer emits `file`; a bundle producer
 consumes that recipe and the same data/config/inventory closure and emits `oci-layout`. The existing fixed
-offline `aicr verify` gate precedes byte-preserving layout import and packaging.
+offline gate first imports an exact private layout snapshot, extracts its layer through the bounded archive
+owner, and runs fixed `aicr verify` arguments against that snapshot. Only after verification succeeds may
+the producer result be accepted and its verified bytes packaged without rewrapping. Private snapshot import
+before verification grants no publication authority.
 
 ### 4. Inventory production precedes consuming builds
 
@@ -100,9 +112,15 @@ and an explicit `materials` map from inventory names to this Run's named chart o
 ordinary component materials, these edges name output packages. They cannot select arbitrary components,
 another inventory, a consuming bundle, the Release or its publication root.
 
-ADR-20 owns its canonical publication-bound identity: schema, exact publication prefix and sorted material
-names, output formats and logical Build Digests. The bindings file is captured as an admitted compile input
-and checked before work; the recipe tree's file manifest also binds its bytes into consuming builds.
+ADR-20 owns its canonical publication-bound identity: schema, exact publication prefix and sorted tuples
+of inventory key, selected output name, output format and logical Build Digest. Both names are bound;
+rebinding a key to another output changes identity even when format and Build Digest match.
+The bindings file is captured as an admitted compile input
+and checked before work. It must resolve to the same captured entry that AICR consumes under the recipe
+data tree. The compiler compares the admitted entry identity and exact-byte digest across the inventory,
+recipe and bundle inputs; matching binding names in different documents is insufficient. A mismatched
+captured path or digest fails with `invalid-catalog`. The recipe tree's file manifest binds those same bytes
+into consuming builds.
 Runtime package digests enter the inventory payload; they never retroactively change logical identity.
 
 The complete acyclic Plan orders sibling packaging before inventory production, then recipe and bundle
@@ -116,6 +134,25 @@ An output selects the root and its complete component material closure. An inven
 output keeps the deterministic gzip tar containing `artifacts/inventory.yaml`. Composite-owned ordinary
 outputs replace `derivedOutputs` under ADR-26's explicit schema migration. Existing saved and signed records
 retain their original meaning; the contract does not silently reinterpret them.
+
+ADR-20's publication verification owner must retain the inventory comparison after migration. The qualifier
+re-projects the exact named chart/image membership authenticated from the signed Release using the admitted
+schema and publication prefix. The inventory-key to named-output mapping comes from the producing Plan's
+identity-bound material declarations, authenticated against the exact Plan identity in the signed Run
+evidence and Release binding. A caller-supplied Plan or either inventory cannot supply that authority.
+Verification must validate the Plan and recompute the inventory Build projection, then join each declared
+output name to authenticated signed membership; missing Plan evidence fails closed.
+It compares that projection with both the standalone archive's inventory
+and the authenticated inventory file consumed by the recipe and bundle. The retained archive must also
+match its canonical tar envelope. Missing consumer-input evidence, different bytes or a different named
+output fails verification; matching Build Digests alone is insufficient. This is publication verification
+in the `pipeline-attested` lane, not admission of the deferred qualified-execution lane.
+
+The effective composite's selected SBOM tool applies to these file producers too. Current file-payload
+inspection returns `engine-capability`; management production remains blocked until the evidence owner
+admits exact file-payload inspection and binds its evidence to each named producer result. An implementation
+must supply that evidence or refuse the route before work. Omitting the selected scanner or relabeling a
+file as an archive is not a fallback. The final bundle's file inventory does not replace producer evidence.
 
 Any output whose closure contains `release-inventory` requires publication, computed from the closure.
 Build-only Runs and development attempt relocation fail admission with `engine-capability` before work.
@@ -150,8 +187,8 @@ chart binding at all. Every supplied inventory name can pass all three rules, ye
 has no covered chart. The pinned AICR resolver must reject it with `artifact-coverage-required`.
 
 The planned catalog check resolves and bundles every config against a fixture inventory when recipes,
-bound chart pins or the tool pin change. During the Run, `aicr recipe` repeats resolution against real
-packaged identities before bundling. AICR accounts for every supplied inventory entry, validates its binding
+configs, bindings or any other captured resolver input changes, or when bound chart pins or the tool pin
+change. During the Run, `aicr recipe` repeats resolution against real packaged identities before bundling. AICR accounts for every supplied inventory entry, validates its binding
 or explicit ignore across the whole tree, and checks chart/image coverage for selected enabled components.
 CRD ownership and binding conflicts across the shared tree can fail every config. Planning neither executes
 AICR nor asserts chart-version compatibility. Maintained configs must not bypass coverage with catalog pins.
@@ -174,7 +211,10 @@ selected as prebuilt execution images. Existing producers retain their current b
 An inventory image reference is one architecture-neutral OCI image-index digest covering the required
 `linux/amd64` and `linux/arm64` children. It retains both native subjects and evidence; it must not substitute
 the renderer's native child digest. An acquired image pair needs admitted aggregate packaging before this
-contract can be exercised. Neither one native test nor an emulated run establishes both-architecture support.
+contract can be exercised. Planning refuses a named single-platform image where this inventory requires an
+index, before execution. Inventory production authenticates the packaged index and both required native
+children and their evidence; a missing child or evidence prevents inventory and bundle production.
+Neither one native test nor an emulated run establishes both-architecture support.
 
 ### 7. Reference-only delivery and credentials
 
@@ -182,6 +222,10 @@ Management bundles contain chart coordinates and versions and image-index digest
 contain chart archives or image bytes. The referenced charts and images are signed members of the same
 Release. AICR runs offline with no credentials; chart vendoring, registry push and networked signing are not
 admitted inside its sandbox. NVKR imports the original layout and signs through its own publication owner.
+Product-owned payload expectations list the permitted rendered entries for each config. Bounded layout-layer
+inspection must compare actual payload membership with those expectations and reject vendored chart or image
+payloads; correct reference values alone do not satisfy the reference-only contract. #623 owns the content
+check and must refuse a layout containing correct references plus a vendored chart archive.
 
 The rest of the Run uses its separately scoped registry reader for acquired inputs and publication writer
 for delivery. Those credentials never enter the AICR sandbox. An integrator needs Release read access;
@@ -191,6 +235,10 @@ AICR does not provision chart-registry credentials.
 
 Captured values may name Kubernetes Secrets, including image-pull Secrets. Secret values, tokens, passwords,
 private keys and registry credential files are excluded from recipes, configs, manifests and bundles.
+Product input authors and reviewers must enforce that exclusion before capture. This is a content-review
+obligation, not a claimed NVKR secret detector or redaction pass: capture preserves exact authored bytes,
+and credential isolation cannot remove a secret already present in those bytes. Product review must inspect
+the complete selected file tree, including configs and values, before it is admitted as maintained content.
 Install-time values and secrets are downstream inputs applied after bundling. Their values and overrides
 are not covered by the signed bundle, and downstream owners validate which overrides they accept.
 
@@ -207,6 +255,9 @@ No development chart is selected by this decision. A different chart requires a 
 inventory entry because the shared tree has one component namespace and at most one chart per component.
 
 Management outputs belong to the production and floating-source nightly release composite once implemented.
+#624 must compare both Plan selections with the product-owned config set from #623: each config must map
+to exactly one selected bundle with that config's captured identity. Tests must reject a missing config
+and duplicate config selection even when the duplicates use distinct output names.
 Recipes target exact chart versions; source repins, authored nightly `commitVersion`, recipe versions and
 values move together. The nightly repins from-source producers and preserves the released AICR tool pin.
 Successful nightly rendering would establish resolution against that dispatch's artifacts, not that the
@@ -239,9 +290,37 @@ snapshot replay, empty-directory identity and staging, authored/material union v
 bound inventory and reject an undeclared extra file), staging mutation and collisions, directory-token
 accounting, unsupported platforms and in-Run toolchain substitution. Graph tests must cover missing packages, cycles, independent named uses,
 publication admission and prefix sensitivity, byte-preserving layout import and complete native index evidence.
+Inventory identity tests must rebind one key to a different same-format output with the same Build Digest
+and require a different inventory Build identity; #619 owns the projection and this test.
 Name/kind tests must include all three rules, ignored entries, unknown schema and the missing-binding
-counterexample. Resolver tests must separately demonstrate refusal of that counterexample.
+counterexample. Resolver tests must separately demonstrate refusal of that counterexample. A config-only
+change selecting an unbound component must trigger the fixture catalog check and fail with
+`artifact-coverage-required` before sibling packaging; #623 owns that check and test.
+
+Capture tests must compare fresh-checkout manifests with the maintained tree's expected modes and entries.
+Binding tests must refuse a different captured entry or digest even when both documents have identical keys.
+#617 must test nested-material mode `0444` on initial staging and worker handoff, including refusal when
+the completed tree's mode differs despite unchanged bytes.
+Saved-Plan tests must reject a changed ordinary composite-owned declaration and a composite-owned/member
+producer pin conflict under ADR-26. Publication verification tests must re-project signed membership and
+reject a changed consumer inventory, changed archive inventory or noncanonical archive envelope. #619 must
+also reject swapping two same-format signed siblings in both inventories while leaving the authenticated
+Plan mapping unchanged, including when the siblings have equal Build Digests.
+Test the management composite with its selected SBOM tool: supported file inspection must produce exact
+subject-bound evidence, and unsupported inspection must refuse admission without output.
+
+Image tests must refuse a named single-platform image at planning and an index missing either required
+authenticated native child or its evidence before inventory production. A positive publishing Plan must
+authenticate an in-Run toolchain result and deliver its exact image closure to a separately scheduled
+consumer without a registry push or prebuilt fallback. On each native route, that consumer must execute
+rendering and the fixed verifier using ADR-27's `/bin/sh` and `/usr/bin/env` bootstrap. An incompatible
+produced image must fail with no result and no prebuilt fallback. #618 owns these execution tests.
 
 Native execution must be recorded independently for AMD64 and ARM64, including fixture resolution and
-real-inventory rendering. Hosted signing/publication, independent consumer verification and downstream
-installation each require their own evidence. This documentation change supplies none of those runs.
+real-inventory rendering. For every config, compare the successful layout's rendered chart coordinates and
+workload image-index references with its intended selection and same-Run inventory. Product owners must
+also provide config-specific expected roles and values; substituting another config's otherwise valid
+layout must fail that comparison even if its chart and image references match. #623 owns those expectations
+and catalog checks. On each native route, a structurally valid management layout that fails the fixed AICR verification must yield no producer result
+or packaged output. These are bundle-content checks; they do not establish installation acceptance.
+Hosted signing/publication, independent consumer verification and downstream installation each require their own evidence. This documentation change supplies none of those runs.
