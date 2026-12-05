@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -155,6 +156,88 @@ func mutateLifecycleExportLock(t *testing.T, mutate func(*catalog.PinLock)) {
 	}
 	mutate(&lock)
 	writeCanonicalTestFile(t, "catalog/"+catalog.LockFile, lock)
+}
+
+func TestPrepareCapturedFilesReusesCommittedExports(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		gitlab bool
+		mutate func(*testing.T)
+		code   e.Code
+	}{
+		{name: "unchanged export with unreachable repository"},
+		{name: "GitLab export with unreachable repository", gitlab: true},
+		{name: "changed lock", code: e.CodePipelineDrift, mutate: func(t *testing.T) {
+			mutateLifecycleExportLock(t, func(lock *catalog.PinLock) {
+				pin := lock.ExportFiles["install-schema"]
+				pin.Commit = strings.Repeat("d", 40)
+				lock.ExportFiles["install-schema"] = pin
+			})
+		}},
+		{name: "missing committed Plan", code: e.CodePipelineDrift, mutate: func(t *testing.T) {
+			if err := os.Rename(factory.FactoryPlanPath, "saved-plan.json"); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan := exportLifecycleFixture(t)
+			if tc.gitlab {
+				plan.Environment.GitLab = &authored.GitLab{APIURL: "https://gitlab.example.test/api/v4", ProjectID: 7, APIReadCredentialRef: "gitlab:NVKR_API_READ", APIReadCredentialKind: "private-token",
+					Runners: map[string]authored.GitLabRunner{"linux/amd64": {Tags: []string{"synthetic-native-runner"}, BootstrapImage: "registry.example.test/go@sha256:" + strings.Repeat("a", 64)}}}
+				writeCanonicalTestFile(t, "environment.json", plan.Environment)
+				var err error
+				plan, err = CompileFiles(t.Context(), "definition.json", "environment.json", plan.GeneratorVersion, factory.CompileOptions{Exports: plan.Exports})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := factory.Generate(t.Context(), plan, factory.EngineGitLab, ".", false); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Rename(factory.FactoryPlanPath, "saved-github-plan.json"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.mutate != nil {
+				tc.mutate(t)
+			}
+			root, err := os.Getwd()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(t.TempDir())
+			prepared, err := PrepareCapturedFiles(t.Context(), root, "definition.json", "environment.json", plan.GeneratorVersion, "captured-exports")
+			if tc.code != "" {
+				assertCode(t, err, tc.code)
+				if prepared != nil {
+					t.Fatal("refused export reuse returned a prepared Run")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := plan.Digest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if prepared.Description().PlanDigest != want {
+				t.Fatal("preparation changed the committed export Plan")
+			}
+			var snapshot factory.InputSnapshot
+			if err := canonical.UnmarshalExact([]byte(prepared.inputs), &snapshot); err != nil {
+				t.Fatal(err)
+			}
+			replay, err := factory.CompileSnapshot(t.Context(), snapshot, plan.GeneratorVersion)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := replay.Digest()
+			if err != nil || got != want {
+				t.Fatalf("captured exports did not reproduce the Plan: %s / %s: %v", got, want, err)
+			}
+		})
+	}
 }
 
 func TestExportHostedFinalizeReusesCommittedData(t *testing.T) {

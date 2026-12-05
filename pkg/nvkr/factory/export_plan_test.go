@@ -289,6 +289,7 @@ func TestExportPlanStandaloneValidation(t *testing.T) {
 	}{
 		{"self consistent capture", func(p *Plan) { p.Exports[0].Spec.Commit = strings.Repeat("d", 40) }, ""},
 		{"data corruption", func(p *Plan) { p.Exports[0].Spec.Data[0] = 'x' }, e.CodeFetchFailed},
+		{"schema data corruption", func(p *Plan) { p.Exports[0].Schema.Data[0] = 'x' }, e.CodeFetchFailed},
 		{"schema pin mismatch", func(p *Plan) { p.Exports[0].Schema.Pin = "other" }, e.CodePipelineDrift},
 		{"missing", func(p *Plan) { p.Exports = nil }, e.CodePipelineDrift},
 		{"undeclared capture with empty spec pin", func(p *Plan) {
@@ -326,6 +327,71 @@ func TestExportPlanStandaloneValidation(t *testing.T) {
 				assertFactoryErrorCode(t, err, tc.code)
 			} else if err != nil {
 				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestGitLabNodeExportReplay(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		changed bool
+	}{
+		{name: "unchanged export with unreachable repository"},
+		{name: "changed export lock", changed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, initial := gitlabFixture(t, 2)
+			addExportFixtureSource(t, root)
+			capture := addExportFixturePins(t, root, "install")
+			initial.Definition.Exports = []authored.Export{{Name: "install", Spec: authored.ExportFileRef{Pin: "install-spec"}}}
+			writeSnapshotFixtureDocument(t, root, snapshotDefinition, initial.Definition)
+			plan, _, err := CaptureCompileFiles(t.Context(), root, snapshotDefinition, snapshotEnvironment, initial.GeneratorVersion, CompileOptions{Exports: []ExportPlan{capture}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Generate(t.Context(), plan, EngineGitLab, root, false); err != nil {
+				t.Fatal(err)
+			}
+			plan, err = LoadPlanContext(t.Context(), filepath.Join(root, GitLabPlanPath))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := ValidateGitLabPlan(t.Context(), plan); err != nil {
+				t.Fatal(err)
+			}
+			if tc.changed {
+				lock := readExportFixtureLock(t, root)
+				pin := lock.ExportFiles["install-schema"]
+				pin.Commit = strings.Repeat("d", 40)
+				lock.ExportFiles["install-schema"] = pin
+				writeExportFixtureLock(t, root, lock)
+			}
+			lockPath := filepath.Join(root, "catalog", catalog.LockFile)
+			before, err := os.ReadFile(lockPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(root)
+			replay, snapshot, err := captureGitLabNodeInputs(t.Context(), plan)
+			if tc.changed {
+				assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := plan.Digest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := replay.Digest()
+			if err != nil || got != want || !bytes.Equal(snapshot.Exports[0].Schema.Data, capture.Schema.Data) {
+				t.Fatalf("GitLab replay changed captured Plan: %s / %s: %v", got, want, err)
+			}
+			after, err := os.ReadFile(lockPath)
+			if err != nil || !bytes.Equal(before, after) {
+				t.Fatalf("GitLab replay changed lock: %v", err)
 			}
 		})
 	}

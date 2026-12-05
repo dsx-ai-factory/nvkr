@@ -157,6 +157,14 @@ func generationExportOptions(ctx context.Context, definitionPath, environmentPat
 	if err != nil {
 		return factory.CompileOptions{}, err
 	}
+	if engine == "" {
+		engine = factory.EngineGitHub
+		if environment.GitLab != nil {
+			engine = factory.EngineGitLab
+		} else if environment.Tekton != nil {
+			engine = factory.EngineTekton
+		}
+	}
 	return factory.GeneratedExportOptions(ctx, root, engine, environment)
 }
 
