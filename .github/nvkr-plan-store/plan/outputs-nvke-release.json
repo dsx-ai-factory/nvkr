@@ -486,6 +486,103 @@
     "name": "local-path-provisioner-image-arm64"
   },
   {
+    "artifactId": "package/nico",
+    "buildDigest": "sha256:75d1bcf0ebf5ba8fd6990ad3a006c11428a987257ff8a085c5a3d9a03cfd54e0",
+    "components": [
+      "nico-chart"
+    ],
+    "kind": "helm-oci",
+    "name": "nico"
+  },
+  {
+    "artifactId": "package/nico-core-image",
+    "buildDigest": "sha256:781369facba745e93ea240fa8e8812efb3132898c24bd76539b20a30322a3178",
+    "components": [
+      "nico-core-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/nico-core-image/linux/amd64/nico-core-image",
+          "buildDigest": "sha256:51029514aeca2db7237582486f287c774dc2a71fbbe2628e48fb1979072da0f6",
+          "buildTarget": "nico-core-image/linux/amd64",
+          "component": "nico-core-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/nico-core-image/linux/amd64/nico-core-image",
+          "sbomArtifactId": "sbom/nico-core-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/nico-core-image/linux/arm64/nico-core-image",
+          "buildDigest": "sha256:268f0f52d1d56cd30d48c99f09b3a24876e076e7c8d48bec51f605d13c73db01",
+          "buildTarget": "nico-core-image/linux/arm64",
+          "component": "nico-core-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/nico-core-image/linux/arm64/nico-core-image",
+          "sbomArtifactId": "sbom/nico-core-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "nico-core-image"
+  },
+  {
+    "artifactId": "package/nico-flow",
+    "buildDigest": "sha256:f0dee568ed070e92c9b3130b370f5507656847a0d198ec50258a53273ec31524",
+    "components": [
+      "nico-flow-chart"
+    ],
+    "kind": "helm-oci",
+    "name": "nico-flow"
+  },
+  {
+    "artifactId": "package/nico-flow-image",
+    "buildDigest": "sha256:b078d6ac160daad9c002650618b95ac7a1125956ae2e3efd6e1e4909ba7d4f5e",
+    "components": [
+      "nico-flow-image"
+    ],
+    "imageIndex": {
+      "children": [
+        {
+          "artifactId": "artifact/nico-flow-image/linux/amd64/nico-flow-image",
+          "buildDigest": "sha256:44e24c082ed1e67e4ceadeb71e5af2e5e56c1d30a28ebfaee10d6f60dc65af66",
+          "buildTarget": "nico-flow-image/linux/amd64",
+          "component": "nico-flow-image",
+          "platform": "linux/amd64",
+          "resultArtifactId": "result/nico-flow-image/linux/amd64/nico-flow-image",
+          "sbomArtifactId": "sbom/nico-flow-image/linux/amd64"
+        },
+        {
+          "artifactId": "artifact/nico-flow-image/linux/arm64/nico-flow-image",
+          "buildDigest": "sha256:73741e1de9a9ffa4d36ffca6fde7f63bdb481bbc661960ab495015993ce895fa",
+          "buildTarget": "nico-flow-image/linux/arm64",
+          "component": "nico-flow-image",
+          "platform": "linux/arm64",
+          "resultArtifactId": "result/nico-flow-image/linux/arm64/nico-flow-image",
+          "sbomArtifactId": "sbom/nico-flow-image/linux/arm64"
+        }
+      ],
+      "requiredPlatforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    "kind": "oci",
+    "name": "nico-flow-image"
+  },
+  {
+    "artifactId": "package/nico-prereqs",
+    "buildDigest": "sha256:758860574545db604b49e4a54dd105327112715a59dad85bcaae1eb96de0c5c6",
+    "components": [
+      "nico-prereqs-chart"
+    ],
+    "kind": "helm-oci",
+    "name": "nico-prereqs"
+  },
+  {
     "artifactId": "package/nktp",
     "buildDigest": "sha256:4bfb6ce478f1b0c31e76ab85d50e585cd86c3f778a99fbdeff29badb55f2096a",
     "components": [

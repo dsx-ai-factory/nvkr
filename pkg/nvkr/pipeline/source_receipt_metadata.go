@@ -28,5 +28,8 @@ func ValidateSourceReceiptMetadata(raw []byte) error {
 		!sourcegit.ValidSubmodulePaths(receipt.IgnoredSubmodules) || receipt.TreeHash == "" || len(receipt.TreeHash) > 128 || !canonical.IsDigest(receipt.VendorSpecDigest) || !canonical.IsDigest(receipt.ClosureDigest) {
 		return e.New(e.CodeVerifyFailed, "source receipt metadata has invalid identities")
 	}
+	if err := validateReceiptPreparation(receipt); err != nil {
+		return e.Wrap(e.CodeVerifyFailed, err, "source receipt metadata has invalid preparation policy")
+	}
 	return nil
 }

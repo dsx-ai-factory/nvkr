@@ -31,7 +31,7 @@ jobs:
           [ ! -L "$GITHUB_STEP_SUMMARY" ] || exit 0
           [ ! -e "$GITHUB_STEP_SUMMARY" ] || [ -f "$GITHUB_STEP_SUMMARY" ] || exit 0
           {
-            printf '%s\n' '## NVKR Run started' '' '<code>nvke</code> · 67 planned outputs · <code>linux/amd64, linux/arm64</code>' '' 'Lane: <code>pipeline-attested</code>. Execution and completeness checks are pending.' ''
+            printf '%s\n' '## NVKR Run started' '' '<code>nvke</code> · 72 planned outputs · <code>linux/amd64, linux/arm64</code>' '' 'Lane: <code>pipeline-attested</code>. Execution and completeness checks are pending.' ''
           } >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
       - &checkout-workflow-source
         name: Check out workflow source
@@ -973,6 +973,138 @@ jobs:
       - *operation-execute-node-part-2
       - *operation-execute-node-part-3
       - *operation-execute-node-part-4
+    permissions:
+      actions: read
+      contents: read
+  nvkr-process-nico-core-image-linux-amd64-1b1247791aab:
+    # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-process-nico-core-image-linux-amd64-1b1247791aab)
+    name: 'Build and prepare nico-core-image/linux/amd64'
+    runs-on: 'ubuntu-24.04'
+    timeout-minutes: 240
+    needs: [nvkr-tool-syft-module-tags]
+    if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
+    steps:
+      - *check-native-linux-amd64
+      - *checkout-workflow-source
+      - *prepare-stage-nvkr-exec-ubuntu-24-04
+      - *operation-execute-node-part-1
+      - *operation-execute-node-part-2
+      - *operation-execute-node-part-3
+      - *operation-execute-node-part-4
+    permissions:
+      actions: read
+      contents: read
+  nvkr-process-nico-core-image-linux-arm64-c72a220a6135:
+    # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-process-nico-core-image-linux-arm64-c72a220a6135)
+    name: 'Build and prepare nico-core-image/linux/arm64'
+    runs-on: 'ubuntu-24.04-arm'
+    timeout-minutes: 240
+    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
+    steps:
+      - *check-native-linux-arm64
+      - *checkout-workflow-source
+      - *prepare-stage-nvkr-exec-ubuntu-24-04-arm
+      - *operation-execute-node-part-1
+      - *operation-execute-node-part-2
+      - *operation-execute-node-part-3
+      - *operation-execute-node-part-4
+    permissions:
+      actions: read
+      contents: read
+  nvkr-process-nico-flow-image-linux-amd64-3c6227ad8672:
+    # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-process-nico-flow-image-linux-amd64-3c6227ad8672)
+    name: 'Build and prepare nico-flow-image/linux/amd64'
+    runs-on: 'ubuntu-24.04'
+    timeout-minutes: 240
+    needs: [nvkr-tool-syft-module-tags]
+    if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
+    steps:
+      - *check-native-linux-amd64
+      - *checkout-workflow-source
+      - *prepare-stage-nvkr-exec-ubuntu-24-04
+      - *operation-execute-node-part-1
+      - *operation-execute-node-part-2
+      - *operation-execute-node-part-3
+      - *operation-execute-node-part-4
+    permissions:
+      actions: read
+      contents: read
+  nvkr-process-nico-flow-image-linux-arm64-d4917d8e7155:
+    # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-process-nico-flow-image-linux-arm64-d4917d8e7155)
+    name: 'Build and prepare nico-flow-image/linux/arm64'
+    runs-on: 'ubuntu-24.04-arm'
+    timeout-minutes: 240
+    needs: [nvkr-tool-syft-module-tags-linux-arm64]
+    if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
+    steps:
+      - *check-native-linux-arm64
+      - *checkout-workflow-source
+      - *prepare-stage-nvkr-exec-ubuntu-24-04-arm
+      - *operation-execute-node-part-1
+      - *operation-execute-node-part-2
+      - *operation-execute-node-part-3
+      - *operation-execute-node-part-4
+    permissions:
+      actions: read
+      contents: read
+  nvkr-process-nico-flow-fetch-nico-flow-ch-56dae6afa2b0:
+    # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-process-nico-flow-fetch-nico-flow-ch-56dae6afa2b0)
+    name: 'Build and prepare nico-flow'
+    runs-on: 'ubuntu-24.04'
+    timeout-minutes: 360
+    needs: [nvkr-tool-syft-module-tags]
+    if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
+    steps:
+      - *check-native-linux-amd64
+      - *checkout-workflow-source
+      - *prepare-stage-nvkr-exec-ubuntu-24-04
+      - *operation-execute-node-part-1
+      - *operation-execute-node-part-2
+      - *operation-execute-node-part-3
+      - *operation-execute-node-part-4
+      - *operation-execute-node-part-5
+      - *operation-execute-node-part-6
+    permissions:
+      actions: read
+      contents: read
+  nvkr-process-nico-prereqs-fetch-nico-prer-f8cc996cdafb:
+    # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-process-nico-prereqs-fetch-nico-prer-f8cc996cdafb)
+    name: 'Build and prepare nico-prereqs'
+    runs-on: 'ubuntu-24.04'
+    timeout-minutes: 360
+    needs: [nvkr-tool-syft-module-tags]
+    if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
+    steps:
+      - *check-native-linux-amd64
+      - *checkout-workflow-source
+      - *prepare-stage-nvkr-exec-ubuntu-24-04
+      - *operation-execute-node-part-1
+      - *operation-execute-node-part-2
+      - *operation-execute-node-part-3
+      - *operation-execute-node-part-4
+      - *operation-execute-node-part-5
+      - *operation-execute-node-part-6
+    permissions:
+      actions: read
+      contents: read
+  nvkr-process-nico-fetch-nico-chart-nico-b-4bb0dafd905e:
+    # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-process-nico-fetch-nico-chart-nico-b-4bb0dafd905e)
+    name: 'Build and prepare nico'
+    runs-on: 'ubuntu-24.04'
+    timeout-minutes: 360
+    needs: [nvkr-tool-syft-module-tags]
+    if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
+    steps:
+      - *check-native-linux-amd64
+      - *checkout-workflow-source
+      - *prepare-stage-nvkr-exec-ubuntu-24-04
+      - *operation-execute-node-part-1
+      - *operation-execute-node-part-2
+      - *operation-execute-node-part-3
+      - *operation-execute-node-part-4
+      - *operation-execute-node-part-5
+      - *operation-execute-node-part-6
     permissions:
       actions: read
       contents: read
@@ -3371,6 +3503,66 @@ jobs:
       - *operation-execute-publication-part-2
       - *operation-execute-registry-part-3
       - *operation-execute-registry-part-4
+  nvkr-process-attest-sboms-output-nico-pub-a8e8b5cc068d:
+    # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-process-attest-sboms-output-nico-pub-a8e8b5cc068d)
+    name: 'Attest, publish, sign and verify output-nico'
+    runs-on: 'ubuntu-24.04'
+    timeout-minutes: 240
+    needs: [nvkr-process-nico-fetch-nico-chart-nico-b-4bb0dafd905e, nvkr-tool-cosign-module-tags]
+    if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
+    environment: 'nvkr-dev-release'
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - *check-native-linux-amd64
+      - *checkout-workflow-source
+      - *prepare-stage-nvkr-exec-ubuntu-24-04
+      - *operation-execute-node-part-1
+      - *operation-execute-publication-part-2
+      - *operation-execute-registry-part-3
+      - *operation-execute-registry-part-4
+  nvkr-process-attest-sboms-output-nico-flo-1ddb8e482def:
+    # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-process-attest-sboms-output-nico-flo-1ddb8e482def)
+    name: 'Attest, publish, sign and verify output-nico-flow'
+    runs-on: 'ubuntu-24.04'
+    timeout-minutes: 240
+    needs: [nvkr-process-nico-flow-fetch-nico-flow-ch-56dae6afa2b0, nvkr-tool-cosign-module-tags]
+    if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
+    environment: 'nvkr-dev-release'
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - *check-native-linux-amd64
+      - *checkout-workflow-source
+      - *prepare-stage-nvkr-exec-ubuntu-24-04
+      - *operation-execute-node-part-1
+      - *operation-execute-publication-part-2
+      - *operation-execute-registry-part-3
+      - *operation-execute-registry-part-4
+  nvkr-process-attest-sboms-output-nico-pre-8dbd25e19698:
+    # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-process-attest-sboms-output-nico-pre-8dbd25e19698)
+    name: 'Attest, publish, sign and verify output-nico-prereqs'
+    runs-on: 'ubuntu-24.04'
+    timeout-minutes: 240
+    needs: [nvkr-process-nico-prereqs-fetch-nico-prer-f8cc996cdafb, nvkr-tool-cosign-module-tags]
+    if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
+    environment: 'nvkr-dev-release'
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - *check-native-linux-amd64
+      - *checkout-workflow-source
+      - *prepare-stage-nvkr-exec-ubuntu-24-04
+      - *operation-execute-node-part-1
+      - *operation-execute-publication-part-2
+      - *operation-execute-registry-part-3
+      - *operation-execute-registry-part-4
   nvkr-process-attest-sboms-output-nktp-pub-10938e2cfef1:
     # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-process-attest-sboms-output-nktp-pub-10938e2cfef1)
     name: 'Attest, publish, sign and verify output-nktp'
@@ -3757,6 +3949,28 @@ jobs:
     permissions:
       actions: read
       contents: read
+  nvkr-process-package-nico-core-image-pack-510edf9d1018:
+    # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-process-package-nico-core-image-pack-510edf9d1018)
+    name: 'Verify and package outputs: nico-core-image, publication-nico-core-image'
+    runs-on: 'ubuntu-24.04'
+    timeout-minutes: 120
+    needs: [nvkr-process-nico-core-image-linux-amd64-1b1247791aab, nvkr-process-nico-core-image-linux-arm64-c72a220a6135]
+    if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
+    steps: *steps-ubuntu-24-04-two-nodes
+    permissions:
+      actions: read
+      contents: read
+  nvkr-process-package-nico-flow-image-pack-c8817c2ac1af:
+    # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-process-package-nico-flow-image-pack-c8817c2ac1af)
+    name: 'Verify and package outputs: nico-flow-image, publication-nico-flow-image'
+    runs-on: 'ubuntu-24.04'
+    timeout-minutes: 120
+    needs: [nvkr-process-nico-flow-image-linux-amd64-3c6227ad8672, nvkr-process-nico-flow-image-linux-arm64-d4917d8e7155]
+    if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
+    steps: *steps-ubuntu-24-04-two-nodes
+    permissions:
+      actions: read
+      contents: read
   nvkr-process-package-nktp-collector-image-0e14c288f773:
     # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-process-package-nktp-collector-image-0e14c288f773)
     name: 'Verify and package outputs: nktp-collector-image, publication-nktp-collector-image'
@@ -4133,6 +4347,46 @@ jobs:
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
     needs: [nvkr-process-package-local-path-provision-bba011a459b5, nvkr-tool-cosign-module-tags]
+    if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
+    environment: 'nvkr-dev-release'
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - *check-native-linux-amd64
+      - *checkout-workflow-source
+      - *prepare-stage-nvkr-exec-ubuntu-24-04
+      - *operation-execute-node-part-1
+      - *operation-execute-publication-part-2
+      - *operation-execute-registry-part-3
+      - *operation-execute-registry-part-4
+  nvkr-process-attest-sboms-output-nico-cor-573b7feb5cbc:
+    # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-process-attest-sboms-output-nico-cor-573b7feb5cbc)
+    name: 'Attest, publish, sign and verify output-nico-core-image'
+    runs-on: 'ubuntu-24.04'
+    timeout-minutes: 240
+    needs: [nvkr-process-package-nico-core-image-pack-510edf9d1018, nvkr-tool-cosign-module-tags]
+    if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
+    environment: 'nvkr-dev-release'
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - *check-native-linux-amd64
+      - *checkout-workflow-source
+      - *prepare-stage-nvkr-exec-ubuntu-24-04
+      - *operation-execute-node-part-1
+      - *operation-execute-publication-part-2
+      - *operation-execute-registry-part-3
+      - *operation-execute-registry-part-4
+  nvkr-process-attest-sboms-output-nico-flo-906e431d5cc6:
+    # Producer commands: .github/nvkr-plan-store/index.json (job nvkr-process-attest-sboms-output-nico-flo-906e431d5cc6)
+    name: 'Attest, publish, sign and verify output-nico-flow-image'
+    runs-on: 'ubuntu-24.04'
+    timeout-minutes: 240
+    needs: [nvkr-process-package-nico-flow-image-pack-c8817c2ac1af, nvkr-tool-cosign-module-tags]
     if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     environment: 'nvkr-dev-release'
     permissions:
@@ -4870,7 +5124,7 @@ jobs:
     name: 'Assemble, publish, sign and verify release'
     runs-on: 'ubuntu-24.04'
     timeout-minutes: 240
-    needs: [nvkr-process-attest-sboms-output-aicr-nvk-21253a0aa17b, nvkr-process-attest-sboms-output-aicr-nvk-4cb36545db33, nvkr-process-attest-sboms-output-aicr-nvk-b9c99a8a62d9, nvkr-process-attest-sboms-output-capnico-3179c3a53204, nvkr-process-attest-sboms-output-capnico-c614f5167e54, nvkr-process-attest-sboms-output-cert-man-145e88f4c4e9, nvkr-process-attest-sboms-output-cert-man-674719c99ce6, nvkr-process-attest-sboms-output-cert-man-85e2b9e206b7, nvkr-process-attest-sboms-output-cert-man-9a7a8eb4fbc5, nvkr-process-attest-sboms-output-cert-man-d217422a8ef7, nvkr-process-attest-sboms-output-cert-man-e21ed14b3b29, nvkr-process-attest-sboms-output-cluster-0f08e4d1d2b1, nvkr-process-attest-sboms-output-controll-a838a306b212, nvkr-process-attest-sboms-output-controll-fbd4b2247bcf, nvkr-process-attest-sboms-output-csi-node-c1d6d7794703, nvkr-process-attest-sboms-output-local-pa-076932f39eb0, nvkr-process-attest-sboms-output-local-pa-676708a1ad07, nvkr-process-attest-sboms-output-local-pa-7cd55fb2cf05, nvkr-process-attest-sboms-output-nktp-col-c9e8019a40a7, nvkr-process-attest-sboms-output-nktp-kub-c8449a367a99, nvkr-process-attest-sboms-output-nktp-kub-c9a4d1b91ba8, nvkr-process-attest-sboms-output-nktp-lgt-c01c9ef82851, nvkr-process-attest-sboms-output-nktp-met-5bfa54ed25c3, nvkr-process-attest-sboms-output-nktp-nod-a5920c5bad6d, nvkr-process-attest-sboms-output-nktp-ope-47be94f632c0, nvkr-process-attest-sboms-output-nktp-pub-10938e2cfef1, nvkr-process-attest-sboms-output-nktp-tar-e5f55427ab4d, nvkr-process-attest-sboms-output-nvke-con-86fdfe2b96be, nvkr-process-attest-sboms-output-nvke-nod-1bc709ca4460, nvkr-process-attest-sboms-output-nvke-nod-1e0439c01f2c, nvkr-process-attest-sboms-output-nvke-nod-49ea879f4e2d, nvkr-process-attest-sboms-output-nvke-nod-6c5f57895380, nvkr-process-attest-sboms-output-nvke-nod-c77e5f67a080, nvkr-process-attest-sboms-output-nvke-nod-d860882864cf, nvkr-process-attest-sboms-output-nvke-nod-f8e29abf6a17, nvkr-process-attest-sboms-output-nvke-nod-f91992abc2a0, nvkr-process-attest-sboms-output-nvkectl-33326ff307d8, nvkr-process-attest-sboms-output-nvkectl-85ff6a3a9b12, nvkr-process-attest-sboms-output-operator-2fd8456da854, nvkr-process-attest-sboms-output-operator-4656296c5495, nvkr-process-attest-sboms-output-postgres-69dd756da415, nvkr-process-attest-sboms-output-postgres-6a2db7baf6de, nvkr-process-attest-sboms-output-spiffe-c-428ae4518b33, nvkr-process-attest-sboms-output-spire-ag-dfb26f54c9e7, nvkr-process-attest-sboms-output-spire-ba-0a23387d1b9d, nvkr-process-attest-sboms-output-spire-co-f24ec18705d2, nvkr-process-attest-sboms-output-spire-cr-3c298e3f69d6, nvkr-process-attest-sboms-output-spire-oi-139ce0805f21, nvkr-process-attest-sboms-output-spire-pu-94c0dc5d203b, nvkr-process-attest-sboms-output-spire-se-9d1b0bc84ce8, nvkr-process-attest-sboms-output-spire-te-0820f17cb7a4, nvkr-process-attest-sboms-output-spire-te-b2cbfd580036, nvkr-process-attest-sboms-output-spire-te-f33bc95bfb25, nvkr-process-attest-sboms-output-spire-tp-671d9f2c0ee8, nvkr-process-attest-sboms-output-temporal-2b42edeb4497, nvkr-process-attest-sboms-output-temporal-3db248c12d7d, nvkr-process-attest-sboms-output-temporal-50a38a9f05f0, nvkr-process-attest-sboms-output-temporal-55456dc4a7c9, nvkr-process-sign-output-capi-kubeadm-boo-9473f64d0f24, nvkr-process-sign-output-capi-kubeadm-con-66c9f80a89a5, nvkr-process-sign-output-local-path-provi-4812b64bcec3]
+    needs: [nvkr-process-attest-sboms-output-aicr-nvk-21253a0aa17b, nvkr-process-attest-sboms-output-aicr-nvk-4cb36545db33, nvkr-process-attest-sboms-output-aicr-nvk-b9c99a8a62d9, nvkr-process-attest-sboms-output-capnico-3179c3a53204, nvkr-process-attest-sboms-output-capnico-c614f5167e54, nvkr-process-attest-sboms-output-cert-man-145e88f4c4e9, nvkr-process-attest-sboms-output-cert-man-674719c99ce6, nvkr-process-attest-sboms-output-cert-man-85e2b9e206b7, nvkr-process-attest-sboms-output-cert-man-9a7a8eb4fbc5, nvkr-process-attest-sboms-output-cert-man-d217422a8ef7, nvkr-process-attest-sboms-output-cert-man-e21ed14b3b29, nvkr-process-attest-sboms-output-cluster-0f08e4d1d2b1, nvkr-process-attest-sboms-output-controll-a838a306b212, nvkr-process-attest-sboms-output-controll-fbd4b2247bcf, nvkr-process-attest-sboms-output-csi-node-c1d6d7794703, nvkr-process-attest-sboms-output-local-pa-076932f39eb0, nvkr-process-attest-sboms-output-local-pa-676708a1ad07, nvkr-process-attest-sboms-output-local-pa-7cd55fb2cf05, nvkr-process-attest-sboms-output-nico-cor-573b7feb5cbc, nvkr-process-attest-sboms-output-nico-flo-1ddb8e482def, nvkr-process-attest-sboms-output-nico-flo-906e431d5cc6, nvkr-process-attest-sboms-output-nico-pre-8dbd25e19698, nvkr-process-attest-sboms-output-nico-pub-a8e8b5cc068d, nvkr-process-attest-sboms-output-nktp-col-c9e8019a40a7, nvkr-process-attest-sboms-output-nktp-kub-c8449a367a99, nvkr-process-attest-sboms-output-nktp-kub-c9a4d1b91ba8, nvkr-process-attest-sboms-output-nktp-lgt-c01c9ef82851, nvkr-process-attest-sboms-output-nktp-met-5bfa54ed25c3, nvkr-process-attest-sboms-output-nktp-nod-a5920c5bad6d, nvkr-process-attest-sboms-output-nktp-ope-47be94f632c0, nvkr-process-attest-sboms-output-nktp-pub-10938e2cfef1, nvkr-process-attest-sboms-output-nktp-tar-e5f55427ab4d, nvkr-process-attest-sboms-output-nvke-con-86fdfe2b96be, nvkr-process-attest-sboms-output-nvke-nod-1bc709ca4460, nvkr-process-attest-sboms-output-nvke-nod-1e0439c01f2c, nvkr-process-attest-sboms-output-nvke-nod-49ea879f4e2d, nvkr-process-attest-sboms-output-nvke-nod-6c5f57895380, nvkr-process-attest-sboms-output-nvke-nod-c77e5f67a080, nvkr-process-attest-sboms-output-nvke-nod-d860882864cf, nvkr-process-attest-sboms-output-nvke-nod-f8e29abf6a17, nvkr-process-attest-sboms-output-nvke-nod-f91992abc2a0, nvkr-process-attest-sboms-output-nvkectl-33326ff307d8, nvkr-process-attest-sboms-output-nvkectl-85ff6a3a9b12, nvkr-process-attest-sboms-output-operator-2fd8456da854, nvkr-process-attest-sboms-output-operator-4656296c5495, nvkr-process-attest-sboms-output-postgres-69dd756da415, nvkr-process-attest-sboms-output-postgres-6a2db7baf6de, nvkr-process-attest-sboms-output-spiffe-c-428ae4518b33, nvkr-process-attest-sboms-output-spire-ag-dfb26f54c9e7, nvkr-process-attest-sboms-output-spire-ba-0a23387d1b9d, nvkr-process-attest-sboms-output-spire-co-f24ec18705d2, nvkr-process-attest-sboms-output-spire-cr-3c298e3f69d6, nvkr-process-attest-sboms-output-spire-oi-139ce0805f21, nvkr-process-attest-sboms-output-spire-pu-94c0dc5d203b, nvkr-process-attest-sboms-output-spire-se-9d1b0bc84ce8, nvkr-process-attest-sboms-output-spire-te-0820f17cb7a4, nvkr-process-attest-sboms-output-spire-te-b2cbfd580036, nvkr-process-attest-sboms-output-spire-te-f33bc95bfb25, nvkr-process-attest-sboms-output-spire-tp-671d9f2c0ee8, nvkr-process-attest-sboms-output-temporal-2b42edeb4497, nvkr-process-attest-sboms-output-temporal-3db248c12d7d, nvkr-process-attest-sboms-output-temporal-50a38a9f05f0, nvkr-process-attest-sboms-output-temporal-55456dc4a7c9, nvkr-process-sign-output-capi-kubeadm-boo-9473f64d0f24, nvkr-process-sign-output-capi-kubeadm-con-66c9f80a89a5, nvkr-process-sign-output-local-path-provi-4812b64bcec3]
     if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     environment: 'nvkr-dev-release'
     permissions:
@@ -4909,7 +5163,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-01'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [nvkr-capnico-chart-fetch-capnico-chart, nvkr-disk-nvke-node-fde-amd64, nvkr-process-aicr-nvke-gb200-ubuntu-train-8a15a7128060, nvkr-process-attest-sboms-output-aicr-nvk-b9c99a8a62d9, nvkr-process-attest-sboms-output-cert-man-674719c99ce6, nvkr-process-attest-sboms-output-cert-man-85e2b9e206b7, nvkr-process-attest-sboms-output-nktp-kub-c8449a367a99, nvkr-process-attest-sboms-output-nktp-pub-10938e2cfef1, nvkr-process-cluster-api-provider-provisi-c318d75c1ef3, nvkr-process-cluster-api-provider-provisi-fceca324467e, nvkr-process-nktp-fetch-nktp-chart-releas-01451ab7018c, nvkr-process-nktp-operator-image-linux-ar-1ac9dd4cf84e, nvkr-process-nktp-target-allocator-image-3b562e3b2c18, nvkr-process-nvke-node-fde-amd64-fetch-nv-6b1f778c7275, nvkr-process-nvke-node-fde-ubuntu24-amd64-3126cbc279ad, nvkr-process-package-spiffe-csi-image-pac-bd2e2301fbb1, nvkr-process-package-temporal-ui-image-pa-8d55cc64eca6, nvkr-process-temporal-pull-temporal-chart-054215f9d85b]
+    needs: [nvkr-capnico-chart-fetch-capnico-chart, nvkr-disk-nvke-node-fde-amd64, nvkr-process-aicr-nvke-gb200-ubuntu-train-8a15a7128060, nvkr-process-attest-sboms-output-aicr-nvk-b9c99a8a62d9, nvkr-process-attest-sboms-output-cert-man-674719c99ce6, nvkr-process-attest-sboms-output-cert-man-85e2b9e206b7, nvkr-process-attest-sboms-output-nico-cor-573b7feb5cbc, nvkr-process-attest-sboms-output-nktp-kub-c8449a367a99, nvkr-process-attest-sboms-output-nktp-pub-10938e2cfef1, nvkr-process-cluster-api-provider-provisi-c318d75c1ef3, nvkr-process-cluster-api-provider-provisi-fceca324467e, nvkr-process-nktp-fetch-nktp-chart-releas-01451ab7018c, nvkr-process-nktp-operator-image-linux-ar-1ac9dd4cf84e, nvkr-process-nktp-target-allocator-image-3b562e3b2c18, nvkr-process-nvke-node-fde-amd64-fetch-nv-6b1f778c7275, nvkr-process-nvke-node-fde-ubuntu24-amd64-3126cbc279ad, nvkr-process-package-spiffe-csi-image-pac-bd2e2301fbb1, nvkr-process-package-temporal-ui-image-pa-8d55cc64eca6, nvkr-process-temporal-pull-temporal-chart-054215f9d85b]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     permissions: {}
     outputs:
@@ -4935,7 +5189,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-03'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [nvkr-disk-nvke-node-image-ubuntu24-amd64, nvkr-process-attest-sboms-output-cert-man-d217422a8ef7, nvkr-process-attest-sboms-output-local-pa-2e5b4288b007, nvkr-process-attest-sboms-output-nvke-con-86fdfe2b96be, nvkr-process-capi-kubeadm-control-plane-i-d24ae27786c0, nvkr-process-cert-manager-acmesolver-imag-9c7759b953f9, nvkr-process-cert-manager-controller-imag-8be13631085c, nvkr-process-controller-chart-fetch-nvke-80a1df89e6ae, nvkr-process-local-path-helper-image-pull-88d610813b7e, nvkr-process-nvke-controller-linux-amd64-b158142d479a, nvkr-process-nvke-node-image-ubuntu24-amd-49a767f783eb, nvkr-process-package-controller-profiles-1771df7d565d, nvkr-process-package-local-path-provision-123346265e26, nvkr-tool-syft-module-tags-linux-arm64, preflight-images-ubuntu-24-04]
+    needs: [nvkr-disk-nvke-node-image-ubuntu24-amd64, nvkr-process-attest-sboms-output-cert-man-d217422a8ef7, nvkr-process-attest-sboms-output-local-pa-2e5b4288b007, nvkr-process-attest-sboms-output-nvke-con-86fdfe2b96be, nvkr-process-capi-kubeadm-control-plane-i-d24ae27786c0, nvkr-process-cert-manager-acmesolver-imag-9c7759b953f9, nvkr-process-cert-manager-controller-imag-8be13631085c, nvkr-process-controller-chart-fetch-nvke-80a1df89e6ae, nvkr-process-local-path-helper-image-pull-88d610813b7e, nvkr-process-nico-flow-fetch-nico-flow-ch-56dae6afa2b0, nvkr-process-nvke-controller-linux-amd64-b158142d479a, nvkr-process-nvke-node-image-ubuntu24-amd-49a767f783eb, nvkr-process-package-controller-profiles-1771df7d565d, nvkr-process-package-local-path-provision-123346265e26, nvkr-tool-syft-module-tags-linux-arm64, preflight-images-ubuntu-24-04]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     permissions: {}
     outputs:
@@ -4948,7 +5202,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-04'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [nvkr-cluster-api-provider-provisioned-lin-233fabd1edbc, nvkr-local-path-provisioner-arm64-fetch-l-e2d85fefbdbb, nvkr-process-attest-sboms-output-controll-fbd4b2247bcf, nvkr-process-attest-sboms-output-csi-node-c1d6d7794703, nvkr-process-attest-sboms-output-nvke-nod-d860882864cf, nvkr-process-attest-sboms-output-spire-ba-0a23387d1b9d, nvkr-process-attest-sboms-output-spire-te-f33bc95bfb25, nvkr-process-nktp-lgtm-image-linux-arm64-8131b08a0c7f, nvkr-process-nvke-controller-linux-arm64-1d0d8d62a607, nvkr-process-nvke-node-image-arm64-fetch-cca39a7d96f5, nvkr-process-operator-tools-linux-arm64-p-951bb0e12424, nvkr-process-operator-tools-pull-helm-ope-a5bc189b41b6, nvkr-process-spire-server-image-linux-amd-af6397b4c798, nvkr-process-temporal-ui-image-linux-arm6-3cbc7fd41b80]
+    needs: [nvkr-cluster-api-provider-provisioned-lin-233fabd1edbc, nvkr-local-path-provisioner-arm64-fetch-l-e2d85fefbdbb, nvkr-process-attest-sboms-output-controll-fbd4b2247bcf, nvkr-process-attest-sboms-output-csi-node-c1d6d7794703, nvkr-process-attest-sboms-output-nvke-nod-d860882864cf, nvkr-process-attest-sboms-output-spire-ba-0a23387d1b9d, nvkr-process-attest-sboms-output-spire-te-f33bc95bfb25, nvkr-process-nico-core-image-linux-arm64-c72a220a6135, nvkr-process-nico-flow-image-linux-arm64-d4917d8e7155, nvkr-process-nktp-lgtm-image-linux-arm64-8131b08a0c7f, nvkr-process-nvke-controller-linux-arm64-1d0d8d62a607, nvkr-process-nvke-node-image-arm64-fetch-cca39a7d96f5, nvkr-process-operator-tools-linux-arm64-p-951bb0e12424, nvkr-process-operator-tools-pull-helm-ope-a5bc189b41b6, nvkr-process-spire-server-image-linux-amd-af6397b4c798, nvkr-process-temporal-ui-image-linux-arm6-3cbc7fd41b80]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     permissions: {}
     outputs:
@@ -4961,7 +5215,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-05'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [nvkr-disk-nvke-node-image-amd64, nvkr-process-attest-sboms-output-controll-a838a306b212, nvkr-process-attest-sboms-output-temporal-2b42edeb4497, nvkr-process-attest-sboms-output-temporal-50a38a9f05f0, nvkr-process-capi-controller-image-arm64-7b5dfbda4bd3, nvkr-process-cert-manager-pull-cert-manag-137edbacd0d7, nvkr-process-csi-node-driver-registrar-im-5b813df27346, nvkr-process-local-path-helper-image-arm6-ee133d2fe086, nvkr-process-nktp-kube-state-metrics-imag-ba4a984c3907, nvkr-process-nktp-lgtm-image-linux-amd64-2df92ffd2651, nvkr-process-nktp-operator-image-linux-am-e4dd9952d65f, nvkr-process-package-cluster-api-provider-0b87890035a6, nvkr-process-spiffe-csi-image-linux-arm64-35b1dbae732e, nvkr-process-spire-oidc-image-linux-arm64-05affc163fe8, nvkr-process-spire-test-step-image-linux-e226c7aee1bf, nvkr-process-temporal-server-image-linux-df9103776ce5]
+    needs: [nvkr-disk-nvke-node-image-amd64, nvkr-process-attest-sboms-output-controll-a838a306b212, nvkr-process-attest-sboms-output-nico-pre-8dbd25e19698, nvkr-process-attest-sboms-output-temporal-2b42edeb4497, nvkr-process-attest-sboms-output-temporal-50a38a9f05f0, nvkr-process-capi-controller-image-arm64-7b5dfbda4bd3, nvkr-process-cert-manager-pull-cert-manag-137edbacd0d7, nvkr-process-csi-node-driver-registrar-im-5b813df27346, nvkr-process-local-path-helper-image-arm6-ee133d2fe086, nvkr-process-nktp-kube-state-metrics-imag-ba4a984c3907, nvkr-process-nktp-lgtm-image-linux-amd64-2df92ffd2651, nvkr-process-nktp-operator-image-linux-am-e4dd9952d65f, nvkr-process-package-cluster-api-provider-0b87890035a6, nvkr-process-spiffe-csi-image-linux-arm64-35b1dbae732e, nvkr-process-spire-oidc-image-linux-arm64-05affc163fe8, nvkr-process-spire-test-step-image-linux-e226c7aee1bf, nvkr-process-temporal-server-image-linux-df9103776ce5]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     permissions: {}
     outputs:
@@ -4974,7 +5228,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-06'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [nvkr-process-attest-sboms-output-cert-man-e21ed14b3b29, nvkr-process-attest-sboms-output-local-pa-676708a1ad07, nvkr-process-attest-sboms-output-nktp-tar-e5f55427ab4d, nvkr-process-attest-sboms-output-nvke-nod-1e0439c01f2c, nvkr-process-attest-sboms-output-operator-2fd8456da854, nvkr-process-attest-sboms-output-postgres-69dd756da415, nvkr-process-attest-sboms-output-spire-oi-139ce0805f21, nvkr-process-attest-sboms-output-spire-se-9d1b0bc84ce8, nvkr-process-capnico-controller-linux-arm-ae87ca23780c, nvkr-process-controller-profiles-linux-ar-337ab3a17e54, nvkr-process-nktp-collector-image-linux-a-ca18d9fe7e78, nvkr-process-nktp-node-exporter-image-lin-720f9df5c22f, nvkr-process-nvke-node-image-ubuntu24-arm-3c05ad3853f3, nvkr-process-package-nktp-collector-image-0e14c288f773, nvkr-process-package-postgresql-image-pac-d57204fb4fff, nvkr-process-package-spire-bash-image-pac-b886ef10fc6c, nvkr-process-sign-output-capi-kubeadm-con-66c9f80a89a5, nvkr-process-temporal-admin-tools-image-l-74c1567f2f5c]
+    needs: [nvkr-process-attest-sboms-output-cert-man-e21ed14b3b29, nvkr-process-attest-sboms-output-local-pa-676708a1ad07, nvkr-process-attest-sboms-output-nktp-tar-e5f55427ab4d, nvkr-process-attest-sboms-output-nvke-nod-1e0439c01f2c, nvkr-process-attest-sboms-output-operator-2fd8456da854, nvkr-process-attest-sboms-output-postgres-69dd756da415, nvkr-process-attest-sboms-output-spire-oi-139ce0805f21, nvkr-process-attest-sboms-output-spire-se-9d1b0bc84ce8, nvkr-process-capnico-controller-linux-arm-ae87ca23780c, nvkr-process-controller-profiles-linux-ar-337ab3a17e54, nvkr-process-nico-fetch-nico-chart-nico-b-4bb0dafd905e, nvkr-process-nktp-collector-image-linux-a-ca18d9fe7e78, nvkr-process-nktp-node-exporter-image-lin-720f9df5c22f, nvkr-process-nvke-node-image-ubuntu24-arm-3c05ad3853f3, nvkr-process-package-nktp-collector-image-0e14c288f773, nvkr-process-package-postgresql-image-pac-d57204fb4fff, nvkr-process-package-spire-bash-image-pac-b886ef10fc6c, nvkr-process-sign-output-capi-kubeadm-con-66c9f80a89a5, nvkr-process-temporal-admin-tools-image-l-74c1567f2f5c]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     permissions: {}
     outputs:
@@ -4987,7 +5241,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-07'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [build-runner-ubuntu-24-04-arm, nvkr-process-aicr-nvke-gb200-ubuntu-train-6c55322f7762, nvkr-process-attest-sboms-output-nktp-col-c9e8019a40a7, nvkr-process-attest-sboms-output-nktp-lgt-c01c9ef82851, nvkr-process-cert-manager-acmesolver-imag-d31c8b02cfd0, nvkr-process-nvke-node-fde-ubuntu24-arm64-98ad76add607, nvkr-process-package-local-path-provision-bba011a459b5, nvkr-process-package-nktp-node-exporter-i-4dd9038092a6, nvkr-process-package-nktp-target-allocato-8852cf13065d, nvkr-process-package-nvke-controller-pack-0055177c76e7, nvkr-runtime-linux-amd64]
+    needs: [build-runner-ubuntu-24-04-arm, nvkr-process-aicr-nvke-gb200-ubuntu-train-6c55322f7762, nvkr-process-attest-sboms-output-nktp-col-c9e8019a40a7, nvkr-process-attest-sboms-output-nktp-lgt-c01c9ef82851, nvkr-process-cert-manager-acmesolver-imag-d31c8b02cfd0, nvkr-process-nvke-node-fde-ubuntu24-arm64-98ad76add607, nvkr-process-package-local-path-provision-bba011a459b5, nvkr-process-package-nico-flow-image-pack-c8817c2ac1af, nvkr-process-package-nktp-node-exporter-i-4dd9038092a6, nvkr-process-package-nktp-target-allocato-8852cf13065d, nvkr-process-package-nvke-controller-pack-0055177c76e7, nvkr-runtime-linux-amd64]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     permissions: {}
     outputs:
@@ -5013,7 +5267,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-09'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [build-runner-arc-amd64-kvm, build-runner-arc-arm64-kvm, nvkr-disk-nvke-node-image-arm64, nvkr-process-attest-sboms-output-capnico-c614f5167e54, nvkr-process-attest-sboms-output-spire-pu-94c0dc5d203b, nvkr-process-capnico-controller-linux-amd-a5f07f346eaa, nvkr-process-cert-manager-controller-imag-455c1215de64, nvkr-process-nktp-collector-image-linux-a-c122324fa832, nvkr-process-nktp-kubectl-image-linux-arm-6988de7406dd, nvkr-process-package-cert-manager-cainjec-6b1c46ecfa0e, nvkr-process-package-nktp-kube-state-metr-be247d18328d, nvkr-process-package-spire-agent-image-pa-8170e99999c4, nvkr-process-package-spire-test-step-imag-ba4b765e130f, nvkr-process-package-temporal-admin-tools-d42d05499661, nvkr-process-sign-output-capi-kubeadm-boo-9473f64d0f24, nvkr-process-spire-test-toolkit-image-lin-a7b8e1427d5f, nvkr-process-temporal-admin-tools-image-l-2fa4972c8ced]
+    needs: [build-runner-arc-amd64-kvm, build-runner-arc-arm64-kvm, nvkr-disk-nvke-node-image-arm64, nvkr-process-attest-sboms-output-capnico-c614f5167e54, nvkr-process-attest-sboms-output-nico-flo-906e431d5cc6, nvkr-process-attest-sboms-output-spire-pu-94c0dc5d203b, nvkr-process-capnico-controller-linux-amd-a5f07f346eaa, nvkr-process-cert-manager-controller-imag-455c1215de64, nvkr-process-nico-core-image-linux-amd64-1b1247791aab, nvkr-process-nktp-collector-image-linux-a-c122324fa832, nvkr-process-nktp-kubectl-image-linux-arm-6988de7406dd, nvkr-process-package-cert-manager-cainjec-6b1c46ecfa0e, nvkr-process-package-nktp-kube-state-metr-be247d18328d, nvkr-process-package-spire-agent-image-pa-8170e99999c4, nvkr-process-package-spire-test-step-imag-ba4b765e130f, nvkr-process-package-temporal-admin-tools-d42d05499661, nvkr-process-sign-output-capi-kubeadm-boo-9473f64d0f24, nvkr-process-spire-test-toolkit-image-lin-a7b8e1427d5f, nvkr-process-temporal-admin-tools-image-l-2fa4972c8ced]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     permissions: {}
     outputs:
@@ -5039,7 +5293,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-0b'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [nvkr-cluster-api-provider-provisioned-lin-3474f127ab2d, nvkr-disk-nvke-node-image-ubuntu24-arm64, nvkr-process-attest-sboms-output-capnico-3179c3a53204, nvkr-process-attest-sboms-output-operator-4656296c5495, nvkr-process-local-path-provisioner-fetch-7b3d66c673de, nvkr-process-nvke-node-fde-ubuntu24-amd64-936bb6a306f9, nvkr-process-nvke-node-image-amd64-fetch-57283c953423, nvkr-process-nvke-node-image-arm64-fetch-d818a8f785cc, nvkr-process-package-cert-manager-startup-9fe650133f66, nvkr-process-package-spire-test-toolkit-i-94ef31df9185, nvkr-process-spire-test-toolkit-image-lin-c0a73f3592c6]
+    needs: [nvkr-cluster-api-provider-provisioned-lin-3474f127ab2d, nvkr-disk-nvke-node-image-ubuntu24-arm64, nvkr-process-attest-sboms-output-capnico-3179c3a53204, nvkr-process-attest-sboms-output-operator-4656296c5495, nvkr-process-local-path-provisioner-fetch-7b3d66c673de, nvkr-process-nico-prereqs-fetch-nico-prer-f8cc996cdafb, nvkr-process-nvke-node-fde-ubuntu24-amd64-936bb6a306f9, nvkr-process-nvke-node-image-amd64-fetch-57283c953423, nvkr-process-nvke-node-image-arm64-fetch-d818a8f785cc, nvkr-process-package-cert-manager-startup-9fe650133f66, nvkr-process-package-spire-test-toolkit-i-94ef31df9185, nvkr-process-spire-test-toolkit-image-lin-c0a73f3592c6]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     permissions: {}
     outputs:
@@ -5065,7 +5319,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-0d'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [nvkr-disk-nvke-node-fde-arm64, nvkr-process-attest-sboms-output-cert-man-9a7a8eb4fbc5, nvkr-process-attest-sboms-output-nvke-nod-49ea879f4e2d, nvkr-process-attest-sboms-output-nvke-nod-f8e29abf6a17, nvkr-process-attest-sboms-output-nvkectl-33326ff307d8, nvkr-process-attest-sboms-output-spire-tp-671d9f2c0ee8, nvkr-process-attest-sboms-output-temporal-55456dc4a7c9, nvkr-process-capi-kubeadm-control-plane-i-ddad2ab73e3e, nvkr-process-cert-manager-webhook-image-l-75853f6f2b73, nvkr-process-nvke-node-image-amd64-fetch-af1cf316bb45, nvkr-process-nvkectl-fetch-nvkectl-module-ad2136bd335f, nvkr-process-package-spire-test-busybox-i-a4aed097227a, nvkr-process-package-temporal-server-imag-45593c70d328, nvkr-process-spire-crds-pull-spire-crds-c-ab0b4a82912f, nvkr-tool-syft-module-tags]
+    needs: [nvkr-disk-nvke-node-fde-arm64, nvkr-process-attest-sboms-output-cert-man-9a7a8eb4fbc5, nvkr-process-attest-sboms-output-nico-flo-1ddb8e482def, nvkr-process-attest-sboms-output-nico-pub-a8e8b5cc068d, nvkr-process-attest-sboms-output-nvke-nod-49ea879f4e2d, nvkr-process-attest-sboms-output-nvke-nod-f8e29abf6a17, nvkr-process-attest-sboms-output-nvkectl-33326ff307d8, nvkr-process-attest-sboms-output-spire-tp-671d9f2c0ee8, nvkr-process-attest-sboms-output-temporal-55456dc4a7c9, nvkr-process-capi-kubeadm-control-plane-i-ddad2ab73e3e, nvkr-process-cert-manager-webhook-image-l-75853f6f2b73, nvkr-process-nvke-node-image-amd64-fetch-af1cf316bb45, nvkr-process-nvkectl-fetch-nvkectl-module-ad2136bd335f, nvkr-process-package-spire-test-busybox-i-a4aed097227a, nvkr-process-package-temporal-server-imag-45593c70d328, nvkr-process-spire-crds-pull-spire-crds-c-ab0b4a82912f, nvkr-tool-syft-module-tags]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     permissions: {}
     outputs:
@@ -5078,7 +5332,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-0e'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [nvkr-process-attest-sboms-output-aicr-nvk-4cb36545db33, nvkr-process-attest-sboms-output-local-pa-076932f39eb0, nvkr-process-attest-sboms-output-nktp-kub-c9a4d1b91ba8, nvkr-process-attest-sboms-output-nktp-met-5bfa54ed25c3, nvkr-process-attest-sboms-output-spire-ag-dfb26f54c9e7, nvkr-process-capi-kubeadm-bootstrap-image-d042c444642a, nvkr-process-cert-manager-cainjector-imag-62fbdac7d0dc, nvkr-process-cert-manager-startupapicheck-d35440cd8768, nvkr-process-local-path-provisioner-image-cb6b563d128f, nvkr-process-nvke-node-fde-amd64-fetch-ds-3728dd386b8f, nvkr-process-nvke-node-fde-arm64-fetch-nv-f13f95b2e717, nvkr-process-nvke-node-image-ubuntu24-amd-73ef2e309002, nvkr-process-nvkectl-linux-arm64-fetch-nv-2a335eb44985, nvkr-process-package-controller-chart-pac-f9fd13dcc99f, nvkr-process-package-nktp-kubectl-image-p-6546c7a23b87, nvkr-process-temporal-server-image-linux-30be41db4d4b]
+    needs: [nvkr-process-attest-sboms-output-aicr-nvk-4cb36545db33, nvkr-process-attest-sboms-output-local-pa-076932f39eb0, nvkr-process-attest-sboms-output-nktp-kub-c9a4d1b91ba8, nvkr-process-attest-sboms-output-nktp-met-5bfa54ed25c3, nvkr-process-attest-sboms-output-spire-ag-dfb26f54c9e7, nvkr-process-capi-kubeadm-bootstrap-image-d042c444642a, nvkr-process-cert-manager-cainjector-imag-62fbdac7d0dc, nvkr-process-cert-manager-startupapicheck-d35440cd8768, nvkr-process-local-path-provisioner-image-cb6b563d128f, nvkr-process-nvke-node-fde-amd64-fetch-ds-3728dd386b8f, nvkr-process-nvke-node-fde-arm64-fetch-nv-f13f95b2e717, nvkr-process-nvke-node-image-ubuntu24-amd-73ef2e309002, nvkr-process-nvkectl-linux-arm64-fetch-nv-2a335eb44985, nvkr-process-package-controller-chart-pac-f9fd13dcc99f, nvkr-process-package-nico-core-image-pack-510edf9d1018, nvkr-process-package-nktp-kubectl-image-p-6546c7a23b87, nvkr-process-temporal-server-image-linux-30be41db4d4b]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     permissions: {}
     outputs:
@@ -5091,7 +5345,7 @@ jobs:
     name: 'Collect provider results: nvkr-results-0f'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [nvkr-disk-nvke-node-fde-ubuntu24-amd64, nvkr-disk-nvke-node-fde-ubuntu24-arm64, nvkr-process-attest-sboms-output-nvke-nod-1bc709ca4460, nvkr-process-attest-sboms-output-spire-te-0820f17cb7a4, nvkr-process-attest-sboms-output-spire-te-b2cbfd580036, nvkr-process-attest-sboms-output-temporal-3db248c12d7d, nvkr-process-cert-manager-startupapicheck-792310f125cd, nvkr-process-cert-manager-webhook-image-l-267bc5913a69, nvkr-process-nvke-node-image-ubuntu24-arm-b9a91e365909, nvkr-process-package-capnico-controller-p-5cbfb2d0ddf9, nvkr-process-sign-output-local-path-provi-4812b64bcec3, nvkr-process-spire-bash-image-linux-arm64-7160df5aece4, nvkr-process-temporal-ui-image-linux-amd6-123eea47c7b8]
+    needs: [nvkr-disk-nvke-node-fde-ubuntu24-amd64, nvkr-disk-nvke-node-fde-ubuntu24-arm64, nvkr-process-attest-sboms-output-nvke-nod-1bc709ca4460, nvkr-process-attest-sboms-output-spire-te-0820f17cb7a4, nvkr-process-attest-sboms-output-spire-te-b2cbfd580036, nvkr-process-attest-sboms-output-temporal-3db248c12d7d, nvkr-process-cert-manager-startupapicheck-792310f125cd, nvkr-process-cert-manager-webhook-image-l-267bc5913a69, nvkr-process-nico-flow-image-linux-amd64-3c6227ad8672, nvkr-process-nvke-node-image-ubuntu24-arm-b9a91e365909, nvkr-process-package-capnico-controller-p-5cbfb2d0ddf9, nvkr-process-sign-output-local-path-provi-4812b64bcec3, nvkr-process-spire-bash-image-linux-arm64-7160df5aece4, nvkr-process-temporal-ui-image-linux-amd6-123eea47c7b8]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') }}
     permissions: {}
     outputs:
@@ -5184,7 +5438,7 @@ jobs:
             status=Failed
           elif [ "$skipped" -gt 0 ] || [ "${NVKR_FINALIZE_OUTCOME:-}" = skipped ]; then
             status='Incomplete (skipped)'
-          elif [ "$total" -eq 233 ] && [ "$success" -eq "$total" ] && [ "$unknown" -eq 0 ] && [ "${NVKR_FINALIZE_OUTCOME:-}" = success ] && [ "${NVKR_JOB_STATUS:-}" = success ] && [ "${NVKR_UPLOAD_OUTCOME:-}" = success ]; then
+          elif [ "$total" -eq 247 ] && [ "$success" -eq "$total" ] && [ "$unknown" -eq 0 ] && [ "${NVKR_FINALIZE_OUTCOME:-}" = success ] && [ "${NVKR_JOB_STATUS:-}" = success ] && [ "${NVKR_UPLOAD_OUTCOME:-}" = success ]; then
             status=Completed
           fi
           {

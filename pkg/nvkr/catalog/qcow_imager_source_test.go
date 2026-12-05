@@ -1,0 +1,87 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package catalog
+
+import (
+	"path/filepath"
+	"testing"
+
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+)
+
+func TestQCOWImagerCandidatePreparation(t *testing.T) {
+	dir := filepath.Join("..", "..", "..", "inputs", "experiments", "qcow-imager", "catalog")
+	provider, err := BindContext(t.Context(), Dir(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources, err := ReadSourcesContext(t.Context(), Dir(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sources["qcow-imager"].Repo != "https://github.com/NVIDIA/infra-controller.git" {
+		t.Fatal("candidate substituted the selected upstream source")
+	}
+	lock, err := LoadLockContext(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, scenario := range []string{"complete", "missing mkosi pin", "changed parent patch", "changed child patch"} {
+		t.Run(scenario, func(t *testing.T) {
+			candidate := clonePinLock(lock)
+			files := bytesProvider{}
+			for _, source := range sources {
+				for _, patch := range source.Patches {
+					raw, err := provider.ReadFile(patch.Name)
+					if err != nil {
+						t.Fatal(err)
+					}
+					files[patch.Name] = raw
+				}
+			}
+			switch scenario {
+			case "missing mkosi pin":
+				delete(candidate.Pins, "qcow-imager-mkosi")
+			case "changed parent patch":
+				name := sources["qcow-imager"].Patches[0].Name
+				files[name] = append(files[name], '\n')
+			case "changed child patch":
+				name := sources["qcow-imager-mkosi"].Patches[0].Name
+				files[name] = append(files[name], '\n')
+			}
+			prepared, err := resolveSourcePreparation(files, sources, candidate, "qcow-imager", nil)
+			if scenario != "complete" {
+				if codeOf(err) != e.CodeUnpinnedSource {
+					t.Fatalf("preparation error = %v, want unpinned source", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(prepared.Patches) != 1 || len(prepared.Submodules) != 2 {
+				t.Fatalf("incomplete source preparation: %+v", prepared)
+			}
+			for _, child := range prepared.Submodules {
+				name := sources["qcow-imager"].Submodules[child.Path]
+				pin := candidate.Pins[name]
+				if child.Commit != pin.Commit || child.TreeHash != pin.TreeHash || child.Repo != sources[name].Repo {
+					t.Fatalf("child %s lost its independent source pin", child.Path)
+				}
+				if child.Path == "pxe/mkosi" && (child.Preparation == nil || len(child.Preparation.Patches) != 1) {
+					t.Fatal("mkosi patch was not bound to the child preparation")
+				}
+			}
+		})
+	}
+	cat, err := LoadContext(t.Context(), Dir(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, component := range cat.Components {
+		if component.ExclusionReason == "" || component.FromSource || component.Prebuilt != nil || component.ToolchainImage != "" {
+			t.Fatalf("candidate %s enabled execution before runtime/package closure admission", name)
+		}
+	}
+}

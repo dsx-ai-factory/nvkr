@@ -1188,6 +1188,12 @@ Each fetched source transports its exact receipt file, using the pipeline module
 path mapping. A receipt carrier must not include the shared receipt directory: independent fetch jobs can
 otherwise claim the same immutable destination during finalization. The path is a transport description;
 receipt authentication and no-replace restoration remain mandatory.
+Source and workspace-carrier symlinks are stored, hashed and restored as exact UTF-8 link text, including absolute,
+escaping and dangling targets. Acquisition, export, hashing and restoration never resolve those targets.
+Invalid UTF-8 link text is refused at source entry admission before canonical serialization.
+Directory traversal and restore writes still refuse symlinked parent components; archive member names
+must remain beneath their declared roots. A stored link grants no authority to read its target.
+Helm chart extraction separately retains confined targets because Helm consumes those files.
 
 GitHub may share source acquisition within one Run. The projection selects one network-fetch owner for
 each exact repository URL, commit and tree, and one prepared-closure owner for each additional vendor
@@ -1323,7 +1329,7 @@ system helpers, GH/GCM/keyring environment, arbitrary SSH commands and global SS
 not inherited. This is bounded helper compatibility, not a claim that every developer login works.
 Explicit redirects admit canonical absolute filesystem paths (including one terminal slash), not file URIs.
 Repository-local filters, includes, HTTP/SSH callbacks, delegated worktrees and object sources fail admission.
-For all lanes, source inspection admits a regular tracked `.gitmodules` descriptor only when its exact
+For ordinary sources without catalog-declared preparation, source inspection admits a regular tracked `.gitmodules` descriptor only when its exact
 HEAD blob, index entry and worktree bytes match. Git parses its path entries without includes. Their
 sorted set must equal the indexed gitlinks. Gitlinks in either the index or HEAD without a descriptor
 are refused. For local repositories with a descriptor in the worktree, index or HEAD, or any gitlink,
@@ -1333,9 +1339,9 @@ ordinary admission. Populated or initialized gitlink paths, symlinks and path es
 refusals. Gitlink paths may be absent or empty directories. Fetch and clone disable recursion, and
 `submodule.recurse=false` remains set. Submodules are never fetched or initialized, and inspection receives no source credentials.
 
-Prepared snapshots omit every gitlink path. Hashing and copying also omit empty gitlink directories
+Ordinary source snapshots omit every gitlink path. Hashing and copying also omit empty gitlink directories
 and ancestors containing only omitted directories, so absent and empty paths have identical identities.
-The pinned tree hash still binds each gitlink path and commit. No gitlink member may appear in a closure
+The pinned tree hash still binds each gitlink path and commit. No gitlink member may appear in an ordinary closure
 or vendor result. Vendoring may not change `.gitmodules` bytes or mode. Parent-tree path and symlink
 escape checks remain in force. There is no scan of build declarations and no submodule-specific producer
 restriction. A build may fail on missing files or succeed without the omitted content. The warning line
@@ -1359,6 +1365,49 @@ or qualified claim.
 Git owns the bounded nonrecursive index-mode query. Its `ls-files --format` capability requires Git 2.38+.
 A failed capability query names that floor without interpreting private Git output. Disabling submodule
 recursion or ignoring submodules during status does not authenticate nested source cleanliness.
+
+The explicit pinned-submodule preparation contract admits each child as its own source material: exact
+repository, commit and tree pins, with the commit matching the immediate parent's gitlink and the repository
+matching that parent's pinned descriptor. Every gitlink must be declared; nested children repeat the same
+check against their own parent. Relative repositories, unpinned branch selections, custom updates, includes and
+ambiguous declarations fail closed. Acquisition never delegates to `git submodule update` or recursive fetch.
+An upstream descriptor's branch label is descriptive only; acquisition always fetches the independently locked
+commit that matches the gitlink, even when that branch has moved or does not exist.
+The read-only metadata inspector checks parent commit/tree pin correspondence, the complete gitlink set, descriptor
+bytes/mode and index correspondence through bounded Git queries and the existing callback admission.
+This synchronous metadata check grants no acquisition authority; child tree pins remain descriptions until
+separate acquisition and source-closure authentication. Catalog sources explicitly map each child path to an
+independently locked source. Acquisition fetches those exact child commits separately and verifies their trees;
+only their closure bytes enter the parent gitlink paths. Child Git databases remain beneath the parent's
+excluded metadata directory. Hosted children use the public source baseline, without the parent's credential;
+private child credentials are not an admitted capability. Prepared sources do not use shared source seeds.
+Source preparation authenticates ordered upstream patch bytes through the catalog's patch provider and applies
+them to each source's own tracked tree before closure hashing, separate from private-build patches. Vendoring
+and catalog-fragment preparation are not combined with this lane. Source preparation identity binds child paths,
+commit/tree pins and ordered patches into fetch identity, consumer instructions, receipts and provenance;
+repository transport remains outside logical Build identity. Restore reconstructs the expected tracked trees
+from their pinned Git objects, applies the declared patches and compares the complete resulting closure.
+Each export first re-hashes the parent or child's complete object database through Git fsck; restored object
+names alone do not authenticate their bytes. A nonzero fsck exit rejects the objects; warning-only diagnostics
+do not invalidate their hashes. Whole-tree fsck and tracked-byte checkout operations each have a five-minute ceiling, shortened
+by any earlier caller deadline; metadata queries retain their thirty-second ceiling. Checkout and reconstruction
+fix the Git child process umask to 022 only for prepared sources and their children; ordinary local
+checkouts retain the caller's mask. Child-placement directories use mode 0755. Reconstruction
+disables system Git attributes and reads tracked attributes from its pinned index in a private empty worktree.
+Untracked Git attributes, common-directory redirects, grafts, alternate object stores and local fsck overrides are refused. Symlink targets
+remain upstream link text, including links intended for an installed image root. Complete prepared checkouts
+without a receipt can be recovered only by independently reconstructing and comparing their pinned closure;
+partial preparation or unrelated edits fail closed. The receipt retains the digest that passed this comparison,
+so a later hash cannot bless different bytes. Receipt reuse and restored-source inspection also require the
+reconstructed digest to equal that receipt. Private build output mountpoints are created through held
+directory components without following preserved source links. The preparation description is bounded to eight nested levels
+and 256 child materials.
+Prepared receipts cannot also record ignored submodules. Build admission binds the preparation identity
+to the complete graph and receipt, then authenticates every closure byte before and after private copying.
+Carrier preparation selects this exception from the validated fetch instruction and reconstructs the
+pinned closure before packing; a descriptor or receipt alone cannot select it. Transport omits Git metadata
+and consumers recheck the bound preparation identity and complete closure. These exceptions do not enable
+recursive Git or admit undeclared or unpinned populated gitlinks.
 Real Git fixtures exercise exact checkout bytes, callback exclusion, authenticated fetch and local redirects;
 they do not establish current private-source access or a held workspace receipt.
 

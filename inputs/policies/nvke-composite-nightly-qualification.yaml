@@ -143,6 +143,14 @@ smoke:
       kind: oci
       components: [nvke-nico-reference-profiles]
       reason: deployment-image
+    - output: nico-core-image
+      kind: oci
+      components: [nico-core-image]
+      reason: deployment-image
+    - output: nico-flow-image
+      kind: oci
+      components: [nico-flow-image]
+      reason: deployment-image
     - output: nktp-collector-image
       kind: oci
       components: [nktp-collector-image]

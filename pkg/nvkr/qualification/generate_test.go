@@ -56,8 +56,8 @@ func generationFixture(t *testing.T) (*factory.Plan, lifecycle.QualificationPoli
 			policy.Smoke.NonToolOutputs = append(policy.Smoke.NonToolOutputs, lifecycle.QualificationNonToolOutput{Output: output.Name, Kind: output.Kind, Components: append([]string(nil), output.Components...), Reason: "deployment-image"})
 		}
 	}
-	if len(policy.Smoke.NonToolOutputs) != 46 {
-		t.Fatalf("maintained candidate fixture changed its declared OCI membership: got %d, want 46", len(policy.Smoke.NonToolOutputs))
+	if len(policy.Smoke.NonToolOutputs) != 48 {
+		t.Fatalf("maintained candidate fixture changed its declared OCI membership: got %d, want 48", len(policy.Smoke.NonToolOutputs))
 	}
 	return plan, policy
 }
