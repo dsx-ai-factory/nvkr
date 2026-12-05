@@ -39,8 +39,13 @@ func main() {
 }
 
 func run(ctx context.Context) (resultErr error) {
-	if len(os.Args) != 1 {
-		return fmt.Errorf("quicke2e accepts no arguments; use CONTAINER_RUNTIME to select the engine")
+	profile := len(os.Args) == 2 && os.Args[1] == localPublicationMode
+	if len(os.Args) != 1 && !profile {
+		return fmt.Errorf("quicke2e accepts no arguments or %q; use CONTAINER_RUNTIME to select the engine", localPublicationMode)
+	}
+	// The profile signs with the linux/amd64 pinned cosign on Linux only (ADR-18 §8).
+	if profile && (runtime.GOOS != "linux" || runtime.GOARCH != "amd64") {
+		return fmt.Errorf("the local publication profile requires Linux AMD64, the pinned cosign platform")
 	}
 	started := time.Now()
 	root, err := os.Getwd()
@@ -125,7 +130,23 @@ func run(ctx context.Context) (resultErr error) {
 	}
 	environment.Runtime.Runtime = filepath.Base(engine)
 	environment.Publication = &definition.Publication{RepositoryPrefix: endpoint + "/quick", Anonymous: true, PlainHTTP: true}
-	environment.Signing = &definition.Signing{Mode: "dry-run", Identity: "^quick-e2e-unsigned$", Issuer: "https://nvkr.dev/local"}
+	environment.Signing = &definition.Signing{Mode: "dry-run", Identity: "^quick-e2e-unsigned$", Issuer: definition.LocalKeyIssuer}
+	var signer *localSigner
+	var s3 *localS3
+	if profile {
+		if signer, err = r.newLocalSigner(ctx); err != nil {
+			return err
+		}
+		defer func() { resultErr = errors.Join(resultErr, signer.close()) }()
+		s3ID := filepath.Join(work, "s3.cid")
+		defer func() {
+			resultErr = errors.Join(resultErr, r.cleanupContainer(s3ID, "stop-s3", true))
+		}()
+		if s3, err = r.startLocalS3(ctx, s3ID); err != nil {
+			return err
+		}
+		signer.applyLocalPublication(r, &input, &environment, s3)
+	}
 	if err := writeJSON(filepath.Join(work, "definition.json"), input); err != nil {
 		return err
 	}
@@ -144,21 +165,37 @@ func run(ctx context.Context) (resultErr error) {
 		return err
 	}
 	// Render twice and require identical bytes; this does not execute the jobs
-	// or establish their correctness.
+	// or establish their correctness. Every engine refuses the local profile.
 	if err := os.Mkdir(filepath.Join(work, "generated"), 0o755); err != nil {
 		return err
 	}
 	generate := append([]string{"run", "generate"}, common...)
 	generate = append(generate, "--engine", "github", "--root", filepath.Join(work, "generated"))
-	if _, err := r.cli(ctx, "generate", generate...); err != nil {
+	if _, err := r.cli(ctx, "generate", generate...); err != nil && !profile {
 		return err
+	} else if profile {
+		// The negative proof is the profile refusal itself, not any failure.
+		log, readErr := os.ReadFile(filepath.Join(work, "logs/generate.log"))
+		if err == nil || readErr != nil || !strings.Contains(string(log), "NVKR-E-ENGINE-CAPABILITY") || !strings.Contains(string(log), "Environment.localPublication") {
+			return fmt.Errorf("GitHub generation did not refuse the local publication profile: %v", errors.Join(err, readErr))
+		}
+		// The refusal leaves no partial output.
+		if entries, err := os.ReadDir(filepath.Join(work, "generated")); err != nil || len(entries) != 0 {
+			return fmt.Errorf("refused GitHub generation left output: %d entries, %v", len(entries), err)
+		}
 	}
-	if _, err := r.cli(ctx, "generation-check", append(generate, "--check")...); err != nil {
-		return err
+	if !profile {
+		if _, err := r.cli(ctx, "generation-check", append(generate, "--check")...); err != nil {
+			return err
+		}
 	}
 	local := append([]string{"run", "local"}, common...)
 	local = append(local, "--attempt", "quick", "--publish", "--jobs", "1", "--runtime", engine, "--runner-source", root, "--go", "go", "--ui", "plain")
-	if _, err := r.cli(ctx, "execute", local...); err != nil {
+	execute := r
+	if profile {
+		execute = signer.publishing(r, s3.environment()...)
+	}
+	if _, err := execute.cli(ctx, "execute", local...); err != nil {
 		return err
 	}
 	ref, err := os.ReadFile(filepath.Join(work, ".nvkr/runs/quick/publications/release.txt"))
@@ -169,6 +206,11 @@ func run(ctx context.Context) (resultErr error) {
 	if !strings.HasPrefix(reference, endpoint+"/quick/releases@sha256:") {
 		return fmt.Errorf("unexpected publication reference %q", reference)
 	}
+	if profile {
+		if err := signer.verifyLocalPublication(ctx, work, reference); err != nil {
+			return err
+		}
+	}
 	if _, err := r.cli(ctx, "pull", "publish", "pull", "--ref", reference, "--out", "readback", "--plain-http", "--anonymous"); err != nil {
 		return err
 	}
@@ -178,8 +220,13 @@ func run(ctx context.Context) (resultErr error) {
 	if _, err := r.cli(ctx, "extract", "publish", "extract", "--layout", "readback", "--bundle", "hello", "--out", "extracted"); err != nil {
 		return err
 	}
-	if err := qualifyBindings(ctx, work, reference); err != nil {
+	if err := qualifyBindings(ctx, work, reference, signer); err != nil {
 		return err
+	}
+	if profile {
+		if err := signer.verifyLocalObjectPublication(ctx, work, reference, s3); err != nil {
+			return err
+		}
 	}
 	// Extraction stages a private 0700 directory. The isolated non-root smoke
 	// user needs traversal permission on Linux, including rootless engines.
@@ -190,10 +237,25 @@ func run(ctx context.Context) (resultErr error) {
 	if err := r.smoke(ctx, platform, environment.UtilityContainer); err != nil {
 		return err
 	}
-	if err := rejectChangedPredicate(ctx, work, reference); err != nil {
+	if err := rejectChangedPredicate(ctx, work, reference, signer); err != nil {
 		return err
 	}
 	report := fmt.Sprintf("PASS: unsigned quick artifact qualification\nplatform: %s\nruntime: %s\nreference: %s\nelapsed: %s\ncomplete Run and Plan, exact SBOM/publication/predicate input bindings, registry read-back, isolated greeting: pass\nnegative proof: harness rejected wrong-Plan predicate with matching byte hash; originals restored and rechecked\nNo signatures, real attestations, generated-job needs, carrier transport or saved compiler inputs were verified.\n", platform, engine, reference, time.Since(started).Round(time.Second))
+	if profile {
+		report = fmt.Sprintf("PASS: local publication profile, ephemeral key (unqualified-local-execution)\nplatform: %s\nruntime: %s\nreference: %s\nelapsed: %s\nreal cosign key signature and provenance attestation verified by the artifact-publication consumer in the local execution lane; full-mirror copy to a throwaway loopback S3 over TLS with a run-time CA and identity, restored and verified from S3 alone in the local lane; registry read-back and isolated greeting: pass\nnegative proof: the pipeline-attested lane refused the local key policy for the registry and S3 copies, a different local key verified neither, and GitHub generation refused the profile\nLocal publications are disposable interoperability evidence, never release, qualification or provider acceptance.\n", platform, engine, reference, time.Since(started).Round(time.Second))
+	}
+	return writeReport(work, report, signer)
+}
+
+// writeReport removes the session's private key before recording a pass, so a
+// cleanup failure cannot leave a passing report; the deferred close covers
+// earlier exits.
+func writeReport(work, report string, signer *localSigner) error {
+	if signer != nil {
+		if err := signer.close(); err != nil {
+			return err
+		}
+	}
 	if err := os.WriteFile(filepath.Join(work, "qualification.txt"), []byte(report), 0o644); err != nil {
 		return err
 	}

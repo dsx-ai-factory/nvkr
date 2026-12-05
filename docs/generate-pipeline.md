@@ -109,13 +109,18 @@ resolution or generated-output work. See the [feature-branch development loop](h
 and inputs for both commands; the generator version contributes to generated content. Change authored
 inputs and regenerate instead of editing generated files.
 
+The old boolean `run generate --runtime` remains a deprecated alias for `--runtime-plan`
+for two minor releases after the rename ships. Explicit use prints one stderr notice;
+both spellings produce the same content with the same CLI build. After upgrading the generator,
+run ordinary generation without `--check` once and commit the regenerated workflow and manifest together.
+
 Named production Environments can opt into `githubRuntimePlan: true`. Generate their initial complete
 bundle normally. On each dispatch the first bootstrap compiles the repository's current catalog pins
-with `run generate --runtime`, freezes the resulting Plan, and carries that exact data to every job.
+with `run generate --runtime-plan`, freezes the resulting Plan, and carries that exact data to every job.
 Secondary helper bootstraps restore the Plan and manifest JSON files into fresh staging, validate them against the
 committed bundle and current authored inputs, then install them through the generated-file writer.
 Routine source-version updates therefore do not require a regenerated bundle commit. CI uses the same
-inputs with `--runtime --check`: it checks baseline integrity and unchanged workflow/action bytes,
+inputs with `--runtime-plan --check`: it checks baseline integrity and unchanged workflow/action bytes,
 membership and Environment policy without writing files. Changes outside that contract require normal
 regeneration and review. Plain runtime refresh uses reviewed pins; upstream main selection requires an
 explicit runtime source policy. The [full GPU-site candidate](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/nvke-nightly.md#dispatch-a-complete-floating-gpu-site-candidate)

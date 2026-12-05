@@ -80,8 +80,8 @@ export GIT_CONFIG_KEY_0="url.$UPSTREAM.insteadOf"
 export GIT_CONFIG_VALUE_0='https://github.com/kubernetes-sigs/cri-tools'
 
 "$NVKR" catalog validate --catalog "$CATALOG"
-OLD_DIGEST=$("$NVKR" resolve --catalog "$CATALOG" --component crictl --platform linux/amd64 -o digest)
-"$NVKR" resolve --catalog "$CATALOG" --component crictl --platform linux/amd64 -o nodes > "$WORK/ir-before.json"
+OLD_DIGEST=$("$NVKR" resolve --catalog "$CATALOG" --component crictl --platform linux/amd64 --view digest)
+"$NVKR" resolve --catalog "$CATALOG" --component crictl --platform linux/amd64 --view nodes > "$WORK/ir-before.json"
 LOCK="$CATALOG/pins.lock.yaml"
 LOCK_BEFORE=$(demo_sha256 "$LOCK")
 
@@ -97,9 +97,9 @@ printf '%s\n' "$CHECK_OUTPUT"
 demo_section "3/6  Commit the exact v1.34.1 pin through the lock writer"
 "$NVKR" catalog pin --catalog "$CATALOG" --tag v1.34.1 crictl
 "$NVKR" catalog validate --catalog "$CATALOG"
-NEW_DIGEST=$("$NVKR" resolve --catalog "$CATALOG" --component crictl --platform linux/amd64 -o digest)
+NEW_DIGEST=$("$NVKR" resolve --catalog "$CATALOG" --component crictl --platform linux/amd64 --view digest)
 [ "$NEW_DIGEST" != "$OLD_DIGEST" ] || demo_die "source pin changed without changing buildDigest"
-"$NVKR" resolve --catalog "$CATALOG" --component crictl --platform linux/amd64 -o nodes > "$WORK/ir-after.json"
+"$NVKR" resolve --catalog "$CATALOG" --component crictl --platform linux/amd64 --view nodes > "$WORK/ir-after.json"
 
 demo_section "4/6  Inspect the resolved-IR change"
 set +e
@@ -109,7 +109,7 @@ set -e
 [ "$DIFF_STATUS" -eq 1 ] || demo_die "IR diff exited $DIFF_STATUS; want changed bytes"
 cat "$WORK/ir-diff.txt"
 "$NVKR" resolve --catalog "$CATALOG" --component crictl --platform linux/amd64 \
-  -o nodes > "$WORK/ir-repeated.json"
+  --view nodes > "$WORK/ir-repeated.json"
 cmp "$WORK/ir-after.json" "$WORK/ir-repeated.json"
 
 demo_section "5/6  Reject a malformed hand edit"

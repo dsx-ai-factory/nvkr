@@ -119,7 +119,7 @@ func TestResolveComponentsListsEverySelectedProducer(t *testing.T) {
 }
 
 func TestResolveComponentsRejectsAProducerWithoutANode(t *testing.T) {
-	resolution, err := client.New(client.WithData(filepath.Join("..", "..", "testdata", "examples", "operator-catalog"))).
+	resolution, err := client.New(client.WithCatalogDir(filepath.Join("..", "..", "testdata", "examples", "operator-catalog"))).
 		ResolveBuild(t.Context(), client.ResolveRequest{Components: []string{"acme-kubectl", "acme-pause"}, Platform: "linux/amd64"})
 	if err != nil {
 		t.Fatal(err)
