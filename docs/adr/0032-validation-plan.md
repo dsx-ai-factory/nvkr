@@ -255,7 +255,11 @@ consequences are part of the decision:
   through stop and join. Until NVKE takes a context, NVKR runs the planner in a child process. When the command is
   canceled or a timeout passes, NVKR stops the child and every process it started, the `git` commands included, as a
   process group through the repository's owned-command runner. The child reads the private snapshot of §5 and never
-  the original directory, and the parent strictly decodes the child's answer. A canceled run is subject to the
+  the original directory, and the parent strictly decodes the child's answer. The child starts with a closed
+  environment and removes its `GIT_*` variables before NVKE runs, because NVKE starts `git` with the process
+  environment and Git honors `GIT_DIR` and its relatives ahead of the directory a command runs in. Its temporary
+  directory is made by the parent and removed when the call ends, because a stopped child cannot remove the source
+  tree it fetched. A canceled run is subject to the
   exceptions of §10.
 - **Scope of the pattern.** ADR-24 (validator catalog) rejects a typed Go adapter per upstream interface. A planner
   is a different seam, but it shares the cost that each one is Go code in `nvkr`. That is why §5 keeps the set

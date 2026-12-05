@@ -77,6 +77,23 @@ func TestOutputCleansDescendantsAfterSuccessfulParent(t *testing.T) {
 	t.Fatalf("successful parent left descendant pid %d running", pid)
 }
 
+// A descendant that ignores SIGTERM is killed, and the group is gone by the time
+// the command returns, so a caller can remove what the group wrote.
+func TestOutputReturnsOnlyAfterADescendantThatIgnoresSIGTERMIsGone(t *testing.T) {
+	out, err := Output(context.Background(), "sh", "-c",
+		"(trap '' TERM; exec sleep 30) >/dev/null 2>&1 & printf '%s' \"$!\"")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		t.Fatalf("child pid %q: %v", out, err)
+	}
+	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Fatalf("descendant pid %d still present when the command returned: %v", pid, err)
+	}
+}
+
 func TestCombinedOutputPreservesContextCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	ready := filepath.Join(t.TempDir(), "ready")

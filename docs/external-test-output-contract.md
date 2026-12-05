@@ -181,18 +181,18 @@ is not yet established.
 `nvkr release validation-plan` describes what to validate for one published release. It runs no validation target and no
 executor. It authenticates the release root under a qualification policy, reads the outputs the signed root binds and the
 sources the SBOMs it binds record for each output, and builds a validation plan (`nvkr.dev/validation-plan/v1`) from the
-planners an authored directory lists. No planner is compiled into `nvkr` in this revision, so with a valid configuration
-the command stops at admission with a coded `NVKR-E-UNSUPPORTED` error that names the planner that is not built in. It
-reaches no registry, needs no credentials and writes nothing. Once the first planner is built in, the command reaches a
-registry to authenticate the release and needs the credentials and the pinned `cosign` that reading a release needs, and
-it produces a plan.
+planners an authored directory lists. The planners are built into `nvkr`, and `nvke-qualify` is the only one. The
+planners directory, its configuration and each planner's own files are checked before the release is reached, and a
+configuration that names a planner this build lacks stops there with a coded `NVKR-E-UNSUPPORTED` error that names it.
+The command then reaches a registry to authenticate the release, so it needs the credentials and the pinned `cosign`
+that reading a release needs.
 
 ```sh
 nvkr release validation-plan \
   --reference <repository>@sha256:<reviewed-root-digest> \
   --qualification-policy qualification.yaml \
-  --planners <planners directory> \
-  --planner-var <planner>.<key>=<value> \
+  --planners inputs/testing/planners \
+  --planner-var nvke-qualify.overrides=os-image-amd64=https://images.example.test/node-amd64.qcow2 \
   --plan-out validation-plan.json
 ```
 
@@ -206,8 +206,15 @@ the planner's own strategies produced, which the release does not vouch for. The
 reference of a release component must be a canonical `repository@sha256:digest` reference. A `url` is an https URL
 with a host and no credentials, query or fragment, and a release component served at a url carries the
 `payloadDigest` of its raw bytes from the release's signed metadata, which a job checks the bytes it fetches against.
-Which origin a value carries is each planner's rule, and the rules of the first planner arrive with it. The
-executor pulls by digest and never reads the release again.
+Which origin a value carries is each planner's rule. The `nvke-qualify` planner holds these. A url a person supplies
+for an output that the release names by raw digest keeps its origin, because that digest authenticates the bytes. Any
+other url has no digest behind it and carries the `override` origin, and a url with no `payloadDigest` is
+unauthenticated. A component whose version and location come from different kinds of source is refused, because one
+origin cannot say who vouches for each. A node image also carries the `payloadDigest` of its raw bytes from the
+release's signed metadata and an https `url` on the artifact CDN. The `url` is the key object-store publication gives
+a payload, which is assumed to be where the image was published, and nothing checks that an object is there, so a job
+fetches it and checks the bytes against the `payloadDigest`. The executor pulls by digest and never reads the
+release again.
 
 A plan is used only inside the workflow run that generated it. It is never stored or committed, because the origins
 are claims made by an unsigned file and mean something only while the plan stays in the run that checked the
@@ -240,6 +247,21 @@ component its origin belongs to in `testOrigin.component`, which must be one of 
 value supplied for the run. A target has one origin, so
 tests from another repository are another target.
 
+The `nvke-qualify` planner needs no NVKE checkout for a published release. It imports the source the release was
+built from, at the repository, commit and tree hash the release's SBOMs record for it, into a private directory that it deletes afterwards,
+and NVKE's strategies read tool pins and package locks from it. This needs `git` and network access, and the plan always
+reads the source the release was built from. The planner admits only the registry
+strategies that read the source tree or the release, which are `makeVar` without a `path`, `lockedPackage`, `url` and
+its own release strategies, and refuses a registry that names another of NVKE's strategies. Source import refuses
+`GIT_CONFIG_COUNT` and `GIT_CONFIG_KEY_n` entries that are not `insteadOf` redirects, so planning fails when the
+environment carries them. NVKE starts its own `git` commands with the planner process's environment, and Git reads
+`GIT_DIR`, `GIT_OBJECT_DIRECTORY` and similar variables ahead of the directory a command runs in. The planner therefore
+runs in a child process with a closed environment, which has the variables Git, source import and the executables they
+start need (`PATH`, `HOME`, `XDG_CONFIG_HOME`, `TMPDIR`, the locale, `SSH_AUTH_SOCK`, the proxy and certificate settings,
+`NVKR_SOURCE_TOKEN` and the `GIT_CONFIG_*` redirects) and no registry password or CI token. The child removes every
+`GIT_*` variable from its own process before NVKE runs and hands them to source import alone. A Git variable in the
+caller's environment cannot send a read of the release's lock files to another repository.
+
 A planner can make a plan in its own format. `--planner-out <dir>` writes it to
 `<dir>/<planner>.json` in canonical encoding, and a target the planner links to it names its typed digest in
 `source.plannerPlanDigest` (`nvkr.planner-plan/v1`), which is recomputed by decoding the file and canonicalizing the
@@ -268,12 +290,21 @@ planners:
 A configuration that is well formed but names a planner this build lacks is refused with `NVKR-E-UNSUPPORTED`, and a
 malformed one with a usage error, so the two are told apart.
 
+The `nvke-qualify` planner resolves the release through NVKE's qualification planner. The maintained inputs are
+under [inputs/testing/planners](../inputs/testing/planners/README.md).
+
 Every file of the planners directory is copied into a private temporary directory before the release is fetched,
 and the planners read that copy. A file that changes while the release is being fetched therefore does not change
 the plan. A symbolic link or other file that is not regular, a file over 4 MiB, more than 256 files and directories, or more than
 16 MiB in all is refused before anything is fetched, and the copy is removed when planning ends. A directory is read in
 batches and refused as soon as it holds more than 256 entries, so a very wide directory is not listed in full. The
 file `config.yaml` and each planner's own configuration file are limited to 1 MiB.
+
+Each planner runs in a child process of `nvkr`, because the planner behind it calls code that takes no context and
+starts its own processes. When the command is canceled, or a planner has run for 15 minutes, the child is stopped
+with every process it started, and no process outlives the command. A planner that is stopped returns no result. The
+child's temporary directory is made for the call and removed when the call ends, so a stopped child leaves no fetched
+source tree behind.
 
 A plan is descriptive and carries `qualificationAuthority: "none"`. It issues no receipt, signs nothing,
 and gates no release. Planning establishes neither that a target passes nor that its inputs exist where an
