@@ -763,7 +763,7 @@ func githubRuntimeInputPaths() []string {
 }
 
 func githubRuntimeGenerationCommand(plan *Plan) string {
-	command := strings.TrimSuffix(generationCommand(plan, EngineGitHub), " --check") + " --runtime"
+	command := strings.TrimSuffix(generationCommand(plan, EngineGitHub), " --check") + " --runtime-plan"
 	if plan.Environment.GitHubRuntimeSource != nil {
 		command += ` --source-commit "$NVKR_RUNTIME_SOURCE_COMMIT"`
 	}

@@ -280,7 +280,7 @@ check after every input update. Named production Environments may explicitly sel
 current pinned inputs and distributes its exact data through same-Run helper artifacts. Only the Plan
 and derived manifest may change; every workflow/action byte and path, script body and consumer binding,
 Environment digest and authored input path stays fixed. Source-version updates within that contract need
-no regeneration commit. `--runtime --check` validates that contract without writes; ordinary `--check`
+no regeneration commit. `--runtime-plan --check` validates that contract without writes; ordinary `--check`
 still compares the complete current bundle. The two-file carrier contains the packed canonical Plan
 and the manifest of the rendered tree. Secondary bootstraps and
 helper consumers restore these two runtime JSON files into a fresh staging directory, then admit
