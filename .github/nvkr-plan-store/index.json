@@ -19139,8 +19139,8 @@
           "nvkr-run-nvke",
           "nvkr-run-nvke-nightly"
         ],
-        "file": "plan/catalog-tools@878a2010e844.json",
-        "sha256": "sha256:878a2010e8445e8c68a68ff87dbff3d78d5be7664b28297acf117db1501d1371"
+        "file": "plan/catalog-tools@928e57a77fe5.json",
+        "sha256": "sha256:928e57a77fe52aabe08e1a4b61c8636375a6ff16aa8a1020da5b8e86fbbe0620"
       }
     ],
     "plan/catalog-tools/packer-runtime": [
@@ -21069,7 +21069,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/operator-tools-linux-arm64/linux-arm64.json",
-        "sha256": "sha256:f77c1bb2f13fabb12d1c0e4659d73c87d1c3f85311c5c1ca9cb80e84fc18e90c"
+        "sha256": "sha256:ab1c9d64f7d9d827f43d17cd66ae7e87b88614e4dc18e5314e079e29c935227a"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/operator-tools/linux-amd64": [
@@ -21078,7 +21078,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/operator-tools/linux-amd64.json",
-        "sha256": "sha256:a47c393858653cca619c031b6248712d9c8b24f1615f417ac00c7bbaab2223b3"
+        "sha256": "sha256:c474274d48af1dc37f553f74a8314d56901863c20b5ff5bda9756c024741ea7d"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/postgresql-image-arm64/linux-arm64": [
@@ -21933,7 +21933,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/operator-tools-linux-arm64/linux-arm64.json",
-        "sha256": "sha256:f77c1bb2f13fabb12d1c0e4659d73c87d1c3f85311c5c1ca9cb80e84fc18e90c"
+        "sha256": "sha256:ab1c9d64f7d9d827f43d17cd66ae7e87b88614e4dc18e5314e079e29c935227a"
       }
     ],
     "steps/nvke-release/operator-tools/linux-amd64": [
@@ -21942,7 +21942,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/operator-tools/linux-amd64.json",
-        "sha256": "sha256:a47c393858653cca619c031b6248712d9c8b24f1615f417ac00c7bbaab2223b3"
+        "sha256": "sha256:c474274d48af1dc37f553f74a8314d56901863c20b5ff5bda9756c024741ea7d"
       }
     ],
     "steps/nvke-release/postgresql-image-arm64/linux-arm64": [
@@ -22788,7 +22788,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/operator-tools-linux-arm64/linux-arm64.json",
-        "sha256": "sha256:f77c1bb2f13fabb12d1c0e4659d73c87d1c3f85311c5c1ca9cb80e84fc18e90c"
+        "sha256": "sha256:ab1c9d64f7d9d827f43d17cd66ae7e87b88614e4dc18e5314e079e29c935227a"
       }
     ],
     "steps/nvke/operator-tools/linux-amd64": [
@@ -22797,7 +22797,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/operator-tools/linux-amd64.json",
-        "sha256": "sha256:a47c393858653cca619c031b6248712d9c8b24f1615f417ac00c7bbaab2223b3"
+        "sha256": "sha256:c474274d48af1dc37f553f74a8314d56901863c20b5ff5bda9756c024741ea7d"
       }
     ],
     "steps/nvke/postgresql-image-arm64/linux-arm64": [
