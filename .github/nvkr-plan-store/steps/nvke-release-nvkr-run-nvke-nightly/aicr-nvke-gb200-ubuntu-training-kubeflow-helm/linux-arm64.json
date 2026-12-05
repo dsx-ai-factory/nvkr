@@ -1,6 +1,6 @@
 {
-  "buildDigest": "sha256:e93076b706533036020127e8e6e9e0883837853c68b7b6b6f82801f4311f34fa",
-  "catalogDigest": "sha256:4ebb0f44e2f30273cb974c833cc56c9a405e820fd3e3a7e7b4ed064430201a4f",
+  "buildDigest": "sha256:6c9fa3bb84c5d245d1c58a0d7e0445f031b25b24150ea5a183f3d5cb9147dff9",
+  "catalogDigest": "sha256:b92cd02561a00fb2791936aabfff851da77e2167c2da8e22c5745584d267f548",
   "components": [
     "aicr-nvke-gb200-ubuntu-training-kubeflow-helm"
   ],
@@ -73,25 +73,25 @@
         "id": "build-aicr-nvke-gb200-ubuntu-training-kubeflow-helm",
         "kind": "build",
         "needs": [
-          "fetch-source-1b40ad35f7c2187048a2ff81780961324417a4ad282818f90bd596474e06dc70"
+          "fetch-source-5ffc53145e50e9da1500ee9c11d65682395ceaea98f8cf8067c689464876780e"
         ],
         "network": "none",
         "outputType": "tarball",
         "platform": "linux/arm64",
         "sourceCommit": "d3493485869ca0a3f49f1058b3985d6ed536b6b2",
-        "sourceDest": "source-1b40ad35f7c2187048a2ff81780961324417a4ad282818f90bd596474e06dc70",
+        "sourceDest": "source-5ffc53145e50e9da1500ee9c11d65682395ceaea98f8cf8067c689464876780e",
         "sourceReadOnly": true,
         "sourceTreeHash": "a593245facd939ea9f569e1aa9fdf7497d378e43",
-        "toolchain": "golang@sha256:5bc7f572bbaa98885a3a1fd9c0aa76b59e3e14e8628bfc316bbfd0c701e4818c",
-        "vendorSpecDigest": "sha256:39683736c0edf5aea987963a51d570008b7f492c8daa8895f119aa0a445737e1",
+        "toolchain": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+        "vendorSpecDigest": "sha256:4a0ebc888734eea70d5f7ce1e37f7dce7a36026eff5954222453d6878c7375dd",
         "version": "1.3.0",
         "workdir": "/src",
         "writeDir": "bin/nvkr-aicr"
       },
       {
         "commit": "d3493485869ca0a3f49f1058b3985d6ed536b6b2",
-        "dest": "source-1b40ad35f7c2187048a2ff81780961324417a4ad282818f90bd596474e06dc70",
-        "id": "fetch-source-1b40ad35f7c2187048a2ff81780961324417a4ad282818f90bd596474e06dc70",
+        "dest": "source-5ffc53145e50e9da1500ee9c11d65682395ceaea98f8cf8067c689464876780e",
+        "id": "fetch-source-5ffc53145e50e9da1500ee9c11d65682395ceaea98f8cf8067c689464876780e",
         "kind": "fetch",
         "network": "default",
         "repo": "https://github.com/NVIDIA/aicr",
@@ -105,8 +105,8 @@
             "file": ".github/nvkr-plan-store/scripts/aicr/vendor@12c04982c41c.sh"
           }
         ],
-        "vendorImage": "golang@sha256:5bc7f572bbaa98885a3a1fd9c0aa76b59e3e14e8628bfc316bbfd0c701e4818c",
-        "vendorSpecDigest": "sha256:39683736c0edf5aea987963a51d570008b7f492c8daa8895f119aa0a445737e1"
+        "vendorImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+        "vendorSpecDigest": "sha256:4a0ebc888734eea70d5f7ce1e37f7dce7a36026eff5954222453d6878c7375dd"
       },
       {
         "id": "verify",
@@ -150,7 +150,7 @@
       "repo": "https://github.com/NVIDIA/aicr",
       "sourceDateEpoch": 1794869656,
       "tag": "v1.3.0",
-      "toolchainImage": "golang@sha256:5bc7f572bbaa98885a3a1fd9c0aa76b59e3e14e8628bfc316bbfd0c701e4818c",
+      "toolchainImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
       "treeHash": "a593245facd939ea9f569e1aa9fdf7497d378e43",
       "vendorCommand": [
         "bash",

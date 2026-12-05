@@ -6,6 +6,7 @@ package qualification
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -28,7 +29,9 @@ const qualificationOwnerDirectory = ".github/nvkr-qualification"
 var qualificationWorkflowPath = regexp.MustCompile(`^\.github/workflows/[A-Za-z0-9][A-Za-z0-9_.-]*\.ya?ml$`)
 
 func (manifest qualificationManifest) validate() error {
-	if manifest.SchemaVersion != qualificationGeneratedSchema || !canonical.IsDigest(manifest.PlanDigest) || !canonical.IsDigest(manifest.PolicyDigest) || len(manifest.Members) != 2 {
+	validVersion := manifest.SchemaVersion == qualificationGeneratedSchema && canonical.IsDigest(manifest.PlanDigest) ||
+		manifest.SchemaVersion == qualificationGeneratedSchemaV2 && manifest.PlanDigest == ""
+	if !validVersion || !canonical.IsDigest(manifest.PolicyDigest) || len(manifest.Members) != 2 {
 		return e.New(e.CodePipelineDrift, "invalid qualification ownership manifest")
 	}
 	if !qualificationWorkflowPath.MatchString(manifest.QualificationWorkflow) || !qualificationWorkflowPath.MatchString(manifest.SmokeWorkflow) || manifest.QualificationWorkflow == manifest.SmokeWorkflow || manifest.QualificationWorkflow == manifest.ProducerWorkflow || manifest.SmokeWorkflow == manifest.ProducerWorkflow {
@@ -123,14 +126,8 @@ func CheckGeneratedPolicy(ctx context.Context, root string, policy lifecycle.Qua
 	if !present {
 		return e.New(e.CodePipelineDrift, "generated qualification manifest is missing; regenerate the selected policy")
 	}
-	var manifest qualificationManifest
-	if len(raw) == 0 || raw[len(raw)-1] != '\n' {
-		return e.New(e.CodePipelineDrift, "qualification manifest is not canonical")
-	}
-	if err := canonical.UnmarshalExact(raw[:len(raw)-1], &manifest); err != nil {
-		return e.Wrap(e.CodePipelineDrift, err, "decoding qualification manifest")
-	}
-	if err := manifest.validate(); err != nil {
+	manifest, err := readQualificationManifest(raw)
+	if err != nil {
 		return err
 	}
 	if manifest.PolicyDigest != digest || manifest.ProducerWorkflow != policy.Source.Workflow || manifest.QualificationWorkflow != policy.QualificationWorkflow || manifest.SmokeWorkflow != policy.Smoke.Workflow {
@@ -258,13 +255,8 @@ func qualificationPreflight(ctx context.Context, fs *os.Root, bundle *GeneratedW
 		return prior, err
 	}
 	if present {
-		if len(raw) == 0 || raw[len(raw)-1] != '\n' {
-			return prior, e.New(e.CodePipelineDrift, "qualification manifest is not canonical")
-		}
-		if err := canonical.UnmarshalExact(raw[:len(raw)-1], &prior); err != nil {
-			return prior, e.Wrap(e.CodePipelineDrift, err, "decoding qualification ownership")
-		}
-		if err := prior.validate(); err != nil {
+		prior, err = readQualificationManifest(raw)
+		if err != nil {
 			return prior, err
 		}
 		if prior.ProducerWorkflow != bundle.manifest.ProducerWorkflow {
@@ -304,6 +296,36 @@ func qualificationPreflight(ctx context.Context, fs *os.Root, bundle *GeneratedW
 		}
 	}
 	return prior, nil
+}
+
+// The migration drops only the producer Plan summary from qualification
+// manifests. Policy identity and the two workflow hashes still bind this pair.
+func readQualificationManifest(raw []byte) (qualificationManifest, error) {
+	var manifest qualificationManifest
+	if err := canonical.ValidateJSONDocument(raw); err != nil {
+		return manifest, e.Wrap(e.CodePipelineDrift, err, "decoding qualification manifest")
+	}
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		return manifest, e.Wrap(e.CodePipelineDrift, err, "reading qualification manifest")
+	}
+	if err := manifest.validate(); err != nil {
+		return manifest, err
+	}
+	want, err := canonical.Marshal(manifest)
+	if err != nil {
+		return manifest, e.Wrap(e.CodePipelineDrift, err, "encoding qualification manifest")
+	}
+	if manifest.SchemaVersion == qualificationGeneratedSchemaV2 {
+		var indented bytes.Buffer
+		if err := json.Indent(&indented, want, "", "  "); err != nil {
+			return manifest, e.Wrap(e.CodePipelineDrift, err, "indenting qualification manifest")
+		}
+		want = indented.Bytes()
+	}
+	if !bytes.Equal(raw, append(want, '\n')) {
+		return manifest, e.New(e.CodePipelineDrift, "qualification manifest is not its exact representation")
+	}
+	return manifest, nil
 }
 func qualificationNames(files map[string][]byte) []string {
 	names := make([]string, 0, len(files))
