@@ -24,7 +24,7 @@ func cmdValidators() *cli.Command {
 		}
 		usage, argsUsage := "list provisional validators without execution", " "
 		if describe {
-			usage, argsUsage = "describe one exact validator ID without execution", "VALIDATOR-ID"
+			usage, argsUsage = "describe one exact validator ID without execution", "<validator-id>"
 		}
 		return &cli.Command{Name: name, Usage: usage, ArgsUsage: argsUsage, Flags: []cli.Flag{&cli.StringFlag{Name: "validator-catalog", Value: shippedValidatorCatalog, Usage: "validator catalog directory; a complete replacement for the shipped catalog"}}, Action: func(c *cli.Context) error {
 			if (!describe && c.Args().Present()) || (describe && c.Args().Len() != 1) {

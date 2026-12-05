@@ -53,14 +53,22 @@ does not change source producer identities, signing policy, credentials or the d
 This member is artifact bytes, not an ADR-31 description. Other inventory schemas, fully rendered catalog
 and installer derivations remain unadmitted and fail closed.
 
-Under [ADR-34](0034-management-cluster-bundle-inputs.md), recipe and bundle builds consume the authenticated file
+The management-bundle contract in [ADR-34](0034-management-cluster-bundle-inputs.md) binds both the
+inventory key and selected output name in that projection. Rebinding a key to another output changes identity even when their formats
+and Build Digests match; equal Build Digests do not authorize sibling package or reference substitution.
+Standalone delivery retains the archive above. Recipe and bundle builds consume the authenticated file
 after sibling packaging, so publication binding propagates through their material edges. The compiler
 computes publication requirements from the complete closure and refuses build-only or attempt-relocated
 execution before work. A prefix change requires a new inventory and consuming bundle; ordinary sibling
-Build identities remain unchanged. No Release or registry readback is allowed.
+Build identities remain unchanged. Inventory production reads neither the Release nor the registry.
+The post-sign publication qualifier authenticates the producing Plan's inventory-key to named-output
+mapping against its exact signed Run evidence and Release binding, validates the Plan and recomputes the
+inventory Build projection (ADR-34 §4). It re-projects authenticated signed membership and compares both the
+retained inventory archive and the authenticated consumer inventory with that projection, including the
+archive's canonical envelope (ADR-34 §4). This verification does not enable qualified execution.
 
-The bundle contract carries references to charts and image indexes in the same Release. Offline AICR
-execution receives no credentials; the Run's input reader and
+Management rendering remains designed. Bundles carry references to charts and image indexes in the
+same Release, not their bytes. Offline AICR execution receives no credentials; the Run's input reader and
 publication writer remain separate scoped principals. Bundle read access, chart pulls and node image pulls
 are downstream credential uses. A signature on a reference bundle does not verify a chart archive fetched
 by version at install time, validate install-time values or establish deployment acceptance.
@@ -288,7 +296,10 @@ The S3 configuration contains explicit `region`, `bucket`, nonempty literal rela
 a literal twelve-digit `expectedBucketOwner` or an `expectedBucketOwnerRef` of the form
 `github:VARIABLE_NAME`, and a `roleRef` of the form `github:VARIABLE_NAME`. Optional `endpoint` is an HTTPS
 origin; `addressing` is `virtual` or `path`. Omission selects the SDK's regional AWS endpoint and virtual
-addressing. The role reference resolves a protected workflow variable, never a credential value in a Plan.
+addressing. The role reference resolves a protected workflow variable, never a credential value in a Plan. Under
+the ADR-18 §8 local publication profile a destination omits `roleRef`, authors a literal `expectedBucketOwner`
+and names a literal-loopback HTTPS `endpoint`; its temporary identity and CA are run-time inputs
+([local publication profile](#local-publication-profile)).
 The owner is a pin sent with every S3 call, not a credential. A literal is reviewed with the Environment and
 is part of the Plan identity. A reference keeps the account ID out of a public repository: the generator binds
 the named workflow variable on the one publication job that writes the destination, the Plan records only the
@@ -302,7 +313,8 @@ success. A normal generated publish operation follows the original aggregate ver
 provider-job finalizer requires its success alongside every original operation. Missing or failed publication
 fails the Run. The publisher reauthenticates the exact whole-Plan input receipt and every original output
 before copying. It admits original signing, hosted execution on Linux or the local publication profile, destination
-and budgets before writes. Local-profile object-store publication is deferred and refused before work.
+and budgets before writes. Under the local publication profile a full-mirror copy runs in the local Run with
+run-time credentials; local selective boot publication is deferred and refused before work.
 Development Environments reject object-store destinations before catalog or generation work.
 OCI remains required as the source; this does not satisfy a selected unavailable APT publication transport.
 Old inputs retain their original canonical bytes and logical Build identities. No new Definition, Run,
@@ -1400,18 +1412,22 @@ separate external evidence.
 The local profile of ADR-18 §8 drives the same publication, referrer, signing, pull-back verification and
 object-store operations as hosted execution, against a loopback OCI registry and loopback S3-compatible
 store. Plain HTTP and anonymous access are admitted for the loopback registry only. Object-store
-destinations will use HTTPS with an explicitly declared certificate authority and explicit temporary
-credentials supplied at run time; no workload-identity exchange occurs and no role reference is resolved.
-The Environment schema does not yet admit that certificate authority, and destinations still carry the
-hosted role reference.
+destinations use HTTPS. The operator supplies the endpoint's certificate authority and an explicit temporary
+identity at run time; the authority is the only trust for that endpoint. No workload-identity exchange
+occurs, and a profile destination omits the role reference, which every other route requires, and authors a
+literal expected bucket owner, since a local Run has no variables to resolve a reference from. Like the
+signing key, neither the authority nor the credentials enter the Environment, Plan or any record.
+The Run's publish, sign and copy operations name one Run-wide local invocation, which the copy joins.
 
 Local publications are disposable. They establish interoperability of the publication code with the
 selected local services. They are not provider acceptance, production-registry acceptance, a development
 publication or a release. A consumer policy pinned to a hosted identity rejects them. Their lane is
 `unqualified-local-execution`.
 
-Status: Environment admission of loopback destinations is implemented. Local publication, signing,
-pull-back verification and object-store operation under the profile are deferred and refused before work.
+Status: Environment admission of loopback destinations, aggregate-route publication with ephemeral-key
+signing and pull-back verification, the full-mirror copy and its S3-only consumption in the local lane are
+implemented. Per-output publication and selective boot publication under the profile are deferred and
+refused before work.
 
 ### 7. Operator release registration — deferred
 
