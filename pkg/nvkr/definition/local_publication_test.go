@@ -48,7 +48,7 @@ func TestLocalPublicationEnvironmentAdmission(t *testing.T) {
 			x.APIVersion = EnvironmentObjectStoresAPIVersion
 			x.Publication.ObjectStores = []ObjectStoreDestination{{Name: "local", Provider: "s3", S3: &S3ObjectStoreDestination{
 				Region: "us-east-1", Endpoint: endpoint, Bucket: "synthetic", Prefix: "nvke", Addressing: "path",
-				ExpectedBucketOwner: "123456789012", RoleRef: "github:S3_PUBLISH_ROLE"}}}
+				ExpectedBucketOwner: "123456789012"}}}
 		}
 	}
 	for _, tc := range []struct {
@@ -69,6 +69,15 @@ func TestLocalPublicationEnvironmentAdmission(t *testing.T) {
 		{"registry credential", func(x *Environment) {
 			x.Publication.Anonymous, x.Publication.CredentialRef = false, "github:REGISTRY"
 		}, e.CodeEngineCapability},
+		{"object store workload role", func(x *Environment) {
+			objectStore("https://127.0.0.1:9000")(x)
+			x.Publication.ObjectStores[0].S3.RoleRef = "github:S3_PUBLISH_ROLE"
+		}, e.CodeTrustPolicyMissing},
+		{"object store owner reference", func(x *Environment) {
+			objectStore("https://127.0.0.1:9000")(x)
+			x.Publication.ObjectStores[0].S3.ExpectedBucketOwner, x.Publication.ObjectStores[0].S3.ExpectedBucketOwnerRef = "", "github:S3_BUCKET_OWNER"
+		}, e.CodeTrustPolicyMissing},
+		// The profile requires a literal loopback endpoint (ADR-18 §8).
 		{"default object store endpoint", objectStore(""), e.CodeEngineCapability},
 		{"remote object store", objectStore("https://s3.example.test"), e.CodeEngineCapability},
 		{"named loopback object store", objectStore("https://localhost:9000"), e.CodeEngineCapability},

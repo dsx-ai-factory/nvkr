@@ -16,7 +16,8 @@ import (
 // Both kubeadm-distro build commands run against a synthetic NVKE tree whose
 // build-deb.sh, dpkg-deb and tar are recording stubs. A valid Makefile revision
 // must reach every packaging call and the checked filename and Version; an
-// invalid one must stop the build before any packaging call.
+// invalid one must stop the build before any packaging call, and a package
+// whose control Version disagrees must stop it before the archive.
 func TestKubeadmDistroBuildCommandsTakeTheSourceRevision(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash is required to execute the authored build commands")
@@ -33,7 +34,9 @@ func TestKubeadmDistroBuildCommandsTakeTheSourceRevision(t *testing.T) {
 set -e
 echo "$1 revision=$DEB_REVISION peers=$PEER_VERSIONS" >> "$PACKAGING_LOG"
 package="$3/nvke-kubeadm-distro-${1#v}_${DEB_REVISION}_${ARCH}.deb"
-printf 'Package: nvke-kubeadm-distro-%s\nArchitecture: %s\nVersion: %s\n' "${1#v}" "$ARCH" "$DEB_REVISION" > "$package"
+version=$DEB_REVISION
+[ "$1" != v1.35.3 ] || version=${CONTROL_VERSION:-$DEB_REVISION}
+printf 'Package: nvke-kubeadm-distro-%s\nArchitecture: %s\nVersion: %s\n' "${1#v}" "$ARCH" "$version" > "$package"
 `
 	const dpkgDeb = "#!/bin/sh\nsed -n \"s/^$3: //p\" \"$2\"\n"
 	for _, name := range []string{"nvke-kubeadm-distro", "nvke-kubeadm-distro-diagnostic"} {
@@ -41,28 +44,70 @@ printf 'Package: nvke-kubeadm-distro-%s\nArchitecture: %s\nVersion: %s\n' "${1#v
 		if len(command) != 3 || command[0] != "bash" || command[1] != "-ec" {
 			t.Fatalf("%s build command is not one bash -ec script: %q", name, command)
 		}
-		for _, tc := range []struct{ name, makefile, revision string }{
-			{"revision 1", "DEB_REVISION ?= 1\n", "1"},
-			{"revision 2", "K8S_VERSIONS ?= v1.36.3\nDEB_REVISION ?= 2\n", "2"},
-			{"missing", "K8S_VERSIONS ?= v1.36.3\n", ""},
-			{"duplicated", "DEB_REVISION ?= 2\nDEB_REVISION ?= 3\n", ""},
-			{"zero", "DEB_REVISION ?= 0\n", ""},
-			{"leading zero", "DEB_REVISION ?= 02\n", ""},
-			{"nonnumeric", "DEB_REVISION ?= 2a\n", ""},
-			{"other operator duplicate", "DEB_REVISION ?= 1\nDEB_REVISION := 2\n", ""},
-			{"empty duplicate", "DEB_REVISION ?= 2\nDEB_REVISION ?= \n", ""},
-			{"override", "DEB_REVISION ?= 1\noverride DEB_REVISION = 2\n", ""},
+		for _, tc := range []struct {
+			name, makefile, revision, controlVersion, message string
+			brokenScan                                        bool
+		}{
+			{"revision 1", "DEB_REVISION ?= 1\n", "1", "", "", false},
+			{"revision 2", "K8S_VERSIONS ?= v1.36.3\nDEB_REVISION ?= 2\n", "2", "", "", false},
+			{"missing", "K8S_VERSIONS ?= v1.36.3\n", "", "", "0 lines mentioning DEB_REVISION", false},
+			{"duplicated", "DEB_REVISION ?= 2\nDEB_REVISION ?= 3\n", "", "", "2 lines mentioning DEB_REVISION", false},
+			{"zero", "DEB_REVISION ?= 0\n", "", "", "declared exactly as", false},
+			{"leading zero", "DEB_REVISION ?= 02\n", "", "", "declared exactly as", false},
+			{"nonnumeric", "DEB_REVISION ?= 2a\n", "", "", "declared exactly as", false},
+			{"other operator duplicate", "DEB_REVISION ?= 1\nDEB_REVISION := 2\n", "", "", "2 lines mentioning DEB_REVISION", false},
+			{"empty duplicate", "DEB_REVISION ?= 2\nDEB_REVISION ?= \n", "", "", "2 lines mentioning DEB_REVISION", false},
+			{"override", "DEB_REVISION ?= 1\noverride DEB_REVISION = 2\n", "", "", "2 lines mentioning DEB_REVISION", false},
+			{"override export reassignment", "DEB_REVISION ?= 1\noverride export DEB_REVISION := 2\n", "", "", "2 lines mentioning DEB_REVISION", false},
+			{"export override reassignment", "DEB_REVISION ?= 1\nexport override DEB_REVISION := 2\n", "", "", "2 lines mentioning DEB_REVISION", false},
+			{"inactive conditional", "ifdef NEVER\nDEB_REVISION ?= 2\nendif\n", "", "", "conditional or define directive", false},
+			{"target-specific reassignment", "DEB_REVISION ?= 1\ndebs: DEB_REVISION := 2\n", "", "", "2 lines mentioning DEB_REVISION", false},
+			{"define reassignment", "DEB_REVISION ?= 1\ndefine DEB_REVISION\n2\nendef\n", "", "", "conditional or define directive", false},
+			{"pass-through only", "DEB_REVISION ?= 2\ndebs:\n\tbuild DEB_REVISION=\"$(DEB_REVISION)\"\n", "2", "", "", false},
+			{"top-level pass-through assignment", "DEB_REVISION ?= 2\nDEB_REVISION=\"$(DEB_REVISION)\"\n", "", "", "2 lines mentioning DEB_REVISION", false},
+			{"declaration inside define", "define UNUSED\nDEB_REVISION ?= 2\nendef\n", "", "", "conditional or define directive", false},
+			{"computed assignment name", "DEB_REVISION ?= 2\nDEB_$(strip REVISION) := 3\n", "", "", "$ reference before = outside a recipe", false},
+			{"unspaced", "DEB_REVISION?=2\n", "", "", "declared exactly as 'DEB_REVISION ?= <N>'", false},
+			{"inactive ifndef", "ifndef DEB_REVISION\nendif\nDEB_REVISION ?= 2\n", "", "", "conditional or define directive", false},
+			{"inactive ifeq", "ifeq (a,b)\nDEB_REVISION ?= 2\nendif\n", "", "", "conditional or define directive", false},
+			{"inactive ifneq", "ifneq (a,a)\nDEB_REVISION ?= 2\nendif\n", "", "", "conditional or define directive", false},
+			{"modifier-prefixed define", "override define UNUSED\nDEB_REVISION ?= 2\nendef\n", "", "", "conditional or define directive", false},
+			{"single-character computed name", "R := REVISION\nDEB_REVISION ?= 2\nDEB_$R := 3\n", "", "", "$ reference before = outside a recipe", false},
+			{"tab-led computed name before any rule", "R := REVISION\nDEB_REVISION ?= 2\n\tDEB_$R := 3\n", "", "", "$ reference before = outside a recipe", false},
+			{"computed name split by a continuation", "R := REVISION\nDEB_REVISION ?= 2\nDEB_$(R)\\\n := 3\n", "", "", "$ reference before = outside a recipe", false},
+			// Broader than Make requires: a computed target refuses its target-specific assignment too.
+			{"target-specific assignment on a computed target", "TARGET := debs\nDEB_REVISION ?= 2\n$(TARGET): CFLAGS += -g\n", "", "", "$ reference before = outside a recipe", false},
+			{"declaration after a continued comment", "# note \\\nDEB_REVISION ?= 2\n", "", "", "continued from the previous line", false},
+			{"declaration after a continued recipe", "debs:\n\tbuild \\\nDEB_REVISION ?= 2\n", "", "", "continued from the previous line", false},
+			{"continued pass-through", "DEB_REVISION ?= 2\ndebs:\n\tset -e; \\\n\tbuild DEB_REVISION=\"$(DEB_REVISION)\" \\\n\t\tnext\n", "2", "", "", false},
+			{"recipe with a reference before =", "DEB_REVISION ?= 2\ndebs:\n\t$(MAKE) build OUT=x DEB_REVISION=\"$(DEB_REVISION)\"\n", "2", "", "", false},
+			{"pass-through with a suffix", "DEB_REVISION ?= 2\ndebs:\n\tbuild DEB_REVISION=\"$(DEB_REVISION)\"0\n", "", "", "only its declaration may", false},
+			{"eval function", "R := REVISION\nDEB_REVISION ?= 2\nsetup := $(eval DEB_$(R) := 3)\n", "", "", "an eval function", false},
+			{"eval in a recipe", "R := REVISION\nDEB_REVISION ?= 2\ndebs:\n\t${eval DEB_$(R) := 3}\n", "", "", "an eval function", false},
+			{"custom recipe prefix", ".RECIPEPREFIX := >\nR := REVISION\nDEB_REVISION ?= 2\ndebs:\n\tDEB_$R := 3\n", "", "", "a custom recipe prefix", false},
+			{"rule named like a directive", "DEB_REVISION ?= 2\ndefine-tools:\n\ttrue\n", "2", "", "", false},
+			{"scan failure", "DEB_REVISION ?= 2\n", "", "", "the Makefile scan failed", true},
+			// Only the production command checks package control fields; only the second package's Version is wrong.
+			{"control version mismatch", "DEB_REVISION ?= 2\n", "2", "9", "", false},
 		} {
+			if tc.controlVersion != "" && name != "nvke-kubeadm-distro" {
+				continue
+			}
 			t.Run(name+"/"+tc.name, func(t *testing.T) {
 				root := t.TempDir()
 				src, stubs := filepath.Join(root, "src"), filepath.Join(root, "bin")
 				packaging := filepath.Join(src, "os-image", "packages", "kubeadm-distro", "packaging")
-				for path, content := range map[string]string{
+				files := map[string]string{
 					filepath.Join(packaging, "build-deb.sh"):   buildDeb,
 					filepath.Join(packaging, "..", "Makefile"): tc.makefile,
 					filepath.Join(stubs, "dpkg-deb"):           dpkgDeb,
-					filepath.Join(stubs, "tar"):                "#!/bin/sh\n",
-				} {
+					filepath.Join(stubs, "tar"):                "#!/bin/sh\necho tar >> \"$PACKAGING_LOG.tar\"\n",
+				}
+				if tc.brokenScan {
+					// The scan prints a clean verdict and then fails; the failure alone must refuse the build.
+					files[filepath.Join(stubs, "awk")] = "#!/bin/sh\necho none\nexit 2\n"
+				}
+				for path, content := range files {
 					if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 						t.Fatal(err)
 					}
@@ -70,23 +115,32 @@ printf 'Package: nvke-kubeadm-distro-%s\nArchitecture: %s\nVersion: %s\n' "${1#v
 						t.Fatal(err)
 					}
 				}
-				script := strings.ReplaceAll(strings.ReplaceAll(command[2], "{{.Arch}}", "amd64"), "/src/", src+"/")
+				// Relative paths from the synthetic /src keep the script independent of the temp path's spelling.
+				script := strings.ReplaceAll(strings.ReplaceAll(command[2], "{{.Arch}}", "amd64"), "/src/", "./")
 				log := filepath.Join(root, "packaging.log")
 				run := exec.CommandContext(t.Context(), "bash", "-ec", script)
 				run.Dir = src
-				run.Env = append(os.Environ(), "PATH="+stubs+string(os.PathListSeparator)+os.Getenv("PATH"), "PACKAGING_LOG="+log, "SOURCE_DATE_EPOCH=1")
+				run.Env = append(os.Environ(), "PATH="+stubs+string(os.PathListSeparator)+os.Getenv("PATH"), "PACKAGING_LOG="+log, "SOURCE_DATE_EPOCH=1", "CONTROL_VERSION="+tc.controlVersion)
 				var stderr bytes.Buffer
 				run.Stderr = &stderr
 				err := run.Run()
 				calls, _ := os.ReadFile(log)
+				archives, _ := os.ReadFile(log + ".tar")
 				if tc.revision == "" {
-					if err == nil || !strings.Contains(stderr.String(), "DEB_REVISION must be one positive integer") || len(calls) != 0 {
+					if err == nil || !strings.Contains(stderr.String(), "DEB_REVISION must be one positive integer") || !strings.Contains(stderr.String(), tc.message) || len(calls) != 0 {
 						t.Fatalf("invalid revision admitted: err=%v stderr=%q calls=%q", err, stderr.String(), calls)
 					}
 					return
 				}
 				want := "v1.36.3 revision=" + tc.revision + " peers=v1.36.3 v1.35.3\nv1.35.3 revision=" + tc.revision + " peers=v1.36.3 v1.35.3\n"
-				if err != nil || string(calls) != want {
+				if tc.controlVersion != "" {
+					// Packaging ran with the right revision; only the control Version check may stop the archive.
+					if err == nil || string(calls) != want || len(archives) != 0 {
+						t.Fatalf("control version mismatch admitted: err=%v calls=%q archives=%q", err, calls, archives)
+					}
+					return
+				}
+				if err != nil || string(calls) != want || string(archives) != "tar\n" {
 					t.Fatalf("revision %s: err=%v stderr=%q calls=%q", tc.revision, err, stderr.String(), calls)
 				}
 			})
