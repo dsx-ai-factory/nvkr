@@ -37,7 +37,7 @@ type S3ObjectStoreDestination struct {
 	Addressing             string `json:"addressing,omitempty"`
 	ExpectedBucketOwner    string `json:"expectedBucketOwner,omitempty"`
 	ExpectedBucketOwnerRef string `json:"expectedBucketOwnerRef,omitempty"`
-	RoleRef                string `json:"roleRef"`
+	RoleRef                string `json:"roleRef,omitempty"`
 }
 
 type ObjectStoreTransfer struct {
@@ -101,6 +101,13 @@ func (environment Environment) validateObjectStores() error {
 		previous = destination.Name
 		if err := destination.Validate(); err != nil {
 			return err
+		}
+		if (destination.S3.RoleRef == "") != (environment.LocalPublication != nil) {
+			return e.New(e.CodeTrustPolicyMissing, "object store %q: the local publication profile uses run-time credentials and every other route a workload role", destination.Name)
+		}
+		// A local Run has no GitHub variables to resolve an owner reference from.
+		if environment.LocalPublication != nil && destination.S3.ExpectedBucketOwnerRef != "" {
+			return e.New(e.CodeTrustPolicyMissing, "object store %q: the local publication profile requires a literal expected bucket owner", destination.Name)
 		}
 	}
 	return environment.validateBootReaderCredentials(destinations)
@@ -185,7 +192,10 @@ func (destination ObjectStoreDestination) Validate() error {
 	if s3.ExpectedBucketOwner != "" && (len(s3.ExpectedBucketOwner) != 12 || strings.ContainsFunc(s3.ExpectedBucketOwner, func(c rune) bool { return c < '0' || c > '9' })) {
 		return e.New(e.CodeTrustPolicyMissing, "S3 publication requires an exact twelve-digit expected bucket owner")
 	}
-	if !githubCredentialRefPattern.MatchString(s3.RoleRef) || strings.HasPrefix(strings.ToUpper(strings.TrimPrefix(s3.RoleRef, "github:")), "GITHUB_") {
+	// An empty role is admitted here. Environment admission requires one on every
+	// route except the local publication profile, whose own admission requires a
+	// literal loopback endpoint.
+	if s3.RoleRef != "" && (!githubCredentialRefPattern.MatchString(s3.RoleRef) || strings.HasPrefix(strings.ToUpper(strings.TrimPrefix(s3.RoleRef, "github:")), "GITHUB_")) {
 		return e.New(e.CodeTrustPolicyMissing, "S3 workload role must reference github:VARIABLE_NAME")
 	}
 	if s3.ExpectedBucketOwnerRef != "" {

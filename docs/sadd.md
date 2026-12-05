@@ -592,7 +592,7 @@ milestone specification.
 | M4 release cadence | Immutable manifest and channel discovery | Re-run, concurrent-run and interrupted-publication exercises |
 | Qualified reproduction and authorization | Profile, independent evidence, clearance, status | Two-environment reproduction; exact receipt and complete-release negatives |
 | Integrity under interruption | Owned I/O, explicit durable commit boundaries | Cancellation and recovery scenarios below |
-| Custom-formatted release metadata output (proposed) | A template the deployer owns and pins is filled from the Release and checked against the consumer's schema. CI signs the file after publish and, when the export opts in, pushes it to the registry by digest. The operator checks the signature and signer before using it | Test files for render, push and verify, and one real signed and pushed Run (see [ADR-33](adr/0033-release-export.md)) |
+| Custom-formatted release metadata output (proposed) | A template the deployer owns and pins is filled from the Release and checked against the consumer's schema. CI signs the file after publish and pushes it to the registry by digest by default unless the export opts out. The operator checks the signature and signer before using it | Test files for render, push and verify, and one real signed and pushed Run (see [ADR-33](adr/0033-release-export.md)) |
 
 ## Current support boundary
 
@@ -631,9 +631,10 @@ organizational approval or complete M1–M4 acceptance.
 
 ADR-18 §8 specifies a [local publication profile](adr/0018-pipeline-ir-and-ci-adapter-emission.md#local-publication-profile)
 for real local publication, signing and verification against literal-loopback services. Environment admission,
-generation refusal for every engine and the `unqualified-local-execution` Plan tier are implemented; local
-publishing Runs under the profile and consumer verification in its lane still fail closed until the local signer,
-object-publication executor and harness land.
+generation refusal for every engine and the `unqualified-local-execution` Plan tier are implemented. A publishing
+Linux local Run signs with the ephemeral-key signer, consumer verification in its lane admits only that key, and
+full-mirror object copies run locally; the other signers and local per-output and selective boot publication still fail
+closed.
 
 Full v1 release qualification/tag automation, qualified release authorization and air-gap execution
 remain unavailable. Full disk inventory and material-to-filesystem reconciliation are outside the M3 MVP. Subject-bound
@@ -857,7 +858,13 @@ within one complete Plan, finalizer, Run and Release.
 GitHub stores the complete Plan as a per-bundle index into shared frozen records and byte-exact
 command files. [ADR-21](adr/0021-generated-pipeline-maintenance-and-lifecycle.md#1-the-emitted-pipeline-is-a-generated-artifact-not-an-owned-scaffold)
 owns storage and admission. Loading reconstructs the same canonical Plan before execution;
-Plan and Build identity are unchanged. Stable Plan-record names bind exact bytes through each owning manifest; environment bindings are stored separately in each bundle's targets record. Shared-record updates require coordinated regeneration of all owners. Runtime carriers and Tekton retain the packed canonical
+Plan and Build identity are unchanged. ADR-21's accepted storage contract will replace stored whole-Plan
+summaries and per-file checksums with path/mode ownership, recomputed Plan identity and byte-exact
+generation on the required merge-group tree. Legacy formats retain their checksum checks.
+Navigation will be descriptive, reconstructed on demand and retained as a merge-gate artifact;
+producer Run attachment remains deferred. ADR-21 records implementation status and rollout.
+Environment bindings are stored separately in each bundle's targets record. Shared-record updates require
+coordinated regeneration of all owners. Runtime carriers and Tekton retain the packed canonical
 form; helper consumers stage that form and let the generation owner reconstruct the GitHub bundle.
 [ADR-18 §8](adr/0018-pipeline-ir-and-ci-adapter-emission.md#8-pipeline-attested-generation-and-credential-admission)
 owns the grouping, the jobs that stay in the entry workflow, result forwarding and the proposed signer
