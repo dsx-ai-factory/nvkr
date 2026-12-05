@@ -14,7 +14,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
@@ -84,6 +83,8 @@ func ManifestFor(bundle *GeneratedBundle) (GeneratedManifest, []byte, error) {
 		}
 	}
 	members := make([]GeneratedMember, 0, len(names))
+	wire := pathManifest{SchemaVersion: pathManifestSchema, Engine: bundle.Engine,
+		WorkflowPath: bundle.WorkflowPath, Members: make([]pathManifestMember, 0, len(names))}
 	total := 0
 	for _, name := range names {
 		total += len(bundle.Files[name])
@@ -101,16 +102,16 @@ func ManifestFor(bundle *GeneratedBundle) (GeneratedManifest, []byte, error) {
 		if isPlanStorePath(name) && !planStoreMatches(name, bundle.Files[name]) {
 			return GeneratedManifest{}, nil, e.New(e.CodePipelineDrift, "shared Plan member differs from its content address")
 		}
-		members = append(members, GeneratedMember{Path: name, SHA256: pipeline.FileDigest(bundle.Files[name]), Mode: 0o644})
+		members = append(members, GeneratedMember{Path: name, Mode: 0o644})
+		wire.Members = append(wire.Members, pathManifestMember{Path: name, Mode: 0o644})
 	}
-	manifest := GeneratedManifest{SchemaVersion: generatedManifestSchema, Engine: bundle.Engine,
-		WorkflowPath: bundle.WorkflowPath, PlanDigest: bundle.PlanDigest,
-		WorkflowDigest: bundle.WorkflowDigest, Members: members}
-	raw, err := canonical.Marshal(manifest)
+	manifest := GeneratedManifest{SchemaVersion: pathManifestSchema, Engine: bundle.Engine,
+		WorkflowPath: bundle.WorkflowPath, Members: members}
+	raw, err := treeJSON(wire)
 	if err != nil {
 		return GeneratedManifest{}, nil, err
 	}
-	return manifest, append(raw, '\n'), nil
+	return manifest, raw, nil
 }
 
 // Bundles own one entry, bounded partition siblings and their private records.

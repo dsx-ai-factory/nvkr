@@ -28,8 +28,8 @@ The index describes producer commands; orchestration shell remains visible in wo
 
 | File | Purpose |
 |---|---|
-| `.github/<bundle>/plan.json` | Root index: scalar metadata, graphDigest, ordered build references and distinct catalogs keyed by catalogDigest |
-| `.github/<bundle>/manifest.json` | Owned paths, modes, full exact-byte hashes and Plan/workflow identities |
+| `.github/<bundle>/plan.json` | V4 root: scalar metadata, ordered build references and catalog snapshot paths |
+| `.github/<bundle>/manifest.json` | V2 ownership: engine, workflow path and ordered member paths and modes |
 | `.github/nvkr-plan-store/steps/<selection>/<target>/<platform>.json` | Build record with inline resolved configuration and execution graph, including source commits |
 | `.github/nvkr-plan-store/plan/<kind>-<selection>.json` | Shared frozen Plan fields with stable names |
 | `.github/nvkr-plan-store/plan/targets-<selection>-<bundle>.json` | Environment bindings, publication prefix, target repository suffixes and derived inventory Build Digest |
@@ -42,20 +42,16 @@ the merge gate also retains it as a diagnostic artifact. A leftover
 
 Only `scripts/`, `steps/` and `plan/` are store directories. A step filename uses a platform label such as `linux-arm64`; its record retains the full original target name and platform. Component and source configuration stay inline, so reading a build does not require separate pointer-only records. Each distinct catalog snapshot is stored once per catalogDigest and shared across bundles.
 
-The `nvkr-plan-tree-v3` format omits the artifact graph. Loading derives it from the verified stored inputs
-with the existing compiler, checks the root's typed `graphDigest`, and validates the complete reconstructed
-Plan against its manifest identity. Use `nvkr run graph` to inspect the graph; packed exports retain it in full.
-V1 and v2 trees remain readable, and regeneration retires their stored graph objects. Graph omission reduces
-the committed tree, not the packed Plan size or its 8 MiB limit.
-
-Readers also accept the migration formats: a `nvkr.dev/generated-run/v2` manifest contains only
+Generation emits a `nvkr.dev/generated-run/v2` manifest containing only
 the engine, workflow path, and ordered member paths and modes; a `nvkr-plan-tree-v4` root omits
 `graphDigest` and lists catalog snapshot files in path order. Loading recomputes catalog identities,
 derives the graph and validates the reconstructed Plan. It does not compare a stored whole-Plan identity
 for a v2 manifest. An internally consistent stale tree requires the separate byte-exact regeneration
-check to detect it. Legacy formats retain their digest checks.
+check to detect it. Use `nvkr run graph` to inspect the graph; packed exports retain it in full.
+Legacy v1 manifests and v1–v3 trees remain readable under their original digest checks. Regeneration
+retires obsolete stored graph objects. Graph omission changes neither the packed Plan size nor its 8 MiB limit.
 
-Generation still emits manifest v1 and tree v3. For a previous v2 manifest, shared-record updates compare
+For a previous v2 manifest, shared-record updates compare
 the existing disk bytes with incoming bytes and require all changing owners in the write. Missing shared
 bytes owned by an unselected v2 bundle require restoring the file or regenerating all owners together.
 When all owners of a stable record are selected and at least one prior manifest is v2, replacement and
@@ -69,8 +65,9 @@ Static Environments can share output records when only their bindings differ. Fo
 Environments, all stable Plan and step records additionally include the bundle name. Nightly keeps separate
 records so dispatch refresh and carrier installation can update it beside unchanged production files.
 Catalogs and scripts keep short content suffixes because multiple variants may coexist. The short suffix
-is a locator. Full manifest hashes check file integrity; the typed Plan Digest binds the reconstructed
-canonical Plan. The shared index is descriptive, not authorization.
+is a locator checked against the exact object bytes. Current producer manifests store no hashes;
+legacy manifests retain their full-hash checks. The typed Plan Digest identifies the reconstructed
+canonical Plan and is computed on demand. The navigation index is descriptive, not authorization.
 
 `nvkr run plan --plan .github/nvkr-run-nvke/plan.json --format json` verifies the manifest-listed tree and returns
 canonical bytes without resolving catalogs or rendering workflows. Complete adapter-file drift is checked

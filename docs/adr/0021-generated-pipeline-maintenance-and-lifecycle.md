@@ -129,17 +129,16 @@ Unnamed development and named production remain separate supported selections.
 
 Execution identity and generated-file ownership are separate. The Plan binds authored inputs and every
 executable operation; workflows retain their exact-byte identity where execution or qualification requires it.
-The target generated-run v2 commit manifest lists each owned file's safe relative path and mode, plus the engine
+The generated-run v2 commit manifest lists each owned file's safe relative path and mode, plus the engine
 and workflow path. It stores no per-file hashes, Plan Digest or workflow digest. It is written last and
 never lists itself. No self-referential identity is permitted.
 
-Phase 2 means the merge-friendly storage change defined in this section. It is an accepted target
-contract, not a statement that its implementation is on `main`. At this decision's review, the v2/v4
-readers, on-demand `run index` command, merge-gate Plan identity report and index artifact, and
-merge-equivalence tests are still separate open changes. Index removal and writer activation have not
-landed either. Until those last two changes land, generation emits generated-run v1 with per-file
-hashes and Plan/workflow digests, qualification v1 and Plan tree v3 with `graphDigest`; it writes,
-checks and requires the committed navigation index and per-job index comments.
+Phase 2 means the merge-friendly storage change defined in this section. This revision implements
+the v2/v4 readers and writers, on-demand `run index` command, merge-gate Plan identity report and
+index artifact, merge-equivalence contracts, and removal of the committed navigation index.
+It does not establish that the held rollout has landed on `main` or that the new formats have been
+externally exercised. Before writer activation, generation emits generated-run v1 with per-file hashes
+and Plan/workflow digests, qualification v1 and Plan tree v3 with `graphDigest`.
 The regeneration day is the maintainer-announced date for landing index removal and writer activation
 back to back, then regenerating affected open branches once. Both changes remain held for that date.
 The migration separates the following concerns:
@@ -160,12 +159,12 @@ removing that conflict is outside this storage change. Legacy manifests and tree
 original digest checks while their readers remain supported.
 
 GitHub stores that same Plan as a generated file tree.
-The target bundle's small `plan.json` index uses `storage: nvkr-plan-tree-v4`, outside the executable Plan schema.
+The bundle's small `plan.json` index uses `storage: nvkr-plan-tree-v4`, outside the executable Plan schema.
 The loader also admits v1 through v3 trees under their original contracts. New generation retires old
 manifest-owned objects. Like v3, v4 does not store the artifact graph. After admitting and joining the
 stored inputs, the loader derives the graph with the same compiler used by Plan validation. V4 stores
 no `graphDigest`; the Plan Digest is recomputed from the joined Plan, not read from its ownership
-manifest. The planned merge-gate report shows maintained Plan identities before and after the change for review.
+manifest. The merge-gate report shows maintained Plan identities before and after the change for review.
 Graph inspection uses `run graph`; the packed Plan and its schemas retain the full graph unchanged.
 Legacy readers preserve admitted historical graph encodings. If the current compiler cannot reproduce
 such an encoding exactly, generation fails before emission rather than rewriting its identity.

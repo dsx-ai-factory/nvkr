@@ -66,7 +66,7 @@ func treeTargetName(raw json.RawMessage) (string, error) {
 }
 
 func renderPlanTree(ctx context.Context, plan *Plan, planPath string) (map[string][]byte, error) {
-	return renderPlanTreeFormat(ctx, plan, planPath, planTreeStorage)
+	return renderPlanTreeFormat(ctx, plan, planPath, pathListPlanTreeStorage)
 }
 
 func renderPlanTreeFormat(ctx context.Context, plan *Plan, planPath, storage string) (map[string][]byte, error) {
