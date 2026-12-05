@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -30,6 +31,8 @@ func TestLocalObjectAccessRequiresTemporaryIdentityAndCA(t *testing.T) {
 	server := httptest.NewTLSServer(nil)
 	server.Close()
 	directory := t.TempDir()
+	// A valid CA exists at the relative path, so only the absolute-path guard can refuse it.
+	t.Chdir(directory)
 	ca := filepath.Join(directory, "ca.pem")
 	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0o600); err != nil {
 		t.Fatal(err)
@@ -144,16 +147,18 @@ func TestLocalObjectEndpointProbeUsesOnlyTheAdmittedCA(t *testing.T) {
 		}
 	}()
 	for _, tc := range []struct {
-		name, endpoint string
-		roots          *x509.CertPool
-		cancel         bool
-		code           nvkrerr.Code
+		name, first, endpoint string
+		roots                 *x509.CertPool
+		cancel                bool
+		code                  nvkrerr.Code
 	}{
-		{"trusted endpoint", server.URL, trusted, false, ""},
-		{"another CA", server.URL, untrusted, false, nvkrerr.CodeTrustPolicyMissing},
-		{"closed endpoint", closed.URL, trusted, false, nvkrerr.CodeUnavailable},
+		{"trusted endpoint", "", server.URL, trusted, false, ""},
+		{"another CA", "", server.URL, untrusted, false, nvkrerr.CodeTrustPolicyMissing},
+		{"closed endpoint", "", closed.URL, trusted, false, nvkrerr.CodeUnavailable},
+		// A trusted first destination must not end the probe before the second.
+		{"closed endpoint after a trusted one", server.URL, closed.URL, trusted, false, nvkrerr.CodeUnavailable},
 		// Canceling the Run during the handshake is not the endpoint's failure.
-		{"Run canceled during the probe", "https://" + silent.Addr().String(), trusted, true, nvkrerr.CodeTimeout},
+		{"Run canceled during the probe", "", "https://" + silent.Addr().String(), trusted, true, nvkrerr.CodeTimeout},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
@@ -162,7 +167,13 @@ func TestLocalObjectEndpointProbeUsesOnlyTheAdmittedCA(t *testing.T) {
 				ctx, cancel = context.WithCancel(ctx)
 				time.AfterFunc(100*time.Millisecond, cancel)
 			}
-			err := probeLocalObjectEndpoints(ctx, localObjectTestPlan(tc.endpoint), tc.roots)
+			plan := localObjectTestPlan(tc.endpoint)
+			if tc.first != "" {
+				stores := &plan.Environment.Publication.ObjectStores
+				*stores = append(localObjectTestPlan(tc.first).Environment.Publication.ObjectStores, *stores...)
+				(*stores)[0].Name = "first"
+			}
+			err := probeLocalObjectEndpoints(ctx, plan, tc.roots)
 			if tc.code == "" {
 				if err != nil {
 					t.Fatal(err)
@@ -170,6 +181,9 @@ func TestLocalObjectEndpointProbeUsesOnlyTheAdmittedCA(t *testing.T) {
 				return
 			}
 			assertCode(t, err, tc.code)
+			if tc.first != "" && !strings.Contains(err.Error(), tc.endpoint) {
+				t.Fatalf("error does not name the failing endpoint %s: %v", tc.endpoint, err)
+			}
 		})
 	}
 }
