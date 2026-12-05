@@ -14,7 +14,7 @@ payloads plus their producer records. The implementation is selected by artifact
 | Original Debian package output | Pinned package reader exports the held payload and the offline scanner inspects it under the selected native profile | Exact raw package subject, platform and tool-bound payload inventory; no installation or runtime claim |
 | Plain or LUKS2 QCOW2 disk | Pinned Syft scans the running guest offline as the final provisioning operation | `guest-inventory-v1`: producer-reported packages before shutdown, bound to the final disk digest; no independent final-filesystem or material correspondence claim |
 | Producer-only disk fallback | Original held producer and material observations | `build-provenance-v1`; no installed inventory |
-| Separate Debian archive metadata diagnostic | `InspectDebianArchiveMetadata` uses Syft v1.51.1 with the fixed private name `subject.deb`, independent of the caller's filename | Package identity only; `syft-debian-archive-metadata/v1` is rejected by dependency SBOM attachment and serialized BOM validation; no maintained factory output invokes this diagnostic |
+| Separate Debian archive metadata diagnostic | `InspectDebianArchiveMetadata` uses the selected Syft executable with the fixed private name `subject.deb`, independent of the caller's filename | Package identity only; `syft-debian-archive-metadata/v1` is rejected by dependency SBOM attachment and serialized BOM validation; no maintained factory output invokes this diagnostic |
 
 Ordinary `InspectDependencies` and held-only `InspectHeldDependencies` retain hint-free host-file scanning;
 factory callers use those dependency APIs. The separate diagnostic's private `.deb` discovery hint supplies

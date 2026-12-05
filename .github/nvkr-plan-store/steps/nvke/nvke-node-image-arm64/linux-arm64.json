@@ -1,6 +1,6 @@
 {
-  "buildDigest": "sha256:800275b0647733e8bd0fb367d2a184141c8cb42bc1b57f3b8f54da90cf42125d",
-  "catalogDigest": "sha256:86d494d0529271e7697ae263f7405ec509c2c989a0824ef5ec158ff209b57956",
+  "buildDigest": "sha256:6c59960efcfe3b828cfd145043ded72e60f18115fb74bba6628ad9693d3e67f0",
+  "catalogDigest": "sha256:0f49e262ee5c039a8fa2e03c73bb94f911021d4cdaf9e3dab6dc7cdb2317d485",
   "components": [
     "dsx-imds-node-attestor-agent",
     "guest-syft",
@@ -26,7 +26,7 @@
           "sh",
           "-ec",
           {
-            "file": ".github/nvkr-plan-store/scripts/dsx-imds-node-attestor-agent/build@e0a36776951c.sh"
+            "file": ".github/nvkr-plan-store/scripts/dsx-imds-node-attestor-agent/build@7bcd5b2eaef3.sh"
           }
         ],
         "component": "dsx-imds-node-attestor-agent",
@@ -71,17 +71,17 @@
         "id": "build-dsx-imds-node-attestor-agent",
         "kind": "build",
         "needs": [
-          "fetch-source-a47a7222ed6a278834cfcc549988de08d23a17ed47e219facbc37bc003e4b5e5"
+          "fetch-source-46ac6a3fae62236788df477e89c5a63795c4b677e4ef9d618ab5fade543be6e5"
         ],
         "network": "none",
         "outputType": "host-package",
         "platform": "linux/arm64",
         "sourceCommit": "cd76f1d5ab4a887b9577ff601ce7cda52d5003b4",
-        "sourceDest": "source-a47a7222ed6a278834cfcc549988de08d23a17ed47e219facbc37bc003e4b5e5",
+        "sourceDest": "source-46ac6a3fae62236788df477e89c5a63795c4b677e4ef9d618ab5fade543be6e5",
         "sourceReadOnly": true,
         "sourceTreeHash": "b9c85948e417d42d7529d2306f1b80db61c629ae",
-        "toolchain": "docker.io/library/golang@sha256:7117c9e4e2c0becd23d1dbede3aea73ba91d084847c68e12d7e1fa3d9b3abf20",
-        "vendorSpecDigest": "sha256:7f95b240e53ae57d385c452614b7ab799229b8439c34a4df9d1c9a67236155db",
+        "toolchain": "docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+        "vendorSpecDigest": "sha256:a39ab027f6ec7c9bb5eeb193fa2a82154d58f234e0308828ad095fd569548adc",
         "version": "1.15.0",
         "workdir": "/src",
         "writeDir": "nvkr-output"
@@ -298,17 +298,17 @@
         "needs": [
           "build-ovn-kube-ubuntu",
           "build-ovn-kubernetes-chart",
-          "fetch-source-615a19d5c5d39a2a460117522cf181e3794d0b3dc4b487d05c5d3597a7740ed3"
+          "fetch-source-419dffe1cf51e2b0ad594b1c55196734bafb0338fbbc304f4962a1fab3e62fb9"
         ],
         "network": "none",
         "outputType": "tarball",
         "platform": "linux/arm64",
         "sourceCommit": "8af51273d52dfa07454435d18d37230e582d797a",
-        "sourceDest": "source-615a19d5c5d39a2a460117522cf181e3794d0b3dc4b487d05c5d3597a7740ed3",
+        "sourceDest": "source-419dffe1cf51e2b0ad594b1c55196734bafb0338fbbc304f4962a1fab3e62fb9",
         "sourceReadOnly": true,
         "sourceTreeHash": "c4a54b0b3b615e5bd6df2d591451d7ab03dffc08",
-        "toolchain": "docker.io/library/golang@sha256:288557fbc328e4ef9a78bae2eb44f24447029ff08667be883d79eeaa9029cf0c",
-        "vendorSpecDigest": "sha256:a5eeed57d104751ff7fa08360073af8a0ffc4848c23e79bb20a1dac3baf54079",
+        "toolchain": "docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+        "vendorSpecDigest": "sha256:92cdadd9186fda3cd66b0ec97d9b2922a01943df861246eaf863eb0fd1fc25d8",
         "version": "2.4.2",
         "workdir": "/src",
         "writeDir": "nvkr-output"
@@ -995,17 +995,17 @@
         "id": "build-ovn-kubernetes-chart",
         "kind": "build",
         "needs": [
-          "fetch-source-6db798cc7bc7243527ac02c1b70f9d82ebcfe348999c6ce9deb8fd09f897cb0d"
+          "fetch-source-9bfd32d776f5b40478a83c27818a1ad50cb25f8a992a605b86383ef8aa8668d6"
         ],
         "network": "none",
         "outputType": "tarball",
         "platform": "linux/arm64",
         "sourceCommit": "8af51273d52dfa07454435d18d37230e582d797a",
-        "sourceDest": "source-6db798cc7bc7243527ac02c1b70f9d82ebcfe348999c6ce9deb8fd09f897cb0d",
+        "sourceDest": "source-9bfd32d776f5b40478a83c27818a1ad50cb25f8a992a605b86383ef8aa8668d6",
         "sourceReadOnly": true,
         "sourceTreeHash": "c4a54b0b3b615e5bd6df2d591451d7ab03dffc08",
-        "toolchain": "docker.io/library/golang@sha256:27da97ffaed4bbb1263c44a8e423a72a1547830ee14a70fdb0cef3f6268a1b8b",
-        "vendorSpecDigest": "sha256:f3eda7db412a6b8c78d7645fc038d75b668a4f5c5e3501c043ea7d664d05af48",
+        "toolchain": "docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34",
+        "vendorSpecDigest": "sha256:51853a5cc963eb0c434f41e52e60462fe5aff8f2f572db97519310d6d8c3ec88",
         "version": "2.4.2",
         "workdir": "/src",
         "writeDir": "nvkr-output"
@@ -1031,6 +1031,35 @@
           }
         ],
         "vendorSpecDigest": "sha256:0f48608659ff8d9b4e8c7e86b27ca164c11d0e8811c29396cf9a53b0fba59464"
+      },
+      {
+        "commit": "8af51273d52dfa07454435d18d37230e582d797a",
+        "dest": "source-419dffe1cf51e2b0ad594b1c55196734bafb0338fbbc304f4962a1fab3e62fb9",
+        "id": "fetch-source-419dffe1cf51e2b0ad594b1c55196734bafb0338fbbc304f4962a1fab3e62fb9",
+        "kind": "fetch",
+        "network": "default",
+        "repo": "https://github.com/dsx-ai-factory/ovn-kubernetes",
+        "treeHash": "c4a54b0b3b615e5bd6df2d591451d7ab03dffc08",
+        "vendorImage": "docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+        "vendorSpecDigest": "sha256:92cdadd9186fda3cd66b0ec97d9b2922a01943df861246eaf863eb0fd1fc25d8"
+      },
+      {
+        "commit": "cd76f1d5ab4a887b9577ff601ce7cda52d5003b4",
+        "dest": "source-46ac6a3fae62236788df477e89c5a63795c4b677e4ef9d618ab5fade543be6e5",
+        "id": "fetch-source-46ac6a3fae62236788df477e89c5a63795c4b677e4ef9d618ab5fade543be6e5",
+        "kind": "fetch",
+        "network": "default",
+        "repo": "https://github.com/dsx-ai-factory/nvidia-workload-identity",
+        "treeHash": "b9c85948e417d42d7529d2306f1b80db61c629ae",
+        "vendorCmd": [
+          "sh",
+          "-ec",
+          {
+            "file": ".github/nvkr-plan-store/scripts/nvidia-workload-identity/vendor@e49fae6434a7.sh"
+          }
+        ],
+        "vendorImage": "docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+        "vendorSpecDigest": "sha256:a39ab027f6ec7c9bb5eeb193fa2a82154d58f234e0308828ad095fd569548adc"
       },
       {
         "commit": "643e5eb773a5d9834564089461403e1c16f37b64",
@@ -1077,28 +1106,6 @@
         "vendorSpecDigest": "sha256:692e14c263dea168deb88bf1cc54b7b013aca3d48ec5bd26a62c9700823acbe0"
       },
       {
-        "commit": "8af51273d52dfa07454435d18d37230e582d797a",
-        "dest": "source-615a19d5c5d39a2a460117522cf181e3794d0b3dc4b487d05c5d3597a7740ed3",
-        "id": "fetch-source-615a19d5c5d39a2a460117522cf181e3794d0b3dc4b487d05c5d3597a7740ed3",
-        "kind": "fetch",
-        "network": "default",
-        "repo": "https://github.com/dsx-ai-factory/ovn-kubernetes",
-        "treeHash": "c4a54b0b3b615e5bd6df2d591451d7ab03dffc08",
-        "vendorImage": "docker.io/library/golang@sha256:288557fbc328e4ef9a78bae2eb44f24447029ff08667be883d79eeaa9029cf0c",
-        "vendorSpecDigest": "sha256:a5eeed57d104751ff7fa08360073af8a0ffc4848c23e79bb20a1dac3baf54079"
-      },
-      {
-        "commit": "8af51273d52dfa07454435d18d37230e582d797a",
-        "dest": "source-6db798cc7bc7243527ac02c1b70f9d82ebcfe348999c6ce9deb8fd09f897cb0d",
-        "id": "fetch-source-6db798cc7bc7243527ac02c1b70f9d82ebcfe348999c6ce9deb8fd09f897cb0d",
-        "kind": "fetch",
-        "network": "default",
-        "repo": "https://github.com/dsx-ai-factory/ovn-kubernetes",
-        "treeHash": "c4a54b0b3b615e5bd6df2d591451d7ab03dffc08",
-        "vendorImage": "docker.io/library/golang@sha256:27da97ffaed4bbb1263c44a8e423a72a1547830ee14a70fdb0cef3f6268a1b8b",
-        "vendorSpecDigest": "sha256:f3eda7db412a6b8c78d7645fc038d75b668a4f5c5e3501c043ea7d664d05af48"
-      },
-      {
         "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
         "dest": "source-735cf1e94685aae0f2ca5138032d91990909c40cea1bc64ebc805ae891b3acbf",
         "id": "fetch-source-735cf1e94685aae0f2ca5138032d91990909c40cea1bc64ebc805ae891b3acbf",
@@ -1121,22 +1128,15 @@
         "vendorSpecDigest": "sha256:40ae576913919ea41790551e9a6de2bcad33624e85a35daf86c1f79a62d6cd4b"
       },
       {
-        "commit": "cd76f1d5ab4a887b9577ff601ce7cda52d5003b4",
-        "dest": "source-a47a7222ed6a278834cfcc549988de08d23a17ed47e219facbc37bc003e4b5e5",
-        "id": "fetch-source-a47a7222ed6a278834cfcc549988de08d23a17ed47e219facbc37bc003e4b5e5",
+        "commit": "8af51273d52dfa07454435d18d37230e582d797a",
+        "dest": "source-9bfd32d776f5b40478a83c27818a1ad50cb25f8a992a605b86383ef8aa8668d6",
+        "id": "fetch-source-9bfd32d776f5b40478a83c27818a1ad50cb25f8a992a605b86383ef8aa8668d6",
         "kind": "fetch",
         "network": "default",
-        "repo": "https://github.com/dsx-ai-factory/nvidia-workload-identity",
-        "treeHash": "b9c85948e417d42d7529d2306f1b80db61c629ae",
-        "vendorCmd": [
-          "sh",
-          "-ec",
-          {
-            "file": ".github/nvkr-plan-store/scripts/nvidia-workload-identity/vendor@3e0907fc8b01.sh"
-          }
-        ],
-        "vendorImage": "docker.io/library/golang@sha256:7117c9e4e2c0becd23d1dbede3aea73ba91d084847c68e12d7e1fa3d9b3abf20",
-        "vendorSpecDigest": "sha256:7f95b240e53ae57d385c452614b7ab799229b8439c34a4df9d1c9a67236155db"
+        "repo": "https://github.com/dsx-ai-factory/ovn-kubernetes",
+        "treeHash": "c4a54b0b3b615e5bd6df2d591451d7ab03dffc08",
+        "vendorImage": "docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34",
+        "vendorSpecDigest": "sha256:51853a5cc963eb0c434f41e52e60462fe5aff8f2f572db97519310d6d8c3ec88"
       },
       {
         "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
@@ -1239,7 +1239,7 @@
         "sh",
         "-ec",
         {
-          "file": ".github/nvkr-plan-store/scripts/dsx-imds-node-attestor-agent/build@a5d08b90e376.sh"
+          "file": ".github/nvkr-plan-store/scripts/dsx-imds-node-attestor-agent/build@e3fb5ebf5a8d.sh"
         }
       ],
       "builderType": "oci-hermetic",
@@ -1254,15 +1254,15 @@
       "sourceDateEpoch": 1792708538,
       "tag": "v1.15.0",
       "toolchainImages": {
-        "amd64": "docker.io/library/golang@sha256:78773c59d6d4ecedc0845b1a8e5379e7bf0e0be62f4ea796e689bbc97dab3ceb",
-        "arm64": "docker.io/library/golang@sha256:7117c9e4e2c0becd23d1dbede3aea73ba91d084847c68e12d7e1fa3d9b3abf20"
+        "amd64": "docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+        "arm64": "docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5"
       },
       "treeHash": "b9c85948e417d42d7529d2306f1b80db61c629ae",
       "vendorCommand": [
         "sh",
         "-ec",
         {
-          "file": ".github/nvkr-plan-store/scripts/nvidia-workload-identity/vendor@3e0907fc8b01.sh"
+          "file": ".github/nvkr-plan-store/scripts/nvidia-workload-identity/vendor@e49fae6434a7.sh"
         }
       ],
       "writeDir": "nvkr-output"
@@ -1390,8 +1390,8 @@
       "sourceDateEpoch": 1792137152,
       "tag": "v2.4.2",
       "toolchainImages": {
-        "amd64": "docker.io/library/golang@sha256:8aa2821993207ae840ce09e4223217efcd14e01f71525db734faf4232bd59999",
-        "arm64": "docker.io/library/golang@sha256:288557fbc328e4ef9a78bae2eb44f24447029ff08667be883d79eeaa9029cf0c"
+        "amd64": "docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+        "arm64": "docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5"
       },
       "treeHash": "c4a54b0b3b615e5bd6df2d591451d7ab03dffc08",
       "writeDir": "nvkr-output"
@@ -1756,8 +1756,8 @@
       "sourceDateEpoch": 1792137152,
       "tag": "v2.4.2",
       "toolchainImages": {
-        "amd64": "docker.io/library/golang@sha256:e114385c58e7280d2f56d6cf374219dda33fef8eb77f72e9f290ccae6160bd90",
-        "arm64": "docker.io/library/golang@sha256:27da97ffaed4bbb1263c44a8e423a72a1547830ee14a70fdb0cef3f6268a1b8b"
+        "amd64": "docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34",
+        "arm64": "docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34"
       },
       "treeHash": "c4a54b0b3b615e5bd6df2d591451d7ab03dffc08",
       "writeDir": "nvkr-output"

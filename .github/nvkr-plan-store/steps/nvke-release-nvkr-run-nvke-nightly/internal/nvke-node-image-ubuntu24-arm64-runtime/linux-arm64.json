@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:cdf59595d39bcf808b4f51e88598e2bc0f8f99a659fb96ca9bc3d6ccd4c96f81",
-  "catalogDigest": "sha256:2920ac93c154614904ec58d8994c961ba77612ab4bd667d4e749e8df2b817cf0",
+  "catalogDigest": "sha256:11f9b8d6de1d6dd5d866f460824b3ceb816c38fb9ead24694a6e1ee07baaf82b",
   "components": [
     "nvkr-packer-runtime"
   ],

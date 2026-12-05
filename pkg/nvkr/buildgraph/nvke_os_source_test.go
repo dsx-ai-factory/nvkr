@@ -319,8 +319,8 @@ func probePublicOSBundle(t *testing.T, ctx context.Context, file *os.File, compo
 		// Go intentionally omits -ldflags with -trimpath. Read the compiler
 		// identity here; stamp declarations are guarded by the contract test,
 		// and CLI-visible versions are checked through native probes below.
-		if info.GoVersion != "go1.27.1" {
-			t.Fatalf("built compiler version = %q, want go1.27.1", info.GoVersion)
+		if info.GoVersion != "go1.27.4" {
+			t.Fatalf("built compiler version = %q, want go1.27.4", info.GoVersion)
 		}
 		var args []string
 		switch {

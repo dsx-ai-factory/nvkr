@@ -67,7 +67,7 @@
       "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be"
     },
     "syft-amd64": {
-      "constraint": "1.51.1",
+      "constraint": "1.57.2",
       "repo": "https://github.com/anchore/syft",
       "tool": {
         "executablePath": "syft",
@@ -77,7 +77,7 @@
       }
     },
     "syft-arm64": {
-      "constraint": "1.51.1",
+      "constraint": "1.57.2",
       "repo": "https://github.com/anchore/syft",
       "tool": {
         "executablePath": "syft",
@@ -89,20 +89,20 @@
   },
   "Tools": {
     "syft-amd64": {
-      "archiveDigest": "sha256:8fcb33017a0dc1058298c923c436d19dfa68ae93968e0b423248542e3afb9fc3",
-      "executableDigest": "sha256:abca2def61de9952fa06d3977bb1e064818facb9badfce502b450d3d6846a91f",
+      "archiveDigest": "sha256:ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b",
+      "executableDigest": "sha256:17cc40c1e40dbfdeb8c84b6d9928909bceb793f22e8a8023ef408625f1d96ec5",
       "executablePath": "syft",
       "format": "tar-gzip",
       "platform": "linux/amd64",
-      "url": "https://github.com/anchore/syft/releases/download/v1.51.1/syft_1.51.1_linux_amd64.tar.gz"
+      "url": "https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz"
     },
     "syft-arm64": {
-      "archiveDigest": "sha256:a7fd2b784e6664acd44719270574f6cd8c6864fc2b1700bf9099bd1cccda7d7f",
-      "executableDigest": "sha256:617cef943234e0cae184b4901414ca4059ad6c6923a9c9decb46f49f6a2c6573",
+      "archiveDigest": "sha256:8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6",
+      "executableDigest": "sha256:2bbe674996bbe831dcc68fa50b0c5e68acd728c5d9da7cc68d88713a9ef6b748",
       "executablePath": "syft",
       "format": "tar-gzip",
       "platform": "linux/arm64",
-      "url": "https://github.com/anchore/syft/releases/download/v1.51.1/syft_1.51.1_linux_arm64.tar.gz"
+      "url": "https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_arm64.tar.gz"
     }
   }
 }

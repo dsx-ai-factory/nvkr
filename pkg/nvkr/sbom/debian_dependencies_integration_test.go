@@ -77,7 +77,7 @@ func TestRealDebianArtifactDependencies(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// Exact component count and PURL form record the Syft v1.51.1
+			// Exact component count and PURL form record the Syft v1.57.2
 			// fixture contract; revalidate them when changing its pin.
 			if inventory.Method != debianArchiveMetadataMethod || inventory.ScannerDigest != scanner.Digest || len(inventory.Components) != 1 {
 				t.Fatalf("unexpected Debian archive inventory: %+v", inventory)

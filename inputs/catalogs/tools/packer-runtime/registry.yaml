@@ -40,7 +40,7 @@ components:
     writeDir: nvkr-output
 imports:
 - path: ../../shared/syft.yaml
-  sha256: 17aaf50bd52ce3e979d6bdd7aaed43c23f363862028c30a3834d2d44128e6207
+  sha256: 79eece1d502d8de4642bbefca09daceac564d15f0bfa4fcca3a2578aadc09435
   sources:
     syft-amd64: syft
     syft-arm64: syft-arm64

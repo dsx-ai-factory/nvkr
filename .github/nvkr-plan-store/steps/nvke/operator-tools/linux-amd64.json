@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:a355e104d9e04ce11a5bbbd4054bd7e5a1f7c82e01033b6dcbb9c2cbfaacf576",
-  "catalogDigest": "sha256:abb1cd14549f31443d75d879af760acf9fd44bcabf5f5ab25e86aec2a0f18735",
+  "catalogDigest": "sha256:fe0911af4c368f07a9e5927c2cafc6f0baac13381ecf5feff0debee806ed79cb",
   "components": [
     "helm-operator",
     "kubectl-operator"
