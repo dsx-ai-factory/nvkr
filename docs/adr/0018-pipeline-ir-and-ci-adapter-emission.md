@@ -499,7 +499,7 @@ trusted workflow commit. Arbitrary candidate execution receives no later storage
 file artifacts; trusted selection summaries and runner logs remain diagnostic. These limits are not SLSA
 Build L3 or qualified execution claims.
 
-The explicit diagnostic `validate` route is separate from generated producer execution. Published-source
+The explicit diagnostic `test` route is separate from generated producer execution. Published-source
 validation remains Linux-only with sealed executable descriptors. Captured-local-Run validation also
 admits Darwin ARM64 tools using private executable snapshots checked before/after commands; this
 local pathname execution does not provide Linux sealing against a hostile same-user writer. Both

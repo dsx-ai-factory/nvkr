@@ -22,6 +22,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/progress"
 )
 
 // Run-time access to a local publication profile's loopback object store. The
@@ -263,7 +264,7 @@ func localBootPhase(ctx context.Context, plan *factory.Plan, node factory.Node, 
 // finalizeLocalReferenceRelease completes a per-output local profile Run the
 // way hosted finalization completes its own: from the authenticated reference
 // release and its selective boot inventory locators, not producer workspaces.
-func finalizeLocalReferenceRelease(ctx context.Context, recordPath string, run *Run, plan *factory.Plan, result localExecutionResult,
+func finalizeLocalReferenceRelease(ctx context.Context, recordPath string, run *Run, plan *factory.Plan, result localExecutionResult, monitor *progress.Monitor,
 	deps localExecutionDependencies,
 ) (*Run, error) {
 	fail := func(err error, message string) (*Run, error) {
@@ -275,10 +276,12 @@ func finalizeLocalReferenceRelease(ctx context.Context, recordPath string, run *
 	if !ok {
 		return fail(e.New(e.CodeEngineCapability, "per-output local execution requires its reference release"), "recording failed run attempt")
 	}
+	monitor.SetPhase("observation")
 	observed, inventories, err := release.ReferenceRelease(ctx)
 	if err != nil {
 		return fail(err, "authenticating local reference release")
 	}
+	monitor.SetPhase("finalization")
 	bound, err := bindObserved(run, observed)
 	if err != nil {
 		return fail(err, "binding local reference release")

@@ -23,8 +23,10 @@ import (
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	nvkrerr "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/progress"
 )
 
 func TestLocalObjectAccessRequiresTemporaryIdentityAndCA(t *testing.T) {
@@ -356,5 +358,30 @@ func TestLocalBootPhaseServesOnlyAnonymousReaders(t *testing.T) {
 			}
 			assertCode(t, err, tc.code)
 		})
+	}
+}
+
+type phaseRecordingRelease struct {
+	localExecutionResult
+	monitor *progress.Monitor
+	phase   string
+}
+
+func (r *phaseRecordingRelease) ReferenceRelease(context.Context) ([]delivery.Output, []factory.BootInventoryLocator, error) {
+	r.phase = r.monitor.Snapshot().Phase
+	return nil, nil, nil
+}
+
+func (*phaseRecordingRelease) Close() error { return nil }
+
+// The per-output path reports observation while it authenticates the reference
+// release and finalization while it binds and records the Run.
+func TestLocalReferenceReleaseAdvancesProgressPhases(t *testing.T) {
+	monitor := progress.New(progress.Snapshot{Phase: "execution"})
+	result := &phaseRecordingRelease{monitor: monitor}
+	_, _ = finalizeLocalReferenceRelease(t.Context(), filepath.Join(t.TempDir(), "run.json"), &Run{Attempt: "synthetic"},
+		localObjectTestPlan("https://127.0.0.1:9000"), result, monitor, localExecutionDependencies{})
+	if result.phase != "observation" || monitor.Snapshot().Phase != "finalization" {
+		t.Fatalf("phases = %q during the release, %q after it; want observation then finalization", result.phase, monitor.Snapshot().Phase)
 	}
 }

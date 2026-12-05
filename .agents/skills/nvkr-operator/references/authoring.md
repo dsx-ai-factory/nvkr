@@ -50,6 +50,14 @@ and non-Helm outputs still require registry support for their own media types.
 Use the same guide's registry diagnostics to inspect API observations and structured failure guidance;
 do not infer an OCI feature version from the V2 base endpoint or request a hidden write probe.
 
+## Run diagnostic suites
+
+Use `nvkr test --validation-config <validation-profile> [check-name]` only for an explicitly requested suite run
+against built artifacts. Read the [diagnostic checks guide](../../../../docs/external-test-output-contract.md#run-configured-diagnostic-checks)
+for supported sources, prerequisites and capture limits. These outputs grant no qualification authority.
+`definition validate` and `catalog validate` remain offline input checks; the old top-level `validate`
+spelling is a deprecated alias for `test`.
+
 ## Review changes with the CLI
 
 Capture a baseline Plan if valid inputs already exist. Use a fresh scratch directory for Plans and alternative

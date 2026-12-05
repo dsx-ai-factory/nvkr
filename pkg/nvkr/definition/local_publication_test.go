@@ -246,6 +246,10 @@ func TestInstalledPackageEvidenceNeedsNativeARC(t *testing.T) {
 	for _, edit := range []func(*Environment){
 		func(x *Environment) { x.DiskEvidence = "installed-packages-v1" },
 		func(x *Environment) { x.DiskEvidenceOverrides = map[string]string{"disk": "installed-packages-v1"} },
+		// Two refused overrides: the first in name order is reported on every run.
+		func(x *Environment) {
+			x.DiskEvidenceOverrides = map[string]string{"alpha": "installed-packages-v1", "beta": "bogus-v9"}
+		},
 	} {
 		x := localPublicationFixture(t)
 		edit(&x)
@@ -257,6 +261,15 @@ func TestInstalledPackageEvidenceNeedsNativeARC(t *testing.T) {
 		// The mock profile names the refused mode and its own build-provenance limit.
 		if localBootMockBuild && (!strings.Contains(err.Error(), `"installed-packages-v1"`) || !strings.Contains(err.Error(), "build-provenance-v1 only")) {
 			t.Fatalf("mock profile refusal does not name the mode and its limit: %v", err)
+		}
+		// With two refused overrides, the first in name order is the one named.
+		if _, two := x.DiskEvidenceOverrides["alpha"]; two && localBootMockBuild && !strings.Contains(err.Error(), `override "alpha"`) {
+			t.Fatalf("mock profile refusal does not name the first refused output: %v", err)
+		}
+		for range 50 {
+			if again := x.validateDiskEvidence(); again.Error() != err.Error() {
+				t.Fatalf("refusal changed between runs: %v then %v", err, again)
+			}
 		}
 	}
 }

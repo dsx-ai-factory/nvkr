@@ -1431,7 +1431,9 @@ Status: Environment admission of loopback destinations, aggregate-route and per-
 ephemeral-key signing and pull-back verification, the full-mirror copy and its S3-only consumption, and both
 selective boot phases with S3-only selected consumption in the local lane are implemented. No producer emits an
 imager boot binding yet (#516), and local disk packaging needs the deferred grouped executor and a KVM host, so
-the local proof uses a test-only mock disk producer that release builds do not contain.
+the local proof makes two test-only substitutions that release builds do not contain: a mock disk producer, and
+an imager boot binding synthesized from the Environment's own boot selection. The local proof shows the consumer
+authenticating and returning that binding, not a producer emitting it.
 
 ### 7. Operator release registration — deferred
 
