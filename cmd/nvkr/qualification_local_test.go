@@ -75,16 +75,21 @@ func TestQualifyLocalCommand(t *testing.T) {
 			if mode == "invalid progress" {
 				args = append(args, "--qualification-progress-fd", "2")
 			}
+			configureRequiredFlags(command)
 			app := &cli.App{Commands: []*cli.Command{command}, Writer: &output, ErrWriter: &diagnostics}
 			err := app.RunContext(t.Context(), args)
+			wantNotice := "nvkr: --workspace is deprecated; use --run\nnvkr: --policy is deprecated; use --qualification-policy\n"
+			if mode == "missing" {
+				wantNotice = ""
+			}
+			if diagnostics.String() != wantNotice {
+				t.Fatalf("notice: %q", diagnostics.String())
+			}
 			if mode == "missing" || mode == "positional" || mode == "invalid progress" {
 				if e.ExitCode(err) != e.ExitCode(e.New(e.CodeUsage, "")) || calls != 0 {
 					t.Fatal("invalid command reached lifecycle", err)
 				}
 				return
-			}
-			if diagnostics.String() != "nvkr: --policy is deprecated; use --qualification-policy\n" {
-				t.Fatalf("notice=%q", diagnostics.String())
 			}
 			if calls != 1 {
 				t.Fatal("lifecycle invocation count", calls)

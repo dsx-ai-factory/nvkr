@@ -428,7 +428,11 @@ func RunGitLabNode(ctx context.Context, plan *Plan, nodeID string, options GitLa
 		for _, id := range node.Outputs {
 			artifact := artifacts[id]
 			path := gitlabCarrierPath(nodeID, id)
-			if err := transportarchive.Pack(ctx, path, ".", []string{artifact.Path}); err != nil {
+			pack := transportarchive.Pack
+			if artifact.Kind == "source-closure" {
+				pack = transportarchive.PackSource
+			}
+			if err := pack(ctx, path, ".", []string{artifact.Path}); err != nil {
 				runErr = err
 				break
 			}

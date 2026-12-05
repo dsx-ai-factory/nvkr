@@ -71,7 +71,7 @@ func TestQualificationPolicyFlagMigration(t *testing.T) {
 						selected(options.PolicyPath)
 						return value, ownerErr
 					})
-					for _, flag := range []string{"workspace", "builder-key", "smoke-key", "qualifier-key", "cosign", "repository", "scratch", "evidence-out"} {
+					for _, flag := range []string{"run", "builder-key", "smoke-key", "qualifier-key", "cosign", "repository", "scratch", "evidence-out"} {
 						flags = append(flags, "--"+flag, "fixture")
 					}
 				}

@@ -37,12 +37,16 @@ func cmdRunQualifyWithPublishers(publish qualificationRunPublisher, issue qualif
 }
 
 func cmdRunQualifyWithClock(publish qualificationRunPublisher, issue qualificationManifestPublisher, now func() time.Time) *cli.Command {
-	return deprecatedNames(&cli.Command{Name: "qualify", Usage: "qualify the authenticated triggering Run under independently selected policy", Flags: []cli.Flag{
+	return deprecatedNames(&cli.Command{Name: "qualify", Usage: "qualify the authenticated triggering Run under independently selected policy", Flags: append(commandPresentationFlags(), []cli.Flag{
 		&cli.StringFlag{Name: "qualification-policy", Aliases: []string{"policy"}, Usage: "independently selected qualification policy YAML"},
 		&cli.StringFlag{Name: "workspace", Value: ".nvkr/qualification", Usage: "private qualification workspace"},
 		&cli.BoolFlag{Name: "issue-manifest", Usage: "authenticate complete production qualification and attest its release manifest (no release tag)"},
 		&cli.StringFlag{Name: "out", Usage: "with --issue-manifest, also write this attempt's unsigned qualification outcome here, whatever the result; its inputs are checked first, and a record that cannot be written after qualification never changes the exit status"},
-	}, Action: func(c *cli.Context) error {
+	}...), Action: func(c *cli.Context) error {
+		view, err := selectCommandPresentation(c)
+		if err != nil {
+			return err
+		}
 		if c.Args().Present() || strings.TrimSpace(c.String("qualification-policy")) == "" || strings.TrimSpace(c.String("workspace")) == "" {
 			return e.New(e.CodeUsage, "qualify requires --qualification-policy, a non-empty workspace, and no positional arguments")
 		}
@@ -79,7 +83,7 @@ func cmdRunQualifyWithClock(publish qualificationRunPublisher, issue qualificati
 		// put the finish before the start.
 		finished := started.Add(max(now().Sub(started), 0))
 		var diagnosticsErr error
-		if result != nil {
+		if result != nil && !view.tui {
 			raw, err := canonical.Marshal(result)
 			if err != nil {
 				diagnosticsErr = e.Wrap(e.CodeInternal, err, "encoding qualification diagnostics")
@@ -100,6 +104,9 @@ func cmdRunQualifyWithClock(publish qualificationRunPublisher, issue qualificati
 				}
 				fmt.Fprintf(c.App.ErrWriter, "nvkr: %v\n", e.Wrap(code, err, "recording the qualification outcome; the qualification result stands"))
 			}
+		}
+		if view.tui {
+			return showCommandResult(c, view, commandDisplay{Title: "Run qualification", Note: "Qualification has finished; closing this view does not repeat publication."}, publishErr)
 		}
 		if diagnosticsErr == nil {
 			return publishErr
