@@ -11,7 +11,8 @@ The CLI naming contract is [ADR-17](docs/adr/0017-cli-sdk-foundation-and-package
 `validate` suite command keeps its name until its migration. `inspect` describes one validated local object;
 `verify` authenticates under consumer policy; `browse` explores Release metadata without payload checks.
 `--output` selects an output name, `--out` a written path, `--format` an encoding, and `--output-format`
-a Definition packaging format. `--view` selects a projection. `--workspace` is scratch; `--run` selects a Run.
+a Definition packaging format. `catalog list --output-type` instead filters producer emissions
+(`host-package`, `oci-image`, `disk-image`, `raw`, or `tarball`). `--view` selects a projection. `--workspace` is scratch; `--run` selects a Run.
 
 Renamed visible commands, flags, authored-file forms and SDK names retain their old forms for two minor
 releases after the replacement ships. Hidden interfaces remain outside the naming cleanup. Authored files
@@ -274,7 +275,13 @@ Readable views, linked graph exports and semantic comparisons describe the valid
 its canonical identity bytes or grant execution or evidence authority. GitHub bundle storage splits
 the Plan into a per-bundle index and shared frozen records and command files under
 [ADR-21's storage contract](docs/adr/0021-generated-pipeline-maintenance-and-lifecycle.md#1-the-emitted-pipeline-is-a-generated-artifact-not-an-owned-scaffold).
-The loader reconstructs the same canonical bytes before execution. Shared Plan records use stable names; environment bindings live in per-bundle targets records, and manifests verify exact bytes. Updating a shared record coordinates all its owners. Packed canonical bytes remain the wire and Tekton form.
+The loader reconstructs the same canonical bytes before execution. Shared Plan records use stable names;
+environment bindings live in per-bundle targets records. ADR-21's accepted storage contract defines
+path/mode ownership, recomputed Plan identity and byte-exact generation on the merge-group tree;
+legacy manifests retain checksum checks. Updating a shared record coordinates all its owners.
+Descriptive navigation will be produced on demand and retained by the merge gate, replacing the committed
+navigation index without granting execution authority. ADR-21 records implementation status and rollout.
+Packed canonical bytes remain the wire and Tekton form.
 An opted-in dispatch-frozen Plan records an explicit repository/main allowlist's exact
 commits, trees and source timestamps together with captured authored inputs. Workers,
 retries and qualification reuse that selection; independent dependency and toolchain pins
@@ -474,8 +481,9 @@ The contract governing an artifact's evidence. Public lanes and factory evidence
 lane is `pipeline-attested`; the `qualified` reproduction and release lane is retired. Static or dry-run
 output uses `static-unqualified`; local execution uses `unqualified-local-execution`.
 Under the contract, locally signed publications under the local publication profile use
-`unqualified-local-execution`, limited to artifact-publication and selected-boot scopes and never release;
-that publication and its verification are deferred and fail closed. ADR-16's implemented local
+`unqualified-local-execution`, limited to artifact-publication and selected-boot scopes and never release.
+Ephemeral-key signing and artifact-publication verification in that lane are implemented; selected-boot
+consumption and the other local signers are deferred and fail closed. ADR-16's implemented local
 qualification rehearsal signs locally in that lane under its own rules.
 The internal per-artifact labels `unqualified`, `qualified-execution` and `profile-free-acquisition`
 remain separate; current consumers reject `qualified-execution`.
