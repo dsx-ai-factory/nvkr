@@ -134,6 +134,55 @@ func TestPlanStoreMixedLegacyNavigationRetiresOnlyItsOwner(t *testing.T) {
 	}
 }
 
+func TestPlanStoreLegacyOwnerWithoutSharedRecords(t *testing.T) {
+	plans, bundles := sharedPlanStoreFixtures(t)
+	legacy := *bundles[0]
+	legacyPath := filepath.ToSlash(filepath.Join(filepath.Dir(legacy.PlanPath), "script-index.json"))
+	legacy.Files = map[string][]byte{
+		legacy.PlanPath:     mustCanonical(t, plans[0]),
+		legacy.WorkflowPath: bundles[0].Files[legacy.WorkflowPath],
+		legacyPath: mustCanonical(t, map[string]any{"jobs": map[string]any{
+			"legacy-fixture": map[string]any{"workflow": legacy.WorkflowPath, "operations": []any{}},
+		}}),
+	}
+	root := t.TempDir()
+	for _, bundle := range []*GeneratedBundle{&legacy, bundles[1]} {
+		if err := WriteGeneratedBundle(t.Context(), root, bundle); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := CheckGeneratedBundle(t.Context(), root, bundles[1]); err != nil {
+		t.Fatal("generated index rejected its retained legacy owner", err)
+	}
+	raw, err := ReadPlanStoreIndex(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var index planStoreIndexDocument
+	if err := decodeTreeJSON(raw, &index); err != nil {
+		t.Fatal(err)
+	}
+	variants := index.Jobs["legacy-fixture"]
+	if len(variants) != 1 || len(variants[0].Workflows) != 1 ||
+		variants[0].Workflows[0].Bundle != filepath.Base(filepath.Dir(legacy.ManifestPath)) {
+		t.Fatal("index omitted the legacy owner without shared records")
+	}
+	index.Jobs["unknown-fixture"] = []planStoreJobVariant{{
+		Operations: []githubScriptOperation{},
+		Workflows:  []planStoreWorkflow{{Bundle: "nvkr-run-unknown", File: ".github/workflows/nvkr-run-unknown.yml"}},
+	}}
+	encoded, err := treeJSON(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeGeneratedFixture(t, filepath.Join(root, PlanStoreIndexPath), encoded)
+	err = CheckGeneratedBundle(t.Context(), root, bundles[1])
+	assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+	if !strings.Contains(err.Error(), "navigation has an invalid workflow owner") {
+		t.Fatal("unknown owner was not refused at the owner boundary", err)
+	}
+}
+
 func TestPlanStoreCorruptNeighborWorkflowRefusesPublication(t *testing.T) {
 	plans, bundles := sharedPlanStoreFixtures(t)
 	root := t.TempDir()
