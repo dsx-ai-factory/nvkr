@@ -85,17 +85,24 @@ func VerifyCheckout(ctx context.Context, environment []string, dir, commit strin
 			return e.Wrap(e.CodeUnavailable, err, "binding checkout metadata view")
 		}
 	}
-	// Preserve LocalCommand's existing inert-empty .gitmodules exception in
-	// the inspection view. Meaningful descriptors and gitlinks remain refused.
+	// Bind the descriptor bytes into the private metadata view. The shared owner
+	// checks HEAD/index/raw correspondence and never reads nested repositories.
 	if descriptor, err := os.Lstat(filepath.Join(dir, ".gitmodules")); err == nil {
-		if !descriptor.Mode().IsRegular() || descriptor.Size() != 0 {
+		if !descriptor.Mode().IsRegular() || descriptor.Size() > 64<<10 {
 			return e.New(e.CodeEngineCapability, "checkout submodule descriptor is unsupported")
 		}
 		mode := os.FileMode(0600)
 		if descriptor.Mode().Perm()&0111 != 0 {
 			mode = 0700
 		}
-		if err := os.WriteFile(filepath.Join(view, ".gitmodules"), nil, mode); err != nil {
+		raw, _, err := readSubmoduleDescriptor(ctx, filepath.Join(dir, ".gitmodules"))
+		if ctx.Err() != nil {
+			return e.Wrap(e.CodeTimeout, ctx.Err(), "checkout submodule inspection canceled")
+		}
+		if err != nil {
+			return e.New(e.CodeEngineCapability, "cannot read checkout submodule descriptor")
+		}
+		if err := os.WriteFile(filepath.Join(view, ".gitmodules"), raw, mode); err != nil {
 			return e.Wrap(e.CodeUnavailable, err, "binding checkout submodule descriptor")
 		}
 	} else if !os.IsNotExist(err) {
@@ -113,6 +120,26 @@ func VerifyCheckout(ctx context.Context, environment []string, dir, commit strin
 		selected := append(append([]string{}, prefix...), "--no-optional-locks", "-c", "core.commitGraph=false", "--work-tree="+dir)
 		selected = append(selected, args...)
 		return localGitQuery(ctx, command.Path, command.Env, selected, "checkout correspondence", 16<<20, false)
+	}
+	admitted, err := LocalCommand(ctx, environment, view, "rev-parse", "HEAD")
+	if err != nil {
+		return err
+	}
+	prefix := append(append([]string{}, admitted.Args[1:len(admitted.Args)-2]...), "--work-tree="+dir, "--no-optional-locks")
+	config, err := localGitQuery(ctx, admitted.Path, admitted.Env,
+		append(append([]string{}, prefix...), "config", "--file", filepath.Join(metadata, "config"), "--no-includes", "--name-only", "--null", "--get-regexp", `^submodule\.`), "configuration", 64<<10, true)
+	if err != nil {
+		return err
+	}
+	if len(config) != 0 {
+		return e.New(e.CodeEngineCapability, "checkout contains unsupported submodule.* configuration")
+	}
+	submodules, err := CheckSubmodules(ctx, dir, admitted.Path, admitted.Env, prefix)
+	if err != nil {
+		return err
+	}
+	if err := RefuseGitlinkMembers(submodules, paths); err != nil {
+		return err
 	}
 	records, err := query("ls-files", "--cached", "-v", "-z")
 	if err != nil {

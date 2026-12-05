@@ -25,9 +25,8 @@ import (
 
 func localFixtureGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...)
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull,
-		"GIT_AUTHOR_NAME=NVKR Fixture", "GIT_AUTHOR_EMAIL=nvkr@example.test", "GIT_COMMITTER_NAME=NVKR Fixture", "GIT_COMMITTER_EMAIL=nvkr@example.test"}
+	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir, "-c", "user.name=NVKR Fixture", "-c", "user.email=nvkr@example.test", "-c", "commit.gpgsign=false"}, args...)...)
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("fixture Git failed: %v: %s", err, out)
@@ -288,8 +287,8 @@ func TestLocalGitRejectsHiddenSubmoduleDriftWithoutNestedCallbacks(t *testing.T)
 	}
 }
 
-func TestLocalGitRejectsSubmoduleDescriptors(t *testing.T) {
-	for _, kind := range []string{"untracked", "tracked", "indexed but deleted", "ignored", "symlink"} {
+func TestLocalGitRejectsUnboundSubmoduleDescriptors(t *testing.T) {
+	for _, kind := range []string{"untracked", "staged without HEAD", "indexed but deleted", "ignored", "symlink"} {
 		t.Run(kind, func(t *testing.T) {
 			source, _ := localFixtureRepository(t)
 			descriptor := filepath.Join(source, ".gitmodules")
@@ -301,7 +300,7 @@ func TestLocalGitRejectsSubmoduleDescriptors(t *testing.T) {
 				t.Fatal(err)
 			}
 			switch kind {
-			case "tracked", "indexed but deleted":
+			case "staged without HEAD", "indexed but deleted":
 				localFixtureGit(t, source, "add", ".gitmodules")
 				if kind == "indexed but deleted" {
 					if err := os.Remove(descriptor); err != nil {
@@ -314,7 +313,7 @@ func TestLocalGitRejectsSubmoduleDescriptors(t *testing.T) {
 				}
 			}
 			cmd, err := LocalCommand(t.Context(), []string{"PATH=" + os.Getenv("PATH")}, source, "status", "--porcelain")
-			if cmd != nil || errorCode(err) != e.CodeEngineCapability || !strings.Contains(err.Error(), ".gitmodules is unsupported") {
+			if cmd != nil || errorCode(err) != e.CodeEngineCapability {
 				t.Fatalf("submodule descriptor admitted: %v", err)
 			}
 			for _, secret := range []string{source, "synthetic-private-subsection", "synthetic-private-url.test", "synthetic-private-missing-target"} {
@@ -326,7 +325,7 @@ func TestLocalGitRejectsSubmoduleDescriptors(t *testing.T) {
 	}
 }
 
-func TestLocalGitAdmitsOnlyAuthenticatedEmptyDescriptor(t *testing.T) {
+func TestLocalGitDescriptorCorrespondence(t *testing.T) {
 	for _, state := range []string{"matching", "untracked", "ignored", "deleted", "worktree changed", "index changed", "HEAD changed", "executable changed", "symlink", "gitlink"} {
 		t.Run(state, func(t *testing.T) {
 			source, commit := localFixtureRepository(t)

@@ -56,9 +56,14 @@ from one upstream release's version file. Update those members through their own
 `catalog bump --check` to preview changes without writing the lock; pending changes return `NVKR-E-DIFF`.
 
 `--catalog` is the catalog-directory flag for inspection, resolution, pinning and starter authoring.
-`--data` and `--dir` remain compatibility aliases. Supply only one spelling per invocation;
+`--data` and `--dir` remain deprecated compatibility aliases for two minor releases after this rename ships.
+Each old spelling emits a notice on stderr; stdout is unchanged. Supply only one spelling per invocation;
 combining aliases is a coded usage error before catalog reads or writes. The separate validator
 commands use `--catalog` for a validator index, not a producer catalog directory; these aliases do not apply there.
+
+`resolve --view` selects `ir`, `canonical`, `nodes`, `digest`, or `components`.
+The old `--output` and `-o` spellings remain deprecated aliases for the same window.
+SDK callers use `WithCatalogDir`; `WithData` remains a deprecated forwarding wrapper.
 
 ## Producer bytes and final formats
 
