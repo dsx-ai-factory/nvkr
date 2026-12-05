@@ -149,6 +149,9 @@ func admitOperation(ctx context.Context, plan *Plan, nodeID string) (Node, error
 func (session *operationSession) dispatch(ctx context.Context, plan *Plan, node Node) error {
 	if node.IRNode != "" {
 		var owner *LocalRunResult
+		if len(node.InternalTools) != 0 {
+			owner = session.placement.owner
+		}
 		if _, internal := plan.internalToolForTarget(node.BuildTarget); internal {
 			owner = session.placement.owner
 		}

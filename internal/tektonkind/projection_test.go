@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
@@ -44,8 +45,14 @@ func TestTektonCoreProjection(t *testing.T) {
 	root := t.TempDir()
 	must(t, factory.WriteGeneratedBundle(t.Context(), root, bundle))
 	must(t, factory.CheckGenerated(t.Context(), plan, factory.EngineTekton, root))
-	if len(plan.LifecycleOutputs) < 10 {
-		t.Fatal("core selection was reduced to a trivial fixture")
+	want := []string{"capi-controller-image", "capi-kubeadm-bootstrap-image", "capi-kubeadm-control-plane-image", "capnico-controller", "cert-manager", "cert-manager-acmesolver-image", "cert-manager-cainjector-image", "cert-manager-controller-image", "cert-manager-startupapicheck-image", "cert-manager-webhook-image", "cluster-api-provider-provisioned", "controller-chart", "controller-profiles", "nvke-controller", "nvkectl", "operator-tools"}
+	var got []string
+	for _, output := range plan.LifecycleOutputs {
+		got = append(got, output.Name)
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) || len(plan.InternalTools) != 0 {
+		t.Fatalf("Tekton-admitted core membership changed: %v", got)
 	}
 	if destination := os.Getenv("NVKR_TEKTON_PROJECTION"); destination != "" {
 		must(t, os.WriteFile(destination, bundle.Files[bundle.WorkflowPath], 0600))

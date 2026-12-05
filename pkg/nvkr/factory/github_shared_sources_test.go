@@ -143,11 +143,13 @@ func TestGitHubSharedSourcesKeepConsumerAdmission(t *testing.T) {
 		platform string
 	}]int{}
 	fetches, preparedFetches := 0, 0
+	fetchJobs := map[string]bool{}
 	for _, node := range ordered {
 		if node.Kind != NodeFetch || !irProjectedNode(node) {
 			continue
 		}
 		fetches++
+		fetchJobs[jobs[node.ID]] = true
 		_, instruction, err := plan.producerInstruction(node)
 		if err != nil {
 			t.Fatal(err)
@@ -218,17 +220,17 @@ func TestGitHubSharedSourcesKeepConsumerAdmission(t *testing.T) {
 	if len(networkOwners) >= fetches-preparedFetches || len(closureOwners) >= fetches-preparedFetches {
 		t.Fatal("fixture does not share source and vendor work")
 	}
-	// The maintained Plan with the five NICo outputs projects 198 operation
-	// jobs, including their independently acquired prepared sources. Source
-	// sharing must not expand each multi-source consumer into a job per fetch.
-	if len(stages) > 198 || carriers >= fetches {
-		t.Fatalf("sharing regressed maintained scheduling: %d jobs, %d source carriers for %d fetches", len(stages), carriers, fetches)
+	// Require fewer than half as many fetch jobs as logical fetches, including
+	// independently acquired prepared sources. This catches lost sharing without
+	// coupling the bound to unrelated operation jobs.
+	if 2*len(fetchJobs) >= fetches || carriers >= fetches {
+		t.Fatalf("sharing regressed maintained scheduling: %d fetch jobs, %d source carriers for %d fetches", len(fetchJobs), carriers, fetches)
 	}
 	after, err := canonical.Marshal(plan)
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatalf("shared source projection changed Plan bytes: %v", err)
 	}
-	t.Logf("%d logical fetches, %d network owners, %d vendor closure owners", fetches, len(networkOwners), len(closureOwners))
+	t.Logf("%d logical fetches, %d fetch jobs, %d network owners, %d vendor closure owners", fetches, len(fetchJobs), len(networkOwners), len(closureOwners))
 	t.Logf("%d operation jobs, %d source-closure carriers", len(stages), carriers)
 }
 

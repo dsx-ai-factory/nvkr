@@ -767,6 +767,26 @@ func (document githubWorkflowDocument) String() string {
 // order even when scheduling shares a runner. Another node's command cannot
 // satisfy this node's isolation or identity checks.
 func validateGitHubStageExecution(plan *Plan, stage githubStage, steps []githubStep) error {
+	if stage.RuntimeGroup != "" {
+		minutes, err := githubStageTimeoutMinutes(stage)
+		if err != nil {
+			return err
+		}
+		executors := 0
+		for _, step := range steps {
+			if step.ID == "" {
+				continue
+			}
+			if step.ID != "run-runtime" || step.Name != stage.Name || step.Run != githubRunnerCommand(plan, "run-runtime", "stage", stage.ID) || step.If != "" || step.Uses != "" || step.ContinueOnError || len(step.Env) != 0 || step.TimeoutMinutes != minutes {
+				return e.New(e.CodeEngineCapability, "runtime stage requires its bounded unconditional live executor")
+			}
+			executors++
+		}
+		if executors != 1 {
+			return e.New(e.CodeEngineCapability, "runtime stage requires exactly one live executor")
+		}
+		return nil
+	}
 	if len(githubStagePrivateImages(plan, stage)) > 0 {
 		prepared := false
 		for _, step := range steps {

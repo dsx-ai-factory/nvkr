@@ -175,10 +175,11 @@ the whole output's choice, including every native child of a platform set.
 
 The retained combined NVKE comparison fixture uses four stacks: `nvke`, `runtime-dependencies`, `node-images`
 with its native-toolchain overlay, and `tools`. Two explicit `nvkectl` overrides retain the
-module-tag producer selection within the consolidated `nvke` catalog. Its 69 output names and all
-73 native producer selections stay unchanged. Source-built image outputs already use platform sets. Acquired
-image pairs remain separate: aggregate packaging currently requires built OCI exports. Disk outputs
-remain native, and executable-index migration belongs to issues #297, #296 and #376 with their
+module-tag producer selection within the consolidated `nvke` catalog. The fixture declares 53 outputs
+and 85 native producer selections. Source-built and acquired image outputs use platform sets; acquired
+index packaging authenticates and preserves each pinned native child manifest. CAPNICo chart packaging
+uses an internal runtime producer from its own catalog. Disk outputs remain native, and executable-index
+migration belongs to issues #297, #296 and #376 with their
 qualification prerequisites. Catalog-list selection alone does not rename outputs or change consumer mappings.
 Maintained generation still uses the composite built from family files.
 
@@ -397,7 +398,17 @@ components:
 `{{.Output}}`, `{{.Arch}}`, `{{.Material "<binding>"}}` and `{{.File "<path>"}}`. Each material needs its own token or a declared directory token that contains its destination.
 `toolEnv` adds literal variables but cannot set `HOME`, `TMPDIR`, `TZ` or `LC_ALL`. The run has no network,
 so tool modes that push, download or sign keylessly fail. The toolchain image must provide `/bin/sh` and
-`/usr/bin/env` for the executor's fixed bootstrap.
+`/usr/bin/env` for the executor's fixed bootstrap when selected by `toolchainImage`.
+
+For a Run-built runtime, replace `toolchainImage` with `toolchainTool: <internal-tool-name>`.
+The Definition must select that internal tool with `format: oci`, the consumer's native
+Linux platform, and a source-built OCI producer as its result. Compilation binds the
+producer's Build Digest into the consumer. Execution requires the original Run's
+receipt; a recorded image ID cannot replace it. The [management runtime recipe](https://github.com/dsx-ai-factory/nvkr/blob/main/toolchains/management-runtime/README.md)
+builds the static `/nvkr-runtime` launcher used by pinned-tool consumers. AICR remains
+a separate pinned release executable. Offline `oci-hermetic` source consumers can
+also select `toolchainTool`, but their runtime must contain the tools their command
+needs, and they cannot declare a vendoring command.
 
 A `file` result must be a material: the output must also select a producer that binds it, and the tool must
 leave exactly that one regular file. Like every selected component, the file is also a member of that output.
@@ -409,7 +420,7 @@ absent path the tool creates, and it must leave exactly one OCI layout there. Th
 `file` producer. [ADR-27](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0027-pinned-tool-producers.md)
 records the remaining limits.
 
-## Designed management-bundle inputs
+## Management-bundle inputs
 
 [ADR-34](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0034-management-cluster-bundle-inputs.md)
 defines management-bundle inputs. Pinned-tool producers accept `files: [recipes, configs/site.yaml]`
@@ -452,7 +463,7 @@ AICR resolution. Bundles contain references, including one image-index reference
 not chart or image bytes. AICR runs offline without credentials; the rest of the Run and downstream installs
 use their separately scoped credentials. Values can name Secrets but cannot contain secret values.
 
-In-Run toolchain routes remain a separate implementation slice.
+The in-Run runtime binding route is also implemented.
 
 ## Build tools and version stamps
 

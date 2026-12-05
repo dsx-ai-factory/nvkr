@@ -607,6 +607,13 @@ func resolvedDependencies(plan *Plan) []provenance.Dependency {
 			continue
 		}
 		for _, node := range buildPlan.Graph.Nodes {
+			if node.Kind == ir.KindBuild && node.BuilderType == ir.BuilderPinnedTool && node.ExecutableArchive != nil {
+				for _, tool := range pinnedToolDependencies(node) {
+					if _, seen := byURI[tool.URI]; !seen {
+						byURI[tool.URI] = tool
+					}
+				}
+			}
 			var dependency provenance.Dependency
 			switch {
 			case node.Kind == ir.KindFetch && node.Repo != "" && node.Commit != "":
@@ -616,13 +623,6 @@ func resolvedDependencies(plan *Plan) []provenance.Dependency {
 				}
 			case node.Kind == ir.KindBuild && node.Toolchain != "":
 				dependency = provenance.ToolchainDependency(node.Toolchain)
-				if node.BuilderType == ir.BuilderPinnedTool && node.ExecutableArchive != nil {
-					for _, tool := range pinnedToolDependencies(node) {
-						if _, seen := byURI[tool.URI]; !seen {
-							byURI[tool.URI] = tool
-						}
-					}
-				}
 			case node.Kind == ir.KindPull && node.Artifact != "" && node.Digest != "":
 				digest := node.Digest
 				if node.OutputType == "oci-image" && node.ImageParentDigest != "" {
