@@ -49,12 +49,16 @@ func repin(ctx context.Context, root string, record Record, stage bool) ([]strin
 	if err != nil {
 		return nil, err
 	}
+	fragmentInputs, err := trackedFragmentInputs(ctx, root, names)
+	if err != nil {
+		return nil, err
+	}
 	edits := map[string]edit{}
 	localIDs := map[string]string{}
 	fileReplacements := map[string]map[string]string{}
 	var registries, overlays []string
 	for _, name := range names {
-		if !(strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".json")) || strings.HasSuffix(name, "/pins.lock.yaml") {
+		if !fragmentInputs[name] && (!(strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".json")) || strings.HasSuffix(name, "/pins.lock.yaml")) {
 			continue
 		}
 		raw, err := read(ctx, filepath.Join(root, name))
@@ -129,30 +133,46 @@ func repin(ctx context.Context, root string, record Record, stage bool) ([]strin
 	// digest through the same owner. Never hash marshaled YAML or patch a digest
 	// based on its spelling alone.
 	states := map[string]catalogPair{}
+	type predecessor struct {
+		catalog  *catalog.Catalog
+		provider editedRegistry
+	}
+	var predecessors []predecessor
 	for _, name := range registries {
 		dir := filepath.Join(root, filepath.Dir(name))
+		provider := editedRegistry{base: catalog.Dir(dir).(catalog.ContextDataProvider), registry: name, edits: edits}
 		// Tutorial templates with no lock are authored examples, not executable
 		// catalogs. They may be ignored only when this refresh leaves them alone.
-		if _, err := os.Lstat(filepath.Join(dir, catalog.LockFile)); os.IsNotExist(err) && bytes.Equal(edits[name].before, edits[name].after) {
-			continue
+		if _, err := os.Lstat(filepath.Join(dir, catalog.LockFile)); os.IsNotExist(err) {
+			changed, err := provider.rebindFragments()
+			if err != nil {
+				return nil, err
+			}
+			if !changed {
+				continue
+			}
 		}
 		old, err := catalog.LoadContext(ctx, catalog.Dir(dir))
 		if err != nil {
 			return nil, err
 		}
-		provider := editedRegistry{base: catalog.Dir(dir).(catalog.ContextDataProvider), registry: name, edits: edits}
-		if err := provider.rebindFragments(); err != nil {
+		if _, err := provider.rebindFragments(); err != nil {
 			return nil, err
 		}
-		updated, err := catalog.LoadContext(ctx, provider)
+		predecessors = append(predecessors, predecessor{old, provider})
+	}
+	// Finish every registry's fragment bindings before capturing any registry
+	// as another producer's authored file.
+	for _, predecessor := range predecessors {
+		updated, err := catalog.LoadContext(ctx, predecessor.provider)
 		if err != nil {
 			return nil, err
 		}
-		digest, err := old.SnapshotDigest()
+		digest, err := predecessor.catalog.SnapshotDigest()
 		if err != nil {
 			return nil, err
 		}
-		states[digest] = catalogPair{old, updated}
+		states[digest] = catalogPair{predecessor.catalog, updated}
 	}
 	pending := append([]string(nil), overlays...)
 	for len(pending) > 0 {
@@ -229,6 +249,43 @@ func repin(ctx context.Context, root string, record Record, stage bool) ([]strin
 		}
 	}
 	return changed, nil
+}
+
+// Discovery has authenticated each registry's explicit imports. Their tracked
+// paths determine refresh membership; fragment names have no extension contract.
+func trackedFragmentInputs(ctx context.Context, root string, names []string) (map[string]bool, error) {
+	inputs := map[string]bool{}
+	provider, err := catalog.BindContext(ctx, catalog.Dir(root))
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range names {
+		if filepath.Base(name) != catalog.RegistryFile {
+			continue
+		}
+		raw, err := provider.ReadFile(name)
+		if err != nil {
+			return nil, err
+		}
+		var document struct{ Imports []struct{ Path string } }
+		if err := yaml.Unmarshal(raw, &document); err != nil {
+			return nil, e.Wrap(e.CodeInvalidCatalog, err, "read refresh fragment paths")
+		}
+		for _, imp := range document.Imports {
+			if err := catalog.ValidateFragmentPath(imp.Path); err != nil {
+				return nil, err
+			}
+			key := filepath.ToSlash(filepath.Join(filepath.Dir(name), filepath.FromSlash(imp.Path)))
+			if err := material.ValidateAuthoredPath(key); err != nil {
+				return nil, err
+			}
+			if !slices.Contains(names, key) {
+				return nil, e.New(e.CodeInvalidCatalog, "fragment is not a tracked refresh input: %s", key)
+			}
+			inputs[key] = true
+		}
+	}
+	return inputs, nil
 }
 
 // replacementsFor recognizes image architecture from the existing authored
@@ -366,8 +423,9 @@ func (p editedRegistry) ReadFragmentContext(ctx context.Context, name string) ([
 
 // The predecessor catalog has already been authenticated by the catalog owner.
 // Hashes here bind exact fragment bytes, never structured catalog identity.
-func (p editedRegistry) rebindFragments() error {
+func (p editedRegistry) rebindFragments() (bool, error) {
 	change := p.edits[p.registry]
+	changed := !bytes.Equal(change.before, change.after)
 	var document struct {
 		Imports []struct {
 			Path   string
@@ -375,19 +433,20 @@ func (p editedRegistry) rebindFragments() error {
 		}
 	}
 	if err := yaml.Unmarshal(change.before, &document); err != nil {
-		return e.Wrap(e.CodeInvalidCatalog, err, "read fragment bindings")
+		return false, e.Wrap(e.CodeInvalidCatalog, err, "read fragment bindings")
 	}
 	replacements := map[string]string{}
 	for _, imp := range document.Imports {
 		fragment, err := p.fragmentEdit(imp.Path)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if fmt.Sprintf("%x", sha256.Sum256(fragment.before)) != imp.SHA256 {
-			return e.New(e.CodeWriteConflict, "fragment changed during refresh: %s", imp.Path)
+			return false, e.New(e.CodeWriteConflict, "fragment changed during refresh: %s", imp.Path)
 		}
+		changed = changed || !bytes.Equal(fragment.before, fragment.after)
 		if err := addReplacement(replacements, imp.SHA256, fmt.Sprintf("%x", sha256.Sum256(fragment.after))); err != nil {
-			return err
+			return false, err
 		}
 	}
 	var pairs []string
@@ -398,7 +457,7 @@ func (p editedRegistry) rebindFragments() error {
 		change.after = []byte(strings.NewReplacer(pairs...).Replace(string(change.after)))
 	}
 	p.edits[p.registry] = change
-	return nil
+	return changed || !bytes.Equal(change.before, change.after), nil
 }
 
 func (p editedRegistry) ReadFileTreeContext(ctx context.Context, name string) (material.FileTree, error) {
@@ -406,5 +465,29 @@ func (p editedRegistry) ReadFileTreeContext(ctx context.Context, name string) (m
 	if !ok {
 		return material.FileTree{}, e.New(e.CodeEngineCapability, "maintenance reader cannot capture authored files")
 	}
-	return reader.ReadFileTreeContext(ctx, name)
+	tree, err := reader.ReadFileTreeContext(ctx, name)
+	if err != nil {
+		return material.FileTree{}, err
+	}
+	for i := range tree.Entries {
+		entry := &tree.Entries[i]
+		if entry.Directory {
+			continue
+		}
+		key := filepath.ToSlash(filepath.Join(filepath.Dir(p.registry), filepath.FromSlash(entry.Path)))
+		change, tracked := p.edits[key]
+		if !tracked {
+			continue
+		}
+		if !bytes.Equal(entry.Data, change.before) {
+			return material.FileTree{}, e.New(e.CodeWriteConflict, "authored input changed during repin: %s", key)
+		}
+		entry.Data = bytes.Clone(change.after)
+		entry.Size = int64(len(entry.Data))
+		entry.Digest = fmt.Sprintf("sha256:%x", sha256.Sum256(entry.Data))
+	}
+	if err := material.ValidateFileTrees([]material.FileTree{tree}); err != nil {
+		return material.FileTree{}, err
+	}
+	return tree, nil
 }

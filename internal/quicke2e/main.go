@@ -39,9 +39,10 @@ func main() {
 }
 
 func run(ctx context.Context) (resultErr error) {
-	profile := len(os.Args) == 2 && os.Args[1] == localPublicationMode
+	boot := len(os.Args) == 2 && os.Args[1] == localBootMode
+	profile := boot || len(os.Args) == 2 && os.Args[1] == localPublicationMode
 	if len(os.Args) != 1 && !profile {
-		return fmt.Errorf("quicke2e accepts no arguments or %q; use CONTAINER_RUNTIME to select the engine", localPublicationMode)
+		return fmt.Errorf("quicke2e accepts no arguments, %q or %q; use CONTAINER_RUNTIME to select the engine", localPublicationMode, localBootMode)
 	}
 	// The profile signs with the linux/amd64 pinned cosign on Linux only (ADR-18 §8).
 	if profile && (runtime.GOOS != "linux" || runtime.GOARCH != "amd64") {
@@ -86,6 +87,10 @@ func run(ctx context.Context) (resultErr error) {
 	}
 	fmt.Printf("Quick E2E workspace: %s\n", work)
 	r := &runner{root: root, work: work, engine: engine, nvkr: filepath.Join(root, "bin/nvkr"), env: cleanEnvironment()}
+	if boot {
+		// Only the test-only nvkrbootmock build contains the mock disk producer.
+		r.nvkr = filepath.Join(root, "bin/nvkr-bootmock")
+	}
 	if err := os.Mkdir(filepath.Join(work, "logs"), 0o755); err != nil {
 		return err
 	}
@@ -145,7 +150,7 @@ func run(ctx context.Context) (resultErr error) {
 		if s3, err = r.startLocalS3(ctx, s3ID); err != nil {
 			return err
 		}
-		signer.applyLocalPublication(r, &input, &environment, s3)
+		signer.applyLocalPublication(r, &input, &environment, s3, boot)
 	}
 	if err := writeJSON(filepath.Join(work, "definition.json"), input); err != nil {
 		return err
@@ -155,6 +160,11 @@ func run(ctx context.Context) (resultErr error) {
 	}
 	if err := r.source(ctx, platform); err != nil {
 		return err
+	}
+	if boot {
+		if err := r.addMockDisk(ctx); err != nil {
+			return err
+		}
 	}
 	common := []string{"--definition", "definition.json", "--environment", "environment.json"}
 	plan, err := r.cli(ctx, "plan", append([]string{"run", "plan"}, append(common, "--format", "json")...)...)
@@ -220,11 +230,19 @@ func run(ctx context.Context) (resultErr error) {
 	if _, err := r.cli(ctx, "extract", "publish", "extract", "--layout", "readback", "--bundle", "hello", "--out", "extracted"); err != nil {
 		return err
 	}
-	if err := qualifyBindings(ctx, work, reference, signer); err != nil {
-		return err
+	// The record checks describe the single-output hello Run; boot mode adds the mock disk.
+	if !boot {
+		if err := qualifyBindings(ctx, work, reference, signer); err != nil {
+			return err
+		}
 	}
 	if profile {
 		if err := signer.verifyLocalObjectPublication(ctx, work, reference, s3); err != nil {
+			return err
+		}
+	}
+	if boot {
+		if err := signer.verifyLocalBootSelection(ctx, work, reference, s3); err != nil {
 			return err
 		}
 	}
@@ -237,12 +255,17 @@ func run(ctx context.Context) (resultErr error) {
 	if err := r.smoke(ctx, platform, environment.UtilityContainer); err != nil {
 		return err
 	}
-	if err := rejectChangedPredicate(ctx, work, reference, signer); err != nil {
-		return err
+	if !boot {
+		if err := rejectChangedPredicate(ctx, work, reference, signer); err != nil {
+			return err
+		}
 	}
 	report := fmt.Sprintf("PASS: unsigned quick artifact qualification\nplatform: %s\nruntime: %s\nreference: %s\nelapsed: %s\ncomplete Run and Plan, exact SBOM/publication/predicate input bindings, registry read-back, isolated greeting: pass\nnegative proof: harness rejected wrong-Plan predicate with matching byte hash; originals restored and rechecked\nNo signatures, real attestations, generated-job needs, carrier transport or saved compiler inputs were verified.\n", platform, engine, reference, time.Since(started).Round(time.Second))
 	if profile {
 		report = fmt.Sprintf("PASS: local publication profile, ephemeral key (unqualified-local-execution)\nplatform: %s\nruntime: %s\nreference: %s\nelapsed: %s\nreal cosign key signature and provenance attestation verified by the artifact-publication consumer in the local execution lane; full-mirror copy to a throwaway loopback S3 over TLS with a run-time CA and identity, restored and verified from S3 alone in the local lane; registry read-back and isolated greeting: pass\nnegative proof: the pipeline-attested lane refused the local key policy for the registry and S3 copies, a different local key verified neither, and GitHub generation refused the profile\nLocal publications are disposable interoperability evidence, never release, qualification or provider acceptance.\n", platform, engine, reference, time.Since(started).Round(time.Second))
+	}
+	if boot {
+		report = fmt.Sprintf("PASS: local publication profile with selective boot, ephemeral key (unqualified-local-execution)\nplatform: %s\nruntime: %s\nreference: %s\nelapsed: %s\nper-output publication of hello (imager) and a TEST-ONLY MOCK disk (a synthetic QCOW2 header from the nvkrbootmock build; no image was built), each signed with a real cosign key; full-mirror and selective boot copies to a throwaway loopback S3 over TLS; selected disk and imager verified from S3 alone in the local lane; isolated greeting: pass\nnegative proof: the pipeline-attested lane and a different local key refused the registry, full-mirror and boot copies, and GitHub generation refused the profile\nLocal publications are disposable interoperability evidence, never release, qualification or provider acceptance.\n", platform, engine, reference, time.Since(started).Round(time.Second))
 	}
 	return writeReport(work, report, signer)
 }

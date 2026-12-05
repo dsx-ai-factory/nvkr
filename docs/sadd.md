@@ -112,7 +112,7 @@ establish independent consumer acceptance or change member Build identities.
 one released, digest-pinned executable in the `wrapped-build` lane. AICR bundles are the first use. ADR-27 owns
 their [logical identity](adr/0027-pinned-tool-producers.md#2-logical-identity-covers-the-tool-its-arguments-and-its-inputs),
 [execution](adr/0027-pinned-tool-producers.md#3-execution-offline-isolated-fixed),
-[inputs](adr/0027-pinned-tool-producers.md#4-declared-inputs-are-typed-material-bindings) and
+[inputs](adr/0027-pinned-tool-producers.md#4-declared-inputs-are-captured-files-and-typed-material-bindings) and
 [outputs](adr/0027-pinned-tool-producers.md#5-outputs-one-file-or-a-producer-written-oci-layout).
 The file form and one layout root with an explicit regular-file material closure are implemented. The AICR
 path uses a fixed post-render integrity gate before packaging.
@@ -634,8 +634,10 @@ ADR-18 §8 specifies a [local publication profile](adr/0018-pipeline-ir-and-ci-a
 for real local publication, signing and verification against literal-loopback services. Environment admission,
 generation refusal for every engine and the `unqualified-local-execution` Plan tier are implemented. A publishing
 Linux local Run signs with the ephemeral-key signer, consumer verification in its lane admits only that key, and
-full-mirror object copies run locally; the other signers and local per-output and selective boot publication still fail
-closed.
+full-mirror copies, per-output publication and selective boot phases run locally; the other signers still fail closed.
+There is no ordinary local disk-to-boot path yet: release builds refuse local disk packaging, which needs the
+deferred grouped executor and a KVM host, and no producer emits an imager boot binding (#516), so the local boot
+proof uses a test-only mock disk producer that release builds do not contain (ADR-20 §6).
 
 Full v1 release qualification/tag automation, qualified release authorization and air-gap execution
 remain unavailable. Full disk inventory and material-to-filesystem reconciliation are outside the M3 MVP. Subject-bound
