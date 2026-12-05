@@ -143,7 +143,7 @@ var mergeGatePairs = []struct {
 	jobs         []string
 	forkExempt   bool
 }{
-	{"check-skip", "code", []string{"check", "lint", "vulnerabilities", "tests", "hello", "boot-s3"}, false},
+	{"check-skip", "code", []string{"check", "lint", "vulnerabilities", "tests", "hello", "boot-s3", "file-sbom"}, false},
 	{"demo-skip", "demo", []string{"demo"}, false},
 	{"actionlint-skip", "actions", []string{"actionlint"}, false},
 	{"workflows-regen-skip", "pipeline", []string{"workflows-regen"}, false},

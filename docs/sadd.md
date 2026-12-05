@@ -1094,7 +1094,12 @@ as a subject-bound CycloneDX attestation bundle. Attestations are created and ve
 the final release index, so its signature covers each exact bundle and document digest. Helm source-archive and final bound-package
 inventories are separate claims. Selected source tarball assets in executable outputs use the separate
 `archive-content/v1` method to record exact member hashes; this is file composition, not discovered
-package dependencies. Run completion is not signed. See the [registry graph](publication-architecture.md). Build-only and dry-run outputs gain no signature.
+package dependencies. Exact file producers use `syft-file-payload/v1` when a catalog scanner is selected;
+each document binds the named producer's observed file digest and scanner pin. A successful scan may discover
+zero packages, including for an executable file, without asserting that no dependencies exist. Publication
+requires this file method and pin; archive evidence cannot substitute for it. Non-file bundle materials keep
+composition-only evidence when no scanner is selected and refuse unsupported scanner selection.
+Run completion is not signed. See the [registry graph](publication-architecture.md). Build-only and dry-run outputs gain no signature.
 
 For the NVKE GitHub Environment, each output is published, signed and fully verified separately. Release
 assembly and finalization authenticate only bounded metadata and signed evidence from that same Plan and
