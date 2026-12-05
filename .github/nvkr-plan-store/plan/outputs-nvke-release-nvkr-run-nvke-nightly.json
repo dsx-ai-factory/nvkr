@@ -811,7 +811,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-fde-amd64/nvke-node-fde-amd64",
-    "buildDigest": "sha256:53cc1c182f128270c7f30c34eac484ba5111a4e84595c5646acc35df8c604de6",
+    "buildDigest": "sha256:cda81508fc6bdf3349a1c63802b017b8233bd23c2a726809fa8ef0b1d04278bd",
     "components": [
       "dsx-imds-node-attestor-agent",
       "guest-syft",
@@ -833,7 +833,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-fde-arm64/nvke-node-fde-arm64",
-    "buildDigest": "sha256:b9e9d445b24bb13bf939f8fb8e395ec1425118a9c25138f821abe71251f225b4",
+    "buildDigest": "sha256:dcc125aff228f4d259f5f82c9bd7d7c12fbb6aabbed6aa0c3187bdc2d08c564f",
     "components": [
       "dsx-imds-node-attestor-agent",
       "guest-syft",
@@ -855,7 +855,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-fde-ubuntu24-amd64/nvke-node-fde-amd64",
-    "buildDigest": "sha256:ef35bdd2653debd3260a2f6d420484c811563dbaaeb3fbaff192b7b5f4193b4f",
+    "buildDigest": "sha256:12e4bab6739446574d1864c25e0e31a50b0b0f15bc03083c297031209432a034",
     "components": [
       "dsx-imds-node-attestor-agent",
       "guest-syft",
@@ -877,7 +877,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-fde-ubuntu24-arm64/nvke-node-fde-arm64",
-    "buildDigest": "sha256:4c720c10d4b86f272abf6164847f6fbd93f782af95dca4775c14b22f513fe822",
+    "buildDigest": "sha256:7ba565be9823c53459daf1df32bacecfe566acb9bf3b11c5f2b70706d913eee3",
     "components": [
       "dsx-imds-node-attestor-agent",
       "guest-syft",
@@ -899,7 +899,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-image-amd64/nvke-node-image-amd64",
-    "buildDigest": "sha256:abacacd2188c1a0509ed8f5a082f94aa3a281aef8a2f669789e872f5ec448064",
+    "buildDigest": "sha256:1754c7371142b5fd94a03a852a81fbd4674c0561b98f258e08185e1cfc21fbf7",
     "components": [
       "dsx-imds-node-attestor-agent",
       "guest-syft",
@@ -921,7 +921,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-image-arm64/nvke-node-image",
-    "buildDigest": "sha256:6c59960efcfe3b828cfd145043ded72e60f18115fb74bba6628ad9693d3e67f0",
+    "buildDigest": "sha256:270728443fb240a5ef8e183885e2adc0cc30b26bbbbd49cf7b5b9627d9206cb8",
     "components": [
       "dsx-imds-node-attestor-agent",
       "guest-syft",
@@ -943,7 +943,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-image-ubuntu24-amd64/nvke-node-image-amd64",
-    "buildDigest": "sha256:625b9608a245c9e2457b190924f699aa0ebfed188869330092246f40ae528123",
+    "buildDigest": "sha256:e9cd2fe9dfdc48882fa720b652d9246dc91f7ba2736fba67aa320a3f6d30d0b7",
     "components": [
       "dsx-imds-node-attestor-agent",
       "guest-syft",
@@ -965,7 +965,7 @@
   },
   {
     "artifactId": "artifact/nvke-node-image-ubuntu24-arm64/nvke-node-image",
-    "buildDigest": "sha256:489cf5d80261b2fa5f65d3b10f962346a29893e20f910f084cfc34ee6a12538f",
+    "buildDigest": "sha256:69e3ebbfe7949df49fe4f189aa8e581bc838e210680d8103d64e767e38fc4537",
     "components": [
       "dsx-imds-node-attestor-agent",
       "guest-syft",

@@ -1,14 +1,14 @@
 {
   "appliedOverlays": [
     {
-      "inputCatalogDigest": "sha256:0f49e262ee5c039a8fa2e03c73bb94f911021d4cdaf9e3dab6dc7cdb2317d485",
+      "inputCatalogDigest": "sha256:779823d5b16d71e612446aff3f9e228415c4c854343b4a7bfbe77485791947bf",
       "name": "nvke-os-ubuntu24",
-      "outputCatalogDigest": "sha256:145767d9a811c58ce402c8726cff0c36c2fd4c215703bce75623e5ef6af65c58",
-      "overlayDigest": "sha256:493143544a25819003299311422048f009356d47d678d454500f7b5a2987bda3"
+      "outputCatalogDigest": "sha256:70210a94ce59474861616a6903954e6bb87a8dcc807d80c2d324e2e1389a83c0",
+      "overlayDigest": "sha256:5757f9a4e2292617691429e9e2aa84fbb8934f3d0b1d6e5a5184f3a2dfdef243"
     }
   ],
-  "buildDigest": "sha256:4c720c10d4b86f272abf6164847f6fbd93f782af95dca4775c14b22f513fe822",
-  "catalogDigest": "sha256:145767d9a811c58ce402c8726cff0c36c2fd4c215703bce75623e5ef6af65c58",
+  "buildDigest": "sha256:7ba565be9823c53459daf1df32bacecfe566acb9bf3b11c5f2b70706d913eee3",
+  "catalogDigest": "sha256:70210a94ce59474861616a6903954e6bb87a8dcc807d80c2d324e2e1389a83c0",
   "components": [
     "dsx-imds-node-attestor-agent",
     "guest-syft",
@@ -1194,18 +1194,18 @@
         "vendorSpecDigest": "sha256:aaf5ebb875afcad68e05c4b32ddf59e6c9616d9085effdbfb252d38b2c989e40"
       },
       {
-        "artifact": "https://github.com/anchore/syft/releases/download/v1.51.1/syft_1.51.1_linux_arm64.tar.gz",
+        "artifact": "https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_arm64.tar.gz",
         "artifactPath": "guest-syft",
         "component": "guest-syft",
-        "digest": "sha256:617cef943234e0cae184b4901414ca4059ad6c6923a9c9decb46f49f6a2c6573",
+        "digest": "sha256:2bbe674996bbe831dcc68fa50b0c5e68acd728c5d9da7cc68d88713a9ef6b748",
         "env": [
           {
             "name": "SOURCE_DATE_EPOCH",
-            "value": "1787847909"
+            "value": "1794857578"
           }
         ],
         "executableArchive": {
-          "digest": "sha256:a7fd2b784e6664acd44719270574f6cd8c6864fc2b1700bf9099bd1cccda7d7f",
+          "digest": "sha256:8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6",
           "member": "syft"
         },
         "id": "pull-guest-syft",
@@ -1213,7 +1213,7 @@
         "network": "default",
         "outputType": "host-package",
         "platform": "linux/arm64",
-        "version": "1.51.1"
+        "version": "1.57.2"
       },
       {
         "artifact": "https://cdimage.ubuntu.com/ubuntu/releases/24.04.5/release/ubuntu-24.04.5-live-server-arm64.iso",
@@ -1291,7 +1291,7 @@
     },
     {
       "Name": "guest-syft",
-      "commit": "91a0032987d91b7411b52f6f5c185c5e7f775495",
+      "commit": "1a72047fd46c72e0a12ee77e24b23d2316753d08",
       "fromSource": false,
       "outputType": "host-package",
       "platforms": [
@@ -1299,24 +1299,24 @@
       ],
       "prebuilt": {
         "digests": {
-          "arm64": "sha256:617cef943234e0cae184b4901414ca4059ad6c6923a9c9decb46f49f6a2c6573"
+          "arm64": "sha256:2bbe674996bbe831dcc68fa50b0c5e68acd728c5d9da7cc68d88713a9ef6b748"
         },
         "evidence": {
           "none": true
         },
         "executable": {
-          "archiveDigest": "sha256:a7fd2b784e6664acd44719270574f6cd8c6864fc2b1700bf9099bd1cccda7d7f",
-          "executableDigest": "sha256:617cef943234e0cae184b4901414ca4059ad6c6923a9c9decb46f49f6a2c6573",
+          "archiveDigest": "sha256:8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6",
+          "executableDigest": "sha256:2bbe674996bbe831dcc68fa50b0c5e68acd728c5d9da7cc68d88713a9ef6b748",
           "executablePath": "syft",
           "format": "tar-gzip",
           "platform": "linux/arm64",
-          "url": "https://github.com/anchore/syft/releases/download/v1.51.1/syft_1.51.1_linux_arm64.tar.gz"
+          "url": "https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_arm64.tar.gz"
         },
-        "url": "https://github.com/anchore/syft/releases/download/v1.51.1/syft_1.51.1_linux_arm64.tar.gz"
+        "url": "https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_arm64.tar.gz"
       },
       "repo": "https://github.com/anchore/syft",
-      "sourceDateEpoch": 1787847909,
-      "tag": "v1.51.1"
+      "sourceDateEpoch": 1794857578,
+      "tag": "v1.57.2"
     },
     {
       "Name": "nvke-agent",

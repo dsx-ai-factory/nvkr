@@ -39,7 +39,7 @@ func guestInventoryScript(t *testing.T) (string, string) {
 
 // Validate the real guest command, independently of the fake scanner used by
 // transport tests. Syft's directory source rejects exclusions without these
-// prefixes before it scans anything (pinned v1.51.1 directory_source.go).
+// prefixes before it scans anything (directory_source.go).
 func TestGuestSyftDirectoryScanArguments(t *testing.T) {
 	patch, script := guestInventoryScript(t)
 	if strings.Count(patch, `+      "NVKR_GUEST_ACTION=scan"`) != 2 || strings.Count(script, "scan dir:/") != 1 {
@@ -60,7 +60,7 @@ func TestGuestSyftDirectoryScanArguments(t *testing.T) {
 			}
 			value := strings.Trim(args[i+1], "'\"")
 			if !strings.HasPrefix(value, "./") && !strings.HasPrefix(value, "*/") && !strings.HasPrefix(value, "**/") {
-				t.Errorf("Syft v1.51.1 rejects directory exclusion %q", value)
+				t.Errorf("Syft rejects directory exclusion %q", value)
 			}
 			exclusions = append(exclusions, value)
 		}
