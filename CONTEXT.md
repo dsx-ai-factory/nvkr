@@ -484,7 +484,8 @@ output uses `static-unqualified`; local execution uses `unqualified-local-execut
 Under the contract, locally signed publications under the local publication profile use
 `unqualified-local-execution`, limited to artifact-publication and selected-boot scopes and never release.
 Ephemeral-key signing, artifact-publication verification and selected-boot consumption in that lane are
-implemented; selected boot is proven only with a test-only mock disk, and the other local signers are deferred
+implemented; selected boot is proven only with a test-only mock disk and an imager boot binding synthesized from
+the Environment's boot selection, and the other local signers are deferred
 and fail closed. ADR-16's implemented local qualification rehearsal signs locally in that lane under its own rules.
 The internal per-artifact labels `unqualified`, `qualified-execution` and `profile-free-acquisition`
 remain separate; current consumers reject `qualified-execution`.
