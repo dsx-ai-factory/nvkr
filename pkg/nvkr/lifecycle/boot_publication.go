@@ -55,7 +55,7 @@ func (consumer *Consumer) publishBootSelection(ctx context.Context, prepared Pre
 	var description SelectedBootDescription
 	var attempted delivery.StoredObject
 	err = delivery.WithBootPhase(ctx, request, storeOptions, credential, func(ctx context.Context, phase *delivery.BootPhase) error {
-		return consumer.withBootTrust(ctx, func(ctx context.Context) (resultErr error) {
+		return consumer.withBootTrust(ctx, options.Policy, func(ctx context.Context) (resultErr error) {
 			var owners []*delivery.SelectedMetadata
 			defer func() {
 				for _, owner := range owners {

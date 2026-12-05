@@ -88,6 +88,14 @@ func (environment Environment) validateLocalPublication() error {
 		if destination.S3.Endpoint == "" || err != nil || !literalLoopback(endpoint.Host) {
 			return e.New(e.CodeEngineCapability, "localPublication object store %q requires a literal loopback endpoint", destination.Name)
 		}
+		// A local boot destination serves anonymous readers from a loopback origin;
+		// no reader secret exists outside a generated GitHub job.
+		if serving := destination.Serving; serving != nil {
+			origin, err := url.Parse(serving.Origin)
+			if serving.ReaderMode != "anonymous" || err != nil || !literalLoopback(origin.Host) {
+				return e.New(e.CodeEngineCapability, "localPublication boot destination %q requires anonymous serving from a literal loopback origin", destination.Name)
+			}
+		}
 	}
 	// Only generated engines read these fields, and none admits the profile; refusing them keeps
 	// keys and tokens out of the Environment and Plan.

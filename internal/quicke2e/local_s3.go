@@ -31,7 +31,8 @@ import (
 const seaweedImage = "docker.io/chrislusf/seaweedfs@sha256:ccad23e18639c8b98cee17e7100b95830a06077b56d8e5b006d6dcf8ec5e94a0"
 
 // localS3 is a throwaway loopback S3 service with a one-day CA. Its writer key
-// pair is a fixed public test value; SeaweedFS ignores the synthetic session
+// pair is a fixed public test value and the bucket allows anonymous reads, like
+// the S3 -> CDN -> anonymous serving path. SeaweedFS ignores the synthetic session
 // token, so the temporary-identity requirement is exercised only as a shape.
 type localS3 struct {
 	endpoint, caFile, bucket, access, secret string
@@ -53,7 +54,7 @@ func (r *runner) startLocalS3(ctx context.Context, cid string) (*localS3, error)
 		return nil, err
 	}
 	s3.caFile = filepath.Join(directory, "ca.pem")
-	config := fmt.Sprintf(`{"identities":[{"name":"nvkr-local-writer","credentials":[{"accessKey":%q,"secretKey":%q}],"actions":["Admin","Read","Write","List"]}]}`, s3.access, s3.secret)
+	config := fmt.Sprintf(`{"identities":[{"name":"nvkr-local-writer","credentials":[{"accessKey":%q,"secretKey":%q}],"actions":["Admin","Read","Write","List"]},{"name":"anonymous","actions":["Read:%s"]}]}`, s3.access, s3.secret, s3.bucket)
 	// The container's runtime user reads the mounted key of a discarded one-day service.
 	for path, raw := range map[string][]byte{s3.caFile: caPEM, filepath.Join(service, "server.pem"): serverPEM,
 		filepath.Join(service, "server.key"): keyPEM, filepath.Join(service, "s3.json"): []byte(config)} {
@@ -164,4 +165,22 @@ func throwawayTLS() (caPEM, serverPEM, keyPEM []byte, err error) {
 	}
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: serverDER}),
 		pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), nil
+}
+
+// bootDestination is the selective boot destination on the same throwaway
+// service; anonymous readers are served from its path-style bucket URL.
+func (s *localS3) bootDestination() definition.ObjectStoreDestination {
+	return definition.ObjectStoreDestination{Name: "boot", Mode: definition.ObjectStoreBootMode, Provider: "s3",
+		S3: &definition.S3ObjectStoreDestination{Region: "us-east-1", Endpoint: s.endpoint, Bucket: s.bucket, Prefix: "boot",
+			Addressing: "path", ExpectedBucketOwner: "000000000000"},
+		Serving: &definition.BootServing{Profile: definition.BootServingProfile, Origin: s.endpoint, Prefix: "/" + s.bucket + "/boot", ReaderMode: "anonymous"}}
+}
+
+func (s *localS3) bootStoreOptions() delivery.S3ObjectStoreOptions {
+	destination := s.bootDestination()
+	return delivery.S3ObjectStoreOptions{Region: destination.S3.Region, Endpoint: destination.S3.Endpoint, Bucket: destination.S3.Bucket,
+		Prefix: destination.S3.Prefix, Addressing: destination.S3.Addressing, ExpectedBucketOwner: destination.S3.ExpectedBucketOwner,
+		RootCAs: s.roots, OperationTimeout: time.Duration(destination.EffectiveTransfer().OperationTimeoutSeconds) * time.Second,
+		Credentials: &aws.Credentials{AccessKeyID: s.access, SecretAccessKey: s.secret, SessionToken: "quick-e2e-synthetic-session",
+			CanExpire: true, Expires: time.Now().Add(2 * time.Hour)}}
 }

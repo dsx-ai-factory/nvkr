@@ -45,7 +45,8 @@ type S3ObjectStoreOptions struct {
 	TokenSource                                                       func(context.Context) ([]byte, error)
 	Credentials                                                       *aws.Credentials
 	// RootCAs, when set, is the only trust for the endpoint's TLS certificate:
-	// an operator's throwaway local service names its own CA at run time.
+	// an operator's throwaway local service names its own CA at run time. A boot
+	// phase also uses it as the only trust for its serving origin.
 	RootCAs                          *x509.CertPool
 	OperationTimeout, CleanupTimeout time.Duration
 	PartSizeBytes                    int64
