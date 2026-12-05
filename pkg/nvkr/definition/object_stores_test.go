@@ -74,6 +74,11 @@ func TestObjectStoreEnvironmentAdmission(t *testing.T) {
 		{"role value", func(x *Environment) {
 			x.Publication.ObjectStores[0].S3.RoleRef = "arn:aws:iam::123456789012:role/publisher"
 		}, e.CodeTrustPolicyMissing},
+		{"missing role", func(x *Environment) { x.Publication.ObjectStores[0].S3.RoleRef = "" }, e.CodeTrustPolicyMissing},
+		// Only the local publication profile may omit the role, even at a loopback endpoint.
+		{"missing role at loopback", func(x *Environment) {
+			x.Publication.ObjectStores[0].S3.Endpoint, x.Publication.ObjectStores[0].S3.RoleRef = "https://127.0.0.1:9000", ""
+		}, e.CodeTrustPolicyMissing},
 		{"maximum session timeout", func(x *Environment) { x.Publication.ObjectStores[0].Transfer.OperationTimeoutSeconds = 3509 }, ""},
 		{"cleanup exceeds session", func(x *Environment) { x.Publication.ObjectStores[0].Transfer.OperationTimeoutSeconds = 3510 }, e.CodeEngineCapability},
 		{"one hour omits cleanup", func(x *Environment) { x.Publication.ObjectStores[0].Transfer.OperationTimeoutSeconds = 3600 }, e.CodeEngineCapability},

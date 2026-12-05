@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
@@ -250,4 +251,41 @@ func ObjectPublicationSourceReference(ctx context.Context, workspace string, pla
 		return "", e.New(e.CodeVerifyFailed, "object publication source differs from its planned repository")
 	}
 	return subject.Ref, nil
+}
+
+// LocalRunInvocation is the one invocation of an executing local publication
+// profile Run. The start instant comes from RunLocal or, in a contained helper,
+// from the launcher's NVKR_LOCAL_RUN_STARTED (localRunFromEnvironment); a Plan
+// read from bytes has none.
+func LocalRunInvocation(plan *Plan) (string, error) {
+	if plan == nil || plan.Environment.LocalPublication == nil || plan.localRun.IsZero() {
+		return "", e.New(e.CodeEngineCapability, "local invocation requires an executing local publication profile Run")
+	}
+	digest, err := plan.IdentityDigest()
+	if err != nil {
+		return "", err
+	}
+	run, err := publicationRunContext(plan, digest, plan.localRun, time.Now().UTC())
+	if err != nil {
+		return "", err
+	}
+	return run.InvocationID(), nil
+}
+
+// ObjectPublicationRecordPath is the workspace path of one full-mirror node's
+// single transport observation record.
+func ObjectPublicationRecordPath(plan *Plan, workspace, nodeID string) (string, error) {
+	_, node, err := ObjectPublicationForNode(plan, nodeID)
+	if err != nil {
+		return "", err
+	}
+	local, err := relocateFactoryPlan(plan, workspace)
+	if err != nil {
+		return "", err
+	}
+	_, artifacts := planIndex(local)
+	if len(node.Outputs) != 1 || artifacts[node.Outputs[0]].Path == "" {
+		return "", e.New(e.CodePipelineDrift, "object publication has no exact output record")
+	}
+	return artifacts[node.Outputs[0]].Path, nil
 }

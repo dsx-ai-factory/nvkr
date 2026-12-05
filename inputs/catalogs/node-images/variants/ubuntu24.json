@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-os-ubuntu24",
-  "requiresCatalogDigest": "sha256:29ac8b6753f53a58dd961e2a361dbe14a6ff30c66356cc073cd445b57111e4a0",
+  "requiresCatalogDigest": "sha256:0608946a9cdbe2de97861f0b6789b005d9dc29265acb5653ee11e4f91bc99b16",
   "components": {
     "nvke-agent": {
       "component": {
