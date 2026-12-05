@@ -6,6 +6,18 @@ its changes. They do not observe output bytes, verify a release, or authorize ex
 
 The Plan in `.github/nvkr-run-nvke/plan.json` is a small index into the repository's shared `.github/nvkr-plan-store/`.
 Start with the store's `index.json` to find catalogs, target steps, outputs and scripts by name and see which bundles share each variant.
+Reconstruct that same descriptive JSON on demand with `nvkr run index --root .`.
+The command reads owning manifests, frozen records and workflows without resolving catalogs,
+rendering workflows, reading the stored index, or writing repository files. It emits JSON only;
+redirect it outside the generated directories to save a copy. The view checks the manifest-owned Plan,
+shared Plan-store records and current-format workflow files it reads. For these inputs, missing files,
+unsafe paths or modes, and mismatches against legacy hashes or content-addressed names fail before output.
+A path-only v2 manifest cannot detect every internally consistent edit to stable-path records or workflows;
+the byte-exact regeneration check detects that drift. Use that check for legacy partition children and
+other generated members, including action files. A safe bundle directory with no manifest is omitted.
+This view grants no execution authority and does not replace the generated-file drift check.
+Do not run index inspection concurrently with generation in the same checkout: it reads manifests
+and their records in separate passes and does not provide a transactional snapshot.
 The v3 tree omits the artifact graph and records its typed `graphDigest` in the root. Loading derives the
 graph from the verified stored inputs and checks that digest and the complete Plan identity. Use `run graph`
 below to inspect the complete graph; packed Plan exports retain it unchanged.

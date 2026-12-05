@@ -23,8 +23,10 @@ import (
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	nvkrerr "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/progress"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 )
 
@@ -376,5 +378,59 @@ func TestLocalBootPhaseServesOnlyAnonymousReaders(t *testing.T) {
 			}
 			assertCode(t, err, tc.code)
 		})
+	}
+}
+
+type phaseRecordingRelease struct {
+	localExecutionResult
+	monitor       *progress.Monitor
+	phase, closed string
+}
+
+func (r *phaseRecordingRelease) ReferenceRelease(context.Context) ([]delivery.Output, []factory.BootInventoryLocator, error) {
+	r.phase = r.monitor.Snapshot().Phase
+	return nil, nil, nil
+}
+
+// Close records the phase when finalization releases the result, before the
+// Run's deferred Finish sets finalization regardless of outcome.
+func (r *phaseRecordingRelease) Close() error {
+	if r.closed == "" {
+		r.closed = r.monitor.Snapshot().Phase
+	}
+	return nil
+}
+
+// The per-output path reports observation while it authenticates the reference
+// release and finalization while it binds and records the Run.
+func TestLocalReferenceReleaseAdvancesProgressPhases(t *testing.T) {
+	monitor := progress.New(progress.Snapshot{Phase: "execution"})
+	result := &phaseRecordingRelease{monitor: monitor}
+	_, _ = finalizeLocalReferenceRelease(t.Context(), filepath.Join(t.TempDir(), "run.json"), &Run{Attempt: "synthetic"},
+		localObjectTestPlan("https://127.0.0.1:9000"), result, monitor, localExecutionDependencies{})
+	if result.phase != "observation" || monitor.Snapshot().Phase != "finalization" {
+		t.Fatalf("phases = %q during the release, %q after it; want observation then finalization", result.phase, monitor.Snapshot().Phase)
+	}
+}
+
+// The entry point forwards the Run's own monitor to per-output finalization.
+func TestLocalPerOutputRunReportsFinalizationPhases(t *testing.T) {
+	t.Chdir(t.TempDir())
+	prepared, exporter := diskLifecycleFixture(t, "actual")
+	prepared.plan.Environment.Publication = &definition.Publication{Mode: "per-output-v1"}
+	monitor, err := NewProgress(prepared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := &phaseRecordingRelease{localExecutionResult: exporter, monitor: monitor}
+	_, _ = executeLocalWithDependencies(t.Context(), prepared, LocalOptions{AttemptsRoot: ".nvkr/runs", Publish: true, Progress: monitor}, localExecutionDependencies{
+		admitLocal: func(context.Context, *factory.Plan, factory.LocalRunOptions) error { return nil },
+		runFactory: func(context.Context, *factory.Plan, factory.LocalRunOptions) (localExecutionResult, error) {
+			return result, nil
+		},
+		writeRecordState: writeRunRecordState, beginDiskCommit: beginDiskAttemptTransaction,
+	})
+	if result.phase != "observation" || result.closed != "finalization" {
+		t.Fatalf("phases = %q during the release, %q when it was released; want observation then finalization", result.phase, result.closed)
 	}
 }

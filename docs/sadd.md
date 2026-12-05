@@ -394,8 +394,7 @@ and configs in the producer catalog; AICR owns their semantics. Reference bundle
 images. AICR's offline sandbox gets no credentials; Run input reads and publication use separate credentials.
 Secret references are permitted, secret values excluded. Install-time chart archive verification, values
 validation and cluster acceptance stay downstream; seed PostgreSQL awaits NVKE input. Authored file capture,
-manifest identity and staging are implemented; only executable bits enter file-mode identity. The remaining
-extension is not implemented, and no external hosted acceptance follows from the existing inventory contracts. Other
+manifest identity and staging are implemented; only executable bits enter file-mode identity. Native runtime binding, acquired image indexes and inventory production are implemented. Exact two-platform inventory admission remains a design requirement. No external hosted acceptance follows from these contracts. Other
 inventory schemas, fully rendered catalog and installer derivations remain unadmitted and fail closed.
 
 Raw Debian outputs select one ordinary `host-package` producer. Existing sessions, result authentication,
@@ -637,7 +636,8 @@ Linux local Run signs with the ephemeral-key signer, consumer verification in it
 full-mirror copies, per-output publication and selective boot phases run locally; the other signers still fail closed.
 There is no ordinary local disk-to-boot path yet: release builds refuse local disk packaging, which needs the
 deferred grouped executor and a KVM host, and no producer emits an imager boot binding (#516), so the local boot
-proof uses a test-only mock disk producer that release builds do not contain (ADR-20 §6).
+proof uses a test-only mock disk producer and an imager boot binding synthesized from the Environment's boot
+selection, neither of which release builds contain (ADR-20 §6).
 
 Full v1 release qualification/tag automation, qualified release authorization and air-gap execution
 remain unavailable. Full disk inventory and material-to-filesystem reconciliation are outside the M3 MVP. Subject-bound

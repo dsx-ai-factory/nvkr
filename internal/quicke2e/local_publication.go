@@ -376,7 +376,10 @@ func (s *localSigner) verifyLocalObjectPublication(ctx context.Context, work, re
 		}
 		return fmt.Errorf("a different local key was not refused by signature verification of the S3 copy: %v", err)
 	}
-	fmt.Printf("S3 copy verified from %s alone: key %s\n", s3.endpoint, locator.Key)
+	if err := s3.refusesUnsigned(ctx, locator.Key); err != nil {
+		return err
+	}
+	fmt.Printf("S3 copy verified from %s alone: key %s; an unsigned read was refused\n", s3.endpoint, locator.Key)
 	return nil
 }
 

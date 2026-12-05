@@ -47,8 +47,8 @@ func CompileForRuntimeProducers(r *Resolved, vmHosts map[string]execution.HostPl
 
 // CompileWithInventories binds exact named package requirements selected by the Run.
 // Bindings are descriptions: the factory authenticates them against every output.
-func CompileWithInventories(r *Resolved, vmHosts map[string]execution.HostPlatform, inventories map[string]*derivedoutput.ProducerBinding, runtimes ...map[string]ir.RuntimeProducer) (*ir.Graph, error) {
-	return compile(r, vmHosts, inventories, runtimes...)
+func CompileWithInventories(r *Resolved, vmHosts map[string]execution.HostPlatform, inventories map[string]*derivedoutput.ProducerBinding, runtimeSelections ...map[string]ir.RuntimeProducer) (*ir.Graph, error) {
+	return compile(r, vmHosts, inventories, runtimeSelections...)
 }
 
 func compile(r *Resolved, vmHosts map[string]execution.HostPlatform, inventories map[string]*derivedoutput.ProducerBinding, runtimeSelections ...map[string]ir.RuntimeProducer) (*ir.Graph, error) {

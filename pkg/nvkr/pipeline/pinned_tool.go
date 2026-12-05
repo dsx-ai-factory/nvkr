@@ -301,6 +301,7 @@ func pinnedToolRunArgs(n ir.Node, runtimeName, name, toolDir, toolName, inputs, 
 	if filesRoot != "" {
 		args = append(args, "-v", filesRoot+":"+ir.PinnedToolInputsRoot+"/files:ro")
 	}
+
 	if n.ToolchainProducer != nil {
 		args = append(args, "-w", ir.PinnedToolWorkdir, "--entrypoint", "/nvkr-runtime", n.Toolchain)
 	} else {

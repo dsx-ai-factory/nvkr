@@ -18,8 +18,8 @@ import (
 )
 
 // compileOutputBuild resolves one exact named output into its owned producer graph.
-func compileOutputBuild(target authored.DefinitionOutput, delivery authored.Environment, targetStack *catalog.Stack) (BuildPlan, error) {
-	return compileOutputBuildWithInventories(target, delivery, targetStack, nil)
+func compileOutputBuild(target authored.DefinitionOutput, delivery authored.Environment, targetStack *catalog.Stack, runtimes ...map[string]ir.RuntimeProducer) (BuildPlan, error) {
+	return compileOutputBuildWithInventories(target, delivery, targetStack, nil, runtimes...)
 }
 
 func compileOutputBuildWithInventories(target authored.DefinitionOutput, delivery authored.Environment, targetStack *catalog.Stack, inventories map[string]*derivedoutput.ProducerBinding, runtimes ...map[string]ir.RuntimeProducer) (BuildPlan, error) {
@@ -65,11 +65,7 @@ func compileBuildGraphWithInventories(resolved *buildgraph.Resolved, environment
 	if err != nil {
 		return nil, e.Wrap(e.CodeEngineCapability, err, "VM build cannot select an execution host")
 	}
-	var selectedRuntimes map[string]ir.RuntimeProducer
-	if len(runtimes) == 1 {
-		selectedRuntimes = runtimes[0]
-	}
-	graph, err := buildgraph.CompileWithInventories(resolved, vmHosts, inventories, selectedRuntimes)
+	graph, err := buildgraph.CompileWithInventories(resolved, vmHosts, inventories, runtimes...)
 	if err != nil {
 		return nil, err
 	}
@@ -257,8 +253,8 @@ func (plan *Plan) catalogPinSetRepositories() map[string]bool {
 
 // validateBuildCatalog binds the complete executable graph to its catalog and
 // Environment. Logical identity alone excludes transport and execution metadata.
-func validateBuildCatalog(build BuildPlan, output authored.DefinitionOutput, environment authored.Environment) error {
-	return validateBuildCatalogWithInventories(build, output, environment, nil)
+func validateBuildCatalog(build BuildPlan, output authored.DefinitionOutput, environment authored.Environment, runtimes ...map[string]ir.RuntimeProducer) error {
+	return validateBuildCatalogWithInventories(build, output, environment, nil, runtimes...)
 }
 
 func validateBuildCatalogWithInventories(build BuildPlan, output authored.DefinitionOutput, environment authored.Environment, inventories map[string]*derivedoutput.ProducerBinding, runtimes ...map[string]ir.RuntimeProducer) error {

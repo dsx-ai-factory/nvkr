@@ -149,8 +149,8 @@ defines, such as NVKE's install manifest, from a verified Release and signing it
 [ADR-34: Management-cluster bundle inputs](adr/0034-management-cluster-bundle-inputs.md) records the
 designed file-capture and directory-staging contract, publication-bound inventory consumers, native in-Run
 toolchains and reference-only delivery. File capture, staging, inventory production and binding name/kind checks
-are implemented.
-The Run-built runtime route is implemented; [runtime evidence](https://github.com/dsx-ai-factory/nvkr/pull/651) records its execution scope.
+are implemented, along with runtime binding and acquired image indexes.
+The [runtime evidence](https://github.com/dsx-ai-factory/nvkr/pull/651) records its execution scope.
 
 [Development](../DEVELOPMENT.md) covers setup, package ownership, generated files, and the completion gate.
 Its [pipeline development loop](../DEVELOPMENT.md#test-pipeline-changes-on-a-feature-branch) covers branch

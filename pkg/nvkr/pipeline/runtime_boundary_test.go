@@ -79,12 +79,21 @@ func TestProducedRuntimePinnedToolArguments(t *testing.T) {
 	want := []string{"run", "--rm", "--name", "owned", "--platform", "linux/arm64", "--network=none", "--read-only",
 		"--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
 		"--tmpfs", "/nvkr/home:mode=1777", "--tmpfs", "/nvkr/tmp:mode=1777", "--tmpfs", "/nvkr/work:mode=1777",
-		"-v", "/tool:/nvkr/tool:ro", "-v", "/out:/nvkr/output", "-v", "/inputs:/nvkr/inputs:ro", "-v", "/files:/nvkr/inputs/files:ro",
+		"-v", "/tool:/nvkr/tool:ro", "-v", "/out:/nvkr/output", "-v", "/inputs:/nvkr/inputs:ro",
 		"-w", "/nvkr/work", "--entrypoint", "/nvkr-runtime", node.Toolchain,
 		"HOME=/nvkr/home", "LC_ALL=C", "TMPDIR=/nvkr/tmp", "TZ=UTC", "AICR_LOG_FORMAT=text",
 		"/nvkr/tool/aicr", "recipe", "--output", "/nvkr/output/recipe.yaml"}
-	if got := pinnedToolRunArgs(node, "docker", "owned", "/tool", "aicr", "/inputs", "/out", "/files"); !slices.Equal(got, want) {
-		t.Fatalf("got %q; want %q", got, want)
+	for _, filesRoot := range []string{"", "/captured"} {
+		t.Run("files="+filesRoot, func(t *testing.T) {
+			expected := slices.Clone(want)
+			if filesRoot != "" {
+				i := slices.Index(expected, "-w")
+				expected = slices.Insert(expected, i, "-v", filesRoot+":"+ir.PinnedToolInputsRoot+"/files:ro")
+			}
+			if got := pinnedToolRunArgs(node, "docker", "owned", "/tool", "aicr", "/inputs", "/out", filesRoot); !slices.Equal(got, expected) {
+				t.Fatalf("got %q; want %q", got, expected)
+			}
+		})
 	}
 }
 

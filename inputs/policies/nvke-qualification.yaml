@@ -3,7 +3,7 @@
 
 # Retained comparison/authoring fixture; not enrolled in maintained generation.
 
-# Maintained policy for the 69-output candidate, reviewed with the generated workflows.
+# Policy for the retained comparison candidate, reviewed with the generated workflows.
 # Pins are independent of producer artifacts. Real producer/hosted acceptance follows merge.
 # cosign v3.1.6 binaries match the official release assets and cosign_checksums.txt:
 # https://github.com/sigstore/cosign/releases/tag/v3.1.6
@@ -34,6 +34,26 @@ smoke:
   # Their signatures, provenance and membership remain required; any authored embedded metadata is checked strictly.
   # Helm and disk outputs have their own fixed non-tool format rule and are not listed here.
   nonToolOutputs:
+    - output: spire-test-busybox-image
+      kind: oci
+      components: [spire-test-busybox-image]
+      reason: deployment-image
+    - output: spire-test-step-image
+      kind: oci
+      components: [spire-test-step-image]
+      reason: deployment-image
+    - output: spire-test-toolkit-image
+      kind: oci
+      components: [spire-test-toolkit-image]
+      reason: deployment-image
+    - output: cert-manager-acmesolver-image
+      kind: oci
+      components: [cert-manager-acmesolver-image]
+      reason: deployment-image
+    - output: cert-manager-startupapicheck-image
+      kind: oci
+      components: [cert-manager-startupapicheck-image]
+      reason: deployment-image
     - output: capi-controller-image
       kind: oci
       components: [capi-controller-image]
@@ -66,23 +86,11 @@ smoke:
       kind: oci
       components: [cert-manager-cainjector-image]
       reason: deployment-image
-    - output: cert-manager-cainjector-image-arm64
-      kind: oci
-      components: [cert-manager-cainjector-image]
-      reason: deployment-image
     - output: cert-manager-controller-image
       kind: oci
       components: [cert-manager-controller-image]
       reason: deployment-image
-    - output: cert-manager-controller-image-arm64
-      kind: oci
-      components: [cert-manager-controller-image]
-      reason: deployment-image
     - output: cert-manager-webhook-image
-      kind: oci
-      components: [cert-manager-webhook-image]
-      reason: deployment-image
-    - output: cert-manager-webhook-image-arm64
       kind: oci
       components: [cert-manager-webhook-image]
       reason: deployment-image
@@ -91,10 +99,6 @@ smoke:
       components: [cluster-api-provider-provisioned]
       reason: deployment-image
     - output: csi-node-driver-registrar-image
-      kind: oci
-      components: [csi-node-driver-registrar-image]
-      reason: deployment-image
-    - output: csi-node-driver-registrar-image-arm64
       kind: oci
       components: [csi-node-driver-registrar-image]
       reason: deployment-image
@@ -111,15 +115,7 @@ smoke:
       kind: oci
       components: [nktp-collector-image]
       reason: deployment-image
-    - output: nktp-collector-image-arm64
-      kind: oci
-      components: [nktp-collector-image]
-      reason: deployment-image
     - output: nktp-kube-state-metrics-image
-      kind: oci
-      components: [nktp-kube-state-metrics-image]
-      reason: deployment-image
-    - output: nktp-kube-state-metrics-image-arm64
       kind: oci
       components: [nktp-kube-state-metrics-image]
       reason: deployment-image
@@ -127,15 +123,7 @@ smoke:
       kind: oci
       components: [nktp-kubectl-image]
       reason: deployment-image
-    - output: nktp-kubectl-image-arm64
-      kind: oci
-      components: [nktp-kubectl-image]
-      reason: deployment-image
     - output: nktp-lgtm-image
-      kind: oci
-      components: [nktp-lgtm-image]
-      reason: deployment-image
-    - output: nktp-lgtm-image-arm64
       kind: oci
       components: [nktp-lgtm-image]
       reason: deployment-image
@@ -143,15 +131,7 @@ smoke:
       kind: oci
       components: [nktp-metrics-server-image]
       reason: deployment-image
-    - output: nktp-metrics-server-image-arm64
-      kind: oci
-      components: [nktp-metrics-server-image]
-      reason: deployment-image
     - output: nktp-node-exporter-image
-      kind: oci
-      components: [nktp-node-exporter-image]
-      reason: deployment-image
-    - output: nktp-node-exporter-image-arm64
       kind: oci
       components: [nktp-node-exporter-image]
       reason: deployment-image
@@ -159,15 +139,7 @@ smoke:
       kind: oci
       components: [nktp-operator-image]
       reason: deployment-image
-    - output: nktp-operator-image-arm64
-      kind: oci
-      components: [nktp-operator-image]
-      reason: deployment-image
     - output: nktp-target-allocator-image
-      kind: oci
-      components: [nktp-target-allocator-image]
-      reason: deployment-image
-    - output: nktp-target-allocator-image-arm64
       kind: oci
       components: [nktp-target-allocator-image]
       reason: deployment-image
@@ -175,15 +147,7 @@ smoke:
       kind: oci
       components: [postgresql-image]
       reason: deployment-image
-    - output: postgresql-image-arm64
-      kind: oci
-      components: [postgresql-image]
-      reason: deployment-image
     - output: spiffe-csi-image
-      kind: oci
-      components: [spiffe-csi-image]
-      reason: deployment-image
-    - output: spiffe-csi-image-arm64
       kind: oci
       components: [spiffe-csi-image]
       reason: deployment-image
@@ -191,15 +155,7 @@ smoke:
       kind: oci
       components: [spire-agent-image]
       reason: deployment-image
-    - output: spire-agent-image-arm64
-      kind: oci
-      components: [spire-agent-image]
-      reason: deployment-image
     - output: spire-bash-image
-      kind: oci
-      components: [spire-bash-image]
-      reason: deployment-image
-    - output: spire-bash-image-arm64
       kind: oci
       components: [spire-bash-image]
       reason: deployment-image
@@ -207,15 +163,7 @@ smoke:
       kind: oci
       components: [spire-controller-manager-image]
       reason: deployment-image
-    - output: spire-controller-manager-image-arm64
-      kind: oci
-      components: [spire-controller-manager-image]
-      reason: deployment-image
     - output: spire-oidc-image
-      kind: oci
-      components: [spire-oidc-image]
-      reason: deployment-image
-    - output: spire-oidc-image-arm64
       kind: oci
       components: [spire-oidc-image]
       reason: deployment-image
@@ -223,15 +171,7 @@ smoke:
       kind: oci
       components: [spire-server-image]
       reason: deployment-image
-    - output: spire-server-image-arm64
-      kind: oci
-      components: [spire-server-image]
-      reason: deployment-image
     - output: spire-tpm-server-image
-      kind: oci
-      components: [spire-tpm-server-image]
-      reason: deployment-image
-    - output: spire-tpm-server-image-arm64
       kind: oci
       components: [spire-tpm-server-image]
       reason: deployment-image
@@ -239,23 +179,11 @@ smoke:
       kind: oci
       components: [temporal-admin-tools-image]
       reason: deployment-image
-    - output: temporal-admin-tools-image-arm64
-      kind: oci
-      components: [temporal-admin-tools-image]
-      reason: deployment-image
     - output: temporal-server-image
       kind: oci
       components: [temporal-server-image]
       reason: deployment-image
-    - output: temporal-server-image-arm64
-      kind: oci
-      components: [temporal-server-image]
-      reason: deployment-image
     - output: temporal-ui-image
-      kind: oci
-      components: [temporal-ui-image]
-      reason: deployment-image
-    - output: temporal-ui-image-arm64
       kind: oci
       components: [temporal-ui-image]
       reason: deployment-image
