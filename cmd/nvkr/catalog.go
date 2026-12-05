@@ -318,9 +318,18 @@ func cmdCatalog() *cli.Command {
 							return e.New(e.CodeUsage, "pin-export-file requires --%s before NAME", flag)
 						}
 					}
+					view, err := selectCommandPresentation(c)
+					if err != nil {
+						return err
+					}
 					ctx, cancel := context.WithTimeout(c.Context, c.Duration("timeout"))
 					defer cancel()
 					pin, changed, err := catalog.UpdateExportFilePin(ctx, catalog.ExportFilePinRequest{Directory: c.String("catalog"), Name: c.Args().First(), Source: c.String("source"), Commit: c.String("commit"), Path: c.String("path"), Dialect: c.String("dialect"), Check: c.Bool("check")})
+					if view.tui {
+						display := catalogCommandDisplay("Export file pin")
+						display.Fields = []progress.Field{{Label: "Name", Value: c.Args().First()}, {Label: "SHA-256", Value: pin.SHA256}, {Label: "Changed", Value: strconv.FormatBool(changed)}}
+						return showCommandResult(c, view, display, err)
+					}
 					if err != nil {
 						return err
 					}
