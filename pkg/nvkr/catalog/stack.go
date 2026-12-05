@@ -309,6 +309,9 @@ func materializeReplacement(name string, original Component, replacement Compone
 		out = Component{Platforms: append([]string(nil), original.Platforms...), OutputType: outputType, Tag: replacement.Version,
 			SourceDate: replacement.SourceDateEpoch, Prebuilt: &prebuilt}
 	}
+	if out.Bindings != original.Bindings || out.BindingsContent != original.BindingsContent {
+		return Component{}, e.New(e.CodeInvalidCatalog, "component %q replacement changes captured bindings; update the catalog input instead", name)
+	}
 	if !slices.Equal(out.Platforms, original.Platforms) {
 		return Component{}, fmt.Errorf("component %q replacement changes supported targets; use a new logical component for a different contract", name)
 	}

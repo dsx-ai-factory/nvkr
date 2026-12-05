@@ -13,11 +13,14 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
 )
 
 // Compilation is synchronous; this state has one owner and freezes each source
 // read the first time it is used, including shared base catalogs and patches.
 type inputState struct {
+	trees           map[string]material.FileTree
+	usedTrees       map[string]bool
 	revisions       []*catalog.SourceRevision
 	source          catalog.ContextDataProvider
 	files           map[string][]byte
@@ -29,7 +32,7 @@ type inputState struct {
 }
 
 func newInputState() *inputState {
-	return &inputState{files: map[string][]byte{}, directories: map[string][]string{},
+	return &inputState{trees: map[string]material.FileTree{}, usedTrees: map[string]bool{}, files: map[string][]byte{}, directories: map[string][]string{},
 		usedFiles: map[string]bool{}, usedDirectories: map[string]bool{}}
 }
 
@@ -110,6 +113,9 @@ func (state *inputState) snapshot(definitionPath, environmentPath string) InputS
 	for _, name := range sortedKeys(state.directories) {
 		result.Directories = append(result.Directories, InputDirectory{Path: name, Entries: append([]string{}, state.directories[name]...)})
 	}
+	for _, name := range sortedKeys(state.trees) {
+		result.Trees = append(result.Trees, material.CloneFileTrees([]material.FileTree{state.trees[name]})[0])
+	}
 	return result
 }
 
@@ -138,6 +144,23 @@ func validateInputSnapshot(snapshot InputSnapshot) error {
 	}
 	files := map[string]bool{}
 	var total int64
+	previousTree := ""
+	for _, tree := range snapshot.Trees {
+		if tree.Path <= previousTree {
+			return e.New(e.CodeInvalidCatalog, "snapshot trees must be sorted and unique")
+		}
+		previousTree = tree.Path
+		if err := material.ValidateFileTrees([]material.FileTree{tree}); err != nil {
+			return err
+		}
+		entries += len(tree.Entries)
+		for _, entry := range tree.Entries {
+			total += entry.Size
+		}
+	}
+	if entries > catalog.MaxCatalogDirectoryEntries || total > catalog.MaxCatalogTotalBytes {
+		return e.New(e.CodeInvalidCatalog, "input snapshot trees exceed bounds")
+	}
 	previous := ""
 	for _, file := range snapshot.Files {
 		if err := validateInputPath(file.Path); err != nil {

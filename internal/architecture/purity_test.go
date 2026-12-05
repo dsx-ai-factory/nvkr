@@ -80,6 +80,8 @@ var allowedIdentityImports = map[string]bool{
 	"github.com/google/go-containerregistry/pkg/name": true,
 	modulePath + "/pkg/nvkr/canonical":                true,
 	modulePath + "/pkg/nvkr/catalog":                  true,
+	// Inventory identity uses ProducerBinding.Clone/Validate; neither observes the host.
+	modulePath + "/pkg/nvkr/derivedoutput":            true,
 	modulePath + "/pkg/nvkr/definition":               true,
 	modulePath + "/pkg/nvkr/errors":                   true,
 	modulePath + "/pkg/nvkr/execution":                true,

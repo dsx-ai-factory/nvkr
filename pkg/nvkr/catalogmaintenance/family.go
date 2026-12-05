@@ -271,10 +271,18 @@ func bumpFamily(ctx context.Context, configPath, familyName, generatorVersion st
 	}
 	retired := map[string]bool{}
 	manifests := map[string]bool{}
+	var registryCandidates []string
 	for name := range snapshot.files {
 		if filepath.Base(name) == catalog.RegistryFile {
-			guards = append(guards, filepath.Join(filepath.Dir(name), "."+catalog.LockFile+".lock"))
+			registryCandidates = append(registryCandidates, name)
 		}
+	}
+	registries, err := catalog.FilterProducerFilesContext(ctx, snapshot.root, registryCandidates)
+	if err != nil {
+		return result, err
+	}
+	for _, name := range registries {
+		guards = append(guards, filepath.Join(filepath.Dir(name), "."+catalog.LockFile+".lock"))
 	}
 	for _, member := range config.Family.Catalogs {
 		paths[filepath.Join(member.Catalog, catalog.LockFile)] = true

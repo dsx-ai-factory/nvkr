@@ -6,6 +6,8 @@ package delivery
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -42,9 +44,13 @@ type S3ObjectStoreOptions struct {
 	RoleARN, SessionName                                              string
 	TokenSource                                                       func(context.Context) ([]byte, error)
 	Credentials                                                       *aws.Credentials
-	OperationTimeout, CleanupTimeout                                  time.Duration
-	PartSizeBytes                                                     int64
-	MaxAttempts, MaxUploadAttempts                                    int
+	// RootCAs, when set, is the only trust for the endpoint's TLS certificate:
+	// an operator's throwaway local service names its own CA at run time. A boot
+	// phase also uses it as the only trust for its serving origin.
+	RootCAs                          *x509.CertPool
+	OperationTimeout, CleanupTimeout time.Duration
+	PartSizeBytes                    int64
+	MaxAttempts, MaxUploadAttempts   int
 }
 
 type s3ObjectAPI interface {
@@ -81,6 +87,9 @@ func newS3ObjectStore(ctx context.Context, options S3ObjectStoreOptions) (Object
 	}
 	transport := base.Clone()
 	transport.ResponseHeaderTimeout = min(30*time.Second, options.OperationTimeout)
+	if options.RootCAs != nil {
+		transport.TLSClientConfig = &tls.Config{RootCAs: options.RootCAs, MinVersion: tls.VersionTLS12}
+	}
 	lifetime, cancel := context.WithTimeout(ctx, options.OperationTimeout)
 	client := &http.Client{Transport: objectMetadataTransport{readbudget.Transport(ctx, transport)}, Timeout: options.OperationTimeout + options.CleanupTimeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -134,6 +143,10 @@ func admitObjectOptions(o S3ObjectStoreOptions) (S3ObjectStoreOptions, error) {
 	workload := o.RoleARN != "" && o.TokenSource != nil
 	if explicit == workload || (explicit && (o.RoleARN != "" || o.TokenSource != nil)) || (!explicit && !workload) || !objectText(o.RoleARN) || !objectText(o.SessionName) {
 		return o, e.New(e.CodeTrustPolicyMissing, "select exactly one temporary S3 identity")
+	}
+	// An operator CA accompanies only an operator-supplied identity.
+	if workload && o.RootCAs != nil {
+		return o, e.New(e.CodeUsage, "an explicit S3 root CA requires explicit temporary credentials")
 	}
 	if workload {
 		parsed, err := arn.Parse(o.RoleARN)
