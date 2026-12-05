@@ -25,8 +25,11 @@ Family mode defaults to a 15-minute timeout; `--timeout` overrides it.
 
 With `--catalog`, `--all` retains its single-catalog meaning: `catalog bump --all --catalog PATH` updates
 all sources in that catalog and does not enroll any other catalog. Family mode requires one family
-name and no catalog path; `--data` and `--dir` remain aliases for `--catalog`. Family mode uses the
+name and no catalog path; `--data` and `--dir` remain deprecated aliases for `--catalog`. Family mode uses the
 policy's explicit roots rather than discovering repositories by URL.
+The legacy `--runtime` flag on `catalog pin`, `bump`, and `pin-artifacts` is deprecated.
+Omit it to use the existing registry transport. It retains its accepted values during the
+two-minor-release window; non-default runtime values still fail before catalog reads.
 The scheduled `catalog refresh` workflow retains its existing selected-source behavior.
 
 The maintained NVKE family selects 20 source roles across four domain catalogs used by the maintained Plans.
