@@ -187,7 +187,7 @@ func openTektonRuntime(ctx context.Context, options TektonTaskOptions) (*tektonR
 			break
 		}
 	}
-	decoded, _, err := decodePackedPlan(ctx, raw)
+	decoded, _, err := DecodePackedPlanContext(ctx, raw)
 	if err != nil {
 		return nil, e.Wrap(e.CodePipelineDrift, err, "decoding Tekton Plan")
 	}

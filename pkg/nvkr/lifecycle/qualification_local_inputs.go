@@ -131,14 +131,11 @@ func replayLocalQualificationInputs(ctx context.Context, rawPlan, rawRun, rawInp
 	if err := canonical.UnmarshalExact(rawInputs, &inputs); err != nil {
 		return nil, e.Wrap(e.CodePipelineDrift, err, "local qualification requires exact captured compiler inputs")
 	}
-	var original factory.Plan
-	if err := canonical.UnmarshalExact(rawPlan, &original); err != nil {
-		return nil, e.Wrap(e.CodePipelineDrift, err, "decoding original local Plan")
-	}
-	if err := original.Validate(); err != nil {
+	original, canonicalPlan, err := factory.DecodePackedPlanContext(ctx, rawPlan)
+	if err != nil {
 		return nil, err
 	}
-	if err := admitLocalDiagnosticPlan(&original); err != nil {
+	if err := admitLocalDiagnosticPlan(original); err != nil {
 		return nil, err
 	}
 	compiled, err := factory.CompileSnapshot(ctx, inputs, original.GeneratorVersion)
@@ -179,7 +176,7 @@ func replayLocalQualificationInputs(ctx context.Context, rawPlan, rawRun, rawInp
 	if err := ctx.Err(); err != nil {
 		return nil, e.Wrap(e.CodeTimeout, err, "local input replay canceled")
 	}
-	return &localQualificationInputs{plan: compiled, run: run, planBytes: rawPlan, runBytes: rawRun, inputBytes: rawInputs}, nil
+	return &localQualificationInputs{plan: compiled, run: run, planBytes: canonicalPlan, runBytes: rawRun, inputBytes: rawInputs}, nil
 }
 
 func requireLocalQualificationCommit(root *os.File) error {

@@ -58,7 +58,7 @@ printf '%s/%s/%s\n' "$GOOS" "$GOARCH" "$CGO_ENABLED" > "$6"
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, expanded, err := decodePackedPlan(t.Context(), raw)
+	_, expanded, err := DecodePackedPlanContext(t.Context(), raw)
 	if err != nil || !bytes.Equal(expanded, want) ||
 		!bytes.Contains(raw, []byte(`"storage":"nvkr-plan-packed-v1"`)) {
 		t.Fatal("runner carrier differs from exact compiled Plan", err)

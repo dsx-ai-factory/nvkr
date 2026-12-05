@@ -114,7 +114,7 @@ func TestPlanCarrierRejectsMalformed(t *testing.T) {
 		}), e.CodeUnverifiedRef},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, err := decodePackedPlan(t.Context(), tc.raw)
+			_, _, err := DecodePackedPlanContext(t.Context(), tc.raw)
 			assertFactoryErrorCode(t, err, tc.code)
 		})
 	}
@@ -147,10 +147,53 @@ func TestPlanCarrierExpansionBound(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, _, err = decodePackedPlan(ctx, packed)
+	_, _, err = DecodePackedPlanContext(ctx, packed)
 	assertFactoryErrorCode(t, err, e.CodeTimeout)
 	_, err = marshalPlanCarrier(ctx, plan)
 	assertFactoryErrorCode(t, err, e.CodeTimeout)
+}
+
+func TestPlanCarrierWriterRefusals(t *testing.T) {
+	for _, tc := range []struct {
+		name, message string
+		edit          func(*testing.T, *Plan)
+	}{
+		{"expanded bound", "expanded Plan exceeds", func(t *testing.T, plan *Plan) {
+			// Exercise the packer's bound independently of semantic Plan validation.
+			// Each repeated snapshot counts even though interning would remove it.
+			build := plan.Builds[0]
+			count := int(MaxPlanBytes)/len(mustCanonical(t, build)) + 1
+			plan.Builds = make([]BuildPlan, count)
+			for i := range plan.Builds {
+				plan.Builds[i] = build
+			}
+			if int64(len(mustCanonical(t, plan))) <= MaxPlanBytes {
+				t.Fatal("fixture does not exceed expanded bound")
+			}
+		}},
+		{"conflicting snapshots", "catalog identity names different snapshots", func(t *testing.T, plan *Plan) {
+			first := plan.Builds[0]
+			second := first
+			// A shallow copy suffices: only the independent metadata value changes.
+			snapshot := *first.CatalogSnapshot
+			snapshot.Metadata.Name += "-different"
+			second.CatalogSnapshot = &snapshot
+			plan.Builds = []BuildPlan{first, second}
+		}},
+		{"no builds", "Plan carrier has no builds", func(_ *testing.T, plan *Plan) {
+			plan.Builds = nil
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan := githubTestPlan(t)
+			tc.edit(t, plan)
+			_, err := marshalPlanCarrier(t.Context(), plan)
+			assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+			if !strings.Contains(err.Error(), tc.message) {
+				t.Fatal("another guard masked the writer refusal", err)
+			}
+		})
+	}
 }
 
 func TestPlanCarrierMaintained(t *testing.T) {
@@ -166,7 +209,7 @@ func TestPlanCarrierMaintained(t *testing.T) {
 			if err != nil || len(packed) >= len(before) {
 				t.Fatal("maintained carrier did not shrink", err)
 			}
-			loaded, expanded, err := decodePackedPlan(t.Context(), packed)
+			loaded, expanded, err := DecodePackedPlanContext(t.Context(), packed)
 			if err != nil || !bytes.Equal(expanded, before) || !bytes.Equal(mustCanonical(t, loaded), before) {
 				t.Fatal("maintained carrier changed canonical Plan", err)
 			}
@@ -237,7 +280,7 @@ func TestTektonPlanCarrierPreservesIdentity(t *testing.T) {
 	if !bytes.Equal(transported, bundle.Files[tektonPlanPath]) {
 		t.Fatal("ConfigMaps do not carry the complete compact Plan")
 	}
-	loaded, expanded, err := decodePackedPlan(t.Context(), transported)
+	loaded, expanded, err := DecodePackedPlanContext(t.Context(), transported)
 	if err != nil || !bytes.Equal(expanded, before) {
 		t.Fatal("Tekton carrier changed canonical bytes", err)
 	}

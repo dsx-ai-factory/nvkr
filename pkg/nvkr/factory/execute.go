@@ -65,7 +65,7 @@ func loadPlanDocumentIdentity(ctx context.Context, path string, typed bool) (*Pl
 		string(fields["storage"]) != `"`+packedPlanStorage+`"` {
 		return loadPlanTreeIdentity(ctx, path, raw)
 	}
-	plan, packed, err := decodePackedPlan(ctx, raw)
+	plan, packed, err := DecodePackedPlanContext(ctx, raw)
 	if err != nil {
 		return nil, "", "", err
 	}

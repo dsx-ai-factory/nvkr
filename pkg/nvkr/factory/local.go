@@ -885,7 +885,7 @@ func prepareLocalRunners(ctx context.Context, plan *Plan, options LocalRunOption
 		}
 		runners[platform] = output
 	}
-	raw, err := marshalPlanCarrier(ctx, plan)
+	raw, err := MarshalPlanCarrierContext(ctx, plan)
 	if err != nil {
 		return nil, err
 	}

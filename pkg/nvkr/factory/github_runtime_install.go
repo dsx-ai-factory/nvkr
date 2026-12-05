@@ -21,8 +21,8 @@ const githubRuntimeInputDirectory = ".nvkr/runtime-inputs"
 
 const githubRuntimeExportDirectory = ".nvkr/runtime-export"
 
-// StageGitHubRuntimeInputs prepares the two-file same-Run carrier. Its Plan is
-// compact carrier expands to canonical Plan bytes; the manifest describes the
+// StageGitHubRuntimeInputs prepares the two-file same-Run carrier. Its compact
+// Plan expands to canonical Plan bytes; the manifest describes the
 // reconstructed bundle.
 func StageGitHubRuntimeInputs(ctx context.Context, plan *Plan, root string) error {
 	bundle, err := checkedGitHubRuntimeInputs(ctx, plan, root)
@@ -90,7 +90,7 @@ func installGitHubRuntimeInputs(ctx context.Context, baseline *Plan, root string
 	if err != nil {
 		return err
 	}
-	fresh, _, err := decodePackedPlan(ctx, staged["plan.json"])
+	fresh, _, err := DecodePackedPlanContext(ctx, staged["plan.json"])
 	if err != nil {
 		return e.Wrap(e.CodePipelineDrift, err, "decoding staged runtime Plan")
 	}

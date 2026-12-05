@@ -22,6 +22,21 @@ type packedPlanCarrier struct {
 	Catalogs planFields `json:"catalogs"`
 }
 
+// MarshalPlanCarrierContext validates a Plan and encodes its compact transport.
+// The result is descriptive input, not execution or artifact authority.
+func MarshalPlanCarrierContext(ctx context.Context, plan *Plan) ([]byte, error) {
+	if ctx == nil || plan == nil {
+		return nil, e.New(e.CodeUsage, "Plan carrier requires a context and Plan")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, e.Wrap(e.CodeTimeout, err, "packing Plan canceled")
+	}
+	if err := plan.Validate(); err != nil {
+		return nil, err
+	}
+	return marshalPlanCarrier(ctx, plan)
+}
+
 // marshalPlanCarrier interns build catalogs without changing the Plan schema.
 // Callers admit the Plan and their execution capability before rendering.
 func marshalPlanCarrier(ctx context.Context, plan *Plan) ([]byte, error) {
@@ -45,6 +60,9 @@ func marshalPlanCarrier(ctx context.Context, plan *Plan) ([]byte, error) {
 	var builds []planFields
 	if err := json.Unmarshal(root["builds"], &builds); err != nil {
 		return nil, e.Wrap(e.CodePipelineDrift, err, "packing Plan builds")
+	}
+	if len(builds) == 0 {
+		return nil, e.New(e.CodePipelineDrift, "Plan carrier has no builds")
 	}
 	carrier := packedPlanCarrier{Storage: packedPlanStorage, Plan: root, Catalogs: planFields{}}
 	for _, build := range builds {
@@ -79,10 +97,12 @@ func marshalPlanCarrier(ctx context.Context, plan *Plan) ([]byte, error) {
 	return packed, nil
 }
 
-// decodePackedPlan admits the compact carrier and legacy canonical Plans.
+// DecodePackedPlanContext validates compact carriers and legacy canonical Plans.
 // The returned bytes always describe the complete canonical Plan, never the
 // carrier; callers must not substitute transport integrity for Plan identity.
-func decodePackedPlan(ctx context.Context, raw []byte) (*Plan, []byte, error) {
+// Its results are descriptions, not execution or artifact receipts. It accepts
+// already captured bytes so held-file readers need not reopen an untrusted path.
+func DecodePackedPlanContext(ctx context.Context, raw []byte) (*Plan, []byte, error) {
 	if ctx == nil {
 		return nil, nil, e.New(e.CodeUsage, "Plan carrier requires a context")
 	}

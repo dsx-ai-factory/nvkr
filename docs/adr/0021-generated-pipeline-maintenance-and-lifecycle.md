@@ -342,6 +342,10 @@ Digest remain unchanged; transport bytes are not substituted for identity bytes.
 GitLab, Tekton, local helper files and GitHub runtime handoffs use this carrier. Canonical exports and
 projection requests retain their existing representation. Tekton carrier resources use a distinct name
 suffix so unchanged Plan identity cannot collide with immutable resources from the previous encoding.
+Local qualification decodes the captured carrier bytes through the factory owner and retains the
+expanded canonical Plan in transported evidence. OS validation exports canonical JSON through the
+Plan loader before selecting its toolchain. Existing GitLab/Tekton bundles remain loadable but report
+generated-file drift until regenerated with the carrier writer.
 The encoded carrier and its expanded Plan are both bounded; repeated snapshots count toward the full
 expanded Plan limit before allocation. The bound raise is independent. A canonical-schema reduction
 is deferred and revisited only if expanded Plans approach that raised limit. This storage contract
