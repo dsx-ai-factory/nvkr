@@ -100,8 +100,10 @@ type LocalRunResult struct {
 	diskPublicationWait    sync.WaitGroup
 	diskCompletions        []diskProducerCompletion
 	materialConsumptions   map[string]producerConsumption
-	internalExecutables    map[string]*pipeline.ProducedExecutable
-	internalToolEvidence   map[string]map[string]string
+	// runPlan is the executed Plan, which carries a profile Run's invocation.
+	runPlan              *Plan
+	internalExecutables  map[string]*pipeline.ProducedExecutable
+	internalToolEvidence map[string]map[string]string
 }
 
 // QualificationLane returns the evidence lane recorded by this local execution.
@@ -133,13 +135,15 @@ type localProducerSessionCloser interface {
 // The caller owns the returned result and must Close it after observation.
 func RunLocal(ctx context.Context, plan *Plan, options LocalRunOptions) (*LocalRunResult, error) {
 	options = withLocalDefaults(options)
+	deps := productionLocalRunDeps()
+	applyLocalBootMock(plan, &options, &deps)
 	if hasLocalVMBuild(plan) && !options.DryRun {
-		return runLocal(ctx, plan, options, productionLocalRunDeps())
+		return runLocal(ctx, plan, options, deps)
 	}
 	if err := AdmitLocal(ctx, plan, options); err != nil {
 		return nil, err
 	}
-	return runLocal(ctx, plan, options, productionLocalRunDeps())
+	return runLocal(ctx, plan, options, deps)
 }
 
 // AdmitLocal verifies every workspace-independent capability before the caller
@@ -312,7 +316,7 @@ func runLocal(ctx context.Context, plan *Plan, options LocalRunOptions, deps loc
 	options.Progress.Start(progressMode)
 	result = &LocalRunResult{SchemaVersion: LocalRunSchemaVersion,
 		Qualification: TierLocalExecution, PlanDigest: planDigest,
-		Workspace: filepath.ToSlash(options.Workspace)}
+		Workspace: filepath.ToSlash(options.Workspace), runPlan: plan}
 	owner := result
 	if hasLocalVMBuild(plan) {
 		options.materialOwner = owner
@@ -563,6 +567,10 @@ func localSigningKeyPath() (string, error) {
 // is available. Reject its package operation before runtime, source or workspace
 // work; raw disk execution and static Plan inspection remain supported.
 func admitLocalDiskPublication(plan *Plan) error {
+	// The mock disk reuses the in-process ARC packager below; see local_boot_mock.go.
+	if localBootMock(plan) {
+		return nil
+	}
 	for _, node := range plan.Graph.Nodes {
 		if node.Kind == NodePackage && node.PackageKind == PackageDiskImage {
 			return e.New(e.CodeEngineCapability,
@@ -673,7 +681,8 @@ func runLocalNode(ctx context.Context, plan *Plan, node Node, options LocalRunOp
 		return result, nil
 	}
 	// Producer operations own safe replacement and reusable source receipts.
-	if node.IRNode == "" {
+	// A mock disk's package outputs were written by its evidence operation.
+	if _, role := localMockDiskNode(plan, node); node.IRNode == "" && role != "package" {
 		if err := resetFactoryNodeOutputs(plan, node, options.Workspace); err != nil {
 			return result, err
 		}
@@ -684,6 +693,8 @@ func runLocalNode(ctx context.Context, plan *Plan, node Node, options LocalRunOp
 	defer stopHeartbeat()
 	if directPacker {
 		err = populateDiskProducerCompletion(ctx, plan, node.ID, owner, deps.executeDisk)
+	} else if _, role := localMockDiskNode(plan, node); role != "" {
+		err = completeLocalMockDisk(ctx, plan, node, options.Workspace, owner, options.Stdout)
 	} else if IsObjectPublicationNode(plan, node.ID) {
 		if options.ObjectPublication == nil {
 			err = e.New(e.CodeEngineCapability, "local object publication requires its lifecycle executor")
@@ -781,14 +792,18 @@ func admitLocalPlanBase(ctx context.Context, plan *Plan) error {
 	if err := rejectUnsupportedLocalPlanRequirements(plan, "local factory execution"); err != nil {
 		return err
 	}
-	if err := rejectBootPublicationRoute(plan, "local execution"); err != nil {
+	if plan.Environment.LocalPublication == nil {
+		if err := rejectBootPublicationRoute(plan, "local execution"); err != nil {
+			return err
+		}
+	} else if err := admitBootPublicationRoute(plan); err != nil {
 		return err
 	}
-	// The local profile copies full mirrors itself; selective boot was refused above.
+	// The local profile runs its own object copies and boot phases.
 	if plan.Environment.Publication != nil && len(plan.Environment.Publication.ObjectStores) != 0 && plan.Environment.LocalPublication == nil {
 		return e.New(e.CodeEngineCapability, "required object-store publication uses GitHub execution")
 	}
-	if PerOutputPublication(plan) {
+	if PerOutputPublication(plan) && plan.Environment.LocalPublication == nil {
 		return e.New(e.CodeEngineCapability, "per-output publication requires GitHub execution")
 	}
 	if len(plan.Environment.GitHubRunners) > 0 {

@@ -207,8 +207,8 @@ exact output names, kinds and Build identities. Runtime package digests enter th
 Ordinary composite-owned outputs select the root and its complete material closure. The standalone
 inventory remains a required signed Release member, packaged at `artifacts/inventory.yaml` in gzip tar.
 Saved producer-less records retain their original meaning; current authoring rejects that syntax.
-[ADR-34](docs/adr/0034-management-cluster-bundle-inputs.md) also designs catalog-file capture and nested
-material staging for consuming tools; the ADR distinguishes implemented capabilities from remaining acceptance.
+[ADR-34](docs/adr/0034-management-cluster-bundle-inputs.md) also defines implemented catalog-file capture and nested
+material staging for consuming tools.
 _Avoid_: Release readback, unsigned description, source producer
 
 **Management-cluster bundle**:
@@ -482,9 +482,9 @@ lane is `pipeline-attested`; the `qualified` reproduction and release lane is re
 output uses `static-unqualified`; local execution uses `unqualified-local-execution`.
 Under the contract, locally signed publications under the local publication profile use
 `unqualified-local-execution`, limited to artifact-publication and selected-boot scopes and never release.
-Ephemeral-key signing and artifact-publication verification in that lane are implemented; selected-boot
-consumption and the other local signers are deferred and fail closed. ADR-16's implemented local
-qualification rehearsal signs locally in that lane under its own rules.
+Ephemeral-key signing, artifact-publication verification and selected-boot consumption in that lane are
+implemented; selected boot is proven only with a test-only mock disk, and the other local signers are deferred
+and fail closed. ADR-16's implemented local qualification rehearsal signs locally in that lane under its own rules.
 The internal per-artifact labels `unqualified`, `qualified-execution` and `profile-free-acquisition`
 remain separate; current consumers reject `qualified-execution`.
 _Avoid_: Build category, signing mode, release status
@@ -668,7 +668,7 @@ builder type is `pinned-tool` and it belongs to the existing `wrapped-build` sou
 acquisition of the tool. Defined in [ADR-27](docs/adr/0027-pinned-tool-producers.md), which owns its
 [Build identity](docs/adr/0027-pinned-tool-producers.md#2-logical-identity-covers-the-tool-its-arguments-and-its-inputs),
 [execution](docs/adr/0027-pinned-tool-producers.md#3-execution-offline-isolated-fixed),
-[inputs](docs/adr/0027-pinned-tool-producers.md#4-declared-inputs-are-typed-material-bindings) and
+[inputs](docs/adr/0027-pinned-tool-producers.md#4-declared-inputs-are-captured-files-and-typed-material-bindings) and
 [outputs](docs/adr/0027-pinned-tool-producers.md#5-outputs-one-file-or-a-producer-written-oci-layout);
 the file form and one layout root with its explicit regular-file material closure are implemented.
 AICR layouts pass a fixed, separately owned post-render integrity check before packaging.
