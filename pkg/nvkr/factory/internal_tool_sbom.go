@@ -24,11 +24,20 @@ func ComputeInternalToolSBOM(ctx context.Context, plan *Plan, nodeID string, std
 	if err := validateInternalToolSBOMNode(plan, node); err != nil {
 		return err
 	}
-	if err := admitGitHubNodePlatform(plan, node, runtime.GOOS+"/"+runtime.GOARCH); err != nil {
+	if err := admitInternalToolSBOMPlatform(node, runtime.GOOS+"/"+runtime.GOARCH); err != nil {
 		return err
 	}
 	_, artifacts := planIndex(plan)
 	return executeSBOM(ctx, plan, node, artifacts, stdout)
+}
+
+// The owning Run admits its transport. This offline child checks the utility's
+// exact native platform, independent of any hosted runner labels in the Plan.
+func admitInternalToolSBOMPlatform(node Node, observed string) error {
+	if (node.Platform != "linux/amd64" && node.Platform != "linux/arm64") || observed != node.Platform {
+		return e.New(e.CodeEngineCapability, "internal tool SBOM %q requires native helper platform %s; observed %s", node.ID, node.Platform, observed)
+	}
+	return nil
 }
 
 func validateInternalToolSBOMNode(plan *Plan, node Node) error {

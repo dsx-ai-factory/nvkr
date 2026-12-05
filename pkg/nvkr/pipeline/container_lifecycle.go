@@ -21,6 +21,11 @@ import (
 // operations. It rechecks admitted images before run/create and dispatches through
 // the configured runtime pathname.
 func runContainerRuntime(opts RunOptions, args ...string) error {
+	if opts.RuntimeTool != nil && len(args) > 0 && (args[0] == "run" || args[0] == "create") {
+		if _, err := opts.RuntimeTool.BindingContext(opts.ctx()); err != nil {
+			return err
+		}
+	}
 	if opts.preparedImage != nil && len(args) > 0 && (args[0] == "run" || args[0] == "create") {
 		image := opts.preparedImage
 		if err := image.RequireFor(opts.ctx(), opts.Runtime, image.subject, image.platform); err != nil {

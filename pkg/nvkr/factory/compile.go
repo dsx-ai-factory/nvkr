@@ -285,6 +285,24 @@ func compileWithTargetStacksForExports(ctx context.Context, definition authored.
 	if len(runtimeSourceCommit) == 1 {
 		plan.RuntimeSourceCommit = runtimeSourceCommit[0]
 	}
+	for _, tool := range definition.InternalTools {
+		selection := internalToolSelection(tool)
+		selectedStack := stack
+		if selected := targetStacks[selection.Name]; selected != nil {
+			selectedStack = selected
+		}
+		build, err := compileOutputBuild(selection, delivery, selectedStack)
+		if err != nil {
+			return nil, err
+		}
+		plan.Builds = append(plan.Builds, build)
+	}
+	runtimes, err := runtimeProducerSelections(definition, plan.Builds)
+	if err != nil {
+		return nil, err
+	}
+	internalBuilds := plan.Builds
+	plan.Builds = nil
 	// Inventory inputs can name only chart/image packages. Compile those exact
 	// output requirements before binding inventory-containing bundle graphs.
 	buildsByOutput := make(map[string][]BuildPlan, len(definition.Outputs))
@@ -310,7 +328,7 @@ func compileWithTargetStacksForExports(ctx context.Context, definition authored.
 			}
 
 			for _, selection := range nativeOutputSelections(target) {
-				build, err := compileOutputBuildWithInventories(selection, delivery, targetStack, bindings)
+				build, err := compileOutputBuildWithInventories(selection, delivery, targetStack, bindings, runtimes)
 				if err != nil {
 					return nil, err
 				}
@@ -324,18 +342,7 @@ func compileWithTargetStacksForExports(ctx context.Context, definition authored.
 	for _, target := range definition.Outputs {
 		plan.Builds = append(plan.Builds, buildsByOutput[target.Name]...)
 	}
-	for _, tool := range definition.InternalTools {
-		selection := internalToolSelection(tool)
-		selectedStack := stack
-		if selected := targetStacks[selection.Name]; selected != nil {
-			selectedStack = selected
-		}
-		build, err := compileOutputBuild(selection, delivery, selectedStack)
-		if err != nil {
-			return nil, err
-		}
-		plan.Builds = append(plan.Builds, build)
-	}
+	plan.Builds = append(plan.Builds, internalBuilds...)
 	selections, err := plan.selectedCatalogs()
 	if err != nil {
 		return nil, err

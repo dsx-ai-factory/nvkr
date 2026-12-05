@@ -7,7 +7,7 @@ A generated Plan is a frozen record of the selected inputs and operations. GitHu
 Start at an execution job in `.github/workflows/nvkr-run-nvke.yml`. Its `Producer commands` comment names `.github/nvkr-plan-store/index.json` and the job key. In that index:
 
 1. Find the job key under `jobs`. Each variant lists its `workflows`: bundle names and actual workflow files, including partition workers. Identical operations share one variant across bundles.
-2. Each `operations` entry names the factory `node` and execution `step`. A disk job has several operations under its shared `run-disk` step. Composite actions can contain the step; follow the workflow's local `uses` path to inspect its wrapper.
+2. Each `operations` entry names the factory `node` and execution `step`. A disk job has several operations under its shared `run-disk` step. A Run-built runtime job uses `run-runtime` to retain the original production receipt through every consumer, including fixed verification. Composite actions can contain the step; follow the workflow's local `uses` path to inspect its wrapper.
 3. `target`, `producer` and `record` identify the frozen producer instruction. `scripts` lists its exact raw script files. Open `record` for the ordered command operands, inline component configuration, source pins, environment, working directory, network, material and toolchain bindings. Operations without a producer execute NVKR's typed helpers rather than a catalog script.
 4. Find a script's store-relative `file` under `objects` in the same index to see its full SHA-256 and every bundle sharing those bytes. Different suffixes are different variants, even when their logical names match.
 
@@ -40,7 +40,7 @@ The `nvkr-plan-tree-v3` format omits the artifact graph. Loading derives it from
 with the existing compiler, checks the root's typed `graphDigest`, and validates the complete reconstructed
 Plan against its manifest identity. Use `nvkr run graph` to inspect the graph; packed exports retain it in full.
 V1 and v2 trees remain readable, and regeneration retires their stored graph objects. Graph omission reduces
-the committed tree, not the packed Plan size or its 8 MiB limit.
+the committed tree, not the packed Plan size or its 16 MiB limit.
 
 Plan and step names remain stable when their bytes change. Environment records include the bundle name.
 Static Environments can share output records when only their bindings differ. For `githubRuntimePlan`

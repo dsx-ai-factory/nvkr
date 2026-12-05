@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:6dc0b3191acc4a8ba4a45aff058bebd794048d314bf78ef4589dcb5cf89a6d68",
-  "catalogDigest": "sha256:d3734481c55c59d2e58ed45f3a184b0f6775af191aae1c6aeb71bf8823893a50",
+  "catalogDigest": "sha256:008f263499e908c95e9975b596e9d584ac9060e6af51103e395c6d20b30293c9",
   "components": [
     "nktp-collector-image"
   ],
@@ -29,7 +29,7 @@
     "platform": "linux/amd64",
     "schemaVersion": "nvkr.dev/ir/v4"
   },
-  "name": "nktp-collector-image",
+  "name": "nktp-collector-image/linux/amd64",
   "platform": "linux/amd64",
   "resolvedComponents": [
     {

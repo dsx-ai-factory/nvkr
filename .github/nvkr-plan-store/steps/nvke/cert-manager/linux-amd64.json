@@ -1,0 +1,59 @@
+{
+  "buildDigest": "sha256:55a241202e14444640212c30aca0b4fe9f14b8c56b41bc3219b8070d3354b69e",
+  "catalogDigest": "sha256:008f263499e908c95e9975b596e9d584ac9060e6af51103e395c6d20b30293c9",
+  "components": [
+    "cert-manager-chart"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifact": "https://charts.jetstack.io/charts/cert-manager-v1.21.1.tgz",
+        "artifactPath": "cert-manager-chart",
+        "component": "cert-manager-chart",
+        "digest": "sha256:c27101f3f3e2349fb4a9e704316105bf7b52ad73b8c8257d3498ef7f2f6a4adc",
+        "id": "pull-cert-manager-chart",
+        "kind": "pull",
+        "network": "default",
+        "outputType": "raw",
+        "platform": "linux/amd64",
+        "version": "1.21.1"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "pull-cert-manager-chart"
+        ]
+      }
+    ],
+    "platform": "linux/amd64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "cert-manager",
+  "platform": "linux/amd64",
+  "resolvedComponents": [
+    {
+      "Name": "cert-manager-chart",
+      "commit": "24e33194fb39488eff2bbf10c6dc640f407cad44",
+      "fromSource": false,
+      "outputType": "raw",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:c27101f3f3e2349fb4a9e704316105bf7b52ad73b8c8257d3498ef7f2f6a4adc",
+          "arm64": "sha256:c27101f3f3e2349fb4a9e704316105bf7b52ad73b8c8257d3498ef7f2f6a4adc"
+        },
+        "evidence": {
+          "none": true
+        },
+        "url": "https://charts.jetstack.io/charts/cert-manager-v1.21.1.tgz"
+      },
+      "repo": "https://github.com/cert-manager/cert-manager",
+      "sourceDateEpoch": 1785322488,
+      "tag": "v1.21.1"
+    }
+  ]
+}
