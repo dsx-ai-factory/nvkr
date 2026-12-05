@@ -21,49 +21,9 @@ var argumentNotation = regexp.MustCompile(`^(?:(?:<[a-z][a-z0-9.-]*>|\[[a-z][a-z
 // their legacy spelling is removed, with command tests covering conversion.
 // Keep a blank line between rows so gofmt does not realign neighboring entries.
 var interfaceExceptions = map[string]string{
-	"catalog bump | R03 | --data": "P08: catalog aliases",
-
-	"catalog bump | R03 | --dir": "P08: catalog aliases",
-
-	"catalog digest | R03 | --data": "P08: catalog aliases",
-
-	"catalog digest | R03 | --dir": "P08: catalog aliases",
-
-	"catalog find | R03 | --data": "P08: catalog aliases",
-
-	"catalog find | R03 | --dir": "P08: catalog aliases",
-
-	"catalog index | R03 | --data": "P08: catalog aliases",
-
-	"catalog index | R03 | --dir": "P08: catalog aliases",
-
-	"catalog list | R03 | --data": "P08: catalog aliases",
-
-	"catalog list | R03 | --dir": "P08: catalog aliases",
-
-	"catalog pin | R03 | --data": "P08: catalog aliases",
-
-	"catalog pin | R03 | --dir": "P08: catalog aliases",
-
-	"catalog pin-artifacts | R03 | --data": "P08: catalog aliases",
-
-	"catalog pin-artifacts | R03 | --dir": "P08: catalog aliases",
-
 	"catalog pin-artifacts | R07 | --arch": "P14: platform and Run inputs",
 
 	"catalog refresh | R04 | --json": "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
-
-	"catalog inspect | R03 | --data": "P08: catalog aliases",
-
-	"catalog inspect | R03 | --dir": "P08: catalog aliases",
-
-	"catalog validate | R03 | --data": "P08: catalog aliases",
-
-	"catalog validate | R03 | --dir": "P08: catalog aliases",
-
-	"definition init | R03 | --data": "P08: catalog aliases",
-
-	"definition init | R03 | --dir": "P08: catalog aliases",
 
 	"definition init | R04 | --format packaging": "P12: output format",
 
@@ -73,19 +33,11 @@ var interfaceExceptions = map[string]string{
 
 	"release browse | R04 | --kind packaging": "P12: output format",
 
-	"resolve | R03 | --data": "P08: catalog aliases",
-
-	"resolve | R03 | --dir": "P08: catalog aliases",
-
-	"resolve | R05 | --output projection": "P06: resolve view",
-
 	"run check-artifacts | R03 | --policy": "P10: qualification policy",
 
 	"run check-artifacts | R10 | --no-color missing": "P15: presentation and arguments",
 
 	"run check-artifacts | R10 | --ui missing": "P15: presentation and arguments",
-
-	"run generate | R06 | --runtime boolean": "P07: runtime plan",
 
 	"run inspect | R04 | --json": "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
 
