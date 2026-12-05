@@ -15,14 +15,16 @@ import (
 // publication root (ADR-26 §4). Attribution is descriptive membership inside
 // the authenticated record; it grants no member-scoped authority.
 type CompositionRecord struct {
-	OwnedOutputs              []DefinitionOutput       `json:"ownedOutputs,omitempty"`
-	Kind                      string                   `json:"kind"`
-	Metadata                  Metadata                 `json:"metadata"`
-	Members                   []MemberIdentity         `json:"members"`
-	Variants                  []DeclaredVariant        `json:"variants,omitempty"`
-	DerivedOutputs            []CompositeDerivedOutput `json:"derivedOutputs,omitempty"`
-	EffectiveDefinitionDigest string                   `json:"effectiveDefinitionDigest"`
-	Outputs                   []OutputAttribution      `json:"outputs"`
+	OwnedOutputs              []DefinitionOutput        `json:"ownedOutputs,omitempty"`
+	Kind                      string                    `json:"kind"`
+	Metadata                  Metadata                  `json:"metadata"`
+	Members                   []MemberIdentity          `json:"members"`
+	Variants                  []DeclaredVariant         `json:"variants,omitempty"`
+	DerivedOutputs            []CompositeDerivedOutput  `json:"derivedOutputs,omitempty"`
+	EffectiveDefinitionDigest string                    `json:"effectiveDefinitionDigest"`
+	InternalTools             []InternalToolAttribution `json:"internalTools,omitempty"`
+	InternalToolMembers       []Definition              `json:"internalToolMembers,omitempty"`
+	Outputs                   []OutputAttribution       `json:"outputs"`
 }
 
 // NewCompositionRecord records an admitted composition.
@@ -33,7 +35,7 @@ func NewCompositionRecord(composition Composition) (*CompositionRecord, error) {
 	}
 	return &CompositionRecord{Kind: CompositeKind, Metadata: composition.composite.Metadata, Members: composition.composite.MemberIdentities(),
 		OwnedOutputs: cloneDefinitionOutputs(composition.composite.Outputs),
-		Variants:     cloneVariants(composition.composite.Variants), DerivedOutputs: cloneCompositeDerived(composition.composite.DerivedOutputs), EffectiveDefinitionDigest: digest, Outputs: composition.Attribution()}, nil
+		Variants:     cloneVariants(composition.composite.Variants), DerivedOutputs: cloneCompositeDerived(composition.composite.DerivedOutputs), EffectiveDefinitionDigest: digest, Outputs: composition.Attribution(), InternalTools: composition.InternalToolAttribution(), InternalToolMembers: composition.internalToolMembers()}, nil
 }
 
 // ValidateMembership requires a complete record whose members recompute
@@ -147,7 +149,7 @@ func (record CompositionRecord) validate(definitionDigest string) error {
 			return e.New(e.CodeUnverifiedRef, "composite output %q has no attribution", name)
 		}
 	}
-	return nil
+	return record.validateInternalToolAttribution(nil)
 }
 
 // Validate additionally binds the record to the effective Definition and
@@ -168,6 +170,9 @@ func (record CompositionRecord) Validate(effective Definition, definitionDigest 
 		return e.New(e.CodeUnverifiedRef, "composition record does not bind the effective Definition")
 	}
 	if err := record.validateDerivedEffective(effective); err != nil {
+		return err
+	}
+	if err := record.validateInternalToolAttribution(&effective); err != nil {
 		return err
 	}
 	if err := record.validateOwnedEffective(effective); err != nil {
@@ -208,6 +213,11 @@ func (record *CompositionRecord) Clone() *CompositionRecord {
 	value.Members = append([]MemberIdentity(nil), record.Members...)
 	value.Variants = cloneVariants(record.Variants)
 	value.DerivedOutputs = cloneCompositeDerived(record.DerivedOutputs)
+	value.InternalTools = slices.Clone(record.InternalTools)
+	value.InternalToolMembers = slices.Clone(record.InternalToolMembers)
+	for i := range value.InternalToolMembers {
+		value.InternalToolMembers[i] = value.InternalToolMembers[i].Clone()
+	}
 	value.OwnedOutputs = cloneDefinitionOutputs(record.OwnedOutputs)
 	value.Outputs = append([]OutputAttribution(nil), record.Outputs...)
 	return &value
