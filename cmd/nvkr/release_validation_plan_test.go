@@ -439,7 +439,7 @@ func TestValidateNoLongerTakesPlanFlags(t *testing.T) {
 				ran = true
 				return nil, nil
 			}
-			command := cmdValidateWithRunner(run)
+			command := cmdTestWithRunner(run)
 			configureCommandUsage(command)
 			args := []string{"nvkr", "validate", "--config", "profile.json", flag}
 			if flag != "--plan" {

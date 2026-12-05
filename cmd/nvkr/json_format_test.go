@@ -120,7 +120,7 @@ func TestDocumentInputMigration(t *testing.T) {
 		{[]string{"catalog", "refresh"}, "maintenance-policy", "config"},
 		{[]string{"catalog", "bump"}, "maintenance-policy", "family-config"},
 		{[]string{"catalog", "regenerate-overlays"}, "overlay-inputs", "config"},
-		{[]string{"validate"}, "validation-config", "config"},
+		{[]string{"test"}, "validation-config", "config"},
 	} {
 		for _, spelling := range []string{tc.current, tc.old} {
 			t.Run(strings.Join(tc.path, "/")+"/"+spelling, func(t *testing.T) {

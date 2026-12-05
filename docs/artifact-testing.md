@@ -275,10 +275,10 @@ strict typed model. See ADR-24 for document, catalog and instance limits.
 `timeout` in an entry bounds its test container and cannot exceed the adapter's
 30-minute maximum. Dependency acquisition has its own fixed 30-minute bound; source
 Git commands and cleanup retain their existing independent bounds. A shorter caller
-context wins. `validate --validation-config` retains its separate published-source
+context wins. `test --validation-config` retains its separate published-source
 authentication and capture-only semantics, together with its independently admitted
 complete-local-Run conformance route. New profiles are not reinterpreted as
-`validate --validation-config` documents. A new-format published adapter remains unsupported in
+`test --validation-config` documents. A new-format published adapter remains unsupported in
 this slice.
 
 ### Profile requirements and limits
