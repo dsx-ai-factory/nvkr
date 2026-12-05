@@ -117,7 +117,7 @@ func (grouping *authorityStages) join(node Node, stages []githubStage, owners ma
 // New prerequisites are allowed only when they cannot introduce a back edge.
 func (grouping *authorityStages) joinImagePublications(node Node, stages []githubStage, producers []int) (int, bool) {
 	for candidate, stage := range stages {
-		if stage.DiskOutput != "" || !stageFits(stage, node) {
+		if stage.RuntimeGroup != "" || stage.DiskOutput != "" || !stageFits(stage, node) {
 			continue
 		}
 		compatible := true
@@ -234,7 +234,7 @@ func stageFits(stage githubStage, node Node) bool {
 func (grouping *authorityStages) admits(stage githubStage, node Node) bool {
 	first := stage.Nodes[0]
 	authority := stageAuthorityFor(grouping.plan, node)
-	if stage.DiskOutput != "" || rootToolStage(stage) || first.RunsOn != node.RunsOn ||
+	if stage.RuntimeGroup != "" || stage.DiskOutput != "" || rootToolStage(stage) || first.RunsOn != node.RunsOn ||
 		(authority != authorityProducer && authority != authorityRelease) ||
 		stageAuthorityFor(grouping.plan, first) != authority {
 		return false

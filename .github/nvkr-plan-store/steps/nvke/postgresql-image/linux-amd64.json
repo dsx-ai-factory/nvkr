@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:7417629b1c8ad47479421d19d09caac586f0489befa33cf0c710d24473fbe81c",
-  "catalogDigest": "sha256:846dcc17957d283482e241ed117d4d61060b1a37930c85f2a799e3de717ba092",
+  "catalogDigest": "sha256:f438c60fce2db521ae8e18bbccccbaaa3cc40854e8c9ab9d098b9562bf05ae58",
   "components": [
     "postgresql-image"
   ],
@@ -29,7 +29,7 @@
     "platform": "linux/amd64",
     "schemaVersion": "nvkr.dev/ir/v4"
   },
-  "name": "postgresql-image",
+  "name": "postgresql-image/linux/amd64",
   "platform": "linux/amd64",
   "resolvedComponents": [
     {

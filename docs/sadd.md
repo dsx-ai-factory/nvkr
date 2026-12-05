@@ -394,8 +394,7 @@ and configs in the producer catalog; AICR owns their semantics. Reference bundle
 images. AICR's offline sandbox gets no credentials; Run input reads and publication use separate credentials.
 Secret references are permitted, secret values excluded. Install-time chart archive verification, values
 validation and cluster acceptance stay downstream; seed PostgreSQL awaits NVKE input. Authored file capture,
-manifest identity and staging are implemented; only executable bits enter file-mode identity. The remaining
-extension is not implemented, and no external hosted acceptance follows from the existing inventory contracts. Other
+manifest identity and staging are implemented; only executable bits enter file-mode identity. Native runtime binding, acquired image indexes and inventory production are implemented. Exact two-platform inventory admission remains a design requirement. No external hosted acceptance follows from these contracts. Other
 inventory schemas, fully rendered catalog and installer derivations remain unadmitted and fail closed.
 
 Raw Debian outputs select one ordinary `host-package` producer. Existing sessions, result authentication,
@@ -632,9 +631,13 @@ organizational approval or complete M1–M4 acceptance.
 
 ADR-18 §8 specifies a [local publication profile](adr/0018-pipeline-ir-and-ci-adapter-emission.md#local-publication-profile)
 for real local publication, signing and verification against literal-loopback services. Environment admission,
-generation refusal for every engine and the `unqualified-local-execution` Plan tier are implemented; local
-publishing Runs under the profile and consumer verification in its lane still fail closed until the local signer,
-object-publication executor and harness land.
+generation refusal for every engine and the `unqualified-local-execution` Plan tier are implemented. A publishing
+Linux local Run signs with the ephemeral-key signer, consumer verification in its lane admits only that key, and
+full-mirror copies, per-output publication and selective boot phases run locally; the other signers still fail closed.
+There is no ordinary local disk-to-boot path yet: release builds refuse local disk packaging, which needs the
+deferred grouped executor and a KVM host, and no producer emits an imager boot binding (#516), so the local boot
+proof uses a test-only mock disk producer and an imager boot binding synthesized from the Environment's boot
+selection, neither of which release builds contain (ADR-20 §6).
 
 Full v1 release qualification/tag automation, qualified release authorization and air-gap execution
 remain unavailable. Full disk inventory and material-to-filesystem reconciliation are outside the M3 MVP. Subject-bound
@@ -858,7 +861,13 @@ within one complete Plan, finalizer, Run and Release.
 GitHub stores the complete Plan as a per-bundle index into shared frozen records and byte-exact
 command files. [ADR-21](adr/0021-generated-pipeline-maintenance-and-lifecycle.md#1-the-emitted-pipeline-is-a-generated-artifact-not-an-owned-scaffold)
 owns storage and admission. Loading reconstructs the same canonical Plan before execution;
-Plan and Build identity are unchanged. Stable Plan-record names bind exact bytes through each owning manifest; environment bindings are stored separately in each bundle's targets record. Shared-record updates require coordinated regeneration of all owners. Runtime carriers and Tekton retain the packed canonical
+Plan and Build identity are unchanged. ADR-21's accepted storage contract will replace stored whole-Plan
+summaries and per-file checksums with path/mode ownership, recomputed Plan identity and byte-exact
+generation on the required merge-group tree. Legacy formats retain their checksum checks.
+Navigation will be descriptive, reconstructed on demand and retained as a merge-gate artifact;
+producer Run attachment remains deferred. ADR-21 records implementation status and rollout.
+Environment bindings are stored separately in each bundle's targets record. Shared-record updates require
+coordinated regeneration of all owners. Runtime carriers and Tekton retain the packed canonical
 form; helper consumers stage that form and let the generation owner reconstruct the GitHub bundle.
 [ADR-18 §8](adr/0018-pipeline-ir-and-ci-adapter-emission.md#8-pipeline-attested-generation-and-credential-admission)
 owns the grouping, the jobs that stay in the entry workflow, result forwarding and the proposed signer
@@ -919,6 +928,12 @@ Each component declares one source lane. A hermetic build uses pinned source/too
 disabled. Acquisition fetches pinned upstream bytes and makes no upstream build or signature-verification claim;
 its evidence is `none` unless an upstream evidence reference is declared. Wrapped execution records an external
 build's declared network and privilege (ADR-10).
+
+A consumer can select a source-built internal OCI toolchain instead of a registry image.
+Its Build identity binds the runtime producer's Build Digest and native platform. Local
+execution and generic GitHub generation retain the original runtime receipt through
+all consumers in one process; recorded image IDs cannot restore it. Pinned-tool
+consumers still acquire their executable separately and run offline without credentials.
 
 A direct-Packer VM producer may explicitly request `buildNetwork: default`; the exact Environment must separately
 authorize producer-declared build networking. The permission applies to the full Packer build container and its

@@ -152,6 +152,7 @@ type ArchiveMember struct {
 // Node is one vertex of the build DAG. Field presence depends on Kind; unused
 // fields are omitted from serialization so the digest stays tight.
 type Node struct {
+	ToolchainProducer *RuntimeProducer                   `json:"toolchainProducer,omitempty"`
 	Inventory         *inventoryidentity.ProducerBinding `json:"inventory,omitempty"`
 	Files             []material.FileTree                `json:"files,omitempty"`
 	ImageParentDigest string                             `json:"imageParentDigest,omitempty"`
@@ -243,6 +244,23 @@ type Node struct {
 	OutputType   string            `json:"outputType,omitempty"`   // host-package | oci-image | ...
 	ArtifactPath string            `json:"artifactPath,omitempty"` // built artifact, relative to Workdir
 	Version      string            `json:"version,omitempty"`      // component version (from the pin tag), for packaging
+}
+
+// RuntimeProducer binds a consumer's logical identity to an exact internal build.
+// The execution owner must separately authenticate its original production receipt.
+type RuntimeProducer struct {
+	Name        string `json:"name"`
+	BuildDigest string `json:"buildDigest"`
+	Component   string `json:"component"`
+	Platform    string `json:"platform"`
+}
+
+func cloneRuntimeProducer(producer *RuntimeProducer) *RuntimeProducer {
+	if producer == nil {
+		return nil
+	}
+	copy := *producer
+	return &copy
 }
 
 // Graph is the whole resolved pipeline IR.

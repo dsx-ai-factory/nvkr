@@ -79,6 +79,8 @@ var contextRootBuildConfigs = []struct {
 	{"freebsd", "amd64", false, nil},
 	{"windows", "amd64", false, nil},
 	{"linux", "amd64", false, []string{"ignore"}},
+	// The test-only mock disk producer of make e2e-local-boot.
+	{"linux", "amd64", false, []string{"nvkrbootmock"}},
 }
 
 func TestContextRootsMatchExactInventory(t *testing.T) {

@@ -20,6 +20,7 @@ import (
 // target's observation-to-SBOM edge. Neither uses global adjacency. A disk's
 // operations share its live owner. Validate the complete contracted graph.
 type githubStage struct {
+	RuntimeGroup                    string
 	DiskOutput                      string
 	ID                              string
 	Name                            string
@@ -55,6 +56,15 @@ func githubDiskStepTimeoutMinutes(stage githubStage) int {
 // budget, or the bounded 60-minute adapter default, so co-location cannot
 // shorten any operation's time.
 func githubStageTimeoutMinutes(stage githubStage) (int, error) {
+	// Runtime groups share the hosted six-hour ceiling. Each operation also
+	// retains its own deadline; the shared bound includes all consumer uses.
+	if stage.RuntimeGroup != "" {
+		if len(stage.Nodes) > githubMaximumStageNodes {
+			return 0, e.New(e.CodeEngineCapability, "runtime group exceeds the hosted operation limit")
+		}
+		return githubMaximumJobTimeoutMinutes, nil
+	}
+
 	if stage.objectPublicationTimeoutMinutes > 0 {
 		return stage.objectPublicationTimeoutMinutes, nil
 	}
@@ -201,6 +211,15 @@ func projectExecutionStages(plan *Plan, placement func(Node) (Node, error), byAu
 			return nil, nil, err
 		}
 	}
+	runtimeTargets, err := runtimeGroupTargets(plan)
+	if err != nil {
+		return nil, nil, err
+	}
+	runtimeGroups, err := runtimeGroupClosure(ordered, runtimeTargets)
+	if err != nil {
+		return nil, nil, err
+	}
+	runtimeStages := map[string]int{}
 	var stages []githubStage
 	diskStages := make(map[string]int)
 	observationStages := make(map[string]int)
@@ -226,6 +245,23 @@ func projectExecutionStages(plan *Plan, placement func(Node) (Node, error), byAu
 		node, err := placement(node)
 		if err != nil {
 			return nil, nil, err
+		}
+		if group := runtimeGroups[node.ID]; group != "" {
+			if !byAuthority || node.Platform != group || node.RunsOn != githubBootstrapRunner(node.RunsOn) || stageAuthorityFor(plan, node) != authorityProducer {
+				return nil, nil, e.New(e.CodeEngineCapability, "runtime group requires credential-free native GitHub placement")
+			}
+			index, exists := runtimeStages[group]
+			if !exists {
+				index = len(stages)
+				runtimeStages[group] = index
+				stages = append(stages, githubStage{RuntimeGroup: group})
+			} else if stages[index].Nodes[0].RunsOn != node.RunsOn {
+				return nil, nil, e.New(e.CodeEngineCapability, "runtime group changes its native runner")
+			}
+			stages[index].Nodes = append(stages[index].Nodes, node)
+			nodeStages[node.ID] = index
+			grouping.record(node, index, nodeStages)
+			continue
 		}
 		if output := githubDiskOutput(plan, node); output != "" {
 			index, exists := diskStages[output]
@@ -292,6 +328,13 @@ func projectExecutionStages(plan *Plan, placement func(Node) (Node, error), byAu
 				stage.Name = githubAuthorityStageLabel(plan, stage.Nodes)
 			}
 		}
+		if stage.RuntimeGroup != "" {
+			stage.ID = githubJobID("runtime/" + stage.RuntimeGroup)
+			stage.Name = "Build runtime and execute consumers on " + stage.RuntimeGroup
+			if _, err := githubStageTimeoutMinutes(*stage); err != nil {
+				return nil, nil, err
+			}
+		}
 		if stage.DiskOutput != "" {
 			stage.ID = githubJobID("disk/" + stage.DiskOutput)
 			stage.Name = "Build, inspect and package " + stage.DiskOutput
@@ -346,7 +389,7 @@ func numberRepeatedStageNames(stages []githubStage) {
 }
 
 func githubProducerStage(stage githubStage) bool {
-	if stage.DiskOutput != "" || len(stage.Nodes) == 0 {
+	if stage.RuntimeGroup != "" || stage.DiskOutput != "" || len(stage.Nodes) == 0 {
 		return false
 	}
 	return stage.Nodes[0].Kind == NodeBuild || stage.Nodes[0].Kind == NodeAcquire

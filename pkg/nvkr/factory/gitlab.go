@@ -33,6 +33,11 @@ func ValidateGitLabPlan(ctx context.Context, plan *Plan) error {
 	if err := plan.Validate(); err != nil {
 		return err
 	}
+	for _, tool := range plan.InternalTools {
+		if tool.Format == "oci" {
+			return e.New(e.CodeEngineCapability, "GitLab execution has no Run-built runtime owner")
+		}
+	}
 	if err := rejectUnjoinedDebianPlan(plan, "GitLab generation"); err != nil {
 		return err
 	}

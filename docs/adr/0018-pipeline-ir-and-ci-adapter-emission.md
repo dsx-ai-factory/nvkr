@@ -499,7 +499,7 @@ trusted workflow commit. Arbitrary candidate execution receives no later storage
 file artifacts; trusted selection summaries and runner logs remain diagnostic. These limits are not SLSA
 Build L3 or qualified execution claims.
 
-The explicit diagnostic `validate` route is separate from generated producer execution. Published-source
+The explicit diagnostic `test` route is separate from generated producer execution. Published-source
 validation remains Linux-only with sealed executable descriptors. Captured-local-Run validation also
 admits Darwin ARM64 tools using private executable snapshots checked before/after commands; this
 local pathname execution does not provide Linux sealing against a hostile same-user writer. Both
@@ -2022,9 +2022,13 @@ unattested nvkr build may sign only under this profile. ADR-16's local qualifica
 rules, which this profile does not change.
 
 Status: Environment admission, generation refusal for every engine and the `unqualified-local-execution` Plan
-tier are implemented. Local signing, the profile-bound builder and signer selection in provenance, consumer
-verification in this lane and object-store operation are deferred; until they land, a publishing local Run
-under the profile and every local-lane verification policy fail closed.
+tier are implemented. A publishing Linux local Run under the ephemeral-key signer signs with the key named at
+run time, and refuses a missing key and a GitHub Actions host before work; a directly executed sign operation
+shares those refusals. Its predicate names the local builder whatever the process environment holds. Consumer
+verification in this lane admits only that signer's fixed key identity and issuer. Full-mirror copies,
+per-output publication and both selective boot phases run in the local Run (ADR-20). The private Sigstore and
+public-keyless signers are deferred and fail closed. Recording the signer selection in provenance is also
+deferred; its absence blocks no ephemeral-key publication.
 
 #### Proposed: signer relocation requires an explicit identity migration
 

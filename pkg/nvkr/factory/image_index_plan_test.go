@@ -28,6 +28,7 @@ func imageIndexTestPlan(t *testing.T) *Plan {
 		}
 	}
 	plan.Definition.Outputs = outputs
+	plan.Definition.InternalTools = nil // The selected outputs do not use the CAPNICo runtime.
 	plan.Environment.GitHubARC, plan.Environment.DiskEvidence = "", ""
 	plan.Environment.ExecutionClasses, plan.Environment.DiskInspectionProfiles = nil, nil
 	plan.Environment.SourceAccess = nil // This offline subset does not select the OS-only fetch routes.

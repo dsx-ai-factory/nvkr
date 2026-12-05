@@ -338,7 +338,7 @@ func validateBuildNode(n Node) error {
 	if err := rejectUnexpectedNodeFields(n, allowFields(
 		"requirements", "executionBinding",
 		"component", "builderType", "flakeRef", "flakeOutput", "flakeLockDigest",
-		"toolchain", "toolchainPlatform", "platform", "network", "env", "patches", "command", "workdir",
+		"toolchainProducer", "toolchain", "toolchainPlatform", "platform", "network", "env", "patches", "command", "workdir",
 		"sourceDest", "sourceCommit", "sourceTreeHash", "vendorSpecDigest",
 		"sourceReadOnly", "writeDir", "materials", "outputType", "artifactPath", "version")); err != nil {
 		return err
@@ -357,7 +357,12 @@ func validateBuildNode(n Node) error {
 		return e.New(e.CodeInvalidCatalog,
 			"build node %q must depend on one pinned fetch", n.ID)
 	}
-	if !exactOCIIdentity(n.Toolchain) {
+	if n.ToolchainProducer != nil {
+		p := n.ToolchainProducer
+		if n.BuilderType != BuilderOCIHermetic || n.Network != NetworkNone || n.Toolchain != "" || !canonicalNodeID.MatchString(p.Name) || !canonicalNodeID.MatchString(p.Component) || !canonical.IsDigest(p.BuildDigest) || p.Platform != n.Platform || !strings.HasPrefix(n.Platform, "linux/") {
+			return e.New(e.CodeEngineCapability, "source node %q lacks an exact offline native runtime producer", n.ID)
+		}
+	} else if !exactOCIIdentity(n.Toolchain) {
 		return e.New(e.CodeTagToolchain,
 			"build node %q toolchain %q is not an exact OCI digest pin", n.ID, n.Toolchain)
 	}
