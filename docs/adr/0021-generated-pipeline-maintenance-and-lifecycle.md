@@ -133,8 +133,9 @@ and workflow path. It stores no per-file hashes, Plan Digest or workflow digest.
 never lists itself. No self-referential identity is permitted.
 
 Phase 2 is an accepted storage contract, with writer activation held for the announced regeneration day.
-The current writer still emits generated-run v1, qualification v1 and Plan tree v3 and commits the
-navigation index. The staged reader and merge-equivalence changes do not activate the new writer.
+The current writer still emits generated-run v1, qualification v1 and Plan tree v3. Navigation is
+reconstructed on demand and no index is committed. The staged reader and merge-equivalence changes
+do not activate the new writer.
 The migration separates the following concerns:
 
 | Record | Phase 2 representation | Preserved guarantee |

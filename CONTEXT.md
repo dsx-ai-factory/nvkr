@@ -278,8 +278,8 @@ The loader reconstructs the same canonical bytes before execution. Shared Plan r
 environment bindings live in per-bundle targets records. ADR-21's accepted Phase 2 contract uses path/mode
 ownership, recomputed Plan identity and byte-exact generation on the merge-group tree; legacy manifests
 retain checksum checks. The writer switch remains held for regeneration day. Updating a shared record
-coordinates all its owners. Descriptive navigation is produced on demand and retained by the merge gate,
-with committed-index removal staged for the same rollout; it grants no execution authority.
+coordinates all its owners. Descriptive navigation is produced on demand and retained by the merge gate;
+it is not committed and grants no execution authority.
 Packed canonical bytes remain the wire and Tekton form.
 An opted-in dispatch-frozen Plan records an explicit repository/main allowlist's exact
 commits, trees and source timestamps together with captured authored inputs. Workers,

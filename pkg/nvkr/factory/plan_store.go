@@ -199,7 +199,7 @@ func inspectPlanStoreSet(ctx context.Context, root string, bundles []*GeneratedB
 			incoming[name] = raw
 		}
 	}
-	owners, presentBundles, err := planStoreOwnership(ctx, root, except...)
+	owners, _, err := planStoreOwnership(ctx, root, except...)
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +208,6 @@ func inspectPlanStoreSet(ctx context.Context, root string, bundles []*GeneratedB
 		allowed[name] = owner.Member.SHA256
 	}
 	for _, next := range bundles {
-		presentBundles[path.Base(path.Dir(next.ManifestPath))] = true
 		for name, raw := range next.Files {
 			if isPlanStorePath(name) {
 				if observed := owners[name].Observed; observed != nil && !bytes.Equal(observed, raw) {
@@ -233,7 +232,7 @@ func inspectPlanStoreSet(ctx context.Context, root string, bundles []*GeneratedB
 	if err != nil {
 		return nil, err
 	}
-	plannedEntries := map[string]bool{path.Base(PlanStoreIndexPath): true}
+	plannedEntries := map[string]bool{}
 	addEntry := func(name string) {
 		for current := strings.TrimPrefix(name, PlanStoreDirectory+"/"); current != "."; current = path.Dir(current) {
 			plannedEntries[current] = true
@@ -259,15 +258,11 @@ func inspectPlanStoreSet(ctx context.Context, root string, bundles []*GeneratedB
 			return nil, e.Wrap(e.CodeTimeout, err, "reading shared Plan inventory")
 		}
 		name := PlanStoreDirectory + "/" + entry
-		if name == PlanStoreIndexPath {
-			info, err := os.Lstat(filepath.Join(root, name))
-			if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o644 || info.Size() > maxGeneratedFileBytes {
-				return nil, e.New(e.CodePipelineDrift, "shared Plan index is unsafe or exceeds member bound")
-			}
-			continue
-		}
+		// The former descriptive index has no owner. Admit only its exact
+		// reserved path for bounded retirement, never as a current record.
+		legacyIndex := name == PlanStoreIndexPath
 		staging := strings.HasPrefix(path.Base(name), ".nvkr-run-stage-")
-		if !isPlanStorePath(name) && !staging {
+		if !isPlanStorePath(name) && !staging && !legacyIndex {
 			return nil, e.New(e.CodePipelineDrift, "unexpected shared Plan store member %q", name)
 		}
 		filename := filepath.Join(root, filepath.FromSlash(name))
@@ -286,7 +281,7 @@ func inspectPlanStoreSet(ctx context.Context, root string, bundles []*GeneratedB
 		if writing && len(incoming[name]) > len(raw) {
 			total += int64(len(incoming[name]) - len(raw))
 		}
-		if total > maxPlanTreeBytes || (!staging && !planStoreMatches(name, raw)) {
+		if total > maxPlanTreeBytes || (!staging && !legacyIndex && !planStoreMatches(name, raw)) {
 			return nil, e.New(e.CodePipelineDrift, "shared Plan member %q differs from its content address", name)
 		}
 		seen[name] = true
@@ -324,10 +319,12 @@ func inspectPlanStoreSet(ctx context.Context, root string, bundles []*GeneratedB
 	}
 
 	if !writing {
-		if err := checkPlanStoreIndex(ctx, root, bundle, owners, presentBundles); err != nil {
-			return nil, err
+		if len(allowed) == 0 {
+			if _, err := os.Lstat(filepath.Join(root, PlanStoreDirectory)); errors.Is(err, os.ErrNotExist) {
+				return nil, nil // Packed legacy bundles need no shared store.
+			}
 		}
-		files, directories := map[string]bool{path.Base(PlanStoreIndexPath): true}, map[string]bool{".": true}
+		files, directories := map[string]bool{}, map[string]bool{".": true}
 		for name := range allowed {
 			rel := strings.TrimPrefix(name, PlanStoreDirectory+"/")
 			files[rel] = true

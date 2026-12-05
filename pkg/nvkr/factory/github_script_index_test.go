@@ -6,14 +6,11 @@ package factory
 import (
 	"bytes"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
-
-	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
 func TestGitHubScriptIndexConnectsJobsToExactCommands(t *testing.T) {
@@ -45,9 +42,8 @@ func TestGitHubScriptIndexConnectsJobsToExactCommands(t *testing.T) {
 			found, worker := false, false
 			for jobID, job := range jobs {
 				workflow := string(bundle.Files[job.Workflow])
-				comment := "    # Producer commands: " + PlanStoreIndexPath + " (job " + jobID + ")"
-				if !strings.Contains(workflow, "\n  "+jobID+":\n"+comment+"\n") || strings.Count(workflow, comment+"\n") != 1 {
-					t.Fatal("job must have exactly one navigation pointer immediately below its key", jobID)
+				if strings.Count(workflow, githubNavigationHeader+"\n") != 1 || strings.Contains(workflow, "# Producer commands:") || strings.Contains(workflow, PlanStoreIndexPath) {
+					t.Fatal("workflow must contain one navigation command and no stored-index pointers", jobID)
 				}
 				worker = worker || job.Workflow != bundle.WorkflowPath
 				for _, operation := range job.Operations {
@@ -67,7 +63,7 @@ func TestGitHubScriptIndexConnectsJobsToExactCommands(t *testing.T) {
 			if err := WriteGeneratedBundle(t.Context(), root, bundle); err != nil {
 				t.Fatal(err)
 			}
-			raw, err := os.ReadFile(filepath.Join(root, PlanStoreIndexPath))
+			raw, err := ReadPlanStoreIndex(t.Context(), root)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -92,27 +88,6 @@ func TestGitHubScriptIndexConnectsJobsToExactCommands(t *testing.T) {
 			}
 			if !matched {
 				t.Fatal("script has no bundle-user link")
-			}
-			// The object inventory can remain valid while the selected job mapping
-			// drifts. Both failures are descriptive and must not block Plan loads.
-			for _, damage := range []string{"objects", "jobs"} {
-				t.Run(damage, func(t *testing.T) {
-					changed := index
-					if damage == "objects" {
-						changed.Objects = map[string][]planStoreVariant{}
-					} else {
-						changed.Jobs = map[string][]planStoreJobVariant{}
-					}
-					raw, err := treeJSON(changed)
-					if err != nil {
-						t.Fatal(err)
-					}
-					writeGeneratedFixture(t, filepath.Join(root, PlanStoreIndexPath), raw)
-					if _, err := LoadPlanContext(t.Context(), filepath.Join(root, bundle.PlanPath)); err != nil {
-						t.Fatal(err)
-					}
-					assertFactoryErrorCode(t, CheckGeneratedBundle(t.Context(), root, bundle), e.CodePipelineDrift)
-				})
 			}
 		})
 	}

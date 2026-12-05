@@ -260,12 +260,12 @@ func bumpFamily(ctx context.Context, configPath, familyName, generatorVersion st
 	if err := snapshot.checkOriginals(ctx); err != nil {
 		return result, err
 	}
-	paths := map[string]bool{factory.PlanStoreIndexPath: true}
+	paths := map[string]bool{}
 	// The validated snapshot contains only manifest-owned shared objects,
 	// including older records retained by an admitted runtime baseline.
 	baselineStore := map[string]bool{}
 	for name := range snapshot.files {
-		if strings.HasPrefix(name, factory.PlanStoreDirectory+"/") && name != factory.PlanStoreIndexPath {
+		if strings.HasPrefix(name, factory.PlanStoreDirectory+"/") {
 			baselineStore[name] = true
 		}
 	}
@@ -333,11 +333,7 @@ func bumpFamily(ctx context.Context, configPath, familyName, generatorVersion st
 	}
 	slices.Sort(names)
 	// Publish payloads, then ownership records, then retire unreferenced objects.
-	// The descriptive store index follows the final inventory.
 	phase := func(name string) int {
-		if name == factory.PlanStoreIndexPath {
-			return 3
-		}
 		if retired[name] {
 			return 2
 		}

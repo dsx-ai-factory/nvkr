@@ -861,7 +861,7 @@ owns storage and admission. Loading reconstructs the same canonical Plan before 
 Plan and Build identity are unchanged. ADR-21's accepted Phase 2 contract replaces stored whole-Plan
 summaries and per-file checksums with path/mode ownership, recomputed Plan identity and byte-exact
 generation on the required merge-group tree. Legacy formats retain their checksum checks. The writer
-switch and committed navigation-index removal remain held for regeneration day. Navigation is descriptive,
+switch remains held for regeneration day. Navigation is descriptive and not committed,
 reconstructed on demand and retained as a merge-gate artifact; producer Run attachment remains deferred.
 Environment bindings are stored separately in each bundle's targets record. Shared-record updates require
 coordinated regeneration of all owners. Runtime carriers and Tekton retain the packed canonical

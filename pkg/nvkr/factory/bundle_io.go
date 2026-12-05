@@ -229,14 +229,6 @@ func writeGeneratedBundles(ctx context.Context, root string, bundles []*Generate
 	if err != nil {
 		return err
 	}
-	var storeIndex []byte
-	if github {
-		storeIndex, err = planStoreIndex(ctx, root, bundles...)
-		if err != nil {
-			return err
-		}
-	}
-
 	type staged struct {
 		destination, temporary string
 		shared                 bool
@@ -357,13 +349,9 @@ func writeGeneratedBundles(ctx context.Context, root string, bundles []*Generate
 		names = append(names, member.Path)
 	}
 	if github {
-		if err := writePlanStoreIndex(context.WithoutCancel(ctx), root, storeIndex); err != nil {
-			return err
-		}
 		if err := prunePlanStoreDirectories(context.WithoutCancel(ctx), root); err != nil {
 			return err
 		}
-		names = append(names, PlanStoreIndexPath)
 	}
 	for _, bundle := range bundles {
 		names = append(names, bundle.ManifestPath)

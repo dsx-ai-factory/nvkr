@@ -258,7 +258,7 @@ func TestPathManifestNavigationContentAddress(t *testing.T) {
 				PlanPath: FactoryPlanPath, ManifestPath: GeneratedManifestPath,
 				Files: map[string][]byte{name: data}}
 			writePathBundleFixture(t, root, bundle)
-			files, err := readPlanStoreNavigation(t.Context(), root, bundle, nil)
+			files, err := readPlanStoreNavigation(t.Context(), root, bundle)
 			if changed {
 				assertFactoryErrorCode(t, err, e.CodePipelineDrift)
 			} else if err != nil || !bytes.Equal(files[name], raw) {
