@@ -296,6 +296,49 @@ func cmdCatalog() *cli.Command {
 				},
 				Action: pinArtifacts,
 			},
+			{
+				Name:      "pin-export-file",
+				Usage:     "pin one consumer-owned export file in the catalog lock",
+				ArgsUsage: "<name>",
+				Flags: []cli.Flag{
+					&cli.StringFlag{Name: "catalog", Usage: "catalog directory to update"},
+					&cli.StringFlag{Name: "source", Usage: "declared source key"},
+					&cli.StringFlag{Name: "commit", Usage: "full Git commit"},
+					&cli.StringFlag{Name: "path", Usage: "repository-relative file path"},
+					&cli.StringFlag{Name: "dialect", Usage: "schema dialect URI"},
+					&cli.BoolFlag{Name: "check", Usage: "resolve without writing"},
+					&cli.DurationFlag{Name: "timeout", Value: 5 * time.Minute, Usage: "maximum resolution duration"},
+				},
+				Action: func(c *cli.Context) error {
+					if c.Args().Len() != 1 {
+						return e.New(e.CodeUsage, "pin-export-file requires flags before exactly one NAME")
+					}
+					for _, flag := range []string{"catalog", "source", "commit", "path"} {
+						if strings.TrimSpace(c.String(flag)) == "" {
+							return e.New(e.CodeUsage, "pin-export-file requires --%s before NAME", flag)
+						}
+					}
+					view, err := selectCommandPresentation(c)
+					if err != nil {
+						return err
+					}
+					ctx, cancel := context.WithTimeout(c.Context, c.Duration("timeout"))
+					defer cancel()
+					pin, changed, err := catalog.UpdateExportFilePin(ctx, catalog.ExportFilePinRequest{Directory: c.String("catalog"), Name: c.Args().First(), Source: c.String("source"), Commit: c.String("commit"), Path: c.String("path"), Dialect: c.String("dialect"), Check: c.Bool("check")})
+					if view.tui {
+						display := catalogCommandDisplay("Export file pin")
+						display.Fields = []progress.Field{{Label: "Name", Value: c.Args().First()}, {Label: "SHA-256", Value: pin.SHA256}, {Label: "Changed", Value: strconv.FormatBool(changed)}}
+						return showCommandResult(c, view, display, err)
+					}
+					if err != nil {
+						return err
+					}
+					if _, err := fmt.Fprintf(commandOutput(c), "%s: %s (changed: %t)\n", c.Args().First(), pin.SHA256, changed); err != nil {
+						return e.Wrap(e.CodeInvalidCatalog, err, "write export pin result")
+					}
+					return nil
+				},
+			},
 			cmdCatalogRefresh(),
 			cmdCatalogRegenerateOverlays(),
 			cmdCatalogUpdateCI(),
@@ -305,7 +348,11 @@ func cmdCatalog() *cli.Command {
 		notices := make(map[string]string)
 		for _, flag := range leaf.Flags {
 			if flag.Names()[0] == "catalog" {
-				notices["--data"], notices["--dir"] = "--catalog", "--catalog"
+				for _, name := range flag.Names()[1:] {
+					if name == "data" || name == "dir" {
+						notices["--"+name] = "--catalog"
+					}
+				}
 			}
 			if flag.Names()[0] == "runtime" {
 				notices["--runtime"] = "the default registry transport (omit --runtime)"
@@ -333,7 +380,7 @@ func cmdCatalog() *cli.Command {
 			leaf.Hidden = true
 			deprecatedNames(leaf, map[string]string{"source-pin": "inspect --catalog <dir> --source <source>"})
 			configureRequiredFlags(leaf)
-		case "pin", "pin-artifacts", "bump":
+		case "pin", "pin-artifacts", "pin-export-file", "bump":
 			leaf.Category = "pin"
 		case "refresh", "regenerate-overlays", "update-ci":
 			leaf.Category = "maintain"

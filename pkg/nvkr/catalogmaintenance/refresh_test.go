@@ -6,17 +6,23 @@ package catalogmaintenance
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/releaseexport"
 )
 
 func assertCode(t *testing.T, err error, code e.Code) {
@@ -249,6 +255,130 @@ func TestRefreshFailureBoundaries(t *testing.T) {
 			lockChanged := !bytes.Equal(before, readFixture(t, "catalog/pins.lock.yaml"))
 			if result.Changed != tc.failAfterCommit || lockChanged != tc.failAfterCommit || !bytes.Equal(beforePlan, readFixture(t, ".github/nvkr-run/plan.json")) {
 				t.Fatalf("failure lost transaction boundary: %+v %v", result, err)
+			}
+		})
+	}
+}
+
+func addMaintenanceExport(t *testing.T, cfg Config) []factory.ExportPlan {
+	t.Helper()
+	lock, err := catalog.LoadLockContext(t.Context(), cfg.Catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock.ExportFiles = map[string]catalog.ExportFilePin{}
+	capture := factory.ExportPlan{Name: "install"}
+	spec := []byte("apiVersion: nvkr.dev/release-export/v1\nkind: ReleaseExport\nname: install\nschema: {pin: install-schema}\noutput: {format: yaml}\ntemplate:\n  digest: {$from: /outputs/tools/digest}\n")
+	schema := []byte(`{"$schema":"` + releaseexport.SchemaDialect + `","type":"object"}`)
+	for _, row := range []struct {
+		name    string
+		data    []byte
+		dialect string
+		target  *factory.ExportFilePlan
+	}{
+		{"install-spec", spec, "", &capture.Spec},
+		{"install-schema", schema, releaseexport.SchemaDialect, &capture.Schema},
+	} {
+		// This commit has no consumer files in the fixture repository.
+		pin := catalog.ExportFilePin{Type: "export-file/v1", Source: "app", Commit: strings.Repeat("c", 40), Path: row.name + ".yaml", SHA256: fmt.Sprintf("sha256:%x", sha256.Sum256(row.data)), Dialect: row.dialect}
+		lock.ExportFiles[row.name] = pin
+		*row.target = factory.ExportFilePlan{Pin: row.name, Source: pin.Source, Repository: "https://maintenance.example.invalid/source", Commit: pin.Commit, Path: pin.Path, SHA256: pin.SHA256, Dialect: pin.Dialect, Data: row.data}
+	}
+	if err := catalog.WriteLockContext(t.Context(), cfg.Catalog, lock); err != nil {
+		t.Fatal(err)
+	}
+	input, err := definition.LoadDefinition(t.Context(), cfg.Definition)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.Exports = []definition.Export{{Name: "install", Spec: definition.ExportFileRef{Pin: "install-spec"}}}
+	writeJSON(t, cfg.Definition, input)
+	exports := []factory.ExportPlan{capture}
+	var bundles []*factory.GeneratedBundle
+	for _, environment := range []string{cfg.Environment, cfg.DevelopmentEnvironment} {
+		if environment == "" {
+			continue
+		}
+		plan, err := lifecycle.CompileFiles(t.Context(), cfg.Definition, environment, "test (deadbeef)", factory.CompileOptions{Exports: exports})
+		if err != nil {
+			t.Fatal(err)
+		}
+		bundle, err := factory.Render(t.Context(), plan, factory.EngineGitHub)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bundles = append(bundles, bundle)
+	}
+	if err := factory.WriteGeneratedBundles(t.Context(), ".", bundles); err != nil {
+		t.Fatal(err)
+	}
+	return exports
+}
+
+func TestRefreshReusesCommittedExports(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		dependent     bool
+		changedExport bool
+	}{
+		{name: "production"},
+		{name: "dependent", dependent: true},
+		{name: "changed export lock", changedExport: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := maintenanceFixture
+			if tc.dependent {
+				fixture = closureFixture
+			}
+			cfg, promote := fixture(t)
+			exports := addMaintenanceExport(t, cfg)
+			before := readFixture(t, factory.FactoryPlanPath)
+			promote("1.1.0")
+			if tc.changedExport {
+				lock, err := catalog.LoadLockContext(t.Context(), cfg.Catalog)
+				if err != nil {
+					t.Fatal(err)
+				}
+				pin := lock.ExportFiles["install-spec"]
+				pin.Commit = strings.Repeat("d", 40)
+				lock.ExportFiles["install-spec"] = pin
+				if err := catalog.WriteLockContext(t.Context(), cfg.Catalog, lock); err != nil {
+					t.Fatal(err)
+				}
+				lockBefore := readFixture(t, "catalog/"+catalog.LockFile)
+				called := false
+				_, err = refresh(t.Context(), cfg, "test (deadbeef)", false, "", func(context.Context, catalog.SourcePinRequest) (catalog.SourcePinUpdate, error) {
+					called = true
+					return catalog.SourcePinUpdate{}, nil
+				})
+				assertCode(t, err, e.CodePipelineDrift)
+				if called || !bytes.Equal(lockBefore, readFixture(t, "catalog/"+catalog.LockFile)) || !bytes.Equal(before, readFixture(t, factory.FactoryPlanPath)) {
+					t.Fatal("changed export lock reached pin work or changed generated files")
+				}
+				return
+			}
+			result, err := Refresh(t.Context(), cfg, "test (deadbeef)", false, "")
+			if err != nil || !result.Changed {
+				t.Fatalf("export refresh: %+v %v", result, err)
+			}
+			if bytes.Equal(before, readFixture(t, factory.FactoryPlanPath)) {
+				t.Fatal("producer pin update did not change the Plan")
+			}
+			for _, path := range []string{factory.FactoryPlanPath, ".github/nvkr-dev/plan.json"} {
+				if path != factory.FactoryPlanPath && !tc.dependent {
+					continue
+				}
+				plan, err := factory.LoadPlanContext(t.Context(), path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(plan.Exports, exports) {
+					t.Fatalf("%s changed committed export captures", path)
+				}
+			}
+			result, err = Refresh(t.Context(), cfg, "test (deadbeef)", false, "")
+			if err != nil || result.Changed {
+				t.Fatalf("export refresh no-op: %+v %v", result, err)
 			}
 		})
 	}

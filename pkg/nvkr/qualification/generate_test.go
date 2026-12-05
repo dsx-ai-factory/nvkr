@@ -6,6 +6,8 @@ package qualification
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"maps"
 	"os"
 	"os/exec"
@@ -15,13 +17,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/releaseexport"
 	yaml "go.yaml.in/yaml/v3"
+	sigsyaml "sigs.k8s.io/yaml"
 )
 
 func generationFixture(t *testing.T) (*factory.Plan, lifecycle.QualificationPolicy) {
@@ -606,15 +611,38 @@ func generationOperatorToolsFixture(t *testing.T, publicationMode string) (*fact
 	return plan, policy
 }
 
-func TestQualificationGenerationRequiresPerOutputHandoff(t *testing.T) {
+func TestQualificationGenerationFilesRequiresPerOutputHandoff(t *testing.T) {
 	for _, tc := range []struct {
-		name, publicationMode string
-		code                  e.Code
+		name, publicationMode       string
+		code                        e.Code
+		exports, check, missingPlan bool
 	}{
-		{"legacy aggregate", "", e.CodeEngineCapability},
-		{"per-output publication", "per-output-v1", ""},
+		{name: "legacy aggregate", code: e.CodeEngineCapability},
+		{name: "per-output publication", publicationMode: "per-output-v1"},
+		{name: "offline exports write", exports: true},
+		{name: "offline exports check", exports: true, check: true},
+		{name: "missing producer exports write", exports: true, missingPlan: true, code: e.CodePipelineDrift},
+		{name: "missing producer exports check", exports: true, check: true, missingPlan: true, code: e.CodePipelineDrift},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.exports {
+				plan := qualificationExportGenerationFixture(t, !tc.missingPlan)
+				if tc.check && !tc.missingPlan {
+					if _, err := GenerateFiles(t.Context(), plan.DefinitionPath, plan.EnvironmentPath, "qualification.yaml", plan.GeneratorVersion, factory.EngineGitHub, ".", false); err != nil {
+						t.Fatal(err)
+					}
+				}
+				got, err := GenerateFiles(t.Context(), plan.DefinitionPath, plan.EnvironmentPath, "qualification.yaml", plan.GeneratorVersion, factory.EngineGitHub, ".", tc.check)
+				if tc.code != "" {
+					requireCode(t, err, tc.code)
+					return
+				}
+				want, digestErr := plan.Digest()
+				if err != nil || digestErr != nil || got != want {
+					t.Fatalf("offline qualification generation changed Plan: %s / %s: %v / %v", got, want, err, digestErr)
+				}
+				return
+			}
 			// Compile each supported producer mode from its authored inputs. The
 			// legacy Plan is valid for production; only qualification is unsupported.
 			plan, policy := generationOperatorToolsFixture(t, tc.publicationMode)
@@ -634,6 +662,78 @@ func TestQualificationGenerationRequiresPerOutputHandoff(t *testing.T) {
 			}
 		})
 	}
+}
+
+func qualificationExportGenerationFixture(t *testing.T, committed bool) *factory.Plan {
+	t.Helper()
+	baseline, policy := generationFixture(t)
+	_, snapshot, err := factory.CaptureCompileFiles(t.Context(), "../../..", baseline.DefinitionPath, baseline.EnvironmentPath, baseline.GeneratorVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	for _, file := range snapshot.Files {
+		writeQualificationTestFile(t, root, file.Path, file.Data)
+	}
+	t.Chdir(root)
+	write := func(name string, value any) {
+		t.Helper()
+		raw, err := canonical.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeQualificationTestFile(t, root, name, raw)
+	}
+	read := func(name string, value any) {
+		t.Helper()
+		raw, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := sigsyaml.UnmarshalStrict(raw, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	catalogRoot := filepath.Join(filepath.Dir(baseline.DefinitionPath), baseline.Definition.Catalog.Base)
+	var registry map[string]any
+	read(filepath.Join(catalogRoot, catalog.RegistryFile), &registry)
+	const repository = "https://unreachable.invalid/export-owner"
+	registry["sources"].(map[string]any)["export-owner"] = catalog.Source{Repo: repository}
+	write(filepath.Join(catalogRoot, catalog.RegistryFile), registry)
+	var lock catalog.PinLock
+	read(filepath.Join(catalogRoot, catalog.LockFile), &lock)
+	lock.Pins["export-owner"] = catalog.Pin{Tag: "v1.0.0", Commit: strings.Repeat("a", 40), TreeHash: strings.Repeat("b", 40), SourceDateEpoch: 1}
+	lock.ExportFiles = map[string]catalog.ExportFilePin{}
+	capture := factory.ExportPlan{Name: "install"}
+	for _, row := range []struct {
+		name, dialect string
+		data          []byte
+		target        *factory.ExportFilePlan
+	}{
+		{"install-spec", "", []byte("apiVersion: nvkr.dev/release-export/v1\nkind: ReleaseExport\nname: install\nschema: {pin: install-schema}\noutput: {format: yaml}\ntemplate: {digest: {$from: /outputs/operator-tools/digest}}\n"), &capture.Spec},
+		{"install-schema", releaseexport.SchemaDialect, []byte(`{"$schema":"` + releaseexport.SchemaDialect + `","type":"object"}`), &capture.Schema},
+	} {
+		pin := catalog.ExportFilePin{Type: "export-file/v1", Source: "export-owner", Commit: strings.Repeat("c", 40), Path: row.name + ".yaml", SHA256: fmt.Sprintf("sha256:%x", sha256.Sum256(row.data)), Dialect: row.dialect}
+		lock.ExportFiles[row.name] = pin
+		*row.target = factory.ExportFilePlan{Pin: row.name, Source: pin.Source, Repository: repository, Commit: pin.Commit, Path: pin.Path, SHA256: pin.SHA256, Dialect: pin.Dialect, Data: row.data}
+	}
+	write(filepath.Join(catalogRoot, catalog.LockFile), lock)
+	var composite definition.CompositeDefinition
+	read(baseline.DefinitionPath, &composite)
+	composite.Exports = []definition.Export{{Name: "install", Spec: definition.ExportFileRef{Pin: "install-spec"}}}
+	write(baseline.DefinitionPath, composite)
+	write(baseline.EnvironmentPath, baseline.Environment)
+	write("qualification.yaml", policy)
+	plan, _, err := factory.CaptureCompileFiles(t.Context(), ".", baseline.DefinitionPath, baseline.EnvironmentPath, baseline.GeneratorVersion, factory.CompileOptions{Exports: []factory.ExportPlan{capture}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if committed {
+		if _, err := factory.Generate(t.Context(), plan, factory.EngineGitHub, ".", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return plan
 }
 
 func TestQualificationGenerationSelectsExactWorkerPlatforms(t *testing.T) {

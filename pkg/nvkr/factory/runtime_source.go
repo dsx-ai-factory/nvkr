@@ -17,7 +17,7 @@ import (
 // recompiles the unchanged authored selection through catalog-owned overlays.
 // No lock, registry, authored overlay or producer command is rewritten.
 func CompileRuntimeSourceDocuments(ctx context.Context, definitionPath string, definition authored.Definition,
-	environmentPath string, environment authored.Environment, generatorVersion, commit string,
+	environmentPath string, environment authored.Environment, generatorVersion, commit string, options ...CompileOptions,
 ) (*Plan, error) {
 	if err := admitInputs(definition, environment); err != nil {
 		return nil, err
@@ -26,21 +26,21 @@ func CompileRuntimeSourceDocuments(ctx context.Context, definitionPath string, d
 		return nil, e.New(e.CodeEngineCapability, "exact runtime source compilation requires its authored production policy and a full commit")
 	}
 	// Reject malformed original producer graphs before source acquisition.
-	if _, err := CompileDocuments(ctx, definitionPath, definition, environmentPath, environment, generatorVersion); err != nil {
+	if _, err := CompileDocuments(ctx, definitionPath, definition, environmentPath, environment, generatorVersion, options...); err != nil {
 		return nil, err
 	}
 	revision, err := catalog.ResolveSourceRevisionAtRef(ctx, environment.GitHubRuntimeSource.Repository, environment.GitHubRuntimeSource.Ref, commit)
 	if err != nil {
 		return nil, err
 	}
-	return compileDocumentsWithLoader(ctx, definitionPath, definition, environmentPath, environment, generatorVersion,
+	return compileDocumentsForExports(ctx, definitionPath, definition, environmentPath, environment, generatorVersion, compileOptions(options),
 		func(ctx context.Context, selection authored.Catalog) (*catalog.Stack, error) {
 			stack, err := loadFactoryCatalogStack(ctx, definitionPath, selection)
 			if err != nil {
 				return nil, err
 			}
 			return catalog.ApplySourceRevision(stack, revision)
-		}, commit)
+		}, nil, commit)
 }
 
 func runtimeSourceCommitValid(commit string) bool {

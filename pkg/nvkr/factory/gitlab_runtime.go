@@ -352,7 +352,7 @@ func RunGitLabNode(ctx context.Context, plan *Plan, nodeID string, options GitLa
 	if _, err := exec.LookPath(plan.Environment.RuntimeBinary()); err != nil {
 		return e.New(e.CodeEngineCapability, "GitLab native operation runtime is not available on its selected runner")
 	}
-	expected, snapshot, err := CaptureCompileFiles(ctx, ".", plan.DefinitionPath, plan.EnvironmentPath, plan.GeneratorVersion)
+	expected, snapshot, err := captureGitLabNodeInputs(ctx, plan)
 	if err != nil {
 		return err
 	}
@@ -461,6 +461,10 @@ func RunGitLabNode(ctx context.Context, plan *Plan, nodeID string, options GitLa
 		return runErr
 	}
 	return writeErr
+}
+
+func captureGitLabNodeInputs(ctx context.Context, plan *Plan) (*Plan, InputSnapshot, error) {
+	return CaptureCompileFiles(ctx, ".", plan.DefinitionPath, plan.EnvironmentPath, plan.GeneratorVersion, CompileOptions{Exports: plan.Exports})
 }
 
 const gitlabCompletionAllowance = 5 * time.Minute

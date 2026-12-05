@@ -43,6 +43,13 @@ func (r lockRevision) withRegistry(raw []byte) lockRevision {
 
 func decodePinLock(raw []byte, where string) (*PinLock, error) {
 	var lock PinLock
+	document, err := yaml.YAMLToJSONStrict(raw)
+	if err != nil {
+		return nil, e.Wrap(e.CodeInvalidCatalog, err, "parsing %s", where)
+	}
+	if err := canonical.RejectFieldAliases(document, &lock); err != nil {
+		return nil, e.Wrap(e.CodeInvalidCatalog, err, "parsing %s", where)
+	}
 	if err := yaml.UnmarshalStrict(raw, &lock); err != nil {
 		return nil, e.Wrap(e.CodeInvalidCatalog, err, "parsing %s", where)
 	}
@@ -132,6 +139,11 @@ func validatePinLockShape(lock *PinLock) error {
 			}
 		}
 	}
+	for _, name := range sortedExportFileNames(lock.ExportFiles) {
+		if err := validateExportFilePin(name, lock.ExportFiles[name]); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -141,6 +153,11 @@ func validatePinLockShape(lock *PinLock) error {
 func validateLockAgainstRegistry(reg *registryDoc, lock *PinLock, requireArtifacts bool) error {
 	if err := validatePinLockShape(lock); err != nil {
 		return err
+	}
+	for _, name := range sortedExportFileNames(lock.ExportFiles) {
+		if _, ok := reg.Sources[lock.ExportFiles[name].Source]; !ok {
+			return e.New(e.CodeInvalidCatalog, "export file %q references undeclared source %q", name, lock.ExportFiles[name].Source)
+		}
 	}
 	for _, name := range sortedSourceNames(reg.Sources) {
 		pin, ok := lock.Pins[name]
@@ -315,7 +332,7 @@ func sortedPinNames(m map[string]Pin) []string {
 }
 
 func clonePinLock(lock *PinLock) *PinLock {
-	out := &PinLock{APIVersion: lockAPIVersion, Kind: lockKind, Pins: make(map[string]Pin, len(lock.Pins))}
+	out := &PinLock{APIVersion: lockAPIVersion, Kind: lockKind, Pins: make(map[string]Pin, len(lock.Pins)), ExportFiles: cloneExportFiles(lock.ExportFiles)}
 	for name, pin := range lock.Pins {
 		pin.Tools = cloneToolPins(pin.Tools)
 		if pin.Tool != nil {
