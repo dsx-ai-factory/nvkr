@@ -1,0 +1,204 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package lifecycle
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
+	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/releaseexport"
+	"sigs.k8s.io/yaml"
+)
+
+func exportLifecycleFixture(t *testing.T) *factory.Plan {
+	t.Helper()
+	definition, environment := testDefinition(t), testEnvironment()
+	source := definition.Catalog.Base
+	root := t.TempDir()
+	t.Chdir(root)
+	if err := os.MkdirAll("catalog", 0700); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(source, catalog.RegistryFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var registry map[string]any
+	if err := yaml.UnmarshalStrict(raw, &registry); err != nil {
+		t.Fatal(err)
+	}
+	const repository = "https://unreachable.invalid/consumer"
+	registry["sources"].(map[string]any)["consumer"] = catalog.Source{Repo: repository}
+	writeCanonicalTestFile(t, "catalog/"+catalog.RegistryFile, registry)
+	raw, err = os.ReadFile(filepath.Join(source, catalog.LockFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lock catalog.PinLock
+	if err := yaml.UnmarshalStrict(raw, &lock); err != nil {
+		t.Fatal(err)
+	}
+	lock.Pins["consumer"] = catalog.Pin{Tag: "v1.0.0", Commit: strings.Repeat("a", 40), TreeHash: strings.Repeat("b", 40), SourceDateEpoch: 1}
+	lock.ExportFiles = map[string]catalog.ExportFilePin{}
+	capture := factory.ExportPlan{Name: "install"}
+	spec := []byte("apiVersion: nvkr.dev/release-export/v1\nkind: ReleaseExport\nname: install\nschema: {pin: install-schema}\noutput: {format: yaml}\ntemplate:\n  digest: {$from: /outputs/cli/digest}\n")
+	schema := []byte(`{"$schema":"` + releaseexport.SchemaDialect + `","type":"object"}`)
+	for _, row := range []struct {
+		name    string
+		data    []byte
+		dialect string
+		target  *factory.ExportFilePlan
+	}{
+		{"install-spec", spec, "", &capture.Spec}, {"install-schema", schema, releaseexport.SchemaDialect, &capture.Schema},
+	} {
+		pin := catalog.ExportFilePin{Type: "export-file/v1", Source: "consumer", Commit: strings.Repeat("c", 40), Path: row.name + ".yaml", SHA256: fmt.Sprintf("sha256:%x", sha256.Sum256(row.data)), Dialect: row.dialect}
+		lock.ExportFiles[row.name] = pin
+		*row.target = factory.ExportFilePlan{Pin: row.name, Source: pin.Source, Repository: repository, Commit: pin.Commit, Path: pin.Path, SHA256: pin.SHA256, Dialect: pin.Dialect, Data: slices.Clone(row.data)}
+	}
+	writeCanonicalTestFile(t, "catalog/"+catalog.LockFile, lock)
+	definition.Catalog = Catalog{Base: "catalog"}
+	definition.Exports = []authored.Export{{Name: "install", Spec: authored.ExportFileRef{Pin: "install-spec"}}}
+	environment.Publication, environment.Signing = nil, nil
+	writeCanonicalTestFile(t, "definition.json", definition)
+	writeCanonicalTestFile(t, "environment.json", environment)
+	plan, _, err := factory.CaptureCompileFiles(t.Context(), ".", "definition.json", "environment.json", "test (deadbeef)", factory.CompileOptions{Exports: []factory.ExportPlan{capture}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := factory.Generate(t.Context(), plan, factory.EngineGitHub, ".", false); err != nil {
+		t.Fatal(err)
+	}
+	return plan
+}
+
+func TestExportGenerateCheckReusesCommittedData(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(*testing.T)
+		drift  bool
+	}{
+		{name: "offline unchanged lock"},
+		{name: "spec pin", drift: true, mutate: func(t *testing.T) {
+			mutateLifecycleExportLock(t, func(lock *catalog.PinLock) {
+				p := lock.ExportFiles["install-spec"]
+				p.Commit = strings.Repeat("d", 40)
+				lock.ExportFiles["install-spec"] = p
+			})
+		}},
+		{name: "schema pin", drift: true, mutate: func(t *testing.T) {
+			mutateLifecycleExportLock(t, func(lock *catalog.PinLock) {
+				p := lock.ExportFiles["install-schema"]
+				p.Commit = strings.Repeat("d", 40)
+				lock.ExportFiles["install-schema"] = p
+			})
+		}},
+		{name: "schema dialect", drift: true, mutate: func(t *testing.T) {
+			mutateLifecycleExportLock(t, func(lock *catalog.PinLock) {
+				p := lock.ExportFiles["install-schema"]
+				p.Dialect = "https://example.invalid/future"
+				lock.ExportFiles["install-schema"] = p
+			})
+		}},
+		{name: "source repository", drift: true, mutate: func(t *testing.T) {
+			raw, err := os.ReadFile("catalog/" + catalog.RegistryFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var registry map[string]any
+			if err := yaml.UnmarshalStrict(raw, &registry); err != nil {
+				t.Fatal(err)
+			}
+			registry["sources"].(map[string]any)["consumer"] = catalog.Source{Repo: "https://unreachable.invalid/other"}
+			writeCanonicalTestFile(t, "catalog/"+catalog.RegistryFile, registry)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan := exportLifecycleFixture(t)
+			want, err := plan.Digest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.mutate != nil {
+				tc.mutate(t)
+			}
+			got, err := GenerateFiles(t.Context(), "definition.json", "environment.json", "test (deadbeef)", factory.EngineGitHub, ".", true)
+			if tc.drift {
+				assertCode(t, err, e.CodePipelineDrift)
+				return
+			}
+			if err != nil || got != want {
+				t.Fatalf("offline check changed Plan: %s / %s: %v", got, want, err)
+			}
+		})
+	}
+}
+
+func mutateLifecycleExportLock(t *testing.T, mutate func(*catalog.PinLock)) {
+	t.Helper()
+	raw, err := os.ReadFile("catalog/" + catalog.LockFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lock catalog.PinLock
+	if err := yaml.UnmarshalStrict(raw, &lock); err != nil {
+		t.Fatal(err)
+	}
+	mutate(&lock)
+	writeCanonicalTestFile(t, "catalog/"+catalog.LockFile, lock)
+}
+
+func TestExportHostedFinalizeReusesCommittedData(t *testing.T) {
+	plan := exportLifecycleFixture(t)
+	writeCanonicalTestFile(t, "plan.json", plan)
+	artifacts := map[string]factory.Artifact{}
+	for _, artifact := range plan.Graph.Artifacts {
+		artifacts[artifact.ID] = artifact
+	}
+	for _, node := range plan.Graph.Nodes {
+		if node.Kind != factory.NodeVerify {
+			continue
+		}
+		for _, id := range node.Inputs {
+			artifact := artifacts[id]
+			if artifact.Kind == "producer-result" {
+				input := artifacts["artifact/"+artifact.BuildTarget+"/"+artifact.Component]
+				writeCanonicalTestFile(t, artifact.Path, fixtureProducerResult(t, plan, artifact, input.Path))
+			} else {
+				if err := os.MkdirAll(filepath.Dir(artifact.Path), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(artifact.Path, []byte("synthetic export replay payload"), 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if err := factory.ExecuteNode(t.Context(), plan, node.ID, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, node := range plan.Graph.Nodes {
+		if node.Kind == factory.NodeSBOM {
+			if err := factory.ExecuteNode(t.Context(), plan, node.ID, nil, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := factory.ExecuteNode(t.Context(), plan, "package/cli", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	writeHostedRestoreOutcomes(t, ".nvkr/factory", plan)
+	run, err := FinalizeGenerated(t.Context(), "definition.json", "environment.json", "plan.json", "test (deadbeef)", "offline-exports", ".nvkr/factory", ".nvkr/run.json")
+	if err != nil || run == nil || run.Status != RunComplete {
+		t.Fatalf("offline finalizer: run=%+v, err=%v", run, err)
+	}
+}

@@ -58,20 +58,20 @@ func CompileProgressFiles(ctx context.Context, definitionPath, environmentPath, 
 // CompileFiles admits authored inputs and delegates their complete compilation.
 // A composite compiles through bounded capture beneath the working directory,
 // its admitted input root, so every member and catalog read stays confined.
-func CompileFiles(ctx context.Context, definitionPath, environmentPath, generatorVersion string) (*factory.Plan, error) {
+func CompileFiles(ctx context.Context, definitionPath, environmentPath, generatorVersion string, options ...factory.CompileOptions) (*factory.Plan, error) {
 	return compileSelection(ctx, definitionPath, environmentPath,
 		func(root, relativeDefinition, relativeEnvironment string) (*factory.Plan, error) {
-			plan, _, err := factory.CaptureCompileFiles(ctx, root, relativeDefinition, relativeEnvironment, generatorVersion)
+			plan, _, err := factory.CaptureCompileFiles(ctx, root, relativeDefinition, relativeEnvironment, generatorVersion, options...)
 			return plan, err
 		},
 		func(input Definition, environment Environment) (*factory.Plan, error) {
-			return Compile(ctx, definitionPath, input, environmentPath, environment, generatorVersion)
+			return factory.CompileDocuments(ctx, definitionPath, input, environmentPath, environment, generatorVersion, options...)
 		})
 }
 
 // CompileRuntimeSourceFiles re-authenticates the exact frozen repository tree
 // and recompiles the current authored selection through its owning modules.
-func CompileRuntimeSourceFiles(ctx context.Context, definitionPath, environmentPath, generatorVersion, commit string) (*factory.Plan, error) {
+func CompileRuntimeSourceFiles(ctx context.Context, definitionPath, environmentPath, generatorVersion, commit string, options ...factory.CompileOptions) (*factory.Plan, error) {
 	definition, err := LoadDefinition(ctx, definitionPath)
 	if err != nil {
 		return nil, err
@@ -80,7 +80,7 @@ func CompileRuntimeSourceFiles(ctx context.Context, definitionPath, environmentP
 	if err != nil {
 		return nil, err
 	}
-	return factory.CompileRuntimeSourceDocuments(ctx, definitionPath, definition, environmentPath, environment, generatorVersion, commit)
+	return factory.CompileRuntimeSourceDocuments(ctx, definitionPath, definition, environmentPath, environment, generatorVersion, commit, options...)
 }
 
 // Compile returns the compiler's complete plan without a lifecycle enrichment pass.

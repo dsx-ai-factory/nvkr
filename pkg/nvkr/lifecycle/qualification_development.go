@@ -57,7 +57,7 @@ func CheckDevelopmentQualificationSource(ctx context.Context, provider *qualific
 	if err := factory.AdmitDevelopmentQualification(plan); err != nil {
 		return nil, nil, err
 	}
-	replay, _, err := factory.CaptureCompileFiles(ctx, DevelopmentQualificationSourceRoot, plan.DefinitionPath, plan.EnvironmentPath, plan.GeneratorVersion)
+	replay, _, err := factory.CaptureCompileFiles(ctx, DevelopmentQualificationSourceRoot, plan.DefinitionPath, plan.EnvironmentPath, plan.GeneratorVersion, factory.CompileOptions{Exports: plan.Exports})
 	if err != nil {
 		return nil, nil, err
 	}

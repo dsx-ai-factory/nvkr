@@ -100,7 +100,7 @@ func CheckQualificationFiles(ctx context.Context, options QualificationFilesOpti
 		}
 		expected, err = factory.CompileSnapshot(ctx, *plan.RuntimeInputs, plan.GeneratorVersion)
 	} else {
-		expected, err = CompileFiles(ctx, options.DefinitionPath, options.EnvironmentPath, plan.GeneratorVersion)
+		expected, err = CompileFiles(ctx, options.DefinitionPath, options.EnvironmentPath, plan.GeneratorVersion, factory.CompileOptions{Exports: plan.Exports})
 	}
 	if err != nil {
 		return nil, nil, err

@@ -15,6 +15,7 @@ import (
 // publication root (ADR-26 §4). Attribution is descriptive membership inside
 // the authenticated record; it grants no member-scoped authority.
 type CompositionRecord struct {
+	Exports                   []Export                 `json:"exports,omitempty"`
 	OwnedOutputs              []DefinitionOutput       `json:"ownedOutputs,omitempty"`
 	Kind                      string                   `json:"kind"`
 	Metadata                  Metadata                 `json:"metadata"`
@@ -31,7 +32,7 @@ func NewCompositionRecord(composition Composition) (*CompositionRecord, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &CompositionRecord{Kind: CompositeKind, Metadata: composition.composite.Metadata, Members: composition.composite.MemberIdentities(),
+	return &CompositionRecord{Exports: append([]Export(nil), composition.composite.Exports...), Kind: CompositeKind, Metadata: composition.composite.Metadata, Members: composition.composite.MemberIdentities(),
 		OwnedOutputs: cloneDefinitionOutputs(composition.composite.Outputs),
 		Variants:     cloneVariants(composition.composite.Variants), DerivedOutputs: cloneCompositeDerived(composition.composite.DerivedOutputs), EffectiveDefinitionDigest: digest, Outputs: composition.Attribution()}, nil
 }
@@ -164,7 +165,7 @@ func (record CompositionRecord) Validate(effective Definition, definitionDigest 
 	if err != nil {
 		return err
 	}
-	if record.EffectiveDefinitionDigest != digest || effective.Metadata != record.Metadata {
+	if !slices.Equal(record.Exports, effective.Exports) || record.EffectiveDefinitionDigest != digest || effective.Metadata != record.Metadata {
 		return e.New(e.CodeUnverifiedRef, "composition record does not bind the effective Definition")
 	}
 	if err := record.validateDerivedEffective(effective); err != nil {
@@ -205,6 +206,7 @@ func (record *CompositionRecord) Clone() *CompositionRecord {
 		return nil
 	}
 	value := *record
+	value.Exports = append([]Export(nil), record.Exports...)
 	value.Members = append([]MemberIdentity(nil), record.Members...)
 	value.Variants = cloneVariants(record.Variants)
 	value.DerivedOutputs = cloneCompositeDerived(record.DerivedOutputs)
@@ -225,5 +227,5 @@ func (record *CompositionRecord) Equal(other *CompositionRecord) bool {
 
 // DefinitionDigest recomputes the composite identity, including its derived declarations.
 func (record CompositionRecord) DefinitionDigest() (string, error) {
-	return compositeDigest(record.Metadata, record.Members, record.Variants, record.DerivedOutputs, record.OwnedOutputs)
+	return compositeDigestWithExports(record.Metadata, record.Members, record.Variants, record.DerivedOutputs, record.OwnedOutputs, record.Exports)
 }

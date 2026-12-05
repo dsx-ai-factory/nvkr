@@ -62,7 +62,7 @@ func FinalizeGitLab(ctx context.Context, definitionPath, environmentPath, planPa
 		return nil, err
 	}
 	defer func() { _ = finalizer.Close() }()
-	expectedPlan, snapshot, err := factory.CaptureCompileFiles(ctx, ".", definitionPath, environmentPath, generatorVersion)
+	expectedPlan, snapshot, err := factory.CaptureCompileFiles(ctx, ".", definitionPath, environmentPath, generatorVersion, factory.CompileOptions{Exports: plan.Exports})
 	if err != nil {
 		return nil, err
 	}

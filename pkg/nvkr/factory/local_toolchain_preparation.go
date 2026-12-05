@@ -36,8 +36,9 @@ type LocalToolchainScope struct {
 // LocalToolchainPreparation retains admitted input bytes privately. It describes
 // local diagnostic substitutions; it is neither a runtime nor release receipt.
 type LocalToolchainPreparation struct {
-	baseline *Plan
-	groups   []LocalToolchainScope
+	baseline      *Plan
+	groups        []LocalToolchainScope
+	exportCatalog *catalog.Catalog
 }
 
 // LoadLocalToolchainBindings strictly reads a bounded compatibility declaration.
@@ -90,7 +91,30 @@ func CompileLocalToolchainPreparation(ctx context.Context, plan *Plan, bindings 
 	if err := json.Unmarshal(raw, &baseline); err != nil {
 		return nil, e.Wrap(e.CodeInternal, err, "retain preparation Plan")
 	}
-	p := &LocalToolchainPreparation{baseline: &baseline}
+	p := &LocalToolchainPreparation{baseline: &baseline, exportCatalog: plan.exportCatalog}
+	if len(plan.Definition.Exports) != 0 && p.exportCatalog == nil {
+		// A disk Plan has no private lock state. Load the selected root lock.
+		var selected *catalog.Stack
+		if plan.RuntimeInputs != nil {
+			state := newInputState()
+			for _, file := range plan.RuntimeInputs.Files {
+				state.files[file.Path] = slices.Clone(file.Data)
+			}
+			for _, directory := range plan.RuntimeInputs.Directories {
+				state.directories[directory.Path] = slices.Clone(directory.Entries)
+			}
+			for _, tree := range plan.RuntimeInputs.Trees {
+				state.trees[tree.Path] = tree
+			}
+			selected, err = state.loadStack(ctx, plan.DefinitionPath, plan.Definition.Catalog)
+		} else {
+			selected, err = loadFactoryCatalogStack(ctx, plan.DefinitionPath, plan.Definition.Catalog)
+		}
+		if err != nil {
+			return nil, err
+		}
+		p.exportCatalog = selected.Catalog
+	}
 	for _, node := range baseline.Graph.Nodes {
 		use, err := baseline.executionForProducer(node)
 		if err != nil {
@@ -240,7 +264,7 @@ func (p *LocalToolchainPreparation) substitute(ctx context.Context, image string
 		}
 	}
 	base := &catalog.Stack{Catalog: baseline.CatalogSnapshot, Digest: baseline.CatalogDigest, Applied: baseline.AppliedOverlays}
-	candidate, err := compileWithTargetStacksFor(ctx, definition, baseline.Environment, base, stacks, baseline.GeneratorVersion, baseline.DefinitionPath, baseline.EnvironmentPath, nil, baseline.CatalogCandidates, baseline.RuntimeSourceCommit)
+	candidate, err := compileWithTargetStacksForExports(ctx, definition, baseline.Environment, base, stacks, baseline.GeneratorVersion, CompileOptions{Exports: baseline.Exports, exportCatalog: p.exportCatalog}, baseline.DefinitionPath, baseline.EnvironmentPath, nil, baseline.CatalogCandidates, baseline.RuntimeSourceCommit)
 	return candidate, scopes, err
 }
 

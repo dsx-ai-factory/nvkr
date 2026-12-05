@@ -112,7 +112,7 @@ func GenerateSelections(ctx context.Context, inputs []GenerationInput, generator
 		if selection.Runtime {
 			plan, err = lifecycle.CompileRuntimeGeneration(ctx, selection.Definition, selection.Environment, generatorVersion, root, check)
 		} else {
-			plan, err = lifecycle.CompileFiles(ctx, selection.Definition, selection.Environment, generatorVersion)
+			plan, err = lifecycle.CompileGenerationFiles(ctx, selection.Definition, selection.Environment, generatorVersion, factory.EngineGitHub, root, check)
 		}
 		if err != nil {
 			return nil, err
