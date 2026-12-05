@@ -118,4 +118,4 @@ components:
         }
 kind: CatalogOverlay
 name: nvke-os-arm64-native-kvm
-requiresCatalogDigest: sha256:6cfe436a334b32f6bf22b02482794a81b06730d8a95e5f309f0a57afd33e0f1f
+requiresCatalogDigest: sha256:28a74d4555ee6cb77ea86cdb795e96a2b91a50090ea33443faa02e60465a6a80

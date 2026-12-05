@@ -58,8 +58,8 @@ Update source and scanner pins through the CLI:
 
 ```sh
 bin/nvkr catalog pin --catalog inputs/catalogs/tools/disk-inspector --commit <full-source-commit> nvkr-inspector
-bin/nvkr catalog pin --catalog inputs/catalogs/tools/disk-inspector --tag v1.51.1 syft-amd64
-bin/nvkr catalog pin --catalog inputs/catalogs/tools/disk-inspector --tag v1.51.1 syft-arm64
+bin/nvkr catalog pin --catalog inputs/catalogs/tools/disk-inspector --tag v1.57.2 syft-amd64
+bin/nvkr catalog pin --catalog inputs/catalogs/tools/disk-inspector --tag v1.57.2 syft-arm64
 ```
 
 The existing appliance-image directories remain until both architectures pass the
