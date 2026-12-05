@@ -285,6 +285,9 @@ func (p *LocalToolchainPreparation) Verify(ctx context.Context, selected *Plan, 
 	if selected.EnvironmentDigest != expected.EnvironmentDigest || selected.RuntimeSourceCommit != expected.RuntimeSourceCommit || selected.CatalogDigest != expected.CatalogDigest || !reflect.DeepEqual(selected.AppliedOverlays, expected.AppliedOverlays) || selected.Composition != nil || len(selected.Builds) != len(expected.Builds) {
 		return e.New(e.CodeVerifyFailed, "local toolchain preparation changed Environment or output membership")
 	}
+	if !reflect.DeepEqual(selected.Exports, expected.Exports) {
+		return e.New(e.CodeVerifyFailed, "local toolchain preparation changed export captures")
+	}
 	actualDefinition := selected.Definition.Clone()
 	expectedDefinition := expected.Definition.Clone()
 	actualDefinition.Catalog = expectedDefinition.Catalog

@@ -20,6 +20,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/progress"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/releaseexport"
 	"sigs.k8s.io/yaml"
 )
@@ -792,5 +793,140 @@ func TestExportDirectCompileReplay(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestExportToolchainPreparationVerifyCaptures(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(*Plan)
+	}{
+		{"unchanged", func(*Plan) {}},
+		{"different spec lock", func(plan *Plan) { plan.Exports[0].Spec.Commit = strings.Repeat("d", 40) }},
+		{"different schema lock", func(plan *Plan) { plan.Exports[0].Schema.Commit = strings.Repeat("d", 40) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, plan, _ := exportFactoryFixture(t)
+			preparation := &LocalToolchainPreparation{baseline: plan, exportCatalog: plan.exportCatalog}
+			selected, _, err := preparation.substitute(t.Context(), localPreparationProbe)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.mutate(selected)
+			if err := selected.Validate(); err != nil {
+				t.Fatalf("fixture must otherwise validate: %v", err)
+			}
+			err = preparation.Verify(t.Context(), selected, localPreparationProbe)
+			if tc.name == "unchanged" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			assertFactoryErrorCode(t, err, e.CodeVerifyFailed)
+			if !strings.Contains(err.Error(), "local toolchain preparation changed export captures") {
+				t.Fatalf("wrong verification boundary: %v", err)
+			}
+		})
+	}
+}
+
+func TestExportProgressReusesCommittedCaptures(t *testing.T) {
+	for _, captured := range []bool{false, true} {
+		for _, state := range []string{"unchanged", "changed lock", "missing Plan", "no exports"} {
+			t.Run(fmt.Sprintf("captured=%t/%s", captured, state), func(t *testing.T) {
+				root, plan, _ := exportFactoryFixture(t)
+				plan.GeneratorVersion = "test (deadbeef)"
+				if state == "no exports" {
+					plan.Definition.Exports, plan.Exports = nil, nil
+					writeSnapshotFixtureDocument(t, root, snapshotDefinition, plan.Definition)
+					var err error
+					plan, _, err = CaptureCompileFiles(t.Context(), root, snapshotDefinition, snapshotEnvironment, plan.GeneratorVersion)
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				if _, err := Generate(t.Context(), plan, EngineGitHub, root, false); err != nil {
+					t.Fatal(err)
+				}
+				t.Chdir(root)
+				if state == "changed lock" {
+					lock := readExportFixtureLock(t, root)
+					pin := lock.ExportFiles["install-spec"]
+					pin.Commit = strings.Repeat("d", 40)
+					lock.ExportFiles["install-spec"] = pin
+					writeExportFixtureLock(t, root, lock)
+				}
+				if state == "missing Plan" || state == "no exports" {
+					if err := os.Rename(FactoryPlanPath, "saved-plan.json"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				var monitor *progress.Monitor
+				var err error
+				if captured {
+					t.Chdir(t.TempDir())
+					monitor, err = CaptureCompileFilesProgress(t.Context(), root, snapshotDefinition, snapshotEnvironment, plan.GeneratorVersion)
+				} else {
+					monitor, err = CompileDocumentsProgress(t.Context(), snapshotDefinition, plan.Definition, snapshotEnvironment, plan.Environment, plan.GeneratorVersion)
+				}
+				if state == "changed lock" || state == "missing Plan" {
+					assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+					if monitor != nil {
+						t.Fatal("changed export lock returned progress")
+					}
+					return
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				want, err := plan.Digest()
+				if err != nil || monitor.Snapshot().PlanDigest != want {
+					t.Fatalf("progress changed export Plan identity: %v", err)
+				}
+			})
+		}
+	}
+}
+
+func TestExportProgressReusesEngineBundle(t *testing.T) {
+	for _, engine := range []string{EngineGitLab, EngineTekton} {
+		for _, captured := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/captured=%t", engine, captured), func(t *testing.T) {
+				if engine == EngineTekton {
+					t.Skip("snapshot fixture lacks the pinned cosign tool required by Tekton signed publication")
+				}
+				root, definition, environment := snapshotFixture(t)
+				addExportFixtureSource(t, root)
+				capture := addExportFixturePins(t, root, "install")
+				definition.Exports = []authored.Export{{Name: "install", Spec: authored.ExportFileRef{Pin: "install-spec"}}}
+				environment.RunsOn = ""
+				environment.GitLab = &authored.GitLab{APIURL: "https://gitlab.example.com/api/v4", ProjectID: 123, APIReadCredentialRef: "gitlab:NVKR_API_READ", APIReadCredentialKind: "private-token", Runners: map[string]authored.GitLabRunner{"linux/amd64": {Tags: []string{"runner: native"}, BootstrapImage: "registry.example.com/go@sha256:" + strings.Repeat("a", 64)}}}
+				writeSnapshotFixtureDocument(t, root, snapshotDefinition, definition)
+				writeSnapshotFixtureDocument(t, root, snapshotEnvironment, environment)
+				plan, _, err := CaptureCompileFiles(t.Context(), root, snapshotDefinition, snapshotEnvironment, "test (deadbeef)", CompileOptions{Exports: []ExportPlan{capture}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := Generate(t.Context(), plan, engine, root, false); err != nil {
+					t.Fatal(err)
+				}
+				var monitor *progress.Monitor
+				if captured {
+					t.Chdir(t.TempDir())
+					monitor, err = CaptureCompileFilesProgress(t.Context(), root, snapshotDefinition, snapshotEnvironment, plan.GeneratorVersion)
+				} else {
+					t.Chdir(root)
+					monitor, err = CompileDocumentsProgress(t.Context(), snapshotDefinition, definition, snapshotEnvironment, environment, plan.GeneratorVersion)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				want, err := plan.Digest()
+				if err != nil || monitor.Snapshot().PlanDigest != want {
+					t.Fatalf("progress changed export Plan identity: %v", err)
+				}
+			})
+		}
 	}
 }

@@ -285,3 +285,42 @@ func TestExportHostedFinalizeReusesCommittedData(t *testing.T) {
 		t.Fatalf("offline finalizer: run=%+v, err=%v", run, err)
 	}
 }
+
+func TestExportCompileProgressFilesReusesCommittedData(t *testing.T) {
+	for _, composite := range []bool{false, true} {
+		t.Run(fmt.Sprintf("composite=%t", composite), func(t *testing.T) {
+			plan := exportLifecycleFixture(t)
+			definitionPath := "definition.json"
+			if composite {
+				member := plan.Definition.Clone()
+				member.Exports = nil
+				writeCanonicalTestFile(t, "member.json", member)
+				digest, err := member.Digest()
+				if err != nil {
+					t.Fatal(err)
+				}
+				definitionPath = "composite.json"
+				writeCanonicalTestFile(t, definitionPath, authored.CompositeDefinition{
+					APIVersion: authored.CompositeAPIVersion, Kind: authored.CompositeKind,
+					Metadata: authored.Metadata{Name: "composite-export"}, Exports: plan.Definition.Exports,
+					Members: []authored.CompositeMember{{Name: member.Metadata.Name, Definition: "member.json", Digest: digest}},
+				})
+				plan, err = CompileFiles(t.Context(), definitionPath, "environment.json", plan.GeneratorVersion, factory.CompileOptions{Exports: plan.Exports})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := factory.Generate(t.Context(), plan, factory.EngineGitHub, ".", false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			monitor, err := CompileProgressFiles(t.Context(), definitionPath, "environment.json", plan.GeneratorVersion)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := plan.Digest()
+			if err != nil || monitor.Snapshot().PlanDigest != want {
+				t.Fatalf("offline progress changed export Plan identity: %v", err)
+			}
+		})
+	}
+}

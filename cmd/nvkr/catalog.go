@@ -298,7 +298,7 @@ func cmdCatalog() *cli.Command {
 			{
 				Name:      "pin-export-file",
 				Usage:     "pin one consumer-owned export file in the catalog lock",
-				ArgsUsage: "NAME",
+				ArgsUsage: "<name>",
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "catalog", Usage: "catalog directory to update"},
 					&cli.StringFlag{Name: "source", Usage: "declared source key"},

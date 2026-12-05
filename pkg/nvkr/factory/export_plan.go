@@ -42,7 +42,9 @@ type CompileOptions struct {
 	FetchExports bool
 	Exports      []ExportPlan
 
-	invalid bool
+	// generatedExportRoot selects committed captures for progress compilation.
+	generatedExportRoot *string
+	invalid             bool
 	// exportCatalog carries the selected lock through toolchain recompilation.
 	exportCatalog *catalog.Catalog
 }

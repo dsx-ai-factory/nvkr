@@ -256,6 +256,18 @@ func compileWithTargetStacksForExports(ctx context.Context, definition authored.
 	if options.exportCatalog != nil {
 		exportCatalog = options.exportCatalog
 	}
+	if options.generatedExportRoot != nil && len(definition.Exports) != 0 {
+		engine := EngineGitHub
+		if delivery.GitLab != nil {
+			engine = EngineGitLab
+		} else if delivery.Tekton != nil {
+			engine = EngineTekton
+		}
+		options, err = GeneratedExportOptions(ctx, *options.generatedExportRoot, engine, delivery)
+		if err != nil {
+			return nil, err
+		}
+	}
 	plan.Exports, err = compileExports(ctx, definition, exportCatalog, options)
 	if err != nil {
 		return nil, err
