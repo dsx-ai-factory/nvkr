@@ -151,7 +151,7 @@ func OpenToolSmokeContainer(ctx context.Context, selection ToolSmokeSelection) (
 	container := &ToolSmokeContainer{toolSmokeState: &toolSmokeState{held: held, selection: selection, runtime: toolSmokeBoundedRuntime{heldPackerContainerRuntime{runtime: held}}}}
 	// Bound the identity observer through the same runtime adapter used below.
 	executable := held.capability.Digest()
-	var version, diagnostic, daemon diskInspectionBuffer
+	var version, diagnostic, daemon boundedCommandOutput
 	version.limit, diagnostic.limit, daemon.limit = toolSmokeControlBytes, toolSmokeControlBytes, toolSmokeControlBytes
 	if err = container.runtime.Run(ctx, nil, &version, &diagnostic, "version", "--format", "{{json .}}"); err == nil {
 		err = container.runtime.Run(ctx, nil, &daemon, &diagnostic, "info", "--format", "{{json .ID}}")

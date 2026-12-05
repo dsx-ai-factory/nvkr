@@ -155,6 +155,12 @@ func TestGitHubSharedSourcesKeepConsumerAdmission(t *testing.T) {
 			t.Fatal(err)
 		}
 		key := pin{instruction.Repo, instruction.Commit, instruction.TreeHash}
+		if instruction.ProducedToolchain != nil {
+			if _, shared := seeds[node.ID]; shared {
+				t.Fatal("in-Run runtime source escaped its original job owner")
+			}
+			continue
+		}
 		vendor, err := ir.VendorSpecIdentity(instruction.VendorCmd, instruction.VendorImage)
 		if err != nil {
 			t.Fatal(err)
@@ -211,8 +217,8 @@ func TestGitHubSharedSourcesKeepConsumerAdmission(t *testing.T) {
 		t.Fatal("fixture does not share source and vendor work")
 	}
 	// Require fewer than half as many fetch jobs as logical fetches. The current
-	// Plan uses 35 jobs for 95 fetches; this permits growth but catches partial loss
-	// of sharing without tying the bound to unrelated operation jobs.
+	// count includes vendors retained in their original disk runtime jobs. This
+	// permits growth without tying the bound to unrelated operation jobs.
 	if 2*len(fetchJobs) >= fetches || carriers >= fetches {
 		t.Fatalf("sharing regressed maintained scheduling: %d fetch jobs, %d source carriers for %d fetches", len(fetchJobs), carriers, fetches)
 	}

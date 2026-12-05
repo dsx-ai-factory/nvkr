@@ -68,6 +68,10 @@ type PackerConfig struct {
 	// of guest package capture bytes. It does not assert complete acquisition
 	// coverage or authenticate the package metadata reported inside the carrier.
 	AcquisitionArchive string `json:"acquisitionArchive,omitempty"`
+	// GuestSBOMFile is the output-relative report downloaded by the final guest
+	// inventory provisioner. GuestScannerBinding names its pinned material.
+	GuestSBOMFile       string `json:"guestSBOMFile,omitempty"`
+	GuestScannerBinding string `json:"guestScannerBinding,omitempty"`
 	// Variables are public, literal string values passed to source-owned Packer
 	// variables. They are build inputs, not a secret channel; future lowering must
 	// expose them in the invocation record and let the pinned Packer executable
@@ -91,12 +95,14 @@ type Metadata struct {
 // source's .go-version at the pinned tag, so the toolchain tracks the Go version a
 // bump requires without a hand edit (ADR-22 §2).
 type Source struct {
-	PinSet     *PinSet     `json:"pinSet,omitempty"`
-	PinnedBy   string      `json:"pinnedBy,omitempty"`
-	Kind       string      `json:"kind,omitempty"` // github-action for hosted workflow dependencies; empty for build sources
-	Tool       *ToolSource `json:"tool,omitempty"`
-	Repo       string      `json:"repo"`
-	Constraint string      `json:"constraint,omitempty"` // semver range for `bump`, e.g. 1.32.x
+	// ToolchainFromRun requires an explicit Definition runtime producer.
+	ToolchainFromRun bool        `json:"toolchainFromRun,omitempty"`
+	PinSet           *PinSet     `json:"pinSet,omitempty"`
+	PinnedBy         string      `json:"pinnedBy,omitempty"`
+	Kind             string      `json:"kind,omitempty"` // github-action for hosted workflow dependencies; empty for build sources
+	Tool             *ToolSource `json:"tool,omitempty"`
+	Repo             string      `json:"repo"`
+	Constraint       string      `json:"constraint,omitempty"` // semver range for `bump`, e.g. 1.32.x
 	// TagPrefix is the module-scoped tag prefix a monorepo publishes its releases under
 	// (e.g. "cli/" for github.com/dsx-ai-factory/nvke's cli/v0.1.0-rc.2). When set, `catalog pin`
 	// resolves refs/tags/<prefix><tag>, `catalog bump` considers ONLY tags carrying the
@@ -242,6 +248,7 @@ type EvidenceSigner struct {
 // (NVKR-FR-RC-026). It is the concrete shape every downstream stage consumes; the
 // loader produces it from the raw registry entry + its source + the lock.
 type Component struct {
+	ToolchainFromRun bool `json:"toolchainFromRun,omitempty"`
 	// Bindings names the inventory producer's catalog-local ArtifactBindings file.
 	// BindingsContent retains its exact captured bytes in the catalog snapshot.
 	// Registries cannot author BindingsContent directly.

@@ -523,25 +523,8 @@ and a rendered synthetic image digest. The signed case uses a generic registry a
 it retains the standard Sigstore envelope without claiming old GitLab acceptance or real signing.
 Keep the command output with the installed Helm version as local interoperability evidence.
 
-The Linux [public disk-issuer fixture](pkg/nvkr/factory/disk_evidence_runtime_linux_test.go) uses a controlled
-native ELF daemon protocol and synthetic capture/disk bytes. On a native host with sufficient observed
-composition capacity, explicitly request its issuer and memory-profile checks:
-
-```sh
-NVKR_TEST_DISK_EVIDENCE_RUNTIME=1 go test -race ./pkg/nvkr/factory \
-  -run '^TestDiskEvidencePublicRuntime(Issuer|RejectsMemoryProfile)$' -count=1 -v
-```
-
-An opted-in run fails on inadequate capacity rather than skipping its positive case. It checks public
-owner/receipt/export boundaries, without executing Docker, Packer, guestfish, Syft or a real NVKE image.
-
-The independent Debian inspector API regression requires native Linux amd64 or arm64.
-For the catalog's Syft v1.57.2, use the matching `syft-amd64` or `syft-arm64` entry in
-[`inputs/catalogs/tools/disk-inspector/pins.lock.yaml`](inputs/catalogs/tools/disk-inspector/pins.lock.yaml):
-`archiveDigest` authenticates the downloaded archive and `executableDigest` authenticates the extracted
-`syft` executable. The separate diagnostic appliance source in
-[`toolchains/nvkr-disk-inspect`](toolchains/nvkr-disk-inspect/README.md) still selects Syft v1.57.1;
-its executable measurement procedure applies to the bytes actually installed in that runtime.
+The independent Debian inspector API regression requires native Linux amd64 or arm64. Use the Syft
+archive and executable pins in the selected catalog as the source for the selected tools.
 Export `NVKR_SBOM_SCANNER` with the selected Syft executable path and `NVKR_SBOM_SCANNER_DIGEST` with
 its measured `sha256:` executable digest. `NVKR_SBOM_PACKAGE_READER_DIGEST` must match the actual
 `/usr/bin/dpkg-deb` executable in the test runtime, not a compressed archive hash. The diagnostic toolchain
@@ -564,8 +547,8 @@ inspection, payload dependency coverage, installation, signing or publication.
 See [the dependency SBOM reference](docs/dependency-sboms.md). A
 [Linux ARM64 review run](https://github.com/dsx-ai-factory/nvkr/pull/698#discussion_r4796653218)
 reports this regression passing with Syft v1.57.2 and `dpkg-deb`; native amd64 execution
-has not been recorded. Rerun the opt-in regression when changing either the factory catalog Syft pin or the
-Syft pin in `toolchains/nvkr-disk-inspect`; record which selected native executable was exercised.
+has not been recorded. Rerun the opt-in regression when changing the selected factory catalog Syft pin;
+record which native executable was exercised.
 
 ## Repository layout
 

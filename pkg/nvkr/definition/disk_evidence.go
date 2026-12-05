@@ -11,17 +11,23 @@ import (
 )
 
 // DiskEvidenceFor is the sole resolution of an output's authored evidence mode.
-// Empty retains strict inspection. This description grants no inspection authority.
+// Empty selects producer provenance. This description grants no evidence authority.
 func (environment Environment) DiskEvidenceFor(output string) string {
 	if mode, ok := environment.DiskEvidenceOverrides[output]; ok {
+		if mode == "" {
+			return "build-provenance-v1"
+		}
 		return mode
+	}
+	if environment.DiskEvidence == "" {
+		return "build-provenance-v1"
 	}
 	return environment.DiskEvidence
 }
 
 func (environment Environment) validateDiskEvidence() error {
 	valid := func(mode string) bool {
-		return mode == "" || mode == "build-provenance-v1" || mode == "installed-packages-v1"
+		return mode == "" || mode == "build-provenance-v1" || mode == "guest-inventory-v1"
 	}
 	// Only the test-only mock disk producer may claim evidence outside native ARC,
 	// and it completes build provenance alone: it has no installed-package inspector.

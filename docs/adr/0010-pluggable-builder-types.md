@@ -465,11 +465,11 @@ The check compares raw pinned upstream metadata. It does not apply catalog patch
 variables or material substitutions, and therefore cannot establish effective customized composition or installed
 contents. A new upstream component manifest is not an MVP prerequisite. Exact source, patch, configuration and
 material identities remain part of the build/evidence contract, alongside signatures, provenance and complete
-output membership. ADR-13 separately requires traced materials and read-only final-disk inspection for the
-strict evidence route. Its explicit `build-provenance-v1` mode binds live producer/material
-evidence and records inspection as not performed. The intermediate `installed-packages-v1` package
-inventory is implemented; maintained activation awaits refreshed appliances with observed vendor and
-measured pins. FDE retains build provenance. Strict inspection is deferred hardening. Embedded-software correctness and runtime validation
+output membership. ADR-13's `build-provenance-v1` mode binds live producer/material evidence and records
+inspection as not performed. Maintained `guest-inventory-v1` additionally binds a pinned offline Syft
+report from the running plain or FDE guest to the final QCOW2. The strict and installed-package
+out-of-band modes are retired. Guest inventory does not establish final-filesystem equality or
+material/file correspondence. Embedded-software correctness and runtime validation
 remain the upstream build owner's duty. ADR-22's future curated-set derivation remains deferred.
 
 ## Consequences

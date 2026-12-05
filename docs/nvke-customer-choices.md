@@ -1,8 +1,8 @@
 # NVKE inputs and customer choices
 
 The [maintained NVKE composite](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/nvke/nvke-release.composite.yaml) selects 84 named outputs, including independent
-`linux/amd64` and `linux/arm64` plain and public-bootstrap FDE disks. FDE publication carries build provenance
-without inspected-content or deployed-confidentiality claims; see the [candidate's FDE scope](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/nvke/README.md#native-execution-and-publication).
+`linux/amd64` and `linux/arm64` plain and public-bootstrap FDE disks. FDE publication is configured for guest-reported inventory
+without independent inspection or deployed-confidentiality claims; see the [candidate's FDE scope](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/nvke/README.md#native-execution-and-publication).
 The catalog owns producer commands, material edges and
 component-exposed Packer variables. The Environment owns runner, runtime, registry and signing choices.
 There is no generic Definition `overrides` field or arbitrary Packer/HCL rewriting.
@@ -40,10 +40,13 @@ compatibility or publication acceptance.
 3. To keep a logical component name but change how it is supplied, use a whole-producer catalog overlay.
    A source-built `nvke-cni-calico` can become a digest-pinned acquired tarball with the same output type and
    supported platforms. Its contents must still satisfy NVKE's image-input composition interface.
-4. Apply the supplier overlay **after** `native-toolchains.yaml`. Its predecessor is the resulting native
-   catalog snapshot, not the earlier base snapshot. Changing any OS-catalog pin changes its snapshot:
-   reissue `native-toolchains.yaml` and each later overlay against its new exact predecessor through a
-   reviewed decision. The current predecessor digests do not survive a repin; admission rejects them.
+   On each affected output, remove the `runtimeTools` entry for that acquired
+   component: an acquired tarball has no build runtime. Retain runtime entries for
+   other source-built components and unchanged sibling outputs.
+4. Apply the supplier overlay after any selected producer overlays. Its predecessor is that exact
+   catalog snapshot. Changing any OS-catalog pin changes its snapshot: regenerate each later overlay
+   against its new exact predecessor through its maintenance owner.
+   The current predecessor digests do not survive a repin; admission rejects them.
    Omitting or reordering an overlay fails admission.
 5. Put that catalog stack on only the outputs that should use it. ARM64 and AMD64 are independent output
    selections, so a customer can retain the original supplier for one and substitute the other.

@@ -1,0 +1,108 @@
+{
+  "APIVersion": "nvkr.dev/catalog/v3",
+  "Actions": {},
+  "Components": {
+    "nvkr-packer-runtime": {
+      "artifactPath": "nvkr-output/runtime.oci.tar",
+      "buildCommand": [
+        "sh",
+        "-ec",
+        {
+          "file": ".github/nvkr-plan-store/scripts/nvkr-packer-runtime/build@a4dc98470a6e.sh"
+        },
+        "nvkr-packer-runtime",
+        "{{.Arch}}",
+        "native"
+      ],
+      "builderType": "buildkit-rootless",
+      "commit": "27beccdc6c8976a81526e0db01d22d6ec9b1dc74",
+      "fromSource": true,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "repo": "https://github.com/dsx-ai-factory/nvkr.git",
+      "sourceDateEpoch": 1795215368,
+      "tag": "27beccdc6c8976a81526e0db01d22d6ec9b1dc74",
+      "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
+      "treeHash": "c9fe9fffb7e94480a3475b41bcb1b7a6e1bcf7ed",
+      "writeDir": "nvkr-output"
+    },
+    "nvkr-packer-runtime-nightly": {
+      "artifactPath": "nvkr-output/runtime.oci.tar",
+      "buildCommand": [
+        "sh",
+        "-ec",
+        {
+          "file": ".github/nvkr-plan-store/scripts/nvkr-packer-runtime-nightly/build@a4dc98470a6e.sh"
+        },
+        "nvkr-packer-runtime",
+        "{{.Arch}}",
+        "nightly"
+      ],
+      "builderType": "buildkit-rootless",
+      "commit": "27beccdc6c8976a81526e0db01d22d6ec9b1dc74",
+      "fromSource": true,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64"
+      ],
+      "repo": "https://github.com/dsx-ai-factory/nvkr.git",
+      "sourceDateEpoch": 1795215368,
+      "tag": "27beccdc6c8976a81526e0db01d22d6ec9b1dc74",
+      "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
+      "treeHash": "c9fe9fffb7e94480a3475b41bcb1b7a6e1bcf7ed",
+      "writeDir": "nvkr-output"
+    }
+  },
+  "Kind": "SourceBuildRegistry",
+  "Metadata": {
+    "description": "Native Packer runtime built inside each disk job with rootless BuildKit.",
+    "name": "tools/packer-runtime"
+  },
+  "Sources": {
+    "nvkr-runtime": {
+      "repo": "https://github.com/dsx-ai-factory/nvkr.git",
+      "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be"
+    },
+    "syft-amd64": {
+      "constraint": "1.57.2",
+      "repo": "https://github.com/anchore/syft",
+      "tool": {
+        "executablePath": "syft",
+        "format": "tar-gzip",
+        "platform": "linux/amd64",
+        "url": "https://github.com/anchore/syft/releases/download/{{.Tag}}/syft_{{.Version}}_linux_amd64.tar.gz"
+      }
+    },
+    "syft-arm64": {
+      "constraint": "1.57.2",
+      "repo": "https://github.com/anchore/syft",
+      "tool": {
+        "executablePath": "syft",
+        "format": "tar-gzip",
+        "platform": "linux/arm64",
+        "url": "https://github.com/anchore/syft/releases/download/{{.Tag}}/syft_{{.Version}}_linux_arm64.tar.gz"
+      }
+    }
+  },
+  "Tools": {
+    "syft-amd64": {
+      "archiveDigest": "sha256:ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b",
+      "executableDigest": "sha256:17cc40c1e40dbfdeb8c84b6d9928909bceb793f22e8a8023ef408625f1d96ec5",
+      "executablePath": "syft",
+      "format": "tar-gzip",
+      "platform": "linux/amd64",
+      "url": "https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz"
+    },
+    "syft-arm64": {
+      "archiveDigest": "sha256:8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6",
+      "executableDigest": "sha256:2bbe674996bbe831dcc68fa50b0c5e68acd728c5d9da7cc68d88713a9ef6b748",
+      "executablePath": "syft",
+      "format": "tar-gzip",
+      "platform": "linux/arm64",
+      "url": "https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_arm64.tar.gz"
+    }
+  }
+}

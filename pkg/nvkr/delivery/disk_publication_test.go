@@ -14,7 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -44,7 +44,7 @@ func diskPublicationRequest(t *testing.T, arch string) (PublicationRequest, stri
 	}
 	build := digestBytes([]byte("exact full build"))
 	rawPin := digestBytes(payload)
-	disk := &DiskOutput{PayloadDigest: rawPin, Producer: "build-image", Component: "image", Format: "qcow2", Encryption: "none",
+	disk := &DiskOutput{EvidenceMode: sbom.DiskGuestInventory, PayloadDigest: rawPin, Producer: "build-image", Component: "image", Format: "qcow2", Encryption: "none",
 		Size: int64(len(payload)), PlanDigest: digestBytes([]byte("full plan")), Outcome: "succeeded"}
 	output := Output{Name: "node-image", Kind: "disk-image", Digest: manifest, BuildDigest: build, Components: []string{"agent", "image"}, Disk: disk}
 	content, err := ContentDigest([]Output{output})
@@ -64,26 +64,14 @@ func diskPublicationRequest(t *testing.T, arch string) (PublicationRequest, stri
 		if err != nil {
 			t.Fatal(err)
 		}
-		bom, err = sbom.ForSubject(bom, subject.Digest, "build-output", subject.Digest)
+		if subject.Component == "image" {
+			report := []byte(`{"bomFormat":"CycloneDX","specVersion":"1.5","components":[{"type":"library","name":"fixture-installed-package","version":"1"}]}`)
+			bom, err = sbom.ForDiskGuestInventory(bom, rawPin, report, build)
+		} else {
+			bom, err = sbom.ForDiskBuildProvenance(bom, subject.Digest)
+		}
 		if err != nil {
 			t.Fatal(err)
-		}
-		if subject.Component == "image" {
-			bom.Metadata.Component.Type = "operating-system"
-			bom.Metadata.Component.BOMRef = "artifact:" + strings.TrimPrefix(rawPin, "sha256:")
-			dependency := "pkg:generic/fixture-installed-package@1"
-			bom.Components = []sbom.Component{{Type: "library", Name: "fixture-installed-package", Version: "1", PURL: dependency, BOMRef: dependency}}
-			bom.Dependencies = []sbom.Dependency{{Ref: bom.Metadata.Component.BOMRef, DependsOn: []string{dependency}}}
-			bom.Metadata.Props = append(bom.Metadata.Props, sbom.Property{Name: "nvkr:dependencyInspection", Value: "disk-reconciled/v1"})
-			for _, key := range []string{"nvkr:dependencyScannerDigest", "nvkr:diskInspectionRuntimeDigest", "nvkr:diskInspectorDigest", "nvkr:diskCodecDigest"} {
-				bom.Metadata.Props = append(bom.Metadata.Props, sbom.Property{Name: key, Value: build})
-			}
-			sort.Slice(bom.Metadata.Props, func(i, j int) bool { return bom.Metadata.Props[i].Name < bom.Metadata.Props[j].Name })
-		} else {
-			bom, err = sbom.WithDependencies(bom, []sbom.Component{{Type: "library", Name: "fixture-staged-package", Version: "1"}}, "disk-content/v1", build)
-			if err != nil {
-				t.Fatal(err)
-			}
 		}
 		semantic, err := bom.Digest()
 		if err != nil {
@@ -465,7 +453,7 @@ func TestDiskPublicationRejectsMissingOrSubstitutedEvidence(t *testing.T) {
 					}
 				}
 			})
-		}, e.CodeProvenanceMissing},
+		}, e.CodeUnverifiedRef},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			request, manifest := diskPublicationRequest(t, "amd64")
@@ -515,24 +503,19 @@ func changeDiskFixtureComponentBOM(request *PublicationRequest, component string
 	input.Name = "sbom-" + strings.TrimPrefix(input.SemanticDigest, "sha256:")
 }
 
-func TestDiskPublicationRequiresEveryInspectionIdentity(t *testing.T) {
-	for _, key := range []string{"nvkr:dependencyScannerDigest", "nvkr:diskInspectionRuntimeDigest", "nvkr:diskInspectorDigest", "nvkr:diskCodecDigest"} {
+func TestDiskPublicationRejectsRetiredInspectionIdentity(t *testing.T) {
+	for _, key := range []string{"nvkr:diskInspectionRuntimeDigest", "nvkr:diskInspectorDigest", "nvkr:diskCodecDigest"} {
 		t.Run(key, func(t *testing.T) {
 			request, _ := diskPublicationRequest(t, "amd64")
 			changeDiskFixtureBOM(&request, func(bom *sbom.BOM) {
-				for index, property := range bom.Metadata.Props {
-					if property.Name == key {
-						bom.Metadata.Props = append(bom.Metadata.Props[:index], bom.Metadata.Props[index+1:]...)
-						return
-					}
-				}
-				t.Fatalf("fixture lacks %s", key)
+				bom.Metadata.Props = append(bom.Metadata.Props, sbom.Property{Name: key, Value: request.Objects[0].Output.BuildDigest})
+				slices.SortFunc(bom.Metadata.Props, func(a, b sbom.Property) int { return strings.Compare(a.Name, b.Name) })
 			})
 			out := filepath.Join(t.TempDir(), "rejected")
 			_, err := BuildPublicationRoot(t.Context(), out, request)
-			assertRegistryCode(t, err, e.CodeProvenanceMissing)
-			if !strings.Contains(err.Error(), "disk inventory lacks an exact "+key) {
-				t.Fatalf("did not reach exact inspection identity gate: %v", err)
+			assertRegistryCode(t, err, e.CodeVerifyFailed)
+			if !strings.Contains(err.Error(), "cannot claim independent inspection") {
+				t.Fatalf("did not reach retired inspection identity gate: %v", err)
 			}
 			if _, err := os.Stat(out); !os.IsNotExist(err) {
 				t.Fatalf("rejected request published output: %v", err)

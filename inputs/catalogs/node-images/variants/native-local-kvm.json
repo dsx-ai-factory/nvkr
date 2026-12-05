@@ -2,10 +2,11 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-native-local-kvm",
-  "requiresCatalogDigest": "sha256:28a74d4555ee6cb77ea86cdb795e96a2b91a50090ea33443faa02e60465a6a80",
+  "requiresCatalogDigest": "sha256:779823d5b16d71e612446aff3f9e228415c4c854343b4a7bfbe77485791947bf",
   "components": {
     "nvke-agent": {
       "component": {
+        "toolchainFromRun": true,
         "platforms": [
           "linux/amd64",
           "linux/arm64"
@@ -16,10 +17,6 @@
         "tag": "v0.23.0",
         "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
         "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
-        "toolchainImages": {
-          "amd64": "sha256:42c68ca155d26fcc101dc8e863855f287bd9314b0c0417d5520959c616211edd",
-          "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
-        },
         "cgo": true,
         "outputType": "host-package",
         "buildCommand": [
@@ -42,6 +39,7 @@
     },
     "nvke-image-inputs": {
       "component": {
+        "toolchainFromRun": true,
         "platforms": [
           "linux/amd64",
           "linux/arm64"
@@ -52,10 +50,6 @@
         "tag": "v0.23.0",
         "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
         "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
-        "toolchainImages": {
-          "amd64": "sha256:42c68ca155d26fcc101dc8e863855f287bd9314b0c0417d5520959c616211edd",
-          "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
-        },
         "outputType": "tarball",
         "buildCommand": [
           "bash",
@@ -82,6 +76,7 @@
     },
     "nvke-node-image": {
       "component": {
+        "toolchainFromRun": true,
         "platforms": [
           "linux/arm64"
         ],
@@ -116,10 +111,6 @@
             "content": "--- a/os-image/packer/versions.pkr.hcl\n+++ b/os-image/packer/versions.pkr.hcl\n@@ -4,8 +4,8 @@\n packer {\n-  required_version = \"= 1.15.4\"\n+  required_version = \"= 1.16.2\"\n\n   required_plugins {\n     qemu = {\n       source  = \"github.com/hashicorp/qemu\"\n-      version = \"= 1.1.6\"\n+      version = \"= 1.1.8\"\n     }\n"
           }
         ],
-        "toolchainImages": {
-          "amd64": "sha256:42c68ca155d26fcc101dc8e863855f287bd9314b0c0417d5520959c616211edd",
-          "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
-        },
         "outputType": "disk-image",
         "disk": {
           "format": "qcow2",

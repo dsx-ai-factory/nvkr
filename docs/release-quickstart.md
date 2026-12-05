@@ -119,12 +119,11 @@ Authenticity verifies the root and every required output's signatures and produc
 required signed SBOMs and their metadata membership. Its result explicitly reports
 `payloadIntegrityVerified: false`: **authenticity verified; payload integrity not checked**. It cannot
 authorize payload export or exact-input matching. Both scopes enforce the selected disk-evidence minimum;
-`--minimum-disk-evidence packages` requires a signed installed-package inventory or
-strict reconciliation for every disk member; `strict` requires reconciled evidence.
-The default `build-provenance-v1` also accepts producer-only evidence. Maintained
-disks currently remain producer-only pending refreshed inspector appliances and
-measured pins; LUKS2 will retain that scope after activation. A Release containing them fails a
-packages or strict minimum. Authenticity does not inspect the disk itself. Neither
+`--minimum-disk-evidence guest-inventory-v1` requires signed guest inventory for every
+disk member, including LUKS2. The default `build-provenance-v1` also accepts producer-only
+evidence. Maintained disks select guest inventory; historical producer-only Releases fail
+the guest-inventory minimum. The retired `packages` and `strict` minima are rejected for
+pipeline-attested verification. Authenticity does not inspect the disk itself. Neither
 scope provides qualification or the capability-gated full `release` scope.
 
 To export the verified held closure, also supply the exact producing inputs and

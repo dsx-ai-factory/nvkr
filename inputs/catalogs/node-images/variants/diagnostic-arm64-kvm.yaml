@@ -71,8 +71,7 @@ components:
       repo: https://github.com/dsx-ai-factory/nvke.git
       sourceDateEpoch: 1796146786
       tag: 643e5eb773a5d9834564089461403e1c16f37b64
-      toolchainImages:
-        arm64: ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140
+      toolchainFromRun: true
       treeHash: d6a2a3af5ac4cced018a17663bfeb0b02601413e
       vendorCommand:
       - bash
@@ -118,4 +117,4 @@ components:
         }
 kind: CatalogOverlay
 name: nvke-os-arm64-native-kvm
-requiresCatalogDigest: sha256:28a74d4555ee6cb77ea86cdb795e96a2b91a50090ea33443faa02e60465a6a80
+requiresCatalogDigest: sha256:779823d5b16d71e612446aff3f9e228415c4c854343b4a7bfbe77485791947bf

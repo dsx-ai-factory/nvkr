@@ -954,7 +954,7 @@ func copyCollectedArtifactContext(ctx context.Context, sourceRoot, sourceRelativ
 }
 
 func fetchVendorSpecDigest(n ir.Node) (string, error) {
-	digest, err := ir.VendorSpecIdentity(n.VendorCmd, n.VendorImage)
+	digest, err := ir.FetchVendorSpecIdentity(n)
 	if err != nil {
 		return "", err
 	}

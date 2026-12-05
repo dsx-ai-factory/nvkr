@@ -75,6 +75,8 @@ type PackerConfig struct {
 	BuildLogDirectoryVariable string               `json:"buildLogDirectoryVariable,omitempty"`
 	HTTPDirectoryVariable     string               `json:"httpDirectoryVariable,omitempty"`
 	AcquisitionArchive        string               `json:"acquisitionArchive,omitempty"`
+	GuestSBOMFile             string               `json:"guestSBOMFile,omitempty"`
+	GuestScannerBinding       string               `json:"guestScannerBinding,omitempty"`
 	Variables                 []PackerVariable     `json:"variables,omitempty"`
 }
 
@@ -207,6 +209,9 @@ type Node struct {
 	FlakeOutput     string `json:"flakeOutput,omitempty"`
 	FlakeLockDigest string `json:"flakeLockDigest,omitempty"`
 	Toolchain       string `json:"toolchain,omitempty"` // OCI image pinned by @sha256: digest
+	// ProducedToolchain replaces a prebuilt image with a separately selected
+	// logical Build. Its observed image digest belongs to Run evidence only.
+	ProducedToolchain *ProducedToolchain `json:"producedToolchain,omitempty"`
 	// ToolchainPlatform is the identity-bearing host platform used to select a
 	// VM toolchain or the explicit local Mac executable cross-build toolchain.
 	// It is distinct from Platform, which describes the guest/output payload.

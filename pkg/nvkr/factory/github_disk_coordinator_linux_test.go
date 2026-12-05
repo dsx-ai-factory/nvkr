@@ -25,7 +25,7 @@ func TestGitHubDiskCoordinatorSealedDiagnostics(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 			defer cancel()
-			fixture := newPublicDiskEvidenceFixture(t, ctx, "coordinator diagnostics")
+			fixture := newDiskCoordinatorFixture(t, ctx)
 			_, _, diagnostics := fixture.produceWithDiagnostics(t, ctx)
 			if diagnostics.RetainedPath() != "" {
 				t.Fatal("open original sink exposed a transport route")

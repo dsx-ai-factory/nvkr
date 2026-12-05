@@ -82,6 +82,9 @@ type RunOptions struct {
 	// NativeGo is a process-local receipt over installed SDK/compiler bytes.
 	// It admits only explicitly declared local native-go producers.
 	NativeGo *NativeGoToolchain
+	// RuntimeImage is the original, loaded in-Run image capability selected by
+	// ProducedToolchain. A digest or decoded observation cannot replace it.
+	RuntimeImage *ProducedImage
 }
 
 func requireRunContext(ctx context.Context, operation string) error {
@@ -111,6 +114,7 @@ type ArtifactResult struct {
 	OutputType     string                  `json:"outputType"`
 	Qualification  ArtifactQualification   `json:"qualification"`
 	Toolchain      string                  `json:"toolchain,omitempty"` // digest-pinned toolchain image that produced it (provenance)
+	RuntimeImage   *ProducedImageBinding   `json:"runtimeImage,omitempty"`
 	// InputDigest identifies the exact post-vendor, post-patch source snapshot that
 	// entered this build. It is observed by the runner, not copied from a declaration.
 	InputDigest string `json:"inputDigest,omitempty"`

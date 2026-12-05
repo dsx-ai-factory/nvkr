@@ -2,10 +2,11 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-current-main-doca-ovs",
-  "requiresCatalogDigest": "sha256:adff78cb4cb54f6d7df59391e4b41974191ccfeb428c3c08aeae6862880d3dbb",
+  "requiresCatalogDigest": "sha256:9ca886c905c16489ca3606652984a0897d0504eda422228bd6047b6cf1a2d835",
   "components": {
     "nvke-image-inputs": {
       "component": {
+        "toolchainFromRun": true,
         "platforms": [
           "linux/amd64",
           "linux/arm64"
@@ -16,10 +17,6 @@
         "tag": "82c8b7e8a3d4fa0ca301cb8eead4a6abea043755",
         "commit": "82c8b7e8a3d4fa0ca301cb8eead4a6abea043755",
         "treeHash": "94b1b7a18148ef98bdc1bee6118cdcdcf2632df5",
-        "toolchainImages": {
-          "amd64": "sha256:42c68ca155d26fcc101dc8e863855f287bd9314b0c0417d5520959c616211edd",
-          "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
-        },
         "outputType": "tarball",
         "buildCommand": [
           "bash",
