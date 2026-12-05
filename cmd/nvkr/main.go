@@ -87,7 +87,7 @@ func newApp() *cli.App {
 			cmdExplain(),
 			cmdDefinition(),
 			cmdRun(),
-			cmdValidate(),
+			cmdTest(),
 			cmdValidators(),
 			// The Definition -> Run -> Release lifecycle is the normal surface (ADR-17).
 			// Low-level execution and evidence tools are hidden from the product workflow.

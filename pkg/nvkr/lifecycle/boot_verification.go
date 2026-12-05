@@ -110,7 +110,7 @@ func (consumer *Consumer) VerifyBootSelection(ctx context.Context, locator deliv
 	}
 	var description SelectedBootDescription
 	err = delivery.WithBootPhase(ctx, request, storeOptions, credential, func(ctx context.Context, phase *delivery.BootPhase) error {
-		return consumer.withBootTrust(ctx, func(ctx context.Context) (resultErr error) {
+		return consumer.withBootTrust(ctx, options.Policy, func(ctx context.Context) (resultErr error) {
 			restored, err := phase.RestoreProofs(ctx, locator, expected, consumer.inspection.WorkspaceRoot)
 			if err != nil {
 				return err

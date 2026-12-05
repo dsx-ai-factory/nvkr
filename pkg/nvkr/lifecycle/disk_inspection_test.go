@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
@@ -403,5 +404,34 @@ func TestLocalInspectionDryRunDoesNotAdmitRuntimeOrIssueInventory(t *testing.T) 
 				t.Fatalf("dry-run created attempt storage: %v", err)
 			}
 		})
+	}
+}
+
+// A publishing per-output local Run finalizes from its reference release, which
+// has no installed inventories, so a requested inspection is refused before work.
+func TestPerOutputLocalPublicationRefusesDiskInspection(t *testing.T) {
+	t.Chdir(t.TempDir())
+	prepared, _ := diskLifecycleFixture(t, "per-output-inspection")
+	plan := *prepared.plan
+	plan.Environment = plan.Environment.Clone()
+	plan.Environment.Publication = &definition.Publication{Mode: "per-output-v1"}
+	prepared.plan = &plan
+	_, err := executeLocalWithDependencies(t.Context(), prepared, LocalOptions{
+		AttemptsRoot: ".nvkr/runs", Publish: true, DiskInspection: &sbom.DiskInspectionRuntime{},
+	}, localExecutionDependencies{
+		admitLocal: func(context.Context, *factory.Plan, factory.LocalRunOptions) error { return nil },
+		runFactory: func(context.Context, *factory.Plan, factory.LocalRunOptions) (localExecutionResult, error) {
+			t.Fatal("refused inspection reached the factory")
+			return nil, nil
+		},
+		writeRecordState: writeRunRecordState, beginDiskCommit: beginDiskAttemptTransaction,
+		admitInspection: func(context.Context, *factory.Plan, *sbom.DiskInspectionRuntime) error { return nil },
+	})
+	var coded *e.Error
+	if !errors.As(err, &coded) || coded.Code != e.CodeEngineCapability {
+		t.Fatalf("per-output local publication accepted a disk inspection: %v", err)
+	}
+	if _, statErr := os.Stat(".nvkr/runs"); !os.IsNotExist(statErr) {
+		t.Fatal("refused inspection reserved attempt storage", statErr)
 	}
 }

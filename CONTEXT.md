@@ -7,8 +7,8 @@ vocabulary preserves the distinctions needed to authenticate them.
 ## Interface vocabulary
 
 The CLI naming contract is [ADR-17](docs/adr/0017-cli-sdk-foundation-and-package-topology.md#cli-naming-and-compatibility).
-`validate` means offline authored-input checks; `test` means suites against artifacts. The existing top-level
-`validate` suite command keeps its name until its migration. `inspect` describes one validated local object;
+`validate` means offline authored-input checks; `test` means suites against artifacts. Top-level `test` retains
+`validate` as a deprecated alias for two minor releases. `inspect` describes one validated local object;
 `verify` authenticates under consumer policy; `browse` explores Release metadata without payload checks.
 `--output` selects an output name, `--out` a written path, `--format` an encoding, and `--output-format`
 a Definition packaging format. `catalog list --output-type` instead filters producer emissions
@@ -120,7 +120,7 @@ Use qualified names when a word has several meanings. The table lists common use
 | Word | Use | Meaning |
 |---|---|---|
 | Profile | Builder profile | A deferred signed description of the builder and its execution constraints. |
-| Profile | Validation profile | Legacy `validate --config` diagnostic configuration; it does not select release acceptance policy. |
+| Profile | Validation profile | Legacy `test --validation-config` diagnostic configuration; it does not select release acceptance policy. |
 | Profile | Local-plan profile | Provisional `validators run --profile` configuration for diagnostics against a local Plan. |
 | Profile | Local publication profile | Environment settings for the bounded local publication contract. |
 | Catalog | Component catalog | Pinned producer declarations selected by a Definition. |
@@ -207,8 +207,8 @@ exact output names, kinds and Build identities. Runtime package digests enter th
 Ordinary composite-owned outputs select the root and its complete material closure. The standalone
 inventory remains a required signed Release member, packaged at `artifacts/inventory.yaml` in gzip tar.
 Saved producer-less records retain their original meaning; current authoring rejects that syntax.
-[ADR-34](docs/adr/0034-management-cluster-bundle-inputs.md) also designs catalog-file capture and nested
-material staging for consuming tools; the ADR distinguishes implemented capabilities from remaining acceptance.
+[ADR-34](docs/adr/0034-management-cluster-bundle-inputs.md) also defines implemented catalog-file capture and nested
+material staging for consuming tools.
 _Avoid_: Release readback, unsigned description, source producer
 
 **Management-cluster bundle**:
@@ -414,11 +414,12 @@ owns its execution and authority boundary.
 _Avoid_: Component producer, qualified verifier, conformance receipt
 
 **Validation profile**:
-The legacy `validate --validation-config` diagnostic configuration selecting a product publication and named check instances with
-separate suite/harness protocols and configuration. Tools are independently selected exact members
-of authenticated catalog-produced executable outputs. Its source and tools policy paths reference the existing
+The legacy `test --validation-config` diagnostic configuration selecting a product publication or complete local Run
+and named check instances with separate suite/harness protocols and configuration. Tools are independently selected exact members
+of catalog-produced executable outputs. For published sources, source and tools policy paths reference the existing
 qualification-policy format for artifact authentication; the profile does not replace those policies.
-Top-level `validate` runs diagnostics, whereas `definition validate` checks static authored-input shape.
+Local sources select a Run workspace and do not accept publication references or source-policy paths.
+Top-level `test` runs diagnostics, whereas `definition validate` checks static authored-input shape.
 Outputs remain descriptive and cannot authorize qualification or promotion.
 _Avoid_: Recipe, test dispatcher framework, verification policy
 
@@ -482,9 +483,10 @@ lane is `pipeline-attested`; the `qualified` reproduction and release lane is re
 output uses `static-unqualified`; local execution uses `unqualified-local-execution`.
 Under the contract, locally signed publications under the local publication profile use
 `unqualified-local-execution`, limited to artifact-publication and selected-boot scopes and never release.
-Ephemeral-key signing and artifact-publication verification in that lane are implemented; selected-boot
-consumption and the other local signers are deferred and fail closed. ADR-16's implemented local
-qualification rehearsal signs locally in that lane under its own rules.
+Ephemeral-key signing, artifact-publication verification and selected-boot consumption in that lane are
+implemented; selected boot is proven only with a test-only mock disk and an imager boot binding synthesized from
+the Environment's boot selection, and the other local signers are deferred
+and fail closed. ADR-16's implemented local qualification rehearsal signs locally in that lane under its own rules.
 The internal per-artifact labels `unqualified`, `qualified-execution` and `profile-free-acquisition`
 remain separate; current consumers reject `qualified-execution`.
 _Avoid_: Build category, signing mode, release status
@@ -668,7 +670,7 @@ builder type is `pinned-tool` and it belongs to the existing `wrapped-build` sou
 acquisition of the tool. Defined in [ADR-27](docs/adr/0027-pinned-tool-producers.md), which owns its
 [Build identity](docs/adr/0027-pinned-tool-producers.md#2-logical-identity-covers-the-tool-its-arguments-and-its-inputs),
 [execution](docs/adr/0027-pinned-tool-producers.md#3-execution-offline-isolated-fixed),
-[inputs](docs/adr/0027-pinned-tool-producers.md#4-declared-inputs-are-typed-material-bindings) and
+[inputs](docs/adr/0027-pinned-tool-producers.md#4-declared-inputs-are-captured-files-and-typed-material-bindings) and
 [outputs](docs/adr/0027-pinned-tool-producers.md#5-outputs-one-file-or-a-producer-written-oci-layout);
 the file form and one layout root with its explicit regular-file material closure are implemented.
 AICR layouts pass a fixed, separately owned post-render integrity check before packaging.
