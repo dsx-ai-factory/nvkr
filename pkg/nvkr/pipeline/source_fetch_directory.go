@@ -44,9 +44,25 @@ func sourceFetchDescriptorPath(fd uintptr) (string, error) {
 	}
 }
 
-func sourceFetchGitOut(opts RunOptions, dir string, args ...string) (result string, returnErr error) {
+func sourceFetchGitOut(opts RunOptions, dir string, args ...string) (string, error) {
+	return sourceFetchGit(opts, dir, nil, args...)
+}
+
+func sourceFetchGit(opts RunOptions, dir string, submodules *[]string, args ...string) (result string, returnErr error) {
 	normalize := opts.preparedSourceChild || opts.fetchInstruction != nil && opts.fetchInstruction.SourcePreparation != nil
 	if opts.fetchDirectory == nil {
+		if submodules != nil {
+			environment := opts.SourceGitEnvironment
+			if environment == nil {
+				environment = os.Environ()
+			}
+			root, err := filepath.Abs(dir)
+			if err != nil {
+				return "", e.Wrap(e.CodeEngineCapability, err, "resolving source submodule root")
+			}
+			*submodules, err = sourcegit.LocalSubmodules(opts.ctx(), environment, root)
+			return "", err
+		}
 		if opts.fetchInstruction != nil && opts.fetchInstruction.SourcePreparation != nil && len(opts.fetchInstruction.SourcePreparation.Submodules) > 0 {
 			if _, err := os.Lstat(filepath.Join(dir, ".gitmodules")); err == nil {
 				n := *opts.fetchInstruction
@@ -160,6 +176,28 @@ func sourceFetchGitOut(opts RunOptions, dir string, args ...string) (result stri
 			return "", err
 		}
 	}
+	if submodules != nil {
+		rootPath, err := sourceFetchDescriptorPath(opts.fetchDirectory.Fd())
+		if err != nil {
+			return "", err
+		}
+		publicPath, err := sourcegit.SearchPath(admitted)
+		if err != nil {
+			return "", err
+		}
+		public, err := sourcegit.Baseline(publicPath)
+		if err != nil {
+			return "", err
+		}
+		public = append(public, "HOME="+homePath, "XDG_CONFIG_HOME="+homePath, "GIT_ALLOW_PROTOCOL=https:file")
+		inspection := append([]string{"--no-replace-objects", "--literal-pathspecs", "--no-pager"}, command...)
+		*submodules, err = sourcegit.CheckSubmodules(opts.ctx(), rootPath, executable, public, inspection, files...)
+		if err != nil {
+			return "", err
+		}
+		return "", recheckSourceFetchGitDirectory(opts)
+	}
+
 	if len(args) > 0 && args[0] == "fetch" {
 		// Repository-local upload-pack and fetch-recurse settings cannot select
 		// a different host program or additional repositories for this fetch.

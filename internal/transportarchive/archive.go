@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
+	"github.com/dsx-ai-factory/nvkr/internal/sourcegit"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"golang.org/x/sys/unix"
 )
@@ -68,7 +69,13 @@ func (info transportSymlinkInfo) Sys() any           { return nil }
 // source receipts, runner bytes, result receipts, and artifact digests independently.
 // The archive must be beneath root so publication can remain descriptor-relative.
 func Pack(ctx context.Context, archive, root string, paths []string) error {
-	return pack(ctx, archive, root, paths, false)
+	return pack(ctx, archive, root, paths, false, false)
+}
+
+// PackSource omits admitted gitlinks from source checkout members.
+// Admission stays bound to the same held member used for enumeration.
+func PackSource(ctx context.Context, archive, root string, paths []string) error {
+	return pack(ctx, archive, root, paths, false, true)
 }
 
 // PackSourceSeed preserves only the Git object store and optional shallow
@@ -76,10 +83,10 @@ func Pack(ctx context.Context, archive, root string, paths []string) error {
 // hooks, refs or index state. Consumers must authenticate both closure and Git
 // objects independently; this transport grants no source authority.
 func PackSourceSeed(ctx context.Context, archive, root, source string) error {
-	return pack(ctx, archive, root, []string{source}, true)
+	return pack(ctx, archive, root, []string{source}, true, true)
 }
 
-func pack(ctx context.Context, archive, root string, paths []string, sourceSeed bool) error {
+func pack(ctx context.Context, archive, root string, paths []string, sourceSeed, sourceCarrier bool) error {
 	if err := requireTransportContext(ctx, "packing transport"); err != nil {
 		return err
 	}
@@ -96,7 +103,7 @@ func pack(ctx context.Context, archive, root string, paths []string, sourceSeed 
 		return e.Wrap(e.CodeReleaseIncomplete, err, "opening transport root %s", rootAbs)
 	}
 	defer rootDir.Close()
-	entries, err := enumerateTransportEntriesWithSeed(ctx, rootDir, cleanPaths, maxTransportEntries, sourceSeed)
+	entries, err := enumerateTransportEntriesWithSeed(ctx, rootDir, cleanPaths, maxTransportEntries, sourceSeed, sourceCarrier)
 	if err != nil {
 		return transportError(ctx, e.CodeReleaseIncomplete, err, "enumerating transport members")
 	}
@@ -262,10 +269,10 @@ func pack(ctx context.Context, archive, root string, paths []string, sourceSeed 
 // queued descendants are processed so a deeply nested input cannot exhaust the
 // process descriptor table before reaching the entry bound.
 func enumerateTransportEntries(ctx context.Context, root *os.File, bases []string, limit int) ([]transportEntry, error) {
-	return enumerateTransportEntriesWithSeed(ctx, root, bases, limit, false)
+	return enumerateTransportEntriesWithSeed(ctx, root, bases, limit, false, false)
 }
 
-func enumerateTransportEntriesWithSeed(ctx context.Context, root *os.File, bases []string, limit int, sourceSeed bool) ([]transportEntry, error) {
+func enumerateTransportEntriesWithSeed(ctx context.Context, root *os.File, bases []string, limit int, sourceSeed, sourceCarrier bool) ([]transportEntry, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("transport enumeration requires a non-nil context")
 	}
@@ -279,6 +286,7 @@ func enumerateTransportEntriesWithSeed(ctx context.Context, root *os.File, bases
 	entries := make([]transportEntry, 0)
 	pending := make([]int, 0)
 	seen := make(map[string]bool)
+	omitted := make(map[string]bool)
 	appendEntry := func(relative, base string, inspected securepath.Entry) error {
 		if len(entries) >= limit {
 			if inspected.File != nil {
@@ -356,6 +364,25 @@ func enumerateTransportEntriesWithSeed(ctx context.Context, root *os.File, bases
 			}
 			return nil, err
 		}
+		// Authenticate omissions from a complete checkout, never from a
+		// transport receipt or descriptor alone. Metadata-free closures retain
+		// their exact members for validation at the consuming source boundary.
+		if sourceCarrier && inspected.Kind == "directory" {
+			path := filepath.Join(root.Name(), filepath.FromSlash(base))
+			var stat unix.Stat_t
+			descriptorErr := unix.Fstatat(int(inspected.File.Fd()), ".gitmodules", &stat, unix.AT_SYMLINK_NOFOLLOW)
+			gitErr := unix.Fstatat(int(inspected.File.Fd()), ".git", &stat, unix.AT_SYMLINK_NOFOLLOW)
+			if !os.IsNotExist(descriptorErr) && !os.IsNotExist(gitErr) {
+				paths, err := sourcegit.LocalSubmodulesHeld(ctx, os.Environ(), path, inspected.File)
+				if err != nil {
+					_ = inspected.File.Close()
+					return nil, err
+				}
+				for _, ignored := range paths {
+					omitted[base+"/"+ignored] = true
+				}
+			}
+		}
 		if err := appendEntry(base, base, inspected); err != nil {
 			return nil, err
 		}
@@ -406,11 +433,14 @@ func enumerateTransportEntriesWithSeed(ctx context.Context, root *os.File, bases
 				if sourceSeed && parent.relative == parent.base+"/.git" && name != "objects" && name != "shallow" {
 					continue
 				}
+				relative := filepath.ToSlash(filepath.Join(filepath.FromSlash(parent.relative), name))
+				if omitted[relative] {
+					continue
+				}
 				if len(entries) >= limit {
 					_ = directory.Close()
 					return nil, fmt.Errorf("transport exceeds its %d-entry bound", limit)
 				}
-				relative := filepath.ToSlash(filepath.Join(filepath.FromSlash(parent.relative), name))
 				inspected, err := securepath.InspectChild(directory, name, relative)
 				if err != nil {
 					_ = directory.Close()

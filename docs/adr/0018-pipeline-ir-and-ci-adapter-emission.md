@@ -1329,12 +1329,43 @@ system helpers, GH/GCM/keyring environment, arbitrary SSH commands and global SS
 not inherited. This is bounded helper compatibility, not a claim that every developer login works.
 Explicit redirects admit canonical absolute filesystem paths (including one terminal slash), not file URIs.
 Repository-local filters, includes, HTTP/SSH callbacks, delegated worktrees and object sources fail admission.
-Ordinary local source roots refuse nonempty, untracked, missing, symlinked or mismatched `.gitmodules`
-descriptors and indexed gitlinks. A regular tracked empty descriptor is admitted only when bounded Git
-queries confirm its empty HEAD blob and matching index and worktree; it grants no nested-source acceptance.
-Git owns the bounded nonrecursive index-mode query, whose `ls-files --format` capability requires Git 2.38+;
-a failed capability query names that floor without interpreting private Git output. Disabling
-submodule recursion or ignoring submodules during status does not authenticate nested source cleanliness.
+For ordinary sources without catalog-declared preparation, source inspection admits a regular tracked `.gitmodules` descriptor only when its exact
+HEAD blob, index entry and worktree bytes match. Git parses its path entries without includes. Their
+sorted set must equal the indexed gitlinks. Gitlinks in either the index or HEAD without a descriptor
+are refused. For local repositories with a descriptor in the worktree, index or HEAD, or any gitlink,
+`submodule.*` configuration, `.git/modules` and a `.git` file remain capability refusals.
+Submodule-free local worktree checkouts and leftover submodule metadata or configuration retain their
+ordinary admission. Populated or initialized gitlink paths, symlinks and path escapes remain capability
+refusals. Gitlink paths may be absent or empty directories. Fetch and clone disable recursion, and
+`submodule.recurse=false` remains set. Submodules are never fetched or initialized, and inspection receives no source credentials.
+
+Ordinary source snapshots omit every gitlink path. Hashing and copying also omit empty gitlink directories
+and ancestors containing only omitted directories, so absent and empty paths have identical identities.
+The pinned tree hash still binds each gitlink path and commit. No gitlink member may appear in an ordinary closure
+or vendor result. Vendoring may not change `.gitmodules` bytes or mode. Parent-tree path and symlink
+escape checks remain in force. There is no scan of build declarations and no submodule-specific producer
+restriction. A build may fail on missing files or succeed without the omitted content. The warning line
+and receipt record are the signals. Admission does not prove that a build will avoid those paths.
+
+Receipts record the sorted omitted paths in `ignoredSubmodules`. Checkout, seed and carrier validation
+preserve that record. Populating an omitted gitlink directory after receipt issuance now fails at
+submodule admission with `NVKR-E-ENGINE-CAPABILITY` (`is populated`). Previously it failed at closure
+verification with `NVKR-E-BUILD-FAILED` (`source changed after fetch`). Other closure-digest mismatches
+retain their existing codes. Seed carriers are checked against reconstructed pinned Git metadata.
+Without Git metadata, a recorded omission is admitted only when Git parses the descriptor bytes to exactly the
+recorded sorted paths and every path is absent. An empty descriptor without Git metadata or recorded
+omissions remains admitted. A nonempty descriptor without metadata or a matching record is refused.
+The prepared-source cache validates the receipt pins and keys on its closure digest and omission record.
+Each successful source preparation,
+including a cache hit, emits exactly one line naming the source destination, commit and sorted paths:
+`source <dest>@<commit> has submodules <p1,p2> that are not fetched; their paths are omitted from the build`.
+These behaviors are contract-tested only. They establish no successful source build, hosted acceptance
+or qualified claim.
+
+Git owns the bounded nonrecursive index-mode query. Its `ls-files --format` capability requires Git 2.38+.
+A failed capability query names that floor without interpreting private Git output. Disabling submodule
+recursion or ignoring submodules during status does not authenticate nested source cleanliness.
+
 The explicit pinned-submodule preparation contract admits each child as its own source material: exact
 repository, commit and tree pins, with the commit matching the immediate parent's gitlink and the repository
 matching that parent's pinned descriptor. Every gitlink must be declared; nested children repeat the same
@@ -1371,6 +1402,12 @@ so a later hash cannot bless different bytes. Receipt reuse and restored-source 
 reconstructed digest to equal that receipt. Private build output mountpoints are created through held
 directory components without following preserved source links. The preparation description is bounded to eight nested levels
 and 256 child materials.
+Prepared receipts cannot also record ignored submodules. Build admission binds the preparation identity
+to the complete graph and receipt, then authenticates every closure byte before and after private copying.
+Carrier preparation selects this exception from the validated fetch instruction and reconstructs the
+pinned closure before packing; a descriptor or receipt alone cannot select it. Transport omits Git metadata
+and consumers recheck the bound preparation identity and complete closure. These exceptions do not enable
+recursive Git or admit undeclared or unpinned populated gitlinks.
 Real Git fixtures exercise exact checkout bytes, callback exclusion, authenticated fetch and local redirects;
 they do not establish current private-source access or a held workspace receipt.
 

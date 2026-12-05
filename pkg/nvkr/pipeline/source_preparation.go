@@ -336,14 +336,14 @@ func comparePreparedTrees(ctx context.Context, actual, expected string) error {
 
 // preparedTreeDigest returns only the digest that matched the pinned reconstruction.
 func preparedTreeDigest(ctx context.Context, actual, expected string) (string, error) {
-	want, err := sourceTreeDigestContext(ctx, expected)
+	want, err := sourceTreeDigestAdmittedContext(ctx, expected, nil)
 	if err != nil {
 		if ctx != nil && ctx.Err() != nil {
 			return "", e.Wrap(e.CodeTimeout, ctx.Err(), "reconstructed source inspection canceled")
 		}
 		return "", e.Wrap(e.CodeFetchFailed, err, "hashing reconstructed source")
 	}
-	got, err := sourceTreeDigestContext(ctx, actual)
+	got, err := sourceTreeDigestAdmittedContext(ctx, actual, nil)
 	if err != nil {
 		if ctx != nil && ctx.Err() != nil {
 			return "", e.Wrap(e.CodeTimeout, ctx.Err(), "prepared source inspection canceled")
@@ -354,4 +354,32 @@ func preparedTreeDigest(ctx context.Context, actual, expected string) (string, e
 		return "", e.New(e.CodeFetchFailed, "prepared source differs from its pinned trees and patches")
 	}
 	return want, nil
+}
+
+// A prepared closure includes every declared child. Its preparation identity is
+// bound to the fetch and each build by Graph validation; omission records belong
+// exclusively to the ordinary source lane. A receipt is still descriptive until
+// the boundary owner authenticates the complete closure bytes.
+func validateReceiptPreparation(receipt sourceReceipt) error {
+	if receipt.SourcePreparationDigest != "" && (!canonical.IsDigest(receipt.SourcePreparationDigest) || len(receipt.IgnoredSubmodules) != 0) {
+		return e.New(e.CodeFetchFailed, "prepared source receipt has invalid identity or ignored submodules")
+	}
+	return nil
+}
+
+func buildSourceOmissions(ctx context.Context, node ir.Node, root string, receipt sourceReceipt) ([]string, error) {
+	if receipt.SourcePreparationDigest != node.SourcePreparationDigest {
+		return nil, e.New(e.CodeBuildFailed, "build source receipt differs from its bound preparation")
+	}
+	if err := validateReceiptPreparation(receipt); err != nil {
+		return nil, e.Wrap(e.CodeBuildFailed, err, "invalid build source preparation receipt")
+	}
+	if node.SourcePreparationDigest != "" {
+		// Fetch/recovery authenticate pinned children by reconstruction. The
+		// build receives that exact preparation identity from the complete graph,
+		// then re-hashes the whole closure and its private copy against the bound
+		// receipt. Never infer inclusion from .gitmodules or populated paths.
+		return nil, nil
+	}
+	return sourceBuildSubmodules(ctx, root, receipt.IgnoredSubmodules)
 }

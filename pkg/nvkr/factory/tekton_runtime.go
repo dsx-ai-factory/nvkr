@@ -414,9 +414,16 @@ func (runner *tektonRuntime) complete(ctx context.Context, outputs map[string]st
 		return err
 	}
 	manifest := tekton.CarrierManifest{SchemaVersion: tekton.CarrierSchema, PlanDigest: digest, Carriers: []tekton.Carrier{}}
+	_, artifacts := planIndex(runner.plan)
 	for index, id := range sortedKeys(outputs) {
 		archive := filepath.Join("/work", ".nvkr-transfer", tekton.CarrierFile(index))
-		if err := transportarchive.Pack(ctx, archive, "/work", []string{outputs[id]}); err != nil {
+		var packErr error
+		if artifacts[id].Kind == "source-closure" {
+			packErr = packSourceOutput(ctx, runner.plan, artifacts[id], archive, "/work")
+		} else {
+			packErr = transportarchive.Pack(ctx, archive, "/work", []string{outputs[id]})
+		}
+		if err := packErr; err != nil {
 			return err
 		}
 		file, info, err := securepath.OpenRegular(archive)

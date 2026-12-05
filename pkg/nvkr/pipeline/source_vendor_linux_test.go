@@ -447,3 +447,40 @@ func TestSourceFetchProductionOwnerRejectsMidFetchParentSubstitution(t *testing.
 		t.Fatalf("changed source parent issued a receipt: %v", err)
 	}
 }
+
+func TestEmptyDescriptorHeldVendorMode(t *testing.T) {
+	for _, mode := range []os.FileMode{0644, 0600, 0755} {
+		t.Run(fmt.Sprintf("%o", mode), func(t *testing.T) {
+			_, dir, _ := emptyDescriptorClosureFixture(t)
+			checkout, _, err := securepath.OpenDirectory(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer checkout.Close()
+			before, err := sourceTreeDigestContext(t.Context(), dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			returned := t.TempDir()
+			if err := copySourceTreeContext(t.Context(), dir, returned, 0); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(filepath.Join(returned, ".gitmodules"), mode); err != nil {
+				t.Fatal(err)
+			}
+			// No omissions are recorded for a tracked empty descriptor.
+			err = replaceVendoredSource(t.Context(), checkout, returned, before, nil)
+			want := e.Code("")
+			if mode != 0644 {
+				want = e.CodeEngineCapability
+			}
+			if code(err) != want {
+				t.Fatalf("vendor mode guard: %v, want %s", err, want)
+			}
+			info, err := os.Stat(filepath.Join(dir, ".gitmodules"))
+			if err != nil || info.Mode().Perm() != 0644 {
+				t.Fatalf("original descriptor altered: %v / %v", info, err)
+			}
+		})
+	}
+}

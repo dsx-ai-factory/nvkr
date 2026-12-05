@@ -6,287 +6,420 @@ package sourcegit
 import (
 	"bytes"
 	"context"
-	"errors"
+	"fmt"
 	"io"
 	"os"
-	"os/exec"
+	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sourceinput"
 )
 
-const maxSubmoduleDescriptor = 64 << 10
+const gitlinkFormat = "--format=%(objectmode)%x09%(path)"
 
-// SubmodulePin describes an independently selected source material. Commit must
-// equal its parent's gitlink; Repository must equal the pinned descriptor URL.
-// TreeHash remains a declaration until the child is independently fetched and
-// authenticated. Nested children require inspection of their own parent tree.
-type SubmodulePin struct {
-	Path       string
-	Repository string
-	Commit     string
-	TreeHash   string
+// IndexGitlinks reads Git's documented NUL-framed mode/path projection, not its
+// index format. Git owns configuration syntax and index decoding.
+func IndexGitlinks(raw []byte) ([]string, error) {
+	var paths []string
+	for len(raw) > 0 {
+		record, rest, ok := bytes.Cut(raw, []byte{0})
+		mode, path, separated := strings.Cut(string(record), "\t")
+		if !ok || !separated {
+			return nil, e.New(e.CodeEngineCapability, "source Git returned invalid index path framing")
+		}
+		if mode == "160000" {
+			if !submodulePath(path) {
+				return nil, e.New(e.CodeEngineCapability, "source Git has an unsupported submodule path")
+			}
+			paths = append(paths, path)
+		}
+		raw = rest
+	}
+	slices.Sort(paths)
+	if !ValidSubmodulePaths(paths) {
+		return nil, e.New(e.CodeEngineCapability, "source Git has ambiguous submodule paths")
+	}
+	return paths, nil
 }
 
-// InspectPinnedSubmodules checks the complete parent gitlink/descriptor set and
-// its current index/worktree correspondence without entering a child repository.
-// It never fetches, updates submodules, changes source bytes or permits ordinary
-// LocalCommand callers to bypass their existing submodule rejection.
-func InspectPinnedSubmodules(ctx context.Context, environment []string, directory, commit, tree string, pins []SubmodulePin) error {
-	if ctx == nil {
-		return e.New(e.CodeUsage, "submodule inspection requires a context")
-	}
-	if err := ctx.Err(); err != nil {
-		return e.Wrap(e.CodeTimeout, err, "submodule inspection canceled")
-	}
-	pins = slices.Clone(pins)
-	if !sourceinput.ExactObjectID(commit) || !sourceinput.ExactObjectID(tree) {
-		return e.New(e.CodeUnpinnedSource, "submodule inspection requires exact parent commit and tree pins")
-	}
-	if err := validateSubmodulePins(pins); err != nil {
-		return err
-	}
-	// Never let Git discover metadata outside the selected checkout. Holding
-	// these handles establishes the initial directory identity; as with ordinary
-	// local source inspection, a hostile concurrent host writer is not admitted.
-	root, _, err := securepath.OpenDirectory(directory)
-	if err != nil {
-		return e.Wrap(e.CodeFetchFailed, err, "opening submodule parent checkout")
-	}
-	defer root.Close()
-	metadata, _, err := securepath.OpenChild(root, ".git", true)
-	if err != nil {
-		return e.Wrap(e.CodeFetchFailed, err, "opening submodule parent Git metadata")
-	}
-	defer metadata.Close()
-	checked := false
-	check := func(executable string, baseline, prefix []string) error {
-		query := func(limit int, args ...string) ([]byte, error) {
-			return localGitQuery(ctx, executable, baseline, append(slices.Clone(prefix), args...), "pinned submodules", limit, false)
+func hasGitlinkMode(raw []byte) (bool, error) {
+	found := false
+	for len(raw) > 0 {
+		mode, rest, ok := bytes.Cut(raw, []byte{'\n'})
+		if _, err := strconv.ParseUint(string(mode), 8, 32); !ok || len(mode) != 6 || err != nil {
+			return false, e.New(e.CodeEngineCapability, "source Git returned invalid mode framing")
 		}
-		if err := inspectSubmoduleParent(directory, commit, tree, pins, query); err != nil {
-			return err
-		}
-		checked = true
-		return nil
+		found = found || string(mode) == "160000"
+		raw = rest
 	}
-	// Command construction performs the existing callback/configuration
-	// admission and the private check. The returned command is never executed.
-	if _, err := localCommand(ctx, environment, directory, check, "rev-parse", "HEAD"); err != nil {
-		return err
-	}
-	if !checked {
-		return e.New(e.CodeFetchFailed, "submodule parent metadata disappeared during inspection")
-	}
-	if err := ctx.Err(); err != nil {
-		return e.Wrap(e.CodeTimeout, err, "submodule inspection canceled")
-	}
-	return nil
+	return found, nil
 }
 
-func validateSubmodulePins(pins []SubmodulePin) error {
-	if len(pins) == 0 {
-		return e.New(e.CodeInvalidCatalog, "submodule inspection requires explicit materials")
+func treeGitlinks(raw []byte) ([]string, error) {
+	var projection bytes.Buffer
+	for len(raw) > 0 {
+		record, rest, ok := bytes.Cut(raw, []byte{0})
+		header, path, separated := bytes.Cut(record, []byte{'\t'})
+		fields := strings.Fields(string(header))
+		if !ok || !separated || len(fields) != 3 || fields[0] == "160000" && fields[1] != "commit" {
+			return nil, e.New(e.CodeEngineCapability, "source Git returned invalid tree path framing")
+		}
+		projection.WriteString(fields[0])
+		projection.WriteByte('\t')
+		projection.Write(path)
+		projection.WriteByte(0)
+		raw = rest
 	}
-	materials := make([]sourceinput.Material, len(pins))
-	for i, pin := range pins {
-		materials[i] = sourceinput.Material{Path: pin.Path, Repo: pin.Repository, Commit: pin.Commit, TreeHash: pin.TreeHash}
-	}
-	return sourceinput.ValidateMaterials(materials)
+	return IndexGitlinks(projection.Bytes())
 }
 
-type submoduleQuery func(limit int, args ...string) ([]byte, error)
-
-func inspectSubmoduleParent(directory, commit, tree string, pins []SubmodulePin, query submoduleQuery) error {
-	root, _, err := securepath.OpenDirectory(directory)
-	if err != nil {
-		return e.Wrap(e.CodeFetchFailed, err, "opening submodule parent")
+func submodulePath(path string) bool {
+	if !utf8.ValidString(path) || !securepath.WorkspaceRelative(path) || filepath.ToSlash(filepath.Clean(path)) != path || strings.ContainsAny(path, "\\,") || strings.IndexFunc(path, unicode.IsControl) >= 0 {
+		return false
 	}
-	defer root.Close()
-	return inspectSubmoduleParentHeld(root, commit, tree, pins, query)
+	for _, part := range strings.Split(path, "/") {
+		if strings.EqualFold(part, ".git") {
+			return false
+		}
+	}
+	return true
 }
 
-func inspectSubmoduleParentHeld(root *os.File, commit, tree string, pins []SubmodulePin, query submoduleQuery) error {
-	// HEAD identifies the selected checkout. Derive its expected tree from the
-	// exact commit pin, not a second read of the mutable HEAD reference.
-	for _, item := range []struct{ revision, want string }{{"HEAD", commit}, {commit + "^{tree}", tree}} {
-		got, err := query(128, "rev-parse", "--verify", item.revision)
-		if err != nil {
-			return err
+// CheckSubmodules admits inert descriptors and uninitialized gitlinks only.
+// prefix and files belong to the calling Git owner, including held-directory
+// selectors when present. This grants inspection, never build-input admission.
+func CheckSubmodules(ctx context.Context, dir, executable string, environment, prefix []string, files ...*os.File) ([]string, error) {
+	query := func(noMatch bool, args ...string) ([]byte, error) {
+		description := "submodule descriptor correspondence"
+		if args[0] == "ls-files" {
+			description = "index modes"
 		}
-		if string(got) != item.want+"\n" {
-			return e.New(e.CodeUnpinnedSource, "submodule parent %s differs from its exact pin", item.revision)
-		}
+		return localGitQuery(ctx, executable, environment, append(slices.Clone(prefix), args...), description, 16<<20, noMatch, files...)
 	}
-	data, err := query(16<<20, "ls-tree", "-r", "-z", tree)
+	worktree, before, descriptorErr := readSubmoduleDescriptor(ctx, filepath.Join(dir, ".gitmodules"))
+	if ctx.Err() != nil {
+		return nil, e.Wrap(e.CodeTimeout, ctx.Err(), "source submodule inspection canceled")
+	}
+	head, err := query(true, "rev-parse", "--verify", "--quiet", "HEAD")
 	if err != nil {
-		return err
-	}
-	links, descriptorMode, err := submoduleTree(data)
-	if err != nil {
-		return err
-	}
-	if len(links) != len(pins) {
-		return e.New(e.CodeUnpinnedSource, "submodule %q is unmatched between declared materials and parent gitlinks", unmatchedSubmodulePath(links, pins))
-	}
-	for _, pin := range pins {
-		if links[pin.Path] != pin.Commit {
-			return e.New(e.CodeUnpinnedSource, "submodule %q commit differs from its parent gitlink", pin.Path)
-		}
-	}
-	// Byte comparison cannot be suppressed by assume-unchanged/skip-worktree.
-	expected, err := query(maxSubmoduleDescriptor, "cat-file", "blob", commit+":.gitmodules")
-	if err != nil {
-		return err
-	}
-	file, before, err := securepath.OpenChild(root, ".gitmodules", false)
-	if err != nil {
-		return e.Wrap(e.CodeFetchFailed, err, "opening pinned submodule descriptor")
-	}
-	actual, readErr := io.ReadAll(io.LimitReader(file, maxSubmoduleDescriptor+1))
-	after, statErr := file.Stat()
-	closeErr := file.Close()
-	if readErr != nil || statErr != nil || closeErr != nil || !securepath.SameMetadata(before, after) ||
-		!bytes.Equal(actual, expected) || (before.Mode().Perm()&0o111 != 0) != (descriptorMode == "100755") {
-		return e.New(e.CodeFetchFailed, "submodule descriptor differs from its pinned bytes or mode")
-	}
-	if _, err := query(64<<10, "diff", "--quiet", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", "--cached", commit, "--"); err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) && exit.ExitCode() == 1 {
-			return e.Wrap(e.CodeFetchFailed, err, "submodule parent index differs from its pinned tree")
-		}
-		return err
-	}
-	data, err = query(maxSubmoduleDescriptor, "config", "--no-includes", "--blob", commit+":.gitmodules", "--null", "--list")
-	if err != nil {
-		return err
-	}
-	return matchSubmoduleDescriptor(data, pins)
-}
-
-// PinnedCommand retains ordinary local Git isolation while admitting precisely
-// the independently pinned parent descriptor. It never enables recursive Git.
-// The caller owns command execution and must authenticate each child separately.
-func PinnedCommand(ctx context.Context, environment []string, directory, commit, tree string, pins []SubmodulePin, args ...string) (*exec.Cmd, error) {
-	if !sourceinput.ExactObjectID(commit) || !sourceinput.ExactObjectID(tree) {
-		return nil, e.New(e.CodeUnpinnedSource, "invalid submodule parent pins")
-	}
-	if err := validateSubmodulePins(pins); err != nil {
 		return nil, err
 	}
-	pins = slices.Clone(pins)
-	return localCommand(ctx, environment, directory, func(executable string, baseline, prefix []string) error {
-		return inspectSubmoduleParent(directory, commit, tree, pins, func(limit int, query ...string) ([]byte, error) {
-			return localGitQuery(ctx, executable, baseline, append(slices.Clone(prefix), query...), "pinned submodules", limit, false)
-		})
-	}, args...)
+	if os.IsNotExist(descriptorErr) {
+		projections := [][]string{{"ls-files", "--cached", "--format=%(objectmode)"}}
+		if len(head) != 0 {
+			projections = append(projections, []string{"ls-tree", "-r", "--full-tree", "--format=%(objectmode)", "HEAD"})
+		}
+		for _, args := range projections {
+			raw, err := query(false, args...)
+			if err != nil {
+				return nil, err
+			}
+			found, err := hasGitlinkMode(raw)
+			if err != nil {
+				return nil, err
+			}
+			if found {
+				return nil, e.New(e.CodeEngineCapability, "selected source repository gitlinks are unsupported without a matching .gitmodules entry")
+			}
+		}
+		modes, err := query(false, "ls-files", "--cached", "--format=%(objectmode)", "--", ".gitmodules")
+		if err != nil {
+			return nil, err
+		}
+		if len(modes) != 0 {
+			return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules is missing from its worktree")
+		}
+		if len(head) != 0 {
+			tracked, err := query(false, "ls-tree", "--format=%(objectmode)", "HEAD", "--", ".gitmodules")
+			if err != nil {
+				return nil, err
+			}
+			if len(tracked) != 0 {
+				return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules is missing from its index and worktree")
+			}
+		}
+		return nil, nil
+	}
+	if descriptorErr != nil {
+		return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules is unsupported")
+	}
+	config, err := query(true, "config", "--local", "--no-includes", "--name-only", "--null", "--get-regexp", `^submodule\.`)
+	if err != nil {
+		return nil, err
+	}
+	if len(config) != 0 {
+		return nil, e.New(e.CodeEngineCapability, "selected source repository contains unsupported Git configuration families: submodule.*")
+	}
+	if err := checkUninitialized(ctx, dir, nil); err != nil {
+		return nil, err
+	}
+	raw, err := query(false, "ls-files", "--cached", gitlinkFormat, "-z")
+	if err != nil {
+		return nil, err
+	}
+	links, err := IndexGitlinks(raw)
+	if err != nil {
+		return nil, err
+	}
+	if len(head) != 0 {
+		raw, err := query(false, "ls-tree", "-r", "--full-tree", "-z", "HEAD")
+		if err != nil {
+			return nil, err
+		}
+		headLinks, err := treeGitlinks(raw)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Equal(headLinks, links) {
+			return nil, e.New(e.CodeEngineCapability, "selected source repository HEAD and indexed gitlinks differ")
+		}
+	}
+
+	modes, err := query(false, "ls-files", "--cached", "--format=%(objectmode)", "--", ".gitmodules")
+	if err != nil {
+		return nil, err
+	}
+	wantMode := "100644\n"
+	if before.Mode().Perm()&0111 != 0 {
+		wantMode = "100755\n"
+	}
+	if string(modes) != wantMode {
+		return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules is unsupported")
+	}
+	for _, object := range []string{"HEAD:.gitmodules", ":.gitmodules"} {
+		blob, err := query(false, "cat-file", "blob", object)
+		if err != nil {
+			return nil, err
+		}
+		if !bytes.Equal(blob, worktree) {
+			return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules is unsupported because its bytes differ")
+		}
+	}
+	if _, err := query(false, "diff", "--quiet", "--no-ext-diff", "--no-textconv", "--cached", "HEAD", "--", ".gitmodules"); err != nil {
+		return nil, err
+	}
+	declared, err := submoduleDescriptorPaths(ctx, executable, environment, prefix, worktree, files...)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Equal(declared, links) {
+		return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules entries and indexed gitlinks differ")
+	}
+	for _, path := range links {
+		if _, err := query(false, "diff", "--quiet", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", "--cached", "HEAD", "--", path); err != nil {
+			return nil, err
+		}
+	}
+	if err := checkUninitialized(ctx, dir, links); err != nil {
+		return nil, err
+	}
+	return links, nil
 }
 
-func submoduleTree(data []byte) (map[string]string, string, error) {
-	links := make(map[string]string)
-	descriptorMode := ""
-	for len(data) > 0 {
-		record, rest, terminated := bytes.Cut(data, []byte{0})
-		header, path, separated := bytes.Cut(record, []byte{'\t'})
-		fields := strings.Split(string(header), " ")
-		if !terminated || !separated || len(fields) != 3 || !sourceinput.ExactObjectID(fields[2]) {
-			return nil, "", e.New(e.CodeFetchFailed, "invalid pinned Git tree record")
-		}
-		name := string(path)
-		if name == ".gitmodules" {
-			if descriptorMode != "" || fields[1] != "blob" || (fields[0] != "100644" && fields[0] != "100755") {
-				return nil, "", e.New(e.CodeFetchFailed, "pinned submodule descriptor must be one regular blob")
-			}
-			descriptorMode = fields[0]
-		}
-		if fields[0] == "160000" {
-			if fields[1] != "commit" || !sourceinput.SafePath(name) || links[name] != "" || len(links) == 256 {
-				return nil, "", e.New(e.CodeFetchFailed, "unsafe, duplicate or excessive pinned gitlinks")
-			}
-			links[name] = fields[2]
-		}
-		data = rest
-	}
-	if descriptorMode == "" {
-		return nil, "", e.New(e.CodeFetchFailed, "pinned submodules require a tracked descriptor")
-	}
-	return links, descriptorMode, nil
+// LocalSubmodules authenticates an assembled local checkout with the ordinary
+// Git owner and returns its bounded, Git-decoded omission paths for transport.
+// It grants no receipt or source identity authority.
+func LocalSubmodules(ctx context.Context, environment []string, dir string) ([]string, error) {
+	return LocalSubmodulesHeld(ctx, environment, dir, nil)
 }
 
-func matchSubmoduleDescriptor(data []byte, pins []SubmodulePin) error {
-	type declaration struct{ path, repository string }
-	declarations := make(map[string]declaration)
-	seen := make(map[string]bool)
-	for len(data) > 0 {
-		record, rest, terminated := bytes.Cut(data, []byte{0})
-		key, value, separated := strings.Cut(string(record), "\n")
-		prefix := strings.LastIndex(key, ".")
-		if !terminated || !separated || !strings.HasPrefix(key, "submodule.") || prefix <= len("submodule.") || seen[key] {
-			return e.New(e.CodeFetchFailed, "invalid or duplicate pinned submodule descriptor field")
-		}
-		seen[key] = true
-		name := key[len("submodule."):prefix]
-		entry := declarations[name]
-		switch key[prefix+1:] {
-		case "path":
-			entry.path = value
-		case "url":
-			entry.repository = value
-		case "branch":
-			// Upstream may record a branch for its own recursive-update workflow.
-			// NVKR never runs that workflow or uses this value as a selector: the
-			// explicit child commit must still equal the authenticated gitlink.
-			if value == "" || strings.ContainsAny(value, "\x00\r\n") {
-				return e.New(e.CodeEngineCapability, "invalid descriptive submodule branch")
+// LocalSubmodulesHeld binds inspection to directory on Linux. Other platforms
+// recheck the pathname against the held directory before and after inspection.
+func LocalSubmodulesHeld(ctx context.Context, environment []string, dir string, directory *os.File) (paths []string, returnErr error) {
+	if directory != nil && runtime.GOOS != "linux" {
+		recheck := func() error {
+			held, heldErr := directory.Stat()
+			current, pathErr := os.Stat(dir)
+			if heldErr != nil || pathErr != nil || !os.SameFile(held, current) {
+				return e.New(e.CodeEngineCapability, "source submodule directory no longer matches its held checkout")
 			}
-		case "ignore":
-			if !slices.Contains([]string{"all", "dirty", "untracked", "none"}, value) {
-				return e.New(e.CodeEngineCapability, "unsupported pinned submodule ignore setting")
+			return nil
+		}
+		if err := recheck(); err != nil {
+			return nil, err
+		}
+		defer func() {
+			if err := recheck(); err != nil {
+				paths, returnErr = nil, err
 			}
-		default:
-			return e.New(e.CodeEngineCapability, "unsupported pinned submodule descriptor field")
+		}()
+	}
+	command, err := localCommand(ctx, environment, dir, directory, nil, "ls-files")
+	if err != nil {
+		return nil, err
+	}
+	// Keep the ordinary owner's repository selection, callback admission and
+	// isolated environment. Remove only our fixed trailing operation so the
+	// existing submodule owner can issue its complete correspondence queries.
+	return CheckSubmodules(ctx, localSubmoduleDirectory(dir, directory), command.Path, command.Env, command.Args[1:len(command.Args)-1])
+}
+
+func localSubmoduleDirectory(dir string, directory *os.File) string {
+	if directory != nil && runtime.GOOS == "linux" {
+		// Children address the parent's held descriptor while the query runs.
+		return fmt.Sprintf("/proc/%d/fd/%d/.", os.Getpid(), directory.Fd())
+	}
+	return dir
+}
+
+// SubmoduleDescriptorPaths lets Git parse descriptor bytes without repository
+// discovery or includes. The result describes paths; it grants no source authority.
+func SubmoduleDescriptorPaths(ctx context.Context, environment []string, raw []byte) ([]string, error) {
+	searchPath, err := SearchPath(environment)
+	if err != nil {
+		return nil, err
+	}
+	baseline, err := Baseline(searchPath)
+	if err != nil {
+		return nil, err
+	}
+	executable, err := executable(searchPath)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, e.Wrap(e.CodeTimeout, err, "source submodule descriptor inspection canceled")
+	}
+	dir, err := os.MkdirTemp("", "nvkr-gitmodules-*")
+	if err != nil {
+		return nil, e.Wrap(e.CodeEngineCapability, err, "creating submodule descriptor directory")
+	}
+	defer os.RemoveAll(dir)
+	dir, err = filepath.Abs(dir)
+	if err != nil {
+		return nil, e.Wrap(e.CodeEngineCapability, err, "resolving submodule descriptor directory")
+	}
+	dir, err = filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, e.Wrap(e.CodeEngineCapability, err, "resolving submodule descriptor directory")
+	}
+	if strings.ContainsRune(dir, os.PathListSeparator) {
+		return nil, e.New(e.CodeEngineCapability, "submodule descriptor directory contains a search-path separator")
+	}
+	baseline = append(baseline, "GIT_CEILING_DIRECTORIES="+filepath.Dir(dir))
+	return submoduleDescriptorPaths(ctx, executable, baseline, []string{"-C", dir}, raw)
+}
+
+func submoduleDescriptorPaths(ctx context.Context, executable string, environment, prefix []string, descriptor []byte, files ...*os.File) ([]string, error) {
+	raw, err := localGitInputQuery(ctx, executable, environment,
+		append(slices.Clone(prefix), "config", "--file", "-", "--no-includes", "--null", "--get-regexp", `^submodule\..*\.path$`),
+		"submodule descriptor correspondence", 16<<20, true, bytes.NewReader(descriptor), files...)
+	if err != nil {
+		return nil, err
+	}
+	var declared []string
+	for len(raw) > 0 {
+		record, rest, ok := bytes.Cut(raw, []byte{0})
+		_, path, separated := strings.Cut(string(record), "\n")
+		if !ok || !separated || !submodulePath(path) {
+			return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules has an unsupported path entry")
 		}
-		declarations[name] = entry
-		data = rest
+		declared = append(declared, path)
+		raw = rest
 	}
-	byPath := make(map[string]string, len(declarations))
-	for _, entry := range declarations {
-		if !sourceinput.SafePath(entry.path) || entry.repository == "" || byPath[entry.path] != "" {
-			return e.New(e.CodeFetchFailed, "pinned submodule descriptor has missing or ambiguous paths or repositories")
+	slices.Sort(declared)
+	if !ValidSubmodulePaths(declared) {
+		return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules has ambiguous path entries")
+	}
+	return declared, nil
+}
+
+// checkUninitialized never enters a nested repository or follows a path symlink.
+// Missing paths and empty directories are the only admitted worktree forms.
+func checkUninitialized(ctx context.Context, dir string, paths []string) error {
+	root, _, err := securepath.OpenDirectory(dir)
+	if err != nil {
+		return e.New(e.CodeEngineCapability, "cannot inspect source submodule worktree")
+	}
+	defer root.Close()
+	git, _, err := securepath.OpenChild(root, ".git", true)
+	if err != nil {
+		return e.New(e.CodeEngineCapability, "cannot inspect source submodule metadata")
+	}
+	// Lstat detects even a dangling symlink without following it.
+	_, modulesErr := os.Lstat(filepath.Join(dir, ".git", "modules"))
+	git.Close()
+	if !os.IsNotExist(modulesErr) {
+		return e.New(e.CodeEngineCapability, "source .git/modules is unsupported")
+	}
+	for _, path := range paths {
+		if err := ctx.Err(); err != nil {
+			return e.Wrap(e.CodeTimeout, err, "source submodule inspection canceled")
 		}
-		byPath[entry.path] = entry.repository
-	}
-	if len(byPath) != len(pins) {
-		return e.New(e.CodeUnpinnedSource, "submodule %q is unmatched between the pinned descriptor and declared materials", unmatchedSubmodulePath(byPath, pins))
-	}
-	for _, pin := range pins {
-		if byPath[pin.Path] != pin.Repository {
-			return e.New(e.CodeUnpinnedSource, "submodule %q repository differs from its pinned descriptor", pin.Path)
+		current, owned := root, false
+		for _, part := range strings.Split(path, "/") {
+			next, _, openErr := securepath.OpenChild(current, part, true)
+			if owned {
+				current.Close()
+			}
+			current, owned = next, next != nil
+			if os.IsNotExist(openErr) {
+				break
+			}
+			if openErr != nil {
+				return e.New(e.CodeEngineCapability, "source submodule %s is initialized or has an unsupported worktree", path)
+			}
+		}
+		if !owned {
+			continue
+		}
+		entries, readErr := current.ReadDir(1)
+		closeErr := current.Close()
+		if (readErr != nil && readErr != io.EOF) || closeErr != nil || len(entries) != 0 {
+			return e.New(e.CodeEngineCapability, "source submodule %s is populated", path)
 		}
 	}
 	return nil
 }
 
-// Both callers have already validated paths and uniqueness. A size mismatch
-// guarantees a nonempty symmetric difference; report its first path in lexical
-// order so map iteration cannot change the operator's diagnostic.
-func unmatchedSubmodulePath(entries map[string]string, pins []SubmodulePin) string {
-	declared := make(map[string]bool, len(pins))
-	var unmatched []string
-	for _, pin := range pins {
-		declared[pin.Path] = true
-		if _, found := entries[pin.Path]; !found {
-			unmatched = append(unmatched, pin.Path)
+// RefuseGitlinkMembers rejects gitlink members in a selected checkout closure.
+// It does not inspect build declarations or commands.
+func RefuseGitlinkMembers(submodules, inputs []string) error {
+	for _, input := range inputs {
+		input = filepath.ToSlash(filepath.Clean(input))
+		for _, path := range submodules {
+			if input == path || strings.HasPrefix(input, path+"/") {
+				return e.New(e.CodeEngineCapability, "selected input needs submodule %s, which is not fetched", path)
+			}
 		}
 	}
-	for path := range entries {
-		if !declared[path] {
-			unmatched = append(unmatched, path)
+	return nil
+}
+
+// ValidSubmodulePaths checks a descriptive record without granting authority.
+func ValidSubmodulePaths(paths []string) bool {
+	for i, path := range paths {
+		if !submodulePath(path) || (i > 0 && paths[i-1] >= path) {
+			return false
+		}
+		for ancestor := filepath.ToSlash(filepath.Dir(path)); ancestor != "."; ancestor = filepath.ToSlash(filepath.Dir(ancestor)) {
+			if _, found := slices.BinarySearch(paths, ancestor); found {
+				return false
+			}
 		}
 	}
-	slices.Sort(unmatched)
-	return unmatched[0]
+	return true
+}
+
+func readSubmoduleDescriptor(ctx context.Context, path string) ([]byte, os.FileInfo, error) {
+	file, before, err := securepath.OpenRegular(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	raw, readErr := io.ReadAll(io.LimitReader(file, (64<<10)+1))
+	after, statErr := file.Stat()
+	closeErr := file.Close()
+	if err := ctx.Err(); err != nil {
+		return nil, nil, e.Wrap(e.CodeTimeout, err, "submodule descriptor read canceled")
+	}
+	if readErr != nil || statErr != nil || closeErr != nil || len(raw) > 64<<10 || !securepath.SameMetadata(before, after) {
+		return nil, nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules is unsupported")
+	}
+	return raw, before, nil
 }

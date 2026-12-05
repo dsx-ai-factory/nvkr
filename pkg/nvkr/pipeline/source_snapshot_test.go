@@ -365,7 +365,7 @@ func TestReadSourceReceiptTreatsMissingParentAsFreshCache(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fresh receipt cache returned an error: %v", err)
 	}
-	if exists || receipt != (sourceReceipt{}) {
+	if exists || !reflect.DeepEqual(receipt, sourceReceipt{}) {
 		t.Fatalf("fresh receipt cache returned material: exists=%t receipt=%+v", exists, receipt)
 	}
 }
