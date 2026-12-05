@@ -10,28 +10,193 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/sourcegit"
 	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
+func TestSharedSourceSeedRetriesCorrectedCarrier(t *testing.T) {
+	seed, directory, options := submoduleClosureFixture(t)
+	seed.Kind, seed.Repo = ir.KindFetch, "https://example.invalid/source"
+	if err := ensureSourceClosure(seed, directory, options, nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(filepath.Dir(options.SourceRoot))
+	workspace, err := HoldSourceWorkspace(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer workspace.Close()
+	ctx, root, release, err := workspace.borrow(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	consumer := seed
+	consumer.ID, consumer.Dest = "consumer-fetch", "consumer-source"
+	member := filepath.Join("src", seed.Dest)
+	if err := transportarchive.PackSourceSeed(ctx, "seed.tar", ".", member); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(member, filepath.Join(t.TempDir(), "original")); err != nil {
+		t.Fatal(err)
+	}
+	if err := transportarchive.Unpack(ctx, "seed.tar", ".", []string{member}); err != nil {
+		t.Fatal(err)
+	}
+	input := filepath.Join(member, "input")
+	if err := os.WriteFile(input, []byte("corrupt carrier"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err = seedSourceWorkspace(ctx, root, seed, "src", consumer, "consumer", "linux/"+runtime.GOARCH, nil)
+	if code(err) != e.CodeFetchFailed || !strings.Contains(err.Error(), "source closure drift") {
+		t.Fatalf("corrupt carrier did not reach closure verification: %v", err)
+	}
+	names, err := os.ReadDir(filepath.Join("consumer", consumer.Dest))
+	if err != nil || len(names) != 0 {
+		t.Fatalf("failed attempt left consumer metadata: %v / %v", names, err)
+	}
+	if err := os.WriteFile(input, []byte("source bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := seedSourceWorkspace(ctx, root, seed, "src", consumer, "consumer", "linux/"+runtime.GOARCH, nil); err != nil {
+		t.Fatalf("corrected carrier could not reuse destination: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join("consumer", consumer.Dest, "input"))
+	if err != nil || string(got) != "source bytes" {
+		t.Fatalf("retry restored wrong source: %q / %v", got, err)
+	}
+}
+
+func TestSharedSourceSeedUsesSelectedGitEnvironment(t *testing.T) {
+	for _, reuse := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reuse=%t", reuse), func(t *testing.T) {
+			seed, directory, options := submoduleClosureFixture(t)
+			seed.Kind, seed.Repo = ir.KindFetch, "https://example.invalid/source"
+			if err := ensureSourceClosure(seed, directory, options, nil); err != nil {
+				t.Fatal(err)
+			}
+			environment, err := sourcegit.Baseline(os.Getenv("PATH"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(filepath.Dir(options.SourceRoot))
+			workspace, err := HoldSourceWorkspace(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer workspace.Close()
+			ctx, root, release, err := workspace.borrow(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer release()
+			consumer := seed
+			consumer.ID, consumer.Dest = "consumer-fetch", "consumer-source"
+			if !reuse {
+				consumer.VendorCmd, consumer.VendorSpecDigest = []string{"vendor"}, ""
+			}
+			t.Setenv("PATH", t.TempDir())
+			if err := seedSourceWorkspace(ctx, root, seed, "src", consumer, "consumer", "linux/"+runtime.GOARCH, environment); err != nil {
+				t.Fatalf("selected Git environment was ignored: %v", err)
+			}
+		})
+	}
+}
+
+func TestSharedSourceSeedPreservesSubmoduleBoundaryCode(t *testing.T) {
+	for _, state := range []string{"gitlink symlink", "gitlink ancestor"} {
+		t.Run(state, func(t *testing.T) {
+			seed, directory, options := submoduleClosureFixture(t)
+			seed.Kind, seed.Repo = ir.KindFetch, "https://example.invalid/source"
+			if err := ensureSourceClosure(seed, directory, options, nil); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(filepath.Dir(options.SourceRoot))
+			workspace, err := HoldSourceWorkspace(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = workspace.Close() })
+			ctx, root, release, err := workspace.borrow(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer release()
+			consumer := seed
+			consumer.ID, consumer.Dest = "consumer-fetch", "consumer-source"
+			consumerPath := filepath.Join("consumer", consumer.Dest)
+			injected := false
+			fault := sourceErrBoundaryContext{Context: ctx, beforeErr: func() {
+				if injected {
+					return
+				}
+				if _, err := os.Lstat(consumerPath); err != nil {
+					return
+				}
+				// Change the seed after the consumer directory is allocated.
+				// Reconstructed-metadata validation must preserve the capability
+				// code and refuse to issue a consumer receipt.
+				injected = true
+				if state == "gitlink symlink" {
+					if err := os.MkdirAll(filepath.Join(directory, "third-party"), 0755); err != nil {
+						t.Fatal(err)
+					}
+				}
+				name, target := "third-party/a", "../input"
+				if state == "gitlink ancestor" {
+					name, target = "third-party", "input"
+				}
+				if err := os.Symlink(target, filepath.Join(directory, name)); err != nil {
+					t.Fatal(err)
+				}
+			}}
+			err = seedSourceWorkspace(fault, root, seed, "src", consumer, "consumer", "linux/"+runtime.GOARCH, nil)
+			if !injected || code(err) != e.CodeEngineCapability {
+				t.Fatalf("seed restoration masked boundary code (injected=%t): %v", injected, err)
+			}
+			path, _ := sourceReceiptPath("consumer", consumer.Dest)
+			if _, err := os.Lstat(path); !os.IsNotExist(err) {
+				t.Fatalf("failed seed copy issued receipt: %v", err)
+			}
+		})
+	}
+}
+
 func TestSharedSourceSeedAuthenticatesEachConsumer(t *testing.T) {
 	for _, transport := range []bool{false, true} {
-		for _, scenario := range []string{"same vendor", "shallow same vendor", "shallow different vendor", "different vendor", "different vendor with hidden index entries", "different vendor with attributes", "different vendor with sparse checkout", "corrupt Git object", "object alternates", "different platform", "unknown platform", "repository mismatch", "commit mismatch", "tree mismatch", "closure drift", "missing receipt", "occupied destination", "symlink destination", "canceled"} {
+		for _, scenario := range []string{"same vendor", "submodules same vendor", "submodules different vendor", "empty descriptor same vendor", "empty descriptor different vendor", "shallow same vendor", "shallow different vendor", "different vendor", "different vendor with hidden index entries", "different vendor with attributes", "different vendor with sparse checkout", "corrupt Git object", "object alternates", "different platform", "unknown platform", "repository mismatch", "commit mismatch", "tree mismatch", "closure drift", "missing receipt", "occupied destination", "symlink destination", "canceled"} {
 			t.Run(fmt.Sprintf("%s/carrier=%t", scenario, transport), func(t *testing.T) {
 				seed, directory, options := pristineClosureFixture(t)
+				if strings.HasPrefix(scenario, "submodules ") {
+					seed, directory, options = submoduleClosureFixture(t)
+				}
+				if strings.HasPrefix(scenario, "empty descriptor ") {
+					if err := os.WriteFile(filepath.Join(directory, ".gitmodules"), nil, 0644); err != nil {
+						t.Fatal(err)
+					}
+					for _, args := range [][]string{{"add", ".gitmodules"}, {"-c", "user.name=Test", "-c", "user.email=test@example.test", "-c", "commit.gpgsign=false", "commit", "-qm", "empty descriptor"}} {
+						sourceFixtureGit(t, directory, args...)
+					}
+					var err error
+					seed.Commit, err = gitOut(t.Context(), directory, "rev-parse", "HEAD")
+					if err != nil {
+						t.Fatal(err)
+					}
+					seed.TreeHash, err = gitOut(t.Context(), directory, "rev-parse", "HEAD^{tree}")
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
 				if strings.HasPrefix(scenario, "shallow ") {
 					parent := seed.Commit
-					cmd := exec.CommandContext(t.Context(), "git", "-C", directory, "-c", "user.name=Test", "-c", "user.email=test@example.test", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "shallow tip")
-					if output, err := cmd.CombinedOutput(); err != nil {
-						t.Fatalf("create shallow fixture: %s, %v", output, err)
-					}
+					sourceFixtureGit(t, directory, "commit", "--allow-empty", "-qm", "shallow tip")
 					var err error
 					seed.Commit, err = gitOut(t.Context(), directory, "rev-parse", "HEAD")
 					if err != nil {
@@ -45,6 +210,7 @@ func TestSharedSourceSeedAuthenticatesEachConsumer(t *testing.T) {
 					}
 				}
 				seed.Kind, seed.Repo = ir.KindFetch, "https://example.invalid/source"
+				seed.VendorSpecDigest = ""
 				seed.VendorCmd = []string{"modeled-vendor"}
 				seed.VendorImage = "registry.example/vendor@sha256:" + repeatHex("a")
 				if err := ensureSourceClosure(seed, directory, options, func() error {
@@ -73,14 +239,14 @@ func TestSharedSourceSeedAuthenticatesEachConsumer(t *testing.T) {
 				seedPlatform := "linux/" + runtime.GOARCH
 				want := e.CodeFetchFailed
 				switch scenario {
-				case "same vendor":
+				case "same vendor", "submodules same vendor", "empty descriptor same vendor":
 					want = ""
 				case "shallow same vendor":
 					want = ""
 					if err := os.WriteFile(filepath.Join(directory, ".git/shallow"), []byte(seed.Commit+"\n"), 0600); err != nil {
 						t.Fatal(err)
 					}
-				case "shallow different vendor", "different vendor", "different vendor with hidden index entries", "different vendor with attributes", "different vendor with sparse checkout":
+				case "submodules different vendor", "empty descriptor different vendor", "shallow different vendor", "different vendor", "different vendor with hidden index entries", "different vendor with attributes", "different vendor with sparse checkout":
 					want = ""
 					consumer.VendorCmd = []string{"different-vendor"}
 					if scenario == "different vendor with hidden index entries" {
@@ -186,9 +352,9 @@ func TestSharedSourceSeedAuthenticatesEachConsumer(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				reuse := scenario == "same vendor" || scenario == "shallow same vendor"
+				reuse := scenario == "same vendor" || scenario == "submodules same vendor" || scenario == "shallow same vendor" || scenario == "empty descriptor same vendor"
 				err = seedSourceWorkspace(ctx, root, seed, "src", consumer, "consumer", seedPlatform, nil)
-				if code(err) != want {
+				if (want == "" && err != nil) || code(err) != want {
 					t.Fatalf("seed result = %v, want code %s", err, want)
 				}
 				if want != "" {

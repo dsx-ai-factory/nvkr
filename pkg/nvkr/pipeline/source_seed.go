@@ -9,10 +9,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
+	"github.com/dsx-ai-factory/nvkr/internal/sourcegit"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"golang.org/x/sys/unix"
@@ -85,9 +88,6 @@ func seedSourceWorkspace(ctx context.Context, root *os.File, seed ir.Node, seedR
 	if err != nil {
 		return err
 	}
-	if err := verifyRestoredClosure(ctx, seed, seedDescriptor, seedVendor, receipt); err != nil {
-		return err
-	}
 	seedGit, _, err := securepath.OpenChild(seedDirectory, ".git", true)
 	if err != nil {
 		return e.Wrap(e.CodeFetchFailed, err, "opening shared source Git metadata")
@@ -110,15 +110,29 @@ func seedSourceWorkspace(ctx context.Context, root *os.File, seed ir.Node, seedR
 	if len(names) != 0 {
 		return e.New(e.CodeFetchFailed, "source seed destination is not empty")
 	}
-	stamp, entries := time.Unix(0, 0).UTC(), 0
-	if reuseClosure {
-		if err := copySourceDirectoryContext(ctx, seedDirectory, consumerDirectory, "", stamp, &entries); err != nil {
-			return e.Wrap(e.CodeFetchFailed, err, "copying shared source closure")
-		}
+	consumerDescriptor, err := sourceFetchDescriptorPath(consumerDirectory.Fd())
+	if err != nil {
+		return err
 	}
+	consumerRootHandle, err := os.OpenRoot(consumerDescriptor)
+	if err != nil {
+		return e.Wrap(e.CodeFetchFailed, err, "holding source consumer cleanup root")
+	}
+	defer func() {
+		if err := consumerRootHandle.Close(); err != nil {
+			returnErr = errors.Join(returnErr, e.Wrap(e.CodeFetchFailed, err, "closing source consumer cleanup root"))
+		}
+	}()
 	if err := unix.Mkdirat(int(consumerDirectory.Fd()), ".git", 0700); err != nil {
 		return e.Wrap(e.CodeFetchFailed, err, "creating source consumer Git directory")
 	}
+	defer func() {
+		if returnErr != nil {
+			if err := consumerRootHandle.RemoveAll(".git"); err != nil {
+				returnErr = errors.Join(returnErr, e.Wrap(e.CodeFetchFailed, err, "cleaning failed source consumer Git metadata"))
+			}
+		}
+	}()
 	consumerGit, _, err := securepath.OpenChild(consumerDirectory, ".git", true)
 	if err != nil {
 		return e.Wrap(e.CodeFetchFailed, err, "holding source consumer Git directory")
@@ -127,6 +141,23 @@ func seedSourceWorkspace(ctx context.Context, root *os.File, seed ir.Node, seedR
 	opts := RunOptions{Ctx: ctx, SourceRoot: consumerRoot, fetchWorkspace: root, fetchDirectory: consumerDirectory,
 		fetchGitDirectory: consumerGit, fetchRepository: consumer.Repo, SourceGitEnvironment: environment}
 	if err := restoreSeedGitObjects(ctx, seedGit, consumerGit, consumerPath, consumer.Commit, opts); err != nil {
+		return err
+	}
+	// Authenticate the pinned revision in fresh metadata before inspecting the
+	// carrier: seed transport deliberately excludes its HEAD and index.
+	for _, args := range [][]string{{"read-tree", consumer.Commit}, {"update-ref", "--no-deref", "HEAD", consumer.Commit}} {
+		if _, err := sourceFetchGitOut(opts, consumerPath, args...); err != nil {
+			return e.Wrap(e.CodeFetchFailed, err, "binding shared source Git revision")
+		}
+	}
+	if err := (Local{}).verifyTree(consumerPath, consumer, opts); err != nil {
+		return err
+	}
+	metadata, err := sourceFetchDescriptorPath(3)
+	if err != nil {
+		return err
+	}
+	if err := verifySeedClosure(ctx, seed, seedDescriptor, seedVendor, receipt, metadata, environment, consumerGit); err != nil {
 		return err
 	}
 	if !reuseClosure {
@@ -138,18 +169,19 @@ func seedSourceWorkspace(ctx context.Context, root *os.File, seed ir.Node, seedR
 		}
 		return recheckSourceFetchDirectory(ctx, root, consumerPath, consumerDirectory)
 	}
-	// Populate only the index and detached HEAD: checking out would overwrite
-	// the exact verified vendored closure copied above.
-	for _, args := range [][]string{{"read-tree", consumer.Commit}, {"update-ref", "--no-deref", "HEAD", consumer.Commit}} {
-		if _, err := sourceFetchGitOut(opts, consumerPath, args...); err != nil {
-			return e.Wrap(e.CodeFetchFailed, err, "binding shared source Git revision")
+	// Copy the verified vendored bytes without a checkout overwriting them.
+	stamp, entries := time.Unix(0, 0).UTC(), 0
+	if err := copySourceDirectoryContext(ctx, seedDirectory, consumerDirectory, "", stamp, &entries, receipt.IgnoredSubmodules); err != nil {
+		if sourceGitBoundaryError(err) {
+			return err
 		}
+		return e.Wrap(e.CodeFetchFailed, err, "copying shared source closure")
 	}
 	path, err := sourceFetchDescriptorPath(consumerDirectory.Fd())
 	if err != nil {
 		return err
 	}
-	if err := verifyRestoredClosure(ctx, consumer, path, consumerVendor, receipt); err != nil {
+	if err := verifyRestoredClosure(ctx, consumer, path, consumerVendor, receipt, environment); err != nil {
 		return err
 	}
 	if err := (Local{}).verifyTree(consumerPath, consumer, opts); err != nil {
@@ -169,6 +201,52 @@ func seedSourceWorkspace(ctx context.Context, root *os.File, seed ir.Node, seedR
 		return err
 	}
 	return writeSourceReceiptContext(ctx, consumerReceiptPath, receipt, receipts)
+}
+
+// gitDirectory selects only freshly reconstructed, integrity-checked pinned
+// metadata. Git compares that HEAD/index with the carrier's descriptor and checks
+// its gitlinks are uninitialized; carrier checkout metadata is never required.
+func verifySeedClosure(ctx context.Context, n ir.Node, dir, wantVendor string, receipt sourceReceipt, gitDirectory string, selectedEnvironment []string, files ...*os.File) error {
+	if receipt.Schema != sourceReceiptSchema || receipt.Commit != n.Commit || receipt.TreeHash != n.TreeHash || receipt.VendorSpecDigest != wantVendor {
+		return e.New(e.CodeFetchFailed, "source receipt for %q does not match the pinned fetch declaration", n.Dest)
+	}
+	searchPath, err := sourcegit.SearchPath(selectedEnvironment)
+	if err != nil {
+		return err
+	}
+	environment, err := sourcegit.Baseline(searchPath)
+	if err != nil {
+		return err
+	}
+	executable, environment, err := sourcegit.Admit("", environment)
+	if err != nil {
+		return err
+	}
+	// The reconstructed index and HEAD are complete before this inspection.
+	paths, err := sourcegit.CheckSubmodules(ctx, dir, executable, environment,
+		[]string{"--no-replace-objects", "--literal-pathspecs", "--no-pager", "--git-dir=" + gitDirectory, "--work-tree=."}, files...)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(paths, receipt.IgnoredSubmodules) {
+		return e.New(e.CodeEngineCapability, "seed submodule paths %s differ from recorded submodule paths %s", strings.Join(paths, ","), strings.Join(receipt.IgnoredSubmodules, ","))
+	}
+
+	manifest, err := sourceTreeManifestAdmittedContext(ctx, dir, paths)
+	if err != nil {
+		if sourceGitBoundaryError(err) {
+			return err
+		}
+		return e.Wrap(e.CodeFetchFailed, err, "hashing shared source %s", n.Dest)
+	}
+	got, err := canonical.Digest(canonical.KindSourceClosure, manifest)
+	if err != nil {
+		return err
+	}
+	if got != receipt.ClosureDigest {
+		return e.New(e.CodeFetchFailed, "source closure drift for %q: got %s want %s", n.Dest, got, receipt.ClosureDigest)
+	}
+	return nil
 }
 
 func openSourceSeedDirectory(ctx context.Context, root *os.File, path string) (*os.File, error) {

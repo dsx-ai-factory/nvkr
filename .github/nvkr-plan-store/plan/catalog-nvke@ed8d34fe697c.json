@@ -23,6 +23,26 @@
     }
   },
   "Components": {
+    "aicr-inventory": {
+      "artifactPath": "inventory.yaml",
+      "builderType": "release-inventory",
+      "fromSource": false,
+      "materials": {
+        "controller-chart": "controller-chart",
+        "nktp": "nktp",
+        "nvke-controller": "nvke-controller",
+        "postgresql": "postgresql",
+        "spire": "spire",
+        "spire-crds": "spire-crds",
+        "temporal": "temporal"
+      },
+      "outputType": "file",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "schema": "aicr-inventory-v1"
+    },
     "capi-controller-image": {
       "commit": "bd8162edfe045c1bb490d431b3acddd568bdb887",
       "fromSource": false,
