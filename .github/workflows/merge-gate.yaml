@@ -564,6 +564,28 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: make test-boot-s3
 
+  file-sbom:
+    needs: [check-paths]
+    if: needs.check-paths.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+          cache: false
+      - name: Scan file payloads with native catalog-pinned Syft
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: make test-file-sbom
+
   check-skip:
     needs: [check-paths]
     if: needs.check-paths.outputs.code != 'true'
@@ -879,6 +901,7 @@ jobs:
       - tests
       - hello
       - boot-s3
+      - file-sbom
       - check-skip
       - demo
       - demo-skip
@@ -932,7 +955,7 @@ jobs:
             | $needs["check-paths"].outputs as $paths
             | flag($fork_pull_request; "fork status") as $fork_pull_request
             | [
-                {skip: "check-skip", jobs: ["check", "lint", "vulnerabilities", "tests", "hello", "boot-s3"],
+                {skip: "check-skip", jobs: ["check", "lint", "vulnerabilities", "tests", "hello", "boot-s3", "file-sbom"],
                  run: flag($paths.code; "code classification")},
                 {skip: "demo-skip", jobs: ["demo"],
                  run: flag($paths.demo; "demo classification")},

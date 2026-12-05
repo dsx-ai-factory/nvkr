@@ -403,7 +403,7 @@ check: go-version-check fmt-check definitions-location-check license-header-chec
 # merge gate runs. CodeQL and the DCO App run only on GitHub.
 # Checks needing extra tools or network access run before the long test suite.
 CI_CHECKS := fmt-check definitions-location-check license-header-check shellcheck actionlint test-workflow-scripts \
-	notices-check workflows-check docs-check vet test-ci-tools build lint vulncheck test demo-hello demo-check test-boot-s3
+	notices-check workflows-check docs-check vet test-ci-tools build lint vulncheck test demo-hello demo-check test-boot-s3 test-file-sbom
 
 .PHONY: ci-check
 ci-check: go-version-check $(CI_CHECKS) ## Complete local merge gate (needs public NVKE access, Node and Fern; see CONTRIBUTING.md).
@@ -430,6 +430,10 @@ e2e-quick: build ## Build, publish, recover and smoke hello; unsigned qualificat
 .PHONY: test-boot-s3
 test-boot-s3: go-version-check ## Publish and S3-only verify selected boot assets against a throwaway SeaweedFS (Docker).
 	bash scripts/boot-s3-harness.sh test
+
+.PHONY: test-file-sbom
+test-file-sbom: go-version-check ## Scan file payloads with catalog-pinned Syft (native Linux AMD64 or ARM64, network).
+	NVKR_TEST_FILE_SBOM=1 go test ./pkg/nvkr/sbom ./pkg/nvkr/factory -p 1 -run 'TestFilePayload' -count=1 -timeout=5m
 
 .PHONY: test-gitlab-docker
 test-gitlab-docker: go-version-check ## Run the real, owned GitLab server/Runner nvkectl integration (Docker, 12 GiB RAM).

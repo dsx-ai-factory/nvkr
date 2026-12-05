@@ -148,11 +148,15 @@ match its canonical tar envelope. Missing consumer-input evidence, different byt
 output fails verification; matching Build Digests alone is insufficient. This is publication verification
 in the `pipeline-attested` lane, not admission of the deferred qualified-execution lane.
 
-The effective composite's selected SBOM tool applies to these file producers too. Current file-payload
-inspection returns `engine-capability`; management production remains blocked until the evidence owner
-admits exact file-payload inspection and binds its evidence to each named producer result. An implementation
-must supply that evidence or refuse the route before work. Omitting the selected scanner or relabeling a
-file as an archive is not a fallback. The final bundle's file inventory does not replace producer evidence.
+The effective composite's selected SBOM tool applies to these file producers too. The evidence owner
+admits exact file-payload inspection with the pinned Syft executable and binds its evidence to each named
+producer result. The `syft-file-payload/v1` method records the exact file subject and scanner digest;
+a successful scan may report zero discovered packages. That result records scanner execution, not a claim
+that the file has no dependencies. Publication requires this method and the selected scanner pin for each
+file producer. Unsupported inspection refuses the route before work. Omitting the selected scanner or
+relabeling a file as an archive is not a fallback. The final bundle's file inventory does not replace
+producer evidence. Contract tests and the native AMD64/ARM64 scanner test do not establish management
+rendering, signing, publication-service or installation acceptance.
 
 Any output whose closure contains `release-inventory` requires publication, computed from the closure.
 Build-only Runs and development attempt relocation fail admission with `engine-capability` before work.
