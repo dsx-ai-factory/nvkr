@@ -56,6 +56,9 @@ func TestPlanReadRejectsOversizedDocumentBeforeDecode(t *testing.T) {
 }
 
 func TestPlanReadSizeBoundary(t *testing.T) {
+	if MaxPlanBytes != 16<<20 {
+		t.Fatalf("decoded Plan bound = %d, want 16 MiB (ADR-21)", MaxPlanBytes)
+	}
 	for _, tc := range []struct {
 		name  string
 		extra int64
@@ -90,12 +93,41 @@ func TestPlanReadSizeBoundary(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				_, joined, err := joinPlanTree(t.Context(), planPath, files)
-				if err != nil {
+				var root planFields
+				if err := decodeTreeJSON(files[planPath], &root); err != nil {
 					t.Fatal(err)
 				}
-				if !bytes.Equal(joined, raw) {
-					t.Fatal("tree changed canonical Plan bytes at bound")
+				for _, joinCase := range []struct {
+					name  string
+					extra string
+				}{
+					{"join at bound", ""},
+					{"join one byte over", "x"},
+				} {
+					t.Run(joinCase.name, func(t *testing.T) {
+						root["generatorVersion"] = mustCanonical(t, plan.GeneratorVersion+joinCase.extra)
+						files[planPath], err = treeJSON(root)
+						if err != nil {
+							t.Fatal(err)
+						}
+						decoded, joined, err := joinPlanTree(t.Context(), planPath, files)
+						if joinCase.extra != "" {
+							assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+							if !strings.Contains(err.Error(), "reconstructed Plan exceeds its size bound") {
+								t.Fatalf("want reconstruction size refusal before re-render, got %v", err)
+							}
+							if decoded != nil || joined != nil {
+								t.Fatal("oversized tree returned a Plan")
+							}
+							return
+						}
+						if err != nil {
+							t.Fatal(err)
+						}
+						if !bytes.Equal(joined, raw) {
+							t.Fatal("tree changed canonical Plan bytes at bound")
+						}
+					})
 				}
 			})
 			path := filepath.Join(t.TempDir(), "plan.json")
