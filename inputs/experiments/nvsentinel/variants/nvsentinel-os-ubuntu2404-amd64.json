@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvsentinel-os-ubuntu2404-amd64",
-  "requiresCatalogDigest": "sha256:5132dd097143601d6d7d9418c833cefdfbe88d310a44b5aa8835b44a72e0bccf",
+  "requiresCatalogDigest": "sha256:95b965f9a86950efd530de0b5189d90413c975d8e8fe487ee1342108e0d8b75c",
   "components": {
     "nvke-cni-ovn": {
       "component": {
