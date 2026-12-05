@@ -650,7 +650,9 @@ ownership manifests fail generation without being swept.
 The reserved `plan/` and `steps/` directories are entirely generator-owned. An unmanifested regular
 file with an admitted stable `.json` name is unreferenced garbage and is swept even without a content
 suffix. Keep authored notes outside the store. This changes the old hashed-only layout's refusal of
-such names; it does not permit arbitrary filenames or changed manifest-owned bytes to be swept.
+such names; it does not permit arbitrary filenames to be swept. Sweeping retains the byte checks
+required by the applicable prior owners and content addresses. Stable records selected by a v2 owner
+have no historical byte check, including in a mixed selected-owner set as described above.
 The store lock covers ownership inspection, manifest publication and sweeping.
 
 To remove a whole bundle, remove its generated private directory and workflow closure together;
