@@ -4,6 +4,7 @@
 package pipeline
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -40,17 +42,19 @@ const (
 // fetch/build TOCTOU gaps. Later consumers in the same run may share that exact
 // already-verified snapshot only when their complete preparation key matches.
 type sourceReceipt struct {
-	Schema           string `json:"schema"`
-	Commit           string `json:"commit"`
-	TreeHash         string `json:"treeHash"`
-	VendorSpecDigest string `json:"vendorSpecDigest"`
-	ClosureDigest    string `json:"closureDigest"`
+	Schema            string   `json:"schema"`
+	Commit            string   `json:"commit"`
+	TreeHash          string   `json:"treeHash"`
+	VendorSpecDigest  string   `json:"vendorSpecDigest"`
+	ClosureDigest     string   `json:"closureDigest"`
+	IgnoredSubmodules []string `json:"ignoredSubmodules,omitempty"`
 }
 
 type materializedSource struct {
-	Dir         string
-	InputDigest string
-	cleanup     func()
+	Dir               string
+	InputDigest       string
+	ignoredSubmodules []string
+	cleanup           func()
 }
 
 type preparedSourceEntry struct {
@@ -97,22 +101,24 @@ func (c *preparedSourceCache) close() {
 	}
 }
 
-func preparedSourceKey(n ir.Node) (string, error) {
+func preparedSourceKey(n ir.Node, ignored []string, closure string) (string, error) {
 	// SourceDest and WriteDir are included even though they are not content
 	// identities: they determine the held checkout/receipt and the mountpoint that
 	// must exist before concurrent consumers may use the shared snapshot.
 	key, err := canonical.Marshal(struct {
-		SourceDest       string        `json:"sourceDest"`
-		SourceCommit     string        `json:"sourceCommit"`
-		SourceTreeHash   string        `json:"sourceTreeHash"`
-		VendorSpecDigest string        `json:"vendorSpecDigest"`
-		Epoch            int64         `json:"epoch"`
-		WriteDir         string        `json:"writeDir"`
-		Patches          []ir.PatchRef `json:"patches,omitempty"`
+		SourceDest        string        `json:"sourceDest"`
+		SourceCommit      string        `json:"sourceCommit"`
+		SourceTreeHash    string        `json:"sourceTreeHash"`
+		VendorSpecDigest  string        `json:"vendorSpecDigest"`
+		ClosureDigest     string        `json:"closureDigest"`
+		Epoch             int64         `json:"epoch"`
+		WriteDir          string        `json:"writeDir"`
+		Patches           []ir.PatchRef `json:"patches,omitempty"`
+		IgnoredSubmodules []string      `json:"ignoredSubmodules,omitempty"`
 	}{
 		SourceDest: n.SourceDest, SourceCommit: n.SourceCommit,
 		SourceTreeHash: n.SourceTreeHash, VendorSpecDigest: n.VendorSpecDigest,
-		Epoch: envEpoch(n.Env), WriteDir: n.WriteDir, Patches: n.Patches,
+		Epoch: envEpoch(n.Env), WriteDir: n.WriteDir, Patches: n.Patches, IgnoredSubmodules: ignored, ClosureDigest: closure,
 	})
 	if err != nil {
 		return "", err
@@ -121,7 +127,29 @@ func preparedSourceKey(n ir.Node) (string, error) {
 }
 
 func (c *preparedSourceCache) materialize(n ir.Node, opts RunOptions) (*materializedSource, error) {
-	key, err := preparedSourceKey(n)
+	src, err := pathWithin(opts.SourceRoot, n.SourceDest)
+	if err != nil {
+		return nil, e.Wrap(e.CodeBuildFailed, err, "resolving source for %s", n.Component)
+	}
+	receiptPath, err := sourceReceiptPath(opts.SourceRoot, n.SourceDest)
+	if err != nil {
+		return nil, err
+	}
+	receipt, exists, err := readSourceReceiptContext(opts.ctx(), receiptPath)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, e.New(e.CodeBuildFailed, "build source has no fetch receipt")
+	}
+	if receipt.Schema != sourceReceiptSchema || receipt.Commit != n.SourceCommit || receipt.TreeHash != n.SourceTreeHash || receipt.VendorSpecDigest != n.VendorSpecDigest {
+		return nil, e.New(e.CodeBuildFailed, "build %q source receipt does not match its pinned source declaration", n.Component)
+	}
+	paths, err := sourceBuildSubmodules(opts.ctx(), src, receipt.IgnoredSubmodules)
+	if err != nil {
+		return nil, err
+	}
+	key, err := preparedSourceKey(n, paths, receipt.ClosureDigest)
 	if err != nil {
 		return nil, err
 	}
@@ -146,8 +174,12 @@ func (c *preparedSourceCache) materialize(n ir.Node, opts RunOptions) (*material
 		if entry.err != nil {
 			return nil, entry.err
 		}
+		if !slices.Equal(paths, entry.value.ignoredSubmodules) {
+			return nil, e.New(e.CodeEngineCapability, "source submodule omissions differ from the verified private snapshot")
+		}
 		opts.progress.printf("[source] build %s — reused the run's exact verified private snapshot\n", n.Component)
-		return &materializedSource{Dir: entry.value.Dir, InputDigest: entry.value.InputDigest, cleanup: func() {}}, nil
+		warnIgnoredSubmodules(opts.Stderr, n, paths)
+		return &materializedSource{Dir: entry.value.Dir, InputDigest: entry.value.InputDigest, ignoredSubmodules: slices.Clone(paths), cleanup: func() {}}, nil
 	}
 
 	value, materializeErr := materializeSourceUncached(n, opts)
@@ -159,7 +191,7 @@ func (c *preparedSourceCache) materialize(n ir.Node, opts RunOptions) (*material
 	if materializeErr != nil {
 		return nil, materializeErr
 	}
-	return &materializedSource{Dir: value.Dir, InputDigest: value.InputDigest, cleanup: func() {}}, nil
+	return &materializedSource{Dir: value.Dir, InputDigest: value.InputDigest, ignoredSubmodules: slices.Clone(value.ignoredSubmodules), cleanup: func() {}}, nil
 }
 
 // ensureSourceClosure completes a fetch: a pristine pinned checkout is optionally
@@ -174,6 +206,10 @@ func ensureSourceClosure(n ir.Node, dir string, opts RunOptions, runVendor func(
 		if err != nil {
 			return err
 		}
+	}
+	ignored, err := sourceSubmodules(opts.ctx(), dir)
+	if err != nil {
+		return err
 	}
 	wantVendor, err := fetchVendorSpecDigest(n)
 	if err != nil {
@@ -214,12 +250,43 @@ func ensureSourceClosure(n ir.Node, dir string, opts RunOptions, runVendor func(
 		if runVendor == nil {
 			return e.New(e.CodeFetchFailed, "source %q requires vendoring but no vendor runner was provided", n.Dest)
 		}
+		var descriptor []byte
+		var mode os.FileMode
+		_, descriptorErr := os.Lstat(filepath.Join(dir, ".gitmodules"))
+		hasDescriptor := !os.IsNotExist(descriptorErr)
+		if hasDescriptor {
+			descriptor, err = readRegularBeneathContext(opts.ctx(), dir, ".gitmodules", 64<<10)
+			if err != nil {
+				if opts.ctx().Err() != nil {
+					return e.Wrap(e.CodeTimeout, opts.ctx().Err(), "vendor source descriptor inspection canceled")
+				}
+				return e.New(e.CodeEngineCapability, "vendor source submodule descriptor is unavailable")
+			}
+			info, err := os.Lstat(filepath.Join(dir, ".gitmodules"))
+			if err != nil {
+				return e.New(e.CodeEngineCapability, "vendor source submodule descriptor is unavailable")
+			}
+			mode = info.Mode()
+		}
 		if err := runVendor(); err != nil {
 			return err
+		}
+		if hasDescriptor {
+			result, err := readRegularBeneathContext(opts.ctx(), dir, ".gitmodules", 64<<10)
+			if opts.ctx().Err() != nil {
+				return e.Wrap(e.CodeTimeout, opts.ctx().Err(), "vendor result descriptor inspection canceled")
+			}
+			info, statErr := os.Lstat(filepath.Join(dir, ".gitmodules"))
+			if err != nil || statErr != nil || info.Mode() != mode || !bytes.Equal(descriptor, result) {
+				return e.New(e.CodeEngineCapability, "vendor result changed the pinned submodule descriptor bytes or mode")
+			}
 		}
 	}
 	closure, err := sourceTreeDigestContext(opts.ctx(), dir)
 	if err != nil {
+		if sourceGitBoundaryError(err) {
+			return err
+		}
 		return e.Wrap(e.CodeFetchFailed, err, "hashing fetched source %s", n.Dest)
 	}
 	if err := recheckSourceFetchDirectories(n, opts); err != nil {
@@ -227,7 +294,7 @@ func ensureSourceClosure(n ir.Node, dir string, opts RunOptions, runVendor func(
 	}
 	return writeSourceReceiptContext(opts.ctx(), receiptPath, sourceReceipt{
 		Schema: sourceReceiptSchema, Commit: n.Commit, TreeHash: n.TreeHash,
-		VendorSpecDigest: wantVendor, ClosureDigest: closure,
+		VendorSpecDigest: wantVendor, ClosureDigest: closure, IgnoredSubmodules: ignored,
 	}, opts.fetchReceiptDirectory)
 }
 
@@ -294,16 +361,31 @@ func InspectRestoredSource(ctx context.Context, n ir.Node, sourceRoot string) (s
 	return receipt.ClosureDigest, nil
 }
 
-func verifyRestoredClosure(ctx context.Context, n ir.Node, dir, wantVendor string, receipt sourceReceipt) error {
+func verifyRestoredClosure(ctx context.Context, n ir.Node, dir, wantVendor string, receipt sourceReceipt, environment ...[]string) error {
 	if receipt.Schema != sourceReceiptSchema || receipt.Commit != n.Commit || receipt.TreeHash != n.TreeHash || receipt.VendorSpecDigest != wantVendor {
 		return e.New(e.CodeFetchFailed, "source receipt for %q does not match the pinned fetch declaration", n.Dest)
 	}
-	got, err := sourceTreeDigestContext(ctx, dir)
+	var selected []string
+	if len(environment) != 0 {
+		selected = environment[0]
+	}
+	paths, err := sourceSubmodulesWithEnvironment(ctx, dir, selected, receipt.IgnoredSubmodules)
+	if err != nil {
+		return err
+	}
+	manifest, err := sourceTreeManifestAdmittedContext(ctx, dir, paths)
 	if err != nil {
 		if ctx.Err() != nil {
 			return e.Wrap(e.CodeTimeout, ctx.Err(), "restored source inspection canceled")
 		}
+		if sourceGitBoundaryError(err) {
+			return err
+		}
 		return e.Wrap(e.CodeFetchFailed, err, "hashing fetched source %s", n.Dest)
+	}
+	got, err := canonical.Digest(canonical.KindSourceClosure, manifest)
+	if err != nil {
+		return err
 	}
 	if got != receipt.ClosureDigest {
 		return e.New(e.CodeFetchFailed, "source closure drift for %q: got %s want %s", n.Dest, got, receipt.ClosureDigest)
@@ -342,9 +424,16 @@ func materializeSourceUncached(n ir.Node, opts RunOptions) (*materializedSource,
 	if receipt.Schema != sourceReceiptSchema || receipt.Commit != n.SourceCommit || receipt.TreeHash != n.SourceTreeHash || receipt.VendorSpecDigest != n.VendorSpecDigest {
 		return nil, e.New(e.CodeBuildFailed, "build %q source receipt does not match its pinned source declaration", n.Component)
 	}
-	phaseStarted := time.Now()
-	current, err := sourceTreeDigestContext(opts.ctx(), src)
+	ignored, err := sourceBuildSubmodules(opts.ctx(), src, receipt.IgnoredSubmodules)
 	if err != nil {
+		return nil, err
+	}
+	phaseStarted := time.Now()
+	current, err := sourceTreeDigestContext(opts.ctx(), src, ignored)
+	if err != nil {
+		if sourceGitBoundaryError(err) {
+			return nil, err
+		}
 		return nil, e.Wrap(e.CodeBuildFailed, err, "hashing source for %s", n.Component)
 	}
 	if current != receipt.ClosureDigest {
@@ -367,16 +456,22 @@ func materializeSourceUncached(n ir.Node, opts RunOptions) (*materializedSource,
 	cleanup := func() { _ = os.RemoveAll(dir) }
 	epoch := envEpoch(n.Env)
 	phaseStarted = time.Now()
-	if err := copySourceTreeContext(opts.ctx(), src, dir, epoch); err != nil {
+	if err := copySourceTreeContext(opts.ctx(), src, dir, epoch, ignored); err != nil {
 		cleanup()
+		if sourceGitBoundaryError(err) {
+			return nil, err
+		}
 		return nil, e.Wrap(e.CodeBuildFailed, err, "copying private source snapshot for %s", n.Component)
 	}
 	opts.progress.printf("[source] build %s — private normalized snapshot copied in %s\n",
 		n.Component, time.Since(phaseStarted).Round(time.Millisecond))
 	phaseStarted = time.Now()
-	copied, err := sourceTreeDigestContext(opts.ctx(), dir)
+	copied, err := sourceTreeDigestContext(opts.ctx(), dir, ignored)
 	if err != nil {
 		cleanup()
+		if sourceGitBoundaryError(err) {
+			return nil, err
+		}
 		return nil, e.Wrap(e.CodeBuildFailed, err, "hashing private source snapshot for %s", n.Component)
 	}
 	if copied != receipt.ClosureDigest {
@@ -394,9 +489,12 @@ func materializeSourceUncached(n ir.Node, opts RunOptions) (*materializedSource,
 			return nil, err
 		}
 		phaseStarted = time.Now()
-		prepared, err = sourceTreeDigestContext(opts.ctx(), dir)
+		prepared, err = sourceTreeDigestContext(opts.ctx(), dir, ignored)
 		if err != nil {
 			cleanup()
+			if sourceGitBoundaryError(err) {
+				return nil, err
+			}
 			return nil, e.Wrap(e.CodeBuildFailed, err, "hashing patched source snapshot for %s", n.Component)
 		}
 		if prepared == copied {
@@ -437,7 +535,8 @@ func materializeSourceUncached(n ir.Node, opts RunOptions) (*materializedSource,
 	}
 	opts.progress.printf("[source] build %s — source preparation complete in %s\n",
 		n.Component, time.Since(totalStarted).Round(time.Millisecond))
-	return &materializedSource{Dir: dir, InputDigest: inputDigest, cleanup: cleanup}, nil
+	warnIgnoredSubmodules(opts.Stderr, n, ignored)
+	return &materializedSource{Dir: dir, InputDigest: inputDigest, ignoredSubmodules: slices.Clone(ignored), cleanup: cleanup}, nil
 }
 
 func applyPatches(n ir.Node, dir string, opts RunOptions) error {
@@ -504,21 +603,35 @@ type sourceClosureEntry struct {
 // excluding Git's administrative directory. It does not hash mtimes: the
 // materializer normalizes those to SOURCE_DATE_EPOCH and mtime is not a
 // source-content identity.
-func sourceTreeDigestContext(ctx context.Context, root string) (string, error) {
-	manifest, err := sourceTreeManifestContext(ctx, root)
+func sourceTreeDigestContext(ctx context.Context, root string, ignored ...[]string) (string, error) {
+	manifest, err := sourceTreeManifestContext(ctx, root, ignored...)
 	if err != nil {
 		return "", err
 	}
 	return canonical.Digest(canonical.KindSourceClosure, manifest)
 }
 
-func sourceTreeManifestContext(ctx context.Context, root string) (sourceClosureManifest, error) {
+func sourceTreeManifestContext(ctx context.Context, root string, ignored ...[]string) (sourceClosureManifest, error) {
 	if ctx == nil {
 		return sourceClosureManifest{}, fmt.Errorf("source-tree hashing requires a non-nil context")
 	}
 	if err := ctx.Err(); err != nil {
 		return sourceClosureManifest{}, err
 	}
+	paths, err := sourceClosureSubmodules(ctx, root, ignored...)
+	if err != nil {
+		return sourceClosureManifest{}, err
+	}
+	if err := checkSnapshotSubmoduleAbsence(ctx, root, paths); err != nil {
+		return sourceClosureManifest{}, err
+	}
+	return sourceTreeManifestAdmittedContext(ctx, root, paths)
+}
+
+// Call only after the boundary owner has authenticated the omission policy.
+// Seed carriers have no checkout index; their policy comes from reconstructed
+// pinned Git metadata instead of the carrier's deliberately absent HEAD/index.
+func sourceTreeManifestAdmittedContext(ctx context.Context, root string, paths []string) (sourceClosureManifest, error) {
 	rootDir, _, err := securepath.OpenDirectory(root)
 	if err != nil {
 		return sourceClosureManifest{}, fmt.Errorf("source root %s is not a real directory: %w", root, err)
@@ -530,7 +643,7 @@ func sourceTreeManifestContext(ctx context.Context, root string) (sourceClosureM
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		names, err := sourceChildNames(directory)
+		names, err := sourceVisibleNames(ctx, directory, prefix, paths)
 		if err != nil {
 			return err
 		}
@@ -620,11 +733,18 @@ func sourceChildNames(directory *os.File) ([]string, error) {
 	return names, nil
 }
 
-func copySourceTreeContext(ctx context.Context, src, dst string, epoch int64) error {
+func copySourceTreeContext(ctx context.Context, src, dst string, epoch int64, ignored ...[]string) error {
 	if ctx == nil {
 		return fmt.Errorf("source-tree copy requires a non-nil context")
 	}
 	if err := ctx.Err(); err != nil {
+		return err
+	}
+	paths, err := sourceClosureSubmodules(ctx, src, ignored...)
+	if err != nil {
+		return err
+	}
+	if err := checkSnapshotSubmoduleAbsence(ctx, src, paths); err != nil {
 		return err
 	}
 	sourceRoot, _, err := securepath.OpenDirectory(src)
@@ -639,7 +759,7 @@ func copySourceTreeContext(ctx context.Context, src, dst string, epoch int64) er
 	defer destinationRoot.Close()
 	stamp := time.Unix(epoch, 0).UTC()
 	entries := 0
-	if err := copySourceDirectoryContext(ctx, sourceRoot, destinationRoot, "", stamp, &entries); err != nil {
+	if err := copySourceDirectoryContext(ctx, sourceRoot, destinationRoot, "", stamp, &entries, paths); err != nil {
 		return err
 	}
 	if err := destinationRoot.Chmod(0o755); err != nil {
@@ -648,11 +768,19 @@ func copySourceTreeContext(ctx context.Context, src, dst string, epoch int64) er
 	return setOpenFileTimes(destinationRoot, stamp)
 }
 
-func copySourceDirectoryContext(ctx context.Context, source, destination *os.File, prefix string, stamp time.Time, entries *int) error {
+func copySourceDirectoryContext(ctx context.Context, source, destination *os.File, prefix string, stamp time.Time, entries *int, ignored ...[]string) error {
+	var paths []string
+	if len(ignored) > 0 {
+		paths = ignored[0]
+	}
+	return copySourceDirectoryEntries(ctx, source, destination, prefix, stamp, entries, paths)
+}
+
+func copySourceDirectoryEntries(ctx context.Context, source, destination *os.File, prefix string, stamp time.Time, entries *int, paths []string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	names, err := sourceChildNames(source)
+	names, err := sourceVisibleNames(ctx, source, prefix, paths)
 	if err != nil {
 		return err
 	}
@@ -686,7 +814,7 @@ func copySourceDirectoryContext(ctx context.Context, source, destination *os.Fil
 				entry.File.Close()
 				return fmt.Errorf("opening snapshot directory %s: %w", relative, err)
 			}
-			copyErr := copySourceDirectoryContext(ctx, entry.File, to, relative, stamp, entries)
+			copyErr := copySourceDirectoryEntries(ctx, entry.File, to, relative, stamp, entries, paths)
 			if copyErr == nil {
 				copyErr = to.Chmod(entry.Mode.Perm())
 			}

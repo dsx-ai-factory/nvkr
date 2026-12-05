@@ -5,6 +5,23 @@ Start with the [quickstart](quickstart.md#build-only-the-cli) for CLI setup and 
 for the six public objects. [ADR-17](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0017-cli-sdk-foundation-and-package-topology.md) owns the
 lifecycle contract.
 
+## Read the shared vocabulary
+
+The [domain vocabulary](https://github.com/dsx-ai-factory/nvkr/blob/main/CONTEXT.md#shared-vocabulary)
+defines qualified uses of profile, catalog and bundle, pairs Definition formats with internal Plan
+package kinds, and separates a producer's build-network request from Environment admission.
+For example, an `executable` Definition output is a `binary-bundle` in a Plan. A component's output type
+is a separate producer property; `catalog list --output-type` filters that property.
+
+Run work can be organized into four conceptual stages. Plan resolves and inspects inputs; Execute
+generates provider files or runs a local attempt; Evidence checks artifacts and runs the admitted qualification workflow; Records lists
+and inspects attempts. These stages organize the Run object without adding lifecycle objects.
+
+Use the public evidence lane when describing a claim. A publication root's `qualification: diagnostic`
+can accompany pipeline-attested verification; the field alone does not decide consumer acceptance.
+Acquired producer mode describes pinned prebuilt bytes, while internal IR and provenance retain their
+existing terms and identities. The domain vocabulary owns these distinctions.
+
 ## Declare outputs
 
 A Definition declares named outputs. Each output selects exact catalog components and a concrete target
@@ -69,7 +86,7 @@ an absolute checkout root and catalog path. Relative destinations are resolved u
 Outside-root destinations and catalogs are refused before YAML is emitted. Later Run preparation still
 confines captured inputs to its root; moving the Definition alone requires updating its relative references.
 
-The default format is `executable`. Use `--format` for another supported single-platform output:
+The default format is `executable`. Use `--output-format` for another supported single-platform output (`--format` remains a deprecated alias):
 
 | Format | Explicit selection and example |
 |---|---|
@@ -263,8 +280,9 @@ local Run default described above, commands default to `--ui=plain` and keep the
 existing text, canonical JSON or diagram output. On commands with a result
 browser, `--ui=auto` selects it when the terminal is eligible. Explicit JSON or Mermaid output
 and `--ui=tui` are incompatible and fail before input, network or write work.
-`validate`, `run check-artifacts`, `run qualify` and `run qualify-local` retain canonical machine-readable diagnostics and do not offer
-presentation flags.
+`validate`, `run check-artifacts`, `run qualify` and `run qualify-local` also accept presentation flags.
+Their result views show completion status without raw diagnostics or private paths. Use `--ui=plain`
+(the default) for their complete canonical JSON diagnostics.
 
 ```sh
 bin/nvkr definition inspect --definition docs/examples/nvke-module-tags/definition.yaml --ui=tui
@@ -408,7 +426,7 @@ executable and an existing signed publication in a public registry, the consumer
 bin/nvkr release verify \
   --reference "$RELEASE_REF" \
   --lane pipeline-attested --scope artifact-publication \
-  --identity "$BUILD_IDENTITY_REGEXP" --issuer "$OIDC_ISSUER" \
+  --identity-regexp "$BUILD_IDENTITY_REGEXP" --issuer "$OIDC_ISSUER" \
   --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST" \
   --anonymous
 ```
@@ -419,7 +437,7 @@ To authenticate release evidence without downloading artifact payloads, change t
 bin/nvkr release verify \
   --reference "$RELEASE_REF" \
   --lane pipeline-attested --scope authenticity \
-  --identity "$BUILD_IDENTITY_REGEXP" --issuer "$OIDC_ISSUER" \
+  --identity-regexp "$BUILD_IDENTITY_REGEXP" --issuer "$OIDC_ISSUER" \
   --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST" \
   --anonymous
 ```
@@ -436,7 +454,7 @@ exact authored and compiled inputs under `artifact-publication` by supplying all
 bin/nvkr release verify \
   --reference "$RELEASE_REF" \
   --lane pipeline-attested --scope artifact-publication \
-  --identity "$BUILD_IDENTITY_REGEXP" --issuer "$OIDC_ISSUER" \
+  --identity-regexp "$BUILD_IDENTITY_REGEXP" --issuer "$OIDC_ISSUER" \
   --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST" \
   --definition definition.yaml --environment environment.yaml --plan plan.json \
   --anonymous

@@ -50,6 +50,9 @@ func executeSBOM(ctx context.Context, plan *Plan, node Node, artifacts map[strin
 	// observation input is a scheduling gate, not a source of hashes.
 	hashes := make(map[string]string)
 	for _, input := range node.Inputs {
+		if containsString(node.InventoryInputs, input) {
+			continue
+		}
 		artifact := artifacts[input]
 		if artifact.Kind != "producer-result" || plan.internalToolInput(node, artifact) {
 			continue
@@ -104,6 +107,12 @@ func executeSBOM(ctx context.Context, plan *Plan, node Node, artifacts map[strin
 				kind, kindErr := plan.sbomPayloadKind(payload)
 				if kindErr != nil {
 					return kindErr
+				}
+				if kind == "inventory-file" {
+					if _, err := observeProducerPayload(ctx, plan, payload, artifacts); err != nil {
+						return err
+					}
+					continue
 				}
 				if kind == "bundle-material" {
 					if tool != "" {
@@ -242,6 +251,9 @@ func (plan *Plan) validateSBOMGraph() error {
 			return e.New(e.CodeEngineCapability, "SBOM inspection must be offline with explicit scanner input")
 		}
 		for _, input := range node.Inputs {
+			if containsString(node.InventoryInputs, input) {
+				continue
+			}
 			result := artifacts[input]
 			if result.Kind != "producer-result" || plan.internalToolInput(node, result) {
 				continue
@@ -257,7 +269,7 @@ func (plan *Plan) validateSBOMGraph() error {
 					if err != nil {
 						return err
 					}
-					if kind != "host-package" && kind != "oci-image" && kind != "tarball" && kind != "file-archive" && kind != "bundle-archive" && kind != "bundle-layout" && kind != "bundle-material" {
+					if kind != "host-package" && kind != "oci-image" && kind != "tarball" && kind != "file-archive" && kind != "bundle-archive" && kind != "bundle-layout" && kind != "bundle-material" && kind != "inventory-file" {
 						return e.New(e.CodeEngineCapability, "SBOM dependency inspection does not support %q", candidate.Kind)
 					}
 					if kind == "bundle-material" && tool != "" {
@@ -343,6 +355,9 @@ func readProducerResult(ctx context.Context, path string) (pipeline.ArtifactResu
 // sbomPayloadKind dispatches archive readers only through exact output and
 // producer selections. Bundle, executable-asset and Helm inventories stay distinct.
 func (plan *Plan) sbomPayloadKind(payload Artifact) (string, error) {
+	if instruction, err := producerInstructionFor(plan, payload); err == nil && instruction.BuilderType == ir.BuilderReleaseInventory {
+		return "inventory-file", nil
+	}
 	if plan.hasBundleTarget(payload.BuildTarget) {
 		for _, output := range plan.Definition.Outputs {
 			if output.Name != payload.BuildTarget || output.Format != authored.OutputBundle || !containsString(output.Components, payload.Component) {

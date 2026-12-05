@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/signkey"
 )
 
 func TestNormalizeLocalPublicKey(t *testing.T) {
@@ -26,6 +27,10 @@ func TestNormalizeLocalPublicKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	valid := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})
+	// A valid key padded with accepted trailing whitespace isolates the size bound.
+	padded := func(size int) []byte {
+		return append(bytes.Clone(valid), bytes.Repeat([]byte("\n"), size-len(valid))...)
+	}
 	other, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +47,8 @@ func TestNormalizeLocalPublicKey(t *testing.T) {
 		{"exact", valid, true},
 		{"presentation", append([]byte("\n\t"), bytes.ReplaceAll(valid, []byte("\n"), []byte("\r\n"))...), true},
 		{"empty", nil, false},
-		{"oversized", make([]byte, maxLocalKeyBytes+1), false},
+		{"padded to the bound", padded(signkey.MaxPublicKeyBytes), true},
+		{"padded past the bound", padded(signkey.MaxPublicKeyBytes + 1), false},
 		{"wrong curve", pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: otherDER}), false},
 		{"invalid DER", pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: []byte("invalid")}), false},
 		{"private label", pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), false},

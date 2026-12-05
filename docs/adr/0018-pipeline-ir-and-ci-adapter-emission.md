@@ -1323,12 +1323,42 @@ system helpers, GH/GCM/keyring environment, arbitrary SSH commands and global SS
 not inherited. This is bounded helper compatibility, not a claim that every developer login works.
 Explicit redirects admit canonical absolute filesystem paths (including one terminal slash), not file URIs.
 Repository-local filters, includes, HTTP/SSH callbacks, delegated worktrees and object sources fail admission.
-Ordinary local source roots refuse nonempty, untracked, missing, symlinked or mismatched `.gitmodules`
-descriptors and indexed gitlinks. A regular tracked empty descriptor is admitted only when bounded Git
-queries confirm its empty HEAD blob and matching index and worktree; it grants no nested-source acceptance.
-Git owns the bounded nonrecursive index-mode query, whose `ls-files --format` capability requires Git 2.38+;
-a failed capability query names that floor without interpreting private Git output. Disabling
-submodule recursion or ignoring submodules during status does not authenticate nested source cleanliness.
+For all lanes, source inspection admits a regular tracked `.gitmodules` descriptor only when its exact
+HEAD blob, index entry and worktree bytes match. Git parses its path entries without includes. Their
+sorted set must equal the indexed gitlinks. Gitlinks in either the index or HEAD without a descriptor
+are refused. For local repositories with a descriptor in the worktree, index or HEAD, or any gitlink,
+`submodule.*` configuration, `.git/modules` and a `.git` file remain capability refusals.
+Submodule-free local worktree checkouts and leftover submodule metadata or configuration retain their
+ordinary admission. Populated or initialized gitlink paths, symlinks and path escapes remain capability
+refusals. Gitlink paths may be absent or empty directories. Fetch and clone disable recursion, and
+`submodule.recurse=false` remains set. Submodules are never fetched or initialized, and inspection receives no source credentials.
+
+Prepared snapshots omit every gitlink path. Hashing and copying also omit empty gitlink directories
+and ancestors containing only omitted directories, so absent and empty paths have identical identities.
+The pinned tree hash still binds each gitlink path and commit. No gitlink member may appear in a closure
+or vendor result. Vendoring may not change `.gitmodules` bytes or mode. Parent-tree path and symlink
+escape checks remain in force. There is no scan of build declarations and no submodule-specific producer
+restriction. A build may fail on missing files or succeed without the omitted content. The warning line
+and receipt record are the signals. Admission does not prove that a build will avoid those paths.
+
+Receipts record the sorted omitted paths in `ignoredSubmodules`. Checkout, seed and carrier validation
+preserve that record. Populating an omitted gitlink directory after receipt issuance now fails at
+submodule admission with `NVKR-E-ENGINE-CAPABILITY` (`is populated`). Previously it failed at closure
+verification with `NVKR-E-BUILD-FAILED` (`source changed after fetch`). Other closure-digest mismatches
+retain their existing codes. Seed carriers are checked against reconstructed pinned Git metadata.
+Without Git metadata, a recorded omission is admitted only when Git parses the descriptor bytes to exactly the
+recorded sorted paths and every path is absent. An empty descriptor without Git metadata or recorded
+omissions remains admitted. A nonempty descriptor without metadata or a matching record is refused.
+The prepared-source cache validates the receipt pins and keys on its closure digest and omission record.
+Each successful source preparation,
+including a cache hit, emits exactly one line naming the source destination, commit and sorted paths:
+`source <dest>@<commit> has submodules <p1,p2> that are not fetched; their paths are omitted from the build`.
+These behaviors are contract-tested only. They establish no successful source build, hosted acceptance
+or qualified claim.
+
+Git owns the bounded nonrecursive index-mode query. Its `ls-files --format` capability requires Git 2.38+.
+A failed capability query names that floor without interpreting private Git output. Disabling submodule
+recursion or ignoring submodules during status does not authenticate nested source cleanliness.
 Real Git fixtures exercise exact checkout bytes, callback exclusion, authenticated fetch and local redirects;
 they do not establish current private-source access or a held workspace receipt.
 
@@ -1992,9 +2022,13 @@ unattested nvkr build may sign only under this profile. ADR-16's local qualifica
 rules, which this profile does not change.
 
 Status: Environment admission, generation refusal for every engine and the `unqualified-local-execution` Plan
-tier are implemented. Local signing, the profile-bound builder and signer selection in provenance, consumer
-verification in this lane and object-store operation are deferred; until they land, a publishing local Run
-under the profile and every local-lane verification policy fail closed.
+tier are implemented. A publishing Linux local Run under the ephemeral-key signer signs with the key named at
+run time, and refuses a missing key and a GitHub Actions host before work; a directly executed sign operation
+shares those refusals. Its predicate names the local builder whatever the process environment holds. Consumer
+verification in this lane admits only that signer's fixed key identity and issuer. Full-mirror copies,
+per-output publication and both selective boot phases run in the local Run (ADR-20). The private Sigstore and
+public-keyless signers are deferred and fail closed. Recording the signer selection in provenance is also
+deferred; its absence blocks no ephemeral-key publication.
 
 #### Proposed: signer relocation requires an explicit identity migration
 
