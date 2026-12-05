@@ -29,7 +29,6 @@ func TestToolchainAccessClassification(t *testing.T) {
 		{"public tagged shorthand", "golang:1.27.4", false, ""},
 		{"public explicit", "docker.io/library/golang", false, ""},
 		{"public canonical", "index.docker.io/library/golang", false, ""},
-		{"public tagged shorthand", "golang:1.27.4", false, ""},
 		{"public tagged explicit", "docker.io/library/golang:1.27.4", false, ""},
 		{"private tagged child", "ghcr.io/example/tools/packer:1.16.2", true, ""},
 		{"tagged foreign owner", "ghcr.io/foreign/tools/packer:1.16.2", false, e.CodeEngineCapability},
