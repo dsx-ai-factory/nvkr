@@ -8,6 +8,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -30,6 +32,8 @@ func TestLocalObjectAccessRequiresTemporaryIdentityAndCA(t *testing.T) {
 	server := httptest.NewTLSServer(nil)
 	server.Close()
 	directory := t.TempDir()
+	// A valid CA exists at the relative path, so only the absolute-path guard can refuse it.
+	t.Chdir(directory)
 	ca := filepath.Join(directory, "ca.pem")
 	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0o600); err != nil {
 		t.Fatal(err)
@@ -143,17 +147,36 @@ func TestLocalObjectEndpointProbeUsesOnlyTheAdmittedCA(t *testing.T) {
 			t.Cleanup(func() { _ = conn.Close() })
 		}
 	}()
+	// A distinct boot serving origin: one under the admitted CA, one under a
+	// certificate no admitted CA issued.
+	serving := httptest.NewTLSServer(nil)
+	defer serving.Close()
+	leaf := &x509.Certificate{SerialNumber: big.NewInt(2), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)}, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	leafDER, err := x509.CreateCertificate(rand.Reader, leaf, leaf, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	strange := httptest.NewUnstartedServer(nil)
+	strange.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{leafDER}, PrivateKey: key}}}
+	strange.StartTLS()
+	defer strange.Close()
 	for _, tc := range []struct {
-		name, endpoint string
-		roots          *x509.CertPool
-		cancel         bool
-		code           nvkrerr.Code
+		name, first, endpoint, serving string
+		roots                          *x509.CertPool
+		cancel                         bool
+		code                           nvkrerr.Code
 	}{
-		{"trusted endpoint", server.URL, trusted, false, ""},
-		{"another CA", server.URL, untrusted, false, nvkrerr.CodeTrustPolicyMissing},
-		{"closed endpoint", closed.URL, trusted, false, nvkrerr.CodeUnavailable},
+		{"trusted endpoint", "", server.URL, "", trusted, false, ""},
+		{"another CA", "", server.URL, "", untrusted, false, nvkrerr.CodeTrustPolicyMissing},
+		{"closed endpoint", "", closed.URL, "", trusted, false, nvkrerr.CodeUnavailable},
+		// A trusted first destination must not end the probe before the second.
+		{"closed endpoint after a trusted one", server.URL, closed.URL, "", trusted, false, nvkrerr.CodeUnavailable},
 		// Canceling the Run during the handshake is not the endpoint's failure.
-		{"Run canceled during the probe", "https://" + silent.Addr().String(), trusted, true, nvkrerr.CodeTimeout},
+		{"Run canceled during the probe", "", "https://" + silent.Addr().String(), "", trusted, true, nvkrerr.CodeTimeout},
+		{"trusted distinct serving origin", "", server.URL, serving.URL, trusted, false, ""},
+		{"closed serving origin", "", server.URL, closed.URL, trusted, false, nvkrerr.CodeUnavailable},
+		{"untrusted serving origin", "", server.URL, strange.URL, trusted, false, nvkrerr.CodeTrustPolicyMissing},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
@@ -162,7 +185,16 @@ func TestLocalObjectEndpointProbeUsesOnlyTheAdmittedCA(t *testing.T) {
 				ctx, cancel = context.WithCancel(ctx)
 				time.AfterFunc(100*time.Millisecond, cancel)
 			}
-			err := probeLocalObjectEndpoints(ctx, localObjectTestPlan(tc.endpoint), tc.roots)
+			plan := localObjectTestPlan(tc.endpoint)
+			if tc.serving != "" {
+				plan.Environment.Publication.ObjectStores[0].Serving = &definition.BootServing{Origin: tc.serving}
+			}
+			if tc.first != "" {
+				stores := &plan.Environment.Publication.ObjectStores
+				*stores = append(localObjectTestPlan(tc.first).Environment.Publication.ObjectStores, *stores...)
+				(*stores)[0].Name = "first"
+			}
+			err := probeLocalObjectEndpoints(ctx, plan, tc.roots)
 			if tc.code == "" {
 				if err != nil {
 					t.Fatal(err)
@@ -170,18 +202,25 @@ func TestLocalObjectEndpointProbeUsesOnlyTheAdmittedCA(t *testing.T) {
 				return
 			}
 			assertCode(t, err, tc.code)
+			// The S3 endpoint passed, so the refusal names the serving origin.
+			if tc.serving != "" && !strings.Contains(err.Error(), "boot serving origin "+tc.serving) {
+				t.Fatalf("refusal does not name the serving origin: %v", err)
+			}
+			if tc.first != "" && !strings.Contains(err.Error(), tc.endpoint) {
+				t.Fatalf("error does not name the failing endpoint %s: %v", tc.endpoint, err)
+			}
 		})
 	}
 }
 
-// Run-time S3 access is read only after the Plan, host and signer are admitted,
+// Run-time S3 access is read only after the Plan, host, signer and inspection request are admitted,
 // and the executor is present for that admission.
 func TestLocalObjectAccessFollowsPlanAdmission(t *testing.T) {
 	for _, key := range []string{LocalS3AccessKeyIDVariable, LocalS3SecretAccessKeyVariable, LocalS3SessionTokenVariable, LocalS3ExpirationVariable, LocalS3CAFileVariable} {
 		t.Setenv(key, "")
 	}
 	// The S3 identity is missing, so reading it first would return a trust error.
-	for _, stage := range []string{"route", "inspection"} {
+	for _, stage := range []string{"route", "inspection", "per-output inspection"} {
 		t.Run(stage, func(t *testing.T) {
 			refused := nvkrerr.New(nvkrerr.CodeEngineCapability, "synthetic %s refusal", stage)
 			executor := false
@@ -193,7 +232,12 @@ func TestLocalObjectAccessFollowsPlanAdmission(t *testing.T) {
 					}
 					return nil
 				},
-				admitInspection: func(context.Context, *factory.Plan, *sbom.DiskInspectionRuntime) error { return refused },
+				admitInspection: func(context.Context, *factory.Plan, *sbom.DiskInspectionRuntime) error {
+					if stage == "per-output inspection" {
+						t.Fatal("per-output Run reached inspection admission")
+					}
+					return refused
+				},
 				runFactory: func(context.Context, *factory.Plan, factory.LocalRunOptions) (localExecutionResult, error) {
 					t.Fatal("refused Run reached the factory")
 					return nil, nil
@@ -206,6 +250,12 @@ func TestLocalObjectAccessFollowsPlanAdmission(t *testing.T) {
 			}
 			prepared := &PreparedRun{plan: localObjectTestPlan("https://127.0.0.1:9000"), run: &Run{Attempt: "synthetic"}}
 			options := LocalOptions{Publish: true, AttemptsRoot: t.TempDir(), DiskInspection: &sbom.DiskInspectionRuntime{}}
+			if stage == "per-output inspection" {
+				prepared.plan.Environment.Publication.Mode = "per-output-v1"
+				_, err := executeLocalWithDependencies(t.Context(), prepared, options, deps)
+				assertCodeIs(t, err, nvkrerr.CodeEngineCapability, "publishing per-output local Run")
+				return
+			}
 			_, err := executeLocalWithDependencies(t.Context(), prepared, options, deps)
 			if !errors.Is(err, refused) || !executor {
 				t.Fatalf("local Run returned %v with executor %t; want the %s refusal first", err, executor, stage)
@@ -304,4 +354,27 @@ func localObjectTestPlan(endpoint string) *factory.Plan {
 		Publication: &definition.Publication{ObjectStores: []definition.ObjectStoreDestination{{Name: "local", Provider: "s3",
 			S3: &definition.S3ObjectStoreDestination{Region: "us-east-1", Endpoint: endpoint, Bucket: "synthetic", Prefix: "nvke", Addressing: "path"}}}},
 	}}
+}
+
+func TestLocalBootPhaseServesOnlyAnonymousReaders(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		serving *definition.BootServing
+		code    nvkrerr.Code
+	}{
+		{"anonymous", &definition.BootServing{ReaderMode: "anonymous"}, ""},
+		{"bearer", &definition.BootServing{ReaderMode: "bearer", CredentialRef: "github:BOOT_READER"}, nvkrerr.CodeEngineCapability},
+		{"no serving", nil, nvkrerr.CodeEngineCapability},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := admitLocalBootServing(definition.ObjectStoreDestination{Serving: tc.serving})
+			if tc.code == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			assertCode(t, err, tc.code)
+		})
+	}
 }

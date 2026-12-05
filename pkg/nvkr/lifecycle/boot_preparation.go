@@ -186,7 +186,7 @@ func (consumer *Consumer) prepareBootAssets(ctx context.Context, expectation *Bo
 		return err
 	}
 	return delivery.WithBootPhase(ctx, request, options, credential, func(ctx context.Context, phase *delivery.BootPhase) error {
-		return consumer.withBootTrust(ctx, func(ctx context.Context) (resultErr error) {
+		return consumer.withBootTrust(ctx, policy, func(ctx context.Context) (resultErr error) {
 			var publications []*delivery.Publication
 			var assets []*delivery.BootAsset
 			defer func() {
@@ -291,6 +291,10 @@ func (consumer *Consumer) bootVerifier(policy VerificationPolicy) (portablePubli
 	if err != nil {
 		return nil, err
 	}
+	// The local profile's key trust is offline; there is no trust root to acquire.
+	if policy.PublicKey != "" {
+		return verifier, nil
+	}
 	bounded, ok := verifier.(interface{ AdmitBoundedVerification() error })
 	if !ok {
 		return nil, e.New(e.CodeEngineCapability, "selected boot verification requires bounded keyless trust acquisition")
@@ -301,9 +305,12 @@ func (consumer *Consumer) bootVerifier(policy VerificationPolicy) (portablePubli
 	return verifier, nil
 }
 
-func (consumer *Consumer) withBootTrust(ctx context.Context, work func(context.Context) error) error {
+func (consumer *Consumer) withBootTrust(ctx context.Context, policy VerificationPolicy, work func(context.Context) error) error {
 	if consumer.bootTrust != nil {
 		return consumer.bootTrust(ctx, work)
+	}
+	if policy.PublicKey != "" {
+		return work(ctx)
 	}
 	return sign.WithBoundedVerification(ctx, work)
 }

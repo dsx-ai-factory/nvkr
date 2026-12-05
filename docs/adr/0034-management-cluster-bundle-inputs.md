@@ -50,9 +50,9 @@ and size or count overflow fail before work. Bounds must be explicit in the impl
 contract tests; this decision does not grant an unbounded directory reader.
 
 The compiler records a sorted manifest of normalized relative path, size, normalized executable mode and SHA-256 of
-each file's exact bytes. Directory entries include their path, entry type and normalized mode, including
-empty directories; adding or removing an empty directory changes the manifest. The canonical manifest is
-an input to the producer's typed `nvkr.build` identity
+each file's exact bytes. Directory entries record normalized relative path, entry type and normalized mode,
+including empty directories; file entries carry their entry type as well. Adding or removing an empty
+directory changes the manifest. The canonical manifest is an input to the producer's typed `nvkr.build` identity
 under ADR-01/02. Raw SHA-256 identifies only a file's bytes. It does not replace the structured identity or
 authenticate a caller's manifest. A path, executable-bit or byte change changes the Build Digest; host paths and read
 times do not enter it. Files normalize to 0444 or 0555 according to executable bits, directories to 0555;
@@ -84,7 +84,8 @@ at that relative path inside the verified private copy of `recipes/`. Before lau
 tree against the union of the authored manifest and authenticated material bindings, then exposes it
 read-only. This union accounts for `recipes/artifacts/inventory.yaml` and any required parent directories.
 Nested material files use canonical read-only mode `0444`, independent of producer or transport modes.
-Every directory in the exposed tree, including implicit parents, has mode `0555`. The executor verifies
+New material-parent directories are created with mode `0755` and sealed before execution. Every directory
+in the exposed tree, including implicit parents, has mode `0555`. The executor verifies
 those modes along with bytes and paths before each consumer launch, including after worker handoff.
 Authored files retain their normalized manifest modes. No other entry is admitted, and no material may
 overwrite an authored entry.

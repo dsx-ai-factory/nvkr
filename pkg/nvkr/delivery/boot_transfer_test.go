@@ -89,7 +89,7 @@ func TestBootTransferCopiesOnlyRawAssetsAndRechecksExactPins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reader, err := newBootServingClient(ctx, definition.BootServing{Profile: definition.BootServingProfile, Origin: server.URL, Prefix: "/boot", ReaderMode: "anonymous"}, BootReaderCredential{}, time.Minute)
+	reader, err := newBootServingClient(ctx, definition.BootServing{Profile: definition.BootServingProfile, Origin: server.URL, Prefix: "/boot", ReaderMode: "anonymous"}, BootReaderCredential{}, nil, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +254,7 @@ func TestBootTransferDeduplicatesIdenticalBytesAcrossValidOwners(t *testing.T) {
 		t.Fatal(err)
 	}
 	reader, err := newBootServingClient(ctx, definition.BootServing{Profile: definition.BootServingProfile,
-		Origin: server.URL, Prefix: "/boot", ReaderMode: "anonymous"}, BootReaderCredential{}, time.Minute)
+		Origin: server.URL, Prefix: "/boot", ReaderMode: "anonymous"}, BootReaderCredential{}, nil, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}

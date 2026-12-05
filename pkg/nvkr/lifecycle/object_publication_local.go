@@ -99,34 +99,48 @@ func admitLocalObjectAccess(lookup func(string) string, lifetime time.Duration) 
 // probeLocalObjectEndpoints completes one bounded TLS handshake with each
 // destination under the admitted CA before the attempt is reserved, so an
 // unreachable endpoint or a CA mismatch is named before any build. It sends no
-// S3 request; the copy still authenticates every response.
+// S3 request; the copy still authenticates every response. A boot destination's
+// distinct serving origin is probed under the same CA: early reachability and
+// trust, not the availability of any asset it will serve.
 func probeLocalObjectEndpoints(ctx context.Context, plan *factory.Plan, roots *x509.CertPool) error {
 	for _, destination := range plan.Environment.Publication.ObjectStores {
-		endpoint, err := url.Parse(destination.S3.Endpoint)
-		if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() == "" {
-			return e.New(e.CodeUsage, "local object destination %q requires an https endpoint", destination.Name)
+		if err := probeLocalOrigin(ctx, destination.Name, "S3 endpoint", destination.S3.Endpoint, roots); err != nil {
+			return err
 		}
-		address := endpoint.Host
-		if endpoint.Port() == "" {
-			address = net.JoinHostPort(endpoint.Hostname(), "443")
+		if destination.Serving != nil && destination.Serving.Origin != destination.S3.Endpoint {
+			if err := probeLocalOrigin(ctx, destination.Name, "boot serving origin", destination.Serving.Origin, roots); err != nil {
+				return err
+			}
 		}
-		dialer := &tls.Dialer{NetDialer: &net.Dialer{}, Config: &tls.Config{RootCAs: roots, ServerName: endpoint.Hostname(), MinVersion: tls.VersionTLS12}}
-		probe, cancel := context.WithTimeout(ctx, 10*time.Second)
-		conn, err := dialer.DialContext(probe, "tcp", address)
-		cancel()
-		var untrusted *tls.CertificateVerificationError
-		switch {
-		case errors.As(err, &untrusted):
-			return e.Wrap(e.CodeTrustPolicyMissing, err, "local S3 endpoint %s is not trusted by the CA in %s", destination.S3.Endpoint, LocalS3CAFileVariable)
-		case err != nil && ctx.Err() != nil:
-			// The Run itself was canceled; the endpoint did nothing.
-			return e.Wrap(e.CodeTimeout, ctx.Err(), "local S3 endpoint probe canceled")
-		case err != nil:
-			return e.Wrap(e.CodeUnavailable, err, "cannot reach local S3 endpoint %s", destination.S3.Endpoint)
-		}
-		if err := conn.Close(); err != nil {
-			return e.Wrap(e.CodeUnavailable, err, "closing the probe of local S3 endpoint %s", destination.S3.Endpoint)
-		}
+	}
+	return nil
+}
+
+func probeLocalOrigin(ctx context.Context, name, role, origin string, roots *x509.CertPool) error {
+	endpoint, err := url.Parse(origin)
+	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() == "" {
+		return e.New(e.CodeUsage, "local object destination %q requires an https %s", name, role)
+	}
+	address := endpoint.Host
+	if endpoint.Port() == "" {
+		address = net.JoinHostPort(endpoint.Hostname(), "443")
+	}
+	dialer := &tls.Dialer{NetDialer: &net.Dialer{}, Config: &tls.Config{RootCAs: roots, ServerName: endpoint.Hostname(), MinVersion: tls.VersionTLS12}}
+	probe, cancel := context.WithTimeout(ctx, 10*time.Second)
+	conn, err := dialer.DialContext(probe, "tcp", address)
+	cancel()
+	var untrusted *tls.CertificateVerificationError
+	switch {
+	case errors.As(err, &untrusted):
+		return e.Wrap(e.CodeTrustPolicyMissing, err, "local %s %s is not trusted by the CA in %s", role, origin, LocalS3CAFileVariable)
+	case err != nil && ctx.Err() != nil:
+		// The Run itself was canceled; the origin did nothing.
+		return e.Wrap(e.CodeTimeout, ctx.Err(), "local %s probe canceled", role)
+	case err != nil:
+		return e.Wrap(e.CodeUnavailable, err, "cannot reach local %s %s", role, origin)
+	}
+	if err := conn.Close(); err != nil {
+		return e.Wrap(e.CodeUnavailable, err, "closing the probe of local %s %s", role, origin)
 	}
 	return nil
 }
@@ -147,6 +161,9 @@ func localObjectPublication(access *localObjectAccess, stdout io.Writer) func(co
 	return func(ctx context.Context, plan *factory.Plan, node factory.Node, workspace string) (resultErr error) {
 		if access == nil || access.roots == nil {
 			return e.New(e.CodeInternal, "local object publication access was not admitted")
+		}
+		if factory.IsBootPublicationNode(plan, node.ID) {
+			return localBootPhase(ctx, plan, node, workspace, *access, stdout)
 		}
 		destination, _, err := factory.ObjectPublicationForNode(plan, node.ID)
 		if err != nil {
@@ -207,4 +224,84 @@ func localObjectPublication(access *localObjectAccess, stdout io.Writer) func(co
 		}
 		return nil
 	}
+}
+
+// localBootPhase runs one selective boot phase of a local profile Run with the
+// same body as the hosted phase job. Only the invocation, the run-time access
+// and the local-key policy differ; serving is anonymous.
+func localBootPhase(ctx context.Context, plan *factory.Plan, node factory.Node, workspace string, access localObjectAccess, stdout io.Writer) error {
+	request, final, err := factory.BootPhaseForNode(plan, node.ID)
+	if err != nil {
+		return err
+	}
+	destination := request.Destination
+	if err := admitLocalBootServing(destination); err != nil {
+		return err
+	}
+	invocation, err := factory.LocalRunInvocation(plan)
+	if err != nil {
+		return err
+	}
+	sources, err := factory.BootPublicationSourcesFor(ctx, workspace, plan, node.ID)
+	if err != nil {
+		return err
+	}
+	publisher, err := NewConsumer(ConsumerOptions{CosignBinary: sources.Signing.Binary, CosignDigest: sources.Signing.BinaryDigest,
+		Credential: sources.Signing.Credential, Registry: sources.Registry})
+	if err != nil {
+		return err
+	}
+	s3, credentials := destination.S3, access.credentials
+	phase := bootPhaseAccess{invocation: invocation, store: delivery.S3ObjectStoreOptions{
+		Region: s3.Region, Endpoint: s3.Endpoint, Bucket: s3.Bucket, Prefix: s3.Prefix, Addressing: s3.Addressing,
+		ExpectedBucketOwner: s3.ExpectedBucketOwner, Credentials: &credentials, RootCAs: access.roots,
+		OperationTimeout: time.Duration(destination.EffectiveTransfer().OperationTimeoutSeconds) * time.Second,
+	}}
+	return runBootPhase(ctx, plan, request, final, phase, sources, publisher, localPublicationPolicy(plan, ScopeSelectedBootArtifacts), stdout)
+}
+
+// finalizeLocalReferenceRelease completes a per-output local profile Run the
+// way hosted finalization completes its own: from the authenticated reference
+// release and its selective boot inventory locators, not producer workspaces.
+func finalizeLocalReferenceRelease(ctx context.Context, recordPath string, run *Run, plan *factory.Plan, result localExecutionResult,
+	deps localExecutionDependencies,
+) (*Run, error) {
+	fail := func(err error, message string) (*Run, error) {
+		return recordRunFailure(ctx, recordPath, run, closeLocalExecutionResult(result, err), message)
+	}
+	release, ok := result.(interface {
+		ReferenceRelease(context.Context) ([]delivery.Output, []factory.BootInventoryLocator, error)
+	})
+	if !ok {
+		return fail(e.New(e.CodeEngineCapability, "per-output local execution requires its reference release"), "recording failed run attempt")
+	}
+	observed, inventories, err := release.ReferenceRelease(ctx)
+	if err != nil {
+		return fail(err, "authenticating local reference release")
+	}
+	bound, err := bindObserved(run, observed)
+	if err != nil {
+		return fail(err, "binding local reference release")
+	}
+	if bound, err = bindReleaseContent(plan, bound); err != nil {
+		return fail(err, "binding local reference release content")
+	}
+	bound.BootInventories = inventories
+	if err := result.Close(); err != nil {
+		return recordRunFailure(ctx, recordPath, run, err, "recording failed run attempt")
+	}
+	if _, err := deps.writeRecordState(ctx, recordPath, bound); err != nil {
+		return nil, err
+	}
+	return bound, nil
+}
+
+// admitLocalBootServing keeps a local phase to anonymous readers: no reader
+// secret exists outside a generated GitHub job. Environment admission refuses
+// the same shapes; the phase repeats the check at its own boundary.
+func admitLocalBootServing(destination definition.ObjectStoreDestination) error {
+	if destination.Serving == nil || destination.Serving.ReaderMode != "anonymous" {
+		return e.New(e.CodeEngineCapability, "local selective boot publication serves anonymous readers only")
+	}
+	return nil
 }
