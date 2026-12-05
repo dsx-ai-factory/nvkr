@@ -565,10 +565,9 @@ func generationOperatorToolsFixture(t *testing.T, publicationMode string) (*fact
 	}
 	inputs := maintained.Definition.Clone()
 	// This synthetic fixture acquires operator tools from one captured stack.
-	// It has no consumers of the maintained chart runtime.
+	// It has no consumers of the maintained chart or disk runtimes.
 	inputs.InternalTools = nil
 	inputs.Catalogs = nil
-	inputs.InternalTools = nil // The acquired operator tools have no disk runtime consumers.
 	for _, output := range inputs.Outputs {
 		if output.Name == "operator-tools" {
 			output.Catalog = nil

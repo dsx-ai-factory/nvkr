@@ -121,7 +121,19 @@ func TestNVKEIncludesBothNativeFDEImages(t *testing.T) {
 	// This contract concerns the four native disk closures. Compiling unrelated
 	// controllers and charts adds no FDE signal and requires a synthetic Git source.
 	definition.Outputs = diskOutputs
+	selectedRuntimes := map[string]bool{}
+	for _, output := range diskOutputs {
+		for _, name := range output.RuntimeTools {
+			selectedRuntimes[name] = true
+		}
+	}
+	tools := definition.InternalTools
 	definition.InternalTools = nil
+	for _, tool := range tools {
+		if selectedRuntimes[tool.Name] {
+			definition.InternalTools = append(definition.InternalTools, tool)
+		}
+	}
 	definition.Catalogs = slices.DeleteFunc(definition.Catalogs, func(spec Catalog) bool { return spec.Base != "../../catalogs/node-images" })
 	// The disk catalog uses the .git source spelling; the controller-only entry
 	// would correctly be refused as unused in this reduced selection.
