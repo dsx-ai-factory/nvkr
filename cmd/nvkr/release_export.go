@@ -36,15 +36,15 @@ func releaseExportCmdWithPreviews(export releaseExportOperation, live func(conte
 		Flags: append([]cli.Flag{
 			&cli.StringFlag{Name: "format", Value: "json", Usage: "description encoding: json or aicr-inventory"},
 			&cli.StringSliceFlag{Name: "output", Usage: "include only this exact output in aicr-inventory (repeatable or comma-separated; default: all charts/images)"},
-			&cli.StringFlag{Name: "reference", Usage: "published release repository@sha256:digest"},
+			&cli.StringFlag{Name: "reference", Usage: "published release repository@sha256:digest, required unless --spec --dry-run is used"},
 			&cli.StringFlag{Name: "spec", Usage: "release export spec"},
-			&cli.BoolFlag{Name: "dry-run", Usage: "preview from an unverified description"},
-			&cli.StringFlag{Name: "description", Usage: "offline release description"},
-			&cli.StringFlag{Name: "out", Usage: "write preview to a file"},
-			&cli.StringFlag{Name: "lane", Usage: "verification evidence lane"}, &cli.StringFlag{Name: "scope", Usage: "verification scope"},
-			&cli.StringFlag{Name: "identity", Usage: "regular expression matching the accepted signing identity"}, &cli.StringFlag{Name: "issuer", Usage: "accepted signing certificate OIDC issuer"},
-			&cli.StringFlag{Name: "minimum-disk-evidence", Usage: "minimum accepted disk evidence"}, &cli.StringFlag{Name: "cosign", Usage: "cosign executable used for signature verification"},
-			&cli.StringFlag{Name: "cosign-digest", Usage: "expected SHA-256 digest of the cosign executable"}, &cli.StringFlag{Name: "workspace", Usage: "parent directory for private verification storage"},
+			&cli.BoolFlag{Name: "dry-run", Usage: "preview from an unverified description (with --spec)"},
+			&cli.StringFlag{Name: "description", Usage: "offline release description (with --spec --dry-run)"},
+			&cli.StringFlag{Name: "out", Usage: "write preview to a file (with --spec)"},
+			&cli.StringFlag{Name: "lane", Usage: "evidence lane: only pipeline-attested is supported (with --spec)"}, &cli.StringFlag{Name: "scope", Usage: "authenticity (payload integrity not checked), artifact-publication (includes payload integrity), or release (capability-gated) (with --spec)"},
+			&cli.StringFlag{Name: "identity", Usage: "regular expression matching the accepted signing identity (with --spec)"}, &cli.StringFlag{Name: "issuer", Usage: "accepted signing certificate OIDC issuer (with --spec)"},
+			&cli.StringFlag{Name: "minimum-disk-evidence", Usage: "minimum accepted disk evidence: strict, packages or build-provenance-v1 (default: build-provenance-v1) (with --spec)"}, &cli.StringFlag{Name: "cosign", Usage: "cosign executable used for signature verification (with --spec)"},
+			&cli.StringFlag{Name: "cosign-digest", Usage: "expected SHA-256 digest of the cosign executable (with --spec)"}, &cli.StringFlag{Name: "workspace", Usage: "parent directory for private verification storage (with --spec)"},
 			&cli.StringFlag{Name: "layout", Usage: "inspect a cached publication layout with --reference"},
 			&cli.DurationFlag{Name: "timeout", Value: time.Hour, Usage: "bound the entire export"},
 			&cli.BoolFlag{Name: "no-cache", Usage: "fetch metadata without reading or writing the disk cache"},
@@ -153,7 +153,7 @@ func runReleaseExportPreview(c *cli.Context, live func(context.Context, lifecycl
 	defer cancel()
 	if c.Bool("dry-run") {
 		if c.IsSet("reference") && c.String("reference") == "" {
-			return e.New(e.CodeInvalidCatalog, "reference must not be empty when specified")
+			return e.New(e.CodeUsage, "reference must not be empty when specified")
 		}
 		for _, name := range []string{"lane", "scope", "identity", "issuer", "minimum-disk-evidence", "cosign", "cosign-digest", "workspace", "no-cache", "anonymous", "plain-http"} {
 			if c.IsSet(name) {
