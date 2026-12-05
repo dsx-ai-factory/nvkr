@@ -262,6 +262,10 @@ func TestInstalledPackageEvidenceNeedsNativeARC(t *testing.T) {
 		if localBootMockBuild && (!strings.Contains(err.Error(), `"installed-packages-v1"`) || !strings.Contains(err.Error(), "build-provenance-v1 only")) {
 			t.Fatalf("mock profile refusal does not name the mode and its limit: %v", err)
 		}
+		// With two refused overrides, the first in name order is the one named.
+		if _, two := x.DiskEvidenceOverrides["alpha"]; two && localBootMockBuild && !strings.Contains(err.Error(), `override "alpha"`) {
+			t.Fatalf("mock profile refusal does not name the first refused output: %v", err)
+		}
 		for range 50 {
 			if again := x.validateDiskEvidence(); again.Error() != err.Error() {
 				t.Fatalf("refusal changed between runs: %v then %v", err, again)
