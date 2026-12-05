@@ -167,6 +167,7 @@ func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
 			return qualification.GenerateInventory(c.Context, c.String("inventory"), c.String("group"), factoryGeneratorVersion(), c.String("root"))
 		}},
 		cmdRunPlan(),
+		cmdRunIndex(),
 		cmdArtifactTestInputs(),
 		cmdRunGraph(),
 		cmdRunDiff(),
@@ -263,7 +264,7 @@ func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
 			leaf.Category = "execute"
 		case "check-artifacts", "qualify", "qualify-local":
 			leaf.Category = "evidence"
-		case "inspect", "list":
+		case "inspect", "list", "index":
 			leaf.Category = "records"
 		}
 	}
