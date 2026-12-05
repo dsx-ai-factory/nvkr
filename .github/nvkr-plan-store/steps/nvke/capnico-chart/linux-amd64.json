@@ -1,0 +1,140 @@
+{
+  "buildDigest": "sha256:e347a05ff853c9e021db0a54c3907219375c61966eb811df0dc422ccbf49d313",
+  "catalogDigest": "sha256:58a3bc355de5c19ad8fbc44f9066d2ad9d265312a6402ef74af267822d207341",
+  "components": [
+    "capnico-chart"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifactPath": "charts/capi-provider-nico-0.0.45.tgz",
+        "builderType": "oci-hermetic",
+        "command": [
+          "sh",
+          "-euc",
+          {
+            "file": ".github/nvkr-plan-store/scripts/capnico-chart/build@7deba6d93390.sh"
+          }
+        ],
+        "component": "capnico-chart",
+        "env": [
+          {
+            "name": "CGO_ENABLED",
+            "value": "0"
+          },
+          {
+            "name": "GOAMD64",
+            "value": "v1"
+          },
+          {
+            "name": "GOARCH",
+            "value": "amd64"
+          },
+          {
+            "name": "GOFLAGS",
+            "value": "-trimpath -buildvcs=false"
+          },
+          {
+            "name": "GOOS",
+            "value": "linux"
+          },
+          {
+            "name": "GOTOOLCHAIN",
+            "value": "local"
+          },
+          {
+            "name": "LC_ALL",
+            "value": "C"
+          },
+          {
+            "name": "SOURCE_DATE_EPOCH",
+            "value": "1789170151"
+          },
+          {
+            "name": "TZ",
+            "value": "UTC"
+          }
+        ],
+        "id": "build-capnico-chart",
+        "kind": "build",
+        "needs": [
+          "fetch-source-21b21bc33f16440f1e7d653ab86c0b46893c0d0e88faad7219ab6eb926794f61"
+        ],
+        "network": "none",
+        "outputType": "tarball",
+        "platform": "linux/amd64",
+        "sourceCommit": "30882520888ab7bb75d125cb7bb9aa89e48acd6a",
+        "sourceDest": "source-21b21bc33f16440f1e7d653ab86c0b46893c0d0e88faad7219ab6eb926794f61",
+        "sourceReadOnly": true,
+        "sourceTreeHash": "4bc81a40160d655bddaadc1b96f9413703351b0e",
+        "toolchainProducer": {
+          "buildDigest": "sha256:e2f490077fee1a1ba3dbff2af64a89631c5e5a94f3d827d2022958876d1304f9",
+          "component": "capnico-chart-runtime",
+          "name": "capnico-chart-runtime",
+          "platform": "linux/amd64"
+        },
+        "vendorSpecDigest": "sha256:acaf31f7b71460a16da9db736ac20201a319d03989680840e037a999a93380ec",
+        "version": "0.0.45",
+        "workdir": "/src",
+        "writeDir": "charts"
+      },
+      {
+        "commit": "30882520888ab7bb75d125cb7bb9aa89e48acd6a",
+        "dest": "source-21b21bc33f16440f1e7d653ab86c0b46893c0d0e88faad7219ab6eb926794f61",
+        "id": "fetch-source-21b21bc33f16440f1e7d653ab86c0b46893c0d0e88faad7219ab6eb926794f61",
+        "kind": "fetch",
+        "network": "default",
+        "repo": "https://github.com/dsx-ai-factory/cluster-api-provider-nico",
+        "treeHash": "4bc81a40160d655bddaadc1b96f9413703351b0e",
+        "vendorSpecDigest": "sha256:acaf31f7b71460a16da9db736ac20201a319d03989680840e037a999a93380ec"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "build-capnico-chart"
+        ]
+      }
+    ],
+    "platform": "linux/amd64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "capnico-chart",
+  "platform": "linux/amd64",
+  "resolvedComponents": [
+    {
+      "Name": "capnico-chart",
+      "artifactPath": "charts/capi-provider-nico-0.0.45.tgz",
+      "buildCommand": [
+        "sh",
+        "-euc",
+        {
+          "file": ".github/nvkr-plan-store/scripts/capnico-chart/build@7deba6d93390.sh"
+        }
+      ],
+      "builderType": "oci-hermetic",
+      "commit": "30882520888ab7bb75d125cb7bb9aa89e48acd6a",
+      "fromSource": true,
+      "outputType": "tarball",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "repo": "https://github.com/dsx-ai-factory/cluster-api-provider-nico",
+      "sourceDateEpoch": 1789170151,
+      "sourceRecipe": {
+        "artifactPath": "charts/capi-provider-nico-{{.ReleaseVersion}}.tgz",
+        "buildCommand": [
+          "sh",
+          "-euc",
+          "mkdir -p charts/stage\ncp -R chart charts/stage/capi-provider-nico\nsed 's/^version:.*/version: {{.ReleaseVersion}}/; s/^appVersion:.*/appVersion: \"{{.Tag}}\"/' chart/Chart.yaml > charts/stage/capi-provider-nico/Chart.yaml\ntar -czf charts/capi-provider-nico-{{.ReleaseVersion}}.tgz -C charts/stage capi-provider-nico\n"
+        ],
+        "commitVersion": "0.0.45"
+      },
+      "tag": "v0.0.45",
+      "toolchainTool": "capnico-chart-runtime",
+      "treeHash": "4bc81a40160d655bddaadc1b96f9413703351b0e",
+      "writeDir": "charts"
+    }
+  ]
+}

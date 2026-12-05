@@ -1,6 +1,6 @@
 {
-  "buildDigest": "sha256:bec061de85c4ead7f73928dfbcb748c49c9acbb24ea583e53be1b15731155f59",
-  "catalogDigest": "sha256:8602ad8de93e3f5743a3565f4fc82e4436532e4e225a1dac7d5d1c75e6c82d89",
+  "buildDigest": "sha256:4bfb6ce478f1b0c31e76ab85d50e585cd86c3f778a99fbdeff29badb55f2096a",
+  "catalogDigest": "sha256:7d80974a0646fef7bdb7a2d7dcf15d4d3919d3d487404cbc7c133b8dc27e53c7",
   "components": [
     "nktp-chart-release"
   ],
@@ -12,7 +12,7 @@
         "command": [
           "sh",
           "-euc",
-          ".nvkr-tools/helm package nktp --destination=charts/"
+          ".nvkr-tools/helm package nktp --version=0.1.0 --app-version=nktp/v0.1.0 --destination=charts/"
         ],
         "component": "nktp-chart-release",
         "env": [
@@ -109,7 +109,7 @@
       "buildCommand": [
         "sh",
         "-euc",
-        ".nvkr-tools/helm package nktp --destination=charts/"
+        ".nvkr-tools/helm package nktp --version=0.1.0 --app-version=nktp/v0.1.0 --destination=charts/"
       ],
       "builderType": "oci-hermetic",
       "commit": "a97548c56d101b41740e8a00e273166c84b442e7",
@@ -121,6 +121,15 @@
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline",
       "sourceDateEpoch": 1793913052,
+      "sourceRecipe": {
+        "artifactPath": "charts/nktp-{{.ReleaseVersion}}.tgz",
+        "buildCommand": [
+          "sh",
+          "-euc",
+          ".nvkr-tools/helm package nktp --version={{.ReleaseVersion}} --app-version={{.Tag}} --destination=charts/"
+        ],
+        "commitVersion": "0.1.0"
+      },
       "tag": "nktp/v0.1.0",
       "toolchainImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
       "treeHash": "4125b283eacc8842210bf405e7dc5f04090e8b05",

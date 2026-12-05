@@ -51,40 +51,45 @@
       "kind": "oci",
       "repositorySuffix": "releases-capi-kubeadm-control-plane-image-arm64"
     },
+    "output-capnico-chart": {
+      "credentialRef": "github:NVKR_REGISTRY_WRITE",
+      "kind": "oci",
+      "repositorySuffix": "releases-capnico-chart"
+    },
     "output-capnico-controller": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
       "kind": "oci",
       "repositorySuffix": "releases-capnico-controller"
+    },
+    "output-cert-manager": {
+      "credentialRef": "github:NVKR_REGISTRY_WRITE",
+      "kind": "oci",
+      "repositorySuffix": "releases-cert-manager"
+    },
+    "output-cert-manager-acmesolver-image": {
+      "credentialRef": "github:NVKR_REGISTRY_WRITE",
+      "kind": "oci",
+      "repositorySuffix": "releases-cert-manager-acmesolver-image"
     },
     "output-cert-manager-cainjector-image": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
       "kind": "oci",
       "repositorySuffix": "releases-cert-manager-cainjector-image"
     },
-    "output-cert-manager-cainjector-image-arm64": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-cert-manager-cainjector-image-arm64"
-    },
     "output-cert-manager-controller-image": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
       "kind": "oci",
       "repositorySuffix": "releases-cert-manager-controller-image"
     },
-    "output-cert-manager-controller-image-arm64": {
+    "output-cert-manager-startupapicheck-image": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
       "kind": "oci",
-      "repositorySuffix": "releases-cert-manager-controller-image-arm64"
+      "repositorySuffix": "releases-cert-manager-startupapicheck-image"
     },
     "output-cert-manager-webhook-image": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
       "kind": "oci",
       "repositorySuffix": "releases-cert-manager-webhook-image"
-    },
-    "output-cert-manager-webhook-image-arm64": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-cert-manager-webhook-image-arm64"
     },
     "output-cluster-api-provider-provisioned": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
@@ -105,11 +110,6 @@
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
       "kind": "oci",
       "repositorySuffix": "releases-csi-node-driver-registrar-image"
-    },
-    "output-csi-node-driver-registrar-image-arm64": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-csi-node-driver-registrar-image-arm64"
     },
     "output-local-path-helper-image": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
@@ -151,80 +151,40 @@
       "kind": "oci",
       "repositorySuffix": "releases-nktp-collector-image"
     },
-    "output-nktp-collector-image-arm64": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-nktp-collector-image-arm64"
-    },
     "output-nktp-kube-state-metrics-image": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
       "kind": "oci",
       "repositorySuffix": "releases-nktp-kube-state-metrics-image"
-    },
-    "output-nktp-kube-state-metrics-image-arm64": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-nktp-kube-state-metrics-image-arm64"
     },
     "output-nktp-kubectl-image": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
       "kind": "oci",
       "repositorySuffix": "releases-nktp-kubectl-image"
     },
-    "output-nktp-kubectl-image-arm64": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-nktp-kubectl-image-arm64"
-    },
     "output-nktp-lgtm-image": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
       "kind": "oci",
       "repositorySuffix": "releases-nktp-lgtm-image"
-    },
-    "output-nktp-lgtm-image-arm64": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-nktp-lgtm-image-arm64"
     },
     "output-nktp-metrics-server-image": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
       "kind": "oci",
       "repositorySuffix": "releases-nktp-metrics-server-image"
     },
-    "output-nktp-metrics-server-image-arm64": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-nktp-metrics-server-image-arm64"
-    },
     "output-nktp-node-exporter-image": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
       "kind": "oci",
       "repositorySuffix": "releases-nktp-node-exporter-image"
-    },
-    "output-nktp-node-exporter-image-arm64": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-nktp-node-exporter-image-arm64"
     },
     "output-nktp-operator-image": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
       "kind": "oci",
       "repositorySuffix": "releases-nktp-operator-image"
     },
-    "output-nktp-operator-image-arm64": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-nktp-operator-image-arm64"
-    },
     "output-nktp-target-allocator-image": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
       "kind": "oci",
       "repositorySuffix": "releases-nktp-target-allocator-image"
-    },
-    "output-nktp-target-allocator-image-arm64": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-nktp-target-allocator-image-arm64"
     },
     "output-nvke-controller": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
@@ -301,20 +261,10 @@
       "kind": "oci",
       "repositorySuffix": "releases-postgresql-image"
     },
-    "output-postgresql-image-arm64": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-postgresql-image-arm64"
-    },
     "output-spiffe-csi-image": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
       "kind": "oci",
       "repositorySuffix": "releases-spiffe-csi-image"
-    },
-    "output-spiffe-csi-image-arm64": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-spiffe-csi-image-arm64"
     },
     "output-spire": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
@@ -326,30 +276,15 @@
       "kind": "oci",
       "repositorySuffix": "releases-spire-agent-image"
     },
-    "output-spire-agent-image-arm64": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-spire-agent-image-arm64"
-    },
     "output-spire-bash-image": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
       "kind": "oci",
       "repositorySuffix": "releases-spire-bash-image"
     },
-    "output-spire-bash-image-arm64": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-spire-bash-image-arm64"
-    },
     "output-spire-controller-manager-image": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
       "kind": "oci",
       "repositorySuffix": "releases-spire-controller-manager-image"
-    },
-    "output-spire-controller-manager-image-arm64": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-spire-controller-manager-image-arm64"
     },
     "output-spire-crds": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
@@ -361,30 +296,30 @@
       "kind": "oci",
       "repositorySuffix": "releases-spire-oidc-image"
     },
-    "output-spire-oidc-image-arm64": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-spire-oidc-image-arm64"
-    },
     "output-spire-server-image": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
       "kind": "oci",
       "repositorySuffix": "releases-spire-server-image"
     },
-    "output-spire-server-image-arm64": {
+    "output-spire-test-busybox-image": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
       "kind": "oci",
-      "repositorySuffix": "releases-spire-server-image-arm64"
+      "repositorySuffix": "releases-spire-test-busybox-image"
+    },
+    "output-spire-test-step-image": {
+      "credentialRef": "github:NVKR_REGISTRY_WRITE",
+      "kind": "oci",
+      "repositorySuffix": "releases-spire-test-step-image"
+    },
+    "output-spire-test-toolkit-image": {
+      "credentialRef": "github:NVKR_REGISTRY_WRITE",
+      "kind": "oci",
+      "repositorySuffix": "releases-spire-test-toolkit-image"
     },
     "output-spire-tpm-server-image": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
       "kind": "oci",
       "repositorySuffix": "releases-spire-tpm-server-image"
-    },
-    "output-spire-tpm-server-image-arm64": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-spire-tpm-server-image-arm64"
     },
     "output-temporal": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
@@ -396,30 +331,15 @@
       "kind": "oci",
       "repositorySuffix": "releases-temporal-admin-tools-image"
     },
-    "output-temporal-admin-tools-image-arm64": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-temporal-admin-tools-image-arm64"
-    },
     "output-temporal-server-image": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
       "kind": "oci",
       "repositorySuffix": "releases-temporal-server-image"
     },
-    "output-temporal-server-image-arm64": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-temporal-server-image-arm64"
-    },
     "output-temporal-ui-image": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
       "kind": "oci",
       "repositorySuffix": "releases-temporal-ui-image"
-    },
-    "output-temporal-ui-image-arm64": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-temporal-ui-image-arm64"
     },
     "release": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",

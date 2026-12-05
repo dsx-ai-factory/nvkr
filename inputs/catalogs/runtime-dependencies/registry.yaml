@@ -97,6 +97,30 @@ components:
       image: ghcr.io/spiffe/spire-tpm-plugin-tpm-attestor-server:v1.9.0
       evidence:
         none: true
+  spire-test-busybox-image:
+    source: nvke-deployment-selection
+    outputType: oci-image
+    platforms: [linux/amd64, linux/arm64]
+    prebuilt:
+      image: docker.io/library/busybox:1.37.0-uclibc
+      evidence:
+        none: true
+  spire-test-step-image:
+    source: nvke-deployment-selection
+    outputType: oci-image
+    platforms: [linux/amd64, linux/arm64]
+    prebuilt:
+      image: docker.io/smallstep/step-cli:0.30.2
+      evidence:
+        none: true
+  spire-test-toolkit-image:
+    source: nvke-deployment-selection
+    outputType: oci-image
+    platforms: [linux/amd64, linux/arm64]
+    prebuilt:
+      image: cgr.dev/chainguard/min-toolkit-debug@sha256:9e45e6836c28489a6e57ca1210ec66927e88eca2409e403616a1278e210e86c9
+      evidence:
+        none: true
   temporal-admin-tools-image:
     source: nvke-deployment-selection
     outputType: oci-image

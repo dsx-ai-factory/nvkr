@@ -1,5 +1,312 @@
 {
-  "effectiveDefinitionDigest": "sha256:a5c81d4c65ce5f2ad04f3a35bf7d742f281da6c44aca0a10a0c5e1a6c8fee19e",
+  "effectiveDefinitionDigest": "sha256:952080e8df6d67a9bbfb4b9141ca41d74111f52ca0136ee9d5bca42537dd8732",
+  "internalToolMembers": [
+    {
+      "apiVersion": "nvkr.dev/definition/v5",
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "cosignTool": "cosign-module-tags",
+      "internalTools": [
+        {
+          "catalog": {
+            "base": "../../catalogs/capnico"
+          },
+          "components": [
+            "capnico-chart-runtime"
+          ],
+          "format": "oci",
+          "name": "capnico-chart-runtime",
+          "platform": "linux/amd64",
+          "result": "capnico-chart-runtime"
+        }
+      ],
+      "kind": "Definition",
+      "metadata": {
+        "description": "Build the maintained AMD64 and ARM64 CLI, controller and provider images with their image-bound controller chart and the reference-profile fixture as controller-profiles, and acquire operator tools plus native CAPI and cert-manager images.",
+        "name": "nvke-core"
+      },
+      "outputs": [
+        {
+          "catalog": {
+            "base": "../../catalogs/nvke"
+          },
+          "components": [
+            "capi-controller-image"
+          ],
+          "format": "oci",
+          "name": "capi-controller-image",
+          "platform": "linux/amd64"
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/nvke"
+          },
+          "components": [
+            "capi-controller-image"
+          ],
+          "format": "oci",
+          "name": "capi-controller-image-arm64",
+          "platform": "linux/arm64"
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/nvke"
+          },
+          "components": [
+            "capi-kubeadm-bootstrap-image"
+          ],
+          "format": "oci",
+          "name": "capi-kubeadm-bootstrap-image",
+          "platform": "linux/amd64"
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/nvke"
+          },
+          "components": [
+            "capi-kubeadm-bootstrap-image"
+          ],
+          "format": "oci",
+          "name": "capi-kubeadm-bootstrap-image-arm64",
+          "platform": "linux/arm64"
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/nvke"
+          },
+          "components": [
+            "capi-kubeadm-control-plane-image"
+          ],
+          "format": "oci",
+          "name": "capi-kubeadm-control-plane-image",
+          "platform": "linux/amd64"
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/nvke"
+          },
+          "components": [
+            "capi-kubeadm-control-plane-image"
+          ],
+          "format": "oci",
+          "name": "capi-kubeadm-control-plane-image-arm64",
+          "platform": "linux/arm64"
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/capnico"
+          },
+          "components": [
+            "capnico-chart"
+          ],
+          "format": "helm-oci",
+          "name": "capnico-chart",
+          "platform": "linux/amd64"
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/nvke"
+          },
+          "components": [
+            "capnico-controller"
+          ],
+          "format": "oci",
+          "name": "capnico-controller",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ]
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/nvke"
+          },
+          "components": [
+            "cert-manager-chart"
+          ],
+          "format": "helm-oci",
+          "name": "cert-manager",
+          "platform": "linux/amd64"
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/nvke"
+          },
+          "components": [
+            "cert-manager-acmesolver-image"
+          ],
+          "format": "oci",
+          "name": "cert-manager-acmesolver-image",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ]
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/nvke"
+          },
+          "components": [
+            "cert-manager-cainjector-image"
+          ],
+          "format": "oci",
+          "name": "cert-manager-cainjector-image",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ]
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/nvke"
+          },
+          "components": [
+            "cert-manager-controller-image"
+          ],
+          "format": "oci",
+          "name": "cert-manager-controller-image",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ]
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/nvke"
+          },
+          "components": [
+            "cert-manager-startupapicheck-image"
+          ],
+          "format": "oci",
+          "name": "cert-manager-startupapicheck-image",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ]
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/nvke"
+          },
+          "components": [
+            "cert-manager-webhook-image"
+          ],
+          "format": "oci",
+          "name": "cert-manager-webhook-image",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ]
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/nvke"
+          },
+          "components": [
+            "cluster-api-provider-provisioned"
+          ],
+          "format": "oci",
+          "name": "cluster-api-provider-provisioned",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ]
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/nvke"
+          },
+          "components": [
+            "nvke-controller-chart"
+          ],
+          "format": "helm-oci",
+          "helm": {
+            "images": {
+              "controller": "nvke-controller"
+            }
+          },
+          "name": "controller-chart",
+          "platform": "linux/amd64"
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/nvke"
+          },
+          "components": [
+            "nvke-nico-reference-profiles"
+          ],
+          "format": "oci",
+          "name": "controller-profiles",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ]
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/nvke"
+          },
+          "components": [
+            "nvke-controller"
+          ],
+          "format": "oci",
+          "name": "nvke-controller",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ]
+        },
+        {
+          "components": [
+            "nvkectl-module-tags"
+          ],
+          "format": "executable",
+          "name": "nvkectl",
+          "platform": "linux/amd64"
+        },
+        {
+          "components": [
+            "nvkectl-module-tags"
+          ],
+          "format": "executable",
+          "name": "nvkectl-linux-arm64",
+          "platform": "linux/arm64"
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/tools"
+          },
+          "components": [
+            "helm-operator",
+            "kubectl-operator"
+          ],
+          "format": "executable",
+          "name": "operator-tools",
+          "platform": "linux/amd64"
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/tools"
+          },
+          "components": [
+            "helm-operator",
+            "kubectl-operator"
+          ],
+          "format": "executable",
+          "name": "operator-tools-linux-arm64",
+          "platform": "linux/arm64"
+        }
+      ],
+      "sbomTool": "syft-module-tags"
+    }
+  ],
+  "internalTools": [
+    {
+      "member": "nvke-core",
+      "tool": "capnico-chart-runtime"
+    }
+  ],
   "kind": "CompositeDefinition",
   "members": [
     {
@@ -7,7 +314,7 @@
       "name": "aicr-nvke-gb200"
     },
     {
-      "digest": "sha256:2e5fe8538411eb9504238011100499d8dfd0ed889616d687641b6f5c5184f7fe",
+      "digest": "sha256:4ed595e7ddd7851a90ff7559f02e479c2647c7170117e94accca5303c178edde",
       "name": "nvke-core"
     },
     {
@@ -19,11 +326,11 @@
       "name": "nvke-disks-ubuntu24"
     },
     {
-      "digest": "sha256:3a3f5c2ac3ef6edaf6fdf2edf577e65dbcabccac3370e9647996202e57aaf8a0",
+      "digest": "sha256:215adb26347a2a1dd1146e78ff714c681eb6a8b128e2c2387c33f78de8d766b4",
       "name": "nvke-services"
     },
     {
-      "digest": "sha256:70fd73fd73541e434538163de5a4518fcf7082702f48e52e0abbef24a6a0cace",
+      "digest": "sha256:a950d497be422cf9c179af4a1b8402521b98e28bd3ae9ed51847a48a94a25007",
       "name": "nvke-telemetry"
     }
   ],
@@ -73,7 +380,19 @@
     },
     {
       "member": "nvke-core",
+      "output": "capnico-chart"
+    },
+    {
+      "member": "nvke-core",
       "output": "capnico-controller"
+    },
+    {
+      "member": "nvke-core",
+      "output": "cert-manager"
+    },
+    {
+      "member": "nvke-core",
+      "output": "cert-manager-acmesolver-image"
     },
     {
       "member": "nvke-core",
@@ -81,23 +400,15 @@
     },
     {
       "member": "nvke-core",
-      "output": "cert-manager-cainjector-image-arm64"
-    },
-    {
-      "member": "nvke-core",
       "output": "cert-manager-controller-image"
     },
     {
       "member": "nvke-core",
-      "output": "cert-manager-controller-image-arm64"
+      "output": "cert-manager-startupapicheck-image"
     },
     {
       "member": "nvke-core",
       "output": "cert-manager-webhook-image"
-    },
-    {
-      "member": "nvke-core",
-      "output": "cert-manager-webhook-image-arm64"
     },
     {
       "member": "nvke-core",
@@ -114,10 +425,6 @@
     {
       "member": "nvke-services",
       "output": "csi-node-driver-registrar-image"
-    },
-    {
-      "member": "nvke-services",
-      "output": "csi-node-driver-registrar-image-arm64"
     },
     {
       "member": "nvke-services",
@@ -153,15 +460,7 @@
     },
     {
       "member": "nvke-telemetry",
-      "output": "nktp-collector-image-arm64"
-    },
-    {
-      "member": "nvke-telemetry",
       "output": "nktp-kube-state-metrics-image"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-kube-state-metrics-image-arm64"
     },
     {
       "member": "nvke-telemetry",
@@ -169,15 +468,7 @@
     },
     {
       "member": "nvke-telemetry",
-      "output": "nktp-kubectl-image-arm64"
-    },
-    {
-      "member": "nvke-telemetry",
       "output": "nktp-lgtm-image"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-lgtm-image-arm64"
     },
     {
       "member": "nvke-telemetry",
@@ -185,15 +476,7 @@
     },
     {
       "member": "nvke-telemetry",
-      "output": "nktp-metrics-server-image-arm64"
-    },
-    {
-      "member": "nvke-telemetry",
       "output": "nktp-node-exporter-image"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-node-exporter-image-arm64"
     },
     {
       "member": "nvke-telemetry",
@@ -201,15 +484,7 @@
     },
     {
       "member": "nvke-telemetry",
-      "output": "nktp-operator-image-arm64"
-    },
-    {
-      "member": "nvke-telemetry",
       "output": "nktp-target-allocator-image"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-target-allocator-image-arm64"
     },
     {
       "member": "nvke-core",
@@ -273,15 +548,7 @@
     },
     {
       "member": "nvke-services",
-      "output": "postgresql-image-arm64"
-    },
-    {
-      "member": "nvke-services",
       "output": "spiffe-csi-image"
-    },
-    {
-      "member": "nvke-services",
-      "output": "spiffe-csi-image-arm64"
     },
     {
       "member": "nvke-services",
@@ -293,23 +560,11 @@
     },
     {
       "member": "nvke-services",
-      "output": "spire-agent-image-arm64"
-    },
-    {
-      "member": "nvke-services",
       "output": "spire-bash-image"
     },
     {
       "member": "nvke-services",
-      "output": "spire-bash-image-arm64"
-    },
-    {
-      "member": "nvke-services",
       "output": "spire-controller-manager-image"
-    },
-    {
-      "member": "nvke-services",
-      "output": "spire-controller-manager-image-arm64"
     },
     {
       "member": "nvke-services",
@@ -321,23 +576,23 @@
     },
     {
       "member": "nvke-services",
-      "output": "spire-oidc-image-arm64"
-    },
-    {
-      "member": "nvke-services",
       "output": "spire-server-image"
     },
     {
       "member": "nvke-services",
-      "output": "spire-server-image-arm64"
+      "output": "spire-test-busybox-image"
+    },
+    {
+      "member": "nvke-services",
+      "output": "spire-test-step-image"
+    },
+    {
+      "member": "nvke-services",
+      "output": "spire-test-toolkit-image"
     },
     {
       "member": "nvke-services",
       "output": "spire-tpm-server-image"
-    },
-    {
-      "member": "nvke-services",
-      "output": "spire-tpm-server-image-arm64"
     },
     {
       "member": "nvke-services",
@@ -349,23 +604,11 @@
     },
     {
       "member": "nvke-services",
-      "output": "temporal-admin-tools-image-arm64"
-    },
-    {
-      "member": "nvke-services",
       "output": "temporal-server-image"
     },
     {
       "member": "nvke-services",
-      "output": "temporal-server-image-arm64"
-    },
-    {
-      "member": "nvke-services",
       "output": "temporal-ui-image"
-    },
-    {
-      "member": "nvke-services",
-      "output": "temporal-ui-image-arm64"
     }
   ],
   "ownedOutputs": [

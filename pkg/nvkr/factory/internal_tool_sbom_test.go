@@ -258,3 +258,21 @@ func TestInternalToolDispatcherCompletesOwnedEvidence(t *testing.T) {
 		t.Fatal("borrow outlived original owner")
 	}
 }
+
+func TestInternalToolSBOMNativePlatform(t *testing.T) {
+	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
+		t.Run(platform, func(t *testing.T) {
+			plan := acquiredInternalToolPlan(t, platform, "https://example.test/helper", "sha256:"+strings.Repeat("a", 64))
+			plan.Environment.GitHubRunners = nil
+			node := planNode(plan, "internal/inspector/sbom")
+			if err := admitInternalToolSBOMPlatform(node, platform); err != nil {
+				t.Fatal(err)
+			}
+			for _, observed := range []string{"linux/amd64", "linux/arm64", "darwin/arm64", ""} {
+				if observed != platform {
+					assertFactoryErrorCode(t, admitInternalToolSBOMPlatform(node, observed), e.CodeEngineCapability)
+				}
+			}
+		})
+	}
+}

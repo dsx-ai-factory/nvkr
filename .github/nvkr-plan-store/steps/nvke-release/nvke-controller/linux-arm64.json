@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:9c77a0bc5bc44993dd43812f87f5c0d8f4442e46db7fa8ecbd91b9ad67495788",
-  "catalogDigest": "sha256:8602ad8de93e3f5743a3565f4fc82e4436532e4e225a1dac7d5d1c75e6c82d89",
+  "catalogDigest": "sha256:7d80974a0646fef7bdb7a2d7dcf15d4d3919d3d487404cbc7c133b8dc27e53c7",
   "components": [
     "nvke-controller"
   ],
