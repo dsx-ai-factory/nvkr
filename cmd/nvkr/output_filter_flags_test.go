@@ -148,7 +148,7 @@ func TestQualificationPresentationBeforeWorkAndPreservesStatus(t *testing.T) {
 							flags = append(flags, "--"+name, "private-input")
 						}
 					case "validate":
-						command = cmdValidateWithRunner(func(context.Context, string, string, lifecycle.QualificationRuntimeOptions) ([]testresults.Output, error) {
+						command = cmdTestWithRunner(func(context.Context, string, string, lifecycle.QualificationRuntimeOptions) ([]testresults.Output, error) {
 							calls++
 							if success {
 								return []testresults.Output{validationOutput()}, nil

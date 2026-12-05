@@ -28,11 +28,15 @@ func (environment Environment) validateDiskEvidence() error {
 	arc := environment.GitHubARC == "native-kvm-v1"
 	route := arc || localBootMockBuild && environment.LocalPublication != nil
 	if !arc && route {
+		const mockOnly = "is unsupported under the local publication profile's test-only mock disk producer, which completes build-provenance-v1 only"
 		valid = func(mode string) bool { return mode == "" || mode == "build-provenance-v1" }
-		for _, mode := range append([]string{environment.DiskEvidence}, slices.Collect(maps.Values(environment.DiskEvidenceOverrides))...) {
-			if !valid(mode) {
-				return e.New(e.CodeEngineCapability,
-					"disk evidence mode %q is unsupported under the local publication profile's test-only mock disk producer, which completes build-provenance-v1 only", mode)
+		if !valid(environment.DiskEvidence) {
+			return e.New(e.CodeEngineCapability, "disk evidence mode %q "+mockOnly, environment.DiskEvidence)
+		}
+		// Sorted, so the refusal names the same output and mode on every run.
+		for _, name := range slices.Sorted(maps.Keys(environment.DiskEvidenceOverrides)) {
+			if mode := environment.DiskEvidenceOverrides[name]; !valid(mode) {
+				return e.New(e.CodeEngineCapability, "disk evidence override %q mode %q "+mockOnly, name, mode)
 			}
 		}
 	}
