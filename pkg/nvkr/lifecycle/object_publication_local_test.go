@@ -385,3 +385,25 @@ func TestLocalReferenceReleaseAdvancesProgressPhases(t *testing.T) {
 		t.Fatalf("phases = %q during the release, %q after it; want observation then finalization", result.phase, monitor.Snapshot().Phase)
 	}
 }
+
+// The entry point forwards the Run's own monitor to per-output finalization.
+func TestLocalPerOutputRunReportsFinalizationPhases(t *testing.T) {
+	t.Chdir(t.TempDir())
+	prepared, exporter := diskLifecycleFixture(t, "actual")
+	prepared.plan.Environment.Publication = &definition.Publication{Mode: "per-output-v1"}
+	monitor, err := NewProgress(prepared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := &phaseRecordingRelease{localExecutionResult: exporter, monitor: monitor}
+	_, _ = executeLocalWithDependencies(t.Context(), prepared, LocalOptions{AttemptsRoot: ".nvkr/runs", Publish: true, Progress: monitor}, localExecutionDependencies{
+		admitLocal: func(context.Context, *factory.Plan, factory.LocalRunOptions) error { return nil },
+		runFactory: func(context.Context, *factory.Plan, factory.LocalRunOptions) (localExecutionResult, error) {
+			return result, nil
+		},
+		writeRecordState: writeRunRecordState, beginDiskCommit: beginDiskAttemptTransaction,
+	})
+	if result.phase != "observation" || monitor.Snapshot().Phase != "finalization" {
+		t.Fatalf("phases = %q during the release, %q after it; want observation then finalization", result.phase, monitor.Snapshot().Phase)
+	}
+}
