@@ -32,6 +32,9 @@ func TestPathManifestProviderOwnership(t *testing.T) {
 			if err != nil || current.SchemaVersion != "nvkr.dev/generated-run/v2" || !bytes.Equal(raw, pathManifestFixture(t, bundle)) {
 				t.Fatal("provider writer did not emit v2", err)
 			}
+			if current.String() != tc.workflow+" (2 members)" {
+				t.Fatal("path-owned manifest description omitted its workflow")
+			}
 			for _, member := range current.Members {
 				if member.SHA256 != "" {
 					t.Fatal("provider writer retained a member hash")

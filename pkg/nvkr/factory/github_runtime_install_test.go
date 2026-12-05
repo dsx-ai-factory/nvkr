@@ -91,6 +91,33 @@ func TestInstallGitHubStageInputsComparesSavedWorkflowWithoutBaselineRender(t *t
 	}
 }
 
+func TestInstallGitHubStageInputsPreservesLegacyHashChecks(t *testing.T) {
+	plan, baseline, original := runtimeInputsFixture(t)
+	for _, changed := range []bool{false, true} {
+		t.Run(map[bool]string{false: "legacy migration", true: "legacy workflow edit"}[changed], func(t *testing.T) {
+			root := copyGitHubRuntimeRoot(t, original)
+			stageGitHubRuntimeInputs(t, root, freshGitHubRuntimePins(t, plan))
+			writeGeneratedFixture(t, filepath.Join(root, baseline.ManifestPath), legacyManifestFixture(t, baseline))
+			if changed {
+				raw := append(bytes.Clone(baseline.Files[baseline.WorkflowPath]), []byte("# edited\n")...)
+				writeGeneratedFixture(t, filepath.Join(root, baseline.WorkflowPath), raw)
+			}
+			before := githubRuntimeTree(t, root)
+			err := InstallGitHubStageRuntimeInputs(t.Context(), plan, root)
+			if !changed {
+				if err != nil {
+					t.Fatal("stage could not migrate a valid legacy baseline", err)
+				}
+				return
+			}
+			assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+			if !strings.Contains(err.Error(), "differs from its manifest") || !reflect.DeepEqual(before, githubRuntimeTree(t, root)) {
+				t.Fatal("legacy hash refusal changed or admitted edited bytes", err)
+			}
+		})
+	}
+}
+
 func testInstallGitHubRuntimeInputsUsesGeneratedFileOwner(t *testing.T, install runtimeInputInstaller) {
 	before, baseline, original := runtimeInputsFixture(t)
 	for _, refreshed := range []bool{false, true} {

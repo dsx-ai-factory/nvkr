@@ -677,5 +677,8 @@ func copyContext(ctx context.Context, destination io.Writer, source io.Reader) (
 }
 
 func (manifest GeneratedManifest) String() string {
+	if manifest.SchemaVersion == pathManifestSchema {
+		return fmt.Sprintf("%s (%d members)", manifest.WorkflowPath, len(manifest.Members))
+	}
 	return fmt.Sprintf("%s (%d members)", manifest.PlanDigest, len(manifest.Members))
 }
