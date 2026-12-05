@@ -1,9 +1,9 @@
 # NVKE composite release inputs
 
 The [release composite](nvke-release.composite.yaml) is the maintained production/nightly entry point.
-It pins five NVKE family files and the [GB200 AICR member](../accelerated-clusters/nvke-gb200.yaml), preserving their
-83 payload outputs and adding the composite-owned `aicr-inventory` as the 84th required output.
-Development keeps the [payload-only composite](nvke.composite.yaml) and its 83 outputs.
+It pins five NVKE family files and the [GB200 AICR member](../accelerated-clusters/nvke-gb200.yaml), selecting 67 payload
+outputs and the composite-owned `aicr-inventory` as the 68th required output.
+Development keeps the [payload-only composite](nvke.composite.yaml) and its 67 outputs.
 Family files remain authored selection owners; there are no maintained standalone family workflows.
 
 The `aicr-inventory` catalog component runs after packaging `controller-chart`, `nktp`, `nvke-controller`, `postgresql`,
@@ -30,9 +30,9 @@ does not make their derived inventories into component outputs.
 
 | Member | Outputs | Scope |
 |---|---:|---|
-| [Core](core.yaml) | 21 | Controller, CLI/operator tools, profiles and infrastructure images |
-| [Services](services.yaml) | 34 | SPIRE, PostgreSQL, Temporal and local-path charts/images |
-| [Telemetry](telemetry.yaml) | 17 | NKTP chart and images |
+| [Core](core.yaml) | 22 | Controller, CLI/operator tools, profiles and infrastructure images |
+| [Services](services.yaml) | 25 | SPIRE, PostgreSQL, Temporal and local-path charts/images |
+| [Telemetry](telemetry.yaml) | 9 | NKTP chart and images |
 | [Disks](disks.yaml) | 4 | Ubuntu 26.04 plain/public-bootstrap FDE, AMD64 and ARM64 |
 | [Disks Ubuntu24](disks-ubuntu24.yaml) | 4 | Ubuntu 24.04 plain/public-bootstrap FDE, AMD64 and ARM64 |
 | [GB200 AICR](../accelerated-clusters/nvke-gb200.yaml) | 3 | Kubeflow training Helm, Flux and Argo CD bundles |
@@ -126,31 +126,62 @@ selects their outputs.
 | Controller and charts | `../../catalogs/nvke` | AMD64/ARM64 aggregate `nvke-controller`, image-bound `controller-chart`, PostgreSQL, SPIRE, SPIRE CRDs and Temporal chart packages |
 | Operator tools | `../../catalogs/tools` | AMD64 `operator-tools` and, in the core family only, ARM64 `operator-tools-linux-arm64` Helm and kubectl executables, at the same pinned versions |
 | Node images | `../../catalogs/node-images`, `../../catalogs/node-images/variants/native-toolchains.yaml` | Separate native AMD64 and ARM64 plain and public-bootstrap FDE QCOW2s, with explicit material producers; the Disks Ubuntu 24 family adds `../../catalogs/node-images/variants/ubuntu24.json` |
-| Deployment images | `../../catalogs/runtime-dependencies` | Twelve non-test runtime images for each native architecture: PostgreSQL, eight SPIRE images and three Temporal images |
-| CAPNICo | `../../catalogs/nvke` | Source-built `capnico-controller`, one OCI index requiring AMD64 and ARM64 |
+| Deployment images | `../../catalogs/runtime-dependencies` | Fifteen image indexes, each requiring AMD64 and ARM64: PostgreSQL, eleven SPIRE images including OIDC test hooks, and three Temporal images |
+| CAPNICo | `../../catalogs/nvke` and `../../catalogs/capnico` | Existing `capnico-controller` image index and `capnico-chart`, packaged from the same v0.0.45 source commit |
 | Default StorageClass (services family only) | `../../catalogs/local-path-provisioner` | Source-packaged `local-path-provisioner` chart from Rancher `v0.0.37`, one chart per native architecture with its acquired provisioner and BusyBox helper images bound by digest |
 | NICo charts (not selected) | `../../catalogs/nico` | Source-packaged `nico` umbrella, `nico-prereqs` and standalone `nico-flow` charts from one infra-controller `v2.3.0` pin, each stamped `2.3.0` |
 | NICo images (not selected) | `../../catalogs/nico` | Source-built `nico-core-image` and `nico-flow-image`, each one OCI index requiring AMD64 and ARM64, from the same infra-controller pin |
 | Controller profiles (core family only) | `../../catalogs/nvke` | `controller-profiles`, the same `nvke-nico-reference-profiles` build as `nico-reference-profiles-fixture`, which the core family therefore omits: the two NICO test config profiles and their runbooks, not fleet configuration. NVKE's `--release` deploy path requires this artifact name for the controller item, so the Release must carry it even when a site sets `images.profiles` to override the image. The composite selects this name through the core member |
 | Provisioned infrastructure provider | `../../catalogs/nvke` | Existing source-built `cluster-api-provider-provisioned`, independently delivered for both architectures; not CAPNICo or CAPI core |
 | Reference-profile fixture (combined Definition only) | `../../catalogs/nvke` | `nico-reference-profiles-fixture`, one AMD64/ARM64 content image containing the two NICO test config profiles and their runbooks, not production fleet configuration |
-| Telemetry | `../../catalogs/nvke` | Source-packaged `nktp` with its three vendored dependencies; eight required/optional runtime images for each native architecture, including the enabled Target Allocator and the uninstall hook's kubectl |
-| Bootstrap runtime images | `../../catalogs/nvke` | CAPI core, kubeadm bootstrap/control-plane and three cert-manager images, each with separate AMD64 and ARM64 outputs |
+| Telemetry | `../../catalogs/nvke` | Source-packaged `nktp` with its three vendored dependencies; eight runtime image indexes requiring both architectures, including the enabled Target Allocator and the uninstall hook's kubectl |
+| Bootstrap runtime images | `../../catalogs/nvke` | CAPI core and kubeadm bootstrap/control-plane retain separate native outputs. Five cert-manager image indexes cover controller, cainjector, webhook, startup API check and ACME solver; the cert-manager chart is pinned to v1.21.1 |
+
+### Runtime image output migration
+
+The unsuffixed PostgreSQL, Temporal, SPIRE, NKTP and cert-manager image outputs now contain exactly
+`linux/amd64` and `linux/arm64` children. Their former `-arm64` output names are removed; consumers use
+the unsuffixed name and the index digest on either architecture. This also applies to
+`spiffe-csi-image` and `csi-node-driver-registrar-image`. Every child retains its own acquisition result
+and evidence. CAPI and local-path-provisioner native pairs are unchanged.
+For example, replace `postgresql-image-arm64` with `postgresql-image` and its index digest;
+keep `capi-controller-image-arm64` for the existing native ARM64 CAPI output.
+
+`capnico-chart` contains the upstream chart named `capi-provider-nico`. Its recipe stamps version
+`0.0.45` from `ReleaseVersion`, with the same authored `commitVersion` for nightly commit pins.
+Consumers use the output repository while Helm reads the chart's internal name. The chart accepts a
+complete digest reference through `manager.image.repository`; that value must use `capnico-controller`'s
+index digest. cert-manager includes the startup Job and the controller's ACME solver image argument,
+as well as its three long-running controllers. Rendering checks do not establish installation acceptance.
+
+The internal `capnico-chart-runtime` producer builds the shell/tar packaging environment inside each
+Run, using a digest-pinned Alpine construction base. The chart consumes that observed native runtime
+through `toolchainTool`; the runtime is never published or selected as a prebuilt toolchain.
+
+Rendering the pinned charts with NVKE v0.23.0 values accounts for 25 runtime images: one PostgreSQL,
+eight SPIRE, three Temporal, eight NKTP and five cert-manager images. This includes init containers,
+install/upgrade Jobs, NKTP's uninstall hook and cert-manager's dynamically selected ACME solver.
+SPIRE's OIDC test hooks add `spire-test-busybox-image`, `spire-test-step-image` and
+`spire-test-toolkit-image`, bringing the selected set to 28 images. NKTP's test-only BusyBox remains
+outside these bindings.
+
+The provisioned-provider and configuration chart outputs are deferred to NVKE's chart owners.
+Provisioned-platform and site-configuration bundles wait on them. Seed PostgreSQL remains a separate
+NVKE chart choice. No replacement chart source or configuration profile is authored here.
 
 ### Additional release members and their source contracts
 
 These are declarative catalog additions, not NVKE-specific compiler behavior. The existing generic
 BuildKit, source-vendor, Helm and acquired-image routes build or acquire them. Each OCI index requires
-both native subjects; acquired images retain separate native outputs because aggregation currently admits
-built OCI exports only. The architecture-independent NKTP chart is packaged once. Existing outputs remain required.
+both native subjects, including acquired images whose child manifests retain their upstream digests. The architecture-independent NKTP chart is packaged once. Existing outputs remain required.
 
 | Member | Selection mirrored from pinned upstream inputs | Boundary |
 |---|---|---|
 | CAPNICo | NVKE's selected `deploy/nico/capnico/capnico.yaml` names controller `v0.0.45`; CAPNICo's own Dockerfile builds it | Independent source pin and source build, not the provisioned infrastructure provider |
 | NICo charts | Not selected by NVKE's pin set; the site installs `nico`, `nico-prereqs` and `nico-flow` from infra-controller's `helm`, `helm-prereqs` and `helm/nico-flow` directories. `v2.3.0` is the latest non-candidate release; subcharts are vendored as local directories and the Flow chart has no dependencies, so packaging is offline | Charts plus the Core and Flow images. Since `v2.3.0` Flow is a standalone release that the umbrella excludes, so it is packaged as its own chart. The prerequisite chart's helmfile-installed operators and third-party images are not selected |
 | NICo images | infra-controller `v2.3.0`'s own Dockerfiles. Flow: `rest-api/docker/production/Dockerfile.nico-flow` with `golang:1.26.4` and `nvcr.io/nvidia/distroless/go:v4.0.8`, both bound by index digest. Core: `dev/docker/Dockerfile.release-container-{x86_64,aarch64}` on bases built from the native `Dockerfile.build-container-*` and `Dockerfile.runtime-container-*`, bound by digest. Those bases' `FROM` lines carry upstream's own digest pins, and both receive the Kea package version recorded in `dev/docker/kea.version` | Flow is the only REST image the packaged charts reference, through the standalone `nico-flow` chart; the standalone REST charts are excluded from the umbrella package and not selected. A cold Core Rust build may exceed the generated hosted build-job budget; a hosted Run must prove it. Apart from Kea, both bases still install unpinned public packages and tools at build time. Core stamps version `v2.3.0`, revision `abc446b3` and the pinned commit's date from build arguments derived from the source lock; the date argument is upstream [#6896](https://github.com/dsx-ai-factory/infra-controller/pull/6896)'s `CI_COMMIT_TIMESTAMP`, rendered in UTC rather than with upstream CI's committer offset. Flow stamps the same version, but its Dockerfile declares no revision argument |
-| Default StorageClass | Rancher publishes `rancher/local-path-provisioner` images but no Helm repository; the chart is packaged from `deploy/chart/local-path-provisioner` at `v0.0.37`, whose values select image `v0.0.37`. The chart's `busybox:latest` helper is replaced by an explicit `1.37.0` selection | A hashed source patch adds empty `image.digest` and `helperImage.digest` values that render `@digest` when set; unset renders are unchanged. Acquired images are native outputs, so each chart binds one architecture's digests; a mixed-architecture cluster needs a source-built image index |
-| NKTP chart and dependencies | NKTP's own repository, `dsx-ai-factory/nvke-telemetry-pipeline`, at tag `nktp/v0.1.0`, the version that matches NVKE `v0.23.0`'s site values; `nktp/Chart.yaml` and `Chart.lock` select three exact dependencies; packaging keeps the chart's own version | Fetch verifies Helm `v4.2.4` and all three acquired chart archives; packaging uses the retained closure with no network |
+| Default StorageClass | Rancher publishes `rancher/local-path-provisioner` images but no Helm repository; the chart is packaged from `deploy/chart/local-path-provisioner` at `v0.0.37`, whose values select image `v0.0.37`. The chart's `busybox:latest` helper is replaced by an explicit `1.37.0` selection | A hashed source patch adds empty `image.digest` and `helperImage.digest` values that render `@digest` when set; unset renders are unchanged. Acquired images are native outputs, so each chart binds one architecture's digests; a mixed-architecture cluster needs a separate index migration for these two images |
+| NKTP chart and dependencies | NKTP's own repository, `dsx-ai-factory/nvke-telemetry-pipeline`, at tag `nktp/v0.1.0`, the version that matches NVKE `v0.23.0`'s site values; `nktp/Chart.yaml` and `Chart.lock` select three exact dependencies; packaging stamps `ReleaseVersion`, with authored `commitVersion: 0.1.0` for nightly commit pins | Fetch verifies Helm `v4.2.4` and all three acquired chart archives; packaging uses the retained closure with no network |
 | NKTP images | NKTP `0.1.0`'s values and authenticated dependency charts, pinned under the NKTP source: collector `0.164.0`, operator `0.161.0` (the OpenTelemetry kube-stack `0.25.1` subchart's app version), LGTM `0.38.0`, kube-state-metrics `v2.20.0`, node-exporter `v1.12.1`, optional metrics-server `v0.8.1`, uninstall kubectl `registry.k8s.io/kubectl:v1.35.10`; the NKTP values select Target Allocator `0.161.0` | Acquired images, not source builds; native subjects and parent indexes are lock-owned. Helm test-only BusyBox is excluded. Images are delivered separately; chart references are not automatically rewritten to publication repositories |
 | Reference-profile fixture | The selected NVKE fixture Dockerfile, `nico-vms-cp.yaml`, `nico-vms-worker.yaml` and sibling runbooks | The composite delivers it as `controller-profiles`; `nico-reference-profiles-fixture` is only in the former combined comparison input. The control-plane profile skips its pre-join reboot. It must not be installed as production fleet configuration. No empty/failure-test config profile, placeholder example, copied OSProfile or new Dockerfile/patch is added |
 | CAPI and cert-manager images | Selected NVKE `make/tool-versions.mk` chooses CAPI `v1.13.6`; its published provider manifests name the three controllers, and its clusterctl config selects cert-manager `v1.21.1` | Acquired runtime images only. Provider manifests/metadata and installation remain a separate consumer contract |
@@ -463,7 +494,7 @@ run preserve successful output/worker evidence when its exact inputs and policy 
 or artifact pin changes are needed merely to satisfy the optional metadata check.
 
 The [candidate policy](../../policies/nvke-composite-qualification.yaml) records concrete cosign version/executable hashes, native
-smoke-image manifest digests, three tool profiles and 63 exact deployment-image and bundle-archive scope decisions. These
+smoke-image manifest digests, three tool profiles and the exact deployment-image and bundle-archive scope decisions. These
 independently authored trust selections are reviewed with the generated workflow pair; they are not inherited
 from the producing Run. The [hosted setup guide](../../../docs/lifecycle.md#publish-qualification-evidence)
 explains the policy and generated worker. Concrete pins and repository validation do not establish

@@ -306,15 +306,20 @@ func TestImageUsesNamingAndPublicationIndependence(t *testing.T) {
 // This oracle reads the owning producer IR and utility fields. It deliberately
 // does not use GitHubExecutionFor, ImageUses, stage containers or the renderer's
 // private-image filter to choose expected subjects.
-func expectedImageSubjects(t *testing.T, plan *Plan) map[string]string {
+func expectedImageSubjects(t *testing.T, plan *Plan) (map[string]string, map[string]bool) {
 	t.Helper()
 	want := map[string]string{}
+	runBuilt := map[string]bool{}
 	for _, build := range plan.Builds {
 		for _, node := range build.Graph.Nodes {
 			image := ""
 			switch node.Kind {
 			case "build":
 				image = node.Toolchain
+				if node.ToolchainProducer != nil {
+					image = node.ToolchainProducer.BuildDigest
+					runBuilt[build.Name+"/"+node.ID] = true
+				}
 			case "fetch":
 				image = node.VendorImage
 			}
@@ -328,12 +333,12 @@ func expectedImageSubjects(t *testing.T, plan *Plan) map[string]string {
 			want[node.ID] = node.Container
 		}
 	}
-	return want
+	return want, runBuilt
 }
 
 func assertImageUsePreparation(t *testing.T, plan *Plan, bundle *GeneratedBundle) {
 	t.Helper()
-	want := expectedImageSubjects(t, plan)
+	want, runBuilt := expectedImageSubjects(t, plan)
 	uses, err := plan.ImageUses("github")
 	if err != nil {
 		t.Fatal(err)
@@ -341,6 +346,9 @@ func assertImageUsePreparation(t *testing.T, plan *Plan, bundle *GeneratedBundle
 	got := map[string]string{}
 	for _, use := range uses {
 		got[use.ConsumerID] = use.Reference
+		if (use.Route == ImageRunBuilt) != runBuilt[use.ConsumerID] {
+			t.Fatalf("%s: runtime route differs from producer IR", use.ConsumerID)
+		}
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatal("image inventory differs from owner fields/IR")
@@ -357,7 +365,7 @@ func assertImageUsePreparation(t *testing.T, plan *Plan, bundle *GeneratedBundle
 	for _, stage := range stages {
 		for _, node := range stage.Nodes {
 			image := want[node.ID]
-			if image == "" {
+			if image == "" || runBuilt[node.ID] {
 				continue
 			}
 			private, err := classifier.ClassifyImage(image)
@@ -396,7 +404,7 @@ func assertImageUsePreparation(t *testing.T, plan *Plan, bundle *GeneratedBundle
 				} else if step.Env[githubImageToken] != "" || step.Env[githubImageUser] != "" {
 					t.Fatalf("%s: reader escaped preparation", id)
 				}
-				if execution < 0 && (strings.Contains(step.Run, "factory github run-node ") || strings.Contains(step.Run, "factory github run-disk ")) {
+				if execution < 0 && (strings.Contains(step.Run, "factory github run-node ") || strings.Contains(step.Run, "factory github run-disk ") || strings.Contains(step.Run, "factory github run-runtime ")) {
 					execution = index
 				}
 			}

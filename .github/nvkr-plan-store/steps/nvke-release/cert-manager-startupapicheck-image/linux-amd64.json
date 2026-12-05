@@ -1,0 +1,60 @@
+{
+  "buildDigest": "sha256:6c4a61fe3d5e62d80157b073ec70c0766eb0b84ff0d3288ef07f67014877575d",
+  "catalogDigest": "sha256:008f263499e908c95e9975b596e9d584ac9060e6af51103e395c6d20b30293c9",
+  "components": [
+    "cert-manager-startupapicheck-image"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifact": "quay.io/jetstack/cert-manager-startupapicheck:v1.21.1",
+        "component": "cert-manager-startupapicheck-image",
+        "digest": "sha256:15cafecd3d23a4fa2226185f78c4792914010b2713f59060a1b9b484029041e4",
+        "id": "pull-cert-manager-startupapicheck-image",
+        "imageParentDigest": "sha256:d8ab6416e6e7303a86fa0a8daa82c94a8001f21c9d78eb2e7db20534e5d07ae8",
+        "kind": "pull",
+        "network": "default",
+        "outputType": "oci-image",
+        "platform": "linux/amd64",
+        "version": "1.21.1"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "pull-cert-manager-startupapicheck-image"
+        ]
+      }
+    ],
+    "platform": "linux/amd64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "cert-manager-startupapicheck-image/linux/amd64",
+  "platform": "linux/amd64",
+  "resolvedComponents": [
+    {
+      "Name": "cert-manager-startupapicheck-image",
+      "commit": "24e33194fb39488eff2bbf10c6dc640f407cad44",
+      "fromSource": false,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:15cafecd3d23a4fa2226185f78c4792914010b2713f59060a1b9b484029041e4",
+          "arm64": "sha256:70a55b1c510c23e60767453633f925cef0434528e5130657f457d83769700863"
+        },
+        "evidence": {
+          "none": true
+        },
+        "image": "quay.io/jetstack/cert-manager-startupapicheck:v1.21.1",
+        "imageParentDigest": "sha256:d8ab6416e6e7303a86fa0a8daa82c94a8001f21c9d78eb2e7db20534e5d07ae8"
+      },
+      "repo": "https://github.com/cert-manager/cert-manager",
+      "sourceDateEpoch": 1785322488,
+      "tag": "v1.21.1"
+    }
+  ]
+}

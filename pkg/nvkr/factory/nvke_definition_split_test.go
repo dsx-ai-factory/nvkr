@@ -22,9 +22,9 @@ var nvkeSplitFamilies = []struct {
 	name            string
 	outputs, native int
 }{
-	{"core", 21, 25},
-	{"services", 34, 34},
-	{"telemetry", 17, 17},
+	{"core", 22, 31},
+	{"services", 25, 40},
+	{"telemetry", 9, 17},
 	{"disks", 4, 4},
 	{"disks-ubuntu24", 4, 4},
 }

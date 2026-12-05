@@ -44,8 +44,9 @@ type lab struct {
 	pins                                                                                  pins
 }
 
-// TestKindCore runs the maintained core Definition's complete AMD64 selection,
-// including its image-bound chart, through the actual generated Tekton runner.
+// TestKindCore runs the maintained core Definition's Tekton-admitted AMD64
+// selection, including its image-bound controller chart, through the generated runner.
+// CAPNICo chart packaging requires a Run-built runtime, unavailable on Tekton.
 // It fails (never skips) when this explicit acceptance test cannot execute.
 func TestKindCore(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 140*time.Minute)
@@ -178,6 +179,9 @@ func (l *lab) corePlan(ctx context.Context, image string, ca []byte, keys map[st
 	must(l.t, err)
 	var outputs []definition.DefinitionOutput
 	for _, output := range d.Outputs {
+		if output.Name == "capnico-chart" {
+			continue // Run-built runtime execution is local/GitHub only.
+		}
 		if len(output.Platforms) > 0 {
 			output.Platforms = nil
 			output.Platform = "linux/amd64"
@@ -187,6 +191,7 @@ func (l *lab) corePlan(ctx context.Context, image string, ca []byte, keys map[st
 		}
 	}
 	d.Outputs = outputs
+	d.InternalTools = nil // Only the excluded CAPNICo chart consumes this runtime.
 	env.GitHubBundle = ""
 	env.GitHubRunners = nil
 	env.SourceAccess = nil

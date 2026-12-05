@@ -56,8 +56,8 @@ func generationFixture(t *testing.T) (*factory.Plan, lifecycle.QualificationPoli
 			policy.Smoke.NonToolOutputs = append(policy.Smoke.NonToolOutputs, lifecycle.QualificationNonToolOutput{Output: output.Name, Kind: output.Kind, Components: append([]string(nil), output.Components...), Reason: "deployment-image"})
 		}
 	}
-	if len(policy.Smoke.NonToolOutputs) != 64 {
-		t.Fatal("maintained candidate fixture changed its declared OCI membership")
+	if len(policy.Smoke.NonToolOutputs) != 46 {
+		t.Fatalf("maintained candidate fixture changed its declared OCI membership: got %d, want 46", len(policy.Smoke.NonToolOutputs))
 	}
 	return plan, policy
 }
@@ -564,7 +564,9 @@ func generationOperatorToolsFixture(t *testing.T, publicationMode string) (*fact
 		t.Fatal("missing maintained operator-tools catalog")
 	}
 	inputs := maintained.Definition.Clone()
-	// This synthetic fixture compiles one captured stack, including its shared tools.
+	// This synthetic fixture acquires operator tools from one captured stack.
+	// It has no consumers of the maintained chart runtime.
+	inputs.InternalTools = nil
 	inputs.Catalogs = nil
 	for _, output := range inputs.Outputs {
 		if output.Name == "operator-tools" {
