@@ -97,6 +97,15 @@ func developmentRun(plan *Plan, run provenance.RunContext) (development.Namespac
 }
 
 func publicationRunContext(plan *Plan, digest string, startedOn, finishedOn time.Time) (provenance.RunContext, error) {
+	// The local publication profile always names the local builder; it never
+	// reads a provider run identity from the process environment (ADR-18 §8).
+	// An executing Run names its one Run-wide start for every operation.
+	if plan.Environment.LocalPublication != nil {
+		if !plan.localRun.IsZero() {
+			startedOn = plan.localRun
+		}
+		return provenance.NewLocalRunContext(digest, startedOn, finishedOn)
+	}
 	if plan.Environment.Tekton != nil {
 		return plan.tektonExecution.Context(startedOn, finishedOn)
 	}

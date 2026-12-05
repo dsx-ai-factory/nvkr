@@ -242,18 +242,28 @@ func bindPublicationMetadata(ctx context.Context, plan *Plan, node Node, artifac
 		}
 		metadata = &delivery.ReleaseMetadata{DefinitionDigest: plan.DefinitionDigest, EnvironmentDigest: plan.EnvironmentDigest,
 			PlanDigest: planDigest, ContentSubject: contentSubject, Composition: plan.Composition.Clone()}
-		if PerOutputPublication(plan) {
-			run, err := publicationRunContext(plan, planDigest, time.Now().UTC(), time.Now().UTC())
-			if err != nil {
-				return nil, err
-			}
-			metadata.InvocationID = run.InvocationID()
+		if metadata.InvocationID, err = publicationMetadataInvocation(plan, planDigest); err != nil {
+			return nil, err
 		}
 		if err := bindPublicationOutputObjects(ctx, plan, node, artifacts, objects, outputs); err != nil {
 			return nil, err
 		}
 	}
 	return metadata, nil
+}
+
+// publicationMetadataInvocation is the invocation release metadata binds: the
+// per-output Run's, or a local profile Run's one invocation so an object copy
+// can join it. Other aggregate metadata binds none.
+func publicationMetadataInvocation(plan *Plan, planDigest string) (string, error) {
+	if !PerOutputPublication(plan) && plan.localRun.IsZero() {
+		return "", nil
+	}
+	run, err := publicationRunContext(plan, planDigest, time.Now().UTC(), time.Now().UTC())
+	if err != nil {
+		return "", err
+	}
+	return run.InvocationID(), nil
 }
 
 // bindPublicationOutputObjects shares exact producer/output metadata between

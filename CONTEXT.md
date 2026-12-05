@@ -475,8 +475,9 @@ The contract governing an artifact's evidence. Public lanes and factory evidence
 lane is `pipeline-attested`; the `qualified` reproduction and release lane is retired. Static or dry-run
 output uses `static-unqualified`; local execution uses `unqualified-local-execution`.
 Under the contract, locally signed publications under the local publication profile use
-`unqualified-local-execution`, limited to artifact-publication and selected-boot scopes and never release;
-that publication and its verification are deferred and fail closed. ADR-16's implemented local
+`unqualified-local-execution`, limited to artifact-publication and selected-boot scopes and never release.
+Ephemeral-key signing and artifact-publication verification in that lane are implemented; selected-boot
+consumption and the other local signers are deferred and fail closed. ADR-16's implemented local
 qualification rehearsal signs locally in that lane under its own rules.
 The internal per-artifact labels `unqualified`, `qualified-execution` and `profile-free-acquisition`
 remain separate; current consumers reject `qualified-execution`.
