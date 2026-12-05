@@ -108,8 +108,8 @@ func cmdCatalog() *cli.Command {
 				Usage: "list components in a catalog or catalog root, optionally filtered by platform and output type",
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "catalog", Aliases: []string{"data", "dir"}, Required: true, Usage: "path to the catalog directory"},
-					&cli.StringSliceFlag{Name: "platform", Usage: "only components declaring this exact platform (for example linux/arm64); give at most once"},
-					&cli.StringSliceFlag{Name: "output-type", Usage: "only components with this exact output type (for example host-package); give at most once"},
+					&singleSelectorFlag{StringFlag: &cli.StringFlag{Name: "platform", Usage: "only components declaring this exact platform (for example linux/arm64)"}},
+					&singleSelectorFlag{StringFlag: &cli.StringFlag{Name: "output-type", Usage: "only components with this exact output type (for example host-package)"}},
 					&cli.StringFlag{Name: "format", Value: "text", Usage: "text or json"},
 				},
 				Action: func(c *cli.Context) error {
@@ -288,6 +288,7 @@ func cmdCatalog() *cli.Command {
 				ArgsUsage: "[component...]",
 				Flags: []cli.Flag{
 					&cli.BoolFlag{Name: "all", Usage: "pin every prebuilt component"},
+					&cli.StringSliceFlag{Name: "platform", Usage: "exact declared platforms to pin, for example linux/amd64; repeat for more"},
 					&cli.StringSliceFlag{Name: "arch", Usage: "optional exact declared architecture set to pin"},
 					&cli.StringFlag{Name: "catalog", Aliases: []string{"data", "dir"}, Required: true, Usage: "on-disk catalog directory to update"},
 					&cli.StringFlag{Name: "runtime", Aliases: []string{"docker"}, Value: "docker", Usage: "legacy default-only option (docker); image pins use anonymous HTTPS"},
@@ -312,6 +313,9 @@ func cmdCatalog() *cli.Command {
 		}
 		if leaf.Name != "refresh" && leaf.Name != "update-ci" && leaf.Name != "regenerate-overlays" {
 			leaf.Flags = append(leaf.Flags, commandPresentationFlags()...)
+		}
+		if leaf.Name == "pin-artifacts" {
+			notices["--arch"] = "--platform os/arch"
 		}
 		if leaf.Name == "bump" {
 			notices["--family-config"] = "--maintenance-policy"
@@ -394,6 +398,10 @@ func pinSources(c *cli.Context, bump bool) error {
 }
 
 func pinArtifacts(c *cli.Context) error {
+	architectures, err := artifactPinArchitectures(c)
+	if err != nil {
+		return err
+	}
 	view, err := selectCommandPresentation(c)
 	if err != nil {
 		return err
@@ -402,7 +410,7 @@ func pinArtifacts(c *cli.Context) error {
 	defer cancel()
 	update, err := catalog.UpdateArtifactPins(ctx, catalog.ArtifactPinRequest{
 		Directory: c.String("catalog"), Components: c.Args().Slice(), All: c.Bool("all"),
-		Architectures: c.StringSlice("arch"), Runtime: c.String("runtime"),
+		Architectures: architectures, Runtime: c.String("runtime"),
 	})
 	if view.tui {
 		display := catalogCommandDisplay("Catalog artifact pin update")
@@ -438,19 +446,13 @@ func sourcePinFields(pin catalog.Pin) []progress.Field {
 	return []progress.Field{{Label: "Commit", Value: pin.Commit}, {Label: "Tree hash", Value: pin.TreeHash}, {Label: "Source epoch", Value: strconv.FormatInt(pin.SourceDateEpoch, 10)}}
 }
 
-// catalogListSelector returns the single value of a list selector flag.
-// Repeating a selector is refused rather than silently keeping the last value.
+// catalogListSelector admits an explicitly supplied scalar selector.
 func catalogListSelector(c *cli.Context, name string) (string, error) {
-	values := c.StringSlice(name)
-	switch {
-	case len(values) > 1:
-		return "", e.New(e.CodeUsage, "--%s may be given only once", name)
-	case len(values) == 1 && values[0] == "":
+	value := c.String(name)
+	if c.IsSet(name) && value == "" {
 		return "", e.New(e.CodeUsage, "--%s requires a value", name)
-	case len(values) == 1:
-		return values[0], nil
 	}
-	return "", nil
+	return value, nil
 }
 
 func catalogListCriteria(platform, outputType string) string {
