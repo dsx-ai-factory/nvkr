@@ -301,11 +301,23 @@ func cmdCatalog() *cli.Command {
 		},
 	}
 	for _, leaf := range command.Subcommands {
+		notices := make(map[string]string)
+		for _, flag := range leaf.Flags {
+			if flag.Names()[0] == "catalog" {
+				notices["--data"], notices["--dir"] = "--catalog", "--catalog"
+			}
+			if flag.Names()[0] == "runtime" {
+				notices["--runtime"] = "the default registry transport (omit --runtime)"
+			}
+		}
 		if leaf.Name != "refresh" && leaf.Name != "update-ci" && leaf.Name != "regenerate-overlays" {
 			leaf.Flags = append(leaf.Flags, commandPresentationFlags()...)
 		}
 		if leaf.Name == "bump" {
-			deprecatedNames(leaf, map[string]string{"--family-config": "--maintenance-policy"})
+			notices["--family-config"] = "--maintenance-policy"
+		}
+		if len(notices) != 0 {
+			deprecatedNames(leaf, notices)
 		}
 	}
 	for _, leaf := range command.Subcommands {
