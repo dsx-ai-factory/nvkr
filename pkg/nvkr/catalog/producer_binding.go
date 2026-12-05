@@ -3,7 +3,10 @@
 
 package catalog
 
-import e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+import (
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sourceinput"
+)
 
 // BindSourceProducer resolves a complete authored producer contract against one
 // explicit catalog producer's source pin. It derives a description for overlay
@@ -23,6 +26,10 @@ func (cat *Catalog) BindSourceProducer(name string, template Component) (Compone
 	if template.Repo != "" || template.Tag != "" || template.Commit != "" || template.TreeHash != "" || template.SourceDate != 0 {
 		return Component{}, e.New(e.CodeInvalidCatalog, "source-bound producer must not author repository or pin values")
 	}
+	if template.SourcePreparation != nil {
+		return Component{}, e.New(e.CodeInvalidCatalog, "source-bound producer cannot replace its source preparation")
+	}
+	template.SourcePreparation = sourceinput.Clone(source.SourcePreparation)
 	template.Repo, template.Tag, template.Commit, template.TreeHash, template.SourceDate = source.Repo, source.Tag, source.Commit, source.TreeHash, source.SourceDate
 	stamps, err := renderStamps(template.VersionStamp, Pin{Tag: source.Tag, Commit: source.Commit, TreeHash: source.TreeHash, SourceDateEpoch: source.SourceDate})
 	if err != nil {

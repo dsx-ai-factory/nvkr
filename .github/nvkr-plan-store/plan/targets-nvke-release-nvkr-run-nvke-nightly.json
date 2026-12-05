@@ -141,6 +141,31 @@
       "kind": "oci",
       "repositorySuffix": "releases-local-path-provisioner-image-arm64"
     },
+    "output-nico": {
+      "credentialRef": "github:NVKR_REGISTRY_WRITE",
+      "kind": "oci",
+      "repositorySuffix": "releases-nico"
+    },
+    "output-nico-core-image": {
+      "credentialRef": "github:NVKR_REGISTRY_WRITE",
+      "kind": "oci",
+      "repositorySuffix": "releases-nico-core-image"
+    },
+    "output-nico-flow": {
+      "credentialRef": "github:NVKR_REGISTRY_WRITE",
+      "kind": "oci",
+      "repositorySuffix": "releases-nico-flow"
+    },
+    "output-nico-flow-image": {
+      "credentialRef": "github:NVKR_REGISTRY_WRITE",
+      "kind": "oci",
+      "repositorySuffix": "releases-nico-flow-image"
+    },
+    "output-nico-prereqs": {
+      "credentialRef": "github:NVKR_REGISTRY_WRITE",
+      "kind": "oci",
+      "repositorySuffix": "releases-nico-prereqs"
+    },
     "output-nktp": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
       "kind": "oci",

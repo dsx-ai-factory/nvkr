@@ -103,7 +103,7 @@ func PackGitHubOutputs(ctx context.Context, plan *Plan, nodeID string, options G
 			if seedOwner && artifacts[id].Kind == "source-closure" {
 				err = transportarchive.PackSourceSeed(ctx, carrierPath(id), ".", artifacts[id].Path)
 			} else if artifacts[id].Kind == "source-closure" {
-				err = transportarchive.PackSource(ctx, carrierPath(id), ".", []string{artifacts[id].Path})
+				err = packSourceOutput(ctx, plan, artifacts[id], carrierPath(id), ".")
 			} else {
 				err = transportarchive.Pack(ctx, carrierPath(id), ".", []string{artifacts[id].Path})
 			}
