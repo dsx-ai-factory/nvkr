@@ -173,7 +173,7 @@ func checkPublicationOutputAttempt(ctx context.Context, layout, stage string, ob
 	if err := deliveryContext(ctx); err != nil {
 		return false, err
 	}
-	if object.Output.Derived != nil {
+	if object.Output.Derived != nil || standaloneInventory(object.Output) {
 		manifest, err := flatManifest(ctx, layout, object)
 		if err != nil {
 			return false, err
@@ -238,7 +238,7 @@ func checkPublicationOutputAttempt(ctx context.Context, layout, stage string, ob
 			state.executables[output] = executable
 		}
 	}
-	if object.Output.Derived != nil {
+	if object.Output.Derived != nil || standaloneInventory(object.Output) {
 		manifest, err := flatManifest(ctx, layout, object)
 		if err != nil {
 			return false, err

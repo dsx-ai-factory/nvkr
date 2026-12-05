@@ -54,6 +54,11 @@ func publicationDerivedDependencies(inspection delivery.Inspection) ([]provenanc
 			return nil, err
 		}
 		result = append(result, dependencies...)
+		inventory, err := inventoryMaterialDependencies(object.Name, object.Output.InventoryProducers)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, inventory...)
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].URI < result[j].URI })
 	return result, nil
@@ -65,6 +70,13 @@ func declaredDerivedDependencies(plan *Plan, dependencies []provenance.Dependenc
 	allowed := map[string]string{}
 	counts := map[string]int{}
 	for _, output := range plan.LifecycleOutputs {
+		for _, producer := range InventoryProducerBindings(plan, output.Name) {
+			owner := output.Name + "/" + producer.Component
+			for _, input := range producer.Binding.Inputs {
+				allowed[inventoryDependencyURI(output.Name, producer, input)] = owner
+			}
+			counts[owner] = len(producer.Binding.Inputs)
+		}
 		if output.Derived == nil {
 			continue
 		}
@@ -77,7 +89,7 @@ func declaredDerivedDependencies(plan *Plan, dependencies []provenance.Dependenc
 	seen := map[string]bool{}
 	observed := map[string]int{}
 	for _, dependency := range dependencies {
-		if !strings.HasPrefix(dependency.URI, derivedDependencyPrefix) {
+		if !strings.HasPrefix(dependency.URI, derivedDependencyPrefix) && !strings.HasPrefix(dependency.URI, inventoryDependencyPrefix) {
 			continue
 		}
 		owner, found := allowed[dependency.URI]
@@ -97,10 +109,19 @@ func declaredDerivedDependencies(plan *Plan, dependencies []provenance.Dependenc
 }
 
 func validateDerivedPredicateMaterials(raw []byte, plan *Plan, output delivery.PublicationOutput) error {
+	if err := ValidateInventoryProducerBindings(plan, output.Name, output.InventoryProducers); err != nil {
+		return err
+	}
 	expected, err := derivedMaterialDependencies(output.Name, output.Derived, output.DerivedMaterials)
 	if err != nil {
 		return err
 	}
+	inventory, err := inventoryMaterialDependencies(output.Name, output.InventoryProducers)
+	if err != nil {
+		return err
+	}
+	expected = append(expected, inventory...)
+	sort.Slice(expected, func(i, j int) bool { return expected[i].URI < expected[j].URI })
 	return validateDerivedDependencies(raw, plan, expected)
 }
 
@@ -109,6 +130,14 @@ func validateDerivedPredicateMaterials(raw []byte, plan *Plan, output delivery.P
 func ValidateQualificationRootMaterials(raw []byte, plan *Plan, publication delivery.PublicationDescription) error {
 	var expected []provenance.Dependency
 	for _, output := range publication.Outputs {
+		if err := ValidateInventoryProducerBindings(plan, output.Name, output.InventoryProducers); err != nil {
+			return err
+		}
+		inventory, err := inventoryMaterialDependencies(output.Name, output.InventoryProducers)
+		if err != nil {
+			return err
+		}
+		expected = append(expected, inventory...)
 		materials, err := derivedMaterialDependencies(output.Name, output.Derived, output.DerivedMaterials)
 		if err != nil {
 			return err
@@ -120,6 +149,13 @@ func ValidateQualificationRootMaterials(raw []byte, plan *Plan, publication deli
 }
 
 func validatePublicationDerivedMaterials(raw []byte, plan *Plan, inspection delivery.Inspection) error {
+	for _, object := range inspection.Root.Objects {
+		if object.Output != nil {
+			if err := ValidateInventoryProducerBindings(plan, object.Name, object.Output.InventoryProducers); err != nil {
+				return err
+			}
+		}
+	}
 	expected, err := publicationDerivedDependencies(inspection)
 	if err != nil {
 		return err
@@ -147,7 +183,7 @@ func validateDerivedDependencies(raw []byte, plan *Plan, expected []provenance.D
 
 func hasDerivedOutputs(plan *Plan) bool {
 	for _, output := range plan.LifecycleOutputs {
-		if output.Derived != nil {
+		if output.Derived != nil || len(InventoryProducerBindings(plan, output.Name)) != 0 {
 			return true
 		}
 	}

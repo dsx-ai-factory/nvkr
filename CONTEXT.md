@@ -11,7 +11,8 @@ The CLI naming contract is [ADR-17](docs/adr/0017-cli-sdk-foundation-and-package
 `validate` suite command keeps its name until its migration. `inspect` describes one validated local object;
 `verify` authenticates under consumer policy; `browse` explores Release metadata without payload checks.
 `--output` selects an output name, `--out` a written path, `--format` an encoding, and `--output-format`
-a Definition packaging format. `--view` selects a projection. `--workspace` is scratch; `--run` selects a Run.
+a Definition packaging format. `catalog list --output-type` instead filters producer emissions
+(`host-package`, `oci-image`, `disk-image`, `raw`, or `tarball`). `--view` selects a projection. `--workspace` is scratch; `--run` selects a Run.
 
 Renamed visible commands, flags, authored-file forms and SDK names retain their old forms for two minor
 releases after the replacement ships. Hidden interfaces remain outside the naming cleanup. Authored files
@@ -199,12 +200,26 @@ A Definition's declaration of exact selected producers, concrete target platform
 platform set, and the artifact format they must produce. Each named output is an independent required use, even when two outputs share a Build Digest.
 _Avoid_: Observed artifact, delivery route
 
-**Release-derived output**:
-An explicitly selected packaging derivation from authenticated named sibling results. The first admitted
-encoding is an AICR inventory in a bundle. Its logical identity binds the publication prefix, encoding and
-sibling Build identities; runtime package digests enter the payload. It is re-derived for a new destination
-and becomes an ordinary required, signed Release member. Topology and installation remain downstream.
+**Release inventory producer**:
+An in-process catalog `release-inventory` component that emits a file from authenticated named chart/image
+packages in the same Run. Its logical identity binds the schema, publication prefix, inventory names,
+exact output names, kinds and Build identities. Runtime package digests enter the payload and provenance.
+Ordinary composite-owned outputs select the root and its complete material closure. The standalone
+inventory remains a required signed Release member, packaged at `artifacts/inventory.yaml` in gzip tar.
+Saved producer-less records retain their original meaning; current authoring rejects that syntax.
+[ADR-34](docs/adr/0034-management-cluster-bundle-inputs.md) also designs catalog-file capture and nested
+material staging for consuming tools; the ADR distinguishes implemented capabilities from remaining acceptance.
 _Avoid_: Release readback, unsigned description, source producer
+
+**Management-cluster bundle**:
+A designed reference-only AICR bundle, with product-owned recipes and configs beside the producer catalog.
+AICR owns selection and rendering; NVKR's implemented name/kind checks do not prove selected-component coverage.
+Its inventory binds the publication namespace; image references name one index covering both native Linux
+architectures. The toolchain is built inside the Run, and AICR executes offline without credentials.
+The Run's registry reader and publication writer are separate from downstream install credentials. Values
+may name Secrets but never contain their values. Chart archive verification and installation are downstream.
+File capture, staging, inventory production and name/kind checks are implemented.
+_Avoid_: Installation schema, vendored dependencies, cluster acceptance, seventh lifecycle object
 
 **Disk-image output**:
 A named output containing exactly one disk-producing catalog root plus every explicitly selected component in
@@ -260,7 +275,13 @@ Readable views, linked graph exports and semantic comparisons describe the valid
 its canonical identity bytes or grant execution or evidence authority. GitHub bundle storage splits
 the Plan into a per-bundle index and shared frozen records and command files under
 [ADR-21's storage contract](docs/adr/0021-generated-pipeline-maintenance-and-lifecycle.md#1-the-emitted-pipeline-is-a-generated-artifact-not-an-owned-scaffold).
-The loader reconstructs the same canonical bytes before execution. Shared Plan records use stable names; environment bindings live in per-bundle targets records, and manifests verify exact bytes. Updating a shared record coordinates all its owners. Packed canonical bytes remain the wire and Tekton form.
+The loader reconstructs the same canonical bytes before execution. Shared Plan records use stable names;
+environment bindings live in per-bundle targets records. ADR-21's accepted storage contract defines
+path/mode ownership, recomputed Plan identity and byte-exact generation on the merge-group tree;
+legacy manifests retain checksum checks. Updating a shared record coordinates all its owners.
+Descriptive navigation will be produced on demand and retained by the merge gate, replacing the committed
+navigation index without granting execution authority. ADR-21 records implementation status and rollout.
+Packed canonical bytes remain the wire and Tekton form.
 An opted-in dispatch-frozen Plan records an explicit repository/main allowlist's exact
 commits, trees and source timestamps together with captured authored inputs. Workers,
 retries and qualification reuse that selection; independent dependency and toolchain pins
@@ -608,8 +629,8 @@ _Avoid_: Mutable tag, clearance, separately authored product object
 A spec the deployer owns and the root Definition refers to by pin, holding a template shaped like a file the
 consumer defines and filled with facts from one verified Release. Only `{$from: <path>}` reads a Release fact.
 Everything else is copied as written, and `{$literal: <value>}` marks a deliberate constant. NVKR validates the
-filled file against the consumer's pinned schema and signs it in CI after publish. An export can opt in to
-pushing the signed file and its bundle to the registry by digest. The consumer owns the spec,
+filled file against the consumer's pinned schema and signs it in CI after publish. The signed file and its bundle
+are pushed to the registry by digest by default. An export can opt out. The consumer owns the spec,
 the schema and what each field means. An export isn't a Release output, a Release member or a public
 object. Proposed in [ADR-33](docs/adr/0033-release-export.md).
 _Avoid_: Install manifest generator, deployment plan, seventh public object

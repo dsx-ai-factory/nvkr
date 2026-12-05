@@ -93,6 +93,18 @@ The [three-output tutorial](../docs/examples/nvke-tutorial/README.md) and
 beside their Definitions. The [module-tags build-only development Environment](../docs/examples/nvke-module-tags/environment-github-dev.yaml)
 remains supported per the migration map. Other authoring and pin-set teaching fixtures remain in `docs/examples/`.
 
+## Designed management-cluster inputs
+
+[ADR-34](../docs/adr/0034-management-cluster-bundle-inputs.md) assigns management recipes and configs to
+`catalogs/management-clusters/`, beside their producer registry and lock. AICR owns their schema; product
+owners review their content. The planned production/nightly composite selects one reference bundle per
+config and the standalone inventory. The management recipe and bundle producers and fixed AICR verification
+step consume toolchains built inside the same Run. Each tool invocation uses its selected native platform,
+Linux AMD64 or ARM64; acceptance must exercise both routes. The in-process inventory producer invokes no
+tool and requires no toolchain. This design adds no current management input files or outputs; the
+management catalog is separate implementation work.
+Seed PostgreSQL awaits NVKE input.
+
 ## Maintenance
 
 Resolve catalog paths relative to the containing Definition. Keep registry, lock and patch ownership

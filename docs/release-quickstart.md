@@ -100,7 +100,7 @@ policy; do not derive accepted identities from an untrusted candidate merely to 
 : "${COSIGN_DIGEST:?Set the independently trusted cosign SHA-256 digest}"
 bin/nvkr release verify --reference "$RELEASE_REF" \
   --lane pipeline-attested --scope artifact-publication \
-  --identity "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
+  --identity-regexp "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
   --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST"
 ```
 
@@ -111,7 +111,7 @@ with `--scope authenticity`:
 ```sh
 bin/nvkr release verify --reference "$RELEASE_REF" \
   --lane pipeline-attested --scope authenticity \
-  --identity "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
+  --identity-regexp "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
   --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST"
 ```
 
@@ -139,7 +139,7 @@ Run; use a fresh directory:
 : "${VERIFIED_LAYOUT:?Set a fresh output directory}"
 bin/nvkr release verify --reference "$RELEASE_REF" \
   --lane pipeline-attested --scope artifact-publication \
-  --identity "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
+  --identity-regexp "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
   --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST" \
   --definition "$PRODUCING_DEFINITION" --environment "$PRODUCING_ENVIRONMENT" \
   --plan "$PRODUCING_PLAN" --expected-invocation "$EXPECTED_INVOCATION" \

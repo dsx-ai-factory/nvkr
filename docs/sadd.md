@@ -100,8 +100,11 @@ applicability without deployment claims. Member Release reuse and local composit
 deferred and refused.
 Production and floating-source nightly use a release composite that adds a publication-bound inventory
 to the same 83 member payloads. Development retains the 83-output composite; ADR-26 records this
-explicit exception to the shared-composite rule. Composite-owned derived outputs bind their member
-materials without acquiring a producer or member attribution.
+explicit exception to the shared-composite rule. Ordinary composite-owned outputs select a catalog
+inventory component without member attribution. Its materials bind exact named chart/image packages;
+the graph orders authenticated sibling packaging before inventory production and consuming builds.
+[ADR-34](adr/0034-management-cluster-bundle-inputs.md) owns this producer contract. Current authoring
+rejects the former derived syntax; historical records retain their original interpretation.
 The explicit ADR-26 U10 maintainer cutover supersedes the former retirement prerequisites; it does not
 establish independent consumer acceptance or change member Build identities.
 
@@ -373,8 +376,27 @@ ADR-19/20 admit a source-less release-derived inventory bundle. Its explicit pac
 in-process inventory projection, wrapping and publication. The derivation authenticates each selected sibling
 package and combines its observed facts with the namespace fixed at compilation; it performs no registry or
 Release readback. Its tagged logical identity binds encoding, namespace and named sibling Build identities.
-The qualifier re-projects final signed membership and compares the inventory document and canonical tar envelope from the held verified archive. Catalog and
-installer derivations remain deferred, and no external hosted acceptance is implied by local contracts.
+The qualifier re-projects final signed membership and compares the inventory document and canonical tar envelope from the held verified archive.
+
+The designed management-bundle extension (ADR-34) adds catalog-local file manifests and authenticated
+regular-file staging inside declared directories. The complete Plan orders chart/image packages before
+inventory production, then recipe and bundle builds, private layout snapshot import, fixed AICR verification
+and byte-preserving packaging. Inventory publication binding propagates to consuming builds. The management
+recipe and bundle producers and fixed AICR verification step consume toolchains built inside the same Run.
+Each tool invocation uses its selected native Linux platform, AMD64 or ARM64; acceptance covers both routes.
+The in-process inventory producer invokes no tool and requires no toolchain. Prebuilt toolchain selection
+and emulation do not satisfy the management tool-execution contract.
+Image references name one architecture-neutral index retaining both native children and evidence.
+
+Planning checks inventory/binding names and kinds, not AICR component coverage. A selected Helm component
+with no binding can pass the name check and must still fail AICR resolution. Product owners author recipes
+and configs in the producer catalog; AICR owns their semantics. Reference bundles carry neither charts nor
+images. AICR's offline sandbox gets no credentials; Run input reads and publication use separate credentials.
+Secret references are permitted, secret values excluded. Install-time chart archive verification, values
+validation and cluster acceptance stay downstream; seed PostgreSQL awaits NVKE input. Authored file capture,
+manifest identity and staging are implemented; only executable bits enter file-mode identity. The remaining
+extension is not implemented, and no external hosted acceptance follows from the existing inventory contracts. Other
+inventory schemas, fully rendered catalog and installer derivations remain unadmitted and fail closed.
 
 Raw Debian outputs select one ordinary `host-package` producer. Existing sessions, result authentication,
 held files and lifecycle staging own execution and archive retention; OS consumers use the existing material
@@ -571,7 +593,7 @@ milestone specification.
 | M4 release cadence | Immutable manifest and channel discovery | Re-run, concurrent-run and interrupted-publication exercises |
 | Qualified reproduction and authorization | Profile, independent evidence, clearance, status | Two-environment reproduction; exact receipt and complete-release negatives |
 | Integrity under interruption | Owned I/O, explicit durable commit boundaries | Cancellation and recovery scenarios below |
-| Custom-formatted release metadata output (proposed) | A template the deployer owns and pins is filled from the Release and checked against the consumer's schema. CI signs the file after publish and, when the export opts in, pushes it to the registry by digest. The operator checks the signature and signer before using it | Test files for render, push and verify, and one real signed and pushed Run (see [ADR-33](adr/0033-release-export.md)) |
+| Custom-formatted release metadata output (proposed) | A template the deployer owns and pins is filled from the Release and checked against the consumer's schema. CI signs the file after publish and pushes it to the registry by digest by default unless the export opts out. The operator checks the signature and signer before using it | Test files for render, push and verify, and one real signed and pushed Run (see [ADR-33](adr/0033-release-export.md)) |
 
 ## Current support boundary
 
@@ -839,7 +861,13 @@ within one complete Plan, finalizer, Run and Release.
 GitHub stores the complete Plan as a per-bundle index into shared frozen records and byte-exact
 command files. [ADR-21](adr/0021-generated-pipeline-maintenance-and-lifecycle.md#1-the-emitted-pipeline-is-a-generated-artifact-not-an-owned-scaffold)
 owns storage and admission. Loading reconstructs the same canonical Plan before execution;
-Plan and Build identity are unchanged. Stable Plan-record names bind exact bytes through each owning manifest; environment bindings are stored separately in each bundle's targets record. Shared-record updates require coordinated regeneration of all owners. Runtime carriers and Tekton retain the packed canonical
+Plan and Build identity are unchanged. ADR-21's accepted storage contract will replace stored whole-Plan
+summaries and per-file checksums with path/mode ownership, recomputed Plan identity and byte-exact
+generation on the required merge-group tree. Legacy formats retain their checksum checks.
+Navigation will be descriptive, reconstructed on demand and retained as a merge-gate artifact;
+producer Run attachment remains deferred. ADR-21 records implementation status and rollout.
+Environment bindings are stored separately in each bundle's targets record. Shared-record updates require
+coordinated regeneration of all owners. Runtime carriers and Tekton retain the packed canonical
 form; helper consumers stage that form and let the generation owner reconstruct the GitHub bundle.
 [ADR-18 §8](adr/0018-pipeline-ir-and-ci-adapter-emission.md#8-pipeline-attested-generation-and-credential-admission)
 owns the grouping, the jobs that stay in the entry workflow, result forwarding and the proposed signer
