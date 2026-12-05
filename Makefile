@@ -433,7 +433,11 @@ test-boot-s3: go-version-check ## Publish and S3-only verify selected boot asset
 
 .PHONY: test-file-sbom
 test-file-sbom: go-version-check ## Scan file payloads with catalog-pinned Syft (native Linux AMD64 or ARM64, network).
-	NVKR_TEST_FILE_SBOM=1 go test ./pkg/nvkr/sbom ./pkg/nvkr/factory -p 1 -run 'TestFilePayload' -count=1 -timeout=5m
+	@if [ "$$(uname -s)" != Linux ]; then \
+		echo 'SKIP test-file-sbom: held scanner execution requires native Linux AMD64 or ARM64; hosted CI exercises both.'; \
+	else \
+		NVKR_TEST_FILE_SBOM=1 go test ./pkg/nvkr/sbom ./pkg/nvkr/factory -p 1 -run 'TestFilePayload' -count=1 -timeout=5m; \
+	fi
 
 .PHONY: test-gitlab-docker
 test-gitlab-docker: go-version-check ## Run the real, owned GitLab server/Runner nvkectl integration (Docker, 12 GiB RAM).

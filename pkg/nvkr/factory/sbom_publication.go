@@ -123,7 +123,7 @@ func sbomPublicationObjects(ctx context.Context, plan *Plan, artifact Artifact, 
 					}
 				}
 			}
-			if kind == "file" && selectedScanner == "" {
+			if (kind == "file" || kind == "bundle-material") && selectedScanner == "" {
 				continue
 			}
 			if len(bom.Components) == 0 && kind != "file" {

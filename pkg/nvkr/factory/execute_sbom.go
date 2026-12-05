@@ -108,6 +108,9 @@ func executeSBOM(ctx context.Context, plan *Plan, node Node, artifacts map[strin
 				if kindErr != nil {
 					return kindErr
 				}
+				if kind == "bundle-material" {
+					continue // Admitted only when this build selects no scanner.
+				}
 				if kind == "file" {
 					if _, err := observeProducerPayload(ctx, plan, payload, artifacts); err != nil {
 						return err
@@ -265,7 +268,7 @@ func (plan *Plan) validateSBOMGraph() error {
 					if err != nil {
 						return err
 					}
-					if kind != "host-package" && kind != "oci-image" && kind != "tarball" && kind != "file-archive" && kind != "bundle-archive" && kind != "bundle-layout" && kind != "file" {
+					if kind != "host-package" && kind != "oci-image" && kind != "tarball" && kind != "file-archive" && kind != "bundle-archive" && kind != "bundle-layout" && kind != "file" && kind != "bundle-material" {
 						return e.New(e.CodeEngineCapability, "SBOM dependency inspection does not support %q", candidate.Kind)
 					}
 					matches++
@@ -372,7 +375,13 @@ func (plan *Plan) sbomPayloadKind(payload Artifact) (string, error) {
 					return "", err
 				}
 				if payload.Component != root {
-					return "", e.New(e.CodeEngineCapability, "bundle material %q is not an admitted file payload", payload.ID)
+					if _, err := producerInstructionFor(plan, payload); err != nil {
+						return "", e.Wrap(e.CodeEngineCapability, err, "bundle material differs from its declared producer")
+					}
+					if plan.sbomToolForBuild(payload.BuildTarget) != "" {
+						return "", e.New(e.CodeEngineCapability, "non-file bundle materials support composition evidence only")
+					}
+					return "bundle-material", nil
 				}
 				if payload.Kind == ir.OutputOCILayout {
 					return "bundle-layout", nil
