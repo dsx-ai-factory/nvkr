@@ -23,6 +23,7 @@ const (
 	ImageScopedReader  ImageRoute = "scoped-reader"
 	ImageMeasuredLocal ImageRoute = "measured-local-image"
 	ImageNativeBundle  ImageRoute = "native-bundle"
+	ImageRunBuilt      ImageRoute = "run-built"
 )
 
 // ImageUse is one selected consumer, before job grouping or renderer filtering.
@@ -104,6 +105,10 @@ func (plan *Plan) imageUses(engine string) ([]ImageUse, error) {
 			}
 			switch instruction.Kind {
 			case ir.KindBuild:
+				if producer := instruction.ToolchainProducer; producer != nil {
+					uses = append(uses, ImageUse{ConsumerID: node.ID, Role: "producer", Reference: producer.BuildDigest, Platform: producer.Platform, Placement: execution.RunsOn, Route: ImageRunBuilt})
+					continue
+				}
 				role = "producer"
 				if engine == "local" && instruction.ToolchainPlatform != "" {
 					execution.Platform = instruction.ToolchainPlatform
@@ -185,7 +190,7 @@ func (plan *Plan) runtimeImageAccess(node Node, engine string) (pipeline.ImageAc
 			return pipeline.ImageScopedReader, nil
 		case ImageMeasuredLocal:
 			return pipeline.ImageMeasuredLocal, nil
-		case ImageNativeBundle:
+		case ImageNativeBundle, ImageRunBuilt:
 			return "", nil
 		default:
 			return "", e.New(e.CodeEngineCapability, "unsupported runtime image route")

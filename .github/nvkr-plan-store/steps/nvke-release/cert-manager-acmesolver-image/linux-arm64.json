@@ -1,0 +1,60 @@
+{
+  "buildDigest": "sha256:84c597b7d9384ba9173244e0ca05aa24cf5487ab51e11732d9b6a913c3b31f4d",
+  "catalogDigest": "sha256:008f263499e908c95e9975b596e9d584ac9060e6af51103e395c6d20b30293c9",
+  "components": [
+    "cert-manager-acmesolver-image"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifact": "quay.io/jetstack/cert-manager-acmesolver:v1.21.1",
+        "component": "cert-manager-acmesolver-image",
+        "digest": "sha256:9a90f4c4388ec122c384bdd5297e8084db7ffe90a1fa64947fd825ad7a54bbcb",
+        "id": "pull-cert-manager-acmesolver-image",
+        "imageParentDigest": "sha256:dbc7cc1354f603918e7c5af7f55a0a620537394452c93a565bde75c6f48e8837",
+        "kind": "pull",
+        "network": "default",
+        "outputType": "oci-image",
+        "platform": "linux/arm64",
+        "version": "1.21.1"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "pull-cert-manager-acmesolver-image"
+        ]
+      }
+    ],
+    "platform": "linux/arm64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "cert-manager-acmesolver-image/linux/arm64",
+  "platform": "linux/arm64",
+  "resolvedComponents": [
+    {
+      "Name": "cert-manager-acmesolver-image",
+      "commit": "24e33194fb39488eff2bbf10c6dc640f407cad44",
+      "fromSource": false,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:e5a8da10354cdd0225eb039c84ad3696d47282de18c21905a25bb3a392542b34",
+          "arm64": "sha256:9a90f4c4388ec122c384bdd5297e8084db7ffe90a1fa64947fd825ad7a54bbcb"
+        },
+        "evidence": {
+          "none": true
+        },
+        "image": "quay.io/jetstack/cert-manager-acmesolver:v1.21.1",
+        "imageParentDigest": "sha256:dbc7cc1354f603918e7c5af7f55a0a620537394452c93a565bde75c6f48e8837"
+      },
+      "repo": "https://github.com/cert-manager/cert-manager",
+      "sourceDateEpoch": 1785322488,
+      "tag": "v1.21.1"
+    }
+  ]
+}

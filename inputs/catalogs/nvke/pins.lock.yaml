@@ -19,17 +19,34 @@ artifacts:
       arm64: sha256:c8a8b6619aa84e0d93e880a23468b0f4bcb7c5711741a398d7ddaaf787f5496c
     imageParentDigest: sha256:13a5ba7c8e419c7fad740bb080674c33c40e6161d698a6cd5ab55f002edb00c8
     tag: v1.13.6
+  cert-manager-acmesolver-image:
+    digests:
+      amd64: sha256:e5a8da10354cdd0225eb039c84ad3696d47282de18c21905a25bb3a392542b34
+      arm64: sha256:9a90f4c4388ec122c384bdd5297e8084db7ffe90a1fa64947fd825ad7a54bbcb
+    imageParentDigest: sha256:dbc7cc1354f603918e7c5af7f55a0a620537394452c93a565bde75c6f48e8837
+    tag: v1.21.1
   cert-manager-cainjector-image:
     digests:
       amd64: sha256:1910ad7e134880e27d229e07affb43da1b07841a77f70c364f17467cb4e49bd9
       arm64: sha256:0c5930d51b9acc07b1d1f6befa46bdc3591fc52c0254f6209bf595eb5fdb3b7c
     imageParentDigest: sha256:ccf6b919ec0500745a47a910118f834f9636d0aac1ff221245cd2557ed8c7c98
     tag: v1.21.1
+  cert-manager-chart:
+    digests:
+      amd64: sha256:c27101f3f3e2349fb4a9e704316105bf7b52ad73b8c8257d3498ef7f2f6a4adc
+      arm64: sha256:c27101f3f3e2349fb4a9e704316105bf7b52ad73b8c8257d3498ef7f2f6a4adc
+    tag: v1.21.1
   cert-manager-controller-image:
     digests:
       amd64: sha256:4c2b5201fd66085b777dc6b256d96d7d346b6445404cec34db5f8aea86182cc5
       arm64: sha256:9a2807ada15c98aea85162bed3a9d602a5a4760206158661433be0b3ea133837
     imageParentDigest: sha256:416a2d76870d996460e62bd7f521bf14fa017be9e3e904aab92163a331fcb61a
+    tag: v1.21.1
+  cert-manager-startupapicheck-image:
+    digests:
+      amd64: sha256:15cafecd3d23a4fa2226185f78c4792914010b2713f59060a1b9b484029041e4
+      arm64: sha256:70a55b1c510c23e60767453633f925cef0434528e5130657f457d83769700863
+    imageParentDigest: sha256:d8ab6416e6e7303a86fa0a8daa82c94a8001f21c9d78eb2e7db20534e5d07ae8
     tag: v1.21.1
   cert-manager-webhook-image:
     digests:

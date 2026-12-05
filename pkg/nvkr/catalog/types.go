@@ -278,6 +278,8 @@ type Component struct {
 	// ToolchainImage is the pinned compiler. Native Go and Darwin Packer use a
 	// local semantic digest here and retain Linux vendoring images in the map.
 	ToolchainImage string `json:"toolchainImage,omitempty"`
+	// ToolchainTool selects a required internal OCI producer, never an image ID.
+	ToolchainTool string `json:"toolchainTool,omitempty"`
 	// ToolchainImages is the resolved per-execution-arch toolchain set. Ordinary
 	// compilation selects the target arch. Linux VM compilation selects the host
 	// architecture independently from the guest. Native Darwin VM preparation

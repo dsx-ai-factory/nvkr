@@ -1,0 +1,127 @@
+{
+  "buildDigest": "sha256:e2f490077fee1a1ba3dbff2af64a89631c5e5a94f3d827d2022958876d1304f9",
+  "catalogDigest": "sha256:58a3bc355de5c19ad8fbc44f9066d2ad9d265312a6402ef74af267822d207341",
+  "components": [
+    "capnico-chart-runtime"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifactPath": "out/chart-runtime.oci.tar",
+        "builderType": "buildkit-rootless",
+        "command": [
+          "sh",
+          "-euc",
+          {
+            "file": ".github/nvkr-plan-store/scripts/capnico-chart-runtime/build@5bc0d7125d15.sh"
+          }
+        ],
+        "component": "capnico-chart-runtime",
+        "env": [
+          {
+            "name": "CGO_ENABLED",
+            "value": "0"
+          },
+          {
+            "name": "GOAMD64",
+            "value": "v1"
+          },
+          {
+            "name": "GOARCH",
+            "value": "amd64"
+          },
+          {
+            "name": "GOFLAGS",
+            "value": "-trimpath -buildvcs=false"
+          },
+          {
+            "name": "GOOS",
+            "value": "linux"
+          },
+          {
+            "name": "GOTOOLCHAIN",
+            "value": "local"
+          },
+          {
+            "name": "LC_ALL",
+            "value": "C"
+          },
+          {
+            "name": "SOURCE_DATE_EPOCH",
+            "value": "1789170151"
+          },
+          {
+            "name": "TZ",
+            "value": "UTC"
+          }
+        ],
+        "id": "build-capnico-chart-runtime",
+        "kind": "build",
+        "needs": [
+          "fetch-source-dd9e8997ac5820a246ca1cb74549be46e3ee7669a17d947a754b45eff552246b"
+        ],
+        "network": "default",
+        "outputType": "oci-image",
+        "platform": "linux/amd64",
+        "sourceCommit": "30882520888ab7bb75d125cb7bb9aa89e48acd6a",
+        "sourceDest": "source-dd9e8997ac5820a246ca1cb74549be46e3ee7669a17d947a754b45eff552246b",
+        "sourceReadOnly": true,
+        "sourceTreeHash": "4bc81a40160d655bddaadc1b96f9413703351b0e",
+        "toolchain": "moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4",
+        "vendorSpecDigest": "sha256:c5d8e2b1623e31ad8864aa9b8cf823cca004f3f45fa490a18f63aaf839216c62",
+        "version": "0.0.45",
+        "workdir": "/src",
+        "writeDir": "out"
+      },
+      {
+        "commit": "30882520888ab7bb75d125cb7bb9aa89e48acd6a",
+        "dest": "source-dd9e8997ac5820a246ca1cb74549be46e3ee7669a17d947a754b45eff552246b",
+        "id": "fetch-source-dd9e8997ac5820a246ca1cb74549be46e3ee7669a17d947a754b45eff552246b",
+        "kind": "fetch",
+        "network": "default",
+        "repo": "https://github.com/dsx-ai-factory/cluster-api-provider-nico",
+        "treeHash": "4bc81a40160d655bddaadc1b96f9413703351b0e",
+        "vendorImage": "moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4",
+        "vendorSpecDigest": "sha256:c5d8e2b1623e31ad8864aa9b8cf823cca004f3f45fa490a18f63aaf839216c62"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "build-capnico-chart-runtime"
+        ]
+      }
+    ],
+    "platform": "linux/amd64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "internal/capnico-chart-runtime",
+  "platform": "linux/amd64",
+  "resolvedComponents": [
+    {
+      "Name": "capnico-chart-runtime",
+      "artifactPath": "out/chart-runtime.oci.tar",
+      "buildCommand": [
+        "sh",
+        "-euc",
+        {
+          "file": ".github/nvkr-plan-store/scripts/capnico-chart-runtime/build@240711738a54.sh"
+        }
+      ],
+      "builderType": "buildkit-rootless",
+      "commit": "30882520888ab7bb75d125cb7bb9aa89e48acd6a",
+      "fromSource": true,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "repo": "https://github.com/dsx-ai-factory/cluster-api-provider-nico",
+      "sourceDateEpoch": 1789170151,
+      "tag": "v0.0.45",
+      "toolchainImage": "moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4",
+      "treeHash": "4bc81a40160d655bddaadc1b96f9413703351b0e",
+      "writeDir": "out"
+    }
+  ]
+}

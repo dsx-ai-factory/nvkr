@@ -24,110 +24,70 @@ outputs:
   - nktp-collector-image
   format: oci
   name: nktp-collector-image
-  platform: linux/amd64
-- catalog:
-    base: ../../catalogs/nvke
-  components:
-  - nktp-collector-image
-  format: oci
-  name: nktp-collector-image-arm64
-  platform: linux/arm64
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - catalog:
     base: ../../catalogs/nvke
   components:
   - nktp-kube-state-metrics-image
   format: oci
   name: nktp-kube-state-metrics-image
-  platform: linux/amd64
-- catalog:
-    base: ../../catalogs/nvke
-  components:
-  - nktp-kube-state-metrics-image
-  format: oci
-  name: nktp-kube-state-metrics-image-arm64
-  platform: linux/arm64
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - catalog:
     base: ../../catalogs/nvke
   components:
   - nktp-kubectl-image
   format: oci
   name: nktp-kubectl-image
-  platform: linux/amd64
-- catalog:
-    base: ../../catalogs/nvke
-  components:
-  - nktp-kubectl-image
-  format: oci
-  name: nktp-kubectl-image-arm64
-  platform: linux/arm64
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - catalog:
     base: ../../catalogs/nvke
   components:
   - nktp-lgtm-image
   format: oci
   name: nktp-lgtm-image
-  platform: linux/amd64
-- catalog:
-    base: ../../catalogs/nvke
-  components:
-  - nktp-lgtm-image
-  format: oci
-  name: nktp-lgtm-image-arm64
-  platform: linux/arm64
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - catalog:
     base: ../../catalogs/nvke
   components:
   - nktp-metrics-server-image
   format: oci
   name: nktp-metrics-server-image
-  platform: linux/amd64
-- catalog:
-    base: ../../catalogs/nvke
-  components:
-  - nktp-metrics-server-image
-  format: oci
-  name: nktp-metrics-server-image-arm64
-  platform: linux/arm64
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - catalog:
     base: ../../catalogs/nvke
   components:
   - nktp-node-exporter-image
   format: oci
   name: nktp-node-exporter-image
-  platform: linux/amd64
-- catalog:
-    base: ../../catalogs/nvke
-  components:
-  - nktp-node-exporter-image
-  format: oci
-  name: nktp-node-exporter-image-arm64
-  platform: linux/arm64
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - catalog:
     base: ../../catalogs/nvke
   components:
   - nktp-operator-image
   format: oci
   name: nktp-operator-image
-  platform: linux/amd64
-- catalog:
-    base: ../../catalogs/nvke
-  components:
-  - nktp-operator-image
-  format: oci
-  name: nktp-operator-image-arm64
-  platform: linux/arm64
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - catalog:
     base: ../../catalogs/nvke
   components:
   - nktp-target-allocator-image
   format: oci
   name: nktp-target-allocator-image
-  platform: linux/amd64
-- catalog:
-    base: ../../catalogs/nvke
-  components:
-  - nktp-target-allocator-image
-  format: oci
-  name: nktp-target-allocator-image-arm64
-  platform: linux/arm64
+  platforms:
+  - linux/amd64
+  - linux/arm64
 sbomTool: syft-module-tags
