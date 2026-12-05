@@ -101,7 +101,7 @@ func TestPreparedSourceIgnoresProcessUmask(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mask := range []string{"002", "077"} {
+	for _, mask := range []string{"002", "022", "077"} {
 		t.Run(mask, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 			defer cancel()

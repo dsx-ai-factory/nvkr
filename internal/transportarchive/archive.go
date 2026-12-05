@@ -19,6 +19,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -958,6 +959,19 @@ func unpackSource(ctx context.Context, file io.Reader, rootAbs string, cleanAllo
 			}
 			if err := stageRoot.Symlink(header.Linkname, filepath.FromSlash(name)); err != nil {
 				return e.Wrap(e.CodeVerifyFailed, err, "creating transport symlink %s", name)
+			}
+			// Darwin filters symlink permissions through the creating umask.
+			// Restore the recorded mode through its held parent without following
+			// the target. Linux symlink permissions are fixed.
+			if runtime.GOOS == "darwin" {
+				parent, err := stageRoot.Open(filepath.Dir(filepath.FromSlash(name)))
+				if err != nil {
+					return e.Wrap(e.CodeVerifyFailed, err, "opening transport symlink parent %s", name)
+				}
+				modeErr := unix.Fchmodat(int(parent.Fd()), filepath.Base(name), uint32(header.Mode)&0o777, unix.AT_SYMLINK_NOFOLLOW)
+				if err := errors.Join(modeErr, parent.Close()); err != nil {
+					return e.Wrap(e.CodeVerifyFailed, err, "setting transport symlink mode %s", name)
+				}
 			}
 		default:
 			return e.New(e.CodeVerifyFailed, "transport path %s has forbidden tar type %d", name, header.Typeflag)

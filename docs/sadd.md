@@ -601,9 +601,9 @@ ADR-18's source preparation authenticates the parent commit/tree and complete de
 then independently fetches and verifies every locked child. Ordered catalog patches repair upstream files before
 closure hashing. Fetch/build identities and receipts bind the complete preparation; restored-source inspection
 re-hashes restored Git objects and reconstructs the pinned trees and patches before accepting their closure.
-Prepared sources require complete child declarations; ordinary local sources refuse submodules, while the
-pre-existing held hosted route only disables recursive Git. Absolute, escaping and dangling symlinks are
-preserved as exact link text without following them; source copying and archive restore refuse traversal
+Prepared sources require complete child declarations; ordinary sources admit only absent or empty gitlink
+paths, omit them from the closure, and record and warn about those omissions. Absolute, escaping and dangling
+symlinks are preserved as exact link text without following them; source copying and archive restore refuse traversal
 through symlinked directories.
 Local Git contracts do not establish hosted NICo build or installation acceptance.
 

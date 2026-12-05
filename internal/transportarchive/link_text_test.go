@@ -25,9 +25,10 @@ func TestUnpackSourceLinkTextAdmission(t *testing.T) {
 			carrier := filepath.Join(t.TempDir(), "source.tar")
 			// GNU tar can encode arbitrary link bytes; Pack cannot produce the
 			// invalid case, so exercise an independently authored carrier.
+			// Darwin enforces link permissions, so retain a readable recorded mode.
 			writeTestTar(t, carrier, []*tar.Header{
 				{Name: "source/", Typeflag: tar.TypeDir, Mode: 0o755},
-				{Name: "source/link", Typeflag: tar.TypeSymlink, Linkname: row.target, Format: tar.FormatGNU},
+				{Name: "source/link", Typeflag: tar.TypeSymlink, Mode: 0o755, Linkname: row.target, Format: tar.FormatGNU},
 			})
 			restored := t.TempDir()
 			err := Unpack(t.Context(), carrier, restored, []string{"source"})

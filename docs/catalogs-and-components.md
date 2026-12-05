@@ -101,8 +101,10 @@ Keep coordinated source roles aligned through a reviewed complete-lock update. A
 `pinnedBy` only when its owner explicitly maps an upstream version file to that member. See
 [catalog maintenance](catalog-maintenance.md) and [the pin-set example](generic-pin-set-example.md).
 
-A Git source with submodules declares every gitlink in `submodules`, mapping its relative path to a
-separately declared and locked source. Nested submodules repeat that declaration on their immediate parent.
+A Git source that includes submodule contents declares every gitlink in `submodules`, mapping its relative
+path to a separately declared and locked source. Without preparation, ordinary sources omit absent or empty
+gitlink paths, record and warn about the omissions, and refuse populated gitlinks. Nested submodules repeat
+the inclusion declaration on their immediate parent.
 The selected child commit must match the gitlink; the repository must match the pinned `.gitmodules` URL.
 Upstream branch labels do not select revisions. Hosted child acquisition uses public repositories only.
 
