@@ -32,6 +32,8 @@ func TestLocalObjectAccessRequiresTemporaryIdentityAndCA(t *testing.T) {
 	server := httptest.NewTLSServer(nil)
 	server.Close()
 	directory := t.TempDir()
+	// A valid CA exists at the relative path, so only the absolute-path guard can refuse it.
+	t.Chdir(directory)
 	ca := filepath.Join(directory, "ca.pem")
 	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0o600); err != nil {
 		t.Fatal(err)
@@ -160,19 +162,21 @@ func TestLocalObjectEndpointProbeUsesOnlyTheAdmittedCA(t *testing.T) {
 	strange.StartTLS()
 	defer strange.Close()
 	for _, tc := range []struct {
-		name, endpoint, serving string
-		roots                   *x509.CertPool
-		cancel                  bool
-		code                    nvkrerr.Code
+		name, first, endpoint, serving string
+		roots                          *x509.CertPool
+		cancel                         bool
+		code                           nvkrerr.Code
 	}{
-		{"trusted endpoint", server.URL, "", trusted, false, ""},
-		{"another CA", server.URL, "", untrusted, false, nvkrerr.CodeTrustPolicyMissing},
-		{"closed endpoint", closed.URL, "", trusted, false, nvkrerr.CodeUnavailable},
+		{"trusted endpoint", "", server.URL, "", trusted, false, ""},
+		{"another CA", "", server.URL, "", untrusted, false, nvkrerr.CodeTrustPolicyMissing},
+		{"closed endpoint", "", closed.URL, "", trusted, false, nvkrerr.CodeUnavailable},
+		// A trusted first destination must not end the probe before the second.
+		{"closed endpoint after a trusted one", server.URL, closed.URL, "", trusted, false, nvkrerr.CodeUnavailable},
 		// Canceling the Run during the handshake is not the endpoint's failure.
-		{"Run canceled during the probe", "https://" + silent.Addr().String(), "", trusted, true, nvkrerr.CodeTimeout},
-		{"trusted distinct serving origin", server.URL, serving.URL, trusted, false, ""},
-		{"closed serving origin", server.URL, closed.URL, trusted, false, nvkrerr.CodeUnavailable},
-		{"untrusted serving origin", server.URL, strange.URL, trusted, false, nvkrerr.CodeTrustPolicyMissing},
+		{"Run canceled during the probe", "", "https://" + silent.Addr().String(), "", trusted, true, nvkrerr.CodeTimeout},
+		{"trusted distinct serving origin", "", server.URL, serving.URL, trusted, false, ""},
+		{"closed serving origin", "", server.URL, closed.URL, trusted, false, nvkrerr.CodeUnavailable},
+		{"untrusted serving origin", "", server.URL, strange.URL, trusted, false, nvkrerr.CodeTrustPolicyMissing},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
@@ -185,6 +189,11 @@ func TestLocalObjectEndpointProbeUsesOnlyTheAdmittedCA(t *testing.T) {
 			if tc.serving != "" {
 				plan.Environment.Publication.ObjectStores[0].Serving = &definition.BootServing{Origin: tc.serving}
 			}
+			if tc.first != "" {
+				stores := &plan.Environment.Publication.ObjectStores
+				*stores = append(localObjectTestPlan(tc.first).Environment.Publication.ObjectStores, *stores...)
+				(*stores)[0].Name = "first"
+			}
 			err := probeLocalObjectEndpoints(ctx, plan, tc.roots)
 			if tc.code == "" {
 				if err != nil {
@@ -196,6 +205,9 @@ func TestLocalObjectEndpointProbeUsesOnlyTheAdmittedCA(t *testing.T) {
 			// The S3 endpoint passed, so the refusal names the serving origin.
 			if tc.serving != "" && !strings.Contains(err.Error(), "boot serving origin "+tc.serving) {
 				t.Fatalf("refusal does not name the serving origin: %v", err)
+			}
+			if tc.first != "" && !strings.Contains(err.Error(), tc.endpoint) {
+				t.Fatalf("error does not name the failing endpoint %s: %v", tc.endpoint, err)
 			}
 		})
 	}
