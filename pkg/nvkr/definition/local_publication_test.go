@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"regexp"
 	"strings"
 	"testing"
@@ -48,7 +49,7 @@ func TestLocalPublicationEnvironmentAdmission(t *testing.T) {
 			x.APIVersion = EnvironmentObjectStoresAPIVersion
 			x.Publication.ObjectStores = []ObjectStoreDestination{{Name: "local", Provider: "s3", S3: &S3ObjectStoreDestination{
 				Region: "us-east-1", Endpoint: endpoint, Bucket: "synthetic", Prefix: "nvke", Addressing: "path",
-				ExpectedBucketOwner: "123456789012", RoleRef: "github:S3_PUBLISH_ROLE"}}}
+				ExpectedBucketOwner: "123456789012"}}}
 		}
 	}
 	for _, tc := range []struct {
@@ -69,6 +70,15 @@ func TestLocalPublicationEnvironmentAdmission(t *testing.T) {
 		{"registry credential", func(x *Environment) {
 			x.Publication.Anonymous, x.Publication.CredentialRef = false, "github:REGISTRY"
 		}, e.CodeEngineCapability},
+		{"object store workload role", func(x *Environment) {
+			objectStore("https://127.0.0.1:9000")(x)
+			x.Publication.ObjectStores[0].S3.RoleRef = "github:S3_PUBLISH_ROLE"
+		}, e.CodeTrustPolicyMissing},
+		{"object store owner reference", func(x *Environment) {
+			objectStore("https://127.0.0.1:9000")(x)
+			x.Publication.ObjectStores[0].S3.ExpectedBucketOwner, x.Publication.ObjectStores[0].S3.ExpectedBucketOwnerRef = "", "github:S3_BUCKET_OWNER"
+		}, e.CodeTrustPolicyMissing},
+		// The profile requires a literal loopback endpoint (ADR-18 §8).
 		{"default object store endpoint", objectStore(""), e.CodeEngineCapability},
 		{"remote object store", objectStore("https://s3.example.test"), e.CodeEngineCapability},
 		{"named loopback object store", objectStore("https://localhost:9000"), e.CodeEngineCapability},
@@ -175,5 +185,91 @@ func TestLocalPublicationRegistryRefusalOmitsUserinfo(t *testing.T) {
 	requireCode(t, err, e.CodeEngineCapability)
 	if strings.Contains(err.Error(), "synthetic-secret") {
 		t.Fatalf("registry refusal echoed authored userinfo: %v", err)
+	}
+}
+
+// A profile boot destination serves anonymous readers from a literal loopback
+// origin; bearer readers and other origins are refused before any work.
+func TestLocalPublicationBootServing(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		serving BootServing
+		ok      bool
+	}{
+		{"anonymous loopback", BootServing{Profile: BootServingProfile, Origin: "https://127.0.0.1:9000", Prefix: "/boot", ReaderMode: "anonymous"}, true},
+		{"bearer reader", BootServing{Profile: BootServingProfile, Origin: "https://127.0.0.1:9000", Prefix: "/boot", ReaderMode: "bearer", CredentialRef: "github:BOOT_READER"}, false},
+		{"remote origin", BootServing{Profile: BootServingProfile, Origin: "https://boot.example.test", Prefix: "/boot", ReaderMode: "anonymous"}, false},
+		{"named loopback origin", BootServing{Profile: BootServingProfile, Origin: "https://localhost:9000", Prefix: "/boot", ReaderMode: "anonymous"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			x := localPublicationFixture(t)
+			serving := tc.serving
+			x.Publication.ObjectStores = []ObjectStoreDestination{{Name: "boot", Mode: ObjectStoreBootMode, Provider: "s3", Serving: &serving,
+				S3: &S3ObjectStoreDestination{Region: "us-east-1", Endpoint: "https://127.0.0.1:9000", Bucket: "synthetic", Prefix: "boot",
+					Addressing: "path", ExpectedBucketOwner: "123456789012"}}}
+			err := x.validateLocalPublication()
+			if tc.ok {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			var coded *e.Error
+			if !errors.As(err, &coded) || coded.Code != e.CodeEngineCapability {
+				t.Fatalf("want %s, got %v", e.CodeEngineCapability, err)
+			}
+		})
+	}
+}
+
+// Disk evidence outside native ARC is admitted only in the test-only mock
+// build; production builds keep refusing it under the local profile.
+func TestDiskEvidenceOutsideARCIsMockOnly(t *testing.T) {
+	x := localPublicationFixture(t)
+	x.DiskEvidence = "build-provenance-v1"
+	err := x.validateDiskEvidence()
+	if localBootMockBuild {
+		if err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	var coded *e.Error
+	if !errors.As(err, &coded) || coded.Code != e.CodeEngineCapability {
+		t.Fatalf("production build admitted disk evidence outside native ARC: %v", err)
+	}
+}
+
+// Outside native ARC no build can complete installed-package inspection, so
+// the mode is refused at admission rather than at the disk's completion.
+func TestInstalledPackageEvidenceNeedsNativeARC(t *testing.T) {
+	for _, edit := range []func(*Environment){
+		func(x *Environment) { x.DiskEvidence = "installed-packages-v1" },
+		func(x *Environment) { x.DiskEvidenceOverrides = map[string]string{"disk": "installed-packages-v1"} },
+		// Two refused overrides: the first in name order is reported on every run.
+		func(x *Environment) {
+			x.DiskEvidenceOverrides = map[string]string{"alpha": "installed-packages-v1", "beta": "bogus-v9"}
+		},
+	} {
+		x := localPublicationFixture(t)
+		edit(&x)
+		var coded *e.Error
+		err := x.validateDiskEvidence()
+		if !errors.As(err, &coded) || coded.Code != e.CodeEngineCapability {
+			t.Fatalf("installed-package evidence admitted outside native ARC: %v", err)
+		}
+		// The mock profile names the refused mode and its own build-provenance limit.
+		if localBootMockBuild && (!strings.Contains(err.Error(), `"installed-packages-v1"`) || !strings.Contains(err.Error(), "build-provenance-v1 only")) {
+			t.Fatalf("mock profile refusal does not name the mode and its limit: %v", err)
+		}
+		// With two refused overrides, the first in name order is the one named.
+		if _, two := x.DiskEvidenceOverrides["alpha"]; two && localBootMockBuild && !strings.Contains(err.Error(), `override "alpha"`) {
+			t.Fatalf("mock profile refusal does not name the first refused output: %v", err)
+		}
+		for range 50 {
+			if again := x.validateDiskEvidence(); again.Error() != err.Error() {
+				t.Fatalf("refusal changed between runs: %v then %v", err, again)
+			}
+		}
 	}
 }

@@ -296,7 +296,10 @@ The S3 configuration contains explicit `region`, `bucket`, nonempty literal rela
 a literal twelve-digit `expectedBucketOwner` or an `expectedBucketOwnerRef` of the form
 `github:VARIABLE_NAME`, and a `roleRef` of the form `github:VARIABLE_NAME`. Optional `endpoint` is an HTTPS
 origin; `addressing` is `virtual` or `path`. Omission selects the SDK's regional AWS endpoint and virtual
-addressing. The role reference resolves a protected workflow variable, never a credential value in a Plan.
+addressing. The role reference resolves a protected workflow variable, never a credential value in a Plan. Under
+the ADR-18 §8 local publication profile a destination omits `roleRef`, authors a literal `expectedBucketOwner`
+and names a literal-loopback HTTPS `endpoint`; its temporary identity and CA are run-time inputs
+([local publication profile](#local-publication-profile)).
 The owner is a pin sent with every S3 call, not a credential. A literal is reviewed with the Environment and
 is part of the Plan identity. A reference keeps the account ID out of a public repository: the generator binds
 the named workflow variable on the one publication job that writes the destination, the Plan records only the
@@ -310,7 +313,8 @@ success. A normal generated publish operation follows the original aggregate ver
 provider-job finalizer requires its success alongside every original operation. Missing or failed publication
 fails the Run. The publisher reauthenticates the exact whole-Plan input receipt and every original output
 before copying. It admits original signing, hosted execution on Linux or the local publication profile, destination
-and budgets before writes. Local-profile object-store publication is deferred and refused before work.
+and budgets before writes. Under the local publication profile each copy, including the selective boot phases, runs in the local Run
+with run-time credentials.
 Development Environments reject object-store destinations before catalog or generation work.
 OCI remains required as the source; this does not satisfy a selected unavailable APT publication transport.
 Old inputs retain their original canonical bytes and logical Build identities. No new Definition, Run,
@@ -470,8 +474,8 @@ The compiler fixes complete OCI membership and an acyclic graph before work, inc
 executable boundary; equal bytes/Build Digests never authorize siblings. Selection/destination/serving configuration binds
 Environment/Plan; render Build follows §1. Mapping changes require new render bytes/identities, never rewrites. No late members may attach.
 
-Admit only GitHub Linux, keyless signing and `publication.mode: per-output-v1`; reject local/dry-run, development, Tekton
-and aggregate-only routes. A Definition declaring rendering fails before partial output on other routes or without selective destinations.
+Admit only GitHub Linux, keyless signing and `publication.mode: per-output-v1`, or the local publication profile below
+with its ephemeral-key signer; reject other local and dry-run Runs, development, Tekton and aggregate-only routes. A Definition declaring rendering fails before partial output on other routes or without selective destinations.
 Selective publication without rendering skips only render/sign.
 Before I/O, admit signer/evidence policy, capabilities, serving/read access and resource/session limits. Inherit the S3
 rules above. Unsupported routes/stronger policy use `CodeEngineCapability`, malformed selection the owning input code,
@@ -1008,8 +1012,8 @@ or consumption boundary still authenticates its exact bytes. SBOM attestation an
 for release remain on generic hosted runners, outside the ARC producer boundary. The destination stage
 writer is the explicit producer-side exception above.
 
-The explicit GitHub-only `publication.mode: per-output-v1` uses one output-local publication route per
-required output, retaining the full compiled Plan. Each route observes its exact payload and producer records,
+The explicit `publication.mode: per-output-v1` runs on GitHub or under the local publication profile. It uses one
+output-local publication route per required output, retaining the full compiled Plan. Each route observes its exact payload and producer records,
 stages the output, reads it back independently, attests its required SBOMs, publishes the evidence, then signs and verifies its own metadata root
 at `<prefix>/releases-<output>`. These roots are internal publication handoffs, not additional product outputs.
 Their signed metadata binds the exact Plan digest and workflow invocation, including run attempt.
@@ -1098,8 +1102,8 @@ requires the fixed production writer policy on both the publication and every ta
 credentials and permissions; the platform-token profile does not implicitly authorize that qualification pair.
 Signed development uses the dedicated credential profile until the per-attempt mechanism below is specified
 and implemented. Legacy publication without this mode
-retains its full-closure assembly/finalization path. Local
-execution and dry-run signing do not admit the new mode. Interrupted production runs can leave independently
+retains its full-closure assembly/finalization path. Local execution admits the new mode only under the local
+publication profile, whose Run has one invocation and no retry reuse; dry-run signing does not admit it. Interrupted production runs can leave independently
 published outputs; no production cross-run reuse, rollback, retention protocol or atomic multi-repository
 transaction is added.
 
@@ -1408,18 +1412,31 @@ separate external evidence.
 The local profile of ADR-18 §8 drives the same publication, referrer, signing, pull-back verification and
 object-store operations as hosted execution, against a loopback OCI registry and loopback S3-compatible
 store. Plain HTTP and anonymous access are admitted for the loopback registry only. Object-store
-destinations will use HTTPS with an explicitly declared certificate authority and explicit temporary
-credentials supplied at run time; no workload-identity exchange occurs and no role reference is resolved.
-The Environment schema does not yet admit that certificate authority, and destinations still carry the
-hosted role reference.
+destinations use HTTPS. The operator supplies the endpoint's certificate authority and an explicit temporary
+identity at run time; the authority is the only trust for that endpoint. No workload-identity exchange
+occurs, and a profile destination omits the role reference, which every other route requires, and authors a
+literal expected bucket owner, since a local Run has no variables to resolve a reference from. Like the
+signing key, neither the authority nor the credentials enter the Environment, Plan or any record.
+The Run's publish, sign and copy operations name one Run-wide local invocation, which the copy joins.
+
+The profile also admits `per-output-v1` and `selective-boot-v1` destinations. Both selective boot phases run
+in the local Run with the same bodies as the hosted phase jobs, under the profile's key policy in the
+`unqualified-local-execution` lane, the run-time S3 identity and authority above, and anonymous serving from a
+literal-loopback origin; a bearer serving reader is refused. The key policy's trust is the configured public key, so
+no keyless trust root is acquired. Hosted selective boot rules are unchanged.
 
 Local publications are disposable. They establish interoperability of the publication code with the
 selected local services. They are not provider acceptance, production-registry acceptance, a development
 publication or a release. A consumer policy pinned to a hosted identity rejects them. Their lane is
 `unqualified-local-execution`.
 
-Status: Environment admission of loopback destinations is implemented. Local publication, signing,
-pull-back verification and object-store operation under the profile are deferred and refused before work.
+Status: Environment admission of loopback destinations, aggregate-route and per-output publication with
+ephemeral-key signing and pull-back verification, the full-mirror copy and its S3-only consumption, and both
+selective boot phases with S3-only selected consumption in the local lane are implemented. No producer emits an
+imager boot binding yet (#516), and local disk packaging needs the deferred grouped executor and a KVM host, so
+the local proof makes two test-only substitutions that release builds do not contain: a mock disk producer, and
+an imager boot binding synthesized from the Environment's own boot selection. The local proof shows the consumer
+authenticating and returning that binding, not a producer emitting it.
 
 ### 7. Operator release registration — deferred
 

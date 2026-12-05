@@ -143,11 +143,39 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 		CompileInputs: prepared.inputs,
 		Jobs:          options.Jobs, Runtime: options.Runtime, Go: options.Go, Publish: options.Publish,
 		DryRun: options.DryRun, Verbose: options.Verbose, Stdout: options.Stdout, Stderr: options.Stderr, Activity: options.Activity, Progress: options.Progress}
+	environment := prepared.plan.Environment
+	objectCopy := environment.LocalPublication != nil && environment.Publication != nil &&
+		len(environment.Publication.ObjectStores) != 0 && options.Publish && !options.DryRun
+	var access localObjectAccess
+	if objectCopy {
+		factoryOptions.ObjectPublication = localObjectPublication(&access, options.Stdout)
+	}
 	// Workspace-independent admission always precedes immutable attempt
 	// reservation. RunLocal owns only the later held-workspace, capacity, and
 	// KVM admission for disk plans.
 	if err := deps.admitLocal(ctx, prepared.plan, factoryOptions); err != nil {
 		return nil, err
+	}
+	if options.DiskInspection != nil && !options.DryRun {
+		// A publishing per-output Run finalizes from its reference release, which
+		// carries no installed inventories; refuse the request before any work.
+		if factory.PerOutputPublication(prepared.plan) && options.Publish {
+			return nil, e.New(e.CodeEngineCapability, "installed-package disk inspection is not available for a publishing per-output local Run")
+		}
+		if err := deps.admitInspection(ctx, prepared.plan, options.DiskInspection); err != nil {
+			return nil, err
+		}
+	}
+	// Run-time S3 access is read only for an admitted Plan, host, signer and
+	// inspection request, and its endpoint is probed before the attempt is reserved.
+	if objectCopy {
+		var err error
+		if access, err = admitLocalObjectAccess(os.Getenv, localObjectLifetime(prepared.plan)); err != nil {
+			return nil, err
+		}
+		if err := probeLocalObjectEndpoints(ctx, prepared.plan, access.roots); err != nil {
+			return nil, err
+		}
 	}
 	mode := "local"
 	if options.DryRun {
@@ -160,11 +188,6 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 		}
 		description := prepared.Description()
 		return &description, nil
-	}
-	if options.DiskInspection != nil {
-		if err := deps.admitInspection(ctx, prepared.plan, options.DiskInspection); err != nil {
-			return nil, err
-		}
 	}
 	if !options.DryRun {
 		if err := os.MkdirAll(root, 0o700); err != nil {
@@ -218,6 +241,9 @@ func executeLocalWithDependencies(ctx context.Context, prepared *PreparedRun, op
 	defer func() { _ = result.Close() }()
 	runForObservation := prepared.Description()
 	runForObservation.Lane = result.QualificationLane()
+	if factory.PerOutputPublication(prepared.plan) && options.Publish {
+		return finalizeLocalReferenceRelease(ctx, recordPath, &runForObservation, prepared.plan, result, options.Progress, deps)
+	}
 	options.Progress.SetPhase("observation")
 	if prepared.inputs != "" {
 		if err := retainLocalDiskMaterials(ctx, workspace, prepared, result); err != nil {

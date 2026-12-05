@@ -71,6 +71,11 @@ func TestPinnedToolAuthoredStaging(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, code: e.CodeVerifyFailed},
+		{name: "directory special bits", change: func(t *testing.T, root string) {
+			if err := os.Chmod(filepath.Join(root, "recipes/empty"), 0555|os.ModeSticky); err != nil {
+				t.Fatal(err)
+			}
+		}, code: e.CodeVerifyFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			node := pinnedToolNode([]byte("tool"))
@@ -139,6 +144,15 @@ func TestPinnedToolAuthoredNestedMaterial(t *testing.T) {
 	}
 	if err := verifyPinnedToolFiles(t.Context(), staged); err != nil {
 		t.Fatal(err)
+	}
+	for _, name := range []string{"recipes", "recipes/artifacts"} {
+		info, err := os.Stat(filepath.Join(staged.root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0555 {
+			t.Fatalf("directory %s mode = %o, want 555", name, info.Mode().Perm())
+		}
 	}
 	node.Materials[0].Component = "sibling"
 	parent := t.TempDir()

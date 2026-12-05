@@ -111,13 +111,14 @@ metadata or missing evidence. Payload integrity remains outside browsing's scope
 Shared evidence keeps its complete list of output memberships in text and JSON even when only one output is
 shown. Evidence references identify the exact manifest under the derived owning output repository.
 
-## Filter by kind and platform
+## Filter by output format and platform
 
 ```sh
-bin/nvkr release browse --reference "$RELEASE_REF" --kind oci --platform linux/arm64
+bin/nvkr release browse --reference "$RELEASE_REF" --output-format oci --platform linux/arm64
 ```
 
-`--kind` takes one exact output kind (`apt-repository`, `bundle-oci`, `debian-package`, `disk-image`,
+`--kind` remains a deprecated alias of `--output-format`.
+`--output-format` takes one exact output format (`apt-repository`, `bundle-oci`, `debian-package`, `disk-image`,
 `executable`, `helm-oci` or `oci`). `--platform` takes one exact supported `OS/ARCH`. Filters intersect with
 each other and with `--output`; an exact name that does not satisfy the filters fails instead of being dropped.
 A native output matches its recorded platform. An aggregate OCI image matches when it contains a child for the
