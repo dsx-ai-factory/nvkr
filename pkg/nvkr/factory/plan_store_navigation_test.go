@@ -150,6 +150,9 @@ func TestPlanStoreLegacyOwnerWithoutSharedRecords(t *testing.T) {
 		if err := WriteGeneratedBundle(t.Context(), root, bundle); err != nil {
 			t.Fatal(err)
 		}
+		if err := CheckGeneratedBundle(t.Context(), root, bundle); err != nil {
+			t.Fatal("generated bundle failed its exact check", err)
+		}
 	}
 	if err := CheckGeneratedBundle(t.Context(), root, bundles[1]); err != nil {
 		t.Fatal("generated index rejected its retained legacy owner", err)

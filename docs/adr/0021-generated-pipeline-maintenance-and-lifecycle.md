@@ -133,13 +133,12 @@ The target generated-run v2 commit manifest lists each owned file's safe relativ
 and workflow path. It stores no per-file hashes, Plan Digest or workflow digest. It is written last and
 never lists itself. No self-referential identity is permitted.
 
-Phase 2 means the merge-friendly storage change defined in this section. It is an accepted target
-contract, not a statement that its implementation is on `main`. At this decision's review, the v2/v4
-readers, on-demand `run index` command, merge-gate Plan identity report and index artifact, and
-merge-equivalence tests are still separate open changes. Index removal and writer activation have not
-landed either. Until those last two changes land, generation emits generated-run v1 with per-file
-hashes and Plan/workflow digests, qualification v1 and Plan tree v3 with `graphDigest`; it writes,
-checks and requires the committed navigation index and per-job index comments.
+Phase 2 means the merge-friendly storage change defined in this section. This revision removes the
+committed navigation index and per-job index comments. It includes the v2/v4 readers, on-demand
+`run index` command, merge-gate Plan identity report and index artifact, and merge-equivalence tests.
+These statements describe this revision, not whether it has landed on `main`.
+Writer activation remains a separate held change: generation still emits generated-run v1 with
+per-file hashes and Plan/workflow digests, qualification v1 and Plan tree v3 with `graphDigest`.
 The regeneration day is the maintainer-announced date for landing index removal and writer activation
 back to back, then regenerating affected open branches once. Both changes remain held for that date.
 The migration separates the following concerns:
