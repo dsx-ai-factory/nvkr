@@ -7,7 +7,7 @@ A generated Plan is a frozen record of the selected inputs and operations. GitHu
 Start at an execution job in `.github/workflows/nvkr-run-nvke.yml`. Its `Producer commands` comment names `.github/nvkr-plan-store/index.json` and the job key. In that index:
 
 1. Find the job key under `jobs`. Each variant lists its `workflows`: bundle names and actual workflow files, including partition workers. Identical operations share one variant across bundles.
-2. Each `operations` entry names the factory `node` and execution `step`. A disk job has several operations under its shared `run-disk` step. Composite actions can contain the step; follow the workflow's local `uses` path to inspect its wrapper.
+2. Each `operations` entry names the factory `node` and execution `step`. A disk job has several operations under its shared `run-disk` step. A Run-built runtime job uses `run-runtime` to retain the original production receipt through every consumer, including fixed verification. Composite actions can contain the step; follow the workflow's local `uses` path to inspect its wrapper.
 3. `target`, `producer` and `record` identify the frozen producer instruction. `scripts` lists its exact raw script files. Open `record` for the ordered command operands, inline component configuration, source pins, environment, working directory, network, material and toolchain bindings. Operations without a producer execute NVKR's typed helpers rather than a catalog script.
 4. Find a script's store-relative `file` under `objects` in the same index to see its full SHA-256 and every bundle sharing those bytes. Different suffixes are different variants, even when their logical names match.
 
@@ -40,7 +40,23 @@ The `nvkr-plan-tree-v3` format omits the artifact graph. Loading derives it from
 with the existing compiler, checks the root's typed `graphDigest`, and validates the complete reconstructed
 Plan against its manifest identity. Use `nvkr run graph` to inspect the graph; packed exports retain it in full.
 V1 and v2 trees remain readable, and regeneration retires their stored graph objects. Graph omission reduces
-the committed tree, not the packed Plan size or its 8 MiB limit.
+the committed tree, not the packed Plan size or its 16 MiB limit.
+
+Readers also accept the migration formats: a `nvkr.dev/generated-run/v2` manifest contains only
+the engine, workflow path, and ordered member paths and modes; a `nvkr-plan-tree-v4` root omits
+`graphDigest` and lists catalog snapshot files in path order. Loading recomputes catalog identities,
+derives the graph and validates the reconstructed Plan. It does not compare a stored whole-Plan identity
+for a v2 manifest. An internally consistent stale tree requires the separate byte-exact regeneration
+check to detect it. Legacy formats retain their digest checks.
+
+Generation still emits manifest v1 and tree v3. For a previous v2 manifest, shared-record updates compare
+the existing disk bytes with incoming bytes and require all changing owners in the write. Missing shared
+bytes owned by an unselected v2 bundle require restoring the file or regenerating all owners together.
+When all owners of a stable record are selected and at least one prior manifest is v2, replacement and
+retirement use path/mode ownership even if another selected prior manifest is v1. That mixed selected
+set does not preserve v1's prior-byte protection for hand-edited records.
+Retirement checks paths, regular-file types and modes, but has no historical hash with which to protect
+manual edits to obsolete v2-owned files. Generated files must remain unedited.
 
 Plan and step names remain stable when their bytes change. Environment records include the bundle name.
 Static Environments can share output records when only their bindings differ. For `githubRuntimePlan`

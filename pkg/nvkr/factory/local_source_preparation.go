@@ -5,8 +5,10 @@ package factory
 
 import (
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -14,16 +16,46 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	yaml "go.yaml.in/yaml/v3"
 )
 
 const localNVKERepository = "https://github.com/dsx-ai-factory/nvke"
 
-// NVKE main pins its CAPI init parent independently of the tagged release, so
-// the main lane selects the separately reviewed current-main acquisition.
-const (
-	localNVKECAPIInit     = "native-capi-exec-init-image"
-	localNVKECAPIInitMain = "native-capi-exec-init-image-main"
+// NVKE pins its CAPI SPIFFE exec-auth images in these source overlays, and main
+// moves them independently of the tagged release. Exact-main preparation
+// therefore acquires the images that the frozen commit selects. NVKR still
+// reviews each repository, and the runtime still compares each overlay exactly.
+const localNVKECAPIAuthOverlays = "controller/deploy/k8s/capi-spiffe-exec-auth/"
+
+var (
+	localNVKECAPIAuthControllers = []string{"capd-controller-manager", "capi-controller-manager",
+		"capi-kubeadm-bootstrap-controller-manager", "capi-kubeadm-control-plane-controller-manager"}
+	localNVKECAPIAuthImages = map[string]string{"native-capi-exec-init-image": "init", "native-capi-exec-plugin-image": "plugin"}
 )
+
+// The production seam reads the frozen tree and the registry; contract tests
+// replace it to keep the whole-graph preparation hermetic.
+var acquireFrozenCAPIAuthImages = func(ctx context.Context, revision *catalog.SourceRevision, acquired map[string]catalog.Component) (map[string]catalog.Component, error) {
+	paths := make([]string, 0, len(localNVKECAPIAuthControllers))
+	for _, controller := range localNVKECAPIAuthControllers {
+		paths = append(paths, localNVKECAPIAuthOverlays+controller+".yaml")
+	}
+	files, err := revision.ReadFiles(ctx, paths)
+	if err != nil {
+		return nil, err
+	}
+	references, err := frozenCAPIAuthReferences(files)
+	if err != nil {
+		return nil, err
+	}
+	selected := make(map[string]catalog.Component, len(acquired))
+	for _, name := range slices.Sorted(maps.Keys(acquired)) {
+		if selected[name], err = catalog.AcquireSourceImage(ctx, name, acquired[name], references[name]); err != nil {
+			return nil, err
+		}
+	}
+	return selected, nil
+}
 
 // PrepareLocalNVKESource freezes an exact main revision into fresh unsigned local
 // inputs. The ordinary Run captures and replays these predecessor-pinned overlays;
@@ -121,15 +153,21 @@ func PrepareLocalNVKESource(ctx context.Context, repository, definitionPath, env
 		}
 		components[output.Name] = frozen.Catalog.Components
 	}
+	acquired, err := capiAuthAcquisitions(components)
+	if err != nil {
+		return NativeBuildPreparation{}, err
+	}
+	if acquired, err = acquireFrozenCAPIAuthImages(ctx, revision, acquired); err != nil {
+		return NativeBuildPreparation{}, err
+	}
 	prepared, err := prepareLocalInputsWithScope(ctx, definitionPath, environmentPath, out, map[string]any{}, func(*authored.Environment, string) error { return nil },
 		func(output authored.DefinitionOutput, name string, original catalog.Component) (catalog.Component, bool, error) {
 			selected, ok := components[output.Name][name]
 			if !ok {
 				return original, false, e.New(e.CodeInvalidCatalog, "source preparation lost component %q", name)
 			}
-			if name == localNVKECAPIInit {
-				current, err := currentMainCAPIInit(components[output.Name], selected)
-				return current, err == nil, err
+			if frozen, ok := acquired[name]; ok {
+				return frozen, true, nil
 			}
 			if !selected.FromSource || strings.TrimSuffix(selected.Repo, ".git") != localNVKERepository {
 				return original, false, nil
@@ -142,12 +180,73 @@ func PrepareLocalNVKESource(ctx context.Context, repository, definitionPath, env
 	return NativeBuildPreparation{Definition: prepared.Definition, Environment: prepared.Environment}, nil
 }
 
-// currentMainCAPIInit selects the reviewed current-main CAPI init acquisition in
-// place of the tagged one; it must be the same kind of prebuilt image.
-func currentMainCAPIInit(components map[string]catalog.Component, tagged catalog.Component) (catalog.Component, error) {
-	current, ok := components[localNVKECAPIInitMain]
-	if !ok || current.FromSource || current.Prebuilt == nil || current.OutputType != tagged.OutputType || !slices.Equal(current.Platforms, tagged.Platforms) {
-		return tagged, e.New(e.CodeInvalidCatalog, "local NVKE main source requires the reviewed %q acquisition", localNVKECAPIInitMain)
+// capiAuthAcquisitions selects each CAPI acquisition once across the frozen
+// output catalogs. Both roles are required, and sibling outputs cannot diverge.
+func capiAuthAcquisitions(components map[string]map[string]catalog.Component) (map[string]catalog.Component, error) {
+	acquired := make(map[string]catalog.Component, len(localNVKECAPIAuthImages))
+	for _, output := range slices.Sorted(maps.Keys(components)) {
+		for name := range localNVKECAPIAuthImages {
+			component, ok := components[output][name]
+			if previous, seen := acquired[name]; ok && seen && !reflect.DeepEqual(previous, component) {
+				return nil, e.New(e.CodeInvalidCatalog, "local NVKE source outputs select different %q acquisitions", name)
+			} else if ok {
+				acquired[name] = component
+			}
+		}
 	}
-	return current, nil
+	if len(acquired) != len(localNVKECAPIAuthImages) {
+		return nil, e.New(e.CodeInvalidCatalog, "local NVKE main source requires both CAPI authentication acquisitions %q", slices.Sorted(maps.Keys(localNVKECAPIAuthImages)))
+	}
+	return acquired, nil
+}
+
+// frozenCAPIAuthReferences maps each acquisition to the one image reference
+// that every frozen controller overlay selects for its role.
+func frozenCAPIAuthReferences(files map[string][]byte) (map[string]string, error) {
+	roles := make(map[string]string)
+	for _, controller := range localNVKECAPIAuthControllers {
+		path := localNVKECAPIAuthOverlays + controller + ".yaml"
+		raw, ok := files[path]
+		if !ok {
+			return nil, e.New(e.CodeInvalidCatalog, "frozen NVKE source lacks CAPI authentication overlay %s", path)
+		}
+		var overlay struct {
+			Spec struct {
+				Template struct {
+					Spec struct {
+						InitContainers []struct{ Name, Image string } `yaml:"initContainers"`
+						Volumes        []struct {
+							Name  string
+							Image struct{ Reference string }
+						}
+					}
+				}
+			}
+		}
+		if err := yaml.Unmarshal(raw, &overlay); err != nil {
+			return nil, e.Wrap(e.CodeInvalidCatalog, err, "decoding frozen NVKE CAPI authentication overlay %s", path)
+		}
+		found := make(map[string][]string)
+		for _, init := range overlay.Spec.Template.Spec.InitContainers {
+			if init.Name == "install-spiffe-exec-plugin" {
+				found["init"] = append(found["init"], init.Image)
+			}
+		}
+		for _, volume := range overlay.Spec.Template.Spec.Volumes {
+			if volume.Name == "spiffe-exec-plugin" {
+				found["plugin"] = append(found["plugin"], volume.Image.Reference)
+			}
+		}
+		for _, role := range []string{"init", "plugin"} {
+			if len(found[role]) != 1 || found[role][0] == "" || roles[role] != "" && roles[role] != found[role][0] {
+				return nil, e.New(e.CodeInvalidCatalog, "frozen NVKE CAPI authentication overlays do not select one %s image (%s: %q)", role, path, found[role])
+			}
+			roles[role] = found[role][0]
+		}
+	}
+	references := make(map[string]string, len(localNVKECAPIAuthImages))
+	for name, role := range localNVKECAPIAuthImages {
+		references[name] = roles[role]
+	}
+	return references, nil
 }

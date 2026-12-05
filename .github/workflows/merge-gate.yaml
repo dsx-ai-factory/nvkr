@@ -235,6 +235,8 @@ jobs:
               - '.go-version'
               - 'toolchains/**'
               - 'Makefile'
+              - 'scripts/gate-plan-identities.sh'
+              - 'scripts/check-plan-index.sh'
               - '.github/workflows/merge-gate.yaml'
             notices:
               # The linked-module set derives from the full import graph of
@@ -692,7 +694,8 @@ jobs:
     needs: [check-paths]
     if: needs.check-paths.outputs.pipeline == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Preserve the drift budget while retaining bounded review diagnostics.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -721,11 +724,53 @@ jobs:
           git -C .nvkr-inputs/nvke checkout --detach FETCH_HEAD
 
       - name: Verify committed producer, qualification and catalog refresh generation is current
+        id: drift
         env:
           GIT_CONFIG_COUNT: '1'
           GIT_CONFIG_KEY_0: url.${{ github.workspace }}/.nvkr-inputs/nvke/.insteadOf
           GIT_CONFIG_VALUE_0: https://github.com/dsx-ai-factory/nvke
         run: make workflows-check
+
+      - name: Compare maintained Plan identities
+        id: plan-identities
+        if: ${{ !cancelled() && (steps.drift.outcome == 'success' || steps.drift.outcome == 'failure') }}
+        # Historical Plans need not be readable by today's compiler. Reporting
+        # failures must not change the preceding generated-file drift verdict.
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: bash
+        env:
+          PLAN_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          if bash scripts/gate-plan-identities.sh "$PLAN_BASE_SHA" | tee -a "$GITHUB_STEP_SUMMARY"; then
+            :
+          else
+            status=$?
+            echo 'Plan identity report incomplete; consult step diagnostics. Drift verification is unchanged.' | tee -a "$GITHUB_STEP_SUMMARY"
+            exit "$status"
+          fi
+
+      # This is descriptive navigation for this gate checkout. A red drift run
+      # can have omitted owners; the artifact never establishes completeness.
+      - name: Reconstruct Plan-store navigation
+        id: plan-index
+        if: ${{ !cancelled() && (steps.drift.outcome == 'success' || steps.drift.outcome == 'failure') }}
+        timeout-minutes: 2
+        shell: bash
+        env:
+          PLAN_INDEX_OUTPUT: ${{ runner.temp }}/plan-store-index.json
+        run: make plan-index-check
+
+      - name: Retain Plan-store navigation
+        if: ${{ !cancelled() && steps.plan-index.outcome == 'success' }}
+        timeout-minutes: 1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: merge-gate-plan-index
+          path: ${{ runner.temp }}/plan-store-index.json
+          if-no-files-found: error
+          retention-days: 7
 
   workflows-regen-skip:
     needs: [check-paths]

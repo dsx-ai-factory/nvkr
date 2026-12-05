@@ -23,9 +23,29 @@ import (
 // and their owners. Loads authenticate their own manifests without consulting it.
 const PlanStoreIndexPath = PlanStoreDirectory + "/index.json"
 
+// ReadPlanStoreIndex reconstructs descriptive navigation from the repository's
+// owning manifests and frozen records. It does not read the stored index, write
+// files, resolve catalogs, or confer execution authority.
+func ReadPlanStoreIndex(ctx context.Context, root string) ([]byte, error) {
+	if ctx == nil || strings.TrimSpace(root) == "" {
+		return nil, e.New(e.CodeUsage, "Plan-store navigation requires context and repository root")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, e.Wrap(e.CodeTimeout, err, "reading Plan-store navigation")
+	}
+	raw, err := planStoreIndex(ctx, root)
+	var coded *e.Error
+	if err != nil && !errors.As(err, &coded) {
+		return nil, e.Wrap(e.CodePipelineDrift, err, "reading Plan-store navigation")
+	}
+	return raw, err
+}
+
 type planStoreOwner struct {
 	Member  GeneratedMember
 	Bundles []string
+	// Observed is populated only for path-only owners, with bounded disk bytes.
+	Observed []byte
 }
 
 type planStoreVariant struct {
@@ -39,11 +59,12 @@ func planStoreIndex(ctx context.Context, root string, incoming ...*GeneratedBund
 	for _, bundle := range incoming {
 		except = append(except, bundle.ManifestPath)
 	}
-	owners, err := planStoreOwners(ctx, root, except...)
+	owners, bundles, err := planStoreOwnership(ctx, root, except...)
 	if err != nil {
 		return nil, err
 	}
 	for _, bundle := range incoming {
+		bundles[path.Base(path.Dir(bundle.ManifestPath))] = true
 		for name, raw := range bundle.Files {
 			if !isPlanStorePath(name) {
 				continue
@@ -54,7 +75,7 @@ func planStoreIndex(ctx context.Context, root string, incoming ...*GeneratedBund
 			owners[name] = owner
 		}
 	}
-	jobs, err := planStoreNavigation(ctx, root, owners, incoming)
+	jobs, err := planStoreNavigation(ctx, root, bundles, incoming)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +104,7 @@ func encodePlanStoreIndex(owners map[string]planStoreOwner, jobs map[string][]pl
 	return raw, nil
 }
 
-func checkPlanStoreIndex(ctx context.Context, root string, bundle *GeneratedBundle, owners map[string]planStoreOwner) error {
+func checkPlanStoreIndex(ctx context.Context, root string, bundle *GeneratedBundle, owners map[string]planStoreOwner, bundles map[string]bool) error {
 	filename := filepath.Join(root, PlanStoreIndexPath)
 	info, err := os.Lstat(filename)
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o644 {
@@ -104,7 +125,7 @@ func checkPlanStoreIndex(ctx context.Context, root string, bundle *GeneratedBund
 	if !bytes.Equal(raw, expected) {
 		return e.New(e.CodePipelineDrift, "shared Plan index differs from bundle ownership; regenerate the bundle")
 	}
-	return checkPlanStoreNavigation(ctx, bundle, owners, index.Jobs)
+	return checkPlanStoreNavigation(ctx, bundle, bundles, index.Jobs)
 }
 
 // Publication follows the bundle manifests and sweep. An interruption leaves a

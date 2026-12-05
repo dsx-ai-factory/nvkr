@@ -58,9 +58,13 @@ are designed, not present catalog entrypoints. The producer registry and lock st
 a fixture inventory belongs in `testdata/`, outside captured recipe files. Product owners review recipe
 values, bindings, install order and roles; NVKR maintainers own tool pins and execution contracts.
 
-Declared `files` subtrees must be excluded from producer-registry discovery, including maintenance, so
-`recipes/registry.yaml` is read only as AICR data. Ordinary nested producer catalogs remain discoverable.
-This scanner rule, content capture and nested regular-file material staging are implemented and contract-tested. The separate
+Declared `files` subtrees are excluded from producer-registry discovery, including maintenance. A non-NVKR
+`recipes/registry.yaml` is read as AICR data; an NVKR registry inside an owned subtree is rejected as an
+ownership error. Ordinary nested producer catalogs outside those subtrees remain discoverable.
+An explicitly imported fragment already listed in the maintenance inventory remains a maintenance input
+even inside a captured subtree; repinning may update its bytes and the importing registry's digest.
+Discovery filtering, content capture and directory material staging are implemented and contract-tested.
+The management catalog remains planned. The separate
 `aicr` to `accelerated-clusters` rename must coordinate locators and generated Plans without renaming
 Release members. No rename or generated-file change is made by the contract update.
 
@@ -80,3 +84,21 @@ fresh upstream build, exact-byte reproduction of a source build, hosted executio
 The [NVKE MachineImage candidate](nvke/machineimage/README.md) is a standalone catalog script and maintained
 template checked against a CRD read from pinned NVKE source. It is not a registered producer and changes
 no maintained output selection, Plan or Build identity. Production integration remains unavailable.
+
+## Calico image acquisition
+
+Calico's source-vendoring commands select `CNI_DOCKERHUB_MIRROR=mirror.gcr.io`
+inside the vendor container. The node-image catalog imports this command from
+the shared fragment for release and diagnostic producers; the NVSentinel
+experiment declares its own copy.
+Outer job environment variables are not forwarded into that container.
+This is a best-effort mitigation for [Docker Hub rate limiting](https://github.com/dsx-ai-factory/nvkr/issues/403):
+NVKE falls back to Docker Hub when an exact digest is missing, and retries the
+canonical image set if the mirrored transfer fails. See the pinned
+[node-image bundle helper](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/os-image/packages/cni-common/bundle-lib.sh#L257)
+and [NVSentinel experiment bundle helper](https://github.com/dsx-ai-factory/nvke/blob/ff21ba8c07cafff74b68e238a8876af11e5beded/os-image/packages/cni-common/bundle-lib.sh#L167)
+for digest selection and transfer fallback. Quay references are untouched;
+locked image digests and installed names stay unchanged. The public mirror has
+[no retention guarantee](https://docs.cloud.google.com/artifact-registry/docs/pull-cached-dockerhub-images).
+[Issue 412](https://github.com/dsx-ai-factory/nvkr/issues/412)
+tracks the durable NVKR-owned authenticated acquisition and NVKE offline bundle mode.

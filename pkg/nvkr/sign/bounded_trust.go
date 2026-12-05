@@ -182,7 +182,7 @@ func admitBoundedTrust(ctx context.Context) (*boundedTrust, error) {
 	if err := boundedVerificationFailure(ctx); err != nil {
 		return nil, err
 	}
-	if !readbudget.Active(ctx) {
+	if keyedVerification(ctx) || !readbudget.Active(ctx) {
 		return nil, nil
 	}
 	budget, err := readbudget.Require(ctx)
@@ -245,7 +245,8 @@ func beginBoundedVerification(ctx context.Context) (func(), error) {
 // Verification records use a stable placeholder for private per-invocation
 // paths while retaining every trust/format argument actually executed.
 func boundedVerificationRecordedArgs(ctx context.Context, args []string) []string {
-	if !readbudget.Active(ctx) {
+	// A keyed verification runs its arguments unchanged (admitBoundedTrust).
+	if keyedVerification(ctx) || !readbudget.Active(ctx) {
 		return args
 	}
 	return append(append([]string(nil), args...), "--new-bundle-format=true", "--trusted-root", "${NVKR_TRUSTED_ROOT}")
@@ -325,4 +326,18 @@ func withBoundedBundleVerification(ctx context.Context, args []string, run func(
 		rootErr = e.Wrap(e.CodeImmutableViolation, rootErr, "trusted root changed during verification")
 	}
 	return errors.Join(contextError(ctx), owned.budget.Check(), rootErr, err)
+}
+
+type keyedVerificationKey struct{}
+
+// withKeyedVerification marks one explicit-key verification. Its trust is the
+// configured public key, so it neither acquires nor needs a keyless trust
+// snapshot; the caller's read budget still meters every read.
+func withKeyedVerification(ctx context.Context) context.Context {
+	return context.WithValue(ctx, keyedVerificationKey{}, true)
+}
+
+func keyedVerification(ctx context.Context) bool {
+	keyed, _ := ctx.Value(keyedVerificationKey{}).(bool)
+	return keyed
 }

@@ -659,6 +659,9 @@ func (s *CosignOCISigner) verifyAndCapture(ctx context.Context, subject Subject,
 	if err := s.admit(); err != nil {
 		return VerificationRecord{}, err
 	}
+	if s.keyTrust != nil {
+		ctx = withKeyedVerification(ctx)
+	}
 	finish, err := beginBoundedVerification(ctx)
 	if err != nil {
 		return VerificationRecord{}, err

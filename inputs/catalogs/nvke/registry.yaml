@@ -64,6 +64,22 @@ components:
     source: capnico
     toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     writeDir: bin
+  cert-manager-acmesolver-image:
+    outputType: oci-image
+    platforms: [linux/amd64, linux/arm64]
+    prebuilt:
+      evidence:
+        none: true
+      image: quay.io/jetstack/cert-manager-acmesolver:v1.21.1
+    source: cert-manager
+  cert-manager-chart:
+    outputType: raw
+    platforms: [linux/amd64, linux/arm64]
+    prebuilt:
+      url: https://charts.jetstack.io/charts/cert-manager-{{.Tag}}.tgz
+      evidence:
+        none: true
+    source: cert-manager
   cert-manager-cainjector-image:
     outputType: oci-image
     platforms:
@@ -83,6 +99,14 @@ components:
       evidence:
         none: true
       image: quay.io/jetstack/cert-manager-controller:v1.21.1
+    source: cert-manager
+  cert-manager-startupapicheck-image:
+    outputType: oci-image
+    platforms: [linux/amd64, linux/arm64]
+    prebuilt:
+      evidence:
+        none: true
+      image: quay.io/jetstack/cert-manager-startupapicheck:v1.21.1
     source: cert-manager
   cert-manager-webhook-image:
     outputType: oci-image
@@ -153,12 +177,13 @@ components:
       GIT_VERSION: '{{.Commit}}'
     writeDir: bin
   nktp-chart:
-    artifactPath: charts/nktp-0.1.0.tgz
-    buildCommand:
-    - sh
-    - -euc
-    - helm package nktp
-      --destination=charts/
+    sourceRecipe:
+      artifactPath: charts/nktp-{{.ReleaseVersion}}.tgz
+      commitVersion: 0.1.0
+      buildCommand:
+      - sh
+      - -euc
+      - helm package nktp --version={{.ReleaseVersion}} --app-version={{.Tag}} --destination=charts/
     fromSource: true
     outputType: tarball
     platforms:
@@ -166,12 +191,16 @@ components:
     source: nvke-nktp-helm
     writeDir: charts
   nktp-chart-native-site:
-    artifactPath: charts/nktp-0.1.0.tgz
-    buildCommand:
-    - .nvkr-tools/helm
-    - package
-    - nktp
-    - --destination=charts/
+    sourceRecipe:
+      artifactPath: charts/nktp-{{.ReleaseVersion}}.tgz
+      commitVersion: 0.1.0
+      buildCommand:
+      - .nvkr-tools/helm
+      - package
+      - nktp
+      - --version={{.ReleaseVersion}}
+      - --app-version={{.Tag}}
+      - --destination=charts/
     fromSource: true
     outputType: tarball
     platforms:
@@ -180,12 +209,13 @@ components:
     source: nvke-nktp-helm-native-site
     writeDir: charts
   nktp-chart-release:
-    artifactPath: charts/nktp-0.1.0.tgz
-    buildCommand:
-    - sh
-    - -euc
-    - .nvkr-tools/helm package nktp
-      --destination=charts/
+    sourceRecipe:
+      artifactPath: charts/nktp-{{.ReleaseVersion}}.tgz
+      commitVersion: 0.1.0
+      buildCommand:
+      - sh
+      - -euc
+      - .nvkr-tools/helm package nktp --version={{.ReleaseVersion}} --app-version={{.Tag}} --destination=charts/
     fromSource: true
     outputType: tarball
     platforms:

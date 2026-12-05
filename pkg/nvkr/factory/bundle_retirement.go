@@ -4,7 +4,6 @@
 package factory
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -12,14 +11,13 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
 
 // A prior manifest is a bounded ownership description, not execution authority.
 // Paths must belong to this exact namespace. Legacy sibling workflows are
-// recognized here only so unchanged prior members can be retired safely.
+// recognized here only so prior members can be retired within their namespace.
 func priorGeneratedMembers(ctx context.Context, root string, bundle *GeneratedBundle) ([]GeneratedMember, error) {
 	manifestPath, err := generatedDestination(root, bundle.ManifestPath)
 	if err != nil {
@@ -37,16 +35,16 @@ func priorGeneratedMembers(ctx context.Context, root string, bundle *GeneratedBu
 		if err != nil {
 			return nil, e.Wrap(e.CodePipelineDrift, err, "reading prior generated Run manifest")
 		}
-		var prior GeneratedManifest
-		if err := canonical.UnmarshalExact(bytes.TrimSuffix(raw, []byte{'\n'}), &prior); err != nil {
+		prior, err := readGeneratedManifest(raw)
+		if err != nil {
 			return nil, e.Wrap(e.CodePipelineDrift, err, "decoding prior generated Run manifest %q; restore it from version control or remove that bundle's generated directory and workflow closure, then regenerate", bundle.ManifestPath)
 		}
-		if prior.SchemaVersion != generatedManifestSchema || prior.Engine != bundle.Engine || prior.WorkflowPath != bundle.WorkflowPath || len(prior.Members) > maxGeneratedDirEntries {
+		if prior.Engine != bundle.Engine || prior.WorkflowPath != bundle.WorkflowPath {
 			return nil, e.New(e.CodePipelineDrift, "prior generated Run manifest has an unsupported layout")
 		}
 		previous := ""
 		for _, member := range prior.Members {
-			if !priorGeneratedMemberInNamespace(bundle, member.Path) || member.Path <= previous || member.Mode != 0o644 || !canonical.IsDigest(member.SHA256) {
+			if !priorGeneratedMemberInNamespace(bundle, member.Path) || member.Path <= previous || member.Mode != 0o644 {
 				return nil, e.New(e.CodePipelineDrift, "prior generated Run manifest has an invalid member %q", member.Path)
 			}
 			previous = member.Path
@@ -89,6 +87,9 @@ func retiredGeneratedMembers(ctx context.Context, root string, bundle *Generated
 
 func checkRetiredGeneratedMembers(ctx context.Context, root string, retired []GeneratedMember) error {
 	for _, member := range retired {
+		if err := ctx.Err(); err != nil {
+			return e.Wrap(e.CodeTimeout, err, "checking obsolete generated Run members")
+		}
 		path, err := generatedDestination(root, member.Path)
 		if err != nil {
 			return err
@@ -103,9 +104,11 @@ func checkRetiredGeneratedMembers(ctx context.Context, root string, retired []Ge
 		if err := validateGeneratedDirectoryChain(root, filepath.ToSlash(filepath.Dir(member.Path))); err != nil {
 			return e.Wrap(e.CodePipelineDrift, err, "obsolete generated Run member has unsafe parents")
 		}
-		raw, err := readGeneratedContext(ctx, path)
-		if err != nil || pipeline.FileDigest(raw) != member.SHA256 {
-			return e.New(e.CodePipelineDrift, "obsolete generated Run member %s differs from its prior manifest", member.Path)
+		if member.SHA256 != "" {
+			raw, err := readGeneratedContext(ctx, path)
+			if err != nil || pipeline.FileDigest(raw) != member.SHA256 {
+				return e.New(e.CodePipelineDrift, "obsolete generated Run member %s differs from its prior manifest", member.Path)
+			}
 		}
 		after, err := os.Lstat(path)
 		if err != nil || !os.SameFile(info, after) {
@@ -117,7 +120,7 @@ func checkRetiredGeneratedMembers(ctx context.Context, root string, retired []Ge
 
 func removeRetiredGeneratedMembers(ctx context.Context, root string, bundle *GeneratedBundle, retired []GeneratedMember) error {
 	// The commit lock excludes other generator writers. A same-user external
-	// editor is outside that lock; recheck exact bytes immediately before removal.
+	// editor is outside that lock; recheck modes and, for v1, exact bytes before removal.
 	if err := checkRetiredGeneratedMembers(ctx, root, retired); err != nil {
 		return err
 	}

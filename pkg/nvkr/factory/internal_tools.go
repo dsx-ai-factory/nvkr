@@ -62,7 +62,11 @@ func requiredInternalTools(definition authored.Definition, builds []BuildPlan) (
 		if selected == nil || selected.Platform != tool.Platform || !slices.Equal(selected.Components, tool.Components) {
 			return nil, e.New(e.CodePipelineDrift, "internal tool %q lacks its exact selected producer closure", tool.Name)
 		}
-		if err := pipeline.ValidateProducedExecutableProducer(selected.Graph, selected.BuildDigest, tool.Result); err != nil {
+		validate := pipeline.ValidateProducedExecutableProducer
+		if tool.Format == authored.OutputOCI {
+			validate = pipeline.ValidateProducedRuntimeProducer
+		}
+		if err := validate(selected.Graph, selected.BuildDigest, tool.Result); err != nil {
 			return nil, err
 		}
 		requirements = append(requirements, InternalToolPlan{Name: tool.Name, Platform: tool.Platform, Format: tool.Format,
@@ -111,6 +115,27 @@ func bindInternalToolUses(plan Plan, nodes map[string]Node, artifacts map[string
 	used := map[string]bool{}
 	for _, id := range sortedKeys(nodes) {
 		node := nodes[id]
+		if node.Kind == NodeBuild && node.IRNode != "" {
+			_, instruction, err := plan.producerInstruction(node)
+			if err != nil {
+				return err
+			}
+			if runtime := instruction.ToolchainProducer; runtime != nil {
+				tool, ok := tools[runtime.Name]
+				if !ok || tool.Format != authored.OutputOCI || tool.Platform != instruction.Platform || tool.BuildDigest != runtime.BuildDigest || tool.Component != runtime.Component {
+					return e.New(e.CodeEngineCapability, "producer %q lacks its exact native runtime", id)
+				}
+				for _, input := range tool.inputs() {
+					if _, ok := artifacts[input]; !ok {
+						return e.New(e.CodePipelineDrift, "runtime input %q is absent", input)
+					}
+				}
+				node.Inputs = uniqueSorted(append(node.Inputs, tool.inputs()...))
+				node.InternalTools = []string{tool.Name}
+				nodes[id] = node
+				used[tool.Name] = true
+			}
+		}
 		if node.Kind != NodeSBOM {
 			continue
 		}
@@ -152,7 +177,13 @@ func bindInternalToolUses(plan Plan, nodes map[string]Node, artifacts map[string
 // native hosted owner. Other consumers and cross-job capability restoration
 // remain closed; ordinary fetch and scanner acquisition may precede that group.
 func admitInternalToolExecution(plan *Plan) error {
+	if _, err := runtimeGroupTargets(plan); err != nil {
+		return err
+	}
 	for _, tool := range plan.InternalTools {
+		if tool.Format == authored.OutputOCI {
+			continue
+		}
 		output, err := internalToolDiskOutput(plan, tool)
 		if err != nil {
 			return err

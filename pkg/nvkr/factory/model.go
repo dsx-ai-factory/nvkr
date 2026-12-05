@@ -13,6 +13,7 @@ import (
 	"context"
 	"regexp"
 	"sort"
+	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
@@ -26,9 +27,9 @@ import (
 )
 
 const (
-	// MaxPlanBytes bounds complete captured domain catalogs; maintained composite
-	// Plans require more than 4 MiB after catalog consolidation.
-	MaxPlanBytes        = int64(8 << 20)
+	// MaxPlanBytes bounds decoded complete Plans, including captured catalogs.
+	// ADR-21 records size growth and the threshold for revisiting this bound.
+	MaxPlanBytes        = int64(16 << 20)
 	PlanSchemaVersion   = "nvkr.dev/run-plan/v5"
 	ArtifactGraphSchema = "nvkr.dev/artifact-graph/v5"
 	// DefaultRunsOn is the runner an unset Environment.runsOn falls back to. ADR-18 §8
@@ -178,6 +179,10 @@ type Plan struct {
 	// tektonExecution is installed only after the selected API authenticates the
 	// generated task. Serialized Plans cannot restore this execution authority.
 	tektonExecution *tekton.TaskReceipt
+	// localRun is the one start instant of a local publication profile Run, so
+	// every publish, sign and copy names the same invocation. Serialized Plans
+	// cannot set it.
+	localRun time.Time
 }
 
 type LifecycleOutputPlan struct {

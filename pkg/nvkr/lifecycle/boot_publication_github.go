@@ -146,13 +146,21 @@ func runGitHubBootPhase(ctx context.Context, plan *factory.Plan, nodeID string, 
 func executeBootPhase(ctx context.Context, plan *factory.Plan, request delivery.BootPhaseRequest, final bool, access bootPhaseAccess,
 	sources factory.BootPublicationSources, publisher bootPhasePublisher, stdout io.Writer,
 ) error {
+	policy := VerificationPolicy{Lane: LanePipeline, Scope: ScopeSelectedBootArtifacts, IdentityRegexp: sources.Signing.Identity,
+		Issuer: sources.Signing.Issuer, MinimumDiskEvidence: DiskEvidenceBuildProvenance}
+	return runBootPhase(ctx, plan, request, final, access, sources, publisher, policy, stdout)
+}
+
+// runBootPhase is the provider-independent phase body; the caller selects the
+// only policy its route may authenticate under.
+func runBootPhase(ctx context.Context, plan *factory.Plan, request delivery.BootPhaseRequest, final bool, access bootPhaseAccess,
+	sources factory.BootPublicationSources, publisher bootPhasePublisher, policy VerificationPolicy, stdout io.Writer,
+) error {
 	destination := request.Destination
 	expectation, err := PrepareBootInputs(plan)
 	if err != nil {
 		return err
 	}
-	policy := VerificationPolicy{Lane: LanePipeline, Scope: ScopeSelectedBootArtifacts, IdentityRegexp: sources.Signing.Identity,
-		Issuer: sources.Signing.Issuer, MinimumDiskEvidence: DiskEvidenceBuildProvenance}
 	if !final {
 		prepared, err := publisher.WithPreparedBootAssets(ctx, expectation, destination.Name, sources.Outputs, access.invocation, policy,
 			access.store, access.reader, func(context.Context, *PreparedBootAssets) error { return nil })

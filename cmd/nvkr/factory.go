@@ -223,6 +223,9 @@ func cmdFactoryGitHub() *cli.Command {
 		githubFactoryCommand("prepare-images", "stage", func(c *cli.Context, plan *factory.Plan, options factory.GitHubStepOptions) error {
 			return factory.PrepareGitHubImages(c.Context, plan, c.String("stage"), options)
 		}),
+		githubFactoryCommand("run-runtime", "stage", func(c *cli.Context, plan *factory.Plan, options factory.GitHubStepOptions) error {
+			return factory.RunGitHubRuntime(c.Context, plan, c.String("stage"), options)
+		}),
 		githubFactoryCommand("run-disk", "output", func(c *cli.Context, plan *factory.Plan, options factory.GitHubStepOptions) error {
 			return factory.RunGitHubDisk(c.Context, plan, c.String("output"), options)
 		}),

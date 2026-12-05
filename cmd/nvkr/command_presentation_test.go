@@ -25,7 +25,6 @@ import (
 
 func TestPublicCommandPresentationCoverage(t *testing.T) {
 	var leaves []string
-	canonicalDiagnostics := 0
 	var visit func([]*cli.Command, string)
 	visit = func(commands []*cli.Command, parent string) {
 		for _, command := range commands {
@@ -44,20 +43,14 @@ func TestPublicCommandPresentationCoverage(t *testing.T) {
 					flags[name] = true
 				}
 			}
-			if name == "run check-artifacts" || name == "run qualify" || name == "run qualify-local" || name == "validate" {
-				// Qualification and validation diagnostics retain their canonical JSON contracts.
-				canonicalDiagnostics++
-				if flags["ui"] || flags["no-color"] {
-					t.Errorf("canonical diagnostic command %s unexpectedly offers presentation flags", name)
-				}
-			} else if !flags["ui"] || !flags["no-color"] {
+			if !flags["ui"] || !flags["no-color"] {
 				t.Errorf("public command %s has no presentation flags", name)
 			}
 		}
 	}
 	visit(newApp().Commands, "")
-	if len(leaves) != 36 || canonicalDiagnostics != 4 {
-		t.Fatalf("public coverage changed: %d leaves, %d canonical diagnostic commands: %v", len(leaves), canonicalDiagnostics, leaves)
+	if len(leaves) != 37 {
+		t.Fatalf("public coverage changed: %d leaves: %v", len(leaves), leaves)
 	}
 }
 

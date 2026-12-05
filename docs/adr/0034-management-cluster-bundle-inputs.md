@@ -1,7 +1,7 @@
 # ADR-34 — Management-cluster bundle inputs
 
 - **Decision status:** Accepted design (2026-12-02), management-cluster bundles with in-Run toolchains under [#615](https://github.com/dsx-ai-factory/nvkr/issues/615).
-- **Implementation maturity:** Authored input capture and staging, inventory production, binding name/kind checks and ordinary composite outputs are implemented.
+- **Implementation maturity:** Native runtime binding, acquired image indexes, authored input capture and staging, inventory production, binding name/kind checks and ordinary composite outputs are implemented. Exact two-platform inventory admission remains a design requirement.
 - **Acceptance-test maturity:** Required cases below are not executed evidence. No management bundle, hosted Run or install is recorded by this decision.
 - **Deciders:** njhensley
 - **Index:** ADR-34 in the consolidated NVKR ADR set.
@@ -50,7 +50,9 @@ and size or count overflow fail before work. Bounds must be explicit in the impl
 contract tests; this decision does not grant an unbounded directory reader.
 
 The compiler records a sorted manifest of normalized relative path, size, normalized executable mode and SHA-256 of
-each file's exact bytes. The canonical manifest is an input to the producer's typed `nvkr.build` identity
+each file's exact bytes. Directory entries record normalized relative path, entry type and normalized mode,
+including empty directories; file entries carry their entry type as well. Adding or removing an empty
+directory changes the manifest. The canonical manifest is an input to the producer's typed `nvkr.build` identity
 under ADR-01/02. Raw SHA-256 identifies only a file's bytes. It does not replace the structured identity or
 authenticate a caller's manifest. A path, executable-bit or byte change changes the Build Digest; host paths and read
 times do not enter it. Files normalize to 0444 or 0555 according to executable bits, directories to 0555;
@@ -82,7 +84,8 @@ at that relative path inside the verified private copy of `recipes/`. Before lau
 tree against the union of the authored manifest and authenticated material bindings, then exposes it
 read-only. This union accounts for `recipes/artifacts/inventory.yaml` and any required parent directories.
 Nested material files use canonical read-only mode `0444`, independent of producer or transport modes.
-Every directory in the exposed tree, including implicit parents, has mode `0555`. The executor verifies
+New material-parent directories are created with mode `0755` and sealed before execution. Every directory
+in the exposed tree, including implicit parents, has mode `0555`. The executor verifies
 those modes along with bytes and paths before each consumer launch, including after worker handoff.
 Authored files retain their normalized manifest modes. No other entry is admitted, and no material may
 overwrite an authored entry.
@@ -163,7 +166,7 @@ Build-only Runs and development attempt relocation fail admission with `engine-c
 Changing the prefix requires a new inventory and consuming bundle identity and evidence. Ordinary chart and
 image Build identities remain destination-free.
 
-### 5. Planning checks names and kinds; AICR checks coverage
+### 5. Planning checks names, kinds and platforms; AICR checks coverage
 
 The inventory's `bindings` field names an `aicr.run/v1beta1` `ArtifactBindings` document. Catalog overlays
 must preserve the binding path and captured bytes; they cannot author, replace or remove them. NVKR reads the keys
@@ -180,14 +183,18 @@ The maintained inventory without `bindings` has no plan-time binding name/kind c
    component coverage: an unselected component's binding still needs an entry here.
 3. Every inventory material resolves to a named output of this Run whose format is chart or image. Missing
    outputs and other formats are refused, including for ignored names.
+4. The management-bundle design additionally requires every inventory image material to resolve to one
+   OCI image-index output whose declared platforms are exactly `linux/amd64` and `linux/arm64`. A valid single-platform image output, an incomplete index or an
+   index with additional platforms must be refused before work, including for ignored names. This platform
+   admission check remains unimplemented.
 
 Failures use `invalid-catalog` and identify the offending name before any build. An ignore permits an
 inventory entry without a chart/image binding; it does not require every ignored name to be supplied.
 Rule 2 assumes one composite ships every role in the shared tree. A Release shipping only some roles would
 need a separately reviewed relaxation; the current contract cannot silently omit their bindings.
 
-These rules do not establish coverage. Counterexample: a config selects an enabled Helm component with no
-chart binding at all. Every supplied inventory name can pass all three rules, yet the selected component
+These rules do not establish selected-component coverage. Counterexample: a config selects an enabled Helm
+component with no chart binding at all. Every supplied inventory name can pass all four rules, yet the selected component
 has no covered chart. The pinned AICR resolver must reject it with `artifact-coverage-required`.
 
 The planned catalog check resolves and bundles every config against a fixture inventory when recipes,
@@ -212,12 +219,27 @@ owner authenticates the exact produced image closure before every consumer use, 
 `aicr verify` step. Toolchain production and consumption are explicit acyclic edges; missing or substituted results prevent completion. Toolchains are not published or
 selected as prebuilt execution images. Existing producers retain their current behavior until migrated.
 
+A pinned compiler or build-service image may be an explicit construction input. It does not authorize
+consumer execution. The runtime is built from pinned source in the Run, and a process-local receipt binds
+its native image closure to the producer and Build Digest. Hosted production and consumption share one
+native runner process; serialized results and caller-supplied image IDs cannot restore that receipt.
+A digest-pinned base image may supply a runtime's content when the runtime is built inside the Run
+and its produced image closure is authenticated before consumer execution.
+The pinned AICR release executable remains a separate tool input.
+
+An ordinary source packaging producer may select the same internal toolchain. This route admits
+offline `oci-hermetic` builds without vendoring; it preserves authenticated source staging and read-only
+inputs. Its source-built runtime supplies the declared command's tools, such as shell and tar. The
+executor clears the image entrypoint and invokes the declared command using the authenticated runtime
+identity. Networked vendoring, alternate builders and prebuilt image overrides are not admitted by this route.
+
 An inventory image reference is one architecture-neutral OCI image-index digest covering the required
 `linux/amd64` and `linux/arm64` children. It retains both native subjects and evidence; it must not substitute
-the renderer's native child digest. An acquired image pair needs admitted aggregate packaging before this
-contract can be exercised. Planning refuses a named single-platform image where this inventory requires an
-index, before execution. Inventory production authenticates the packaged index and both required native
-children and their evidence; a missing child or evidence prevents inventory and bundle production.
+the renderer's native child digest. Acquired image-index packaging authenticates both native results
+and preserves their pinned child manifests. The management inventory contract additionally requires
+planning to refuse a named single-platform image before execution, and inventory production to authenticate
+the packaged index, both required native children and their evidence. Missing children or evidence must
+prevent inventory and bundle production; the platform admission requirement remains unimplemented.
 Neither one native test nor an emulated run establishes both-architecture support.
 
 ### 7. Reference-only delivery and credentials
@@ -296,8 +318,10 @@ accounting, unsupported platforms and in-Run toolchain substitution. Graph tests
 publication admission and prefix sensitivity, byte-preserving layout import and complete native index evidence.
 Inventory identity tests must rebind one key to a different same-format output with the same Build Digest
 and require a different inventory Build identity; #619 owns the projection and this test.
-Name/kind tests must include all three rules, ignored entries, unknown schema and the missing-binding
-counterexample. Resolver tests must separately demonstrate refusal of that counterexample. A config-only
+Binding admission tests must include all four rules, ignored entries, unknown schema and the missing-binding
+counterexample. Platform cases must reject a valid single-platform sibling image (such as
+`capi-controller-image-arm64`), an incomplete index and an index with additional platforms with
+`invalid-catalog` before any build. Resolver tests must separately demonstrate refusal of that counterexample. A config-only
 change selecting an unbound component must trigger the fixture catalog check and fail with
 `artifact-coverage-required` before sibling packaging; #623 owns that check and test.
 
