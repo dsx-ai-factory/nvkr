@@ -54,7 +54,7 @@
   {
     "catalog": "nvke",
     "arch": "arm64",
-    "from": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
+    "from": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
     "components": [
       "nktp-chart-native-site",
       "nvke-controller-chart-native-site"
@@ -73,7 +73,7 @@
   {
     "catalog": "tools",
     "arch": "arm64",
-    "from": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
+    "from": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
     "components": [
       "nico-sim",
       "nico-sim-runtime-assets",

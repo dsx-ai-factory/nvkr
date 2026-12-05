@@ -325,7 +325,7 @@ func assertAICRSourceProducer(t *testing.T, producer, fetch ir.Node, contract []
 	t.Helper()
 	const commit = "d3493485869ca0a3f49f1058b3985d6ed536b6b2"
 	const tree = "a593245facd939ea9f569e1aa9fdf7497d378e43"
-	const image = "golang@sha256:5bc7f572bbaa98885a3a1fd9c0aa76b59e3e14e8628bfc316bbfd0c701e4818c"
+	const image = "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5"
 	if fetch.Repo != "https://github.com/NVIDIA/aicr" || fetch.Commit != commit || fetch.TreeHash != tree ||
 		fetch.VendorImage != image || fetch.VendorSpecDigest == "" || fetch.Network != ir.NetworkDefault {
 		t.Fatalf("AICR fetch lost its pinned source/vendor identity: %+v", fetch)
