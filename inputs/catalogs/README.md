@@ -84,3 +84,21 @@ fresh upstream build, exact-byte reproduction of a source build, hosted executio
 The [NVKE MachineImage candidate](nvke/machineimage/README.md) is a standalone catalog script and maintained
 template checked against a CRD read from pinned NVKE source. It is not a registered producer and changes
 no maintained output selection, Plan or Build identity. Production integration remains unavailable.
+
+## Calico image acquisition
+
+Calico's source-vendoring commands select `CNI_DOCKERHUB_MIRROR=mirror.gcr.io`
+inside the vendor container. The node-image catalog imports this command from
+the shared fragment for release and diagnostic producers; the NVSentinel
+experiment declares its own copy.
+Outer job environment variables are not forwarded into that container.
+This is a best-effort mitigation for [Docker Hub rate limiting](https://github.com/dsx-ai-factory/nvkr/issues/403):
+NVKE falls back to Docker Hub when an exact digest is missing, and retries the
+canonical image set if the mirrored transfer fails. See the pinned
+[node-image bundle helper](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/os-image/packages/cni-common/bundle-lib.sh#L257)
+and [NVSentinel experiment bundle helper](https://github.com/dsx-ai-factory/nvke/blob/ff21ba8c07cafff74b68e238a8876af11e5beded/os-image/packages/cni-common/bundle-lib.sh#L167)
+for digest selection and transfer fallback. Quay references are untouched;
+locked image digests and installed names stay unchanged. The public mirror has
+[no retention guarantee](https://docs.cloud.google.com/artifact-registry/docs/pull-cached-dockerhub-images).
+[Issue 412](https://github.com/dsx-ai-factory/nvkr/issues/412)
+tracks the durable NVKR-owned authenticated acquisition and NVKE offline bundle mode.
