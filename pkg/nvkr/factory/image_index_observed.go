@@ -43,7 +43,11 @@ func prepareImageIndex(ctx context.Context, plan *Plan, required *ImageIndexPlan
 		if !ok || evidence.ID != child.SBOMArtifactID || evidence.Kind != "sbom-set" || evidence.BuildTarget != child.BuildTarget {
 			return nil, nil, e.New(e.CodeProvenanceMissing, "image index omits exact native inventory %q", child.SBOMArtifactID)
 		}
-		result, err := observeProducerPayload(ctx, plan, input, artifacts)
+		observe := observeProducerPayload
+		if planNode(plan, input.Producer).Kind == NodeAcquire {
+			observe = authenticateAcquiredImagePayload
+		}
+		result, err := observe(ctx, plan, input, artifacts)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -61,7 +65,12 @@ func prepareImageIndex(ctx context.Context, plan *Plan, required *ImageIndexPlan
 	binding := &delivery.ImageIndexBinding{RequiredPlatforms: slices.Clone(required.RequiredPlatforms)}
 	for i, child := range required.Children {
 		layout := filepath.Join(stage, fmt.Sprintf("child-%d", i))
-		image, err := delivery.ImportContainerImage(ctx, artifacts[child.ArtifactID].Path, results[i].SHA256, child.Platform, layout)
+		input := artifacts[child.ArtifactID]
+		importImage := delivery.ImportContainerImage
+		if planNode(plan, input.Producer).Kind == NodeAcquire {
+			importImage = delivery.ImportAcquiredContainerImage
+		}
+		image, err := importImage(ctx, input.Path, results[i].SHA256, child.Platform, layout)
 		if err != nil {
 			return nil, nil, err
 		}

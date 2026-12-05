@@ -142,7 +142,7 @@ func (localVMPackerResolver) Admit(
 		return nil, e.New(e.CodeEngineCapability, "one Packer admission cannot mix native and container toolchains")
 	}
 	for _, selection := range selections {
-		if selection.Node.ToolchainProducer == nil {
+		if selection.Node.ProducedToolchain == nil {
 			continue
 		}
 		if _, ok := plan.runtimeToolForNode(nodes[selection.Subject]); !ok {
@@ -154,7 +154,7 @@ func (localVMPackerResolver) Admit(
 	}
 	if config.DeferProduced {
 		for _, selection := range selections {
-			if selection.Node.ToolchainProducer != nil {
+			if selection.Node.ProducedToolchain != nil {
 				// Host, Plan and network admission remain early. The scheduler
 				// completes the named runtime and evidence dependencies before
 				// this executor realizes the exact disk node's toolchain.
@@ -166,7 +166,7 @@ func (localVMPackerResolver) Admit(
 	}
 	for index := range selections {
 		selection := &selections[index]
-		if selection.Node.ToolchainProducer != nil {
+		if selection.Node.ProducedToolchain != nil {
 			tool, _ := plan.runtimeToolForNode(nodes[selection.Subject])
 			selection.RuntimeImage, err = config.Owner.borrowInternalImage(ctx, plan, tool.Name)
 			if err != nil {

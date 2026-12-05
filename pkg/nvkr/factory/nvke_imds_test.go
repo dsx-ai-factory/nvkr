@@ -93,12 +93,12 @@ func TestNVKEIMDSNamedOutputEvidence(t *testing.T) {
 				// runtime receipt or an externally executed package build.
 				var runtimes []sbom.RuntimeToolchain
 				for _, node := range build.Graph.Nodes {
-					if node.Kind != ir.KindBuild || node.ToolchainProducer == nil {
+					if node.Kind != ir.KindBuild || node.ProducedToolchain == nil {
 						continue
 					}
 					observed := pipeline.ArtifactResult{Component: node.Component, SHA256: hashes[node.Component],
-						RuntimeImage: &pipeline.ProducedImageBinding{BuildDigest: node.ToolchainProducer.BuildDigest,
-							Component: node.ToolchainProducer.Component, Platform: build.Platform,
+						RuntimeImage: &pipeline.ProducedImageBinding{BuildDigest: node.ProducedToolchain.BuildDigest,
+							Component: node.ProducedToolchain.Component, Platform: build.Platform,
 							ArchiveDigest:  pipeline.FileDigest([]byte("runtime archive")),
 							ManifestDigest: pipeline.FileDigest([]byte("runtime manifest")),
 							ConfigDigest:   pipeline.FileDigest([]byte("runtime config")), LocalImageDigest: pipeline.FileDigest([]byte("runtime config"))}}

@@ -43,12 +43,17 @@ func (owner *LocalRunResult) admitInternalToolEvidence(ctx context.Context, plan
 	closed := owner.diskClosed || owner.diskClosing
 	tool := owner.internalExecutables[selected.Name]
 	image := owner.internalImages[selected.Name]
+	runtime := owner.internalRuntimes[selected.Name]
 	owner.diskMu.Unlock()
-	if closed || tool == nil && image == nil {
+	if closed || tool == nil && image == nil && runtime == nil {
 		return e.New(e.CodeGateUnmet, "internal tool evidence has no live production owner")
 	}
 	if image != nil {
 		if _, err := image.BindingContext(ctx); err != nil {
+			return err
+		}
+	} else if runtime != nil {
+		if _, err := runtime.BindingContext(ctx); err != nil {
 			return err
 		}
 	} else if _, err := tool.BindingContext(ctx); err != nil {
@@ -80,7 +85,7 @@ func (owner *LocalRunResult) recordInternalToolEvidence(ctx context.Context, pla
 	}
 	owner.diskMu.Lock()
 	defer owner.diskMu.Unlock()
-	if owner.diskClosed || owner.diskClosing || owner.internalExecutables[selected.Name] == nil && owner.internalImages[selected.Name] == nil {
+	if owner.diskClosed || owner.diskClosing || owner.internalExecutables[selected.Name] == nil && owner.internalImages[selected.Name] == nil && owner.internalRuntimes[selected.Name] == nil {
 		return e.New(e.CodeGateUnmet, "internal tool evidence has no live production owner")
 	}
 	if owner.internalToolEvidence == nil {
@@ -253,7 +258,7 @@ func (owner *LocalRunResult) retainInternalExecutable(ctx context.Context, plan 
 	if owner.diskClosed || owner.diskClosing {
 		return e.New(e.CodeGateUnmet, "internal tool Run owner is closed")
 	}
-	if owner.internalExecutables[selected.Name] != nil || owner.internalImages[selected.Name] != nil {
+	if owner.internalExecutables[selected.Name] != nil || owner.internalImages[selected.Name] != nil || owner.internalRuntimes[selected.Name] != nil {
 		return e.New(e.CodeVerifyFailed, "internal tool %q has repeated production", selected.Name)
 	}
 	if owner.internalExecutables == nil {
@@ -289,7 +294,7 @@ func (owner *LocalRunResult) admitInternalExecutable(ctx context.Context, plan *
 	if owner.diskClosed || owner.diskClosing {
 		return e.New(e.CodeGateUnmet, "internal tool Run owner is closed")
 	}
-	if owner.internalExecutables[selected.Name] != nil || owner.internalImages[selected.Name] != nil {
+	if owner.internalExecutables[selected.Name] != nil || owner.internalImages[selected.Name] != nil || owner.internalRuntimes[selected.Name] != nil {
 		return e.New(e.CodeVerifyFailed, "internal tool %q has repeated production", selected.Name)
 	}
 	return nil

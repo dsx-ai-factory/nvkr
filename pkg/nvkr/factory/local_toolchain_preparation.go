@@ -159,8 +159,8 @@ func CompileLocalToolchainPreparation(ctx context.Context, plan *Plan, bindings 
 			if rule.FromRun {
 				matched := false
 				for _, node := range build.Graph.Nodes {
-					if node.Component == name && node.Kind == ir.KindBuild && node.ToolchainProducer != nil {
-						matched = slices.Contains(rule.RuntimeProducers, *node.ToolchainProducer)
+					if node.Component == name && node.Kind == ir.KindBuild && node.ProducedToolchain != nil {
+						matched = slices.Contains(rule.RuntimeProducers, *node.ProducedToolchain)
 					}
 				}
 				if !matched {

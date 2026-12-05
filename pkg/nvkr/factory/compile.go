@@ -251,6 +251,10 @@ func compileWithTargetStacksFor(ctx context.Context, definition authored.Definit
 		}
 		internalBuilds = append(internalBuilds, build)
 	}
+	runtimes, err := runtimeProducerSelections(definition, internalBuilds)
+	if err != nil {
+		return nil, err
+	}
 	plan.InternalTools, err = requiredInternalTools(definition, internalBuilds)
 	if err != nil {
 		return nil, err
@@ -280,7 +284,7 @@ func compileWithTargetStacksFor(ctx context.Context, definition authored.Definit
 			}
 
 			for _, selection := range nativeOutputSelections(target) {
-				build, err := compileOutputBuildWithInventories(selection, delivery, targetStack, bindings, plan.InternalTools)
+				build, err := compileOutputBuildWithInventories(selection, delivery, targetStack, bindings, runtimeBuildBindings{plan.InternalTools, runtimes})
 				if err != nil {
 					return nil, err
 				}

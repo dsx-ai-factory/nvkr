@@ -65,7 +65,7 @@ func requiredInternalTools(definition authored.Definition, builds []BuildPlan) (
 		}
 		validate := pipeline.ValidateProducedExecutableProducer
 		if tool.Format == authored.OutputOCI {
-			validate = pipeline.ValidateProducedImageProducer
+			validate = pipeline.ValidateProducedRuntimeProducer
 		}
 		if err := validate(selected.Graph, selected.BuildDigest, tool.Result); err != nil {
 			return nil, err
@@ -86,6 +86,18 @@ func (plan Plan) validateInternalToolPlans() error {
 	}
 	if !reflect.DeepEqual(plan.InternalTools, expected) {
 		return e.New(e.CodePipelineDrift, "internal tool requirements differ from their exact Definition producer uses")
+	}
+	for _, tool := range expected {
+		if !plan.usesProducedImage(tool.Name) {
+			continue
+		}
+		for _, build := range plan.Builds {
+			if build.Name == tool.BuildTarget {
+				if err := pipeline.ValidateProducedImageProducer(build.Graph, build.BuildDigest, tool.Component); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	return nil
 }
@@ -110,8 +122,33 @@ func (plan *Plan) internalToolInput(node Node, artifact Artifact) bool {
 
 func bindInternalToolUses(plan Plan, nodes map[string]Node, artifacts map[string]Artifact) error {
 	used := map[string]bool{}
+	tools := map[string]InternalToolPlan{}
+	for _, tool := range plan.InternalTools {
+		tools[tool.Name] = tool
+	}
 	for _, id := range sortedKeys(nodes) {
 		node := nodes[id]
+		if node.Kind == NodeBuild && node.IRNode != "" {
+			_, instruction, err := plan.producerInstruction(node)
+			if err != nil {
+				return err
+			}
+			if runtime := instruction.ToolchainProducer; runtime != nil {
+				tool, ok := tools[runtime.Name]
+				if !ok || tool.Format != authored.OutputOCI || tool.Platform != instruction.Platform || tool.BuildDigest != runtime.BuildDigest || tool.Component != runtime.Component {
+					return e.New(e.CodeEngineCapability, "producer %q lacks its exact native runtime", id)
+				}
+				for _, input := range tool.inputs() {
+					if _, ok := artifacts[input]; !ok {
+						return e.New(e.CodePipelineDrift, "runtime input %q is absent", input)
+					}
+				}
+				node.Inputs = uniqueSorted(append(node.Inputs, tool.inputs()...))
+				node.InternalTools = []string{tool.Name}
+				nodes[id] = node
+				used[tool.Name] = true
+			}
+		}
 		if tool, ok := plan.runtimeToolForNode(node); ok {
 			for _, input := range tool.inputs() {
 				if _, exists := artifacts[input]; !exists {
@@ -138,7 +175,13 @@ func bindInternalToolUses(plan Plan, nodes map[string]Node, artifacts map[string
 // native hosted owner. Other consumers and cross-job capability restoration
 // remain closed; ordinary fetch and scanner acquisition may precede that group.
 func admitInternalToolExecution(plan *Plan) error {
+	if _, err := runtimeGroupTargets(plan); err != nil {
+		return err
+	}
 	for _, tool := range plan.InternalTools {
+		if !plan.usesProducedImage(tool.Name) {
+			continue
+		}
 		_, err := internalToolDiskOutput(plan, tool)
 		if err != nil {
 			return err
@@ -162,6 +205,9 @@ func admitLocalInternalTools(plan *Plan) error {
 	for _, tool := range plan.InternalTools {
 		if runtime.GOOS != "linux" || tool.Platform != "linux/"+runtime.GOARCH || tool.Format != authored.OutputOCI {
 			return e.New(e.CodeEngineCapability, "local in-Run runtimes require native Linux OCI production")
+		}
+		if !plan.usesProducedImage(tool.Name) {
+			continue
 		}
 		if _, err := internalToolOutput(plan, tool); err != nil {
 			return err

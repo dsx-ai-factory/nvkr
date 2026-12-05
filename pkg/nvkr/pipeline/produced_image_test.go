@@ -26,7 +26,7 @@ import (
 func TestCompletedRuntimeImageObservationRequiresLocalAddress(t *testing.T) {
 	binding := ProducedImageBinding{BuildDigest: "sha256:" + strings.Repeat("a", 64), Component: "runtime", Platform: "linux/amd64",
 		ArchiveDigest: "sha256:" + strings.Repeat("b", 64), ManifestDigest: "sha256:" + strings.Repeat("c", 64), ConfigDigest: "sha256:" + strings.Repeat("d", 64)}
-	node := ir.Node{ToolchainProducer: &ir.ProducedToolchain{BuildDigest: binding.BuildDigest, Component: binding.Component}, ToolchainPlatform: binding.Platform}
+	node := ir.Node{ProducedToolchain: &ir.ProducedToolchain{BuildDigest: binding.BuildDigest, Component: binding.Component}, ToolchainPlatform: binding.Platform}
 	for _, tc := range []struct {
 		name, local string
 		valid       bool
@@ -241,7 +241,7 @@ func TestProducedImageAcquireToolchainRejectsSubstitution(t *testing.T) {
 			archive, manifest, config := producedImageArchive(t, "linux/amd64", "exact")
 			build := "sha256:" + strings.Repeat("d", 64)
 			image := &ProducedImage{state: &producedImageState{archive: archive, build: build, component: "runtime", platform: "linux/amd64", manifest: manifest, config: config, loaded: &PreparedImage{}}}
-			node := ir.Node{Kind: ir.KindBuild, ToolchainPlatform: "linux/amd64", ToolchainProducer: &ir.ProducedToolchain{BuildDigest: build, Component: "runtime"}}
+			node := ir.Node{Kind: ir.KindBuild, ToolchainPlatform: "linux/amd64", ProducedToolchain: &ir.ProducedToolchain{BuildDigest: build, Component: "runtime"}}
 			ctx := t.Context()
 			want := e.CodeVerifyFailed
 			switch fault {
@@ -255,7 +255,7 @@ func TestProducedImageAcquireToolchainRejectsSubstitution(t *testing.T) {
 				image = &ProducedImage{}
 				want = e.CodeEngineCapability
 			case "missing producer":
-				node.ToolchainProducer = nil
+				node.ProducedToolchain = nil
 				want = e.CodeEngineCapability
 			case "unloaded":
 				image.state.loaded = nil
@@ -266,9 +266,9 @@ func TestProducedImageAcquireToolchainRejectsSubstitution(t *testing.T) {
 			case "static image":
 				node.Toolchain = config
 			case "foreign Build":
-				node.ToolchainProducer.BuildDigest = "sha256:" + strings.Repeat("e", 64)
+				node.ProducedToolchain.BuildDigest = "sha256:" + strings.Repeat("e", 64)
 			case "foreign component":
-				node.ToolchainProducer.Component = "sibling"
+				node.ProducedToolchain.Component = "sibling"
 			case "foreign platform":
 				node.ToolchainPlatform = "linux/arm64"
 			case "forged loaded receipt":

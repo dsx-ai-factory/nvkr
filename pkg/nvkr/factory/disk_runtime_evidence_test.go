@@ -32,10 +32,10 @@ func testDiskRuntimeSBOMEvidence(t *testing.T, plan *Plan) {
 	observations := map[string]pipeline.ArtifactResult{}
 	var runtimes []sbom.RuntimeToolchain
 	for _, node := range build.Graph.Nodes {
-		if node.Kind != ir.KindBuild || node.ToolchainProducer == nil {
+		if node.Kind != ir.KindBuild || node.ProducedToolchain == nil {
 			continue
 		}
-		binding := &pipeline.ProducedImageBinding{BuildDigest: node.ToolchainProducer.BuildDigest, Component: node.ToolchainProducer.Component,
+		binding := &pipeline.ProducedImageBinding{BuildDigest: node.ProducedToolchain.BuildDigest, Component: node.ProducedToolchain.Component,
 			Platform: build.Platform, ArchiveDigest: subject, ManifestDigest: "sha256:" + strings.Repeat("b", 64), ConfigDigest: "sha256:" + strings.Repeat("c", 64), LocalImageDigest: "sha256:" + strings.Repeat("c", 64)}
 		observed := pipeline.ArtifactResult{Component: node.Component, SHA256: subject, RuntimeImage: binding}
 		observations[node.Component] = observed

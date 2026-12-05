@@ -28,8 +28,7 @@ func imageIndexTestPlan(t *testing.T) *Plan {
 		}
 	}
 	plan.Definition.Outputs = outputs
-	// This image/chart-only selection has no consumers of disk runtime tools.
-	plan.Definition.InternalTools = nil
+	plan.Definition.InternalTools = nil // This subset consumes neither disk nor chart runtimes.
 	plan.Environment.GitHubARC, plan.Environment.DiskEvidence = "", ""
 	plan.Environment.ExecutionClasses = nil
 	plan.Environment.SourceAccess = nil // This offline subset does not select the OS-only fetch routes.

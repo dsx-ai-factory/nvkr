@@ -17,7 +17,7 @@ import (
 func (owner *LocalRunResult) diskRuntimeToolchains(ctx context.Context, plan *Plan, build BuildPlan) ([]sbom.RuntimeToolchain, error) {
 	var runtimes []sbom.RuntimeToolchain
 	for _, node := range build.Graph.Nodes {
-		if node.Kind != ir.KindBuild || node.ToolchainProducer == nil {
+		if node.Kind != ir.KindBuild || node.ProducedToolchain == nil {
 			continue
 		}
 		tool, ok := plan.runtimeToolForNode(Node{ID: build.Name + "/" + node.ID, Kind: NodeBuild, BuildTarget: build.Name, IRNode: node.ID})
@@ -61,9 +61,9 @@ func diskRuntimeToolchain(node ir.Node, observed pipeline.ArtifactResult) ([]sbo
 	if err := pipeline.ValidateRuntimeImageObservation(node, observed); err != nil {
 		return nil, err
 	}
-	if node.ToolchainProducer == nil {
+	if node.ProducedToolchain == nil {
 		return nil, nil
 	}
-	return []sbom.RuntimeToolchain{{Consumer: node.Component, Producer: *node.ToolchainProducer,
+	return []sbom.RuntimeToolchain{{Consumer: node.Component, Producer: *node.ProducedToolchain,
 		ManifestDigest: observed.RuntimeImage.ManifestDigest, ConfigDigest: observed.RuntimeImage.ConfigDigest}}, nil
 }

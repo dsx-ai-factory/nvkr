@@ -409,7 +409,7 @@ func (image *ProducedImage) Use(ctx context.Context, runtimeBinary, platform str
 		return err
 	}
 	node, _, release, err := image.acquireToolchain(ctx, ir.Node{Kind: ir.KindBuild,
-		ToolchainPlatform: platform, ToolchainProducer: &ir.ProducedToolchain{BuildDigest: binding.BuildDigest, Component: binding.Component}})
+		ToolchainPlatform: platform, ProducedToolchain: &ir.ProducedToolchain{BuildDigest: binding.BuildDigest, Component: binding.Component}})
 	if err != nil {
 		return err
 	}
@@ -424,7 +424,7 @@ func (image *ProducedImage) acquireToolchain(ctx context.Context, node ir.Node) 
 	if err := requireRunContext(ctx, "produced toolchain use"); err != nil {
 		return node, binding, nil, err
 	}
-	if image == nil || image.state == nil || node.ToolchainProducer == nil {
+	if image == nil || image.state == nil || node.ProducedToolchain == nil {
 		return node, binding, nil, e.New(e.CodeEngineCapability, "produced toolchain requires its original image capability")
 	}
 	s := image.state
@@ -437,7 +437,7 @@ func (image *ProducedImage) acquireToolchain(ctx context.Context, node ir.Node) 
 			s.mu.Unlock()
 		}
 	}()
-	if s.archive == nil || s.loaded == nil || node.Toolchain != "" || node.ToolchainProducer.BuildDigest != s.build || node.ToolchainProducer.Component != s.component || node.ToolchainPlatform != s.platform {
+	if s.archive == nil || s.loaded == nil || node.Toolchain != "" || node.ProducedToolchain.BuildDigest != s.build || node.ProducedToolchain.Component != s.component || node.ToolchainPlatform != s.platform {
 		return node, binding, nil, e.New(e.CodeVerifyFailed, "produced toolchain is absent, closed, unloaded or belongs to another producer")
 	}
 	if err := s.archive.AssertUnchangedContext(ctx); err != nil {
@@ -450,7 +450,7 @@ func (image *ProducedImage) acquireToolchain(ctx context.Context, node ir.Node) 
 	if node.Kind == ir.KindFetch {
 		node.VendorImage = s.loaded.subject
 	} else {
-		node.Toolchain, node.ToolchainProducer = s.loaded.subject, nil
+		node.Toolchain, node.ProducedToolchain = s.loaded.subject, nil
 		if node.BuilderType == ir.BuilderOCIHermetic {
 			node.ToolchainPlatform = ""
 		}
@@ -462,14 +462,14 @@ func (image *ProducedImage) acquireToolchain(ctx context.Context, node ir.Node) 
 // ValidateRuntimeImageObservation validates descriptive metadata only. It does
 // not authorize execution; that requires acquireToolchain's live capability.
 func ValidateRuntimeImageObservation(node ir.Node, result ArtifactResult) error {
-	if node.ToolchainProducer == nil {
+	if node.ProducedToolchain == nil {
 		if result.RuntimeImage != nil {
 			return e.New(e.CodeVerifyFailed, "producer records an undeclared runtime image")
 		}
 		return nil
 	}
 	b := result.RuntimeImage
-	if b == nil || b.BuildDigest != node.ToolchainProducer.BuildDigest || b.Component != node.ToolchainProducer.Component || b.Platform != node.ToolchainPlatform || !canonical.IsDigest(b.ArchiveDigest) || !canonical.IsDigest(b.ManifestDigest) || !canonical.IsDigest(b.ConfigDigest) || b.LocalImageDigest == "" || !b.validLocalImageDigest() {
+	if b == nil || b.BuildDigest != node.ProducedToolchain.BuildDigest || b.Component != node.ProducedToolchain.Component || b.Platform != node.ToolchainPlatform || !canonical.IsDigest(b.ArchiveDigest) || !canonical.IsDigest(b.ManifestDigest) || !canonical.IsDigest(b.ConfigDigest) || b.LocalImageDigest == "" || !b.validLocalImageDigest() {
 		return e.New(e.CodeVerifyFailed, "producer runtime observation differs from its selected runtime Build")
 	}
 	return nil

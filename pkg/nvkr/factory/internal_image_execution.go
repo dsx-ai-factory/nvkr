@@ -20,12 +20,12 @@ func (owner *LocalRunResult) retainInternalImage(ctx context.Context, plan *Plan
 	if err != nil {
 		return err
 	}
-	if selected.Format != definition.OutputOCI || binding.BuildDigest != selected.BuildDigest || binding.Component != selected.Component || binding.Platform != selected.Platform {
+	if selected.Format != definition.OutputOCI || !plan.usesProducedImage(selected.Name) || binding.BuildDigest != selected.BuildDigest || binding.Component != selected.Component || binding.Platform != selected.Platform {
 		return e.New(e.CodeVerifyFailed, "internal image differs from its selected producer")
 	}
 	owner.diskMu.Lock()
 	defer owner.diskMu.Unlock()
-	if owner.diskClosed || owner.diskClosing || owner.internalImages[selected.Name] != nil || owner.internalExecutables[selected.Name] != nil {
+	if owner.diskClosed || owner.diskClosing || owner.internalImages[selected.Name] != nil || owner.internalExecutables[selected.Name] != nil || owner.internalRuntimes[selected.Name] != nil {
 		return e.New(e.CodeGateUnmet, "internal image owner is closed or already has production")
 	}
 	if owner.internalImages == nil {

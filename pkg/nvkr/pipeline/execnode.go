@@ -26,7 +26,7 @@ func (l Local) ExecNode(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 	if err := n.Validate(); err != nil {
 		return nil, err
 	}
-	if n.ToolchainProducer != nil {
+	if n.ProducedToolchain != nil {
 		if !opts.Launch || opts.DryRun || (n.BuilderType != ir.BuilderOCIHermetic && n.Kind != ir.KindFetch) {
 			return nil, e.New(e.CodeEngineCapability, "produced runtime requires a launched native container consumer")
 		}
@@ -53,6 +53,12 @@ func (l Local) ExecNode(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 	}
 	if opts.RuntimeImage != nil {
 		return nil, e.New(e.CodeEngineCapability, "runtime image capability supplied to an undeclared consumer")
+	}
+	if n.ToolchainProducer == nil && opts.RuntimeTool != nil {
+		return nil, e.New(e.CodeEngineCapability, "undeclared produced runtime")
+	}
+	if n.ToolchainProducer != nil && (!opts.Launch || opts.RuntimeTool == nil || opts.ImageAccess != "") {
+		return nil, e.New(e.CodeEngineCapability, "Run-built runtime requires its original receipt and no image-access bypass")
 	}
 	if err := admitNativeGo(n, opts); err != nil {
 		return nil, err
@@ -109,6 +115,13 @@ func (l Local) ExecNode(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
 // Isolation is enforced by the flag the verified helper passes, portable to any generic
 // runner — no engine-native container block, no bespoke network-none runner tag.
 func (l Local) execNodeLaunch(n ir.Node, opts RunOptions) (*ArtifactResult, error) {
+	if n.ToolchainProducer != nil {
+		var err error
+		opts.preparedImage, err = prepareProducedRuntime(n, opts)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if opts.ImageAccess != "" && !opts.DryRun && opts.SourceWorkspace == nil {
 		image, platform := n.Toolchain, localToolchainPlatform(n)
 		if n.Kind == ir.KindFetch {

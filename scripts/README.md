@@ -87,6 +87,22 @@ committed Plans and manifests, so a new bundle must enter the same image-access 
 The inventory `runtime` flag selects runtime admission only for checks. Writes regenerate the reviewed
 baseline without freezing dispatch-time source heads; the Environment owns runtime policy.
 
+`gate-plan-identities.sh BASE_SHA` reports each maintained Plan's recomputed identity before and after
+a change. The gate selects the pull-request base, merge-group base or push predecessor. A dispatch or
+initial push without a baseline labels that side unavailable. The script reads an archived baseline's
+frozen records with the current CLI; it never executes baseline code. Added and removed inventory entries
+are explicit. A baseline predating the inventory or an unreadable baseline Plan is labeled unavailable
+and does not fail the report. The checked-out commit may be GitHub's synthetic merge commit. Current-side
+read failures still fail the script, but the workflow treats the entire identity report as informational:
+report failures remain visible in diagnostics and never change the generated-file drift verdict.
+The drift job retains the independently reconstructed navigation index as `merge-gate-plan-index` for
+seven days. Diagnostics run after an attempted drift check, including a failed check, and cannot turn a
+red drift result green. An index from a failed check may omit missing owners and grants no completeness
+or execution authority. Hosted producer Run attachments remain a separate follow-up.
+`make plan-index-check` runs the same required reconstruction locally and in the gate; `make ci-check`
+includes it. `PLAN_INDEX_OUTPUT` optionally retains the completed JSON through a staged rename;
+without it the check discards descriptive output.
+
 For repository pipeline changes, `make pipeline-dev-run PIPELINE_DEV_REPO=owner/repo` checks the generated
 development bundle and calls `pipeline-dev.sh`. The helper requires a clean named branch matching the
 remote commit and an active registered `nvkr-dev.yml`, then dispatches that branch explicitly. It performs

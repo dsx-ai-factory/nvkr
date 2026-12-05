@@ -119,7 +119,7 @@ func (handle *NodeSession) AdmitVMImagePacker(
 			return nil, e.New(e.CodeInvalidCatalog, "VM-image Packer admission repeats subject %q", selection.Subject)
 		}
 		node := selection.Node
-		if (node.ToolchainProducer != nil) != (selection.RuntimeImage != nil) || selection.RuntimeImage != nil && selection.Toolchain != nil {
+		if (node.ProducedToolchain != nil) != (selection.RuntimeImage != nil) || selection.RuntimeImage != nil && selection.Toolchain != nil {
 			return nil, e.New(e.CodeEngineCapability, "Packer runtime producer requires its exact live image capability")
 		}
 		if selection.RuntimeImage != nil {

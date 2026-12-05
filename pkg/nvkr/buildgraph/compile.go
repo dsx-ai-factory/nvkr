@@ -45,19 +45,25 @@ func CompileWithRuntimeTools(r *Resolved, vmHosts map[string]execution.HostPlatf
 	return compile(r, vmHosts, tools, nil)
 }
 
+// CompileForRuntimeProducers lowers compiler-selected internal runtime identities.
+// Missing selections fail before a partial graph can be returned.
+func CompileForRuntimeProducers(r *Resolved, vmHosts map[string]execution.HostPlatform, runtimes map[string]ir.RuntimeProducer) (*ir.Graph, error) {
+	return compile(r, vmHosts, nil, nil, runtimes)
+}
+
 // CompileWithInventories binds exact named package requirements selected by the Run.
 // Bindings are descriptions: the factory authenticates them against every output.
-func CompileWithInventories(r *Resolved, vmHosts map[string]execution.HostPlatform, inventories map[string]*derivedoutput.ProducerBinding) (*ir.Graph, error) {
-	return compile(r, vmHosts, nil, inventories)
+func CompileWithInventories(r *Resolved, vmHosts map[string]execution.HostPlatform, inventories map[string]*derivedoutput.ProducerBinding, runtimeSelections ...map[string]ir.RuntimeProducer) (*ir.Graph, error) {
+	return compile(r, vmHosts, nil, inventories, runtimeSelections...)
 }
 
 // CompileWithBindings combines the runtime and inventory selections for one output.
 // The factory authenticates both bindings against their exact named producers.
-func CompileWithBindings(r *Resolved, vmHosts map[string]execution.HostPlatform, tools map[string]ir.ProducedToolchain, inventories map[string]*derivedoutput.ProducerBinding) (*ir.Graph, error) {
-	return compile(r, vmHosts, tools, inventories)
+func CompileWithBindings(r *Resolved, vmHosts map[string]execution.HostPlatform, tools map[string]ir.ProducedToolchain, inventories map[string]*derivedoutput.ProducerBinding, runtimeSelections ...map[string]ir.RuntimeProducer) (*ir.Graph, error) {
+	return compile(r, vmHosts, tools, inventories, runtimeSelections...)
 }
 
-func compile(r *Resolved, vmHosts map[string]execution.HostPlatform, tools map[string]ir.ProducedToolchain, inventories map[string]*derivedoutput.ProducerBinding) (*ir.Graph, error) {
+func compile(r *Resolved, vmHosts map[string]execution.HostPlatform, tools map[string]ir.ProducedToolchain, inventories map[string]*derivedoutput.ProducerBinding, runtimeSelections ...map[string]ir.RuntimeProducer) (*ir.Graph, error) {
 	if r == nil {
 		return nil, e.New(e.CodeInvalidCatalog, "cannot compile a nil resolved output")
 	}
@@ -211,6 +217,16 @@ func compile(r *Resolved, vmHosts map[string]execution.HostPlatform, tools map[s
 			if err != nil {
 				return nil, err
 			}
+			if nc.ToolchainTool != "" {
+				if len(runtimeSelections) != 1 {
+					return nil, e.New(e.CodeEngineCapability, "pinned tool %q requires a selected Run-built runtime", nc.Name)
+				}
+				producer, ok := runtimeSelections[0][nc.ToolchainTool]
+				if !ok || producer.Name != nc.ToolchainTool || producer.Platform != r.Platform {
+					return nil, e.New(e.CodeEngineCapability, "pinned tool %q lacks its native runtime producer", nc.Name)
+				}
+				node.ToolchainProducer = &producer
+			}
 			verifyNeeds = append(verifyNeeds, node.ID)
 			g.Nodes = append(g.Nodes, node)
 			continue
@@ -258,7 +274,7 @@ func compile(r *Resolved, vmHosts map[string]execution.HostPlatform, tools map[s
 		} else if nc.ToolchainFromRun {
 			return nil, e.New(e.CodeEngineCapability, "component %q requires its selected in-Run runtime producer", nc.Name)
 		}
-		if vendorImage == "" && runtimeTool == nil {
+		if vendorImage == "" && runtimeTool == nil && nc.ToolchainTool == "" {
 			return nil, e.New(e.CodeUnpinnedSource,
 				"component %q has no toolchain pin for execution architecture %q", nc.Name, toolchainArch)
 		}
@@ -269,7 +285,7 @@ func compile(r *Resolved, vmHosts map[string]execution.HostPlatform, tools map[s
 		vendorCommand := renderArchAll(nc.VendorCommand, arch)
 		vendorNode := ir.Node{VendorCmd: vendorCommand, VendorImage: vendorImage}
 		if len(vendorCommand) != 0 && runtimeTool != nil {
-			vendorNode.ToolchainProducer, vendorNode.ToolchainPlatform = runtimeTool.Clone(), r.Platform
+			vendorNode.ProducedToolchain, vendorNode.ToolchainPlatform = runtimeTool.Clone(), r.Platform
 		}
 		vendorSpecDigest, err := ir.FetchVendorSpecIdentity(vendorNode)
 		if err != nil {
@@ -310,7 +326,7 @@ func compile(r *Resolved, vmHosts map[string]execution.HostPlatform, tools map[s
 				Dest:              dest,
 				VendorCmd:         vendorCommand,
 				VendorImage:       vendorImage,
-				ToolchainProducer: vendorNode.ToolchainProducer,
+				ProducedToolchain: vendorNode.ProducedToolchain,
 				ToolchainPlatform: vendorNode.ToolchainPlatform,
 				VendorSpecDigest:  vendorSpecDigest,
 			})
@@ -387,7 +403,7 @@ func compile(r *Resolved, vmHosts map[string]execution.HostPlatform, tools map[s
 			FlakeOutput:       flakeOutput,
 			FlakeLockDigest:   flakeLock,
 			Toolchain:         toolchain,
-			ToolchainProducer: runtimeTool,
+			ProducedToolchain: runtimeTool,
 			ToolchainPlatform: toolchainPlatform,
 			Platform:          r.Platform,
 			Network:           buildNetwork,
@@ -408,6 +424,16 @@ func compile(r *Resolved, vmHosts map[string]execution.HostPlatform, tools map[s
 			ArtifactPath:      renderArch(nc.ArtifactPath, arch),
 			Version:           catalog.NormalizeVersion(nc.Tag),
 		})
+		if nc.ToolchainTool != "" {
+			if len(runtimeSelections) != 1 {
+				return nil, e.New(e.CodeEngineCapability, "source producer %q requires a selected Run-built runtime", nc.Name)
+			}
+			producer, ok := runtimeSelections[0][nc.ToolchainTool]
+			if !ok || producer.Name != nc.ToolchainTool || producer.Platform != r.Platform {
+				return nil, e.New(e.CodeEngineCapability, "source producer %q lacks its native runtime producer", nc.Name)
+			}
+			g.Nodes[len(g.Nodes)-1].ToolchainProducer = &producer
+		}
 	}
 
 	sort.Strings(verifyNeeds)

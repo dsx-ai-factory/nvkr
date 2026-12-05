@@ -70,7 +70,7 @@ func admitCompositeEnvironment(environment authored.Environment) error {
 }
 
 // checkCrossMemberProducers enforces ADR-26 §3 on every composite Plan
-// validation: outputs of different members that select one (component,
+// validation: outputs and internal tools of different members selecting one (component,
 // platform) must resolve the identical effective producer unless the composite
 // declares both members as variants of that component. Variants inside one
 // member keep ADR-11 semantics.
@@ -88,27 +88,12 @@ func checkCrossMemberProducers(plan Plan, record *CompositionRecord) error {
 	}
 	for _, build := range plan.Builds {
 		output, _, _ := strings.Cut(build.Name, "/")
-		if tool, internal := plan.internalToolForTarget(build.Name); internal {
-			// Internal runtime Builds belong to their exact consuming output,
-			// and participate in the same cross-member producer comparison.
-			// Input admission also runs before the executable graph is restored.
-			// Derive membership from the admitted Definition, never Graph.Nodes.
-			output = ""
-			for _, consumer := range plan.Definition.Outputs {
-				for _, selected := range consumer.RuntimeTools {
-					if selected != tool.Name {
-						continue
-					}
-					if output != "" && output != consumer.Name {
-						return e.New(e.CodeEngineCapability, "composite runtime %q crosses output owners", tool.Name)
-					}
-					output = consumer.Name
-				}
-			}
-		}
 		member, ok := owners[output]
+		if tool, internal := strings.CutPrefix(build.Name, "internal/"); internal && !strings.Contains(tool, "/") {
+			member, ok = record.InternalToolMemberOf(tool)
+		}
 		if !ok {
-			return e.New(e.CodeUnverifiedRef, "native build %q has no attributed output", build.Name)
+			return e.New(e.CodeUnverifiedRef, "native build %q has no attributed member", build.Name)
 		}
 		for _, component := range build.ResolvedComponents {
 			resolved, err := canonical.Marshal(component)

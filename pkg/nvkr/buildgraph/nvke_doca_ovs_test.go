@@ -85,13 +85,13 @@ func TestDOCAOVSUsesNativeRuntime(t *testing.T) {
 			for _, node := range graph.Nodes {
 				if node.Kind == ir.KindFetch && strings.Contains(strings.Join(node.VendorCmd, "\n"), "doca-ovs debs") {
 					fetched = true
-					if node.VendorImage != "" || node.ToolchainProducer == nil || node.ToolchainProducer.Component != "runtime" {
+					if node.VendorImage != "" || node.ProducedToolchain == nil || node.ProducedToolchain.Component != "runtime" {
 						t.Fatal("DOCA OVS acquisition lost its runtime producer")
 					}
 				}
 				if node.Kind == ir.KindBuild && node.Component == "nvke-doca-ovs" {
 					built = true
-					if node.Toolchain != "" || node.ToolchainProducer == nil || node.ToolchainProducer.Component != "runtime" {
+					if node.Toolchain != "" || node.ProducedToolchain == nil || node.ProducedToolchain.Component != "runtime" {
 						t.Fatal("DOCA OVS packaging lost its runtime producer")
 					}
 				}

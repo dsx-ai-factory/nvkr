@@ -84,8 +84,8 @@ func TestMaintainedNVKECustomerMaterialReplacement(t *testing.T) {
 				before := compileCustomerDisk(t, stack.Catalog, selection, nil)
 				runtimeTools := map[string]ir.ProducedToolchain{}
 				for _, node := range before.Nodes {
-					if node.Kind == ir.KindBuild && node.Component != "" && node.ToolchainProducer != nil {
-						runtimeTools[node.Component] = *node.ToolchainProducer
+					if node.Kind == ir.KindBuild && node.Component != "" && node.ProducedToolchain != nil {
+						runtimeTools[node.Component] = *node.ProducedToolchain
 					}
 				}
 				if supplier == "prebuilt" {
@@ -120,7 +120,7 @@ func TestMaintainedNVKECustomerMaterialReplacement(t *testing.T) {
 				producer := ""
 				for _, node := range after.Nodes {
 					if node.Component == "nvke-cni-calico" && node.Kind == wantKind {
-						if supplier == "prebuilt" && node.ToolchainProducer != nil {
+						if supplier == "prebuilt" && node.ProducedToolchain != nil {
 							t.Fatal("acquisition retains a build runtime")
 						}
 						if producer != "" {

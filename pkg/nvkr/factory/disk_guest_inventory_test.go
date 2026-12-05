@@ -46,8 +46,8 @@ func TestValidateGuestDiskDocumentRejectsBindingSubstitution(t *testing.T) {
 				if node.Kind == ir.KindBuild && node.Component == component {
 					if inRun {
 						node.Toolchain, node.ToolchainPlatform = "", platform
-						node.ToolchainProducer = &ir.ProducedToolchain{BuildDigest: "sha256:" + strings.Repeat("d", 64), Component: "runtime"}
-						binding := pipeline.ProducedImageBinding{BuildDigest: node.ToolchainProducer.BuildDigest, Component: "runtime", Platform: platform,
+						node.ProducedToolchain = &ir.ProducedToolchain{BuildDigest: "sha256:" + strings.Repeat("d", 64), Component: "runtime"}
+						binding := pipeline.ProducedImageBinding{BuildDigest: node.ProducedToolchain.BuildDigest, Component: "runtime", Platform: platform,
 							ArchiveDigest: scanner, ManifestDigest: "sha256:" + strings.Repeat("e", 64), ConfigDigest: "sha256:" + strings.Repeat("a", 64), LocalImageDigest: "sha256:" + strings.Repeat("a", 64)}
 						var err error
 						runtimes, err = diskRuntimeToolchain(*node, pipeline.ArtifactResult{RuntimeImage: &binding})

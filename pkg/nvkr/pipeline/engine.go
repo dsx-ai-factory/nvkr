@@ -77,11 +77,13 @@ type RunOptions struct {
 	// It is a path, not authority: the executor re-hashes it against the node's
 	// executable digest before launch and rejects it for every other node.
 	ToolExecutable string
+	// RuntimeTool is issued only by concrete same-Run source production.
+	RuntimeTool *ProducedRuntime
 	// NativeGo is a process-local receipt over installed SDK/compiler bytes.
 	// It admits only explicitly declared local native-go producers.
 	NativeGo *NativeGoToolchain
 	// RuntimeImage is the original, loaded in-Run image capability selected by
-	// ToolchainProducer. A digest or decoded observation cannot replace it.
+	// ProducedToolchain. A digest or decoded observation cannot replace it.
 	RuntimeImage *ProducedImage
 }
 
@@ -106,12 +108,13 @@ const (
 // ArtifactResult records one built artifact and its content digest — the seed for
 // the expected-digests manifest (SRD §6.3).
 type ArtifactResult struct {
-	AICRValidation *AICRValidation       `json:"aicrValidation,omitempty"`
-	Component      string                `json:"component"`
-	OutputType     string                `json:"outputType"`
-	Qualification  ArtifactQualification `json:"qualification"`
-	Toolchain      string                `json:"toolchain,omitempty"` // digest-pinned toolchain image that produced it (provenance)
-	RuntimeImage   *ProducedImageBinding `json:"runtimeImage,omitempty"`
+	Runtime        *ProducedRuntimeBinding `json:"runtime,omitempty"`
+	AICRValidation *AICRValidation         `json:"aicrValidation,omitempty"`
+	Component      string                  `json:"component"`
+	OutputType     string                  `json:"outputType"`
+	Qualification  ArtifactQualification   `json:"qualification"`
+	Toolchain      string                  `json:"toolchain,omitempty"` // digest-pinned toolchain image that produced it (provenance)
+	RuntimeImage   *ProducedImageBinding   `json:"runtimeImage,omitempty"`
 	// InputDigest identifies the exact post-vendor, post-patch source snapshot that
 	// entered this build. It is observed by the runner, not copied from a declaration.
 	InputDigest string `json:"inputDigest,omitempty"`

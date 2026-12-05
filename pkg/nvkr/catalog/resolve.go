@@ -37,6 +37,7 @@ func resolveComponent(name string, raw rawComponent, sources map[string]Source, 
 		FromSource:             raw.FromSource,
 		BuilderType:            raw.BuilderType,
 		BuildNetwork:           raw.BuildNetwork,
+		ToolchainTool:          raw.ToolchainTool,
 		Flake:                  raw.Flake,
 		CGO:                    raw.CGO,
 		OutputType:             raw.OutputType,
@@ -101,6 +102,12 @@ func resolveComponent(name string, raw rawComponent, sources map[string]Source, 
 		c.ToolchainFromRun = false
 		c.ToolchainImage = raw.ToolchainImage
 		c.ToolchainImages = nil
+	}
+	if raw.ToolchainTool != "" {
+		if raw.ToolchainImage != "" {
+			return c, e.New(e.CodeInvalidCatalog, "component %q selects both an image and a Run-built toolchain", name)
+		}
+		c.ToolchainImage, c.ToolchainImages = "", nil
 	}
 	c.Tag = pin.Tag
 	c.Commit = pin.Commit

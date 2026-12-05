@@ -363,8 +363,8 @@ func TestLocalBootPhaseServesOnlyAnonymousReaders(t *testing.T) {
 
 type phaseRecordingRelease struct {
 	localExecutionResult
-	monitor *progress.Monitor
-	phase   string
+	monitor       *progress.Monitor
+	phase, closed string
 }
 
 func (r *phaseRecordingRelease) ReferenceRelease(context.Context) ([]delivery.Output, []factory.BootInventoryLocator, error) {
@@ -372,7 +372,14 @@ func (r *phaseRecordingRelease) ReferenceRelease(context.Context) ([]delivery.Ou
 	return nil, nil, nil
 }
 
-func (*phaseRecordingRelease) Close() error { return nil }
+// Close records the phase when finalization releases the result, before the
+// Run's deferred Finish sets finalization regardless of outcome.
+func (r *phaseRecordingRelease) Close() error {
+	if r.closed == "" {
+		r.closed = r.monitor.Snapshot().Phase
+	}
+	return nil
+}
 
 // The per-output path reports observation while it authenticates the reference
 // release and finalization while it binds and records the Run.
@@ -403,7 +410,7 @@ func TestLocalPerOutputRunReportsFinalizationPhases(t *testing.T) {
 		},
 		writeRecordState: writeRunRecordState, beginDiskCommit: beginDiskAttemptTransaction,
 	})
-	if result.phase != "observation" || monitor.Snapshot().Phase != "finalization" {
-		t.Fatalf("phases = %q during the release, %q after it; want observation then finalization", result.phase, monitor.Snapshot().Phase)
+	if result.phase != "observation" || result.closed != "finalization" {
+		t.Fatalf("phases = %q during the release, %q when it was released; want observation then finalization", result.phase, result.closed)
 	}
 }

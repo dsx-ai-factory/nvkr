@@ -55,7 +55,7 @@ func TestCompileRuntimeSelectionRequiresProducerDeclaration(t *testing.T) {
 				if node.Kind != ir.KindBuild && node.Kind != ir.KindFetch {
 					continue
 				}
-				if (node.ToolchainProducer != nil) != tc.selected {
+				if (node.ProducedToolchain != nil) != tc.selected {
 					t.Fatalf("lost toolchain selection: %+v", node)
 				}
 			}

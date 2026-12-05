@@ -105,11 +105,11 @@ func TestNVKECalicoVendorMirror(t *testing.T) {
 						image = component.ToolchainImage
 					}
 					if component.ToolchainFromRun {
-						if fetch.VendorImage != "" || fetch.ToolchainProducer == nil || *fetch.ToolchainProducer != producer ||
-							build.ToolchainProducer == nil || *build.ToolchainProducer != producer {
+						if fetch.VendorImage != "" || fetch.ProducedToolchain == nil || *fetch.ProducedToolchain != producer ||
+							build.ProducedToolchain == nil || *build.ProducedToolchain != producer {
 							t.Fatal("Calico fetch and build must bind their selected in-Run runtime producer")
 						}
-					} else if fetch.VendorImage != image || fetch.ToolchainProducer != nil {
+					} else if fetch.VendorImage != image || fetch.ProducedToolchain != nil {
 						t.Fatal("Calico fetch must bind the selected pinned toolchain image")
 					}
 					identity, err := ir.FetchVendorSpecIdentity(*fetch)

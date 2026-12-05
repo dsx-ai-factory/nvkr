@@ -24,7 +24,7 @@ func (tool *ProducedToolchain) Clone() *ProducedToolchain {
 }
 
 func validateBuildToolchain(node Node) error {
-	if tool := node.ToolchainProducer; tool != nil {
+	if tool := node.ProducedToolchain; tool != nil {
 		if node.Toolchain != "" || !canonical.IsDigest(tool.BuildDigest) || !canonicalNodeID.MatchString(tool.Component) ||
 			(node.BuilderType != BuilderOCIHermetic && node.BuilderType != BuilderVMImage) ||
 			(node.Platform != "linux/amd64" && node.Platform != "linux/arm64") || node.ToolchainPlatform != node.Platform {

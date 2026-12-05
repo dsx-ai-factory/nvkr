@@ -7,6 +7,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -14,113 +15,208 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
 
-// Retain only bindings obtained from successful, original disk completions.
-// The returned values describe the runtime; they cannot authorize another use.
-func (owner *LocalRunResult) diskRuntimeObservations(ctx context.Context, plan *Plan) (map[string]pipeline.ProducedImageBinding, error) {
-	if ctx == nil || plan == nil {
-		return nil, e.New(e.CodeUsage, "disk runtime readback requires context and Plan")
+func (owner *LocalRunResult) retainInternalRuntime(ctx context.Context, plan *Plan, selected InternalToolPlan, produced *pipeline.ProducedRuntime) error {
+	if err := owner.admitInternalExecutable(ctx, plan, selected); err != nil {
+		return err
 	}
-	var bindings map[string]pipeline.ProducedImageBinding
-	for _, output := range plan.LifecycleOutputs {
-		if output.Kind != definition.OutputDiskImage {
-			continue
-		}
-		_, result, err := owner.inspectDiskLifecycleMetadata(ctx, plan, output)
-		if err != nil {
-			return nil, err
-		}
-		if result.RuntimeImage != nil {
-			if bindings == nil {
-				bindings = make(map[string]pipeline.ProducedImageBinding)
-			}
-			bindings[output.Name] = *result.RuntimeImage
-		}
+	binding, err := produced.BindingContext(ctx)
+	if err != nil {
+		return err
 	}
-	return bindings, nil
-}
-
-func admitRuntimeImageRuntime(plan *Plan) error {
-	for _, tool := range plan.InternalTools {
-		if tool.Format == definition.OutputOCI && plan.Environment.RuntimeBinary() != "docker" {
-			return e.New(e.CodeEngineCapability, "in-Run runtime images require the job's Docker daemon")
-		}
+	if selected.Format != "oci" || plan.usesProducedImage(selected.Name) || binding.BuildDigest != selected.BuildDigest || binding.Component != selected.Component || binding.Platform != selected.Platform {
+		return e.New(e.CodeVerifyFailed, "runtime differs from its selected producer")
 	}
+	owner.diskMu.Lock()
+	defer owner.diskMu.Unlock()
+	if owner.diskClosed || owner.diskClosing || owner.internalRuntimes[selected.Name] != nil || owner.internalImages[selected.Name] != nil || owner.internalExecutables[selected.Name] != nil {
+		return e.New(e.CodeGateUnmet, "runtime production owner is closed or already populated")
+	}
+	if owner.internalRuntimes == nil {
+		owner.internalRuntimes = map[string]*pipeline.ProducedRuntime{}
+	}
+	owner.internalRuntimes[selected.Name] = produced
 	return nil
 }
 
-// Runtime tool selection is a Definition build input. Both compilation and
-// restored-Plan validation derive it before hashing the logical consumer Build.
-func outputRuntimeTools(output definition.DefinitionOutput, tools []InternalToolPlan) (map[string]ir.ProducedToolchain, error) {
-	result := make(map[string]ir.ProducedToolchain)
-	owners := make(map[ir.ProducedToolchain]string)
-	for _, component := range slices.Sorted(maps.Keys(output.RuntimeTools)) {
-		name := output.RuntimeTools[component]
-		found := false
-		for _, tool := range tools {
-			if tool.Name != name {
-				continue
-			}
-			if tool.Format != definition.OutputOCI || tool.Platform != output.Platform || output.Format != definition.OutputDiskImage {
-				return nil, e.New(e.CodeEngineCapability, "runtime tool %q has no exact native OCI producer", name)
-			}
-			binding := ir.ProducedToolchain{BuildDigest: tool.BuildDigest, Component: tool.Component}
-			// Fetch nodes sharing one logical vendor identity cannot select two
-			// original production owners. Equal Build identities do not authorize
-			// substituting a separately named runtime from this Run.
-			if previous, ok := owners[binding]; ok && previous != name {
-				return nil, e.New(e.CodeEngineCapability, "runtime tools %q and %q select the same logical producer for output %q; use one exact runtime name", previous, name, output.Name)
-			}
-			owners[binding] = name
-			result[component] = binding
-			found = true
+func (owner *LocalRunResult) borrowInternalRuntime(ctx context.Context, plan *Plan, consumer Node, selected *ir.RuntimeProducer) (*pipeline.ProducedRuntime, error) {
+	if owner == nil || plan == nil || selected == nil {
+		return nil, e.New(e.CodeGateUnmet, "runtime consumption requires its original Run")
+	}
+	identity, err := plan.IdentityDigest()
+	if err != nil {
+		return nil, err
+	}
+	if identity != owner.PlanDigest || len(consumer.InternalTools) != 1 || consumer.InternalTools[0] != selected.Name {
+		return nil, e.New(e.CodeVerifyFailed, "runtime consumer differs from its Plan")
+	}
+	var tool InternalToolPlan
+	for _, candidate := range plan.InternalTools {
+		if candidate.Name == selected.Name {
+			tool = candidate
 		}
-		if !found {
-			return nil, e.New(e.CodeEngineCapability, "runtime tool %q lacks its producer", name)
+	}
+	if tool.Name == "" || tool.Format != "oci" || tool.BuildDigest != selected.BuildDigest || tool.Platform != selected.Platform || tool.Component != selected.Component {
+		return nil, e.New(e.CodeVerifyFailed, "runtime consumer changes its internal producer")
+	}
+	owner.diskMu.Lock()
+	closed := owner.diskClosed || owner.diskClosing
+	produced := owner.internalRuntimes[tool.Name]
+	evidence := maps.Clone(owner.internalToolEvidence[tool.Name])
+	owner.diskMu.Unlock()
+	if closed || produced == nil {
+		return nil, e.New(e.CodeGateUnmet, "runtime consumer has no original production")
+	}
+	binding, err := produced.BindingContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if binding.BuildDigest != tool.BuildDigest || binding.Component != tool.Component || binding.Platform != tool.Platform {
+		return nil, e.New(e.CodeVerifyFailed, "runtime receipt belongs to another producer")
+	}
+	nodes, artifacts := planIndex(plan)
+	recorded, err := readProducerResult(ctx, artifacts[tool.ResultArtifactID].Path)
+	if err != nil {
+		return nil, err
+	}
+	if err := produced.AuthenticateResultContext(ctx, recorded); err != nil {
+		return nil, err
+	}
+	for _, id := range []string{tool.ObservationArtifactID, tool.SBOMArtifactID} {
+		artifact := artifacts[id]
+		node := nodes[artifact.Producer]
+		if evidence[node.Kind] == "" {
+			return nil, e.New(e.CodeProvenanceMissing, "runtime evidence has not completed")
 		}
+		if err := validateInternalToolEvidence(ctx, plan, tool, node, artifacts); err != nil {
+			return nil, err
+		}
+		digest, err := digestFactoryPath(ctx, artifact.Path)
+		if err != nil {
+			return nil, err
+		}
+		if digest != evidence[node.Kind] {
+			return nil, e.New(e.CodeVerifyFailed, "runtime evidence changed after completion")
+		}
+	}
+	return produced, nil
+}
+
+// Runtime producers have no runtime-producer dependencies. This narrow admission
+// keeps construction inputs pinned and rejects recursive bootstrap requirements.
+func runtimeProducerSelections(definition definition.Definition, builds []BuildPlan) (map[string]ir.RuntimeProducer, error) {
+	result := map[string]ir.RuntimeProducer{}
+	for _, tool := range definition.InternalTools {
+		if tool.Format != "oci" {
+			continue
+		}
+		var selected *BuildPlan
+		for i := range builds {
+			if builds[i].Name == internalToolSelection(tool).Name {
+				if selected != nil {
+					return nil, e.New(e.CodePipelineDrift, "ambiguous internal runtime build")
+				}
+				selected = &builds[i]
+			}
+		}
+		if selected == nil || selected.Platform != tool.Platform {
+			return nil, e.New(e.CodeEngineCapability, "internal runtime %q lacks its native build", tool.Name)
+		}
+		if err := pipeline.ValidateProducedRuntimeProducer(selected.Graph, selected.BuildDigest, tool.Result); err != nil {
+			return nil, err
+		}
+		for _, node := range selected.Graph.Nodes {
+			if node.ToolchainProducer != nil || node.ProducedToolchain != nil {
+				return nil, e.New(e.CodeEngineCapability, "runtime construction cannot consume another Run-built runtime")
+			}
+		}
+		result[tool.Name] = ir.RuntimeProducer{Name: tool.Name, BuildDigest: selected.BuildDigest, Component: tool.Result, Platform: tool.Platform}
 	}
 	return result, nil
 }
 
-func (plan Plan) runtimeToolForNode(node Node) (InternalToolPlan, bool) {
-	if node.Kind == NodeSBOM && plan.debianPublicationTarget(node.BuildTarget) && plan.Definition.SBOMTool != "" {
-		profile := plan.Environment.PackageInspectionProfiles[node.Platform]
-		for _, tool := range plan.InternalTools {
-			if tool.Name == profile.RuntimeTool && tool.Format == definition.OutputOCI && tool.Platform == node.Platform {
-				return tool, true
-			}
-		}
-		return InternalToolPlan{}, false
-	}
-	if (node.Kind != NodeBuild && node.Kind != NodeFetch) || node.IRNode == "" {
-		return InternalToolPlan{}, false
-	}
-	_, instruction, err := plan.producerInstruction(node)
-	if err != nil || instruction.ToolchainProducer == nil {
-		return InternalToolPlan{}, false
-	}
-	for _, output := range plan.Definition.Outputs {
-		if output.Name != node.BuildTarget {
+// Runtime groups retain every producer and consumer on one native host. Fetch
+// and tool acquisition remain independent inputs; no receipt crosses a job.
+func runtimeGroupTargets(plan *Plan) (map[string]string, error) {
+	targets := map[string]string{}
+	for _, tool := range plan.InternalTools {
+		if tool.Format != "oci" || plan.usesProducedImage(tool.Name) {
 			continue
 		}
-		name := output.RuntimeTools[instruction.Component]
-		if instruction.Kind == ir.KindFetch {
-			name = ""
-			for _, candidate := range output.RuntimeTools {
-				for _, tool := range plan.InternalTools {
-					if tool.Name == candidate && tool.BuildDigest == instruction.ToolchainProducer.BuildDigest && tool.Component == instruction.ToolchainProducer.Component {
-						if name != "" && name != candidate {
-							return InternalToolPlan{}, false
-						}
-						name = candidate
-					}
+		if plan.Environment.Tekton != nil {
+			return nil, e.New(e.CodeEngineCapability, "Run-built runtimes require local or generic native GitHub execution")
+		}
+		targets[tool.BuildTarget] = tool.Platform
+		used := false
+		for _, node := range plan.Graph.Nodes {
+			if !slices.Contains(node.InternalTools, tool.Name) {
+				continue
+			}
+			_, producer, err := plan.producerInstruction(node)
+			if err != nil {
+				return nil, err
+			}
+			if node.Kind != NodeBuild || producer.Platform != tool.Platform || (producer.BuilderType != ir.BuilderPinnedTool && producer.BuilderType != ir.BuilderOCIHermetic) || producer.ToolchainProducer == nil || producer.ToolchainProducer.Name != tool.Name {
+				return nil, e.New(e.CodeEngineCapability, "runtime requires an exact native consumer")
+			}
+			targets[node.BuildTarget] = tool.Platform
+			used = true
+		}
+		if !used {
+			return nil, e.New(e.CodeEngineCapability, "runtime has no admitted consumer")
+		}
+	}
+	return targets, nil
+}
+
+func runtimeGroupFor(node Node, targets map[string]string) string {
+	if node.Kind == NodeFetch || node.BuildTarget == "" {
+		return ""
+	}
+	if strings.HasPrefix(node.BuildTarget, "internal/") || len(node.InternalTools) > 0 {
+		return targets[node.BuildTarget]
+	}
+	return ""
+}
+
+// Keep every operation between runtime users in the same process. Otherwise a
+// chart package or inventory step can leave and reenter the group, creating a
+// scheduling cycle and forcing a serialized receipt handoff.
+func runtimeGroupClosure(ordered []Node, targets map[string]string) (map[string]string, error) {
+	groups, platforms, producers := map[string]string{}, map[string]bool{}, map[string]string{}
+	for _, node := range ordered {
+		if group := runtimeGroupFor(node, targets); group != "" {
+			groups[node.ID], platforms[group] = group, true
+		}
+		for _, output := range node.Outputs {
+			producers[output] = node.ID
+		}
+	}
+	for _, platform := range sortedKeys(platforms) {
+		after, before := map[string]bool{}, map[string]bool{}
+		for _, node := range ordered {
+			after[node.ID] = groups[node.ID] == platform
+			for _, input := range node.Inputs {
+				after[node.ID] = after[node.ID] || after[producers[input]]
+			}
+		}
+		for i := len(ordered) - 1; i >= 0; i-- {
+			node := ordered[i]
+			before[node.ID] = before[node.ID] || groups[node.ID] == platform
+			if before[node.ID] {
+				for _, input := range node.Inputs {
+					before[producers[input]] = true
 				}
 			}
 		}
-		for _, tool := range plan.InternalTools {
-			if tool.Name == name && tool.Format == definition.OutputOCI && tool.BuildDigest == instruction.ToolchainProducer.BuildDigest && tool.Component == instruction.ToolchainProducer.Component && tool.Platform == instruction.ToolchainPlatform {
-				return tool, true
+		for _, node := range ordered {
+			if !before[node.ID] || !after[node.ID] {
+				continue
 			}
+			if previous := groups[node.ID]; previous != "" && previous != platform {
+				return nil, e.New(e.CodeEngineCapability, "runtime groups require incompatible native owners")
+			}
+			groups[node.ID] = platform
 		}
 	}
-	return InternalToolPlan{}, false
+	return groups, nil
 }

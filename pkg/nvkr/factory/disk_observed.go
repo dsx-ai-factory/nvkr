@@ -522,11 +522,16 @@ func (result *LocalRunResult) Close() error {
 	result.internalExecutables = nil
 	images := result.internalImages
 	result.internalImages = nil
+	runtimes := result.internalRuntimes
+	result.internalRuntimes = nil
 	result.internalToolEvidence = nil
 	result.diskMu.Unlock()
 	var closeErr error
 	for _, name := range sortedKeys(images) {
 		closeErr = errors.Join(closeErr, images[name].Close())
+	}
+	for _, name := range sortedKeys(runtimes) {
+		closeErr = errors.Join(closeErr, runtimes[name].Close())
 	}
 	for _, name := range sortedKeys(tools) {
 		closeErr = errors.Join(closeErr, tools[name].Close())

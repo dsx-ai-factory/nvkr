@@ -16,6 +16,23 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
+func TestInternalToolSBOMNativePlatform(t *testing.T) {
+	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
+		t.Run(platform, func(t *testing.T) {
+			_, plan := internalRuntimePlanFixture(t, platform)
+			node := planNode(plan, "internal/inspector/sbom")
+			if err := admitInternalToolSBOMPlatform(node, platform); err != nil {
+				t.Fatal(err)
+			}
+			for _, observed := range []string{"linux/amd64", "linux/arm64", "darwin/arm64", ""} {
+				if observed != platform {
+					assertFactoryErrorCode(t, admitInternalToolSBOMPlatform(node, observed), e.CodeEngineCapability)
+				}
+			}
+		})
+	}
+}
+
 func TestInternalToolSBOMOfflineLaunch(t *testing.T) {
 	_, plan := internalRuntimePlanFixture(t, "linux/amd64")
 	plan.Environment.Runtime.Runtime = "docker"

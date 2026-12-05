@@ -36,7 +36,6 @@ func mergeComposite(compositePath string, metadata Metadata, admitted []Admitted
 	sort.Slice(members, func(i, j int) bool { return members[i].Name < members[j].Name })
 	effective := Definition{APIVersion: DefinitionAPIVersion, Kind: DefinitionKind, Metadata: metadata}
 	owners := map[string]string{}
-	toolOwners := map[string]string{}
 	// A member that omits sbomTool inherits the one the other members share.
 	shared := ""
 	for _, member := range members {
@@ -53,32 +52,6 @@ func mergeComposite(compositePath string, metadata Metadata, admitted []Admitted
 		stack, err := rebaseCatalog(member.Path, compositePath, source.Catalog)
 		if err != nil {
 			return Definition{}, nil, e.Wrap(e.CodeInvalidCatalog, err, "composite member %q catalog", member.Name)
-		}
-		for _, tool := range source.InternalTools {
-			if previous, exists := toolOwners[tool.Name]; exists {
-				return Definition{}, nil, e.New(e.CodeInvalidCatalog, "internal tool %q is declared by members %q and %q", tool.Name, previous, member.Name)
-			}
-			// Runtime uses are already validated against this member's tools.
-			// Inspector helpers cannot borrow cross-member Environment selection.
-			used := false
-			for _, output := range source.Outputs {
-				for _, name := range output.RuntimeTools {
-					used = used || name == tool.Name
-				}
-			}
-			if tool.Format != OutputOCI || !used {
-				return Definition{}, nil, e.New(e.CodeEngineCapability, "composite internal tools require member-owned runtime consumers")
-			}
-			toolStack := stack
-			if tool.Catalog != nil {
-				toolStack, err = rebaseCatalog(member.Path, compositePath, *tool.Catalog)
-				if err != nil {
-					return Definition{}, nil, err
-				}
-			}
-			tool.Catalog = &toolStack
-			toolOwners[tool.Name] = member.Name
-			effective.InternalTools = append(effective.InternalTools, tool)
 		}
 		var candidates []Catalog
 		for _, candidate := range source.Catalogs {
@@ -101,6 +74,9 @@ func mergeComposite(compositePath string, metadata Metadata, admitted []Admitted
 			if source.SBOMTool != effective.SBOMTool || source.CosignTool != effective.CosignTool {
 				return Definition{}, nil, e.New(e.CodeInvalidCatalog, "composite member %q selects a different sbomTool or cosignTool than the other members", member.Name)
 			}
+		}
+		if err := mergeMemberInternalTools(&effective, source, member, compositePath, stack); err != nil {
+			return Definition{}, nil, err
 		}
 		for _, output := range source.Outputs {
 			if owner, repeated := owners[output.Name]; repeated {

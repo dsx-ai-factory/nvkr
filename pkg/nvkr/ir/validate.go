@@ -212,6 +212,9 @@ func (g *Graph) Validate() error {
 // adapter executes one node in isolation. Graph.Validate adds topology, target platform,
 // and cross-node pin consistency; both interfaces share these same field checks.
 func (n Node) Validate() error {
+	if n.ToolchainProducer != nil && n.ProducedToolchain != nil {
+		return e.New(e.CodeEngineCapability, "producer selects incompatible runtime receipt contracts")
+	}
 	if !canonicalNodeID.MatchString(n.ID) {
 		return e.New(e.CodeInvalidCatalog,
 			"IR node ID %q is not a canonical lowercase identifier", n.ID)
@@ -259,7 +262,7 @@ func validateNeeds(n Node) error {
 func validateFetchNode(n Node) error {
 	if err := rejectUnexpectedNodeFields(n, allowFields(
 		"repo", "commit", "treeHash", "dest", "vendorCmd", "vendorImage",
-		"vendorSpecDigest", "network", "toolchainProducer", "toolchainPlatform")); err != nil {
+		"vendorSpecDigest", "network", "producedToolchain", "toolchainPlatform")); err != nil {
 		return err
 	}
 	if len(n.Needs) != 0 {
@@ -295,7 +298,7 @@ func validateFetchNode(n Node) error {
 		if err := validateCommand(n.ID+" vendor", n.VendorCmd); err != nil {
 			return err
 		}
-		if n.VendorImage == "" && n.ToolchainProducer == nil {
+		if n.VendorImage == "" && n.ProducedToolchain == nil {
 			return e.New(e.CodeTagToolchain,
 				"fetch node %q has a vendor command without a pinned vendor image", n.ID)
 		}
@@ -304,10 +307,10 @@ func validateFetchNode(n Node) error {
 		return e.New(e.CodeTagToolchain,
 			"fetch node %q vendor image %q is not an exact OCI digest pin", n.ID, n.VendorImage)
 	}
-	if n.ToolchainProducer != nil && (n.VendorImage != "" || len(n.VendorCmd) == 0 || !canonical.IsDigest(n.ToolchainProducer.BuildDigest) || !canonicalNodeID.MatchString(n.ToolchainProducer.Component) || (n.ToolchainPlatform != "linux/amd64" && n.ToolchainPlatform != "linux/arm64")) {
+	if n.ProducedToolchain != nil && (n.VendorImage != "" || len(n.VendorCmd) == 0 || !canonical.IsDigest(n.ProducedToolchain.BuildDigest) || !canonicalNodeID.MatchString(n.ProducedToolchain.Component) || (n.ToolchainPlatform != "linux/amd64" && n.ToolchainPlatform != "linux/arm64")) {
 		return e.New(e.CodeEngineCapability, "produced vendor requires an exact native runtime Build without a prebuilt image")
 	}
-	if n.ToolchainProducer == nil && n.ToolchainPlatform != "" {
+	if n.ProducedToolchain == nil && n.ToolchainPlatform != "" {
 		return e.New(e.CodeInvalidCatalog, "vendor platform requires a runtime producer")
 	}
 	return nil
@@ -316,14 +319,14 @@ func validateFetchNode(n Node) error {
 // FetchVendorSpecIdentity binds either a pinned image or the selected in-Run
 // runtime Build. Observed config bytes belong to the Run, not this logical input.
 func FetchVendorSpecIdentity(node Node) (string, error) {
-	if node.ToolchainProducer == nil {
+	if node.ProducedToolchain == nil {
 		return VendorSpecIdentity(node.VendorCmd, node.VendorImage)
 	}
 	return canonical.Digest(canonical.KindVendorSpec, struct {
 		Command  []string           `json:"command"`
 		Producer *ProducedToolchain `json:"runtimeProducer"`
 		Platform string             `json:"platform"`
-	}{node.VendorCmd, node.ToolchainProducer, node.ToolchainPlatform})
+	}{node.VendorCmd, node.ProducedToolchain, node.ToolchainPlatform})
 }
 
 // VendorSpecIdentity is the one transport-independent identity for the networked
@@ -357,7 +360,7 @@ func validateBuildNode(n Node) error {
 	if err := rejectUnexpectedNodeFields(n, allowFields(
 		"requirements", "executionBinding",
 		"component", "builderType", "flakeRef", "flakeOutput", "flakeLockDigest",
-		"toolchain", "toolchainProducer", "toolchainPlatform", "platform", "network", "env", "patches", "command", "workdir",
+		"toolchain", "producedToolchain", "toolchainProducer", "toolchainPlatform", "platform", "network", "env", "patches", "command", "workdir",
 		"sourceDest", "sourceCommit", "sourceTreeHash", "vendorSpecDigest",
 		"sourceReadOnly", "writeDir", "materials", "outputType", "artifactPath", "version")); err != nil {
 		return err
@@ -376,7 +379,12 @@ func validateBuildNode(n Node) error {
 		return e.New(e.CodeInvalidCatalog,
 			"build node %q must depend on one pinned fetch", n.ID)
 	}
-	if err := validateBuildToolchain(n); err != nil {
+	if n.ToolchainProducer != nil {
+		p := n.ToolchainProducer
+		if n.BuilderType != BuilderOCIHermetic || n.Network != NetworkNone || n.Toolchain != "" || !canonicalNodeID.MatchString(p.Name) || !canonicalNodeID.MatchString(p.Component) || !canonical.IsDigest(p.BuildDigest) || p.Platform != n.Platform || !strings.HasPrefix(n.Platform, "linux/") {
+			return e.New(e.CodeEngineCapability, "source node %q lacks an exact offline native runtime producer", n.ID)
+		}
+	} else if err := validateBuildToolchain(n); err != nil {
 		return err
 	}
 	if err := target.ValidateExecutablePlatform(n.Platform); err != nil {
@@ -391,7 +399,7 @@ func validateBuildNode(n Node) error {
 		if n.ToolchainPlatform != "linux/arm64" || n.BuilderType != BuilderOCIHermetic || (n.OutputType != "host-package" && n.OutputType != "tarball") || n.Requirements != nil || n.ExecutionBinding != nil {
 			return e.New(e.CodeEngineCapability, "Mac executable source builds require a plain Linux ARM64 OCI toolchain without execution requirements")
 		}
-	} else if n.ToolchainPlatform != "" && (n.ToolchainProducer == nil || n.ToolchainPlatform != n.Platform) {
+	} else if n.ToolchainPlatform != "" && (n.ProducedToolchain == nil || n.ToolchainPlatform != n.Platform) {
 		return e.New(e.CodeInvalidCatalog, "native Linux OCI builds must not override their toolchain platform")
 	}
 	wantNetwork := NetworkNone
@@ -480,7 +488,7 @@ func validateBuildNode(n Node) error {
 
 func validateVMImageNode(n Node) error {
 	if err := rejectUnexpectedNodeFields(n, allowFields(
-		"requirements", "executionBinding", "component", "builderType", "toolchain", "toolchainProducer", "toolchainPlatform",
+		"requirements", "executionBinding", "component", "builderType", "toolchain", "producedToolchain", "toolchainPlatform",
 		"platform", "network", "patches", "command", "workdir", "sourceDest",
 		"sourceCommit", "sourceTreeHash", "vendorSpecDigest", "disk", "packer",
 		"materials", "outputType", "artifactPath", "version")); err != nil {

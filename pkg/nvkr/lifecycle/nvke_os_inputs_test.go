@@ -94,7 +94,7 @@ func TestNVKEOSExecutionModesSelectArchitectureSpecificDiskMaterials(t *testing.
 			}) {
 				t.Fatalf("selected component graph = %v", build.Components)
 			}
-			if producer.ToolchainProducer == nil || producer.ToolchainProducer.BuildDigest != plan.InternalTools[0].BuildDigest {
+			if producer.ProducedToolchain == nil || producer.ProducedToolchain.BuildDigest != plan.InternalTools[0].BuildDigest {
 				t.Fatal("disk lost its exact in-Run runtime Build")
 			}
 		})
