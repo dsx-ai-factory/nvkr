@@ -589,7 +589,7 @@ milestone specification.
 | M4 release cadence | Immutable manifest and channel discovery | Re-run, concurrent-run and interrupted-publication exercises |
 | Qualified reproduction and authorization | Profile, independent evidence, clearance, status | Two-environment reproduction; exact receipt and complete-release negatives |
 | Integrity under interruption | Owned I/O, explicit durable commit boundaries | Cancellation and recovery scenarios below |
-| Custom-formatted release metadata output (proposed) | A template the deployer owns and pins is filled from the Release and checked against the consumer's schema. CI signs the file after publish and, when the export opts in, pushes it to the registry by digest. The operator checks the signature and signer before using it | Test files for render, push and verify, and one real signed and pushed Run (see [ADR-33](adr/0033-release-export.md)) |
+| Custom-formatted release metadata output (proposed) | A template the deployer owns and pins is filled from the Release and checked against the consumer's schema. CI signs the file after publish and pushes it to the registry by digest by default unless the export opts out. The operator checks the signature and signer before using it | Test files for render, push and verify, and one real signed and pushed Run (see [ADR-33](adr/0033-release-export.md)) |
 
 ## Current support boundary
 
