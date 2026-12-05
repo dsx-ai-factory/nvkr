@@ -934,6 +934,8 @@ Its Build identity binds the runtime producer's Build Digest and native platform
 execution and generic GitHub generation retain the original runtime receipt through
 all consumers in one process; recorded image IDs cannot restore it. Pinned-tool
 consumers still acquire their executable separately and run offline without credentials.
+The [runtime execution evidence](https://github.com/dsx-ai-factory/nvkr/pull/651) distinguishes local ARM64 evidence
+from unexercised hosted and AMD64 runtime execution.
 
 A direct-Packer VM producer may explicitly request `buildNetwork: default`; the exact Environment must separately
 authorize producer-declared build networking. The permission applies to the full Packer build container and its

@@ -219,7 +219,8 @@ architectures. The toolchain is built inside the Run, and AICR executes offline 
 The Run's registry reader and publication writer are separate from downstream install credentials. Values
 may name Secrets but never contain their values. Chart archive verification and installation are downstream.
 File capture, staging, inventory production and name/kind checks are implemented.
-The Run-built runtime route is implemented, with local ARM64 execution evidence. Seed PostgreSQL awaits NVKE input.
+The Run-built runtime route is implemented, with local ARM64 execution evidence;
+the complete management bundle remains unexercised. Seed PostgreSQL awaits NVKE input.
 _Avoid_: Installation schema, vendored dependencies, cluster acceptance, seventh lifecycle object
 
 **Disk-image output**:

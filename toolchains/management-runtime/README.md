@@ -33,7 +33,8 @@ writable output, no-network container, and owned cancellation. Runtime productio
 and consumption must use the same native Linux architecture. The produced runtime
 has no qualification claim.
 
-A loaded image can remain in the daemon cache after
+See the [runtime execution evidence](https://github.com/dsx-ai-factory/nvkr/pull/651) for Docker image-store
+and hosted execution coverage. A loaded image can remain in the daemon cache after
 Run cleanup; closing the Run revokes its receipt. Cache
 contents cannot authorize another Run. Cleanup does not delete daemon images that
 other Runs might be using.

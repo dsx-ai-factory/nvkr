@@ -515,7 +515,8 @@ and family Environments are retained only as comparison/authoring fixtures, not 
 
 On 2026-11-19, njhensley (captain) approved the release-inventory decision as an explicit exception to the
 same-composite selection rule: production and floating-source nightly select `nvke-release.composite.yaml`, which retains the six
-member pins and their 83 payload outputs and declares `aicr-inventory` as the 84th, composite-owned output.
+member pins and their 83 payload outputs and declares `aicr-inventory` as the
+84th, composite-owned output.
 Development continues to select `nvke.composite.yaml` with its existing 83 outputs and bytes.
 The inventory is derived separately for each production/nightly publication namespace. Development
 attempt relocation remains unsupported for inventory producers; this exception does not change any
