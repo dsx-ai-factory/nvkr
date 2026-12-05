@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 )
@@ -106,7 +107,7 @@ func TestOnlyThePublishingRunReceivesTheKey(t *testing.T) {
 	signer := &localSigner{privateKey: "/session/signer.key"}
 	var input definition.Definition
 	environment := definition.Environment{Publication: &definition.Publication{}}
-	signer.applyLocalPublication(r, &input, &environment, &localS3{})
+	signer.applyLocalPublication(r, &input, &environment, &localS3{}, false)
 	if !slices.Equal(r.env, []string{"PATH=/bin"}) {
 		t.Fatalf("shared runner environment is %q", r.env)
 	}
@@ -161,6 +162,49 @@ func TestCheckLocalDescriptionRequiresTheHelloPublication(t *testing.T) {
 				if !strings.Contains(err.Error(), f) {
 					t.Errorf("error %q does not report %q", err, f)
 				}
+			}
+		})
+	}
+}
+
+func TestCheckBootAssetsRequiresEachSelectedBinding(t *testing.T) {
+	selection := definition.BootSelection{Disks: []definition.BootDisk{{Output: mockDiskOutput, Platform: "linux/amd64"}},
+		Imagers: []definition.BootImager{{Output: "hello", Member: "hello", Platform: "linux/amd64", Profile: "mock-v1"}}}
+	asset := func(binding delivery.BootAssetBinding) lifecycle.PreparedBootAsset {
+		binding.SHA256, binding.Size = "sha256:"+strings.Repeat("b", 64), 1
+		return lifecycle.PreparedBootAsset{BootStoredAsset: delivery.BootStoredAsset{Binding: binding}}
+	}
+	disk := delivery.BootAssetBinding{Output: mockDiskOutput, Kind: definition.OutputDiskImage, Platform: "linux/amd64"}
+	imager := delivery.BootAssetBinding{Output: "hello", Kind: definition.OutputExecutable, Platform: "linux/amd64", Member: "hello", Profile: "mock-v1"}
+	edit := func(binding delivery.BootAssetBinding, change func(*delivery.BootAssetBinding)) delivery.BootAssetBinding {
+		change(&binding)
+		return binding
+	}
+	for _, tc := range []struct {
+		name   string
+		assets []delivery.BootAssetBinding
+		valid  bool
+	}{
+		{"disk and imager", []delivery.BootAssetBinding{disk, imager}, true},
+		{"imager first", []delivery.BootAssetBinding{imager, disk}, true},
+		{"duplicated disk", []delivery.BootAssetBinding{disk, disk}, false},
+		{"duplicated imager", []delivery.BootAssetBinding{imager, imager}, false},
+		{"imager only", []delivery.BootAssetBinding{imager}, false},
+		{"extra asset", []delivery.BootAssetBinding{disk, imager, imager}, false},
+		{"other disk platform", []delivery.BootAssetBinding{edit(disk, func(b *delivery.BootAssetBinding) { b.Platform = "linux/arm64" }), imager}, false},
+		{"other imager platform", []delivery.BootAssetBinding{disk, edit(imager, func(b *delivery.BootAssetBinding) { b.Platform = "linux/arm64" })}, false},
+		{"other member", []delivery.BootAssetBinding{disk, edit(imager, func(b *delivery.BootAssetBinding) { b.Member = "other" })}, false},
+		{"other profile", []delivery.BootAssetBinding{disk, edit(imager, func(b *delivery.BootAssetBinding) { b.Profile = "other-v1" })}, false},
+		{"other kind", []delivery.BootAssetBinding{edit(disk, func(b *delivery.BootAssetBinding) { b.Kind = definition.OutputExecutable }), imager}, false},
+		{"other output", []delivery.BootAssetBinding{disk, edit(imager, func(b *delivery.BootAssetBinding) { b.Output = "other" })}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var assets []lifecycle.PreparedBootAsset
+			for _, binding := range tc.assets {
+				assets = append(assets, asset(binding))
+			}
+			if err := checkBootAssets(assets, selection); (err == nil) != tc.valid {
+				t.Fatalf("checkBootAssets = %v, want valid=%v", err, tc.valid)
 			}
 		})
 	}

@@ -346,3 +346,21 @@ func AuthenticateHostedReferenceRelease(ctx context.Context, workspace string, p
 	}
 	return outputs, nil
 }
+
+// ReferenceRelease authenticates a completed local profile
+// Run's per-output reference release and locates its selective boot
+// inventories, exactly as hosted finalization does for its own Run.
+func (result *LocalRunResult) ReferenceRelease(ctx context.Context) ([]delivery.Output, []BootInventoryLocator, error) {
+	if result == nil || result.runPlan == nil || result.runPlan.Environment.LocalPublication == nil || result.runPlan.localRun.IsZero() {
+		return nil, nil, e.New(e.CodeEngineCapability, "local reference release requires a completed publishing local profile Run")
+	}
+	outputs, err := AuthenticateHostedReferenceRelease(ctx, result.Workspace, result.runPlan)
+	if err != nil {
+		return nil, nil, err
+	}
+	inventories, err := HostedBootInventories(ctx, result.Workspace, result.runPlan)
+	if err != nil {
+		return nil, nil, err
+	}
+	return outputs, inventories, nil
+}

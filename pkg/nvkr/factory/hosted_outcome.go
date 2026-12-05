@@ -297,6 +297,16 @@ func (r hostedPredicateRun) FinishedOn() time.Time { return r.finishedOn }
 
 func validateHostedProductionPredicate(raw []byte, plan *Plan, signing *definition.Signing) error {
 	builder, invocation := "", ""
+	if plan.Environment.LocalPublication != nil {
+		// The profile's key names the signer; the predicate names the local
+		// builder and this Run's one invocation.
+		// Only an executing Run knows its invocation; nothing else may check one.
+		invocation, err := LocalRunInvocation(plan)
+		if err != nil {
+			return err
+		}
+		return validateProductionPredicateOrigin(raw, plan, signing, provenance.LocalBuilderID, invocation)
+	}
 	if plan.Environment.GitHubDevelopment {
 		digest, err := plan.IdentityDigest()
 		if err != nil {
@@ -333,7 +343,7 @@ func validateProductionPredicateOrigin(raw []byte, plan *Plan, signing *definiti
 		return err
 	}
 	identity, err := regexp.Compile(signing.Identity)
-	if err != nil || !identity.MatchString(predicate.RunDetails.Builder.ID) {
+	if plan.Environment.LocalPublication == nil && (err != nil || !identity.MatchString(predicate.RunDetails.Builder.ID)) {
 		return e.New(e.CodeVerifyFailed, "hosted production predicate builder does not match the signing identity policy")
 	}
 	if builder != "" && (predicate.RunDetails.Builder.ID != builder || predicate.RunDetails.Metadata["invocationId"] != invocation) {
