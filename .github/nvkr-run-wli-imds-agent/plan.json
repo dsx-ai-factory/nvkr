@@ -13,11 +13,11 @@
     }
   ],
   "catalogDigest": "sha256:d7f749f3611b978ffce392b8b9ea00146740fd10a1c210cd1d13d59c14146931",
-  "catalogSnapshots": {
-    "sha256:d7f749f3611b978ffce392b8b9ea00146740fd10a1c210cd1d13d59c14146931": {
+  "catalogSnapshots": [
+    {
       "file": ".github/nvkr-plan-store/plan/catalog-nvidia-workload-identity@992d005460e8.json"
     }
-  },
+  ],
   "definition": {
     "file": ".github/nvkr-plan-store/plan/definition-wli-imds-agent.json"
   },
@@ -29,14 +29,13 @@
   "environmentDigest": "sha256:3e76483ea80df8687b3a17f42aeb07876db07738a486f0c5b19aab42b284cf6b",
   "environmentPath": "inputs/environments/github-wli-imds-agent.yaml",
   "generatorVersion": "dev (unknown)",
-  "graphDigest": "sha256:604df321e4a2daa3688a14df0d9d4e8c5898cd9d2aa4138047a80315029212be",
   "lifecycleOutputs": {
     "file": ".github/nvkr-plan-store/plan/outputs-wli-imds-agent.json"
   },
   "name": "wli-imds-agent",
   "qualification": "static-unqualified",
   "schemaVersion": "nvkr.dev/run-plan/v5",
-  "storage": "nvkr-plan-tree-v3",
+  "storage": "nvkr-plan-tree-v4",
   "targets": {
     "file": ".github/nvkr-plan-store/plan/targets-wli-imds-agent-nvkr-run-wli-imds-agent.json"
   }
