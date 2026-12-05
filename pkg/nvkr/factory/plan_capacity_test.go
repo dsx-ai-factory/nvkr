@@ -4,6 +4,7 @@
 package factory
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,6 +77,27 @@ func TestPlanReadSizeBoundary(t *testing.T) {
 			if int64(len(raw)) != MaxPlanBytes+tc.extra {
 				t.Fatalf("fixture is %d bytes, want %d", len(raw), MaxPlanBytes+tc.extra)
 			}
+			t.Run("tree", func(t *testing.T) {
+				planPath := githubLayoutFor(plan).planPath
+				files, err := renderPlanTree(t.Context(), plan, planPath)
+				if tc.extra != 0 {
+					assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+					if files != nil {
+						t.Fatal("oversized Plan emitted a tree")
+					}
+					return
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, joined, err := joinPlanTree(t.Context(), planPath, files)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(joined, raw) {
+					t.Fatal("tree changed canonical Plan bytes at bound")
+				}
+			})
 			path := filepath.Join(t.TempDir(), "plan.json")
 			if err := os.WriteFile(path, raw, 0o600); err != nil {
 				t.Fatal(err)

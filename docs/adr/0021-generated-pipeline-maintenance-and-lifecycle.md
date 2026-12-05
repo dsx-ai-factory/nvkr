@@ -221,11 +221,11 @@ The object store has a 64 MiB aggregate bound and 4,096-entry inventory bound, i
 The generated index has the existing 32 MiB member bound; decoded complete Plans, whether packed or
 reconstructed, have a 16 MiB (16,777,216-byte) bound.
 Size trend: catalog consolidation previously required raising the Plan bound from 4 MiB to 8 MiB.
-Reported local generation on the management end-to-end combined branch now measures 8,311,955 bytes
+Reported local generation on the management end-to-end combined branch on 2026-12-04 measured 8,311,955 bytes
 for development, 8,428,414 for release and 8,428,706 for nightly; release and nightly exceed 8 MiB.
 The 16 MiB bound leaves 8,348,510 bytes of headroom above that largest observation. These are local
 size observations, not external execution evidence. Revisit the bound when any maintained decoded Plan
-reaches 12 MiB (75% utilization), and during Phase 2's plan-tree-v4 design. Shrinking root Plans, including
+reaches 12 MiB (75% utilization), and during any successor Plan-tree format design. Shrinking root Plans, including
 moving per-job content out of the root, remains follow-up design; this bound change does not change the format.
 Diagnostic `planSha256` denotes the reconstructed packed bytes.
 The tree adds no Plan schema, digest family, Build identity or execution authority.
