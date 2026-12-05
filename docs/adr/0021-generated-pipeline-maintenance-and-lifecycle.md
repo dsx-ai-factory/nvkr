@@ -278,8 +278,8 @@ lower Plan-derived steps without introducing another executable Plan or authored
 The helper-preparation, execution, bootstrap and controlled-transfer
 families appear in the same commit manifest as the top-level workflow and
 Plan. Their exact bytes, safe relative paths and modes participate in regeneration, drift
-checks and prior-manifest retirement. The workflow digest still describes the top-level workflow bytes;
-it is not a substitute for validating the complete manifest-owned execution closure.
+checks and prior-manifest retirement. Workflow byte identity remains an execution concern; the v2
+ownership manifest stores no workflow digest. Validation covers the complete manifest-owned execution closure.
 
 The producer entry workflow is bounded to 500,000 UTF-8 bytes before output work. Shared action interfaces
 and descriptive YAML aliases compact repeated operations without introducing callable producer workflows.
