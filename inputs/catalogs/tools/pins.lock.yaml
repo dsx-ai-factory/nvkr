@@ -210,11 +210,11 @@ pins:
     tag: v0.23.0
     treeHash: a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53
   nvkr-site-identity:
-    commit: 57b44e18f797592af5cfaab0c121e4c209b88619
-    goVersion: 1.27.3
-    sourceDateEpoch: 1793545370
-    tag: 57b44e18f797592af5cfaab0c121e4c209b88619
-    treeHash: 18d08e01666ba71e444d5bc1ceccaacc1737dd75
+    commit: 9c6bcbeb5e0dfbc528352adf0074d4c0fb9743c9
+    goVersion: 1.27.4
+    sourceDateEpoch: 1796427591
+    tag: 9c6bcbeb5e0dfbc528352adf0074d4c0fb9743c9
+    treeHash: e59e414bc994920bd711ba7786ce2778b0cf8c65
   oras:
     commit: 9b1fc815f6b7fba743f08b9b5c5846639cc11d3c
     sourceDateEpoch: 1792866220

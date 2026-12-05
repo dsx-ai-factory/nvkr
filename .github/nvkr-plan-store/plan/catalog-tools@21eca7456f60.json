@@ -737,11 +737,11 @@
         "bash",
         "-euc",
         {
-          "file": ".github/nvkr-plan-store/scripts/nvkr-site-identity-helper/build@6f53583378e2.sh"
+          "file": ".github/nvkr-plan-store/scripts/nvkr-site-identity-helper/build@465d78b69540.sh"
         }
       ],
       "builderType": "oci-hermetic",
-      "commit": "57b44e18f797592af5cfaab0c121e4c209b88619",
+      "commit": "9c6bcbeb5e0dfbc528352adf0074d4c0fb9743c9",
       "fromSource": true,
       "outputType": "host-package",
       "platforms": [
@@ -749,15 +749,15 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvkr.git",
-      "sourceDateEpoch": 1793545370,
-      "tag": "57b44e18f797592af5cfaab0c121e4c209b88619",
+      "sourceDateEpoch": 1796427591,
+      "tag": "9c6bcbeb5e0dfbc528352adf0074d4c0fb9743c9",
       "toolchainImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
-      "treeHash": "18d08e01666ba71e444d5bc1ceccaacc1737dd75",
+      "treeHash": "e59e414bc994920bd711ba7786ce2778b0cf8c65",
       "vendorCommand": [
         "bash",
         "-euc",
         {
-          "file": ".github/nvkr-plan-store/scripts/nvkr/vendor@9b922ddbf2a1.sh"
+          "file": ".github/nvkr-plan-store/scripts/nvkr/vendor@c61d4dc1fe2b.sh"
         }
       ],
       "writeDir": "bin"
@@ -1199,7 +1199,7 @@
         "bash",
         "-euc",
         {
-          "file": ".github/nvkr-plan-store/scripts/nvkr/vendor@9b922ddbf2a1.sh"
+          "file": ".github/nvkr-plan-store/scripts/nvkr/vendor@c61d4dc1fe2b.sh"
         }
       ]
     },
