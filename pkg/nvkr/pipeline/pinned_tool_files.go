@@ -161,7 +161,7 @@ func verifyPinnedToolFiles(ctx context.Context, staged *stagedPinnedToolFiles) e
 		if err != nil {
 			return err
 		}
-		if !ok || info.Mode().Perm() != mode {
+		if !ok || info.Mode().Perm() != mode || info.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0 {
 			return e.New(e.CodeVerifyFailed, "authored directory membership or mode changed")
 		}
 		seen++

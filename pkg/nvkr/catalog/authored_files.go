@@ -9,7 +9,6 @@ import (
 	"maps"
 	"os"
 	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -125,6 +124,8 @@ func FilterProducerFilesContext(ctx context.Context, root string, names []string
 // FilterMaintenanceFilesContext also retains lock-free templates for the caller
 // to check for changes. Their declarations never establish ownership: callers
 // must authenticate any template they change before staging edits.
+// Explicitly imported fragments remain maintenance inputs even when captured by
+// a producer; unrelated captured files remain excluded.
 func FilterMaintenanceFilesContext(ctx context.Context, root string, names []string) ([]string, error) {
 	return filterProducerFiles(ctx, root, names, true)
 }
@@ -139,6 +140,7 @@ func filterProducerFiles(ctx context.Context, root string, names []string, allow
 	})
 	owned := []string{}
 	ownedFiles := map[string]bool{}
+	imports := map[string]bool{}
 	result := []string{}
 	for _, name := range ordered {
 		if err := requireCatalogContext(ctx, "producer discovery"); err != nil {
@@ -159,13 +161,27 @@ func filterProducerFiles(ctx context.Context, root string, names []string, allow
 		if err := material.ValidateAuthoredPath(name); err != nil {
 			return nil, err
 		}
-		provider, err := BindContext(ctx, Dir(filepath.Join(root, filepath.FromSlash(path.Dir(name)))))
+		provider, err := BindContext(ctx, discoveryProvider{inspectionProvider{source: Dir(root).(ContextDataProvider), directory: path.Dir(name)}})
 		if err != nil {
 			return nil, err
 		}
 		reg, err := readRegistry(provider)
 		if err != nil {
 			return nil, err
+		}
+		if allowTemplates {
+			// readRegistry has authenticated each explicit fragment against its
+			// digest. Retain only names already present in the caller's inventory.
+			for _, imp := range reg.Imports {
+				fragmentName := path.Join(path.Dir(name), imp.Path)
+				if !slices.Contains(names, fragmentName) {
+					continue
+				}
+				if err := material.ValidateAuthoredPath(fragmentName); err != nil {
+					return nil, err
+				}
+				imports[fragmentName] = true
+			}
 		}
 		hasFiles := false
 		for _, component := range reg.Components {
@@ -191,6 +207,13 @@ func filterProducerFiles(ctx context.Context, root string, names []string, allow
 		for _, component := range slices.Sorted(maps.Keys(loaded.Components)) {
 			for _, tree := range loaded.Components[component].Files {
 				if tree.Entries[0].Directory {
+					for _, entry := range tree.Entries {
+						if !entry.Directory && path.Base(entry.Path) == RegistryFile {
+							if err := rejectOwnedRegistry(entry.Data, path.Join(path.Dir(name), entry.Path)); err != nil {
+								return nil, err
+							}
+						}
+					}
 					owned = append(owned, path.Join(path.Dir(name), tree.Path))
 				} else if path.Base(tree.Path) != RegistryFile {
 					ownedFiles[path.Join(path.Dir(name), tree.Path)] = true
@@ -202,18 +225,50 @@ func filterProducerFiles(ctx context.Context, root string, names []string, allow
 	// An individual file can sort before its declaring registry at the same
 	// depth. Remove it only after all ownership declarations have been admitted.
 	result = slices.DeleteFunc(result, func(name string) bool { return ownedFiles[name] })
+	for _, name := range names {
+		if imports[name] {
+			result = append(result, name)
+		}
+	}
 	slices.Sort(result)
-	return result, nil
+	return slices.Compact(result), nil
+}
+
+// Discovery confines ordinary paths beneath the supplied root, but an explicit
+// fragment import retains its independent sibling-root boundary. Inventory may
+// start at a leaf catalog whose authenticated fragments are beside that leaf.
+type discoveryProvider struct{ inspectionProvider }
+
+func (p discoveryProvider) ReadFragmentContext(ctx context.Context, name string) ([]byte, error) {
+	if err := ValidateFragmentPath(name); err != nil {
+		return nil, err
+	}
+	resolved := path.Join(p.directory, name)
+	if resolved != ".." && !strings.HasPrefix(resolved, "../") {
+		// The reference bound belongs to name; the joined repository path uses
+		// the ordinary provider's independent traversal bound.
+		return p.source.ReadFileContext(ctx, resolved)
+	}
+	reader, ok := p.source.(FragmentDataProvider)
+	if !ok {
+		return nil, e.New(e.CodeEngineCapability, "discovery reader cannot read catalog fragments")
+	}
+	return reader.ReadFragmentContext(ctx, resolved)
 }
 
 func (p inspectionProvider) ReadFileTreeContext(ctx context.Context, name string) (material.FileTree, error) {
 	if err := material.ValidateAuthoredPath(name); err != nil {
 		return material.FileTree{}, err
 	}
-	resolved, err := p.resolve(name)
-	if err != nil {
+	if err := material.ValidateAuthoredDepth(name); err != nil {
 		return material.FileTree{}, err
 	}
+	if p.directory != "." {
+		if err := validateCatalogPath(p.directory); err != nil {
+			return material.FileTree{}, err
+		}
+	}
+	resolved := path.Join(p.directory, name)
 	reader, ok := p.source.(FileTreeProvider)
 	if !ok {
 		return material.FileTree{}, e.New(e.CodeEngineCapability, "inspection reader cannot capture authored files")
@@ -241,8 +296,12 @@ func rejectOwnedCatalog(ctx context.Context, root, name string) error {
 	if err != nil {
 		return err
 	}
+	return rejectOwnedRegistry(raw, name)
+}
+
+func rejectOwnedRegistry(raw []byte, name string) error {
 	var document any
-	if err := yaml.Unmarshal(raw, &document); err != nil {
+	if err := yaml.UnmarshalStrict(raw, &document); err != nil {
 		return e.Wrap(e.CodeInvalidCatalog, err, "reading owned registry %q", name)
 	}
 	header, object := document.(map[string]any)
