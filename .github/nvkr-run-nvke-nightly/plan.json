@@ -361,8 +361,8 @@
     "sha256:0608946a9cdbe2de97861f0b6789b005d9dc29265acb5653ee11e4f91bc99b16": {
       "file": ".github/nvkr-plan-store/plan/catalog-node-images@662a6968ce75.json"
     },
-    "sha256:4929e1a0a384a1c59535947148163b2e29b3b857b4dd0064028525c373c2cd54": {
-      "file": ".github/nvkr-plan-store/plan/catalog-tools@21eca7456f60.json"
+    "sha256:0fab607519a8e8a61dd345ce896dd7775419696a6a4a240fb90b82ec3431c340": {
+      "file": ".github/nvkr-plan-store/plan/catalog-tools@b498ada4ba3f.json"
     },
     "sha256:846dcc17957d283482e241ed117d4d61060b1a37930c85f2a799e3de717ba092": {
       "file": ".github/nvkr-plan-store/plan/catalog-runtime-dependencies@d79f8fcceb24.json"
