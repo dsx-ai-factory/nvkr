@@ -171,13 +171,20 @@ func TestRepinLockFreeAuthoredTemplate(t *testing.T) {
 	for _, tc := range []struct {
 		name                     string
 		change, nested, fragment bool
+		fragmentName             string
+		escaped, untracked       bool
 		code                     e.Code
 	}{
-		{"unchanged", false, false, false, ""},
-		{"changed requires lock", true, false, false, e.CodeUnpinnedSource},
-		{"unchanged fragment", false, false, true, ""},
-		{"changed fragment requires lock", true, false, true, e.CodeUnpinnedSource},
-		{"does not hide nested registry", false, true, false, e.CodeInvalidCatalog},
+		{name: "unchanged"},
+		{name: "changed requires lock", change: true, code: e.CodeUnpinnedSource},
+		{name: "unchanged fragment", fragment: true},
+		{name: "changed fragment requires lock", change: true, fragment: true, code: e.CodeUnpinnedSource},
+		{name: "does not hide nested registry", nested: true, code: e.CodeInvalidCatalog},
+		{name: "escaped changed fragment requires lock", change: true, fragment: true, escaped: true, code: e.CodeUnpinnedSource},
+		{name: "yml fragment", fragment: true, fragmentName: "sources.yml"},
+		{name: "extensionless fragment", fragment: true, fragmentName: "sources"},
+		{name: "changed yml fragment requires lock", fragment: true, change: true, fragmentName: "sources.yml", code: e.CodeUnpinnedSource},
+		{name: "untracked fragment", fragment: true, untracked: true, code: e.CodeInvalidCatalog},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			isolateGitEnvironment(t)
@@ -196,7 +203,11 @@ func TestRepinLockFreeAuthoredTemplate(t *testing.T) {
 			source["toolchainImagesByArch"] = map[string]string{"arm64": image}
 			registry["components"].(map[string]any)["bundle"].(map[string]any)["toolchainImage"] = "registry.example/runner@" + digest("runner")
 			var fragmentBefore []byte
-			fragmentPath := filepath.Join(root, base, "sources.yaml")
+			fragmentName := tc.fragmentName
+			if fragmentName == "" {
+				fragmentName = "sources.yaml"
+			}
+			fragmentPath := filepath.Join(root, base, fragmentName)
 			if tc.fragment {
 				writeJSON(t, fragmentPath, map[string]any{"apiVersion": "nvkr.dev/catalog-fragment/v1", "kind": "CatalogFragment", "sources": registry["sources"]})
 				var err error
@@ -205,9 +216,29 @@ func TestRepinLockFreeAuthoredTemplate(t *testing.T) {
 					t.Fatal(err)
 				}
 				delete(registry, "sources")
-				registry["imports"] = []any{map[string]any{"path": "sources.yaml", "sha256": fmt.Sprintf("%x", sha256.Sum256(fragmentBefore)), "sources": map[string]string{"tool": "tool"}}}
+				registry["imports"] = []any{map[string]any{"path": fragmentName, "sha256": fmt.Sprintf("%x", sha256.Sum256(fragmentBefore)), "sources": map[string]string{"tool": "tool"}}}
 			}
-			writeJSON(t, filepath.Join(root, base, catalog.RegistryFile), registry)
+			registryPath := filepath.Join(root, base, catalog.RegistryFile)
+			writeJSON(t, registryPath, registry)
+			registryBefore, err := os.ReadFile(registryPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.escaped {
+				digest := fmt.Sprintf("%x", sha256.Sum256(fragmentBefore))
+				escapeAt := strings.IndexAny(digest, "abcdef")
+				if escapeAt < 0 {
+					t.Fatal("fixture digest has no letter to escape")
+				}
+				escaped := digest[:escapeAt] + fmt.Sprintf(`\u%04x`, digest[escapeAt]) + digest[escapeAt+1:]
+				registryBefore = []byte(strings.Replace(string(registryBefore), digest, escaped, 1))
+				if bytes.Contains(registryBefore, []byte(digest)) {
+					t.Fatal("fixture still contains the literal digest")
+				}
+				if err := os.WriteFile(registryPath, registryBefore, 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if err := os.MkdirAll(filepath.Join(root, base, "recipes"), 0755); err != nil {
 				t.Fatal(err)
 			}
@@ -224,7 +255,15 @@ func TestRepinLockFreeAuthoredTemplate(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if tc.untracked {
+				if _, err := command(t.Context(), root, "git", "rm", "--cached", "--", filepath.Join(base, fragmentName)); err != nil {
+					t.Fatal(err)
+				}
+			}
 			changed, err := repin(t.Context(), root, recordFixture(), true)
+			if after, readErr := os.ReadFile(registryPath); readErr != nil || !bytes.Equal(registryBefore, after) {
+				t.Fatalf("lock-free registry was changed: %v", readErr)
+			}
 			if tc.fragment {
 				after, readErr := os.ReadFile(fragmentPath)
 				if readErr != nil || !bytes.Equal(fragmentBefore, after) {

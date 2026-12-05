@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
 )
 
 func authoredCatalogFixture(t *testing.T) string {
@@ -240,9 +241,86 @@ func TestAuthoredDirectoryOwnershipAdmission(t *testing.T) {
 			if catalogErrorCode(err) != tc.code {
 				t.Fatalf("inventory: %v", err)
 			}
-			_, err = FilterProducerFilesContext(t.Context(), root, []string{RegistryFile, "recipes/registry.yaml", "recipes/tools/disk-inspector/registry.yaml"})
-			if catalogErrorCode(err) != tc.code {
-				t.Fatalf("maintenance: %v", err)
+			for _, names := range [][]string{{RegistryFile}, {RegistryFile, "recipes/registry.yaml", "recipes/tools/disk-inspector/registry.yaml"}} {
+				for _, maintenance := range []bool{false, true} {
+					_, err = filterProducerFiles(t.Context(), root, names, maintenance)
+					if catalogErrorCode(err) != tc.code {
+						t.Fatalf("names=%v maintenance=%t: %v", names, maintenance, err)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestAuthoredDeclarationsRefuseBeforeCapture(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		paths []string
+		code  e.Code
+	}{
+		{"valid", []string{"recipes", "config.yaml"}, ""},
+		{"traversal", []string{"../recipes"}, e.CodeInvalidCatalog},
+		{"absolute", []string{"/recipes"}, e.CodeInvalidCatalog},
+		{"overlap", []string{"recipes", "recipes/config"}, e.CodeInvalidCatalog},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := material.ValidateFileDeclarations(tc.paths); catalogErrorCode(err) != tc.code {
+				t.Fatalf("declaration admission: %v", err)
+			}
+		})
+	}
+}
+
+func TestAuthoredDiscoveryDepthBoundary(t *testing.T) {
+	for _, depth := range []int{16, 17} {
+		t.Run(fmt.Sprint(depth), func(t *testing.T) {
+			root := authoredCatalogFixture(t)
+			name := strings.Repeat("nested/", depth) + "config"
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, name), []byte("config"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			replaceAuthoredRegistry(t, root, "files: [recipes]", "files: [recipes, "+name+"]")
+			replaceAuthoredRegistry(t, root, "toolArgs: [bundle,", `toolArgs: [bundle, '{{.File "`+name+`"}}',`)
+			want := e.Code("")
+			if depth == 17 {
+				want = e.CodeInvalidCatalog
+			}
+			if _, err := LoadContext(t.Context(), Dir(root)); catalogErrorCode(err) != want {
+				t.Fatalf("load: %v", err)
+			}
+			for _, maintenance := range []bool{false, true} {
+				if _, err := filterProducerFiles(t.Context(), root, []string{RegistryFile}, maintenance); catalogErrorCode(err) != want {
+					t.Fatalf("maintenance=%t: %v", maintenance, err)
+				}
+			}
+		})
+	}
+}
+
+func TestAuthoredDiscoveryFragmentBoundaries(t *testing.T) {
+	for _, tc := range []struct{ name, directory, reference string }{
+		{"sibling outside inventory", ".", "../shared.yaml"},
+		{"nested maximum reference", "catalogs/leaf", strings.Repeat("nested/", 14) + "shared.yaml"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, reg, raw, _ := fragmentFixture(t)
+			reg.Imports[0].Path = tc.reference
+			catalogDir := filepath.Join(dir, tc.directory)
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(catalogDir, tc.reference)), 0755); err != nil {
+				t.Fatal(err)
+			}
+			writeFragmentFixture(t, filepath.Join(catalogDir, tc.reference), raw)
+			writeFragmentRegistry(t, catalogDir, reg)
+			names := []string{filepath.ToSlash(filepath.Join(tc.directory, RegistryFile))}
+			for _, maintenance := range []bool{false, true} {
+				got, err := filterProducerFiles(t.Context(), dir, names, maintenance)
+				if err != nil || !reflect.DeepEqual(got, names) {
+					t.Fatalf("maintenance=%t: %v, %v", maintenance, got, err)
+				}
 			}
 		})
 	}

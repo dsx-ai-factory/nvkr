@@ -174,6 +174,9 @@ func filterProducerFiles(ctx context.Context, root string, names []string, allow
 			// digest. Retain only names already present in the caller's inventory.
 			for _, imp := range reg.Imports {
 				fragmentName := path.Join(path.Dir(name), imp.Path)
+				if !slices.Contains(names, fragmentName) {
+					continue
+				}
 				if err := material.ValidateAuthoredPath(fragmentName); err != nil {
 					return nil, err
 				}
@@ -204,6 +207,13 @@ func filterProducerFiles(ctx context.Context, root string, names []string, allow
 		for _, component := range slices.Sorted(maps.Keys(loaded.Components)) {
 			for _, tree := range loaded.Components[component].Files {
 				if tree.Entries[0].Directory {
+					for _, entry := range tree.Entries {
+						if !entry.Directory && path.Base(entry.Path) == RegistryFile {
+							if err := rejectOwnedRegistry(entry.Data, path.Join(path.Dir(name), entry.Path)); err != nil {
+								return nil, err
+							}
+						}
+					}
 					owned = append(owned, path.Join(path.Dir(name), tree.Path))
 				} else if path.Base(tree.Path) != RegistryFile {
 					ownedFiles[path.Join(path.Dir(name), tree.Path)] = true
@@ -233,21 +243,32 @@ func (p discoveryProvider) ReadFragmentContext(ctx context.Context, name string)
 	if err := ValidateFragmentPath(name); err != nil {
 		return nil, err
 	}
+	resolved := path.Join(p.directory, name)
+	if resolved != ".." && !strings.HasPrefix(resolved, "../") {
+		// The reference bound belongs to name; the joined repository path uses
+		// the ordinary provider's independent traversal bound.
+		return p.source.ReadFileContext(ctx, resolved)
+	}
 	reader, ok := p.source.(FragmentDataProvider)
 	if !ok {
 		return nil, e.New(e.CodeEngineCapability, "discovery reader cannot read catalog fragments")
 	}
-	return reader.ReadFragmentContext(ctx, path.Join(p.directory, name))
+	return reader.ReadFragmentContext(ctx, resolved)
 }
 
 func (p inspectionProvider) ReadFileTreeContext(ctx context.Context, name string) (material.FileTree, error) {
 	if err := material.ValidateAuthoredPath(name); err != nil {
 		return material.FileTree{}, err
 	}
-	resolved, err := p.resolve(name)
-	if err != nil {
+	if err := material.ValidateAuthoredDepth(name); err != nil {
 		return material.FileTree{}, err
 	}
+	if p.directory != "." {
+		if err := validateCatalogPath(p.directory); err != nil {
+			return material.FileTree{}, err
+		}
+	}
+	resolved := path.Join(p.directory, name)
 	reader, ok := p.source.(FileTreeProvider)
 	if !ok {
 		return material.FileTree{}, e.New(e.CodeEngineCapability, "inspection reader cannot capture authored files")
@@ -275,6 +296,10 @@ func rejectOwnedCatalog(ctx context.Context, root, name string) error {
 	if err != nil {
 		return err
 	}
+	return rejectOwnedRegistry(raw, name)
+}
+
+func rejectOwnedRegistry(raw []byte, name string) error {
 	var document any
 	if err := yaml.UnmarshalStrict(raw, &document); err != nil {
 		return e.Wrap(e.CodeInvalidCatalog, err, "reading owned registry %q", name)

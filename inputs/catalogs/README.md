@@ -61,6 +61,8 @@ values, bindings, install order and roles; NVKR maintainers own tool pins and ex
 Declared `files` subtrees are excluded from producer-registry discovery, including maintenance. A non-NVKR
 `recipes/registry.yaml` is read as AICR data; an NVKR registry inside an owned subtree is rejected as an
 ownership error. Ordinary nested producer catalogs outside those subtrees remain discoverable.
+An explicitly imported fragment already listed in the maintenance inventory remains a maintenance input
+even inside a captured subtree; repinning may update its bytes and the importing registry's digest.
 Discovery filtering, content capture and directory material staging are implemented and contract-tested.
 The management catalog remains planned. The separate
 `aicr` to `accelerated-clusters` rename must coordinate locators and generated Plans without renaming

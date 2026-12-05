@@ -71,6 +71,11 @@ func TestPinnedToolAuthoredStaging(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, code: e.CodeVerifyFailed},
+		{name: "directory special bits", change: func(t *testing.T, root string) {
+			if err := os.Chmod(filepath.Join(root, "recipes/empty"), 0555|os.ModeSticky); err != nil {
+				t.Fatal(err)
+			}
+		}, code: e.CodeVerifyFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			node := pinnedToolNode([]byte("tool"))
