@@ -47,7 +47,7 @@ test "$GOENV" = off
 test "$GOTOOLCHAIN" = local
 test "$GOWORK" = off
 case "$*" in
-  'env GOVERSION') echo go1.26.10 ;;
+  'env GOVERSION') echo go1.27.4 ;;
   'env GOOS') echo linux ;;
   'env GOARCH') echo arm64 ;;
   'mod download'|'mod verify'|'mod vendor') ;;
