@@ -19,6 +19,11 @@ const InventoryV1 = "aicr-inventory-v1"
 
 var outputName = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$`)
 
+// IsOutputName checks name syntax only. Callers own length and ordering limits.
+func IsOutputName(value string) bool {
+	return outputName.MatchString(value)
+}
+
 // ProducerInput binds an inventory name to one exact named output requirement.
 // Names remain distinct even when two outputs have the same Build Digest.
 type ProducerInput struct {
@@ -56,7 +61,7 @@ func (b ProducerBinding) Validate() error {
 	seen := make(map[string]bool, len(b.Inputs))
 	previous := ""
 	for _, input := range b.Inputs {
-		if len(input.Name) > 128 || len(input.Output) > 128 || !outputName.MatchString(input.Name) || !outputName.MatchString(input.Output) || input.Name <= previous || seen[input.Output] {
+		if len(input.Name) > 128 || len(input.Output) > 128 || !IsOutputName(input.Name) || !IsOutputName(input.Output) || input.Name <= previous || seen[input.Output] {
 			return e.New(e.CodeInvalidCatalog, "inventory producer materials require sorted unique names and exact unique outputs")
 		}
 		if (input.Kind != "helm-oci" && input.Kind != "oci") || !canonical.IsDigest(input.BuildDigest) {

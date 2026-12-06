@@ -15,6 +15,50 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
+func TestInventoryOutputNameContracts(t *testing.T) {
+	binding := Binding{Encoding: InventoryV1, RepositoryPrefix: "registry.example.com/nvke", Inputs: []Input{{Name: "chart", Kind: "helm-oci", BuildDigest: "sha256:" + strings.Repeat("a", 64)}}}
+	digest, err := binding.BuildDigest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name        string
+		validSyntax bool
+	}{
+		{"a", true}, {"a.b_c-1", true}, {strings.Repeat("a", 128), true},
+		{strings.Repeat("a", 129), true}, {"", false}, {"A", false},
+		{"-a", false}, {"a-", false}, {"a/b", false}, {"a\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bounded := tc.validSyntax && len(tc.name) <= 128
+			selection := Selection{Encoding: InventoryV1, Outputs: []string{tc.name}}
+			producer := ProducerBinding{Schema: InventoryV1, RepositoryPrefix: binding.RepositoryPrefix, Inputs: []ProducerInput{{Name: tc.name, Output: tc.name, Kind: "helm-oci", BuildDigest: binding.Inputs[0].BuildDigest}}}
+			for _, check := range []struct {
+				name  string
+				err   error
+				valid bool
+				code  e.Code
+			}{
+				{"historical selection", selection.Validate(), bounded, e.CodeInvalidCatalog},
+				{"producer", producer.Validate(), bounded, e.CodeInvalidCatalog},
+				// Historical output verification has no 128-byte limit.
+				{"historical output", binding.ValidateOutput(tc.name, "bundle-oci", digest, nil), tc.validSyntax, e.CodeVerifyFailed},
+			} {
+				if check.valid {
+					if check.err != nil {
+						t.Fatalf("%s: %v", check.name, check.err)
+					}
+					continue
+				}
+				var coded *e.Error
+				if !errors.As(check.err, &coded) || coded.Code != check.code {
+					t.Fatalf("%s: got %v, want %s", check.name, check.err, check.code)
+				}
+			}
+		})
+	}
+}
+
 func TestInventoryBuildIdentity(t *testing.T) {
 	binding := Binding{Encoding: InventoryV1, RepositoryPrefix: "registry.example.com/nvke", Inputs: []Input{{Name: "chart", Kind: "helm-oci", BuildDigest: "sha256:" + strings.Repeat("a", 64)}}}
 	original, err := binding.BuildDigest()
