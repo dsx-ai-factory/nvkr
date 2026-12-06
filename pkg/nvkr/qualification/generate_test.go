@@ -718,11 +718,42 @@ func qualificationExportGenerationFixture(t *testing.T, committed bool) *factory
 		*row.target = factory.ExportFilePlan{Pin: row.name, Source: pin.Source, Repository: repository, Commit: pin.Commit, Path: pin.Path, SHA256: pin.SHA256, Dialect: pin.Dialect, Data: row.data}
 	}
 	write(filepath.Join(catalogRoot, catalog.LockFile), lock)
-	var composite definition.CompositeDefinition
-	read(baseline.DefinitionPath, &composite)
-	composite.Exports = []definition.Export{{Name: "install", Spec: definition.ExportFileRef{Pin: "install-spec"}}}
+	// Exercise offline composite export reuse with one output. Rendering the
+	// entire maintained release here repeats its unrelated builds and workflow
+	// partitions for every export case; the maintained pair has its own test.
+	member := baseline.Definition.Clone()
+	member.Metadata.Name = "export-tools"
+	member.InternalTools, member.Catalogs = nil, nil
+	for _, output := range member.Outputs {
+		if output.Name == "operator-tools" {
+			member.Outputs = []definition.DefinitionOutput{output}
+			break
+		}
+	}
+	if len(member.Outputs) != 1 {
+		t.Fatal("missing maintained operator-tools output")
+	}
+	memberDigest, err := member.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const memberFile = "export-tools.json"
+	write(filepath.Join(filepath.Dir(baseline.DefinitionPath), memberFile), member)
+	composite := definition.CompositeDefinition{
+		APIVersion: definition.CompositeAPIVersion, Kind: definition.CompositeKind, Metadata: baseline.Definition.Metadata,
+		Members: []definition.CompositeMember{{Name: member.Metadata.Name, Definition: memberFile, Digest: memberDigest}},
+		Exports: []definition.Export{{Name: "install", Spec: definition.ExportFileRef{Pin: "install-spec"}}},
+	}
 	write(baseline.DefinitionPath, composite)
-	write(baseline.EnvironmentPath, baseline.Environment)
+	environment := baseline.Environment.Clone()
+	environment.GitHubARC, environment.DiskEvidence = "", ""
+	environment.ExecutionClasses, environment.DiskInspectionProfiles = nil, nil
+	environment.SourceAccess = nil
+	write(baseline.EnvironmentPath, environment)
+	policy.Smoke.Tools = map[string]string{"helm-operator": "helm-version", "kubectl-operator": "kubectl-client-version-json"}
+	policy.Smoke.NonToolOutputs = nil
+	delete(policy.Smoke.Images, "linux/arm64")
+	delete(policy.Cosign.PlatformDigests, "linux/arm64")
 	write("qualification.yaml", policy)
 	plan, _, err := factory.CaptureCompileFiles(t.Context(), ".", baseline.DefinitionPath, baseline.EnvironmentPath, baseline.GeneratorVersion, factory.CompileOptions{Exports: []factory.ExportPlan{capture}})
 	if err != nil {
