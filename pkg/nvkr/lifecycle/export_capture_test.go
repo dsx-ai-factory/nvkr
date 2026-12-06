@@ -324,3 +324,135 @@ func TestExportCompileProgressFilesReusesCommittedData(t *testing.T) {
 		})
 	}
 }
+
+func TestCompileFilesReusesCommittedExports(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		missing   bool
+		composite bool
+		explicit  bool
+		capture   bool
+		code      e.Code
+	}{
+		{name: "committed capture present compiles"},
+		{name: "capture missing fails with the coded error", missing: true, code: e.CodePipelineDrift},
+		{name: "composite committed capture present compiles", composite: true},
+		{name: "composite capture missing fails", composite: true, missing: true, code: e.CodePipelineDrift},
+		{name: "explicit empty options do not load committed captures", explicit: true, code: e.CodePipelineDrift},
+		{name: "explicit captures need no saved Plan", explicit: true, capture: true, missing: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			baseline := exportLifecycleFixture(t)
+			definitionPath := "definition.json"
+			if tc.composite {
+				member := baseline.Definition.Clone()
+				member.Exports = nil
+				writeCanonicalTestFile(t, "member.json", member)
+				digest, err := member.Digest()
+				if err != nil {
+					t.Fatal(err)
+				}
+				definitionPath = "composite.json"
+				writeCanonicalTestFile(t, definitionPath, authored.CompositeDefinition{
+					APIVersion: authored.CompositeAPIVersion, Kind: authored.CompositeKind,
+					Metadata: authored.Metadata{Name: "composite-export"}, Exports: baseline.Definition.Exports,
+					Members: []authored.CompositeMember{{Name: member.Metadata.Name, Definition: "member.json", Digest: digest}},
+				})
+				baseline, err = CompileFiles(t.Context(), definitionPath, "environment.json", baseline.GeneratorVersion, factory.CompileOptions{Exports: baseline.Exports})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := factory.Generate(t.Context(), baseline, factory.EngineGitHub, ".", false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.missing {
+				if err := os.Rename(factory.FactoryPlanPath, "saved-plan.json"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var options []factory.CompileOptions
+			if tc.explicit {
+				options = []factory.CompileOptions{{}}
+				if tc.capture {
+					options[0].Exports = baseline.Exports
+				}
+			}
+			plan, err := CompileFiles(t.Context(), definitionPath, "environment.json", baseline.GeneratorVersion, options...)
+			if tc.code != "" {
+				assertCode(t, err, tc.code)
+				if plan != nil {
+					t.Fatal("failed compilation returned a Plan")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := baseline.Digest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := plan.Digest()
+			if err != nil || got != want {
+				t.Fatalf("compilation changed committed exports: %s / %s: %v", got, want, err)
+			}
+		})
+	}
+}
+
+func TestCompileReusesCommittedExports(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		missing   bool
+		noExports bool
+		invalid   bool
+		code      e.Code
+	}{
+		{name: "committed capture present compiles"},
+		{name: "capture missing fails with the coded error", missing: true, code: e.CodePipelineDrift},
+		{name: "no exports needs no saved Plan", missing: true, noExports: true},
+		{name: "invalid Definition precedes missing capture", missing: true, invalid: true, code: e.CodeInvalidCatalog},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			baseline := exportLifecycleFixture(t)
+			if tc.missing {
+				if err := os.Rename(factory.FactoryPlanPath, "saved-plan.json"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			input := baseline.Definition.Clone()
+			if tc.noExports {
+				input.Exports = nil
+			}
+			if tc.invalid {
+				input.APIVersion = "invalid"
+			}
+			plan, err := Compile(t.Context(), "definition.json", input, "environment.json", baseline.Environment, baseline.GeneratorVersion)
+			if tc.code != "" {
+				assertCode(t, err, tc.code)
+				if plan != nil {
+					t.Fatal("missing capture returned a Plan")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.noExports {
+				if len(plan.Exports) != 0 {
+					t.Fatal("no-export Definition acquired exports")
+				}
+				return
+			}
+			want, err := baseline.Digest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := plan.Digest()
+			if err != nil || got != want {
+				t.Fatalf("compilation changed committed exports: %s / %s: %v", got, want, err)
+			}
+		})
+	}
+}

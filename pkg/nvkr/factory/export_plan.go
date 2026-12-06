@@ -42,11 +42,18 @@ type CompileOptions struct {
 	FetchExports bool
 	Exports      []ExportPlan
 
-	// generatedExportRoot selects committed captures for progress compilation.
+	// generatedExportRoot selects committed captures after input admission.
 	generatedExportRoot *string
 	invalid             bool
 	// exportCatalog carries the selected lock through toolchain recompilation.
 	exportCatalog *catalog.Catalog
+}
+
+// ReuseGeneratedExports selects committed captures beneath root using the
+// Definition and Environment admitted by compilation. It never fetches exports;
+// missing or mismatched captures fail with the existing coded errors.
+func ReuseGeneratedExports(root string) CompileOptions {
+	return CompileOptions{generatedExportRoot: &root}
 }
 
 func compileOptions(options []CompileOptions) CompileOptions {
