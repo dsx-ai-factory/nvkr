@@ -46,7 +46,8 @@ GitLab uses the fixed `.gitlab/nvkr-run/` namespace containing `pipeline.yml`, c
 the same owned-file writer, drift and retirement rules. The writer never generates, adopts or retires the
 operator-owned root CI file. The Environment `gitlab` policy selects a project-local path, defaulting to
 `.gitlab-ci.yml`. Remote URLs and `file@project` paths are refused. The provider project's `ci_config_path`
-must match the selected path or verification returns `verify-failed`.
+must match the selected path. It may also be null or empty when the selected path is `.gitlab-ci.yml`,
+which GitLab reports as the default. Any other value returns `verify-failed`.
 
 The existing single-include layout remains valid unchanged and requires no migration. It contains only one
 local include naming `.gitlab/nvkr-run/pipeline.yml`.

@@ -439,9 +439,10 @@ Repeat generation with the same inputs, generator identity and `--check` to chec
 The GitHub walkthrough's Environment is not a GitLab configuration. Keep authored inputs and generation
 under review before committing or invoking the pipeline.
 
-By default, only the project's authenticated default branch and `push` or `web` pipelines are admitted.
-Explicitly list any additional branch in `gitlab.additionalRefs` and any other source, such as `api`,
-`merge_request_event` or `parent_pipeline`, in `gitlab.pipelineSources`. These are exact selectors, not
+By default, the single-include layout admits `push` and `web` pipelines on the project's authenticated
+default branch. The bridge layout admits only `parent_pipeline`. Explicitly list any additional branch in
+`gitlab.additionalRefs` and any other source for the single-include layout, such as `api` or
+`merge_request_event`, in `gitlab.pipelineSources`. These are exact selectors, not
 patterns. Tags and debug modes are refused. When merge-request events are selected, an open merge
 request suppresses the duplicate push pipeline. If publication is configured, the branch must also be
 protected: generated rules check the native flag and runtime verifies protection through the provider API.
@@ -458,7 +459,7 @@ never credential contents:
 | `gitlab.projectID` | Exact positive native project ID |
 | `gitlab.certificateAuthority` | Optional explicit PEM CA, at most 64 KiB; replaces system roots and is bound into the Plan |
 | `gitlab.additionalRefs` | Optional sorted unique exact branch names in addition to the provider-authenticated default branch; no patterns |
-| `gitlab.pipelineSources` | Optional sorted unique supported native source names; omission admits only `push` and `web` |
+| `gitlab.pipelineSources` | Optional sorted unique supported native source names. Omission admits `push` and `web` for the single-include layout and only `parent_pipeline` for the bridge layout |
 | `gitlab.apiReadCredentialRef` | `gitlab:VARIABLE_NAME` naming the separately provisioned API reader |
 | `gitlab.apiReadCredentialKind` | Explicit `private-token` or `job-token` authentication mechanism |
 | `gitlab.runners` | Explicit native `linux/amd64` and/or `linux/arm64` routes covering every resolved operation and the utility platform |
@@ -480,7 +481,9 @@ settings. This leaves ordinary non-isolated registry behavior unchanged.
 Generation owns only `.gitlab/nvkr-run/pipeline.yml`, `.gitlab/nvkr-run/plan.json` and
 `.gitlab/nvkr-run/manifest.json`. In the proposed profile, keep the root CI file operator-owned. Select
 its project-local path in the Environment `gitlab` policy or use the default `.gitlab-ci.yml`. Remote URLs
-and `file@project` are not allowed. A provider `ci_config_path` mismatch returns `verify-failed`.
+and `file@project` are not allowed. The provider project's `ci_config_path` must match the selected path.
+It may also be null or empty when the selected path is `.gitlab-ci.yml`, which GitLab reports as the default.
+Any other value returns `verify-failed`.
 
 The existing single-include layout remains valid unchanged and requires no migration. Keep the root with
 only one local include of `.gitlab/nvkr-run/pipeline.yml`, or keep repository jobs and add exactly one bridge.
@@ -491,7 +494,9 @@ An included file could introduce forbidden root keys, add bridge variables or de
 root content is not read by NVKR. Generation records the checked layout in the Plan. Execution checks the
 root again against that layout. A layout violation returns `engine-capability` without partial output.
 
-In bridge mode, omit `pipelineSources` or select only `parent_pipeline`. Keep all generated dependencies
+When `pipelineSources` is omitted, the single-include layout admits `push` and `web` and the bridge
+layout admits only `parent_pipeline`. In bridge mode, if specified, select only `parent_pipeline`.
+Keep all generated dependencies
 and carriers inside the child. Review and commit the root and complete bundle together. Never hand-edit
 generated members. Native invocation adds no cron or trigger API. Disable debug tracing and service
 debugging. The projection permits at most 256 operations and 50 needs per job.
