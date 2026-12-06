@@ -478,12 +478,23 @@ when `SSL_CERT_FILE` and `SSL_CERT_DIR` are unset. These routes connect directly
 settings. This leaves ordinary non-isolated registry behavior unchanged.
 
 Generation owns only `.gitlab/nvkr-run/pipeline.yml`, `.gitlab/nvkr-run/plan.json` and
-`.gitlab/nvkr-run/manifest.json`. Keep the root `.gitlab-ci.yml` operator-owned, containing only one local
-include of `.gitlab/nvkr-run/pipeline.yml`. Additional root jobs, variables, includes or policy overrides
-are refused by execution admission. The project must use its default root CI configuration. Review and
-commit the root and complete generated bundle together; never hand-edit generated members. The profile
-uses native GitLab pipeline invocation and adds no cron or trigger API. Debug tracing and service debugging
-must be off. The bounded projection permits at most 256 operations and 50 needs per job.
+`.gitlab/nvkr-run/manifest.json`. In the proposed profile, keep the root CI file operator-owned. Select
+its project-local path in the Environment `gitlab` policy or use the default `.gitlab-ci.yml`. Remote URLs
+and `file@project` are not allowed. A provider `ci_config_path` mismatch returns `verify-failed`.
+
+The existing single-include layout remains valid unchanged and requires no migration. Keep the root with
+only one local include of `.gitlab/nvkr-run/pipeline.yml`, or keep repository jobs and add exactly one bridge.
+Give the bridge only `trigger` and an optional `stage`. Use `trigger:include`
+with that single local file and `strategy: depend`. In the bridge layout, do not set root-level `include`,
+`workflow`, `variables` or `default`, or add bridge `variables`, `inherit`, `trigger:forward` or `rules`.
+An included file could introduce forbidden root keys, add bridge variables or define another bridge. Other
+root content is not read by NVKR. Generation records the checked layout in the Plan. Execution checks the
+root again against that layout. A layout violation returns `engine-capability` without partial output.
+
+In bridge mode, omit `pipelineSources` or select only `parent_pipeline`. Keep all generated dependencies
+and carriers inside the child. Review and commit the root and complete bundle together. Never hand-edit
+generated members. Native invocation adds no cron or trigger API. Disable debug tracing and service
+debugging. The projection permits at most 256 operations and 50 needs per job.
 The publish job uses the per-ref resource group `nvkr-publish-$CI_PROJECT_ID-$CI_COMMIT_REF_SLUG` to serialize publication.
 GitLab expands the name before the job starts, so serialization holds only while `CI_PROJECT_ID` and `CI_COMMIT_REF_SLUG`
 keep their native values. Do not override them in project, group or pipeline variables.

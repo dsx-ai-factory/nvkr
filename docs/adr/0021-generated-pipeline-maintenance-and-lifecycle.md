@@ -40,14 +40,29 @@ workflow are removed. Cluster-composition files and nodes are also removed; rege
 owned members through the same prior-manifest checks described below. Changed graph/plan and lifecycle records use their new schema majors; old records
 cannot be relabeled into current identities.
 
-The proposed GitLab extension requires maintainer review; the existing ADR acceptance does not ratify it.
+The GitLab extension remains proposed for maintainer review. Existing ADR acceptance does not ratify it.
 GitLab uses the fixed `.gitlab/nvkr-run/` namespace containing `pipeline.yml`, canonical `plan.json` and
 `manifest.json`. The manifest binds the complete generated payload inventory and is written last through
-the same owned-file writer, drift and retirement rules. The repository root `.gitlab-ci.yml` remains
-operator-owned and is never generated, adopted or retired by that writer. Execution requires that root to
-contain only one local include naming `.gitlab/nvkr-run/pipeline.yml`; extra root jobs, variables, includes
-and replacement policy are not customization seams. The provider project must select its default root CI
-configuration. Generated GitLab namespace paths are not authored and cannot be replaced with GitHub layouts.
+the same owned-file writer, drift and retirement rules. The writer never generates, adopts or retires the
+operator-owned root CI file. The Environment `gitlab` policy selects a project-local path, defaulting to
+`.gitlab-ci.yml`. Remote URLs and `file@project` paths are refused. The provider project's `ci_config_path`
+must match the selected path or verification returns `verify-failed`.
+
+The existing single-include layout remains valid unchanged and requires no migration. It contains only one
+local include naming `.gitlab/nvkr-run/pipeline.yml`.
+Alternatively, the root may keep repository jobs and must contain exactly one bridge job. Its only allowed
+keys are `stage` and `trigger`. The trigger must contain only `include` naming the single local file
+`.gitlab/nvkr-run/pipeline.yml` and `strategy: depend`, which mirrors child status to the bridge.
+In the bridge layout, root-level `include`, `workflow`, `variables` and `default` are forbidden. An included
+file could introduce those keys, add bridge variables or define another bridge. Root variables can reach the
+trigger job, and bridge variables become child pipeline variables. Job `variables`, `inherit`,
+`trigger:forward` and `rules` are therefore not bridge customization points. NVKR does not read other root
+content.
+
+Generation checks the selected root layout and records it in the Plan. Execution rereads the root,
+repeats the checks and compares the layout with the Plan. A root layout violation at either check returns
+`engine-capability` without partial output. Root admission checks both layouts. The provider project check
+compares the selected path. Generated namespace paths are not authored.
 The generated include's intrinsic Docker-helper umask switch, fresh-clone strategy and token-free Git URL
 flag apply before every job's source checkout (ADR-18). Its workflow rules mirror the authored ref/source
 selection and protected-publication requirement; they end with refusal, not a catch-all allow rule. Fresh job-owned source checkout avoids incompatible regular-file modes
