@@ -34,10 +34,10 @@ func addGitHubNavigationHeader(files map[string][]byte) {
 		if !strings.HasPrefix(filename, ".github/workflows/") || !strings.HasSuffix(filename, ".yml") {
 			continue
 		}
-		if strings.Contains(string(raw), githubNavigationHeader+"\n") {
+		first, rest, _ := strings.Cut(string(raw), "\n")
+		if strings.HasPrefix(rest, githubNavigationHeader+"\n") {
 			continue
 		}
-		first, rest, _ := strings.Cut(string(raw), "\n")
 		files[filename] = []byte(first + "\n" + githubNavigationHeader + "\n" + rest)
 	}
 }
