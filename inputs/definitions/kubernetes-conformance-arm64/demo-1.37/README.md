@@ -13,9 +13,10 @@ The Kubernetes v1.37.2 source pin records suite selection provenance, rather
 than authentication of the image's upstream build or signatures. The existing
 `evidence: none` image limitations in the parent guide apply.
 
-Kubectl is the parent's v1.36.3 source build, one minor version behind the
-suite, which is within the supported kubectl version skew. When 1.37 becomes
-the supported version, the parent kubectl moves to 1.37 with it.
+Kubectl is the parent's v1.36.3 source build. It is within the supported
+kubectl version skew of a v1.37 `kube-apiserver`; this Definition does not
+select or check the target cluster's version. When 1.37 becomes the supported
+version, the parent kubectl moves to 1.37 with it.
 
 From the repository root:
 

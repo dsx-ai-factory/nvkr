@@ -8,16 +8,12 @@ kind: Definition
 metadata:
   name: kubernetes-conformance-demo-1-37-arm64
 outputs:
-- catalog:
-    base: ../../../catalogs/kubernetes-conformance
-  components:
+- components:
   - busybox-image
   format: oci
   name: busybox-image-arm64
   platform: linux/arm64
-- catalog:
-    base: ../../../catalogs/kubernetes-conformance
-  components:
+- components:
   - conformance-image-1-37
   format: oci
   name: conformance-image-arm64
@@ -27,9 +23,7 @@ outputs:
   format: executable
   name: hydrophone-arm64
   platform: linux/arm64
-- catalog:
-    base: ../../../catalogs/kubernetes-conformance
-  components:
+- components:
   - kubectl
   format: executable
   name: kubectl-arm64
