@@ -180,8 +180,7 @@ for config in "${configs[@]}"; do
   # the effective controller trust domain rather than the authored source value.
   cp "$controller_cluster_values" "$work/wrong-domain-values.yaml"
   yq -i '.spiffe.trustDomain = "other.example"' "$work/wrong-domain-values.yaml"
-  helm template controller "$charts/controller.tgz" --namespace "$controller_namespace" -f "$work/controller-default-test-values.yaml" -f "$work/wrong-domain-values.yaml" \
-    --set-string 'spiffe.controllerSubject=,spiffe.cweSubject=,spiffe.capiManagerSubject=,spiffe.capiKubeadmControlPlaneManagerSubject=,spiffe.capiKubeadmBootstrapManagerSubject=,spiffe.capdManagerSubject=' > "$work/wrong-domain-render.yaml"
+  helm "${controller_helm_args[@]}" -f "$work/wrong-domain-values.yaml" > "$work/wrong-domain-render.yaml"
   normalize_render "$work/wrong-domain-render.yaml" "$work/wrong-domain-render.json"
   jq --slurpfile defaults "$work/wrong-domain-render.json" '.controller_defaults = $defaults[0]' "$work/renders.json" > "$work/negative-renders.json"
   expect_failure 'rendered fixture contract differs' 'effective controller domain differs' check_render_contract "$work/negative-renders.json"
