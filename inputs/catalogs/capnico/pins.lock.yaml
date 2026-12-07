@@ -1,8 +1,9 @@
+# Machine-managed by `nvkr catalog pin` / `nvkr catalog bump`. Do not hand-edit.
 apiVersion: nvkr.dev/lock/v1
 kind: PinLock
 pins:
   capnico:
-    commit: 30882520888ab7bb75d125cb7bb9aa89e48acd6a
-    sourceDateEpoch: 1789170151
-    tag: v0.0.45
-    treeHash: 4bc81a40160d655bddaadc1b96f9413703351b0e
+    commit: ce8599df59477caee27ffc0b050fc9bcc113bffa
+    sourceDateEpoch: 1796059159
+    tag: v0.3.0
+    treeHash: e346088dfea27865574fbcff96dc655fd8ac10fa

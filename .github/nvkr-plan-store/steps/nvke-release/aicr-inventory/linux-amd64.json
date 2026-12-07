@@ -1,6 +1,6 @@
 {
-  "buildDigest": "sha256:40b17bb901129a79f6131a21baaf406c758a2b626d026e25269d06f52c847a3b",
-  "catalogDigest": "sha256:7d80974a0646fef7bdb7a2d7dcf15d4d3919d3d487404cbc7c133b8dc27e53c7",
+  "buildDigest": "sha256:9c26272fd9867f8ee6351fdb77ed35619f05a271d1807f8553ffab9cd5e33510",
+  "catalogDigest": "sha256:f52dae91f5a7bf5ab14b522cb749eb699c86f20362d878c0280e791ecce656f2",
   "components": [
     "aicr-inventory"
   ],
@@ -14,19 +14,13 @@
         "inventory": {
           "inputs": [
             {
-              "buildDigest": "sha256:456d2d4697a8e36468e66fc7b16fb356f675b0deb617d7f86e1d6ac6f255af3b",
+              "buildDigest": "sha256:fb5a2b360800592f98f1ba5e9dbc48749e0d07963ef6396606bba92e4b6a238d",
               "kind": "helm-oci",
               "name": "controller-chart",
               "output": "controller-chart"
             },
             {
-              "buildDigest": "sha256:4bfb6ce478f1b0c31e76ab85d50e585cd86c3f778a99fbdeff29badb55f2096a",
-              "kind": "helm-oci",
-              "name": "nktp",
-              "output": "nktp"
-            },
-            {
-              "buildDigest": "sha256:e05fdf7aa00d7a564ecb901beb99b986c2cdde837f0349a15fbbae2295d57104",
+              "buildDigest": "sha256:4e2b0e517ec439105ac1e293705128e23babbd627725646acedb8a75e772acd8",
               "kind": "oci",
               "name": "nvke-controller",
               "output": "nvke-controller"
@@ -85,7 +79,6 @@
       "fromSource": false,
       "materials": {
         "controller-chart": "controller-chart",
-        "nktp": "nktp",
         "nvke-controller": "nvke-controller",
         "postgresql": "postgresql",
         "spire": "spire",
