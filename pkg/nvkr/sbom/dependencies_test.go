@@ -244,7 +244,7 @@ func TestPinnedScannerProtocol(t *testing.T) {
 	}{
 		{"valid", "test -z \"${NVKR_CREDENTIAL:-}\" || exit 19\nprintf '%s' '" + inventory + "'", false, ""},
 		{"wrong scanner pin", "exit 0", true, e.CodeVerifyFailed},
-		{"scanner failure", "exit 23", false, e.CodeProvenanceMissing},
+		{"scanner failure", "printf '%s' '" + inventory + "'; exit 23", false, e.CodeProvenanceMissing},
 		{"malformed report", "printf broken", false, e.CodeProvenanceMissing},
 		{"empty inventory", `printf '%s' '{"bomFormat":"CycloneDX","specVersion":"1.5","components":[]}'`, false, e.CodeProvenanceMissing},
 		{"subject mutation", "file=${2#file:}; chmod u+w \"$file\"; printf changed > \"$file\"; printf '%s' '" + inventory + "'", false, e.CodeVerifyFailed},
