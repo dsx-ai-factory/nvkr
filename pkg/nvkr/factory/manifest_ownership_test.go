@@ -28,16 +28,19 @@ func TestPathManifestProviderOwnership(t *testing.T) {
 			bundle := &GeneratedBundle{Engine: tc.engine, WorkflowPath: tc.workflow, ManifestPath: tc.manifest, PlanPath: tc.plan,
 				Files:          map[string][]byte{tc.workflow: []byte("{}"), tc.plan: []byte("{}")},
 				WorkflowDigest: pipeline.FileDigest([]byte("{}")), PlanDigest: pipeline.FileDigest([]byte("fixture"))}
-			legacy, raw, err := ManifestFor(bundle)
-			if err != nil || legacy.SchemaVersion != generatedManifestSchema {
-				t.Fatal("provider writer changed schema", err)
+			current, raw, err := ManifestFor(bundle)
+			if err != nil || current.SchemaVersion != "nvkr.dev/generated-run/v2" || !bytes.Equal(raw, pathManifestFixture(t, bundle)) {
+				t.Fatal("provider writer did not emit v2", err)
 			}
-			for _, member := range legacy.Members {
-				if member.SHA256 != pipeline.FileDigest(bundle.Files[member.Path]) {
-					t.Fatal("provider writer omitted a member hash")
+			if current.String() != tc.workflow+" (2 members)" {
+				t.Fatal("path-owned manifest description omitted its workflow")
+			}
+			for _, member := range current.Members {
+				if member.SHA256 != "" {
+					t.Fatal("provider writer retained a member hash")
 				}
 			}
-			for _, manifest := range [][]byte{raw, pathManifestFixture(t, bundle)} {
+			for _, manifest := range [][]byte{legacyManifestFixture(t, bundle), raw} {
 				writeGeneratedFixture(t, filepath.Join(root, tc.manifest), manifest)
 				members, err := priorGeneratedMembers(t.Context(), root, bundle)
 				if err != nil || len(members) != 2 {
@@ -95,10 +98,7 @@ func TestPathManifestSharedOwnership(t *testing.T) {
 			for i, bundle := range bundles {
 				writePathBundleFixture(t, root, bundle)
 				if tc.legacyPeer && i == 1 {
-					_, raw, err := ManifestFor(bundle)
-					if err != nil {
-						t.Fatal(err)
-					}
+					raw := legacyManifestFixture(t, bundle)
 					writeGeneratedFixture(t, filepath.Join(root, bundle.ManifestPath), raw)
 				}
 			}
@@ -146,10 +146,7 @@ func TestPathManifestMixedSelectedOwnership(t *testing.T) {
 						prior := &GeneratedBundle{Engine: EngineGitHub, WorkflowPath: layout.workflowPath, ManifestPath: layout.manifestPath, PlanPath: layout.planPath,
 							Files:      map[string][]byte{layout.workflowPath: []byte("{}"), layout.planPath: []byte("{}"), shared: original},
 							PlanDigest: pipeline.FileDigest([]byte("fixture plan")), WorkflowDigest: pipeline.FileDigest([]byte("{}"))}
-						_, raw, err := ManifestFor(prior)
-						if err != nil {
-							t.Fatal(err)
-						}
+						raw := legacyManifestFixture(t, prior)
 						if mixed && i == 1 {
 							raw = pathManifestFixture(t, prior)
 						}

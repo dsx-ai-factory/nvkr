@@ -42,9 +42,15 @@ func TestReadPlanStoreIndex(t *testing.T) {
 		{name: "damaged workflow", ctx: t.Context(), code: e.CodePipelineDrift, change: func(t *testing.T, root string) {
 			writeGeneratedFixture(t, filepath.Join(root, bundles[0].WorkflowPath), []byte("broken"))
 		}},
-		{name: "workflow comment changes exact bytes", ctx: t.Context(), code: e.CodePipelineDrift, change: func(t *testing.T, root string) {
+		{name: "legacy workflow comment changes exact bytes", ctx: t.Context(), code: e.CodePipelineDrift, change: func(t *testing.T, root string) {
+			writeGeneratedFixture(t, filepath.Join(root, bundles[0].ManifestPath), legacyManifestFixture(t, bundles[0]))
 			raw := append(bytes.Clone(bundles[0].Files[bundles[0].WorkflowPath]), []byte("\n# harmless comment\n")...)
 			writeGeneratedFixture(t, filepath.Join(root, bundles[0].WorkflowPath), raw)
+		}},
+		{name: "path-owned workflow comment requires regeneration", ctx: t.Context(), change: func(t *testing.T, root string) {
+			raw := append(bytes.Clone(bundles[0].Files[bundles[0].WorkflowPath]), []byte("\n# harmless comment\n")...)
+			writeGeneratedFixture(t, filepath.Join(root, bundles[0].WorkflowPath), raw)
+			assertFactoryErrorCode(t, CheckGeneratedBundle(t.Context(), root, bundles[0]), e.CodePipelineDrift)
 		}},
 		{name: "damaged plan", ctx: t.Context(), code: e.CodePipelineDrift, change: func(t *testing.T, root string) {
 			writeGeneratedFixture(t, filepath.Join(root, bundles[0].PlanPath), []byte("broken"))
@@ -108,17 +114,21 @@ func TestReadPlanStoreIndexPresentManifestWithoutSharedMembers(t *testing.T) {
 			if err := WriteGeneratedBundle(t.Context(), root, bundle); err != nil {
 				t.Fatal(err)
 			}
-			manifest, _, err := ManifestFor(bundle)
-			if err != nil {
+			var manifest pathManifest
+			if err := decodeTreeJSON(pathManifestFixture(t, bundle), &manifest); err != nil {
 				t.Fatal(err)
 			}
-			manifest.Members = slices.DeleteFunc(manifest.Members, func(member GeneratedMember) bool {
+			manifest.Members = slices.DeleteFunc(manifest.Members, func(member pathManifestMember) bool {
 				return isPlanStorePath(member.Path)
 			})
 			if mode == "empty members" {
 				manifest.Members = nil
 			}
-			writeGeneratedFixture(t, filepath.Join(root, bundle.ManifestPath), append(mustCanonical(t, manifest), '\n'))
+			encoded, err := treeJSON(manifest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeGeneratedFixture(t, filepath.Join(root, bundle.ManifestPath), encoded)
 			if mode == "missing plan" {
 				if err := os.Rename(filepath.Join(root, bundle.PlanPath), filepath.Join(root, "saved-plan.json")); err != nil {
 					t.Fatal(err)
