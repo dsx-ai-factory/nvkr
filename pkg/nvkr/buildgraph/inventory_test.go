@@ -4,6 +4,7 @@
 package buildgraph
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -63,10 +64,12 @@ func TestInventoryMaterialClosure(t *testing.T) {
 		{"inventory alone", []string{"inventory"}, ""},
 		{"inventory consumed by layout", []string{"inventory", "bundle"}, ""},
 		{"ordinary file alone", []string{"recipe"}, e.CodeInvalidCatalog},
+		{"sibling output does not bind local file", []string{"inventory", "chart"}, e.CodeInvalidCatalog},
 		{"missing inventory", []string{"bundle"}, e.CodeInvalidCatalog},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cat := pinnedToolCatalog()
+			cat.Components["chart"] = cat.Components["recipe"]
 			cat.Components["inventory"] = catalog.Component{BuilderType: catalog.BuilderReleaseInventory, Schema: derivedoutput.InventoryV1, OutputType: "file", ArtifactPath: "inventory.yaml", Platforms: []string{"linux/arm64"}, Materials: map[string]string{"controller": "chart"}}
 			bundle := cat.Components["recipe"]
 			bundle.OutputType, bundle.ArtifactPath = catalog.PinnedToolOutputOCILayout, ""
@@ -77,12 +80,30 @@ func TestInventoryMaterialClosure(t *testing.T) {
 			if code(err) != tc.want {
 				t.Fatalf("Resolve: %v, want %s", err, tc.want)
 			}
+			if tc.name == "sibling output does not bind local file" && (err == nil || !strings.Contains(err.Error(), `file producer "chart" is not bound as a material`)) {
+				t.Fatalf("sibling name bypassed local file admission: %v", err)
+			}
 			if err != nil {
 				return
 			}
-			_, err = CompileWithInventories(resolved, nil, map[string]*derivedoutput.ProducerBinding{"inventory": {Schema: derivedoutput.InventoryV1, RepositoryPrefix: "registry.example.com/nvke", Inputs: []derivedoutput.ProducerInput{{Name: "controller", Output: "chart", Kind: "helm-oci", BuildDigest: "sha256:" + strings.Repeat("a", 64)}}}})
+			graph, err := CompileWithInventories(resolved, nil, map[string]*derivedoutput.ProducerBinding{"inventory": {Schema: derivedoutput.InventoryV1, RepositoryPrefix: "registry.example.com/nvke", Inputs: []derivedoutput.ProducerInput{{Name: "controller", Output: "chart", Kind: "helm-oci", BuildDigest: "sha256:" + strings.Repeat("a", 64)}}}})
 			if err != nil {
 				t.Fatal(err)
+			}
+			if slices.Contains(tc.selected, "bundle") {
+				found := false
+				for _, node := range graph.Nodes {
+					if node.ID != "build-bundle" {
+						continue
+					}
+					found = true
+					if !slices.Contains(node.Needs, "build-inventory") || len(node.Materials) != 1 || node.Materials[0].Binding != "inventory.yaml" || node.Materials[0].Producer != "build-inventory" {
+						t.Fatalf("layout lacks exact inventory dependency: %+v", node)
+					}
+				}
+				if !found {
+					t.Fatal("missing layout build")
+				}
 			}
 		})
 	}

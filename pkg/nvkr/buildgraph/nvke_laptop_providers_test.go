@@ -53,7 +53,7 @@ func TestLaptopCAPNICoSourceBuild(t *testing.T) {
 					continue
 				}
 				builds++
-				if node.SourceCommit != "30882520888ab7bb75d125cb7bb9aa89e48acd6a" || node.BuilderType != ir.BuilderBuildKit || node.Network != ir.NetworkDefault || node.OutputType != "oci-image" {
+				if node.SourceCommit != "ce8599df59477caee27ffc0b050fc9bcc113bffa" || node.BuilderType != ir.BuilderBuildKit || node.Network != ir.NetworkDefault || node.OutputType != "oci-image" {
 					t.Fatalf("source-owned wrapped producer changed: %+v", node)
 				}
 				command := strings.Join(node.Command, " ")

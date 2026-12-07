@@ -19,8 +19,9 @@ import (
 
 // LogicalNode is the explicit T1 build-identity DTO. It intentionally cannot carry
 // source/artifact/flake transport locators. OCI references are reduced to their
-// immutable manifest digest while constructing this value; the registry/name prefix
-// is not representable here.
+// immutable manifest digest while constructing this value, excluding their transport
+// registry/name prefix. Inventory.RepositoryPrefix is a publication namespace, not
+// a transport locator, and intentionally participates in logical identity.
 type LogicalNode struct {
 	ToolchainProducer *RuntimeProducer                   `json:"toolchainProducer,omitempty"`
 	Inventory         *inventoryidentity.ProducerBinding `json:"inventory,omitempty"`

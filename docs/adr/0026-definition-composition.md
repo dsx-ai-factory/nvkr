@@ -518,6 +518,9 @@ same-composite selection rule: production and floating-source nightly select `nv
 member pins and their 83 payload outputs and declares `aicr-inventory` as the
 84th, composite-owned output.
 Development continues to select `nvke.composite.yaml` with its existing 83 outputs and bytes.
+These counts are as approved. Dropping NKTP from the release for NVKE `v0.24.0` later removed the telemetry
+member and its outputs: the release composite now retains five member pins and 58 payload outputs, with
+`aicr-inventory` as the 59th, and development selects the same 58 payload outputs.
 The inventory is derived separately for each production/nightly publication namespace. Development
 attempt relocation remains unsupported for inventory producers; this exception does not change any
 Environment, signer identity, credential or publication prefix.

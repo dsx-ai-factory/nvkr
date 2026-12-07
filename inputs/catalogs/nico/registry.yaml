@@ -40,8 +40,9 @@ components:
   nico-core-image:
     fromSource: true
     source: nico
-    # Bound cold-build Cargo concurrency and temporarily use Cargo.toml's debug
-    # profile instead of the release containers' full-debug override.
+    # Bound cold-build Cargo concurrency and temporarily use the release profile's
+    # debug setting from Cargo.toml (line-tables-only) instead of the release
+    # containers' full-debug override, until large-artifact support lands.
     patches:
       - name: patches/core-cargo-jobs.patch
         sha256: sha256:f3fb04058f0a94f98f10a3762a56b84c45f1cb18a18aa7fc4311584e0464d5b4

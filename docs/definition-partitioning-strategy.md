@@ -1,6 +1,6 @@
 # Definition partitioning and related Releases
 
-The five family Definition files now supply the maintained [NVKE composite](../inputs/definitions/nvke/README.md).
+The four family Definition files now supply the maintained [NVKE composite](../inputs/definitions/nvke/README.md).
 Standalone family bundles and the combined producer are retired under the explicit ADR-26 U10 decision.
 Production, development and floating-source nightly all use that composite; member Release reuse remains
 unsupported. Generate/check production with `make nvke-generate` / `make nvke-check`, and all maintained

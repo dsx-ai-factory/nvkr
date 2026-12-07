@@ -1,6 +1,6 @@
 {
-  "buildDigest": "sha256:b112af5cfe20200e59d5643c5885f16465b0f27fde3e37197531a25b1e8d538a",
-  "catalogDigest": "sha256:7d80974a0646fef7bdb7a2d7dcf15d4d3919d3d487404cbc7c133b8dc27e53c7",
+  "buildDigest": "sha256:5bccf25e856fff7ffdc035a19b78be84582592410254121a7b931a4d70faa604",
+  "catalogDigest": "sha256:f52dae91f5a7bf5ab14b522cb749eb699c86f20362d878c0280e791ecce656f2",
   "components": [
     "nvkectl-module-tags"
   ],
@@ -48,19 +48,19 @@
           },
           {
             "name": "NVKECTL_COMMIT",
-            "value": "2cfd00081b468d85a4894ec17e9deac13c9d8169"
+            "value": "bf25577b9f24e0f964f7fd8e449304270708e11e"
           },
           {
             "name": "NVKECTL_DATE",
-            "value": "2026-10-29T01:07:19Z"
+            "value": "2026-12-01T01:27:49Z"
           },
           {
             "name": "NVKECTL_VERSION",
-            "value": "v0.23.0"
+            "value": "v0.24.0"
           },
           {
             "name": "SOURCE_DATE_EPOCH",
-            "value": "1793236039"
+            "value": "1796088469"
           },
           {
             "name": "TZ",
@@ -70,29 +70,29 @@
         "id": "build-nvkectl-module-tags",
         "kind": "build",
         "needs": [
-          "fetch-source-47e467e6b82e5282e464c82fc80a124a89106e8b149e8fe3556aa4668363394c"
+          "fetch-source-7922b917601d54abf107578228dbc0a8f00304f97841cd0b02239ff2a280b60d"
         ],
         "network": "none",
         "outputType": "host-package",
         "platform": "linux/arm64",
-        "sourceCommit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-        "sourceDest": "source-47e467e6b82e5282e464c82fc80a124a89106e8b149e8fe3556aa4668363394c",
+        "sourceCommit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
+        "sourceDest": "source-7922b917601d54abf107578228dbc0a8f00304f97841cd0b02239ff2a280b60d",
         "sourceReadOnly": true,
-        "sourceTreeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+        "sourceTreeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
         "toolchain": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
         "vendorSpecDigest": "sha256:3775774a95e0cf8103b179515cc23c8c121047e80e19eb8d67483933a9dbb281",
-        "version": "0.23.0",
+        "version": "0.24.0",
         "workdir": "/src",
         "writeDir": "cli/bin"
       },
       {
-        "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-        "dest": "source-47e467e6b82e5282e464c82fc80a124a89106e8b149e8fe3556aa4668363394c",
-        "id": "fetch-source-47e467e6b82e5282e464c82fc80a124a89106e8b149e8fe3556aa4668363394c",
+        "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
+        "dest": "source-7922b917601d54abf107578228dbc0a8f00304f97841cd0b02239ff2a280b60d",
+        "id": "fetch-source-7922b917601d54abf107578228dbc0a8f00304f97841cd0b02239ff2a280b60d",
         "kind": "fetch",
         "network": "default",
         "repo": "https://github.com/dsx-ai-factory/nvke",
-        "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+        "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
         "vendorCmd": [
           "bash",
           "-euc",
@@ -128,7 +128,7 @@
         }
       ],
       "builderType": "oci-hermetic",
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": true,
       "outputType": "host-package",
       "platforms": [
@@ -136,10 +136,10 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1793236039,
-      "tag": "v0.23.0",
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0",
       "toolchainImage": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
-      "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+      "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
       "vendorCommand": [
         "bash",
         "-euc",
@@ -148,9 +148,9 @@
         }
       ],
       "versionStamp": {
-        "NVKECTL_COMMIT": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-        "NVKECTL_DATE": "2026-10-29T01:07:19Z",
-        "NVKECTL_VERSION": "v0.23.0"
+        "NVKECTL_COMMIT": "bf25577b9f24e0f964f7fd8e449304270708e11e",
+        "NVKECTL_DATE": "2026-12-01T01:27:49Z",
+        "NVKECTL_VERSION": "v0.24.0"
       },
       "writeDir": "cli/bin"
     }

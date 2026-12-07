@@ -61,6 +61,16 @@ func TestFamilyRefreshRetainsLockFreeAuthoredTemplate(t *testing.T) {
 		"components": map[string]any{"render": map[string]any{"builderType": "pinned-tool", "tool": "renderer", "toolchainImage": "busybox@sha256:" + strings.Repeat("a", 64), "platforms": []string{"linux/amd64"}, "outputType": "file", "artifactPath": "render.yaml", "files": []string{"recipes"}, "toolArgs": []string{"--recipes", `{{.File "recipes"}}`, "--output", "{{.Output}}/render.yaml"}}},
 	})
 	before := readFixture(t, template+"/registry.yaml")
+	const nested = template + "/recipes/maintained"
+	if err := os.MkdirAll(nested, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{catalog.RegistryFile, catalog.LockFile} {
+		writeFixture(t, nested+"/"+file, readFixture(t, "catalog/"+file))
+	}
+	if _, err := catalog.LoadContext(t.Context(), catalog.Dir(nested)); err != nil {
+		t.Fatalf("nested maintenance input: %v", err)
+	}
 	promote("1.1.0")
 	result, err := BumpFamily(t.Context(), "maintenance.yaml", "fixture", "test (deadbeef)", false)
 	if err != nil || !result.Complete {
@@ -74,5 +84,8 @@ func TestFamilyRefreshRetainsLockFreeAuthoredTemplate(t *testing.T) {
 	}
 	if _, err := os.Stat(template + "/pins.lock.yaml"); !os.IsNotExist(err) {
 		t.Fatalf("template acquired a pin lock: %v", err)
+	}
+	if _, err := os.Stat(nested + "/.pins.lock.yaml.lock"); err != nil {
+		t.Fatalf("nested maintenance input was not guarded: %v", err)
 	}
 }

@@ -170,51 +170,6 @@
     "target": "output-nico-prereqs"
   },
   {
-    "input": "package/publication-nktp",
-    "name": "output-nktp",
-    "target": "output-nktp"
-  },
-  {
-    "input": "package/publication-nktp-collector-image",
-    "name": "output-nktp-collector-image",
-    "target": "output-nktp-collector-image"
-  },
-  {
-    "input": "package/publication-nktp-kube-state-metrics-image",
-    "name": "output-nktp-kube-state-metrics-image",
-    "target": "output-nktp-kube-state-metrics-image"
-  },
-  {
-    "input": "package/publication-nktp-kubectl-image",
-    "name": "output-nktp-kubectl-image",
-    "target": "output-nktp-kubectl-image"
-  },
-  {
-    "input": "package/publication-nktp-lgtm-image",
-    "name": "output-nktp-lgtm-image",
-    "target": "output-nktp-lgtm-image"
-  },
-  {
-    "input": "package/publication-nktp-metrics-server-image",
-    "name": "output-nktp-metrics-server-image",
-    "target": "output-nktp-metrics-server-image"
-  },
-  {
-    "input": "package/publication-nktp-node-exporter-image",
-    "name": "output-nktp-node-exporter-image",
-    "target": "output-nktp-node-exporter-image"
-  },
-  {
-    "input": "package/publication-nktp-operator-image",
-    "name": "output-nktp-operator-image",
-    "target": "output-nktp-operator-image"
-  },
-  {
-    "input": "package/publication-nktp-target-allocator-image",
-    "name": "output-nktp-target-allocator-image",
-    "target": "output-nktp-target-allocator-image"
-  },
-  {
     "input": "package/publication-nvke-controller",
     "name": "output-nvke-controller",
     "target": "output-nvke-controller"
