@@ -474,7 +474,7 @@ for the exact source and dependency transformations.
 
 Conformance requires exactly one Ready control plane and two Ready schedulable
 workers in one worker pool. The per-node host cloud-init gate checks all three;
-OVN must have one selected node pod on each. After workload/DNS success, the demo calls `nvkr validate` against that same tenant. It binds the observed OVN image to the
+OVN must have one selected node pod on each. After workload/DNS success, the demo calls `nvkr test` against that same tenant. It binds the observed OVN image to the
 held artifact and checks before/after deployment identities. Original JUnit is
 retained under `runtime/conformance`; `runtime/conformance-output.json` describes
 the capture. Run capture uses a private `runtime/conformance-tmp` directory on
@@ -940,19 +940,19 @@ ARM64 integrated acceptance of the reduced helper remain externally unverified.
 The SPIRE package and shared OS source use merged NVKE commit
 [`643e5eb7`](https://github.com/dsx-ai-factory/nvke/commit/643e5eb773a5d9834564089461403e1c16f37b64)
 and tree `d6a2a3af5ac4cced018a17663bfeb0b02601413e`. These are exact commit pins,
-not a new release tag. Other NVKE product sources retain `v0.23.0` at commit
-[`2cfd0008`](https://github.com/dsx-ai-factory/nvke/commit/2cfd00081b468d85a4894ec17e9deac13c9d8169).
+not a new release tag. Other NVKE product sources select `v0.24.0` at commit
+[`bf25577b`](https://github.com/dsx-ai-factory/nvke/commit/bf25577b9f24e0f964f7fd8e449304270708e11e).
 Explicitly frozen local/TCG overlay producers keep their recorded source revisions.
 NVKR verifies each pinned commit and tree; NVIDIA OVN retains its separate pin.
 
 | Part | Selected source | Owning input |
 | --- | --- | --- |
-| Native host CLI, installer and NICoSim | `v0.23.0` / `2cfd0008` | [Shared tools lock](../inputs/catalogs/tools/pins.lock.yaml) |
-| Site CLI/controller/charts and provisioned provider | `v0.23.0` / `2cfd0008` | [Native site lock](../inputs/catalogs/nvke/pins.lock.yaml) |
+| Native host CLI, installer and NICoSim | `v0.24.0` / `bf25577b` | [Shared tools lock](../inputs/catalogs/tools/pins.lock.yaml) |
+| Site CLI/controller/charts and provisioned provider | `v0.24.0` / `bf25577b` | [Native site lock](../inputs/catalogs/nvke/pins.lock.yaml) |
 | Shared OS, agent and image-input sources | exact commit `643e5eb7` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
-| Kubeadm and other NVKE package sources | `v0.23.0` / `2cfd0008` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
+| Kubeadm and other NVKE package sources | `v0.24.0` / `bf25577b` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
 | Frozen local/TCG producer overrides | recorded per producer | [Overlay maintenance inputs](../inputs/policies/ovn-producer-overlays.json) |
-| Profiles and runbooks | `v0.23.0` / `2cfd0008` | [Native profiles lock](../inputs/catalogs/nvke/pins.lock.yaml) |
+| Profiles and runbooks | `v0.24.0` / `bf25577b` | [Native profiles lock](../inputs/catalogs/nvke/pins.lock.yaml) |
 | SPIRE/TPM/IMDS agent packaging | exact commit `643e5eb7` | [Shared OS lock](../inputs/catalogs/node-images/pins.lock.yaml) |
 | NVIDIA OVN image/chart | [`8af51273`](https://github.com/dsx-ai-factory/ovn-kubernetes/commit/8af51273d52dfa07454435d18d37230e582d797a), 2.4.2 | [Native NVIDIA overlay](../inputs/catalogs/node-images/variants/native-nvidia.json) |
 

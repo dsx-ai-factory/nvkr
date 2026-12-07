@@ -1,0 +1,60 @@
+{
+  "buildDigest": "sha256:bea1e030343599ba3924d6d8df418822b67db52b252adf95421eb05618662ffa",
+  "catalogDigest": "sha256:bc0321976e13df448d433d15d155ad2c48958fa1cff0d87adc58c579022ef508",
+  "components": [
+    "spire-tpm-server-image"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifact": "ghcr.io/spiffe/spire-tpm-plugin-tpm-attestor-server:v1.9.0",
+        "component": "spire-tpm-server-image",
+        "digest": "sha256:d5a0bd84d06ce4a7cd8d0cc5f7f05ca041ed3e1cdd0f8fd129831d871669f2bf",
+        "id": "pull-spire-tpm-server-image",
+        "imageParentDigest": "sha256:9d3c69f9a9a59b274e7d6d9f8e75d89691d7d9204f2063d7917685a17b8828dc",
+        "kind": "pull",
+        "network": "default",
+        "outputType": "oci-image",
+        "platform": "linux/arm64",
+        "version": "0.24.0"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "pull-spire-tpm-server-image"
+        ]
+      }
+    ],
+    "platform": "linux/arm64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "spire-tpm-server-image/linux/arm64",
+  "platform": "linux/arm64",
+  "resolvedComponents": [
+    {
+      "Name": "spire-tpm-server-image",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
+      "fromSource": false,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:0ba43be0bd5cee7afc54fb351989692ddd07c106111ecda3cf6e9cbe23da137c",
+          "arm64": "sha256:d5a0bd84d06ce4a7cd8d0cc5f7f05ca041ed3e1cdd0f8fd129831d871669f2bf"
+        },
+        "evidence": {
+          "none": true
+        },
+        "image": "ghcr.io/spiffe/spire-tpm-plugin-tpm-attestor-server:v1.9.0",
+        "imageParentDigest": "sha256:9d3c69f9a9a59b274e7d6d9f8e75d89691d7d9204f2063d7917685a17b8828dc"
+      },
+      "repo": "https://github.com/dsx-ai-factory/nvke",
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0"
+    }
+  ]
+}

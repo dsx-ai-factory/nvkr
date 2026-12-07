@@ -5,6 +5,14 @@ apiVersion: nvkr.dev/definition/v5
 catalog:
   base: ../../catalogs/nvke
 cosignTool: cosign-module-tags
+internalTools:
+- name: capnico-chart-runtime
+  platform: linux/amd64
+  catalog:
+    base: ../../catalogs/capnico
+  components: [capnico-chart-runtime]
+  result: capnico-chart-runtime
+  format: oci
 kind: Definition
 metadata:
   description: Build the maintained AMD64 and ARM64 CLI, controller and provider images
@@ -55,6 +63,13 @@ outputs:
   name: capi-kubeadm-control-plane-image-arm64
   platform: linux/arm64
 - catalog:
+    base: ../../catalogs/capnico
+  components:
+  - capnico-chart
+  format: helm-oci
+  name: capnico-chart
+  platform: linux/amd64
+- catalog:
     base: ../../catalogs/nvke
   components:
   - capnico-controller
@@ -66,45 +81,55 @@ outputs:
 - catalog:
     base: ../../catalogs/nvke
   components:
-  - cert-manager-cainjector-image
-  format: oci
-  name: cert-manager-cainjector-image
+  - cert-manager-chart
+  format: helm-oci
+  name: cert-manager
   platform: linux/amd64
+- catalog:
+    base: ../../catalogs/nvke
+  components:
+  - cert-manager-acmesolver-image
+  format: oci
+  name: cert-manager-acmesolver-image
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - catalog:
     base: ../../catalogs/nvke
   components:
   - cert-manager-cainjector-image
   format: oci
-  name: cert-manager-cainjector-image-arm64
-  platform: linux/arm64
+  name: cert-manager-cainjector-image
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - catalog:
     base: ../../catalogs/nvke
   components:
   - cert-manager-controller-image
   format: oci
   name: cert-manager-controller-image
-  platform: linux/amd64
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - catalog:
     base: ../../catalogs/nvke
   components:
-  - cert-manager-controller-image
+  - cert-manager-startupapicheck-image
   format: oci
-  name: cert-manager-controller-image-arm64
-  platform: linux/arm64
+  name: cert-manager-startupapicheck-image
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - catalog:
     base: ../../catalogs/nvke
   components:
   - cert-manager-webhook-image
   format: oci
   name: cert-manager-webhook-image
-  platform: linux/amd64
-- catalog:
-    base: ../../catalogs/nvke
-  components:
-  - cert-manager-webhook-image
-  format: oci
-  name: cert-manager-webhook-image-arm64
-  platform: linux/arm64
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - catalog:
     base: ../../catalogs/nvke
   components:

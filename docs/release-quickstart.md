@@ -100,7 +100,7 @@ policy; do not derive accepted identities from an untrusted candidate merely to 
 : "${COSIGN_DIGEST:?Set the independently trusted cosign SHA-256 digest}"
 bin/nvkr release verify --reference "$RELEASE_REF" \
   --lane pipeline-attested --scope artifact-publication \
-  --identity "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
+  --identity-regexp "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
   --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST"
 ```
 
@@ -111,7 +111,7 @@ with `--scope authenticity`:
 ```sh
 bin/nvkr release verify --reference "$RELEASE_REF" \
   --lane pipeline-attested --scope authenticity \
-  --identity "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
+  --identity-regexp "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
   --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST"
 ```
 
@@ -139,7 +139,7 @@ Run; use a fresh directory:
 : "${VERIFIED_LAYOUT:?Set a fresh output directory}"
 bin/nvkr release verify --reference "$RELEASE_REF" \
   --lane pipeline-attested --scope artifact-publication \
-  --identity "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
+  --identity-regexp "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
   --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST" \
   --definition "$PRODUCING_DEFINITION" --environment "$PRODUCING_ENVIRONMENT" \
   --plan "$PRODUCING_PLAN" --expected-invocation "$EXPECTED_INVOCATION" \
@@ -174,9 +174,9 @@ See [release navigation](release-navigation.md) for local layouts and inspection
 
 The NVKE GPU-site product path uses one composite Release built from the family Definitions. The
 [working Definitions and GPU system matrix](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/nvke/README.md#working-definitions-for-an-nvke-gpu-site)
-list each family's outputs and the disk and AICR bundle for GB200, GB300 and VR200. NVKE `v0.23.0`, the
+list each family's outputs and the disk and AICR bundle for GB200, GB300 and VR200. NVKE `v0.24.0`, the
 version `main` pins, takes its management-plane inputs from the core member. The composite also supplies
-PostgreSQL, SPIRE and Temporal charts through the services member. NVKE consumption of this 83-output
+PostgreSQL, SPIRE and Temporal charts through the services member. NVKE consumption of this 66-output
 composite description, including those charts, has not been established.
 
 The [GPU site composite](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/nvke/README.md#gpu-site-composite)
@@ -226,37 +226,37 @@ guest boots and site installation remain outside that acceptance scope.
 
 ### Install with NVKE
 
-Each stage links the NVKE `v0.23.0` page that owns it. Run them from an NVKE checkout at that tag.
+Each stage links the NVKE `v0.24.0` page that owns it. Run them from an NVKE checkout at that tag.
 
-1. [Plan the installation](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/operate/plan-installation.md).
-2. [Serve the disk over HTTP(S)](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/operate/build-node-images.md#serve-the-boot-artifacts-over-https).
+1. [Plan the installation](https://github.com/dsx-ai-factory/nvke/blob/bf25577b9f24e0f964f7fd8e449304270708e11e/docs/operate/plan-installation.md).
+2. [Serve the disk over HTTP(S)](https://github.com/dsx-ai-factory/nvke/blob/bf25577b9f24e0f964f7fd8e449304270708e11e/docs/operate/build-node-images.md#serve-the-boot-artifacts-over-https).
    NVKR does not build the `qcow-imager.efi` that writes the disk; take it from your NICo site.
-3. [Prepare the management nodes](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/operate/prepare-nodes.md).
-4. [Bootstrap the management cluster](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/operate/bootstrap-management-cluster.md). `nvkectl bootstrap
+3. [Prepare the management nodes](https://github.com/dsx-ai-factory/nvke/blob/bf25577b9f24e0f964f7fd8e449304270708e11e/docs/operate/prepare-nodes.md).
+4. [Bootstrap the management cluster](https://github.com/dsx-ai-factory/nvke/blob/bf25577b9f24e0f964f7fd8e449304270708e11e/docs/operate/bootstrap-management-cluster.md). `nvkectl bootstrap
    site -f sitespec.yaml --release nvkr-release.json` takes the CAPNICo image from the core member; its `--arch` defaults to the
    bootstrap host's architecture. Run the later stages with the `<CLUSTER_NAME>.kubeconfig` the bootstrap
    writes.
 5. Give the cluster a default StorageClass; the bootstrap installs none
-   ([troubleshooting](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/operate/troubleshoot.md?plain=1#L255-L259)). The services member's
+   ([troubleshooting](https://github.com/dsx-ai-factory/nvke/blob/bf25577b9f24e0f964f7fd8e449304270708e11e/docs/operate/troubleshoot.md?plain=1#L255-L259)). The services member's
    `local-path-provisioner` chart can supply one for one architecture.
-6. [Install Cluster API](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/get-started/local-site.md#install-the-management-plane) at the version NVKE
+6. [Install Cluster API](https://github.com/dsx-ai-factory/nvke/blob/bf25577b9f24e0f964f7fd8e449304270708e11e/docs/get-started/local-site.md#install-the-management-plane) at the version NVKE
    pins. `clusterctl init` reads the provider releases from GitHub; a local repository in the core member is
    pending [#324](https://github.com/dsx-ai-factory/nvkr/issues/324).
-7. [Install the management plane](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/site-bootstrap/deploy-repository.md) with
+7. [Install the management plane](https://github.com/dsx-ai-factory/nvke/blob/bf25577b9f24e0f964f7fd8e449304270708e11e/docs/site-bootstrap/deploy-repository.md) with
    `deploy/nvke-deploy.sh install --deploy-path deploy/nico --sitespec sitespec.yaml --stack-config stack-config.json --release nvkr-release.json`.
    NVKE refuses a release without
    `controller-profiles`
-   ([troubleshooting](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/operate/troubleshoot.md?plain=1#L249-L253)). The core member
+   ([troubleshooting](https://github.com/dsx-ai-factory/nvke/blob/bf25577b9f24e0f964f7fd8e449304270708e11e/docs/operate/troubleshoot.md?plain=1#L249-L253)). The core member
    carries it as the same build as `nico-reference-profiles-fixture`: NVKE's reference test profiles, not fleet
    configuration. Set the stack config's `images.profiles` to your site's profile image; it replaces the image
    only after NVKE finds `controller-profiles` in the Release. If you leave `images.profiles` unset, NVKE installs
    the Release's image instead
-   ([`site.go`](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/cli/internal/deploypath/site.go#L131-L139)).
+   ([`site.go`](https://github.com/dsx-ai-factory/nvke/blob/bf25577b9f24e0f964f7fd8e449304270708e11e/cli/internal/deploypath/site.go#L160-L168)).
    Its `nico-vms-cp` and `nico-vms-worker` profiles then appear among the controller's config profiles, and a node
    set uses one only when it names it in `configProfile`
-   ([`get_node_config_profile.go`](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/controller/internal/temporal/activities/get_node_config_profile.go#L55-L87)).
-8. [Register the image for provisioning](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/operate/build-node-images.md#register-the-image-for-provisioning).
-9. [Create a workload cluster](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/docs/workload-clusters/create.md).
+   ([`get_node_config_profile.go`](https://github.com/dsx-ai-factory/nvke/blob/bf25577b9f24e0f964f7fd8e449304270708e11e/controller/internal/temporal/activities/get_node_config_profile.go#L55-L87)).
+8. [Register the image for provisioning](https://github.com/dsx-ai-factory/nvke/blob/bf25577b9f24e0f964f7fd8e449304270708e11e/docs/operate/build-node-images.md#register-the-image-for-provisioning).
+9. [Create a workload cluster](https://github.com/dsx-ai-factory/nvke/blob/bf25577b9f24e0f964f7fd8e449304270708e11e/docs/workload-clusters/create.md).
 10. Apply the GPU stack. The
     [GB200 Kubeflow training Definition](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/accelerated-clusters/README.md#gb200-nvke-kubeflow-training)
     contributes three bundles to the composite Release. Pull the bundle for your AICR deployer from the

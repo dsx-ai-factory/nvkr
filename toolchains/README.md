@@ -23,3 +23,7 @@ NVSentinel OCI producers use the existing rootless BuildKit handler, official Go
 unchanged upstream Dockerfiles where provided. No custom ko toolchain is required.
 
 `quickstart/` pins the official native Go SDK archives used by the consent-based local quickstart setup.
+
+`management-runtime/` owns the scratch runtime built from pinned source inside a Run for pinned-tool
+management producers. The Run retains its native production receipt through recipe, bundle and fixed
+verification steps; this runtime is never published.

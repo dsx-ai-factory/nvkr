@@ -1,0 +1,60 @@
+{
+  "buildDigest": "sha256:886b88961c9794024bc588553a77cb1656110f393f2a1c90c2d730523c354440",
+  "catalogDigest": "sha256:bc0321976e13df448d433d15d155ad2c48958fa1cff0d87adc58c579022ef508",
+  "components": [
+    "spire-oidc-image"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifact": "ghcr.io/spiffe/oidc-discovery-provider:1.15.3",
+        "component": "spire-oidc-image",
+        "digest": "sha256:6adc68d480f285e586edb67f4053bfb8923816a02486bf22d117e29bdee54a78",
+        "id": "pull-spire-oidc-image",
+        "imageParentDigest": "sha256:bb95f13c2b4e8392d6631ff1a45a03554ba050534cd3c1045505cc80d3fb77e2",
+        "kind": "pull",
+        "network": "default",
+        "outputType": "oci-image",
+        "platform": "linux/arm64",
+        "version": "0.24.0"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "pull-spire-oidc-image"
+        ]
+      }
+    ],
+    "platform": "linux/arm64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "spire-oidc-image/linux/arm64",
+  "platform": "linux/arm64",
+  "resolvedComponents": [
+    {
+      "Name": "spire-oidc-image",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
+      "fromSource": false,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:32f5e7d7b6329ed9dff97ad374e11d9156c43611ecfcb0693b7ca085b5328cdf",
+          "arm64": "sha256:6adc68d480f285e586edb67f4053bfb8923816a02486bf22d117e29bdee54a78"
+        },
+        "evidence": {
+          "none": true
+        },
+        "image": "ghcr.io/spiffe/oidc-discovery-provider:1.15.3",
+        "imageParentDigest": "sha256:bb95f13c2b4e8392d6631ff1a45a03554ba050534cd3c1045505cc80d3fb77e2"
+      },
+      "repo": "https://github.com/dsx-ai-factory/nvke",
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0"
+    }
+  ]
+}

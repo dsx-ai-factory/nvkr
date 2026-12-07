@@ -192,10 +192,43 @@ components:
       mkdir -p /src/nvkr-output/work /src/nvkr-output/kubeadm-distro
       cp -a os-image/packages/kubeadm-distro /src/nvkr-output/work/
       # NVKE owns the Debian revision; take it from the checked-out source, as its Makefile does.
-      assignments=$(grep -cE '^[[:space:]]*((export|override)[[:space:]]+)?DEB_REVISION[[:space:]]*(::=|[?:+!]?=)' os-image/packages/kubeadm-distro/Makefile || true)
-      test "$assignments" = 1 || { echo "kubeadm-distro DEB_REVISION must be one positive integer assigned once; found $assignments assignments" >&2; exit 1; }
+      # Only one unconditional `DEB_REVISION ?= N` is read. The scan joins continued lines and treats a tab-led line as a
+      # recipe only after a rule line. The Makefile may use no conditional or define directive, with or without modifiers,
+      # no eval function and no .RECIPEPREFIX anywhere, and no `$` before `=` outside a recipe, which refuses computed
+      # assignment names and also target-specific assignments on computed targets. The declaration may not be continued
+      # from a previous line, and no other line may mention DEB_REVISION except as the whole word
+      # `DEB_REVISION="$(DEB_REVISION)"` in a recipe. Assignments in included files are not detected. A scan that fails
+      # to run refuses the build.
+      problem=$(awk '
+        function refuse(why) { if (problem == "") problem = why }
+        function scan(line, tab, joined,    i, n, word) {
+          if (!tab && line !~ /^[[:space:]]*(#|$)/) inrule = line ~ /^[^=#]*:([^=]|$)/ && line !~ /^[^=#:]*:+=/
+          recipe = tab && inrule
+          if (line ~ /[$][({]eval([[:space:]]|$)/) refuse("an eval function")
+          if (!recipe && line ~ /^[^=#]*\$[^=#]*=/) refuse("a $ reference before = outside a recipe")
+          n = split(line, word, /[[:space:]]+/)
+          for (i = 1; i <= n; i++) if (word[i] ~ /DEB_REVISION/ && !(recipe && word[i] == "DEB_REVISION=\"$(DEB_REVISION)\"")) {
+            mentions++
+            if (joined) refuse("a declaration continued from the previous line")
+            break
+          }
+        }
+        /^[[:space:]]*((override|export|unexport|private)[[:space:]]+)*(ifdef|ifndef|ifeq|ifneq|define)([[:space:](]|$)/ { refuse("a conditional or define directive") }
+        /\.RECIPEPREFIX/ { refuse("a custom recipe prefix") }
+        {
+          if (held == "") { logical = $0; tab = /^\t/; joined = 0 } else { logical = held " " $0; joined = 1 }
+          if (/\\$/) { held = substr(logical, 1, length(logical) - 1); next }
+          held = ""
+          scan(logical, tab, joined)
+        }
+        END {
+          if (held != "") scan(held, tab, joined)
+          if (mentions != 1) refuse(mentions + 0 " lines mentioning DEB_REVISION outside recipe pass-throughs; only its declaration may")
+          print (problem == "" ? "none" : problem)
+        }' os-image/packages/kubeadm-distro/Makefile) || { echo "kubeadm-distro DEB_REVISION must be one positive integer; the Makefile scan failed" >&2; exit 1; }
+      test "$problem" = none || { echo "kubeadm-distro DEB_REVISION must be one positive integer; the Makefile has $problem" >&2; exit 1; }
       revision=$(sed -n 's/^DEB_REVISION ?= //p' os-image/packages/kubeadm-distro/Makefile)
-      case "$revision" in ''|*[!0-9]*|0*) echo "kubeadm-distro DEB_REVISION must be one positive integer: '$revision'" >&2; exit 1 ;; esac
+      case "$revision" in ''|*[!0-9]*|0*) echo "kubeadm-distro DEB_REVISION must be one positive integer declared exactly as 'DEB_REVISION ?= <N>': '$revision'" >&2; exit 1 ;; esac
       versions=(v1.36.3 v1.35.3)
       for version in "${versions[@]}"; do
         PEER_VERSIONS="${versions[*]}" DEB_REVISION="$revision" \
@@ -232,10 +265,43 @@ components:
       mkdir -p /src/nvkr-output/work /src/nvkr-output/kubeadm-distro
       cp -a os-image/packages/kubeadm-distro /src/nvkr-output/work/
       # NVKE owns the Debian revision; take it from the checked-out source, as its Makefile does.
-      assignments=$(grep -cE '^[[:space:]]*((export|override)[[:space:]]+)?DEB_REVISION[[:space:]]*(::=|[?:+!]?=)' os-image/packages/kubeadm-distro/Makefile || true)
-      test "$assignments" = 1 || { echo "kubeadm-distro DEB_REVISION must be one positive integer assigned once; found $assignments assignments" >&2; exit 1; }
+      # Only one unconditional `DEB_REVISION ?= N` is read. The scan joins continued lines and treats a tab-led line as a
+      # recipe only after a rule line. The Makefile may use no conditional or define directive, with or without modifiers,
+      # no eval function and no .RECIPEPREFIX anywhere, and no `$` before `=` outside a recipe, which refuses computed
+      # assignment names and also target-specific assignments on computed targets. The declaration may not be continued
+      # from a previous line, and no other line may mention DEB_REVISION except as the whole word
+      # `DEB_REVISION="$(DEB_REVISION)"` in a recipe. Assignments in included files are not detected. A scan that fails
+      # to run refuses the build.
+      problem=$(awk '
+        function refuse(why) { if (problem == "") problem = why }
+        function scan(line, tab, joined,    i, n, word) {
+          if (!tab && line !~ /^[[:space:]]*(#|$)/) inrule = line ~ /^[^=#]*:([^=]|$)/ && line !~ /^[^=#:]*:+=/
+          recipe = tab && inrule
+          if (line ~ /[$][({]eval([[:space:]]|$)/) refuse("an eval function")
+          if (!recipe && line ~ /^[^=#]*\$[^=#]*=/) refuse("a $ reference before = outside a recipe")
+          n = split(line, word, /[[:space:]]+/)
+          for (i = 1; i <= n; i++) if (word[i] ~ /DEB_REVISION/ && !(recipe && word[i] == "DEB_REVISION=\"$(DEB_REVISION)\"")) {
+            mentions++
+            if (joined) refuse("a declaration continued from the previous line")
+            break
+          }
+        }
+        /^[[:space:]]*((override|export|unexport|private)[[:space:]]+)*(ifdef|ifndef|ifeq|ifneq|define)([[:space:](]|$)/ { refuse("a conditional or define directive") }
+        /\.RECIPEPREFIX/ { refuse("a custom recipe prefix") }
+        {
+          if (held == "") { logical = $0; tab = /^\t/; joined = 0 } else { logical = held " " $0; joined = 1 }
+          if (/\\$/) { held = substr(logical, 1, length(logical) - 1); next }
+          held = ""
+          scan(logical, tab, joined)
+        }
+        END {
+          if (held != "") scan(held, tab, joined)
+          if (mentions != 1) refuse(mentions + 0 " lines mentioning DEB_REVISION outside recipe pass-throughs; only its declaration may")
+          print (problem == "" ? "none" : problem)
+        }' os-image/packages/kubeadm-distro/Makefile) || { echo "kubeadm-distro DEB_REVISION must be one positive integer; the Makefile scan failed" >&2; exit 1; }
+      test "$problem" = none || { echo "kubeadm-distro DEB_REVISION must be one positive integer; the Makefile has $problem" >&2; exit 1; }
       revision=$(sed -n 's/^DEB_REVISION ?= //p' os-image/packages/kubeadm-distro/Makefile)
-      case "$revision" in ''|*[!0-9]*|0*) echo "kubeadm-distro DEB_REVISION must be one positive integer: '$revision'" >&2; exit 1 ;; esac
+      case "$revision" in ''|*[!0-9]*|0*) echo "kubeadm-distro DEB_REVISION must be one positive integer declared exactly as 'DEB_REVISION ?= <N>': '$revision'" >&2; exit 1 ;; esac
       versions=(v1.36.3 v1.35.3)
       for version in "${versions[@]}"; do
         PEER_VERSIONS="${versions[*]}" DEB_REVISION="$revision" \
@@ -723,7 +789,7 @@ components:
     writeDir: nvkr-output
 imports:
 - path: ../shared/nvidia-workload-identity.yaml
-  sha256: 46678f52aa00cbf00e43d8f5c1dd454a2a2376bf1b7a559271b9b5d2507c1efe
+  sha256: 5ca559ba36e59b42bd6d06324564bc91b6b04f3a47fbb0ba139b8638f0fdb67d
   sources:
     nvidia-workload-identity: nvidia-workload-identity
   components:
@@ -737,7 +803,7 @@ imports:
     ubuntu-installer-iso: ubuntu-installer-iso
     ubuntu-installer-iso-amd64: ubuntu-installer-iso-amd64
   path: ../shared/node-images.yaml
-  sha256: 0d427d27cab13d50daff3be68a530cc388f23a9c3c4cd0e2c7d11ebbce637715
+  sha256: 40fbd45938a1de8ef56e24e8babad99685b9a1985f6676a2ec88eae2de101fda
   sources:
     nvke-cni-calico-source: nvke-cni-calico-source
     nvke-doca-ovs-source: nvke-doca-ovs-source
@@ -754,14 +820,14 @@ sources:
     constraint: v2.4.2
     repo: https://github.com/dsx-ai-factory/ovn-kubernetes
     toolchainImagesByArch:
-      amd64: docker.io/library/golang@sha256:8aa2821993207ae840ce09e4223217efcd14e01f71525db734faf4232bd59999
-      arm64: docker.io/library/golang@sha256:288557fbc328e4ef9a78bae2eb44f24447029ff08667be883d79eeaa9029cf0c
+      amd64: docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+      arm64: docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
   ovn-kubernetes:
     constraint: v2.4.2
     repo: https://github.com/dsx-ai-factory/ovn-kubernetes
     toolchainImagesByArch:
-      amd64: docker.io/library/golang@sha256:e114385c58e7280d2f56d6cf374219dda33fef8eb77f72e9f290ccae6160bd90
-      arm64: docker.io/library/golang@sha256:27da97ffaed4bbb1263c44a8e423a72a1547830ee14a70fdb0cef3f6268a1b8b
+      amd64: docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34
+      arm64: docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34
   ovn-kubernetes-diagnostic:
     constraint: 1.4.x
     repo: https://github.com/ovn-kubernetes/ovn-kubernetes

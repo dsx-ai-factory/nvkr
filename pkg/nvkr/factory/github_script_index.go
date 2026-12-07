@@ -34,10 +34,10 @@ func addGitHubNavigationHeader(files map[string][]byte) {
 		if !strings.HasPrefix(filename, ".github/workflows/") || !strings.HasSuffix(filename, ".yml") {
 			continue
 		}
-		if strings.Contains(string(raw), githubNavigationHeader+"\n") {
+		first, rest, _ := strings.Cut(string(raw), "\n")
+		if strings.HasPrefix(rest, githubNavigationHeader+"\n") {
 			continue
 		}
-		first, rest, _ := strings.Cut(string(raw), "\n")
 		files[filename] = []byte(first + "\n" + githubNavigationHeader + "\n" + rest)
 	}
 }
@@ -87,6 +87,9 @@ func githubScriptNavigation(plan *Plan, files map[string][]byte) (map[string]git
 			step := githubJobID(node.ID)
 			if stage.DiskOutput != "" {
 				step = "run-disk"
+			}
+			if stage.RuntimeGroup != "" {
+				step = "run-runtime"
 			}
 			operation := githubScriptOperation{Node: node.ID, Step: step, Target: node.BuildTarget, Producer: node.IRNode}
 			if node.IRNode != "" {

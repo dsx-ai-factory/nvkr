@@ -12,10 +12,10 @@
       "name": "dsx-imds-node-attestor-agent-linux-arm64"
     }
   ],
-  "catalogDigest": "sha256:d7f749f3611b978ffce392b8b9ea00146740fd10a1c210cd1d13d59c14146931",
+  "catalogDigest": "sha256:302e6a2ba055580f374c212bff8bf516f23cf9ae421a13ff930cc41182712c73",
   "catalogSnapshots": [
     {
-      "file": ".github/nvkr-plan-store/plan/catalog-nvidia-workload-identity@992d005460e8.json"
+      "file": ".github/nvkr-plan-store/plan/catalog-nvidia-workload-identity@05627eb980f9.json"
     }
   ],
   "definition": {

@@ -41,7 +41,7 @@ func TestMaintainedNVKEEnvironmentUsesSupportedRuntimeControls(t *testing.T) {
 // These isolated test catalogs exercise the unchanged tag-backed declarations
 // and native pins through their owning loader. They are not alternative product
 // inputs: TestMaintainedNVKEDeploymentImageMembership still requires the entire
-// actual catalog to retain all 69 outputs and compile all 24 original image subjects.
+// actual catalog to retain all 53 outputs and compile all 30 runtime image subjects.
 func TestMaintainedNVKETagImageResolveCompile(t *testing.T) {
 	provider := catalog.Dir("../../../inputs/catalogs/runtime-dependencies").(catalog.ContextDataProvider)
 	registryBytes, err := provider.ReadFileContext(t.Context(), catalog.RegistryFile)
@@ -184,6 +184,9 @@ func TestMaintainedNVKEDeploymentImageMembership(t *testing.T) {
 		t.Fatalf("controller nvke pin %q is not a full commit", commit)
 	}
 	expected := map[string]string{
+		"spire-test-busybox-image":        "docker.io/library/busybox:1.37.0-uclibc",
+		"spire-test-step-image":           "docker.io/smallstep/step-cli:0.30.2",
+		"spire-test-toolkit-image":        "cgr.dev/chainguard/min-toolkit-debug@sha256:9e45e6836c28489a6e57ca1210ec66927e88eca2409e403616a1278e210e86c9",
 		"csi-node-driver-registrar-image": "registry.k8s.io/sig-storage/csi-node-driver-registrar:v2.15.0",
 		"postgresql-image":                "registry-1.docker.io/bitnami/postgresql@sha256:b74b23f091dcc87041bcae557d840c36458af46b955279cb13aedec4c32d7f71",
 		"spiffe-csi-image":                "ghcr.io/spiffe/spiffe-csi-driver:0.2.7",
@@ -200,6 +203,9 @@ func TestMaintainedNVKEDeploymentImageMembership(t *testing.T) {
 	// Literal maintained native bindings plus public static Resolve/Compile checks.
 	// These do not prove live registry acquisition or production admission.
 	native := map[string][2]string{
+		"spire-test-busybox-image":        {"sha256:9aaccd1b59f428e39ab1cafebbb507eb5b0deb8cb3edbe7b77a323a83e7eda1c", "sha256:dd2d5a2415157ccda11caa5a083dce93abb9956951a09a74bb03fb9a0000a9c4"},
+		"spire-test-step-image":           {"sha256:db8b7021183252b5ff1e0f7e24778a140131e320bb14c1f2198d4e41cc67c908", "sha256:e6f777c401b830ae1e427f71ef0ca24635d1f076a641e19b144a338359d21e0d"},
+		"spire-test-toolkit-image":        {"sha256:88b00081b855ea1a8e41a6617cb36b986017bac8e6a33ac6cf21276e9bfb3b8a", "sha256:a477d6fcbf640d3393b8ff8190f4c1c0bf44d63e350d5127484773c7ed489a64"},
 		"csi-node-driver-registrar-image": {"sha256:1ca23bdbb1504e41233d527e826d02dac98571c45a6cd74c5fb28be485d680fa", "sha256:0898bf569379e23a39b9dbd640934c4b9e2563b2c023cbad3e8f686167fd8b99"},
 		"postgresql-image":                {"sha256:9ca5fe8db49a439acdfda55fcbd6ff1c44bc84facf5e775b7e170434d61ce18c", "sha256:b3dec5235745879ca095c08c230e5a53825f7cd795bcee6e6ac88eed91267d28"},
 		"spiffe-csi-image":                {"sha256:b98766c90387033702ef64a3a4dce1aae252cb741b3ac2ef13f271dd7660bb1e", "sha256:6bfd786d4ffd3f7435659a7b923d819a7a0bcc55cd05673908915d433e86c0a2"},
@@ -217,8 +223,8 @@ func TestMaintainedNVKEDeploymentImageMembership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(authored.Outputs) != 69 {
-		t.Fatalf("got %d outputs, want 37 original outputs plus 32 additional release members", len(authored.Outputs))
+	if len(authored.Outputs) != 44 {
+		t.Fatalf("got %d outputs, want 44 selected outputs", len(authored.Outputs))
 	}
 	provider := catalog.Dir(filepath.Join(root, "../../catalogs/runtime-dependencies")).(catalog.ContextDataProvider)
 	cat, err := catalog.LoadContext(t.Context(), provider)
@@ -275,40 +281,45 @@ func TestMaintainedNVKEDeploymentImageMembership(t *testing.T) {
 		if seen[component] == nil {
 			seen[component] = map[string]bool{}
 		}
-		if seen[component][output.Platform] {
-			t.Fatalf("duplicate native image member %s/%s", component, output.Platform)
+		if output.Platform != "" || !slices.Equal(output.Platforms, []string{"linux/amd64", "linux/arm64"}) {
+			t.Fatalf("image %s must select exactly both native index children", component)
 		}
-		seen[component][output.Platform] = true
-		arch := target.Arch(output.Platform)
-		index := 0
-		if arch == "arm64" {
-			index = 1
-		} else if arch != "amd64" {
-			t.Fatalf("unexpected native platform %q", output.Platform)
+		for _, platform := range output.Platforms {
+			if seen[component][platform] {
+				t.Fatalf("duplicate native image member %s/%s", component, platform)
+			}
+			seen[component][platform] = true
+			arch := target.Arch(platform)
+			index := 0
+			if arch == "arm64" {
+				index = 1
+			} else if arch != "amd64" {
+				t.Fatalf("unexpected native platform %q", platform)
+			}
+			if got := lock.Artifacts[component].Digests[arch]; got != native[component][index] {
+				t.Fatalf("native lock binding for %s/%s=%s, want %s%s", component, arch, got, native[component][index], coordinateImages)
+			}
+			resolved, err := Resolve(cat, Selection{Components: output.Components, Platform: platform, OutputFormat: output.Format})
+			if err != nil {
+				t.Fatal(err)
+			}
+			graph, err := Compile(resolved)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pull := graph.Nodes[0]
+			if pull.Digest != native[component][index] || pull.Platform != platform || pull.Artifact != want ||
+				pull.ImageParentDigest == "" || pull.ImageParentDigest != lock.Artifacts[component].ImageParentDigest {
+				t.Fatalf("changed maintained image binding: %+v", pull)
+			}
+			if at := strings.LastIndex(want, "@"); at >= 0 && pull.ImageParentDigest != want[at+1:] {
+				t.Fatal("authored parent did not enter frozen IR")
+			}
+			selections++
 		}
-		if got := lock.Artifacts[component].Digests[arch]; got != native[component][index] {
-			t.Fatalf("native lock binding for %s/%s=%s, want %s%s", component, arch, got, native[component][index], coordinateImages)
-		}
-		resolved, err := Resolve(cat, Selection{Components: output.Components, Platform: output.Platform, OutputFormat: output.Format})
-		if err != nil {
-			t.Fatal(err)
-		}
-		graph, err := Compile(resolved)
-		if err != nil {
-			t.Fatal(err)
-		}
-		pull := graph.Nodes[0]
-		if pull.Digest != native[component][index] || pull.Platform != output.Platform || pull.Artifact != want ||
-			pull.ImageParentDigest == "" || pull.ImageParentDigest != lock.Artifacts[component].ImageParentDigest {
-			t.Fatalf("changed maintained image binding: %+v", pull)
-		}
-		if at := strings.LastIndex(want, "@"); at >= 0 && pull.ImageParentDigest != want[at+1:] {
-			t.Fatal("authored parent did not enter frozen IR")
-		}
-		selections++
 	}
-	if selections != 24 {
-		t.Fatalf("got %d literal image selections; all 24 must remain selected and statically compiled", selections)
+	if selections != 30 {
+		t.Fatalf("got %d literal image selections; all 30 must remain selected and statically compiled", selections)
 	}
 	for component := range expected {
 		if !seen[component]["linux/amd64"] || !seen[component]["linux/arm64"] {

@@ -9,17 +9,18 @@ Start at an execution job in `.github/workflows/nvkr-run-nvke.yml`. The workflow
 Use the workflow's job key in that output:
 
 1. Find the job key under `jobs`. Each variant lists its `workflows`: bundle names and actual workflow files, including partition workers. Identical operations share one variant across bundles.
-2. Each `operations` entry names the factory `node` and execution `step`. A disk job has several operations under its shared `run-disk` step. Composite actions can contain the step; follow the workflow's local `uses` path to inspect its wrapper.
+2. Each `operations` entry names the factory `node` and execution `step`. A disk job has several operations under its shared `run-disk` step. A Run-built runtime job uses `run-runtime` to retain the original production receipt through every consumer, including fixed verification. Composite actions can contain the step; follow the workflow's local `uses` path to inspect its wrapper.
 3. `target`, `producer` and `record` identify the frozen producer instruction. `scripts` lists its exact raw script files. Open `record` for the ordered command operands, inline component configuration, source pins, environment, working directory, network, material and toolchain bindings. Operations without a producer execute NVKR's typed helpers rather than a catalog script.
 4. Find a script's store-relative `file` under `objects` in the same index to see its full SHA-256 and every bundle sharing those bytes. Different suffixes are different variants, even when their logical names match.
 
 For example, inspect a job's variants, then find all users of a selected file:
 
 ```sh
-nvkr run index --root . > /tmp/nvkr-navigation.json
-jq --arg job 'JOB_ID' '.jobs[$job]' /tmp/nvkr-navigation.json
+NVKR_NAVIGATION=$(mktemp "${TMPDIR:-/tmp}/nvkr-navigation.XXXXXX") &&
+nvkr run index --root . > "$NVKR_NAVIGATION" &&
+jq --arg job 'JOB_ID' '.jobs[$job]' "$NVKR_NAVIGATION" &&
 jq --arg file 'scripts/COMPONENT/build@SUFFIX.sh' \
-  '.objects[][] | select(.file == $file)' /tmp/nvkr-navigation.json
+  '.objects[][] | select(.file == $file)' "$NVKR_NAVIGATION"
 ```
 
 The index describes producer commands; orchestration shell remains visible in workflow `run` fields and generated local actions. Read those wrappers too: they select the Plan, restore inputs and dispatch the executor. Runtime-refresh workflows may freeze newer admitted source pins at dispatch. Audit the exact Run's packed Plan for its commands; the committed tree describes the reviewed baseline, not a claim that every future Run uses those bytes.
@@ -37,8 +38,10 @@ The index describes producer commands; orchestration shell remains visible in wo
 | `.github/nvkr-plan-store/scripts/<name>/<operation>@<12 hex>.sh` | Exact multiline operand bytes, with no added shebang or newline |
 
 Navigation is not a committed generated file. Save command output outside the generated directories;
-the merge gate also retains it as a diagnostic artifact. A leftover
-`.github/nvkr-plan-store/index.json` fails drift checking as unreferenced, and regeneration sweeps it.
+the merge gate also retains it as a diagnostic artifact. Check the drift result before treating that
+artifact as complete: when drift checking fails, the diagnostic index may omit missing owners.
+A leftover `.github/nvkr-plan-store/index.json` fails drift checking as unreferenced, and regeneration
+sweeps it.
 
 Only `scripts/`, `steps/` and `plan/` are store directories. A step filename uses a platform label such as `linux-arm64`; its record retains the full original target name and platform. Component and source configuration stay inline, so reading a build does not require separate pointer-only records. Each distinct catalog snapshot is stored once per catalogDigest and shared across bundles.
 
@@ -49,7 +52,7 @@ derives the graph and validates the reconstructed Plan. It does not compare a st
 for a v2 manifest. An internally consistent stale tree requires the separate byte-exact regeneration
 check to detect it. Use `nvkr run graph` to inspect the graph; packed exports retain it in full.
 Legacy v1 manifests and v1–v3 trees remain readable under their original digest checks. Regeneration
-retires obsolete stored graph objects. Graph omission changes neither the packed Plan size nor its 8 MiB limit.
+retires obsolete stored graph objects. Graph omission changes neither the packed Plan size nor its 16 MiB limit.
 
 For a previous v2 manifest, shared-record updates compare
 the existing disk bytes with incoming bytes and require all changing owners in the write. Missing shared

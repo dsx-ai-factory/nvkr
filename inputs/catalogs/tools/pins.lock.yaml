@@ -1,30 +1,29 @@
-# Machine-managed by `nvkr catalog pin` / `nvkr catalog bump`. Do not hand-edit.
 apiVersion: nvkr.dev/lock/v1
 artifacts:
   native-capi-exec-init-image:
     digests:
-      amd64: sha256:c26612752c78b18faacd63c7d50f4592c2e7b0f25e0e20e82bd74e465c57ab0d
-      arm64: sha256:e311ae748be7f56ae5cba304bc488f0786df68ee507513f654a5cc8597cffb42
-    imageParentDigest: sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a
-    tag: v0.23.0
+      amd64: sha256:0f49f331d9212aff11b932863be4eb01cdf962969aa86dab7d1ee21ac6f5f52b
+      arm64: sha256:1829893486be257df5049ab3b7fc95afbd0fc09d89803cbc580bda1ba5386b29
+    imageParentDigest: sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+    tag: v0.24.0
   native-capi-exec-init-image-main:
     digests:
       amd64: sha256:0f49f331d9212aff11b932863be4eb01cdf962969aa86dab7d1ee21ac6f5f52b
       arm64: sha256:1829893486be257df5049ab3b7fc95afbd0fc09d89803cbc580bda1ba5386b29
     imageParentDigest: sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
-    tag: v0.23.0
+    tag: v0.24.0
   native-capi-exec-plugin-image:
     digests:
       amd64: sha256:ef6f2f3c6eb41017fec9b5bdfeb87bea402d606606e16b788305dc9557c85892
       arm64: sha256:a8904bb463d669541a195ee013937e9a5a457dc999b3245da222858b526660fa
     imageParentDigest: sha256:e30e90774e5951f84eb6dfb36f972fead08b64c3bfdc0912c5b15f988e79de3a
-    tag: v0.23.0
+    tag: v0.24.0
   native-workload-image:
     digests:
       amd64: sha256:d56c381f961d307a21b3ca004cf1e3910f106644aefb1f43e654c8a56c4fd395
       arm64: sha256:260479a1cfaf304c4c20da7f8405d3ce313513dcd534bb743257bdd2fe0f3e2d
     imageParentDigest: sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
-    tag: v0.23.0
+    tag: v0.24.0
 kind: PinLock
 pins:
   clusterctl:
@@ -190,60 +189,60 @@ pins:
     tag: v2.4.1
     treeHash: 6475ba71d8f7f2a2d6c2d09cbfbd40b4a1a1f029
   nvke-cli:
-    commit: 2cfd00081b468d85a4894ec17e9deac13c9d8169
-    sourceDateEpoch: 1793236039
-    tag: v0.23.0
-    treeHash: a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53
+    commit: bf25577b9f24e0f964f7fd8e449304270708e11e
+    sourceDateEpoch: 1796088469
+    tag: v0.24.0
+    treeHash: dcc9fe08d52d3116751644d957e8a9fa3aacd6ca
   nvke-deploy:
-    commit: 2cfd00081b468d85a4894ec17e9deac13c9d8169
-    sourceDateEpoch: 1793236039
-    tag: v0.23.0
-    treeHash: a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53
+    commit: bf25577b9f24e0f964f7fd8e449304270708e11e
+    sourceDateEpoch: 1796088469
+    tag: v0.24.0
+    treeHash: dcc9fe08d52d3116751644d957e8a9fa3aacd6ca
   nvke-nicosim:
-    commit: 2cfd00081b468d85a4894ec17e9deac13c9d8169
-    sourceDateEpoch: 1793236039
-    tag: v0.23.0
-    treeHash: a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53
+    commit: bf25577b9f24e0f964f7fd8e449304270708e11e
+    sourceDateEpoch: 1796088469
+    tag: v0.24.0
+    treeHash: dcc9fe08d52d3116751644d957e8a9fa3aacd6ca
   nvke-nicosim-nicosim:
-    commit: 2cfd00081b468d85a4894ec17e9deac13c9d8169
-    sourceDateEpoch: 1793236039
-    tag: v0.23.0
-    treeHash: a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53
+    commit: bf25577b9f24e0f964f7fd8e449304270708e11e
+    sourceDateEpoch: 1796088469
+    tag: v0.24.0
+    treeHash: dcc9fe08d52d3116751644d957e8a9fa3aacd6ca
   nvkr-site-identity:
-    commit: 57b44e18f797592af5cfaab0c121e4c209b88619
-    goVersion: 1.27.3
-    sourceDateEpoch: 1793545370
-    tag: 57b44e18f797592af5cfaab0c121e4c209b88619
-    treeHash: 18d08e01666ba71e444d5bc1ceccaacc1737dd75
+    commit: 9c6bcbeb5e0dfbc528352adf0074d4c0fb9743c9
+    goVersion: 1.27.4
+    sourceDateEpoch: 1796427591
+    tag: 9c6bcbeb5e0dfbc528352adf0074d4c0fb9743c9
+    treeHash: e59e414bc994920bd711ba7786ce2778b0cf8c65
   oras:
-    commit: 210747c29c1d38732b3194878dfd8b5a6b9ad7eb
-    sourceDateEpoch: 1783708065
-    tag: v1.3.3
+    commit: 9b1fc815f6b7fba743f08b9b5c5846639cc11d3c
+    sourceDateEpoch: 1792866220
+    tag: v1.3.6
     tools:
-    - archiveDigest: sha256:f33fc12753c54172b0d0d19eaa0318d3f90fe9b094d96e8b259c881713c92e1c
-      executableDigest: sha256:4b8a42fc8e7976710eef8b846309b5426aa4d12d0de9dfd691d58507f23cf180
+    - archiveDigest: sha256:e2b25a53234e2471c5fc81936f957fa612065ab559c21834c02d8bfbc2f62b30
+      executableDigest: sha256:5539de6e731b6fa4bc27c57b41e4e9844982132335ad07d973870411a94627df
       executablePath: oras
       format: tar-gzip
       platform: darwin/arm64
-      url: https://github.com/oras-project/oras/releases/download/v1.3.3/oras_1.3.3_darwin_arm64.tar.gz
-    - archiveDigest: sha256:9ce999f8d2de03fc03968b29d743077a58783e545e5eaa53917ca177352d0e59
-      executableDigest: sha256:a9c7694677a72251c89c176331d41b2198d8e85cbaece038bcbc8da0679e1139
+      url: https://github.com/oras-project/oras/releases/download/v1.3.6/oras_1.3.6_darwin_arm64.tar.gz
+    - archiveDigest: sha256:66fb0ad7206f3f6fa77ed5b552049d364ccf4b50b1684554f731f76302b52ca0
+      executableDigest: sha256:2be7e2b668fc32329408ca17f104021bdb93407266537b6410668ed7d05c4611
       executablePath: oras
       format: tar-gzip
       platform: linux/amd64
-      url: https://github.com/oras-project/oras/releases/download/v1.3.3/oras_1.3.3_linux_amd64.tar.gz
-    - archiveDigest: sha256:ac7156f93a21e903f7ad606c792f3560f17e0cd0e36365634701b1e7cc4e4eca
-      executableDigest: sha256:f4bdc5f948233b03042734bf679d6926323701f4dcc08de25301af82b648d6f3
+      url: https://github.com/oras-project/oras/releases/download/v1.3.6/oras_1.3.6_linux_amd64.tar.gz
+    - archiveDigest: sha256:b84269e78dfc2d5329a4aab373da3200de95e6c138338cf6c66c10c0a3f248c1
+      executableDigest: sha256:e61243d2c862a5aaf6451914edd8cc089ae91df425201fa9ee7659cbed36e7c0
       executablePath: oras
       format: tar-gzip
       platform: linux/arm64
-      url: https://github.com/oras-project/oras/releases/download/v1.3.3/oras_1.3.3_linux_arm64.tar.gz
-    treeHash: a4b0547c6e18c9abc9b1eac5fb8add27a7c4ce2f
+      url: https://github.com/oras-project/oras/releases/download/v1.3.6/oras_1.3.6_linux_arm64.tar.gz
+    treeHash: 6b35f5f95220324fb9ef007ddaeb48f23a4acbec
   oras-installer-hosted:
-    commit: 210747c29c1d38732b3194878dfd8b5a6b9ad7eb
-    sourceDateEpoch: 1783708065
-    tag: v1.3.3
-    treeHash: a4b0547c6e18c9abc9b1eac5fb8add27a7c4ce2f
+    commit: 9b1fc815f6b7fba743f08b9b5c5846639cc11d3c
+    sourceDateEpoch: 1792866220
+    tag: v1.3.6
+    treeHash: 6b35f5f95220324fb9ef007ddaeb48f23a4acbec
   packer:
     commit: 9f42be3f6686a9c00b3b1325fcecbba337b8b93b
     goVersion: 1.25.11
@@ -283,17 +282,17 @@ pins:
       url: https://releases.hashicorp.com/packer-plugin-qemu/1.1.6/packer-plugin-qemu_1.1.6_linux_arm64.zip
     treeHash: accfb8bf3a7269c099f095c60817f309d06cfb7a
   syft:
-    commit: 91a0032987d91b7411b52f6f5c185c5e7f775495
-    sourceDateEpoch: 1787847909
-    tag: v1.51.1
+    commit: 1a72047fd46c72e0a12ee77e24b23d2316753d08
+    sourceDateEpoch: 1794857578
+    tag: v1.57.2
     tool:
-      archiveDigest: sha256:a7fd2b784e6664acd44719270574f6cd8c6864fc2b1700bf9099bd1cccda7d7f
-      executableDigest: sha256:617cef943234e0cae184b4901414ca4059ad6c6923a9c9decb46f49f6a2c6573
+      archiveDigest: sha256:8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6
+      executableDigest: sha256:2bbe674996bbe831dcc68fa50b0c5e68acd728c5d9da7cc68d88713a9ef6b748
       executablePath: syft
       format: tar-gzip
       platform: linux/arm64
-      url: https://github.com/anchore/syft/releases/download/v1.51.1/syft_1.51.1_linux_arm64.tar.gz
-    treeHash: 37195e8547eb35809f35230ad15c10d29cc1f8db
+      url: https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_arm64.tar.gz
+    treeHash: a462231b92c49cfbcafec0e3513ce21835f37323
   vmnet-client:
     commit: c593b89a2e93e92cfe7c5b1189e1eeb2c7977554
     sourceDateEpoch: 1773407730

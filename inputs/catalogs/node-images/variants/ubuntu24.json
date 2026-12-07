@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-os-ubuntu24",
-  "requiresCatalogDigest": "sha256:045e49cffd2cc16f4230b44d38c29e1da7d0c95c0a1a1e627e1f8c438aed704d",
+  "requiresCatalogDigest": "sha256:2d3c19bd202b0296f344b333f351a49c1d200fe41b75f60ccba28462ec1d2f1a",
   "components": {
     "nvke-agent": {
       "component": {
@@ -17,8 +17,8 @@
         "commit": "643e5eb773a5d9834564089461403e1c16f37b64",
         "treeHash": "d6a2a3af5ac4cced018a17663bfeb0b02601413e",
         "toolchainImages": {
-          "amd64": "docker.io/library/golang@sha256:55395706e9703db746cc507abfc4eb2aea75918f8a8024e4848e2cb81004f5ad",
-          "arm64": "docker.io/library/golang@sha256:2bcff0c6ad6e8c5353e8c0d5c7f17bfcc87d667d0169615e34db1acc0db985b9"
+          "amd64": "docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34",
+          "arm64": "docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34"
         },
         "cgo": true,
         "outputType": "host-package",
@@ -53,9 +53,9 @@
         ],
         "fromSource": true,
         "repo": "https://github.com/dsx-ai-factory/nvke.git",
-        "tag": "v0.23.0",
-        "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
-        "treeHash": "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53",
+        "tag": "v0.24.0",
+        "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
+        "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
         "toolchainImages": {
           "amd64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:915623e06b2d599ccdaee545d9e657112cd9740603a86e652077564181892f70",
           "arm64": "ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140"
@@ -73,7 +73,7 @@
           "-ec",
           "test ! -e os-image/packages/doca-ovs/nvkr-debs\ntest ! -L os-image/packages/doca-ovs/nvkr-debs\n# The source Makefile owns the DOCA version, package set and committed\n# per-deb SHA-256 lock. Stage beside the checkout; protected vendors\n# mount /tmp with noexec.\nbundle_root=\"$(mktemp -d \"$(dirname \"$PWD\")/nvkr-doca.XXXXXXXX\")\"\ntrap 'rm -rf -- \"$bundle_root\"' EXIT\ntimeout --kill-after=10s 540s make -C os-image/packages/doca-ovs debs \\\n  ARCH={{.Arch}} UBUNTU_SERIES=24.04 \\\n  DIST_DIR=\"$bundle_root/dist\" OUT_DIR=\"$bundle_root/debs\"\nmkdir os-image/packages/doca-ovs/nvkr-debs\ncp \"$bundle_root/debs/\"*.deb os-image/packages/doca-ovs/nvkr-debs/\n"
         ],
-        "sourceDateEpoch": 1793236039
+        "sourceDateEpoch": 1796088469
       }
     },
     "nvke-node-fde-amd64": {

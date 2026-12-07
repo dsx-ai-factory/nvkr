@@ -1,8 +1,8 @@
 # ADR-33 — Release export
 
 - **Decision status:** Proposed
-- **Implementation maturity:** Partly implemented. Only rendering from Release facts and offline schema
-  validation exist.
+- **Implementation maturity:** Rendering from Release facts, offline schema validation and local preview forms
+  exist. The live form is contract-tested with fake verifiers only. No external Run has exercised it.
 - **Acceptance-test maturity:** None. No test or Run exercises it.
 - **Deciders:** depohmel, njhensley
 - **Index:** ADR-33 in the consolidated NVKR ADR set. It is tracked in #605.
@@ -25,7 +25,7 @@ NVKR already knows where every output was published and its digest. It should wr
 
 The consumer gives NVKR a template and a schema, both pinned from the consumer's own repository. NVKR fills
 the template from a verified Release, checks the result against the schema and writes it. In CI, a job after
-publish also signs it and, when the export asks for it, pushes it to the registry. NVKR supplies only the
+publish also signs it and pushes it to the registry by default. NVKR supplies only the
 Release facts, the checks and the signature. The consumer owns the shape, the values and what each field
 means, so ADR-19 §3 holds. The lifecycle stays Definition → Run → Release, and no public object is added.
 
@@ -98,18 +98,21 @@ seed:
 exports:
   - name: nvke-install
     spec: {pin: nvke-install-spec}
-    push: true
 ```
 
-`push` is optional and off by default. When it is `true`, the CI job also pushes the signed file and its bundle
-to `<repositoryPrefix>/exports/<name>`, under the Environment's publication prefix from ADR-20 §2 (see section
-4). The deployer owns that repository like the output repositories, so no registry setting is added. A Plan
-with `push: true` and no publication is refused with `NVKR-E-INVALID-CATALOG`. An output may not be named
-`exports`, just as it may not be named `release` or `releases`.
+`push` is optional and on by default for a root export on a Plan that publishes, except in the development
+profile where it is off (see section 4). Set `push: false` to opt out.
+When push is on, the CI job pushes the signed file and its bundle to `<repositoryPrefix>/exports/<name>`, under
+the Environment's publication prefix from ADR-20 §2 (see section 4). The deployer owns that repository like
+the output repositories, so no registry setting is added. The default is off when the Plan has no publication.
+An explicit `push: true` with no publication is refused with `NVKR-E-INVALID-CATALOG`. In development,
+`NVKR-E-ENGINE-CAPABILITY` takes precedence because capability admission runs first. An output may not be
+named `exports`, just as it may not be named `release` or `releases`.
 
 Only the root Definition of a Run may list exports, and each `/outputs/<name>` must be one of its outputs. A
 template has no conditions, so a seed-only manifest and a seed-plus-site manifest are two specs, and each
-`siteNodeProvider` value needs its own spec. The Plan records each spec, its schema pin and `push`, so
+`siteNodeProvider` value needs its own spec. The Plan records each spec, its schema pin and the effective
+`push` value, so for Plans where push defaults on, the default and explicit `true` record the same value.
 `run generate --check` catches a change to any of them.
 
 ### 3. The consumer owns the spec and the schema
@@ -141,7 +144,7 @@ That code is documented as a failed schema or consistency check, which covers bo
 file. A missing output is `NVKR-E-RELEASE-INCOMPLETE`. Schema bytes that don't match the pin are
 `NVKR-E-FETCH-FAILED`.
 
-### 4. CI signs the file after publish and can push it
+### 4. CI signs the file after publish and pushes it by default
 
 The generated pipeline runs each export in its own job after the Release is published and verified. The job
 checks the Release again, fills the file, validates it and signs it with the Run's GitHub keyless signer. It
@@ -149,7 +152,7 @@ uploads the file and its Sigstore bundle as a Run artifact. If the job fails, th
 but the Release stays published.
 
 This is a release job under ADR-18 §8. It runs in the protected `nvkr-release` environment and gets OIDC
-minting permission at job scope. Without `push`, its only other access is the registry read access that
+minting permission at job scope. When push is off, its only other access is the registry read access that
 `release verify` uses, and it gets no publication or write credentials. The NVKR Run record is finalized
 before this job, and `run finalize` does not wait for it. So an export is not part of completeness. A re-run
 of the job signs under the new attempt, and verify prints it.
@@ -160,7 +163,7 @@ the spec and schema. The attempt is the one that ran the export job, not the one
 It is encoded with the canonical codec under a new digest family, `nvkr.release-export`. The statement goes to
 the public transparency log, so a template must never hold a secret.
 
-With `push: true`, a step after the upload pushes the two files unchanged, each as one OCI artifact through
+When push is on, a step after the upload pushes the two files unchanged, each as one OCI artifact through
 `delivery.PushDocumentArtifact` (`pkg/nvkr/delivery/document_registry.go`). NVKR already pushes local
 evidence this way. Each artifact is one untagged manifest pushed by digest, with one layer whose media type is
 also the config media type, which OCI reads as the artifact type. The file uses
@@ -185,12 +188,14 @@ only to the export repository and admits it before the push the same way it admi
 destination under ADR-20 (`cistore.AdmitPublication`). That admission needs the workflow token, which today
 only publish steps get, so the push step gets it too. Each credential profile behaves differently.
 
-- Platform token: the whole job has `packages: write`. NVKR refuses a missing export package, so the
-  Environment owner creates it, links it to the repository and keeps it private unless
-  `allowPublicPackages` is set.
+- Platform token: when a root export's effective `push` is on, it needs the
+  `<repositoryPrefix>/exports/<name>` package created in advance and the whole job gets `packages: write`.
+  The Environment owner creates it, links it to the repository and keeps it private unless
+  `allowPublicPackages` is set. NVKR refuses a missing export package, so the first Run's export job fails if
+  it was not created. Set `push: false` to opt out.
 - Scoped production (`NVKR_REGISTRY_WRITE`): the writer is a separate secret, and the job has no `packages`
   permission. NVKR creates a missing export package as private.
-- Development: a Plan with `push: true` is refused with `NVKR-E-ENGINE-CAPABILITY`.
+- Development: push is off by default. An explicit `push: true` is refused with `NVKR-E-ENGINE-CAPABILITY`.
 
 OIDC stays at job scope. The ADR-18 §8 export job profile in Follow-ups records these grants.
 
@@ -235,9 +240,10 @@ list the file's referrers with any OCI client to find a bundle reference for `--
 
 The operator then gives the file to nvkectl, which checks each bundle against the digest in it. NVKE must
 confirm that nvkectl checks the pulled manifest against that digest. The Run artifact is always produced and
-the generated workflow keeps it for 7 days. Without `push`, the operator archives the file and its bundle with
-the deployment. With `push`, the file reference alone finds the file and its bundles after the
-Run artifact expires, for as long as the Environment owner keeps the repository.
+the generated workflow keeps it for 7 days. With `push: false`, the operator archives the file and its bundle
+with the deployment. When push is on, the file reference alone finds the file and its bundles after the
+Run artifact expires, for as long as the Environment owner keeps the repository, within the 32-candidate
+search budget. For a bundle beyond that budget, the operator passes `--bundle`.
 
 ### 6. Local preview
 
@@ -266,8 +272,9 @@ output is unverified. Neither signs. `release export` without `--spec` keeps tod
   signed it.
 - Any consumer can use it. NVKR has no NVKE-specific code.
 - No public object, no CLI values and no change to today's `release export`.
-- With `push`, NVKE's `manifestRef` alone is enough to find and verify the file after the Run artifact
-  expires.
+- By default on a publishing Plan outside development, NVKE's `manifestRef` alone is enough to find and
+  verify the file after the Run artifact expires within the 32-candidate search budget. For a bundle beyond
+  that budget, the operator passes `--bundle`.
 
 **Negative**
 
@@ -278,12 +285,12 @@ output is unverified. Neither signs. `release export` without `--spec` keeps tod
   never get a CI-signed export later. Specs are not in build identity, so build reuse is unaffected.
 - A hard-coded location or digest that is not a Release output is refused unless it is wrapped in `$literal`.
   Review still has to judge each `$literal`.
-- Without `push`, the signed file lives only with the Run and expires with the Run artifact.
-- With `push` under the platform-token profile, the export job's `packages: write` covers every package the
-  repository can write, and the Environment owner must create the export package first. Scoped production
-  has no such job-wide grant.
-- With `push`, every re-run leaves another bundle for the same file. A bundle beyond the 32-candidate search
-  budget needs `--bundle`.
+- With `push: false`, the signed file lives only with the Run and expires with the Run artifact.
+- When a root export's effective `push` is on under the platform-token profile, the export job's
+  `packages: write` covers every package the repository can write, and the Environment owner must create the
+  export package first. Scoped production has no such job-wide grant.
+- By default on a publishing Plan outside development, every re-run leaves another bundle for the same file.
+  A bundle beyond the 32-candidate search budget needs `--bundle`.
 
 ## Alternatives considered
 
@@ -299,7 +306,10 @@ output is unverified. Neither signs. `release export` without `--spec` keeps tod
 ## Follow-ups
 
 Tracked in #605, in order: render and validate, local preview, Definition and pins, signing and verify, the
-push, and the CI job. The push adds `exports` to the output names the Plan refuses.
+default push, and the CI job. The push adds `exports` to the output names the Plan refuses.
+
+- Show the required export repository in the Plan or `run generate` output so the deployer can create the
+  package before the first Run.
 
 At acceptance, update ADR-01 (the `nvkr.release-export` family and predicate row), ADR-17 (the
 `release export verify` leaf), ADR-22 (the `export-file/v1` lock entry type), ADR-18 §8 (the export job

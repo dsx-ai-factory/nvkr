@@ -74,3 +74,54 @@ func TestPathTreeCatalogReferences(t *testing.T) {
 		})
 	}
 }
+
+func TestPathTreeCatalogReferenceOrdering(t *testing.T) {
+	for _, names := range [][2]string{{"snapshot-a", "snapshot-b"}, {"a\"", "aA"}} {
+		t.Run(names[0]+"/"+names[1], func(t *testing.T) {
+			plan := githubTestPlan(t)
+			first, second := *plan.CatalogSnapshot, *plan.CatalogSnapshot
+			first.Metadata.Name, second.Metadata.Name = names[0], names[1]
+			var err error
+			plan.CatalogSnapshot = &first
+			plan.CatalogDigest, err = first.SnapshotDigest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			secondDigest, err := second.SnapshotDigest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := range plan.Builds {
+				plan.Builds[i].CatalogSnapshot = &second
+				plan.Builds[i].CatalogDigest = secondDigest
+			}
+			for _, source := range []string{"default writer", "explicit v4"} {
+				t.Run(source, func(t *testing.T) {
+					var files map[string][]byte
+					if source == "explicit v4" {
+						files, err = renderPlanTreeFormat(t.Context(), plan, FactoryPlanPath, pathListPlanTreeStorage)
+					} else {
+						files, err = renderPlanTree(t.Context(), plan, FactoryPlanPath)
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+					var root planFields
+					if err := json.Unmarshal(files[FactoryPlanPath], &root); err != nil {
+						t.Fatal(err)
+					}
+					if string(root["storage"]) != `"nvkr-plan-tree-v4"` {
+						t.Fatal("writer did not emit Plan tree v4")
+					}
+					catalogs, err := joinTreeCatalogs(t.Context(), root["catalogSnapshots"], files, pathListPlanTreeStorage)
+					if err != nil {
+						t.Fatal("rendered snapshot order was rejected by its reader", err)
+					}
+					if len(catalogs) != 2 || catalogs[plan.CatalogDigest] == nil || catalogs[secondDigest] == nil {
+						t.Fatal("ordered references lost either catalog identity")
+					}
+				})
+			}
+		})
+	}
+}

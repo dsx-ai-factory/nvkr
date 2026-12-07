@@ -270,18 +270,28 @@ func inspectPlanStoreSet(ctx context.Context, root string, bundles []*GeneratedB
 		if err != nil || !info.Mode().IsRegular() || (info.Mode().Perm() != 0o644 && !(staging && info.Mode().Perm() == 0o600)) {
 			return nil, e.New(e.CodePipelineDrift, "shared Plan member %q is unsafe or has changed mode", name)
 		}
-		if info.Size() > maxPlanTreeBytes-total {
+		remaining := maxPlanTreeBytes - total
+		if legacyIndex {
+			remaining = maxGeneratedFileBytes
+		}
+		if info.Size() > remaining {
 			return nil, e.New(e.CodePipelineDrift, "shared Plan store exceeds size bound")
 		}
 		raw, err := readGeneratedContext(ctx, filename)
 		if err != nil {
 			return nil, e.Wrap(e.CodePipelineDrift, err, "reading shared Plan member")
 		}
+		if legacyIndex {
+			// The retired index retains its separate file bound and exact-byte
+			// removal guard; it never consumed the shared-record byte budget.
+			garbage = append(garbage, GeneratedMember{Path: name, SHA256: pipeline.FileDigest(raw), Mode: uint32(info.Mode().Perm())})
+			continue
+		}
 		total += int64(len(raw))
 		if writing && len(incoming[name]) > len(raw) {
 			total += int64(len(incoming[name]) - len(raw))
 		}
-		if total > maxPlanTreeBytes || (!staging && !legacyIndex && !planStoreMatches(name, raw)) {
+		if total > maxPlanTreeBytes || (!staging && !planStoreMatches(name, raw)) {
 			return nil, e.New(e.CodePipelineDrift, "shared Plan member %q differs from its content address", name)
 		}
 		seen[name] = true

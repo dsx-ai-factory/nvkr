@@ -125,7 +125,7 @@ canonical, trust, evidence, status and release invariants. `client/v1` is a cont
 with process configuration in functional options and per-call inputs in method arguments. CLI commands parse
 flags, call those use cases, format results and map ADR-03 errors. Neither layer mints authority from fields.
 
-For M3-A, `run check-artifacts --run <exact-attempt-URL> --policy <path>` delegates to
+For M3-A, `run check-artifacts --run <exact-attempt-URL> --qualification-policy <path>` delegates to
 `lifecycle.CheckQualificationRun`; the only optional command input is the private workspace. Lifecycle owns
 strict policy loading and the full handoff orchestration. `qualificationorigin` discovers the commit from
 the exact successful GitHub attempt, applies the independent repository/workflow/default-branch policy and
@@ -140,7 +140,7 @@ snapshot. The snapshot remains descriptive: it grants no completed-Run, payload 
 
 The distinct `lifecycle.CheckQualificationReference` entrypoint discovers that exact source attempt from
 an authenticated selected publication's signed `InvocationID`, retaining the same independent policy and
-Run/handoff authentication. The receipt must bind the selected root (ADR-16 §5). `Client.Validate` delegates
+Run/handoff authentication. The receipt must bind the selected root (ADR-16 §5). `Client.Test` delegates
 to `validation.RunFiles` and its concrete `conformance` adapter; [ADR-16 §6](0016-release-gates-and-digest-first-selection.md#6-passive-external-qualification-handoff--deferred-producer-protocol)
 owns its descriptive execution boundary. This does not require a customer-supplied Run URL.
 
@@ -167,7 +167,7 @@ the candidate cannot select the credential destination. Anonymous and host-scope
 available. Defensive
 diagnostics cannot restore authority after closure. The independent `qualification` publisher contract
 consumes authenticated check and smoke receipts; its public descriptions are not receipt constructors.
-`run qualify --policy <path>` delegates to `qualification.PublishTriggeredRun`, which derives its source
+`run qualify --qualification-policy <path>` delegates to `qualification.PublishTriggeredRun`, which derives its source
 from the authenticated hosted event. The generated hidden native worker command also takes only that
 policy; it is not an independently authored lifecycle input. Pipeline owns isolated held-byte execution,
 lifecycle owns fixed version evaluation and authenticated complete worker aggregation, and qualification
@@ -227,8 +227,9 @@ excludes a live owner. Inspection admits only currently producible lanes, not
 qualified lifecycle records. It validates the existing output slot bindings, without opening payload
 locators, restoring execution authority or inferring current availability/health.
 The CLI may show these views as plain/JSON or an explicitly selected read-only
-terminal explorer. Of the 27 public command leaves, 23 admit an explicitly selected result browser;
-`validate`, `run check-artifacts`, `run qualify` and `run qualify-local` retain canonical machine-readable diagnostics. The hidden native
+terminal explorer. Public command leaves admit explicitly selected result views.
+`test`, `run check-artifacts`, `run qualify` and `run qualify-local` offer completion summaries;
+their default plain mode retains complete canonical machine-readable diagnostics. The hidden native
 worker is not a public command.
 Owning operations, including maintenance transactions
 and verification, finish and release receipts before this read-only view opens.
@@ -248,7 +249,7 @@ kinds and projected fields. Release browse and export share the sorted descripti
 native-image and exact evidence memberships stay consistent. Explicit JSON or Mermaid output forces plain
 presentation in auto mode and conflicts with explicit terminal presentation before acquisition.
 
-Normal commands are `validate`, `definition init|validate|inspect|pin`, `run plan|graph|diff|inspect|local|generate|check-artifacts|qualify|qualify-local`,
+Normal commands are `test`, `definition init|validate|inspect|pin`, `run plan|graph|diff|inspect|local|generate|check-artifacts|qualify|qualify-local`,
 and `release verify|inspect|browse|diff|export|pull`. Producer operations select authored inputs with `--definition` and
 `--environment`; local execution alone may omit the Environment and capture the versioned build-only
 local policy. The compiler records its exact Environment bytes and digest in the Plan and captured inputs;
@@ -360,7 +361,8 @@ spelling remains accepted and its generated callers are regenerated in the same 
    object; `list` and `find` print many; `diff` compares two (`--exit-code` selects status 3);
    `pin` writes exact identities (`--check` previews); `verify` authenticates under explicit policy;
    `test` runs suites against artifacts; `browse` explores Release metadata without payload verification.
-   The current suite command remains `validate` until its separately implemented rename to `test`.
+   The suite command is `test`; `validate` remains a deprecated alias for two minor releases.
+   The SDK exposes `Client.Test` with `Client.Validate` retained as a deprecated forwarding method.
 3. Input-file flags name their document: `--definition`, `--environment`, `--plan`, `--catalog`,
    `--qualification-policy`, `--maintenance-policy`, `--verification-policy`, `--validation-config`
    or `--overlay-inputs`. Do not introduce an ambiguous `--config`.

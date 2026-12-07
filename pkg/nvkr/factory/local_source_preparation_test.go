@@ -5,8 +5,10 @@ package factory
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -125,6 +127,29 @@ func TestPrepareLocalNVKESourceFreezesCapturedAMD64Graph(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Stand in for the frozen overlays and registry: each CAPI acquisition moves
+	// to a parent the tagged pins do not hold, keeping its reviewed repository.
+	var derived map[string]catalog.Component
+	calls := 0
+	previousAcquire := acquireFrozenCAPIAuthImages
+	t.Cleanup(func() { acquireFrozenCAPIAuthImages = previousAcquire })
+	acquireFrozenCAPIAuthImages = func(_ context.Context, revision *catalog.SourceRevision, acquired map[string]catalog.Component) (map[string]catalog.Component, error) {
+		calls++
+		if revision == nil || !slices.Equal(slices.Sorted(maps.Keys(acquired)), slices.Sorted(maps.Keys(localNVKECAPIAuthImages))) {
+			t.Fatalf("frozen CAPI acquisition received %v", slices.Sorted(maps.Keys(acquired)))
+		}
+		derived = make(map[string]catalog.Component, len(acquired))
+		for name, component := range acquired {
+			digest := "sha256:" + strings.Repeat(map[string]string{"init": "e", "plugin": "f"}[localNVKECAPIAuthImages[name]], 64)
+			prebuilt := *component.Prebuilt
+			repository, _, _ := strings.Cut(prebuilt.Image, "@")
+			prebuilt.Image, prebuilt.ImageParentDigest = repository+"@"+digest, digest
+			prebuilt.Digests = map[string]string{"amd64": "sha256:" + strings.Repeat("1", 64), "arm64": "sha256:" + strings.Repeat("2", 64)}
+			component.Prebuilt = &prebuilt
+			derived[name] = component
+		}
+		return derived, nil
+	}
 	trace := filepath.Join(t.TempDir(), "git-trace.jsonl")
 	previousTrace := os.Getenv("GIT_TRACE2_EVENT")
 	t.Setenv("GIT_TRACE2_EVENT", trace)
@@ -207,7 +232,10 @@ func TestPrepareLocalNVKESourceFreezesCapturedAMD64Graph(t *testing.T) {
 		}
 		cohorts[original.CatalogDigest] = build.CatalogDigest
 	}
-	frozen, currentMainInit := 0, 0
+	if calls != 1 {
+		t.Fatalf("frozen CAPI images were acquired %d times, want once", calls)
+	}
+	frozen, frozenCAPI := 0, 0
 	for index, build := range after.Builds {
 		prior := before.Builds[index]
 		if len(prior.ResolvedComponents) != len(build.ResolvedComponents) {
@@ -216,13 +244,12 @@ func TestPrepareLocalNVKESourceFreezesCapturedAMD64Graph(t *testing.T) {
 		if prior.Name != build.Name || build.Platform != "linux/amd64" {
 			t.Fatal("source selection changed named target")
 		}
-		reviewedMain := prior.CatalogSnapshot.Components[localNVKECAPIInitMain]
 		for name, component := range build.CatalogSnapshot.Components {
 			original := prior.CatalogSnapshot.Components[name]
-			if name == localNVKECAPIInit {
-				// NVKE main's CAPI overlays pin their own init parent; the tagged acquisition must not leak in.
-				if reviewedMain.Prebuilt == nil || !reflect.DeepEqual(component, reviewedMain) {
-					t.Fatalf("catalog member %s/%s does not select the reviewed current-main acquisition", build.Name, name)
+			if want, ok := derived[name]; ok {
+				// NVKE main's CAPI overlays pin their own parents; the tagged acquisitions must not leak in.
+				if reflect.DeepEqual(original, want) || !reflect.DeepEqual(component, want) {
+					t.Fatalf("catalog member %s/%s does not select the frozen source's image", build.Name, name)
 				}
 			} else if component.FromSource && strings.TrimSuffix(component.Repo, ".git") == localNVKERepository {
 				if component.Commit != commit || component.Tag != commit {
@@ -248,10 +275,10 @@ func TestPrepareLocalNVKESourceFreezesCapturedAMD64Graph(t *testing.T) {
 			if original.Name != name {
 				t.Fatal("source selection changed component membership")
 			}
-			if name == localNVKECAPIInit {
-				currentMainInit++
-				if !reflect.DeepEqual(component.Component, reviewedMain) {
-					t.Fatalf("%s/%s does not acquire the reviewed current-main parent", build.Name, name)
+			if want, ok := derived[name]; ok {
+				frozenCAPI++
+				if !reflect.DeepEqual(component.Component, want) {
+					t.Fatalf("%s/%s does not acquire the frozen source's image", build.Name, name)
 				}
 			} else if component.FromSource && strings.TrimSuffix(component.Repo, ".git") == localNVKERepository {
 				frozen++
@@ -283,8 +310,8 @@ func TestPrepareLocalNVKESourceFreezesCapturedAMD64Graph(t *testing.T) {
 			}
 		}
 	}
-	if frozen == 0 || currentMainInit != 1 {
-		t.Fatal("no NVKE source producers frozen, or the CAPI init output kept its tagged acquisition")
+	if frozen == 0 || frozenCAPI != len(localNVKECAPIAuthImages) {
+		t.Fatal("no NVKE source producers frozen, or a CAPI image output kept its tagged acquisition")
 	}
 	captured, snapshot, err := CaptureCompileFiles(t.Context(), root, prepared.Definition, prepared.Environment, "source-test")
 	if err != nil {
@@ -352,35 +379,83 @@ func TestPrepareLocalNVKESourceRejectsDestinationBeforeSourceWork(t *testing.T) 
 	}
 }
 
-func TestCurrentMainCAPIInitRequiresReviewedAcquisition(t *testing.T) {
-	platforms := []string{"linux/amd64", "linux/arm64"}
-	tagged := catalog.Component{OutputType: "oci-image", Platforms: platforms, Prebuilt: &catalog.Prebuilt{Image: "docker.io/library/alpine@sha256:" + strings.Repeat("a", 64)}}
-	reviewed := catalog.Component{OutputType: "oci-image", Platforms: platforms, Prebuilt: &catalog.Prebuilt{Image: "docker.io/library/alpine@sha256:" + strings.Repeat("b", 64)}}
+func TestFrozenCAPIAuthReferencesRequiresOneImagePerRole(t *testing.T) {
+	const initRef = "alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf"
+	const pluginRef = "ghcr.io/spiffe/k8s-spiffe-workload-jwt-exec-auth:1.0.0@sha256:e30e90774e5951f84eb6dfb36f972fead08b64c3bfdc0912c5b15f988e79de3a"
+	overlay := func(init, plugin string) []byte {
+		return []byte("spec:\n  template:\n    spec:\n      volumes:\n        - name: spiffe-workload-api\n          csi: {driver: csi.spiffe.io}\n" +
+			plugin + "      initContainers:\n" + init + "        - name: other\n          image: busybox\n")
+	}
+	initEntry := func(ref string) string {
+		return "        - name: install-spiffe-exec-plugin\n          image: " + ref + "\n"
+	}
+	pluginEntry := func(ref string) string {
+		return "        - name: spiffe-exec-plugin\n          image:\n            reference: " + ref + "\n"
+	}
+	files := func(edit func(map[string][]byte)) map[string][]byte {
+		files := make(map[string][]byte)
+		for _, controller := range localNVKECAPIAuthControllers {
+			files[localNVKECAPIAuthOverlays+controller+".yaml"] = overlay(initEntry(initRef), pluginEntry(pluginRef))
+		}
+		edit(files)
+		return files
+	}
+	first := localNVKECAPIAuthOverlays + localNVKECAPIAuthControllers[0] + ".yaml"
+	got, err := frozenCAPIAuthReferences(files(func(map[string][]byte) {}))
+	if err != nil || !reflect.DeepEqual(got, map[string]string{"native-capi-exec-init-image": initRef, "native-capi-exec-plugin-image": pluginRef}) {
+		t.Fatalf("frozenCAPIAuthReferences = %v, %v", got, err)
+	}
 	for _, test := range []struct {
-		name   string
-		mutate func(*catalog.Component) bool
+		name string
+		edit func(map[string][]byte)
 	}{
-		{"reviewed", func(*catalog.Component) bool { return true }},
-		// A tagged release that catches up with main is still a valid selection.
-		{"converged", func(c *catalog.Component) bool { *c = tagged; return true }},
-		{"missing", func(*catalog.Component) bool { return false }},
-		{"from source", func(c *catalog.Component) bool { c.FromSource = true; return true }},
-		{"no prebuilt", func(c *catalog.Component) bool { c.Prebuilt = nil; return true }},
-		{"other output type", func(c *catalog.Component) bool { c.OutputType = "tarball"; return true }},
-		{"other platforms", func(c *catalog.Component) bool { c.Platforms = platforms[:1]; return true }},
+		{"missing overlay", func(files map[string][]byte) { delete(files, first) }},
+		{"init disagrees", func(files map[string][]byte) {
+			files[first] = overlay(initEntry("alpine:3.24.3@sha256:"+strings.Repeat("b", 64)), pluginEntry(pluginRef))
+		}},
+		{"plugin disagrees", func(files map[string][]byte) {
+			files[first] = overlay(initEntry(initRef), pluginEntry("ghcr.io/spiffe/k8s-spiffe-workload-jwt-exec-auth@sha256:"+strings.Repeat("c", 64)))
+		}},
+		{"two init containers", func(files map[string][]byte) {
+			files[first] = overlay(initEntry(initRef)+initEntry(initRef), pluginEntry(pluginRef))
+		}},
+		{"no plugin volume", func(files map[string][]byte) { files[first] = overlay(initEntry(initRef), "") }},
+		{"empty init image", func(files map[string][]byte) { files[first] = overlay(initEntry(`""`), pluginEntry(pluginRef)) }},
+		{"malformed", func(files map[string][]byte) { files[first] = []byte("spec: [\n") }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			candidate := reviewed
-			components := map[string]catalog.Component{localNVKECAPIInit: tagged}
-			if test.mutate(&candidate) {
-				components[localNVKECAPIInitMain] = candidate
+			got, err := frozenCAPIAuthReferences(files(test.edit))
+			if got != nil {
+				t.Fatalf("partial references returned: %v", got)
 			}
-			got, err := currentMainCAPIInit(components, tagged)
-			if test.name == "reviewed" || test.name == "converged" {
-				if err != nil || !reflect.DeepEqual(got, candidate) {
-					t.Fatalf("reviewed acquisition not selected: %v", err)
-				}
-				return
+			assertFactoryErrorCode(t, err, e.CodeInvalidCatalog)
+		})
+	}
+}
+
+func TestCAPIAuthAcquisitionsRequiresBothRolesOnce(t *testing.T) {
+	image := func(digit string) catalog.Component {
+		return catalog.Component{OutputType: "oci-image", Prebuilt: &catalog.Prebuilt{Image: "docker.io/library/alpine@sha256:" + strings.Repeat(digit, 64)}}
+	}
+	both := map[string]catalog.Component{"native-capi-exec-init-image": image("a"), "native-capi-exec-plugin-image": image("b"), "other": image("c")}
+	got, err := capiAuthAcquisitions(map[string]map[string]catalog.Component{"site": {"other": image("c")}, "tools": both, "tools-copy": both})
+	if err != nil || !reflect.DeepEqual(got, map[string]catalog.Component{"native-capi-exec-init-image": image("a"), "native-capi-exec-plugin-image": image("b")}) {
+		t.Fatalf("capiAuthAcquisitions = %v, %v", got, err)
+	}
+	diverged := maps.Clone(both)
+	diverged["native-capi-exec-plugin-image"] = image("d")
+	for _, test := range []struct {
+		name       string
+		components map[string]map[string]catalog.Component
+	}{
+		{"no role", map[string]map[string]catalog.Component{"site": {"other": image("c")}}},
+		{"missing plugin", map[string]map[string]catalog.Component{"tools": {"native-capi-exec-init-image": image("a")}}},
+		{"siblings diverge", map[string]map[string]catalog.Component{"tools": both, "tools-copy": diverged}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := capiAuthAcquisitions(test.components)
+			if got != nil {
+				t.Fatalf("partial acquisitions returned: %v", got)
 			}
 			assertFactoryErrorCode(t, err, e.CodeInvalidCatalog)
 		})
