@@ -121,11 +121,11 @@ func (environment Environment) validateGitLab() error {
 			return e.New(e.CodeEngineCapability, "GitLab execution platform %q is unsupported", platform)
 		}
 		runner := runners[platform]
-		if err := validateGitLabTags(runner.Tags); err != nil {
+		if err := validateGitLabTags("gitlab.runners."+platform+".tags", runner.Tags); err != nil {
 			return err
 		}
 		if runner.Disk != nil {
-			if err := validateGitLabTags(runner.Disk.Tags); err != nil {
+			if err := validateGitLabTags("gitlab.runners."+platform+".disk.tags", runner.Disk.Tags); err != nil {
 				return err
 			}
 		}
@@ -144,14 +144,14 @@ type GitLabDiskRunner struct {
 	Tags []string `json:"tags"`
 }
 
-func validateGitLabTags(tags []string) error {
+func validateGitLabTags(path string, tags []string) error {
 	if len(tags) == 0 || len(tags) > 16 {
-		return e.New(e.CodeInvalidCatalog, "GitLab runner requires one to sixteen explicit tags")
+		return e.New(e.CodeInvalidCatalog, "%s requires one to sixteen explicit tags", path)
 	}
 	previous := ""
 	for _, tag := range tags {
 		if tag == "" || len(tag) > 128 || tag <= previous || strings.TrimSpace(tag) != tag || strings.ContainsAny(tag, "$`\\") || strings.ContainsFunc(tag, unicode.IsControl) {
-			return e.New(e.CodeInvalidCatalog, "GitLab runner tags must be bounded, sorted, unique literal selectors")
+			return e.New(e.CodeInvalidCatalog, "%s must be bounded, sorted, unique literal selectors", path)
 		}
 		previous = tag
 	}

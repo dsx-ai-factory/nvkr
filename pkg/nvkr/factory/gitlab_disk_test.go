@@ -686,6 +686,37 @@ func TestGitLabDiskCleanupPreservesPackedCarriers(t *testing.T) {
 	}
 }
 
+func TestGitLabDiskCarrierFailureRemovesPackedCarrier(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("disk.qcow2", []byte("disk"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	first := gitlabCarrierPath("node", "disk")
+	second := gitlabCarrierPath("node", "result")
+	carriers, err := newGitLabDiskCarriers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := carriers.pack(t.Context(), first, "disk.qcow2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(first); err != nil {
+		t.Fatalf("first carrier was not packed: %v", err)
+	}
+	err = carriers.pack(t.Context(), second, "missing-result.json")
+	if err == nil {
+		t.Fatal("expected second pack to fail")
+	}
+	if err := carriers.close(err); err == nil {
+		t.Fatal("failure was lost")
+	}
+	for _, path := range []string{first, second} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Fatalf("carrier remains at %s: %v", path, err)
+		}
+	}
+}
+
 func TestGitLabDiskBuildOnlyGates(t *testing.T) {
 	plan := gitlabDiskPlan(t, "linux/amd64", true, nil)
 	if !GitLabDiskBuildOnly(plan) || GitHubDiskBuildOnly(plan) {

@@ -30,6 +30,12 @@ type GitLabDiskOptions = GitLabNodeOptions
 // QCOW2 through exact-byte export, then packs only payload/result carriers.
 // Its outcomes describe unsigned, static-unqualified execution.
 func RunGitLabDisk(ctx context.Context, plan *Plan, output string, options GitLabDiskOptions) (returnErr error) {
+	var carriers *gitlabDiskCarriers
+	defer func() {
+		if carriers != nil {
+			returnErr = carriers.close(returnErr)
+		}
+	}()
 	if err := ValidateGitLabPlan(ctx, plan); err != nil {
 		return err
 	}
@@ -104,9 +110,6 @@ func RunGitLabDisk(ctx context.Context, plan *Plan, output string, options GitLa
 	for _, input := range op.Inputs {
 		inputs = append(inputs, input.ID)
 	}
-	if err := state.restore(preparation, plan, inputs, artifacts); err != nil {
-		return err
-	}
 	workspace, _, err := securepath.OpenDirectory(".")
 	if err != nil {
 		return e.Wrap(e.CodeEngineCapability, err, "hold GitLab disk workspace")
@@ -118,16 +121,19 @@ func RunGitLabDisk(ctx context.Context, plan *Plan, output string, options GitLa
 	if err != nil {
 		return err
 	}
-	cleanup, err := gitlabDiskOutputCleanup(preparation, plan, op)
-	if err != nil {
-		return err
-	}
-	defer func() { returnErr = joinFactoryCleanupError(returnErr, cleanup(), "remove GitLab disk outputs") }()
 	admission, err := AdmitLocalVMBuild(preparation, plan, root.ID, workspace)
 	if err != nil {
 		return err
 	}
 	defer func() { returnErr = joinFactoryCleanupError(returnErr, admission.Close(), "close GitLab VM admission") }()
+	if err := state.restore(preparation, plan, inputs, artifacts); err != nil {
+		return err
+	}
+	cleanup, err := gitlabDiskOutputCleanup(preparation, plan, op)
+	if err != nil {
+		return err
+	}
+	defer func() { returnErr = joinFactoryCleanupError(returnErr, cleanup(), "remove GitLab disk outputs") }()
 	command := exec.CommandContext(preparation, plan.Environment.RuntimeBinary(), "pull", "--platform", op.Platform, instruction.Toolchain)
 	command.Stdout, command.Stderr = options.Stdout, options.Stderr
 	if err := ownedcmd.Run(preparation, command); err != nil {
@@ -142,6 +148,10 @@ func RunGitLabDisk(ctx context.Context, plan *Plan, output string, options GitLa
 	runErr := executeAdmittedGitLabDisk(bounded, plan, op, root, admission, workspace, options)
 	if runErr == nil {
 		runErr = state.revalidateAcquired(jobCtx)
+	}
+	carriers, err = newGitLabDiskCarriers()
+	if err != nil {
+		return joinFactoryCleanupError(runErr, err, "hold GitLab carrier cleanup root")
 	}
 	// Every node outcome binds the same native job. Intra-group edges do not
 	// download carriers or reconstruct live material and disk capabilities.
@@ -158,7 +168,7 @@ func RunGitLabDisk(ctx context.Context, plan *Plan, output string, options GitLa
 		if runErr == nil {
 			for _, id := range gitlabTransportedNodeOutputs(plan, node, artifacts) {
 				path := gitlabCarrierPath(node.ID, id)
-				if err := transportarchive.Pack(jobCtx, path, ".", []string{artifacts[id].Path}); err != nil {
+				if err := carriers.pack(jobCtx, path, artifacts[id].Path); err != nil {
 					runErr = err
 					break
 				}
@@ -190,6 +200,36 @@ func RunGitLabDisk(ctx context.Context, plan *Plan, output string, options GitLa
 		return state.revalidateAcquired(jobCtx)
 	}
 	return runErr
+}
+
+type gitlabDiskCarriers struct {
+	root  *os.Root
+	paths []string
+}
+
+func newGitLabDiskCarriers() (*gitlabDiskCarriers, error) {
+	root, err := os.OpenRoot(".")
+	if err != nil {
+		return nil, err
+	}
+	return &gitlabDiskCarriers{root: root}, nil
+}
+
+func (carriers *gitlabDiskCarriers) pack(ctx context.Context, path, source string) error {
+	if err := transportarchive.Pack(ctx, path, ".", []string{source}); err != nil {
+		return err
+	}
+	carriers.paths = append(carriers.paths, path)
+	return nil
+}
+
+func (carriers *gitlabDiskCarriers) close(runErr error) error {
+	if runErr != nil {
+		for _, path := range carriers.paths {
+			runErr = joinFactoryCleanupError(runErr, carriers.root.Remove(path), "remove incomplete GitLab disk carrier")
+		}
+	}
+	return joinFactoryCleanupError(runErr, carriers.root.Close(), "close GitLab carrier cleanup root")
 }
 
 func executeAdmittedGitLabDisk(ctx context.Context, plan *Plan, op gitlabOperation, root Node, admission vmAdmission, workspace *os.File, options GitLabDiskOptions) (returnErr error) {

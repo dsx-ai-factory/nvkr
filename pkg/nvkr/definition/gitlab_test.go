@@ -253,8 +253,28 @@ func TestGitLabDiskRunnerTags(t *testing.T) {
 					if !errors.As(err, &coded) || coded.Code != e.CodeInvalidCatalog {
 						t.Fatalf("err=%v", err)
 					}
+					if !strings.Contains(err.Error(), "gitlab.runners."+platform+".disk.tags") {
+						t.Fatalf("missing disk tag path: %v", err)
+					}
 				}
 			})
+		}
+	}
+}
+
+func TestGitLabRunnerTagErrorPaths(t *testing.T) {
+	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
+		for _, tags := range [][]string{nil, {"z", "a"}} {
+			env := gitlabTestEnvironment()
+			runner := env.GitLab.Runners["linux/amd64"]
+			runner.Tags = tags
+			env.GitLab.Runners = map[string]GitLabRunner{platform: runner}
+			env.UtilityPlatform = platform
+			err := env.Validate()
+			var coded *e.Error
+			if !errors.As(err, &coded) || coded.Code != e.CodeInvalidCatalog || !strings.Contains(err.Error(), "gitlab.runners."+platform+".tags") {
+				t.Fatalf("tags %v: %v", tags, err)
+			}
 		}
 	}
 }
