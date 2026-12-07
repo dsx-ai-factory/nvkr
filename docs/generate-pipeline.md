@@ -481,8 +481,11 @@ check the device. A missing, symlinked, non-character, unreadable or unwritable 
 `engine-capability`. NVKR does not change device permissions. Disk jobs require protected refs and protected
 runners. Tags prove neither capacity nor isolation, and this is an operator-trusted boundary rather than an
 attested sandbox. A missing required KVM route, failed device check, unprotected ref or unsupported disk mode
-fails with `engine-capability` and no partial output. Evidence remains `static-unqualified` using the existing
-disk evidence mode named in the Environment. Raw disk carriers are not uploaded as job artifacts. This first
+fails with `engine-capability` and no partial output. Evidence remains `static-unqualified`. The route admits no
+disk evidence mode. An Environment that selects `diskEvidence` or any `diskEvidenceOverrides` entry for a
+GitLab disk output is refused with `engine-capability` and no partial output. An empty `diskEvidence` default
+does not select strict inspection for this route. It runs no disk inspector and emits no disk evidence document,
+SBOM or attestation. Raw disk carriers are not uploaded as job artifacts. This first
 slice covers build and observation only, with no boot-asset publication or signing. Regeneration is byte-for-byte.
 The route is proposed and can be called contract-tested only after implementation. Real GitLab KVM runner
 evidence is required before any claim that this route works on GitLab.

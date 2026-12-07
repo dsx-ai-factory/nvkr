@@ -110,7 +110,10 @@ with `engine-capability` and no partial output.
 
 Disk jobs run only for protected refs on protected runners. Tags select placement and prove neither capacity nor
 isolation. This is an explicit operator-trusted boundary, not an attested sandbox. Evidence remains
-`static-unqualified` with the existing disk evidence mode named in the Environment. Raw disk carriers are not
+`static-unqualified`. The route admits no disk evidence mode. An Environment that selects `diskEvidence` or
+any `diskEvidenceOverrides` entry for a GitLab disk output is refused with `engine-capability` and no partial
+output. An empty `diskEvidence` default does not select strict inspection for this route. It runs no disk inspector
+and emits no disk evidence document, SBOM or attestation. Raw disk carriers are not
 uploaded as job artifacts. The first slice covers build and observation only, with no boot-asset publication or
 signing. The GitLab profile remains unsigned. Regeneration is byte-for-byte. This route is proposed and can be
 called contract-tested only after implementation. Real GitLab KVM runner evidence is required before any
