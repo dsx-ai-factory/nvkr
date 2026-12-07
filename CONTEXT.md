@@ -298,6 +298,7 @@ The proposed GitLab ordinary unsigned profile uses explicit native runner policy
 original artifact carriers through its selected provider API. Its complete Plan, required outputs and shared
 lifecycle owners remain unchanged; provider authentication grants no signing or stronger evidence lane.
 Its generated include has a fixed ownership namespace, separate from the operator-owned root pipeline.
+Its proposed disk route covers native QCOW2 build and observation on protected runners for protected refs, with KVM required only when the build declaration requires it.
 The GitHub entry workflow, Plan and shared composite templates share one ownership manifest and
 byte-exact drift gate. Actions expose fixed semantic interfaces for Plan operations; grouped work repeats those
 interfaces without generating group-size or output-count variants. Named invocation parameters are recomputed

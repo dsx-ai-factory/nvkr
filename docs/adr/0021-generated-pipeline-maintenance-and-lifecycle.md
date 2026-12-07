@@ -58,6 +58,8 @@ ADR-18 owns native invocation, authenticated current-job/original-carrier admiss
 ADR-20 owns its bounded publication exception. Named GitHub bundles, GitHub runtime Plan/source refresh,
 qualification generation, catalog maintenance and the projection pilot do not extend this GitLab profile.
 
+The proposed GitLab disk route follows the same byte-for-byte regeneration and generated-file ownership rules. The profile admits only ADR-18's native disk route and does not publish boot assets.
+
 In production mode, Environment's optional `githubBundle` selects an independent generated GitHub namespace.
 Empty preserves `.github/workflows/nvkr-run.yml` and `.github/nvkr-run/{plan,manifest}.json`
 byte-for-byte. A nonempty name contains at most 48 lowercase letters, digits and hyphens,

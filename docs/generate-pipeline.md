@@ -472,6 +472,21 @@ GitLab has no hosted-runner default: operators provision runners matching the au
 select placement; they prove neither capacity nor runtime compatibility. GitHub labels and
 `GITHUB_*` invocation variables cannot substitute for native GitLab context.
 
+The proposed `gitlab.runners.<platform>.disk` route is optional for each native Linux platform and has its own
+sorted unique literal `tags`. Disk jobs that need KVM use them in place of the platform's ordinary `tags` and keep the
+platform's digest-pinned `bootstrapImage`. The route is required when an admitted direct-Packer
+QCOW2 output's `vm-image` build declares KVM as `required` in `buildRequirements`. Only those jobs require a
+KVM-capable route and check `/dev/kvm`. A `preferred` or `forbidden` policy does not require a KVM route or
+check the device. A missing, symlinked, non-character, unreadable or unwritable device fails with
+`engine-capability`. NVKR does not change device permissions. Disk jobs require protected refs and protected
+runners. Tags prove neither capacity nor isolation, and this is an operator-trusted boundary rather than an
+attested sandbox. A missing required KVM route, failed device check, unprotected ref or unsupported disk mode
+fails with `engine-capability` and no partial output. Evidence remains `static-unqualified` using the existing
+disk evidence mode named in the Environment. Raw disk carriers are not uploaded as job artifacts. This first
+slice covers build and observation only, with no boot-asset publication or signing. Regeneration is byte-for-byte.
+The route is proposed and can be called contract-tested only after implementation. Real GitLab KVM runner
+evidence is required before any claim that this route works on GitLab.
+
 Declare the provider CA explicitly for private PKI. An explicit `certificateAuthority` replaces system
 roots for API, carriers and isolated GitLab registry traffic. Without it, NVKR permits system roots only
 when `SSL_CERT_FILE` and `SSL_CERT_DIR` are unset. These routes connect directly and ignore ambient proxy
@@ -534,11 +549,13 @@ That publication token is separate from API-reader provisioning. Every publicati
 provider-authenticated protected branch. The authenticated route confines all
 repositories to the provider-reported current project registry and independently reads back the complete
 published closure. It supplies byte integrity, not signer or qualification acceptance.
-Signing, stronger evidence lanes, disk outputs, private-source and private execution-image routes,
+Signing, stronger evidence lanes, private-source and private execution-image routes,
 native-toolchain/runtime-source profiles, unsupported execution requirements, arbitrary runtime setup,
 variables/services, storage extensions, object-store copying and user-selected image aliases fail admission.
 GitHub-specific runtime/source refresh, qualification generation, catalog maintenance and the diagnostic
 projection pilot are also outside this profile.
+
+Disk outputs are limited to the proposed route described above.
 
 ## Diagnostic projection pilot
 

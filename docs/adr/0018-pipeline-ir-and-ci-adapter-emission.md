@@ -92,11 +92,29 @@ not grant relocation authority.
 This proposed extension requires maintainer review; the existing ADR acceptance does not ratify it.
 The profile admits only `static-unqualified` execution against the complete Plan. Fetch, build, acquisition,
 verification, SBOM and packaging operations retain their existing owners. Optional publication is the bounded
-unsigned HTTPS OCI route in ADR-20. Signing configuration, `pipeline-attested` and `qualified` claims, disk
-outputs, private-source access, private execution images, native-toolchain/runtime-source profiles, runtime
+unsigned HTTPS OCI route in ADR-20. Signing configuration, `pipeline-attested` and `qualified` claims,
+private-source access, private execution images, native-toolchain/runtime-source profiles, runtime
 storage extensions and unsupported producer execution requirements fail capability admission before output.
 Arbitrary setup hooks, job variables, services and legacy runtime/helper image overrides are not admitted.
 Neither authenticated provider metadata nor successful publication upgrades this evidence lane.
+
+The proposed GitLab disk route admits native direct-Packer QCOW2 outputs for `linux/amd64` and `linux/arm64`.
+An optional `gitlab.runners.<platform>.disk` route has its own sorted unique literal `tags`. Disk jobs that need KVM
+use these tags in place of the platform's ordinary `tags` and keep the platform's digest-pinned `bootstrapImage`. The output's `vm-image` producer declares its KVM policy in `buildRequirements`, as for the
+GitHub native route. Only a `required` policy makes the build need KVM and requires a KVM-capable disk route.
+A `preferred` or `forbidden` policy does not require a KVM route or a `/dev/kvm` check. For a build that needs
+KVM, the job checks `/dev/kvm` and fails with `engine-capability` if the device is missing, a symlink, not a
+character device, or not readable and writable. NVKR never changes device permissions on GitLab. A build that
+needs KVM without a KVM route, a failed device check, an unprotected ref, or an unsupported disk mode is refused
+with `engine-capability` and no partial output.
+
+Disk jobs run only for protected refs on protected runners. Tags select placement and prove neither capacity nor
+isolation. This is an explicit operator-trusted boundary, not an attested sandbox. Evidence remains
+`static-unqualified` with the existing disk evidence mode named in the Environment. Raw disk carriers are not
+uploaded as job artifacts. The first slice covers build and observation only, with no boot-asset publication or
+signing. The GitLab profile remains unsigned. Regeneration is byte-for-byte. This route is proposed and can be
+called contract-tested only after implementation. Real GitLab KVM runner evidence is required before any
+claim that this route works on GitLab.
 
 The project's provider-authenticated default branch is always admitted. Optional `additionalRefs` adds
 a sorted, unique list of at most 32 exact branch names from the existing bounded dispatch-branch subset,
