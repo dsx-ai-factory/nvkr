@@ -348,8 +348,10 @@ the `none` authority are repeated at every surface that prints one.
     payload digest must still carry a version that some output or source of the release records. A URL stays allowed
     because the output's payload digest is what authenticates it. A test origin repository carries no credentials, and
     the origin must match a source the release records by repository, commit, tree hash and tag, with the
-    repository compared in its canonical spelling. When the origin names a release component that names an output,
-    it must match a source of that output. `TestBuildHoldsReleaseValuesToTheOutputsTheyName` covers a swapped digest,
+    repository compared in its canonical spelling. When the origin names a release component, it must match a source
+    of the output that component's reference or payload digest names, or, for a component with only a version, a
+    source of an output or the release that records that version. A named component that names none of these has no
+    source, so the origin is refused. `TestBuildHoldsReleaseValuesToTheOutputsTheyName` covers a swapped digest,
     an omitted digest, a swapped version, an unrecorded version, an unknown reference, an unknown digest, a test
     origin of another commit, repository or output, and a test origin that carries credentials.
 11. **Require the checkout input of the end-to-end executor.** The executor's required inputs do not include

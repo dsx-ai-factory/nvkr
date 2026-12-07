@@ -73,6 +73,24 @@ func TestBuildHoldsReleaseValuesToTheOutputsTheyName(t *testing.T) {
 			o.Component = "cli"
 			t.Inputs.TestOrigin = &o
 		}, e.CodeVerifyFailed},
+		{"a test origin of the output a version-only component names", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Version: "v1.0.0"}
+			o := origin
+			o.Component = "cli"
+			t.Inputs.TestOrigin = &o
+		}, ""},
+		{"a test origin of another output than a version-only component names", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Version: "v2.0.0"}
+			o := origin
+			o.Component = "cli"
+			t.Inputs.TestOrigin = &o
+		}, e.CodeVerifyFailed},
+		{"a test origin of a release component that names nothing", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease}
+			o := origin
+			o.Component = "cli"
+			t.Inputs.TestOrigin = &o
+		}, e.CodeVerifyFailed},
 		{"a test origin the release records", func(t *Target) {
 			o := origin
 			o.Repo = "HTTPS://Example.test/nvke.git/"

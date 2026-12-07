@@ -130,17 +130,13 @@ func checkReleaseOrigin(release Release, t Target) error {
 		return nil
 	}
 	sources := slices.Clone(release.Sources)
-	scope := release.Outputs
-	// A named component limits the sources to those of the output it names, so a
+	for _, out := range release.Outputs {
+		sources = append(sources, out.Sources...)
+	}
+	// A named release component limits the sources to those that built it, so a
 	// planner cannot pair one component with the source of another.
 	if c, ok := t.Inputs.Components[o.Component]; ok && o.Component != "" && c.Origin == OriginRelease {
-		if out, count := matchingOutput(release, c); count == 1 {
-			scope = []Output{out}
-			sources = nil
-		}
-	}
-	for _, out := range scope {
-		sources = append(sources, out.Sources...)
+		sources = componentSources(release, c)
 	}
 	for _, s := range sources {
 		if s.Commit == o.Commit && s.TreeHash == o.TreeHash && RepositoryKey(s.Repo) == RepositoryKey(o.Repo) && (o.Tag == "" || o.Tag == s.Tag) {
@@ -148,6 +144,33 @@ func checkReleaseOrigin(release Release, t Target) error {
 		}
 	}
 	return e.New(e.CodeVerifyFailed, "validation target %q takes its tests from commit %s of %s, which no source the release records for %s matches", t.ID, o.Commit, RepositoryKey(o.Repo), originScope(o))
+}
+
+// componentSources returns the sources that built what a release component
+// names: the output its reference or payload digest names, or else every output
+// and release source that records its version. A component that names nothing
+// has none, so no origin matches it.
+func componentSources(release Release, c Component) (sources []BuiltSource) {
+	if c.Reference != "" || c.PayloadDigest != "" {
+		if out, count := matchingOutput(release, c); count == 1 {
+			return out.Sources
+		}
+		return nil
+	}
+	if c.Version == "" {
+		return nil
+	}
+	for _, out := range release.Outputs {
+		if slices.Contains(outputVersions(out), c.Version) {
+			sources = append(sources, out.Sources...)
+		}
+	}
+	for _, source := range release.Sources {
+		if source.Tag != "" && catalog.StripTagPrefix(source.Tag) == c.Version {
+			sources = append(sources, source)
+		}
+	}
+	return sources
 }
 
 func originScope(o *TestOrigin) string {
