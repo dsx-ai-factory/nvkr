@@ -184,20 +184,24 @@ func TestTransportArchiveModesHelper(t *testing.T) {
 		{Name: "chart/templates/deployment.yaml", Typeflag: tar.TypeReg, Mode: 0o640, Size: 4},
 		{Name: "chart/bin/hook", Typeflag: tar.TypeReg, Mode: 0o755, Size: 4},
 		{Name: "chart/current", Typeflag: tar.TypeSymlink, Mode: 0o755, Linkname: "templates/deployment.yaml"},
+		{Name: "chart/restricted", Typeflag: tar.TypeSymlink, Mode: 0o750, Linkname: "templates/deployment.yaml"},
 	})
 	destination := filepath.Join(root, "extracted")
 	if _, err := DetectAndUnpackChartRoot(t.Context(), archive, destination); err != nil {
 		t.Fatal(err)
 	}
 	linkMode := fs.FileMode(0o777)
+	restrictedLinkMode := fs.FileMode(0o777)
 	if runtime.GOOS == "darwin" {
 		linkMode = 0o755
+		restrictedLinkMode = 0o750
 	}
 	for name, mode := range map[string]fs.FileMode{
 		"chart": 0o755, "chart/templates": 0o755, "chart/bin": 0o755,
 		"chart/Chart.yaml": 0o644, "chart/templates/deployment.yaml": 0o640,
-		"chart/bin/hook": 0o755,
-		"chart/current":  linkMode,
+		"chart/bin/hook":   0o755,
+		"chart/current":    linkMode,
+		"chart/restricted": restrictedLinkMode,
 	} {
 		info, err := os.Lstat(filepath.Join(destination, name))
 		if err != nil {
