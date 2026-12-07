@@ -4,8 +4,8 @@ NVKR can derive external chart pins from NVKE's `deploy/nico/nvke-deploy.yaml` a
 `release.yaml` of each Helm item. The `nvke-deploy-v1` adapter reads those files from the exact pinned Git tree.
 It validates chart identity and acquires package digests. NVKE retains installation order, values and execution.
 
-The [example catalog](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/examples/nvke-pin-set/registry.yaml) declares four acquired chart producers and explicitly
-accounts for the other seven deploy items. It does not modify the maintained NVKE product Definition.
+The [example catalog](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/examples/nvke-pin-set/registry.yaml) declares five acquired chart producers and explicitly
+accounts for the other six deploy items. It does not modify the maintained NVKE product Definition.
 
 ## Try the example
 
@@ -15,9 +15,9 @@ Copy the example to a writable directory, then pin the NVKE release tag. Flags p
 mkdir -p /tmp/nvke-chart-catalog
 cp docs/examples/nvke-pin-set/registry.yaml /tmp/nvke-chart-catalog/registry.yaml
 go run ./cmd/nvkr catalog pin --catalog /tmp/nvke-chart-catalog \
-  --tag v0.23.0 --check nvke-controller
+  --tag v0.24.0 --check nvke-controller
 go run ./cmd/nvkr catalog pin --catalog /tmp/nvke-chart-catalog \
-  --tag v0.23.0 nvke-controller
+  --tag v0.24.0 nvke-controller
 go run ./cmd/nvkr catalog validate --catalog /tmp/nvke-chart-catalog
 ```
 
@@ -26,6 +26,7 @@ go run ./cmd/nvkr catalog validate --catalog /tmp/nvke-chart-catalog
 
 | Deploy item | Chart version | Package source |
 |---|---|---|
+| nktp | 0.2.0 | NGC public HTTPS Helm repository |
 | spire | 0.30.1 | SPIFFE HTTPS Helm repository |
 | spire-crds | 0.6.1 | SPIFFE HTTPS Helm repository |
 | temporal | 0.74.0 | Temporal HTTPS Helm repository |
@@ -37,7 +38,7 @@ architectures record the same archive digest. OCI pins identify the chart layer 
 
 ## Package locally
 
-The [Definition](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/examples/nvke-pin-set/definition.yaml) selects the four acquired charts as `helm-oci`
+The [Definition](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/examples/nvke-pin-set/definition.yaml) selects four of the acquired charts (all but NKTP) as `helm-oci`
 outputs. Packaging verifies each locked digest and wraps the original `.tgz` bytes in an OCI layout.
 The chart layer retains its pinned digest; the enclosing OCI manifest has a separate digest.
 
@@ -48,7 +49,7 @@ mkdir -p .nvkr/acquired-charts
 cp docs/examples/nvke-pin-set/*.yaml .nvkr/acquired-charts/
 # On ARM64, set utilityPlatform to linux/arm64 in environment-local.yaml.
 go run ./cmd/nvkr catalog pin --catalog .nvkr/acquired-charts \
-  --tag v0.23.0 nvke-controller
+  --tag v0.24.0 nvke-controller
 go run ./cmd/nvkr run local \
   --definition .nvkr/acquired-charts/definition.yaml \
   --environment .nvkr/acquired-charts/environment-local.yaml \

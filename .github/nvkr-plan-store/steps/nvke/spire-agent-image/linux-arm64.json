@@ -1,6 +1,6 @@
 {
-  "buildDigest": "sha256:27f25aff92e3a7a71b362e95b078bf744790241207a690a6505c3172d6b4adcd",
-  "catalogDigest": "sha256:f438c60fce2db521ae8e18bbccccbaaa3cc40854e8c9ab9d098b9562bf05ae58",
+  "buildDigest": "sha256:46b30440f34134f7f419e63706064d3d00c85d4fb66c30f838661188f6e55d16",
+  "catalogDigest": "sha256:bc0321976e13df448d433d15d155ad2c48958fa1cff0d87adc58c579022ef508",
   "components": [
     "spire-agent-image"
   ],
@@ -16,7 +16,7 @@
         "network": "default",
         "outputType": "oci-image",
         "platform": "linux/arm64",
-        "version": "0.23.0"
+        "version": "0.24.0"
       },
       {
         "id": "verify",
@@ -34,7 +34,7 @@
   "resolvedComponents": [
     {
       "Name": "spire-agent-image",
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": false,
       "outputType": "oci-image",
       "platforms": [
@@ -53,8 +53,8 @@
         "imageParentDigest": "sha256:41b0dcd8b258a69db9e2768292a060766fb76fd866e4bc925849981ea1b825ff"
       },
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1793236039,
-      "tag": "v0.23.0"
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0"
     }
   ]
 }

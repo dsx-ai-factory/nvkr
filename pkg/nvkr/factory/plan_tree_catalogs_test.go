@@ -74,3 +74,55 @@ func TestPathTreeCatalogReferences(t *testing.T) {
 		})
 	}
 }
+
+func TestPathTreeCatalogReferenceOrdering(t *testing.T) {
+	for _, names := range [][2]string{{"snapshot-a", "snapshot-b"}, {"a\"", "aA"}} {
+		t.Run(names[0]+"/"+names[1], func(t *testing.T) {
+			plan := githubTestPlan(t)
+			first, second := *plan.CatalogSnapshot, *plan.CatalogSnapshot
+			first.Metadata.Name, second.Metadata.Name = names[0], names[1]
+			var err error
+			plan.CatalogSnapshot = &first
+			plan.CatalogDigest, err = first.SnapshotDigest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			secondDigest, err := second.SnapshotDigest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := range plan.Builds {
+				plan.Builds[i].CatalogSnapshot = &second
+				plan.Builds[i].CatalogDigest = secondDigest
+			}
+			legacy, err := renderPlanTree(t.Context(), plan, FactoryPlanPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, source := range []string{"renderer", "migration fixture"} {
+				t.Run(source, func(t *testing.T) {
+					var files map[string][]byte
+					if source == "renderer" {
+						files, err = renderPlanTreeFormat(t.Context(), plan, FactoryPlanPath, pathListPlanTreeStorage)
+						if err != nil {
+							t.Fatal(err)
+						}
+					} else {
+						files = pathTreeFixture(t, &GeneratedBundle{PlanPath: FactoryPlanPath, Files: legacy}).Files
+					}
+					var root planFields
+					if err := json.Unmarshal(files[FactoryPlanPath], &root); err != nil {
+						t.Fatal(err)
+					}
+					catalogs, err := joinTreeCatalogs(t.Context(), root["catalogSnapshots"], files, pathListPlanTreeStorage)
+					if err != nil {
+						t.Fatal("rendered snapshot order was rejected by its reader", err)
+					}
+					if len(catalogs) != 2 || catalogs[plan.CatalogDigest] == nil || catalogs[secondDigest] == nil {
+						t.Fatal("ordered references lost either catalog identity")
+					}
+				})
+			}
+		})
+	}
+}

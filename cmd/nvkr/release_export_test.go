@@ -6,9 +6,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -21,6 +25,204 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/releaseview"
 	"github.com/urfave/cli/v2"
 )
+
+func TestReleaseExportPreviewOfflineCLI(t *testing.T) {
+	base := filepath.Join("..", "..", "pkg", "nvkr", "releaseexport", "testdata")
+	spec, err := os.ReadFile(filepath.Join(base, "nvke-install.spec.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema, err := os.ReadFile(filepath.Join(base, "nvke-install.schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile(filepath.Join(base, "nvke-install.golden.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	sum := sha256.Sum256(schema)
+	spec = bytes.Replace(spec, []byte("{pin: nvke-install-schema}"), []byte(fmt.Sprintf("{file: nvke-install.schema.json, sha256: \"sha256:%x\"}", sum)), 1)
+	digest := "sha256:" + strings.Repeat("1", 64)
+	description := releaseview.Description{SchemaVersion: releaseview.DescriptionSchemaVersion, Reference: "fixture", Outputs: []releaseview.Output{{Name: "nvke-seed-bundle", Digest: digest, Reference: "registry.example.com:5000/nvke/seed-bundle@" + digest}}}
+	descriptionRaw, err := json.Marshal(description)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, raw := range map[string][]byte{"spec.yaml": spec, "nvke-install.schema.json": schema, "description.json": descriptionRaw} {
+		if err := os.WriteFile(filepath.Join(dir, name), raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, fileOutput := range []bool{false, true} {
+		t.Run(fmt.Sprint(fileOutput), func(t *testing.T) {
+			var out, stderr bytes.Buffer
+			app := newApp()
+			app.Writer, app.ErrWriter = &out, &stderr
+			args := []string{"nvkr", "release", "export", "--spec", filepath.Join(dir, "spec.yaml"), "--dry-run", "--description", filepath.Join(dir, "description.json"), "--reference", "fixture"}
+			path := filepath.Join(dir, "result.yaml")
+			if fileOutput {
+				args = append(args, "--out", path)
+			}
+			if err := app.RunContext(t.Context(), args); err != nil {
+				t.Fatal(err)
+			}
+			got := out.Bytes()
+			if fileOutput {
+				got, err = os.ReadFile(path)
+				if err != nil || out.Len() != 0 {
+					t.Fatalf("file=%v stdout=%q", err, out.String())
+				}
+			}
+			if !bytes.Equal(got, want) || !strings.Contains(stderr.String(), "unverified") {
+				t.Fatalf("output=%q stderr=%q", got, stderr.String())
+			}
+		})
+	}
+}
+
+func TestReleaseExportPreviewCLIAdmission(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		code e.Code
+	}{
+		{"legacy new flag", []string{"--reference", "ref", "--out", "x"}, e.CodeUsage},
+		{"format", []string{"--spec", "missing", "--dry-run", "--description", "missing", "--format", "json"}, e.CodeUsage},
+		{"output", []string{"--spec", "missing", "--dry-run", "--description", "missing", "--output", "x"}, e.CodeUsage},
+		{"layout", []string{"--spec", "missing", "--dry-run", "--description", "missing", "--layout", "x"}, e.CodeUsage},
+		{"tui", []string{"--spec", "missing", "--dry-run", "--description", "missing", "--ui", "tui"}, e.CodeUsage},
+		{"offline trust", []string{"--spec", "missing", "--dry-run", "--description", "missing", "--identity", "x"}, e.CodeUsage},
+		{"offline registry", []string{"--spec", "missing", "--dry-run", "--description", "missing", "--no-cache"}, e.CodeUsage},
+		{"offline description", []string{"--spec", "missing", "--dry-run"}, e.CodeUsage},
+		{"offline empty reference", []string{"--spec", "missing", "--dry-run", "--description", "missing", "--reference", ""}, e.CodeUsage},
+		{"live empty reference", []string{"--spec", "missing", "--reference", "", "--lane", "pipeline-attested", "--scope", "authenticity"}, e.CodeUsage},
+		{"live description", []string{"--spec", "missing", "--description", "missing"}, e.CodeUsage},
+		{"live reference", []string{"--spec", "missing", "--lane", "pipeline-attested", "--scope", "authenticity"}, e.CodeUsage},
+		{"live lane", []string{"--spec", "missing", "--reference", "ref", "--scope", "authenticity"}, e.CodeUsage},
+		{"live scope", []string{"--spec", "missing", "--reference", "ref", "--lane", "pipeline-attested"}, e.CodeUsage},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			legacy := func(context.Context, string, lifecycle.InspectionOptions) ([]byte, error) { calls++; return nil, nil }
+			live := func(context.Context, lifecycle.ExportPreviewOptions) ([]byte, error) { calls++; return nil, nil }
+			offline := func(context.Context, string, string, string) ([]byte, error) { calls++; return nil, nil }
+			var out, stderr bytes.Buffer
+			path := filepath.Join(t.TempDir(), "out")
+			if err := os.WriteFile(path, []byte("existing"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			app := &cli.App{Writer: &out, ErrWriter: &stderr, Commands: []*cli.Command{releaseExportCmdWithPreviews(legacy, live, offline)}}
+			args := append([]string{"nvkr", "export"}, tc.args...)
+			if tc.name != "legacy new flag" {
+				args = append(args, "--out", path)
+			}
+			err := app.RunContext(t.Context(), args)
+			contents, readErr := os.ReadFile(path)
+			if cliErrorCode(err) != tc.code || calls != 0 || out.Len() != 0 || readErr != nil || string(contents) != "existing" {
+				t.Fatalf("err=%v calls=%d output=%q file=%q read=%v", err, calls, out.String(), contents, readErr)
+			}
+		})
+	}
+}
+
+func TestReleaseExportPreviewCLIWiring(t *testing.T) {
+	for _, scope := range []string{lifecycle.ScopeAuthenticity, lifecycle.ScopeArtifactPublication} {
+		t.Run(scope, func(t *testing.T) {
+			var out, stderr bytes.Buffer
+			calls := 0
+			identity, issuer := "^distinct-builder$", "https://issuer.example.test"
+			reference, cosign := "registry.example.test/release@sha256:"+strings.Repeat("a", 64), "/tools/custom-cosign"
+			cosignDigest := "sha256:" + strings.Repeat("b", 64)
+			minimum := lifecycle.DiskEvidencePackages
+			live := func(_ context.Context, options lifecycle.ExportPreviewOptions) ([]byte, error) {
+				calls++
+				if options.SpecPath != "spec" || options.Reference != reference ||
+					options.Policy != (lifecycle.VerificationPolicy{Lane: lifecycle.LanePipeline, Scope: scope, IdentityRegexp: identity, Issuer: issuer, MinimumDiskEvidence: minimum}) ||
+					options.Consumer.CosignBinary != cosign || options.Consumer.CosignDigest != cosignDigest || !options.Consumer.DisableMetadataCache {
+					t.Fatalf("options: %+v", options)
+				}
+				return []byte("preview\n"), nil
+			}
+			app := &cli.App{Writer: &out, ErrWriter: &stderr, Commands: []*cli.Command{releaseExportCmdWithPreviews(nil, live, nil)}}
+			err := app.RunContext(t.Context(), []string{"nvkr", "export", "--spec", "spec", "--reference", reference, "--lane", lifecycle.LanePipeline, "--scope", scope, "--identity", identity, "--issuer", issuer, "--cosign", cosign, "--cosign-digest", cosignDigest, "--minimum-disk-evidence", string(minimum), "--no-cache"})
+			if err != nil || calls != 1 || out.String() != "preview\n" || (scope == lifecycle.ScopeAuthenticity) != strings.Contains(stderr.String(), "Payload integrity") {
+				t.Fatalf("err=%v calls=%d out=%q stderr=%q", err, calls, out.String(), stderr.String())
+			}
+		})
+	}
+}
+
+func TestReleaseExportPreviewCLIUnavailableScopes(t *testing.T) {
+	for _, tc := range []struct{ lane, scope string }{
+		{lifecycle.LanePipeline, lifecycle.ScopeRelease},
+		{lifecycle.LaneQualified, lifecycle.ScopeRelease},
+	} {
+		t.Run(tc.lane, func(t *testing.T) {
+			var out, stderr bytes.Buffer
+			path := filepath.Join(t.TempDir(), "output")
+			if err := os.WriteFile(path, []byte("existing"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			app := newApp()
+			app.Writer, app.ErrWriter = &out, &stderr
+			err := app.RunContext(t.Context(), []string{"nvkr", "release", "export", "--spec", "/must-not-open", "--reference", "unopened", "--lane", tc.lane, "--scope", tc.scope, "--identity", "^builder$", "--issuer", "issuer", "--out", path})
+			raw, readErr := os.ReadFile(path)
+			if cliErrorCode(err) != e.CodeEngineCapability || out.Len() != 0 || readErr != nil || string(raw) != "existing" {
+				t.Fatalf("err=%v stdout=%q file=%q read=%v", err, out.String(), raw, readErr)
+			}
+		})
+	}
+}
+
+func TestReleaseExportLegacyMissingReference(t *testing.T) {
+	app := newApp()
+	var out, stderr bytes.Buffer
+	app.Writer, app.ErrWriter = &out, &stderr
+	err := app.RunContext(t.Context(), []string{"nvkr", "release", "export"})
+	if cliErrorCode(err) != e.CodeUsage || !strings.Contains(err.Error(), "required flags missing: --reference") || out.Len() != 0 {
+		t.Fatalf("err=%v stdout=%q", err, out.String())
+	}
+	if e.ExitCode(err) != 2 {
+		t.Fatalf("exit=%d", e.ExitCode(err))
+	}
+}
+
+func TestReleaseExportPreviewNoticeFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"offline", []string{"--spec", "spec", "--dry-run", "--description", "description"}},
+		{"live authenticity", []string{"--spec", "spec", "--reference", "ref", "--lane", lifecycle.LanePipeline, "--scope", lifecycle.ScopeAuthenticity}},
+	} {
+		for _, fileOutput := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/file=%t", tc.name, fileOutput), func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "output")
+				if err := os.WriteFile(path, []byte("existing"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				calls := 0
+				live := func(context.Context, lifecycle.ExportPreviewOptions) ([]byte, error) {
+					calls++
+					return []byte("preview"), nil
+				}
+				offline := func(context.Context, string, string, string) ([]byte, error) { calls++; return []byte("preview"), nil }
+				var out bytes.Buffer
+				app := &cli.App{Writer: &out, ErrWriter: failingRunWriter{err: io.ErrClosedPipe}, Commands: []*cli.Command{releaseExportCmdWithPreviews(nil, live, offline)}}
+				args := append([]string{"nvkr", "export"}, tc.args...)
+				if fileOutput {
+					args = append(args, "--out", path)
+				}
+				err := app.RunContext(t.Context(), args)
+				contents, readErr := os.ReadFile(path)
+				if cliErrorCode(err) != e.CodeUnavailable || !errors.Is(err, io.ErrClosedPipe) || !strings.Contains(err.Error(), "writing release export notice") || calls != 1 || out.Len() != 0 || readErr != nil || string(contents) != "existing" {
+					t.Fatalf("err=%v calls=%d stdout=%q file=%q read=%v", err, calls, out.String(), contents, readErr)
+				}
+			})
+		}
+	}
+}
 
 func TestReleaseExportCLIAdmission(t *testing.T) {
 	for _, tc := range []struct {

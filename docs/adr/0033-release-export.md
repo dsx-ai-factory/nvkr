@@ -1,8 +1,8 @@
 # ADR-33 — Release export
 
 - **Decision status:** Proposed
-- **Implementation maturity:** Partly implemented. Only rendering from Release facts and offline schema
-  validation exist.
+- **Implementation maturity:** Rendering from Release facts, offline schema validation and local preview forms
+  exist. The live form is contract-tested with fake verifiers only. No external Run has exercised it.
 - **Acceptance-test maturity:** None. No test or Run exercises it.
 - **Deciders:** depohmel, njhensley
 - **Index:** ADR-33 in the consolidated NVKR ADR set. It is tracked in #605.

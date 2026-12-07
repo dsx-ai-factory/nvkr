@@ -80,8 +80,10 @@ baseline:
   declared input, output, and receipt and enforce the declared isolation; if it cannot, emission for that lane
   fails with a capability error instead of producing a partial pipeline.
 - **Apache-clean.** No copyleft/BUSL dependency **linked** into the binary (subprocess invocation of
-  GPL tools like `go`/`gcc` is fine). Keep linked deps permissive and minimal — reuse patterns from
-  other projects (e.g. AICR) by reading/copying, not importing.
+  GPL tools like `go`/`gcc` is fine). Keep linked dependencies permissive and minimal. Reuse patterns from
+  other projects, such as AICR, by reading and copying unless an ADR admits importing them. A new linked
+  module needs admission in its governing ADR. The pull request that adds it records the pin, license and
+  security review. ADR-29 admits `k8s.io/client-go`.
 
 ## Contributing a catalog / component
 

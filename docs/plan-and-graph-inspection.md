@@ -11,7 +11,8 @@ The command reads owning manifests, frozen records and workflows without resolvi
 rendering workflows, reading the stored index, or writing repository files. It emits JSON only;
 redirect it outside the generated directories to save a copy. The view checks the manifest-owned Plan,
 shared Plan-store records and current-format workflow files it reads. For these inputs, missing files,
-unsafe paths or modes, and mismatches against legacy hashes or content-addressed names fail before output.
+unsafe paths or modes, and mismatches against legacy member hashes or content-addressed names fail before output.
+The index does not compare a v1 manifest's whole-Plan digest; use `nvkr run plan` for that identity check.
 A path-only v2 manifest cannot detect every internally consistent edit to stable-path records or workflows;
 the byte-exact regeneration check detects that drift. Use that check for legacy partition children and
 other generated members, including action files. A safe bundle directory with no manifest is omitted.
