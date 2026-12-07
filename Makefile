@@ -107,6 +107,7 @@ shellcheck: ## Check executable shell surfaces for warning-or-higher defects.
 	@set -e; for spec in \
 	 bash:inputs/catalogs/accelerated-clusters/scripts/build-nvke-bundle.sh.tmpl \
 	 bash:inputs/catalogs/node-images/scripts/build-nvke-cni-ovn.sh.tmpl \
+	 bash:inputs/catalogs/node-images/scripts/build-nvke-kubeadm-distro.sh.tmpl \
 	 bash:inputs/catalogs/ovn/nvidia/scripts/build-nvke-cni-ovn.sh.tmpl \
 	 bash:inputs/catalogs/ovn/upstream/scripts/build-nvke-cni-ovn.sh.tmpl \
 	 sh:inputs/catalogs/nvsentinel/scripts/build-go-image.sh.tmpl \

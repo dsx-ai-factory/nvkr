@@ -37,11 +37,11 @@ set -e
 echo "$1 revision=$DEB_REVISION peers=$PEER_VERSIONS" >> "$PACKAGING_LOG"
 package="$3/nvke-kubeadm-distro-${1#v}_${DEB_REVISION}_${ARCH}.deb"
 name="nvke-kubeadm-distro-${1#v}" arch=$ARCH version=$DEB_REVISION
-if [ "$1" = v1.35.3 ]; then
+if [ "$1" = "$FAULT_VERSION" ]; then
   case "$FAULT" in
     version) version=9 ;;
     package) name=nvke-kubeadm-distro-wrong ;;
-    arch) arch=arm64 ;;
+    arch) if [ "$ARCH" = amd64 ]; then arch=arm64; else arch=amd64; fi ;;
     name) package="$3/nvke-kubeadm-distro-${1#v}_${DEB_REVISION}_wrong.deb" ;;
     extra) : > "$3/nvke-kubeadm-distro-extra_${DEB_REVISION}_${ARCH}.deb" ;;
   esac
@@ -49,6 +49,7 @@ fi
 printf 'Package: %s\nArchitecture: %s\nVersion: %s\n' "$name" "$arch" "$version" > "$package"
 `
 	const dpkgDeb = "#!/bin/sh\nsed -n \"s/^$3: //p\" \"$2\"\n"
+	versions := strings.Fields(expectedKubeadmDistroVersions)
 	for _, name := range []string{"nvke-kubeadm-distro", "nvke-kubeadm-distro-diagnostic"} {
 		command := registry.Components[name].BuildCommand
 		if len(command) != 3 || command[0] != "bash" || command[1] != "-ec" {
@@ -97,65 +98,69 @@ printf 'Package: %s\nArchitecture: %s\nVersion: %s\n' "$name" "$arch" "$version"
 			{"custom recipe prefix", ".RECIPEPREFIX := >\nR := REVISION\nDEB_REVISION ?= 2\ndebs:\n\tDEB_$R := 3\n", "", "", "a custom recipe prefix", false},
 			{"rule named like a directive", "DEB_REVISION ?= 2\ndefine-tools:\n\ttrue\n", "2", "", "", false},
 			{"scan failure", "DEB_REVISION ?= 2\n", "", "", "the Makefile scan failed", true},
-			// Both producers check the built packages; in each case only the v1.35.3 package (or an extra file) is wrong.
+			// Both producers check the built packages; in each case only the last listed package (or an extra file) is wrong.
 			{"control version mismatch", "DEB_REVISION ?= 2\n", "2", "version", "", false},
 			{"control package name mismatch", "DEB_REVISION ?= 2\n", "2", "package", "", false},
 			{"control architecture mismatch", "DEB_REVISION ?= 2\n", "2", "arch", "", false},
 			{"wrong package file name", "DEB_REVISION ?= 2\n", "2", "name", "", false},
 			{"extra package file", "DEB_REVISION ?= 2\n", "2", "extra", "", false},
 		} {
-			t.Run(name+"/"+tc.name, func(t *testing.T) {
-				root := t.TempDir()
-				src, stubs := filepath.Join(root, "src"), filepath.Join(root, "bin")
-				packaging := filepath.Join(src, "os-image", "packages", "kubeadm-distro", "packaging")
-				files := map[string]string{
-					filepath.Join(packaging, "build-deb.sh"):   buildDeb,
-					filepath.Join(packaging, "..", "Makefile"): tc.makefile,
-					filepath.Join(stubs, "dpkg-deb"):           dpkgDeb,
-					filepath.Join(stubs, "tar"):                "#!/bin/sh\necho tar >> \"$PACKAGING_LOG.tar\"\n",
-				}
-				if tc.brokenScan {
-					// The scan prints a clean verdict and then fails; the failure alone must refuse the build.
-					files[filepath.Join(stubs, "awk")] = "#!/bin/sh\necho none\nexit 2\n"
-				}
-				for path, content := range files {
-					if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-						t.Fatal(err)
+			for _, arch := range []string{"amd64", "arm64"} {
+				t.Run(name+"/"+arch+"/"+tc.name, func(t *testing.T) {
+					root := t.TempDir()
+					src, stubs := filepath.Join(root, "src"), filepath.Join(root, "bin")
+					packaging := filepath.Join(src, "os-image", "packages", "kubeadm-distro", "packaging")
+					files := map[string]string{
+						filepath.Join(packaging, "build-deb.sh"):   buildDeb,
+						filepath.Join(packaging, "..", "Makefile"): tc.makefile,
+						filepath.Join(stubs, "dpkg-deb"):           dpkgDeb,
+						filepath.Join(stubs, "tar"):                "#!/bin/sh\necho tar >> \"$PACKAGING_LOG.tar\"\n",
 					}
-					if err := os.WriteFile(path, []byte(content), 0o700); err != nil {
-						t.Fatal(err)
+					if tc.brokenScan {
+						// The scan prints a clean verdict and then fails; the failure alone must refuse the build.
+						files[filepath.Join(stubs, "awk")] = "#!/bin/sh\necho none\nexit 2\n"
 					}
-				}
-				// Relative paths from the synthetic /src keep the script independent of the temp path's spelling.
-				script := strings.ReplaceAll(strings.ReplaceAll(command[2], "{{.Arch}}", "amd64"), "/src/", "./")
-				log := filepath.Join(root, "packaging.log")
-				run := exec.CommandContext(t.Context(), "bash", "-ec", script)
-				run.Dir = src
-				run.Env = append(os.Environ(), "PATH="+stubs+string(os.PathListSeparator)+os.Getenv("PATH"), "PACKAGING_LOG="+log, "SOURCE_DATE_EPOCH=1", "FAULT="+tc.fault)
-				var stderr bytes.Buffer
-				run.Stderr = &stderr
-				err := run.Run()
-				calls, _ := os.ReadFile(log)
-				archives, _ := os.ReadFile(log + ".tar")
-				if tc.revision == "" {
-					if err == nil || !strings.Contains(stderr.String(), "DEB_REVISION must be one positive integer") || !strings.Contains(stderr.String(), tc.message) || len(calls) != 0 {
-						t.Fatalf("invalid revision admitted: err=%v stderr=%q calls=%q", err, stderr.String(), calls)
+					for path, content := range files {
+						if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+							t.Fatal(err)
+						}
+						if err := os.WriteFile(path, []byte(content), 0o700); err != nil {
+							t.Fatal(err)
+						}
 					}
-					return
-				}
-				peers := " peers=v1.37.2 v1.36.3 v1.35.3\n"
-				want := "v1.37.2 revision=" + tc.revision + peers + "v1.36.3 revision=" + tc.revision + peers + "v1.35.3 revision=" + tc.revision + peers
-				if tc.fault != "" {
-					// Packaging ran with the right revision; only the package checks may stop the archive.
-					if err == nil || string(calls) != want || len(archives) != 0 {
-						t.Fatalf("%s admitted: err=%v calls=%q archives=%q", tc.name, err, calls, archives)
+					// Relative paths from the synthetic /src keep the script independent of the temp path's spelling.
+					script := strings.ReplaceAll(strings.ReplaceAll(command[2], "{{.Arch}}", arch), "/src/", "./")
+					log := filepath.Join(root, "packaging.log")
+					run := exec.CommandContext(t.Context(), "bash", "-ec", script)
+					run.Dir = src
+					run.Env = append(os.Environ(), "PATH="+stubs+string(os.PathListSeparator)+os.Getenv("PATH"), "PACKAGING_LOG="+log, "SOURCE_DATE_EPOCH=1", "FAULT="+tc.fault, "FAULT_VERSION="+versions[len(versions)-1])
+					var stderr bytes.Buffer
+					run.Stderr = &stderr
+					err := run.Run()
+					calls, _ := os.ReadFile(log)
+					archives, _ := os.ReadFile(log + ".tar")
+					if tc.revision == "" {
+						if err == nil || !strings.Contains(stderr.String(), "DEB_REVISION must be one positive integer") || !strings.Contains(stderr.String(), tc.message) || len(calls) != 0 {
+							t.Fatalf("invalid revision admitted: err=%v stderr=%q calls=%q", err, stderr.String(), calls)
+						}
+						return
 					}
-					return
-				}
-				if err != nil || string(calls) != want || string(archives) != "tar\n" {
-					t.Fatalf("revision %s: err=%v stderr=%q calls=%q", tc.revision, err, stderr.String(), calls)
-				}
-			})
+					var want strings.Builder
+					for _, version := range versions {
+						want.WriteString(version + " revision=" + tc.revision + " peers=" + expectedKubeadmDistroVersions + "\n")
+					}
+					if tc.fault != "" {
+						// Packaging ran with the right revision; only the package checks may stop the archive.
+						if err == nil || string(calls) != want.String() || len(archives) != 0 {
+							t.Fatalf("%s admitted: err=%v calls=%q archives=%q", tc.name, err, calls, archives)
+						}
+						return
+					}
+					if err != nil || string(calls) != want.String() || string(archives) != "tar\n" {
+						t.Fatalf("revision %s: err=%v stderr=%q calls=%q", tc.revision, err, stderr.String(), calls)
+					}
+				})
+			}
 		}
 	}
 }
@@ -179,7 +184,6 @@ func TestKubeadmDistroProducersShareOneVersionSet(t *testing.T) {
 		t.Fatal(err)
 	}
 	declaration := regexp.MustCompile(`(?m)^versions=\(([^)]*)\)$`)
-	var want string
 	for _, name := range []string{"nvke-kubeadm-distro", "nvke-kubeadm-distro-diagnostic"} {
 		component, ok := registry.Components[name]
 		if !ok || len(component.BuildCommand) == 0 {
@@ -205,11 +209,6 @@ func TestKubeadmDistroProducersShareOneVersionSet(t *testing.T) {
 		got := strings.Join(strings.Fields(matches[0][1]), " ")
 		if got != expectedKubeadmDistroVersions {
 			t.Fatalf("%s builds %q, want the independent inventory %q", name, got, expectedKubeadmDistroVersions)
-		}
-		if want == "" {
-			want = got
-		} else if got != want {
-			t.Fatalf("%s builds %q, production builds %q", name, got, want)
 		}
 	}
 }
