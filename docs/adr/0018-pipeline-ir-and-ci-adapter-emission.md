@@ -113,12 +113,13 @@ unprotected ref or unsupported disk mode is refused with `engine-capability` and
 changes device permissions on GitLab.
 
 The route targets a GitLab Runner Docker executor whose job container and container-runtime daemon share one kernel
-through the host daemon socket. For a `required` build, the operator must pass `/dev/kvm` into the job container
-with the Docker executor `devices` setting, and the daemon must be on the same host. Shell and Kubernetes executors
-and a daemon on another kernel are not admitted. NVKR cannot observe executor type, so this is an operator
-prerequisite. The job's device check fails with `engine-capability` if `/dev/kvm` is missing, a symlink, not a
-character device, or not readable and writable; the proposed route reuses the same-kernel guard below, which fails
-closed before Packer runs if the boot ID or device numbers differ.
+through the host daemon socket. Whenever the selected execution binding enables KVM, including for a `required`
+build or a `preferred` build whose selected class exposes KVM, the operator must pass `/dev/kvm` into the job
+container with the Docker executor `devices` setting, and the daemon must be on the same host. Shell and Kubernetes
+executors and a daemon on another kernel are not admitted. NVKR cannot observe executor type, so this is an operator
+prerequisite. For a `required` build, the job's device check fails with `engine-capability` if `/dev/kvm` is missing,
+a symlink, not a character device, or not readable and writable; the proposed route reuses the same-kernel guard below,
+which fails closed before Packer runs if the boot ID or device numbers differ.
 
 Disk jobs run only for protected refs on protected runners. Ref protection uses the same authenticated exact-branch
 lookup as publication; a job variable is not proof. Runner protection is a GitLab administrator's runner setting

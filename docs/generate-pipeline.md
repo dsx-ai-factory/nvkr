@@ -484,12 +484,13 @@ that does not expose KVM runs without it, under emulation and possibly slowly. T
 classes the Environment selects. This is wider than GitHub `native-kvm-v1`, which admits only required-KVM QCOW2.
 
 The route targets a GitLab Runner Docker executor whose job container and container-runtime daemon share one
-kernel through the host daemon socket. For a `required` build, the operator must pass `/dev/kvm` into the job
-container with the Docker executor `devices` setting, and the daemon must be on the same host. Shell and Kubernetes
+kernel through the host daemon socket. Whenever the selected execution binding enables KVM, including for a
+`required` build or a `preferred` build whose selected class exposes KVM, the operator must pass `/dev/kvm` into the
+job container with the Docker executor `devices` setting, and the daemon must be on the same host. Shell and Kubernetes
 executors and a daemon on another kernel are not admitted. NVKR cannot observe executor type, so this is an operator
-prerequisite. The job's check fails with `engine-capability` for a missing, symlinked, non-character, unreadable or
-unwritable device; the proposed route reuses the existing same-kernel guard, which fails closed before Packer runs if boot ID or
-device numbers differ. NVKR does not change device permissions.
+prerequisite. For a `required` build, the job's check fails with `engine-capability` for a missing, symlinked,
+non-character, unreadable or unwritable device; the proposed route reuses the existing same-kernel guard, which fails
+closed before Packer runs if boot ID or device numbers differ. NVKR does not change device permissions.
 
 Disk jobs require protected refs and protected runners. Ref protection uses the same authenticated exact-branch
 lookup as publication; a job variable is not proof. Runner protection is a GitLab administrator's runner setting
