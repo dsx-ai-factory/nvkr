@@ -515,8 +515,11 @@ output and use `engine-capability`, except for the tags rule:
 - `merge_request_event` among the admitted pipeline sources.
 - A runtime other than Docker.
 - `diskEvidence`, `diskEvidenceOverrides` or `diskInspectionProfiles` set.
-- Disk tags equal to, or a subset of, any platform's ordinary tags: `invalid-catalog`, checked when the Environment
-  is validated before any job.
+- Disk tags equal to, or a subset of, any platform's ordinary tags: `invalid-catalog` during Environment validation
+  before any job. #738 implements this check. The proposed contract also refuses disk tags that are a strict superset of any
+  platform's ordinary tags, so each side has a tag the other lacks; #738 does not yet implement that refusal.
+  Operators must not add ordinary-route tags to disk runners. The generator emits ordinary jobs only with ordinary
+  tags, never disk tags.
 - An unprotected ref, rejected by the authenticated protected-branch lookup.
 
 For each platform with disk outputs, the generated pipeline has a separate disk bootstrap job on that platform's
