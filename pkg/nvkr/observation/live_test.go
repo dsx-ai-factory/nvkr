@@ -40,6 +40,7 @@ import (
 	"k8s.io/klog/v2"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/kubeprofile"
 )
 
 const liveToken = "synthetic-observation-test-token"
@@ -229,7 +230,7 @@ func TestCollectLiveHappy(t *testing.T) {
 			original := slices.Clone(api.opts.Scope.Namespaces)
 			snap, err := CollectLive(context.Background(), api.opts)
 			assertLiveCode(t, err, "")
-			if snap.Coverage != CoverageComplete || snap.Assertion != LiveAssertion || snap.Projection != ProjectionVersion || len(snap.Containers) != 4 || len(snap.Live.Nodes) != 2 || snap.Live.ClusterUID != "cluster-uid" || snap.Live.Target != "test-target" {
+			if snap.Coverage != CoverageComplete || snap.Assertion != liveAssertion || snap.Projection != ProjectionVersion || len(snap.Containers) != 4 || len(snap.Live.Nodes) != 2 || snap.Live.ClusterUID != "cluster-uid" || snap.Live.Target != "test-target" {
 				t.Fatalf("bad capture: %+v", snap)
 			}
 			if !reflect.DeepEqual(api.opts.Scope.Namespaces, original) || !reflect.DeepEqual(snap.Live.Scope.Namespaces, []string{"ns-a", "ns-b"}) {
@@ -244,7 +245,7 @@ func TestCollectLiveHappy(t *testing.T) {
 				}
 			}
 			for _, row := range snap.Containers {
-				if row.Status != RowObserved || row.Digest != digestA || row.Node.UID != "nuid-1" {
+				if row.RequestedImage != "registry.example/app:v1" || row.Status != RowObserved || row.Digest != digestA || row.Node.UID != "nuid-1" {
 					t.Fatalf("row: %+v", row)
 				}
 			}
@@ -281,18 +282,12 @@ func TestCollectLiveRowsAndImportParity(t *testing.T) {
 				return true
 			})
 			snap, err := CollectLive(context.Background(), api.opts)
-			code := e.Code("")
-			coverage := CoverageComplete
-			if tc.want != RowObserved {
-				code = e.CodeFetchFailed
-				coverage = CoveragePartial
-			}
-			assertLiveCode(t, err, code)
-			if len(snap.Containers) != 3 || snap.Coverage != coverage {
+			assertLiveCode(t, err, "")
+			if len(snap.Containers) != 3 || snap.Coverage != CoverageComplete {
 				t.Fatalf("bad rows: %+v", snap)
 			}
 			for _, row := range snap.Containers {
-				item := workloadImageItem{Context: map[string]text{"namespace": text(row.Namespace), "pod": text(row.Pod), "pod-uid": text(row.PodUID), "container": text(row.Container), "container-type": text(row.ContainerType)}, Data: map[string]text{"requested-image": text(row.RequestedImage), "status": text(tc.want), "runtime-image-id": text(tc.imageID)}}
+				item := workloadImageItem{Context: map[string]text{"namespace": text(row.Namespace), "pod": text(row.Pod), "pod-uid": text(row.PodUID), "container": text(row.Container), "container-type": text(row.ContainerType)}, Data: map[string]text{"requested-image": "app:v1", "status": text(tc.want), "runtime-image-id": text(tc.imageID)}}
 				imported, err := projectRow(item)
 				if err != nil || imported != row {
 					t.Fatalf("live/import mismatch: %+v / %+v: %v", row, imported, err)
@@ -535,7 +530,7 @@ func TestCollectLiveTargetUID(t *testing.T) {
 				}
 			} else {
 				assertLiveCode(t, err, e.CodeVerifyFailed)
-				if snap == nil || snap.Coverage != CoverageUnavailable || snap.Live.ClusterUID != "" || snap.Live.Target != api.opts.Context || !reflect.DeepEqual(snap.Live.Scope, api.opts.Scope) || len(snap.Live.Nodes) != 0 || len(snap.Containers) != 0 || !reflect.DeepEqual(snap.Live.Operations, []LiveOperation{{Resource: "namespaces", Verb: "get", Namespace: "kube-system"}}) || !slices.ContainsFunc(snap.Gaps, func(g Gap) bool { return g.Code == GapTargetVerification }) {
+				if snap == nil || snap.Coverage != CoverageUnavailable || snap.Live.ClusterUID != "" || snap.Live.Target != api.opts.Context || !reflect.DeepEqual(snap.Live.Scope, api.opts.Scope) || len(snap.Live.Nodes) != 0 || len(snap.Containers) != 0 || !reflect.DeepEqual(snap.Live.Operations, []LiveOperation{{Resource: "namespaces", Verb: "get", Namespace: "kube-system"}}) || !slices.ContainsFunc(snap.Gaps, func(g Gap) bool { return g.Code == gapTargetVerification }) {
 					t.Fatalf("wrong UID admitted or failed target evidence lost: %+v", snap)
 				}
 			}
@@ -611,7 +606,7 @@ func TestCollectLiveNamelessNodeUnscheduledPod(t *testing.T) {
 	})
 	snap, err := CollectLive(context.Background(), api.opts)
 	assertLiveCode(t, err, e.CodeFetchFailed)
-	if snap == nil || snap.Coverage != CoveragePartial || len(snap.Containers) != 1 || snap.Containers[0].Node != (Node{}) || slices.ContainsFunc(snap.Live.Nodes, func(n Node) bool { return n.Name == "" }) || !slices.Contains(snap.Gaps, Gap{Code: GapLiveRead, Detail: "nodes"}) {
+	if snap == nil || snap.Coverage != CoveragePartial || len(snap.Containers) != 1 || snap.Containers[0].Node != (Node{}) || slices.ContainsFunc(snap.Live.Nodes, func(n Node) bool { return n.Name == "" }) || !slices.Contains(snap.Gaps, Gap{Code: gapLiveRead, Detail: "nodes"}) {
 		t.Fatalf("nameless node supplied facts to an unscheduled Pod: %+v", snap)
 	}
 }
@@ -645,7 +640,7 @@ func TestCollectLiveRequiredPodFields(t *testing.T) {
 				})
 				snap, err := CollectLive(context.Background(), api.opts)
 				assertLiveCode(t, err, e.CodeFetchFailed)
-				if snap == nil || snap.Coverage != CoveragePartial || len(snap.Containers) != 1 || snap.Containers[0].Pod != "first" || len(snap.Live.Nodes) != 2 || !slices.Contains(snap.Gaps, Gap{Code: GapLiveRead, Detail: "namespace ns-a"}) {
+				if snap == nil || snap.Coverage != CoveragePartial || len(snap.Containers) != 1 || snap.Containers[0].Pod != "first" || len(snap.Live.Nodes) != 2 || !slices.Contains(snap.Gaps, Gap{Code: gapLiveRead, Detail: "namespace ns-a"}) {
 					t.Fatalf("malformed Pod accepted or earlier facts lost: %+v", snap)
 				}
 			})
@@ -676,19 +671,30 @@ func TestCollectLiveTruncatedFailure(t *testing.T) {
 				code = e.CodeUnavailable
 			}
 			assertLiveCode(t, err, code)
-			if e.Retryable(err) != (status >= 500) || attempts.Load() != 1 || snap == nil || snap.Coverage != CoveragePartial || len(snap.Containers) != 1 || snap.Containers[0].Namespace != "ns-b" || api.hitCount() != 5 || !slices.Contains(snap.Gaps, Gap{Code: GapLiveRead, Detail: "namespace ns-a"}) {
+			if e.Retryable(err) != (status >= 500) || attempts.Load() != 1 || snap == nil || snap.Coverage != CoveragePartial || len(snap.Containers) != 1 || snap.Containers[0].Namespace != "ns-b" || api.hitCount() != 5 || !slices.Contains(snap.Gaps, Gap{Code: gapLiveRead, Detail: "namespace ns-a"}) {
 				t.Fatalf("truncated failure retried or lost: attempts=%d snapshot=%+v", attempts.Load(), snap)
 			}
 		})
 	}
 }
 
-func TestCollectLiveNon2xxBodyDeadline(t *testing.T) {
+type liveReadSignal struct {
+	io.ReadCloser
+	started chan struct{}
+	once    sync.Once
+}
+
+func (b *liveReadSignal) Read(p []byte) (int, error) {
+	b.once.Do(func() { close(b.started) })
+	return b.ReadCloser.Read(p)
+}
+
+func TestLiveCaptureNon2xxBodyDeadline(t *testing.T) {
 	for _, status := range []int{403, 503} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			var attempts atomic.Int64
 			api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
-				if r.URL.Path != "/api/v1/namespaces/ns-a/pods" {
+				if r.URL.Path != "/api/v1/namespaces/ns-b/pods" {
 					return false
 				}
 				attempts.Add(1)
@@ -698,11 +704,58 @@ func TestCollectLiveNon2xxBodyDeadline(t *testing.T) {
 				<-r.Context().Done()
 				return true
 			})
-			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			api.opts.Scope.Namespaces = []string{"ns-a", "ns-b"}
+			o, err := admitLiveOptions(context.Background(), api.opts)
+			assertLiveCode(t, err, "")
+			raw, err := os.ReadFile(o.KubeconfigPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			client, err := newLiveClient(raw, o.Scope, o.Budgets)
+			assertLiveCode(t, err, "")
+			defer client.close()
+			started := make(chan struct{})
+			transport := client.guard.base
+			client.guard.base = liveTestRT(func(r *http.Request) (*http.Response, error) {
+				resp, err := transport.RoundTrip(r)
+				if err == nil && resp.StatusCode == status {
+					resp.Body = &liveReadSignal{ReadCloser: resp.Body, started: started}
+				}
+				return resp, err
+			})
+			bounded, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			snap, err := CollectLive(ctx, api.opts)
+			parent, expire := context.WithCancelCause(bounded)
+			defer expire(context.Canceled)
+			ctx := liveFinalizationContext{Context: parent, err: func() error {
+				if errors.Is(context.Cause(parent), context.DeadlineExceeded) {
+					return context.DeadlineExceeded
+				}
+				return parent.Err()
+			}}
+			joined := make(chan struct{})
+			go func() {
+				defer close(joined)
+				select {
+				case <-started:
+					// Expire only after the client enters the non-2xx body read.
+					expire(context.DeadlineExceeded)
+				case <-parent.Done():
+					if errors.Is(bounded.Err(), context.DeadlineExceeded) {
+						t.Error("parent deadline expired before the non-2xx body read signal")
+					}
+				}
+			}()
+			defer func() { expire(context.Canceled); <-joined }()
+			s := &Snapshot{Live: &LiveMetadata{Scope: o.Scope}}
+			c := &liveCapture{s: s, client: client, nodes: map[string]Node{}, conflictedNodes: map[string]bool{}, rows: map[[5]string]ContainerImage{}}
+			c.list(ctx, "nodes", "")
+			c.list(ctx, "pods", "ns-a")
+			c.list(ctx, "pods", "ns-b")
+			c.recheckNodes(ctx)
+			snap, err := c.finish(ctx, o.Now)
 			assertLiveCode(t, err, e.CodeTimeout)
-			if !errors.Is(ctx.Err(), context.DeadlineExceeded) || attempts.Load() != 1 || snap == nil || snap.Coverage != CoveragePartial {
+			if !errors.Is(ctx.Err(), context.DeadlineExceeded) || attempts.Load() != 1 || snap == nil || snap.Coverage != CoveragePartial || len(snap.Containers) != 1 || snap.Containers[0].Namespace != "ns-a" {
 				t.Fatalf("body deadline lost: attempts=%d snapshot=%+v", attempts.Load(), snap)
 			}
 		})
@@ -710,35 +763,58 @@ func TestCollectLiveNon2xxBodyDeadline(t *testing.T) {
 }
 
 func TestCollectLiveMandatoryUIDFailure(t *testing.T) {
-	for _, mode := range []string{"wrong-name", "bytes"} {
-		t.Run(mode, func(t *testing.T) {
-			api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
-				if r.URL.Path != "/api/v1/namespaces/kube-system" {
-					return false
+	for _, mode := range []string{"wrong-name", "bytes", "missing-uid", "oversized-uid"} {
+		for _, expected := range []bool{false, true} {
+			t.Run(fmt.Sprint(mode, "/expected=", expected), func(t *testing.T) {
+				api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
+					if r.URL.Path != "/api/v1/namespaces/kube-system" {
+						return false
+					}
+					body := liveNamespace
+					switch mode {
+					case "wrong-name":
+						body = strings.Replace(body, "kube-system", "other-namespace", 1)
+					case "missing-uid":
+						body = strings.Replace(body, `,"uid":"cluster-uid"`, "", 1)
+					case "oversized-uid":
+						body = strings.Replace(body, "cluster-uid", strings.Repeat("x", maxFieldBytes+1), 1)
+					}
+					testJSON(w, 200, body)
+					return true
+				})
+				if expected {
+					api.opts.ExpectedClusterUID = "cluster-uid"
+					api.opts.Scope.Namespaces = []string{"ns-a", "ns-b"}
 				}
-				body := liveNamespace
-				if mode == "wrong-name" {
-					body = strings.Replace(body, "kube-system", "other-namespace", 1)
+				if mode == "bytes" {
+					api.opts.Budgets.MaxBytes = int64(len(liveNamespace) - 1)
 				}
-				testJSON(w, 200, body)
-				return true
+				snap, err := CollectLive(context.Background(), api.opts)
+				assertLiveCode(t, err, e.CodeFetchFailed)
+				coverage, hits, containers, nodes := CoveragePartial, 4, 1, 2
+				if expected {
+					coverage, hits, containers, nodes = CoverageUnavailable, 1, 0, 0
+				} else if mode == "bytes" {
+					coverage, hits, containers, nodes = CoverageLimited, 1, 0, 0
+				}
+				if mode == "bytes" {
+					var budget *liveBudgetError
+					if !errors.As(err, &budget) {
+						t.Fatal("byte budget cause lost")
+					}
+				}
+				if snap == nil || snap.Coverage != coverage || snap.Live.ClusterUID != "" || len(snap.Gaps) == 0 || len(snap.Containers) != containers || len(snap.Live.Nodes) != nodes || api.hitCount() != hits {
+					t.Fatalf("UID failure lost or independent reads changed: %+v", snap)
+				}
+				if expected {
+					for _, namespace := range api.opts.Scope.Namespaces {
+						if !slices.Contains(snap.Gaps, Gap{Code: gapLiveRead, Detail: "unread namespace " + namespace}) {
+							t.Errorf("missing unread namespace %s gap", namespace)
+						}
+					}
+				}
 			})
-			api.opts.ExpectedClusterUID = "cluster-uid"
-			if mode == "bytes" {
-				api.opts.Budgets.MaxBytes = int64(len(liveNamespace) - 1)
-			}
-			snap, err := CollectLive(context.Background(), api.opts)
-			assertLiveCode(t, err, e.CodeFetchFailed)
-			if mode == "bytes" {
-				var budget *liveBudgetError
-				if !errors.As(err, &budget) {
-					t.Fatal("byte budget cause lost")
-				}
-			}
-			if snap == nil || snap.Coverage != CoverageUnavailable || snap.Live.ClusterUID != "" || len(snap.Live.Operations) != 1 || len(snap.Gaps) < 2 || len(snap.Containers) != 0 || len(snap.Live.Nodes) != 0 || api.hitCount() != 1 {
-				t.Fatalf("mandatory UID failure admitted list reads or lost coverage: %+v", snap)
-			}
-		})
+		}
 	}
 }
 
@@ -919,8 +995,8 @@ func TestLiveRoundTripperAllowlist(t *testing.T) {
 func TestCollectLiveMalformedResponses(t *testing.T) {
 	for _, tc := range []struct{ name, body string }{
 		{"wrong-kind", `{"kind":"NodeList","items":[]}`},
-		{"missing-items", `{"kind":"PodList"}`},
-		{"null-items", `{"kind":"PodList","items":null}`},
+		{"missing-items", `{"apiVersion":"v1","kind":"PodList"}`},
+		{"null-items", `{"apiVersion":"v1","kind":"PodList","items":null}`},
 		{"foreign-pod", livePodList(livePod("foreign", "pod", digestA), "")},
 		{"duplicate-key", `{"kind":"PodList","kind":"PodList","items":[]}`},
 		{"bad-json", `{"kind":"PodList","items":[`},
@@ -941,6 +1017,9 @@ func TestCollectLiveMalformedResponses(t *testing.T) {
 			})
 			snap, err := CollectLive(context.Background(), api.opts)
 			assertLiveCode(t, err, e.CodeFetchFailed)
+			if (tc.name == "missing-items" || tc.name == "null-items") && !strings.Contains(err.Error(), "API list has no items array") {
+				t.Fatalf("fixture did not reach items validation: %v", err)
+			}
 			if snap == nil || snap.Coverage != CoveragePartial || len(snap.Containers) < 1 {
 				t.Fatalf("lost earlier facts: %+v", snap)
 			}
@@ -1113,14 +1192,14 @@ func TestCollectLiveBadOptions(t *testing.T) {
 		{"path", func(o *LiveOptions) { o.KubeconfigPath = "" }},
 		{"context", func(o *LiveOptions) { o.Context = "" }},
 		{"namespaces", func(o *LiveOptions) { o.Scope.Namespaces = nil }},
-		{"too-many-namespaces", func(o *LiveOptions) { o.Scope.Namespaces = slices.Repeat([]string{"ns-a"}, 65) }},
+		{"too-many-namespaces", func(o *LiveOptions) { o.Scope.Namespaces = slices.Repeat([]string{"ns-a"}, maxLiveNamespaces+1) }},
 		{"namespace-format", func(o *LiveOptions) { o.Scope.Namespaces = []string{"Not/valid"} }},
 		{"selector", func(o *LiveOptions) { o.Scope.PodLabelSelector = "app===" }},
-		{"timeout", func(o *LiveOptions) { o.Budgets.Timeout = MaxLiveTimeout + 1 }},
-		{"requests", func(o *LiveOptions) { o.Budgets.MaxRequests = MaxLiveRequests + 1 }},
-		{"bytes", func(o *LiveOptions) { o.Budgets.MaxBytes = MaxLiveBytes + 1 }},
-		{"page-size", func(o *LiveOptions) { o.Budgets.PageSize = MaxLivePageSize + 1 }},
-		{"pages", func(o *LiveOptions) { o.Budgets.MaxPages = MaxLivePages + 1 }},
+		{"timeout", func(o *LiveOptions) { o.Budgets.Timeout = maxLiveTimeout + 1 }},
+		{"requests", func(o *LiveOptions) { o.Budgets.MaxRequests = maxLiveRequests + 1 }},
+		{"bytes", func(o *LiveOptions) { o.Budgets.MaxBytes = maxLiveBytes + 1 }},
+		{"page-size", func(o *LiveOptions) { o.Budgets.PageSize = maxLivePageSize + 1 }},
+		{"pages", func(o *LiveOptions) { o.Budgets.MaxPages = maxLivePages + 1 }},
 		{"negative", func(o *LiveOptions) { o.Budgets.Timeout = -1 }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1172,7 +1251,7 @@ func TestCollectLiveErrorPrecedence(t *testing.T) {
 			api.opts.Scope.Namespaces = []string{"ns-a", "ns-b"}
 			snap, err := CollectLive(ctx, api.opts)
 			assertLiveCode(t, err, e.CodeFetchFailed)
-			if snap == nil || snap.Coverage != CoveragePartial || !slices.Contains(snap.Gaps, Gap{Code: GapLiveRead, Detail: "namespace ns-a"}) || !slices.Contains(snap.Gaps, Gap{Code: GapLiveRead, Detail: "namespace ns-b"}) {
+			if snap == nil || snap.Coverage != CoverageUnavailable || !slices.Contains(snap.Gaps, Gap{Code: gapLiveRead, Detail: "namespace ns-a"}) || !slices.Contains(snap.Gaps, Gap{Code: gapLiveRead, Detail: "namespace ns-b"}) {
 				t.Fatal("multiple causes not retained")
 			}
 		})
@@ -1195,7 +1274,7 @@ func TestLiveTransportConfiguration(t *testing.T) {
 	}
 	defer c.close()
 	tr := c.transport
-	if tr.Proxy != nil || !tr.DisableKeepAlives || !tr.DisableCompression || tr.TLSClientConfig.MinVersion != tls.VersionTLS12 || tr.TLSClientConfig.RootCAs == nil || tr.TLSHandshakeTimeout <= 0 || tr.ResponseHeaderTimeout <= 0 {
+	if tr.Proxy != nil || !tr.DisableKeepAlives || !tr.DisableCompression || tr.TLSClientConfig.MinVersion != tls.VersionTLS12 || tr.TLSClientConfig.RootCAs == nil || tr.TLSHandshakeTimeout <= 0 || tr.ResponseHeaderTimeout <= 0 || tr.MaxResponseHeaderBytes != 64<<10 {
 		t.Fatal("unsafe transport configuration")
 	}
 	// A second request after the wire budget is spent cannot reach the transport.
@@ -1253,7 +1332,7 @@ func TestCollectLiveUnavailable(t *testing.T) {
 				if snap == nil || len(snap.Containers) != 1 || snap.Coverage != CoveragePartial || snap.Containers[0].Node != (Node{Name: "node-1"}) {
 					t.Fatalf("scheduled node name or partial facts lost: %+v", snap)
 				}
-				if !slices.Contains(snap.Gaps, Gap{Code: GapLiveRead, Detail: "nodes"}) || slices.ContainsFunc(snap.Gaps, func(g Gap) bool { return g.Code == GapNodeMissing }) {
+				if !slices.Contains(snap.Gaps, Gap{Code: gapLiveRead, Detail: "nodes"}) || slices.ContainsFunc(snap.Gaps, func(g Gap) bool { return g.Code == gapNodeMissing }) {
 					t.Fatal("failed node list must retain its read gap without claiming a missing node")
 				}
 			}
@@ -1291,7 +1370,7 @@ func TestCollectLiveContentType(t *testing.T) {
 			})
 			snap, err := CollectLive(context.Background(), api.opts)
 			assertLiveCode(t, err, e.CodeFetchFailed)
-			if snap == nil || len(snap.Live.Nodes) != 2 || snap.Coverage != CoveragePartial {
+			if snap == nil || len(snap.Live.Nodes) != 2 || snap.Coverage != CoverageUnavailable {
 				t.Fatal("content type failure lost facts")
 			}
 		})
@@ -1331,7 +1410,7 @@ func TestLiveJSONValidationOnRetry(t *testing.T) {
 	})
 	snap, err := CollectLive(context.Background(), api.opts)
 	assertLiveCode(t, err, e.CodeFetchFailed)
-	if snap == nil || snap.Coverage != CoveragePartial || attempts.Load() != 1 {
+	if snap == nil || snap.Coverage != CoverageUnavailable || attempts.Load() != 1 {
 		t.Fatal("ambiguous retry response accepted")
 	}
 }
@@ -1520,7 +1599,11 @@ func TestCollectLiveAPIVersion(t *testing.T) {
 				})
 				snap, err := CollectLive(context.Background(), api.opts)
 				assertLiveCode(t, err, e.CodeFetchFailed)
-				if snap == nil || snap.Coverage != CoveragePartial {
+				coverage := CoveragePartial
+				if resource == "pods" {
+					coverage = CoverageUnavailable
+				}
+				if snap == nil || snap.Coverage != coverage {
 					t.Fatalf("version failure lost: %+v", snap)
 				}
 				switch resource {
@@ -1573,7 +1656,11 @@ func TestCollectLiveListResourceVersion(t *testing.T) {
 				})
 				snap, err := CollectLive(context.Background(), api.opts)
 				assertLiveCode(t, err, e.CodeFetchFailed)
-				if snap == nil || snap.Coverage != CoveragePartial || snap.Live.ClusterUID != "cluster-uid" {
+				coverage := CoveragePartial
+				if resource == "pods" && failure == "missing-first" {
+					coverage = CoverageUnavailable
+				}
+				if snap == nil || snap.Coverage != coverage || snap.Live.ClusterUID != "cluster-uid" {
 					t.Fatalf("list version failure lost: %+v", snap)
 				}
 				if resource == "nodes" {
@@ -1867,7 +1954,7 @@ func TestLiveFinishContextAfterSort(t *testing.T) {
 		{"duplicate", context.DeadlineExceeded, e.CodeTimeout, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			interrupted := Gap{Code: GapLiveRead, Detail: "collection interrupted"}
+			interrupted := Gap{Code: gapLiveRead, Detail: "collection interrupted"}
 			sorted := []Gap{{Code: "aaa"}, {Code: "zzz"}}
 			gaps := []Gap{sorted[1], sorted[0], sorted[1]}
 			if tc.duplicate {
@@ -1875,7 +1962,7 @@ func TestLiveFinishContextAfterSort(t *testing.T) {
 				gaps = append(gaps, interrupted, interrupted)
 			}
 			s := &Snapshot{Live: &LiveMetadata{}, Gaps: gaps}
-			c := &liveCapture{s: s, client: &liveClient{warnings: &warningCount{}}, lists: 1}
+			c := &liveCapture{s: s, client: &liveClient{warnings: &warningCount{}}, podPages: 1}
 			ctx := liveFinalizationContext{Context: context.Background(), err: func() error {
 				// Expire only once the final gap sort and compaction have completed.
 				if reflect.DeepEqual(s.Gaps, sorted) {
@@ -1997,8 +2084,213 @@ func TestCollectLiveNodeIdentityRecheck(t *testing.T) {
 			if snap == nil || snap.Coverage != coverage || len(snap.Containers) != 1 || snap.Containers[0].Node != want || lists.Load() != wantLists || api.hitCount() != wantHits {
 				t.Fatalf("node identity recheck failed: %+v", snap)
 			}
-			if field != "unchanged" && !slices.ContainsFunc(snap.Gaps, func(g Gap) bool { return g.Code == GapNodeIdentityChanged }) {
+			if field != "unchanged" && !slices.ContainsFunc(snap.Gaps, func(g Gap) bool { return g.Code == gapNodeIdentityChanged }) {
 				t.Fatal("node identity gap missing")
+			}
+		})
+	}
+}
+
+func TestCollectLiveRuntimeGapAndReadFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		unavailable bool
+		code        e.Code
+		coverage    Coverage
+	}{
+		{"runtime-gap", false, "", CoverageComplete},
+		{"runtime-gap-and-503", true, e.CodeUnavailable, CoveragePartial},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
+				switch r.URL.Path {
+				case "/api/v1/namespaces/ns-a/pods":
+					running := strings.Replace(livePod("ns-a", "running", digestA), `"status":{`, `"status":{"phase":"Running",`, 1)
+					creating := strings.Replace(livePod("ns-a", "creating", ""), `"imageID":""`, `"imageID":"","state":{"waiting":{"reason":"ContainerCreating"}}`, 1)
+					testJSON(w, 200, livePodList(running+","+creating, ""))
+					return true
+				case "/api/v1/namespaces/ns-b/pods":
+					if tc.unavailable {
+						testJSON(w, 503, `{"kind":"Status","code":503}`)
+						return true
+					}
+				}
+				return false
+			})
+			if tc.unavailable {
+				api.opts.Scope.Namespaces = []string{"ns-a", "ns-b"}
+			}
+			snap, err := CollectLive(context.Background(), api.opts)
+			assertLiveCode(t, err, tc.code)
+			if snap == nil || snap.Coverage != tc.coverage || len(snap.Containers) != 2 || !slices.ContainsFunc(snap.Gaps, func(g Gap) bool { return g.Code == GapRuntimeIdentityAbsent }) {
+				t.Fatalf("runtime gap changed capture failure or coverage: %+v", snap)
+			}
+		})
+	}
+}
+
+func TestCollectLiveNoPodPages(t *testing.T) {
+	for _, status := range []int{403, 503} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
+				if !strings.HasSuffix(r.URL.Path, "/pods") {
+					return false
+				}
+				testJSON(w, status, fmt.Sprintf(`{"kind":"Status","code":%d}`, status))
+				return true
+			})
+			api.opts.Scope.Namespaces = []string{"ns-a", "ns-b"}
+			snap, err := CollectLive(context.Background(), api.opts)
+			code := e.CodeFetchFailed
+			if status == 503 {
+				code = e.CodeUnavailable
+			}
+			assertLiveCode(t, err, code)
+			if snap == nil || snap.Coverage != CoverageUnavailable || len(snap.Live.Nodes) != 2 || len(snap.Containers) != 0 || api.hitCount() != 5 {
+				t.Fatalf("Node pages inflated workload coverage: %+v", snap)
+			}
+		})
+	}
+}
+
+func TestCollectLiveResponseHeaders(t *testing.T) {
+	for _, size := range []int{8 << 10, (64 << 10) + 1} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, _ *http.Request) bool {
+				w.Header().Set("X-Synthetic-Padding", strings.Repeat("x", size))
+				return false
+			})
+			api.opts.Budgets.MaxBytes = int64(len(liveNamespace) + 2*len(liveNodeList) + len(livePodList(livePod("ns-a", "pod-1", "containerd://registry.example/app@"+digestA), "")))
+			snap, err := CollectLive(context.Background(), api.opts)
+			code, coverage := e.Code(""), CoverageComplete
+			if size > 64<<10 {
+				code, coverage = e.CodeUnavailable, CoverageUnavailable
+			}
+			assertLiveCode(t, err, code)
+			if snap == nil || snap.Coverage != coverage {
+				t.Fatalf("header bound or body-only accounting failed: %+v", snap)
+			}
+		})
+	}
+}
+
+type liveEndlessReader struct{ bytes int }
+
+func (r *liveEndlessReader) Read(p []byte) (int, error) {
+	clear(p)
+	r.bytes += len(p)
+	return len(p), nil
+}
+
+func TestLiveBodyEndlessReader(t *testing.T) {
+	for _, limit := range []int64{1, 512, 4096} {
+		t.Run(fmt.Sprint(limit), func(t *testing.T) {
+			source := &liveEndlessReader{}
+			guard := &liveRoundTripper{budgets: LiveBudgets{MaxBytes: limit}}
+			body := &liveBody{ReadCloser: io.NopCloser(source), guard: guard}
+			_, err := io.ReadAll(body)
+			assertLiveCode(t, err, e.CodeFetchFailed)
+			if int64(source.bytes) != limit+1 || guard.bytes != limit+1 {
+				t.Fatalf("read %d bytes beyond budget %d", source.bytes, limit)
+			}
+			_, err = body.Read(make([]byte, 1024))
+			assertLiveCode(t, err, e.CodeFetchFailed)
+			if int64(source.bytes) != limit+1 {
+				t.Fatal("read continued after byte budget failure")
+			}
+		})
+	}
+}
+
+func TestCollectLiveExactListBudgetStopsRequests(t *testing.T) {
+	for _, resource := range []string{"nodes", "pods"} {
+		t.Run(resource, func(t *testing.T) {
+			api := newTestLiveAPI(t, "token", nil)
+			limit, hits, containers := len(liveNamespace)+len(liveNodeList), 2, 0
+			if resource == "pods" {
+				limit += len(livePodList(livePod("ns-a", "pod-1", "containerd://registry.example/app@"+digestA), ""))
+				hits, containers = 3, 1
+			}
+			api.opts.Budgets.MaxBytes = int64(limit)
+			api.opts.Scope.Namespaces = []string{"ns-a", "ns-b"}
+			snap, err := CollectLive(context.Background(), api.opts)
+			assertLiveCode(t, err, e.CodeFetchFailed)
+			if snap == nil || snap.Coverage != CoverageLimited || api.hitCount() != hits || len(snap.Containers) != containers {
+				t.Fatalf("request sent after exact list byte limit: hits=%d snapshot=%+v", api.hitCount(), snap)
+			}
+		})
+	}
+}
+
+func TestCollectLiveTLSServerName(t *testing.T) {
+	for _, valid := range []bool{true, false} {
+		t.Run(fmt.Sprint(valid), func(t *testing.T) {
+			api := newTestLiveAPI(t, "token", nil)
+			name := "wrong.example.invalid"
+			if valid {
+				if len(api.server.Certificate().DNSNames) == 0 {
+					t.Fatal("test certificate has no DNS SAN")
+				}
+				name = api.server.Certificate().DNSNames[0]
+			}
+			api.cluster()["tls-server-name"] = name
+			api.writeConfig(t)
+			snap, err := CollectLive(context.Background(), api.opts)
+			code, coverage, hits := e.Code(""), CoverageComplete, 4
+			if !valid {
+				code, coverage, hits = e.CodeFetchFailed, CoverageUnavailable, 0
+			}
+			assertLiveCode(t, err, code)
+			if snap == nil || snap.Coverage != coverage || api.hitCount() != hits {
+				t.Fatalf("TLS server name verification failed: %+v", snap)
+			}
+		})
+	}
+}
+
+func TestCollectLiveDuplicateContainerKey(t *testing.T) {
+	for _, group := range []string{"containers", "initContainers", "ephemeralContainers"} {
+		for _, image := range []string{"app:v1", "app:v2", ""} {
+			t.Run(group+"/"+image, func(t *testing.T) {
+				api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
+					if !strings.HasSuffix(r.URL.Path, "/pods") {
+						return false
+					}
+					regular := `"containers":[{"name":"regular","image":"app:v1"}],`
+					if group == "containers" {
+						regular = ""
+					}
+					pod := `{"metadata":{"name":"duplicate","namespace":"ns-a","uid":"duplicate-uid"},"spec":{` + regular + `"` + group + `":[{"name":"duplicate","image":"app:v1"},{"name":"duplicate","image":` + strconvQuote(image) + `}]}}`
+					testJSON(w, 200, livePodList(livePod("ns-a", "first", digestA)+","+pod, ""))
+					return true
+				})
+				snap, err := CollectLive(context.Background(), api.opts)
+				assertLiveCode(t, err, e.CodeFetchFailed)
+				if snap == nil || snap.Coverage != CoveragePartial || !slices.ContainsFunc(snap.Containers, func(row ContainerImage) bool { return row.Pod == "first" }) || slices.ContainsFunc(snap.Containers, func(row ContainerImage) bool { return row.Container == "duplicate" }) {
+					t.Fatalf("duplicate key accepted or earlier facts lost: %+v", snap)
+				}
+			})
+		}
+	}
+}
+
+func TestLiveAdmissionRefusalReason(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		stage   kubeprofile.Stage
+		refusal *kubeprofile.Refusal
+		code    e.Code
+	}{
+		{"open", kubeprofile.StageOpen, kubeprofile.ErrNotPrivate, e.CodeUnpinnedInput},
+		{"read", kubeprofile.StageRead, kubeprofile.ErrByteBudget, e.CodeVerifyFailed},
+		{"profile", kubeprofile.StageProfile, kubeprofile.ErrContext, e.CodeVerifyFailed},
+		{"unsupported-platform-open", kubeprofile.StageOpen, kubeprofile.ErrUnsupportedPlatform, e.CodeUnpinnedInput},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := liveAdmissionFailure(context.Background(), &kubeprofile.AdmissionError{Stage: tc.stage, Err: tc.refusal})
+			assertLiveCode(t, err, tc.code)
+			if !strings.Contains(err.Error(), tc.refusal.Reason) {
+				t.Fatalf("static refusal reason lost: %v", err)
 			}
 		})
 	}

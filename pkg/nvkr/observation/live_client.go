@@ -127,8 +127,10 @@ func newLiveClient(raw []byte, scope LiveScope, budgets LiveBudgets) (*liveClien
 		Proxy: nil, TLSClientConfig: tlsConfig,
 		// A fresh connection per attempt prevents transport-internal GET replays.
 		DisableKeepAlives: true, DisableCompression: true,
-		DialContext:         (&net.Dialer{Timeout: budgets.Timeout}).DialContext,
-		TLSHandshakeTimeout: budgets.Timeout, ResponseHeaderTimeout: budgets.Timeout,
+		// Proposal: headers have a fixed 64 KiB ceiling, separate from body bytes.
+		MaxResponseHeaderBytes: 64 << 10,
+		DialContext:            (&net.Dialer{Timeout: budgets.Timeout}).DialContext,
+		TLSHandshakeTimeout:    budgets.Timeout, ResponseHeaderTimeout: budgets.Timeout,
 	}
 	warnings := &warningCount{}
 	guard := &liveRoundTripper{base: transport, host: target.Host, prefix: strings.TrimRight(target.Path, "/"), scope: scope, budgets: budgets, token: user.Token, warnings: warnings}

@@ -19,21 +19,22 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/kubeprofile"
 )
 
-// LiveAssertion is the proposal assertion for facts read directly from the API.
-const LiveAssertion = "live-observed"
+// liveAssertion is the proposal assertion for facts read directly from the API.
+const liveAssertion = "live-observed"
 
 // Default and maximum live budgets are proposal values pending owner ratification.
 const (
-	DefaultLiveTimeout  = 30 * time.Second
-	MaxLiveTimeout      = 2 * time.Minute
-	DefaultLiveRequests = 64
-	MaxLiveRequests     = 256
-	DefaultLiveBytes    = 16 << 20
-	MaxLiveBytes        = 32 << 20
-	DefaultLivePageSize = 250
-	MaxLivePageSize     = 500
-	DefaultLivePages    = 20
-	MaxLivePages        = 20
+	defaultLiveTimeout  = 30 * time.Second
+	maxLiveTimeout      = 2 * time.Minute
+	defaultLiveRequests = 64
+	maxLiveRequests     = 256
+	defaultLiveBytes    = 16 << 20
+	maxLiveBytes        = 32 << 20
+	defaultLivePageSize = 250
+	maxLivePageSize     = 500
+	defaultLivePages    = 20
+	maxLivePages        = 20
+	maxLiveNamespaces   = 64
 )
 
 // LiveScope fixes the namespaces and optional Pod selector before collection.
@@ -94,11 +95,11 @@ type LiveOperation struct {
 
 // Proposal gap names describe live failures without retaining server messages.
 const (
-	GapLiveRead            = "live-read-failed"
-	GapNodeMissing         = "node-missing"
-	GapLiveBudget          = "live-budget-exhausted"
-	GapTargetVerification  = "target-verification-failed"
-	GapNodeIdentityChanged = "node-identity-changed"
+	gapLiveRead            = "live-read-failed"
+	gapNodeMissing         = "node-missing"
+	gapLiveBudget          = "live-budget-exhausted"
+	gapTargetVerification  = "target-verification-failed"
+	gapNodeIdentityChanged = "node-identity-changed"
 )
 
 // CollectLive reads the admitted target into the same image projection as imports.
@@ -114,9 +115,9 @@ func CollectLive(ctx context.Context, opts LiveOptions) (*Snapshot, error) {
 		return nil, e.Wrap(e.CodeTimeout, err, "observation: canceled before admission")
 	}
 	if opts.Budgets.Timeout == 0 {
-		opts.Budgets.Timeout = DefaultLiveTimeout
+		opts.Budgets.Timeout = defaultLiveTimeout
 	}
-	if opts.Budgets.Timeout < 0 || opts.Budgets.Timeout > MaxLiveTimeout {
+	if opts.Budgets.Timeout < 0 || opts.Budgets.Timeout > maxLiveTimeout {
 		return nil, e.New(e.CodeUsage, "observation: invalid live options")
 	}
 	ctx, cancel := context.WithTimeout(ctx, opts.Budgets.Timeout)
@@ -144,7 +145,7 @@ func CollectLive(ctx context.Context, opts LiveOptions) (*Snapshot, error) {
 		return nil, err
 	}
 	defer client.close()
-	s := &Snapshot{Assertion: LiveAssertion, Projection: ProjectionVersion, Live: &LiveMetadata{Target: o.Context, Scope: o.Scope, StartedAt: o.Now().UTC()}}
+	s := &Snapshot{Assertion: liveAssertion, Projection: ProjectionVersion, Live: &LiveMetadata{Target: o.Context, Scope: o.Scope, StartedAt: o.Now().UTC()}}
 	c := &liveCapture{s: s, client: client, nodes: map[string]Node{}, conflictedNodes: map[string]bool{}, rows: map[[5]string]ContainerImage{}}
 	s.Live.Operations = append(s.Live.Operations, LiveOperation{Resource: "namespaces", Verb: "get", Namespace: "kube-system"})
 	var ns corev1.Namespace
@@ -156,18 +157,18 @@ func CollectLive(ctx context.Context, opts LiveOptions) (*Snapshot, error) {
 		err = liveFailure("cluster UID is missing or oversized")
 	}
 	if err != nil {
-		c.fail(err, GapLiveRead, "kube-system namespace")
+		c.fail(err, gapLiveRead, "kube-system namespace")
 		if o.ExpectedClusterUID != "" {
 			c.unavailable = true
 			for _, name := range o.Scope.Namespaces {
-				c.gap(GapLiveRead, "unread namespace "+name)
+				c.gap(gapLiveRead, "unread namespace "+name)
 			}
 			return c.finish(ctx, o.Now)
 		}
 	} else {
 		if o.ExpectedClusterUID != "" && string(ns.UID) != o.ExpectedClusterUID {
 			c.unavailable = true
-			c.fail(e.New(e.CodeVerifyFailed, "observation: target cluster UID differs"), GapTargetVerification, "target cluster UID differs")
+			c.fail(e.New(e.CodeVerifyFailed, "observation: target cluster UID differs"), gapTargetVerification, "target cluster UID differs")
 			return c.finish(ctx, o.Now)
 		}
 		s.Live.ClusterUID = string(ns.UID)
@@ -185,7 +186,7 @@ func admitLiveOptions(ctx context.Context, o LiveOptions) (LiveOptions, error) {
 		return o, e.Wrap(e.CodeTimeout, err, "observation: option admission interrupted")
 	}
 	bad := func() (LiveOptions, error) { return o, e.New(e.CodeUsage, "observation: invalid live options") }
-	if o.KubeconfigPath == "" || o.Context == "" || len(o.Scope.Namespaces) == 0 || len(o.Scope.Namespaces) > 64 || !liveFields(o.Context, o.ExpectedClusterUID, o.Scope.PodLabelSelector) {
+	if o.KubeconfigPath == "" || o.Context == "" || len(o.Scope.Namespaces) == 0 || len(o.Scope.Namespaces) > maxLiveNamespaces || !liveFields(o.Context, o.ExpectedClusterUID, o.Scope.PodLabelSelector) {
 		return bad()
 	}
 	o.Scope.Namespaces = slices.Clone(o.Scope.Namespaces)
@@ -204,21 +205,21 @@ func admitLiveOptions(ctx context.Context, o LiveOptions) (LiveOptions, error) {
 	}
 	b := &o.Budgets
 	if b.Timeout == 0 {
-		b.Timeout = DefaultLiveTimeout
+		b.Timeout = defaultLiveTimeout
 	}
 	if b.MaxRequests == 0 {
-		b.MaxRequests = DefaultLiveRequests
+		b.MaxRequests = defaultLiveRequests
 	}
 	if b.MaxBytes == 0 {
-		b.MaxBytes = DefaultLiveBytes
+		b.MaxBytes = defaultLiveBytes
 	}
 	if b.PageSize == 0 {
-		b.PageSize = DefaultLivePageSize
+		b.PageSize = defaultLivePageSize
 	}
 	if b.MaxPages == 0 {
-		b.MaxPages = DefaultLivePages
+		b.MaxPages = defaultLivePages
 	}
-	if b.Timeout < 0 || b.Timeout > MaxLiveTimeout || b.MaxRequests < 0 || b.MaxRequests > MaxLiveRequests || b.MaxBytes < 0 || b.MaxBytes > MaxLiveBytes || b.PageSize < 0 || b.PageSize > MaxLivePageSize || b.MaxPages < 0 || b.MaxPages > MaxLivePages {
+	if b.Timeout < 0 || b.Timeout > maxLiveTimeout || b.MaxRequests < 0 || b.MaxRequests > maxLiveRequests || b.MaxBytes < 0 || b.MaxBytes > maxLiveBytes || b.PageSize < 0 || b.PageSize > maxLivePageSize || b.MaxPages < 0 || b.MaxPages > maxLivePages {
 		return bad()
 	}
 	if o.Now == nil {
@@ -230,15 +231,13 @@ func admitLiveOptions(ctx context.Context, o LiveOptions) (LiveOptions, error) {
 func admitLiveEnvironment(env []string) error {
 	// ADR-29: "Do not mutate global environment, transport or warning handlers."
 	// The exact credential list for the generated qualify step needs owner confirmation.
-	// factory/source_fetch.go:187-189: key == "NVKR_CREDENTIAL" || key == "NVKR_REGISTRY_USER" || key == "GITHUB_TOKEN" || key == "GH_TOKEN"
-	// and key == "DOCKER_CONFIG" || key == "REGISTRY_AUTH_FILE".
-	// factory/github.go:679: return map[string]string{"NVKR_CREDENTIAL": "${{ secrets." + secret + " }}", "NVKR_REGISTRY_USER": user}, nil
-	// qualification/generate.go:309: fmt.Fprintln(&top, "          NVKR_CI_STORAGE_TOKEN: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}")
-	// qualification/generate.go:310: fmt.Fprintln(&top, "          NVKR_CI_STORAGE_USER: ${{ vars.NVKR_CI_STORAGE_READ_USER }}")
-	// qualification/generate.go:305,307 exports "NVKR_GITHUB_TOKEN: ${{ github.token }}",
-	// "NVKR_REGISTRY_USER: ${{ vars.NVKR_DEV_REGISTRY_WRITE_USER }}" / "NVKR_REGISTRY_USER: ${{ vars.NVKR_REGISTRY_WRITE_USER }}",
-	// "NVKR_REGISTRY_PASSWORD: ${{ secrets.NVKR_DEV_REGISTRY_WRITE }}" / "NVKR_REGISTRY_PASSWORD: ${{ secrets.NVKR_REGISTRY_WRITE }}".
-	// factory/source_fetch.go:189: strings.HasPrefix(key, "NVKR_PIN_SOURCE_TOKEN_") || strings.HasPrefix(key, "ACTIONS_ID_TOKEN_")
+	// factory/source_fetch.go checks NVKR_CREDENTIAL, NVKR_REGISTRY_USER,
+	// GITHUB_TOKEN, GH_TOKEN, DOCKER_CONFIG, REGISTRY_AUTH_FILE,
+	// NVKR_PIN_SOURCE_TOKEN_ and ACTIONS_ID_TOKEN_ credentials.
+	// factory/github.go supplies NVKR_CREDENTIAL and NVKR_REGISTRY_USER.
+	// qualification/generate.go exports NVKR_GITHUB_TOKEN, NVKR_REGISTRY_USER,
+	// NVKR_REGISTRY_PASSWORD, NVKR_CI_STORAGE_TOKEN and NVKR_CI_STORAGE_USER
+	// in the generated qualify step.
 	for _, entry := range env {
 		name, _, _ := strings.Cut(entry, "=")
 		name = strings.ToUpper(name)
@@ -271,14 +270,13 @@ func liveAdmissionFailure(ctx context.Context, err error) error {
 	var admission *kubeprofile.AdmissionError
 	code := e.CodeVerifyFailed
 	if errors.As(err, &admission) {
-		switch admission.Stage {
-		case kubeprofile.StageOpen:
+		if admission.Stage == kubeprofile.StageOpen {
 			code = e.CodeUnpinnedInput
-		case kubeprofile.StageProfile:
-			if errors.Is(admission.Err, kubeprofile.ErrUnsupportedPlatform) {
-				code = e.CodeEngineCapability
-			}
 		}
+	}
+	var refusal *kubeprofile.Refusal
+	if errors.As(err, &refusal) {
+		return e.New(code, "observation: private kubeconfig admission failed: %s", refusal.Reason)
 	}
 	return e.New(code, "observation: private kubeconfig admission failed")
 }
@@ -303,7 +301,7 @@ type liveCapture struct {
 	cause           error
 	limited         bool
 	unavailable     bool
-	lists           int
+	podPages        int
 }
 
 func (c *liveCapture) gap(code, detail string) {
@@ -328,7 +326,7 @@ func (c *liveCapture) list(ctx context.Context, resource, namespace string) {
 		path = "/api/v1/namespaces/" + namespace + "/pods"
 	}
 	if err := c.client.ready(ctx); err != nil {
-		c.fail(err, GapLiveRead, "unread "+target)
+		c.fail(err, gapLiveRead, "unread "+target)
 		return
 	}
 	c.s.Live.Operations = append(c.s.Live.Operations, LiveOperation{Resource: resource, Verb: "list", Namespace: namespace})
@@ -339,12 +337,12 @@ func (c *liveCapture) list(ctx context.Context, resource, namespace string) {
 	seen := map[string]bool{}
 	selector, err := labels.Parse(c.s.Live.Scope.PodLabelSelector)
 	if err != nil {
-		c.fail(liveFailure("invalid frozen Pod selector"), GapLiveRead, target)
+		c.fail(liveFailure("invalid frozen Pod selector"), gapLiveRead, target)
 		return
 	}
 	for page := 0; ; page++ {
 		if page == c.client.budgets.MaxPages {
-			c.fail(newLiveBudgetError("pages"), GapLiveBudget, target)
+			c.fail(newLiveBudgetError("pages"), gapLiveBudget, target)
 			return
 		}
 		query := map[string]string{"limit": c.client.pageSize()}
@@ -386,7 +384,7 @@ func (c *liveCapture) list(ctx context.Context, resource, namespace string) {
 					if old, ok := c.nodes[node.Name]; ok && old != node {
 						delete(c.nodes, node.Name)
 						c.conflictedNodes[node.Name] = true
-						c.fail(liveFailure("conflicting duplicate node identity"), GapLiveRead, "nodes")
+						c.fail(liveFailure("conflicting duplicate node identity"), gapLiveRead, "nodes")
 						continue
 					}
 					c.nodes[node.Name] = node
@@ -422,16 +420,18 @@ func (c *liveCapture) list(ctx context.Context, resource, namespace string) {
 			}
 		}
 		if decoded && liveFields(version, next) {
-			c.lists++
+			if resource == "pods" {
+				c.podPages++
+			}
 			c.s.Live.Lists[index].Pages++
 			c.s.Live.Lists[index].ResourceVersions = append(c.s.Live.Lists[index].ResourceVersions, version)
 		}
 		if err != nil {
-			c.fail(err, GapLiveRead, target)
+			c.fail(err, gapLiveRead, target)
 			return
 		}
 		if !liveFields(version, next) {
-			c.fail(liveFailure("list metadata exceeds limit"), GapLiveRead, target)
+			c.fail(liveFailure("list metadata exceeds limit"), gapLiveRead, target)
 			return
 		}
 		listVersion = version
@@ -442,7 +442,7 @@ func (c *liveCapture) list(ctx context.Context, resource, namespace string) {
 			return
 		}
 		if seen[next] {
-			c.fail(liveFailure("repeated continue token"), GapLiveRead, target)
+			c.fail(liveFailure("repeated continue token"), gapLiveRead, target)
 			return
 		}
 		seen[next] = true
@@ -461,7 +461,7 @@ func (c *liveCapture) projectPod(ctx context.Context, p corev1.Pod) error {
 	if p.Spec.NodeName != "" && node.Name == "" {
 		node.Name = p.Spec.NodeName
 		if c.nodesComplete && !c.conflictedNodes[p.Spec.NodeName] {
-			c.fail(liveFailure("scheduled node is missing"), GapNodeMissing, "scheduled node absent from observed Nodes")
+			c.fail(liveFailure("scheduled node is missing"), gapNodeMissing, "scheduled node absent from observed Nodes")
 		}
 	}
 	groups := []struct {
@@ -491,13 +491,19 @@ func (c *liveCapture) projectPod(ctx context.Context, p corev1.Pod) error {
 			m.imageID = status.ImageID
 			statuses[status.Name] = m
 		}
+		seen := make(map[string]bool, len(group.specs))
 		for _, spec := range group.specs {
 			if ctx.Err() != nil {
 				return e.Wrap(e.CodeTimeout, ctx.Err(), "observation: projection interrupted")
 			}
+			if spec.Name != "" && seen[spec.Name] {
+				c.rows[[5]string{p.Namespace, p.Name, string(p.UID), string(group.kind), spec.Name}] = ContainerImage{}
+				return liveFailure("duplicate container key within Pod")
+			}
 			if spec.Name == "" || spec.Image == "" {
 				return liveFailure("container name or requested image is missing")
 			}
+			seen[spec.Name] = true
 			row := ContainerImage{Namespace: p.Namespace, Pod: p.Name, PodUID: string(p.UID), ContainerType: group.kind, Container: spec.Name, RequestedImage: spec.Image, Node: node, Status: RowStatusMissing}
 			m := statuses[spec.Name]
 			matches, imageID := m.count, m.imageID
@@ -524,7 +530,7 @@ func (c *liveCapture) projectPod(ctx context.Context, p corev1.Pod) error {
 				if old != row {
 					// Keep the key as a tombstone so later pages cannot restore it.
 					c.rows[key] = ContainerImage{}
-					c.fail(liveFailure("conflicting duplicate container row"), GapLiveRead, "namespace "+p.Namespace)
+					c.fail(liveFailure("conflicting duplicate container row"), gapLiveRead, "namespace "+p.Namespace)
 				}
 				continue
 			}
@@ -542,9 +548,8 @@ func (c *liveCapture) projectPod(ctx context.Context, p corev1.Pod) error {
 func (c *liveCapture) recheckNodes(ctx context.Context) {
 	check := &liveCapture{s: c.s, client: c.client, nodes: map[string]Node{}, conflictedNodes: map[string]bool{}}
 	check.list(ctx, "nodes", "")
-	c.lists += check.lists
 	if check.cause != nil {
-		c.fail(check.cause, GapLiveRead, "node identity recheck")
+		c.fail(check.cause, gapLiveRead, "node identity recheck")
 	}
 	changed := map[string]bool{}
 	for name, node := range c.nodes {
@@ -553,9 +558,9 @@ func (c *liveCapture) recheckNodes(ctx context.Context) {
 		}
 		changed[name] = true
 		if check.cause == nil {
-			c.fail(liveFailure("node identity changed or is missing"), GapNodeIdentityChanged, "node identity changed or is missing")
+			c.fail(liveFailure("node identity changed or is missing"), gapNodeIdentityChanged, "node identity changed or is missing")
 		} else {
-			c.gap(GapNodeIdentityChanged, "node identity could not be rechecked")
+			c.gap(gapNodeIdentityChanged, "node identity could not be rechecked")
 		}
 	}
 	for key, row := range c.rows {
@@ -574,7 +579,7 @@ func (c *liveCapture) finish(ctx context.Context, now func() time.Time) (*Snapsh
 		if row != (ContainerImage{}) {
 			c.s.Containers = append(c.s.Containers, row)
 			if row.Status != RowObserved {
-				c.fail(liveFailure("runtime image identity is missing or ambiguous"), GapRuntimeIdentityAbsent, "container runtime identity was not observed")
+				c.gap(GapRuntimeIdentityAbsent, "container runtime identity was not observed")
 			}
 		}
 	}
@@ -592,7 +597,7 @@ func (c *liveCapture) finish(ctx context.Context, now func() time.Time) (*Snapsh
 	slices.SortFunc(c.s.Gaps, compareGaps)
 	c.s.Gaps = slices.Compact(c.s.Gaps)
 	if err := ctx.Err(); err != nil {
-		c.fail(e.Wrap(e.CodeTimeout, err, "observation: collection interrupted"), GapLiveRead, "collection interrupted")
+		c.fail(e.Wrap(e.CodeTimeout, err, "observation: collection interrupted"), gapLiveRead, "collection interrupted")
 		// Insert the appended gap in order without another finalization sort.
 		last := len(c.s.Gaps) - 1
 		gap := c.s.Gaps[last]
@@ -608,7 +613,7 @@ func (c *liveCapture) finish(ctx context.Context, now func() time.Time) (*Snapsh
 		c.s.Coverage = CoverageUnavailable
 	case c.limited:
 		c.s.Coverage = CoverageLimited
-	case c.lists == 0:
+	case c.podPages == 0:
 		c.s.Coverage = CoverageUnavailable
 	default:
 		c.s.Coverage = CoveragePartial

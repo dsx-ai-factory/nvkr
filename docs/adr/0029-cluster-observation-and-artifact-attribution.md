@@ -1,7 +1,7 @@
 # ADR-29 — Cluster observation and artifact attribution
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Design, with a partial implementation. Only the captured-snapshot reader exists; the standalone collection route is not implemented.
+- **Implementation maturity:** Design, with a partial implementation. The captured-snapshot reader and bounded live read library exist. Live read contract tests use fake TLS API servers only. There is no command, wire schema or real-cluster acceptance. The standalone collection route through a command is not implemented.
 - **Acceptance-test maturity:** No live acceptance for this decision.
 - **Deciders:** njhensley
 - **Index:** ADR-29 in the consolidated NVKR ADR set.
@@ -83,8 +83,9 @@ byte, time and request budgets, and the request budget counts every transport-le
 AICR's `GetKubeClientWithConfig` and image collector are not used for these reads, for the reasons under
 Alternatives considered, and AICR's client owner stays with the later inventory and agent routes under §4.
 
-The live client links only client-go `rest`, `util/flowcontrol` and the `k8s.io/api` core types, not the typed
-clientset or AICR client packages. The ADR-29 decider admits client-go because it is the standard Kubernetes
+The live client imports only client-go `rest` and `util/flowcontrol` and the `k8s.io/api` core types, not the typed
+clientset or AICR client packages. The response byte budget `MaxBytes` counts body bytes. The ADR-29 decider
+admits client-go because it is the standard Kubernetes
 client library and is licensed under Apache-2.0. AICR also uses it. This admission does not depend on the
 open decision on AICR Go-library imports. The pull request that implements the client adds client-go at
 v0.37.3 and raises `k8s.io/api` and `k8s.io/apimachinery` to v0.37.3, matching
