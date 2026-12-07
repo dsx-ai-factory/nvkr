@@ -94,7 +94,7 @@ func newLiveClient(raw []byte, scope LiveScope, budgets LiveBudgets) (*liveClien
 	}
 	cluster, user := config.Clusters[0].Cluster, config.Users[0].User
 	target, err := url.Parse(cluster.Server)
-	if err != nil {
+	if err != nil || !liveSafePath(target) {
 		return invalid()
 	}
 	ca, err := base64.StdEncoding.DecodeString(cluster.CA)
@@ -130,7 +130,7 @@ func newLiveClient(raw []byte, scope LiveScope, budgets LiveBudgets) (*liveClien
 		TLSHandshakeTimeout: budgets.Timeout, ResponseHeaderTimeout: budgets.Timeout,
 	}
 	warnings := &warningCount{}
-	guard := &liveRoundTripper{base: transport, host: target.Host, scope: scope, budgets: budgets, token: user.Token, warnings: warnings}
+	guard := &liveRoundTripper{base: transport, host: target.Host, prefix: strings.TrimRight(target.Path, "/"), scope: scope, budgets: budgets, token: user.Token, warnings: warnings}
 	httpClient := &http.Client{Transport: guard, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return liveFailure("redirect refused") }}
 	scheme := runtime.NewScheme()
 	serializer := jsonserializer.NewSerializerWithOptions(jsonserializer.DefaultMetaFactory, scheme, scheme, jsonserializer.SerializerOptions{})
@@ -169,7 +169,13 @@ func (c *liveClient) get(ctx context.Context, path string, query map[string]stri
 	// The transport owns content-type validation and request-local warnings.
 	raw, err := req.DoRaw(ctx)
 	if err != nil {
-		if failure := c.guard.failed(); failure != nil {
+		// Retry-After can consume the deadline without another transport call.
+		// Check spent budgets only for an interruption or an actual guard refusal.
+		failure := c.guard.failed()
+		if failure == nil && (ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+			failure = c.guard.ready(ctx)
+		}
+		if failure != nil && !e.Retryable(failure) {
 			return failure
 		}
 		var coded *e.Error
@@ -236,6 +242,7 @@ func (b *liveBudgetError) Unwrap() error { return b.error }
 type liveRoundTripper struct {
 	base     http.RoundTripper
 	host     string
+	prefix   string
 	scope    LiveScope
 	budgets  LiveBudgets
 	token    string
@@ -248,14 +255,12 @@ type liveRoundTripper struct {
 }
 
 func (g *liveRoundTripper) failed() error { g.mu.Lock(); defer g.mu.Unlock(); return g.failure }
+
 func (g *liveRoundTripper) ready(ctx context.Context) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.failure != nil {
 		return g.failure
-	}
-	if ctx.Err() != nil {
-		return e.Wrap(e.CodeTimeout, ctx.Err(), "observation: live read interrupted")
 	}
 	if g.requests >= g.budgets.MaxRequests {
 		g.failure = newLiveBudgetError("requests")
@@ -265,16 +270,16 @@ func (g *liveRoundTripper) ready(ctx context.Context) error {
 		g.failure = newLiveBudgetError("bytes")
 		return g.failure
 	}
+	if ctx.Err() != nil {
+		return e.Wrap(e.CodeTimeout, ctx.Err(), "observation: live read interrupted")
+	}
 	return nil
 }
 
-func (g *liveRoundTripper) allowed(req *http.Request) bool {
-	u := req.URL
-	if req.Method != http.MethodGet || u.Scheme != "https" || u.Host != g.host || u.User != nil || u.Fragment != "" {
-		return false
-	}
+func liveSafePath(u *url.URL) bool {
 	// Refuse encoded slashes and dot segments before matching the exact path.
-	if strings.Contains(strings.ToLower(u.EscapedPath()), "%2f") {
+	escaped := strings.ToLower(u.EscapedPath())
+	if strings.Contains(escaped, "%2f") || strings.Contains(escaped, "%5c") || strings.Contains(u.Path, `\`) {
 		return false
 	}
 	for _, segment := range strings.Split(u.Path, "/") {
@@ -282,17 +287,29 @@ func (g *liveRoundTripper) allowed(req *http.Request) bool {
 			return false
 		}
 	}
+	return true
+}
+
+func (g *liveRoundTripper) allowed(req *http.Request) bool {
+	u := req.URL
+	if req.Method != http.MethodGet || u.Scheme != "https" || u.Host != g.host || u.User != nil || u.Fragment != "" || !liveSafePath(u) {
+		return false
+	}
+	path, ok := strings.CutPrefix(u.Path, g.prefix)
+	if !ok {
+		return false
+	}
 	q, err := url.ParseQuery(u.RawQuery)
 	if err != nil {
 		return false
 	}
-	if u.Path == "/api/v1/namespaces/kube-system" {
+	if path == "/api/v1/namespaces/kube-system" {
 		return u.RawQuery == ""
 	}
 	pods := false
-	if u.Path != "/api/v1/nodes" {
+	if path != "/api/v1/nodes" {
 		for _, ns := range g.scope.Namespaces {
-			if u.Path == "/api/v1/namespaces/"+ns+"/pods" {
+			if path == "/api/v1/namespaces/"+ns+"/pods" {
 				pods = true
 				break
 			}
@@ -361,6 +378,9 @@ func (g *liveRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) 
 	media, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if err != nil || media != "application/json" {
 		_ = resp.Body.Close()
+		if resp.StatusCode >= http.StatusInternalServerError {
+			return nil, errors.New("API response is not application/json")
+		}
 		failure := liveFailure("API response is not application/json")
 		g.mu.Lock()
 		g.failure = failure

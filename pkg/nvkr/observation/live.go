@@ -68,6 +68,7 @@ type LiveOptions struct {
 type LiveMetadata struct {
 	Target          string
 	ClusterUID      string
+	StartedAt       time.Time
 	Scope           LiveScope
 	Lists           []LiveList
 	Nodes           []Node
@@ -93,9 +94,11 @@ type LiveOperation struct {
 
 // Proposal gap names describe live failures without retaining server messages.
 const (
-	GapLiveRead    = "live-read-failed"
-	GapNodeMissing = "node-missing"
-	GapLiveBudget  = "live-budget-exhausted"
+	GapLiveRead            = "live-read-failed"
+	GapNodeMissing         = "node-missing"
+	GapLiveBudget          = "live-budget-exhausted"
+	GapTargetVerification  = "target-verification-failed"
+	GapNodeIdentityChanged = "node-identity-changed"
 )
 
 // CollectLive reads the admitted target into the same image projection as imports.
@@ -141,7 +144,7 @@ func CollectLive(ctx context.Context, opts LiveOptions) (*Snapshot, error) {
 		return nil, err
 	}
 	defer client.close()
-	s := &Snapshot{Assertion: LiveAssertion, Projection: ProjectionVersion, Live: &LiveMetadata{Target: o.Context, Scope: o.Scope}}
+	s := &Snapshot{Assertion: LiveAssertion, Projection: ProjectionVersion, Live: &LiveMetadata{Target: o.Context, Scope: o.Scope, StartedAt: o.Now().UTC()}}
 	c := &liveCapture{s: s, client: client, nodes: map[string]Node{}, conflictedNodes: map[string]bool{}, rows: map[[5]string]ContainerImage{}}
 	s.Live.Operations = append(s.Live.Operations, LiveOperation{Resource: "namespaces", Verb: "get", Namespace: "kube-system"})
 	var ns corev1.Namespace
@@ -159,22 +162,22 @@ func CollectLive(ctx context.Context, opts LiveOptions) (*Snapshot, error) {
 			for _, name := range o.Scope.Namespaces {
 				c.gap(GapLiveRead, "unread namespace "+name)
 			}
-			return c.finish(o.Now)
+			return c.finish(ctx, o.Now)
 		}
 	} else {
-		s.Live.ClusterUID = string(ns.UID)
-		if o.ExpectedClusterUID != "" && s.Live.ClusterUID != o.ExpectedClusterUID {
-			return nil, e.New(e.CodeVerifyFailed, "observation: target cluster UID differs")
+		if o.ExpectedClusterUID != "" && string(ns.UID) != o.ExpectedClusterUID {
+			c.unavailable = true
+			c.fail(e.New(e.CodeVerifyFailed, "observation: target cluster UID differs"), GapTargetVerification, "target cluster UID differs")
+			return c.finish(ctx, o.Now)
 		}
+		s.Live.ClusterUID = string(ns.UID)
 	}
 	c.list(ctx, "nodes", "")
 	for _, name := range o.Scope.Namespaces {
 		c.list(ctx, "pods", name)
 	}
-	if ctx.Err() != nil {
-		c.fail(e.Wrap(e.CodeTimeout, ctx.Err(), "observation: collection interrupted"), GapLiveRead, "collection interrupted")
-	}
-	return c.finish(o.Now)
+	c.recheckNodes(ctx)
+	return c.finish(ctx, o.Now)
 }
 
 func admitLiveOptions(ctx context.Context, o LiveOptions) (LiveOptions, error) {
@@ -230,6 +233,8 @@ func admitLiveEnvironment(env []string) error {
 	// factory/source_fetch.go:187-189: key == "NVKR_CREDENTIAL" || key == "NVKR_REGISTRY_USER" || key == "GITHUB_TOKEN" || key == "GH_TOKEN"
 	// and key == "DOCKER_CONFIG" || key == "REGISTRY_AUTH_FILE".
 	// factory/github.go:679: return map[string]string{"NVKR_CREDENTIAL": "${{ secrets." + secret + " }}", "NVKR_REGISTRY_USER": user}, nil
+	// qualification/generate.go:309: fmt.Fprintln(&top, "          NVKR_CI_STORAGE_TOKEN: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}")
+	// qualification/generate.go:310: fmt.Fprintln(&top, "          NVKR_CI_STORAGE_USER: ${{ vars.NVKR_CI_STORAGE_READ_USER }}")
 	for _, entry := range env {
 		name, _, _ := strings.Cut(entry, "=")
 		name = strings.ToUpper(name)
@@ -238,6 +243,7 @@ func admitLiveEnvironment(env []string) error {
 			strings.HasPrefix(name, "KUBE_CLIENT_BACKOFF_"), strings.HasPrefix(name, "KUBE_FEATURE_"),
 			strings.HasPrefix(name, "COSIGN_"), strings.HasPrefix(name, "SIGSTORE_"), strings.HasPrefix(name, "TUF_"),
 			name == "ACTIONS_ID_TOKEN_REQUEST_URL", name == "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+			name == "NVKR_CI_STORAGE_TOKEN", name == "NVKR_CI_STORAGE_USER",
 			name == "NVKR_CREDENTIAL", name == "GITHUB_TOKEN", name == "GH_TOKEN", name == "DOCKER_CONFIG", name == "REGISTRY_AUTH_FILE":
 			return e.New(e.CodeEngineCapability, "observation: ambient proxy, Kubernetes overrides or signing/publication credentials are present")
 		}
@@ -525,7 +531,36 @@ func (c *liveCapture) projectPod(ctx context.Context, p corev1.Pod) error {
 	return nil
 }
 
-func (c *liveCapture) finish(now func() time.Time) (*Snapshot, error) {
+// Proposal: bracket Pod reads with Node lists. This detects identity changes;
+// it does not establish an atomic snapshot across Kubernetes resources.
+func (c *liveCapture) recheckNodes(ctx context.Context) {
+	check := &liveCapture{s: c.s, client: c.client, nodes: map[string]Node{}, conflictedNodes: map[string]bool{}}
+	check.list(ctx, "nodes", "")
+	c.lists += check.lists
+	if check.cause != nil {
+		c.fail(check.cause, GapLiveRead, "node identity recheck")
+	}
+	changed := map[string]bool{}
+	for name, node := range c.nodes {
+		if check.nodesComplete && check.nodes[name] == node {
+			continue
+		}
+		changed[name] = true
+		if check.cause == nil {
+			c.fail(liveFailure("node identity changed or is missing"), GapNodeIdentityChanged, "node identity changed or is missing")
+		} else {
+			c.gap(GapNodeIdentityChanged, "node identity could not be rechecked")
+		}
+	}
+	for key, row := range c.rows {
+		if changed[row.Node.Name] {
+			row.Node = Node{Name: row.Node.Name}
+			c.rows[key] = row
+		}
+	}
+}
+
+func (c *liveCapture) finish(ctx context.Context, now func() time.Time) (*Snapshot, error) {
 	t := now().UTC()
 	c.s.CapturedAt = &t
 	c.s.Live.DroppedWarnings = c.client.warnings.Load()
@@ -542,13 +577,24 @@ func (c *liveCapture) finish(now func() time.Time) (*Snapshot, error) {
 	}
 	slices.SortFunc(c.s.Live.Nodes, func(a, b Node) int { return strings.Compare(a.Name, b.Name) })
 	sortContainers(c.s.Containers)
-	slices.SortFunc(c.s.Gaps, func(a, b Gap) int {
+	compareGaps := func(a, b Gap) int {
 		if v := strings.Compare(a.Code, b.Code); v != 0 {
 			return v
 		}
 		return strings.Compare(a.Detail, b.Detail)
-	})
+	}
+	slices.SortFunc(c.s.Gaps, compareGaps)
 	c.s.Gaps = slices.Compact(c.s.Gaps)
+	if err := ctx.Err(); err != nil {
+		c.fail(e.Wrap(e.CodeTimeout, err, "observation: collection interrupted"), GapLiveRead, "collection interrupted")
+		// Insert the appended gap in order without another finalization sort.
+		last := len(c.s.Gaps) - 1
+		gap := c.s.Gaps[last]
+		c.s.Gaps = c.s.Gaps[:last]
+		if i, found := slices.BinarySearchFunc(c.s.Gaps, gap, compareGaps); !found {
+			c.s.Gaps = slices.Insert(c.s.Gaps, i, gap)
+		}
+	}
 	switch {
 	case c.cause == nil:
 		c.s.Coverage = CoverageComplete

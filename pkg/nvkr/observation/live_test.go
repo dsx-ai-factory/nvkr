@@ -234,7 +234,7 @@ func TestCollectLiveHappy(t *testing.T) {
 			if !reflect.DeepEqual(api.opts.Scope.Namespaces, original) || !reflect.DeepEqual(snap.Live.Scope.Namespaces, []string{"ns-a", "ns-b"}) {
 				t.Fatal("scope was mutated or not frozen")
 			}
-			if !snap.CapturedAt.Equal(api.opts.Now()) || len(snap.Live.Lists) != 3 || len(snap.Live.Operations) != 4 || api.hitCount() != 7 {
+			if !snap.CapturedAt.Equal(api.opts.Now()) || len(snap.Live.Lists) != 4 || len(snap.Live.Operations) != 5 || api.hitCount() != 9 {
 				t.Fatalf("bad metadata: %+v", snap.Live)
 			}
 			for _, list := range snap.Live.Lists {
@@ -410,26 +410,38 @@ func TestCollectLiveRetryCounting(t *testing.T) {
 }
 
 func TestCollectLiveRedirect(t *testing.T) {
-	var hits atomic.Int64
-	target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits.Add(1) }))
-	defer target.Close()
-	api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
-		if r.URL.Path != "/api/v1/nodes" {
-			return false
-		}
-		w.Header().Set("Location", target.URL)
-		testJSON(w, 302, `{}`)
-		return true
-	})
-	snap, err := CollectLive(context.Background(), api.opts)
-	assertLiveCode(t, err, e.CodeFetchFailed)
-	if snap == nil || snap.Coverage == CoverageComplete || hits.Load() != 0 {
-		t.Fatal("redirect followed or failure lost")
+	for _, host := range []string{"same", "other"} {
+		t.Run(host, func(t *testing.T) {
+			var hits atomic.Int64
+			target := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
+			defer target.Close()
+			const redirectedPath = "/api/v1/nodes?limit=1&continue=redirect-target"
+			api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
+				if r.URL.RequestURI() == redirectedPath {
+					hits.Add(1)
+				}
+				if r.URL.Path != "/api/v1/namespaces/kube-system" {
+					return false
+				}
+				location := redirectedPath
+				if host == "other" {
+					location = target.URL + redirectedPath
+				}
+				w.Header().Set("Location", location)
+				testJSON(w, 302, `{}`)
+				return true
+			})
+			snap, err := CollectLive(context.Background(), api.opts)
+			assertLiveCode(t, err, e.CodeFetchFailed)
+			if snap == nil || snap.Coverage == CoverageComplete || hits.Load() != 0 {
+				t.Fatal("redirect followed or failure lost")
+			}
+		})
 	}
 }
 
 func TestCollectLiveEnvironmentRefusals(t *testing.T) {
-	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "https_proxy", "KUBE_CLIENT_BACKOFF_BASE", "KUBE_FEATURE_WatchListClient", "COSIGN_PASSWORD", "SIGSTORE_TEST", "TUF_TEST", "ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN", "NVKR_CREDENTIAL", "GITHUB_TOKEN", "GH_TOKEN", "DOCKER_CONFIG", "REGISTRY_AUTH_FILE"} {
+	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "https_proxy", "KUBE_CLIENT_BACKOFF_BASE", "KUBE_FEATURE_WatchListClient", "COSIGN_PASSWORD", "SIGSTORE_TEST", "TUF_TEST", "ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN", "NVKR_CREDENTIAL", "NVKR_CI_STORAGE_TOKEN", "NVKR_CI_STORAGE_USER", "GITHUB_TOKEN", "GH_TOKEN", "DOCKER_CONFIG", "REGISTRY_AUTH_FILE"} {
 		for _, value := range []string{"", "synthetic-value"} {
 			t.Run(name+"/"+value, func(t *testing.T) {
 				api := newTestLiveAPI(t, "token", nil)
@@ -522,8 +534,8 @@ func TestCollectLiveTargetUID(t *testing.T) {
 				}
 			} else {
 				assertLiveCode(t, err, e.CodeVerifyFailed)
-				if snap != nil {
-					t.Fatal("wrong UID admitted")
+				if snap == nil || snap.Coverage != CoverageUnavailable || snap.Live.ClusterUID != "" || snap.Live.Target != api.opts.Context || !reflect.DeepEqual(snap.Live.Scope, api.opts.Scope) || len(snap.Live.Nodes) != 0 || len(snap.Containers) != 0 || !reflect.DeepEqual(snap.Live.Operations, []LiveOperation{{Resource: "namespaces", Verb: "get", Namespace: "kube-system"}}) || !slices.ContainsFunc(snap.Gaps, func(g Gap) bool { return g.Code == GapTargetVerification }) {
+					t.Fatalf("wrong UID admitted or failed target evidence lost: %+v", snap)
 				}
 			}
 			if api.hitCount() != 1 {
@@ -547,7 +559,7 @@ func TestCollectLiveTargetUIDCaseSensitive(t *testing.T) {
 			snap, err := CollectLive(context.Background(), api.opts)
 			if expected == "other-uid" {
 				assertLiveCode(t, err, e.CodeVerifyFailed)
-				if snap != nil || api.hitCount() != 1 {
+				if snap == nil || snap.Coverage != CoverageUnavailable || snap.Live.ClusterUID != "" || len(snap.Containers) != 0 || len(snap.Live.Nodes) != 0 || api.hitCount() != 1 {
 					t.Fatal("differently cased UID admitted the wrong target")
 				}
 				return
@@ -764,10 +776,21 @@ func TestCollectLiveTimeoutIncludesAdmission(t *testing.T) {
 }
 
 func TestCollectLiveCancellationAndTimeout(t *testing.T) {
-	for _, mode := range []string{"before", "cancel", "timeout"} {
+	for _, mode := range []string{"before", "page-two", "deadline"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
+			pageTwo := make(chan struct{})
+			joined := make(chan struct{})
+			go func() {
+				defer close(joined)
+				select {
+				case <-pageTwo:
+					cancel()
+				case <-ctx.Done():
+				}
+			}()
+			defer func() { cancel(); <-joined }()
 			api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
 				if !strings.HasSuffix(r.URL.Path, "/pods") {
 					return false
@@ -776,27 +799,28 @@ func TestCollectLiveCancellationAndTimeout(t *testing.T) {
 					testJSON(w, 200, livePodList(livePod("ns-a", "pod-1", digestA), "page2"))
 					return true
 				}
-				if mode == "cancel" {
-					cancel()
-				}
+				close(pageTwo)
 				<-r.Context().Done()
 				return true
 			})
-			if mode == "before" {
+			captureCtx := ctx
+			switch mode {
+			case "before":
 				cancel()
+			case "deadline":
+				var stop context.CancelFunc
+				captureCtx, stop = context.WithDeadline(ctx, time.Now().Add(-time.Second))
+				defer stop()
 			}
-			if mode == "timeout" {
-				api.opts.Budgets.Timeout = 100 * time.Millisecond
-			}
-			snap, err := CollectLive(ctx, api.opts)
+			snap, err := CollectLive(captureCtx, api.opts)
 			assertLiveCode(t, err, e.CodeTimeout)
-			if mode == "before" {
+			if mode != "page-two" {
 				if snap != nil || api.hitCount() != 0 {
-					t.Fatal("read after cancellation")
+					t.Fatal("read after cancellation or deadline")
 				}
 				return
 			}
-			if snap == nil || len(snap.Containers) != 1 || snap.Coverage != CoveragePartial || len(snap.Gaps) == 0 {
+			if snap == nil || len(snap.Containers) != 1 || snap.Containers[0].Pod != "pod-1" || snap.Coverage != CoveragePartial || len(snap.Gaps) == 0 {
 				t.Fatalf("lost interrupted facts: %+v", snap)
 			}
 		})
@@ -809,6 +833,7 @@ func (f liveTestRT) RoundTrip(r *http.Request) (*http.Response, error) { return 
 
 func TestLiveRoundTripperAllowlist(t *testing.T) {
 	for _, tc := range []struct{ name, method, path string }{
+		{"foreign-host", "GET", "https://other.invalid/api/v1/nodes?limit=1"},
 		{"watch", "GET", "/api/v1/nodes?limit=1&watch=true"},
 		{"watch-false", "GET", "/api/v1/nodes?limit=1&watch=false"},
 		{"bookmarks", "GET", "/api/v1/nodes?limit=1&allowWatchBookmarks=true"},
@@ -839,7 +864,11 @@ func TestLiveRoundTripperAllowlist(t *testing.T) {
 			}
 			var hits int
 			guard := &liveRoundTripper{base: liveTestRT(func(*http.Request) (*http.Response, error) { hits++; return nil, errors.New("unexpected network") }), host: "example.invalid", scope: o.Scope, budgets: o.Budgets, warnings: &warningCount{}}
-			req, err := http.NewRequestWithContext(context.Background(), tc.method, "https://example.invalid"+tc.path, nil)
+			target := tc.path
+			if !strings.HasPrefix(target, "https://") {
+				target = "https://example.invalid" + target
+			}
+			req, err := http.NewRequestWithContext(context.Background(), tc.method, target, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -908,7 +937,7 @@ func TestCollectLiveWarnings(t *testing.T) {
 		t.Fatal(readErr)
 	}
 	assertLiveCode(t, err, "")
-	if len(stderr) != 0 || snap.Live.DroppedWarnings != 6 {
+	if len(stderr) != 0 || snap.Live.DroppedWarnings != 8 {
 		t.Fatalf("warnings: count=%d stderr=%q", snap.Live.DroppedWarnings, stderr)
 	}
 	raw, _ := json.Marshal(snap)
@@ -1540,7 +1569,7 @@ func TestCollectLiveListResourceVersion(t *testing.T) {
 func TestCollectLiveExactByteBudget(t *testing.T) {
 	first := livePodList(livePod("ns-a", "first", digestA), "page2")
 	second := livePodList(livePod("ns-a", "second", digestA), "")
-	total := int64(len(liveNamespace) + len(liveNodeList) + len(first) + len(second))
+	total := int64(len(liveNamespace) + 2*len(liveNodeList) + len(first) + len(second))
 	for _, delta := range []int64{0, -1} {
 		t.Run(fmt.Sprint(delta), func(t *testing.T) {
 			api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
@@ -1558,15 +1587,359 @@ func TestCollectLiveExactByteBudget(t *testing.T) {
 			snap, err := CollectLive(context.Background(), api.opts)
 			code, coverage, count := e.Code(""), CoverageComplete, 2
 			if delta < 0 {
-				code, coverage, count = e.CodeFetchFailed, CoverageLimited, 1
+				code, coverage, count = e.CodeFetchFailed, CoverageLimited, 2
 				var budget *liveBudgetError
 				if !errors.As(err, &budget) || !strings.Contains(err.Error(), "bytes budget exhausted") {
 					t.Fatalf("expected byte-budget error, got %v", err)
 				}
 			}
 			assertLiveCode(t, err, code)
-			if snap == nil || snap.Coverage != coverage || len(snap.Containers) != count || len(snap.Live.Nodes) != 2 || snap.Containers[0].Pod != "first" || api.hitCount() != 4 {
+			if snap == nil || snap.Coverage != coverage || len(snap.Containers) != count || len(snap.Live.Nodes) != 2 || snap.Containers[0].Pod != "first" || api.hitCount() != 5 {
 				t.Fatalf("incorrect boundary or earlier facts lost: %+v", snap)
+			}
+		})
+	}
+}
+
+func TestCollectLiveServerPathPrefix(t *testing.T) {
+	for _, prefix := range []string{"/cluster", "/nested/cluster/"} {
+		t.Run(prefix, func(t *testing.T) {
+			base := strings.TrimSuffix(prefix, "/")
+			api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
+				path, ok := strings.CutPrefix(r.URL.Path, base)
+				if !ok {
+					t.Error("request escaped server prefix")
+					return false
+				}
+				switch path {
+				case "/api/v1/namespaces/kube-system":
+					testJSON(w, 200, liveNamespace)
+				case "/api/v1/nodes":
+					testJSON(w, 200, liveNodeList)
+				case "/api/v1/namespaces/ns-a/pods":
+					testJSON(w, 200, livePodList(livePod("ns-a", "pod", digestA), ""))
+				default:
+					t.Error("unexpected prefixed path")
+				}
+				return true
+			})
+			api.cluster()["server"] = api.server.URL + prefix
+			api.writeConfig(t)
+			snap, err := CollectLive(context.Background(), api.opts)
+			assertLiveCode(t, err, "")
+			if snap == nil || snap.Coverage != CoverageComplete || len(snap.Containers) != 1 || api.hitCount() != 4 {
+				t.Fatalf("prefixed server failed: %+v", snap)
+			}
+		})
+	}
+}
+
+func TestCollectLiveUnsafeServerPath(t *testing.T) {
+	for _, path := range []string{"/a%2fb", "/a%2Fb", "/a%5cb", "/a%5Cb", "/a/./b", "/a/../b", "/a/%2e/b", "/a/%2E%2e/b"} {
+		t.Run(path, func(t *testing.T) {
+			api := newTestLiveAPI(t, "token", nil)
+			api.cluster()["server"] = api.server.URL + path
+			api.writeConfig(t)
+			snap, err := CollectLive(context.Background(), api.opts)
+			assertLiveCode(t, err, e.CodeVerifyFailed)
+			if snap != nil || api.hitCount() != 0 {
+				t.Fatal("unsafe server path admitted or requested")
+			}
+		})
+	}
+}
+
+func TestLiveServerPrefixGuard(t *testing.T) {
+	for _, path := range []string{
+		"/api/v1/nodes?limit=1",
+		"/cluster-other/api/v1/nodes?limit=1",
+		"/cluster/../api/v1/nodes?limit=1",
+		"/cluster/%2e%2e/api/v1/nodes?limit=1",
+		"/cluster%2fapi/v1/nodes?limit=1",
+		"/cluster%2Fapi/v1/nodes?limit=1",
+		"/cluster%5capi/v1/nodes?limit=1",
+		"/cluster/api/v1/nodes?limit=1",
+	} {
+		t.Run(path, func(t *testing.T) {
+			var hits int
+			g := &liveRoundTripper{host: "example.invalid", prefix: "/cluster", budgets: LiveBudgets{PageSize: 1, MaxRequests: 2, MaxBytes: 1024}, warnings: &warningCount{}, base: liveTestRT(func(*http.Request) (*http.Response, error) {
+				hits++
+				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+			})}
+			req, err := http.NewRequestWithContext(context.Background(), "GET", "https://example.invalid"+path, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, err := g.RoundTrip(req)
+			if resp != nil && resp.Body != nil {
+				_ = resp.Body.Close()
+			}
+			if path == "/cluster/api/v1/nodes?limit=1" {
+				assertLiveCode(t, err, "")
+				if hits != 1 || g.requests != 1 {
+					t.Fatal("valid prefixed request did not reach transport")
+				}
+				return
+			}
+			assertLiveCode(t, err, e.CodeFetchFailed)
+			var budget *liveBudgetError
+			if errors.As(err, &budget) || !strings.Contains(err.Error(), "outside the frozen allowlist") || hits != 0 || g.requests != 0 {
+				t.Fatal("outside or unsafe prefix reached transport")
+			}
+		})
+	}
+}
+
+func TestLiveClientLastRequestFailure(t *testing.T) {
+	for _, contentType := range []string{"application/json", "text/plain"} {
+		t.Run(contentType, func(t *testing.T) {
+			api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, _ *http.Request) bool {
+				w.Header().Set("Content-Type", contentType)
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = io.WriteString(w, `{"kind":"Status","code":503}`)
+				return true
+			})
+			api.opts.Budgets.MaxRequests = 1
+			o, err := admitLiveOptions(context.Background(), api.opts)
+			assertLiveCode(t, err, "")
+			raw, err := os.ReadFile(o.KubeconfigPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			client, err := newLiveClient(raw, o.Scope, o.Budgets)
+			assertLiveCode(t, err, "")
+			defer client.close()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			err = client.get(ctx, "/api/v1/namespaces/kube-system", nil, "Namespace", &struct{}{})
+			assertLiveCode(t, err, e.CodeUnavailable)
+			var budget *liveBudgetError
+			if errors.As(err, &budget) || ctx.Err() != nil || api.hitCount() != 1 || client.guard.requests != 1 {
+				t.Fatalf("last permitted failure lost: %v", err)
+			}
+		})
+	}
+}
+
+func TestLiveRetryBudgetBeforeDeadline(t *testing.T) {
+	for _, maxRequests := range []int{1, 2} {
+		t.Run(fmt.Sprint(maxRequests), func(t *testing.T) {
+			api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, _ *http.Request) bool {
+				w.Header().Set("Retry-After", "60")
+				testJSON(w, 429, `{"kind":"Status","code":429}`)
+				return true
+			})
+			api.opts.Budgets.MaxRequests = maxRequests
+			o, err := admitLiveOptions(context.Background(), api.opts)
+			assertLiveCode(t, err, "")
+			raw, err := os.ReadFile(o.KubeconfigPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			client, err := newLiveClient(raw, o.Scope, o.Budgets)
+			assertLiveCode(t, err, "")
+			defer client.close()
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			err = client.get(ctx, "/api/v1/namespaces/kube-system", nil, "Namespace", &struct{}{})
+			code := e.CodeTimeout
+			if maxRequests == 1 {
+				code = e.CodeFetchFailed
+				var budget *liveBudgetError
+				if !errors.As(err, &budget) || e.Retryable(err) || !strings.Contains(err.Error(), "requests budget exhausted") {
+					t.Fatalf("spent request budget lost to deadline: %v", err)
+				}
+			}
+			assertLiveCode(t, err, code)
+			if !errors.Is(ctx.Err(), context.DeadlineExceeded) || api.hitCount() != 1 {
+				t.Fatal("expected one attempt and expiry during Retry-After")
+			}
+		})
+	}
+}
+
+func TestCollectLiveNonJSONStatus(t *testing.T) {
+	for _, status := range []int{503, 200, 403} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			var later atomic.Int64
+			api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
+				if r.URL.Path == "/api/v1/namespaces/ns-b/pods" {
+					later.Add(1)
+				}
+				if r.URL.Path != "/api/v1/namespaces/ns-a/pods" {
+					return false
+				}
+				w.Header().Set("Content-Type", "text/plain")
+				w.WriteHeader(status)
+				_, _ = io.WriteString(w, "synthetic non-JSON response")
+				return true
+			})
+			api.opts.Scope.Namespaces = []string{"ns-a", "ns-b"}
+			snap, err := CollectLive(context.Background(), api.opts)
+			code, count := e.CodeFetchFailed, 0
+			if status >= 500 {
+				code, count = e.CodeUnavailable, 1
+			}
+			assertLiveCode(t, err, code)
+			if snap == nil || snap.Coverage != CoveragePartial || len(snap.Containers) != count || later.Load() != int64(count) {
+				t.Fatalf("wrong sticky failure or lost later namespace: %+v", snap)
+			}
+		})
+	}
+}
+
+type liveFinalizationContext struct {
+	context.Context
+	err func() error
+}
+
+func (c liveFinalizationContext) Err() error { return c.err() }
+
+func TestLiveFinishContextAfterSort(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		err       error
+		code      e.Code
+		duplicate bool
+	}{
+		{"active", nil, "", false},
+		{"deadline", context.DeadlineExceeded, e.CodeTimeout, false},
+		{"canceled", context.Canceled, e.CodeTimeout, false},
+		{"duplicate", context.DeadlineExceeded, e.CodeTimeout, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			interrupted := Gap{Code: GapLiveRead, Detail: "collection interrupted"}
+			sorted := []Gap{{Code: "aaa"}, {Code: "zzz"}}
+			gaps := []Gap{sorted[1], sorted[0], sorted[1]}
+			if tc.duplicate {
+				sorted = slices.Insert(sorted, 1, interrupted)
+				gaps = append(gaps, interrupted, interrupted)
+			}
+			s := &Snapshot{Live: &LiveMetadata{}, Gaps: gaps}
+			c := &liveCapture{s: s, client: &liveClient{warnings: &warningCount{}}, lists: 1}
+			ctx := liveFinalizationContext{Context: context.Background(), err: func() error {
+				// Expire only once the final gap sort and compaction have completed.
+				if reflect.DeepEqual(s.Gaps, sorted) {
+					return tc.err
+				}
+				return nil
+			}}
+			snap, err := c.finish(ctx, time.Now)
+			assertLiveCode(t, err, tc.code)
+			coverage := CoverageComplete
+			wantGaps := sorted
+			if tc.err != nil {
+				coverage = CoveragePartial
+				if !tc.duplicate {
+					wantGaps = slices.Insert(slices.Clone(sorted), 1, interrupted)
+				}
+			}
+			if snap.Coverage != coverage || !reflect.DeepEqual(snap.Gaps, wantGaps) {
+				t.Fatalf("finalization missed interruption or changed gap ordering: %+v", snap)
+			}
+		})
+	}
+}
+
+func TestCollectLiveIntervalAndFinalCancellation(t *testing.T) {
+	for _, mode := range []string{"complete", "cancel", "denied-and-cancel"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
+				if mode == "denied-and-cancel" && r.URL.Path == "/api/v1/namespaces/ns-b/pods" {
+					testJSON(w, 403, `{"kind":"Status","code":403}`)
+					return true
+				}
+				return false
+			})
+			api.opts.Scope.Namespaces = []string{"ns-a", "ns-b"}
+			start := time.Date(2026, 12, 7, 12, 0, 0, 0, time.FixedZone("test", -3600))
+			end := start.Add(time.Minute)
+			calls := 0
+			api.opts.Now = func() time.Time {
+				calls++
+				if calls == 1 {
+					if api.hitCount() != 0 {
+						t.Error("start recorded after first API read")
+					}
+					return start
+				}
+				if mode != "complete" {
+					cancel()
+				}
+				return end
+			}
+			snap, err := CollectLive(ctx, api.opts)
+			code, coverage, count := e.Code(""), CoverageComplete, 2
+			switch mode {
+			case "cancel":
+				code, coverage = e.CodeTimeout, CoveragePartial
+			case "denied-and-cancel":
+				code, coverage, count = e.CodeFetchFailed, CoveragePartial, 1
+			}
+			assertLiveCode(t, err, code)
+			if snap == nil || snap.Coverage != coverage || len(snap.Containers) != count || calls != 2 || !snap.Live.StartedAt.Equal(start) || snap.CapturedAt == nil || !snap.CapturedAt.Equal(end) || !snap.Live.StartedAt.Before(*snap.CapturedAt) || snap.Live.StartedAt.Location() != time.UTC || snap.CapturedAt.Location() != time.UTC {
+				t.Fatalf("interval, final cancellation or facts lost: %+v", snap)
+			}
+		})
+	}
+}
+
+func TestCollectLiveNodeIdentityRecheck(t *testing.T) {
+	for _, field := range []string{"unchanged", "uid", "os", "arch", "idle-uid", "missing", "unavailable", "request-budget"} {
+		t.Run(field, func(t *testing.T) {
+			var lists atomic.Int64
+			api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
+				if r.URL.Path != "/api/v1/nodes" {
+					return false
+				}
+				body := liveNodeList
+				if lists.Add(1) > 1 {
+					switch field {
+					case "uid":
+						body = strings.Replace(body, "nuid-1", "replacement-uid", 1)
+					case "os":
+						body = strings.Replace(body, "linux", "replacement-os", 1)
+					case "arch":
+						body = strings.Replace(body, "arm64", "amd64", 1)
+					case "idle-uid":
+						body = strings.Replace(body, "nuid-2", "replacement-uid", 1)
+					case "missing":
+						body = `{"apiVersion":"v1","kind":"NodeList","metadata":{"resourceVersion":"nodes-v2"},"items":[]}`
+					case "unavailable":
+						testJSON(w, 503, `{"kind":"Status","code":503}`)
+						return true
+					}
+				}
+				testJSON(w, 200, body)
+				return true
+			})
+			if field == "request-budget" {
+				api.opts.Budgets.MaxRequests = 3
+			}
+			snap, err := CollectLive(context.Background(), api.opts)
+			wantLists, wantHits := int64(2), 4
+			code, coverage := e.Code(""), CoverageComplete
+			want := Node{Name: "node-1", UID: "nuid-1", OS: "linux", Architecture: "arm64"}
+			if field != "unchanged" {
+				code, coverage, want = e.CodeFetchFailed, CoveragePartial, Node{Name: "node-1"}
+				if field == "idle-uid" {
+					want = Node{Name: "node-1", UID: "nuid-1", OS: "linux", Architecture: "arm64"}
+				}
+				if field == "unavailable" {
+					code = e.CodeUnavailable
+				}
+				if field == "request-budget" {
+					coverage, wantLists, wantHits = CoverageLimited, 1, 3
+				}
+			}
+			assertLiveCode(t, err, code)
+			if snap == nil || snap.Coverage != coverage || len(snap.Containers) != 1 || snap.Containers[0].Node != want || lists.Load() != wantLists || api.hitCount() != wantHits {
+				t.Fatalf("node identity recheck failed: %+v", snap)
+			}
+			if field != "unchanged" && !slices.ContainsFunc(snap.Gaps, func(g Gap) bool { return g.Code == GapNodeIdentityChanged }) {
+				t.Fatal("node identity gap missing")
 			}
 		})
 	}
