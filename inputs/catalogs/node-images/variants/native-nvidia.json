@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-native-arm64-nvidia",
-  "requiresCatalogDigest": "sha256:779823d5b16d71e612446aff3f9e228415c4c854343b4a7bfbe77485791947bf",
+  "requiresCatalogDigest": "sha256:9603fb2bf75a9737756261c80e80293d13553678c21152ec9a5a693ee2018e83",
   "components": {
     "nvke-cni-ovn": {
       "component": {

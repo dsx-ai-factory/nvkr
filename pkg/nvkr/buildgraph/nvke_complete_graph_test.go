@@ -25,7 +25,7 @@ func TestMaintainedNVKEAllOutputGraphs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(authored.Outputs) != 53 {
+	if len(authored.Outputs) != 44 {
 		t.Fatal("required output membership changed")
 	}
 	runtimeCatalog, err := catalog.LoadContext(t.Context(), catalog.Dir("inputs/catalogs/runtime-dependencies"))

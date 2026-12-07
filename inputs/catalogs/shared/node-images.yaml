@@ -164,7 +164,7 @@ components:
 kind: CatalogFragment
 sources:
   nvke-cni-calico-source:
-    constraint: v0.23.0
+    constraint: v0.24.0
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainFromRun: true
     vendorCommand:
@@ -174,7 +174,7 @@ sources:
       CNI_DOCKERHUB_MIRROR=mirror.gcr.io make -C os-image/packages/cni-calico bundle nfpm \
         ARCH={{.Arch}} BIN_DIR=/usr/local/bin NFPM_BIN=/usr/local/bin/nfpm
   nvke-doca-ovs-source:
-    constraint: v0.23.0
+    constraint: v0.24.0
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainFromRun: true
     vendorCommand:
@@ -194,7 +194,7 @@ sources:
       mkdir os-image/packages/doca-ovs/nvkr-debs
       cp "$bundle_root/debs/"*.deb os-image/packages/doca-ovs/nvkr-debs/
   nvke-kubeadm-distro-source:
-    constraint: v0.23.0
+    constraint: v0.24.0
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainFromRun: true
     vendorCommand:
@@ -211,7 +211,7 @@ sources:
         ARCH={{.Arch}} BIN_DIR=/usr/local/bin NFPM_BIN=/usr/local/bin/nfpm
       cp -a "$bundle_root/dist" os-image/packages/kubeadm-distro/dist
   nvke-os:
-    constraint: v0.23.0
+    constraint: v0.24.0
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainFromRun: true
     vendorCommand:
@@ -257,7 +257,7 @@ sources:
         echo 'agent module pins changed during vendoring' >&2; exit 1;
       }
   nvke-spire-agent-source:
-    constraint: v0.23.0
+    constraint: v0.24.0
     repo: https://github.com/dsx-ai-factory/nvke.git
     toolchainFromRun: true
     vendorCommand:

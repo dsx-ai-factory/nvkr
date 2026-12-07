@@ -79,6 +79,8 @@ Recorded declarations only; no producer selection or upstream pin-set verificati
 | <code>"nvke"</code> | <code>"cluster-api-provider-provisioned-native-site"</code> | <code>"source"</code> |
 | <code>"nvke"</code> | <code>"nktp-chart"</code> | <code>"source"</code> |
 | <code>"nvke"</code> | <code>"nktp-chart-native-site"</code> | <code>"source"</code> |
+| <code>"nvke"</code> | <code>"nktp-chart-ngc"</code> | <code>"acquired"</code> |
+| <code>"nvke"</code> | <code>"nktp-chart-ngc-native-site"</code> | <code>"acquired"</code> |
 | <code>"nvke"</code> | <code>"nktp-chart-release"</code> | <code>"source"</code> |
 | <code>"nvke"</code> | <code>"nktp-collector-image"</code> | <code>"acquired"</code> |
 | <code>"nvke"</code> | <code>"nktp-kube-state-metrics-image"</code> | <code>"acquired"</code> |

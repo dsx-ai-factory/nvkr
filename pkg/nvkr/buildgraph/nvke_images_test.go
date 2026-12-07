@@ -223,8 +223,8 @@ func TestMaintainedNVKEDeploymentImageMembership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(authored.Outputs) != 53 {
-		t.Fatalf("got %d outputs, want 53 selected outputs", len(authored.Outputs))
+	if len(authored.Outputs) != 44 {
+		t.Fatalf("got %d outputs, want 44 selected outputs", len(authored.Outputs))
 	}
 	provider := catalog.Dir(filepath.Join(root, "../../catalogs/runtime-dependencies")).(catalog.ContextDataProvider)
 	cat, err := catalog.LoadContext(t.Context(), provider)

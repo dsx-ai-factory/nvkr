@@ -23,9 +23,6 @@ members:
   - name: nvke-services
     definition: services.yaml
     digest: sha256:215adb26347a2a1dd1146e78ff714c681eb6a8b128e2c2387c33f78de8d766b4
-  - name: nvke-telemetry
-    definition: telemetry.yaml
-    digest: sha256:a950d497be422cf9c179af4a1b8402521b98e28bd3ae9ed51847a48a94a25007
 # The Ubuntu 24.04 overlay replaces these components, so the two disk families resolve different producers for them.
 variants:
   - component: nvke-agent
