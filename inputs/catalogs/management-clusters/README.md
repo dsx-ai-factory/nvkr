@@ -56,6 +56,16 @@ resolved recipe and bundle must both contain every component in the registry.
 Negative cases exercise invalid versions, unknown provider names, missing and
 invalid bindings, and conflicting CRD ownership.
 
+`testdata/site-capnico-render-contract.json` records the reviewed fixture's
+resource identities, tenant roles and bindings, SPIRE selectors and effective
+configuration, authentication projection, and collector settings. The check
+compares these structures without deduplicating them. A second controller
+render clears explicit subjects so Helm exposes the effective trust domain
+after applying `cluster-values.yaml`. Negative cases mutate individual contracts,
+including a one-sided domain override through Helm. Update the fixture only
+when the corresponding pinned-chart behavior has been reviewed; it is not
+a description of arbitrary operator-supplied values.
+
 Fixture inventory has synthetic OCI identities. Chart archive hashes are filled
 from the supplied diagnostic archives before rendering. These checks establish
 neither signed Release membership nor installation acceptance. Native CI
