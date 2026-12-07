@@ -80,12 +80,12 @@ uncommitted checkout bytes; omit it for canonical remote fetch. Compilation can
 require authenticated Git access because NVKE chart pin sets are checked against
 the pinned tree. Dry-run/preflight are not runtime acceptance.
 
-The site catalog pins CLI, controller, its chart and the installer to NVKE `v0.23.0` at
-`2cfd00081b468d85a4894ec17e9deac13c9d8169`. The local/TCG agent, image-input and disk
-overrides, Calico, kubeadm and DOCA OVS retain that release baseline. SPIRE packaging
+The site catalog pins CLI, controller, its chart and the installer to NVKE `v0.24.0` at
+`bf25577b9f24e0f964f7fd8e449304270708e11e`. Calico, kubeadm and DOCA OVS select the same release. The frozen local/TCG
+agent, image-input and disk overrides retain NVKE `v0.23.0`. SPIRE packaging
 selects `643e5eb773a5d9834564089461403e1c16f37b64`, which contains the optional IMDS
-input contract. The separate NKTP 0.1.0 pin preserves
-compatibility with that NVKE release's telemetry values. The demo uses its site-spec renderer
+input contract. The separate source-built NKTP 0.1.0 pin is retained; NVKE `v0.24.0` itself installs NKTP 0.2.0
+from NGC, which its pin set acquires. The demo uses its site-spec renderer
 and deployment entrypoint with verified local charts and image digests. Tenant
 setup creates MachineImage, ClusterRelease and NodePoolRelease resources from
 the observed profiles container and selected disk before requesting the tenant.

@@ -26,7 +26,7 @@ metadata:
   description: Build the maintained CLI, controller, configurable deployment charts
     and native non-FDE and public-bootstrap FDE node images for AMD64 and ARM64, and
     acquire operator tooling plus AMD64 and ARM64 runtime and SPIRE test-hook images selected
-    for NVKE v0.23.0 in one Run.
+    for NVKE v0.24.0 in one Run.
   name: nvke
 outputs:
 - components:
@@ -139,67 +139,6 @@ outputs:
   - nvke-nico-reference-profiles
   format: oci
   name: nico-reference-profiles-fixture
-  platforms:
-  - linux/amd64
-  - linux/arm64
-- components:
-  - nktp-chart-release
-  format: helm-oci
-  name: nktp
-  platform: linux/amd64
-- components:
-  - nktp-collector-image
-  format: oci
-  name: nktp-collector-image
-  platforms:
-  - linux/amd64
-  - linux/arm64
-- components:
-  - nktp-kube-state-metrics-image
-  format: oci
-  name: nktp-kube-state-metrics-image
-  platforms:
-  - linux/amd64
-  - linux/arm64
-- components:
-  - nktp-kubectl-image
-  format: oci
-  name: nktp-kubectl-image
-  platforms:
-  - linux/amd64
-  - linux/arm64
-- components:
-  - nktp-lgtm-image
-  format: oci
-  name: nktp-lgtm-image
-  platforms:
-  - linux/amd64
-  - linux/arm64
-- components:
-  - nktp-metrics-server-image
-  format: oci
-  name: nktp-metrics-server-image
-  platforms:
-  - linux/amd64
-  - linux/arm64
-- components:
-  - nktp-node-exporter-image
-  format: oci
-  name: nktp-node-exporter-image
-  platforms:
-  - linux/amd64
-  - linux/arm64
-- components:
-  - nktp-operator-image
-  format: oci
-  name: nktp-operator-image
-  platforms:
-  - linux/amd64
-  - linux/arm64
-- components:
-  - nktp-target-allocator-image
-  format: oci
-  name: nktp-target-allocator-image
   platforms:
   - linux/amd64
   - linux/arm64
