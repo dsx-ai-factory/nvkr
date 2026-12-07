@@ -59,6 +59,10 @@ commit and tree, and a prepared-closure owner for each additional vendor specifi
 Consumers verify the owners' bounded same-Run artifacts against the Plan and fail closed if they
 are unavailable or invalid, while producer identities and Build Digests stay unchanged.
 
+The proposed GitLab disk route admits native QCOW2 build and observation on protected runners for protected refs.
+Route-level KVM checks apply only to required-KVM builds; local VM admission enforces the resolved execution
+binding, including KVM enabled by a preferred build's selected class.
+
 The tool and its catalogs are separate products: the tool owns resolution and verification rules; catalogs
 provide reusable component producers and pins, including tool releases and GitHub actions.
 Explicit digest-pinned fragments share authored declarations before resolution; each catalog retains its own

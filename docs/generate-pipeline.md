@@ -444,7 +444,7 @@ default branch. The bridge layout admits only `parent_pipeline`. Explicitly list
 `gitlab.additionalRefs` and any other source for the single-include layout, such as `api` or
 `merge_request_event`, in `gitlab.pipelineSources`. These are exact selectors, not
 patterns. Tags and debug modes are refused. When merge-request events are selected, an open merge
-request suppresses the duplicate push pipeline. If publication is configured, the branch must also be
+request suppresses the duplicate push pipeline. If publication or a disk output is selected, the branch must also be
 protected: generated rules check the native flag and runtime verifies protection through the provider API.
 Changing a pipeline variable cannot substitute for that authenticated branch check.
 Supported source names are `api`, `merge_request_event`, `parent_pipeline`, `pipeline`, `push`,
@@ -474,6 +474,53 @@ and checksum contract. Declared producer/vendor/utility images require anonymous
 GitLab has no hosted-runner default: operators provision runners matching the authored tags. These tags
 select placement; they prove neither capacity nor runtime compatibility. GitHub labels and
 `GITHUB_*` invocation variables cannot substitute for native GitLab context.
+
+The proposed `gitlab.runners.<platform>.disk` route is declared per native Linux platform and has its own
+sorted unique literal `tags`. It is required for every GitLab disk output. All disk jobs use its tags in place
+of the platform's ordinary `tags` and keep the platform's digest-pinned `bootstrapImage`. Only a direct-Packer
+QCOW2 build whose `vm-image` declares `required` KVM in `buildRequirements` requires the route's runners to
+provide `/dev/kvm` and checks the device. The route adds no device check of its own for `preferred` or `forbidden`
+builds. A `forbidden` build never uses KVM. A `preferred` build's execution class is selected from the Environment's
+classes, not the runner's actual devices. If that class exposes KVM, its execution binding enables KVM and local VM
+admission fails closed with `NVKR-E-ENGINE-CAPABILITY` on a host without it, with no emulation fallback. Only a class
+that does not expose KVM runs without it, under emulation and possibly slowly. Tag disk-route runners to match the
+classes the Environment selects. This is wider than GitHub `native-kvm-v1`, which admits only required-KVM QCOW2.
+
+The route targets a GitLab Runner Docker executor whose job container and container-runtime daemon share one
+kernel through the host daemon socket. Whenever the selected execution binding enables KVM, including for a
+`required` build or a `preferred` build whose selected class exposes KVM, the operator must pass `/dev/kvm` into the
+job container with the Docker executor `devices` setting, and the daemon must be on the same host. Shell and Kubernetes
+executors and a daemon on another kernel are not admitted. NVKR cannot observe executor type, so this is an operator
+prerequisite. For a `required` build, the job's check fails with `engine-capability` for a missing, symlinked,
+non-character, unreadable or unwritable device; the proposed route reuses the existing same-kernel guard, which fails
+closed before Packer runs if boot ID or device numbers differ. NVKR does not change device permissions.
+
+Disk jobs require protected refs and protected runners. Ref protection uses the same authenticated exact-branch
+lookup as publication; a job variable is not proof. Runner protection is a GitLab administrator's runner setting
+that the job cannot observe, so it is an operator prerequisite, like the tags. Tags prove neither capacity nor
+isolation; this is an operator-trusted boundary, not an attested sandbox. A missing disk route, failed device check,
+unprotected ref or unsupported disk mode fails with `engine-capability` and no partial output. Evidence remains
+`static-unqualified`; ADR-13 owns admission and specifies that this route admits no disk evidence mode. The disk job
+removes the raw disk and build directories it created before exit on success or failure; a lost runner can leave them
+behind. Runner reuse and concurrent disk jobs on one host are operator-trusted, and NVKR does not limit them.
+
+In this proposal, the disk job uploads exactly the output's raw QCOW2 payload and producer-result record as
+same-Run GitLab job artifacts through the existing bounded node-carrier format, with `expire_in: 1 day` and
+`access: developer`. The finalizer downloads them from the original provider job and authenticates that job and
+the bounded carrier bytes before restoration, then rechecks the exact bytes and result membership against the
+Plan's planned payload and producer description. It reconstructs no runtime, performs no disk inspection or
+publication, and issues no receipt; there is no OCI wrapper. Workspace cleanup leaves the uploaded carrier at
+the provider until expiry; GitLab can retain the latest pipeline's artifacts longer, so do not rely on one day.
+The administrator-set artifact size limit is not readable by the job; an upload refused for exceeding it fails
+the Run as a provider failure, not an NVKR coded error. GitLab applies the limit to the
+[compressed artifact archive](https://docs.gitlab.com/ci/jobs/job_artifacts/#handle-large-artifacts), not raw QCOW2
+size. The carrier is unsigned, evidence remains `static-unqualified`, and finalization proves byte
+integrity only.
+
+This first slice covers build and observation only, with no boot-asset publication or signing. Regeneration is
+byte-for-byte.
+The route is proposed and can be called contract-tested only after implementation. Real GitLab KVM runner
+evidence is required before any claim that this route works on GitLab.
 
 Declare the provider CA explicitly for private PKI. An explicit `certificateAuthority` replaces system
 roots for API, carriers and isolated GitLab registry traffic. Without it, NVKR permits system roots only
@@ -545,7 +592,7 @@ Remove the override and start a fresh pipeline; never repair its checkout with c
 
 Use the provider-supplied current job's `CI_JOB_TOKEN` for current-job authentication. Separately provision
 the API reader named by the Environment for project metadata including `default_branch`, pipeline
-metadata, current job enumeration and original-job artifact downloads. Publication additionally requires
+metadata, current job enumeration and original-job artifact downloads. Disk jobs and publication additionally require
 read access to `repository/branches/<exact-ref>` for authenticated branch protection.
 Selecting a credential kind does not grant endpoint permissions. NVKR does not introspect token grants
 or verify least-privilege scopes. Provision a project-limited read-only private-token reader (such as
@@ -579,11 +626,13 @@ That publication token is separate from API-reader provisioning. Every publicati
 provider-authenticated protected branch. The authenticated route confines all
 repositories to the provider-reported current project registry and independently reads back the complete
 published closure. It supplies byte integrity, not signer or qualification acceptance.
-Signing, stronger evidence lanes, disk outputs, private-source and private execution-image routes,
+Signing, stronger evidence lanes, private-source and private execution-image routes,
 native-toolchain/runtime-source profiles, unsupported execution requirements, arbitrary runtime setup,
 variables/services, storage extensions, object-store copying and user-selected image aliases fail admission.
 GitHub-specific runtime/source refresh, qualification generation, catalog maintenance and the diagnostic
 projection pilot are also outside this profile.
+
+Disk outputs are limited to the proposed route described above.
 
 ## Diagnostic projection pilot
 
