@@ -68,38 +68,6 @@ func TestLocalQualificationInputsReplayWithoutProducerCheckout(t *testing.T) {
 	}
 }
 
-func TestLocalQualificationInputsReplayLocalWriterCarrier(t *testing.T) {
-	workspace, prepared, complete := localQualificationInputFixture(t)
-	// Use the encoder called by the local runner writer, not a hand-built
-	// envelope. Factory's runner contract also checks the file it publishes.
-	packed, err := factory.MarshalPlanCarrierContext(t.Context(), prepared.plan)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Contains(packed, []byte(`"storage":"nvkr-plan-packed-v1"`)) {
-		t.Fatal("local writer did not emit the compact carrier")
-	}
-	if err := os.WriteFile(filepath.Join(workspace, ".runner", "plan.json"), packed, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	want, err := canonical.Marshal(prepared.plan)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := loadLocalQualificationInputs(t.Context(), workspace)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(got.planBytes, want) || !bytes.Equal(got.inputBytes, []byte(prepared.inputs)) ||
-		got.run.PlanDigest != prepared.run.PlanDigest || got.run.ContentSubject != complete.ContentSubject {
-		t.Fatal("carrier changed local qualification identity or canonical evidence bytes")
-	}
-	plan, run, err := InspectLocalRunInputs(t.Context(), workspace)
-	if err != nil || plan == nil || run.PlanDigest != complete.PlanDigest || run.ContentSubject != complete.ContentSubject {
-		t.Fatalf("carrier input inspection changed frozen metadata: %v", err)
-	}
-}
-
 func TestLocalQualificationInputsRefuseSubstitutedOrIncompleteRecords(t *testing.T) {
 	for _, tc := range []struct {
 		name string

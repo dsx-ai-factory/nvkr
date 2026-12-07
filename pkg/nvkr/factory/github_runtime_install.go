@@ -90,9 +90,9 @@ func installGitHubRuntimeInputs(ctx context.Context, baseline *Plan, root string
 	if err != nil {
 		return err
 	}
-	fresh, _, err := DecodePackedPlanContext(ctx, staged["plan.json"])
+	fresh, _, err := decodePackedPlan(ctx, staged["plan.json"])
 	if err != nil {
-		return e.Wrap(e.CodePipelineDrift, err, "decoding staged runtime Plan")
+		return err
 	}
 	if err := admitGitHubRuntimeInputs(ctx, fresh, root); err != nil {
 		return err

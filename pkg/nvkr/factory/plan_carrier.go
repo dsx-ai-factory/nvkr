@@ -17,24 +17,9 @@ import (
 const packedPlanStorage = "nvkr-plan-packed-v1"
 
 type packedPlanCarrier struct {
-	Storage  string     `json:"storage"`
-	Plan     planFields `json:"plan"`
-	Catalogs planFields `json:"catalogs"`
-}
-
-// MarshalPlanCarrierContext validates a Plan and encodes its compact transport.
-// The result is descriptive input, not execution or artifact authority.
-func MarshalPlanCarrierContext(ctx context.Context, plan *Plan) ([]byte, error) {
-	if ctx == nil || plan == nil {
-		return nil, e.New(e.CodeUsage, "Plan carrier requires a context and Plan")
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, e.Wrap(e.CodeTimeout, err, "packing Plan canceled")
-	}
-	if err := plan.Validate(); err != nil {
-		return nil, err
-	}
-	return marshalPlanCarrier(ctx, plan)
+	Storage  string          `json:"storage"`
+	Plan     json.RawMessage `json:"plan"`
+	Catalogs planFields      `json:"catalogs"`
 }
 
 // marshalPlanCarrier interns build catalogs without changing the Plan schema.
@@ -64,7 +49,7 @@ func marshalPlanCarrier(ctx context.Context, plan *Plan) ([]byte, error) {
 	if len(builds) == 0 {
 		return nil, e.New(e.CodePipelineDrift, "Plan carrier has no builds")
 	}
-	carrier := packedPlanCarrier{Storage: packedPlanStorage, Plan: root, Catalogs: planFields{}}
+	carrier := packedPlanCarrier{Storage: packedPlanStorage, Catalogs: planFields{}}
 	for _, build := range builds {
 		if err := ctx.Err(); err != nil {
 			return nil, e.Wrap(e.CodeTimeout, err, "packing Plan builds canceled")
@@ -83,7 +68,11 @@ func marshalPlanCarrier(ctx context.Context, plan *Plan) ([]byte, error) {
 		carrier.Catalogs[digest] = snapshot
 		delete(build, "catalogSnapshot")
 	}
-	root["builds"], err = canonical.Marshal(builds)
+	root["builds"], err = json.Marshal(builds)
+	if err != nil {
+		return nil, err
+	}
+	carrier.Plan, err = json.Marshal(root)
 	if err != nil {
 		return nil, err
 	}
@@ -97,12 +86,12 @@ func marshalPlanCarrier(ctx context.Context, plan *Plan) ([]byte, error) {
 	return packed, nil
 }
 
-// DecodePackedPlanContext validates compact carriers and legacy canonical Plans.
+// decodePackedPlan validates compact carriers and legacy canonical Plans.
 // The returned bytes always describe the complete canonical Plan, never the
 // carrier; callers must not substitute transport integrity for Plan identity.
 // Its results are descriptions, not execution or artifact receipts. It accepts
 // already captured bytes so held-file readers need not reopen an untrusted path.
-func DecodePackedPlanContext(ctx context.Context, raw []byte) (*Plan, []byte, error) {
+func decodePackedPlan(ctx context.Context, raw []byte) (*Plan, []byte, error) {
 	if ctx == nil {
 		return nil, nil, e.New(e.CodeUsage, "Plan carrier requires a context")
 	}
@@ -148,19 +137,19 @@ func expandPlanCarrier(ctx context.Context, raw []byte, limit int64) ([]byte, er
 	if carrier.Storage != packedPlanStorage || len(carrier.Catalogs) == 0 {
 		return nil, e.New(e.CodePipelineDrift, "unsupported or empty Plan carrier")
 	}
+	var root planFields
+	if err := json.Unmarshal(carrier.Plan, &root); err != nil {
+		return nil, e.Wrap(e.CodePipelineDrift, err, "decoding carrier Plan")
+	}
 	var builds []planFields
-	if err := json.Unmarshal(carrier.Plan["builds"], &builds); err != nil || len(builds) == 0 {
+	if err := json.Unmarshal(root["builds"], &builds); err != nil || len(builds) == 0 {
 		return nil, e.New(e.CodePipelineDrift, "Plan carrier has no builds")
 	}
-	delete(carrier.Plan, "builds")
-	base, err := canonical.Marshal(carrier.Plan)
-	if err != nil {
-		return nil, err
-	}
-	size := int64(len(base) + len(`,"builds":[]`))
+	// Exact decoding established canonical bytes; each restored snapshot adds
+	// only its field name, comma and canonical value to the compact Plan.
+	size := int64(len(carrier.Plan))
 	used := map[string]bool{}
-	expanded := make([]json.RawMessage, 0, len(builds))
-	for index, build := range builds {
+	for _, build := range builds {
 		if err := ctx.Err(); err != nil {
 			return nil, e.Wrap(e.CodeTimeout, err, "expanding Plan carrier canceled")
 		}
@@ -175,33 +164,22 @@ func expandPlanCarrier(ctx context.Context, raw []byte, limit int64) ([]byte, er
 		if bytes.Equal(snapshot, []byte("null")) {
 			return nil, e.New(e.CodePipelineDrift, "Plan carrier has a null catalog")
 		}
-		compact, err := canonical.Marshal(build)
-		if err != nil {
-			return nil, err
-		}
-		size += int64(len(compact) + len(`,"catalogSnapshot":`) + len(snapshot))
-		if index > 0 {
-			size++
-		}
+		size += int64(len(`,"catalogSnapshot":`) + len(snapshot))
 		if size > limit {
 			return nil, e.New(e.CodePipelineDrift, "expanded Plan exceeds its size bound")
 		}
 		build["catalogSnapshot"] = snapshot
-		full, err := canonical.Marshal(build)
-		if err != nil {
-			return nil, err
-		}
-		expanded = append(expanded, full)
 		used[digest] = true
 	}
 	if len(used) != len(carrier.Catalogs) {
 		return nil, e.New(e.CodePipelineDrift, "Plan carrier contains an unused catalog")
 	}
-	carrier.Plan["builds"], err = canonical.Marshal(expanded)
+	expanded, err := json.Marshal(builds)
 	if err != nil {
 		return nil, err
 	}
-	joined, err := canonical.Marshal(carrier.Plan)
+	root["builds"] = expanded
+	joined, err := canonical.Marshal(root)
 	if err != nil {
 		return nil, err
 	}

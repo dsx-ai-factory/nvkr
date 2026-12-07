@@ -11,9 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -520,47 +517,8 @@ func TestOSWorkflowPreflightSelection(t *testing.T) {
 }
 
 func TestOSWorkflowRetainsPrimaryLifecycleFailure(t *testing.T) {
-	jobs := osValidationWorkflow(t)
-	if _, err := exec.LookPath("jq"); err != nil {
-		t.Skip("OS workflow requires jq")
-	}
-	_, plan := nvkeOSScriptPlan(t, "arm64")
-	legacy, err := canonical.Marshal(plan)
-	if err != nil {
-		t.Fatal(err)
-	}
-	packed, err := factory.MarshalPlanCarrierContext(t.Context(), plan)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var image string
-	for _, build := range plan.Builds {
-		for _, node := range build.Graph.Nodes {
-			if node.Kind == ir.KindBuild && node.BuilderType == ir.BuilderVMImage {
-				if image != "" {
-					t.Fatal("fixture has multiple disk toolchains")
-				}
-				image = node.Toolchain
-			}
-		}
-	}
-	if image == "" {
-		t.Fatal("fixture has no disk toolchain")
-	}
-	nondisk, err := factory.LoadPlanContext(t.Context(), ".github/nvkr-run-wli-imds-agent/plan.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	nondiskRaw, err := canonical.Marshal(nondisk)
-	if err != nil {
-		t.Fatal(err)
-	}
-	executable, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	var build, record osWorkflowStep
-	for _, step := range jobs["validate-full"].Steps {
+	for _, step := range osValidationWorkflow(t)["validate-full"].Steps {
 		switch step.Name {
 		case "Build one QCOW2 through the NVKR lifecycle":
 			build = step
@@ -572,7 +530,7 @@ func TestOSWorkflowRetainsPrimaryLifecycleFailure(t *testing.T) {
 		t.Fatal("toolchain recording must run only after an executed lifecycle step")
 	}
 	var toolchainID, recordCondition string
-	for _, step := range jobs["validate-toolchain"].Steps {
+	for _, step := range osValidationWorkflow(t)["validate-toolchain"].Steps {
 		switch step.Name {
 		case "Build and validate pinned native toolchain":
 			toolchainID = step.ID
@@ -589,24 +547,20 @@ func TestOSWorkflowRetainsPrimaryLifecycleFailure(t *testing.T) {
 		missingImage               bool
 		wantOutput                 string
 	}{
-		{name: "failure before Plan", outcome: "failure", image: image, wantOutput: "No executable Plan"},
-		{name: "failure after legacy Plan", outcome: "failure", image: image, plan: string(legacy)},
-		{name: "successful legacy lifecycle retains image ID", outcome: "success", image: image, plan: string(legacy)},
-		{name: "failure after compact Plan", outcome: "failure", image: image, plan: string(packed)},
-		{name: "successful compact lifecycle retains image ID", outcome: "success", image: image, plan: string(packed)},
+		{name: "failure before Plan", outcome: "failure", image: "sha256:observed", wantOutput: "No executable Plan"},
+		{name: "failure after Plan", outcome: "failure", image: "sha256:observed", plan: `{"builds":[{"executionGraph":{"nodes":[{"kind":"build","builderType":"vm-image","toolchain":"sha256:observed"}]}}]}`},
+		{name: "successful lifecycle retains image ID", outcome: "success", image: "sha256:observed", plan: `{"builds":[{"executionGraph":{"nodes":[{"kind":"build","builderType":"vm-image","toolchain":"sha256:observed"}]}}]}`},
 		{name: "invalid Plan remains an error", outcome: "failure", plan: `{}`, wantError: true, wantOutput: "Executable Plan must identify exactly one vm-image toolchain"},
-		{name: "noncanonical carrier remains an error", outcome: "failure", plan: string(packed) + "\n", wantError: true, wantOutput: "Executable Plan must identify exactly one vm-image toolchain"},
-		{name: "Plan without disk toolchain remains an error", outcome: "failure", plan: string(nondiskRaw), wantError: true, wantOutput: "Executable Plan must identify exactly one vm-image toolchain"},
+		{name: "Plan without disk toolchain remains an error", outcome: "failure", plan: `{"builds":[{"executionGraph":{"nodes":[]}}]}`, wantError: true, wantOutput: "Executable Plan must identify exactly one vm-image toolchain"},
 		{name: "successful lifecycle requires Plan", outcome: "success", wantError: true, wantOutput: "Successful lifecycle did not retain its executable Plan"},
-		{name: "mismatched toolchain remains an error", outcome: "failure", image: "sha256:substituted", plan: string(packed), wantError: true, wantOutput: "Observed toolchain image does not match"},
-		{name: "missing toolchain remains an error", outcome: "failure", missingImage: true, plan: string(packed), wantError: true, wantOutput: "Executable Plan toolchain image is not available locally"},
+		{name: "mismatched toolchain remains an error", outcome: "failure", image: "sha256:substituted", plan: `{"builds":[{"executionGraph":{"nodes":[{"kind":"build","builderType":"vm-image","toolchain":"sha256:observed"}]}}]}`, wantError: true, wantOutput: "Observed toolchain image does not match"},
+		{name: "missing toolchain remains an error", outcome: "failure", missingImage: true, plan: `{"builds":[{"executionGraph":{"nodes":[{"kind":"build","builderType":"vm-image","toolchain":"sha256:observed"}]}}]}`, wantError: true, wantOutput: "Executable Plan toolchain image is not available locally"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
 			for path, body := range map[string]string{
-				"scripts/nvke-os-local.sh":               "#!/bin/sh\necho primary-fetch-error >&2\nexit 20\n",
-				"bin/docker":                             "#!/bin/sh\nif test \"$MISSING_IMAGE\" = true; then echo 'No such image' >&2; exit 1; fi\nprintf '%s\\n' \"$OBSERVED_IMAGE\"\n",
-				".nvkr/bootstrap/gha-arm64-fixture/nvkr": "#!/bin/sh\nexec \"$NVKR_AUTHORING_TEST_EXE\" -test.run='^TestAuthoringLabCLIProcess$' -- \"$@\"\n",
+				"scripts/nvke-os-local.sh": "#!/bin/sh\necho primary-fetch-error >&2\nexit 20\n",
+				"bin/docker":               "#!/bin/sh\nif test \"$MISSING_IMAGE\" = true; then echo 'No such image' >&2; exit 1; fi\nprintf '%s\\n' \"$OBSERVED_IMAGE\"\n",
 			} {
 				path = filepath.Join(root, path)
 				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -642,8 +596,7 @@ func TestOSWorkflowRetainsPrimaryLifecycleFailure(t *testing.T) {
 				missingImage = "true"
 			}
 			cmd.Env = append(os.Environ(), "ARCH=arm64", "LIFECYCLE_OUTCOME="+test.outcome, "OBSERVED_IMAGE="+test.image,
-				"MISSING_IMAGE="+missingImage, "PATH="+filepath.Join(root, "bin")+":"+os.Getenv("PATH"),
-				"NVKR_AUTHORING_TEST_HELPER=1", "NVKR_AUTHORING_TEST_EXE="+executable)
+				"MISSING_IMAGE="+missingImage, "PATH="+filepath.Join(root, "bin")+":"+os.Getenv("PATH"))
 			output, err = cmd.CombinedOutput()
 			if (err != nil) != test.wantError {
 				t.Fatalf("toolchain recording error=%v, want error=%t: %s", err, test.wantError, output)

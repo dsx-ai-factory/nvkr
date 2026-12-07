@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -57,17 +58,22 @@ func TestPlanCarrierRejectsMalformed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mutate := func(change func(*packedPlanCarrier, []planFields)) []byte {
+	mutate := func(change func(*packedPlanCarrier, planFields, []planFields)) []byte {
 		var carrier packedPlanCarrier
 		if err := canonical.UnmarshalExact(valid, &carrier); err != nil {
 			t.Fatal(err)
 		}
 		var builds []planFields
-		if err := json.Unmarshal(carrier.Plan["builds"], &builds); err != nil {
+		var root planFields
+		if err := json.Unmarshal(carrier.Plan, &root); err != nil {
 			t.Fatal(err)
 		}
-		change(&carrier, builds)
-		carrier.Plan["builds"] = mustCanonical(t, builds)
+		if err := json.Unmarshal(root["builds"], &builds); err != nil {
+			t.Fatal(err)
+		}
+		change(&carrier, root, builds)
+		root["builds"] = mustCanonical(t, builds)
+		carrier.Plan = mustCanonical(t, root)
 		return mustCanonical(t, carrier)
 	}
 	for _, tc := range []struct {
@@ -79,33 +85,33 @@ func TestPlanCarrierRejectsMalformed(t *testing.T) {
 		{"trailing newline", append(bytes.Clone(valid), '\n'), e.CodePipelineDrift},
 		{"trailing document", append(bytes.Clone(valid), []byte("{}")...), e.CodePipelineDrift},
 		{"duplicate field", bytes.Replace(valid, []byte(`"storage":`), []byte(`"storage":"nvkr-plan-packed-v1","storage":`), 1), e.CodePipelineDrift},
-		{"missing catalog", mutate(func(c *packedPlanCarrier, _ []planFields) {
+		{"missing catalog", mutate(func(c *packedPlanCarrier, _ planFields, _ []planFields) {
 			clear(c.Catalogs)
 		}), e.CodePipelineDrift},
-		{"unused catalog", mutate(func(c *packedPlanCarrier, _ []planFields) {
+		{"unused catalog", mutate(func(c *packedPlanCarrier, _ planFields, _ []planFields) {
 			c.Catalogs["sha256:"+strings.Repeat("f", 64)] = mustCanonical(t, plan.Builds[0].CatalogSnapshot)
 		}), e.CodePipelineDrift},
-		{"embedded catalog", mutate(func(_ *packedPlanCarrier, b []planFields) {
+		{"embedded catalog", mutate(func(_ *packedPlanCarrier, _ planFields, b []planFields) {
 			b[0]["catalogSnapshot"] = json.RawMessage("null")
 		}), e.CodePipelineDrift},
-		{"unknown Plan field", mutate(func(c *packedPlanCarrier, _ []planFields) {
-			c.Plan["unknown"] = json.RawMessage("true")
+		{"unknown Plan field", mutate(func(_ *packedPlanCarrier, root planFields, _ []planFields) {
+			root["unknown"] = json.RawMessage("true")
 		}), e.CodePipelineDrift},
-		{"missing reference", mutate(func(_ *packedPlanCarrier, b []planFields) {
+		{"missing reference", mutate(func(_ *packedPlanCarrier, _ planFields, b []planFields) {
 			delete(b[0], "catalogDigest")
 		}), e.CodePipelineDrift},
-		{"absent referenced catalog", mutate(func(_ *packedPlanCarrier, b []planFields) {
+		{"absent referenced catalog", mutate(func(_ *packedPlanCarrier, _ planFields, b []planFields) {
 			b[0]["catalogDigest"] = mustCanonical(t, "sha256:"+strings.Repeat("f", 64))
 		}), e.CodePipelineDrift},
-		{"null catalog", mutate(func(c *packedPlanCarrier, _ []planFields) {
+		{"null catalog", mutate(func(c *packedPlanCarrier, _ planFields, _ []planFields) {
 			for digest := range c.Catalogs {
 				c.Catalogs[digest] = json.RawMessage("null")
 			}
 		}), e.CodePipelineDrift},
-		{"invalid reference", mutate(func(_ *packedPlanCarrier, b []planFields) {
+		{"invalid reference", mutate(func(_ *packedPlanCarrier, _ planFields, b []planFields) {
 			b[0]["catalogDigest"] = mustCanonical(t, "../catalog")
 		}), e.CodePipelineDrift},
-		{"substituted catalog identity", mutate(func(c *packedPlanCarrier, b []planFields) {
+		{"substituted catalog identity", mutate(func(c *packedPlanCarrier, _ planFields, b []planFields) {
 			digest := "sha256:" + strings.Repeat("f", 64)
 			c.Catalogs = planFields{digest: mustCanonical(t, plan.Builds[0].CatalogSnapshot)}
 			for _, build := range b {
@@ -114,7 +120,7 @@ func TestPlanCarrierRejectsMalformed(t *testing.T) {
 		}), e.CodeUnverifiedRef},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, err := DecodePackedPlanContext(t.Context(), tc.raw)
+			_, _, err := decodePackedPlan(t.Context(), tc.raw)
 			assertFactoryErrorCode(t, err, tc.code)
 		})
 	}
@@ -147,7 +153,7 @@ func TestPlanCarrierExpansionBound(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, _, err = DecodePackedPlanContext(ctx, packed)
+	_, _, err = decodePackedPlan(ctx, packed)
 	assertFactoryErrorCode(t, err, e.CodeTimeout)
 	_, err = marshalPlanCarrier(ctx, plan)
 	assertFactoryErrorCode(t, err, e.CodeTimeout)
@@ -209,7 +215,7 @@ func TestPlanCarrierMaintained(t *testing.T) {
 			if err != nil || len(packed) >= len(before) {
 				t.Fatal("maintained carrier did not shrink", err)
 			}
-			loaded, expanded, err := DecodePackedPlanContext(t.Context(), packed)
+			loaded, expanded, err := decodePackedPlan(t.Context(), packed)
 			if err != nil || !bytes.Equal(expanded, before) || !bytes.Equal(mustCanonical(t, loaded), before) {
 				t.Fatal("maintained carrier changed canonical Plan", err)
 			}
@@ -280,12 +286,31 @@ func TestTektonPlanCarrierPreservesIdentity(t *testing.T) {
 	if !bytes.Equal(transported, bundle.Files[tektonPlanPath]) {
 		t.Fatal("ConfigMaps do not carry the complete compact Plan")
 	}
-	loaded, expanded, err := DecodePackedPlanContext(t.Context(), transported)
+	loaded, expanded, err := decodePackedPlan(t.Context(), transported)
 	if err != nil || !bytes.Equal(expanded, before) {
 		t.Fatal("Tekton carrier changed canonical bytes", err)
 	}
 	after, err := loaded.Digest()
 	if err != nil || after != digest || bundle.PlanDigest != digest {
 		t.Fatal("Tekton carrier changed Plan identity", err)
+	}
+}
+
+func TestTektonPlanCarrierPreservesValidationCode(t *testing.T) {
+	plan := tektonTestPlan(t)
+	plan.CatalogDigest = "sha256:" + strings.Repeat("f", 64)
+	packed, err := marshalPlanCarrier(t.Context(), plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, raw := range map[string][]byte{"compact": packed, "legacy": mustCanonical(t, plan)} {
+		t.Run(name, func(t *testing.T) {
+			parts := t.TempDir()
+			for offset, index := 0, 0; offset < len(raw); offset, index = offset+tektonChunkBytes, index+1 {
+				writeGeneratedFixture(t, filepath.Join(parts, fmt.Sprintf("%03d", index)), raw[offset:min(offset+tektonChunkBytes, len(raw))])
+			}
+			_, err := openTektonRuntime(t.Context(), TektonTaskOptions{PlanParts: parts})
+			assertFactoryErrorCode(t, err, e.CodeUnverifiedRef)
+		})
 	}
 }

@@ -223,7 +223,7 @@ func testPlanTreeRuntimeCarrierStaysPacked(t *testing.T, install runtimeInputIns
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, expanded, err := DecodePackedPlanContext(t.Context(), packed)
+	_, expanded, err := decodePackedPlan(t.Context(), packed)
 	if err != nil || !bytes.Contains(packed, []byte(`"storage":"nvkr-plan-packed-v1"`)) ||
 		!bytes.Equal(expanded, mustCanonical(t, plan)) {
 		t.Fatal("runtime carrier must expand to the exact canonical Plan", err)

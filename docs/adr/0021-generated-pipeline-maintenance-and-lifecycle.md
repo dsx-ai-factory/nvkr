@@ -348,12 +348,11 @@ digest, missing references, embedded snapshots, unused entries and noncanonical 
 Decoding restores every build snapshot before admitting the complete canonical Plan. Existing packed
 canonical Plans remain readable. Plan schema, canonical Plan bytes, Plan Digest and every named Build
 Digest remain unchanged; transport bytes are not substituted for identity bytes.
-GitLab, Tekton, local helper files and GitHub runtime handoffs use this carrier. Canonical exports and
-projection requests retain their existing representation. Tekton carrier resources use a distinct name
+GitLab, Tekton and GitHub runtime handoffs use this carrier. Local helper files, canonical exports and
+projection requests retain canonical Plan bytes. Tekton carrier resources use a distinct name
 suffix so unchanged Plan identity cannot collide with immutable resources from the previous encoding.
-Local qualification decodes the captured carrier bytes through the factory owner and retains the
-expanded canonical Plan in transported evidence. OS validation exports canonical JSON through the
-Plan loader before selecting its toolchain. Existing GitLab/Tekton bundles remain loadable but report
+Local qualification and OS validation retain their existing canonical Plan readers.
+Existing GitLab/Tekton bundles remain loadable but report
 generated-file drift until regenerated with the carrier writer.
 The encoded carrier and its expanded Plan are both bounded; repeated snapshots count toward the full
 expanded Plan limit before allocation. The bound raise is independent. A canonical-schema reduction
