@@ -16,8 +16,10 @@ import (
 // Both kubeadm-distro build commands run against a synthetic NVKE tree whose
 // build-deb.sh, dpkg-deb and tar are recording stubs. A valid Makefile revision
 // must reach every packaging call and the checked filename and Version; an
-// invalid one must stop the build before any packaging call, and a package
-// whose control Version disagrees must stop it before the archive.
+// invalid one must stop the build before any packaging call, and a package set
+// that disagrees with the versions list (an extra file, a wrong file name, or a
+// wrong Package, Architecture or Version control field) must stop it before the
+// archive, in both producers.
 func TestKubeadmDistroBuildCommandsTakeTheSourceRevision(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash is required to execute the authored build commands")
@@ -34,9 +36,17 @@ func TestKubeadmDistroBuildCommandsTakeTheSourceRevision(t *testing.T) {
 set -e
 echo "$1 revision=$DEB_REVISION peers=$PEER_VERSIONS" >> "$PACKAGING_LOG"
 package="$3/nvke-kubeadm-distro-${1#v}_${DEB_REVISION}_${ARCH}.deb"
-version=$DEB_REVISION
-[ "$1" != v1.35.3 ] || version=${CONTROL_VERSION:-$DEB_REVISION}
-printf 'Package: nvke-kubeadm-distro-%s\nArchitecture: %s\nVersion: %s\n' "${1#v}" "$ARCH" "$version" > "$package"
+name="nvke-kubeadm-distro-${1#v}" arch=$ARCH version=$DEB_REVISION
+if [ "$1" = v1.35.3 ]; then
+  case "$FAULT" in
+    version) version=9 ;;
+    package) name=nvke-kubeadm-distro-wrong ;;
+    arch) arch=arm64 ;;
+    name) package="$3/nvke-kubeadm-distro-${1#v}_${DEB_REVISION}_wrong.deb" ;;
+    extra) : > "$3/nvke-kubeadm-distro-extra_${DEB_REVISION}_${ARCH}.deb" ;;
+  esac
+fi
+printf 'Package: %s\nArchitecture: %s\nVersion: %s\n' "$name" "$arch" "$version" > "$package"
 `
 	const dpkgDeb = "#!/bin/sh\nsed -n \"s/^$3: //p\" \"$2\"\n"
 	for _, name := range []string{"nvke-kubeadm-distro", "nvke-kubeadm-distro-diagnostic"} {
@@ -45,8 +55,8 @@ printf 'Package: nvke-kubeadm-distro-%s\nArchitecture: %s\nVersion: %s\n' "${1#v
 			t.Fatalf("%s build command is not one bash -ec script: %q", name, command)
 		}
 		for _, tc := range []struct {
-			name, makefile, revision, controlVersion, message string
-			brokenScan                                        bool
+			name, makefile, revision, fault, message string
+			brokenScan                               bool
 		}{
 			{"revision 1", "DEB_REVISION ?= 1\n", "1", "", "", false},
 			{"revision 2", "K8S_VERSIONS ?= v1.36.3\nDEB_REVISION ?= 2\n", "2", "", "", false},
@@ -87,12 +97,13 @@ printf 'Package: nvke-kubeadm-distro-%s\nArchitecture: %s\nVersion: %s\n' "${1#v
 			{"custom recipe prefix", ".RECIPEPREFIX := >\nR := REVISION\nDEB_REVISION ?= 2\ndebs:\n\tDEB_$R := 3\n", "", "", "a custom recipe prefix", false},
 			{"rule named like a directive", "DEB_REVISION ?= 2\ndefine-tools:\n\ttrue\n", "2", "", "", false},
 			{"scan failure", "DEB_REVISION ?= 2\n", "", "", "the Makefile scan failed", true},
-			// Only the production command checks package control fields; only the second package's Version is wrong.
-			{"control version mismatch", "DEB_REVISION ?= 2\n", "2", "9", "", false},
+			// Both producers check the built packages; in each case only the v1.35.3 package (or an extra file) is wrong.
+			{"control version mismatch", "DEB_REVISION ?= 2\n", "2", "version", "", false},
+			{"control package name mismatch", "DEB_REVISION ?= 2\n", "2", "package", "", false},
+			{"control architecture mismatch", "DEB_REVISION ?= 2\n", "2", "arch", "", false},
+			{"wrong package file name", "DEB_REVISION ?= 2\n", "2", "name", "", false},
+			{"extra package file", "DEB_REVISION ?= 2\n", "2", "extra", "", false},
 		} {
-			if tc.controlVersion != "" && name != "nvke-kubeadm-distro" {
-				continue
-			}
 			t.Run(name+"/"+tc.name, func(t *testing.T) {
 				root := t.TempDir()
 				src, stubs := filepath.Join(root, "src"), filepath.Join(root, "bin")
@@ -120,7 +131,7 @@ printf 'Package: nvke-kubeadm-distro-%s\nArchitecture: %s\nVersion: %s\n' "${1#v
 				log := filepath.Join(root, "packaging.log")
 				run := exec.CommandContext(t.Context(), "bash", "-ec", script)
 				run.Dir = src
-				run.Env = append(os.Environ(), "PATH="+stubs+string(os.PathListSeparator)+os.Getenv("PATH"), "PACKAGING_LOG="+log, "SOURCE_DATE_EPOCH=1", "CONTROL_VERSION="+tc.controlVersion)
+				run.Env = append(os.Environ(), "PATH="+stubs+string(os.PathListSeparator)+os.Getenv("PATH"), "PACKAGING_LOG="+log, "SOURCE_DATE_EPOCH=1", "FAULT="+tc.fault)
 				var stderr bytes.Buffer
 				run.Stderr = &stderr
 				err := run.Run()
@@ -134,10 +145,10 @@ printf 'Package: nvke-kubeadm-distro-%s\nArchitecture: %s\nVersion: %s\n' "${1#v
 				}
 				peers := " peers=v1.37.2 v1.36.3 v1.35.3\n"
 				want := "v1.37.2 revision=" + tc.revision + peers + "v1.36.3 revision=" + tc.revision + peers + "v1.35.3 revision=" + tc.revision + peers
-				if tc.controlVersion != "" {
-					// Packaging ran with the right revision; only the control Version check may stop the archive.
+				if tc.fault != "" {
+					// Packaging ran with the right revision; only the package checks may stop the archive.
 					if err == nil || string(calls) != want || len(archives) != 0 {
-						t.Fatalf("control version mismatch admitted: err=%v calls=%q archives=%q", err, calls, archives)
+						t.Fatalf("%s admitted: err=%v calls=%q archives=%q", tc.name, err, calls, archives)
 					}
 					return
 				}
@@ -148,6 +159,11 @@ printf 'Package: nvke-kubeadm-distro-%s\nArchitecture: %s\nVersion: %s\n' "${1#v
 		}
 	}
 }
+
+// expectedKubeadmDistroVersions is the inventory both producers must build, written out
+// independently of the catalog so that an accidental change to the catalog's versions
+// list cannot validate itself. Change it together with the catalog.
+const expectedKubeadmDistroVersions = "v1.37.2 v1.36.3 v1.35.3"
 
 // The production and diagnostic kubeadm-distro producers must build the same
 // Kubernetes versions and pass that same set to build-deb.sh as its peers.
@@ -186,7 +202,11 @@ func TestKubeadmDistroProducersShareOneVersionSet(t *testing.T) {
 				t.Fatalf("%s does not derive %q from its versions list", name, use)
 			}
 		}
-		if got := strings.Join(strings.Fields(matches[0][1]), " "); want == "" {
+		got := strings.Join(strings.Fields(matches[0][1]), " ")
+		if got != expectedKubeadmDistroVersions {
+			t.Fatalf("%s builds %q, want the independent inventory %q", name, got, expectedKubeadmDistroVersions)
+		}
+		if want == "" {
 			want = got
 		} else if got != want {
 			t.Fatalf("%s builds %q, production builds %q", name, got, want)
