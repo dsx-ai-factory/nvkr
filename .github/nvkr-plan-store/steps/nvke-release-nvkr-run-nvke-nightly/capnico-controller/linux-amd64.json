@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:d8072185bf760cef6e801de52fc8404355595de2f808a1bcf43625a15c265ed0",
-  "catalogDigest": "sha256:ef2eaf9a1eb8ab66485005ddb7713952497de771591962ef9cf20f60ebacdae2",
+  "catalogDigest": "sha256:531acb127eae909a918501cedaba1e5e9d76de99463eaab4dba98097d7b8e6aa",
   "components": [
     "capnico-controller"
   ],

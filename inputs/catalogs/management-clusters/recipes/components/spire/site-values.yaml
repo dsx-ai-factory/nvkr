@@ -56,7 +56,7 @@ spire-server:
     k8sConfigMap:
       namespace: spire-system
   adminIDs:
-  - spiffe://example.org/nvke-service/nke-controller
+  - spiffe://example.org/nvke-service/nke-controller/nke-controller
   controllerManager:
     validatingWebhookConfiguration:
       failurePolicy: Ignore
@@ -72,7 +72,7 @@ spire-server:
               - nke-controller
         nvke-service:
           type: raw
-          spiffeIDTemplate: spiffe://{{.TrustDomain}}/nvke-service/{{.PodSpec.ServiceAccountName}}
+          spiffeIDTemplate: spiffe://{{.TrustDomain}}/nvke-service/{{.PodMeta.Namespace}}/{{.PodSpec.ServiceAccountName}}
           namespaceSelector:
             matchExpressions:
             - key: kubernetes.io/metadata.name

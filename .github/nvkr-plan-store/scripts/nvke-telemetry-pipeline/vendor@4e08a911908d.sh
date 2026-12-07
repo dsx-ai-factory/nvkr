@@ -16,11 +16,17 @@ timeout --kill-after=10s 120s .nvkr-tools/helm repo add nktp-prometheus https://
 timeout --kill-after=10s 120s .nvkr-tools/helm repo add nktp-metrics https://kubernetes-sigs.github.io/metrics-server/
 timeout --kill-after=10s 120s .nvkr-tools/helm dependency build nktp --skip-refresh
 printf '%s\n' "$pins" | sha256sum -c -
-set -- nktp/charts/*.tgz
-test "$#" -eq 5
 printf '%s\n' \
   'c2ca1185c01e6e7f53dd1b7d131f0c9b3fa50e003ed068b784563a1b5a3422a1  nktp/charts/metrics-server-3.14.0.tgz' \
   '43c04561c4e276ec8aa095a26accb900fe13c83fbead8da054098c39b4a8bbac  nktp/charts/opentelemetry-kube-stack-0.27.0.tgz' \
   'b5116657063fe1776a04dd6ec0922066cee3a2c6860cd575811400f146f706b1  nktp/charts/prometheus-blackbox-exporter-11.20.2.tgz' \
   '70fab291e00a34c58fd943bb075fecc2e2e73fa95db1bcbbe7cdfe008795354a  nktp/charts/prometheus-node-exporter-4.56.1.tgz' \
-  | sha256sum -c -
+  > /tmp/nktp-dependency-checksums.txt
+# Chart.lock is the pinned Helm-generated name/repository/version list.
+awk '/^- name: / { name=$3 } /^  repository: / { repo=$2 } /^  version: / { if (repo !~ /^file:/) print "nktp/charts/" name "-" $2 ".tgz" }' nktp/Chart.lock | LC_ALL=C sort > /tmp/nktp-remote-archives.txt
+awk '{ print $2 }' /tmp/nktp-dependency-checksums.txt | LC_ALL=C sort > /tmp/nktp-checked-archives.txt
+cmp /tmp/nktp-remote-archives.txt /tmp/nktp-checked-archives.txt
+awk '/^- name: / { name=$3 } /^  version: / { print "nktp/charts/" name "-" $2 ".tgz" }' nktp/Chart.lock | LC_ALL=C sort > /tmp/nktp-locked-archives.txt
+printf '%s\n' nktp/charts/*.tgz | LC_ALL=C sort > /tmp/nktp-vendored-archives.txt
+cmp /tmp/nktp-locked-archives.txt /tmp/nktp-vendored-archives.txt
+sha256sum -c /tmp/nktp-dependency-checksums.txt

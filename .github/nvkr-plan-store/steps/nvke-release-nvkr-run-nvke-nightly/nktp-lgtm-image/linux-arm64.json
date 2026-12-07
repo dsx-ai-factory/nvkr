@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:7b2fdff7ab3802c72362ed46c1f90bf33419ca12cda3cc08f7a2b857d3e0d6e5",
-  "catalogDigest": "sha256:ef2eaf9a1eb8ab66485005ddb7713952497de771591962ef9cf20f60ebacdae2",
+  "catalogDigest": "sha256:531acb127eae909a918501cedaba1e5e9d76de99463eaab4dba98097d7b8e6aa",
   "components": [
     "nktp-lgtm-image"
   ],

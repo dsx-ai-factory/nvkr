@@ -123,13 +123,13 @@ fetch_source nvke management-nktp nvke/registry.yaml nktp nvcb/chart
   sha256sum -c "$out/nktp-input-checksums.txt"
   # Reuse the remote archive checks owned by the production vendor command.
   yq -r '.sources."management-nktp".vendorCommand[2]' "$catalog_root/nvke/registry.yaml" | grep -Eo '[0-9a-f]{64}  nktp/charts/[A-Za-z0-9._-]+\.tgz' > "$out/nktp-dependency-checksums.txt"
-  remote_count=$(yq -o=json -I=0 '.' nktp/Chart.lock | jq '[.dependencies[] | select(.repository | startswith("file://") | not)] | length')
-  [[ $(wc -l < "$out/nktp-dependency-checksums.txt" | tr -d ' ') == "$remote_count" ]] || fail 'vendor checks do not cover the locked remote charts'
+  yq -o=json -I=0 '.' nktp/Chart.lock | jq -r '.dependencies[] | select(.repository | startswith("file://") | not) | "nktp/charts/" + .name + "-" + .version + ".tgz"' | LC_ALL=C sort > "$out/nktp-remote-archives.txt"
+  awk '{ print $2 }' "$out/nktp-dependency-checksums.txt" | LC_ALL=C sort > "$out/nktp-checked-archives.txt"
+  cmp "$out/nktp-remote-archives.txt" "$out/nktp-checked-archives.txt" || fail 'vendor checks do not cover exactly the locked remote charts'
+  yq -o=json -I=0 '.' nktp/Chart.lock | jq -r '.dependencies[] | "nktp/charts/" + .name + "-" + .version + ".tgz"' | LC_ALL=C sort > "$out/nktp-locked-archives.txt"
+  printf '%s\n' nktp/charts/*.tgz | LC_ALL=C sort > "$out/nktp-vendored-archives.txt"
+  cmp "$out/nktp-locked-archives.txt" "$out/nktp-vendored-archives.txt" || fail 'vendored archives differ from the lock'
   sha256sum -c "$out/nktp-dependency-checksums.txt"
-  shopt -s nullglob
-  archives=(nktp/charts/*.tgz)
-  [[ ${#archives[@]} == $(yq '.dependencies | length' nktp/Chart.lock) ]] || fail 'unexpected dependency archive count'
-  while IFS= read -r archive; do [[ -f nktp/charts/$archive ]] || fail "missing locked dependency: $archive"; done < <(yq -o=json -I=0 '.' nktp/Chart.lock | jq -r '.dependencies[] | .name + "-" + .version + ".tgz"')
 )
 package_chart nktp "$source_dir/nktp"
 sha256sum "$out/charts/"*.tgz > "$out/chart-checksums.txt"

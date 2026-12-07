@@ -408,13 +408,16 @@
       "name": "internal/capnico-chart-runtime"
     }
   ],
-  "catalogDigest": "sha256:ef2eaf9a1eb8ab66485005ddb7713952497de771591962ef9cf20f60ebacdae2",
+  "catalogDigest": "sha256:531acb127eae909a918501cedaba1e5e9d76de99463eaab4dba98097d7b8e6aa",
   "catalogSnapshots": {
     "sha256:0fab607519a8e8a61dd345ce896dd7775419696a6a4a240fb90b82ec3431c340": {
       "file": ".github/nvkr-plan-store/plan/catalog-tools@b498ada4ba3f.json"
     },
     "sha256:1b8edf241586115d328fca89a20701f3e7767937b1b4db96129ebe856a1e44e6": {
       "file": ".github/nvkr-plan-store/plan/catalog-node-images@9071f9e0e2d6.json"
+    },
+    "sha256:531acb127eae909a918501cedaba1e5e9d76de99463eaab4dba98097d7b8e6aa": {
+      "file": ".github/nvkr-plan-store/plan/catalog-nvke@343bb7cb20ac.json"
     },
     "sha256:58a3bc355de5c19ad8fbc44f9066d2ad9d265312a6402ef74af267822d207341": {
       "file": ".github/nvkr-plan-store/plan/catalog-capnico@9003a686363c.json"
@@ -427,9 +430,6 @@
     },
     "sha256:bc24ce3cdec6aafc8aa3232de1b707a7111a8bcbd717bb6957b796b77e5fe1ec": {
       "file": ".github/nvkr-plan-store/plan/catalog-node-images@90eae6b76e06.json"
-    },
-    "sha256:ef2eaf9a1eb8ab66485005ddb7713952497de771591962ef9cf20f60ebacdae2": {
-      "file": ".github/nvkr-plan-store/plan/catalog-nvke@496910821c85.json"
     },
     "sha256:f438c60fce2db521ae8e18bbccccbaaa3cc40854e8c9ab9d098b9562bf05ae58": {
       "file": ".github/nvkr-plan-store/plan/catalog-runtime-dependencies@1a9e87afbd34.json"

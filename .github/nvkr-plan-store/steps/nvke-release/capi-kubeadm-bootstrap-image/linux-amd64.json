@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:eee3c97f1116fa387859977690aee55e7b31ed4741ab4009d7db2f5c64848606",
-  "catalogDigest": "sha256:ef2eaf9a1eb8ab66485005ddb7713952497de771591962ef9cf20f60ebacdae2",
+  "catalogDigest": "sha256:531acb127eae909a918501cedaba1e5e9d76de99463eaab4dba98097d7b8e6aa",
   "components": [
     "capi-kubeadm-bootstrap-image"
   ],

@@ -17,6 +17,8 @@ root="$catalog_root/management-clusters"
 for tool in helm jq yq sha256sum tar; do command -v "$tool" >/dev/null || fail "required tool is missing: $tool"; done
 expected_version=$(yq -r '.pins."management-aicr".tag' "$root/pins.lock.yaml")
 [[ $("$aicr" --version) == "aicr version ${expected_version#v} "* ]] || fail 'AICR release differs from the catalog pin'
+expected_helm=$(yq -r '.pins.helm.tag' "$catalog_root/tools/pins.lock.yaml")
+[[ $(helm version --template '{{.Version}}') == "$expected_helm" ]] || fail 'Helm release differs from the catalog pin'
 bash "$script_dir/generate-management-image-values.sh" --check "$catalog_root"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/nvkr-management-check.XXXXXXXX")
 printf 'management check diagnostics: %s\n' "$scratch"
@@ -27,8 +29,19 @@ configs=("$root"/configs/*.yaml)
 expect_failure() {
   local pattern=$1 label=$2
   shift 2
-  if "$@" > "$scratch/negative.log" 2>&1; then fail "negative check was accepted: $label"; fi
+  if ( "$@" ) > "$scratch/negative.log" 2>&1; then fail "negative check was accepted: $label"; fi
   grep -Eq "$pattern" "$scratch/negative.log" || { cat "$scratch/negative.log" >&2; fail "unexpected failure: $label"; }
+}
+check_component_set() {
+  cmp "$work/expected-components" "$1" || fail "$2 component set differs: $name"
+}
+check_component_images() {
+  local component=$1 output=$2 inventory options
+  inventory="$work/data/artifacts/inventory.yaml"
+  [[ $component != nktp ]] || inventory="$work/data/components/nktp/pinned-images.yaml"
+  options=()
+  [[ $component != temporal ]] || options=(--allow-temporal-0.74.0-tags)
+  bash "$script_dir/check-management-rendered-images.sh" ${options[@]+"${options[@]}"} "$inventory" "$output"
 }
 for config in "${configs[@]}"; do
   name=$(basename "$config" .yaml)
@@ -53,6 +66,10 @@ for config in "${configs[@]}"; do
   yq -o=yaml -P '.' "$work/inventory.json" > "$work/data/artifacts/inventory.yaml"
   bash "$script_dir/check-management-chart-versions.sh" "$work/data" "$work/data/artifacts/inventory.yaml"
   "$aicr" recipe --config "$config" --data "$work/data" --external-only --output "$work/recipe.yaml"
+  # Each supported config currently selects the entire reviewed registry.
+  yq -r '.components[].name' "$work/data/registry.yaml" | LC_ALL=C sort > "$work/expected-components"
+  yq -r '.componentRefs[].name' "$work/recipe.yaml" | LC_ALL=C sort > "$work/resolved-components"
+  check_component_set "$work/resolved-components" resolved
   bash "$script_dir/check-management-dynamic-paths.sh" "$config" "$work/data" "$work/recipe.yaml"
   (
     cd "$work"
@@ -70,6 +87,14 @@ for config in "${configs[@]}"; do
   mkdir "$work/verified"
   tar -xzf "$layer_file" -C "$work/verified"
   "$aicr" verify "$work/verified"
+  : > "$work/bundled-components"
+  for values in "$work"/verified/[0-9][0-9][0-9]-*/values.yaml; do
+    folder=${values%/values.yaml}
+    component=${folder##*/}
+    printf '%s\n' "${component#???-}" >> "$work/bundled-components"
+  done
+  LC_ALL=C sort "$work/bundled-components" > "$work/sorted-bundled-components"
+  check_component_set "$work/sorted-bundled-components" bundled
   rendered=()
   for values in "$work"/verified/[0-9][0-9][0-9]-*/values.yaml; do
     folder=${values%/values.yaml}
@@ -79,11 +104,7 @@ for config in "${configs[@]}"; do
     output="$work/rendered/$component.yaml"
     # cluster-values.yaml restores exported fixture values for this render only.
     helm template "$component" "$charts/$component.tgz" --namespace "$namespace" --include-crds -f "$values" -f "$folder/cluster-values.yaml" > "$output"
-    inventory="$work/data/artifacts/inventory.yaml"
-    [[ ! -f $work/data/components/$component/pinned-images.yaml ]] || inventory="$work/data/components/$component/pinned-images.yaml"
-    options=()
-    [[ $component != temporal ]] || options=(--allow-temporal-0.74.0-tags)
-    bash "$script_dir/check-management-rendered-images.sh" "${options[@]}" "$inventory" "$output"
+    check_component_images "$component" "$output"
     if [[ $component == controller ]]; then
       yq -o=json -I=0 '.' "$output" | jq -se 'all(.[]; .metadata.annotations["helm.sh/hook"] != "test")' >/dev/null || fail 'controller test hook was not disabled'
       # The same patched archive must preserve the upstream default for callers
@@ -122,13 +143,21 @@ for config in "${configs[@]}"; do
       ' "$output" || fail "CRDs moved out of Helm crds directory: $component"
     fi
   done
+  # An inventory alongside another chart must not grant NKTP's exception.
+  cp "$work/data/components/nktp/pinned-images.yaml" "$work/data/components/controller/pinned-images.yaml"
+  image=$(yq -r '[.artifacts[] | select(.type == "image")][0] | .reference + "@" + .manifestDigest' "$work/data/components/controller/pinned-images.yaml")
+  image=${image#oci://}
+  printf 'apiVersion: v1\nkind: Pod\nspec:\n  containers:\n  - name: negative\n    image: %s\n' "$image" > "$work/sidecar-only-image.yaml"
+  expect_failure 'rendered image fields are not inventory-bound' 'non-NKTP sidecar inventory' check_component_images controller "$work/sidecar-only-image.yaml"
+  sed '$d' "$work/resolved-components" > "$work/missing-component"
+  expect_failure 'resolved component set differs' 'missing resolved component' check_component_set "$work/missing-component" resolved
   expect_failure 'CRD ownership conflict' 'duplicate CRD owner' bash "$script_dir/check-management-crds.sh" "${rendered[@]}" "$work/rendered/cert-manager.yaml"
   cp "$work/data/artifacts/inventory.yaml" "$work/wrong-version.yaml"
   yq -i '(.artifacts[] | select(.name == "postgresql") | .version) = "99.0.0"' "$work/wrong-version.yaml"
   expect_failure 'inventory chart version differs' 'wrong chart version' bash "$script_dir/check-management-chart-versions.sh" "$work/data" "$work/wrong-version.yaml"
   cp "$config" "$work/unsupported.yaml"
   yq -i '.spec.recipe.criteria.platform = "unsupported-provider"' "$work/unsupported.yaml"
-  expect_failure '\[INVALID_REQUEST\] invalid platform type: unsupported-provider exitCode=2' 'unsupported role/provider pair' "$aicr" recipe --config "$work/unsupported.yaml" --data "$work/data" --external-only --output "$work/negative-recipe.yaml"
+  expect_failure '\[INVALID_REQUEST\] invalid platform type: unsupported-provider exitCode=2' 'unknown provider name' "$aicr" recipe --config "$work/unsupported.yaml" --data "$work/data" --external-only --output "$work/negative-recipe.yaml"
   cp -R "$work/data" "$work/missing-binding"
   yq -i 'del(.charts."capnico-chart", .images."capnico-controller")' "$work/missing-binding/artifacts/bindings.yaml"
   yq -i '.artifacts |= map(select(.name != "capnico-chart" and .name != "capnico-controller"))' "$work/missing-binding/artifacts/inventory.yaml"

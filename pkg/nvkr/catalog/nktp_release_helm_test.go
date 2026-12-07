@@ -48,7 +48,12 @@ func testNKTPRetainedHelm(t *testing.T, componentName, version, dependencies, pa
 		{name: "missing retained Helm", machine: "x86_64", missing: true},
 		{name: "dependency failure", machine: "x86_64", failure: "dependency"},
 		{name: "packaging failure", machine: "x86_64", failure: "package"},
+		{name: "duplicate checksum filename", machine: "x86_64", failure: "duplicate-checksum"},
+		{name: "unexpected archive", machine: "x86_64", failure: "unexpected-archive"},
 	} {
+		if componentName != "management-nktp-chart" && (tc.failure == "duplicate-checksum" || tc.failure == "unexpected-archive") {
+			continue
+		}
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			write := func(name, body string, mode os.FileMode) {
@@ -72,8 +77,10 @@ case "$1" in
     [ "$*" = 'dependency build nktp --skip-refresh' ] || exit 45
     mkdir -p nktp/charts
     for name in @DEPENDENCIES@; do
+      [ "$NVKR_FAILURE:$name" != unexpected-archive:nvcb-0.1.0 ] || continue
       printf 'synthetic dependency\n' > "nktp/charts/$name.tgz"
-    done ;;
+    done
+    if [ "$NVKR_FAILURE" = unexpected-archive ]; then touch nktp/charts/unexpected.tgz; fi ;;
   package)
     [ "$NVKR_FAILURE" != package ] || exit 43
     [ "$*" = '@PACKAGE@' ] || exit 46
@@ -85,7 +92,18 @@ esac
 			helm := strings.NewReplacer("@DEPENDENCIES@", dependencies, "@PACKAGE@", packageArgs, "@VERSION@", version).Replace(helmTemplate)
 			write("fixture/helm", helm, 0o700)
 			write("nktp/Chart.yaml", "synthetic chart\n", 0o600)
-			write("nktp/Chart.lock", "synthetic lock\n", 0o600)
+			var lock strings.Builder
+			lock.WriteString("dependencies:\n")
+			for _, dependency := range strings.Fields(dependencies) {
+				split := strings.LastIndex(dependency, "-")
+				name, version := dependency[:split], dependency[split+1:]
+				repository := "https://charts.example.com"
+				if name == "nvcb" {
+					repository = "file://../nvcb/chart"
+				}
+				lock.WriteString("- name: " + name + "\n  repository: " + repository + "\n  version: " + version + "\n")
+			}
+			write("nktp/Chart.lock", lock.String(), 0o600)
 			for name, body := range map[string]string{
 				"uname":   "printf '%s\\n' " + tc.machine + "\n",
 				"curl":    "exit 0\n",
@@ -122,7 +140,18 @@ fi
 				out, err := cmd.CombinedOutput()
 				return string(out), err
 			}
-			out, vendorErr := run(component.VendorCommand)
+			vendorCommand := append([]string(nil), component.VendorCommand...)
+			vendorCommand[2] = strings.ReplaceAll(vendorCommand[2], "/tmp/nktp-", filepath.Join(root, "nktp-"))
+			if tc.failure == "duplicate-checksum" {
+				vendorCommand[2] = strings.ReplaceAll(vendorCommand[2], "nktp/charts/metrics-server-3.14.0.tgz", "nktp/charts/opentelemetry-kube-stack-0.27.0.tgz")
+			}
+			out, vendorErr := run(vendorCommand)
+			if tc.failure == "duplicate-checksum" || tc.failure == "unexpected-archive" {
+				if exit, ok := vendorErr.(*exec.ExitError); !ok || exit.ExitCode() != 1 {
+					t.Fatalf("archive set mismatch was not rejected: %v: %s", vendorErr, out)
+				}
+				return
+			}
 			if tc.failure == "dependency" {
 				if exit, ok := vendorErr.(*exec.ExitError); !ok || exit.ExitCode() != 42 {
 					t.Fatalf("dependency failure did not propagate: %v: %s", vendorErr, out)

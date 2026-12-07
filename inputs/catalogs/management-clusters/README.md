@@ -47,10 +47,13 @@ make management-catalog-check MANAGEMENT_AICR=/absolute/path/aicr \
 ```
 
 The chart directory contains `COMPONENT.tgz` for each component in
-`recipes/registry.yaml`. Use AICR v1.4.0 and Helm v4.2.4. The check resolves,
+`recipes/registry.yaml`. Use AICR v1.4.0 and Helm v4.2.4; both versions are checked.
+Archive and executable
+hashes are verified only by the prepared Linux path. The check resolves,
 bundles and verifies the exact OCI layer, then checks chart versions, binding
-coverage, dynamic paths, rendered images and each chart's CRD contract.
-Negative cases exercise invalid versions, role/provider pairs, missing and
+coverage, dynamic paths, rendered images and each chart's CRD contract. The
+resolved recipe and bundle must both contain every component in the registry.
+Negative cases exercise invalid versions, unknown provider names, missing and
 invalid bindings, and conflicting CRD ownership.
 
 Fixture inventory has synthetic OCI identities. Chart archive hashes are filled
@@ -106,7 +109,7 @@ pins. Run `bash scripts/generate-management-image-values.sh --write` after
 changing those pins; `--check` detects stale generated values. The chart's
 helpers receive `tag@sha256:digest` or their native digest field. Both native
 child pins and the parent image-index digest are required. The generated
-`pinned-images.yaml` supplies the matching inventory for NKTP render checks.
+`pinned-images.yaml` supplies the matching inventory only for NKTP render checks.
 NKTP pulls these pinned indexes directly from docker.io, ghcr.io, quay.io and
 registry.k8s.io. Its generated values bypass the copies published by the NVKR
 Release; inventory bindings do not relocate NKTP repositories. Operators must
@@ -160,8 +163,9 @@ The chart must be installed only once per management cluster because it owns
 fixed cluster-scoped RBAC names.
 
 NVKR maintainers review tool pins, producer layout and checks. NVKE chart owners
-review recipe values, bindings and role/provider content; NKTP maintainers review
-its values. The path rules in [CODEOWNERS](../../../.github/CODEOWNERS) use the
+review recipe values, bindings and role/provider content. NKTP values route to
+the repository write team until the upstream NKTP team has repository access.
+The path rules in [CODEOWNERS](../../../.github/CODEOWNERS) use the
 existing NVKR maintainer roster and NVKE's chart ownership policy.
 
 Never put credentials in recipes, fixture inventories or configs. Values may
