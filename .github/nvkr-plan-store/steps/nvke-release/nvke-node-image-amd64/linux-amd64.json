@@ -1,6 +1,6 @@
 {
-  "buildDigest": "sha256:85edb520ab6c0b8d0e32a6061f714e9042104385cc27eb7ae5e67399192c690b",
-  "catalogDigest": "sha256:9603fb2bf75a9737756261c80e80293d13553678c21152ec9a5a693ee2018e83",
+  "buildDigest": "sha256:978dcfebe500e671b4bbc296f963dbea4e3509fca64c27ea9c40e033cc2620e2",
+  "catalogDigest": "sha256:60287ec654a7878fd3fb1c136b5116395cd9fb8beddd4bdc0aa0109d98730071",
   "components": [
     "dsx-imds-node-attestor-agent",
     "guest-syft",
@@ -500,7 +500,7 @@
           "bash",
           "-ec",
           {
-            "file": ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@45e00b0229a8.sh"
+            "file": ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@495fe39a6d14.sh"
           }
         ],
         "component": "nvke-kubeadm-distro",
@@ -1471,7 +1471,7 @@
         "bash",
         "-ec",
         {
-          "file": ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@17a241ba08f4.sh"
+          "file": ".github/nvkr-plan-store/scripts/nvke-kubeadm-distro/build@117488647731.sh"
         }
       ],
       "builderType": "oci-hermetic",
