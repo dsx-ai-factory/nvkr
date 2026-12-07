@@ -19864,8 +19864,8 @@
           "nvkr-run-nvke",
           "nvkr-run-nvke-nightly"
         ],
-        "file": "plan/catalog-nico@3442804e4671.json",
-        "sha256": "sha256:3442804e467191a0c3a29a24d1ca15f9c9c3925e745b400db8bbc5fde003f2e3"
+        "file": "plan/catalog-nico@b573c73503b2.json",
+        "sha256": "sha256:b573c73503b2fc3c56a82333f05dad9e9ef1372e3bb76c42756ed58ee9f89b2b"
       }
     ],
     "plan/catalog-node-images": [
@@ -20035,7 +20035,7 @@
           "nvkr-dev"
         ],
         "file": "plan/outputs-nvke.json",
-        "sha256": "sha256:fc858f051e02a93d205e52877491a7a053f1e0c3e633136ab5840120feb7d9b4"
+        "sha256": "sha256:157e19426a0ddc873beaad062ee42ae48c163b5b66163f33c8292474dd1a0a45"
       }
     ],
     "plan/outputs-nvke-release": [
@@ -20044,7 +20044,7 @@
           "nvkr-run-nvke"
         ],
         "file": "plan/outputs-nvke-release.json",
-        "sha256": "sha256:4486ccd824bd25c41450f302f29c808954106cfb7a71a773e0e5e07f31bb37dc"
+        "sha256": "sha256:3af2b10693d7c5c27f12cf04e9af2d269dfdf7df7ccb13ccbc6187b7ce67997d"
       }
     ],
     "plan/outputs-nvke-release-nvkr-run-nvke-nightly": [
@@ -20053,7 +20053,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "plan/outputs-nvke-release-nvkr-run-nvke-nightly.json",
-        "sha256": "sha256:79791e8f2657209f325f9e64917ce4f6894aa930abe3ae46bef6c26bf5e46732"
+        "sha256": "sha256:71b08c3bce70d2659d7b7a725f55da4b41b06b4031da4ea9503d8480782aa838"
       }
     ],
     "plan/outputs-wli-imds-agent": [
@@ -21613,7 +21613,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nico-core-image/linux-amd64.json",
-        "sha256": "sha256:020ed6f4a6186ad07e430f8dc342bb3109222ab4c08d02c52d801dcd46038ac4"
+        "sha256": "sha256:24e4a4d1deeca0e01b41ffecf15dfdf16c894607467067fa5aa7b4895d4d1ea0"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nico-core-image/linux-arm64": [
@@ -21622,7 +21622,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nico-core-image/linux-arm64.json",
-        "sha256": "sha256:c73a712d6ddb6584727971a79e341989675bc9eaaf9ffbbdcfdd6cd823a2cb4a"
+        "sha256": "sha256:7975e4bec67a2106253e79d44b056943c8b039ae7eba3773f586d6debca17854"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nico-flow-image/linux-amd64": [
@@ -21631,7 +21631,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nico-flow-image/linux-amd64.json",
-        "sha256": "sha256:b6e878aab9552a207e437a1620ef6e0f2a86fef28659c3aa733eaeef73b8ae7a"
+        "sha256": "sha256:10dfd43e078b6ee1378addb373f50fbc8565472ca7b08171effd70c9d00dae05"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nico-flow-image/linux-arm64": [
@@ -21640,7 +21640,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nico-flow-image/linux-arm64.json",
-        "sha256": "sha256:66554d5830ba55746dae638c7edbed7b85e0af0ecff70189e2828c96ebee9ff6"
+        "sha256": "sha256:47eb4182826073430d4ae75a02828e0bf29d18406aaf9b5fec807020b3e281be"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nico-flow/linux-amd64": [
@@ -21649,7 +21649,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nico-flow/linux-amd64.json",
-        "sha256": "sha256:46374f633efdc3a48397b94115c4baa84d9b72e3e03a2ba1ee3abaa1d1a957a5"
+        "sha256": "sha256:5bbd433d2cb3d11e6aecb30b90fb4c04f97af98dc619f9cb03e015b0a78ac19f"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nico-prereqs/linux-amd64": [
@@ -21658,7 +21658,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nico-prereqs/linux-amd64.json",
-        "sha256": "sha256:ef2ff578c6d6f88ae60c523663ab095aff16d5b3e3074e06292dc573864c4130"
+        "sha256": "sha256:98a6e5622e7fa6d90364227f5af874970172e7974409955a6db4314410ec62be"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nico/linux-amd64": [
@@ -21667,7 +21667,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nico/linux-amd64.json",
-        "sha256": "sha256:fcc68e3d90a3dbd30e1fbff93599d9d4b0620a098feb5b62b8b9b410775d6622"
+        "sha256": "sha256:b947a8d325d999f4b2ab581958fe3fdbab85494e2e36b31a6595368352abdeef"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nktp-collector-image/linux-amd64": [
@@ -22585,7 +22585,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nico-core-image/linux-amd64.json",
-        "sha256": "sha256:020ed6f4a6186ad07e430f8dc342bb3109222ab4c08d02c52d801dcd46038ac4"
+        "sha256": "sha256:24e4a4d1deeca0e01b41ffecf15dfdf16c894607467067fa5aa7b4895d4d1ea0"
       }
     ],
     "steps/nvke-release/nico-core-image/linux-arm64": [
@@ -22594,7 +22594,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nico-core-image/linux-arm64.json",
-        "sha256": "sha256:c73a712d6ddb6584727971a79e341989675bc9eaaf9ffbbdcfdd6cd823a2cb4a"
+        "sha256": "sha256:7975e4bec67a2106253e79d44b056943c8b039ae7eba3773f586d6debca17854"
       }
     ],
     "steps/nvke-release/nico-flow-image/linux-amd64": [
@@ -22603,7 +22603,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nico-flow-image/linux-amd64.json",
-        "sha256": "sha256:b6e878aab9552a207e437a1620ef6e0f2a86fef28659c3aa733eaeef73b8ae7a"
+        "sha256": "sha256:10dfd43e078b6ee1378addb373f50fbc8565472ca7b08171effd70c9d00dae05"
       }
     ],
     "steps/nvke-release/nico-flow-image/linux-arm64": [
@@ -22612,7 +22612,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nico-flow-image/linux-arm64.json",
-        "sha256": "sha256:66554d5830ba55746dae638c7edbed7b85e0af0ecff70189e2828c96ebee9ff6"
+        "sha256": "sha256:47eb4182826073430d4ae75a02828e0bf29d18406aaf9b5fec807020b3e281be"
       }
     ],
     "steps/nvke-release/nico-flow/linux-amd64": [
@@ -22621,7 +22621,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nico-flow/linux-amd64.json",
-        "sha256": "sha256:46374f633efdc3a48397b94115c4baa84d9b72e3e03a2ba1ee3abaa1d1a957a5"
+        "sha256": "sha256:5bbd433d2cb3d11e6aecb30b90fb4c04f97af98dc619f9cb03e015b0a78ac19f"
       }
     ],
     "steps/nvke-release/nico-prereqs/linux-amd64": [
@@ -22630,7 +22630,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nico-prereqs/linux-amd64.json",
-        "sha256": "sha256:ef2ff578c6d6f88ae60c523663ab095aff16d5b3e3074e06292dc573864c4130"
+        "sha256": "sha256:98a6e5622e7fa6d90364227f5af874970172e7974409955a6db4314410ec62be"
       }
     ],
     "steps/nvke-release/nico/linux-amd64": [
@@ -22639,7 +22639,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nico/linux-amd64.json",
-        "sha256": "sha256:fcc68e3d90a3dbd30e1fbff93599d9d4b0620a098feb5b62b8b9b410775d6622"
+        "sha256": "sha256:b947a8d325d999f4b2ab581958fe3fdbab85494e2e36b31a6595368352abdeef"
       }
     ],
     "steps/nvke-release/nktp-collector-image/linux-amd64": [
@@ -23548,7 +23548,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nico-core-image/linux-amd64.json",
-        "sha256": "sha256:020ed6f4a6186ad07e430f8dc342bb3109222ab4c08d02c52d801dcd46038ac4"
+        "sha256": "sha256:24e4a4d1deeca0e01b41ffecf15dfdf16c894607467067fa5aa7b4895d4d1ea0"
       }
     ],
     "steps/nvke/nico-core-image/linux-arm64": [
@@ -23557,7 +23557,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nico-core-image/linux-arm64.json",
-        "sha256": "sha256:c73a712d6ddb6584727971a79e341989675bc9eaaf9ffbbdcfdd6cd823a2cb4a"
+        "sha256": "sha256:7975e4bec67a2106253e79d44b056943c8b039ae7eba3773f586d6debca17854"
       }
     ],
     "steps/nvke/nico-flow-image/linux-amd64": [
@@ -23566,7 +23566,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nico-flow-image/linux-amd64.json",
-        "sha256": "sha256:b6e878aab9552a207e437a1620ef6e0f2a86fef28659c3aa733eaeef73b8ae7a"
+        "sha256": "sha256:10dfd43e078b6ee1378addb373f50fbc8565472ca7b08171effd70c9d00dae05"
       }
     ],
     "steps/nvke/nico-flow-image/linux-arm64": [
@@ -23575,7 +23575,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nico-flow-image/linux-arm64.json",
-        "sha256": "sha256:66554d5830ba55746dae638c7edbed7b85e0af0ecff70189e2828c96ebee9ff6"
+        "sha256": "sha256:47eb4182826073430d4ae75a02828e0bf29d18406aaf9b5fec807020b3e281be"
       }
     ],
     "steps/nvke/nico-flow/linux-amd64": [
@@ -23584,7 +23584,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nico-flow/linux-amd64.json",
-        "sha256": "sha256:46374f633efdc3a48397b94115c4baa84d9b72e3e03a2ba1ee3abaa1d1a957a5"
+        "sha256": "sha256:5bbd433d2cb3d11e6aecb30b90fb4c04f97af98dc619f9cb03e015b0a78ac19f"
       }
     ],
     "steps/nvke/nico-prereqs/linux-amd64": [
@@ -23593,7 +23593,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nico-prereqs/linux-amd64.json",
-        "sha256": "sha256:ef2ff578c6d6f88ae60c523663ab095aff16d5b3e3074e06292dc573864c4130"
+        "sha256": "sha256:98a6e5622e7fa6d90364227f5af874970172e7974409955a6db4314410ec62be"
       }
     ],
     "steps/nvke/nico/linux-amd64": [
@@ -23602,7 +23602,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nico/linux-amd64.json",
-        "sha256": "sha256:fcc68e3d90a3dbd30e1fbff93599d9d4b0620a098feb5b62b8b9b410775d6622"
+        "sha256": "sha256:b947a8d325d999f4b2ab581958fe3fdbab85494e2e36b31a6595368352abdeef"
       }
     ],
     "steps/nvke/nktp-collector-image/linux-amd64": [

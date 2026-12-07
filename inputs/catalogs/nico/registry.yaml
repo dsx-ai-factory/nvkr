@@ -40,11 +40,13 @@ components:
   nico-core-image:
     fromSource: true
     source: nico
-    # Bound cold-build Cargo concurrency in both release builders without changing
-    # upstream's release profile. This is not a memory or completion guarantee.
+    # Bound cold-build Cargo concurrency and temporarily use Cargo.toml's debug
+    # profile instead of the release containers' full-debug override.
     patches:
       - name: patches/core-cargo-jobs.patch
         sha256: sha256:f3fb04058f0a94f98f10a3762a56b84c45f1cb18a18aa7fc4311584e0464d5b4
+      - name: patches/core-release-debug.patch
+        sha256: sha256:fc2ddd99c29565540db2b9c29497b6293a31cdfe41acbe964e205e67579c44a0
     builderType: buildkit-rootless
     toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     artifactPath: bin/nico-core-{{.Arch}}.oci.tar

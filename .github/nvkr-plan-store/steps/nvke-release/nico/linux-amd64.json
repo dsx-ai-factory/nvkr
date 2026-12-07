@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:75d1bcf0ebf5ba8fd6990ad3a006c11428a987257ff8a085c5a3d9a03cfd54e0",
-  "catalogDigest": "sha256:091803ccadae677073cee5a86e7e5fba3ade51c0fc959bd7dbe414bcccef5e4f",
+  "catalogDigest": "sha256:7adb9268c51ac7c5c80646f6417d3f85a8c7149f3e00bb69921e1003a424861e",
   "components": [
     "nico-chart"
   ],

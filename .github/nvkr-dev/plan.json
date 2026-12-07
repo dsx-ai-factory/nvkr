@@ -434,9 +434,6 @@
   ],
   "catalogDigest": "sha256:7d80974a0646fef7bdb7a2d7dcf15d4d3919d3d487404cbc7c133b8dc27e53c7",
   "catalogSnapshots": {
-    "sha256:091803ccadae677073cee5a86e7e5fba3ade51c0fc959bd7dbe414bcccef5e4f": {
-      "file": ".github/nvkr-plan-store/plan/catalog-nico@3442804e4671.json"
-    },
     "sha256:0fab607519a8e8a61dd345ce896dd7775419696a6a4a240fb90b82ec3431c340": {
       "file": ".github/nvkr-plan-store/plan/catalog-tools@b498ada4ba3f.json"
     },
@@ -445,6 +442,9 @@
     },
     "sha256:58a3bc355de5c19ad8fbc44f9066d2ad9d265312a6402ef74af267822d207341": {
       "file": ".github/nvkr-plan-store/plan/catalog-capnico@9003a686363c.json"
+    },
+    "sha256:7adb9268c51ac7c5c80646f6417d3f85a8c7149f3e00bb69921e1003a424861e": {
+      "file": ".github/nvkr-plan-store/plan/catalog-nico@b573c73503b2.json"
     },
     "sha256:7d80974a0646fef7bdb7a2d7dcf15d4d3919d3d487404cbc7c133b8dc27e53c7": {
       "file": ".github/nvkr-plan-store/plan/catalog-nvke@698e7ee94ae5.json"
@@ -476,7 +476,7 @@
   "environmentDigest": "sha256:6cfc17a822fe089862a222c5a5894abb9434cd5dbc253480b6c2947d46e0d3ed",
   "environmentPath": "inputs/environments/github-development.yaml",
   "generatorVersion": "dev (unknown)",
-  "graphDigest": "sha256:5e2f65d85937e40395476a0dcdee967a4d18dd8e89b666b4da70f8528f652663",
+  "graphDigest": "sha256:8e56d0e77b50c4ab41750e5953ec54b621225159d89a60616436cda9f1932ab1",
   "internalTools": {
     "file": ".github/nvkr-plan-store/plan/tools-nvke.json"
   },

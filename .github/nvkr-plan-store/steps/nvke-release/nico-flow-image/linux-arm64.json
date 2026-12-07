@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:73741e1de9a9ffa4d36ffca6fde7f63bdb481bbc661960ab495015993ce895fa",
-  "catalogDigest": "sha256:091803ccadae677073cee5a86e7e5fba3ade51c0fc959bd7dbe414bcccef5e4f",
+  "catalogDigest": "sha256:7adb9268c51ac7c5c80646f6417d3f85a8c7149f3e00bb69921e1003a424861e",
   "components": [
     "nico-flow-image"
   ],

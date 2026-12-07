@@ -487,7 +487,7 @@
   },
   {
     "artifactId": "package/nico-core-image",
-    "buildDigest": "sha256:781369facba745e93ea240fa8e8812efb3132898c24bd76539b20a30322a3178",
+    "buildDigest": "sha256:81b5eae876a4e9caf7d679c065eb755633a84d8be1380ef44f0f748566014299",
     "components": [
       "nico-core-image"
     ],
@@ -495,7 +495,7 @@
       "children": [
         {
           "artifactId": "artifact/nico-core-image/linux/amd64/nico-core-image",
-          "buildDigest": "sha256:51029514aeca2db7237582486f287c774dc2a71fbbe2628e48fb1979072da0f6",
+          "buildDigest": "sha256:2a92f0a66c452c7358d6bdbe204640045e00854770eb10875ff803da2d89b4a7",
           "buildTarget": "nico-core-image/linux/amd64",
           "component": "nico-core-image",
           "platform": "linux/amd64",
@@ -504,7 +504,7 @@
         },
         {
           "artifactId": "artifact/nico-core-image/linux/arm64/nico-core-image",
-          "buildDigest": "sha256:268f0f52d1d56cd30d48c99f09b3a24876e076e7c8d48bec51f605d13c73db01",
+          "buildDigest": "sha256:806694461ff7da93c3f7b35eb85cff9b587064c12c2385318aa68e0f502e36c2",
           "buildTarget": "nico-core-image/linux/arm64",
           "component": "nico-core-image",
           "platform": "linux/arm64",
