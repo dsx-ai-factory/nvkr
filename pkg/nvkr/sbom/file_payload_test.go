@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -77,12 +78,15 @@ func TestFilePayloadScannerProtocol(t *testing.T) {
 		t.Skip("held scanner execution is Linux-only")
 	}
 	const report = `{"bomFormat":"CycloneDX","specVersion":"1.5","components":[]}`
+	const packageReport = `{"bomFormat":"CycloneDX","specVersion":"1.5","components":[{"type":"library","name":"example","version":"1","purl":"pkg:generic/example@1"},{"type":"file","name":"/tmp/nvkr-sbom-scan-example/subject"}]}`
 	for _, tc := range []struct {
 		name, body                   string
 		wrongPin, wrongSubject, omit bool
 		code                         e.Code
+		components                   []Component
 	}{
 		{name: "empty successful scan", body: "printf '%s' '" + report + "'"},
+		{name: "package and location", body: "printf '%s' '" + packageReport + "'", components: []Component{{Type: "library", Name: "example", Version: "1", PURL: "pkg:generic/example@1"}}},
 		{name: "scanner omitted", omit: true, code: e.CodeProvenanceMissing},
 		{name: "wrong pin", body: "exit 0", wrongPin: true, code: e.CodeVerifyFailed},
 		{name: "wrong subject", body: "exit 0", wrongSubject: true, code: e.CodeVerifyFailed},
@@ -118,7 +122,7 @@ func TestFilePayloadScannerProtocol(t *testing.T) {
 				assertDependencyCode(t, err, tc.code)
 				return
 			}
-			if err != nil || got.Method != FilePayloadMethod || got.ScannerDigest != scanner.Digest || len(got.Components) != 0 {
+			if err != nil || got.Method != FilePayloadMethod || got.ScannerDigest != scanner.Digest || !reflect.DeepEqual(got.Components, tc.components) {
 				t.Fatalf("inventory=%+v error=%v", got, err)
 			}
 		})

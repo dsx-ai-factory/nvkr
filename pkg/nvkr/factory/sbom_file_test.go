@@ -42,7 +42,9 @@ func fileSBOMPlan(t *testing.T, arch, scannerName string, scanner catalog.ToolPi
 			}
 			cat.Components[name] = component
 		}
-		cat.Tools = map[string]catalog.ToolPin{scannerName: scanner}
+		if scannerName != "" {
+			cat.Tools = map[string]catalog.ToolPin{scannerName: scanner}
+		}
 		d.SBOMTool = scannerName
 		d.Outputs[0].Format = authored.OutputBundle
 		d.Outputs[0].Platform = platform
@@ -64,9 +66,13 @@ func fileSBOMFixturePin(arch string, script []byte) catalog.ToolPin {
 func TestFilePayloadBundleAdmission(t *testing.T) {
 	for _, arch := range []string{"amd64", "arm64"} {
 		t.Run(arch, func(t *testing.T) {
-			for _, scenario := range []string{"complete", "scanner input omitted", "scanner node omitted", "archive relabeling", "foreign producer"} {
+			for _, scenario := range []string{"complete", "scanner input omitted", "scanner node omitted", "archive relabeling", "archive relabeling without scanner", "foreign producer"} {
 				t.Run(scenario, func(t *testing.T) {
-					plan := fileSBOMPlan(t, arch, "syft", fileSBOMFixturePin(arch, []byte("scanner")))
+					scanner := "syft"
+					if scenario == "archive relabeling without scanner" {
+						scanner = ""
+					}
+					plan := fileSBOMPlan(t, arch, scanner, fileSBOMFixturePin(arch, []byte("scanner")))
 					switch scenario {
 					case "scanner input omitted":
 						for i := range plan.Graph.Nodes {
@@ -76,7 +82,7 @@ func TestFilePayloadBundleAdmission(t *testing.T) {
 						}
 					case "scanner node omitted":
 						plan.Graph.Nodes = slices.DeleteFunc(plan.Graph.Nodes, func(n Node) bool { return n.ID == "tool/syft" })
-					case "archive relabeling":
+					case "archive relabeling", "archive relabeling without scanner":
 						for i := range plan.Graph.Artifacts {
 							if plan.Graph.Artifacts[i].ID == "artifact/rendered/recipe" {
 								plan.Graph.Artifacts[i].Kind = "tarball"
@@ -291,61 +297,128 @@ func TestFilePayloadPublicationRefusesEvidenceSubstitution(t *testing.T) {
 			}
 			// Give the substituted document a matching index digest: finalization must
 			// enforce the selected file scan independently of blob-integrity checks.
-			raw, err = bom.Marshal()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(bomPath, raw, 0600); err != nil {
-				t.Fatal(err)
-			}
-			indexPath := filepath.Join(set.Path, "index.json")
-			raw, err = os.ReadFile(indexPath)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var index sbom.Index
-			if err := canonical.UnmarshalExact(bytes.TrimSpace(raw), &index); err != nil {
-				t.Fatal(err)
-			}
-			for i := range index.Entries {
-				if index.Entries[i].Artifact == "recipe" {
-					index.Entries[i].SBOMDigest, err = bom.Digest()
-					if err != nil {
-						t.Fatal(err)
-					}
-				}
-			}
-			raw, err = canonical.Marshal(index)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(indexPath, raw, 0600); err != nil {
-				t.Fatal(err)
-			}
+			replaceFileSBOM(t, set, &bom)
 			_, err = sbomPublicationObjects(t.Context(), plan, set, artifacts, func(path string) (string, error) { return path, nil })
 			assertFactoryErrorCode(t, err, e.CodeVerifyFailed)
 		})
 	}
 }
 
+func replaceFileSBOM(t *testing.T, set Artifact, bom *sbom.BOM) {
+	t.Helper()
+	raw, err := bom.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(set.Path, "recipe.cdx.json"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	indexPath := filepath.Join(set.Path, "index.json")
+	raw, err = os.ReadFile(indexPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var index sbom.Index
+	if err := canonical.UnmarshalExact(bytes.TrimSpace(raw), &index); err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for i := range index.Entries {
+		if index.Entries[i].Artifact == "recipe" {
+			found = true
+			index.Entries[i].SBOMDigest, err = bom.Digest()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("material SBOM index entry absent")
+	}
+	raw, err = canonical.Marshal(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(indexPath, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkCompositionSubstitution(t *testing.T, plan *Plan, artifacts map[string]Artifact) {
+	t.Helper()
+	set := artifacts["sbom/rendered"]
+	raw, err := os.ReadFile(filepath.Join(set.Path, "recipe.cdx.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, scenario := range []string{"scanner inventory", "scanner pin only"} {
+		t.Run(scenario, func(t *testing.T) {
+			var bom sbom.BOM
+			if err := canonical.UnmarshalExact(bytes.TrimSpace(raw), &bom); err != nil {
+				t.Fatal(err)
+			}
+			pin := "sha256:" + strings.Repeat("e", 64)
+			if scenario == "scanner inventory" {
+				// Supply a well-formed file scan even for a non-file material:
+				// publication must enforce the planned composition-only shape.
+				for i := range bom.Metadata.Component.Properties {
+					if bom.Metadata.Component.Properties[i].Name == "nvkr:outputType" {
+						bom.Metadata.Component.Properties[i].Value = "file"
+					}
+				}
+				scanned, err := sbom.WithDependencies(&bom, nil, sbom.FilePayloadMethod, pin)
+				if err != nil {
+					t.Fatal(err)
+				}
+				bom = *scanned
+			} else {
+				bom.Metadata.Props = append(bom.Metadata.Props, sbom.Property{Name: "nvkr:dependencyScannerDigest", Value: pin})
+			}
+			replaceFileSBOM(t, set, &bom)
+			_, err := sbomPublicationObjects(t.Context(), plan, set, artifacts, func(path string) (string, error) { return path, nil })
+			assertFactoryErrorCode(t, err, e.CodeVerifyFailed)
+		})
+	}
+}
+
+func TestFilePayloadNoScannerPublicationRefusesInspection(t *testing.T) {
+	plan := fileSBOMPlan(t, "amd64", "", catalog.ToolPin{})
+	artifacts := fileSBOMWorkspace(t, plan)
+	node := planNode(plan, "rendered/sbom")
+	if err := executeSBOM(t.Context(), plan, node, artifacts, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	objects, err := sbomPublicationObjects(t.Context(), plan, artifacts[node.Outputs[0]], artifacts, func(path string) (string, error) { return path, nil })
+	if err != nil || len(objects) != 3 {
+		t.Fatalf("composition publication objects=%d error=%v", len(objects), err)
+	}
+	checkCompositionSubstitution(t, plan, artifacts)
+}
+
+func fileSBOMInventoryPlan(t *testing.T, arch string, script []byte) *Plan {
+	t.Helper()
+	d, environment, stack := inventoryProducerInputs(t, "linux/"+arch)
+	d.SBOMTool = "syft"
+	environment.UtilityPlatform = "linux/" + arch
+	cosign := stack.Catalog.Tools["cosign"]
+	cosign.Platform = environment.UtilityPlatform
+	stack.Catalog.Tools["cosign"] = cosign
+	stack.Catalog.Tools["syft"] = fileSBOMFixturePin(arch, script)
+	stack, err := catalog.ApplyStack(stack.Catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := Compile(t.Context(), d, environment, stack, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plan
+}
+
 func TestFilePayloadInventoryProducerAdmission(t *testing.T) {
 	for _, arch := range []string{"amd64", "arm64"} {
 		t.Run(arch, func(t *testing.T) {
-			d, environment, stack := inventoryProducerInputs(t, "linux/"+arch)
-			d.SBOMTool = "syft"
-			environment.UtilityPlatform = "linux/" + arch
-			cosign := stack.Catalog.Tools["cosign"]
-			cosign.Platform = environment.UtilityPlatform
-			stack.Catalog.Tools["cosign"] = cosign
-			stack.Catalog.Tools["syft"] = fileSBOMFixturePin(arch, []byte("scanner"))
-			stack, err := catalog.ApplyStack(stack.Catalog)
-			if err != nil {
-				t.Fatal(err)
-			}
-			plan, err := Compile(t.Context(), d, environment, stack, "test")
-			if err != nil {
-				t.Fatal(err)
-			}
+			plan := fileSBOMInventoryPlan(t, arch, []byte("scanner"))
 			_, artifacts := planIndex(plan)
 			kind, err := plan.sbomPayloadKind(artifacts["artifact/inventory/inventory"])
 			if err != nil || kind != "file" {
@@ -359,6 +432,67 @@ func TestFilePayloadInventoryProducerAdmission(t *testing.T) {
 			_, err = plan.sbomPayloadKind(relabeled)
 			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
 		})
+	}
+}
+
+func TestFilePayloadInventoryScannerAndPublication(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("held scanner execution is Linux-only")
+	}
+	script := []byte("#!/bin/sh\nprintf '%s' '{\"bomFormat\":\"CycloneDX\",\"specVersion\":\"1.5\",\"components\":[]}'\n")
+	plan := fileSBOMInventoryPlan(t, runtime.GOARCH, script)
+	_, siblings := derivedInventoryWorkspace(t)
+	_, artifacts := planIndex(plan)
+	root := t.TempDir()
+	for id, artifact := range artifacts {
+		if old, ok := siblings[id]; ok {
+			artifact.Path = old.Path
+		} else {
+			artifact.Path = filepath.Join(root, artifact.Path)
+		}
+		artifacts[id] = artifact
+	}
+	node := planNode(plan, "inventory/build-inventory")
+	_, instruction, err := plan.producerInstruction(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := executeInventoryProducer(t.Context(), inventoryFixturePlan(plan, artifacts), node, instruction); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFactoryFile(t.Context(), artifacts["tool/syft"].Path, script, 0700); err != nil {
+		t.Fatal(err)
+	}
+	node = planNode(plan, "inventory/sbom")
+	if err := executeSBOM(t.Context(), plan, node, artifacts, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	objects, err := sbomPublicationObjects(t.Context(), plan, artifacts[node.Outputs[0]], artifacts, func(path string) (string, error) { return path, nil })
+	if err != nil || len(objects) != 2 {
+		t.Fatalf("inventory publication objects=%d error=%v", len(objects), err)
+	}
+	var found bool
+	for _, object := range objects {
+		if object.Kind != "sbom" {
+			continue
+		}
+		var bom sbom.BOM
+		if err := canonical.UnmarshalExact(bytes.TrimSpace(object.Bytes), &bom); err != nil {
+			t.Fatal(err)
+		}
+		found = true
+		result, err := readProducerResult(t.Context(), artifacts["result/inventory/inventory"].Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bom.Metadata.Component.Name != "inventory" || len(bom.Metadata.Component.Hashes) != 1 || "sha256:"+bom.Metadata.Component.Hashes[0].Content != result.SHA256 ||
+			!slices.Contains(bom.Metadata.Props, sbom.Property{Name: "nvkr:dependencyInspection", Value: sbom.FilePayloadMethod}) ||
+			!slices.Contains(bom.Metadata.Props, sbom.Property{Name: "nvkr:dependencyScannerDigest", Value: toolExecutableDigest(plan, "syft")}) {
+			t.Fatalf("inventory file scan lost its bindings: %+v", bom)
+		}
+	}
+	if !found {
+		t.Fatal("inventory file scanner evidence absent")
 	}
 }
 
@@ -414,6 +548,7 @@ func TestFilePayloadNonFileBundleMaterialsRetainComposition(t *testing.T) {
 				if err != nil || len(objects) != 3 {
 					t.Fatalf("composition publication objects=%d error=%v", len(objects), err)
 				}
+				var found bool
 				for _, object := range objects {
 					if object.Kind != "sbom" {
 						continue
@@ -425,12 +560,17 @@ func TestFilePayloadNonFileBundleMaterialsRetainComposition(t *testing.T) {
 					if bom.Metadata.Component.Name != "recipe" {
 						continue
 					}
+					found = true
 					for _, property := range bom.Metadata.Props {
 						if property.Name == "nvkr:dependencyInspection" || property.Name == "nvkr:dependencyScannerDigest" {
 							t.Fatal("composition evidence claims scanner inspection")
 						}
 					}
 				}
+				if !found {
+					t.Fatal("material composition document absent")
+				}
+				checkCompositionSubstitution(t, plan, artifacts)
 			})
 		}
 	}
