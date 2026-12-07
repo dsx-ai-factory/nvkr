@@ -146,14 +146,19 @@ type ArtifactPin struct {
 	Digests           map[string]string `json:"digests"` // arch -> sha256:<64-hex>
 }
 
-// ExportFilePin identifies one consumer-owned file independently of build pins.
+// ExportFileDeclaration selects a consumer-owned file at its source's pinned commit.
+type ExportFileDeclaration struct {
+	Source string `json:"source"`
+	Path   string `json:"path"`
+}
+
+// ExportFilePin records the exact bytes of a declared file at its source's pinned commit.
 type ExportFilePin struct {
-	Type    string `json:"type"`
-	Source  string `json:"source"`
-	Commit  string `json:"commit"`
-	Path    string `json:"path"`
-	SHA256  string `json:"sha256"`
-	Dialect string `json:"dialect,omitempty"`
+	Type   string `json:"type"`
+	Source string `json:"source"`
+	Commit string `json:"commit"`
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
 }
 
 // PinLock is the machine-generated lockfile: source name -> resolved pin, plus

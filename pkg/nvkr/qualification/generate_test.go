@@ -611,7 +611,7 @@ func generationOperatorToolsFixture(t *testing.T, publicationMode string) (*fact
 	return plan, policy
 }
 
-func TestQualificationGenerationFilesRequiresPerOutputHandoff(t *testing.T) {
+func TestQualificationGenerateFilesRequiresPerOutputHandoff(t *testing.T) {
 	for _, tc := range []struct {
 		name, publicationMode       string
 		code                        e.Code
@@ -619,19 +619,21 @@ func TestQualificationGenerationFilesRequiresPerOutputHandoff(t *testing.T) {
 	}{
 		{name: "legacy aggregate", code: e.CodeEngineCapability},
 		{name: "per-output publication", publicationMode: "per-output-v1"},
-		{name: "offline exports write", exports: true},
+		{name: "exports write fetches", exports: true, code: e.CodeFetchFailed},
 		{name: "offline exports check", exports: true, check: true},
-		{name: "missing producer exports write", exports: true, missingPlan: true, code: e.CodePipelineDrift},
+		{name: "missing producer exports write fetches", exports: true, missingPlan: true, code: e.CodeFetchFailed},
 		{name: "missing producer exports check", exports: true, check: true, missingPlan: true, code: e.CodePipelineDrift},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.exports {
 				plan := qualificationExportGenerationFixture(t, !tc.missingPlan)
-				if tc.check && !tc.missingPlan {
-					if _, err := GenerateFiles(t.Context(), plan.DefinitionPath, plan.EnvironmentPath, "qualification.yaml", plan.GeneratorVersion, factory.EngineGitHub, ".", false); err != nil {
-						t.Fatal(err)
-					}
-				}
+				// Rewrite the synthetic HTTPS repository to an absent local path:
+				// write mode must attempt a fetch, but this test never uses network.
+				t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+				t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+				t.Setenv("GIT_CONFIG_COUNT", "1")
+				t.Setenv("GIT_CONFIG_KEY_0", "url."+filepath.Join(t.TempDir(), "absent")+".insteadOf")
+				t.Setenv("GIT_CONFIG_VALUE_0", "https://unreachable.invalid/export-owner")
 				got, err := GenerateFiles(t.Context(), plan.DefinitionPath, plan.EnvironmentPath, "qualification.yaml", plan.GeneratorVersion, factory.EngineGitHub, ".", tc.check)
 				if tc.code != "" {
 					requireCode(t, err, tc.code)
@@ -666,24 +668,8 @@ func TestQualificationGenerationFilesRequiresPerOutputHandoff(t *testing.T) {
 
 func qualificationExportGenerationFixture(t *testing.T, committed bool) *factory.Plan {
 	t.Helper()
-	baseline, policy := generationFixture(t)
-	_, snapshot, err := factory.CaptureCompileFiles(t.Context(), "../../..", baseline.DefinitionPath, baseline.EnvironmentPath, baseline.GeneratorVersion)
-	if err != nil {
-		t.Fatal(err)
-	}
-	root := t.TempDir()
-	for _, file := range snapshot.Files {
-		writeQualificationTestFile(t, root, file.Path, file.Data)
-	}
-	t.Chdir(root)
-	write := func(name string, value any) {
-		t.Helper()
-		raw, err := canonical.Marshal(value)
-		if err != nil {
-			t.Fatal(err)
-		}
-		writeQualificationTestFile(t, root, name, raw)
-	}
+	// Select only independent tool/action pins. Loading the maintained release
+	// catalog here would validate unrelated pin sets through Git acquisition.
 	read := func(name string, value any) {
 		t.Helper()
 		raw, err := os.ReadFile(name)
@@ -694,73 +680,106 @@ func qualificationExportGenerationFixture(t *testing.T, committed bool) *factory
 			t.Fatal(err)
 		}
 	}
-	catalogRoot := filepath.Join(filepath.Dir(baseline.DefinitionPath), baseline.Definition.Catalog.Base)
-	var registry map[string]any
-	read(filepath.Join(catalogRoot, catalog.RegistryFile), &registry)
+	var toolsRegistry map[string]any
+	read("../../../inputs/catalogs/tools/registry.yaml", &toolsRegistry)
+	nvkeSources, err := catalog.ReadSourcesContext(t.Context(), catalog.Dir("../../../inputs/catalogs/nvke"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	toolsSources, err := catalog.ReadSourcesContext(t.Context(), catalog.Dir("../../../inputs/catalogs/tools"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var nvkeLock, toolsLock catalog.PinLock
+	read("../../../inputs/catalogs/nvke/pins.lock.yaml", &nvkeLock)
+	read("../../../inputs/catalogs/tools/pins.lock.yaml", &toolsLock)
+	environment, err := definition.LoadEnvironment(t.Context(), "../../../inputs/environments/github-nvke.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources := map[string]catalog.Source{}
+	lock := catalog.PinLock{APIVersion: nvkeLock.APIVersion, Kind: nvkeLock.Kind, Pins: map[string]catalog.Pin{}}
+	for _, name := range []string{"checkout", "setup-go", "download-artifact", "upload-artifact", "cosign-module-tags", "syft-module-tags", "helm-operator", "kubectl-operator"} {
+		source, pin := nvkeSources[name], nvkeLock.Pins[name]
+		if source.Repo == "" {
+			source, pin = toolsSources[name], toolsLock.Pins[name]
+		}
+
+		if source.Repo == "" || source.PinSet != nil || source.PinnedBy != "" || pin.DerivedFrom != "" {
+			t.Fatalf("fixture requires an independent local pin for %s", name)
+		}
+		sources[name], lock.Pins[name] = source, pin
+	}
 	const repository = "https://unreachable.invalid/export-owner"
-	registry["sources"].(map[string]any)["export-owner"] = catalog.Source{Repo: repository}
-	write(filepath.Join(catalogRoot, catalog.RegistryFile), registry)
-	var lock catalog.PinLock
-	read(filepath.Join(catalogRoot, catalog.LockFile), &lock)
+	sources["export-owner"] = catalog.Source{Repo: repository}
 	lock.Pins["export-owner"] = catalog.Pin{Tag: "v1.0.0", Commit: strings.Repeat("a", 40), TreeHash: strings.Repeat("b", 40), SourceDateEpoch: 1}
+	registry := map[string]any{"apiVersion": "nvkr.dev/catalog/v3", "kind": "SourceBuildRegistry", "sources": sources,
+		"components": map[string]any{"helm-operator": toolsRegistry["components"].(map[string]any)["helm-operator"], "kubectl-operator": toolsRegistry["components"].(map[string]any)["kubectl-operator"]}}
+	root := t.TempDir()
+	t.Chdir(root)
+	write := func(name string, value any) {
+		t.Helper()
+		raw, err := canonical.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeQualificationTestFile(t, root, name, raw)
+	}
 	lock.ExportFiles = map[string]catalog.ExportFilePin{}
 	capture := factory.ExportPlan{Name: "install"}
 	for _, row := range []struct {
-		name, dialect string
-		data          []byte
-		target        *factory.ExportFilePlan
+		name   string
+		data   []byte
+		target *factory.ExportFilePlan
 	}{
-		{"install-spec", "", []byte("apiVersion: nvkr.dev/release-export/v1\nkind: ReleaseExport\nname: install\nschema: {pin: install-schema}\noutput: {format: yaml}\ntemplate: {digest: {$from: /outputs/operator-tools/digest}}\n"), &capture.Spec},
-		{"install-schema", releaseexport.SchemaDialect, []byte(`{"$schema":"` + releaseexport.SchemaDialect + `","type":"object"}`), &capture.Schema},
+		{"install-spec", []byte("apiVersion: nvkr.dev/release-export/v1\nkind: ReleaseExport\nname: install\nschema: {pin: install-schema}\noutput: {format: yaml}\ntemplate: {digest: {$from: /outputs/operator-tools/digest}}\n"), &capture.Spec},
+		{"install-schema", []byte(`{"$schema":"` + releaseexport.SchemaDialect + `","type":"object"}`), &capture.Schema},
 	} {
-		pin := catalog.ExportFilePin{Type: "export-file/v1", Source: "export-owner", Commit: strings.Repeat("c", 40), Path: row.name + ".yaml", SHA256: fmt.Sprintf("sha256:%x", sha256.Sum256(row.data)), Dialect: row.dialect}
+		pin := catalog.ExportFilePin{Type: "export-file/v1", Source: "export-owner", Commit: lock.Pins["export-owner"].Commit, Path: row.name + ".yaml", SHA256: fmt.Sprintf("sha256:%x", sha256.Sum256(row.data))}
 		lock.ExportFiles[row.name] = pin
-		*row.target = factory.ExportFilePlan{Pin: row.name, Source: pin.Source, Repository: repository, Commit: pin.Commit, Path: pin.Path, SHA256: pin.SHA256, Dialect: pin.Dialect, Data: row.data}
+		*row.target = factory.ExportFilePlan{Pin: row.name, Source: pin.Source, Repository: repository, Commit: pin.Commit, Path: pin.Path, SHA256: pin.SHA256, Data: row.data}
 	}
-	write(filepath.Join(catalogRoot, catalog.LockFile), lock)
-	// Exercise offline composite export reuse with one output. Rendering the
-	// entire maintained release here repeats its unrelated builds and workflow
-	// partitions for every export case; the maintained pair has its own test.
-	member := baseline.Definition.Clone()
-	member.Metadata.Name = "export-tools"
-	member.InternalTools, member.Catalogs = nil, nil
-	for _, output := range member.Outputs {
-		if output.Name == "operator-tools" {
-			member.Outputs = []definition.DefinitionOutput{output}
-			break
-		}
+	registry["exportFiles"] = map[string]catalog.ExportFileDeclaration{
+		capture.Spec.Pin:   {Source: capture.Spec.Source, Path: capture.Spec.Path},
+		capture.Schema.Pin: {Source: capture.Schema.Source, Path: capture.Schema.Path},
 	}
-	if len(member.Outputs) != 1 {
-		t.Fatal("missing maintained operator-tools output")
-	}
+	write("catalog/"+catalog.RegistryFile, registry)
+	write("catalog/"+catalog.LockFile, lock)
+	member := definition.Definition{APIVersion: definition.DefinitionAPIVersion, Kind: definition.DefinitionKind,
+		Metadata: definition.Metadata{Name: "export-tools"}, Catalog: definition.Catalog{Base: "catalog"},
+		CosignTool: "cosign-module-tags", SBOMTool: "syft-module-tags",
+		Outputs: []definition.DefinitionOutput{{Name: "operator-tools", Format: definition.OutputExecutable, Platform: "linux/amd64", Components: []string{"helm-operator", "kubectl-operator"}}}}
 	memberDigest, err := member.Digest()
 	if err != nil {
 		t.Fatal(err)
 	}
-	const memberFile = "export-tools.json"
-	write(filepath.Join(filepath.Dir(baseline.DefinitionPath), memberFile), member)
-	composite := definition.CompositeDefinition{
-		APIVersion: definition.CompositeAPIVersion, Kind: definition.CompositeKind, Metadata: baseline.Definition.Metadata,
-		Members: []definition.CompositeMember{{Name: member.Metadata.Name, Definition: memberFile, Digest: memberDigest}},
-		Exports: []definition.Export{{Name: "install", Spec: definition.ExportFileRef{Pin: "install-spec"}}},
-	}
-	write(baseline.DefinitionPath, composite)
-	environment := baseline.Environment.Clone()
-	environment.GitHubARC, environment.DiskEvidence = "", ""
-	environment.ExecutionClasses, environment.DiskInspectionProfiles = nil, nil
-	environment.SourceAccess = nil
-	write(baseline.EnvironmentPath, environment)
+	write("member.json", member)
+	write("definition.json", definition.CompositeDefinition{APIVersion: definition.CompositeAPIVersion, Kind: definition.CompositeKind, Metadata: member.Metadata,
+		Members: []definition.CompositeMember{{Name: member.Metadata.Name, Definition: "member.json", Digest: memberDigest}},
+		Exports: []definition.Export{{Name: "install", Spec: definition.ExportFileRef{Pin: "install-spec"}}}})
+	environment.GitHubBundle, environment.GitHubARC, environment.DiskEvidence = "", "", ""
+	environment.ExecutionClasses, environment.DiskInspectionProfiles, environment.SourceAccess = nil, nil, nil
+	environment.Signing.Identity = `^https://github\.com/dsx-ai-factory/nvkr/\.github/workflows/nvkr-run\.yml@refs/heads/main$`
+	write("environment.json", environment)
+	policy := workerPolicyFixture()
+	policy.Source.Repository, policy.Source.Workflow = "dsx-ai-factory/nvkr", factory.GitHubWorkflowPath
+	policy.Cosign = lifecycle.QualificationCosignPolicy{Version: "v3.0.2", PlatformDigests: map[string]string{"linux/amd64": "sha256:" + strings.Repeat("a", 64)}}
 	policy.Smoke.Tools = map[string]string{"helm-operator": "helm-version", "kubectl-operator": "kubectl-client-version-json"}
-	policy.Smoke.NonToolOutputs = nil
-	delete(policy.Smoke.Images, "linux/arm64")
-	delete(policy.Cosign.PlatformDigests, "linux/arm64")
 	write("qualification.yaml", policy)
-	plan, _, err := factory.CaptureCompileFiles(t.Context(), ".", baseline.DefinitionPath, baseline.EnvironmentPath, baseline.GeneratorVersion, factory.CompileOptions{Exports: []factory.ExportPlan{capture}})
+	plan, _, err := factory.CaptureCompileFiles(t.Context(), ".", "definition.json", "environment.json", "test (deadbeef)", factory.CompileOptions{Exports: []factory.ExportPlan{capture}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if committed {
 		if _, err := factory.Generate(t.Context(), plan, factory.EngineGitHub, ".", false); err != nil {
+			t.Fatal(err)
+		}
+		bundle, err := RenderWorkflows(t.Context(), plan, policy, "qualification.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := WriteWorkflows(t.Context(), ".", bundle); err != nil {
 			t.Fatal(err)
 		}
 	}

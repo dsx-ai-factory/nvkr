@@ -21,7 +21,7 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-func exportLifecycleFixture(t *testing.T) *factory.Plan {
+func exportLifecycleInputsFixture(t *testing.T) *factory.Plan {
 	t.Helper()
 	definition, environment := testDefinition(t), testEnvironment()
 	source := definition.Catalog.Base
@@ -55,17 +55,21 @@ func exportLifecycleFixture(t *testing.T) *factory.Plan {
 	spec := []byte("apiVersion: nvkr.dev/release-export/v1\nkind: ReleaseExport\nname: install\nschema: {pin: install-schema}\noutput: {format: yaml}\ntemplate:\n  digest: {$from: /outputs/cli/digest}\n")
 	schema := []byte(`{"$schema":"` + releaseexport.SchemaDialect + `","type":"object"}`)
 	for _, row := range []struct {
-		name    string
-		data    []byte
-		dialect string
-		target  *factory.ExportFilePlan
+		name   string
+		data   []byte
+		target *factory.ExportFilePlan
 	}{
-		{"install-spec", spec, "", &capture.Spec}, {"install-schema", schema, releaseexport.SchemaDialect, &capture.Schema},
+		{"install-spec", spec, &capture.Spec}, {"install-schema", schema, &capture.Schema},
 	} {
-		pin := catalog.ExportFilePin{Type: "export-file/v1", Source: "consumer", Commit: strings.Repeat("c", 40), Path: row.name + ".yaml", SHA256: fmt.Sprintf("sha256:%x", sha256.Sum256(row.data)), Dialect: row.dialect}
+		pin := catalog.ExportFilePin{Type: "export-file/v1", Source: "consumer", Commit: lock.Pins["consumer"].Commit, Path: row.name + ".yaml", SHA256: fmt.Sprintf("sha256:%x", sha256.Sum256(row.data))}
 		lock.ExportFiles[row.name] = pin
-		*row.target = factory.ExportFilePlan{Pin: row.name, Source: pin.Source, Repository: repository, Commit: pin.Commit, Path: pin.Path, SHA256: pin.SHA256, Dialect: pin.Dialect, Data: slices.Clone(row.data)}
+		*row.target = factory.ExportFilePlan{Pin: row.name, Source: pin.Source, Repository: repository, Commit: pin.Commit, Path: pin.Path, SHA256: pin.SHA256, Data: slices.Clone(row.data)}
 	}
+	registry["exportFiles"] = map[string]catalog.ExportFileDeclaration{
+		capture.Spec.Pin:   {Source: capture.Spec.Source, Path: capture.Spec.Path},
+		capture.Schema.Pin: {Source: capture.Schema.Source, Path: capture.Schema.Path},
+	}
+	writeCanonicalTestFile(t, "catalog/"+catalog.RegistryFile, registry)
 	writeCanonicalTestFile(t, "catalog/"+catalog.LockFile, lock)
 	definition.Catalog = Catalog{Base: "catalog"}
 	definition.Exports = []authored.Export{{Name: "install", Spec: authored.ExportFileRef{Pin: "install-spec"}}}
@@ -76,6 +80,12 @@ func exportLifecycleFixture(t *testing.T) *factory.Plan {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return plan
+}
+
+func exportLifecycleFixture(t *testing.T) *factory.Plan {
+	t.Helper()
+	plan := exportLifecycleInputsFixture(t)
 	if _, err := factory.Generate(t.Context(), plan, factory.EngineGitHub, ".", false); err != nil {
 		t.Fatal(err)
 	}
@@ -92,21 +102,14 @@ func TestExportGenerateCheckReusesCommittedData(t *testing.T) {
 		{name: "spec pin", drift: true, mutate: func(t *testing.T) {
 			mutateLifecycleExportLock(t, func(lock *catalog.PinLock) {
 				p := lock.ExportFiles["install-spec"]
-				p.Commit = strings.Repeat("d", 40)
+				p.SHA256 = "sha256:" + strings.Repeat("d", 64)
 				lock.ExportFiles["install-spec"] = p
 			})
 		}},
 		{name: "schema pin", drift: true, mutate: func(t *testing.T) {
 			mutateLifecycleExportLock(t, func(lock *catalog.PinLock) {
 				p := lock.ExportFiles["install-schema"]
-				p.Commit = strings.Repeat("d", 40)
-				lock.ExportFiles["install-schema"] = p
-			})
-		}},
-		{name: "schema dialect", drift: true, mutate: func(t *testing.T) {
-			mutateLifecycleExportLock(t, func(lock *catalog.PinLock) {
-				p := lock.ExportFiles["install-schema"]
-				p.Dialect = "https://example.invalid/future"
+				p.SHA256 = "sha256:" + strings.Repeat("d", 64)
 				lock.ExportFiles["install-schema"] = p
 			})
 		}},
@@ -162,15 +165,18 @@ func TestPrepareCapturedFilesReusesCommittedExports(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		gitlab bool
+		plain  bool
 		mutate func(*testing.T)
 		code   e.Code
 	}{
 		{name: "unchanged export with unreachable repository"},
+		{name: "PrepareFiles unchanged", plain: true},
+		{name: "PrepareFiles stale", plain: true, code: e.CodePipelineDrift, mutate: staleLifecycleExportCapture},
 		{name: "GitLab export with unreachable repository", gitlab: true},
 		{name: "changed lock", code: e.CodePipelineDrift, mutate: func(t *testing.T) {
 			mutateLifecycleExportLock(t, func(lock *catalog.PinLock) {
 				pin := lock.ExportFiles["install-schema"]
-				pin.Commit = strings.Repeat("d", 40)
+				pin.SHA256 = "sha256:" + strings.Repeat("d", 64)
 				lock.ExportFiles["install-schema"] = pin
 			})
 		}},
@@ -205,8 +211,13 @@ func TestPrepareCapturedFilesReusesCommittedExports(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			t.Chdir(t.TempDir())
-			prepared, err := PrepareCapturedFiles(t.Context(), root, "definition.json", "environment.json", plan.GeneratorVersion, "captured-exports")
+			var prepared *PreparedRun
+			if tc.plain {
+				prepared, err = PrepareFiles(t.Context(), "definition.json", "environment.json", plan.GeneratorVersion, "plain-exports")
+			} else {
+				t.Chdir(t.TempDir())
+				prepared, err = PrepareCapturedFiles(t.Context(), root, "definition.json", "environment.json", plan.GeneratorVersion, "captured-exports")
+			}
 			if tc.code != "" {
 				assertCode(t, err, tc.code)
 				if prepared != nil {
@@ -223,6 +234,9 @@ func TestPrepareCapturedFilesReusesCommittedExports(t *testing.T) {
 			}
 			if prepared.Description().PlanDigest != want {
 				t.Fatal("preparation changed the committed export Plan")
+			}
+			if tc.plain {
+				return
 			}
 			var snapshot factory.InputSnapshot
 			if err := canonical.UnmarshalExact([]byte(prepared.inputs), &snapshot); err != nil {
@@ -287,11 +301,19 @@ func TestExportHostedFinalizeReusesCommittedData(t *testing.T) {
 }
 
 func TestExportCompileProgressFilesReusesCommittedData(t *testing.T) {
-	for _, composite := range []bool{false, true} {
-		t.Run(fmt.Sprintf("composite=%t", composite), func(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		composite, stale bool
+		code             e.Code
+	}{
+		{name: "simple"}, {name: "composite", composite: true},
+		{name: "stale simple", stale: true, code: e.CodePipelineDrift},
+		{name: "stale composite", composite: true, stale: true, code: e.CodePipelineDrift},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			plan := exportLifecycleFixture(t)
 			definitionPath := "definition.json"
-			if composite {
+			if tc.composite {
 				member := plan.Definition.Clone()
 				member.Exports = nil
 				writeCanonicalTestFile(t, "member.json", member)
@@ -313,7 +335,17 @@ func TestExportCompileProgressFilesReusesCommittedData(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if tc.stale {
+				staleLifecycleExportCapture(t)
+			}
 			monitor, err := CompileProgressFiles(t.Context(), definitionPath, "environment.json", plan.GeneratorVersion)
+			if tc.code != "" {
+				assertCode(t, err, tc.code)
+				if monitor != nil {
+					t.Fatal("stale capture returned progress")
+				}
+				return
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -454,5 +486,98 @@ func TestCompileReusesCommittedExports(t *testing.T) {
 				t.Fatalf("compilation changed committed exports: %s / %s: %v", got, want, err)
 			}
 		})
+	}
+}
+
+func staleLifecycleExportCapture(t *testing.T) {
+	t.Helper()
+	mutateLifecycleExportLock(t, func(lock *catalog.PinLock) {
+		pin := lock.ExportFiles["install-schema"]
+		pin.SHA256 = "sha256:" + strings.Repeat("d", 64)
+		lock.ExportFiles["install-schema"] = pin
+	})
+}
+
+func TestExportHostedHandoffReplaysCaptures(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		stale bool
+		code  e.Code
+	}{
+		{name: "unchanged reaches signing admission", code: e.CodeEngineCapability},
+		{name: "stale capture", stale: true, code: e.CodePipelineDrift},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan := exportLifecycleInputsFixture(t)
+			writeCanonicalTestFile(t, "plan.json", plan)
+			for key, value := range qualificationProducerEnvironment() {
+				t.Setenv(key, value)
+			}
+			if tc.stale {
+				staleLifecycleExportCapture(t)
+			}
+			run, err := FinalizeGeneratedWithHandoff(t.Context(), "definition.json", "environment.json", "plan.json", plan.GeneratorVersion, "42-2", ".nvkr/factory", "run.json", "handoff.json")
+			assertCode(t, err, tc.code)
+			if run != nil {
+				t.Fatal("rejected handoff returned a Run")
+			}
+		})
+	}
+}
+
+func TestExportHostedReplayBoundaries(t *testing.T) {
+	for _, entry := range []struct {
+		name  string
+		check func(*testing.T, *factory.Plan) error
+	}{
+		{"GitLab finalizer", func(t *testing.T, plan *factory.Plan) error {
+			replay, snapshot, err := captureGitLabFinalizerInputs(t.Context(), plan, plan.GeneratorVersion)
+			if err == nil && (len(snapshot.Exports) != 1 || len(replay.Exports) != 1) {
+				t.Fatal("lost export capture")
+			}
+			return err
+		}},
+		{"qualification files", func(t *testing.T, plan *factory.Plan) error {
+			return checkQualificationFileInputs(t.Context(), QualificationFilesOptions{DefinitionPath: plan.DefinitionPath, EnvironmentPath: plan.EnvironmentPath}, plan)
+		}},
+		{"development qualification", func(t *testing.T, plan *factory.Plan) error {
+			return checkDevelopmentQualificationInputs(t.Context(), plan)
+		}},
+	} {
+		for _, tc := range []struct {
+			name  string
+			stale bool
+			code  e.Code
+		}{
+			{name: "unchanged offline"}, {name: "stale capture", stale: true, code: e.CodePipelineDrift},
+		} {
+			t.Run(entry.name+"/"+tc.name, func(t *testing.T) {
+				plan := exportLifecycleInputsFixture(t)
+				if tc.stale {
+					staleLifecycleExportCapture(t)
+				}
+				if entry.name == "development qualification" {
+					for _, name := range []string{"definition.json", "environment.json", "catalog/" + catalog.RegistryFile, "catalog/" + catalog.LockFile} {
+						raw, err := os.ReadFile(name)
+						if err != nil {
+							t.Fatal(err)
+						}
+						destination := filepath.Join(DevelopmentQualificationSourceRoot, name)
+						if err := os.MkdirAll(filepath.Dir(destination), 0700); err != nil {
+							t.Fatal(err)
+						}
+						if err := os.WriteFile(destination, raw, 0600); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				err := entry.check(t, plan)
+				if tc.code != "" {
+					assertCode(t, err, tc.code)
+				} else if err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
 	}
 }

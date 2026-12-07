@@ -57,21 +57,10 @@ func CheckDevelopmentQualificationSource(ctx context.Context, provider *qualific
 	if err := factory.AdmitDevelopmentQualification(plan); err != nil {
 		return nil, nil, err
 	}
-	replay, _, err := factory.CaptureCompileFiles(ctx, DevelopmentQualificationSourceRoot, plan.DefinitionPath, plan.EnvironmentPath, plan.GeneratorVersion, factory.CompileOptions{Exports: plan.Exports})
-	if err != nil {
+	if err := checkDevelopmentQualificationInputs(ctx, plan); err != nil {
 		return nil, nil, err
 	}
-	want, err := plan.Digest()
-	if err != nil {
-		return nil, nil, err
-	}
-	got, err := replay.Digest()
-	if err != nil {
-		return nil, nil, err
-	}
-	if got != want {
-		return nil, nil, e.New(e.CodePipelineDrift, "development qualification source Plan differs from captured inputs")
-	}
+
 	controls, err := factory.DevelopmentQualificationControls(plan)
 	if err != nil {
 		return nil, nil, err
@@ -194,4 +183,24 @@ func admitDevelopmentQualificationReference(reference string, origin qualificati
 	candidate := "https://github.com/" + namespace.Repository() + "/actions/runs/" + parsed.RunID() + "/attempts/" + parsed.Attempt()
 	current := "https://github.com/" + namespace.Repository() + "/actions/runs/" + origin.RunID + "/attempts/" + origin.Attempt
 	return factory.ValidatePublicationInvocation(candidate, current)
+}
+
+// checkDevelopmentQualificationInputs verifies the restored authored capture.
+func checkDevelopmentQualificationInputs(ctx context.Context, plan *factory.Plan) error {
+	replay, _, err := factory.CaptureCompileFiles(ctx, DevelopmentQualificationSourceRoot, plan.DefinitionPath, plan.EnvironmentPath, plan.GeneratorVersion, factory.CompileOptions{Exports: plan.Exports})
+	if err != nil {
+		return err
+	}
+	want, err := plan.Digest()
+	if err != nil {
+		return err
+	}
+	got, err := replay.Digest()
+	if err != nil {
+		return err
+	}
+	if got != want {
+		return e.New(e.CodePipelineDrift, "development qualification source Plan differs from captured inputs")
+	}
+	return nil
 }

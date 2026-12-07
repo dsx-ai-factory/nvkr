@@ -105,18 +105,35 @@ func addExportFixturePins(t *testing.T, root string, name string) ExportPlan {
 	spec := exportSpecBytes(name, name+"-schema")
 	capture := ExportPlan{Name: name}
 	for _, row := range []struct {
-		suffix  string
-		data    []byte
-		dialect string
-		target  *ExportFilePlan
+		suffix string
+		data   []byte
+		target *ExportFilePlan
 	}{
-		{"spec", spec, "", &capture.Spec}, {"schema", schema, releaseexport.SchemaDialect, &capture.Schema},
+		{"spec", spec, &capture.Spec}, {"schema", schema, &capture.Schema},
 	} {
 		key := name + "-" + row.suffix
-		pin := catalog.ExportFilePin{Type: "export-file/v1", Source: "export-owner", Commit: strings.Repeat("c", 40), Path: "exports/" + key + ".yaml", SHA256: fmt.Sprintf("sha256:%x", sha256.Sum256(row.data)), Dialect: row.dialect}
+		pin := catalog.ExportFilePin{Type: "export-file/v1", Source: "export-owner", Commit: lock.Pins["export-owner"].Commit, Path: "exports/" + key + ".yaml", SHA256: fmt.Sprintf("sha256:%x", sha256.Sum256(row.data))}
 		lock.ExportFiles[key] = pin
-		*row.target = ExportFilePlan{Pin: key, Source: pin.Source, Repository: exportRepository, Commit: pin.Commit, Path: pin.Path, SHA256: pin.SHA256, Dialect: pin.Dialect, Data: slices.Clone(row.data)}
+		*row.target = ExportFilePlan{Pin: key, Source: pin.Source, Repository: exportRepository, Commit: pin.Commit, Path: pin.Path, SHA256: pin.SHA256, Data: slices.Clone(row.data)}
 	}
+	raw, err := os.ReadFile(filepath.Join(root, "catalog", catalog.RegistryFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var registry map[string]any
+	if err := yaml.UnmarshalStrict(raw, &registry); err != nil {
+		t.Fatal(err)
+	}
+	declarations, _ := registry["exportFiles"].(map[string]any)
+	if declarations == nil {
+		declarations = map[string]any{}
+	}
+	for _, file := range []ExportFilePlan{capture.Spec, capture.Schema} {
+		declarations[file.Pin] = catalog.ExportFileDeclaration{Source: file.Source, Path: file.Path}
+	}
+	registry["exportFiles"] = declarations
+	writeSnapshotFixtureDocument(t, root, "catalog/"+catalog.RegistryFile, registry)
+
 	writeExportFixtureLock(t, root, lock)
 	return capture
 }
@@ -149,33 +166,19 @@ func TestExportPlanOfflineReplayAndDrift(t *testing.T) {
 		{"offline unchanged lock", func(*InputSnapshot) {}, ""},
 		{"captured commit", func(s *InputSnapshot) { s.Exports[0].Spec.Commit = strings.Repeat("d", 40) }, e.CodePipelineDrift},
 		{"captured schema pin", func(s *InputSnapshot) { s.Exports[0].Schema.Pin = "another" }, e.CodePipelineDrift},
-		{"captured spec bytes", func(s *InputSnapshot) { s.Exports[0].Spec.Data[0] = 'x' }, e.CodeFetchFailed},
-		{"captured schema bytes", func(s *InputSnapshot) { s.Exports[0].Schema.Data[0] = 'x' }, e.CodeFetchFailed},
+		{"captured spec bytes", func(s *InputSnapshot) { s.Exports[0].Spec.Data[0] = 'x' }, e.CodePipelineDrift},
+		{"captured schema bytes", func(s *InputSnapshot) { s.Exports[0].Schema.Data[0] = 'x' }, e.CodePipelineDrift},
 		{"missing capture", func(s *InputSnapshot) { s.Exports = nil }, e.CodePipelineDrift},
 		{"extra capture", func(s *InputSnapshot) {
 			extra := s.Exports[0]
 			extra.Name = "other"
 			s.Exports = append(s.Exports, extra)
 		}, e.CodePipelineDrift},
-		{"lock spec commit", func(s *InputSnapshot) {
+		{"lock spec digest", func(s *InputSnapshot) {
 			mutateSnapshotExportLock(t, s, func(l *catalog.PinLock) {
 				p := l.ExportFiles["install-spec"]
-				p.Commit = strings.Repeat("d", 40)
+				p.SHA256 = "sha256:" + strings.Repeat("d", 64)
 				l.ExportFiles["install-spec"] = p
-			})
-		}, e.CodePipelineDrift},
-		{"lock schema commit", func(s *InputSnapshot) {
-			mutateSnapshotExportLock(t, s, func(l *catalog.PinLock) {
-				p := l.ExportFiles["install-schema"]
-				p.Commit = strings.Repeat("d", 40)
-				l.ExportFiles["install-schema"] = p
-			})
-		}, e.CodePipelineDrift},
-		{"lock schema dialect", func(s *InputSnapshot) {
-			mutateSnapshotExportLock(t, s, func(l *catalog.PinLock) {
-				p := l.ExportFiles["install-schema"]
-				p.Dialect = "https://example.invalid/future"
-				l.ExportFiles["install-schema"] = p
 			})
 		}, e.CodePipelineDrift},
 		{"lock schema digest", func(s *InputSnapshot) {
@@ -289,8 +292,8 @@ func TestExportPlanStandaloneValidation(t *testing.T) {
 		code   e.Code
 	}{
 		{"self consistent capture", func(p *Plan) { p.Exports[0].Spec.Commit = strings.Repeat("d", 40) }, ""},
-		{"data corruption", func(p *Plan) { p.Exports[0].Spec.Data[0] = 'x' }, e.CodeFetchFailed},
-		{"schema data corruption", func(p *Plan) { p.Exports[0].Schema.Data[0] = 'x' }, e.CodeFetchFailed},
+		{"data corruption", func(p *Plan) { p.Exports[0].Spec.Data[0] = 'x' }, e.CodePipelineDrift},
+		{"schema data corruption", func(p *Plan) { p.Exports[0].Schema.Data[0] = 'x' }, e.CodePipelineDrift},
 		{"schema pin mismatch", func(p *Plan) { p.Exports[0].Schema.Pin = "other" }, e.CodePipelineDrift},
 		{"missing", func(p *Plan) { p.Exports = nil }, e.CodePipelineDrift},
 		{"undeclared capture with empty spec pin", func(p *Plan) {
@@ -364,7 +367,7 @@ func TestGitLabNodeExportReplay(t *testing.T) {
 			if tc.changed {
 				lock := readExportFixtureLock(t, root)
 				pin := lock.ExportFiles["install-schema"]
-				pin.Commit = strings.Repeat("d", 40)
+				pin.SHA256 = "sha256:" + strings.Repeat("d", 64)
 				lock.ExportFiles["install-schema"] = pin
 				writeExportFixtureLock(t, root, lock)
 			}
@@ -400,10 +403,10 @@ func TestGitLabNodeExportReplay(t *testing.T) {
 
 func TestExportPlanSemanticAdmission(t *testing.T) {
 	for _, tc := range []struct {
-		name    string
-		spec    func([]byte) []byte
-		dialect string
-		code    e.Code
+		name   string
+		spec   func([]byte) []byte
+		schema []byte
+		code   e.Code
 	}{
 		{name: "valid"},
 		{name: "spec name", spec: func(raw []byte) []byte { return bytes.Replace(raw, []byte("name: install"), []byte("name: other"), 1) }, code: e.CodeInvalidCatalog},
@@ -416,8 +419,9 @@ func TestExportPlanSemanticAdmission(t *testing.T) {
 		{name: "missing schema pin", spec: func(raw []byte) []byte {
 			return bytes.Replace(raw, []byte("pin: install-schema"), []byte("pin: other-schema"), 1)
 		}, code: e.CodeInvalidCatalog},
-		{name: "schema without dialect", dialect: "missing", code: e.CodeInvalidCatalog},
-		{name: "unsupported dialect", dialect: "https://example.invalid/future", code: e.CodeInvalidCatalog},
+		{name: "invalid schema body", schema: []byte(`{"$schema":"` + releaseexport.SchemaDialect + `","type":42}`), code: e.CodeInvalidCatalog},
+		{name: "schema without dialect", schema: []byte(`{"type":"object"}`), code: e.CodeInvalidCatalog},
+		{name: "unsupported dialect", schema: []byte(`{"$schema":"https://example.invalid/future","type":"object"}`), code: e.CodeInvalidCatalog},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, plan, _ := exportFactoryFixture(t)
@@ -431,18 +435,23 @@ func TestExportPlanSemanticAdmission(t *testing.T) {
 				p.SHA256 = sum
 				lock.ExportFiles["install-spec"] = p
 			}
-			if tc.dialect != "" {
-				dialect := tc.dialect
-				if dialect == "missing" {
-					dialect = ""
-				}
-				captures[0].Schema.Dialect = dialect
+			if tc.schema != nil {
+				captures[0].Schema.Data = tc.schema
+				captures[0].Schema.SHA256 = fmt.Sprintf("sha256:%x", sha256.Sum256(tc.schema))
 				p := lock.ExportFiles["install-schema"]
-				p.Dialect = dialect
+				p.SHA256 = captures[0].Schema.SHA256
 				lock.ExportFiles["install-schema"] = p
 			}
+
 			writeExportFixtureLock(t, root, lock)
-			_, _, err := CaptureCompileFiles(t.Context(), root, snapshotDefinition, snapshotEnvironment, "export-test", CompileOptions{Exports: captures})
+			stack, err := loadFactoryCatalogStack(t.Context(), filepath.Join(root, snapshotDefinition), plan.Definition.Catalog)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = compileExportsWithFetcher(t.Context(), plan.Definition, stack.Catalog, CompileOptions{Exports: captures}, func(context.Context, catalog.Source, catalog.ExportFilePin) ([]byte, error) {
+				t.Fatal("reuse fetched an export")
+				return nil, e.New(e.CodeFetchFailed, "unexpected fetch")
+			})
 			if tc.code != "" {
 				assertFactoryErrorCode(t, err, tc.code)
 			} else if err != nil {
@@ -562,6 +571,7 @@ func TestExportPlanRootLockOwnershipAndRepositories(t *testing.T) {
 			lock := readExportFixtureLock(t, root)
 			pin := lock.ExportFiles["install-schema"]
 			pin.Source = "containerd"
+			pin.Commit = lock.Pins["containerd"].Commit
 			lock.ExportFiles["install-schema"] = pin
 			writeExportFixtureLock(t, root, lock)
 		}, false},
@@ -569,6 +579,7 @@ func TestExportPlanRootLockOwnershipAndRepositories(t *testing.T) {
 			lock := readExportFixtureLock(t, root)
 			pin := lock.ExportFiles["install-schema"]
 			pin.Source = "containerd"
+			pin.Commit = lock.Pins["containerd"].Commit
 			lock.ExportFiles["install-schema"] = pin
 			writeExportFixtureLock(t, root, lock)
 		}, true},
@@ -576,6 +587,21 @@ func TestExportPlanRootLockOwnershipAndRepositories(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root, plan, _ := exportFactoryFixture(t)
 			tc.mutate(t, root, plan)
+			var registry map[string]any
+			raw, err := os.ReadFile(filepath.Join(root, "catalog", catalog.RegistryFile))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := yaml.UnmarshalStrict(raw, &registry); err != nil {
+				t.Fatal(err)
+			}
+			declarations := registry["exportFiles"].(map[string]any)
+			if tc.name == "candidate only" {
+				delete(declarations, "install-spec")
+			} else {
+				declarations["install-schema"].(map[string]any)["source"] = "containerd"
+			}
+			writeSnapshotFixtureDocument(t, root, "catalog/"+catalog.RegistryFile, registry)
 			if tc.fetch {
 				stack, err := loadFactoryCatalogStack(t.Context(), filepath.Join(root, snapshotDefinition), plan.Definition.Catalog)
 				if err != nil {
@@ -598,9 +624,10 @@ func TestExportPlanRootLockOwnershipAndRepositories(t *testing.T) {
 			captures := cloneExports(plan.Exports)
 			if tc.name == "different repository" {
 				captures[0].Schema.Source = "containerd"
+				captures[0].Schema.Commit = readExportFixtureLock(t, root).Pins["containerd"].Commit
 				captures[0].Schema.Repository = plan.CatalogSnapshot.Sources["containerd"].Repo
 			}
-			_, _, err := CaptureCompileFiles(t.Context(), root, snapshotDefinition, snapshotEnvironment, "export-test", CompileOptions{Exports: captures})
+			_, _, err = CaptureCompileFiles(t.Context(), root, snapshotDefinition, snapshotEnvironment, "export-test", CompileOptions{Exports: captures})
 			assertFactoryErrorCode(t, err, e.CodeInvalidCatalog)
 		})
 	}
@@ -620,7 +647,7 @@ func TestExportPlanToolchainRecompileUsesSelectedLock(t *testing.T) {
 	}
 	lock := readExportFixtureLock(t, root)
 	pin := lock.ExportFiles["install-spec"]
-	pin.Commit = strings.Repeat("d", 40)
+	pin.SHA256 = "sha256:" + strings.Repeat("d", 64)
 	lock.ExportFiles["install-spec"] = pin
 	writeExportFixtureLock(t, root, lock)
 	selected, err := loadFactoryCatalogStack(t.Context(), filepath.Join(root, snapshotDefinition), plan.Definition.Catalog)
@@ -853,7 +880,7 @@ func TestExportProgressReusesCommittedCaptures(t *testing.T) {
 				if state == "changed lock" {
 					lock := readExportFixtureLock(t, root)
 					pin := lock.ExportFiles["install-spec"]
-					pin.Commit = strings.Repeat("d", 40)
+					pin.SHA256 = "sha256:" + strings.Repeat("d", 64)
 					lock.ExportFiles["install-spec"] = pin
 					writeExportFixtureLock(t, root, lock)
 				}

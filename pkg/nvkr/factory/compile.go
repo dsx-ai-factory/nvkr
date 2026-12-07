@@ -256,6 +256,9 @@ func compileWithTargetStacksForExports(ctx context.Context, definition authored.
 	if options.exportCatalog != nil {
 		exportCatalog = options.exportCatalog
 	}
+	if options.refuseExports && len(definition.Exports) != 0 {
+		return nil, e.New(e.CodeEngineCapability, "exports need a generated Run bundle; select an explicit Environment")
+	}
 	if options.generatedExportRoot != nil && len(definition.Exports) != 0 {
 		engine := EngineGitHub
 		if delivery.GitLab != nil {

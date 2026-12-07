@@ -90,32 +90,10 @@ func CheckQualificationFiles(ctx context.Context, options QualificationFilesOpti
 	if err := factory.AdmitQualificationReplay(plan); err != nil {
 		return nil, nil, err
 	}
-	var expected *factory.Plan
-	if plan.RuntimeInputs != nil {
-		if plan.DefinitionPath != options.DefinitionPath || plan.EnvironmentPath != options.EnvironmentPath {
-			return nil, nil, e.New(e.CodePipelineDrift, "frozen qualification inputs change selected authored paths")
-		}
-		if err := factory.CheckFrozenAuthoredInputs(ctx, plan, "."); err != nil {
-			return nil, nil, err
-		}
-		expected, err = factory.CompileSnapshot(ctx, *plan.RuntimeInputs, plan.GeneratorVersion)
-	} else {
-		expected, err = CompileFiles(ctx, options.DefinitionPath, options.EnvironmentPath, plan.GeneratorVersion, factory.CompileOptions{Exports: plan.Exports})
-	}
-	if err != nil {
+	if err := checkQualificationFileInputs(ctx, options, plan); err != nil {
 		return nil, nil, err
 	}
-	want, err := expected.Digest()
-	if err != nil {
-		return nil, nil, err
-	}
-	got, err := plan.Digest()
-	if err != nil {
-		return nil, nil, err
-	}
-	if got != want {
-		return nil, nil, e.New(e.CodePipelineDrift, "qualification Plan differs from the exact recompiled inputs")
-	}
+
 	origin, err := qualificationorigin.NewGitHubWithCIStorageCredential(options.GitHubToken, qualificationorigin.CIStorageCredential{Username: options.CIStorageUsername, Token: options.CIStorageToken}).AuthenticateSource(ctx, options.Source)
 	if err != nil {
 		return nil, nil, err
@@ -151,4 +129,36 @@ func readQualificationCandidate(ctx context.Context, path string) (Qualification
 		return QualificationCandidate{}, e.New(e.CodeProvenanceMissing, "qualification candidate has an unsupported schema or missing original evidence")
 	}
 	return candidate, nil
+}
+
+// checkQualificationFileInputs replays the original Plan before provider I/O.
+func checkQualificationFileInputs(ctx context.Context, options QualificationFilesOptions, plan *factory.Plan) error {
+	var err error
+	var expected *factory.Plan
+	if plan.RuntimeInputs != nil {
+		if plan.DefinitionPath != options.DefinitionPath || plan.EnvironmentPath != options.EnvironmentPath {
+			return e.New(e.CodePipelineDrift, "frozen qualification inputs change selected authored paths")
+		}
+		if err := factory.CheckFrozenAuthoredInputs(ctx, plan, "."); err != nil {
+			return err
+		}
+		expected, err = factory.CompileSnapshot(ctx, *plan.RuntimeInputs, plan.GeneratorVersion)
+	} else {
+		expected, err = CompileFiles(ctx, options.DefinitionPath, options.EnvironmentPath, plan.GeneratorVersion, factory.CompileOptions{Exports: plan.Exports})
+	}
+	if err != nil {
+		return err
+	}
+	want, err := expected.Digest()
+	if err != nil {
+		return err
+	}
+	got, err := plan.Digest()
+	if err != nil {
+		return err
+	}
+	if got != want {
+		return e.New(e.CodePipelineDrift, "qualification Plan differs from the exact recompiled inputs")
+	}
+	return nil
 }

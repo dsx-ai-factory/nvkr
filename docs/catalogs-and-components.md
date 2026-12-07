@@ -27,8 +27,8 @@ The catalog has two files:
 
 | File | What it owns | How to change it |
 |---|---|---|
-| `registry.yaml` | Sources, allowed versions, supported platforms, toolchains and producer instructions | Edit the declarations. |
-| `pins.lock.yaml` | Exact source commits, trees and timestamps; acquired-artifact and tool digests | Use `catalog pin`/`bump` for source releases and their tool assets; `catalog pin-artifacts` for direct acquired-artifact/image pins. |
+| `registry.yaml` | Sources, allowed versions, supported platforms, toolchains, producer instructions and `exportFiles` declarations | Edit the declarations. |
+| `pins.lock.yaml` | Exact source commits, trees and timestamps; export-file, acquired-artifact and tool digests | Use `catalog pin`/`bump` for source releases, export files and tool assets; `catalog pin-artifacts` for direct acquired-artifact/image pins. |
 
 A command producer may declare `buildCommandByPlatform` with complete argument arrays for explicitly
 supported platforms. The compiler selects the exact matching array, falling back to `buildCommand` when no
@@ -68,6 +68,30 @@ commands use `--catalog` for a validator index, not a producer catalog directory
 `resolve --view` selects `ir`, `canonical`, `nodes`, `digest`, or `components`.
 The old `--output` and `-o` spellings remain deprecated aliases for the same window.
 SDK callers use `WithCatalogDir`; `WithData` remains a deprecated forwarding wrapper.
+
+### Declare release export files
+
+Declare a spec and schema in the root catalog, each with a source and a clean repository-relative path:
+
+```yaml
+sources:
+  nvke-install:
+    repo: https://github.com/dsx-ai-factory/nvke.git
+    constraint: v0.23.x
+exportFiles:
+  nvke-install-spec: {source: nvke-install, path: install/export/spec.yaml}
+  nvke-install-schema: {source: nvke-install, path: install/export/schema.json}
+```
+
+Pin the source and its files together with `nvkr catalog pin --catalog <dir> --tag v0.23.1 nvke-install`.
+The spec names the schema pin; the root Definition selects the spec:
+
+```yaml
+exports: [{name: nvke-install, spec: {pin: nvke-install-spec}}]
+```
+
+To update the files on their own cadence, declare a separate source for the same repository. Release export
+is proposed under [ADR-33](adr/0033-release-export.md) and has not been exercised by a real Run.
 
 ## Producer bytes and final formats
 

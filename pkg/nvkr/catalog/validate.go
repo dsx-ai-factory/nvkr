@@ -22,6 +22,18 @@ import (
 // well as full Load. Those paths must never act on a repo or toolchain declaration
 // which only a later component resolution would reject.
 func validateRegistryDeclarations(reg *registryDoc) error {
+	for _, name := range sortedExportFileDeclarationNames(reg.ExportFiles) {
+		decl := reg.ExportFiles[name]
+		if !exportFileNamePattern.MatchString(name) {
+			return e.New(e.CodeInvalidCatalog, "export file name %q is empty or non-canonical", name)
+		}
+		if _, ok := reg.Sources[decl.Source]; !ok {
+			return e.New(e.CodeInvalidCatalog, "export file %q references undeclared source %q", name, decl.Source)
+		}
+		if err := validatePinSetFilePath(decl.Path); err != nil {
+			return e.Wrap(e.CodeInvalidCatalog, err, "export file %q", name)
+		}
+	}
 	componentNames := make([]string, 0, len(reg.Components))
 	for name := range reg.Components {
 		componentNames = append(componentNames, name)

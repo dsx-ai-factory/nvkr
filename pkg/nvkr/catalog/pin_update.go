@@ -6,6 +6,7 @@ package catalog
 import (
 	"context"
 	"crypto/sha256"
+	"fmt"
 	"reflect"
 	"sort"
 
@@ -47,7 +48,17 @@ type SourcePinChange struct {
 type SourcePinUpdate struct {
 	Pins      []SourcePinChange
 	Artifacts []ArtifactPinChange
+	Exports   []ExportFilePinChange `json:"Exports,omitempty"`
 	Changed   int
+}
+
+// ExportFilePinChange describes an added, updated or removed export file pin.
+// A removal has a zero After value.
+type ExportFilePinChange struct {
+	Name    string
+	Before  ExportFilePin
+	After   ExportFilePin
+	Changed bool
 }
 
 // UpdateSourcePins owns source selection, upstream resolution and the lock CAS.
@@ -179,6 +190,9 @@ func resolveSourcePinsWithArtifacts(ctx context.Context, request SourcePinReques
 			update.Changed++
 		}
 		lock.Pins[name] = pin
+		if err := resolveSourceExportFiles(ctx, reg, name, pin, lock, &update); err != nil {
+			return err
+		}
 		if src.PinSet != nil {
 			versions, err := derivePinSet(ctx, reg, name, pin)
 			if err != nil {
@@ -234,6 +248,18 @@ func resolveSourcePinsWithArtifacts(ctx context.Context, request SourcePinReques
 	if err := validateSameReleasePins(lock.Pins, request.SameRelease); err != nil {
 		return update, err
 	}
+	// Retired declarations leave the lock in the same transaction as resolved pins.
+	for _, name := range sortedExportFileNames(lock.ExportFiles) {
+		if _, declared := reg.ExportFiles[name]; declared {
+			continue
+		}
+		update.Exports = append(update.Exports, ExportFilePinChange{Name: name, Before: lock.ExportFiles[name], Changed: true})
+		update.Changed++
+		delete(lock.ExportFiles, name)
+	}
+	if len(lock.ExportFiles) == 0 {
+		lock.ExportFiles = nil
+	}
 	// Validate the whole candidate before either reporting a diff or saving it.
 	if err := validateLockAgainstRegistry(reg, lock, true); err != nil {
 		return update, err
@@ -254,6 +280,50 @@ func resolveSourcePinsWithArtifacts(ctx context.Context, request SourcePinReques
 		return update, e.New(e.CodeDiff, "%d pin(s) would change (dry-run: --check)", update.Changed)
 	}
 	return update, WriteLockContext(ctx, request.Directory, lock)
+}
+
+// Resolve all declared files through one bounded tree per source, even when its
+// pin is unchanged, so new declarations join the same candidate transaction.
+func resolveSourceExportFiles(ctx context.Context, reg *registryDoc, source string, pin Pin, lock *PinLock, update *SourcePinUpdate) (err error) {
+	var names []string
+	for _, name := range sortedExportFileDeclarationNames(reg.ExportFiles) {
+		if reg.ExportFiles[name].Source == source {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, pinTreeTimeout)
+	defer cancel()
+	tree, err := openPinnedTree(ctx, reg.Sources[source], pin)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if closeErr := tree.Close(); err == nil {
+			err = closeErr
+		}
+	}()
+	for _, name := range names {
+		decl := reg.ExportFiles[name]
+		data, err := tree.ReadFile(ctx, decl.Path)
+		if err != nil {
+			return fmt.Errorf("export file %q from %s at %s: %w", name, source, pin.Commit, err)
+		}
+		after := ExportFilePin{Type: "export-file/v1", Source: source, Commit: pin.Commit, Path: decl.Path, SHA256: fmt.Sprintf("sha256:%x", sha256.Sum256(data))}
+		change := ExportFilePinChange{Name: name, Before: lock.ExportFiles[name], After: after}
+		change.Changed = change.Before != change.After
+		update.Exports = append(update.Exports, change)
+		if change.Changed {
+			update.Changed++
+		}
+		if lock.ExportFiles == nil {
+			lock.ExportFiles = map[string]ExportFilePin{}
+		}
+		lock.ExportFiles[name] = after
+	}
+	return nil
 }
 
 // ArtifactPinRequest selects complete declared architecture sets. There is no

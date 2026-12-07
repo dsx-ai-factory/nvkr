@@ -7,15 +7,13 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"sigs.k8s.io/yaml"
 )
 
 func exportPinFixture() ExportFilePin {
@@ -26,6 +24,160 @@ func exportLockFixture() *PinLock {
 	return &PinLock{APIVersion: lockAPIVersion, Kind: lockKind, Pins: map[string]Pin{"s": lockPin("v1.0.0", "a", 1)}, ExportFiles: map[string]ExportFilePin{"spec": exportPinFixture()}}
 }
 
+func TestExportFileRegistryDeclarations(t *testing.T) {
+	for _, tc := range []struct {
+		name, declaration string
+		code              e.Code
+	}{
+		{"valid", "spec: {source: s, path: config/export.yaml}", ""},
+		{"valid separators", "a.b_c-1: {source: s, path: config/export.yaml}", ""},
+		{"unknown source", "spec: {source: missing, path: export.yaml}", e.CodeInvalidCatalog},
+		{"unsafe path", "spec: {source: s, path: ../export.yaml}", e.CodeInvalidCatalog},
+		{"missing path", "spec: {source: s}", e.CodeInvalidCatalog},
+		{"missing source", "spec: {path: export.yaml}", e.CodeInvalidCatalog},
+		{"empty name", "'': {source: s, path: export.yaml}", e.CodeInvalidCatalog},
+		{"untrimmed name", "' spec ': {source: s, path: export.yaml}", e.CodeInvalidCatalog},
+		{"uppercase name", "Spec: {source: s, path: export.yaml}", e.CodeInvalidCatalog},
+		{"leading separator", "-spec: {source: s, path: export.yaml}", e.CodeInvalidCatalog},
+		{"trailing separator", "spec-: {source: s, path: export.yaml}", e.CodeInvalidCatalog},
+		{"slash name", "spec/file: {source: s, path: export.yaml}", e.CodeInvalidCatalog},
+		{"unknown field", "spec: {source: s, path: export.yaml, future: true}", e.CodeInvalidCatalog},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := decodeRegistry([]byte(lockTestRegistry+"exportFiles:\n  "+tc.declaration+"\n"), "test")
+			if got := codeOf(err); got != tc.code {
+				t.Fatalf("declaration: %v, want %s", err, tc.code)
+			}
+		})
+	}
+}
+
+func TestExportFileFragmentRejected(t *testing.T) {
+	dir, reg, raw, _ := fragmentFixture(t)
+	raw = append(raw, []byte("exportFiles: {spec: {source: s, path: export.yaml}}\n")...)
+	reg.Imports[0].SHA256 = fmt.Sprintf("%x", sha256.Sum256(raw))
+	writeFragmentFixture(t, filepath.Join(dir, "../shared.yaml"), raw)
+	writeFragmentRegistry(t, dir, reg)
+	_, err := LoadContext(t.Context(), Dir(dir))
+	assertCatalogContractCode(t, err, e.CodeInvalidCatalog)
+	if !strings.Contains(err.Error(), `unknown field "exportFiles"`) {
+		t.Fatalf("expected strict fragment decoding failure: %v", err)
+	}
+}
+
+func TestExportFileLockContract(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(*PinLock)
+		code   e.Code
+	}{
+		{"complete", func(*PinLock) {}, ""},
+		{"missing", func(l *PinLock) { delete(l.ExportFiles, "spec") }, e.CodeUnpinnedSource},
+		{"orphan", func(l *PinLock) { l.ExportFiles["orphan"] = exportPinFixture() }, e.CodeInvalidCatalog},
+		{"source mismatch", func(l *PinLock) { p := l.ExportFiles["spec"]; p.Source = "other"; l.ExportFiles["spec"] = p }, e.CodeInvalidCatalog},
+		{"path mismatch", func(l *PinLock) { p := l.ExportFiles["spec"]; p.Path = "other.yaml"; l.ExportFiles["spec"] = p }, e.CodeInvalidCatalog},
+		{"commit drift", func(l *PinLock) {
+			p := l.ExportFiles["spec"]
+			p.Commit = strings.Repeat("b", 40)
+			l.ExportFiles["spec"] = p
+		}, e.CodeInvalidCatalog},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reg, err := decodeRegistry([]byte(lockTestRegistry+"exportFiles:\n  spec: {source: s, path: config/export.yaml}\n"), "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			reg.Sources["other"] = Source{Repo: "https://example.invalid/other"}
+			lock := exportLockFixture()
+			lock.Pins["other"] = lockPin("v1.0.0", "a", 1)
+			tc.mutate(lock)
+			for _, requireArtifacts := range []bool{true, false} {
+				err := validateLockAgainstRegistry(reg, lock, requireArtifacts)
+				if got := codeOf(err); got != tc.code {
+					t.Fatalf("requireArtifacts=%t: %v, want %s", requireArtifacts, err, tc.code)
+				}
+				if tc.name == "missing" && !strings.Contains(err.Error(), "run catalog pin s") {
+					t.Fatalf("missing repin hint: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestExportFileLockIdentityConsistency(t *testing.T) {
+	for _, tc := range []struct {
+		name, source, path, digest string
+		code                       e.Code
+	}{
+		{"same blob same digest", "s", "config/export.yaml", "a", ""},
+		{"same blob different digest", "s", "config/export.yaml", "b", e.CodeInvalidCatalog},
+		{"different path", "s", "config/other.yaml", "b", ""},
+		{"different source", "other", "config/export.yaml", "b", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reg, err := decodeRegistry([]byte(lockTestRegistry+"exportFiles:\n  spec: {source: s, path: config/export.yaml}\n"), "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			reg.Sources["other"] = Source{Repo: "https://example.invalid/other"}
+			reg.ExportFiles["alias"] = ExportFileDeclaration{Source: tc.source, Path: tc.path}
+			lock := exportLockFixture()
+			lock.Pins["other"] = lockPin("v1.0.0", "a", 1)
+			alias := exportPinFixture()
+			alias.Source, alias.Path, alias.SHA256 = tc.source, tc.path, "sha256:"+strings.Repeat(tc.digest, 64)
+			lock.ExportFiles["alias"] = alias
+			for _, requireArtifacts := range []bool{false, true} {
+				if err := validateLockAgainstRegistry(reg, lock, requireArtifacts); codeOf(err) != tc.code {
+					t.Fatalf("requireArtifacts=%t: %v, want %s", requireArtifacts, err, tc.code)
+				}
+			}
+		})
+	}
+}
+
+func TestExportFileLoadIsStructuralAndExcludedFromCatalogIdentity(t *testing.T) {
+	var baseline string
+	var baselineJSON []byte
+	for _, withExports := range []bool{false, true} {
+		registry := lockTestRegistry
+		lock := exportLockFixture()
+		if withExports {
+			registry += "exportFiles:\n  spec: {source: s, path: config/export.yaml}\n"
+		} else {
+			lock.ExportFiles = nil
+		}
+		raw, err := serializePinLock(lock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// No repository exists here: Load must validate structure without fetching.
+		registry = strings.ReplaceAll(registry, "https://github.com/example/source", "https://example.invalid/source")
+		cat, err := LoadContext(t.Context(), bytesProvider{RegistryFile: []byte(registry), LockFile: raw})
+		if err != nil {
+			t.Fatal(err)
+		}
+		digest, err := cat.SnapshotDigest()
+		if err != nil {
+			t.Fatal(err)
+		}
+		wire, err := json.Marshal(cat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !withExports {
+			baseline, baselineJSON = digest, wire
+			continue
+		}
+		if digest != baseline || !bytes.Equal(wire, baselineJSON) {
+			t.Fatal("export files changed catalog snapshot or JSON")
+		}
+		pin, src, err := cat.ExportFile("spec")
+		if err != nil || pin != exportPinFixture() || src.Repo != "https://example.invalid/source" {
+			t.Fatalf("selected export pin=%+v source=%+v err=%v", pin, src, err)
+		}
+	}
+}
+
 func TestExportFileLockShape(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -33,7 +185,6 @@ func TestExportFileLockShape(t *testing.T) {
 		code   e.Code
 	}{
 		{"spec", func(*ExportFilePin) {}, ""},
-		{"schema dialect", func(p *ExportFilePin) { p.Dialect = "https://example.invalid/future" }, ""},
 		{"type", func(p *ExportFilePin) { p.Type = "export-file/v2" }, e.CodeInvalidCatalog},
 		{"short commit", func(p *ExportFilePin) { p.Commit = "abcdef" }, e.CodeUnpinnedSource},
 		{"nonhex commit", func(p *ExportFilePin) { p.Commit = strings.Repeat("g", 40) }, e.CodeUnpinnedSource},
@@ -42,7 +193,6 @@ func TestExportFileLockShape(t *testing.T) {
 		{"git path", func(p *ExportFilePin) { p.Path = ".git/config" }, e.CodeInvalidCatalog},
 		{"bad digest", func(p *ExportFilePin) { p.SHA256 = "sha256:bad" }, e.CodeUnpinnedSource},
 		{"empty source", func(p *ExportFilePin) { p.Source = "" }, e.CodeInvalidCatalog},
-		{"untrimmed dialect", func(p *ExportFilePin) { p.Dialect = " schema " }, e.CodeInvalidCatalog},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pin := exportPinFixture()
@@ -83,14 +233,7 @@ func TestExportFileStrictWireShape(t *testing.T) {
 			}
 		})
 	}
-	reg, err := decodeRegistry([]byte(lockTestRegistry), "test", bytesProvider{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	lock.ExportFiles["spec"] = ExportFilePin{Type: "export-file/v1", Source: "missing", Commit: strings.Repeat("a", 40), Path: "x", SHA256: exportPinFixture().SHA256}
-	if got := codeOf(validateLockAgainstRegistry(reg, lock, true)); got != e.CodeInvalidCatalog {
-		t.Fatalf("undeclared source: %s", got)
-	}
+
 }
 
 func TestExportFileLockCloneAndLegacyBytes(t *testing.T) {
@@ -137,84 +280,6 @@ func TestFetchExportFileIntegrity(t *testing.T) {
 			}
 			if err != nil && got != nil {
 				t.Fatal("failed fetch returned bytes")
-			}
-		})
-	}
-}
-
-func TestUpdateExportFilePinCAS(t *testing.T) {
-	for _, tc := range []struct {
-		name            string
-		check, conflict bool
-	}{
-		{name: "create"}, {name: "check", check: true}, {name: "concurrent writer", conflict: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(dir, RegistryFile), []byte(lockTestRegistry), 0600); err != nil {
-				t.Fatal(err)
-			}
-			initial := exportLockFixture()
-			raw, err := serializePinLock(initial)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(dir, LockFile), raw, 0600); err != nil {
-				t.Fatal(err)
-			}
-			request := ExportFilePinRequest{Directory: dir, Name: "schema", Source: "s", Commit: strings.Repeat("b", 40), Path: "schema.json", Dialect: "https://example.invalid/schema", Check: tc.check}
-			_, changed, err := updateExportFilePin(t.Context(), request, func(ctx context.Context, _ Source, _ ExportFilePin) ([]byte, error) {
-				if tc.conflict {
-					other, err := LoadLockContext(ctx, dir)
-					if err != nil {
-						return nil, err
-					}
-					other.ExportFiles["other"] = exportPinFixture()
-					if err := WriteLockContext(ctx, dir, other); err != nil {
-						return nil, err
-					}
-				}
-				return []byte("schema bytes"), nil
-			})
-			if tc.conflict {
-				if codeOf(err) != e.CodeWriteConflict {
-					t.Fatalf("stale writer: %v", err)
-				}
-				return
-			}
-			if err != nil || !changed {
-				t.Fatalf("update: changed=%t, %v", changed, err)
-			}
-			after, err := os.ReadFile(filepath.Join(dir, LockFile))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if tc.check {
-				if !bytes.Equal(raw, after) {
-					t.Fatal("check wrote lock")
-				}
-				return
-			}
-			got, err := LoadLockContext(t.Context(), dir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !reflect.DeepEqual(initial.Pins, got.Pins) || initial.ExportFiles["spec"] != got.ExportFiles["spec"] {
-				t.Fatal("update changed unrelated entries")
-			}
-			if err := WriteLockContext(t.Context(), dir, got); err != nil {
-				t.Fatal(err)
-			}
-			again, err := os.ReadFile(filepath.Join(dir, LockFile))
-			if err != nil || !bytes.Equal(after, again) {
-				t.Fatalf("strict writer round trip changed bytes: %v", err)
-			}
-			var wire map[string]any
-			if err := yaml.UnmarshalStrict(after, &wire); err != nil {
-				t.Fatal(err)
-			}
-			if wire["exportFiles"] == nil {
-				t.Fatal("lowercase wire field missing")
 			}
 		})
 	}

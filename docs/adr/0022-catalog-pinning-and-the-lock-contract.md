@@ -32,11 +32,13 @@ both `resolve` and `catalog bump`.
 
 - **`registry.yaml`** — hand-authored, changes rarely. Declares **sources** (an upstream repo + a version
   *constraint* + the **digest-pinned** toolchain image) and the **components** built from each source (build
-  command, output form, CGO/flags, version stamps). **No commit SHAs live here.**
+  command, output form, CGO/flags, version stamps). The root registry also declares export files. **No commit
+  SHAs live here.**
 - **`pins.lock.yaml`** — machine-generated, changes often. One entry per source: the resolved
   `{tag, commit, treeHash, sourceDateEpoch}`, plus an **`artifacts:`** section of per-arch content digests for
-  prebuilt (no-compile) components. A source-version bump changes the lock, then regenerates explicitly
-  maintained producer copies and Run bundles; the registry's source-derived bindings stay unchanged.
+  prebuilt (no-compile) components, and entries for declared export files. A source-version bump changes the
+  lock, then regenerates explicitly maintained producer copies and Run bundles; the registry's source-derived
+  bindings stay unchanged.
 
 Maintained catalog metadata uses the slash-separated directory identity relative to `inputs/catalogs/`,
 for example `ovn/nvidia`. This is descriptive naming, not a schema or producer-key rename.
@@ -473,6 +475,23 @@ chart dependency resolution and pins for images referenced inside charts are out
 
 Direct output selection remains unchanged. `curatedBy` build-graph identity and aggregate SBOM curation edges
 remain follow-ups owned by ADR-11/13; this pinning contract does not implement them.
+
+### 8. Export files: declared in the registry, pinned with their source
+
+The root `registry.yaml` declares an `exportFiles` map. Each named entry supplies a declared `source` and a
+clean repository-relative `path`. `catalog pin` and `catalog bump` read each file from that source's pinned
+tree and record an `export-file/v1` entry with `type`, `source`, `commit`, `path` and `sha256` in the same
+atomic CAS lock write as the source pin. Its commit always equals the source pin's commit. A bump moves the
+source and its files together; `catalog pin --check` reports `NVKR-E-DIFF` (exit 3) if a spec or schema would
+change.
+
+The lock has exactly one entry for each declaration. A missing entry returns `NVKR-E-UNPINNED-SOURCE`; an
+orphan or an entry that mismatches its declaration or source pin returns `NVKR-E-INVALID-CATALOG`. The lock
+has no dialect field: the schema's `$schema` declares its dialect. Export files are excluded from the catalog
+snapshot digest; the Plan records their metadata and bytes. To move a spec on its own cadence, declare a
+separate source for the same repository and pin it independently.
+
+This ADR-33 feature is proposed and contract-tested only; no real Run has exercised it.
 
 ## Consequences
 

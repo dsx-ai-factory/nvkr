@@ -31,7 +31,6 @@ type ExportFilePlan struct {
 	Commit     string `json:"commit"`
 	Path       string `json:"path"`
 	SHA256     string `json:"sha256"`
-	Dialect    string `json:"dialect,omitempty"`
 	Data       []byte `json:"data"`
 }
 
@@ -44,6 +43,7 @@ type CompileOptions struct {
 
 	// generatedExportRoot selects committed captures after input admission.
 	generatedExportRoot *string
+	refuseExports       bool
 	invalid             bool
 	// exportCatalog carries the selected lock through toolchain recompilation.
 	exportCatalog *catalog.Catalog
@@ -83,11 +83,11 @@ func exportFileMetadata(cat *catalog.Catalog, name string) (ExportFilePlan, erro
 	if err != nil {
 		return ExportFilePlan{}, err
 	}
-	return ExportFilePlan{Pin: name, Source: pin.Source, Repository: source.Repo, Commit: pin.Commit, Path: pin.Path, SHA256: pin.SHA256, Dialect: pin.Dialect}, nil
+	return ExportFilePlan{Pin: name, Source: pin.Source, Repository: source.Repo, Commit: pin.Commit, Path: pin.Path, SHA256: pin.SHA256}, nil
 }
 
 func sameExportMetadata(left, right ExportFilePlan) bool {
-	return left.Pin == right.Pin && left.Source == right.Source && left.Repository == right.Repository && left.Commit == right.Commit && left.Path == right.Path && left.SHA256 == right.SHA256 && left.Dialect == right.Dialect
+	return left.Pin == right.Pin && left.Source == right.Source && left.Repository == right.Repository && left.Commit == right.Commit && left.Path == right.Path && left.SHA256 == right.SHA256
 }
 
 func captureExportFile(ctx context.Context, cat *catalog.Catalog, name string, capture *ExportFilePlan, fetch func(context.Context, catalog.Source, catalog.ExportFilePin) ([]byte, error)) (ExportFilePlan, error) {
@@ -113,18 +113,22 @@ func captureExportFile(ctx context.Context, cat *catalog.Catalog, name string, c
 			return ExportFilePlan{}, err
 		}
 	}
-	if err := checkExportHash(derived); err != nil {
+	code := e.CodeFetchFailed
+	if capture != nil {
+		code = e.CodePipelineDrift
+	}
+	if err := checkExportHash(derived, code); err != nil {
 		return ExportFilePlan{}, err
 	}
 	return derived, nil
 }
 
-func checkExportHash(file ExportFilePlan) error {
+func checkExportHash(file ExportFilePlan, code e.Code) error {
 	if int64(len(file.Data)) > catalog.MaxCatalogFileBytes {
 		return e.New(e.CodeInvalidCatalog, "export file %q exceeds its byte bound", file.Pin)
 	}
 	if fmt.Sprintf("sha256:%x", sha256.Sum256(file.Data)) != file.SHA256 {
-		return e.New(e.CodeFetchFailed, "export file %q bytes differ from its pinned SHA-256", file.Pin)
+		return e.New(code, "export file %q bytes differ from its pinned SHA-256", file.Pin)
 	}
 	return nil
 }
@@ -189,14 +193,14 @@ func compileExportsWithFetcher(ctx context.Context, definition authored.Definiti
 
 func validateExport(definition authored.Definition, cat *catalog.Catalog, export ExportPlan) error {
 	for _, file := range []ExportFilePlan{export.Spec, export.Schema} {
-		pin := catalog.ExportFilePin{Type: "export-file/v1", Source: file.Source, Commit: file.Commit, Path: file.Path, SHA256: file.SHA256, Dialect: file.Dialect}
+		pin := catalog.ExportFilePin{Type: "export-file/v1", Source: file.Source, Commit: file.Commit, Path: file.Path, SHA256: file.SHA256}
 		if err := pin.Validate(); err != nil {
 			return err
 		}
 		if cat == nil || cat.Sources[file.Source].Repo != file.Repository || file.Repository == "" {
 			return e.New(e.CodePipelineDrift, "export file %q repository differs from its declared source", file.Pin)
 		}
-		if err := checkExportHash(file); err != nil {
+		if err := checkExportHash(file, e.CodePipelineDrift); err != nil {
 			return err
 		}
 	}
@@ -220,9 +224,6 @@ func validateExport(definition authored.Definition, cat *catalog.Catalog, export
 		if !slices.ContainsFunc(definition.Outputs, func(output authored.DefinitionOutput) bool { return output.Name == name }) {
 			return e.New(e.CodeInvalidCatalog, "export %q references non-output %q", export.Name, name)
 		}
-	}
-	if export.Schema.Dialect != releaseexport.SchemaDialect {
-		return e.New(e.CodeInvalidCatalog, "export %q schema has an unsupported dialect", export.Name)
 	}
 	_, err = releaseexport.CompileSchema(export.Schema.Data, releaseexport.SchemaRef{Pin: export.Schema.Pin, SHA256: export.Schema.SHA256})
 	return err

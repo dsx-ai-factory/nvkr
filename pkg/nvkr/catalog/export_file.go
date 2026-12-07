@@ -15,7 +15,7 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
-// Validate checks the lock shape without interpreting a schema dialect.
+// Validate checks the export file lock shape and byte identity fields.
 func (pin ExportFilePin) Validate() error { return validateExportFilePin("export", pin) }
 
 func validateExportFilePin(name string, pin ExportFilePin) error {
@@ -31,15 +31,21 @@ func validateExportFilePin(name string, pin ExportFilePin) error {
 	if !canonical.IsDigest(pin.SHA256) {
 		return e.New(e.CodeUnpinnedSource, "export file %q requires sha256:<64-hex>", name)
 	}
-	if pin.Dialect != strings.TrimSpace(pin.Dialect) {
-		return e.New(e.CodeInvalidCatalog, "export file %q dialect must be trimmed", name)
-	}
 	return nil
 }
 
 func sortedExportFileNames(pins map[string]ExportFilePin) []string {
 	names := make([]string, 0, len(pins))
 	for name := range pins {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+func sortedExportFileDeclarationNames(declarations map[string]ExportFileDeclaration) []string {
+	names := make([]string, 0, len(declarations))
+	for name := range declarations {
 		names = append(names, name)
 	}
 	sort.Strings(names)
@@ -118,60 +124,4 @@ func readExportFile(ctx context.Context, src Source, pin ExportFilePin) ([]byte,
 		return nil, closeErr
 	}
 	return data, nil
-}
-
-// ExportFilePinRequest selects a file and withholds commitment in check mode.
-type ExportFilePinRequest struct {
-	Directory string
-	Name      string
-	Source    string
-	Commit    string
-	Path      string
-	Dialect   string
-	Check     bool
-}
-
-// UpdateExportFilePin resolves one file and updates the existing lock through CAS.
-func UpdateExportFilePin(ctx context.Context, request ExportFilePinRequest) (ExportFilePin, bool, error) {
-	return updateExportFilePin(ctx, request, readExportFile)
-}
-
-func updateExportFilePin(ctx context.Context, request ExportFilePinRequest, read func(context.Context, Source, ExportFilePin) ([]byte, error)) (ExportFilePin, bool, error) {
-	if err := pinContextError(ctx); err != nil {
-		return ExportFilePin{}, false, err
-	}
-	pin := ExportFilePin{Type: "export-file/v1", Source: request.Source, Commit: request.Commit, Path: request.Path, Dialect: request.Dialect, SHA256: "sha256:" + strings.Repeat("0", 64)}
-	if err := validateExportFilePin(request.Name, pin); err != nil {
-		return ExportFilePin{}, false, err
-	}
-	reg, lock, err := pinUpdateInputs(ctx, request.Directory)
-	if err != nil {
-		return ExportFilePin{}, false, err
-	}
-	src, ok := reg.Sources[request.Source]
-	if !ok {
-		return ExportFilePin{}, false, e.New(e.CodeInvalidCatalog, "unknown export source %q", request.Source)
-	}
-	data, err := read(ctx, src, pin)
-	if err != nil {
-		return ExportFilePin{}, false, err
-	}
-	pin.SHA256 = fmt.Sprintf("sha256:%x", sha256.Sum256(data))
-	changed := lock.ExportFiles[request.Name] != pin
-	if lock.ExportFiles == nil {
-		lock.ExportFiles = map[string]ExportFilePin{}
-	}
-	lock.ExportFiles[request.Name] = pin
-	if err := validateLockAgainstRegistry(reg, lock, true); err != nil {
-		return ExportFilePin{}, false, err
-	}
-	if _, err := serializePinLock(lock); err != nil {
-		return ExportFilePin{}, false, err
-	}
-	if !request.Check && changed {
-		if err := WriteLockContext(ctx, request.Directory, lock); err != nil {
-			return ExportFilePin{}, false, err
-		}
-	}
-	return pin, changed, nil
 }

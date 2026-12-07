@@ -23,6 +23,9 @@ The preview lists each catalog's old/new pins, recipe versions, maintained overl
 consumers. It compiles the candidate privately before returning `NVKR-E-DIFF` when changes are needed.
 Family mode defaults to a 15-minute timeout; `--timeout` overrides it.
 
+Maintenance bumps move declared export files with their source. A changed export file counts as a changed pin
+in `--check`.
+
 With `--catalog`, `--all` retains its single-catalog meaning: `catalog bump --all --catalog PATH` updates
 all sources in that catalog and does not enroll any other catalog. Family mode requires one family
 name and no catalog path; `--data` and `--dir` remain deprecated aliases for `--catalog`. Family mode uses the

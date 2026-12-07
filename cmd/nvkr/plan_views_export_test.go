@@ -63,18 +63,22 @@ func planInspectionExportFixture(t *testing.T) *factory.Plan {
 	spec := []byte("apiVersion: nvkr.dev/release-export/v1\nkind: ReleaseExport\nname: install\nschema: {pin: install-schema}\noutput: {format: yaml}\ntemplate:\n  digest: {$from: /outputs/containerd/digest}\n")
 	schema := []byte(`{"$schema":"` + releaseexport.SchemaDialect + `","type":"object"}`)
 	for _, row := range []struct {
-		name    string
-		data    []byte
-		dialect string
-		target  *factory.ExportFilePlan
+		name   string
+		data   []byte
+		target *factory.ExportFilePlan
 	}{
-		{"install-spec", spec, "", &capture.Spec},
-		{"install-schema", schema, releaseexport.SchemaDialect, &capture.Schema},
+		{"install-spec", spec, &capture.Spec},
+		{"install-schema", schema, &capture.Schema},
 	} {
-		pin := catalog.ExportFilePin{Type: "export-file/v1", Source: "consumer", Commit: strings.Repeat("c", 40), Path: row.name + ".yaml", SHA256: fmt.Sprintf("sha256:%x", sha256.Sum256(row.data)), Dialect: row.dialect}
+		pin := catalog.ExportFilePin{Type: "export-file/v1", Source: "consumer", Commit: lock.Pins["consumer"].Commit, Path: row.name + ".yaml", SHA256: fmt.Sprintf("sha256:%x", sha256.Sum256(row.data))}
 		lock.ExportFiles[row.name] = pin
-		*row.target = factory.ExportFilePlan{Pin: row.name, Source: pin.Source, Repository: repository, Commit: pin.Commit, Path: pin.Path, SHA256: pin.SHA256, Dialect: pin.Dialect, Data: row.data}
+		*row.target = factory.ExportFilePlan{Pin: row.name, Source: pin.Source, Repository: repository, Commit: pin.Commit, Path: pin.Path, SHA256: pin.SHA256, Data: row.data}
 	}
+	registry["exportFiles"] = map[string]catalog.ExportFileDeclaration{
+		capture.Spec.Pin:   {Source: capture.Spec.Source, Path: capture.Spec.Path},
+		capture.Schema.Pin: {Source: capture.Schema.Source, Path: capture.Schema.Path},
+	}
+	write("catalog/"+catalog.RegistryFile, registry)
 	write("catalog/"+catalog.LockFile, lock)
 	baseline.Definition.Catalog.Base = "catalog"
 	baseline.Definition.Exports = []authored.Export{{Name: "install", Spec: authored.ExportFileRef{Pin: "install-spec"}}}
