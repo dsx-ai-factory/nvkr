@@ -1,5 +1,5 @@
 {
-  "effectiveDefinitionDigest": "sha256:567c4cb18ecd82c4910be39d0a823e65e9498207db3c96b2207d43e156bb0d1b",
+  "effectiveDefinitionDigest": "sha256:534abbec50841564e43343392eaad577efe5392fcffe3787c344cc929b4cd040",
   "internalToolMembers": [
     {
       "apiVersion": "nvkr.dev/definition/v5",
@@ -23,7 +23,7 @@
       ],
       "kind": "Definition",
       "metadata": {
-        "description": "Build the maintained AMD64 and ARM64 CLI, controller and provider images with their image-bound controller chart and the reference-profile fixture as controller-profiles, and acquire operator tools plus native CAPI and cert-manager images.",
+        "description": "Build the maintained AMD64 and ARM64 CLI, controller and provider images with their image-bound controller chart and the reference-profile fixture as controller-profiles, and NICo charts and images, and acquire operator tools plus native CAPI and cert-manager images.",
         "name": "nvke-core"
       },
       "outputs": [
@@ -242,6 +242,67 @@
             "linux/amd64",
             "linux/arm64"
           ]
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/nico"
+          },
+          "components": [
+            "nico-chart"
+          ],
+          "format": "helm-oci",
+          "name": "nico",
+          "platform": "linux/amd64"
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/nico"
+          },
+          "components": [
+            "nico-core-image"
+          ],
+          "format": "oci",
+          "name": "nico-core-image",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ]
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/nico"
+          },
+          "components": [
+            "nico-flow-chart"
+          ],
+          "format": "helm-oci",
+          "name": "nico-flow",
+          "platform": "linux/amd64"
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/nico"
+          },
+          "components": [
+            "nico-flow-image"
+          ],
+          "format": "oci",
+          "name": "nico-flow-image",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ]
+        },
+        {
+          "catalog": {
+            "base": "../../catalogs/nico"
+          },
+          "components": [
+            "nico-prereqs-chart"
+          ],
+          "format": "helm-oci",
+          "name": "nico-prereqs",
+          "platform": "linux/amd64"
         },
         {
           "catalog": {
@@ -764,7 +825,7 @@
       "name": "aicr-nvke-gb200"
     },
     {
-      "digest": "sha256:4ed595e7ddd7851a90ff7559f02e479c2647c7170117e94accca5303c178edde",
+      "digest": "sha256:c0d39648a1a1c704b25ddd32d5baafde1c2daa896cd225aa385ac75b4bf956ee",
       "name": "nvke-core"
     },
     {
@@ -895,6 +956,26 @@
     {
       "member": "nvke-services",
       "output": "local-path-provisioner-image-arm64"
+    },
+    {
+      "member": "nvke-core",
+      "output": "nico"
+    },
+    {
+      "member": "nvke-core",
+      "output": "nico-core-image"
+    },
+    {
+      "member": "nvke-core",
+      "output": "nico-flow"
+    },
+    {
+      "member": "nvke-core",
+      "output": "nico-flow-image"
+    },
+    {
+      "member": "nvke-core",
+      "output": "nico-prereqs"
     },
     {
       "member": "nvke-core",

@@ -325,6 +325,7 @@ func TestPinnedScannerDiscoveryHint(t *testing.T) {
 		{"other extension", "package.rpm", "subject", "host-package", false, false, false},
 		{"held input has no filename hint", "package.deb", "subject", "host-package", true, false, false},
 		{"Debian snapshot mutation", "package.deb", "subject.deb", "host-package", false, true, true},
+		{"file snapshot mutation", "payload", "subject", "file", false, true, false},
 		{"OCI path ignores Debian filename", "image.deb", "", "oci-image", false, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

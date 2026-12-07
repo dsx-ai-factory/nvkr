@@ -152,6 +152,34 @@
       "name": "local-path-provisioner-image-arm64"
     },
     {
+      "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico/linux-amd64.json",
+      "name": "nico"
+    },
+    {
+      "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico-core-image/linux-amd64.json",
+      "name": "nico-core-image/linux/amd64"
+    },
+    {
+      "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico-core-image/linux-arm64.json",
+      "name": "nico-core-image/linux/arm64"
+    },
+    {
+      "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico-flow/linux-amd64.json",
+      "name": "nico-flow"
+    },
+    {
+      "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico-flow-image/linux-amd64.json",
+      "name": "nico-flow-image/linux/amd64"
+    },
+    {
+      "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico-flow-image/linux-arm64.json",
+      "name": "nico-flow-image/linux/arm64"
+    },
+    {
+      "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico-prereqs/linux-amd64.json",
+      "name": "nico-prereqs"
+    },
+    {
       "file": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nvke-controller/linux-amd64.json",
       "name": "nvke-controller/linux/amd64"
     },
@@ -384,6 +412,9 @@
       "file": ".github/nvkr-plan-store/plan/catalog-local-path-provisioner@fcddb073c9a6.json"
     },
     {
+      "file": ".github/nvkr-plan-store/plan/catalog-nico@54e352fa57af.json"
+    },
+    {
       "file": ".github/nvkr-plan-store/plan/catalog-node-images@132d659b0f0c.json"
     },
     {
@@ -408,7 +439,7 @@
   "definition": {
     "file": ".github/nvkr-plan-store/plan/definition-nvke-release-nvkr-run-nvke-nightly.json"
   },
-  "definitionDigest": "sha256:c89283f9e96315fca13d83f7be9f85062f54bd58dfa02b1a068bd228f61dba69",
+  "definitionDigest": "sha256:933369944698246e97f0f2c352ff70f53aa113651c788eba6e036c2923b12f56",
   "definitionPath": "inputs/definitions/nvke/nvke-release.composite.yaml",
   "environment": {
     "file": ".github/nvkr-plan-store/plan/environment-nvke-nightly-github-nvkr-run-nvke-nightly.json"

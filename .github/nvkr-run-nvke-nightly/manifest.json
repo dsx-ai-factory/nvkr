@@ -19,6 +19,10 @@
     },
     {
       "mode": 420,
+      "path": ".github/nvkr-plan-store/plan/catalog-nico@54e352fa57af.json"
+    },
+    {
+      "mode": 420,
       "path": ".github/nvkr-plan-store/plan/catalog-node-images@132d659b0f0c.json"
     },
     {
@@ -164,6 +168,18 @@
     {
       "mode": 420,
       "path": ".github/nvkr-plan-store/scripts/nerdctl/vendor@9b922ddbf2a1.sh"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/scripts/nico-core-image/build@3d28544b4851.sh"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/scripts/nico-core-image/build@a6235d00bd88.sh"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/scripts/nico-core-image/build@f384e42d3d90.sh"
     },
     {
       "mode": 420,
@@ -688,6 +704,34 @@
     {
       "mode": 420,
       "path": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/local-path-provisioner/linux-amd64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico-core-image/linux-amd64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico-core-image/linux-arm64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico-flow-image/linux-amd64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico-flow-image/linux-arm64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico-flow/linux-amd64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico-prereqs/linux-amd64.json"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/steps/nvke-release-nvkr-run-nvke-nightly/nico/linux-amd64.json"
     },
     {
       "mode": 420,

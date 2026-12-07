@@ -134,9 +134,14 @@ func TestSourceVendorHeldTransportAndReceipt(t *testing.T) {
 					return vendor.run(ctx, workspace, checkout, io.Discard, io.Discard)
 				})
 			}
-			if kind == "success" {
+			if kind == "success" || kind == "escaped symlink" {
 				if err != nil {
 					t.Fatal(err)
+				}
+				if kind == "escaped symlink" {
+					if got, err := os.Readlink(filepath.Join(dir, "escape")); err != nil || got != "../../outside" {
+						t.Fatalf("vendored link text=%q: %v", got, err)
+					}
 				}
 				for path, want := range map[string]string{"input": "vendored input", "dependency": "pinned dependency"} {
 					got, err := os.ReadFile(filepath.Join(dir, path))
@@ -198,7 +203,7 @@ func TestSourceVendorHeldTransportAndReceipt(t *testing.T) {
 }
 
 func TestSourceVendorHeldCopyBackRejectsUnsafeTreeBeforeMutation(t *testing.T) {
-	for _, kind := range []string{"Git file", "Git directory", "Git symlink", "nested Git file", "nested Git directory", "nested Git symlink", "escape", "FIFO"} {
+	for _, kind := range []string{"Git file", "Git directory", "Git symlink", "nested Git file", "nested Git directory", "nested Git symlink", "FIFO"} {
 		t.Run(kind, func(t *testing.T) {
 			_, checkoutPath, _ := pristineClosureFixture(t)
 			checkout, _, err := securepath.OpenDirectory(checkoutPath)
@@ -229,8 +234,6 @@ func TestSourceVendorHeldCopyBackRejectsUnsafeTreeBeforeMutation(t *testing.T) {
 				err = os.Mkdir(filepath.Join(result, "sub", ".git"), 0o755)
 			case "nested Git symlink":
 				err = os.Symlink("../safe", filepath.Join(result, "sub", ".git"))
-			case "escape":
-				err = os.Symlink("../outside", filepath.Join(result, "escaped"))
 			case "FIFO":
 				err = unix.Mkfifo(filepath.Join(result, "fifo"), 0o600)
 			}

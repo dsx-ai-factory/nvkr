@@ -1,9 +1,9 @@
 # NVKE composite release inputs
 
 The [release composite](nvke-release.composite.yaml) is the maintained production/nightly entry point.
-It pins four NVKE family files and the [GB200 AICR member](../accelerated-clusters/nvke-gb200.yaml), selecting 58 payload
-outputs and the composite-owned `aicr-inventory` as the 59th required output.
-Development keeps the [payload-only composite](nvke.composite.yaml) and its 58 outputs.
+It pins four NVKE family files and the [GB200 AICR member](../accelerated-clusters/nvke-gb200.yaml), selecting 63 payload
+outputs and the composite-owned `aicr-inventory` as the 64th required output.
+Development keeps the [payload-only composite](nvke.composite.yaml) and its 63 outputs.
 Family files remain authored selection owners; there are no maintained standalone family workflows.
 
 The `aicr-inventory` catalog component runs after packaging `controller-chart`, `nvke-controller`, `postgresql`,
@@ -30,7 +30,7 @@ does not make their derived inventories into component outputs.
 
 | Member | Outputs | Scope |
 |---|---:|---|
-| [Core](core.yaml) | 22 | Controller, CLI/operator tools, profiles and infrastructure images |
+| [Core](core.yaml) | 27 | Controller, CLI/operator tools, profiles, NICo charts/images and infrastructure images |
 | [Services](services.yaml) | 25 | SPIRE, PostgreSQL, Temporal and local-path charts/images |
 | [Disks](disks.yaml) | 4 | Ubuntu 26.04 plain/public-bootstrap FDE, AMD64 and ARM64 |
 | [Disks Ubuntu24](disks-ubuntu24.yaml) | 4 | Ubuntu 24.04 plain/public-bootstrap FDE, AMD64 and ARM64 |
@@ -95,16 +95,19 @@ Source resolution may need network access even during generation. No generated f
 
 ## Historical core selection failures
 
-The core family no longer selects the five NICo outputs or the ARM64 AICR CLI; their catalogs remain. A
+The core family again selects the five NICo outputs; the ARM64 AICR CLI remains unselected. A
 development Run of the [GPU site composite](#gpu-site-composite) at `ee5d61d1`, before those outputs were
 removed from the core member's selection, failed
 both ([41789718662](https://github.com/dsx-ai-factory/nvkr/actions/runs/41789718662)): the
 [NICo `nico-chart` fetch](https://github.com/dsx-ai-factory/nvkr/actions/runs/41789718662/job/126440623326)
 and the [AICR publication bundle](https://github.com/dsx-ai-factory/nvkr/actions/runs/41789718662/job/126445930388).
-Source admission refuses infra-controller `v2.3.0` because
+That Run's source admission refused infra-controller `v2.3.0` because
 `pxe/mkosi.profiles/scout-oss-aarch64/mkosi.extra/etc/systemd/system/multi-user.target.wants/forge-scout.service`
-is an absolute symlink, so no NICo output can be fetched
-([#375](https://github.com/dsx-ai-factory/nvkr/issues/375)). Publication requires one bundle entry per subject,
+is an absolute symlink ([#375](https://github.com/dsx-ai-factory/nvkr/issues/375)). Source acquisition now
+preserves that upstream link as exact link text without following it. The maintained catalog declares all
+five transitive child repositories, including DOCA Platform's nested external-attacher. Hosted NICo build
+acceptance remains pending.
+Publication requires one bundle entry per subject,
 and the AICR executable output carries its `aicr-attestation.sigstore.json` companion as a second entry. The
 GB200 AICR bundle builds AICR from its own pinned source and does not need this CLI.
 
@@ -132,8 +135,8 @@ selects their outputs.
 | Deployment images | `../../catalogs/runtime-dependencies` | Fifteen image indexes, each requiring AMD64 and ARM64: PostgreSQL, eleven SPIRE images including OIDC test hooks, and three Temporal images |
 | CAPNICo | `../../catalogs/nvke` and `../../catalogs/capnico` | Existing `capnico-controller` image index and `capnico-chart`, packaged from the same v0.3.0 source commit |
 | Default StorageClass (services family only) | `../../catalogs/local-path-provisioner` | Source-packaged `local-path-provisioner` chart from Rancher `v0.0.37`, one chart per native architecture with its acquired provisioner and BusyBox helper images bound by digest |
-| NICo charts (not selected) | `../../catalogs/nico` | Source-packaged `nico` umbrella, `nico-prereqs` and standalone `nico-flow` charts from one infra-controller `v2.3.0` pin, each stamped `2.3.0` |
-| NICo images (not selected) | `../../catalogs/nico` | Source-built `nico-core-image` and `nico-flow-image`, each one OCI index requiring AMD64 and ARM64, from the same infra-controller pin |
+| NICo charts (core family) | `../../catalogs/nico` | Source-packaged `nico` umbrella, `nico-prereqs` and standalone `nico-flow` charts from one infra-controller `v2.3.0` pin, each stamped `2.3.0` |
+| NICo images (core family) | `../../catalogs/nico` | Source-built `nico-core-image` and `nico-flow-image`, each one OCI index requiring AMD64 and ARM64, from the same infra-controller pin |
 | Controller profiles (core family only) | `../../catalogs/nvke` | `controller-profiles`, the same `nvke-nico-reference-profiles` build as `nico-reference-profiles-fixture`, which the core family therefore omits: the two NICO test config profiles and their runbooks, not fleet configuration. NVKE's `--release` deploy path requires this artifact name for the controller item, so the Release must carry it even when a site sets `images.profiles` to override the image. The composite selects this name through the core member |
 | Provisioned infrastructure provider | `../../catalogs/nvke` | Existing source-built `cluster-api-provider-provisioned`, independently delivered for both architectures; not CAPNICo or CAPI core |
 | Reference-profile fixture (combined Definition only) | `../../catalogs/nvke` | `nico-reference-profiles-fixture`, one AMD64/ARM64 content image containing the two NICO test config profiles and their runbooks, not production fleet configuration |
@@ -180,7 +183,7 @@ both native subjects, including acquired images whose child manifests retain the
 |---|---|---|
 | CAPNICo | NVKE's selected `deploy/nico/capnico/capnico.yaml` names controller `v0.3.0-rc.1`; NVKR builds the `v0.3.0` release from CAPNICo's own Dockerfile | Independent source pin and source build, not the provisioned infrastructure provider |
 | NICo charts | Not selected by NVKE's pin set; the site installs `nico`, `nico-prereqs` and `nico-flow` from infra-controller's `helm`, `helm-prereqs` and `helm/nico-flow` directories. `v2.3.0` is the latest non-candidate release; subcharts are vendored as local directories and the Flow chart has no dependencies, so packaging is offline | Charts plus the Core and Flow images. Since `v2.3.0` Flow is a standalone release that the umbrella excludes, so it is packaged as its own chart. The prerequisite chart's helmfile-installed operators and third-party images are not selected |
-| NICo images | infra-controller `v2.3.0`'s own Dockerfiles. Flow: `rest-api/docker/production/Dockerfile.nico-flow` with `golang:1.26.4` and `nvcr.io/nvidia/distroless/go:v4.0.8`, both bound by index digest. Core: `dev/docker/Dockerfile.release-container-{x86_64,aarch64}` on bases built from the native `Dockerfile.build-container-*` and `Dockerfile.runtime-container-*`, bound by digest. Those bases' `FROM` lines carry upstream's own digest pins, and both receive the Kea package version recorded in `dev/docker/kea.version` | Flow is the only REST image the packaged charts reference, through the standalone `nico-flow` chart; the standalone REST charts are excluded from the umbrella package and not selected. A cold Core Rust build may exceed the generated hosted build-job budget; a hosted Run must prove it. Apart from Kea, both bases still install unpinned public packages and tools at build time. Core stamps version `v2.3.0`, revision `abc446b3` and the pinned commit's date from build arguments derived from the source lock; the date argument is upstream [#6896](https://github.com/dsx-ai-factory/infra-controller/pull/6896)'s `CI_COMMIT_TIMESTAMP`, rendered in UTC rather than with upstream CI's committer offset. Flow stamps the same version, but its Dockerfile declares no revision argument |
+| NICo images | infra-controller `v2.3.0`'s own Dockerfiles. Flow: `rest-api/docker/production/Dockerfile.nico-flow` with `golang:1.26.4` and `nvcr.io/nvidia/distroless/go:v4.0.8`, both bound by index digest. Core: `dev/docker/Dockerfile.release-container-{x86_64,aarch64}` on bases built from the native `Dockerfile.build-container-*` and `Dockerfile.runtime-container-*`, bound by digest. Those bases' `FROM` lines carry upstream's own digest pins, and both receive the Kea package version recorded in `dev/docker/kea.version` | Flow is the only REST image the packaged charts reference, through the standalone `nico-flow` chart; the standalone REST charts are excluded from the umbrella package and not selected. An authenticated component patch sets `CARGO_BUILD_JOBS=1` in both Core release builders, bounding Cargo compiler concurrency while preserving upstream's linkers. A second authenticated patch removes the release containers' full-debug override, using the `line-tables-only` release profile from upstream's `Cargo.toml`. This is a temporary NVKR-side deviation until large-artifact support lands; hosted build memory and export capacity remain unverified. A cold Core Rust build may exceed the generated hosted build-job budget; a hosted Run must prove it. Apart from Kea, both bases still install unpinned public packages and tools at build time. Core stamps version `v2.3.0`, revision `abc446b3` and the pinned commit's date from build arguments derived from the source lock; the date argument is upstream [#6896](https://github.com/dsx-ai-factory/infra-controller/pull/6896)'s `CI_COMMIT_TIMESTAMP`, rendered in UTC rather than with upstream CI's committer offset. Flow stamps the same version, but its Dockerfile declares no revision argument |
 | Default StorageClass | Rancher publishes `rancher/local-path-provisioner` images but no Helm repository; the chart is packaged from `deploy/chart/local-path-provisioner` at `v0.0.37`, whose values select image `v0.0.37`. The chart's `busybox:latest` helper is replaced by an explicit `1.37.0` selection | A hashed source patch adds empty `image.digest` and `helperImage.digest` values that render `@digest` when set; unset renders are unchanged. Acquired images are native outputs, so each chart binds one architecture's digests; a mixed-architecture cluster needs a separate index migration for these two images |
 | Reference-profile fixture | The selected NVKE fixture Dockerfile, `nico-vms-cp.yaml`, `nico-vms-worker.yaml` and sibling runbooks | The composite delivers it as `controller-profiles`; `nico-reference-profiles-fixture` is only in the former combined comparison input. The control-plane profile skips its pre-join reboot. It must not be installed as production fleet configuration. No empty/failure-test config profile, placeholder example, copied OSProfile or new Dockerfile/patch is added |
 | CAPI and cert-manager images | Selected NVKE `make/tool-versions.mk` chooses CAPI `v1.13.6`; its published provider manifests name the three controllers, and its clusterctl config selects cert-manager `v1.21.1` | Acquired runtime images only. Provider manifests/metadata and installation remain a separate consumer contract |
@@ -191,8 +194,9 @@ detection is not implemented.
 
 ### Setting NICo image values from the Release
 
-No maintained Definition selects the NICo outputs yet ([historical failures](#historical-core-selection-failures)); these steps apply once
-they return to the core family.
+The core family selects the five NICo outputs again. Source acquisition is exercised, while hosted
+artifact-build and Release acceptance remain pending ([historical failures](#historical-core-selection-failures)).
+The following consumer steps require a successfully published and authenticated Release.
 
 The `nico` chart is not image-bound. It renders `<repository>:<tag>`, so the consumer sets the values.
 First authenticate the Release under your identity and issuer policy with `nvkr release verify --scope

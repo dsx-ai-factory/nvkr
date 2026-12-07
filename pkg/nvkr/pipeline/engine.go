@@ -14,6 +14,7 @@ import (
 	"os"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
 // RunOptions parameterize a local run.
@@ -34,8 +35,9 @@ type RunOptions struct {
 	// It is admitted only by the held source-fetch route, after runtime admission.
 	SourceSeed *SourceSeed
 	// SourceGitEnvironment describes the factory-admitted source-only child
-	// environment. It is used only with SourceWorkspace; nil selects the fixed
-	// public-source baseline, never the ambient process environment.
+	// environment. Credentials apply only to held SourceWorkspace fetches.
+	// Preparation retains its PATH for public child acquisition, export and
+	// patching. Nil selects the fixed public-source baseline, not ambient secrets.
 	SourceGitEnvironment []string
 	Jobs                 int  // number of concurrent producers sharing the host CPU budget
 	DryRun               bool // print the docker invocations instead of executing
@@ -66,6 +68,8 @@ type RunOptions struct {
 	fetchRepository       string
 	fetchReceiptDirectory *os.File
 	fetchWorkspace        *os.File
+	fetchInstruction      *ir.Node
+	preparedSourceChild   bool // Normalize checkout modes only within an explicit prepared closure.
 	// Private transport seam for acquisition contract tests; production retains
 	// the default HTTPS transport and the owning redirect policy.
 	releaseExecutableTransport http.RoundTripper

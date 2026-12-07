@@ -168,27 +168,31 @@ func TestPrivateCarrierRoundTrip(t *testing.T) {
 	}
 }
 
-func TestPrivateCarrierPreservesContainedSymlinksAndRejectsOverwrite(t *testing.T) {
-	f := newStorageFixture(t, admittedPolicy)
-	root := t.TempDir()
-	writePayload(t, root, "payload/bin/tool", "executable", 0o755)
-	if err := os.Symlink("bin/tool", filepath.Join(root, "payload/link")); err != nil {
-		t.Fatal(err)
-	}
-	l, err := f.b.upload(t.Context(), testRequest, root, []string{"payload"}, testOptions)
-	if err != nil {
-		t.Fatal(err)
-	}
-	destination := t.TempDir()
-	if err := f.b.download(t.Context(), testRequest, l, destination, testOptions); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := os.Readlink(filepath.Join(destination, "link")); err != nil || got != "bin/tool" {
-		t.Fatalf("safe symlink not preserved: %q %v", got, err)
-	}
-	assertCode(t, f.b.download(t.Context(), testRequest, l, destination, testOptions), e.CodeImmutableViolation)
-	if value, err := os.ReadFile(filepath.Join(destination, "bin/tool")); err != nil || string(value) != "executable" {
-		t.Fatalf("existing output changed: %q %v", value, err)
+func TestPrivateCarrierPreservesSymlinkTextAndRejectsOverwrite(t *testing.T) {
+	for _, target := range []string{"bin/tool", "/etc/systemd/system/forge-scout.service", "../../outside", "missing/target"} {
+		t.Run(target, func(t *testing.T) {
+			f := newStorageFixture(t, admittedPolicy)
+			root := t.TempDir()
+			writePayload(t, root, "payload/bin/tool", "executable", 0o755)
+			if err := os.Symlink(target, filepath.Join(root, "payload/link")); err != nil {
+				t.Fatal(err)
+			}
+			l, err := f.b.upload(t.Context(), testRequest, root, []string{"payload"}, testOptions)
+			if err != nil {
+				t.Fatal(err)
+			}
+			destination := t.TempDir()
+			if err := f.b.download(t.Context(), testRequest, l, destination, testOptions); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := os.Readlink(filepath.Join(destination, "link")); err != nil || got != target {
+				t.Fatalf("symlink text not preserved: %q %v", got, err)
+			}
+			assertCode(t, f.b.download(t.Context(), testRequest, l, destination, testOptions), e.CodeImmutableViolation)
+			if value, err := os.ReadFile(filepath.Join(destination, "bin/tool")); err != nil || string(value) != "executable" {
+				t.Fatalf("existing output changed: %q %v", value, err)
+			}
+		})
 	}
 }
 
@@ -318,15 +322,19 @@ func TestPrivateCarrierCancellationAndUnsafeSource(t *testing.T) {
 	assertCode(t, err, e.CodeTimeout)
 	root := t.TempDir()
 	writePayload(t, root, "payload/file", "data", 0o600)
-	if err := os.Symlink("../../outside", filepath.Join(root, "payload/escape")); err != nil {
+	if err := os.Symlink("payload", filepath.Join(root, "alias")); err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.b.upload(t.Context(), testRequest, root, []string{"payload"}, testOptions)
-	if err == nil {
-		t.Fatal("escaping payload symlink admitted")
-	}
-	if f.transport.calls.Load() != 0 {
-		t.Fatal("unsafe payload reached registry")
+	for _, selected := range []string{"alias", "alias/file"} {
+		t.Run(selected, func(t *testing.T) {
+			// A link inside a carried tree is inert data. Selecting a root or
+			// file through a symlink must still fail before registry access.
+			_, err := f.b.upload(t.Context(), testRequest, root, []string{selected}, testOptions)
+			assertCode(t, err, e.CodeVerifyFailed)
+			if f.transport.calls.Load() != 0 {
+				t.Fatal("symlink traversal reached registry")
+			}
+		})
 	}
 }
 

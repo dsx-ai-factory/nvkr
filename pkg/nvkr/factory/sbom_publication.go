@@ -112,32 +112,6 @@ func sbomPublicationObjects(ctx context.Context, plan *Plan, artifact Artifact, 
 			continue
 		}
 		if selectedScanner := sbomToolName(plan, node); selectedScanner != "" || plan.hasBundleTarget(artifact.BuildTarget) {
-			material := false
-			for _, inputID := range node.Inputs {
-				input := artifacts[inputID]
-				if input.Component == entry.Artifact && input.BuildTarget == node.BuildTarget && input.Kind != "producer-result" {
-					kind, err := plan.sbomPayloadKind(input)
-					if err != nil {
-						return nil, err
-					}
-					material = kind == "bundle-material" || kind == "inventory-file"
-				}
-			}
-			if material {
-				continue
-			}
-			if len(bom.Components) == 0 {
-				return nil, e.New(e.CodeProvenanceMissing, "hosted SBOM omits required dependency inventory")
-			}
-			method, scanner := "", ""
-			for _, property := range bom.Metadata.Props {
-				if property.Name == "nvkr:dependencyInspection" {
-					method = property.Value
-				}
-				if property.Name == "nvkr:dependencyScannerDigest" {
-					scanner = property.Value
-				}
-			}
 			kind := ""
 			for _, inputID := range node.Inputs {
 				input := artifacts[inputID]
@@ -149,8 +123,28 @@ func sbomPublicationObjects(ctx context.Context, plan *Plan, artifact Artifact, 
 					}
 				}
 			}
+			method, scanner := "", ""
+			for _, property := range bom.Metadata.Props {
+				if property.Name == "nvkr:dependencyInspection" {
+					method = property.Value
+				}
+				if property.Name == "nvkr:dependencyScannerDigest" {
+					scanner = property.Value
+				}
+			}
+			if (kind == "file" || kind == "bundle-material") && selectedScanner == "" {
+				if method != "" || scanner != "" || len(bom.Dependencies) != 0 {
+					return nil, e.New(e.CodeVerifyFailed, "composition-only SBOM claims dependency inspection")
+				}
+				continue
+			}
+			if len(bom.Components) == 0 && kind != "file" {
+				return nil, e.New(e.CodeProvenanceMissing, "hosted SBOM omits required dependency inventory")
+			}
 			matches := false
 			switch kind {
+			case "file":
+				matches = method == sbom.FilePayloadMethod && scanner == toolExecutableDigest(plan, selectedScanner)
 			case "tarball":
 				matches = method == "helm-manifests/v1" && scanner == ""
 			case "bundle-archive", "bundle-layout":

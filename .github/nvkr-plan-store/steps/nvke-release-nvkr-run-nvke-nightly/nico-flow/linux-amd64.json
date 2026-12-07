@@ -1,0 +1,205 @@
+{
+  "buildDigest": "sha256:f0dee568ed070e92c9b3130b370f5507656847a0d198ec50258a53273ec31524",
+  "catalogDigest": "sha256:a9e946d425072574a1107b67462aafde5461c72547a9cd591b8184bb4ddc65f0",
+  "components": [
+    "nico-flow-chart"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifactPath": "charts/nico-flow-2.3.0.tgz",
+        "builderType": "oci-hermetic",
+        "command": [
+          "package",
+          "helm/nico-flow",
+          "--version=2.3.0",
+          "--app-version=v2.3.0",
+          "--destination=charts/"
+        ],
+        "component": "nico-flow-chart",
+        "env": [
+          {
+            "name": "CGO_ENABLED",
+            "value": "0"
+          },
+          {
+            "name": "GOAMD64",
+            "value": "v1"
+          },
+          {
+            "name": "GOARCH",
+            "value": "amd64"
+          },
+          {
+            "name": "GOFLAGS",
+            "value": "-trimpath -buildvcs=false"
+          },
+          {
+            "name": "GOOS",
+            "value": "linux"
+          },
+          {
+            "name": "GOTOOLCHAIN",
+            "value": "local"
+          },
+          {
+            "name": "LC_ALL",
+            "value": "C"
+          },
+          {
+            "name": "SOURCE_DATE_EPOCH",
+            "value": "1793405579"
+          },
+          {
+            "name": "TZ",
+            "value": "UTC"
+          }
+        ],
+        "id": "build-nico-flow-chart",
+        "kind": "build",
+        "needs": [
+          "fetch-source-2a58810ee8bc0cbbea2b3de7111a3d196228cc8a945f2d5bc0b03aecbef23ca0"
+        ],
+        "network": "none",
+        "outputType": "tarball",
+        "platform": "linux/amd64",
+        "sourceCommit": "abc446b33dc773d9b8c7f41b54cccf812758b165",
+        "sourceDest": "source-2a58810ee8bc0cbbea2b3de7111a3d196228cc8a945f2d5bc0b03aecbef23ca0",
+        "sourcePreparationDigest": "sha256:1169dd98138b3cc9419e5e07458b25285d09f1fd50d2fa6c1d4be39623e6dfa7",
+        "sourceReadOnly": true,
+        "sourceTreeHash": "328295ebab68c4895083b76233f9a8d2803b3045",
+        "toolchain": "alpine/helm@sha256:a6cf54599ccb99d90cf0712b30f03fdb3cab062e6b94e0418cc4db7e8a1464b2",
+        "vendorSpecDigest": "sha256:b3dcbeb9ede80496ba2709c276f1b3e16ee802dd7bebab907c9b738cafb8c0c3",
+        "version": "2.3.0",
+        "workdir": "/src",
+        "writeDir": "charts"
+      },
+      {
+        "commit": "abc446b33dc773d9b8c7f41b54cccf812758b165",
+        "dest": "source-2a58810ee8bc0cbbea2b3de7111a3d196228cc8a945f2d5bc0b03aecbef23ca0",
+        "id": "fetch-source-2a58810ee8bc0cbbea2b3de7111a3d196228cc8a945f2d5bc0b03aecbef23ca0",
+        "kind": "fetch",
+        "network": "default",
+        "repo": "https://github.com/dsx-ai-factory/infra-controller",
+        "sourcePreparation": {
+          "submodules": [
+            {
+              "commit": "8551df0d3ac4ed51a67d4a5148a7646493a30e10",
+              "path": "helm-prereqs/doca-platform",
+              "preparation": {
+                "submodules": [
+                  {
+                    "commit": "cc32e8cebcb4433b84c26aacc59e200aecd9f5be",
+                    "path": "third_party/forked/nvidia-external-attacher/external-attacher",
+                    "repo": "https://github.com/kubernetes-csi/external-attacher.git",
+                    "treeHash": "531f94647971d31232907f11a8f47649b9bd42f8"
+                  }
+                ]
+              },
+              "repo": "https://github.com/NVIDIA/doca-platform.git",
+              "treeHash": "799e9b5eb381d645bbb1e6363923787ff167376b"
+            },
+            {
+              "commit": "5db9c6b3c3805a8549920111c097358d67b4c2c4",
+              "path": "helm-prereqs/nv-rms",
+              "repo": "https://github.com/dsx-ai-factory/nv-rms.git",
+              "treeHash": "f12b8a6c803b07801afbac1d981753c2851a4d7f"
+            },
+            {
+              "commit": "bbd7821bd42da5456ee068a471ef73d525ea26a1",
+              "path": "pxe/ipxe/upstream",
+              "repo": "https://github.com/ipxe/ipxe.git",
+              "treeHash": "88aa7668cd368fa7a365acec44590543c49e86e6"
+            },
+            {
+              "commit": "52448a27f6f869c108352ed82fcfb9be633703fb",
+              "path": "pxe/mkosi",
+              "repo": "https://github.com/systemd/mkosi.git",
+              "treeHash": "98cd860b3aadaaf31651e557788747c69e1b4ef1"
+            }
+          ]
+        },
+        "sourcePreparationDigest": "sha256:1169dd98138b3cc9419e5e07458b25285d09f1fd50d2fa6c1d4be39623e6dfa7",
+        "treeHash": "328295ebab68c4895083b76233f9a8d2803b3045",
+        "vendorImage": "alpine/helm@sha256:a6cf54599ccb99d90cf0712b30f03fdb3cab062e6b94e0418cc4db7e8a1464b2",
+        "vendorSpecDigest": "sha256:b3dcbeb9ede80496ba2709c276f1b3e16ee802dd7bebab907c9b738cafb8c0c3"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "build-nico-flow-chart"
+        ]
+      }
+    ],
+    "platform": "linux/amd64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "nico-flow",
+  "platform": "linux/amd64",
+  "resolvedComponents": [
+    {
+      "Name": "nico-flow-chart",
+      "artifactPath": "charts/nico-flow-2.3.0.tgz",
+      "buildCommand": [
+        "package",
+        "helm/nico-flow",
+        "--version=2.3.0",
+        "--app-version=v2.3.0",
+        "--destination=charts/"
+      ],
+      "builderType": "oci-hermetic",
+      "commit": "abc446b33dc773d9b8c7f41b54cccf812758b165",
+      "fromSource": true,
+      "outputType": "tarball",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "repo": "https://github.com/dsx-ai-factory/infra-controller",
+      "sourceDateEpoch": 1793405579,
+      "sourcePreparation": {
+        "submodules": [
+          {
+            "commit": "8551df0d3ac4ed51a67d4a5148a7646493a30e10",
+            "path": "helm-prereqs/doca-platform",
+            "preparation": {
+              "submodules": [
+                {
+                  "commit": "cc32e8cebcb4433b84c26aacc59e200aecd9f5be",
+                  "path": "third_party/forked/nvidia-external-attacher/external-attacher",
+                  "repo": "https://github.com/kubernetes-csi/external-attacher.git",
+                  "treeHash": "531f94647971d31232907f11a8f47649b9bd42f8"
+                }
+              ]
+            },
+            "repo": "https://github.com/NVIDIA/doca-platform.git",
+            "treeHash": "799e9b5eb381d645bbb1e6363923787ff167376b"
+          },
+          {
+            "commit": "5db9c6b3c3805a8549920111c097358d67b4c2c4",
+            "path": "helm-prereqs/nv-rms",
+            "repo": "https://github.com/dsx-ai-factory/nv-rms.git",
+            "treeHash": "f12b8a6c803b07801afbac1d981753c2851a4d7f"
+          },
+          {
+            "commit": "bbd7821bd42da5456ee068a471ef73d525ea26a1",
+            "path": "pxe/ipxe/upstream",
+            "repo": "https://github.com/ipxe/ipxe.git",
+            "treeHash": "88aa7668cd368fa7a365acec44590543c49e86e6"
+          },
+          {
+            "commit": "52448a27f6f869c108352ed82fcfb9be633703fb",
+            "path": "pxe/mkosi",
+            "repo": "https://github.com/systemd/mkosi.git",
+            "treeHash": "98cd860b3aadaaf31651e557788747c69e1b4ef1"
+          }
+        ]
+      },
+      "tag": "v2.3.0",
+      "toolchainImage": "alpine/helm@sha256:a6cf54599ccb99d90cf0712b30f03fdb3cab062e6b94e0418cc4db7e8a1464b2",
+      "treeHash": "328295ebab68c4895083b76233f9a8d2803b3045",
+      "writeDir": "charts"
+    }
+  ]
+}

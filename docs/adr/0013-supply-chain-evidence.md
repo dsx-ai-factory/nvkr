@@ -235,8 +235,17 @@ providers and runtime packages are not downloaded or inspected; this is delivere
 A Definition may select a catalog-pinned Syft executable through `sbomTool`. Both maintained NVKE
 Environments require it. The graph then requires each observed payload and the acquired scanner as explicit
 SBOM inputs. Missing payloads, missing scanner pins, unsupported formats, mismatched bytes, scanner errors and
-empty inventories fail closed. Without `sbomTool`, ordinary non-bundle declaration-only documents provide source
-metadata; they do not claim dependency inspection.
+empty inventories fail closed, except for exact `file` payloads inspected with `syft-file-payload/v1`.
+That method requires successful pinned-scanner execution and binds each named producer's observed file bytes
+and scanner digest. It permits zero discovered packages without claiming the file has no dependencies;
+this also applies when a pinned-tool producer's file is an executable. Publication requires the exact file
+method and selected scanner pin. File payloads cannot substitute archive evidence or omit a selected scanner.
+Non-file bundle materials retain composition-only evidence when no scanner is selected; selecting a scanner
+for those unsupported materials still refuses admission. Without `sbomTool`, ordinary non-bundle
+declaration-only documents provide source metadata; they do not claim dependency inspection.
+A file scan's metadata subject is the exact file; discovered dependency components
+remain packages, not a file-content inventory. Neither a subject type nor a method
+string restores a runtime receipt or grants publication authority.
 
 Disk publication admits two explicit producer evidence modes. The fallback
 `build-provenance-v1` retains the original held disk, exact producer results and

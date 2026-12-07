@@ -72,6 +72,21 @@ func TestInstallGitHubRuntimeInputsUsesGeneratedFileOwner(t *testing.T) {
 	testRuntimeInstallers(t, testInstallGitHubRuntimeInputsUsesGeneratedFileOwner)
 }
 
+func TestInstallGitHubRuntimeInputsPreservesPlanValidationCode(t *testing.T) {
+	testRuntimeInstallers(t, func(t *testing.T, install runtimeInputInstaller) {
+		plan, _, root := runtimeInputsFixture(t)
+		stageGitHubRuntimeInputs(t, root, plan)
+		fresh := *plan
+		fresh.CatalogDigest = "sha256:" + strings.Repeat("f", 64)
+		writeGeneratedFixture(t, filepath.Join(root, githubRuntimeInputDirectory, "plan.json"), mustCanonical(t, &fresh))
+		before := githubRuntimeTree(t, root)
+		assertFactoryErrorCode(t, install(t.Context(), plan, root), e.CodeUnverifiedRef)
+		if !reflect.DeepEqual(before, githubRuntimeTree(t, root)) {
+			t.Fatal("invalid Plan changed published bytes")
+		}
+	})
+}
+
 func TestInstallGitHubStageInputsComparesSavedWorkflowWithoutBaselineRender(t *testing.T) {
 	plan, baseline, root := runtimeInputsFixture(t)
 	stageGitHubRuntimeInputs(t, root, freshGitHubRuntimePins(t, plan))

@@ -496,14 +496,38 @@ job container with the Docker executor `devices` setting, and the daemon must be
 executors and a daemon on another kernel are not admitted. NVKR cannot observe executor type, so this is an operator
 prerequisite. For a `required` build, the job's check fails with `engine-capability` for a missing, symlinked,
 non-character, unreadable or unwritable device; the proposed route reuses the existing same-kernel guard, which fails
-closed before Packer runs if boot ID or device numbers differ. NVKR does not change device permissions.
+closed before Packer runs if boot ID or device numbers differ. NVKR does not change device permissions. The job's builds
+path, the runner's builds directory holding the checkout, must exist at the same path on the host and be the same directory the job sees there, because Packer's bind
+mounts name job-local paths that the host daemon resolves on the host. This is an operator prerequisite NVKR cannot
+observe from configuration. Before Packer runs, the job creates and removes, without starting it, a probe container with a read-only bind of a temporary directory in the workspace, and fails with `engine-capability` if the daemon cannot bind that path. The probe checks that the path exists on the daemon host; it does not prove that it is the same directory, which stays an operator prerequisite. #738 implements this; that is not external evidence.
 
 Disk jobs require protected refs and protected runners. Ref protection uses the same authenticated exact-branch
 lookup as publication; a job variable is not proof. Runner protection is a GitLab administrator's runner setting
 that the job cannot observe, so it is an operator prerequisite, like the tags. Tags prove neither capacity nor
-isolation; this is an operator-trusted boundary, not an attested sandbox. A missing disk route, failed device check,
-unprotected ref or unsupported disk mode fails with `engine-capability` and no partial output. Evidence remains
-`static-unqualified`; ADR-13 owns admission and specifies that this route admits no disk evidence mode. The disk job
+isolation; this is an operator-trusted boundary, not an attested sandbox. A failed device check fails with
+`engine-capability` and no partial output.
+
+The following refusals describe the proposed implementation and are not external evidence. They produce no partial
+output and use `engine-capability`, except for the tags rule:
+
+- No `gitlab.runners.<platform>.disk` route for the producer's platform.
+- An unsupported producer or format: anything other than direct-Packer QCOW2 with a digest-pinned toolchain.
+- `publication` set alongside a disk output.
+- Internal tools in the Plan.
+- `merge_request_event` among the admitted pipeline sources.
+- A runtime other than Docker.
+- `diskEvidence`, `diskEvidenceOverrides` or `diskInspectionProfiles` set.
+- Disk tags equal to, or a subset of, any platform's ordinary tags: `invalid-catalog` during Environment validation
+  before any job. #738 implements this check. The proposed contract also refuses disk tags that are a strict superset of any
+  platform's ordinary tags, so each side has a tag the other lacks; #738 does not yet implement that refusal.
+  Tags may overlap with an ordinary route. A runner takes a job only if it carries every tag the job requests, so each disk runner must lack at least one tag of every ordinary route's tag set. The generator emits ordinary jobs with only their ordinary route's tags and never with a disk-only tag.
+- An unprotected ref, rejected by the authenticated protected-branch lookup.
+
+For each platform with disk outputs, the generated pipeline has a separate disk bootstrap job on that platform's
+`gitlab.runners.<platform>.disk` tags, under the same protected-ref rules as the disk jobs. Disk jobs consume the
+`nvkr` binary only from that job, and the finalizer authenticates it as it does the ordinary bootstrap. A disk job that would use an ordinary-runner bootstrap is refused. The reason is that the protected runner should run only a binary built by its own platform's disk bootstrap. How isolated that runner is remains the operator's runner configuration. This is the decided contract; #738 must implement it before merge, and its current branch does not yet. This is not external evidence.
+
+Evidence remains `static-unqualified`; ADR-13 owns admission and specifies that this route admits no disk evidence mode. The disk job
 removes the raw disk and build directories it created before exit on success or failure; a lost runner can leave them
 behind. Runner reuse and concurrent disk jobs on one host are operator-trusted, and NVKR does not limit them.
 
@@ -546,7 +570,8 @@ Root admission also refuses a `trigger` key in any other job or hidden template,
 template cannot become a second effective bridge. Admission checks these references and keys without evaluating
 unrelated jobs. NVKR reads no other root content except `stages`. Give the bridge only `trigger`, `stage` and `rules`.
 GitLab assigns a job without `stage` to `test` and rejects the pipeline when that job is included and a declared root
-`stages` list omits `test`. When root `stages` is declared, any explicit bridge `stage` must name a stage in that list. The bridge may omit `stage` only when root `stages` is absent or includes
+`stages` list omits `test`. When root `stages` is declared, any explicit bridge `stage` must name a stage in that list. When root `stages` is absent, an explicit bridge `stage` must be one of GitLab's default stages:
+`.pre`, `build`, `test`, `deploy` or `.post`. The bridge may omit `stage` only when root `stages` is absent or includes
 `test`. Each rule may contain only `if` and `when`,
 with no `variables`, `changes`, `exists`,
 `needs` or other keys. Admission checks those keys without evaluating expressions. Use `trigger:include`

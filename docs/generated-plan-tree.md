@@ -56,7 +56,8 @@ derives the graph and validates the reconstructed Plan. It does not compare a st
 for a v2 manifest. An internally consistent stale tree requires the separate byte-exact regeneration
 check to detect it. Use `nvkr run graph` to inspect the graph; packed exports retain it in full.
 Legacy v1 manifests and v1–v3 trees remain readable under their original digest checks. Regeneration
-retires obsolete stored graph objects. Graph omission changes neither the packed Plan size nor its 16 MiB limit.
+retires obsolete stored graph objects. Graph omission changes neither the expanded canonical Plan size
+nor its 16 MiB limit.
 
 For a previous v2 manifest, shared-record updates compare
 the existing disk bytes with incoming bytes and require all changing owners in the write. Missing shared
@@ -93,7 +94,7 @@ the committed store and manifests before changing the inputs. Do not edit frozen
 
 ## Consume from another CI adapter
 
-Use `factory.LoadPlanContext(ctx, path)` to load a tree or packed Plan, or export canonical JSON with `run plan --format json`. Loading needs the root, its manifest and the shared objects that manifest lists; it does not require another bundle's manifest or the descriptive index. Transporting a packed Plan removes filesystem references and preserves Plan and Build Digests.
+Use `factory.LoadPlanContext(ctx, path)` to load a tree, compact carrier or legacy packed Plan, or export canonical JSON with `run plan --format json`. Tree loading needs the root, its manifest and the shared objects that manifest lists; it does not require another bundle's manifest or the descriptive index. A packed carrier is self-contained: it interns repeated build catalogs and expands to the same canonical Plan, preserving Plan and Build Digests. Both transport and expanded bytes remain bounded. Compaction does not increase the admitted expanded size.
 
 An adapter consumes the validated graph, named outputs and execution requirements. It must preserve dependency edges, exact operation membership, runner/tool capabilities, isolation, credentials and result/evidence bindings. Provider job grouping is an adapter choice: GitHub job and step names in the shared index are navigation aids, not portable scheduling instructions. Do not execute stored `.sh` files as standalone jobs; their interpreter arguments, environment and authority come from the admitted Plan and executor.
 
