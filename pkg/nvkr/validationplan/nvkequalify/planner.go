@@ -410,9 +410,15 @@ func checkSelections(cfg Config, policy *qualification.Policy, subject *qualific
 			return e.New(e.CodeUsage, "the value for %q names no component or dependency of subject %q", name, subject.Spec.Subject)
 		}
 	}
-	inputs := []string{cfg.treeInput(), defaultTestOriginInput}
+	// The default component is the source of the tests only for a stream that
+	// neither the configuration nor the stream names, and of the tree only when
+	// sourceTree is absent, so a registry without it is fine once every
+	// selection names another.
+	inputs := []string{cfg.treeInput()}
 	if cfg.TestOrigin != nil {
 		inputs = append(inputs, cfg.TestOrigin.FromInput)
+	} else {
+		inputs = append(inputs, defaultTestOriginInput)
 	}
 	for _, s := range cfg.Streams {
 		inputs = append(inputs, s.TestOrigin.FromInput)

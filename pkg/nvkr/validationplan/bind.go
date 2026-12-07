@@ -53,21 +53,16 @@ func checkReleaseBinding(release Release, t Target) error {
 func checkReleaseComponent(release Release, target, name string, c Component) error {
 	if c.Reference == "" && c.PayloadDigest == "" {
 		// Nothing names an output, such as a version read from a source's tag.
-		return nil
-	}
-	var matches []Output
-	for _, out := range release.Outputs {
-		switch {
-		case c.Reference != "" && out.Reference == c.Reference:
-			matches = append(matches, out)
-		case c.Reference == "" && c.PayloadDigest != "" && out.PayloadDigest == c.PayloadDigest:
-			matches = append(matches, out)
+		// The version must still be one the release records.
+		if c.Version == "" || releaseRecordsVersion(release, c.Version) {
+			return nil
 		}
+		return e.New(e.CodeVerifyFailed, "validation target %q component %q carries version %q, which no output or source of the release records", target, name, c.Version)
 	}
-	if len(matches) != 1 {
-		return e.New(e.CodeVerifyFailed, "validation target %q component %q takes its reference or payload digest from the release, but %d outputs of the release match it", target, name, len(matches))
+	out, count := matchingOutput(release, c)
+	if count != 1 {
+		return e.New(e.CodeVerifyFailed, "validation target %q component %q takes its reference or payload digest from the release, but %d outputs of the release match it", target, name, count)
 	}
-	out := matches[0]
 	if c.PayloadDigest != "" && c.PayloadDigest != out.PayloadDigest {
 		return e.New(e.CodeVerifyFailed, "validation target %q component %q carries payload digest %s, and output %q of the release has %q", target, name, c.PayloadDigest, out.Name, out.PayloadDigest)
 	}
@@ -75,6 +70,37 @@ func checkReleaseComponent(release Release, target, name string, c Component) er
 		return e.New(e.CodeVerifyFailed, "validation target %q component %q carries version %q, which the sources of output %q do not record", target, name, c.Version, out.Name)
 	}
 	return nil
+}
+
+// matchingOutput returns the output of the release that the component's
+// reference, or its payload digest when it has no reference, names, and how many
+// outputs match.
+func matchingOutput(release Release, c Component) (match Output, count int) {
+	for _, out := range release.Outputs {
+		switch {
+		case c.Reference != "" && out.Reference == c.Reference,
+			c.Reference == "" && c.PayloadDigest != "" && out.PayloadDigest == c.PayloadDigest:
+			match = out
+			count++
+		}
+	}
+	return match, count
+}
+
+// releaseRecordsVersion reports whether any output or source of the release
+// records the version.
+func releaseRecordsVersion(release Release, version string) bool {
+	for _, out := range release.Outputs {
+		if slices.Contains(outputVersions(out), version) {
+			return true
+		}
+	}
+	for _, source := range release.Sources {
+		if source.Tag != "" && catalog.StripTagPrefix(source.Tag) == version {
+			return true
+		}
+	}
+	return false
 }
 
 // outputVersions are the versions a suite can take for an output: the module tag
@@ -102,7 +128,16 @@ func checkReleaseOrigin(release Release, t Target) error {
 		return nil
 	}
 	sources := slices.Clone(release.Sources)
-	for _, out := range release.Outputs {
+	scope := release.Outputs
+	// A named component limits the sources to those of the output it names, so a
+	// planner cannot pair one component with the source of another.
+	if c, ok := t.Inputs.Components[o.Component]; ok && o.Component != "" && c.Origin == OriginRelease {
+		if out, count := matchingOutput(release, c); count == 1 {
+			scope = []Output{out}
+			sources = nil
+		}
+	}
+	for _, out := range scope {
 		sources = append(sources, out.Sources...)
 	}
 	for _, s := range sources {
@@ -110,7 +145,14 @@ func checkReleaseOrigin(release Release, t Target) error {
 			return nil
 		}
 	}
-	return e.New(e.CodeVerifyFailed, "validation target %q takes its tests from commit %s of %s, which no source the release records matches", t.ID, o.Commit, RepositoryKey(o.Repo))
+	return e.New(e.CodeVerifyFailed, "validation target %q takes its tests from commit %s of %s, which no source the release records for %s matches", t.ID, o.Commit, RepositoryKey(o.Repo), originScope(o))
+}
+
+func originScope(o *TestOrigin) string {
+	if o.Component != "" {
+		return "component " + o.Component
+	}
+	return "the release"
 }
 
 func sortedKeys(m map[string]Component) []string {

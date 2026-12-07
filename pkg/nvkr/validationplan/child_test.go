@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -433,6 +434,19 @@ func TestTheChildExchangeRefusesRepeatedAndCaseVariantMembers(t *testing.T) {
 	}
 }
 
+// A result's maps keep their member names as written, so capability keys that
+// differ only by case are two keys and not a repeated member.
+func TestTheChildExchangeKeepsMapKeysThatDifferByCase(t *testing.T) {
+	raw := `{"Result":{"Targets":[{"id":"t","executor":"","inputs":{"capabilities":{"gpu":"a","GPU":"b"},"components":{}},"source":{}}],"Plans":null},"Code":"","Error":""}`
+	var response childResponse
+	if err := decodeChildResponse([]byte(raw), &response); err != nil {
+		t.Fatalf("decoding a result with the keys gpu and GPU: %v", err)
+	}
+	if got := response.Result.Targets[0].Inputs.Capabilities; got["gpu"] != "a" || got["GPU"] != "b" {
+		t.Errorf("capabilities = %v, want both keys kept", got)
+	}
+}
+
 // The child starts in the scratch directory made for the call, so a command that
 // code in it starts without a directory of its own does not run in a repository
 // of the caller's.
@@ -453,7 +467,21 @@ func TestTheChildRunsInItsScratchDirectory(t *testing.T) {
 		}
 		*field.into, _, _ = strings.Cut(after, `"`)
 	}
-	if plan.Dir == "" || plan.Dir != plan.Tmp {
-		t.Fatalf("working directory = %q, temporary directory = %q, want the same scratch directory", plan.Dir, plan.Tmp)
+	if plan.Dir == "" || plan.Tmp == "" {
+		t.Fatalf("working directory = %q, temporary directory = %q, want both", plan.Dir, plan.Tmp)
+	}
+	// The child's working directory is the physical path, and TMPDIR keeps the
+	// spelling it was given, which a symlinked temporary directory makes differ.
+	// The directory is gone once the call returns, so its parent is resolved.
+	physical := func(path string) string {
+		parent, err := filepath.EvalSymlinks(filepath.Dir(path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return filepath.Join(parent, filepath.Base(path))
+	}
+	dir, tmp := physical(plan.Dir), physical(plan.Tmp)
+	if dir != tmp {
+		t.Fatalf("working directory = %q, temporary directory = %q, want the same scratch directory", dir, tmp)
 	}
 }

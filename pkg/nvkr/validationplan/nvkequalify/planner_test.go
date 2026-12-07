@@ -1477,6 +1477,41 @@ func TestAdmitChecksThePlannersOwnFilesBeforeAnyRelease(t *testing.T) {
 	}
 }
 
+// The registry's default component is needed only by a selection that takes the
+// default, so a registry that names its source component otherwise needs no
+// entry called controller.
+func TestAdmitNeedsTheDefaultComponentOnlyWhereASelectionTakesIt(t *testing.T) {
+	rename := func(s string) string {
+		return strings.Replace(s, "    - name: controller\n", "    - name: controller-alt\n", 1)
+	}
+	alt := map[string]any{"fromInput": "controller-alt"}
+	config := plannersEdited(t, "registry.yaml", rename)
+	if err := (Planner{}).Admit(filepath.Dir(config), config, nil); err == nil || codeOf(t, err) != e.CodeUsage {
+		t.Errorf("a selection that takes the default of a registry without it: err = %v, want a usage error", err)
+	}
+	for name, selection := range map[string]map[string]any{
+		"the tree and the tests named":     {"sourceTree": alt, "testOrigin": alt},
+		"the tree named, no testOrigin":    {"sourceTree": alt},
+		"the tests named, the tree is not": {"testOrigin": alt},
+	} {
+		config := plannersWith(t, selection)
+		raw, err := os.ReadFile(filepath.Join(filepath.Dir(config), "registry.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(filepath.Dir(config), "registry.yaml"), []byte(rename(string(raw))), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		err = Planner{}.Admit(filepath.Dir(config), config, nil)
+		if name == "the tree and the tests named" && err != nil {
+			t.Errorf("%s: err = %v, want admission", name, err)
+		}
+		if name != "the tree and the tests named" && (err == nil || codeOf(t, err) != e.CodeUsage) {
+			t.Errorf("%s: err = %v, want a usage error for the default that remains", name, err)
+		}
+	}
+}
+
 // An image index can bind one component at different revisions in its platform
 // children. Tests are checked out from one source, so children at different
 // commits name no single source, and children at one commit name that one.
@@ -1725,6 +1760,12 @@ func TestAFailedImportReportsWhyWithoutCredentials(t *testing.T) {
 	got := withGitOutput(cause, "fatal: unable to access 'https://user:s3cret@example.test/nvke.git/': Could not resolve host")
 	if !strings.Contains(got.Error(), "Could not resolve host") || strings.Contains(got.Error(), "s3cret") || strings.Contains(got.Error(), "user:") {
 		t.Errorf("error = %v, want Git's reason with no credential", got)
+	}
+	for _, url := range []string{"https://user:pa/ss@example.test/nvke.git", "https://user:p@ss@example.test/nvke.git"} {
+		got := withGitOutput(cause, "fatal: unable to access '"+url+"': Could not resolve host")
+		if strings.Contains(got.Error(), "pa/ss") || strings.Contains(got.Error(), "ss@") || !strings.Contains(got.Error(), "example.test/nvke.git") {
+			t.Errorf("error = %v, want the host kept and the password removed from %s", got, url)
+		}
 	}
 	if codeOf(t, got) != e.CodeFetchFailed || strings.Count(got.Error(), "[NVKR-E-FETCH-FAILED]") != 1 {
 		t.Errorf("error = %v, want the code once", got)

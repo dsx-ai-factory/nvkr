@@ -17,12 +17,12 @@ import (
 func TestBuildHoldsReleaseValuesToTheOutputsTheyName(t *testing.T) {
 	hex := func(c string) string { return "sha256:" + strings.Repeat(c, 64) }
 	refA, refB := "registry.example.test/a@"+hex("1"), "registry.example.test/b@"+hex("2")
-	source := func(tag string) BuiltSource {
-		return BuiltSource{Repo: "https://example.test/nvke", Tag: tag, Commit: strings.Repeat("c", 40), TreeHash: strings.Repeat("d", 40), Components: []string{"x"}}
+	source := func(tag, commit string) BuiltSource {
+		return BuiltSource{Repo: "https://example.test/nvke", Tag: tag, Commit: strings.Repeat(commit, 40), TreeHash: strings.Repeat("d", 40), Components: []string{"x"}}
 	}
 	release := Release{Reference: reference, Outputs: []Output{
-		{Name: "a", Reference: refA, PayloadDigest: hex("3"), Version: "cli/v1.0.0", Sources: []BuiltSource{source("cli/v1.0.0")}},
-		{Name: "b", Reference: refB, PayloadDigest: hex("4"), Version: "cli/v2.0.0", Sources: []BuiltSource{source("cli/v2.0.0")}},
+		{Name: "a", Reference: refA, PayloadDigest: hex("3"), Version: "cli/v1.0.0", Sources: []BuiltSource{source("cli/v1.0.0", "c")}},
+		{Name: "b", Reference: refB, PayloadDigest: hex("4"), Version: "cli/v2.0.0", Sources: []BuiltSource{source("cli/v2.0.0", "b")}},
 	}}
 	origin := TestOrigin{Repo: "https://example.test/nvke", Commit: strings.Repeat("c", 40), TreeHash: strings.Repeat("d", 40)}
 
@@ -52,6 +52,24 @@ func TestBuildHoldsReleaseValuesToTheOutputsTheyName(t *testing.T) {
 		{"a reference that is not from the release is not compared", func(t *Target) {
 			t.Inputs.Components["cli"] = Component{Origin: OriginDeclared, Reference: "attacker.example.test/x@" + hex("f")}
 		}, ""},
+		{"a version the release records, with no reference", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Version: "v2.0.0"}
+		}, ""},
+		{"a version the release does not record, with no reference", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Version: "v9.9.9"}
+		}, e.CodeVerifyFailed},
+		{"a test origin of the output the named component names", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Reference: refA, PayloadDigest: hex("3")}
+			o := origin
+			o.Component = "cli"
+			t.Inputs.TestOrigin = &o
+		}, ""},
+		{"a test origin of another output than the named component's", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Reference: refB, PayloadDigest: hex("4")}
+			o := origin
+			o.Component = "cli"
+			t.Inputs.TestOrigin = &o
+		}, e.CodeVerifyFailed},
 		{"a test origin the release records", func(t *Target) {
 			o := origin
 			o.Repo = "https://user:token@example.test/nvke.git"

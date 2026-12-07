@@ -32,10 +32,12 @@ const (
 // Child runs a built-in planner in a child process. A planner can call code
 // that takes no context and starts its own processes, so the parent cannot stop
 // it in process. A child it started is stopped, with every process it started,
-// when the context ends or Timeout passes. Each process group is sent SIGTERM
-// and then SIGKILL, and the call waits for the group to be gone for as long as
-// the termination grace. A process that outlasts that wait, such as one that
-// stays a zombie because nothing reaps it, is not reported.
+// when the context ends or Timeout passes. The group is sent SIGTERM when the
+// stop begins. The call then waits up to the termination grace for the child to
+// exit and its output pipes to close, sends SIGTERM again, waits the grace and
+// sends SIGKILL, and waits the grace once more for the group to be gone. A
+// process that outlasts that wait, such as one that stays a zombie because
+// nothing reaps it, is not reported.
 type Child struct {
 	// Name is the built-in planner the child runs.
 	Name string
@@ -239,10 +241,10 @@ func ServeChild(ctx context.Context, r io.Reader, w io.Writer, planners map[stri
 	if len(raw) > childRequestLimit {
 		return e.New(e.CodeUsage, "the planner request exceeds %d bytes", childRequestLimit)
 	}
-	if err := canonical.ValidateFoldedJSONDocument(raw); err != nil {
+	var request childRequest
+	if err := validateChildDocument(raw, &request); err != nil {
 		return e.Wrap(e.CodeUsage, err, "the planner request is not a strict JSON document")
 	}
-	var request childRequest
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&request); err != nil {
@@ -296,8 +298,19 @@ func codeOrInternal(code e.Code) e.Code {
 	return e.CodeInternal
 }
 
+// validateChildDocument refuses a repeated member anywhere in the document and
+// a member that encoding/json would bind to a field of out only through its
+// case-insensitive match. Names inside a map keep their case, so a result may
+// hold capability keys that differ only by case.
+func validateChildDocument(raw []byte, out any) error {
+	if err := canonical.ValidateJSONDocument(raw); err != nil {
+		return err
+	}
+	return canonical.RejectFieldAliases(raw, out)
+}
+
 func decodeChildResponse(raw []byte, into *childResponse) error {
-	if err := canonical.ValidateFoldedJSONDocument(raw); err != nil {
+	if err := validateChildDocument(raw, into); err != nil {
 		return err
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))

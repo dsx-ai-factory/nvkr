@@ -298,8 +298,11 @@ file `config.yaml` and each planner's own configuration file are limited to 1 Mi
 
 Each planner runs in a child process of `nvkr`, because the planner behind it calls code that takes no context and
 starts its own processes. When the command is canceled, or a planner has run for 15 minutes, the child is stopped
-with every process it started. Each process group is sent SIGTERM, then SIGKILL after 5 seconds, and the command waits
-up to another 5 seconds for the group to be gone. A process that outlasts that wait is not reported. Fetching one
+with every process it started. The group is sent SIGTERM when the stop begins. The command then waits up to 5 seconds
+for the child to exit and its output pipes to close, which a descendant that holds a pipe open can use in full. The
+group is then sent SIGTERM again and, after another 5 seconds, SIGKILL, and the command waits up to 5 seconds more for
+the group to be gone. A group can therefore receive SIGKILL up to 10 seconds after the stop began. A process that
+outlasts the last wait is not reported. Fetching one
 source commit is bounded to 5 minutes inside the 15-minute bound. A planner that is stopped returns no result. The
 child's temporary directory is made for the call and removed when the call ends, so a stopped child leaves no fetched
 source tree behind.

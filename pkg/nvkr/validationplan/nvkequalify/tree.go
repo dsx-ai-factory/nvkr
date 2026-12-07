@@ -39,8 +39,9 @@ func (w *boundedWriter) Write(p []byte) (int, error) {
 
 func (w *boundedWriter) String() string { return strings.TrimSpace(w.buf.String()) }
 
-// credentialInURL matches the userinfo of a URL in text.
-var credentialInURL = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^/\s@]+@`)
+// credentialInURL matches the userinfo of a URL in text, up to the last @ of
+// the word, so a password that holds a slash is removed with the rest.
+var credentialInURL = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)\S*@`)
 
 // withGitOutput adds what Git reported to a failed import, with the credentials
 // of any URL in it removed, and keeps the code the import failed with. The text

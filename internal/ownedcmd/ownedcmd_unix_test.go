@@ -106,14 +106,25 @@ func TestOutputReturnsOnlyAfterADescendantThatIgnoresSIGTERMIsGone(t *testing.T)
 // killed with the default.
 func TestRunUsesTheGraceTheCallerConfigured(t *testing.T) {
 	run := func(t *testing.T, grace time.Duration) bool {
-		marker := filepath.Join(t.TempDir(), "finished")
+		dir := t.TempDir()
+		marker, ready := filepath.Join(dir, "finished"), filepath.Join(dir, "ready")
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
+		// The paths are arguments and not part of the script, so a directory name
+		// with spaces is one word. The descendant reports once its handler is
+		// installed, and only then is the command cancelled.
 		cmd := exec.CommandContext(ctx, "sh", "-c",
-			"(trap 'sleep 0.7; echo done > "+marker+"; exit 0' TERM; while :; do sleep 0.05; done) & wait")
+			`(trap 'sleep 0.7; echo done > "$1"; exit 0' TERM; echo ready > "$2"; while :; do sleep 0.05; done) & wait`,
+			"sh", marker, ready)
 		cmd.WaitDelay = grace
 		go func() {
-			time.Sleep(300 * time.Millisecond)
+			deadline := time.Now().Add(10 * time.Second)
+			for time.Now().Before(deadline) {
+				if _, err := os.Stat(ready); err == nil {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
 			cancel()
 		}()
 		_ = Run(ctx, cmd)

@@ -256,8 +256,10 @@ consequences are part of the decision:
 - **Cancellation.** NVKE's `Plan` takes no context and its strategies start `git`. NVKR owns every child process
   through stop and join. Until NVKE takes a context, NVKR runs the planner in a child process. When the command is
   canceled or a timeout passes, NVKR stops the child and every process it started, the `git` commands included, as a
-  process group through the repository's owned-command runner. The runner sends SIGTERM, then SIGKILL after a grace
-  period, and waits a bounded time for the group to be gone, so a process that outlasts that wait is not reported.
+  process group through the repository's owned-command runner. The runner sends SIGTERM when the stop begins and
+  waits a grace period for the child to exit and its pipes to close. It then sends SIGTERM again, and SIGKILL after
+  another grace period, and waits one more for the group to be gone, so a process that outlasts that wait is not
+  reported.
   The child reads the private snapshot of §5 and never the original directory, and the parent strictly decodes the child's answer. The child starts with a closed
   environment and removes its `GIT_*` variables before NVKE runs, because NVKE starts `git` with the process
   environment and Git honors `GIT_DIR` and its relatives ahead of the directory a command runs in. Its temporary
