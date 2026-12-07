@@ -16,11 +16,14 @@ Use the workflow's job key in that output:
 For example, inspect a job's variants, then find all users of a selected file:
 
 ```sh
-NVKR_NAVIGATION=$(mktemp "${TMPDIR:-/tmp}/nvkr-navigation.XXXXXX") &&
-nvkr run index --root . > "$NVKR_NAVIGATION" &&
-jq --arg job 'JOB_ID' '.jobs[$job]' "$NVKR_NAVIGATION" &&
-jq --arg file 'scripts/COMPONENT/build@SUFFIX.sh' \
-  '.objects[][] | select(.file == $file)' "$NVKR_NAVIGATION"
+(
+  NVKR_NAVIGATION=$(mktemp "${TMPDIR:-/tmp}/nvkr-navigation.XXXXXX") || exit
+  trap 'unlink "$NVKR_NAVIGATION"' EXIT
+  bin/nvkr run index --root . > "$NVKR_NAVIGATION" &&
+  jq --arg job 'JOB_ID' '.jobs[$job]' "$NVKR_NAVIGATION" &&
+  jq --arg file 'scripts/COMPONENT/build@SUFFIX.sh' \
+    '.objects[][] | select(.file == $file)' "$NVKR_NAVIGATION"
+)
 ```
 
 The index describes producer commands; orchestration shell remains visible in workflow `run` fields and generated local actions. Read those wrappers too: they select the Plan, restore inputs and dispatch the executor. Runtime-refresh workflows may freeze newer admitted source pins at dispatch. Audit the exact Run's packed Plan for its commands; the committed tree describes the reviewed baseline, not a claim that every future Run uses those bytes.
@@ -40,8 +43,9 @@ The index describes producer commands; orchestration shell remains visible in wo
 Navigation is not a committed generated file. Save command output outside the generated directories;
 the merge gate also retains it as a diagnostic artifact. Check the drift result before treating that
 artifact as complete: when drift checking fails, the diagnostic index may omit missing owners.
-A leftover `.github/nvkr-plan-store/index.json` fails drift checking as unreferenced, and regeneration
-sweeps it.
+A leftover `.github/nvkr-plan-store/index.json` fails drift checking as unreferenced. Regeneration
+sweeps it only if it is a regular file with mode `0644` and no larger than 32 MiB. A leftover that
+fails these guards is refused; inspect it and remove it manually before retrying generation.
 
 Only `scripts/`, `steps/` and `plan/` are store directories. A step filename uses a platform label such as `linux-arm64`; its record retains the full original target name and platform. Component and source configuration stay inline, so reading a build does not require separate pointer-only records. Each distinct catalog snapshot is stored once per catalogDigest and shared across bundles.
 
