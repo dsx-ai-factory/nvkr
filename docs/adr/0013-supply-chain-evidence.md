@@ -564,7 +564,22 @@ document, disk publication gate or qualification described above.
 For binaries and OCI image exports, the SBOM owner invokes the pinned scanner as an owned, bounded subprocess
 inside the offline utility container. Inputs are held and checked against producer digests. Syft's file resolver
 requires a pathname, so binary inspection uses a private read-only copy of held bytes and checks it again before
-acceptance; ordinary acquired-image inspection consumes the held descriptor directly. Strict disk OCI
+acceptance; that check is before-and-after, not a hold, and stays bounded to 2 GiB. Ordinary acquired-image
+inspection consumes the held descriptor directly under the rules below. An OCI image subject up to 8 GiB
+(exercised at 2.4 GB) is held in a sealed anonymous capability when it fits the owner's 256 MiB memory budget.
+A larger subject that NVKR wrote on an admitted local filesystem (ext4, xfs or tmpfs) is held in place under a
+Linux read lease. The lease detects change rather than preventing it. Acquisition fails while any writer or
+shared writable mapping exists; the subject is hashed under the lease and must equal the producer digest; after
+every read the owner requires the lease to remain held and the file size to equal the hashed size, and a short
+read is an error. The scanner receives a separate read-only open of the held inode, never the leased descriptor,
+and the owner re-hashes the whole subject after the scanner exits and before accepting its inventory. The threat
+model is a same-UID process that cannot trace NVKR: it can make the scan fail, or stall its own write for the
+kernel's lease-break time, but cannot change the bytes the scanner consumed without detection. When the lease is
+unavailable because of the filesystem, ownership or kernel configuration, a subject within 2 GiB is held in a
+sealed anonymous capability as before, and a larger one fails with `CodeEngineCapability`. Before scanning a
+leased subject the owner admits disk-backed scratch of at least six times the subject size, a heuristic from
+measured scans; a scan that still exhausts scratch fails without an inventory. Darwin keeps its private snapshot
+and grants no authority. Strict disk OCI
 materials instead use the complete-closure/private-projection contract above. Scanner configuration and environment are
 isolated. The report is projected into deterministic component names, versions and package URLs. File-location
 records, temporary paths, timestamps and scanner-generated IDs are excluded. Scanner executable identity is
