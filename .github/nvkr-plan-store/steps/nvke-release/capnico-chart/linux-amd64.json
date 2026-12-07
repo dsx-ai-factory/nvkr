@@ -1,19 +1,19 @@
 {
-  "buildDigest": "sha256:e347a05ff853c9e021db0a54c3907219375c61966eb811df0dc422ccbf49d313",
-  "catalogDigest": "sha256:58a3bc355de5c19ad8fbc44f9066d2ad9d265312a6402ef74af267822d207341",
+  "buildDigest": "sha256:f9f5455230ff0f7bf29201b38f4d711698300ceb6da14bf292008ea1b7de1dd1",
+  "catalogDigest": "sha256:23ce1ec5a852dbfa13a52e128e86a43e2b19057d5c5be140c3c44bb4cbd62bfd",
   "components": [
     "capnico-chart"
   ],
   "executionGraph": {
     "nodes": [
       {
-        "artifactPath": "charts/capi-provider-nico-0.0.45.tgz",
+        "artifactPath": "charts/capi-provider-nico-0.3.0.tgz",
         "builderType": "oci-hermetic",
         "command": [
           "sh",
           "-euc",
           {
-            "file": ".github/nvkr-plan-store/scripts/capnico-chart/build@7deba6d93390.sh"
+            "file": ".github/nvkr-plan-store/scripts/capnico-chart/build@aa88c827f0bc.sh"
           }
         ],
         "component": "capnico-chart",
@@ -48,7 +48,7 @@
           },
           {
             "name": "SOURCE_DATE_EPOCH",
-            "value": "1789170151"
+            "value": "1796059159"
           },
           {
             "name": "TZ",
@@ -58,34 +58,34 @@
         "id": "build-capnico-chart",
         "kind": "build",
         "needs": [
-          "fetch-source-21b21bc33f16440f1e7d653ab86c0b46893c0d0e88faad7219ab6eb926794f61"
+          "fetch-source-fba82005987f49a879bf815c5ae07d5aa79c35ff9eca3ec9b6a9e4d7ca819932"
         ],
         "network": "none",
         "outputType": "tarball",
         "platform": "linux/amd64",
-        "sourceCommit": "30882520888ab7bb75d125cb7bb9aa89e48acd6a",
-        "sourceDest": "source-21b21bc33f16440f1e7d653ab86c0b46893c0d0e88faad7219ab6eb926794f61",
+        "sourceCommit": "ce8599df59477caee27ffc0b050fc9bcc113bffa",
+        "sourceDest": "source-fba82005987f49a879bf815c5ae07d5aa79c35ff9eca3ec9b6a9e4d7ca819932",
         "sourceReadOnly": true,
-        "sourceTreeHash": "4bc81a40160d655bddaadc1b96f9413703351b0e",
+        "sourceTreeHash": "e346088dfea27865574fbcff96dc655fd8ac10fa",
         "toolchainProducer": {
-          "buildDigest": "sha256:e2f490077fee1a1ba3dbff2af64a89631c5e5a94f3d827d2022958876d1304f9",
+          "buildDigest": "sha256:bda2a8a4cb55dcd741e3f63e8e8ab7a68e985a2076e280b1631fb9839ca373e1",
           "component": "capnico-chart-runtime",
           "name": "capnico-chart-runtime",
           "platform": "linux/amd64"
         },
         "vendorSpecDigest": "sha256:acaf31f7b71460a16da9db736ac20201a319d03989680840e037a999a93380ec",
-        "version": "0.0.45",
+        "version": "0.3.0",
         "workdir": "/src",
         "writeDir": "charts"
       },
       {
-        "commit": "30882520888ab7bb75d125cb7bb9aa89e48acd6a",
-        "dest": "source-21b21bc33f16440f1e7d653ab86c0b46893c0d0e88faad7219ab6eb926794f61",
-        "id": "fetch-source-21b21bc33f16440f1e7d653ab86c0b46893c0d0e88faad7219ab6eb926794f61",
+        "commit": "ce8599df59477caee27ffc0b050fc9bcc113bffa",
+        "dest": "source-fba82005987f49a879bf815c5ae07d5aa79c35ff9eca3ec9b6a9e4d7ca819932",
+        "id": "fetch-source-fba82005987f49a879bf815c5ae07d5aa79c35ff9eca3ec9b6a9e4d7ca819932",
         "kind": "fetch",
         "network": "default",
         "repo": "https://github.com/dsx-ai-factory/cluster-api-provider-nico",
-        "treeHash": "4bc81a40160d655bddaadc1b96f9413703351b0e",
+        "treeHash": "e346088dfea27865574fbcff96dc655fd8ac10fa",
         "vendorSpecDigest": "sha256:acaf31f7b71460a16da9db736ac20201a319d03989680840e037a999a93380ec"
       },
       {
@@ -104,16 +104,16 @@
   "resolvedComponents": [
     {
       "Name": "capnico-chart",
-      "artifactPath": "charts/capi-provider-nico-0.0.45.tgz",
+      "artifactPath": "charts/capi-provider-nico-0.3.0.tgz",
       "buildCommand": [
         "sh",
         "-euc",
         {
-          "file": ".github/nvkr-plan-store/scripts/capnico-chart/build@7deba6d93390.sh"
+          "file": ".github/nvkr-plan-store/scripts/capnico-chart/build@aa88c827f0bc.sh"
         }
       ],
       "builderType": "oci-hermetic",
-      "commit": "30882520888ab7bb75d125cb7bb9aa89e48acd6a",
+      "commit": "ce8599df59477caee27ffc0b050fc9bcc113bffa",
       "fromSource": true,
       "outputType": "tarball",
       "platforms": [
@@ -121,7 +121,7 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/cluster-api-provider-nico",
-      "sourceDateEpoch": 1789170151,
+      "sourceDateEpoch": 1796059159,
       "sourceRecipe": {
         "artifactPath": "charts/capi-provider-nico-{{.ReleaseVersion}}.tgz",
         "buildCommand": [
@@ -131,9 +131,9 @@
         ],
         "commitVersion": "0.0.45"
       },
-      "tag": "v0.0.45",
+      "tag": "v0.3.0",
       "toolchainTool": "capnico-chart-runtime",
-      "treeHash": "4bc81a40160d655bddaadc1b96f9413703351b0e",
+      "treeHash": "e346088dfea27865574fbcff96dc655fd8ac10fa",
       "writeDir": "charts"
     }
   ]

@@ -8,9 +8,9 @@ sessions, not the architecture or setup procedure for current `run` and `e2e`.
 NVKR builds/acquires and observes artifacts. NVKE owns installation, site
 configuration, provisioning and tenant lifecycle. The demo calls `nvkr`
 subprocesses, not an execution SDK, and delegates installation to the exact
-pinned NVKE `v0.23.0` installer at
-`2cfd00081b468d85a4894ec17e9deac13c9d8169`.
-See its [deployment instructions](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/deploy/README.md).
+pinned NVKE `v0.24.0` installer at
+`bf25577b9f24e0f964f7fd8e449304270708e11e`.
+See its [deployment instructions](https://github.com/dsx-ai-factory/nvke/blob/bf25577b9f24e0f964f7fd8e449304270708e11e/deploy/README.md).
 
 That older implementation prepared this installer in a private attempt-local
 directory and accepted a matching read-only `run.nvkeCheckout` override. Current
