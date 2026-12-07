@@ -53,6 +53,11 @@ complete returned byte closure under ADR-20. This route stays unsigned and `stat
 after publication; neither provider authentication nor byte integrity supplies signing or qualification authority.
 ADR-21 separates the fixed generated include namespace from the operator-owned root pipeline.
 
+The proposed GitLab source sharing selects a deterministic network-fetch owner for each exact repository URL,
+commit and tree, and a prepared-closure owner for each additional vendor specification and native platform.
+Consumers verify the owners' bounded same-Run artifacts against the Plan and fail closed if they
+are unavailable or invalid, while producer identities and Build Digests stay unchanged.
+
 The tool and its catalogs are separate products: the tool owns resolution and verification rules; catalogs
 provide reusable component producers and pins, including tool releases and GitHub actions.
 Explicit digest-pinned fragments share authored declarations before resolution; each catalog retains its own
@@ -874,8 +879,9 @@ owns storage and admission. Loading reconstructs the same canonical Plan before 
 Plan and Build identity are unchanged. ADR-21's accepted storage contract will replace stored whole-Plan
 summaries and per-file checksums with path/mode ownership, recomputed Plan identity and byte-exact
 generation on the required merge-group tree. Legacy formats retain their checksum checks.
-Navigation will be descriptive, reconstructed on demand and retained as a merge-gate artifact;
-producer Run attachment remains deferred. ADR-21 records implementation status and rollout.
+Navigation is descriptive, reconstructed on demand and retained as a merge-gate artifact. The committed
+navigation index is removed; producer Run attachment remains deferred. ADR-21 records implementation
+status and rollout.
 Environment bindings are stored separately in each bundle's targets record. Shared-record updates require
 coordinated regeneration of all owners. Runtime carriers and Tekton retain the packed canonical
 form; helper consumers stage that form and let the generation owner reconstruct the GitHub bundle.
@@ -1448,7 +1454,7 @@ already obtained.
 | Hosted acceptance of ADR-26 composite qualification; local rehearsal and member Release reuse | Release-engineering, catalog, qualification and result-reuse owners | Governed composite cutover and optional member Release reuse |
 | ADR-27 pinned-tool producers, then AICR layout output (NVIDIA/aicr#3534) and layout import | Catalog, execution, evidence and release-engineering owners | Outputs rendered by released tools, starting with AICR bundles, without rebuilding the tool from source |
 | ADR-28 multi-platform executables, then the AICR migration and the per-platform retrofits | Catalog, release-engineering, delivery and evidence owners | One tool source per release where [ADR-28 §1](adr/0028-multi-platform-executable-indexes.md#1-one-tool-source-declares-every-platform) admits it, and one image-index output per executable, consumable by standard OCI clients |
-| ADR-29 observation owner, the ADR-29 decision between a client-go dependency exception and the `net/http` fallback, bounded access/log/field controls, host/package provider, downstream installation/boot records, and AICR import exception for inventory and collection | NVKR observation, AICR and downstream deployment owners, with operational owners unassigned | Standalone descriptive collection and supported exact chart/disk/package comparisons |
+| ADR-29 observation owner, bounded access/log/field controls, host/package provider, downstream installation/boot records, and AICR import exception for inventory and collection | NVKR observation, AICR and downstream deployment owners, with operational owners unassigned | Standalone descriptive collection and supported exact chart/disk/package comparisons |
 
 Qualified helper-image use remains unavailable until it satisfies ADR-07/18's executable/runtime admission.
 Source bootstrap records only the identities that actually participated; delivery by image cannot imply

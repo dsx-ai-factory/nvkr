@@ -19,7 +19,7 @@ func TestRunIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := os.ReadFile(filepath.Join(root, factory.PlanStoreIndexPath))
+	want, err := factory.ReadPlanStoreIndex(t.Context(), root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestRunIndex(t *testing.T) {
 					t.Fatal("refusal emitted output")
 				}
 			} else if err != nil || !bytes.Equal(out.Bytes(), want) {
-				t.Fatalf("command differs from committed index: %v", err)
+				t.Fatalf("command differs from reconstructed index: %v", err)
 			}
 		})
 	}
