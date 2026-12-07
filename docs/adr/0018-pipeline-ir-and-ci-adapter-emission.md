@@ -362,9 +362,9 @@ the PipelineRun deadline. Cancellation never becomes success; graceful cancellat
 while force cancellation or provider loss may prevent it. In those cases absence of a completed, authenticated
 Run is failure, not acceptance. No retry or recovered finalizer can erase an earlier required failure.
 
-Acceptance uses a pinned native single-platform selection of the maintained core Definition, without OS
-images; the other platform is refused before work. The same kind harness runs locally and in CI. It pins
-kind, Kubernetes, Tekton and the in-cluster OCI registry, executes real NVKR producers, publishes and signs
+Acceptance selects only the maintained core Definition's pinned native AMD64 `controller-profiles` and
+`operator-tools` outputs; the other platform is refused before work. The same kind harness runs locally and
+in CI. It pins kind, Kubernetes, Tekton and the in-cluster OCI registry, executes real NVKR producers, publishes and signs
 their outputs, runs independent qualification and verifies the published closure. It also exercises producer
 failure, omitted and corrupted transport, and cancellation. A smaller synthetic fixture or unit-test fake
 does not establish that acceptance.
