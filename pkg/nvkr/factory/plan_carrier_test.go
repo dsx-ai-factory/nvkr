@@ -125,7 +125,7 @@ func TestPlanCarrierRejectsMalformed(t *testing.T) {
 			for _, build := range b {
 				build["catalogDigest"] = mustCanonical(t, digest)
 			}
-		}), e.CodeUnverifiedRef, "catalog"},
+		}), e.CodeUnverifiedRef, "catalog snapshot differs"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, _, err := decodePackedPlan(t.Context(), tc.raw)

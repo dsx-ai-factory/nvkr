@@ -393,8 +393,8 @@ Local qualification and OS validation retain their existing canonical Plan reade
 Existing GitLab/Tekton bundles remain loadable but report
 generated-file drift until regenerated with the carrier writer.
 The encoded carrier and its expanded Plan are both bounded; repeated snapshots count toward the full
-expanded Plan limit before allocation. A single-build Plan has no repeated-catalog saving: its carrier
-envelope can exceed the encoded bound even when its canonical bytes fit the expanded bound. Such a
+expanded Plan limit before allocation. A Plan with no repeated catalog, such as a single-build Plan,
+saves nothing: its encoded carrier can exceed the bound even when its canonical bytes fit. Such a
 Plan remains readable in canonical form, but carrier generation refuses it until its size is reduced.
 The bound raise is independent. A canonical-schema reduction
 is deferred and revisited only if expanded Plans approach that raised limit. This storage contract
