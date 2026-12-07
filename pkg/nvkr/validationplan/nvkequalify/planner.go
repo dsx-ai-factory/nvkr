@@ -232,13 +232,20 @@ func loadDocuments(root, rel string, vars map[string]string) (documents, error) 
 	if err != nil {
 		return fail(e.Wrap(e.CodeUsage, err, "loading the %s registry", Name))
 	}
-	if _, err := qualification.LoadSubject(paths.subject); err != nil {
+	subject, err := qualification.LoadSubject(paths.subject)
+	if err != nil {
 		return fail(e.Wrap(e.CodeUsage, err, "loading the %s subject", Name))
 	}
 	if err := checkPairedSelectors(registry); err != nil {
 		return fail(err)
 	}
 	if err := checkStrategies(registry); err != nil {
+		return fail(err)
+	}
+	if err := checkWithKeys(registry); err != nil {
+		return fail(err)
+	}
+	if err := checkSelections(cfg, policy, subject, registry, overrides); err != nil {
 		return fail(err)
 	}
 	return documents{cfg: cfg, paths: paths, policy: policy, registry: registry, overrides: overrides, cleanup: cleanup}, nil
@@ -332,6 +339,92 @@ func checkStrategies(registry *qualification.Registry) error {
 	return nil
 }
 
+// checkWithKeys applies to every registry entry the key checks the planner's
+// strategies make when they are built, which need no release, so a misspelled
+// or missing key fails at admission and not after the release is read.
+func checkWithKeys(registry *qualification.Registry) error {
+	for _, c := range registry.Spec.Components {
+		var err error
+		if rule := c.Resolve.Version; rule != nil {
+			switch rule.Strategy {
+			case StrategySourceRef:
+				_, _, err = sourceRefWith(rule.With)
+			case StrategyVersion:
+				_, err = outputOf(rule.With)
+			case StrategyDeclared:
+				err = checkDeclaredTable(rule.With)
+			}
+			if err != nil {
+				return e.Wrap(e.CodeInvalidCatalog, err, "registry component %q resolves its version with %s", c.Name, rule.Strategy)
+			}
+		}
+		if rule := c.Resolve.Location; rule != nil && rule.Strategy == StrategyLocation {
+			// NVKE's loader hands a source the entry names to the strategy as base.
+			with := maps.Clone(rule.With)
+			if _, named := with["source"]; named {
+				delete(with, "source")
+				with[withBase] = "source"
+			}
+			cfg, err := locationWith(with)
+			if err == nil && cfg.output == "" {
+				err = fmt.Errorf("strategy %s needs %q in with", StrategyLocation, withOutput)
+			}
+			if err == nil && cfg.path != "" && cfg.base == "" {
+				err = fmt.Errorf("strategy %s takes %q only with a CDN source", StrategyLocation, withPath)
+			}
+			if err != nil {
+				return e.Wrap(e.CodeInvalidCatalog, err, "registry component %q resolves its location with %s", c.Name, rule.Strategy)
+			}
+		}
+	}
+	return nil
+}
+
+// checkSelections fails when the configuration or the run's values name
+// something the documents do not hold: a scope the policy lacks, a subject other
+// than the one the file describes, an override for a name the subject does not
+// list, or a component that takes no release output as the source of the tree or
+// of the tests. Each of these would otherwise fail in Plan after the release was
+// read and the source fetched.
+func checkSelections(cfg Config, policy *qualification.Policy, subject *qualification.Subject, registry *qualification.Registry, overrides map[string]string) error {
+	if _, ok := policy.Spec.Scopes[cfg.Scope]; !ok {
+		return e.New(e.CodeUsage, "scope %q is not a scope of the %s policy", cfg.Scope, Name)
+	}
+	if subject.Spec.Subject != cfg.Subject {
+		return e.New(e.CodeUsage, "the %s subject file describes %q, not %q", Name, subject.Spec.Subject, cfg.Subject)
+	}
+	listed := map[string]bool{}
+	for _, c := range subject.Spec.Components {
+		listed[c.Name] = true
+	}
+	for _, d := range subject.Spec.Dependencies {
+		listed[d.Name] = true
+	}
+	names := make([]string, 0, len(overrides))
+	for name := range overrides {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if !listed[name] {
+			return e.New(e.CodeUsage, "the value for %q names no component or dependency of subject %q", name, subject.Spec.Subject)
+		}
+	}
+	inputs := []string{cfg.treeInput(), defaultTestOriginInput}
+	if cfg.TestOrigin != nil {
+		inputs = append(inputs, cfg.TestOrigin.FromInput)
+	}
+	for _, s := range cfg.Streams {
+		inputs = append(inputs, s.TestOrigin.FromInput)
+	}
+	for _, input := range inputs {
+		if _, err := componentOutput(registry, input); err != nil {
+			return e.Wrap(e.CodeUsage, err, "the %s configuration selects %q as a source", Name, input)
+		}
+	}
+	return nil
+}
+
 // checkPairedSelectors fails when a registry entry takes the version, or the
 // source ref, of one release output and the location of another, or the
 // release's own version with an output's location. Such an entry would tell a job to fetch one thing at the
@@ -404,7 +497,7 @@ func testOrigin(registry *qualification.Registry, release validationplan.Release
 	if err != nil {
 		return nil, err
 	}
-	return &validationplan.TestOrigin{Repo: source.Repo, Commit: source.Commit, TreeHash: source.TreeHash, Tag: source.Tag, Component: input}, nil
+	return &validationplan.TestOrigin{Repo: redactRepo(source.Repo), Commit: source.Commit, TreeHash: source.TreeHash, Tag: source.Tag, Component: input}, nil
 }
 
 // sourceOf returns the one source, at one commit, that built the release output
@@ -422,17 +515,18 @@ func sourceOf(registry *qualification.Registry, release validationplan.Release, 
 	return singleSource(built, built.Components)
 }
 
-// singleSource returns the one source, at one commit, that built the named
-// components of an output.
+// singleSource returns the one source, at one commit and one tag, that built the
+// named components of an output. Two records of one commit under different tags
+// name no single source, because either tag could be the one recorded in the plan.
 func singleSource(built validationplan.Output, components []string) (validationplan.BuiltSource, error) {
 	output := built.Name
 	// Only the sources this output's own build resolved count, because a sibling
 	// output can resolve the same component name to another source.
-	found := map[[2]string]validationplan.BuiltSource{}
+	found := map[[3]string]validationplan.BuiltSource{}
 	for _, name := range components {
 		for _, source := range built.Sources {
 			if slices.Contains(source.Components, name) {
-				found[[2]string{repoKey(source.Repo), source.Commit}] = source
+				found[[3]string{repoKey(source.Repo), source.Commit, source.Tag}] = source
 			}
 		}
 	}
@@ -602,7 +696,10 @@ func streamComponents(combination qualification.Combination, stream qualificatio
 			if tag, ok := roleVersions[v.Name]; ok {
 				c.Version = tag
 			}
-			if out, ok := identities[v.Name]; ok {
+			// A component whose value was supplied for this run carries none of the
+			// release's identity, so the plan never pairs a person's value with
+			// bytes the release vouches for.
+			if out, ok := identities[v.Name]; ok && c.Origin != validationplan.OriginOverride {
 				if c.Reference == "" {
 					c.Reference = out.Reference
 				}
@@ -659,21 +756,7 @@ func component(v qualification.ComponentVersion) (validationplan.Component, erro
 }
 
 // repoKey names a repository so that its equivalent spellings compare equal.
-// A release records the same repository with and without a trailing ".git"
-// across its outputs, so the comparison drops that suffix, any trailing slash,
-// and the case of the scheme and host. Credentials are dropped as well, because
-// they do not identify a repository. A local path is compared as written.
-func repoKey(repo string) string {
-	parsed, err := url.Parse(repo)
-	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
-		return repo
-	}
-	parsed.User = nil
-	parsed.Scheme = strings.ToLower(parsed.Scheme)
-	parsed.Host = strings.ToLower(parsed.Host)
-	parsed.Path = strings.TrimSuffix(strings.TrimRight(parsed.Path, "/"), ".git")
-	return parsed.String()
-}
+func repoKey(repo string) string { return validationplan.RepositoryKey(repo) }
 
 // redactRepo drops the credentials a repository URL carries, so an error never
 // prints them.

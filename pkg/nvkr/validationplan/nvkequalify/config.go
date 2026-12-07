@@ -187,6 +187,12 @@ func materialize(root string, names files) (files, func(), error) {
 			cleanup()
 			return files{}, nil, e.Wrap(e.CodeUsage, err, "reading %s for the %s planner", d.src, Name)
 		}
+		// NVKE's loaders replace ${NAME} with the process environment before they
+		// parse, so a document that holds one would read whatever the process has.
+		if bytes.Contains(raw, []byte("${")) {
+			cleanup()
+			return files{}, nil, e.New(e.CodeUsage, "%s for the %s planner holds a ${...} expansion, which the planner does not take", d.src, Name)
+		}
 		*d.out = filepath.Join(dir, d.name)
 		if err := os.WriteFile(*d.out, raw, 0o600); err != nil {
 			cleanup()

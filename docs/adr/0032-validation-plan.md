@@ -1,10 +1,12 @@
 # ADR-32 — Validation plan for a published release
 
 - **Decision status:** Proposed (pending named-decider ratification)
-- **Implementation maturity:** Under review in the validation plan pull requests and not on `main`. Nothing here
-  is implemented until they merge, and no executor or workflow consumes a plan.
-- **Acceptance-test maturity:** None claimed. The change under review is contract-tested against fixtures and a
-  retained receipt of one published release. No hosted job has planned a release.
+- **Implementation maturity:** The release reader, the plan, the planner registry, the `nvke-qualify` planner and
+  its child-process isolation are implemented. No executor or workflow consumes a plan.
+- **Acceptance-test maturity:** None claimed. The code is contract-tested against fixtures and a retained receipt of
+  one published release, which predates tag versions, test origins and the source tree fetch. The SBOM-based reader
+  has never run against a published release. No node image was fetched from its planned CDN URL, and no hosted job has
+  planned a release. The child-process bound is contract-tested on Unix only.
 - **Deciders:** njhensley (proposed)
 - **Index:** ADR-32 in the consolidated NVKR ADR set.
 - **Relates to:** ADR-01 (canonical serialization and digest addressing), ADR-03 (coded errors and exit codes),
@@ -254,8 +256,9 @@ consequences are part of the decision:
 - **Cancellation.** NVKE's `Plan` takes no context and its strategies start `git`. NVKR owns every child process
   through stop and join. Until NVKE takes a context, NVKR runs the planner in a child process. When the command is
   canceled or a timeout passes, NVKR stops the child and every process it started, the `git` commands included, as a
-  process group through the repository's owned-command runner. The child reads the private snapshot of §5 and never
-  the original directory, and the parent strictly decodes the child's answer. The child starts with a closed
+  process group through the repository's owned-command runner. The runner sends SIGTERM, then SIGKILL after a grace
+  period, and waits a bounded time for the group to be gone, so a process that outlasts that wait is not reported.
+  The child reads the private snapshot of §5 and never the original directory, and the parent strictly decodes the child's answer. The child starts with a closed
   environment and removes its `GIT_*` variables before NVKE runs, because NVKE starts `git` with the process
   environment and Git honors `GIT_DIR` and its relatives ahead of the directory a command runs in. Its temporary
   directory is made by the parent and removed when the call ends, because a stopped child cannot remove the source
@@ -336,11 +339,12 @@ the `none` authority are repeated at every surface that prints one.
    planning) as the owning packages.
 9. **Runner and trust constraints of the hardware workflow.** Record in ADR-18 §3 the runner and trust constraints
    of the workflow that consumes a plan, which that section does not describe today.
-10. **Check release-origin values against the release.** `Build` checks the shape of a target and its planner
-    attribution and does not compare a component marked `release` with the authenticated output it names. Before
-    the first planner is enabled, provide a binding check that the reference, version and payload digest of such a
-    component come from the same selected output, keeping alternate URLs that the output's payload digest
-    authenticates.
+10. **Release-origin values are checked against the release.** `Build` compares each component marked `release` with the
+    authenticated output it names. The reference or payload digest must match exactly one output of the release, the
+    payload digest must be that output's, and the version must be one that the output's sources record. A URL stays
+    allowed because the output's payload digest is what authenticates it. A test origin must match a source the
+    release records. `TestBuildHoldsReleaseValuesToTheOutputsTheyName` covers a swapped digest, a swapped version, an
+    unknown reference, an unknown digest and a test origin of another commit or repository.
 11. **Require the checkout input of the end-to-end executor.** The executor's required inputs do not include
     `testOrigin`, and a supplied origin is checked for shape and component membership and not for equality with the
     source the component's SBOM records. Before the executor is enabled, require the input and check its repository,

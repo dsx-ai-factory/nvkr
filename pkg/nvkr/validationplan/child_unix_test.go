@@ -143,3 +143,49 @@ func TestAStoppedChildLeavesNoScratchBehind(t *testing.T) {
 		t.Fatalf("the caller's temporary directory holds %d entries after the call", len(entries))
 	}
 }
+
+// startedDescendantChild runs a child that starts a process of its own and
+// returns the ids of both.
+func startedDescendantChild(t *testing.T, child Child, ctx context.Context) (done <-chan error, childPID, descendantPID int) {
+	t.Helper()
+	descendantFile := filepath.Join(t.TempDir(), "descendant")
+	child.Env = append(append([]string{}, child.Env...), helperDescendantFile+"="+descendantFile)
+	done, childPID = startedChild(t, child, ctx)
+	raw, err := os.ReadFile(descendantFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	descendantPID, err = strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return done, childPID, descendantPID
+}
+
+// A process the child started, such as a Git command, is stopped with it, even
+// one that ignores SIGTERM, whether the run is canceled or times out.
+func TestAStoppedChildStopsTheProcessesItStarted(t *testing.T) {
+	for _, mode := range []string{"descendant", "stubborn"} {
+		t.Run(mode+" canceled", func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			done, pid, descendant := startedDescendantChild(t, helperChild(t, mode), ctx)
+			cancel()
+			if err := <-done; err == nil || codeOf(t, err) != e.CodeTimeout {
+				t.Fatalf("err = %v, want a timeout error", err)
+			}
+			assertGone(t, pid)
+			assertGone(t, descendant)
+		})
+		t.Run(mode+" timed out", func(t *testing.T) {
+			child := helperChild(t, mode)
+			child.Timeout = time.Second
+			done, pid, descendant := startedDescendantChild(t, child, context.Background())
+			if err := <-done; err == nil || codeOf(t, err) != e.CodeTimeout {
+				t.Fatalf("err = %v, want a timeout error", err)
+			}
+			assertGone(t, pid)
+			assertGone(t, descendant)
+		})
+	}
+}

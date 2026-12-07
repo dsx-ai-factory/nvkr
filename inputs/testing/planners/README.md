@@ -59,7 +59,7 @@ verifies its tree hash and deletes the directory when planning ends. `kind`, `cl
 commit, through the `os-image` component, whose version is the module tag of the source that built the node image and
 whose ref is that commit. The node image's lock files are what it carries, and NVKE reads them at its `os-image` tag, which
 is the same commit when the tag points there. The component named by `sourceTree` has to be built from the same
-repository as the node image, or the lock files cannot be read at that commit and the plan fails. This configuration
+repository at the same commit as the node image, and a pair that differs in either is refused as ambiguous before anything is fetched, because the lock files are read from one tree. This configuration
 is separate from `testOrigin`, although both read the release's recorded sources.
 
 Fetching needs `git`, network access and a repository readable with the credential configuration NVKR's ordinary

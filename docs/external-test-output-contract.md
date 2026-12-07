@@ -254,7 +254,7 @@ environment carries them. NVKE starts its own `git` commands with the planner pr
 `GIT_DIR`, `GIT_OBJECT_DIRECTORY` and similar variables ahead of the directory a command runs in. The planner therefore
 runs in a child process with a closed environment, which has the variables Git, source import and the executables they
 start need (`PATH`, `HOME`, `XDG_CONFIG_HOME`, `TMPDIR`, the locale, `SSH_AUTH_SOCK`, the proxy and certificate settings,
-`NVKR_SOURCE_TOKEN` and the `GIT_CONFIG_*` redirects) and no registry password or CI token. The child removes every
+and the `GIT_CONFIG_*` redirects) and no registry password or CI token. The child removes every
 `GIT_*` variable from its own process before NVKE runs and hands them to source import alone. A Git variable in the
 caller's environment cannot send a read of the release's lock files to another repository.
 
@@ -298,7 +298,9 @@ file `config.yaml` and each planner's own configuration file are limited to 1 Mi
 
 Each planner runs in a child process of `nvkr`, because the planner behind it calls code that takes no context and
 starts its own processes. When the command is canceled, or a planner has run for 15 minutes, the child is stopped
-with every process it started, and no process outlives the command. A planner that is stopped returns no result. The
+with every process it started. Each process group is sent SIGTERM, then SIGKILL after 5 seconds, and the command waits
+up to another 5 seconds for the group to be gone. A process that outlasts that wait is not reported. Fetching one
+source commit is bounded to 5 minutes inside the 15-minute bound. A planner that is stopped returns no result. The
 child's temporary directory is made for the call and removed when the call ends, so a stopped child leaves no fetched
 source tree behind.
 

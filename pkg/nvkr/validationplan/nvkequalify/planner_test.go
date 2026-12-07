@@ -111,6 +111,15 @@ func input(t *testing.T, rel validationplan.Release, set map[string]string) vali
 	return validationplan.Input{Release: rel, Config: authoredConfig, Vars: set}
 }
 
+func absolute(t *testing.T, path string) string {
+	t.Helper()
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return abs
+}
+
 func codeOf(t *testing.T, err error) e.Code {
 	t.Helper()
 	var coded *e.Error
@@ -901,6 +910,9 @@ func TestAnUnfetchableOrMismatchedSourceFailsClosed(t *testing.T) {
 			if !errors.As(err, &coded) {
 				t.Fatalf("error %v carries no code", err)
 			}
+			if name == "no tree hash" && coded.Code != e.CodeProvenanceMissing {
+				t.Fatalf("code = %s, want %s, so the refusal is the one for a missing tree hash and not a failed import", coded.Code, e.CodeProvenanceMissing)
+			}
 			if len(result.Targets) != 0 {
 				t.Fatalf("a failure returned targets: %+v", result)
 			}
@@ -1208,7 +1220,7 @@ func TestAServedURLWithNoReleaseDigestIsRecordedAsAnOverride(t *testing.T) {
 	}
 	for _, target := range result.Targets {
 		got := target.Inputs.Components["os-image-bootloader-amd64"]
-		if got.URL != served || got.Origin != validationplan.OriginOverride || got.PayloadDigest != "" {
+		if got.URL != served || got.Origin != validationplan.OriginOverride || got.PayloadDigest != "" || got.Reference != "" {
 			t.Errorf("target %s bootloader = %+v, want the typed URL recorded as an override", target.ID, got)
 		}
 	}
@@ -1328,6 +1340,8 @@ func TestPlannerServesAChild(t *testing.T) {
 
 func TestPlanThroughAChildProcessMatchesPlanInProcess(t *testing.T) {
 	in := input(t, release(t), nil)
+	// The child runs in its own directory, so it is given an absolute path.
+	in.Config = absolute(t, in.Config)
 	want, err := Planner{}.Plan(context.Background(), in)
 	if err != nil {
 		t.Fatal(err)
@@ -1406,6 +1420,46 @@ func TestAdmitChecksThePlannersOwnFilesBeforeAnyRelease(t *testing.T) {
 			})
 			return Planner{}.Admit(filepath.Dir(config), config, nil)
 		}, e.CodeInvalidCatalog},
+		{"a scope the policy does not define", func(t *testing.T) error {
+			config := plannersWith(t, map[string]any{"scope": "nonesuch"})
+			return Planner{}.Admit(filepath.Dir(config), config, nil)
+		}, e.CodeUsage},
+		{"a subject the subject file does not describe", func(t *testing.T) error {
+			config := plannersWith(t, map[string]any{"subject": "another"})
+			return Planner{}.Admit(filepath.Dir(config), config, nil)
+		}, e.CodeUsage},
+		{"a value for a name the subject does not list", func(t *testing.T) error {
+			return Planner{}.Admit(root, authoredConfig, map[string]string{VarOverrides: "nonesuch=1.0"})
+		}, e.CodeUsage},
+		{"a misspelled key in a release strategy", func(t *testing.T) error {
+			config := plannersEdited(t, "registry.yaml", func(s string) string {
+				return strings.Replace(s, "version:  {strategy: nvkrReleaseVersion,  with: {output: nvkectl}}", "version:  {strategy: nvkrReleaseVersion,  with: {outptu: nvkectl}}", 1)
+			})
+			return Planner{}.Admit(filepath.Dir(config), config, nil)
+		}, e.CodeInvalidCatalog},
+		{"a misspelled key in a location strategy", func(t *testing.T) error {
+			config := plannersEdited(t, "registry.yaml", func(s string) string {
+				return strings.Replace(s, "location: {strategy: nvkrReleaseLocation, with: {output: nvkectl}}", "location: {strategy: nvkrReleaseLocation, with: {output: nvkectl, vesion: x}}", 1)
+			})
+			return Planner{}.Admit(filepath.Dir(config), config, nil)
+		}, e.CodeInvalidCatalog},
+		{"a source for the tests that takes nothing from the release", func(t *testing.T) error {
+			config := plannersWith(t, map[string]any{"testOrigin": map[string]any{"fromInput": "kind"}})
+			return Planner{}.Admit(filepath.Dir(config), config, nil)
+		}, e.CodeUsage},
+		{"a source for the tree that the registry does not have", func(t *testing.T) error {
+			config := plannersWith(t, map[string]any{"sourceTree": map[string]any{"fromInput": "nonesuch"}})
+			return Planner{}.Admit(filepath.Dir(config), config, nil)
+		}, e.CodeUsage},
+		{"a document that holds an expansion", func(t *testing.T) error {
+			// With the variable set, NVKE's loader would expand it and accept the
+			// document, so only the planner's own refusal fails this row.
+			t.Setenv("NVKR_SOURCE_TOKEN", "set-in-this-process")
+			config := plannersEdited(t, "registry.yaml", func(s string) string {
+				return strings.Replace(s, "# SPDX-License-Identifier: Apache-2.0", "# SPDX-License-Identifier: Apache-2.0\n# ${NVKR_SOURCE_TOKEN}", 1)
+			})
+			return Planner{}.Admit(filepath.Dir(config), config, nil)
+		}, e.CodeUsage},
 		{"a variable the planner does not take", func(t *testing.T) error {
 			return Planner{}.Admit(root, authoredConfig, map[string]string{"nvke-root": "/tmp"})
 		}, e.CodeUsage},
@@ -1507,6 +1561,8 @@ func TestRepoKey(t *testing.T) {
 // Git variable it was handed, so the plan is the one the release's source gives.
 func TestAPlanThroughAChildIgnoresGitVariablesThatPointElsewhere(t *testing.T) {
 	in := input(t, release(t), nil)
+	// The child runs in its own directory, so it is given an absolute path.
+	in.Config = absolute(t, in.Config)
 	want, err := Planner{}.Plan(context.Background(), in)
 	if err != nil {
 		t.Fatal(err)
@@ -1604,5 +1660,145 @@ func TestTheResolverRefusesAServedImageThatIsNotAnHTTPSObjectURL(t *testing.T) {
 				t.Fatalf("err = %v, echoes the rejected value", err)
 			}
 		})
+	}
+}
+
+// Two records of one commit under different tags name no single source, whatever
+// order they are recorded in, because either tag could be the one the plan holds.
+func TestOneCommitUnderTwoTagsNamesNoSingleSource(t *testing.T) {
+	commit := strings.Repeat("2", 40)
+	record := func(tag string) validationplan.BuiltSource {
+		return validationplan.BuiltSource{Platform: "linux/amd64", Repo: "https://example.test/nvke", Tag: tag, Commit: commit, TreeHash: strings.Repeat("e", 40), Components: []string{"svc"}}
+	}
+	for name, sources := range map[string][]validationplan.BuiltSource{
+		"one order":   {record("cli/v0.23.0"), record("os-image/v0.5.0")},
+		"other order": {record("os-image/v0.5.0"), record("cli/v0.23.0")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			output := validationplan.Output{Name: "index", Components: []string{"svc"}, Sources: sources}
+			if _, err := singleSource(output, []string{"svc"}); err == nil || codeOf(t, err) != e.CodeAmbiguous {
+				t.Errorf("singleSource: err = %v, want an ambiguity error", err)
+			}
+			if _, err := (sourceRefResolver{sources: sources, component: "svc"}).Resolve(map[string]string{}); err == nil {
+				t.Error("the source ref resolver took one of two tags")
+			}
+		})
+	}
+}
+
+// A plan holds the repository a test origin names, so a credential in the
+// release's record of it never reaches the plan.
+func TestATestOriginNamesNoCredentials(t *testing.T) {
+	rel := release(t)
+	setRepo(&rel, "https://user:token@example.test/nvke.git")
+	origin, err := testOrigin(planRegistry(t), rel, "controller")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(origin.Repo, "token") || strings.Contains(origin.Repo, "@") {
+		t.Fatalf("test origin repo = %q, want no credentials", origin.Repo)
+	}
+}
+
+func TestTheCDNPathRefusesDotAndEncodedSegments(t *testing.T) {
+	output := validationplan.Output{Name: "image", PayloadDigest: "sha256:" + strings.Repeat("a", 64)}
+	for path, ok := range map[string]bool{
+		"nvkr-packages/os-image": true,
+		"../../other":            false,
+		"a/./b":                  false,
+		"%2e%2e/x":               false,
+		"a/%2E%2e/b":             false,
+		"a%2Fb":                  false,
+		"a//b":                   false,
+	} {
+		_, err := cdnURL(locationConfig{base: "https://cdn.example.test", path: path}, output)
+		if (err == nil) != ok {
+			t.Errorf("path %q: err = %v, want accepted = %v", path, err, ok)
+		}
+	}
+}
+
+// A failed import reports what Git said, bounded and with the credentials of any
+// URL in it removed, and keeps the code it failed with.
+func TestAFailedImportReportsWhyWithoutCredentials(t *testing.T) {
+	cause := e.New(e.CodeFetchFailed, "importing diagnostic source: exit status 128")
+	got := withGitOutput(cause, "fatal: unable to access 'https://user:s3cret@example.test/nvke.git/': Could not resolve host")
+	if !strings.Contains(got.Error(), "Could not resolve host") || strings.Contains(got.Error(), "s3cret") || strings.Contains(got.Error(), "user:") {
+		t.Errorf("error = %v, want Git's reason with no credential", got)
+	}
+	if codeOf(t, got) != e.CodeFetchFailed || strings.Count(got.Error(), "[NVKR-E-FETCH-FAILED]") != 1 {
+		t.Errorf("error = %v, want the code once", got)
+	}
+	if withGitOutput(cause, "") != error(cause) {
+		t.Error("with nothing from Git, the error is unchanged")
+	}
+	var w boundedWriter
+	w.limit = 8
+	if n, err := w.Write([]byte("0123456789abcdef")); n != 16 || err != nil || w.String() != "01234567" {
+		t.Errorf("bounded writer kept %q (n=%d, err=%v), want 8 bytes and a full write", w.String(), n, err)
+	}
+
+	missing := release(t)
+	setRepo(&missing, filepath.Join(t.TempDir(), "absent"))
+	_, err := Planner{}.Plan(context.Background(), input(t, missing, nil))
+	if err == nil || !strings.Contains(err.Error(), "git reported") {
+		t.Fatalf("err = %v, want the import's failure to say what Git reported", err)
+	}
+}
+
+// setRepo records every source of the release at repo.
+func setRepo(rel *validationplan.Release, repo string) {
+	for i := range rel.Sources {
+		rel.Sources[i].Repo = repo
+	}
+	for i := range rel.Outputs {
+		sources := append([]validationplan.BuiltSource(nil), rel.Outputs[i].Sources...)
+		for j := range sources {
+			sources[j].Repo = repo
+		}
+		rel.Outputs[i].Sources = sources
+	}
+}
+
+func planRegistry(t *testing.T) *qualification.Registry {
+	t.Helper()
+	registry, err := qualification.LoadRegistry(filepath.Join(filepath.Dir(authoredConfig), "registry.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return registry
+}
+
+// A URL a person supplies for an output the release holds no payload digest for
+// is unauthenticated, so the plan records it as an override and pairs it with
+// none of the release's identity for that output.
+func TestAnOverrideCarriesNoReleaseIdentity(t *testing.T) {
+	rel := release(t)
+	for i := range rel.Outputs {
+		if rel.Outputs[i].Name == "nvke-node-image-amd64" {
+			rel.Outputs[i].PayloadDigest = ""
+		}
+	}
+	in := input(t, rel, map[string]string{VarOverrides: "os-image-amd64=https://boot.example.test/image.raw"})
+	in.Config = plannersEdited(t, "registry.yaml", func(s string) string {
+		return strings.Replace(s, ", source: artifact-cdn, path: nvkr-packages/os-image}}", "}}", 1)
+	})
+	result, err := Planner{}.Plan(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, target := range result.Targets {
+		got, ok := target.Inputs.Components["os-image-amd64"]
+		if !ok {
+			continue
+		}
+		seen++
+		if got.Origin != validationplan.OriginOverride || got.URL != "https://boot.example.test/image.raw" || got.Reference != "" || got.PayloadDigest != "" {
+			t.Errorf("target %s os-image-amd64 = %+v, want the typed URL as an override with no reference or digest", target.ID, got)
+		}
+	}
+	if seen == 0 {
+		t.Fatal("no target lists os-image-amd64")
 	}
 }

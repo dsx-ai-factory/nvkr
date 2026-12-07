@@ -4,10 +4,13 @@
 package nvkequalify
 
 import (
+	"bytes"
 	"context"
-	"io"
+	stderrors "errors"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/internal/sourcegit"
@@ -17,6 +20,43 @@ import (
 
 // treeTimeout bounds the fetch of one commit.
 const treeTimeout = 5 * time.Minute
+
+// gitStderrLimit bounds what is kept of Git's standard error for a failed import.
+const gitStderrLimit = 2 << 10
+
+// boundedWriter keeps the first limit bytes written to it and discards the rest.
+type boundedWriter struct {
+	buf   bytes.Buffer
+	limit int
+}
+
+func (w *boundedWriter) Write(p []byte) (int, error) {
+	if room := w.limit - w.buf.Len(); room > 0 {
+		w.buf.Write(p[:min(room, len(p))])
+	}
+	return len(p), nil
+}
+
+func (w *boundedWriter) String() string { return strings.TrimSpace(w.buf.String()) }
+
+// credentialInURL matches the userinfo of a URL in text.
+var credentialInURL = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^/\s@]+@`)
+
+// withGitOutput adds what Git reported to a failed import, with the credentials
+// of any URL in it removed, and keeps the code the import failed with. The text
+// tells an unreachable host, a refused credential and a missing commit apart.
+func withGitOutput(err error, output string) error {
+	if output == "" {
+		return err
+	}
+	code, message := e.CodeFetchFailed, err.Error()
+	var coded *e.Error
+	if stderrors.As(err, &coded) {
+		code = coded.Code
+		message = strings.TrimSpace(strings.TrimPrefix(message, "["+string(code)+"]"))
+	}
+	return e.New(code, "%s: git reported: %s", message, credentialInURL.ReplaceAllString(output, "${1}"))
+}
 
 // acquireTree imports the source at the exact commit the release's SBOMs record,
 // into a private directory, and verifies its tree hash. NVKE's strategies that
@@ -39,9 +79,11 @@ func acquireTree(ctx context.Context, environment []string, source validationpla
 	ctx, cancel := context.WithTimeout(ctx, treeTimeout)
 	defer cancel()
 	dir := filepath.Join(parent, "tree")
-	if err := sourcegit.ImportLocal(ctx, environment, dir, source.Repo, source.Commit, source.TreeHash, io.Discard); err != nil {
+	var gitErr boundedWriter
+	gitErr.limit = gitStderrLimit
+	if err := sourcegit.ImportLocal(ctx, environment, dir, source.Repo, source.Commit, source.TreeHash, &gitErr); err != nil {
 		cleanup()
-		return "", nil, err
+		return "", nil, withGitOutput(err, gitErr.String())
 	}
 	return dir, cleanup, nil
 }

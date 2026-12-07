@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/internal/ownedcmd"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -31,7 +32,10 @@ const (
 // Child runs a built-in planner in a child process. A planner can call code
 // that takes no context and starts its own processes, so the parent cannot stop
 // it in process. A child it started is stopped, with every process it started,
-// when the context ends or Timeout passes, and no process outlives the call.
+// when the context ends or Timeout passes. Each process group is sent SIGTERM
+// and then SIGKILL, and the call waits for the group to be gone for as long as
+// the termination grace. A process that outlasts that wait, such as one that
+// stays a zombie because nothing reaps it, is not reported.
 type Child struct {
 	// Name is the built-in planner the child runs.
 	Name string
@@ -81,8 +85,7 @@ var childEnvironmentNames = map[string]bool{
 	"HTTPS_PROXY":   true, "https_proxy": true, "HTTP_PROXY": true, "http_proxy": true,
 	"NO_PROXY": true, "no_proxy": true, "ALL_PROXY": true, "all_proxy": true,
 	"GIT_SSL_CAINFO": true, "SSL_CERT_FILE": true, "SSL_CERT_DIR": true,
-	"NVKR_SOURCE_TOKEN": true,
-	"GIT_CONFIG_COUNT":  true,
+	"GIT_CONFIG_COUNT": true,
 }
 
 // ChildEnvironment keeps the variables of environ that a planner's child process
@@ -181,6 +184,10 @@ func (c Child) Plan(ctx context.Context, in Input) (result Result, err error) {
 
 	cmd := exec.CommandContext(runCtx, c.Command[0], c.Command[1:]...)
 	cmd.Env = withTempDir(c.environment(), scratch)
+	// A Git command that code in the child starts without a directory of its own
+	// then runs in the scratch directory and not in a repository of the caller's.
+	// Paths in the request are therefore absolute, as the snapshot's are.
+	cmd.Dir = scratch
 	if err := ownedcmd.ConfigureCancellation(cmd, childGrace); err != nil {
 		return Result{}, e.Wrap(e.CodeEngineCapability, err, "planner %q cannot run in an owned child process on this host", c.Name)
 	}
@@ -231,6 +238,9 @@ func ServeChild(ctx context.Context, r io.Reader, w io.Writer, planners map[stri
 	}
 	if len(raw) > childRequestLimit {
 		return e.New(e.CodeUsage, "the planner request exceeds %d bytes", childRequestLimit)
+	}
+	if err := canonical.ValidateFoldedJSONDocument(raw); err != nil {
+		return e.Wrap(e.CodeUsage, err, "the planner request is not a strict JSON document")
 	}
 	var request childRequest
 	decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -287,6 +297,9 @@ func codeOrInternal(code e.Code) e.Code {
 }
 
 func decodeChildResponse(raw []byte, into *childResponse) error {
+	if err := canonical.ValidateFoldedJSONDocument(raw); err != nil {
+		return err
+	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(into); err != nil {

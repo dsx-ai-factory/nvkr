@@ -74,22 +74,18 @@ func strategies(release validationplan.Release) qualification.Strategies {
 				return declaredResolver{table: with}, nil
 			},
 			StrategySourceRef: func(with map[string]string, _ string) (resolve.Resolver, error) {
-				for k := range with {
-					if k != withOutput && k != withComponent {
-						return nil, fmt.Errorf("strategy %s takes only %q and %q in with, not %q", StrategySourceRef, withOutput, withComponent, k)
-					}
-				}
-				if with[withOutput] == "" || with[withComponent] == "" {
-					return nil, fmt.Errorf("strategy %s needs %q and %q in with", StrategySourceRef, withOutput, withComponent)
-				}
-				found, err := release.Output(with[withOutput])
+				output, component, err := sourceRefWith(with)
 				if err != nil {
 					return nil, err
 				}
-				if !slices.Contains(found.Components, with[withComponent]) {
-					return nil, fmt.Errorf("output %q has no component %q", with[withOutput], with[withComponent])
+				found, err := release.Output(output)
+				if err != nil {
+					return nil, err
 				}
-				return sourceRefResolver{sources: found.Sources, component: with[withComponent]}, nil
+				if !slices.Contains(found.Components, component) {
+					return nil, fmt.Errorf("output %q has no component %q", output, component)
+				}
+				return sourceRefResolver{sources: found.Sources, component: component}, nil
 			},
 			StrategyVersion: func(with map[string]string, _ string) (resolve.Resolver, error) {
 				output, err := outputOf(with)
@@ -135,6 +131,20 @@ func strategies(release validationplan.Release) qualification.Strategies {
 	}
 }
 
+// sourceRefWith reads the keys the source ref strategy takes and rejects any
+// other, and requires both.
+func sourceRefWith(with map[string]string) (output, component string, err error) {
+	for k := range with {
+		if k != withOutput && k != withComponent {
+			return "", "", fmt.Errorf("strategy %s takes only %q and %q in with, not %q", StrategySourceRef, withOutput, withComponent, k)
+		}
+	}
+	if with[withOutput] == "" || with[withComponent] == "" {
+		return "", "", fmt.Errorf("strategy %s needs %q and %q in with", StrategySourceRef, withOutput, withComponent)
+	}
+	return with[withOutput], with[withComponent], nil
+}
+
 // locationConfig is what a registry entry's with block says about a location.
 type locationConfig struct {
 	output           string
@@ -175,6 +185,12 @@ func cdnURL(cfg locationConfig, output validationplan.Output) (string, error) {
 	}
 	parts := []string{strings.TrimSuffix(cfg.base, "/")}
 	if p := strings.Trim(cfg.path, "/"); p != "" {
+		for _, segment := range strings.Split(p, "/") {
+			decoded, err := url.PathUnescape(segment)
+			if err != nil || segment == "" || decoded == "." || decoded == ".." || strings.Contains(decoded, "/") {
+				return "", fmt.Errorf("the CDN path of %q has a segment that is empty, a dot segment or an encoded separator", output.Name)
+			}
+		}
 		parts = append(parts, p)
 	}
 	parts = append(parts, "blobs", "sha256", hex)
@@ -299,10 +315,10 @@ func (r sourceRefResolver) Resolve(inputs map[string]string) (map[string]string,
 	if inputs[resolve.InputOverrideKey] != "" {
 		return nil, fmt.Errorf("the release is authenticated, so a source it records cannot be overridden")
 	}
-	found := map[[2]string]validationplan.BuiltSource{}
+	found := map[[3]string]validationplan.BuiltSource{}
 	for _, source := range r.sources {
 		if slices.Contains(source.Components, r.component) {
-			found[[2]string{repoKey(source.Repo), source.Commit}] = source
+			found[[3]string{repoKey(source.Repo), source.Commit, source.Tag}] = source
 		}
 	}
 	if len(found) != 1 {

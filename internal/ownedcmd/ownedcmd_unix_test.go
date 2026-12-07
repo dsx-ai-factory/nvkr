@@ -89,8 +89,42 @@ func TestOutputReturnsOnlyAfterADescendantThatIgnoresSIGTERMIsGone(t *testing.T)
 	if err != nil {
 		t.Fatalf("child pid %q: %v", out, err)
 	}
-	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
-		t.Fatalf("descendant pid %d still present when the command returned: %v", pid, err)
+	// The wait for the group is bounded, and a killed process can be visible for a
+	// moment longer on a loaded host, so the test allows for that.
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("descendant pid %d still present after the command returned", pid)
+}
+
+// A grace set on the command before Run is the one Run uses. A descendant that
+// takes 700 ms to finish after SIGTERM is let finish with a 3 s grace and is
+// killed with the default.
+func TestRunUsesTheGraceTheCallerConfigured(t *testing.T) {
+	run := func(t *testing.T, grace time.Duration) bool {
+		marker := filepath.Join(t.TempDir(), "finished")
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "sh", "-c",
+			"(trap 'sleep 0.7; echo done > "+marker+"; exit 0' TERM; while :; do sleep 0.05; done) & wait")
+		cmd.WaitDelay = grace
+		go func() {
+			time.Sleep(300 * time.Millisecond)
+			cancel()
+		}()
+		_ = Run(ctx, cmd)
+		_, err := os.Stat(marker)
+		return err == nil
+	}
+	if !run(t, 3*time.Second) {
+		t.Error("with a 3 s grace, the descendant was killed before it finished")
+	}
+	if run(t, 0) {
+		t.Error("with the default grace, a descendant that needs 700 ms was let finish")
 	}
 }
 

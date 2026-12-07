@@ -345,3 +345,35 @@ func TestTheShippedPlannerPlansAPublishedReleasesReceipt(t *testing.T) {
 		t.Fatalf("two plans of one receipt differ: %v", err)
 	}
 }
+
+// A published release whose cli output was built at different commits for its
+// platform children is refused by the shipped planner. The cli's version comes
+// from its release output alone, and no lock file is read from its source, so
+// the refusal comes from the version the output can have.
+func TestTheShippedPlannerRefusesAnOutputBuiltAtDifferentCommitsPerPlatform(t *testing.T) {
+	published := loadPublishedReceipt(t)
+	repo := nvkefixture.Repo(t)
+	pointNVKEAtTheFixture(&published, repo)
+	build := published.build()
+	split := false
+	for i := range build.Outputs {
+		if build.Outputs[i].Name != "nvkectl" || len(build.Outputs[i].Sources) == 0 {
+			continue
+		}
+		moved := append([]lifecycle.PublishedSource(nil), build.Outputs[i].Sources...)
+		other := moved[0]
+		other.Platform, other.Commit = "linux/arm64", strings.Repeat("9", 40)
+		build.Outputs[i].Sources = append(moved, other)
+		split = true
+	}
+	if !split {
+		t.Fatal("the receipt has no nvkectl output with a recorded source")
+	}
+	release, err := validationplan.ReleaseFromBuild(build, published.Plan.Release)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := buildFrom(context.Background(), release, shippedPlanners, nil); err == nil || !strings.Contains(err.Error(), "no single source version") {
+		t.Fatalf("err = %v, want a refusal because the output has no single source version", err)
+	}
+}

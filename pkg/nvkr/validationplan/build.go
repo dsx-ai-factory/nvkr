@@ -186,6 +186,9 @@ func Build(ctx context.Context, req Request) (*Plan, error) {
 			if err := checkTestOrigin(target); err != nil {
 				return nil, err
 			}
+			if err := checkReleaseBinding(req.Release, target); err != nil {
+				return nil, err
+			}
 			plan.Targets = append(plan.Targets, target)
 		}
 		for _, own := range result.Plans {

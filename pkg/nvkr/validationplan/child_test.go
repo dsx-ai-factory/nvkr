@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"sort"
 	"strings"
 	"testing"
@@ -20,6 +21,10 @@ import (
 const (
 	helperEnv     = "NVKR_VALIDATIONPLAN_CHILD_MODE"
 	helperPIDFile = "NVKR_VALIDATIONPLAN_CHILD_PIDFILE"
+
+	// helperDescendantFile is where the helper writes the process id of a process
+	// it started and left running.
+	helperDescendantFile = "NVKR_VALIDATIONPLAN_CHILD_DESCENDANT"
 )
 
 // helperModeFlag selects the helper's mode on its command line, for a test that
@@ -73,6 +78,35 @@ func (p helperPlanner) Plan(ctx context.Context, in Input) (Result, error) {
 			_ = os.WriteFile(file, []byte(os.TempDir()), 0o600)
 		}
 		time.Sleep(time.Hour)
+	case "descendant", "stubborn":
+		// Start a process of its own, as NVKE's Git commands are, and leave it
+		// running. A stubborn one ignores SIGTERM.
+		script := "exec sleep 3600"
+		if p.mode == "stubborn" {
+			script = "trap '' TERM; exec sleep 3600"
+		}
+		descendant := exec.Command("sh", "-c", script)
+		if err := descendant.Start(); err != nil {
+			return Result{}, err
+		}
+		_ = os.WriteFile(os.Getenv(helperDescendantFile), []byte(fmt.Sprint(descendant.Process.Pid)), 0o600)
+		if file := os.Getenv(helperPIDFile); file != "" {
+			_ = os.WriteFile(file, []byte(fmt.Sprint(os.Getpid())), 0o600)
+		}
+		time.Sleep(time.Hour)
+	case "directory":
+		// Report the working directory and the temporary directory.
+		wd, err := os.Getwd()
+		if err != nil {
+			return Result{}, err
+		}
+		embedded, err := NewPlannerPlan("fake", map[string]string{"dir": wd, "tmp": os.TempDir()})
+		if err != nil {
+			return Result{}, err
+		}
+		target := runnable("fake", "e2e/a")
+		target.Source.PlannerPlanDigest = embedded.Digest
+		return Result{Targets: []Target{target}, Plans: []PlannerPlan{embedded}}, nil
 	case "environment":
 		// Report the names of the variables this process was started with.
 		var names []string
@@ -308,12 +342,12 @@ func TestChildEnvironmentKeepsOnlyWhatAPlannerNeeds(t *testing.T) {
 		name, _, _ := strings.Cut(field, "=")
 		got[name] = true
 	}
-	for _, name := range []string{"PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "SSH_AUTH_SOCK", "HTTPS_PROXY", "NVKR_SOURCE_TOKEN", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"} {
+	for _, name := range []string{"PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "SSH_AUTH_SOCK", "HTTPS_PROXY", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"} {
 		if !got[name] {
 			t.Errorf("%s was dropped", name)
 		}
 	}
-	for _, name := range []string{"AWS_SECRET_ACCESS_KEY", "NVKR_REGISTRY_PASSWORD", "GIT_DIR", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_GLOBAL"} {
+	for _, name := range []string{"NVKR_SOURCE_TOKEN", "AWS_SECRET_ACCESS_KEY", "NVKR_REGISTRY_PASSWORD", "GIT_DIR", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_GLOBAL"} {
 		if got[name] {
 			t.Errorf("%s was kept", name)
 		}
@@ -371,5 +405,55 @@ func TestDecodeChildResponseRefusesAnythingAfterTheDocument(t *testing.T) {
 	var response childResponse
 	if err := decodeChildResponse([]byte(`{"Error":"x"}`+"\n"), &response); err != nil {
 		t.Errorf("one document and a newline: %v", err)
+	}
+}
+
+// A repeated member, or one that differs from another only in case, decodes to
+// the last value, so a reviewer reading the first would be misled.
+func TestTheChildExchangeRefusesRepeatedAndCaseVariantMembers(t *testing.T) {
+	for name, raw := range map[string]string{
+		"repeated":     `{"Result":null,"Code":"NVKR-E-USAGE","Error":"a","Error":"b"}`,
+		"case variant": `{"Result":null,"Code":"NVKR-E-USAGE","Error":"a","ERROR":"b"}`,
+		"unknown":      `{"Code":"x","Extra":1}`,
+	} {
+		var response childResponse
+		if err := decodeChildResponse([]byte(raw), &response); err == nil {
+			t.Errorf("response %s: decoded %q without an error", name, raw)
+		}
+	}
+	for name, request := range map[string]string{
+		"repeated":     `{"Planner":"fake","Planner":"other","Input":{}}`,
+		"case variant": `{"Planner":"fake","PLANNER":"other","Input":{}}`,
+	} {
+		var out strings.Builder
+		err := ServeChild(context.Background(), strings.NewReader(request), &out, map[string]Planner{"fake": helperPlanner{mode: "ok"}})
+		if err == nil || codeOf(t, err) != e.CodeUsage || out.Len() != 0 {
+			t.Errorf("request %s: err = %v, wrote %q, want a usage error and no answer", name, err, out.String())
+		}
+	}
+}
+
+// The child starts in the scratch directory made for the call, so a command that
+// code in it starts without a directory of its own does not run in a repository
+// of the caller's.
+func TestTheChildRunsInItsScratchDirectory(t *testing.T) {
+	result, err := helperChild(t, "directory").Plan(context.Background(), Input{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan struct{ Dir, Tmp string }
+	raw := string(result.Plans[0].Plan)
+	for _, field := range []struct {
+		name string
+		into *string
+	}{{"dir", &plan.Dir}, {"tmp", &plan.Tmp}} {
+		_, after, ok := strings.Cut(raw, `"`+field.name+`":"`)
+		if !ok {
+			t.Fatalf("plan %s lacks %s", raw, field.name)
+		}
+		*field.into, _, _ = strings.Cut(after, `"`)
+	}
+	if plan.Dir == "" || plan.Dir != plan.Tmp {
+		t.Fatalf("working directory = %q, temporary directory = %q, want the same scratch directory", plan.Dir, plan.Tmp)
 	}
 }

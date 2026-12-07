@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -30,13 +31,64 @@ var Locks = map[string][]string{
 	"os-image/packages/cni-ovn/lock":        {"2.4.2"},
 }
 
-// Repo writes the repository under t's temporary directory.
-func Repo(t testing.TB) Repository { return RepoWith(t, ToolVersions) }
+var shared struct {
+	sync.Mutex
+	on   bool
+	dir  string
+	repo Repository
+	made bool
+}
+
+// Share makes Repo build the default repository once for the whole test binary
+// and hand every test the same one, and returns the function that removes it. A
+// test binary that calls it from TestMain pays for the repository's Git commands
+// once and not in each test. A test must not change a repository it is handed.
+func Share() (cleanup func()) {
+	shared.Lock()
+	defer shared.Unlock()
+	shared.on = true
+	// The directory is chosen now, before a test can point TMPDIR elsewhere, so
+	// the repository is never made inside a directory a test inspects.
+	if dir, err := os.MkdirTemp("", "nvke-fixture-"); err == nil {
+		shared.dir = dir
+	}
+	return func() {
+		shared.Lock()
+		defer shared.Unlock()
+		shared.on = false
+		if shared.dir != "" {
+			_ = os.RemoveAll(shared.dir)
+		}
+	}
+}
+
+// Repo returns the default repository. With Share in effect it is built once,
+// outside any test's temporary directory. Otherwise it is written under t's.
+func Repo(t testing.TB) Repository {
+	t.Helper()
+	shared.Lock()
+	defer shared.Unlock()
+	if !shared.on {
+		return RepoWith(t, ToolVersions)
+	}
+	if !shared.made {
+		if shared.dir == "" {
+			t.Fatal("the shared fixture directory could not be created")
+		}
+		shared.repo = writeRepo(t, shared.dir, ToolVersions)
+		shared.made = true
+	}
+	return shared.repo
+}
 
 // RepoWith writes the repository with the given make/tool-versions.mk.
 func RepoWith(t testing.TB, toolVersions string) Repository {
 	t.Helper()
-	dir := t.TempDir()
+	return writeRepo(t, t.TempDir(), toolVersions)
+}
+
+func writeRepo(t testing.TB, dir, toolVersions string) Repository {
+	t.Helper()
 	write := func(path, content string) {
 		full := filepath.Join(dir, filepath.FromSlash(path))
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
