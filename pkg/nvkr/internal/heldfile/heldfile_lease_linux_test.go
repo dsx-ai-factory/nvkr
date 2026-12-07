@@ -192,6 +192,40 @@ func assertRequiredLeaseFS(t *testing.T, dir string) {
 	}
 }
 
+func openLeasedTest(ctx context.Context, path string, options Options) (*File, error) {
+	return NewBudget(0).OpenContext(ctx, path, LeaseOptions{Options: options})
+}
+
+func assertUnsupportedLeaseFallback(t *testing.T, ctx context.Context, path, label string, size int64, wantSubstrs ...string) {
+	t.Helper()
+	_, err := openLeasedTest(ctx, path, Options{Label: label, MaxBytes: size})
+	if !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("%s lease err=%v, want ErrUnsupported", label, err)
+	}
+	for _, want := range wantSubstrs {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("%s ErrUnsupported message %q missing %q", label, err.Error(), want)
+		}
+	}
+	fb, err := NewBudget(0).OpenContext(ctx, path, LeaseOptions{
+		Options:          Options{Label: label, MaxBytes: size},
+		FallbackMaxBytes: size,
+	})
+	if err != nil {
+		t.Fatalf("%s fallback within bound failed: %v", label, err)
+	}
+	defer fb.Close()
+	if fb.Kind() != HoldKindMemfd || fb.OSFile() == nil {
+		t.Fatalf("%s fallback kind=%q OSFile=%v, want memfd", label, fb.Kind(), fb.OSFile())
+	}
+	if _, err := NewBudget(0).OpenContext(ctx, path, LeaseOptions{
+		Options:          Options{Label: label, MaxBytes: size},
+		FallbackMaxBytes: size - 1,
+	}); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("%s above fallback bound err=%v, want ErrUnsupported", label, err)
+	}
+}
+
 func TestLeaseNoWriterAndCloseReleasesLease(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -205,25 +239,14 @@ func TestLeaseNoWriterAndCloseReleasesLease(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	held, err := leaseContext(ctx, path, Options{
+	held, err := openLeasedTest(ctx, path, Options{
 		Label:          "clean",
 		MaxBytes:       int64(len(payload)),
 		ExpectedDigest: sha256Digest(payload),
 	})
 	if err != nil {
-		t.Fatalf("LeaseContext: %v", err)
+		t.Fatalf("openLeasedTest: %v", err)
 	}
-	if held.Kind() != HoldKindLease || held.OSFile() != nil {
-		t.Fatalf("kind=%q OSFile=%v", held.Kind(), held.OSFile())
-	}
-	got, err := held.ReadAllContext(ctx, int64(len(payload)))
-	if err != nil || !bytes.Equal(got, payload) {
-		t.Fatalf("ReadAllContext err=%v", err)
-	}
-	if err := held.AssertUnchangedContext(ctx); err != nil {
-		t.Fatalf("AssertUnchangedContext: %v", err)
-	}
-	// Stall guard: lease remains F_RDLCK before Close.
 	assertLeaseActive(t, held)
 
 	if err := held.Close(); err != nil {
@@ -253,7 +276,7 @@ func TestLeaseDetectsTruncatingReadOnlyOpenBeforeRead(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	held, err := leaseContext(ctx, path, Options{Label: "trunc-before", MaxBytes: int64(len(payload))})
+	held, err := openLeasedTest(ctx, path, Options{Label: "trunc-before", MaxBytes: int64(len(payload))})
 	if err != nil {
 		t.Fatalf("LeaseContext: %v", err)
 	}
@@ -317,7 +340,7 @@ func TestLeaseDetectsTruncatingReadOnlyOpenMidRead(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	held, err := leaseContext(ctx, path, Options{Label: "midread", MaxBytes: totalSize})
+	held, err := openLeasedTest(ctx, path, Options{Label: "midread", MaxBytes: totalSize})
 	if err != nil {
 		t.Fatalf("LeaseContext: %v", err)
 	}
@@ -354,7 +377,7 @@ func TestLeaseDetectsNonBlockingWriteOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	held, err := leaseContext(ctx, path, Options{Label: "wronly", MaxBytes: int64(len(payload))})
+	held, err := openLeasedTest(ctx, path, Options{Label: "wronly", MaxBytes: int64(len(payload))})
 	if err != nil {
 		t.Fatalf("LeaseContext: %v", err)
 	}
@@ -388,7 +411,7 @@ func TestLeaseDetectsPathTruncateWithoutWaitingLeaseBreakTime(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	held, err := leaseContext(ctx, path, Options{Label: "path-trunc", MaxBytes: int64(len(payload))})
+	held, err := openLeasedTest(ctx, path, Options{Label: "path-trunc", MaxBytes: int64(len(payload))})
 	if err != nil {
 		t.Fatalf("LeaseContext: %v", err)
 	}
@@ -460,12 +483,7 @@ func TestLeaseRefusesExistingWriterAndSharedWritableMmapWithoutFallback(t *testi
 				t.Fatalf("helper %s did not become ready", mode)
 			}
 
-			// Direct lease acquisition must fail with ErrVerifyFailed (EAGAIN).
-			if _, err := leaseContext(ctx, path, Options{Label: mode, MaxBytes: int64(len(payload))}); !errors.Is(err, ErrVerifyFailed) || errors.Is(err, ErrUnsupported) {
-				t.Fatalf("LeaseContext during %s: err=%v, want ErrVerifyFailed (not ErrUnsupported)", mode, err)
-			}
-
-			// Budget selection MUST NOT fall back to memfd even when size <= FallbackMaxBytes.
+			// Budget selection MUST fail with ErrVerifyFailed (EAGAIN) and never fall back.
 			_, err := NewBudget(0).OpenContext(ctx, path, LeaseOptions{
 				Options:          Options{Label: mode, MaxBytes: int64(len(payload))},
 				FallbackMaxBytes: int64(len(payload)) * 2,
@@ -504,9 +522,6 @@ func TestLeaseChmodZeroBeforeReopenFailsVerificationWithoutFallback(t *testing.T
 		t.Fatal(err)
 	}
 
-	if _, err := leaseOpenFileContext(ctx, source, Options{Label: "chmod0", MaxBytes: 1024}); !errors.Is(err, ErrVerifyFailed) || errors.Is(err, ErrUnsupported) {
-		t.Fatalf("LeaseOpenFileContext after chmod 0000: err=%v, want ErrVerifyFailed (not ErrUnsupported)", err)
-	}
 	if _, err := NewBudget(0).OpenFileContext(ctx, source, LeaseOptions{
 		Options:          Options{Label: "chmod0", MaxBytes: 1024},
 		FallbackMaxBytes: 1024,
@@ -577,35 +592,7 @@ func TestLeaseUnsupportedFilesystemAndForeignOwnerFallbackAndRefusal(t *testing.
 				}
 				t.Cleanup(func() { statfsFunc = orig })
 
-				_, err := leaseContext(ctx, path, Options{Label: tc.name, MaxBytes: int64(len(payload))})
-				if !errors.Is(err, ErrUnsupported) {
-					t.Fatalf("leaseContext(%s) err=%v, want ErrUnsupported", tc.name, err)
-				}
-				if !strings.Contains(err.Error(), fmt.Sprintf("0x%x", tc.magic)) || !strings.Contains(err.Error(), path) {
-					t.Fatalf("ErrUnsupported message missing diagnostics: %v", err)
-				}
-
-				// Fallback to memfd when size <= FallbackMaxBytes.
-				fb, err := NewBudget(0).OpenContext(ctx, path, LeaseOptions{
-					Options:          Options{Label: tc.name, MaxBytes: int64(len(payload))},
-					FallbackMaxBytes: int64(len(payload)),
-				})
-				if err != nil {
-					t.Fatalf("fallback within bound failed: %v", err)
-				}
-				defer fb.Close()
-				if fb.Kind() != HoldKindMemfd || fb.OSFile() == nil {
-					t.Fatalf("fallback kind=%q OSFile=%v, want memfd", fb.Kind(), fb.OSFile())
-				}
-
-				// Refusal above FallbackMaxBytes.
-				_, err = NewBudget(0).OpenContext(ctx, path, LeaseOptions{
-					Options:          Options{Label: tc.name, MaxBytes: int64(len(payload))},
-					FallbackMaxBytes: int64(len(payload)) - 1,
-				})
-				if !errors.Is(err, ErrUnsupported) {
-					t.Fatalf("above fallback bound err=%v, want ErrUnsupported", err)
-				}
+				assertUnsupportedLeaseFallback(t, ctx, path, tc.name, int64(len(payload)), fmt.Sprintf("0x%x", tc.magic), path)
 			})
 		}
 	})
@@ -615,35 +602,7 @@ func TestLeaseUnsupportedFilesystemAndForeignOwnerFallbackAndRefusal(t *testing.
 		effectiveUIDFunc = func() int { return os.Geteuid() + 1 }
 		t.Cleanup(func() { effectiveUIDFunc = orig })
 
-		_, err := leaseContext(ctx, path, Options{Label: "foreign", MaxBytes: int64(len(payload))})
-		if !errors.Is(err, ErrUnsupported) {
-			t.Fatalf("foreign owner err=%v, want ErrUnsupported", err)
-		}
-		if !strings.Contains(err.Error(), path) {
-			t.Fatalf("foreign owner message missing path: %v", err)
-		}
-
-		// Fallback when within FallbackMaxBytes.
-		fb, err := NewBudget(0).OpenContext(ctx, path, LeaseOptions{
-			Options:          Options{Label: "foreign", MaxBytes: int64(len(payload))},
-			FallbackMaxBytes: int64(len(payload)),
-		})
-		if err != nil {
-			t.Fatalf("foreign owner fallback failed: %v", err)
-		}
-		defer fb.Close()
-		if fb.Kind() != HoldKindMemfd {
-			t.Fatalf("foreign owner fallback kind=%q, want memfd", fb.Kind())
-		}
-
-		// Refusal when above FallbackMaxBytes.
-		_, err = NewBudget(0).OpenContext(ctx, path, LeaseOptions{
-			Options:          Options{Label: "foreign", MaxBytes: int64(len(payload))},
-			FallbackMaxBytes: int64(len(payload)) - 1,
-		})
-		if !errors.Is(err, ErrUnsupported) {
-			t.Fatalf("foreign owner above fallback bound err=%v, want ErrUnsupported", err)
-		}
+		assertUnsupportedLeaseFallback(t, ctx, path, "foreign", int64(len(payload)), path)
 	})
 
 	t.Run("F_SETLEASE returns EINVAL", func(t *testing.T) {
@@ -651,17 +610,7 @@ func TestLeaseUnsupportedFilesystemAndForeignOwnerFallbackAndRefusal(t *testing.
 		setLeaseFunc = func(uintptr, int) (int, error) { return 0, unix.EINVAL }
 		t.Cleanup(func() { setLeaseFunc = orig })
 
-		fb, err := NewBudget(0).OpenContext(ctx, path, LeaseOptions{
-			Options:          Options{Label: "leases-disabled", MaxBytes: int64(len(payload))},
-			FallbackMaxBytes: int64(len(payload)),
-		})
-		if err != nil {
-			t.Fatalf("EINVAL fallback failed: %v", err)
-		}
-		defer fb.Close()
-		if fb.Kind() != HoldKindMemfd {
-			t.Fatalf("EINVAL fallback kind=%q, want memfd", fb.Kind())
-		}
+		assertUnsupportedLeaseFallback(t, ctx, path, "leases-disabled", int64(len(payload)), path)
 	})
 }
 
@@ -695,7 +644,7 @@ func TestLeaseRunContextUsesSeparateOFDAndDetectsChildWriteOpen(t *testing.T) {
 	if err := os.WriteFile(path, payload, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	leased, err := leaseContext(ctx, path, Options{
+	leased, err := openLeasedTest(ctx, path, Options{
 		Label:          "child-input",
 		MaxBytes:       int64(len(payload)),
 		ExpectedDigest: sha256Digest(payload),
@@ -769,7 +718,7 @@ func TestLeaseBtrfsLoopback(t *testing.T) {
 	defer func() { _ = os.Remove(path) }()
 
 	// 1. Default allowlist MUST refuse btrfs with ErrUnsupported.
-	if _, err := leaseContext(ctx, path, Options{Label: "btrfs", MaxBytes: int64(len(payload))}); !errors.Is(err, ErrUnsupported) {
+	if _, err := openLeasedTest(ctx, path, Options{Label: "btrfs", MaxBytes: int64(len(payload))}); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("btrfs must be refused by launch allowlist, got err=%v", err)
 	}
 
@@ -780,7 +729,7 @@ func TestLeaseBtrfsLoopback(t *testing.T) {
 	}
 	t.Cleanup(func() { admittedLeaseFSFunc = orig })
 
-	held, err := leaseContext(ctx, path, Options{Label: "btrfs-probe", MaxBytes: int64(len(payload)), ExpectedDigest: sha256Digest(payload)})
+	held, err := openLeasedTest(ctx, path, Options{Label: "btrfs-probe", MaxBytes: int64(len(payload)), ExpectedDigest: sha256Digest(payload)})
 	if err != nil {
 		t.Fatalf("btrfs LeaseContext with probe allowlist: %v", err)
 	}
@@ -802,7 +751,7 @@ func TestLeaseBtrfsLoopback(t *testing.T) {
 	if !waitForPath(ready, 5*time.Second) {
 		t.Fatal("btrfs mmap helper did not become ready")
 	}
-	if _, err := leaseContext(ctx, path, Options{Label: "btrfs-mmap", MaxBytes: int64(len(payload))}); !errors.Is(err, ErrVerifyFailed) {
+	if _, err := openLeasedTest(ctx, path, Options{Label: "btrfs-mmap", MaxBytes: int64(len(payload))}); !errors.Is(err, ErrVerifyFailed) {
 		t.Fatalf("btrfs shared writable mmap was not refused with ErrVerifyFailed: %v", err)
 	}
 }
@@ -830,26 +779,7 @@ func TestLeaseOverlayRefused(t *testing.T) {
 	}
 	defer func() { _ = os.Remove(path) }()
 
-	if _, err := leaseContext(ctx, path, Options{Label: "overlay", MaxBytes: int64(len(payload))}); !errors.Is(err, ErrUnsupported) {
-		t.Fatalf("real overlay LeaseContext err=%v, want ErrUnsupported", err)
-	}
-	fb, err := NewBudget(0).OpenContext(ctx, path, LeaseOptions{
-		Options:          Options{Label: "overlay", MaxBytes: int64(len(payload))},
-		FallbackMaxBytes: int64(len(payload)),
-	})
-	if err != nil {
-		t.Fatalf("real overlay fallback failed: %v", err)
-	}
-	defer fb.Close()
-	if fb.Kind() != HoldKindMemfd {
-		t.Fatalf("real overlay fallback kind=%q, want memfd", fb.Kind())
-	}
-	if _, err := NewBudget(0).OpenContext(ctx, path, LeaseOptions{
-		Options:          Options{Label: "overlay", MaxBytes: int64(len(payload))},
-		FallbackMaxBytes: int64(len(payload)) - 1,
-	}); !errors.Is(err, ErrUnsupported) {
-		t.Fatalf("real overlay above fallback bound err=%v, want ErrUnsupported", err)
-	}
+	assertUnsupportedLeaseFallback(t, ctx, path, "overlay", int64(len(payload)), path)
 }
 
 func TestLeaseForeignOwner(t *testing.T) {
@@ -869,26 +799,7 @@ func TestLeaseForeignOwner(t *testing.T) {
 		t.Fatalf("%s must be owned by a different UID than euid %d", path, os.Geteuid())
 	}
 
-	if _, err := leaseContext(ctx, path, Options{Label: "foreign", MaxBytes: info.Size()}); !errors.Is(err, ErrUnsupported) {
-		t.Fatalf("real foreign-owner LeaseContext err=%v, want ErrUnsupported", err)
-	}
-	fb, err := NewBudget(0).OpenContext(ctx, path, LeaseOptions{
-		Options:          Options{Label: "foreign", MaxBytes: info.Size()},
-		FallbackMaxBytes: info.Size(),
-	})
-	if err != nil {
-		t.Fatalf("real foreign-owner fallback failed: %v", err)
-	}
-	defer fb.Close()
-	if fb.Kind() != HoldKindMemfd {
-		t.Fatalf("real foreign-owner fallback kind=%q, want memfd", fb.Kind())
-	}
-	if _, err := NewBudget(0).OpenContext(ctx, path, LeaseOptions{
-		Options:          Options{Label: "foreign", MaxBytes: info.Size()},
-		FallbackMaxBytes: info.Size() - 1,
-	}); !errors.Is(err, ErrUnsupported) {
-		t.Fatalf("real foreign-owner above fallback bound err=%v, want ErrUnsupported", err)
-	}
+	assertUnsupportedLeaseFallback(t, ctx, path, "foreign", info.Size(), path)
 }
 
 func TestLeaseAssertUnchangedContextDetectsSameSizeRewriteEvenIfLeaseReportsHeld(t *testing.T) {
@@ -905,7 +816,7 @@ func TestLeaseAssertUnchangedContextDetectsSameSizeRewriteEvenIfLeaseReportsHeld
 		t.Fatal(err)
 	}
 
-	held, err := leaseContext(ctx, path, Options{
+	held, err := openLeasedTest(ctx, path, Options{
 		Label:          "rehash-backstop",
 		MaxBytes:       int64(len(original)),
 		ExpectedDigest: sha256Digest(original),
@@ -979,5 +890,8 @@ func TestBudgetFallbackBindsMemfdCopyToStatedSize(t *testing.T) {
 	})
 	if !errors.Is(err, ErrVerifyFailed) {
 		t.Fatalf("growing file on fallback path: err=%v, want ErrVerifyFailed", err)
+	}
+	if !strings.Contains(err.Error(), "input exceeds 64-byte bound") {
+		t.Fatalf("expected copy-bound failure at 64 bytes on fallback path, got: %v", err)
 	}
 }

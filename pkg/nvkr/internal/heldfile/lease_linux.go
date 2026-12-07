@@ -46,18 +46,6 @@ func isAdmittedLeaseFS(fsType uint32) bool {
 		fsType == uint32(unix.TMPFS_MAGIC)
 }
 
-func requireReadOnlyDescriptor(source *os.File, label, displayPath string) error {
-	flags, err := unix.FcntlInt(source.Fd(), unix.F_GETFL, 0)
-	runtime.KeepAlive(source)
-	if err != nil {
-		return fmt.Errorf("inspect leased %s (%s) access mode: %w (%w)", label, displayPath, err, ErrVerifyFailed)
-	}
-	if flags&unix.O_ACCMODE != unix.O_RDONLY {
-		return fmt.Errorf("leased %s (%s) must be opened read-only: %w", label, displayPath, ErrVerifyFailed)
-	}
-	return nil
-}
-
 // reopenPrivateReadOnly opens a fresh read-only open file description (OFD) for
 // the same inode via /proc/self/fd/N. O_NOFOLLOW is deliberately omitted on the
 // /proc/self/fd/N magic symlink (Linux returns ELOOP with O_NOFOLLOW); callers

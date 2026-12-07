@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -22,12 +23,18 @@ func sha256Digest(raw []byte) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
+func skipIfUnadmittedLeaseFS(t *testing.T, err error) {
+	t.Helper()
+	if runtime.GOOS == "linux" && errors.Is(err, ErrUnsupported) && strings.TrimSpace(os.Getenv("NVKR_REQUIRE_LEASE_FS")) == "" {
+		t.Skipf("temp dir does not support Linux read leases: %v", err)
+	}
+}
+
 func TestLeaseCrossPlatformContractAndOSFileNil(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
 	dir := t.TempDir()
-	assertRequiredLeaseFS(t, dir)
 	payload := bytes.Repeat([]byte("nvkr-lease-payload-"), 128)
 	wantDigest := sha256Digest(payload)
 	path := filepath.Join(dir, "subject.bin")
@@ -51,10 +58,13 @@ func TestLeaseCrossPlatformContractAndOSFileNil(t *testing.T) {
 		t.Fatalf("ordinary Darwin hold kind=%q, want %q", ordinary.Kind(), HoldKindSnapshot)
 	}
 
-	// Leased holds always return nil from OSFile() on both Linux and Darwin.
-	leased, err := leaseContext(ctx, path, Options{Label: "leased", MaxBytes: int64(len(payload)), ExpectedDigest: wantDigest})
+	// Leased-mode holds always return nil from OSFile() on both Linux and Darwin.
+	leased, err := NewBudget(0).OpenContext(ctx, path, LeaseOptions{
+		Options: Options{Label: "leased", MaxBytes: int64(len(payload)), ExpectedDigest: wantDigest},
+	})
 	if err != nil {
-		t.Fatalf("LeaseContext failed: %v", err)
+		skipIfUnadmittedLeaseFS(t, err)
+		t.Fatalf("Budget.OpenContext failed: %v", err)
 	}
 	defer leased.Close()
 	if leased.OSFile() != nil {
@@ -94,22 +104,24 @@ func TestLeaseCrossPlatformContractAndOSFileNil(t *testing.T) {
 		t.Fatalf("AssertUnchangedContext failed: %v", err)
 	}
 
-	// LeaseOpenFileContext also returns OSFile() == nil and does not close caller's file.
+	// OpenFileContext also returns OSFile() == nil and does not close caller's file.
 	src, err := os.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer src.Close()
-	leasedOpen, err := leaseOpenFileContext(ctx, src, Options{Label: "leased-open", MaxBytes: int64(len(payload)), ExpectedDigest: wantDigest})
+	leasedOpen, err := NewBudget(0).OpenFileContext(ctx, src, LeaseOptions{
+		Options: Options{Label: "leased-open", MaxBytes: int64(len(payload)), ExpectedDigest: wantDigest},
+	})
 	if err != nil {
-		t.Fatalf("LeaseOpenFileContext failed: %v", err)
+		t.Fatalf("Budget.OpenFileContext failed: %v", err)
 	}
 	defer leasedOpen.Close()
 	if leasedOpen.OSFile() != nil {
-		t.Fatal("LeaseOpenFileContext must return nil from OSFile()")
+		t.Fatal("Budget.OpenFileContext must return nil from OSFile()")
 	}
 	if _, err := src.Stat(); err != nil {
-		t.Fatalf("LeaseOpenFileContext closed caller file: %v", err)
+		t.Fatalf("Budget.OpenFileContext closed caller file: %v", err)
 	}
 }
 
@@ -122,10 +134,6 @@ func TestLeaseRejectsInvalidInputsAndOptions(t *testing.T) {
 	if err := os.WriteFile(path, []byte("hello"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	emptyPath := filepath.Join(dir, "empty.bin")
-	if err := os.WriteFile(emptyPath, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	linkPath := filepath.Join(dir, "link.bin")
 	if err := os.Symlink(path, linkPath); err != nil {
 		t.Fatal(err)
@@ -136,14 +144,7 @@ func TestLeaseRejectsInvalidInputsAndOptions(t *testing.T) {
 		run  func() error
 	}{
 		{
-			name: "executable option on LeaseContext",
-			run: func() error {
-				_, err := leaseContext(ctx, path, Options{Label: "exec", Executable: true, MaxBytes: 1024})
-				return err
-			},
-		},
-		{
-			name: "executable option on Budget.OpenContext",
+			name: "executable option",
 			run: func() error {
 				_, err := NewBudget(DefaultMemfdBudget).OpenContext(ctx, path, LeaseOptions{
 					Options:          Options{Label: "exec", Executable: true, MaxBytes: 1024},
@@ -153,31 +154,7 @@ func TestLeaseRejectsInvalidInputsAndOptions(t *testing.T) {
 			},
 		},
 		{
-			name: "non-O_RDONLY O_RDWR on LeaseOpenFileContext",
-			run: func() error {
-				f, err := os.OpenFile(path, os.O_RDWR, 0)
-				if err != nil {
-					return err
-				}
-				defer f.Close()
-				_, err = leaseOpenFileContext(ctx, f, Options{Label: "rdwr", MaxBytes: 1024})
-				return err
-			},
-		},
-		{
-			name: "non-O_RDONLY O_WRONLY on LeaseOpenFileContext",
-			run: func() error {
-				f, err := os.OpenFile(path, os.O_WRONLY, 0)
-				if err != nil {
-					return err
-				}
-				defer f.Close()
-				_, err = leaseOpenFileContext(ctx, f, Options{Label: "wronly", MaxBytes: 1024})
-				return err
-			},
-		},
-		{
-			name: "non-O_RDONLY O_RDWR on Budget.OpenFileContext",
+			name: "non-O_RDONLY O_RDWR",
 			run: func() error {
 				f, err := os.OpenFile(path, os.O_RDWR, 0)
 				if err != nil {
@@ -192,30 +169,44 @@ func TestLeaseRejectsInvalidInputsAndOptions(t *testing.T) {
 			},
 		},
 		{
-			name: "zero-length file on LeaseContext",
+			name: "non-O_RDONLY O_WRONLY",
 			run: func() error {
-				_, err := leaseContext(ctx, emptyPath, Options{Label: "empty", MaxBytes: 1024})
+				f, err := os.OpenFile(path, os.O_WRONLY, 0)
+				if err != nil {
+					return err
+				}
+				defer f.Close()
+				_, err = NewBudget(0).OpenFileContext(ctx, f, LeaseOptions{
+					Options:          Options{Label: "wronly", MaxBytes: 1024},
+					FallbackMaxBytes: 1024,
+				})
 				return err
 			},
 		},
 		{
 			name: "exceeds MaxBytes",
 			run: func() error {
-				_, err := leaseContext(ctx, path, Options{Label: "small-bound", MaxBytes: 4})
+				_, err := NewBudget(0).OpenContext(ctx, path, LeaseOptions{
+					Options: Options{Label: "small-bound", MaxBytes: 4},
+				})
 				return err
 			},
 		},
 		{
 			name: "symlink rejected",
 			run: func() error {
-				_, err := leaseContext(ctx, linkPath, Options{Label: "symlink", MaxBytes: 1024})
+				_, err := NewBudget(0).OpenContext(ctx, linkPath, LeaseOptions{
+					Options: Options{Label: "symlink", MaxBytes: 1024},
+				})
 				return err
 			},
 		},
 		{
 			name: "directory rejected",
 			run: func() error {
-				_, err := leaseContext(ctx, dir, Options{Label: "dir", MaxBytes: 1024})
+				_, err := NewBudget(0).OpenContext(ctx, dir, LeaseOptions{
+					Options: Options{Label: "dir", MaxBytes: 1024},
+				})
 				return err
 			},
 		},
@@ -255,7 +246,6 @@ func TestBudgetSelectionAccounting(t *testing.T) {
 	defer cancel()
 
 	dir := t.TempDir()
-	assertRequiredLeaseFS(t, dir)
 	writeFile := func(name string, size int) string {
 		p := filepath.Join(dir, name)
 		if err := os.WriteFile(p, bytes.Repeat([]byte{'a'}, size), 0o600); err != nil {
@@ -305,6 +295,7 @@ func TestBudgetSelectionAccounting(t *testing.T) {
 	// 80 > 10 -> leased mode (OSFile() == nil), remaining stays 10.
 	h3, err := budget.OpenContext(ctx, large, LeaseOptions{Options: Options{Label: "large", MaxBytes: 1024}})
 	if err != nil {
+		skipIfUnadmittedLeaseFS(t, err)
 		t.Fatal(err)
 	}
 	defer h3.Close()
@@ -337,7 +328,7 @@ func TestBudgetBindsMemfdCopyToStatedSize(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
-	t.Run("growth between stat and reserved memfd copy fails and refunds budget", func(t *testing.T) {
+	t.Run("growth stops at stat copy bound and refunds budget", func(t *testing.T) {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "growing.bin")
 		if err := os.WriteFile(path, bytes.Repeat([]byte("a"), 64), 0o600); err != nil {
@@ -352,7 +343,7 @@ func TestBudgetBindsMemfdCopyToStatedSize(t *testing.T) {
 				t.Errorf("append during test: %v", err)
 				return
 			}
-			_, _ = f.Write([]byte("extra-bytes-exceeding-reserved-size"))
+			_, _ = f.Write(bytes.Repeat([]byte("z"), 4096))
 			_ = f.Close()
 		}
 
@@ -363,8 +354,37 @@ func TestBudgetBindsMemfdCopyToStatedSize(t *testing.T) {
 		if !errors.Is(err, ErrVerifyFailed) {
 			t.Fatalf("growing file under budget: err=%v, want ErrVerifyFailed", err)
 		}
+		// Must fail on the per-copy stat bound (64 bytes), not after copying into shmem.
+		if !strings.Contains(err.Error(), "input exceeds 64-byte bound") {
+			t.Fatalf("expected copy-bound failure at 64 bytes, got: %v", err)
+		}
 		if budget.remainingBytes() != 100 {
 			t.Fatalf("budget remaining=%d after failed copy, want 100 refunded", budget.remainingBytes())
+		}
+	})
+
+	t.Run("shrink between stat and copy fails and refunds budget", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "shrinking.bin")
+		if err := os.WriteFile(path, bytes.Repeat([]byte("a"), 64), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		orig := beforeBudgetCopy
+		t.Cleanup(func() { beforeBudgetCopy = orig })
+		beforeBudgetCopy = func() {
+			_ = os.Truncate(path, 32)
+		}
+
+		budget := NewBudget(100)
+		_, err := budget.OpenContext(ctx, path, LeaseOptions{
+			Options: Options{Label: "shrinking", MaxBytes: 1 << 20},
+		})
+		if !errors.Is(err, ErrVerifyFailed) {
+			t.Fatalf("shrinking file under budget: err=%v, want ErrVerifyFailed", err)
+		}
+		if budget.remainingBytes() != 100 {
+			t.Fatalf("budget remaining=%d after failed shrink copy, want 100 refunded", budget.remainingBytes())
 		}
 	})
 

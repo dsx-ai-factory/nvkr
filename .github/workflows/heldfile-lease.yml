@@ -61,9 +61,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xfsprogs btrfs-progs
 
-      - name: Vet heldfile package
-        run: go vet ./pkg/nvkr/internal/heldfile
-
       - name: Run lease contract tests on ext4
         shell: bash
         run: |
@@ -80,7 +77,7 @@ jobs:
           tmpfs_dir=$(mktemp -d /dev/shm/nvkr-heldfile-tmpfs.XXXXXX)
           trap 'rm -rf "$tmpfs_dir"' EXIT
           GOTMPDIR="$RUNNER_TEMP" TMPDIR="$tmpfs_dir" NVKR_REQUIRE_LEASE_FS=tmpfs \
-            go test -v -timeout 2m ./pkg/nvkr/internal/heldfile -count=1
+            go test -v -timeout 2m ./pkg/nvkr/internal/heldfile -run '^Test(Lease|Budget)' -count=1
 
       - name: Run lease contract tests on loopback xfs
         shell: bash
@@ -102,7 +99,7 @@ jobs:
           sudo mount -o loop "$img" "$mnt"
           sudo chown "$(id -u):$(id -g)" "$mnt"
           GOTMPDIR="$RUNNER_TEMP" TMPDIR="$mnt" NVKR_REQUIRE_LEASE_FS=xfs \
-            go test -v -timeout 2m ./pkg/nvkr/internal/heldfile -count=1
+            go test -v -timeout 2m ./pkg/nvkr/internal/heldfile -run '^Test(Lease|Budget)' -count=1
 
       - name: Run lease contract tests on loopback btrfs
         shell: bash

@@ -105,6 +105,7 @@ type File struct {
 	executable bool
 	kind       HoldKind
 	leased     bool
+	hideOSFile bool
 }
 
 // Budget tracks the remaining per-owner sealed-memfd byte budget for selecting
@@ -158,47 +159,6 @@ func (b *Budget) refund(size int64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.remaining += size
-}
-
-// leaseContext holds an NVKR-written regular file in place under a hardened
-// Linux read lease (or a Darwin private unlinked snapshot with OSFile() == nil).
-// Executable capabilities cannot be leased.
-func leaseContext(ctx context.Context, path string, options Options) (*File, error) {
-	if ctx == nil {
-		return nil, errors.New("leased input requires a non-nil context")
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if err := validateLeaseOptions(options, path); err != nil {
-		return nil, err
-	}
-	source, err := platformOpenSource(path)
-	if err != nil {
-		return nil, fmt.Errorf("open leased input %q: %w (%w)", path, err, ErrVerifyFailed)
-	}
-	defer source.Close()
-	return leaseOpenFile(ctx, source, path, options)
-}
-
-// leaseOpenFileContext holds the caller's already-opened read-only regular file
-// under a hardened Linux read lease (or a Darwin private unlinked snapshot with
-// OSFile() == nil). It does not close source.
-func leaseOpenFileContext(ctx context.Context, source *os.File, options Options) (*File, error) {
-	if ctx == nil {
-		return nil, errors.New("leased input requires a non-nil context")
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if source == nil {
-		return nil, fmt.Errorf("leased input file is nil: %w", ErrVerifyFailed)
-	}
-	displayPath := source.Name()
-	if err := validateLeaseOptions(options, displayPath); err != nil {
-		return nil, err
-	}
-	return leaseOpenFile(ctx, source, displayPath, options)
 }
 
 // OpenContext selects between a sealed memfd (within the owner's remaining
@@ -269,6 +229,34 @@ func validateBudgetLeaseOptions(options LeaseOptions, displayPath string) error 
 	return nil
 }
 
+func copyBoundedHeldFile(ctx context.Context, source *os.File, displayPath string, size int64, options Options) (*File, error) {
+	label := cleanLabel(options.Label)
+	if beforeBudgetCopy != nil {
+		beforeBudgetCopy()
+	}
+	// Bind the snapshot copy strictly to the stat'd size so a concurrent appender
+	// cannot push bytes beyond the reserved budget or FallbackMaxBytes.
+	copyOpts := options
+	copyOpts.MaxBytes = max(size, 1)
+	readLimit := size
+	if readLimit < math.MaxInt64 {
+		readLimit++
+	}
+	held, copyErr := fromReader(ctx, io.NewSectionReader(source, 0, readLimit), copyOpts)
+	if copyErr != nil {
+		if ctx.Err() != nil {
+			return nil, copyErr
+		}
+		return nil, fmt.Errorf("held %s (%s) changed during bounded memfd copy: %w (%w)", label, displayPath, copyErr, ErrVerifyFailed)
+	}
+	if held.Size() != size {
+		got := held.Size()
+		_ = held.Close()
+		return nil, fmt.Errorf("held %s (%s) size changed during memfd copy (got %d, want %d): %w", label, displayPath, got, size, ErrVerifyFailed)
+	}
+	return held, nil
+}
+
 func (b *Budget) openOpenedFile(ctx context.Context, source *os.File, displayPath string, options LeaseOptions) (*File, error) {
 	label := cleanLabel(options.Label)
 	info, err := source.Stat()
@@ -282,34 +270,8 @@ func (b *Budget) openOpenedFile(ctx context.Context, source *os.File, displayPat
 	if size < 0 || size > options.MaxBytes {
 		return nil, fmt.Errorf("held %s (%s) size %d exceeds its %d-byte bound: %w", label, displayPath, size, options.MaxBytes, ErrVerifyFailed)
 	}
-	copyBounded := func() (*File, error) {
-		if beforeBudgetCopy != nil {
-			beforeBudgetCopy()
-		}
-		// Bind the memfd copy strictly to the stat'd size so a concurrent appender
-		// cannot push bytes beyond the reserved budget or FallbackMaxBytes.
-		copyOpts := options.Options
-		copyOpts.MaxBytes = max(size, 1)
-		readLimit := size
-		if readLimit < math.MaxInt64 {
-			readLimit++
-		}
-		held, copyErr := fromReader(ctx, io.NewSectionReader(source, 0, readLimit), copyOpts)
-		if copyErr != nil {
-			if ctx.Err() != nil {
-				return nil, copyErr
-			}
-			return nil, fmt.Errorf("held %s (%s) changed during bounded memfd copy: %w (%w)", label, displayPath, copyErr, ErrVerifyFailed)
-		}
-		if held.Size() != size {
-			got := held.Size()
-			_ = held.Close()
-			return nil, fmt.Errorf("held %s (%s) size changed during memfd copy (got %d, want %d): %w", label, displayPath, got, size, ErrVerifyFailed)
-		}
-		return held, nil
-	}
 	if b.reserve(size) {
-		held, err := copyBounded()
+		held, err := copyBoundedHeldFile(ctx, source, displayPath, size, options.Options)
 		if err != nil {
 			b.refund(size)
 			return nil, err
@@ -324,7 +286,7 @@ func (b *Budget) openOpenedFile(ctx context.Context, source *os.File, displayPat
 		return nil, err
 	}
 	if size <= options.FallbackMaxBytes {
-		return copyBounded()
+		return copyBoundedHeldFile(ctx, source, displayPath, size, options.Options)
 	}
 	return nil, fmt.Errorf("held %s (%s) size %d exceeds %d-byte fallback bound and lease is unavailable: %w",
 		label, displayPath, size, options.FallbackMaxBytes, err)
@@ -490,7 +452,7 @@ func (f *File) Kind() HoldKind {
 // leased-mode holds so callers cannot bypass per-read lease checks. It does not
 // transfer ownership; Close remains the caller's responsibility.
 func (f *File) OSFile() *os.File {
-	if f == nil || f.leased {
+	if f == nil || f.leased || f.hideOSFile {
 		return nil
 	}
 	f.mu.Lock()
@@ -597,30 +559,34 @@ func (f *File) AssertUnchangedContext(ctx context.Context) error {
 	if f.file == nil {
 		return errors.New("held file is closed")
 	}
+	hash := sha256.New()
 	if f.leased {
-		if err := verifyLeaseHeld(f.file, f.size, f.label); err != nil {
+		if _, err := writeLeasedToContext(ctx, f.file, f.size, f.label, hash); err != nil {
 			return err
 		}
-		hash := sha256.New()
-		n, err := writeLeasedToContext(ctx, f.file, f.size, f.label, hash)
-		if err != nil {
-			return err
-		}
-		if n != f.size || "sha256:"+hex.EncodeToString(hash.Sum(nil)) != f.digest {
+	} else {
+		info, err := f.file.Stat()
+		if err != nil || !info.Mode().IsRegular() || info.Size() != f.size {
 			return fmt.Errorf("held %s changed: %w", f.label, ErrVerifyFailed)
 		}
-		return nil
-	}
-	info, err := f.file.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() != f.size {
-		return fmt.Errorf("held %s changed: %w", f.label, ErrVerifyFailed)
-	}
-	hash := sha256.New()
-	if _, err := copyContext(ctx, hash, io.NewSectionReader(f.file, 0, info.Size())); err != nil {
-		return err
+		if _, err := copyContext(ctx, hash, io.NewSectionReader(f.file, 0, info.Size())); err != nil {
+			return err
+		}
 	}
 	if "sha256:"+hex.EncodeToString(hash.Sum(nil)) != f.digest {
 		return fmt.Errorf("held %s changed: %w", f.label, ErrVerifyFailed)
+	}
+	return nil
+}
+
+func readVerifiedLeaseChunk(file *os.File, size int64, label string, buf []byte, offset int64) error {
+	n, readErr := file.ReadAt(buf, offset)
+	if err := verifyLeaseHeld(file, size, label); err != nil {
+		return err
+	}
+	if readErr != nil || n != len(buf) {
+		return fmt.Errorf("held %s short or failed leased read at offset %d (got %d/%d): %w",
+			label, offset, n, len(buf), ErrVerifyFailed)
 	}
 	return nil
 }
@@ -654,13 +620,8 @@ func readAtLeased(file *os.File, size int64, label string, p []byte, offset int6
 	var done int64
 	for done < wantTotal {
 		want := min(int64(len(chunk)), wantTotal-done)
-		n, readErr := file.ReadAt(chunk[:want], offset+done)
-		if err := verifyLeaseHeld(file, size, label); err != nil {
+		if err := readVerifiedLeaseChunk(file, size, label, chunk[:want], offset+done); err != nil {
 			return 0, err
-		}
-		if readErr != nil || int64(n) != want {
-			return 0, fmt.Errorf("held %s short or failed leased read at offset %d (got %d/%d): %w",
-				label, offset+done, n, want, ErrVerifyFailed)
 		}
 		copy(p[done:done+want], chunk[:want])
 		done += want
@@ -679,26 +640,21 @@ func writeLeasedToContext(ctx context.Context, file *os.File, size int64, label 
 			return written, err
 		}
 		want := min(int64(len(buf)), size-offset)
-		n, readErr := file.ReadAt(buf[:want], offset)
-		if err := verifyLeaseHeld(file, size, label); err != nil {
+		if err := readVerifiedLeaseChunk(file, size, label, buf[:want], offset); err != nil {
 			return written, err
-		}
-		if readErr != nil || int64(n) != want {
-			return written, fmt.Errorf("held %s short or failed leased read at offset %d (got %d/%d): %w",
-				label, offset, n, want, ErrVerifyFailed)
 		}
 		if err := ctx.Err(); err != nil {
 			return written, err
 		}
-		w, writeErr := destination.Write(buf[:n])
+		w, writeErr := destination.Write(buf[:want])
 		written += int64(w)
 		if writeErr != nil {
 			return written, writeErr
 		}
-		if w != n {
+		if int64(w) != want {
 			return written, io.ErrShortWrite
 		}
-		offset += int64(n)
+		offset += want
 	}
 	return written, nil
 }
