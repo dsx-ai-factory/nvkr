@@ -63,9 +63,9 @@ separate ADR-13 prerequisites for stronger comparisons; missing baselines do not
   comparison inputs. These describe intended installation, not current state. They do not enter catalog
   locks or Build identity. NVKR consumes existing lifecycle receipts for any authenticated build baseline.
 
-Go-library integration needs the contribution-policy exception and pinned dependency/license/security
+AICR Go-library imports need the contribution-policy exception and pinned dependency/license/security
 review described in the [design](../cluster-observation-and-artifact-attribution.md#go-api-integration).
-If it cannot be admitted, revisit this decision with owners; there is no silent CLI or copied-code fallback.
+That admission decision remains open. If it cannot be admitted, revisit this decision with owners; there is no silent CLI or copied-code fallback.
 
 Standalone observation runs on the operator host under ADR-18 §3, using bounded in-process Kubernetes reads.
 It needs no product/tools Release or disposable-cluster acknowledgement. Conformance retains its held-kubectl execution route unchanged.
@@ -84,9 +84,10 @@ AICR's `GetKubeClientWithConfig` and image collector are not used for these read
 Alternatives considered, and AICR's client owner stays with the later inventory and agent routes under §4.
 
 The live client links only client-go `rest`, `util/flowcontrol` and the `k8s.io/api` core types, not the typed
-clientset or AICR client packages, and the dependency is reviewed at implementation. client-go
-needs its own contribution-policy dependency exception, admitted by the ADR-29 decider. If client-go is not
-admitted, the fallback is plain `net/http` with `k8s.io/api` types and the same controls.
+clientset or AICR client packages. client-go, `k8s.io/api` and `k8s.io/apimachinery` use the AICR-aligned
+v0.37.x line. The owner admits client-go, the standard Kubernetes client library, which AICR ships and which
+arrives transitively through the requested AICR import. Its license is Apache-2.0. The pull request that adds
+the dependency records its pinned module version, license and security review.
 
 ### 3. Make collection scope and gaps visible
 
@@ -194,7 +195,7 @@ extracted executables use file comparison. Container imageID checks cannot cover
 - **Run conformance to gather cluster facts:** unnecessarily couples information gathering to tests and mutations.
 - **Held pinned AICR executable (ADR-27/28):** useful for build producers, but adds a subprocess/tool-acquisition
   and serialization boundary to this typed Go integration. Not selected for observation; reconsider explicitly if dependency admission fails.
-- **Adapt AICR source:** the contribution-policy route, and the one taken for the captured-snapshot reader. NVKR
+- **Adapt AICR source:** the route taken for the captured-snapshot reader. NVKR
   decodes its own allowlisted projection of AICR's snapshot format, contract-tested against a named collector
   output, without an import exception for the reader. An import exception is still requested for `inventory.Read`
   and `CollectSnapshot`. Copied helpers carry the AICR commit they were checked against.
@@ -216,5 +217,3 @@ observation protocol or new qualification capability is admitted here.
    shared OCI classification is extracted.
 2. **Codes for denied, missing and over-budget reads.** ADR-03 has no fitting code for a denied or missing
    live read or an exhausted byte or request budget. Which ADR-03 code these captures use.
-3. **client-go dependency exception.** Whether the ADR-29 decider admits client-go through a contribution-policy
-   exception, or the plain `net/http` fallback applies.
