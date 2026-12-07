@@ -34,7 +34,7 @@ func TestKubeadmDistroBuildCommandsTakeTheSourceRevision(t *testing.T) {
 	}
 	const buildDeb = `#!/bin/sh
 set -e
-echo "$1 revision=$DEB_REVISION peers=$PEER_VERSIONS" >> "$PACKAGING_LOG"
+echo "$1 revision=$DEB_REVISION peers=$PEER_VERSIONS arch=$ARCH" >> "$PACKAGING_LOG"
 package="$3/nvke-kubeadm-distro-${1#v}_${DEB_REVISION}_${ARCH}.deb"
 name="nvke-kubeadm-distro-${1#v}" arch=$ARCH version=$DEB_REVISION
 if [ "$1" = "$FAULT_VERSION" ]; then
@@ -106,6 +106,10 @@ printf 'Package: %s\nArchitecture: %s\nVersion: %s\n' "$name" "$arch" "$version"
 			{"extra package file", "DEB_REVISION ?= 2\n", "2", "extra", "", false},
 		} {
 			for _, arch := range []string{"amd64", "arm64"} {
+				if tc.revision == "" && arch != "amd64" {
+					// A refused revision stops the build before the architecture is used; run it once per producer.
+					continue
+				}
 				t.Run(name+"/"+arch+"/"+tc.name, func(t *testing.T) {
 					root := t.TempDir()
 					src, stubs := filepath.Join(root, "src"), filepath.Join(root, "bin")
@@ -147,7 +151,7 @@ printf 'Package: %s\nArchitecture: %s\nVersion: %s\n' "$name" "$arch" "$version"
 					}
 					var want strings.Builder
 					for _, version := range versions {
-						want.WriteString(version + " revision=" + tc.revision + " peers=" + expectedKubeadmDistroVersions + "\n")
+						want.WriteString(version + " revision=" + tc.revision + " peers=" + expectedKubeadmDistroVersions + " arch=" + arch + "\n")
 					}
 					if tc.fault != "" {
 						// Packaging ran with the right revision; only the package checks may stop the archive.
