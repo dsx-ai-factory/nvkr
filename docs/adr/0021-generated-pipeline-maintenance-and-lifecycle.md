@@ -44,7 +44,7 @@ The GitLab extension remains proposed for maintainer review. Existing ADR accept
 GitLab uses the fixed `.gitlab/nvkr-run/` namespace containing `pipeline.yml`, canonical `plan.json` and
 `manifest.json`. The manifest binds the complete generated payload inventory and is written last through
 the same owned-file writer, drift and retirement rules. The writer never generates, adopts or retires the
-operator-owned root CI file. The Environment `gitlab` policy selects a project-local path, defaulting to
+operator-owned root CI file. The Environment `gitlab.ciConfigPath` selects a project-local path, defaulting to
 `.gitlab-ci.yml`. Remote URLs and `file@project` paths are refused. The provider project's `ci_config_path`
 must match the selected path. It may also be null or empty when the selected path is `.gitlab-ci.yml`,
 which GitLab reports as the default. Any other value returns `verify-failed`.
@@ -57,8 +57,12 @@ local include naming `.gitlab/nvkr-run/pipeline.yml`.
 In the bridge layout, the root may keep repository jobs and must contain exactly one bridge job. Root admission
 refuses another job or template that references the bridge through `extends` as a string or list, a YAML anchor,
 alias or merge key, or `!reference`. It could inherit the bridge's `trigger` and add `variables` that reach a
-second effective bridge. Admission checks for these references without evaluating unrelated jobs. NVKR reads
-no other root content. The bridge's only allowed keys are `stage`, `trigger` and `rules`. Each rule may contain
+second effective bridge. Root admission also refuses a `trigger` key in any other job or hidden template, so
+a job extending that template cannot become a second effective bridge. Admission checks these references and
+keys without evaluating unrelated jobs. NVKR reads no other root content except `stages`. The bridge's only allowed keys are
+`stage`, `trigger` and `rules`. GitLab assigns a job without `stage` to `test` and rejects the pipeline when that job is
+included and a declared root `stages` list omits `test`. The bridge may omit `stage` only when root `stages` is absent or
+includes `test`; otherwise it must set `stage` to a stage in that list. Each rule may contain
 only `if` and `when`. Rule keys such as `variables`, `changes`, `exists` and `needs` are forbidden. Admission
 checks the keys without evaluating
 expressions. The trigger must contain only `include` naming the single local file

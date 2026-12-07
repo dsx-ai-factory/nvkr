@@ -460,6 +460,7 @@ never credential contents:
 | `gitlab.certificateAuthority` | Optional explicit PEM CA, at most 64 KiB; replaces system roots and is bound into the Plan |
 | `gitlab.additionalRefs` | Optional sorted unique exact branch names in addition to the provider-authenticated default branch; no patterns |
 | `gitlab.rootLayout` | Authored root layout, `single-include` by default when omitted or `bridge`. Bound into the Plan and selects the source default and satisfiable source set |
+| `gitlab.ciConfigPath` | Optional project-local root CI file path, default `.gitlab-ci.yml`; no remote URL or `file@project`; must match the provider project's `ci_config_path`, which may be null or empty for the default |
 | `gitlab.pipelineSources` | Optional sorted unique supported native source names. Omission admits `push` and `web` for the single-include layout and only `parent_pipeline` for the bridge layout |
 | `gitlab.apiReadCredentialRef` | `gitlab:VARIABLE_NAME` naming the separately provisioned API reader |
 | `gitlab.apiReadCredentialKind` | Explicit `private-token` or `job-token` authentication mechanism |
@@ -481,7 +482,7 @@ settings. This leaves ordinary non-isolated registry behavior unchanged.
 
 Generation owns only `.gitlab/nvkr-run/pipeline.yml`, `.gitlab/nvkr-run/plan.json` and
 `.gitlab/nvkr-run/manifest.json`. In the proposed profile, keep the root CI file operator-owned. Select
-its project-local path in the Environment `gitlab` policy or use the default `.gitlab-ci.yml`. Remote URLs
+its project-local path with `gitlab.ciConfigPath` or use the default `.gitlab-ci.yml`. Remote URLs
 and `file@project` are not allowed. The provider project's `ci_config_path` must match the selected path.
 It may also be null or empty when the selected path is `.gitlab-ci.yml`, which GitLab reports as the default.
 Any other value returns `verify-failed`.
@@ -491,8 +492,12 @@ and requires no migration. Keep its root with only one local include of `.gitlab
 For `bridge`, keep repository jobs and add exactly one bridge. Root admission refuses another job or template
 that references the bridge through `extends` as a string or list, a YAML anchor, alias or merge key, or
 `!reference`. It could inherit the bridge's `trigger` and add `variables` that reach a second effective bridge.
-Admission checks for these references without evaluating unrelated jobs. NVKR reads no other root content.
-Give the bridge only `trigger` and optional `stage` and `rules`. Each rule may contain only `if` and `when`,
+Root admission also refuses a `trigger` key in any other job or hidden template, so a job extending that
+template cannot become a second effective bridge. Admission checks these references and keys without evaluating
+unrelated jobs. NVKR reads no other root content except `stages`. Give the bridge only `trigger`, `stage` and `rules`.
+GitLab assigns a job without `stage` to `test` and rejects the pipeline when that job is included and a declared root
+`stages` list omits `test`. The bridge may omit `stage` only when root `stages` is absent or includes `test`; otherwise it must set
+`stage` to a stage in that list. Each rule may contain only `if` and `when`,
 with no `variables`, `changes`, `exists`,
 `needs` or other keys. Admission checks those keys without evaluating expressions. Use `trigger:include`
 with that single local file and set `strategy` to exactly `depend`. This
