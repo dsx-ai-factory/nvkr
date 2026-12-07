@@ -94,11 +94,19 @@ func TestFilePayloadScannerProtocol(t *testing.T) {
 	const report = `{"bomFormat":"CycloneDX","specVersion":"1.5","components":[]}`
 	const packageReport = `{"bomFormat":"CycloneDX","specVersion":"1.5","components":[{"type":"library","name":"example","version":"1","purl":"pkg:generic/example@1"},{"type":"file","name":"/tmp/nvkr-sbom-scan-example/subject"}]}`
 	for _, tc := range []struct {
-		name, body string
-		components []Component
+		name, body                             string
+		wrongPin, wrongSubject, omit, omitPath bool
+		code                                   e.Code
+		components                             []Component
 	}{
 		{name: "empty successful scan", body: "printf '%s' '" + report + "'"},
 		{name: "package and location", body: "printf '%s' '" + packageReport + "'", components: []Component{{Type: "library", Name: "example", Version: "1", PURL: "pkg:generic/example@1"}}},
+		{name: "scanner omitted", omit: true, code: e.CodeProvenanceMissing},
+		{name: "scanner path omitted", omitPath: true, body: "printf '%s' '" + report + "'", code: e.CodeProvenanceMissing},
+		{name: "wrong pin", body: "printf '%s' '" + report + "'", wrongPin: true, code: e.CodeVerifyFailed},
+		{name: "wrong subject", body: "printf '%s' '" + report + "'", wrongSubject: true, code: e.CodeVerifyFailed},
+		{name: "failure", body: "exit 23", code: e.CodeProvenanceMissing},
+		{name: "invalid report", body: "printf '{}'", code: e.CodeProvenanceMissing},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -114,9 +122,29 @@ func TestFilePayloadScannerProtocol(t *testing.T) {
 			}
 			scanner := Scanner{Path: scannerPath, Digest: fmt.Sprintf("sha256:%x", sha256.Sum256(script))}
 			digest := fmt.Sprintf("sha256:%x", sha256.Sum256(raw))
+			if tc.wrongPin {
+				scanner.Digest = "sha256:" + strings.Repeat("0", 64)
+			}
+			if tc.wrongSubject {
+				digest = "sha256:" + strings.Repeat("0", 64)
+			}
+			if tc.omit {
+				scanner = Scanner{}
+			} else if tc.omitPath {
+				scanner.Path = ""
+			}
 			got, err := InspectDependencies(t.Context(), subject, digest, "file", scanner)
-			if err != nil || got.Method != FilePayloadMethod || got.ScannerDigest != scanner.Digest || !reflect.DeepEqual(got.Components, tc.components) {
+			if tc.code != "" {
+				assertDependencyCode(t, err, tc.code)
+				return
+			}
+			if err != nil || got.Method != FilePayloadMethod || got.ScannerDigest != scanner.Digest || len(got.Components) != len(tc.components) {
 				t.Fatalf("inventory=%+v error=%v", got, err)
+			}
+			for i, want := range tc.components {
+				if !reflect.DeepEqual(got.Components[i], want) {
+					t.Fatalf("component %d=%+v, want %+v", i, got.Components[i], want)
+				}
 			}
 		})
 	}

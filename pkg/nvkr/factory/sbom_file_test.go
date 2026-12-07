@@ -458,6 +458,24 @@ func TestFilePayloadInventoryScannerAndPublication(t *testing.T) {
 	checkFileSBOMPublication(t, plan, artifacts, "inventory", "inventory", 2)
 }
 
+func TestFilePayloadCatalogPins(t *testing.T) {
+	plan, err := LoadPlanContext(t.Context(), "../../../.github/nvkr-run-nvke/plan.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
+		t.Run(platform, func(t *testing.T) {
+			pin, err := plan.CatalogSnapshot.SelectTool(plan.Definition.SBOMTool, platform)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if pin.Platform != platform || !canonical.IsDigest(pin.ExecutableDigest) || !canonical.IsDigest(pin.ArchiveDigest) {
+				t.Fatalf("missing exact native scanner pin: %+v", pin)
+			}
+		})
+	}
+}
+
 func TestFilePayloadBundleMaterialsRetainComposition(t *testing.T) {
 	for _, kind := range []string{"file", "tarball", "host-package"} {
 		scanners := []string{""}
