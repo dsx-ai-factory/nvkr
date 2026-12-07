@@ -297,7 +297,8 @@ independent signer keys. No separate qualified renderer or authored transport-pl
 The proposed GitLab ordinary unsigned profile uses explicit native runner policy and authenticates current jobs and
 original artifact carriers through its selected provider API. Its complete Plan, required outputs and shared
 lifecycle owners remain unchanged; provider authentication grants no signing or stronger evidence lane.
-Its generated include has a fixed ownership namespace, separate from the operator-owned root pipeline.
+Its generated namespace is fixed and separate from the operator-owned root, which may include the generated file alone
+or run it as a self-contained child through one bridge alongside repository jobs.
 The proposed profile selects a deterministic network-fetch owner for each exact repository URL, commit and tree,
 and a prepared-closure owner for each additional vendor specification and native platform.
 Consumers verify the owners' bounded same-Run artifacts against the Plan and fail closed if they are

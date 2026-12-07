@@ -100,12 +100,26 @@ Neither authenticated provider metadata nor successful publication upgrades this
 
 The project's provider-authenticated default branch is always admitted. Optional `additionalRefs` adds
 a sorted, unique list of at most 32 exact branch names from the existing bounded dispatch-branch subset,
-not patterns. Optional `pipelineSources` selects a sorted, unique list of at most 16 supported native
-sources; omission admits only `push` and `web`. Other sources, including API, merge-request and parent
-pipelines, require explicit selection. Generated rules deny debug modes and tags, apply the exact ref/source
+not patterns. In the single-include layout, optional `pipelineSources` selects a sorted, unique list of at
+most 16 supported native sources. Omission admits only `push` and `web`. Other sources, including API,
+merge-request and parent pipelines, require explicit selection. Generated rules deny debug modes and tags, apply the exact ref/source
 selection and end with refusal. When merge-request events are selected, an open merge request suppresses
 the duplicate push pipeline. Any publication selection additionally requires a protected ref, both in the
 generated rule and through an authenticated exact-branch lookup; a job variable is not protected-branch proof.
+
+The authored Environment `gitlab.rootLayout`, bound into the Plan, selects `single-include` by default or
+`bridge` and determines the `pipelineSources` default and satisfiable source set. In the bridge layout,
+every parent source reads as `parent_pipeline` in the child. The child admits any parent source the bridge
+rules allow, so operators narrow parent sources with bridge `rules`, for example on `$CI_PIPELINE_SOURCE`.
+The generated child rules admit exactly `parent_pipeline` even when `pipelineSources` is omitted. An authored
+list naming any other source is unsatisfiable and fails admission. The child's own `workflow:rules` remain
+the authority for its admission and evaluate its predefined variables for the parent's ref and commit.
+Without bridge rules the bridge runs on every branch and tag pipeline. When child rules refuse the ref,
+GitLab cannot create an empty child and the trigger job fails with
+"downstream pipeline can not be created, the resulting pipeline would have been empty"
+([GitLab troubleshooting](https://docs.gitlab.com/ci/pipelines/downstream_pipelines_troubleshooting/)).
+Operators who want a green repository pipeline on other refs add bridge `rules` matching the admitted refs,
+so the bridge job is skipped there.
 
 Environment's `gitlab` policy selects an exact HTTPS `/api/v4` endpoint, positive native project ID, API-reader
 credential reference and kind, and one or two native `linux/amd64` / `linux/arm64` runner routes. Each route
@@ -162,16 +176,29 @@ unchanged, and equal digests never authorize sibling reuse. This behavior is pro
 as contract-tested only after implementation. Provider acceptance remains subject to the real-server and
 Runner evidence requirement below.
 
-ADR-21 owns the fixed generated include and operator-owned root pipeline. Native GitLab pipeline invocation
-does not become a GitHub dispatch event, and no generated cron, trigger API or callable producer interface is
-added. Debug trace/service modes are refused by workflow rules. At most 256 operations and 50 native needs
-per job are admitted; an oversized graph fails rather than changing its output selection. Dependencies retain
-their full prerequisite closure: ordinary operations require success, while verification runs after completion.
-The finalizer is scheduled with `when: always`; cancellation or provider loss can still prevent a Run record.
+ADR-21 owns the fixed generated file and both operator-owned root layouts. Native GitLab invocation adds
+no GitHub dispatch event, generated cron, trigger API or callable producer interface. At most 256 operations
+and 50 native needs per job are admitted. An oversized graph fails rather than changing its output selection.
+Dependencies retain their full prerequisite closure. Ordinary operations require successful prerequisites,
+while verification runs after completion. Debug trace and service modes are refused by workflow rules.
+
+The generated child is self-contained. It emits no `needs:pipeline`, parent job reference or artifact
+transfer to or from a parent job. Any cross-pipeline reference in a generated file is drift. Parent jobs
+and their artifacts are invisible to NVKR and cannot become inputs. The finalizer uses `when: always`,
+but an omitted bridge or a child that never starts leaves no Run, as can cancellation or provider loss.
 
 Caller-supplied project, pipeline, job and commit values describe a selection. Before operation work, the
-provider owner authenticates the current running generated job using its own `CI_JOB_TOKEN`, checks project
-configuration and exact pipeline identity, and enumerates the complete current non-retried generated job map.
+provider owner authenticates the current running generated job using its own `CI_JOB_TOKEN` and checks
+project configuration and exact pipeline identity. It enumerates the complete current non-retried job map
+and requires exact generated membership. In bridge mode this is the child's map only. Foreign jobs in the
+child are refused. Carrier downloads use only original jobs whose pipeline ID equals the current child's.
+
+Authority binds to the child's own provider-authenticated pipeline ID, project, commit, ref and API source.
+The API source must be `parent_pipeline`. The selected ref and commit must match the child's own
+authenticated pipeline record.
+The child neither authenticates its parent nor needs to. The bridge passes no parent pipeline ID, and that
+ID is never an authority input. The API has no documented parent link for the child. If real-server evidence
+establishes an authenticated link, a later change may record it only as descriptive metadata.
 The separately configured API reader must cover project metadata (including `default_branch`), pipeline
 metadata, job enumeration and original-job artifact downloads. Any publication selection also requires
 read access to the exact `repository/branches/<ref>` endpoint for the protected-branch check. Its `private-token` and `job-token` kinds describe authentication mechanisms,
@@ -216,11 +243,12 @@ admission carry optional descriptive GitLab invocation metadata (API, project, p
 commit, ref and source); loading this metadata cannot restore a provider receipt. Finalization compares
 the complete captured authored-input closure with the runner clone before accepting its recompilation.
 No alternative public lifecycle object is added.
-Provider acceptance requires a real GitLab server and GitLab Runner in Docker executing the generated
-multi-job pipeline, with native job authentication, artifact transfer and finalization. Record exact server,
-runner and source identities and the resulting job/Run outcomes, including failure and transport refusals.
-Handwritten HTTP response fixtures and SDK-generated test doubles establish controlled contracts; they
-cannot satisfy this real-server acceptance requirement.
+Both layouts remain proposed for maintainer review. Claim contract coverage only after implementation and
+testing. Any provider acceptance claim requires a real GitLab server and GitLab Runner in Docker executing
+the layout claimed, with native job authentication, original-job artifact transfer and finalization. For
+the bridge, record the child's API source, exact job membership and final status and the bridge's resulting
+status. Record exact server, runner and source identities and job/Run outcomes, including failure and transport refusals.
+HTTP fixtures and SDK test doubles do not substitute for real-server evidence.
 
 #### Tekton execution, signing and qualification contract
 
