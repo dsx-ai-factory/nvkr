@@ -87,8 +87,10 @@ The live client links only client-go `rest`, `util/flowcontrol` and the `k8s.io/
 clientset or AICR client packages. The ADR-29 decider admits client-go because it is the standard Kubernetes
 client library and is licensed under Apache-2.0. AICR also uses it. This admission does not depend on the
 open decision on AICR Go-library imports. The pull request that implements the client adds client-go at
-v0.37.3 and raises `k8s.io/api` and `k8s.io/apimachinery` to v0.37.3, matching AICR's pins. It records the
-pin, license and security review.
+v0.37.3 and raises `k8s.io/api` and `k8s.io/apimachinery` to v0.37.3, matching
+[AICR main at commit `5cd8d85f94ef0376a965f3d2b6e5fc3ece2382fe`](https://github.com/NVIDIA/aicr/blob/5cd8d85f94ef0376a965f3d2b6e5fc3ece2382fe/go.mod#L50-L53).
+The [AICR revision used for the design's API links](https://github.com/NVIDIA/aicr/blob/935e0746dc54da890a23c1ecca998244b3a25de7/go.mod#L48-L51)
+pins these three modules at v0.37.1. The pull request records the pin, license and security review.
 
 ### 3. Make collection scope and gaps visible
 
