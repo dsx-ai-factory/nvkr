@@ -15,7 +15,6 @@ import (
 	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
 
 func TestGeneratedIndependentTextMergeEqualsRegeneration(t *testing.T) {
@@ -117,26 +116,29 @@ func testGeneratedTextMerge(t *testing.T, change func(*githubStabilityInputs), w
 			if err != nil || !bytes.Equal(mustCanonical(t, loaded), mustCanonical(t, combinedPlan)) {
 				t.Fatal("clean merge did not reconstruct the combined canonical Plan", err)
 			}
-			checkMergedPayload(t, root, merged, combined, stalePath)
+			checkMergedPayload(t, root, combined, stalePath)
 		})
 	}
 }
 
-// Exercise the admitted future storage profile without changing writer defaults.
-// The conversion helper is independent of the v4 reader's re-rendering path.
+// Exercise the production writer directly, without a storage conversion.
 func mergeProfileBundle(t *testing.T, plan *Plan) *GeneratedBundle {
 	t.Helper()
 	bundle, err := RenderGitHub(t.Context(), plan)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return pathTreeFixture(t, bundle)
+	return bundle
 }
 
 func mergeProfileFiles(t *testing.T, bundle *GeneratedBundle) map[string][]byte {
 	t.Helper()
 	files := maps.Clone(bundle.Files)
-	files[bundle.ManifestPath] = pathManifestFixture(t, bundle)
+	_, raw, err := ManifestFor(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files[bundle.ManifestPath] = raw
 	return files
 }
 
@@ -192,25 +194,9 @@ func mergeGeneratedText(t *testing.T, base, ours, theirs map[string][]byte) map[
 	return merged
 }
 
-// The production checker still expects the current v1 manifest. Materialize
-// that description and the navigation index from the actual merged payload,
-// without regenerating or repairing any payload bytes. This lets the existing
-// exact-regeneration gate check v4 fixture payloads before the writer cutover.
-func checkMergedPayload(t *testing.T, root string, merged map[string][]byte, expected *GeneratedBundle, stalePath string) {
+// Check the untouched text merge directly against coordinated regeneration.
+func checkMergedPayload(t *testing.T, root string, expected *GeneratedBundle, stalePath string) {
 	t.Helper()
-	actual := *expected
-	actual.Files = maps.Clone(merged)
-	delete(actual.Files, actual.ManifestPath)
-	actual.WorkflowDigest = pipeline.FileDigest(actual.Files[actual.WorkflowPath])
-	if err := WriteGeneratedBundle(t.Context(), root, &actual); err != nil {
-		t.Fatal(err)
-	}
-	for name, want := range actual.Files {
-		raw, err := os.ReadFile(filepath.Join(root, name))
-		if err != nil || !bytes.Equal(raw, want) {
-			t.Fatalf("materializing current metadata changed merged payload %s: %v", name, err)
-		}
-	}
 	err := CheckGeneratedBundle(t.Context(), root, expected)
 	if stalePath == "" {
 		if err != nil {

@@ -18,7 +18,7 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
-func TestWriteGeneratedBundleRetiresOnlyUnchangedManifestMembers(t *testing.T) {
+func TestWriteGeneratedBundleRetiresOnlyUnchangedLegacyManifestMembers(t *testing.T) {
 	bundle, err := RenderGitHub(context.Background(), githubTestPlan(t))
 	if err != nil {
 		t.Fatal(err)
@@ -47,6 +47,7 @@ func TestWriteGeneratedBundleRetiresOnlyUnchangedManifestMembers(t *testing.T) {
 				t.Fatal(err)
 			}
 			manifestPath := filepath.Join(root, bundle.ManifestPath)
+			writeGeneratedFixture(t, manifestPath, legacyManifestFixture(t, &prior))
 			before, err := os.ReadFile(manifestPath)
 			if err != nil {
 				t.Fatal(err)

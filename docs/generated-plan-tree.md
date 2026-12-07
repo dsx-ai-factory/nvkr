@@ -4,7 +4,9 @@ A generated Plan is a frozen record of the selected inputs and operations. GitHu
 
 ## Follow a job to its script
 
-Start at an execution job in `.github/workflows/nvkr-run-nvke.yml`. Its `Producer commands` comment names `.github/nvkr-plan-store/index.json` and the job key. In that index:
+Start at an execution job in `.github/workflows/nvkr-run-nvke.yml`. The workflow header names
+`nvkr run index --root .`, which reconstructs navigation from the committed manifests and frozen records.
+Use the workflow's job key in that output:
 
 1. Find the job key under `jobs`. Each variant lists its `workflows`: bundle names and actual workflow files, including partition workers. Identical operations share one variant across bundles.
 2. Each `operations` entry names the factory `node` and execution `step`. A disk job has several operations under its shared `run-disk` step. A Run-built runtime job uses `run-runtime` to retain the original production receipt through every consumer, including fixed verification. Composite actions can contain the step; follow the workflow's local `uses` path to inspect its wrapper.
@@ -14,9 +16,14 @@ Start at an execution job in `.github/workflows/nvkr-run-nvke.yml`. Its `Produce
 For example, inspect a job's variants, then find all users of a selected file:
 
 ```sh
-jq --arg job 'JOB_ID' '.jobs[$job]' .github/nvkr-plan-store/index.json
-jq --arg file 'scripts/COMPONENT/build@SUFFIX.sh' \
-  '.objects[][] | select(.file == $file)' .github/nvkr-plan-store/index.json
+(
+  NVKR_NAVIGATION=$(mktemp "${TMPDIR:-/tmp}/nvkr-navigation.XXXXXX") || exit
+  trap 'unlink "$NVKR_NAVIGATION"' EXIT
+  bin/nvkr run index --root . > "$NVKR_NAVIGATION" &&
+  jq --arg job 'JOB_ID' '.jobs[$job]' "$NVKR_NAVIGATION" &&
+  jq --arg file 'scripts/COMPONENT/build@SUFFIX.sh' \
+    '.objects[][] | select(.file == $file)' "$NVKR_NAVIGATION"
+)
 ```
 
 The index describes producer commands; orchestration shell remains visible in workflow `run` fields and generated local actions. Read those wrappers too: they select the Plan, restore inputs and dispatch the executor. Runtime-refresh workflows may freeze newer admitted source pins at dispatch. Audit the exact Run's packed Plan for its commands; the committed tree describes the reviewed baseline, not a claim that every future Run uses those bytes.
@@ -25,31 +32,33 @@ The index describes producer commands; orchestration shell remains visible in wo
 
 | File | Purpose |
 |---|---|
-| `.github/<bundle>/plan.json` | Root index: scalar metadata, graphDigest, ordered build references and distinct catalogs keyed by catalogDigest |
-| `.github/<bundle>/manifest.json` | Owned paths, modes, full exact-byte hashes and Plan/workflow identities |
+| `.github/<bundle>/plan.json` | V4 root: scalar metadata, ordered build references and catalog snapshot paths |
+| `.github/<bundle>/manifest.json` | V2 ownership: engine, workflow path and ordered member paths and modes |
 | `.github/nvkr-plan-store/steps/<selection>/<target>/<platform>.json` | Build record with inline resolved configuration and execution graph, including source commits |
 | `.github/nvkr-plan-store/plan/<kind>-<selection>.json` | Shared frozen Plan fields with stable names |
 | `.github/nvkr-plan-store/plan/targets-<selection>-<bundle>.json` | Environment bindings, publication prefix, target repository suffixes and derived inventory Build Digest |
 | `.github/nvkr-plan-store/plan/catalog-<name>@<12 hex>.json` | Catalog snapshot variants |
 | `.github/nvkr-plan-store/scripts/<name>/<operation>@<12 hex>.sh` | Exact multiline operand bytes, with no added shebang or newline |
-| `.github/nvkr-plan-store/index.json` | Shared job-to-step-to-script navigation, variants and bundle users |
+
+Navigation is not a committed generated file. Save command output outside the generated directories;
+the merge gate also retains it as a diagnostic artifact. Check the drift result before treating that
+artifact as complete: when drift checking fails, the diagnostic index may omit missing owners.
+A leftover `.github/nvkr-plan-store/index.json` fails drift checking as unreferenced. Regeneration
+sweeps it only if it is a regular file with mode `0644` and no larger than 32 MiB. A leftover that
+fails these guards is refused; inspect it and remove it manually before retrying generation.
 
 Only `scripts/`, `steps/` and `plan/` are store directories. A step filename uses a platform label such as `linux-arm64`; its record retains the full original target name and platform. Component and source configuration stay inline, so reading a build does not require separate pointer-only records. Each distinct catalog snapshot is stored once per catalogDigest and shared across bundles.
 
-The `nvkr-plan-tree-v3` format omits the artifact graph. Loading derives it from the verified stored inputs
-with the existing compiler, checks the root's typed `graphDigest`, and validates the complete reconstructed
-Plan against its manifest identity. Use `nvkr run graph` to inspect the graph; packed exports retain it in full.
-V1 and v2 trees remain readable, and regeneration retires their stored graph objects. Graph omission reduces
-the committed tree, not the packed Plan size or its 16 MiB limit.
-
-Readers also accept the migration formats: a `nvkr.dev/generated-run/v2` manifest contains only
+Generation emits a `nvkr.dev/generated-run/v2` manifest containing only
 the engine, workflow path, and ordered member paths and modes; a `nvkr-plan-tree-v4` root omits
 `graphDigest` and lists catalog snapshot files in path order. Loading recomputes catalog identities,
 derives the graph and validates the reconstructed Plan. It does not compare a stored whole-Plan identity
 for a v2 manifest. An internally consistent stale tree requires the separate byte-exact regeneration
-check to detect it. Legacy formats retain their digest checks.
+check to detect it. Use `nvkr run graph` to inspect the graph; packed exports retain it in full.
+Legacy v1 manifests and v1–v3 trees remain readable under their original digest checks. Regeneration
+retires obsolete stored graph objects. Graph omission changes neither the packed Plan size nor its 16 MiB limit.
 
-Generation still emits manifest v1 and tree v3. For a previous v2 manifest, shared-record updates compare
+For a previous v2 manifest, shared-record updates compare
 the existing disk bytes with incoming bytes and require all changing owners in the write. Missing shared
 bytes owned by an unselected v2 bundle require restoring the file or regenerating all owners together.
 When all owners of a stable record are selected and at least one prior manifest is v2, replacement and
@@ -63,14 +72,15 @@ Static Environments can share output records when only their bindings differ. Fo
 Environments, all stable Plan and step records additionally include the bundle name. Nightly keeps separate
 records so dispatch refresh and carrier installation can update it beside unchanged production files.
 Catalogs and scripts keep short content suffixes because multiple variants may coexist. The short suffix
-is a locator. Full manifest hashes check file integrity; the typed Plan Digest binds the reconstructed
-canonical Plan. The shared index is descriptive, not authorization.
+is a locator checked against the exact object bytes. Current producer manifests store no hashes;
+legacy manifests retain their full-hash checks. The typed Plan Digest identifies the reconstructed
+canonical Plan and is computed on demand. The navigation index is descriptive, not authorization.
 
 `nvkr run plan --plan .github/nvkr-run-nvke/plan.json --format json` verifies the manifest-listed tree and returns
 canonical bytes without resolving catalogs or rendering workflows. Complete adapter-file drift is checked
-separately by `make workflows-check`; each bundle check verifies its navigation and the shared object
-inventory. Checking all maintained bundles covers the entire navigation index without reading another
-bundle's private Plan or workflows.
+separately by `make workflows-check`; each bundle check verifies its generated files and the shared
+object inventory. Navigation reconstruction is a separate read-only check and reads each present owner's
+Plan and current-format workflows.
 
 Edit authored inputs or generator code, then regenerate with `make workflows-generate`. A change to a shared
 stable record requires all its owners in that coordinated generation; a single-bundle write that would leave
