@@ -49,7 +49,9 @@ func renderTekton(ctx context.Context, plan *Plan) (*GeneratedBundle, error) {
 	if err != nil {
 		return nil, err
 	}
-	prefix := "nvkr-" + strings.TrimPrefix(digest, "sha256:")[:20]
+	// Plan identity is unchanged by compaction. Use a separate resource namespace
+	// so the new bytes cannot collide with legacy immutable ConfigMaps.
+	prefix := "nvkr-" + strings.TrimPrefix(digest, "sha256:")[:20] + "-packed-v1"
 	metadata := func(name string) tektonObject {
 		return tektonObject{"name": name, "namespace": settings.Namespace,
 			"annotations": tektonObject{tekton.PlanAnnotation: digest}}

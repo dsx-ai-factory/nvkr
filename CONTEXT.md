@@ -283,7 +283,8 @@ path/mode ownership, recomputed Plan identity and byte-exact generation on the m
 legacy manifests retain checksum checks. Updating a shared record coordinates all its owners.
 Descriptive navigation is produced on demand and retained by the merge gate; the committed navigation
 index is removed. Navigation grants no execution authority. ADR-21 records implementation status and rollout.
-Packed canonical bytes remain the wire and Tekton form.
+Compact packed carriers intern repeated build catalogs and expand to the unchanged canonical Plan.
+Plan and Build identities use those expanded bytes; canonical exports remain unchanged.
 An opted-in dispatch-frozen Plan records an explicit repository/main allowlist's exact
 commits, trees and source timestamps together with captured authored inputs. Workers,
 retries and qualification reuse that selection; independent dependency and toolchain pins

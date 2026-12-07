@@ -7,7 +7,6 @@ import (
 	"context"
 	"strings"
 
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
@@ -188,7 +187,7 @@ type generationLayout struct {
 }
 
 // The complete Plan owns every producer graph. GitHub stores its fields in a
-// tree; wire, GitLab and Tekton documents retain the same packed canonical bytes.
+// tree; GitLab and Tekton use a compact carrier of the same canonical Plan.
 func renderStaticInputs(ctx context.Context, plan *Plan, layout generationLayout) (map[string][]byte, string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, "", e.Wrap(e.CodeTimeout, err, "factory rendering canceled")
@@ -201,7 +200,7 @@ func renderStaticInputs(ctx context.Context, plan *Plan, layout generationLayout
 		files, err := renderPlanTree(ctx, plan, layout.planPath)
 		return files, planDigest, err
 	}
-	planBytes, err := canonical.Marshal(plan)
+	planBytes, err := marshalPlanCarrier(ctx, plan)
 	if err != nil {
 		return nil, "", err
 	}

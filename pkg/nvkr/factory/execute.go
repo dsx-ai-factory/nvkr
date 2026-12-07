@@ -61,17 +61,12 @@ func loadPlanDocumentIdentity(ctx context.Context, path string, typed bool) (*Pl
 		return nil, "", "", classifyContext(ctx, e.Wrap(e.CodePipelineDrift, err, "reading factory plan"))
 	}
 	var fields planFields
-	if err := json.Unmarshal(raw, &fields); err == nil && fields["storage"] != nil {
+	if err := json.Unmarshal(raw, &fields); err == nil && fields["storage"] != nil &&
+		string(fields["storage"]) != `"`+packedPlanStorage+`"` {
 		return loadPlanTreeIdentity(ctx, path, raw)
 	}
-	if int64(len(raw)) > MaxPlanBytes {
-		return nil, "", "", e.New(e.CodePipelineDrift, "packed Plan exceeds its size bound")
-	}
-	var plan Plan
-	if err := canonical.UnmarshalExact(raw, &plan); err != nil {
-		return nil, "", "", e.Wrap(e.CodePipelineDrift, err, "decoding factory plan")
-	}
-	if err := plan.Validate(); err != nil {
+	plan, packed, err := decodePackedPlan(ctx, raw)
+	if err != nil {
 		return nil, "", "", err
 	}
 	var digest string
@@ -81,7 +76,7 @@ func loadPlanDocumentIdentity(ctx context.Context, path string, typed bool) (*Pl
 			return nil, "", "", err
 		}
 	}
-	return &plan, held.Digest(), digest, nil
+	return plan, pipeline.FileDigest(packed), digest, nil
 }
 
 // ExecuteNode validates and executes one operation from the complete Plan in
