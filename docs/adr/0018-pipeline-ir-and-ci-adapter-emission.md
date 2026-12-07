@@ -99,21 +99,31 @@ Arbitrary setup hooks, job variables, services and legacy runtime/helper image o
 Neither authenticated provider metadata nor successful publication upgrades this evidence lane.
 
 The proposed GitLab disk route admits native direct-Packer QCOW2 outputs for `linux/amd64` and `linux/arm64`.
-An optional `gitlab.runners.<platform>.disk` route has its own sorted unique literal `tags`. Disk jobs that need KVM
-use these tags in place of the platform's ordinary `tags` and keep the platform's digest-pinned `bootstrapImage`. The output's `vm-image` producer declares its KVM policy in `buildRequirements`, as for the
-GitHub native route. Only a `required` policy makes the build need KVM and requires a KVM-capable disk route.
-A `preferred` or `forbidden` policy does not require a KVM route or a `/dev/kvm` check. For a build that needs
-KVM, the job checks `/dev/kvm` and fails with `engine-capability` if the device is missing, a symlink, not a
-character device, or not readable and writable. NVKR never changes device permissions on GitLab. A build that
-needs KVM without a KVM route, a failed device check, an unprotected ref, or an unsupported disk mode is refused
-with `engine-capability` and no partial output.
+Each GitLab disk output requires a `gitlab.runners.<platform>.disk` route with its own sorted unique literal
+`tags`. Every disk job uses these tags in place of the platform's ordinary `tags` and keeps the platform's
+digest-pinned `bootstrapImage`. The output's `vm-image` producer declares its KVM policy in `buildRequirements`.
+Only `required` builds require the route's runners to provide `/dev/kvm` and check it; `preferred` and `forbidden`
+builds use the same disk-route runners without that check. This is wider than GitHub `native-kvm-v1`, which admits
+only required-KVM QCOW2. A preferred build without KVM can run slowly under emulation, so operators should tag only
+suitable runners. A missing route, failed device check, unprotected ref or unsupported disk mode is refused with
+`engine-capability` and no partial output. NVKR never changes device permissions on GitLab.
 
-Disk jobs run only for protected refs on protected runners. Tags select placement and prove neither capacity nor
-isolation. This is an explicit operator-trusted boundary, not an attested sandbox. Evidence remains
-`static-unqualified`. The route admits no disk evidence mode. An Environment that selects `diskEvidence` or
-any `diskEvidenceOverrides` entry for a GitLab disk output is refused with `engine-capability` and no partial
-output. An empty `diskEvidence` default does not select strict inspection for this route. It runs no disk inspector
-and emits no disk evidence document, SBOM or attestation. Raw disk carriers are not
+The route targets a GitLab Runner Docker executor whose job container and container-runtime daemon share one kernel
+through the host daemon socket. For a `required` build, the operator must pass `/dev/kvm` into the job container
+with the Docker executor `devices` setting, and the daemon must be on the same host. Shell and Kubernetes executors
+and a daemon on another kernel are not admitted. NVKR cannot observe executor type, so this is an operator
+prerequisite. The job's device check fails with `engine-capability` if `/dev/kvm` is missing, a symlink, not a
+character device, or not readable and writable; the proposed route reuses the same-kernel guard below, which fails
+closed before Packer runs if the boot ID or device numbers differ.
+
+Disk jobs run only for protected refs on protected runners. Ref protection uses the same authenticated exact-branch
+lookup as publication; a job variable is not proof. Runner protection is a GitLab administrator's runner setting
+that the job cannot observe, so it is an operator prerequisite, like the tags. Tags select placement and prove
+neither capacity nor isolation. This is an explicit operator-trusted boundary, not an attested sandbox. Evidence
+remains `static-unqualified`; ADR-13 owns admission and specifies that this route admits no disk evidence mode.
+The disk job removes the raw disk and build directories it created before exit on success or failure; a lost runner
+can leave them behind. Runner reuse and concurrent disk jobs on one host are operator-trusted, and NVKR does not
+limit them. Raw disk carriers are not
 uploaded as job artifacts. The first slice covers build and observation only, with no boot-asset publication or
 signing. The GitLab profile remains unsigned. Regeneration is byte-for-byte. This route is proposed and can be
 called contract-tested only after implementation. Real GitLab KVM runner evidence is required before any
