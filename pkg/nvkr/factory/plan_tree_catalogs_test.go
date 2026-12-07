@@ -95,24 +95,23 @@ func TestPathTreeCatalogReferenceOrdering(t *testing.T) {
 				plan.Builds[i].CatalogSnapshot = &second
 				plan.Builds[i].CatalogDigest = secondDigest
 			}
-			legacy, err := renderPlanTree(t.Context(), plan, FactoryPlanPath)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, source := range []string{"renderer", "migration fixture"} {
+			for _, source := range []string{"default writer", "explicit v4"} {
 				t.Run(source, func(t *testing.T) {
 					var files map[string][]byte
-					if source == "renderer" {
+					if source == "explicit v4" {
 						files, err = renderPlanTreeFormat(t.Context(), plan, FactoryPlanPath, pathListPlanTreeStorage)
-						if err != nil {
-							t.Fatal(err)
-						}
 					} else {
-						files = pathTreeFixture(t, &GeneratedBundle{PlanPath: FactoryPlanPath, Files: legacy}).Files
+						files, err = renderPlanTree(t.Context(), plan, FactoryPlanPath)
+					}
+					if err != nil {
+						t.Fatal(err)
 					}
 					var root planFields
 					if err := json.Unmarshal(files[FactoryPlanPath], &root); err != nil {
 						t.Fatal(err)
+					}
+					if string(root["storage"]) != `"nvkr-plan-tree-v4"` {
+						t.Fatal("writer did not emit Plan tree v4")
 					}
 					catalogs, err := joinTreeCatalogs(t.Context(), root["catalogSnapshots"], files, pathListPlanTreeStorage)
 					if err != nil {

@@ -68,8 +68,8 @@ func TestPlanTreeEnvironmentProjectionPreservesIdentity(t *testing.T) {
 				if err := json.Unmarshal(files[planPath], &root); err != nil {
 					t.Fatal(err)
 				}
-				if root["graph"] != nil || root["graphDigest"] == nil {
-					t.Fatal("tree must describe its derived graph without storing it")
+				if root["graph"] != nil || root["graphDigest"] != nil {
+					t.Fatal("tree must omit its derived graph and whole-graph digest")
 				}
 				for name := range files {
 					if strings.Contains(name, "/plan/graph-") {
@@ -163,7 +163,7 @@ func TestPlanTreeStorageVersions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, storage := range []string{legacyPlanTreeStorage, storedGraphPlanTreeStorage, planTreeStorage} {
+	for _, storage := range []string{legacyPlanTreeStorage, storedGraphPlanTreeStorage, planTreeStorage, pathListPlanTreeStorage} {
 		t.Run(storage, func(t *testing.T) {
 			planPath := githubLayoutFor(plan).planPath
 			files, err := renderPlanTreeFormat(t.Context(), plan, planPath, storage)
@@ -220,19 +220,22 @@ func TestPlanTreePrefixUpdateTouchesOnlyEnvironmentRecords(t *testing.T) {
 
 func TestPlanStoreStableTamperAndSweep(t *testing.T) {
 	_, bundles := sharedPlanStoreFixtures(t)
-	for _, mutation := range []string{"tamper", "swap", "unreferenced"} {
+	for _, mutation := range []string{"tamper", "swap", "legacy tamper", "unreferenced"} {
 		t.Run(mutation, func(t *testing.T) {
 			root := t.TempDir()
 			bundle := bundles[0]
 			if err := WriteGeneratedBundle(t.Context(), root, bundle); err != nil {
 				t.Fatal(err)
 			}
+			if mutation == "legacy tamper" {
+				writeGeneratedFixture(t, filepath.Join(root, bundle.ManifestPath), legacyManifestFixture(t, bundle))
+			}
 			step := treeStepPath(t, bundle.PlanPath, bundle.Files, 0)
 			if strings.Contains(step, "@") {
 				t.Fatal("fixture is not a stable record")
 			}
 			switch mutation {
-			case "tamper":
+			case "tamper", "legacy tamper":
 				writeGeneratedFixture(t, filepath.Join(root, step), append(bytes.Clone(bundle.Files[step]), '\n'))
 			case "swap":
 				writeGeneratedFixture(t, filepath.Join(root, step), bundle.Files[bundle.PlanPath])
@@ -242,7 +245,16 @@ func TestPlanStoreStableTamperAndSweep(t *testing.T) {
 			_, err := LoadPlanContext(t.Context(), filepath.Join(root, bundle.PlanPath))
 			if mutation != "unreferenced" {
 				assertFactoryErrorCode(t, err, e.CodePipelineDrift)
-				assertFactoryErrorCode(t, WriteGeneratedBundle(t.Context(), root, bundle), e.CodePipelineDrift)
+				if mutation == "legacy tamper" {
+					assertFactoryErrorCode(t, WriteGeneratedBundle(t.Context(), root, bundle), e.CodePipelineDrift)
+				} else {
+					if err := WriteGeneratedBundle(t.Context(), root, bundle); err != nil {
+						t.Fatal("selected path owner could not repair its stable record", err)
+					}
+					if err := CheckGeneratedBundle(t.Context(), root, bundle); err != nil {
+						t.Fatal("repaired stable record failed regeneration", err)
+					}
+				}
 				return
 			}
 			if err != nil {
