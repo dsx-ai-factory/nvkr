@@ -268,7 +268,7 @@ func TestLocalRunAliasesReachOwner(t *testing.T) {
 			var out, notices bytes.Buffer
 			app := &cli.App{Commands: []*cli.Command{command}, Writer: &out, ErrWriter: &notices}
 			args := []string{"nvkr", "qualify-local", flag, "retained-run"}
-			for _, name := range []string{"policy", "builder-key", "smoke-key", "qualifier-key", "cosign", "repository", "scratch", "evidence-out"} {
+			for _, name := range []string{"qualification-policy", "builder-key", "smoke-key", "qualifier-key", "cosign", "repository", "scratch", "evidence-out"} {
 				args = append(args, "--"+name, "synthetic-input")
 			}
 			err := app.RunContext(t.Context(), args)
@@ -366,7 +366,7 @@ func TestLocalRunAliasesRequiredAdmission(t *testing.T) {
 			var out bytes.Buffer
 			app := &cli.App{Commands: []*cli.Command{command}, Writer: &out, ErrWriter: io.Discard}
 			args := append([]string{"nvkr", "qualify-local"}, tc.flags...)
-			for _, name := range []string{"policy", "builder-key", "smoke-key", "qualifier-key", "cosign", "repository", "scratch", "evidence-out"} {
+			for _, name := range []string{"qualification-policy", "builder-key", "smoke-key", "qualifier-key", "cosign", "repository", "scratch", "evidence-out"} {
 				args = append(args, "--"+name, "synthetic-input")
 			}
 			err := app.RunContext(t.Context(), args)
