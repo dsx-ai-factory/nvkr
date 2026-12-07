@@ -89,13 +89,11 @@
                     "RS256",
                     "ES256"
                   ],
-                  "issuer": "https://kubernetes.default.svc.cluster.local",
+                  "issuer": "https://issuer.invalid",
                   "jwks": {
-                    "bearerTokenPath": "/var/run/secrets/kubernetes.io/serviceaccount/token",
-                    "caBundlePath": "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt",
-                    "uri": "https://kubernetes.default.svc/openid/v1/jwks"
+                    "uri": "https://jwks.invalid/keys"
                   },
-                  "name": "fixture-kubernetes"
+                  "name": "fixture-issuer"
                 }
               ],
               "permissive": false

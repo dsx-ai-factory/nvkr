@@ -7,16 +7,14 @@ namespaceOverride: nke-controller
 apiAuth:
   enabled: true
   permissive: false
-  # Fixture-only policy. Operators replace this entire dynamic value.
+  # Nonfunctional placeholder. Operators replace this entire dynamic value.
   config:
     audiences: [https://controller.invalid]
     issuers:
-    - name: fixture-kubernetes
-      issuer: https://kubernetes.default.svc.cluster.local
+    - name: fixture-issuer
+      issuer: https://issuer.invalid
       jwks:
-        uri: https://kubernetes.default.svc/openid/v1/jwks
-        caBundlePath: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
-        bearerTokenPath: /var/run/secrets/kubernetes.io/serviceaccount/token
+        uri: https://jwks.invalid/keys
       algorithms: [RS256, ES256]
       admit:
         serviceAccounts:

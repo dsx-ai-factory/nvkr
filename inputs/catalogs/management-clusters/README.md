@@ -144,12 +144,13 @@ Controller API authentication is enforced (`apiAuth.enabled: true`,
 `nvke-controller-config` settings file; the separate `nvke-auth-config` and
 `AUTH_CONFIG_PATH` mechanism is removed upstream. Operators supply
 `controller:apiAuth.config` with their accepted audiences, issuers and JWKS
-settings. The committed example admits only a synthetic fixture service account
-for the `https://controller.invalid` audience and must be replaced before use.
-It references the pod's service-account CA and token files, never credential
-contents. Helm rejects enabled authentication without a configuration; the
-controller validates the issuer policy at startup. API authorization retains
-the chart's disabled default and requires a separate operator policy to enable.
+settings. The committed policy uses `.invalid` issuer and JWKS hosts and contains
+no trusted keys or pod credential paths, so it cannot authenticate callers until
+replaced. Whether the controller refuses startup or rejects all tokens with this
+placeholder has not been exercised. Helm rejects enabled authentication without
+a configuration; the controller validates the issuer policy at startup. API
+authorization retains the chart's disabled default and requires a separate
+operator policy to enable.
 
 Operators supply `nktp:global.clusterName` at installation. The chart injects
 `K8S_CLUSTER_NAME` directly into its collectors; no `nktp-cluster` ConfigMap is

@@ -1082,7 +1082,7 @@ sources:
           tar --no-same-owner -xzf /tmp/helm-target.tar.gz -C /tmp "linux-$target_arch/helm"
           cp "/tmp/linux-$target_arch/helm" .nvkr-tools/helm
         fi
-  # Release and demo variants retain NKTP 0.1.0 for NVKE v0.23.0 compatibility.
+  # Demo variants retain NKTP 0.1.0; NVKE v0.24.0 takes NKTP 0.2.0 from NGC.
   nvke-nktp:
     constraint: 0.1.0
     tagPrefix: nktp/v
