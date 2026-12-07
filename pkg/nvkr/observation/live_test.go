@@ -36,6 +36,7 @@ import (
 	"time"
 
 	"github.com/go-logr/logr/funcr"
+	"k8s.io/client-go/rest"
 	"k8s.io/klog/v2"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -1666,7 +1667,7 @@ func TestCollectLiveServerPathPrefix(t *testing.T) {
 }
 
 func TestCollectLiveUnsafeServerPath(t *testing.T) {
-	for _, path := range []string{"/a%2fb", "/a%2Fb", "/a%5cb", "/a%5Cb", "/a/./b", "/a/../b", "/a/%2e/b", "/a/%2E%2e/b"} {
+	for _, path := range []string{"/a%2fb", "/a%2Fb", "/a%5cb", "/a%5Cb", "/a/./b", "/a/../b", "/a/%2e/b", "/a/%2E%2e/b", "/tenant//cluster"} {
 		t.Run(path, func(t *testing.T) {
 			api := newTestLiveAPI(t, "token", nil)
 			api.cluster()["server"] = api.server.URL + path
@@ -1752,15 +1753,43 @@ func TestLiveClientLastRequestFailure(t *testing.T) {
 	}
 }
 
-func TestLiveRetryBudgetBeforeDeadline(t *testing.T) {
-	for _, maxRequests := range []int{1, 2} {
-		t.Run(fmt.Sprint(maxRequests), func(t *testing.T) {
+type liveRetryBackoff struct {
+	rest.NoBackoff
+	wait func()
+}
+
+func (b *liveRetryBackoff) SleepWithContext(ctx context.Context, delay time.Duration) {
+	if delay > 0 {
+		b.wait()
+	}
+	b.NoBackoff.SleepWithContext(ctx, delay)
+}
+
+func TestLiveRetryBudgetInterruption(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		maxRequests    int
+		beforeResponse bool
+		code           e.Code
+	}{
+		{"spent budget during retry wait", 1, false, e.CodeFetchFailed},
+		{"remaining budget during retry wait", 2, false, e.CodeTimeout},
+		{"spent budget before response", 1, true, e.CodeFetchFailed},
+		{"remaining budget before response", 2, true, e.CodeTimeout},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
 			api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, _ *http.Request) bool {
+				if tc.beforeResponse {
+					cancel()
+					return true
+				}
 				w.Header().Set("Retry-After", "60")
 				testJSON(w, 429, `{"kind":"Status","code":429}`)
 				return true
 			})
-			api.opts.Budgets.MaxRequests = maxRequests
+			api.opts.Budgets.MaxRequests = tc.maxRequests
 			o, err := admitLiveOptions(context.Background(), api.opts)
 			assertLiveCode(t, err, "")
 			raw, err := os.ReadFile(o.KubeconfigPath)
@@ -1770,20 +1799,19 @@ func TestLiveRetryBudgetBeforeDeadline(t *testing.T) {
 			client, err := newLiveClient(raw, o.Scope, o.Budgets)
 			assertLiveCode(t, err, "")
 			defer client.close()
-			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-			defer cancel()
+			var waited bool
+			client.backoff = &liveRetryBackoff{wait: func() {
+				waited = true
+				cancel()
+			}}
 			err = client.get(ctx, "/api/v1/namespaces/kube-system", nil, "Namespace", &struct{}{})
-			code := e.CodeTimeout
-			if maxRequests == 1 {
-				code = e.CodeFetchFailed
-				var budget *liveBudgetError
-				if !errors.As(err, &budget) || e.Retryable(err) || !strings.Contains(err.Error(), "requests budget exhausted") {
-					t.Fatalf("spent request budget lost to deadline: %v", err)
-				}
+			assertLiveCode(t, err, tc.code)
+			var budget *liveBudgetError
+			if tc.maxRequests == 1 && (!errors.As(err, &budget) || e.Retryable(err) || !strings.Contains(err.Error(), "requests budget exhausted")) {
+				t.Fatalf("spent request budget lost to interruption: %v", err)
 			}
-			assertLiveCode(t, err, code)
-			if !errors.Is(ctx.Err(), context.DeadlineExceeded) || api.hitCount() != 1 {
-				t.Fatal("expected one attempt and expiry during Retry-After")
+			if !errors.Is(ctx.Err(), context.Canceled) || api.hitCount() != 1 || client.guard.requests != 1 || waited == tc.beforeResponse {
+				t.Fatalf("expected one attempt and cancellation at the selected boundary; retry wait = %t", waited)
 			}
 		})
 	}

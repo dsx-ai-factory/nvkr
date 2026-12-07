@@ -71,6 +71,7 @@ type liveKubeconfig struct {
 
 type liveClient struct {
 	rest      *rest.RESTClient
+	backoff   rest.BackoffManagerWithContext
 	transport *http.Transport
 	guard     *liveRoundTripper
 	warnings  *warningCount
@@ -147,7 +148,7 @@ func newLiveClient(raw []byte, scope LiveScope, budgets LiveBudgets) (*liveClien
 		transport.CloseIdleConnections()
 		return invalid()
 	}
-	return &liveClient{rest: client, transport: transport, guard: guard, warnings: warnings, budgets: budgets}, nil
+	return &liveClient{rest: client, backoff: &rest.NoBackoff{}, transport: transport, guard: guard, warnings: warnings, budgets: budgets}, nil
 }
 
 func (c *liveClient) close()                          { c.transport.CloseIdleConnections() }
@@ -161,7 +162,7 @@ func (c *liveClient) get(ctx context.Context, path string, query map[string]stri
 	if err := c.ready(ctx); err != nil {
 		return err
 	}
-	req := c.rest.Get().AbsPath(path).BackOffWithContext(&rest.NoBackoff{}).MaxRetries(c.budgets.MaxRequests)
+	req := c.rest.Get().AbsPath(path).BackOffWithContext(c.backoff).MaxRetries(c.budgets.MaxRequests)
 	for key, value := range query {
 		req = req.Param(key, value)
 	}
@@ -279,9 +280,9 @@ func (g *liveRoundTripper) ready(ctx context.Context) error {
 }
 
 func liveSafePath(u *url.URL) bool {
-	// Refuse encoded slashes and dot segments before matching the exact path.
+	// Refuse encoded or repeated slashes and dot segments before matching the exact path.
 	escaped := strings.ToLower(u.EscapedPath())
-	if strings.Contains(escaped, "%2f") || strings.Contains(escaped, "%5c") || strings.Contains(u.Path, `\`) {
+	if strings.Contains(escaped, "%2f") || strings.Contains(escaped, "%5c") || strings.Contains(u.Path, `\`) || strings.Contains(u.Path, "//") {
 		return false
 	}
 	for _, segment := range strings.Split(u.Path, "/") {
