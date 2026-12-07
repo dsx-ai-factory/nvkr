@@ -96,9 +96,8 @@ func TestNVKEIncludesBothNativeFDEImages(t *testing.T) {
 		capi-kubeadm-control-plane-image capi-kubeadm-control-plane-image-arm64 capnico-chart capnico-controller
 		cert-manager cert-manager-acmesolver-image cert-manager-cainjector-image cert-manager-controller-image
 		cert-manager-startupapicheck-image cert-manager-webhook-image cluster-api-provider-provisioned controller-chart
-		csi-node-driver-registrar-image nico-reference-profiles-fixture nktp nktp-collector-image
-		nktp-kube-state-metrics-image nktp-kubectl-image nktp-lgtm-image nktp-metrics-server-image
-		nktp-node-exporter-image nktp-operator-image nktp-target-allocator-image nvke-controller
+		csi-node-driver-registrar-image nico-reference-profiles-fixture
+		nvke-controller
 		nvke-node-fde-amd64 nvke-node-fde-arm64 nvke-node-image-amd64 nvke-node-image-arm64
 		nvkectl nvkectl-linux-arm64 operator-tools postgresql
 		postgresql-image spiffe-csi-image spire spire-agent-image

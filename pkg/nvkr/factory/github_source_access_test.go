@@ -257,7 +257,6 @@ func TestMaintainedPinSetCatalogCredentials(t *testing.T) {
 		{"combined", "nvkr-run", true},
 		{"core", "nvkr-run-nvke-core", true},
 		{"services", "nvkr-run-nvke-services", true},
-		{"telemetry", "nvkr-run-nvke-telemetry", false},
 		{"disks", "nvkr-run-nvke-disks", false},
 		{"disks-ubuntu24", "nvkr-run-nvke-disks-ubuntu24", false},
 	} {

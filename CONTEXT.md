@@ -298,6 +298,10 @@ The proposed GitLab ordinary unsigned profile uses explicit native runner policy
 original artifact carriers through its selected provider API. Its complete Plan, required outputs and shared
 lifecycle owners remain unchanged; provider authentication grants no signing or stronger evidence lane.
 Its generated include has a fixed ownership namespace, separate from the operator-owned root pipeline.
+The proposed profile selects a deterministic network-fetch owner for each exact repository URL, commit and tree,
+and a prepared-closure owner for each additional vendor specification and native platform.
+Consumers verify the owners' bounded same-Run artifacts against the Plan and fail closed if they are
+unavailable or invalid, without changing producer identities or Build Digests.
 Its proposed disk route covers native QCOW2 build and observation on protected runners for protected refs.
 Route-level KVM checks apply only to required-KVM builds; local VM admission enforces the resolved execution
 binding, including KVM enabled by a preferred build's selected class.

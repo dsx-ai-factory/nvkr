@@ -44,17 +44,19 @@ unused platforms; not every SBOM component is a separate workload. These remain 
 
 ## Go API integration
 
-Use AICR Go libraries behind an NVKR adapter, not a second user-facing CLI. Pin and review the actual
-module revision and linked dependency closure before implementation. Pin agent images separately by digest.
-Current contribution policy directs AICR reuse through source adaptation; direct imports need an explicit
-reviewed exception, permitted licenses and provenance/compatibility/security checks. If admission fails,
-revisit the decision with owners. Do not silently substitute a CLI or copied collectors. No module or
-executable pin is added by ADR-29.
+Contribution policy directs reuse of AICR patterns through source adaptation unless an ADR admits the import.
+The proposed AICR Go libraries sit behind an NVKR adapter, not a second user-facing CLI. Direct AICR imports
+still need an explicit reviewed exception, permitted licenses and provenance/compatibility/security checks.
+The decision on those imports remains open. If admission fails, revisit the decision with owners. Do not
+silently substitute a CLI or copied collectors. Pin and review the actual module revision and linked dependency
+closure before implementation. Pin agent images separately by digest. ADR-29 admits client-go independently
+of the AICR import decision. The implementing pull request adds it at v0.37.3 and raises `k8s.io/api` and
+`k8s.io/apimachinery` to v0.37.3. No module or executable pin is added by ADR-29 itself.
 
 | Source | Reuse and required work |
 | --- | --- |
 | Existing NVKR OCI rules | `pkg/nvkr/conformance/deployment.go` owns native-child selection and runtime-reference interpretation inside a strict execution gate. Extract shared pure identity classification there. Preserve all existing validate checks; do not call its `New`/`Produce` route or claim it already exposes an observation API. |
-| Live Kubernetes reads | NVKR's client-go `rest` client owns bounded kube-system namespace, Node and scoped Pod reads under ADR-29's transport controls. It needs a reviewed dependency exception, otherwise use the ADR's plain `net/http` fallback. |
+| Live Kubernetes reads | NVKR's client-go `rest` client at v0.37.3, admitted by ADR-29 and added by the implementing pull request, owns bounded kube-system namespace, Node and scoped Pod reads under ADR-29's transport controls. |
 | AICR installed inventory | [Read](https://github.com/NVIDIA/aicr/blob/935e0746dc54da890a23c1ecca998244b3a25de7/pkg/inventory/read.go) / [ReadReleases](https://github.com/NVIDIA/aicr/blob/935e0746dc54da890a23c1ecca998244b3a25de7/pkg/inventory/releases.go) supply scoped component/release metadata. Current reads can require cluster-wide Secret access; see admission below. They do not prove original archive bytes. |
 | Captured AICR input | `pkg/nvkr/observation.LoadSnapshotFile` decodes a bounded local capture into NVKR's own allowlisted projection without importing AICR. Read source bytes once, then retain only the permitted projection and original byte digest/length. Reject URL and ConfigMap inputs. |
 | Opt-in AICR agent | [Client.CollectSnapshot](https://github.com/NVIDIA/aicr/blob/935e0746dc54da890a23c1ecca998244b3a25de7/pkg/client/v1/aicr.go#L2233) deploys a Job. Project permitted facts, target/node identities and gaps; do not persist `Snapshot.Raw`. Its hard-coded agent-log streaming to process stderr needs upstream request-scoped log control or reviewed containment before admission. Success proves neither complete collection nor cleanup. |
