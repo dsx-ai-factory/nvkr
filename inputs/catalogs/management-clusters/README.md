@@ -157,6 +157,13 @@ repository already includes its registry. Helm test hooks remain enabled and
 their images are part of the coverage check. Operators supply the trust domain,
 OIDC issuer address and certificate issuer, and the TPM hashes ConfigMap; the
 example domain and addresses in the site values are not installation defaults.
+Set `controller:spiffe.trustDomain` to the same trust domain, and supply all five
+`controller:spiffe.*Subject` exports with the corresponding namespace-qualified
+SPIFFE IDs. The controller, CAPI managers and CAPD manager use
+`spiffe://DOMAIN/nvke-service/NAMESPACE/SERVICEACCOUNT`; the controller's ID must
+also match `spire:spire-server.adminIDs`. The render check compares these issued
+IDs with the controller chart's tenant RBAC subjects. The controller chart creates
+`nvke-system` for the tenant RBAC ConfigMap.
 
 Cert-manager v1.21.1 uses `crds.enabled` and `crds.keep` for its six templated CRDs.
 SPIRE CRDs 0.6.1 uses `annotations.helm.sh/resource-policy` for its three CRDs.

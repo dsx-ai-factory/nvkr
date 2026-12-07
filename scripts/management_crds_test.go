@@ -14,14 +14,7 @@ import (
 )
 
 func TestManagementCRDOwnership(t *testing.T) {
-	for _, tool := range []string{"bash", "jq", "yq"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			if os.Getenv("NVKR_REQUIRE_SHELL_TOOLS") == "1" {
-				t.Fatal(err)
-			}
-			t.Skipf("requires %s: %v", tool, err)
-		}
-	}
+	requireManagementShellTools(t)
 	const crd = "apiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nmetadata:\n  name: fixtures.example.com\n"
 	for _, tc := range []struct {
 		name    string

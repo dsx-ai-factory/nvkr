@@ -30,7 +30,7 @@ nameOverride: nke-controller
 serviceAccount:
   name: nke-controller
 nvkeSystemNamespace:
-  create: false
+  create: true
 image:
   repository: registry.invalid/nvke-controller
   tag: ""
@@ -92,6 +92,12 @@ profiles:
     digest: ""
 spiffe:
   enabled: true
+  trustDomain: example.org
+  controllerSubject: spiffe://example.org/nvke-service/nke-controller/nke-controller
+  capiManagerSubject: spiffe://example.org/nvke-service/capi-system/capi-manager
+  capiKubeadmControlPlaneManagerSubject: spiffe://example.org/nvke-service/capi-kubeadm-control-plane-system/capi-kubeadm-control-plane-manager
+  capiKubeadmBootstrapManagerSubject: spiffe://example.org/nvke-service/capi-kubeadm-bootstrap-system/capi-kubeadm-bootstrap-manager
+  capdManagerSubject: spiffe://example.org/nvke-service/capd-system/capd-manager
   endpointSocket: unix:///spiffe-workload-api/spire-agent.sock
   spire:
     serverNamespace: spire-server

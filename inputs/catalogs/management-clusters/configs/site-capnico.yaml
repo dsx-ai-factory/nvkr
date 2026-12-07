@@ -18,6 +18,12 @@ spec:
       - controller:imagePullSecrets
       - controller:secrets.dbSecretName
       - controller:nvkeOIDCAuth.issuerURL
+      - controller:spiffe.trustDomain
+      - controller:spiffe.controllerSubject
+      - controller:spiffe.capiManagerSubject
+      - controller:spiffe.capiKubeadmControlPlaneManagerSubject
+      - controller:spiffe.capiKubeadmBootstrapManagerSubject
+      - controller:spiffe.capdManagerSubject
       - nktp:global.clusterName
       - postgres:auth.existingSecret
       - postgres:primary.persistence.storageClass

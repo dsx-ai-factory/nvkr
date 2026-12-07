@@ -43,6 +43,38 @@ check_component_images() {
   [[ $component != temporal ]] || options=(--allow-temporal-0.74.0-tags)
   bash "$script_dir/check-management-rendered-images.sh" ${options[@]+"${options[@]}"} "$inventory" "$output"
 }
+check_controller_auth_mount() {
+  yq -o=json -I=0 '.' "$1" | jq -se '
+    any(.[] | select(.kind == "Deployment"); .spec.template.spec as $pod |
+      [$pod.volumes[] | select(.configMap.name == "nvke-auth-config" and (.configMap.optional // false) == false) | .name] as $volumes |
+      any($pod.containers[]; .name == "nke-controller" and
+        any(.env[]; .name == "AUTH_CONFIG_PATH" and .value == "/etc/nke/auth/auth.yaml") and
+        any(.volumeMounts[]; .mountPath == "/etc/nke/auth" and (.name as $name | $volumes | index($name)) != null)))
+  ' >/dev/null || fail 'controller must mount its required authentication configuration'
+}
+check_spiffe_subjects() {
+  local trust_domain
+  trust_domain=$(yq -r '.global.spire.trustDomain' "$work/data/components/spire/site-values.yaml")
+  [[ $(yq -r '.spiffe.trustDomain' "$work/data/components/controller/site-values.yaml") == "$trust_domain" ]] || fail 'controller and SPIRE trust domains differ'
+  yq -o=json -I=0 '.' "$work/rendered/spire.yaml" | jq -ser --arg domain "$trust_domain" '
+    [.[] | select(.kind == "ClusterSPIFFEID" and (.metadata.name | endswith("-nvke-service")))] |
+    if length != 1 then error("expected one service identity") else .[0].spec end |
+    . as $spec |
+    if .spiffeIDTemplate != "spiffe://{{.TrustDomain}}/nvke-service/{{.PodMeta.Namespace}}/{{.PodSpec.ServiceAccountName}}"
+      then error("unexpected service identity template") else . end |
+    [["nke-controller", "nke-controller"], ["capi-system", "capi-manager"],
+     ["capi-kubeadm-control-plane-system", "capi-kubeadm-control-plane-manager"],
+     ["capi-kubeadm-bootstrap-system", "capi-kubeadm-bootstrap-manager"], ["capd-system", "capd-manager"]][] |
+    . as $identity |
+    if any($spec.namespaceSelector.matchExpressions[]; .key == "kubernetes.io/metadata.name" and .operator == "In" and (.values | index($identity[0])) != null)
+      then "spiffe://" + $domain + "/nvke-service/" + (join("/"))
+      else error("service namespace is not selected") end
+  ' | LC_ALL=C sort > "$work/issued-subjects" || fail 'invalid SPIRE service identity'
+  yq -r 'select(.kind == "ConfigMap" and .data."manifest.yaml" != null) | .data."manifest.yaml"' "$1" |
+    yq -o=json -I=0 '.' | jq -sr '[.[] | .subjects[]? | select(.kind == "User") | .name] | unique[]' |
+    LC_ALL=C sort > "$work/tenant-subjects"
+  cmp "$work/issued-subjects" "$work/tenant-subjects" || fail 'tenant RBAC subjects differ from issued SPIFFE identities'
+}
 for config in "${configs[@]}"; do
   name=$(basename "$config" .yaml)
   work="$scratch/$name"
@@ -121,11 +153,9 @@ for config in "${configs[@]}"; do
       ' >/dev/null || fail 'SPIRE must create only its system namespace'
     fi
     if [[ $component == controller ]]; then
-      yq -o=json -I=0 '.' "$output" | jq -se '
-        any(.[] | select(.kind == "Deployment");
-          any(.spec.template.spec.containers[].env[]; .name == "AUTH_CONFIG_PATH" and .value == "/etc/nke/auth/auth.yaml") and
-          any(.spec.template.spec.volumes[]; .configMap.name == "nvke-auth-config" and (.configMap.optional // false) == false))
-      ' >/dev/null || fail 'controller must require the operator authentication configuration'
+      check_controller_auth_mount "$output"
+      yq 'del(.spec.template.spec.containers[].volumeMounts[] | select(.mountPath == "/etc/nke/auth"))' "$output" > "$work/controller-without-auth-mount.yaml"
+      expect_failure 'controller must mount' 'missing controller auth mount' check_controller_auth_mount "$work/controller-without-auth-mount.yaml"
       yq -r 'select(.kind == "ConfigMap" and .metadata.name == "nvke-controller-config") | .data."config.yaml"' "$output" |
         yq -e '.apiAuth.permissive == false' >/dev/null || fail 'controller authentication must not be permissive'
       yq -o=json -I=0 '.' "$output" | jq -se 'all(.[]; .metadata.annotations["helm.sh/hook"] != "test")' >/dev/null || fail 'controller test hook was not disabled'
@@ -137,6 +167,9 @@ for config in "${configs[@]}"; do
     fi
     rendered+=("$output")
   done
+  check_spiffe_subjects "$work/rendered/controller.yaml"
+  sed 's@nvke-service/nke-controller/nke-controller@nvke-service/nke-controller@g' "$work/rendered/controller.yaml" > "$work/controller-old-subject.yaml"
+  expect_failure 'tenant RBAC subjects differ' 'old controller subject path' check_spiffe_subjects "$work/controller-old-subject.yaml"
   [[ ${#rendered[@]} -gt 0 ]] || fail 'bundle has no rendered components'
   bash "$script_dir/check-management-crds.sh" "${rendered[@]}"
   # Check the reviewed CRD set and each chart's own retention mechanism.

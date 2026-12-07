@@ -15,14 +15,7 @@ import (
 )
 
 func TestManagementImageValues(t *testing.T) {
-	for _, tool := range []string{"bash", "jq", "yq"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			if os.Getenv("NVKR_REQUIRE_SHELL_TOOLS") == "1" {
-				t.Fatal(err)
-			}
-			t.Skipf("requires %s", tool)
-		}
-	}
+	requireManagementShellTools(t)
 	const digest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	const amd64Digest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	const arm64Digest = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"

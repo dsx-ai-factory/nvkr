@@ -85,6 +85,7 @@ spire-server:
               - capi-system
               - capi-kubeadm-control-plane-system
               - capi-kubeadm-bootstrap-system
+              - capd-system
     image:
       registry: ''
       repository: registry.invalid/spire-controller-manager-image

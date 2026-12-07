@@ -14,14 +14,7 @@ import (
 )
 
 func TestManagementChartVersions(t *testing.T) {
-	for _, tool := range []string{"bash", "jq", "yq"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			if os.Getenv("NVKR_REQUIRE_SHELL_TOOLS") == "1" {
-				t.Fatal(err)
-			}
-			t.Skipf("requires %s: %v", tool, err)
-		}
-	}
+	requireManagementShellTools(t)
 	for _, tc := range []struct {
 		name, inventoryVersion, overlayVersion, component string
 		ok                                                bool
