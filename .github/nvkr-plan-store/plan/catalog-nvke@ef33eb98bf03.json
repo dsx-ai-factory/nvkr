@@ -354,7 +354,7 @@
         "sh",
         "-euc",
         {
-          "file": ".github/nvkr-plan-store/scripts/nvke-telemetry-pipeline/vendor@4e08a911908d.sh"
+          "file": ".github/nvkr-plan-store/scripts/nvke-telemetry-pipeline/vendor@e664aff56903.sh"
         }
       ],
       "writeDir": "charts"
@@ -1684,7 +1684,7 @@
         "sh",
         "-euc",
         {
-          "file": ".github/nvkr-plan-store/scripts/nvke-telemetry-pipeline/vendor@4e08a911908d.sh"
+          "file": ".github/nvkr-plan-store/scripts/nvke-telemetry-pipeline/vendor@e664aff56903.sh"
         }
       ]
     },

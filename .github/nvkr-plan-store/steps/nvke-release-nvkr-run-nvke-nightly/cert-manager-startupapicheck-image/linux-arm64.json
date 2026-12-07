@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:ba2b15ce26e6cfa67cedaaaa6ca2eeaace49e1720497d89f05e0fa7e521b28f5",
-  "catalogDigest": "sha256:531acb127eae909a918501cedaba1e5e9d76de99463eaab4dba98097d7b8e6aa",
+  "catalogDigest": "sha256:c2f56934f2011bb123c6a9967d7b0ea7ea3c4ef5cf744cf80634804cf23bed67",
   "components": [
     "cert-manager-startupapicheck-image"
   ],

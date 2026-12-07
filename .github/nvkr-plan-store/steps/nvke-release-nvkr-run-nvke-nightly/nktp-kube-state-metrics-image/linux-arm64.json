@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:c1c903f32e37e478355cd42668c054ab4021e19e5e5e17e617f5b24d5a87b17d",
-  "catalogDigest": "sha256:531acb127eae909a918501cedaba1e5e9d76de99463eaab4dba98097d7b8e6aa",
+  "catalogDigest": "sha256:c2f56934f2011bb123c6a9967d7b0ea7ea3c4ef5cf744cf80634804cf23bed67",
   "components": [
     "nktp-kube-state-metrics-image"
   ],

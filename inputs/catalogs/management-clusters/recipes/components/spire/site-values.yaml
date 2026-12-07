@@ -9,6 +9,9 @@ global:
       strictMode: false
     trustDomain: example.org
     jwtIssuer: https://nke.site-controller.internal
+    namespaces:
+      system:
+        create: true
   installAndUpgradeHooks:
     enabled: false
   deleteHooks:

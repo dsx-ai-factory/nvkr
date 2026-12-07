@@ -1,3 +1,5 @@
+target_arch={{.Arch}}
+case "$target_arch" in amd64|arm64) ;; *) echo 'Unsupported Helm target architecture' >&2; exit 1 ;; esac
 case "$(uname -m)" in
   x86_64) arch=amd64; digest=c306b46f719b0a4da32d0f78ee21bf90ce8d602f15b22ab753f0674d1670a7f3 ;;
   aarch64) arch=arm64; digest=564de2191b881e9f71b5606b25345821ea1682f06ab90499d3ab22b530176da1 ;;
@@ -30,3 +32,14 @@ awk '/^- name: / { name=$3 } /^  version: / { print "nktp/charts/" name "-" $2 "
 printf '%s\n' nktp/charts/*.tgz | LC_ALL=C sort > /tmp/nktp-vendored-archives.txt
 cmp /tmp/nktp-locked-archives.txt /tmp/nktp-vendored-archives.txt
 sha256sum -c /tmp/nktp-dependency-checksums.txt
+# Dependency resolution uses the utility host; packaging uses the target.
+if [ "$target_arch" != "$arch" ]; then
+  case "$target_arch" in
+    amd64) digest=c306b46f719b0a4da32d0f78ee21bf90ce8d602f15b22ab753f0674d1670a7f3 ;;
+    arm64) digest=564de2191b881e9f71b5606b25345821ea1682f06ab90499d3ab22b530176da1 ;;
+  esac
+  curl --fail --location --max-time 120 --output /tmp/helm-target.tar.gz "https://get.helm.sh/helm-v4.2.4-linux-$target_arch.tar.gz"
+  printf '%s  %s\n' "$digest" /tmp/helm-target.tar.gz | sha256sum -c -
+  tar --no-same-owner -xzf /tmp/helm-target.tar.gz -C /tmp "linux-$target_arch/helm"
+  cp "/tmp/linux-$target_arch/helm" .nvkr-tools/helm
+fi

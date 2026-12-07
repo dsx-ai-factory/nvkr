@@ -28,6 +28,7 @@ func TestManagementCRDOwnership(t *testing.T) {
 		renders []string
 		ok      bool
 	}{
+		{"List containing CRD", []string{"apiVersion: v1\nkind: List\nitems:\n  - apiVersion: apiextensions.k8s.io/v1\n    kind: CustomResourceDefinition\n    metadata: {name: fixtures.example.com}\n"}, false},
 		{"single owner", []string{crd}, true},
 		{"distinct owners", []string{crd, strings.ReplaceAll(crd, "fixtures", "others")}, true},
 		{"chart without CRDs", []string{"apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: fixture\n"}, true},

@@ -22,6 +22,7 @@ for rendered in "$@"; do
     if any(.[] | select(. != null);
       type != "object" or (.apiVersion | type != "string") or (.kind | type != "string"))
     then error("rendered document is not a Kubernetes resource") else . end |
+    if any(.[]; .kind == "List") then error("Kubernetes Lists are unsupported") else . end |
     [.[] | select(.kind == "CustomResourceDefinition") |
       {name: .metadata.name, apiVersion: .apiVersion,
        conversion: (.spec.conversion.strategy // "None")}] |

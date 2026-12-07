@@ -105,7 +105,29 @@ for config in "${configs[@]}"; do
     # cluster-values.yaml restores exported fixture values for this render only.
     helm template "$component" "$charts/$component.tgz" --namespace "$namespace" --include-crds -f "$values" -f "$folder/cluster-values.yaml" > "$output"
     check_component_images "$component" "$output"
+    if [[ $component == nktp ]]; then
+      cluster_name=$(yq -r '.global.clusterName' "$work/data/components/nktp/site-values.yaml")
+      yq -o=json -I=0 '.' "$output" | jq -se --arg cluster "$cluster_name" '
+        [.. | objects | select(.name? == "K8S_CLUSTER_NAME")] as $env |
+        ($env | length == 5 and all(.[]; .value == $cluster and .valueFrom == null)) and
+        all(.[] | select(.kind == "OpenTelemetryCollector") | .spec.config.exporters | to_entries[];
+          if (.key | startswith("otlp")) then
+            (.key | startswith("otlp_grpc")) and (.value.endpoint | type == "string" and length > 0)
+          else true end)' >/dev/null || fail 'NKTP cluster-name or exporter contract differs'
+    fi
+    if [[ $component == spire ]]; then
+      yq -o=json -I=0 '.' "$output" | jq -se '
+        [.[] | select(.kind == "Namespace") | .metadata.name] == ["spire-system"]
+      ' >/dev/null || fail 'SPIRE must create only its system namespace'
+    fi
     if [[ $component == controller ]]; then
+      yq -o=json -I=0 '.' "$output" | jq -se '
+        any(.[] | select(.kind == "Deployment");
+          any(.spec.template.spec.containers[].env[]; .name == "AUTH_CONFIG_PATH" and .value == "/etc/nke/auth/auth.yaml") and
+          any(.spec.template.spec.volumes[]; .configMap.name == "nvke-auth-config" and (.configMap.optional // false) == false))
+      ' >/dev/null || fail 'controller must require the operator authentication configuration'
+      yq -r 'select(.kind == "ConfigMap" and .metadata.name == "nvke-controller-config") | .data."config.yaml"' "$output" |
+        yq -e '.apiAuth.permissive == false' >/dev/null || fail 'controller authentication must not be permissive'
       yq -o=json -I=0 '.' "$output" | jq -se 'all(.[]; .metadata.annotations["helm.sh/hook"] != "test")' >/dev/null || fail 'controller test hook was not disabled'
       # The same patched archive must preserve the upstream default for callers
       # that omit tests.enabled. Remove our override before the control render.

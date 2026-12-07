@@ -18,6 +18,7 @@ spec:
       - controller:imagePullSecrets
       - controller:secrets.dbSecretName
       - controller:nvkeOIDCAuth.issuerURL
+      - nktp:global.clusterName
       - postgres:auth.existingSecret
       - postgres:primary.persistence.storageClass
       - spire:global.spire.trustDomain

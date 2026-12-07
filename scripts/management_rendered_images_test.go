@@ -41,6 +41,7 @@ artifacts:
 		name, inventory, rendered string
 		ok                        bool
 	}{
+		{"ConfigMap image data is not a workload", inventory, "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: fixture}\ndata: {image: arbitrary-text}\n", true},
 		{"bound digest", inventory, pod + image, true},
 		{"tag alongside bound digest", inventory, pod + "registry.example.com/server:v0.23.0@" + digest, true},
 		{"registry port with tag and digest", strings.ReplaceAll(inventory, "registry.example.com", "registry.example.com:5000"), pod + "registry.example.com:5000/server:v0.23.0@" + digest, true},

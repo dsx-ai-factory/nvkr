@@ -83,7 +83,8 @@ alongside the matching digest is accepted. Images assembled in
 ConfigMap strings or scripts also require chart-specific checks.
 
 The [CRD ownership check](../../../scripts/check-management-crds.sh) rejects
-duplicate CRD names across chart renders and CRDs with conversion webhooks.
+duplicate CRD names across chart renders, CRDs with conversion webhooks and
+Kubernetes List documents.
 The catalog check compares each chart with `testdata/crd-contracts.yaml`,
 including its exact CRD names and retention mechanism.
 
@@ -127,6 +128,17 @@ The prepared site PostgreSQL, Temporal and SPIRE values come from
 [NVKE's draft catalog](https://github.com/dsx-ai-factory/nvke/tree/42ce4803d9ce396d875a8ea5e605bb41938a10cd/aicr-catalog),
 with credential references and inventory-filled image fields. They target chart
 versions 18.5.15, 0.74.0 and 0.30.1 respectively. They do not select a seed database.
+
+Controller API authentication is enforced (`apiAuth.enabled: true`,
+`permissive: false`). Before installing the controller, operators create
+`nvke-auth-config` in `nke-controller` with an `auth.yaml` authentication
+configuration containing their accepted audiences, issuers and JWKS settings.
+The chart mounts this operator-managed ConfigMap; it does not create credentials
+or choose trusted issuers. An absent configuration prevents startup.
+
+Operators supply `nktp:global.clusterName` at installation. The chart injects
+`K8S_CLUSTER_NAME` directly into its collectors; no `nktp-cluster` ConfigMap is
+required. `management-site` is a fixture name.
 
 Operators create `nvke-postgresql` in namespace `postgres`, with the
 `postgres-password` key, and `temporal-postgresql-default` and

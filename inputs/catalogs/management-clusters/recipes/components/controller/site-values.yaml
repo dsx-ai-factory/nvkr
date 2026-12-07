@@ -5,7 +5,7 @@
 # The catalog patch exposes this switch; disable the unpinned BusyBox test hook.
 namespaceOverride: nke-controller
 apiAuth:
-  enabled: false
+  enabled: true
   permissive: false
 supportedInfraProviders: nico,infra
 capi:

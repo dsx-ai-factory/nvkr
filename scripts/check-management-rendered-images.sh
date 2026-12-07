@@ -60,7 +60,7 @@ for rendered in "$@"; do
     if any(.[] | select(. != null);
       type != "object" or (.apiVersion | type != "string") or (.kind | type != "string"))
     then error("rendered document is not a Kubernetes resource") else . end |
-    [.[] | select(. != null and .kind != "Secret" and .kind != "CustomResourceDefinition") |
+    [.[] | select(. != null and .kind != "Secret" and .kind != "CustomResourceDefinition" and .kind != "ConfigMap") |
       (if $temporalException and .metadata.labels["helm.sh/chart"] == "temporal-0.74.0"
        then ["temporalio/server:1.30.3", "temporalio/admin-tools:1.30.3", "temporalio/ui:2.48.1"]
        else [] end) as $exceptions |

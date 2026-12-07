@@ -18839,8 +18839,8 @@
           "nvkr-run-nvke",
           "nvkr-run-nvke-nightly"
         ],
-        "file": "plan/catalog-nvke@343bb7cb20ac.json",
-        "sha256": "sha256:343bb7cb20ac49c9eabf61bb28ca19e9d5814519ec05bd62d9d96d6dcc3e4b5f"
+        "file": "plan/catalog-nvke@ef33eb98bf03.json",
+        "sha256": "sha256:ef33eb98bf03b6e6d8b61f8062af95c2f52b89f02465d2b4803dd8c248b53dfd"
       }
     ],
     "plan/catalog-runtime-dependencies": [
@@ -19781,15 +19781,6 @@
           "nvkr-run-nvke",
           "nvkr-run-nvke-nightly"
         ],
-        "file": "scripts/nvke-telemetry-pipeline/vendor@4e08a911908d.sh",
-        "sha256": "sha256:4e08a911908d90c30e46ce4b545c66c310c29c5aed263c0da743cf90803f2523"
-      },
-      {
-        "bundles": [
-          "nvkr-dev",
-          "nvkr-run-nvke",
-          "nvkr-run-nvke-nightly"
-        ],
         "file": "scripts/nvke-telemetry-pipeline/vendor@51e05aaa25f5.sh",
         "sha256": "sha256:51e05aaa25f587d57a10ba7410cacd26f73c85a1a1ca99c41aec1f931918598a"
       },
@@ -19801,6 +19792,15 @@
         ],
         "file": "scripts/nvke-telemetry-pipeline/vendor@afb3c5efa11c.sh",
         "sha256": "sha256:afb3c5efa11c62fa33414f8adb10ede204fc18b59efcaf11d711e57edb7410cf"
+      },
+      {
+        "bundles": [
+          "nvkr-dev",
+          "nvkr-run-nvke",
+          "nvkr-run-nvke-nightly"
+        ],
+        "file": "scripts/nvke-telemetry-pipeline/vendor@e664aff56903.sh",
+        "sha256": "sha256:e664aff5690380c13ecb2e99349b7b652c29a5ae0585ae49f8b6de8f9e0e9b11"
       }
     ],
     "scripts/nvke/vendor": [
@@ -20186,7 +20186,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/aicr-inventory/linux-amd64.json",
-        "sha256": "sha256:6407dbe83f5d889f8820f07697f78b58440ffbfbeb4c5953129a61a03c8b2894"
+        "sha256": "sha256:eb2320a5862424486333358e5401e12efeeb31a6df47202d57ffbca0c922ef73"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm/linux-arm64": [
@@ -20222,7 +20222,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/capi-controller-image-arm64/linux-arm64.json",
-        "sha256": "sha256:a968afca173fdd1cd7bc97b691553cd85f44752c3238f6b87b9555a032938109"
+        "sha256": "sha256:18e288cb352cca09910926f69267be4dd23f3ee39059e4b840fe44b1dc595934"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/capi-controller-image/linux-amd64": [
@@ -20231,7 +20231,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/capi-controller-image/linux-amd64.json",
-        "sha256": "sha256:9cec6644d0755fe922023e9358dbeed165663e16da2245c3400871f3982cda8e"
+        "sha256": "sha256:fcf9e6cd256f456ff97e186d88b04a19ed4a7c8229412575ec67a08041b2f89c"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/capi-kubeadm-bootstrap-image-arm64/linux-arm64": [
@@ -20240,7 +20240,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/capi-kubeadm-bootstrap-image-arm64/linux-arm64.json",
-        "sha256": "sha256:744be03ca301f91bb8eff555333d474ff67e61e46bd64350e82c38f46132ad3f"
+        "sha256": "sha256:058edc06b1c1309fdfb310254c557a46d6974a0c3ce508ee2a46c0020329261a"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/capi-kubeadm-bootstrap-image/linux-amd64": [
@@ -20249,7 +20249,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/capi-kubeadm-bootstrap-image/linux-amd64.json",
-        "sha256": "sha256:9cb3b738b58bc57e980faa6ad58aa56e6e70eb8a9f445276f4f3bac64a0987f3"
+        "sha256": "sha256:9f2ae7faa04768275bfd22e481f506de2712dd831c9aa764985892ec5a890472"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/capi-kubeadm-control-plane-image-arm64/linux-arm64": [
@@ -20258,7 +20258,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/capi-kubeadm-control-plane-image-arm64/linux-arm64.json",
-        "sha256": "sha256:dc1fb9bd09c698adda4fa14302dfe67457e7ae75b24b40d180bfa212e5a789fc"
+        "sha256": "sha256:2f699f3ce3c075a3f33c5da4f216b7986710319711881bda1dcb6a0f466e9284"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/capi-kubeadm-control-plane-image/linux-amd64": [
@@ -20267,7 +20267,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/capi-kubeadm-control-plane-image/linux-amd64.json",
-        "sha256": "sha256:240e15a1f2df5f0125c183e5041611432ca9b2f734dc9533e4f4a7fc9c88d90a"
+        "sha256": "sha256:448b70a4d3450a7098c6349c6257f67f37f651f2279561e4cd96b77eb8240e23"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/capnico-chart/linux-amd64": [
@@ -20285,7 +20285,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/capnico-controller/linux-amd64.json",
-        "sha256": "sha256:005402bf18fa7ff7866b355b05b146088b46c8c97ac45ffdbb9f00d8bf44ccc1"
+        "sha256": "sha256:f2887c798c68a91169c9e5a38c0db63cd058c17107fc01420172bb74af1923d0"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/capnico-controller/linux-arm64": [
@@ -20294,7 +20294,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/capnico-controller/linux-arm64.json",
-        "sha256": "sha256:dae8ea752a4ec3aaad2e31651725c2759e5bbb8c36eaf785bc1809a05dedffd6"
+        "sha256": "sha256:6867f980862819ff34d2ce1fa62ca6a8d05284c52501c84c0ade6a133e737364"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/cert-manager-acmesolver-image/linux-amd64": [
@@ -20303,7 +20303,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/cert-manager-acmesolver-image/linux-amd64.json",
-        "sha256": "sha256:452f6edb11a72daabe38551baa42acfca0fd7652a1ec51a23e79e5d23b41cdd5"
+        "sha256": "sha256:cea0643b65e81e226700f57d5feaba39ccd81093ad9b17ef9dc831fe0d8664f3"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/cert-manager-acmesolver-image/linux-arm64": [
@@ -20312,7 +20312,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/cert-manager-acmesolver-image/linux-arm64.json",
-        "sha256": "sha256:45957482072a9833a4abe7130e874f70b7230d6c7fdfe07f59016a9f31cc3b20"
+        "sha256": "sha256:8fbbd0678fe33d2242da82e85d18cc15b85c2b58ffa396f642a023fe1862438a"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/cert-manager-cainjector-image/linux-amd64": [
@@ -20321,7 +20321,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/cert-manager-cainjector-image/linux-amd64.json",
-        "sha256": "sha256:c2310c1c2ce220ef951b05670a7f0a5442a10c07b786a32f7f9fee2c16a190ed"
+        "sha256": "sha256:87a7cec554ee324c0240a6cd29077b19d1506f59e219825083ffaa1a5203aaa1"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/cert-manager-cainjector-image/linux-arm64": [
@@ -20330,7 +20330,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/cert-manager-cainjector-image/linux-arm64.json",
-        "sha256": "sha256:5aa940d4d6513a995d0bc85f6408bafb50e512eef4acb40d3be98b0752b8463e"
+        "sha256": "sha256:26250d67630aa8b8f71ed73fbe6927e354e4daf59169bf8ef4eb2bfe206a6d98"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/cert-manager-controller-image/linux-amd64": [
@@ -20339,7 +20339,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/cert-manager-controller-image/linux-amd64.json",
-        "sha256": "sha256:4aae28717989ed85dfa88171acf8f9eef1055168226c1ec447550dcc68e90a7b"
+        "sha256": "sha256:d28daf2bdb7e2b94311191f17a69d0fb0b01aab409c2b566667fbd349821638a"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/cert-manager-controller-image/linux-arm64": [
@@ -20348,7 +20348,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/cert-manager-controller-image/linux-arm64.json",
-        "sha256": "sha256:512b80c0880ba3d37b3a1d72d7ac924ba2400a254a9e334c5c8c2d052d492aa9"
+        "sha256": "sha256:9718f54be538b0de7674c7e8a8c5ae990543863f77226babc060608cc62cbd0f"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/cert-manager-startupapicheck-image/linux-amd64": [
@@ -20357,7 +20357,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/cert-manager-startupapicheck-image/linux-amd64.json",
-        "sha256": "sha256:d140c9929ae06e305406429b22b28650798093ae9c9de78459a0997974191837"
+        "sha256": "sha256:a3d8bb940cb0f314693da9346a6bb51dfc44c91781150926103b09a0190ede4f"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/cert-manager-startupapicheck-image/linux-arm64": [
@@ -20366,7 +20366,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/cert-manager-startupapicheck-image/linux-arm64.json",
-        "sha256": "sha256:cc075c48532e621f20f4a2b521e1b50fbda55439d3a18898fb02da683af45e81"
+        "sha256": "sha256:9574682aeeca9f10cb02f0387127974f4f7185672be9e85c5c317fdb9187f056"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/cert-manager-webhook-image/linux-amd64": [
@@ -20375,7 +20375,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/cert-manager-webhook-image/linux-amd64.json",
-        "sha256": "sha256:98920fc6520f0eb8778f7c4ae98d597e5589693405d10b37623300601b31dbe6"
+        "sha256": "sha256:0adaf8110536579b21d1741917c2ec34e0d2b965f5227f0a2861e252eeba327b"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/cert-manager-webhook-image/linux-arm64": [
@@ -20384,7 +20384,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/cert-manager-webhook-image/linux-arm64.json",
-        "sha256": "sha256:11ae6f2556635be6fd7b0e0f62a58b7149dc5088d30292f2039dcfcebdc44e95"
+        "sha256": "sha256:96c71e897bf17e3b2265fa9494f5a9864e4d4ad0c2abd0946ef5343665d31805"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/cert-manager/linux-amd64": [
@@ -20393,7 +20393,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/cert-manager/linux-amd64.json",
-        "sha256": "sha256:73ada9bdb1fbdcbcd29d2cfbf3a9395e52433724c7dd3656e6eb49f0b25ad0ad"
+        "sha256": "sha256:bd2c11e0c37c49e7940323351ed04ca66051893c8f43bdf5fefc30f0c57fea21"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/cluster-api-provider-provisioned/linux-amd64": [
@@ -20402,7 +20402,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/cluster-api-provider-provisioned/linux-amd64.json",
-        "sha256": "sha256:930faeab76b6fde39908d6bf388c126e8997fc8bcda763fde47f09b7435f3c2f"
+        "sha256": "sha256:a7e8d67349788e7679e64831aa72b89e07728340386c72f47c80adb9c8de4a9d"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/cluster-api-provider-provisioned/linux-arm64": [
@@ -20411,7 +20411,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/cluster-api-provider-provisioned/linux-arm64.json",
-        "sha256": "sha256:6794361673e771b859c21d13d2e61135b1285abeefac590bec7a1bc482971e99"
+        "sha256": "sha256:c397c35bb5235cf5a4dc8ecdbdb0ad00c1bb62dc11ced51b62e5e8175ce8d014"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/controller-chart/linux-amd64": [
@@ -20420,7 +20420,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/controller-chart/linux-amd64.json",
-        "sha256": "sha256:44328adc26636ea6c4ca2e482bcfd4cf8f49932da246b2ce3ea4dff2fb940d91"
+        "sha256": "sha256:cd609f1ab8f299db9d47d02bcd0163c18ba7cb3851103117eab39eb7b97e89d9"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/controller-profiles/linux-amd64": [
@@ -20429,7 +20429,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/controller-profiles/linux-amd64.json",
-        "sha256": "sha256:0af7f3ca635b48c280524da21b0ff046051eea901b1d300bdebb9d7135b32195"
+        "sha256": "sha256:1bbab5dd119c007ac56961897cef0691412eabce2f4a95ab668990a3ec486f4d"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/controller-profiles/linux-arm64": [
@@ -20438,7 +20438,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/controller-profiles/linux-arm64.json",
-        "sha256": "sha256:84757b766b9c0e4a9aac284a7886cc4be9aecedaa1da9d4f9e506db9a949eb76"
+        "sha256": "sha256:78b484ec8e3d2dff16250e209684d66467d9e5c7907738015ece76c9e08bb0c2"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/csi-node-driver-registrar-image/linux-amd64": [
@@ -20528,7 +20528,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nktp-collector-image/linux-amd64.json",
-        "sha256": "sha256:3a46e54113d24d5970f1de40187bc13eaca1291ede518c8af38750e6a67f4ad4"
+        "sha256": "sha256:fd62f5772d7d9a735fa532dcba7dc0ee01a9631358992f0a264ad8f96583eeb7"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nktp-collector-image/linux-arm64": [
@@ -20537,7 +20537,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nktp-collector-image/linux-arm64.json",
-        "sha256": "sha256:d25fd3b9e8c11fe164f1a019c3f37a95a7912620dae80011ed08b57a81f9df1b"
+        "sha256": "sha256:d640e8ddb73a992907b6d80e5eeb49815cbfb02e18306147a055527a6482b546"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nktp-kube-state-metrics-image/linux-amd64": [
@@ -20546,7 +20546,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nktp-kube-state-metrics-image/linux-amd64.json",
-        "sha256": "sha256:6ccc05b39bb6ff9b61d2ef9dd6f7a24f2a16434eab3ba3e0aae2fc86535cb09e"
+        "sha256": "sha256:d6d8f98608eb1a6c50be1705e8ec1356c076b79ef1222c81525c0f2860212413"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nktp-kube-state-metrics-image/linux-arm64": [
@@ -20555,7 +20555,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nktp-kube-state-metrics-image/linux-arm64.json",
-        "sha256": "sha256:cb93bc6d2c083187d8164fb51b511a5f8ae35287862cc58680fa8d75523d184a"
+        "sha256": "sha256:808abdf5196138dc757c1bcefa4d16f28b499dd06d0fd120f3bff7f41101f14d"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nktp-kubectl-image/linux-amd64": [
@@ -20564,7 +20564,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nktp-kubectl-image/linux-amd64.json",
-        "sha256": "sha256:020433e92271574c84ea819b6473018526fad8167e0753f373d9dd793277b092"
+        "sha256": "sha256:4d0d02d604c008da71548f619e0d522361d867c90e58424939ec02455bed70e2"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nktp-kubectl-image/linux-arm64": [
@@ -20573,7 +20573,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nktp-kubectl-image/linux-arm64.json",
-        "sha256": "sha256:7faeae70af22619d982f54f29c47e3121e408a79ab0882843dc76d99e22c9d6b"
+        "sha256": "sha256:d28dcd7fca9c9a8b087df1b7303db995f8c19d25b400382dcdf594f00851f8ec"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nktp-lgtm-image/linux-amd64": [
@@ -20582,7 +20582,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nktp-lgtm-image/linux-amd64.json",
-        "sha256": "sha256:b29fe5eb43aeb2a062b030f849cf098a5366eefc5fa2b21b7feadf4be5e97571"
+        "sha256": "sha256:265c93544bc7aae07fbc037454c9695fcfa857e41f4190f6d7a3158d44045723"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nktp-lgtm-image/linux-arm64": [
@@ -20591,7 +20591,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nktp-lgtm-image/linux-arm64.json",
-        "sha256": "sha256:7b6ff6b31f514d1a225a201f4c89303295bc6c5e6501b9bacd0b6724a9818f9d"
+        "sha256": "sha256:e604af81891bde7ccb4a835574a7f9f97345f702c734c13dd395396f53ef5eed"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nktp-metrics-server-image/linux-amd64": [
@@ -20600,7 +20600,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nktp-metrics-server-image/linux-amd64.json",
-        "sha256": "sha256:0762ee58076d4894b7624a24466871c0721a39d6cd7d53fc0d915ada00d599ff"
+        "sha256": "sha256:2bae17a72aadf9d6c5e77b234954e9f1137f7414dca70fd683ecf189d279ee98"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nktp-metrics-server-image/linux-arm64": [
@@ -20609,7 +20609,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nktp-metrics-server-image/linux-arm64.json",
-        "sha256": "sha256:5234ac66de0a92ac0afb9423c85016252326036756bda05ba779d84fe0e66523"
+        "sha256": "sha256:fa4b34196d4fa3c9ddb425a47fe76fa62a339fc5db3e39ebcf7cbf733dc1b7cf"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nktp-node-exporter-image/linux-amd64": [
@@ -20618,7 +20618,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nktp-node-exporter-image/linux-amd64.json",
-        "sha256": "sha256:52fb423ffb4ee3537db31bdd76ceeadbde881c5e3e52a5e815be32aa76c742db"
+        "sha256": "sha256:be710c2862463841c502efd10bc901596b8f72ee6ef0b15a47272e327d266973"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nktp-node-exporter-image/linux-arm64": [
@@ -20627,7 +20627,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nktp-node-exporter-image/linux-arm64.json",
-        "sha256": "sha256:099faf176644bd1e9bc4757690593d2d4d7867ced7cec34bc3b9ce99b5cc820a"
+        "sha256": "sha256:fd0e32470441579cebad6e2eecca65272c91943c104e25349eb83edf857b9fe4"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nktp-operator-image/linux-amd64": [
@@ -20636,7 +20636,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nktp-operator-image/linux-amd64.json",
-        "sha256": "sha256:55b7a12b15badfbaca3ce0e3b750a95e7e2d257719016ce566c5f04dcb05e139"
+        "sha256": "sha256:5a2116879f3861fbf8cc527f70320d198f2d8f250d9a59cc70b6d89ab461bca4"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nktp-operator-image/linux-arm64": [
@@ -20645,7 +20645,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nktp-operator-image/linux-arm64.json",
-        "sha256": "sha256:9b2b498cba82c6e9ddfc5fbbf0436e85c3d72c544524779c07a9a14cd4b6c042"
+        "sha256": "sha256:5558971ca7cadd32efeafa6e13dc2eaea77d4d3779f6695e8a678e39261000ab"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nktp-target-allocator-image/linux-amd64": [
@@ -20654,7 +20654,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nktp-target-allocator-image/linux-amd64.json",
-        "sha256": "sha256:c7ffb0a53a26172e320009b559651ae25b0ebfb3dca481d5aeec7e3b1d900234"
+        "sha256": "sha256:db62a72673dd71ac7afa8141ae71456dd5545729188cb9ae02cf8c6a39f5089f"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nktp-target-allocator-image/linux-arm64": [
@@ -20663,7 +20663,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nktp-target-allocator-image/linux-arm64.json",
-        "sha256": "sha256:44deb7e916801eb6a92461c84ced46b1b71079ebf88c8e33a3a204fccf1f546d"
+        "sha256": "sha256:36e998e6f0eb1148d11b5b7f77dd7653ba8629065d80807d33ecc053f166e080"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nktp/linux-amd64": [
@@ -20672,7 +20672,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nktp/linux-amd64.json",
-        "sha256": "sha256:ca1301d9306ddba1aa42e859c2026cc6b1b8fd2855e2ad45adc1f200c040580e"
+        "sha256": "sha256:eb6b2903bc57cf22d3911bc430574c70491a757f6e468217f9da2bc1882fd9b4"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nvke-controller/linux-amd64": [
@@ -20681,7 +20681,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nvke-controller/linux-amd64.json",
-        "sha256": "sha256:c3a02e8b55a95fe85503b98f760da76de6027fc197f751056b19cc9bdbd98bab"
+        "sha256": "sha256:3f89d4819c197e75c7f6ce0c80c5260fb6b6a16c2d356f455e16be5e5ad20c9c"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nvke-controller/linux-arm64": [
@@ -20690,7 +20690,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nvke-controller/linux-arm64.json",
-        "sha256": "sha256:a463fc2a78bb2fd0dadc022a8e81c29d99ab00f9482cf94698ac510b61b5fc78"
+        "sha256": "sha256:8afeaa15acdb1f74c9f07c1395ae0db5b3414c0ca3dcc31a4d4cbd2a520dc9af"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nvke-node-fde-amd64/linux-amd64": [
@@ -20771,7 +20771,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nvkectl-linux-arm64/linux-arm64.json",
-        "sha256": "sha256:0357d45e39c3995287998fddabcb65f9b3c6af87c315bdbaa16732eeb45299f0"
+        "sha256": "sha256:786ad594463f5f905718e2755578647f85ea87564ef5f4cc4993e022dfcb2a57"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/nvkectl/linux-amd64": [
@@ -20780,7 +20780,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/nvkectl/linux-amd64.json",
-        "sha256": "sha256:c0e80903a7e9f5fba2852d47b53f5d5a47f3ba3d18d5a6b4120f7aa60437e7d2"
+        "sha256": "sha256:99a1d8281d758baafae9061e16a3c667a6b8e3b35350c474c7f911f5fb7911c7"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/operator-tools-linux-arm64/linux-arm64": [
@@ -20825,7 +20825,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/postgresql/linux-amd64.json",
-        "sha256": "sha256:b0050b8aba567ba39985e04f389d74e881c5410ca888a544bd9c039f637bec8f"
+        "sha256": "sha256:24a95055305e4f0e7b6f99808de9fa85be8cc0b3d4efb6d0d6da411bd2ce3964"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/spiffe-csi-image/linux-amd64": [
@@ -20906,7 +20906,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/spire-crds/linux-amd64.json",
-        "sha256": "sha256:6fb296d19621eaed985d9eee2246aa12f9d3d541de73129d11cd12c4e49f0f20"
+        "sha256": "sha256:4afe3c88b5dbeb711ed1b69524e2e85e98b1f1ab17130d5de642f2e06ac9b9a1"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/spire-oidc-image/linux-amd64": [
@@ -21023,7 +21023,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/spire/linux-amd64.json",
-        "sha256": "sha256:0e4beeb5530d94d6a3ed4aa7457549a7277d6f8d6729b582529ae7e29bfe1d0f"
+        "sha256": "sha256:5a89f062a31ce2ee01687e96c97ebf64ae95e317b34cff6025a7f419638fe897"
       }
     ],
     "steps/nvke-release-nvkr-run-nvke-nightly/temporal-admin-tools-image/linux-amd64": [
@@ -21086,7 +21086,7 @@
           "nvkr-run-nvke-nightly"
         ],
         "file": "steps/nvke-release-nvkr-run-nvke-nightly/temporal/linux-amd64.json",
-        "sha256": "sha256:b7ba746f8122dbf2a8bae087fa951e92edf4de0a7dc8ffae5f93bfcc2bd2c8bc"
+        "sha256": "sha256:dd29855def45832a806520b8c5be69115e14f3c0420a2d7f73fa4e173f85c805"
       }
     ],
     "steps/nvke-release/aicr-inventory/linux-amd64": [
@@ -21095,7 +21095,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/aicr-inventory/linux-amd64.json",
-        "sha256": "sha256:412021224800ab8b265da0dbb58c6534cb4a0095aa3d0d2d223e9beda75ccf84"
+        "sha256": "sha256:8ddbf6f33bd076688cb852ba4fdb517439039b0cf5538244b5529512866bd139"
       }
     ],
     "steps/nvke-release/aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm/linux-arm64": [
@@ -21131,7 +21131,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/capi-controller-image-arm64/linux-arm64.json",
-        "sha256": "sha256:a968afca173fdd1cd7bc97b691553cd85f44752c3238f6b87b9555a032938109"
+        "sha256": "sha256:18e288cb352cca09910926f69267be4dd23f3ee39059e4b840fe44b1dc595934"
       }
     ],
     "steps/nvke-release/capi-controller-image/linux-amd64": [
@@ -21140,7 +21140,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/capi-controller-image/linux-amd64.json",
-        "sha256": "sha256:9cec6644d0755fe922023e9358dbeed165663e16da2245c3400871f3982cda8e"
+        "sha256": "sha256:fcf9e6cd256f456ff97e186d88b04a19ed4a7c8229412575ec67a08041b2f89c"
       }
     ],
     "steps/nvke-release/capi-kubeadm-bootstrap-image-arm64/linux-arm64": [
@@ -21149,7 +21149,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/capi-kubeadm-bootstrap-image-arm64/linux-arm64.json",
-        "sha256": "sha256:744be03ca301f91bb8eff555333d474ff67e61e46bd64350e82c38f46132ad3f"
+        "sha256": "sha256:058edc06b1c1309fdfb310254c557a46d6974a0c3ce508ee2a46c0020329261a"
       }
     ],
     "steps/nvke-release/capi-kubeadm-bootstrap-image/linux-amd64": [
@@ -21158,7 +21158,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/capi-kubeadm-bootstrap-image/linux-amd64.json",
-        "sha256": "sha256:9cb3b738b58bc57e980faa6ad58aa56e6e70eb8a9f445276f4f3bac64a0987f3"
+        "sha256": "sha256:9f2ae7faa04768275bfd22e481f506de2712dd831c9aa764985892ec5a890472"
       }
     ],
     "steps/nvke-release/capi-kubeadm-control-plane-image-arm64/linux-arm64": [
@@ -21167,7 +21167,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/capi-kubeadm-control-plane-image-arm64/linux-arm64.json",
-        "sha256": "sha256:dc1fb9bd09c698adda4fa14302dfe67457e7ae75b24b40d180bfa212e5a789fc"
+        "sha256": "sha256:2f699f3ce3c075a3f33c5da4f216b7986710319711881bda1dcb6a0f466e9284"
       }
     ],
     "steps/nvke-release/capi-kubeadm-control-plane-image/linux-amd64": [
@@ -21176,7 +21176,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/capi-kubeadm-control-plane-image/linux-amd64.json",
-        "sha256": "sha256:240e15a1f2df5f0125c183e5041611432ca9b2f734dc9533e4f4a7fc9c88d90a"
+        "sha256": "sha256:448b70a4d3450a7098c6349c6257f67f37f651f2279561e4cd96b77eb8240e23"
       }
     ],
     "steps/nvke-release/capnico-chart/linux-amd64": [
@@ -21194,7 +21194,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/capnico-controller/linux-amd64.json",
-        "sha256": "sha256:005402bf18fa7ff7866b355b05b146088b46c8c97ac45ffdbb9f00d8bf44ccc1"
+        "sha256": "sha256:f2887c798c68a91169c9e5a38c0db63cd058c17107fc01420172bb74af1923d0"
       }
     ],
     "steps/nvke-release/capnico-controller/linux-arm64": [
@@ -21203,7 +21203,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/capnico-controller/linux-arm64.json",
-        "sha256": "sha256:dae8ea752a4ec3aaad2e31651725c2759e5bbb8c36eaf785bc1809a05dedffd6"
+        "sha256": "sha256:6867f980862819ff34d2ce1fa62ca6a8d05284c52501c84c0ade6a133e737364"
       }
     ],
     "steps/nvke-release/cert-manager-acmesolver-image/linux-amd64": [
@@ -21212,7 +21212,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/cert-manager-acmesolver-image/linux-amd64.json",
-        "sha256": "sha256:452f6edb11a72daabe38551baa42acfca0fd7652a1ec51a23e79e5d23b41cdd5"
+        "sha256": "sha256:cea0643b65e81e226700f57d5feaba39ccd81093ad9b17ef9dc831fe0d8664f3"
       }
     ],
     "steps/nvke-release/cert-manager-acmesolver-image/linux-arm64": [
@@ -21221,7 +21221,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/cert-manager-acmesolver-image/linux-arm64.json",
-        "sha256": "sha256:45957482072a9833a4abe7130e874f70b7230d6c7fdfe07f59016a9f31cc3b20"
+        "sha256": "sha256:8fbbd0678fe33d2242da82e85d18cc15b85c2b58ffa396f642a023fe1862438a"
       }
     ],
     "steps/nvke-release/cert-manager-cainjector-image/linux-amd64": [
@@ -21230,7 +21230,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/cert-manager-cainjector-image/linux-amd64.json",
-        "sha256": "sha256:c2310c1c2ce220ef951b05670a7f0a5442a10c07b786a32f7f9fee2c16a190ed"
+        "sha256": "sha256:87a7cec554ee324c0240a6cd29077b19d1506f59e219825083ffaa1a5203aaa1"
       }
     ],
     "steps/nvke-release/cert-manager-cainjector-image/linux-arm64": [
@@ -21239,7 +21239,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/cert-manager-cainjector-image/linux-arm64.json",
-        "sha256": "sha256:5aa940d4d6513a995d0bc85f6408bafb50e512eef4acb40d3be98b0752b8463e"
+        "sha256": "sha256:26250d67630aa8b8f71ed73fbe6927e354e4daf59169bf8ef4eb2bfe206a6d98"
       }
     ],
     "steps/nvke-release/cert-manager-controller-image/linux-amd64": [
@@ -21248,7 +21248,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/cert-manager-controller-image/linux-amd64.json",
-        "sha256": "sha256:4aae28717989ed85dfa88171acf8f9eef1055168226c1ec447550dcc68e90a7b"
+        "sha256": "sha256:d28daf2bdb7e2b94311191f17a69d0fb0b01aab409c2b566667fbd349821638a"
       }
     ],
     "steps/nvke-release/cert-manager-controller-image/linux-arm64": [
@@ -21257,7 +21257,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/cert-manager-controller-image/linux-arm64.json",
-        "sha256": "sha256:512b80c0880ba3d37b3a1d72d7ac924ba2400a254a9e334c5c8c2d052d492aa9"
+        "sha256": "sha256:9718f54be538b0de7674c7e8a8c5ae990543863f77226babc060608cc62cbd0f"
       }
     ],
     "steps/nvke-release/cert-manager-startupapicheck-image/linux-amd64": [
@@ -21266,7 +21266,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/cert-manager-startupapicheck-image/linux-amd64.json",
-        "sha256": "sha256:d140c9929ae06e305406429b22b28650798093ae9c9de78459a0997974191837"
+        "sha256": "sha256:a3d8bb940cb0f314693da9346a6bb51dfc44c91781150926103b09a0190ede4f"
       }
     ],
     "steps/nvke-release/cert-manager-startupapicheck-image/linux-arm64": [
@@ -21275,7 +21275,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/cert-manager-startupapicheck-image/linux-arm64.json",
-        "sha256": "sha256:cc075c48532e621f20f4a2b521e1b50fbda55439d3a18898fb02da683af45e81"
+        "sha256": "sha256:9574682aeeca9f10cb02f0387127974f4f7185672be9e85c5c317fdb9187f056"
       }
     ],
     "steps/nvke-release/cert-manager-webhook-image/linux-amd64": [
@@ -21284,7 +21284,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/cert-manager-webhook-image/linux-amd64.json",
-        "sha256": "sha256:98920fc6520f0eb8778f7c4ae98d597e5589693405d10b37623300601b31dbe6"
+        "sha256": "sha256:0adaf8110536579b21d1741917c2ec34e0d2b965f5227f0a2861e252eeba327b"
       }
     ],
     "steps/nvke-release/cert-manager-webhook-image/linux-arm64": [
@@ -21293,7 +21293,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/cert-manager-webhook-image/linux-arm64.json",
-        "sha256": "sha256:11ae6f2556635be6fd7b0e0f62a58b7149dc5088d30292f2039dcfcebdc44e95"
+        "sha256": "sha256:96c71e897bf17e3b2265fa9494f5a9864e4d4ad0c2abd0946ef5343665d31805"
       }
     ],
     "steps/nvke-release/cert-manager/linux-amd64": [
@@ -21302,7 +21302,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/cert-manager/linux-amd64.json",
-        "sha256": "sha256:73ada9bdb1fbdcbcd29d2cfbf3a9395e52433724c7dd3656e6eb49f0b25ad0ad"
+        "sha256": "sha256:bd2c11e0c37c49e7940323351ed04ca66051893c8f43bdf5fefc30f0c57fea21"
       }
     ],
     "steps/nvke-release/cluster-api-provider-provisioned/linux-amd64": [
@@ -21311,7 +21311,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/cluster-api-provider-provisioned/linux-amd64.json",
-        "sha256": "sha256:930faeab76b6fde39908d6bf388c126e8997fc8bcda763fde47f09b7435f3c2f"
+        "sha256": "sha256:a7e8d67349788e7679e64831aa72b89e07728340386c72f47c80adb9c8de4a9d"
       }
     ],
     "steps/nvke-release/cluster-api-provider-provisioned/linux-arm64": [
@@ -21320,7 +21320,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/cluster-api-provider-provisioned/linux-arm64.json",
-        "sha256": "sha256:6794361673e771b859c21d13d2e61135b1285abeefac590bec7a1bc482971e99"
+        "sha256": "sha256:c397c35bb5235cf5a4dc8ecdbdb0ad00c1bb62dc11ced51b62e5e8175ce8d014"
       }
     ],
     "steps/nvke-release/controller-chart/linux-amd64": [
@@ -21329,7 +21329,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/controller-chart/linux-amd64.json",
-        "sha256": "sha256:44328adc26636ea6c4ca2e482bcfd4cf8f49932da246b2ce3ea4dff2fb940d91"
+        "sha256": "sha256:cd609f1ab8f299db9d47d02bcd0163c18ba7cb3851103117eab39eb7b97e89d9"
       }
     ],
     "steps/nvke-release/controller-profiles/linux-amd64": [
@@ -21338,7 +21338,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/controller-profiles/linux-amd64.json",
-        "sha256": "sha256:0af7f3ca635b48c280524da21b0ff046051eea901b1d300bdebb9d7135b32195"
+        "sha256": "sha256:1bbab5dd119c007ac56961897cef0691412eabce2f4a95ab668990a3ec486f4d"
       }
     ],
     "steps/nvke-release/controller-profiles/linux-arm64": [
@@ -21347,7 +21347,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/controller-profiles/linux-arm64.json",
-        "sha256": "sha256:84757b766b9c0e4a9aac284a7886cc4be9aecedaa1da9d4f9e506db9a949eb76"
+        "sha256": "sha256:78b484ec8e3d2dff16250e209684d66467d9e5c7907738015ece76c9e08bb0c2"
       }
     ],
     "steps/nvke-release/csi-node-driver-registrar-image/linux-amd64": [
@@ -21437,7 +21437,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nktp-collector-image/linux-amd64.json",
-        "sha256": "sha256:3a46e54113d24d5970f1de40187bc13eaca1291ede518c8af38750e6a67f4ad4"
+        "sha256": "sha256:fd62f5772d7d9a735fa532dcba7dc0ee01a9631358992f0a264ad8f96583eeb7"
       }
     ],
     "steps/nvke-release/nktp-collector-image/linux-arm64": [
@@ -21446,7 +21446,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nktp-collector-image/linux-arm64.json",
-        "sha256": "sha256:d25fd3b9e8c11fe164f1a019c3f37a95a7912620dae80011ed08b57a81f9df1b"
+        "sha256": "sha256:d640e8ddb73a992907b6d80e5eeb49815cbfb02e18306147a055527a6482b546"
       }
     ],
     "steps/nvke-release/nktp-kube-state-metrics-image/linux-amd64": [
@@ -21455,7 +21455,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nktp-kube-state-metrics-image/linux-amd64.json",
-        "sha256": "sha256:6ccc05b39bb6ff9b61d2ef9dd6f7a24f2a16434eab3ba3e0aae2fc86535cb09e"
+        "sha256": "sha256:d6d8f98608eb1a6c50be1705e8ec1356c076b79ef1222c81525c0f2860212413"
       }
     ],
     "steps/nvke-release/nktp-kube-state-metrics-image/linux-arm64": [
@@ -21464,7 +21464,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nktp-kube-state-metrics-image/linux-arm64.json",
-        "sha256": "sha256:cb93bc6d2c083187d8164fb51b511a5f8ae35287862cc58680fa8d75523d184a"
+        "sha256": "sha256:808abdf5196138dc757c1bcefa4d16f28b499dd06d0fd120f3bff7f41101f14d"
       }
     ],
     "steps/nvke-release/nktp-kubectl-image/linux-amd64": [
@@ -21473,7 +21473,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nktp-kubectl-image/linux-amd64.json",
-        "sha256": "sha256:020433e92271574c84ea819b6473018526fad8167e0753f373d9dd793277b092"
+        "sha256": "sha256:4d0d02d604c008da71548f619e0d522361d867c90e58424939ec02455bed70e2"
       }
     ],
     "steps/nvke-release/nktp-kubectl-image/linux-arm64": [
@@ -21482,7 +21482,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nktp-kubectl-image/linux-arm64.json",
-        "sha256": "sha256:7faeae70af22619d982f54f29c47e3121e408a79ab0882843dc76d99e22c9d6b"
+        "sha256": "sha256:d28dcd7fca9c9a8b087df1b7303db995f8c19d25b400382dcdf594f00851f8ec"
       }
     ],
     "steps/nvke-release/nktp-lgtm-image/linux-amd64": [
@@ -21491,7 +21491,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nktp-lgtm-image/linux-amd64.json",
-        "sha256": "sha256:b29fe5eb43aeb2a062b030f849cf098a5366eefc5fa2b21b7feadf4be5e97571"
+        "sha256": "sha256:265c93544bc7aae07fbc037454c9695fcfa857e41f4190f6d7a3158d44045723"
       }
     ],
     "steps/nvke-release/nktp-lgtm-image/linux-arm64": [
@@ -21500,7 +21500,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nktp-lgtm-image/linux-arm64.json",
-        "sha256": "sha256:7b6ff6b31f514d1a225a201f4c89303295bc6c5e6501b9bacd0b6724a9818f9d"
+        "sha256": "sha256:e604af81891bde7ccb4a835574a7f9f97345f702c734c13dd395396f53ef5eed"
       }
     ],
     "steps/nvke-release/nktp-metrics-server-image/linux-amd64": [
@@ -21509,7 +21509,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nktp-metrics-server-image/linux-amd64.json",
-        "sha256": "sha256:0762ee58076d4894b7624a24466871c0721a39d6cd7d53fc0d915ada00d599ff"
+        "sha256": "sha256:2bae17a72aadf9d6c5e77b234954e9f1137f7414dca70fd683ecf189d279ee98"
       }
     ],
     "steps/nvke-release/nktp-metrics-server-image/linux-arm64": [
@@ -21518,7 +21518,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nktp-metrics-server-image/linux-arm64.json",
-        "sha256": "sha256:5234ac66de0a92ac0afb9423c85016252326036756bda05ba779d84fe0e66523"
+        "sha256": "sha256:fa4b34196d4fa3c9ddb425a47fe76fa62a339fc5db3e39ebcf7cbf733dc1b7cf"
       }
     ],
     "steps/nvke-release/nktp-node-exporter-image/linux-amd64": [
@@ -21527,7 +21527,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nktp-node-exporter-image/linux-amd64.json",
-        "sha256": "sha256:52fb423ffb4ee3537db31bdd76ceeadbde881c5e3e52a5e815be32aa76c742db"
+        "sha256": "sha256:be710c2862463841c502efd10bc901596b8f72ee6ef0b15a47272e327d266973"
       }
     ],
     "steps/nvke-release/nktp-node-exporter-image/linux-arm64": [
@@ -21536,7 +21536,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nktp-node-exporter-image/linux-arm64.json",
-        "sha256": "sha256:099faf176644bd1e9bc4757690593d2d4d7867ced7cec34bc3b9ce99b5cc820a"
+        "sha256": "sha256:fd0e32470441579cebad6e2eecca65272c91943c104e25349eb83edf857b9fe4"
       }
     ],
     "steps/nvke-release/nktp-operator-image/linux-amd64": [
@@ -21545,7 +21545,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nktp-operator-image/linux-amd64.json",
-        "sha256": "sha256:55b7a12b15badfbaca3ce0e3b750a95e7e2d257719016ce566c5f04dcb05e139"
+        "sha256": "sha256:5a2116879f3861fbf8cc527f70320d198f2d8f250d9a59cc70b6d89ab461bca4"
       }
     ],
     "steps/nvke-release/nktp-operator-image/linux-arm64": [
@@ -21554,7 +21554,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nktp-operator-image/linux-arm64.json",
-        "sha256": "sha256:9b2b498cba82c6e9ddfc5fbbf0436e85c3d72c544524779c07a9a14cd4b6c042"
+        "sha256": "sha256:5558971ca7cadd32efeafa6e13dc2eaea77d4d3779f6695e8a678e39261000ab"
       }
     ],
     "steps/nvke-release/nktp-target-allocator-image/linux-amd64": [
@@ -21563,7 +21563,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nktp-target-allocator-image/linux-amd64.json",
-        "sha256": "sha256:c7ffb0a53a26172e320009b559651ae25b0ebfb3dca481d5aeec7e3b1d900234"
+        "sha256": "sha256:db62a72673dd71ac7afa8141ae71456dd5545729188cb9ae02cf8c6a39f5089f"
       }
     ],
     "steps/nvke-release/nktp-target-allocator-image/linux-arm64": [
@@ -21572,7 +21572,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nktp-target-allocator-image/linux-arm64.json",
-        "sha256": "sha256:44deb7e916801eb6a92461c84ced46b1b71079ebf88c8e33a3a204fccf1f546d"
+        "sha256": "sha256:36e998e6f0eb1148d11b5b7f77dd7653ba8629065d80807d33ecc053f166e080"
       }
     ],
     "steps/nvke-release/nktp/linux-amd64": [
@@ -21581,7 +21581,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nktp/linux-amd64.json",
-        "sha256": "sha256:ca1301d9306ddba1aa42e859c2026cc6b1b8fd2855e2ad45adc1f200c040580e"
+        "sha256": "sha256:eb6b2903bc57cf22d3911bc430574c70491a757f6e468217f9da2bc1882fd9b4"
       }
     ],
     "steps/nvke-release/nvke-controller/linux-amd64": [
@@ -21590,7 +21590,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nvke-controller/linux-amd64.json",
-        "sha256": "sha256:c3a02e8b55a95fe85503b98f760da76de6027fc197f751056b19cc9bdbd98bab"
+        "sha256": "sha256:3f89d4819c197e75c7f6ce0c80c5260fb6b6a16c2d356f455e16be5e5ad20c9c"
       }
     ],
     "steps/nvke-release/nvke-controller/linux-arm64": [
@@ -21599,7 +21599,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nvke-controller/linux-arm64.json",
-        "sha256": "sha256:a463fc2a78bb2fd0dadc022a8e81c29d99ab00f9482cf94698ac510b61b5fc78"
+        "sha256": "sha256:8afeaa15acdb1f74c9f07c1395ae0db5b3414c0ca3dcc31a4d4cbd2a520dc9af"
       }
     ],
     "steps/nvke-release/nvke-node-fde-amd64/linux-amd64": [
@@ -21680,7 +21680,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nvkectl-linux-arm64/linux-arm64.json",
-        "sha256": "sha256:0357d45e39c3995287998fddabcb65f9b3c6af87c315bdbaa16732eeb45299f0"
+        "sha256": "sha256:786ad594463f5f905718e2755578647f85ea87564ef5f4cc4993e022dfcb2a57"
       }
     ],
     "steps/nvke-release/nvkectl/linux-amd64": [
@@ -21689,7 +21689,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/nvkectl/linux-amd64.json",
-        "sha256": "sha256:c0e80903a7e9f5fba2852d47b53f5d5a47f3ba3d18d5a6b4120f7aa60437e7d2"
+        "sha256": "sha256:99a1d8281d758baafae9061e16a3c667a6b8e3b35350c474c7f911f5fb7911c7"
       }
     ],
     "steps/nvke-release/operator-tools-linux-arm64/linux-arm64": [
@@ -21734,7 +21734,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/postgresql/linux-amd64.json",
-        "sha256": "sha256:b0050b8aba567ba39985e04f389d74e881c5410ca888a544bd9c039f637bec8f"
+        "sha256": "sha256:24a95055305e4f0e7b6f99808de9fa85be8cc0b3d4efb6d0d6da411bd2ce3964"
       }
     ],
     "steps/nvke-release/spiffe-csi-image/linux-amd64": [
@@ -21815,7 +21815,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/spire-crds/linux-amd64.json",
-        "sha256": "sha256:6fb296d19621eaed985d9eee2246aa12f9d3d541de73129d11cd12c4e49f0f20"
+        "sha256": "sha256:4afe3c88b5dbeb711ed1b69524e2e85e98b1f1ab17130d5de642f2e06ac9b9a1"
       }
     ],
     "steps/nvke-release/spire-oidc-image/linux-amd64": [
@@ -21932,7 +21932,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/spire/linux-amd64.json",
-        "sha256": "sha256:0e4beeb5530d94d6a3ed4aa7457549a7277d6f8d6729b582529ae7e29bfe1d0f"
+        "sha256": "sha256:5a89f062a31ce2ee01687e96c97ebf64ae95e317b34cff6025a7f419638fe897"
       }
     ],
     "steps/nvke-release/temporal-admin-tools-image/linux-amd64": [
@@ -21995,7 +21995,7 @@
           "nvkr-run-nvke"
         ],
         "file": "steps/nvke-release/temporal/linux-amd64.json",
-        "sha256": "sha256:b7ba746f8122dbf2a8bae087fa951e92edf4de0a7dc8ffae5f93bfcc2bd2c8bc"
+        "sha256": "sha256:dd29855def45832a806520b8c5be69115e14f3c0420a2d7f73fa4e173f85c805"
       }
     ],
     "steps/nvke/aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm/linux-arm64": [
@@ -22031,7 +22031,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/capi-controller-image-arm64/linux-arm64.json",
-        "sha256": "sha256:a968afca173fdd1cd7bc97b691553cd85f44752c3238f6b87b9555a032938109"
+        "sha256": "sha256:18e288cb352cca09910926f69267be4dd23f3ee39059e4b840fe44b1dc595934"
       }
     ],
     "steps/nvke/capi-controller-image/linux-amd64": [
@@ -22040,7 +22040,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/capi-controller-image/linux-amd64.json",
-        "sha256": "sha256:9cec6644d0755fe922023e9358dbeed165663e16da2245c3400871f3982cda8e"
+        "sha256": "sha256:fcf9e6cd256f456ff97e186d88b04a19ed4a7c8229412575ec67a08041b2f89c"
       }
     ],
     "steps/nvke/capi-kubeadm-bootstrap-image-arm64/linux-arm64": [
@@ -22049,7 +22049,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/capi-kubeadm-bootstrap-image-arm64/linux-arm64.json",
-        "sha256": "sha256:744be03ca301f91bb8eff555333d474ff67e61e46bd64350e82c38f46132ad3f"
+        "sha256": "sha256:058edc06b1c1309fdfb310254c557a46d6974a0c3ce508ee2a46c0020329261a"
       }
     ],
     "steps/nvke/capi-kubeadm-bootstrap-image/linux-amd64": [
@@ -22058,7 +22058,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/capi-kubeadm-bootstrap-image/linux-amd64.json",
-        "sha256": "sha256:9cb3b738b58bc57e980faa6ad58aa56e6e70eb8a9f445276f4f3bac64a0987f3"
+        "sha256": "sha256:9f2ae7faa04768275bfd22e481f506de2712dd831c9aa764985892ec5a890472"
       }
     ],
     "steps/nvke/capi-kubeadm-control-plane-image-arm64/linux-arm64": [
@@ -22067,7 +22067,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/capi-kubeadm-control-plane-image-arm64/linux-arm64.json",
-        "sha256": "sha256:dc1fb9bd09c698adda4fa14302dfe67457e7ae75b24b40d180bfa212e5a789fc"
+        "sha256": "sha256:2f699f3ce3c075a3f33c5da4f216b7986710319711881bda1dcb6a0f466e9284"
       }
     ],
     "steps/nvke/capi-kubeadm-control-plane-image/linux-amd64": [
@@ -22076,7 +22076,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/capi-kubeadm-control-plane-image/linux-amd64.json",
-        "sha256": "sha256:240e15a1f2df5f0125c183e5041611432ca9b2f734dc9533e4f4a7fc9c88d90a"
+        "sha256": "sha256:448b70a4d3450a7098c6349c6257f67f37f651f2279561e4cd96b77eb8240e23"
       }
     ],
     "steps/nvke/capnico-chart/linux-amd64": [
@@ -22094,7 +22094,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/capnico-controller/linux-amd64.json",
-        "sha256": "sha256:005402bf18fa7ff7866b355b05b146088b46c8c97ac45ffdbb9f00d8bf44ccc1"
+        "sha256": "sha256:f2887c798c68a91169c9e5a38c0db63cd058c17107fc01420172bb74af1923d0"
       }
     ],
     "steps/nvke/capnico-controller/linux-arm64": [
@@ -22103,7 +22103,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/capnico-controller/linux-arm64.json",
-        "sha256": "sha256:dae8ea752a4ec3aaad2e31651725c2759e5bbb8c36eaf785bc1809a05dedffd6"
+        "sha256": "sha256:6867f980862819ff34d2ce1fa62ca6a8d05284c52501c84c0ade6a133e737364"
       }
     ],
     "steps/nvke/cert-manager-acmesolver-image/linux-amd64": [
@@ -22112,7 +22112,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/cert-manager-acmesolver-image/linux-amd64.json",
-        "sha256": "sha256:452f6edb11a72daabe38551baa42acfca0fd7652a1ec51a23e79e5d23b41cdd5"
+        "sha256": "sha256:cea0643b65e81e226700f57d5feaba39ccd81093ad9b17ef9dc831fe0d8664f3"
       }
     ],
     "steps/nvke/cert-manager-acmesolver-image/linux-arm64": [
@@ -22121,7 +22121,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/cert-manager-acmesolver-image/linux-arm64.json",
-        "sha256": "sha256:45957482072a9833a4abe7130e874f70b7230d6c7fdfe07f59016a9f31cc3b20"
+        "sha256": "sha256:8fbbd0678fe33d2242da82e85d18cc15b85c2b58ffa396f642a023fe1862438a"
       }
     ],
     "steps/nvke/cert-manager-cainjector-image/linux-amd64": [
@@ -22130,7 +22130,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/cert-manager-cainjector-image/linux-amd64.json",
-        "sha256": "sha256:c2310c1c2ce220ef951b05670a7f0a5442a10c07b786a32f7f9fee2c16a190ed"
+        "sha256": "sha256:87a7cec554ee324c0240a6cd29077b19d1506f59e219825083ffaa1a5203aaa1"
       }
     ],
     "steps/nvke/cert-manager-cainjector-image/linux-arm64": [
@@ -22139,7 +22139,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/cert-manager-cainjector-image/linux-arm64.json",
-        "sha256": "sha256:5aa940d4d6513a995d0bc85f6408bafb50e512eef4acb40d3be98b0752b8463e"
+        "sha256": "sha256:26250d67630aa8b8f71ed73fbe6927e354e4daf59169bf8ef4eb2bfe206a6d98"
       }
     ],
     "steps/nvke/cert-manager-controller-image/linux-amd64": [
@@ -22148,7 +22148,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/cert-manager-controller-image/linux-amd64.json",
-        "sha256": "sha256:4aae28717989ed85dfa88171acf8f9eef1055168226c1ec447550dcc68e90a7b"
+        "sha256": "sha256:d28daf2bdb7e2b94311191f17a69d0fb0b01aab409c2b566667fbd349821638a"
       }
     ],
     "steps/nvke/cert-manager-controller-image/linux-arm64": [
@@ -22157,7 +22157,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/cert-manager-controller-image/linux-arm64.json",
-        "sha256": "sha256:512b80c0880ba3d37b3a1d72d7ac924ba2400a254a9e334c5c8c2d052d492aa9"
+        "sha256": "sha256:9718f54be538b0de7674c7e8a8c5ae990543863f77226babc060608cc62cbd0f"
       }
     ],
     "steps/nvke/cert-manager-startupapicheck-image/linux-amd64": [
@@ -22166,7 +22166,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/cert-manager-startupapicheck-image/linux-amd64.json",
-        "sha256": "sha256:d140c9929ae06e305406429b22b28650798093ae9c9de78459a0997974191837"
+        "sha256": "sha256:a3d8bb940cb0f314693da9346a6bb51dfc44c91781150926103b09a0190ede4f"
       }
     ],
     "steps/nvke/cert-manager-startupapicheck-image/linux-arm64": [
@@ -22175,7 +22175,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/cert-manager-startupapicheck-image/linux-arm64.json",
-        "sha256": "sha256:cc075c48532e621f20f4a2b521e1b50fbda55439d3a18898fb02da683af45e81"
+        "sha256": "sha256:9574682aeeca9f10cb02f0387127974f4f7185672be9e85c5c317fdb9187f056"
       }
     ],
     "steps/nvke/cert-manager-webhook-image/linux-amd64": [
@@ -22184,7 +22184,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/cert-manager-webhook-image/linux-amd64.json",
-        "sha256": "sha256:98920fc6520f0eb8778f7c4ae98d597e5589693405d10b37623300601b31dbe6"
+        "sha256": "sha256:0adaf8110536579b21d1741917c2ec34e0d2b965f5227f0a2861e252eeba327b"
       }
     ],
     "steps/nvke/cert-manager-webhook-image/linux-arm64": [
@@ -22193,7 +22193,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/cert-manager-webhook-image/linux-arm64.json",
-        "sha256": "sha256:11ae6f2556635be6fd7b0e0f62a58b7149dc5088d30292f2039dcfcebdc44e95"
+        "sha256": "sha256:96c71e897bf17e3b2265fa9494f5a9864e4d4ad0c2abd0946ef5343665d31805"
       }
     ],
     "steps/nvke/cert-manager/linux-amd64": [
@@ -22202,7 +22202,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/cert-manager/linux-amd64.json",
-        "sha256": "sha256:73ada9bdb1fbdcbcd29d2cfbf3a9395e52433724c7dd3656e6eb49f0b25ad0ad"
+        "sha256": "sha256:bd2c11e0c37c49e7940323351ed04ca66051893c8f43bdf5fefc30f0c57fea21"
       }
     ],
     "steps/nvke/cluster-api-provider-provisioned/linux-amd64": [
@@ -22211,7 +22211,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/cluster-api-provider-provisioned/linux-amd64.json",
-        "sha256": "sha256:930faeab76b6fde39908d6bf388c126e8997fc8bcda763fde47f09b7435f3c2f"
+        "sha256": "sha256:a7e8d67349788e7679e64831aa72b89e07728340386c72f47c80adb9c8de4a9d"
       }
     ],
     "steps/nvke/cluster-api-provider-provisioned/linux-arm64": [
@@ -22220,7 +22220,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/cluster-api-provider-provisioned/linux-arm64.json",
-        "sha256": "sha256:6794361673e771b859c21d13d2e61135b1285abeefac590bec7a1bc482971e99"
+        "sha256": "sha256:c397c35bb5235cf5a4dc8ecdbdb0ad00c1bb62dc11ced51b62e5e8175ce8d014"
       }
     ],
     "steps/nvke/controller-chart/linux-amd64": [
@@ -22229,7 +22229,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/controller-chart/linux-amd64.json",
-        "sha256": "sha256:44328adc26636ea6c4ca2e482bcfd4cf8f49932da246b2ce3ea4dff2fb940d91"
+        "sha256": "sha256:cd609f1ab8f299db9d47d02bcd0163c18ba7cb3851103117eab39eb7b97e89d9"
       }
     ],
     "steps/nvke/controller-profiles/linux-amd64": [
@@ -22238,7 +22238,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/controller-profiles/linux-amd64.json",
-        "sha256": "sha256:0af7f3ca635b48c280524da21b0ff046051eea901b1d300bdebb9d7135b32195"
+        "sha256": "sha256:1bbab5dd119c007ac56961897cef0691412eabce2f4a95ab668990a3ec486f4d"
       }
     ],
     "steps/nvke/controller-profiles/linux-arm64": [
@@ -22247,7 +22247,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/controller-profiles/linux-arm64.json",
-        "sha256": "sha256:84757b766b9c0e4a9aac284a7886cc4be9aecedaa1da9d4f9e506db9a949eb76"
+        "sha256": "sha256:78b484ec8e3d2dff16250e209684d66467d9e5c7907738015ece76c9e08bb0c2"
       }
     ],
     "steps/nvke/csi-node-driver-registrar-image/linux-amd64": [
@@ -22337,7 +22337,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nktp-collector-image/linux-amd64.json",
-        "sha256": "sha256:3a46e54113d24d5970f1de40187bc13eaca1291ede518c8af38750e6a67f4ad4"
+        "sha256": "sha256:fd62f5772d7d9a735fa532dcba7dc0ee01a9631358992f0a264ad8f96583eeb7"
       }
     ],
     "steps/nvke/nktp-collector-image/linux-arm64": [
@@ -22346,7 +22346,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nktp-collector-image/linux-arm64.json",
-        "sha256": "sha256:d25fd3b9e8c11fe164f1a019c3f37a95a7912620dae80011ed08b57a81f9df1b"
+        "sha256": "sha256:d640e8ddb73a992907b6d80e5eeb49815cbfb02e18306147a055527a6482b546"
       }
     ],
     "steps/nvke/nktp-kube-state-metrics-image/linux-amd64": [
@@ -22355,7 +22355,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nktp-kube-state-metrics-image/linux-amd64.json",
-        "sha256": "sha256:6ccc05b39bb6ff9b61d2ef9dd6f7a24f2a16434eab3ba3e0aae2fc86535cb09e"
+        "sha256": "sha256:d6d8f98608eb1a6c50be1705e8ec1356c076b79ef1222c81525c0f2860212413"
       }
     ],
     "steps/nvke/nktp-kube-state-metrics-image/linux-arm64": [
@@ -22364,7 +22364,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nktp-kube-state-metrics-image/linux-arm64.json",
-        "sha256": "sha256:cb93bc6d2c083187d8164fb51b511a5f8ae35287862cc58680fa8d75523d184a"
+        "sha256": "sha256:808abdf5196138dc757c1bcefa4d16f28b499dd06d0fd120f3bff7f41101f14d"
       }
     ],
     "steps/nvke/nktp-kubectl-image/linux-amd64": [
@@ -22373,7 +22373,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nktp-kubectl-image/linux-amd64.json",
-        "sha256": "sha256:020433e92271574c84ea819b6473018526fad8167e0753f373d9dd793277b092"
+        "sha256": "sha256:4d0d02d604c008da71548f619e0d522361d867c90e58424939ec02455bed70e2"
       }
     ],
     "steps/nvke/nktp-kubectl-image/linux-arm64": [
@@ -22382,7 +22382,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nktp-kubectl-image/linux-arm64.json",
-        "sha256": "sha256:7faeae70af22619d982f54f29c47e3121e408a79ab0882843dc76d99e22c9d6b"
+        "sha256": "sha256:d28dcd7fca9c9a8b087df1b7303db995f8c19d25b400382dcdf594f00851f8ec"
       }
     ],
     "steps/nvke/nktp-lgtm-image/linux-amd64": [
@@ -22391,7 +22391,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nktp-lgtm-image/linux-amd64.json",
-        "sha256": "sha256:b29fe5eb43aeb2a062b030f849cf098a5366eefc5fa2b21b7feadf4be5e97571"
+        "sha256": "sha256:265c93544bc7aae07fbc037454c9695fcfa857e41f4190f6d7a3158d44045723"
       }
     ],
     "steps/nvke/nktp-lgtm-image/linux-arm64": [
@@ -22400,7 +22400,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nktp-lgtm-image/linux-arm64.json",
-        "sha256": "sha256:7b6ff6b31f514d1a225a201f4c89303295bc6c5e6501b9bacd0b6724a9818f9d"
+        "sha256": "sha256:e604af81891bde7ccb4a835574a7f9f97345f702c734c13dd395396f53ef5eed"
       }
     ],
     "steps/nvke/nktp-metrics-server-image/linux-amd64": [
@@ -22409,7 +22409,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nktp-metrics-server-image/linux-amd64.json",
-        "sha256": "sha256:0762ee58076d4894b7624a24466871c0721a39d6cd7d53fc0d915ada00d599ff"
+        "sha256": "sha256:2bae17a72aadf9d6c5e77b234954e9f1137f7414dca70fd683ecf189d279ee98"
       }
     ],
     "steps/nvke/nktp-metrics-server-image/linux-arm64": [
@@ -22418,7 +22418,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nktp-metrics-server-image/linux-arm64.json",
-        "sha256": "sha256:5234ac66de0a92ac0afb9423c85016252326036756bda05ba779d84fe0e66523"
+        "sha256": "sha256:fa4b34196d4fa3c9ddb425a47fe76fa62a339fc5db3e39ebcf7cbf733dc1b7cf"
       }
     ],
     "steps/nvke/nktp-node-exporter-image/linux-amd64": [
@@ -22427,7 +22427,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nktp-node-exporter-image/linux-amd64.json",
-        "sha256": "sha256:52fb423ffb4ee3537db31bdd76ceeadbde881c5e3e52a5e815be32aa76c742db"
+        "sha256": "sha256:be710c2862463841c502efd10bc901596b8f72ee6ef0b15a47272e327d266973"
       }
     ],
     "steps/nvke/nktp-node-exporter-image/linux-arm64": [
@@ -22436,7 +22436,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nktp-node-exporter-image/linux-arm64.json",
-        "sha256": "sha256:099faf176644bd1e9bc4757690593d2d4d7867ced7cec34bc3b9ce99b5cc820a"
+        "sha256": "sha256:fd0e32470441579cebad6e2eecca65272c91943c104e25349eb83edf857b9fe4"
       }
     ],
     "steps/nvke/nktp-operator-image/linux-amd64": [
@@ -22445,7 +22445,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nktp-operator-image/linux-amd64.json",
-        "sha256": "sha256:55b7a12b15badfbaca3ce0e3b750a95e7e2d257719016ce566c5f04dcb05e139"
+        "sha256": "sha256:5a2116879f3861fbf8cc527f70320d198f2d8f250d9a59cc70b6d89ab461bca4"
       }
     ],
     "steps/nvke/nktp-operator-image/linux-arm64": [
@@ -22454,7 +22454,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nktp-operator-image/linux-arm64.json",
-        "sha256": "sha256:9b2b498cba82c6e9ddfc5fbbf0436e85c3d72c544524779c07a9a14cd4b6c042"
+        "sha256": "sha256:5558971ca7cadd32efeafa6e13dc2eaea77d4d3779f6695e8a678e39261000ab"
       }
     ],
     "steps/nvke/nktp-target-allocator-image/linux-amd64": [
@@ -22463,7 +22463,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nktp-target-allocator-image/linux-amd64.json",
-        "sha256": "sha256:c7ffb0a53a26172e320009b559651ae25b0ebfb3dca481d5aeec7e3b1d900234"
+        "sha256": "sha256:db62a72673dd71ac7afa8141ae71456dd5545729188cb9ae02cf8c6a39f5089f"
       }
     ],
     "steps/nvke/nktp-target-allocator-image/linux-arm64": [
@@ -22472,7 +22472,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nktp-target-allocator-image/linux-arm64.json",
-        "sha256": "sha256:44deb7e916801eb6a92461c84ced46b1b71079ebf88c8e33a3a204fccf1f546d"
+        "sha256": "sha256:36e998e6f0eb1148d11b5b7f77dd7653ba8629065d80807d33ecc053f166e080"
       }
     ],
     "steps/nvke/nktp/linux-amd64": [
@@ -22481,7 +22481,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nktp/linux-amd64.json",
-        "sha256": "sha256:ca1301d9306ddba1aa42e859c2026cc6b1b8fd2855e2ad45adc1f200c040580e"
+        "sha256": "sha256:eb6b2903bc57cf22d3911bc430574c70491a757f6e468217f9da2bc1882fd9b4"
       }
     ],
     "steps/nvke/nvke-controller/linux-amd64": [
@@ -22490,7 +22490,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nvke-controller/linux-amd64.json",
-        "sha256": "sha256:c3a02e8b55a95fe85503b98f760da76de6027fc197f751056b19cc9bdbd98bab"
+        "sha256": "sha256:3f89d4819c197e75c7f6ce0c80c5260fb6b6a16c2d356f455e16be5e5ad20c9c"
       }
     ],
     "steps/nvke/nvke-controller/linux-arm64": [
@@ -22499,7 +22499,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nvke-controller/linux-arm64.json",
-        "sha256": "sha256:a463fc2a78bb2fd0dadc022a8e81c29d99ab00f9482cf94698ac510b61b5fc78"
+        "sha256": "sha256:8afeaa15acdb1f74c9f07c1395ae0db5b3414c0ca3dcc31a4d4cbd2a520dc9af"
       }
     ],
     "steps/nvke/nvke-node-fde-amd64/linux-amd64": [
@@ -22580,7 +22580,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nvkectl-linux-arm64/linux-arm64.json",
-        "sha256": "sha256:0357d45e39c3995287998fddabcb65f9b3c6af87c315bdbaa16732eeb45299f0"
+        "sha256": "sha256:786ad594463f5f905718e2755578647f85ea87564ef5f4cc4993e022dfcb2a57"
       }
     ],
     "steps/nvke/nvkectl/linux-amd64": [
@@ -22589,7 +22589,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/nvkectl/linux-amd64.json",
-        "sha256": "sha256:c0e80903a7e9f5fba2852d47b53f5d5a47f3ba3d18d5a6b4120f7aa60437e7d2"
+        "sha256": "sha256:99a1d8281d758baafae9061e16a3c667a6b8e3b35350c474c7f911f5fb7911c7"
       }
     ],
     "steps/nvke/operator-tools-linux-arm64/linux-arm64": [
@@ -22634,7 +22634,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/postgresql/linux-amd64.json",
-        "sha256": "sha256:b0050b8aba567ba39985e04f389d74e881c5410ca888a544bd9c039f637bec8f"
+        "sha256": "sha256:24a95055305e4f0e7b6f99808de9fa85be8cc0b3d4efb6d0d6da411bd2ce3964"
       }
     ],
     "steps/nvke/spiffe-csi-image/linux-amd64": [
@@ -22715,7 +22715,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/spire-crds/linux-amd64.json",
-        "sha256": "sha256:6fb296d19621eaed985d9eee2246aa12f9d3d541de73129d11cd12c4e49f0f20"
+        "sha256": "sha256:4afe3c88b5dbeb711ed1b69524e2e85e98b1f1ab17130d5de642f2e06ac9b9a1"
       }
     ],
     "steps/nvke/spire-oidc-image/linux-amd64": [
@@ -22832,7 +22832,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/spire/linux-amd64.json",
-        "sha256": "sha256:0e4beeb5530d94d6a3ed4aa7457549a7277d6f8d6729b582529ae7e29bfe1d0f"
+        "sha256": "sha256:5a89f062a31ce2ee01687e96c97ebf64ae95e317b34cff6025a7f419638fe897"
       }
     ],
     "steps/nvke/temporal-admin-tools-image/linux-amd64": [
@@ -22895,7 +22895,7 @@
           "nvkr-dev"
         ],
         "file": "steps/nvke/temporal/linux-amd64.json",
-        "sha256": "sha256:b7ba746f8122dbf2a8bae087fa951e92edf4de0a7dc8ffae5f93bfcc2bd2c8bc"
+        "sha256": "sha256:dd29855def45832a806520b8c5be69115e14f3c0420a2d7f73fa4e173f85c805"
       }
     ],
     "steps/wli-imds-agent/dsx-imds-node-attestor-agent-linux-amd64/linux-amd64": [

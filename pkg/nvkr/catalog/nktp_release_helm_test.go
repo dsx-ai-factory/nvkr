@@ -40,10 +40,12 @@ func testNKTPRetainedHelm(t *testing.T, componentName, version, dependencies, pa
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		name, machine, failure string
-		missing                bool
+		name, machine, failure, target string
+		missing                        bool
 	}{
 		{name: "amd64", machine: "x86_64"},
+		{name: "amd64 host arm64 target", machine: "x86_64", target: "arm64"},
+		{name: "arm64 host amd64 target", machine: "aarch64", target: "amd64"},
 		{name: "arm64", machine: "aarch64"},
 		{name: "missing retained Helm", machine: "x86_64", missing: true},
 		{name: "dependency failure", machine: "x86_64", failure: "dependency"},
@@ -51,7 +53,7 @@ func testNKTPRetainedHelm(t *testing.T, componentName, version, dependencies, pa
 		{name: "duplicate checksum filename", machine: "x86_64", failure: "duplicate-checksum"},
 		{name: "unexpected archive", machine: "x86_64", failure: "unexpected-archive"},
 	} {
-		if componentName != "management-nktp-chart" && (tc.failure == "duplicate-checksum" || tc.failure == "unexpected-archive") {
+		if componentName != "management-nktp-chart" && (tc.target != "" || tc.failure == "duplicate-checksum" || tc.failure == "unexpected-archive") {
 			continue
 		}
 		t.Run(tc.name, func(t *testing.T) {
@@ -110,6 +112,7 @@ esac
 				"tar":     "exit 0\n",
 				"timeout": "shift\nshift\nexec \"$@\"\n",
 				"cp": `case "$1" in /tmp/linux-amd64/helm|/tmp/linux-arm64/helm) ;; *) exit 48 ;; esac
+printf '%s\n' "$1" > "$NVKR_RETAINED_ARCH"
 exec "$NVKR_REAL_COPY" "$NVKR_HELM_FIXTURE" "$2"
 `,
 				"sha256sum": `if [ "$1" = -c ]; then
@@ -134,13 +137,21 @@ fi
 				cmd := exec.CommandContext(ctx, command[0], command[1:]...)
 				cmd.Dir = root
 				cmd.Env = append(os.Environ(), "PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
-					"NVKR_REAL_COPY="+realCopy, "NVKR_HELM_FIXTURE="+filepath.Join(root, "fixture/helm"),
+					"NVKR_RETAINED_ARCH="+filepath.Join(root, "retained-arch"), "NVKR_REAL_COPY="+realCopy, "NVKR_HELM_FIXTURE="+filepath.Join(root, "fixture/helm"),
 					"NVKR_HELM_CALLS="+filepath.Join(root, "calls"), "NVKR_AMBIENT_HELM="+filepath.Join(root, "ambient"), "NVKR_FAILURE="+tc.failure)
 				cmd.WaitDelay = time.Second
 				out, err := cmd.CombinedOutput()
 				return string(out), err
 			}
+			target := tc.target
+			if target == "" {
+				target = "amd64"
+				if tc.machine == "aarch64" {
+					target = "arm64"
+				}
+			}
 			vendorCommand := append([]string(nil), component.VendorCommand...)
+			vendorCommand[2] = strings.ReplaceAll(vendorCommand[2], "{{.Arch}}", target)
 			vendorCommand[2] = strings.ReplaceAll(vendorCommand[2], "/tmp/nktp-", filepath.Join(root, "nktp-"))
 			if tc.failure == "duplicate-checksum" {
 				vendorCommand[2] = strings.ReplaceAll(vendorCommand[2], "nktp/charts/metrics-server-3.14.0.tgz", "nktp/charts/opentelemetry-kube-stack-0.27.0.tgz")
@@ -160,6 +171,10 @@ fi
 			}
 			if vendorErr != nil {
 				t.Fatalf("vendor: %v: %s", vendorErr, out)
+			}
+			retainedArch, err := os.ReadFile(filepath.Join(root, "retained-arch"))
+			if err != nil || strings.TrimSpace(string(retainedArch)) != "/tmp/linux-"+target+"/helm" {
+				t.Fatalf("wrong retained Helm architecture: %s, %v", retainedArch, err)
 			}
 			retained := filepath.Join(root, ".nvkr-tools/helm")
 			raw, err := os.ReadFile(retained)

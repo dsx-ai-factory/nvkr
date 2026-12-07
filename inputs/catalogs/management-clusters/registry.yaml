@@ -54,6 +54,7 @@ components:
   management-inventory-amd64:
     builderType: release-inventory
     schema: aicr-inventory-v1
+    bindings: recipes/artifacts/bindings.yaml
     platforms:
     - linux/amd64
     outputType: file
@@ -144,6 +145,7 @@ components:
   management-inventory-arm64:
     builderType: release-inventory
     schema: aicr-inventory-v1
+    bindings: recipes/artifacts/bindings.yaml
     platforms:
     - linux/arm64
     outputType: file
