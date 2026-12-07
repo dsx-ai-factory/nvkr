@@ -38,6 +38,15 @@ both `resolve` and `catalog bump`.
   prebuilt (no-compile) components. A source-version bump changes the lock, then regenerates explicitly
   maintained producer copies and Run bundles; the registry's source-derived bindings stay unchanged.
 
+An ordinary source may declare `submodules` as a map from parent-relative gitlink path to another catalog
+source name. Every child has its own lock entry; its commit must match the parent's gitlink and its repository
+must match the pinned descriptor. Source-level `patches` use the existing ordered `{name, sha256}` declarations
+and provider-authenticated bytes, applied before source closure hashing. Component patches retain their later
+private-build phase. Child references and source patches resolve into the complete producer snapshot; their
+logical preparation digest binds paths, child commit/tree pins and patch bytes while excluding repository
+transport. Cycles, overlapping paths, missing pins and altered patch bytes fail closed. ADR-18 owns acquisition
+and restore authentication; this declaration does not authorize recursive Git or unpinned child discovery.
+
 Maintained catalog metadata uses the slash-separated directory identity relative to `inputs/catalogs/`,
 for example `ovn/nvidia`. This is descriptive naming, not a schema or producer-key rename.
 Existing catalog names remain accepted. Renaming metadata changes the catalog snapshot digest;

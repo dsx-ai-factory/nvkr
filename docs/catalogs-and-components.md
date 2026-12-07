@@ -101,6 +101,20 @@ Keep coordinated source roles aligned through a reviewed complete-lock update. A
 `pinnedBy` only when its owner explicitly maps an upstream version file to that member. See
 [catalog maintenance](catalog-maintenance.md) and [the pin-set example](generic-pin-set-example.md).
 
+A Git source that includes submodule contents declares every gitlink in `submodules`, mapping its relative
+path to a separately declared and locked source. Without preparation, ordinary sources omit absent or empty
+gitlink paths, record and warn about the omissions, and refuse populated gitlinks. Nested submodules repeat
+the inclusion declaration on their immediate parent.
+The selected child commit must match the gitlink; the repository must match the pinned `.gitmodules` URL.
+Upstream branch labels do not select revisions. Hosted child acquisition uses public repositories only.
+
+Source-level `patches: [{name: patches/fix.patch, sha256: "sha256:…"}]` use the same file-and-digest form
+as component patches, but run before source closure hashing. Source preparation cannot be combined with a
+vendor command or imported from a catalog fragment. The [NICo catalog](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/catalogs/nico/registry.yaml)
+demonstrates pinned nested sources. Its upstream symlinks are preserved as exact link text without following
+their targets; no source patch is needed. Every source bump must retain matching child pins and, where
+declared, patch bytes.
+
 ## Choose components for an output
 
 A **component** has an exact catalog key, such as `app-cli`, and a **producer** that builds or downloads

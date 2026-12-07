@@ -18,12 +18,14 @@ import (
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/internal/releaseasset"
+	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/cistore"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/ociclosure"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
 
@@ -477,12 +479,7 @@ func digestFactoryPath(ctx context.Context, path string) (string, error) {
 		return "", err
 	}
 	if info.Mode().IsRegular() {
-		held, err := heldfile.OpenContext(ctx, path, heldfile.Options{Label: "factory-artifact", MaxBytes: 64 << 30})
-		if err != nil {
-			return "", err
-		}
-		defer func() { _ = held.Close() }()
-		return held.Digest(), nil
+		return digestFactoryFile(ctx, path)
 	}
 	if !info.IsDir() {
 		return "", fmt.Errorf("%s is not a regular file or directory", path)
@@ -509,14 +506,11 @@ func digestFactoryPath(ctx context.Context, path string) (string, error) {
 			row.Kind = "directory"
 		case info.Mode().IsRegular():
 			row.Kind = "file"
-			held, err := heldfile.OpenContext(ctx, current, heldfile.Options{Label: "factory-tree-entry", MaxBytes: 64 << 30})
+			digest, err := digestFactoryFile(ctx, current)
 			if err != nil {
 				return err
 			}
-			row.Digest = held.Digest()
-			if err := held.Close(); err != nil {
-				return err
-			}
+			row.Digest = digest
 		default:
 			return fmt.Errorf("tree contains unsupported entry %s", rel)
 		}
@@ -528,6 +522,31 @@ func digestFactoryPath(ctx context.Context, path string) (string, error) {
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Path < rows[j].Path })
 	return canonical.Digest(canonical.KindFactoryObservation, rows)
+}
+
+// Observing a digest does not require retaining an immutable copy of the file.
+// The 64 GiB admission check uses the size seen at open. Hashing uses CopyContext
+// to read to EOF under ctx, then rejects changes detected during the read.
+func digestFactoryFile(ctx context.Context, path string) (string, error) {
+	if ctx == nil {
+		return "", e.New(e.CodeUsage, "factory file observation requires context")
+	}
+	if err := ctx.Err(); err != nil {
+		return "", e.Wrap(e.CodeTimeout, err, "factory file observation canceled")
+	}
+	file, before, err := securepath.OpenRegular(path)
+	if err != nil {
+		return "", e.Wrap(e.CodeVerifyFailed, err, "opening factory file")
+	}
+	defer file.Close()
+	if before.Size() < 0 || before.Size() > 64<<30 {
+		return "", e.New(e.CodeVerifyFailed, "factory file exceeds its byte bound")
+	}
+	digest, _, _, err := ociclosure.HashOpenRegularContext(ctx, file, before)
+	if err != nil {
+		return "", classifyContext(ctx, e.Wrap(e.CodeVerifyFailed, err, "hashing factory file"))
+	}
+	return digest, nil
 }
 
 func writeFactoryFile(ctx context.Context, path string, raw []byte, mode os.FileMode) error {

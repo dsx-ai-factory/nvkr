@@ -16,6 +16,7 @@ package catalog
 import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sourceinput"
 )
 
 // From-source builder types (ADR-10). Executable builders mirror ir.Builder*;
@@ -91,12 +92,14 @@ type Metadata struct {
 // source's .go-version at the pinned tag, so the toolchain tracks the Go version a
 // bump requires without a hand edit (ADR-22 §2).
 type Source struct {
-	PinSet     *PinSet     `json:"pinSet,omitempty"`
-	PinnedBy   string      `json:"pinnedBy,omitempty"`
-	Kind       string      `json:"kind,omitempty"` // github-action for hosted workflow dependencies; empty for build sources
-	Tool       *ToolSource `json:"tool,omitempty"`
-	Repo       string      `json:"repo"`
-	Constraint string      `json:"constraint,omitempty"` // semver range for `bump`, e.g. 1.32.x
+	Submodules map[string]string  `json:"submodules,omitempty"`
+	Patches    []patchDeclaration `json:"patches,omitempty"`
+	PinSet     *PinSet            `json:"pinSet,omitempty"`
+	PinnedBy   string             `json:"pinnedBy,omitempty"`
+	Kind       string             `json:"kind,omitempty"` // github-action for hosted workflow dependencies; empty for build sources
+	Tool       *ToolSource        `json:"tool,omitempty"`
+	Repo       string             `json:"repo"`
+	Constraint string             `json:"constraint,omitempty"` // semver range for `bump`, e.g. 1.32.x
 	// TagPrefix is the module-scoped tag prefix a monorepo publishes its releases under
 	// (e.g. "cli/" for github.com/dsx-ai-factory/nvke's cli/v0.1.0-rc.2). When set, `catalog pin`
 	// resolves refs/tags/<prefix><tag>, `catalog bump` considers ONLY tags carrying the
@@ -270,11 +273,12 @@ type Component struct {
 	Flake *FlakePin `json:"flake,omitempty"`
 
 	// from-source pins (populated by the loader from the source + lock)
-	Repo     string  `json:"repo,omitempty"`
-	Tag      string  `json:"tag,omitempty"`
-	Commit   string  `json:"commit,omitempty"`   // authoritative full SHA
-	TreeHash string  `json:"treeHash,omitempty"` // expected source tree hash
-	Patches  []Patch `json:"patches,omitempty"`
+	Repo              string                   `json:"repo,omitempty"`
+	Tag               string                   `json:"tag,omitempty"`
+	Commit            string                   `json:"commit,omitempty"`   // authoritative full SHA
+	TreeHash          string                   `json:"treeHash,omitempty"` // expected source tree hash
+	Patches           []Patch                  `json:"patches,omitempty"`
+	SourcePreparation *sourceinput.Preparation `json:"sourcePreparation,omitempty"`
 	// ToolchainImage is the pinned compiler. Native Go and Darwin Packer use a
 	// local semantic digest here and retain Linux vendoring images in the map.
 	ToolchainImage string `json:"toolchainImage,omitempty"`

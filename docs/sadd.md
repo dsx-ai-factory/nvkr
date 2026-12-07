@@ -606,6 +606,16 @@ milestone specification.
 
 ## Current support boundary
 
+ADR-18's source preparation authenticates the parent commit/tree and complete declared gitlink/descriptor set,
+then independently fetches and verifies every locked child. Ordered catalog patches repair upstream files before
+closure hashing. Fetch/build identities and receipts bind the complete preparation; restored-source inspection
+re-hashes restored Git objects and reconstructs the pinned trees and patches before accepting their closure.
+Prepared sources require complete child declarations; ordinary sources admit only absent or empty gitlink
+paths, omit them from the closure, and record and warn about those omissions. Absolute, escaping and dangling
+symlinks are preserved as exact link text without following them; source copying and archive restore refuse traversal
+through symlinked directories.
+Local Git contracts do not establish hosted NICo build or installation acceptance.
+
 ADR-20 specifies required object-store copying of complete existing signed publications, with S3 as the
 first byte provider. It reuses original artifacts, provenance and SBOMs, complete Plan verification and ordinary
 generated publication/finalization. External provider, workflow and downstream boot/install acceptance remain
