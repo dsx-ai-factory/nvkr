@@ -1867,9 +1867,14 @@ func TestLiveRetryBudgetInterruption(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, _ *http.Request) bool {
+			api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
 				if tc.beforeResponse {
 					cancel()
+					select {
+					case <-r.Context().Done():
+					case <-time.After(5 * time.Second):
+						t.Error("request context did not cancel")
+					}
 					return true
 				}
 				w.Header().Set("Retry-After", "60")
