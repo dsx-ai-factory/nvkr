@@ -32,9 +32,10 @@ type gitlabOperation struct {
 }
 
 type gitlabGraph struct {
-	Operations []gitlabOperation
-	Jobs       map[string]string
-	Outputs    map[string][]string
+	DiskPlatforms []string
+	Operations    []gitlabOperation
+	Jobs          map[string]string
+	Outputs       map[string][]string
 }
 
 func gitlabDiskJob(output string) string { return "nvkr:disk:" + shortStableName(output) }
@@ -42,6 +43,16 @@ func gitlabDiskJob(output string) string { return "nvkr:disk:" + shortStableName
 func gitlabNodeJob(id string) string { return "nvkr:op:" + shortStableName(id) }
 func gitlabBootstrapJob(platform string) string {
 	return "nvkr:bootstrap:" + strings.ReplaceAll(platform, "/", "-")
+}
+
+func gitlabDiskBootstrapJob(platform string) string {
+	return "nvkr:bootstrap-disk:" + strings.ReplaceAll(platform, "/", "-")
+}
+func gitlabBootstrapDirectory(platform string) string {
+	return ".nvkr/gitlab/bootstrap/" + strings.ReplaceAll(platform, "/", "-")
+}
+func gitlabDiskBootstrapDirectory(platform string) string {
+	return ".nvkr/gitlab/bootstrap-disk/" + strings.ReplaceAll(platform, "/", "-")
 }
 
 func projectGitLabGraph(ctx context.Context, plan *Plan) (*gitlabGraph, error) {
@@ -60,6 +71,7 @@ func projectGitLabGraph(ctx context.Context, plan *Plan) (*gitlabGraph, error) {
 	if plan.Environment.GitLab != nil {
 		for platform := range plan.Environment.GitLab.Runners {
 			seen[gitlabBootstrapJob(platform)] = "bootstrap/" + platform
+			seen[gitlabDiskBootstrapJob(platform)] = "bootstrap-disk/" + platform
 		}
 	}
 	for id, node := range nodes {
@@ -123,6 +135,9 @@ func projectGitLabGraph(ctx context.Context, plan *Plan) (*gitlabGraph, error) {
 				return nil, err
 			}
 		}
+		if op.DiskOutput != "" {
+			projection.DiskPlatforms = append(projection.DiskPlatforms, op.Platform)
+		}
 		inputs := map[string]Artifact{}
 		for _, node := range op.Nodes {
 			for _, id := range node.Inputs {
@@ -139,6 +154,7 @@ func projectGitLabGraph(ctx context.Context, plan *Plan) (*gitlabGraph, error) {
 			op.Inputs = append(op.Inputs, inputs[id])
 		}
 	}
+	projection.DiskPlatforms = uniqueSorted(projection.DiskPlatforms)
 	return projection, nil
 }
 
@@ -198,6 +214,9 @@ func GitLabJobNames(ctx context.Context, plan *Plan) ([]string, error) {
 		return nil, err
 	}
 	names := []string{gitlabFinalizerJob}
+	for _, platform := range projection.DiskPlatforms {
+		names = append(names, gitlabDiskBootstrapJob(platform))
+	}
 	for _, operation := range projection.Operations {
 		names = append(names, operation.Job)
 	}

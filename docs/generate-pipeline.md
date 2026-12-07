@@ -611,6 +611,10 @@ runner egress policy when additional destination restrictions are required.
 
 ### GitLab disk runner builds path
 
+Each disk platform builds its helper in a protected `nvkr:bootstrap-disk:<platform>` job on that
+platform's disk tags; disk jobs download and execute only that helper, while ordinary jobs and the
+finalizer keep their ordinary bootstrap.
+
 For disk jobs, the Docker executor builds directory must be a host bind volume mounted at the
 identical absolute path inside the job and on the host daemon. Configure Runner's `builds_dir`
 and bind volume accordingly; a runner-managed builds volume alone does not satisfy this prerequisite.

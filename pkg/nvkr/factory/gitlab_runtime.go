@@ -171,6 +171,23 @@ func admitGitLabJobWithCheckout(ctx context.Context, plan *Plan, job GitLabJobCo
 	if os.Getenv("FF_GIT_URLS_WITHOUT_TOKENS") != "true" {
 		return nil, e.New(e.CodeEngineCapability, "GitLab execution requires native token-free checkout URLs")
 	}
+	if gitlabHasDiskOutputs(plan) {
+		bundle, err := renderGitLab(ctx, plan, false)
+		if err != nil {
+			return nil, err
+		}
+		projection, err := projectGitLabGraph(ctx, plan)
+		if err != nil {
+			return nil, err
+		}
+		raw, err := readSmallFactoryFile(ctx, GitLabWorkflowPath, "GitLab disk bootstrap route")
+		if err != nil {
+			return nil, err
+		}
+		if err := validateGitLabDiskBootstrap(projection, raw, bundle.Files[GitLabWorkflowPath]); err != nil {
+			return nil, err
+		}
+	}
 	if err := CheckGenerated(ctx, plan, EngineGitLab, "."); err != nil {
 		return nil, err
 	}
@@ -781,6 +798,8 @@ func ValidateGitLabOutcomes(ctx context.Context, workspace string, plan *Plan, o
 	if !ok || self.ID != state.identity.JobID || self.Status != "running" {
 		return e.New(e.CodeProvenanceMissing, "GitLab finalizer is no longer current")
 	}
+	// The exact inventory includes both ordinary and disk bootstraps. Retain
+	// every successful original job ID, including each protected disk helper.
 	state.acquired = make(map[string]provider.Job, len(state.names))
 	for _, name := range state.names {
 		if name == gitlabFinalizerJob {

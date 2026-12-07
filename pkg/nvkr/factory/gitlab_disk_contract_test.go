@@ -4,17 +4,20 @@
 package factory
 
 import (
+	"bytes"
 	"context"
 	"encoding/csv"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -25,6 +28,8 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	provider "github.com/dsx-ai-factory/nvkr/pkg/nvkr/gitlab"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
+	yaml "go.yaml.in/yaml/v3"
 )
 
 func TestGitLabDiskAdmissionReasons(t *testing.T) {
@@ -145,14 +150,16 @@ func TestGitLabDiskWorkspaceProbe(t *testing.T) {
 }
 
 type gitlabDiskProviderFixture struct {
-	plan         *Plan
-	op           gitlabOperation
-	job          GitLabJobContext
-	branchHits   atomic.Int64
-	artifactHits atomic.Int64
-	bootstrap    string
-	retry        atomic.Bool
-	reads        atomic.Int64
+	plan          *Plan
+	op            gitlabOperation
+	job           GitLabJobContext
+	branchHits    atomic.Int64
+	artifactHits  atomic.Int64
+	bootstrap     string
+	retry         atomic.Bool
+	failOperation atomic.Bool
+	failOrdinary  atomic.Bool
+	reads         atomic.Int64
 }
 
 // Like the native provider/finalizer fixtures, this serves authenticated HTTPS
@@ -187,7 +194,13 @@ func newGitLabDiskProviderFixture(t *testing.T, finalizer, protected bool, boots
 			w.Header().Set("X-Next-Page", "")
 			var rows []map[string]any
 			for _, job := range jobs {
-				if f.retry.Load() && job.Name == gitlabBootstrapJob(f.op.Platform) {
+				if f.failOrdinary.Load() && job.Name == gitlabBootstrapJob(f.op.Platform) {
+					job.Status = "failed"
+				}
+				if f.failOperation.Load() && job.Name == f.op.Job {
+					job.Status = "failed"
+				}
+				if f.retry.Load() && job.Name == gitlabDiskBootstrapJob(f.op.Platform) {
 					job.ID += 10000
 				}
 				rows = append(rows, jobJSON(job))
@@ -223,14 +236,14 @@ func newGitLabDiskProviderFixture(t *testing.T, finalizer, protected bool, boots
 	}
 	for i, name := range names {
 		job := provider.Job{ID: uint64(i + 10), Name: name, Status: "success"}
-		if name == gitlabBootstrapJob(f.op.Platform) {
+		if name == gitlabDiskBootstrapJob(f.op.Platform) {
 			job.Status = bootstrap
 		}
 		if name == role {
 			job.Status = "running"
 			self = job
 		}
-		if name != gitlabBootstrapJob(f.op.Platform) || bootstrap != "absent" {
+		if name != gitlabDiskBootstrapJob(f.op.Platform) || bootstrap != "absent" {
 			jobs = append(jobs, job)
 		}
 	}
@@ -292,6 +305,7 @@ func TestRunGitLabDiskContract(t *testing.T) {
 		outcome, ran bool
 	}{
 		{"success", "", true, true},
+		{"ordinary bootstrap failed", "", true, true},
 		{"bootstrap failed", e.CodeProvenanceMissing, false, false},
 		{"bootstrap running", e.CodeProvenanceMissing, false, false},
 		{"bootstrap missing", e.CodeVerifyFailed, false, false},
@@ -316,6 +330,9 @@ func TestRunGitLabDiskContract(t *testing.T) {
 				bootstrap = "absent"
 			}
 			f := newGitLabDiskProviderFixture(t, false, true, bootstrap)
+			if tc.name == "ordinary bootstrap failed" {
+				f.failOrdinary.Store(true)
+			}
 			var steps []string
 			var carrierPaths []string
 			native := gitlabDiskRuntime{
@@ -506,4 +523,170 @@ func TestGitLabDiskInspectionProfilesBeforeCompileOrOutput(t *testing.T) {
 	base.Environment = env
 	_, err = Generate(t.Context(), base, EngineGitLab, filepath.Join(t.TempDir(), "absent"), false)
 	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+}
+
+func TestGitLabDiskBootstrapNeedsUpstreamProducer(t *testing.T) {
+	plan := gitlabDiskPlan(t, "linux/amd64", false, nil)
+	projection, err := projectGitLabGraph(t.Context(), plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle, err := RenderGitLab(t.Context(), plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document map[string]any
+	if err := yaml.Unmarshal(bundle.Files[GitLabWorkflowPath], &document); err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range projection.Operations {
+		if op.DiskOutput == "" || len(op.Inputs) == 0 {
+			continue
+		}
+		producer := projection.Jobs[op.Inputs[0].Producer]
+		if !slices.Contains(op.Needs, producer) {
+			t.Fatalf("fixture producer %q missing from projected needs %v", producer, op.Needs)
+		}
+		needs := document[op.Job].(map[string]any)["needs"].([]any)
+		want := []any{map[string]any{"job": gitlabDiskBootstrapJob(op.Platform), "artifacts": true}}
+		for _, parent := range op.Needs {
+			want = append(want, map[string]any{"job": parent, "artifacts": false})
+		}
+		if !reflect.DeepEqual(needs, want) {
+			t.Fatalf("disk needs = %v, want %v", needs, want)
+		}
+		return
+	}
+	t.Fatal("fixture has no disk operation with an upstream input producer")
+}
+
+func TestGitLabDiskBootstrapWorkflowSize(t *testing.T) {
+	projection := &gitlabGraph{DiskPlatforms: []string{"linux/amd64"}}
+	oversized := bytes.Repeat([]byte("!"), (4<<20)+1)
+	if err := validateGitLabDiskBootstrap(projection, oversized, oversized); err != nil {
+		t.Fatalf("identical workflow rejected: %v", err)
+	}
+	err := validateGitLabDiskBootstrap(projection, oversized, []byte("expected"))
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	if !strings.Contains(err.Error(), "4 MiB") {
+		t.Fatalf("oversized input was not rejected before parsing: %v", err)
+	}
+}
+
+func TestGitLabDiskBootstrapSubstitutionRefused(t *testing.T) {
+	for _, finalizer := range []bool{false, true} {
+		for _, tc := range []string{"ordinary job", "ordinary executable", "ordinary checksum", "ordinary artifact directory", "ordinary tags", "unprotected bootstrap", "extra ordinary download", "missing parent", "parent artifact download"} {
+			t.Run(fmt.Sprintf("finalizer=%t/%s", finalizer, tc), func(t *testing.T) {
+				f := newGitLabDiskProviderFixture(t, finalizer, true, "success")
+				bundle, err := RenderGitLab(t.Context(), f.plan)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var document map[string]any
+				if err := yaml.Unmarshal(bundle.Files[GitLabWorkflowPath], &document); err != nil {
+					t.Fatal(err)
+				}
+				job := document[f.op.Job].(map[string]any)
+				bootstrap := document[gitlabDiskBootstrapJob(f.op.Platform)].(map[string]any)
+				diskDir, ordinaryDir := gitlabDiskBootstrapDirectory(f.op.Platform), gitlabBootstrapDirectory(f.op.Platform)
+				switch tc {
+				case "ordinary job":
+					job["needs"] = []map[string]any{{"job": gitlabBootstrapJob(f.op.Platform), "artifacts": true}}
+				case "ordinary executable":
+					script := job["script"].([]any)[0].(string)
+					job["script"] = []string{strings.ReplaceAll(script, shellQuote(diskDir+"/nvkr-exec"), shellQuote(ordinaryDir+"/nvkr-exec"))}
+				case "ordinary checksum":
+					script := job["script"].([]any)[0].(string)
+					job["script"] = []string{strings.ReplaceAll(script, shellQuote(diskDir), shellQuote(ordinaryDir))}
+				case "ordinary artifact directory":
+					bootstrap["artifacts"].(map[string]any)["paths"] = []string{ordinaryDir}
+				case "ordinary tags":
+					bootstrap["tags"] = f.plan.Environment.GitLab.Runners[f.op.Platform].Tags
+				case "unprotected bootstrap":
+					delete(bootstrap, "rules")
+				case "extra ordinary download":
+					job["needs"] = append(job["needs"].([]any), map[string]any{"job": gitlabBootstrapJob(f.op.Platform), "artifacts": true})
+				case "missing parent", "parent artifact download":
+					needs := job["needs"].([]any)
+					if len(needs) < 2 {
+						t.Fatal("fixture has no parent need")
+					}
+					if tc == "missing parent" {
+						job["needs"] = needs[:1]
+					} else {
+						needs[1].(map[string]any)["artifacts"] = true
+					}
+				}
+				raw, err := yaml.Marshal(document)
+				if err != nil {
+					t.Fatal(err)
+				}
+				bundle.Files[GitLabWorkflowPath] = raw
+				bundle.WorkflowDigest = pipeline.FileDigest(raw)
+				assertFactoryErrorCode(t, ValidateGitLabBundle(t.Context(), f.plan, bundle), e.CodeEngineCapability)
+				if err := os.WriteFile(GitLabWorkflowPath, raw, 0644); err != nil {
+					t.Fatal(err)
+				}
+				if finalizer {
+					owner, err := gitlabDiskTestAdmission(t.Context(), f.plan, f.job, gitlabFinalizerJob)
+					if owner != nil {
+						_ = owner.Close()
+						t.Fatal("substituted bootstrap admitted")
+					}
+					assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+				} else {
+					err := runGitLabDisk(t.Context(), f.plan, f.op.DiskOutput, GitLabDiskOptions{Job: f.job}, gitlabDiskRuntime{admit: gitlabDiskTestAdmission})
+					assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+				}
+				if f.branchHits.Load() != 0 || f.artifactHits.Load() != 0 {
+					t.Fatal("substitution reached provider work")
+				}
+			})
+		}
+	}
+}
+
+func TestGitLabFinalizerRequiresDiskBootstrap(t *testing.T) {
+	for _, tc := range []struct {
+		status string
+		code   e.Code
+	}{
+		{"absent", e.CodeVerifyFailed},
+		{"failed", e.CodeReleaseIncomplete},
+		{"running", e.CodeReleaseIncomplete},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			f := newGitLabDiskProviderFixture(t, true, true, tc.status)
+			owner, err := gitlabDiskTestAdmission(t.Context(), f.plan, f.job, gitlabFinalizerJob)
+			if owner != nil {
+				defer func() { _ = owner.Close() }()
+				err = ValidateGitLabOutcomes(t.Context(), ".nvkr/factory", f.plan, owner)
+			}
+			assertFactoryErrorCode(t, err, tc.code)
+			if f.artifactHits.Load() != 0 {
+				t.Fatal("finalizer consumed artifacts before disk bootstrap success")
+			}
+		})
+	}
+}
+
+func TestGitLabFinalizerRetainsDiskBootstrapID(t *testing.T) {
+	f := newGitLabDiskProviderFixture(t, true, true, "success")
+	owner, err := gitlabDiskTestAdmission(t.Context(), f.plan, f.job, gitlabFinalizerJob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = owner.Close() }()
+	// Fail at the later operation, after the finalizer retains bootstrap IDs,
+	// before it requests outcomes. Revalidation must still detect a helper retry.
+	f.failOperation.Store(true)
+	assertFactoryErrorCode(t, ValidateGitLabOutcomes(t.Context(), ".nvkr/factory", f.plan, owner), e.CodeReleaseIncomplete)
+	for _, name := range []string{gitlabDiskBootstrapJob(f.op.Platform), gitlabBootstrapJob(f.op.Platform)} {
+		job, ok := owner.state.acquired[name]
+		if !ok || job.ID == 0 || job.Status != "success" {
+			t.Fatalf("bootstrap ID not retained: %s: %+v", name, job)
+		}
+	}
+	f.retry.Store(true)
+	assertFactoryErrorCode(t, owner.Revalidate(t.Context()), e.CodeProvenanceMissing)
 }

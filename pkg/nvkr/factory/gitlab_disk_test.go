@@ -124,18 +124,69 @@ func TestGitLabDiskGeneration(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				names, err := GitLabJobNames(t.Context(), plan)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(projection.DiskPlatforms, []string{platform}) {
+					t.Fatalf("unexpected disk bootstrap platforms: %v", projection.DiskPlatforms)
+				}
+				for _, host := range []string{"linux/amd64", "linux/arm64"} {
+					name := gitlabDiskBootstrapJob(host)
+					_, exists := document[name]
+					if exists != (host == platform) || slices.Contains(names, name) != exists {
+						t.Fatalf("disk bootstrap inventory mismatch: %s", name)
+					}
+				}
+				finalizer := document[gitlabFinalizerJob].(map[string]any)
+				if !reflect.DeepEqual(finalizer["dependencies"], []any{gitlabBootstrapJob(plan.Environment.UtilityPlatform)}) {
+					t.Fatal("finalizer lost its ordinary helper")
+				}
+				bootstrap := document[gitlabDiskBootstrapJob(platform)].(map[string]any)
+				ordinary := document[gitlabBootstrapJob(platform)].(map[string]any)
+				route := plan.Environment.GitLab.Runners[platform]
+				dir := gitlabDiskBootstrapDirectory(platform)
+				if bootstrap["stage"] != "nvkr-bootstrap" || bootstrap["timeout"] != "15 minutes" || bootstrap["allow_failure"] != false || bootstrap["image"] != ordinary["image"] || bootstrap["tags"].([]any)[0] != route.Disk.Tags[0] {
+					t.Fatalf("wrong disk bootstrap route: %v", bootstrap)
+				}
+				if ordinary["tags"].([]any)[0] != route.Tags[0] || ordinary["rules"] != nil {
+					t.Fatal("ordinary bootstrap changed placement or rules")
+				}
+				bootstrapScript := bootstrap["script"].([]any)[0].(string)
+				ordinaryScript := ordinary["script"].([]any)[0].(string)
+				if bootstrapScript != strings.ReplaceAll(ordinaryScript, gitlabBootstrapDirectory(platform), dir) {
+					t.Fatal("disk bootstrap changed helper acquisition")
+				}
+				settings := bootstrap["artifacts"].(map[string]any)
+				if settings["access"] != "developer" || settings["expire_in"] != "1 day" || !reflect.DeepEqual(settings["paths"], []any{dir}) {
+					t.Fatal("wrong disk bootstrap artifacts")
+				}
 				_, artifacts := planIndex(plan)
 				groups := 0
 				for _, op := range projection.Operations {
 					job := document[op.Job].(map[string]any)
 					script := job["script"].([]any)[0].(string)
 					if op.DiskOutput == "" {
+						needs := job["needs"].([]any)
+						if needs[0].(map[string]any)["job"] != gitlabBootstrapJob(op.Platform) || !strings.Contains(script, gitlabBootstrapDirectory(op.Platform)+"/nvkr-exec") {
+							t.Fatal("ordinary job lost its ordinary bootstrap")
+						}
 						if strings.Contains(script, "/dev/kvm") {
 							t.Fatal("ordinary job probes KVM")
 						}
 						continue
 					}
 					groups++
+					wantNeeds := []any{map[string]any{"job": gitlabDiskBootstrapJob(platform), "artifacts": true}}
+					for _, parent := range op.Needs {
+						wantNeeds = append(wantNeeds, map[string]any{"job": parent, "artifacts": false})
+					}
+					if !reflect.DeepEqual(job["needs"], wantNeeds) {
+						t.Fatalf("disk job needs = %v, want %v", job["needs"], wantNeeds)
+					}
+					if !reflect.DeepEqual(job["rules"], bootstrap["rules"]) || !strings.Contains(script, gitlabRunnerCheck(dir+"/nvkr-exec")) || !strings.Contains(script, shellQuote(dir+"/nvkr-exec")+" factory gitlab run-disk") || strings.Contains(script, gitlabBootstrapDirectory(platform)) {
+						t.Fatal("disk helper or protected rules do not match its disk bootstrap")
+					}
 					if _, exists := job["privileged"]; exists {
 						t.Fatal("privileged key emitted")
 					}

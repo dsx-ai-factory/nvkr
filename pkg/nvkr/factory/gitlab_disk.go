@@ -108,7 +108,7 @@ func runGitLabDisk(ctx context.Context, plan *Plan, output string, options GitLa
 	defer stopJob()
 	preparation, stopPreparation := context.WithDeadline(jobCtx, preparationDeadline)
 	defer stopPreparation()
-	bootstrapName := gitlabBootstrapJob(op.Platform)
+	bootstrapName := gitlabDiskBootstrapJob(op.Platform)
 	bootstrap, ok := state.receipt.Job(bootstrapName)
 	if !ok || bootstrap.Status != "success" {
 		return e.New(e.CodeProvenanceMissing, "GitLab disk bootstrap is not current and successful")

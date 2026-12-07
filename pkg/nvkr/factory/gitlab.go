@@ -237,14 +237,13 @@ func renderGitLab(ctx context.Context, plan *Plan, validate bool) (*GeneratedBun
 	}
 	for _, platform := range platforms {
 		route := plan.Environment.GitLab.Runners[platform]
-		dir := ".nvkr/gitlab/bootstrap/" + strings.ReplaceAll(platform, "/", "-")
-		install := githubRunnerInstallCommand("CGO_ENABLED=0 GOOS=linux GOARCH="+strings.TrimPrefix(platform, "linux/"), flags, release)
-		version := "$(cat .go-version)"
-		if release.GoVersion != "" {
-			version = release.GoVersion
-		}
-		script := "set -eu\nset +x\nexport GOTOOLCHAIN=local\ntest \"$(go env GOVERSION)\" = \"go" + version + "\"\ntest \"$(go env GOHOSTOS)/$(go env GOHOSTARCH)\" = " + shellQuote(platform) + "\nRUNNER_TEMP=$(mktemp -d)\nexport RUNNER_TEMP\ntrap 'rm -rf -- \"$RUNNER_TEMP\"' EXIT\n" + "mkdir -p \"$RUNNER_TEMP/home\"\n" + "env -i PATH=\"$PATH\" HOME=\"$RUNNER_TEMP/home\" GOTOOLCHAIN=local RUNNER_TEMP=\"$RUNNER_TEMP\" /bin/sh -c " + shellQuote(install) + "\nmkdir -p " + shellQuote(dir) + "\nmv nvkr-exec " + shellQuote(dir+"/nvkr-exec") + "\n(cd " + shellQuote(dir) + " && sha256sum nvkr-exec > SHA256SUMS)\n"
-		document[gitlabBootstrapJob(platform)] = map[string]any{"stage": "nvkr-bootstrap", "image": route.BootstrapImage, "tags": route.Tags, "timeout": "15 minutes", "script": []string{script}, "artifacts": map[string]any{"paths": []string{dir}, "access": "developer", "expire_in": "1 day"}, "allow_failure": false}
+		document[gitlabBootstrapJob(platform)] = gitlabBootstrap(route.BootstrapImage, platform, gitlabBootstrapDirectory(platform), route.Tags, flags, release)
+	}
+	for _, platform := range projection.DiskPlatforms {
+		route := plan.Environment.GitLab.Runners[platform]
+		job := gitlabBootstrap(route.BootstrapImage, platform, gitlabDiskBootstrapDirectory(platform), route.Disk.Tags, flags, release)
+		job["rules"] = gitlabDiskRules()
+		document[gitlabDiskBootstrapJob(platform)] = job
 	}
 	_, gitlabArtifacts := planIndex(plan)
 	for _, op := range projection.Operations {
@@ -273,7 +272,9 @@ func renderGitLab(ctx context.Context, plan *Plan, validate bool) (*GeneratedBun
 			if err != nil {
 				return nil, err
 			}
+			runner = gitlabDiskBootstrapDirectory(platform) + "/nvkr-exec"
 			command = gitlabRunnerCheck(runner) + "\n"
+			needs[0] = map[string]any{"job": gitlabDiskBootstrapJob(platform), "artifacts": true}
 			job["tags"] = route.Disk.Tags
 			if op.RequiresKVM {
 				command += gitlabKVMAccessCheck() + "\n"
@@ -282,7 +283,7 @@ func renderGitLab(ctx context.Context, plan *Plan, validate bool) (*GeneratedBun
 			job["script"] = []string{command}
 			job["timeout"] = fmt.Sprintf("%d seconds", int64(budget/time.Second)+900)
 			delete(job, "when")
-			job["rules"] = []map[string]any{{"if": `$CI_COMMIT_REF_PROTECTED == "true"`, "when": "on_success"}, {"when": "never"}}
+			job["rules"] = gitlabDiskRules()
 			var paths []string
 			for _, node := range op.Nodes {
 				paths = append(paths, gitlabOutcomePath(node.ID))
@@ -320,6 +321,22 @@ func renderGitLab(ctx context.Context, plan *Plan, validate bool) (*GeneratedBun
 		}
 	}
 	return bundle, nil
+}
+
+// Both routes acquire the same native helper; only placement, protection and
+// the artifact directory differ. Keep ordinary bootstrap bytes unchanged.
+func gitlabBootstrap(image, platform, dir string, tags []string, flags string, release githubRunnerRelease) map[string]any {
+	install := githubRunnerInstallCommand("CGO_ENABLED=0 GOOS=linux GOARCH="+strings.TrimPrefix(platform, "linux/"), flags, release)
+	version := "$(cat .go-version)"
+	if release.GoVersion != "" {
+		version = release.GoVersion
+	}
+	script := "set -eu\nset +x\nexport GOTOOLCHAIN=local\ntest \"$(go env GOVERSION)\" = \"go" + version + "\"\ntest \"$(go env GOHOSTOS)/$(go env GOHOSTARCH)\" = " + shellQuote(platform) + "\nRUNNER_TEMP=$(mktemp -d)\nexport RUNNER_TEMP\ntrap 'rm -rf -- \"$RUNNER_TEMP\"' EXIT\n" + "mkdir -p \"$RUNNER_TEMP/home\"\n" + "env -i PATH=\"$PATH\" HOME=\"$RUNNER_TEMP/home\" GOTOOLCHAIN=local RUNNER_TEMP=\"$RUNNER_TEMP\" /bin/sh -c " + shellQuote(install) + "\nmkdir -p " + shellQuote(dir) + "\nmv nvkr-exec " + shellQuote(dir+"/nvkr-exec") + "\n(cd " + shellQuote(dir) + " && sha256sum nvkr-exec > SHA256SUMS)\n"
+	return map[string]any{"stage": "nvkr-bootstrap", "image": image, "tags": tags, "timeout": "15 minutes", "script": []string{script}, "artifacts": map[string]any{"paths": []string{dir}, "access": "developer", "expire_in": "1 day"}, "allow_failure": false}
+}
+
+func gitlabDiskRules() []map[string]any {
+	return []map[string]any{{"if": `$CI_COMMIT_REF_PROTECTED == "true"`, "when": "on_success"}, {"when": "never"}}
 }
 
 // The authored policy is validated before interpolation. Literal ref/source
@@ -363,6 +380,13 @@ func ValidateGitLabBundle(ctx context.Context, plan *Plan, bundle *GeneratedBund
 	}
 	expected, err := renderGitLab(ctx, plan, false)
 	if err != nil {
+		return err
+	}
+	projection, err := projectGitLabGraph(ctx, plan)
+	if err != nil {
+		return err
+	}
+	if err := validateGitLabDiskBootstrap(projection, bundle.Files[GitLabWorkflowPath], expected.Files[GitLabWorkflowPath]); err != nil {
 		return err
 	}
 	if bundle.Engine != EngineGitLab || bundle.WorkflowPath != GitLabWorkflowPath || bundle.PlanPath != GitLabPlanPath || bundle.ManifestPath != GitLabManifestPath || bundle.PlanDigest != expected.PlanDigest || bundle.WorkflowDigest != expected.WorkflowDigest || !reflect.DeepEqual(bundle.Files, expected.Files) {
@@ -411,4 +435,47 @@ func gitlabOperationBudget(plan *Plan, node Node) (time.Duration, error) {
 		return 0, e.New(e.CodeEngineCapability, "GitLab operation exceeds the supported one-day native execution bound")
 	}
 	return time.Duration(seconds) * time.Second, nil
+}
+
+// This check can only refuse a changed disk route; complete byte equality still
+// owns bundle admission. In particular an ordinary bootstrap cannot supply any
+// executable or checksum to a protected disk job.
+func validateGitLabDiskBootstrap(projection *gitlabGraph, actual, expected []byte) error {
+	if bytes.Equal(actual, expected) {
+		return nil
+	}
+	if len(actual) > 4<<20 {
+		return e.New(e.CodeEngineCapability, "GitLab workflow exceeds the 4 MiB disk bootstrap validation limit")
+	}
+	if len(projection.DiskPlatforms) == 0 {
+		return nil
+	}
+	// Top-level stages/variables/workflow are not jobs, so decode their values as
+	// generic YAML and select only the generated job objects below.
+	var gotDocument, wantDocument map[string]any
+	if err := yaml.Unmarshal(actual, &gotDocument); err != nil {
+		return e.Wrap(e.CodeEngineCapability, err, "GitLab disk bootstrap route is unreadable")
+	}
+	if err := yaml.Unmarshal(expected, &wantDocument); err != nil {
+		return e.Wrap(e.CodeEngineCapability, err, "GitLab expected disk bootstrap route is unreadable")
+	}
+	for _, op := range projection.Operations {
+		if op.DiskOutput == "" {
+			continue
+		}
+		got, _ := gotDocument[op.Job].(map[string]any)
+		want, _ := wantDocument[op.Job].(map[string]any)
+		for _, field := range []string{"needs", "script"} {
+			if !reflect.DeepEqual(got[field], want[field]) {
+				return e.New(e.CodeEngineCapability, "GitLab disk job requires its disk bootstrap, exact parent needs, and exact disk helper directory/checksum")
+			}
+		}
+	}
+	for _, platform := range projection.DiskPlatforms {
+		job := gitlabDiskBootstrapJob(platform)
+		if !reflect.DeepEqual(gotDocument[job], wantDocument[job]) {
+			return e.New(e.CodeEngineCapability, "GitLab disk bootstrap requires its exact protected disk runner route and artifact directory")
+		}
+	}
+	return nil
 }
