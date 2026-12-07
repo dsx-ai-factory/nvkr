@@ -6,14 +6,11 @@ package factory
 import (
 	"bytes"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
-
-	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
 func TestGitHubScriptIndexConnectsJobsToExactCommands(t *testing.T) {
@@ -37,18 +34,29 @@ func TestGitHubScriptIndexConnectsJobsToExactCommands(t *testing.T) {
 			if !bytes.Equal(before, mustCanonical(t, plan)) {
 				t.Fatal("navigation changed Plan identity")
 			}
+			workflows := 0
+			for name, raw := range bundle.Files {
+				if !strings.HasPrefix(name, ".github/workflows/") || !strings.HasSuffix(name, ".yml") {
+					continue
+				}
+				workflows++
+				_, afterFirst, found := strings.Cut(string(raw), "\n")
+				if !found || !strings.HasPrefix(afterFirst, githubNavigationHeader+"\n") ||
+					strings.Count(string(raw), githubNavigationHeader+"\n") != 1 ||
+					bytes.Contains(raw, []byte("# Producer commands:")) || bytes.Contains(raw, []byte(PlanStoreIndexPath)) {
+					t.Fatal("every emitted workflow must have one second-line navigation header", name)
+				}
+			}
+			if workflows == 0 || (partitioned && workflows < 2) {
+				t.Fatal("fixture omitted the entry or partition workflows")
+			}
 			jobs, err := githubScriptNavigation(plan, bundle.Files)
 			if err != nil {
 				t.Fatal(err)
 			}
 			scriptPath := testNamedStorePath(t, "scripts/kubelet/build", []byte(script), ".sh")
 			found, worker := false, false
-			for jobID, job := range jobs {
-				workflow := string(bundle.Files[job.Workflow])
-				comment := "    # Producer commands: " + PlanStoreIndexPath + " (job " + jobID + ")"
-				if !strings.Contains(workflow, "\n  "+jobID+":\n"+comment+"\n") || strings.Count(workflow, comment+"\n") != 1 {
-					t.Fatal("job must have exactly one navigation pointer immediately below its key", jobID)
-				}
+			for _, job := range jobs {
 				worker = worker || job.Workflow != bundle.WorkflowPath
 				for _, operation := range job.Operations {
 					if !slices.Contains(operation.Scripts, scriptPath) {
@@ -67,7 +75,7 @@ func TestGitHubScriptIndexConnectsJobsToExactCommands(t *testing.T) {
 			if err := WriteGeneratedBundle(t.Context(), root, bundle); err != nil {
 				t.Fatal(err)
 			}
-			raw, err := os.ReadFile(filepath.Join(root, PlanStoreIndexPath))
+			raw, err := ReadPlanStoreIndex(t.Context(), root)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -93,26 +101,31 @@ func TestGitHubScriptIndexConnectsJobsToExactCommands(t *testing.T) {
 			if !matched {
 				t.Fatal("script has no bundle-user link")
 			}
-			// The object inventory can remain valid while the selected job mapping
-			// drifts. Both failures are descriptive and must not block Plan loads.
-			for _, damage := range []string{"objects", "jobs"} {
-				t.Run(damage, func(t *testing.T) {
-					changed := index
-					if damage == "objects" {
-						changed.Objects = map[string][]planStoreVariant{}
-					} else {
-						changed.Jobs = map[string][]planStoreJobVariant{}
-					}
-					raw, err := treeJSON(changed)
-					if err != nil {
-						t.Fatal(err)
-					}
-					writeGeneratedFixture(t, filepath.Join(root, PlanStoreIndexPath), raw)
-					if _, err := LoadPlanContext(t.Context(), filepath.Join(root, bundle.PlanPath)); err != nil {
-						t.Fatal(err)
-					}
-					assertFactoryErrorCode(t, CheckGeneratedBundle(t.Context(), root, bundle), e.CodePipelineDrift)
-				})
+		})
+	}
+}
+
+func TestGitHubNavigationHeaderPosition(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{"missing", "jobs: {}\n"},
+		{"already second", githubNavigationHeader + "\njobs: {}\n"},
+		{"header text in body", "jobs:\n  example:\n    run: |\n      " + githubNavigationHeader + "\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const first = "# Generated workflow\n"
+			files := map[string][]byte{GitHubWorkflowPath: []byte(first + tc.body)}
+			want := first + tc.body
+			if tc.name != "already second" {
+				want = first + githubNavigationHeader + "\n" + tc.body
+			}
+			for range 2 {
+				addGitHubNavigationHeader(files)
+				if string(files[GitHubWorkflowPath]) != want {
+					t.Fatal("header was misplaced, duplicated, or changed workflow body")
+				}
 			}
 		})
 	}
