@@ -133,10 +133,12 @@ Non-root build images must supply working `id -u` / `id -g` for Runner's native 
 The switch does not itself force a particular umask: a nonstandard helper or repository policy still fails
 the exact mode check. Source acquisition and artifacts continue through their existing owning boundaries.
 
-The proposed GitLab adapter deterministically selects a fetch owner from the current Plan for each repository,
-commit, tree, vendor specification and native platform, using the GitHub shared source seed keys. The owner
-keeps its own admission and publishes the source closure and receipt as a bounded same-Run artifact. Each
-consumer admits its own source environment and verifies the receipt and tree against the Plan before use.
+The proposed GitLab adapter deterministically selects a network-fetch owner from the current Plan for each exact
+repository URL, commit and tree, and a prepared-closure owner for each additional vendor specification and native
+platform, using the GitHub shared source seed keys. Each owner keeps its own admission. The fetch owner publishes
+the source closure and receipt, and the prepared-closure owner publishes the prepared closure and receipt, as
+bounded same-Run artifacts. Each consumer admits its own source environment and verifies the receipt and tree
+against the Plan before use.
 A missing, oversized or mismatched closure fails with `verify-failed` without an unverified fetch fallback.
 The closure uses the existing transport archive format and its 64 GiB ceiling. If the provider instance has
 a lower artifact size limit, the owner fails closed. The artifact expires after one day, so a consumer that

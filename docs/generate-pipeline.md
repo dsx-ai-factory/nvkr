@@ -528,8 +528,9 @@ record proves neither success nor absence of remote effects. The recorded comple
 the authenticated GitLab API, project, pipeline, finalizer job, commit, ref and source as descriptive metadata;
 it grants no provider or publication authority when reloaded.
 
-The proposed source sharing selects a deterministic owner for each pinned source and vendor closure on a
-native platform. Consumers verify the bounded same-Run artifact against the Plan and fail closed if it is
+The proposed source sharing selects a deterministic network-fetch owner for each exact repository URL, commit
+and tree, and a prepared-closure owner for each additional vendor specification and native platform.
+Consumers verify the bounded same-Run artifact against the Plan and fail closed if it is
 unavailable or invalid, while producer identities and Build Digests remain unchanged.
 
 This profile stays unsigned and `static-unqualified`. Optional publication selects HTTPS OCI transport,
