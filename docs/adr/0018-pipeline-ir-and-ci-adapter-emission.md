@@ -139,10 +139,19 @@ platform, using the GitHub shared source seed keys. Each owner keeps its own adm
 the source closure and receipt, and the prepared-closure owner publishes the prepared closure and receipt, as
 bounded same-Run artifacts. Each consumer admits its own source environment and verifies the receipt and tree
 against the Plan before use.
+The [GitHub shared-source rules](#6-lane-lowering) also govern carrier contents, restoration, job grouping and
+cross-platform reconstruction unchanged; only artifact transport differs, using GitLab job artifacts instead of
+Actions artifacts. The carrier holds only the Git object store and shallow boundary beside the closure, without
+config, hooks, refs, attributes or index. Restoration copies only those objects and the shallow boundary into a fresh repository, refuses
+alternate object sources and runs Git's full integrity check. An owner needed by another consumer finishes in a
+source-only job before producer work; credentialed fetches keep separate jobs. A consumer on another native platform
+reconstructs the pristine tree and runs its own vendor operation. Adding a consumer can change the selected owner.
+Each consumer's owner edge is a native needs edge and counts toward the 50-needs cap of its job; selection never drops an
+edge to stay under it, so a graph with any job over the cap fails.
 When NVKR runs and finds a missing, oversized or mismatched closure, it fails with `verify-failed` without an
 unverified fetch fallback.
-The closure uses the existing transport archive format and its 64 GiB ceiling. If the provider instance has
-a lower artifact size limit, the owner fails closed. The generated artifact has `expire_in` set to `1 day`, but
+The closure uses the existing transport archive format and its 64 GiB ceiling. The owner cannot read the instance's artifact size limit. An upload that exceeds it is refused by the
+provider after the script finishes. This is a provider or Runner failure, not an NVKR coded error; it fails the Run without fallback. The generated artifact has `expire_in` set to `1 day`, but
 GitLab can retain the latest pipeline's artifacts longer. Neither closure availability nor storage cleanup
 should be assumed to follow one day. An ordinary needs edge makes GitLab download the artifact before the
 consumer script starts, so an expired or missing owner artifact fails closed through GitLab's own artifact

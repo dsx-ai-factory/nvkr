@@ -55,8 +55,8 @@ ADR-21 separates the fixed generated include namespace from the operator-owned r
 
 The proposed GitLab source sharing selects a deterministic network-fetch owner for each exact repository URL,
 commit and tree, and a prepared-closure owner for each additional vendor specification and native platform.
-Consumers verify its bounded same-Run artifact against the Plan and fail closed if it
-is unavailable or invalid, while producer identities and Build Digests stay unchanged.
+Consumers verify the owners' bounded same-Run artifacts against the Plan and fail closed if they
+are unavailable or invalid, while producer identities and Build Digests stay unchanged.
 
 The tool and its catalogs are separate products: the tool owns resolution and verification rules; catalogs
 provide reusable component producers and pins, including tool releases and GitHub actions.
