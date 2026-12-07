@@ -1,7 +1,7 @@
 # ADR-34 — Management-cluster bundle inputs
 
 - **Decision status:** Accepted design (2026-12-02), management-cluster bundles with in-Run toolchains under [#615](https://github.com/dsx-ai-factory/nvkr/issues/615).
-- **Implementation maturity:** Native runtime binding, acquired image indexes, authored input capture and staging, inventory production, binding name/kind checks and ordinary composite outputs are implemented. Exact two-platform inventory admission remains a design requirement.
+- **Implementation maturity:** Native runtime binding, acquired image indexes, authored input capture and staging, inventory production, binding name/kind checks and ordinary composite outputs are implemented. Exact two-platform inventory admission remains a design requirement. The [runtime evidence](https://github.com/dsx-ai-factory/nvkr/pull/651) records its execution scope.
 - **Acceptance-test maturity:** Required cases below are not executed evidence. No management bundle, hosted Run or install is recorded by this decision.
 - **Deciders:** njhensley
 - **Index:** ADR-34 in the consolidated NVKR ADR set.
@@ -106,6 +106,12 @@ offline gate first imports an exact private layout snapshot, extracts its layer 
 owner, and runs fixed `aicr verify` arguments against that snapshot. Only after verification succeeds may
 the producer result be accepted and its verified bytes packaged without rewrapping. Private snapshot import
 before verification grants no publication authority.
+
+[AICR also permits inventory selection through `spec.recipe.artifacts.inventory`](https://docs.nvidia.com/aicr/user-guide/artifact-inventories-and-bindings).
+The designed admission boundary must bind the effective selection for both recipe and bundle execution
+to the authenticated inventory material. An authored override selecting another file fails before work,
+even if that file is valid and belongs to the captured tree. Default-path discovery must remain valid.
+This selection check belongs to the management-input route; runtime production alone does not implement it.
 
 ### 4. Inventory production precedes consuming builds
 
@@ -309,7 +315,8 @@ AICR retains all selection and recipe semantics.
 
 Implementation must supply table-driven coded-error tests for capture bounds, path and mode identity,
 snapshot replay, empty-directory identity and staging, authored/material union verification (accept the
-bound inventory and reject an undeclared extra file), staging mutation and collisions, directory-token
+bound inventory and reject an undeclared extra file), default inventory discovery, refusal of a config
+override selecting another valid captured inventory, staging mutation and collisions, directory-token
 accounting, unsupported platforms and in-Run toolchain substitution. Graph tests must cover missing packages, cycles, independent named uses,
 publication admission and prefix sensitivity, byte-preserving layout import and complete native index evidence.
 Inventory identity tests must rebind one key to a different same-format output with the same Build Digest
@@ -337,7 +344,8 @@ Image tests must refuse a named single-platform image at planning and an index m
 authenticated native child or its evidence before inventory production. A positive publishing Plan must
 authenticate an in-Run toolchain result and deliver its exact image closure to a separately scheduled
 consumer without a registry push or prebuilt fallback. On each native route, that consumer must execute
-rendering and the fixed verifier using ADR-27's `/bin/sh` and `/usr/bin/env` bootstrap. An incompatible
+rendering and the fixed verifier using ADR-27's Run-built `/nvkr-runtime` launcher, which sets the fixed
+umask and replaces the image environment. An incompatible
 produced image must fail with no result and no prebuilt fallback. #618 owns these execution tests.
 
 Native execution must be recorded independently for AMD64 and ARM64, including fixture resolution and

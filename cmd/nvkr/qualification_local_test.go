@@ -78,7 +78,7 @@ func TestQualifyLocalCommand(t *testing.T) {
 			configureRequiredFlags(command)
 			app := &cli.App{Commands: []*cli.Command{command}, Writer: &output, ErrWriter: &diagnostics}
 			err := app.RunContext(t.Context(), args)
-			wantNotice := "nvkr: --workspace is deprecated; use --run\n"
+			wantNotice := "nvkr: --workspace is deprecated; use --run\nnvkr: --policy is deprecated; use --qualification-policy\n"
 			if mode == "missing" {
 				wantNotice = ""
 			}

@@ -43,11 +43,15 @@ func pathTreeFixture(t *testing.T, bundle *GeneratedBundle) *GeneratedBundle {
 	if err := json.Unmarshal(root["catalogSnapshots"], &snapshots); err != nil {
 		t.Fatal(err)
 	}
-	list := make([]json.RawMessage, 0, len(snapshots))
+	list := make([]map[string]string, 0, len(snapshots))
 	for _, ref := range snapshots {
-		list = append(list, ref)
+		var decoded map[string]string
+		if err := json.Unmarshal(ref, &decoded); err != nil {
+			t.Fatal(err)
+		}
+		list = append(list, decoded)
 	}
-	slices.SortFunc(list, func(a, b json.RawMessage) int { return bytes.Compare(a, b) })
+	slices.SortFunc(list, func(a, b map[string]string) int { return strings.Compare(a["file"], b["file"]) })
 	root["catalogSnapshots"] = mustCanonical(t, list)
 	root["storage"] = mustCanonical(t, pathListPlanTreeStorage)
 	delete(root, "graphDigest")
@@ -149,17 +153,58 @@ func TestPathManifestPlanAdmission(t *testing.T) {
 				selected = bundle
 			}
 			root := t.TempDir()
-			writePathBundleFixture(t, root, selected)
+			if err := WriteGeneratedBundle(t.Context(), root, bundle); err != nil {
+				t.Fatal(err)
+			}
+			if err := CheckGeneratedBundle(t.Context(), root, bundle); err != nil {
+				t.Fatal("unchanged writer baseline must pass", err)
+			}
+			if storage == "v3" {
+				// Change only the manifest, retaining a complete passing writer output.
+				writeGeneratedFixture(t, filepath.Join(root, bundle.ManifestPath), pathManifestFixture(t, bundle))
+			} else {
+				writePathBundleFixture(t, root, selected)
+			}
 			loaded, err := LoadPlanContext(t.Context(), filepath.Join(root, selected.PlanPath))
 			if err != nil || !bytes.Equal(mustCanonical(t, loaded), mustCanonical(t, plan)) {
 				t.Fatal("path manifest changed canonical Plan", err)
 			}
 			index, err := ReadPlanStoreIndex(t.Context(), root)
-			if err != nil || !bytes.Contains(index, []byte(pipeline.FileDigest(selected.Files[treeStepPath(t, selected.PlanPath, selected.Files, 0)]))) {
-				t.Fatal("navigation did not recompute member identity", err)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var navigation planStoreIndexDocument
+			if err := json.Unmarshal(index, &navigation); err != nil {
+				t.Fatal(err)
+			}
+			step := treeStepPath(t, selected.PlanPath, selected.Files, 0)
+			relative := strings.TrimPrefix(step, PlanStoreDirectory+"/")
+			wantOwners := []string{filepath.Base(filepath.Dir(selected.ManifestPath))}
+			matches := 0
+			for _, variants := range navigation.Objects {
+				for _, variant := range variants {
+					if variant.File != relative {
+						continue
+					}
+					matches++
+					if variant.SHA256 != pipeline.FileDigest(selected.Files[step]) || !slices.Equal(variant.Bundles, wantOwners) {
+						t.Fatalf("wrong identity or owner for step %s: %+v", step, variant)
+					}
+				}
+			}
+			if matches != 1 {
+				t.Fatalf("navigation has %d variants for exact step %s, want one", matches, step)
 			}
 			// A v2 manifest is not the old writer's expected output.
-			assertFactoryErrorCode(t, CheckGeneratedBundle(t.Context(), root, bundle), e.CodePipelineDrift)
+			err = CheckGeneratedBundle(t.Context(), root, bundle)
+			assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+			want := "generated Run root manifest differs"
+			if storage == "v4" {
+				want = "generated Run member " + bundle.PlanPath + " differs"
+			}
+			if !strings.Contains(err.Error(), want) {
+				t.Fatalf("wrong writer refusal: %v, want %q", err, want)
+			}
 		})
 	}
 	_, after, err := ManifestFor(bundle)

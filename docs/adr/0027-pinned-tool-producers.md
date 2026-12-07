@@ -209,7 +209,7 @@ closed. Arbitrary directory outputs, remote inputs and Environment-supplied cont
 
 ADR-19/20's in-process inventory is an implemented `release-inventory` file component, authenticated from
 named sibling packages before consuming recipe/bundle builds. It reads neither a registry nor its own
-Release. Package-before-build ordering is implemented. Native in-Run toolchains remain deferred.
+Release. Package-before-build ordering is implemented. Native in-Run toolchains have an independent receipt-bound admission boundary.
 Authored directory staging retains regular-file material admission. A standalone
 `release-inventory` file may be packaged as its own inventory bundle; this exception does not allow an
 unbound ordinary pinned-tool `file` output.

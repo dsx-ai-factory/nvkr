@@ -219,7 +219,8 @@ architectures. The toolchain is built inside the Run, and AICR executes offline 
 The Run's registry reader and publication writer are separate from downstream install credentials. Values
 may name Secrets but never contain their values. Chart archive verification and installation are downstream.
 File capture, staging, inventory production and name/kind checks are implemented.
-The Run-built runtime route is implemented, with local ARM64 execution evidence. Seed PostgreSQL awaits NVKE input.
+The Run-built runtime route is implemented, with local ARM64 execution evidence;
+the complete management bundle remains unexercised. Seed PostgreSQL awaits NVKE input.
 _Avoid_: Installation schema, vendored dependencies, cluster acceptance, seventh lifecycle object
 
 **Disk-image output**:
@@ -296,8 +297,12 @@ independent signer keys. No separate qualified renderer or authored transport-pl
 The proposed GitLab ordinary unsigned profile uses explicit native runner policy and authenticates current jobs and
 original artifact carriers through its selected provider API. Its complete Plan, required outputs and shared
 lifecycle owners remain unchanged; provider authentication grants no signing or stronger evidence lane.
-Its fixed generated namespace is separate from the operator-owned root, which may include the generated file alone
+Its generated namespace is fixed and separate from the operator-owned root, which may include the generated file alone
 or run it as a self-contained child through one bridge alongside repository jobs.
+The proposed profile selects a deterministic network-fetch owner for each exact repository URL, commit and tree,
+and a prepared-closure owner for each additional vendor specification and native platform.
+Consumers verify the owners' bounded same-Run artifacts against the Plan and fail closed if they are
+unavailable or invalid, without changing producer identities or Build Digests.
 The GitHub entry workflow, Plan and shared composite templates share one ownership manifest and
 byte-exact drift gate. Actions expose fixed semantic interfaces for Plan operations; grouped work repeats those
 interfaces without generating group-size or output-count variants. Named invocation parameters are recomputed
@@ -636,7 +641,7 @@ Everything else is copied as written, and `{$literal: <value>}` marks a delibera
 filled file against the consumer's pinned schema and signs it in CI after publish. The signed file and its bundle
 are pushed to the registry by digest by default. An export can opt out. The consumer owns the spec,
 the schema and what each field means. An export isn't a Release output, a Release member or a public
-object. Proposed in [ADR-33](docs/adr/0033-release-export.md).
+object. Proposed in [ADR-34](docs/adr/0033-release-export.md).
 _Avoid_: Install manifest generator, deployment plan, seventh public object
 
 **Lifecycle status**:

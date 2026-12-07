@@ -277,7 +277,7 @@ func bumpFamily(ctx context.Context, configPath, familyName, generatorVersion st
 			registryCandidates = append(registryCandidates, name)
 		}
 	}
-	registries, err := catalog.FilterProducerFilesContext(ctx, snapshot.root, registryCandidates)
+	registries, err := catalog.FilterMaintenanceFilesContext(ctx, snapshot.root, registryCandidates)
 	if err != nil {
 		return result, err
 	}
