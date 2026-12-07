@@ -22,8 +22,8 @@ pins:
       url: https://github.com/NVIDIA/aicr/releases/download/v1.4.0/aicr_1.4.0_linux_arm64.tar.gz
     treeHash: 17f209a57710798cac7e6fd838a47b07fba8719b
   management-runtime:
-    commit: b019b9e5517655d1896608bf09025d6ae08a1c11
+    commit: 1fba934ac66427dcb4839d828bcc75173b8c9c82
     goVersion: 1.27.4
-    sourceDateEpoch: 1796333760
-    tag: b019b9e5517655d1896608bf09025d6ae08a1c11
-    treeHash: 0ee02b57e08a367bd367a4ba00d0527442079a66
+    sourceDateEpoch: 1796613232
+    tag: 1fba934ac66427dcb4839d828bcc75173b8c9c82
+    treeHash: 9bd0ae71a63931f8d4890a9e0385b19a87379e8c

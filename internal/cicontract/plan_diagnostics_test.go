@@ -152,7 +152,7 @@ func TestMergeGatePlanDiagnostics(t *testing.T) {
 		for _, drift := range []string{"success", "failure"} {
 			t.Run("drift "+drift, func(t *testing.T) {
 				in := newMergeGateInputs(map[string]string{
-					"pipeline": "true", "code": "false", "actions": "false",
+					"pipeline": "true", "code": "false", "actions": "false", "management": "false",
 					"demo": "false", "notices": "false", "docs": "false",
 				}, false)
 				in.results["workflows-regen"] = drift

@@ -321,6 +321,228 @@
       },
       "writeDir": "bin"
     },
+    "management-nktp-chart": {
+      "artifactPath": "charts/nktp-0.3.0.tgz",
+      "buildCommand": [
+        "sh",
+        "-euc",
+        ".nvkr-tools/helm package nktp --version=0.3.0 --app-version=nktp/v0.3.0 --destination=charts/"
+      ],
+      "builderType": "oci-hermetic",
+      "commit": "d5b5e59594735cc510eeaed1c4030d32ac96271a",
+      "fromSource": true,
+      "outputType": "tarball",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "repo": "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline",
+      "sourceDateEpoch": 1795038721,
+      "sourceRecipe": {
+        "artifactPath": "charts/nktp-{{.ReleaseVersion}}.tgz",
+        "buildCommand": [
+          "sh",
+          "-euc",
+          ".nvkr-tools/helm package nktp --version={{.ReleaseVersion}} --app-version={{.Tag}} --destination=charts/"
+        ],
+        "commitVersion": "0.3.0"
+      },
+      "tag": "nktp/v0.3.0",
+      "toolchainImage": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
+      "treeHash": "db8d9552d9cf8852a24d7b321d6f970848a6430c",
+      "vendorCommand": [
+        "sh",
+        "-euc",
+        {
+          "file": ".github/nvkr-plan-store/scripts/nvke-telemetry-pipeline/vendor@3b234d58666a.sh"
+        }
+      ],
+      "writeDir": "charts"
+    },
+    "management-nktp-collector-image": {
+      "commit": "d5b5e59594735cc510eeaed1c4030d32ac96271a",
+      "fromSource": false,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:25510edb4dff3810d3dd7542db4d396ce0d870b2f57d32c93a8dcd6dde2677b6",
+          "arm64": "sha256:d02f91eae487d99cfad338ca4a7d12ac108c9dd18e8c3a80950d70dceabd87ec"
+        },
+        "evidence": {
+          "none": true
+        },
+        "image": "otel/opentelemetry-collector-k8s:0.164.0",
+        "imageParentDigest": "sha256:8f7e5aaac0302f090164d5f9c14e4437d8037c5aaa2d025fc3ad74c1922602eb"
+      },
+      "repo": "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline",
+      "sourceDateEpoch": 1795038721,
+      "tag": "nktp/v0.3.0"
+    },
+    "management-nktp-kube-state-metrics-image": {
+      "commit": "d5b5e59594735cc510eeaed1c4030d32ac96271a",
+      "fromSource": false,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:01171220c7c059afc85034ffe687bfe7249e41c0cc46fbe9a5128503ceee3016",
+          "arm64": "sha256:92b46557c71ecac53825772e4827dbcd9fca876b1950060f8fb2f2ef0d7a27af"
+        },
+        "evidence": {
+          "none": true
+        },
+        "image": "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0",
+        "imageParentDigest": "sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b"
+      },
+      "repo": "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline",
+      "sourceDateEpoch": 1795038721,
+      "tag": "nktp/v0.3.0"
+    },
+    "management-nktp-kubectl-image": {
+      "commit": "d5b5e59594735cc510eeaed1c4030d32ac96271a",
+      "fromSource": false,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:9d08603e52103e88c896a60fd42a7f660bd37566ec3de6f2b2c948d8b3a90119",
+          "arm64": "sha256:9054520faf548fe1b9fa5409bc3bee50be0c230d0e4cd7a1f12474c8e7b5704a"
+        },
+        "evidence": {
+          "none": true
+        },
+        "image": "registry.k8s.io/kubectl:v1.35.10",
+        "imageParentDigest": "sha256:4e1d541a3d62f74637974e4c71f3cea91b9a36ffd059ab45e355648898783837"
+      },
+      "repo": "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline",
+      "sourceDateEpoch": 1795038721,
+      "tag": "nktp/v0.3.0"
+    },
+    "management-nktp-lgtm-image": {
+      "commit": "d5b5e59594735cc510eeaed1c4030d32ac96271a",
+      "fromSource": false,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:f6bbca33a4ffc36f496f74df0866eaed1814ca9f6cd6e3ac1e1490427c2afdef",
+          "arm64": "sha256:2eaa85712929a46b996769ac62cce63eca92e999fd0d2590cdfc2344631b9980"
+        },
+        "evidence": {
+          "none": true
+        },
+        "image": "grafana/otel-lgtm:0.41.0",
+        "imageParentDigest": "sha256:2e3290657f2f2a256c7a9175f097424a3ac5b54840741ace433e108e109348b6"
+      },
+      "repo": "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline",
+      "sourceDateEpoch": 1795038721,
+      "tag": "nktp/v0.3.0"
+    },
+    "management-nktp-metrics-server-image": {
+      "commit": "d5b5e59594735cc510eeaed1c4030d32ac96271a",
+      "fromSource": false,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:25d291fde59974547bac6f07fa9d6cf6f5bedd1f19d60c893311c5e741e0a42f",
+          "arm64": "sha256:d0341e07a1cf2b751e684cba68e2a0c62d3c5d2d23501fd67dc384d517ec65de"
+        },
+        "evidence": {
+          "none": true
+        },
+        "image": "registry.k8s.io/metrics-server/metrics-server:v0.9.0",
+        "imageParentDigest": "sha256:d9862115e7c7881280d3d75ca26bda8ffc0fc213315979575bf23ce9826205c0"
+      },
+      "repo": "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline",
+      "sourceDateEpoch": 1795038721,
+      "tag": "nktp/v0.3.0"
+    },
+    "management-nktp-node-exporter-image": {
+      "commit": "d5b5e59594735cc510eeaed1c4030d32ac96271a",
+      "fromSource": false,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:da83fae85603c4e47e6c68369a7d746e2dda683dc35ea2e234b4f171e0d92798",
+          "arm64": "sha256:c9ef89f9464f09e7234decaae68a80ab856ff0014435677a99fd48b03dd410ea"
+        },
+        "evidence": {
+          "none": true
+        },
+        "image": "quay.io/prometheus/node-exporter:v1.12.1",
+        "imageParentDigest": "sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0"
+      },
+      "repo": "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline",
+      "sourceDateEpoch": 1795038721,
+      "tag": "nktp/v0.3.0"
+    },
+    "management-nktp-operator-image": {
+      "commit": "d5b5e59594735cc510eeaed1c4030d32ac96271a",
+      "fromSource": false,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:cd2ae5ab36a1f9e4f9284abce937928095064753519f5eb256c5e435bdeb90ff",
+          "arm64": "sha256:600fc12de050ed19d31b2b6435cb55d7b4fc6feed793949606be9740b07e65fb"
+        },
+        "evidence": {
+          "none": true
+        },
+        "image": "ghcr.io/open-telemetry/opentelemetry-operator/opentelemetry-operator:0.162.0",
+        "imageParentDigest": "sha256:771d341d89b2c0a31580293c0a9e09598e2c425b6cf342d31b91da16c2b952d9"
+      },
+      "repo": "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline",
+      "sourceDateEpoch": 1795038721,
+      "tag": "nktp/v0.3.0"
+    },
+    "management-nktp-target-allocator-image": {
+      "commit": "d5b5e59594735cc510eeaed1c4030d32ac96271a",
+      "fromSource": false,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:f34f0ef341aae36071336f39ce70c6f6311b55629cc685e8edeb48bb14f34f92",
+          "arm64": "sha256:401fd3ab835fd83d6b4a989752fee309d096b4bb0cf94ff7e432c61e2422e513"
+        },
+        "evidence": {
+          "none": true
+        },
+        "image": "ghcr.io/open-telemetry/opentelemetry-operator/target-allocator:0.162.0",
+        "imageParentDigest": "sha256:a5cf679c8b8522ab84543902116f138c3b84795952e31dc056cfb5c945dc8698"
+      },
+      "repo": "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline",
+      "sourceDateEpoch": 1795038721,
+      "tag": "nktp/v0.3.0"
+    },
     "nktp-chart": {
       "artifactPath": "charts/nktp-0.1.0.tgz",
       "buildCommand": [
@@ -678,6 +900,13 @@
         }
       },
       "outputType": "tarball",
+      "patches": [
+        {
+          "content": "diff --git a/controller/deploy/charts/controller/templates/tests/test-connection.yaml b/controller/deploy/charts/controller/templates/tests/test-connection.yaml\n--- a/controller/deploy/charts/controller/templates/tests/test-connection.yaml\n+++ b/controller/deploy/charts/controller/templates/tests/test-connection.yaml\n@@ -1,16 +1,18 @@\n+{{- if dig \"enabled\" true (.Values.tests | default dict) }}\n apiVersion: v1\n kind: Pod\n metadata:\n   name: \"{{ include \"controller.fullname\" . }}-test-connection\"\n   namespace: {{ include \"controller.namespace\" . }}\n   labels:\n     {{- include \"controller.labels\" . | nindent 4 }}\n   annotations:\n     \"helm.sh/hook\": test\n spec:\n   containers:\n     - name: wget\n       image: busybox\n       command: ['wget']\n       args: ['{{ include \"controller.fullname\" . }}:{{ .Values.service.port }}']\n   restartPolicy: Never\n+{{- end }}\n",
+          "name": "patches/controller-tests-toggle.patch",
+          "sha256": "sha256:cad318dd4720806a427224f6bc82c87e60fac2b1bf0a9900c5b64cb9a021e7e2"
+        }
+      ],
       "platforms": [
         "linux/amd64",
         "linux/arm64"
@@ -1445,6 +1674,19 @@
       "constraint": "8.x",
       "kind": "github-action",
       "repo": "https://github.com/actions/download-artifact"
+    },
+    "management-nktp": {
+      "constraint": "0.3.0",
+      "repo": "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline",
+      "tagPrefix": "nktp/v",
+      "toolchainImage": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
+      "vendorCommand": [
+        "sh",
+        "-euc",
+        {
+          "file": ".github/nvkr-plan-store/scripts/nvke-telemetry-pipeline/vendor@3b234d58666a.sh"
+        }
+      ]
     },
     "nvke": {
       "constraint": "v0.23.0",

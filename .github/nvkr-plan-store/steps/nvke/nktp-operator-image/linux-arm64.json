@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:e6d6fc1d419cf62f1990d41b8a8429de70972b6800fc226d015f976e74941197",
-  "catalogDigest": "sha256:7d80974a0646fef7bdb7a2d7dcf15d4d3919d3d487404cbc7c133b8dc27e53c7",
+  "catalogDigest": "sha256:ef2eaf9a1eb8ab66485005ddb7713952497de771591962ef9cf20f60ebacdae2",
   "components": [
     "nktp-operator-image"
   ],

@@ -1,6 +1,6 @@
 {
-  "buildDigest": "sha256:4097eed7da600799c050ae0df65d308a027a9dc5be5481211c44672d82489dc4",
-  "catalogDigest": "sha256:7d80974a0646fef7bdb7a2d7dcf15d4d3919d3d487404cbc7c133b8dc27e53c7",
+  "buildDigest": "sha256:3b3d0190785afef398e57348f7389a073888d77d202ab7b689fd3a23fdd8dcad",
+  "catalogDigest": "sha256:ef2eaf9a1eb8ab66485005ddb7713952497de771591962ef9cf20f60ebacdae2",
   "components": [
     "aicr-inventory"
   ],
@@ -14,7 +14,7 @@
         "inventory": {
           "inputs": [
             {
-              "buildDigest": "sha256:456d2d4697a8e36468e66fc7b16fb356f675b0deb617d7f86e1d6ac6f255af3b",
+              "buildDigest": "sha256:42dae3193f8999b0255a0c3aa0ddd7f8fa31cdd7b4a673283dc9a0c3d8701691",
               "kind": "helm-oci",
               "name": "controller-chart",
               "output": "controller-chart"
