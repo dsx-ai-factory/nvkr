@@ -2,11 +2,21 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package heldfile owns the narrow OS boundary for qualified subprocess inputs.
-// It turns exact bytes into anonymous file capabilities and exposes them to a
-// child only through inherited descriptors. Callers never need to publish a
-// temporary pathname that a same-UID process can rename or replace. Immutable
-// input/output holding supports Linux and Darwin. Executable capabilities are
-// Linux-only because Darwin's /dev/fd is noexec; unsupported execution fails closed.
+// It provides three hold kinds:
+//   - sealed anonymous memory capabilities (Linux memfd with F_SEAL_*), which
+//     prevent mutation and serve executables, control documents, and blobs
+//     within the per-owner memory budget;
+//   - hardened Linux read leases on NVKR-owned local files (ext4, xfs, tmpfs),
+//     which detect tampering before returning any changed byte via per-chunk
+//     F_GETLEASE and fstat size checks, pass a separate read-only OFD to child
+//     processes, and require a full post-subprocess re-hash under a same-UID
+//     non-ptrace threat model;
+//   - Darwin private unlinked filesystem snapshots, which copy bytes into a
+//     0700 directory (visible to the same UID until unlink, 2x transient disk)
+//     and grant no authority.
+//
+// Executable capabilities are Linux-only (memfd) because Darwin's /dev/fd is
+// noexec and leases cannot carry F_SEAL_EXEC; unsupported execution fails closed.
 package heldfile
 
 import (
@@ -17,6 +27,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"sort"
@@ -29,8 +40,27 @@ import (
 )
 
 var (
-	ErrUnsupported = errors.New("anonymous held files are unsupported on this platform")
+	ErrUnsupported  = errors.New("anonymous held files are unsupported on this platform")
+	ErrVerifyFailed = errors.New("held file verification failed")
 )
+
+// HoldKind identifies how a held File stores and protects its bytes.
+type HoldKind string
+
+const (
+	// HoldKindMemfd is a sealed anonymous memory file (Linux memfd).
+	HoldKindMemfd HoldKind = "memfd"
+	// HoldKindLease is a hardened Linux read lease on an NVKR-owned local file.
+	HoldKindLease HoldKind = "lease"
+	// HoldKindSnapshot is a private unlinked filesystem snapshot (Darwin).
+	HoldKindSnapshot HoldKind = "snapshot"
+)
+
+// DefaultMemfdBudget is the per-owner sealed-memfd budget (256 MiB) before
+// switching larger blobs to a hardened read lease.
+const DefaultMemfdBudget int64 = 256 << 20
+
+const leaseChunkBytes = 1 << 20
 
 // Options fixes the admission policy for one held file. ExpectedDigest is an
 // external authority pin; when non-empty it must be exact lowercase SHA-256.
@@ -41,15 +71,27 @@ type Options struct {
 	ExpectedDigest string
 }
 
-// Descriptor is an anonymous regular file that may be inherited by a child.
+// LeaseOptions configures budget-based selection between a sealed memfd and a
+// hardened read lease. FallbackMaxBytes is the maximum file size that may fall
+// back to a sealed memfd when leasing is unsupported (filesystem, ownership, or
+// kernel configuration). Tampering signals never fall back.
+type LeaseOptions struct {
+	Options
+	FallbackMaxBytes int64
+}
+
+// Descriptor is a held regular file that may be inherited by a child.
 // Only File and Output from this package implement it.
 type Descriptor interface {
 	OSFile() *os.File
 	heldDescriptor()
 	commandIdentity() (uint64, *sync.Mutex)
+	openForChild() (*os.File, func(), error)
+	rewindAfterChild()
 }
 
-// File is an immutable anonymous regular-file capability.
+// File is a held regular-file capability backed by a sealed memfd, a hardened
+// Linux read lease, or a Darwin private unlinked snapshot.
 type File struct {
 	mu         sync.Mutex
 	runMu      sync.Mutex
@@ -59,6 +101,212 @@ type File struct {
 	digest     string
 	label      string
 	executable bool
+	kind       HoldKind
+	leased     bool
+}
+
+// Budget tracks the remaining per-owner sealed-memfd byte budget for selecting
+// between sealed memfd holds and hardened read leases.
+type Budget struct {
+	mu        sync.Mutex
+	remaining int64
+}
+
+// NewBudget returns a per-owner memfd budget initialized to maxBytes (clamped
+// to zero if negative). Pass DefaultMemfdBudget for the standard 256 MiB cap.
+func NewBudget(maxBytes int64) *Budget {
+	if maxBytes < 0 {
+		maxBytes = 0
+	}
+	return &Budget{remaining: maxBytes}
+}
+
+// Remaining reports the bytes still available for sealed memfd holds.
+func (b *Budget) Remaining() int64 {
+	if b == nil {
+		return 0
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.remaining
+}
+
+// Reserve attempts to deduct size bytes from the remaining memfd budget.
+// It returns true and deducts size when 0 <= size <= remaining.
+func (b *Budget) Reserve(size int64) bool {
+	if size < 0 {
+		return false
+	}
+	if size == 0 {
+		return true
+	}
+	if b == nil {
+		return false
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if size > b.remaining {
+		return false
+	}
+	b.remaining -= size
+	return true
+}
+
+func (b *Budget) refund(size int64) {
+	if b == nil || size <= 0 {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.remaining += size
+}
+
+// LeaseContext holds an NVKR-written regular file in place under a hardened
+// Linux read lease (or a Darwin private unlinked snapshot with OSFile() == nil).
+// Executable capabilities cannot be leased.
+func LeaseContext(ctx context.Context, path string, options Options) (*File, error) {
+	if ctx == nil {
+		return nil, errors.New("leased input requires a non-nil context")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := validateLeaseOptions(options, path); err != nil {
+		return nil, err
+	}
+	source, err := platformOpenSource(path)
+	if err != nil {
+		return nil, fmt.Errorf("open leased input %q: %w", path, ErrVerifyFailed)
+	}
+	defer source.Close()
+	return leaseOpenFile(ctx, source, path, options)
+}
+
+// LeaseOpenFileContext holds the caller's already-opened read-only regular file
+// under a hardened Linux read lease (or a Darwin private unlinked snapshot with
+// OSFile() == nil). It does not close source.
+func LeaseOpenFileContext(ctx context.Context, source *os.File, options Options) (*File, error) {
+	if ctx == nil {
+		return nil, errors.New("leased input requires a non-nil context")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if source == nil {
+		return nil, fmt.Errorf("leased input file is nil: %w", ErrVerifyFailed)
+	}
+	displayPath := source.Name()
+	if err := validateLeaseOptions(options, displayPath); err != nil {
+		return nil, err
+	}
+	return leaseOpenFile(ctx, source, displayPath, options)
+}
+
+// OpenContext selects between a sealed memfd (within the owner's remaining
+// budget), a hardened read lease, and a bounded memfd fallback when leasing is
+// unsupported. Tampering signals (ErrVerifyFailed) never fall back.
+func (b *Budget) OpenContext(ctx context.Context, path string, options LeaseOptions) (*File, error) {
+	if ctx == nil {
+		return nil, errors.New("held input requires a non-nil context")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := validateBudgetLeaseOptions(options, path); err != nil {
+		return nil, err
+	}
+	source, err := platformOpenSource(path)
+	if err != nil {
+		return nil, fmt.Errorf("open held input %q: %w", path, ErrVerifyFailed)
+	}
+	defer source.Close()
+	return b.openOpenedFile(ctx, source, path, options)
+}
+
+// OpenFileContext selects a hold for an already-opened read-only regular file
+// using the same budget and fallback rules as Budget.OpenContext. It does not
+// close source.
+func (b *Budget) OpenFileContext(ctx context.Context, source *os.File, options LeaseOptions) (*File, error) {
+	if ctx == nil {
+		return nil, errors.New("held input requires a non-nil context")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if source == nil {
+		return nil, fmt.Errorf("held input file is nil: %w", ErrVerifyFailed)
+	}
+	displayPath := source.Name()
+	if err := validateBudgetLeaseOptions(options, displayPath); err != nil {
+		return nil, err
+	}
+	if err := requireReadOnlyDescriptor(source, cleanLabel(options.Label), displayPath); err != nil {
+		return nil, err
+	}
+	return b.openOpenedFile(ctx, source, displayPath, options)
+}
+
+func validateLeaseOptions(options Options, displayPath string) error {
+	label := cleanLabel(options.Label)
+	if options.Executable {
+		return fmt.Errorf("leased %s (%s) cannot carry executable authority: %w", label, displayPath, ErrVerifyFailed)
+	}
+	if options.MaxBytes <= 0 {
+		return fmt.Errorf("leased %s (%s) has no positive size bound: %w", label, displayPath, ErrVerifyFailed)
+	}
+	if options.ExpectedDigest != "" && !canonical.IsDigest(options.ExpectedDigest) {
+		return fmt.Errorf("leased %s (%s) expected digest is not exact lowercase SHA-256: %w", label, displayPath, ErrVerifyFailed)
+	}
+	return nil
+}
+
+func validateBudgetLeaseOptions(options LeaseOptions, displayPath string) error {
+	if err := validateLeaseOptions(options.Options, displayPath); err != nil {
+		return err
+	}
+	if options.FallbackMaxBytes < 0 {
+		return fmt.Errorf("held %s (%s) has negative fallback bound %d: %w", cleanLabel(options.Label), displayPath, options.FallbackMaxBytes, ErrVerifyFailed)
+	}
+	return nil
+}
+
+func (b *Budget) openOpenedFile(ctx context.Context, source *os.File, displayPath string, options LeaseOptions) (*File, error) {
+	label := cleanLabel(options.Label)
+	info, err := source.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("stat held %s (%s): %w", label, displayPath, ErrVerifyFailed)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("held %s (%s) is not a regular file: %w", label, displayPath, ErrVerifyFailed)
+	}
+	size := info.Size()
+	if size < 0 || size > options.MaxBytes {
+		return nil, fmt.Errorf("held %s (%s) size %d exceeds its %d-byte bound: %w", label, displayPath, size, options.MaxBytes, ErrVerifyFailed)
+	}
+	readLimit := options.MaxBytes
+	if readLimit < math.MaxInt64 {
+		readLimit++
+	}
+	if b.Reserve(size) {
+		held, err := fromReader(ctx, io.NewSectionReader(source, 0, readLimit), options.Options)
+		if err != nil {
+			b.refund(size)
+			return nil, err
+		}
+		return held, nil
+	}
+	held, err := leaseOpenFile(ctx, source, displayPath, options.Options)
+	if err == nil {
+		return held, nil
+	}
+	if !errors.Is(err, ErrUnsupported) {
+		return nil, err
+	}
+	if size <= options.FallbackMaxBytes {
+		return fromReader(ctx, io.NewSectionReader(source, 0, readLimit), options.Options)
+	}
+	return nil, fmt.Errorf("held %s (%s) size %d exceeds %d-byte fallback bound and lease is unavailable: %w",
+		label, displayPath, size, options.FallbackMaxBytes, err)
 }
 
 // OpenContext snapshots one opened regular file, validates its bounds and optional
@@ -161,7 +409,7 @@ func fromReader(ctx context.Context, source io.Reader, options Options) (*File, 
 	}
 	if options.ExpectedDigest != "" && digest != options.ExpectedDigest {
 		_ = staging.Close()
-		return nil, fmt.Errorf("held %s digest %s does not match pinned %s", label, digest, options.ExpectedDigest)
+		return nil, fmt.Errorf("held %s digest %s does not match pinned %s: %w", label, digest, options.ExpectedDigest, ErrVerifyFailed)
 	}
 	frozen, err := freezeMutable(ctx, staging, label, options.Executable, size)
 	if err != nil {
@@ -169,7 +417,7 @@ func fromReader(ctx context.Context, source io.Reader, options Options) (*File, 
 		return nil, err
 	}
 	return &File{id: nextID(), file: frozen, size: size, digest: digest,
-		label: label, executable: options.Executable}, nil
+		label: label, executable: options.Executable, kind: platformSnapshotKind()}, nil
 }
 
 func (f *File) heldDescriptor() {}
@@ -180,10 +428,48 @@ func (f *File) commandIdentity() (uint64, *sync.Mutex) {
 	return f.id, &f.runMu
 }
 
-// OSFile returns the read-only descriptor for inheritance. It does not transfer
-// ownership; Close remains the caller's responsibility.
-func (f *File) OSFile() *os.File {
+func (f *File) openForChild() (*os.File, func(), error) {
 	if f == nil {
+		return nil, nil, errors.New("held command has a nil descriptor")
+	}
+	if f.leased {
+		return openLeasedChildFD(f)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.file == nil {
+		return nil, nil, errors.New("held command has a closed descriptor")
+	}
+	if _, err := f.file.Seek(0, io.SeekStart); err != nil {
+		return nil, nil, fmt.Errorf("rewind held command descriptor: %w", err)
+	}
+	return f.file, nil, nil
+}
+
+func (f *File) rewindAfterChild() {
+	if f == nil || f.leased {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.file != nil {
+		_, _ = f.file.Seek(0, io.SeekStart)
+	}
+}
+
+// Kind reports which hold mechanism backs this File.
+func (f *File) Kind() HoldKind {
+	if f == nil {
+		return ""
+	}
+	return f.kind
+}
+
+// OSFile returns the read-only descriptor for inheritance. It returns nil for
+// leased-mode holds so callers cannot bypass per-read lease checks. It does not
+// transfer ownership; Close remains the caller's responsibility.
+func (f *File) OSFile() *os.File {
+	if f == nil || f.leased {
 		return nil
 	}
 	f.mu.Lock()
@@ -226,6 +512,12 @@ func (f *File) ReadAllContext(ctx context.Context, maxBytes int64) ([]byte, erro
 	if f.size <= int64(^uint(0)>>1) {
 		destination.Grow(int(f.size))
 	}
+	if f.leased {
+		if _, err := writeLeasedToContext(ctx, f.file, f.size, f.label, &destination); err != nil {
+			return nil, err
+		}
+		return destination.Bytes(), nil
+	}
 	if _, err := copyContext(ctx, &destination, io.NewSectionReader(f.file, 0, f.size)); err != nil {
 		return nil, err
 	}
@@ -241,7 +533,10 @@ func (f *File) ReadAt(p []byte, offset int64) (int, error) {
 	if f.file == nil {
 		return 0, errors.New("held file is closed")
 	}
-	return f.file.ReadAt(p, offset)
+	if !f.leased {
+		return f.file.ReadAt(p, offset)
+	}
+	return readAtLeased(f.file, f.size, f.label, p, offset)
 }
 
 // WriteToContext writes the exact held bytes and observes cancellation between
@@ -259,6 +554,9 @@ func (f *File) WriteToContext(ctx context.Context, destination io.Writer) (int64
 	defer f.mu.Unlock()
 	if f.file == nil {
 		return 0, errors.New("held file is closed")
+	}
+	if f.leased {
+		return writeLeasedToContext(ctx, f.file, f.size, f.label, destination)
 	}
 	return copyContext(ctx, destination, io.NewSectionReader(f.file, 0, f.size))
 }
@@ -278,18 +576,116 @@ func (f *File) AssertUnchangedContext(ctx context.Context) error {
 	if f.file == nil {
 		return errors.New("held file is closed")
 	}
+	if f.leased {
+		if err := verifyLeaseHeld(f.file, f.size); err != nil {
+			return err
+		}
+		hash := sha256.New()
+		n, err := writeLeasedToContext(ctx, f.file, f.size, f.label, hash)
+		if err != nil {
+			return err
+		}
+		if n != f.size || "sha256:"+hex.EncodeToString(hash.Sum(nil)) != f.digest {
+			return fmt.Errorf("held %s changed: %w", f.label, ErrVerifyFailed)
+		}
+		return nil
+	}
 	info, err := f.file.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() != f.size {
-		return fmt.Errorf("held %s changed", f.label)
+		return fmt.Errorf("held %s changed: %w", f.label, ErrVerifyFailed)
 	}
 	hash := sha256.New()
 	if _, err := copyContext(ctx, hash, io.NewSectionReader(f.file, 0, info.Size())); err != nil {
 		return err
 	}
 	if "sha256:"+hex.EncodeToString(hash.Sum(nil)) != f.digest {
-		return fmt.Errorf("held %s changed", f.label)
+		return fmt.Errorf("held %s changed: %w", f.label, ErrVerifyFailed)
 	}
 	return nil
+}
+
+func readAtLeased(file *os.File, size int64, label string, p []byte, offset int64) (int, error) {
+	if offset < 0 {
+		return 0, fmt.Errorf("held %s negative read offset %d: %w", label, offset, ErrVerifyFailed)
+	}
+	if offset >= size {
+		if err := verifyLeaseHeld(file, size); err != nil {
+			return 0, err
+		}
+		if len(p) == 0 {
+			return 0, nil
+		}
+		return 0, io.EOF
+	}
+	if len(p) == 0 {
+		if err := verifyLeaseHeld(file, size); err != nil {
+			return 0, err
+		}
+		return 0, nil
+	}
+	wantTotal := int64(len(p))
+	hitEOF := false
+	if remaining := size - offset; wantTotal > remaining {
+		wantTotal = remaining
+		hitEOF = true
+	}
+	chunk := make([]byte, min(int64(leaseChunkBytes), wantTotal))
+	var done int64
+	for done < wantTotal {
+		want := min(int64(len(chunk)), wantTotal-done)
+		n, readErr := file.ReadAt(chunk[:want], offset+done)
+		if err := verifyLeaseHeld(file, size); err != nil {
+			return 0, err
+		}
+		if readErr != nil || int64(n) != want {
+			return 0, fmt.Errorf("held %s short or failed leased read at offset %d (got %d/%d): %w",
+				label, offset+done, n, want, ErrVerifyFailed)
+		}
+		copy(p[done:done+want], chunk[:want])
+		done += want
+	}
+	if hitEOF {
+		return int(done), io.EOF
+	}
+	return int(done), nil
+}
+
+func writeLeasedToContext(ctx context.Context, file *os.File, size int64, label string, destination io.Writer) (int64, error) {
+	if size == 0 {
+		if err := verifyLeaseHeld(file, 0); err != nil {
+			return 0, err
+		}
+		return 0, nil
+	}
+	buf := make([]byte, min(int64(leaseChunkBytes), size))
+	var written int64
+	for offset := int64(0); offset < size; {
+		if err := ctx.Err(); err != nil {
+			return written, err
+		}
+		want := min(int64(len(buf)), size-offset)
+		n, readErr := file.ReadAt(buf[:want], offset)
+		if err := verifyLeaseHeld(file, size); err != nil {
+			return written, err
+		}
+		if readErr != nil || int64(n) != want {
+			return written, fmt.Errorf("held %s short or failed leased read at offset %d (got %d/%d): %w",
+				label, offset, n, want, ErrVerifyFailed)
+		}
+		if err := ctx.Err(); err != nil {
+			return written, err
+		}
+		w, writeErr := destination.Write(buf[:n])
+		written += int64(w)
+		if writeErr != nil {
+			return written, writeErr
+		}
+		if w != n {
+			return written, io.ErrShortWrite
+		}
+		offset += int64(n)
+	}
+	return written, nil
 }
 
 func (f *File) Close() error {
@@ -336,6 +732,32 @@ func (o *Output) commandIdentity() (uint64, *sync.Mutex) {
 		return 0, nil
 	}
 	return o.id, &o.runMu
+}
+
+func (o *Output) openForChild() (*os.File, func(), error) {
+	if o == nil {
+		return nil, nil, errors.New("held command has a nil descriptor")
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.file == nil {
+		return nil, nil, errors.New("held command has a closed descriptor")
+	}
+	if _, err := o.file.Seek(0, io.SeekStart); err != nil {
+		return nil, nil, fmt.Errorf("rewind held command descriptor: %w", err)
+	}
+	return o.file, nil, nil
+}
+
+func (o *Output) rewindAfterChild() {
+	if o == nil {
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.file != nil {
+		_, _ = o.file.Seek(0, io.SeekStart)
+	}
 }
 
 func (o *Output) OSFile() *os.File {
@@ -390,7 +812,7 @@ func (o *Output) SealContext(ctx context.Context) (*File, error) {
 		return nil, fmt.Errorf("hash sealed output %s: %w", o.label, err)
 	}
 	return &File{id: nextID(), file: sealed, size: size,
-		digest: "sha256:" + hex.EncodeToString(hash.Sum(nil)), label: o.label}, nil
+		digest: "sha256:" + hex.EncodeToString(hash.Sum(nil)), label: o.label, kind: platformSnapshotKind()}, nil
 }
 
 func (o *Output) Close() error {
@@ -418,27 +840,16 @@ func ChildPath(extraFilesIndex int) (string, error) {
 	return platformChildPath(3 + extraFilesIndex)
 }
 
-// commandContext constructs a held command after RunContext has locked and rewound
-// every descriptor. Keeping this private prevents callers from bypassing loader
-// environment sanitization or descriptor serialization.
-func commandContext(ctx context.Context, executable *File, args []string, stdin io.Reader, inputs ...Descriptor) (*exec.Cmd, error) {
+// commandContext constructs a held command after RunContext has locked and
+// prepared every descriptor. Keeping this private prevents callers from
+// bypassing loader environment sanitization or descriptor serialization.
+func commandContext(ctx context.Context, args []string, stdin io.Reader, extra []*os.File) (*exec.Cmd, error) {
 	if ctx == nil {
 		return nil, errors.New("held command requires a non-nil context")
-	}
-	if executable == nil || !executable.executable || executable.OSFile() == nil {
-		return nil, errors.New("held command requires an open executable capability")
 	}
 	path, commandArgs, err := platformCommand(args)
 	if err != nil {
 		return nil, err
-	}
-	extra := make([]*os.File, 0, 1+len(inputs))
-	extra = append(extra, executable.OSFile())
-	for _, input := range inputs {
-		if input == nil || input.OSFile() == nil {
-			return nil, errors.New("held command has a nil or closed inherited descriptor")
-		}
-		extra = append(extra, input.OSFile())
 	}
 	cmd := exec.CommandContext(ctx, path, commandArgs...)
 	cmd.Stdin = stdin
@@ -464,9 +875,10 @@ const defaultTerminationGrace = 10 * time.Second
 
 // RunContext serializes every shared input/output descriptor for the duration of
 // execution, rewinds it before and after use, and strips loader-injection
-// variables. The executable is serialized only through Start, after which the
-// kernel has consumed its capability. This is the concurrency-safe execution
-// entrypoint for reusable held capabilities.
+// variables. Leased inputs receive a separate read-only OFD so the child never
+// inherits the leased descriptor. The executable is serialized only through
+// Start, after which the kernel has consumed its capability. This is the
+// concurrency-safe execution entrypoint for reusable held capabilities.
 func RunContext(ctx context.Context, executable *File, args []string, options RunOptions, inputs ...Descriptor) error {
 	if ctx == nil {
 		return errors.New("held command requires a non-nil context")
@@ -480,6 +892,9 @@ func RunContext(ctx context.Context, executable *File, args []string, options Ru
 	}
 	if terminationGrace < 0 {
 		return errors.New("held command termination grace cannot be negative")
+	}
+	if executable == nil || !executable.executable || executable.leased {
+		return errors.New("held command requires an open executable capability")
 	}
 	descriptors := make([]Descriptor, 0, 1+len(inputs))
 	descriptors = append(descriptors, executable)
@@ -528,14 +943,26 @@ func RunContext(ctx context.Context, executable *File, args []string, options Ru
 			}
 		}
 	}()
-	for _, descriptor := range descriptors {
-		if file := descriptor.OSFile(); file == nil {
-			return errors.New("held command has a closed descriptor")
-		} else if _, err := file.Seek(0, io.SeekStart); err != nil {
-			return fmt.Errorf("rewind held command descriptor: %w", err)
+	extra := make([]*os.File, 0, len(descriptors))
+	cleanups := make([]func(), 0, len(descriptors))
+	closeChildFDs := func() {
+		for _, cleanup := range cleanups {
+			cleanup()
 		}
+		cleanups = nil
 	}
-	cmd, err := commandContext(ctx, executable, args, options.Stdin, inputs...)
+	defer closeChildFDs()
+	for _, descriptor := range descriptors {
+		file, cleanup, err := descriptor.openForChild()
+		if err != nil {
+			return err
+		}
+		if cleanup != nil {
+			cleanups = append(cleanups, cleanup)
+		}
+		extra = append(extra, file)
+	}
+	cmd, err := commandContext(ctx, args, options.Stdin, extra)
 	if err != nil {
 		return err
 	}
@@ -552,6 +979,8 @@ func RunContext(ctx context.Context, executable *File, args []string, options Ru
 		}
 		return err
 	}
+	// Release any parent-side temporary child OFDs now that the child inherited them.
+	closeChildFDs()
 	// The kernel consumed the executable capability during Start. Release that
 	// lock while the child runs unless the same File is also an input; this keeps
 	// concurrent DAG jobs from serializing for the duration of a long build.
@@ -570,9 +999,7 @@ func RunContext(ctx context.Context, executable *File, args []string, options Ru
 	// survive even when the direct child exits successfully after daemonizing.
 	cleanupErr := killCommandGroup(cmd)
 	for _, descriptor := range inputs {
-		if file := descriptor.OSFile(); file != nil {
-			_, _ = file.Seek(0, io.SeekStart)
-		}
+		descriptor.rewindAfterChild()
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
