@@ -91,7 +91,7 @@ exports: [{name: nvke-install, spec: {pin: nvke-install-spec}}]
 ```
 
 To update the files on their own cadence, declare a separate source for the same repository. Release export
-is proposed under [ADR-33](adr/0033-release-export.md) and has not been exercised by a real Run.
+is proposed under [ADR-33](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0033-release-export.md) and has not been exercised by a real Run.
 
 ## Producer bytes and final formats
 
