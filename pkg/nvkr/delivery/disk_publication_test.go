@@ -443,7 +443,7 @@ func TestDiskPublicationRejectsMissingOrSubstitutedEvidence(t *testing.T) {
 					}
 				}
 			})
-		}, e.CodeProvenanceMissing},
+		}, e.CodeVerifyFailed},
 		{"missing scanner pin", func(r *PublicationRequest, _ string) {
 			changeDiskFixtureBOM(r, func(b *sbom.BOM) {
 				for i := range b.Metadata.Props {
