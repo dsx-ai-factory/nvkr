@@ -215,7 +215,9 @@ _Avoid_: Release readback, unsigned description, source producer
 A designed reference-only AICR bundle, with product-owned recipes and configs beside the producer catalog.
 AICR owns selection and rendering; NVKR's implemented name/kind checks do not prove selected-component coverage.
 Its inventory binds the publication namespace; image references name one index covering both native Linux
-architectures. The toolchain is built inside the Run, and AICR executes offline without credentials.
+architectures, except for ADR-34's three explicitly allowed Temporal 0.74.0 image tags.
+Those tags do not authenticate deployed image bytes. The toolchain is built inside the Run,
+and AICR executes offline without credentials.
 The Run's registry reader and publication writer are separate from downstream install credentials. Values
 may name Secrets but never contain their values. Chart archive verification and installation are downstream.
 File capture, staging, inventory production and name/kind checks are implemented.

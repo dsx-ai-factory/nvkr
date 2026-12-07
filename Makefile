@@ -407,7 +407,21 @@ check: go-version-check fmt-check definitions-location-check license-header-chec
 # merge gate runs. CodeQL and the DCO App run only on GitHub.
 # Checks needing extra tools or network access run before the long test suite.
 CI_CHECKS := fmt-check definitions-location-check license-header-check shellcheck actionlint test-workflow-scripts \
-	notices-check workflows-check plan-index-check docs-check vet test-ci-tools build lint vulncheck test demo-hello demo-check test-boot-s3 test-file-sbom
+	management-catalog-check notices-check workflows-check plan-index-check docs-check vet test-ci-tools build lint vulncheck test demo-hello demo-check test-boot-s3 test-file-sbom
+
+# Native Linux prepares authenticated diagnostic inputs. A standalone caller can
+# provide matching AICR and chart archives for its host; this does not prove a Run.
+.PHONY: management-catalog-check
+management-catalog-check: ## Resolve, bundle, verify and Helm-render management configs.
+	@if [ -n "$(MANAGEMENT_AICR)" ] && [ -n "$(MANAGEMENT_CHARTS)" ]; then \
+	  bash scripts/check-management-catalog.sh "$(MANAGEMENT_AICR)" "$(MANAGEMENT_CHARTS)"; \
+	elif [ -n "$(MANAGEMENT_AICR)$(MANAGEMENT_CHARTS)" ]; then \
+	  echo 'MANAGEMENT_AICR and MANAGEMENT_CHARTS must be supplied together' >&2; exit 16; \
+	else \
+	  work=$$(mktemp -d); \
+	  bash scripts/prepare-management-check-inputs.sh "$$work" && \
+	  PATH="$$work/bin:$$PATH" bash scripts/check-management-catalog.sh "$$work/bin/aicr" "$$work/charts"; \
+	fi
 
 .PHONY: ci-check
 ci-check: go-version-check $(CI_CHECKS) ## Complete local merge gate (needs public NVKE access, Node and Fern; see CONTRIBUTING.md).
