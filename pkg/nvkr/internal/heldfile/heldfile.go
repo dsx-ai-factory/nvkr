@@ -44,6 +44,11 @@ var (
 	ErrVerifyFailed = errors.New("held file verification failed")
 )
 
+type verifyError struct{ msg string }
+
+func (e verifyError) Error() string        { return e.msg }
+func (e verifyError) Is(target error) bool { return target == ErrVerifyFailed }
+
 var beforeBudgetCopy func()
 
 // HoldKind identifies how a held File stores and protects its bytes.
@@ -392,7 +397,7 @@ func fromReader(ctx context.Context, source io.Reader, options Options) (*File, 
 	}
 	if options.ExpectedDigest != "" && digest != options.ExpectedDigest {
 		_ = staging.Close()
-		return nil, fmt.Errorf("held %s digest %s does not match pinned %s: %w", label, digest, options.ExpectedDigest, ErrVerifyFailed)
+		return nil, verifyError{msg: fmt.Sprintf("held %s digest %s does not match pinned %s", label, digest, options.ExpectedDigest)}
 	}
 	frozen, err := freezeMutable(ctx, staging, label, options.Executable, size)
 	if err != nil {
