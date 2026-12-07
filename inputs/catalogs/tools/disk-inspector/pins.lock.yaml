@@ -9,26 +9,26 @@ pins:
     tag: c3edf6b1d5c99f6dea100fe2b7dd855c99426bee
     treeHash: e31c6410da4384fac0f6fb8e71d85036982018b5
   syft-amd64:
-    commit: 91a0032987d91b7411b52f6f5c185c5e7f775495
-    sourceDateEpoch: 1787847909
-    tag: v1.51.1
+    commit: 1a72047fd46c72e0a12ee77e24b23d2316753d08
+    sourceDateEpoch: 1794857578
+    tag: v1.57.2
     tool:
-      archiveDigest: sha256:8fcb33017a0dc1058298c923c436d19dfa68ae93968e0b423248542e3afb9fc3
-      executableDigest: sha256:abca2def61de9952fa06d3977bb1e064818facb9badfce502b450d3d6846a91f
+      archiveDigest: sha256:ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b
+      executableDigest: sha256:17cc40c1e40dbfdeb8c84b6d9928909bceb793f22e8a8023ef408625f1d96ec5
       executablePath: syft
       format: tar-gzip
       platform: linux/amd64
-      url: https://github.com/anchore/syft/releases/download/v1.51.1/syft_1.51.1_linux_amd64.tar.gz
-    treeHash: 37195e8547eb35809f35230ad15c10d29cc1f8db
+      url: https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz
+    treeHash: a462231b92c49cfbcafec0e3513ce21835f37323
   syft-arm64:
-    commit: 91a0032987d91b7411b52f6f5c185c5e7f775495
-    sourceDateEpoch: 1787847909
-    tag: v1.51.1
+    commit: 1a72047fd46c72e0a12ee77e24b23d2316753d08
+    sourceDateEpoch: 1794857578
+    tag: v1.57.2
     tool:
-      archiveDigest: sha256:a7fd2b784e6664acd44719270574f6cd8c6864fc2b1700bf9099bd1cccda7d7f
-      executableDigest: sha256:617cef943234e0cae184b4901414ca4059ad6c6923a9c9decb46f49f6a2c6573
+      archiveDigest: sha256:8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6
+      executableDigest: sha256:2bbe674996bbe831dcc68fa50b0c5e68acd728c5d9da7cc68d88713a9ef6b748
       executablePath: syft
       format: tar-gzip
       platform: linux/arm64
-      url: https://github.com/anchore/syft/releases/download/v1.51.1/syft_1.51.1_linux_arm64.tar.gz
-    treeHash: 37195e8547eb35809f35230ad15c10d29cc1f8db
+      url: https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_arm64.tar.gz
+    treeHash: a462231b92c49cfbcafec0e3513ce21835f37323

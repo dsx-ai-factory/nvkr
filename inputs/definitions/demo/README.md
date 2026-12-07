@@ -29,7 +29,9 @@ through NVKR and build the Linux utility image through Docker Buildx; follow the
 prerequisites and current validation limits.
 The full demo uses one NVKR/demo bootstrap and a measured
 Packer/Go/GCC toolchain across its selected output scopes; that image also includes
-digest-checked Helm 4.2.4 and ORAS 1.3.3. There is no separate Helm-wrapper image.
+digest-checked Helm 4.3.1 and ORAS 1.3.6 from the
+[Packer toolchain lock](../../../toolchains/nvkr-packer/toolchain.lock.json).
+There is no separate Helm-wrapper image.
 The combined selection creates one immutable Run. Catalog
 overlays remain bound to each exact predecessor digest. `../../catalogs/node-images/variants/nvidia-tcg.json` depends on the NVKE
 OS catalog's digest: repinning that catalog requires regenerating and reviewing this binding.

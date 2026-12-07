@@ -4,6 +4,7 @@
 package factory
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -22,7 +23,8 @@ import (
 )
 
 // PlanStoreDirectory contains frozen Plan records and script blobs shared by
-// generated GitHub bundles. Owning manifests bind exact bytes, never filenames.
+// generated GitHub bundles. Manifests describe ownership; legacy manifests
+// additionally bind exact bytes. A path alone grants no execution authority.
 const PlanStoreDirectory = ".github/nvkr-plan-store"
 
 func planStorePath(raw []byte, extension string) string {
@@ -30,7 +32,7 @@ func planStorePath(raw []byte, extension string) string {
 }
 
 // Named addresses are deterministic for one object's logical role and exact
-// bytes. Full integrity remains bound by every owning manifest, not this suffix.
+// bytes. The suffix is a locator; Plan admission validates the complete records.
 func namedPlanStorePath(logical string, raw []byte, extension string) (string, error) {
 	name := PlanStoreDirectory + "/" + logical + "@" + strings.TrimPrefix(pipeline.FileDigest(raw), "sha256:")[:12] + extension
 	if !isPlanStorePath(name) {
@@ -80,7 +82,7 @@ func planStoreMatches(name string, raw []byte) bool {
 	base := strings.TrimSuffix(path.Base(name), path.Ext(name))
 	if !strings.Contains(base, "@") {
 		return true
-	} // Full-byte verification belongs to the owning manifest.
+	} // Stable records are validated when the complete Plan is reconstructed.
 	suffix := base[strings.LastIndex(base, "@")+1:]
 	return suffix == strings.TrimPrefix(pipeline.FileDigest(raw), "sha256:")[:12]
 }
@@ -93,6 +95,7 @@ func isPlanStoreScript(name string) bool { return isPlanStorePath(name) && path.
 // Keep present bundles even when their manifests own no shared records.
 func planStoreOwnership(ctx context.Context, root string, except ...string) (map[string]planStoreOwner, map[string]bool, error) {
 	result := map[string]planStoreOwner{}
+	observedBytes := int64(0)
 	bundles := map[string]bool{}
 	if err := validateGeneratedDirectoryChain(root, ".github"); err != nil {
 		return nil, nil, err
@@ -131,6 +134,19 @@ func planStoreOwnership(ctx context.Context, root string, except ...string) (map
 				continue
 			}
 			prior := result[member.Path]
+			if member.SHA256 == "" {
+				// A v2 owner describes paths, not bytes. Observe its existing
+				// member before admitting an incoming write at that shared path.
+				if prior.Observed == nil {
+					raw, err := readPathOwnedStoreMember(ctx, root, member.Path, maxPlanTreeBytes-observedBytes)
+					if err != nil {
+						return nil, nil, err
+					}
+					observedBytes += int64(len(raw))
+					prior.Observed = raw
+				}
+				member.SHA256 = pipeline.FileDigest(prior.Observed)
+			}
 			if prior.Member.Path != "" && prior.Member.SHA256 != member.SHA256 {
 				return nil, nil, e.New(e.CodePipelineDrift, "shared Plan owners disagree on full digest for %s", member.Path)
 			}
@@ -195,6 +211,9 @@ func inspectPlanStoreSet(ctx context.Context, root string, bundles []*GeneratedB
 		presentBundles[path.Base(path.Dir(next.ManifestPath))] = true
 		for name, raw := range next.Files {
 			if isPlanStorePath(name) {
+				if observed := owners[name].Observed; observed != nil && !bytes.Equal(observed, raw) {
+					return nil, e.New(e.CodePipelineDrift, "conflicting Plan record at %s; regenerate all owning bundles together", name)
+				}
 				digest := pipeline.FileDigest(raw)
 				if prior := allowed[name]; prior != "" && prior != digest {
 					return nil, e.New(e.CodePipelineDrift, "conflicting Plan record at %s; regenerate all owning bundles together", name)
@@ -271,11 +290,11 @@ func inspectPlanStoreSet(ctx context.Context, root string, bundles []*GeneratedB
 			return nil, e.New(e.CodePipelineDrift, "shared Plan member %q differs from its content address", name)
 		}
 		seen[name] = true
-		if expected := allowed[name]; expected != "" && pipeline.FileDigest(raw) != expected && !(writing && incoming[name] != nil && prior[name][pipeline.FileDigest(raw)]) {
+		if expected := allowed[name]; expected != "" && pipeline.FileDigest(raw) != expected && !(writing && incoming[name] != nil && (prior[name][""] || prior[name][pipeline.FileDigest(raw)])) {
 			return nil, e.New(e.CodePipelineDrift, "shared Plan member %q differs from its owning manifest", name)
 		}
 		if allowed[name] == "" {
-			if len(prior[name]) != 0 && !prior[name][pipeline.FileDigest(raw)] {
+			if len(prior[name]) != 0 && !prior[name][""] && !prior[name][pipeline.FileDigest(raw)] {
 				return nil, e.New(e.CodePipelineDrift, "obsolete shared Plan member differs from its prior manifest")
 			}
 			garbage = append(garbage, GeneratedMember{Path: name, SHA256: pipeline.FileDigest(raw), Mode: uint32(info.Mode().Perm())})
@@ -321,4 +340,26 @@ func inspectPlanStoreSet(ctx context.Context, root string, bundles []*GeneratedB
 		}
 	}
 	return garbage, nil
+}
+
+func readPathOwnedStoreMember(ctx context.Context, root, name string, remaining int64) ([]byte, error) {
+	if err := validateGeneratedDirectoryChain(root, path.Dir(name)); err != nil {
+		return nil, e.Wrap(e.CodePipelineDrift, err, "unsafe path-owned Plan member")
+	}
+	filename := filepath.Join(root, filepath.FromSlash(name))
+	info, err := os.Lstat(filename)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o644 || info.Size() > remaining {
+		return nil, e.New(e.CodePipelineDrift, "path-owned Plan member %q is missing, unsafe or oversized", name)
+	}
+	raw, err := readGeneratedContext(ctx, filename)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, e.Wrap(e.CodeTimeout, ctx.Err(), "reading path-owned Plan member")
+		}
+		return nil, e.Wrap(e.CodePipelineDrift, err, "reading path-owned Plan member")
+	}
+	if int64(len(raw)) > remaining || !planStoreMatches(name, raw) {
+		return nil, e.New(e.CodePipelineDrift, "path-owned Plan member %q exceeds bounds or differs from its content address", name)
+	}
+	return raw, nil
 }
