@@ -16,8 +16,8 @@ import (
 
 // This opt-in integration authenticates the source-owned chart pin set through
 // actual Git acquisition. Static completeness is not runtime admission or a
-// successful runtime build. Ordinary tests still require 69 declared outputs and
-// independently load/resolve/compile all 24 native image rows.
+// successful runtime build. Ordinary tests still require 53 declared outputs and
+// independently load/resolve/compile all 30 native runtime image subjects.
 func TestMaintainedNVKEAllOutputGraphs(t *testing.T) {
 	t.Chdir("../../..")
 	const root = "inputs/definitions/nvke"
@@ -25,7 +25,7 @@ func TestMaintainedNVKEAllOutputGraphs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(authored.Outputs) != 69 {
+	if len(authored.Outputs) != 44 {
 		t.Fatal("required output membership changed")
 	}
 	runtimeCatalog, err := catalog.LoadContext(t.Context(), catalog.Dir("inputs/catalogs/runtime-dependencies"))
@@ -56,8 +56,8 @@ func TestMaintainedNVKEAllOutputGraphs(t *testing.T) {
 			declaredDisks++
 		}
 	}
-	if declaredImages != 24 {
-		t.Fatalf("declared %d required image rows, want 24", declaredImages)
+	if declaredImages != 15 {
+		t.Fatalf("declared %d required image indexes, want 15", declaredImages)
 	}
 	if declaredDisks != len(disks) {
 		t.Fatal("both native architectures must retain FDE and non-FDE outputs")
@@ -80,7 +80,7 @@ func TestMaintainedNVKEAllOutputGraphs(t *testing.T) {
 	if err := plan.Graph.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.Builds) != 73 || len(plan.LifecycleOutputs) != len(authored.Outputs) {
+	if len(plan.Builds) != 85+len(plan.InternalTools) || len(plan.LifecycleOutputs) != len(authored.Outputs) {
 		t.Fatal("compiled Plan does not preserve every required output")
 	}
 	builds := make(map[string]factory.BuildPlan, len(plan.Builds))
@@ -89,6 +89,16 @@ func TestMaintainedNVKEAllOutputGraphs(t *testing.T) {
 			t.Fatalf("duplicate compiled Build %q", build.Name)
 		}
 		builds[build.Name] = build
+	}
+	if len(plan.InternalTools) != 1 {
+		t.Fatal("missing internal chart runtime")
+	}
+	runtime, ok := builds["internal/capnico-chart-runtime"]
+	if !ok {
+		t.Fatal("missing internal chart runtime build")
+	}
+	if err := runtime.Graph.Validate(); err != nil {
+		t.Fatal(err)
 	}
 	images := 0
 	graphs := 0
@@ -104,6 +114,18 @@ func TestMaintainedNVKEAllOutputGraphs(t *testing.T) {
 						t.Fatal(err)
 					}
 					graphs++
+					if isRuntime(output) {
+						pulls := 0
+						for _, node := range build.Graph.Nodes {
+							if node.Kind == ir.KindPull && node.OutputType == "oci-image" {
+								pulls++
+							}
+						}
+						if pulls != 1 {
+							t.Fatalf("image child has %d acquired producers", pulls)
+						}
+						images++
+					}
 				}
 				return
 			}
@@ -129,10 +151,10 @@ func TestMaintainedNVKEAllOutputGraphs(t *testing.T) {
 			}
 		})
 	}
-	if images != 24 {
-		t.Fatalf("compiled %d required image rows, want 24", images)
+	if images != 30 {
+		t.Fatalf("compiled %d required image subjects, want 30", images)
 	}
-	if graphs != 73 {
-		t.Fatalf("validated %d required build graphs, want 73", graphs)
+	if graphs != 85 {
+		t.Fatalf("validated %d required build graphs, want 85", graphs)
 	}
 }

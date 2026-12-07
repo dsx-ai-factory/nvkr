@@ -94,7 +94,10 @@ components:
 ```
 
 The implemented field names are `tool`, `toolArgs` and `toolEnv`; the loader resolves the tool pin from the named
-source's lock record. The contract is:
+source's lock record. The management route selects a required internal OCI producer with `toolchainTool`
+instead of `toolchainImage`. The compiler binds its name, Build Digest, component and native platform into
+the consumer's logical identity. Execution requires the original Run's production receipt, including for
+fixed AICR verification (ADR-34 §6). The contract is:
 
 - **Exactly one tool invocation per producer.** A producer runs the pinned executable once with a fixed argument
   vector. A multi-step tool flow is a chain of producers joined by material bindings (§4), never an ordered step
@@ -123,7 +126,7 @@ A pinned-tool producer lowers to an IR `KindBuild` node with `builderType: pinne
 |---|---|
 | Tool platform, archive format, selected member path, archive digest, executable digest | Logical; any change is a new Build Digest |
 | Tool release URL | Transport (ADR-02 §3); excluded from Build Digest, retained in the Plan |
-| Toolchain image digest and target platform | Logical (ADR-10 §4, ADR-12 §1); the designed management route binds the in-Run toolchain producer identity under ADR-19/34; observed bytes remain execution evidence |
+| Toolchain image digest and target platform | Logical (ADR-10 §4, ADR-12 §1); the management route binds the in-Run toolchain producer identity under ADR-19/34; observed bytes remain execution evidence |
 | Authored file manifest | Canonical sorted path, size, normalized executable mode and exact-byte digest entries under ADR-34, including directory paths and entry types for empty directories |
 | Rendered argument vector and literal environment | Logical |
 | Material bindings, each with its exact producer edge | Logical, as for VM materials |
@@ -176,9 +179,11 @@ A pinned-tool node runs through the shared helper launcher as an ordinary build 
   `/nvkr/inputs/materials/<escaped binding>`; a binding name may carry the file extension a tool reads it by. The working directory is `/nvkr/work`, `HOME` is `/nvkr/home`,
   `TMPDIR` is `/nvkr/tmp`, and the executable is mounted read-only at `/nvkr/tool/<base name of the member>`,
   without the member's parent directories or archive siblings. The root
-  filesystem is read-only. An executor-owned bootstrap, `umask 022 && exec /usr/bin/env -i "$@"`, sets the umask
-  and replaces the image environment. The toolchain image must therefore provide `/bin/sh` and `/usr/bin/env`;
-  no producer value is interpreted by that shell. A tool path containing `=` is refused with `invalid-catalog`,
+  filesystem is read-only. For a prebuilt image, an executor-owned bootstrap,
+  `umask 022 && exec /usr/bin/env -i "$@"`, sets the umask and replaces the image environment.
+  That image must provide `/bin/sh` and `/usr/bin/env`; no producer value is interpreted by that shell.
+  The Run-built route uses the source-built `/nvkr-runtime` launcher for the same umask and environment
+  boundary, without requiring a shell. A tool path containing `=` is refused with `invalid-catalog`,
   because `env` would read the staged name as an assignment and run the next argument instead.
 - **Bounded and owned.** The node honors its execution requirements' wall-time budget and the caller's context;
   cancellation terminates and joins the child before returning.
@@ -204,7 +209,7 @@ closed. Arbitrary directory outputs, remote inputs and Environment-supplied cont
 
 ADR-19/20's in-process inventory is an implemented `release-inventory` file component, authenticated from
 named sibling packages before consuming recipe/bundle builds. It reads neither a registry nor its own
-Release. Package-before-build ordering is implemented. Native in-Run toolchains remain deferred.
+Release. Package-before-build ordering is implemented. Native in-Run toolchains have an independent receipt-bound admission boundary.
 Authored directory staging retains regular-file material admission. A standalone
 `release-inventory` file may be packaged as its own inventory bundle; this exception does not allow an
 unbound ordinary pinned-tool `file` output.
@@ -275,8 +280,11 @@ build-type vocabulary.
 - **Production provenance (ADR-09 §5).** Any pinned-tool node makes the plan-level `buildType` `wrapped-build`
   under the existing weakest-lane rule. `resolvedDependencies` records the tool exactly as a selected release
   executable: the transport URL bound to the archive digest, plus a separate logical `nvkr:tool/<name>` URI with
-  `archive` and `member` parameters bound to the executable digest. The toolchain image is recorded as for other
-  builds. Material producers are already plan members and are not duplicated as external dependencies.
+  `archive` and `member` parameters bound to the executable digest, for either toolchain route.
+  Prebuilt toolchain images are recorded as for other builds. Run-built toolchains contribute their selected
+  source producer and construction inputs; the Plan binds the consumer to that producer's Build Digest.
+  Composition SBOMs record the internal tool selection as `nvkr:toolchainTool`; producer results retain the
+  observed runtime binding. Material producers are already plan members and are not duplicated as external dependencies.
 - **Release membership.** Each pinned-tool output's member records source lane `wrapped-build`.
 - **Evidence lanes (ADR-16 §5).** `static-unqualified` for local and dry-run use; `pipeline-attested` for hosted
   GitHub Runs. A matching tool digest or identical rendered bytes never turns a pinned-tool output into a
@@ -292,7 +300,7 @@ Admission runs before tool acquisition, staging, subprocess or output work.
 | `run local` on Linux | Supported once implemented; `static-unqualified` |
 | `run local` on another host | `engine-capability`; held executable capabilities are Linux-only |
 | `run generate`, hosted GitHub Run | Supported once implemented; `pipeline-attested`, on ADR-18 §3 default hosted routing |
-| Native ARC disk route | Not admitted; `engine-capability`, as ADR-18 limits it to disk producers |
+| Native ARC disk route | Pinned tools cannot execute in an ARC group (`engine-capability`). A separate generic native Run-built runtime group may coexist with unrelated ARC disk jobs in the same Plan. |
 | Qualified execution, `run check-artifacts`, `run qualify` over a pinned-tool output | Deferred; `engine-capability` |
 | Directory output form, companion staging | Deferred; `engine-capability`, or `invalid-catalog` for a malformed declaration (§11) |
 | Authored-file inputs and nested file staging | Implemented and contract-tested under ADR-34; bounded captured files and authenticated regular-file materials only |

@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvsentinel-os-ubuntu2404-amd64",
-  "requiresCatalogDigest": "sha256:5132dd097143601d6d7d9418c833cefdfbe88d310a44b5aa8835b44a72e0bccf",
+  "requiresCatalogDigest": "sha256:95b965f9a86950efd530de0b5189d90413c975d8e8fe487ee1342108e0d8b75c",
   "components": {
     "nvke-cni-ovn": {
       "component": {
@@ -17,8 +17,8 @@
         "commit": "12ca20e67b516f1a023da85a22deeaf8d2d70d0b",
         "treeHash": "0b393737bebdd8b1ed44827fc1155189bb74aaa0",
         "toolchainImages": {
-          "amd64": "docker.io/library/golang@sha256:e114385c58e7280d2f56d6cf374219dda33fef8eb77f72e9f290ccae6160bd90",
-          "arm64": "docker.io/library/golang@sha256:27da97ffaed4bbb1263c44a8e423a72a1547830ee14a70fdb0cef3f6268a1b8b"
+          "amd64": "docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34",
+          "arm64": "docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34"
         },
         "outputType": "tarball",
         "buildCommand": [
@@ -113,8 +113,8 @@
         "commit": "12ca20e67b516f1a023da85a22deeaf8d2d70d0b",
         "treeHash": "0b393737bebdd8b1ed44827fc1155189bb74aaa0",
         "toolchainImages": {
-          "amd64": "docker.io/library/golang@sha256:e114385c58e7280d2f56d6cf374219dda33fef8eb77f72e9f290ccae6160bd90",
-          "arm64": "docker.io/library/golang@sha256:27da97ffaed4bbb1263c44a8e423a72a1547830ee14a70fdb0cef3f6268a1b8b"
+          "amd64": "docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34",
+          "arm64": "docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34"
         },
         "outputType": "tarball",
         "buildCommand": [

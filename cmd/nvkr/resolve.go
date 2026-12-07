@@ -16,7 +16,7 @@ import (
 	"github.com/urfave/cli/v2"
 )
 
-// validateResolveOutput admits only the formats listed in the --output flag's usage
+// validateResolveOutput admits only the formats listed in the --view flag's usage
 // text. Any other value is a usage error, so an unknown value can never fall through
 // to the default renderer in the output switch below.
 func validateResolveOutput(format string) error {
@@ -24,21 +24,21 @@ func validateResolveOutput(format string) error {
 	case "ir", "canonical", "nodes", "digest", "components":
 		return nil
 	}
-	return e.New(e.CodeUsage, "unknown resolve output %q (use ir, canonical, nodes, digest, or components)", format)
+	return e.New(e.CodeUsage, "unknown resolve view %q (use ir, canonical, nodes, digest, or components)", format)
 }
 
 func cmdResolve() *cli.Command {
-	return &cli.Command{
+	return deprecatedNames(&cli.Command{
 		Name:  "resolve",
 		Usage: "resolve selected producers and print the pinned build graph",
 		Flags: append(append(selectionFlags(), commandPresentationFlags()...),
-			&cli.StringFlag{Name: "output", Aliases: []string{"o"}, Value: "ir",
+			&cli.StringFlag{Name: "view", Aliases: []string{"output", "o"}, Value: "ir",
 				Usage: "ir | canonical | nodes | digest | components"},
 		),
 		Action: func(c *cli.Context) error {
 			// Admit the output format before resolution and before the TUI branch, so a
 			// misspelling fails closed instead of silently rendering the default view.
-			if err := validateResolveOutput(c.String("output")); err != nil {
+			if err := validateResolveOutput(c.String("view")); err != nil {
 				return err
 			}
 			view, err := selectCommandPresentation(c)
@@ -53,7 +53,7 @@ func cmdResolve() *cli.Command {
 			if view.tui {
 				return showCommandResult(c, view, resolutionDisplay(g, digest), nil)
 			}
-			switch c.String("output") {
+			switch c.String("view") {
 			case "digest":
 				fmt.Println(digest)
 			case "canonical":
@@ -101,7 +101,7 @@ func cmdResolve() *cli.Command {
 			}
 			return nil
 		},
-	}
+	}, map[string]string{"--output": "--view", "-o": "--view", "--data": "--catalog", "--dir": "--catalog"})
 }
 
 func componentRows(resolution *client.Resolution) ([]string, error) {

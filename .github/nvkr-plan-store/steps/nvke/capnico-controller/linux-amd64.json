@@ -1,6 +1,6 @@
 {
-  "buildDigest": "sha256:d8072185bf760cef6e801de52fc8404355595de2f808a1bcf43625a15c265ed0",
-  "catalogDigest": "sha256:d3734481c55c59d2e58ed45f3a184b0f6775af191aae1c6aeb71bf8823893a50",
+  "buildDigest": "sha256:8e931eb6e8e942757de8a1049af0b518c7b985a823a95699f34018347ef9d51d",
+  "catalogDigest": "sha256:f52dae91f5a7bf5ab14b522cb749eb699c86f20362d878c0280e791ecce656f2",
   "components": [
     "capnico-controller"
   ],
@@ -46,7 +46,7 @@
           },
           {
             "name": "SOURCE_DATE_EPOCH",
-            "value": "1789170151"
+            "value": "1796059159"
           },
           {
             "name": "TZ",
@@ -56,29 +56,29 @@
         "id": "build-capnico-controller",
         "kind": "build",
         "needs": [
-          "fetch-source-1e302e0158c044542022f7a1ee03ab22fa96b9ec554ae90efea95b63d3d9e073"
+          "fetch-source-b83ace6010c48ca4625ee9bb24c614d5d833c765fae71c7ed18d3d39522e83d2"
         ],
         "network": "default",
         "outputType": "oci-image",
         "platform": "linux/amd64",
-        "sourceCommit": "30882520888ab7bb75d125cb7bb9aa89e48acd6a",
-        "sourceDest": "source-1e302e0158c044542022f7a1ee03ab22fa96b9ec554ae90efea95b63d3d9e073",
+        "sourceCommit": "ce8599df59477caee27ffc0b050fc9bcc113bffa",
+        "sourceDest": "source-b83ace6010c48ca4625ee9bb24c614d5d833c765fae71c7ed18d3d39522e83d2",
         "sourceReadOnly": true,
-        "sourceTreeHash": "4bc81a40160d655bddaadc1b96f9413703351b0e",
+        "sourceTreeHash": "e346088dfea27865574fbcff96dc655fd8ac10fa",
         "toolchain": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
         "vendorSpecDigest": "sha256:aaf5ebb875afcad68e05c4b32ddf59e6c9616d9085effdbfb252d38b2c989e40",
-        "version": "0.0.45",
+        "version": "0.3.0",
         "workdir": "/src",
         "writeDir": "bin"
       },
       {
-        "commit": "30882520888ab7bb75d125cb7bb9aa89e48acd6a",
-        "dest": "source-1e302e0158c044542022f7a1ee03ab22fa96b9ec554ae90efea95b63d3d9e073",
-        "id": "fetch-source-1e302e0158c044542022f7a1ee03ab22fa96b9ec554ae90efea95b63d3d9e073",
+        "commit": "ce8599df59477caee27ffc0b050fc9bcc113bffa",
+        "dest": "source-b83ace6010c48ca4625ee9bb24c614d5d833c765fae71c7ed18d3d39522e83d2",
+        "id": "fetch-source-b83ace6010c48ca4625ee9bb24c614d5d833c765fae71c7ed18d3d39522e83d2",
         "kind": "fetch",
         "network": "default",
         "repo": "https://github.com/dsx-ai-factory/cluster-api-provider-nico",
-        "treeHash": "4bc81a40160d655bddaadc1b96f9413703351b0e",
+        "treeHash": "e346088dfea27865574fbcff96dc655fd8ac10fa",
         "vendorImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
         "vendorSpecDigest": "sha256:aaf5ebb875afcad68e05c4b32ddf59e6c9616d9085effdbfb252d38b2c989e40"
       },
@@ -105,7 +105,7 @@
         "buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/. --local dockerfile=/src --opt platform=linux/{{.Arch}} --opt \"build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH\" --output type=oci,dest=/src/bin/capnico-controller-{{.Arch}}.oci.tar,oci-mediatypes=true,rewrite-timestamp=true"
       ],
       "builderType": "buildkit-rootless",
-      "commit": "30882520888ab7bb75d125cb7bb9aa89e48acd6a",
+      "commit": "ce8599df59477caee27ffc0b050fc9bcc113bffa",
       "fromSource": true,
       "outputType": "oci-image",
       "platforms": [
@@ -113,10 +113,10 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/cluster-api-provider-nico",
-      "sourceDateEpoch": 1789170151,
-      "tag": "v0.0.45",
+      "sourceDateEpoch": 1796059159,
+      "tag": "v0.3.0",
       "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
-      "treeHash": "4bc81a40160d655bddaadc1b96f9413703351b0e",
+      "treeHash": "e346088dfea27865574fbcff96dc655fd8ac10fa",
       "writeDir": "bin"
     }
   ]

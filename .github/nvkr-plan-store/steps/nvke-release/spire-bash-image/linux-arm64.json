@@ -1,0 +1,60 @@
+{
+  "buildDigest": "sha256:e690f36de59c89bca213c93698d634604aefc5c8e5443baea69923a965b9cd18",
+  "catalogDigest": "sha256:bc0321976e13df448d433d15d155ad2c48958fa1cff0d87adc58c579022ef508",
+  "components": [
+    "spire-bash-image"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifact": "cgr.dev/chainguard/bash@sha256:90041f375e30f41aa7e0390075d8a69dc61900771d52fa98d63ee5d03d866a58",
+        "component": "spire-bash-image",
+        "digest": "sha256:8d29611142077489b9863426dfccf935c5ee9a27a3548d726c16de32692e71e3",
+        "id": "pull-spire-bash-image",
+        "imageParentDigest": "sha256:90041f375e30f41aa7e0390075d8a69dc61900771d52fa98d63ee5d03d866a58",
+        "kind": "pull",
+        "network": "default",
+        "outputType": "oci-image",
+        "platform": "linux/arm64",
+        "version": "0.24.0"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "pull-spire-bash-image"
+        ]
+      }
+    ],
+    "platform": "linux/arm64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "spire-bash-image/linux/arm64",
+  "platform": "linux/arm64",
+  "resolvedComponents": [
+    {
+      "Name": "spire-bash-image",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
+      "fromSource": false,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:d49c2b6585ac8e6341adfe8cb214a656914ab5390fb7804a7ed9e90a5b785fba",
+          "arm64": "sha256:8d29611142077489b9863426dfccf935c5ee9a27a3548d726c16de32692e71e3"
+        },
+        "evidence": {
+          "none": true
+        },
+        "image": "cgr.dev/chainguard/bash@sha256:90041f375e30f41aa7e0390075d8a69dc61900771d52fa98d63ee5d03d866a58",
+        "imageParentDigest": "sha256:90041f375e30f41aa7e0390075d8a69dc61900771d52fa98d63ee5d03d866a58"
+      },
+      "repo": "https://github.com/dsx-ai-factory/nvke",
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0"
+    }
+  ]
+}

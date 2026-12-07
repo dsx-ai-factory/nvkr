@@ -208,7 +208,7 @@ then the `validators run` route. `validators list|describe` move from `--catalog
 `--profile` are removed once `validators run` has migrated and the shipped `nvke/nvkectl` registrations declare
 the CLI result interpreter, so retiring `--profile` never drops its skipped-test checks; profiles are never
 reinterpreted as Run bindings.
-`validate --validation-config` is unchanged.
+`test --validation-config` (formerly `validate --config`) retains its separate diagnostic semantics; ADR-17 owns the command alias window.
 
 Errors use existing ADR-03 codes; none are added. Invalid configuration is `invalid-catalog` or `usage`; unknown
 selections and environments `unsupported`; unmet capabilities, platforms and formats, including a bound output

@@ -15,14 +15,14 @@ import (
 // definitionInitCommand prints a starter Definition. The lifecycle
 // owner admits the selection; this adapter maps flags and prints the YAML.
 func definitionInitCommand() *cli.Command {
-	return &cli.Command{
+	return deprecatedNames(&cli.Command{
 		Name:  "init",
 		Usage: "print a starter Definition for existing catalog components",
 		Flags: append(commandPresentationFlags(),
 			&cli.StringFlag{Name: "environment", Usage: "validate against this Environment (default: build-only local policy)"},
 			&cli.StringFlag{Name: "root", Value: ".", Usage: "checkout input root for the starter and subsequent run"},
 			&cli.StringFlag{Name: "destination", Required: true, Usage: "intended saved file inside root; YAML is printed to stdout"},
-			&cli.StringFlag{Name: "format", Value: "executable", Usage: "executable, oci, apt-repository, helm-oci, bundle-oci, disk-image, or debian-package"},
+			&cli.StringFlag{Name: "output-format", Aliases: []string{"format"}, Value: "executable", Usage: "executable, oci, apt-repository, helm-oci, bundle-oci, disk-image, or debian-package"},
 			&cli.StringFlag{Name: "apt-distribution", Usage: "distribution for apt-repository"},
 			&cli.StringFlag{Name: "apt-component", Usage: "component for apt-repository"},
 			&cli.StringFlag{Name: "name", Required: true, Usage: "Definition and output name"},
@@ -38,7 +38,7 @@ func definitionInitCommand() *cli.Command {
 				return err
 			}
 			authored, err := lifecycle.InitDefinition(c.Context, lifecycle.DefinitionInit{
-				Environment: c.String("environment"), Root: c.String("root"), Destination: c.String("destination"), Format: c.String("format"), APTDistribution: c.String("apt-distribution"), APTComponent: c.String("apt-component"),
+				Environment: c.String("environment"), Root: c.String("root"), Destination: c.String("destination"), Format: c.String("output-format"), APTDistribution: c.String("apt-distribution"), APTComponent: c.String("apt-component"),
 				Name: c.String("name"), Catalog: c.String("catalog"), Platform: c.String("platform"), Components: c.StringSlice("component"),
 			})
 			if err != nil {
@@ -60,5 +60,5 @@ func definitionInitCommand() *cli.Command {
 			}
 			return nil
 		},
-	}
+	}, map[string]string{"--format": "--output-format", "--data": "--catalog", "--dir": "--catalog"})
 }

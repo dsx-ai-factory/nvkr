@@ -53,6 +53,11 @@ complete returned byte closure under ADR-20. This route stays unsigned and `stat
 after publication; neither provider authentication nor byte integrity supplies signing or qualification authority.
 ADR-21 separates the fixed generated include namespace from the operator-owned root pipeline.
 
+The proposed GitLab source sharing selects a deterministic network-fetch owner for each exact repository URL,
+commit and tree, and a prepared-closure owner for each additional vendor specification and native platform.
+Consumers verify the owners' bounded same-Run artifacts against the Plan and fail closed if they
+are unavailable or invalid, while producer identities and Build Digests stay unchanged.
+
 The tool and its catalogs are separate products: the tool owns resolution and verification rules; catalogs
 provide reusable component producers and pins, including tool releases and GitHub actions.
 Explicit digest-pinned fragments share authored declarations before resolution; each catalog retains its own
@@ -99,7 +104,7 @@ evidence and the production manifest; explicit policies select production/develo
 applicability without deployment claims. Member Release reuse and local composite qualification rehearsal remain
 deferred and refused.
 Production and floating-source nightly use a release composite that adds a publication-bound inventory
-to the same 83 member payloads. Development retains the 83-output composite; ADR-26 records this
+to the same 66 member payloads. Development retains the 66-output composite; ADR-26 records this
 explicit exception to the shared-composite rule. Ordinary composite-owned outputs select a catalog
 inventory component without member attribution. Its materials bind exact named chart/image packages;
 the graph orders authenticated sibling packaging before inventory production and consuming builds.
@@ -112,7 +117,7 @@ establish independent consumer acceptance or change member Build identities.
 one released, digest-pinned executable in the `wrapped-build` lane. AICR bundles are the first use. ADR-27 owns
 their [logical identity](adr/0027-pinned-tool-producers.md#2-logical-identity-covers-the-tool-its-arguments-and-its-inputs),
 [execution](adr/0027-pinned-tool-producers.md#3-execution-offline-isolated-fixed),
-[inputs](adr/0027-pinned-tool-producers.md#4-declared-inputs-are-typed-material-bindings) and
+[inputs](adr/0027-pinned-tool-producers.md#4-declared-inputs-are-captured-files-and-typed-material-bindings) and
 [outputs](adr/0027-pinned-tool-producers.md#5-outputs-one-file-or-a-producer-written-oci-layout).
 The file form and one layout root with an explicit regular-file material closure are implemented. The AICR
 path uses a fixed post-render integrity gate before packaging.
@@ -394,8 +399,7 @@ and configs in the producer catalog; AICR owns their semantics. Reference bundle
 images. AICR's offline sandbox gets no credentials; Run input reads and publication use separate credentials.
 Secret references are permitted, secret values excluded. Install-time chart archive verification, values
 validation and cluster acceptance stay downstream; seed PostgreSQL awaits NVKE input. Authored file capture,
-manifest identity and staging are implemented; only executable bits enter file-mode identity. The remaining
-extension is not implemented, and no external hosted acceptance follows from the existing inventory contracts. Other
+manifest identity and staging are implemented; only executable bits enter file-mode identity. Native runtime binding, acquired image indexes and inventory production are implemented. Exact two-platform inventory admission remains a design requirement. No external hosted acceptance follows from these contracts. Other
 inventory schemas, fully rendered catalog and installer derivations remain unadmitted and fail closed.
 
 Raw Debian outputs select one ordinary `host-package` producer. Existing sessions, result authentication,
@@ -593,7 +597,7 @@ milestone specification.
 | M4 release cadence | Immutable manifest and channel discovery | Re-run, concurrent-run and interrupted-publication exercises |
 | Qualified reproduction and authorization | Profile, independent evidence, clearance, status | Two-environment reproduction; exact receipt and complete-release negatives |
 | Integrity under interruption | Owned I/O, explicit durable commit boundaries | Cancellation and recovery scenarios below |
-| Custom-formatted release metadata output (proposed) | A template the deployer owns and pins is filled from the Release and checked against the consumer's schema. CI signs the file after publish and, when the export opts in, pushes it to the registry by digest. The operator checks the signature and signer before using it | Test files for render, push and verify, and one real signed and pushed Run (see [ADR-33](adr/0033-release-export.md)) |
+| Custom-formatted release metadata output (proposed) | A template the deployer owns and pins is filled from the Release and checked against the consumer's schema. CI signs the file after publish and pushes it to the registry by digest by default unless the export opts out. The operator checks the signature and signer before using it | Test files for render, push and verify, and one real signed and pushed Run (see [ADR-33](adr/0033-release-export.md)) |
 
 ## Current support boundary
 
@@ -632,9 +636,13 @@ organizational approval or complete M1–M4 acceptance.
 
 ADR-18 §8 specifies a [local publication profile](adr/0018-pipeline-ir-and-ci-adapter-emission.md#local-publication-profile)
 for real local publication, signing and verification against literal-loopback services. Environment admission,
-generation refusal for every engine and the `unqualified-local-execution` Plan tier are implemented; local
-publishing Runs under the profile and consumer verification in its lane still fail closed until the local signer,
-object-publication executor and harness land.
+generation refusal for every engine and the `unqualified-local-execution` Plan tier are implemented. A publishing
+Linux local Run signs with the ephemeral-key signer, consumer verification in its lane admits only that key, and
+full-mirror copies, per-output publication and selective boot phases run locally; the other signers still fail closed.
+There is no ordinary local disk-to-boot path yet: release builds refuse local disk packaging, which needs the
+deferred grouped executor and a KVM host, and no producer emits an imager boot binding (#516), so the local boot
+proof uses a test-only mock disk producer and an imager boot binding synthesized from the Environment's boot
+selection, neither of which release builds contain (ADR-20 §6).
 
 Full v1 release qualification/tag automation, qualified release authorization and air-gap execution
 remain unavailable. Full disk inventory and material-to-filesystem reconciliation are outside the M3 MVP. Subject-bound
@@ -860,7 +868,9 @@ command files. [ADR-21](adr/0021-generated-pipeline-maintenance-and-lifecycle.md
 owns storage and admission. Loading reconstructs the same canonical Plan before execution;
 Plan and Build identity are unchanged. ADR-21's storage contract replaces stored whole-Plan
 summaries and per-file checksums with path/mode ownership, recomputed Plan identity and byte-exact
-generation on the required merge-group tree. Legacy formats retain their checksum checks.
+generation on the required merge-group tree. Legacy formats retain their checksum checks, except when
+all owners of a stable shared record are selected and at least one is v2: that record uses path/mode
+ownership, including in a mixed v1/v2 selected set. Replacement bytes must still agree across all owners.
 Navigation is descriptive, reconstructed on demand and retained as a merge-gate artifact. The committed
 navigation index is removed; producer Run attachment remains deferred. ADR-21 records implementation
 status and rollout.
@@ -928,6 +938,14 @@ disabled. Acquisition fetches pinned upstream bytes and makes no upstream build 
 its evidence is `none` unless an upstream evidence reference is declared. Wrapped execution records an external
 build's declared network and privilege (ADR-10).
 
+A consumer can select a source-built internal OCI toolchain instead of a registry image.
+Its Build identity binds the runtime producer's Build Digest and native platform. Local
+execution and generic GitHub generation retain the original runtime receipt through
+all consumers in one process; recorded image IDs cannot restore it. Pinned-tool
+consumers still acquire their executable separately and run offline without credentials.
+The [runtime execution evidence](https://github.com/dsx-ai-factory/nvkr/pull/651) distinguishes local ARM64 evidence
+from unexercised hosted and AMD64 runtime execution.
+
 A direct-Packer VM producer may explicitly request `buildNetwork: default`; the exact Environment must separately
 authorize producer-declared build networking. The permission applies to the full Packer build container and its
 QEMU guest, not only to guest NAT. The runtime default bridge also exposes its host gateway and other containers
@@ -942,7 +960,7 @@ wrapped-job acceptance, not implied by putting steps in sequence.
 M3 authenticates the complete selected set against its producing Run, original attempts, commit and inputs. It
 checks schemas, applicable pins and sources, build signatures/provenance and delivered-tool smoke. The
 implemented M3-A diagnostic takes an exact Run attempt URL and independently selected policy through
-`run check-artifacts --run <URL> --policy <path>`. The provider discovers the commit and authenticates the
+`run check-artifacts --run <URL> --qualification-policy <path>`. The provider discovers the commit and authenticates the
 successful attempt against the approved repository, workflow and actual default branch. The real-signing
 producer generates a bounded handoff containing original Plan bytes, compiler-read authored inputs and
 original publication predicates. Replay preserves logical paths and recompiles from captured files without a
@@ -971,7 +989,7 @@ For mixed executable bundles, independent policy may name an exact runtime-asset
 Shared admission requires its source-built tarball producer, a non-executable delivered mode and
 complete sibling tool coverage. The archive stays in A's authenticated artifact set; the rule does
 not assert that its internal contents contain no tools.
-The independently configured `run qualify --policy <path>` derives its source from the authenticated hosted
+The independently configured `run qualify --qualification-policy <path>` derives its source from the authenticated hosted
 event, consumes live A/B/invocation receipts and signs for every selected subject. The generator owns the
 same-commit worker pair and its secret/permission routing. These implementation contracts and local native
 execution do not establish hosted acceptance.
@@ -1429,7 +1447,7 @@ already obtained.
 | Hosted acceptance of ADR-26 composite qualification; local rehearsal and member Release reuse | Release-engineering, catalog, qualification and result-reuse owners | Governed composite cutover and optional member Release reuse |
 | ADR-27 pinned-tool producers, then AICR layout output (NVIDIA/aicr#3534) and layout import | Catalog, execution, evidence and release-engineering owners | Outputs rendered by released tools, starting with AICR bundles, without rebuilding the tool from source |
 | ADR-28 multi-platform executables, then the AICR migration and the per-platform retrofits | Catalog, release-engineering, delivery and evidence owners | One tool source per release where [ADR-28 §1](adr/0028-multi-platform-executable-indexes.md#1-one-tool-source-declares-every-platform) admits it, and one image-index output per executable, consumable by standard OCI clients |
-| ADR-29 observation owner, the ADR-29 decision between a client-go dependency exception and the `net/http` fallback, bounded access/log/field controls, host/package provider, downstream installation/boot records, and AICR import exception for inventory and collection | NVKR observation, AICR and downstream deployment owners, with operational owners unassigned | Standalone descriptive collection and supported exact chart/disk/package comparisons |
+| ADR-29 observation owner, bounded access/log/field controls, host/package provider, downstream installation/boot records, and AICR import exception for inventory and collection | NVKR observation, AICR and downstream deployment owners, with operational owners unassigned | Standalone descriptive collection and supported exact chart/disk/package comparisons |
 
 Qualified helper-image use remains unavailable until it satisfies ADR-07/18's executable/runtime admission.
 Source bootstrap records only the identities that actually participated; delivery by image cannot imply

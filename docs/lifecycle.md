@@ -86,7 +86,7 @@ an absolute checkout root and catalog path. Relative destinations are resolved u
 Outside-root destinations and catalogs are refused before YAML is emitted. Later Run preparation still
 confines captured inputs to its root; moving the Definition alone requires updating its relative references.
 
-The default format is `executable`. Use `--format` for another supported single-platform output:
+The default format is `executable`. Use `--output-format` for another supported single-platform output (`--format` remains a deprecated alias):
 
 | Format | Explicit selection and example |
 |---|---|
@@ -280,8 +280,9 @@ local Run default described above, commands default to `--ui=plain` and keep the
 existing text, canonical JSON or diagram output. On commands with a result
 browser, `--ui=auto` selects it when the terminal is eligible. Explicit JSON or Mermaid output
 and `--ui=tui` are incompatible and fail before input, network or write work.
-`validate`, `run check-artifacts`, `run qualify` and `run qualify-local` retain canonical machine-readable diagnostics and do not offer
-presentation flags.
+`test`, `run check-artifacts`, `run qualify` and `run qualify-local` also accept presentation flags.
+Their result views show completion status without raw diagnostics or private paths. Use `--ui=plain`
+(the default) for their complete canonical JSON diagnostics.
 
 ```sh
 bin/nvkr definition inspect --definition docs/examples/nvke-module-tags/definition.yaml --ui=tui
@@ -425,7 +426,7 @@ executable and an existing signed publication in a public registry, the consumer
 bin/nvkr release verify \
   --reference "$RELEASE_REF" \
   --lane pipeline-attested --scope artifact-publication \
-  --identity "$BUILD_IDENTITY_REGEXP" --issuer "$OIDC_ISSUER" \
+  --identity-regexp "$BUILD_IDENTITY_REGEXP" --issuer "$OIDC_ISSUER" \
   --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST" \
   --anonymous
 ```
@@ -436,7 +437,7 @@ To authenticate release evidence without downloading artifact payloads, change t
 bin/nvkr release verify \
   --reference "$RELEASE_REF" \
   --lane pipeline-attested --scope authenticity \
-  --identity "$BUILD_IDENTITY_REGEXP" --issuer "$OIDC_ISSUER" \
+  --identity-regexp "$BUILD_IDENTITY_REGEXP" --issuer "$OIDC_ISSUER" \
   --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST" \
   --anonymous
 ```
@@ -453,7 +454,7 @@ exact authored and compiled inputs under `artifact-publication` by supplying all
 bin/nvkr release verify \
   --reference "$RELEASE_REF" \
   --lane pipeline-attested --scope artifact-publication \
-  --identity "$BUILD_IDENTITY_REGEXP" --issuer "$OIDC_ISSUER" \
+  --identity-regexp "$BUILD_IDENTITY_REGEXP" --issuer "$OIDC_ISSUER" \
   --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST" \
   --definition definition.yaml --environment environment.yaml --plan plan.json \
   --anonymous
@@ -552,8 +553,11 @@ attempt and an independently selected trust policy:
 ```sh
 nvkr run check-artifacts \
   --run https://github.com/OWNER/REPO/actions/runs/ID/attempts/N \
-  --policy qualification.yaml
+  --qualification-policy qualification.yaml
 ```
+
+The three visible qualification commands use `--qualification-policy`. The deprecated `--policy`
+alias remains accepted for two minor releases and emits a notice on stderr.
 
 Replace `OWNER/REPO`, `ID` and `N` with the intended Run and attempt. An attempt is mandatory; the command
 never selects the latest retry implicitly. Configure the trusted producer and verifier once in
@@ -665,7 +669,7 @@ consumer acceptance.
 Hosted qualification uses one command:
 
 ```sh
-nvkr run qualify --policy qualification.yaml
+nvkr run qualify --qualification-policy qualification.yaml
 ```
 
 The generated workflow supplies its environment and credentials. The command discovers its source only
@@ -676,7 +680,7 @@ A manually dispatched qualifier or the source build's own identity is rejected.
 The generated production qualifier adds `--issue-manifest`:
 
 ```sh
-nvkr run qualify --policy qualification.yaml --issue-manifest
+nvkr run qualify --qualification-policy qualification.yaml --issue-manifest
 ```
 
 This keeps the live artifact-check receipt through complete qualification publication and manifest
@@ -696,7 +700,7 @@ clearance or establishes full-release consumer acceptance.
 The generated production qualifier also records each attempt's qualification outcome with `--out`:
 
 ```sh
-nvkr run qualify --policy qualification.yaml --issue-manifest \
+nvkr run qualify --qualification-policy qualification.yaml --issue-manifest \
   --out ".nvkr/qualification-outcome/outcome-${GITHUB_RUN_ATTEMPT}.json"
 ```
 

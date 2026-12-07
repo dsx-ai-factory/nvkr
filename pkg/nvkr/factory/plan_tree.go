@@ -187,16 +187,20 @@ func renderPlanTreeFormat(ctx context.Context, plan *Plan, planPath, storage str
 	if err != nil {
 		return nil, err
 	}
-	root["catalogSnapshots"], err = canonical.Marshal(catalogs)
 	if storage == pathListPlanTreeStorage {
-		refs := make([]json.RawMessage, 0, len(catalogs))
+		refs := make([]map[string]string, 0, len(catalogs))
 		for _, ref := range catalogs {
-			refs = append(refs, ref)
+			var decoded map[string]string
+			if err := json.Unmarshal(ref, &decoded); err != nil {
+				return nil, e.Wrap(e.CodePipelineDrift, err, "decoding rendered Plan snapshot reference")
+			}
+			refs = append(refs, decoded)
 		}
-		// References contain only a file path. Their canonical byte order is
-		// therefore the path order, independent of snapshot digests.
-		slices.SortFunc(refs, func(a, b json.RawMessage) int { return bytes.Compare(a, b) })
+		// Match reader ordering before JSON escaping can change the byte order.
+		slices.SortFunc(refs, func(a, b map[string]string) int { return strings.Compare(a["file"], b["file"]) })
 		root["catalogSnapshots"], err = canonical.Marshal(refs)
+	} else {
+		root["catalogSnapshots"], err = canonical.Marshal(catalogs)
 	}
 	if err != nil {
 		return nil, err

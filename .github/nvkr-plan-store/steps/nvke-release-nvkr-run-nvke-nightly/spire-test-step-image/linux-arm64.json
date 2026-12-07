@@ -1,0 +1,60 @@
+{
+  "buildDigest": "sha256:58035962a9a030e110a372cf387af2ade1c93c6798a6d661ca6b9fdd1edb3cdf",
+  "catalogDigest": "sha256:bc0321976e13df448d433d15d155ad2c48958fa1cff0d87adc58c579022ef508",
+  "components": [
+    "spire-test-step-image"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifact": "docker.io/smallstep/step-cli:0.30.2",
+        "component": "spire-test-step-image",
+        "digest": "sha256:e6f777c401b830ae1e427f71ef0ca24635d1f076a641e19b144a338359d21e0d",
+        "id": "pull-spire-test-step-image",
+        "imageParentDigest": "sha256:c75414251d4d8234945fb01e1374707dcc6a7adced88679bae4f0fd526331e74",
+        "kind": "pull",
+        "network": "default",
+        "outputType": "oci-image",
+        "platform": "linux/arm64",
+        "version": "0.24.0"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "pull-spire-test-step-image"
+        ]
+      }
+    ],
+    "platform": "linux/arm64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "spire-test-step-image/linux/arm64",
+  "platform": "linux/arm64",
+  "resolvedComponents": [
+    {
+      "Name": "spire-test-step-image",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
+      "fromSource": false,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:db8b7021183252b5ff1e0f7e24778a140131e320bb14c1f2198d4e41cc67c908",
+          "arm64": "sha256:e6f777c401b830ae1e427f71ef0ca24635d1f076a641e19b144a338359d21e0d"
+        },
+        "evidence": {
+          "none": true
+        },
+        "image": "docker.io/smallstep/step-cli:0.30.2",
+        "imageParentDigest": "sha256:c75414251d4d8234945fb01e1374707dcc6a7adced88679bae4f0fd526331e74"
+      },
+      "repo": "https://github.com/dsx-ai-factory/nvke",
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0"
+    }
+  ]
+}

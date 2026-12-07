@@ -585,7 +585,7 @@ exec "$NVKR_AUTHORING_TEST_EXE" -test.run='^TestAuthoringLabCLIProcess$' -- "$@"
 				}
 				agent := build.CatalogSnapshot.Components[agentName].ToolchainImages[arch]
 				if ubuntu == "24.04" {
-					if !strings.Contains(build.Name, "ubuntu24") || agent == image || !strings.HasPrefix(agent, "docker.io/library/golang@sha256:") {
+					if !strings.Contains(build.Name, "ubuntu24") || agent == image || agent != "docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34" {
 						t.Fatalf("Ubuntu 24 selection lost its compatible agent toolchain: output=%s, agent=%s", build.Name, agent)
 					}
 					// The frozen disk carries exactly the Packer version-pin patch: dropping it restores pins the toolchain refuses.

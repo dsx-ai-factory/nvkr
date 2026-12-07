@@ -219,6 +219,85 @@ func TestPlanStoreRetiresLegacyIndex(t *testing.T) {
 	}
 }
 
+func TestPlanStorePartitionedNavigationVariants(t *testing.T) {
+	previous := githubForcePartitionFallback
+	githubForcePartitionFallback = true
+	t.Cleanup(func() { githubForcePartitionFallback = previous })
+	first := recompileGitHubStabilityPlan(t, githubRuntimePlanFixture(t), func(in *githubStabilityInputs) {
+		in.environment.GitHubExecutionPartitions = true
+	})
+	second := recompileGitHubStabilityPlan(t, first, func(in *githubStabilityInputs) {
+		in.environment.GitHubBundle = "other-project"
+		in.definition.Metadata.Name = "other-selection"
+	})
+	root := t.TempDir()
+	expected := map[string]map[string]githubScriptJob{}
+	for _, plan := range []*Plan{first, freshGitHubRuntimePins(t, second)} {
+		bundle, err := RenderGitHub(t.Context(), plan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		jobs, err := githubScriptNavigation(plan, bundle.Files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		worker := false
+		for _, job := range jobs {
+			if len(bundle.Files[job.Workflow]) == 0 {
+				t.Fatal("navigation names a missing workflow", job.Workflow)
+			}
+			worker = worker || job.Workflow != bundle.WorkflowPath
+		}
+		if !worker {
+			t.Fatal("fixture omitted partition worker routing")
+		}
+		expected[filepath.Base(filepath.Dir(bundle.ManifestPath))] = jobs
+		if err := WriteGeneratedBundle(t.Context(), root, bundle); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := ReadPlanStoreIndex(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var index planStoreIndexDocument
+	if err := json.Unmarshal(raw, &index); err != nil {
+		t.Fatal(err)
+	}
+	shared, divergent := false, false
+	seen := map[string]map[string]bool{}
+	for id, variants := range index.Jobs {
+		shared = shared || len(variants) == 1 && len(variants[0].Workflows) == 2
+		divergent = divergent || len(variants) == 2
+		for _, variant := range variants {
+			if len(variant.Workflows) == 0 {
+				t.Fatal("job variant has no owner", id)
+			}
+			for _, workflow := range variant.Workflows {
+				job, ok := expected[workflow.Bundle][id]
+				if !ok || job.Workflow != workflow.File || !reflect.DeepEqual(job.Operations, variant.Operations) {
+					t.Fatal("partitioned variant lost its exact job or owner binding", id, workflow)
+				}
+				if seen[workflow.Bundle] == nil {
+					seen[workflow.Bundle] = map[string]bool{}
+				}
+				if seen[workflow.Bundle][id] {
+					t.Fatal("partitioned variant repeats an owner", id, workflow)
+				}
+				seen[workflow.Bundle][id] = true
+			}
+		}
+	}
+	if !shared || !divergent {
+		t.Fatal("fixture needs shared and divergent partitioned jobs")
+	}
+	for owner, jobs := range expected {
+		if len(seen[owner]) != len(jobs) {
+			t.Fatal("partitioned navigation omitted owner jobs", owner)
+		}
+	}
+}
+
 func TestPlanStoreNavigationFailureDoesNotBlockIndependentGeneration(t *testing.T) {
 	plans, bundles := sharedPlanStoreFixtures(t)
 	root := t.TempDir()
@@ -252,6 +331,21 @@ func TestPlanStoreNavigationFailureDoesNotBlockIndependentGeneration(t *testing.
 	if err := WriteGeneratedBundle(t.Context(), root, incoming); err != nil {
 		t.Fatal("navigation failure blocked independent generation", err)
 	}
+	if err := CheckGeneratedBundle(t.Context(), root, incoming); err != nil {
+		t.Fatal("first independent generation did not publish the update", err)
+	}
+	after := githubRuntimeTree(t, root)
+	for name := range neighbor.Files {
+		filename := filepath.Join(root, name)
+		if after[filename] != before[filename] {
+			t.Fatal("independent generation changed a neighbor member", name)
+		}
+	}
+	manifest := filepath.Join(root, neighbor.ManifestPath)
+	if after[manifest] != before[manifest] {
+		t.Fatal("independent generation changed the neighbor manifest")
+	}
+	assertFactoryErrorCode(t, CheckGeneratedBundle(t.Context(), root, neighbor), e.CodePipelineDrift)
 	writeGeneratedFixture(t, filepath.Join(root, neighbor.WorkflowPath), neighbor.Files[neighbor.WorkflowPath])
 	if err := WriteGeneratedBundle(t.Context(), root, incoming); err != nil {
 		t.Fatal(err)

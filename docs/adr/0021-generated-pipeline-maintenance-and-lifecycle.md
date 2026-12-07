@@ -208,10 +208,10 @@ Unselected owners retain their exact bytes. Concurrent updates cannot bypass the
 On-demand navigation groups object variants by logical name, with each object's path, full digest
 and sorted bundle users. Its job entries link workflow jobs and execution steps to frozen producer records
 and exact scripts. Identical job descriptions share one entry with their workflow and bundle users.
-In the target layout, one workflow header names `nvkr run index --root .`; no per-job index links or
-committed navigation file are emitted. The planned command reconstructs navigation from published manifests, frozen records and
+One workflow header names `nvkr run index --root .`; no per-job index links or
+committed navigation file are emitted. The command reconstructs navigation from published manifests, frozen records and
 current-format workflows without rendering workflows or resolving catalogs; retirement-only workflows
-are excluded. The planned merge-gate step uploads the index as a diagnostic artifact. Attaching it to hosted producer
+are excluded. The merge-gate step uploads the index as a diagnostic artifact. Attaching it to hosted producer
 Runs remains deferred. A leftover store `index.json` fails drift checking as unreferenced and is swept
 by regeneration. Plan loads consult neither descriptive navigation nor neighboring bundles.
 Runtime pin refresh retains the existing target/script-binding and exact workflow/action checks; the
@@ -256,10 +256,19 @@ report unreferenced objects without changing files, and generation sweeps them u
 Complete workflow/action closure checks remain with generation and runtime bootstrap, so read-only inspection does not depend on the binary's workflow renderer.
 Execution uses the captured Plan without reopening command files.
 The object store has a 64 MiB aggregate bound and 4,096-entry inventory bound, including directories.
-The reconstructed index retains the 32 MiB bound; reconstructed Plans retain their 8 MiB bound.
-Diagnostic `planSha256` denotes the reconstructed packed bytes.
+The reconstructed index retains the 32 MiB bound; decoded complete Plans, whether packed or
+reconstructed, have a 16 MiB (16,777,216-byte) bound.
+Size trend: catalog consolidation previously required raising the Plan bound from 4 MiB to 8 MiB.
+Reported local generation on the management end-to-end combined branch on 2026-12-04 measured 8,311,955 bytes
+for development, 8,428,414 for release and 8,428,706 for nightly; release and nightly exceed 8 MiB.
+The 16 MiB bound leaves 8,348,510 bytes of headroom above that largest observation. These are local
+size observations, not external execution evidence. Revisit the bound when any maintained decoded Plan
+reaches 12 MiB (75% utilization), and during any successor Plan-tree format design. Shrinking root Plans, including
+moving per-job content out of the root, remains follow-up design; this bound change does not change the format.
+Diagnostic `planSha256` denotes the reconstructed canonical Plan bytes.
 The tree adds no Plan schema, digest family, Build identity or execution authority.
-Packed canonical bytes remain the wire and non-GitHub storage form, including Tekton.
+Canonical exports and projection requests retain complete canonical Plan bytes. Runtime handoffs and
+non-GitHub storage use the compact carrier described below, including Tekton.
 
 Owned payloads are generated provider/configuration files and canonical graph/plan records. Catalogs, profiles,
 vectors, roots and credentials remain external inputs whose exact references/policies are recorded, not copied
@@ -318,8 +327,8 @@ check after every input update. Named production Environments may explicitly sel
 current pinned inputs and distributes its exact data through same-Run helper artifacts. Only the Plan
 and derived manifest may change; every workflow/action byte and path, script body and consumer binding,
 Environment digest and authored input path stays fixed. Source-version updates within that contract need
-no regeneration commit. `--runtime --check` validates that contract without writes; ordinary `--check`
-still compares the complete current bundle. The two-file carrier contains a compact packed Plan carrier
+no regeneration commit. `--runtime-plan --check` validates that contract without writes; ordinary `--check`
+still compares the complete current bundle. The two-file handoff contains the compact Plan carrier
 and the manifest of the rendered tree. Secondary bootstraps and
 helper consumers restore these two runtime JSON files into a fresh staging directory, then admit
 their exact bytes and current authored selection. Bootstraps render and check the complete committed

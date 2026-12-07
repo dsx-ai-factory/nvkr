@@ -29,7 +29,9 @@ through NVKR and build the Linux utility image through Docker Buildx; follow the
 prerequisites and current validation limits.
 The full demo uses one NVKR/demo bootstrap and a measured
 Packer/Go/GCC toolchain across its selected output scopes; that image also includes
-digest-checked Helm 4.2.4 and ORAS 1.3.3. There is no separate Helm-wrapper image.
+digest-checked Helm 4.3.1 and ORAS 1.3.6 from the
+[Packer toolchain lock](../../../toolchains/nvkr-packer/toolchain.lock.json).
+There is no separate Helm-wrapper image.
 The combined selection creates one immutable Run. Catalog
 overlays remain bound to each exact predecessor digest. `../../catalogs/node-images/variants/nvidia-tcg.json` depends on the NVKE
 OS catalog's digest: repinning that catalog requires regenerating and reviewing this binding.
@@ -78,12 +80,12 @@ uncommitted checkout bytes; omit it for canonical remote fetch. Compilation can
 require authenticated Git access because NVKE chart pin sets are checked against
 the pinned tree. Dry-run/preflight are not runtime acceptance.
 
-The site catalog pins CLI, controller, its chart and the installer to NVKE `v0.23.0` at
-`2cfd00081b468d85a4894ec17e9deac13c9d8169`. The local/TCG agent, image-input and disk
-overrides, Calico, kubeadm and DOCA OVS retain that release baseline. SPIRE packaging
+The site catalog pins CLI, controller, its chart and the installer to NVKE `v0.24.0` at
+`bf25577b9f24e0f964f7fd8e449304270708e11e`. Calico, kubeadm and DOCA OVS select the same release. The frozen local/TCG
+agent, image-input and disk overrides retain NVKE `v0.23.0`. SPIRE packaging
 selects `643e5eb773a5d9834564089461403e1c16f37b64`, which contains the optional IMDS
-input contract. The separate NKTP 0.1.0 pin preserves
-compatibility with that NVKE release's telemetry values. The demo uses its site-spec renderer
+input contract. The separate source-built NKTP 0.1.0 pin is retained; NVKE `v0.24.0` itself installs NKTP 0.2.0
+from NGC, which its pin set acquires. The demo uses its site-spec renderer
 and deployment entrypoint with verified local charts and image digests. Tenant
 setup creates MachineImage, ClusterRelease and NodePoolRelease resources from
 the observed profiles container and selected disk before requesting the tenant.
@@ -138,8 +140,8 @@ build/deploy/cleanup acceptance record remains required.
 [tools](../../catalogs/tools/variants/nightly-go.json) Go 1.27.4 overlays for NVKE's CLI,
 controller, installer sources, NICoSim and shared chart toolchain. These overlays retain the source-version
 stamp templates used when the nightly freezes NVKE `main`. They apply only to this Definition;
-the shared catalogs and release Plans keep their existing pins. Freezing `main` also replaces the tagged
-CAPI init acquisition with the tools catalog's separately reviewed current-main one. Catalog changes must refresh each
+the shared catalogs and release Plans keep their existing pins. Freezing `main` also acquires the CAPI
+init and exec-plugin images that the frozen commit's overlays select. Catalog changes must refresh each
 overlay's predecessor digest and copied producers together. The AMD64 Go predecessor bindings in
 `toolchains/nvkr-packer/local-bindings.json` track these images for local utility preparation;
 the Packer version and image pins are unchanged.

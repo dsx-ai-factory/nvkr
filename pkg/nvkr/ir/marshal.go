@@ -9,24 +9,26 @@ import (
 	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/derivedoutput"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/inventoryidentity"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
 	"sigs.k8s.io/yaml"
 )
 
 // LogicalNode is the explicit T1 build-identity DTO. It intentionally cannot carry
 // source/artifact/flake transport locators. OCI references are reduced to their
-// immutable manifest digest while constructing this value; the registry/name prefix
-// is not representable here.
+// immutable manifest digest while constructing this value, excluding their transport
+// registry/name prefix. Inventory.RepositoryPrefix is a publication namespace, not
+// a transport locator, and intentionally participates in logical identity.
 type LogicalNode struct {
-	Inventory         *derivedoutput.ProducerBinding `json:"inventory,omitempty"`
-	Files             []material.FileTree            `json:"files,omitempty"`
-	ImageParentDigest string                         `json:"imageParentDigest,omitempty"`
-	ID                string                         `json:"id"`
-	Kind              string                         `json:"kind"`
-	Needs             []string                       `json:"needs,omitempty"`
+	ToolchainProducer *RuntimeProducer                   `json:"toolchainProducer,omitempty"`
+	Inventory         *inventoryidentity.ProducerBinding `json:"inventory,omitempty"`
+	Files             []material.FileTree                `json:"files,omitempty"`
+	ImageParentDigest string                             `json:"imageParentDigest,omitempty"`
+	ID                string                             `json:"id"`
+	Kind              string                             `json:"kind"`
+	Needs             []string                           `json:"needs,omitempty"`
 
 	Commit            string             `json:"commit,omitempty"`
 	TreeHash          string             `json:"treeHash,omitempty"`
@@ -84,6 +86,7 @@ const (
 // They make adding a field to a full graph type a deliberate Build-identity boundary
 // decision instead of silently inheriting a serializer's behavior.
 var nodeBuildIdentityRules = map[string]buildIdentityFieldRule{
+	"ToolchainProducer": includeLogicalValueInBuildIdentity,
 	"Inventory":         includeLogicalValueInBuildIdentity,
 	"Files":             includeLogicalValueInBuildIdentity,
 	"ID":                includeLogicalValueInBuildIdentity,
@@ -173,6 +176,7 @@ func (g Graph) normalizedCopy() Graph {
 		c.Nodes[i].Packer = clonePackerConfig(g.Nodes[i].Packer)
 		c.Nodes[i].Materials = append([]MaterialBinding(nil), g.Nodes[i].Materials...)
 		c.Nodes[i].ExecutableArchive = cloneExecutableArchive(g.Nodes[i].ExecutableArchive)
+		c.Nodes[i].ToolchainProducer = cloneRuntimeProducer(g.Nodes[i].ToolchainProducer)
 	}
 	c.Normalize()
 	return c
@@ -211,9 +215,10 @@ func (g Graph) logicalGraph() LogicalGraph {
 	}
 	for _, node := range g.Nodes {
 		logical.Nodes = append(logical.Nodes, LogicalNode{
-			Inventory: node.Inventory.Clone(),
-			Files:     material.FileManifest(node.Files),
-			ID:        node.ID, Kind: node.Kind, Needs: append([]string(nil), node.Needs...),
+			ToolchainProducer: cloneRuntimeProducer(node.ToolchainProducer),
+			Inventory:         node.Inventory.Clone(),
+			Files:             material.FileManifest(node.Files),
+			ID:                node.ID, Kind: node.Kind, Needs: append([]string(nil), node.Needs...),
 			Commit: node.Commit, TreeHash: node.TreeHash, Dest: node.Dest,
 			VendorCmd:   append([]string(nil), node.VendorCmd...),
 			VendorImage: imageDigestID(node.VendorImage), Digest: node.Digest, ImageParentDigest: node.ImageParentDigest,

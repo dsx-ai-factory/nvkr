@@ -21,8 +21,9 @@ go -C demos/nvke test ./internal/nvkedemo -run '^TestDemoQualificationGate$' -co
 
 The nested Makefile also builds `bin/nvkr-site-identity-helper` at the repository
 root. Runtime config, authored Definitions and catalog pins stay at their existing
-repository paths. Native E2E remains explicitly opt-in. Catalog builds that select
-older pinned NVKR source keep that source revision's original command path.
+repository paths. Native E2E remains explicitly opt-in. The tools catalog pins a
+Go 1.27.4 source revision, vendors this nested module and builds the helper from
+it, retaining the repository-root artifact path.
 
 Core `go test ./...`, `go vet ./...` and `golangci-lint run` do not traverse this
 module. `make ci-check` includes its separate checks; the hosted merge gate runs

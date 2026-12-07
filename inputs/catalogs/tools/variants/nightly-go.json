@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-nightly-tools-go-1-27-4",
-  "requiresCatalogDigest": "sha256:3da64c39ea2b1f78827b5b314b80084a4d8d8a66f816d01d1509e0a49f1fc8a1",
+  "requiresCatalogDigest": "sha256:1540820e6ea36dd816a78b73711fcb14a1e76d1836870438a98c5234a1710fc3",
   "components": {
     "nvke-installer-sources": {
       "component": {
@@ -70,7 +70,7 @@
   "toolchainSubstitutions": [
     {
       "arch": "amd64",
-      "from": "golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b",
+      "from": "golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
       "to": "golang@sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c",
       "components": [
         "nico-sim",

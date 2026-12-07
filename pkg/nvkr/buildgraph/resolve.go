@@ -333,7 +333,7 @@ func requireComponentRoute(name string, component catalog.Component, platform st
 	case component.BuilderType == catalog.BuilderVMImage:
 		return catalog.ValidateVMImageHostRoute(name, component, arch)
 	default:
-		if component.ToolchainImages[arch] == "" && component.ToolchainImage == "" {
+		if component.ToolchainTool == "" && component.ToolchainImages[arch] == "" && component.ToolchainImage == "" {
 			return e.New(e.CodeUnpinnedSource, "from-source component %q has no digest-pinned toolchain for arch %q", name, arch)
 		}
 	}

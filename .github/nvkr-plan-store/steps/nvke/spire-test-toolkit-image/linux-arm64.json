@@ -1,0 +1,60 @@
+{
+  "buildDigest": "sha256:c27f00e4a87c5f0a4857db336dc48f073d91e09b7b770fda9915a374e7f720cc",
+  "catalogDigest": "sha256:bc0321976e13df448d433d15d155ad2c48958fa1cff0d87adc58c579022ef508",
+  "components": [
+    "spire-test-toolkit-image"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifact": "cgr.dev/chainguard/min-toolkit-debug@sha256:9e45e6836c28489a6e57ca1210ec66927e88eca2409e403616a1278e210e86c9",
+        "component": "spire-test-toolkit-image",
+        "digest": "sha256:a477d6fcbf640d3393b8ff8190f4c1c0bf44d63e350d5127484773c7ed489a64",
+        "id": "pull-spire-test-toolkit-image",
+        "imageParentDigest": "sha256:9e45e6836c28489a6e57ca1210ec66927e88eca2409e403616a1278e210e86c9",
+        "kind": "pull",
+        "network": "default",
+        "outputType": "oci-image",
+        "platform": "linux/arm64",
+        "version": "0.24.0"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "pull-spire-test-toolkit-image"
+        ]
+      }
+    ],
+    "platform": "linux/arm64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "spire-test-toolkit-image/linux/arm64",
+  "platform": "linux/arm64",
+  "resolvedComponents": [
+    {
+      "Name": "spire-test-toolkit-image",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
+      "fromSource": false,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:88b00081b855ea1a8e41a6617cb36b986017bac8e6a33ac6cf21276e9bfb3b8a",
+          "arm64": "sha256:a477d6fcbf640d3393b8ff8190f4c1c0bf44d63e350d5127484773c7ed489a64"
+        },
+        "evidence": {
+          "none": true
+        },
+        "image": "cgr.dev/chainguard/min-toolkit-debug@sha256:9e45e6836c28489a6e57ca1210ec66927e88eca2409e403616a1278e210e86c9",
+        "imageParentDigest": "sha256:9e45e6836c28489a6e57ca1210ec66927e88eca2409e403616a1278e210e86c9"
+      },
+      "repo": "https://github.com/dsx-ai-factory/nvke",
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0"
+    }
+  ]
+}

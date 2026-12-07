@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -173,18 +174,50 @@ func TestPathManifestPlanAdmission(t *testing.T) {
 				selected = &legacy
 			}
 			root := t.TempDir()
+			if err := WriteGeneratedBundle(t.Context(), root, bundle); err != nil {
+				t.Fatal(err)
+			}
+			if err := CheckGeneratedBundle(t.Context(), root, bundle); err != nil {
+				t.Fatal("unchanged writer baseline must pass", err)
+			}
 			writePathBundleFixture(t, root, selected)
 			loaded, err := LoadPlanContext(t.Context(), filepath.Join(root, selected.PlanPath))
 			if err != nil || !bytes.Equal(mustCanonical(t, loaded), mustCanonical(t, plan)) {
 				t.Fatal("path manifest changed canonical Plan", err)
 			}
 			index, err := ReadPlanStoreIndex(t.Context(), root)
-			if err != nil || !bytes.Contains(index, []byte(pipeline.FileDigest(selected.Files[treeStepPath(t, selected.PlanPath, selected.Files, 0)]))) {
-				t.Fatal("navigation did not recompute member identity", err)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var navigation planStoreIndexDocument
+			if err := json.Unmarshal(index, &navigation); err != nil {
+				t.Fatal(err)
+			}
+			step := treeStepPath(t, selected.PlanPath, selected.Files, 0)
+			relative := strings.TrimPrefix(step, PlanStoreDirectory+"/")
+			wantOwners := []string{filepath.Base(filepath.Dir(selected.ManifestPath))}
+			matches := 0
+			for _, variants := range navigation.Objects {
+				for _, variant := range variants {
+					if variant.File != relative {
+						continue
+					}
+					matches++
+					if variant.SHA256 != pipeline.FileDigest(selected.Files[step]) || !slices.Equal(variant.Bundles, wantOwners) {
+						t.Fatalf("wrong identity or owner for step %s: %+v", step, variant)
+					}
+				}
+			}
+			if matches != 1 {
+				t.Fatalf("navigation has %d variants for exact step %s, want one", matches, step)
 			}
 			checkErr := CheckGeneratedBundle(t.Context(), root, bundle)
 			if storage == "v3" {
 				assertFactoryErrorCode(t, checkErr, e.CodePipelineDrift)
+				want := "generated Run member " + bundle.PlanPath + " differs"
+				if !strings.Contains(checkErr.Error(), want) {
+					t.Fatalf("wrong writer refusal: %v, want %q", checkErr, want)
+				}
 			} else if checkErr != nil {
 				t.Fatal("production v2/v4 tree failed exact regeneration", checkErr)
 			}
@@ -206,6 +239,9 @@ func TestPathManifestOnlyDrift(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Every payload is current; only its legacy ownership description differs.
+	if err := CheckGeneratedBundle(t.Context(), root, bundle); err != nil {
+		t.Fatal("unchanged writer baseline must pass", err)
+	}
 	writeGeneratedFixture(t, filepath.Join(root, bundle.ManifestPath), legacyManifestFixture(t, bundle))
 	err = CheckGeneratedBundle(t.Context(), root, bundle)
 	assertFactoryErrorCode(t, err, e.CodePipelineDrift)

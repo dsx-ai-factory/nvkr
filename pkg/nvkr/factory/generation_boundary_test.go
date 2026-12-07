@@ -143,13 +143,13 @@ func TestGeneratedStageOwnersNeverTakeTheGenerationSeam(t *testing.T) {
 			_, err := Generate(ctx, plan, EngineGitHub, root, true)
 			return err
 		}, e.CodePipelineDrift, true},
-		{"run generate --runtime --source-commit --check", func(ctx context.Context, root string) error {
+		{"run generate --runtime-plan --source-commit --check", func(ctx context.Context, root string) error {
 			return CheckGenerated(ctx, plan, EngineGitHub, root)
 		}, e.CodePipelineDrift, false},
-		{"run generate --runtime --check", func(ctx context.Context, root string) error {
+		{"run generate --runtime-plan --check", func(ctx context.Context, root string) error {
 			return PrepareGitHubRuntimeBundle(ctx, fresh, root, true)
 		}, e.CodePipelineDrift, false},
-		{"run generate --runtime", func(ctx context.Context, root string) error {
+		{"run generate --runtime-plan", func(ctx context.Context, root string) error {
 			return PrepareGitHubRuntimeBundle(ctx, fresh, root, false)
 		}, e.CodePipelineDrift, false},
 		{"check-runtime-inputs", func(ctx context.Context, root string) error {
@@ -287,14 +287,14 @@ var (
 		"factory github describe-action": true, "factory github install-runtime-inputs": true,
 		"factory github stage-runtime-inputs": true, "factory github install-stage-runtime-inputs": true,
 		"factory github pack-outputs": true, "factory github prepare-images": true,
-		"factory github preflight-images": true,
-		"factory github stage-disk":       true,
-		"factory github recover":          true, "factory github run-disk": true, "factory github run-node": true,
+		"factory github preflight-images": true, "factory github run-runtime": true,
+		"factory github stage-disk": true,
+		"factory github recover":    true, "factory github run-disk": true, "factory github run-node": true,
 		"run finalize": true, "run generate": true,
 		"run qualification-source": true, "run qualify": true, "run smoke-worker": true,
 	}
 	generatedGenerationFlags = map[string]bool{"--engine": true, "--definition": true, "--environment": true,
-		"--root": true, "--check": true, "--runtime": true, "--source-commit": true}
+		"--root": true, "--check": true, "--runtime-plan": true, "--source-commit": true}
 	generatedInvocation = regexp.MustCompile(`(?m)(?:^|[\s;&|(])(?:exec[ \t]+)?\./(?:\.nvkr/ci-bootstrap/)?nvkr-exec[ \t]+(.*)$`)
 )
 
@@ -330,7 +330,7 @@ func generatedScriptViolations(script string, seen map[string]int) []string {
 			if strings.HasPrefix(word, "--") && !generatedGenerationFlags[word] {
 				violations = append(violations, "selects generation with "+word+": "+match[1])
 			}
-			admission = admission || word == "--check" || word == "--runtime"
+			admission = admission || word == "--check" || word == "--runtime-plan"
 		}
 		if !admission {
 			violations = append(violations, "regenerates inside a stage: "+match[1])

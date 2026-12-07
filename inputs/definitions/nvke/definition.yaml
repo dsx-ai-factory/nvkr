@@ -13,12 +13,20 @@ catalogs:
   overlays: [../../catalogs/node-images/variants/native-toolchains.yaml]
 - base: ../../catalogs/tools
 cosignTool: cosign-module-tags
+internalTools:
+- name: capnico-chart-runtime
+  platform: linux/amd64
+  catalog:
+    base: ../../catalogs/capnico
+  components: [capnico-chart-runtime]
+  result: capnico-chart-runtime
+  format: oci
 kind: Definition
 metadata:
   description: Build the maintained CLI, controller, configurable deployment charts
     and native non-FDE and public-bootstrap FDE node images for AMD64 and ARM64, and
-    acquire operator tooling plus AMD64 and ARM64 non-test runtime images selected
-    for NVKE v0.23.0 in one Run.
+    acquire operator tooling plus AMD64 and ARM64 runtime and SPIRE test-hook images selected
+    for NVKE v0.24.0 in one Run.
   name: nvke
 outputs:
 - components:
@@ -51,6 +59,13 @@ outputs:
   format: oci
   name: capi-kubeadm-control-plane-image-arm64
   platform: linux/arm64
+- catalog:
+    base: ../../catalogs/capnico
+  components:
+  - capnico-chart
+  format: helm-oci
+  name: capnico-chart
+  platform: linux/amd64
 - components:
   - capnico-controller
   format: oci
@@ -59,35 +74,45 @@ outputs:
   - linux/amd64
   - linux/arm64
 - components:
-  - cert-manager-cainjector-image
-  format: oci
-  name: cert-manager-cainjector-image
+  - cert-manager-chart
+  format: helm-oci
+  name: cert-manager
   platform: linux/amd64
+- components:
+  - cert-manager-acmesolver-image
+  format: oci
+  name: cert-manager-acmesolver-image
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - components:
   - cert-manager-cainjector-image
   format: oci
-  name: cert-manager-cainjector-image-arm64
-  platform: linux/arm64
+  name: cert-manager-cainjector-image
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - components:
   - cert-manager-controller-image
   format: oci
   name: cert-manager-controller-image
-  platform: linux/amd64
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - components:
-  - cert-manager-controller-image
+  - cert-manager-startupapicheck-image
   format: oci
-  name: cert-manager-controller-image-arm64
-  platform: linux/arm64
+  name: cert-manager-startupapicheck-image
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - components:
   - cert-manager-webhook-image
   format: oci
   name: cert-manager-webhook-image
-  platform: linux/amd64
-- components:
-  - cert-manager-webhook-image
-  format: oci
-  name: cert-manager-webhook-image-arm64
-  platform: linux/arm64
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - components:
   - cluster-api-provider-provisioned
   format: oci
@@ -107,12 +132,9 @@ outputs:
   - csi-node-driver-registrar-image
   format: oci
   name: csi-node-driver-registrar-image
-  platform: linux/amd64
-- components:
-  - csi-node-driver-registrar-image
-  format: oci
-  name: csi-node-driver-registrar-image-arm64
-  platform: linux/arm64
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - components:
   - nvke-nico-reference-profiles
   format: oci
@@ -120,91 +142,6 @@ outputs:
   platforms:
   - linux/amd64
   - linux/arm64
-- components:
-  - nktp-chart-release
-  format: helm-oci
-  name: nktp
-  platform: linux/amd64
-- components:
-  - nktp-collector-image
-  format: oci
-  name: nktp-collector-image
-  platform: linux/amd64
-- components:
-  - nktp-collector-image
-  format: oci
-  name: nktp-collector-image-arm64
-  platform: linux/arm64
-- components:
-  - nktp-kube-state-metrics-image
-  format: oci
-  name: nktp-kube-state-metrics-image
-  platform: linux/amd64
-- components:
-  - nktp-kube-state-metrics-image
-  format: oci
-  name: nktp-kube-state-metrics-image-arm64
-  platform: linux/arm64
-- components:
-  - nktp-kubectl-image
-  format: oci
-  name: nktp-kubectl-image
-  platform: linux/amd64
-- components:
-  - nktp-kubectl-image
-  format: oci
-  name: nktp-kubectl-image-arm64
-  platform: linux/arm64
-- components:
-  - nktp-lgtm-image
-  format: oci
-  name: nktp-lgtm-image
-  platform: linux/amd64
-- components:
-  - nktp-lgtm-image
-  format: oci
-  name: nktp-lgtm-image-arm64
-  platform: linux/arm64
-- components:
-  - nktp-metrics-server-image
-  format: oci
-  name: nktp-metrics-server-image
-  platform: linux/amd64
-- components:
-  - nktp-metrics-server-image
-  format: oci
-  name: nktp-metrics-server-image-arm64
-  platform: linux/arm64
-- components:
-  - nktp-node-exporter-image
-  format: oci
-  name: nktp-node-exporter-image
-  platform: linux/amd64
-- components:
-  - nktp-node-exporter-image
-  format: oci
-  name: nktp-node-exporter-image-arm64
-  platform: linux/arm64
-- components:
-  - nktp-operator-image
-  format: oci
-  name: nktp-operator-image
-  platform: linux/amd64
-- components:
-  - nktp-operator-image
-  format: oci
-  name: nktp-operator-image-arm64
-  platform: linux/arm64
-- components:
-  - nktp-target-allocator-image
-  format: oci
-  name: nktp-target-allocator-image
-  platform: linux/amd64
-- components:
-  - nktp-target-allocator-image
-  format: oci
-  name: nktp-target-allocator-image-arm64
-  platform: linux/arm64
 - components:
   - nvke-controller
   format: oci
@@ -309,22 +246,16 @@ outputs:
   - postgresql-image
   format: oci
   name: postgresql-image
-  platform: linux/amd64
-- components:
-  - postgresql-image
-  format: oci
-  name: postgresql-image-arm64
-  platform: linux/arm64
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - components:
   - spiffe-csi-image
   format: oci
   name: spiffe-csi-image
-  platform: linux/amd64
-- components:
-  - spiffe-csi-image
-  format: oci
-  name: spiffe-csi-image-arm64
-  platform: linux/arm64
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - components:
   - spire-chart
   format: helm-oci
@@ -334,32 +265,23 @@ outputs:
   - spire-agent-image
   format: oci
   name: spire-agent-image
-  platform: linux/amd64
-- components:
-  - spire-agent-image
-  format: oci
-  name: spire-agent-image-arm64
-  platform: linux/arm64
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - components:
   - spire-bash-image
   format: oci
   name: spire-bash-image
-  platform: linux/amd64
-- components:
-  - spire-bash-image
-  format: oci
-  name: spire-bash-image-arm64
-  platform: linux/arm64
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - components:
   - spire-controller-manager-image
   format: oci
   name: spire-controller-manager-image
-  platform: linux/amd64
-- components:
-  - spire-controller-manager-image
-  format: oci
-  name: spire-controller-manager-image-arm64
-  platform: linux/arm64
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - components:
   - spire-crds-chart
   format: helm-oci
@@ -369,32 +291,38 @@ outputs:
   - spire-oidc-image
   format: oci
   name: spire-oidc-image
-  platform: linux/amd64
-- components:
-  - spire-oidc-image
-  format: oci
-  name: spire-oidc-image-arm64
-  platform: linux/arm64
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - components:
   - spire-server-image
   format: oci
   name: spire-server-image
-  platform: linux/amd64
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - components:
-  - spire-server-image
+  - spire-test-busybox-image
   format: oci
-  name: spire-server-image-arm64
-  platform: linux/arm64
+  name: spire-test-busybox-image
+  platforms: [linux/amd64, linux/arm64]
+- components:
+  - spire-test-step-image
+  format: oci
+  name: spire-test-step-image
+  platforms: [linux/amd64, linux/arm64]
+- components:
+  - spire-test-toolkit-image
+  format: oci
+  name: spire-test-toolkit-image
+  platforms: [linux/amd64, linux/arm64]
 - components:
   - spire-tpm-server-image
   format: oci
   name: spire-tpm-server-image
-  platform: linux/amd64
-- components:
-  - spire-tpm-server-image
-  format: oci
-  name: spire-tpm-server-image-arm64
-  platform: linux/arm64
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - components:
   - temporal-chart
   format: helm-oci
@@ -404,30 +332,21 @@ outputs:
   - temporal-admin-tools-image
   format: oci
   name: temporal-admin-tools-image
-  platform: linux/amd64
-- components:
-  - temporal-admin-tools-image
-  format: oci
-  name: temporal-admin-tools-image-arm64
-  platform: linux/arm64
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - components:
   - temporal-server-image
   format: oci
   name: temporal-server-image
-  platform: linux/amd64
-- components:
-  - temporal-server-image
-  format: oci
-  name: temporal-server-image-arm64
-  platform: linux/arm64
+  platforms:
+  - linux/amd64
+  - linux/arm64
 - components:
   - temporal-ui-image
   format: oci
   name: temporal-ui-image
-  platform: linux/amd64
-- components:
-  - temporal-ui-image
-  format: oci
-  name: temporal-ui-image-arm64
-  platform: linux/arm64
+  platforms:
+  - linux/amd64
+  - linux/arm64
 sbomTool: syft-module-tags

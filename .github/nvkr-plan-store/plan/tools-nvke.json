@@ -1,0 +1,14 @@
+[
+  {
+    "artifactId": "artifact/internal/capnico-chart-runtime/capnico-chart-runtime",
+    "buildDigest": "sha256:bda2a8a4cb55dcd741e3f63e8e8ab7a68e985a2076e280b1631fb9839ca373e1",
+    "buildTarget": "internal/capnico-chart-runtime",
+    "component": "capnico-chart-runtime",
+    "format": "oci",
+    "name": "capnico-chart-runtime",
+    "observationArtifactId": "observation/internal/capnico-chart-runtime",
+    "platform": "linux/amd64",
+    "resultArtifactId": "result/internal/capnico-chart-runtime/capnico-chart-runtime",
+    "sbomArtifactId": "sbom/internal/capnico-chart-runtime"
+  }
+]

@@ -34,17 +34,29 @@ func TestGitHubScriptIndexConnectsJobsToExactCommands(t *testing.T) {
 			if !bytes.Equal(before, mustCanonical(t, plan)) {
 				t.Fatal("navigation changed Plan identity")
 			}
+			workflows := 0
+			for name, raw := range bundle.Files {
+				if !strings.HasPrefix(name, ".github/workflows/") || !strings.HasSuffix(name, ".yml") {
+					continue
+				}
+				workflows++
+				_, afterFirst, found := strings.Cut(string(raw), "\n")
+				if !found || !strings.HasPrefix(afterFirst, githubNavigationHeader+"\n") ||
+					strings.Count(string(raw), githubNavigationHeader+"\n") != 1 ||
+					bytes.Contains(raw, []byte("# Producer commands:")) || bytes.Contains(raw, []byte(PlanStoreIndexPath)) {
+					t.Fatal("every emitted workflow must have one second-line navigation header", name)
+				}
+			}
+			if workflows == 0 || (partitioned && workflows < 2) {
+				t.Fatal("fixture omitted the entry or partition workflows")
+			}
 			jobs, err := githubScriptNavigation(plan, bundle.Files)
 			if err != nil {
 				t.Fatal(err)
 			}
 			scriptPath := testNamedStorePath(t, "scripts/kubelet/build", []byte(script), ".sh")
 			found, worker := false, false
-			for jobID, job := range jobs {
-				workflow := string(bundle.Files[job.Workflow])
-				if strings.Count(workflow, githubNavigationHeader+"\n") != 1 || strings.Contains(workflow, "# Producer commands:") || strings.Contains(workflow, PlanStoreIndexPath) {
-					t.Fatal("workflow must contain one navigation command and no stored-index pointers", jobID)
-				}
+			for _, job := range jobs {
 				worker = worker || job.Workflow != bundle.WorkflowPath
 				for _, operation := range job.Operations {
 					if !slices.Contains(operation.Scripts, scriptPath) {
@@ -88,6 +100,32 @@ func TestGitHubScriptIndexConnectsJobsToExactCommands(t *testing.T) {
 			}
 			if !matched {
 				t.Fatal("script has no bundle-user link")
+			}
+		})
+	}
+}
+
+func TestGitHubNavigationHeaderPosition(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{"missing", "jobs: {}\n"},
+		{"already second", githubNavigationHeader + "\njobs: {}\n"},
+		{"header text in body", "jobs:\n  example:\n    run: |\n      " + githubNavigationHeader + "\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const first = "# Generated workflow\n"
+			files := map[string][]byte{GitHubWorkflowPath: []byte(first + tc.body)}
+			want := first + tc.body
+			if tc.name != "already second" {
+				want = first + githubNavigationHeader + "\n" + tc.body
+			}
+			for range 2 {
+				addGitHubNavigationHeader(files)
+				if string(files[GitHubWorkflowPath]) != want {
+					t.Fatal("header was misplaced, duplicated, or changed workflow body")
+				}
 			}
 		})
 	}

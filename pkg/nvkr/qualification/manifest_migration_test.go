@@ -43,7 +43,7 @@ func TestQualificationManifestV2Reader(t *testing.T) {
 	if wrongDigest == bundle.manifest.PolicyDigest || wrongDigest == bundle.manifest.Members[0].SHA256 {
 		t.Fatal("wrong-digest fixture must differ from the committed identities")
 	}
-	for _, mutation := range []string{"valid", "legacy v1", "retained plan digest", "v1 without plan digest", "policy", "workflow bytes", "member digest", "unknown field", "compact"} {
+	for _, mutation := range []string{"valid", "legacy v1", "retained plan digest", "empty plan digest", "missing final newline", "v1 without plan digest", "policy", "workflow bytes", "member digest", "unknown field", "compact"} {
 		t.Run(mutation, func(t *testing.T) {
 			root := t.TempDir()
 			mustWriteQualification(t, root, bundle)
@@ -61,6 +61,10 @@ func TestQualificationManifestV2Reader(t *testing.T) {
 					t.Fatal(err)
 				}
 				raw = append(out.Bytes(), '\n')
+			case "empty plan digest":
+				raw = bytes.Replace(raw, []byte("  \"policyDigest\":"), []byte("  \"planDigest\": \"\",\n  \"policyDigest\":"), 1)
+			case "missing final newline":
+				raw = bytes.TrimSuffix(raw, []byte{'\n'})
 			case "legacy v1", "v1 without plan digest":
 				legacy := maps.Clone(fields)
 				legacy["schemaVersion"] = json.RawMessage(`"nvkr.dev/generated-qualification/v1"`)
@@ -87,7 +91,11 @@ func TestQualificationManifestV2Reader(t *testing.T) {
 			err := CheckGeneratedPolicy(t.Context(), root, policy)
 			if mutation != "valid" && mutation != "legacy v1" {
 				requireCode(t, err, e.CodePipelineDrift)
-				want := map[string]string{"policy": "qualification policy differs", "member digest": "differs from its committed manifest"}[mutation]
+				want := map[string]string{
+					"policy": "qualification policy differs", "member digest": "differs from its committed manifest",
+					"empty plan digest":     "qualification manifest is not its exact representation",
+					"missing final newline": "qualification manifest is not its exact representation",
+				}[mutation]
 				if want != "" && !strings.Contains(err.Error(), want) {
 					t.Fatalf("wrong refusal: %v, want %q", err, want)
 				}
