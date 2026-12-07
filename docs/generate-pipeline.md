@@ -496,8 +496,8 @@ Root admission also refuses a `trigger` key in any other job or hidden template,
 template cannot become a second effective bridge. Admission checks these references and keys without evaluating
 unrelated jobs. NVKR reads no other root content except `stages`. Give the bridge only `trigger`, `stage` and `rules`.
 GitLab assigns a job without `stage` to `test` and rejects the pipeline when that job is included and a declared root
-`stages` list omits `test`. The bridge may omit `stage` only when root `stages` is absent or includes `test`; otherwise it must set
-`stage` to a stage in that list. Each rule may contain only `if` and `when`,
+`stages` list omits `test`. When root `stages` is declared, any explicit bridge `stage` must name a stage in that list. The bridge may omit `stage` only when root `stages` is absent or includes
+`test`. Each rule may contain only `if` and `when`,
 with no `variables`, `changes`, `exists`,
 `needs` or other keys. Admission checks those keys without evaluating expressions. Use `trigger:include`
 with that single local file and set `strategy` to exactly `depend`. This
