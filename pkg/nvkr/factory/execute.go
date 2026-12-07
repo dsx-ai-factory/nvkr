@@ -530,7 +530,8 @@ func digestFactoryPath(ctx context.Context, path string) (string, error) {
 }
 
 // Observing a digest does not require retaining an immutable copy of the file.
-// Hash the held inode with the same size bound and reject changes during the read.
+// The 64 GiB admission check uses the size seen at open. Hashing uses CopyContext
+// to read to EOF under ctx, then rejects changes detected during the read.
 func digestFactoryFile(ctx context.Context, path string) (string, error) {
 	if ctx == nil {
 		return "", e.New(e.CodeUsage, "factory file observation requires context")

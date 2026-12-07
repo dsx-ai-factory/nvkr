@@ -22,7 +22,7 @@ import (
 
 // Keep the cold-build job bound and release debug profile in both native graphs. Catalog patch
 // authentication alone cannot catch removal or a changed value with a new pin.
-func TestNICoCoreImageBoundsCargoJobs(t *testing.T) {
+func TestNICoCoreImageRequiresCargoJobsAndReleaseDebugPatches(t *testing.T) {
 	cat, err := catalog.LoadContext(t.Context(), catalog.Dir(filepath.Join("..", "..", "..", "inputs/catalogs/nico")))
 	if err != nil {
 		t.Fatal(err)
