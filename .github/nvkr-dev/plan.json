@@ -336,7 +336,7 @@
       "name": "internal/capnico-chart-runtime"
     }
   ],
-  "catalogDigest": "sha256:adc36315717af1c74c40d182e39ba141315f1854d85ce8403c896b6ff389fac4",
+  "catalogDigest": "sha256:558e4a7e57e8c5944ca7898d7e0c38b344b658d3d21fae51368ac60864051841",
   "catalogSnapshots": {
     "sha256:1540820e6ea36dd816a78b73711fcb14a1e76d1836870438a98c5234a1710fc3": {
       "file": ".github/nvkr-plan-store/plan/catalog-tools@1a54d665a070.json"
@@ -347,11 +347,11 @@
     "sha256:2d3c19bd202b0296f344b333f351a49c1d200fe41b75f60ccba28462ec1d2f1a": {
       "file": ".github/nvkr-plan-store/plan/catalog-node-images@065ca1d8dafa.json"
     },
+    "sha256:558e4a7e57e8c5944ca7898d7e0c38b344b658d3d21fae51368ac60864051841": {
+      "file": ".github/nvkr-plan-store/plan/catalog-nvke@6037acdd3893.json"
+    },
     "sha256:9bc477c5d41d1a66c9cb5aca4e5e5b58d0f09a65ed0939b6a32f37ae971daa9e": {
       "file": ".github/nvkr-plan-store/plan/catalog-local-path-provisioner@fcddb073c9a6.json"
-    },
-    "sha256:adc36315717af1c74c40d182e39ba141315f1854d85ce8403c896b6ff389fac4": {
-      "file": ".github/nvkr-plan-store/plan/catalog-nvke@d955e5b54e71.json"
     },
     "sha256:b92cd02561a00fb2791936aabfff851da77e2167c2da8e22c5745584d267f548": {
       "file": ".github/nvkr-plan-store/plan/catalog-accelerated-clusters@e00e74961acc.json"

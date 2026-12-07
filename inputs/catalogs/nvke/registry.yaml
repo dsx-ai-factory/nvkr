@@ -429,7 +429,7 @@ components:
     outputType: tarball
     patches:
       - name: patches/controller-tests-toggle.patch
-        sha256: sha256:cad318dd4720806a427224f6bc82c87e60fac2b1bf0a9900c5b64cb9a021e7e2
+        sha256: sha256:e93b0a0ad1a7be0d4f915bdb6983e43331718ec93e310989e483f0fc78de5e1a
     platforms:
     - linux/amd64
     - linux/arm64

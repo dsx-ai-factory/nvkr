@@ -2,7 +2,7 @@ diff --git a/controller/deploy/charts/controller/templates/tests/test-connection
 --- a/controller/deploy/charts/controller/templates/tests/test-connection.yaml
 +++ b/controller/deploy/charts/controller/templates/tests/test-connection.yaml
 @@ -1,16 +1,18 @@
-+{{- if dig "enabled" true (.Values.tests | default dict) }}
++{{- if or (not (kindIs "map" .Values.tests)) (dig "enabled" true .Values.tests) }}
  apiVersion: v1
  kind: Pod
  metadata:

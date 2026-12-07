@@ -1,6 +1,6 @@
 {
-  "buildDigest": "sha256:610c186a99e13e637e3272b989873e459bc06da0a6b9769fac05cbd2c6e4e9a8",
-  "catalogDigest": "sha256:adc36315717af1c74c40d182e39ba141315f1854d85ce8403c896b6ff389fac4",
+  "buildDigest": "sha256:07c93752040ce93ad9d5cd166c1efdf92e7da2bee9b6f1f57e6817af04c698ff",
+  "catalogDigest": "sha256:558e4a7e57e8c5944ca7898d7e0c38b344b658d3d21fae51368ac60864051841",
   "components": [
     "nvke-controller-chart"
   ],
@@ -64,9 +64,9 @@
         "outputType": "tarball",
         "patches": [
           {
-            "content": "diff --git a/controller/deploy/charts/controller/templates/tests/test-connection.yaml b/controller/deploy/charts/controller/templates/tests/test-connection.yaml\n--- a/controller/deploy/charts/controller/templates/tests/test-connection.yaml\n+++ b/controller/deploy/charts/controller/templates/tests/test-connection.yaml\n@@ -1,16 +1,18 @@\n+{{- if dig \"enabled\" true (.Values.tests | default dict) }}\n apiVersion: v1\n kind: Pod\n metadata:\n   name: \"{{ include \"controller.fullname\" . }}-test-connection\"\n   namespace: {{ include \"controller.namespace\" . }}\n   labels:\n     {{- include \"controller.labels\" . | nindent 4 }}\n   annotations:\n     \"helm.sh/hook\": test\n spec:\n   containers:\n     - name: wget\n       image: busybox\n       command: ['wget']\n       args: ['{{ include \"controller.fullname\" . }}:{{ .Values.service.port }}']\n   restartPolicy: Never\n+{{- end }}\n",
+            "content": "diff --git a/controller/deploy/charts/controller/templates/tests/test-connection.yaml b/controller/deploy/charts/controller/templates/tests/test-connection.yaml\n--- a/controller/deploy/charts/controller/templates/tests/test-connection.yaml\n+++ b/controller/deploy/charts/controller/templates/tests/test-connection.yaml\n@@ -1,16 +1,18 @@\n+{{- if or (not (kindIs \"map\" .Values.tests)) (dig \"enabled\" true .Values.tests) }}\n apiVersion: v1\n kind: Pod\n metadata:\n   name: \"{{ include \"controller.fullname\" . }}-test-connection\"\n   namespace: {{ include \"controller.namespace\" . }}\n   labels:\n     {{- include \"controller.labels\" . | nindent 4 }}\n   annotations:\n     \"helm.sh/hook\": test\n spec:\n   containers:\n     - name: wget\n       image: busybox\n       command: ['wget']\n       args: ['{{ include \"controller.fullname\" . }}:{{ .Values.service.port }}']\n   restartPolicy: Never\n+{{- end }}\n",
             "name": "patches/controller-tests-toggle.patch",
-            "sha256": "sha256:cad318dd4720806a427224f6bc82c87e60fac2b1bf0a9900c5b64cb9a021e7e2"
+            "sha256": "sha256:e93b0a0ad1a7be0d4f915bdb6983e43331718ec93e310989e483f0fc78de5e1a"
           }
         ],
         "platform": "linux/amd64",
@@ -136,9 +136,9 @@
       "outputType": "tarball",
       "patches": [
         {
-          "content": "diff --git a/controller/deploy/charts/controller/templates/tests/test-connection.yaml b/controller/deploy/charts/controller/templates/tests/test-connection.yaml\n--- a/controller/deploy/charts/controller/templates/tests/test-connection.yaml\n+++ b/controller/deploy/charts/controller/templates/tests/test-connection.yaml\n@@ -1,16 +1,18 @@\n+{{- if dig \"enabled\" true (.Values.tests | default dict) }}\n apiVersion: v1\n kind: Pod\n metadata:\n   name: \"{{ include \"controller.fullname\" . }}-test-connection\"\n   namespace: {{ include \"controller.namespace\" . }}\n   labels:\n     {{- include \"controller.labels\" . | nindent 4 }}\n   annotations:\n     \"helm.sh/hook\": test\n spec:\n   containers:\n     - name: wget\n       image: busybox\n       command: ['wget']\n       args: ['{{ include \"controller.fullname\" . }}:{{ .Values.service.port }}']\n   restartPolicy: Never\n+{{- end }}\n",
+          "content": "diff --git a/controller/deploy/charts/controller/templates/tests/test-connection.yaml b/controller/deploy/charts/controller/templates/tests/test-connection.yaml\n--- a/controller/deploy/charts/controller/templates/tests/test-connection.yaml\n+++ b/controller/deploy/charts/controller/templates/tests/test-connection.yaml\n@@ -1,16 +1,18 @@\n+{{- if or (not (kindIs \"map\" .Values.tests)) (dig \"enabled\" true .Values.tests) }}\n apiVersion: v1\n kind: Pod\n metadata:\n   name: \"{{ include \"controller.fullname\" . }}-test-connection\"\n   namespace: {{ include \"controller.namespace\" . }}\n   labels:\n     {{- include \"controller.labels\" . | nindent 4 }}\n   annotations:\n     \"helm.sh/hook\": test\n spec:\n   containers:\n     - name: wget\n       image: busybox\n       command: ['wget']\n       args: ['{{ include \"controller.fullname\" . }}:{{ .Values.service.port }}']\n   restartPolicy: Never\n+{{- end }}\n",
           "name": "patches/controller-tests-toggle.patch",
-          "sha256": "sha256:cad318dd4720806a427224f6bc82c87e60fac2b1bf0a9900c5b64cb9a021e7e2"
+          "sha256": "sha256:e93b0a0ad1a7be0d4f915bdb6983e43331718ec93e310989e483f0fc78de5e1a"
         }
       ],
       "platforms": [

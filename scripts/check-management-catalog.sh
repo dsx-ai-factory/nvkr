@@ -138,6 +138,7 @@ for config in "${configs[@]}"; do
     check_component_images "$component" "$output"
     if [[ $component == controller ]]; then
       controller_cluster_values="$folder/cluster-values.yaml"
+      controller_namespace=$namespace
       # The same patched archive must preserve the upstream default for callers
       # that omit tests.enabled. Remove our override before the control render.
       yq 'del(.tests)' "$values" > "$work/controller-default-test-values.yaml"
@@ -150,6 +151,14 @@ for config in "${configs[@]}"; do
     normalize_render "$work/rendered/$component.yaml" "$work/$component.json"
   done
   normalize_render "$work/controller-default-tests.yaml" "$work/controller-defaults.json"
+  # Legacy scalar values must retain the same hook as an omitted tests value.
+  for legacy_tests in true false; do
+    helm template controller "$charts/controller.tgz" --namespace "$controller_namespace" \
+      -f "$work/controller-default-test-values.yaml" -f "$controller_cluster_values" --set "tests=$legacy_tests" \
+      --set-string 'spiffe.controllerSubject=,spiffe.cweSubject=,spiffe.capiManagerSubject=,spiffe.capiKubeadmControlPlaneManagerSubject=,spiffe.capiKubeadmBootstrapManagerSubject=,spiffe.capdManagerSubject=' > "$work/controller-scalar-tests.yaml"
+    normalize_render "$work/controller-scalar-tests.yaml" "$work/controller-scalar-tests.json"
+    cmp "$work/controller-defaults.json" "$work/controller-scalar-tests.json" || fail "scalar tests=$legacy_tests changed the default controller render"
+  done
   jq -n --slurpfile controller "$work/controller.json" --slurpfile spire "$work/spire.json" \
     --slurpfile nktp "$work/nktp.json" --slurpfile defaults "$work/controller-defaults.json" \
     '{controller: $controller[0], spire: $spire[0], nktp: $nktp[0], controller_defaults: $defaults[0]}' > "$work/renders.json"
