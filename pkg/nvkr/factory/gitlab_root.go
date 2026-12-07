@@ -1,0 +1,377 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package factory
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"go.yaml.in/yaml/v3"
+)
+
+// AdmitGitLabRoot checks the selected operator-owned CI root without modifying it.
+func AdmitGitLabRoot(ctx context.Context, plan *Plan, root string) error {
+	if err := ctx.Err(); err != nil {
+		return classifyContext(ctx, err)
+	}
+	if plan == nil || plan.Environment.GitLab == nil {
+		return e.New(e.CodeEngineCapability, "GitLab root admission requires GitLab policy")
+	}
+	policy := plan.Environment.GitLab
+	raw, err := readSmallFactoryFile(ctx, filepath.Join(root, policy.EffectiveCIConfigPath()), "operator GitLab root")
+	if err != nil {
+		return classifyContext(ctx, e.Wrap(e.CodeEngineCapability, err, "reading selected operator GitLab root"))
+	}
+	switch policy.EffectiveRootLayout() {
+	case definition.GitLabRootLayoutSingleInclude:
+		return gitlabRootProfile(raw)
+	case definition.GitLabRootLayoutBridge:
+		return admitGitLabBridgeRoot(raw)
+	default:
+		return e.New(e.CodeEngineCapability, "GitLab root layout must be single-include or bridge")
+	}
+}
+
+const (
+	gitlabRootMaxNodes = 16384
+	gitlabRootMaxDepth = 64
+)
+
+func gitlabRootError(rule string) error {
+	return e.New(e.CodeEngineCapability, "GitLab bridge root: %s", rule)
+}
+
+func gitlabRootString(node *yaml.Node) bool {
+	return node != nil && node.Kind == yaml.ScalarNode && node.Tag == "!!str"
+}
+
+// walk follows aliases as well as syntax children, bounding expansion and
+// rejecting cycles before any selective job-field resolution.
+func (budget *gitlabRootBudget) walk(node *yaml.Node, depth int, visit func(*yaml.Node) error) error {
+	if err := budget.enter(node, depth); err != nil {
+		return err
+	}
+	defer delete(budget.active, node)
+	if err := visit(node); err != nil {
+		return err
+	}
+	if node.Kind == yaml.AliasNode {
+		return budget.walk(node.Alias, depth+1, visit)
+	}
+	for _, child := range node.Content {
+		if err := budget.walk(child, depth+1, visit); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type gitlabRootBudget struct {
+	remaining int
+	active    map[*yaml.Node]bool
+}
+
+func newGitLabRootBudget() *gitlabRootBudget {
+	return &gitlabRootBudget{remaining: gitlabRootMaxNodes, active: map[*yaml.Node]bool{}}
+}
+
+func (budget *gitlabRootBudget) enter(node *yaml.Node, depth int) error {
+	budget.remaining--
+	if node == nil || depth > gitlabRootMaxDepth || budget.remaining < 0 || budget.active[node] {
+		return gitlabRootError("alias cycle, depth limit or node budget exhausted")
+	}
+	budget.active[node] = true
+	return nil
+}
+
+func admitGitLabBridgeRoot(raw []byte) error {
+	decoder := yaml.NewDecoder(bytes.NewReader(raw))
+	var document, extra yaml.Node
+	if err := decoder.Decode(&document); err != nil {
+		return e.Wrap(e.CodeEngineCapability, err, "GitLab bridge root requires one YAML mapping document")
+	}
+	if err := decoder.Decode(&extra); err != io.EOF {
+		return gitlabRootError("exactly one YAML document is required")
+	}
+	if len(document.Content) != 1 || document.Content[0].Kind != yaml.MappingNode {
+		return gitlabRootError("root must be a mapping")
+	}
+	var nodes []*yaml.Node
+	if err := newGitLabRootBudget().walk(document.Content[0], 0, func(node *yaml.Node) error {
+		nodes = append(nodes, node)
+		if node.Kind == yaml.MappingNode {
+			seen := map[string]bool{}
+			for i := 0; i < len(node.Content); i += 2 {
+				key := node.Content[i]
+				// YAML v3 assigns the standard merge tag to an unquoted <<.
+				if !gitlabRootString(key) && !(key.Kind == yaml.ScalarNode && key.Tag == "!!merge" && key.Value == "<<") {
+					return gitlabRootError("mapping keys must be scalar strings (alias keys are forbidden)")
+				}
+				if seen[key.Value] {
+					return gitlabRootError("duplicate mapping key " + key.Value)
+				}
+				seen[key.Value] = true
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	root := document.Content[0]
+	var bridgeKey, bridge *yaml.Node
+	var stages *yaml.Node
+	jobs := map[string]map[string]*yaml.Node{}
+	budget := newGitLabRootBudget()
+	for i := 0; i < len(root.Content); i += 2 {
+		key, value := root.Content[i], root.Content[i+1]
+		if key.Value == "<<" {
+			return gitlabRootError("root << merge keys must not hide root policy or bridge jobs")
+		}
+		switch key.Value {
+		case "include", "workflow", "variables", "default":
+			// A root merge key could inject unreviewed jobs, including a second bridge.
+			return gitlabRootError("forbidden root key " + key.Value)
+		case "stages":
+			stages = value
+			continue
+		}
+		fields, err := budget.jobFields(value, 0)
+		if err != nil {
+			return err
+		}
+		jobs[key.Value] = fields
+		if fields["trigger"] == nil {
+			continue
+		}
+		if strings.HasPrefix(key.Value, ".") {
+			return gitlabRootError("hidden templates must not contain trigger")
+		}
+		if bridge != nil {
+			return gitlabRootError("exactly one bridge is required")
+		}
+		bridgeKey, bridge = key, value
+	}
+	if bridge == nil {
+		return gitlabRootError("exactly one bridge is required")
+	}
+	inside := map[*yaml.Node]bool{bridgeKey: true}
+	cleanBridge := func(node *yaml.Node) error {
+		inside[node] = true
+		if node.Anchor != "" || node.Kind == yaml.AliasNode || node.Tag == "!reference" {
+			return gitlabRootError("bridge key and subtree forbid anchors, aliases and !reference")
+		}
+		if node == bridgeKey && node.Value == "<<" {
+			return gitlabRootError("bridge key forbids << merge keys")
+		}
+		if node.Kind == yaml.MappingNode {
+			for i := 0; i < len(node.Content); i += 2 {
+				if node.Content[i].Value == "<<" {
+					return gitlabRootError("bridge subtree forbids << merge keys")
+				}
+			}
+		}
+		return nil
+	}
+	if err := cleanBridge(bridgeKey); err != nil {
+		return err
+	}
+	if err := newGitLabRootBudget().walk(bridge, 0, cleanBridge); err != nil {
+		return err
+	}
+	if err := validateGitLabBridge(bridge, stages); err != nil {
+		return err
+	}
+	for _, node := range nodes {
+		if node.Kind == yaml.AliasNode && inside[node.Alias] {
+			return gitlabRootError("aliases must not target the bridge subtree")
+		}
+		if node.Tag == "!reference" && (node.Kind != yaml.SequenceNode || len(node.Content) == 0 || !gitlabRootString(node.Content[0]) || node.Content[0].Value == bridgeKey.Value) {
+			return gitlabRootError("!reference requires a non-bridge string first element")
+		}
+	}
+	for name, fields := range jobs {
+		if name == bridgeKey.Value || fields["extends"] == nil {
+			continue
+		}
+		if err := budget.walk(fields["extends"], 0, func(node *yaml.Node) error {
+			if node.Tag == "!reference" {
+				return gitlabRootError("extends must not contain !reference")
+			}
+			if node.Kind != yaml.AliasNode && node.Kind != yaml.SequenceNode && !gitlabRootString(node) {
+				return gitlabRootError("extends requires a string or sequence of strings")
+			}
+			if gitlabRootString(node) && node.Value == bridgeKey.Value {
+				return gitlabRootError("extends must not name the bridge")
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		value, err := budget.unalias(fields["extends"], 0)
+		if err != nil {
+			return err
+		}
+		if value.Kind == yaml.SequenceNode {
+			for _, item := range value.Content {
+				item, err = budget.unalias(item, 0)
+				if err != nil {
+					return err
+				}
+				if !gitlabRootString(item) {
+					return gitlabRootError("extends sequence requires string scalars")
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func (budget *gitlabRootBudget) unalias(node *yaml.Node, depth int) (*yaml.Node, error) {
+	if err := budget.enter(node, depth); err != nil {
+		return nil, err
+	}
+	defer delete(budget.active, node)
+	if node.Kind == yaml.AliasNode {
+		return budget.unalias(node.Alias, depth+1)
+	}
+	return node, nil
+}
+
+// jobFields projects only top-level job keys. Explicit keys override merges;
+// earlier sequence members override later ones, as in YAML v3's merge owner.
+// Values remain nodes: unrelated operator content is never decoded/evaluated.
+func (budget *gitlabRootBudget) jobFields(node *yaml.Node, depth int) (map[string]*yaml.Node, error) {
+	if err := budget.enter(node, depth); err != nil {
+		return nil, err
+	}
+	defer delete(budget.active, node)
+	if node.Kind == yaml.AliasNode {
+		return budget.jobFields(node.Alias, depth+1)
+	}
+	if node.Kind != yaml.MappingNode {
+		return nil, nil
+	}
+	fields := map[string]*yaml.Node{}
+	for i := 0; i < len(node.Content); i += 2 {
+		key, value := node.Content[i], node.Content[i+1]
+		if key.Value != "<<" {
+			fields[key.Value] = value
+			continue
+		}
+		members := []*yaml.Node{value}
+		if value.Kind == yaml.SequenceNode {
+			members = value.Content
+		}
+		for _, member := range members {
+			resolved, err := budget.jobFields(member, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			if resolved == nil {
+				return nil, gitlabRootError("<< merge sources must be mappings")
+			}
+			for name, field := range resolved {
+				if fields[name] == nil {
+					fields[name] = field
+				}
+			}
+		}
+	}
+	// Explicit fields win regardless of where the merge appeared.
+	for i := 0; i < len(node.Content); i += 2 {
+		if node.Content[i].Value != "<<" {
+			fields[node.Content[i].Value] = node.Content[i+1]
+		}
+	}
+	return fields, nil
+}
+
+func gitlabBridgeFields(node *yaml.Node, allowed ...string) (map[string]*yaml.Node, error) {
+	if node == nil || node.Kind != yaml.MappingNode {
+		return nil, gitlabRootError("bridge, trigger and rule entries must be mappings")
+	}
+	fields := map[string]*yaml.Node{}
+	for i := 0; i < len(node.Content); i += 2 {
+		key := node.Content[i].Value
+		if !slices.Contains(allowed, key) {
+			return nil, gitlabRootError("forbidden bridge/trigger/rule key " + key)
+		}
+		fields[key] = node.Content[i+1]
+	}
+	return fields, nil
+}
+
+func validateGitLabBridge(bridge, stages *yaml.Node) error {
+	fields, err := gitlabBridgeFields(bridge, "stage", "trigger", "rules")
+	if err != nil {
+		return err
+	}
+	trigger, err := gitlabBridgeFields(fields["trigger"], "include", "strategy")
+	if err != nil {
+		return err
+	}
+	if !gitlabRootString(trigger["strategy"]) || trigger["strategy"].Value != "depend" {
+		return gitlabRootError("trigger strategy must be the string depend")
+	}
+	include := trigger["include"]
+	if include != nil && include.Kind == yaml.SequenceNode && len(include.Content) == 1 {
+		local, err := gitlabBridgeFields(include.Content[0], "local")
+		if err != nil {
+			return err
+		}
+		include = local["local"]
+	}
+	if !gitlabRootString(include) || include.Value != GitLabWorkflowPath {
+		return gitlabRootError("trigger include must select exactly the generated local pipeline")
+	}
+	if rules := fields["rules"]; rules != nil {
+		if rules.Kind != yaml.SequenceNode {
+			return gitlabRootError("bridge rules must be a sequence")
+		}
+		for _, rule := range rules.Content {
+			values, err := gitlabBridgeFields(rule, "if", "when")
+			if err != nil {
+				return err
+			}
+			if len(values) == 0 {
+				return gitlabRootError("bridge rules require non-empty mappings")
+			}
+			for _, value := range values {
+				if !gitlabRootString(value) {
+					return gitlabRootError("bridge rule values must be string scalars")
+				}
+			}
+		}
+	}
+	stage := "test"
+	if value := fields["stage"]; value != nil {
+		if !gitlabRootString(value) {
+			return gitlabRootError("bridge stage must be a string scalar")
+		}
+		stage = value.Value
+	}
+	declared := []string{".pre", "build", "test", "deploy", ".post"}
+	if stages != nil {
+		if stages.Kind != yaml.SequenceNode {
+			return gitlabRootError("stages must be a sequence of non-empty strings")
+		}
+		declared = nil
+		for _, value := range stages.Content {
+			if !gitlabRootString(value) || value.Value == "" {
+				return gitlabRootError("stages must be a sequence of non-empty strings")
+			}
+			declared = append(declared, value.Value)
+		}
+	}
+	if !slices.Contains(declared, stage) {
+		return gitlabRootError("bridge stage must belong to the declared stages or GitLab default stages (omitted stage is test)")
+	}
+	return nil
+}

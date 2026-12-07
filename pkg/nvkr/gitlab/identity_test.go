@@ -471,21 +471,32 @@ func TestCurrentRejectsForgedCurrentStatus(t *testing.T) {
 	}
 }
 
-func TestCurrentProjectAndPipelineAdmission(t *testing.T) {
+func TestGitLabCurrentProjectAndPipelineAdmission(t *testing.T) {
 	goodProject := `{"id":1,"ci_config_path":null}`
 	goodPipeline := `{"id":2,"project_id":1,"sha":"` + testCommit + `","ref":"main","source":"push"}`
 	cases := []struct {
-		name, project, pipeline string
-		valid                   bool
+		name, selected, project, pipeline string
+		valid                             bool
 	}{
-		{"null default", goodProject, goodPipeline, true},
-		{"empty default", `{"id":1,"ci_config_path":""}`, goodPipeline, true},
-		{"explicit default", `{"id":1,"ci_config_path":".gitlab-ci.yml"}`, goodPipeline, true},
-		{"missing path", `{"id":1}`, goodPipeline, false},
-		{"foreign path", `{"id":1,"ci_config_path":"other.yml"}`, goodPipeline, false},
-		{"foreign project", `{"id":9,"ci_config_path":null}`, goodPipeline, false},
-		{"missing pipeline source", goodProject, `{"id":2,"project_id":1,"sha":"` + testCommit + `","ref":"main"}`, false},
-		{"wrong pipeline commit", goodProject, `{"id":2,"project_id":1,"sha":"` + strings.Repeat("b", 40) + `","ref":"main","source":"push"}`, false},
+		{"null default", "", goodProject, goodPipeline, true},
+		{"empty default", "", `{"id":1,"ci_config_path":""}`, goodPipeline, true},
+		{"explicit default", "", `{"id":1,"ci_config_path":".gitlab-ci.yml"}`, goodPipeline, true},
+		{"selected default null", ".gitlab-ci.yml", goodProject, goodPipeline, true},
+		{"selected default empty", ".gitlab-ci.yml", `{"id":1,"ci_config_path":""}`, goodPipeline, true},
+		{"selected default exact", ".gitlab-ci.yml", `{"id":1,"ci_config_path":".gitlab-ci.yml"}`, goodPipeline, true},
+		{"custom exact", "ci/root.yml", `{"id":1,"ci_config_path":"ci/root.yml"}`, goodPipeline, true},
+		{"custom mismatch", "ci/root.yml", `{"id":1,"ci_config_path":"other.yml"}`, goodPipeline, false},
+		{"custom null", "ci/root.yml", goodProject, goodPipeline, false},
+		{"custom empty", "ci/root.yml", `{"id":1,"ci_config_path":""}`, goodPipeline, false},
+		{"custom default", "ci/root.yml", `{"id":1,"ci_config_path":".gitlab-ci.yml"}`, goodPipeline, false},
+		{"custom noncanonical", "ci/root.yml", `{"id":1,"ci_config_path":"./ci/root.yml"}`, goodPipeline, false},
+		{"missing path", "", `{"id":1}`, goodPipeline, false},
+		{"invalid path type", "", `{"id":1,"ci_config_path":123}`, goodPipeline, false},
+		{"foreign path", "", `{"id":1,"ci_config_path":"other.yml"}`, goodPipeline, false},
+		{"selected default custom project", ".gitlab-ci.yml", `{"id":1,"ci_config_path":"ci/root.yml"}`, goodPipeline, false},
+		{"foreign project", "", `{"id":9,"ci_config_path":null}`, goodPipeline, false},
+		{"missing pipeline source", "", goodProject, `{"id":2,"project_id":1,"sha":"` + testCommit + `","ref":"main"}`, false},
+		{"wrong pipeline commit", "", goodProject, `{"id":2,"project_id":1,"sha":"` + strings.Repeat("b", 40) + `","ref":"main","source":"push"}`, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -504,13 +515,20 @@ func TestCurrentProjectAndPipelineAdmission(t *testing.T) {
 				}
 			}))
 			defer srv.Close()
-			c, err := newWithHTTPClient(t.Context(), Config{APIURL: srv.URL + "/api/v4", ProjectID: 1, JobToken: "j", ReadCredential: "r", ReadCredentialKind: "private-token"}, srv.Client())
+			c, err := newWithHTTPClient(t.Context(), Config{APIURL: srv.URL + "/api/v4", ProjectID: 1, CIConfigPath: tc.selected, JobToken: "j", ReadCredential: "r", ReadCredentialKind: "private-token"}, srv.Client())
 			if err != nil {
 				t.Fatal(err)
 			}
+			defer c.Close()
 			_, err = c.Current(context.Background(), id(), []string{self.Name})
 			if (err == nil) != tc.valid {
 				t.Fatalf("valid=%v err=%v", tc.valid, err)
+			}
+			if !tc.valid {
+				var coded *e.Error
+				if !errors.As(err, &coded) || coded.Code != e.CodeVerifyFailed {
+					t.Fatalf("want %s, got %v", e.CodeVerifyFailed, err)
+				}
 			}
 		})
 	}

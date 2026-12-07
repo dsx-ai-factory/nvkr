@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"maps"
 	"net/url"
+	"path"
 	"slices"
 	"strings"
 	"unicode"
@@ -14,6 +15,12 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/google/go-containerregistry/pkg/name"
+)
+
+const (
+	GitLabRootLayoutSingleInclude = "single-include"
+	GitLabRootLayoutBridge        = "bridge"
+	GitLabDefaultCIConfigPath     = ".gitlab-ci.yml"
 )
 
 // GitLab configures explicit native runner selection. No private organization
@@ -26,13 +33,34 @@ type GitLab struct {
 	CertificateAuthority  string                  `json:"certificateAuthority,omitempty"`
 	AdditionalRefs        []string                `json:"additionalRefs,omitempty"`
 	PipelineSources       []string                `json:"pipelineSources,omitempty"`
+	RootLayout            string                  `json:"rootLayout,omitempty"`
+	CIConfigPath          string                  `json:"ciConfigPath,omitempty"`
 	Runners               map[string]GitLabRunner `json:"runners"`
 }
 
+// EffectiveRootLayout returns the selected root layout without authoring a default.
+func (policy GitLab) EffectiveRootLayout() string {
+	if policy.RootLayout == "" {
+		return GitLabRootLayoutSingleInclude
+	}
+	return policy.RootLayout
+}
+
+// EffectiveCIConfigPath returns the project-local root CI path without authoring a default.
+func (policy GitLab) EffectiveCIConfigPath() string {
+	if policy.CIConfigPath == "" {
+		return GitLabDefaultCIConfigPath
+	}
+	return policy.CIConfigPath
+}
+
 // AdmittedPipelineSources returns the exact authored sources, or the bounded
-// push/manual defaults. Callers receive their own copy, never mutable policy.
+// layout defaults. Callers receive their own copy, never mutable policy.
 func (policy GitLab) AdmittedPipelineSources() []string {
 	if len(policy.PipelineSources) == 0 {
+		if policy.EffectiveRootLayout() == GitLabRootLayoutBridge {
+			return []string{"parent_pipeline"}
+		}
 		return []string{"push", "web"}
 	}
 	return slices.Clone(policy.PipelineSources)
@@ -64,6 +92,23 @@ func (environment Environment) validateGitLab() error {
 		return nil
 	}
 	policy := environment.GitLab
+	if layout := policy.EffectiveRootLayout(); layout != GitLabRootLayoutSingleInclude && layout != GitLabRootLayoutBridge {
+		return e.New(e.CodeEngineCapability, "gitlab.rootLayout must be single-include or bridge")
+	}
+	if p := policy.CIConfigPath; p != "" {
+		if strings.Contains(p, "://") || strings.Contains(p, "@") {
+			return e.New(e.CodeEngineCapability, "gitlab.ciConfigPath requires a project-local root CI file")
+		}
+		if len(p) > 255 || path.IsAbs(p) || strings.Contains(p, "\\") ||
+			strings.ContainsFunc(p, unicode.IsControl) || strings.TrimSpace(p) != p || path.Clean(p) != p ||
+			p == "." || p == ".." || strings.HasPrefix(p, "../") ||
+			p == ".gitlab/nvkr-run" || strings.HasPrefix(p, ".gitlab/nvkr-run/") {
+			return e.New(e.CodeInvalidCatalog, "gitlab.ciConfigPath requires a clean relative file path outside the generated namespace")
+		}
+	}
+	if policy.EffectiveRootLayout() == GitLabRootLayoutBridge && len(policy.PipelineSources) != 0 && !slices.Equal(policy.PipelineSources, []string{"parent_pipeline"}) {
+		return e.New(e.CodeEngineCapability, "GitLab bridge pipelineSources must be exactly parent_pipeline")
+	}
 	if err := validateHTTPSURL("gitlab.apiURL", policy.APIURL); err != nil {
 		return e.New(e.CodeInvalidCatalog, "gitlab.apiURL requires an HTTPS API base ending in /api/v4 without credentials, query or fragment")
 	}

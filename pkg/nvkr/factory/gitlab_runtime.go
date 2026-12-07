@@ -168,11 +168,7 @@ func admitGitLabJob(ctx context.Context, plan *Plan, job GitLabJobContext, role 
 	if err := CheckGenerated(ctx, plan, EngineGitLab, "."); err != nil {
 		return nil, err
 	}
-	raw, err := readSmallFactoryFile(ctx, ".gitlab-ci.yml", "operator GitLab root")
-	if err != nil {
-		return nil, err
-	}
-	if err := gitlabRootProfile(raw); err != nil {
+	if err := AdmitGitLabRoot(ctx, plan, "."); err != nil {
 		return nil, err
 	}
 	policy := plan.Environment.GitLab
@@ -183,10 +179,10 @@ func admitGitLabJob(ctx context.Context, plan *Plan, job GitLabJobContext, role 
 	if err != nil {
 		return nil, err
 	}
-	if err := gitlabCheckout(ctx, job.Commit, []string{".gitlab-ci.yml", GitLabPlanPath, GitLabManifestPath, GitLabWorkflowPath}); err != nil {
+	if err := gitlabCheckout(ctx, job.Commit, []string{policy.EffectiveCIConfigPath(), GitLabPlanPath, GitLabManifestPath, GitLabWorkflowPath}); err != nil {
 		return nil, err
 	}
-	config := provider.Config{APIURL: policy.APIURL, ProjectID: policy.ProjectID, JobToken: os.Getenv("CI_JOB_TOKEN"), ReadCredential: os.Getenv(strings.TrimPrefix(policy.APIReadCredentialRef, "gitlab:")), ReadCredentialKind: policy.APIReadCredentialKind, CertificateAuthority: policy.CertificateAuthority, RequireProtectedBranch: plan.Environment.Publication != nil}
+	config := provider.Config{APIURL: policy.APIURL, ProjectID: policy.ProjectID, CIConfigPath: policy.EffectiveCIConfigPath(), JobToken: os.Getenv("CI_JOB_TOKEN"), ReadCredential: os.Getenv(strings.TrimPrefix(policy.APIReadCredentialRef, "gitlab:")), ReadCredentialKind: policy.APIReadCredentialKind, CertificateAuthority: policy.CertificateAuthority, RequireProtectedBranch: plan.Environment.Publication != nil}
 	root, err := filepath.Abs(".")
 	if err != nil {
 		return nil, e.Wrap(e.CodeProvenanceMissing, err, "resolving GitLab credential guard checkout")

@@ -93,6 +93,11 @@ func generateFiles(ctx context.Context, definitionPath, environmentPath, generat
 		}
 		return plan.Digest()
 	}
+	if strings.EqualFold(strings.TrimSpace(engine), factory.EngineGitLab) {
+		if err := factory.AdmitGitLabRoot(ctx, plan, root); err != nil {
+			return "", err
+		}
+	}
 	return factory.Generate(ctx, plan, engine, root, check)
 }
 

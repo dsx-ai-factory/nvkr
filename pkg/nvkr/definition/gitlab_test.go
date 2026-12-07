@@ -4,12 +4,106 @@
 package definition
 
 import (
+	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
+
+func TestGitLabRootPolicyDefaults(t *testing.T) {
+	for _, test := range []struct {
+		name, layout, configPath, wantLayout, wantPath string
+		sources, wantSources                           []string
+	}{
+		{name: "omitted", wantLayout: GitLabRootLayoutSingleInclude, wantPath: GitLabDefaultCIConfigPath, wantSources: []string{"push", "web"}},
+		{name: "explicit defaults", layout: GitLabRootLayoutSingleInclude, configPath: GitLabDefaultCIConfigPath, wantLayout: GitLabRootLayoutSingleInclude, wantPath: GitLabDefaultCIConfigPath, wantSources: []string{"push", "web"}},
+		{name: "bridge", layout: GitLabRootLayoutBridge, configPath: "ci/root.yml", wantLayout: GitLabRootLayoutBridge, wantPath: "ci/root.yml", wantSources: []string{"parent_pipeline"}},
+		{name: "authored sources", sources: []string{"api", "web"}, wantLayout: GitLabRootLayoutSingleInclude, wantPath: GitLabDefaultCIConfigPath, wantSources: []string{"api", "web"}},
+		{name: "authored child source", layout: GitLabRootLayoutBridge, sources: []string{"parent_pipeline"}, wantLayout: GitLabRootLayoutBridge, wantPath: GitLabDefaultCIConfigPath, wantSources: []string{"parent_pipeline"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			policy := GitLab{RootLayout: test.layout, CIConfigPath: test.configPath, PipelineSources: slices.Clone(test.sources)}
+			if policy.EffectiveRootLayout() != test.wantLayout || policy.EffectiveCIConfigPath() != test.wantPath {
+				t.Fatal("incorrect effective root policy")
+			}
+			sources := policy.AdmittedPipelineSources()
+			if !slices.Equal(sources, test.wantSources) {
+				t.Fatalf("sources = %v, want %v", sources, test.wantSources)
+			}
+			sources[0] = "mutated"
+			if !slices.Equal(policy.AdmittedPipelineSources(), test.wantSources) || policy.RootLayout != test.layout || policy.CIConfigPath != test.configPath {
+				t.Fatal("effective helpers mutated authored policy")
+			}
+		})
+	}
+	// Retain the pre-layout JSON bytes when the new fields are omitted.
+	raw, err := json.Marshal(GitLab{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != `{"apiURL":"","projectID":0,"apiReadCredentialRef":"","apiReadCredentialKind":"","runners":null}` {
+		t.Fatalf("omitted root fields changed existing JSON: %s", raw)
+	}
+}
+
+func TestGitLabRootPolicyAdmission(t *testing.T) {
+	for _, test := range []struct {
+		name, layout, configPath string
+		sources                  []string
+		code                     e.Code
+	}{
+		{name: "omitted"},
+		{name: "explicit defaults", layout: GitLabRootLayoutSingleInclude, configPath: GitLabDefaultCIConfigPath},
+		{name: "custom path", configPath: "ci/root.yml"},
+		{name: "namespace sibling", configPath: ".gitlab/nvkr-run-root.yml"},
+		{name: "maximum path bytes", configPath: strings.Repeat("a", 255)},
+		{name: "remote URL", configPath: "https://example.com/ci.yml", code: e.CodeEngineCapability},
+		{name: "file at project", configPath: "ci.yml@group/project", code: e.CodeEngineCapability},
+		{name: "traversal", configPath: "../ci.yml", code: e.CodeInvalidCatalog},
+		{name: "deep traversal", configPath: "../../ci.yml", code: e.CodeInvalidCatalog},
+		{name: "parent", configPath: "..", code: e.CodeInvalidCatalog},
+		{name: "grandparent", configPath: "../..", code: e.CodeInvalidCatalog},
+		{name: "current directory", configPath: ".", code: e.CodeInvalidCatalog},
+		{name: "absolute", configPath: "/ci.yml", code: e.CodeInvalidCatalog},
+		{name: "backslash", configPath: `ci\root.yml`, code: e.CodeInvalidCatalog},
+		{name: "dot prefix", configPath: "./ci.yml", code: e.CodeInvalidCatalog},
+		{name: "internal traversal", configPath: "ci/../root.yml", code: e.CodeInvalidCatalog},
+		{name: "repeated slash", configPath: "ci//root.yml", code: e.CodeInvalidCatalog},
+		{name: "trailing slash", configPath: "ci/", code: e.CodeInvalidCatalog},
+		{name: "leading whitespace", configPath: " ci.yml", code: e.CodeInvalidCatalog},
+		{name: "trailing whitespace", configPath: "ci.yml\u00a0", code: e.CodeInvalidCatalog},
+		{name: "control", configPath: "ci/ro\x00ot.yml", code: e.CodeInvalidCatalog},
+		{name: "unicode control", configPath: "ci/ro\u0085ot.yml", code: e.CodeInvalidCatalog},
+		{name: "too many bytes", configPath: strings.Repeat("é", 128), code: e.CodeInvalidCatalog},
+		{name: "namespace directory", configPath: ".gitlab/nvkr-run", code: e.CodeInvalidCatalog},
+		{name: "generated workflow", configPath: ".gitlab/nvkr-run/pipeline.yml", code: e.CodeInvalidCatalog},
+		{name: "nested namespace", configPath: ".gitlab/nvkr-run/sub/ci.yml", code: e.CodeInvalidCatalog},
+		{name: "invalid layout", layout: "child", code: e.CodeEngineCapability},
+		{name: "bridge omitted sources", layout: GitLabRootLayoutBridge},
+		{name: "bridge explicit child source", layout: GitLabRootLayoutBridge, sources: []string{"parent_pipeline"}},
+		{name: "bridge push source", layout: GitLabRootLayoutBridge, sources: []string{"push"}, code: e.CodeEngineCapability},
+		{name: "bridge mixed sources", layout: GitLabRootLayoutBridge, sources: []string{"parent_pipeline", "push"}, code: e.CodeEngineCapability},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			input := gitlabTestEnvironment()
+			input.GitLab.RootLayout, input.GitLab.CIConfigPath, input.GitLab.PipelineSources = test.layout, test.configPath, test.sources
+			err := input.Validate()
+			if test.code == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			var coded *e.Error
+			if !errors.As(err, &coded) || coded.Code != test.code {
+				t.Fatalf("want %s, got %v", test.code, err)
+			}
+		})
+	}
+}
 
 func gitlabTestEnvironment() Environment {
 	return Environment{APIVersion: EnvironmentAPIVersion, Kind: EnvironmentKind,

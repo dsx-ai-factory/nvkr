@@ -201,6 +201,10 @@ func TestGitLabGenerateFilesRoundTripAuthoredSelections(t *testing.T) {
 					BootstrapImage: "registry.example.test/go@sha256:" + strings.Repeat("a", 64)}}}
 			writeCanonicalTestFile(t, "definition.json", definition)
 			writeCanonicalTestFile(t, "environment.json", environment)
+			const operatorRoot = "include:\n  - local: .gitlab/nvkr-run/pipeline.yml\n"
+			if err := os.WriteFile(".gitlab-ci.yml", []byte(operatorRoot), 0600); err != nil {
+				t.Fatal(err)
+			}
 			generated, err := GenerateFiles(t.Context(), "definition.json", "environment.json", "test (deadbeef)", " GitLab ", root, false)
 			if err != nil || !canonical.IsDigest(generated) {
 				t.Fatalf("authored GitLab generation: %s, %v", generated, err)
@@ -213,8 +217,63 @@ func TestGitLabGenerateFilesRoundTripAuthoredSelections(t *testing.T) {
 			if err != nil || len(plan.LifecycleOutputs) != outputs {
 				t.Fatalf("authored selection was not preserved: %v", err)
 			}
-			if _, err := os.Stat(".gitlab-ci.yml"); !os.IsNotExist(err) {
-				t.Fatal("generation took ownership of the operator root")
+			if raw, err := os.ReadFile(".gitlab-ci.yml"); err != nil || string(raw) != operatorRoot {
+				t.Fatal("generation modified the operator root", err)
+			}
+		})
+	}
+}
+
+func TestGitLabGenerateFilesBridgeRootAdmission(t *testing.T) {
+	const bridge = "bridge:\n  trigger:\n    include: .gitlab/nvkr-run/pipeline.yml\n    strategy: depend\n"
+	for _, tc := range []struct {
+		name, raw string
+		valid     bool
+	}{
+		{"valid bridge", bridge, true},
+		{"invalid bridge", "bridge: {trigger: {strategy: mirror}}\n", false},
+		{"layout mismatch", "include:\n  - local: .gitlab/nvkr-run/pipeline.yml\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			t.Chdir(root)
+			definition, environment := testDefinition(t), testEnvironment()
+			environment.Publication = nil
+			environment.GitLab = &authored.GitLab{APIURL: "https://gitlab.example.test/api/v4", ProjectID: 7,
+				APIReadCredentialRef: "gitlab:NVKR_API_READ", APIReadCredentialKind: "private-token",
+				RootLayout: authored.GitLabRootLayoutBridge, CIConfigPath: "operator.yml",
+				Runners: map[string]authored.GitLabRunner{"linux/amd64": {Tags: []string{"synthetic-native-runner"}, BootstrapImage: "registry.example.test/go@sha256:" + strings.Repeat("a", 64)}}}
+			writeCanonicalTestFile(t, "definition.json", definition)
+			writeCanonicalTestFile(t, "environment.json", environment)
+			if err := os.WriteFile("operator.yml", []byte(tc.raw), 0600); err != nil {
+				t.Fatal(err)
+			}
+			for _, check := range []bool{false, true} {
+				digest, err := generateFiles(t.Context(), "definition.json", "environment.json", "test (deadbeef)", factory.EngineGitLab, root, check, false)
+				if tc.valid {
+					if err != nil || !canonical.IsDigest(digest) {
+						t.Fatalf("check=%v: %q, %v", check, digest, err)
+					}
+				} else {
+					assertCode(t, err, nvkrerr.CodeEngineCapability)
+					if digest != "" {
+						t.Fatalf("rejected root returned digest %q", digest)
+					}
+					entries, err := os.ReadDir(root)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if len(entries) != 3 {
+						t.Fatalf("rejected root created files: %v", entries)
+					}
+				}
+				raw, err := os.ReadFile("operator.yml")
+				if err != nil || string(raw) != tc.raw {
+					t.Fatal("generation/check modified operator root", err)
+				}
+				if _, err := os.Stat(".gitlab-ci.yml"); !os.IsNotExist(err) {
+					t.Fatal("generation created default operator root", err)
+				}
 			}
 		})
 	}

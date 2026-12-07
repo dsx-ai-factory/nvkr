@@ -1,0 +1,287 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package factory
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+)
+
+const gitlabTestBridgeRoot = "bridge:\n  trigger:\n    include: .gitlab/nvkr-run/pipeline.yml\n    strategy: depend\n"
+const gitlabTestSingleRoot = "include:\n  - local: .gitlab/nvkr-run/pipeline.yml\n"
+
+func TestGitLabBridgeRoot(t *testing.T) {
+	tests := []struct {
+		name, raw, rule string
+	}{
+		{"scalar include omitted stage", gitlabTestBridgeRoot, ""},
+		{"quoted merge bridge name", strings.Replace(gitlabTestBridgeRoot, "bridge:", "'<<':", 1), "merge"},
+		{"quoted root merge", gitlabTestBridgeRoot + "'<<': {variables: {A: b}}\n", "merge"},
+		{"merge bridge key", strings.Replace(gitlabTestBridgeRoot, "bridge:", "<<:", 1), "merge keys"},
+		{"unused anchor", gitlabTestBridgeRoot + ".unused: &unused {script: echo}\n", ""},
+		{"unrelated extends aliases", gitlabTestBridgeRoot + "names: &names [.safe]\nname: &name .safe\njob: {extends: *names}\nother: {extends: [*name]}\n", ""},
+		{"local include", strings.Replace(gitlabTestBridgeRoot, "include: .gitlab/nvkr-run/pipeline.yml", "include: [{local: .gitlab/nvkr-run/pipeline.yml}]", 1), ""},
+		{"declared test omitted stage", "stages: [build, test]\n" + gitlabTestBridgeRoot, ""},
+		{"declared explicit member", "stages: [custom]\n" + gitlabTestBridgeRoot + "  stage: custom\n", ""},
+		{"if and when rules", gitlabTestBridgeRoot + "  rules:\n    - if: '$CI_COMMIT_BRANCH'\n      when: on_success\n    - when: never\n", ""},
+		{"unrelated operator jobs", gitlabTestBridgeRoot + `.base: &base
+  script: ['echo hi']
+  variables: {BOOL: true}
+.other: &other
+  image: alpine
+job:
+  <<: [*base, *other]
+  extends: .base
+copy: *base
+`, ""},
+		{"unrelated references", gitlabTestBridgeRoot + "job:\n  script: !reference [.other, script]\n", ""},
+		{"nested operator aliases and merges", gitlabTestBridgeRoot + `job:
+  variables:
+    A: &a {script: echo}
+    B: &b {<<: *a, extends: .unrelated}
+  <<: *b
+`, ""},
+		{"explicit extends overrides merge", gitlabTestBridgeRoot + `job:
+  variables:
+    A: &a {extends: bridge}
+  <<: *a
+  extends: .safe
+`, ""},
+		{"earlier merge wins", gitlabTestBridgeRoot + `job:
+  variables:
+    A: &a {extends: .safe}
+    B: &b {extends: bridge}
+  <<: [*a, *b]
+`, ""},
+		{"quoted merge is a merge key for GitLab's YAML parser", gitlabTestBridgeRoot + "job:\n  '<<': {extends: bridge}\n", "extends"},
+		{"zero bridges", "job: {script: echo}\n", "exactly one bridge"},
+		{"two bridges", gitlabTestBridgeRoot + strings.Replace(gitlabTestBridgeRoot, "bridge:", "second:", 1), "exactly one bridge"},
+		{"hidden trigger", strings.Replace(gitlabTestBridgeRoot, "bridge:", ".bridge:", 1), "hidden"},
+		{"other trigger", gitlabTestBridgeRoot + "job: {trigger: other-project}\n", "exactly one bridge"},
+		{"merged trigger", "job:\n  variables:\n    T: &tpl {trigger: {include: .gitlab/nvkr-run/pipeline.yml, strategy: depend}}\n  <<: *tpl\n", "bridge subtree"},
+		{"sequence merged trigger", "job:\n  variables:\n    T: &tpl {trigger: {include: .gitlab/nvkr-run/pipeline.yml, strategy: depend}}\n  <<: [*tpl]\n", "bridge subtree"},
+		{"nested hidden merged trigger", ".hidden:\n  variables:\n    T: &tpl {trigger: x}\n  <<: *tpl\n", "hidden"},
+		{"alias job trigger", "job:\n  variables:\n    T: &tpl {trigger: x}\nother: *tpl\n", "aliases"},
+		{"mirror strategy", strings.Replace(gitlabTestBridgeRoot, "depend", "mirror", 1), "strategy"},
+		{"missing strategy", strings.Replace(gitlabTestBridgeRoot, "    strategy: depend\n", "", 1), "strategy"},
+		{"boolean strategy", strings.Replace(gitlabTestBridgeRoot, "depend", "true", 1), "strategy"},
+		{"wrong path", strings.Replace(gitlabTestBridgeRoot, GitLabWorkflowPath, "other.yml", 1), "include"},
+		{"missing include", "bridge: {trigger: {strategy: depend}}\n", "include"},
+		{"two includes", "bridge: {trigger: {include: [{local: .gitlab/nvkr-run/pipeline.yml}, {local: other.yml}], strategy: depend}}\n", "include"},
+		{"extra local key", "bridge: {trigger: {include: [{local: .gitlab/nvkr-run/pipeline.yml, project: other}], strategy: depend}}\n", "project"},
+		{"bare mapping include", "bridge: {trigger: {include: {local: .gitlab/nvkr-run/pipeline.yml}, strategy: depend}}\n", "include"},
+		{"non mapping trigger", "bridge: {trigger: null}\n", "mappings"},
+		{"non mapping rule", gitlabTestBridgeRoot + "  rules: [never]\n", "mappings"},
+		{"empty rule", gitlabTestBridgeRoot + "  rules: [{}]\n", "non-empty"},
+		{"non sequence rules", gitlabTestBridgeRoot + "  rules: {when: never}\n", "sequence"},
+		{"boolean rule value", gitlabTestBridgeRoot + "  rules: [{if: true}]\n", "string scalars"},
+		{"omitted declared stage without test", "stages: [build]\n" + gitlabTestBridgeRoot, "stage"},
+		{"explicit undeclared stage", "stages: [test]\n" + gitlabTestBridgeRoot + "  stage: build\n", "stage"},
+		{"explicit nondefault stage", gitlabTestBridgeRoot + "  stage: custom\n", "stage"},
+		{"pre not declared", "stages: [test]\n" + gitlabTestBridgeRoot + "  stage: .pre\n", "stage"},
+		{"non sequence stages", "stages: test\n" + gitlabTestBridgeRoot, "stages"},
+		{"empty stage member", "stages: [test, '']\n" + gitlabTestBridgeRoot, "stages"},
+		{"boolean stage member", "stages: [test, true]\n" + gitlabTestBridgeRoot, "stages"},
+		{"null stage", gitlabTestBridgeRoot + "  stage: null\n", "stage"},
+		{"extends bridge", gitlabTestBridgeRoot + "job: {extends: bridge}\n", "extends"},
+		{"extends bridge list", gitlabTestBridgeRoot + "job: {extends: [.safe, bridge]}\n", "extends"},
+		{"extends bridge alias", gitlabTestBridgeRoot + "name: &name bridge\njob: {extends: *name}\n", "extends"},
+		{"extends bridge list alias", gitlabTestBridgeRoot + "names: &names [.safe, bridge]\njob: {extends: *names}\n", "extends"},
+		{"extends via merge", gitlabTestBridgeRoot + "job:\n  variables:\n    X: &x {extends: bridge}\n  <<: *x\n", "extends"},
+		{"extends via merge sequence", gitlabTestBridgeRoot + "job:\n  variables:\n    X: &x {extends: bridge}\n  <<: [*x]\n", "extends"},
+		{"extends mapping", gitlabTestBridgeRoot + "job: {extends: {name: other}}\n", "extends"},
+		{"extends number", gitlabTestBridgeRoot + "job: {extends: 42}\n", "extends"},
+		{"extends nested list", gitlabTestBridgeRoot + "job: {extends: [[.safe]]}\n", "extends"},
+		{"reference bridge", gitlabTestBridgeRoot + "job: {script: !reference [bridge, trigger]}\n", "!reference"},
+		{"reference empty", gitlabTestBridgeRoot + "job: {script: !reference []}\n", "!reference"},
+		{"reference boolean", gitlabTestBridgeRoot + "job: {script: !reference [true, script]}\n", "!reference"},
+		{"reference scalar", gitlabTestBridgeRoot + "job: {script: !reference other}\n", "!reference"},
+		{"reference extends", gitlabTestBridgeRoot + "job: {extends: !reference [.other, extends]}\n", "extends"},
+		{"reference within extends", gitlabTestBridgeRoot + "job: {extends: [!reference [.other, extends]]}\n", "extends"},
+		{"bridge anchor", strings.Replace(gitlabTestBridgeRoot, "bridge:", "bridge: &b", 1), "anchors"},
+		{"bridge key anchor", strings.Replace(gitlabTestBridgeRoot, "bridge:", "&b bridge:", 1), "anchors"},
+		{"bridge subtree anchor", strings.Replace(gitlabTestBridgeRoot, "trigger:", "trigger: &t", 1), "anchors"},
+		{"alias to bridge", strings.Replace(gitlabTestBridgeRoot, "bridge:", "bridge: &b", 1) + "job: {script: *b}\n", "anchors"},
+		{"bridge alias value", "path: &p .gitlab/nvkr-run/pipeline.yml\n" + strings.Replace(gitlabTestBridgeRoot, GitLabWorkflowPath, "*p", 1), "aliases"},
+		{"bridge reference", strings.Replace(gitlabTestBridgeRoot, "trigger:", "trigger: !reference", 1), "!reference"},
+		{"root merge injects second bridge", gitlabTestBridgeRoot + "jobs: &jobs\n  other: {trigger: {include: other.yml}}\n<<: *jobs\n", "merge keys"},
+		{"duplicate root", gitlabTestBridgeRoot + "job: {}\njob: {}\n", "duplicate"},
+		{"duplicate bridge", gitlabTestBridgeRoot + "  stage: test\n  stage: test\n", "duplicate"},
+		{"duplicate trigger", gitlabTestBridgeRoot + "    strategy: depend\n", "duplicate"},
+		{"duplicate operator job", gitlabTestBridgeRoot + "job: {script: echo, script: echo}\n", "duplicate"},
+		{"multiple documents", gitlabTestBridgeRoot + "---\n{}\n", "exactly one"},
+		{"trailing empty document", gitlabTestBridgeRoot + "---\n", "exactly one"},
+		{"root sequence", "[]", "mapping"},
+		{"empty document", "", "mapping"},
+		{"malformed yaml", "bridge: [", "mapping"},
+		{"alias key", "name: &name job\n? *name\n: {}\n" + gitlabTestBridgeRoot, "mapping keys"},
+		{"boolean key", "true: {}\n" + gitlabTestBridgeRoot, "mapping keys"},
+		{"sequence key", "? [a, b]\n: {}\n" + gitlabTestBridgeRoot, "mapping keys"},
+		{"alias cycle", gitlabTestBridgeRoot + "job: &a {value: *a}\n", "cycle"},
+		{"merge cycle", gitlabTestBridgeRoot + "job: &a {<<: *a}\n", "cycle"},
+		{"bad merge source", gitlabTestBridgeRoot + "job: {<<: true}\n", "merge sources"},
+		{"node budget", gitlabTestBridgeRoot + "unused: [" + strings.Repeat("x,", gitlabRootMaxNodes) + "]\n", "budget"},
+		{"depth budget", gitlabTestBridgeRoot + "unused: " + strings.Repeat("[", gitlabRootMaxDepth+1) + "x" + strings.Repeat("]", gitlabRootMaxDepth+1), "depth"},
+	}
+	for _, stage := range []string{".pre", "build", "test", "deploy", ".post"} {
+		tests = append(tests, struct{ name, raw, rule string }{"default stage " + stage, gitlabTestBridgeRoot + "  stage: " + stage + "\n", ""})
+	}
+	for _, key := range []string{"include", "workflow", "variables", "default"} {
+		tests = append(tests, struct{ name, raw, rule string }{"root key " + key, gitlabTestBridgeRoot + key + ": {}\n", key})
+	}
+	for _, key := range []string{"variables", "inherit", "extends", "script", "needs"} {
+		tests = append(tests, struct{ name, raw, rule string }{"bridge key " + key, gitlabTestBridgeRoot + "  " + key + ": []\n", key})
+	}
+	for _, key := range []string{"forward", "project"} {
+		tests = append(tests, struct{ name, raw, rule string }{"trigger key " + key, gitlabTestBridgeRoot + "    " + key + ": {}\n", key})
+	}
+	for _, key := range []string{"variables", "changes", "exists", "needs"} {
+		tests = append(tests, struct{ name, raw, rule string }{"rule key " + key, gitlabTestBridgeRoot + "  rules: [{" + key + ": []}]\n", key})
+	}
+	tests = append(tests, struct{ name, raw, rule string }{"alias expansion budget", gitlabTestBridgeRoot + "unused:\n" + gitlabAliasExpansionFixture(), "budget"})
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			err := admitGitLabBridgeRoot([]byte(test.raw))
+			if test.rule == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if !strings.Contains(err.Error(), test.rule) {
+				t.Fatalf("error %v does not name rule %q", err, test.rule)
+			}
+		})
+	}
+}
+
+func TestAdmitGitLabRoot(t *testing.T) {
+	for _, test := range []struct {
+		name, layout, path, raw                         string
+		missing, directory, canceled, noPolicy, nilPlan bool
+		code                                            e.Code
+	}{
+		{name: "default single include", raw: gitlabTestSingleRoot},
+		{name: "bridge", layout: authored.GitLabRootLayoutBridge, raw: gitlabTestBridgeRoot},
+		{name: "custom path", layout: authored.GitLabRootLayoutBridge, path: "ci/operator.yml", raw: gitlabTestBridgeRoot},
+		{name: "missing", missing: true, code: e.CodeEngineCapability},
+		{name: "unreadable directory", directory: true, code: e.CodeEngineCapability},
+		{name: "bridge layout mismatch", layout: authored.GitLabRootLayoutBridge, raw: gitlabTestSingleRoot, code: e.CodeEngineCapability},
+		{name: "single include layout mismatch", raw: gitlabTestBridgeRoot, code: e.CodeEngineCapability},
+		{name: "unknown layout", layout: "unknown", raw: gitlabTestBridgeRoot, code: e.CodeEngineCapability},
+		{name: "missing policy", noPolicy: true, code: e.CodeEngineCapability},
+		{name: "nil plan", nilPlan: true, code: e.CodeEngineCapability},
+		{name: "context first", nilPlan: true, canceled: true, code: e.CodeTimeout},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			policy := &authored.GitLab{RootLayout: test.layout, CIConfigPath: test.path}
+			plan := &Plan{Environment: authored.Environment{GitLab: policy}}
+			path := filepath.Join(root, policy.EffectiveCIConfigPath())
+			if test.directory {
+				if err := os.Mkdir(path, 0700); err != nil {
+					t.Fatal(err)
+				}
+			} else if !test.missing {
+				if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(test.raw), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if test.path != "" {
+				// A valid default root must not mask reading the wrong selected file.
+				if err := os.WriteFile(filepath.Join(root, ".gitlab-ci.yml"), []byte("invalid: ["), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if test.noPolicy {
+				plan.Environment.GitLab = nil
+			}
+			if test.nilPlan {
+				plan = nil
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if test.canceled {
+				cancel()
+			}
+			err := AdmitGitLabRoot(ctx, plan, root)
+			if test.code == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				after, err := os.ReadFile(path)
+				if err != nil || string(after) != test.raw {
+					t.Fatalf("root changed: %q, %v", after, err)
+				}
+			} else {
+				assertFactoryErrorCode(t, err, test.code)
+				if test.missing && !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("missing file cause not preserved: %v", err)
+				}
+				if test.canceled && !errors.Is(err, context.Canceled) {
+					t.Fatalf("context cause not preserved: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestGitLabRootGenerationPreservesOperatorFile(t *testing.T) {
+	for _, test := range []struct{ name, layout, raw string }{
+		{"single include", authored.GitLabRootLayoutSingleInclude, gitlabTestSingleRoot},
+		{"bridge", authored.GitLabRootLayoutBridge, gitlabTestBridgeRoot},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root, plan := gitlabFixture(t, 1)
+			environment := plan.Environment.Clone()
+			environment.GitLab.RootLayout = test.layout
+			environment.GitLab.CIConfigPath = "operator.yml"
+			writeSnapshotFixtureDocument(t, root, snapshotEnvironment, environment)
+			plan, _, err := CaptureCompileFiles(t.Context(), root, snapshotDefinition, snapshotEnvironment, plan.GeneratorVersion)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(root, "operator.yml")
+			if err := os.WriteFile(path, []byte(test.raw), 0600); err != nil {
+				t.Fatal(err)
+			}
+			for _, check := range []bool{false, true} {
+				if err := AdmitGitLabRoot(t.Context(), plan, root); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := Generate(t.Context(), plan, EngineGitLab, root, check); err != nil {
+					t.Fatalf("check=%t: %v", check, err)
+				}
+				raw, err := os.ReadFile(path)
+				if err != nil || string(raw) != test.raw {
+					t.Fatalf("check=%t changed operator root: %q, %v", check, raw, err)
+				}
+				if _, err := os.Stat(filepath.Join(root, ".gitlab-ci.yml")); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("created default operator root: %v", err)
+				}
+			}
+		})
+	}
+}
+
+// A small syntax tree whose repeated aliases exceed the expansion budget.
+func gitlabAliasExpansionFixture() string {
+	var raw strings.Builder
+	raw.WriteString("  a: &a [x, x]\n")
+	for key := byte('b'); key <= 'o'; key++ {
+		raw.WriteString("  " + string(key) + ": &" + string(key) + " [*" + string(key-1) + ", *" + string(key-1) + "]\n")
+	}
+	return raw.String()
+}
