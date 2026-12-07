@@ -123,20 +123,6 @@ func sbomPublicationObjects(ctx context.Context, plan *Plan, artifact Artifact, 
 					}
 				}
 			}
-			if (kind == "file" || kind == "bundle-material") && selectedScanner == "" {
-				if len(bom.Dependencies) != 0 {
-					return nil, e.New(e.CodeVerifyFailed, "composition-only SBOM claims dependency inspection")
-				}
-				for _, property := range bom.Metadata.Props {
-					if property.Name == "nvkr:dependencyInspection" || property.Name == "nvkr:dependencyScannerDigest" {
-						return nil, e.New(e.CodeVerifyFailed, "composition-only SBOM claims dependency inspection")
-					}
-				}
-				continue
-			}
-			if len(bom.Components) == 0 && kind != "file" {
-				return nil, e.New(e.CodeProvenanceMissing, "hosted SBOM omits required dependency inventory")
-			}
 			method, scanner := "", ""
 			for _, property := range bom.Metadata.Props {
 				if property.Name == "nvkr:dependencyInspection" {
@@ -145,6 +131,15 @@ func sbomPublicationObjects(ctx context.Context, plan *Plan, artifact Artifact, 
 				if property.Name == "nvkr:dependencyScannerDigest" {
 					scanner = property.Value
 				}
+			}
+			if (kind == "file" || kind == "bundle-material") && selectedScanner == "" {
+				if method != "" || scanner != "" || len(bom.Dependencies) != 0 {
+					return nil, e.New(e.CodeVerifyFailed, "composition-only SBOM claims dependency inspection")
+				}
+				continue
+			}
+			if len(bom.Components) == 0 && kind != "file" {
+				return nil, e.New(e.CodeProvenanceMissing, "hosted SBOM omits required dependency inventory")
 			}
 			matches := false
 			switch kind {

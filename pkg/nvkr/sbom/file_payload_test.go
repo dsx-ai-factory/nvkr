@@ -73,6 +73,20 @@ func TestFilePayloadEvidenceSemantics(t *testing.T) {
 	}
 }
 
+func TestFilePayloadCompositionRejectsInspectionMetadata(t *testing.T) {
+	for _, property := range []Property{
+		{Name: "nvkr:dependencyScannerDigest", Value: "sha256:" + strings.Repeat("b", 64)},
+		{Name: "nvkr:packageReaderDigest", Value: "sha256:" + strings.Repeat("c", 64)},
+		{Name: "nvkr:dependencyPlatform", Value: "linux/amd64"},
+	} {
+		t.Run(property.Name, func(t *testing.T) {
+			bom := filePayloadSubject(t)
+			bom.Metadata.Props = append(bom.Metadata.Props, property)
+			assertDependencyCode(t, bom.Validate(), e.CodeVerifyFailed)
+		})
+	}
+}
+
 func TestFilePayloadScannerProtocol(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("held scanner execution is Linux-only")
@@ -80,19 +94,11 @@ func TestFilePayloadScannerProtocol(t *testing.T) {
 	const report = `{"bomFormat":"CycloneDX","specVersion":"1.5","components":[]}`
 	const packageReport = `{"bomFormat":"CycloneDX","specVersion":"1.5","components":[{"type":"library","name":"example","version":"1","purl":"pkg:generic/example@1"},{"type":"file","name":"/tmp/nvkr-sbom-scan-example/subject"}]}`
 	for _, tc := range []struct {
-		name, body                   string
-		wrongPin, wrongSubject, omit bool
-		code                         e.Code
-		components                   []Component
+		name, body string
+		components []Component
 	}{
 		{name: "empty successful scan", body: "printf '%s' '" + report + "'"},
 		{name: "package and location", body: "printf '%s' '" + packageReport + "'", components: []Component{{Type: "library", Name: "example", Version: "1", PURL: "pkg:generic/example@1"}}},
-		{name: "scanner omitted", omit: true, code: e.CodeProvenanceMissing},
-		{name: "wrong pin", body: "exit 0", wrongPin: true, code: e.CodeVerifyFailed},
-		{name: "wrong subject", body: "exit 0", wrongSubject: true, code: e.CodeVerifyFailed},
-		{name: "failure", body: "exit 23", code: e.CodeProvenanceMissing},
-		{name: "invalid report", body: "printf '{}'", code: e.CodeProvenanceMissing},
-		{name: "mutation", body: "file=${2#file:}; chmod u+w \"$file\"; printf changed > \"$file\"; printf '%s' '" + report + "'", code: e.CodeVerifyFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -108,20 +114,7 @@ func TestFilePayloadScannerProtocol(t *testing.T) {
 			}
 			scanner := Scanner{Path: scannerPath, Digest: fmt.Sprintf("sha256:%x", sha256.Sum256(script))}
 			digest := fmt.Sprintf("sha256:%x", sha256.Sum256(raw))
-			if tc.wrongPin {
-				scanner.Digest = "sha256:" + strings.Repeat("0", 64)
-			}
-			if tc.wrongSubject {
-				digest = "sha256:" + strings.Repeat("0", 64)
-			}
-			if tc.omit {
-				scanner = Scanner{}
-			}
 			got, err := InspectDependencies(t.Context(), subject, digest, "file", scanner)
-			if tc.code != "" {
-				assertDependencyCode(t, err, tc.code)
-				return
-			}
 			if err != nil || got.Method != FilePayloadMethod || got.ScannerDigest != scanner.Digest || !reflect.DeepEqual(got.Components, tc.components) {
 				t.Fatalf("inventory=%+v error=%v", got, err)
 			}

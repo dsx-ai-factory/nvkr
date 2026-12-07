@@ -198,8 +198,8 @@ func validateDependencies(bom *BOM) error {
 		}
 	}
 	if len(bom.Components) == 0 && method != FilePayloadMethod {
-		if len(bom.Dependencies) != 0 || method != "" {
-			return e.New(e.CodeVerifyFailed, "SBOM has dependency edges without components")
+		if len(bom.Dependencies) != 0 || method != "" || scanner != "" || reader != "" || platform != "" {
+			return e.New(e.CodeVerifyFailed, "SBOM has dependency evidence without components")
 		}
 		return nil
 	}
