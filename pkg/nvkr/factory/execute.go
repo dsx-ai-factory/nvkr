@@ -19,13 +19,13 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/internal/releaseasset"
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
-	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/cistore"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/ociclosure"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
 
@@ -546,15 +546,11 @@ func digestFactoryFile(ctx context.Context, path string) (string, error) {
 	if before.Size() < 0 || before.Size() > 64<<30 {
 		return "", e.New(e.CodeVerifyFailed, "factory file exceeds its byte bound")
 	}
-	hash := sha256.New()
-	if _, err := transportarchive.CopyExact(ctx, hash, file, before.Size()); err != nil {
-		return "", err
+	digest, _, _, err := ociclosure.HashOpenRegularContext(ctx, file, before)
+	if err != nil {
+		return "", classifyContext(ctx, e.Wrap(e.CodeVerifyFailed, err, "hashing factory file"))
 	}
-	after, err := file.Stat()
-	if err != nil || !securepath.SameMetadata(before, after) {
-		return "", e.New(e.CodeVerifyFailed, "factory file changed while hashing")
-	}
-	return "sha256:" + hex.EncodeToString(hash.Sum(nil)), nil
+	return digest, nil
 }
 
 func writeFactoryFile(ctx context.Context, path string, raw []byte, mode os.FileMode) error {

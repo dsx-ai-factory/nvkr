@@ -6,7 +6,7 @@ diff --git a/dev/docker/Dockerfile.release-container-aarch64 b/dev/docker/Docker
  ENV CARBIDE_BUILD_HELM_VERSION $CARBIDE_BUILD_HELM_VERSION
  ENV CONTAINER_REPO_ROOT=/carbide
 +# NVKR cold builds serialize Cargo jobs; this is not a memory limit.
-+# Keep upstream's release profile and linker settings.
++# Keep upstream's linker settings.
 +ENV CARGO_BUILD_JOBS=1
  
  RUN USER=root cargo new --bin carbide
@@ -19,7 +19,7 @@ diff --git a/dev/docker/Dockerfile.release-container-x86_64 b/dev/docker/Dockerf
  ENV CARBIDE_BUILD_HELM_VERSION $CARBIDE_BUILD_HELM_VERSION
  ENV CONTAINER_REPO_ROOT=/carbide
 +# NVKR cold builds serialize Cargo jobs; this is not a memory limit.
-+# Keep upstream's release profile and linker settings.
++# Keep upstream's linker settings.
 +ENV CARGO_BUILD_JOBS=1
  
  RUN USER=root cargo new --bin carbide

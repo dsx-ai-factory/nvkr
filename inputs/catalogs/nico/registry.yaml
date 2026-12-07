@@ -45,7 +45,7 @@ components:
     # containers' full-debug override, until large-artifact support lands.
     patches:
       - name: patches/core-cargo-jobs.patch
-        sha256: sha256:f3fb04058f0a94f98f10a3762a56b84c45f1cb18a18aa7fc4311584e0464d5b4
+        sha256: sha256:82b6e4b1f8d54ae897dc2a743842829720bfcfcd599b5418056c231c8169e426
       - name: patches/core-release-debug.patch
         sha256: sha256:fc2ddd99c29565540db2b9c29497b6293a31cdfe41acbe964e205e67579c44a0
     builderType: buildkit-rootless
