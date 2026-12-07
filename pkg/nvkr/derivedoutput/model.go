@@ -12,10 +12,11 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/inventoryidentity"
 	"github.com/google/go-containerregistry/pkg/name"
 )
 
-const InventoryV1 = "aicr-inventory-v1"
+const InventoryV1 = inventoryidentity.InventoryV1
 
 var outputName = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$`)
 
