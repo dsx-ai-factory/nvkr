@@ -440,11 +440,12 @@ Repeat generation with the same inputs, generator identity and `--check` to chec
 The GitHub walkthrough's Environment is not a GitLab configuration. Keep authored inputs and generation
 under review before committing or invoking the pipeline.
 
-By default, only the project's authenticated default branch and `push` or `web` pipelines are admitted.
-Explicitly list any additional branch in `gitlab.additionalRefs` and any other source, such as `api`,
-`merge_request_event` or `parent_pipeline`, in `gitlab.pipelineSources`. These are exact selectors, not
+By default, the single-include layout admits `push` and `web` pipelines on the project's authenticated
+default branch. The bridge layout admits only `parent_pipeline`. Explicitly list any additional branch in
+`gitlab.additionalRefs` and any other source for the single-include layout, such as `api` or
+`merge_request_event`, in `gitlab.pipelineSources`. These are exact selectors, not
 patterns. Tags and debug modes are refused. When merge-request events are selected, an open merge
-request suppresses the duplicate push pipeline. If publication is configured, the branch must also be
+request suppresses the duplicate push pipeline. If publication or a disk output is selected, the branch must also be
 protected: generated rules check the native flag and runtime verifies protection through the provider API.
 Changing a pipeline variable cannot substitute for that authenticated branch check.
 Supported source names are `api`, `merge_request_event`, `parent_pipeline`, `pipeline`, `push`,
@@ -459,7 +460,9 @@ never credential contents:
 | `gitlab.projectID` | Exact positive native project ID |
 | `gitlab.certificateAuthority` | Optional explicit PEM CA, at most 64 KiB; replaces system roots and is bound into the Plan |
 | `gitlab.additionalRefs` | Optional sorted unique exact branch names in addition to the provider-authenticated default branch; no patterns |
-| `gitlab.pipelineSources` | Optional sorted unique supported native source names; omission admits only `push` and `web` |
+| `gitlab.rootLayout` | Authored root layout, `single-include` by default when omitted or `bridge`. Bound into the Plan and selects the source default and satisfiable source set |
+| `gitlab.ciConfigPath` | Optional project-local root CI file path, default `.gitlab-ci.yml`; no remote URL or `file@project`; must match the provider project's `ci_config_path`, which may be null or empty for the default |
+| `gitlab.pipelineSources` | Optional sorted unique supported native source names. Omission admits `push` and `web` for the single-include layout and only `parent_pipeline` for the bridge layout |
 | `gitlab.apiReadCredentialRef` | `gitlab:VARIABLE_NAME` naming the separately provisioned API reader |
 | `gitlab.apiReadCredentialKind` | Explicit `private-token` or `job-token` authentication mechanism |
 | `gitlab.runners` | Explicit native `linux/amd64` and/or `linux/arm64` routes covering every resolved operation and the utility platform |
@@ -473,18 +476,102 @@ GitLab has no hosted-runner default: operators provision runners matching the au
 select placement; they prove neither capacity nor runtime compatibility. GitHub labels and
 `GITHUB_*` invocation variables cannot substitute for native GitLab context.
 
+The proposed `gitlab.runners.<platform>.disk` route is declared per native Linux platform and has its own
+sorted unique literal `tags`. It is required for every GitLab disk output. All disk jobs use its tags in place
+of the platform's ordinary `tags` and keep the platform's digest-pinned `bootstrapImage`. Only a direct-Packer
+QCOW2 build whose `vm-image` declares `required` KVM in `buildRequirements` requires the route's runners to
+provide `/dev/kvm` and checks the device. The route adds no device check of its own for `preferred` or `forbidden`
+builds. A `forbidden` build never uses KVM. A `preferred` build's execution class is selected from the Environment's
+classes, not the runner's actual devices. If that class exposes KVM, its execution binding enables KVM and local VM
+admission fails closed with `NVKR-E-ENGINE-CAPABILITY` on a host without it, with no emulation fallback. Only a class
+that does not expose KVM runs without it, under emulation and possibly slowly. Tag disk-route runners to match the
+classes the Environment selects. This is wider than GitHub `native-kvm-v1`, which admits only required-KVM QCOW2.
+
+The route targets a GitLab Runner Docker executor whose job container and container-runtime daemon share one
+kernel through the host daemon socket. Whenever the selected execution binding enables KVM, including for a
+`required` build or a `preferred` build whose selected class exposes KVM, the operator must pass `/dev/kvm` into the
+job container with the Docker executor `devices` setting, and the daemon must be on the same host. Shell and Kubernetes
+executors and a daemon on another kernel are not admitted. NVKR cannot observe executor type, so this is an operator
+prerequisite. For a `required` build, the job's check fails with `engine-capability` for a missing, symlinked,
+non-character, unreadable or unwritable device; the proposed route reuses the existing same-kernel guard, which fails
+closed before Packer runs if boot ID or device numbers differ. NVKR does not change device permissions.
+
+Disk jobs require protected refs and protected runners. Ref protection uses the same authenticated exact-branch
+lookup as publication; a job variable is not proof. Runner protection is a GitLab administrator's runner setting
+that the job cannot observe, so it is an operator prerequisite, like the tags. Tags prove neither capacity nor
+isolation; this is an operator-trusted boundary, not an attested sandbox. A missing disk route, failed device check,
+unprotected ref or unsupported disk mode fails with `engine-capability` and no partial output. Evidence remains
+`static-unqualified`; ADR-13 owns admission and specifies that this route admits no disk evidence mode. The disk job
+removes the raw disk and build directories it created before exit on success or failure; a lost runner can leave them
+behind. Runner reuse and concurrent disk jobs on one host are operator-trusted, and NVKR does not limit them.
+
+In this proposal, the disk job uploads exactly the output's raw QCOW2 payload and producer-result record as
+same-Run GitLab job artifacts through the existing bounded node-carrier format, with `expire_in: 1 day` and
+`access: developer`. The finalizer downloads them from the original provider job and authenticates that job and
+the bounded carrier bytes before restoration, then rechecks the exact bytes and result membership against the
+Plan's planned payload and producer description. It reconstructs no runtime, performs no disk inspection or
+publication, and issues no receipt; there is no OCI wrapper. Workspace cleanup leaves the uploaded carrier at
+the provider until expiry; GitLab can retain the latest pipeline's artifacts longer, so do not rely on one day.
+The administrator-set artifact size limit is not readable by the job; an upload refused for exceeding it fails
+the Run as a provider failure, not an NVKR coded error. GitLab applies the limit to the
+[compressed artifact archive](https://docs.gitlab.com/ci/jobs/job_artifacts/#handle-large-artifacts), not raw QCOW2
+size. The carrier is unsigned, evidence remains `static-unqualified`, and finalization proves byte
+integrity only.
+
+This first slice covers build and observation only, with no boot-asset publication or signing. Regeneration is
+byte-for-byte.
+The route is proposed and can be called contract-tested only after implementation. Real GitLab KVM runner
+evidence is required before any claim that this route works on GitLab.
+
 Declare the provider CA explicitly for private PKI. An explicit `certificateAuthority` replaces system
 roots for API, carriers and isolated GitLab registry traffic. Without it, NVKR permits system roots only
 when `SSL_CERT_FILE` and `SSL_CERT_DIR` are unset. These routes connect directly and ignore ambient proxy
 settings. This leaves ordinary non-isolated registry behavior unchanged.
 
 Generation owns only `.gitlab/nvkr-run/pipeline.yml`, `.gitlab/nvkr-run/plan.json` and
-`.gitlab/nvkr-run/manifest.json`. Keep the root `.gitlab-ci.yml` operator-owned, containing only one local
-include of `.gitlab/nvkr-run/pipeline.yml`. Additional root jobs, variables, includes or policy overrides
-are refused by execution admission. The project must use its default root CI configuration. Review and
-commit the root and complete generated bundle together; never hand-edit generated members. The profile
-uses native GitLab pipeline invocation and adds no cron or trigger API. Debug tracing and service debugging
-must be off. The bounded projection permits at most 256 operations and 50 needs per job.
+`.gitlab/nvkr-run/manifest.json`. In the proposed profile, keep the root CI file operator-owned. Select
+its project-local path with `gitlab.ciConfigPath` or use the default `.gitlab-ci.yml`. Remote URLs
+and `file@project` are not allowed. The provider project's `ci_config_path` must match the selected path.
+It may also be null or empty when the selected path is `.gitlab-ci.yml`, which GitLab reports as the default.
+Any other value returns `verify-failed`.
+
+Select the root layout with `gitlab.rootLayout`. The default `single-include` layout remains valid unchanged
+and requires no migration. Keep its root with only one local include of `.gitlab/nvkr-run/pipeline.yml`.
+For `bridge`, keep repository jobs and add exactly one bridge. Root admission refuses another job or template
+that references the bridge through `extends` as a string or list, a YAML anchor, alias or merge key, or
+`!reference`. It could inherit the bridge's `trigger` and add `variables` that reach a second effective bridge.
+Root admission also refuses a `trigger` key in any other job or hidden template, so a job extending that
+template cannot become a second effective bridge. Admission checks these references and keys without evaluating
+unrelated jobs. NVKR reads no other root content except `stages`. Give the bridge only `trigger`, `stage` and `rules`.
+GitLab assigns a job without `stage` to `test` and rejects the pipeline when that job is included and a declared root
+`stages` list omits `test`. When root `stages` is declared, any explicit bridge `stage` must name a stage in that list. The bridge may omit `stage` only when root `stages` is absent or includes
+`test`. Each rule may contain only `if` and `when`,
+with no `variables`, `changes`, `exists`,
+`needs` or other keys. Admission checks those keys without evaluating expressions. Use `trigger:include`
+with that single local file and set `strategy` to exactly `depend`. This
+makes the bridge wait for the child and fail when the child fails. In the bridge layout, do not set root-level
+`include`, `workflow`, `variables` or `default`, or add bridge `variables`, `inherit` or `trigger:forward`.
+An included file could introduce forbidden root keys, add bridge variables or define another bridge. The
+authored layout is bound into the Plan, so generated bytes do not depend on the operator-owned root outside
+the manifest. Generation and execution read the root at the
+selected path and confirm it matches the declared layout. A mismatch or other layout violation returns
+`engine-capability` without partial output.
+
+When `pipelineSources` is omitted, the single-include layout admits `push` and `web` and the bridge
+layout admits only `parent_pipeline`. In bridge mode, an authored list naming any other source is
+unsatisfiable and fails admission.
+Every parent source reads as `parent_pipeline` in the child, so the child admits any parent source the
+bridge rules allow. Use bridge `rules`, for example on `$CI_PIPELINE_SOURCE`, to narrow parent sources.
+The child's generated rules remain the authority for child admission. Without bridge rules the bridge runs
+on every branch and tag pipeline. If the child rules refuse a ref, GitLab cannot create an empty child and
+the trigger job fails with "downstream pipeline can not be created, the resulting pipeline would have been empty"
+([GitLab troubleshooting](https://docs.gitlab.com/ci/pipelines/downstream_pipelines_troubleshooting/)).
+To keep the repository pipeline green on other refs, add bridge `rules` matching the admitted refs so the
+bridge job is skipped there.
+Keep all generated dependencies
+and carriers inside the child. Review and commit the root and complete bundle together. Never hand-edit
+generated members. Native invocation adds no cron or trigger API. Disable debug tracing and service
+debugging. The projection permits at most 256 operations and 50 needs per job.
 The publish job uses the per-ref resource group `nvkr-publish-$CI_PROJECT_ID-$CI_COMMIT_REF_SLUG` to serialize publication.
 GitLab expands the name before the job starts, so serialization holds only while `CI_PROJECT_ID` and `CI_COMMIT_REF_SLUG`
 keep their native values. Do not override them in project, group or pipeline variables.
@@ -506,7 +593,7 @@ Remove the override and start a fresh pipeline; never repair its checkout with c
 
 Use the provider-supplied current job's `CI_JOB_TOKEN` for current-job authentication. Separately provision
 the API reader named by the Environment for project metadata including `default_branch`, pipeline
-metadata, current job enumeration and original-job artifact downloads. Publication additionally requires
+metadata, current job enumeration and original-job artifact downloads. Disk jobs and publication additionally require
 read access to `repository/branches/<exact-ref>` for authenticated branch protection.
 Selecting a credential kind does not grant endpoint permissions. NVKR does not introspect token grants
 or verify least-privilege scopes. Provision a project-limited read-only private-token reader (such as
@@ -540,11 +627,13 @@ That publication token is separate from API-reader provisioning. Every publicati
 provider-authenticated protected branch. The authenticated route confines all
 repositories to the provider-reported current project registry and independently reads back the complete
 published closure. It supplies byte integrity, not signer or qualification acceptance.
-Signing, stronger evidence lanes, disk outputs, private-source and private execution-image routes,
+Signing, stronger evidence lanes, private-source and private execution-image routes,
 native-toolchain/runtime-source profiles, unsupported execution requirements, arbitrary runtime setup,
 variables/services, storage extensions, object-store copying and user-selected image aliases fail admission.
 GitHub-specific runtime/source refresh, qualification generation, catalog maintenance and the diagnostic
 projection pilot are also outside this profile.
+
+Disk outputs are limited to the proposed route described above.
 
 ## Diagnostic projection pilot
 

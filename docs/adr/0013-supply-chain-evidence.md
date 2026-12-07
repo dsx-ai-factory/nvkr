@@ -287,13 +287,21 @@ provide vulnerability clearance, or establish qualified reproduction. LUKS2 supp
 this producer handoff while decrypted out-of-band inspection remains unavailable.
 
 `Environment.diskEvidence` selects the default; `diskEvidenceOverrides` selects exact
-resolved disk output names. Omission selects `build-provenance-v1`. Unknown modes and
+resolved disk output names. For admitted disk publication, omission selects
+`build-provenance-v1`. Unknown modes and
 unknown/non-disk overrides fail admission. Maintained native disk Environments select
 `guest-inventory-v1` for plain and FDE outputs on both architectures. The old strict
 and `installed-packages-v1` out-of-band modes, inspection appliance, published native
 inspector pins and native-toolchain maintenance workflow are retired. Historical
 signed documents keep their original bytes and scope; new consumers do not silently
 reinterpret their retired modes as producer evidence.
+
+Only the explicit native ARC publication route admits these evidence modes. The
+proposed unsigned GitLab build-only disk route admits no disk evidence mode. Any
+non-empty `diskEvidence` or any `diskEvidenceOverrides` entry for a GitLab disk
+output fails capability admission with `engine-capability` and no partial output.
+On that proposed route an empty default runs no disk inspector and emits no disk
+evidence document, SBOM or attestation.
 
 Consumer acceptance is controlled separately by the policy-digested
 `VerificationPolicy.minimumDiskEvidence`. The pipeline-attested default and explicit

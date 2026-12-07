@@ -47,6 +47,7 @@ signer roles, digest-bound transport and publication, and independent artifact q
 the shared Plan, runner and lifecycle gates with explicit cluster public keys and native per-task runtimes.
 
 ADR-18's proposed ordinary GitLab extension projects the same complete Plan onto explicit native Linux runner routes.
+The root may retain its single include or keep repository jobs outside an exactly enumerated generated child.
 The provider API authenticates current jobs and original artifact carriers; shared owners retain producer
 execution, exact named-output membership and Run finalization. Optional bounded HTTPS publication checks the
 complete returned byte closure under ADR-20. This route stays unsigned and `static-unqualified`, including
@@ -57,6 +58,10 @@ The proposed GitLab source sharing selects a deterministic network-fetch owner f
 commit and tree, and a prepared-closure owner for each additional vendor specification and native platform.
 Consumers verify the owners' bounded same-Run artifacts against the Plan and fail closed if they
 are unavailable or invalid, while producer identities and Build Digests stay unchanged.
+
+The proposed GitLab disk route admits native QCOW2 build and observation on protected runners for protected refs.
+Route-level KVM checks apply only to required-KVM builds; local VM admission enforces the resolved execution
+binding, including KVM enabled by a preferred build's selected class.
 
 The tool and its catalogs are separate products: the tool owns resolution and verification rules; catalogs
 provide reusable component producers and pins, including tool releases and GitHub actions.
