@@ -69,8 +69,9 @@ intersect inventory-owned image fields.
 fetch upstream main, stop for authored conflicts, regenerate derived files, check drift and create
 a signed DCO merge on the current feature branch. It leaves failures uncommitted and never pushes.
 
-`test-tekton-kind.sh` runs the native AMD64 core Definition in an owned kind cluster with pinned Tekton
-and an in-cluster registry. The [Tekton guide](../docs/generate-pipeline.md#tekton-cluster-execution)
+`test-tekton-kind.sh` runs only the core Definition's native AMD64 `controller-profiles` and `operator-tools`
+outputs in an owned kind cluster with pinned Tekton and an in-cluster registry.
+The [Tekton guide](../docs/generate-pipeline.md#tekton-cluster-execution)
 lists prerequisites, trust scope and retained evidence. The GitHub acceptance workflow runs this same
 command; it needs no publishing secrets. This explicit integration test fails when prerequisites are absent.
 

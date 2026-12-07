@@ -29,6 +29,10 @@ const maxScannerOutput = 32 << 20
 // deliberately excluded from the dependency SBOM owner's admitted methods.
 const debianArchiveMetadataMethod = "syft-debian-archive-metadata/v1"
 
+// FilePayloadMethod records a successful scan of exact file bytes. An empty
+// package inventory means the scanner found no packages, not that it was omitted.
+const FilePayloadMethod = "syft-file-payload/v1"
+
 type Scanner = diskinspect.Scanner
 
 type DependencyInventory = diskinspect.DependencyInventory
@@ -92,7 +96,7 @@ func inspectPathDependencies(ctx context.Context, artifactPath, artifactDigest, 
 	if !canonical.IsDigest(artifactDigest) {
 		return DependencyInventory{}, e.New(e.CodeUnverifiedRef, "dependency inspection requires an exact artifact digest")
 	}
-	if kind != "host-package" && kind != "oci-image" && kind != "tarball" && kind != "file-archive" && kind != "bundle-archive" {
+	if kind != "file" && kind != "host-package" && kind != "oci-image" && kind != "tarball" && kind != "file-archive" && kind != "bundle-archive" {
 		return DependencyInventory{}, e.New(e.CodeEngineCapability, "dependency inspection does not support artifact kind %q", kind)
 	}
 	if kind != "tarball" && kind != "file-archive" && kind != "bundle-archive" {
@@ -203,7 +207,7 @@ func inspectHeldDependencies(ctx context.Context, subject *heldfile.File, kind s
 	// memfd name. Give only file scans a private read-only copy of the held bytes,
 	// then recheck it before accepting the inventory. OCI scans use the held FD.
 	var snapshot string
-	if kind == "host-package" {
+	if kind == "host-package" || kind == "file" {
 		name := "subject"
 		if debianArchiveMetadata {
 			name = "subject.deb"
@@ -263,6 +267,9 @@ func inspectHeldDependencies(ctx context.Context, subject *heldfile.File, kind s
 		return DependencyInventory{}, e.New(e.CodeProvenanceMissing, "scanner returned unsupported inventory schema")
 	}
 	result := DependencyInventory{Method: "syft-cyclonedx/v1", ScannerDigest: scanner.Digest}
+	if kind == "file" {
+		result.Method = FilePayloadMethod
+	}
 	if kind == "host-package" && debianArchiveMetadata {
 		result.Method = debianArchiveMetadataMethod
 	}
@@ -274,7 +281,7 @@ func inspectHeldDependencies(ctx context.Context, subject *heldfile.File, kind s
 		}
 		result.Components = append(result.Components, Component{Type: component.Type, Name: component.Name, Version: component.Version, PURL: component.PURL})
 	}
-	if len(result.Components) == 0 {
+	if len(result.Components) == 0 && kind != "file" {
 		return DependencyInventory{}, e.New(e.CodeProvenanceMissing, "scanner found no dependency components")
 	}
 	return result, nil

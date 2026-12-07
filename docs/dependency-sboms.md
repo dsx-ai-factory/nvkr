@@ -7,6 +7,7 @@ payloads plus their producer records. The implementation is selected by artifact
 | Artifact | Discovery | Scope |
 |---|---|---|
 | CLI executable | Syft reads compiled binary metadata | Embedded Go modules and other recognizable binary packages |
+| File payload | Catalog-pinned Syft scans the exact file bytes | `syft-file-payload/v1`: discovered packages bound to the file digest and scanner executable pin; zero discovered packages is permitted |
 | OCI image export | Syft reads the final image filesystem | Installed OS packages and recognizable application dependencies |
 | Helm source archive | NVKR reads standard chart metadata | Source-build stage: bundled charts and declared chart dependencies/locks |
 | Bound Helm package | NVKR re-inspects the final archive after image binding | Packaging stage: chart declarations/references in the exact delivered bytes |
@@ -29,7 +30,9 @@ the output retains declaration-only composition evidence. Neither route proves i
 The scanner executable is authenticated before use. Subject bytes must match the producer digest. Its output
 is normalized into CycloneDX 1.5: deterministic identities/order, package URLs, versions and artifact dependency
 edges. File-location records are excluded from dependency counts. Missing versions remain unknown. Missing
-inputs, substituted bytes/tools, scanner failures and empty inventories are errors, not successful empty SBOMs.
+inputs, substituted bytes/tools and scanner failures are errors. Empty inventories are errors except for a
+successful `syft-file-payload/v1` scan: zero discovered packages does not claim that the file has no dependencies.
+File payloads use a fixed private filename, which can prevent filename-based discovery.
 
 Helm dependency inspection reads standard `Chart.yaml`/`Chart.lock` files.
 It reads version declarations directly and never executes shell scripts. External charts

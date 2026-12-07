@@ -35,6 +35,9 @@ func githubSourceSeeds(plan *Plan, ordered []Node) (map[string]Node, error) {
 		if err != nil {
 			return nil, err
 		}
+		if instruction.SourcePreparation != nil {
+			continue
+		}
 		vendor, err := ir.VendorSpecIdentity(instruction.VendorCmd, instruction.VendorImage)
 		if err != nil {
 			return nil, err

@@ -39,7 +39,9 @@ make check
 notices drift, workflow drift, Fern docs and throwaway-S3 boot publication checks. Workflow drift re-reads the
 pinned NVKE source, so it needs network access to the public NVKE repository; the docs check needs Node and the
 Fern CLI; `make test-boot-s3` needs Docker, `openssl`, `curl` and a Docker Hub image pull. CodeQL runs only on
-GitHub.
+GitHub. The file-payload scanner check (`make test-file-sbom`) needs native Linux AMD64 or ARM64 and
+network access to GitHub releases for the catalog-pinned Syft executable. The target reports an explicit
+skip on non-Linux hosts, including macOS; the merge gate requires both native Linux architectures.
 
 The management catalog check needs AICR v1.4.0, Helm v4.2.4 and the exact chart
 versions listed in the [catalog guide](inputs/catalogs/management-clusters/README.md#config-checks).
