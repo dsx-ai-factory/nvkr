@@ -38,11 +38,10 @@ func TestNICoCoreImageBoundsCargoJobs(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, requirement := range []struct {
-				name, line, addedPrefix string
-				addedCount              int
+				name, line, variable string
 			}{
-				{"patches/core-cargo-jobs.patch", "+ENV CARGO_BUILD_JOBS=1\n", "+ENV CARGO_BUILD_JOBS=", 1},
-				{"patches/core-release-debug.patch", "-  export CARGO_PROFILE_RELEASE_DEBUG=true && \\\n", "+  export CARGO_PROFILE_RELEASE_DEBUG=", 0},
+				{"patches/core-cargo-jobs.patch", "+ENV CARGO_BUILD_JOBS=1\n", "CARGO_BUILD_JOBS"},
+				{"patches/core-release-debug.patch", "-  export CARGO_PROFILE_RELEASE_DEBUG=true && \\\n", "CARGO_PROFILE_RELEASE_DEBUG"},
 			} {
 				t.Run(requirement.name, func(t *testing.T) {
 					var patches []ir.PatchRef
@@ -66,7 +65,7 @@ func TestNICoCoreImageBoundsCargoJobs(t *testing.T) {
 							}
 							files++
 							if strings.Count(section, requirement.line) != 1 ||
-								strings.Count(section, requirement.addedPrefix) != requirement.addedCount {
+								strings.Count(section, requirement.variable) != 1 {
 								t.Errorf("%s release builder must carry exactly the required change %q", suffix, requirement.line)
 							}
 						}
