@@ -137,11 +137,12 @@ Phase 2 means the merge-friendly storage change defined in this section. This re
 the v2/v4 readers and writers, on-demand `run index` command, merge-gate Plan identity report and
 index artifact, merge-equivalence contracts, and removal of the committed navigation index and
 per-job index comments.
-It does not establish that the held rollout has landed on `main` or that the new formats have been
-externally exercised. Before writer activation, generation emits generated-run v1 with per-file hashes
+The [index-removal change](https://github.com/dsx-ai-factory/nvkr/pull/715) has landed on `main`.
+Writer activation in this revision does not establish that the new formats have been externally
+exercised. Before writer activation, generation emits generated-run v1 with per-file hashes
 and Plan/workflow digests, qualification v1 and Plan tree v3 with `graphDigest`.
 The regeneration day is the maintainer-announced date for landing index removal and writer activation
-back to back, then regenerating affected open branches once. Both changes remain held for that date.
+back to back, then regenerating affected open branches once. Writer activation is the remaining rollout step.
 The migration separates the following concerns:
 
 | Record | Phase 2 representation | Preserved guarantee |
