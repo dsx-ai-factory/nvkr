@@ -147,9 +147,11 @@ func checkReleaseOrigin(release Release, t Target) error {
 }
 
 // componentSources returns the sources that built what a release component
-// names: the output its reference or payload digest names, or else every output
-// and release source that records its version. A component that names nothing
-// has none, so no origin matches it.
+// names: the output its reference or payload digest names, or else the sources
+// of the outputs and the release that record its version. A version alone does
+// not say which output built the component, so when what records it holds
+// sources that differ, none is returned and no origin matches. A component that
+// names nothing has no source either.
 func componentSources(release Release, c Component) (sources []BuiltSource) {
 	if c.Reference != "" || c.PayloadDigest != "" {
 		if out, count := matchingOutput(release, c); count == 1 {
@@ -169,6 +171,14 @@ func componentSources(release Release, c Component) (sources []BuiltSource) {
 		if source.Tag != "" && catalog.StripTagPrefix(source.Tag) == c.Version {
 			sources = append(sources, source)
 		}
+	}
+	type identity struct{ repo, commit, tree string }
+	distinct := map[identity]bool{}
+	for _, source := range sources {
+		distinct[identity{RepositoryKey(source.Repo), source.Commit, source.TreeHash}] = true
+	}
+	if len(distinct) > 1 {
+		return nil
 	}
 	return sources
 }

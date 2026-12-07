@@ -205,7 +205,7 @@ with a host and no credentials, query or fragment, and a release component serve
 The plan also holds a release component to the release it was given. The reference or payload digest names exactly one
 output, the component carries that output's payload digest and may leave it out only when the output records none, and
 the version is one the release's outputs or sources record. A test origin repository carries no credentials, and the
-origin matches a source the release records, and when it names a release component, a source of what that component names by reference, payload digest or version. Which origin a value carries is each planner's rule. The `nvke-qualify` planner holds these. A url a person supplies
+origin matches a source the release records, and when it names a release component, a source of what that component names by reference, payload digest or version. A version that outputs built from different sources share names no single source. Which origin a value carries is each planner's rule. The `nvke-qualify` planner holds these. A url a person supplies
 for an output that the release names by raw digest keeps its origin, because that digest authenticates the bytes. Any
 other url has no digest behind it and carries the `override` origin, and a url with no `payloadDigest` is
 unauthenticated. A component whose version and location come from different kinds of source is refused, because one

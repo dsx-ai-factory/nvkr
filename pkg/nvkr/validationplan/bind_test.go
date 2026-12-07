@@ -23,6 +23,12 @@ func TestBuildHoldsReleaseValuesToTheOutputsTheyName(t *testing.T) {
 	release := Release{Reference: reference, Outputs: []Output{
 		{Name: "a", Reference: refA, PayloadDigest: hex("3"), Version: "cli/v1.0.0", Sources: []BuiltSource{source("cli/v1.0.0", "c")}},
 		{Name: "b", Reference: refB, PayloadDigest: hex("4"), Version: "cli/v2.0.0", Sources: []BuiltSource{source("cli/v2.0.0", "b")}},
+		// Two outputs at one version built from different commits, and two built
+		// from one commit.
+		{Name: "d1", Reference: "registry.example.test/d1@" + hex("5"), Version: "cli/v3.0.0", Sources: []BuiltSource{source("cli/v3.0.0", "e")}},
+		{Name: "d2", Reference: "registry.example.test/d2@" + hex("6"), Version: "cli/v3.0.0", Sources: []BuiltSource{source("cli/v3.0.0", "f")}},
+		{Name: "g1", Reference: "registry.example.test/g1@" + hex("7"), Version: "cli/v4.0.0", Sources: []BuiltSource{source("cli/v4.0.0", "e")}},
+		{Name: "g2", Reference: "registry.example.test/g2@" + hex("8"), Version: "cli/v4.0.0", Sources: []BuiltSource{source("cli/v4.0.0", "e")}},
 	}}
 	origin := TestOrigin{Repo: "https://example.test/nvke", Commit: strings.Repeat("c", 40), TreeHash: strings.Repeat("d", 40)}
 
@@ -85,6 +91,20 @@ func TestBuildHoldsReleaseValuesToTheOutputsTheyName(t *testing.T) {
 			o.Component = "cli"
 			t.Inputs.TestOrigin = &o
 		}, e.CodeVerifyFailed},
+		{"a version-only component that unrelated outputs at different commits share", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Version: "v3.0.0"}
+			o := origin
+			o.Commit = strings.Repeat("e", 40)
+			o.Component = "cli"
+			t.Inputs.TestOrigin = &o
+		}, e.CodeVerifyFailed},
+		{"a version-only component that outputs built from one source share", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Version: "v4.0.0"}
+			o := origin
+			o.Commit = strings.Repeat("e", 40)
+			o.Component = "cli"
+			t.Inputs.TestOrigin = &o
+		}, ""},
 		{"a test origin of a release component that names nothing", func(t *Target) {
 			t.Inputs.Components["cli"] = Component{Origin: OriginRelease}
 			o := origin
@@ -103,7 +123,7 @@ func TestBuildHoldsReleaseValuesToTheOutputsTheyName(t *testing.T) {
 		}, e.CodeUsage},
 		{"a test origin at a commit the release does not record", func(t *Target) {
 			o := origin
-			o.Commit = strings.Repeat("e", 40)
+			o.Commit = strings.Repeat("9", 40)
 			t.Inputs.TestOrigin = &o
 		}, e.CodeVerifyFailed},
 		{"a test origin in a repository the release does not record", func(t *Target) {
