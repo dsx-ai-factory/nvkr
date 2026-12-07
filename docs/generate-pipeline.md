@@ -493,7 +493,11 @@ job container with the Docker executor `devices` setting, and the daemon must be
 executors and a daemon on another kernel are not admitted. NVKR cannot observe executor type, so this is an operator
 prerequisite. For a `required` build, the job's check fails with `engine-capability` for a missing, symlinked,
 non-character, unreadable or unwritable device; the proposed route reuses the existing same-kernel guard, which fails
-closed before Packer runs if boot ID or device numbers differ. NVKR does not change device permissions.
+closed before Packer runs if boot ID or device numbers differ. NVKR does not change device permissions. The job's builds
+path, the runner's builds directory holding the checkout, must exist at the same path on the host and be the same directory the job sees there, because Packer's bind
+mounts name job-local paths that the host daemon resolves on the host. This is an operator prerequisite NVKR cannot
+observe from configuration. The proposed job check, not yet implemented, checks this before Packer runs and fails with
+`engine-capability` and no partial output if it does not hold.
 
 Disk jobs require protected refs and protected runners. Ref protection uses the same authenticated exact-branch
 lookup as publication; a job variable is not proof. Runner protection is a GitLab administrator's runner setting
