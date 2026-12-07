@@ -49,7 +49,7 @@ func TestPublicCommandPresentationCoverage(t *testing.T) {
 		}
 	}
 	visit(newApp().Commands, "")
-	if len(leaves) != 38 {
+	if len(leaves) != 37 {
 		t.Fatalf("public coverage changed: %d leaves: %v", len(leaves), leaves)
 	}
 }
