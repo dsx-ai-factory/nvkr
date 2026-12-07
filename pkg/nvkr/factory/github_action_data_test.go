@@ -196,6 +196,8 @@ func TestGitHubActionDataIsTransientAndRetired(t *testing.T) {
 			if err := WriteGeneratedBundle(t.Context(), root, &prior); err != nil {
 				t.Fatal(err)
 			}
+			// Invocation-data retirement migrates a legacy digest-owned file.
+			writeGeneratedFixture(t, filepath.Join(root, prior.ManifestPath), legacyManifestFixture(t, &prior))
 			filename := filepath.Join(root, name)
 			if damage != "unchanged" {
 				if err := os.WriteFile(filename, []byte("operator bytes"), 0644); err != nil {

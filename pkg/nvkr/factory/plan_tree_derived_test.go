@@ -44,12 +44,12 @@ func TestPlanTreeLegacyExecutableGraph(t *testing.T) {
 			}
 		})
 	}
-	// V3 must refuse a historical encoding the current compiler cannot reproduce,
+	// The current writer refuses an encoding the compiler cannot reproduce,
 	// rather than silently rewriting its graph or publishing an unloadable tree.
 	bundle, err := RenderGitHub(t.Context(), plan)
 	assertFactoryErrorCode(t, err, e.CodePipelineDrift)
-	if bundle != nil || !strings.Contains(err.Error(), "graphDigest") {
-		t.Fatal("v3 did not fail before emission at the graph identity check", err)
+	if bundle != nil || !strings.Contains(err.Error(), "generated factory plan does not match planDigest") {
+		t.Fatal("writer did not fail before emission at the Plan identity check", err)
 	}
 }
 
@@ -58,7 +58,7 @@ func TestPlanTreeDerivedGraphAdmission(t *testing.T) {
 	planPath := githubLayoutFor(plan).planPath
 	for _, mutation := range []string{"missing digest", "invalid digest", "changed digest", "stored graph", "unknown field", "node bindings"} {
 		t.Run(mutation, func(t *testing.T) {
-			files, err := renderPlanTree(t.Context(), plan, planPath)
+			files, err := renderPlanTreeFormat(t.Context(), plan, planPath, planTreeStorage)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -136,10 +136,7 @@ func TestPlanTreeGraphMigrationSweepsStoredGraphs(t *testing.T) {
 			for name, raw := range bundle.Files {
 				writeGeneratedFixture(t, filepath.Join(root, name), raw)
 			}
-			_, manifest, err := ManifestFor(bundle)
-			if err != nil {
-				t.Fatal(err)
-			}
+			manifest := legacyManifestFixture(t, bundle)
 			writeGeneratedFixture(t, filepath.Join(root, bundle.ManifestPath), manifest)
 			loaded, err := LoadPlanContext(t.Context(), filepath.Join(root, bundle.PlanPath))
 			if err != nil || !bytes.Equal(mustCanonical(t, loaded), mustCanonical(t, plan)) {
@@ -199,7 +196,7 @@ func TestPlanTreeGraphMigrationSweepsStoredGraphs(t *testing.T) {
 	}
 }
 
-func TestPlanTreeDerivedGraphRequiresManifestIdentity(t *testing.T) {
+func TestPlanTreeDerivedGraphRequiresRegeneration(t *testing.T) {
 	before := githubRuntimePlanFixture(t)
 	after := recompileGitHubStabilityPlan(t, before, func(in *githubStabilityInputs) {
 		in.environment.RunsOn = "ubuntu-22.04"
@@ -211,24 +208,34 @@ func TestPlanTreeDerivedGraphRequiresManifestIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Even an internally consistent replacement tree with matching file hashes
-	// and graphDigest cannot retain the prior manifest's executable identity.
+	// V1 binds the historical Plan identity; v2 deliberately does not.
 	bundle.PlanDigest, err = before.Digest()
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := t.TempDir()
-	for name, raw := range bundle.Files {
-		writeGeneratedFixture(t, filepath.Join(root, name), raw)
-	}
-	_, manifest, err := ManifestFor(bundle)
+	expected, err := RenderGitHub(t.Context(), before)
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeGeneratedFixture(t, filepath.Join(root, bundle.ManifestPath), manifest)
-	_, err = LoadPlanContext(t.Context(), filepath.Join(root, bundle.PlanPath))
-	assertFactoryErrorCode(t, err, e.CodePipelineDrift)
-	if !strings.Contains(err.Error(), "manifest identity") {
-		t.Fatal("replacement did not reach the Plan identity check", err)
+	for _, legacy := range []bool{true, false} {
+		t.Run(map[bool]string{true: "legacy identity", false: "current regeneration"}[legacy], func(t *testing.T) {
+			root := t.TempDir()
+			writePathBundleFixture(t, root, bundle)
+			if legacy {
+				writeGeneratedFixture(t, filepath.Join(root, bundle.ManifestPath), legacyManifestFixture(t, bundle))
+			}
+			loaded, err := LoadPlanContext(t.Context(), filepath.Join(root, bundle.PlanPath))
+			if legacy {
+				assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+				if !strings.Contains(err.Error(), "manifest identity") {
+					t.Fatal("replacement did not reach the legacy Plan identity check", err)
+				}
+				return
+			}
+			if err != nil || !bytes.Equal(mustCanonical(t, loaded), mustCanonical(t, after)) {
+				t.Fatal("internally consistent v2 tree did not reconstruct its actual Plan", err)
+			}
+			assertFactoryErrorCode(t, CheckGeneratedBundle(t.Context(), root, expected), e.CodePipelineDrift)
+		})
 	}
 }

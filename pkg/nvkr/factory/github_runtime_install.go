@@ -138,8 +138,10 @@ func installGitHubRuntimeInputs(ctx context.Context, baseline *Plan, root string
 	return CheckGeneratedBundle(ctx, root, bundle)
 }
 
-// Read only this namespace. Loading authenticates its frozen Plan objects; the
-// remaining manifest members are checked here without projecting a workflow.
+// Read only this namespace. Loading admits its frozen Plan objects. Remaining
+// members retain legacy hash and content-address checks. Path-only fixed members
+// are compared with the rendered candidate before installation, without a second
+// baseline projection.
 func readGitHubRuntimeBaseline(ctx context.Context, baseline *Plan, root string) (*GeneratedBundle, error) {
 	layout := githubLayoutFor(baseline)
 	saved, err := LoadPlanContext(ctx, filepath.Join(root, layout.planPath))
@@ -179,7 +181,8 @@ func readGitHubRuntimeBaseline(ctx context.Context, baseline *Plan, root string)
 			return nil, e.Wrap(e.CodePipelineDrift, err, "reading runtime baseline member")
 		}
 		total += int64(len(raw))
-		if total > maxPlanTreeBytes || pipeline.FileDigest(raw) != member.SHA256 {
+		if total > maxPlanTreeBytes || (member.SHA256 != "" && pipeline.FileDigest(raw) != member.SHA256) ||
+			(isPlanStorePath(member.Path) && !planStoreMatches(member.Path, raw)) {
 			return nil, e.New(e.CodePipelineDrift, "runtime baseline member %q differs from its manifest", member.Path)
 		}
 		bundle.Files[member.Path] = raw
