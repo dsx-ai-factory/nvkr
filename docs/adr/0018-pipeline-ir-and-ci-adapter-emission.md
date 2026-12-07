@@ -142,9 +142,11 @@ against the Plan before use.
 When NVKR runs and finds a missing, oversized or mismatched closure, it fails with `verify-failed` without an
 unverified fetch fallback.
 The closure uses the existing transport archive format and its 64 GiB ceiling. If the provider instance has
-a lower artifact size limit, the owner fails closed. The artifact expires after one day. An ordinary needs edge makes GitLab
-download the artifact before the consumer script starts, so a consumer that runs after expiry fails closed
-through GitLab's own artifact download failure before NVKR runs and cannot report `verify-failed`. In the proposed ADR-21 and ADR-18 child-pipeline layout,
+a lower artifact size limit, the owner fails closed. The generated artifact has `expire_in` set to `1 day`, but
+GitLab can retain the latest pipeline's artifacts longer. Neither closure availability nor storage cleanup
+should be assumed to follow one day. An ordinary needs edge makes GitLab download the artifact before the
+consumer script starts, so an expired or missing owner artifact fails closed through GitLab's own artifact
+download failure before NVKR runs and cannot report `verify-failed`. In the proposed ADR-21 and ADR-18 child-pipeline layout,
 the generated pipeline is self-contained, with no cross-pipeline needs or artifacts. The owner and consumers
 remain in that pipeline and use ordinary needs edges. Logical producer identities and Build Digests remain
 unchanged, and equal digests never authorize sibling reuse. This behavior is proposed and can be described
