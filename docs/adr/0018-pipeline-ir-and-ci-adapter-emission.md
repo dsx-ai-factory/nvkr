@@ -107,12 +107,19 @@ selection and end with refusal. When merge-request events are selected, an open 
 the duplicate push pipeline. Any publication selection additionally requires a protected ref, both in the
 generated rule and through an authenticated exact-branch lookup; a job variable is not protected-branch proof.
 
-In the bridge layout, GitLab sets the child's `CI_PIPELINE_SOURCE` to `parent_pipeline`. The original
-push, web or API source is not visible. The generated child rules admit exactly `parent_pipeline` even
-when `pipelineSources` is omitted. An authored list naming any other source is unsatisfiable and fails
-admission. NVKR relies only on the child's own `workflow:rules`, not on parent rules. The child evaluates
-its own predefined variables for the parent's ref and commit. A child invocation its rules do not admit
-is refused.
+The authored Environment `gitlab.rootLayout`, bound into the Plan, selects `single-include` by default or
+`bridge` and determines the `pipelineSources` default and satisfiable source set. In the bridge layout,
+every parent source reads as `parent_pipeline` in the child. The child admits any parent source the bridge
+rules allow, so operators narrow parent sources with bridge `rules`, for example on `$CI_PIPELINE_SOURCE`.
+The generated child rules admit exactly `parent_pipeline` even when `pipelineSources` is omitted. An authored
+list naming any other source is unsatisfiable and fails admission. The child's own `workflow:rules` remain
+the authority for its admission and evaluate its predefined variables for the parent's ref and commit.
+Without bridge rules the bridge runs on every branch and tag pipeline. When child rules refuse the ref,
+GitLab cannot create an empty child and the trigger job fails with
+"downstream pipeline can not be created, the resulting pipeline would have been empty"
+([GitLab troubleshooting](https://docs.gitlab.com/ci/pipelines/downstream_pipelines_troubleshooting/)).
+Operators who want a green repository pipeline on other refs add bridge `rules` matching the admitted refs,
+so the bridge job is skipped there.
 
 Environment's `gitlab` policy selects an exact HTTPS `/api/v4` endpoint, positive native project ID, API-reader
 credential reference and kind, and one or two native `linux/amd64` / `linux/arm64` runner routes. Each route
@@ -210,8 +217,8 @@ No alternative public lifecycle object is added.
 Both layouts remain proposed for maintainer review. Claim contract coverage only after implementation and
 testing. Any provider acceptance claim requires a real GitLab server and GitLab Runner in Docker executing
 the layout claimed, with native job authentication, original-job artifact transfer and finalization. For
-the bridge, record the child's API source, exact job membership and status mirrored to the bridge. Record
-exact server, runner and source identities and job/Run outcomes, including failure and transport refusals.
+the bridge, record the child's API source, exact job membership and final status and the bridge's resulting
+status. Record exact server, runner and source identities and job/Run outcomes, including failure and transport refusals.
 HTTP fixtures and SDK test doubles do not substitute for real-server evidence.
 
 #### Tekton execution, signing and qualification contract
