@@ -164,18 +164,20 @@ Unnamed development and named production remain separate supported selections.
 
 Execution identity and generated-file ownership are separate. The Plan binds authored inputs and every
 executable operation; workflows retain their exact-byte identity where execution or qualification requires it.
-The target generated-run v2 commit manifest lists each owned file's safe relative path and mode, plus the engine
+The generated-run v2 commit manifest lists each owned file's safe relative path and mode, plus the engine
 and workflow path. It stores no per-file hashes, Plan Digest or workflow digest. It is written last and
 never lists itself. No self-referential identity is permitted.
 
-Phase 2 means the merge-friendly storage change defined in this section. This revision removes the
-committed navigation index and per-job index comments. It includes the v2/v4 readers, on-demand
-`run index` command, merge-gate Plan identity report and index artifact, and merge-equivalence tests.
-These statements describe this revision, not whether it has landed on `main`.
-Writer activation remains a separate held change: generation still emits generated-run v1 with
-per-file hashes and Plan/workflow digests, qualification v1 and Plan tree v3 with `graphDigest`.
+Phase 2 means the merge-friendly storage change defined in this section. This revision implements
+the v2/v4 readers and writers, on-demand `run index` command, merge-gate Plan identity report and
+index artifact, merge-equivalence contracts, and removal of the committed navigation index and
+per-job index comments.
+The [index-removal change](https://github.com/dsx-ai-factory/nvkr/pull/715) has landed on `main`.
+Writer activation in this revision does not establish that the new formats have been externally
+exercised. Before writer activation, generation emits generated-run v1 with per-file hashes
+and Plan/workflow digests, qualification v1 and Plan tree v3 with `graphDigest`.
 The regeneration day is the maintainer-announced date for landing index removal and writer activation
-back to back, then regenerating affected open branches once. Both changes remain held for that date.
+back to back, then regenerating affected open branches once. Writer activation is the remaining rollout step.
 The migration separates the following concerns:
 
 | Record | Phase 2 representation | Preserved guarantee |
@@ -194,7 +196,7 @@ removing that conflict is outside this storage change. Legacy manifests and tree
 original digest checks while their readers remain supported.
 
 GitHub stores that same Plan as a generated file tree.
-The target bundle's small `plan.json` index uses `storage: nvkr-plan-tree-v4`, outside the executable Plan schema.
+The bundle's small `plan.json` index uses `storage: nvkr-plan-tree-v4`, outside the executable Plan schema.
 The loader also admits v1 through v3 trees under their original contracts. New generation retires old
 manifest-owned objects. Like v3, v4 does not store the artifact graph. After admitting and joining the
 stored inputs, the loader derives the graph with the same compiler used by Plan validation. V4 stores
@@ -320,8 +322,8 @@ lower Plan-derived steps without introducing another executable Plan or authored
 The helper-preparation, execution, bootstrap and controlled-transfer
 families appear in the same commit manifest as the top-level workflow and
 Plan. Their exact bytes, safe relative paths and modes participate in regeneration, drift
-checks and prior-manifest retirement. The workflow digest still describes the top-level workflow bytes;
-it is not a substitute for validating the complete manifest-owned execution closure.
+checks and prior-manifest retirement. Workflow byte identity remains an execution concern; the v2
+ownership manifest stores no workflow digest. Validation covers the complete manifest-owned execution closure.
 
 The producer entry workflow is bounded to 500,000 UTF-8 bytes before output work. Shared action interfaces
 and descriptive YAML aliases compact repeated operations without introducing callable producer workflows.

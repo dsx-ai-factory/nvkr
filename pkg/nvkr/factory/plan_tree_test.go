@@ -346,7 +346,7 @@ func TestPlanTreeRejectsMalformedStorage(t *testing.T) {
 		change func(map[string][]byte)
 	}{
 		{"unknown storage", func(files map[string][]byte) {
-			files[planPath] = bytes.ReplaceAll(files[planPath], []byte(planTreeStorage), []byte("unknown"))
+			files[planPath] = bytes.ReplaceAll(files[planPath], []byte(pathListPlanTreeStorage), []byte("unknown"))
 		}},
 		{"duplicate field", func(files map[string][]byte) {
 			files[planPath] = bytes.Replace(files[planPath], []byte("{\n"), []byte("{\n  \"storage\": \"duplicate\",\n"), 1)
@@ -469,6 +469,9 @@ func TestPlanTreeLoadAdmitsOwnInventory(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				if mutation == "manifest digest" {
+					raw = legacyManifestFixture(t, bundle)
+				}
 				if err := os.WriteFile(filepath.Join(root, bundle.ManifestPath), raw, 0644); err != nil {
 					t.Fatal(err)
 				}
@@ -556,8 +559,8 @@ func assertCatalogCandidateTree(t *testing.T, plan *Plan) {
 	if err := json.Unmarshal(root["catalogCandidates"], &candidates); err != nil {
 		t.Fatal(err)
 	}
-	var snapshots planFields
-	if err := json.Unmarshal(root["catalogSnapshots"], &snapshots); err != nil {
+	snapshots, err := joinTreeCatalogs(t.Context(), root["catalogSnapshots"], files, pathListPlanTreeStorage)
+	if err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]bool{plan.CatalogDigest: true}

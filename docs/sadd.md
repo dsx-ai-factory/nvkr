@@ -869,9 +869,11 @@ within one complete Plan, finalizer, Run and Release.
 GitHub stores the complete Plan as a per-bundle index into shared frozen records and byte-exact
 command files. [ADR-21](adr/0021-generated-pipeline-maintenance-and-lifecycle.md#1-the-emitted-pipeline-is-a-generated-artifact-not-an-owned-scaffold)
 owns storage and admission. Loading reconstructs the same canonical Plan before execution;
-Plan and Build identity are unchanged. ADR-21's accepted storage contract will replace stored whole-Plan
+Plan and Build identity are unchanged. ADR-21's storage contract replaces stored whole-Plan
 summaries and per-file checksums with path/mode ownership, recomputed Plan identity and byte-exact
-generation on the required merge-group tree. Legacy formats retain their checksum checks.
+generation on the required merge-group tree. Legacy formats retain their checksum checks, except when
+all owners of a stable shared record are selected and at least one is v2: that record uses path/mode
+ownership, including in a mixed v1/v2 selected set. Replacement bytes must still agree across all owners.
 Navigation is descriptive, reconstructed on demand and retained as a merge-gate artifact. The committed
 navigation index is removed; producer Run attachment remains deferred. ADR-21 records implementation
 status and rollout.
