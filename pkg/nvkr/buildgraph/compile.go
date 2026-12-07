@@ -429,15 +429,7 @@ func rejectUnsupportedMaterialTransports(
 }
 
 func vmRequiresKVM(requirements *execution.Requirements) bool {
-	if requirements == nil {
-		return false
-	}
-	for _, capability := range requirements.Capabilities {
-		if capability.Name == execution.CapabilityKVM && capability.Policy == execution.CapabilityRequired {
-			return true
-		}
-	}
-	return false
+	return execution.RequiresKVM(requirements)
 }
 
 func materialBindings(component catalog.NamedComponent, components map[string]catalog.NamedComponent) []ir.MaterialBinding {

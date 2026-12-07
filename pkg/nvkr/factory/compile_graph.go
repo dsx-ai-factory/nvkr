@@ -87,9 +87,14 @@ func compileArtifactGraph(plan Plan, tools map[string]catalog.ToolPin, packageSp
 			if err := addBuildDataflow(target, nativeUtilityRunner(delivery, platform, runsOn), build.Graph, selected, container, platform, delivery.Publication != nil, nodes, artifacts); err != nil {
 				return ArtifactGraph{}, err
 			}
-			if target.Format == "disk-image" && delivery.Publication != nil {
+			if target.Format == "disk-image" && (delivery.Publication != nil || delivery.GitLab != nil) {
 				if err := admitDiskPublicationProducer(build); err != nil {
 					return ArtifactGraph{}, err
+				}
+				// GitLab retains the raw disk only for in-process observation.
+				// It has no disk evidence or inspection operation.
+				if delivery.GitLab != nil {
+					continue
 				}
 				for _, producer := range build.Graph.Nodes {
 					if producer.Disk != nil {

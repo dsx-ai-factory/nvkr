@@ -160,8 +160,12 @@ func TestCurrentProtectedBranchAndTagAdmission(t *testing.T) {
 				}
 			} else {
 				var coded *e.Error
-				if receipt != nil || !errors.As(err, &coded) || coded.Code != e.CodeVerifyFailed {
-					t.Fatalf("expected no receipt and coded refusal: %v", err)
+				want := e.CodeVerifyFailed
+				if tc.require && !tc.wrongName && !tc.tag && !tc.omitTag && !tc.mismatchRef && !tc.mismatchSource {
+					want = e.CodeEngineCapability
+				}
+				if receipt != nil || !errors.As(err, &coded) || coded.Code != want {
+					t.Fatalf("expected no receipt and %s refusal: %v", want, err)
 				}
 			}
 			if !tc.require && branchHits.Load() != 0 {

@@ -223,3 +223,59 @@ func TestGitLabPipelinePolicyDefaultsAndCertificateIdentity(t *testing.T) {
 		t.Fatalf("CA must bind Environment identity: %v", err)
 	}
 }
+
+func TestGitLabDiskRunnerTags(t *testing.T) {
+	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
+		for _, test := range []struct {
+			name  string
+			tags  []string
+			valid bool
+		}{
+			{"literal", []string{"disk", "native"}, true},
+			{"empty", nil, false}, {"unsorted", []string{"z", "a"}, false}, {"duplicate", []string{"a", "a"}, false},
+			{"too many", strings.Fields("a b c d e f g h i j k l m n o p q"), false},
+			{"variable", []string{"$RUNNER"}, false}, {"backtick", []string{"`runner`"}, false}, {"backslash", []string{"a\\b"}, false},
+			{"control", []string{"a\nb"}, false}, {"whitespace", []string{" disk"}, false}, {"oversize", []string{strings.Repeat("x", 129)}, false},
+		} {
+			t.Run(platform+"/"+test.name, func(t *testing.T) {
+				env := gitlabTestEnvironment()
+				r := env.GitLab.Runners["linux/amd64"]
+				r.Disk = &GitLabDiskRunner{Tags: test.tags}
+				env.GitLab.Runners = map[string]GitLabRunner{platform: r}
+				env.UtilityPlatform = platform
+				err := env.Validate()
+				if test.valid {
+					if err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					var coded *e.Error
+					if !errors.As(err, &coded) || coded.Code != e.CodeInvalidCatalog {
+						t.Fatalf("err=%v", err)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestGitLabDiskRunnerClone(t *testing.T) {
+	env := gitlabTestEnvironment()
+	r := env.GitLab.Runners["linux/amd64"]
+	r.Disk = &GitLabDiskRunner{Tags: []string{"disk"}}
+	env.GitLab.Runners["linux/amd64"] = r
+	clone := env.Clone()
+	clone.GitLab.Runners["linux/amd64"].Disk.Tags[0] = "changed"
+	if env.GitLab.Runners["linux/amd64"].Disk.Tags[0] != "disk" {
+		t.Fatal("clone shares disk tags")
+	}
+}
+
+func TestGitLabDiskRunnerUnknownField(t *testing.T) {
+	raw := []byte(`{"gitlab":{"runners":{"linux/amd64":{"disk":{"tags":["disk"],"privileged":true}}}}}`)
+	_, err := DecodeEnvironment(raw)
+	var coded *e.Error
+	if !errors.As(err, &coded) || coded.Code != e.CodeInvalidCatalog || !strings.Contains(err.Error(), "privileged") {
+		t.Fatalf("unknown disk field admitted: %v", err)
+	}
+}

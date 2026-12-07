@@ -28,6 +28,7 @@ func (observer fakeVMObserver) Open(context.Context, *os.File) (localObservation
 }
 
 type fakeVMLease struct {
+	selectedKVM    *bool
 	facts          ObservedHostFacts
 	reobserveFacts *ObservedHostFacts
 	workspacePath  string
@@ -627,6 +628,42 @@ func TestLocalVMAdmissionPreservesUnavailableKVMReason(t *testing.T) {
 			}
 			if err := admission.Close(); err != nil {
 				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func (lease *fakeVMLease) selectVMKVM(required bool) { lease.selectedKVM = &required }
+
+func TestLocalVMAdmissionObservesResolvedKVM(t *testing.T) {
+	for _, test := range []struct {
+		name               string
+		policy             CapabilityPolicy
+		enabled, available bool
+		want               nvkrerr.Code
+	}{
+		{"required", CapabilityRequired, true, true, ""},
+		{"preferred enabled", CapabilityPreferred, true, true, ""},
+		{"preferred enabled unavailable", CapabilityPreferred, true, false, nvkrerr.CodeEngineCapability},
+		{"preferred disabled", CapabilityPreferred, false, false, ""},
+		{"forbidden", CapabilityForbidden, false, false, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			request := testLocalVMRequest(t, test.policy, test.enabled)
+			lease := testVMLease(t, testVMFacts(test.available))
+			admission, err := admitLocalVM(t.Context(), request, openLocalWorkspace(t), fakeVMObserver{lease: lease})
+			if test.want != "" {
+				if errorCode(err) != test.want || admission != nil || !lease.closed {
+					t.Fatalf("unavailable resolved KVM admitted: %v", err)
+				}
+			} else {
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer admission.Close()
+			}
+			if lease.selectedKVM == nil || *lease.selectedKVM != test.enabled {
+				t.Fatalf("KVM selection=%v, want %t", lease.selectedKVM, test.enabled)
 			}
 		})
 	}

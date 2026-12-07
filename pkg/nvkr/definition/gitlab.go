@@ -55,8 +55,9 @@ func GitLabBranchNameAdmitted(ref string) bool {
 // GitLabRunner declares scheduling selectors and an immutable bootstrap image.
 // Its actual platform, Go installation and runtime remain execution preflights.
 type GitLabRunner struct {
-	Tags           []string `json:"tags"`
-	BootstrapImage string   `json:"bootstrapImage"`
+	Disk           *GitLabDiskRunner `json:"disk,omitempty"`
+	Tags           []string          `json:"tags"`
+	BootstrapImage string            `json:"bootstrapImage"`
 }
 
 func (environment Environment) validateGitLab() error {
@@ -120,22 +121,39 @@ func (environment Environment) validateGitLab() error {
 			return e.New(e.CodeEngineCapability, "GitLab execution platform %q is unsupported", platform)
 		}
 		runner := runners[platform]
-		if len(runner.Tags) == 0 || len(runner.Tags) > 16 {
-			return e.New(e.CodeInvalidCatalog, "GitLab runner %s requires one to sixteen explicit tags", platform)
+		if err := validateGitLabTags(runner.Tags); err != nil {
+			return err
 		}
-		previous := ""
-		for _, tag := range runner.Tags {
-			if tag == "" || len(tag) > 128 || tag <= previous || strings.TrimSpace(tag) != tag ||
-				strings.ContainsAny(tag, "$`\\") || strings.ContainsFunc(tag, unicode.IsControl) {
-				return e.New(e.CodeInvalidCatalog, "GitLab runner tags must be bounded, sorted, unique literal selectors")
+		if runner.Disk != nil {
+			if err := validateGitLabTags(runner.Disk.Tags); err != nil {
+				return err
 			}
-			previous = tag
 		}
 		image, err := name.NewDigest(runner.BootstrapImage, name.StrictValidation)
 		if err != nil || image.Name() != runner.BootstrapImage || !canonical.IsDigest(image.DigestStr()) ||
 			strings.ContainsAny(runner.BootstrapImage, "$\r\n\x00") {
 			return e.New(e.CodeUnpinnedSource, "GitLab runner %s bootstrapImage must be a digest-pinned OCI image", platform)
 		}
+	}
+	return nil
+}
+
+// GitLabDiskRunner selects operator-provisioned runners for every disk build.
+// Tags describe placement and grant no device or isolation authority.
+type GitLabDiskRunner struct {
+	Tags []string `json:"tags"`
+}
+
+func validateGitLabTags(tags []string) error {
+	if len(tags) == 0 || len(tags) > 16 {
+		return e.New(e.CodeInvalidCatalog, "GitLab runner requires one to sixteen explicit tags")
+	}
+	previous := ""
+	for _, tag := range tags {
+		if tag == "" || len(tag) > 128 || tag <= previous || strings.TrimSpace(tag) != tag || strings.ContainsAny(tag, "$`\\") || strings.ContainsFunc(tag, unicode.IsControl) {
+			return e.New(e.CodeInvalidCatalog, "GitLab runner tags must be bounded, sorted, unique literal selectors")
+		}
+		previous = tag
 	}
 	return nil
 }

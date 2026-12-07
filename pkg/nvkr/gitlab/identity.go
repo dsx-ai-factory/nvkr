@@ -384,8 +384,11 @@ func (c *Client) Current(ctx context.Context, id Identity, expectedJobNames []st
 		if err := c.get(ctx, projectPath+"/repository/branches/"+url.PathEscape(id.Ref), c.readKind, c.readCredential, &branch); err != nil {
 			return nil, err
 		}
-		if branch.Name != id.Ref || branch.Protected == nil || !*branch.Protected {
-			return nil, e.New(e.CodeVerifyFailed, "GitLab publication requires an authenticated protected branch")
+		if branch.Name != id.Ref || branch.Protected == nil {
+			return nil, e.New(e.CodeVerifyFailed, "GitLab protected-branch response does not match the exact branch")
+		}
+		if !*branch.Protected {
+			return nil, e.New(e.CodeEngineCapability, "GitLab execution requires an authenticated protected branch")
 		}
 	}
 	found, pages, err := c.currentJobs(ctx, id, self, expected)

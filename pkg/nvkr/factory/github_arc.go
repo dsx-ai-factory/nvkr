@@ -9,7 +9,6 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/development"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
@@ -156,7 +155,7 @@ func admitSharedExecutionRequirements(plan *Plan, adapter string) error {
 			if platform != build.Platform || platform != instruction.ToolchainPlatform ||
 				binding.Class.RunsOn != githubARCRunner(platform) || githubARCRunner(platform) == "" ||
 				len(instruction.Requirements.Capabilities) != 1 ||
-				instruction.Requirements.Capabilities[0] != (execution.CapabilityRequirement{Name: execution.CapabilityKVM, Policy: execution.CapabilityRequired}) {
+				!instructionRequiresKVM(instruction) {
 				return deny()
 			}
 			// Production inputs use transportable immutable OCI references, never
