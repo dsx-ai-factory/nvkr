@@ -133,6 +133,20 @@ Non-root build images must supply working `id -u` / `id -g` for Runner's native 
 The switch does not itself force a particular umask: a nonstandard helper or repository policy still fails
 the exact mode check. Source acquisition and artifacts continue through their existing owning boundaries.
 
+The proposed GitLab adapter deterministically selects a fetch owner from the current Plan for each repository,
+commit, tree, vendor specification and native platform, using the GitHub shared source seed keys. The owner
+keeps its own admission and publishes the source closure and receipt as a bounded same-Run artifact. Each
+consumer admits its own source environment and verifies the receipt and tree against the Plan before use.
+A missing, oversized or mismatched closure fails with `verify-failed` without an unverified fetch fallback.
+The closure uses the existing transport archive format and its 64 GiB ceiling. If the provider instance has
+a lower artifact size limit, the owner fails closed. The artifact expires after one day, so a consumer that
+runs after expiry fails closed with `verify-failed`. In the proposed ADR-21 and ADR-18 child-pipeline layout,
+the generated pipeline is self-contained, with no cross-pipeline needs or artifacts. The owner and consumers
+remain in that pipeline and use ordinary needs edges. Logical producer identities and Build Digests remain
+unchanged, and equal digests never authorize sibling reuse. This behavior is proposed and can be described
+as contract-tested only after implementation. Provider acceptance remains subject to the real-server and
+Runner evidence requirement below.
+
 ADR-21 owns the fixed generated include and operator-owned root pipeline. Native GitLab pipeline invocation
 does not become a GitHub dispatch event, and no generated cron, trigger API or callable producer interface is
 added. Debug trace/service modes are refused by workflow rules. At most 256 operations and 50 native needs

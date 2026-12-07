@@ -53,6 +53,10 @@ complete returned byte closure under ADR-20. This route stays unsigned and `stat
 after publication; neither provider authentication nor byte integrity supplies signing or qualification authority.
 ADR-21 separates the fixed generated include namespace from the operator-owned root pipeline.
 
+The proposed GitLab source sharing selects a deterministic owner for each pinned source and vendor closure
+on a native platform. Consumers verify its bounded same-Run artifact against the Plan and fail closed if it
+is unavailable or invalid, while producer identities and Build Digests stay unchanged.
+
 The tool and its catalogs are separate products: the tool owns resolution and verification rules; catalogs
 provide reusable component producers and pins, including tool releases and GitHub actions.
 Explicit digest-pinned fragments share authored declarations before resolution; each catalog retains its own

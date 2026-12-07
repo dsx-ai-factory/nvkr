@@ -298,6 +298,9 @@ The proposed GitLab ordinary unsigned profile uses explicit native runner policy
 original artifact carriers through its selected provider API. Its complete Plan, required outputs and shared
 lifecycle owners remain unchanged; provider authentication grants no signing or stronger evidence lane.
 Its generated include has a fixed ownership namespace, separate from the operator-owned root pipeline.
+The proposed profile shares each pinned source and vendor closure through a deterministic owner on each
+native platform. Consumers verify the bounded same-Run artifact against the Plan and fail closed if it is
+unavailable or invalid, without changing producer identities or Build Digests.
 The GitHub entry workflow, Plan and shared composite templates share one ownership manifest and
 byte-exact drift gate. Actions expose fixed semantic interfaces for Plan operations; grouped work repeats those
 interfaces without generating group-size or output-count variants. Named invocation parameters are recomputed
