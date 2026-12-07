@@ -235,6 +235,10 @@ func admitLiveEnvironment(env []string) error {
 	// factory/github.go:679: return map[string]string{"NVKR_CREDENTIAL": "${{ secrets." + secret + " }}", "NVKR_REGISTRY_USER": user}, nil
 	// qualification/generate.go:309: fmt.Fprintln(&top, "          NVKR_CI_STORAGE_TOKEN: ${{ secrets.NVKR_CI_STORAGE_READ_TOKEN }}")
 	// qualification/generate.go:310: fmt.Fprintln(&top, "          NVKR_CI_STORAGE_USER: ${{ vars.NVKR_CI_STORAGE_READ_USER }}")
+	// qualification/generate.go:305,307 exports "NVKR_GITHUB_TOKEN: ${{ github.token }}",
+	// "NVKR_REGISTRY_USER: ${{ vars.NVKR_DEV_REGISTRY_WRITE_USER }}" / "NVKR_REGISTRY_USER: ${{ vars.NVKR_REGISTRY_WRITE_USER }}",
+	// "NVKR_REGISTRY_PASSWORD: ${{ secrets.NVKR_DEV_REGISTRY_WRITE }}" / "NVKR_REGISTRY_PASSWORD: ${{ secrets.NVKR_REGISTRY_WRITE }}".
+	// factory/source_fetch.go:189: strings.HasPrefix(key, "NVKR_PIN_SOURCE_TOKEN_") || strings.HasPrefix(key, "ACTIONS_ID_TOKEN_")
 	for _, entry := range env {
 		name, _, _ := strings.Cut(entry, "=")
 		name = strings.ToUpper(name)
@@ -244,6 +248,8 @@ func admitLiveEnvironment(env []string) error {
 			strings.HasPrefix(name, "COSIGN_"), strings.HasPrefix(name, "SIGSTORE_"), strings.HasPrefix(name, "TUF_"),
 			name == "ACTIONS_ID_TOKEN_REQUEST_URL", name == "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
 			name == "NVKR_CI_STORAGE_TOKEN", name == "NVKR_CI_STORAGE_USER",
+			name == "NVKR_GITHUB_TOKEN", name == "NVKR_REGISTRY_PASSWORD", name == "NVKR_REGISTRY_USER",
+			strings.HasPrefix(name, "NVKR_PIN_SOURCE_TOKEN_"),
 			name == "NVKR_CREDENTIAL", name == "GITHUB_TOKEN", name == "GH_TOKEN", name == "DOCKER_CONFIG", name == "REGISTRY_AUTH_FILE":
 			return e.New(e.CodeEngineCapability, "observation: ambient proxy, Kubernetes overrides or signing/publication credentials are present")
 		}

@@ -155,6 +155,9 @@ func (c *liveClient) pageSize() string                { return strconv.FormatInt
 func (c *liveClient) ready(ctx context.Context) error { return c.guard.ready(ctx) }
 
 func (c *liveClient) get(ctx context.Context, path string, query map[string]string, kind string, out any) error {
+	c.guard.mu.Lock()
+	c.guard.status = 0
+	c.guard.mu.Unlock()
 	if err := c.ready(ctx); err != nil {
 		return err
 	}
@@ -263,8 +266,7 @@ func (g *liveRoundTripper) ready(ctx context.Context) error {
 		return g.failure
 	}
 	if g.requests >= g.budgets.MaxRequests {
-		g.failure = newLiveBudgetError("requests")
-		return g.failure
+		return newLiveBudgetError("requests")
 	}
 	if g.bytes >= g.budgets.MaxBytes {
 		g.failure = newLiveBudgetError("bytes")
@@ -352,10 +354,8 @@ func (g *liveRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) 
 	g.mu.Lock()
 	// Reserve atomically even if the transport is called concurrently.
 	if g.requests >= g.budgets.MaxRequests {
-		g.failure = newLiveBudgetError("requests")
-		err := g.failure
 		g.mu.Unlock()
-		return nil, err
+		return nil, newLiveBudgetError("requests")
 	}
 	g.requests++
 	g.status = 0
@@ -381,33 +381,22 @@ func (g *liveRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) 
 		if resp.StatusCode >= http.StatusInternalServerError {
 			return nil, errors.New("API response is not application/json")
 		}
-		failure := liveFailure("API response is not application/json")
-		g.mu.Lock()
-		g.failure = failure
-		g.mu.Unlock()
-		return nil, failure
+		return nil, liveFailure("API response is not application/json")
 	}
 	// Validate every attempt, including a response client-go will retry.
 	body := &liveBody{ReadCloser: resp.Body, guard: g}
 	raw, err := io.ReadAll(body)
 	_ = body.Close()
 	if err != nil {
-		if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-			g.mu.Lock()
-			if g.failure == nil {
-				g.failure = liveFailure("API read refused")
-			}
-			err = g.failure
-			g.mu.Unlock()
+		if (resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices) && g.failed() == nil {
+			// Hide EOF from client-go so a refused read cannot be retried into
+			// success. get maps this read's status after checking its deadline.
+			err = errors.New("API response body interrupted")
 		}
 		return nil, err
 	}
 	if err = canonical.ValidateJSONDocument(raw); err != nil {
-		failure := liveFailure("malformed API JSON")
-		g.mu.Lock()
-		g.failure = failure
-		g.mu.Unlock()
-		return nil, failure
+		return nil, liveFailure("malformed API JSON")
 	}
 	resp.Body = io.NopCloser(bytes.NewReader(raw))
 	return resp, nil

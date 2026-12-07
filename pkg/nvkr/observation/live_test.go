@@ -441,7 +441,7 @@ func TestCollectLiveRedirect(t *testing.T) {
 }
 
 func TestCollectLiveEnvironmentRefusals(t *testing.T) {
-	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "https_proxy", "KUBE_CLIENT_BACKOFF_BASE", "KUBE_FEATURE_WatchListClient", "COSIGN_PASSWORD", "SIGSTORE_TEST", "TUF_TEST", "ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN", "NVKR_CREDENTIAL", "NVKR_CI_STORAGE_TOKEN", "NVKR_CI_STORAGE_USER", "GITHUB_TOKEN", "GH_TOKEN", "DOCKER_CONFIG", "REGISTRY_AUTH_FILE"} {
+	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "https_proxy", "KUBE_CLIENT_BACKOFF_BASE", "KUBE_FEATURE_WatchListClient", "COSIGN_PASSWORD", "SIGSTORE_TEST", "TUF_TEST", "ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN", "NVKR_CREDENTIAL", "NVKR_CI_STORAGE_TOKEN", "NVKR_CI_STORAGE_USER", "NVKR_GITHUB_TOKEN", "NVKR_REGISTRY_PASSWORD", "NVKR_REGISTRY_USER", "NVKR_PIN_SOURCE_TOKEN_", "NVKR_PIN_SOURCE_TOKEN_TEST", "GITHUB_TOKEN", "GH_TOKEN", "DOCKER_CONFIG", "REGISTRY_AUTH_FILE"} {
 		for _, value := range []string{"", "synthetic-value"} {
 			t.Run(name+"/"+value, func(t *testing.T) {
 				api := newTestLiveAPI(t, "token", nil)
@@ -657,7 +657,7 @@ func TestCollectLiveTruncatedFailure(t *testing.T) {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			var attempts atomic.Int64
 			api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
-				if r.URL.Path != "/api/v1/nodes" {
+				if r.URL.Path != "/api/v1/namespaces/ns-a/pods" {
 					return false
 				}
 				if attempts.Add(1) == 1 {
@@ -665,13 +665,44 @@ func TestCollectLiveTruncatedFailure(t *testing.T) {
 					testJSON(w, status, fmt.Sprintf(`{"kind":"Status","code":%d}`, status))
 					return true
 				}
-				testJSON(w, 200, liveNodeList)
+				testJSON(w, 200, livePodList(livePod("ns-a", "pod-1", digestA), ""))
 				return true
 			})
+			api.opts.Scope.Namespaces = []string{"ns-a", "ns-b"}
 			snap, err := CollectLive(context.Background(), api.opts)
-			assertLiveCode(t, err, e.CodeFetchFailed)
-			if e.Retryable(err) || attempts.Load() != 1 || snap == nil || snap.Coverage == CoverageComplete || !slices.Contains(snap.Gaps, Gap{Code: GapLiveRead, Detail: "nodes"}) {
+			code := e.CodeFetchFailed
+			if status >= 500 {
+				code = e.CodeUnavailable
+			}
+			assertLiveCode(t, err, code)
+			if e.Retryable(err) != (status >= 500) || attempts.Load() != 1 || snap == nil || snap.Coverage != CoveragePartial || len(snap.Containers) != 1 || snap.Containers[0].Namespace != "ns-b" || api.hitCount() != 5 || !slices.Contains(snap.Gaps, Gap{Code: GapLiveRead, Detail: "namespace ns-a"}) {
 				t.Fatalf("truncated failure retried or lost: attempts=%d snapshot=%+v", attempts.Load(), snap)
+			}
+		})
+	}
+}
+
+func TestCollectLiveNon2xxBodyDeadline(t *testing.T) {
+	for _, status := range []int{403, 503} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			var attempts atomic.Int64
+			api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
+				if r.URL.Path != "/api/v1/namespaces/ns-a/pods" {
+					return false
+				}
+				attempts.Add(1)
+				w.Header().Set("Content-Length", "1024")
+				testJSON(w, status, `{"kind":"Status"`)
+				w.(http.Flusher).Flush()
+				<-r.Context().Done()
+				return true
+			})
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			snap, err := CollectLive(ctx, api.opts)
+			assertLiveCode(t, err, e.CodeTimeout)
+			if !errors.Is(ctx.Err(), context.DeadlineExceeded) || attempts.Load() != 1 || snap == nil || snap.Coverage != CoveragePartial {
+				t.Fatalf("body deadline lost: attempts=%d snapshot=%+v", attempts.Load(), snap)
 			}
 		})
 	}
@@ -1289,7 +1320,7 @@ func TestLiveRetryResponseBytesAndWarnings(t *testing.T) {
 func TestLiveJSONValidationOnRetry(t *testing.T) {
 	var attempts atomic.Int64
 	api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
-		if r.URL.Path != "/api/v1/nodes" {
+		if r.URL.Path != "/api/v1/namespaces/ns-a/pods" {
 			return false
 		}
 		attempts.Add(1)
@@ -1299,7 +1330,7 @@ func TestLiveJSONValidationOnRetry(t *testing.T) {
 	})
 	snap, err := CollectLive(context.Background(), api.opts)
 	assertLiveCode(t, err, e.CodeFetchFailed)
-	if snap == nil || snap.Coverage != CoverageUnavailable || attempts.Load() != 1 {
+	if snap == nil || snap.Coverage != CoveragePartial || attempts.Load() != 1 {
 		t.Fatal("ambiguous retry response accepted")
 	}
 }
@@ -1776,13 +1807,13 @@ func TestCollectLiveNonJSONStatus(t *testing.T) {
 			})
 			api.opts.Scope.Namespaces = []string{"ns-a", "ns-b"}
 			snap, err := CollectLive(context.Background(), api.opts)
-			code, count := e.CodeFetchFailed, 0
+			code := e.CodeFetchFailed
 			if status >= 500 {
-				code, count = e.CodeUnavailable, 1
+				code = e.CodeUnavailable
 			}
 			assertLiveCode(t, err, code)
-			if snap == nil || snap.Coverage != CoveragePartial || len(snap.Containers) != count || later.Load() != int64(count) {
-				t.Fatalf("wrong sticky failure or lost later namespace: %+v", snap)
+			if snap == nil || snap.Coverage != CoveragePartial || len(snap.Containers) != 1 || later.Load() != 1 {
+				t.Fatalf("wrong failure or lost later namespace: %+v", snap)
 			}
 		})
 	}
