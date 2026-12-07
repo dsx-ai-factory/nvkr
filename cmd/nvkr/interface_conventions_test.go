@@ -27,8 +27,6 @@ var interfaceExceptions = map[string]string{
 
 	"explain | R04 | --json": "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
 
-	"run check-artifacts | R03 | --policy": "P10: qualification policy",
-
 	"run inspect | R04 | --json": "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
 
 	"run list | R04 | --json": "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
@@ -36,10 +34,6 @@ var interfaceExceptions = map[string]string{
 	"run local | R04 | --json": "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
 
 	"run plan | R04 | --json": "P11: boolean compatibility; TestJSONFormatMigration covers conversion",
-
-	"run qualify | R03 | --policy": "P10: qualification policy",
-
-	"run qualify-local | R03 | --policy": "P10: qualification policy",
 }
 
 func TestInterfaceConventions(t *testing.T) {

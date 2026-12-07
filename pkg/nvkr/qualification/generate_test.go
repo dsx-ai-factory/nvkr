@@ -148,9 +148,9 @@ func TestQualificationGeneratedCommandsOwnStepProcess(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, command := range []struct{ workflow, job, name string }{
-				{policy.QualificationWorkflow, "qualify", "qualify"},
-				{policy.Smoke.Workflow, "native", "smoke-worker"},
+			for _, command := range []struct{ workflow, job, name, policyFlag string }{
+				{policy.QualificationWorkflow, "qualify", "qualify", "--qualification-policy"},
+				{policy.Smoke.Workflow, "native", "smoke-worker", "--policy"},
 			} {
 				workflow := decodeQualificationWorkflow(t, bundle.files[command.workflow])
 				if workflow.Jobs[command.job].Timeout != 90 {
@@ -158,12 +158,12 @@ func TestQualificationGeneratedCommandsOwnStepProcess(t *testing.T) {
 				}
 				found := 0
 				for _, step := range workflow.Jobs[command.job].Steps {
-					if !strings.Contains(step.Run, "./nvkr-exec run "+command.name+" --policy ") {
+					if !strings.Contains(step.Run, "./nvkr-exec run "+command.name+" "+command.policyFlag+" ") {
 						continue
 					}
 					found++
 					lines := strings.Split(strings.TrimSpace(step.Run), "\n")
-					want := "exec ./nvkr-exec run " + command.name + " --policy 'qualification.yaml'"
+					want := "exec ./nvkr-exec run " + command.name + " " + command.policyFlag + " 'qualification.yaml'"
 					if !policy.Source.Development && command.name == "qualify" {
 						want += ` --issue-manifest --out ".nvkr/qualification-outcome/outcome-${GITHUB_RUN_ATTEMPT}.json"`
 					}
@@ -221,7 +221,7 @@ func TestQualificationGenerationOutcomeUpload(t *testing.T) {
 				t.Fatal("the outcome steps must directly follow the owner command and end the job")
 			}
 			lines := strings.Split(strings.TrimSpace(qualify.Steps[owner].Run), "\n")
-			if lines[len(lines)-1] != `exec ./nvkr-exec run qualify --policy 'qualification.yaml' --issue-manifest --out "`+file+`"` {
+			if lines[len(lines)-1] != `exec ./nvkr-exec run qualify --qualification-policy 'qualification.yaml' --issue-manifest --out "`+file+`"` {
 				t.Fatalf("owner command is %q", lines[len(lines)-1])
 			}
 			presence, upload := qualify.Steps[owner+1], qualify.Steps[owner+2]
@@ -330,7 +330,7 @@ func TestQualificationGenerationWorkflowContract(t *testing.T) {
 			}
 			if _, ok := step.Env["NVKR_PIN_SOURCE_TOKEN_0"]; ok {
 				scoped++
-				if !strings.Contains(step.Run, "./nvkr-exec run ") || !strings.Contains(step.Run, "--policy 'qualification.yaml'") {
+				if !strings.Contains(step.Run, "./nvkr-exec run ") || !(strings.Contains(step.Run, "run qualify --qualification-policy 'qualification.yaml'") || strings.Contains(step.Run, "run smoke-worker --policy 'qualification.yaml'")) {
 					t.Fatal("source credential escaped owner invocation")
 				}
 				if step.Env["GIT_CONFIG_GLOBAL"] != "/dev/null" || step.Env["GIT_CONFIG_NOSYSTEM"] != "1" {
@@ -353,7 +353,7 @@ func TestQualificationGenerationWorkflowContract(t *testing.T) {
 	for _, step := range final.Steps {
 		if strings.Contains(step.Run, "./nvkr-exec run qualify ") {
 			manifestCalls++
-			if !strings.Contains(step.Run, "--policy 'qualification.yaml' --issue-manifest") || step.ContinueOnError {
+			if !strings.Contains(step.Run, "--qualification-policy 'qualification.yaml' --issue-manifest") || step.ContinueOnError {
 				t.Fatal("production qualification must require manifest issuance under the same independent policy")
 			}
 		}

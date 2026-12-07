@@ -449,7 +449,8 @@ AICR resolution. Bundles contain references, including one image-index reference
 not chart or image bytes. AICR runs offline without credentials; the rest of the Run and downstream installs
 use their separately scoped credentials. Values can name Secrets but cannot contain secret values.
 
-The in-Run runtime binding route is also implemented.
+The Run-built runtime route is implemented; [runtime evidence](https://github.com/dsx-ai-factory/nvkr/pull/651)
+records its execution scope.
 
 ## Build tools and version stamps
 

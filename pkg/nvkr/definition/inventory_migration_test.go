@@ -50,3 +50,29 @@ func TestInventoryAuthoredMigration(t *testing.T) {
 		t.Fatal("ordinary output retained legacy composite identity")
 	}
 }
+
+func TestCompositeInventoryFormsCannotCoexist(t *testing.T) {
+	_, composite := compositeDerivedFixture(t)
+	composite.Outputs = []DefinitionOutput{{Name: "inventory", Platform: "linux/amd64", Format: OutputBundle, Catalog: &Catalog{Base: "../catalog"}, Components: []string{"inventory"}}}
+	for _, check := range []struct {
+		name string
+		run  func() error
+	}{
+		{"validate", composite.Validate},
+		{"digest", func() error { _, err := composite.Digest(); return err }},
+	} {
+		t.Run(check.name, func(t *testing.T) { requireCode(t, check.run(), e.CodeInvalidCatalog) })
+	}
+}
+
+func TestPinCompositeRejectsRetiredInventory(t *testing.T) {
+	for _, check := range []bool{false, true} {
+		root, composite := compositeDerivedFixture(t)
+		writeCompositeFile(t, filepath.Join(root, "defs", "composite.yaml"), composite)
+		report, err := PinComposite(t.Context(), root, "defs/composite.yaml", check)
+		requireCode(t, err, e.CodeInvalidCatalog)
+		if report.Written {
+			t.Fatal("retired composite was rewritten")
+		}
+	}
+}
