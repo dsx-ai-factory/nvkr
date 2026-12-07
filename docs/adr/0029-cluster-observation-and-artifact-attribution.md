@@ -84,10 +84,11 @@ AICR's `GetKubeClientWithConfig` and image collector are not used for these read
 Alternatives considered, and AICR's client owner stays with the later inventory and agent routes under §4.
 
 The live client links only client-go `rest`, `util/flowcontrol` and the `k8s.io/api` core types, not the typed
-clientset or AICR client packages. client-go, `k8s.io/api` and `k8s.io/apimachinery` use the AICR-aligned
-v0.37.x line. The owner admits client-go, the standard Kubernetes client library, which AICR ships and which
-arrives transitively through the requested AICR import. Its license is Apache-2.0. The pull request that adds
-the dependency records its pinned module version, license and security review.
+clientset or AICR client packages. The ADR-29 decider admits client-go because it is the standard Kubernetes
+client library and is licensed under Apache-2.0. AICR also uses it. This admission does not depend on the
+open decision on AICR Go-library imports. The pull request that implements the client adds client-go at
+v0.37.3 and raises `k8s.io/api` and `k8s.io/apimachinery` to v0.37.3, matching AICR's pins. It records the
+pin, license and security review.
 
 ### 3. Make collection scope and gaps visible
 
@@ -195,7 +196,7 @@ extracted executables use file comparison. Container imageID checks cannot cover
 - **Run conformance to gather cluster facts:** unnecessarily couples information gathering to tests and mutations.
 - **Held pinned AICR executable (ADR-27/28):** useful for build producers, but adds a subprocess/tool-acquisition
   and serialization boundary to this typed Go integration. Not selected for observation; reconsider explicitly if dependency admission fails.
-- **Adapt AICR source:** the route taken for the captured-snapshot reader. NVKR
+- **Adapt AICR source:** the contribution-policy route, and the one taken for the captured-snapshot reader. NVKR
   decodes its own allowlisted projection of AICR's snapshot format, contract-tested against a named collector
   output, without an import exception for the reader. An import exception is still requested for `inventory.Read`
   and `CollectSnapshot`. Copied helpers carry the AICR commit they were checked against.
