@@ -67,7 +67,7 @@ func TestLaptopInstallerToolsContract(t *testing.T) {
 				len(plan.LifecycleOutputs) != 1 || plan.LifecycleOutputs[0].Name != "installer-tools-arm64" {
 				t.Fatal("tools must be one complete five-component executable bundle")
 			}
-			versions := map[string]string{"clusterctl": "v1.13.6", "helm": "v4.2.4", "kind": "v0.32.0", "kubectl": "v1.36.0", "oras": "v1.3.3"}
+			versions := map[string]string{"clusterctl": "v1.13.6", "helm": "v4.2.4", "kind": "v0.32.0", "kubectl": "v1.36.0", "oras": "v1.3.6"}
 			for _, component := range plan.Builds[0].ResolvedComponents {
 				if component.Tag != versions[strings.TrimSuffix(component.Name, "-installer-local")] || !component.FromSource || component.Prebuilt != nil ||
 					component.OutputType != "raw" || component.ArtifactPath != "nvkr-output/"+strings.TrimSuffix(component.Name, "-installer-local") {
@@ -108,7 +108,7 @@ func TestLaptopInstallerToolsContract(t *testing.T) {
 				case ir.KindBuild:
 					producers++
 					if node.BuilderType != ir.BuilderOCIHermetic || node.Network != ir.NetworkNone || !node.SourceReadOnly ||
-						node.Toolchain != "docker.io/library/golang@sha256:2bcff0c6ad6e8c5353e8c0d5c7f17bfcc87d667d0169615e34db1acc0db985b9" {
+						node.Toolchain != "docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34" {
 						t.Fatal("prepared tools must build offline in the exact native compiler image")
 					}
 					command := strings.Join(node.Command, " ")

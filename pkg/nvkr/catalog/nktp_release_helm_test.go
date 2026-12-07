@@ -62,7 +62,7 @@ case "$1" in
     done ;;
   package)
     [ "$NVKR_FAILURE" != package ] || exit 43
-    [ "$*" = 'package nktp --destination=charts/' ] || exit 46
+    [ "$*" = 'package nktp --version=0.1.0 --app-version=nktp/v0.1.0 --destination=charts/' ] || exit 46
     mkdir -p charts
     printf 'synthetic packaged chart\n' > charts/nktp-0.1.0.tgz ;;
   *) exit 47 ;;
@@ -145,7 +145,7 @@ fi
 					t.Fatal(err)
 				}
 				calls, err := os.ReadFile(filepath.Join(root, "calls"))
-				if err != nil || !strings.Contains(string(calls), ".nvkr-tools/helm package nktp --destination=charts/\n") {
+				if err != nil || !strings.Contains(string(calls), ".nvkr-tools/helm package nktp --version=0.1.0 --app-version=nktp/v0.1.0 --destination=charts/\n") {
 					t.Fatal("packaging did not execute the retained path", err)
 				}
 			}

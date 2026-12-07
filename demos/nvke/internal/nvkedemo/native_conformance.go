@@ -249,8 +249,7 @@ func (s *nativeSiteAttempt) runConformance(ctx context.Context, runner Runner, t
 	if err := os.Mkdir(scratch, 0700); err != nil {
 		return err
 	}
-	invocation := nativeConformanceInvocation(runner, cfg.repository, scratch)
-	raw, runErr := invocation.Capture(ctx, []string{cfg.nvkr, "validate", "--validation-config", profilePath, "--workspace", reports}, "tenant-conformance", 0)
+	raw, runErr := captureNativeConformance(ctx, runner, *cfg, scratch, profilePath, reports)
 	// Capture stdout even when the harness exits unsuccessfully. The original
 	// reports are retained by NVKR; this wrapper does not rewrite their verdicts.
 	if len(raw) > 0 {
@@ -268,6 +267,11 @@ func (s *nativeSiteAttempt) runConformance(ctx context.Context, runner Runner, t
 		fmt.Fprintf(runner.Progress, "Conformance execution and report capture completed. Original results: %s\n", reports)
 	}
 	return nil
+}
+
+func captureNativeConformance(ctx context.Context, runner Runner, cfg nativeConformanceConfig, scratch, profilePath, reports string) ([]byte, error) {
+	invocation := nativeConformanceInvocation(runner, cfg.repository, scratch)
+	return invocation.Capture(ctx, []string{cfg.nvkr, "test", "--validation-config", profilePath, "--workspace", reports}, "tenant-conformance", 0)
 }
 
 func nativeConformanceInvocation(runner Runner, repository, scratch string) Runner {

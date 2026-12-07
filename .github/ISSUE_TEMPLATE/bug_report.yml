@@ -130,7 +130,7 @@ body:
       description: Paste the exact CLI command(s) that triggered the issue. Redact credentials, secrets, and private hostnames, including tokens in URLs.
       placeholder: |
         ```bash
-        nvkr resolve --data path/to/catalog --component kubectl --platform linux/amd64
+        nvkr resolve --catalog path/to/catalog --component kubectl --platform linux/amd64
         ```
     validations:
       required: false

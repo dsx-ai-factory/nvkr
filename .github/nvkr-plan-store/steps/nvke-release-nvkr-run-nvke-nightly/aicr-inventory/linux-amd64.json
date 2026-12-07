@@ -1,6 +1,6 @@
 {
-  "buildDigest": "sha256:8b78cbaeb1b1daa6b1c4c0e1b101d127aede0d1d101d1ffdfb425a64ab1d2efb",
-  "catalogDigest": "sha256:d3734481c55c59d2e58ed45f3a184b0f6775af191aae1c6aeb71bf8823893a50",
+  "buildDigest": "sha256:4097eed7da600799c050ae0df65d308a027a9dc5be5481211c44672d82489dc4",
+  "catalogDigest": "sha256:7d80974a0646fef7bdb7a2d7dcf15d4d3919d3d487404cbc7c133b8dc27e53c7",
   "components": [
     "aicr-inventory"
   ],
@@ -20,7 +20,7 @@
               "output": "controller-chart"
             },
             {
-              "buildDigest": "sha256:13f79b9767087322fbc44ac5cb60892e68eeb622ecbd978d41fe34e00aa57fad",
+              "buildDigest": "sha256:4bfb6ce478f1b0c31e76ab85d50e585cd86c3f778a99fbdeff29badb55f2096a",
               "kind": "helm-oci",
               "name": "nktp",
               "output": "nktp"

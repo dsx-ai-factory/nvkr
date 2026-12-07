@@ -5,6 +5,7 @@ package delivery
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"math"
 	"slices"
@@ -157,10 +158,11 @@ func WithBootPhase(ctx context.Context, request BootPhaseRequest, options S3Obje
 	if _, err := admitObjectOptions(options); err != nil {
 		return err
 	}
-	return withBootPhase(ctx, request, credential, func(ctx context.Context) (ObjectStore, error) { return newS3ObjectStore(ctx, options) }, work)
+	// The operator's run-time CA, when set, also anchors the serving origin.
+	return withBootPhase(ctx, request, credential, options.RootCAs, func(ctx context.Context) (ObjectStore, error) { return newS3ObjectStore(ctx, options) }, work)
 }
 
-func withBootPhase(ctx context.Context, request BootPhaseRequest, credential BootReaderCredential,
+func withBootPhase(ctx context.Context, request BootPhaseRequest, credential BootReaderCredential, roots *x509.CertPool,
 	open func(context.Context) (ObjectStore, error), work func(context.Context, *BootPhase) error,
 ) (resultErr error) {
 	if err := deliveryContext(ctx); err != nil {
@@ -182,7 +184,7 @@ func withBootPhase(ctx context.Context, request BootPhaseRequest, credential Boo
 	if err != nil {
 		return err
 	}
-	reader, err := newBootServingClient(bounded, serving, credential, timeout)
+	reader, err := newBootServingClient(bounded, serving, credential, roots, timeout)
 	if err != nil {
 		return err
 	}

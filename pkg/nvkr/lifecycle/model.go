@@ -209,6 +209,10 @@ func (policy VerificationPolicy) Validate() error {
 		if strings.TrimSpace(policy.IdentityRegexp) == "" || strings.TrimSpace(policy.Issuer) == "" {
 			return e.New(e.CodeTrustPolicyMissing, "pipeline-attested verification requires identity and issuer")
 		}
+		// A local profile key names only the local execution lane.
+		if policy.KeyIdentity == definition.LocalKeyIdentity {
+			return e.New(e.CodeTrustPolicyMissing, "pipeline-attested verification cannot trust the local publication key identity")
+		}
 		if _, err := regexp.Compile(policy.IdentityRegexp); err != nil {
 			return e.Wrap(e.CodeTrustPolicyMissing, err, "compiling verification identity policy")
 		}
@@ -217,8 +221,14 @@ func (policy VerificationPolicy) Validate() error {
 		if policy.Scope != ScopeArtifactPublication && policy.Scope != ScopeSelectedBootArtifacts {
 			return e.New(e.CodeTrustPolicyMissing, "local execution verification is limited to artifact publication scopes, never release")
 		}
-		// The local signer, its consumer and the builder cross-check land together.
-		return e.New(e.CodeEngineCapability, "local execution verification is not implemented")
+		if policy.PublicKey == "" {
+			return e.New(e.CodeEngineCapability, "local execution keyless verification is not implemented")
+		}
+		// The key block above already bound the identity regexp to KeyIdentity.
+		if policy.KeyIdentity != definition.LocalKeyIdentity || policy.Issuer != definition.LocalKeyIssuer {
+			return e.New(e.CodeTrustPolicyMissing, "local execution verification requires the fixed local key identity and issuer")
+		}
+		return nil
 	default:
 		return e.New(e.CodeTrustPolicyMissing, "verification policy lane %q is unsupported", policy.Lane)
 	}

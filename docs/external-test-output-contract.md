@@ -51,18 +51,22 @@ coverage or judge results passing. A format label is not a validity claim.
 
 ## Run configured diagnostic checks
 
-`nvkr validate` delegates through SDK `Client.Validate` to `validation.RunFiles`. No argument runs
+`nvkr test` delegates through SDK `Client.Test` to `validation.RunFiles`. No argument runs
 the profile's configured supported checks; one positional name selects that configured check. Supply
 flags before the optional check name, following the existing CLI parser convention:
 
 ```sh
-nvkr validate --validation-config validation.json --workspace .nvkr/validation
-nvkr validate --validation-config validation.json --workspace .nvkr/validation cluster-conformance
+nvkr test --validation-config validation.json --workspace .nvkr/validation
+nvkr test --validation-config validation.json --workspace .nvkr/validation cluster-conformance
 ```
 
-The deprecated `--config` name remains accepted for two minor releases and emits a notice on stderr.
+The former `nvkr validate` spelling is a deprecated alias: it runs the same checks and writes a notice to
+stderr. SDK callers use `Client.Test`; `Client.Validate` forwards to it during the two-minor-release window.
+The deprecated `--config` flag also remains accepted for two minor releases and emits its own notice on stderr.
+Result schemas, canonical stdout and exit statuses are unchanged.
 
-This route requires Linux execution support, a complete embedded HTTPS kubeconfig, and an explicitly
+Published-source execution requires Linux support. The [complete local Run route](#complete-local-diagnostic-runs)
+also admits Darwin ARM64 tools. Both routes require a complete embedded HTTPS kubeconfig and an explicitly
 acknowledged existing disposable local cluster. That acknowledgement proves neither locality nor exclusive
 ownership; selected tools execute on the host with cluster credentials, without a sandbox. See
 [ADR-18 §3](adr/0018-pipeline-ir-and-ci-adapter-emission.md#3-helper-owned-isolation-and-narrowly-admitted-native-arc-disks).
@@ -319,7 +323,7 @@ contract tests establish no external runtime acceptance.
 
 Use `source: {"kind":"local","workspace":".nvkr/runs/<attempt>"}` to test an
 explicit disposable local cluster against a complete `unqualified-local-execution` Run.
-Run paths are canonical repository-relative paths; invoke `nvkr validate` from that repository.
+Run paths are canonical repository-relative paths; invoke `nvkr test` from that repository.
 The original Plan, compiler inputs, complete output membership and exact held payloads are checked.
 A local record cannot substitute for a signed publication, and this route signs no qualification.
 
