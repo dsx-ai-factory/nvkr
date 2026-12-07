@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -101,6 +102,34 @@ func TestOutputReturnsOnlyAfterADescendantThatIgnoresSIGTERMIsGone(t *testing.T)
 	t.Fatalf("descendant pid %d still present after the command returned", pid)
 }
 
+// Run returns only once the group is gone, as far as the grace allows. The
+// descendant ignores SIGTERM and is stopped by SIGKILL, and a caller that
+// removes what it wrote does so the moment Run returns, so the check is made
+// then and not after a wait of the test's own.
+func TestRunReturnsWithTheKilledGroupAlreadyGone(t *testing.T) {
+	dir := t.TempDir()
+	ready, pidFile := filepath.Join(dir, "ready"), filepath.Join(dir, "pid")
+	cmd := exec.CommandContext(t.Context(), "sh", "-c",
+		`(trap '' TERM; echo ready > "$1"; exec sleep 30) >/dev/null 2>&1 &
+		while [ ! -e "$1" ]; do sleep 0.01; done
+		echo $! > "$2"`, "sh", ready, pidFile)
+	cmd.WaitDelay = 3 * time.Second
+	if err := Run(t.Context(), cmd); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		t.Fatalf("pid %q: %v", raw, err)
+	}
+	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Fatalf("descendant pid %d is still present when Run returned (kill 0: %v)", pid, err)
+	}
+}
+
 // A grace set on the command before Run is the one Run uses. A descendant that
 // takes 700 ms to finish after SIGTERM is let finish with a 3 s grace and is
 // killed with the default.
@@ -112,15 +141,20 @@ func TestRunUsesTheGraceTheCallerConfigured(t *testing.T) {
 		defer cancel()
 		// The paths are arguments and not part of the script, so a directory name
 		// with spaces is one word. The descendant reports once its handler is
-		// installed, and only then is the command cancelled.
+		// installed, and only then is the command canceled.
 		cmd := exec.CommandContext(ctx, "sh", "-c",
 			`(trap 'sleep 0.7; echo done > "$1"; exit 0' TERM; echo ready > "$2"; while :; do sleep 0.05; done) & wait`,
 			"sh", marker, ready)
 		cmd.WaitDelay = grace
+		var notReady atomic.Bool
 		go func() {
 			deadline := time.Now().Add(10 * time.Second)
-			for time.Now().Before(deadline) {
+			for {
 				if _, err := os.Stat(ready); err == nil {
+					break
+				}
+				if time.Now().After(deadline) {
+					notReady.Store(true)
 					break
 				}
 				time.Sleep(10 * time.Millisecond)
@@ -128,6 +162,9 @@ func TestRunUsesTheGraceTheCallerConfigured(t *testing.T) {
 			cancel()
 		}()
 		_ = Run(ctx, cmd)
+		if notReady.Load() {
+			t.Fatal("the descendant never reported that its handler was installed")
+		}
 		_, err := os.Stat(marker)
 		return err == nil
 	}

@@ -40,6 +40,9 @@ func TestBuildHoldsReleaseValuesToTheOutputsTheyName(t *testing.T) {
 		{"a reference of one output with the payload digest of another", func(t *Target) {
 			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Reference: refA, PayloadDigest: hex("4")}
 		}, e.CodeVerifyFailed},
+		{"a reference with the payload digest of its output left out", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Reference: refA}
+		}, e.CodeVerifyFailed},
 		{"a reference of one output with the version of another", func(t *Target) {
 			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Reference: refA, Version: "v2.0.0"}
 		}, e.CodeVerifyFailed},
@@ -72,9 +75,14 @@ func TestBuildHoldsReleaseValuesToTheOutputsTheyName(t *testing.T) {
 		}, e.CodeVerifyFailed},
 		{"a test origin the release records", func(t *Target) {
 			o := origin
-			o.Repo = "https://user:token@example.test/nvke.git"
+			o.Repo = "HTTPS://Example.test/nvke.git/"
 			t.Inputs.TestOrigin = &o
 		}, ""},
+		{"a test origin whose repository carries credentials", func(t *Target) {
+			o := origin
+			o.Repo = "https://user:token@example.test/nvke.git"
+			t.Inputs.TestOrigin = &o
+		}, e.CodeUsage},
 		{"a test origin at a commit the release does not record", func(t *Target) {
 			o := origin
 			o.Commit = strings.Repeat("e", 40)

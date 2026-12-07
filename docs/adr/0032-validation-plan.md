@@ -342,15 +342,21 @@ the `none` authority are repeated at every surface that prints one.
 9. **Runner and trust constraints of the hardware workflow.** Record in ADR-18 §3 the runner and trust constraints
    of the workflow that consumes a plan, which that section does not describe today.
 10. **Release-origin values are checked against the release.** `Build` compares each component marked `release` with the
-    authenticated output it names. The reference or payload digest must match exactly one output of the release, the
-    payload digest must be that output's, and the version must be one that the output's sources record. A URL stays
-    allowed because the output's payload digest is what authenticates it. A test origin must match a source the
-    release records. `TestBuildHoldsReleaseValuesToTheOutputsTheyName` covers a swapped digest, a swapped version, an
-    unknown reference, an unknown digest and a test origin of another commit or repository.
+    authenticated output it names. The reference or payload digest must match exactly one output of the release. The
+    component's payload digest must be that output's, and a component that leaves it out is refused when the output
+    records one. The version must be one that the output's sources record. A component with no reference and no
+    payload digest must still carry a version that some output or source of the release records. A URL stays allowed
+    because the output's payload digest is what authenticates it. A test origin repository carries no credentials, and
+    the origin must match a source the release records by repository, commit, tree hash and tag, with the
+    repository compared in its canonical spelling. When the origin names a release component that names an output,
+    it must match a source of that output. `TestBuildHoldsReleaseValuesToTheOutputsTheyName` covers a swapped digest,
+    an omitted digest, a swapped version, an unrecorded version, an unknown reference, an unknown digest, a test
+    origin of another commit, repository or output, and a test origin that carries credentials.
 11. **Require the checkout input of the end-to-end executor.** The executor's required inputs do not include
-    `testOrigin`, and a supplied origin is checked for shape and component membership and not for equality with the
-    source the component's SBOM records. Before the executor is enabled, require the input and check its repository,
-    commit and tree hash against the selected component's recorded source, and say which checks belong to planner
-    resolution and which to standalone shape validation.
+    `testOrigin`. A supplied origin is checked for shape and component membership, and for a release component also
+    against the sources of that component's output (follow-up 10). A component of another origin is not compared with
+    a recorded source. Before the executor is enabled, require the input and check its repository, commit and tree
+    hash against the selected component's recorded source, and say which checks belong to planner resolution and
+    which to standalone shape validation.
 
 Named validation, planning and NVKE owners must approve the schemas before maintained adoption.

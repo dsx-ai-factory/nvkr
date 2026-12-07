@@ -26,18 +26,35 @@ const gitStderrLimit = 2 << 10
 
 // boundedWriter keeps the first limit bytes written to it and discards the rest.
 type boundedWriter struct {
-	buf   bytes.Buffer
-	limit int
+	buf     bytes.Buffer
+	limit   int
+	dropped bool
 }
 
 func (w *boundedWriter) Write(p []byte) (int, error) {
-	if room := w.limit - w.buf.Len(); room > 0 {
+	room := w.limit - w.buf.Len()
+	if room > 0 {
 		w.buf.Write(p[:min(room, len(p))])
+	}
+	if len(p) > max(room, 0) {
+		w.dropped = true
 	}
 	return len(p), nil
 }
 
-func (w *boundedWriter) String() string { return strings.TrimSpace(w.buf.String()) }
+// unterminatedURL matches a URL that runs to the end of the text.
+var unterminatedURL = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://\S*$`)
+
+// String is what was kept. When output was discarded, a URL the cut ended inside
+// is dropped, because redaction needs the @ that closes its userinfo and the cut
+// may have removed it.
+func (w *boundedWriter) String() string {
+	kept := strings.TrimSpace(w.buf.String())
+	if w.dropped {
+		kept = strings.TrimSpace(unterminatedURL.ReplaceAllString(kept, ""))
+	}
+	return kept
+}
 
 // credentialInURL matches the userinfo of a URL in text, up to the last @ of
 // the word, so a password that holds a slash is removed with the rest.

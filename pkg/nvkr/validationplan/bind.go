@@ -63,7 +63,9 @@ func checkReleaseComponent(release Release, target, name string, c Component) er
 	if count != 1 {
 		return e.New(e.CodeVerifyFailed, "validation target %q component %q takes its reference or payload digest from the release, but %d outputs of the release match it", target, name, count)
 	}
-	if c.PayloadDigest != "" && c.PayloadDigest != out.PayloadDigest {
+	// The component carries the output's payload digest, or none when the output
+	// records none, so a component cannot leave out the check on the bytes.
+	if c.PayloadDigest != out.PayloadDigest {
 		return e.New(e.CodeVerifyFailed, "validation target %q component %q carries payload digest %s, and output %q of the release has %q", target, name, c.PayloadDigest, out.Name, out.PayloadDigest)
 	}
 	if c.Version != "" && !slices.Contains(outputVersions(out), c.Version) {

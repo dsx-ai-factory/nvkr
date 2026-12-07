@@ -1366,10 +1366,13 @@ func TestPlanThroughAChildProcessMatchesPlanInProcess(t *testing.T) {
 		t.Fatalf("the child returned no targets or no planner plan digest: %+v", got.Targets)
 	}
 	// An error the planner raises keeps its code across the boundary.
-	set := map[string]string{VarOverrides: "controller=v1.0.0"}
-	_, err = child.Plan(context.Background(), input(t, release(t), set))
-	if err == nil || codeOf(t, err) != e.CodeUsage {
-		t.Fatalf("err = %v, want the planner's usage error", err)
+	// It is the same input with one value supplied for the component the tests
+	// come from, which the planner refuses.
+	refused := in
+	refused.Vars = map[string]string{VarOverrides: "controller=v1.0.0"}
+	_, err = child.Plan(context.Background(), refused)
+	if err == nil || codeOf(t, err) != e.CodeUsage || !strings.Contains(err.Error(), "cannot be overridden") {
+		t.Fatalf("err = %v, want the override refusal", err)
 	}
 }
 
@@ -1509,6 +1512,45 @@ func TestAdmitNeedsTheDefaultComponentOnlyWhereASelectionTakesIt(t *testing.T) {
 		if name != "the tree and the tests named" && (err == nil || codeOf(t, err) != e.CodeUsage) {
 			t.Errorf("%s: err = %v, want a usage error for the default that remains", name, err)
 		}
+	}
+}
+
+// A configuration that names the tests' source for every stream the policy
+// declares never takes the default, so the registry needs no entry for it.
+func TestAdmitNeedsNoDefaultWhenEveryStreamNamesItsOrigin(t *testing.T) {
+	alt := map[string]any{"fromInput": "controller-alt"}
+	streams := map[string]any{}
+	policy, err := qualification.LoadPolicy(filepath.Join(filepath.Dir(authoredConfig), "policy.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range policy.Spec.Streams {
+		streams[s.Name] = map[string]any{"testOrigin": alt}
+	}
+	config := plannersWith(t, map[string]any{"sourceTree": alt, "streams": streams})
+	dir := filepath.Dir(config)
+	raw, err := os.ReadFile(filepath.Join(dir, "registry.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	renamed := strings.Replace(string(raw), "    - name: controller\n", "    - name: controller-alt\n", 1)
+	if renamed == string(raw) {
+		t.Fatal("the registry has no controller entry to rename")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "registry.yaml"), []byte(renamed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := (Planner{}).Admit(dir, config, nil); err != nil {
+		t.Errorf("every stream names its origin, and admission asked for the default: %v", err)
+	}
+	// One stream left to the default brings the requirement back.
+	delete(streams, policy.Spec.Streams[0].Name)
+	config = plannersWith(t, map[string]any{"sourceTree": alt, "streams": streams})
+	if err := os.WriteFile(filepath.Join(filepath.Dir(config), "registry.yaml"), []byte(renamed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := (Planner{}).Admit(filepath.Dir(config), config, nil); err == nil {
+		t.Error("a stream left to the default was admitted by a registry without it")
 	}
 }
 
@@ -1779,6 +1821,16 @@ func TestAFailedImportReportsWhyWithoutCredentials(t *testing.T) {
 		t.Errorf("bounded writer kept %q (n=%d, err=%v), want 8 bytes and a full write", w.String(), n, err)
 	}
 
+	// A cut that ends inside a password leaves no @ for the redaction to find.
+	const failure = "fatal: unable to access 'https://user:s3cretpassword@example.test/nvke.git/': Could not resolve host"
+	for cut := len("fatal: unable to access 'https://user:"); cut < len("fatal: unable to access 'https://user:s3cretpassword@"); cut++ {
+		w := boundedWriter{limit: cut}
+		_, _ = w.Write([]byte(failure))
+		if got := withGitOutput(cause, w.String()).Error(); strings.Contains(got, "s3cr") || strings.Contains(got, "user:") {
+			t.Errorf("a cut after %d bytes left a credential: %v", cut, got)
+		}
+	}
+
 	missing := release(t)
 	setRepo(&missing, filepath.Join(t.TempDir(), "absent"))
 	_, err := Planner{}.Plan(context.Background(), input(t, missing, nil))
@@ -1835,8 +1887,8 @@ func TestAnOverrideCarriesNoReleaseIdentity(t *testing.T) {
 			continue
 		}
 		seen++
-		if got.Origin != validationplan.OriginOverride || got.URL != "https://boot.example.test/image.raw" || got.Reference != "" || got.PayloadDigest != "" {
-			t.Errorf("target %s os-image-amd64 = %+v, want the typed URL as an override with no reference or digest", target.ID, got)
+		if got.Origin != validationplan.OriginOverride || got.URL != "https://boot.example.test/image.raw" || got.Reference != "" || got.PayloadDigest != "" || got.Version != "" {
+			t.Errorf("target %s os-image-amd64 = %+v, want the typed URL as an override with no reference, digest or version", target.ID, got)
 		}
 	}
 	if seen == 0 {

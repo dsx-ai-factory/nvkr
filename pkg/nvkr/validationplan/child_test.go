@@ -84,13 +84,25 @@ func (p helperPlanner) Plan(ctx context.Context, in Input) (Result, error) {
 		// running. A stubborn one ignores SIGTERM.
 		script := "exec sleep 3600"
 		if p.mode == "stubborn" {
-			script = "trap '' TERM; exec sleep 3600"
+			// The marker says the trap is in place, so a stop sent after it meets a
+			// process that ignores SIGTERM.
+			script = `trap '' TERM; echo $$ > "$1.tmp" && mv "$1.tmp" "$1"; exec sleep 3600`
 		}
-		descendant := exec.Command("sh", "-c", script)
+		descendantFile := os.Getenv(helperDescendantFile)
+		descendant := exec.Command("sh", "-c", script, "sh", descendantFile)
 		if err := descendant.Start(); err != nil {
 			return Result{}, err
 		}
-		_ = os.WriteFile(os.Getenv(helperDescendantFile), []byte(fmt.Sprint(descendant.Process.Pid)), 0o600)
+		if p.mode != "stubborn" {
+			_ = os.WriteFile(descendantFile, []byte(fmt.Sprint(descendant.Process.Pid)), 0o600)
+		} else {
+			for i := 0; i < 1000; i++ {
+				if _, err := os.Stat(descendantFile); err == nil {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
 		if file := os.Getenv(helperPIDFile); file != "" {
 			_ = os.WriteFile(file, []byte(fmt.Sprint(os.Getpid())), 0o600)
 		}
@@ -413,9 +425,10 @@ func TestDecodeChildResponseRefusesAnythingAfterTheDocument(t *testing.T) {
 // the last value, so a reviewer reading the first would be misled.
 func TestTheChildExchangeRefusesRepeatedAndCaseVariantMembers(t *testing.T) {
 	for name, raw := range map[string]string{
-		"repeated":     `{"Result":null,"Code":"NVKR-E-USAGE","Error":"a","Error":"b"}`,
-		"case variant": `{"Result":null,"Code":"NVKR-E-USAGE","Error":"a","ERROR":"b"}`,
-		"unknown":      `{"Code":"x","Extra":1}`,
+		"repeated":                            `{"Result":null,"Code":"NVKR-E-USAGE","Error":"a","Error":"b"}`,
+		"case variant":                        `{"Result":null,"Code":"NVKR-E-USAGE","Error":"a","ERROR":"b"}`,
+		"unknown":                             `{"Code":"x","Extra":1}`,
+		"alias inside a struct held in a map": `{"Result":{"Targets":[{"id":"t","inputs":{"components":{"c":{"version":"v1","VERSION":"v2","origin":"declared"}}}}]}}`,
 	} {
 		var response childResponse
 		if err := decodeChildResponse([]byte(raw), &response); err == nil {
@@ -456,16 +469,8 @@ func TestTheChildRunsInItsScratchDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	var plan struct{ Dir, Tmp string }
-	raw := string(result.Plans[0].Plan)
-	for _, field := range []struct {
-		name string
-		into *string
-	}{{"dir", &plan.Dir}, {"tmp", &plan.Tmp}} {
-		_, after, ok := strings.Cut(raw, `"`+field.name+`":"`)
-		if !ok {
-			t.Fatalf("plan %s lacks %s", raw, field.name)
-		}
-		*field.into, _, _ = strings.Cut(after, `"`)
+	if err := json.Unmarshal(result.Plans[0].Plan, &plan); err != nil {
+		t.Fatalf("plan %s: %v", result.Plans[0].Plan, err)
 	}
 	if plan.Dir == "" || plan.Tmp == "" {
 		t.Fatalf("working directory = %q, temporary directory = %q, want both", plan.Dir, plan.Tmp)

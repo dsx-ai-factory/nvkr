@@ -359,13 +359,7 @@ func checkWithKeys(registry *qualification.Registry) error {
 			}
 		}
 		if rule := c.Resolve.Location; rule != nil && rule.Strategy == StrategyLocation {
-			// NVKE's loader hands a source the entry names to the strategy as base.
-			with := maps.Clone(rule.With)
-			if _, named := with["source"]; named {
-				delete(with, "source")
-				with[withBase] = "source"
-			}
-			cfg, err := locationWith(with)
+			cfg, err := locationWith(registry.StrategyConfig(rule))
 			if err == nil && cfg.output == "" {
 				err = fmt.Errorf("strategy %s needs %q in with", StrategyLocation, withOutput)
 			}
@@ -413,12 +407,18 @@ func checkSelections(cfg Config, policy *qualification.Policy, subject *qualific
 	// The default component is the source of the tests only for a stream that
 	// neither the configuration nor the stream names, and of the tree only when
 	// sourceTree is absent, so a registry without it is fine once every
-	// selection names another.
+	// selection names another. The streams are those the policy declares, which
+	// include every stream of the scope.
 	inputs := []string{cfg.treeInput()}
 	if cfg.TestOrigin != nil {
 		inputs = append(inputs, cfg.TestOrigin.FromInput)
 	} else {
-		inputs = append(inputs, defaultTestOriginInput)
+		for _, stream := range policy.Spec.Streams {
+			if _, named := cfg.Streams[stream.Name]; !named {
+				inputs = append(inputs, defaultTestOriginInput)
+				break
+			}
+		}
 	}
 	for _, s := range cfg.Streams {
 		inputs = append(inputs, s.TestOrigin.FromInput)
@@ -699,7 +699,9 @@ func streamComponents(combination qualification.Combination, stream qualificatio
 			if value, supplied := overrides[v.Name]; supplied && (!isHTTPS(value) || identities[v.Name].PayloadDigest == "") {
 				c.Origin = validationplan.OriginOverride
 			}
-			if tag, ok := roleVersions[v.Name]; ok {
+			// The role version is the release's, so a component whose value a person
+			// supplied does not take it.
+			if tag, ok := roleVersions[v.Name]; ok && c.Origin != validationplan.OriginOverride {
 				c.Version = tag
 			}
 			// A component whose value was supplied for this run carries none of the

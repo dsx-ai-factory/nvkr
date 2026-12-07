@@ -202,7 +202,10 @@ the planner's own strategies produced, which the release does not vouch for. The
 reference of a release component must be a canonical `repository@sha256:digest` reference. A `url` is an https URL
 with a host and no credentials, query or fragment, and a release component served at a url carries the
 `payloadDigest` of its raw bytes from the release's signed metadata, which a job checks the bytes it fetches against.
-Which origin a value carries is each planner's rule. The `nvke-qualify` planner holds these. A url a person supplies
+The plan also holds a release component to the release it was given. The reference or payload digest names exactly one
+output, the component carries that output's payload digest and may leave it out only when the output records none, and
+the version is one the release's outputs or sources record. A test origin repository carries no credentials, and the
+origin matches a source the release records, the sources of the component's own output when it names one. Which origin a value carries is each planner's rule. The `nvke-qualify` planner holds these. A url a person supplies
 for an output that the release names by raw digest keeps its origin, because that digest authenticates the bytes. Any
 other url has no digest behind it and carries the `override` origin, and a url with no `payloadDigest` is
 unauthenticated. A component whose version and location come from different kinds of source is refused, because one
