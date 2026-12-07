@@ -207,6 +207,9 @@ func validateBindingsNode(node *yaml.Node, entry string, depth int, fail func(st
 				return fail(entry, "expected literal string mapping keys")
 			}
 			child := entry + "." + key.Value
+			if key.Anchor != "" {
+				return fail(child, "anchors and aliases are unsupported")
+			}
 			if seen[key.Value] {
 				return fail(child, "duplicate mapping key")
 			}

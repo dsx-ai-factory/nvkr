@@ -78,8 +78,8 @@ func TestWLIIMDSAgentCatalogIdentity(t *testing.T) {
 		t.Fatalf("unexpected source declaration: %+v", source)
 	}
 	wantImages := map[string]string{
-		"amd64": "docker.io/library/golang@sha256:78773c59d6d4ecedc0845b1a8e5379e7bf0e0be62f4ea796e689bbc97dab3ceb",
-		"arm64": "docker.io/library/golang@sha256:7117c9e4e2c0becd23d1dbede3aea73ba91d084847c68e12d7e1fa3d9b3abf20",
+		"amd64": "docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+		"arm64": "docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
 	}
 	if !reflect.DeepEqual(source.ToolchainImagesByArch, wantImages) {
 		t.Fatalf("toolchain images = %v, want %v", source.ToolchainImagesByArch, wantImages)

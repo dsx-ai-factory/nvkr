@@ -393,3 +393,24 @@ func TestProductionPredicatePreservesCosignTimestampEncoding(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateLocalInvocation(t *testing.T) {
+	run := testLocalRunContext(t)
+	for _, tc := range []struct {
+		name, invocation string
+		ok               bool
+	}{
+		{"issued", run.InvocationID(), true},
+		{"no instant", testPlanDigest, false},
+		{"not a digest", "sha256:short/2026-01-01T00:00:00Z", false},
+		{"offset instant", testPlanDigest + "/2026-01-01T01:00:00+01:00", false},
+		{"GitHub run", "https://github.com/example/nvkr/actions/runs/1/attempts/1", false},
+		{"empty", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := ValidateLocalInvocation(tc.invocation); (err == nil) != tc.ok {
+				t.Fatalf("ValidateLocalInvocation(%q) = %v", tc.invocation, err)
+			}
+		})
+	}
+}

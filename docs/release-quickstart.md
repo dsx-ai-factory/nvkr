@@ -100,7 +100,7 @@ policy; do not derive accepted identities from an untrusted candidate merely to 
 : "${COSIGN_DIGEST:?Set the independently trusted cosign SHA-256 digest}"
 bin/nvkr release verify --reference "$RELEASE_REF" \
   --lane pipeline-attested --scope artifact-publication \
-  --identity "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
+  --identity-regexp "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
   --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST"
 ```
 
@@ -111,7 +111,7 @@ with `--scope authenticity`:
 ```sh
 bin/nvkr release verify --reference "$RELEASE_REF" \
   --lane pipeline-attested --scope authenticity \
-  --identity "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
+  --identity-regexp "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
   --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST"
 ```
 
@@ -139,7 +139,7 @@ Run; use a fresh directory:
 : "${VERIFIED_LAYOUT:?Set a fresh output directory}"
 bin/nvkr release verify --reference "$RELEASE_REF" \
   --lane pipeline-attested --scope artifact-publication \
-  --identity "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
+  --identity-regexp "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
   --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST" \
   --definition "$PRODUCING_DEFINITION" --environment "$PRODUCING_ENVIRONMENT" \
   --plan "$PRODUCING_PLAN" --expected-invocation "$EXPECTED_INVOCATION" \
@@ -177,17 +177,16 @@ The NVKE GPU-site product path uses one composite Release built from the family 
 list each family's outputs and the disk and AICR bundle for GB200, GB300 and VR200. NVKE `v0.23.0`, the
 version `main` pins, takes its management-plane inputs from the core member. The composite also supplies
 PostgreSQL, SPIRE and Temporal charts through the services member. NVKE consumption of this 83-output
-composite description, including those charts, is outside the
-[recorded acceptance scope](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-26.md#hosted-gpu-site-publication).
+composite description, including those charts, has not been established.
 
 The [GPU site composite](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/definitions/nvke/README.md#gpu-site-composite)
 publishes every family output under one reference; `qcow-imager.efi` and the GPU stack still come
-separately, as in the steps below. The [accepted hosted publication proof](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/adr-26.md#hosted-gpu-site-publication)
-for [#342](https://github.com/dsx-ai-factory/nvkr/issues/342) is the November 6 composite Run,
-attempt 2, with 83 outputs under one signed root. It covers that exact candidate; a fresh Run is
+separately, as in the steps below. The accepted hosted publication proof
+for [#342](https://github.com/dsx-ai-factory/nvkr/issues/342) is the [November 6 composite Run, attempt 2](https://github.com/dsx-ai-factory/nvkr/actions/runs/42131864402/attempts/2),
+with 83 outputs under one signed root. It covers that exact candidate; a fresh Run is
 not required for this proof. [#352](https://github.com/dsx-ai-factory/nvkr/issues/352) is the next
-independent consumer verification step. The record keeps later-candidate execution, published-disk
-guest boots and site installation outside that acceptance scope.
+independent consumer verification step. Later-candidate execution, published-disk
+guest boots and site installation remain outside that acceptance scope.
 
 ### Get the inputs from NVKR
 

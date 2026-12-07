@@ -29,7 +29,9 @@ through NVKR and build the Linux utility image through Docker Buildx; follow the
 prerequisites and current validation limits.
 The full demo uses one NVKR/demo bootstrap and a measured
 Packer/Go/GCC toolchain across its selected output scopes; that image also includes
-digest-checked Helm 4.2.4 and ORAS 1.3.3. There is no separate Helm-wrapper image.
+digest-checked Helm 4.3.1 and ORAS 1.3.6 from the
+[Packer toolchain lock](../../../toolchains/nvkr-packer/toolchain.lock.json).
+There is no separate Helm-wrapper image.
 The combined selection creates one immutable Run. Catalog
 overlays remain bound to each exact predecessor digest. `../../catalogs/node-images/variants/nvidia-tcg.json` depends on the NVKE
 OS catalog's digest: repinning that catalog requires regenerating and reviewing this binding.
@@ -103,9 +105,7 @@ The shared OS catalog pins its base OS and SPIRE sources to
 the release baseline described above. The SPIRE adapter requests Debian revision `5`
 with the source-built WLI v1.15.0 IMDS agent and checks package control fields and
 the packaged executable's bytes. The selected SPIRE pin contains the optional-input
-implementation. TPM remains the default attestor. The
-[demo reconciliation entry](../../../docs/adr/reconciliation/local-arm64-demo-presentation.md)
-owns package, guest and attestation acceptance status for this mixed-source selection.
+implementation. TPM remains the default attestor.
 
 The combined selection also produces standalone OVN OCI image and image-bound
 Helm OCI outputs. They have their own build identities; do not assume their bytes
@@ -130,8 +130,7 @@ remains separate from production fleet profiles and does not authenticate the
 selected disk or establish tenant compatibility. Local image construction is
 a networked wrapped build, not qualified execution or publication authorization.
 
-See [reconciliation](../../../docs/adr/reconciliation/README.md) for implementation and
-test boundaries. Ordinary tests do not execute the full demo; a fresh complete
+Ordinary tests do not execute the full demo; a fresh complete
 build/deploy/cleanup acceptance record remains required.
 
 ## AMD64 nightly inputs
@@ -141,8 +140,8 @@ build/deploy/cleanup acceptance record remains required.
 [tools](../../catalogs/tools/variants/nightly-go.json) Go 1.27.4 overlays for NVKE's CLI,
 controller, installer sources, NICoSim and shared chart toolchain. These overlays retain the source-version
 stamp templates used when the nightly freezes NVKE `main`. They apply only to this Definition;
-the shared catalogs and release Plans keep their existing pins. Freezing `main` also replaces the tagged
-CAPI init acquisition with the tools catalog's separately reviewed current-main one. Catalog changes must refresh each
+the shared catalogs and release Plans keep their existing pins. Freezing `main` also acquires the CAPI
+init and exec-plugin images that the frozen commit's overlays select. Catalog changes must refresh each
 overlay's predecessor digest and copied producers together. The AMD64 Go predecessor bindings in
 `toolchains/nvkr-packer/local-bindings.json` track these images for local utility preparation;
 the Packer version and image pins are unchanged.

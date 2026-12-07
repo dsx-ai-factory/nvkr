@@ -2,8 +2,7 @@
 
 This is the engineering reference for the process-local staged-material trace and optional local
 installed-package diagnostic. [Node images](node-images.md) explains ordinary authoring and execution.
-[ADR-13](adr/0013-supply-chain-evidence.md) owns evidence contracts; [reconciliation](adr/reconciliation/README.md)
-owns current implementation and externally exercised scope.
+[ADR-13](adr/0013-supply-chain-evidence.md) owns evidence contracts.
 
 Factory records staged producer/material handoffs during successful local disk execution. The optional
 inspection path consumes those private records before disk export; no CLI command serializes their
@@ -149,8 +148,7 @@ are not interchangeable acceptance evidence.
 ## Distinguish diagnostic and production evidence
 
 This optional installed-package diagnostic does not perform acquisition reconciliation, full-content
-CycloneDX generation or publication. The [inspection reconciliation](adr/reconciliation/native-disk-execution-and-inspection.md)
-owns the strict full-content receipt/packaging path and its external validation limits.
+CycloneDX generation or publication.
 NVKE's explicit `build-provenance-v1` mode authenticates live disk/material subjects while
 signing the deferred-inspection scope. [The NVKE README](../inputs/definitions/nvke/README.md) describes its
 candidate delivery and consumer limits. The `installed-packages-v1` publication path is implemented,

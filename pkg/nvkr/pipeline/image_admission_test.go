@@ -170,6 +170,8 @@ func TestPreparedImageRepositorySpelling(t *testing.T) {
 	}{
 		{"busybox", "docker.io/library/busybox", true},
 		{"docker.io/library/busybox", "busybox", true},
+		{"moby/buildkit:v0.35.1-rootless", "moby/buildkit", true},
+		{"moby/buildkit:v0.35.1-rootless", "docker.io/moby/buildkit", true},
 		{"ghcr.io/owner/tool", "ghcr.io/other/tool", false},
 		{"docker.io/library/busybox", "ghcr.io/library/busybox", false},
 	} {

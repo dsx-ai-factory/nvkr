@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:b568adb2be789f6f421cf11338bc01e3c101ff903791f7fa4e8d528bc10013ef",
-  "catalogDigest": "sha256:84b9ecc3946d2ff92d75a413f45c9fffc7fb54f198589e5da8158ec6f397bbd2",
+  "catalogDigest": "sha256:7d80974a0646fef7bdb7a2d7dcf15d4d3919d3d487404cbc7c133b8dc27e53c7",
   "components": [
     "nktp-target-allocator-image"
   ],
@@ -29,7 +29,7 @@
     "platform": "linux/amd64",
     "schemaVersion": "nvkr.dev/ir/v4"
   },
-  "name": "nktp-target-allocator-image",
+  "name": "nktp-target-allocator-image/linux/amd64",
   "platform": "linux/amd64",
   "resolvedComponents": [
     {

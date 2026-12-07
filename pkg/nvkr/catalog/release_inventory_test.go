@@ -53,6 +53,14 @@ func TestReleaseInventoryAdmission(t *testing.T) {
 				if err := cat.Validate(); err != nil {
 					t.Fatal(err)
 				}
+				description, err := cat.Describe("inventory")
+				if err != nil || description.Mode != BuilderReleaseInventory {
+					t.Fatalf("inventory description mode = %q, %v", description.Mode, err)
+				}
+				found, err := cat.Discover(platform, "file")
+				if err != nil || len(found) != 1 || found[0].ProducerMode != description.Mode {
+					t.Fatalf("inventory discovery disagrees with description: %v, %v", found, err)
+				}
 				raw.Materials["chart"] = "changed"
 				if component.Materials["chart"] != "chart-output" {
 					t.Fatal("resolved materials alias authored declaration")

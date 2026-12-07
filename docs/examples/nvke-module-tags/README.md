@@ -15,7 +15,7 @@ This three-output Definition retains a smaller unsigned development example for 
 Its [historical hosted run](https://github.com/dsx-ai-factory/nvkr/blob/a187d6b702cbc1a70452760c606c2c4de1ed6618/docs/evidence/2026-09-10-combined-run.md)
 passed real signing, complete Run finalization and independent consumption in a personal namespace.
 That record predates the current schema, tool pins, Helm binding and namespace; it does not validate
-a hosted run of these updated inputs. See the [implementation and evidence record](../../adr/reconciliation/README.md) for current publication scope.
+a hosted run of these updated inputs.
 
 | File | Purpose |
 |---|---|
@@ -169,8 +169,6 @@ environment `nvkr-release` with a deployment branch policy admitting only `main`
 access must be available to the hosted runner. This example selects `github:GITHUB_TOKEN` for publication;
 complete the [platform-token destination setup](../../generate-pipeline.md#platform-token-destination-setup)
 before dispatch, retaining the publishing-repository connection and its **Write** Actions grant.
-Real operational acceptance is recorded separately in the
-[implementation/evidence record](../../adr/reconciliation/README.md).
 
 The GitHub Environment fetches pinned source anonymously from the public `dsx-ai-factory/nvke` repository.
 No source credential is configured. Git configuration is process-local, and the pinned commit/tree checks
@@ -183,9 +181,15 @@ use the existing command-scoped mirror override described above.
 `../../../inputs/catalogs/nvke/registry.yaml`; `../../../inputs/catalogs/nvke/pins.lock.yaml` binds source and executable bytes. Update through:
 
 ```sh
-bin/nvkr catalog pin --catalog inputs/catalogs/nvke --tag v1.51.1 syft-module-tags
+bin/nvkr catalog pin --catalog inputs/catalogs/nvke --tag v1.57.2 syft-module-tags
 bin/nvkr catalog bump --catalog inputs/catalogs/nvke syft-module-tags cosign-module-tags
 ```
+
+`syft-module-tags` currently has the exact constraint `1.57.2`, matching the other
+Syft catalog selections in the security refresh. Its bump command cannot advance
+beyond that version until the authored constraint is changed. To select a later
+release, update the constraint first, refresh the lock through `catalog pin` or
+`catalog bump`, and review both architectures' archive and executable digests.
 
 Regenerate the workflow after changing the lock. Each Environment configures one
 `publication.repositoryPrefix`; the release index and SBOMs live under `<repositoryPrefix>/releases`, while each output has its own sibling repository. Publication writes the

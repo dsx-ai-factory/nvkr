@@ -27,7 +27,7 @@ func validatePinnedToolNode(n Node) error {
 	if err := rejectUnexpectedNodeFields(n, allowFields(
 		"requirements", "executionBinding", "component", "builderType", "tool", "artifact", "digest",
 		"executableArchive", "toolchain", "platform", "network", "env", "command", "workdir",
-		"files", "materials", "outputType", "artifactPath", "version", "toolchainProducer")); err != nil {
+		"toolchainProducer", "files", "materials", "outputType", "artifactPath", "version")); err != nil {
 		return err
 	}
 	if n.ExecutionBinding != nil {

@@ -108,7 +108,7 @@ if [[ "${need_sdk}" == 1 ]]; then
   [[ ! -e "${sdk}" ]] || { echo 'An incomplete local SDK exists; retain it and use a fresh checkout.' >&2; exit 1; }
   mkdir -p "${repo_root}/.nvkr/quickstart-sdk"
   stage="$(mktemp -d "${repo_root}/.nvkr/quickstart-sdk/install.XXXXXX")"
-  utility='golang@sha256:6c2a5538f964f1c82f97ad14988bf05de100d922d159d0e398b54c7b0ca0c6c9'
+  utility='golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5'
   docker run --rm --init --platform "linux/${arch}" \
     --read-only --cap-drop=ALL --security-opt=no-new-privileges \
     --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,nosuid,nodev \
@@ -151,4 +151,4 @@ printf '\nBuild complete. Artifacts and SBOMs: %s\n' "${outputs}"
 printf '\nExplore this Run next:\n'
 printf '  bin/nvkr run inspect --record .nvkr/runs/%s/lifecycle.json\n' "$attempt"
 printf '  bin/nvkr run graph --definition %s --environment %s --output nvke-controller-chart\n' "$definition" "$environment"
-printf '  bin/nvkr catalog show --catalog inputs/catalogs/nvke nvkectl\n'
+printf '  bin/nvkr catalog inspect --catalog inputs/catalogs/nvke nvkectl\n'

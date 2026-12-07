@@ -83,8 +83,17 @@ func TestProducedRuntimePinnedToolArguments(t *testing.T) {
 		"-w", "/nvkr/work", "--entrypoint", "/nvkr-runtime", node.Toolchain,
 		"HOME=/nvkr/home", "LC_ALL=C", "TMPDIR=/nvkr/tmp", "TZ=UTC", "AICR_LOG_FORMAT=text",
 		"/nvkr/tool/aicr", "recipe", "--output", "/nvkr/output/recipe.yaml"}
-	if got := pinnedToolRunArgs(node, "docker", "owned", "/tool", "aicr", "/inputs", "/out"); !slices.Equal(got, want) {
-		t.Fatalf("got %q; want %q", got, want)
+	for _, filesRoot := range []string{"", "/captured"} {
+		t.Run("files="+filesRoot, func(t *testing.T) {
+			expected := slices.Clone(want)
+			if filesRoot != "" {
+				i := slices.Index(expected, "-w")
+				expected = slices.Insert(expected, i, "-v", filesRoot+":"+ir.PinnedToolInputsRoot+"/files:ro")
+			}
+			if got := pinnedToolRunArgs(node, "docker", "owned", "/tool", "aicr", "/inputs", "/out", filesRoot); !slices.Equal(got, expected) {
+				t.Fatalf("got %q; want %q", got, expected)
+			}
+		})
 	}
 }
 

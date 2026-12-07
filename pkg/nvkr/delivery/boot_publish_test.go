@@ -37,7 +37,7 @@ func TestBootPublicationCommitsInventoryAfterFreshRecheckAndProofs(t *testing.T)
 			defer func() { http.DefaultTransport = original }()
 			phaseRequest := bootPhaseRequestFixture(t, selection, limits, server.URL)
 			var records []BootStoredAsset
-			err := withBootPhase(t.Context(), phaseRequest, BootReaderCredential{}, func(context.Context) (ObjectStore, error) { return store, nil }, func(ctx context.Context, phase *BootPhase) error {
+			err := withBootPhase(t.Context(), phaseRequest, BootReaderCredential{}, nil, func(context.Context) (ObjectStore, error) { return store, nil }, func(ctx context.Context, phase *BootPhase) error {
 				receipt, err := phase.Copy(ctx, assets)
 				if err != nil {
 					return err
@@ -118,7 +118,7 @@ func TestBootPublicationCommitsInventoryAfterFreshRecheckAndProofs(t *testing.T)
 			}
 			writesBeforeFinal := len(store.writes)
 			var locator StoredObject
-			err = withBootPhase(t.Context(), phaseRequest, BootReaderCredential{}, func(context.Context) (ObjectStore, error) { return store, nil }, func(ctx context.Context, phase *BootPhase) error {
+			err = withBootPhase(t.Context(), phaseRequest, BootReaderCredential{}, nil, func(context.Context) (ObjectStore, error) { return store, nil }, func(ctx context.Context, phase *BootPhase) error {
 				receipt, err := phase.Recheck(ctx, bindings, records)
 				if err != nil {
 					return err

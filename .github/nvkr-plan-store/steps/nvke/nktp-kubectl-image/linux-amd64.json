@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:e0fa60fa38dfcfeedd65d0a00d6568460d56543e08328362e435260c435e41fd",
-  "catalogDigest": "sha256:84b9ecc3946d2ff92d75a413f45c9fffc7fb54f198589e5da8158ec6f397bbd2",
+  "catalogDigest": "sha256:7d80974a0646fef7bdb7a2d7dcf15d4d3919d3d487404cbc7c133b8dc27e53c7",
   "components": [
     "nktp-kubectl-image"
   ],
@@ -29,7 +29,7 @@
     "platform": "linux/amd64",
     "schemaVersion": "nvkr.dev/ir/v4"
   },
-  "name": "nktp-kubectl-image",
+  "name": "nktp-kubectl-image/linux/amd64",
   "platform": "linux/amd64",
   "resolvedComponents": [
     {

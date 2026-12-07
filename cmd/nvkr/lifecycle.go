@@ -167,6 +167,7 @@ func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
 			return qualification.GenerateInventory(c.Context, c.String("inventory"), c.String("group"), factoryGeneratorVersion(), c.String("root"))
 		}},
 		cmdRunPlan(),
+		cmdRunIndex(),
 		cmdArtifactTestInputs(),
 		cmdRunGraph(),
 		cmdRunDiff(),
@@ -180,8 +181,8 @@ func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
 		{Name: "generate", Usage: "generate and statically validate a hosted CI run", Flags: append(generationFlags,
 			&cli.StringFlag{Name: "root", Value: ".", Usage: "repository root receiving generated files"},
 			&cli.StringFlag{Name: "qualification-policy", Usage: "also generate hosted qualification from this independent policy"},
-			&cli.BoolFlag{Name: "runtime", Usage: "refresh named production Plan data within its reviewed workflow contract"},
-			&cli.StringFlag{Name: "source-commit", Usage: "freeze one exact source commit under the authored GitHub runtime source policy (requires --runtime)"},
+			&cli.BoolFlag{Name: "runtime-plan", Aliases: []string{"runtime"}, Usage: "refresh named production Plan data within its reviewed workflow contract"},
+			&cli.StringFlag{Name: "source-commit", Usage: "freeze one exact source commit under the authored GitHub runtime source policy (requires --runtime-plan)"},
 			&cli.BoolFlag{Name: "check", Usage: "write nothing; fail on generated drift"},
 			&cli.StringFlag{Name: "projection-pilot", Hidden: true, Usage: "diagnostic: render through the reference projection plugin over `TRANSPORT` (in-process)"}), Action: func(c *cli.Context) error {
 			view, err := selectCommandPresentation(c)
@@ -197,15 +198,15 @@ func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
 				}
 			}
 			var digest string
-			if c.IsSet("source-commit") && !c.Bool("runtime") {
-				return e.New(e.CodeUsage, "--source-commit requires --runtime")
+			if c.IsSet("source-commit") && !c.Bool("runtime-plan") {
+				return e.New(e.CodeUsage, "--source-commit requires --runtime-plan")
 			}
-			if c.Bool("runtime") && c.IsSet("qualification-policy") {
+			if c.Bool("runtime-plan") && c.IsSet("qualification-policy") {
 				return e.New(e.CodeUsage, "runtime Plan preparation does not generate qualification workflows")
 			}
-			if c.Bool("runtime") && c.IsSet("source-commit") {
+			if c.Bool("runtime-plan") && c.IsSet("source-commit") {
 				digest, err = lifecycle.GenerateRuntimeSourceFiles(c.Context, c.String("definition"), c.String("environment"), factoryGeneratorVersion(), c.String("engine"), c.String("root"), c.String("source-commit"), c.Bool("check"))
-			} else if c.Bool("runtime") {
+			} else if c.Bool("runtime-plan") {
 				digest, err = lifecycle.GenerateRuntimeFiles(c.Context, c.String("definition"), c.String("environment"), factoryGeneratorVersion(), c.String("engine"), c.String("root"), c.Bool("check"))
 			} else if c.IsSet("qualification-policy") {
 				digest, err = qualification.GenerateFiles(c.Context, c.String("definition"), c.String("environment"), c.String("qualification-policy"), factoryGeneratorVersion(), c.String("engine"), c.String("root"), c.Bool("check"))
@@ -247,9 +248,26 @@ func cmdRunWithLocalExecutor(executeLocal localLifecycleExecutor) *cli.Command {
 		}},
 	}}
 	for _, leaf := range command.Subcommands {
+		if leaf.Name == "generate" {
+			deprecatedNames(leaf, map[string]string{"--runtime": "--runtime-plan"})
+		}
 		if leaf.Name == "local" {
 			deprecatedNames(jsonOutputFormat(leaf), map[string]string{"--json": "--format json"})
 		}
+		if leaf.Hidden {
+			continue
+		}
+		switch leaf.Name {
+		case "plan", "graph", "diff":
+			leaf.Category = "plan"
+		case "generate", "local":
+			leaf.Category = "execute"
+		case "check-artifacts", "qualify", "qualify-local":
+			leaf.Category = "evidence"
+		case "inspect", "list", "index":
+			leaf.Category = "records"
+		}
 	}
+	command.CustomHelpTemplate = stageHelpTemplate("plan", "execute", "evidence", "records")
 	return command
 }

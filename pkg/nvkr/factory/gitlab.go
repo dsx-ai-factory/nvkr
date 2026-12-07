@@ -240,6 +240,9 @@ func renderGitLab(ctx context.Context, plan *Plan, validate bool) (*GeneratedBun
 			return nil, err
 		}
 		job := map[string]any{"stage": "nvkr-execute", "image": route.BootstrapImage, "tags": route.Tags, "needs": needs, "when": when, "allow_failure": false, "timeout": fmt.Sprintf("%d seconds", int64(budget/time.Second)+900), "script": []string{command}, "artifacts": map[string]any{"when": "always", "access": "developer", "expire_in": "1 day", "paths": []string{gitlabOutcomePath(op.Node.ID), gitlabNodeCarrierDirectory(op.Node.ID)}}}
+		if op.Node.Kind == NodePublish {
+			job["resource_group"] = "nvkr-publish-$CI_PROJECT_ID-$CI_COMMIT_REF_SLUG"
+		}
 		document[op.Job] = job
 	}
 	platform := plan.Environment.UtilityPlatform

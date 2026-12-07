@@ -182,7 +182,7 @@ signer identity pattern and OIDC issuer. Do not derive the accepted identity fro
 : "${COSIGN_DIGEST:?Set its independently trusted SHA-256 digest}"
 bin/nvkr release verify --reference "$RELEASE_REF" \
   --lane pipeline-attested --scope artifact-publication \
-  --identity "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
+  --identity-regexp "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
   --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST"
 ```
 
@@ -212,6 +212,4 @@ Your dry-run describes intended work without producing artifacts. Generating and
 bundle establishes reproducible generation for those selected inputs. Neither establishes registry,
 signer, runner or deployment acceptance.
 Publication and verification here require your configured repository and accepted consumer policy.
-The [Preview limits](overview/preview-status.md) page owns shared restrictions, while
-[reconciliation](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/reconciliation/README.md)
-keeps the exact scope of external evidence.
+The [Preview limits](overview/preview-status.md) page owns shared restrictions.

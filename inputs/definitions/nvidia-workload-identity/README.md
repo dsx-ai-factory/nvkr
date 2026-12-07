@@ -11,8 +11,7 @@ is imported into the node-images catalog with its own WLI pin. NVKE disk selecti
 consume the executable as the `imds-agent` material of `nvke-spire-agent`; they do
 not add standalone executable Release members. Each disk output builds its own
 complete closure. Cross-output and cross-Run reuse are not implied. The package
-integration requires the optional-input NVKE source contract described in
-[reconciliation](../../../docs/adr/reconciliation/adr-22.md#nvidia-workload-identity-agent).
+integration requires the optional-input NVKE source contract.
 
 The [generation inventory](../../policies/maintained-generation.json) and
 [NVKE refresh policy](../../policies/nvke-catalog-maintenance.yaml) explicitly
@@ -37,8 +36,13 @@ repository `cmd/` and `internal/` packages, `CGO_ENABLED=0` and the target
 not inputs to this agent, and the pinned `third-party/` gitlink submodules stay
 uninitialized. Vendor preparation downloads, verifies and vendors the root module
 without changing the upstream `go.mod`/`go.sum` bytes; the offline build uses
-`-mod=vendor`, `-trimpath` and `-buildvcs=false` on a digest-pinned Go 1.26.10
-producer image per architecture, matching the source-selected upstream toolchain.
+`-mod=vendor`, `-trimpath` and `-buildvcs=false` on the Go 1.27.4 index pinned for
+both architectures. NVKR selects this compiler for its standard-library security
+refresh. This advances beyond upstream v1.15.0's Go 1.26.10 builder; it does not
+claim upstream compiler parity or upstream testing of Go 1.27.4. NVKR owns these
+vendor/build commands and their exact compiler guards, while retaining the pinned
+upstream module bytes. Real agent builds on both architectures remain unrecorded;
+generation and stub-based contract tests do not establish compiler compatibility.
 
 The two outputs are separate single-platform executables. Executable
 `platforms[]` indexes are not implemented, so neither output declares one. The
@@ -81,7 +85,4 @@ is a generated bundle, not a standalone NVKR source checkout or a hosted Run.
 
 Actual binary production for both architectures requires the real hosted source
 fetch, dependency vendoring and container builds; no such Run is recorded here,
-and a completed build does not establish node-attestation behavior. Validation
-scope and recorded evidence for this selection belong to the repository's
-[implementation and evidence record](../../../docs/adr/reconciliation/adr-22.md#nvidia-workload-identity-agent);
-this guide describes declarations and generation only.
+and a completed build does not establish node-attestation behavior. This guide describes declarations and generation only.

@@ -172,10 +172,10 @@ func (record CompositionRecord) Validate(effective Definition, definitionDigest 
 	if err := record.validateDerivedEffective(effective); err != nil {
 		return err
 	}
-	if err := record.validateOwnedEffective(effective); err != nil {
+	if err := record.validateInternalToolAttribution(&effective); err != nil {
 		return err
 	}
-	if err := record.validateInternalToolAttribution(&effective); err != nil {
+	if err := record.validateOwnedEffective(effective); err != nil {
 		return err
 	}
 	return checkVariantSelection(effective, record.Outputs, record.Variants)
@@ -213,12 +213,12 @@ func (record *CompositionRecord) Clone() *CompositionRecord {
 	value.Members = append([]MemberIdentity(nil), record.Members...)
 	value.Variants = cloneVariants(record.Variants)
 	value.DerivedOutputs = cloneCompositeDerived(record.DerivedOutputs)
-	value.OwnedOutputs = cloneDefinitionOutputs(record.OwnedOutputs)
 	value.InternalTools = slices.Clone(record.InternalTools)
 	value.InternalToolMembers = slices.Clone(record.InternalToolMembers)
 	for i := range value.InternalToolMembers {
 		value.InternalToolMembers[i] = value.InternalToolMembers[i].Clone()
 	}
+	value.OwnedOutputs = cloneDefinitionOutputs(record.OwnedOutputs)
 	value.Outputs = append([]OutputAttribution(nil), record.Outputs...)
 	return &value
 }

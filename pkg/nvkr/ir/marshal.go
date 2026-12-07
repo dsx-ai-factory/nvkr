@@ -85,9 +85,9 @@ const (
 // They make adding a field to a full graph type a deliberate Build-identity boundary
 // decision instead of silently inheriting a serializer's behavior.
 var nodeBuildIdentityRules = map[string]buildIdentityFieldRule{
+	"ToolchainProducer": includeLogicalValueInBuildIdentity,
 	"Inventory":         includeLogicalValueInBuildIdentity,
 	"Files":             includeLogicalValueInBuildIdentity,
-	"ToolchainProducer": includeLogicalValueInBuildIdentity,
 	"ID":                includeLogicalValueInBuildIdentity,
 	"Kind":              includeLogicalValueInBuildIdentity,
 	"Needs":             includeLogicalValueInBuildIdentity,

@@ -1,9 +1,9 @@
 # ADR-25 — Generic OCI bundles and AICR producers
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; local contracts and rendering do not
+- **Acceptance-test maturity:** Local contracts and rendering do not
   establish hosted publication, deployment compatibility or hardware acceptance.
 - **Deciders:** njhensley
 - **Index:** ADR-25 in the consolidated NVKR ADR set.
@@ -28,8 +28,8 @@ Release, without a new public lifecycle object or a hardware-deployment taxonomy
 
 ### 1. Ordinary pinned producers, one explicit archive output
 
-`format: bundle-oci` selects exactly one ordinary source-build component with `outputType: tarball` and a
-concrete supported platform. The producer emits a gzip-compressed tar archive. Catalog source commits,
+The archive route for `format: bundle-oci` selects exactly one ordinary source-build component with
+`outputType: tarball` and a concrete supported platform. The producer emits a gzip-compressed tar archive. Catalog source commits,
 toolchain digest pins, fetch/vendor instructions, renderer selection and complete build commands remain
 output-affecting Build inputs under the existing graph identity. Environment owns runner, publication
 destination and credentials. No `aicrProfiles`, special AICR producer, Definition recipe field, SKU enum,
@@ -49,12 +49,11 @@ Management bundles have a designed, publication-bound exception under
 [ADR-34](0034-management-cluster-bundle-inputs.md). Their real registry references enter only through an
 authenticated inventory material governed by ADR-20. The ordinary pinned-tool root and complete recipe/
 inventory closure use `bundle-oci` with byte-preserving layout import. Their toolchain is built inside the
-Run, not selected as a prebuilt execution image. The current producers in `inputs/catalogs/aicr` retain their
-existing behavior until separately migrated. Management bundles are reference-only: charts use coordinates
+Run, not selected as a prebuilt execution image. The current producers in
+`inputs/catalogs/accelerated-clusters` retain their existing behavior until separately migrated. Management bundles are reference-only: charts use coordinates
 and versions, images use one architecture-neutral index digest covering both native architectures. Neither
 chart archives nor image bytes are vendored, and rendering grants no air-gap or install-time chart verification
-claim. File capture, nested regular-file staging and inventory production are implemented and contract-tested;
-[ADR-34 reconciliation](reconciliation/adr-34.md) owns management-rendering acceptance.
+claim. File capture, nested regular-file staging and inventory production are implemented and contract-tested.
 
 Each selected renderer is an independent named output with its own required producer,
 terminal observation and evidence use. Equal Build Digests cannot satisfy sibling outputs. Unsupported
@@ -71,7 +70,7 @@ are limitations, not permission to substitute a cloud service or claim bare-meta
 
 ### 2. Generic OCI representation and independent observation
 
-Delivery wraps the exact archive in one OCI image manifest with:
+For the archive route, delivery wraps the exact archive in one OCI image manifest with:
 
 | Field | Value |
 |---|---|
@@ -79,6 +78,10 @@ Delivery wraps the exact archive in one OCI image manifest with:
 | Artifact type | `application/vnd.nvkr.bundle.v1` |
 | Config | `application/vnd.oci.empty.v1+json`, exact `{}` bytes |
 | One payload layer | `application/vnd.nvkr.bundle.layer.v1.tar+gzip` |
+
+ADR-27 owns the separate pinned-tool layout route. It preserves the producer's manifest, config and layer
+bytes; it does not add the archive route's NVKR manifest or empty config. Both routes retain bounded payload
+inspection, exact named-output observation and required evidence.
 
 The layer's SHA-256 measures exact archive bytes. The public output digest identifies the OCI manifest;
 publication metadata separately retains the archive's blob/semantic digest. Neither is logical Build
@@ -141,6 +144,5 @@ deployer. Rendering does not vendor referenced dependencies or establish air-gap
 
 Contracts cover strict output/producer admission, deterministic OCI wrapping, bounded archive safety,
 exact producer/output joins, always-on file inventories, staged evidence membership, metadata/full
-inspection, and selected-output registry retrieval. Maintained input compilation and real upstream
-rendering have separate recorded scope in reconciliation. Hosted signing/publication, standard client
+inspection, and selected-output registry retrieval. Hosted signing/publication, standard client
 interoperability and actual hardware/deployment acceptance require their own recorded external Runs.

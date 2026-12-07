@@ -252,7 +252,7 @@ func (fixture *objectFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
-func newObjectFixture(t *testing.T, mode string) (ObjectStore, *objectFixture) {
+func newObjectFixture(t *testing.T, mode string, edits ...func(*S3ObjectStoreOptions, *httptest.Server)) (ObjectStore, *objectFixture) {
 	t.Helper()
 	fixture := &objectFixture{t: t, data: make(map[string][]byte), uploads: make(map[string]map[int][]byte), calls: make(map[string]int), mode: mode}
 	server := httptest.NewTLSServer(fixture)
@@ -262,6 +262,9 @@ func newObjectFixture(t *testing.T, mode string) (ObjectStore, *objectFixture) {
 	t.Cleanup(func() { http.DefaultTransport = previous })
 	options := objectTestOptions()
 	options.Endpoint = server.URL
+	for _, edit := range edits {
+		edit(&options, server)
+	}
 	store, err := NewObjectStore(t.Context(), ObjectStoreOptions{Provider: "s3", S3: options})
 	if err != nil {
 		t.Fatal(err)

@@ -3,8 +3,7 @@
 - **Decision status:** Accepted (2026-11-14; revised 2026-12-02)
 - **Implementation maturity:** `main` implements registration discovery, selection, Run binding, the
   `container-command/v1` executor and `validators run` over registrations, alongside the earlier provisional
-  slice (indexed catalog, typed `nvke-cli/v1` dispatch, `validators run --profile`) until §9 retires it; see
-  `reconciliation/README.md`.
+  slice (indexed catalog, typed `nvke-cli/v1` dispatch, `validators run --profile`) until §9 retires it.
 - **Acceptance-test maturity:** No catalog execution against an actual upstream suite and no native-platform
   catalog acceptance is claimed.
 - **Deciders:** njhensley
@@ -209,7 +208,7 @@ then the `validators run` route. `validators list|describe` move from `--catalog
 `--profile` are removed once `validators run` has migrated and the shipped `nvke/nvkectl` registrations declare
 the CLI result interpreter, so retiring `--profile` never drops its skipped-test checks; profiles are never
 reinterpreted as Run bindings.
-`validate --validation-config` is unchanged.
+`test --validation-config` (formerly `validate --config`) retains its separate diagnostic semantics; ADR-17 owns the command alias window.
 
 Errors use existing ADR-03 codes; none are added. Invalid configuration is `invalid-catalog` or `usage`; unknown
 selections and environments `unsupported`; unmet capabilities, platforms and formats, including a bound output

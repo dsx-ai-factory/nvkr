@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
@@ -16,6 +17,7 @@ import (
 
 // This is a storage discriminator, not a Plan schema or executable identity.
 const planTreeStorage = "nvkr-plan-tree-v3"
+const pathListPlanTreeStorage = "nvkr-plan-tree-v4"
 const storedGraphPlanTreeStorage = "nvkr-plan-tree-v2"
 const legacyPlanTreeStorage = "nvkr-plan-tree-v1"
 
@@ -89,6 +91,9 @@ func renderPlanTreeFormat(ctx context.Context, plan *Plan, planPath, storage str
 		if err != nil {
 			return nil, err
 		}
+		delete(root, "graph")
+	}
+	if storage == pathListPlanTreeStorage {
 		delete(root, "graph")
 	}
 	var builds []planFields
@@ -183,6 +188,16 @@ func renderPlanTreeFormat(ctx context.Context, plan *Plan, planPath, storage str
 		return nil, err
 	}
 	root["catalogSnapshots"], err = canonical.Marshal(catalogs)
+	if storage == pathListPlanTreeStorage {
+		refs := make([]json.RawMessage, 0, len(catalogs))
+		for _, ref := range catalogs {
+			refs = append(refs, ref)
+		}
+		// References contain only a file path. Their canonical byte order is
+		// therefore the path order, independent of snapshot digests.
+		slices.SortFunc(refs, func(a, b json.RawMessage) int { return bytes.Compare(a, b) })
+		root["catalogSnapshots"], err = canonical.Marshal(refs)
+	}
 	if err != nil {
 		return nil, err
 	}

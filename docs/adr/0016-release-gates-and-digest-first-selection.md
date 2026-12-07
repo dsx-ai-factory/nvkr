@@ -1,9 +1,9 @@
 # ADR-16 — Release gates & digest-first selection
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-16 in the consolidated NVKR ADR set.
@@ -440,8 +440,7 @@ neither runtime conformance, deployment qualification nor exact-byte reproductio
 Merge of the reviewed bump/regeneration change to the default branch is the v1 release decision; it is not
 gated on reproduction. Unattended merge requires separate security authorization. ADR-06 owns immutable tags,
 rerun behavior and revocation; ADR-04 owns explicit consumer scopes. An artifact-publication verification result
-does not establish full-release acceptance. Reconciliation owns implementation and external-acceptance status;
-the approved scope and these contracts do not establish milestone completion or organizational ratification.
+does not establish full-release acceptance. The approved scope and these contracts do not establish milestone completion or organizational ratification.
 
 ### Development qualification
 
@@ -660,8 +659,7 @@ bytes. An interruption may leave an empty diagnostic file, which does not establ
 prevents reuse of the attempt's transcript. This workflow gate grants no durable receipt
 or deployment qualification; the downstream deployment consumer still checks its inputs independently.
 Interrupted runs, reused evidence destinations,
-cancellation and cleanup failures must fail closed. Reconciliation owns the implementation and live
-verification status; command availability does not establish a successful full NVKE rehearsal.
+cancellation and cleanup failures must fail closed. Command availability does not establish a successful full NVKE rehearsal.
 
 ### 6. Passive external qualification handoff — deferred producer protocol
 
@@ -679,12 +677,13 @@ outside the NVKR product lifecycle and v1 qualification acceptance. ADR-18 §3 r
 runner and trust constraints. It uses artifact-consumer APIs and issues no conformance receipt;
 it does not change this passive product boundary or establish organizational ratification.
 
-The separate user-invoked `validate` command runs explicit named diagnostic checks in lane **none
+The separate user-invoked `test` command runs explicit named diagnostic checks in lane **none
 (descriptive)**. `validation` owns profile admission and dispatch; `conformance` implements the
 `kube-conformance` / `hydrophone` adapter. `testresults` owns descriptions and serialization, not
 execution or interpretation. The [operator reference](../external-test-output-contract.md) owns
 configuration, prerequisites and field limits. This is an implemented diagnostic path under this
-contract, not organizational ratification or production cluster qualification.
+contract, not organizational ratification or production cluster qualification. The deprecated `validate`
+alias retains the same execution, output and exit behavior for ADR-17's two-minor-release window.
 
 The profile independently selects product and tools publication roots and qualification-policy documents.
 Lifecycle authenticates each root and its exact producing Run, retains live receipts, and exports selected
@@ -764,7 +763,7 @@ delivered-tool smoke workers. Passive external conformance admission remains def
 ## Acceptance evidence
 
 The retired ReleaseSet, promotion-policy and status tests are available in Git history.
-[Reconciliation](reconciliation/adr-16.md) records the current boundary. Future acceptance would require a full fixture that starts with exact artifact bytes and canonical evidence,
+Future acceptance would require a full fixture that starts with exact artifact bytes and canonical evidence,
 authenticates all typed receipts under distinct trust roles, promotes one complete compatible set, and verifies
 the resulting clearance. Negative variants must cover a caller-forged boolean, missing `evidence:none` waiver,
 receipt replay to a different artifact/vector/policy, unauthorized signer, expired conformance receipt,

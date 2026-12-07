@@ -207,3 +207,59 @@ func TestInventoryBindingsImageIndexCompile(t *testing.T) {
 		}
 	}
 }
+
+func TestCompilePreservesDefinitionBuildOrder(t *testing.T) {
+	definition, environment, stack := inventoryProducerInputs(t, "linux/amd64")
+	inventory := definition.Outputs[1]
+	inventory.Name = "a-inventory"
+	producer := stack.Catalog.Components["inventory"]
+	producer.Materials = map[string]string{"chart": "controller-chart", "image": "controller"}
+	stack.Catalog.Components["inventory"] = producer
+	chart := definition.Outputs[0]
+	chart.Name = "controller-chart"
+	image := stack.Catalog.Components["containerd"]
+	image.OutputType, image.ArtifactPath = "oci-image", "bin/image.tar"
+	image.Platforms = []string{"linux/amd64", "linux/arm64"}
+	stack.Catalog.Components["controller"] = image
+	definition.Outputs = []authored.DefinitionOutput{
+		inventory,
+		{Name: "controller", Format: authored.OutputOCI, Platforms: []string{"linux/amd64", "linux/arm64"}, Components: []string{"controller"}},
+		chart,
+	}
+	stack, err := catalog.ApplyStack(stack.Catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := Compile(t.Context(), definition, environment, stack, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"a-inventory", "controller/linux/amd64", "controller/linux/arm64", "controller-chart"}
+	if len(plan.Builds) != len(want) {
+		t.Fatalf("builds: %d", len(plan.Builds))
+	}
+	for i, name := range want {
+		if plan.Builds[i].Name != name {
+			t.Fatalf("build %d = %q, want %q", i, plan.Builds[i].Name, name)
+		}
+	}
+	before, err := plan.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var replay Plan
+	if err := json.Unmarshal(raw, &replay); err != nil {
+		t.Fatal(err)
+	}
+	if err := replay.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	after, err := replay.Digest()
+	if err != nil || after != before {
+		t.Fatalf("replay changed Plan identity: %s, %v", after, err)
+	}
+}

@@ -51,7 +51,6 @@ var contextRootExceptions = map[contextRoot]contextRootException{
 	{"cmd/nvkr-results-publish/main.go", "main", "Background"}:                                                        {1, processRoot},
 	{"cmd/nvkr/main.go", "main", "Background"}:                                                                        {1, processRoot},
 	{"internal/checkdocs/main.go", "main", "Background"}:                                                              {1, processRoot},
-	{"internal/checkstatus/main.go", "main", "Background"}:                                                            {1, processRoot},
 	{"internal/citestshard/main.go", "main", "Background"}:                                                            {1, processRoot},
 	{"internal/gennotices/main.go", "main", "Background"}:                                                             {1, processRoot},
 	{"internal/quicke2e/main.go", "main", "Background"}:                                                               {1, processRoot},
@@ -80,6 +79,8 @@ var contextRootBuildConfigs = []struct {
 	{"freebsd", "amd64", false, nil},
 	{"windows", "amd64", false, nil},
 	{"linux", "amd64", false, []string{"ignore"}},
+	// The test-only mock disk producer of make e2e-local-boot.
+	{"linux", "amd64", false, []string{"nvkrbootmock"}},
 }
 
 func TestContextRootsMatchExactInventory(t *testing.T) {

@@ -2,11 +2,9 @@
 
 - **Decision status:** Accepted (2026-11-14)
 - **Implementation maturity:** Units T1–T7 are implemented, including one `bundle-oci` layout root and its explicit
-  regular-file material closure; see `reconciliation/README.md` for validation and execution evidence.
-- **Acceptance-test maturity:** Contract-tested. Linux subprocess tests use a fake container runtime. A recorded
-  native Linux ARM64 Docker Run exercises the released AICR v1.2.0 recipe, Flux layout, fixed validation and
-  packaging path; see [reconciliation](reconciliation/aicr-deployment-bundles.md). No hosted Run or independent
-  consumer verification exercises the converted path.
+  regular-file material closure.
+- **Acceptance-test maturity:** Contract-tested. Linux subprocess tests use a fake container runtime.
+  No hosted Run or independent consumer verification exercises the converted path.
 - **Deciders:** njhensley
 - **Index:** ADR-27 in the consolidated NVKR ADR set. It builds on ADR-25, whose generic OCI bundle selection
   and packaging are implemented, and uses producer OCI layout import (#285) for T6.
@@ -129,7 +127,7 @@ A pinned-tool producer lowers to an IR `KindBuild` node with `builderType: pinne
 | Tool platform, archive format, selected member path, archive digest, executable digest | Logical; any change is a new Build Digest |
 | Tool release URL | Transport (ADR-02 §3); excluded from Build Digest, retained in the Plan |
 | Toolchain image digest and target platform | Logical (ADR-10 §4, ADR-12 §1); the management route binds the in-Run toolchain producer identity under ADR-19/34; observed bytes remain execution evidence |
-| Authored file manifest | Canonical sorted path, size, normalized executable mode and exact-byte digest entries under ADR-34, including directory membership |
+| Authored file manifest | Canonical sorted path, size, normalized executable mode and exact-byte digest entries under ADR-34, including directory paths and entry types for empty directories |
 | Rendered argument vector and literal environment | Logical |
 | Material bindings, each with its exact producer edge | Logical, as for VM materials |
 | Output type and artifact path | Logical |
@@ -209,10 +207,9 @@ bytes. The executor stages them read-only and re-hashes them before execution. A
 a declared directory and accounted for by that directory's File token; collisions, traversal and links fail
 closed. Arbitrary directory outputs, remote inputs and Environment-supplied content remain unadmitted.
 
-ADR-19/20's in-process inventory is a `release-inventory` file component, authenticated from
+ADR-19/20's in-process inventory is an implemented `release-inventory` file component, authenticated from
 named sibling packages before consuming recipe/bundle builds. It reads neither a registry nor its own
-Release. Native in-Run toolchains have an independent admission boundary.
-[Reconciliation](reconciliation/adr-34.md) records support for inventory, package-before-build and directory staging.
+Release. Package-before-build ordering is implemented. Native in-Run toolchains have an independent receipt-bound admission boundary.
 Authored directory staging retains regular-file material admission. A standalone
 `release-inventory` file may be packaged as its own inventory bundle; this exception does not allow an
 unbound ordinary pinned-tool `file` output.
@@ -437,5 +434,4 @@ bound to the tool executable digest. With that recipe as its material, the `bund
 oci-layout:{{.Output}}` producer wrote one OCI layout at the absent path; its index names the manifest digest AICR
 reported. `catalog pin` resolves the `1.2.x` constraint to stable releases only, so that run's lock record named
 `v1.2.0-rc1` directly. These are not recorded Runs and prove nothing about hosted isolation. No hosted Run or consumer
-verification exists, and no claim follows from the #239 source-built AICR renders. Current T6 validation and
-local execution are recorded separately in reconciliation.
+verification exists, and no claim follows from the #239 source-built AICR renders.
