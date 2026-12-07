@@ -99,7 +99,7 @@ evidence and the production manifest; explicit policies select production/develo
 applicability without deployment claims. Member Release reuse and local composite qualification rehearsal remain
 deferred and refused.
 Production and floating-source nightly use a release composite that adds a publication-bound inventory
-to the same 83 member payloads. Development retains the 83-output composite; ADR-26 records this
+to the same 66 member payloads. Development retains the 66-output composite; ADR-26 records this
 explicit exception to the shared-composite rule. Ordinary composite-owned outputs select a catalog
 inventory component without member attribution. Its materials bind exact named chart/image packages;
 the graph orders authenticated sibling packaging before inventory production and consuming builds.
