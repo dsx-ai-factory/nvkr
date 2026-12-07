@@ -34,7 +34,7 @@ func GitLabDiskBuildOnly(plan *Plan) bool {
 	return plan != nil && plan.Environment.GitLab != nil &&
 		plan.Qualification == TierStaticUnqualified && plan.Environment.Publication == nil &&
 		plan.Environment.Signing == nil && plan.Environment.DiskEvidence == "" &&
-		len(plan.Environment.DiskEvidenceOverrides) == 0 && len(plan.Routes) == 0
+		len(plan.Environment.DiskEvidenceOverrides) == 0 && len(plan.Environment.DiskInspectionProfiles) == 0 && len(plan.Routes) == 0
 }
 
 func githubDiskInspectionRequired(plan *Plan, output string) bool {

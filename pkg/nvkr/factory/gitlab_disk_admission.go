@@ -60,14 +60,23 @@ func gitlabDiskRoot(plan *Plan, output string) (Node, ir.Node, error) {
 }
 
 func admitGitLabDiskRequirements(plan *Plan) error {
-	deny := func() error {
-		return e.New(e.CodeEngineCapability, "GitLab disks require protected direct-Packer native QCOW2 build and observation")
+	if plan.Environment.DiskEvidence != "" || len(plan.Environment.DiskEvidenceOverrides) != 0 {
+		return e.New(e.CodeEngineCapability, "GitLab disks do not support diskEvidence modes or overrides")
+	}
+	if len(plan.Environment.DiskInspectionProfiles) != 0 {
+		return e.New(e.CodeEngineCapability, "GitLab disks do not support diskInspectionProfiles")
 	}
 	if plan.Environment.RuntimeBinary() != "docker" {
 		return e.New(e.CodeEngineCapability, "GitLab disks require the Docker runtime")
 	}
-	if len(plan.InternalTools) != 0 || plan.Environment.Publication != nil || slices.Contains(plan.Environment.GitLab.AdmittedPipelineSources(), "merge_request_event") {
-		return deny()
+	if len(plan.InternalTools) != 0 {
+		return e.New(e.CodeEngineCapability, "GitLab disks do not support internal tools")
+	}
+	if plan.Environment.Publication != nil {
+		return e.New(e.CodeEngineCapability, "GitLab disks do not support publication alongside a disk output")
+	}
+	if slices.Contains(plan.Environment.GitLab.AdmittedPipelineSources(), "merge_request_event") {
+		return e.New(e.CodeEngineCapability, "GitLab disks do not support merge_request_event pipeline sources")
 	}
 	if err := rejectUnsupportedLocalPlanRequirements(plan, "GitLab disks"); err != nil {
 		return err
@@ -81,7 +90,7 @@ func admitGitLabDiskRequirements(plan *Plan) error {
 			return err
 		}
 		if instruction.Kind != ir.KindBuild || instruction.Packer == nil || len(instruction.Command) != 0 || instruction.Disk == nil || instruction.Disk.Format != "qcow2" || instruction.Packer.AcquisitionArchive == "" || !strings.Contains(instruction.Toolchain, "@sha256:") {
-			return deny()
+			return e.New(e.CodeEngineCapability, "unsupported GitLab disk producer or format: requires direct-Packer QCOW2")
 		}
 		if err := pipeline.ValidateVMImagePackerDiskExecution(instruction); err != nil {
 			return e.Wrap(e.CodeEngineCapability, err, "unsupported GitLab disk producer")
@@ -94,20 +103,23 @@ func admitGitLabDiskRequirements(plan *Plan) error {
 		if instruction.ExecutionBinding != nil {
 			platform = string(instruction.ExecutionBinding.Class.HostPlatform)
 			if instruction.ExecutionBinding.Class.RunsOn != "" {
-				return deny()
+				return e.New(e.CodeEngineCapability, "GitLab disk execution binding must not select GitHub runsOn")
 			}
 		}
 		if platform != build.Platform || platform != instruction.ToolchainPlatform || platform != "linux/amd64" && platform != "linux/arm64" {
-			return deny()
+			return e.New(e.CodeEngineCapability, "GitLab disk producer requires matching native host and toolchain platforms")
 		}
 		route, ok := plan.Environment.GitLab.Runners[platform]
-		if !ok || route.Disk == nil || instructionRequiresKVM(instruction) && instruction.ExecutionBinding == nil {
-			return deny()
+		if !ok || route.Disk == nil {
+			return e.New(e.CodeEngineCapability, "GitLab disk runner route is missing for platform %s", platform)
+		}
+		if instructionRequiresKVM(instruction) && instruction.ExecutionBinding == nil {
+			return e.New(e.CodeEngineCapability, "GitLab disk producer requires a KVM execution binding")
 		}
 		if instruction.Requirements != nil {
 			for _, capability := range instruction.Requirements.Capabilities {
 				if capability.Policy == execution.CapabilityRequired && capability.Name != execution.CapabilityKVM {
-					return deny()
+					return e.New(e.CodeEngineCapability, "GitLab disk producer requires an unsupported capability")
 				}
 			}
 		}
@@ -125,7 +137,7 @@ func admitGitLabDiskRequirements(plan *Plan) error {
 				}
 			}
 			if !found {
-				return deny()
+				return e.New(e.CodeEngineCapability, "GitLab VM producer is outside a selected disk output")
 			}
 		}
 	}

@@ -1,0 +1,509 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package factory
+
+import (
+	"context"
+	"encoding/csv"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
+	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	provider "github.com/dsx-ai-factory/nvkr/pkg/nvkr/gitlab"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+)
+
+func TestGitLabDiskAdmissionReasons(t *testing.T) {
+	for _, tc := range []struct {
+		name, fragment string
+		change         func(*Plan)
+	}{
+		{"missing disk route", "linux/amd64", func(p *Plan) {
+			r := p.Environment.GitLab.Runners["linux/amd64"]
+			r.Disk = nil
+			p.Environment.GitLab.Runners["linux/amd64"] = r
+		}},
+		{"producer format", "producer or format", func(p *Plan) {
+			for i := range p.Builds[0].Graph.Nodes {
+				n := &p.Builds[0].Graph.Nodes[i]
+				if n.Disk != nil {
+					d := *n.Disk
+					d.Format = "raw"
+					n.Disk = &d
+				}
+			}
+		}},
+		{"publication", "publication alongside", func(p *Plan) { p.Environment.Publication = &authored.Publication{} }},
+		{"internal tools", "internal tools", func(p *Plan) { p.InternalTools = []InternalToolPlan{{Name: "tool"}} }},
+		{"merge request", "merge_request_event", func(p *Plan) { p.Environment.GitLab.PipelineSources = []string{"merge_request_event"} }},
+		{"runtime", "Docker runtime", func(p *Plan) { p.Environment.Runtime.Runtime = "podman" }},
+		{"evidence", "diskEvidence", func(p *Plan) { p.Environment.DiskEvidence = "build-provenance-v1" }},
+		{"inspection", "diskInspectionProfiles", func(p *Plan) {
+			p.Environment.DiskInspectionProfiles = map[string]authored.DiskInspectionProfile{"linux/amd64": {}}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := gitlabDiskPlan(t, "linux/amd64", false, nil)
+			tc.change(p)
+			err := admitGitLabDiskRequirements(p)
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if !strings.Contains(err.Error(), tc.fragment) {
+				t.Fatalf("missing reason %q: %v", tc.fragment, err)
+			}
+		})
+	}
+}
+
+func TestGitLabDiskWorkspaceProbe(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		fail      string
+		workspace string
+	}{{"success", "", "workspace"}, {"comma and quote", "", "workspace,quoted\"path"}, {"bind unavailable", "create", "workspace"}, {"removal failed", "rm", "workspace"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			workspace := filepath.Join(t.TempDir(), tc.workspace)
+			if err := os.Mkdir(workspace, 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(workspace)
+			image := "example.test/packer@sha256:" + strings.Repeat("a", 64)
+			var commands []string
+			err := probeGitLabDiskWorkspaceWithRunner(t.Context(), "docker", "linux/amd64", image, func(_ context.Context, cmd *exec.Cmd) error {
+				args := cmd.Args
+				commands = append(commands, args[1])
+				if args[0] != "docker" {
+					t.Fatalf("runtime: %v", args)
+				}
+				if args[1] == "create" {
+					if args[len(args)-1] != image || args[5] != "linux/amd64" {
+						t.Fatalf("unpinned/wrong platform: %v", args)
+					}
+					mount := args[7]
+					parts, err := csv.NewReader(strings.NewReader(mount)).Read()
+					if err != nil || len(parts) != 4 {
+						t.Fatalf("invalid mount %q: %v", mount, err)
+					}
+					src := strings.TrimPrefix(parts[1], "src=")
+					if parts[0] != "type=bind" || parts[2] != "dst="+src || parts[3] != "readonly" || !filepath.IsAbs(src) {
+						t.Fatalf("unsafe probe mount: %v", args)
+					}
+					info, err := os.Stat(src)
+					if err != nil || !info.IsDir() {
+						t.Fatalf("missing probe source: %v", err)
+					}
+					if strings.HasPrefix(args[3], ".") {
+						t.Fatal("invalid Docker container name")
+					}
+					if tc.fail != "create" {
+						_, _ = cmd.Stdout.Write([]byte("created-container-id\n"))
+					}
+				} else if args[1] == "rm" && (len(args) != 4 || args[3] != "created-container-id") {
+					t.Fatalf("remove did not use returned container ID: %v", args)
+				}
+				if args[1] == tc.fail {
+					return errors.New("synthetic runtime failure")
+				}
+				return nil
+			})
+			if tc.fail == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+				if tc.fail == "create" && !strings.Contains(err.Error(), "builds path must exist at the same absolute path on the host daemon") {
+					t.Fatalf("missing prerequisite: %v", err)
+				}
+			}
+			want := []string{"create", "rm"}
+			if tc.fail == "create" {
+				want = []string{"create"}
+			}
+			if !reflect.DeepEqual(commands, want) {
+				t.Fatalf("commands=%v", commands)
+			}
+			entries, err := os.ReadDir(".")
+			if err != nil || len(entries) != 0 {
+				t.Fatalf("probe workspace remains: %v, %v", entries, err)
+			}
+		})
+	}
+}
+
+type gitlabDiskProviderFixture struct {
+	plan         *Plan
+	op           gitlabOperation
+	job          GitLabJobContext
+	branchHits   atomic.Int64
+	artifactHits atomic.Int64
+	bootstrap    string
+	retry        atomic.Bool
+	reads        atomic.Int64
+}
+
+// Like the native provider/finalizer fixtures, this serves authenticated HTTPS
+// metadata through the production client. Only checkout verification is omitted:
+// these tests must not invoke Git or need a real repository/daemon.
+func newGitLabDiskProviderFixture(t *testing.T, finalizer, protected bool, bootstrap string) *gitlabDiskProviderFixture {
+	t.Helper()
+	f := &gitlabDiskProviderFixture{bootstrap: bootstrap}
+	var jobs []provider.Job
+	var self provider.Job
+	started := time.Now().UTC().Format(time.RFC3339Nano)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		pipeline := map[string]any{"id": 2, "project_id": 123, "sha": strings.Repeat("a", 40), "ref": "main", "source": "push"}
+		jobJSON := func(job provider.Job) map[string]any {
+			return map[string]any{"id": job.ID, "name": job.Name, "status": job.Status, "tag": false, "ref": "main", "started_at": started, "commit": map[string]any{"id": strings.Repeat("a", 40)}, "pipeline": pipeline}
+		}
+		switch r.URL.Path {
+		case "/api/v4/projects/123":
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": 123, "ci_config_path": nil, "default_branch": "main"})
+		case "/api/v4/projects/123/pipelines/2":
+			_ = json.NewEncoder(w).Encode(pipeline)
+		case "/api/v4/job":
+			_ = json.NewEncoder(w).Encode(jobJSON(self))
+		case "/api/v4/projects/123/repository/branches/main":
+			f.branchHits.Add(1)
+			if r.Header.Get("PRIVATE-TOKEN") != "synthetic-reader" {
+				t.Error("branch lookup did not use API reader")
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"name": "main", "protected": protected})
+		case "/api/v4/projects/123/pipelines/2/jobs":
+			f.reads.Add(1)
+			w.Header().Set("X-Next-Page", "")
+			var rows []map[string]any
+			for _, job := range jobs {
+				if f.retry.Load() && job.Name == gitlabBootstrapJob(f.op.Platform) {
+					job.ID += 10000
+				}
+				rows = append(rows, jobJSON(job))
+			}
+			_ = json.NewEncoder(w).Encode(rows)
+		default:
+			f.artifactHits.Add(1)
+			t.Errorf("unexpected provider work: %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	f.plan = gitlabDiskPlan(t, "linux/amd64", false, func(env *authored.Environment, _ *catalog.Catalog) {
+		env.GitLab.APIURL = server.URL + "/api/v4"
+		env.GitLab.CertificateAuthority = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))
+	})
+	projection, err := projectGitLabGraph(t.Context(), f.plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range projection.Operations {
+		if op.DiskOutput != "" {
+			f.op = op
+		}
+	}
+	names, err := GitLabJobNames(t.Context(), f.plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	role := f.op.Job
+	if finalizer {
+		role = gitlabFinalizerJob
+	}
+	for i, name := range names {
+		job := provider.Job{ID: uint64(i + 10), Name: name, Status: "success"}
+		if name == gitlabBootstrapJob(f.op.Platform) {
+			job.Status = bootstrap
+		}
+		if name == role {
+			job.Status = "running"
+			self = job
+		}
+		if name != gitlabBootstrapJob(f.op.Platform) || bootstrap != "absent" {
+			jobs = append(jobs, job)
+		}
+	}
+	f.job = GitLabJobContext{ProjectID: 123, PipelineID: 2, JobID: self.ID, Commit: strings.Repeat("a", 40), Ref: "main", Source: "push"}
+	t.Chdir(t.TempDir())
+	if _, err := Generate(t.Context(), f.plan, EngineGitLab, ".", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(".gitlab-ci.yml", []byte("include:\n  - local: .gitlab/nvkr-run/pipeline.yml\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FF_GIT_URLS_WITHOUT_TOKENS", "true")
+	t.Setenv("CI_JOB_TOKEN", "synthetic-job")
+	t.Setenv("NVKR_API_READ", "synthetic-reader")
+	return f
+}
+
+func gitlabDiskTestAdmission(ctx context.Context, plan *Plan, job GitLabJobContext, role string) (*GitLabFinalizer, error) {
+	return admitGitLabJobWithCheckout(ctx, plan, job, role, func(context.Context, GitLabJobContext, provider.Config) error { return nil })
+}
+
+func TestGitLabDiskAuthenticatedProtectedBranch(t *testing.T) {
+	for _, finalizer := range []bool{false, true} {
+		name := "disk job"
+		if finalizer {
+			name = "finalizer"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newGitLabDiskProviderFixture(t, finalizer, false, "success")
+			var prepared bool
+			var err error
+			if finalizer {
+				var owner *GitLabFinalizer
+				owner, err = gitlabDiskTestAdmission(t.Context(), f.plan, f.job, gitlabFinalizerJob)
+				if owner != nil {
+					_ = owner.Close()
+					t.Fatal("unprotected finalizer admitted")
+				}
+			} else {
+				err = runGitLabDisk(t.Context(), f.plan, f.op.DiskOutput, GitLabDiskOptions{Job: f.job}, gitlabDiskRuntime{admit: gitlabDiskTestAdmission,
+					capture: func(context.Context, *Plan, GitLabJobContext) (*Plan, error) {
+						prepared = true
+						return nil, e.New(e.CodeInternal, "unexpected capture")
+					},
+				})
+			}
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if f.branchHits.Load() != 1 || f.artifactHits.Load() != 0 || prepared {
+				t.Fatalf("branch=%d artifacts=%d prepared=%v", f.branchHits.Load(), f.artifactHits.Load(), prepared)
+			}
+		})
+	}
+}
+
+func TestRunGitLabDiskContract(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		code         e.Code
+		outcome, ran bool
+	}{
+		{"success", "", true, true},
+		{"bootstrap failed", e.CodeProvenanceMissing, false, false},
+		{"bootstrap running", e.CodeProvenanceMissing, false, false},
+		{"bootstrap missing", e.CodeVerifyFailed, false, false},
+		{"plan drift", e.CodePipelineDrift, false, false},
+		{"probe failure", e.CodeEngineCapability, false, false},
+		{"build failure", e.CodeBuildFailed, true, true},
+		{"carrier root failure", e.CodeEngineCapability, true, true},
+		{"build and carrier root failure", e.CodeBuildFailed, true, true},
+		{"pack failure", e.CodeReleaseIncomplete, true, true},
+		{"late retry", e.CodeProvenanceMissing, true, true},
+		{"output cleanup failure", e.CodeInternal, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bootstrap := "success"
+			if tc.name == "bootstrap failed" {
+				bootstrap = "failed"
+			}
+			if tc.name == "bootstrap running" {
+				bootstrap = "running"
+			}
+			if tc.name == "bootstrap missing" {
+				bootstrap = "absent"
+			}
+			f := newGitLabDiskProviderFixture(t, false, true, bootstrap)
+			var steps []string
+			var carrierPaths []string
+			native := gitlabDiskRuntime{
+				admit: gitlabDiskTestAdmission,
+				capture: func(context.Context, *Plan, GitLabJobContext) (*Plan, error) {
+					steps = append(steps, "capture")
+					if tc.name == "plan drift" {
+						p := *f.plan
+						p.GeneratorVersion = "different"
+						return &p, nil
+					}
+					return f.plan, nil
+				},
+				prepare: func(ctx context.Context, p *Plan, op gitlabOperation, state *gitlabAdmission, _ GitLabDiskOptions) (*gitlabDiskExecution, error) {
+					steps = append(steps, "restore")
+					_, artifacts := planIndex(p)
+					for _, input := range op.Inputs {
+						producer := state.projection.Jobs[artifacts[input.ID].Producer]
+						job, ok := state.receipt.Job(producer)
+						if !ok || job.Status != "success" {
+							t.Fatalf("missing synthetic restored producer %s", producer)
+						}
+						state.acquired[producer] = job
+					}
+					cleanup, err := gitlabDiskOutputCleanup(ctx, p, op)
+					if err != nil {
+						return nil, err
+					}
+					return &gitlabDiskExecution{
+						run: func(context.Context) error {
+							steps = append(steps, "packer")
+							if tc.name == "build failure" || tc.name == "build and carrier root failure" {
+								return e.New(e.CodeBuildFailed, "synthetic Packer failure")
+							}
+							_, artifacts := planIndex(p)
+							for _, node := range op.Nodes {
+								for _, id := range gitlabTransportedNodeOutputs(p, node, artifacts) {
+									path := artifacts[id].Path
+									if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+										t.Fatal(err)
+									}
+									if err := os.WriteFile(path, []byte("synthetic disk/result"), 0600); err != nil {
+										t.Fatal(err)
+									}
+									carrierPaths = append(carrierPaths, gitlabCarrierPath(node.ID, id))
+								}
+							}
+							if tc.name == "pack failure" {
+								// The second carrier source disappears after the first can be packed.
+								count := 0
+								for _, node := range op.Nodes {
+									for _, id := range gitlabTransportedNodeOutputs(p, node, artifacts) {
+										count++
+										if count == 2 {
+											if err := os.Remove(artifacts[id].Path); err != nil {
+												t.Fatal(err)
+											}
+										}
+									}
+								}
+								if count < 2 {
+									t.Fatal("fixture lacks two carrier sources")
+								}
+							}
+							return nil
+						},
+						close: func() error {
+							steps = append(steps, "cleanup")
+							if tc.code == "" || tc.name == "late retry" || tc.name == "output cleanup failure" {
+								for _, path := range carrierPaths {
+									if _, err := os.Stat(path); err != nil {
+										t.Fatalf("cleanup preceded carrier packing: %v", err)
+									}
+								}
+							}
+							err := cleanup()
+							if tc.name == "output cleanup failure" {
+								return e.New(e.CodeInternal, "synthetic cleanup failure")
+							}
+							return err
+						},
+					}, nil
+				},
+				pull: func(context.Context, *Plan, gitlabOperation, ir.Node, GitLabDiskOptions) error {
+					steps = append(steps, "pull")
+					return nil
+				},
+				probe: func(context.Context, string, string, string) error {
+					steps = append(steps, "probe")
+					if tc.name == "probe failure" {
+						return errors.New("synthetic failed bind probe")
+					}
+					return nil
+				},
+				carriers: func() (*gitlabDiskCarriers, error) {
+					if tc.name == "carrier root failure" || tc.name == "build and carrier root failure" {
+						return nil, e.New(e.CodeEngineCapability, "synthetic carrier root failure")
+					}
+					c, err := newGitLabDiskCarriers()
+					if tc.name == "late retry" {
+						f.retry.Store(true)
+					}
+					return c, err
+				},
+			}
+			err := runGitLabDisk(t.Context(), f.plan, f.op.DiskOutput, GitLabDiskOptions{Job: f.job}, native)
+			if tc.code == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				assertFactoryErrorCode(t, err, tc.code)
+			}
+			ran := false
+			for _, step := range steps {
+				if step == "packer" {
+					ran = true
+				}
+			}
+			if ran != tc.ran {
+				t.Fatalf("steps=%v", steps)
+			}
+			if tc.name == "probe failure" && !strings.Contains(err.Error(), "builds path must exist at the same absolute path on the host daemon") {
+				t.Fatalf("missing bind prerequisite: %v", err)
+			}
+			if tc.ran && !reflect.DeepEqual(steps, []string{"capture", "restore", "pull", "probe", "packer", "cleanup"}) {
+				t.Fatalf("ordering=%v", steps)
+			}
+			for _, node := range f.op.Nodes {
+				raw, readErr := os.ReadFile(gitlabOutcomePath(node.ID))
+				if !tc.outcome {
+					if !os.IsNotExist(readErr) {
+						t.Fatalf("unexpected outcome: %v", readErr)
+					}
+					continue
+				}
+				if readErr != nil {
+					t.Fatal(readErr)
+				}
+				var o gitlabOutcome
+				if err := json.Unmarshal(raw, &o); err != nil {
+					t.Fatal(err)
+				}
+				status := "success"
+				if tc.code != "" {
+					status = "failed"
+				}
+				if o.Status != status || o.ExitCode != e.ExitCode(err) {
+					t.Fatalf("outcome=%+v error=%v", o, err)
+				}
+				if tc.code != "" && len(o.Carriers) != 0 {
+					t.Fatal("failed outcome retained carrier claims")
+				}
+			}
+			for _, path := range carrierPaths {
+				_, statErr := os.Stat(path)
+				if tc.code == "" {
+					if statErr != nil {
+						t.Fatalf("missing carrier: %v", statErr)
+					}
+				} else if !os.IsNotExist(statErr) {
+					t.Fatalf("failed carrier remains: %s: %v", path, statErr)
+				}
+			}
+			if _, err := os.Stat(".nvkr/factory/" + f.op.DiskOutput); !os.IsNotExist(err) {
+				t.Fatalf("raw output survives: %v", err)
+			}
+			if f.artifactHits.Load() != 0 {
+				t.Fatal("unexpected restore request")
+			}
+		})
+	}
+}
+
+func TestGitLabDiskInspectionProfilesBeforeCompileOrOutput(t *testing.T) {
+	base := gitlabDiskPlan(t, "linux/amd64", false, nil)
+	env := base.Environment.Clone()
+	env.DiskInspectionProfiles = diskPublicationPlanFixture(t, "linux/amd64").Environment.DiskInspectionProfiles
+	stack, err := catalog.ApplyStack(base.CatalogSnapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = Compile(t.Context(), base.Definition, env, stack, base.GeneratorVersion)
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	if !strings.Contains(err.Error(), "diskInspectionProfiles") {
+		t.Fatal(err)
+	}
+	base.Environment = env
+	_, err = Generate(t.Context(), base, EngineGitLab, filepath.Join(t.TempDir(), "absent"), false)
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+}

@@ -63,6 +63,13 @@ func (environment Environment) validateDiskEvidence() error {
 // ValidateDiskEvidenceOutputs rejects misspelled and non-disk overrides against
 // the complete resolved Definition, before graph compilation or execution.
 func (environment Environment) ValidateDiskEvidenceOutputs(definition Definition) error {
+	if environment.GitLab != nil && len(environment.DiskInspectionProfiles) != 0 {
+		for _, output := range definition.Outputs {
+			if output.Format == "disk-image" {
+				return e.New(e.CodeEngineCapability, "GitLab disk outputs do not support diskInspectionProfiles")
+			}
+		}
+	}
 	for _, name := range slices.Sorted(maps.Keys(environment.DiskEvidenceOverrides)) {
 		found := false
 		for _, output := range definition.Outputs {

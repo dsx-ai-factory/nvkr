@@ -656,3 +656,79 @@ func assertNoPackerDiagnosticStages(t *testing.T, root string) {
 		t.Fatalf("unexpected Packer diagnostic staging paths %#v, error=%v", matches, err)
 	}
 }
+
+func TestGitLabPackerDiagnosticsRemovedAfterClose(t *testing.T) {
+	for _, failed := range []bool{false, true} {
+		t.Run(fmt.Sprint(failed), func(t *testing.T) {
+			root, sink, target, _ := newPackerDiagnosticFixture(t, "gitlab/disk")
+			carrier := filepath.Join(root, "packed.tar")
+			if err := os.WriteFile(carrier, []byte("packed"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if !failed {
+				archive := newHeldPackerDiagnosticArchive(t, []packerDiagnosticTarEntry{{name: "logs/packer.log", typeflag: tar.TypeReg, payload: []byte("complete")}})
+				if err := target.retainBuildLogs(t.Context(), archive); err != nil {
+					t.Fatal(err)
+				}
+				if err := archive.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := target.close(); err != nil {
+				t.Fatal(err)
+			}
+			if err := sink.CloseAndRemove(); err != nil {
+				t.Fatal(err)
+			}
+			if !sink.closed {
+				t.Fatal("removed open sink")
+			}
+			if _, err := os.Stat(filepath.Join(root, "diagnostics")); !os.IsNotExist(err) {
+				t.Fatalf("diagnostics remain: %v", err)
+			}
+			if _, err := os.Stat(carrier); err != nil {
+				t.Fatalf("removed carrier: %v", err)
+			}
+			if err := sink.CloseAndRemove(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestGitLabPackerDiagnosticsPreserveUnownedTree(t *testing.T) {
+	for _, existing := range []bool{false, true} {
+		t.Run(fmt.Sprint(existing), func(t *testing.T) {
+			root := t.TempDir()
+			if existing {
+				if err := os.Mkdir(filepath.Join(root, "diagnostics"), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(root, "diagnostics", "preserved"), []byte("existing"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			directory, err := os.Open(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sink, err := NewPackerDiagnosticSink(t.Context(), directory)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := directory.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err := sink.CloseAndRemove(); err != nil {
+				t.Fatal(err)
+			}
+			_, err = os.Stat(filepath.Join(root, "diagnostics", "preserved"))
+			if existing && err != nil {
+				t.Fatalf("removed unowned diagnostics: %v", err)
+			}
+			if !existing && !os.IsNotExist(err) {
+				t.Fatalf("unused sink created diagnostics: %v", err)
+			}
+		})
+	}
+}

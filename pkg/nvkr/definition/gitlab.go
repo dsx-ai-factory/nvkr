@@ -128,6 +128,12 @@ func (environment Environment) validateGitLab() error {
 			if err := validateGitLabTags("gitlab.runners."+platform+".disk.tags", runner.Disk.Tags); err != nil {
 				return err
 			}
+			for _, ordinaryPlatform := range slices.Sorted(maps.Keys(runners)) {
+				ordinary := runners[ordinaryPlatform]
+				if !slices.ContainsFunc(runner.Disk.Tags, func(tag string) bool { return !slices.Contains(ordinary.Tags, tag) }) {
+					return e.New(e.CodeInvalidCatalog, "GitLab runner %s disk.tags must not be equal to or a subset of ordinary tags for route %s", platform, ordinaryPlatform)
+				}
+			}
 		}
 		image, err := name.NewDigest(runner.BootstrapImage, name.StrictValidation)
 		if err != nil || image.Name() != runner.BootstrapImage || !canonical.IsDigest(image.DigestStr()) ||

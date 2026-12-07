@@ -154,6 +154,11 @@ type gitlabOutcome struct {
 }
 
 func admitGitLabJob(ctx context.Context, plan *Plan, job GitLabJobContext, role string) (*GitLabFinalizer, error) {
+	return admitGitLabJobWithCheckout(ctx, plan, job, role, checkGitLabJobCheckout)
+}
+
+// The private seam substitutes checkout verification in provider contract tests only.
+func admitGitLabJobWithCheckout(ctx context.Context, plan *Plan, job GitLabJobContext, role string, checkout func(context.Context, GitLabJobContext, provider.Config) error) (*GitLabFinalizer, error) {
 	if err := ValidateGitLabPlan(ctx, plan); err != nil {
 		return nil, err
 	}
@@ -184,15 +189,8 @@ func admitGitLabJob(ctx context.Context, plan *Plan, job GitLabJobContext, role 
 	if err != nil {
 		return nil, err
 	}
-	if err := gitlabCheckout(ctx, job.Commit, []string{".gitlab-ci.yml", GitLabPlanPath, GitLabManifestPath, GitLabWorkflowPath}); err != nil {
-		return nil, err
-	}
-	config := provider.Config{APIURL: policy.APIURL, ProjectID: policy.ProjectID, JobToken: os.Getenv("CI_JOB_TOKEN"), ReadCredential: os.Getenv(strings.TrimPrefix(policy.APIReadCredentialRef, "gitlab:")), ReadCredentialKind: policy.APIReadCredentialKind, CertificateAuthority: policy.CertificateAuthority, RequireProtectedBranch: plan.Environment.Publication != nil || gitlabHasDiskOutputs(plan)}
-	root, err := filepath.Abs(".")
-	if err != nil {
-		return nil, e.Wrap(e.CodeProvenanceMissing, err, "resolving GitLab credential guard checkout")
-	}
-	if err := sourcegit.CheckCheckoutCredentials(ctx, []string{"PATH=" + os.Getenv("PATH")}, root, config.JobToken, config.ReadCredential); err != nil {
+	config := provider.Config{APIURL: policy.APIURL, ProjectID: policy.ProjectID, JobToken: os.Getenv("CI_JOB_TOKEN"), ReadCredential: os.Getenv(strings.TrimPrefix(policy.APIReadCredentialRef, "gitlab:")), ReadCredentialKind: policy.APIReadCredentialKind, CertificateAuthority: policy.CertificateAuthority, RequireProtectedBranch: plan.Environment.Publication != nil || gitlabHasDiskOutputs(plan), DiskOutputs: gitlabHasDiskOutputs(plan)}
+	if err := checkout(ctx, job, config); err != nil {
 		return nil, err
 	}
 	client, err := provider.New(ctx, config)
@@ -236,6 +234,17 @@ func admitGitLabJob(ctx context.Context, plan *Plan, job GitLabJobContext, role 
 	accepted = true
 	return &GitLabFinalizer{state: &gitlabAdmission{projection: projection, lifetime: lifetime, cancel: cancel, client: client, identity: receipt.CurrentIdentity(), names: names, digest: digest, config: config, receipt: receipt, registry: registry, defaultBranch: receipt.DefaultBranch(), additionalRefs: slices.Clone(policy.AdditionalRefs), pipelineSources: policy.AdmittedPipelineSources(), acquired: map[string]provider.Job{role: actual}}}, nil
 }
+func checkGitLabJobCheckout(ctx context.Context, job GitLabJobContext, config provider.Config) error {
+	if err := gitlabCheckout(ctx, job.Commit, []string{".gitlab-ci.yml", GitLabPlanPath, GitLabManifestPath, GitLabWorkflowPath}); err != nil {
+		return err
+	}
+	root, err := filepath.Abs(".")
+	if err != nil {
+		return e.Wrap(e.CodeProvenanceMissing, err, "resolving GitLab credential guard checkout")
+	}
+	return sourcegit.CheckCheckoutCredentials(ctx, []string{"PATH=" + os.Getenv("PATH")}, root, config.JobToken, config.ReadCredential)
+}
+
 func AdmitGitLabFinalizer(ctx context.Context, plan *Plan, job GitLabJobContext) (*GitLabFinalizer, error) {
 	return admitGitLabJob(ctx, plan, job, gitlabFinalizerJob)
 }

@@ -4,7 +4,9 @@
 package factory
 
 import (
+	"bytes"
 	"context"
+	"encoding/csv"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,7 +31,36 @@ type GitLabDiskOptions = GitLabNodeOptions
 // RunGitLabDisk retains the original VM admission, material receipts and held
 // QCOW2 through exact-byte export, then packs only payload/result carriers.
 // Its outcomes describe unsigned, static-unqualified execution.
+// Preparation includes toolchain pull; the completion reserve also covers QCOW2 packing and rehashing.
 func RunGitLabDisk(ctx context.Context, plan *Plan, output string, options GitLabDiskOptions) (returnErr error) {
+	return runGitLabDisk(ctx, plan, output, options, gitlabDiskRuntime{
+		nativeLinux: true,
+		admit:       admitGitLabJob,
+		capture:     captureGitLabDiskPlan,
+		prepare:     prepareGitLabDisk,
+		pull:        pullGitLabDiskToolchain,
+		probe:       probeGitLabDiskWorkspace,
+		carriers:    newGitLabDiskCarriers,
+	})
+}
+
+// Test seams replace native resources, never the public admission contract.
+type gitlabDiskRuntime struct {
+	nativeLinux bool
+	admit       func(context.Context, *Plan, GitLabJobContext, string) (*GitLabFinalizer, error)
+	capture     func(context.Context, *Plan, GitLabJobContext) (*Plan, error)
+	prepare     func(context.Context, *Plan, gitlabOperation, *gitlabAdmission, GitLabDiskOptions) (*gitlabDiskExecution, error)
+	pull        func(context.Context, *Plan, gitlabOperation, ir.Node, GitLabDiskOptions) error
+	probe       func(context.Context, string, string, string) error
+	carriers    func() (*gitlabDiskCarriers, error)
+}
+
+type gitlabDiskExecution struct {
+	run   func(context.Context) error
+	close func() error
+}
+
+func runGitLabDisk(ctx context.Context, plan *Plan, output string, options GitLabDiskOptions, native gitlabDiskRuntime) (returnErr error) {
 	var carriers *gitlabDiskCarriers
 	defer func() {
 		if carriers != nil {
@@ -52,7 +83,7 @@ func RunGitLabDisk(ctx context.Context, plan *Plan, output string, options GitLa
 	if op.DiskOutput == "" {
 		return e.New(e.CodeEngineCapability, "no admitted GitLab disk output %q", output)
 	}
-	if runtime.GOOS != "linux" || options.Root != "" && options.Root != "." {
+	if native.nativeLinux && runtime.GOOS != "linux" || options.Root != "" && options.Root != "." {
 		return e.New(e.CodeEngineCapability, "GitLab disks require their native Linux checkout")
 	}
 	budget, err := gitlabDiskExecutionBudget(plan, op)
@@ -61,7 +92,7 @@ func RunGitLabDisk(ctx context.Context, plan *Plan, output string, options GitLa
 	}
 	admissionCtx, stopAdmission := context.WithTimeout(ctx, budget+15*time.Minute)
 	defer stopAdmission()
-	providerOwner, err := admitGitLabJob(admissionCtx, plan, options.Job, op.Job)
+	providerOwner, err := native.admit(admissionCtx, plan, options.Job, op.Job)
 	if err != nil {
 		return err
 	}
@@ -83,13 +114,7 @@ func RunGitLabDisk(ctx context.Context, plan *Plan, output string, options GitLa
 		return e.New(e.CodeProvenanceMissing, "GitLab disk bootstrap is not current and successful")
 	}
 	state.acquired[bootstrapName] = bootstrap
-	if runtime.GOOS+"/"+runtime.GOARCH != op.Platform {
-		return e.New(e.CodeEngineCapability, "GitLab disk host differs from the compiled platform")
-	}
-	if _, err := exec.LookPath(plan.Environment.RuntimeBinary()); err != nil {
-		return e.New(e.CodeEngineCapability, "GitLab disk runtime is unavailable")
-	}
-	expected, snapshot, err := CaptureCompileFiles(preparation, ".", plan.DefinitionPath, plan.EnvironmentPath, plan.GeneratorVersion)
+	expected, err := native.capture(preparation, plan, options.Job)
 	if err != nil {
 		return err
 	}
@@ -100,44 +125,28 @@ func RunGitLabDisk(ctx context.Context, plan *Plan, output string, options GitLa
 	if digest != state.digest {
 		return e.New(e.CodePipelineDrift, "GitLab disk differs from the authored Plan")
 	}
-	if err := VerifyGitLabCompileSnapshot(preparation, options.Job.Commit, snapshot); err != nil {
-		return err
-	}
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	_, artifacts := planIndex(plan)
-	inputs := make([]string, 0, len(op.Inputs))
-	for _, input := range op.Inputs {
-		inputs = append(inputs, input.ID)
-	}
-	workspace, _, err := securepath.OpenDirectory(".")
+	execution, err := native.prepare(preparation, plan, op, state, options)
 	if err != nil {
-		return e.Wrap(e.CodeEngineCapability, err, "hold GitLab disk workspace")
+		return err
 	}
+	closed := false
 	defer func() {
-		returnErr = joinFactoryCleanupError(returnErr, workspace.Close(), "close GitLab disk workspace")
+		if !closed {
+			returnErr = joinFactoryCleanupError(returnErr, execution.close(), "close GitLab disk execution")
+		}
 	}()
-	root, instruction, err := gitlabDiskRoot(plan, output)
+	_, instruction, err := gitlabDiskRoot(plan, output)
 	if err != nil {
 		return err
 	}
-	admission, err := AdmitLocalVMBuild(preparation, plan, root.ID, workspace)
-	if err != nil {
+	if err := native.pull(preparation, plan, op, instruction, options); err != nil {
 		return err
 	}
-	defer func() { returnErr = joinFactoryCleanupError(returnErr, admission.Close(), "close GitLab VM admission") }()
-	if err := state.restore(preparation, plan, inputs, artifacts); err != nil {
-		return err
-	}
-	cleanup, err := gitlabDiskOutputCleanup(preparation, plan, op)
-	if err != nil {
-		return err
-	}
-	defer func() { returnErr = joinFactoryCleanupError(returnErr, cleanup(), "remove GitLab disk outputs") }()
-	command := exec.CommandContext(preparation, plan.Environment.RuntimeBinary(), "pull", "--platform", op.Platform, instruction.Toolchain)
-	command.Stdout, command.Stderr = options.Stdout, options.Stderr
-	if err := ownedcmd.Run(preparation, command); err != nil {
-		return classifyContext(preparation, e.Wrap(e.CodeFetchFailed, err, "prepare GitLab disk toolchain"))
+	if err := native.probe(preparation, plan.Environment.RuntimeBinary(), op.Platform, instruction.Toolchain); err != nil {
+		return e.Wrap(e.CodeEngineCapability, err, "GitLab disk builds path must exist at the same absolute path on the host daemon")
 	}
 	if time.Until(jobDeadline) < budget+gitlabCompletionAllowance {
 		return e.New(e.CodeTimeout, "GitLab disk preparation exhausted its reserve")
@@ -145,16 +154,21 @@ func RunGitLabDisk(ctx context.Context, plan *Plan, output string, options GitLa
 	stopPreparation()
 	bounded, cancel := context.WithTimeout(jobCtx, budget)
 	defer cancel()
-	runErr := executeAdmittedGitLabDisk(bounded, plan, op, root, admission, workspace, options)
+	runErr := execution.run(bounded)
 	if runErr == nil {
 		runErr = state.revalidateAcquired(jobCtx)
 	}
-	carriers, err = newGitLabDiskCarriers()
+	carriers, err = native.carriers()
 	if err != nil {
-		return joinFactoryCleanupError(runErr, err, "hold GitLab carrier cleanup root")
+		if runErr == nil {
+			runErr = err
+		} else {
+			runErr = joinFactoryCleanupError(runErr, err, "hold GitLab carrier cleanup root")
+		}
 	}
 	// Every node outcome binds the same native job. Intra-group edges do not
 	// download carriers or reconstruct live material and disk capabilities.
+	var outcomes []gitlabOutcome
 	for _, node := range op.Nodes {
 		outcome := gitlabOutcome{Ref: state.identity.Ref, Source: state.identity.Source, Schema: "nvkr.dev/gitlab-operation/v1", APIURL: state.identity.APIURL, ProjectID: options.Job.ProjectID, PipelineID: options.Job.PipelineID, JobID: options.Job.JobID, Commit: options.Job.Commit, Plan: state.digest, Node: node.ID, Status: "success", Carriers: []gitlabCarrier{}, Inputs: []gitlabInput{}}
 		for _, id := range node.Inputs {
@@ -184,7 +198,16 @@ func RunGitLabDisk(ctx context.Context, plan *Plan, output string, options GitLa
 				}
 			}
 		}
+		outcomes = append(outcomes, outcome)
+	}
+	if runErr == nil {
+		runErr = state.revalidateAcquired(jobCtx)
+	}
+	runErr = joinFactoryCleanupError(runErr, execution.close(), "close GitLab disk execution")
+	closed = true
+	for _, outcome := range outcomes {
 		if runErr != nil {
+			outcome.Carriers = []gitlabCarrier{}
 			outcome.Status = "failed"
 			outcome.ExitCode = e.ExitCode(runErr)
 		}
@@ -192,14 +215,129 @@ func RunGitLabDisk(ctx context.Context, plan *Plan, output string, options GitLa
 		if err != nil {
 			return err
 		}
-		if err := commitGitHubDiskFile(jobCtx, gitlabOutcomePath(node.ID), func(file *os.File) error { _, err := file.Write(raw); return err }); err != nil {
+		if err := commitGitHubDiskFile(jobCtx, gitlabOutcomePath(outcome.Node), func(file *os.File) error { _, err := file.Write(raw); return err }); err != nil {
 			return joinFactoryCleanupError(runErr, err, "record GitLab disk outcome")
 		}
 	}
-	if runErr == nil {
-		return state.revalidateAcquired(jobCtx)
-	}
 	return runErr
+}
+
+func captureGitLabDiskPlan(ctx context.Context, plan *Plan, job GitLabJobContext) (*Plan, error) {
+	expected, snapshot, err := CaptureCompileFiles(ctx, ".", plan.DefinitionPath, plan.EnvironmentPath, plan.GeneratorVersion)
+	if err != nil {
+		return nil, err
+	}
+	if err := VerifyGitLabCompileSnapshot(ctx, job.Commit, snapshot); err != nil {
+		return nil, err
+	}
+	return expected, nil
+}
+
+func prepareGitLabDisk(ctx context.Context, plan *Plan, op gitlabOperation, state *gitlabAdmission, options GitLabDiskOptions) (_ *gitlabDiskExecution, returnErr error) {
+	if runtime.GOOS != "linux" || runtime.GOOS+"/"+runtime.GOARCH != op.Platform {
+		return nil, e.New(e.CodeEngineCapability, "GitLab disk host differs from the compiled native Linux platform")
+	}
+	if _, err := exec.LookPath(plan.Environment.RuntimeBinary()); err != nil {
+		return nil, e.New(e.CodeEngineCapability, "GitLab disk runtime is unavailable")
+	}
+	workspace, _, err := securepath.OpenDirectory(".")
+	if err != nil {
+		return nil, e.Wrap(e.CodeEngineCapability, err, "hold GitLab disk workspace")
+	}
+	var admission vmAdmission
+	var cleanup func() error
+	closeResources := func() (err error) {
+		if cleanup != nil {
+			err = joinFactoryCleanupError(err, cleanup(), "remove GitLab disk outputs")
+		}
+		if admission != nil {
+			err = joinFactoryCleanupError(err, admission.Close(), "close GitLab VM admission")
+		}
+		return joinFactoryCleanupError(err, workspace.Close(), "close GitLab disk workspace")
+	}
+	defer func() {
+		if returnErr != nil {
+			returnErr = joinFactoryCleanupError(returnErr, closeResources(), "close GitLab disk preparation")
+		}
+	}()
+	root, _, err := gitlabDiskRoot(plan, op.DiskOutput)
+	if err != nil {
+		return nil, err
+	}
+	admission, err = AdmitLocalVMBuild(ctx, plan, root.ID, workspace)
+	if err != nil {
+		return nil, err
+	}
+	_, artifacts := planIndex(plan)
+	inputs := make([]string, 0, len(op.Inputs))
+	for _, input := range op.Inputs {
+		inputs = append(inputs, input.ID)
+	}
+	if err := state.restore(ctx, plan, inputs, artifacts); err != nil {
+		return nil, err
+	}
+	cleanup, err = gitlabDiskOutputCleanup(ctx, plan, op)
+	if err != nil {
+		return nil, err
+	}
+	return &gitlabDiskExecution{close: closeResources, run: func(ctx context.Context) error {
+		return executeAdmittedGitLabDisk(ctx, plan, op, root, admission, workspace, options)
+	}}, nil
+}
+
+func pullGitLabDiskToolchain(ctx context.Context, plan *Plan, op gitlabOperation, instruction ir.Node, options GitLabDiskOptions) error {
+	command := exec.CommandContext(ctx, plan.Environment.RuntimeBinary(), "pull", "--platform", op.Platform, instruction.Toolchain)
+	command.Stdout, command.Stderr = options.Stdout, options.Stderr
+	if err := ownedcmd.Run(ctx, command); err != nil {
+		return classifyContext(ctx, e.Wrap(e.CodeFetchFailed, err, "prepare GitLab disk toolchain"))
+	}
+	return nil
+}
+
+func probeGitLabDiskWorkspace(ctx context.Context, runtime, platform, image string) error {
+	return probeGitLabDiskWorkspaceWithRunner(ctx, runtime, platform, image, ownedcmd.Run)
+}
+
+func probeGitLabDiskWorkspaceWithRunner(ctx context.Context, runtime, platform, image string, run func(context.Context, *exec.Cmd) error) (returnErr error) {
+	probe, err := os.MkdirTemp(".", ".nvkr-gitlab-bind-probe-")
+	if err != nil {
+		return e.Wrap(e.CodeEngineCapability, err, "prepare GitLab workspace bind probe")
+	}
+	defer func() {
+		returnErr = joinFactoryCleanupError(returnErr, os.Remove(probe), "remove GitLab workspace bind probe")
+	}()
+	absolute, err := filepath.Abs(probe)
+	if err != nil {
+		return e.Wrap(e.CodeEngineCapability, err, "resolve GitLab workspace bind probe")
+	}
+	container := strings.TrimPrefix(filepath.Base(probe), ".")
+	var mount bytes.Buffer
+	writer := csv.NewWriter(&mount)
+	if err := writer.Write([]string{"type=bind", "src=" + absolute, "dst=" + absolute, "readonly"}); err != nil {
+		return e.Wrap(e.CodeEngineCapability, err, "encode GitLab workspace bind probe")
+	}
+	writer.Flush()
+	if err := writer.Error(); err != nil {
+		return e.Wrap(e.CodeEngineCapability, err, "encode GitLab workspace bind probe")
+	}
+	// The probe never starts a container or changes workspace/device permissions.
+	command := exec.CommandContext(ctx, runtime, "create", "--name", container, "--platform", platform, "--mount", strings.TrimSuffix(mount.String(), "\n"), "--entrypoint", "/bin/true", "--pull=never", image)
+	var created bytes.Buffer
+	command.Stdout = &created
+	if err := run(ctx, command); err != nil {
+		return e.New(e.CodeEngineCapability, "GitLab disk builds path must exist at the same absolute path on the host daemon (read-only workspace bind probe failed)")
+	}
+	id := strings.TrimSpace(created.String())
+	if id == "" {
+		return e.New(e.CodeEngineCapability, "GitLab workspace bind probe create returned no container ID")
+	}
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	removeErr := run(cleanup, exec.CommandContext(cleanup, runtime, "rm", "-v", id))
+	if removeErr != nil {
+		return e.New(e.CodeEngineCapability, "remove GitLab workspace bind probe container")
+	}
+	return nil
 }
 
 type gitlabDiskCarriers struct {
@@ -210,7 +348,7 @@ type gitlabDiskCarriers struct {
 func newGitLabDiskCarriers() (*gitlabDiskCarriers, error) {
 	root, err := os.OpenRoot(".")
 	if err != nil {
-		return nil, err
+		return nil, e.Wrap(e.CodeEngineCapability, err, "hold GitLab disk carrier root")
 	}
 	return &gitlabDiskCarriers{root: root}, nil
 }
@@ -238,7 +376,7 @@ func executeAdmittedGitLabDisk(ctx context.Context, plan *Plan, op gitlabOperati
 		return err
 	}
 	defer func() {
-		returnErr = joinFactoryCleanupError(returnErr, diagnostics.Close(), "close GitLab disk diagnostics")
+		returnErr = joinFactoryCleanupError(returnErr, diagnostics.CloseAndRemove(), "remove GitLab disk diagnostics")
 	}()
 	session, err := pipeline.NewNodeSession(ctx)
 	if err != nil {

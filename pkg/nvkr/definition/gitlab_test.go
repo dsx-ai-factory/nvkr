@@ -299,3 +299,89 @@ func TestGitLabDiskRunnerUnknownField(t *testing.T) {
 		t.Fatalf("unknown disk field admitted: %v", err)
 	}
 }
+
+func TestGitLabDiskTagsExcludeOrdinaryRunner(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		disk    []string
+		invalid bool
+	}{
+		{"equal", []string{"a", "b"}, true},
+		{"subset", []string{"a"}, true},
+		{"disjoint", []string{"c"}, false},
+		{"overlapping but not subset", []string{"b", "c"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := gitlabTestEnvironment()
+			runner := env.GitLab.Runners["linux/amd64"]
+			runner.Tags = []string{"a", "b"}
+			runner.Disk = &GitLabDiskRunner{Tags: tc.disk}
+			env.GitLab.Runners["linux/amd64"] = runner
+			err := env.Validate()
+			if !tc.invalid {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			var coded *e.Error
+			if !errors.As(err, &coded) || coded.Code != e.CodeInvalidCatalog || !strings.Contains(err.Error(), "linux/amd64") {
+				t.Fatalf("expected platform-specific invalid-catalog: %v", err)
+			}
+		})
+	}
+}
+
+func TestGitLabDiskTagsExcludeOtherPlatformRoutes(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		tags     []string
+		conflict bool
+	}{
+		{"subset", []string{"arm"}, true},
+		{"equal", []string{"arm", "shared"}, true},
+		{"distinct", []string{"arm", "disk"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := gitlabTestEnvironment()
+			amd := env.GitLab.Runners["linux/amd64"]
+			amd.Disk = &GitLabDiskRunner{Tags: tc.tags}
+			arm := amd
+			arm.Disk = nil
+			arm.Tags = []string{"arm", "shared"}
+			env.GitLab.Runners["linux/amd64"] = amd
+			env.GitLab.Runners["linux/arm64"] = arm
+			err := env.Validate()
+			if !tc.conflict {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			var coded *e.Error
+			if !errors.As(err, &coded) || coded.Code != e.CodeInvalidCatalog || !strings.Contains(err.Error(), "linux/amd64") || !strings.Contains(err.Error(), "linux/arm64") {
+				t.Fatalf("expected both conflicting routes and invalid-catalog: %v", err)
+			}
+		})
+	}
+}
+
+func TestGitLabDiskInspectionProfilesRefusedForDiskOutputs(t *testing.T) {
+	for _, format := range []string{"disk-image", "binary"} {
+		t.Run(format, func(t *testing.T) {
+			env := gitlabTestEnvironment()
+			env.DiskInspectionProfiles = map[string]DiskInspectionProfile{"linux/amd64": {}}
+			err := env.ValidateDiskEvidenceOutputs(Definition{Outputs: []DefinitionOutput{{Name: "image", Format: format}}})
+			if format != "disk-image" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			var coded *e.Error
+			if !errors.As(err, &coded) || coded.Code != e.CodeEngineCapability || !strings.Contains(err.Error(), "diskInspectionProfiles") {
+				t.Fatalf("expected inspection-profile capability refusal: %v", err)
+			}
+		})
+	}
+}

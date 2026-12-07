@@ -36,6 +36,9 @@ func ValidateGitLabPlan(ctx context.Context, plan *Plan) error {
 	// Refuse unsupported disk descriptions before authenticating the complete
 	// Plan. Passing this check grants no producer or rendering authority.
 	if gitlabHasDiskOutputs(plan) {
+		if plan.Environment.GitLab != nil && len(plan.Environment.DiskInspectionProfiles) != 0 {
+			return e.New(e.CodeEngineCapability, "GitLab disk outputs do not support diskInspectionProfiles")
+		}
 		for _, build := range plan.Builds {
 			if build.Graph != nil {
 				for _, instruction := range build.Graph.Nodes {

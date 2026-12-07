@@ -90,13 +90,14 @@ func TestGitLabTransportRefusesUndeclaredCertificateOverrides(t *testing.T) {
 
 func TestCurrentProtectedBranchAndTagAdmission(t *testing.T) {
 	for _, tc := range []struct {
-		name                                                                     string
-		require, protected, wrongName, tag, omitTag, mismatchRef, mismatchSource bool
-		want                                                                     bool
+		name                                                                           string
+		require, protected, wrongName, tag, omitTag, mismatchRef, mismatchSource, disk bool
+		want                                                                           bool
 	}{
 		{name: "ordinary observation", want: true},
 		{name: "protected branch", require: true, protected: true, want: true},
-		{name: "unprotected branch", require: true},
+		{name: "unprotected publication branch", require: true},
+		{name: "unprotected disk branch", require: true, disk: true},
 		{name: "foreign branch response", require: true, protected: true, wrongName: true},
 		{name: "tag", tag: true},
 		{name: "missing tag", omitTag: true},
@@ -140,7 +141,7 @@ func TestCurrentProtectedBranchAndTagAdmission(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 			ca := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))
-			client, err := New(t.Context(), Config{APIURL: server.URL + "/api/v4", ProjectID: 1, JobToken: "job-secret", ReadCredential: "read-secret", ReadCredentialKind: "private-token", CertificateAuthority: ca, RequireProtectedBranch: tc.require})
+			client, err := New(t.Context(), Config{APIURL: server.URL + "/api/v4", ProjectID: 1, JobToken: "job-secret", ReadCredential: "read-secret", ReadCredentialKind: "private-token", CertificateAuthority: ca, RequireProtectedBranch: tc.require, DiskOutputs: tc.disk})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -161,11 +162,17 @@ func TestCurrentProtectedBranchAndTagAdmission(t *testing.T) {
 			} else {
 				var coded *e.Error
 				want := e.CodeVerifyFailed
-				if tc.require && !tc.wrongName && !tc.tag && !tc.omitTag && !tc.mismatchRef && !tc.mismatchSource {
+				if tc.disk && tc.require && !tc.wrongName && !tc.tag && !tc.omitTag && !tc.mismatchRef && !tc.mismatchSource {
 					want = e.CodeEngineCapability
 				}
 				if receipt != nil || !errors.As(err, &coded) || coded.Code != want {
 					t.Fatalf("expected no receipt and %s refusal: %v", want, err)
+				}
+				if tc.require && !tc.protected && !tc.disk && coded.Msg != "GitLab publication requires an authenticated protected branch" {
+					t.Fatalf("publication message changed: %v", err)
+				}
+				if tc.require && !tc.protected && branchHits.Load() != 1 {
+					t.Fatal("protected branch lookup was skipped")
 				}
 			}
 			if !tc.require && branchHits.Load() != 0 {
