@@ -120,7 +120,7 @@ func TestInspectionRejectsInvalidCompletePlans(t *testing.T) {
 			for build := range p.Builds {
 				for node := range p.Builds[build].Graph.Nodes {
 					producer := &p.Builds[build].Graph.Nodes[node]
-					if producer.Kind == ir.KindBuild && len(producer.Command) > 0 {
+					if producer.Kind == ir.KindBuild && producer.BuilderType != ir.BuilderVMImage && len(producer.Command) != 0 {
 						producer.Command = []string{"arbitrary"}
 						return
 					}

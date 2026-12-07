@@ -47,3 +47,32 @@ func TestFamilyAuthoredDirectoryDoesNotAcquireRegistryGuard(t *testing.T) {
 		t.Fatalf("nested producer was not guarded: %v", err)
 	}
 }
+
+func TestFamilyRefreshRetainsLockFreeAuthoredTemplate(t *testing.T) {
+	_, promote := familyFixture(t)
+	const template = "catalog/templates/render"
+	if err := os.MkdirAll(template, 0755); err != nil {
+		t.Fatal(err)
+	}
+	tool := map[string]any{"format": "tar-gzip", "url": "https://example.invalid/tool/{{.Tag}}.tar.gz", "platform": "linux/amd64", "executablePath": "tool"}
+	writeJSON(t, template+"/registry.yaml", map[string]any{
+		"apiVersion": "nvkr.dev/catalog/v3", "kind": "SourceBuildRegistry",
+		"sources":    map[string]any{"renderer": map[string]any{"repo": "https://example.invalid/tool", "tool": tool}},
+		"components": map[string]any{"render": map[string]any{"builderType": "pinned-tool", "tool": "renderer", "toolchainImage": "busybox@sha256:" + strings.Repeat("a", 64), "platforms": []string{"linux/amd64"}, "outputType": "file", "artifactPath": "render.yaml", "files": []string{"recipes"}, "toolArgs": []string{"--recipes", `{{.File "recipes"}}`, "--output", "{{.Output}}/render.yaml"}}},
+	})
+	before := readFixture(t, template+"/registry.yaml")
+	promote("1.1.0")
+	result, err := BumpFamily(t.Context(), "maintenance.yaml", "fixture", "test (deadbeef)", false)
+	if err != nil || !result.Complete {
+		t.Fatalf("family refresh: %+v %v", result, err)
+	}
+	if !bytes.Equal(before, readFixture(t, template+"/registry.yaml")) {
+		t.Fatal("family refresh changed a lock-free template")
+	}
+	if _, err := os.Stat(template + "/.pins.lock.yaml.lock"); err != nil {
+		t.Fatalf("template was not guarded: %v", err)
+	}
+	if _, err := os.Stat(template + "/pins.lock.yaml"); !os.IsNotExist(err) {
+		t.Fatalf("template acquired a pin lock: %v", err)
+	}
+}

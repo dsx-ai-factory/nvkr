@@ -37,8 +37,8 @@ func cmdRunQualifyWithPublishers(publish qualificationRunPublisher, issue qualif
 }
 
 func cmdRunQualifyWithClock(publish qualificationRunPublisher, issue qualificationManifestPublisher, now func() time.Time) *cli.Command {
-	return &cli.Command{Name: "qualify", Usage: "qualify the authenticated triggering Run under independently selected policy", Flags: append(commandPresentationFlags(), []cli.Flag{
-		&cli.StringFlag{Name: "policy", Usage: "independently selected qualification policy YAML"},
+	return deprecatedNames(&cli.Command{Name: "qualify", Usage: "qualify the authenticated triggering Run under independently selected policy", Flags: append(commandPresentationFlags(), []cli.Flag{
+		&cli.StringFlag{Name: "qualification-policy", Aliases: []string{"policy"}, Usage: "independently selected qualification policy YAML"},
 		&cli.StringFlag{Name: "workspace", Value: ".nvkr/qualification", Usage: "private qualification workspace"},
 		&cli.BoolFlag{Name: "issue-manifest", Usage: "authenticate complete production qualification and attest its release manifest (no release tag)"},
 		&cli.StringFlag{Name: "out", Usage: "with --issue-manifest, also write this attempt's unsigned qualification outcome here, whatever the result; its inputs are checked first, and a record that cannot be written after qualification never changes the exit status"},
@@ -47,8 +47,8 @@ func cmdRunQualifyWithClock(publish qualificationRunPublisher, issue qualificati
 		if err != nil {
 			return err
 		}
-		if c.Args().Present() || strings.TrimSpace(c.String("policy")) == "" || strings.TrimSpace(c.String("workspace")) == "" {
-			return e.New(e.CodeUsage, "qualify requires --policy, a non-empty workspace, and no positional arguments")
+		if c.Args().Present() || strings.TrimSpace(c.String("qualification-policy")) == "" || strings.TrimSpace(c.String("workspace")) == "" {
+			return e.New(e.CodeUsage, "qualify requires --qualification-policy, a non-empty workspace, and no positional arguments")
 		}
 		out := c.String("out")
 		if c.IsSet("out") && (strings.TrimSpace(out) == "" || !c.Bool("issue-manifest")) {
@@ -67,13 +67,13 @@ func cmdRunQualifyWithClock(publish qualificationRunPublisher, issue qualificati
 		var manifestResult *releasemanifest.RunResult
 		var publishErr error
 		if c.Bool("issue-manifest") {
-			publication, err := issue(c.Context, c.String("policy"), qualificationRuntimeOptions(c))
+			publication, err := issue(c.Context, c.String("qualification-policy"), qualificationRuntimeOptions(c))
 			publishErr, manifestResult = err, publication
 			if publication != nil {
 				result = publication
 			}
 		} else {
-			publication, err := publish(c.Context, c.String("policy"), qualificationRuntimeOptions(c))
+			publication, err := publish(c.Context, c.String("qualification-policy"), qualificationRuntimeOptions(c))
 			publishErr = err
 			if publication != nil {
 				result = publication
@@ -112,7 +112,7 @@ func cmdRunQualifyWithClock(publish qualificationRunPublisher, issue qualificati
 			return publishErr
 		}
 		return errors.Join(publishErr, diagnosticsErr)
-	}}
+	}}, map[string]string{"--policy": "--qualification-policy"})
 }
 
 // admitQualificationOutcome checks everything the record needs before

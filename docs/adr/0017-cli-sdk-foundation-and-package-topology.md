@@ -125,7 +125,7 @@ canonical, trust, evidence, status and release invariants. `client/v1` is a cont
 with process configuration in functional options and per-call inputs in method arguments. CLI commands parse
 flags, call those use cases, format results and map ADR-03 errors. Neither layer mints authority from fields.
 
-For M3-A, `run check-artifacts --run <exact-attempt-URL> --policy <path>` delegates to
+For M3-A, `run check-artifacts --run <exact-attempt-URL> --qualification-policy <path>` delegates to
 `lifecycle.CheckQualificationRun`; the only optional command input is the private workspace. Lifecycle owns
 strict policy loading and the full handoff orchestration. `qualificationorigin` discovers the commit from
 the exact successful GitHub attempt, applies the independent repository/workflow/default-branch policy and
@@ -167,7 +167,7 @@ the candidate cannot select the credential destination. Anonymous and host-scope
 available. Defensive
 diagnostics cannot restore authority after closure. The independent `qualification` publisher contract
 consumes authenticated check and smoke receipts; its public descriptions are not receipt constructors.
-`run qualify --policy <path>` delegates to `qualification.PublishTriggeredRun`, which derives its source
+`run qualify --qualification-policy <path>` delegates to `qualification.PublishTriggeredRun`, which derives its source
 from the authenticated hosted event. The generated hidden native worker command also takes only that
 policy; it is not an independently authored lifecycle input. Pipeline owns isolated held-byte execution,
 lifecycle owns fixed version evaluation and authenticated complete worker aggregation, and qualification
