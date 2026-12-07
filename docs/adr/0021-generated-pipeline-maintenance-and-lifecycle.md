@@ -164,7 +164,7 @@ The loader also admits v1 through v3 trees under their original contracts. New g
 manifest-owned objects. Like v3, v4 does not store the artifact graph. After admitting and joining the
 stored inputs, the loader derives the graph with the same compiler used by Plan validation. V4 stores
 no `graphDigest`; the Plan Digest is recomputed from the joined Plan, not read from its ownership
-manifest. The planned merge-gate report shows maintained Plan identities before and after the change for review.
+manifest. The merge-gate report shows maintained Plan identities before and after the change for review.
 Graph inspection uses `run graph`; the packed Plan and its schemas retain the full graph unchanged.
 Legacy readers preserve admitted historical graph encodings. If the current compiler cannot reproduce
 such an encoding exactly, generation fails before emission rather than rewriting its identity.
@@ -207,10 +207,10 @@ Unselected owners retain their exact bytes. Concurrent updates cannot bypass the
 On-demand navigation groups object variants by logical name, with each object's path, full digest
 and sorted bundle users. Its job entries link workflow jobs and execution steps to frozen producer records
 and exact scripts. Identical job descriptions share one entry with their workflow and bundle users.
-In the target layout, one workflow header names `nvkr run index --root .`; no per-job index links or
-committed navigation file are emitted. The planned command reconstructs navigation from published manifests, frozen records and
+One workflow header names `nvkr run index --root .`; no per-job index links or
+committed navigation file are emitted. The command reconstructs navigation from published manifests, frozen records and
 current-format workflows without rendering workflows or resolving catalogs; retirement-only workflows
-are excluded. The planned merge-gate step uploads the index as a diagnostic artifact. Attaching it to hosted producer
+are excluded. The merge-gate step uploads the index as a diagnostic artifact. Attaching it to hosted producer
 Runs remains deferred. A leftover store `index.json` fails drift checking as unreferenced and is swept
 by regeneration. Plan loads consult neither descriptive navigation nor neighboring bundles.
 Runtime pin refresh retains the existing target/script-binding and exact workflow/action checks; the
