@@ -75,7 +75,7 @@ Under that scratch root, inspect:
 - `.github/nvkr-run/actions/`: shared actions with fixed interfaces for execution, preparation and transport.
 - `.github/nvkr-run/plan.json`: the per-bundle Plan index.
 - `.github/nvkr-plan-store/`: frozen Plan records and command files shared by generated bundles; [ADR-21](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0021-generated-pipeline-maintenance-and-lifecycle.md#1-the-emitted-pipeline-is-a-generated-artifact-not-an-owned-scaffold) owns the storage contract.
-- `.github/nvkr-plan-store/index.json`: object variants grouped by logical name, with full digests and the bundles that use them.
+- `bin/nvkr run index --root "$NVKR_PIPELINE_DIR/generated"`: on-demand navigation grouped by logical name, with full digests and the bundles that use each variant; no navigation index is committed.
 - `.github/nvkr-run/manifest.json`: the generated bundle's ownership and content record.
 
 Those are the default production paths when the Environment omits `githubBundle`
@@ -528,6 +528,11 @@ recompiles the exact authored inputs and writes the shared immutable Run record.
 record proves neither success nor absence of remote effects. The recorded complete or failed Run includes
 the authenticated GitLab API, project, pipeline, finalizer job, commit, ref and source as descriptive metadata;
 it grants no provider or publication authority when reloaded.
+
+The proposed source sharing selects a deterministic network-fetch owner for each exact repository URL, commit
+and tree, and a prepared-closure owner for each additional vendor specification and native platform.
+Consumers verify the owners' bounded same-Run artifacts against the Plan and fail closed if they are
+unavailable or invalid, while producer identities and Build Digests remain unchanged.
 
 This profile stays unsigned and `static-unqualified`. Optional publication selects HTTPS OCI transport,
 either anonymous or the exact `publication.credentialRef: gitlab:CI_JOB_TOKEN` with anonymous access off.
