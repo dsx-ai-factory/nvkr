@@ -17,11 +17,18 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const (
-	xfsSuperMagic     uint32 = 0x58465342
-	btrfsSuperMagic   uint32 = 0x9123683e
-	overlaySuperMagic uint32 = 0x794c7630
-)
+// unsupportedLeaseError classifies a lease refusal as ErrUnsupported while
+// keeping its own diagnostic message and optional underlying errno.
+type unsupportedLeaseError struct {
+	msg   string
+	cause error
+}
+
+func (e *unsupportedLeaseError) Error() string { return e.msg }
+func (e *unsupportedLeaseError) Unwrap() error { return e.cause }
+func (e *unsupportedLeaseError) Is(target error) bool {
+	return target == ErrUnsupported
+}
 
 var (
 	statfsFunc          = unix.Fstatfs
@@ -35,7 +42,7 @@ func platformSnapshotKind() HoldKind { return HoldKindMemfd }
 
 func isAdmittedLeaseFS(fsType uint32) bool {
 	return fsType == uint32(unix.EXT4_SUPER_MAGIC) ||
-		fsType == xfsSuperMagic ||
+		fsType == uint32(unix.XFS_SUPER_MAGIC) ||
 		fsType == uint32(unix.TMPFS_MAGIC)
 }
 
@@ -43,7 +50,7 @@ func requireReadOnlyDescriptor(source *os.File, label, displayPath string) error
 	flags, err := unix.FcntlInt(source.Fd(), unix.F_GETFL, 0)
 	runtime.KeepAlive(source)
 	if err != nil {
-		return fmt.Errorf("inspect leased %s (%s) access mode: %w", label, displayPath, ErrVerifyFailed)
+		return fmt.Errorf("inspect leased %s (%s) access mode: %w (%w)", label, displayPath, err, ErrVerifyFailed)
 	}
 	if flags&unix.O_ACCMODE != unix.O_RDONLY {
 		return fmt.Errorf("leased %s (%s) must be opened read-only: %w", label, displayPath, ErrVerifyFailed)
@@ -59,11 +66,6 @@ func reopenPrivateReadOnly(source *os.File, label, displayPath string, nonBlock 
 	if err := requireReadOnlyDescriptor(source, label, displayPath); err != nil {
 		return nil, err
 	}
-	var srcStat unix.Stat_t
-	if err := unix.Fstat(int(source.Fd()), &srcStat); err != nil {
-		runtime.KeepAlive(source)
-		return nil, fmt.Errorf("stat leased %s (%s): %w", label, displayPath, ErrVerifyFailed)
-	}
 	flags := unix.O_RDONLY | unix.O_CLOEXEC
 	if nonBlock {
 		flags |= unix.O_NONBLOCK
@@ -71,40 +73,28 @@ func reopenPrivateReadOnly(source *os.File, label, displayPath string, nonBlock 
 	fd, err := unix.Open(fmt.Sprintf("/proc/self/fd/%d", source.Fd()), flags, 0)
 	runtime.KeepAlive(source)
 	if err != nil {
-		return nil, fmt.Errorf("reopen leased %s (%s) via /proc/self/fd: %v: %w", label, displayPath, err, ErrVerifyFailed)
+		return nil, fmt.Errorf("reopen leased %s (%s) via /proc/self/fd: %w (%w)", label, displayPath, err, ErrVerifyFailed)
 	}
-	privateFile := os.NewFile(uintptr(fd), displayPath)
-	var reopenedStat unix.Stat_t
-	if err := unix.Fstat(int(privateFile.Fd()), &reopenedStat); err != nil {
-		runtime.KeepAlive(privateFile)
-		_ = privateFile.Close()
-		return nil, fmt.Errorf("stat reopened leased %s (%s): %w", label, displayPath, ErrVerifyFailed)
-	}
-	runtime.KeepAlive(privateFile)
-	if reopenedStat.Dev != srcStat.Dev || reopenedStat.Ino != srcStat.Ino {
-		_ = privateFile.Close()
-		return nil, fmt.Errorf("reopened leased %s (%s) resolved to a different inode: %w", label, displayPath, ErrVerifyFailed)
-	}
-	return privateFile, nil
+	return os.NewFile(uintptr(fd), displayPath), nil
 }
 
 func classifySetLeaseError(err error, label, displayPath string, fsType uint32, ownerUID uint32) error {
 	if errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.EOPNOTSUPP) || errors.Is(err, unix.EACCES) {
-		return fmt.Errorf("lease %s (%s): filesystem 0x%x owner uid %d: F_SETLEASE unsupported (%v); requires kernel lease support on an owned local file: %w",
-			label, displayPath, fsType, ownerUID, err, ErrUnsupported)
+		return &unsupportedLeaseError{
+			msg: fmt.Sprintf("lease %s (%s): filesystem 0x%x owner uid %d: F_SETLEASE unsupported (%v); requires kernel lease support on an owned local file",
+				label, displayPath, fsType, ownerUID, err),
+			cause: err,
+		}
 	}
 	if errors.Is(err, unix.EAGAIN) || errors.Is(err, unix.EWOULDBLOCK) {
-		return fmt.Errorf("lease %s (%s): conflicting writer or shared writable mapping exists (%v): %w",
+		return fmt.Errorf("lease %s (%s): conflicting writer or shared writable mapping exists: %w (%w)",
 			label, displayPath, err, ErrVerifyFailed)
 	}
-	return fmt.Errorf("lease %s (%s): F_SETLEASE failed (%v): %w", label, displayPath, err, ErrVerifyFailed)
+	return fmt.Errorf("lease %s (%s): F_SETLEASE failed: %w (%w)", label, displayPath, err, ErrVerifyFailed)
 }
 
 func leaseOpenFile(ctx context.Context, source *os.File, displayPath string, options Options) (*File, error) {
 	label := cleanLabel(options.Label)
-	if err := validateLeaseOptions(options, displayPath); err != nil {
-		return nil, err
-	}
 	// Steps 2-3: check O_RDONLY on source and open a private read-only OFD.
 	privateFile, err := reopenPrivateReadOnly(source, label, displayPath, true)
 	if err != nil {
@@ -121,7 +111,7 @@ func leaseOpenFile(ctx context.Context, source *os.File, displayPath string, opt
 	var st unix.Stat_t
 	if err := unix.Fstat(int(privateFile.Fd()), &st); err != nil {
 		runtime.KeepAlive(privateFile)
-		return nil, fmt.Errorf("stat leased %s (%s): %w", label, displayPath, ErrVerifyFailed)
+		return nil, fmt.Errorf("stat leased %s (%s): %w (%w)", label, displayPath, err, ErrVerifyFailed)
 	}
 	if st.Mode&unix.S_IFMT != unix.S_IFREG {
 		return nil, fmt.Errorf("leased %s (%s) is not a regular file: %w", label, displayPath, ErrVerifyFailed)
@@ -135,19 +125,23 @@ func leaseOpenFile(ctx context.Context, source *os.File, displayPath string, opt
 	var fsStat unix.Statfs_t
 	if err := statfsFunc(int(privateFile.Fd()), &fsStat); err != nil {
 		runtime.KeepAlive(privateFile)
-		return nil, fmt.Errorf("fstatfs leased %s (%s): %w", label, displayPath, ErrVerifyFailed)
+		return nil, fmt.Errorf("fstatfs leased %s (%s): %w (%w)", label, displayPath, err, ErrVerifyFailed)
 	}
 	runtime.KeepAlive(privateFile)
 	fsType := uint32(fsStat.Type)
 
 	euid := uint32(effectiveUIDFunc())
 	if st.Uid != euid {
-		return nil, fmt.Errorf("lease %s (%s): filesystem 0x%x owner uid %d does not match effective uid %d (requires file owned by effective uid %d): %w",
-			label, displayPath, fsType, st.Uid, euid, euid, ErrUnsupported)
+		return nil, &unsupportedLeaseError{
+			msg: fmt.Sprintf("lease %s (%s): filesystem 0x%x owner uid %d does not match effective uid %d (requires file owned by effective uid %d)",
+				label, displayPath, fsType, st.Uid, euid, euid),
+		}
 	}
 	if !admittedLeaseFSFunc(fsType) {
-		return nil, fmt.Errorf("lease %s (%s): filesystem 0x%x owner uid %d is not admitted (requires ext4 0x%x, xfs 0x%x, or tmpfs 0x%x): %w",
-			label, displayPath, fsType, st.Uid, uint32(unix.EXT4_SUPER_MAGIC), xfsSuperMagic, uint32(unix.TMPFS_MAGIC), ErrUnsupported)
+		return nil, &unsupportedLeaseError{
+			msg: fmt.Sprintf("lease %s (%s): filesystem 0x%x owner uid %d is not admitted (requires ext4 0x%x, xfs 0x%x, or tmpfs 0x%x)",
+				label, displayPath, fsType, st.Uid, uint32(unix.EXT4_SUPER_MAGIC), uint32(unix.XFS_SUPER_MAGIC), uint32(unix.TMPFS_MAGIC)),
+		}
 	}
 
 	// Step 6: acquire F_RDLCK lease on the private OFD.
@@ -159,16 +153,12 @@ func leaseOpenFile(ctx context.Context, source *os.File, displayPath string, opt
 
 	// Step 7: hash the entire file under the lease with per-chunk verification.
 	hash := sha256.New()
-	hashed, err := writeLeasedToContext(ctx, privateFile, st.Size, label, hash)
-	if err != nil {
+	if _, err := writeLeasedToContext(ctx, privateFile, st.Size, label, hash); err != nil {
 		return nil, err
-	}
-	if hashed != st.Size {
-		return nil, fmt.Errorf("leased %s (%s) hashed %d of %d bytes: %w", label, displayPath, hashed, st.Size, ErrVerifyFailed)
 	}
 	digest := "sha256:" + hex.EncodeToString(hash.Sum(nil))
 	if options.ExpectedDigest != "" && digest != options.ExpectedDigest {
-		return nil, fmt.Errorf("held %s digest %s does not match pinned %s: %w", label, digest, options.ExpectedDigest, ErrVerifyFailed)
+		return nil, fmt.Errorf("held %s (%s) digest %s does not match pinned %s: %w", label, displayPath, digest, options.ExpectedDigest, ErrVerifyFailed)
 	}
 
 	keep = true
@@ -183,23 +173,23 @@ func leaseOpenFile(ctx context.Context, source *os.File, displayPath string, opt
 	}, nil
 }
 
-func verifyLeaseHeld(file *os.File, expectedSize int64) error {
+func verifyLeaseHeld(file *os.File, expectedSize int64, label string) error {
 	lease, err := getLeaseFunc(file.Fd())
 	runtime.KeepAlive(file)
 	if err != nil {
-		return fmt.Errorf("inspect read lease: %v: %w", err, ErrVerifyFailed)
+		return fmt.Errorf("inspect read lease for %s (%s): %w (%w)", label, file.Name(), err, ErrVerifyFailed)
 	}
 	if lease != unix.F_RDLCK {
-		return fmt.Errorf("read lease broken (state %d, want F_RDLCK): %w", lease, ErrVerifyFailed)
+		return fmt.Errorf("read lease broken for %s (%s) (state %d, want F_RDLCK): %w", label, file.Name(), lease, ErrVerifyFailed)
 	}
 	var st unix.Stat_t
 	if err := unix.Fstat(int(file.Fd()), &st); err != nil {
 		runtime.KeepAlive(file)
-		return fmt.Errorf("stat leased file: %v: %w", err, ErrVerifyFailed)
+		return fmt.Errorf("stat leased %s (%s): %w (%w)", label, file.Name(), err, ErrVerifyFailed)
 	}
 	runtime.KeepAlive(file)
 	if st.Mode&unix.S_IFMT != unix.S_IFREG || st.Size != expectedSize {
-		return fmt.Errorf("leased file size %d differs from held size %d: %w", st.Size, expectedSize, ErrVerifyFailed)
+		return fmt.Errorf("leased %s (%s) size %d differs from held size %d: %w", label, file.Name(), st.Size, expectedSize, ErrVerifyFailed)
 	}
 	return nil
 }
@@ -210,14 +200,14 @@ func openLeasedChildFD(f *File) (*os.File, func(), error) {
 	if f.file == nil {
 		return nil, nil, errors.New("held command has a closed descriptor")
 	}
-	if err := verifyLeaseHeld(f.file, f.size); err != nil {
+	if err := verifyLeaseHeld(f.file, f.size, f.label); err != nil {
 		return nil, nil, err
 	}
 	childFile, err := reopenPrivateReadOnly(f.file, f.label, f.file.Name(), false)
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := verifyLeaseHeld(f.file, f.size); err != nil {
+	if err := verifyLeaseHeld(f.file, f.size, f.label); err != nil {
 		_ = childFile.Close()
 		return nil, nil, err
 	}

@@ -27,6 +27,7 @@ func TestLeaseCrossPlatformContractAndOSFileNil(t *testing.T) {
 	defer cancel()
 
 	dir := t.TempDir()
+	assertRequiredLeaseFS(t, dir)
 	payload := bytes.Repeat([]byte("nvkr-lease-payload-"), 128)
 	wantDigest := sha256Digest(payload)
 	path := filepath.Join(dir, "subject.bin")
@@ -51,7 +52,7 @@ func TestLeaseCrossPlatformContractAndOSFileNil(t *testing.T) {
 	}
 
 	// Leased holds always return nil from OSFile() on both Linux and Darwin.
-	leased, err := LeaseContext(ctx, path, Options{Label: "leased", MaxBytes: int64(len(payload)), ExpectedDigest: wantDigest})
+	leased, err := leaseContext(ctx, path, Options{Label: "leased", MaxBytes: int64(len(payload)), ExpectedDigest: wantDigest})
 	if err != nil {
 		t.Fatalf("LeaseContext failed: %v", err)
 	}
@@ -99,7 +100,7 @@ func TestLeaseCrossPlatformContractAndOSFileNil(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer src.Close()
-	leasedOpen, err := LeaseOpenFileContext(ctx, src, Options{Label: "leased-open", MaxBytes: int64(len(payload)), ExpectedDigest: wantDigest})
+	leasedOpen, err := leaseOpenFileContext(ctx, src, Options{Label: "leased-open", MaxBytes: int64(len(payload)), ExpectedDigest: wantDigest})
 	if err != nil {
 		t.Fatalf("LeaseOpenFileContext failed: %v", err)
 	}
@@ -137,7 +138,7 @@ func TestLeaseRejectsInvalidInputsAndOptions(t *testing.T) {
 		{
 			name: "executable option on LeaseContext",
 			run: func() error {
-				_, err := LeaseContext(ctx, path, Options{Label: "exec", Executable: true, MaxBytes: 1024})
+				_, err := leaseContext(ctx, path, Options{Label: "exec", Executable: true, MaxBytes: 1024})
 				return err
 			},
 		},
@@ -159,7 +160,7 @@ func TestLeaseRejectsInvalidInputsAndOptions(t *testing.T) {
 					return err
 				}
 				defer f.Close()
-				_, err = LeaseOpenFileContext(ctx, f, Options{Label: "rdwr", MaxBytes: 1024})
+				_, err = leaseOpenFileContext(ctx, f, Options{Label: "rdwr", MaxBytes: 1024})
 				return err
 			},
 		},
@@ -171,7 +172,7 @@ func TestLeaseRejectsInvalidInputsAndOptions(t *testing.T) {
 					return err
 				}
 				defer f.Close()
-				_, err = LeaseOpenFileContext(ctx, f, Options{Label: "wronly", MaxBytes: 1024})
+				_, err = leaseOpenFileContext(ctx, f, Options{Label: "wronly", MaxBytes: 1024})
 				return err
 			},
 		},
@@ -193,28 +194,28 @@ func TestLeaseRejectsInvalidInputsAndOptions(t *testing.T) {
 		{
 			name: "zero-length file on LeaseContext",
 			run: func() error {
-				_, err := LeaseContext(ctx, emptyPath, Options{Label: "empty", MaxBytes: 1024})
+				_, err := leaseContext(ctx, emptyPath, Options{Label: "empty", MaxBytes: 1024})
 				return err
 			},
 		},
 		{
 			name: "exceeds MaxBytes",
 			run: func() error {
-				_, err := LeaseContext(ctx, path, Options{Label: "small-bound", MaxBytes: 4})
+				_, err := leaseContext(ctx, path, Options{Label: "small-bound", MaxBytes: 4})
 				return err
 			},
 		},
 		{
 			name: "symlink rejected",
 			run: func() error {
-				_, err := LeaseContext(ctx, linkPath, Options{Label: "symlink", MaxBytes: 1024})
+				_, err := leaseContext(ctx, linkPath, Options{Label: "symlink", MaxBytes: 1024})
 				return err
 			},
 		},
 		{
 			name: "directory rejected",
 			run: func() error {
-				_, err := LeaseContext(ctx, dir, Options{Label: "dir", MaxBytes: 1024})
+				_, err := leaseContext(ctx, dir, Options{Label: "dir", MaxBytes: 1024})
 				return err
 			},
 		},
@@ -254,6 +255,7 @@ func TestBudgetSelectionAccounting(t *testing.T) {
 	defer cancel()
 
 	dir := t.TempDir()
+	assertRequiredLeaseFS(t, dir)
 	writeFile := func(name string, size int) string {
 		p := filepath.Join(dir, name)
 		if err := os.WriteFile(p, bytes.Repeat([]byte{'a'}, size), 0o600); err != nil {
@@ -276,8 +278,8 @@ func TestBudgetSelectionAccounting(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h0.Close()
-	if h0.OSFile() == nil || budget.Remaining() != 100 {
-		t.Fatalf("empty file OSFile=%v remaining=%d", h0.OSFile(), budget.Remaining())
+	if h0.OSFile() == nil || budget.remainingBytes() != 100 {
+		t.Fatalf("empty file OSFile=%v remaining=%d", h0.OSFile(), budget.remainingBytes())
 	}
 
 	// 40 <= 100 -> memfd/snapshot, remaining 60.
@@ -286,8 +288,8 @@ func TestBudgetSelectionAccounting(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h1.Close()
-	if h1.OSFile() == nil || budget.Remaining() != 60 {
-		t.Fatalf("small1 OSFile=%v remaining=%d", h1.OSFile(), budget.Remaining())
+	if h1.OSFile() == nil || budget.remainingBytes() != 60 {
+		t.Fatalf("small1 OSFile=%v remaining=%d", h1.OSFile(), budget.remainingBytes())
 	}
 
 	// 50 <= 60 -> memfd/snapshot, remaining 10.
@@ -296,8 +298,8 @@ func TestBudgetSelectionAccounting(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h2.Close()
-	if h2.OSFile() == nil || budget.Remaining() != 10 {
-		t.Fatalf("small2 OSFile=%v remaining=%d", h2.OSFile(), budget.Remaining())
+	if h2.OSFile() == nil || budget.remainingBytes() != 10 {
+		t.Fatalf("small2 OSFile=%v remaining=%d", h2.OSFile(), budget.remainingBytes())
 	}
 
 	// 80 > 10 -> leased mode (OSFile() == nil), remaining stays 10.
@@ -306,8 +308,8 @@ func TestBudgetSelectionAccounting(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h3.Close()
-	if h3.OSFile() != nil || budget.Remaining() != 10 {
-		t.Fatalf("large OSFile=%v remaining=%d", h3.OSFile(), budget.Remaining())
+	if h3.OSFile() != nil || budget.remainingBytes() != 10 {
+		t.Fatalf("large OSFile=%v remaining=%d", h3.OSFile(), budget.remainingBytes())
 	}
 
 	// 10 <= 10 -> memfd/snapshot, remaining 0.
@@ -316,8 +318,8 @@ func TestBudgetSelectionAccounting(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h4.Close()
-	if h4.OSFile() == nil || budget.Remaining() != 0 {
-		t.Fatalf("tiny OSFile=%v remaining=%d", h4.OSFile(), budget.Remaining())
+	if h4.OSFile() == nil || budget.remainingBytes() != 0 {
+		t.Fatalf("tiny OSFile=%v remaining=%d", h4.OSFile(), budget.remainingBytes())
 	}
 
 	// 0-byte file still succeeds as memfd/snapshot even when remaining == 0.
@@ -326,7 +328,65 @@ func TestBudgetSelectionAccounting(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h5.Close()
-	if h5.OSFile() == nil || budget.Remaining() != 0 {
-		t.Fatalf("empty-at-zero OSFile=%v remaining=%d", h5.OSFile(), budget.Remaining())
+	if h5.OSFile() == nil || budget.remainingBytes() != 0 {
+		t.Fatalf("empty-at-zero OSFile=%v remaining=%d", h5.OSFile(), budget.remainingBytes())
 	}
+}
+
+func TestBudgetBindsMemfdCopyToStatedSize(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	t.Run("growth between stat and reserved memfd copy fails and refunds budget", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "growing.bin")
+		if err := os.WriteFile(path, bytes.Repeat([]byte("a"), 64), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		orig := beforeBudgetCopy
+		t.Cleanup(func() { beforeBudgetCopy = orig })
+		beforeBudgetCopy = func() {
+			f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
+			if err != nil {
+				t.Errorf("append during test: %v", err)
+				return
+			}
+			_, _ = f.Write([]byte("extra-bytes-exceeding-reserved-size"))
+			_ = f.Close()
+		}
+
+		budget := NewBudget(100)
+		_, err := budget.OpenContext(ctx, path, LeaseOptions{
+			Options: Options{Label: "growing", MaxBytes: 1 << 20},
+		})
+		if !errors.Is(err, ErrVerifyFailed) {
+			t.Fatalf("growing file under budget: err=%v, want ErrVerifyFailed", err)
+		}
+		if budget.remainingBytes() != 100 {
+			t.Fatalf("budget remaining=%d after failed copy, want 100 refunded", budget.remainingBytes())
+		}
+	})
+
+	t.Run("zero-byte file growing before copy fails closed", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "empty-grows.bin")
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		orig := beforeBudgetCopy
+		t.Cleanup(func() { beforeBudgetCopy = orig })
+		beforeBudgetCopy = func() {
+			_ = os.WriteFile(path, []byte("x"), 0o600)
+		}
+
+		budget := NewBudget(0)
+		_, err := budget.OpenContext(ctx, path, LeaseOptions{
+			Options: Options{Label: "empty-grows", MaxBytes: 1024},
+		})
+		if !errors.Is(err, ErrVerifyFailed) {
+			t.Fatalf("zero-byte growing file: err=%v, want ErrVerifyFailed", err)
+		}
+	})
 }

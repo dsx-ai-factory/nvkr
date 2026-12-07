@@ -44,6 +44,8 @@ var (
 	ErrVerifyFailed = errors.New("held file verification failed")
 )
 
+var beforeBudgetCopy func()
+
 // HoldKind identifies how a held File stores and protects its bytes.
 type HoldKind string
 
@@ -121,8 +123,7 @@ func NewBudget(maxBytes int64) *Budget {
 	return &Budget{remaining: maxBytes}
 }
 
-// Remaining reports the bytes still available for sealed memfd holds.
-func (b *Budget) Remaining() int64 {
+func (b *Budget) remainingBytes() int64 {
 	if b == nil {
 		return 0
 	}
@@ -131,9 +132,7 @@ func (b *Budget) Remaining() int64 {
 	return b.remaining
 }
 
-// Reserve attempts to deduct size bytes from the remaining memfd budget.
-// It returns true and deducts size when 0 <= size <= remaining.
-func (b *Budget) Reserve(size int64) bool {
+func (b *Budget) reserve(size int64) bool {
 	if size < 0 {
 		return false
 	}
@@ -161,10 +160,10 @@ func (b *Budget) refund(size int64) {
 	b.remaining += size
 }
 
-// LeaseContext holds an NVKR-written regular file in place under a hardened
+// leaseContext holds an NVKR-written regular file in place under a hardened
 // Linux read lease (or a Darwin private unlinked snapshot with OSFile() == nil).
 // Executable capabilities cannot be leased.
-func LeaseContext(ctx context.Context, path string, options Options) (*File, error) {
+func leaseContext(ctx context.Context, path string, options Options) (*File, error) {
 	if ctx == nil {
 		return nil, errors.New("leased input requires a non-nil context")
 	}
@@ -176,16 +175,16 @@ func LeaseContext(ctx context.Context, path string, options Options) (*File, err
 	}
 	source, err := platformOpenSource(path)
 	if err != nil {
-		return nil, fmt.Errorf("open leased input %q: %w", path, ErrVerifyFailed)
+		return nil, fmt.Errorf("open leased input %q: %w (%w)", path, err, ErrVerifyFailed)
 	}
 	defer source.Close()
 	return leaseOpenFile(ctx, source, path, options)
 }
 
-// LeaseOpenFileContext holds the caller's already-opened read-only regular file
+// leaseOpenFileContext holds the caller's already-opened read-only regular file
 // under a hardened Linux read lease (or a Darwin private unlinked snapshot with
 // OSFile() == nil). It does not close source.
-func LeaseOpenFileContext(ctx context.Context, source *os.File, options Options) (*File, error) {
+func leaseOpenFileContext(ctx context.Context, source *os.File, options Options) (*File, error) {
 	if ctx == nil {
 		return nil, errors.New("leased input requires a non-nil context")
 	}
@@ -217,7 +216,7 @@ func (b *Budget) OpenContext(ctx context.Context, path string, options LeaseOpti
 	}
 	source, err := platformOpenSource(path)
 	if err != nil {
-		return nil, fmt.Errorf("open held input %q: %w", path, ErrVerifyFailed)
+		return nil, fmt.Errorf("open held input %q: %w (%w)", path, err, ErrVerifyFailed)
 	}
 	defer source.Close()
 	return b.openOpenedFile(ctx, source, path, options)
@@ -274,7 +273,7 @@ func (b *Budget) openOpenedFile(ctx context.Context, source *os.File, displayPat
 	label := cleanLabel(options.Label)
 	info, err := source.Stat()
 	if err != nil {
-		return nil, fmt.Errorf("stat held %s (%s): %w", label, displayPath, ErrVerifyFailed)
+		return nil, fmt.Errorf("stat held %s (%s): %w (%w)", label, displayPath, err, ErrVerifyFailed)
 	}
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("held %s (%s) is not a regular file: %w", label, displayPath, ErrVerifyFailed)
@@ -283,12 +282,34 @@ func (b *Budget) openOpenedFile(ctx context.Context, source *os.File, displayPat
 	if size < 0 || size > options.MaxBytes {
 		return nil, fmt.Errorf("held %s (%s) size %d exceeds its %d-byte bound: %w", label, displayPath, size, options.MaxBytes, ErrVerifyFailed)
 	}
-	readLimit := options.MaxBytes
-	if readLimit < math.MaxInt64 {
-		readLimit++
+	copyBounded := func() (*File, error) {
+		if beforeBudgetCopy != nil {
+			beforeBudgetCopy()
+		}
+		// Bind the memfd copy strictly to the stat'd size so a concurrent appender
+		// cannot push bytes beyond the reserved budget or FallbackMaxBytes.
+		copyOpts := options.Options
+		copyOpts.MaxBytes = max(size, 1)
+		readLimit := size
+		if readLimit < math.MaxInt64 {
+			readLimit++
+		}
+		held, copyErr := fromReader(ctx, io.NewSectionReader(source, 0, readLimit), copyOpts)
+		if copyErr != nil {
+			if ctx.Err() != nil {
+				return nil, copyErr
+			}
+			return nil, fmt.Errorf("held %s (%s) changed during bounded memfd copy: %w (%w)", label, displayPath, copyErr, ErrVerifyFailed)
+		}
+		if held.Size() != size {
+			got := held.Size()
+			_ = held.Close()
+			return nil, fmt.Errorf("held %s (%s) size changed during memfd copy (got %d, want %d): %w", label, displayPath, got, size, ErrVerifyFailed)
+		}
+		return held, nil
 	}
-	if b.Reserve(size) {
-		held, err := fromReader(ctx, io.NewSectionReader(source, 0, readLimit), options.Options)
+	if b.reserve(size) {
+		held, err := copyBounded()
 		if err != nil {
 			b.refund(size)
 			return nil, err
@@ -303,7 +324,7 @@ func (b *Budget) openOpenedFile(ctx context.Context, source *os.File, displayPat
 		return nil, err
 	}
 	if size <= options.FallbackMaxBytes {
-		return fromReader(ctx, io.NewSectionReader(source, 0, readLimit), options.Options)
+		return copyBounded()
 	}
 	return nil, fmt.Errorf("held %s (%s) size %d exceeds %d-byte fallback bound and lease is unavailable: %w",
 		label, displayPath, size, options.FallbackMaxBytes, err)
@@ -577,7 +598,7 @@ func (f *File) AssertUnchangedContext(ctx context.Context) error {
 		return errors.New("held file is closed")
 	}
 	if f.leased {
-		if err := verifyLeaseHeld(f.file, f.size); err != nil {
+		if err := verifyLeaseHeld(f.file, f.size, f.label); err != nil {
 			return err
 		}
 		hash := sha256.New()
@@ -609,7 +630,7 @@ func readAtLeased(file *os.File, size int64, label string, p []byte, offset int6
 		return 0, fmt.Errorf("held %s negative read offset %d: %w", label, offset, ErrVerifyFailed)
 	}
 	if offset >= size {
-		if err := verifyLeaseHeld(file, size); err != nil {
+		if err := verifyLeaseHeld(file, size, label); err != nil {
 			return 0, err
 		}
 		if len(p) == 0 {
@@ -618,7 +639,7 @@ func readAtLeased(file *os.File, size int64, label string, p []byte, offset int6
 		return 0, io.EOF
 	}
 	if len(p) == 0 {
-		if err := verifyLeaseHeld(file, size); err != nil {
+		if err := verifyLeaseHeld(file, size, label); err != nil {
 			return 0, err
 		}
 		return 0, nil
@@ -634,7 +655,7 @@ func readAtLeased(file *os.File, size int64, label string, p []byte, offset int6
 	for done < wantTotal {
 		want := min(int64(len(chunk)), wantTotal-done)
 		n, readErr := file.ReadAt(chunk[:want], offset+done)
-		if err := verifyLeaseHeld(file, size); err != nil {
+		if err := verifyLeaseHeld(file, size, label); err != nil {
 			return 0, err
 		}
 		if readErr != nil || int64(n) != want {
@@ -651,12 +672,6 @@ func readAtLeased(file *os.File, size int64, label string, p []byte, offset int6
 }
 
 func writeLeasedToContext(ctx context.Context, file *os.File, size int64, label string, destination io.Writer) (int64, error) {
-	if size == 0 {
-		if err := verifyLeaseHeld(file, 0); err != nil {
-			return 0, err
-		}
-		return 0, nil
-	}
 	buf := make([]byte, min(int64(leaseChunkBytes), size))
 	var written int64
 	for offset := int64(0); offset < size; {
@@ -665,7 +680,7 @@ func writeLeasedToContext(ctx context.Context, file *os.File, size int64, label 
 		}
 		want := min(int64(len(buf)), size-offset)
 		n, readErr := file.ReadAt(buf[:want], offset)
-		if err := verifyLeaseHeld(file, size); err != nil {
+		if err := verifyLeaseHeld(file, size, label); err != nil {
 			return written, err
 		}
 		if readErr != nil || int64(n) != want {
@@ -893,7 +908,7 @@ func RunContext(ctx context.Context, executable *File, args []string, options Ru
 	if terminationGrace < 0 {
 		return errors.New("held command termination grace cannot be negative")
 	}
-	if executable == nil || !executable.executable || executable.leased {
+	if executable == nil || !executable.executable {
 		return errors.New("held command requires an open executable capability")
 	}
 	descriptors := make([]Descriptor, 0, 1+len(inputs))

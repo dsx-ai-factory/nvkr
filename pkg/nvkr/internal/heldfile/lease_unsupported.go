@@ -18,6 +18,6 @@ func leaseOpenFile(context.Context, *os.File, string, Options) (*File, error) {
 	return nil, ErrUnsupported
 }
 
-func verifyLeaseHeld(*os.File, int64) error { return ErrUnsupported }
+func verifyLeaseHeld(*os.File, int64, string) error { return ErrUnsupported }
 
 func openLeasedChildFD(*File) (*os.File, func(), error) { return nil, nil, ErrUnsupported }
