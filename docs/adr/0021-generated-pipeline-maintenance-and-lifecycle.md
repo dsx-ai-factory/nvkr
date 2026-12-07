@@ -62,8 +62,9 @@ a job extending that template cannot become a second effective bridge. Admission
 keys without evaluating unrelated jobs. NVKR reads no other root content except `stages`. The bridge's only allowed keys are
 `stage`, `trigger` and `rules`. GitLab assigns a job without `stage` to `test` and rejects the pipeline when that job is
 included and a declared root `stages` list omits `test`. When root `stages` is declared, any explicit bridge `stage` must
-name a stage in that list. The bridge may omit `stage` only when root
-`stages` is absent or includes `test`. Each rule may contain
+name a stage in that list. When root `stages` is absent, an explicit bridge `stage` must be one of GitLab's default stages:
+`.pre`, `build`, `test`, `deploy` or `.post`. The bridge may omit `stage` only when root `stages` is absent or includes
+`test`. Each rule may contain
 only `if` and `when`. Rule keys such as `variables`, `changes`, `exists` and `needs` are forbidden. Admission
 checks the keys without evaluating
 expressions. The trigger must contain only `include` naming the single local file
