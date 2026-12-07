@@ -24,6 +24,7 @@ Recorded declarations only; no producer selection or upstream pin-set verificati
 | <code>"kubernetes-conformance"</code> | <code>"conformance-image"</code> | <code>"acquired"</code> |
 | <code>"kubernetes-conformance"</code> | <code>"conformance-image-1-34"</code> | <code>"acquired"</code> |
 | <code>"kubernetes-conformance"</code> | <code>"conformance-image-1-36"</code> | <code>"acquired"</code> |
+| <code>"kubernetes-conformance"</code> | <code>"conformance-image-1-37"</code> | <code>"acquired"</code> |
 | <code>"kubernetes-conformance"</code> | <code>"hydrophone"</code> | <code>"source"</code> |
 | <code>"kubernetes-conformance"</code> | <code>"kubectl"</code> | <code>"source"</code> |
 | <code>"kubernetes-conformance"</code> | <code>"kubectl-1-34"</code> | <code>"source"</code> |
