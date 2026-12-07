@@ -124,13 +124,12 @@ output and use `engine-capability`, except for the tags rule:
 - Disk tags equal to, or a subset of, any platform's ordinary tags: `invalid-catalog` during Environment validation
   before any job. #738 implements this check. The proposed contract also refuses disk tags that are a strict superset of any
   platform's ordinary tags, so each side has a tag the other lacks; #738 does not yet implement that refusal.
-  Operators must not add ordinary-route tags to disk runners. The generator emits ordinary jobs only with ordinary
-  tags, never disk tags.
+  Tags may overlap with an ordinary route. A runner takes a job only if it carries every tag the job requests, so each disk runner must lack at least one tag of every ordinary route's tag set. The generator emits ordinary jobs with only their ordinary route's tags and never with a disk-only tag.
 - An unprotected ref, rejected by the authenticated protected-branch lookup.
 
 For each platform with disk outputs, the generated pipeline has a separate disk bootstrap job on that platform's
 `gitlab.runners.<platform>.disk` tags, under the same protected-ref rules as the disk jobs. Disk jobs consume the
-`nvkr` binary only from that job, and the finalizer authenticates it as it does the ordinary bootstrap. A disk job that would use an ordinary-runner bootstrap is refused. The reason is that the protected runner should run only a binary built by its own platform's disk bootstrap. How isolated that runner is remains the operator's runner configuration. #738 implements this; that is not external evidence.
+`nvkr` binary only from that job, and the finalizer authenticates it as it does the ordinary bootstrap. A disk job that would use an ordinary-runner bootstrap is refused. The reason is that the protected runner should run only a binary built by its own platform's disk bootstrap. How isolated that runner is remains the operator's runner configuration. This is the decided contract; #738 must implement it before merge, and its current branch does not yet. This is not external evidence.
 
 The route targets a GitLab Runner Docker executor whose job container and container-runtime daemon share one kernel
 through the host daemon socket. Whenever the selected execution binding enables KVM, including for a `required`
@@ -142,8 +141,7 @@ a symlink, not a character device, or not readable and writable; the proposed ro
 which fails closed before Packer runs if the boot ID or device numbers differ. The job's builds path, the runner's
 builds directory holding the checkout, must exist at the same path on the host and be the same directory the job sees there, because Packer's bind mounts name
 job-local paths that the host daemon resolves on the host. This is an operator prerequisite NVKR cannot observe from
-configuration. The proposed job check, not yet implemented, checks this before Packer runs and fails with
-`engine-capability` and no partial output if it does not hold.
+configuration. Before Packer runs, the job creates and removes, without starting it, a probe container with a read-only bind of a temporary directory in the workspace, and fails with `engine-capability` if the daemon cannot bind that path. The probe checks that the path exists on the daemon host; it does not prove that it is the same directory, which stays an operator prerequisite. #738 implements this in `pkg/nvkr/factory/gitlab_disk.go` (`probeGitLabDiskWorkspace`); that is not external evidence.
 
 Disk jobs run only for protected refs on protected runners. Ref protection uses the same authenticated exact-branch
 lookup as publication; a job variable is not proof. Runner protection is a GitLab administrator's runner setting
