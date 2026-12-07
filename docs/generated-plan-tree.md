@@ -4,7 +4,9 @@ A generated Plan is a frozen record of the selected inputs and operations. GitHu
 
 ## Follow a job to its script
 
-Start at an execution job in `.github/workflows/nvkr-run-nvke.yml`. Its `Producer commands` comment names `.github/nvkr-plan-store/index.json` and the job key. In that index:
+Start at an execution job in `.github/workflows/nvkr-run-nvke.yml`. The workflow header names
+`nvkr run index --root .`, which reconstructs navigation from the committed manifests and frozen records.
+Use the workflow's job key in that output:
 
 1. Find the job key under `jobs`. Each variant lists its `workflows`: bundle names and actual workflow files, including partition workers. Identical operations share one variant across bundles.
 2. Each `operations` entry names the factory `node` and execution `step`. A disk job has several operations under its shared `run-disk` step. A Run-built runtime job uses `run-runtime` to retain the original production receipt through every consumer, including fixed verification. Composite actions can contain the step; follow the workflow's local `uses` path to inspect its wrapper.
@@ -14,9 +16,11 @@ Start at an execution job in `.github/workflows/nvkr-run-nvke.yml`. Its `Produce
 For example, inspect a job's variants, then find all users of a selected file:
 
 ```sh
-jq --arg job 'JOB_ID' '.jobs[$job]' .github/nvkr-plan-store/index.json
+NVKR_NAVIGATION=$(mktemp "${TMPDIR:-/tmp}/nvkr-navigation.XXXXXX") &&
+nvkr run index --root . > "$NVKR_NAVIGATION" &&
+jq --arg job 'JOB_ID' '.jobs[$job]' "$NVKR_NAVIGATION" &&
 jq --arg file 'scripts/COMPONENT/build@SUFFIX.sh' \
-  '.objects[][] | select(.file == $file)' .github/nvkr-plan-store/index.json
+  '.objects[][] | select(.file == $file)' "$NVKR_NAVIGATION"
 ```
 
 The index describes producer commands; orchestration shell remains visible in workflow `run` fields and generated local actions. Read those wrappers too: they select the Plan, restore inputs and dispatch the executor. Runtime-refresh workflows may freeze newer admitted source pins at dispatch. Audit the exact Run's packed Plan for its commands; the committed tree describes the reviewed baseline, not a claim that every future Run uses those bytes.
@@ -32,7 +36,12 @@ The index describes producer commands; orchestration shell remains visible in wo
 | `.github/nvkr-plan-store/plan/targets-<selection>-<bundle>.json` | Environment bindings, publication prefix, target repository suffixes and derived inventory Build Digest |
 | `.github/nvkr-plan-store/plan/catalog-<name>@<12 hex>.json` | Catalog snapshot variants |
 | `.github/nvkr-plan-store/scripts/<name>/<operation>@<12 hex>.sh` | Exact multiline operand bytes, with no added shebang or newline |
-| `.github/nvkr-plan-store/index.json` | Shared job-to-step-to-script navigation, variants and bundle users |
+
+Navigation is not a committed generated file. Save command output outside the generated directories;
+the merge gate also retains it as a diagnostic artifact. Check the drift result before treating that
+artifact as complete: when drift checking fails, the diagnostic index may omit missing owners.
+A leftover `.github/nvkr-plan-store/index.json` fails drift checking as unreferenced, and regeneration
+sweeps it.
 
 Only `scripts/`, `steps/` and `plan/` are store directories. A step filename uses a platform label such as `linux-arm64`; its record retains the full original target name and platform. Component and source configuration stay inline, so reading a build does not require separate pointer-only records. Each distinct catalog snapshot is stored once per catalogDigest and shared across bundles.
 
@@ -68,9 +77,9 @@ canonical Plan. The shared index is descriptive, not authorization.
 
 `nvkr run plan --plan .github/nvkr-run-nvke/plan.json --format json` verifies the manifest-listed tree and returns
 canonical bytes without resolving catalogs or rendering workflows. Complete adapter-file drift is checked
-separately by `make workflows-check`; each bundle check verifies its navigation and the shared object
-inventory. Checking all maintained bundles covers the entire navigation index without reading another
-bundle's private Plan or workflows.
+separately by `make workflows-check`; each bundle check verifies its generated files and the shared
+object inventory. Navigation reconstruction is a separate read-only check and reads each present owner's
+Plan and current-format workflows.
 
 Edit authored inputs or generator code, then regenerate with `make workflows-generate`. A change to a shared
 stable record requires all its owners in that coordinated generation; a single-bundle write that would leave

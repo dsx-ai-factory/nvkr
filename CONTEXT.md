@@ -281,8 +281,8 @@ The loader reconstructs the same canonical bytes before execution. Shared Plan r
 environment bindings live in per-bundle targets records. ADR-21's accepted storage contract defines
 path/mode ownership, recomputed Plan identity and byte-exact generation on the merge-group tree;
 legacy manifests retain checksum checks. Updating a shared record coordinates all its owners.
-Descriptive navigation will be produced on demand and retained by the merge gate, replacing the committed
-navigation index without granting execution authority. ADR-21 records implementation status and rollout.
+Descriptive navigation is produced on demand and retained by the merge gate; the committed navigation
+index is removed. Navigation grants no execution authority. ADR-21 records implementation status and rollout.
 Packed canonical bytes remain the wire and Tekton form.
 An opted-in dispatch-frozen Plan records an explicit repository/main allowlist's exact
 commits, trees and source timestamps together with captured authored inputs. Workers,
@@ -297,7 +297,8 @@ independent signer keys. No separate qualified renderer or authored transport-pl
 The proposed GitLab ordinary unsigned profile uses explicit native runner policy and authenticates current jobs and
 original artifact carriers through its selected provider API. Its complete Plan, required outputs and shared
 lifecycle owners remain unchanged; provider authentication grants no signing or stronger evidence lane.
-Its generated include has a fixed ownership namespace, separate from the operator-owned root pipeline.
+Its generated namespace is fixed and separate from the operator-owned root, which may include the generated file alone
+or run it as a self-contained child through one bridge alongside repository jobs.
 The proposed profile selects a deterministic network-fetch owner for each exact repository URL, commit and tree,
 and a prepared-closure owner for each additional vendor specification and native platform.
 Consumers verify the owners' bounded same-Run artifacts against the Plan and fail closed if they are

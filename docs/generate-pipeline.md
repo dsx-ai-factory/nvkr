@@ -74,7 +74,7 @@ Under that scratch root, inspect:
 - `.github/nvkr-run/actions/`: shared actions with fixed interfaces for execution, preparation and transport.
 - `.github/nvkr-run/plan.json`: the per-bundle Plan index.
 - `.github/nvkr-plan-store/`: frozen Plan records and command files shared by generated bundles; [ADR-21](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0021-generated-pipeline-maintenance-and-lifecycle.md#1-the-emitted-pipeline-is-a-generated-artifact-not-an-owned-scaffold) owns the storage contract.
-- `.github/nvkr-plan-store/index.json`: object variants grouped by logical name, with full digests and the bundles that use them.
+- `bin/nvkr run index --root "$NVKR_PIPELINE_DIR/generated"`: on-demand navigation grouped by logical name, with full digests and the bundles that use each variant; no navigation index is committed.
 - `.github/nvkr-run/manifest.json`: the generated bundle's ownership and content record.
 
 Those are the default production paths when the Environment omits `githubBundle`
@@ -439,9 +439,10 @@ Repeat generation with the same inputs, generator identity and `--check` to chec
 The GitHub walkthrough's Environment is not a GitLab configuration. Keep authored inputs and generation
 under review before committing or invoking the pipeline.
 
-By default, only the project's authenticated default branch and `push` or `web` pipelines are admitted.
-Explicitly list any additional branch in `gitlab.additionalRefs` and any other source, such as `api`,
-`merge_request_event` or `parent_pipeline`, in `gitlab.pipelineSources`. These are exact selectors, not
+By default, the single-include layout admits `push` and `web` pipelines on the project's authenticated
+default branch. The bridge layout admits only `parent_pipeline`. Explicitly list any additional branch in
+`gitlab.additionalRefs` and any other source for the single-include layout, such as `api` or
+`merge_request_event`, in `gitlab.pipelineSources`. These are exact selectors, not
 patterns. Tags and debug modes are refused. When merge-request events are selected, an open merge
 request suppresses the duplicate push pipeline. If publication is configured, the branch must also be
 protected: generated rules check the native flag and runtime verifies protection through the provider API.
@@ -458,7 +459,9 @@ never credential contents:
 | `gitlab.projectID` | Exact positive native project ID |
 | `gitlab.certificateAuthority` | Optional explicit PEM CA, at most 64 KiB; replaces system roots and is bound into the Plan |
 | `gitlab.additionalRefs` | Optional sorted unique exact branch names in addition to the provider-authenticated default branch; no patterns |
-| `gitlab.pipelineSources` | Optional sorted unique supported native source names; omission admits only `push` and `web` |
+| `gitlab.rootLayout` | Authored root layout, `single-include` by default when omitted or `bridge`. Bound into the Plan and selects the source default and satisfiable source set |
+| `gitlab.ciConfigPath` | Optional project-local root CI file path, default `.gitlab-ci.yml`; no remote URL or `file@project`; must match the provider project's `ci_config_path`, which may be null or empty for the default |
+| `gitlab.pipelineSources` | Optional sorted unique supported native source names. Omission admits `push` and `web` for the single-include layout and only `parent_pipeline` for the bridge layout |
 | `gitlab.apiReadCredentialRef` | `gitlab:VARIABLE_NAME` naming the separately provisioned API reader |
 | `gitlab.apiReadCredentialKind` | Explicit `private-token` or `job-token` authentication mechanism |
 | `gitlab.runners` | Explicit native `linux/amd64` and/or `linux/arm64` routes covering every resolved operation and the utility platform |
@@ -478,12 +481,49 @@ when `SSL_CERT_FILE` and `SSL_CERT_DIR` are unset. These routes connect directly
 settings. This leaves ordinary non-isolated registry behavior unchanged.
 
 Generation owns only `.gitlab/nvkr-run/pipeline.yml`, `.gitlab/nvkr-run/plan.json` and
-`.gitlab/nvkr-run/manifest.json`. Keep the root `.gitlab-ci.yml` operator-owned, containing only one local
-include of `.gitlab/nvkr-run/pipeline.yml`. Additional root jobs, variables, includes or policy overrides
-are refused by execution admission. The project must use its default root CI configuration. Review and
-commit the root and complete generated bundle together; never hand-edit generated members. The profile
-uses native GitLab pipeline invocation and adds no cron or trigger API. Debug tracing and service debugging
-must be off. The bounded projection permits at most 256 operations and 50 needs per job.
+`.gitlab/nvkr-run/manifest.json`. In the proposed profile, keep the root CI file operator-owned. Select
+its project-local path with `gitlab.ciConfigPath` or use the default `.gitlab-ci.yml`. Remote URLs
+and `file@project` are not allowed. The provider project's `ci_config_path` must match the selected path.
+It may also be null or empty when the selected path is `.gitlab-ci.yml`, which GitLab reports as the default.
+Any other value returns `verify-failed`.
+
+Select the root layout with `gitlab.rootLayout`. The default `single-include` layout remains valid unchanged
+and requires no migration. Keep its root with only one local include of `.gitlab/nvkr-run/pipeline.yml`.
+For `bridge`, keep repository jobs and add exactly one bridge. Root admission refuses another job or template
+that references the bridge through `extends` as a string or list, a YAML anchor, alias or merge key, or
+`!reference`. It could inherit the bridge's `trigger` and add `variables` that reach a second effective bridge.
+Root admission also refuses a `trigger` key in any other job or hidden template, so a job extending that
+template cannot become a second effective bridge. Admission checks these references and keys without evaluating
+unrelated jobs. NVKR reads no other root content except `stages`. Give the bridge only `trigger`, `stage` and `rules`.
+GitLab assigns a job without `stage` to `test` and rejects the pipeline when that job is included and a declared root
+`stages` list omits `test`. When root `stages` is declared, any explicit bridge `stage` must name a stage in that list. The bridge may omit `stage` only when root `stages` is absent or includes
+`test`. Each rule may contain only `if` and `when`,
+with no `variables`, `changes`, `exists`,
+`needs` or other keys. Admission checks those keys without evaluating expressions. Use `trigger:include`
+with that single local file and set `strategy` to exactly `depend`. This
+makes the bridge wait for the child and fail when the child fails. In the bridge layout, do not set root-level
+`include`, `workflow`, `variables` or `default`, or add bridge `variables`, `inherit` or `trigger:forward`.
+An included file could introduce forbidden root keys, add bridge variables or define another bridge. The
+authored layout is bound into the Plan, so generated bytes do not depend on the operator-owned root outside
+the manifest. Generation and execution read the root at the
+selected path and confirm it matches the declared layout. A mismatch or other layout violation returns
+`engine-capability` without partial output.
+
+When `pipelineSources` is omitted, the single-include layout admits `push` and `web` and the bridge
+layout admits only `parent_pipeline`. In bridge mode, an authored list naming any other source is
+unsatisfiable and fails admission.
+Every parent source reads as `parent_pipeline` in the child, so the child admits any parent source the
+bridge rules allow. Use bridge `rules`, for example on `$CI_PIPELINE_SOURCE`, to narrow parent sources.
+The child's generated rules remain the authority for child admission. Without bridge rules the bridge runs
+on every branch and tag pipeline. If the child rules refuse a ref, GitLab cannot create an empty child and
+the trigger job fails with "downstream pipeline can not be created, the resulting pipeline would have been empty"
+([GitLab troubleshooting](https://docs.gitlab.com/ci/pipelines/downstream_pipelines_troubleshooting/)).
+To keep the repository pipeline green on other refs, add bridge `rules` matching the admitted refs so the
+bridge job is skipped there.
+Keep all generated dependencies
+and carriers inside the child. Review and commit the root and complete bundle together. Never hand-edit
+generated members. Native invocation adds no cron or trigger API. Disable debug tracing and service
+debugging. The projection permits at most 256 operations and 50 needs per job.
 The publish job uses the per-ref resource group `nvkr-publish-$CI_PROJECT_ID-$CI_COMMIT_REF_SLUG` to serialize publication.
 GitLab expands the name before the job starts, so serialization holds only while `CI_PROJECT_ID` and `CI_COMMIT_REF_SLUG`
 keep their native values. Do not override them in project, group or pipeline variables.
