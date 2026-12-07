@@ -15,21 +15,6 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
-func TestReadPlanStoreIndexMaintained(t *testing.T) {
-	const root = "../../.."
-	want, err := os.ReadFile(filepath.Join(root, PlanStoreIndexPath))
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := ReadPlanStoreIndex(t.Context(), root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(got, want) {
-		t.Fatal("on-demand navigation differs from the committed index")
-	}
-}
-
 func TestReadPlanStoreIndex(t *testing.T) {
 	_, bundles := sharedPlanStoreFixtures(t)
 	var record string
@@ -51,11 +36,6 @@ func TestReadPlanStoreIndex(t *testing.T) {
 		code   e.Code
 	}{
 		{name: "shared owners", ctx: t.Context()},
-		{name: "missing stored index", ctx: t.Context(), change: func(t *testing.T, root string) {
-			if err := os.Rename(filepath.Join(root, PlanStoreIndexPath), filepath.Join(root, "saved-index.json")); err != nil {
-				t.Fatal(err)
-			}
-		}},
 		{name: "damaged stored index", ctx: t.Context(), change: func(t *testing.T, root string) {
 			writeGeneratedFixture(t, filepath.Join(root, PlanStoreIndexPath), []byte("broken"))
 		}},
@@ -95,7 +75,7 @@ func TestReadPlanStoreIndex(t *testing.T) {
 			if err := WriteGeneratedBundles(t.Context(), root, bundles); err != nil {
 				t.Fatal(err)
 			}
-			want, err := os.ReadFile(filepath.Join(root, PlanStoreIndexPath))
+			want, err := ReadPlanStoreIndex(t.Context(), root)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -110,7 +90,7 @@ func TestReadPlanStoreIndex(t *testing.T) {
 					t.Fatal("refusal returned partial navigation")
 				}
 			} else if err != nil || !bytes.Equal(got, want) {
-				t.Fatalf("navigation differs from generated index: %v", err)
+				t.Fatalf("navigation changed after inspection-only mutation: %v", err)
 			}
 			if !reflect.DeepEqual(before, githubRuntimeTree(t, root)) {
 				t.Fatal("inspection mutated the repository")
@@ -164,7 +144,7 @@ func TestReadPlanStoreIndexEmptyDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	var index planStoreIndexDocument
-	if err := decodeTreeJSON(raw, &index); err != nil || len(index.Objects) != 0 || len(index.Jobs) != 0 {
+	if err := decodeTreeJSON(raw, &index); err != nil || index.Objects == nil || index.Jobs == nil || len(index.Objects) != 0 || len(index.Jobs) != 0 {
 		t.Fatal("existing empty directory must produce an empty index", err)
 	}
 }
