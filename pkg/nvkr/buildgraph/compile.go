@@ -13,9 +13,9 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/derivedoutput"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/inventoryidentity"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/target"
@@ -47,11 +47,11 @@ func CompileForRuntimeProducers(r *Resolved, vmHosts map[string]execution.HostPl
 
 // CompileWithInventories binds exact named package requirements selected by the Run.
 // Bindings are descriptions: the factory authenticates them against every output.
-func CompileWithInventories(r *Resolved, vmHosts map[string]execution.HostPlatform, inventories map[string]*derivedoutput.ProducerBinding, runtimeSelections ...map[string]ir.RuntimeProducer) (*ir.Graph, error) {
+func CompileWithInventories(r *Resolved, vmHosts map[string]execution.HostPlatform, inventories map[string]*inventoryidentity.ProducerBinding, runtimeSelections ...map[string]ir.RuntimeProducer) (*ir.Graph, error) {
 	return compile(r, vmHosts, inventories, runtimeSelections...)
 }
 
-func compile(r *Resolved, vmHosts map[string]execution.HostPlatform, inventories map[string]*derivedoutput.ProducerBinding, runtimeSelections ...map[string]ir.RuntimeProducer) (*ir.Graph, error) {
+func compile(r *Resolved, vmHosts map[string]execution.HostPlatform, inventories map[string]*inventoryidentity.ProducerBinding, runtimeSelections ...map[string]ir.RuntimeProducer) (*ir.Graph, error) {
 	if r == nil {
 		return nil, e.New(e.CodeInvalidCatalog, "cannot compile a nil resolved output")
 	}

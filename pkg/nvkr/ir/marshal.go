@@ -9,9 +9,9 @@ import (
 	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/derivedoutput"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/inventoryidentity"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
 	"sigs.k8s.io/yaml"
 )
@@ -21,13 +21,13 @@ import (
 // immutable manifest digest while constructing this value; the registry/name prefix
 // is not representable here.
 type LogicalNode struct {
-	ToolchainProducer *RuntimeProducer               `json:"toolchainProducer,omitempty"`
-	Inventory         *derivedoutput.ProducerBinding `json:"inventory,omitempty"`
-	Files             []material.FileTree            `json:"files,omitempty"`
-	ImageParentDigest string                         `json:"imageParentDigest,omitempty"`
-	ID                string                         `json:"id"`
-	Kind              string                         `json:"kind"`
-	Needs             []string                       `json:"needs,omitempty"`
+	ToolchainProducer *RuntimeProducer                   `json:"toolchainProducer,omitempty"`
+	Inventory         *inventoryidentity.ProducerBinding `json:"inventory,omitempty"`
+	Files             []material.FileTree                `json:"files,omitempty"`
+	ImageParentDigest string                             `json:"imageParentDigest,omitempty"`
+	ID                string                             `json:"id"`
+	Kind              string                             `json:"kind"`
+	Needs             []string                           `json:"needs,omitempty"`
 
 	Commit            string             `json:"commit,omitempty"`
 	TreeHash          string             `json:"treeHash,omitempty"`
