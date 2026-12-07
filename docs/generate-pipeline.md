@@ -75,7 +75,7 @@ Under that scratch root, inspect:
 - `.github/nvkr-run/plan.json`: the per-bundle Plan index.
 - `.github/nvkr-plan-store/`: frozen Plan records and command files shared by generated bundles; [ADR-21](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0021-generated-pipeline-maintenance-and-lifecycle.md#1-the-emitted-pipeline-is-a-generated-artifact-not-an-owned-scaffold) owns the storage contract.
 - `bin/nvkr run index --root "$NVKR_PIPELINE_DIR/generated"`: on-demand navigation grouped by logical name, with full digests and the bundles that use each variant; no navigation index is committed.
-- `.github/nvkr-run/manifest.json`: the generated bundle's ownership and content record.
+- `.github/nvkr-run/manifest.json`: the generated bundle's owned paths and modes.
 
 Those are the default production paths when the Environment omits `githubBundle`
 or sets it to an empty string and leaves `githubDevelopment` false. To generate
@@ -342,8 +342,9 @@ upload-action pin updates visible in the maintained workflow. Always regenerate
 and check the complete bundle after an input change, even when the workflow file has no diff.
 
 The shared actions are part of the same bundle: commit them with the workflow, Plan and
-manifest when adopting a generated pipeline. `--check` covers every template, and regeneration
-retires unchanged obsolete actions through the previous manifest. Editing an action directly produces drift just like editing the
+manifest when adopting a generated pipeline. `--check` covers every template. With manifest v2,
+regeneration retires obsolete actions by owned path and mode, including manually edited actions.
+Editing an action directly produces drift just like editing the
 workflow. Producer jobs retain explicit dependencies and separate results; producer matrices and general
 callable workflows remain deferred. The optional qualification bundle has its own fixed reusable native
 worker and selected-platform matrix (ADR-21).
