@@ -14,7 +14,7 @@ components:
   helm:
     defaultRepository: oci://registry.invalid/charts
     defaultChart: capi-provider-nico
-    defaultVersion: 0.0.45
+    defaultVersion: 0.3.0
     defaultNamespace: capnico-system
 - name: cert-manager
   displayName: cert-manager
@@ -36,7 +36,7 @@ components:
   helm:
     defaultRepository: oci://registry.invalid/charts
     defaultChart: nvke-controller
-    defaultVersion: 0.23.0
+    defaultVersion: 0.24.0
     defaultNamespace: nke-controller
 - name: nktp
   displayName: NKTP

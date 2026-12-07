@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:84c597b7d9384ba9173244e0ca05aa24cf5487ab51e11732d9b6a913c3b31f4d",
-  "catalogDigest": "sha256:c2f56934f2011bb123c6a9967d7b0ea7ea3c4ef5cf744cf80634804cf23bed67",
+  "catalogDigest": "sha256:adc36315717af1c74c40d182e39ba141315f1854d85ce8403c896b6ff389fac4",
   "components": [
     "cert-manager-acmesolver-image"
   ],

@@ -29,7 +29,7 @@ def exporters: .exporters | map_values(.endpoint);
   controller: {
     namespaces: (.controller | namespaces),
     authentication: (.controller | auth),
-    settings: (.controller | configs("config.yaml") | map(.documents |= map({apiAuth, rbacConfigMapName, managementNamespace}))),
+    settings: (.controller | configs("config.yaml") | map(.documents |= map({apiAuth, apiAuthz, rbacConfigMapName, managementNamespace}))),
     tenantRBAC: (.controller | configs("manifest.yaml") | map(.documents |= (map(identity + {roleRef, subjects, rules}) | ordered))),
     hooks: (.controller | hooks)
   },

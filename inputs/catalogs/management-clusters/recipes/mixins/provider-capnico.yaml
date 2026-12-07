@@ -10,7 +10,7 @@ spec:
   componentRefs:
   - name: capnico
     type: Helm
-    version: 0.0.45
+    version: 0.3.0
     valuesFile: components/capnico/values.yaml
     dependencyRefs:
     - cert-manager

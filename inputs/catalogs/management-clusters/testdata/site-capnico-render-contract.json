@@ -9,10 +9,6 @@
               {
                 "name": "CONTROLLER_CONFIG_PATH",
                 "value": "/etc/nvke/controller-config/config.yaml"
-              },
-              {
-                "name": "AUTH_CONFIG_PATH",
-                "value": "/etc/nke/auth/auth.yaml"
               }
             ],
             "name": "nke-controller",
@@ -20,11 +16,6 @@
               {
                 "mountPath": "/etc/nvke/controller-config",
                 "name": "nvke-controller-config",
-                "readOnly": true
-              },
-              {
-                "mountPath": "/etc/nke/auth",
-                "name": "nvke-auth-config",
                 "readOnly": true
               },
               {
@@ -61,12 +52,6 @@
               "readOnly": true
             },
             "name": "spiffe-workload-api"
-          },
-          {
-            "configMap": {
-              "name": "nvke-auth-config"
-            },
-            "name": "nvke-auth-config"
           }
         ]
       }
@@ -86,9 +71,42 @@
         "documents": [
           {
             "apiAuth": {
-              "audiences": [],
+              "audiences": [
+                "https://controller.invalid"
+              ],
+              "enabled": true,
+              "issuers": [
+                {
+                  "admit": {
+                    "serviceAccounts": [
+                      {
+                        "name": "fixture-client",
+                        "namespace": "fixture-clients"
+                      }
+                    ]
+                  },
+                  "algorithms": [
+                    "RS256",
+                    "ES256"
+                  ],
+                  "issuer": "https://kubernetes.default.svc.cluster.local",
+                  "jwks": {
+                    "bearerTokenPath": "/var/run/secrets/kubernetes.io/serviceaccount/token",
+                    "caBundlePath": "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt",
+                    "uri": "https://kubernetes.default.svc/openid/v1/jwks"
+                  },
+                  "name": "fixture-kubernetes"
+                }
+              ],
+              "permissive": false
+            },
+            "apiAuthz": {
+              "authorizer": {
+                "localBundle": {
+                  "dir": ""
+                }
+              },
               "enabled": false,
-              "issuers": [],
               "permissive": false
             },
             "managementNamespace": "nvke-system",
@@ -242,6 +260,14 @@
                 ],
                 "verbs": [
                   "approve"
+                ]
+              },
+              {
+                "nonResourceURLs": [
+                  "/"
+                ],
+                "verbs": [
+                  "get"
                 ]
               }
             ],
@@ -573,6 +599,14 @@
                 ],
                 "verbs": [
                   "approve"
+                ]
+              },
+              {
+                "nonResourceURLs": [
+                  "/"
+                ],
+                "verbs": [
+                  "get"
                 ]
               }
             ],

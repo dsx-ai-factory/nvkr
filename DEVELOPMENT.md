@@ -188,7 +188,7 @@ resume capabilities. The [demo index](demos/README.md) provides bounded generati
 journeys with their prerequisites.
 
 The bundle records its selected Definition and Environment in `.github/nvkr-run-nvke/plan.json`.
-The maintained release selection is the 84-output [NVKE release composite](inputs/definitions/nvke/README.md), including
+The maintained release selection is the 59-output [NVKE release composite](inputs/definitions/nvke/README.md), including
 plain and public-bootstrap FDE disks for both native architectures. The separate
 [FDE diagnostic workflow](inputs/definitions/diagnostics/fde.md) selects one build-only disk for branch iteration.
 Regenerate with the intended selection after changing its inputs or generator code:
@@ -264,7 +264,7 @@ leg remains follow-up; selectable runtime support alone is not proof that a part
 
 ## Test pipeline changes on a feature branch
 
-The committed `nvkr-dev.yml` runs the **83-output NVKE GPU site composite**, the five NVKE family Definitions and the GB200 AICR bundle
+The committed `nvkr-dev.yml` runs the **66-output NVKE GPU site composite**, the four NVKE family Definitions and the GB200 AICR bundle
 together, including native AMD64/ARM64 plain and public-bootstrap FDE disks for Ubuntu 26.04 and 24.04, SBOM
 attestation, per-output publication, cosign signing, verification and finalization. Its generator and helper come from the dispatched branch. The separate
 `inputs/environments/github-development.yaml` selects development credentials, protected environments,

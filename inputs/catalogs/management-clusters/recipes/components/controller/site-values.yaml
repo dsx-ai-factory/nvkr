@@ -1,12 +1,27 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# Controller chart 0.23.0. Image fields require inventory bindings.
+# Controller chart 0.24.0. Image fields require inventory bindings.
 # The catalog patch exposes this switch; disable the unpinned BusyBox test hook.
 namespaceOverride: nke-controller
 apiAuth:
   enabled: true
   permissive: false
+  # Fixture-only policy. Operators replace this entire dynamic value.
+  config:
+    audiences: [https://controller.invalid]
+    issuers:
+    - name: fixture-kubernetes
+      issuer: https://kubernetes.default.svc.cluster.local
+      jwks:
+        uri: https://kubernetes.default.svc/openid/v1/jwks
+        caBundlePath: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+        bearerTokenPath: /var/run/secrets/kubernetes.io/serviceaccount/token
+      algorithms: [RS256, ES256]
+      admit:
+        serviceAccounts:
+        - namespace: fixture-clients
+          name: fixture-client
 supportedInfraProviders: nico,infra
 capi:
   rbac:

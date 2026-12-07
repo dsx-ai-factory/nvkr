@@ -6,6 +6,7 @@ capnico:
   names:
     - nicoclusters.infrastructure.cluster.x-k8s.io
     - nicoclustertemplates.infrastructure.cluster.x-k8s.io
+    - nicoidentities.infrastructure.cluster.x-k8s.io
     - nicomachines.infrastructure.cluster.x-k8s.io
     - nicomachinetemplates.infrastructure.cluster.x-k8s.io
 cert-manager:

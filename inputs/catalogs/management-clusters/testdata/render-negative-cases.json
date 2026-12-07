@@ -1,5 +1,17 @@
 [
   {
+    "label": "controller authentication disabled",
+    "mutation": "(.controller[] | select(.metadata.name == \"nvke-controller-config\") | .decoded[\"config.yaml\"][0].apiAuth.enabled) = false"
+  },
+  {
+    "label": "controller authentication permissive",
+    "mutation": "(.controller[] | select(.metadata.name == \"nvke-controller-config\") | .decoded[\"config.yaml\"][0].apiAuth.permissive) = true"
+  },
+  {
+    "label": "controller authentication issuer lost",
+    "mutation": "(.controller[] | select(.metadata.name == \"nvke-controller-config\") | .decoded[\"config.yaml\"][0].apiAuth.issuers) = []"
+  },
+  {
     "label": "swapped tenant subjects",
     "mutation": "(.controller[] | select(.metadata.name == \"nvke-rbac\") | .decoded[\"manifest.yaml\"][] | .subjects[]? | .name) |= (if . == \"spiffe://example.org/nvke-service/nke-controller/nke-controller\" then \"spiffe://example.org/nvke-service/capd-system/capd-manager\" elif . == \"spiffe://example.org/nvke-service/capd-system/capd-manager\" then \"spiffe://example.org/nvke-service/nke-controller/nke-controller\" else . end)"
   },
@@ -45,19 +57,19 @@
   },
   {
     "label": "auth projection renamed file",
-    "mutation": "(.controller[] | select(.kind == \"Deployment\") | .spec.template.spec.volumes[] | select(.name == \"nvke-auth-config\") | .configMap.items) = [{key:\"auth.yaml\",path:\"wrong.yaml\"}]"
+    "mutation": "(.controller[] | select(.kind == \"Deployment\") | .spec.template.spec.volumes[] | select(.name == \"nvke-controller-config\") | .configMap.items) = [{key:\"config.yaml\",path:\"wrong.yaml\"}]"
   },
   {
     "label": "auth subPath",
-    "mutation": "(.controller[] | select(.kind == \"Deployment\") | .spec.template.spec.containers[] | select(.name == \"nke-controller\") | .volumeMounts[] | select(.name == \"nvke-auth-config\") | .subPath) = \"auth.yaml\""
+    "mutation": "(.controller[] | select(.kind == \"Deployment\") | .spec.template.spec.containers[] | select(.name == \"nke-controller\") | .volumeMounts[] | select(.name == \"nvke-controller-config\") | .subPath) = \"config.yaml\""
   },
   {
     "label": "auth subPathExpr",
-    "mutation": "(.controller[] | select(.kind == \"Deployment\") | .spec.template.spec.containers[] | select(.name == \"nke-controller\") | .volumeMounts[] | select(.name == \"nvke-auth-config\") | .subPathExpr) = \"$(MISSING)\""
+    "mutation": "(.controller[] | select(.kind == \"Deployment\") | .spec.template.spec.containers[] | select(.name == \"nke-controller\") | .volumeMounts[] | select(.name == \"nvke-controller-config\") | .subPathExpr) = \"$(MISSING)\""
   },
   {
     "label": "missing auth mount",
-    "mutation": "(.controller[] | select(.kind == \"Deployment\") | .spec.template.spec.containers[] | select(.name == \"nke-controller\") | .volumeMounts) |= map(select(.name != \"nvke-auth-config\"))"
+    "mutation": "(.controller[] | select(.kind == \"Deployment\") | .spec.template.spec.containers[] | select(.name == \"nke-controller\") | .volumeMounts) |= map(select(.name != \"nvke-controller-config\"))"
   },
   {
     "label": "auth env on wrong container",

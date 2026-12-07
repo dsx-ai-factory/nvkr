@@ -126,7 +126,7 @@ registry.k8s.io. Its generated values bypass the copies published by the NVKR
 Release; inventory bindings do not relocate NKTP repositories. Operators must
 provide pull access to those upstream registries.
 
-Controller chart 0.23.0 has a catalog source patch exposing `tests.enabled`.
+Controller chart 0.24.0 has a catalog source patch exposing `tests.enabled`.
 Management values set it to `false` to omit the hardcoded BusyBox test hook.
 Other users of the patched chart retain its default test behavior. The controller's
 three templated CRDs already carry keep annotations; NKTP's eight CRDs use Helm's
@@ -140,11 +140,16 @@ with credential references and inventory-filled image fields. They target chart
 versions 18.5.15, 0.74.0 and 0.30.1 respectively. They do not select a seed database.
 
 Controller API authentication is enforced (`apiAuth.enabled: true`,
-`permissive: false`). Before installing the controller, operators create
-`nvke-auth-config` in `nke-controller` with an `auth.yaml` authentication
-configuration containing their accepted audiences, issuers and JWKS settings.
-The chart mounts this operator-managed ConfigMap; it does not create credentials
-or choose trusted issuers. An absent configuration prevents startup.
+`permissive: false`). Controller 0.24.0 embeds authentication in the mounted
+`nvke-controller-config` settings file; the separate `nvke-auth-config` and
+`AUTH_CONFIG_PATH` mechanism is removed upstream. Operators supply
+`controller:apiAuth.config` with their accepted audiences, issuers and JWKS
+settings. The committed example admits only a synthetic fixture service account
+for the `https://controller.invalid` audience and must be replaced before use.
+It references the pod's service-account CA and token files, never credential
+contents. Helm rejects enabled authentication without a configuration; the
+controller validates the issuer policy at startup. API authorization retains
+the chart's disabled default and requires a separate operator policy to enable.
 
 Operators supply `nktp:global.clusterName` at installation. The chart injects
 `K8S_CLUSTER_NAME` directly into its collectors; no `nktp-cluster` ConfigMap is
@@ -183,10 +188,10 @@ remains enabled and its image must also be inventory-bound. The rendered-image
 check also checks `--acme-http01-solver-image`, which selects the image for solver
 Pods created later by the controller.
 
-CAPNICo 0.0.45 accepts a complete digest reference in
-`manager.image.repository`. Its four templated CRDs use `crd.enabled` and
-`crd.keep`; all four were checked for retention and exclusive ownership alongside
-cert-manager and SPIRE CRDs. Operators supply NICo credentials separately and
+CAPNICo 0.3.0 accepts a complete digest reference in
+`manager.image.repository`. Its five templated CRDs, including NicoIdentity, use
+`crd.enabled` and `crd.keep`; all five were checked for retention and exclusive
+ownership alongside cert-manager and SPIRE CRDs. Operators supply NICo credentials separately and
 configure registry pull Secret references through `manager.imagePullSecrets`.
 The chart must be installed only once per management cluster because it owns
 fixed cluster-scoped RBAC names.

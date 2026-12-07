@@ -5,6 +5,7 @@ package definition
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
@@ -53,7 +54,18 @@ func TestInventoryAuthoredMigration(t *testing.T) {
 
 func TestCompositeInventoryFormsCannotCoexist(t *testing.T) {
 	_, composite := compositeDerivedFixture(t)
-	composite.Outputs = []DefinitionOutput{{Name: "inventory", Platform: "linux/amd64", Format: OutputBundle, Catalog: &Catalog{Base: "../catalog"}, Components: []string{"inventory"}}}
+	composite.Outputs = []DefinitionOutput{{Name: "ordinary-inventory", Platform: "linux/amd64", Format: OutputBundle, Catalog: &Catalog{Base: "../catalog"}, Components: []string{"inventory"}}}
+	for _, legacy := range []bool{false, true} {
+		individual := composite
+		if legacy {
+			individual.Outputs = nil
+		} else {
+			individual.DerivedOutputs = nil
+		}
+		if err := individual.Validate(); err != nil {
+			t.Fatalf("individual form (legacy=%t): %v", legacy, err)
+		}
+	}
 	for _, check := range []struct {
 		name string
 		run  func() error
@@ -61,7 +73,13 @@ func TestCompositeInventoryFormsCannotCoexist(t *testing.T) {
 		{"validate", composite.Validate},
 		{"digest", func() error { _, err := composite.Digest(); return err }},
 	} {
-		t.Run(check.name, func(t *testing.T) { requireCode(t, check.run(), e.CodeInvalidCatalog) })
+		t.Run(check.name, func(t *testing.T) {
+			err := check.run()
+			requireCode(t, err, e.CodeInvalidCatalog)
+			if !strings.Contains(err.Error(), "outputs cannot coexist with retired derivedOutputs") {
+				t.Fatalf("unexpected refusal cause: %v", err)
+			}
+		})
 	}
 }
 

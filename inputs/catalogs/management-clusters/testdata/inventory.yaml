@@ -10,7 +10,7 @@ artifacts:
 - name: capnico-chart
   type: chart
   reference: oci://registry.invalid/charts/capi-provider-nico
-  version: 0.0.45
+  version: 0.3.0
   manifestDigest: sha256:076e30c584753958482e4fe3474349704ee9a6304cf7f335c6e307c7adaed02e
   archiveDigest: sha256:2674c8a5a94a9d33c6efa4e8ad1c6db911d8b9653bb588e146cf21296329e460
 - name: capnico-controller
@@ -52,7 +52,7 @@ artifacts:
 - name: controller-chart
   type: chart
   reference: oci://registry.invalid/charts/nvke-controller
-  version: 0.23.0
+  version: 0.24.0
   manifestDigest: sha256:e4fd032c3e71b278a99daeb1979c390a03da800bba47a8dabc4e046f849e338e
   archiveDigest: sha256:e06cb3765af8831dbd5dca864c31338931a6698469628168d95f9f8477c3f628
 - name: controller-profiles

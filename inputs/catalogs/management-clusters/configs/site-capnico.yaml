@@ -16,6 +16,7 @@ spec:
       dynamic:
       - capnico:manager.imagePullSecrets
       - controller:imagePullSecrets
+      - controller:apiAuth.config
       - controller:secrets.dbSecretName
       - controller:nvkeOIDCAuth.issuerURL
       - controller:spiffe.trustDomain
