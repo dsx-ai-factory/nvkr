@@ -502,9 +502,28 @@ observe from configuration. The proposed job check, not yet implemented, checks 
 Disk jobs require protected refs and protected runners. Ref protection uses the same authenticated exact-branch
 lookup as publication; a job variable is not proof. Runner protection is a GitLab administrator's runner setting
 that the job cannot observe, so it is an operator prerequisite, like the tags. Tags prove neither capacity nor
-isolation; this is an operator-trusted boundary, not an attested sandbox. A missing disk route, failed device check,
-unprotected ref or unsupported disk mode fails with `engine-capability` and no partial output. Evidence remains
-`static-unqualified`; ADR-13 owns admission and specifies that this route admits no disk evidence mode. The disk job
+isolation; this is an operator-trusted boundary, not an attested sandbox. A failed device check fails with
+`engine-capability` and no partial output.
+
+The following refusals describe the proposed implementation and are not external evidence. They produce no partial
+output and use `engine-capability`, except for the tags rule:
+
+- No `gitlab.runners.<platform>.disk` route for the producer's platform.
+- An unsupported producer or format: anything other than direct-Packer QCOW2 with a digest-pinned toolchain.
+- `publication` set alongside a disk output.
+- Internal tools in the Plan.
+- `merge_request_event` among the admitted pipeline sources.
+- A runtime other than Docker.
+- `diskEvidence`, `diskEvidenceOverrides` or `diskInspectionProfiles` set.
+- Disk tags equal to, or a subset of, any platform's ordinary tags: `invalid-catalog`, checked when the Environment
+  is validated before any job.
+- An unprotected ref, rejected by the authenticated protected-branch lookup.
+
+For each platform with disk outputs, the generated pipeline has a separate disk bootstrap job on that platform's
+`gitlab.runners.<platform>.disk` tags, under the same protected-ref rules as the disk jobs. Disk jobs consume the
+`nvkr` binary only from that job, and the finalizer authenticates it as it does the ordinary bootstrap. A disk job that would use an ordinary-runner bootstrap is refused. The reason is that the protected runner should run only a binary built by its own platform's disk bootstrap. How isolated that runner is remains the operator's runner configuration. #738 implements this; that is not external evidence.
+
+Evidence remains `static-unqualified`; ADR-13 owns admission and specifies that this route admits no disk evidence mode. The disk job
 removes the raw disk and build directories it created before exit on success or failure; a lost runner can leave them
 behind. Runner reuse and concurrent disk jobs on one host are operator-trusted, and NVKR does not limit them.
 

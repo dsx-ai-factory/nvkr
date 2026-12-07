@@ -108,9 +108,26 @@ execution class is selected from the Environment's classes, not the runner's act
 KVM, its execution binding enables KVM and local VM admission fails closed with `NVKR-E-ENGINE-CAPABILITY` on a
 host without it, with no emulation fallback. Only a class that does not expose KVM runs without it, under emulation and
 possibly slowly. Operators must tag disk-route runners to match the classes their Environment selects. This is
-wider than GitHub `native-kvm-v1`, which admits only required-KVM QCOW2. A missing route, failed device check,
-unprotected ref or unsupported disk mode is refused with `engine-capability` and no partial output. NVKR never
-changes device permissions on GitLab.
+wider than GitHub `native-kvm-v1`, which admits only required-KVM QCOW2. A failed device check is refused with
+`engine-capability` and no partial output. NVKR never changes device permissions on GitLab.
+
+The following refusals describe the proposed implementation and are not external evidence. They produce no partial
+output and use `engine-capability`, except for the tags rule:
+
+- No `gitlab.runners.<platform>.disk` route for the producer's platform.
+- An unsupported producer or format: anything other than direct-Packer QCOW2 with a digest-pinned toolchain.
+- `publication` set alongside a disk output.
+- Internal tools in the Plan.
+- `merge_request_event` among the admitted pipeline sources.
+- A runtime other than Docker.
+- `diskEvidence`, `diskEvidenceOverrides` or `diskInspectionProfiles` set.
+- Disk tags equal to, or a subset of, any platform's ordinary tags: `invalid-catalog`, checked when the Environment
+  is validated before any job.
+- An unprotected ref, rejected by the authenticated protected-branch lookup.
+
+For each platform with disk outputs, the generated pipeline has a separate disk bootstrap job on that platform's
+`gitlab.runners.<platform>.disk` tags, under the same protected-ref rules as the disk jobs. Disk jobs consume the
+`nvkr` binary only from that job, and the finalizer authenticates it as it does the ordinary bootstrap. A disk job that would use an ordinary-runner bootstrap is refused. The reason is that the protected runner should run only a binary built by its own platform's disk bootstrap. How isolated that runner is remains the operator's runner configuration. #738 implements this; that is not external evidence.
 
 The route targets a GitLab Runner Docker executor whose job container and container-runtime daemon share one kernel
 through the host daemon socket. Whenever the selected execution binding enables KVM, including for a `required`
