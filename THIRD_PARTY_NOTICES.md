@@ -116,7 +116,7 @@ Regenerate with `make notices`.
 | `google.golang.org/grpc` | v1.85.0 | Apache-2.0 |
 | `google.golang.org/protobuf` | v1.36.12 | BSD-3-Clause |
 | `gopkg.in/inf.v0` | v0.9.1 | BSD-3-Clause |
-| `k8s.io/apimachinery` | v0.37.1 | Apache-2.0 |
+| `k8s.io/apimachinery` | v0.37.3 | Apache-2.0 |
 | `oras.land/oras-go/v2` | v2.7.0 | Apache-2.0 |
 | `sigs.k8s.io/json` | v0.0.0-20250730193827-2d320260d730 | Apache-2.0 |
 | `sigs.k8s.io/yaml` | v1.6.0 | MIT |
@@ -14603,7 +14603,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## k8s.io/apimachinery
 
-Version: v0.37.1
+Version: v0.37.3
 
 ```
 Apache License

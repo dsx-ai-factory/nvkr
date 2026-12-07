@@ -142,22 +142,24 @@ type Source struct {
 	SHA256 string
 }
 
-// Snapshot is the NVKR-owned projection of an imported AICR snapshot. It holds
+// Snapshot is the NVKR-owned projection of imported or live observations. It holds
 // no raw payload, environment, ConfigMap or Secret data.
 type Snapshot struct {
 	Assertion string
-	// Projection is ProjectionVersion at the time of the import.
+	// Projection identifies the shared allowlist used for container rows.
 	Projection string
 	Source     Source
 	APIVersion string
 	Kind       string
-	// CapturedAt is the reporter's own timestamp; nil when the file has none
-	// or when it is present but not RFC 3339 (recorded as a
-	// timestamp-unparseable gap).
+	// CapturedAt is the local capture time for live reads. Imports use the
+	// reporter's timestamp, or nil when absent or not RFC 3339. An invalid
+	// imported timestamp records a timestamp-unparseable gap.
 	CapturedAt *time.Time
 	Coverage   Coverage
 	Containers []ContainerImage
 	Gaps       []Gap
+	// Live is nil for imported snapshots.
+	Live *LiveMetadata `json:",omitempty"`
 }
 
 // LoadSnapshotFile imports a once-captured local AICR snapshot. It admits the
@@ -467,7 +469,14 @@ func project(loaded *capturedSnapshot) (*Snapshot, error) {
 		seen[key] = true
 		out.Containers = append(out.Containers, row)
 	}
-	slices.SortFunc(out.Containers, func(a, b ContainerImage) int {
+	sortContainers(out.Containers)
+
+	slices.SortFunc(out.Gaps, func(a, b Gap) int { return strings.Compare(a.Code, b.Code) })
+	return out, nil
+}
+
+func sortContainers(rows []ContainerImage) {
+	slices.SortFunc(rows, func(a, b ContainerImage) int {
 		for _, c := range []int{
 			strings.Compare(a.Namespace, b.Namespace),
 			strings.Compare(a.Pod, b.Pod),
@@ -481,8 +490,6 @@ func project(loaded *capturedSnapshot) (*Snapshot, error) {
 		}
 		return 0
 	})
-	slices.SortFunc(out.Gaps, func(a, b Gap) int { return strings.Compare(a.Code, b.Code) })
-	return out, nil
 }
 
 func projectRow(item workloadImageItem) (ContainerImage, error) {

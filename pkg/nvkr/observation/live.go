@@ -1,0 +1,540 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package observation
+
+import (
+	"context"
+	"errors"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/util/validation"
+
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/kubeprofile"
+)
+
+// LiveAssertion is the proposal assertion for facts read directly from the API.
+const LiveAssertion = "live-observed"
+
+// Default and maximum live budgets are proposal values pending owner ratification.
+const (
+	DefaultLiveTimeout  = 30 * time.Second
+	MaxLiveTimeout      = 2 * time.Minute
+	DefaultLiveRequests = 64
+	MaxLiveRequests     = 256
+	DefaultLiveBytes    = 16 << 20
+	MaxLiveBytes        = 32 << 20
+	DefaultLivePageSize = 250
+	MaxLivePageSize     = 500
+	DefaultLivePages    = 20
+	MaxLivePages        = 20
+)
+
+// LiveScope fixes the namespaces and optional Pod selector before collection.
+type LiveScope struct {
+	Namespaces       []string
+	PodLabelSelector string
+}
+
+// LiveBudgets bounds one capture. Zero values select package defaults.
+// Proposal: MaxPages applies independently to each list.
+type LiveBudgets struct {
+	Timeout     time.Duration
+	MaxRequests int
+	MaxBytes    int64
+	PageSize    int64
+	MaxPages    int
+}
+
+// LiveOptions supplies the exact pinned target, scope and collection budgets.
+type LiveOptions struct {
+	KubeconfigPath     string
+	KubeconfigDigest   string
+	Context            string
+	ExpectedClusterUID string
+	Scope              LiveScope
+	Budgets            LiveBudgets
+	Now                func() time.Time
+}
+
+// LiveMetadata contains only allowlisted facts about a live capture.
+type LiveMetadata struct {
+	Target          string
+	ClusterUID      string
+	Scope           LiveScope
+	Lists           []LiveList
+	Nodes           []Node
+	Operations      []LiveOperation
+	DroppedWarnings int64
+}
+
+// LiveList records each successfully decoded page's resourceVersion.
+// Pages counts successfully decoded pages, including pages preceding a failure.
+type LiveList struct {
+	Resource         string
+	Namespace        string
+	ResourceVersions []string
+	Pages            int
+}
+
+// LiveOperation records a resource and verb used by the collector.
+type LiveOperation struct {
+	Resource  string
+	Verb      string
+	Namespace string
+}
+
+// Proposal gap names describe live failures without retaining server messages.
+const (
+	GapLiveRead    = "live-read-failed"
+	GapNodeMissing = "node-missing"
+	GapLiveBudget  = "live-budget-exhausted"
+)
+
+// CollectLive reads the admitted target into the same image projection as imports.
+// Admission failures return nil. Read failures retain facts and incomplete coverage.
+// Proposal mappings for denied reads, missing reads and exhausted byte/request
+// budgets use CodeFetchFailed and need ADR-29 decider confirmation (Open question 2).
+// Wrong target UID uses CodeVerifyFailed as a proposal mapping.
+func CollectLive(ctx context.Context, opts LiveOptions) (*Snapshot, error) {
+	if ctx == nil {
+		return nil, e.New(e.CodeUsage, "observation: context is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, e.Wrap(e.CodeTimeout, err, "observation: canceled before admission")
+	}
+	if opts.Budgets.Timeout == 0 {
+		opts.Budgets.Timeout = DefaultLiveTimeout
+	}
+	if opts.Budgets.Timeout < 0 || opts.Budgets.Timeout > MaxLiveTimeout {
+		return nil, e.New(e.CodeUsage, "observation: invalid live options")
+	}
+	ctx, cancel := context.WithTimeout(ctx, opts.Budgets.Timeout)
+	defer cancel()
+	o, err := admitLiveOptions(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	if err = ctx.Err(); err != nil {
+		return nil, e.Wrap(e.CodeTimeout, err, "observation: option admission interrupted")
+	}
+	if err = admitLiveEnvironment(os.Environ()); err != nil {
+		return nil, err
+	}
+	if err = ctx.Err(); err != nil {
+		return nil, e.Wrap(e.CodeTimeout, err, "observation: environment admission interrupted")
+	}
+	adm, err := kubeprofile.Admit(ctx, o.KubeconfigPath, o.KubeconfigDigest, o.Context)
+	if err != nil {
+		return nil, liveAdmissionFailure(ctx, err)
+	}
+	defer func() { _ = adm.Close() }()
+	client, err := newLiveClient(adm.Bytes(), o.Scope, o.Budgets)
+	if err != nil {
+		return nil, err
+	}
+	defer client.close()
+	s := &Snapshot{Assertion: LiveAssertion, Projection: ProjectionVersion, Live: &LiveMetadata{Target: o.Context, Scope: o.Scope}}
+	c := &liveCapture{s: s, client: client, nodes: map[string]Node{}, conflictedNodes: map[string]bool{}, rows: map[[5]string]ContainerImage{}}
+	s.Live.Operations = append(s.Live.Operations, LiveOperation{Resource: "namespaces", Verb: "get", Namespace: "kube-system"})
+	var ns corev1.Namespace
+	err = client.get(ctx, "/api/v1/namespaces/kube-system", nil, "Namespace", &ns)
+	if err == nil && ns.Name != "kube-system" {
+		err = liveFailure("unexpected namespace name for cluster UID")
+	}
+	if err == nil && (ns.UID == "" || !liveFields(string(ns.UID))) {
+		err = liveFailure("cluster UID is missing or oversized")
+	}
+	if err != nil {
+		c.fail(err, GapLiveRead, "kube-system namespace")
+		if o.ExpectedClusterUID != "" {
+			c.unavailable = true
+			for _, name := range o.Scope.Namespaces {
+				c.gap(GapLiveRead, "unread namespace "+name)
+			}
+			return c.finish(o.Now)
+		}
+	} else {
+		s.Live.ClusterUID = string(ns.UID)
+		if o.ExpectedClusterUID != "" && s.Live.ClusterUID != o.ExpectedClusterUID {
+			return nil, e.New(e.CodeVerifyFailed, "observation: target cluster UID differs")
+		}
+	}
+	c.list(ctx, "nodes", "")
+	for _, name := range o.Scope.Namespaces {
+		c.list(ctx, "pods", name)
+	}
+	if ctx.Err() != nil {
+		c.fail(e.Wrap(e.CodeTimeout, ctx.Err(), "observation: collection interrupted"), GapLiveRead, "collection interrupted")
+	}
+	return c.finish(o.Now)
+}
+
+func admitLiveOptions(ctx context.Context, o LiveOptions) (LiveOptions, error) {
+	if err := ctx.Err(); err != nil {
+		return o, e.Wrap(e.CodeTimeout, err, "observation: option admission interrupted")
+	}
+	bad := func() (LiveOptions, error) { return o, e.New(e.CodeUsage, "observation: invalid live options") }
+	if o.KubeconfigPath == "" || o.Context == "" || len(o.Scope.Namespaces) == 0 || !liveFields(o.Context, o.ExpectedClusterUID, o.Scope.PodLabelSelector) {
+		return bad()
+	}
+	o.Scope.Namespaces = slices.Clone(o.Scope.Namespaces)
+	for _, ns := range o.Scope.Namespaces {
+		if err := ctx.Err(); err != nil {
+			return o, e.Wrap(e.CodeTimeout, err, "observation: namespace admission interrupted")
+		}
+		if len(validation.IsDNS1123Label(ns)) != 0 {
+			return bad()
+		}
+	}
+	slices.Sort(o.Scope.Namespaces)
+	o.Scope.Namespaces = slices.Compact(o.Scope.Namespaces)
+	if _, err := labels.Parse(o.Scope.PodLabelSelector); err != nil {
+		return bad()
+	}
+	b := &o.Budgets
+	if b.Timeout == 0 {
+		b.Timeout = DefaultLiveTimeout
+	}
+	if b.MaxRequests == 0 {
+		b.MaxRequests = DefaultLiveRequests
+	}
+	if b.MaxBytes == 0 {
+		b.MaxBytes = DefaultLiveBytes
+	}
+	if b.PageSize == 0 {
+		b.PageSize = DefaultLivePageSize
+	}
+	if b.MaxPages == 0 {
+		b.MaxPages = DefaultLivePages
+	}
+	if b.Timeout < 0 || b.Timeout > MaxLiveTimeout || b.MaxRequests < 0 || b.MaxRequests > MaxLiveRequests || b.MaxBytes < 0 || b.MaxBytes > MaxLiveBytes || b.PageSize < 0 || b.PageSize > MaxLivePageSize || b.MaxPages < 0 || b.MaxPages > MaxLivePages {
+		return bad()
+	}
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	return o, nil
+}
+
+func admitLiveEnvironment(env []string) error {
+	// ADR-29: "Do not mutate global environment, transport or warning handlers."
+	// The exact credential list for the generated qualify step needs owner confirmation.
+	for _, entry := range env {
+		name, _, _ := strings.Cut(entry, "=")
+		name = strings.ToUpper(name)
+		switch {
+		case name == "HTTP_PROXY", name == "HTTPS_PROXY", name == "ALL_PROXY", name == "NO_PROXY",
+			strings.HasPrefix(name, "KUBE_CLIENT_BACKOFF_"), strings.HasPrefix(name, "KUBE_FEATURE_"),
+			strings.HasPrefix(name, "COSIGN_"), strings.HasPrefix(name, "SIGSTORE_"), strings.HasPrefix(name, "TUF_"),
+			name == "ACTIONS_ID_TOKEN_REQUEST_URL", name == "ACTIONS_ID_TOKEN_REQUEST_TOKEN":
+			return e.New(e.CodeEngineCapability, "observation: ambient proxy, Kubernetes overrides or signing credentials are present")
+		}
+	}
+	return nil
+}
+
+// Mirror conformance's stage mapping, including its outer open-stage code.
+func liveAdmissionFailure(ctx context.Context, err error) error {
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return e.Wrap(e.CodeTimeout, ctx.Err(), "observation: kubeconfig admission interrupted")
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return e.Wrap(e.CodeTimeout, err, "observation: kubeconfig admission interrupted")
+	}
+	var admission *kubeprofile.AdmissionError
+	code := e.CodeVerifyFailed
+	if errors.As(err, &admission) {
+		switch admission.Stage {
+		case kubeprofile.StageOpen:
+			code = e.CodeUnpinnedInput
+		case kubeprofile.StageProfile:
+			if errors.Is(admission.Err, kubeprofile.ErrUnsupportedPlatform) {
+				code = e.CodeEngineCapability
+			}
+		}
+	}
+	return e.New(code, "observation: private kubeconfig admission failed")
+}
+
+func liveFailure(detail string) error { return e.New(e.CodeFetchFailed, "observation: %s", detail) }
+func liveFields(values ...string) bool {
+	for _, v := range values {
+		if len(v) > maxFieldBytes {
+			return false
+		}
+	}
+	return true
+}
+
+type liveCapture struct {
+	s               *Snapshot
+	client          *liveClient
+	nodes           map[string]Node
+	conflictedNodes map[string]bool
+	nodesComplete   bool
+	rows            map[[5]string]ContainerImage
+	cause           error
+	limited         bool
+	unavailable     bool
+	lists           int
+}
+
+func (c *liveCapture) gap(code, detail string) {
+	c.s.Gaps = append(c.s.Gaps, Gap{Code: code, Detail: detail})
+}
+func (c *liveCapture) fail(err error, gap, detail string) {
+	if c.cause == nil || (e.Retryable(c.cause) && !e.Retryable(err)) {
+		c.cause = err
+	}
+	c.gap(gap, detail)
+	var budget *liveBudgetError
+	if errors.As(err, &budget) {
+		c.limited = true
+	}
+}
+
+func (c *liveCapture) list(ctx context.Context, resource, namespace string) {
+	target := resource
+	path := "/api/v1/nodes"
+	if resource == "pods" {
+		target = "namespace " + namespace
+		path = "/api/v1/namespaces/" + namespace + "/pods"
+	}
+	if err := c.client.ready(ctx); err != nil {
+		c.fail(err, GapLiveRead, "unread "+target)
+		return
+	}
+	c.s.Live.Operations = append(c.s.Live.Operations, LiveOperation{Resource: resource, Verb: "list", Namespace: namespace})
+	c.s.Live.Lists = append(c.s.Live.Lists, LiveList{Resource: resource, Namespace: namespace})
+	index := len(c.s.Live.Lists) - 1
+	token := ""
+	seen := map[string]bool{}
+	for page := 0; ; page++ {
+		if page == c.client.budgets.MaxPages {
+			c.fail(newLiveBudgetError("pages"), GapLiveBudget, target)
+			return
+		}
+		query := map[string]string{"limit": c.client.pageSize()}
+		if token != "" {
+			query["continue"] = token
+		}
+		if resource == "pods" && c.s.Live.Scope.PodLabelSelector != "" {
+			query["labelSelector"] = c.s.Live.Scope.PodLabelSelector
+		}
+		var version, next string
+		var err error
+		decoded := false
+		if resource == "nodes" {
+			var list corev1.NodeList
+			err = c.client.get(ctx, path, query, "NodeList", &list)
+			if err == nil {
+				version, next = list.ResourceVersion, list.Continue
+				decoded = true
+				for _, n := range list.Items {
+					if ctx.Err() != nil {
+						err = e.Wrap(e.CodeTimeout, ctx.Err(), "observation: node projection interrupted")
+						break
+					}
+					node := Node{Name: n.Name, UID: string(n.UID), OS: n.Status.NodeInfo.OperatingSystem, Architecture: n.Status.NodeInfo.Architecture}
+					if node.Name == "" {
+						err = liveFailure("node name is missing")
+						break
+					}
+					if !liveFields(node.Name, node.UID, node.OS, node.Architecture) {
+						err = liveFailure("node field exceeds limit")
+						break
+					}
+					if c.conflictedNodes[node.Name] {
+						continue
+					}
+					if old, ok := c.nodes[node.Name]; ok && old != node {
+						delete(c.nodes, node.Name)
+						c.conflictedNodes[node.Name] = true
+						c.fail(liveFailure("conflicting duplicate node identity"), GapLiveRead, "nodes")
+						continue
+					}
+					c.nodes[node.Name] = node
+				}
+			}
+		} else {
+			var list corev1.PodList
+			err = c.client.get(ctx, path, query, "PodList", &list)
+			if err == nil {
+				version, next = list.ResourceVersion, list.Continue
+				decoded = true
+				for _, pod := range list.Items {
+					if pod.Namespace != namespace {
+						decoded = false
+						err = liveFailure("foreign namespace in Pod list")
+						break
+					}
+				}
+				if err == nil {
+					for _, pod := range list.Items {
+						if err = c.projectPod(ctx, pod); err != nil {
+							break
+						}
+					}
+				}
+			}
+		}
+		if decoded && liveFields(version, next) {
+			c.lists++
+			c.s.Live.Lists[index].Pages++
+			c.s.Live.Lists[index].ResourceVersions = append(c.s.Live.Lists[index].ResourceVersions, version)
+		}
+		if err != nil {
+			c.fail(err, GapLiveRead, target)
+			return
+		}
+		if !liveFields(version, next) {
+			c.fail(liveFailure("list metadata exceeds limit"), GapLiveRead, target)
+			return
+		}
+		if next == "" {
+			if resource == "nodes" {
+				c.nodesComplete = true
+			}
+			return
+		}
+		if seen[next] {
+			c.fail(liveFailure("repeated continue token"), GapLiveRead, target)
+			return
+		}
+		seen[next] = true
+		token = next
+	}
+}
+
+func (c *liveCapture) projectPod(ctx context.Context, p corev1.Pod) error {
+	if p.Name == "" || p.UID == "" || len(p.Spec.Containers) == 0 {
+		return liveFailure("Pod identity or regular containers are missing")
+	}
+	var node Node
+	if p.Spec.NodeName != "" {
+		node = c.nodes[p.Spec.NodeName]
+	}
+	if p.Spec.NodeName != "" && node.Name == "" {
+		node.Name = p.Spec.NodeName
+		if c.nodesComplete && !c.conflictedNodes[p.Spec.NodeName] {
+			c.fail(liveFailure("scheduled node is missing"), GapNodeMissing, "scheduled node absent from observed Nodes")
+		}
+	}
+	groups := []struct {
+		kind     ContainerType
+		specs    []corev1.Container
+		statuses []corev1.ContainerStatus
+	}{
+		{ContainerRegular, p.Spec.Containers, p.Status.ContainerStatuses},
+		{ContainerInit, p.Spec.InitContainers, p.Status.InitContainerStatuses},
+		{ContainerEphemeral, nil, p.Status.EphemeralContainerStatuses},
+	}
+	for _, ephemeral := range p.Spec.EphemeralContainers {
+		groups[2].specs = append(groups[2].specs, corev1.Container{Name: ephemeral.Name, Image: ephemeral.Image})
+	}
+	for _, group := range groups {
+		type match struct {
+			count   int
+			imageID string
+		}
+		statuses := make(map[string]match, len(group.statuses))
+		for _, status := range group.statuses {
+			if ctx.Err() != nil {
+				return e.Wrap(e.CodeTimeout, ctx.Err(), "observation: status projection interrupted")
+			}
+			m := statuses[status.Name]
+			m.count++
+			m.imageID = status.ImageID
+			statuses[status.Name] = m
+		}
+		for _, spec := range group.specs {
+			if ctx.Err() != nil {
+				return e.Wrap(e.CodeTimeout, ctx.Err(), "observation: projection interrupted")
+			}
+			row := ContainerImage{Namespace: p.Namespace, Pod: p.Name, PodUID: string(p.UID), ContainerType: group.kind, Container: spec.Name, RequestedImage: spec.Image, Node: node, Status: RowStatusMissing}
+			m := statuses[spec.Name]
+			matches, imageID := m.count, m.imageID
+			switch {
+			case matches > 1:
+				row.Status = RowStatusAmbiguous
+			case matches == 1 && imageID == "":
+				row.Status = RowImageIDMissing
+			case matches == 1:
+				row.Status = RowObserved
+				row.RuntimeImageID = imageID
+				if !isBareImageID(imageID) {
+					row.Digest = observedImageDigest(imageID)
+				}
+			}
+			if !liveFields(row.Namespace, row.Pod, row.PodUID, row.Container, row.RequestedImage, row.RuntimeImageID, node.Name, node.UID, node.OS, node.Architecture) {
+				return liveFailure("container field exceeds limit")
+			}
+			key := [5]string{row.Namespace, row.Pod, row.PodUID, string(row.ContainerType), row.Container}
+			if old, ok := c.rows[key]; ok {
+				if old == (ContainerImage{}) {
+					continue
+				}
+				if old != row {
+					// Keep the key as a tombstone so later pages cannot restore it.
+					c.rows[key] = ContainerImage{}
+					c.fail(liveFailure("conflicting duplicate container row"), GapLiveRead, "namespace "+p.Namespace)
+				}
+				continue
+			}
+			if len(c.rows) == MaxContainers {
+				return newLiveBudgetError("containers")
+			}
+			c.rows[key] = row
+		}
+	}
+	return nil
+}
+
+func (c *liveCapture) finish(now func() time.Time) (*Snapshot, error) {
+	t := now().UTC()
+	c.s.CapturedAt = &t
+	c.s.Live.DroppedWarnings = c.client.warnings.Load()
+	for _, row := range c.rows {
+		if row != (ContainerImage{}) {
+			c.s.Containers = append(c.s.Containers, row)
+			if row.Status != RowObserved {
+				c.fail(liveFailure("runtime image identity is missing or ambiguous"), GapRuntimeIdentityAbsent, "container runtime identity was not observed")
+			}
+		}
+	}
+	for _, n := range c.nodes {
+		c.s.Live.Nodes = append(c.s.Live.Nodes, n)
+	}
+	slices.SortFunc(c.s.Live.Nodes, func(a, b Node) int { return strings.Compare(a.Name, b.Name) })
+	sortContainers(c.s.Containers)
+	slices.SortFunc(c.s.Gaps, func(a, b Gap) int {
+		if v := strings.Compare(a.Code, b.Code); v != 0 {
+			return v
+		}
+		return strings.Compare(a.Detail, b.Detail)
+	})
+	c.s.Gaps = slices.Compact(c.s.Gaps)
+	switch {
+	case c.cause == nil:
+		c.s.Coverage = CoverageComplete
+	case c.unavailable:
+		c.s.Coverage = CoverageUnavailable
+	case c.limited:
+		c.s.Coverage = CoverageLimited
+	case c.lists == 0:
+		c.s.Coverage = CoverageUnavailable
+	default:
+		c.s.Coverage = CoveragePartial
+	}
+	return c.s, c.cause
+}
