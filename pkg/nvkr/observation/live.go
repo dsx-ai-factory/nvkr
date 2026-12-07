@@ -355,6 +355,7 @@ func (c *liveCapture) list(ctx context.Context, resource, namespace string) {
 		var version, next string
 		var err error
 		decoded := false
+		podCoverage := false
 		if resource == "nodes" {
 			var list corev1.NodeList
 			err = c.client.get(ctx, path, query, "NodeList", &list)
@@ -407,6 +408,7 @@ func (c *liveCapture) list(ctx context.Context, resource, namespace string) {
 					}
 				}
 				if err == nil {
+					podCoverage = len(list.Items) == 0
 					for _, pod := range list.Items {
 						if !selector.Matches(labels.Set(pod.Labels)) {
 							err = liveFailure("Pod does not match frozen selector")
@@ -415,12 +417,13 @@ func (c *liveCapture) list(ctx context.Context, resource, namespace string) {
 						if err = c.projectPod(ctx, pod); err != nil {
 							break
 						}
+						podCoverage = true
 					}
 				}
 			}
 		}
 		if decoded && liveFields(version, next) {
-			if resource == "pods" {
+			if podCoverage {
 				c.podPages++
 			}
 			c.s.Live.Lists[index].Pages++
@@ -476,6 +479,26 @@ func (c *liveCapture) projectPod(ctx context.Context, p corev1.Pod) error {
 	for _, ephemeral := range p.Spec.EphemeralContainers {
 		groups[2].specs = append(groups[2].specs, corev1.Container{Name: ephemeral.Name, Image: ephemeral.Image})
 	}
+	names := make(map[string]int)
+	for _, group := range groups {
+		for _, spec := range group.specs {
+			if ctx.Err() != nil {
+				return e.Wrap(e.CodeTimeout, ctx.Err(), "observation: projection interrupted")
+			}
+			if spec.Name != "" {
+				names[spec.Name]++
+			}
+		}
+	}
+	// Tombstone every duplicated name before projection can stop at the first error.
+	for name, count := range names {
+		if count > 1 {
+			for _, group := range groups {
+				c.rows[[5]string{p.Namespace, p.Name, string(p.UID), string(group.kind), name}] = ContainerImage{}
+			}
+		}
+	}
+	seen := make(map[string]bool)
 	for _, group := range groups {
 		type match struct {
 			count   int
@@ -491,13 +514,11 @@ func (c *liveCapture) projectPod(ctx context.Context, p corev1.Pod) error {
 			m.imageID = status.ImageID
 			statuses[status.Name] = m
 		}
-		seen := make(map[string]bool, len(group.specs))
 		for _, spec := range group.specs {
 			if ctx.Err() != nil {
 				return e.Wrap(e.CodeTimeout, ctx.Err(), "observation: projection interrupted")
 			}
 			if spec.Name != "" && seen[spec.Name] {
-				c.rows[[5]string{p.Namespace, p.Name, string(p.UID), string(group.kind), spec.Name}] = ContainerImage{}
 				return liveFailure("duplicate container key within Pod")
 			}
 			if spec.Name == "" || spec.Image == "" {
@@ -611,10 +632,10 @@ func (c *liveCapture) finish(ctx context.Context, now func() time.Time) (*Snapsh
 		c.s.Coverage = CoverageComplete
 	case c.unavailable:
 		c.s.Coverage = CoverageUnavailable
-	case c.limited:
-		c.s.Coverage = CoverageLimited
 	case c.podPages == 0:
 		c.s.Coverage = CoverageUnavailable
+	case c.limited:
+		c.s.Coverage = CoverageLimited
 	default:
 		c.s.Coverage = CoveragePartial
 	}

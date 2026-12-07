@@ -100,7 +100,10 @@ collection. Record the scope and available resourceVersion for each list, observ
 denied reads, missing data and exclusions. Do not shrink scope after a failed read.
 
 A live capture with a denied, missing, over-budget or interrupted read fails with its facts retained and
-incomplete coverage, never an empty or complete result. Under ADR-03, an interrupted read uses `unavailable`
+incomplete coverage, never an empty or complete result. Coverage is unavailable when no Pod list page
+was read, including after a spent budget. A page contributes coverage only if it is a valid empty page
+or at least one Pod on it passed the frozen selector and was successfully projected; decoded-page
+metadata still records pages whose Pods were rejected. Under ADR-03, an interrupted read uses `unavailable`
 for a 5xx, dial or EOF failure and `timeout` for a deadline, cancellation or exhausted time budget. ADR-03 has
 no fitting code for a denied or missing read or an exhausted byte or request budget. Those captures still fail
 with their facts retained, and their code is an open question. When a capture has several causes, a

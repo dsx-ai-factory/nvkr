@@ -277,7 +277,9 @@ func TestCollectLiveRowsAndImportParity(t *testing.T) {
 				if !strings.HasSuffix(r.URL.Path, "/pods") {
 					return false
 				}
-				pod := `{"metadata":{"name":"pod","namespace":"ns-a","uid":"puid"},"spec":{"containers":[{"name":"main","image":"app:v1"}],"initContainers":[{"name":"main","image":"app:v1"}],"ephemeralContainers":[{"name":"main","image":"app:v1"}]},"status":{"containerStatuses":` + tc.statuses + `,"initContainerStatuses":` + tc.statuses + `,"ephemeralContainerStatuses":` + tc.statuses + `}}`
+				initStatuses := strings.ReplaceAll(tc.statuses, `"main"`, `"init"`)
+				ephemeralStatuses := strings.ReplaceAll(tc.statuses, `"main"`, `"debug"`)
+				pod := `{"metadata":{"name":"pod","namespace":"ns-a","uid":"puid"},"spec":{"containers":[{"name":"main","image":"app:v1"}],"initContainers":[{"name":"init","image":"app:v1"}],"ephemeralContainers":[{"name":"debug","image":"app:v1"}]},"status":{"containerStatuses":` + tc.statuses + `,"initContainerStatuses":` + initStatuses + `,"ephemeralContainerStatuses":` + ephemeralStatuses + `}}`
 				testJSON(w, 200, livePodList(pod, ""))
 				return true
 			})
@@ -398,7 +400,7 @@ func TestCollectLiveRetryCounting(t *testing.T) {
 			defer cancel()
 			snap, err := CollectLive(ctx, api.opts)
 			assertLiveCode(t, err, e.CodeFetchFailed)
-			if api.hitCount() != 3 || snap.Coverage != CoverageLimited {
+			if api.hitCount() != 3 || snap.Coverage != CoverageUnavailable {
 				t.Fatalf("unbounded or sleeping retry: hits=%d snapshot=%+v", api.hitCount(), snap)
 			}
 		})
@@ -795,7 +797,7 @@ func TestCollectLiveMandatoryUIDFailure(t *testing.T) {
 				if expected {
 					coverage, hits, containers, nodes = CoverageUnavailable, 1, 0, 0
 				} else if mode == "bytes" {
-					coverage, hits, containers, nodes = CoverageLimited, 1, 0, 0
+					coverage, hits, containers, nodes = CoverageUnavailable, 1, 0, 0
 				}
 				if mode == "bytes" {
 					var budget *liveBudgetError
@@ -1392,7 +1394,7 @@ func TestLiveRetryResponseBytesAndWarnings(t *testing.T) {
 	api.opts.Budgets.MaxBytes = int64(len(liveNamespace) + len(`{"kind":"Status","code":503}`) + 1)
 	snap, err := CollectLive(context.Background(), api.opts)
 	assertLiveCode(t, err, e.CodeFetchFailed)
-	if snap == nil || snap.Coverage != CoverageLimited || snap.Live.DroppedWarnings != 2 || retries.Load() != 2 {
+	if snap == nil || snap.Coverage != CoverageUnavailable || snap.Live.DroppedWarnings != 2 || retries.Load() != 2 {
 		t.Fatalf("retry bytes or warnings not counted: %+v", snap)
 	}
 }
@@ -1571,6 +1573,88 @@ func TestCollectLiveSelectorMismatch(t *testing.T) {
 	}
 	if strings.Contains(string(raw), "label-secret") || strings.Contains(string(raw), `"labels"`) {
 		t.Fatal("Pod labels retained")
+	}
+}
+
+func TestCollectLivePodPageCoverage(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		items      string
+		code       e.Code
+		coverage   Coverage
+		containers int
+	}{
+		{"empty", "", "", CoverageComplete, 0},
+		{"selector-first", strings.Replace(livePod("ns-a", "bad", digestA), `"app":"test"`, `"app":"other"`, 1), e.CodeFetchFailed, CoverageUnavailable, 0},
+		{"selector-after-good", livePod("ns-a", "first", digestA) + "," + strings.Replace(livePod("ns-a", "bad", digestA), `"app":"test"`, `"app":"other"`, 1), e.CodeFetchFailed, CoveragePartial, 1},
+		{"projection-first", strings.Replace(livePod("ns-a", "bad", digestA), `"uid":"uid-bad"`, `"uid":""`, 1), e.CodeFetchFailed, CoverageUnavailable, 0},
+		{"projection-after-good", livePod("ns-a", "first", digestA) + "," + strings.Replace(livePod("ns-a", "bad", digestA), `"uid":"uid-bad"`, `"uid":""`, 1), e.CodeFetchFailed, CoveragePartial, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
+				if !strings.HasSuffix(r.URL.Path, "/pods") {
+					return false
+				}
+				testJSON(w, 200, livePodList(tc.items, ""))
+				return true
+			})
+			api.opts.Scope.PodLabelSelector = "app=test"
+			snap, err := CollectLive(context.Background(), api.opts)
+			assertLiveCode(t, err, tc.code)
+			if snap == nil || snap.Coverage != tc.coverage || len(snap.Containers) != tc.containers {
+				t.Fatalf("invalid Pod page coverage or retained facts: %+v", snap)
+			}
+			if tc.containers > 0 && snap.Containers[0].Pod != "first" {
+				t.Fatal("earlier Pod was not retained")
+			}
+			var podLists []LiveList
+			for _, list := range snap.Live.Lists {
+				if list.Resource == "pods" {
+					podLists = append(podLists, list)
+				}
+			}
+			wantLists := []LiveList{{Resource: "pods", Namespace: "ns-a", Pages: 1, ResourceVersions: []string{"pods-v1"}}}
+			if !reflect.DeepEqual(podLists, wantLists) {
+				t.Fatalf("decoded page metadata changed: %+v", podLists)
+			}
+		})
+	}
+}
+
+func TestCollectLiveEmptyPodPageBudgetCoverage(t *testing.T) {
+	for _, budget := range []string{"requests", "bytes"} {
+		t.Run(budget, func(t *testing.T) {
+			emptyPage := livePodList("", "")
+			api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
+				if !strings.HasSuffix(r.URL.Path, "/pods") {
+					return false
+				}
+				testJSON(w, http.StatusOK, emptyPage)
+				return true
+			})
+			// Allow the Namespace, initial Nodes and empty Pods, but not the Node recheck.
+			if budget == "requests" {
+				api.opts.Budgets.MaxRequests = 3
+			} else {
+				api.opts.Budgets.MaxBytes = int64(len(liveNamespace) + len(liveNodeList) + len(emptyPage))
+			}
+			snap, err := CollectLive(context.Background(), api.opts)
+			assertLiveCode(t, err, e.CodeFetchFailed)
+			var exhausted *liveBudgetError
+			if !errors.As(err, &exhausted) || !strings.Contains(err.Error(), budget+" budget exhausted") {
+				t.Fatalf("unexpected budget failure: %v", err)
+			}
+			if snap == nil || snap.Coverage != CoverageLimited || len(snap.Containers) != 0 || api.hitCount() != 3 {
+				t.Fatalf("empty Pod page did not retain coverage after budget exhaustion: %+v", snap)
+			}
+			wantLists := []LiveList{
+				{Resource: "nodes", Pages: 1, ResourceVersions: []string{"nodes-v1"}},
+				{Resource: "pods", Namespace: "ns-a", Pages: 1, ResourceVersions: []string{"pods-v1"}},
+			}
+			if !reflect.DeepEqual(snap.Live.Lists, wantLists) || !slices.Contains(snap.Gaps, Gap{Code: gapLiveRead, Detail: "node identity recheck"}) {
+				t.Fatalf("budget was not exhausted at the Node recheck: %+v", snap)
+			}
+		})
 	}
 }
 
@@ -1804,6 +1888,67 @@ func TestLiveServerPrefixGuard(t *testing.T) {
 			var budget *liveBudgetError
 			if errors.As(err, &budget) || !strings.Contains(err.Error(), "outside the frozen allowlist") || hits != 0 || g.requests != 0 {
 				t.Fatal("outside or unsafe prefix reached transport")
+			}
+		})
+	}
+}
+
+func TestCollectLiveLastRequestRetry(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		status     int
+		retryAfter bool
+		code       e.Code
+		coverage   Coverage
+	}{
+		{"429-retry", http.StatusTooManyRequests, true, e.CodeFetchFailed, CoverageLimited},
+		{"503-retry", http.StatusServiceUnavailable, true, e.CodeFetchFailed, CoverageLimited},
+		{"503-no-retry", http.StatusServiceUnavailable, false, e.CodeUnavailable, CoveragePartial},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var lists atomic.Int64
+			api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
+				if r.URL.Path != "/api/v1/nodes" || lists.Add(1) == 1 {
+					return false
+				}
+				if tc.retryAfter {
+					w.Header().Set("Retry-After", "0")
+				}
+				testJSON(w, tc.status, fmt.Sprintf(`{"kind":"Status","code":%d}`, tc.status))
+				return true
+			})
+			// Namespace, initial Nodes, Pods, then the final Node recheck.
+			api.opts.Budgets.MaxRequests = 4
+			snap, err := CollectLive(context.Background(), api.opts)
+			assertLiveCode(t, err, tc.code)
+			var budget *liveBudgetError
+			if errors.As(err, &budget) != tc.retryAfter {
+				t.Fatalf("unexpected budget classification: %v", err)
+			}
+			if snap == nil || snap.Coverage != tc.coverage || len(snap.Containers) != 1 || lists.Load() != 2 || api.hitCount() != api.opts.Budgets.MaxRequests {
+				t.Fatalf("last request retry changed coverage or retained facts: %+v", snap)
+			}
+		})
+	}
+}
+
+func TestCollectLiveNonOKSuccessStatus(t *testing.T) {
+	for _, status := range []int{http.StatusCreated, http.StatusAccepted, http.StatusPartialContent} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
+				if !strings.HasSuffix(r.URL.Path, "/pods") {
+					return false
+				}
+				testJSON(w, status, livePodList(livePod("ns-a", "pod-1", digestA), ""))
+				return true
+			})
+			snap, err := CollectLive(context.Background(), api.opts)
+			assertLiveCode(t, err, e.CodeFetchFailed)
+			if !strings.Contains(err.Error(), "API read did not return 200") {
+				t.Fatalf("unexpected terminal status failure: %v", err)
+			}
+			if snap == nil || snap.Coverage != CoverageUnavailable || len(snap.Containers) != 0 || api.hitCount() != 4 {
+				t.Fatalf("non-200 Pod list accepted: %+v", snap)
 			}
 		})
 	}
@@ -2212,15 +2357,21 @@ func TestCollectLiveExactListBudgetStopsRequests(t *testing.T) {
 		t.Run(resource, func(t *testing.T) {
 			api := newTestLiveAPI(t, "token", nil)
 			limit, hits, containers := len(liveNamespace)+len(liveNodeList), 2, 0
+			coverage := CoverageUnavailable
 			if resource == "pods" {
 				limit += len(livePodList(livePod("ns-a", "pod-1", "containerd://registry.example/app@"+digestA), ""))
 				hits, containers = 3, 1
+				coverage = CoverageLimited
 			}
 			api.opts.Budgets.MaxBytes = int64(limit)
 			api.opts.Scope.Namespaces = []string{"ns-a", "ns-b"}
 			snap, err := CollectLive(context.Background(), api.opts)
 			assertLiveCode(t, err, e.CodeFetchFailed)
-			if snap == nil || snap.Coverage != CoverageLimited || api.hitCount() != hits || len(snap.Containers) != containers {
+			var budget *liveBudgetError
+			if !errors.As(err, &budget) {
+				t.Fatal("byte budget cause lost")
+			}
+			if snap == nil || snap.Coverage != coverage || api.hitCount() != hits || len(snap.Containers) != containers {
 				t.Fatalf("request sent after exact list byte limit: hits=%d snapshot=%+v", api.hitCount(), snap)
 			}
 		})
@@ -2254,23 +2405,65 @@ func TestCollectLiveTLSServerName(t *testing.T) {
 }
 
 func TestCollectLiveDuplicateContainerKey(t *testing.T) {
-	for _, group := range []string{"containers", "initContainers", "ephemeralContainers"} {
+	t.Run("two-names", func(t *testing.T) {
+		api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
+			if !strings.HasSuffix(r.URL.Path, "/pods") {
+				return false
+			}
+			pod := `{"metadata":{"name":"duplicate","namespace":"ns-a","uid":"duplicate-uid"},"spec":{"containers":[{"name":"a","image":"app:v1"},{"name":"b","image":"app:v1"}],"initContainers":[{"name":"a","image":"app:v1"},{"name":"b","image":"app:v1"}]}}`
+			testJSON(w, http.StatusOK, livePodList(livePod("ns-a", "first", digestA)+","+pod, ""))
+			return true
+		})
+		snap, err := CollectLive(context.Background(), api.opts)
+		assertLiveCode(t, err, e.CodeFetchFailed)
+		if strings.Count(err.Error(), "duplicate container key within Pod") != 1 {
+			t.Fatalf("unexpected duplicate failure: %v", err)
+		}
+		if snap == nil || snap.Coverage != CoveragePartial || !slices.ContainsFunc(snap.Containers, func(row ContainerImage) bool { return row.Pod == "first" }) {
+			t.Fatalf("earlier Pod facts lost: %+v", snap)
+		}
+		for _, name := range []string{"a", "b"} {
+			if slices.ContainsFunc(snap.Containers, func(row ContainerImage) bool { return row.Container == name }) {
+				t.Errorf("duplicated name %q retained a row: %+v", name, snap.Containers)
+			}
+		}
+	})
+	for _, tc := range []struct {
+		first, second string
+	}{
+		{"containers", "containers"},
+		{"initContainers", "initContainers"},
+		{"ephemeralContainers", "ephemeralContainers"},
+		{"containers", "initContainers"},
+		{"initContainers", "ephemeralContainers"},
+		{"containers", "ephemeralContainers"},
+	} {
 		for _, image := range []string{"app:v1", "app:v2", ""} {
-			t.Run(group+"/"+image, func(t *testing.T) {
+			t.Run(tc.first+"/"+tc.second+"/"+image, func(t *testing.T) {
 				api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
 					if !strings.HasSuffix(r.URL.Path, "/pods") {
 						return false
 					}
 					regular := `"containers":[{"name":"regular","image":"app:v1"}],`
-					if group == "containers" {
+					if tc.first == "containers" {
 						regular = ""
 					}
-					pod := `{"metadata":{"name":"duplicate","namespace":"ns-a","uid":"duplicate-uid"},"spec":{` + regular + `"` + group + `":[{"name":"duplicate","image":"app:v1"},{"name":"duplicate","image":` + strconvQuote(image) + `}]}}`
+					spec := `"` + tc.first + `":[{"name":"duplicate","image":"app:v1"}`
+					if tc.first != tc.second {
+						spec += `],"` + tc.second + `":[`
+					} else {
+						spec += ","
+					}
+					spec += `{"name":"duplicate","image":` + strconvQuote(image) + `}]`
+					pod := `{"metadata":{"name":"duplicate","namespace":"ns-a","uid":"duplicate-uid"},"spec":{` + regular + spec + `}}`
 					testJSON(w, 200, livePodList(livePod("ns-a", "first", digestA)+","+pod, ""))
 					return true
 				})
 				snap, err := CollectLive(context.Background(), api.opts)
 				assertLiveCode(t, err, e.CodeFetchFailed)
+				if !strings.Contains(err.Error(), "duplicate container key within Pod") {
+					t.Fatalf("unexpected duplicate failure: %v", err)
+				}
 				if snap == nil || snap.Coverage != CoveragePartial || !slices.ContainsFunc(snap.Containers, func(row ContainerImage) bool { return row.Pod == "first" }) || slices.ContainsFunc(snap.Containers, func(row ContainerImage) bool { return row.Container == "duplicate" }) {
 					t.Fatalf("duplicate key accepted or earlier facts lost: %+v", snap)
 				}

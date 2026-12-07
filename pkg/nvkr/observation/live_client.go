@@ -184,6 +184,10 @@ func (c *liveClient) get(ctx context.Context, path string, query map[string]stri
 		if failure != nil && !e.Retryable(failure) {
 			return failure
 		}
+		var budget *liveBudgetError
+		if errors.As(err, &budget) {
+			return err
+		}
 		var coded *e.Error
 		if errors.As(err, &coded) {
 			return coded
@@ -212,6 +216,12 @@ func (c *liveClient) get(ctx context.Context, path string, query map[string]stri
 			return liveFailure("API TLS verification failed")
 		}
 		return e.New(e.CodeUnavailable, "observation: API connection interrupted")
+	}
+	c.guard.mu.Lock()
+	status := c.guard.status
+	c.guard.mu.Unlock()
+	if status != http.StatusOK {
+		return liveFailure("API read did not return 200")
 	}
 	if err = canonical.ValidateJSONDocument(raw); err != nil {
 		return liveFailure("malformed API JSON")
