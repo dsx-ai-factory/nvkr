@@ -110,38 +110,6 @@ smoke:
       kind: oci
       components: [nvke-nico-reference-profiles]
       reason: deployment-image
-    - output: nktp-collector-image
-      kind: oci
-      components: [nktp-collector-image]
-      reason: deployment-image
-    - output: nktp-kube-state-metrics-image
-      kind: oci
-      components: [nktp-kube-state-metrics-image]
-      reason: deployment-image
-    - output: nktp-kubectl-image
-      kind: oci
-      components: [nktp-kubectl-image]
-      reason: deployment-image
-    - output: nktp-lgtm-image
-      kind: oci
-      components: [nktp-lgtm-image]
-      reason: deployment-image
-    - output: nktp-metrics-server-image
-      kind: oci
-      components: [nktp-metrics-server-image]
-      reason: deployment-image
-    - output: nktp-node-exporter-image
-      kind: oci
-      components: [nktp-node-exporter-image]
-      reason: deployment-image
-    - output: nktp-operator-image
-      kind: oci
-      components: [nktp-operator-image]
-      reason: deployment-image
-    - output: nktp-target-allocator-image
-      kind: oci
-      components: [nktp-target-allocator-image]
-      reason: deployment-image
     - output: postgresql-image
       kind: oci
       components: [postgresql-image]

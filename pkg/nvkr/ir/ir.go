@@ -9,8 +9,8 @@
 package ir
 
 import (
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/derivedoutput"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/inventoryidentity"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
 )
 
@@ -152,13 +152,13 @@ type ArchiveMember struct {
 // Node is one vertex of the build DAG. Field presence depends on Kind; unused
 // fields are omitted from serialization so the digest stays tight.
 type Node struct {
-	ToolchainProducer *RuntimeProducer               `json:"toolchainProducer,omitempty"`
-	Inventory         *derivedoutput.ProducerBinding `json:"inventory,omitempty"`
-	Files             []material.FileTree            `json:"files,omitempty"`
-	ImageParentDigest string                         `json:"imageParentDigest,omitempty"`
-	ID                string                         `json:"id"`
-	Kind              string                         `json:"kind"`
-	Needs             []string                       `json:"needs,omitempty"` // upstream node IDs (sorted)
+	ToolchainProducer *RuntimeProducer                   `json:"toolchainProducer,omitempty"`
+	Inventory         *inventoryidentity.ProducerBinding `json:"inventory,omitempty"`
+	Files             []material.FileTree                `json:"files,omitempty"`
+	ImageParentDigest string                             `json:"imageParentDigest,omitempty"`
+	ID                string                             `json:"id"`
+	Kind              string                             `json:"kind"`
+	Needs             []string                           `json:"needs,omitempty"` // upstream node IDs (sorted)
 	// Requirements is the deterministic runner request for this step. Build nodes are
 	// the currently admitted kind; other kinds fail closed until their compiler
 	// projection exists. It travels with executable bytes but is excluded from

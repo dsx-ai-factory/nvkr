@@ -473,7 +473,8 @@ AICR resolution. Bundles contain references, including one image-index reference
 not chart or image bytes. AICR runs offline without credentials; the rest of the Run and downstream installs
 use their separately scoped credentials. Values can name Secrets but cannot contain secret values.
 
-The in-Run runtime binding route is also implemented.
+The Run-built runtime route is implemented; [runtime evidence](https://github.com/dsx-ai-factory/nvkr/pull/651)
+records its execution scope.
 
 ## Build tools and version stamps
 
@@ -505,8 +506,8 @@ versionStamp:
   NVKECTL_DATE: '{{.Date}}'
 ```
 
-These are build inputs, not labels added after the build. For the pinned tag `v0.23.0`,
-`.ModuleTag` is `v0.23.0`; `.Version` is `0.23.0`.
+These are build inputs, not labels added after the build. For the pinned tag `v0.24.0`,
+`.ModuleTag` is `v0.24.0`; `.Version` is `0.24.0`.
 
 For new source-derived environment names, use the opt-in `sourceMetadata` namespace instead of adding
 component-specific names to NVKR's environment allowlist:

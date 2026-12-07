@@ -1,5 +1,5 @@
 {
-  "effectiveDefinitionDigest": "sha256:952080e8df6d67a9bbfb4b9141ca41d74111f52ca0136ee9d5bca42537dd8732",
+  "effectiveDefinitionDigest": "sha256:d2d409170c9413f525128a7fb6b034bb95e06d62167d6f0f4c24325ef8ac2195",
   "internalToolMembers": [
     {
       "apiVersion": "nvkr.dev/definition/v5",
@@ -328,10 +328,6 @@
     {
       "digest": "sha256:215adb26347a2a1dd1146e78ff714c681eb6a8b128e2c2387c33f78de8d766b4",
       "name": "nvke-services"
-    },
-    {
-      "digest": "sha256:a950d497be422cf9c179af4a1b8402521b98e28bd3ae9ed51847a48a94a25007",
-      "name": "nvke-telemetry"
     }
   ],
   "metadata": {
@@ -449,42 +445,6 @@
     {
       "member": "nvke-services",
       "output": "local-path-provisioner-image-arm64"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-collector-image"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-kube-state-metrics-image"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-kubectl-image"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-lgtm-image"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-metrics-server-image"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-node-exporter-image"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-operator-image"
-    },
-    {
-      "member": "nvke-telemetry",
-      "output": "nktp-target-allocator-image"
     },
     {
       "member": "nvke-core",

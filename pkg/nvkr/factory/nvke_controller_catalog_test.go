@@ -60,6 +60,21 @@ func controllerCatalogFixture(t *testing.T, directory string) (*catalog.Catalog,
 	if err := os.WriteFile(chart, []byte(strings.ReplaceAll(string(raw), "name: nke-controller", "name: nvke-controller")), 0600); err != nil {
 		t.Fatal(err)
 	}
+	// The release also installs NKTP from NGC instead of an in-tree path. The
+	// shared fixture keeps the path form for the beta local-chart test.
+	nktp := filepath.Join(repo, "deploy/nico/nktp/release.yaml")
+	raw, err = os.ReadFile(nktp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	localChart := "chart:\n  name: nktp\n  # No version: the chart at path carries its own, and a release that\n  # carries the chart decides.\n  path: ../../nktp/deploy/charts/nktp\n"
+	if !strings.Contains(string(raw), localChart) {
+		t.Fatal("beta NKTP fixture no longer declares the expected local chart")
+	}
+	externalChart := "chart:\n  name: nktp\n  version: \"0.2.0\"\n  repository: https://helm.ngc.nvidia.com/nvidia\n"
+	if err := os.WriteFile(nktp, []byte(strings.Replace(string(raw), localChart, externalChart, 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_COUNT", "0")

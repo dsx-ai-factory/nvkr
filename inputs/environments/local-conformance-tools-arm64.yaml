@@ -8,5 +8,5 @@ metadata:
 runtime:
   buildNetworkPolicy: producer-declared
   runtime: docker
-utilityContainer: docker.io/library/golang@sha256:a83e961ad968e2e7abc2a59554e356f00c2a270a15fbb39f2c84a4caf13be9c3
+utilityContainer: docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
 utilityPlatform: linux/arm64

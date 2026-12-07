@@ -328,6 +328,10 @@ workflows-check: workflow-generator producer-overlays-check catalog-refresh-chec
 	bin/nvkr-exec definition pin --check --definition $(NVKE_RELEASE)
 	bash scripts/generate-maintained.sh --check $(PROJECTION_PILOT_FLAG)
 
+.PHONY: plan-index-check
+plan-index-check: workflow-generator ## Reconstruct descriptive Plan-store navigation; optionally retain PLAN_INDEX_OUTPUT.
+	bash scripts/check-plan-index.sh
+
 .PHONY: producer-overlays-check producer-overlays-generate
 producer-overlays-check: workflow-generator ## Check configured producer copies and predecessor bindings.
 	bin/nvkr-exec catalog regenerate-overlays --overlay-inputs inputs/policies/ovn-producer-overlays.json --check
@@ -403,7 +407,7 @@ check: go-version-check fmt-check definitions-location-check license-header-chec
 # merge gate runs. CodeQL and the DCO App run only on GitHub.
 # Checks needing extra tools or network access run before the long test suite.
 CI_CHECKS := fmt-check definitions-location-check license-header-check shellcheck actionlint test-workflow-scripts \
-	notices-check workflows-check docs-check vet test-ci-tools build lint vulncheck test demo-hello demo-check test-boot-s3
+	notices-check workflows-check plan-index-check docs-check vet test-ci-tools build lint vulncheck test demo-hello demo-check test-boot-s3
 
 .PHONY: ci-check
 ci-check: go-version-check $(CI_CHECKS) ## Complete local merge gate (needs public NVKE access, Node and Fern; see CONTRIBUTING.md).

@@ -553,8 +553,11 @@ attempt and an independently selected trust policy:
 ```sh
 nvkr run check-artifacts \
   --run https://github.com/OWNER/REPO/actions/runs/ID/attempts/N \
-  --policy qualification.yaml
+  --qualification-policy qualification.yaml
 ```
+
+The three visible qualification commands use `--qualification-policy`. The deprecated `--policy`
+alias remains accepted for two minor releases and emits a notice on stderr.
 
 Replace `OWNER/REPO`, `ID` and `N` with the intended Run and attempt. An attempt is mandatory; the command
 never selects the latest retry implicitly. Configure the trusted producer and verifier once in
@@ -666,7 +669,7 @@ consumer acceptance.
 Hosted qualification uses one command:
 
 ```sh
-nvkr run qualify --policy qualification.yaml
+nvkr run qualify --qualification-policy qualification.yaml
 ```
 
 The generated workflow supplies its environment and credentials. The command discovers its source only
@@ -677,7 +680,7 @@ A manually dispatched qualifier or the source build's own identity is rejected.
 The generated production qualifier adds `--issue-manifest`:
 
 ```sh
-nvkr run qualify --policy qualification.yaml --issue-manifest
+nvkr run qualify --qualification-policy qualification.yaml --issue-manifest
 ```
 
 This keeps the live artifact-check receipt through complete qualification publication and manifest
@@ -697,7 +700,7 @@ clearance or establishes full-release consumer acceptance.
 The generated production qualifier also records each attempt's qualification outcome with `--out`:
 
 ```sh
-nvkr run qualify --policy qualification.yaml --issue-manifest \
+nvkr run qualify --qualification-policy qualification.yaml --issue-manifest \
   --out ".nvkr/qualification-outcome/outcome-${GITHUB_RUN_ATTEMPT}.json"
 ```
 

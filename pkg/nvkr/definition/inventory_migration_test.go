@@ -5,6 +5,7 @@ package definition
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
@@ -48,5 +49,48 @@ func TestInventoryAuthoredMigration(t *testing.T) {
 	}
 	if changed == historical.Digest() {
 		t.Fatal("ordinary output retained legacy composite identity")
+	}
+}
+
+func TestCompositeInventoryFormsCannotCoexist(t *testing.T) {
+	_, composite := compositeDerivedFixture(t)
+	composite.Outputs = []DefinitionOutput{{Name: "ordinary-inventory", Platform: "linux/amd64", Format: OutputBundle, Catalog: &Catalog{Base: "../catalog"}, Components: []string{"inventory"}}}
+	for _, legacy := range []bool{false, true} {
+		individual := composite
+		if legacy {
+			individual.Outputs = nil
+		} else {
+			individual.DerivedOutputs = nil
+		}
+		if err := individual.Validate(); err != nil {
+			t.Fatalf("individual form (legacy=%t): %v", legacy, err)
+		}
+	}
+	for _, check := range []struct {
+		name string
+		run  func() error
+	}{
+		{"validate", composite.Validate},
+		{"digest", func() error { _, err := composite.Digest(); return err }},
+	} {
+		t.Run(check.name, func(t *testing.T) {
+			err := check.run()
+			requireCode(t, err, e.CodeInvalidCatalog)
+			if !strings.Contains(err.Error(), "outputs cannot coexist with retired derivedOutputs") {
+				t.Fatalf("unexpected refusal cause: %v", err)
+			}
+		})
+	}
+}
+
+func TestPinCompositeRejectsRetiredInventory(t *testing.T) {
+	for _, check := range []bool{false, true} {
+		root, composite := compositeDerivedFixture(t)
+		writeCompositeFile(t, filepath.Join(root, "defs", "composite.yaml"), composite)
+		report, err := PinComposite(t.Context(), root, "defs/composite.yaml", check)
+		requireCode(t, err, e.CodeInvalidCatalog)
+		if report.Written {
+			t.Fatal("retired composite was rewritten")
+		}
 	}
 }

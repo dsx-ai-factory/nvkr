@@ -14,7 +14,7 @@ cloud-init completion on both tenant nodes, the selected workload image and
 architecture, workload completion and cluster DNS. The parent passes only after
 natural tenant deletion, deletion verification and joined VM/backend/network cleanup.
 
-Source preparation reuses the existing AMD64 NVIDIA Definition and v0.23.0
+Source preparation reuses the existing AMD64 NVIDIA Definition and v0.24.0
 catalogs, preserving their producer commands, material graph and toolchains. It leaves
 committed catalogs and the NVKE checkout unchanged; other dependency pins retain
 their owners. NVIDIA OVN remains selected. The existing native helper self-pin
@@ -152,6 +152,15 @@ it freezes main once for `dsx-ai-factory/nvke`, `dsx-ai-factory/ovn-kubernetes`,
 dependencies and the Rancher source remain pinned. Production retains its separate workflow and pins;
 future production releases publish below `ghcr.io/dsx-ai-factory/nvkr/candidate/nvke`. References to any
 releases already published remain unchanged.
+
+The retained [site Go overlay](../inputs/catalogs/nvke/variants/nightly-go.json)
+and [tools Go overlay](../inputs/catalogs/tools/variants/nightly-go.json) select
+the earlier Go 1.27.4 image at `sha256:08bcb99a38f85a265f9a93d1d3323e2440eec333380f3ea26ee0dec9264bb41c`
+for their named components. The base catalogs now select a different Go 1.27.4
+index at `sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5`.
+The security refresh retains those explicit nightly selections; equal compiler
+versions do not make their image bytes or build identities equal. A passing
+nightly for an overlaid component does not validate the refreshed base image.
 
 After maintainer configuration and merge to main, dispatch the generated producer:
 

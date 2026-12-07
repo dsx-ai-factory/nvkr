@@ -1,9 +1,10 @@
 # ADR-33 — Release export
 
 - **Decision status:** Proposed
-- **Implementation maturity:** Partly implemented, including rendering, offline schema validation and
-  export-file pinning and capture.
-- **Acceptance-test maturity:** Contract-tested only; no real Run has exercised it.
+- **Implementation maturity:** Rendering from Release facts, offline schema validation, local preview forms
+  and export-file pinning and capture exist. The live form is contract-tested with fake verifiers only. No
+  external Run has exercised it.
+- **Acceptance-test maturity:** Contract-tested only. No external Run exercises it.
 - **Deciders:** depohmel, njhensley
 - **Index:** ADR-33 in the consolidated NVKR ADR set. It is tracked in #605.
 - **Relates to:** ADR-01 (digest families), ADR-03 (coded errors), ADR-04 §5 (keyless signing and

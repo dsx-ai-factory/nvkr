@@ -48,7 +48,7 @@ The task and reference indexes below retain the detailed command, schema, mainte
 | Build and recover the local NVKE CLI publication | [Local NVKE walkthrough](../demos/m1-local.md) |
 
 Example-specific inputs and commands live beside their Definitions: [three-output tutorial](examples/nvke-tutorial/README.md),
-[nine-output deploy example](examples/nvke-deploy/README.md), [84-output NVKE release composite and committed workflow](../inputs/definitions/nvke/README.md),
+[nine-output deploy example](examples/nvke-deploy/README.md), [59-output NVKE release composite and committed workflow](../inputs/definitions/nvke/README.md),
 and [OS-image routes](../inputs/definitions/diagnostics/README.md). The separate
 [Ubuntu 24 inputs](../inputs/definitions/diagnostics/ubuntu24/README.md) select build-only native plain and
 public-bootstrap FDE disk diagnostics; the sibling Ubuntu 24.04 disks family selects them for publication. The
@@ -150,6 +150,7 @@ defines, such as NVKE's install manifest, from a verified Release and signing it
 designed file-capture and directory-staging contract, publication-bound inventory consumers, native in-Run
 toolchains and reference-only delivery. File capture, staging, inventory production and binding name/kind checks
 are implemented, along with runtime binding and acquired image indexes.
+The [runtime evidence](https://github.com/dsx-ai-factory/nvkr/pull/651) records its execution scope.
 
 [Development](../DEVELOPMENT.md) covers setup, package ownership, generated files, and the completion gate.
 Its [pipeline development loop](../DEVELOPMENT.md#test-pipeline-changes-on-a-feature-branch) covers branch
