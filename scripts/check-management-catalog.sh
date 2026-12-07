@@ -142,22 +142,22 @@ for config in "${configs[@]}"; do
       # The same patched archive must preserve the upstream default for callers
       # that omit tests.enabled. Remove our override before the control render.
       yq 'del(.tests)' "$values" > "$work/controller-default-test-values.yaml"
-      helm template "$component" "$charts/$component.tgz" --namespace "$namespace" -f "$work/controller-default-test-values.yaml" -f "$folder/cluster-values.yaml" \
-        --set-string 'spiffe.controllerSubject=,spiffe.cweSubject=,spiffe.capiManagerSubject=,spiffe.capiKubeadmControlPlaneManagerSubject=,spiffe.capiKubeadmBootstrapManagerSubject=,spiffe.capdManagerSubject=' > "$work/controller-default-tests.yaml"
+      controller_helm_args=(template "$component" "$charts/$component.tgz" --namespace "$controller_namespace"
+        -f "$work/controller-default-test-values.yaml" -f "$controller_cluster_values"
+        --set-string 'spiffe.controllerSubject=,spiffe.cweSubject=,spiffe.capiManagerSubject=,spiffe.capiKubeadmControlPlaneManagerSubject=,spiffe.capiKubeadmBootstrapManagerSubject=,spiffe.capdManagerSubject=')
+      helm "${controller_helm_args[@]}" > "$work/controller-default-tests.yaml"
+      normalize_render "$work/controller-default-tests.yaml" "$work/controller-defaults.json"
+      # Values without tests.enabled must retain the default hook.
+      for tests_override in 'tests=true' 'tests=false' 'tests[0]=legacy' 'tests.other=true'; do
+        helm "${controller_helm_args[@]}" --set "$tests_override" > "$work/controller-scalar-tests.yaml"
+        normalize_render "$work/controller-scalar-tests.yaml" "$work/controller-scalar-tests.json"
+        cmp "$work/controller-defaults.json" "$work/controller-scalar-tests.json" || fail "$tests_override changed the default controller render"
+      done
     fi
     rendered+=("$output")
   done
   for component in controller spire nktp; do
     normalize_render "$work/rendered/$component.yaml" "$work/$component.json"
-  done
-  normalize_render "$work/controller-default-tests.yaml" "$work/controller-defaults.json"
-  # Legacy scalar values must retain the same hook as an omitted tests value.
-  for legacy_tests in true false; do
-    helm template controller "$charts/controller.tgz" --namespace "$controller_namespace" \
-      -f "$work/controller-default-test-values.yaml" -f "$controller_cluster_values" --set "tests=$legacy_tests" \
-      --set-string 'spiffe.controllerSubject=,spiffe.cweSubject=,spiffe.capiManagerSubject=,spiffe.capiKubeadmControlPlaneManagerSubject=,spiffe.capiKubeadmBootstrapManagerSubject=,spiffe.capdManagerSubject=' > "$work/controller-scalar-tests.yaml"
-    normalize_render "$work/controller-scalar-tests.yaml" "$work/controller-scalar-tests.json"
-    cmp "$work/controller-defaults.json" "$work/controller-scalar-tests.json" || fail "scalar tests=$legacy_tests changed the default controller render"
   done
   jq -n --slurpfile controller "$work/controller.json" --slurpfile spire "$work/spire.json" \
     --slurpfile nktp "$work/nktp.json" --slurpfile defaults "$work/controller-defaults.json" \
@@ -180,7 +180,7 @@ for config in "${configs[@]}"; do
   # the effective controller trust domain rather than the authored source value.
   cp "$controller_cluster_values" "$work/wrong-domain-values.yaml"
   yq -i '.spiffe.trustDomain = "other.example"' "$work/wrong-domain-values.yaml"
-  helm template controller "$charts/controller.tgz" --namespace nke-controller -f "$work/controller-default-test-values.yaml" -f "$work/wrong-domain-values.yaml" \
+  helm template controller "$charts/controller.tgz" --namespace "$controller_namespace" -f "$work/controller-default-test-values.yaml" -f "$work/wrong-domain-values.yaml" \
     --set-string 'spiffe.controllerSubject=,spiffe.cweSubject=,spiffe.capiManagerSubject=,spiffe.capiKubeadmControlPlaneManagerSubject=,spiffe.capiKubeadmBootstrapManagerSubject=,spiffe.capdManagerSubject=' > "$work/wrong-domain-render.yaml"
   normalize_render "$work/wrong-domain-render.yaml" "$work/wrong-domain-render.json"
   jq --slurpfile defaults "$work/wrong-domain-render.json" '.controller_defaults = $defaults[0]' "$work/renders.json" > "$work/negative-renders.json"
