@@ -37,6 +37,7 @@ const (
 )
 
 // LiveScope fixes the namespaces and optional Pod selector before collection.
+// The namespace ceiling of 64 is a proposal pending owner ratification.
 type LiveScope struct {
 	Namespaces       []string
 	PodLabelSelector string
@@ -181,7 +182,7 @@ func admitLiveOptions(ctx context.Context, o LiveOptions) (LiveOptions, error) {
 		return o, e.Wrap(e.CodeTimeout, err, "observation: option admission interrupted")
 	}
 	bad := func() (LiveOptions, error) { return o, e.New(e.CodeUsage, "observation: invalid live options") }
-	if o.KubeconfigPath == "" || o.Context == "" || len(o.Scope.Namespaces) == 0 || !liveFields(o.Context, o.ExpectedClusterUID, o.Scope.PodLabelSelector) {
+	if o.KubeconfigPath == "" || o.Context == "" || len(o.Scope.Namespaces) == 0 || len(o.Scope.Namespaces) > 64 || !liveFields(o.Context, o.ExpectedClusterUID, o.Scope.PodLabelSelector) {
 		return bad()
 	}
 	o.Scope.Namespaces = slices.Clone(o.Scope.Namespaces)
@@ -226,6 +227,9 @@ func admitLiveOptions(ctx context.Context, o LiveOptions) (LiveOptions, error) {
 func admitLiveEnvironment(env []string) error {
 	// ADR-29: "Do not mutate global environment, transport or warning handlers."
 	// The exact credential list for the generated qualify step needs owner confirmation.
+	// factory/source_fetch.go:187-189: key == "NVKR_CREDENTIAL" || key == "NVKR_REGISTRY_USER" || key == "GITHUB_TOKEN" || key == "GH_TOKEN"
+	// and key == "DOCKER_CONFIG" || key == "REGISTRY_AUTH_FILE".
+	// factory/github.go:679: return map[string]string{"NVKR_CREDENTIAL": "${{ secrets." + secret + " }}", "NVKR_REGISTRY_USER": user}, nil
 	for _, entry := range env {
 		name, _, _ := strings.Cut(entry, "=")
 		name = strings.ToUpper(name)
@@ -233,8 +237,9 @@ func admitLiveEnvironment(env []string) error {
 		case name == "HTTP_PROXY", name == "HTTPS_PROXY", name == "ALL_PROXY", name == "NO_PROXY",
 			strings.HasPrefix(name, "KUBE_CLIENT_BACKOFF_"), strings.HasPrefix(name, "KUBE_FEATURE_"),
 			strings.HasPrefix(name, "COSIGN_"), strings.HasPrefix(name, "SIGSTORE_"), strings.HasPrefix(name, "TUF_"),
-			name == "ACTIONS_ID_TOKEN_REQUEST_URL", name == "ACTIONS_ID_TOKEN_REQUEST_TOKEN":
-			return e.New(e.CodeEngineCapability, "observation: ambient proxy, Kubernetes overrides or signing credentials are present")
+			name == "ACTIONS_ID_TOKEN_REQUEST_URL", name == "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+			name == "NVKR_CREDENTIAL", name == "GITHUB_TOKEN", name == "GH_TOKEN", name == "DOCKER_CONFIG", name == "REGISTRY_AUTH_FILE":
+			return e.New(e.CodeEngineCapability, "observation: ambient proxy, Kubernetes overrides or signing/publication credentials are present")
 		}
 	}
 	return nil
@@ -318,7 +323,13 @@ func (c *liveCapture) list(ctx context.Context, resource, namespace string) {
 	c.s.Live.Lists = append(c.s.Live.Lists, LiveList{Resource: resource, Namespace: namespace})
 	index := len(c.s.Live.Lists) - 1
 	token := ""
+	listVersion := ""
 	seen := map[string]bool{}
+	selector, err := labels.Parse(c.s.Live.Scope.PodLabelSelector)
+	if err != nil {
+		c.fail(liveFailure("invalid frozen Pod selector"), GapLiveRead, target)
+		return
+	}
 	for page := 0; ; page++ {
 		if page == c.client.budgets.MaxPages {
 			c.fail(newLiveBudgetError("pages"), GapLiveBudget, target)
@@ -337,6 +348,9 @@ func (c *liveCapture) list(ctx context.Context, resource, namespace string) {
 		if resource == "nodes" {
 			var list corev1.NodeList
 			err = c.client.get(ctx, path, query, "NodeList", &list)
+			if err == nil && (list.ResourceVersion == "" || (page > 0 && list.ResourceVersion != listVersion)) {
+				err = liveFailure("list resourceVersion is missing or changed")
+			}
 			if err == nil {
 				version, next = list.ResourceVersion, list.Continue
 				decoded = true
@@ -369,6 +383,9 @@ func (c *liveCapture) list(ctx context.Context, resource, namespace string) {
 		} else {
 			var list corev1.PodList
 			err = c.client.get(ctx, path, query, "PodList", &list)
+			if err == nil && (list.ResourceVersion == "" || (page > 0 && list.ResourceVersion != listVersion)) {
+				err = liveFailure("list resourceVersion is missing or changed")
+			}
 			if err == nil {
 				version, next = list.ResourceVersion, list.Continue
 				decoded = true
@@ -381,6 +398,10 @@ func (c *liveCapture) list(ctx context.Context, resource, namespace string) {
 				}
 				if err == nil {
 					for _, pod := range list.Items {
+						if !selector.Matches(labels.Set(pod.Labels)) {
+							err = liveFailure("Pod does not match frozen selector")
+							break
+						}
 						if err = c.projectPod(ctx, pod); err != nil {
 							break
 						}
@@ -401,6 +422,7 @@ func (c *liveCapture) list(ctx context.Context, resource, namespace string) {
 			c.fail(liveFailure("list metadata exceeds limit"), GapLiveRead, target)
 			return
 		}
+		listVersion = version
 		if next == "" {
 			if resource == "nodes" {
 				c.nodesComplete = true
@@ -460,6 +482,9 @@ func (c *liveCapture) projectPod(ctx context.Context, p corev1.Pod) error {
 		for _, spec := range group.specs {
 			if ctx.Err() != nil {
 				return e.Wrap(e.CodeTimeout, ctx.Err(), "observation: projection interrupted")
+			}
+			if spec.Name == "" || spec.Image == "" {
+				return liveFailure("container name or requested image is missing")
 			}
 			row := ContainerImage{Namespace: p.Namespace, Pod: p.Name, PodUID: string(p.UID), ContainerType: group.kind, Container: spec.Name, RequestedImage: spec.Image, Node: node, Status: RowStatusMissing}
 			m := statuses[spec.Name]

@@ -21,6 +21,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/go-logr/logr"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	jsonserializer "k8s.io/apimachinery/pkg/runtime/serializer/json"
@@ -28,6 +29,7 @@ import (
 	utilnet "k8s.io/apimachinery/pkg/util/net"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/util/flowcontrol"
+	"k8s.io/klog/v2"
 	"sigs.k8s.io/yaml"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
@@ -160,8 +162,11 @@ func (c *liveClient) get(ctx context.Context, path string, query map[string]stri
 	for key, value := range query {
 		req = req.Param(key, value)
 	}
-	// DoRaw avoids client-go's response-body error logging. The transport owns
-	// content-type validation and request-local warning counting on every attempt.
+	// Suppress client-go body and retry-URL logs at every process verbosity.
+	ctx = klog.NewContext(ctx, logr.Discard())
+	req.SetHeader("Accept", "application/json")
+	req.SetHeader("Content-Type", "application/json")
+	// The transport owns content-type validation and request-local warnings.
 	raw, err := req.DoRaw(ctx)
 	if err != nil {
 		if failure := c.guard.failed(); failure != nil {
@@ -200,11 +205,12 @@ func (c *liveClient) get(ctx context.Context, path string, query map[string]stri
 		return liveFailure("malformed API JSON")
 	}
 	var head struct {
-		Kind  string          `json:"kind"`
-		Items json.RawMessage `json:"items"`
+		APIVersion string          `json:"apiVersion"`
+		Kind       string          `json:"kind"`
+		Items      json.RawMessage `json:"items"`
 	}
-	if err = kubejson.Unmarshal(raw, &head); err != nil || head.Kind != kind {
-		return liveFailure("unexpected API response kind")
+	if err = kubejson.Unmarshal(raw, &head); err != nil || head.Kind != kind || head.APIVersion != "v1" {
+		return liveFailure("unexpected API response kind or version")
 	}
 	if kind != "Namespace" && (len(head.Items) == 0 || head.Items[0] != '[') {
 		return liveFailure("API list has no items array")
@@ -361,13 +367,12 @@ func (g *liveRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) 
 		g.mu.Unlock()
 		return nil, failure
 	}
-	// Validate every attempt, including a response client-go will retry. Read
-	// errors return through DoRaw without invoking its response error logger.
+	// Validate every attempt, including a response client-go will retry.
 	body := &liveBody{ReadCloser: resp.Body, guard: g}
 	raw, err := io.ReadAll(body)
 	_ = body.Close()
 	if err != nil {
-		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 			g.mu.Lock()
 			if g.failure == nil {
 				g.failure = liveFailure("API read refused")
