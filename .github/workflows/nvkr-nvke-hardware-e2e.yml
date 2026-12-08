@@ -14,8 +14,9 @@ name: NVKR NVKE hardware E2E
 # The subject is named by two required inputs, with no default: the NVKE commit and the version tag at it.
 # The plan names where its tests come from (testOrigin), read from the Release's SBOMs, and the intake step
 # refuses a plan whose tests are at another commit or tag than the dispatch's, or whose release components
-# name another version. The interim imager bootloaders are not Release outputs, so the dispatch supplies
-# their URLs as planner overrides and the plan records them with origin "override", which the run summary lists.
+# name another version. The imager bootloaders are not Release outputs: the planner's own subject declares
+# them, and the plan carries them as resolved URLs with no payload digest. A dispatch can replace either with
+# a planner override, which the plan records with origin "override" and the run summary lists.
 #
 # What the node runs is what the plan's targets name: the controller, capi-provisioned and nvkectl NVKR
 # built, pulled by digest from the Release the plan names, and the node image the plan serves at an https
@@ -57,13 +58,13 @@ name: NVKR NVKE hardware E2E
         type: string
         required: true
       bootloader-amd64-url:
-        description: The https URL the amd64 imager EFI is fetched from, recorded as a planner override. Empty keeps the planner's declared bootloader.
+        description: Optional. The https URL the amd64 imager EFI is fetched from, recorded as a planner override. Empty keeps the bootloader the planner's inputs declare.
         type: string
-        default: https://d1veq6e8nuk2fy.cloudfront.net/nke-isos/qcow/efi/x86_64/2026-06-25/1782410681/qcow-imager.efi
+        default: ''
       bootloader-arm64-url:
-        description: The https URL the arm64 imager EFI is fetched from, recorded as a planner override. Empty keeps the planner's declared bootloader.
+        description: Optional. The https URL the arm64 imager EFI is fetched from, recorded as a planner override. Empty keeps the bootloader the planner's inputs declare.
         type: string
-        default: https://d1veq6e8nuk2fy.cloudfront.net/nke-isos/qcow/efi/aarch64/2026-06-02/1780426029/qcow-imager.efi
+        default: ''
       producer-run-id:
         description: The publication run that produced the Release, a whole number. Required unless outputs-manifest is given.
         type: string
@@ -265,8 +266,8 @@ jobs:
           printf '%s\n' "$tools" >> "$GITHUB_PATH"
 
       # Authenticates the Release under the policy, reads its signed outputs and SBOMs, and plans every stream the
-      # planners' policy names. The bootloaders are the interim imagers, which no Release output backs, so each is
-      # passed as a planner override and the plan records it with origin override. The plan is a description with
+      # planners' policy names. The bootloaders come from the planners' own inputs unless the dispatch names a URL,
+      # which is passed as a planner override and recorded with origin override. The plan is a description with
       # qualificationAuthority none, and it stays inside this run.
       - name: Generate the validation plan
         env:

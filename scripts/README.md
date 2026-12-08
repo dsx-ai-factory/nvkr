@@ -119,9 +119,9 @@ Release (or a node image manifest) and the stage. The plan job generates the pla
 `nvkr release validation-plan`: the Release it describes and one target per stream the planners' policy names. The
 plan is never committed. Each target names where its tests come from, its components (each with an origin of
 `release`, `declared`, `resolved` or `override`) and, for each node image, the `url` it is served at and the
-`payloadDigest` of its bytes. The interim imager bootloaders are not Release outputs, so the dispatch's
-`bootloader-*-url` inputs reach the planner as overrides. The node image publisher workflow puts an image at the
-node image url, under a key that holds its SHA-256.
+`payloadDigest` of its bytes. The imager bootloaders are not Release outputs: the planner's own inputs declare them,
+and the optional `bootloader-*-url` inputs replace one with a planner override. The node image publisher workflow
+puts an image at the node image url, under a key that holds its SHA-256.
 
 ```mermaid
 flowchart TD

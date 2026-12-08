@@ -1008,9 +1008,10 @@ dispatch's version, and refuses a tag when the harness is not at the subject; th
 against the dispatch, not proof the Release's artifacts were built from that commit. An `override` is a person's word where nothing in the Release backs
 the value, so it is accepted only on a component that declares or resolves a version or a bootloader URL, never on
 a `release` component or a node image; the substitution record and the run summary list each one by target and
-component. The interim imager bootloaders are not Release outputs, so the dispatch supplies their URLs as planner
-overrides and the plan records them with origin `override`; nothing authenticates those bytes until an imager is a
-Release output with a payload digest. The selected plan's raw SHA-256 is recorded in the summary; it is a
+component. The imager bootloaders are not Release outputs: the planner's own inputs declare them, and the plan
+carries each as a `resolved` URL with no payload digest, so nothing authenticates those bytes until an imager is
+a Release output. A dispatch may name a bootloader URL, which reaches the planner as an override and is recorded
+with origin `override`. The selected plan's raw SHA-256 is recorded in the summary; it is a
 description of the file's bytes, not a typed identity.
 
 Each leg stages what its target names: the controller and capi-provisioned images pulled by digest, nvkectl pulled

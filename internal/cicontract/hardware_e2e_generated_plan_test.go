@@ -27,8 +27,9 @@ const (
 // hardwareE2EGeneratedPlan is a plan in the shape `nvkr release validation-plan` emits, built only from
 // synthetic values. It differs from the hand-written fixture where the planner does: release components carry
 // the payload digest of their raw bytes, the node image's source version has origin release, what the node
-// image carries is resolved from lock files, the interim bootloaders are overrides, the plan's digest is
-// plannerPlanDigest, and the test origin names the component it came from with the tag the build resolved.
+// image carries is resolved from lock files, the bootloaders are the URLs the planner's inputs declare, the
+// plan's digest is plannerPlanDigest, and the test origin names the component it came from with the tag the
+// build resolved.
 func hardwareE2EGeneratedPlan() map[string]any {
 	plan := hardwareE2EValidationPlan()
 	for target := range hardwareE2ETargets(plan) {
@@ -39,9 +40,6 @@ func hardwareE2EGeneratedPlan() map[string]any {
 		hardwareE2EComponent(plan, target, "os-image")["origin"] = "release"
 		for _, name := range []string{"kube", "cni-ovn"} {
 			hardwareE2EComponent(plan, target, name)["origin"] = "resolved"
-		}
-		for _, name := range []string{"os-image-bootloader-amd64", "os-image-bootloader-arm64"} {
-			hardwareE2EComponent(plan, target, name)["origin"] = "override"
 		}
 		inputs := hardwareE2EInputs(plan, target)
 		origin := inputs["testOrigin"].(map[string]any)
@@ -98,16 +96,36 @@ func TestHardwareE2EGeneratedPlanIntakeDerivesTheManifestFromTheRelease(t *testi
 			t.Errorf("%s verification = %v, want http-get: a derived manifest cites no read-back", replaced.Slot, replaced.Verification)
 		}
 	}
-	// The imagers are a person's word, and the record lists them for the run summary: once for each target.
+	// The planner's own inputs declare the imagers, so a plan with no dispatched URL carries no override.
+	if len(record.Overrides) != 0 {
+		t.Errorf("overrides = %v, want none when the dispatch names no bootloader URL", record.Overrides)
+	}
+}
+
+func TestHardwareE2EGeneratedPlanIntakeListsABootloaderOverride(t *testing.T) {
+	plan := hardwareE2EGeneratedPlan()
+	for target := range hardwareE2ETargets(plan) {
+		hardwareE2EComponent(plan, target, "os-image-bootloader-amd64")["origin"] = "override"
+	}
+	result, out := hardwareE2EDerivedIntake(t, plan, "--producer-run-id", hardwareE2EProducerRun)
+	if result.exit != 0 {
+		t.Fatalf("exit %d, want 0:\n%s", result.exit, result.output)
+	}
+	var record struct {
+		Overrides []struct {
+			Target    string `json:"target"`
+			Component string `json:"component"`
+		} `json:"overrides"`
+	}
+	hardwareE2EReadJSON(t, filepath.Join(out, "substitutions.json"), &record)
+	// A bootloader URL a person supplied is their word, and the record lists it for the run summary, once for each target.
 	var overridden []string
 	for _, entry := range record.Overrides {
 		overridden = append(overridden, entry.Target+" "+entry.Component)
 	}
 	want := []string{}
 	for _, arch := range []string{"amd64", "arm64"} {
-		for _, name := range []string{"os-image-bootloader-amd64", "os-image-bootloader-arm64"} {
-			want = append(want, hardwareE2ETargetID(arch)+" "+name)
-		}
+		want = append(want, hardwareE2ETargetID(arch)+" os-image-bootloader-amd64")
 	}
 	if !reflect.DeepEqual(overridden, want) {
 		t.Errorf("overrides = %v, want %v", overridden, want)

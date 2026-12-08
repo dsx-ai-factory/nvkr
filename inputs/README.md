@@ -102,9 +102,9 @@ authenticated under a qualification policy in `policies/`, using the planners in
 stays inside the run, because its origins mean something only while it does. The planner names every stream its
 policy lists, and the dispatch's `targets` input selects the ids to run, one leg for each.
 
-The interim imager bootloaders are acquired by URL and are not Release outputs, so the dispatch's `bootloader-*-url`
-inputs reach the planner as overrides. The plan records them with origin `override`, and the run summary lists them. A
-dispatch may name a node image manifest under `qualification/` only to cite an `s3-readback`; without one it names
+The imager bootloaders are not Release outputs. The planners' own inputs declare them, and the plan carries each as
+a `resolved` URL with no payload digest. A dispatch's optional `bootloader-*-url` inputs replace one as a planner
+override, which the plan records with origin `override` and the run summary lists. A dispatch may name a node image manifest under `qualification/` only to cite an `s3-readback`; without one it names
 the publication run that produced the Release, and each node image is fetched over `http-get`.
 `scripts/hardware-e2e-plan.sh` owns the manifest schema.
 
