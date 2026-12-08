@@ -174,6 +174,7 @@ func runGitLabDisk(ctx context.Context, plan *Plan, output string, options GitLa
 	var outcomes []gitlabOutcome
 	for _, node := range op.Nodes {
 		outcome := gitlabOutcome{Ref: state.identity.Ref, Source: state.identity.Source, Schema: "nvkr.dev/gitlab-operation/v1", APIURL: state.identity.APIURL, ProjectID: options.Job.ProjectID, PipelineID: options.Job.PipelineID, JobID: options.Job.JobID, Commit: options.Job.Commit, Plan: state.digest, Node: node.ID, Status: "success", Carriers: []gitlabCarrier{}, Inputs: []gitlabInput{}}
+		outcome.DiskBootstrapJobID = bootstrap.ID
 		for _, id := range node.Inputs {
 			jobID := options.Job.JobID
 			producer := projection.Jobs[artifacts[id].Producer]

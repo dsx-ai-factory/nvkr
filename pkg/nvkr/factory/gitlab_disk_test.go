@@ -344,12 +344,19 @@ func TestGitLabDiskOutcomeMembership(t *testing.T) {
 	for _, op := range projection.Operations {
 		jobs[op.Job] = provider.Job{ID: uint64(len(jobs) + 10), Name: op.Job, Status: "success"}
 	}
+	for _, platform := range projection.DiskPlatforms {
+		name := gitlabDiskBootstrapJob(platform)
+		jobs[name] = provider.Job{ID: uint64(len(jobs) + 10), Name: name, Status: "success"}
+		name = gitlabBootstrapJob(platform)
+		jobs[name] = provider.Job{ID: uint64(len(jobs) + 10), Name: name, Status: "success"}
+	}
 	for _, op := range projection.Operations {
 		if op.DiskOutput == "" {
 			continue
 		}
 		for _, node := range op.Nodes {
 			good := gitlabOutcome{Schema: "nvkr.dev/gitlab-operation/v1", APIURL: identity.APIURL, ProjectID: 123, PipelineID: 2, JobID: jobs[op.Job].ID, Commit: identity.Commit, Ref: "main", Source: "push", Plan: digest, Node: node.ID, Status: "success", Carriers: []gitlabCarrier{}, Inputs: []gitlabInput{}}
+			good.DiskBootstrapJobID = jobs[gitlabDiskBootstrapJob(op.Platform)].ID
 			for _, id := range node.Inputs {
 				good.Inputs = append(good.Inputs, gitlabInput{Artifact: id, ProducerJobID: jobs[projection.Jobs[artifacts[id].Producer]].ID})
 			}
@@ -367,6 +374,9 @@ func TestGitLabDiskOutcomeMembership(t *testing.T) {
 				}, false},
 				{"missing carrier", func(o *gitlabOutcome) { o.Carriers = nil }, len(good.Carriers) == 0},
 				{"different grouped job", func(o *gitlabOutcome) { o.JobID++ }, false},
+				{"missing disk bootstrap", func(o *gitlabOutcome) { o.DiskBootstrapJobID = 0 }, false},
+				{"superseded disk bootstrap", func(o *gitlabOutcome) { o.DiskBootstrapJobID += 10000 }, false},
+				{"ordinary bootstrap", func(o *gitlabOutcome) { o.DiskBootstrapJobID = jobs[gitlabBootstrapJob(op.Platform)].ID }, false},
 				{"missing outcome", func(o *gitlabOutcome) { o.Node = "" }, false},
 			} {
 				t.Run(node.ID+"/"+tc.name, func(t *testing.T) {

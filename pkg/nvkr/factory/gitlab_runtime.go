@@ -137,20 +137,21 @@ type gitlabInput struct {
 }
 
 type gitlabOutcome struct {
-	Ref        string          `json:"ref"`
-	Source     string          `json:"source"`
-	Schema     string          `json:"schema"`
-	APIURL     string          `json:"apiURL"`
-	ProjectID  uint64          `json:"projectID"`
-	PipelineID uint64          `json:"pipelineID"`
-	JobID      uint64          `json:"jobID"`
-	Commit     string          `json:"commit"`
-	Plan       string          `json:"plan"`
-	Node       string          `json:"node"`
-	Status     string          `json:"status"`
-	ExitCode   int             `json:"exitCode"`
-	Carriers   []gitlabCarrier `json:"carriers"`
-	Inputs     []gitlabInput   `json:"inputs"`
+	Ref                string          `json:"ref"`
+	Source             string          `json:"source"`
+	Schema             string          `json:"schema"`
+	APIURL             string          `json:"apiURL"`
+	ProjectID          uint64          `json:"projectID"`
+	PipelineID         uint64          `json:"pipelineID"`
+	JobID              uint64          `json:"jobID"`
+	DiskBootstrapJobID uint64          `json:"diskBootstrapJobID,omitempty"`
+	Commit             string          `json:"commit"`
+	Plan               string          `json:"plan"`
+	Node               string          `json:"node"`
+	Status             string          `json:"status"`
+	ExitCode           int             `json:"exitCode"`
+	Carriers           []gitlabCarrier `json:"carriers"`
+	Inputs             []gitlabInput   `json:"inputs"`
 }
 
 func admitGitLabJob(ctx context.Context, plan *Plan, job GitLabJobContext, role string) (*GitLabFinalizer, error) {
@@ -957,6 +958,16 @@ func validateGitLabProducerOutcome(raw []byte, identity provider.Identity, diges
 	node, ok := nodes[producer]
 	if projection == nil || projection.Jobs[producer] == "" {
 		return nil, e.New(e.CodePipelineDrift, "GitLab outcome requires the exact projected owner")
+	}
+	for _, op := range projection.Operations {
+		if op.Job != projection.Jobs[producer] || op.DiskOutput == "" {
+			continue
+		}
+		bootstrap, ok := jobs[gitlabDiskBootstrapJob(op.Platform)]
+		if !ok || bootstrap.Status != "success" || outcome.DiskBootstrapJobID == 0 || outcome.DiskBootstrapJobID != bootstrap.ID {
+			return nil, e.New(e.CodeProvenanceMissing, "GitLab disk outcome came from a superseded or unsuccessful disk bootstrap")
+		}
+		break
 	}
 	outputs := projection.Outputs[producer]
 	producerJobs := projection.Jobs

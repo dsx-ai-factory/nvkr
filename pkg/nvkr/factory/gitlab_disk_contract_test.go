@@ -19,11 +19,14 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -231,6 +234,8 @@ type gitlabDiskProviderFixture struct {
 	failOperation atomic.Bool
 	failOrdinary  atomic.Bool
 	reads         atomic.Int64
+	jobs          map[string]provider.Job
+	members       map[string][]byte
 }
 
 // Like the native provider/finalizer fixtures, this serves authenticated HTTPS
@@ -238,7 +243,7 @@ type gitlabDiskProviderFixture struct {
 // these tests must not invoke Git or need a real repository/daemon.
 func newGitLabDiskProviderFixture(t *testing.T, finalizer, protected bool, bootstrap string) *gitlabDiskProviderFixture {
 	t.Helper()
-	f := &gitlabDiskProviderFixture{bootstrap: bootstrap}
+	f := &gitlabDiskProviderFixture{bootstrap: bootstrap, jobs: map[string]provider.Job{}, members: map[string][]byte{}}
 	var jobs []provider.Job
 	var self provider.Job
 	started := time.Now().UTC().Format(time.RFC3339Nano)
@@ -279,6 +284,14 @@ func newGitLabDiskProviderFixture(t *testing.T, finalizer, protected bool, boots
 			_ = json.NewEncoder(w).Encode(rows)
 		default:
 			f.artifactHits.Add(1)
+			if raw, ok := f.members[r.URL.Path]; ok {
+				if raw == nil {
+					http.NotFound(w, r)
+				} else {
+					_, _ = w.Write(raw)
+				}
+				return
+			}
 			t.Errorf("unexpected provider work: %s", r.URL.Path)
 			http.NotFound(w, r)
 		}
@@ -316,6 +329,7 @@ func newGitLabDiskProviderFixture(t *testing.T, finalizer, protected bool, boots
 		}
 		if name != gitlabDiskBootstrapJob(f.op.Platform) || bootstrap != "absent" {
 			jobs = append(jobs, job)
+			f.jobs[name] = job
 		}
 	}
 	f.job = GitLabJobContext{ProjectID: 123, PipelineID: 2, JobID: self.ID, Commit: strings.Repeat("a", 40), Ref: "main", Source: "push"}
@@ -387,6 +401,7 @@ func TestRunGitLabDiskContract(t *testing.T) {
 		{"build and carrier root failure", e.CodeBuildFailed, true, true},
 		{"pack failure", e.CodeReleaseIncomplete, true, true},
 		{"late retry", e.CodeProvenanceMissing, true, true},
+		{"bootstrap retry during build", e.CodeProvenanceMissing, true, true},
 		{"output cleanup failure", e.CodeInternal, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -467,6 +482,9 @@ func TestRunGitLabDiskContract(t *testing.T) {
 								if count < 2 {
 									t.Fatal("fixture lacks two carrier sources")
 								}
+							}
+							if tc.name == "bootstrap retry during build" {
+								f.retry.Store(true)
 							}
 							return nil
 						},
@@ -553,6 +571,9 @@ func TestRunGitLabDiskContract(t *testing.T) {
 				}
 				if o.Status != status || o.ExitCode != e.ExitCode(err) {
 					t.Fatalf("outcome=%+v error=%v", o, err)
+				}
+				if want := f.jobs[gitlabDiskBootstrapJob(f.op.Platform)].ID; o.DiskBootstrapJobID != want {
+					t.Fatalf("consumed disk bootstrap ID=%d, want original %d", o.DiskBootstrapJobID, want)
 				}
 				if tc.code != "" && len(o.Carriers) != 0 {
 					t.Fatal("failed outcome retained carrier claims")
@@ -765,6 +786,141 @@ func TestGitLabFinalizerRetainsDiskBootstrapID(t *testing.T) {
 	}
 	f.retry.Store(true)
 	assertFactoryErrorCode(t, owner.Revalidate(t.Context()), e.CodeProvenanceMissing)
+}
+
+// Serve a complete successful closure through the production provider and
+// carrier clients, including outcomes for grouped nodes that export no bytes.
+func gitlabDiskFinalizerMembers(t *testing.T, f *gitlabDiskProviderFixture) {
+	t.Helper()
+	owner := githubDiskBuildOwner(t, f.plan)
+	if err := completeGitLabDiskBuild(t.Context(), f.plan, f.op.DiskOutput, owner); err != nil {
+		t.Fatal(err)
+	}
+	projection, err := projectGitLabGraph(t.Context(), f.plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := f.plan.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes, artifacts := planIndex(f.plan)
+	producerRoot := t.TempDir()
+	for _, id := range sortedKeys(nodes) {
+		node := nodes[id]
+		job := f.jobs[projection.Jobs[id]]
+		outcome := gitlabOutcome{Schema: "nvkr.dev/gitlab-operation/v1", APIURL: f.plan.Environment.GitLab.APIURL,
+			ProjectID: f.job.ProjectID, PipelineID: f.job.PipelineID, JobID: job.ID, Commit: f.job.Commit,
+			Ref: f.job.Ref, Source: f.job.Source, Plan: digest, Node: id, Status: "success",
+			Inputs: []gitlabInput{}, Carriers: []gitlabCarrier{}}
+		if gitlabDiskOutput(f.plan, node) != "" {
+			outcome.DiskBootstrapJobID = f.jobs[gitlabDiskBootstrapJob(f.op.Platform)].ID
+		}
+		for _, input := range node.Inputs {
+			outcome.Inputs = append(outcome.Inputs, gitlabInput{Artifact: input, ProducerJobID: f.jobs[projection.Jobs[artifacts[input].Producer]].ID})
+		}
+		prefix := "/api/v4/projects/123/jobs/" + strconv.FormatUint(job.ID, 10) + "/artifacts/"
+		for _, output := range projection.Outputs[id] {
+			artifact := artifacts[output]
+			var payload []byte
+			if gitlabDiskOutput(f.plan, node) != "" {
+				payload, err = os.ReadFile(artifact.Path)
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				payload = []byte("synthetic source/material bytes for " + output)
+			}
+			path := filepath.Join(producerRoot, artifact.Path)
+			if artifact.Kind == "source-closure" {
+				path = filepath.Join(path, "source.txt")
+			}
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, payload, 0600); err != nil {
+				t.Fatal(err)
+			}
+			carrier := gitlabCarrierPath(id, output)
+			if err := transportarchive.Pack(t.Context(), filepath.Join(producerRoot, carrier), producerRoot, []string{artifact.Path}); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := os.ReadFile(filepath.Join(producerRoot, carrier))
+			if err != nil {
+				t.Fatal(err)
+			}
+			outcome.Carriers = append(outcome.Carriers, gitlabCarrier{Artifact: output, Digest: pipeline.FileDigest(raw), Bytes: int64(len(raw))})
+			f.members[prefix+carrier] = raw
+		}
+		raw, err := canonical.Marshal(outcome)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.members[prefix+gitlabOutcomePath(id)] = raw
+	}
+	// Finalization must restore its bytes from the provider, not the producer's
+	// workspace used above to create the raw QCOW2 and producer-result records.
+	if err := os.Rename(".nvkr/factory", ".nvkr/producer-factory"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGitLabDiskFinalizerCompleteClosure(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		code e.Code
+	}{
+		{"unchanged", ""},
+		{"bootstrap retried before finalizer admission", e.CodeProvenanceMissing},
+		{"missing grouped terminal outcome", e.CodeFetchFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newGitLabDiskProviderFixture(t, true, true, "success")
+			gitlabDiskFinalizerMembers(t, f)
+			switch tc.name {
+			case "bootstrap retried before finalizer admission":
+				// The disk job and every outcome/carrier remain unchanged; only
+				// the already-successful disk bootstrap is replaced by a retry.
+				f.retry.Store(true)
+			case "missing grouped terminal outcome":
+				found := false
+				for _, node := range f.op.Nodes {
+					if node.Kind == NodeVerify {
+						_, artifacts := planIndex(f.plan)
+						if len(gitlabTransportedNodeOutputs(f.plan, node, artifacts)) != 0 {
+							t.Fatal("terminal node unexpectedly exports a carrier")
+						}
+						path := "/api/v4/projects/123/jobs/" + strconv.FormatUint(f.jobs[f.op.Job].ID, 10) + "/artifacts/" + gitlabOutcomePath(node.ID)
+						f.members[path] = nil
+						found = true
+					}
+				}
+				if !found {
+					t.Fatal("fixture lacks a grouped terminal outcome")
+				}
+			}
+			owner, err := gitlabDiskTestAdmission(t.Context(), f.plan, f.job, gitlabFinalizerJob)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = owner.Close() }()
+			err = ValidateGitLabOutcomes(t.Context(), ".nvkr/factory", f.plan, owner)
+			if tc.code != "" {
+				assertFactoryErrorCode(t, err, tc.code)
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, artifacts := planIndex(f.plan)
+			for _, expected := range f.plan.LifecycleOutputs {
+				observed, err := ObserveGitLabDisk(t.Context(), f.plan, expected, artifacts)
+				if err != nil || observed.Digest != pipeline.FileDigest(testQCOW2HeaderPayload()) {
+					t.Fatalf("restored disk observation=%+v: %v", observed, err)
+				}
+			}
+		})
+	}
 }
 
 func TestGitLabDiskPullUsesPackerDockerEnvironment(t *testing.T) {
