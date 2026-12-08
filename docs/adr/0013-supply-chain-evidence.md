@@ -337,7 +337,7 @@ Closing the Run revokes its live runtime capability and releases the held archiv
 content-addressed image remains in the daemon for post-Run diagnostics; a load does not establish
 exclusive deletion ownership. Hosted runners dispose of their job daemon. Operators of persistent
 daemons own removal of unused observed image IDs after Runs and diagnostics finish.
-Its consumers' source SBOM metadata records `nvkr:toolchainBuildDigest` and
+The runtime image's consumers record source SBOM metadata `nvkr:toolchainBuildDigest` and
 `nvkr:toolchainComponent` from the selected graph binding, plus
 `nvkr:toolchainManifestDigest` and `nvkr:toolchainConfigDigest` from the original
 runtime owner. These replace the prebuilt `nvkr:toolchain` property for in-Run
@@ -404,7 +404,7 @@ With `sbomTool`, standalone package inspection reuses the existing held Debian m
 payload export and offline scanner through the neutral `packageinspect` owner. The Environment's
 `packageInspectionProfiles` selects an in-Run OCI runtime producer, pinned package reader/scanner and
 expansion/time bounds. Inventory bounds both the physical export and cumulative logical
-member bytes, including sparse holes, and observes cancellation during hashing.
+member bytes, including sparse holes, and observes cancellation while reading members.
 Runtime production and scanning share the original job owner; no published
 inspection appliance is required. Missing or changed tools/profile fail before work. The live scan receipt binds the exact raw subject,
 platform and tool pins before the `syft-debian-payload/v1` method may be attached. A filename hint, control

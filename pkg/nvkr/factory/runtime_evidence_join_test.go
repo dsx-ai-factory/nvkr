@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -20,19 +21,23 @@ import (
 // populate a Run or issue a pipeline capability; native execution is separate.
 type imageBorrowFixture struct {
 	binding       pipeline.ProducedImageBinding
+	expected      pipeline.ArtifactResult
 	authenticated bool
 }
 
 func (f *imageBorrowFixture) BindingContext(context.Context) (pipeline.ProducedImageBinding, error) {
 	return f.binding, nil
 }
-func (f *imageBorrowFixture) AuthenticateResultContext(context.Context, pipeline.ArtifactResult) error {
+func (f *imageBorrowFixture) AuthenticateResultContext(_ context.Context, result pipeline.ArtifactResult) error {
 	f.authenticated = true
+	if !reflect.DeepEqual(result, f.expected) {
+		return e.New(e.CodeVerifyFailed, "runtime result differs from original producer")
+	}
 	return nil
 }
 
 func TestInternalImageBorrowRechecksArchiveAndEvidence(t *testing.T) {
-	for _, fault := range []string{"swapped archive", "missing completed evidence", "changed completed evidence"} {
+	for _, fault := range []string{"swapped archive", "result authentication refused", "missing completed evidence", "changed completed evidence"} {
 		t.Run(fault, func(t *testing.T) {
 			_, plan := internalRuntimePlanFixture(t, "linux/amd64")
 			t.Chdir(t.TempDir())
@@ -66,13 +71,16 @@ func TestInternalImageBorrowRechecksArchiveAndEvidence(t *testing.T) {
 			if _, err := observeProducerPayload(t.Context(), plan, payload, artifacts); err != nil {
 				t.Fatal(err)
 			}
-			image := &imageBorrowFixture{binding: pipeline.ProducedImageBinding{BuildDigest: tool.BuildDigest,
+			image := &imageBorrowFixture{expected: result, binding: pipeline.ProducedImageBinding{BuildDigest: tool.BuildDigest,
 				Component: tool.Component, Platform: tool.Platform, ArchiveDigest: result.SHA256}}
 			evidence := map[string]string{}
 			want, message := e.CodeVerifyFailed, "runtime archive changed after production"
 			switch fault {
 			case "swapped archive":
 				image.binding.ArchiveDigest = "sha256:" + strings.Repeat("f", 64)
+			case "result authentication refused":
+				image.expected.Component = "foreign-producer"
+				message = "runtime result differs from original producer"
 			case "missing completed evidence":
 				want, message = e.CodeProvenanceMissing, "required internal tool evidence has not completed"
 			case "changed completed evidence":

@@ -272,8 +272,9 @@ For disk outputs, `VerificationPolicy.minimumDiskEvidence` is part of the policy
 `build-provenance-v1` for pipeline-attested scopes; explicit `guest-inventory-v1` requires the producer's
 guest report and also satisfies the weaker minimum. Qualified disk verification is unavailable.
 Authenticity applies the same minimum to signed disk evidence without reading or reinspecting the disk.
-Retired `packages` and `strict` values and unknown values fail closed; no producer-signed disk mode can
-weaken consumer policy.
+Retired `packages` and unknown values fail policy admission. `strict` is admitted only for the qualified
+lane, and no current disk evidence mode satisfies that minimum. No producer-signed disk mode can weaken
+consumer policy.
 
 Missing scope is an error. Unsupported scopes fail admission before dependent I/O, without falling back to a
 weaker scope. The returned opaque capability binds the exact reference and policy, including scope and the

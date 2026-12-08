@@ -204,7 +204,8 @@ evidence bind those exact check bytes. Plain-Definition records omit the field a
 Object-owned output, subject and check collections have deterministic ordering. Overall output verdicts are
 pass/fail only. Applicable checks must pass before publication; non-applicable checks carry the explicit
 applicability result. External suites outside this MVP use `not-evaluated` with reason `outside MVP scope`;
-this is never interpreted as passed. Disk scope states producer-only evidence and no content inspection.
+this is never interpreted as passed. Disk scope preserves the selected `guest-inventory-v1` or
+`build-provenance-v1` evidence description; neither claims independent final-filesystem inspection.
 Unknown fields, versions or verdicts, duplicate members, noncanonical bytes and inexact bindings fail closed.
 
 ADR-18's Tekton provider uses the same evidence and manifest families with explicit optional origin fields

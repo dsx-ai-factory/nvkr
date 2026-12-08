@@ -685,8 +685,9 @@ job bound covers transfer, recovery and exact-byte observation; it does not rebu
 If the catalog selects a private pin set, existing catalog-source credentials remain scoped to the
 final catalog-recompilation step; they are not passed to recovery or disk execution.
 The pool's configured scratch capacity is not a provider reservation or an observed finalizer capacity proof.
-Private native toolchain preparation reads only the Environment-declared private roots with its
-independently declared reader; its temporary read-only credential remains outside producer execution. This mode does not use publication configuration
+Maintained disk jobs build and load their selected Packer runtime in the same Run. Any separately selected
+private execution image reads only the Environment-declared private roots with its independently declared
+reader; its temporary read-only credential remains outside producer execution. This mode does not use publication configuration
 as a surrogate for build credentials. Real native FDE execution is acceptance evidence recorded separately.
 
 The operator must provision ephemeral single-job runners and restrict pool access to reviewed workflows and

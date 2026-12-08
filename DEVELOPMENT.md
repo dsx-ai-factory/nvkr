@@ -372,8 +372,9 @@ not provision or attest provider access policy.
 
 The development signing policy accepts this repository's `nvkr-dev.yml` branch identities only, using the
 GitHub OIDC issuer. Production consumer policies pinned to `nvkr-run-nvke.yml` do not accept those identities.
-A real signed development result is `pipeline-attested` under that development policy, with the same explicit
-producer-only disk-evidence scope as NVKE; it is neither production acceptance nor qualified reproduction.
+A real signed development result is `pipeline-attested` under that development policy, with the same
+`guest-inventory-v1` disk-evidence scope as maintained NVKE: producer-reported inventory before shutdown,
+without independent final-filesystem inspection. It establishes neither production acceptance nor qualified reproduction.
 Keyless signatures use the existing transparency services, whose records are not erased by registry cleanup.
 
 ### Inspect results and repeat

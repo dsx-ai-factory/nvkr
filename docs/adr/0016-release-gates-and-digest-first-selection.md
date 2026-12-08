@@ -77,8 +77,8 @@ artifact, evidence document, or policy is rejected.
 - For qualification and promotion, NVKR **emits the reproduction verdict** (ADR-04) and **consumes a
   handed-off independently signed external conformance result**. It never runs that suite to create its
   own conformance evidence. Explicit local diagnostics in §6 have no qualification or promotion authority.
-- `ConformanceReceipt { releaseSetDigest, inventoryDigest, vectorDigests[], suite, suitePolicyDigest, verdict,
-  resultsDigest, effectiveEpoch, expiresEpoch }` is **independently signed** by a **conformance-signer identity
+- `ConformanceReceipt { releaseSetDigest, inventoryDigest, vectorDigests[], suite, suitePolicyDigest, verdict, resultsDigest, effectiveEpoch, expiresEpoch }`
+  is **independently signed** by a **conformance-signer identity
   distinct from the build/publish identity**. `vectorDigests` is sorted and exhaustive for the promoted set.
 - A set is promotable **only if** every reproduction receipt says `reproduced`, every required evidence and
   compatibility receipt is accepted, **AND** the matching conformance receipt says `passed`.
@@ -200,8 +200,8 @@ Embedded-component declarations are currently optional. Omission is
 must agree with its referenced upstream manifest at the pinned commit, and missing or invalid referenced data
 fails. This raw-source metadata check establishes neither effective customized composition nor installed contents.
 Source, patch, configuration and material identity/provenance checks remain mandatory. Qualification requires
-no new upstream component manifest. The initial scope decision
-establishes producer-only disk evidence and defers disk inspection and material reconciliation.
+no new upstream component manifest. Disk evidence preserves ADR-13's selected guest-inventory or
+build-provenance scope; independent final-disk inspection and material reconciliation remain deferred.
 
 The manual artifact-check entrypoint takes an exact GitHub Run attempt URL and independently authored
 qualification policy. The policy approves the producer repository, workflow and default branch and pins the
@@ -614,7 +614,8 @@ must verify exact complete-set membership and all required signatures, provenanc
 evidence against the selected keys; signatures alone do not authenticate the inputs or payloads.
 Negative demonstrations use separate attempt-owned scratch publications, preserve the successful
 candidate, assert specific coded refusals and prove no qualification evidence was issued after a
-failed check. Disk evidence remains producer-only, and external runtime suites remain outside M3 MVP.
+failed check. Disk evidence preserves its selected guest-inventory or build-provenance scope, and external
+runtime suites remain outside M3 MVP.
 
 `run qualify-local` delegates to `lifecycle.QualifyLocalRun` for a completed captured attempt. The owning
 operation admits the policy, native platform and distinct private keys, signs checked build evidence,

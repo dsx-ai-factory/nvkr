@@ -81,6 +81,46 @@ func TestFilesystemMemberBoundaries(t *testing.T) {
 	}
 }
 
+func TestFilesystemHeaderBudget(t *testing.T) {
+	file := tar.Header{Name: "file", Typeflag: tar.TypeReg}
+	other := tar.Header{Name: "other", Typeflag: tar.TypeReg}
+	dir := tar.Header{Name: "directory/", Typeflag: tar.TypeDir}
+	for _, tc := range []struct {
+		name    string
+		headers []tar.Header
+		count   int
+		code    e.Code
+	}{
+		{"directories at limit", []tar.Header{dir, dir}, 0, ""},
+		{"directories exceed limit", []tar.Header{dir, dir, dir}, 0, e.CodeEngineCapability},
+		{"directory then file at limit", []tar.Header{dir, file}, 1, ""},
+		{"file then directory at limit", []tar.Header{file, dir}, 1, ""},
+		{"directory then files exceed limit", []tar.Header{dir, file, other}, 0, e.CodeEngineCapability},
+		{"files then directory exceed limit", []tar.Header{file, other, dir}, 0, e.CodeEngineCapability},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "archive.tar")
+			if err := os.WriteFile(path, filesystemBoundaryTar(t, tc.headers...), 0600); err != nil {
+				t.Fatal(err)
+			}
+			file, err := os.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			count, err := validateFilesystemMembers(t.Context(), file, 1<<20, 2)
+			if tc.code != "" {
+				assertDependencyCode(t, err, tc.code)
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if count != tc.count {
+				t.Fatalf("payload member count=%d; want %d", count, tc.count)
+			}
+		})
+	}
+}
+
 func TestFilesystemScannerLocationAndSchemaBoundaries(t *testing.T) {
 	for _, schema := range []string{"16.1.10", "16.1.13"} {
 		for _, field := range []string{"path", "accessPath", "fullPath"} {

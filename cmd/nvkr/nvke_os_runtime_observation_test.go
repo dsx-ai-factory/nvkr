@@ -44,6 +44,7 @@ func TestOSWorkflowRetainsPrimaryLifecycleFailure(t *testing.T) {
 		t.Run(arch, func(t *testing.T) {
 			plan, buildDigest, component := committedDiskRuntimePlan(t, arch)
 			observation := `{"schemaVersion":"nvkr.dev/factory-local-run/v1","planDigest":"` + planDigest + `","workspace":".nvkr/runs/gha-` + arch + `-fixture","diskRuntimeImages":{"disk":{"buildDigest":"` + buildDigest + `","component":"` + component + `","platform":"linux/` + arch + `","archiveDigest":"` + foreign + `","manifestDigest":"` + foreign + `","localImageDigest":"` + image + `","configDigest":"` + image + `"}}}`
+			containerdObservation := strings.Replace(observation, `"localImageDigest":"`+image+`"`, `"localImageDigest":"`+foreign+`"`, 1)
 			var duplicate struct {
 				Builds []json.RawMessage `json:"builds"`
 			}
@@ -56,15 +57,15 @@ func TestOSWorkflowRetainsPrimaryLifecycleFailure(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, test := range []struct {
-				name, plan, observation, outcome, image string
-				wantError, missingImage, wantImage      bool
-				wantOutput                              string
+				name, plan, observation, outcome, image, address string
+				wantError, missingImage, wantImage               bool
+				wantOutput                                       string
 			}{
 				{name: "failure before Plan", outcome: "failure", wantOutput: "No executable Plan"},
 				{name: "failure before disk result", outcome: "failure", plan: plan, wantOutput: "No disk runtime observation"},
 				{name: "failure after disk result", outcome: "failure", plan: plan, observation: observation, image: image, wantImage: true},
 				{name: "successful lifecycle retains observed ID", outcome: "success", plan: plan, observation: observation, image: image, wantImage: true},
-				{name: "containerd manifest ID", outcome: "success", plan: plan, observation: strings.Replace(observation, `"localImageDigest":"`+image+`"`, `"localImageDigest":"`+foreign+`"`, 1), image: foreign, wantImage: true},
+				{name: "containerd manifest ID", outcome: "success", plan: plan, observation: containerdObservation, image: foreign, address: foreign, wantImage: true},
 				{name: "unbound local image ID", outcome: "success", plan: plan, observation: strings.Replace(observation, `"localImageDigest":"`+image+`"`, `"localImageDigest":"sha256:`+strings.Repeat("d", 64)+`"`, 1), wantError: true},
 				{name: "missing local image ID", outcome: "success", plan: plan, observation: strings.Replace(observation, `"localImageDigest":"`+image+`",`, "", 1), wantError: true},
 				{name: "foreign Plan identity with same runtime selection", outcome: "success", plan: plan, observation: strings.Replace(observation, planDigest, foreign, 1), wantError: true},
@@ -79,7 +80,7 @@ func TestOSWorkflowRetainsPrimaryLifecycleFailure(t *testing.T) {
 				{name: "foreign output", outcome: "success", plan: plan, observation: strings.Replace(observation, `"disk":`, `"foreign":`, 1), wantError: true},
 				{name: "foreign attempt", outcome: "success", plan: plan, observation: strings.Replace(observation, "-fixture", "-other", 1), wantError: true},
 				{name: "foreign runtime platform", outcome: "success", plan: plan, observation: strings.Replace(observation, "linux/"+arch, "linux/s390x", 1), wantError: true},
-				{name: "non-digest config", outcome: "success", plan: plan, observation: strings.Replace(observation, `"configDigest":"`+image+`"`, `"configDigest":"mutable:tag"`, 1), wantError: true},
+				{name: "non-digest config", outcome: "success", plan: plan, observation: strings.Replace(containerdObservation, `"configDigest":"`+image+`"`, `"configDigest":"mutable:tag"`, 1), image: foreign, address: foreign, wantError: true},
 				{name: "mismatched Docker image", outcome: "failure", plan: plan, observation: observation, image: foreign, wantError: true, wantOutput: "Docker image does not match"},
 				{name: "missing Docker image", outcome: "failure", plan: plan, observation: observation, missingImage: true, wantError: true, wantOutput: "runtime image is not available locally"},
 			} {
@@ -111,9 +112,9 @@ func TestOSWorkflowRetainsPrimaryLifecycleFailure(t *testing.T) {
 					}
 					command = exec.CommandContext(t.Context(), "bash", "-c", record.Run)
 					command.Dir = root
-					expectedAddress := image
-					if test.name == "containerd manifest ID" {
-						expectedAddress = foreign
+					expectedAddress := test.address
+					if expectedAddress == "" {
+						expectedAddress = image
 					}
 					command.Env = append(os.Environ(), "ARCH="+arch, "LIFECYCLE_OUTCOME="+test.outcome, "OBSERVED_IMAGE="+test.image,
 						"MISSING_IMAGE="+missingImage, "EXPECTED_ADDRESS="+expectedAddress, "PATH="+filepath.Join(root, "bin")+":"+os.Getenv("PATH"))
@@ -153,6 +154,9 @@ func committedDiskRuntimePlan(t *testing.T, arch string) (string, string, string
 	if err := json.Unmarshal(raw, &build); err != nil {
 		t.Fatal(err)
 	}
+	var selected json.RawMessage
+	var buildDigest, component string
+	var diskNodes int
 	for _, rawNode := range build.ExecutionGraph.Nodes {
 		var node struct {
 			Kind, BuilderType string
@@ -165,11 +169,14 @@ func committedDiskRuntimePlan(t *testing.T, arch string) (string, string, string
 		if node.Kind != "build" || node.BuilderType != "vm-image" {
 			continue
 		}
+		diskNodes++
 		if node.ProducedToolchain == nil || len(node.ToolchainProducer) != 0 {
 			t.Fatal("committed disk node must select producedToolchain, not toolchainProducer")
 		}
-		return `{"builds":[{"name":"disk","executionGraph":{"nodes":[` + string(rawNode) + `]}}]}`, node.ProducedToolchain.BuildDigest, node.ProducedToolchain.Component
+		selected, buildDigest, component = rawNode, node.ProducedToolchain.BuildDigest, node.ProducedToolchain.Component
 	}
-	t.Fatal("committed Plan has no disk producer")
-	return "", "", ""
+	if diskNodes != 1 {
+		t.Fatalf("committed Plan has %d disk producers; want exactly one", diskNodes)
+	}
+	return `{"builds":[{"name":"disk","executionGraph":{"nodes":[` + string(selected) + `]}}]}`, buildDigest, component
 }

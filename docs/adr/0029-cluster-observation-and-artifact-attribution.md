@@ -41,9 +41,10 @@ claims. A matching version is useful information; it is not proof of matching ar
 | Node OS, kernel, runtime and boot metadata | These do not prove which disk image booted or its current file contents. |
 | Installed package/binary metadata and supported file measurements | Exact content comparison needs subject-bound file evidence, not package versions alone. |
 
-The maintained disk route records inspection as `not-performed`. General published installed-file
-baselines are not supplied by an ordinary SBOM. Strict disk inspection and package/file evidence remain
-separate ADR-13 prerequisites for stronger comparisons; missing baselines do not prevent information gathering.
+The maintained disk route records `nvkr:diskInspection=producer-guest`: producer-reported inventory before
+shutdown, bound to the final QCOW2. This is not independent final-filesystem inspection or a published
+installed-file baseline. ADR-13 retires strict out-of-band inspection; supported subject-bound package/file
+evidence and installation records are still needed for stronger comparisons. Missing baselines do not prevent information gathering.
 
 ### 2. Reuse the existing owners
 

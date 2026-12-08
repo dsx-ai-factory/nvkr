@@ -13,8 +13,9 @@
   source lanes and disk compilation. Unencrypted direct-Packer execution is admitted locally and through
   ADR-18's explicit native ARC pipeline-attested route. Qualified Nix/VM execution, general hosted VM
   adapters and general fused large-output wrapped jobs remain capability-gated. Direct-Packer LUKS2 with the
-  explicit public bootstrap value below is admitted for raw diagnostics and native ARC build-provenance publication. The BuildKit lane and
-  strict/NVKE disk evidence modes retain their separate contracts.
+  explicit public bootstrap value below is admitted for raw diagnostics and native ARC publication with
+  effective `guest-inventory-v1` or `build-provenance-v1` evidence. The BuildKit lane retains its separate
+  contract; ADR-13 owns both current disk-evidence modes and retires strict out-of-band inspection.
 
 ## Context
 
@@ -275,8 +276,8 @@ carrier, distinct from the disk artifact. It affects catalog/IR/Build identity a
 producer container before cleanup using the existing bounded archive transport. The original Packer
 artifact owns both held subjects until closure. Missing, changed, unsafe or malformed selected carriers
 fail closed; there is no caller-selected replacement. This field does not assert acquisition completeness
-or authenticate repository origin. Full disk evidence additionally requires ADR-13's live inspection and
-semantic reconciliation.
+or authenticate repository origin. ADR-13 binds `guest-inventory-v1` to the producer's pre-shutdown guest
+report and final QCOW2; `build-provenance-v1` supplies production evidence without an inventory.
 
 `materials` is a one-to-one map from a source-owned binding name to another explicitly selected component in
 the same output's build graph. The target may be a from-source build or a digest-pinned acquisition. Unknown,
@@ -347,8 +348,9 @@ command entrypoint for non-VM builders under their existing contracts.
 Material producers retain their own evidence scope. A package rebuilt byte-identically may carry qualified
 reproduction evidence, and a byte-preserving acquisition may carry exact digest verification without an upstream
 build claim. The VM-image root does not inherit either claim. Rebuilding that root from the same authenticated
-closure and reconciling read-only disk inspection establishes controlled production and composition; it does not
-establish disk reproduction. The root remains pipeline-attested unless ADR-07/08/14 independently admit and
+closure establishes production evidence; the selected guest inventory describes the running guest before
+shutdown without independently inspecting the final disk or establishing reproduction. The root remains
+pipeline-attested unless ADR-07/08/14 independently admit and
 compare its exact qualified disk subject.
 
 Secret-valued Packer inputs are not public variables and may not be transported in process arguments, environment
@@ -358,7 +360,7 @@ That documented placeholder is a public logical input included in Build identity
 Omission, duplicate bindings and other values fail capability admission without echoing their contents.
 The shared pipeline admission owner enforces this before source, runtime or output work. This route admits
 raw artifact retention locally or in ADR-18's build-only native ARC workflow. Native ARC publication additionally
-requires explicit `guest-inventory-v1` or `build-provenance-v1` evidence, with the producer's `luks2`
+requires effective `guest-inventory-v1` or `build-provenance-v1` evidence, with the producer's `luks2`
 declaration bound through the QCOW2 wrapper and signed release metadata. Out-of-band encrypted inspection
 and qualified reproduction remain closed; publication authenticates production and exact delivery bytes,
 not confidentiality. The strict out-of-band publication mode is retired.
@@ -411,7 +413,7 @@ not remove or invalidate the standalone Make entrypoint. Compiler lowering
 supports a direct-Packer producer with typed materials and a command producer without materials. A
 material-bearing `vm-image` command/Make producer remains capability-gated. Unencrypted direct-Packer
 execution and disk collection are connected locally; ADR-18/20 admit the explicit native ARC hosted
-publication route, including public-bootstrap FDE only in build-provenance mode. General hosted VM, qualified
+publication route, including public-bootstrap FDE with `guest-inventory-v1` or `build-provenance-v1` evidence. General hosted VM, qualified
 and secret-valued encrypted execution remain unavailable. Ordinary
 `oci-hermetic` producers use the admitted fixed material mount described above.
 An override that changes NVKE's derived
