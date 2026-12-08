@@ -20,6 +20,7 @@ import (
 	"unicode"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
@@ -158,6 +159,9 @@ func newWithHTTPClient(ctx context.Context, c Config, testClient *http.Client) (
 	}
 	if c.JobToken == "" || c.ReadCredential == "" || (c.ReadCredentialKind != "job-token" && c.ReadCredentialKind != "private-token") || strings.ContainsAny(c.JobToken+c.ReadCredential, "\r\n") {
 		return nil, e.New(e.CodeUsage, "GitLab API requires explicit scoped credentials")
+	}
+	if err := definition.ValidateGitLabCIConfigPath(c.CIConfigPath); err != nil {
+		return nil, err
 	}
 	// Do not inherit http.DefaultTransport: it is a mutable package global and
 	// cannot serve as an authority boundary for provider responses.

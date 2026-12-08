@@ -64,6 +64,8 @@ copy: *base
 		{"quoted merge is a merge key for GitLab's YAML parser", gitlabTestBridgeRoot + "job:\n  '<<': {extends: bridge}\n", "extends"},
 		{"zero bridges", "job: {script: echo}\n", "exactly one bridge"},
 		{"two bridges", gitlabTestBridgeRoot + strings.Replace(gitlabTestBridgeRoot, "bridge:", "second:", 1), "exactly one bridge"},
+		{"whole job reference hides second bridge", gitlabTestBridgeRoot + ".store:\n  payload:\n    trigger: {include: other.yml, strategy: depend}\n    variables: {EXTRA: value}\nsecond: !reference [.store, payload]\n", "whole-job !reference"},
+		{"whole job alias to reference", gitlabTestBridgeRoot + ".store:\n  payload: &ref !reference [.other, payload]\nsecond: *ref\n", "whole-job !reference"},
 		{"hidden trigger", strings.Replace(gitlabTestBridgeRoot, "bridge:", ".bridge:", 1), "hidden"},
 		{"other trigger", gitlabTestBridgeRoot + "job: {trigger: other-project}\n", "exactly one bridge"},
 		{"merged trigger", "job:\n  variables:\n    T: &tpl {trigger: {include: .gitlab/nvkr-run/pipeline.yml, strategy: depend}}\n  <<: *tpl\n", "bridge subtree"},
@@ -174,9 +176,9 @@ copy: *base
 
 func TestAdmitGitLabRoot(t *testing.T) {
 	for _, test := range []struct {
-		name, layout, path, raw                         string
-		missing, directory, canceled, noPolicy, nilPlan bool
-		code                                            e.Code
+		name, layout, path, raw                                     string
+		missing, directory, canceled, noPolicy, nilPlan, nilContext bool
+		code                                                        e.Code
 	}{
 		{name: "default single include", raw: gitlabTestSingleRoot},
 		{name: "bridge", layout: authored.GitLabRootLayoutBridge, raw: gitlabTestBridgeRoot},
@@ -189,6 +191,7 @@ func TestAdmitGitLabRoot(t *testing.T) {
 		{name: "missing policy", noPolicy: true, code: e.CodeEngineCapability},
 		{name: "nil plan", nilPlan: true, code: e.CodeEngineCapability},
 		{name: "context first", nilPlan: true, canceled: true, code: e.CodeTimeout},
+		{name: "nil context", nilContext: true, code: e.CodeUsage},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -224,7 +227,11 @@ func TestAdmitGitLabRoot(t *testing.T) {
 			if test.canceled {
 				cancel()
 			}
-			err := AdmitGitLabRoot(ctx, plan, root)
+			admissionContext := ctx
+			if test.nilContext {
+				admissionContext = nil
+			}
+			err := AdmitGitLabRoot(admissionContext, plan, root)
 			if test.code == "" {
 				if err != nil {
 					t.Fatal(err)
@@ -241,6 +248,31 @@ func TestAdmitGitLabRoot(t *testing.T) {
 				if test.canceled && !errors.Is(err, context.Canceled) {
 					t.Fatalf("context cause not preserved: %v", err)
 				}
+			}
+		})
+	}
+}
+
+func TestGitLabGenerationCapabilityBeforeRootIO(t *testing.T) {
+	for _, check := range []bool{false, true} {
+		t.Run(map[bool]string{false: "write", true: "check"}[check], func(t *testing.T) {
+			root, plan := gitlabFixture(t, 1)
+			environment := plan.Environment.Clone()
+			environment.Runtime.Setup = []string{"unsupported setup"}
+			writeSnapshotFixtureDocument(t, root, snapshotEnvironment, environment)
+			plan, _, err := CaptureCompileFiles(t.Context(), root, snapshotDefinition, snapshotEnvironment, plan.GeneratorVersion)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// No root exists here: capability admission must precede opening it.
+			absent := filepath.Join(t.TempDir(), "absent")
+			_, err = Generate(t.Context(), plan, EngineGitLab, absent, check)
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if !strings.Contains(err.Error(), "setup hooks") || errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("root IO masked capability refusal: %v", err)
+			}
+			if _, err := os.Stat(absent); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("capability refusal created output: %v", err)
 			}
 		})
 	}

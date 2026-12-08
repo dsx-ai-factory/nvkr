@@ -143,6 +143,9 @@ func Generate(ctx context.Context, plan *Plan, engine, root string, check bool) 
 		if err := rejectLocalPublicationGeneration(plan, engine); err != nil {
 			return "", err
 		}
+		if err := ValidateGitLabPlan(ctx, plan); err != nil {
+			return "", err
+		}
 		if err := AdmitGitLabRoot(ctx, plan, root); err != nil {
 			return "", err
 		}

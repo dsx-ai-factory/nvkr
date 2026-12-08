@@ -30,10 +30,19 @@ import (
 // bytes. They exercise the public production HTTPS adapter, native archive
 // owner and complete finalizer; they are not evidence of a live GitLab run.
 func TestFinalizeGitLabNativeHTTPSClosure(t *testing.T) {
-	for _, mode := range []string{"complete", "failed", "skipped", "missing-outcome", "corrupt-outcome", "wrong-producer-job", "corrupt-carrier", "wrong-role", "foreign-output-parent", "existing-run", "foreign-definition", "foreign-environment", "dirty-authored-input", "producer-retried-after-dependent", "producer-retried-before-commit"} {
+	for _, mode := range []string{"complete", "bridge-complete", "bridge-wrong-config", "bridge-dirty-root", "failed", "skipped", "missing-outcome", "corrupt-outcome", "wrong-producer-job", "corrupt-carrier", "wrong-role", "foreign-output-parent", "existing-run", "foreign-definition", "foreign-environment", "dirty-authored-input", "producer-retried-after-dependent", "producer-retried-before-commit"} {
 		t.Run(mode, func(t *testing.T) {
 			root := t.TempDir()
 			t.Chdir(root)
+			bridge := strings.HasPrefix(mode, "bridge-")
+			source := "push"
+			var configPath any
+			if bridge {
+				source, configPath = "parent_pipeline", ".gitlab/operator.yml"
+			}
+			if mode == "bridge-wrong-config" {
+				configPath = "other.yml"
+			}
 			var jobs []map[string]any
 			var self map[string]any
 			var commit string
@@ -58,9 +67,9 @@ func TestFinalizeGitLabNativeHTTPSClosure(t *testing.T) {
 				w.Header().Set("Content-Type", "application/json")
 				switch r.URL.Path {
 				case "/api/v4/projects/7":
-					_ = json.NewEncoder(w).Encode(map[string]any{"id": 7, "ci_config_path": nil, "default_branch": "main"})
+					_ = json.NewEncoder(w).Encode(map[string]any{"id": 7, "ci_config_path": configPath, "default_branch": "main"})
 				case "/api/v4/projects/7/pipelines/23":
-					_ = json.NewEncoder(w).Encode(map[string]any{"id": 23, "project_id": 7, "sha": commit, "ref": "main", "source": "push"})
+					_ = json.NewEncoder(w).Encode(map[string]any{"id": 23, "project_id": 7, "sha": commit, "ref": "main", "source": source})
 				case "/api/v4/job":
 					_ = json.NewEncoder(w).Encode(self)
 				case "/api/v4/projects/7/pipelines/23/jobs":
@@ -96,7 +105,7 @@ func TestFinalizeGitLabNativeHTTPSClosure(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			plan := prepareGitLabFinalizerPayloads(t, root, server.URL+"/api/v4", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})))
+			plan := prepareGitLabFinalizerPayloads(t, root, server.URL+"/api/v4", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})), bridge)
 			names, err := factory.GitLabJobNames(t.Context(), plan)
 			if err != nil {
 				t.Fatal(err)
@@ -163,7 +172,7 @@ func TestFinalizeGitLabNativeHTTPSClosure(t *testing.T) {
 					members[gitLabMemberURL(jobID, factory.GitLabCarrierPath(node.ID, id))] = raw
 				}
 				outcome := map[string]any{"schema": "nvkr.dev/gitlab-operation/v1", "apiURL": server.URL + "/api/v4", "projectID": 7,
-					"pipelineID": 23, "jobID": jobID, "commit": "filled-after-native-git-commit", "ref": "main", "source": "push", "plan": digest, "node": node.ID,
+					"pipelineID": 23, "jobID": jobID, "commit": "filled-after-native-git-commit", "ref": "main", "source": source, "plan": digest, "node": node.ID,
 					"status": "success", "exitCode": 0, "inputs": inputs, "carriers": carriers}
 				// Commit is filled below; the original member descriptions are
 				// generated only after the actual fixture checkout exists.
@@ -173,6 +182,18 @@ func TestFinalizeGitLabNativeHTTPSClosure(t *testing.T) {
 				t.Fatal(err)
 			}
 			commit = gitLabCommitFixture(t, root)
+			if mode == "bridge-dirty-root" {
+				path := plan.Environment.GitLab.EffectiveCIConfigPath()
+				raw, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				// The root still passes layout admission, but its exact bytes
+				// must match the committed selection before provider IO.
+				if err := os.WriteFile(path, append(raw, []byte("# worktree-only comment\n")...), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if mode == "dirty-authored-input" {
 				raw, err := os.ReadFile("environment.json")
 				if err != nil {
@@ -249,7 +270,7 @@ func TestFinalizeGitLabNativeHTTPSClosure(t *testing.T) {
 					status = mode
 				}
 				job := map[string]any{"id": jobIDs[name], "name": name, "status": status, "tag": false, "ref": "main", "commit": map[string]any{"id": commit},
-					"pipeline": map[string]any{"id": 23, "project_id": 7, "sha": commit, "ref": "main", "source": "push"}}
+					"pipeline": map[string]any{"id": 23, "project_id": 7, "sha": commit, "ref": "main", "source": source}}
 				jobs = append(jobs, job)
 				if jobIDs[name] == 31 {
 					self = job
@@ -285,6 +306,12 @@ func TestFinalizeGitLabNativeHTTPSClosure(t *testing.T) {
 			if (mode == "foreign-definition" || mode == "foreign-environment") && apiReads.Load() != 0 {
 				t.Fatal("foreign authored paths performed provider IO")
 			}
+			if mode == "bridge-dirty-root" && apiReads.Load() != 0 {
+				t.Fatal("dirty selected root performed provider IO")
+			}
+			if mode == "bridge-wrong-config" && artifactReads.Load() != 0 {
+				t.Fatal("mismatched project config performed artifact IO")
+			}
 		})
 	}
 }
@@ -305,6 +332,9 @@ func TestFinalizeGitLabNativeHTTPSChild(t *testing.T) {
 	x509.SetFallbackRoots(pool)
 	t.Chdir(os.Getenv("NVKR_GITLAB_FINALIZE_ROOT"))
 	job := factory.GitLabJobContext{ProjectID: 7, PipelineID: 23, JobID: 31, Commit: os.Getenv("NVKR_GITLAB_FINALIZE_COMMIT"), Ref: "main", Source: "push"}
+	if strings.HasPrefix(mode, "bridge-") {
+		job.Source = "parent_pipeline"
+	}
 	definitionPath, environmentPath := "definition.json", "environment.json"
 	if mode == "foreign-definition" {
 		definitionPath = "foreign-definition.json"
@@ -313,6 +343,20 @@ func TestFinalizeGitLabNativeHTTPSChild(t *testing.T) {
 		environmentPath = "foreign-environment.json"
 	}
 	run, err := FinalizeGitLab(t.Context(), definitionPath, environmentPath, factory.GitLabPlanPath, "test (deadbeef)", ".nvkr/factory", ".nvkr/gitlab/run.json", job)
+	if mode == "bridge-wrong-config" || mode == "bridge-dirty-root" {
+		code := e.CodeVerifyFailed
+		if mode == "bridge-dirty-root" {
+			code = e.CodeProvenanceMissing
+		}
+		assertCode(t, err, code)
+		if run != nil {
+			t.Fatal("invalid selected root returned a Run")
+		}
+		if _, statErr := os.Stat(".nvkr/gitlab/run.json"); !os.IsNotExist(statErr) {
+			t.Fatal("invalid selected root wrote a Run")
+		}
+		return
+	}
 	if mode == "foreign-definition" || mode == "foreign-environment" {
 		assertCode(t, err, e.CodePipelineDrift)
 		if run != nil {
@@ -346,10 +390,10 @@ func TestFinalizeGitLabNativeHTTPSChild(t *testing.T) {
 	if run == nil || len(run.Expected) != 1 || run.Lane != LaneUnqualified || run.Attempt != "gitlab-7-23-31" {
 		t.Fatalf("frozen requirement/attempt/lane lost: %+v, %v", run, err)
 	}
-	if run.GitLab == nil || run.GitLab.Ref != "main" || run.GitLab.Source != "push" || run.GitLab.Commit != job.Commit || run.GitLab.ProjectID != 7 || run.GitLab.PipelineID != 23 || run.GitLab.JobID != 31 {
+	if run.GitLab == nil || run.GitLab.Ref != "main" || run.GitLab.Source != job.Source || run.GitLab.Commit != job.Commit || run.GitLab.ProjectID != 7 || run.GitLab.PipelineID != 23 || run.GitLab.JobID != 31 {
 		t.Fatalf("terminal Run omitted its authenticated invocation: %+v", run.GitLab)
 	}
-	if mode == "complete" {
+	if mode == "complete" || mode == "bridge-complete" {
 		if err != nil || run.Status != RunComplete || len(run.Observed) != 1 || run.Observed[0].Digest == "" {
 			t.Fatalf("complete typed closure refused: %+v, %v", run, err)
 		}
@@ -369,7 +413,7 @@ func TestFinalizeGitLabNativeHTTPSChild(t *testing.T) {
 	}
 }
 
-func prepareGitLabFinalizerPayloads(t *testing.T, root, api, certificateAuthority string) *factory.Plan {
+func prepareGitLabFinalizerPayloads(t *testing.T, root, api, certificateAuthority string, bridge bool) *factory.Plan {
 	t.Helper()
 	definition, environment := testDefinition(t), testEnvironment()
 	if err := os.CopyFS(filepath.Join(root, "catalog"), os.DirFS(definition.Catalog.Base)); err != nil {
@@ -379,14 +423,31 @@ func prepareGitLabFinalizerPayloads(t *testing.T, root, api, certificateAuthorit
 	environment.Publication = nil
 	environment.GitLab = &authored.GitLab{APIURL: api, CertificateAuthority: certificateAuthority, ProjectID: 7, APIReadCredentialRef: "gitlab:NVKR_API_READ", APIReadCredentialKind: "private-token",
 		Runners: map[string]authored.GitLabRunner{"linux/amd64": {Tags: []string{"synthetic-native-runner"}, BootstrapImage: "registry.example.test/go@sha256:" + strings.Repeat("a", 64)}}}
+	rootYAML := "include:\n  - local: .gitlab/nvkr-run/pipeline.yml\n"
+	if bridge {
+		environment.GitLab.RootLayout = authored.GitLabRootLayoutBridge
+		environment.GitLab.CIConfigPath = ".gitlab/operator.yml"
+		rootYAML = "bridge:\n  trigger:\n    include: .gitlab/nvkr-run/pipeline.yml\n    strategy: depend\n"
+	}
 	writeCanonicalTestFile(t, "definition.json", definition)
 	writeCanonicalTestFile(t, "environment.json", environment)
 	plan, err := CompileFiles(t.Context(), "definition.json", "environment.json", "test (deadbeef)")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, plan.Environment.GitLab.EffectiveCIConfigPath()), []byte("include:\n  - local: .gitlab/nvkr-run/pipeline.yml\n"), 0600); err != nil {
+	rootPath := filepath.Join(root, plan.Environment.GitLab.EffectiveCIConfigPath())
+	if err := os.MkdirAll(filepath.Dir(rootPath), 0700); err != nil {
 		t.Fatal(err)
+	}
+	if err := os.WriteFile(rootPath, []byte(rootYAML), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if bridge {
+		// The default path exists for shared fixture commits, but is not the
+		// selected CI root and must not substitute for the custom file.
+		if err := os.WriteFile(filepath.Join(root, ".gitlab-ci.yml"), []byte("# custom CI root selected\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if _, err := factory.Generate(t.Context(), plan, factory.EngineGitLab, root, false); err != nil {
 		t.Fatal(err)

@@ -21,8 +21,8 @@ import (
 
 // AdmitGitLabRoot checks the selected operator-owned CI root without modifying it.
 func AdmitGitLabRoot(ctx context.Context, plan *Plan, root string) error {
-	if err := ctx.Err(); err != nil {
-		return classifyContext(ctx, err)
+	if err := executionContext(ctx); err != nil {
+		return err
 	}
 	if plan == nil || plan.Environment.GitLab == nil {
 		return e.New(e.CodeEngineCapability, "GitLab root admission requires GitLab policy")
@@ -311,6 +311,9 @@ func (budget *gitlabRootBudget) jobFields(node *yaml.Node, depth int) (map[strin
 	defer delete(budget.active, node)
 	if node.Kind == yaml.AliasNode {
 		return budget.jobFields(node.Alias, depth+1)
+	}
+	if node.Tag == "!reference" {
+		return nil, gitlabRootError("whole-job !reference cannot establish job fields")
 	}
 	if node.Kind != yaml.MappingNode {
 		return nil, nil

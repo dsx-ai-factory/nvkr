@@ -122,6 +122,43 @@ func fixtureClient(t *testing.T, fn func(http.ResponseWriter, *http.Request)) *C
 	return c
 }
 func id() Identity { return Identity{ProjectID: 1, PipelineID: 2, JobID: 3, Commit: testCommit} }
+
+func TestNewCIConfigPath(t *testing.T) {
+	for _, test := range []struct {
+		path string
+		code e.Code
+	}{
+		{path: ""},
+		{path: ".gitlab-ci.yml"},
+		{path: ".gitlab/operator.yml"},
+		{path: "https://example.test/root.yml", code: e.CodeEngineCapability},
+		{path: "root.yml@project", code: e.CodeEngineCapability},
+		{path: "../root.yml", code: e.CodeInvalidCatalog},
+		{path: "/root.yml", code: e.CodeInvalidCatalog},
+		{path: "ci/../root.yml", code: e.CodeInvalidCatalog},
+		{path: ".gitlab", code: e.CodeInvalidCatalog},
+		{path: ".gitlab/nvkr-run/pipeline.yml", code: e.CodeInvalidCatalog},
+	} {
+		t.Run(test.path, func(t *testing.T) {
+			client, err := New(t.Context(), Config{APIURL: "https://gitlab.example.test/api/v4", ProjectID: 1, CIConfigPath: test.path,
+				JobToken: "synthetic-job", ReadCredential: "synthetic-read", ReadCredentialKind: "private-token"})
+			if client != nil {
+				t.Cleanup(func() { _ = client.Close() })
+			}
+			if test.code == "" {
+				if err != nil || client == nil {
+					t.Fatalf("valid project-local path refused: %v", err)
+				}
+				return
+			}
+			var coded *e.Error
+			if !errors.As(err, &coded) || coded.Code != test.code || client != nil {
+				t.Fatalf("want %s and no client, got %v (client returned: %t)", test.code, err, client != nil)
+			}
+		})
+	}
+}
+
 func TestCurrentAuthenticatedMap(t *testing.T) {
 	self := fixtureJob(3, "nvkr:finalize", "running")
 	producer := fixtureJob(4, "nvkr:op:build", "success")
