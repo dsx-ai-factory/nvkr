@@ -1,7 +1,8 @@
 # ADR-29 — Cluster observation and artifact attribution
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Design, with a partial implementation. Only the captured-snapshot reader exists; the standalone collection route is not implemented.
+- **Comparison and operator command extension:** Proposed; not implemented or accepted.
+- **Implementation maturity:** Design, with a partial implementation. The captured-snapshot reader and bounded live read library exist. Live read contract tests use fake TLS API servers only. There is no command, wire schema or real-cluster acceptance. The standalone collection route through a command is not implemented.
 - **Acceptance-test maturity:** No live acceptance for this decision.
 - **Deciders:** njhensley
 - **Index:** ADR-29 in the consolidated NVKR ADR set.
@@ -47,8 +48,8 @@ separate ADR-13 prerequisites for stronger comparisons; missing baselines do not
 
 ### 2. Reuse the existing owners
 
-- **Proposed NVKR `observation`:** owns request admission, frozen scope, the live read client, the AICR
-  adapter, observation records, comparison outcomes/coverage and descriptive serialization. CLI and admitted SDK routes delegate to it. Its comparison
+- **NVKR `observation`:** owns the live read client and observation records; its proposed scope includes
+  request admission, frozen comparison scope, the AICR adapter, comparison outcomes/coverage and descriptive serialization. CLI and admitted SDK routes delegate to it. Its comparison
   profile is invocation settings, distinct from the public Verification Policy and not another lifecycle object.
 - **NVKR `conformance`:** owns shared pure OCI identity classification, extracted from its current internal
   helpers. Observation reports each outcome and retains partial facts. Existing `validate` keeps its strict
@@ -62,6 +63,11 @@ separate ADR-13 prerequisites for stronger comparisons; missing baselines do not
 - **Deployment owners:** may supply pinned deployment declarations and installation/boot records as
   comparison inputs. These describe intended installation, not current state. They do not enter catalog
   locks or Build identity. NVKR consumes existing lifecycle receipts for any authenticated build baseline.
+
+The proposed comparison owner accepts only an authenticated Release baseline issued through the
+`lifecycle` verification boundary. It makes an immutable projection bound to the selected outputs and
+their authenticated identities. A caller-set authentication flag, raw path, SBOM or reporter digest
+cannot supply that authority. Invalid or unauthenticated baselines fail admission before collection.
 
 AICR Go-library imports need the contribution-policy exception and pinned dependency/license/security
 review described in the [design](../cluster-observation-and-artifact-attribution.md#go-api-integration).
@@ -83,52 +89,94 @@ byte, time and request budgets, and the request budget counts every transport-le
 AICR's `GetKubeClientWithConfig` and image collector are not used for these reads, for the reasons under
 Alternatives considered, and AICR's client owner stays with the later inventory and agent routes under §4.
 
-The live client links only client-go `rest`, `util/flowcontrol` and the `k8s.io/api` core types, not the typed
-clientset or AICR client packages. The ADR-29 decider admits client-go because it is the standard Kubernetes
-client library and is licensed under Apache-2.0. AICR also uses it. This admission does not depend on the
-open decision on AICR Go-library imports. The pull request that implements the client adds client-go at
-v0.37.3 and raises `k8s.io/api` and `k8s.io/apimachinery` to v0.37.3, matching
+The live client imports only client-go `rest` and `util/flowcontrol` and the `k8s.io/api` core types, not the typed
+clientset or AICR client packages. The response byte budget `MaxBytes` counts body bytes. The transport bounds
+response headers separately with a fixed 64 KiB ceiling. The ADR-29 decider admits client-go because it is the
+standard Kubernetes client library and is licensed under Apache-2.0. AICR also uses it. This admission does not
+depend on the open decision on AICR Go-library imports. The pull request that implements the client adds client-go
+at v0.37.3 and raises `k8s.io/api` and `k8s.io/apimachinery` to v0.37.3, matching
 [AICR main at commit `5cd8d85f94ef0376a965f3d2b6e5fc3ece2382fe`](https://github.com/NVIDIA/aicr/blob/5cd8d85f94ef0376a965f3d2b6e5fc3ece2382fe/go.mod#L50-L53).
 The [AICR revision used for the design's API links](https://github.com/NVIDIA/aicr/blob/935e0746dc54da890a23c1ecca998244b3a25de7/go.mod#L48-L51)
 pins these three modules at v0.37.1. The pull request records the pin, license and security review.
 
+As a proposed defensive allocation bound, each live list page admits at most 1,025 items, independently
+of the requested page size (which Kubernetes may ignore). One item beyond the shared 1,024-container
+projection limit lets row-budget failures retain preceding rows from the same page.
+The standard JSON decoder counts items before full Kubernetes objects are allocated; exceeding the bound
+fails the page with the same proposed non-retryable budget code as the other collection limits.
+The body-byte ceiling separately bounds the bytes of an individual item.
+
 ### 3. Make collection scope and gaps visible
 
-The caller fixes namespaces, selectors, required targets/measurements and any expected counts before
-collection. Record the scope and available resourceVersion for each list, observed object/node identities,
+The proposed comparison admits and freezes selected outputs, placements and counts, platform constraints,
+non-applicable declarations, expected cluster UID and required collection scope before collection. Invalid
+admission makes no collector calls. An imported snapshot is compared against independently frozen requirements,
+not requirements chosen from its successful rows. Record the scope and available resourceVersion for each list, observed object/node identities,
 denied reads, missing data and exclusions. Do not shrink scope after a failed read.
 
 A live capture with a denied, missing, over-budget or interrupted read fails with its facts retained and
-incomplete coverage, never an empty or complete result. Under ADR-03, an interrupted read uses `unavailable`
-for a 5xx, dial or EOF failure and `timeout` for a deadline, cancellation or exhausted time budget. ADR-03 has
-no fitting code for a denied or missing read or an exhausted byte or request budget. Those captures still fail
-with their facts retained, and their code is an open question. When a capture has several causes, a
+incomplete coverage, never an empty or complete result. Coverage is unavailable when no Pod list page
+was read, including after a spent budget. A page contributes coverage only if it is a valid empty page
+or at least one Pod on it passed the frozen selector and was successfully projected; decoded-page
+metadata still records pages whose Pods were rejected. Under ADR-03, an interrupted read uses `unavailable`
+for a 5xx, dial or EOF failure and `timeout` for a deadline, cancellation or exhausted time budget. The live
+reader currently uses `fetch-failed` for denied or missing reads and exhausted budgets. The proposed ADR-03
+codes `observation-denied` (57), `observation-not-found` (58) and `observation-budget-exceeded` (59) would
+classify HTTP 401/403, HTTP 404, and exhausted byte, page or request budgets respectively. When a capture has several causes, a
 non-retryable cause decides the code over `unavailable` or `timeout`, because ADR-03 lets a gate retry only
 the retryable class.
 Valid imported captures return successfully with reporter-asserted coverage gaps, as the reader does.
+
+The current proposal gives spent request or byte budgets precedence over cancellation, including an
+interruption of the final permitted request or its retry wait. Merely using the final slot does not
+invalidate a successful response. A refused subsequent attempt retains the budget failure and limited
+coverage when workload coverage is available. The transport's header-limit error is classified as
+retryable `unavailable`, like other untyped connection failures; the owned body-budget failure is
+non-retryable. No classification relies on matching the text of a transport error.
 
 Use one comparison vocabulary: **matched**, **mismatched**, **not observed**, **unverified**, and
 **explicitly non-applicable**. The comparison profile declares non-applicability. An overall match requires every required
 item to match with complete required coverage. Unsupported or ambiguous comparisons stay unverified.
 Unknown joins remain unknown; unexpected software stays visible.
 
+Evaluate coverage for each frozen requirement against its list scope, node identities, omissions and gaps.
+Only a successful relevant read establishing absence supports `not observed`; failed or unknown coverage is
+`unverified`. Evaluate each placement and its distinct instances independently: overlapping joins are ambiguous,
+and surplus at one placement cannot satisfy another. Account for each selected output as mapped, explicitly
+non-applicable or unverified. A missing required node is incomplete coverage. A mismatched independently
+supplied cluster UID makes the overall outcome mismatched; a missing required UID is unverified.
+
 Keep index, native-manifest and config digests distinct. An authenticated selected index supplies the
 expected child for the node platform. A matching runtime index ID supports index-level identity, not an
 independent measurement of that child. A requested index reference alone proves no running identity;
-an observed different native child is still mismatched. Unsupported or ambiguous runtime IDs stay unverified.
+an established different native child or manifest is mismatched. A platform constraint cannot replace the
+observed node platform; a conflicting constraint is mismatched, while a missing node platform or authenticated
+child is unverified. Unsupported or ambiguous runtime IDs stay unverified.
 
 Live image rows and imported AICR snapshot rows have the same meaning: the requested reference, the raw runtime imageID,
-the digest derived from that imageID alone, and the row's gaps. Both set `Digest` only from a `name@digest`
-imageID after stripping an admitted scheme, if present. A bare digest, with or without a scheme, is recorded
+the digest derived from that imageID alone, and the row's gaps. When a container has no observed runtime image ID,
+because it has not started, is pulling, or has an ambiguous status, a live or imported snapshot records one
+`runtime-identity-unavailable` gap if any row has a status other than `observed`. Each row keeps its status. The gap
+does not fail the capture or import, and it does not change coverage, so a live capture whose reads all succeeded
+stays complete. Both set `Digest` only from a `name@digest` imageID after stripping a recognized scheme, if
+present: no scheme, `docker-pullable://`, `containerd://`, `cri-o://`, or `docker://`. A bare digest, with or without a scheme, is recorded
 as the runtime's local config ID and leaves `Digest` empty. The digest kind is recorded as unknown when it
-cannot be established. Live reads do not read registries, so their digest kind stays unknown. Until the
-imageID question is decided, parsed digests remain facts, but comparison requires an exact `repository@digest`,
-optionally prefixed by `docker-pullable://`, as conformance does. Other forms stay unverified.
+cannot be established. Live reads do not read registries, so their digest kind stays unknown. For the proposed observation comparison, admit only
+named `repository@digest` with no scheme or `docker-pullable://`, matching the unchanged conformance
+`validate` admission. Other parsed forms remain facts but are unverified for comparison. A named digest of
+unknown kind that cannot be identified against authenticated known manifests or indexes is unverified.
 
 Observation coverage and artifact matching are different results. Scope, listed objects, absence of
 extras and timestamps remain observation-source claims. A reporter-supplied digest or pass value carries
 no authority. Record the observed kube-system namespace UID and caller-selected target when available; missing imported
 identity/time stays unknown. Compare an expected UID only when independently supplied. Local collection times are not authenticated freshness or replay proof.
+For the proposed comparison, `reporter-asserted` identifies source, not coverage proof. An import with
+undocumented or unknown required scope is unverified, never `not observed` or overall matched. A documented
+import that covers every frozen requirement and has no relevant gaps may report per-requirement matches
+with `reporter-asserted` provenance prominently displayed, but stays unverified for target identity and
+is never an overall match, because the current snapshot projection carries no target UID field; extending
+the projection with a target UID is a proposed follow-up. That remains a descriptive claim relative to the
+reporter, not authenticated capture or freshness.
 
 ### 4. Admit access before collection
 
@@ -153,6 +201,14 @@ The NVKR live client enforces them itself.
 AICR routes need upstream configuration or client injection before reads, and an API that cannot enforce them fails admission. Do not mutate global environment,
 transport or warning handlers. No signing/publication credentials are admitted to this route.
 Live reads refuse to start when signing, publication or the generated qualify step's credentials are present in the environment.
+The current live-admission mapping uses `engine-capability` for these ambient credentials, proxy and
+Kubernetes overrides: this process cannot provide the required isolated read capability. It also refuses
+an effective global logger that defeats request-local log suppression, before collecting private API data;
+the embedding host must enable contextual logging or use a discard logger. The library never changes
+global logging settings. These admission refusals differ from the read-failure codes in §3.
+Server URLs with userinfo, query or fragment components are refused before client construction; safe path
+prefixes remain supported. After client construction, the collection deadline is checked again before
+capture metadata or the caller's clock is used.
 Default reads are bounded get/list operations. Watch, Secret reads, exec, attach, port-forward and proxy are not admitted by default.
 Record the resources and verbs used. Current AICR inventory APIs can read Secrets across namespaces,
 including Argo destination resolution; they need separately admitted access or an upstream bounded API.
@@ -176,6 +232,18 @@ field-allowlisted projection, its projection description and, where permitted, o
 Do not retain raw snapshots, Secret payloads, credentials, kubeconfigs, token-bearing values or provider logs.
 AICR can include ClusterPolicy environment/proxy/repository values; exclude these and unknown fields before
 logging, export or durable capture. The projection is not a byte-exact raw snapshot. Sharing requires a separate field projection.
+
+The proposed operator-host command is `nvkr observe`. It accepts either an explicit pinned live kubeconfig
+and scope or a local `--snapshot`; collection alone needs no Release. `--release` requires `--profile`,
+and `--profile` requires `--release`. The profile supplies the mapping and frozen requirements; a
+mapping-free Release cross-check is deferred. The proposed private descriptive output is text (default)
+or JSON, to stdout or an `observation`-owned private directory with mode `0700` and files mode `0600`.
+It shows source, scope, coverage, gaps, exact selected artifact and digest domain, and separate installation
+and runtime measurement claims. It excludes raw snapshots, kubeconfigs, credentials, raw Pod and Secret payloads,
+ClusterPolicy environment/proxy/repository fields and raw API warning text. A completed diagnostic exits
+zero even for mismatched or unverified outcomes; admission or collection failure returns its coded nonzero
+status, retaining permitted partial facts and gaps on collection failure. This is not a public wire or trust
+protocol, signed report, release gate or qualification result.
 
 ## Consequences
 
@@ -208,15 +276,8 @@ extracted executables use file comparison. Container imageID checks cannot cover
 
 The [feature design](../cluster-observation-and-artifact-attribution.md) records source/API references,
 collection modes, comparison prerequisites, examples and acceptance. Implementation must select and review
-the actual dependency versions and expose collection through the proposed `observation` owner. No CLI, wire schema, signed
-observation protocol or new qualification capability is admitted here.
-
-## Open questions
-
-1. **Runtime imageID forms.** The snapshot reader derives `Digest` only from `name@digest`, optionally prefixed
-   by `containerd://`, `cri-o://`, `docker://` or `docker-pullable://`. Bare digests, with or without a scheme,
-   are local config IDs and leave `Digest` empty. Conformance requires an exact `repository@digest`, optionally
-   prefixed by `docker-pullable://`. Whether the accepted named-reference schemes stay different until the
-   shared OCI classification is extracted.
-2. **Codes for denied, missing and over-budget reads.** ADR-03 has no fitting code for a denied or missing
-   live read or an exhausted byte or request budget. Which ADR-03 code these captures use.
+the actual dependency versions and expose collection through the proposed `observation` owner. The proposed
+comparison and command require this change to be merged and signed off by `njhensley` before implementation. Inspect the `lifecycle` receipt API,
+multi-platform and non-OCI representations and Verification Policy flags before fixing implementation signatures.
+Live wiring also requires the merged, reviewed live collection and shared static kubeconfig admission owners.
+No signed observation protocol or new qualification capability is admitted here.

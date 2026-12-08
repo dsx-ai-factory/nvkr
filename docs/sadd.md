@@ -144,6 +144,10 @@ facts from their optional comparison with selected artifacts. Its [design](clust
 proposes an `observation` owner using AICR Go APIs and sharing NVKR's OCI identity rules. These
 remain unsigned descriptive diagnostics with explicit access and coverage limits. No standalone collector,
 test execution, signed runtime report or qualification capability is implemented.
+The proposed, not implemented comparison consumes a lifecycle-authenticated Release baseline and freezes
+requirements before collection. It evaluates coverage per requirement and distinguishes artifact identity,
+installation attribution and runtime measurement. The proposed `nvkr observe` operator command produces
+private descriptive text or JSON; neither it nor the comparison is a release gate.
 
 ## Assumptions {#assumptions}
 
@@ -527,7 +531,7 @@ hosted execution, registry services, signing or operational release acceptance (
 | Artifact | Producer/packager → consumer | Exact blob or OCI bytes, separate from logical build identity |
 | Release content and evidence | Release/transport owners → verifier | Noncircular exact content subject and typed proof closure |
 | External test outputs | External producer → descriptive consumer | `testresults` owns bounded descriptions/serialization only; no execution, authentication or qualification authority |
-| Diagnostic validation selection | User → `validation` → completed Run | Registered suites bound to exact Run outputs in one TestEnvironment (ADR-24); the legacy profile route keeps separate check-instance/suite/harness selection; `lifecycle` authenticates product and tool publications and exports exact executable members; diagnostic execution cannot issue qualification authority |
+| Diagnostic validation selection | User → `validation` → completed Run | Registered suites bound to exact Run outputs in one TestEnvironment (ADR-24); the legacy `test --validation-config` route keeps separate check-instance/suite/harness selection; `lifecycle` authenticates product and tool publications and exports exact executable members; diagnostic execution cannot issue qualification authority |
 | Authenticated receipts | Owning verifier → authorized operation | Bound to exact subjects, roles, and policy; cannot be recreated by parsing |
 
 All structured identities use ADR-01's canonical codec and named digest families. The codec uses its specified
@@ -609,7 +613,7 @@ milestone specification.
 | M4 release cadence | Immutable manifest and channel discovery | Re-run, concurrent-run and interrupted-publication exercises |
 | Qualified reproduction and authorization | Profile, independent evidence, clearance, status | Two-environment reproduction; exact receipt and complete-release negatives |
 | Integrity under interruption | Owned I/O, explicit durable commit boundaries | Cancellation and recovery scenarios below |
-| Custom-formatted release metadata output (proposed) | A template the deployer owns and pins is filled from the Release and checked against the consumer's schema. CI signs the file after publish and pushes it to the registry by digest by default unless the export opts out. The operator checks the signature and signer before using it | Test files for render, push and verify, and one real signed and pushed Run (see [ADR-33](adr/0033-release-export.md)) |
+| Custom-formatted release metadata output (proposed) | A template the deployer owns and pins is filled from the Release and checked against the consumer's schema. CI signs the file after publish and pushes it to the registry by digest by default unless the export opts out. The operator checks the signature and signer before using it. Rendering, local previews, canonical statements, a private signing call and local-file verify are implemented; hosted signing, push and discovery remain deferred | Contract tests and opt-in cosign interoperation tests exist; acceptance still needs one real signed and pushed Run (see [ADR-33](adr/0033-release-export.md)) |
 
 ## Current support boundary
 

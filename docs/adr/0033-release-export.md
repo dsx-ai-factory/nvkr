@@ -1,10 +1,13 @@
 # ADR-33 — Release export
 
 - **Decision status:** Proposed
-- **Implementation maturity:** Rendering from Release facts, offline schema validation, local preview forms
-  and export-file pinning and capture exist. The live form is contract-tested with fake verifiers only. No
-  external Run has exercised it.
-- **Acceptance-test maturity:** Contract-tested only. No external Run exercises it.
+- **Implementation maturity:** Items #1–#5 are implemented: rendering from Release facts, offline schema
+  validation, local previews, export-file declaration, pinning and Plan capture, canonical statements, an
+  unexported lifecycle signing call and local-file signature verification. The hosted release job (#6),
+  registry push (#8) and registry discovery are not implemented.
+- **Acceptance-test maturity:** Contract-tested only. Tests use fake runners and verifiers; opt-in
+  pinned-cosign tests cover statement preservation and verification against a recorded upstream bundle. No
+  hosted keyless signing or end-to-end export acceptance Run has been recorded.
 - **Deciders:** depohmel, njhensley
 - **Index:** ADR-33 in the consolidated NVKR ADR set. It is tracked in #605.
 - **Relates to:** ADR-01 (digest families), ADR-03 (coded errors), ADR-04 §5 (keyless signing and
@@ -183,7 +186,7 @@ SBOM attachments to their output this way (`pkg/nvkr/delivery/layout.go`). The r
 as a referrer of the file, so the file reference alone finds it. Each re-run adds another bundle for the same
 file. The push keeps go-containerregistry's referrers tag fallback on. The `sha256-<hex>` fallback tag is
 only an index. Verify selects by the file digest and trusts only a bundle that passes the signer check.
-The GHCR acceptance run confirms that the push and lookup work.
+A GHCR acceptance run must confirm that the push and lookup work.
 
 The step prints both references as `oci://<repository>@sha256:<hex>` and writes them to the Run's job summary.
 The NVKR Run record is already final, so they are not added to it. NVKE's `manifestRef` points at the file
@@ -217,16 +220,46 @@ new code is the export job's push step, setting `subject` on the bundle push and
 
 ### 5. The operator verifies before using the file
 
+The implemented command accepts local files only and requires an explicit `--bundle`. The `oci://`
+inputs and referrer discovery described below remain deferred. Stock verification requires Linux and an
+exact cosign executable digest. For offline verification, the operator supplies an independently trusted
+Sigstore root with `--trusted-root PATH --trusted-root-digest sha256:<hex>`. Both are required together;
+a missing or mismatched pin, unreadable root, or root above the 8 MiB limit fails with
+`NVKR-E-UNPINNED-INPUT` before cosign runs. NVKR reads a held snapshot, checks its pin, passes a private
+copy to cosign with `--offline`, and rechecks that copy before accepting verification. The root's schema
+and cryptographic material are validated by cosign. The bundle never selects its own trusted root.
+Without these flags, cosign bootstraps public-good Sigstore trust over the network in a private home.
+The SDK also retains the existing TUF-authenticated bounded verification context; callers cannot replace
+that context's trust snapshot with the local-root option.
+
+The current command is:
+
 ```text
-nvkr release export verify --reference REF --identity ID --issuer ISS --file F [--bundle B] [--out PATH]
+nvkr release export verify --reference REF --identity ID --issuer ISS --file F --bundle B --cosign-digest SHA256 [--trusted-root ROOT --trusted-root-digest SHA256] [--out PATH]
+```
+
+The complete planned form, including registry inputs, is:
+
+```text
+nvkr release export verify --reference REF --identity ID --issuer ISS --file F --cosign-digest SHA256 [--bundle B] [--out PATH]
 ```
 
 This command grants no Release authority. The operator first runs `nvkr release verify` for the same
 reference under their own trust and policy options. Then `release export verify` checks the signature, that
 the signer matches `--identity` and `--issuer`, that the file's SHA-256 matches the statement, and that the
 signed Release is `--reference`. Then it writes the file to stdout or `--out`, and prints the Run and
-attempt on stderr. A failed check writes nothing. A bad signature is `NVKR-E-SIGNATURE-INVALID`, a wrong
-signer is `NVKR-E-UNTRUSTED-SIGNER`, and a wrong file or Release is `NVKR-E-VERIFY-FAILED`.
+attempt on stderr. A failed check writes nothing. With `--out`, the parent directory is opened before
+replacement. A directory sync or close failure after replacement returns an error stating that the output
+was replaced but its durability could not be confirmed; provenance is still printed when stderr permits.
+A bad signature is `NVKR-E-SIGNATURE-INVALID`, a wrong
+signer detected by the post-verification certificate check is `NVKR-E-UNTRUSTED-SIGNER`, and a wrong
+file or Release is `NVKR-E-VERIFY-FAILED`. Cosign itself enforces the operator's identity expression and
+exact OIDC issuer; its rejections, including signer-policy mismatches, return
+`NVKR-E-SIGNATURE-INVALID`. Missing or blank `--identity` or `--issuer` fails with `NVKR-E-USAGE`;
+a malformed nonempty identity expression fails with `NVKR-E-TRUST-POLICY-MISSING` before cosign runs.
+Strict Sigstore v0.3 decoding rejects unknown and
+legacy bundle fields before dispatch, so certificate and payload inspection cannot select another
+bundle format from the one cosign authenticates.
 
 `--file` and `--bundle` each take a local path or a pushed `oci://...@sha256:...` reference. A reference is
 read with `delivery.PullDocumentArtifact`, which checks the media type, the layer digest and the manifest
@@ -312,8 +345,8 @@ output is unverified. Neither signs. `release export` without `--spec` keeps tod
 
 ## Follow-ups
 
-Tracked in #605, in order: render and validate, local preview, Definition and pins, signing and verify, the
-default push, and the CI job. The push adds `exports` to the output names the Plan refuses.
+Tracked in #605: the hosted release job, registry inputs and discovery, and default registry push remain
+follow-ups. The push adds `exports` to the output names the Plan refuses.
 
 - Show the required export repository in the Plan or `run generate` output so the deployer can create the
   package before the first Run.
