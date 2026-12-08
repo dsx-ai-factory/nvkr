@@ -66,23 +66,23 @@ func RequireStaticELFCosign(held *heldfile.File) error {
 	parsed, err := elf.NewFile(held)
 	if err != nil {
 		return e.Wrap(e.CodeEngineCapability, err,
-			"qualified cosign executable is not a supported static ELF binary")
+			"cosign executable is not a supported static ELF binary")
 	}
 	defer func() { _ = parsed.Close() }()
 	for _, program := range parsed.Progs {
 		if program.Type == elf.PT_INTERP {
 			return e.New(e.CodeEngineCapability,
-				"qualified cosign executable has a filesystem-selected dynamic loader; use a static cosign binary")
+				"cosign executable has a filesystem-selected dynamic loader; use a static cosign binary")
 		}
 	}
 	libraries, err := parsed.ImportedLibraries()
 	if err != nil {
 		return e.Wrap(e.CodeEngineCapability, err,
-			"inspecting qualified cosign runtime closure")
+			"inspecting cosign runtime closure")
 	}
 	if len(libraries) != 0 {
 		return e.New(e.CodeEngineCapability,
-			"qualified cosign executable has dynamic library dependencies %q; use a static cosign binary",
+			"cosign executable has dynamic library dependencies %q; use a static cosign binary",
 			strings.Join(libraries, ", "))
 	}
 	return nil
@@ -93,11 +93,11 @@ func RequireStaticELFCosign(held *heldfile.File) error {
 func RunPinned(ctx context.Context, binary, digest string, args, environment []string, stdout, stderr io.Writer) error {
 	if err := heldfile.RequireExecutableSupport(); err != nil {
 		return e.Wrap(e.CodeEngineCapability, err,
-			"qualified OCI cosign execution requires Linux anonymous descriptor execution")
+			"cosign execution requires Linux anonymous descriptor execution")
 	}
 	if !canonical.IsDigest(digest) {
 		return e.New(e.CodeUnpinnedInput,
-			"qualified OCI cosign execution refuses an ambient unpinned executable; configure its exact sha256 digest")
+			"cosign execution refuses an ambient unpinned executable; configure its exact sha256 digest")
 	}
 	executable, cleanup, err := Executable(ctx, binary, digest)
 	if err != nil {
@@ -111,10 +111,10 @@ func RunPinned(ctx context.Context, binary, digest string, args, environment []s
 
 func contextError(ctx context.Context) error {
 	if ctx == nil {
-		return e.New(e.CodeUsage, "qualified signing requires a context")
+		return e.New(e.CodeUsage, "cosign operation requires a context")
 	}
 	if err := ctx.Err(); err != nil {
-		return e.Wrap(e.CodeTimeout, err, "qualified signing canceled")
+		return e.Wrap(e.CodeTimeout, err, "cosign operation canceled")
 	}
 	return nil
 }

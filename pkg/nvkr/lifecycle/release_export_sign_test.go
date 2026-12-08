@@ -34,7 +34,7 @@ func TestSignReleaseExportPreRunRefusals(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			file := []byte("release: example\n")
 			statement := exportTestStatement(file)
-			identity, issuer, digest := exportTestIdentity, exportTestIssuer, ""
+			identity, issuer, digest := exportTestIdentity, "https://token.actions.githubusercontent.com", ""
 			ctx := t.Context()
 			switch tc.name {
 			case "invalid statement":
@@ -61,11 +61,11 @@ func TestSignReleaseExportPreRunRefusals(t *testing.T) {
 			}
 			calls := 0
 			runner := sign.EnvRunnerFunc(func(context.Context, string, []string, []string, io.Writer, io.Writer) error { calls++; return nil })
-			workspace := t.TempDir()
+			workspace := filepath.Join(t.TempDir(), "absent")
 			bundle, err := signReleaseExportWith(ctx, runner, "cosign", digest, identity, issuer, statement, file, workspace)
 			requireLifecycleCode(t, err, tc.code)
 			entries, readErr := os.ReadDir(workspace)
-			if readErr != nil || len(entries) != 0 || calls != 0 || bundle != nil {
+			if !errors.Is(readErr, os.ErrNotExist) || len(entries) != 0 || calls != 0 || bundle != nil {
 				t.Fatalf("entries=%v read=%v calls=%d bundle=%d", entries, readErr, calls, len(bundle))
 			}
 		})
@@ -76,7 +76,7 @@ func TestSignReleaseExportPreRunRefusals(t *testing.T) {
 		code = e.CodeEngineCapability
 	}
 	// The stock wrapper refuses before even trying to create a private directory.
-	bundle, err := signReleaseExport(t.Context(), "cosign", "", exportTestIdentity, exportTestIssuer, exportTestStatement(file), file, "/nonexistent/export-workspace")
+	bundle, err := signReleaseExport(t.Context(), "cosign", "", exportTestIdentity, "https://token.actions.githubusercontent.com", exportTestStatement(file), file, "/nonexistent/export-workspace")
 	requireLifecycleCode(t, err, code)
 	if bundle != nil {
 		t.Fatal("stock admission refusal returned a bundle")
@@ -122,7 +122,7 @@ func TestSignReleaseExport(t *testing.T) {
 			if tc.name == "wrong signer" {
 				identity = "other@example.invalid"
 			}
-			want := exportTestBundle(t, payload, identity, exportTestIssuer)
+			want := exportTestBundle(t, payload, identity, "https://token.actions.githubusercontent.com")
 			workspace := t.TempDir()
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -156,12 +156,12 @@ func TestSignReleaseExport(t *testing.T) {
 					return nil
 				}
 				attempts++
-				if len(args) != 10 {
+				if len(args) != 12 {
 					t.Fatalf("unexpected argv: %q", args)
 				}
 				out, input := args[4], args[6]
 				paths = append(paths, out)
-				golden := []string{"attest-blob", "--yes", "--new-bundle-format", "--bundle", out, "--statement", input, "--hash", sign.ReleaseExportSubjectSHA256(file), "artifact"}
+				golden := []string{"attest-blob", "--yes", "--new-bundle-format", "--bundle", out, "--statement", input, "--hash", sign.ReleaseExportSubjectSHA256(file), "--oidc-provider", "github-actions", "artifact"}
 				if !slices.Equal(args, golden) {
 					t.Fatalf("argv=%q want=%q", args, golden)
 				}
@@ -206,7 +206,7 @@ func TestSignReleaseExport(t *testing.T) {
 				exportTestWrite(t, out, want)
 				return nil
 			})
-			bundle, err := signReleaseExportWith(ctx, runner, "cosign", "", exportTestIdentity, exportTestIssuer, statement, file, workspace)
+			bundle, err := signReleaseExportWith(ctx, runner, "cosign", "", exportTestIdentity, "https://token.actions.githubusercontent.com", statement, file, workspace)
 			if tc.code == "" {
 				if err != nil || !bytes.Equal(bundle, want) {
 					t.Fatalf("bundle mismatch=%v err=%v", !bytes.Equal(bundle, want), err)
@@ -249,11 +249,13 @@ func TestSignReleaseExportAdmitsBeforeInspectingInputs(t *testing.T) {
 	}
 	// An unadmitted stock signer must win over an invalid statement and a file
 	// that does not match its subject.
-	_, err := signReleaseExport(t.Context(), "cosign", "", exportTestIdentity, exportTestIssuer, statement, append(file, 'x'), t.TempDir())
+	_, err := signReleaseExport(t.Context(), "cosign", "", exportTestIdentity, "https://token.actions.githubusercontent.com", statement, append(file, 'x'), t.TempDir())
 	requireLifecycleCode(t, err, code)
 }
 
 func TestSignReleaseExportKeepsToolFailureCodes(t *testing.T) {
+	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_URL", "https://oidc.example.invalid/synthetic")
+	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "synthetic")
 	for _, tc := range []struct {
 		name   string
 		runErr error
@@ -266,7 +268,7 @@ func TestSignReleaseExportKeepsToolFailureCodes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			file := []byte("release: example\n")
 			runner := sign.EnvRunnerFunc(func(context.Context, string, []string, []string, io.Writer, io.Writer) error { return tc.runErr })
-			_, err := signReleaseExportWith(t.Context(), runner, "cosign", "", exportTestIdentity, exportTestIssuer, exportTestStatement(file), file, t.TempDir())
+			_, err := signReleaseExportWith(t.Context(), runner, "cosign", "", exportTestIdentity, "https://token.actions.githubusercontent.com", exportTestStatement(file), file, t.TempDir())
 			requireLifecycleCode(t, err, tc.want)
 		})
 	}

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"mime"
+	"net/http"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/empty"
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 	"github.com/google/go-containerregistry/pkg/v1/static"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 )
@@ -74,6 +76,14 @@ func PushDocumentArtifactWithSubject(ctx context.Context, repository, mediaType 
 	if err := remote.Write(ref, image, registryOptions(ctx, options)...); err != nil {
 		return ref.Name(), registryPublishError(ctx, err, "publishing document transport")
 	}
+	if subject != nil {
+		// Write skips an existing digest, including its failed fallback update.
+		// Put replays the exact manifest and lets the pinned client reconcile its
+		// subject index without reimplementing the referrers protocol.
+		if err := remote.Put(ref, image, registryOptions(ctx, options)...); err != nil {
+			return ref.Name(), registryPublishError(ctx, err, "reconciling document referrers")
+		}
+	}
 	return ref.Name(), nil
 }
 
@@ -107,7 +117,7 @@ func PullDocumentArtifactWithSubject(ctx context.Context, reference, mediaType s
 	}
 	descriptor, err := remote.Get(ref, registryOptions(ctx, options)...)
 	if err != nil {
-		return nil, classifyContext(ctx, e.Wrap(e.CodeUnavailable, err, "fetching document manifest"))
+		return nil, classifyContext(ctx, documentFetchError(err, "fetching document manifest"))
 	}
 	if len(descriptor.Manifest) > 1<<20 || digestBytes(descriptor.Manifest) != ref.DigestStr() || descriptor.MediaType != types.OCIManifestSchema1 {
 		return nil, e.New(e.CodeVerifyFailed, "document manifest differs from its pinned identity")
@@ -125,15 +135,15 @@ func PullDocumentArtifactWithSubject(ctx context.Context, reference, mediaType s
 	}
 	layer, err := remote.Layer(ref.Context().Digest(manifest.Layers[0].Digest.String()), registryOptions(ctx, options)...)
 	if err != nil {
-		return nil, classifyContext(ctx, e.Wrap(e.CodeUnavailable, err, "fetching document payload"))
+		return nil, classifyContext(ctx, documentFetchError(err, "fetching document payload"))
 	}
 	stream, err := layer.Compressed()
 	if err != nil {
-		return nil, classifyContext(ctx, e.Wrap(e.CodeUnavailable, err, "opening document payload"))
+		return nil, classifyContext(ctx, documentFetchError(err, "opening document payload"))
 	}
 	raw, readErr := io.ReadAll(io.LimitReader(stream, manifest.Layers[0].Size+1))
 	if err := errors.Join(readErr, stream.Close()); err != nil {
-		return nil, classifyContext(ctx, e.Wrap(e.CodeUnavailable, err, "reading document payload"))
+		return nil, classifyContext(ctx, documentFetchError(err, "reading document payload"))
 	}
 	if int64(len(raw)) != manifest.Layers[0].Size || digestBytes(raw) != manifest.Layers[0].Digest.String() {
 		return nil, e.New(e.CodeVerifyFailed, "document payload differs from descriptor")
@@ -225,4 +235,13 @@ func validateDocumentMediaType(mediaType string) error {
 		return e.New(e.CodeUsage, "document transport requires a canonical media type")
 	}
 	return nil
+}
+
+func documentFetchError(err error, message string) error {
+	code := e.CodeUnavailable
+	var response *transport.Error
+	if errors.As(err, &response) && (response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden) {
+		code = e.CodeFetchFailed
+	}
+	return e.Wrap(code, err, "%s", message)
 }

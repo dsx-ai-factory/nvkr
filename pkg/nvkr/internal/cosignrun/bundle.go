@@ -54,14 +54,14 @@ type BundleOptions struct {
 	// Arguments rebuilds the argv and fresh bundle path for the one-based attempt.
 	Arguments func(attempt int) (args []string, bundlePath string, err error)
 	// Unchanged rechecks the private input immediately after each invocation.
-	Unchanged func() error
+	Unchanged func(context.Context) error
 	// Keyed disables retries and suppresses subprocess diagnostics in the message.
 	Keyed bool
 	// KeyedFailure is the failure message used for an explicit-key invocation.
 	KeyedFailure string
 	// PreserveToolCodes returns a coded tool failure from Run (for example an
 	// unpinned or unsupported executable) unchanged instead of classifying it as
-	// a signature rejection. The SBOM path leaves it false.
+	// a signature rejection.
 	PreserveToolCodes bool
 }
 
@@ -78,7 +78,10 @@ func CreateBundle(ctx context.Context, options BundleOptions) (string, error) {
 		}
 		var stdout, stderr OutputBuffer
 		runErr := options.Run(ctx, args, options.Environment, &stdout, &stderr)
-		predicateErr := options.Unchanged()
+		if err := contextError(ctx); err != nil {
+			return "", err
+		}
+		predicateErr := options.Unchanged(ctx)
 		if err := contextError(ctx); err != nil {
 			return "", err
 		}
@@ -112,7 +115,7 @@ func CreateBundle(ctx context.Context, options BundleOptions) (string, error) {
 		case <-timer.C:
 		}
 	}
-	return "", e.New(e.CodeInternal, "SBOM attestation exhausted its attempt bound")
+	return "", e.New(e.CodeInternal, "attestation exhausted its attempt bound")
 }
 
 // RekorEntryConflict recognizes only the pinned cosign Rekor entry-creation

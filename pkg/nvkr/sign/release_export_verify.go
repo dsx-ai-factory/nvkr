@@ -195,30 +195,32 @@ func selectReleaseExportVerification(raw []byte) (releaseExportVerificationSelec
 	if err := protojson.Unmarshal(raw, &parsed); err != nil {
 		return selection, e.Wrap(e.CodeSignatureInvalid, err, "decoding strict release export bundle")
 	}
-	var bundle struct {
-		MediaType string `json:"mediaType"`
-		DSSE      struct {
-			PayloadType string `json:"payloadType"`
-			Payload     string `json:"payload"`
-		} `json:"dsseEnvelope"`
-		VerificationMaterial struct {
-			Certificate struct {
-				RawBytes string `json:"rawBytes"`
-			} `json:"certificate"`
-			PublicKey json.RawMessage `json:"publicKey"`
-		} `json:"verificationMaterial"`
+	// Protobuf treats null oneof alternatives as absent. Keep the keyless-only
+	// wire contract strict even for an explicitly null public-key alternative.
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); err != nil {
+		return selection, e.Wrap(e.CodeSignatureInvalid, err, "reading bundle field presence")
 	}
-	if err := json.Unmarshal(raw, &bundle); err != nil {
-		return selection, e.Wrap(e.CodeSignatureInvalid, err, "decoding release export bundle")
+	for _, name := range []string{"verificationMaterial", "verification_material"} {
+		if material, ok := top[name]; ok {
+			var members map[string]json.RawMessage
+			if err := json.Unmarshal(material, &members); err != nil {
+				return selection, e.Wrap(e.CodeSignatureInvalid, err, "reading verification-material fields")
+			}
+			for _, key := range []string{"publicKey", "public_key"} {
+				if _, ok := members[key]; ok {
+					return selection, e.New(e.CodeSignatureInvalid, "release export verification requires keyless certificate material")
+				}
+			}
+		}
 	}
-	if bundle.MediaType != sbom.BundleMediaType || bundle.DSSE.PayloadType != "application/vnd.in-toto+json" ||
-		bundle.VerificationMaterial.Certificate.RawBytes == "" || len(bundle.VerificationMaterial.PublicKey) != 0 {
+	envelope := parsed.GetDsseEnvelope()
+	certificate := parsed.GetVerificationMaterial().GetCertificate()
+	if parsed.GetMediaType() != sbom.BundleMediaType || envelope.GetPayloadType() != "application/vnd.in-toto+json" ||
+		len(certificate.GetRawBytes()) == 0 {
 		return selection, e.New(e.CodeSignatureInvalid, "release export verification requires a keyless Sigstore v0.3 DSSE bundle")
 	}
-	payload, err := base64.StdEncoding.DecodeString(bundle.DSSE.Payload)
-	if err != nil {
-		return selection, e.Wrap(e.CodeSignatureInvalid, err, "decoding release export bundle payload")
-	}
+	payload := envelope.GetPayload()
 	if err := canonical.ValidateJSONDocument(payload); err != nil {
 		return selection, e.Wrap(e.CodeSignatureInvalid, err, "invalid release export bundle payload")
 	}

@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/google/go-containerregistry/pkg/name"
@@ -94,7 +95,13 @@ func TestDocumentSubjectRoundTrip(t *testing.T) {
 			}
 			if !api {
 				tag := strings.Replace(subject.Digest, ":", "-", 1)
-				resp, err := http.Get(server.URL + "/v2/exports/install/manifests/" + tag)
+				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+				defer cancel()
+				request, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/v2/exports/install/manifests/"+tag, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				resp, err := http.DefaultClient.Do(request)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -295,6 +302,121 @@ func TestExportGenericRegistryAuthority(t *testing.T) {
 			assertRegistryCode(t, err, e.CodeTrustPolicyMissing)
 			if probe.calls != 0 {
 				t.Fatal("out-of-scope request reached registry")
+			}
+		})
+	}
+}
+
+func TestDocumentSubjectFallbackRecovery(t *testing.T) {
+	handler := registry.New(registry.Logger(log.New(io.Discard, "", 0)), registry.WithReferrersSupport(false))
+	denyFallback := true
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if denyFallback && r.Method == http.MethodPut && strings.Contains(r.URL.Path, "/manifests/sha256-") {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	opts := RegistryOptions{PlainHTTP: true, Anonymous: true}
+	repo := strings.TrimPrefix(server.URL, "http://") + "/exports/install"
+	fileRef, err := PushDocumentArtifact(t.Context(), repo, "application/test", []byte("file"), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject, err := DescribeDocumentArtifact([]byte("file"), "application/test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempted, err := PushDocumentArtifactWithSubject(t.Context(), repo, "application/bundle", []byte("bundle"), &subject, opts)
+	assertRegistryCode(t, err, e.CodeRegistryAuthFailed)
+	// The immutable manifest survived the failed fallback update.
+	ref, err := name.NewDigest(attempted, name.Insecure)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := remote.Head(ref, registryOptions(t.Context(), opts)...); err != nil {
+		t.Fatal(err)
+	}
+	denyFallback = false
+	got, err := PushDocumentArtifactWithSubject(t.Context(), repo, "application/bundle", []byte("bundle"), &subject, opts)
+	if err != nil || got != attempted {
+		t.Fatalf("retry=%s error=%v", got, err)
+	}
+	refs, err := DocumentReferrers(t.Context(), fileRef, "application/bundle", "predicate", 32, opts)
+	if err != nil || !slices.Equal(refs, []string{got}) {
+		t.Fatalf("unrepaired fallback=%v error=%v", refs, err)
+	}
+}
+
+func TestDocumentReadEndpointBounds(t *testing.T) {
+	for _, tc := range []struct {
+		path   string
+		size   int
+		reject bool
+	}{
+		{"/v2/team/referrers/exports/install/blobs/sha256:abc", 5 << 20, false},
+		{"/v2/team/manifests/exports/install/blobs/sha256:abc", 5 << 20, false},
+		{"/v2/team/referrers/exports/install/manifests/sha256:abc", 2 << 20, true},
+		{"/v2/team/manifests/exports/install/referrers/sha256:abc", 5 << 20, true},
+		{"/v2/team/manifests/exports/install/manifests/sha256-abc", 3 << 20, false},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			tr := documentReadTransport{base: documentTestTransport(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), ContentLength: int64(tc.size), Body: io.NopCloser(strings.NewReader(strings.Repeat("x", tc.size)))}, nil
+			})}
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://registry.example.invalid"+tc.path, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, err := tr.RoundTrip(req)
+			if resp != nil {
+				defer resp.Body.Close()
+			}
+			if tc.reject {
+				assertRegistryCode(t, err, e.CodeSignatureInvalid)
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+type documentTestTransport func(*http.Request) (*http.Response, error)
+
+func (f documentTestTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestExportGitLabRegistryAuthority(t *testing.T) {
+	scope := &RegistryAuthority{RegistryHost: "registry.gitlab.com", TokenEndpoint: "https://gitlab.com/jwt/auth", Repositories: []string{"registry.gitlab.com/group/project/exports/install"}}
+	for _, tc := range []struct {
+		name, endpoint string
+		allowed        bool
+	}{
+		{"admitted token realm", "https://gitlab.com/jwt/auth?service=container_registry&scope=repository%3Agroup%2Fproject%2Fexports%2Finstall%3Apush%2Cpull", true},
+		{"foreign token realm", "https://attacker.invalid/jwt/auth?service=container_registry&scope=repository%3Agroup%2Fproject%2Fexports%2Finstall%3Apush%2Cpull", false},
+		{"sibling scope", "https://gitlab.com/jwt/auth?service=container_registry&scope=repository%3Agroup%2Fproject%2Fother%3Apush%2Cpull", false},
+		{"wrong service", "https://gitlab.com/jwt/auth?service=other&scope=repository%3Agroup%2Fproject%2Fexports%2Finstall%3Apush%2Cpull", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			probe := &registryAuthorityProbe{}
+			request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, tc.endpoint, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request.Header.Set("Authorization", "Basic synthetic")
+			response, err := newHTTPSRegistryTransport(probe, scope).RoundTrip(request)
+			if response != nil {
+				_ = response.Body.Close()
+			}
+			if tc.allowed {
+				if err != nil || probe.calls != 1 {
+					t.Fatalf("calls=%d error=%v", probe.calls, err)
+				}
+			} else {
+				assertRegistryCode(t, err, e.CodeTrustPolicyMissing)
+				if probe.calls != 0 {
+					t.Fatal("credentials escaped the selected realm and repository")
+				}
 			}
 		})
 	}

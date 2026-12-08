@@ -209,7 +209,7 @@ same exact root under an independently accepted policy before treating the downl
 
 ## Verify a signed export file
 
-`release export verify` grants no Release authority and reads no registry. First run
+`release export verify` grants no Release authority. Local file and bundle inputs read no registry. First run
 `nvkr release verify` for the same reference under your own trust and policy options.
 Stock verification requires Linux and an exact cosign executable digest (`--cosign-digest`).
 For offline verification, add `--trusted-root trusted_root.json --trusted-root-digest "$TRUSTED_ROOT_DIGEST"`.
@@ -225,13 +225,20 @@ bin/nvkr release export verify --reference "$RELEASE_REF" \
   --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST" --out verified-export.yaml
 ```
 
-All five of `--reference`, `--identity`, `--issuer`, `--file` and `--bundle` are required
+`--reference`, `--identity`, `--issuer` and `--file` are required
 after `verify`; flags set on the parent `export` command are rejected. `--timeout` defaults
 to one hour and must be positive. Output writes may block beyond that deadline. Output is plain:
 success writes the verified file bytes
 to stdout, or atomically to `--out` with no stdout, then prints `Run: <url>` and
 `Attempt: <n>` on stderr. Failed verification writes no file bytes and preserves an existing
-output file. Registry file references and bundle discovery are outside this local-file command.
+output file.
+
+`--file` and `--bundle` also accept digest-pinned `oci://repository@sha256:...` references.
+`--bundle` is required for a local file. With an OCI file, omit it to discover subject-linked
+Sigstore bundles within ADR-04's bounds; verification prints the winning bundle reference too.
+Registry inputs use the ambient keychain, or `--anonymous` to opt out; `--plain-http` selects
+an explicit development registry. These inputs and discovery read the registry even with offline
+Sigstore trust configured.
 
 ## Export a complete release description
 

@@ -28,6 +28,7 @@ func TestReleaseExportSigningBoundary(t *testing.T) {
 		dir   string // empty means all module imports, including test files
 	}{
 		{"cosignrun importers", releaseExportImportViolations, ""},
+		{"statement bundle references", releaseExportStatementBundleViolations, "module references"},
 		{"sign exports", releaseExportSignViolations, "pkg/nvkr/sign"},
 		{"lifecycle reachability", releaseExportLifecycleViolations, "pkg/nvkr/lifecycle"},
 	} {
@@ -45,7 +46,7 @@ func TestReleaseExportSigningBoundary(t *testing.T) {
 }
 
 // releaseExportSources gives every parsed file a module-relative filename. The
-// module walk includes tests; the two package scans include only non-test files.
+// import walk includes tests; the reference and package scans exclude them.
 func releaseExportSources(root, dir string, fset *token.FileSet) ([]*ast.File, error) {
 	var files []*ast.File
 	parse := func(name string, mode parser.Mode) error {
@@ -63,6 +64,23 @@ func releaseExportSources(root, dir string, fset *token.FileSet) ([]*ast.File, e
 		}
 		files = append(files, file)
 		return nil
+	}
+	if dir == "module references" {
+		for _, tree := range []string{"cmd", "client", "pkg", "internal"} {
+			err := filepath.WalkDir(filepath.Join(root, tree), func(name string, entry fs.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				if !entry.IsDir() && strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
+					return parse(name, 0)
+				}
+				return nil
+			})
+			if err != nil {
+				return nil, err
+			}
+		}
+		return files, nil
 	}
 	if dir != "" {
 		entries, err := os.ReadDir(filepath.Join(root, dir))
@@ -95,6 +113,34 @@ func releaseExportSources(root, dir string, fset *token.FileSet) ([]*ast.File, e
 		return nil
 	})
 	return files, err
+}
+
+// Conservatively reject every reference by name, including method values and
+// expressions, outside the primitive declaration and the lifecycle entry-point file.
+func releaseExportStatementBundleViolations(fset *token.FileSet, files []*ast.File) []string {
+	var violations []string
+	for _, file := range files {
+		name := fset.PositionFor(file.Pos(), false).Filename
+		if strings.HasSuffix(name, "_test.go") || name == releaseExportSignerFile {
+			continue
+		}
+		var primitiveDeclaration *ast.Ident
+		if name == "pkg/nvkr/sign/release_export.go" {
+			for _, declaration := range file.Decls {
+				if f, ok := declaration.(*ast.FuncDecl); ok && f.Name.Name == "CreateStatementBundle" {
+					primitiveDeclaration = f.Name
+				}
+			}
+		}
+		ast.Inspect(file, func(node ast.Node) bool {
+			if ident, ok := node.(*ast.Ident); ok && ident.Name == "CreateStatementBundle" && ident != primitiveDeclaration {
+				violations = append(violations, fmt.Sprintf("%s: CreateStatementBundle reference outside signing boundary", fset.PositionFor(ident.Pos(), false)))
+			}
+			return true
+		})
+	}
+	slices.Sort(violations)
+	return violations
 }
 
 func releaseExportImportViolations(fset *token.FileSet, files []*ast.File) []string {
@@ -250,7 +296,7 @@ func releaseExportLifecycleViolations(fset *token.FileSet, files []*ast.File) []
 				if decl.Body != nil {
 					bodies = append(bodies, body{name, decl.Body})
 				}
-				if decl.Name.IsExported() {
+				if decl.Name.IsExported() || name == "init" {
 					roots = append(roots, root{decl.Name, functionName(decl), decl.Recv == nil && name == "SignHostedReleaseExport"})
 				}
 				for _, sink := range sinks {
@@ -272,9 +318,7 @@ func releaseExportLifecycleViolations(fset *token.FileSet, files []*ast.File) []
 				for _, spec := range decl.Specs {
 					value := spec.(*ast.ValueSpec)
 					for _, name := range value.Names {
-						if name.IsExported() {
-							roots = append(roots, root{name, name.Name, false})
-						}
+						roots = append(roots, root{name, name.Name, false})
 						if _, ok := graph[name.Name]; !ok {
 							graph[name.Name] = nil
 						}
@@ -308,7 +352,11 @@ func releaseExportLifecycleViolations(fset *token.FileSet, files []*ast.File) []
 		}
 		for _, sink := range append(slices.Clone(sinks), "CreateStatementBundle") {
 			if releaseExportReaches(graph, root.name.Name, sink, map[string]bool{}) {
-				violations = append(violations, fmt.Sprintf("%s: exported %s reaches %s; only SignHostedReleaseExport may reach release-export signing", fset.PositionFor(root.name.Pos(), false), root.display, sink))
+				kind := "exported"
+				if !root.name.IsExported() {
+					kind = "initializer"
+				}
+				violations = append(violations, fmt.Sprintf("%s: %s %s reaches %s; only SignHostedReleaseExport may reach release-export signing", fset.PositionFor(root.name.Pos(), false), kind, root.display, sink))
 			}
 		}
 	}
@@ -359,6 +407,12 @@ func signReleaseExportWith() {}
 		want    string // a violation fragment; empty requires no violations
 		file    string // offending filename, whose physical line must be reported
 	}{
+		{"sign forwarding method", releaseExportStatementBundleViolations, []source{{signFile, "package sign\nfunc (*X) Forward(input, digest, dir string) { s.CreateStatementBundle(input, digest, dir) }"}}, "CreateStatementBundle reference", signFile + ":2:"},
+		{"command statement call", releaseExportStatementBundleViolations, []source{{"cmd/nvkr/leak.go", "package p\nfunc leak() { s.CreateStatementBundle() }"}}, "CreateStatementBundle reference", "cmd/nvkr/leak.go:2:"},
+		{"client statement method value", releaseExportStatementBundleViolations, []source{{"client/v1/leak.go", "package p\nvar leak = s.CreateStatementBundle"}}, "CreateStatementBundle reference", "client/v1/leak.go:2:"},
+		{"other package statement call", releaseExportStatementBundleViolations, []source{{"pkg/nvkr/other/leak.go", "package p\nfunc leak() { s.CreateStatementBundle() }"}}, "CreateStatementBundle reference", "pkg/nvkr/other/leak.go:2:"},
+		{"internal statement call", releaseExportStatementBundleViolations, []source{{"internal/architecture/leak.go", "package p\nfunc leak() { s.CreateStatementBundle() }"}}, "CreateStatementBundle reference", "internal/architecture/leak.go:2:"},
+		{"allowed statement references", releaseExportStatementBundleViolations, []source{{releaseExportSignerFile, "package lifecycle\nfunc f() { s.CreateStatementBundle() }"}, {signFile, "package sign\nfunc CreateStatementBundle() {}"}, {"cmd/nvkr/leak_test.go", "package p\nfunc f() { s.CreateStatementBundle() }"}}, "", ""},
 		{"command importer", releaseExportImportViolations, []source{{"cmd/nvkr/leak.go", seamImport}}, "cosignrun import", "cmd/nvkr/leak.go:2:"},
 		{"client importer", releaseExportImportViolations, []source{{"client/v1/leak.go", seamImport}}, "cosignrun import", "client/v1/leak.go:2:"},
 		{"lifecycle test importer", releaseExportImportViolations, []source{{"pkg/nvkr/lifecycle/release_export_sign_test.go", seamImport}}, "cosignrun import", "pkg/nvkr/lifecycle/release_export_sign_test.go:2:"},
@@ -384,6 +438,8 @@ func signReleaseExportWith() {}
 		{"extra API", releaseExportSignViolations, []source{{signFile, signAPI + "func NewReleaseExport() {}"}}, "unreviewed release-export API", signFile + ":11:"},
 		{"verify must be method", releaseExportSignViolations, []source{{signFile, strings.Replace(signAPI, "(*X) VerifyReleaseExport", "VerifyReleaseExport", 1)}}, "unreviewed release-export API: func VerifyReleaseExport", signFile + ":10:"},
 		{"missing API", releaseExportSignViolations, []source{{signFile, strings.Replace(signAPI, "func (*X) VerifyReleaseExport() {}", "", 1)}}, "missing release-export API: method VerifyReleaseExport", "pkg/nvkr/sign:1:"},
+		{"init signing", releaseExportLifecycleViolations, []source{{releaseExportSignerFile, signer + "func init() { signReleaseExport() }"}}, "initializer init reaches signReleaseExport", releaseExportSignerFile + ":4:"},
+		{"private initializer signing", releaseExportLifecycleViolations, []source{{releaseExportSignerFile, signer + "var start = func() { signReleaseExportWith() }()"}}, "initializer start reaches signReleaseExportWith", releaseExportSignerFile + ":4:"},
 		{"hosted root absent", releaseExportLifecycleViolations, []source{{releaseExportSignerFile, signer}}, "", ""},
 		{"hosted root allowed", releaseExportLifecycleViolations, []source{{releaseExportSignerFile, signer}, {lifecycleFile, "package lifecycle\nfunc SignHostedReleaseExport() { signReleaseExport() }"}}, "", ""},
 		{"exported function", releaseExportLifecycleViolations, []source{{releaseExportSignerFile, signer}, {lifecycleFile, "package lifecycle\nfunc Leak() { signReleaseExport() }"}}, "exported Leak reaches signReleaseExport", lifecycleFile + ":2:"},

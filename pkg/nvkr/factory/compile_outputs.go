@@ -160,11 +160,18 @@ func selectedTools(definition authored.Definition, environment authored.Environm
 	}
 	if definition.SBOMTool != "" {
 		platforms := map[string]bool{}
-		if environment.UtilityContainers == nil {
+		hasNonDiskOutput := false
+		for _, output := range definition.Outputs {
+			if output.Format != authored.OutputDiskImage {
+				hasNonDiskOutput = true
+				break
+			}
+		}
+		if environment.UtilityContainers == nil && (environment.GitLab == nil || hasNonDiskOutput) {
 			platforms[environment.UtilityPlatform] = true
 		}
 		for _, output := range definition.Outputs {
-			if environment.UtilityContainers != nil && output.Format == authored.OutputDiskImage {
+			if (environment.UtilityContainers != nil || environment.GitLab != nil) && output.Format == authored.OutputDiskImage {
 				continue
 			}
 			for _, target := range nativeOutputSelections(output) {

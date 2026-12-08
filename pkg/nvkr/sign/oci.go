@@ -63,7 +63,7 @@ const (
 	PredicatePathPlaceholder = "${NVKR_PREDICATE_FILE}"
 
 	maxOCIPredicateBytes int64 = 4 << 20
-	maxCosignOutputBytes int64 = 8 << 20
+	maxCosignOutputBytes       = cosignrun.MaxOutputBytes
 	dockerConfigDirName        = "docker"
 	dockerConfigFileName       = "config.json"
 )
@@ -762,7 +762,7 @@ func (s *CosignOCISigner) verifyAndCapture(ctx context.Context, subject Subject,
 // capture runs one cosign subcommand and returns its stdout, mapping a non-zero
 // exit to the crypto-gate error code.
 func (s *CosignOCISigner) capture(ctx context.Context, args, environment []string) ([]byte, error) {
-	var stdout, stderr cosignOutputBuffer
+	var stdout, stderr cosignrun.OutputBuffer
 	err := withBoundedBundleVerification(ctx, args, func(args []string) error {
 		if len(args) > 0 && args[0] == "verify-blob-attestation" && !slices.Contains(args, "--trusted-root") {
 			workspace, cleanup, err := newPrivateWorkspace("nvkr-cosign-tuf-*")
@@ -783,30 +783,10 @@ func (s *CosignOCISigner) capture(ctx context.Context, args, environment []strin
 	if err != nil {
 		return nil, err
 	}
-	if stdout.exceeded || stderr.exceeded {
+	if stdout.Exceeded() || stderr.Exceeded() {
 		return nil, e.New(e.CodeSignatureInvalid, "cosign %s produced an oversized report", args[0])
 	}
 	return stdout.Bytes(), nil
-}
-
-// Bound memory while the subprocess is writing, including a registry-controlled
-// stream of bundles. A misbehaving injected runner cannot suppress the limit.
-type cosignOutputBuffer struct {
-	buffer   bytes.Buffer
-	exceeded bool
-}
-
-func (b *cosignOutputBuffer) Bytes() []byte  { return b.buffer.Bytes() }
-func (b *cosignOutputBuffer) String() string { return b.buffer.String() }
-
-func (b *cosignOutputBuffer) Write(p []byte) (int, error) {
-	remaining := int(maxCosignOutputBytes) - b.buffer.Len()
-	if len(p) > remaining {
-		b.exceeded = true
-		n, _ := b.buffer.Write(p[:remaining])
-		return n, io.ErrShortWrite
-	}
-	return b.buffer.Write(p)
 }
 
 // detectVersion is a best-effort introspection of the cosign build actually in

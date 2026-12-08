@@ -84,12 +84,12 @@ func TestCreateBundle(t *testing.T) {
 			message: "[NVKR-E-SIGNATURE-INVALID] cosign attest-blob produced an oversized report"},
 		{name: "oversized stderr wins over run error", oversizeStderr: true, failures: 3, diagnostic: conflictDiagnostic, wantRuns: 1, wantArguments: 1, code: e.CodeSignatureInvalid,
 			message: "[NVKR-E-SIGNATURE-INVALID] cosign attest-blob produced an oversized report"},
-		{name: "nil context", nilContext: true, code: e.CodeUsage, message: "[NVKR-E-USAGE] qualified signing requires a context"},
-		{name: "cancel before start", cancelBefore: true, code: e.CodeTimeout, message: "[NVKR-E-TIMEOUT] qualified signing canceled: context canceled"},
+		{name: "nil context", nilContext: true, code: e.CodeUsage, message: "[NVKR-E-USAGE] cosign operation requires a context"},
+		{name: "cancel before start", cancelBefore: true, code: e.CodeTimeout, message: "[NVKR-E-TIMEOUT] cosign operation canceled: context canceled"},
 		{name: "cancel after run wins over unchanged", cancelAfterRun: true, unchanged: true, failures: 3, wantRuns: 1, wantArguments: 1, code: e.CodeTimeout,
-			message: "[NVKR-E-TIMEOUT] qualified signing canceled: context canceled"},
+			message: "[NVKR-E-TIMEOUT] cosign operation canceled: context canceled"},
 		{name: "cancel during backoff", cancelBackoff: true, failures: 3, diagnostic: conflictDiagnostic, wantRuns: 1, wantArguments: 1, wantElapsed: 100 * time.Millisecond, code: e.CodeTimeout,
-			message: "[NVKR-E-TIMEOUT] qualified signing canceled: context canceled"},
+			message: "[NVKR-E-TIMEOUT] cosign operation canceled: context canceled"},
 		{name: "arguments error", arguments: true, wantArguments: 1, code: e.CodeTrustPolicyMissing, message: "[NVKR-E-TRUST-POLICY-MISSING] missing key"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -145,7 +145,10 @@ func TestCreateBundle(t *testing.T) {
 						}
 						return nil
 					},
-					Unchanged: func() error {
+					Unchanged: func(gotCtx context.Context) error {
+						if gotCtx != ctx {
+							t.Fatal("recheck context changed")
+						}
 						rechecks++
 						if rechecks != runs {
 							t.Fatal("input not rechecked immediately after run")
@@ -165,7 +168,7 @@ func TestCreateBundle(t *testing.T) {
 				if tc.arguments && err != argumentsErr || tc.unchanged && !tc.cancelAfterRun && err != unchangedErr {
 					t.Fatal("callback error identity changed")
 				}
-				if runs != tc.wantRuns || arguments != tc.wantArguments || rechecks != runs || time.Since(started) != tc.wantElapsed {
+				if runs != tc.wantRuns || arguments != tc.wantArguments || rechecks != runs-boolInt(tc.cancelAfterRun) || time.Since(started) != tc.wantElapsed {
 					t.Fatalf("runs=%d arguments=%d rechecks=%d elapsed=%v; want runs=%d arguments=%d elapsed=%v", runs, arguments, rechecks, time.Since(started), tc.wantRuns, tc.wantArguments, tc.wantElapsed)
 				}
 				if err != nil && path != "" || err == nil && path != fmt.Sprintf("bundle-%d.json", runs) {
@@ -217,10 +220,17 @@ func TestCreateBundlePreserveToolCodes(t *testing.T) {
 			_, err := CreateBundle(t.Context(), BundleOptions{
 				Run:               func(context.Context, []string, []string, io.Writer, io.Writer) error { return tc.runErr },
 				Arguments:         func(int) ([]string, string, error) { return []string{"attest-blob"}, "out.json", nil },
-				Unchanged:         func() error { return nil },
+				Unchanged:         func(context.Context) error { return nil },
 				PreserveToolCodes: tc.preserve,
 			})
 			requireCode(t, err, tc.want)
 		})
 	}
+}
+
+func boolInt(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
 }
