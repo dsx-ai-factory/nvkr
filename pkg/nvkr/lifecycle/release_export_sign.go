@@ -8,8 +8,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,7 +15,6 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/cosignrun"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sign"
 )
 
@@ -58,36 +55,15 @@ func signReleaseExportWith(ctx context.Context, runner sign.CommandRunner, cosig
 	if err := writeReleaseExportStatement(ctx, input, exact); err != nil {
 		return nil, err
 	}
-	output, err := cosignrun.CreateBundle(ctx, cosignrun.BundleOptions{
-		Run: func(ctx context.Context, args, environment []string, stdout, stderr io.Writer) error {
-			if envRunner, ok := runner.(sign.EnvCommandRunner); ok {
-				return envRunner.RunEnv(ctx, cosign, args, environment, stdout, stderr)
-			}
-			if runner != nil {
-				switch runner.(type) {
-				case sign.ExecRunner, *sign.ExecRunner:
-				default:
-					return runner.Run(ctx, cosign, args, stdout, stderr)
-				}
-			}
-			return cosignrun.RunPinned(ctx, cosign, cosignDigest, args, environment, stdout, stderr)
-		},
-		Environment:       cosignrun.RegistryScrubbedEnvironment(os.Environ(), ""),
-		PreserveToolCodes: true,
-		Arguments: func(attempt int) ([]string, string, error) {
-			out := filepath.Join(private, fmt.Sprintf("bundle-%d.json", attempt))
-			return []string{"attest-blob", "--yes", "--new-bundle-format", "--bundle", out, "--statement", input, "--hash", statement.Subject[0].Digest.SHA256, "artifact"}, out, nil
-		},
-		Unchanged: func() error {
-			got, err := readReleaseExportFile(ctx, input, int64(len(exact)), e.CodeSignatureInvalid)
-			if err != nil {
-				return e.Wrap(e.CodeSignatureInvalid, err, "rechecking private release export statement")
-			}
-			if !bytes.Equal(got, exact) {
-				return e.New(e.CodeSignatureInvalid, "private release export statement changed while cosign was running")
-			}
-			return nil
-		},
+	output, err := signer.CreateStatementBundle(ctx, input, statement.Subject[0].Digest.SHA256, private, func() error {
+		got, err := readReleaseExportFile(ctx, input, int64(len(exact)), e.CodeSignatureInvalid)
+		if err != nil {
+			return e.Wrap(e.CodeSignatureInvalid, err, "rechecking private release export statement")
+		}
+		if !bytes.Equal(got, exact) {
+			return e.New(e.CodeSignatureInvalid, "private release export statement changed while cosign was running")
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err

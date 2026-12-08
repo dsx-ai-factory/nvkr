@@ -19,6 +19,14 @@ const (
 	maxReleaseExportBundleBytes = 8 << 20
 )
 
+// ReleaseExportVerificationOptions configures local export verification. Local
+// trust is optional; when selected, both the root path and its independent pin
+// are mandatory. Without it cosign bootstraps public-good trust online.
+type ReleaseExportVerificationOptions struct {
+	ConsumerOptions
+	Trust sign.ReleaseExportVerificationTrust
+}
+
 // ReleaseExportVerification contains the exact authenticated file and its export
 // provenance. It grants no Release authority.
 type ReleaseExportVerification struct {
@@ -28,17 +36,17 @@ type ReleaseExportVerification struct {
 
 // VerifyReleaseExport authenticates a local bundle for the exact file and Release
 // under the caller's keyless signer policy, without registry discovery.
-func VerifyReleaseExport(ctx context.Context, reference, identity, issuer string, file, bundle []byte, options ConsumerOptions) (sign.ReleaseExportPredicate, error) {
+func VerifyReleaseExport(ctx context.Context, reference, identity, issuer string, file, bundle []byte, options ReleaseExportVerificationOptions) (sign.ReleaseExportPredicate, error) {
 	return verifyReleaseExportWith(ctx, nil, reference, identity, issuer, file, bundle, options)
 }
 
-func verifyReleaseExportWith(ctx context.Context, runner sign.CommandRunner, reference, identity, issuer string, file, bundle []byte, options ConsumerOptions) (sign.ReleaseExportPredicate, error) {
+func verifyReleaseExportWith(ctx context.Context, runner sign.CommandRunner, reference, identity, issuer string, file, bundle []byte, options ReleaseExportVerificationOptions) (sign.ReleaseExportPredicate, error) {
 	signer, ctx, cancel, err := admitReleaseExportVerification(ctx, runner, identity, issuer, options)
 	if err != nil {
 		return sign.ReleaseExportPredicate{}, err
 	}
 	defer cancel()
-	statement, err := signer.VerifyReleaseExport(ctx, file, bundle, reference)
+	statement, err := signer.VerifyReleaseExport(ctx, file, bundle, reference, options.Trust)
 	if err != nil {
 		return sign.ReleaseExportPredicate{}, err
 	}
@@ -47,11 +55,11 @@ func verifyReleaseExportWith(ctx context.Context, runner sign.CommandRunner, ref
 
 // VerifyReleaseExportFiles admits verification before reading bounded regular
 // local files. A failure returns no file bytes or predicate.
-func VerifyReleaseExportFiles(ctx context.Context, reference, identity, issuer, filePath, bundlePath string, options ConsumerOptions) (ReleaseExportVerification, error) {
+func VerifyReleaseExportFiles(ctx context.Context, reference, identity, issuer, filePath, bundlePath string, options ReleaseExportVerificationOptions) (ReleaseExportVerification, error) {
 	return verifyReleaseExportFilesWith(ctx, nil, reference, identity, issuer, filePath, bundlePath, options)
 }
 
-func verifyReleaseExportFilesWith(ctx context.Context, runner sign.CommandRunner, reference, identity, issuer, filePath, bundlePath string, options ConsumerOptions) (ReleaseExportVerification, error) {
+func verifyReleaseExportFilesWith(ctx context.Context, runner sign.CommandRunner, reference, identity, issuer, filePath, bundlePath string, options ReleaseExportVerificationOptions) (ReleaseExportVerification, error) {
 	signer, ctx, cancel, err := admitReleaseExportVerification(ctx, runner, identity, issuer, options)
 	if err != nil {
 		return ReleaseExportVerification{}, err
@@ -65,7 +73,7 @@ func verifyReleaseExportFilesWith(ctx context.Context, runner sign.CommandRunner
 	if err != nil {
 		return ReleaseExportVerification{}, err
 	}
-	statement, err := signer.VerifyReleaseExport(ctx, file, bundle, reference)
+	statement, err := signer.VerifyReleaseExport(ctx, file, bundle, reference, options.Trust)
 	if err != nil {
 		return ReleaseExportVerification{}, err
 	}
@@ -86,7 +94,7 @@ func newReleaseExportSigner(runner sign.CommandRunner, cosign, digest, identity,
 	return signer, nil
 }
 
-func admitReleaseExportVerification(ctx context.Context, runner sign.CommandRunner, identity, issuer string, options ConsumerOptions) (*sign.CosignOCISigner, context.Context, context.CancelFunc, error) {
+func admitReleaseExportVerification(ctx context.Context, runner sign.CommandRunner, identity, issuer string, options ReleaseExportVerificationOptions) (*sign.CosignOCISigner, context.Context, context.CancelFunc, error) {
 	if err := releaseExportContextError(ctx); err != nil {
 		return nil, nil, nil, err
 	}

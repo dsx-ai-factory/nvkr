@@ -102,7 +102,7 @@ func releaseExportImportViolations(fset *token.FileSet, files []*ast.File) []str
 	for _, file := range files {
 		name := fset.PositionFor(file.Pos(), false).Filename
 		allowed := strings.HasPrefix(name, "pkg/nvkr/sign/") ||
-			strings.HasPrefix(name, "pkg/nvkr/internal/cosignrun/") || name == releaseExportSignerFile
+			strings.HasPrefix(name, "pkg/nvkr/internal/cosignrun/")
 		for _, spec := range file.Imports {
 			importPath, err := strconv.Unquote(spec.Path.Value)
 			if err != nil {
@@ -122,14 +122,15 @@ func releaseExportSignViolations(fset *token.FileSet, files []*ast.File) []strin
 	// Inventory names containing ReleaseExport, distinguishing functions from
 	// methods. Statement.Validate and Statement.Canonical do not match that name.
 	allowed := map[string]string{
-		"ReleaseExportPredicateType": "const",
-		"ReleaseExportStatement":     "type",
-		"ReleaseExportSubject":       "type",
-		"ReleaseExportSHA256":        "type",
-		"ReleaseExportPredicate":     "type",
-		"ReleaseExportSubjectSHA256": "func",
-		"DecodeReleaseExportPayload": "func",
-		"VerifyReleaseExport":        "method",
+		"ReleaseExportPredicateType":     "const",
+		"ReleaseExportStatement":         "type",
+		"ReleaseExportSubject":           "type",
+		"ReleaseExportSHA256":            "type",
+		"ReleaseExportPredicate":         "type",
+		"ReleaseExportVerificationTrust": "type",
+		"ReleaseExportSubjectSHA256":     "func",
+		"DecodeReleaseExportPayload":     "func",
+		"VerifyReleaseExport":            "method",
 	}
 	seen := map[string]bool{}
 	var violations []string
@@ -169,9 +170,7 @@ func releaseExportSignViolations(fset *token.FileSet, files []*ast.File) []strin
 					kind = "method"
 				}
 				check(decl.Name, kind)
-				if decl.Recv != nil {
-					checkSigningParams(decl.Name, decl.Type.Params)
-				}
+				checkSigningParams(decl.Name, decl.Type.Params)
 			case *ast.GenDecl:
 				for _, spec := range decl.Specs {
 					switch spec := spec.(type) {
@@ -225,13 +224,20 @@ func releaseExportLifecycleViolations(fset *token.FileSet, files []*ast.File) []
 	// Bare names intentionally merge methods across receivers. This is a source
 	// reference guard, not a call graph: function values, selectors, closures,
 	// shadowed names, and package-variable initializer chains all count.
-	graph := map[string][]string{}
+	// Treat the low-level signer primitive as a sink too: an exported lifecycle
+	// wrapper must not bypass the private export signing entry point.
+	graph := map[string][]string{"CreateStatementBundle": nil}
 	type body struct {
 		name string
 		node ast.Node
 	}
 	var bodies []body
-	var roots []*ast.FuncDecl
+	type root struct {
+		name    *ast.Ident
+		display string
+		exempt  bool
+	}
+	var roots []root
 	var violations []string
 	for _, file := range files {
 		for _, decl := range file.Decls {
@@ -245,7 +251,7 @@ func releaseExportLifecycleViolations(fset *token.FileSet, files []*ast.File) []
 					bodies = append(bodies, body{name, decl.Body})
 				}
 				if decl.Name.IsExported() {
-					roots = append(roots, decl)
+					roots = append(roots, root{decl.Name, functionName(decl), decl.Recv == nil && name == "SignHostedReleaseExport"})
 				}
 				for _, sink := range sinks {
 					if !strings.EqualFold(name, sink) {
@@ -266,6 +272,9 @@ func releaseExportLifecycleViolations(fset *token.FileSet, files []*ast.File) []
 				for _, spec := range decl.Specs {
 					value := spec.(*ast.ValueSpec)
 					for _, name := range value.Names {
+						if name.IsExported() {
+							roots = append(roots, root{name, name.Name, false})
+						}
 						if _, ok := graph[name.Name]; !ok {
 							graph[name.Name] = nil
 						}
@@ -294,12 +303,12 @@ func releaseExportLifecycleViolations(fset *token.FileSet, files []*ast.File) []
 	}
 	for _, root := range roots {
 		// The future hosted entry point is allowed, but need not exist yet.
-		if root.Recv == nil && root.Name.Name == "SignHostedReleaseExport" {
+		if root.exempt {
 			continue
 		}
-		for _, sink := range sinks {
-			if releaseExportReaches(graph, root.Name.Name, sink, map[string]bool{}) {
-				violations = append(violations, fmt.Sprintf("%s: exported %s reaches %s; only SignHostedReleaseExport may reach release-export signing", fset.PositionFor(root.Name.Pos(), false), functionName(root), sink))
+		for _, sink := range append(slices.Clone(sinks), "CreateStatementBundle") {
+			if releaseExportReaches(graph, root.name.Name, sink, map[string]bool{}) {
+				violations = append(violations, fmt.Sprintf("%s: exported %s reaches %s; only SignHostedReleaseExport may reach release-export signing", fset.PositionFor(root.name.Pos(), false), root.display, sink))
 			}
 		}
 	}
@@ -331,7 +340,7 @@ const ReleaseExportPredicateType = "predicate"
 type ReleaseExportStatement struct{}
 type ReleaseExportSubject struct{}
 type ReleaseExportSHA256 struct{}
-type ReleaseExportPredicate struct{}
+type ReleaseExportPredicate struct{}; type ReleaseExportVerificationTrust struct{}
 func ReleaseExportSubjectSHA256() {}
 func DecodeReleaseExportPayload() {}
 type X struct{}
@@ -353,16 +362,19 @@ func signReleaseExportWith() {}
 		{"command importer", releaseExportImportViolations, []source{{"cmd/nvkr/leak.go", seamImport}}, "cosignrun import", "cmd/nvkr/leak.go:2:"},
 		{"client importer", releaseExportImportViolations, []source{{"client/v1/leak.go", seamImport}}, "cosignrun import", "client/v1/leak.go:2:"},
 		{"lifecycle test importer", releaseExportImportViolations, []source{{"pkg/nvkr/lifecycle/release_export_sign_test.go", seamImport}}, "cosignrun import", "pkg/nvkr/lifecycle/release_export_sign_test.go:2:"},
+		{"private lifecycle importer", releaseExportImportViolations, []source{{releaseExportSignerFile, seamImport}}, "cosignrun import", releaseExportSignerFile + ":2:"},
 		{"other lifecycle importer", releaseExportImportViolations, []source{{lifecycleFile, seamImport}}, "cosignrun import", lifecycleFile + ":2:"},
 		{"similar sign path", releaseExportImportViolations, []source{{"pkg/nvkr/signing/leak.go", seamImport}}, "cosignrun import", "pkg/nvkr/signing/leak.go:2:"},
 		{"allowed importers", releaseExportImportViolations, []source{
 			{signFile, seamImport}, {"pkg/nvkr/sign/release_export_test.go", seamImport},
-			{"pkg/nvkr/internal/cosignrun/run_test.go", seamImport}, {releaseExportSignerFile, seamImport},
+			{"pkg/nvkr/internal/cosignrun/run_test.go", seamImport},
 		}, "", ""},
 		{"exact sign API", releaseExportSignViolations, []source{{signFile, signAPI}}, "", ""},
 		{"signing method", releaseExportSignViolations, []source{{signFile, signAPI + "func (*X) SignReleaseExport(s ReleaseExportStatement) {}"}}, "sign exports release-export signing name", signFile + ":11:"},
 		{"signing parameter", releaseExportSignViolations, []source{{signFile, signAPI + "func (*X) Sign(s ReleaseExportStatement) {}"}}, "signing method Sign takes", signFile + ":11:"},
 		{"attestation pointer parameter", releaseExportSignViolations, []source{{signFile, signAPI + "func (*X) Attest(s *ReleaseExportStatement) {}"}}, "signing method Attest takes", signFile + ":11:"},
+		{"top-level attestation parameter", releaseExportSignViolations, []source{{signFile, signAPI + "func Attest(s ReleaseExportStatement) {}"}}, "signing method Attest takes", signFile + ":11:"},
+		{"unrelated signing function", releaseExportSignViolations, []source{{signFile, signAPI + "func Attest(s string) {}"}}, "", ""},
 		{"interface signing method", releaseExportSignViolations, []source{{signFile, signAPI + "type Y interface { SignReleaseExport() }"}}, "sign exports release-export signing name", signFile + ":11:"},
 		{"interface signing parameter", releaseExportSignViolations, []source{{signFile, signAPI + "type Y interface { Sign(s *ReleaseExportStatement) }"}}, "signing method Sign takes", signFile + ":11:"},
 		{"signing function", releaseExportSignViolations, []source{{signFile, signAPI + "func SIGNReleaseExport() {}"}}, "sign exports release-export signing name", signFile + ":11:"},
@@ -377,6 +389,10 @@ func signReleaseExportWith() {}
 		{"exported function", releaseExportLifecycleViolations, []source{{releaseExportSignerFile, signer}, {lifecycleFile, "package lifecycle\nfunc Leak() { signReleaseExport() }"}}, "exported Leak reaches signReleaseExport", lifecycleFile + ":2:"},
 		{"exported method", releaseExportLifecycleViolations, []source{{releaseExportSignerFile, signer}, {lifecycleFile, "package lifecycle\ntype X struct{}\nfunc (*X) Leak() { signReleaseExportWith() }"}}, "exported (*X).Leak reaches signReleaseExportWith", lifecycleFile + ":3:"},
 		{"function value", releaseExportLifecycleViolations, []source{{releaseExportSignerFile, signer}, {lifecycleFile, "package lifecycle\nfunc Leak() { _ = signReleaseExport }"}}, "exported Leak reaches signReleaseExport", lifecycleFile + ":2:"},
+		{"exported primitive wrapper", releaseExportLifecycleViolations, []source{{releaseExportSignerFile, signer}, {lifecycleFile, "package lifecycle\nfunc Leak() { s.CreateStatementBundle() }"}}, "exported Leak reaches CreateStatementBundle", lifecycleFile + ":2:"},
+		{"exported primitive variable", releaseExportLifecycleViolations, []source{{releaseExportSignerFile, signer}, {lifecycleFile, "package lifecycle\nvar Export = s.CreateStatementBundle"}}, "exported Export reaches CreateStatementBundle", lifecycleFile + ":2:"},
+		{"exported function variable", releaseExportLifecycleViolations, []source{{releaseExportSignerFile, signer}, {lifecycleFile, "package lifecycle\nvar Export = signReleaseExport"}}, "exported Export reaches signReleaseExport", lifecycleFile + ":2:"},
+		{"hosted variable is not exempt", releaseExportLifecycleViolations, []source{{releaseExportSignerFile, signer}, {lifecycleFile, "package lifecycle\nvar SignHostedReleaseExport = signReleaseExport"}}, "exported SignHostedReleaseExport reaches signReleaseExport", lifecycleFile + ":2:"},
 		{"initializer chain and closure", releaseExportLifecycleViolations, []source{{releaseExportSignerFile, signer}, {lifecycleFile, "package lifecycle\nvar a = signReleaseExport\nvar b = func() { a() }\nfunc Leak() { b() }"}}, "exported Leak reaches signReleaseExport", lifecycleFile + ":4:"},
 		{"bare method names", releaseExportLifecycleViolations, []source{{releaseExportSignerFile, signer}, {lifecycleFile, "package lifecycle\ntype X struct{}\nfunc (*X) helper() { signReleaseExport() }\nfunc Leak() { x.helper() }"}}, "exported Leak reaches signReleaseExport", lifecycleFile + ":4:"},
 		{"duplicate method names merge", releaseExportLifecycleViolations, []source{{releaseExportSignerFile, signer}, {lifecycleFile, "package lifecycle\ntype X struct{}\ntype Y struct{}\nfunc (*X) helper() { signReleaseExport() }\nfunc (*Y) helper() {}\nfunc Leak() { y.helper() }"}}, "exported Leak reaches signReleaseExport", lifecycleFile + ":6:"},

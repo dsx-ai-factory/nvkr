@@ -5,15 +5,21 @@ package sign
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/cosignrun"
 	"github.com/google/go-containerregistry/pkg/name"
 )
 
@@ -132,4 +138,41 @@ func DecodeReleaseExportPayload(payload []byte) (ReleaseExportStatement, error) 
 		return ReleaseExportStatement{}, e.New(e.CodeVerifyFailed, "release export payload is not canonical")
 	}
 	return statement, nil
+}
+
+// CreateStatementBundle invokes keyless attest-blob for a private statement
+// pathname. The caller owns the workspace and exact-input recheck. The returned
+// path is untrusted output, not an authenticated statement or Release receipt;
+// callers must authenticate its exact payload and signer before accepting it.
+func (s *CosignOCISigner) CreateStatementBundle(ctx context.Context, input, digestHex, workspace string, unchanged func() error) (string, error) {
+	if err := contextError(ctx); err != nil {
+		return "", err
+	}
+	if s == nil || s.runner == nil {
+		return "", e.New(e.CodeInternal, "statement signer is not initialized")
+	}
+	if err := s.admit(); err != nil {
+		return "", err
+	}
+	if s.keyTrust != nil {
+		return "", e.New(e.CodeEngineCapability, "statement bundle creation requires a keyless signer")
+	}
+	if !canonical.IsDigest("sha256:"+digestHex) || unchanged == nil {
+		return "", e.New(e.CodeUsage, "statement bundle creation requires an exact SHA-256 and input recheck")
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 3*time.Minute)
+		defer cancel()
+	}
+	return cosignrun.CreateBundle(ctx, cosignrun.BundleOptions{
+		Run:               s.run,
+		Environment:       ociCosignEnvironment(os.Environ(), ""),
+		PreserveToolCodes: true,
+		Arguments: func(attempt int) ([]string, string, error) {
+			output := filepath.Join(workspace, fmt.Sprintf("bundle-%d.json", attempt))
+			return []string{"attest-blob", "--yes", "--new-bundle-format", "--bundle", output, "--statement", input, "--hash", digestHex, "artifact"}, output, nil
+		},
+		Unchanged: unchanged,
+	})
 }

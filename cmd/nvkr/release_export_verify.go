@@ -12,10 +12,11 @@ import (
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sign"
 	"github.com/urfave/cli/v2"
 )
 
-type releaseExportVerifyOperation func(context.Context, string, string, string, string, string, lifecycle.ConsumerOptions) (lifecycle.ReleaseExportVerification, error)
+type releaseExportVerifyOperation func(context.Context, string, string, string, string, string, lifecycle.ReleaseExportVerificationOptions) (lifecycle.ReleaseExportVerification, error)
 
 func releaseExportVerifyCmd() *cli.Command {
 	return releaseExportVerifyCmdWithOperation(lifecycle.VerifyReleaseExportFiles)
@@ -26,18 +27,23 @@ func releaseExportVerifyCmdWithOperation(verify releaseExportVerifyOperation) *c
 		Name: "verify", Usage: "verify a local signed export file without granting Release authority",
 		Description: "This command grants no Release authority. First run nvkr release verify for the same reference under the operator's own trust and policy. It reads no registry; --file and --bundle must be local files.",
 		Flags: append([]cli.Flag{
-			&cli.StringFlag{Name: "reference", Usage: "required signed Release repository@sha256:digest"},
-			&cli.StringFlag{Name: "identity", Usage: "required regular expression matching the accepted signing identity"},
-			&cli.StringFlag{Name: "issuer", Usage: "required accepted signing certificate OIDC issuer"},
-			&cli.StringFlag{Name: "file", Usage: "required local export file"},
-			&cli.StringFlag{Name: "bundle", Usage: "required local Sigstore bundle"},
+			&cli.StringFlag{Name: "reference", Required: true, Usage: "signed Release repository@sha256:digest"},
+			&cli.StringFlag{Name: "identity", Required: true, Usage: "regular expression matching the accepted signing identity"},
+			&cli.StringFlag{Name: "issuer", Required: true, Usage: "accepted signing certificate OIDC issuer"},
+			&cli.StringFlag{Name: "file", Required: true, Usage: "local export file"},
+			&cli.StringFlag{Name: "bundle", Required: true, Usage: "local Sigstore bundle"},
 			&cli.StringFlag{Name: "out", Usage: "write verified file bytes atomically to this path instead of stdout"},
+			&cli.StringFlag{Name: "trusted-root", Usage: "independently trusted local Sigstore root for offline verification (requires --trusted-root-digest)"},
+			&cli.StringFlag{Name: "trusted-root-digest", Usage: "independently accepted SHA-256 pin of the local Sigstore root"},
 			&cli.StringFlag{Name: "cosign", Usage: "cosign executable used for signature verification"},
 			&cli.StringFlag{Name: "cosign-digest", Usage: "expected SHA-256 digest of the cosign executable"},
-			&cli.DurationFlag{Name: "timeout", Value: time.Hour, Usage: "bound export verification and output; must be positive"},
+			&cli.DurationFlag{Name: "timeout", Value: time.Hour, Usage: "bound export verification; output writes may block beyond the deadline; must be positive"},
 		}, commandPresentationFlags()...),
 		Action: func(c *cli.Context) error {
 			for _, parent := range c.Lineage()[1:] {
+				if parent.Command == nil || (parent.Command.Name != "release" && parent.Command.Name != "export") {
+					continue
+				}
 				if names := parent.LocalFlagNames(); len(names) != 0 {
 					return e.New(e.CodeUsage, "--%s cannot be set on a parent of release export verify", names[0])
 				}
@@ -55,15 +61,21 @@ func releaseExportVerifyCmdWithOperation(verify releaseExportVerifyOperation) *c
 				return e.New(e.CodeUsage, "release export verify takes flags only and requires a positive --timeout")
 			}
 			if ui := c.String("ui"); ui != "" && ui != "plain" && ui != "auto" {
-				return e.New(e.CodeUsage, "release export verify requires plain presentation (--ui)")
+				return e.New(e.CodeUsage, "--ui must be plain or auto for release export verify")
 			}
 			if c.IsSet("out") && strings.TrimSpace(c.String("out")) == "" {
 				return e.New(e.CodeUsage, "--out requires a path")
 			}
+			if c.IsSet("trusted-root") || c.IsSet("trusted-root-digest") {
+				if strings.TrimSpace(c.String("trusted-root")) == "" || strings.TrimSpace(c.String("trusted-root-digest")) == "" {
+					return e.New(e.CodeUnpinnedInput, "offline export verification requires --trusted-root and --trusted-root-digest")
+				}
+			}
 			ctx, cancel := context.WithTimeout(c.Context, c.Duration("timeout"))
 			defer cancel()
-			result, err := verify(ctx, c.String("reference"), c.String("identity"), c.String("issuer"), c.String("file"), c.String("bundle"), lifecycle.ConsumerOptions{
-				CosignBinary: c.String("cosign"), CosignDigest: c.String("cosign-digest"), Timeout: c.Duration("timeout"),
+			result, err := verify(ctx, c.String("reference"), c.String("identity"), c.String("issuer"), c.String("file"), c.String("bundle"), lifecycle.ReleaseExportVerificationOptions{
+				ConsumerOptions: lifecycle.ConsumerOptions{CosignBinary: c.String("cosign"), CosignDigest: c.String("cosign-digest"), Timeout: c.Duration("timeout")},
+				Trust:           sign.ReleaseExportVerificationTrust{TrustedRootPath: c.String("trusted-root"), TrustedRootDigest: c.String("trusted-root-digest")},
 			})
 			if err != nil {
 				return err

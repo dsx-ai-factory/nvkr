@@ -31,7 +31,15 @@ func releaseExportCosignBinary(t *testing.T) string {
 	if binary == "" {
 		t.Skip("set NVKR_TEST_COSIGN_BINARY to the pinned cosign executable")
 	}
-	return binary
+	resolved, err := exec.LookPath(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, err = filepath.Abs(resolved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resolved
 }
 
 func releaseExportDirectRunner(binary string) EnvRunnerFunc {
@@ -145,13 +153,13 @@ func TestReleaseExportVerifyArgvAgainstUpstreamAttestation(t *testing.T) {
 		_, err := signer.VerifyReleaseExport(t.Context(), file, mutated, reference)
 		requireSignCode(t, err, e.CodeSignatureInvalid)
 	})
-	t.Run("other signer is untrusted after cosign authenticates the bundle", func(t *testing.T) {
+	t.Run("other signer is rejected by cosign policy", func(t *testing.T) {
 		other, err := NewCosignOCISigner(CosignOCIOptions{Identity: `^https://github\.com/example/other$`, Issuer: aicrIssuer, Runner: releaseExportDirectRunner(binary)})
 		if err != nil {
 			t.Fatal(err)
 		}
 		_, err = other.VerifyReleaseExport(t.Context(), file, raw, reference)
-		requireSignCode(t, err, e.CodeUntrustedSigner)
+		requireSignCode(t, err, e.CodeSignatureInvalid)
 	})
 }
 

@@ -211,6 +211,11 @@ same exact root under an independently accepted policy before treating the downl
 
 `release export verify` grants no Release authority and reads no registry. First run
 `nvkr release verify` for the same reference under your own trust and policy options.
+Stock verification requires Linux and an exact cosign executable digest (`--cosign-digest`).
+For offline verification, add `--trusted-root trusted_root.json --trusted-root-digest "$TRUSTED_ROOT_DIGEST"`.
+Obtain the root and its exact SHA-256 pin independently of the export bundle. Both flags are required
+together; the root is snapshotted with an 8 MiB limit and a wrong pin fails before cosign runs.
+Without these flags, cosign may need network access to bootstrap public-good Sigstore trust roots.
 Then verify the local export file and its local Sigstore bundle:
 
 ```sh
@@ -222,7 +227,8 @@ bin/nvkr release export verify --reference "$RELEASE_REF" \
 
 All five of `--reference`, `--identity`, `--issuer`, `--file` and `--bundle` are required
 after `verify`; flags set on the parent `export` command are rejected. `--timeout` defaults
-to one hour and must be positive. Output is plain: success writes the verified file bytes
+to one hour and must be positive. Output writes may block beyond that deadline. Output is plain:
+success writes the verified file bytes
 to stdout, or atomically to `--out` with no stdout, then prints `Run: <url>` and
 `Attempt: <n>` on stderr. Failed verification writes no file bytes and preserves an existing
 output file. Registry file references and bundle discovery are outside this local-file command.

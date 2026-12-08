@@ -62,7 +62,7 @@ func TestReleaseExportVerifyMissingRequiredFlags(t *testing.T) {
 					flags[index*2+1] = " \t "
 				}
 				var out, stderr bytes.Buffer
-				app := releaseExportVerifyTestApp(t, func(context.Context, string, string, string, string, string, lifecycle.ConsumerOptions) (lifecycle.ReleaseExportVerification, error) {
+				app := releaseExportVerifyTestApp(t, func(context.Context, string, string, string, string, string, lifecycle.ReleaseExportVerificationOptions) (lifecycle.ReleaseExportVerification, error) {
 					t.Fatal("missing flag started verification")
 					return lifecycle.ReleaseExportVerification{}, nil
 				}, &out, &stderr)
@@ -92,13 +92,13 @@ func TestReleaseExportVerifyAdmission(t *testing.T) {
 		{"zero timeout", nil, []string{"--timeout", "0"}, "--timeout"},
 		{"negative timeout", nil, []string{"--timeout", "-1s"}, "--timeout"},
 		{"extra positional", nil, []string{"extra"}, "flags only"},
-		{"tui", nil, []string{"--ui", "tui"}, "plain presentation"},
-		{"unknown ui", nil, []string{"--ui", "unknown"}, "plain presentation"},
+		{"tui", nil, []string{"--ui", "tui"}, "--ui must be plain or auto"},
+		{"unknown ui", nil, []string{"--ui", "unknown"}, "--ui must be plain or auto"},
 		{"blank output", nil, []string{"--out", " \t"}, "--out"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out, stderr bytes.Buffer
-			app := releaseExportVerifyTestApp(t, func(context.Context, string, string, string, string, string, lifecycle.ConsumerOptions) (lifecycle.ReleaseExportVerification, error) {
+			app := releaseExportVerifyTestApp(t, func(context.Context, string, string, string, string, string, lifecycle.ReleaseExportVerificationOptions) (lifecycle.ReleaseExportVerification, error) {
 				t.Fatal("invalid usage started verification")
 				return lifecycle.ReleaseExportVerification{}, nil
 			}, &out, &stderr)
@@ -123,6 +123,7 @@ func TestReleaseExportVerifySuccess(t *testing.T) {
 		{"stdout defaults without parent reference", false, time.Hour, nil},
 		{"atomic file with overrides", true, 23 * time.Second, []string{"--timeout", "23s", "--cosign", "/tools/cosign", "--cosign-digest", "sha256:" + strings.Repeat("b", 64), "--ui", "plain"}},
 		{"auto stays plain", false, time.Hour, []string{"--ui", "auto"}},
+		{"offline trust selection", false, time.Hour, []string{"--trusted-root", "root.json", "--trusted-root-digest", "sha256:" + strings.Repeat("c", 64)}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := []byte("verified: bytes\n\x00")
@@ -137,15 +138,18 @@ func TestReleaseExportVerifySuccess(t *testing.T) {
 			}
 			defer func() { _ = held.Close() }()
 			calls := 0
-			app := releaseExportVerifyTestApp(t, func(ctx context.Context, reference, identity, issuer, file, bundle string, options lifecycle.ConsumerOptions) (lifecycle.ReleaseExportVerification, error) {
+			app := releaseExportVerifyTestApp(t, func(ctx context.Context, reference, identity, issuer, file, bundle string, options lifecycle.ReleaseExportVerificationOptions) (lifecycle.ReleaseExportVerification, error) {
 				calls++
 				flags := releaseExportVerifyTestFlags()
 				if reference != flags[1] || identity != flags[3] || issuer != flags[5] || file != flags[7] || bundle != flags[9] {
 					t.Fatalf("wrong verification inputs: %q %q %q %q %q", reference, identity, issuer, file, bundle)
 				}
-				wantOptions := lifecycle.ConsumerOptions{Timeout: tc.timeout}
+				wantOptions := lifecycle.ReleaseExportVerificationOptions{ConsumerOptions: lifecycle.ConsumerOptions{Timeout: tc.timeout}}
 				if tc.fileOut {
 					wantOptions.CosignBinary, wantOptions.CosignDigest = tc.flags[3], tc.flags[5]
+				}
+				if tc.name == "offline trust selection" {
+					wantOptions.Trust = sign.ReleaseExportVerificationTrust{TrustedRootPath: tc.flags[1], TrustedRootDigest: tc.flags[3]}
 				}
 				if !reflect.DeepEqual(options, wantOptions) {
 					t.Fatalf("options=%+v want=%+v", options, wantOptions)
@@ -206,7 +210,7 @@ func TestReleaseExportVerifyFailurePreservesCodeAndOutput(t *testing.T) {
 					}
 				}
 				failure := e.New(code, "verification rejected")
-				app := releaseExportVerifyTestApp(t, func(context.Context, string, string, string, string, string, lifecycle.ConsumerOptions) (lifecycle.ReleaseExportVerification, error) {
+				app := releaseExportVerifyTestApp(t, func(context.Context, string, string, string, string, string, lifecycle.ReleaseExportVerificationOptions) (lifecycle.ReleaseExportVerification, error) {
 					return lifecycle.ReleaseExportVerification{File: []byte("must not escape")}, failure
 				}, &out, &stderr)
 				args := append([]string{"nvkr", "release", "export", "verify"}, releaseExportVerifyTestFlags()...)
@@ -243,7 +247,7 @@ func TestReleaseExportVerifyOutputFailureOmitsProvenance(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var stderr bytes.Buffer
-			app := releaseExportVerifyTestApp(t, func(context.Context, string, string, string, string, string, lifecycle.ConsumerOptions) (lifecycle.ReleaseExportVerification, error) {
+			app := releaseExportVerifyTestApp(t, func(context.Context, string, string, string, string, string, lifecycle.ReleaseExportVerificationOptions) (lifecycle.ReleaseExportVerification, error) {
 				return lifecycle.ReleaseExportVerification{File: []byte("verified\n"), Predicate: sign.ReleaseExportPredicate{Run: "run", Attempt: "2"}}, nil
 			}, tc.writer, &stderr)
 			args := append([]string{"nvkr", "release", "export", "verify"}, releaseExportVerifyTestFlags()...)
@@ -262,10 +266,88 @@ func TestReleaseExportVerifyHelp(t *testing.T) {
 	if err := app.RunContext(t.Context(), []string{"nvkr", "release", "export", "verify", "--help"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, text := range []string{"grants no Release authority", "First run nvkr release verify for the same reference under the operator's own trust and policy", "reads no registry"} {
+	for _, text := range []string{"grants no Release authority", "First run nvkr release verify for the same reference under the operator's own trust and policy", "reads no registry", "output writes may block beyond the deadline"} {
 		if !strings.Contains(out.String(), text) {
 			t.Errorf("help missing %q: %s", text, out.String())
 		}
+	}
+}
+
+func TestReleaseExportVerifyRequiredDeclarations(t *testing.T) {
+	command := releaseExportVerifyCmd()
+	for _, name := range []string{"reference", "identity", "issuer", "file", "bundle"} {
+		found := false
+		for _, flag := range command.Flags {
+			if f, ok := flag.(*cli.StringFlag); ok && f.Name == name {
+				found = f.Required && !strings.Contains(f.Usage, "required")
+			}
+		}
+		if !found {
+			t.Errorf("--%s must declare Required with ordinary help text", name)
+		}
+	}
+}
+
+func TestReleaseExportVerifyIncompleteRootPolicy(t *testing.T) {
+	for _, flags := range [][]string{
+		{"--trusted-root", "root.json"},
+		{"--trusted-root-digest", "sha256:" + strings.Repeat("a", 64)},
+		{"--trusted-root", "", "--trusted-root-digest", ""},
+	} {
+		t.Run(strings.Join(flags, "/"), func(t *testing.T) {
+			var out, stderr bytes.Buffer
+			app := releaseExportVerifyTestApp(t, func(context.Context, string, string, string, string, string, lifecycle.ReleaseExportVerificationOptions) (lifecycle.ReleaseExportVerification, error) {
+				t.Fatal("incomplete root policy started verification")
+				return lifecycle.ReleaseExportVerification{}, nil
+			}, &out, &stderr)
+			args := append([]string{"nvkr", "release", "export", "verify"}, releaseExportVerifyTestFlags()...)
+			err := app.RunContext(t.Context(), append(args, flags...))
+			if cliErrorCode(err) != e.CodeUnpinnedInput || out.Len() != 0 || stderr.Len() != 0 {
+				t.Fatalf("err=%v stdout=%q stderr=%q", err, out.String(), stderr.String())
+			}
+		})
+	}
+}
+
+func TestReleaseExportVerifyRootWorkDeadline(t *testing.T) {
+	for _, source := range []string{"flag", "environment"} {
+		t.Run(source, func(t *testing.T) {
+			deadline := time.Now().Add(time.Minute)
+			t.Setenv("NVKR_WORK_DEADLINE", "")
+			var out, stderr bytes.Buffer
+			calls := 0
+			app := releaseExportVerifyTestApp(t, func(ctx context.Context, _, _, _, _, _ string, _ lifecycle.ReleaseExportVerificationOptions) (lifecycle.ReleaseExportVerification, error) {
+				calls++
+				if got, ok := ctx.Deadline(); !ok || !got.Equal(deadline) {
+					t.Fatalf("deadline=%v, want application deadline %v", got, deadline)
+				}
+				return lifecycle.ReleaseExportVerification{File: []byte("verified\n")}, nil
+			}, &out, &stderr)
+			args := []string{"nvkr"}
+			value := deadline.Format(time.RFC3339Nano)
+			if source == "flag" {
+				args = append(args, "--work-deadline", value)
+			} else {
+				t.Setenv("NVKR_WORK_DEADLINE", value)
+			}
+			args = append(args, "release", "export", "verify")
+			if err := app.RunContext(t.Context(), append(args, releaseExportVerifyTestFlags()...)); err != nil {
+				t.Fatal(err)
+			}
+			if calls != 1 || out.String() != "verified\n" {
+				t.Fatalf("calls=%d output=%q", calls, out.String())
+			}
+		})
+	}
+}
+
+func TestReleaseExportHelpPositionalRemainsUsageError(t *testing.T) {
+	var out, stderr bytes.Buffer
+	app := newApp()
+	app.Writer, app.ErrWriter = &out, &stderr
+	err := app.RunContext(t.Context(), []string{"nvkr", "release", "export", "help"})
+	if cliErrorCode(err) != e.CodeUsage || out.Len() != 0 {
+		t.Fatalf("err=%v stdout=%q stderr=%q", err, out.String(), stderr.String())
 	}
 }
 
@@ -273,7 +355,7 @@ func TestReleaseExportVerifyHelp(t *testing.T) {
 // process-level SIGPIPE behavior.
 func TestReleaseExportVerifyClosedPipeStatus(t *testing.T) {
 	if scenario := os.Getenv("NVKR_TEST_EXPORT_CLOSED_PIPE"); scenario != "" {
-		app := releaseExportVerifyTestApp(t, func(context.Context, string, string, string, string, string, lifecycle.ConsumerOptions) (lifecycle.ReleaseExportVerification, error) {
+		app := releaseExportVerifyTestApp(t, func(context.Context, string, string, string, string, string, lifecycle.ReleaseExportVerificationOptions) (lifecycle.ReleaseExportVerification, error) {
 			if scenario == "verification failure" {
 				return lifecycle.ReleaseExportVerification{}, e.New(e.CodeUntrustedSigner, "untrusted test signer")
 			}

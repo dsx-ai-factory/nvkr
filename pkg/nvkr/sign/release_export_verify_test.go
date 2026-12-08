@@ -4,6 +4,7 @@
 package sign
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -214,7 +215,7 @@ func TestVerifyReleaseExport(t *testing.T) {
 			args := (*calls)[0]
 			want := []string{"verify-blob-attestation", "--bundle", args[2], "--type", statement.PredicateType,
 				"--digest", statement.Subject[0].Digest.SHA256, "--digestAlg", "sha256",
-				"--certificate-identity-regexp", ".+", "--certificate-oidc-issuer-regexp", ".+"}
+				"--certificate-identity-regexp", signer.identity, "--certificate-oidc-issuer", signer.issuer}
 			if !slices.Equal(args, want) {
 				t.Fatalf("argv = %q, want %q", args, want)
 			}
@@ -258,6 +259,12 @@ func TestVerifyReleaseExportMalformedBundles(t *testing.T) {
 	}{
 		{name: "not JSON", raw: "not JSON"},
 		{name: "duplicate bundle key", raw: `{"mediaType":"one","mediaType":"two"}`},
+		{name: "mixed legacy and v0.3", bundle: func(b map[string]any) {
+			b["base64Signature"] = "c3ludGhldGlj"
+			b["cert"] = "c3ludGhldGlj"
+			b["rekorBundle"] = map[string]any{}
+		}},
+		{name: "unknown envelope field", bundle: func(b map[string]any) { b["dsseEnvelope"].(map[string]any)["unknown"] = true }},
 		{name: "wrong media type", bundle: func(b map[string]any) { b["mediaType"] = "wrong" }},
 		{name: "no certificate", bundle: func(b map[string]any) { b["verificationMaterial"] = map[string]any{} }},
 		{name: "public key", bundle: func(b map[string]any) { b["verificationMaterial"].(map[string]any)["publicKey"] = map[string]any{} }},
@@ -328,6 +335,9 @@ func TestVerifyReleaseExportAdmission(t *testing.T) {
 		{"file too large", e.CodeVerifyFailed}, {"empty bundle", e.CodeSignatureInvalid},
 		{"bundle too large", e.CodeSignatureInvalid}, {"metered without trust", e.CodeEngineCapability},
 		{"stock admission", e.CodeUnpinnedInput},
+		{"empty identity", e.CodeTrustPolicyMissing}, {"blank identity", e.CodeTrustPolicyMissing},
+		{"empty issuer", e.CodeTrustPolicyMissing}, {"blank issuer", e.CodeTrustPolicyMissing},
+		{"invalid identity policy", e.CodeTrustPolicyMissing},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			signer, calls := releaseExportTestVerifier(t, nil)
@@ -349,6 +359,16 @@ func TestVerifyReleaseExportAdmission(t *testing.T) {
 			case "keyed signer":
 				signer.keyTrust = testOCIKeyTrust(t)
 				reference = "bad reference"
+			case "empty identity":
+				signer.identity = ""
+			case "blank identity":
+				signer.identity = " \t"
+			case "empty issuer":
+				signer.issuer = ""
+			case "blank issuer":
+				signer.issuer = " \t"
+			case "invalid identity policy":
+				signer.identity = "["
 			case "invalid reference":
 				reference = "ghcr.io/example/releases:latest"
 			case "file too large":
@@ -450,6 +470,199 @@ func TestVerifyReleaseExportKeyedOptionsRefused(t *testing.T) {
 	assertReleaseExportResult(t, got, err, e.CodeEngineCapability, ReleaseExportStatement{})
 	if len(*calls) != 0 {
 		t.Fatal("keyed verifier reached runner")
+	}
+}
+
+func TestVerifyReleaseExportDeadline(t *testing.T) {
+	for _, timeout := range []time.Duration{0, time.Second, 10 * time.Minute} {
+		t.Run(timeout.String(), func(t *testing.T) {
+			ctx := t.Context()
+			if timeout != 0 {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, timeout)
+				defer cancel()
+			}
+			file := []byte("export\n")
+			statement := releaseExportTestStatement(file)
+			bundle := releaseExportTestBundle(t, releaseExportTestPayload(t, statement), []string{ociObservedIdentity}, ociTestIssuer)
+			started := time.Now()
+			signer, _ := releaseExportTestVerifier(t, func(child context.Context, _ []string) error {
+				deadline, ok := child.Deadline()
+				if parent, bounded := ctx.Deadline(); bounded {
+					if !ok || !deadline.Equal(parent) {
+						t.Fatalf("deadline=%v, want caller deadline %v", deadline, parent)
+					}
+				} else if !ok || deadline.Before(started.Add(3*time.Minute)) || deadline.After(time.Now().Add(3*time.Minute)) {
+					t.Fatalf("deadline=%v, want three-minute default", deadline)
+				}
+				return nil
+			})
+			_, err := signer.VerifyReleaseExport(ctx, file, bundle, statement.Predicate.Release)
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestVerifyReleaseExportCosignEnforcesSignerPolicy(t *testing.T) {
+	// The v0.3 certificate claims the trusted identity. A legacy verifier could
+	// instead authenticate an attacker's signature. Model that verifier's policy
+	// decision: accepting .+ would wrongly authenticate this bundle.
+	file := []byte("export\n")
+	statement := releaseExportTestStatement(file)
+	bundle := releaseExportTestBundle(t, releaseExportTestPayload(t, statement), []string{ociObservedIdentity}, ociTestIssuer)
+	signer, calls := releaseExportTestVerifier(t, func(_ context.Context, args []string) error {
+		identity := slices.Index(args, "--certificate-identity-regexp")
+		issuer := slices.Index(args, "--certificate-oidc-issuer")
+		if identity < 0 || issuer < 0 || args[identity+1] != ociTestIdentity || args[issuer+1] != ociTestIssuer {
+			return nil // insecure policy would accept the other signer
+		}
+		return errors.New("synthetic cosign rejection: signing identity does not match policy")
+	})
+	got, err := signer.VerifyReleaseExport(t.Context(), file, bundle, statement.Predicate.Release)
+	assertReleaseExportResult(t, got, err, e.CodeSignatureInvalid, ReleaseExportStatement{})
+	if len(*calls) != 1 {
+		t.Fatalf("runner calls=%d, want 1", len(*calls))
+	}
+}
+
+func TestVerifyReleaseExportLocalTrustRoot(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		code e.Code
+		runs int
+	}{
+		{"pinned snapshot", "", 1},
+		{"source replacement after snapshot", "", 1},
+		{"private root mutation", e.CodeSignatureInvalid, 1},
+		{"cosign rejects root", e.CodeSignatureInvalid, 1},
+		{"missing pin", e.CodeUnpinnedInput, 0},
+		{"missing path", e.CodeUnpinnedInput, 0},
+		{"wrong pin", e.CodeUnpinnedInput, 0},
+		{"missing file", e.CodeUnpinnedInput, 0},
+		{"symlink", e.CodeUnpinnedInput, 0},
+		{"empty root", e.CodeUnpinnedInput, 0},
+		{"oversized root", e.CodeUnpinnedInput, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := []byte(`{"mediaType":"application/vnd.dev.sigstore.trustedroot+json;version=0.1"}`)
+			if tc.name == "empty root" {
+				root = nil
+			}
+			if tc.name == "oversized root" {
+				root = make([]byte, maxTrustDocumentBytes+1)
+			}
+			path := filepath.Join(t.TempDir(), "root.json")
+			if err := os.WriteFile(path, root, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			trust := ReleaseExportVerificationTrust{TrustedRootPath: path, TrustedRootDigest: "sha256:" + ReleaseExportSubjectSHA256(root)}
+			switch tc.name {
+			case "missing pin":
+				trust.TrustedRootDigest = ""
+			case "missing path":
+				trust.TrustedRootPath = ""
+			case "wrong pin":
+				trust.TrustedRootDigest = "sha256:" + strings.Repeat("0", 64)
+			case "missing file":
+				trust.TrustedRootPath += ".absent"
+			case "symlink":
+				trust.TrustedRootPath += ".link"
+				if err := os.Symlink(path, trust.TrustedRootPath); err != nil {
+					t.Fatal(err)
+				}
+			}
+			file := []byte("export\n")
+			statement := releaseExportTestStatement(file)
+			bundle := releaseExportTestBundle(t, releaseExportTestPayload(t, statement), []string{ociObservedIdentity}, ociTestIssuer)
+			var snapshot string
+			signer, calls := releaseExportTestVerifier(t, func(_ context.Context, args []string) error {
+				index := slices.Index(args, "--trusted-root")
+				if index < 0 || !slices.Contains(args, "--offline") || !slices.Contains(args, "--new-bundle-format=true") {
+					t.Fatalf("missing offline trust arguments: %q", args)
+				}
+				snapshot = args[index+1]
+				got, err := os.ReadFile(snapshot)
+				if err != nil || snapshot == path || !bytes.Equal(got, root) {
+					t.Fatalf("root snapshot=%q bytes=%q error=%v", snapshot, got, err)
+				}
+				if tc.name == "private root mutation" {
+					return os.WriteFile(snapshot, []byte("substituted"), 0o600)
+				}
+				if tc.name == "source replacement after snapshot" {
+					return os.WriteFile(path, []byte("substituted"), 0o600)
+				}
+				if tc.name == "cosign rejects root" {
+					return io.ErrUnexpectedEOF
+				}
+				return nil
+			})
+			got, err := signer.VerifyReleaseExport(t.Context(), file, bundle, statement.Predicate.Release, trust)
+			assertReleaseExportResult(t, got, err, tc.code, statement)
+			if len(*calls) != tc.runs {
+				t.Fatalf("runner calls=%d, want %d", len(*calls), tc.runs)
+			}
+			if snapshot != "" {
+				if _, err := os.Stat(snapshot); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("private trust snapshot remains: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestReleaseExportStatementBundleDispatch(t *testing.T) {
+	for _, kind := range []string{"environment runner", "plain runner", "invalid digest", "missing recheck", "keyed", "nil signer", "canceled"} {
+		t.Run(kind, func(t *testing.T) {
+			input, workspace := "/private/statement.json", t.TempDir()
+			digest := strings.Repeat("a", 64)
+			calls, rechecks := 0, 0
+			run := func(ctx context.Context, binary string, args []string, _, _ io.Writer) error {
+				calls++
+				want := []string{"attest-blob", "--yes", "--new-bundle-format", "--bundle", filepath.Join(workspace, "bundle-1.json"), "--statement", input, "--hash", digest, "artifact"}
+				if binary != "cosign" || !slices.Equal(args, want) {
+					t.Fatalf("cosign argv=%q %q, want %q", binary, args, want)
+				}
+				if _, ok := ctx.Deadline(); !ok {
+					t.Fatal("unbounded statement signing")
+				}
+				return nil
+			}
+			signer, _ := releaseExportTestVerifier(t, nil)
+			signer.runner = EnvRunnerFunc(func(ctx context.Context, binary string, args, _ []string, stdout, stderr io.Writer) error {
+				return run(ctx, binary, args, stdout, stderr)
+			})
+			unchanged := func() error { rechecks++; return nil }
+			ctx := t.Context()
+			code := e.Code("")
+			switch kind {
+			case "plain runner":
+				signer.runner = RunnerFunc(run)
+			case "invalid digest":
+				digest, code = "invalid", e.CodeUsage
+			case "missing recheck":
+				unchanged, code = nil, e.CodeUsage
+			case "keyed":
+				signer.keyTrust, code = testOCIKeyTrust(t), e.CodeEngineCapability
+			case "nil signer":
+				signer, code = nil, e.CodeInternal
+			case "canceled":
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithCancel(ctx)
+				cancel()
+				code = e.CodeTimeout
+			}
+			got, err := signer.CreateStatementBundle(ctx, input, digest, workspace, unchanged)
+			if code != "" {
+				requireSignCode(t, err, code)
+				if calls != 0 || rechecks != 0 || got != "" {
+					t.Fatalf("refused signing did work: calls=%d rechecks=%d output=%q", calls, rechecks, got)
+				}
+			} else if err != nil || calls != 1 || rechecks != 1 || got != filepath.Join(workspace, "bundle-1.json") {
+				t.Fatalf("calls=%d rechecks=%d output=%q error=%v", calls, rechecks, got, err)
+			}
+		})
 	}
 }
 

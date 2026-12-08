@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -104,6 +105,8 @@ func TestLifecycleReleaseExportVerification(t *testing.T) {
 		calls int
 	}{
 		{"good", "", 1},
+		{"offline trust", "", 1},
+		{"wrong root pin", e.CodeUnpinnedInput, 0},
 		{"wrong signer", e.CodeUntrustedSigner, 1},
 		{"wrong issuer", e.CodeUntrustedSigner, 1},
 		{"wrong file", e.CodeVerifyFailed, 1},
@@ -122,10 +125,18 @@ func TestLifecycleReleaseExportVerification(t *testing.T) {
 				file := []byte("release: example\n")
 				statement := exportTestStatement(file)
 				reference, identity, issuer := statement.Predicate.Release, exportTestIdentity, exportTestIssuer
-				options := ConsumerOptions{}
+				options := ReleaseExportVerificationOptions{}
 				ctx := t.Context()
 				var cancel context.CancelFunc
 				switch tc.name {
+				case "offline trust", "wrong root pin":
+					root := []byte(`{"mediaType":"application/vnd.dev.sigstore.trustedroot+json;version=0.1"}`)
+					path := filepath.Join(t.TempDir(), "trusted-root.json")
+					exportTestWrite(t, path, root)
+					options.Trust = sign.ReleaseExportVerificationTrust{TrustedRootPath: path, TrustedRootDigest: "sha256:" + sign.ReleaseExportSubjectSHA256(root)}
+					if tc.name == "wrong root pin" {
+						options.Trust.TrustedRootDigest = "sha256:" + strings.Repeat("0", 64)
+					}
 				case "wrong signer":
 					identity = "other@example.invalid"
 				case "wrong issuer":
@@ -158,8 +169,18 @@ func TestLifecycleReleaseExportVerification(t *testing.T) {
 					if args[0] != "verify-blob-attestation" {
 						t.Fatalf("unexpected command: %v", args)
 					}
+					if tc.name == "offline trust" {
+						index := slices.Index(args, "--trusted-root")
+						if index < 0 || !slices.Contains(args, "--offline") || args[index+1] == options.Trust.TrustedRootPath {
+							t.Fatalf("local trust was not snapshotted for cosign: %q", args)
+						}
+					}
 					deadline, ok := ctx.Deadline()
-					if !ok || time.Until(deadline) > 3*time.Minute {
+					limit := options.Timeout
+					if limit == 0 {
+						limit = time.Hour
+					}
+					if !ok || time.Until(deadline) > limit {
 						t.Fatalf("missing bounded deadline: %v", deadline)
 					}
 					if tc.name == "cosign rejection" {
@@ -262,7 +283,7 @@ func TestLifecycleReleaseExportFileReadFailures(t *testing.T) {
 			}
 			calls := 0
 			runner := sign.RunnerFunc(func(context.Context, string, []string, io.Writer, io.Writer) error { calls++; return nil })
-			got, err := verifyReleaseExportFilesWith(t.Context(), runner, statement.Predicate.Release, exportTestIdentity, exportTestIssuer, filePath, bundlePath, ConsumerOptions{})
+			got, err := verifyReleaseExportFilesWith(t.Context(), runner, statement.Predicate.Release, exportTestIdentity, exportTestIssuer, filePath, bundlePath, ReleaseExportVerificationOptions{})
 			requireLifecycleCode(t, err, tc.code)
 			if !strings.Contains(err.Error(), path) {
 				t.Fatalf("error omitted path: %v", err)
@@ -283,13 +304,13 @@ func TestLifecycleReleaseExportStockAdmissionBeforeReads(t *testing.T) {
 		t.Run(fmtExportTestName("admission", files), func(t *testing.T) {
 			var err error
 			if files {
-				got, failure := VerifyReleaseExportFiles(t.Context(), "bad reference", exportTestIdentity, exportTestIssuer, "/nonexistent/export-file", "/nonexistent/export-bundle", ConsumerOptions{})
+				got, failure := VerifyReleaseExportFiles(t.Context(), "bad reference", exportTestIdentity, exportTestIssuer, "/nonexistent/export-file", "/nonexistent/export-bundle", ReleaseExportVerificationOptions{})
 				err = failure
 				if !reflect.DeepEqual(got, ReleaseExportVerification{}) {
 					t.Fatal("admission failure exposed result")
 				}
 			} else {
-				got, failure := VerifyReleaseExport(t.Context(), "bad reference", exportTestIdentity, exportTestIssuer, nil, nil, ConsumerOptions{})
+				got, failure := VerifyReleaseExport(t.Context(), "bad reference", exportTestIdentity, exportTestIssuer, nil, nil, ReleaseExportVerificationOptions{})
 				err = failure
 				if got != (sign.ReleaseExportPredicate{}) {
 					t.Fatal("admission failure exposed predicate")

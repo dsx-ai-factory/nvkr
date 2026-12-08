@@ -17,16 +17,27 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 	"github.com/google/go-containerregistry/pkg/name"
+	protobundle "github.com/sigstore/protobuf-specs/gen/pb-go/bundle/v1"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
 const maxReleaseExportFileBytes = 16 << 20
 
+// ReleaseExportVerificationTrust selects an independently trusted local Sigstore
+// root by exact bytes. Both fields are required when offline trust is supplied.
+// The root must never be selected from the bundle being authenticated.
+type ReleaseExportVerificationTrust struct {
+	TrustedRootPath   string
+	TrustedRootDigest string
+}
+
 // VerifyReleaseExport authenticates a local keyless bundle before checking its
 // canonical statement against the exact file and Release. It grants no Release
 // authority and performs no registry discovery.
-func (s *CosignOCISigner) VerifyReleaseExport(ctx context.Context, file, bundle []byte, reference string) (ReleaseExportStatement, error) {
+func (s *CosignOCISigner) VerifyReleaseExport(ctx context.Context, file, bundle []byte, reference string, trust ...ReleaseExportVerificationTrust) (ReleaseExportStatement, error) {
 	if err := contextError(ctx); err != nil {
 		return ReleaseExportStatement{}, err
 	}
@@ -38,6 +49,22 @@ func (s *CosignOCISigner) VerifyReleaseExport(ctx context.Context, file, bundle 
 	}
 	if s.keyTrust != nil {
 		return ReleaseExportStatement{}, e.New(e.CodeEngineCapability, "release export verification requires a keyless signer")
+	}
+	policy, err := resolvePolicy(VerifyPolicy{}, s.identity, s.issuer)
+	if err != nil {
+		return ReleaseExportStatement{}, err
+	}
+	if len(trust) > 1 {
+		return ReleaseExportStatement{}, e.New(e.CodeUsage, "release export verification accepts one trusted-root policy")
+	}
+	var rootPolicy ReleaseExportVerificationTrust
+	if len(trust) == 1 {
+		rootPolicy = trust[0]
+	}
+	if rootPolicy.TrustedRootPath != "" || rootPolicy.TrustedRootDigest != "" {
+		if strings.TrimSpace(rootPolicy.TrustedRootPath) == "" || !canonical.IsDigest(rootPolicy.TrustedRootDigest) {
+			return ReleaseExportStatement{}, e.New(e.CodeUnpinnedInput, "release export verification requires both a local trusted-root path and exact SHA-256 pin")
+		}
 	}
 	// delivery imports sign; mirror ValidatePublicationReference's strict
 	// go-containerregistry admission and code without creating an import cycle.
@@ -61,8 +88,11 @@ func (s *CosignOCISigner) VerifyReleaseExport(ctx context.Context, file, bundle 
 	if err != nil {
 		return ReleaseExportStatement{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-	defer cancel()
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 3*time.Minute)
+		defer cancel()
+	}
 	workspace, cleanup, err := newPrivateWorkspace("nvkr-release-export-verify-*")
 	if err != nil {
 		return ReleaseExportStatement{}, err
@@ -72,7 +102,35 @@ func (s *CosignOCISigner) VerifyReleaseExport(ctx context.Context, file, bundle 
 	if err := writePrivateFile(ctx, path, bundle); err != nil {
 		return ReleaseExportStatement{}, err
 	}
-	args := releaseExportVerifyArgs(path, selection.digestHex, selection.predicateType)
+	args := ociVerifyBundleArgs(path, "sha256:"+selection.digestHex, selection.predicateType, policy)
+	var root []byte
+	rootPath := filepath.Join(workspace, "trusted-root.json")
+	if rootPolicy.TrustedRootPath != "" {
+		held, err := heldfile.OpenContext(ctx, rootPolicy.TrustedRootPath, heldfile.Options{
+			Label: "release export trusted root", MaxBytes: maxTrustDocumentBytes, ExpectedDigest: rootPolicy.TrustedRootDigest,
+		})
+		if err != nil {
+			if ctxErr := contextError(ctx); ctxErr != nil {
+				return ReleaseExportStatement{}, ctxErr
+			}
+			return ReleaseExportStatement{}, e.Wrap(e.CodeUnpinnedInput, err, "holding pinned release export trusted root")
+		}
+		defer func() { _ = held.Close() }()
+		root, err = held.ReadAllContext(ctx, maxTrustDocumentBytes)
+		if err != nil {
+			if ctxErr := contextError(ctx); ctxErr != nil {
+				return ReleaseExportStatement{}, ctxErr
+			}
+			return ReleaseExportStatement{}, e.Wrap(e.CodeUnpinnedInput, err, "reading pinned release export trusted root")
+		}
+		if len(root) == 0 {
+			return ReleaseExportStatement{}, e.New(e.CodeUnpinnedInput, "release export trusted root is empty")
+		}
+		if err := writePrivateFile(ctx, rootPath, root); err != nil {
+			return ReleaseExportStatement{}, err
+		}
+		args = append(args, "--new-bundle-format=true", "--trusted-root", rootPath, "--offline")
+	}
 	if _, err := s.capture(ctx, args, ociCosignEnvironment(os.Environ(), "")); err != nil {
 		// capture wraps subprocess failures as signature rejections. Recover
 		// tool/trust/budget failures and runner cancellation without changing
@@ -90,6 +148,11 @@ func (s *CosignOCISigner) VerifyReleaseExport(ctx context.Context, file, bundle 
 	}
 	if err := assertPrivateFileUnchanged(path, bundle); err != nil {
 		return ReleaseExportStatement{}, err
+	}
+	if root != nil {
+		if err := assertPrivateFileUnchanged(rootPath, root); err != nil {
+			return ReleaseExportStatement{}, err
+		}
 	}
 	if err := contextError(ctx); err != nil {
 		return ReleaseExportStatement{}, err
@@ -114,12 +177,6 @@ func (s *CosignOCISigner) VerifyReleaseExport(ctx context.Context, file, bundle 
 	return statement, nil
 }
 
-func releaseExportVerifyArgs(path, digestHex, predicateType string) []string {
-	return []string{"verify-blob-attestation", "--bundle", path, "--type", predicateType,
-		"--digest", digestHex, "--digestAlg", "sha256",
-		"--certificate-identity-regexp", ".+", "--certificate-oidc-issuer-regexp", ".+"}
-}
-
 // These untrusted fields select cosign's checks only. Neither the signer nor
 // the release-export payload is accepted until the exact bundle passes cosign.
 type releaseExportVerificationSelection struct {
@@ -130,6 +187,13 @@ func selectReleaseExportVerification(raw []byte) (releaseExportVerificationSelec
 	var selection releaseExportVerificationSelection
 	if err := canonical.ValidateJSONDocument(raw); err != nil {
 		return selection, e.Wrap(e.CodeSignatureInvalid, err, "invalid release export bundle")
+	}
+	// Use the same strict protobuf schema as cosign's new-bundle dispatch. In particular,
+	// legacy members must not make cosign authenticate a different envelope from
+	// the one whose certificate and payload we inspect after verification.
+	var parsed protobundle.Bundle
+	if err := protojson.Unmarshal(raw, &parsed); err != nil {
+		return selection, e.Wrap(e.CodeSignatureInvalid, err, "decoding strict release export bundle")
 	}
 	var bundle struct {
 		MediaType string `json:"mediaType"`
@@ -176,7 +240,8 @@ func selectReleaseExportVerification(raw []byte) (releaseExportVerificationSelec
 	}
 	return releaseExportVerificationSelection{
 		digestHex: statement.Subject[0].Digest["sha256"], predicateType: statement.PredicateType,
-		certificate: bundle.VerificationMaterial.Certificate.RawBytes, payload: bundle.DSSE.Payload,
+		certificate: base64.StdEncoding.EncodeToString(parsed.GetVerificationMaterial().GetCertificate().GetRawBytes()),
+		payload:     base64.StdEncoding.EncodeToString(parsed.GetDsseEnvelope().GetPayload()),
 	}, nil
 }
 
