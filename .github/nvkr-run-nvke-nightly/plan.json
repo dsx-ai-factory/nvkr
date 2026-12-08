@@ -368,7 +368,7 @@
       "name": "internal/capnico-chart-runtime"
     }
   ],
-  "catalogDigest": "sha256:f7beb7ee04f8e42acf11fa76c3295576e7522f73976fbf2e45282b13b066052c",
+  "catalogDigest": "sha256:6e95aacf633595e4e88ff18f99b6c017744cad2de4f0d22b33c12ad6d246258c",
   "catalogSnapshots": [
     {
       "file": ".github/nvkr-plan-store/plan/catalog-accelerated-clusters@e00e74961acc.json"
@@ -389,7 +389,7 @@
       "file": ".github/nvkr-plan-store/plan/catalog-node-images@e327501f53c6.json"
     },
     {
-      "file": ".github/nvkr-plan-store/plan/catalog-nvke@99d32afbd309.json"
+      "file": ".github/nvkr-plan-store/plan/catalog-nvke@d128ea6c463c.json"
     },
     {
       "file": ".github/nvkr-plan-store/plan/catalog-runtime-dependencies@bb7825626837.json"

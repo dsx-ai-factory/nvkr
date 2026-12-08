@@ -978,14 +978,14 @@
       "writeDir": "charts"
     },
     "nvke-controller-chart-local-site": {
-      "artifactPath": "charts/nvke-controller-0.24.0.tgz",
+      "artifactPath": "charts/nvke-controller-0.24.1.tgz",
       "buildCommand": [
         "sh",
         "-euc",
-        "helm package controller/deploy/charts/controller --version=0.24.0 --app-version=v0.24.0 --destination=charts/"
+        "helm package controller/deploy/charts/controller --version=0.24.1 --app-version=v0.24.1 --destination=charts/"
       ],
       "builderType": "oci-hermetic",
-      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
+      "commit": "9261977adfa370f69f818b064e8071af3af3016e",
       "fromSource": true,
       "helm": {
         "chart": ".",
@@ -1002,7 +1002,7 @@
         "linux/arm64"
       ],
       "repo": "https://github.com/dsx-ai-factory/nvke.git",
-      "sourceDateEpoch": 1796088469,
+      "sourceDateEpoch": 1796408111,
       "sourceRecipe": {
         "artifactPath": "charts/nvke-controller-{{.ReleaseVersion}}.tgz",
         "buildCommand": [
@@ -1012,11 +1012,11 @@
         ],
         "commitVersion": "0.24.1"
       },
-      "tag": "v0.24.0",
+      "tag": "v0.24.1",
       "toolchainImages": {
         "arm64": "sha256:8fae65b2d2366fe8370d8e10f34ef5c11c43a8341bb727bb48b2fa2b1035dbf0"
       },
-      "treeHash": "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca",
+      "treeHash": "d823c40b0a0f1d60d5d572fdccac2a2b7932ef18",
       "vendorCommand": [
         "helm",
         "dependency",
