@@ -107,7 +107,7 @@ func GenerateFiles(ctx context.Context, definitionPath, environmentPath, policyP
 	if expectedProducer != policy.Source.Workflow || environment.GitHubDevelopment != policy.Source.Development {
 		return "", e.New(e.CodeEngineCapability, "qualification policy selects a different producer")
 	}
-	plan, err := lifecycle.CompileFiles(ctx, definitionPath, environmentPath, generatorVersion)
+	plan, err := lifecycle.CompileGenerationFiles(ctx, definitionPath, environmentPath, generatorVersion, engine, root, check)
 	if err != nil {
 		return "", err
 	}

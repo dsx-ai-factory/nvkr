@@ -1,0 +1,158 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+name: Oversized OCI SBOM contract
+
+'on':
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'pkg/nvkr/internal/heldfile/**'
+      - 'pkg/nvkr/sbom/**'
+      - '.github/workflows/sbom-oversized.yml'
+  schedule:
+    - cron: '17 7 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sbom-oversized-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  sbom-oversized:
+    name: Oversized 2.5 GiB OCI SBOM (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - name: Check out tested source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up repository Go toolchain
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+          cache: false
+
+      - name: Run extended sbom bound tests
+        run: NVKR_TEST_EXTENDED=1 go test -v -timeout 5m ./pkg/nvkr/sbom -run '^Test(InspectionBound|AdmitSBOMScratch|InspectDependencies)' -count=1
+
+      # Runs the 2.5 GiB SBOM phase and negative overlayfs / insufficient-scratch
+      # checks inside an offline 4 GiB container. Once the streaming
+      # ImportContainerImage change lands on main, the 2.5 GiB import phase and
+      # delivery path filters can be added to this job alongside the SBOM phase.
+      - name: Run 2.5 GiB OCI SBOM contract inside 4 GiB container
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          docker_root=$(docker info --format '{{.DockerRootDir}}')
+
+          pick_work_base() {
+            local best_dir="$RUNNER_TEMP"
+            local best_avail
+            best_avail=$(df -B1 --output=avail "$RUNNER_TEMP" | tail -n 1 | tr -d '[:space:]')
+
+            if [ -d /mnt ]; then
+              local mnt_avail
+              mnt_avail=$(df -B1 --output=avail /mnt | tail -n 1 | tr -d '[:space:]')
+              if [ "$mnt_avail" -gt "$best_avail" ]; then
+                if sudo mkdir -p /mnt/nvkr-oversized && sudo chown "$(id -u):$(id -g)" /mnt/nvkr-oversized; then
+                  best_dir=/mnt/nvkr-oversized
+                  best_avail="$mnt_avail"
+                fi
+              fi
+            fi
+
+            printf '%s %s\n' "$best_dir" "$best_avail"
+          }
+
+          read -r work_base work_avail < <(pick_work_base)
+          work=$(mktemp -d "$work_base/sbom-oversized.XXXXXX")
+          ctx="$work/ctx"
+          data_dir="$work/data"
+          small_img="$work/small.img"
+          small_mnt="$work/small-mnt"
+          image="nvkr-sbom-oversized-test:local"
+
+          cleanup() {
+            docker rmi -f "$image" >/dev/null 2>&1 || true
+            if mountpoint -q "$small_mnt"; then
+              sudo umount "$small_mnt" || true
+            fi
+            sudo rm -rf "$work" || true
+          }
+          trap cleanup EXIT
+
+          echo "=== Disk headroom at job start ==="
+          df -B1 / "$docker_root" "$work"
+
+          min_required_bytes=$((25 * 1024 * 1024 * 1024))
+          if [ "$work_avail" -lt "$min_required_bytes" ]; then
+            echo "ERROR: work volume $work has $work_avail free bytes, below required 25 GiB ($min_required_bytes bytes)" >&2
+            exit 1
+          fi
+
+          # Resolve catalog-pinned Syft URL and digests from pins.lock.yaml.
+          target_platform="linux/$(go env GOARCH)"
+          read -r archive_digest exec_digest syft_url < <(
+            TARGET="$target_platform" yq -er \
+              '.pins.syft.tools[] | select(.platform == strenv(TARGET)) | [.archiveDigest, .executableDigest, .url] | join(" ")' \
+              inputs/catalogs/nvke/pins.lock.yaml
+          )
+
+          mkdir -p "$ctx/fs/overlay-tmp" "$data_dir" "$small_mnt"
+          chmod 1777 "$ctx/fs/overlay-tmp"
+
+          syft_tgz="$work/syft.tar.gz"
+          curl -fsSL "$syft_url" -o "$syft_tgz"
+          echo "${archive_digest#sha256:}  $syft_tgz" | sha256sum -c -
+          tar -xzf "$syft_tgz" -C "$ctx" syft
+          echo "${exec_digest#sha256:}  $ctx/syft" | sha256sum -c -
+          chmod 0755 "$ctx/syft"
+          rm -f "$syft_tgz"
+
+          # Create a 64 MiB loopback ext4 filesystem for the insufficient-scratch negative test.
+          truncate -s 64M "$small_img"
+          mkfs.ext4 -q -F "$small_img"
+          sudo mount -o loop "$small_img" "$small_mnt"
+          sudo chown "$(id -u):$(id -g)" "$small_mnt"
+
+          CGO_ENABLED=0 go test -c -o "$ctx/sbom.test" ./pkg/nvkr/sbom
+          cat > "$ctx/Dockerfile" <<'EOF'
+          FROM scratch
+          COPY sbom.test /sbom.test
+          COPY syft /syft
+          COPY fs/ /
+          ENTRYPOINT ["/sbom.test"]
+          EOF
+          docker build -t "$image" "$ctx"
+
+          docker run --rm --init \
+            --memory=4g --memory-swap=4g --cpus=2 \
+            --network=none --cap-drop=ALL \
+            --user "$(id -u):$(id -g)" \
+            -v "$data_dir:/work" \
+            -v "$small_mnt:/small-scratch" \
+            -e NVKR_OVERSIZED_TEST=1 \
+            -e NVKR_OVERSIZED_WORKDIR=/work \
+            -e NVKR_OVERSIZED_SYFT=/syft \
+            -e "NVKR_OVERSIZED_SYFT_DIGEST=$exec_digest" \
+            -e NVKR_OVERSIZED_OVERLAY_DIR=/overlay-tmp \
+            -e NVKR_OVERSIZED_SMALL_SCRATCH=/small-scratch \
+            -e TMPDIR=/work/scratch \
+            "$image" -test.v -test.timeout=20m -test.run='^TestOversizedOCISBOMScan$'
+
+          echo "=== Disk headroom after SBOM phase ==="
+          df -B1 / "$docker_root" "$work"

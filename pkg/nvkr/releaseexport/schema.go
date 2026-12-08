@@ -25,9 +25,8 @@ const (
 
 	// SchemaDialect is the single dialect CompileSchema admits. It is a
 	// placeholder until NVKE publishes its schema; ADR-33 section 3 admits
-	// exactly one dialect, chosen to match that schema. Callers cannot choose it;
-	// a pinned lock entry's recorded dialect is compared to this constant by the
-	// caller that reads the lock.
+	// exactly one dialect, chosen to match that schema. The schema document
+	// itself must declare it in $schema; the lock pins only the exact bytes.
 	SchemaDialect = "https://json-schema.org/draft/2020-12/schema"
 
 	// schemaResourceURL names the root schema inside the compiler. Nothing is
