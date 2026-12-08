@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# Controller chart 0.24.0. Image fields require inventory bindings.
+# Controller chart 0.24.1. Image fields require inventory bindings.
 # The catalog patch exposes this switch; disable the unpinned BusyBox test hook.
 namespaceOverride: nke-controller
 apiAuth:
