@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -130,7 +131,7 @@ func TestTransportArchiveModesIgnoreProcessUmask(t *testing.T) {
 		t.Fatal(err)
 	}
 	outputs := t.TempDir()
-	for _, mask := range []string{"022", "077"} {
+	for _, mask := range []string{"002", "022", "077"} {
 		t.Run(mask, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
@@ -149,12 +150,14 @@ func TestTransportArchiveModesIgnoreProcessUmask(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	two, err := os.ReadFile(filepath.Join(outputs, "077", "carrier.tar"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(one, two) {
-		t.Fatal("file-only Helm chart repacking changed with the extracting process's umask")
+	for _, mask := range []string{"002", "077"} {
+		two, err := os.ReadFile(filepath.Join(outputs, mask, "carrier.tar"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(one, two) {
+			t.Fatalf("Helm chart repacking changed with the extracting process's umask %s", mask)
+		}
 	}
 }
 
@@ -180,17 +183,27 @@ func TestTransportArchiveModesHelper(t *testing.T) {
 		{Name: "chart/Chart.yaml", Typeflag: tar.TypeReg, Mode: 0o644, Size: 4},
 		{Name: "chart/templates/deployment.yaml", Typeflag: tar.TypeReg, Mode: 0o640, Size: 4},
 		{Name: "chart/bin/hook", Typeflag: tar.TypeReg, Mode: 0o755, Size: 4},
+		{Name: "chart/current", Typeflag: tar.TypeSymlink, Mode: 0o755, Linkname: "templates/deployment.yaml"},
+		{Name: "chart/restricted", Typeflag: tar.TypeSymlink, Mode: 0o750, Linkname: "templates/deployment.yaml"},
 	})
 	destination := filepath.Join(root, "extracted")
 	if _, err := DetectAndUnpackChartRoot(t.Context(), archive, destination); err != nil {
 		t.Fatal(err)
 	}
+	linkMode := fs.FileMode(0o777)
+	restrictedLinkMode := fs.FileMode(0o777)
+	if runtime.GOOS == "darwin" {
+		linkMode = 0o755
+		restrictedLinkMode = 0o750
+	}
 	for name, mode := range map[string]fs.FileMode{
 		"chart": 0o755, "chart/templates": 0o755, "chart/bin": 0o755,
 		"chart/Chart.yaml": 0o644, "chart/templates/deployment.yaml": 0o640,
-		"chart/bin/hook": 0o755,
+		"chart/bin/hook":   0o755,
+		"chart/current":    linkMode,
+		"chart/restricted": restrictedLinkMode,
 	} {
-		info, err := os.Stat(filepath.Join(destination, name))
+		info, err := os.Lstat(filepath.Join(destination, name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -324,7 +337,15 @@ func TestTransportArchiveRejectsUntrustedTarStructures(t *testing.T) {
 		{"directory-repeated-slash", []*tar.Header{{Name: "allowed//", Typeflag: tar.TypeDir}}},
 		{"unexpected", []*tar.Header{{Name: "other/file", Typeflag: tar.TypeReg, Size: 1}}},
 		{"hard-link", []*tar.Header{{Name: "allowed/hard", Typeflag: tar.TypeLink, Linkname: "allowed/file"}}},
-		{"absolute-symlink", []*tar.Header{{Name: "allowed/link", Typeflag: tar.TypeSymlink, Linkname: "/escape"}}},
+		{"empty-link-text", []*tar.Header{{Name: "allowed/link", Typeflag: tar.TypeSymlink}}},
+		{"absolute-symlink-parent", []*tar.Header{
+			{Name: "allowed/link", Typeflag: tar.TypeSymlink, Linkname: "/tmp"},
+			{Name: "allowed/link/file", Typeflag: tar.TypeReg, Size: 1},
+		}},
+		{"escaping-symlink-parent", []*tar.Header{
+			{Name: "allowed/link", Typeflag: tar.TypeSymlink, Linkname: "../../outside"},
+			{Name: "allowed/link/file", Typeflag: tar.TypeReg, Size: 1},
+		}},
 		{"symlink-parent-directory", []*tar.Header{
 			{Name: "allowed/link", Typeflag: tar.TypeSymlink, Linkname: "inside"},
 			{Name: "allowed/link/subdir", Typeflag: tar.TypeDir},
@@ -333,7 +354,6 @@ func TestTransportArchiveRejectsUntrustedTarStructures(t *testing.T) {
 			{Name: "allowed/link", Typeflag: tar.TypeSymlink, Linkname: "inside"},
 			{Name: "allowed/link/child", Typeflag: tar.TypeSymlink, Linkname: "target"},
 		}},
-		{"escaping-symlink", []*tar.Header{{Name: "allowed/link", Typeflag: tar.TypeSymlink, Linkname: "../../escape"}}},
 		{"symlink-parent", []*tar.Header{
 			{Name: "allowed/dir", Typeflag: tar.TypeSymlink, Linkname: "inside"},
 			{Name: "allowed/dir/file", Typeflag: tar.TypeReg, Size: 1},
@@ -358,7 +378,32 @@ func TestTransportArchiveRejectsUntrustedTarStructures(t *testing.T) {
 	}
 }
 
-func TestPackRejectsEscapingSymlinkAndCancellation(t *testing.T) {
+func TestTransportArchivePreservesSymlinkText(t *testing.T) {
+	for _, target := range []string{"/etc/systemd/system/forge-scout.service", "../../outside", "missing/target", "../a/../missing"} {
+		t.Run(target, func(t *testing.T) {
+			root, restored := t.TempDir(), t.TempDir()
+			if err := os.Mkdir(filepath.Join(root, "source"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, filepath.Join(root, "source", "link")); err != nil {
+				t.Fatal(err)
+			}
+			archive := filepath.Join(root, "carrier.tar")
+			if err := Pack(t.Context(), archive, root, []string{"source"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := Unpack(t.Context(), archive, restored, []string{"source"}); err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.Readlink(filepath.Join(restored, "source", "link"))
+			if err != nil || got != target {
+				t.Fatalf("restored link text=%q, want %q: %v", got, target, err)
+			}
+		})
+	}
+}
+
+func TestPackPreservesLinkTextAndRejectsCancellation(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "allowed"), 0o755); err != nil {
 		t.Fatal(err)
@@ -366,10 +411,7 @@ func TestPackRejectsEscapingSymlinkAndCancellation(t *testing.T) {
 	if err := os.Symlink("../../outside", filepath.Join(root, "allowed", "escape")); err != nil {
 		t.Fatal(err)
 	}
-	if err := Pack(context.Background(), filepath.Join(root, ".carrier", "bad.tar"), root, []string{"allowed"}); err == nil {
-		t.Fatal("escaping source symlink was accepted")
-	}
-	if err := os.Remove(filepath.Join(root, "allowed", "escape")); err != nil {
+	if err := Pack(context.Background(), filepath.Join(root, ".carrier", "links.tar"), root, []string{"allowed"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "allowed", "file"), []byte("x"), 0o644); err != nil {

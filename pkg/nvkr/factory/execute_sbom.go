@@ -108,17 +108,16 @@ func executeSBOM(ctx context.Context, plan *Plan, node Node, artifacts map[strin
 				if kindErr != nil {
 					return kindErr
 				}
-				if kind == "inventory-file" {
+				if kind == "bundle-material" {
+					continue // Admitted only when this build selects no scanner.
+				}
+				if kind == "file" {
 					if _, err := observeProducerPayload(ctx, plan, payload, artifacts); err != nil {
 						return err
 					}
-					continue
-				}
-				if kind == "bundle-material" {
-					if tool != "" {
-						return e.New(e.CodeEngineCapability, "bundle materials support composition evidence only")
+					if tool == "" {
+						continue
 					}
-					continue
 				}
 				var inventory sbom.DependencyInventory
 				if kind == "bundle-layout" {
@@ -269,11 +268,8 @@ func (plan *Plan) validateSBOMGraph() error {
 					if err != nil {
 						return err
 					}
-					if kind != "host-package" && kind != "oci-image" && kind != "tarball" && kind != "file-archive" && kind != "bundle-archive" && kind != "bundle-layout" && kind != "bundle-material" && kind != "inventory-file" {
+					if kind != "host-package" && kind != "oci-image" && kind != "tarball" && kind != "file-archive" && kind != "bundle-archive" && kind != "bundle-layout" && kind != "file" && kind != "bundle-material" {
 						return e.New(e.CodeEngineCapability, "SBOM dependency inspection does not support %q", candidate.Kind)
-					}
-					if kind == "bundle-material" && tool != "" {
-						return e.New(e.CodeEngineCapability, "bundle materials support composition evidence only")
 					}
 					matches++
 				}
@@ -355,8 +351,15 @@ func readProducerResult(ctx context.Context, path string) (pipeline.ArtifactResu
 // sbomPayloadKind dispatches archive readers only through exact output and
 // producer selections. Bundle, executable-asset and Helm inventories stay distinct.
 func (plan *Plan) sbomPayloadKind(payload Artifact) (string, error) {
-	if instruction, err := producerInstructionFor(plan, payload); err == nil && instruction.BuilderType == ir.BuilderReleaseInventory {
-		return "inventory-file", nil
+	if payload.Kind == "file" {
+		instruction, err := producerInstructionFor(plan, payload)
+		producer := planNode(plan, payload.Producer)
+		if err != nil || (instruction.BuilderType != ir.BuilderPinnedTool && instruction.BuilderType != ir.BuilderReleaseInventory) ||
+			producer.Kind != NodeBuild || producer.BuildTarget != payload.BuildTarget ||
+			producer.ID != payload.BuildTarget+"/"+instruction.ID || !containsString(producer.Outputs, payload.ID) {
+			return "", e.New(e.CodeEngineCapability, "SBOM payload %q is not its exact file producer", payload.ID)
+		}
+		return "file", nil
 	}
 	if plan.hasBundleTarget(payload.BuildTarget) {
 		for _, output := range plan.Definition.Outputs {
@@ -372,6 +375,12 @@ func (plan *Plan) sbomPayloadKind(payload Artifact) (string, error) {
 					return "", err
 				}
 				if payload.Component != root {
+					if _, err := producerInstructionFor(plan, payload); err != nil {
+						return "", e.Wrap(e.CodeEngineCapability, err, "bundle material differs from its declared producer")
+					}
+					if plan.sbomToolForBuild(payload.BuildTarget) != "" {
+						return "", e.New(e.CodeEngineCapability, "non-file bundle materials support composition evidence only")
+					}
 					return "bundle-material", nil
 				}
 				if payload.Kind == ir.OutputOCILayout {
@@ -380,6 +389,9 @@ func (plan *Plan) sbomPayloadKind(payload Artifact) (string, error) {
 			}
 			producer := planNode(plan, payload.Producer)
 			if payload.Kind == "tarball" && producer.Kind == NodeBuild && producer.BuildTarget == payload.BuildTarget && containsString(producer.Outputs, payload.ID) {
+				if _, err := producerInstructionFor(plan, payload); err != nil {
+					return "", e.Wrap(e.CodeEngineCapability, err, "bundle archive differs from its declared producer")
+				}
 				return "bundle-archive", nil
 			}
 		}

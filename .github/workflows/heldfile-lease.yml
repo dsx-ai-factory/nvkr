@@ -1,0 +1,164 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+name: Heldfile read lease contract
+
+'on':
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'pkg/nvkr/internal/heldfile/**'
+      - '.github/workflows/heldfile-lease.yml'
+      - '.go-version'
+      - 'go.mod'
+      - 'go.sum'
+  push:
+    branches:
+      - main
+    paths:
+      - 'pkg/nvkr/internal/heldfile/**'
+      - '.github/workflows/heldfile-lease.yml'
+      - '.go-version'
+      - 'go.mod'
+      - 'go.sum'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: heldfile-lease-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  heldfile-lease:
+    name: Hardened read lease (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - name: Check out tested source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up repository Go toolchain
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+          cache: false
+
+      - name: Install xfsprogs and btrfs-progs
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xfsprogs btrfs-progs
+
+      - name: Build heldfile test binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/heldfile.test" ./pkg/nvkr/internal/heldfile
+
+      - name: Run lease contract tests on ext4
+        shell: bash
+        run: |
+          set -euo pipefail
+          ext4_dir=$(mktemp -d "$RUNNER_TEMP/heldfile-ext4.XXXXXX")
+          trap 'rm -rf "$ext4_dir"' EXIT
+          env -u GOTMPDIR TMPDIR="$ext4_dir" NVKR_REQUIRE_LEASE_FS=ext4 \
+            "$RUNNER_TEMP/heldfile.test" -test.v -test.timeout=2m
+
+      - name: Run lease contract tests on tmpfs
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmpfs_dir=$(mktemp -d /dev/shm/nvkr-heldfile-tmpfs.XXXXXX)
+          trap 'rm -rf "$tmpfs_dir"' EXIT
+          env -u GOTMPDIR TMPDIR="$tmpfs_dir" NVKR_REQUIRE_LEASE_FS=tmpfs \
+            "$RUNNER_TEMP/heldfile.test" -test.v -test.timeout=2m -test.run='^Test(Lease|Budget)'
+
+      - name: Run lease contract tests on loopback xfs
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "$RUNNER_TEMP/heldfile-xfs.XXXXXX")
+          img="$work/xfs.img"
+          mnt="$work/mnt"
+          mkdir -p "$mnt"
+          cleanup() {
+            if mountpoint -q "$mnt"; then
+              sudo umount "$mnt" || true
+            fi
+            rm -rf "$work"
+          }
+          trap cleanup EXIT
+          truncate -s 320M "$img"
+          mkfs.xfs -f "$img"
+          sudo mount -o loop "$img" "$mnt"
+          sudo chown "$(id -u):$(id -g)" "$mnt"
+          env -u GOTMPDIR TMPDIR="$mnt" NVKR_REQUIRE_LEASE_FS=xfs \
+            "$RUNNER_TEMP/heldfile.test" -test.v -test.timeout=2m -test.run='^Test(Lease|Budget)'
+
+      - name: Run lease contract tests on loopback btrfs
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "$RUNNER_TEMP/heldfile-btrfs.XXXXXX")
+          img="$work/btrfs.img"
+          mnt="$work/mnt"
+          mkdir -p "$mnt"
+          cleanup() {
+            if mountpoint -q "$mnt"; then
+              sudo umount "$mnt" || true
+            fi
+            rm -rf "$work"
+          }
+          trap cleanup EXIT
+          truncate -s 320M "$img"
+          mkfs.btrfs -f "$img"
+          sudo mount -o loop "$img" "$mnt"
+          sudo chown "$(id -u):$(id -g)" "$mnt"
+          env -u GOTMPDIR TMPDIR="$mnt" NVKR_TEST_LEASE_BTRFS_DIR="$mnt" \
+            "$RUNNER_TEMP/heldfile.test" -test.v -test.timeout=2m -test.run='^TestLeaseBtrfsLoopback$'
+
+      - name: Run overlayfs and foreign-owner contract tests in container
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "$RUNNER_TEMP/heldfile-container.XXXXXX")
+          ctx="$work/ctx"
+          foreign_dir="$work/foreign"
+          image="nvkr-heldfile-lease-test:local"
+          mkdir -p "$ctx/fs/overlay-tmp" "$foreign_dir"
+          chmod 1777 "$ctx/fs/overlay-tmp"
+          chmod 0755 "$foreign_dir"
+          printf 'foreign-owner-payload' > "$foreign_dir/subject.bin"
+          chmod 0644 "$foreign_dir/subject.bin"
+          sudo chown 65534:65534 "$foreign_dir/subject.bin"
+          cleanup() {
+            docker rmi -f "$image" >/dev/null 2>&1 || true
+            sudo rm -rf "$work" || true
+          }
+          trap cleanup EXIT
+          cp "$RUNNER_TEMP/heldfile.test" "$ctx/heldfile.test"
+          cat > "$ctx/Dockerfile" <<'EOF'
+          FROM scratch
+          COPY heldfile.test /heldfile.test
+          COPY fs/ /
+          ENTRYPOINT ["/heldfile.test"]
+          EOF
+          docker build -t "$image" "$ctx"
+          docker run --rm --init --network=none --cap-drop=ALL --user 1000:1000 \
+            -v "$foreign_dir:/foreign:ro" \
+            -e NVKR_TEST_LEASE_OVERLAY_DIR=/overlay-tmp \
+            -e NVKR_TEST_LEASE_FOREIGN_FILE=/foreign/subject.bin \
+            -e TMPDIR=/overlay-tmp \
+            "$image" -test.v -test.timeout=2m -test.run='^(TestLeaseOverlayRefused|TestLeaseForeignOwner)$'

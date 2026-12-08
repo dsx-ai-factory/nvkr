@@ -29,6 +29,7 @@ name: Prepare native NVKR toolchains
       - 'pkg/nvkr/internal/ociclosure/**'
       - 'pkg/nvkr/internal/safetext/**'
       - 'pkg/nvkr/material/**'
+      - 'pkg/nvkr/sourceinput/**'
       - 'scripts/prepare-native-toolchains.sh'
       - 'scripts/verify-native-toolchains.sh'
       - '.github/workflows/nvkr-native-toolchains.yml'

@@ -22,7 +22,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
 )
 
-// Compile the real maintained native selection without cluster or registry I/O.
+// Compile the two selected native core outputs without cluster or registry I/O.
 // This is generation coverage only; TestKindCore owns external acceptance.
 func TestTektonCoreProjection(t *testing.T) {
 	_, source, _, _ := runtime.Caller(0)
@@ -45,13 +45,12 @@ func TestTektonCoreProjection(t *testing.T) {
 	root := t.TempDir()
 	must(t, factory.WriteGeneratedBundle(t.Context(), root, bundle))
 	must(t, factory.CheckGenerated(t.Context(), plan, factory.EngineTekton, root))
-	want := []string{"capi-controller-image", "capi-kubeadm-bootstrap-image", "capi-kubeadm-control-plane-image", "capnico-controller", "cert-manager", "cert-manager-acmesolver-image", "cert-manager-cainjector-image", "cert-manager-controller-image", "cert-manager-startupapicheck-image", "cert-manager-webhook-image", "cluster-api-provider-provisioned", "controller-chart", "controller-profiles", "nvke-controller", "nvkectl", "operator-tools"}
 	var got []string
 	for _, output := range plan.LifecycleOutputs {
 		got = append(got, output.Name)
 	}
 	slices.Sort(got)
-	if !slices.Equal(got, want) || len(plan.InternalTools) != 0 {
+	if !slices.Equal(got, coreAcceptanceOutputs) || len(plan.InternalTools) != 0 {
 		t.Fatalf("Tekton-admitted core membership changed: %v", got)
 	}
 	if destination := os.Getenv("NVKR_TEKTON_PROJECTION"); destination != "" {
