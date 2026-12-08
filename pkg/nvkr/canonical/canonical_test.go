@@ -246,6 +246,9 @@ func TestRejectFieldAliasesBindsOnlyStructFields(t *testing.T) {
 		Signatures [1]struct {
 			KeyID string `json:"keyid"`
 		} `json:"signatures"`
+		Components map[string]struct {
+			Version string `json:"version"`
+		} `json:"components"`
 		Ignored  string `json:"-"`
 		Optional string `json:"optional,omitempty"`
 		Dash     struct {
@@ -261,6 +264,8 @@ func TestRejectFieldAliasesBindsOnlyStructFields(t *testing.T) {
 		{name: "unknown member", raw: `{"predicateType":"v1","other":"o"}`, ok: true},
 		{name: "case variants inside a map", raw: `{"subject":[{"digest":{"sha256":"x","SHA256":"y"}}]}`, ok: true},
 		{name: "case variants inside raw parameters", raw: `{"parameters":{"Path":"a","PATH":"b"}}`, ok: true},
+		{name: "case distinct keys of a map of structs", raw: `{"components":{"gpu":{"version":"a"},"GPU":{"version":"b"}}}`, ok: true},
+		{name: "alias inside a struct held in a map", raw: `{"components":{"c":{"version":"v1","VERSION":"v2"}}}`},
 		{name: "later alias", raw: `{"predicateType":"v0.2","PREDICATETYPE":"v1"}`},
 		{name: "earlier alias", raw: `{"PREDICATETYPE":"v1","predicateType":"v0.2"}`},
 		{name: "lone alias", raw: `{"PredicateType":"v1"}`},

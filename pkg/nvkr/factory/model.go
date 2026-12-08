@@ -133,6 +133,7 @@ type Route struct {
 }
 
 type Plan struct {
+	Exports             []ExportPlan                 `json:"exports,omitempty"`
 	CatalogCandidates   []CatalogCandidate           `json:"catalogCandidates,omitempty"`
 	Actions             map[string]catalog.ActionPin `json:"actions,omitempty"`
 	SchemaVersion       string                       `json:"schemaVersion"`
@@ -161,6 +162,10 @@ type Plan struct {
 	InternalTools    []InternalToolPlan     `json:"internalTools,omitempty"`
 	Graph            ArtifactGraph          `json:"graph"`
 	BootPublication  *BootPublicationPlan   `json:"bootPublication,omitempty"`
+
+	// exportCatalog retains the selected root lock for internal recompiles.
+	// It never enters catalog snapshots or serialized Plan identity.
+	exportCatalog *catalog.Catalog
 
 	// identityDigest is the digest of this plan AS COMPILED, carried across the local
 	// runner's workspace relocation. It is deliberately unexported: it never reaches the

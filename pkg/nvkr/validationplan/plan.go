@@ -130,6 +130,9 @@ func (o TestOrigin) validate() error {
 	if o.Repo == "" || o.Commit == "" {
 		return fmt.Errorf("a test origin needs a repository and a commit")
 	}
+	if u, err := url.Parse(o.Repo); err == nil && u.User != nil {
+		return fmt.Errorf("a test origin repository carries no credentials")
+	}
 	if !commitPattern.MatchString(o.Commit) {
 		return fmt.Errorf("test origin commit %q is not a full lowercase 40-hex commit, and a branch or tag does not pin", o.Commit)
 	}
