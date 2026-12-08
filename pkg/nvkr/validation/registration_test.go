@@ -83,7 +83,7 @@ func TestRegistrationsShippedCatalogDeterministicAndDetached(t *testing.T) {
 	list[0].Inputs["executable"] = RegistrationInput{Output: "poison"}
 	list[0].Command[0] = "poison"
 	list[0].Acquisition.Command[0] = "poison"
-	list[0].Environment["NVKECTL"] = "poison"
+	list[0].Environment["NVKECTL_ARTIFACT"] = "poison"
 	list[0].Requires.Platforms[0] = "poison"
 	list[0].Requires.Capabilities[0] = "poison"
 	list[0].Results.Interpreter = "poison"
@@ -201,7 +201,7 @@ func TestRegistrationFieldValidation(t *testing.T) {
 		{"command-unsafe-argument", "  - --no-print-directory\n", "  - \"a\\nb\"\n"},
 		{"acquisition-empty", "acquisition:\n  command: [go, mod, download]", "acquisition: {}"},
 		{"acquisition-empty-command", "acquisition:\n  command: [go, mod, download]", "acquisition:\n  command: []"},
-		{"environment-name", "  NVKECTL: ", "  1NVKECTL: "},
+		{"environment-name", "  NVKECTL_ARTIFACT: ", "  1NVKECTL_ARTIFACT: "},
 		{"environment-reference-role", "${inputs.executable.path}", "${inputs.other.path}"},
 		{"environment-reference-attribute", "${inputs.executable.path}", "${inputs.executable.digest}"},
 		{"environment-reference-unclosed", "${inputs.executable.path}", "${inputs.executable.path"},
@@ -265,7 +265,7 @@ func TestRegistrationOptionalFields(t *testing.T) {
 			"  # acquisition and the offline test; Go state and HOME must point there or at /tmp.\n" +
 			"  CGO_ENABLED: \"0\"\n  GOCACHE: /cache/go-build\n  GOFLAGS: -mod=readonly -modcacherw\n  GOPATH: /cache/go\n" +
 			"  GOTOOLCHAIN: local\n  GOWORK: \"off\"\n  HOME: /tmp\n" +
-			"  NVKECTL: ${inputs.executable.path}\n  NVKECTL_EXPECTED_VERSION: ${inputs.executable.version}\n", ""},
+			"  NVKECTL_ARTIFACT: ${inputs.executable.path}\n  NVKECTL_ARTIFACT_VERSION: ${inputs.executable.version}\n", ""},
 		{"no-capabilities", "  capabilities: [docker]\n", ""},
 		{"literal-environment", "${inputs.executable.path}", "/opt/nvkectl"},
 		{"empty-literal-environment", "${inputs.executable.path}", "''"},
