@@ -1,3 +1,4 @@
+# Machine-managed by `nvkr catalog pin` / `nvkr catalog bump`. Do not hand-edit.
 apiVersion: nvkr.dev/lock/v1
 artifacts:
   busybox-image:
@@ -20,6 +21,11 @@ artifacts:
       arm64: sha256:5f1834bee8c1ebea061b46a567de66975e028cfe4476ca8b9226654c9338a11d
     imageParentDigest: sha256:5f1834bee8c1ebea061b46a567de66975e028cfe4476ca8b9226654c9338a11d
     tag: v1.36.3
+  conformance-image-1-37:
+    digests:
+      arm64: sha256:14f786d4ad0923ebb9e4fd523690190bb0623b6310ab2b09cb3ad7a81d773c00
+    imageParentDigest: sha256:d503a15722ea23662c482b72ce01ee6e9efec1e8b9c2d3834aa0c51bb2d0832a
+    tag: v1.37.2
 kind: PinLock
 pins:
   hydrophone:
@@ -56,3 +62,9 @@ pins:
     sourceDateEpoch: 1784743658
     tag: v1.36.3
     treeHash: 3194a85fa3325c21657eb21aff2a34ede1478c3f
+  kubernetes-conformance-images-1.37:
+    commit: c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32
+    goVersion: 1.26.10
+    sourceDateEpoch: 1793102464
+    tag: v1.37.2
+    treeHash: 200c93b58f36f90798c7a107a18970432a76f83c

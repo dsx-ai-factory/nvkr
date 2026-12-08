@@ -12,6 +12,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/inventoryidentity"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sourceinput"
 )
 
 // SchemaVersion identifies the IR shape; it participates in the digest so a schema
@@ -229,6 +230,10 @@ type Node struct {
 	SourceCommit     string `json:"sourceCommit,omitempty"`
 	SourceTreeHash   string `json:"sourceTreeHash,omitempty"`
 	VendorSpecDigest string `json:"vendorSpecDigest,omitempty"`
+	// SourcePreparation is the fetch-only transport description. Its digest
+	// binds both fetch and build to the exact child pins and ordered patches.
+	SourcePreparation       *sourceinput.Preparation `json:"sourcePreparation,omitempty"`
+	SourcePreparationDigest string                   `json:"sourcePreparationDigest,omitempty"`
 	// Isolation contract that makes independent build nodes safe to run in
 	// parallel: the shared source is mounted read-only, and each build gets its
 	// own fresh writable WriteDir (a subdir of Workdir, e.g. _output) so concurrent

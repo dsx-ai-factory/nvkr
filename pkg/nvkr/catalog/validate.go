@@ -22,6 +22,9 @@ import (
 // well as full Load. Those paths must never act on a repo or toolchain declaration
 // which only a later component resolution would reject.
 func validateRegistryDeclarations(reg *registryDoc) error {
+	if err := validateSourcePreparationDeclarations(reg.Sources); err != nil {
+		return err
+	}
 	componentNames := make([]string, 0, len(reg.Components))
 	for name := range reg.Components {
 		componentNames = append(componentNames, name)
@@ -191,6 +194,9 @@ func sourceExecutableTarget(fromSource bool, builder string, output string) bool
 }
 
 func validateComponent(name string, c Component) error {
+	if err := validateSourcePreparationComponent(c); err != nil {
+		return err
+	}
 	if err := c.validateBindingsContent(); err != nil {
 		return e.Wrap(e.CodeInvalidCatalog, err, "component %q", name)
 	}

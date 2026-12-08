@@ -157,11 +157,12 @@ func TestPinnedToolPlanAdmission(t *testing.T) {
 			cat.Tools = map[string]catalog.ToolPin{"aicr": other}
 			definition.SBOMTool = "aicr"
 		}, e.CodeUnpinnedSource},
-		// The shared pin is admitted; SBOM inspection then refuses the file payload kind.
+		// The shared pin and exact file payload are admitted. Runtime inspection
+		// still requires a successful scanner protocol response.
 		{"SBOM over a file result", func(cat *catalog.Catalog, definition *authored.Definition) {
 			cat.Tools = map[string]catalog.ToolPin{"aicr": pinnedToolFixturePin}
 			definition.SBOMTool = "aicr"
-		}, e.CodeEngineCapability},
+		}, ""},
 		{"KVM execution request without a matching class", func(cat *catalog.Catalog, _ *authored.Definition) {
 			recipe := cat.Components["recipe"]
 			recipe.BuildRequirements = &execution.Requirements{
@@ -183,7 +184,11 @@ func TestPinnedToolPlanAdmission(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			definition, environment, stack := pinnedToolFactoryInputs(t, test.edit)
 			_, err := Compile(t.Context(), definition, environment, stack, "test")
-			assertFactoryErrorCode(t, err, test.code)
+			if test.code != "" {
+				assertFactoryErrorCode(t, err, test.code)
+			} else if err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }
