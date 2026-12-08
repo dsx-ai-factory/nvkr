@@ -92,13 +92,6 @@ func TestSDKValidatorMethodsRefuseMissingConfiguration(t *testing.T) {
 			}
 			return err
 		}},
-		{"prepare", func(t *testing.T, path string) error {
-			result, err := sdk.PrepareValidatorProfile(t.Context(), path, client.ValidatorRuntime{})
-			if result != nil {
-				t.Fatal("returned an invocation on refusal")
-			}
-			return err
-		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := tc.invoke(t, filepath.Join(t.TempDir(), "missing.yaml"))

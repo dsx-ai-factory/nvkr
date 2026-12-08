@@ -61,9 +61,6 @@ var runValidators = func(ctx context.Context, request client.ValidationRequest) 
 	return client.New().RunValidators(ctx, request)
 }
 
-// registrationRunFlags select registrations and a Run; the profile route takes none of them.
-var registrationRunFlags = []string{"validator-catalog", "test-env", "run", "definition", "environment", "attempt", "attempts-root"}
-
 func cmdValidatorsRun() *cli.Command {
 	return &cli.Command{Name: "run", Usage: "run selected validators against a completed or newly built local Run (unqualified)",
 		ArgsUsage: "VALIDATOR-ID|PARENT-PATH...",
@@ -76,18 +73,10 @@ func cmdValidatorsRun() *cli.Command {
 			&cli.StringFlag{Name: "attempt", Usage: "build first: new immutable attempt name"},
 			&cli.StringFlag{Name: "attempts-root", Usage: "build first: attempts root (default: .nvkr/runs)"},
 			&cli.StringFlag{Name: "workspace-root", Usage: "parent directory for private suite workspaces (default: .nvkr/validations)"},
-			&cli.StringFlag{Name: "profile", Usage: "earlier route: path to a versioned local-plan validation profile"},
-			&cli.BoolFlag{Name: "keep", Usage: "earlier route: retain diagnostic workspaces after execution"},
 		},
 		Action: func(c *cli.Context) error {
-			if c.IsSet("profile") {
-				return runValidatorProfile(c)
-			}
-			if c.Bool("keep") {
-				return e.New(e.CodeUsage, "--keep applies only to --profile")
-			}
 			if !c.Args().Present() {
-				return e.New(e.CodeUsage, "validators run requires validator selections or --profile")
+				return e.New(e.CodeUsage, "validators run requires validator selections")
 			}
 			workspace := c.String("workspace-root")
 			if !c.IsSet("workspace-root") {
@@ -124,25 +113,6 @@ func cmdValidatorsRun() *cli.Command {
 		}}
 }
 
-// runValidatorProfile is the earlier route, until registrations replace it.
-func runValidatorProfile(c *cli.Context) error {
-	for _, name := range registrationRunFlags {
-		if c.IsSet(name) {
-			return e.New(e.CodeUsage, "--profile cannot be combined with --%s", name)
-		}
-	}
-	if c.Args().Present() {
-		return e.New(e.CodeUsage, "validators run --profile accepts flags only")
-	}
-	if c.String("profile") == "" {
-		return e.New(e.CodeUsage, "validators run requires a non-empty --profile")
-	}
-	invocation, err := client.New().PrepareValidatorProfile(c.Context, c.String("profile"), client.ValidatorRuntime{Keep: c.Bool("keep"), WorkspaceRoot: c.String("workspace-root"), Stdout: c.App.Writer, Stderr: c.App.ErrWriter})
-	if err != nil {
-		return err
-	}
-	return invocation.Run(c.Context)
-}
 func writeValidatorJSON(c *cli.Context, value any) error {
 	raw, err := canonical.Marshal(value)
 	if err != nil {

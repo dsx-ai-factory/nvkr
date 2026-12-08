@@ -3,9 +3,9 @@
 
 // Package observation owns NVKR's cluster observation records (ADR-29).
 //
-// This slice imports an already-captured AICR snapshot from a bounded local
-// file and projects only its workload image facts into NVKR-owned records. It
-// performs no live cluster read, takes no kubeconfig, and uses no network.
+// The package owns the bounded live Kubernetes read client and imports
+// already-captured AICR snapshots from bounded local files. Both routes
+// project only allowlisted workload image facts into NVKR-owned records.
 // Imported facts are reporter-asserted: nothing here authenticates the
-// snapshot, its target or its freshness.
+// imported snapshot, its target or its freshness.
 package observation

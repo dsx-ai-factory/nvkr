@@ -80,6 +80,7 @@ const (
 	KindToolSmokeWorker         = "nvkr.tool-smoke-worker"        // authenticated native worker observations
 	KindQualificationEvidence   = "nvkr.qualification-evidence"   // independent pipeline artifact checks (ADR-16)
 	KindReleaseManifest         = "nvkr.release-manifest"         // qualification-backed release membership (ADR-16 §5)
+	KindReleaseExport           = "nvkr.release-export"           // exact release export statement (ADR-33 §4)
 	KindPlannerPlan             = "nvkr.planner-plan/v1"          // a planner's own plan written beside a validation plan, lane none
 	// Internal capability bindings are registered too. They are not wire schemas,
 	// but their domain tags are just as security-sensitive as object identities:
@@ -116,7 +117,7 @@ var registeredKinds = [...]string{
 	KindVerificationPolicy, KindReleaseContent, KindQualificationEvidence,
 	KindReleaseManifest, KindPlannerPlan, KindQualificationPolicy, KindToolSmokeWorker,
 	KindTerminalVerification, KindTerminalTree, KindNativeGoToolchain,
-	KindRuntimeIdentity,
+	KindRuntimeIdentity, KindReleaseExport,
 
 	// Reserved allocations; these names and tags must not be reused.
 	KindBuilderProfile, KindValidationVector, KindEvidence,
