@@ -90,13 +90,13 @@ func TestGitLabProducerOutcomeExactCurrentMembership(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = validateGitLabProducerOutcome(raw, identity, digest, 9, node.ID, nodes, artifacts, jobs)
+			_, err = validateGitLabProducerOutcome(raw, identity, digest, 9, node.ID, nodes, artifacts, jobs, nil)
 			if (err == nil) != test.valid {
 				t.Fatalf("outcome validation=%v", err)
 			}
 		})
 	}
-	if _, err := validateGitLabProducerOutcome([]byte("{"), identity, digest, 9, node.ID, nodes, artifacts, jobs); err == nil {
+	if _, err := validateGitLabProducerOutcome([]byte("{"), identity, digest, 9, node.ID, nodes, artifacts, jobs, nil); err == nil {
 		t.Fatal("corrupt outcome accepted")
 	}
 }
@@ -234,7 +234,7 @@ func TestGitLabNativeArtifactTransportChild(t *testing.T) {
 		bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		finished := make(chan error, 1)
-		go func() { finished <- state.download(bounded, 9, path, item) }()
+		go func() { finished <- state.download(bounded, 9, path, item, false) }()
 		ticker := time.NewTicker(5 * time.Millisecond)
 		defer ticker.Stop()
 		for {
@@ -255,7 +255,7 @@ func TestGitLabNativeArtifactTransportChild(t *testing.T) {
 		err = <-finished
 		assertFactoryErrorCode(t, err, e.CodeTimeout)
 	} else {
-		err = state.download(ctx, 9, path, item)
+		err = state.download(ctx, 9, path, item, false)
 	}
 	if poison.calls.Load() != 0 {
 		t.Fatal("production artifact owner used mutable global HTTP transport")

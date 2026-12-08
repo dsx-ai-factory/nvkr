@@ -21,6 +21,17 @@ import (
 
 const gitlabMaximumOperations = 256
 
+func gitlabOperationNeeds(op gitlabOperation, platform string) ([]map[string]any, error) {
+	needs := []map[string]any{{"job": gitlabBootstrapJob(platform), "artifacts": true}}
+	for _, parent := range op.Needs {
+		needs = append(needs, map[string]any{"job": parent, "artifacts": false})
+	}
+	if len(needs) > 50 {
+		return nil, e.New(e.CodeEngineCapability, "GitLab operation %q exceeds the supported native needs bound", op.Job)
+	}
+	return needs, nil
+}
+
 // ValidateGitLabPlan admits the first ordinary, unsigned execution profile. No
 // caller-supplied runner label or provider environment grants a stronger lane.
 func ValidateGitLabPlan(ctx context.Context, plan *Plan) error {
@@ -222,12 +233,9 @@ func renderGitLab(ctx context.Context, plan *Plan, validate bool) (*GeneratedBun
 			return nil, err
 		}
 		route := plan.Environment.GitLab.Runners[platform]
-		needs := []map[string]any{{"job": gitlabBootstrapJob(platform), "artifacts": true}}
-		for _, parent := range op.Needs {
-			needs = append(needs, map[string]any{"job": parent, "artifacts": false})
-		}
-		if len(needs) > 50 {
-			return nil, e.New(e.CodeEngineCapability, "GitLab operation exceeds the supported native needs bound")
+		needs, err := gitlabOperationNeeds(op, platform)
+		if err != nil {
+			return nil, err
 		}
 		runner := ".nvkr/gitlab/bootstrap/" + strings.ReplaceAll(platform, "/", "-") + "/nvkr-exec"
 		command := gitlabRunnerCheck(runner) + "\n" + shellQuote(runner) + " factory gitlab run-node --plan " + shellQuote(GitLabPlanPath) + " --node " + shellQuote(op.Node.ID) + " --root .\n"

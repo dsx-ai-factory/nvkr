@@ -5,6 +5,7 @@ package factory
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
@@ -47,6 +48,10 @@ func projectGitLabGraph(ctx context.Context, plan *Plan) (*gitlabGraph, error) {
 	if err := plan.Validate(); err != nil {
 		return nil, err
 	}
+	seeds, err := gitlabSourceSeeds(plan)
+	if err != nil {
+		return nil, err
+	}
 	nodes, artifacts := planIndex(plan)
 	jobs := make(map[string]string, len(nodes))
 	seen := map[string]bool{}
@@ -60,6 +65,8 @@ func projectGitLabGraph(ctx context.Context, plan *Plan) (*gitlabGraph, error) {
 	}
 	full := make(map[string][]string, len(nodes))
 	for id, node := range nodes {
+		node.Inputs = gitlabEffectiveInputs(node, seeds)
+		nodes[id] = node
 		for _, input := range node.Inputs {
 			artifact, ok := artifacts[input]
 			if !ok || jobs[artifact.Producer] == "" {
@@ -71,6 +78,12 @@ func projectGitLabGraph(ctx context.Context, plan *Plan) (*gitlabGraph, error) {
 	}
 	operations, err := gitlabExecutionOperations(ctx, nodes, jobs, full)
 	if err != nil {
+		// The Plan and exact producers were checked above, so any invalid
+		// graph here is a cycle introduced by the additional seed edges.
+		var coded *e.Error
+		if len(seeds) != 0 && errors.As(err, &coded) && coded.Code == e.CodeInvalidCatalog {
+			return nil, e.New(e.CodeEngineCapability, "shared source transport introduces a dependency cycle")
+		}
 		return nil, err
 	}
 	projection := &gitlabGraph{Jobs: jobs, Operations: operations}

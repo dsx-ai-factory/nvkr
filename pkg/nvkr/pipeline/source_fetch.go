@@ -82,7 +82,7 @@ func (l Local) fetchWithSourceVendorAdmission(n ir.Node, opts RunOptions,
 	}
 	if opts.SourceSeed != nil && !opts.DryRun {
 		seed := opts.SourceSeed
-		if err := seedSourceWorkspace(opts.ctx(), opts.fetchWorkspace, seed.Instruction, seed.Root, n, opts.SourceRoot, seed.Platform, opts.SourceGitEnvironment); err != nil {
+		if err := seedSourceWorkspace(opts.ctx(), opts.fetchWorkspace, seed.Instruction, seed.Root, n, opts.SourceRoot, seed.Platform, opts.SourceGitEnvironment, seed.FailureCode); err != nil {
 			return err
 		}
 	}

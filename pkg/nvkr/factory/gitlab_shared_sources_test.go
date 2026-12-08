@@ -1,0 +1,549 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package factory
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	provider "github.com/dsx-ai-factory/nvkr/pkg/nvkr/gitlab"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
+	yaml "go.yaml.in/yaml/v3"
+)
+
+func TestGitLabSharedSelectorParity(t *testing.T) {
+	for _, scenario := range []string{"same closure", "different vendor", "different repository", "different commit", "different tree", "native platform chain", "reverse native platform chain", "unknown platform", "empty platform"} {
+		t.Run(scenario, func(t *testing.T) {
+			plan := &Plan{}
+			plan.Environment.GitLab = &authored.GitLab{Runners: map[string]authored.GitLabRunner{
+				"linux/amd64": {Tags: []string{"amd64"}, BootstrapImage: "registry.example/go@sha256:" + strings.Repeat("a", 64)},
+				"linux/arm64": {Tags: []string{"arm64"}, BootstrapImage: "registry.example/go@sha256:" + strings.Repeat("a", 64)},
+			}}
+			for i, name := range []string{"a", "b", "c"} {
+				instruction := ir.Node{ID: "fetch", Kind: ir.KindFetch, Repo: "https://example.invalid/source", Commit: strings.Repeat("a", 40), TreeHash: strings.Repeat("b", 40)}
+				platform := "linux/amd64"
+				if i > 0 {
+					switch scenario {
+					case "different vendor":
+						instruction.VendorCmd = []string{"vendor"}
+						instruction.VendorImage = "registry.example/vendor@sha256:" + strings.Repeat("c", 64)
+					case "different repository":
+						instruction.Repo = "https://example.invalid/other"
+					case "different commit":
+						instruction.Commit = strings.Repeat("c", 40)
+					case "different tree":
+						instruction.TreeHash = strings.Repeat("c", 40)
+					case "native platform chain":
+						platform = "linux/arm64"
+					}
+				}
+				if scenario == "reverse native platform chain" && i == 0 {
+					platform = "linux/arm64"
+				}
+				if scenario == "unknown platform" {
+					platform = "linux/unknown"
+				}
+				if scenario == "empty platform" {
+					platform = ""
+				}
+				plan.Builds = append(plan.Builds, BuildPlan{Name: name, Graph: &ir.Graph{Platform: platform, Nodes: []ir.Node{instruction, {ID: "build", Kind: ir.KindBuild, Component: "tool", Needs: []string{"fetch"}}}}})
+				plan.Graph.Nodes = append(plan.Graph.Nodes, Node{ID: name + "/fetch", Kind: NodeFetch, BuildTarget: name, IRNode: "fetch", Outputs: []string{name + "-source"}})
+			}
+			ordered, _, err := githubSchedulingProjection(plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			github, ghErr := githubSourceSeeds(plan, ordered)
+			gitlab, glErr := gitlabSourceSeeds(plan)
+			wantCode := e.Code("")
+			if strings.Contains(scenario, "platform") && (scenario == "unknown platform" || scenario == "empty platform") {
+				wantCode = e.CodeEngineCapability
+			}
+			if factoryErrorCode(glErr) != wantCode || factoryErrorCode(ghErr) != wantCode {
+				t.Fatalf("GitLab=%v, GitHub=%v, want %s", glErr, ghErr, wantCode)
+			}
+			if wantCode != "" {
+				return
+			}
+			if !reflect.DeepEqual(gitlab, github) {
+				t.Fatalf("GitLab owners=%v, GitHub=%v", gitlab, github)
+			}
+			want := map[string]string{"b/fetch": "a/fetch", "c/fetch": "a/fetch"}
+			switch scenario {
+			case "different repository", "different commit", "different tree", "different vendor", "native platform chain", "reverse native platform chain":
+				want = map[string]string{"c/fetch": "b/fetch"}
+				if scenario == "different vendor" || scenario == "native platform chain" || scenario == "reverse native platform chain" {
+					want["b/fetch"] = "a/fetch"
+				}
+			}
+			got := map[string]string{}
+			for consumer, owner := range gitlab {
+				got[consumer] = owner.ID
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("owners=%v, want %v", got, want)
+			}
+		})
+	}
+}
+
+func TestGitLabSeedEffectiveInputs(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		seeded  bool
+		want    []string
+		seedSet map[string]bool
+	}{
+		{"seeded", true, []string{"a", "b", "z"}, map[string]bool{"a": true, "b": true}},
+		{"ordinary", false, []string{"z", "b", "z"}, map[string]bool{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			node := Node{ID: "consumer", Inputs: []string{"z", "b", "z"}}
+			owner := Node{ID: "owner", Outputs: []string{"b", "a", "a"}}
+			_, plan := gitlabFixture(t, 1)
+			// The helper only receives a node. Keep the authored Plan as the
+			// identity baseline and separately bind the synthetic node bytes.
+			nodeBefore, err := canonical.Marshal(node)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before, err := canonical.Marshal(plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			digest, err := plan.Digest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			seeds := map[string]Node{}
+			if tc.seeded {
+				seeds[node.ID] = owner
+			}
+			inputs := gitlabEffectiveInputs(node, seeds)
+			if !slices.Equal(inputs, tc.want) || !reflect.DeepEqual(gitlabSeedInputSet(node, seeds), tc.seedSet) {
+				t.Fatalf("inputs=%v, seed set=%v", inputs, gitlabSeedInputSet(node, seeds))
+			}
+			for _, id := range []string{"owner", "consumer", "absent"} {
+				if got, want := gitlabSeedOwner(seeds, id), tc.seeded && id == "owner"; got != want {
+					t.Fatalf("owner(%s)=%t", id, got)
+				}
+			}
+			inputs[0] = "changed returned slice"
+			after, err := canonical.Marshal(plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			afterDigest, err := plan.Digest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			nodeAfter, err := canonical.Marshal(node)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(nodeBefore, nodeAfter) || !bytes.Equal(before, after) || digest != afterDigest || !slices.Equal(node.Inputs, []string{"z", "b", "z"}) {
+				t.Fatal("input projection mutated node or Plan")
+			}
+		})
+	}
+}
+
+func TestGitLabSharedProjectionAndRender(t *testing.T) {
+	for _, credentialed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("credentialed=%t", credentialed), func(t *testing.T) {
+			root, definition, environment := snapshotFixture(t)
+			// The stock selections use kubectl and containerd, so explicitly
+			// select kubectl twice to exercise the same exact source pin.
+			definition.Outputs[1].Components = slices.Clone(definition.Outputs[0].Components)
+			environment.RunsOn = ""
+			environment.GitLab = &authored.GitLab{APIURL: "https://gitlab.example.com/api/v4", ProjectID: 123, APIReadCredentialRef: "gitlab:NVKR_API_READ", APIReadCredentialKind: "private-token", Runners: map[string]authored.GitLabRunner{"linux/amd64": {Tags: []string{"native"}, BootstrapImage: "registry.example/go@sha256:" + strings.Repeat("a", 64)}}}
+			writeSnapshotFixtureDocument(t, root, snapshotDefinition, definition)
+			writeSnapshotFixtureDocument(t, root, snapshotEnvironment, environment)
+			plan, _, err := CaptureCompileFiles(t.Context(), root, snapshotDefinition, snapshotEnvironment, "v0.0.0 (test)")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if credentialed {
+				environment := plan.Environment.Clone()
+				repo := plan.Builds[0].Graph.Nodes[0].Repo
+				for _, instruction := range plan.Builds[0].Graph.Nodes {
+					if instruction.Kind == ir.KindFetch {
+						repo = instruction.Repo
+						break
+					}
+				}
+				environment.SourceAccess = map[string]authored.SourceAccess{repo: {Mirror: "https://mirror.example.invalid/source", CredentialRef: "github:SOURCE"}}
+				writeSnapshotFixtureDocument(t, root, snapshotEnvironment, environment)
+				var err error
+				plan, _, err = CaptureCompileFiles(t.Context(), root, snapshotDefinition, snapshotEnvironment, "v0.0.0 (test)")
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			before, err := canonical.Marshal(plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			digest, err := plan.Digest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			projection, err := projectGitLabGraph(t.Context(), plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			seeds, err := gitlabSourceSeeds(plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(seeds) == 0 {
+				t.Fatal("fixture has no shared pin")
+			}
+			bundle, err := RenderGitLab(t.Context(), plan)
+			if credentialed {
+				if factoryErrorCode(err) != e.CodeEngineCapability || bundle != nil {
+					t.Fatalf("credentialed render=%v, %v", bundle, err)
+				}
+			} else {
+				if err != nil {
+					t.Fatal(err)
+				}
+				var document map[string]any
+				if err := yaml.Unmarshal(bundle.Files[GitLabWorkflowPath], &document); err != nil {
+					t.Fatal(err)
+				}
+				for consumer, owner := range seeds {
+					op := gitlabProjectedOperation(t, projection.Operations, consumer)
+					if !slices.Contains(op.Needs, gitlabNodeJob(owner.ID)) {
+						t.Fatal("projection lost owner edge")
+					}
+					job := document[gitlabNodeJob(consumer)].(map[string]any)
+					found := false
+					for _, entry := range job["needs"].([]any) {
+						need := entry.(map[string]any)
+						if need["job"] == gitlabNodeJob(owner.ID) {
+							found = true
+							if need["artifacts"] != false {
+								t.Fatal("owner edge must schedule without implicit artifacts")
+							}
+						}
+					}
+					if !found {
+						t.Fatal("render lost owner edge")
+					}
+					ownerJob := document[gitlabNodeJob(owner.ID)].(map[string]any)
+					if ownerJob["artifacts"].(map[string]any)["expire_in"] != "1 day" {
+						t.Fatal("owner retention changed")
+					}
+					seed, err := gitlabSourceSeed(plan, consumer)
+					if err != nil || seed == nil || seed.FailureCode != e.CodeVerifyFailed {
+						t.Fatalf("seed description=%+v: %v", seed, err)
+					}
+				}
+				again, err := RenderGitLab(t.Context(), plan)
+				if err != nil || !reflect.DeepEqual(bundle, again) {
+					t.Fatalf("nondeterministic render: %v", err)
+				}
+				if err := ValidateGitLabBundle(t.Context(), plan, bundle); err != nil {
+					t.Fatal(err)
+				}
+			}
+			after, err := canonical.Marshal(plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			afterDigest, err := plan.Digest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(before, after) || digest != afterDigest {
+				t.Fatal("projection/render mutated Plan")
+			}
+		})
+	}
+}
+
+func TestGitLabSeedProducerOutcomeMembership(t *testing.T) {
+	owner := Node{ID: "owner", Outputs: []string{"a", "b"}}
+	consumer := Node{ID: "consumer", Outputs: []string{"result"}}
+	nodes := map[string]Node{owner.ID: owner, consumer.ID: consumer}
+	artifacts := map[string]Artifact{"a": {ID: "a", Producer: owner.ID}, "b": {ID: "b", Producer: owner.ID}}
+	seeds := map[string]Node{consumer.ID: owner}
+	jobs := map[string]provider.Job{gitlabNodeJob(owner.ID): {ID: 9, Name: gitlabNodeJob(owner.ID), Status: "success"}}
+	identity := provider.Identity{APIURL: "https://gitlab.example/api/v4", ProjectID: 123, PipelineID: 2, Commit: strings.Repeat("a", 40), Ref: "main", Source: "push"}
+	for _, scenario := range []string{"intact", "omitted seed", "substituted owner job", "reordered membership"} {
+		t.Run(scenario, func(t *testing.T) {
+			outcome := gitlabOutcome{Schema: "nvkr.dev/gitlab-operation/v1", APIURL: identity.APIURL, ProjectID: 123, PipelineID: 2, JobID: 10, Commit: identity.Commit, Ref: identity.Ref, Source: identity.Source, Plan: "fixture-plan", Node: consumer.ID, Status: "success", Inputs: []gitlabInput{{Artifact: "a", ProducerJobID: 9}, {Artifact: "b", ProducerJobID: 9}}, Carriers: []gitlabCarrier{{Artifact: "result", Digest: pipeline.FileDigest([]byte("payload")), Bytes: 7}}}
+			want := e.CodeProvenanceMissing
+			switch scenario {
+			case "intact":
+				want = ""
+			case "omitted seed":
+				outcome.Inputs = outcome.Inputs[:1]
+			case "substituted owner job":
+				outcome.Inputs[0].ProducerJobID = 99
+			case "reordered membership":
+				slices.Reverse(outcome.Inputs)
+			}
+			raw, err := canonical.Marshal(outcome)
+			if err != nil {
+				t.Fatal(err)
+			}
+			carriers, err := validateGitLabProducerOutcome(raw, identity, "fixture-plan", 10, consumer.ID, nodes, artifacts, jobs, seeds)
+			if factoryErrorCode(err) != want {
+				t.Fatalf("outcome=%v, want %s", err, want)
+			}
+			if want == "" && carriers["result"] != outcome.Carriers[0] {
+				t.Fatal("accepted outcome lost carrier")
+			}
+		})
+	}
+}
+
+// This harness uses the same real TLS client/current-job snapshot contract as
+// gitlab_retry_test.go, without a subprocess, Git clone or provider deployment.
+func TestGitLabSeedRestoreInputsFailureCodes(t *testing.T) {
+	for _, seeded := range []bool{false, true} {
+		t.Run(fmt.Sprintf("seed=%t", seeded), func(t *testing.T) {
+			for _, scenario := range []string{"missing carrier", "substituted carrier", "duplicate carrier", "malformed digest", "zero bytes", "negative bytes", "oversized", "HTTP 404", "HTTP 500", "outcome 404", "size mismatch", "digest mismatch", "non archive", "expired context", "carrier canceled"} {
+				t.Run(scenario, func(t *testing.T) {
+					t.Chdir(t.TempDir())
+					payload := []byte("not an archive, but digest matches")
+					owner := Node{ID: "owner", Kind: NodeFetch, Outputs: []string{"source"}}
+					plan := &Plan{Graph: ArtifactGraph{Nodes: []Node{owner}, Artifacts: []Artifact{{ID: "source", Producer: owner.ID, Path: "source"}}}}
+					_, artifacts := planIndex(plan)
+					name := gitlabNodeJob(owner.ID)
+					identity := provider.Identity{ProjectID: 123, PipelineID: 2, JobID: 3, Commit: strings.Repeat("a", 40), Ref: "main", Source: "push"}
+					outcome := gitlabOutcome{Schema: "nvkr.dev/gitlab-operation/v1", ProjectID: 123, PipelineID: 2, JobID: 9, Commit: identity.Commit, Ref: "main", Source: "push", Plan: "fixture-plan", Node: owner.ID, Status: "success", Inputs: []gitlabInput{}, Carriers: []gitlabCarrier{{Artifact: "source", Digest: pipeline.FileDigest(payload), Bytes: int64(len(payload))}}}
+					switch scenario {
+					case "missing carrier":
+						outcome.Carriers = nil
+					case "substituted carrier":
+						outcome.Carriers[0].Artifact = "substitute"
+					case "duplicate carrier":
+						outcome.Carriers = append(outcome.Carriers, outcome.Carriers[0])
+					case "malformed digest":
+						outcome.Carriers[0].Digest = "malformed"
+					case "zero bytes":
+						outcome.Carriers[0].Bytes = 0
+					case "negative bytes":
+						outcome.Carriers[0].Bytes = -1
+					case "oversized":
+						outcome.Carriers[0].Bytes = transportarchive.MaxArchiveBytes + 1
+					case "size mismatch":
+						outcome.Carriers[0].Bytes++
+					case "digest mismatch":
+						outcome.Carriers[0].Digest = pipeline.FileDigest([]byte("different"))
+					}
+					jobJSON := func(id uint64, jobName, status string) map[string]any {
+						return map[string]any{"id": id, "name": jobName, "status": status, "tag": false, "ref": "main", "commit": map[string]any{"id": identity.Commit}, "pipeline": map[string]any{"id": 2, "project_id": 123, "sha": identity.Commit, "ref": "main", "source": "push"}}
+					}
+					var outcomeRaw []byte
+					var outcomeReads, carrierReads atomic.Int64
+					transferCtx, cancelTransfer := context.WithCancel(t.Context())
+					defer cancelTransfer()
+					server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						switch r.URL.Path {
+						case "/api/v4/projects/123":
+							_, _ = w.Write([]byte(`{"id":123,"ci_config_path":null,"default_branch":"main"}`))
+						case "/api/v4/projects/123/pipelines/2":
+							_ = json.NewEncoder(w).Encode(map[string]any{"id": 2, "project_id": 123, "sha": identity.Commit, "ref": "main", "source": "push"})
+						case "/api/v4/job":
+							_ = json.NewEncoder(w).Encode(jobJSON(3, gitlabFinalizerJob, "running"))
+						case "/api/v4/projects/123/pipelines/2/jobs":
+							w.Header().Set("X-Next-Page", "")
+							_ = json.NewEncoder(w).Encode([]any{jobJSON(3, gitlabFinalizerJob, "running"), jobJSON(9, name, "success")})
+						case "/api/v4/projects/123/jobs/9/artifacts/" + gitlabOutcomePath(owner.ID):
+							outcomeReads.Add(1)
+							if scenario == "outcome 404" {
+								w.WriteHeader(404)
+								return
+							}
+							_, _ = w.Write(outcomeRaw)
+						case "/api/v4/projects/123/jobs/9/artifacts/" + gitlabCarrierPath(owner.ID, "source"):
+							carrierReads.Add(1)
+							if scenario == "carrier canceled" {
+								cancelTransfer()
+								<-r.Context().Done()
+								return
+							}
+							switch scenario {
+							case "HTTP 404":
+								w.WriteHeader(404)
+							case "HTTP 500":
+								w.WriteHeader(500)
+							default:
+								_, _ = w.Write(payload)
+							}
+						default:
+							t.Errorf("unexpected artifact request %s", r.URL.Path)
+							http.NotFound(w, r)
+						}
+					}))
+					defer server.Close()
+					identity.APIURL = server.URL + "/api/v4"
+					outcome.APIURL = identity.APIURL
+					var err error
+					outcomeRaw, err = canonical.Marshal(outcome)
+					if err != nil {
+						t.Fatal(err)
+					}
+					config := provider.Config{APIURL: identity.APIURL, ProjectID: 123, JobToken: "synthetic-job", ReadCredential: "synthetic-read", ReadCredentialKind: "private-token", CertificateAuthority: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))}
+					client, err := provider.New(t.Context(), config)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer client.Close()
+					state := &gitlabAdmission{lifetime: t.Context(), client: client, config: config, identity: identity, names: []string{name, gitlabFinalizerJob}, digest: "fixture-plan", defaultBranch: "main", pipelineSources: []string{"push", "web"}, acquired: map[string]provider.Job{}}
+					defer func() {
+						if state.transport != nil {
+							state.transport.CloseIdleConnections()
+						}
+					}()
+					ctx := transferCtx
+					want := e.CodeVerifyFailed
+					if scenario == "carrier canceled" {
+						want = e.CodeTimeout
+					}
+					if !seeded {
+						switch scenario {
+						case "missing carrier", "substituted carrier", "duplicate carrier", "malformed digest", "zero bytes", "negative bytes", "oversized":
+							want = e.CodeProvenanceMissing
+						case "HTTP 404", "HTTP 500", "outcome 404":
+							want = e.CodeFetchFailed
+						}
+					}
+					if scenario == "expired context" {
+						var cancel context.CancelFunc
+						ctx, cancel = context.WithCancel(ctx)
+						cancel()
+						want = e.CodeTimeout
+					}
+					var seeds map[string]Node
+					if seeded {
+						seeds = map[string]Node{"consumer": owner}
+					}
+					err = state.restoreInputs(ctx, plan, []string{"source"}, artifacts, seeds, map[string]bool{"source": seeded})
+					if factoryErrorCode(err) != want {
+						t.Fatalf("restore=%v, code=%s, want %s", err, factoryErrorCode(err), want)
+					}
+					wantOutcomes, wantCarriers := 1, 1
+					switch scenario {
+					case "missing carrier", "substituted carrier", "duplicate carrier", "malformed digest", "zero bytes", "negative bytes", "oversized":
+						wantCarriers = 0
+					case "outcome 404":
+						wantCarriers = 0
+					case "expired context":
+						wantOutcomes, wantCarriers = 0, 0
+					}
+					if outcomeReads.Load() != int64(wantOutcomes) || carrierReads.Load() != int64(wantCarriers) {
+						t.Fatalf("requests: outcomes=%d carriers=%d, want %d/%d", outcomeReads.Load(), carrierReads.Load(), wantOutcomes, wantCarriers)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestGitLabSharedNeedsBound(t *testing.T) {
+	shapes := map[string]syntheticGitlabCondition{"owner": {kind: NodeFetch}}
+	var parents []string
+	for i := range 49 {
+		id := fmt.Sprintf("other-%02d", i)
+		shapes[id] = syntheticGitlabCondition{kind: NodeBuild}
+		parents = append(parents, id)
+	}
+	shapes["consumer"] = syntheticGitlabCondition{kind: NodeFetch, parents: parents}
+	operations, err := syntheticGitlabProjection(t, shapes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	consumer := gitlabProjectedOperation(t, operations, "consumer")
+	needs, err := gitlabOperationNeeds(consumer, "linux/amd64")
+	if err != nil || len(needs) != 50 {
+		t.Fatalf("consumer needs=%d, error=%v; want 50", len(needs), err)
+	}
+	shapes["consumer"] = syntheticGitlabCondition{kind: NodeFetch, parents: append(parents, "owner")}
+	operations, err = syntheticGitlabProjection(t, shapes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	consumer = gitlabProjectedOperation(t, operations, "consumer")
+	if len(consumer.Needs) != 50 || !slices.Contains(consumer.Needs, gitlabNodeJob("owner")) {
+		t.Fatalf("consumer projected needs=%v", consumer.Needs)
+	}
+	needs, err = gitlabOperationNeeds(consumer, "linux/amd64")
+	if needs != nil || factoryErrorCode(err) != e.CodeEngineCapability || !strings.Contains(err.Error(), consumer.Job) {
+		t.Fatalf("consumer needs=%v, error=%v", needs, err)
+	}
+}
+
+func TestGitLabSeedOwnerCarrierChoice(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, name := range []string{"source/.git/objects/ab/cdef", "source/.git/shallow", "source/.git/HEAD", "source/.git/index", "source/.git/config", "source/.git/hooks/x", "source/closure"} {
+		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, []byte("fixture"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, seedOwner := range []bool{true, false} {
+		t.Run(fmt.Sprintf("seed=%t", seedOwner), func(t *testing.T) {
+			path := fmt.Sprintf("carrier-%t.tar", seedOwner)
+			if err := gitlabPackOutput(t.Context(), Artifact{Kind: "source-closure", Path: "source"}, path, seedOwner); err != nil {
+				t.Fatal(err)
+			}
+			file, err := os.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			members := map[string]bool{}
+			reader := tar.NewReader(file)
+			for {
+				header, err := reader.Next()
+				if err == io.EOF {
+					break
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				members[strings.TrimSuffix(header.Name, "/")] = true
+			}
+			if !members["source/closure"] {
+				t.Fatal("closure file missing")
+			}
+			for _, name := range []string{"source/.git/objects/ab/cdef", "source/.git/shallow"} {
+				if members[name] != seedOwner {
+					t.Errorf("member %s present=%t, want %t", name, members[name], seedOwner)
+				}
+			}
+			for name := range members {
+				if strings.HasPrefix(name, "source/.git") && (!seedOwner || name == "source/.git/HEAD" || name == "source/.git/index" || name == "source/.git/config" || strings.HasPrefix(name, "source/.git/hooks")) {
+					t.Errorf("unexpected Git member %s", name)
+				}
+			}
+		})
+	}
+}
