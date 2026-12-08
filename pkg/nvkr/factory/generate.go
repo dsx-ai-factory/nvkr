@@ -69,6 +69,9 @@ func Render(ctx context.Context, plan *Plan, engine string) (*GeneratedBundle, e
 	if err := ValidateGenerationEngine(engine); err != nil {
 		return nil, err
 	}
+	if err := admitReleaseExports(plan, strings.ToLower(strings.TrimSpace(engine))); err != nil {
+		return nil, err
+	}
 	if err := rejectLocalPublicationGeneration(plan, engine); err != nil {
 		return nil, err
 	}

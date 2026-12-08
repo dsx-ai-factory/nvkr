@@ -1,0 +1,483 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package factory
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
+	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
+	yamlv3 "go.yaml.in/yaml/v3"
+	"sigs.k8s.io/yaml"
+)
+
+func publishingExportFixture(t *testing.T) (string, *Plan) {
+	t.Helper()
+	root, base, _ := exportFactoryFixture(t)
+	environment := base.Environment.Clone()
+	environment.Publication = &authored.Publication{RepositoryPrefix: "ghcr.io/example/project", CredentialRef: "github:GITHUB_TOKEN", Mode: "per-output-v1"}
+	environment.Signing = cosignSigningProfile()
+	definition := base.Definition.Clone()
+	definition.CosignTool = "cosign"
+	writeSnapshotFixtureDocument(t, root, snapshotDefinition, definition)
+	raw, err := os.ReadFile(filepath.Join(root, "catalog", catalog.RegistryFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var registry map[string]any
+	if err := yaml.UnmarshalStrict(raw, &registry); err != nil {
+		t.Fatal(err)
+	}
+	registry["sources"].(map[string]any)["cosign"] = catalog.Source{Repo: "https://example.invalid/cosign", Tool: &catalog.ToolSource{Format: ToolFormatTarGzip, URL: "https://example.invalid/cosign.tar.gz", Platform: "linux/amd64", ExecutablePath: "cosign"}}
+	writeSnapshotFixtureDocument(t, root, "catalog/"+catalog.RegistryFile, registry)
+	lock := readExportFixtureLock(t, root)
+	lock.Pins["cosign"] = catalog.Pin{Tag: "v1.0.0", Commit: strings.Repeat("a", 40), TreeHash: strings.Repeat("b", 40), SourceDateEpoch: 1, Tool: &catalog.ToolPin{Format: ToolFormatTarGzip, URL: "https://example.invalid/cosign.tar.gz", Platform: "linux/amd64", ArchiveDigest: testCosignArchiveDigest, ExecutablePath: "cosign", ExecutableDigest: testCosignExecutableDigest}}
+	writeExportFixtureLock(t, root, lock)
+	refreshExportFixtureOverlay(t, root)
+	writeSnapshotFixtureDocument(t, root, snapshotEnvironment, environment)
+	plan, _, err := CaptureCompileFiles(t.Context(), root, snapshotDefinition, snapshotEnvironment, "test (deadbeef)", CompileOptions{Exports: base.Exports})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root, plan
+}
+
+func recompileExportFixture(t *testing.T, root string, plan *Plan) *Plan {
+	t.Helper()
+	writeSnapshotFixtureDocument(t, root, snapshotDefinition, plan.Definition)
+	writeSnapshotFixtureDocument(t, root, snapshotEnvironment, plan.Environment)
+	result, _, err := CaptureCompileFiles(t.Context(), root, snapshotDefinition, snapshotEnvironment, plan.GeneratorVersion, CompileOptions{Exports: plan.Exports})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func TestGitHubReleaseExportJobs(t *testing.T) {
+	for _, tc := range []struct {
+		name                             string
+		count                            int
+		push, scoped, partitions, native bool
+	}{
+		{name: "zero"}, {name: "one", count: 1}, {name: "two", count: 2}, {name: "push", count: 1, push: true}, {name: "scoped-push", count: 1, push: true, scoped: true}, {name: "partitions", count: 2, push: true, partitions: true}, {name: "native", count: 1, native: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, plan := publishingExportFixture(t)
+			if tc.count == 0 {
+				plan.Exports = nil
+				plan.Definition.Exports = nil
+			}
+			if tc.count == 2 {
+				capture := addExportFixturePins(t, root, "second")
+				plan.Exports = append(plan.Exports, capture)
+				plan.Definition.Exports = append(plan.Definition.Exports, authored.Export{Name: "second", Spec: authored.ExportFileRef{Pin: "second-spec"}})
+				refreshExportFixtureOverlay(t, root)
+			}
+			for i := range plan.Definition.Exports {
+				push := tc.push
+				plan.Definition.Exports[i].Push = &push
+			}
+			if tc.scoped {
+				plan.Environment.Publication.CredentialRef = ProductionRegistryWriteCredential
+			}
+			if tc.native {
+				plan.Environment.RunsOn = ""
+				plan.Environment.GitHubRunners = map[string]string{"linux/amd64": "ubuntu-24.04"}
+			}
+			plan.Environment.GitHubExecutionPartitions = tc.partitions
+			if tc.partitions {
+				previous := githubForcePartitionFallback
+				githubForcePartitionFallback = true
+				t.Cleanup(func() { githubForcePartitionFallback = previous })
+			}
+			plan = recompileExportFixture(t, root, plan)
+			bundle, err := Render(t.Context(), plan, EngineGitHub)
+			if err != nil {
+				t.Fatal(err)
+			}
+			second, err := Render(t.Context(), plan, EngineGitHub)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !maps.EqualFunc(bundle.Files, second.Files, bytes.Equal) {
+				t.Fatal("regeneration changed bytes")
+			}
+			if err := ValidateGitHubBundle(t.Context(), plan, bundle); err != nil {
+				t.Fatal(err)
+			}
+			if outputRoot := os.Getenv("NVKR_EXPORT_FIXTURES"); outputRoot != "" {
+				for name, raw := range bundle.Files {
+					target := filepath.Join(outputRoot, tc.name, name)
+					if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(target, raw, 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			workflow := bundle.Files[bundle.WorkflowPath]
+			if tc.partitions {
+				workers := 0
+				for name, raw := range bundle.Files {
+					if name == bundle.WorkflowPath || !strings.HasPrefix(name, ".github/workflows/") {
+						continue
+					}
+					workers++
+					var document yamlv3.Node
+					if err := yamlv3.Unmarshal(raw, &document); err != nil {
+						t.Fatal(err)
+					}
+					jobs := githubYAMLField(document.Content[0], "jobs")
+					for _, export := range plan.Exports {
+						if githubYAMLField(jobs, githubExportJobID(export.Name)) != nil {
+							t.Fatal("export moved into partition worker")
+						}
+					}
+				}
+				if workers == 0 {
+					t.Fatal("fixture did not exercise partition fallback")
+				}
+			}
+			var doc githubWorkflowDocument
+			if tc.partitions {
+				if err := yaml.Unmarshal(workflow, &doc); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				doc = decodeGitHubWorkflow(t, expandedGitHubWorkflow(t, bundle))
+			}
+			if tc.count == 0 {
+				if len(doc.Jobs[githubFinalizerJobID].Outputs) != 0 || bytes.Contains(workflow, []byte("release-reference")) {
+					t.Fatal("export-free finalizer changed")
+				}
+			}
+			for _, export := range plan.Exports {
+				job := doc.Jobs[githubExportJobID(export.Name)]
+				if job.Environment != githubReleaseEnvironment || len(job.Needs) != 1 || job.Needs[0] != githubFinalizerJobID {
+					t.Fatalf("wrong export job: %+v", job)
+				}
+				raw, err := canonical.Marshal(job)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if bytes.Contains(raw, []byte("NVKR_CI_STORAGE_")) || bytes.Contains(raw, []byte("PIN_SOURCE_TOKEN")) {
+					t.Fatal("export receives a storage/source credential")
+				}
+				wantPackages := "read"
+				if tc.push {
+					wantPackages = "write"
+				}
+				if tc.scoped {
+					wantPackages = ""
+				}
+				if job.Permissions["packages"] != wantPackages || job.Permissions["id-token"] != "write" {
+					t.Fatal("wrong export permissions")
+				}
+				for i, step := range job.Steps {
+					if strings.HasPrefix(step.Uses, "./") {
+						t.Fatal("private transfer action reached export job")
+					}
+					if step.Env[githubRepositoryTokenEnv] != "" && (!tc.push || i != len(job.Steps)-1) {
+						t.Fatal("repository token reached non-push step")
+					}
+					for _, value := range step.Env {
+						if strings.Contains(value, "NVKR_REGISTRY_WRITE") && (!tc.push || i != len(job.Steps)-1) {
+							t.Fatal("writer reached non-push step")
+						}
+					}
+					if (strings.Contains(step.Run, "release-export-push")) != (tc.push && i == len(job.Steps)-1) {
+						t.Fatal("push order changed")
+					}
+				}
+			}
+			// Record every final member, including action templates, without machine paths.
+			var golden bytes.Buffer
+			for _, path := range sortedFileNames(bundle.Files) {
+				if strings.HasPrefix(path, ".github/workflows/") || strings.Contains(path, "/actions/") {
+					fmt.Fprintf(&golden, "--- %s\n%s", path, bundle.Files[path])
+				}
+			}
+			path := filepath.Join("testdata", "github-export-"+tc.name+".golden")
+			if os.Getenv("UPDATE_GOLDEN") == "1" {
+				if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, golden.Bytes(), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			expected, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(golden.Bytes(), expected) {
+				t.Fatal("export workflow/action golden changed")
+			}
+		})
+	}
+}
+
+func TestGitHubReleaseExportValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(*yamlv3.Node)
+	}{
+		{"no environment", func(j *yamlv3.Node) { githubYAMLRemove(j, "environment") }},
+		{"development environment", func(j *yamlv3.Node) { githubYAMLSet(j, "environment", githubYAMLString("nvkr-dev-release")) }},
+		{"write without push", func(j *yamlv3.Node) {
+			githubYAMLSet(githubYAMLField(j, "permissions"), "packages", githubYAMLString("write"))
+		}},
+		{"other needs", func(j *yamlv3.Node) {
+			githubYAMLSet(j, "needs", githubNeedsSequence([]string{"build-runner-ubuntu-24-04"}))
+		}},
+		{"always upload", func(j *yamlv3.Node) {
+			steps := githubYAMLField(j, "steps")
+			githubYAMLSet(steps.Content[len(steps.Content)-1], "if", githubYAMLString(githubAlwaysCondition))
+		}},
+		{"rewritten upload", func(j *yamlv3.Node) {
+			steps := githubYAMLField(j, "steps")
+			githubYAMLSet(steps.Content[len(steps.Content)-1], "uses", githubYAMLString("./.github/nvkr-run/actions/ci-upload"))
+		}},
+		{"source token", func(j *yamlv3.Node) {
+			githubYAMLSet(j, "env", githubYAMLMap("NVKR_SOURCE_TOKEN", githubYAMLString("${{ secrets.SOURCE }}")))
+		}},
+		{"storage token", func(j *yamlv3.Node) {
+			githubYAMLSet(j, "env", githubYAMLMap("NVKR_CI_STORAGE_TOKEN", githubYAMLString("${{ secrets.STORAGE }}")))
+		}},
+		{"arbitrary runner", func(j *yamlv3.Node) { githubYAMLSet(j, "runs-on", githubYAMLString("self-hosted")) }},
+		{"extra output path", func(j *yamlv3.Node) {
+			steps := githubYAMLField(j, "steps")
+			githubYAMLSet(githubYAMLField(steps.Content[len(steps.Content)-1], "with"), "path", githubYAMLString("."))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, plan := publishingExportFixture(t)
+			no := false
+			plan.Definition.Exports[0].Push = &no
+			plan = recompileExportFixture(t, root, plan)
+			bundle, err := RenderGitHub(t.Context(), plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var doc yamlv3.Node
+			if err := yamlv3.Unmarshal(bundle.Files[bundle.WorkflowPath], &doc); err != nil {
+				t.Fatal(err)
+			}
+			tc.change(githubYAMLField(githubYAMLField(doc.Content[0], "jobs"), "nvkr-export-install"))
+			bundle.Files[bundle.WorkflowPath], err = encodeGitHubYAML(&doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Rebind descriptive integrity so semantic admission sees the tamper.
+			bundle.WorkflowDigest = pipeline.FileDigest(bundle.Files[bundle.WorkflowPath])
+			err = ValidateGitHubBundle(t.Context(), plan, bundle)
+			code := e.CodeEngineCapability
+			if tc.name == "other needs" {
+				code = e.CodeInvalidCatalog
+			}
+			assertFactoryErrorCode(t, err, code)
+		})
+	}
+}
+
+func TestGitHubReleaseExportRenderAdmission(t *testing.T) {
+	for _, tc := range []struct {
+		name, engine string
+		change       func(*Plan)
+	}{
+		{"GitLab", EngineGitLab, nil}, {"Tekton", EngineTekton, nil},
+		{"development", EngineGitHub, func(p *Plan) { p.Environment.GitHubDevelopment = true }},
+		{"build only", EngineGitHub, func(p *Plan) { p.Environment.Publication = nil }},
+		{"keyed", EngineGitHub, func(p *Plan) { p.Environment.Signing.Mode = "keyed" }},
+		{"dotted job name", EngineGitHub, func(p *Plan) { p.Exports[0].Name = "install.v1" }},
+		{"missing output reference", EngineGitHub, func(p *Plan) {
+			exp := &p.Exports[0]
+			exp.Spec.Data = []byte(strings.ReplaceAll(string(exp.Spec.Data), "/digest", "/ociURL"))
+			exp.Spec.SHA256 = fmt.Sprintf("sha256:%x", sha256.Sum256(exp.Spec.Data))
+			delete(p.Targets, outputPublicationRoute("tools"))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, plan := publishingExportFixture(t)
+			if tc.change != nil {
+				tc.change(plan)
+			}
+			bundle, err := Render(t.Context(), plan, tc.engine)
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if bundle != nil {
+				t.Fatal("refused export emitted a bundle")
+			}
+		})
+	}
+}
+
+func TestGitHubReleaseExportPushValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(*yamlv3.Node)
+	}{
+		{"writer on sign", func(j *yamlv3.Node) {
+			steps := githubYAMLField(j, "steps")
+			githubYAMLSet(steps.Content[len(steps.Content)-3], "env", githubInterfaceClone(githubYAMLField(steps.Content[len(steps.Content)-1], "env")))
+		}},
+		{"push before upload", func(j *yamlv3.Node) {
+			steps := githubYAMLField(j, "steps")
+			last := len(steps.Content) - 1
+			steps.Content[last], steps.Content[last-1] = steps.Content[last-1], steps.Content[last]
+		}},
+		{"push always", func(j *yamlv3.Node) {
+			steps := githubYAMLField(j, "steps")
+			githubYAMLSet(steps.Content[len(steps.Content)-1], "if", githubYAMLString(githubAlwaysCondition))
+		}},
+		{"scoped packages write", func(j *yamlv3.Node) {
+			githubYAMLSet(githubYAMLField(j, "permissions"), "packages", githubYAMLString("write"))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, plan := publishingExportFixture(t)
+			plan.Environment.Publication.CredentialRef = ProductionRegistryWriteCredential
+			plan = recompileExportFixture(t, root, plan)
+			bundle, err := RenderGitHub(t.Context(), plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var doc yamlv3.Node
+			if err := yamlv3.Unmarshal(bundle.Files[bundle.WorkflowPath], &doc); err != nil {
+				t.Fatal(err)
+			}
+			tc.change(githubYAMLField(githubYAMLField(doc.Content[0], "jobs"), "nvkr-export-install"))
+			bundle.Files[bundle.WorkflowPath], err = encodeGitHubYAML(&doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Rebind descriptive integrity so semantic admission sees the tamper.
+			bundle.WorkflowDigest = pipeline.FileDigest(bundle.Files[bundle.WorkflowPath])
+			assertFactoryErrorCode(t, ValidateGitHubBundle(t.Context(), plan, bundle), e.CodeEngineCapability)
+		})
+	}
+}
+
+func TestGitHubReleaseExportReference(t *testing.T) {
+	for _, mode := range []string{"exact", "unbound digest", "no exports"} {
+		t.Run(mode, func(t *testing.T) {
+			root, plan := publishingExportFixture(t)
+			t.Chdir(root)
+			reference := "ghcr.io/example/project/releases@sha256:" + strings.Repeat("a", 64)
+			if mode == "unbound digest" {
+				reference = "ghcr.io/example/project/releases:mutable"
+			}
+			for _, artifact := range plan.Graph.Artifacts {
+				if artifact.ID == "publication/release" {
+					writeSnapshotFixtureFile(t, root, artifact.Path, []byte(reference+"\n"))
+				}
+			}
+			if mode == "no exports" {
+				plan.Exports = nil
+				plan.Definition.Exports = nil
+			}
+			if err := os.WriteFile("github-output", nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			err := WriteGitHubReleaseExportReference(t.Context(), plan, "github-output")
+			switch mode {
+			case "exact":
+				if err != nil {
+					t.Fatal(err)
+				}
+			case "no exports":
+				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			default:
+				assertFactoryErrorCode(t, err, e.CodeUnpinnedSource)
+			}
+			raw, readErr := os.ReadFile("github-output")
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			if mode == "exact" {
+				if string(raw) != "reference="+reference+"\n" {
+					t.Fatalf("output=%q", raw)
+				}
+			} else if len(raw) != 0 {
+				t.Fatal("refused reference wrote output")
+			}
+		})
+	}
+}
+
+func TestGitHubReleaseExportFinalizerValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(*yamlv3.Node)
+	}{
+		{"missing output", func(j *yamlv3.Node) { githubYAMLRemove(j, "outputs") }},
+		{"extra output", func(j *yamlv3.Node) {
+			githubYAMLSet(githubYAMLField(j, "outputs"), "other", githubYAMLString("untrusted"))
+		}},
+		{"reference always", func(j *yamlv3.Node) {
+			for _, step := range githubYAMLField(j, "steps").Content {
+				if githubYAMLValue(step, "id") == "release-reference" {
+					githubYAMLSet(step, "if", githubYAMLString(githubAlwaysCondition))
+				}
+			}
+		}},
+		{"reference before finalize", func(j *yamlv3.Node) {
+			steps := githubYAMLField(j, "steps")
+			for i, step := range steps.Content {
+				if githubYAMLValue(step, "id") == "release-reference" {
+					steps.Content[i-1], steps.Content[i] = steps.Content[i], steps.Content[i-1]
+					break
+				}
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, plan := publishingExportFixture(t)
+			bundle, err := RenderGitHub(t.Context(), plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var doc yamlv3.Node
+			if err := yamlv3.Unmarshal(bundle.Files[bundle.WorkflowPath], &doc); err != nil {
+				t.Fatal(err)
+			}
+			tc.change(githubYAMLField(githubYAMLField(doc.Content[0], "jobs"), githubFinalizerJobID))
+			bundle.Files[bundle.WorkflowPath], err = encodeGitHubYAML(&doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Rebind descriptive integrity so semantic admission sees the tamper.
+			bundle.WorkflowDigest = pipeline.FileDigest(bundle.Files[bundle.WorkflowPath])
+			assertFactoryErrorCode(t, ValidateGitHubBundle(t.Context(), plan, bundle), e.CodeEngineCapability)
+		})
+	}
+}
+
+func TestGitHubReleaseExportCapturedBytesBeforeDecoding(t *testing.T) {
+	for _, file := range []string{"spec", "schema"} {
+		t.Run(file, func(t *testing.T) {
+			_, plan := publishingExportFixture(t)
+			if file == "spec" {
+				plan.Exports[0].Spec.Data = []byte("malformed: [")
+			} else {
+				plan.Exports[0].Schema.Data = []byte("malformed")
+			}
+			bundle, err := Render(t.Context(), plan, EngineGitHub)
+			assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+			if bundle != nil {
+				t.Fatal("changed captures produced a bundle")
+			}
+		})
+	}
+}

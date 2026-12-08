@@ -161,6 +161,9 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 	if len(plan.Environment.Runtime.NativeToolchains) != 0 {
 		return nil, e.New(e.CodeEngineCapability, "native toolchain bundle execution is local-only")
 	}
+	if err := admitReleaseExports(plan, EngineGitHub); err != nil {
+		return nil, err
+	}
 	if err := plan.Validate(); err != nil {
 		return nil, err
 	}
@@ -510,6 +513,9 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 			}
 		}
 		writeGitHubPermissions(&body, githubFinalizerPermissions(plan))
+		if len(plan.Exports) > 0 {
+			fmt.Fprintln(&body, "    outputs:\n      release: ${{ steps.release-reference.outputs.reference }}")
+		}
 		fmt.Fprintln(&body, "    steps:")
 		if err := writeGitHubPlatformCheck(&body, plan, runner); err != nil {
 			return nil, err
@@ -526,6 +532,10 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 			finalize += " --handoff " + githubQualificationHandoffPath
 		}
 		writeCatalogValidationStep(&body, plan, "Finalize Run and check completeness", "finalize-catalog", finalize)
+		if len(plan.Exports) > 0 {
+			step := githubExportReferenceStep(plan)
+			fmt.Fprintf(&body, "      - name: %s\n        id: %s\n        run: %s\n", step.Name, step.ID, step.Run)
+		}
 		// Keep the small terminal record beyond the transient transport window.
 		fmt.Fprintf(&body, "      - name: Upload final Run record\n        id: %s\n        uses: %s\n        if: ${{ always() }}\n        with:\n          name: nvkr-lifecycle-run\n          path: .nvkr/run.json\n          if-no-files-found: error\n          retention-days: %d\n", githubRunUploadID, actions.Upload, plan.GitHubArtifactRetentionDays())
 		if githubQualificationHandoffEnabled(plan) {
@@ -542,6 +552,10 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 		return nil, err
 	}
 	workflow, err = shareGitHubActions(plan, workflow, actionFiles, actions)
+	if err != nil {
+		return nil, err
+	}
+	workflow, err = appendGitHubExports(plan, workflow, actions)
 	if err != nil {
 		return nil, err
 	}

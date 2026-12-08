@@ -556,8 +556,12 @@ func privatizeGitHubTransfers(plan *Plan, workflow []byte, files map[string][]by
 	if err := admitGitHubCIUserEnvironment(documents, entry); err != nil {
 		return nil, nil, err
 	}
+	exempt := githubExportTransferExemptions(plan, documents[entry])
 	for name, document := range documents {
 		if err := githubCIWalkSteps(document, func(step *yamlv3.Node) error {
+			if exempt[step] {
+				return nil
+			}
 			mode := ""
 			switch githubYAMLValue(step, "uses") {
 			case actions.Upload:

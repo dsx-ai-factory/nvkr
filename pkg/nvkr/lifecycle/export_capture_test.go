@@ -85,7 +85,7 @@ func exportLifecycleInputsFixture(t *testing.T) *factory.Plan {
 
 func exportLifecycleFixture(t *testing.T) *factory.Plan {
 	t.Helper()
-	plan := exportLifecycleInputsFixture(t)
+	plan := publishingLifecycleExportFixture(t)
 	if _, err := factory.Generate(t.Context(), plan, factory.EngineGitHub, ".", false); err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestPrepareCapturedFilesReusesCommittedExports(t *testing.T) {
 		{name: "unchanged export with unreachable repository"},
 		{name: "PrepareFiles unchanged", plain: true},
 		{name: "PrepareFiles stale", plain: true, code: e.CodePipelineDrift, mutate: staleLifecycleExportCapture},
-		{name: "GitLab export with unreachable repository", gitlab: true},
+		{name: "GitLab export generation refused", gitlab: true},
 		{name: "changed lock", code: e.CodePipelineDrift, mutate: func(t *testing.T) {
 			mutateLifecycleExportLock(t, func(lock *catalog.PinLock) {
 				pin := lock.ExportFiles["install-schema"]
@@ -189,6 +189,7 @@ func TestPrepareCapturedFilesReusesCommittedExports(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			plan := exportLifecycleFixture(t)
 			if tc.gitlab {
+				plan.Environment.Signing, plan.Environment.Publication = nil, nil
 				plan.Environment.GitLab = &authored.GitLab{APIURL: "https://gitlab.example.test/api/v4", ProjectID: 7, APIReadCredentialRef: "gitlab:NVKR_API_READ", APIReadCredentialKind: "private-token",
 					Runners: map[string]authored.GitLabRunner{"linux/amd64": {Tags: []string{"synthetic-native-runner"}, BootstrapImage: "registry.example.test/go@sha256:" + strings.Repeat("a", 64)}}}
 				writeCanonicalTestFile(t, "environment.json", plan.Environment)
@@ -197,12 +198,12 @@ func TestPrepareCapturedFilesReusesCommittedExports(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err := factory.Generate(t.Context(), plan, factory.EngineGitLab, ".", false); err != nil {
-					t.Fatal(err)
+				_, err = factory.Generate(t.Context(), plan, factory.EngineGitLab, ".", false)
+				assertCode(t, err, e.CodeEngineCapability)
+				if _, err := os.Stat(factory.GitLabPlanPath); !os.IsNotExist(err) {
+					t.Fatalf("refused generation wrote a Plan: %v", err)
 				}
-				if err := os.Rename(factory.FactoryPlanPath, "saved-github-plan.json"); err != nil {
-					t.Fatal(err)
-				}
+				return
 			}
 			if tc.mutate != nil {
 				tc.mutate(t)
@@ -255,7 +256,8 @@ func TestPrepareCapturedFilesReusesCommittedExports(t *testing.T) {
 }
 
 func TestExportHostedFinalizeReusesCommittedData(t *testing.T) {
-	plan := exportLifecycleFixture(t)
+	// Finalization remains independent of export rendering and publication.
+	plan := exportLifecycleInputsFixture(t)
 	writeCanonicalTestFile(t, "plan.json", plan)
 	artifacts := map[string]factory.Artifact{}
 	for _, artifact := range plan.Graph.Artifacts {

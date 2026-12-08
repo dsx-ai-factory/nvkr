@@ -34,7 +34,11 @@ func admitGitHubNeeds(ctx context.Context, plan *Plan, document *githubWorkflowD
 			}
 			continue
 		}
-		if len(job.Outputs) != 0 {
+		if id == githubFinalizerJobID && len(plan.Exports) > 0 {
+			if !reflect.DeepEqual(job.Outputs, githubExportOutputs()) {
+				return e.New(e.CodeEngineCapability, "finalizer changes export reference output")
+			}
+		} else if len(job.Outputs) != 0 {
 			return e.New(e.CodeEngineCapability, "GitHub execution job %q exposes unapproved outputs", id)
 		}
 	}

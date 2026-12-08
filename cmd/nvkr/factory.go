@@ -196,6 +196,10 @@ func cmdFactoryGitHub() *cli.Command {
 	return &cli.Command{Name: "github", Hidden: true, Usage: "execute exact generated GitHub steps", Subcommands: []*cli.Command{
 		cmdFactoryCIUpload(),
 		cmdReleaseExportPush(),
+		cmdReleaseExportHosted(),
+		githubFactoryCommand("release-export-reference", "", func(c *cli.Context, plan *factory.Plan, _ factory.GitHubStepOptions) error {
+			return factory.WriteGitHubReleaseExportReference(c.Context, plan, os.Getenv("GITHUB_OUTPUT"))
+		}),
 		cmdFactoryCIFetchLocators(),
 		cmdFactoryCIDownload(),
 		githubFactoryCommand("stage-runtime-inputs", "", func(c *cli.Context, plan *factory.Plan, _ factory.GitHubStepOptions) error {

@@ -18,8 +18,8 @@ import (
 )
 
 func TestExportRuntimeSourceGenerationReplaysFrozenSourceAfterRestore(t *testing.T) {
-	exportPlan := exportLifecycleInputsFixture(t)
-	definition, environment := exportPlan.Definition, testEnvironment()
+	exportPlan := publishingLifecycleExportFixture(t)
+	definition, environment := exportPlan.Definition, exportPlan.Environment.Clone()
 	environment.RunsOn = "ubuntu-24.04"
 	environment.Publication.RepositoryPrefix = "ghcr.io/example/runtime-source"
 	environment.Publication.Anonymous = false

@@ -152,6 +152,9 @@ func validateGitHubBundleFlat(ctx context.Context, plan *Plan, bundle *Generated
 
 	if len(plan.Environment.GitHubRunners) > 0 {
 		for id, job := range document.Jobs {
+			if isGitHubExportJob(plan, id) {
+				continue
+			}
 			want, err := githubPlatformCheck(plan, job.RunsOn)
 			if err != nil {
 				return e.Wrap(e.CodeEngineCapability, err, "GitHub job %q has an unsupported native runner", id)
@@ -162,6 +165,17 @@ func validateGitHubBundleFlat(ctx context.Context, plan *Plan, bundle *Generated
 			job.Steps = job.Steps[1:]
 			document.Jobs[id] = job
 		}
+	}
+	for _, export := range plan.Exports {
+		id := githubExportJobID(export.Name)
+		want, err := githubExportJob(plan, export, actions)
+		if err != nil {
+			return err
+		}
+		if !reflect.DeepEqual(document.Jobs[id], want) {
+			return e.New(e.CodeEngineCapability, "GitHub export job %q changes its admitted interface", id)
+		}
+		delete(document.Jobs, id)
 	}
 	artifacts := make(map[string]Artifact, len(plan.Graph.Artifacts))
 	for _, artifact := range plan.Graph.Artifacts {
@@ -181,6 +195,23 @@ func validateGitHubBundleFlat(ctx context.Context, plan *Plan, bundle *Generated
 		}
 		job.Steps = job.Steps[1:]
 		document.Jobs[stage.ID] = job
+	}
+	if len(plan.Exports) > 0 {
+		job := document.Jobs[githubFinalizerJobID]
+		found := -1
+		for i, step := range job.Steps {
+			if step.ID == "release-reference" {
+				if found != -1 || !reflect.DeepEqual(step, githubExportReferenceStep(plan)) {
+					return e.New(e.CodeEngineCapability, "finalizer changes export reference step")
+				}
+				found = i
+			}
+		}
+		if found < 1 || job.Steps[found-1].ID != "finalize-catalog" {
+			return e.New(e.CodeEngineCapability, "export reference must follow successful finalization")
+		}
+		job.Steps = append(job.Steps[:found:found], job.Steps[found+1:]...)
+		document.Jobs[githubFinalizerJobID] = job
 	}
 	if err := validateGitHubCarrierUploads(plan, document, stages, artifacts, nodeJobs, actions); err != nil {
 		return err

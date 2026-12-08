@@ -89,7 +89,15 @@ func planInspectionExportFixture(t *testing.T) *factory.Plan {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := factory.Generate(t.Context(), plan, factory.EngineGitHub, ".", false); err != nil {
+	// Inspection reuses captured Plan data; unsigned Plans cannot render export jobs.
+	if err := os.MkdirAll(filepath.Dir(factory.FactoryPlanPath), 0700); err != nil {
+		t.Fatal(err)
+	}
+	raw, err = canonical.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(factory.FactoryPlanPath, raw, 0600); err != nil {
 		t.Fatal(err)
 	}
 	return plan

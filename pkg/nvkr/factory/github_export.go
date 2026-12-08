@@ -1,0 +1,253 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package factory
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"strings"
+
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/releaseexport"
+	yamlv3 "go.yaml.in/yaml/v3"
+	"sigs.k8s.io/yaml"
+)
+
+const githubExportUploadID = "upload-release-export"
+
+func githubExportJobID(name string) string { return "nvkr-export-" + name }
+func githubExportOutputs() map[string]string {
+	return map[string]string{"release": "${{ steps.release-reference.outputs.reference }}"}
+}
+
+func admitReleaseExports(plan *Plan, engine string) error {
+	if plan == nil || len(plan.Exports) == 0 {
+		return nil
+	}
+	if engine != EngineGitHub {
+		return e.New(e.CodeEngineCapability, "release exports require GitHub generation")
+	}
+	for _, export := range plan.Exports {
+		if err := AdmitHostedReleaseExport(plan, export.Name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// AdmitHostedReleaseExport admits the production keyless route and selected
+// captured export. This checks descriptions only; the lifecycle owner must
+// authenticate the exact inputs, Release and current invocation before signing.
+func AdmitHostedReleaseExport(plan *Plan, selected string) error {
+	if plan == nil {
+		return e.New(e.CodeEngineCapability, "release export requires a Plan")
+	}
+	// Definition names permit dots, but the requested literal job ID cannot.
+	if strings.Contains(selected, ".") {
+		return e.New(e.CodeEngineCapability, "export %q cannot form a GitHub job ID", selected)
+	}
+	env := plan.Environment
+	if env.GitHubDevelopment || env.GitLab != nil || env.Tekton != nil || env.LocalPublication != nil || env.Publication == nil || env.Signing == nil || env.Signing.Mode != SigningModeCosign || env.Signing.Issuer != "https://token.actions.githubusercontent.com" || plan.Targets["release"].Ref == "" || plan.DefinitionDigest == "" || plan.EnvironmentDigest == "" {
+		return e.New(e.CodeEngineCapability, "release export requires a GitHub keyless production publication Plan")
+	}
+	for _, export := range plan.Exports {
+		if export.Name != selected {
+			continue
+		}
+		for _, file := range []ExportFilePlan{export.Spec, export.Schema} {
+			if err := checkExportHash(file, e.CodePipelineDrift); err != nil {
+				return err
+			}
+		}
+		spec, err := releaseexport.DecodeSpec(export.Spec.Data)
+		if err != nil {
+			return err
+		}
+		if err := releaseexport.RequirePinnedSchema(spec); err != nil {
+			return err
+		}
+		for _, output := range spec.OCIOutputs() {
+			if !PerOutputPublication(plan) || plan.Targets[outputPublicationRoute(output)].Ref == "" {
+				return e.New(e.CodeEngineCapability, "export %q output %q has no per-output publication reference", selected, output)
+			}
+		}
+		return nil
+	}
+	return e.New(e.CodeEngineCapability, "unknown root export %q", selected)
+}
+
+func githubExportPermissions(plan *Plan, export ExportPlan) map[string]string {
+	permissions := map[string]string{"contents": "read", "id-token": "write"}
+	if !githubScopedPublication(plan) {
+		permissions["packages"] = "read"
+		if export.Push {
+			permissions["packages"] = "write"
+		}
+	}
+	return permissions
+}
+
+func githubExportUploadPaths(name string) string {
+	return "nvkr-export/" + name + "/" + name + ".yaml\nnvkr-export/" + name + "/" + name + ".yaml.sigstore.json"
+}
+
+func githubExportCommand(plan *Plan, operation, name string) string {
+	return "./nvkr-exec factory github " + operation + " --definition " + shellQuote(plan.DefinitionPath) + " --environment " + shellQuote(plan.EnvironmentPath) + " --plan " + shellQuote(githubLayoutFor(plan).planPath) + " --export " + shellQuote(name)
+}
+
+func githubExportJob(plan *Plan, export ExportPlan, actions githubActionRefs) (githubJob, error) {
+	reader, err := githubRegistryEnvironment(plan, NodeVerifyPublication, "release")
+	if err != nil {
+		return githubJob{}, err
+	}
+	release, err := githubRunnerReleaseForGenerator()
+	if err != nil {
+		return githubJob{}, err
+	}
+	linker, err := generatorLinkerFlags(plan.GeneratorVersion)
+	if err != nil {
+		return githubJob{}, err
+	}
+	key, value := githubSetupGoWith(release)
+	runner := ""
+	for _, node := range plan.Graph.Nodes {
+		if node.ID == "tool/"+plan.Definition.CosignTool {
+			execution, err := plan.GitHubExecutionFor(node)
+			if err != nil {
+				return githubJob{}, err
+			}
+			runner = githubBootstrapRunner(execution.RunsOn)
+		}
+	}
+	if runner == "" {
+		return githubJob{}, e.New(e.CodeEngineCapability, "export requires a pinned cosign acquisition route")
+	}
+	job := githubJob{Name: "Export Release: " + export.Name, RunsOn: runner, TimeoutMinutes: githubFinalizerTimeoutMinutes(plan),
+		Environment: githubReleaseEnvironment, Needs: []string{githubFinalizerJobID},
+		If:          "${{ needs.nvkr-lifecycle-run.result == 'success' && " + githubDispatchCondition(plan) + " }}",
+		Permissions: githubExportPermissions(plan, export), Env: reader,
+		Steps: []githubStep{
+			{Name: "Check out workflow source", Uses: actions.Checkout, With: map[string]string{"persist-credentials": "false"}},
+			{Name: "Provision the pinned Go bootstrap", Uses: actions.SetupGo, With: map[string]string{key: value, "cache": "false"}},
+			{Name: "Build export helper", Env: map[string]string{"GOTOOLCHAIN": "local"}, Run: githubCIBootstrapBuildCommand(linker, release) + "\ncp .nvkr/ci-bootstrap/nvkr-exec ./nvkr-exec"},
+			{Name: "Acquire pinned cosign", Run: githubRunnerCommand(plan, "run-node", "node", "tool/"+plan.Definition.CosignTool)},
+			{Name: "Verify Release and sign export", Env: map[string]string{"REFERENCE": "${{ needs.nvkr-lifecycle-run.outputs.release }}"}, Run: githubExportCommand(plan, "release-export", export.Name) + " --reference \"$REFERENCE\" --out " + shellQuote("nvkr-export/"+export.Name)},
+			{Name: "Upload signed export", ID: githubExportUploadID, Uses: actions.Upload, With: map[string]string{"name": "nvkr-export-" + export.Name + "-${{ github.run_attempt }}", "path": githubExportUploadPaths(export.Name), "if-no-files-found": "error", "retention-days": "7"}},
+		},
+	}
+	if check, err := githubPlatformCheck(plan, runner); err != nil {
+		return githubJob{}, err
+	} else if check != "" {
+		job.Steps = append([]githubStep{{Name: githubPlatformCheckName, Run: check}}, job.Steps...)
+	}
+	if export.Push {
+		writer, err := githubRegistryEnvironment(plan, NodePublish, "release")
+		if err != nil {
+			return githubJob{}, err
+		}
+		if token := githubPublicationRepositoryToken(plan, Node{Kind: NodePublish, Target: "release"}); token != "" {
+			if writer == nil {
+				writer = map[string]string{}
+			}
+			writer[githubRepositoryTokenEnv] = token
+		}
+		job.Steps = append(job.Steps, githubStep{Name: "Push signed export", Env: writer, Run: githubExportCommand(plan, "release-export-push", export.Name) + " --dir " + shellQuote("nvkr-export/"+export.Name)})
+	}
+	return job, nil
+}
+
+func appendGitHubExports(plan *Plan, workflow []byte, actions githubActionRefs) ([]byte, error) {
+	if len(plan.Exports) == 0 {
+		return workflow, nil
+	}
+	var out bytes.Buffer
+	out.Write(workflow)
+	for _, export := range plan.Exports {
+		job, err := githubExportJob(plan, export, actions)
+		if err != nil {
+			return nil, err
+		}
+		raw, err := yaml.Marshal(map[string]githubJob{githubExportJobID(export.Name): job})
+		if err != nil {
+			return nil, e.Wrap(e.CodeInternal, err, "encode export job")
+		}
+		for _, line := range strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n") {
+			fmt.Fprintln(&out, "  "+line)
+		}
+	}
+	return out.Bytes(), nil
+}
+
+func githubExportReferenceStep(plan *Plan) githubStep {
+	return githubStep{Name: "Expose published Release for exports", ID: "release-reference", Run: githubRunnerCommand(plan, "release-export-reference", "", "")}
+}
+
+// WriteGitHubReleaseExportReference forwards an untrusted, pinned subject to the
+// dependent jobs, which independently authenticate it against the exact Plan.
+func WriteGitHubReleaseExportReference(ctx context.Context, plan *Plan, output string) error {
+	if plan == nil {
+		return e.New(e.CodeUsage, "Release reference output requires a Plan")
+	}
+	if err := admitReleaseExports(plan, EngineGitHub); err != nil {
+		return err
+	}
+	if len(plan.Exports) == 0 {
+		return e.New(e.CodeEngineCapability, "Plan has no release exports")
+	}
+	for _, artifact := range plan.Graph.Artifacts {
+		if artifact.ID == "publication/release" {
+			subject, err := readPublicationSubject(ctx, artifact.Path)
+			if err != nil {
+				return err
+			}
+			f, err := os.OpenFile(output, os.O_WRONLY|os.O_APPEND, 0)
+			if err != nil {
+				return e.Wrap(e.CodeUnavailable, err, "open GitHub output")
+			}
+			_, writeErr := fmt.Fprintf(f, "reference=%s\n", subject.Ref)
+			closeErr := f.Close()
+			if writeErr == nil {
+				writeErr = closeErr
+			}
+			if writeErr != nil {
+				return e.Wrap(e.CodeUnavailable, writeErr, "write GitHub Release reference")
+			}
+			return nil
+		}
+	}
+	return e.New(e.CodePipelineDrift, "Plan has no Release publication subject")
+}
+
+func isGitHubExportJob(plan *Plan, id string) bool {
+	for _, export := range plan.Exports {
+		if id == githubExportJobID(export.Name) {
+			return true
+		}
+	}
+	return false
+}
+
+// Exempt only the two named non-hidden export files in the exact entry job.
+func githubExportTransferExemptions(plan *Plan, document *yamlv3.Node) map[*yamlv3.Node]bool {
+	result := map[*yamlv3.Node]bool{}
+	jobs := githubYAMLField(document.Content[0], "jobs")
+	for _, export := range plan.Exports {
+		job := githubYAMLField(jobs, githubExportJobID(export.Name))
+		if job == nil {
+			continue
+		}
+		steps := githubYAMLField(job, "steps")
+		if steps == nil {
+			continue
+		}
+		for _, step := range steps.Content {
+			if githubYAMLValue(step, "id") == githubExportUploadID && githubYAMLValue(githubYAMLField(step, "with"), "path") == githubExportUploadPaths(export.Name) {
+				result[step] = true
+			}
+		}
+	}
+	return result
+}
