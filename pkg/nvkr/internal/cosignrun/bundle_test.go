@@ -84,12 +84,12 @@ func TestCreateBundle(t *testing.T) {
 			message: "[NVKR-E-SIGNATURE-INVALID] cosign attest-blob produced an oversized report"},
 		{name: "oversized stderr wins over run error", oversizeStderr: true, failures: 3, diagnostic: conflictDiagnostic, wantRuns: 1, wantArguments: 1, code: e.CodeSignatureInvalid,
 			message: "[NVKR-E-SIGNATURE-INVALID] cosign attest-blob produced an oversized report"},
-		{name: "nil context", nilContext: true, code: e.CodeUsage, message: "[NVKR-E-USAGE] qualified signing requires a context"},
-		{name: "cancel before start", cancelBefore: true, code: e.CodeTimeout, message: "[NVKR-E-TIMEOUT] qualified signing canceled: context canceled"},
+		{name: "nil context", nilContext: true, code: e.CodeUsage, message: "[NVKR-E-USAGE] cosign operation requires a context"},
+		{name: "cancel before start", cancelBefore: true, code: e.CodeTimeout, message: "[NVKR-E-TIMEOUT] cosign operation canceled: context canceled"},
 		{name: "cancel after run wins over unchanged", cancelAfterRun: true, unchanged: true, failures: 3, wantRuns: 1, wantArguments: 1, code: e.CodeTimeout,
-			message: "[NVKR-E-TIMEOUT] qualified signing canceled: context canceled"},
+			message: "[NVKR-E-TIMEOUT] cosign operation canceled: context canceled"},
 		{name: "cancel during backoff", cancelBackoff: true, failures: 3, diagnostic: conflictDiagnostic, wantRuns: 1, wantArguments: 1, wantElapsed: 100 * time.Millisecond, code: e.CodeTimeout,
-			message: "[NVKR-E-TIMEOUT] qualified signing canceled: context canceled"},
+			message: "[NVKR-E-TIMEOUT] cosign operation canceled: context canceled"},
 		{name: "arguments error", arguments: true, wantArguments: 1, code: e.CodeTrustPolicyMissing, message: "[NVKR-E-TRUST-POLICY-MISSING] missing key"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
