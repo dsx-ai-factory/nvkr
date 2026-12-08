@@ -19,6 +19,8 @@ import (
 // Compilation is synchronous; this state has one owner and freezes each source
 // read the first time it is used, including shared base catalogs and patches.
 type inputState struct {
+	exportOptions   CompileOptions
+	exports         []ExportPlan
 	trees           map[string]material.FileTree
 	usedTrees       map[string]bool
 	revisions       []*catalog.SourceRevision
@@ -105,7 +107,7 @@ func snapshotReadError(ctx context.Context, err error, name string) error {
 }
 
 func (state *inputState) snapshot(definitionPath, environmentPath string) InputSnapshot {
-	result := InputSnapshot{SchemaVersion: InputSnapshotSchema, DefinitionPath: definitionPath,
+	result := InputSnapshot{Exports: cloneExports(state.exports), SchemaVersion: InputSnapshotSchema, DefinitionPath: definitionPath,
 		EnvironmentPath: environmentPath, Files: []InputFile{}, Directories: []InputDirectory{}}
 	for _, name := range sortedKeys(state.files) {
 		result.Files = append(result.Files, InputFile{Path: name, Data: append([]byte(nil), state.files[name]...)})
@@ -144,6 +146,19 @@ func validateInputSnapshot(snapshot InputSnapshot) error {
 	}
 	files := map[string]bool{}
 	var total int64
+	previousExport := ""
+	for _, export := range snapshot.Exports {
+		if export.Name <= previousExport {
+			return e.New(e.CodePipelineDrift, "snapshot exports must be sorted and unique")
+		}
+		previousExport = export.Name
+		for _, file := range []ExportFilePlan{export.Spec, export.Schema} {
+			if int64(len(file.Data)) > catalog.MaxCatalogFileBytes || int64(len(file.Data)) > catalog.MaxCatalogTotalBytes-total {
+				return e.New(e.CodeInvalidCatalog, "snapshot export bytes exceed bounds")
+			}
+			total += int64(len(file.Data))
+		}
+	}
 	previousTree := ""
 	for _, tree := range snapshot.Trees {
 		if tree.Path <= previousTree {

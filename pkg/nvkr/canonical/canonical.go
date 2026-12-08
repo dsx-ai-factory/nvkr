@@ -312,7 +312,8 @@ func walkDocument(raw []byte, key func(string) string) error {
 
 // RejectFieldAliases rejects a JSON member that encoding/json would bind to a
 // field of out's struct type only through its case-insensitive match, whether or
-// not the exact name is also present. Members bound to maps, interfaces or
+// not the exact name is also present. The keys of a map keep their names, and the
+// values of a map are checked as their type says. Members bound to interfaces or
 // json.RawMessage stay opaque, so free-form upstream parameters keep their names.
 // It supports plain structs only: an embedded struct field, whose members
 // encoding/json would promote, is refused rather than checked partially, unless
@@ -338,6 +339,21 @@ func rejectFieldAliases(value any, t reflect.Type) error {
 		return nil
 	}
 	switch t.Kind() {
+	case reflect.Map:
+		// The keys of a map are data and keep their names. The values are checked
+		// as their type says, so a struct held in a map has its fields held to the
+		// exact names.
+		members, _ := value.(map[string]any)
+		names := make([]string, 0, len(members))
+		for name := range members {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			if err := rejectFieldAliases(members[name], t.Elem()); err != nil {
+				return err
+			}
+		}
 	case reflect.Slice, reflect.Array:
 		items, _ := value.([]any)
 		for _, item := range items {
