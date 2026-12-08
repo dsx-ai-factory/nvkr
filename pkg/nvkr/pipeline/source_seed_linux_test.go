@@ -17,6 +17,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/internal/sourcegit"
 	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
@@ -170,8 +171,17 @@ func TestSharedSourceSeedPreservesSubmoduleBoundaryCode(t *testing.T) {
 }
 
 func TestSharedSourceSeedAuthenticatesEachConsumer(t *testing.T) {
+	for _, failureCode := range []e.Code{"", e.CodeVerifyFailed} {
+		t.Run("failure-code="+string(failureCode), func(t *testing.T) {
+			testSharedSourceSeedAuthenticatesEachConsumer(t, failureCode)
+		})
+	}
+}
+
+func testSharedSourceSeedAuthenticatesEachConsumer(t *testing.T, failureCode e.Code) {
+	t.Helper()
 	for _, transport := range []bool{false, true} {
-		for _, scenario := range []string{"same vendor", "submodules same vendor", "submodules different vendor", "empty descriptor same vendor", "empty descriptor different vendor", "shallow same vendor", "shallow different vendor", "different vendor", "different vendor with hidden index entries", "different vendor with attributes", "different vendor with sparse checkout", "corrupt Git object", "object alternates", "different platform", "unknown platform", "repository mismatch", "commit mismatch", "tree mismatch", "closure drift", "missing receipt", "occupied destination", "symlink destination", "canceled"} {
+		for _, scenario := range []string{"same vendor", "submodules same vendor", "submodules different vendor", "empty descriptor same vendor", "empty descriptor different vendor", "shallow same vendor", "shallow different vendor", "different vendor", "different vendor with hidden index entries", "different vendor with attributes", "different vendor with sparse checkout", "corrupt Git object", "object alternates", "different platform", "unknown platform", "repository mismatch", "commit mismatch", "tree mismatch", "closure drift", "missing receipt", "receipt mismatch", "occupied destination", "symlink destination", "canceled"} {
 			t.Run(fmt.Sprintf("%s/carrier=%t", scenario, transport), func(t *testing.T) {
 				seed, directory, options := pristineClosureFixture(t)
 				if strings.HasPrefix(scenario, "submodules ") {
@@ -313,6 +323,23 @@ func TestSharedSourceSeedAuthenticatesEachConsumer(t *testing.T) {
 					if err := os.WriteFile(filepath.Join(directory, "input"), []byte("tampered"), 0644); err != nil {
 						t.Fatal(err)
 					}
+				case "receipt mismatch":
+					path, err := sourceReceiptPath("src", seed.Dest)
+					if err != nil {
+						t.Fatal(err)
+					}
+					receipt, _, err := readSourceReceiptContext(ctx, path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					receipt.TreeHash = strings.Repeat("a", 40)
+					raw, err := canonical.Marshal(receipt)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(path, raw, 0600); err != nil {
+						t.Fatal(err)
+					}
 				case "missing receipt":
 					path, err := sourceReceiptPath("src", seed.Dest)
 					if err != nil {
@@ -353,7 +380,10 @@ func TestSharedSourceSeedAuthenticatesEachConsumer(t *testing.T) {
 					}
 				}
 				reuse := scenario == "same vendor" || scenario == "submodules same vendor" || scenario == "shallow same vendor" || scenario == "empty descriptor same vendor"
-				err = seedSourceWorkspace(ctx, root, seed, "src", consumer, "consumer", seedPlatform, nil)
+				if want == e.CodeFetchFailed && failureCode != "" {
+					want = failureCode
+				}
+				err = seedSourceWorkspace(ctx, root, seed, "src", consumer, "consumer", seedPlatform, nil, failureCode)
 				if (want == "" && err != nil) || code(err) != want {
 					t.Fatalf("seed result = %v, want code %s", err, want)
 				}

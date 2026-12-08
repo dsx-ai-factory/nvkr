@@ -77,7 +77,7 @@ func TestDependencyReportsRemainNonblocking(t *testing.T) {
 		job, name, run, uses, condition string
 		soft                            bool
 	}{
-		{"check-paths", "Dependency changes (report-only)", "", "actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294", "github.event_name == 'pull_request'", true},
+		{"check-paths", "Dependency changes (report-only)", "", "actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec", "github.event_name == 'pull_request'", true},
 		{"vulnerabilities", "Nested Go tool vulnerabilities (report-only)", "make vulncheck-tools", "", "always()", true},
 		{"vulnerabilities", "Go vulnerability check", "make vulncheck", "", "", false},
 	} {
