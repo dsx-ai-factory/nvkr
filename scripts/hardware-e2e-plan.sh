@@ -218,14 +218,14 @@ jq -e --argjson known "$components" "$defs"'
         and .origin == "release" and (.reference | type == "string") and (.version | tag) and ((.payloadDigest // "sha256:0000000000000000000000000000000000000000000000000000000000000000") | digest))
       elif $kind == "image" then ($c | keys_are(["origin","payloadDigest","reference","url","version"]) and .origin == "release" and (.reference | type == "string")
         and (.version | tag) and (.payloadDigest | type == "string" and test("^sha256:[0-9a-f]{64}$"))
-        and (.url | https_url and test("\\.qcow2$")))
+        and (. as $n | .url | https_url and endswith("/blobs/sha256/" + ($n.payloadDigest | ltrimstr("sha256:")))))
       elif $kind == "resolved-version" then ($c | keys_are(["origin","version"])
         and (if $name == "os-image" then (.origin == "release" or .origin == "resolved" or .origin == "override") else (.origin == "resolved" or .origin == "override") end)
         and (.version | if $name == "os-image" then tag else plain_version end))
       elif $kind == "resolved-url" then ($c | keys_are(["origin","url"]) and (.origin == "resolved" or .origin == "override") and (.url | https_url))
       elif $kind == "declared-version" then ($c | keys_are(["origin","version"]) and (.origin == "declared" or .origin == "resolved" or .origin == "override") and (.version | plain_version))
       else false end))' "$plan" >/dev/null ||
-  fail NVKR-E-UNSUPPORTED 'a component has fields, an origin or a value its kind does not allow: release components need origin release with a version and a reference, and may carry a payloadDigest (an override is refused on one), node images also a url to a .qcow2 and a payloadDigest, bootloaders an https url, os-image a tag from the release, a resolved value or an override, and the other versions their own origin or an override' 13
+  fail NVKR-E-UNSUPPORTED 'a component has fields, an origin or a value its kind does not allow: release components need origin release with a version and a reference, and may carry a payloadDigest (an override is refused on one), node images also a payloadDigest and a url that ends /blobs/sha256/ and the hex of that digest, bootloaders an https url, os-image a tag from the release, a resolved value or an override, and the other versions their own origin or an override' 13
 
 # A target's test origin may name the component it came from, and that component must be one of the target's.
 jq -e '.targets | all(.inputs as $in | ($in.testOrigin.component // null) as $named | $named == null or ($in.components | has($named)))' "$plan" >/dev/null ||
@@ -291,8 +291,8 @@ jq -e '.outputs | to_entries | all(.value | type == "object" and (keys | all(. a
   fail NVKR-E-USAGE 'a node image entry holds only a source, a verification and, optionally, the url and sha256 a publication recorded' 2
 # The plan supplies the location and the digest. An entry that repeats them is a publication's own record
 # of where it put the object, and a difference means the two disagree about where the image is.
-jq -e '.outputs | to_entries | all(.value | (has("url") | not) or (.url | test("^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?/[A-Za-z0-9._~%+=/-]+\\.qcow2$")))' "$outputs" >/dev/null ||
-  fail NVKR-E-ENGINE-CAPABILITY 'node images must be plain https URLs to a .qcow2: iPXE cannot pull an OCI artifact' 29
+jq -e '.outputs | to_entries | all(.value | (has("url") | not) or (.url | test("^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?/[A-Za-z0-9._~%+=/-]+/blobs/sha256/[0-9a-f]{64}$")))' "$outputs" >/dev/null ||
+  fail NVKR-E-ENGINE-CAPABILITY 'node images must be plain https URLs to a content-addressed blob (.../blobs/sha256/HEX): iPXE cannot pull an OCI artifact' 29
 jq -e '.outputs | to_entries | all(.value | (has("sha256") | not) or (.sha256 | type == "string" and test("^[0-9a-f]{64}$")))' "$outputs" >/dev/null ||
   fail NVKR-E-UNPINNED-INPUT 'a node image sha256, when the entry names one, must be 64 lower-case hex digits' 49
 jq -e '

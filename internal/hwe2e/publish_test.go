@@ -33,7 +33,7 @@ const (
 	publishVersion = "v0.24.0-beta.12"
 	publishBucket  = "example-assets"
 	publishRoot    = "pkgs"
-	publishPrefix  = "nvkr/node-images"
+	publishPrefix  = "nvkr-packages/os-image"
 	publishDomain  = "cdn.example.test"
 	publishSlot    = "os-image-amd64"
 	publishRun     = "https://github.com/dsx-ai-factory/nvkr/actions/runs/123456/attempts/1"
@@ -44,11 +44,12 @@ var (
 	publishReference   = "oci://" + publishRegistryRef
 	publishImage       = newQCOW2().image(payloadOf("synthetic payload ", 64))
 	publishDigest      = sumHex(publishImage)
-	publishKey         = publishKeyFor("amd64", publishDigest)
+	publishKey         = publishKeyFor(publishDigest)
 )
 
-func publishKeyFor(arch, digest string) string {
-	return strings.Join([]string{publishRoot, publishPrefix, publishVersion, arch, digest, publishOutput + ".qcow2"}, "/")
+// publishKeyFor is ADR-20's content-addressed blob key: no version, architecture, output name or file suffix.
+func publishKeyFor(digest string) string {
+	return strings.Join([]string{publishRoot, publishPrefix, "blobs", "sha256", digest}, "/")
 }
 
 // publishExitCodes names the code each exit status stands for, so a test pins both.
@@ -396,11 +397,13 @@ func TestPublishRefusesRequestsItCannotPublishBeforeRunningAnything(t *testing.T
 		{"an output name that climbs", overrides{"--output": "../node-image"}, 13, "plain output name"},
 		{"an output name with a slash", overrides{"--output": "nested/node-image"}, 13, "plain output name"},
 		{"a version without a v", overrides{"--version": "0.24.0"}, 13, "version"},
-		{"a prefix that is not under nvkr/", overrides{"--prefix": "os-image"}, 13, "nvkr/"},
-		{"a prefix that borrows the name", overrides{"--prefix": "nvkrx/os-image"}, 13, "nvkr/"},
-		{"a prefix that climbs out", overrides{"--prefix": "nvkr/../os-image"}, 13, "nvkr/"},
-		{"a prefix with an empty segment", overrides{"--prefix": "nvkr//os-image"}, 13, "nvkr/"},
-		{"an absolute prefix", overrides{"--prefix": "/nvkr/node-images"}, 13, "nvkr/"},
+		{"a prefix that is not under nvkr-packages/", overrides{"--prefix": "os-image"}, 13, "nvkr-packages/"},
+		{"the old nvkr/ prefix", overrides{"--prefix": "nvkr/node-images"}, 13, "nvkr-packages/"},
+		{"the bare nvkr-packages name", overrides{"--prefix": "nvkr-packages"}, 13, "nvkr-packages/"},
+		{"a prefix that borrows the name", overrides{"--prefix": "nvkr-packagesx/os-image"}, 13, "nvkr-packages/"},
+		{"a prefix that climbs out", overrides{"--prefix": "nvkr-packages/../os-image"}, 13, "nvkr-packages/"},
+		{"a prefix with an empty segment", overrides{"--prefix": "nvkr-packages//os-image"}, 13, "nvkr-packages/"},
+		{"an absolute prefix", overrides{"--prefix": "/nvkr-packages/os-image"}, 13, "nvkr-packages/"},
 		{"a root that is not s3", overrides{"--s3-uri": "https://example-assets/pkgs"}, 17, "s3://"},
 		{"a root with a trailing slash", overrides{"--s3-uri": "s3://" + publishBucket + "/" + publishRoot + "/"}, 17, "trailing slash"},
 		{"a domain with a scheme", overrides{"--cdn-domain": "https://cdn.example.test"}, 17, "host name"},
@@ -811,15 +814,17 @@ func TestPublishKeyHoldsTheDigestSoAnotherImageCannotLandOnIt(t *testing.T) {
 	if firstKey == secondKey {
 		t.Error("two different images share a key")
 	}
-	if want := publishKeyFor("amd64", sumHex(other)); secondKey != want {
+	if want := publishKeyFor(sumHex(other)); secondKey != want {
 		t.Errorf("key = %v, want %s", secondKey, want)
 	}
 }
 
-func TestPublishArm64SlotPublishesUnderItsOwnArchitecture(t *testing.T) {
+// The key is the content's address and holds no architecture, so the slot's architecture is checked from the
+// output's own declaration and recorded, not placed in the key.
+func TestPublishArm64SlotPublishesToTheContentAddressedKey(t *testing.T) {
 	h := newPublishHarness(t, withArch("arm64"))
 	h.run(overrides{"--slot": "os-image-arm64"}).succeeds(t)
-	if got, want := h.record("os-image-arm64")["store"].(map[string]any)["key"], publishKeyFor("arm64", publishDigest); got != want {
+	if got, want := h.record("os-image-arm64")["store"].(map[string]any)["key"], publishKeyFor(publishDigest); got != want {
 		t.Errorf("key = %v, want %s", got, want)
 	}
 }

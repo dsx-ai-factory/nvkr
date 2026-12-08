@@ -827,7 +827,7 @@ func TestHardwareE2ESummaryWriteRefusesWhatItCannotSupport(t *testing.T) {
 			mutate: hardwareE2EEdit(func(m map[string]any) {
 				for _, replaced := range m["replaced"].([]any) {
 					if entry := replaced.(map[string]any); entry["slot"] == "os-image-amd64" {
-						entry["to"] = "https://cdn.example.test/nvkr/node-images/other.qcow2"
+						entry["to"] = "https://cdn.example.test/nvkr-packages/os-image/blobs/sha256/" + strings.Repeat("9", 64)
 					}
 				}
 			}, "sub", "substitutions.json")},

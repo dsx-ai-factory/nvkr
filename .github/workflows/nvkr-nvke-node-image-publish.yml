@@ -10,7 +10,7 @@ name: NVKR NVKE node image publication
 # This is a stand-in until NVKR's own boot-asset publication (ADR-20) serves that imager. That route
 # has core lifecycle APIs and no live exercise, and this workflow does not use it. This workflow
 # publishes nothing signed: each image is pulled by exact digest, checked to be a plain qcow2, copied
-# under a key that contains its sha256, read back from the object store with credentials and hashed.
+# to <prefix>/blobs/sha256/<sha256> (ADR-20's content-addressed key), read back from the object store with credentials and hashed.
 # The record it leaves is a description, carries qualificationAuthority "none", and is what an outputs
 # manifest for the hardware E2E workflow cites. It does not show that the hardware site can fetch the
 # URL or boot the image; a machine booting it does.
@@ -122,7 +122,7 @@ jobs:
           S3_URI: s3://nvkr-dry-run-placeholder
           REGION: us-west-2
           CDN_DOMAIN: dry-run.invalid
-          PREFIX: nvkr/node-images
+          PREFIX: nvkr-packages/os-image
         run: |
           set -euo pipefail
           df -h "$RUNNER_TEMP"
@@ -228,7 +228,7 @@ jobs:
           S3_URI: ${{ vars.S3_PUBLISH_S3_URI }}
           REGION: ${{ vars.S3_PUBLISH_AWS_REGION }}
           CDN_DOMAIN: ${{ vars.S3_PUBLISH_CLOUDFRONT_DOMAIN }}
-          PREFIX: nvkr/node-images
+          PREFIX: nvkr-packages/os-image
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
         run: |
           set -euo pipefail

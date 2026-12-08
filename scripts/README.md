@@ -211,7 +211,8 @@ describes and one self-contained target per run, each with its suite, test envir
 Each target also names where its tests come from (`testOrigin`: repo, a full commit, an optional tag and tree hash).
 Each component carries an origin (`release`, `declared`, `resolved` or `override`), and the script accepts exactly the
 components the suite is given and refuses any other (exit 13). A node image is a `release` component with a version, a
-digest-pinned reference, an HTTPS `.qcow2` `url` and the `payloadDigest` of the served bytes, the same in every target.
+digest-pinned reference, an HTTPS `url` and the `payloadDigest` of the served bytes, the same in every target. The `url` is a content-addressed
+path with no file suffix: it ends `/blobs/sha256/` and the hex of that `payloadDigest` (ADR-20's serving path).
 An `override` is accepted only on a declared or resolved version or a bootloader URL, never on a release component
 or a node image. A release component's reference must be pinned by digest and name the
 exact release output in the repository the plan's release sits in, and its version must be the dispatch's version
@@ -243,7 +244,7 @@ authenticates the release, and this script does not.
   `substitutions.json`, fetches nothing and records the read-back as not observed by this run.
 - `hwe2e publish-node-image` pulls one disk output of an NVKR release by exact digest (the release must be in
   `ghcr.io/dsx-ai-factory/nvkr/` with no dot segments, because the pull verifies no signature, and the pull runs without the AWS credentials),
-  checks it is a plain qcow2, copies it under a key holding its SHA-256 (never over a differing object, which is this
+  checks it is a plain qcow2, copies it to `<prefix>/blobs/sha256/<SHA-256>` with a prefix that begins `nvkr-packages/` (never over a differing object, which is this
   command's check and not the bucket's; an upload that does not read back is removed), reads it back from the object store with credentials and writes
   the record, with the outputs-manifest entry, that the
   [publication workflow](../.github/workflows/nvkr-nvke-node-image-publish.yml) uploads. The declared architecture is

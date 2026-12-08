@@ -34,7 +34,6 @@ import (
 )
 
 const (
-	imageURL  = "https://artifacts.example.test/jobs/7/artifacts/outputs/node-image.qcow2"
 	imageSlot = "os-image-amd64"
 	testRun   = "https://github.com/dsx-ai-factory/nvkr/actions/runs/123456789/attempts/1"
 )
@@ -42,6 +41,8 @@ const (
 var (
 	testImage  = newQCOW2().image(payloadOf("synthetic payload ", 64))
 	testDigest = sumHex(testImage)
+	// A node image is served at a content-addressed path with no file suffix (ADR-20).
+	imageURL = "https://artifacts.example.test/nvkr-packages/os-image/blobs/sha256/" + testDigest
 )
 
 type imageOptions struct {
@@ -231,6 +232,10 @@ func TestUnsupportedURLsAreRefusedBeforeAnyRequest(t *testing.T) {
 		"https://artifacts.example.test/node.qcow2?sig=synthetic",
 		"https://artifacts.example.test/node.qcow2#part",
 		"https://artifacts.example.test/node.raw",
+		"https://artifacts.example.test/node.qcow2",
+		"https://artifacts.example.test/nvkr-packages/os-image/blobs/sha256/" + strings.Repeat("a", 63),
+		"https://artifacts.example.test/nvkr-packages/os-image/blobs/sha256/" + strings.Repeat("A", 64),
+		"https://artifacts.example.test/nvkr-packages/os-image/blobs/sha256/" + strings.Repeat("a", 64) + ".qcow2",
 		"https://artifacts.example.test/",
 		"https://artifacts.example.test",
 		"ftp://artifacts.example.test/node.qcow2",
@@ -991,7 +996,7 @@ func writeJSONFile(t *testing.T, path string, value any) {
 func TestNamedIn(t *testing.T) {
 	t.Run("returns what the record names for the slot asked", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "substitutions.json")
-		arm := "https://artifacts.example.test/arm.qcow2"
+		arm := "https://artifacts.example.test/nvkr-packages/os-image/blobs/sha256/" + strings.Repeat("c", 64)
 		writeJSONFile(t, path, substitutionsRecord(nil,
 			replacement(map[string]any{"method": "http-get"}, map[string]any{"slot": "os-image-arm64", "to": arm, "sha256": strings.Repeat("c", 64)}),
 			replacement(readback(nil), nil)))

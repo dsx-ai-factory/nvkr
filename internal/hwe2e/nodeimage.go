@@ -64,15 +64,16 @@ const (
 	defaultTimeoutSecs   = 60
 	defaultMaxSecs       = 1800
 	nodeImageUserAgent   = "nvkr-hardware-e2e-check-node-image"
-	imageURLMessage      = "the node image must be a plain https URL to a .qcow2, with no credentials, query or fragment"
+	imageURLMessage      = "the node image must be a plain https URL to a content-addressed blob (.../blobs/sha256/HEX), with no credentials, query or fragment"
 	checkNodeImageUsage  = "--slot SLOT (--substitutions FILE | --url URL --sha256 DIGEST) --out FILE [--timeout SECONDS] [--max-seconds SECONDS] [--max-bytes BYTES]"
 	maxVerificationBytes = 16 << 20
 )
 
 var (
 	nodeImageSlots = []string{"os-image-amd64", "os-image-arm64"}
-	// Plain HTTPS to a .qcow2: no credentials, query or fragment. The substitution script admits the same shape.
-	imageURLPattern = regexp.MustCompile(`^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]+)?/[A-Za-z0-9._~%+=/-]+\.qcow2$`)
+	// Plain HTTPS to a content-addressed blob, <path>/blobs/sha256/<64 hex> (ADR-20's literal content-addressed
+	// serving path, with no file suffix): no credentials, query or fragment. The plan intake admits the same shape.
+	imageURLPattern = regexp.MustCompile(`^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]+)?/[A-Za-z0-9._~%+=/-]+/blobs/sha256/[0-9a-f]{64}$`)
 	sha256Pattern   = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	// The publication workflow's run, with or without its attempt. The publisher runs in this repository only, so a run
 	// of any other repository is not a publication run and is refused.

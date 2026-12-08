@@ -9,9 +9,9 @@ package main
 // The hardware site boots a node from a plain HTTPS URL, and the registry that holds NVKR's publication needs a
 // token the imager cannot present. This is the workflow's stand-in for NVKR's own boot-asset publication
 // (ADR-20): it pulls one disk output by exact digest, checks that it is a plain qcow2, copies it to an object
-// store under a key that contains its sha256, reads it back from the store with credentials and hashes what it
-// read. The record it writes is a description. It is unsigned, binds no projection of the publication and
-// carries qualificationAuthority "none".
+// store at the content-addressed key <prefix>/blobs/sha256/<hex> that ADR-20 names, reads it back from the store
+// with credentials and hashes what it read. The record it writes is a description. It is unsigned, binds no
+// projection of the publication and carries qualificationAuthority "none".
 //
 // The read-back goes to the object store, never through the HTTPS front end: that front end can sit behind an
 // address allowlist that CI runners are not on, so a request from here proves nothing about the imager's path.
@@ -24,7 +24,7 @@ package main
 // upload, the upload is not conditional, and nothing here stops another writer with access to the bucket from
 // replacing the object afterwards, so the record describes the object as it read back and not as the imager will
 // find it. An upload this attempt made that does not read back to the image is removed, so that a later attempt is
-// not refused at an object it did not choose. The destination prefix must begin with nvkr/, so a misspelled prefix
+// not refused at an object it did not choose. The destination prefix must begin with nvkr-packages/, so a misspelled prefix
 // cannot land in a tree another producer owns. The reference must be in NVKR's own repository namespace, ghcr.io/dsx-ai-factory/nvkr/, with no dot segments. The pull
 // verifies no signature and no policy, so that restriction, not the pull, is what ties the bytes to an NVKR
 // repository, and a run holds no object store credential in the pull's environment.
@@ -86,7 +86,7 @@ var (
 	outputPattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 	versionPattern    = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$`)
 	s3URIPattern      = regexp.MustCompile(`^s3://([a-z0-9][a-z0-9.-]{1,61}[a-z0-9])((?:/[A-Za-z0-9][A-Za-z0-9._-]*)*)$`)
-	prefixPattern     = regexp.MustCompile(`^nvkr(/[A-Za-z0-9][A-Za-z0-9._-]*)*$`)
+	prefixPattern     = regexp.MustCompile(`^nvkr-packages(/[A-Za-z0-9][A-Za-z0-9._-]*)+$`)
 	domainPattern     = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?$`)
 	regionPattern     = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]+$`)
 )
@@ -175,7 +175,7 @@ func newPublishConfig(a publishArgs, limits publishLimits) (*publishConfig, erro
 	cfg.bucket = store[1]
 	root := strings.Trim(store[2], "/")
 	if !prefixPattern.MatchString(a.prefix) {
-		return nil, unsupported("the prefix must begin with nvkr/ and hold plain path segments")
+		return nil, unsupported("the prefix must begin with nvkr-packages/ and hold plain path segments")
 	}
 	cfg.prefix = a.prefix
 	if !domainPattern.MatchString(a.cdnDomain) {
@@ -196,7 +196,7 @@ func newPublishConfig(a publishArgs, limits publishLimits) (*publishConfig, erro
 	cfg.runURL, cfg.dryRun = a.runURL, a.dryRun
 	cfg.workDir, cfg.out, cfg.nvkr, cfg.aws = a.workDir, a.out, a.nvkr, a.aws
 	var parts []string
-	for _, part := range []string{root, cfg.prefix, cfg.version, cfg.arch, "{sha256}", cfg.output + ".qcow2"} {
+	for _, part := range []string{root, cfg.prefix, "blobs", "sha256", "{sha256}"} {
 		if part != "" {
 			parts = append(parts, part)
 		}
@@ -212,7 +212,7 @@ func (c *publishConfig) key(digest string) string {
 func (c *publishConfig) url(digest string) (string, error) {
 	location := "https://" + c.cdnDomain + "/" + c.key(digest)
 	if !imageURLPattern.MatchString(location) {
-		return "", unsupported("the object key does not make a plain https URL to a .qcow2")
+		return "", unsupported("the object key does not make a plain https URL to a content-addressed blob")
 	}
 	return location, nil
 }
@@ -738,7 +738,7 @@ func publishNodeImage(ctx context.Context, args []string, stdout, stderr io.Writ
 	output := set.fs.String("output", "", "the exact disk output name")
 	version := set.fs.String("version", "", "the NVKE version the image was built at")
 	s3URI := set.fs.String("s3-uri", "", "s3://BUCKET[/PATH], the object store root")
-	prefix := set.fs.String("prefix", "", "a path under the root; begins with nvkr/")
+	prefix := set.fs.String("prefix", "", "a path under the root; begins with nvkr-packages/")
 	cdnDomain := set.fs.String("cdn-domain", "", "the host that serves the root over HTTPS")
 	region := set.fs.String("region", "", "the object store region")
 	workDir := set.fs.String("work-dir", "", "a new directory that receives the pulled image")
@@ -783,7 +783,7 @@ func publishNodeImage(ctx context.Context, args []string, stdout, stderr io.Writ
 	if err != nil {
 		return err
 	}
-	// The location is named, and shown to be a plain https URL to a .qcow2, before anything is written.
+	// The location is named, and shown to be a plain https URL to a content-addressed blob, before anything is written.
 	key := cfg.key(image.sha256)
 	location, err := cfg.url(image.sha256)
 	if err != nil {

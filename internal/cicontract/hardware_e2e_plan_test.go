@@ -48,8 +48,8 @@ func hardwareE2EComponents() map[string]any {
 		"capi-provisioned":          release("capi", "b"),
 		"cli-amd64":                 release("cli", "c"),
 		"cli-arm64":                 release("cli-arm64", "d"),
-		"os-image-amd64":            hardwareE2ENodeComponent("amd64", "node-amd64", "e"),
-		"os-image-arm64":            hardwareE2ENodeComponent("arm64", "node-arm64", "f"),
+		"os-image-amd64":            hardwareE2ENodeComponent("node-amd64", "e"),
+		"os-image-arm64":            hardwareE2ENodeComponent("node-arm64", "f"),
 		"os-image":                  value("resolved", hardwareE2EVersion),
 		"os-image-bootloader-amd64": map[string]any{"origin": "resolved", "url": hardwareE2EBootloader + "amd64.efi"},
 		"os-image-bootloader-arm64": map[string]any{"origin": "resolved", "url": hardwareE2EBootloader + "arm64.efi"},
@@ -62,17 +62,18 @@ func hardwareE2EComponents() map[string]any {
 }
 
 // hardwareE2ENodeURL is where the plan says a node image is served, and where the manifest fixture's
-// publication run recorded putting it.
-func hardwareE2ENodeURL(arch string) string {
-	return "https://cdn.example.test/nvkr/run-1/" + arch + "/node.qcow2"
+// publication run recorded putting it: the content-addressed path of ADR-20, which ends with the hex of the
+// node image's payload digest and has no file suffix.
+func hardwareE2ENodeURL(seed string) string {
+	return "https://cdn.example.test/nvkr-packages/os-image/blobs/sha256/" + hardwareE2EDigest(seed)
 }
 
 // hardwareE2ENodeComponent is a node image as the plan carries it: the release's product reference, the
 // release's raw payload digest and the location the planner assumes the bytes are served at.
-func hardwareE2ENodeComponent(arch, output, seed string) map[string]any {
+func hardwareE2ENodeComponent(output, seed string) map[string]any {
 	return map[string]any{
 		"origin": "release", "version": hardwareE2EVersion, "reference": hardwareE2EProduct(output, seed),
-		"url": hardwareE2ENodeURL(arch), "payloadDigest": "sha256:" + hardwareE2EDigest(seed),
+		"url": hardwareE2ENodeURL(seed), "payloadDigest": "sha256:" + hardwareE2EDigest(seed),
 	}
 }
 
@@ -136,8 +137,8 @@ func hardwareE2EOutputs() map[string]any {
 		"schema":        "nvkr.dev/hardware-e2e-outputs/v1",
 		"producerRunId": "1234567890",
 		"outputs": map[string]any{
-			"os-image-amd64": image(hardwareE2ENodeURL("amd64"), "e"),
-			"os-image-arm64": image(hardwareE2ENodeURL("arm64"), "f"),
+			"os-image-amd64": image(hardwareE2ENodeURL("e"), "e"),
+			"os-image-arm64": image(hardwareE2ENodeURL("f"), "f"),
 		},
 	}
 }
@@ -212,6 +213,40 @@ func hardwareE2EReadJSON(t *testing.T, filename string, into any) {
 	}
 	if err := json.Unmarshal(data, into); err != nil {
 		t.Fatalf("decode %s: %v", filename, err)
+	}
+}
+
+// The shipped planner leaves testParams out of a target that has none, so the intake accepts that and gives the
+// stream empty parameters. This is the shape the planner emits for the maintained streams.
+func TestHardwareE2EPlanIntakeAcceptsATargetWithNoTestParams(t *testing.T) {
+	plan := hardwareE2EValidationPlan()
+	for index := range hardwareE2ETargets(plan) {
+		delete(hardwareE2EInputs(plan, index), "testParams")
+	}
+	planFile, outputs, out := hardwareE2EIntakeFiles(t, plan, hardwareE2EOutputs())
+	result := hardwareE2EIntake(t, planFile, outputs, out)
+	if result.exit != 0 {
+		t.Fatalf("exit %d, want 0:\n%s", result.exit, result.output)
+	}
+	var derived struct {
+		Combinations []struct {
+			Streams []struct {
+				Parameters map[string]any `json:"parameters"`
+			} `json:"streams"`
+		} `json:"combinations"`
+	}
+	hardwareE2EReadJSON(t, filepath.Join(out, "harness-plan.json"), &derived)
+	count := 0
+	for _, combination := range derived.Combinations {
+		for _, stream := range combination.Streams {
+			count++
+			if stream.Parameters == nil || len(stream.Parameters) != 0 {
+				t.Errorf("a target with no testParams must give its stream empty parameters, got %v", stream.Parameters)
+			}
+		}
+	}
+	if count == 0 {
+		t.Fatal("the derived plan holds no streams")
 	}
 }
 
@@ -405,14 +440,20 @@ func TestHardwareE2EPlanIntakeRefusesPlans(t *testing.T) {
 		{"a node image url over http", func(p map[string]any) {
 			hardwareE2EComponent(p, 0, "os-image-amd64")["url"] = "http://cdn.example.test/n.qcow2"
 		}, 13, "NVKR-E-UNSUPPORTED"},
-		{"a node image url that is not a qcow2", func(p map[string]any) {
+		{"a node image url that is not a content-addressed blob", func(p map[string]any) {
 			hardwareE2EComponent(p, 0, "os-image-amd64")["url"] = "https://cdn.example.test/n.img"
+		}, 13, "NVKR-E-UNSUPPORTED"},
+		{"a node image url that keeps a file suffix after the digest", func(p map[string]any) {
+			hardwareE2EComponent(p, 0, "os-image-amd64")["url"] = hardwareE2ENodeURL("e") + ".qcow2"
+		}, 13, "NVKR-E-UNSUPPORTED"},
+		{"a node image url that names another digest than the payload's", func(p map[string]any) {
+			hardwareE2EComponent(p, 0, "os-image-amd64")["url"] = hardwareE2ENodeURL("1")
 		}, 13, "NVKR-E-UNSUPPORTED"},
 		{"a node image with a field the lane does not know", func(p map[string]any) {
 			hardwareE2EComponent(p, 0, "os-image-amd64")["trusted"] = true
 		}, 13, "NVKR-E-UNSUPPORTED"},
 		{"targets that serve one node image from two urls", func(p map[string]any) {
-			hardwareE2EComponent(p, 1, "os-image-amd64")["url"] = "https://cdn.example.test/other/node.qcow2"
+			hardwareE2EComponent(p, 1, "os-image-amd64")["url"] = "https://other.example.test/nvkr-packages/os-image/blobs/sha256/" + hardwareE2EDigest("e")
 		}, 13, "NVKR-E-UNSUPPORTED"},
 		{"targets that carry two payload digests for one node image", func(p map[string]any) {
 			hardwareE2EComponent(p, 1, "os-image-amd64")["payloadDigest"] = "sha256:" + hardwareE2EDigest("1")
@@ -553,17 +594,17 @@ func TestHardwareE2EPlanIntakeRefusesNodeImageManifests(t *testing.T) {
 		{"node image as an OCI artifact", func(m map[string]any) {
 			hardwareE2ESlots(m)["os-image-arm64"].(map[string]any)["url"] = "oci://registry.example.test/team/node@sha256:" + hardwareE2EDigest("f")
 		}, 29, "NVKR-E-ENGINE-CAPABILITY"},
-		{"node image that is not a qcow2", func(m map[string]any) {
+		{"node image that is not a content-addressed blob", func(m map[string]any) {
 			hardwareE2ESlots(m)["os-image-arm64"].(map[string]any)["url"] = "https://cdn.example.test/node.img"
 		}, 29, "NVKR-E-ENGINE-CAPABILITY"},
 		{"node image URL with a query string", func(m map[string]any) {
-			hardwareE2ESlots(m)["os-image-arm64"].(map[string]any)["url"] = "https://cdn.example.test/node.qcow2?token=synthetic"
+			hardwareE2ESlots(m)["os-image-arm64"].(map[string]any)["url"] = hardwareE2ENodeURL("f") + "?token=synthetic"
 		}, 29, "NVKR-E-ENGINE-CAPABILITY"},
 		{"node image that names a sha256 other than the plan's", func(m map[string]any) {
 			hardwareE2ESlots(m)["os-image-amd64"].(map[string]any)["sha256"] = hardwareE2EDigest("1")
 		}, 49, "NVKR-E-UNPINNED-INPUT"},
 		{"node image that names a url other than the plan's", func(m map[string]any) {
-			hardwareE2ESlots(m)["os-image-amd64"].(map[string]any)["url"] = "https://cdn.example.test/nvkr/node-images/amd64/node.qcow2"
+			hardwareE2ESlots(m)["os-image-amd64"].(map[string]any)["url"] = "https://other.example.test/nvkr-packages/os-image/blobs/sha256/" + hardwareE2EDigest("e")
 		}, 49, "NVKR-E-UNPINNED-INPUT"},
 		{"node image entry with a field the lane does not know", func(m map[string]any) {
 			hardwareE2ESlots(m)["os-image-amd64"].(map[string]any)["trusted"] = true
@@ -1086,37 +1127,3 @@ func TestHardwareE2EPlanIntakeRecordsEachOverrideAndRefusesOneOnAReleaseComponen
 		t.Errorf("a plan with no overrides must record an empty list:\n%s", text)
 	}
 }
-// The shipped planner leaves testParams out of a target that has none, so the intake accepts that and gives the
-// stream empty parameters. This is the shape the planner emits for the maintained streams.
-func TestHardwareE2EPlanIntakeAcceptsATargetWithNoTestParams(t *testing.T) {
-	plan := hardwareE2EValidationPlan()
-	for index := range hardwareE2ETargets(plan) {
-		delete(hardwareE2EInputs(plan, index), "testParams")
-	}
-	planFile, outputs, out := hardwareE2EIntakeFiles(t, plan, hardwareE2EOutputs())
-	result := hardwareE2EIntake(t, planFile, outputs, out)
-	if result.exit != 0 {
-		t.Fatalf("exit %d, want 0:\n%s", result.exit, result.output)
-	}
-	var derived struct {
-		Combinations []struct {
-			Streams []struct {
-				Parameters map[string]any `json:"parameters"`
-			} `json:"streams"`
-		} `json:"combinations"`
-	}
-	hardwareE2EReadJSON(t, filepath.Join(out, "harness-plan.json"), &derived)
-	count := 0
-	for _, combination := range derived.Combinations {
-		for _, stream := range combination.Streams {
-			count++
-			if stream.Parameters == nil || len(stream.Parameters) != 0 {
-				t.Errorf("a target with no testParams must give its stream empty parameters, got %v", stream.Parameters)
-			}
-		}
-	}
-	if count == 0 {
-		t.Fatal("the derived plan holds no streams")
-	}
-}
-
