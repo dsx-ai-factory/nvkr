@@ -429,11 +429,7 @@ func RunGitLabNode(ctx context.Context, plan *Plan, nodeID string, options GitLa
 	// producer time reserved above or run beyond the generated allowance.
 	ctx = jobCtx
 	outcome := gitlabOutcome{Ref: owner.state.identity.Ref, Source: owner.state.identity.Source, Schema: "nvkr.dev/gitlab-operation/v1", APIURL: owner.state.identity.APIURL, ProjectID: options.Job.ProjectID, PipelineID: options.Job.PipelineID, JobID: options.Job.JobID, Commit: options.Job.Commit, Plan: owner.state.digest, Node: nodeID, Status: "failed", ExitCode: e.ExitCode(runErr), Carriers: []gitlabCarrier{}}
-	outcome.Inputs = make([]gitlabInput, 0, len(inputs))
-	for _, id := range inputs {
-		source := owner.state.acquired[gitlabNodeJob(artifacts[id].Producer)]
-		outcome.Inputs = append(outcome.Inputs, gitlabInput{Artifact: id, ProducerJobID: source.ID})
-	}
+	outcome.Inputs = gitlabOutcomeInputs(inputs, artifacts, owner.state.acquired)
 	if runErr == nil {
 		outcome.Status = "success"
 		for _, id := range node.Outputs {
@@ -974,6 +970,17 @@ func gitlabPackOutput(ctx context.Context, plan *Plan, artifact Artifact, path s
 		return packSourceOutput(ctx, plan, artifact, path, ".")
 	}
 	return transportarchive.Pack(ctx, path, ".", []string{artifact.Path})
+}
+
+// Preserve each exact artifact's original producer, including a consumer's own
+// fetch job when that fetch was restored from another job's shared source.
+func gitlabOutcomeInputs(inputs []string, artifacts map[string]Artifact, acquired map[string]provider.Job) []gitlabInput {
+	bindings := make([]gitlabInput, 0, len(inputs))
+	for _, id := range inputs {
+		source := acquired[gitlabNodeJob(artifacts[id].Producer)]
+		bindings = append(bindings, gitlabInput{Artifact: id, ProducerJobID: source.ID})
+	}
+	return bindings
 }
 
 func validateGitLabProducerOutcome(raw []byte, identity provider.Identity, digest string, jobID uint64, producer string, nodes map[string]Node, artifacts map[string]Artifact, jobs map[string]provider.Job, seeds map[string]Node) (map[string]gitlabCarrier, error) {

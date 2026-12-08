@@ -320,6 +320,106 @@ func TestGitLabSeedProducerOutcomeMembership(t *testing.T) {
 	}
 }
 
+func TestGitLabSharedSourceConsumerProducerBindings(t *testing.T) {
+	root, definition, environment := snapshotFixture(t)
+	definition.Outputs[1].Components = slices.Clone(definition.Outputs[0].Components)
+	environment.RunsOn = ""
+	environment.GitLab = &authored.GitLab{APIURL: "https://gitlab.example.com/api/v4", ProjectID: 123, APIReadCredentialRef: "gitlab:NVKR_API_READ", APIReadCredentialKind: "private-token", Runners: map[string]authored.GitLabRunner{"linux/amd64": {Tags: []string{"native"}, BootstrapImage: "registry.example/go@sha256:" + strings.Repeat("a", 64)}}}
+	writeSnapshotFixtureDocument(t, root, snapshotEnvironment, environment)
+	writeSnapshotFixtureDocument(t, root, snapshotDefinition, definition)
+	shared, _, err := CaptureCompileFiles(t.Context(), root, snapshotDefinition, snapshotEnvironment, "snapshot-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seeds, err := gitlabSourceSeeds(shared)
+	if err != nil || len(seeds) != 1 {
+		t.Fatalf("expected one shared fetch: %v, %v", seeds, err)
+	}
+	var fetch, owner Node
+	for id, seed := range seeds {
+		fetch = planNode(shared, id)
+		owner = seed
+	}
+	definition.Outputs = slices.DeleteFunc(definition.Outputs, func(output authored.DefinitionOutput) bool { return output.Name != fetch.BuildTarget })
+	writeSnapshotFixtureDocument(t, root, snapshotDefinition, definition)
+	independent, _, err := CaptureCompileFiles(t.Context(), root, snapshotDefinition, snapshotEnvironment, "snapshot-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var consumer Node
+	for _, node := range independent.Graph.Nodes {
+		if node.Kind == NodeBuild && slices.Contains(node.Inputs, fetch.Outputs[0]) {
+			consumer = node
+			break
+		}
+	}
+	if consumer.ID == "" {
+		t.Fatal("fixture lacks a build consuming the selected fetch")
+	}
+	identity := provider.Identity{APIURL: environment.GitLab.APIURL, ProjectID: 123, PipelineID: 2, Commit: strings.Repeat("a", 40), Ref: "main", Source: "push"}
+	jobs := map[string]provider.Job{
+		gitlabNodeJob(fetch.ID): {ID: 9, Name: gitlabNodeJob(fetch.ID), Status: "success"},
+		gitlabNodeJob(owner.ID): {ID: 99, Name: gitlabNodeJob(owner.ID), Status: "success"},
+	}
+	want := make([]gitlabInput, 0, len(fetch.Outputs))
+	for _, id := range fetch.Outputs {
+		want = append(want, gitlabInput{Artifact: id, ProducerJobID: 9})
+	}
+	for _, scenario := range []struct {
+		name string
+		plan *Plan
+	}{{"independent", independent}, {"shared", shared}} {
+		t.Run(scenario.name, func(t *testing.T) {
+			plan := scenario.plan
+			seeds, err := gitlabSourceSeeds(plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			projection, err := projectGitLabGraph(t.Context(), plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			nodes, artifacts := planIndex(plan)
+			op := gitlabProjectedOperation(t, projection.Operations, consumer.ID)
+			bindings := gitlabOutcomeInputs(op.Node.Inputs, artifacts, jobs)
+			if !reflect.DeepEqual(bindings, want) || len(bindings) == 0 || bindings[0].ProducerJobID != 9 {
+				t.Fatalf("consumer bindings=%v, independent fetch=%v", bindings, want)
+			}
+			digest, err := plan.Digest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			outcome := gitlabOutcome{Schema: "nvkr.dev/gitlab-operation/v1", APIURL: identity.APIURL, ProjectID: 123, PipelineID: 2, JobID: 10, Commit: identity.Commit, Ref: "main", Source: "push", Plan: digest, Node: consumer.ID, Status: "success", Inputs: bindings}
+			for _, id := range consumer.Outputs {
+				outcome.Carriers = append(outcome.Carriers, gitlabCarrier{Artifact: id, Digest: pipeline.FileDigest([]byte("same payload")), Bytes: 12})
+			}
+			for _, mutation := range []string{"intact", "omitted", "rebound to owner"} {
+				t.Run(mutation, func(t *testing.T) {
+					candidate := outcome
+					candidate.Inputs = slices.Clone(bindings)
+					wantCode := e.CodeProvenanceMissing
+					switch mutation {
+					case "intact":
+						wantCode = ""
+					case "omitted":
+						candidate.Inputs = nil
+					case "rebound to owner":
+						candidate.Inputs[0].ProducerJobID = 99
+					}
+					raw, err := canonical.Marshal(candidate)
+					if err != nil {
+						t.Fatal(err)
+					}
+					_, err = validateGitLabProducerOutcome(raw, identity, digest, 10, consumer.ID, nodes, artifacts, jobs, seeds)
+					if factoryErrorCode(err) != wantCode {
+						t.Fatalf("outcome validation=%v, want %s", err, wantCode)
+					}
+				})
+			}
+		})
+	}
+}
+
 // This harness uses the same real TLS client/current-job snapshot contract as
 // gitlab_retry_test.go, without a subprocess, Git clone or provider deployment.
 func TestGitLabSeedRestoreInputsFailureCodes(t *testing.T) {
