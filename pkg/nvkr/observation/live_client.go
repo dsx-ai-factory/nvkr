@@ -201,6 +201,15 @@ func (c *liveClient) get(ctx context.Context, path string, query map[string]stri
 		if errors.As(err, &budget) {
 			return err
 		}
+		c.guard.mu.Lock()
+		status := c.guard.status
+		c.guard.mu.Unlock()
+		switch status {
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return e.New(e.CodeObservationDenied, "observation: API read denied")
+		case http.StatusNotFound:
+			return e.New(e.CodeObservationNotFound, "observation: API resource not found")
+		}
 		var coded *e.Error
 		if errors.As(err, &coded) {
 			return coded
@@ -216,7 +225,7 @@ func (c *liveClient) get(ctx context.Context, path string, query map[string]stri
 			return e.New(e.CodeTimeout, "observation: live read timed out")
 		}
 		c.guard.mu.Lock()
-		status := c.guard.status
+		status = c.guard.status
 		c.guard.mu.Unlock()
 		if status >= 500 {
 			return e.New(e.CodeUnavailable, "observation: API service unavailable")
@@ -280,7 +289,7 @@ func (c *liveClient) get(ctx context.Context, path string, query map[string]stri
 type liveBudgetError struct{ error }
 
 func newLiveBudgetError(which string) error {
-	return &liveBudgetError{liveFailure(which + " budget exhausted")}
+	return &liveBudgetError{e.New(e.CodeObservationBudgetExceeded, "observation: %s budget exhausted", which)}
 }
 func (b *liveBudgetError) Unwrap() error { return b.error }
 

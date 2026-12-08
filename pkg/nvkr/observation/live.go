@@ -59,13 +59,14 @@ type LiveBudgets struct {
 
 // LiveOptions supplies the exact pinned target, scope and collection budgets.
 type LiveOptions struct {
-	KubeconfigPath     string
-	KubeconfigDigest   string
-	Context            string
-	ExpectedClusterUID string
-	Scope              LiveScope
-	Budgets            LiveBudgets
-	Now                func() time.Time
+	KubeconfigPath      string
+	KubeconfigDigest    string
+	Context             string
+	ExpectedClusterUID  string
+	Scope               LiveScope
+	Budgets             LiveBudgets
+	Now                 func() time.Time
+	comparisonSelectors []string
 }
 
 // LiveMetadata contains only allowlisted facts about a live capture.
@@ -78,6 +79,7 @@ type LiveMetadata struct {
 	Nodes           []Node
 	Operations      []LiveOperation
 	DroppedWarnings int64
+	SelectorMatches []PodSelectorMatch
 }
 
 // LiveList records each successfully decoded page's resourceVersion.
@@ -87,6 +89,8 @@ type LiveList struct {
 	Namespace        string
 	ResourceVersions []string
 	Pages            int
+	// Complete is set only after every page was successfully read and projected.
+	Complete bool
 }
 
 // LiveOperation records a resource and verb used by the collector.
@@ -107,8 +111,7 @@ const (
 
 // CollectLive reads the admitted target into the same image projection as imports.
 // Admission failures return nil. Read failures retain facts and incomplete coverage.
-// Proposal mappings for denied reads, missing reads and exhausted byte/request
-// budgets use CodeFetchFailed and need ADR-29 decider confirmation (Open question 2).
+// Denied, missing and over-budget reads use their ADR-03 non-retryable codes.
 // Wrong target UID uses CodeVerifyFailed as a proposal mapping.
 func CollectLive(ctx context.Context, opts LiveOptions) (*Snapshot, error) {
 	return collectLive(ctx, opts, context.WithTimeout)
@@ -162,7 +165,7 @@ func collectLive(ctx context.Context, opts LiveOptions, withTimeout func(context
 		return nil, e.Wrap(e.CodeTimeout, err, "observation: client admission interrupted")
 	}
 	s := &Snapshot{Assertion: liveAssertion, Projection: ProjectionVersion, Live: &LiveMetadata{Target: o.Context, Scope: o.Scope, StartedAt: o.Now().UTC()}}
-	c := &liveCapture{s: s, client: client, nodes: map[string]Node{}, conflictedNodes: map[string]bool{}, rows: map[[5]string]ContainerImage{}}
+	c := &liveCapture{s: s, client: client, selectors: slices.Clone(o.comparisonSelectors), nodes: map[string]Node{}, conflictedNodes: map[string]bool{}, rows: map[[5]string]ContainerImage{}}
 	s.Live.Operations = append(s.Live.Operations, LiveOperation{Resource: "namespaces", Verb: "get", Namespace: "kube-system"})
 	var ns corev1.Namespace
 	err = client.get(ctx, "/api/v1/namespaces/kube-system", nil, "Namespace", &ns)
@@ -313,6 +316,7 @@ func liveFields(values ...string) bool {
 }
 
 type liveCapture struct {
+	selectors       []string
 	s               *Snapshot
 	client          *liveClient
 	nodes           map[string]Node
@@ -471,6 +475,7 @@ func (c *liveCapture) list(ctx context.Context, resource, namespace string) {
 		}
 		listVersion = version
 		if next == "" {
+			c.s.Live.Lists[index].Complete = true
 			if resource == "nodes" {
 				c.nodesComplete = true
 			}
@@ -488,6 +493,19 @@ func (c *liveCapture) list(ctx context.Context, resource, namespace string) {
 func (c *liveCapture) projectPod(ctx context.Context, p corev1.Pod) error {
 	if p.Name == "" || p.UID == "" || len(p.Spec.Containers) == 0 {
 		return liveFailure("Pod identity or regular containers are missing")
+	}
+	for _, raw := range c.selectors {
+		if raw == "" {
+			continue
+		}
+		selector, err := labels.Parse(raw)
+		if err != nil {
+			return liveFailure("invalid comparison selector")
+		}
+		fact := PodSelectorMatch{Namespace: p.Namespace, PodUID: string(p.UID), Selector: raw, Matched: selector.Matches(labels.Set(p.Labels))}
+		if !slices.Contains(c.s.Live.SelectorMatches, fact) {
+			c.s.Live.SelectorMatches = append(c.s.Live.SelectorMatches, fact)
+		}
 	}
 	var node Node
 	if p.Spec.NodeName != "" {
@@ -652,6 +670,21 @@ func (c *liveCapture) finish(ctx context.Context, now func() time.Time) (*Snapsh
 	}
 	slices.SortFunc(c.s.Live.Nodes, func(a, b Node) int { return strings.Compare(a.Name, b.Name) })
 	sortContainers(c.s.Containers)
+	slices.SortFunc(c.s.Live.SelectorMatches, func(a, b PodSelectorMatch) int {
+		for _, v := range []int{strings.Compare(a.Namespace, b.Namespace), strings.Compare(a.PodUID, b.PodUID), strings.Compare(a.Selector, b.Selector)} {
+			if v != 0 {
+				return v
+			}
+		}
+		if a.Matched == b.Matched {
+			return 0
+		}
+		if a.Matched {
+			return 1
+		}
+		return -1
+	})
+	c.s.Live.SelectorMatches = slices.Compact(c.s.Live.SelectorMatches)
 	compareGaps := func(a, b Gap) int {
 		if v := strings.Compare(a.Code, b.Code); v != 0 {
 			return v

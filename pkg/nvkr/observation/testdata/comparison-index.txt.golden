@@ -1,0 +1,14 @@
+Source: reporter-asserted
+Capture coverage: complete
+Release: registry.example/releases@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+Overall: matched
+Target: matched (expected cluster-uid, observed cluster-uid)
+Output app: matched
+  Selected artifact: oci-image oci-image-index sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  Installation attribution: profile-placement
+  Placement main: matched; required 1, observed 1; coverage complete
+    ns-a/pod-1 main: matched (index-match-native-child-unmeasured)
+      Runtime measurement: index image-index sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc; expected child sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; native child measured: false
+      Limits: API-reported image identity only; no writable-layer or memory measurement; index identity does not independently measure its native child
+Unexpected containers: 0
+Ambiguous containers: 0
