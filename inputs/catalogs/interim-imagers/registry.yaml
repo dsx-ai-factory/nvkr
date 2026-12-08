@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: nvkr.dev/catalog/v3
+kind: SourceBuildRegistry
+metadata:
+  name: interim-imagers
+  description: Interim prebuilt QCOW imager UKIs for the selective boot route. Each is acquired by a fixed URL and pinned by digest; none is built here and none carries a source closure. A producer that builds the imager (#516) replaces this catalog.
+components:
+  # A boot imager member is named after its component, so each architecture has its own component.
+  qcow-imager-amd64:
+    outputType: host-package
+    platforms:
+    - linux/amd64
+    prebuilt:
+      evidence:
+        none: true
+      url: https://d1veq6e8nuk2fy.cloudfront.net/nke-isos/qcow/efi/x86_64/2026-06-25/1782410681/qcow-imager.efi
+    source: nvke-os
+  qcow-imager-arm64:
+    outputType: host-package
+    platforms:
+    - linux/arm64
+    prebuilt:
+      evidence:
+        none: true
+      url: https://d1veq6e8nuk2fy.cloudfront.net/nke-isos/qcow/efi/aarch64/2026-06-02/1780426029/qcow-imager.efi
+    source: nvke-os
+sources:
+  nvke-os:
+    repo: https://github.com/dsx-ai-factory/nvke.git
+    constraint: v0.24.0
