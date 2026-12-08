@@ -42,6 +42,9 @@ func sourceSeeds(plan *Plan, ordered []Node, platformFor func(Node) (string, err
 		if err != nil {
 			return nil, err
 		}
+		if instruction.SourcePreparation != nil {
+			continue
+		}
 		vendor, err := ir.VendorSpecIdentity(instruction.VendorCmd, instruction.VendorImage)
 		if err != nil {
 			return nil, err

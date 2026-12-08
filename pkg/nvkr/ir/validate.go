@@ -177,7 +177,8 @@ func (g *Graph) Validate() error {
 		}
 		fetchConsumers[fetch.ID]++
 		if node.SourceDest != fetch.Dest || node.SourceCommit != fetch.Commit ||
-			node.SourceTreeHash != fetch.TreeHash || node.VendorSpecDigest != fetch.VendorSpecDigest {
+			node.SourceTreeHash != fetch.TreeHash || node.VendorSpecDigest != fetch.VendorSpecDigest ||
+			node.SourcePreparationDigest != fetch.SourcePreparationDigest {
 			return e.New(e.CodeInvalidCatalog,
 				"build node %q source pins do not exactly match dependency %q", node.ID, fetch.ID)
 		}
@@ -259,7 +260,10 @@ func validateNeeds(n Node) error {
 func validateFetchNode(n Node) error {
 	if err := rejectUnexpectedNodeFields(n, allowFields(
 		"repo", "commit", "treeHash", "dest", "vendorCmd", "vendorImage",
-		"vendorSpecDigest", "network")); err != nil {
+		"vendorSpecDigest", "network", "sourcePreparation", "sourcePreparationDigest")); err != nil {
+		return err
+	}
+	if err := ValidateSourcePreparation(n); err != nil {
 		return err
 	}
 	if len(n.Needs) != 0 {
@@ -326,6 +330,9 @@ func VendorSpecIdentity(command []string, image string) (string, error) {
 }
 
 func validateBuildNode(n Node) error {
+	if err := ValidateSourcePreparation(n); err != nil {
+		return err
+	}
 	if n.BuilderType == BuilderReleaseInventory {
 		return validateInventoryNode(n)
 	}
@@ -339,7 +346,7 @@ func validateBuildNode(n Node) error {
 		"requirements", "executionBinding",
 		"component", "builderType", "flakeRef", "flakeOutput", "flakeLockDigest",
 		"toolchainProducer", "toolchain", "toolchainPlatform", "platform", "network", "env", "patches", "command", "workdir",
-		"sourceDest", "sourceCommit", "sourceTreeHash", "vendorSpecDigest",
+		"sourceDest", "sourceCommit", "sourceTreeHash", "vendorSpecDigest", "sourcePreparationDigest",
 		"sourceReadOnly", "writeDir", "materials", "outputType", "artifactPath", "version")); err != nil {
 		return err
 	}
@@ -469,7 +476,7 @@ func validateVMImageNode(n Node) error {
 	if err := rejectUnexpectedNodeFields(n, allowFields(
 		"requirements", "executionBinding", "component", "builderType", "toolchain", "toolchainPlatform",
 		"platform", "network", "patches", "command", "workdir", "sourceDest",
-		"sourceCommit", "sourceTreeHash", "vendorSpecDigest", "disk", "packer",
+		"sourceCommit", "sourceTreeHash", "vendorSpecDigest", "sourcePreparationDigest", "disk", "packer",
 		"materials", "outputType", "artifactPath", "version")); err != nil {
 		return err
 	}

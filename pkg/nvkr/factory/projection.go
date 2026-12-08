@@ -20,8 +20,9 @@ import (
 
 const (
 	projectionProtocol = "projection/v0-pilot"
-	// The adapter emits members of the generated-run manifest contract.
-	projectionGeneratorABI = generatedManifestSchema
+	// Freeze the pilot's existing member-transport ABI independently of the
+	// producer ownership manifest. The v2 manifest does not change this envelope.
+	projectionGeneratorABI = "nvkr.dev/generated-run/v1"
 	projectionMemberMode   = uint32(0o644)
 	maxProjectionPathDepth = 8
 )

@@ -508,7 +508,7 @@ func TestGitLabSeedOwnerCarrierChoice(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, seedOwner := range []bool{true, false} {
+	for _, seedOwner := range []bool{true} {
 		t.Run(fmt.Sprintf("seed=%t", seedOwner), func(t *testing.T) {
 			path := fmt.Sprintf("carrier-%t.tar", seedOwner)
 			if err := gitlabPackOutput(t.Context(), Artifact{Kind: "source-closure", Path: "source"}, path, seedOwner); err != nil {

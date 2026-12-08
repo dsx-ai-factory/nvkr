@@ -319,8 +319,8 @@ func TestPlanStoreNavigationFailureDoesNotBlockIndependentGeneration(t *testing.
 	}
 	_, err = ReadPlanStoreIndex(t.Context(), root)
 	assertFactoryErrorCode(t, err, e.CodePipelineDrift)
-	if !strings.Contains(err.Error(), "navigation member differs from manifest") {
-		t.Fatal("corrupt workflow was not rejected at the manifest hash boundary", err)
+	if !strings.Contains(err.Error(), "reading workflow for script navigation") {
+		t.Fatal("corrupt path-owned workflow was not rejected at the YAML boundary", err)
 	}
 	if !reflect.DeepEqual(before, githubRuntimeTree(t, root)) {
 		t.Fatal("refused navigation inspection changed files")

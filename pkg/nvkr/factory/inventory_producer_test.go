@@ -77,10 +77,17 @@ func TestInventoryProducerExecution(t *testing.T) {
 	}
 }
 
-func inventoryProducerWorkspace(t *testing.T, platform string) (*Plan, map[string]Artifact) {
+func inventoryProducerWorkspace(t *testing.T, platform string, edit ...func(*authored.Definition, *authored.Environment, *catalog.Catalog)) (*Plan, map[string]Artifact) {
 	t.Helper()
 	_, siblings := derivedInventoryWorkspace(t)
 	d, environment, stack := inventoryProducerInputs(t, platform)
+	for _, change := range edit {
+		change(&d, &environment, stack.Catalog)
+	}
+	stack, err := catalog.ApplyStack(stack.Catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
 	plan, err := Compile(t.Context(), d, environment, stack, "test")
 	if err != nil {
 		t.Fatal(err)

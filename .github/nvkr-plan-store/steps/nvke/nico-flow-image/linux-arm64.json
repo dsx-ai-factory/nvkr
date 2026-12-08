@@ -1,0 +1,208 @@
+{
+  "buildDigest": "sha256:73741e1de9a9ffa4d36ffca6fde7f63bdb481bbc661960ab495015993ce895fa",
+  "catalogDigest": "sha256:a9e946d425072574a1107b67462aafde5461c72547a9cd591b8184bb4ddc65f0",
+  "components": [
+    "nico-flow-image"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifactPath": "bin/nico-flow-arm64.oci.tar",
+        "builderType": "buildkit-rootless",
+        "command": [
+          "sh",
+          "-euc",
+          ": \"${NICO_VERSION:?missing NICo version stamp}\"; buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/rest-api --local dockerfile=/src/rest-api/docker/production --opt filename=Dockerfile.nico-flow --opt platform=linux/arm64 --opt context:golang:1.26.4=docker-image://docker.io/library/golang@sha256:f96cc555eb8db430159a3aa6797cd5bae561945b7b0fe7d0e284c63a3b291609 --opt context:nvcr.io/nvidia/distroless/go:v4.0.8=docker-image://nvcr.io/nvidia/distroless/go@sha256:938bd28ce4ddb800118a951774203e7563c2067a72b20ae6b85d2c7da165a178 --opt \"build-arg:VERSION=$NICO_VERSION\" --opt \"build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH\" --output type=oci,dest=/src/bin/nico-flow-arm64.oci.tar,oci-mediatypes=true,rewrite-timestamp=true"
+        ],
+        "component": "nico-flow-image",
+        "env": [
+          {
+            "name": "CGO_ENABLED",
+            "value": "0"
+          },
+          {
+            "name": "GOARCH",
+            "value": "arm64"
+          },
+          {
+            "name": "GOARM64",
+            "value": "v8.0"
+          },
+          {
+            "name": "GOFLAGS",
+            "value": "-trimpath -buildvcs=false"
+          },
+          {
+            "name": "GOOS",
+            "value": "linux"
+          },
+          {
+            "name": "GOTOOLCHAIN",
+            "value": "local"
+          },
+          {
+            "name": "LC_ALL",
+            "value": "C"
+          },
+          {
+            "name": "NICO_VERSION",
+            "value": "v2.3.0"
+          },
+          {
+            "name": "SOURCE_DATE_EPOCH",
+            "value": "1793405579"
+          },
+          {
+            "name": "TZ",
+            "value": "UTC"
+          }
+        ],
+        "id": "build-nico-flow-image",
+        "kind": "build",
+        "needs": [
+          "fetch-source-def39412a95205cc25754a8cd8a50e2f661bc205e084b9c0008a3f6b6b420053"
+        ],
+        "network": "default",
+        "outputType": "oci-image",
+        "platform": "linux/arm64",
+        "sourceCommit": "abc446b33dc773d9b8c7f41b54cccf812758b165",
+        "sourceDest": "source-def39412a95205cc25754a8cd8a50e2f661bc205e084b9c0008a3f6b6b420053",
+        "sourcePreparationDigest": "sha256:1169dd98138b3cc9419e5e07458b25285d09f1fd50d2fa6c1d4be39623e6dfa7",
+        "sourceReadOnly": true,
+        "sourceTreeHash": "328295ebab68c4895083b76233f9a8d2803b3045",
+        "toolchain": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
+        "vendorSpecDigest": "sha256:aaf5ebb875afcad68e05c4b32ddf59e6c9616d9085effdbfb252d38b2c989e40",
+        "version": "2.3.0",
+        "workdir": "/src",
+        "writeDir": "bin"
+      },
+      {
+        "commit": "abc446b33dc773d9b8c7f41b54cccf812758b165",
+        "dest": "source-def39412a95205cc25754a8cd8a50e2f661bc205e084b9c0008a3f6b6b420053",
+        "id": "fetch-source-def39412a95205cc25754a8cd8a50e2f661bc205e084b9c0008a3f6b6b420053",
+        "kind": "fetch",
+        "network": "default",
+        "repo": "https://github.com/dsx-ai-factory/infra-controller",
+        "sourcePreparation": {
+          "submodules": [
+            {
+              "commit": "8551df0d3ac4ed51a67d4a5148a7646493a30e10",
+              "path": "helm-prereqs/doca-platform",
+              "preparation": {
+                "submodules": [
+                  {
+                    "commit": "cc32e8cebcb4433b84c26aacc59e200aecd9f5be",
+                    "path": "third_party/forked/nvidia-external-attacher/external-attacher",
+                    "repo": "https://github.com/kubernetes-csi/external-attacher.git",
+                    "treeHash": "531f94647971d31232907f11a8f47649b9bd42f8"
+                  }
+                ]
+              },
+              "repo": "https://github.com/NVIDIA/doca-platform.git",
+              "treeHash": "799e9b5eb381d645bbb1e6363923787ff167376b"
+            },
+            {
+              "commit": "5db9c6b3c3805a8549920111c097358d67b4c2c4",
+              "path": "helm-prereqs/nv-rms",
+              "repo": "https://github.com/dsx-ai-factory/nv-rms.git",
+              "treeHash": "f12b8a6c803b07801afbac1d981753c2851a4d7f"
+            },
+            {
+              "commit": "bbd7821bd42da5456ee068a471ef73d525ea26a1",
+              "path": "pxe/ipxe/upstream",
+              "repo": "https://github.com/ipxe/ipxe.git",
+              "treeHash": "88aa7668cd368fa7a365acec44590543c49e86e6"
+            },
+            {
+              "commit": "52448a27f6f869c108352ed82fcfb9be633703fb",
+              "path": "pxe/mkosi",
+              "repo": "https://github.com/systemd/mkosi.git",
+              "treeHash": "98cd860b3aadaaf31651e557788747c69e1b4ef1"
+            }
+          ]
+        },
+        "sourcePreparationDigest": "sha256:1169dd98138b3cc9419e5e07458b25285d09f1fd50d2fa6c1d4be39623e6dfa7",
+        "treeHash": "328295ebab68c4895083b76233f9a8d2803b3045",
+        "vendorImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
+        "vendorSpecDigest": "sha256:aaf5ebb875afcad68e05c4b32ddf59e6c9616d9085effdbfb252d38b2c989e40"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "build-nico-flow-image"
+        ]
+      }
+    ],
+    "platform": "linux/arm64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "nico-flow-image/linux/arm64",
+  "platform": "linux/arm64",
+  "resolvedComponents": [
+    {
+      "Name": "nico-flow-image",
+      "artifactPath": "bin/nico-flow-{{.Arch}}.oci.tar",
+      "buildCommand": [
+        "sh",
+        "-euc",
+        ": \"${NICO_VERSION:?missing NICo version stamp}\"; buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=/src/rest-api --local dockerfile=/src/rest-api/docker/production --opt filename=Dockerfile.nico-flow --opt platform=linux/{{.Arch}} --opt context:golang:1.26.4=docker-image://docker.io/library/golang@sha256:f96cc555eb8db430159a3aa6797cd5bae561945b7b0fe7d0e284c63a3b291609 --opt context:nvcr.io/nvidia/distroless/go:v4.0.8=docker-image://nvcr.io/nvidia/distroless/go@sha256:938bd28ce4ddb800118a951774203e7563c2067a72b20ae6b85d2c7da165a178 --opt \"build-arg:VERSION=$NICO_VERSION\" --opt \"build-arg:SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH\" --output type=oci,dest=/src/bin/nico-flow-{{.Arch}}.oci.tar,oci-mediatypes=true,rewrite-timestamp=true"
+      ],
+      "builderType": "buildkit-rootless",
+      "commit": "abc446b33dc773d9b8c7f41b54cccf812758b165",
+      "fromSource": true,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "repo": "https://github.com/dsx-ai-factory/infra-controller",
+      "sourceDateEpoch": 1793405579,
+      "sourcePreparation": {
+        "submodules": [
+          {
+            "commit": "8551df0d3ac4ed51a67d4a5148a7646493a30e10",
+            "path": "helm-prereqs/doca-platform",
+            "preparation": {
+              "submodules": [
+                {
+                  "commit": "cc32e8cebcb4433b84c26aacc59e200aecd9f5be",
+                  "path": "third_party/forked/nvidia-external-attacher/external-attacher",
+                  "repo": "https://github.com/kubernetes-csi/external-attacher.git",
+                  "treeHash": "531f94647971d31232907f11a8f47649b9bd42f8"
+                }
+              ]
+            },
+            "repo": "https://github.com/NVIDIA/doca-platform.git",
+            "treeHash": "799e9b5eb381d645bbb1e6363923787ff167376b"
+          },
+          {
+            "commit": "5db9c6b3c3805a8549920111c097358d67b4c2c4",
+            "path": "helm-prereqs/nv-rms",
+            "repo": "https://github.com/dsx-ai-factory/nv-rms.git",
+            "treeHash": "f12b8a6c803b07801afbac1d981753c2851a4d7f"
+          },
+          {
+            "commit": "bbd7821bd42da5456ee068a471ef73d525ea26a1",
+            "path": "pxe/ipxe/upstream",
+            "repo": "https://github.com/ipxe/ipxe.git",
+            "treeHash": "88aa7668cd368fa7a365acec44590543c49e86e6"
+          },
+          {
+            "commit": "52448a27f6f869c108352ed82fcfb9be633703fb",
+            "path": "pxe/mkosi",
+            "repo": "https://github.com/systemd/mkosi.git",
+            "treeHash": "98cd860b3aadaaf31651e557788747c69e1b4ef1"
+          }
+        ]
+      },
+      "tag": "v2.3.0",
+      "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
+      "treeHash": "328295ebab68c4895083b76233f9a8d2803b3045",
+      "versionStamp": {
+        "NICO_VERSION": "v2.3.0"
+      },
+      "writeDir": "bin"
+    }
+  ]
+}

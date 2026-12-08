@@ -130,7 +130,8 @@ run URL and tested commit in your PR.
 ### Review
 
 - **Who reviews.** GitHub requests review from the code owners of the paths you touch.
-  [`.github/CODEOWNERS`](.github/CODEOWNERS) routes every path to the `@dsx-ai-factory/nvke-write` team. The
+  [`.github/CODEOWNERS`](.github/CODEOWNERS) defaults to the `@dsx-ai-factory/nvke-write` team. Management catalog paths, including
+  its registry and lock, have explicit maintainer and product owners; follow their path rules. The
   [maintainers](MAINTAINERS.md) handle the review, requests for changes and the merge decision under
   [GOVERNANCE.md](GOVERNANCE.md). The branch rules on `main` require one approving review from a code owner and a
   green `gate` check before a merge.

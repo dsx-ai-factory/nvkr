@@ -11,7 +11,7 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
-// Reader-only migration. ManifestFor and the projection ABI remain on v1.
+// Producer ownership uses paths and modes. The projection ABI remains on v1.
 const pathManifestSchema = "nvkr.dev/generated-run/v2"
 
 type pathManifestMember struct {

@@ -1,0 +1,57 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+---
+apiVersion: aicr.run/v1beta1
+kind: RecipeMetadata
+metadata:
+  name: nvke-site
+spec:
+  base: nvke-core
+  criteria:
+    service: nvke-site
+  componentRefs:
+  - name: cert-manager
+    type: Helm
+    version: v1.21.1
+    valuesFile: components/cert-manager/values.yaml
+  - name: nktp
+    type: Helm
+    version: 0.3.0
+    valuesFile: components/nktp/site-values.yaml
+    dependencyRefs:
+    - cert-manager
+  - name: postgres
+    type: Helm
+    version: 18.5.15
+    valuesFile: components/postgres/site-values.yaml
+    dependencyRefs:
+    - nktp
+  - name: spire-crds
+    type: Helm
+    version: 0.6.1
+    valuesFile: components/spire-crds/values.yaml
+    dependencyRefs:
+    - nktp
+  - name: temporal
+    type: Helm
+    version: 0.74.0
+    valuesFile: components/temporal/site-values.yaml
+    dependencyRefs:
+    - postgres
+    - spire-crds
+  - name: spire
+    type: Helm
+    version: 0.30.1
+    valuesFile: components/spire/site-values.yaml
+    dependencyRefs:
+    - cert-manager
+    - spire-crds
+  - name: controller
+    type: Helm
+    version: 0.24.0
+    valuesFile: components/controller/site-values.yaml
+    dependencyRefs:
+    - postgres
+    - temporal
+    - spire

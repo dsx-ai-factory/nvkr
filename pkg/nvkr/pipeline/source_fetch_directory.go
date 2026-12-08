@@ -49,6 +49,7 @@ func sourceFetchGitOut(opts RunOptions, dir string, args ...string) (string, err
 }
 
 func sourceFetchGit(opts RunOptions, dir string, submodules *[]string, args ...string) (result string, returnErr error) {
+	normalize := opts.preparedSourceChild || opts.fetchInstruction != nil && opts.fetchInstruction.SourcePreparation != nil
 	if opts.fetchDirectory == nil {
 		if submodules != nil {
 			environment := opts.SourceGitEnvironment
@@ -62,7 +63,29 @@ func sourceFetchGit(opts RunOptions, dir string, submodules *[]string, args ...s
 			*submodules, err = sourcegit.LocalSubmodules(opts.ctx(), environment, root)
 			return "", err
 		}
-		return gitOut(opts.ctx(), dir, args...)
+		if opts.fetchInstruction != nil && opts.fetchInstruction.SourcePreparation != nil && len(opts.fetchInstruction.SourcePreparation.Submodules) > 0 {
+			if _, err := os.Lstat(filepath.Join(dir, ".gitmodules")); err == nil {
+				n := *opts.fetchInstruction
+				abs, err := filepath.Abs(dir)
+				if err != nil {
+					return "", err
+				}
+				cmd, err := sourcegit.PinnedCommand(opts.ctx(), os.Environ(), abs, n.Commit, n.TreeHash, sourceSubmodulePins(n), args...)
+				if err != nil {
+					return "", err
+				}
+				normalizeSourceCheckoutMask(cmd, args)
+				return executeLocalSourceGit(opts.ctx(), cmd, args)
+			}
+		}
+		cmd, err := sourcegit.LocalCommand(opts.ctx(), os.Environ(), dir, args...)
+		if err != nil {
+			return "", err
+		}
+		if normalize {
+			normalizeSourceCheckoutMask(cmd, args)
+		}
+		return executeLocalSourceGit(opts.ctx(), cmd, args)
 	}
 	if len(args) > 0 && args[0] == "fetch" && opts.fetchRepository == "" {
 		return "", e.New(e.CodeEngineCapability, "held source fetching requires its exact selected repository")
@@ -196,6 +219,9 @@ func sourceFetchGit(opts RunOptions, dir string, submodules *[]string, args ...s
 	}
 	cmd.Env = append(cmd.Env, "GIT_ALLOW_PROTOCOL="+protocols)
 	cmd.ExtraFiles = files
+	if normalize {
+		normalizeSourceCheckoutMask(cmd, args)
+	}
 	out, err := outputOwnedCommand(opts.ctx(), cmd)
 	if err != nil {
 		if opts.ctx().Err() != nil {
