@@ -102,6 +102,8 @@ const (
 	GapTimestampUnparseable  = "timestamp-unparseable"
 )
 
+const runtimeIdentityAbsentDetail = "container runtime identity was not observed"
+
 // Gap states one visible collection gap.
 type Gap struct {
 	Code   string
@@ -468,6 +470,9 @@ func project(loaded *capturedSnapshot) (*Snapshot, error) {
 		}
 		seen[key] = true
 		out.Containers = append(out.Containers, row)
+	}
+	if slices.ContainsFunc(out.Containers, func(row ContainerImage) bool { return row.Status != RowObserved }) {
+		out.Gaps = append(out.Gaps, Gap{Code: GapRuntimeIdentityAbsent, Detail: runtimeIdentityAbsentDetail})
 	}
 	sortContainers(out.Containers)
 

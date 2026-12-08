@@ -600,7 +600,7 @@ func (c *liveCapture) finish(ctx context.Context, now func() time.Time) (*Snapsh
 		if row != (ContainerImage{}) {
 			c.s.Containers = append(c.s.Containers, row)
 			if row.Status != RowObserved {
-				c.gap(GapRuntimeIdentityAbsent, "container runtime identity was not observed")
+				c.gap(GapRuntimeIdentityAbsent, runtimeIdentityAbsentDetail)
 			}
 		}
 	}

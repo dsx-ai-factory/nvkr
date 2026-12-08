@@ -122,7 +122,11 @@ independent measurement of that child. A requested index reference alone proves 
 an observed different native child is still mismatched. Unsupported or ambiguous runtime IDs stay unverified.
 
 Live image rows and imported AICR snapshot rows have the same meaning: the requested reference, the raw runtime imageID,
-the digest derived from that imageID alone, and the row's gaps. Both set `Digest` only from a `name@digest`
+the digest derived from that imageID alone, and the row's gaps. When a container has no observed runtime image ID,
+because it has not started, is pulling, or has an ambiguous status, a live or imported snapshot records one
+`runtime-identity-unavailable` gap if any row has a status other than `observed`. Each row keeps its status. The gap
+does not fail the capture or import, and it does not change coverage, so a live capture whose reads all succeeded
+stays complete. Both set `Digest` only from a `name@digest`
 imageID after stripping an admitted scheme, if present. A bare digest, with or without a scheme, is recorded
 as the runtime's local config ID and leaves `Digest` empty. The digest kind is recorded as unknown when it
 cannot be established. Live reads do not read registries, so their digest kind stays unknown. Until the

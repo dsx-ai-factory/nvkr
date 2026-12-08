@@ -259,6 +259,31 @@ func TestCollectLiveHappy(t *testing.T) {
 	}
 }
 
+func TestCollectLiveMixedRowsRecordOneRuntimeGap(t *testing.T) {
+	api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
+		if !strings.HasSuffix(r.URL.Path, "/pods") {
+			return false
+		}
+		pod := `{"metadata":{"name":"pod","namespace":"ns-a","uid":"puid"},"spec":{"containers":[{"name":"main","image":"app:v1"}],"initContainers":[{"name":"init","image":"app:v1"}]},"status":{"containerStatuses":[{"name":"main","imageID":"containerd://registry.example/app@` + digestA + `"}],"initContainerStatuses":[]}}`
+		testJSON(w, 200, livePodList(pod, ""))
+		return true
+	})
+	snap, err := CollectLive(context.Background(), api.opts)
+	assertLiveCode(t, err, "")
+	if len(snap.Containers) != 2 || snap.Coverage != CoverageComplete {
+		t.Fatalf("bad snapshot: %+v", snap)
+	}
+	var gaps []Gap
+	for _, gap := range snap.Gaps {
+		if gap.Code == GapRuntimeIdentityAbsent {
+			gaps = append(gaps, gap)
+		}
+	}
+	if want := []Gap{{Code: GapRuntimeIdentityAbsent, Detail: runtimeIdentityAbsentDetail}}; !slices.Equal(gaps, want) {
+		t.Fatalf("runtime gaps = %+v, want %+v", gaps, want)
+	}
+}
+
 func TestCollectLiveRowsAndImportParity(t *testing.T) {
 	for _, tc := range []struct {
 		name, statuses string
@@ -288,18 +313,60 @@ func TestCollectLiveRowsAndImportParity(t *testing.T) {
 			if len(snap.Containers) != 3 || snap.Coverage != CoverageComplete {
 				t.Fatalf("bad rows: %+v", snap)
 			}
+			var items []workloadImageItem
+			for _, container := range []struct {
+				name string
+				kind ContainerType
+			}{{"main", ContainerRegular}, {"init", ContainerInit}, {"debug", ContainerEphemeral}} {
+				items = append(items, workloadImageItem{
+					Context: map[string]text{"namespace": "ns-a", "pod": "pod", "pod-uid": "puid", "container": text(container.name), "container-type": text(container.kind)},
+					Data:    map[string]text{"requested-image": "app:v1", "status": text(tc.want), "runtime-image-id": text(tc.imageID)},
+				})
+			}
+			raw, err := json.Marshal(map[string]any{
+				"apiVersion": snapshotAPIVersion,
+				"kind":       snapshotKind,
+				"measurements": []any{map[string]any{
+					"type": measurementTypeK8s,
+					"subtypes": []any{map[string]any{
+						"subtype": subtypeWorkloadImages,
+						"data":    map[string]string{"coverage": "complete"},
+						"items":   items,
+					}},
+				}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			imported, err := LoadSnapshotFile(context.Background(), write(t, "snapshot.json", string(raw)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(snap.Containers, imported.Containers) {
+				t.Fatalf("live/import containers mismatch: %+v / %+v", snap.Containers, imported.Containers)
+			}
+			if imported.Coverage != snap.Coverage {
+				t.Fatalf("live/import coverage mismatch: %q / %q", snap.Coverage, imported.Coverage)
+			}
 			for _, row := range snap.Containers {
-				item := workloadImageItem{Context: map[string]text{"namespace": text(row.Namespace), "pod": text(row.Pod), "pod-uid": text(row.PodUID), "container": text(row.Container), "container-type": text(row.ContainerType)}, Data: map[string]text{"requested-image": "app:v1", "status": text(tc.want), "runtime-image-id": text(tc.imageID)}}
-				imported, err := projectRow(item)
-				if err != nil || imported != row {
-					t.Fatalf("live/import mismatch: %+v / %+v: %v", row, imported, err)
-				}
 				if row.Status != tc.want || row.RuntimeImageID != tc.imageID || row.Node != (Node{}) {
 					t.Fatalf("bad row: %+v", row)
 				}
 			}
-			if tc.want != RowObserved && !slices.ContainsFunc(snap.Gaps, func(g Gap) bool { return g.Code == GapRuntimeIdentityAbsent }) {
-				t.Fatal("missing runtime gap")
+			var wantGaps []Gap
+			if tc.want != RowObserved {
+				wantGaps = []Gap{{Code: GapRuntimeIdentityAbsent, Detail: "container runtime identity was not observed"}}
+			}
+			for name, result := range map[string]*Snapshot{"live": snap, "import": imported} {
+				var gaps []Gap
+				for _, gap := range result.Gaps {
+					if gap.Code == GapRuntimeIdentityAbsent {
+						gaps = append(gaps, gap)
+					}
+				}
+				if !slices.Equal(gaps, wantGaps) {
+					t.Errorf("%s runtime identity gaps = %+v, want %+v", name, gaps, wantGaps)
+				}
 			}
 		})
 	}
