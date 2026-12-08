@@ -74,10 +74,14 @@ func checkWorktreeIndexRecords(data []byte, maxEntries int) error {
 // belongs exclusively to dir; Git still owns each operation's argument grammar.
 // The caller owns execution and stop/join of the returned command.
 func LocalCommand(ctx context.Context, environment []string, dir string, args ...string) (*exec.Cmd, error) {
-	return localCommand(ctx, environment, dir, nil, args...)
+	return localCommand(ctx, environment, dir, nil, nil, args...)
 }
 
-func localCommand(ctx context.Context, environment []string, dir string, directory *os.File, args ...string) (*exec.Cmd, error) {
+// submoduleCheck is private to the independently pinned metadata inspector.
+// It grants no child acquisition or closure authority.
+type submoduleCheck func(executable string, environment, prefix []string) error
+
+func localCommand(ctx context.Context, environment []string, dir string, directory *os.File, check submoduleCheck, args ...string) (*exec.Cmd, error) {
 	if ctx == nil {
 		return nil, e.New(e.CodeUsage, "local source Git requires a context")
 	}
@@ -125,7 +129,11 @@ func localCommand(ctx context.Context, environment []string, dir string, directo
 	// Fresh init has no metadata; never query a discovered ancestor repository.
 	if dir != "" {
 		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-			query := append(append([]string{}, prefix...), "config", "--local", "--no-includes", "--name-only", "--null", "--get-regexp", unsupportedLocalConfiguration)
+			pattern := unsupportedLocalConfiguration
+			if check != nil {
+				pattern = UnsupportedConfiguration
+			}
+			query := append(append([]string{}, prefix...), "config", "--local", "--no-includes", "--name-only", "--null", "--get-regexp", pattern)
 			data, err := localConfigQuery(ctx, executable, baseline, query)
 			if err != nil {
 				return nil, err
@@ -133,7 +141,11 @@ func localCommand(ctx context.Context, environment []string, dir string, directo
 			if len(data) != 0 {
 				return nil, e.New(e.CodeEngineCapability, "selected source repository contains unsupported Git configuration families: %s", localConfigurationFamilies(data))
 			}
-			if _, err := CheckSubmodules(ctx, dir, executable, baseline, prefix); err != nil {
+			if check != nil {
+				if err := check(executable, baseline, prefix); err != nil {
+					return nil, err
+				}
+			} else if _, err := CheckSubmodules(ctx, dir, executable, baseline, prefix); err != nil {
 				return nil, err
 			}
 		} else if !os.IsNotExist(err) {

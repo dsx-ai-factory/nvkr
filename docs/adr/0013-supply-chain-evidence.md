@@ -235,8 +235,15 @@ providers and runtime packages are not downloaded or inspected; this is delivere
 A Definition may select a catalog-pinned Syft executable through `sbomTool`. Both maintained NVKE
 Environments require it. The graph then requires each observed payload and the acquired scanner as explicit
 SBOM inputs. Missing payloads, missing scanner pins, unsupported formats, mismatched bytes, scanner errors and
-empty inventories fail closed. Without `sbomTool`, ordinary non-bundle declaration-only documents provide source
-metadata; they do not claim dependency inspection. The separate full-disk profile pins its own scanner
+empty inventories fail closed, except for exact `file` payloads inspected with `syft-file-payload/v1`.
+That method requires successful pinned-scanner execution and binds each named producer's observed file bytes
+and scanner digest. It permits zero discovered packages without claiming the file has no dependencies;
+this also applies when a pinned-tool producer's file is an executable. Publication requires the exact file
+method and selected scanner pin. File payloads cannot substitute archive evidence or omit a selected scanner.
+Non-file bundle materials retain composition-only evidence when no scanner is selected; selecting a scanner
+for those unsupported materials still refuses admission. Without `sbomTool`, ordinary non-bundle
+declaration-only documents provide source metadata; they do not claim dependency inspection.
+The separate full-disk profile pins its own scanner
 and does not require a second catalog scanner selection; when both select the same native platform their
 pins must agree for strict content inspection. Package-only inspection retains the
 complete frozen appliance profile but does not invoke its full-content scanner or
@@ -387,10 +394,13 @@ Unknown package versions remain unknown in descriptive inventory. Final material
 an exact observed version: equal names with unknown versions do not prove identical package content.
 Per-material mixed scanner/package-reader/file-walk documents use the descriptive `disk-content/v1`
 inspection method, not `syft-cyclonedx/v1`. Only the final correspondence operation uses
-`disk-reconciled/v1` with an `operating-system` subject. File dependency inventories are admitted only
+`disk-reconciled/v1` with an `operating-system` subject. Inventory components of type `file` are admitted only
 for these per-artifact disk methods, the separately scoped `archive-content/v1` method below, and
-ADR-25's `bundle-files/v1` method, not ordinary Helm/Syft dependency documents. Source declarations
-cannot relabel the inspected disk subject. This is descriptive vocabulary validation: neither a subject
+ADR-25's `bundle-files/v1` method, not ordinary Helm/Syft dependency documents. A `file` producer output
+may instead use `syft-file-payload/v1`: the metadata subject is the exact file,
+while any discovered dependency components remain packages, not a file-content inventory. This method's
+zero-package result is the explicit exception above. Source declarations cannot relabel the inspected
+disk subject. This is descriptive vocabulary validation: neither a subject
 type nor a method string restores a runtime receipt or grants publication authority.
 
 The implemented QCOW2 reader exports libguestfs's inspected, mounted filesystem tree, not an independently

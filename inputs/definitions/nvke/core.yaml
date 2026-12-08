@@ -17,7 +17,7 @@ kind: Definition
 metadata:
   description: Build the maintained AMD64 and ARM64 CLI, controller and provider images
     with their image-bound controller chart and the reference-profile fixture as controller-profiles,
-    and acquire operator tools plus native CAPI and cert-manager images.
+    and NICo charts and images, and acquire operator tools plus native CAPI and cert-manager images.
   name: nvke-core
 outputs:
 - catalog:
@@ -158,6 +158,45 @@ outputs:
   platforms:
   - linux/amd64
   - linux/arm64
+- catalog:
+    base: ../../catalogs/nico
+  components:
+  - nico-chart
+  format: helm-oci
+  name: nico
+  platform: linux/amd64
+- catalog:
+    base: ../../catalogs/nico
+  components:
+  - nico-core-image
+  format: oci
+  name: nico-core-image
+  platforms:
+  - linux/amd64
+  - linux/arm64
+- catalog:
+    base: ../../catalogs/nico
+  components:
+  - nico-flow-chart
+  format: helm-oci
+  name: nico-flow
+  platform: linux/amd64
+- catalog:
+    base: ../../catalogs/nico
+  components:
+  - nico-flow-image
+  format: oci
+  name: nico-flow-image
+  platforms:
+  - linux/amd64
+  - linux/arm64
+- catalog:
+    base: ../../catalogs/nico
+  components:
+  - nico-prereqs-chart
+  format: helm-oci
+  name: nico-prereqs
+  platform: linux/amd64
 - catalog:
     base: ../../catalogs/nvke
   components:

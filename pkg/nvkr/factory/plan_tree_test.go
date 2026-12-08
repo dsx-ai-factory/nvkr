@@ -211,6 +211,10 @@ func TestPlanTreeRejectsUnsafeCommandReferences(t *testing.T) {
 }
 
 func TestPlanTreeRuntimeCarrierStaysPacked(t *testing.T) {
+	testRuntimeInstallers(t, testPlanTreeRuntimeCarrierStaysPacked)
+}
+
+func testPlanTreeRuntimeCarrierStaysPacked(t *testing.T, install runtimeInputInstaller) {
 	plan, _, root := runtimeInputsFixture(t)
 	if err := StageGitHubRuntimeInputs(t.Context(), plan, root); err != nil {
 		t.Fatal(err)
@@ -219,8 +223,10 @@ func TestPlanTreeRuntimeCarrierStaysPacked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(packed, mustCanonical(t, plan)) {
-		t.Fatal("runtime carrier must contain packed canonical Plan")
+	_, expanded, err := decodePackedPlan(t.Context(), packed)
+	if err != nil || !bytes.Contains(packed, []byte(`"storage":"nvkr-plan-packed-v1"`)) ||
+		!bytes.Equal(expanded, mustCanonical(t, plan)) {
+		t.Fatal("runtime carrier must expand to the exact canonical Plan", err)
 	}
 	before := githubRuntimeTree(t, root)
 	assertFactoryErrorCode(t, StageGitHubRuntimeInputs(t.Context(), plan, root), e.CodePipelineDrift)
@@ -230,14 +236,14 @@ func TestPlanTreeRuntimeCarrierStaysPacked(t *testing.T) {
 	if err := os.Rename(filepath.Join(root, githubRuntimeExportDirectory), filepath.Join(root, githubRuntimeInputDirectory)); err != nil {
 		t.Fatal(err)
 	}
-	if err := InstallGitHubRuntimeInputs(t.Context(), plan, root); err != nil {
+	if err := install(t.Context(), plan, root); err != nil {
 		t.Fatal(err)
 	}
 	loaded, err := LoadPlanContext(t.Context(), filepath.Join(root, githubLayoutFor(plan).planPath))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(packed, mustCanonical(t, loaded)) {
+	if !bytes.Equal(expanded, mustCanonical(t, loaded)) {
 		t.Fatal("installed tree changed carrier Plan")
 	}
 }
@@ -346,7 +352,7 @@ func TestPlanTreeRejectsMalformedStorage(t *testing.T) {
 		change func(map[string][]byte)
 	}{
 		{"unknown storage", func(files map[string][]byte) {
-			files[planPath] = bytes.ReplaceAll(files[planPath], []byte(planTreeStorage), []byte("unknown"))
+			files[planPath] = bytes.ReplaceAll(files[planPath], []byte(pathListPlanTreeStorage), []byte("unknown"))
 		}},
 		{"duplicate field", func(files map[string][]byte) {
 			files[planPath] = bytes.Replace(files[planPath], []byte("{\n"), []byte("{\n  \"storage\": \"duplicate\",\n"), 1)
@@ -469,6 +475,9 @@ func TestPlanTreeLoadAdmitsOwnInventory(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				if mutation == "manifest digest" {
+					raw = legacyManifestFixture(t, bundle)
+				}
 				if err := os.WriteFile(filepath.Join(root, bundle.ManifestPath), raw, 0644); err != nil {
 					t.Fatal(err)
 				}
@@ -556,8 +565,8 @@ func assertCatalogCandidateTree(t *testing.T, plan *Plan) {
 	if err := json.Unmarshal(root["catalogCandidates"], &candidates); err != nil {
 		t.Fatal(err)
 	}
-	var snapshots planFields
-	if err := json.Unmarshal(root["catalogSnapshots"], &snapshots); err != nil {
+	snapshots, err := joinTreeCatalogs(t.Context(), root["catalogSnapshots"], files, pathListPlanTreeStorage)
+	if err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]bool{plan.CatalogDigest: true}

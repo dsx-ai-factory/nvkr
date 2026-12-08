@@ -5,7 +5,8 @@ name: Tekton kind core acceptance
 
 'on':
   workflow_dispatch:
-  pull_request:
+  push:
+    branches: [main]
     paths:
       - '.github/workflows/tekton-kind.yml'
       - '.go-version'
@@ -26,7 +27,7 @@ permissions:
 
 concurrency:
   group: tekton-kind-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   core:
