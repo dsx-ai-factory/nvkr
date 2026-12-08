@@ -66,7 +66,7 @@ func releaseExportSources(root, dir string, fset *token.FileSet) ([]*ast.File, e
 		return nil
 	}
 	if dir == "module references" {
-		for _, tree := range []string{"cmd", "client", "pkg"} {
+		for _, tree := range []string{"cmd", "client", "pkg", "internal"} {
 			err := filepath.WalkDir(filepath.Join(root, tree), func(name string, entry fs.DirEntry, err error) error {
 				if err != nil {
 					return err
@@ -400,6 +400,7 @@ func signReleaseExportWith() {}
 		{"command statement call", releaseExportStatementBundleViolations, []source{{"cmd/nvkr/leak.go", "package p\nfunc leak() { s.CreateStatementBundle() }"}}, "CreateStatementBundle reference", "cmd/nvkr/leak.go:2:"},
 		{"client statement method value", releaseExportStatementBundleViolations, []source{{"client/v1/leak.go", "package p\nvar leak = s.CreateStatementBundle"}}, "CreateStatementBundle reference", "client/v1/leak.go:2:"},
 		{"other package statement call", releaseExportStatementBundleViolations, []source{{"pkg/nvkr/other/leak.go", "package p\nfunc leak() { s.CreateStatementBundle() }"}}, "CreateStatementBundle reference", "pkg/nvkr/other/leak.go:2:"},
+		{"internal statement call", releaseExportStatementBundleViolations, []source{{"internal/architecture/leak.go", "package p\nfunc leak() { s.CreateStatementBundle() }"}}, "CreateStatementBundle reference", "internal/architecture/leak.go:2:"},
 		{"allowed statement references", releaseExportStatementBundleViolations, []source{{releaseExportSignerFile, "package lifecycle\nfunc f() { s.CreateStatementBundle() }"}, {signFile, "package sign\nfunc CreateStatementBundle() {}"}, {"cmd/nvkr/leak_test.go", "package p\nfunc f() { s.CreateStatementBundle() }"}}, "", ""},
 		{"command importer", releaseExportImportViolations, []source{{"cmd/nvkr/leak.go", seamImport}}, "cosignrun import", "cmd/nvkr/leak.go:2:"},
 		{"client importer", releaseExportImportViolations, []source{{"client/v1/leak.go", seamImport}}, "cosignrun import", "client/v1/leak.go:2:"},
