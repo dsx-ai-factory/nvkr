@@ -7,12 +7,15 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -25,7 +28,10 @@ func AdmitGitLabRoot(ctx context.Context, plan *Plan, root string) error {
 		return e.New(e.CodeEngineCapability, "GitLab root admission requires GitLab policy")
 	}
 	policy := plan.Environment.GitLab
-	raw, err := readSmallFactoryFile(ctx, filepath.Join(root, policy.EffectiveCIConfigPath()), "operator GitLab root")
+	if err := definition.ValidateGitLabCIConfigPath(policy.EffectiveCIConfigPath()); err != nil {
+		return err
+	}
+	raw, err := readGitLabRoot(ctx, root, policy.EffectiveCIConfigPath())
 	if err != nil {
 		return classifyContext(ctx, e.Wrap(e.CodeEngineCapability, err, "reading selected operator GitLab root"))
 	}
@@ -37,6 +43,43 @@ func AdmitGitLabRoot(ctx context.Context, plan *Plan, root string) error {
 	default:
 		return e.New(e.CodeEngineCapability, "GitLab root layout must be single-include or bridge")
 	}
+}
+
+func readGitLabRoot(ctx context.Context, root, path string) ([]byte, error) {
+	parent, _, err := securepath.OpenDirectory(root)
+	if err != nil {
+		return nil, err
+	}
+	defer parent.Close()
+	parts := strings.Split(path, "/")
+	relative := ""
+	for i, part := range parts {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		relative = filepath.Join(relative, part)
+		info, err := os.Lstat(filepath.Join(root, relative))
+		if err != nil {
+			return nil, err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return nil, e.New(e.CodeEngineCapability, "operator GitLab root path must not contain symlinks")
+		}
+		// Descriptor-relative no-follow opens keep the final read beneath the
+		// held root even if a path component changes after Lstat.
+		child, _, err := securepath.OpenChild(parent, part, i < len(parts)-1)
+		if err != nil {
+			return nil, err
+		}
+		defer child.Close()
+		parent = child
+	}
+	held, err := heldfile.FromReaderContext(ctx, parent, heldfile.Options{Label: "operator GitLab root", MaxBytes: maxSigningRecordBytes})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = held.Close() }()
+	return held.ReadAllContext(ctx, maxSigningRecordBytes)
 }
 
 const (
@@ -111,7 +154,7 @@ func admitGitLabBridgeRoot(raw []byte) error {
 			for i := 0; i < len(node.Content); i += 2 {
 				key := node.Content[i]
 				// YAML v3 assigns the standard merge tag to an unquoted <<.
-				if !gitlabRootString(key) && !(key.Kind == yaml.ScalarNode && key.Tag == "!!merge" && key.Value == "<<") {
+				if !gitlabRootString(key) && !gitlabRootMergeKey(key) {
 					return gitlabRootError("mapping keys must be scalar strings (alias keys are forbidden)")
 				}
 				if seen[key.Value] {
@@ -127,11 +170,11 @@ func admitGitLabBridgeRoot(raw []byte) error {
 	root := document.Content[0]
 	var bridgeKey, bridge *yaml.Node
 	var stages *yaml.Node
-	jobs := map[string]map[string]*yaml.Node{}
+	jobs := map[string]map[string][]*yaml.Node{}
 	budget := newGitLabRootBudget()
 	for i := 0; i < len(root.Content); i += 2 {
 		key, value := root.Content[i], root.Content[i+1]
-		if key.Value == "<<" {
+		if gitlabRootMergeKey(key) {
 			return gitlabRootError("root << merge keys must not hide root policy or bridge jobs")
 		}
 		switch key.Value {
@@ -141,13 +184,15 @@ func admitGitLabBridgeRoot(raw []byte) error {
 		case "stages":
 			stages = value
 			continue
+		case "image", "services", "cache", "before_script", "after_script", "spec":
+			continue
 		}
 		fields, err := budget.jobFields(value, 0)
 		if err != nil {
 			return err
 		}
 		jobs[key.Value] = fields
-		if fields["trigger"] == nil {
+		if len(fields["trigger"]) == 0 {
 			continue
 		}
 		if strings.HasPrefix(key.Value, ".") {
@@ -167,12 +212,12 @@ func admitGitLabBridgeRoot(raw []byte) error {
 		if node.Anchor != "" || node.Kind == yaml.AliasNode || node.Tag == "!reference" {
 			return gitlabRootError("bridge key and subtree forbid anchors, aliases and !reference")
 		}
-		if node == bridgeKey && node.Value == "<<" {
+		if node == bridgeKey && gitlabRootMergeKey(node) {
 			return gitlabRootError("bridge key forbids << merge keys")
 		}
 		if node.Kind == yaml.MappingNode {
 			for i := 0; i < len(node.Content); i += 2 {
-				if node.Content[i].Value == "<<" {
+				if gitlabRootMergeKey(node.Content[i]) {
 					return gitlabRootError("bridge subtree forbids << merge keys")
 				}
 			}
@@ -197,36 +242,14 @@ func admitGitLabBridgeRoot(raw []byte) error {
 		}
 	}
 	for name, fields := range jobs {
-		if name == bridgeKey.Value || fields["extends"] == nil {
+		if name == bridgeKey.Value {
 			continue
 		}
-		if err := budget.walk(fields["extends"], 0, func(node *yaml.Node) error {
-			if node.Tag == "!reference" {
-				return gitlabRootError("extends must not contain !reference")
-			}
-			if node.Kind != yaml.AliasNode && node.Kind != yaml.SequenceNode && !gitlabRootString(node) {
-				return gitlabRootError("extends requires a string or sequence of strings")
-			}
-			if gitlabRootString(node) && node.Value == bridgeKey.Value {
-				return gitlabRootError("extends must not name the bridge")
-			}
-			return nil
-		}); err != nil {
-			return err
-		}
-		value, err := budget.unalias(fields["extends"], 0)
-		if err != nil {
-			return err
-		}
-		if value.Kind == yaml.SequenceNode {
-			for _, item := range value.Content {
-				item, err = budget.unalias(item, 0)
-				if err != nil {
-					return err
-				}
-				if !gitlabRootString(item) {
-					return gitlabRootError("extends sequence requires string scalars")
-				}
+		// Ruby's merge order is positional, so every candidate value an
+		// explicit or merged entry could supply is checked.
+		for _, extends := range fields["extends"] {
+			if err := budget.admitExtends(extends, bridgeKey.Value); err != nil {
+				return err
 			}
 		}
 	}
@@ -244,10 +267,44 @@ func (budget *gitlabRootBudget) unalias(node *yaml.Node, depth int) (*yaml.Node,
 	return node, nil
 }
 
-// jobFields projects only top-level job keys. Explicit keys override merges;
-// earlier sequence members override later ones, as in YAML v3's merge owner.
-// Values remain nodes: unrelated operator content is never decoded/evaluated.
-func (budget *gitlabRootBudget) jobFields(node *yaml.Node, depth int) (map[string]*yaml.Node, error) {
+func (budget *gitlabRootBudget) admitExtends(extends *yaml.Node, bridge string) error {
+	if err := budget.walk(extends, 0, func(node *yaml.Node) error {
+		if node.Tag == "!reference" {
+			return gitlabRootError("extends must not contain !reference")
+		}
+		if node.Kind != yaml.AliasNode && node.Kind != yaml.SequenceNode && !gitlabRootString(node) {
+			return gitlabRootError("extends requires a string or sequence of strings")
+		}
+		if gitlabRootString(node) && node.Value == bridge {
+			return gitlabRootError("extends must not name the bridge")
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	value, err := budget.unalias(extends, 0)
+	if err != nil {
+		return err
+	}
+	if value.Kind == yaml.SequenceNode {
+		for _, item := range value.Content {
+			item, err = budget.unalias(item, 0)
+			if err != nil {
+				return err
+			}
+			if !gitlabRootString(item) {
+				return gitlabRootError("extends sequence requires string scalars")
+			}
+		}
+	}
+	return nil
+}
+
+// jobFields projects only top-level job keys as the union of every value an
+// explicit or merged entry could supply: Ruby's merge order is positional, so
+// admission cannot rely on one winner. Values remain nodes; unrelated operator
+// content is never decoded or evaluated.
+func (budget *gitlabRootBudget) jobFields(node *yaml.Node, depth int) (map[string][]*yaml.Node, error) {
 	if err := budget.enter(node, depth); err != nil {
 		return nil, err
 	}
@@ -258,11 +315,11 @@ func (budget *gitlabRootBudget) jobFields(node *yaml.Node, depth int) (map[strin
 	if node.Kind != yaml.MappingNode {
 		return nil, nil
 	}
-	fields := map[string]*yaml.Node{}
+	fields := map[string][]*yaml.Node{}
 	for i := 0; i < len(node.Content); i += 2 {
 		key, value := node.Content[i], node.Content[i+1]
-		if key.Value != "<<" {
-			fields[key.Value] = value
+		if !gitlabRootMergeKey(key) {
+			fields[key.Value] = append(fields[key.Value], value)
 			continue
 		}
 		members := []*yaml.Node{value}
@@ -277,20 +334,19 @@ func (budget *gitlabRootBudget) jobFields(node *yaml.Node, depth int) (map[strin
 			if resolved == nil {
 				return nil, gitlabRootError("<< merge sources must be mappings")
 			}
-			for name, field := range resolved {
-				if fields[name] == nil {
-					fields[name] = field
-				}
+			for name, candidates := range resolved {
+				fields[name] = append(fields[name], candidates...)
 			}
 		}
 	}
-	// Explicit fields win regardless of where the merge appeared.
-	for i := 0; i < len(node.Content); i += 2 {
-		if node.Content[i].Value != "<<" {
-			fields[node.Content[i].Value] = node.Content[i+1]
-		}
-	}
 	return fields, nil
+}
+
+// gitlabRootMergeKey follows Ruby's Psych: a plain or quoted << is a merge key;
+// only an explicit !!str tag makes it an ordinary key.
+func gitlabRootMergeKey(key *yaml.Node) bool {
+	return key.Value == "<<" && key.Kind == yaml.ScalarNode &&
+		(key.Tag == "!!merge" || key.Style&yaml.TaggedStyle == 0)
 }
 
 func gitlabBridgeFields(node *yaml.Node, allowed ...string) (map[string]*yaml.Node, error) {

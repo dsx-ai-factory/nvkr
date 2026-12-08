@@ -49,18 +49,18 @@ copy: *base
     B: &b {<<: *a, extends: .unrelated}
   <<: *b
 `, ""},
-		{"explicit extends overrides merge", gitlabTestBridgeRoot + `job:
+		{"explicit extends cannot hide a merged bridge parent", gitlabTestBridgeRoot + `job:
   variables:
     A: &a {extends: bridge}
   <<: *a
   extends: .safe
-`, ""},
-		{"earlier merge wins", gitlabTestBridgeRoot + `job:
+`, "extends"},
+		{"merge order cannot hide a bridge parent", gitlabTestBridgeRoot + `job:
   variables:
     A: &a {extends: .safe}
     B: &b {extends: bridge}
   <<: [*a, *b]
-`, ""},
+`, "extends"},
 		{"quoted merge is a merge key for GitLab's YAML parser", gitlabTestBridgeRoot + "job:\n  '<<': {extends: bridge}\n", "extends"},
 		{"zero bridges", "job: {script: echo}\n", "exactly one bridge"},
 		{"two bridges", gitlabTestBridgeRoot + strings.Replace(gitlabTestBridgeRoot, "bridge:", "second:", 1), "exactly one bridge"},
@@ -113,6 +113,8 @@ copy: *base
 		{"bridge alias value", "path: &p .gitlab/nvkr-run/pipeline.yml\n" + strings.Replace(gitlabTestBridgeRoot, GitLabWorkflowPath, "*p", 1), "aliases"},
 		{"bridge reference", strings.Replace(gitlabTestBridgeRoot, "trigger:", "trigger: !reference", 1), "!reference"},
 		{"root merge injects second bridge", gitlabTestBridgeRoot + "jobs: &jobs\n  other: {trigger: {include: other.yml}}\n<<: *jobs\n", "merge keys"},
+		{"explicit tagged merge is a merge key", gitlabTestBridgeRoot + "job:\n  !!merge '<<': {extends: bridge}\n", "extends"},
+		{"explicit tagged string is not a merge key", gitlabTestBridgeRoot + "!!str '<<': {script: echo}\n", ""},
 		{"duplicate root", gitlabTestBridgeRoot + "job: {}\njob: {}\n", "duplicate"},
 		{"duplicate bridge", gitlabTestBridgeRoot + "  stage: test\n  stage: test\n", "duplicate"},
 		{"duplicate trigger", gitlabTestBridgeRoot + "    strategy: depend\n", "duplicate"},
@@ -137,6 +139,12 @@ copy: *base
 	for _, key := range []string{"include", "workflow", "variables", "default"} {
 		tests = append(tests, struct{ name, raw, rule string }{"root key " + key, gitlabTestBridgeRoot + key + ": {}\n", key})
 	}
+	for _, key := range []string{"image", "services", "cache", "before_script", "after_script", "spec"} {
+		tests = append(tests, struct{ name, raw, rule string }{
+			"global cannot be bridge " + key, strings.Replace(gitlabTestBridgeRoot, "bridge:", key+":", 1), "exactly one bridge",
+		})
+	}
+	tests = append(tests, struct{ name, raw, rule string }{"image global with bridge", "image: {name: x}\n" + gitlabTestBridgeRoot, ""})
 	for _, key := range []string{"variables", "inherit", "extends", "script", "needs"} {
 		tests = append(tests, struct{ name, raw, rule string }{"bridge key " + key, gitlabTestBridgeRoot + "  " + key + ": []\n", key})
 	}
@@ -238,10 +246,73 @@ func TestAdmitGitLabRoot(t *testing.T) {
 	}
 }
 
+func TestAdmitGitLabRootPath(t *testing.T) {
+	for _, test := range []struct {
+		name, path, symlink string
+		code                e.Code
+	}{
+		{name: "traversal", path: "../operator.yml", code: e.CodeInvalidCatalog},
+		{name: "absolute", path: "/operator.yml", code: e.CodeInvalidCatalog},
+		{name: "symlink file", path: "ci/operator.yml", symlink: "file", code: e.CodeEngineCapability},
+		{name: "symlink directory", path: "ci/operator.yml", symlink: "directory", code: e.CodeEngineCapability},
+		{name: "valid nested path", path: "ci/operator.yml"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			base := t.TempDir()
+			root := filepath.Join(base, "root")
+			outside := filepath.Join(base, "operator.yml")
+			if err := os.WriteFile(outside, []byte(gitlabTestSingleRoot), 0600); err != nil {
+				t.Fatal(err)
+			}
+			selected := test.path
+			if filepath.IsAbs(selected) {
+				selected = outside
+			}
+			// Invalid paths must be rejected before even opening the absent root.
+			if test.code != e.CodeInvalidCatalog {
+				if err := os.MkdirAll(root, 0700); err != nil {
+					t.Fatal(err)
+				}
+				if test.symlink == "directory" {
+					if err := os.Symlink(base, filepath.Join(root, "ci")); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					if err := os.Mkdir(filepath.Join(root, "ci"), 0700); err != nil {
+						t.Fatal(err)
+					}
+					path := filepath.Join(root, selected)
+					if test.symlink == "file" {
+						if err := os.Symlink(outside, path); err != nil {
+							t.Fatal(err)
+						}
+					} else if err := os.WriteFile(path, []byte(gitlabTestSingleRoot), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			plan := &Plan{Environment: authored.Environment{GitLab: &authored.GitLab{CIConfigPath: selected}}}
+			err := AdmitGitLabRoot(t.Context(), plan, root)
+			if test.code == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				assertFactoryErrorCode(t, err, test.code)
+			}
+		})
+	}
+}
+
 func TestGitLabRootGenerationPreservesOperatorFile(t *testing.T) {
-	for _, test := range []struct{ name, layout, raw string }{
-		{"single include", authored.GitLabRootLayoutSingleInclude, gitlabTestSingleRoot},
-		{"bridge", authored.GitLabRootLayoutBridge, gitlabTestBridgeRoot},
+	for _, test := range []struct {
+		name, layout, raw string
+		code              e.Code
+	}{
+		{"single include", authored.GitLabRootLayoutSingleInclude, gitlabTestSingleRoot, ""},
+		{"bridge", authored.GitLabRootLayoutBridge, gitlabTestBridgeRoot, ""},
+		{"bridge plan single include root", authored.GitLabRootLayoutBridge, gitlabTestSingleRoot, e.CodeEngineCapability},
+		{"single include plan bridge root", authored.GitLabRootLayoutSingleInclude, gitlabTestBridgeRoot, e.CodeEngineCapability},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root, plan := gitlabFixture(t, 1)
@@ -258,10 +329,13 @@ func TestGitLabRootGenerationPreservesOperatorFile(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, check := range []bool{false, true} {
-				if err := AdmitGitLabRoot(t.Context(), plan, root); err != nil {
-					t.Fatal(err)
-				}
-				if _, err := Generate(t.Context(), plan, EngineGitLab, root, check); err != nil {
+				_, err := Generate(t.Context(), plan, " GitLab ", root, check)
+				if test.code != "" {
+					assertFactoryErrorCode(t, err, test.code)
+					if _, err := os.Stat(filepath.Join(root, ".gitlab")); !errors.Is(err, os.ErrNotExist) {
+						t.Fatalf("check=%t wrote files after root refusal: %v", check, err)
+					}
+				} else if err != nil {
 					t.Fatalf("check=%t: %v", check, err)
 				}
 				raw, err := os.ReadFile(path)

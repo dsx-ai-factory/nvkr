@@ -87,6 +87,24 @@ type GitLabRunner struct {
 	BootstrapImage string   `json:"bootstrapImage"`
 }
 
+// ValidateGitLabCIConfigPath admits a project-local operator CI file outside the
+// generated namespace. An empty path selects the default CI file.
+func ValidateGitLabCIConfigPath(p string) error {
+	if p == "" {
+		return nil
+	}
+	if strings.Contains(p, "://") || strings.Contains(p, "@") {
+		return e.New(e.CodeEngineCapability, "gitlab.ciConfigPath requires a project-local root CI file")
+	}
+	if len(p) > 255 || path.IsAbs(p) || strings.Contains(p, "\\") ||
+		strings.ContainsFunc(p, unicode.IsControl) || strings.TrimSpace(p) != p || path.Clean(p) != p ||
+		p == "." || p == ".." || strings.HasPrefix(p, "../") || p == ".gitlab" ||
+		p == ".gitlab/nvkr-run" || strings.HasPrefix(p, ".gitlab/nvkr-run/") {
+		return e.New(e.CodeInvalidCatalog, "gitlab.ciConfigPath requires a clean relative file path outside the generated namespace")
+	}
+	return nil
+}
+
 func (environment Environment) validateGitLab() error {
 	if environment.GitLab == nil {
 		return nil
@@ -95,16 +113,8 @@ func (environment Environment) validateGitLab() error {
 	if layout := policy.EffectiveRootLayout(); layout != GitLabRootLayoutSingleInclude && layout != GitLabRootLayoutBridge {
 		return e.New(e.CodeEngineCapability, "gitlab.rootLayout must be single-include or bridge")
 	}
-	if p := policy.CIConfigPath; p != "" {
-		if strings.Contains(p, "://") || strings.Contains(p, "@") {
-			return e.New(e.CodeEngineCapability, "gitlab.ciConfigPath requires a project-local root CI file")
-		}
-		if len(p) > 255 || path.IsAbs(p) || strings.Contains(p, "\\") ||
-			strings.ContainsFunc(p, unicode.IsControl) || strings.TrimSpace(p) != p || path.Clean(p) != p ||
-			p == "." || p == ".." || strings.HasPrefix(p, "../") ||
-			p == ".gitlab/nvkr-run" || strings.HasPrefix(p, ".gitlab/nvkr-run/") {
-			return e.New(e.CodeInvalidCatalog, "gitlab.ciConfigPath requires a clean relative file path outside the generated namespace")
-		}
+	if err := ValidateGitLabCIConfigPath(policy.CIConfigPath); err != nil {
+		return err
 	}
 	if policy.EffectiveRootLayout() == GitLabRootLayoutBridge && len(policy.PipelineSources) != 0 && !slices.Equal(policy.PipelineSources, []string{"parent_pipeline"}) {
 		return e.New(e.CodeEngineCapability, "GitLab bridge pipelineSources must be exactly parent_pipeline")

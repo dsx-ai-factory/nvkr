@@ -58,6 +58,8 @@ func TestGitLabRootPolicyAdmission(t *testing.T) {
 		{name: "omitted"},
 		{name: "explicit defaults", layout: GitLabRootLayoutSingleInclude, configPath: GitLabDefaultCIConfigPath},
 		{name: "custom path", configPath: "ci/root.yml"},
+		{name: "gitlab operator path", configPath: ".gitlab/operator.yml"},
+		{name: "gitlab directory", configPath: ".gitlab", code: e.CodeInvalidCatalog},
 		{name: "namespace sibling", configPath: ".gitlab/nvkr-run-root.yml"},
 		{name: "maximum path bytes", configPath: strings.Repeat("a", 255)},
 		{name: "remote URL", configPath: "https://example.com/ci.yml", code: e.CodeEngineCapability},
@@ -91,6 +93,38 @@ func TestGitLabRootPolicyAdmission(t *testing.T) {
 			input := gitlabTestEnvironment()
 			input.GitLab.RootLayout, input.GitLab.CIConfigPath, input.GitLab.PipelineSources = test.layout, test.configPath, test.sources
 			err := input.Validate()
+			if test.code == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			var coded *e.Error
+			if !errors.As(err, &coded) || coded.Code != test.code {
+				t.Fatalf("want %s, got %v", test.code, err)
+			}
+		})
+	}
+}
+
+func TestValidateGitLabCIConfigPath(t *testing.T) {
+	for _, test := range []struct {
+		path string
+		code e.Code
+	}{
+		{path: ""},
+		{path: GitLabDefaultCIConfigPath},
+		{path: "ci/operator.yml"},
+		{path: ".gitlab/operator.yml"},
+		{path: ".gitlab", code: e.CodeInvalidCatalog},
+		{path: ".gitlab/nvkr-run/pipeline.yml", code: e.CodeInvalidCatalog},
+		{path: "../x.yml", code: e.CodeInvalidCatalog},
+		{path: "/x.yml", code: e.CodeInvalidCatalog},
+		{path: "https://example.test/ci.yml", code: e.CodeEngineCapability},
+		{path: "ci.yml@project", code: e.CodeEngineCapability},
+	} {
+		t.Run(test.path, func(t *testing.T) {
+			err := ValidateGitLabCIConfigPath(test.path)
 			if test.code == "" {
 				if err != nil {
 					t.Fatal(err)
