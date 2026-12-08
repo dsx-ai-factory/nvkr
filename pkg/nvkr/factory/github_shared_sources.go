@@ -18,6 +18,13 @@ import (
 // specification and native platform prepares that closure; other consumers
 // independently check it.
 func githubSourceSeeds(plan *Plan, ordered []Node) (map[string]Node, error) {
+	return sourceSeeds(plan, ordered, func(node Node) (string, error) {
+		execution, err := plan.GitHubExecutionFor(node)
+		return execution.Platform, err
+	})
+}
+
+func sourceSeeds(plan *Plan, ordered []Node, platformFor func(Node) (string, error)) (map[string]Node, error) {
 	type pin struct{ repository, commit, tree string }
 	type closure struct {
 		pin
@@ -43,14 +50,14 @@ func githubSourceSeeds(plan *Plan, ordered []Node) (map[string]Node, error) {
 			return nil, err
 		}
 		key := pin{instruction.Repo, instruction.Commit, instruction.TreeHash}
-		execution, err := plan.GitHubExecutionFor(node)
+		platform, err := platformFor(node)
 		if err != nil {
 			return nil, err
 		}
-		if execution.Platform != "linux/amd64" && execution.Platform != "linux/arm64" {
+		if platform != "linux/amd64" && platform != "linux/arm64" {
 			return nil, e.New(e.CodeEngineCapability, "shared source requires an admitted native source platform")
 		}
-		prepared := closure{key, vendor, execution.Platform}
+		prepared := closure{key, vendor, platform}
 		if seed, exists := closures[prepared]; exists {
 			seeds[node.ID] = seed
 			continue

@@ -54,10 +54,15 @@ complete returned byte closure under ADR-20. This route stays unsigned and `stat
 after publication; neither provider authentication nor byte integrity supplies signing or qualification authority.
 ADR-21 separates the fixed generated include namespace from the operator-owned root pipeline.
 
-The proposed GitLab source sharing selects a deterministic network-fetch owner for each exact repository URL,
+The implemented, contract-tested GitLab source sharing selects a deterministic network-fetch owner for each exact repository URL,
 commit and tree, and a prepared-closure owner for each additional vendor specification and native platform.
 Consumers verify the owners' bounded same-Run artifacts against the Plan and fail closed if they
-are unavailable or invalid, while producer identities and Build Digests stay unchanged.
+are unavailable or invalid, while producer identities and Build Digests stay unchanged. Owner needs edges
+schedule with `artifacts: false`; NVKR downloads the outcome and carriers through the job-artifacts API.
+Missing or mismatched owner artifacts and outcomes fail with `verify-failed` for seed consumers, while transport
+timeouts retain `timeout`, without a network-fetch fallback. Ordinary consumers receive metadata-free closures.
+Tests use synthetic providers and local Git repositories, not a real GitLab server or Runner; the extension
+remains outside the existing ADR acceptance.
 
 The proposed GitLab disk route admits native QCOW2 build and observation on protected runners for protected refs.
 Route-level KVM checks apply only to required-KVM builds; local VM admission enforces the resolved execution
