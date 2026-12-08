@@ -638,7 +638,7 @@ Payload digests remain distinct from OCI delivery-container subjects. Disk resul
 from the authenticated evidence mode: build provenance, or producer guest inventory bound to the final
 QCOW2 digest. Neither mode claims independent final-filesystem or content/material reconciliation.
 The report does not perform new disk inspection. Current verification refuses historical installed/strict
-disk modes rather than relabeling them; see [SDK migration](adr/0017-cli-sdk-foundation-and-package-topology.md).
+disk modes rather than relabeling them; see [SDK migration](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0017-cli-sdk-foundation-and-package-topology.md).
 
 An incomplete evidence traversal is labeled as a failure of the complete publication in every output's
 signed-evidence diagnostic. Output-specific signature failures remain visible alongside that global failure;
