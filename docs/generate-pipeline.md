@@ -516,15 +516,14 @@ output and use `engine-capability`, except for the tags rule:
 - `merge_request_event` among the admitted pipeline sources.
 - A runtime other than Docker.
 - `diskEvidence`, `diskEvidenceOverrides` or `diskInspectionProfiles` set.
-- Disk tags equal to, or a subset of, any platform's ordinary tags: `invalid-catalog` during Environment validation
-  before any job. #738 implements this check. The proposed contract also refuses disk tags that are a strict superset of any
-  platform's ordinary tags, so each side has a tag the other lacks; #738 does not yet implement that refusal.
+- Disk tags equal to, a subset of, or a strict superset of any platform's ordinary tags: `invalid-catalog` during
+  Environment validation before any job, so each side has a tag the other lacks. #738 implements this check.
   Tags may overlap with an ordinary route. A runner takes a job only if it carries every tag the job requests, so each disk runner must lack at least one tag of every ordinary route's tag set. The generator emits ordinary jobs with only their ordinary route's tags and never with a disk-only tag.
 - An unprotected ref, rejected by the authenticated protected-branch lookup.
 
 For each platform with disk outputs, the generated pipeline has a separate disk bootstrap job on that platform's
 `gitlab.runners.<platform>.disk` tags, under the same protected-ref rules as the disk jobs. Disk jobs consume the
-`nvkr` binary only from that job, and the finalizer authenticates it as it does the ordinary bootstrap. A disk job that would use an ordinary-runner bootstrap is refused. The reason is that the protected runner should run only a binary built by its own platform's disk bootstrap. How isolated that runner is remains the operator's runner configuration. This is the decided contract; #738 must implement it before merge, and its current branch does not yet. This is not external evidence.
+`nvkr` binary only from that job, and the finalizer authenticates it as it does the ordinary bootstrap. A disk job that would use an ordinary-runner bootstrap is refused with `engine-capability`. The reason is that the protected runner should run only a binary built by its own platform's disk bootstrap. How isolated that runner is remains the operator's runner configuration. #738 implements this. This is not external evidence.
 
 Evidence remains `static-unqualified`; ADR-13 owns admission and specifies that this route admits no disk evidence mode. The disk job
 removes the raw disk and build directories it created before exit on success or failure; a lost runner can leave them
