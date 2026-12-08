@@ -1,0 +1,210 @@
+# Management-cluster recipe catalog
+
+This catalog declares the `site-capnico` Helm config and pins AICR v1.4.0 for
+native Linux AMD64 and ARM64. The released executable is an input; its execution
+toolchain must be built inside the Run. Seed content remains pending the
+PostgreSQL choice below.
+
+`management-aicr-runtime` declares that internal OCI producer for both Linux
+architectures. It builds the static `/nvkr-runtime` launcher from a pinned NVKR
+source revision with the pinned BuildKit builder and Go construction image.
+Definitions must select its native platform as an internal tool and recipe
+producers must select that tool through `toolchainTool`. No published runtime
+image is an execution prerequisite.
+
+The shared tree uses the `nvke-core` and `nvke-site` role overlays and the
+`provider-capnico` mixin. `site-capnico` selects their Helm content with
+`--external-only`. Each native architecture has explicit inventory, recipe/file
+and bundle/oci-layout producers. The recipe and bundle producers select
+`management-runtime-amd64` or `management-runtime-arm64` as their internal tool;
+the containing Definition must bind that name to `management-aicr-runtime` on
+the matching platform. Inventory material names refer to sibling output names.
+
+Management NKTP uses the
+`management-nktp-chart` producer and the eight `management-nktp-*-image` producers
+in the NVKE catalog, pinned independently to 0.3.0. Bind their sibling outputs as
+`management-nktp` and `management-nktp-*-image`; release/demo NKTP remains at 0.1.0.
+
+The resulting OCI bundle has no platform field. Its image references use
+two-platform indexes; choosing a native resolver does not narrow those indexes.
+Recipe and bundle producers consume captured catalog files and staged inventory.
+Standalone AICR callers must stage a matching inventory at
+`recipes/artifacts/inventory.yaml` before resolving the config.
+
+## Config checks
+
+On native Linux, run `make management-catalog-check`. It verifies the pinned
+AICR and Helm archive and executable hashes, checks out pinned chart sources,
+checks vendor archives and renders every config against fixture inventory.
+Merge Gate runs the same target on AMD64 and ARM64 when catalog content, bound
+chart pins, tool pins or check scripts change.
+
+To use already prepared diagnostic inputs on another host:
+
+```sh
+make management-catalog-check MANAGEMENT_AICR=/absolute/path/aicr \
+  MANAGEMENT_CHARTS=/absolute/path/charts
+```
+
+The chart directory contains `COMPONENT.tgz` for each component in
+`recipes/registry.yaml`. Use AICR v1.4.0 and Helm v4.2.4; both versions are checked.
+Archive and executable
+hashes are verified only by the prepared Linux path. The check resolves,
+bundles and verifies the exact OCI layer, then checks chart versions, binding
+coverage, dynamic paths, rendered images and each chart's CRD contract. The
+resolved recipe and bundle must both contain every component in the registry.
+Negative cases exercise invalid versions, unknown provider names, missing and
+invalid bindings, and conflicting CRD ownership.
+
+`testdata/site-capnico-render-contract.json` records the reviewed fixture's
+resource identities, tenant roles and bindings, SPIRE selectors and effective
+configuration, authentication projection, and collector settings. The check
+compares these structures without deduplicating them. A second controller
+render clears explicit subjects so Helm exposes the effective trust domain
+after applying `cluster-values.yaml`. Negative cases mutate individual contracts,
+including a one-sided domain override through Helm. Update the fixture only
+when the corresponding pinned-chart behavior has been reviewed; it is not
+a description of arbitrary operator-supplied values.
+
+Fixture inventory has synthetic OCI identities. Chart archive hashes are filled
+from the supplied diagnostic archives before rendering. These checks establish
+neither signed Release membership nor installation acceptance. Native CI
+resolver runs and production Run evidence must be recorded separately.
+The scripts print their temporary diagnostic directories and retain them for
+failure analysis.
+CI discards runner scratch after the job; local callers manage retained diagnostics.
+
+## Deferred inputs
+
+- Seed PostgreSQL awaits the NVKE team's chart choice in
+  [issue 622](https://github.com/dsx-ai-factory/nvkr/issues/622).
+- The pinned Temporal 0.74.0 chart has a temporary image-tag exception described
+  below; digest support is tracked in [issue 644](https://github.com/dsx-ai-factory/nvkr/issues/644).
+- Provisioned-provider and site-configuration charts are deferred to NVKE.
+  Their bundles remain unavailable until those charts supply the required values
+  interfaces. A raw-manifest substitution cannot satisfy inventory coverage.
+
+## Rendered-image checks
+
+The [rendered-image check](../../../scripts/check-management-rendered-images.sh)
+compares Helm output with an AICR-validated inventory. It rejects image fields
+whose repository and digest do not exactly match an inventory reference. A tag
+alongside the matching digest is accepted. Images assembled in
+ConfigMap strings or scripts also require chart-specific checks.
+
+The [CRD ownership check](../../../scripts/check-management-crds.sh) rejects
+duplicate CRD names across chart renders, CRDs with conversion webhooks and
+Kubernetes List documents.
+The catalog check compares each chart with `testdata/crd-contracts.yaml`,
+including its exact CRD names and retention mechanism.
+
+The [chart version check](../../../scripts/check-management-chart-versions.sh)
+requires inventory and overlay versions to match the checked component registry
+versions. AICR's inventory composition otherwise replaces chart versions without
+validating whether the existing values still fit the chart.
+
+The [dynamic path check](../../../scripts/check-management-dynamic-paths.sh)
+rejects exports that do not exist in the selected component's authored values.
+AICR checks inventory-owned fields separately. Both checks are needed: AICR
+otherwise permits a missing path to become a new install-time parameter.
+
+`--allow-temporal-0.74.0-tags` permits only `temporalio/server:1.30.3`,
+`temporalio/admin-tools:1.30.3` and `temporalio/ui:2.48.1`. It requires the exact
+Temporal 0.74.0 chart archive in the inventory and the matching Helm chart label
+on each resource using the exception. Every other image still needs an inventory
+digest reference. This exception permits mutable tags; it does not authenticate
+the deployed Temporal image bytes. Remove it when issue 644 supplies digest support.
+
+NKTP image values are generated from the NVKR producer catalog and image-index
+pins. Run `bash scripts/generate-management-image-values.sh --write` after
+changing those pins; `--check` detects stale generated values. The chart's
+helpers receive `tag@sha256:digest` or their native digest field. Both native
+child pins and the parent image-index digest are required. The generated
+`pinned-images.yaml` supplies the matching inventory only for NKTP render checks.
+NKTP pulls these pinned indexes directly from docker.io, ghcr.io, quay.io and
+registry.k8s.io. Its generated values bypass the copies published by the NVKR
+Release; inventory bindings do not relocate NKTP repositories. Operators must
+provide pull access to those upstream registries.
+
+Controller chart 0.24.0 has a catalog source patch exposing `tests.enabled`.
+Management values set it to `false` to omit the hardcoded BusyBox test hook.
+Other users of the patched chart retain its default test behavior. The controller's
+three templated CRDs already carry keep annotations; NKTP's eight CRDs use Helm's
+`crds/` directory and need no added annotation.
+
+## Ownership and credentials
+
+The prepared site PostgreSQL, Temporal and SPIRE values come from
+[NVKE's draft catalog](https://github.com/dsx-ai-factory/nvke/tree/42ce4803d9ce396d875a8ea5e605bb41938a10cd/aicr-catalog),
+with credential references and inventory-filled image fields. They target chart
+versions 18.5.15, 0.74.0 and 0.30.1 respectively. They do not select a seed database.
+
+Controller API authentication is enforced (`apiAuth.enabled: true`,
+`permissive: false`). Controller 0.24.0 embeds authentication in the mounted
+`nvke-controller-config` settings file; the separate `nvke-auth-config` and
+`AUTH_CONFIG_PATH` mechanism is removed upstream. Operators supply
+`controller:apiAuth.config` with their accepted audiences, issuers and JWKS
+settings. The committed policy uses `.invalid` issuer and JWKS hosts and contains
+no trusted keys or pod credential paths, so it cannot authenticate callers until
+replaced. Whether the controller refuses startup or rejects all tokens with this
+placeholder has not been exercised. Helm rejects enabled authentication without
+a configuration; the controller validates the issuer policy at startup. API
+authorization retains the chart's disabled default and requires a separate
+operator policy to enable.
+
+Operators supply `nktp:global.clusterName` at installation. The chart injects
+`K8S_CLUSTER_NAME` directly into its collectors; no `nktp-cluster` ConfigMap is
+required. `management-site` is a fixture name.
+
+Operators create `nvke-postgresql` in namespace `postgres`, with the
+`postgres-password` key, and `temporal-postgresql-default` and
+`temporal-postgresql-visibility` in namespace `temporal`, each with a `password`
+key. The Temporal credentials must match PostgreSQL's configured user. The empty
+Temporal password fields suppress chart defaults; no credential value is authored.
+
+PostgreSQL's `global.security.allowInsecureImages` permits the image repository
+relocation performed by inventory bindings. The rendered-image check still
+requires the inventory's exact digest reference. The placeholder image fields
+must be filled before these values can be used.
+
+SPIRE reads digest values from its image `tag` fields. Bindings must write those
+fields as digests and keep each image `registry` empty, because the bound
+repository already includes its registry. Helm test hooks remain enabled and
+their images are part of the coverage check. Operators supply the trust domain,
+OIDC issuer address and certificate issuer, and the TPM hashes ConfigMap; the
+example domain and addresses in the site values are not installation defaults.
+Set `controller:spiffe.trustDomain` to the same trust domain, and supply all five
+`controller:spiffe.*Subject` exports with the corresponding namespace-qualified
+SPIFFE IDs. The controller, CAPI managers and CAPD manager use
+`spiffe://DOMAIN/nvke-service/NAMESPACE/SERVICEACCOUNT`; the controller's ID must
+also match `spire:spire-server.adminIDs`. The render check compares these issued
+IDs with the controller chart's tenant RBAC subjects. The controller chart creates
+`nvke-system` for the tenant RBAC ConfigMap.
+
+Cert-manager v1.21.1 uses `crds.enabled` and `crds.keep` for its six templated CRDs.
+SPIRE CRDs 0.6.1 uses `annotations.helm.sh/resource-policy` for its three CRDs.
+Both settings were checked against rendered chart resources. This does not grant
+another chart permission to own the same CRDs. Cert-manager's startup API check
+remains enabled and its image must also be inventory-bound. The rendered-image
+check also checks `--acme-http01-solver-image`, which selects the image for solver
+Pods created later by the controller.
+
+CAPNICo 0.3.0 accepts a complete digest reference in
+`manager.image.repository`. Its five templated CRDs, including NicoIdentity, use
+`crd.enabled` and `crd.keep`; all five were checked for retention and exclusive
+ownership alongside cert-manager and SPIRE CRDs. Operators supply NICo credentials separately and
+configure registry pull Secret references through `manager.imagePullSecrets`.
+The chart must be installed only once per management cluster because it owns
+fixed cluster-scoped RBAC names.
+
+NVKR maintainers review tool pins, producer layout and checks. NVKE chart owners
+review recipe values, bindings and role/provider content. NKTP values route to
+the repository write team until the upstream NKTP team has repository access.
+The path rules in [CODEOWNERS](../../../.github/CODEOWNERS) use the
+existing NVKR maintainer roster and NVKE's chart ownership policy.
+
+Never put credentials in recipes, fixture inventories or configs. Values may
+name an existing Kubernetes Secret. Operators supply Secret contents and
+install-time values separately. Helm needs chart-registry read access and node
+container runtimes need image-registry read access. NVKR's registry credentials
+remain outside the offline AICR process.

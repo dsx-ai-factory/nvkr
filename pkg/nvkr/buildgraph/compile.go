@@ -18,6 +18,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/inventoryidentity"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sourceinput"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/target"
 )
 
@@ -259,11 +260,16 @@ func compile(r *Resolved, vmHosts map[string]execution.HostPlatform, inventories
 		// and node ID. Two components may intentionally use the same repo+commit with
 		// different vendoring commands/images; letting those closures collide would
 		// mutate shared input state and make dependency selection order-dependent.
+		preparationDigest, err := sourceinput.Digest(nc.SourcePreparation)
+		if err != nil {
+			return nil, err
+		}
 		sourceIdentity, err := canonical.Digest(canonical.KindSourceInput, struct {
-			Commit           string `json:"commit"`
-			TreeHash         string `json:"treeHash"`
-			VendorSpecDigest string `json:"vendorSpecDigest"`
-		}{Commit: nc.Commit, TreeHash: nc.TreeHash, VendorSpecDigest: vendorSpecDigest})
+			Commit            string `json:"commit"`
+			TreeHash          string `json:"treeHash"`
+			VendorSpecDigest  string `json:"vendorSpecDigest"`
+			PreparationDigest string `json:"preparationDigest,omitempty"`
+		}{Commit: nc.Commit, TreeHash: nc.TreeHash, VendorSpecDigest: vendorSpecDigest, PreparationDigest: preparationDigest})
 		if err != nil {
 			return nil, e.Wrap(e.CodeInvalidCatalog, err, "component %q source identity", nc.Name)
 		}
@@ -281,16 +287,18 @@ func compile(r *Resolved, vmHosts map[string]execution.HostPlatform, inventories
 			fid = "fetch-" + dest
 			fetchByKey[key] = fid
 			g.Nodes = append(g.Nodes, ir.Node{
-				ID:               fid,
-				Kind:             ir.KindFetch,
-				Network:          ir.NetworkDefault,
-				Repo:             nc.Repo,
-				Commit:           nc.Commit,
-				TreeHash:         nc.TreeHash,
-				Dest:             dest,
-				VendorCmd:        vendorCommand,
-				VendorImage:      vendorImage,
-				VendorSpecDigest: vendorSpecDigest,
+				ID:                      fid,
+				Kind:                    ir.KindFetch,
+				Network:                 ir.NetworkDefault,
+				Repo:                    nc.Repo,
+				Commit:                  nc.Commit,
+				TreeHash:                nc.TreeHash,
+				Dest:                    dest,
+				VendorCmd:               vendorCommand,
+				VendorImage:             vendorImage,
+				VendorSpecDigest:        vendorSpecDigest,
+				SourcePreparation:       sourceinput.Clone(nc.SourcePreparation),
+				SourcePreparationDigest: preparationDigest,
 			})
 		}
 		bid := "build-" + nc.Name
@@ -355,35 +363,36 @@ func compile(r *Resolved, vmHosts map[string]execution.HostPlatform, inventories
 			packer = packerConfig(nc.Packer)
 		}
 		g.Nodes = append(g.Nodes, ir.Node{
-			ID:                bid,
-			Kind:              ir.KindBuild,
-			Needs:             needs,
-			Requirements:      execution.Clone(nc.BuildRequirements),
-			Component:         nc.Name,
-			BuilderType:       builderType,
-			FlakeRef:          flakeRef,
-			FlakeOutput:       flakeOutput,
-			FlakeLockDigest:   flakeLock,
-			Toolchain:         toolchain,
-			ToolchainPlatform: toolchainPlatform,
-			Platform:          r.Platform,
-			Network:           buildNetwork,
-			Env:               env,
-			Patches:           patchRefs(nc.Patches),
-			Command:           command,
-			Workdir:           workdir,
-			SourceDest:        dest,
-			SourceCommit:      nc.Commit,
-			SourceTreeHash:    nc.TreeHash,
-			VendorSpecDigest:  vendorSpecDigest,
-			SourceReadOnly:    sourceReadOnly,
-			WriteDir:          writeDir,
-			Disk:              disk,
-			Packer:            packer,
-			Materials:         materials,
-			OutputType:        nc.OutputType,
-			ArtifactPath:      renderArch(nc.ArtifactPath, arch),
-			Version:           catalog.NormalizeVersion(nc.Tag),
+			ID:                      bid,
+			Kind:                    ir.KindBuild,
+			Needs:                   needs,
+			Requirements:            execution.Clone(nc.BuildRequirements),
+			Component:               nc.Name,
+			BuilderType:             builderType,
+			FlakeRef:                flakeRef,
+			FlakeOutput:             flakeOutput,
+			FlakeLockDigest:         flakeLock,
+			Toolchain:               toolchain,
+			ToolchainPlatform:       toolchainPlatform,
+			Platform:                r.Platform,
+			Network:                 buildNetwork,
+			Env:                     env,
+			Patches:                 patchRefs(nc.Patches),
+			Command:                 command,
+			Workdir:                 workdir,
+			SourceDest:              dest,
+			SourceCommit:            nc.Commit,
+			SourceTreeHash:          nc.TreeHash,
+			VendorSpecDigest:        vendorSpecDigest,
+			SourcePreparationDigest: preparationDigest,
+			SourceReadOnly:          sourceReadOnly,
+			WriteDir:                writeDir,
+			Disk:                    disk,
+			Packer:                  packer,
+			Materials:               materials,
+			OutputType:              nc.OutputType,
+			ArtifactPath:            renderArch(nc.ArtifactPath, arch),
+			Version:                 catalog.NormalizeVersion(nc.Tag),
 		})
 		if nc.ToolchainTool != "" {
 			if len(runtimeSelections) != 1 {

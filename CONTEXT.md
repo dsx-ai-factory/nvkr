@@ -215,7 +215,9 @@ _Avoid_: Release readback, unsigned description, source producer
 A designed reference-only AICR bundle, with product-owned recipes and configs beside the producer catalog.
 AICR owns selection and rendering; NVKR's implemented name/kind checks do not prove selected-component coverage.
 Its inventory binds the publication namespace; image references name one index covering both native Linux
-architectures. The toolchain is built inside the Run, and AICR executes offline without credentials.
+architectures, except for ADR-34's three explicitly allowed Temporal 0.74.0 image tags.
+Those tags do not authenticate deployed image bytes. The toolchain is built inside the Run,
+and AICR executes offline without credentials.
 The Run's registry reader and publication writer are separate from downstream install credentials. Values
 may name Secrets but never contain their values. Chart archive verification and installation are downstream.
 File capture, staging, inventory production and name/kind checks are implemented.
@@ -283,12 +285,24 @@ path/mode ownership, recomputed Plan identity and byte-exact generation on the m
 legacy manifests retain checksum checks. Updating a shared record coordinates all its owners.
 Descriptive navigation is produced on demand and retained by the merge gate; the committed navigation
 index is removed. Navigation grants no execution authority. ADR-21 records implementation status and rollout.
-Packed canonical bytes remain the wire and Tekton form.
+Compact packed carriers intern repeated build catalogs and expand to the unchanged canonical Plan.
+Plan and Build identities use those expanded bytes; canonical exports remain unchanged.
 An opted-in dispatch-frozen Plan records an explicit repository/main allowlist's exact
 commits, trees and source timestamps together with captured authored inputs. Workers,
 retries and qualification reuse that selection; independent dependency and toolchain pins
 remain fixed. The record is descriptive until authenticated through its producing invocation.
 _Avoid_: Authored definition, execution observation
+
+**Source preparation**:
+The pinned transformation of an acquired source into a **prepared source**: its tracked tree, explicitly
+declared child materials and ordered authenticated source patches. A **gitlink** is the parent Git tree's
+reference to an exact child commit. Pinned-submodule preparation acquires each **child material** independently
+and verifies its repository, commit and tree against the parent's declaration and gitlink; nested children
+repeat this contract. The **preparation identity** binds child paths, commit/tree pins and ordered patch bytes.
+Symlink **link text** is the exact stored target string, including absolute or dangling targets; preserving it
+grants no permission to follow it. Source preparation is an internal source-input operation, separate from
+runtime-image preparation and publication, and introduces no public lifecycle object.
+_Avoid_: Recursive submodule update, release preparation, source-path authority
 
 **Generated execution bundle**:
 The exact generated files and commit manifest that carry an execution plan to a selected execution engine.
@@ -303,6 +317,9 @@ The proposed profile selects a deterministic network-fetch owner for each exact 
 and a prepared-closure owner for each additional vendor specification and native platform.
 Consumers verify the owners' bounded same-Run artifacts against the Plan and fail closed if they are
 unavailable or invalid, without changing producer identities or Build Digests.
+Its proposed disk route covers native QCOW2 build and observation on protected runners for protected refs.
+Route-level KVM checks apply only to required-KVM builds; local VM admission enforces the resolved execution
+binding, including KVM enabled by a preferred build's selected class.
 The GitHub entry workflow, Plan and shared composite templates share one ownership manifest and
 byte-exact drift gate. Actions expose fixed semantic interfaces for Plan operations; grouped work repeats those
 interfaces without generating group-size or output-count variants. Named invocation parameters are recomputed

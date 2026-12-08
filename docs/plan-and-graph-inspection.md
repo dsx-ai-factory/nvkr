@@ -20,9 +20,9 @@ other generated members, including action files. A safe bundle directory with no
 This view grants no execution authority and does not replace the generated-file drift check.
 Do not run index inspection concurrently with generation in the same checkout: it reads manifests
 and their records in separate passes and does not provide a transactional snapshot.
-The v3 tree omits the artifact graph and records its typed `graphDigest` in the root. Loading derives the
-graph from the verified stored inputs and checks that digest and the complete Plan identity. Use `run graph`
-below to inspect the complete graph; packed Plan exports retain it unchanged.
+The v4 tree omits the artifact graph and its digest. Loading derives the graph from the admitted stored
+inputs and computes the complete Plan identity. Legacy v3 roots and v1 manifests retain their stored
+digest checks. Use `run graph` below to inspect the complete graph; packed Plan exports retain it unchanged.
 The [generated tree guide](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/generated-plan-tree.md) traces workflow jobs through on-demand navigation to exact producer commands and explains the CI adapter boundary.
 Loading verifies the frozen objects and reconstructs the canonical Plan under [ADR-21's storage contract](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0021-generated-pipeline-maintenance-and-lifecycle.md#1-the-emitted-pipeline-is-a-generated-artifact-not-an-owned-scaffold). Keep human views
 outside `.github/nvkr-run-nvke/`: that directory admits only manifest-owned generated files. Inspection never

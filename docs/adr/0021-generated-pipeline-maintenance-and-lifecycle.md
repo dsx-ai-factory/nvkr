@@ -62,8 +62,9 @@ a job extending that template cannot become a second effective bridge. Admission
 keys without evaluating unrelated jobs. NVKR reads no other root content except `stages`. The bridge's only allowed keys are
 `stage`, `trigger` and `rules`. GitLab assigns a job without `stage` to `test` and rejects the pipeline when that job is
 included and a declared root `stages` list omits `test`. When root `stages` is declared, any explicit bridge `stage` must
-name a stage in that list. The bridge may omit `stage` only when root
-`stages` is absent or includes `test`. Each rule may contain
+name a stage in that list. When root `stages` is absent, an explicit bridge `stage` must be one of GitLab's default stages:
+`.pre`, `build`, `test`, `deploy` or `.post`. The bridge may omit `stage` only when root `stages` is absent or includes
+`test`. Each rule may contain
 only `if` and `when`. Rule keys such as `variables`, `changes`, `exists` and `needs` are forbidden. Admission
 checks the keys without evaluating
 expressions. The trigger must contain only `include` naming the single local file
@@ -90,6 +91,8 @@ No checkout chmod or mode-tolerant drift exception is admitted.
 ADR-18 owns native invocation, authenticated current-job/original-carrier admission and unsigned finalization;
 ADR-20 owns its bounded publication exception. Named GitHub bundles, GitHub runtime Plan/source refresh,
 qualification generation, catalog maintenance and the projection pilot do not extend this GitLab profile.
+
+The proposed GitLab disk route follows the same byte-for-byte regeneration and generated-file ownership rules. The profile admits only ADR-18's native disk route and does not publish boot assets.
 
 In production mode, Environment's optional `githubBundle` selects an independent generated GitHub namespace.
 Empty preserves `.github/workflows/nvkr-run.yml` and `.github/nvkr-run/{plan,manifest}.json`
@@ -162,18 +165,22 @@ Unnamed development and named production remain separate supported selections.
 
 Execution identity and generated-file ownership are separate. The Plan binds authored inputs and every
 executable operation; workflows retain their exact-byte identity where execution or qualification requires it.
-The target generated-run v2 commit manifest lists each owned file's safe relative path and mode, plus the engine
+The generated-run v2 commit manifest lists each owned file's safe relative path and mode, plus the engine
 and workflow path. It stores no per-file hashes, Plan Digest or workflow digest. It is written last and
 never lists itself. No self-referential identity is permitted.
 
-Phase 2 means the merge-friendly storage change defined in this section. This revision removes the
-committed navigation index and per-job index comments. It includes the v2/v4 readers, on-demand
-`run index` command, merge-gate Plan identity report and index artifact, and merge-equivalence tests.
-These statements describe this revision, not whether it has landed on `main`.
-Writer activation remains a separate held change: generation still emits generated-run v1 with
-per-file hashes and Plan/workflow digests, qualification v1 and Plan tree v3 with `graphDigest`.
+Phase 2 means the merge-friendly storage change defined in this section. This revision implements
+the v2/v4 readers and writers, on-demand `run index` command, merge-gate Plan identity report and
+index artifact, merge-equivalence contracts, and removal of the committed navigation index and
+per-job index comments.
+The [index-removal change](https://github.com/dsx-ai-factory/nvkr/pull/715) and
+[writer activation](https://github.com/dsx-ai-factory/nvkr/pull/719) have landed on `main`.
+This revision does not establish that the new formats have been externally exercised.
+Before writer activation, generation emitted generated-run v1 with per-file hashes
+and Plan/workflow digests, qualification v1 and Plan tree v3 with `graphDigest`.
 The regeneration day is the maintainer-announced date for landing index removal and writer activation
-back to back, then regenerating affected open branches once. Both changes remain held for that date.
+back to back, then regenerating affected open branches once. Affected open branches now merge `main`
+and regenerate once.
 The migration separates the following concerns:
 
 | Record | Phase 2 representation | Preserved guarantee |
@@ -192,7 +199,7 @@ removing that conflict is outside this storage change. Legacy manifests and tree
 original digest checks while their readers remain supported.
 
 GitHub stores that same Plan as a generated file tree.
-The target bundle's small `plan.json` index uses `storage: nvkr-plan-tree-v4`, outside the executable Plan schema.
+The bundle's small `plan.json` index uses `storage: nvkr-plan-tree-v4`, outside the executable Plan schema.
 The loader also admits v1 through v3 trees under their original contracts. New generation retires old
 manifest-owned objects. Like v3, v4 does not store the artifact graph. After admitting and joining the
 stored inputs, the loader derives the graph with the same compiler used by Plan validation. V4 stores
@@ -297,9 +304,10 @@ The 16 MiB bound leaves 8,348,510 bytes of headroom above that largest observati
 size observations, not external execution evidence. Revisit the bound when any maintained decoded Plan
 reaches 12 MiB (75% utilization), and during any successor Plan-tree format design. Shrinking root Plans, including
 moving per-job content out of the root, remains follow-up design; this bound change does not change the format.
-Diagnostic `planSha256` denotes the reconstructed packed bytes.
+Diagnostic `planSha256` denotes the reconstructed canonical Plan bytes.
 The tree adds no Plan schema, digest family, Build identity or execution authority.
-Packed canonical bytes remain the wire and non-GitHub storage form, including Tekton.
+Local helper files, canonical exports and projection requests retain complete canonical Plan bytes.
+GitLab storage, Tekton storage and GitHub runtime handoffs use the compact carrier described below.
 
 Owned payloads are generated provider/configuration files and canonical graph/plan records. Catalogs, profiles,
 vectors, roots and credentials remain external inputs whose exact references/policies are recorded, not copied
@@ -318,8 +326,8 @@ lower Plan-derived steps without introducing another executable Plan or authored
 The helper-preparation, execution, bootstrap and controlled-transfer
 families appear in the same commit manifest as the top-level workflow and
 Plan. Their exact bytes, safe relative paths and modes participate in regeneration, drift
-checks and prior-manifest retirement. The workflow digest still describes the top-level workflow bytes;
-it is not a substitute for validating the complete manifest-owned execution closure.
+checks and prior-manifest retirement. Workflow byte identity remains an execution concern; the v2
+ownership manifest stores no workflow digest. Validation covers the complete manifest-owned execution closure.
 
 The producer entry workflow is bounded to 500,000 UTF-8 bytes before output work. Shared action interfaces
 and descriptive YAML aliases compact repeated operations without introducing callable producer workflows.
@@ -359,17 +367,40 @@ current pinned inputs and distributes its exact data through same-Run helper art
 and derived manifest may change; every workflow/action byte and path, script body and consumer binding,
 Environment digest and authored input path stays fixed. Source-version updates within that contract need
 no regeneration commit. `--runtime-plan --check` validates that contract without writes; ordinary `--check`
-still compares the complete current bundle. The two-file carrier contains the packed canonical Plan
+still compares the complete current bundle. The two-file handoff contains the compact Plan carrier
 and the manifest of the rendered tree. Secondary bootstraps and
 helper consumers restore these two runtime JSON files into a fresh staging directory, then admit
 their exact bytes and current authored selection. Bootstraps render and check the complete committed
 baseline. Stage jobs load and validate that baseline Plan, render only the delivered candidate, match its
-packed bytes and manifest, and compare every fixed member's path, mode and bytes with the checkout.
+expanded canonical bytes and manifest, and compare every fixed member's path, mode and bytes with the checkout.
 The stage path preserves the same Environment, authored selection, target and script-consumer bindings
 without rendering the baseline workflow again. A secondary bootstrap's runtime-input check also stages
 the two-file carrier, avoiding a duplicate check/render for export.
 The generation owner installs the admitted bundle using its existing
 lock, per-file atomic replacement and manifest-last semantics; this is not an atomic directory transaction.
+
+The separate compact-carrier rollout follows writer activation. The canonical JSON envelope uses
+`storage: nvkr-plan-packed-v1`, a `plan` document and a `catalogs` map keyed by existing typed catalog
+digests. Each build omits its repeated `catalogSnapshot` and references that map through its existing
+`catalogDigest`. The complete catalog snapshot is stored once per digest; different bytes under one
+digest, missing references, embedded snapshots, unused entries and noncanonical envelopes are refused.
+Decoding restores every build snapshot before admitting the complete canonical Plan. Existing packed
+canonical Plans remain readable. Plan schema, canonical Plan bytes, Plan Digest and every named Build
+Digest remain unchanged; transport bytes are not substituted for identity bytes.
+GitLab, Tekton and GitHub runtime handoffs use this carrier. Local helper files, canonical exports and
+projection requests retain canonical Plan bytes. Tekton carrier resources use a distinct name
+suffix so unchanged Plan identity cannot collide with immutable resources from the previous encoding.
+Local qualification and OS validation retain their existing canonical Plan readers.
+Existing GitLab/Tekton bundles remain loadable but report
+generated-file drift until regenerated with the carrier writer.
+The encoded carrier and its expanded Plan are both bounded; repeated snapshots count toward the full
+expanded Plan limit before allocation. A Plan with no repeated catalog, such as a single-build Plan,
+saves nothing: its encoded carrier can exceed the bound even when its canonical bytes fit. Such a
+Plan remains readable in canonical form, but carrier generation refuses it until its size is reduced.
+The bound raise is independent. A canonical-schema reduction
+is deferred and revisited only if expanded Plans approach that raised limit. This storage contract
+does not establish external execution of the compact carrier.
+
 The root and stored JSON objects are refreshable Plan data. Plan and step paths stay stable; catalog
 variants retain content addresses. Runtime Plan records are bundle-scoped, allowing a nightly refresh
 beside an unchanged production bundle. Static shared records still require coordinated owner updates.

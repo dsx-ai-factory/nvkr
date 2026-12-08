@@ -6,6 +6,7 @@ package qualification
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"path"
 	"regexp"
@@ -250,10 +251,6 @@ func RenderWorkflows(ctx context.Context, plan *factory.Plan, policy lifecycle.Q
 	if err != nil {
 		return nil, err
 	}
-	planDigest, err := plan.Digest()
-	if err != nil {
-		return nil, err
-	}
 	policyDigest, err := policy.Digest()
 	if err != nil {
 		return nil, err
@@ -362,7 +359,7 @@ func RenderWorkflows(ctx context.Context, plan *factory.Plan, policy lifecycle.Q
 		members = append(members, factory.GeneratedMember{Path: name, SHA256: pipeline.FileDigest(raw), Mode: 0o644})
 	}
 	sort.Slice(members, func(i, j int) bool { return members[i].Path < members[j].Path })
-	return &GeneratedWorkflows{files: files, manifest: qualificationManifest{SchemaVersion: qualificationGeneratedSchema, PlanDigest: planDigest, PolicyDigest: policyDigest, ProducerWorkflow: policy.Source.Workflow, QualificationWorkflow: policy.QualificationWorkflow, SmokeWorkflow: policy.Smoke.Workflow, Members: members}}, nil
+	return &GeneratedWorkflows{files: files, manifest: qualificationManifest{SchemaVersion: qualificationGeneratedSchemaV2, PolicyDigest: policyDigest, ProducerWorkflow: policy.Source.Workflow, QualificationWorkflow: policy.QualificationWorkflow, SmokeWorkflow: policy.Smoke.Workflow, Members: members}}, nil
 }
 
 // qualificationOutcomeUpload keeps the qualify step's outcome whatever its result;
@@ -448,6 +445,13 @@ func (bundle *GeneratedWorkflows) manifestBytes() ([]byte, error) {
 	raw, err := canonical.Marshal(bundle.manifest)
 	if err != nil {
 		return nil, e.Wrap(e.CodeInternal, err, "encoding qualification ownership manifest")
+	}
+	if bundle.manifest.SchemaVersion == qualificationGeneratedSchemaV2 {
+		var indented bytes.Buffer
+		if err := json.Indent(&indented, raw, "", "  "); err != nil {
+			return nil, e.Wrap(e.CodeInternal, err, "indenting qualification ownership manifest")
+		}
+		raw = indented.Bytes()
 	}
 	return append(raw, '\n'), nil
 }

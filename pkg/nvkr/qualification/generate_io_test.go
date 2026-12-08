@@ -6,6 +6,7 @@ package qualification
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"maps"
 	"os"
 	"path/filepath"
@@ -19,6 +20,19 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 )
+
+func qualificationManifestFixture(t *testing.T, manifest qualificationManifest) []byte {
+	t.Helper()
+	raw, err := canonical.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := json.Indent(&out, raw, "", "  "); err != nil {
+		t.Fatal(err)
+	}
+	return append(out.Bytes(), '\n')
+}
 
 func TestQualificationGeneratedOwnerAndRuntime(t *testing.T) {
 	bundle, policy := generationBundle(t)
@@ -202,11 +216,7 @@ func TestQualificationGeneratedManifestRejectsAmbiguity(t *testing.T) {
 			m := b.manifest
 			m.Members = append(m.Members[:0:0], m.Members...)
 			tc.edit(&m)
-			raw, err := canonical.Marshal(m)
-			if err != nil {
-				t.Fatal(err)
-			}
-			writeQualificationTestFile(t, root, QualificationManifestPath, append(raw, '\n'))
+			writeQualificationTestFile(t, root, QualificationManifestPath, qualificationManifestFixture(t, m))
 			requireCode(t, CheckGeneratedPolicy(t.Context(), root, p), e.CodePipelineDrift)
 			requireCode(t, WriteWorkflows(t.Context(), root, b), e.CodePipelineDrift)
 		})
@@ -231,20 +241,9 @@ func TestQualificationGeneratedRecovery(t *testing.T) {
 		}},
 		{"stale prior manifest", func(t *testing.T, r string, b *GeneratedWorkflows) {
 			mustWriteQualification(t, r, b)
-			var manifest qualificationManifest
-			raw, err := b.manifestBytes()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := canonical.UnmarshalExact(bytes.TrimSuffix(raw, []byte{'\n'}), &manifest); err != nil {
-				t.Fatal(err)
-			}
+			manifest := b.manifest
 			manifest.PolicyDigest = "sha256:" + strings.Repeat("e", 64)
-			raw, err = canonical.Marshal(manifest)
-			if err != nil {
-				t.Fatal(err)
-			}
-			writeQualificationTestFile(t, r, QualificationManifestPath, append(raw, '\n'))
+			writeQualificationTestFile(t, r, QualificationManifestPath, qualificationManifestFixture(t, manifest))
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

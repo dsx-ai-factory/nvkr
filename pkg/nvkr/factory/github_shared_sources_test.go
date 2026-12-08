@@ -142,7 +142,7 @@ func TestGitHubSharedSourcesKeepConsumerAdmission(t *testing.T) {
 		vendor   string
 		platform string
 	}]int{}
-	fetches := 0
+	fetches, preparedFetches := 0, 0
 	fetchJobs := map[string]bool{}
 	for _, node := range ordered {
 		if node.Kind != NodeFetch || !irProjectedNode(node) {
@@ -153,6 +153,13 @@ func TestGitHubSharedSourcesKeepConsumerAdmission(t *testing.T) {
 		_, instruction, err := plan.producerInstruction(node)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if instruction.SourcePreparation != nil {
+			preparedFetches++
+			if _, shared := seeds[node.ID]; shared {
+				t.Fatalf("prepared source %s must acquire independently", node.ID)
+			}
+			continue
 		}
 		key := pin{instruction.Repo, instruction.Commit, instruction.TreeHash}
 		vendor, err := ir.VendorSpecIdentity(instruction.VendorCmd, instruction.VendorImage)
@@ -207,12 +214,15 @@ func TestGitHubSharedSourcesKeepConsumerAdmission(t *testing.T) {
 			t.Fatalf("%+v has %d vendor owners", key, count)
 		}
 	}
-	if len(networkOwners) >= fetches || len(closureOwners) >= fetches {
+	if preparedFetches != 7 {
+		t.Fatalf("maintained NICo selection has %d prepared fetches, want 7", preparedFetches)
+	}
+	if len(networkOwners) >= fetches-preparedFetches || len(closureOwners) >= fetches-preparedFetches {
 		t.Fatal("fixture does not share source and vendor work")
 	}
-	// Require fewer than half as many fetch jobs as logical fetches. The current
-	// Plan uses 35 jobs for 95 fetches; this permits growth but catches partial loss
-	// of sharing without tying the bound to unrelated operation jobs.
+	// Require fewer than half as many fetch jobs as logical fetches, including
+	// independently acquired prepared sources. This catches lost sharing without
+	// coupling the bound to unrelated operation jobs.
 	if 2*len(fetchJobs) >= fetches || carriers >= fetches {
 		t.Fatalf("sharing regressed maintained scheduling: %d fetch jobs, %d source carriers for %d fetches", len(fetchJobs), carriers, fetches)
 	}
