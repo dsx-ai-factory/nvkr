@@ -6,12 +6,13 @@
 # target to run and every component each target needs, so this script reads that one document, the
 # node image entries, and the subject the dispatch named, checks them against each other, and
 # writes what the later jobs read. The plan and the entries are descriptions: this script issues no
-# authority, and nothing in it shows that the release the plan names was authenticated. Until NVKR
-# generates the plan after authenticating a release, a person writes it, and the result carries
-# qualificationAuthority "none" through the lane.
+# authority, and nothing in it shows that the release the plan names was authenticated. The workflow
+# generates the plan inside its own run with `nvkr release validation-plan`, which authenticates the
+# release first, and passes the targets it selected here. The script checks the shape and the pins,
+# and the result carries qualificationAuthority "none" through the lane.
 #
-#   hardware-e2e-plan.sh [--allow-node-image-version-skew] [--harness-commit COMMIT] --subject-commit COMMIT --subject-version VERSION \
-#       PLAN OUTPUTS OUT
+#   hardware-e2e-plan.sh [--allow-node-image-version-skew] [--harness-commit COMMIT] [--producer-run-id ID] \
+#       --subject-commit COMMIT --subject-version VERSION PLAN OUTPUTS OUT
 #
 # PLAN is the plan, schema nvkr.dev/validation-plan/v1: one JSON document with release.reference, the
 # release the plan describes, and one target per stream. Each target is self-contained: its suite, its
@@ -49,7 +50,12 @@
 # tag such as v0.24.0-beta.12. Both are required. --harness-commit COMMIT, a full lower-case 40-hex
 # commit, names the harness checkout the suite runs from, and is the subject commit when omitted.
 #
-# OUTPUTS is the node image manifest, one entry for each of os-image-amd64 and os-image-arm64. The plan
+# OUTPUTS is the node image manifest, or "-" with --producer-run-id ID when the release published the images
+# and the lane fetches each itself: the script then writes one entry per node image whose source is the plan's
+# own release (nvkr-release, at the version the plan names for that image) and whose verification is http-get.
+# ID is the publication run that produced the release, a whole number. A real manifest is still read from a
+# file, which is the only way to cite an s3-readback, and --producer-run-id is refused with one. A manifest has
+# one entry for each of os-image-amd64 and os-image-arm64. The plan
 # says where a node image is served and the sha256 of its bytes (url and payloadDigest), so the entry
 # says what the plan does not: where the image came from and the NVKE version it was built at, and how
 # its bytes are checked before a machine is taken. An entry may repeat the url and sha256 a publication
@@ -90,17 +96,18 @@ umask 077
 
 fail() { printf 'nvkr: [%s] %s\n' "$1" "$2" >&2; exit "$3"; }
 usage() {
-  fail NVKR-E-USAGE 'hardware-e2e-plan.sh [--allow-node-image-version-skew] --subject-commit COMMIT --subject-version VERSION PLAN OUTPUTS OUT' 2
+  fail NVKR-E-USAGE 'hardware-e2e-plan.sh [--allow-node-image-version-skew] [--harness-commit COMMIT] [--producer-run-id ID] --subject-commit COMMIT --subject-version VERSION PLAN OUTPUTS OUT' 2
 }
 
 allow_skew=false harness_given=false
-subject_commit='' subject_version='' harness_commit=''
+subject_commit='' subject_version='' harness_commit='' producer_run_id=''
 while [[ ${1:-} == -* ]]; do
   case $1 in
     --allow-node-image-version-skew) [[ $allow_skew == false ]] || usage; allow_skew=true; shift ;;
     --subject-commit) [[ $# -ge 2 && -z $subject_commit ]] || usage; subject_commit=$2; shift 2 ;;
     --subject-version) [[ $# -ge 2 && -z $subject_version ]] || usage; subject_version=$2; shift 2 ;;
     --harness-commit) [[ $# -ge 2 && $harness_given == false ]] || usage; harness_given=true; harness_commit=$2; shift 2 ;;
+    --producer-run-id) [[ $# -ge 2 && -z $producer_run_id ]] || usage; producer_run_id=$2; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -114,7 +121,16 @@ plan=$1 outputs=$2 out=$3
 [[ $subject_version =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] ||
   fail NVKR-E-USAGE '--subject-version must be a version tag such as v0.24.0-beta.12' 2
 command -v jq >/dev/null || fail NVKR-E-ENGINE-CAPABILITY 'missing jq' 29
-for input in "$plan" "$outputs"; do
+if [[ $outputs == - ]]; then
+  [[ $producer_run_id =~ ^[1-9][0-9]{0,19}$ ]] ||
+    fail NVKR-E-USAGE '"-" for the node image manifest needs --producer-run-id, the publication run, a whole number' 2
+  inputs_to_check=("$plan")
+else
+  [[ -z $producer_run_id ]] ||
+    fail NVKR-E-USAGE '--producer-run-id goes with "-" for the node image manifest, and a manifest file carries its own producerRunId' 2
+  inputs_to_check=("$plan" "$outputs")
+fi
+for input in "${inputs_to_check[@]}"; do
   [[ -f $input && ! -L $input ]] || fail NVKR-E-USAGE "input is not a regular file: $input" 2
 done
 
@@ -146,6 +162,8 @@ image_slots='["os-image-amd64","os-image-arm64"]'
 read -r -d '' defs <<'JQ' || true
 def keys_are($want): type == "object" and (keys == ($want | sort));
 def keys_within($allowed): type == "object" and (keys | all(. as $k | $allowed | index($k) != null));
+def has_all($required): . as $o | $required | all(. as $k | $o | has($k));
+def digest: type == "string" and test("^sha256:[0-9a-f]{64}$");
 def ref: type == "string" and test("^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?(/[a-z0-9._-]+)+@sha256:[0-9a-f]{64}$");
 def path: sub("@sha256:[0-9a-f]{64}$"; "") | split("/");
 def tag: type == "string" and test("^v[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?$");
@@ -169,9 +187,10 @@ jq -e "$defs"'
     and .executor == "nvke-e2e-gotest"
     and (.inputs | keys_are(["capabilities","components","suite","testEnv","testOrigin","testParams"]))
     and .inputs.suite == "nvke/e2e"
-    and (.inputs.testOrigin | keys_within(["commit","repo","tag","treeHash"]) and has("commit") and has("repo")
+    and (.inputs.testOrigin | keys_within(["commit","component","repo","tag","treeHash"]) and has_all(["commit","repo","treeHash"])
          and (.repo | type == "string" and length > 0) and (.commit | type == "string" and test("^[0-9a-f]{40}$"))
-         and ((.tag // "x") | type == "string") and ((.treeHash // "x") | type == "string"))
+         and (.treeHash | type == "string" and test("^[0-9a-f]{40}$"))
+         and ((.tag // "x") | type == "string") and ((.component // "x") | type == "string"))
     and (.inputs.testEnv | type == "string" and test("^[A-Za-z0-9._-]+$"))
     and (.inputs.capabilities | keys_are(["arch","gpu","kube","provider","ubuntu"])
          and all(.[]; type == "string" and length > 0) and (.arch == "amd64" or .arch == "arm64"))
@@ -179,9 +198,9 @@ jq -e "$defs"'
          and all(.[]; type == "string" and length > 0)
          and ((.tenantWorkers // "1") | test("^[1-9][0-9]*$"))
          and ((.suiteTimeoutMinutes // "1") | test("^[1-9][0-9]*$")))
-    and (.source | keys_within(["combination","planDigest","planner"]) and .planner == "nvke-qualify"
+    and (.source | keys_within(["combination","planner","plannerPlanDigest"]) and .planner == "nvke-qualify"
          and (.combination | type == "string" and test("^[A-Za-z0-9._-]+$"))
-         and (if has("planDigest") then (.planDigest | type == "string" and test("^sha256:[0-9a-f]{64}$")) else true end))))
+         and (if has("plannerPlanDigest") then (.plannerPlanDigest | digest) else true end))))
   and ((.targets | map(.id) | length) == (.targets | map(.id) | unique | length))
   and ((.targets | map([.source.combination, .inputs.testEnv]) | length) == (.targets | map([.source.combination, .inputs.testEnv]) | unique | length))' "$plan" >/dev/null ||
   fail NVKR-E-UNSUPPORTED 'the plan is not a nvkr.dev/validation-plan/v1 document with unique nvke-e2e-gotest targets for the nvke/e2e suite, qualificationAuthority none and only the fields this lane reads' 13
@@ -194,15 +213,22 @@ missing=$(jq -r --argjson known "$components" '[.targets[] | . as $t | $known | 
 jq -e --argjson known "$components" "$defs"'
   .targets | all(.inputs.components | to_entries | all(
     .key as $name | .value as $c | $known[$name] as $kind
-    | if $kind == "release" then ($c | keys_are(["origin","reference","version"]) and .origin == "release" and (.reference | type == "string") and (.version | tag))
+    | if $kind == "release" then ($c | keys_within(["origin","payloadDigest","reference","version"]) and has_all(["origin","reference","version"])
+        and .origin == "release" and (.reference | type == "string") and (.version | tag) and ((.payloadDigest // "sha256:0000000000000000000000000000000000000000000000000000000000000000") | digest))
       elif $kind == "image" then ($c | keys_are(["origin","payloadDigest","reference","url","version"]) and .origin == "release" and (.reference | type == "string")
         and (.version | tag) and (.payloadDigest | type == "string" and test("^sha256:[0-9a-f]{64}$"))
         and (.url | https_url and test("\\.qcow2$")))
-      elif $kind == "resolved-version" then ($c | keys_are(["origin","version"]) and (.origin == "resolved" or .origin == "override") and (.version | if $name == "os-image" then tag else plain_version end))
+      elif $kind == "resolved-version" then ($c | keys_are(["origin","version"])
+        and (if $name == "os-image" then (.origin == "release" or .origin == "resolved" or .origin == "override") else (.origin == "resolved" or .origin == "override") end)
+        and (.version | if $name == "os-image" then tag else plain_version end))
       elif $kind == "resolved-url" then ($c | keys_are(["origin","url"]) and (.origin == "resolved" or .origin == "override") and (.url | https_url))
-      elif $kind == "declared-version" then ($c | keys_are(["origin","version"]) and (.origin == "declared" or .origin == "override") and (.version | plain_version))
+      elif $kind == "declared-version" then ($c | keys_are(["origin","version"]) and (.origin == "declared" or .origin == "resolved" or .origin == "override") and (.version | plain_version))
       else false end))' "$plan" >/dev/null ||
-  fail NVKR-E-UNSUPPORTED 'a component has fields, an origin or a value its kind does not allow: release components need origin release with a version and a reference (an override is refused on one), node images also a url to a .qcow2 and a payloadDigest, bootloaders an https url, and declared and resolved versions their own origin or an override' 13
+  fail NVKR-E-UNSUPPORTED 'a component has fields, an origin or a value its kind does not allow: release components need origin release with a version and a reference, and may carry a payloadDigest (an override is refused on one), node images also a url to a .qcow2 and a payloadDigest, bootloaders an https url, os-image a tag from the release, a resolved value or an override, and the other versions their own origin or an override' 13
+
+# A target's test origin may name the component it came from, and that component must be one of the target's.
+jq -e '.targets | all(.inputs as $in | ($in.testOrigin.component // null) as $named | $named == null or ($in.components | has($named)))' "$plan" >/dev/null ||
+  fail NVKR-E-UNSUPPORTED "a target's testOrigin names a component the target does not list" 13
 
 # 3. Every reference is pinned by digest, in the release's namespace, and names the product, not a metadata root.
 jq -e --argjson known "$components" "$defs"'
@@ -229,7 +255,7 @@ off=$(jq -r --arg version "$subject_version" '
 # when the harness is at that commit. A plan that takes its tests from another source describes another run.
 elsewhere=$(jq -r --arg commit "$harness_commit" --arg version "$subject_version" --arg subject "$subject_commit" '
   [.targets[] | select(.inputs.testOrigin.commit != $commit
-        or ((.inputs.testOrigin.tag // $version) != $version)
+        or (((.inputs.testOrigin.tag // $version) | sub("^.*/"; "")) != $version)
         or ((.inputs.testOrigin | has("tag")) and $commit != $subject))
    | "\(.id): \(.inputs.testOrigin.commit) \(.inputs.testOrigin.tag // "")"] | join(", ")' "$plan")
 [[ -z $elsewhere ]] || fail NVKR-E-VERIFY-FAILED "the plan's tests do not come from the harness at $harness_commit ($subject_version, subject $subject_commit): $elsewhere" 22
@@ -239,7 +265,18 @@ jq -e --argjson slots "$image_slots" '
   . as $p | $slots | all(. as $slot | [$p.targets[].inputs.components[$slot] | [.reference, .url, .payloadDigest, .version]] | unique | length == 1)' "$plan" >/dev/null ||
   fail NVKR-E-UNSUPPORTED 'the targets name different node images (reference, url, payload digest or version) for one slot, and one manifest entry serves them all' 13
 
-# 6. The node image manifest: exact slots, HTTPS images, a source and a verification for each.
+# 6. The node image manifest: exact slots, HTTPS images, a source and a verification for each. With "-" the
+# manifest is the plan's own release, fetched by the lane, and is derived from the plan that was just checked.
+if [[ $outputs == - ]]; then
+  derived=$(mktemp)
+  trap 'rm -f -- "$derived"' EXIT
+  jq -n --argjson slots "$image_slots" --slurpfile p "$plan" --arg run "$producer_run_id" '
+    {schema: "nvkr.dev/hardware-e2e-outputs/v1", producerRunId: $run,
+     outputs: ($slots | map({key: ., value: {
+       source: {kind: "nvkr-release", version: $p[0].targets[0].inputs.components[.].version, reference: ("oci://" + $p[0].release.reference)},
+       verification: {method: "http-get"}}}) | from_entries)}' >"$derived"
+  outputs=$derived
+fi
 jq -e -s 'length == 1 and (.[0] | type == "object")' "$outputs" >/dev/null 2>&1 ||
   fail NVKR-E-USAGE 'the node image manifest is not exactly one JSON object' 2
 jq -e '.schema == "nvkr.dev/hardware-e2e-outputs/v1" and (.producerRunId | type == "string" and test("^[1-9][0-9]{0,19}$"))

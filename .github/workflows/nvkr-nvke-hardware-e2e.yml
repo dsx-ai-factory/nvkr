@@ -4,19 +4,23 @@
 name: NVKR NVKE hardware E2E
 
 # Runs NVKE's hardware site-controller suite on real hardware, from an NVKE checkout at a
-# pinned harness commit, against an NVKR validation plan (ADR-18). The plan is a committed document that
-# names a Release's components and one target per run; the job spins up one leg per target. Nothing here
+# pinned harness commit, against an NVKR validation plan (ADR-18, ADR-32). The plan is generated inside this
+# run by `nvkr release validation-plan`, which authenticates the Release the dispatch names and resolves its
+# components; the dispatch then selects the targets to run, and the job spins up one leg per target. The plan is
+# never committed, because its origins mean something only while it stays in the run that checked the release. Nothing here
 # qualifies, gates or releases anything: the run records a summary whose qualificationAuthority is "none",
 # and the final job refuses to pass unless that summary meets its contract.
 #
 # The subject is named by two required inputs, with no default: the NVKE commit and the version tag at it.
-# The plan names where its tests come from (testOrigin), and the intake step refuses a plan whose tests are
-# at another commit or tag than the dispatch's, or whose release components name another version.
+# The plan names where its tests come from (testOrigin), read from the Release's SBOMs, and the intake step
+# refuses a plan whose tests are at another commit or tag than the dispatch's, or whose release components
+# name another version. The interim imager bootloaders are not Release outputs, so the dispatch supplies
+# their URLs as planner overrides and the plan records them with origin "override", which the run summary lists.
 #
 # What the node runs is what the plan's targets name: the controller, capi-provisioned and nvkectl NVKR
 # built, pulled by digest from the Release the plan names, and the node image the plan serves at an https
-# url with the payloadDigest of its bytes, checked by the method the node image manifest names for it
-# before any machine is taken. A node image
+# url with the payloadDigest of its bytes, checked by http-get from the runner, or by the s3-readback an
+# optional node image manifest cites, before any machine is taken. A node image
 # from an NVKR release is NVKR-built. One another CI run published, such as an NVKE release image, is not,
 # and the summary says so. The deploy path, the imager EFI and the site profiles are NVKE's. Each target
 # holds two CPU machines and one GPU machine for about an hour on the hardware site NVKE's own lanes use.
@@ -40,14 +44,34 @@ name: NVKR NVKE hardware E2E
         description: The NVKE version tag at that commit, such as v0.24.0-beta.12. The plan's release components must name this version.
         type: string
         required: true
-      plan:
-        description: A path under inputs/qualification/ to the NVKR validation plan. One leg runs for each of its targets.
+      release:
+        description: The immutable Release root to plan against, repository@sha256:digest, in the ghcr.io/dsx-ai-factory/ namespace. The plan job authenticates it under the qualification policy.
         type: string
         required: true
+      qualification-policy:
+        description: A path under inputs/policies/ to the qualification policy that authenticates the Release.
+        type: string
+        default: inputs/policies/nvke-composite-qualification.yaml
+      targets:
+        description: The plan target ids to run, comma-separated, such as e2e/forge-l40s-amd64-ubuntu-24.04-kube-1.36. The planner names every stream its policy lists, and only these run.
+        type: string
+        required: true
+      bootloader-amd64-url:
+        description: The https URL the amd64 imager EFI is fetched from, recorded as a planner override. Empty keeps the planner's declared bootloader.
+        type: string
+        default: https://d1veq6e8nuk2fy.cloudfront.net/nke-isos/qcow/efi/x86_64/2026-06-25/1782410681/qcow-imager.efi
+      bootloader-arm64-url:
+        description: The https URL the arm64 imager EFI is fetched from, recorded as a planner override. Empty keeps the planner's declared bootloader.
+        type: string
+        default: https://d1veq6e8nuk2fy.cloudfront.net/nke-isos/qcow/efi/aarch64/2026-06-02/1780426029/qcow-imager.efi
+      producer-run-id:
+        description: The publication run that produced the Release, a whole number. Required unless outputs-manifest is given.
+        type: string
+        default: ''
       outputs-manifest:
-        description: A path under inputs/qualification/ to the producer's node image manifest.
+        description: Optional. A path under inputs/qualification/ to a node image manifest, the way to cite an s3-readback. Empty means each node image is fetched over http-get and producer-run-id is required.
         type: string
-        required: true
+        default: ''
       stage:
         description: provision stops at a booted node, bootstrap adds Kubernetes, deployment adds the NVKE stack, full adds a tenant and every check.
         type: choice
@@ -87,15 +111,22 @@ jobs:
     if: github.repository == 'dsx-ai-factory/nvkr'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # packages: read pulls the Release root and its signatures from ghcr.io. Nothing here writes.
     permissions:
       contents: read
+      packages: read
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
       harness-commit: ${{ steps.commits.outputs.harness }}
       subject-commit: ${{ steps.commits.outputs.subject }}
       nvkr-sha256: ${{ steps.nvkr.outputs.sha256 }}
     env:
-      PLAN: ${{ inputs.plan }}
+      RELEASE: ${{ inputs.release }}
+      POLICY: ${{ inputs.qualification-policy }}
+      TARGETS: ${{ inputs.targets }}
+      BOOTLOADER_AMD64: ${{ inputs.bootloader-amd64-url }}
+      BOOTLOADER_ARM64: ${{ inputs.bootloader-arm64-url }}
+      PRODUCER_RUN_ID: ${{ inputs.producer-run-id }}
       MANIFEST: ${{ inputs.outputs-manifest }}
       SUBJECT_COMMIT_INPUT: ${{ inputs.subject-commit }}
       SUBJECT_VERSION: ${{ inputs.subject-version }}
@@ -123,10 +154,25 @@ jobs:
               die "a real run starts from refs/heads/main, not $REF"
             [ "$RUN_ATTEMPT" = 1 ] || die "re-running jobs would mix two attempts; dispatch a new run"
           fi
-          [[ "$PLAN" =~ ^inputs/qualification/[A-Za-z0-9._-]+\.json$ ]] ||
-            die "plan must be a .json file directly under inputs/qualification/"
-          [[ "$MANIFEST" =~ ^inputs/qualification/[A-Za-z0-9._-]+\.json$ ]] ||
-            die "outputs-manifest must be a .json file directly under inputs/qualification/"
+          # The Release must be in NVKR's own namespace, so a plan cannot be generated from a root published elsewhere.
+          [[ "$RELEASE" =~ ^ghcr\.io/dsx-ai-factory/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]] ||
+            die "release must be an immutable ghcr.io/dsx-ai-factory/ reference pinned by @sha256 digest"
+          [[ "$POLICY" =~ ^inputs/policies/[A-Za-z0-9._-]+\.yaml$ ]] ||
+            die "qualification-policy must be a .yaml file directly under inputs/policies/"
+          [[ "$TARGETS" =~ ^e2e/[A-Za-z0-9._-]+(,e2e/[A-Za-z0-9._-]+)*$ ]] ||
+            die "targets must be comma-separated plan target ids shaped e2e/NAME, with no spaces"
+          for url in "$BOOTLOADER_AMD64" "$BOOTLOADER_ARM64"; do
+            [ -z "$url" ] || [[ "$url" =~ ^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?/[A-Za-z0-9._~%+=/-]+$ ]] ||
+              die "a bootloader url must be a plain https URL with a lower-case host, no credentials, no query and no fragment"
+          done
+          if [ -n "$MANIFEST" ]; then
+            [[ "$MANIFEST" =~ ^inputs/qualification/[A-Za-z0-9._-]+\.json$ ]] ||
+              die "outputs-manifest must be a .json file directly under inputs/qualification/"
+            [ -z "$PRODUCER_RUN_ID" ] || die "producer-run-id goes with the http-get path only; a manifest carries its own producerRunId"
+          else
+            [[ "$PRODUCER_RUN_ID" =~ ^[1-9][0-9]{0,19}$ ]] ||
+              die "without an outputs-manifest, producer-run-id must be the publication run's number"
+          fi
 
       - name: Check out NVKR
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -145,7 +191,7 @@ jobs:
           harness="${HARNESS_INPUT:-$subject}"
           [[ "$harness" =~ ^[0-9a-f]{40}$ ]] || die "harness-commit must be empty or a full lower-case 40-hex commit"
           printf 'subject=%s\nharness=%s\n' "$subject" "$harness" >> "$GITHUB_OUTPUT"
-          printf 'Subject %s at %s, harness %s, plan %s\n' "$SUBJECT_VERSION" "$subject" "$harness" "$PLAN" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Subject %s at %s, harness %s, release %s, targets %s\n' "$SUBJECT_VERSION" "$subject" "$harness" "$RELEASE" "$TARGETS" >> "$GITHUB_STEP_SUMMARY"
 
       # Every tag and the history behind it: the deploy path is exported from the subject commit's tree.
       - name: Check out the NVKE harness
@@ -202,10 +248,62 @@ jobs:
           go build -trimpath -ldflags '-X main.version=dev -X main.commit=unknown' -o "$GITHUB_WORKSPACE/nvkr-bin/nvkr" ./cmd/nvkr
           printf 'sha256=%s\n' "$(sha256sum "$GITHUB_WORKSPACE/nvkr-bin/nvkr" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
-      # Validates the plan and the node image manifest, refusing an unpinned reference, a release
+      # The cosign that authenticates the Release is installed here at the version and digest the qualification
+      # policy pins, so no tag is trusted. It is the Linux amd64 binary, the runner's own architecture.
+      - name: Install independently pinned cosign
+        env:
+          COSIGN_VERSION: 'v3.1.6'
+          COSIGN_ARCH: 'amd64'
+          COSIGN_DIGEST: 'sha256:318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6'
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/nvkr-plan-tools"
+          mkdir -m 0700 "$tools"
+          curl --proto '=https' --tlsv1.2 --fail --location --connect-timeout 10 --max-time 120 --retry 2 --output "$tools/cosign" "https://github.com/sigstore/cosign/releases/download/$COSIGN_VERSION/cosign-linux-$COSIGN_ARCH"
+          printf '%s  %s\n' "${COSIGN_DIGEST#sha256:}" "$tools/cosign" | sha256sum --check --strict -
+          chmod 0500 "$tools/cosign"
+          printf '%s\n' "$tools" >> "$GITHUB_PATH"
+
+      # Authenticates the Release under the policy, reads its signed outputs and SBOMs, and plans every stream the
+      # planners' policy names. The bootloaders are the interim imagers, which no Release output backs, so each is
+      # passed as a planner override and the plan records it with origin override. The plan is a description with
+      # qualificationAuthority none, and it stays inside this run.
+      - name: Generate the validation plan
+        env:
+          NVKR_GITHUB_TOKEN: ${{ github.token }}
+          NVKR_REGISTRY: ghcr.io
+          NVKR_REGISTRY_USER: ${{ github.actor }}
+          NVKR_REGISTRY_PASSWORD: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          overrides=()
+          if [ -n "$BOOTLOADER_AMD64" ]; then overrides+=("os-image-bootloader-amd64=$BOOTLOADER_AMD64"); fi
+          if [ -n "$BOOTLOADER_ARM64" ]; then overrides+=("os-image-bootloader-arm64=$BOOTLOADER_ARM64"); fi
+          vars=()
+          if [ "${#overrides[@]}" -gt 0 ]; then
+            joined="$(IFS=,; printf '%s' "${overrides[*]}")"
+            vars+=(--planner-var "nvke-qualify.overrides=$joined")
+          fi
+          mkdir generated
+          "$GITHUB_WORKSPACE/nvkr-bin/nvkr" release validation-plan \
+            --reference "$RELEASE" \
+            --qualification-policy "nvkr/$POLICY" \
+            --planners nvkr/inputs/testing/planners \
+            --ui plain \
+            ${vars[@]+"${vars[@]}"} \
+            --plan-out generated/validation-plan.json
+          jq -r '.targets[].id' generated/validation-plan.json | sed 's/^/planned: /'
+
+      # The planner names every stream its policy lists, including streams this workflow holds no credentials for.
+      # Only the targets the dispatch names are kept, and a name the plan does not hold is refused.
+      - name: Select the targets to run
+        run: nvkr/scripts/hardware-e2e-select.sh generated/validation-plan.json "$TARGETS" generated/selected-plan.json
+
+      # Validates the selected plan and the node image manifest, refusing an unpinned reference, a release
       # component of another version than the dispatch's and a node image the lane cannot fetch. It
       # writes the plan, the record of what the manifest supplied, and the plan in the shape NVKE's
-      # harness reads, so the harness's own matrix and stream steps decide what a stream is.
+      # harness reads, so the harness's own matrix and stream steps decide what a stream is. With no manifest
+      # it derives one from the plan's own Release, fetched over http-get.
       - name: Read the plan
         env:
           SUBJECT: ${{ steps.commits.outputs.subject }}
@@ -214,9 +312,15 @@ jobs:
           set -euo pipefail
           flags=()
           if [ "$SKEW" = true ]; then flags+=(--allow-node-image-version-skew); fi
+          if [ -n "$MANIFEST" ]; then
+            manifest="nvkr/$MANIFEST"
+          else
+            manifest=-
+            flags+=(--producer-run-id "$PRODUCER_RUN_ID")
+          fi
           nvkr/scripts/hardware-e2e-plan.sh ${flags[@]+"${flags[@]}"} \
             --subject-commit "$SUBJECT" --harness-commit "$HARNESS" --subject-version "$SUBJECT_VERSION" \
-            "nvkr/$PLAN" "nvkr/$MANIFEST" plan-out
+            generated/selected-plan.json "$manifest" plan-out
 
       # One entry per target, amd64 first, with the job timeout the harness derives for it.
       - name: Build the matrix
@@ -233,6 +337,15 @@ jobs:
         with:
           name: nvkr-hardware-e2e-plan-${{ github.run_id }}
           path: plan-out
+          if-no-files-found: error
+          retention-days: 30
+
+      # What the planner produced before the selection, for the reviewer who wants the streams that did not run.
+      - name: Upload the generated plan
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nvkr-hardware-e2e-generated-plan-${{ github.run_id }}
+          path: generated/validation-plan.json
           if-no-files-found: error
           retention-days: 30
 

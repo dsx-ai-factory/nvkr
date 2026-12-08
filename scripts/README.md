@@ -109,36 +109,42 @@ The [NVKE hardware E2E](../.github/workflows/nvkr-nvke-hardware-e2e.yml) workflo
 `make test`) replace every external dependency (the hardware site, a registry, an object store, the container engine)
 with a stand-in, so they show what the scripts and checks do with the inputs the stand-ins give them. Whether the real
 services behave as the stand-ins do is a question only a recorded run answers;
-the [ADR-18 reconciliation row](../docs/adr/reconciliation/adr-18.md) says which runs exist.
+[ADR-18](../docs/adr/0018-pipeline-ir-and-ci-adapter-emission.md) states the status of the hardware workflow and which runs exist.
 
 ### How a run flows
 
-A person dispatches the workflow with the NVKE commit, the version tag at it, the plan, the node image manifest and
-the stage. The plan is the output of `nvkr validate --plan`: the Release it describes and one target per
-architecture. Each target names where its tests come from, its components (each with an origin of `release`,
-`declared`, `resolved` or `override`) and, for each node image, the `url` it is served at and the `payloadDigest`
-of its bytes. The node image publisher workflow puts an image at that url, under a key that holds its SHA-256.
+A person dispatches the workflow with the NVKE commit, the version tag at it, the Release root to plan against, the
+qualification policy that authenticates it, the plan target ids to run, the publication run that produced the
+Release (or a node image manifest) and the stage. The plan job generates the plan inside the run with
+`nvkr release validation-plan`: the Release it describes and one target per stream the planners' policy names. The
+plan is never committed. Each target names where its tests come from, its components (each with an origin of
+`release`, `declared`, `resolved` or `override`) and, for each node image, the `url` it is served at and the
+`payloadDigest` of its bytes. The interim imager bootloaders are not Release outputs, so the dispatch's
+`bootloader-*-url` inputs reach the planner as overrides. The node image publisher workflow puts an image at the
+node image url, under a key that holds its SHA-256.
 
 ```mermaid
 flowchart TD
-    PLAN[("Plan<br/>from nvkr validate --plan")]
-    MAN[("Node image manifest<br/>source and how to check each image")]
+    REL[("Release root<br/>and qualification policy")]
+    MAN[("Optional node image manifest<br/>or the publication run id")]
     PUB["Node image publisher workflow<br/>copies the image to the object store"]
     CDN[("Node image served at the plan's url")]
     PUB --> CDN
 
-    DISPATCH(["Person dispatches<br/>subject commit, version, plan, manifest, stage"])
-    PLAN --> DISPATCH
+    DISPATCH(["Person dispatches<br/>subject commit, version, release, targets, stage"])
+    REL --> DISPATCH
     MAN --> DISPATCH
 
     subgraph J1["Job 1: plan the run (no secrets)"]
         A1["Admit the dispatch<br/>real run only from main, first attempt"]
         A2["Check out NVKE's tests at the subject commit"]
         A3["Build nvkr once and keep its digest"]
+        A3b["nvkr release validation-plan<br/>authenticates the Release and plans every stream"]
+        A3c["Keep only the targets the dispatch names"]
         A4["Intake checks the plan and the manifest"]
         A5["Write the plan copy, the harness view<br/>and the substitution record"]
         A6["Build the matrix: one leg per target"]
-        A1 --> A2 --> A3 --> A4 --> A5 --> A6
+        A1 --> A2 --> A3 --> A3b --> A3c --> A4 --> A5 --> A6
     end
     DISPATCH --> J1
     A4 -. "coded error, no output" .-> STOP(["Run stops"])
@@ -170,7 +176,7 @@ flowchart TD
     D2 --> DONE(["Summary uploaded<br/>nothing signed, published or gated"])
 ```
 
-Job 1 takes no secret. Its intake script refuses, with a stable `NVKR-E-*` code and no partial output, a plan that has
+Job 1 takes no repository secret: it reads the Release with the run's own token, limited to reading packages. Its intake script refuses, with a stable `NVKR-E-*` code and no partial output, a plan that has
 other components than the suite is given, a release reference that is not pinned by digest, a release component of
 another version than the dispatch's, tests that come from another commit or tag, an `override` on a release component or
 a node image, or a manifest that disagrees with the plan. It writes the plan byte for byte, the targets in the shape
@@ -193,8 +199,14 @@ qualifies and gates nothing.
 (`go build -trimpath -o hwe2e ./internal/hwe2e`) and run the binary; no interpreter is involved. `hwe2e SUBCOMMAND -h`
 prints a subcommand's arguments, and each source file's header comment states its exit codes.
 
-`hardware-e2e-plan.sh [--allow-node-image-version-skew] [--harness-commit COMMIT] --subject-commit COMMIT --subject-version VERSION PLAN OUTPUTS OUT`
-is the intake for the plan job. `PLAN` is an NVKR validation plan (`nvkr.dev/validation-plan/v1`): the release it
+`hardware-e2e-select.sh PLAN TARGET_IDS OUT` keeps the targets the dispatch names from the generated plan. The
+planner lists every stream its policy names, including streams the workflow holds no credentials for, so a dispatch
+names the ids to run. The script refuses an empty or duplicated list and an id the plan does not hold (exit 41, with
+the ids it holds), and every kept target has the content the planner produced.
+
+`hardware-e2e-plan.sh [--allow-node-image-version-skew] [--harness-commit COMMIT] [--producer-run-id ID] --subject-commit COMMIT --subject-version VERSION PLAN OUTPUTS OUT`
+is the intake for the plan job. `PLAN` is an NVKR validation plan (`nvkr.dev/validation-plan/v1`), here the selected
+plan: the release it
 describes and one self-contained target per run, each with its suite, test environment, capabilities and components.
 Each target also names where its tests come from (`testOrigin`: repo, a full commit, an optional tag and tree hash).
 Each component carries an origin (`release`, `declared`, `resolved` or `override`), and the script accepts exactly the
@@ -204,7 +216,10 @@ An `override` is accepted only on a declared or resolved version or a bootloader
 or a node image. A release component's reference must be pinned by digest and name the
 exact release output in the repository the plan's release sits in, and its version must be the dispatch's version
 (exit 22); a missing component or node image is exit 41 and an unpinned reference exit 49. Every target's `testOrigin` must be at the harness commit (the subject's unless `--harness-commit` names
-another) and, when it names a tag, the dispatch's version, which only a harness at the subject can carry (exit 22). `OUTPUTS` is the node image manifest, narrowed to
+another) and, when it names a tag, the dispatch's version, which only a harness at the subject can carry (exit 22), and the tag may carry a monorepo module prefix. A release component may carry the `payloadDigest` the planner records, and `kube`
+and `cni-ovn` may be `resolved`. `OUTPUTS` is the node image manifest, or `-` with `--producer-run-id ID` for the images the plan's own
+release published and the lane fetches (the script derives one entry per image: source `nvkr-release` at the plan's version,
+verification `http-get`). A manifest file is the only way to cite an `s3-readback`, and it is refused beside `--producer-run-id`. A manifest is narrowed to
 the two node image entries: a source and a named verification, plus a `url` and `sha256` that are optional and must
 equal the plan's `url` and `payloadDigest` when given (exit 49) (`http-get`, or `s3-readback` citing the publication run and what it read back). The source is
 `nvkr-release` (an NVKR release digest, which must be the plan's release) or `ci-run` (another CI run's HTTPS URL, such
@@ -214,8 +229,8 @@ release's own image is at the release's version, which the plan check already ho
 (the plan byte for byte), `harness-plan.json` (the targets in the shape NVKE's harness reads, derived and read by
 nothing else) and `substitutions.json` (the subject, the plan's SHA-256, whether a node image is skewed, the overrides by target and
 component, and each node image's reference beside the plan's URL and payload SHA-256, its source and verification) into a fresh `OUT`. Failures carry the stable
-`NVKR-E-*` codes and leave no partial output. The plan is a description: nothing here authenticates the release it
-names.
+`NVKR-E-*` codes and leave no partial output. The plan is a description: the plan job's `nvkr release validation-plan`
+authenticates the release, and this script does not.
 
 - `hardware-e2e-matrix.sh HARNESS_SCRIPT HARNESS_PLAN PLAN` builds the matrix with NVKE's own `matrix` step on the
   derived plan and admits only streams of the harness's `forge` provider, amd64 before arm64. It adds the `target` each

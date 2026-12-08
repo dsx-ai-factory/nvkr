@@ -95,19 +95,18 @@ remains supported per the migration map. Other authoring and pin-set teaching fi
 
 ## NVKE hardware E2E plan
 
-`qualification/` holds the two documents a hardware E2E dispatch names, each added directly under it in a reviewed
-change: an NVKR validation plan (`nvkr.dev/validation-plan/v1`) and the node image manifest. Neither is committed yet. The
-plan names the Release it describes and one target per run; the NVKE hardware E2E workflow
-(`.github/workflows/nvkr-nvke-hardware-e2e.yml`) runs one leg for each target, and each target's `testOrigin` must
-be at the harness commit (the dispatch's `subject-commit` unless it names another) and, when it names a tag, at the dispatch's `subject-version`. Until `nvkr validate --plan` generates the plan from
-an authenticated Release, a person writes it, so its content is as trusted as its reviewer: the intake validates its
-shape, pins and versions, and nothing authenticates the Release it names. The plan is a description, not an authored
-Definition, and the run summary records its raw SHA-256.
+The NVKE hardware E2E workflow (`.github/workflows/nvkr-nvke-hardware-e2e.yml`) commits no plan. Its plan job generates
+the validation plan inside the run with `nvkr release validation-plan`, from the Release root the dispatch names,
+authenticated under a qualification policy in `policies/`, using the planners in
+[`testing/planners`](testing/planners/README.md). The plan is a description with no qualification authority, and it
+stays inside the run, because its origins mean something only while it does. The planner names every stream its
+policy lists, and the dispatch's `targets` input selects the ids to run, one leg for each.
 
-The plan carries each node image's served HTTPS `url` and the `payloadDigest` of its bytes. The node image manifest
-supplies what the plan does not: the source and the NVKE version the image was built at, and a verification,
-`http-get` or `s3-readback` with the publication run it cites. It may repeat the `url` and `sha256`, which must then
-equal the plan's. An `override` in the plan is a person's word and is listed in the run summary. `scripts/hardware-e2e-plan.sh` owns both schemas.
+The interim imager bootloaders are acquired by URL and are not Release outputs, so the dispatch's `bootloader-*-url`
+inputs reach the planner as overrides. The plan records them with origin `override`, and the run summary lists them. A
+dispatch may name a node image manifest under `qualification/` only to cite an `s3-readback`; without one it names
+the publication run that produced the Release, and each node image is fetched over `http-get`.
+`scripts/hardware-e2e-plan.sh` owns the manifest schema.
 
 ## Management-cluster inputs
 

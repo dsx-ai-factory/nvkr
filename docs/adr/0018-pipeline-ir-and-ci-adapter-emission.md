@@ -991,21 +991,27 @@ cannot gate an NVKR Release. Its run summary states `qualificationAuthority: "no
 the run unless the summary meets that contract.
 
 The suite runs from an NVKE checkout at the harness commit, against an NVKR validation plan
-(`nvkr.dev/validation-plan/v1`) that the dispatch names by path. The plan is a committed document that names the
-Release it describes and one self-contained target per run, with each component's origin (`release`, `declared`,
-`resolved` or `override`); the workflow runs one leg for each target, keyed by the target's id. Until
-`nvkr validate --plan` generates the plan from an authenticated Release, the plan is written by a person: the intake
-validates its shape, requires every release reference to be pinned by digest and to name the exact release output,
-and refuses a release component of another version than the dispatch's, but nothing authenticates the Release the
-plan names. The dispatch names the subject with two required inputs, a full commit and the version tag at it. Each
+(`nvkr.dev/validation-plan/v1`) that the plan job generates inside the run with `nvkr release validation-plan`
+(ADR-32) from the Release the dispatch names, authenticated under the qualification policy the dispatch names. The
+plan is never committed or stored beyond the run. It names the Release and one self-contained target per run, with
+each component's origin (`release`, `declared`, `resolved` or `override`). The planner lists every stream its
+policy names, including streams this workflow holds no credentials for, so the dispatch names the target ids to
+run and the plan job keeps only those; an id the plan does not hold is refused. The workflow runs one leg for each
+kept target, keyed by the target's id. The intake validates the kept plan's shape, requires every release
+reference to be pinned by digest and to name the exact release output, and refuses a release component of another
+version than the dispatch's. The Release authentication belongs to `nvkr`, and no external run has yet exercised
+it from this workflow; the intake's checks are contract-tested only. The dispatch names the subject with two
+required inputs, a full commit and the version tag at it. Each
 target names where its tests come from (`testOrigin`), and the intake refuses a plan whose tests are at another
 commit than the harness commit (the subject's unless the dispatch names another) or at another tag than the
 dispatch's version, and refuses a tag when the harness is not at the subject; that is the plan's own claim checked
 against the dispatch, not proof the Release's artifacts were built from that commit. An `override` is a person's word where nothing in the Release backs
 the value, so it is accepted only on a component that declares or resolves a version or a bootloader URL, never on
 a `release` component or a node image; the substitution record and the run summary list each one by target and
-component. The plan's raw SHA-256 is recorded in the summary; it is a description of the file's bytes, not a typed
-identity.
+component. The interim imager bootloaders are not Release outputs, so the dispatch supplies their URLs as planner
+overrides and the plan records them with origin `override`; nothing authenticates those bytes until an imager is a
+Release output with a payload digest. The selected plan's raw SHA-256 is recorded in the summary; it is a
+description of the file's bytes, not a typed identity.
 
 Each leg stages what its target names: the controller and capi-provisioned images pulled by digest, nvkectl pulled
 from the plan's Release with `nvkr release pull` using an executable the plan job built once and the legs check
@@ -1014,7 +1020,10 @@ against its digest, and the node image the plan serves. The plan gives a node im
 URL does not authenticate the bytes, the `payloadDigest` does. The node image manifest names, for each node image,
 how its bytes are checked before any machine is taken: fetched and hashed from the runner (`http-get`), or the
 read-back a publication run recorded (`s3-readback`), which the lane records without fetching and labels as not
-observed by its own run. A node image with no named method is refused. A `url` or `sha256` the manifest repeats must
+observed by its own run. A dispatch that gives no manifest file has the intake derive one from the plan's own
+Release: each image's source is that Release at the version the plan names, its verification is `http-get`, and the
+dispatch names the publication run that produced the Release. A manifest file is the only way to cite an
+`s3-readback`, and it carries its own producer run. A node image with no named method is refused. A `url` or `sha256` the manifest repeats must
 equal the plan's, or the intake refuses the run. The manifest also names each node image's source. An image whose source is an NVKR release is NVKR-built. An image whose source is another CI run, such as the
 NVKE run that published a release image, is recorded and summarized as not NVKR-built, and the run summary is
 refused if it claims otherwise in either direction. A node image another CI run published at another NVKE version than the subject's is

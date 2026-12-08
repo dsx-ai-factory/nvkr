@@ -167,10 +167,16 @@ func TestHardwareE2EWorkflowInputsAreExplicit(t *testing.T) {
 	for name, want := range map[string]hardwareE2EWorkflowInput{
 		"subject-commit":  {Type: "string", Required: true, Default: nil},
 		"subject-version": {Type: "string", Required: true, Default: nil},
-		"plan":            {Type: "string", Required: true, Default: nil},
-		"outputs-manifest": {
-			Type: "string", Required: true, Default: nil,
+		"release":         {Type: "string", Required: true, Default: nil},
+		"targets":         {Type: "string", Required: true, Default: nil},
+		"qualification-policy": {
+			Type: "string", Default: "inputs/policies/nvke-composite-qualification.yaml",
 		},
+		// The interim imagers are not Release outputs, so their URLs arrive as planner overrides.
+		"bootloader-amd64-url":          {Type: "string", Default: "https://d1veq6e8nuk2fy.cloudfront.net/nke-isos/qcow/efi/x86_64/2026-06-25/1782410681/qcow-imager.efi"},
+		"bootloader-arm64-url":          {Type: "string", Default: "https://d1veq6e8nuk2fy.cloudfront.net/nke-isos/qcow/efi/aarch64/2026-06-02/1780426029/qcow-imager.efi"},
+		"producer-run-id":               {Type: "string", Default: ""},
+		"outputs-manifest":              {Type: "string", Default: ""},
 		"stage":                         {Type: "choice", Default: "full", Options: []string{"provision", "bootstrap", "deployment", "full"}},
 		"harness-commit":                {Type: "string", Default: ""},
 		"node-user":                     {Type: "string", Default: ""},
@@ -186,10 +192,14 @@ func TestHardwareE2EWorkflowInputsAreExplicit(t *testing.T) {
 			t.Fatalf("input %q is %+v, want %+v", name, got, want)
 		}
 	}
-	if len(inputs) != 10 {
-		t.Fatalf("the workflow takes exactly ten inputs, got %d", len(inputs))
+	if len(inputs) != 15 {
+		t.Fatalf("the workflow takes exactly fifteen inputs, got %d", len(inputs))
 	}
-	// The plan names its own artifacts, so no input chooses where the node's software comes from.
+	// The plan names its own artifacts, so no input chooses where the node's software comes from, and the plan
+	// is generated in the run, so no input names a committed one.
+	if _, ok := inputs["plan"]; ok {
+		t.Fatal(`the plan input is retired: the plan is generated in the run and no input names a committed one`)
+	}
 	for _, retired := range []string{"artifact-source", "verify-plan", "build-subject"} {
 		if _, ok := inputs[retired]; ok || strings.Contains(raw, retired) {
 			t.Fatalf("%q is retired: the plan decides what each leg stages", retired)
@@ -208,7 +218,8 @@ func TestHardwareE2EWorkflowJobsUseHostedRunnersAndNamedPermissions(t *testing.T
 		environment string
 		needs       []string
 	}{
-		"plan":               {permissions: map[string]string{"contents": "read"}},
+		// packages: read pulls the Release root the plan is generated from.
+		"plan":               {permissions: map[string]string{"contents": "read", "packages": "read"}},
 		"verify-node-images": {permissions: map[string]string{"contents": "read"}, needs: []string{"plan"}},
 		"hardware-e2e": {
 			permissions: map[string]string{"contents": "read", "packages": "read", "id-token": "write"},
@@ -541,8 +552,11 @@ func TestHardwareE2EWorkflowAdmitsOnlyARealRunFromMainAndItsFirstAttempt(t *test
 		`[ "$REF" = refs/heads/main ]`,
 		`[ "$RUN_ATTEMPT" = 1 ]`,
 		`if [ "$DRY_RUN" != true ]; then`,
-		`[[ "$PLAN" =~ ^inputs/qualification/[A-Za-z0-9._-]+\.json$ ]]`,
+		`[[ "$RELEASE" =~ ^ghcr\.io/dsx-ai-factory/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]]`,
+		`[[ "$POLICY" =~ ^inputs/policies/[A-Za-z0-9._-]+\.yaml$ ]]`,
+		`[[ "$TARGETS" =~ ^e2e/[A-Za-z0-9._-]+(,e2e/[A-Za-z0-9._-]+)*$ ]]`,
 		`[[ "$MANIFEST" =~ ^inputs/qualification/[A-Za-z0-9._-]+\.json$ ]]`,
+		`[[ "$PRODUCER_RUN_ID" =~ ^[1-9][0-9]{0,19}$ ]]`,
 	} {
 		if !strings.Contains(admit.Run, want) {
 			t.Fatalf("the admission step lacks %q", want)
@@ -576,7 +590,12 @@ func TestHardwareE2EWorkflowAdmitsOnlyARealRunFromMainAndItsFirstAttempt(t *test
 		"SUBJECT_COMMIT_INPUT": "${{ inputs.subject-commit }}",
 		"SUBJECT_VERSION":      "${{ inputs.subject-version }}",
 		"HARNESS_INPUT":        "${{ inputs.harness-commit }}",
-		"PLAN":                 "${{ inputs.plan }}",
+		"RELEASE":              "${{ inputs.release }}",
+		"POLICY":               "${{ inputs.qualification-policy }}",
+		"TARGETS":              "${{ inputs.targets }}",
+		"BOOTLOADER_AMD64":     "${{ inputs.bootloader-amd64-url }}",
+		"BOOTLOADER_ARM64":     "${{ inputs.bootloader-arm64-url }}",
+		"PRODUCER_RUN_ID":      "${{ inputs.producer-run-id }}",
 		"MANIFEST":             "${{ inputs.outputs-manifest }}",
 	} {
 		if plan.Env[name] != want {
@@ -590,19 +609,19 @@ func TestHardwareE2EWorkflowAdmitsOnlyARealRunFromMainAndItsFirstAttempt(t *test
 	}
 }
 
-// The plan job reads a committed NVKR validation plan and the node image manifest; it generates nothing.
-// These pins fix what it may read and may be told, so a changed default or a secret cannot quietly
-// change what the legs run.
-func TestHardwareE2EWorkflowReadsItsCommittedPlanAndBuildsTheMatrixFromIt(t *testing.T) {
+// The plan job generates the NVKR validation plan from an authenticated Release, selects the targets the
+// dispatch names and reads the result; it commits and reads no stored plan. These pins fix what it may read
+// and may be told, so a changed default or a secret cannot quietly change what the legs run.
+func TestHardwareE2EWorkflowGeneratesItsPlanAndBuildsTheMatrixFromIt(t *testing.T) {
 	doc, raw := hardwareE2ELoadWorkflow(t)
 	plan := doc.Jobs["plan"]
 
 	for _, retired := range []string{
-		"PLAN_FIXTURE", "PLAN_PROVENANCE", "generated-plan", "Generate the plan", "Build qualify", "qualify-bin",
+		"PLAN_FIXTURE", "PLAN_PROVENANCE", "Build qualify", "qualify-bin",
 		"hardware-e2e-substitute-plan.sh", "hardware-e2e-build-subject.sh", "--amd64-only", "oras", "ORAS",
 	} {
 		if strings.Contains(raw, retired) {
-			t.Fatalf("the workflow still names %q, but the plan is committed and the legs pull by digest", retired)
+			t.Fatalf("the workflow still names %q, but the plan comes from nvkr release validation-plan and the legs pull by digest", retired)
 		}
 	}
 
@@ -618,9 +637,13 @@ func TestHardwareE2EWorkflowReadsItsCommittedPlanAndBuildsTheMatrixFromIt(t *tes
 		"Check the harness commit is NVKE main or a tagged commit",
 		"Set up Go",
 		"Build nvkr",
+		"Install independently pinned cosign",
+		"Generate the validation plan",
+		"Select the targets to run",
 		"Read the plan",
 		"Build the matrix",
 		"Upload the plan",
+		"Upload the generated plan",
 		"Upload nvkr",
 	}
 	if len(plan.Steps) != len(order) {
@@ -632,7 +655,8 @@ func TestHardwareE2EWorkflowReadsItsCommittedPlanAndBuildsTheMatrixFromIt(t *tes
 		}
 	}
 
-	// The plan job reads no secret and no variable: nothing in it can put one into a plan or an artifact.
+	// The plan job reads no secret and no variable: nothing in it can put one into a plan or an artifact. The
+	// registry login is the run's own token, which the job's permissions limit to reading packages.
 	serialized, err := json.Marshal(plan)
 	if err != nil {
 		t.Fatal(err)
@@ -655,7 +679,49 @@ func TestHardwareE2EWorkflowReadsItsCommittedPlanAndBuildsTheMatrixFromIt(t *tes
 		t.Fatalf("the plan job must publish the digest of the executable it built, got %v", plan.Outputs)
 	}
 
-	// The intake takes the plan and the manifest as the dispatch named them, and the subject the
+	// The plan is generated by nvkr itself from the Release the dispatch named, authenticated under the policy
+	// the dispatch named, with the planners directory this checkout holds, and the interim imagers arrive as
+	// planner overrides, so the plan records them with origin override.
+	_, cosign := hardwareE2EWorkflowStepNamed(t, plan, "Install independently pinned cosign")
+	for _, want := range []string{`sha256sum --check --strict -`, `--proto '=https' --tlsv1.2`, `chmod 0500 "$tools/cosign"`, `>> "$GITHUB_PATH"`} {
+		if !strings.Contains(cosign.Run, want) {
+			t.Fatalf("the cosign install lacks %q:\n%s", want, cosign.Run)
+		}
+	}
+	if cosign.Env["COSIGN_VERSION"] != "v3.1.6" || cosign.Env["COSIGN_DIGEST"] != "sha256:318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6" {
+		t.Fatalf("cosign must be the version and digest the qualification policy pins, got %v", cosign.Env)
+	}
+	_, generate := hardwareE2EWorkflowStepNamed(t, plan, "Generate the validation plan")
+	for name, want := range map[string]string{
+		"NVKR_GITHUB_TOKEN":      "${{ github.token }}",
+		"NVKR_REGISTRY":          "ghcr.io",
+		"NVKR_REGISTRY_USER":     "${{ github.actor }}",
+		"NVKR_REGISTRY_PASSWORD": "${{ github.token }}",
+	} {
+		if generate.Env[name] != want {
+			t.Fatalf("the plan generation's %s = %q, want %q", name, generate.Env[name], want)
+		}
+	}
+	for _, want := range []string{
+		`release validation-plan`,
+		`--reference "$RELEASE"`,
+		`--qualification-policy "nvkr/$POLICY"`,
+		`--planners nvkr/inputs/testing/planners`,
+		`os-image-bootloader-amd64=$BOOTLOADER_AMD64`,
+		`os-image-bootloader-arm64=$BOOTLOADER_ARM64`,
+		`--planner-var "nvke-qualify.overrides=$joined"`,
+		`--plan-out generated/validation-plan.json`,
+	} {
+		if !strings.Contains(generate.Run, want) {
+			t.Fatalf("the plan generation lacks %q:\n%s", want, generate.Run)
+		}
+	}
+	_, selectStep := hardwareE2EWorkflowStepNamed(t, plan, "Select the targets to run")
+	if !strings.Contains(selectStep.Run, `hardware-e2e-select.sh generated/validation-plan.json "$TARGETS" generated/selected-plan.json`) {
+		t.Fatalf("the selection must read the generated plan and write a fresh one, got %q", selectStep.Run)
+	}
+
+	// The intake takes the selected plan and the manifest as the dispatch named them, and the subject the
 	// dispatch named: the plan does not bind the commit, so this is the only place it is compared.
 	_, read := hardwareE2EWorkflowStepNamed(t, plan, "Read the plan")
 	if read.Env["SUBJECT"] != "${{ steps.commits.outputs.subject }}" || read.Env["HARNESS"] != "${{ steps.commits.outputs.harness }}" || read.If != "" {
@@ -664,7 +730,9 @@ func TestHardwareE2EWorkflowReadsItsCommittedPlanAndBuildsTheMatrixFromIt(t *tes
 	for _, want := range []string{
 		`nvkr/scripts/hardware-e2e-plan.sh`,
 		`--subject-commit "$SUBJECT" --harness-commit "$HARNESS" --subject-version "$SUBJECT_VERSION"`,
-		`"nvkr/$PLAN" "nvkr/$MANIFEST" plan-out`,
+		`generated/selected-plan.json "$manifest" plan-out`,
+		`manifest="nvkr/$MANIFEST"`,
+		`flags+=(--producer-run-id "$PRODUCER_RUN_ID")`,
 		`if [ "$SKEW" = true ]; then flags+=(--allow-node-image-version-skew); fi`,
 		`${flags[@]+"${flags[@]}"}`,
 	} {
@@ -1104,11 +1172,23 @@ func TestHardwareE2EWorkflowNamesNoQualificationOrReleaseAuthority(t *testing.T)
 	// The lane informs and gates nothing: no step signs, pushes, publishes or tags, and the
 	// qualify tool's result stays in the run's own artifacts.
 	for _, forbidden := range []string{
-		"cosign", "docker push", "oras push", "gh release", "git tag", "git push", "testgrid", "TESTGRID",
+		"cosign sign", "cosign attest", "cosign verify", "cosign copy", "docker push", "oras push", "gh release", "git tag", "git push", "testgrid", "TESTGRID",
 		"qualify publish", "qualify gate", "release publish", "--publish",
 	} {
 		if strings.Contains(raw, forbidden) {
 			t.Fatalf("the hardware E2E workflow must not contain %q: it publishes and gates nothing", forbidden)
+		}
+	}
+	// cosign is installed once, in the plan job, so nvkr can authenticate the Release the plan is generated from.
+	// No leg and no other job holds it, and the workflow never calls it itself.
+	doc, _ := hardwareE2ELoadWorkflow(t)
+	for name, job := range doc.Jobs {
+		serialized, err := json.Marshal(job)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if has := strings.Contains(string(serialized), "cosign"); has != (name == "plan") {
+			t.Fatalf("job %s mentions cosign = %v: only the plan job installs it, for nvkr to authenticate the Release", name, has)
 		}
 	}
 	// The qualify tool is not used at all: the plan comes from NVKR and a leg's record is its own stamp,
