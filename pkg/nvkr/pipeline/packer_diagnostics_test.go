@@ -722,11 +722,11 @@ func TestGitLabPackerDiagnosticsPreserveUnownedTree(t *testing.T) {
 			if err := sink.CloseAndRemove(); err != nil {
 				t.Fatal(err)
 			}
-			_, err = os.Stat(filepath.Join(root, "diagnostics", "preserved"))
-			if existing && err != nil {
-				t.Fatalf("removed unowned diagnostics: %v", err)
-			}
-			if !existing && !os.IsNotExist(err) {
+			if existing {
+				if _, err := os.Stat(filepath.Join(root, "diagnostics", "preserved")); err != nil {
+					t.Fatalf("removed unowned diagnostics: %v", err)
+				}
+			} else if _, err := os.Lstat(filepath.Join(root, "diagnostics")); !os.IsNotExist(err) {
 				t.Fatalf("unused sink created diagnostics: %v", err)
 			}
 		})

@@ -6,20 +6,23 @@ package factory
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/csv"
+	"encoding/hex"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/dsx-ai-factory/nvkr/internal/ownedcmd"
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 )
@@ -146,7 +149,7 @@ func runGitLabDisk(ctx context.Context, plan *Plan, output string, options GitLa
 		return err
 	}
 	if err := native.probe(preparation, plan.Environment.RuntimeBinary(), op.Platform, instruction.Toolchain); err != nil {
-		return e.Wrap(e.CodeEngineCapability, err, "GitLab disk builds path must exist at the same absolute path on the host daemon")
+		return err
 	}
 	if time.Until(jobDeadline) < budget+gitlabCompletionAllowance {
 		return e.New(e.CodeTimeout, "GitLab disk preparation exhausted its reserve")
@@ -186,16 +189,12 @@ func runGitLabDisk(ctx context.Context, plan *Plan, output string, options GitLa
 					runErr = err
 					break
 				}
-				held, err := heldfile.OpenContext(jobCtx, path, heldfile.Options{Label: "GitLab disk carrier", MaxBytes: transportarchive.MaxArchiveBytes})
+				digest, size, err := transportarchive.Digest(jobCtx, path)
 				if err != nil {
 					runErr = err
 					break
 				}
-				outcome.Carriers = append(outcome.Carriers, gitlabCarrier{Artifact: id, Digest: held.Digest(), Bytes: held.Size()})
-				if err := held.Close(); err != nil {
-					runErr = e.Wrap(e.CodeVerifyFailed, err, "close GitLab disk carrier")
-					break
-				}
+				outcome.Carriers = append(outcome.Carriers, gitlabCarrier{Artifact: id, Digest: digest, Bytes: size})
 			}
 		}
 		outcomes = append(outcomes, outcome)
@@ -287,6 +286,7 @@ func prepareGitLabDisk(ctx context.Context, plan *Plan, op gitlabOperation, stat
 
 func pullGitLabDiskToolchain(ctx context.Context, plan *Plan, op gitlabOperation, instruction ir.Node, options GitLabDiskOptions) error {
 	command := exec.CommandContext(ctx, plan.Environment.RuntimeBinary(), "pull", "--platform", op.Platform, instruction.Toolchain)
+	command.Env = pipeline.PackerDockerEnvironment()
 	command.Stdout, command.Stderr = options.Stdout, options.Stderr
 	if err := ownedcmd.Run(ctx, command); err != nil {
 		return classifyContext(ctx, e.Wrap(e.CodeFetchFailed, err, "prepare GitLab disk toolchain"))
@@ -310,7 +310,11 @@ func probeGitLabDiskWorkspaceWithRunner(ctx context.Context, runtime, platform, 
 	if err != nil {
 		return e.Wrap(e.CodeEngineCapability, err, "resolve GitLab workspace bind probe")
 	}
-	container := strings.TrimPrefix(filepath.Base(probe), ".")
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return e.Wrap(e.CodeEngineCapability, err, "generate GitLab workspace bind probe name")
+	}
+	container := "nvkr-gitlab-probe-" + hex.EncodeToString(nonce[:])
 	var mount bytes.Buffer
 	writer := csv.NewWriter(&mount)
 	if err := writer.Write([]string{"type=bind", "src=" + absolute, "dst=" + absolute, "readonly"}); err != nil {
@@ -322,22 +326,108 @@ func probeGitLabDiskWorkspaceWithRunner(ctx context.Context, runtime, platform, 
 	}
 	// The probe never starts a container or changes workspace/device permissions.
 	command := exec.CommandContext(ctx, runtime, "create", "--name", container, "--platform", platform, "--mount", strings.TrimSuffix(mount.String(), "\n"), "--entrypoint", "/bin/true", "--pull=never", image)
+	command.Env = pipeline.PackerDockerEnvironment()
+	// A daemon may commit create even if the CLI fails or is canceled, so
+	// cleanup always owns the unique generated name, never daemon-printed text.
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		remove := exec.CommandContext(cleanup, runtime, "rm", "-v", "--force", container)
+		remove.Env = pipeline.PackerDockerEnvironment()
+		if err := run(cleanup, remove); err != nil {
+			cleanupErr := e.New(e.CodeEngineCapability, "remove GitLab workspace bind probe container")
+			if returnErr == nil {
+				returnErr = cleanupErr
+			} else {
+				returnErr = joinFactoryCleanupError(returnErr, cleanupErr, "clean up GitLab workspace bind probe")
+			}
+		}
+	}()
 	var created bytes.Buffer
+	var stderr gitlabProbeStderr
 	command.Stdout = &created
-	if err := run(ctx, command); err != nil {
-		return e.New(e.CodeEngineCapability, "GitLab disk builds path must exist at the same absolute path on the host daemon (read-only workspace bind probe failed)")
+	command.Stderr = &stderr
+	createErr := run(ctx, command)
+	if ctx.Err() != nil {
+		return classifyContext(ctx, createErr)
+	}
+	if createErr != nil {
+		message := "GitLab disk builds path must exist at the same absolute path on the host daemon (read-only workspace bind probe failed)"
+		if detail := stderr.detail(); detail != "" {
+			return e.New(e.CodeEngineCapability, "%s: %s", message, detail)
+		}
+		return e.New(e.CodeEngineCapability, "%s", message)
 	}
 	id := strings.TrimSpace(created.String())
 	if id == "" {
 		return e.New(e.CodeEngineCapability, "GitLab workspace bind probe create returned no container ID")
 	}
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-	defer cancel()
-	removeErr := run(cleanup, exec.CommandContext(cleanup, runtime, "rm", "-v", id))
-	if removeErr != nil {
-		return e.New(e.CodeEngineCapability, "remove GitLab workspace bind probe container")
-	}
 	return nil
+}
+
+const gitlabProbeStderrLimit = 2 << 10
+
+var gitlabProbeLongToken = regexp.MustCompile(`[A-Za-z0-9_+/=-]{40,}|(?i:glpat|glptt|gldt|glrt|glcbt|ghp|gho|ghu|ghs|ghr|github_pat|xox[a-z]|sk|AKIA)[_-]?[A-Za-z0-9_-]{12,}`)
+
+// Capture a prefix without causing the subprocess to fail when it writes more.
+type gitlabProbeStderr struct {
+	buf       bytes.Buffer
+	truncated bool
+}
+
+func (s *gitlabProbeStderr) Write(p []byte) (int, error) {
+	n := len(p)
+	remaining := gitlabProbeStderrLimit - s.buf.Len()
+	if len(p) > remaining {
+		p = p[:remaining]
+		s.truncated = true
+	}
+	_, _ = s.buf.Write(p)
+	return n, nil
+}
+
+func (s *gitlabProbeStderr) detail() string {
+	raw := s.buf.String()
+	if s.truncated {
+		// A partial line could hide a credential marker beyond the bound.
+		if end := strings.LastIndexByte(raw, '\n'); end >= 0 {
+			raw = raw[:end]
+		} else {
+			return ""
+		}
+	}
+	var lines []string
+	for _, line := range strings.Split(raw, "\n") {
+		line = strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return -1
+			}
+			return r
+		}, line)
+		lower := strings.ToLower(line)
+		if strings.ContainsAny(line, "@") || strings.Contains(lower, "authorization") || strings.Contains(lower, "token") || strings.Contains(lower, "password") || strings.Contains(lower, "credential") || strings.Contains(lower, "secret") || strings.Contains(lower, "bearer") {
+			line = "[redacted]"
+		} else {
+			words := strings.Fields(line)
+			for i, word := range words {
+				// Treat any token with a query or fragment delimiter as potentially
+				// URL-like, including URLs printed without a scheme.
+				if end := strings.IndexAny(word, "?#"); end >= 0 {
+					word = word[:end] + "[redacted]"
+				}
+				words[i] = gitlabProbeLongToken.ReplaceAllString(word, "[redacted]")
+			}
+			line = strings.Join(words, " ")
+		}
+		if line = strings.TrimSpace(line); line != "" {
+			lines = append(lines, line)
+		}
+	}
+	detail := strings.Join(lines, " ")
+	if len(detail) > gitlabProbeStderrLimit {
+		detail = strings.ToValidUTF8(detail[:gitlabProbeStderrLimit], "")
+	}
+	return detail
 }
 
 type gitlabDiskCarriers struct {
@@ -371,7 +461,21 @@ func (carriers *gitlabDiskCarriers) close(runErr error) error {
 }
 
 func executeAdmittedGitLabDisk(ctx context.Context, plan *Plan, op gitlabOperation, root Node, admission vmAdmission, workspace *os.File, options GitLabDiskOptions) (returnErr error) {
-	diagnostics, err := pipeline.NewPackerDiagnosticSink(ctx, workspace)
+	diagnosticRoot, err := os.MkdirTemp(".", ".nvkr-gitlab-diagnostics-")
+	if err != nil {
+		return e.Wrap(e.CodeEngineCapability, err, "create GitLab disk diagnostic attempt")
+	}
+	defer func() {
+		returnErr = joinFactoryCleanupError(returnErr, os.Remove(diagnosticRoot), "remove GitLab disk diagnostic attempt")
+	}()
+	attempt, _, err := securepath.OpenDirectory(diagnosticRoot)
+	if err != nil {
+		return e.Wrap(e.CodeEngineCapability, err, "hold GitLab disk diagnostic attempt")
+	}
+	defer func() {
+		returnErr = joinFactoryCleanupError(returnErr, attempt.Close(), "close GitLab disk diagnostic attempt")
+	}()
+	diagnostics, err := pipeline.NewPackerDiagnosticSink(ctx, attempt)
 	if err != nil {
 		return err
 	}

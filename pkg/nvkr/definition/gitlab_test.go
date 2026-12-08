@@ -300,69 +300,53 @@ func TestGitLabDiskRunnerUnknownField(t *testing.T) {
 	}
 }
 
-func TestGitLabDiskTagsExcludeOrdinaryRunner(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		disk    []string
-		invalid bool
-	}{
-		{"equal", []string{"a", "b"}, true},
-		{"subset", []string{"a"}, true},
-		{"disjoint", []string{"c"}, false},
-		{"overlapping but not subset", []string{"b", "c"}, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			env := gitlabTestEnvironment()
-			runner := env.GitLab.Runners["linux/amd64"]
-			runner.Tags = []string{"a", "b"}
-			runner.Disk = &GitLabDiskRunner{Tags: tc.disk}
-			env.GitLab.Runners["linux/amd64"] = runner
-			err := env.Validate()
-			if !tc.invalid {
-				if err != nil {
-					t.Fatal(err)
+func TestGitLabDiskTagRouteSeparation(t *testing.T) {
+	for _, pairing := range []string{"same platform ordinary", "other platform ordinary", "other platform disk"} {
+		for _, tc := range []struct {
+			name    string
+			tags    []string
+			invalid bool
+		}{
+			{"equal", []string{"a", "b"}, true},
+			{"strict subset", []string{"a"}, true},
+			{"strict superset", []string{"a", "b", "c"}, true},
+			{"disjoint", []string{"c"}, false},
+			{"overlapping neither contains", []string{"b", "c"}, false},
+		} {
+			t.Run(pairing+"/"+tc.name, func(t *testing.T) {
+				env := gitlabTestEnvironment()
+				amd := env.GitLab.Runners["linux/amd64"]
+				amd.Tags = []string{"ordinary-amd64"}
+				amd.Disk = &GitLabDiskRunner{Tags: tc.tags}
+				arm := amd
+				arm.Tags = []string{"ordinary-arm64"}
+				arm.Disk = nil
+				otherPath := "gitlab.runners.linux/amd64.tags"
+				switch pairing {
+				case "same platform ordinary":
+					amd.Tags = []string{"a", "b"}
+				case "other platform ordinary":
+					arm.Tags = []string{"a", "b"}
+					otherPath = "gitlab.runners.linux/arm64.tags"
+				case "other platform disk":
+					arm.Disk = &GitLabDiskRunner{Tags: []string{"a", "b"}}
+					otherPath = "gitlab.runners.linux/arm64.disk.tags"
 				}
-				return
-			}
-			var coded *e.Error
-			if !errors.As(err, &coded) || coded.Code != e.CodeInvalidCatalog || !strings.Contains(err.Error(), "linux/amd64") {
-				t.Fatalf("expected platform-specific invalid-catalog: %v", err)
-			}
-		})
-	}
-}
-
-func TestGitLabDiskTagsExcludeOtherPlatformRoutes(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		tags     []string
-		conflict bool
-	}{
-		{"subset", []string{"arm"}, true},
-		{"equal", []string{"arm", "shared"}, true},
-		{"distinct", []string{"arm", "disk"}, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			env := gitlabTestEnvironment()
-			amd := env.GitLab.Runners["linux/amd64"]
-			amd.Disk = &GitLabDiskRunner{Tags: tc.tags}
-			arm := amd
-			arm.Disk = nil
-			arm.Tags = []string{"arm", "shared"}
-			env.GitLab.Runners["linux/amd64"] = amd
-			env.GitLab.Runners["linux/arm64"] = arm
-			err := env.Validate()
-			if !tc.conflict {
-				if err != nil {
-					t.Fatal(err)
+				env.GitLab.Runners["linux/amd64"] = amd
+				env.GitLab.Runners["linux/arm64"] = arm
+				err := env.Validate()
+				if !tc.invalid {
+					if err != nil {
+						t.Fatal(err)
+					}
+					return
 				}
-				return
-			}
-			var coded *e.Error
-			if !errors.As(err, &coded) || coded.Code != e.CodeInvalidCatalog || !strings.Contains(err.Error(), "linux/amd64") || !strings.Contains(err.Error(), "linux/arm64") {
-				t.Fatalf("expected both conflicting routes and invalid-catalog: %v", err)
-			}
-		})
+				var coded *e.Error
+				if !errors.As(err, &coded) || coded.Code != e.CodeInvalidCatalog || !strings.Contains(err.Error(), "gitlab.runners.linux/amd64.disk.tags") || !strings.Contains(err.Error(), otherPath) {
+					t.Fatalf("expected both conflicting tag paths and invalid-catalog: %v", err)
+				}
+			})
+		}
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/csv"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -78,7 +79,7 @@ func TestGitLabDiskWorkspaceProbe(t *testing.T) {
 		name      string
 		fail      string
 		workspace string
-	}{{"success", "", "workspace"}, {"comma and quote", "", "workspace,quoted\"path"}, {"bind unavailable", "create", "workspace"}, {"removal failed", "rm", "workspace"}} {
+	}{{"success", "", "workspace"}, {"comma and quote", "", "workspace,quoted\"path"}, {"bind unavailable", "create", "workspace"}, {"create canceled", "cancel", "workspace"}, {"create no ID", "no-id", "workspace"}, {"removal failed", "rm", "workspace"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			workspace := filepath.Join(t.TempDir(), tc.workspace)
 			if err := os.Mkdir(workspace, 0700); err != nil {
@@ -86,14 +87,25 @@ func TestGitLabDiskWorkspaceProbe(t *testing.T) {
 			}
 			t.Chdir(workspace)
 			image := "example.test/packer@sha256:" + strings.Repeat("a", 64)
+			t.Setenv("DOCKER_HOST", "tcp://untrusted.example:2375")
+			t.Setenv("DOCKER_CONTEXT", "untrusted")
+			t.Setenv("DOCKER_CONFIG", "/untrusted")
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
 			var commands []string
-			err := probeGitLabDiskWorkspaceWithRunner(t.Context(), "docker", "linux/amd64", image, func(_ context.Context, cmd *exec.Cmd) error {
+			var container string
+			err := probeGitLabDiskWorkspaceWithRunner(ctx, "docker", "linux/amd64", image, func(commandCtx context.Context, cmd *exec.Cmd) error {
+				if !reflect.DeepEqual(cmd.Env, pipeline.PackerDockerEnvironment()) {
+					t.Fatalf("inherited Docker environment: %v", cmd.Env)
+				}
 				args := cmd.Args
 				commands = append(commands, args[1])
 				if args[0] != "docker" {
 					t.Fatalf("runtime: %v", args)
 				}
-				if args[1] == "create" {
+				switch args[1] {
+				case "create":
+					container = args[3]
 					if args[len(args)-1] != image || args[5] != "linux/amd64" {
 						t.Fatalf("unpinned/wrong platform: %v", args)
 					}
@@ -110,14 +122,28 @@ func TestGitLabDiskWorkspaceProbe(t *testing.T) {
 					if err != nil || !info.IsDir() {
 						t.Fatalf("missing probe source: %v", err)
 					}
-					if strings.HasPrefix(args[3], ".") {
-						t.Fatal("invalid Docker container name")
+					const prefix = "nvkr-gitlab-probe-"
+					if !strings.HasPrefix(container, prefix) || len(container) != len(prefix)+32 {
+						t.Fatalf("invalid Docker container name: %q", container)
 					}
-					if tc.fail != "create" {
+					if _, err := hex.DecodeString(strings.TrimPrefix(container, prefix)); err != nil {
+						t.Fatalf("invalid Docker container name hex: %v", err)
+					}
+					if tc.fail == "cancel" {
+						cancel()
+						return context.Canceled
+					}
+					if tc.fail != "create" && tc.fail != "no-id" {
 						_, _ = cmd.Stdout.Write([]byte("created-container-id\n"))
 					}
-				} else if args[1] == "rm" && (len(args) != 4 || args[3] != "created-container-id") {
-					t.Fatalf("remove did not use returned container ID: %v", args)
+				case "rm":
+					if !reflect.DeepEqual(args[2:], []string{"-v", "--force", container}) {
+						t.Fatalf("cleanup did not use unique name: %v", args)
+					}
+					deadline, ok := commandCtx.Deadline()
+					if !ok || time.Until(deadline) > 30*time.Second || commandCtx.Err() != nil {
+						t.Fatalf("cleanup context not live and bounded: %v", commandCtx.Err())
+					}
 				}
 				if args[1] == tc.fail {
 					return errors.New("synthetic runtime failure")
@@ -129,21 +155,66 @@ func TestGitLabDiskWorkspaceProbe(t *testing.T) {
 					t.Fatal(err)
 				}
 			} else {
-				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+				code := e.CodeEngineCapability
+				if tc.fail == "cancel" {
+					code = e.CodeTimeout
+				}
+				assertFactoryErrorCode(t, err, code)
 				if tc.fail == "create" && !strings.Contains(err.Error(), "builds path must exist at the same absolute path on the host daemon") {
 					t.Fatalf("missing prerequisite: %v", err)
 				}
 			}
 			want := []string{"create", "rm"}
-			if tc.fail == "create" {
-				want = []string{"create"}
-			}
 			if !reflect.DeepEqual(commands, want) {
 				t.Fatalf("commands=%v", commands)
 			}
 			entries, err := os.ReadDir(".")
 			if err != nil || len(entries) != 0 {
 				t.Fatalf("probe workspace remains: %v, %v", entries, err)
+			}
+		})
+	}
+}
+
+func TestGitLabDiskProbeDiagnostics(t *testing.T) {
+	for _, tc := range []struct {
+		name, fail, stderr, want string
+		absent                   []string
+	}{
+		{"runtime stderr", "create", "mount denied\x1b\n", "mount denied", []string{"\x1b"}},
+		{"bounded", "create", "mount denied\n" + strings.Repeat("x", 4096), "mount denied", []string{strings.Repeat("x", 100)}},
+		{"credentials", "create", "mount denied\nhttps://user:syntheticpass@example.test/path\nAuthorization: Bearer syntheticvalue\ntoken=synthetictoken\npassword=syntheticpassword\n", "[redacted]", []string{"syntheticpass", "syntheticvalue", "synthetictoken", "syntheticpassword"}},
+		{"signed URL", "create", "fetch https://example.test/path?X-Amz-Signature=abc123#fragment\n", "https://example.test/path", []string{"X-Amz-Signature", "abc123", "fragment"}},
+		{"short prefixed token", "create", "failed glpat-abcdefghij1234567890\n", "[redacted]", []string{"abcdefghij1234567890"}},
+		{"long hex", "create", "failed " + strings.Repeat("a1", 20), "[redacted]", []string{strings.Repeat("a1", 20)}},
+		{"long base64", "create", "failed " + strings.Repeat("Ab9/", 10), "[redacted]", []string{strings.Repeat("Ab9/", 10)}},
+		{"userinfo URL", "create", "https://user:syntheticpass@example.test/path", "[redacted]", []string{"syntheticpass"}},
+		{"actionable", "create", "mount denied: host path does not exist", "mount denied: host path does not exist", nil},
+		{"cleanup", "rm", "", "remove GitLab workspace bind probe container", []string{"builds path must exist"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			err := probeGitLabDiskWorkspaceWithRunner(t.Context(), "docker", "linux/amd64", "image", func(_ context.Context, cmd *exec.Cmd) error {
+				if cmd.Args[1] == tc.fail {
+					if cmd.Stderr != nil {
+						_, _ = cmd.Stderr.Write([]byte(tc.stderr))
+					}
+					return errors.New("runtime failed")
+				}
+				if cmd.Args[1] == "create" {
+					_, _ = cmd.Stdout.Write([]byte("container-id"))
+				}
+				return nil
+			})
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			message := err.Error()
+			if !strings.Contains(message, tc.want) || len(message) > gitlabProbeStderrLimit+256 || strings.Count(message, "builds path must exist") > 1 {
+				t.Fatalf("unexpected diagnostic: %q", message)
+			}
+			for _, forbidden := range tc.absent {
+				if strings.Contains(message, forbidden) {
+					t.Fatalf("diagnostic contains %q: %q", forbidden, message)
+				}
 			}
 		})
 	}
@@ -423,7 +494,7 @@ func TestRunGitLabDiskContract(t *testing.T) {
 				probe: func(context.Context, string, string, string) error {
 					steps = append(steps, "probe")
 					if tc.name == "probe failure" {
-						return errors.New("synthetic failed bind probe")
+						return e.New(e.CodeEngineCapability, "GitLab disk builds path must exist at the same absolute path on the host daemon: synthetic failed bind probe")
 					}
 					return nil
 				},
@@ -455,8 +526,8 @@ func TestRunGitLabDiskContract(t *testing.T) {
 			if ran != tc.ran {
 				t.Fatalf("steps=%v", steps)
 			}
-			if tc.name == "probe failure" && !strings.Contains(err.Error(), "builds path must exist at the same absolute path on the host daemon") {
-				t.Fatalf("missing bind prerequisite: %v", err)
+			if tc.name == "probe failure" && strings.Count(err.Error(), "builds path must exist at the same absolute path on the host daemon") != 1 {
+				t.Fatalf("missing or repeated bind prerequisite: %v", err)
 			}
 			if tc.ran && !reflect.DeepEqual(steps, []string{"capture", "restore", "pull", "probe", "packer", "cleanup"}) {
 				t.Fatalf("ordering=%v", steps)
@@ -575,7 +646,7 @@ func TestGitLabDiskBootstrapWorkflowSize(t *testing.T) {
 
 func TestGitLabDiskBootstrapSubstitutionRefused(t *testing.T) {
 	for _, finalizer := range []bool{false, true} {
-		for _, tc := range []string{"ordinary job", "ordinary executable", "ordinary checksum", "ordinary artifact directory", "ordinary tags", "unprotected bootstrap", "extra ordinary download", "missing parent", "parent artifact download"} {
+		for _, tc := range []string{"ordinary job", "ordinary runner bootstrap", "ordinary executable", "ordinary checksum", "ordinary artifact directory", "ordinary tags", "unprotected bootstrap", "extra ordinary download", "missing parent", "parent artifact download"} {
 			t.Run(fmt.Sprintf("finalizer=%t/%s", finalizer, tc), func(t *testing.T) {
 				f := newGitLabDiskProviderFixture(t, finalizer, true, "success")
 				bundle, err := RenderGitLab(t.Context(), f.plan)
@@ -592,6 +663,11 @@ func TestGitLabDiskBootstrapSubstitutionRefused(t *testing.T) {
 				switch tc {
 				case "ordinary job":
 					job["needs"] = []map[string]any{{"job": gitlabBootstrapJob(f.op.Platform), "artifacts": true}}
+				case "ordinary runner bootstrap":
+					// Substitute the entire helper route, not just one field.
+					job["needs"].([]any)[0].(map[string]any)["job"] = gitlabBootstrapJob(f.op.Platform)
+					script := job["script"].([]any)[0].(string)
+					job["script"] = []string{strings.ReplaceAll(script, diskDir, ordinaryDir)}
 				case "ordinary executable":
 					script := job["script"].([]any)[0].(string)
 					job["script"] = []string{strings.ReplaceAll(script, shellQuote(diskDir+"/nvkr-exec"), shellQuote(ordinaryDir+"/nvkr-exec"))}
@@ -689,4 +765,85 @@ func TestGitLabFinalizerRetainsDiskBootstrapID(t *testing.T) {
 	}
 	f.retry.Store(true)
 	assertFactoryErrorCode(t, owner.Revalidate(t.Context()), e.CodeProvenanceMissing)
+}
+
+func TestGitLabDiskPullUsesPackerDockerEnvironment(t *testing.T) {
+	plan := gitlabDiskPlan(t, "linux/amd64", false, nil)
+	t.Setenv("DOCKER_HOST", "tcp://untrusted.example:2375")
+	t.Setenv("DOCKER_CONTEXT", "untrusted")
+	t.Setenv("DOCKER_CONFIG", "/untrusted")
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\nprintf '%s|%s|%s' \"$DOCKER_HOST\" \"$DOCKER_CONFIG\" \"${DOCKER_CONTEXT-unset}\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	var stdout bytes.Buffer
+	err := pullGitLabDiskToolchain(t.Context(), plan, gitlabOperation{Platform: "linux/amd64"}, ir.Node{Toolchain: "example.test/packer@sha256:" + strings.Repeat("a", 64)}, GitLabDiskOptions{Stdout: &stdout})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stdout.String() != "unix:///var/run/docker.sock|/proc/self/fd|unset" {
+		t.Fatalf("pull environment: %q", stdout.String())
+	}
+}
+
+func TestGitLabDiskDiagnosticsPreserveCheckout(t *testing.T) {
+	for _, existing := range []bool{false, true} {
+		t.Run(fmt.Sprint(existing), func(t *testing.T) {
+			plan := gitlabDiskPlan(t, "linux/amd64", false, nil)
+			t.Chdir(t.TempDir())
+			if existing {
+				if err := os.Mkdir("diagnostics", 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile("diagnostics/README.md", []byte("checkout"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// No producer is selected, so admission refuses after the private
+			// sink is created. Its cleanup must preserve checkout-owned paths.
+			observed := false
+			ctx := gitlabDiagnosticTestContext{Context: t.Context(), observe: func() {
+				attempts, err := filepath.Glob(".nvkr-gitlab-diagnostics-*")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(attempts) == 1 {
+					info, err := os.Stat(attempts[0])
+					if err != nil || !info.IsDir() || info.Mode().Perm() != 0700 {
+						t.Fatalf("attempt is not private: %v: %v", info, err)
+					}
+					observed = true
+				}
+			}}
+			err := executeAdmittedGitLabDisk(ctx, plan, gitlabOperation{}, Node{ID: "absent"}, nil, nil, GitLabDiskOptions{})
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if !observed {
+				t.Fatal("diagnostic sink did not use a private attempt directory")
+			}
+			entries, err := filepath.Glob(".nvkr-gitlab-diagnostics-*")
+			if err != nil || len(entries) != 0 {
+				t.Fatalf("private attempt remains: %v: %v", entries, err)
+			}
+			if existing {
+				raw, err := os.ReadFile("diagnostics/README.md")
+				if err != nil || string(raw) != "checkout" {
+					t.Fatalf("checkout diagnostics changed: %q: %v", raw, err)
+				}
+			} else if _, err := os.Lstat("diagnostics"); !os.IsNotExist(err) {
+				t.Fatalf("checkout diagnostics created: %v", err)
+			}
+		})
+	}
+}
+
+// Observe synchronous admission checkpoints without racing filesystem cleanup.
+type gitlabDiagnosticTestContext struct {
+	context.Context
+	observe func()
+}
+
+func (ctx gitlabDiagnosticTestContext) Err() error {
+	ctx.observe()
+	return ctx.Context.Err()
 }

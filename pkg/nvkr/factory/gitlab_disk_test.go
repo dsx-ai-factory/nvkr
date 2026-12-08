@@ -47,7 +47,7 @@ func gitlabDiskPlan(t *testing.T, platform string, kvm bool, change func(*author
 	env.GitLab = &authored.GitLab{APIURL: "https://gitlab.example.com/api/v4", ProjectID: 123, APIReadCredentialRef: "gitlab:NVKR_API_READ", APIReadCredentialKind: "private-token", Runners: map[string]authored.GitLabRunner{}}
 	for _, host := range []string{"linux/amd64", "linux/arm64"} {
 		runner := authored.GitLabRunner{Tags: []string{"ordinary-" + strings.TrimPrefix(host, "linux/")}, BootstrapImage: "example.test/go@sha256:" + strings.Repeat("a", 64)}
-		runner.Disk = &authored.GitLabDiskRunner{Tags: []string{"disk-" + strings.TrimPrefix(host, "linux/")}}
+		runner.Disk = &authored.GitLabDiskRunner{Tags: []string{"disk-" + strings.TrimPrefix(host, "linux/"), "native-" + strings.TrimPrefix(host, "linux/")}}
 		env.GitLab.Runners[host] = runner
 	}
 	cat := *base.CatalogSnapshot
@@ -146,7 +146,11 @@ func TestGitLabDiskGeneration(t *testing.T) {
 				ordinary := document[gitlabBootstrapJob(platform)].(map[string]any)
 				route := plan.Environment.GitLab.Runners[platform]
 				dir := gitlabDiskBootstrapDirectory(platform)
-				if bootstrap["stage"] != "nvkr-bootstrap" || bootstrap["timeout"] != "15 minutes" || bootstrap["allow_failure"] != false || bootstrap["image"] != ordinary["image"] || bootstrap["tags"].([]any)[0] != route.Disk.Tags[0] {
+				wantTags := make([]any, len(route.Disk.Tags))
+				for i, tag := range route.Disk.Tags {
+					wantTags[i] = tag
+				}
+				if bootstrap["stage"] != "nvkr-bootstrap" || bootstrap["timeout"] != "15 minutes" || bootstrap["allow_failure"] != false || bootstrap["image"] != ordinary["image"] || !reflect.DeepEqual(bootstrap["tags"], wantTags) {
 					t.Fatalf("wrong disk bootstrap route: %v", bootstrap)
 				}
 				if ordinary["tags"].([]any)[0] != route.Tags[0] || ordinary["rules"] != nil {
@@ -201,8 +205,7 @@ func TestGitLabDiskGeneration(t *testing.T) {
 					if _, err := fmt.Sscanf(job["timeout"].(string), "%d seconds", &seconds); err != nil || seconds > 86400 || seconds <= 900 {
 						t.Fatalf("unbounded timeout: %v", job["timeout"])
 					}
-					want := plan.Environment.GitLab.Runners[platform].Disk.Tags
-					if job["tags"].([]any)[0] != want[0] {
+					if !reflect.DeepEqual(job["tags"], wantTags) {
 						t.Fatal("wrong native route")
 					}
 					if strings.Contains(script, "/dev/kvm") != required || strings.Contains(script, "chmod") || strings.Contains(script, "sudo") {
@@ -790,5 +793,49 @@ func TestGitLabDiskBuildOnlyGates(t *testing.T) {
 		if GitLabDiskBuildOnly(&copy) {
 			t.Fatal("unsupported build-only gate admitted")
 		}
+	}
+}
+
+func TestGitLabDiskBuildOnlyWithoutAcquisitionArchive(t *testing.T) {
+	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
+		t.Run(platform, func(t *testing.T) {
+			plan := gitlabDiskPlan(t, platform, false, func(_ *authored.Environment, cat *catalog.Catalog) {
+				root := cat.Components["image"]
+				packer := *root.Packer
+				packer.AcquisitionArchive = ""
+				root.Packer = &packer
+				cat.Components["image"] = root
+			})
+			if _, instruction, err := gitlabDiskRoot(plan, plan.LifecycleOutputs[0].Name); err != nil || instruction.Packer.AcquisitionArchive != "" {
+				t.Fatalf("fixture did not omit acquisition archive: %v", err)
+			}
+			root := t.TempDir()
+			if _, err := Generate(t.Context(), plan, EngineGitLab, root, false); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Generate(t.Context(), plan, EngineGitLab, root, true); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestDiskPublicationStillRequiresAcquisitionArchive(t *testing.T) {
+	base := diskPublicationPlanFixture(t, "linux/amd64")
+	cat := *base.CatalogSnapshot
+	cat.Components = maps.Clone(cat.Components)
+	root := cat.Components["image"]
+	packer := *root.Packer
+	packer.AcquisitionArchive = ""
+	root.Packer = &packer
+	cat.Components["image"] = root
+	stack, err := catalog.ApplyStack(&cat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = Compile(t.Context(), base.Definition, base.Environment, stack, base.GeneratorVersion)
+	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	if !strings.Contains(err.Error(), "acquisition carrier") {
+		t.Fatalf("unexpected refusal: %v", err)
 	}
 }

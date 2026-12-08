@@ -1119,6 +1119,32 @@ func publishTransportRoots(ctx context.Context, stage, root string, paths []stri
 	return nil
 }
 
+// Digest streams bounded carrier bytes without making an immutable memory copy.
+// It checks the opened file's metadata and pathname identity across the read;
+// consumers must still independently authenticate the bytes they receive.
+func Digest(ctx context.Context, path string) (string, int64, error) {
+	if err := requireTransportContext(ctx, "hashing transport"); err != nil {
+		return "", 0, err
+	}
+	file, info, err := securepath.OpenRegular(path)
+	if err != nil {
+		return "", 0, e.Wrap(e.CodeVerifyFailed, err, "opening transport archive %s", path)
+	}
+	defer file.Close()
+	if info.Size() < 0 || info.Size() > maxTransportBytes {
+		return "", 0, e.New(e.CodeVerifyFailed, "transport archive %s exceeds its byte limit", path)
+	}
+	digest, _, err := stableTransportDigest(ctx, file, info)
+	if err != nil {
+		return "", 0, transportError(ctx, e.CodeVerifyFailed, err, "hashing transport archive %s", path)
+	}
+	after, err := os.Lstat(path)
+	if err != nil || !securepath.SameMetadata(info, after) {
+		return "", 0, e.New(e.CodeVerifyFailed, "transport archive %s changed during hashing", path)
+	}
+	return digest, info.Size(), nil
+}
+
 func stableTransportDigest(ctx context.Context, file *os.File, expected fs.FileInfo) (string, fs.FileInfo, error) {
 	if file == nil || expected == nil {
 		return "", nil, fmt.Errorf("transport recheck has no held source")

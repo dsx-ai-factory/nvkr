@@ -609,18 +609,6 @@ Artifact downloads may follow one authenticated provider redirect to a different
 without forwarding API credentials. Selecting the provider also trusts its storage destinations; use
 runner egress policy when additional destination restrictions are required.
 
-### GitLab disk runner builds path
-
-Each disk platform builds its helper in a protected `nvkr:bootstrap-disk:<platform>` job on that
-platform's disk tags; disk jobs download and execute only that helper, while ordinary jobs and the
-finalizer keep their ordinary bootstrap.
-
-For disk jobs, the Docker executor builds directory must be a host bind volume mounted at the
-identical absolute path inside the job and on the host daemon. Configure Runner's `builds_dir`
-and bind volume accordingly; a runner-managed builds volume alone does not satisfy this prerequisite.
-Before Packer runs, NVKR probes a read-only workspace bind with the already-pulled toolchain image
-by creating and removing a container without starting it. Failure returns `engine-capability`.
-
 ### GitLab job evidence and limits
 
 The provider authenticates the exact current job and pipeline, then consumers fetch original producer

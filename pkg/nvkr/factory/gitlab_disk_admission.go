@@ -89,7 +89,7 @@ func admitGitLabDiskRequirements(plan *Plan) error {
 		if err != nil {
 			return err
 		}
-		if instruction.Kind != ir.KindBuild || instruction.Packer == nil || len(instruction.Command) != 0 || instruction.Disk == nil || instruction.Disk.Format != "qcow2" || instruction.Packer.AcquisitionArchive == "" || !strings.Contains(instruction.Toolchain, "@sha256:") {
+		if instruction.Kind != ir.KindBuild || instruction.Packer == nil || len(instruction.Command) != 0 || instruction.Disk == nil || instruction.Disk.Format != "qcow2" || !strings.Contains(instruction.Toolchain, "@sha256:") {
 			return e.New(e.CodeEngineCapability, "unsupported GitLab disk producer or format: requires direct-Packer QCOW2")
 		}
 		if err := pipeline.ValidateVMImagePackerDiskExecution(instruction); err != nil {

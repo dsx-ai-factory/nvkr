@@ -130,8 +130,17 @@ func (environment Environment) validateGitLab() error {
 			}
 			for _, ordinaryPlatform := range slices.Sorted(maps.Keys(runners)) {
 				ordinary := runners[ordinaryPlatform]
-				if !slices.ContainsFunc(runner.Disk.Tags, func(tag string) bool { return !slices.Contains(ordinary.Tags, tag) }) {
-					return e.New(e.CodeInvalidCatalog, "GitLab runner %s disk.tags must not be equal to or a subset of ordinary tags for route %s", platform, ordinaryPlatform)
+				if gitlabTagsContain(runner.Disk.Tags, ordinary.Tags) || gitlabTagsContain(ordinary.Tags, runner.Disk.Tags) {
+					return e.New(e.CodeInvalidCatalog, "gitlab.runners.%s.disk.tags and gitlab.runners.%s.tags must each contain a tag the other lacks", platform, ordinaryPlatform)
+				}
+			}
+			for _, otherPlatform := range slices.Sorted(maps.Keys(runners)) {
+				other := runners[otherPlatform]
+				if otherPlatform == platform || other.Disk == nil {
+					continue
+				}
+				if gitlabTagsContain(runner.Disk.Tags, other.Disk.Tags) || gitlabTagsContain(other.Disk.Tags, runner.Disk.Tags) {
+					return e.New(e.CodeInvalidCatalog, "gitlab.runners.%s.disk.tags and gitlab.runners.%s.disk.tags must each contain a tag the other lacks", platform, otherPlatform)
 				}
 			}
 		}
@@ -148,6 +157,10 @@ func (environment Environment) validateGitLab() error {
 // Tags describe placement and grant no device or isolation authority.
 type GitLabDiskRunner struct {
 	Tags []string `json:"tags"`
+}
+
+func gitlabTagsContain(tags, other []string) bool {
+	return !slices.ContainsFunc(other, func(tag string) bool { return !slices.Contains(tags, tag) })
 }
 
 func validateGitLabTags(path string, tags []string) error {
