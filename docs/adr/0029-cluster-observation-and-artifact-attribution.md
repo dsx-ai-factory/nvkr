@@ -1,7 +1,7 @@
 # ADR-29 — Cluster observation and artifact attribution
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Design, with a partial implementation. Only the captured-snapshot reader exists; the standalone collection route is not implemented.
+- **Implementation maturity:** Design, with a partial implementation. The captured-snapshot reader and bounded live read library exist. Live read contract tests use fake TLS API servers only. There is no command, wire schema or real-cluster acceptance. The standalone collection route through a command is not implemented.
 - **Acceptance-test maturity:** No live acceptance for this decision.
 - **Deciders:** njhensley
 - **Index:** ADR-29 in the consolidated NVKR ADR set.
@@ -83,14 +83,22 @@ byte, time and request budgets, and the request budget counts every transport-le
 AICR's `GetKubeClientWithConfig` and image collector are not used for these reads, for the reasons under
 Alternatives considered, and AICR's client owner stays with the later inventory and agent routes under §4.
 
-The live client links only client-go `rest`, `util/flowcontrol` and the `k8s.io/api` core types, not the typed
-clientset or AICR client packages. The ADR-29 decider admits client-go because it is the standard Kubernetes
-client library and is licensed under Apache-2.0. AICR also uses it. This admission does not depend on the
-open decision on AICR Go-library imports. The pull request that implements the client adds client-go at
-v0.37.3 and raises `k8s.io/api` and `k8s.io/apimachinery` to v0.37.3, matching
+The live client imports only client-go `rest` and `util/flowcontrol` and the `k8s.io/api` core types, not the typed
+clientset or AICR client packages. The response byte budget `MaxBytes` counts body bytes. The transport bounds
+response headers separately with a fixed 64 KiB ceiling. The ADR-29 decider admits client-go because it is the
+standard Kubernetes client library and is licensed under Apache-2.0. AICR also uses it. This admission does not
+depend on the open decision on AICR Go-library imports. The pull request that implements the client adds client-go
+at v0.37.3 and raises `k8s.io/api` and `k8s.io/apimachinery` to v0.37.3, matching
 [AICR main at commit `5cd8d85f94ef0376a965f3d2b6e5fc3ece2382fe`](https://github.com/NVIDIA/aicr/blob/5cd8d85f94ef0376a965f3d2b6e5fc3ece2382fe/go.mod#L50-L53).
 The [AICR revision used for the design's API links](https://github.com/NVIDIA/aicr/blob/935e0746dc54da890a23c1ecca998244b3a25de7/go.mod#L48-L51)
 pins these three modules at v0.37.1. The pull request records the pin, license and security review.
+
+As a proposed defensive allocation bound, each live list page admits at most 1,025 items, independently
+of the requested page size (which Kubernetes may ignore). One item beyond the shared 1,024-container
+projection limit lets row-budget failures retain preceding rows from the same page.
+The standard JSON decoder counts items before full Kubernetes objects are allocated; exceeding the bound
+fails the page with the same proposed non-retryable budget code as the other collection limits.
+The body-byte ceiling separately bounds the bytes of an individual item.
 
 ### 3. Make collection scope and gaps visible
 
@@ -99,13 +107,23 @@ collection. Record the scope and available resourceVersion for each list, observ
 denied reads, missing data and exclusions. Do not shrink scope after a failed read.
 
 A live capture with a denied, missing, over-budget or interrupted read fails with its facts retained and
-incomplete coverage, never an empty or complete result. Under ADR-03, an interrupted read uses `unavailable`
+incomplete coverage, never an empty or complete result. Coverage is unavailable when no Pod list page
+was read, including after a spent budget. A page contributes coverage only if it is a valid empty page
+or at least one Pod on it passed the frozen selector and was successfully projected; decoded-page
+metadata still records pages whose Pods were rejected. Under ADR-03, an interrupted read uses `unavailable`
 for a 5xx, dial or EOF failure and `timeout` for a deadline, cancellation or exhausted time budget. ADR-03 has
 no fitting code for a denied or missing read or an exhausted byte or request budget. Those captures still fail
 with their facts retained, and their code is an open question. When a capture has several causes, a
 non-retryable cause decides the code over `unavailable` or `timeout`, because ADR-03 lets a gate retry only
 the retryable class.
 Valid imported captures return successfully with reporter-asserted coverage gaps, as the reader does.
+
+The current proposal gives spent request or byte budgets precedence over cancellation, including an
+interruption of the final permitted request or its retry wait. Merely using the final slot does not
+invalidate a successful response. A refused subsequent attempt retains the budget failure and limited
+coverage when workload coverage is available. The transport's header-limit error is classified as
+retryable `unavailable`, like other untyped connection failures; the owned body-budget failure is
+non-retryable. No classification relies on matching the text of a transport error.
 
 Use one comparison vocabulary: **matched**, **mismatched**, **not observed**, **unverified**, and
 **explicitly non-applicable**. The comparison profile declares non-applicability. An overall match requires every required
@@ -118,7 +136,11 @@ independent measurement of that child. A requested index reference alone proves 
 an observed different native child is still mismatched. Unsupported or ambiguous runtime IDs stay unverified.
 
 Live image rows and imported AICR snapshot rows have the same meaning: the requested reference, the raw runtime imageID,
-the digest derived from that imageID alone, and the row's gaps. Both set `Digest` only from a `name@digest`
+the digest derived from that imageID alone, and the row's gaps. When a container has no observed runtime image ID,
+because it has not started, is pulling, or has an ambiguous status, a live or imported snapshot records one
+`runtime-identity-unavailable` gap if any row has a status other than `observed`. Each row keeps its status. The gap
+does not fail the capture or import, and it does not change coverage, so a live capture whose reads all succeeded
+stays complete. Both set `Digest` only from a `name@digest`
 imageID after stripping an admitted scheme, if present. A bare digest, with or without a scheme, is recorded
 as the runtime's local config ID and leaves `Digest` empty. The digest kind is recorded as unknown when it
 cannot be established. Live reads do not read registries, so their digest kind stays unknown. Until the
@@ -153,6 +175,14 @@ The NVKR live client enforces them itself.
 AICR routes need upstream configuration or client injection before reads, and an API that cannot enforce them fails admission. Do not mutate global environment,
 transport or warning handlers. No signing/publication credentials are admitted to this route.
 Live reads refuse to start when signing, publication or the generated qualify step's credentials are present in the environment.
+The current live-admission mapping uses `engine-capability` for these ambient credentials, proxy and
+Kubernetes overrides: this process cannot provide the required isolated read capability. It also refuses
+an effective global logger that defeats request-local log suppression, before collecting private API data;
+the embedding host must enable contextual logging or use a discard logger. The library never changes
+global logging settings. These admission refusals differ from the open read-failure code choices below.
+Server URLs with userinfo, query or fragment components are refused before client construction; safe path
+prefixes remain supported. After client construction, the collection deadline is checked again before
+capture metadata or the caller's clock is used.
 Default reads are bounded get/list operations. Watch, Secret reads, exec, attach, port-forward and proxy are not admitted by default.
 Record the resources and verbs used. Current AICR inventory APIs can read Secrets across namespaces,
 including Argo destination resolution; they need separately admitted access or an upstream bounded API.
