@@ -48,41 +48,53 @@ func TestComparisonConflictingPodIdentities(t *testing.T) {
 }
 
 func TestComparisonSelectorDecisions(t *testing.T) {
-	for _, mode := range []string{"unknown", "false", "true", "conflict", "conflict-reversed", "identical"} {
-		t.Run(mode, func(t *testing.T) {
-			d, p, s := comparisonFixture(t)
-			p.Placements[0].Selector.LabelSelector = "app=test"
-			fact := PodSelectorMatch{Namespace: "ns-a", PodUID: "uid-1", Selector: "app=test", Matched: true}
-			switch mode {
-			case "true":
-				s.Capture.SelectorMatches = []PodSelectorMatch{fact}
-			case "false":
-				fact.Matched = false
-				s.Capture.SelectorMatches = []PodSelectorMatch{fact}
-			case "identical":
-				s.Capture.SelectorMatches = []PodSelectorMatch{fact, fact}
-			case "conflict", "conflict-reversed":
-				other := fact
-				other.Matched = false
-				s.Capture.SelectorMatches = []PodSelectorMatch{fact, other, fact}
-				if mode == "conflict-reversed" {
-					s.Capture.SelectorMatches = []PodSelectorMatch{other, fact, other}
-				}
-			}
-			r := compareFixture(t, s, fixturePlan(t, d, p))
-			switch mode {
-			case "true", "identical":
-				if r.OverallOutcome != OutcomeMatched {
-					t.Fatalf("known match lost: %+v", r)
-				}
-			case "false":
-				if len(r.Unexpected) != 1 || len(r.Ambiguous) != 0 {
-					t.Fatalf("known exclusion: %+v", r)
-				}
-			default:
-				if len(r.Unexpected) != 0 || len(r.Ambiguous) != 1 || r.OverallOutcome != OutcomeUnverified {
-					t.Fatalf("unknown labeled unexpected: %+v", r)
-				}
+	for _, captured := range []string{"", "app=test"} {
+		t.Run("capture="+captured, func(t *testing.T) {
+			for _, mode := range []string{"unknown", "false", "true", "conflict", "conflict-reversed", "identical"} {
+				t.Run(mode, func(t *testing.T) {
+					d, p, s := comparisonFixture(t)
+					p.Placements[0].Selector.LabelSelector = "app=test"
+					s.Capture.Scope.PodLabelSelector = captured
+					fact := PodSelectorMatch{Namespace: "ns-a", PodUID: "uid-1", Selector: "app=test", Matched: true}
+					switch mode {
+					case "true":
+						s.Capture.SelectorMatches = []PodSelectorMatch{fact}
+					case "false":
+						fact.Matched = false
+						s.Capture.SelectorMatches = []PodSelectorMatch{fact}
+					case "identical":
+						s.Capture.SelectorMatches = []PodSelectorMatch{fact, fact}
+					case "conflict", "conflict-reversed":
+						other := fact
+						other.Matched = false
+						s.Capture.SelectorMatches = []PodSelectorMatch{fact, other, fact}
+						if mode == "conflict-reversed" {
+							s.Capture.SelectorMatches = []PodSelectorMatch{other, fact, other}
+						}
+					}
+					r := compareFixture(t, s, fixturePlan(t, d, p))
+					placement := r.Outputs[0].Placements[0]
+					if mode == "unknown" && captured != "" {
+						if r.OverallOutcome != OutcomeMatched || placement.ObservedCount != 1 {
+							t.Fatalf("capture scope fallback lost: %+v", r)
+						}
+						return
+					}
+					switch mode {
+					case "true", "identical":
+						if r.OverallOutcome != OutcomeMatched {
+							t.Fatalf("known match lost: %+v", r)
+						}
+					case "false":
+						if len(r.Unexpected) != 1 || len(r.Ambiguous) != 0 || placement.ObservedCount != 0 || r.OverallOutcome != OutcomeNotObserved {
+							t.Fatalf("known exclusion: %+v", r)
+						}
+					default:
+						if len(r.Unexpected) != 0 || len(r.Ambiguous) != 1 || r.OverallOutcome != OutcomeUnverified || placement.ObservedCount != 0 || placement.Coverage.Status != "unknown" || placement.Coverage.SelectorCovered {
+							t.Fatalf("unknown labeled unexpected: %+v", r)
+						}
+					}
+				})
 			}
 		})
 	}
@@ -176,7 +188,7 @@ func TestComparisonTextEscapesReporterFields(t *testing.T) {
 }
 
 func TestLiveConflictingPodContainerSets(t *testing.T) {
-	for _, mode := range []string{"identical", "reordered", "different", "added", "removed", "type"} {
+	for _, mode := range []string{"identical", "reordered", "different", "added", "removed", "type", "runtime-image", "runtime-image-restored"} {
 		t.Run(mode, func(t *testing.T) {
 			api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
 				if !strings.HasSuffix(r.URL.Path, "/pods") {
@@ -202,6 +214,13 @@ func TestLiveConflictingPodContainerSets(t *testing.T) {
 					case "type":
 						pod = strings.Replace(pod, `{"name":"sidecar","image":"app:v1"},`, "", 1)
 						pod = strings.Replace(pod, `"volumes":`, `"initContainers":[{"name":"sidecar","image":"app:v1"}],"volumes":`, 1)
+					case "runtime-image", "runtime-image-restored":
+						if r.URL.Query().Get("continue") == "page2" {
+							pod = strings.Replace(pod, digestA, digestB, 1)
+							if mode == "runtime-image-restored" {
+								next = "page3"
+							}
+						}
 					}
 				}
 				testJSON(w, 200, livePodList(livePod("ns-a", "unrelated", "registry.example/app@"+digestA)+","+pod, next))
@@ -214,6 +233,11 @@ func TestLiveConflictingPodContainerSets(t *testing.T) {
 			s, r, err := CollectAndCompareLive(t.Context(), api.opts, fixturePlan(t, d, p))
 			if mode == "identical" || mode == "reordered" {
 				assertLiveCode(t, err, "")
+				for _, list := range s.Live.Lists {
+					if list.Resource == "pods" && !list.Complete {
+						t.Fatal("identical rows left Pod list incomplete")
+					}
+				}
 			} else {
 				assertLiveCode(t, err, e.CodeFetchFailed)
 				if r.OverallOutcome != OutcomeUnverified {

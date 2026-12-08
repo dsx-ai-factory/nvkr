@@ -320,6 +320,12 @@ func TestCompareOutcomesAndSeparateClaims(t *testing.T) {
 			if report.OverallOutcome != tc.want {
 				t.Fatalf("outcome: %+v", report)
 			}
+			if tc.name == "unknown digest" {
+				instance := report.Outputs[0].Placements[0].Instances[0]
+				if instance.Reason != "unknown-digest-kind" || instance.Measurement.ObservedDigestKind != conformance.OCIDigestKindUnknown || instance.Measurement.IdentityLevel != conformance.OCIIdentityLevelNone || instance.Measurement.NativeChildMeasured {
+					t.Fatalf("unclassified digest treated as native-manifest evidence: %+v", instance)
+				}
+			}
 			if tc.name == "chart" && (report.Outputs[0].Selected.SubjectDigest != digestA || report.Outputs[0].Installation.Status != "owner-record-unavailable") {
 				t.Fatal("chart installation overclaim")
 			}

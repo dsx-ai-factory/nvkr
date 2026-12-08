@@ -390,11 +390,13 @@ func matchesSelector(r ContainerImage, s WorkloadSelector, index selectorIndex) 
 	if s.LabelSelector == "" {
 		return true, true
 	}
+	if decision, found := index.facts[[3]string{r.Namespace, r.PodUID, s.LabelSelector}]; found {
+		return decision.matched, decision.known
+	}
 	if index.captured[s.LabelSelector] {
 		return true, true
 	}
-	decision := index.facts[[3]string{r.Namespace, r.PodUID, s.LabelSelector}]
-	return decision.matched, decision.known
+	return false, false
 }
 func compareInstance(row ContainerImage, a lifecycle.Artifact, p ExpectedPlacement, known map[string]conformance.OCIDigestKind) ObservedInstanceComparison {
 	expected := conformance.ExpectedOCIArtifact{NativeManifests: map[string]string{}, KnownOtherManifestDigests: known}

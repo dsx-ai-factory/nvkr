@@ -484,6 +484,13 @@ func (c *liveCapture) list(ctx context.Context, resource, namespace string) {
 					conflicted = true
 				}
 			}
+			// Row conflicts tombstone only the disputed container, retaining
+			// unrelated rows. They still prevent successful list projection.
+			for key, row := range c.rows {
+				if resource == "pods" && key[0] == namespace && row == (ContainerImage{}) {
+					conflicted = true
+				}
+			}
 			c.s.Live.Lists[index].Complete = !conflicted
 			if resource == "nodes" {
 				c.nodesComplete = true

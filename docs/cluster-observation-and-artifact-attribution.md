@@ -285,17 +285,21 @@ observed:
   podUID: <observed-Pod-UID>
   nodeUID: <observed-node-UID>
   requestedImage: registry.example/nvke-controller@sha256:<index-I>
-  rawImageID: docker-pullable://registry.example/nvke-controller@sha256:<native-B>
-  digestKind: native-manifest
+  rawImageID: docker-pullable://registry.example/nvke-controller@sha256:<digest-B>
+  digestKind: unknown
 comparison:
-  outcome: mismatched
-  reason: Native manifest B differs from selected native manifest A
+  outcome: unverified
+  reason: Digest B has no authenticated manifest-kind evidence
 ```
 
 The comparison owner consumes a receipt from existing lifecycle owners for the selected output/platform;
 it does not authenticate a reporter-supplied digest. Preserve the original runtime imageID. An unsupported
-runtime digest kind leaves identity unverified. The requested index I in this example does not mask the
-observed wrong native child B. For a supported runtime imageID naming index I itself, the comparison instead
+runtime digest kind leaves identity unverified. Live API reads do not read registries and leave the observed
+digest kind unknown. In this example B is absent from the authenticated baseline, so its difference from A
+alone cannot establish a native-manifest mismatch. If B were identified as a native manifest by the
+authenticated selected baseline (for example, as I's child for another platform), comparison would report
+`mismatched`; the requested index I would not mask that wrong native child. For a supported runtime imageID
+naming index I itself, the comparison instead
 reports `matched` with identity level `index`, expected child A, and native-child measurement unavailable.
 That is an index-level identity observation, not a claim that config, index and native digests are interchangeable.
 A matching image manifest still does not measure writable
