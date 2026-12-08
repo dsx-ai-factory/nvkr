@@ -39,22 +39,6 @@ func LoadCLIArtifactTestInputs(ctx context.Context, path, output string) (*CLIAr
 	return selectCLIArtifactTestInputs(plan, output)
 }
 
-// CLIArtifactPlan retains one complete validated Plan for multi-check admission.
-// Its producer graph is private and cannot be changed by the caller.
-type CLIArtifactPlan struct {
-	plan           *Plan
-	documentSHA256 string
-}
-
-// LoadCLIArtifactPlan reads and validates the Plan once, before executable work.
-func LoadCLIArtifactPlan(ctx context.Context, path string) (*CLIArtifactPlan, error) {
-	plan, digest, err := loadPlanDocument(ctx, path)
-	if err != nil {
-		return nil, err
-	}
-	return &CLIArtifactPlan{plan: plan, documentSHA256: digest}, nil
-}
-
 // SelectCLIArtifactTestInputs derives the test inputs of one explicitly named
 // CLI output from an already validated Plan, such as one replayed from a
 // completed Run. It never infers the output, and refuses an output built from
