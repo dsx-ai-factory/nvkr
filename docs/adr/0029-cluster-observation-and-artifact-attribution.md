@@ -112,9 +112,13 @@ was read, including after a spent budget. A page contributes coverage only if it
 or at least one Pod on it passed the frozen selector and was successfully projected, or retained a
 projected row before a later projection failure; decoded-page
 metadata still records pages whose Pods were rejected. Under ADR-03, an interrupted read uses `unavailable`
-for a 5xx, dial or EOF failure and `timeout` for a deadline, cancellation or exhausted time budget. ADR-03 has
-no fitting code for a denied or missing read or an exhausted byte or request budget. Those captures still fail
-with their facts retained, and their code is an open question. When a capture has several causes, a
+for a 5xx, dial or EOF failure and `timeout` for a deadline, cancellation or exhausted time budget.
+The implementation uses `CodeObservationDenied` (`NVKR-E-OBSERVATION-DENIED`, exit 57) for denied reads,
+`CodeObservationNotFound` (`NVKR-E-OBSERVATION-NOT-FOUND`, exit 58) for missing reads, and
+`CodeObservationBudgetExceeded` (`NVKR-E-OBSERVATION-BUDGET-EXCEEDED`, exit 59) for exhausted
+byte, request, page or projection budgets. All three are non-retryable and retain partial facts.
+These implemented mappings are separate from the pending ADR-03 policy ratification below.
+When a capture has several causes, a
 non-retryable cause decides the code over `unavailable` or `timeout`, because ADR-03 lets a gate retry only
 the retryable class.
 Valid imported captures return successfully with reporter-asserted coverage gaps, as the reader does.
@@ -180,7 +184,8 @@ The current live-admission mapping uses `engine-capability` for these ambient cr
 Kubernetes overrides: this process cannot provide the required isolated read capability. It also refuses
 an effective global logger that defeats request-local log suppression, before collecting private API data;
 the embedding host must enable contextual logging or use a discard logger. The library never changes
-global logging settings. These admission refusals differ from the open read-failure code choices below.
+global logging settings. These admission refusals differ from the implemented non-retryable read-failure
+mappings in §3; ADR-03 policy ratification remains open below.
 Server URLs with userinfo, query or fragment components are refused before client construction; safe path
 prefixes remain supported. After client construction, the collection deadline is checked again before
 capture metadata or the caller's clock is used.
@@ -249,5 +254,7 @@ observation protocol or new qualification capability is admitted here.
    are local config IDs and leave `Digest` empty. Conformance requires an exact `repository@digest`, optionally
    prefixed by `docker-pullable://`. Whether the accepted named-reference schemes stay different until the
    shared OCI classification is extracted.
-2. **Codes for denied, missing and over-budget reads.** ADR-03 has no fitting code for a denied or missing
-   live read or an exhausted byte or request budget. Which ADR-03 code these captures use.
+2. **ADR-03 ratification of read-failure codes.** The implementation maps denied, missing and over-budget
+   live reads to `CodeObservationDenied` (exit 57), `CodeObservationNotFound` (exit 58) and
+   `CodeObservationBudgetExceeded` (exit 59), respectively. These codes are non-retryable. Ratification
+   of these policy choices in ADR-03 remains open; the current implementation mapping is established.

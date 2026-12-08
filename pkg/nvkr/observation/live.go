@@ -316,6 +316,9 @@ func liveFields(values ...string) bool {
 
 type liveCapture struct {
 	selectors       []string
+	selectorFacts   map[PodSelectorMatch]bool
+	podContainers   map[[3]string]map[[2]string]bool
+	conflictedPods  map[[3]string]bool
 	s               *Snapshot
 	client          *liveClient
 	nodes           map[string]Node
@@ -359,6 +362,7 @@ func (c *liveCapture) list(ctx context.Context, resource, namespace string) {
 	token := ""
 	listVersion := ""
 	seen := map[string]bool{}
+	conflicted := false
 	selector, err := labels.Parse(c.s.Live.Scope.PodLabelSelector)
 	if err != nil {
 		c.fail(liveFailure("invalid frozen Pod selector"), gapLiveRead, target)
@@ -413,6 +417,7 @@ func (c *liveCapture) list(ctx context.Context, resource, namespace string) {
 					if old, ok := c.nodes[node.Name]; ok && old != node {
 						delete(c.nodes, node.Name)
 						c.conflictedNodes[node.Name] = true
+						conflicted = true
 						c.fail(liveFailure("conflicting duplicate node identity"), gapLiveRead, "nodes")
 						continue
 					}
@@ -474,7 +479,12 @@ func (c *liveCapture) list(ctx context.Context, resource, namespace string) {
 		}
 		listVersion = version
 		if next == "" {
-			c.s.Live.Lists[index].Complete = true
+			for pod := range c.conflictedPods {
+				if resource == "pods" && pod[0] == namespace {
+					conflicted = true
+				}
+			}
+			c.s.Live.Lists[index].Complete = !conflicted
 			if resource == "nodes" {
 				c.nodesComplete = true
 			}
@@ -493,6 +503,12 @@ func (c *liveCapture) projectPod(ctx context.Context, p corev1.Pod) error {
 	if p.Name == "" || p.UID == "" || len(p.Spec.Containers) == 0 {
 		return liveFailure("Pod identity or regular containers are missing")
 	}
+	if !liveFields(p.Namespace, string(p.UID)) {
+		return liveFailure("Pod identity field exceeds limit")
+	}
+	if c.selectorFacts == nil {
+		c.selectorFacts = map[PodSelectorMatch]bool{}
+	}
 	for _, raw := range c.selectors {
 		if raw == "" {
 			continue
@@ -502,7 +518,8 @@ func (c *liveCapture) projectPod(ctx context.Context, p corev1.Pod) error {
 			return liveFailure("invalid comparison selector")
 		}
 		fact := PodSelectorMatch{Namespace: p.Namespace, PodUID: string(p.UID), Selector: raw, Matched: selector.Matches(labels.Set(p.Labels))}
-		if !slices.Contains(c.s.Live.SelectorMatches, fact) {
+		if !c.selectorFacts[fact] {
+			c.selectorFacts[fact] = true
 			c.s.Live.SelectorMatches = append(c.s.Live.SelectorMatches, fact)
 		}
 	}
@@ -527,6 +544,40 @@ func (c *liveCapture) projectPod(ctx context.Context, p corev1.Pod) error {
 	}
 	for _, ephemeral := range p.Spec.EphemeralContainers {
 		groups[2].specs = append(groups[2].specs, corev1.Container{Name: ephemeral.Name, Image: ephemeral.Image})
+	}
+	podKey := [3]string{p.Namespace, p.Name, string(p.UID)}
+	if c.conflictedPods[podKey] {
+		return nil
+	}
+	if previous, ok := c.podContainers[podKey]; ok {
+		identities := map[[2]string]bool{}
+		conflict := false
+		for _, group := range groups {
+			for _, spec := range group.specs {
+				identity := [2]string{string(group.kind), spec.Name}
+				if !previous[identity] {
+					conflict = true
+					break
+				}
+				identities[identity] = true
+			}
+			if conflict {
+				break
+			}
+		}
+		if conflict || len(identities) != len(previous) {
+			if c.conflictedPods == nil {
+				c.conflictedPods = map[[3]string]bool{}
+			}
+			c.conflictedPods[podKey] = true
+			for key := range c.rows {
+				if [3]string{key[0], key[1], key[2]} == podKey {
+					c.rows[key] = ContainerImage{}
+				}
+			}
+			c.fail(liveFailure("conflicting duplicate Pod container set"), gapLiveRead, "namespace "+p.Namespace)
+			return nil
+		}
 	}
 	names := make(map[string]int)
 	for _, group := range groups {
@@ -621,6 +672,16 @@ func (c *liveCapture) projectPod(ctx context.Context, p corev1.Pod) error {
 			c.rows[key] = row
 		}
 	}
+	if c.podContainers == nil {
+		c.podContainers = map[[3]string]map[[2]string]bool{}
+	}
+	identities := map[[2]string]bool{}
+	for _, group := range groups {
+		for _, spec := range group.specs {
+			identities[[2]string{string(group.kind), spec.Name}] = true
+		}
+	}
+	c.podContainers[podKey] = identities
 	return nil
 }
 

@@ -304,7 +304,7 @@ func rejectDuplicateNames(raw []byte) error {
 func walkDocument(raw []byte, key func(string) string) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
-	if err := walkJSON(dec, key); err != nil {
+	if err := walkJSON(dec, key, 0); err != nil {
 		return e.Wrap(e.CodeVerifyFailed, err, "validating canonical JSON member names")
 	}
 	return requireEOF(dec)
@@ -419,7 +419,11 @@ func foldJSONName(name string) string {
 	}, name)
 }
 
-func walkJSON(dec *json.Decoder, key func(string) string) error {
+// Match encoding/json's maximum nesting depth, including for the token API,
+// which does not apply the decoder's whole-value scanner depth check.
+const maxJSONDepth = 10000
+
+func walkJSON(dec *json.Decoder, key func(string) string, depth int) error {
 	token, err := dec.Token()
 	if err != nil {
 		return err
@@ -427,6 +431,9 @@ func walkJSON(dec *json.Decoder, key func(string) string) error {
 	delim, ok := token.(json.Delim)
 	if !ok {
 		return nil
+	}
+	if depth >= maxJSONDepth {
+		return e.New(e.CodeVerifyFailed, "JSON nesting depth exceeds limit")
 	}
 	switch delim {
 	case '{':
@@ -444,7 +451,7 @@ func walkJSON(dec *json.Decoder, key func(string) string) error {
 				return e.New(e.CodeVerifyFailed, "duplicate JSON object member %q", name)
 			}
 			seen[key(name)] = true
-			if err := walkJSON(dec, key); err != nil {
+			if err := walkJSON(dec, key, depth+1); err != nil {
 				return err
 			}
 		}
@@ -454,7 +461,7 @@ func walkJSON(dec *json.Decoder, key func(string) string) error {
 		}
 	case '[':
 		for dec.More() {
-			if err := walkJSON(dec, key); err != nil {
+			if err := walkJSON(dec, key, depth+1); err != nil {
 				return err
 			}
 		}

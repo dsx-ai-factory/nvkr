@@ -411,7 +411,10 @@ func TestCollectAndCompareLivePartial(t *testing.T) {
 				}
 				if strings.HasSuffix(r.URL.Path, "/pods") {
 					ns := strings.Split(r.URL.Path, "/")[4]
-					testJSON(w, 200, livePodList(livePod(ns, "pod-1", "registry.example/app@"+digestA), ""))
+					// Distinct Kubernetes objects cannot share a Pod UID,
+					// including when their names agree across namespaces.
+					pod := strings.Replace(livePod(ns, "pod-1", "registry.example/app@"+digestA), "uid-pod-1", ns+"-uid-pod-1", 1)
+					testJSON(w, 200, livePodList(pod, ""))
 					return true
 				}
 				return false

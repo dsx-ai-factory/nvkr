@@ -111,15 +111,18 @@ type ObservedInstanceComparison struct {
 }
 
 type PlacementComparison struct {
-	PlacementID        string
-	Selector           WorkloadSelector
-	ExpectedPlatform   string
-	ExpectedCount      int
-	ObservedCount      int // distinct, unambiguously joined instances only
-	Coverage           RequirementCoverage
-	Outcome            ComparisonOutcome
-	Instances          []ObservedInstanceComparison
-	AmbiguousInstances []ObservedInstanceComparison // matched >1 placement; never counted toward ObservedCount
+	PlacementID      string
+	Selector         WorkloadSelector
+	ExpectedPlatform string
+	ExpectedCount    int
+	ObservedCount    int // distinct, unambiguously joined instances only
+	Coverage         RequirementCoverage
+	Outcome          ComparisonOutcome
+	Instances        []ObservedInstanceComparison
+	// AmbiguousInstances includes overlapping placements, duplicate/conflicting
+	// identities, missing Pod UIDs and unknown selector joins. Never counted
+	// toward ObservedCount; ambiguity does not establish placement overlap.
+	AmbiguousInstances []ObservedInstanceComparison
 	Reason             string
 }
 
@@ -148,7 +151,10 @@ type ComparisonReport struct {
 	OverallOutcome        ComparisonOutcome
 	Outputs               []OutputComparison // accounts for EVERY selected output in Baseline
 	Unexpected            []ContainerImage   // observed containers in scope matching 0 placements
-	Ambiguous             []ContainerImage   // observed containers matching >1 placement
+	// Ambiguous retains unresolved joins: placement overlap, duplicate or
+	// conflicting Pod/container identities, missing Pod UIDs, or unknown
+	// selector evidence. It does not establish placement overlap.
+	Ambiguous []ContainerImage
 }
 
 type PrivateExportResult struct {

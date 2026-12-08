@@ -10,6 +10,9 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"unicode"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/observation/internal/evidencefiles"
@@ -20,17 +23,52 @@ const maxPrivateOutputBytes = 16 << 20
 // FormatComparisonJSON emits only descriptive allowlisted records, never an
 // authenticated protocol. Provenance and capture coverage accompany the outcome.
 func FormatComparisonJSON(w io.Writer, report *ComparisonReport) error {
+	// Compatibility adapter: existing callers have no cancellation context.
 	if w == nil || report == nil {
 		return e.New(e.CodeUsage, "observation: writer and report are required")
 	}
+	raw, err := renderComparisonJSON(report)
+	if err != nil {
+		return err
+	}
+	return writePrivateBytes(w, raw)
+}
+
+// FormatComparisonJSONContext checks cancellation before rendering and writing.
+// The writer must separately bound its own I/O; context cannot interrupt Write.
+func FormatComparisonJSONContext(ctx context.Context, w io.Writer, report *ComparisonReport) error {
+	return formatComparisonContext(ctx, w, report, renderComparisonJSON)
+}
+
+func formatComparisonContext(ctx context.Context, w io.Writer, report *ComparisonReport, render func(*ComparisonReport) ([]byte, error)) error {
+	if ctx == nil {
+		return e.New(e.CodeUsage, "observation: context is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return e.Wrap(e.CodeTimeout, err, "observation: formatting interrupted")
+	}
+	if w == nil || report == nil {
+		return e.New(e.CodeUsage, "observation: writer and report are required")
+	}
+	raw, err := render(report)
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return e.Wrap(e.CodeTimeout, err, "observation: output interrupted")
+	}
+	return writePrivateBytes(w, raw)
+}
+
+func renderComparisonJSON(report *ComparisonReport) ([]byte, error) {
 	if !admitPrivateReport(report) {
-		return e.New(e.CodeUsage, "observation: output exceeds comparison limits")
+		return nil, e.New(e.CodeUsage, "observation: output exceeds comparison limits")
 	}
 	raw, err := json.MarshalIndent(report, "", "  ")
 	if err != nil {
-		return e.Wrap(e.CodeInternal, err, "observation: encode comparison")
+		return nil, e.Wrap(e.CodeInternal, err, "observation: encode comparison")
 	}
-	return writePrivateBytes(w, append(raw, '\n'))
+	return append(raw, '\n'), nil
 }
 func writePrivateBytes(w io.Writer, raw []byte) error {
 	if len(raw) > maxPrivateOutputBytes {
@@ -46,29 +84,48 @@ func writePrivateBytes(w io.Writer, raw []byte) error {
 	return nil
 }
 func FormatComparisonText(w io.Writer, r *ComparisonReport) error {
+	// Compatibility adapter: existing callers have no cancellation context.
 	if w == nil || r == nil {
 		return e.New(e.CodeUsage, "observation: writer and report are required")
 	}
-	// Apply the same bounded representation admission in both output modes.
-	if err := FormatComparisonJSON(io.Discard, r); err != nil {
+	raw, err := renderComparisonText(r)
+	if err != nil {
 		return err
 	}
+	return writePrivateBytes(w, raw)
+}
+
+// FormatComparisonTextContext is the cancellation-aware text formatter. The
+// writer remains responsible for bounding a blocking Write after it starts.
+func FormatComparisonTextContext(ctx context.Context, w io.Writer, r *ComparisonReport) error {
+	return formatComparisonContext(ctx, w, r, renderComparisonText)
+}
+
+func renderComparisonText(r *ComparisonReport) ([]byte, error) {
+	// Apply the same bounded representation admission in both output modes.
+	raw, err := renderComparisonJSON(r)
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > maxPrivateOutputBytes {
+		return nil, e.New(e.CodeUsage, "observation: private output exceeds byte limit")
+	}
 	var b bytes.Buffer
-	fmt.Fprintf(&b, "Source: %s\nCapture coverage: %s\nRelease: %s\nOverall: %s\nTarget: %s (expected %s, observed %s)\n", r.Assertion, r.CaptureCoverage, r.ReleaseID, r.OverallOutcome, r.TargetIdentity.Status, r.TargetIdentity.ExpectedClusterUID, r.TargetIdentity.ObservedClusterUID)
+	fmt.Fprintf(&b, "Source: %s\nCapture coverage: %s\nRelease: %s\nOverall: %s\nTarget: %s (expected %s, observed %s)\n", textField(r.Assertion), textField(r.CaptureCoverage), textField(r.ReleaseID), textField(r.OverallOutcome), textField(r.TargetIdentity.Status), textField(r.TargetIdentity.ExpectedClusterUID), textField(r.TargetIdentity.ObservedClusterUID))
 	for _, g := range r.Gaps {
-		fmt.Fprintf(&b, "Gap: %s: %s\n", g.Code, g.Detail)
+		fmt.Fprintf(&b, "Gap: %s: %s\n", textField(g.Code), textField(g.Detail))
 	}
 	for _, o := range r.Outputs {
-		fmt.Fprintf(&b, "Output %s: %s\n  Selected artifact: %s %s %s\n  Installation attribution: %s\n", o.Selected.OutputName, o.Outcome, o.Selected.Class, o.Selected.DigestDomain, o.Selected.SubjectDigest, o.Installation.Status)
+		fmt.Fprintf(&b, "Output %s: %s\n  Selected artifact: %s %s %s\n  Installation attribution: %s\n", textField(o.Selected.OutputName), textField(o.Outcome), textField(o.Selected.Class), textField(o.Selected.DigestDomain), textField(o.Selected.SubjectDigest), textField(o.Installation.Status))
 		if o.Installation.Detail != "" {
-			fmt.Fprintf(&b, "  Installation detail: %s\n", o.Installation.Detail)
+			fmt.Fprintf(&b, "  Installation detail: %s\n", textField(o.Installation.Detail))
 		}
 		for _, p := range o.Placements {
-			fmt.Fprintf(&b, "  Placement %s: %s; required %d, observed %d; coverage %s\n", p.PlacementID, p.Outcome, p.ExpectedCount, p.ObservedCount, p.Coverage.Status)
+			fmt.Fprintf(&b, "  Placement %s: %s; required %d, observed %d; coverage %s\n", textField(p.PlacementID), textField(p.Outcome), p.ExpectedCount, p.ObservedCount, textField(p.Coverage.Status))
 			for _, instances := range [][]ObservedInstanceComparison{p.Instances, p.AmbiguousInstances} {
 				for _, i := range instances {
 					m := i.Measurement
-					fmt.Fprintf(&b, "    %s/%s %s: %s (%s)\n      Runtime measurement: %s %s %s; expected child %s; native child measured: %t\n      Limits: %s\n", i.Namespace, i.PodName, i.ContainerName, i.Outcome, i.Reason, m.IdentityLevel, m.ObservedDigestKind, m.ObservedDigest, m.ExpectedNativeDigest, m.NativeChildMeasured, m.ScopeNote)
+					fmt.Fprintf(&b, "    %s/%s %s: %s (%s)\n      Runtime measurement: %s %s %s; expected child %s; native child measured: %t\n      Limits: %s\n", textField(i.Namespace), textField(i.PodName), textField(i.ContainerName), textField(i.Outcome), textField(i.Reason), textField(m.IdentityLevel), textField(m.ObservedDigestKind), textField(m.ObservedDigest), textField(m.ExpectedNativeDigest), m.NativeChildMeasured, textField(m.ScopeNote))
 				}
 			}
 		}
@@ -79,10 +136,22 @@ func FormatComparisonText(w io.Writer, r *ComparisonReport) error {
 		rows []ContainerImage
 	}{{"Unexpected", r.Unexpected}, {"Ambiguous", r.Ambiguous}} {
 		for _, row := range group.rows {
-			fmt.Fprintf(&b, "%s: %s/%s %s (%s), requested %s, runtime %s\n", group.name, row.Namespace, row.Pod, row.Container, row.ContainerType, row.RequestedImage, row.RuntimeImageID)
+			fmt.Fprintf(&b, "%s: %s/%s %s (%s), requested %s, runtime %s\n", group.name, textField(row.Namespace), textField(row.Pod), textField(row.Container), textField(row.ContainerType), textField(row.RequestedImage), textField(row.RuntimeImageID))
 		}
 	}
-	return writePrivateBytes(w, b.Bytes())
+	return b.Bytes(), nil
+}
+
+// Preserve ordinary text presentation while making control characters and
+// invisible formatting characters visible within a single report line.
+func textField[S ~string](value S) string {
+	s := string(value)
+	if strings.ContainsFunc(s, func(r rune) bool {
+		return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029'
+	}) {
+		return strconv.QuoteToASCII(s)
+	}
+	return s
 }
 
 // WritePrivateOutputDir validates and renders before filesystem work. It uses
@@ -107,7 +176,7 @@ func WritePrivateOutputDir(ctx context.Context, dir string, snap *Snapshot, repo
 	}
 	var comparison bytes.Buffer
 	if report != nil {
-		if err := FormatComparisonJSON(&comparison, report); err != nil {
+		if err := FormatComparisonJSONContext(ctx, &comparison, report); err != nil {
 			return nil, err
 		}
 	}

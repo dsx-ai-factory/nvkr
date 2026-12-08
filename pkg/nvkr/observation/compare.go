@@ -130,9 +130,8 @@ func CollectAndCompareLive(ctx context.Context, req LiveCollectRequest, plan *Fr
 	if req.ExpectedClusterUID != "" && req.ExpectedClusterUID != plan.profile.ExpectedClusterUID {
 		return nil, nil, e.New(e.CodeUsage, "observation: live target differs from frozen comparison target")
 	}
-	// Compare UID in the diagnostic owner so a wrong UID is a descriptive mismatch.
-	// The collector still records the independently observed UID and all read gaps.
-	req.ExpectedClusterUID = ""
+	// A plan-only UID is a diagnostic comparison. An explicit collection UID
+	// remains a read restriction enforced before Nodes or Pods are requested.
 	snap, captureErr := CollectLive(ctx, req)
 	if snap == nil {
 		return nil, nil, captureErr
@@ -188,6 +187,8 @@ func CompareSnapshot(ctx context.Context, snap *Snapshot, plan *FrozenComparison
 	rows := slices.Clone(snap.Containers)
 	sortContainers(rows)
 	counts := map[[4]string]int{}
+	conflicts := conflictingPodIdentities(rows)
+	selectors := indexSelectorMatches(meta, plan.profile.Placements)
 	for _, row := range rows {
 		counts[instanceKey(row)]++
 	}
@@ -202,7 +203,7 @@ func CompareSnapshot(ctx context.Context, snap *Snapshot, plan *FrozenComparison
 		var matches []int
 		unknown := false
 		for i, p := range plan.profile.Placements {
-			match, known := matchesSelector(row, p.Selector, meta)
+			match, known := matchesSelector(row, p.Selector, selectors)
 			if match {
 				matches = append(matches, i)
 			}
@@ -212,9 +213,13 @@ func CompareSnapshot(ctx context.Context, snap *Snapshot, plan *FrozenComparison
 				placements[i].Coverage.SelectorCovered = false
 			}
 		}
-		ambiguous := len(matches) > 1 || counts[instanceKey(row)] > 1 || row.PodUID == "" || unknown
+		ambiguous := len(matches) > 1 || counts[instanceKey(row)] > 1 || conflicts[[2]string{row.Namespace, row.Pod}] || row.PodUID == "" || unknown
 		if len(matches) == 0 {
-			r.Unexpected = append(r.Unexpected, row)
+			if unknown {
+				r.Ambiguous = append(r.Ambiguous, row)
+			} else {
+				r.Unexpected = append(r.Unexpected, row)
+			}
 			continue
 		}
 		if ambiguous {
@@ -292,6 +297,28 @@ func CompareSnapshot(ctx context.Context, snap *Snapshot, plan *FrozenComparison
 func instanceKey(r ContainerImage) [4]string {
 	return [4]string{r.Namespace, r.Pod, string(r.ContainerType), r.Container}
 }
+
+// Both directions must agree before any row can contribute a replica. A Pod
+// UID identifies one object, including its namespace, across all container rows.
+func conflictingPodIdentities(rows []ContainerImage) map[[2]string]bool {
+	names := map[[2]string]string{}
+	uids := map[string][2]string{}
+	conflicts := map[[2]string]bool{}
+	for _, row := range rows {
+		if row.PodUID == "" {
+			continue
+		}
+		name := [2]string{row.Namespace, row.Pod}
+		if uid, ok := names[name]; ok && uid != row.PodUID {
+			conflicts[name] = true
+		}
+		if old, ok := uids[row.PodUID]; ok && old != name {
+			conflicts[old], conflicts[name] = true, true
+		}
+		names[name], uids[row.PodUID] = row.PodUID, name
+	}
+	return conflicts
+}
 func findOutput(outputs []lifecycle.Artifact, n string) lifecycle.Artifact {
 	for _, a := range outputs {
 		if a.Name == n {
@@ -321,32 +348,51 @@ func nodeInCapture(m *CaptureMetadata, n Node) bool {
 	}
 	return matches == 1
 }
-func matchesSelector(r ContainerImage, s WorkloadSelector, m *CaptureMetadata) (bool, bool) {
+
+type selectorDecision struct {
+	matched, known bool
+}
+
+type selectorIndex struct {
+	facts    map[[3]string]selectorDecision
+	captured map[string]bool
+}
+
+func indexSelectorMatches(m *CaptureMetadata, placements []ExpectedPlacement) selectorIndex {
+	index := selectorIndex{facts: map[[3]string]selectorDecision{}, captured: map[string]bool{}}
+	if m == nil {
+		return index
+	}
+	for _, fact := range m.SelectorMatches {
+		key := [3]string{fact.Namespace, fact.PodUID, fact.Selector}
+		old, found := index.facts[key]
+		if !found {
+			index.facts[key] = selectorDecision{matched: fact.Matched, known: true}
+		} else if !old.known || old.matched != fact.Matched {
+			// Once disputed, later repetitions cannot restore a known result.
+			index.facts[key] = selectorDecision{}
+		}
+	}
+	capture, _ := labels.Parse(m.Scope.PodLabelSelector)
+	for _, p := range placements {
+		selected, _ := labels.Parse(p.Selector.LabelSelector)
+		index.captured[p.Selector.LabelSelector] = selected != nil && capture != nil && !capture.Empty() && selected.String() == capture.String()
+	}
+	return index
+}
+
+func matchesSelector(r ContainerImage, s WorkloadSelector, index selectorIndex) (bool, bool) {
 	if r.Namespace != s.Namespace || !strings.HasPrefix(r.Pod, s.PodNamePrefix) || (s.ContainerName != "" && r.Container != s.ContainerName) || (s.ContainerType != "" && r.ContainerType != s.ContainerType) {
 		return false, true
 	}
 	if s.LabelSelector == "" {
 		return true, true
 	}
-	if m == nil {
-		return false, false
-	}
-	selected, _ := labels.Parse(s.LabelSelector)
-	capture, _ := labels.Parse(m.Scope.PodLabelSelector)
-	if selected != nil && capture != nil && !capture.Empty() && selected.String() == capture.String() {
+	if index.captured[s.LabelSelector] {
 		return true, true
 	}
-	found, matched := false, false
-	for _, v := range m.SelectorMatches {
-		if v.Namespace == r.Namespace && v.PodUID == r.PodUID && v.Selector == s.LabelSelector {
-			if found && matched != v.Matched {
-				return false, false
-			}
-			found = true
-			matched = v.Matched
-		}
-	}
-	return matched, found
+	decision := index.facts[[3]string{r.Namespace, r.PodUID, s.LabelSelector}]
+	return decision.matched, decision.known
 }
 func compareInstance(row ContainerImage, a lifecycle.Artifact, p ExpectedPlacement, known map[string]conformance.OCIDigestKind) ObservedInstanceComparison {
 	expected := conformance.ExpectedOCIArtifact{NativeManifests: map[string]string{}, KnownOtherManifestDigests: known}
@@ -376,7 +422,7 @@ func evaluatePlacement(p *PlacementComparison) {
 		p.Outcome = combineOutcome(p.Outcome, i.Outcome)
 	}
 	if len(p.AmbiguousInstances) > 0 {
-		p.Outcome = OutcomeUnverified
+		p.Outcome = combineOutcome(p.Outcome, OutcomeUnverified)
 		p.Reason = "ambiguous-join"
 		return
 	}
@@ -477,7 +523,7 @@ func requirementCoverage(s *Snapshot, m *CaptureMetadata, p ExpectedPlacement) R
 	for _, l := range m.Lists {
 		complete := l.Complete && l.Pages > 0 && len(l.ResourceVersions) == l.Pages
 		for _, version := range l.ResourceVersions {
-			if version == "" {
+			if version == "" || version != l.ResourceVersions[0] {
 				complete = false
 			}
 		}

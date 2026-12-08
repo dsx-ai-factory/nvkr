@@ -1268,6 +1268,11 @@ func TestCollectLiveDuplicateNodes(t *testing.T) {
 				if field != "identical" && (len(snap.Gaps) == 0 || snap.Live.Nodes[0].Name != "node-without-pods") {
 					t.Fatal("gap or unrelated node lost")
 				}
+				for _, list := range snap.Live.Lists {
+					if list.Resource == "nodes" && list.Complete != (field == "identical") {
+						t.Fatal("conflicted node list marked complete")
+					}
+				}
 				if reverse && !reflect.DeepEqual(retained, snap) {
 					t.Fatalf("page order changed retained facts: %+v / %+v", retained, snap)
 				}
