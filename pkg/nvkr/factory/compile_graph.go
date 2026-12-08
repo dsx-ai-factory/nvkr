@@ -87,9 +87,14 @@ func compileArtifactGraph(plan Plan, tools map[string]catalog.ToolPin, packageSp
 			if err := addBuildDataflow(target, nativeUtilityRunner(delivery, platform, runsOn), build.Graph, selected, container, platform, delivery.Publication != nil, nodes, artifacts); err != nil {
 				return ArtifactGraph{}, err
 			}
-			if target.Format == "disk-image" && delivery.Publication != nil {
-				if err := admitDiskPublicationProducer(build); err != nil {
+			if target.Format == "disk-image" && (delivery.Publication != nil || delivery.GitLab != nil) {
+				if err := admitDiskPublicationProducer(build, delivery.Publication != nil); err != nil {
 					return ArtifactGraph{}, err
+				}
+				// GitLab retains the raw disk only for in-process observation.
+				// It has no disk evidence or inspection operation.
+				if delivery.GitLab != nil {
+					continue
 				}
 				for _, producer := range build.Graph.Nodes {
 					if producer.Disk != nil {
@@ -303,7 +308,7 @@ func compileArtifactGraph(plan Plan, tools map[string]catalog.ToolPin, packageSp
 
 // Production reconciliation consumes the original held Packer capability.
 // Generic VM command builds remain supported as local raw diagnostics only.
-func admitDiskPublicationProducer(build BuildPlan) error {
+func admitDiskPublicationProducer(build BuildPlan, publication bool) error {
 	root, err := buildgraph.DiskRootName(build.ResolvedComponents)
 	if err != nil {
 		return err
@@ -314,7 +319,7 @@ func admitDiskPublicationProducer(build BuildPlan) error {
 	for _, node := range build.Graph.Nodes {
 		if node.Component == root && node.Kind == ir.KindBuild && node.OutputType == PackageDiskImage {
 			if node.BuilderType == ir.BuilderVMImage && node.Packer != nil {
-				if node.Packer.AcquisitionArchive == "" {
+				if publication && node.Packer.AcquisitionArchive == "" {
 					return e.New(e.CodeEngineCapability, "disk publication requires a declared producer-owned package acquisition carrier")
 				}
 				return nil

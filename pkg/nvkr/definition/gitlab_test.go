@@ -223,3 +223,149 @@ func TestGitLabPipelinePolicyDefaultsAndCertificateIdentity(t *testing.T) {
 		t.Fatalf("CA must bind Environment identity: %v", err)
 	}
 }
+
+func TestGitLabDiskRunnerTags(t *testing.T) {
+	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
+		for _, test := range []struct {
+			name  string
+			tags  []string
+			valid bool
+		}{
+			{"literal", []string{"disk", "native"}, true},
+			{"empty", nil, false}, {"unsorted", []string{"z", "a"}, false}, {"duplicate", []string{"a", "a"}, false},
+			{"too many", strings.Fields("a b c d e f g h i j k l m n o p q"), false},
+			{"variable", []string{"$RUNNER"}, false}, {"backtick", []string{"`runner`"}, false}, {"backslash", []string{"a\\b"}, false},
+			{"control", []string{"a\nb"}, false}, {"whitespace", []string{" disk"}, false}, {"oversize", []string{strings.Repeat("x", 129)}, false},
+		} {
+			t.Run(platform+"/"+test.name, func(t *testing.T) {
+				env := gitlabTestEnvironment()
+				r := env.GitLab.Runners["linux/amd64"]
+				r.Disk = &GitLabDiskRunner{Tags: test.tags}
+				env.GitLab.Runners = map[string]GitLabRunner{platform: r}
+				env.UtilityPlatform = platform
+				err := env.Validate()
+				if test.valid {
+					if err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					var coded *e.Error
+					if !errors.As(err, &coded) || coded.Code != e.CodeInvalidCatalog {
+						t.Fatalf("err=%v", err)
+					}
+					if !strings.Contains(err.Error(), "gitlab.runners."+platform+".disk.tags") {
+						t.Fatalf("missing disk tag path: %v", err)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestGitLabRunnerTagErrorPaths(t *testing.T) {
+	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
+		for _, tags := range [][]string{nil, {"z", "a"}} {
+			env := gitlabTestEnvironment()
+			runner := env.GitLab.Runners["linux/amd64"]
+			runner.Tags = tags
+			env.GitLab.Runners = map[string]GitLabRunner{platform: runner}
+			env.UtilityPlatform = platform
+			err := env.Validate()
+			var coded *e.Error
+			if !errors.As(err, &coded) || coded.Code != e.CodeInvalidCatalog || !strings.Contains(err.Error(), "gitlab.runners."+platform+".tags") {
+				t.Fatalf("tags %v: %v", tags, err)
+			}
+		}
+	}
+}
+
+func TestGitLabDiskRunnerClone(t *testing.T) {
+	env := gitlabTestEnvironment()
+	r := env.GitLab.Runners["linux/amd64"]
+	r.Disk = &GitLabDiskRunner{Tags: []string{"disk"}}
+	env.GitLab.Runners["linux/amd64"] = r
+	clone := env.Clone()
+	clone.GitLab.Runners["linux/amd64"].Disk.Tags[0] = "changed"
+	if env.GitLab.Runners["linux/amd64"].Disk.Tags[0] != "disk" {
+		t.Fatal("clone shares disk tags")
+	}
+}
+
+func TestGitLabDiskRunnerUnknownField(t *testing.T) {
+	raw := []byte(`{"gitlab":{"runners":{"linux/amd64":{"disk":{"tags":["disk"],"privileged":true}}}}}`)
+	_, err := DecodeEnvironment(raw)
+	var coded *e.Error
+	if !errors.As(err, &coded) || coded.Code != e.CodeInvalidCatalog || !strings.Contains(err.Error(), "privileged") {
+		t.Fatalf("unknown disk field admitted: %v", err)
+	}
+}
+
+func TestGitLabDiskTagRouteSeparation(t *testing.T) {
+	for _, pairing := range []string{"same platform ordinary", "other platform ordinary", "other platform disk"} {
+		for _, tc := range []struct {
+			name    string
+			tags    []string
+			invalid bool
+		}{
+			{"equal", []string{"a", "b"}, true},
+			{"strict subset", []string{"a"}, true},
+			{"strict superset", []string{"a", "b", "c"}, true},
+			{"disjoint", []string{"c"}, false},
+			{"overlapping neither contains", []string{"b", "c"}, false},
+		} {
+			t.Run(pairing+"/"+tc.name, func(t *testing.T) {
+				env := gitlabTestEnvironment()
+				amd := env.GitLab.Runners["linux/amd64"]
+				amd.Tags = []string{"ordinary-amd64"}
+				amd.Disk = &GitLabDiskRunner{Tags: tc.tags}
+				arm := amd
+				arm.Tags = []string{"ordinary-arm64"}
+				arm.Disk = nil
+				otherPath := "gitlab.runners.linux/amd64.tags"
+				switch pairing {
+				case "same platform ordinary":
+					amd.Tags = []string{"a", "b"}
+				case "other platform ordinary":
+					arm.Tags = []string{"a", "b"}
+					otherPath = "gitlab.runners.linux/arm64.tags"
+				case "other platform disk":
+					arm.Disk = &GitLabDiskRunner{Tags: []string{"a", "b"}}
+					otherPath = "gitlab.runners.linux/arm64.disk.tags"
+				}
+				env.GitLab.Runners["linux/amd64"] = amd
+				env.GitLab.Runners["linux/arm64"] = arm
+				err := env.Validate()
+				if !tc.invalid {
+					if err != nil {
+						t.Fatal(err)
+					}
+					return
+				}
+				var coded *e.Error
+				if !errors.As(err, &coded) || coded.Code != e.CodeInvalidCatalog || !strings.Contains(err.Error(), "gitlab.runners.linux/amd64.disk.tags") || !strings.Contains(err.Error(), otherPath) {
+					t.Fatalf("expected both conflicting tag paths and invalid-catalog: %v", err)
+				}
+			})
+		}
+	}
+}
+
+func TestGitLabDiskInspectionProfilesRefusedForDiskOutputs(t *testing.T) {
+	for _, format := range []string{"disk-image", "binary"} {
+		t.Run(format, func(t *testing.T) {
+			env := gitlabTestEnvironment()
+			env.DiskInspectionProfiles = map[string]DiskInspectionProfile{"linux/amd64": {}}
+			err := env.ValidateDiskEvidenceOutputs(Definition{Outputs: []DefinitionOutput{{Name: "image", Format: format}}})
+			if format != "disk-image" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			var coded *e.Error
+			if !errors.As(err, &coded) || coded.Code != e.CodeEngineCapability || !strings.Contains(err.Error(), "diskInspectionProfiles") {
+				t.Fatalf("expected inspection-profile capability refusal: %v", err)
+			}
+		})
+	}
+}
