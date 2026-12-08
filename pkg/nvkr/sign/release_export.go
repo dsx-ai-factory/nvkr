@@ -177,7 +177,7 @@ func (s *CosignOCISigner) CreateStatementBundle(ctx context.Context, input, dige
 		PreserveToolCodes: true,
 		Arguments: func(attempt int) ([]string, string, error) {
 			output := filepath.Join(workspace, fmt.Sprintf("bundle-%d.json", attempt))
-			return []string{"attest-blob", "--yes", "--new-bundle-format", "--bundle", output, "--statement", input, "--hash", digestHex, "--oidc-provider", "github-actions", "artifact"}, output, nil
+			return []string{"attest-blob", "--yes", "--new-bundle-format", "--bundle", output, "--statement", input, "--hash", digestHex, "--oidc-provider", "github-actions", "--fulcio-auth-flow=token", "artifact"}, output, nil
 		},
 		Unchanged: unchanged,
 	})

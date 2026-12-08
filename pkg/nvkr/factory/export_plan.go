@@ -15,6 +15,7 @@ import (
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/releaseexport"
+	"github.com/google/go-containerregistry/pkg/name"
 )
 
 // ExportPlan captures the two checked consumer files for offline replay.
@@ -302,7 +303,23 @@ func effectiveExportPush(exports []authored.Export, environment authored.Environ
 		if export.Push != nil {
 			push = *export.Push
 		}
+		if push {
+			if _, err := releaseExportRepository(environment.Publication.RepositoryPrefix, export.Name); err != nil {
+				return nil, err
+			}
+		}
 		result[export.Name] = push
 	}
 	return result, nil
+}
+
+// releaseExportRepository owns the full destination admission used by compilation
+// and publication, including the registry client's repository path length bound.
+func releaseExportRepository(prefix, export string) (string, error) {
+	repository := prefix + "/exports/" + export
+	parsed, err := name.NewRepository(repository, name.StrictValidation)
+	if err != nil || parsed.Name() != repository || strings.ContainsAny(export, ":@/") {
+		return "", e.New(e.CodeInvalidCatalog, "export %q requires a canonical OCI publication repository", export)
+	}
+	return repository, nil
 }

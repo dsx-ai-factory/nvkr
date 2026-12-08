@@ -10,14 +10,18 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/empty"
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
+	"github.com/google/go-containerregistry/pkg/v1/partial"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 	"github.com/google/go-containerregistry/pkg/v1/static"
@@ -73,18 +77,150 @@ func PushDocumentArtifactWithSubject(ctx context.Context, repository, mediaType 
 		return "", e.Wrap(e.CodeInternal, err, "digesting document transport")
 	}
 	ref := repo.Digest(digest.String())
-	if err := remote.Write(ref, image, registryOptions(ctx, options)...); err != nil {
-		return ref.Name(), registryPublishError(ctx, err, "publishing document transport")
-	}
-	if subject != nil {
-		// Write skips an existing digest, including its failed fallback update.
-		// Put replays the exact manifest and lets the pinned client reconcile its
-		// subject index without reimplementing the referrers protocol.
-		if err := remote.Put(ref, image, registryOptions(ctx, options)...); err != nil {
-			return ref.Name(), registryPublishError(ctx, err, "reconciling document referrers")
+	if subject == nil {
+		if err := remote.Write(ref, image, registryOptions(ctx, options)...); err != nil {
+			return ref.Name(), registryPublishError(ctx, err, "publishing document transport")
+		}
+	} else {
+		// Upload dependencies using the client, then PUT the manifest once. Unlike
+		// Write, Put also reconciles referrers for an already uploaded digest.
+		layers, err := image.Layers()
+		if err != nil {
+			return ref.Name(), e.Wrap(e.CodeInternal, err, "reading document layers")
+		}
+		config, err := partial.ConfigLayer(image)
+		if err != nil {
+			return ref.Name(), e.Wrap(e.CodeInternal, err, "reading document config")
+		}
+		for _, layer := range append(layers, config) {
+			if err := remote.WriteLayer(repo, layer, registryOptions(ctx, options)...); err != nil {
+				return ref.Name(), registryPublishError(ctx, err, "publishing document blob")
+			}
+		}
+		fallback := &documentFallbackPublication{tag: repo.Tag(strings.Replace(subject.Digest, ":", "-", 1))}
+		publicationCtx := context.WithValue(ctx, documentReadKey{}, true)
+		publicationCtx = context.WithValue(publicationCtx, documentFallbackPublicationKey{}, fallback)
+		if err := remote.Put(ref, image, registryOptions(publicationCtx, options)...); err != nil {
+			return ref.Name(), registryPublishError(ctx, err, "publishing document manifest and referrers")
+		}
+		if fallback.used.Load() {
+			if err := verifyDocumentFallback(context.WithValue(ctx, documentReadKey{}, true), fallback.tag, image, options); err != nil {
+				return ref.Name(), registryPublishError(ctx, err, "verifying document fallback for subject %s and bundle %s", subject.Digest, digest)
+			}
 		}
 	}
 	return ref.Name(), nil
+}
+
+type documentFallbackPublicationKey struct{}
+type documentFallbackPublication struct {
+	tag  name.Tag
+	used atomic.Bool
+}
+
+// Observe the client's actual fallback request, without probing or changing the
+// Referrers API route. Only the fallback path needs readback and reconciliation.
+func (publication *documentFallbackPublication) observe(request *http.Request) {
+	if request.Method == http.MethodGet && request.URL.Path == "/v2/"+publication.tag.RepositoryStr()+"/manifests/"+publication.tag.TagStr() {
+		publication.used.Store(true)
+	}
+}
+
+func verifyDocumentFallback(ctx context.Context, tag name.Tag, image v1.Image, options RegistryOptions) error {
+	expected, err := partial.Descriptor(image)
+	if err != nil {
+		return e.Wrap(e.CodeInternal, err, "describing document fallback referrer")
+	}
+	// The expected digest commits to the exact manifest constructed above,
+	// including its subject. An index descriptor has no separate subject field.
+	const retries = 3
+	for attempt := 0; ; attempt++ {
+		index, err := readDocumentFallback(ctx, tag, options)
+		if err != nil {
+			return err
+		}
+		present, err := documentFallbackContains(index, *expected)
+		if err != nil || present {
+			return err
+		}
+		if attempt == retries {
+			return e.New(e.CodeUnavailable, "fallback index for subject %s does not retain bundle %s after %d retries", strings.Replace(tag.TagStr(), "-", ":", 1), expected.Digest, retries)
+		}
+		timer := time.NewTimer(time.Duration(attempt+1) * 20 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return e.Wrap(e.CodeTimeout, ctx.Err(), "waiting to reconcile document fallback")
+		case <-timer.C:
+		}
+		// Re-read after backoff: another job may have added descriptors since
+		// verification. Preserve all of them, including other artifact families.
+		index, err = readDocumentFallback(ctx, tag, options)
+		if err != nil {
+			return err
+		}
+		present, err = documentFallbackContains(index, *expected)
+		if err != nil || present {
+			return err
+		}
+		if len(index.Manifests) >= 256 {
+			return e.New(e.CodeVerifyFailed, "document fallback merge exceeds descriptor bound")
+		}
+		index.Manifests = append(index.Manifests, *expected)
+		slices.SortFunc(index.Manifests, func(a, b v1.Descriptor) int {
+			return strings.Compare(a.Digest.String(), b.Digest.String())
+		})
+		raw, err := canonical.Marshal(index)
+		if err != nil {
+			return e.Wrap(e.CodeInternal, err, "encoding document fallback index")
+		}
+		if len(raw) > 4<<20 {
+			return e.New(e.CodeVerifyFailed, "document fallback merge exceeds index byte bound")
+		}
+		// Put only the index. Re-uploading the bundle would invoke the client's
+		// unguarded merge again; WriteIndex would traverse unrelated manifests.
+		if err := remote.Put(tag, aliasManifest(raw), registryOptions(ctx, options)...); err != nil {
+			return err
+		}
+	}
+}
+
+func readDocumentFallback(ctx context.Context, tag name.Tag, options RegistryOptions) (*v1.IndexManifest, error) {
+	descriptor, err := remote.Get(tag, registryOptions(ctx, options)...)
+	if isNotFoundError(err) {
+		return &v1.IndexManifest{SchemaVersion: 2, MediaType: types.OCIImageIndex}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(descriptor.Manifest) > 4<<20 || descriptor.MediaType != types.OCIImageIndex {
+		return nil, e.New(e.CodeVerifyFailed, "invalid or oversized document fallback index")
+	}
+	if err := canonical.ValidateJSONDocument(descriptor.Manifest); err != nil {
+		return nil, e.Wrap(e.CodeVerifyFailed, err, "invalid document fallback index")
+	}
+	index, err := v1.ParseIndexManifest(bytes.NewReader(descriptor.Manifest))
+	if err != nil {
+		return nil, e.Wrap(e.CodeVerifyFailed, err, "decoding document fallback index")
+	}
+	if index.SchemaVersion != 2 || index.MediaType != types.OCIImageIndex || len(index.Manifests) > 256 || index.Subject != nil {
+		return nil, e.New(e.CodeVerifyFailed, "invalid or oversized document fallback index")
+	}
+	return index, nil
+}
+
+func documentFallbackContains(index *v1.IndexManifest, expected v1.Descriptor) (bool, error) {
+	count := 0
+	for _, descriptor := range index.Manifests {
+		if descriptor.Digest != expected.Digest {
+			continue
+		}
+		count++
+		if count > 1 || descriptor.MediaType != expected.MediaType || descriptor.Size != expected.Size || descriptor.ArtifactType != expected.ArtifactType || len(descriptor.URLs) != 0 || len(descriptor.Data) != 0 {
+			return false, e.New(e.CodeVerifyFailed, "document fallback descriptor for bundle %s differs from its subject-bound manifest", expected.Digest)
+		}
+	}
+	return count == 1, nil
 }
 
 // PullDocumentArtifact checks the exact standard wrapper and bounded payload.
@@ -95,6 +231,19 @@ func PullDocumentArtifact(ctx context.Context, reference, mediaType string, limi
 
 // PullDocumentArtifactWithSubject requires the exact wrapper, including subject.
 func PullDocumentArtifactWithSubject(ctx context.Context, reference, mediaType string, limit int64, subject *DocumentSubject, options RegistryOptions) ([]byte, error) {
+	return pullDocumentArtifact(ctx, reference, mediaType, limit, subject, 0, options)
+}
+
+// PullDocumentReferrer checks the discovered manifest's size in addition to its
+// pinned digest, wrapper and subject, before fetching any payload bytes.
+func PullDocumentReferrer(ctx context.Context, candidate DocumentReferrer, mediaType string, limit int64, subject *DocumentSubject, options RegistryOptions) ([]byte, error) {
+	if candidate.ManifestSize <= 0 || candidate.ManifestSize > 1<<20 {
+		return nil, e.New(e.CodeVerifyFailed, "document referrer has an invalid manifest size")
+	}
+	return pullDocumentArtifact(ctx, candidate.Reference, mediaType, limit, subject, candidate.ManifestSize, options)
+}
+
+func pullDocumentArtifact(ctx context.Context, reference, mediaType string, limit int64, subject *DocumentSubject, manifestSize int64, options RegistryOptions) ([]byte, error) {
 	if err := admitDocumentTransport(ctx, mediaType, limit, options); err != nil {
 		return nil, err
 	}
@@ -119,7 +268,7 @@ func PullDocumentArtifactWithSubject(ctx context.Context, reference, mediaType s
 	if err != nil {
 		return nil, classifyContext(ctx, documentFetchError(err, "fetching document manifest"))
 	}
-	if len(descriptor.Manifest) > 1<<20 || digestBytes(descriptor.Manifest) != ref.DigestStr() || descriptor.MediaType != types.OCIManifestSchema1 {
+	if (manifestSize != 0 && int64(len(descriptor.Manifest)) != manifestSize) || len(descriptor.Manifest) > 1<<20 || digestBytes(descriptor.Manifest) != ref.DigestStr() || descriptor.MediaType != types.OCIManifestSchema1 {
 		return nil, e.New(e.CodeVerifyFailed, "document manifest differs from its pinned identity")
 	}
 	image, err := descriptor.Image()
@@ -239,6 +388,10 @@ func validateDocumentMediaType(mediaType string) error {
 
 func documentFetchError(err error, message string) error {
 	code := e.CodeUnavailable
+	var coded *e.Error
+	if errors.As(err, &coded) {
+		return e.Wrap(coded.Code, err, "%s", message)
+	}
 	var response *transport.Error
 	if errors.As(err, &response) && (response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden) {
 		code = e.CodeFetchFailed

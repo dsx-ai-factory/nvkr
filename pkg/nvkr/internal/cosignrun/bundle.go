@@ -126,7 +126,7 @@ func RekorEntryConflict(stderr string) bool {
 		line = strings.TrimSpace(line)
 		line = strings.TrimPrefix(line, "Error: ")
 		line = strings.TrimPrefix(line, "error during command execution: ")
-		if strings.HasPrefix(line, prefix) {
+		if strings.HasPrefix(line, prefix) || strings.HasPrefix(line, "creating bundle: signing bundle: error signing bundle: failed to fetch conflicting entry: ") {
 			return true
 		}
 	}

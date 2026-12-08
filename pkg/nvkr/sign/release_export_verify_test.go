@@ -623,7 +623,7 @@ func TestReleaseExportStatementBundleDispatch(t *testing.T) {
 			calls, rechecks := 0, 0
 			run := func(ctx context.Context, binary string, args []string, _, _ io.Writer) error {
 				calls++
-				want := []string{"attest-blob", "--yes", "--new-bundle-format", "--bundle", filepath.Join(workspace, "bundle-1.json"), "--statement", input, "--hash", digest, "--oidc-provider", "github-actions", "artifact"}
+				want := []string{"attest-blob", "--yes", "--new-bundle-format", "--bundle", filepath.Join(workspace, "bundle-1.json"), "--statement", input, "--hash", digest, "--oidc-provider", "github-actions", "--fulcio-auth-flow=token", "artifact"}
 				if binary != "cosign" || !slices.Equal(args, want) {
 					t.Fatalf("cosign argv=%q %q, want %q", binary, args, want)
 				}

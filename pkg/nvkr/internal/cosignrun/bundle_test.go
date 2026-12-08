@@ -43,6 +43,8 @@ func TestRekorEntryConflict(t *testing.T) {
 		{name: "Error prefix", stderr: "Error: " + conflictDiagnostic, want: true},
 		{name: "execution prefix", stderr: "error during command execution: " + conflictDiagnostic, want: true},
 		{name: "both prefixes and other lines", stderr: "notice\n Error: error during command execution: " + conflictDiagnostic + "\n", want: true},
+		{name: "conflicting entry fetch", stderr: "Error: creating bundle: signing bundle: error signing bundle: failed to fetch conflicting entry: [GET /api/v1/log/entries/{entryUUID}][503] getLogEntryByUUIDServiceUnavailable", want: true},
+		{name: "unrelated fetch", stderr: "failed to fetch entry: unavailable"},
 		{name: "different 409", stderr: "[POST /v2/example/manifests/latest][409] createLogEntryConflict {}"},
 		{name: "empty"},
 	} {
@@ -71,6 +73,7 @@ func TestCreateBundle(t *testing.T) {
 	}{
 		{name: "first success", wantRuns: 1, wantArguments: 1},
 		{name: "conflict then success", failures: 1, diagnostic: conflictDiagnostic, wantRuns: 2, wantArguments: 2, wantElapsed: time.Second},
+		{name: "conflict fetch then success", failures: 1, diagnostic: "creating bundle: signing bundle: error signing bundle: failed to fetch conflicting entry: temporary lookup failure", wantRuns: 2, wantArguments: 2, wantElapsed: time.Second},
 		{name: "third success", failures: 2, diagnostic: conflictDiagnostic, wantRuns: 3, wantArguments: 3, wantElapsed: 3 * time.Second},
 		{name: "three conflicts", failures: 3, diagnostic: conflictDiagnostic, wantRuns: 3, wantArguments: 3, wantElapsed: 3 * time.Second, code: e.CodeSignatureInvalid,
 			message: "[NVKR-E-SIGNATURE-INVALID] cosign attest-blob failed after 3 attempt(s): " + conflictDiagnostic + ": unexpected EOF"},

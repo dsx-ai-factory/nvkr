@@ -7,13 +7,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -51,7 +52,7 @@ func TestDocumentSubjectRoundTrip(t *testing.T) {
 				t.Fatal(err)
 			}
 			ref, _ := name.NewDigest(bundleRef, name.Insecure)
-			desc, err := remote.Get(ref, registryOptions(t.Context(), options)...)
+			desc, err := remote.Get(ref, registryOptions(documentFixtureContext(t), options)...)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -86,7 +87,7 @@ func TestDocumentSubjectRoundTrip(t *testing.T) {
 				})
 			}
 			refs, err := DocumentReferrers(t.Context(), fileRef, bundleMedia, "predicate", 32, options)
-			if err != nil || !slices.Equal(refs, []string{bundleRef}) {
+			if err != nil || (len(refs) != 1 || refs[0].Reference != bundleRef) {
 				t.Fatalf("refs=%v err=%v", refs, err)
 			}
 			again, err := PushDocumentArtifact(t.Context(), repo, media, file, options)
@@ -180,10 +181,10 @@ func TestDocumentReferrersAdmissionAndOrdering(t *testing.T) {
 				}
 				return
 			}
-			if len(refs) != min(32, tc.count) || refs[0] != repo+"@"+manifests[0].Digest.String() {
+			if len(refs) != min(32, tc.count) || refs[0].Reference != repo+"@"+manifests[0].Digest.String() || refs[0].ManifestSize != manifests[0].Size {
 				t.Fatalf("wrong hint priority/bound: %v", refs)
 			}
-			if len(refs) > 2 && refs[1] > refs[2] {
+			if len(refs) > 2 && refs[1].Reference > refs[2].Reference {
 				t.Fatal("digest order not normalized")
 			}
 		})
@@ -208,6 +209,8 @@ func TestDocumentSubjectAdmission(t *testing.T) {
 }
 
 func TestExportRegistryAuthority(t *testing.T) {
+	t.Setenv("SSL_CERT_FILE", "")
+	t.Setenv("SSL_CERT_DIR", "")
 	scope := &RegistryAuthority{RegistryHost: "ghcr.io", TokenEndpoint: "https://ghcr.io/token", Repositories: []string{"ghcr.io/example/project/exports/install"}}
 	if err := (RegistryOptions{IsolatedTransport: true, Authority: scope}).Validate(); err != nil {
 		t.Fatal(err)
@@ -252,6 +255,8 @@ func TestExportRegistryAuthority(t *testing.T) {
 }
 
 func TestExportGenericRegistryAuthority(t *testing.T) {
+	t.Setenv("SSL_CERT_FILE", "")
+	t.Setenv("SSL_CERT_DIR", "")
 	for _, tc := range []struct {
 		name, host      string
 		http, anonymous bool
@@ -309,9 +314,10 @@ func TestExportGenericRegistryAuthority(t *testing.T) {
 
 func TestDocumentSubjectFallbackRecovery(t *testing.T) {
 	handler := registry.New(registry.Logger(log.New(io.Discard, "", 0)), registry.WithReferrersSupport(false))
-	denyFallback := true
+	var denyFallback atomic.Bool
+	denyFallback.Store(true)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if denyFallback && r.Method == http.MethodPut && strings.Contains(r.URL.Path, "/manifests/sha256-") {
+		if denyFallback.Load() && r.Method == http.MethodPut && strings.Contains(r.URL.Path, "/manifests/sha256-") {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
@@ -335,16 +341,16 @@ func TestDocumentSubjectFallbackRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := remote.Head(ref, registryOptions(t.Context(), opts)...); err != nil {
+	if _, err := remote.Head(ref, registryOptions(documentFixtureContext(t), opts)...); err != nil {
 		t.Fatal(err)
 	}
-	denyFallback = false
+	denyFallback.Store(false)
 	got, err := PushDocumentArtifactWithSubject(t.Context(), repo, "application/bundle", []byte("bundle"), &subject, opts)
 	if err != nil || got != attempted {
 		t.Fatalf("retry=%s error=%v", got, err)
 	}
 	refs, err := DocumentReferrers(t.Context(), fileRef, "application/bundle", "predicate", 32, opts)
-	if err != nil || !slices.Equal(refs, []string{got}) {
+	if err != nil || (len(refs) != 1 || refs[0].Reference != got) {
 		t.Fatalf("unrepaired fallback=%v error=%v", refs, err)
 	}
 }
@@ -419,5 +425,153 @@ func TestExportGitLabRegistryAuthority(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func documentFixtureContext(t *testing.T) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+func TestDocumentReferrersResponseErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		code   e.Code
+	}{
+		{"unavailable", http.StatusServiceUnavailable, e.CodeUnavailable},
+		{"unauthorized", http.StatusUnauthorized, e.CodeFetchFailed},
+		{"forbidden", http.StatusForbidden, e.CodeFetchFailed},
+		{"malformed index", http.StatusOK, e.CodeSignatureInvalid},
+		{"connection refused", 0, e.CodeUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v2/" {
+					return
+				}
+				w.Header().Set("Content-Type", string(types.OCIImageIndex))
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, "malformed")
+			}))
+			defer server.Close()
+			if tc.status == 0 {
+				server.Close()
+			}
+			_, err := DocumentReferrers(documentFixtureContext(t), strings.TrimPrefix(server.URL, "http://")+"/docs@sha256:"+strings.Repeat("a", 64), "application/bundle", "wanted", 32, RegistryOptions{PlainHTTP: true, Anonymous: true})
+			assertRegistryCode(t, err, tc.code)
+		})
+	}
+}
+
+func TestDocumentPullResponseSizeGuard(t *testing.T) {
+	for _, chunked := range []bool{false, true} {
+		t.Run(fmt.Sprint(chunked), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v2/" {
+					return
+				}
+				w.Header().Set("Content-Type", string(types.OCIManifestSchema1))
+				if chunked {
+					w.(http.Flusher).Flush()
+				} else {
+					w.Header().Set("Content-Length", fmt.Sprint(1<<20+1))
+				}
+				_, _ = io.WriteString(w, strings.Repeat("x", 1<<20+1))
+			}))
+			defer server.Close()
+			got, err := PullDocumentArtifact(documentFixtureContext(t), strings.TrimPrefix(server.URL, "http://")+"/docs@sha256:"+strings.Repeat("a", 64), "application/test", 1024, RegistryOptions{PlainHTTP: true, Anonymous: true})
+			assertRegistryCode(t, err, e.CodeSignatureInvalid)
+			if got != nil {
+				t.Fatal("oversized manifest returned bytes")
+			}
+		})
+	}
+}
+
+func TestDocumentSubjectSingleManifestPut(t *testing.T) {
+	for _, api := range []bool{true, false} {
+		t.Run(fmt.Sprint(api), func(t *testing.T) {
+			subject, err := DescribeDocumentArtifact([]byte("file"), "application/test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			image, err := documentTransportImageWithSubject([]byte("bundle"), "application/bundle", &subject)
+			if err != nil {
+				t.Fatal(err)
+			}
+			digest, err := image.Digest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var puts atomic.Int32
+			handler := registry.New(registry.Logger(log.New(io.Discard, "", 0)), registry.WithReferrersSupport(api))
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/manifests/"+digest.String()) && puts.Add(1) > 1 {
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
+				handler.ServeHTTP(w, r)
+			}))
+			defer server.Close()
+			opts := RegistryOptions{PlainHTTP: true, Anonymous: true}
+			repo := strings.TrimPrefix(server.URL, "http://") + "/docs"
+			fileRef, err := PushDocumentArtifact(t.Context(), repo, "application/test", []byte("file"), opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ref, err := PushDocumentArtifactWithSubject(t.Context(), repo, "application/bundle", []byte("bundle"), &subject, opts)
+			if err != nil || puts.Load() != 1 {
+				t.Fatalf("puts=%d err=%v", puts.Load(), err)
+			}
+			candidates, err := DocumentReferrers(t.Context(), fileRef, "application/bundle", "wanted", 32, opts)
+			if err != nil || len(candidates) != 1 || candidates[0].Reference != ref {
+				t.Fatalf("refs=%v err=%v", candidates, err)
+			}
+			for _, delta := range []int64{0, -1, 1} {
+				t.Run(fmt.Sprint(delta), func(t *testing.T) {
+					candidate := candidates[0]
+					candidate.ManifestSize += delta
+					raw, err := PullDocumentReferrer(t.Context(), candidate, "application/bundle", 1024, &subject, opts)
+					if delta != 0 {
+						assertRegistryCode(t, err, e.CodeVerifyFailed)
+						if raw != nil {
+							t.Fatal("size mismatch returned bytes")
+						}
+					} else if err != nil || string(raw) != "bundle" {
+						t.Fatalf("raw=%q err=%v", raw, err)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestDocumentReferrersExplicitCredentialsStayAnonymous(t *testing.T) {
+	t.Setenv("SSL_CERT_FILE", "")
+	t.Setenv("SSL_CERT_DIR", "")
+	var authenticated atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			authenticated.Add(1)
+		}
+		if r.URL.Path == "/v2/" {
+			return
+		}
+		w.Header().Set("Content-Type", string(types.OCIImageIndex))
+		_ = json.NewEncoder(w).Encode(v1.IndexManifest{SchemaVersion: 2, MediaType: types.OCIImageIndex, Manifests: []v1.Descriptor{}})
+	}))
+	defer server.Close()
+	options := RegistryOptions{Username: "synthetic", Password: "synthetic", IsolatedTransport: true,
+		CertificateAuthority: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))}
+	subject := strings.TrimPrefix(server.URL, "https://") + "/docs@sha256:" + strings.Repeat("a", 64)
+	_, err := DocumentReferrers(documentFixtureContext(t), subject, "application/bundle", "wanted", 32, options)
+	if err != nil || authenticated.Load() != 0 {
+		t.Fatalf("authenticated=%d err=%v", authenticated.Load(), err)
+	}
+	if options.Password != "synthetic" || options.Anonymous {
+		t.Fatal("discovery changed payload credentials")
 	}
 }

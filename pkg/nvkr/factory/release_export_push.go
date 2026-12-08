@@ -14,6 +14,7 @@ import (
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/exportprofile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/releaseexport"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
@@ -133,12 +134,16 @@ func pushReleaseExportFiles(ctx context.Context, plan *Plan, export, dir string,
 	if err != nil {
 		return "", "", err
 	}
-	bundle, err := read(filepath.Join(dir, export+".yaml.sigstore.json"), sbom.MaxBundleBytes)
+	bundle, err := read(filepath.Join(dir, export+".yaml.sigstore.json"), exportprofile.MaxBundleBytes)
 	if err != nil {
 		return "", "", err
 	}
 	publication := plan.Environment.Publication
-	target := Target{Kind: TargetOCI, Ref: publication.RepositoryPrefix + "/exports/" + export, CredentialRef: publication.CredentialRef, Anonymous: publication.Anonymous, PlainHTTP: publication.PlainHTTP}
+	repository, err := releaseExportRepository(publication.RepositoryPrefix, export)
+	if err != nil {
+		return "", "", err
+	}
+	target := Target{Kind: TargetOCI, Ref: repository, CredentialRef: publication.CredentialRef, Anonymous: publication.Anonymous, PlainHTTP: publication.PlainHTTP}
 	if target.CredentialRef != "" && (os.Getenv("NVKR_REGISTRY_USER") == "" || os.Getenv("NVKR_CREDENTIAL") == "") {
 		return "", "", e.New(e.CodeTrustPolicyMissing, "release export publication requires its configured username and credential")
 	}
@@ -171,6 +176,9 @@ func pushReleaseExportFiles(ctx context.Context, plan *Plan, export, dir string,
 }
 
 func releaseExportRegistryOptions(target Target) (delivery.RegistryOptions, error) {
+	if target.CredentialRef != "" && (os.Getenv("NVKR_REGISTRY_USER") == "" || os.Getenv("NVKR_CREDENTIAL") == "") {
+		return delivery.RegistryOptions{}, e.New(e.CodeTrustPolicyMissing, "release export publication requires its configured username and credential")
+	}
 	options := stagedRegistryOptions(target)
 	repository, err := name.NewRepository(target.Ref, name.StrictValidation)
 	if err != nil {

@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
@@ -22,6 +23,7 @@ import (
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/exportprofile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/releaseexport"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 	"github.com/google/go-containerregistry/pkg/registry"
@@ -117,11 +119,11 @@ func TestReleaseExportPushFiles(t *testing.T) {
 	for _, mode := range []string{"success", "registry down", "timeout", "bundle refused", "missing file", "missing bundle", "oversized file", "oversized bundle", "symlink", "push off", "unknown", "development", "local signer", "unsigned", "missing writer", "missing username", "missing password"} {
 		t.Run(mode, func(t *testing.T) {
 			handler := registry.New(registry.Logger(log.New(io.Discard, "", 0)), registry.WithReferrersSupport(true))
-			writes := 0
+			var writes atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method == http.MethodPut && strings.Contains(r.URL.Path, "/manifests/") {
-					writes++
-					if mode == "bundle refused" && writes == 2 {
+					count := writes.Add(1)
+					if mode == "bundle refused" && count == 2 {
 						w.WriteHeader(http.StatusForbidden)
 						return
 					}
@@ -146,7 +148,7 @@ func TestReleaseExportPushFiles(t *testing.T) {
 			case "oversized file", "oversized bundle":
 				path, limit := filePath, int64(16<<20)
 				if mode == "oversized bundle" {
-					path, limit = bundlePath, sbom.MaxBundleBytes
+					path, limit = bundlePath, exportprofile.MaxBundleBytes
 				}
 				f, err := os.OpenFile(path, os.O_WRONLY, 0600)
 				if err != nil {
@@ -241,7 +243,7 @@ func TestReleaseExportPushFiles(t *testing.T) {
 				if gotFile != "" || gotBundle != "" {
 					t.Fatal("partial push returned references")
 				}
-				if mode != "bundle refused" && writes != 0 {
+				if mode != "bundle refused" && writes.Load() != 0 {
 					t.Fatal("refusal wrote registry")
 				}
 				if _, err := os.Stat(summary); !os.IsNotExist(err) {
@@ -414,6 +416,8 @@ func TestReleaseExportPushHostedPlanReplay(t *testing.T) {
 }
 
 func TestReleaseExportPushTokenRealms(t *testing.T) {
+	t.Setenv("SSL_CERT_FILE", "")
+	t.Setenv("SSL_CERT_DIR", "")
 	for _, tc := range []struct{ host, realm string }{
 		{"ghcr.io", "https://ghcr.io/token"},
 		{"registry.gitlab.com", "https://gitlab.com/jwt/auth"},
@@ -428,6 +432,52 @@ func TestReleaseExportPushTokenRealms(t *testing.T) {
 			if !options.IsolatedTransport || options.Authority.RegistryHost != tc.host || options.Authority.TokenEndpoint != tc.realm || len(options.Authority.Repositories) != 1 || options.Authority.Repositories[0] != repo {
 				t.Fatalf("incorrect authority: %+v", options.Authority)
 			}
+		})
+	}
+}
+
+func TestReleaseExportPushDestinationLength(t *testing.T) {
+	yes, no := true, false
+	for _, tc := range []struct {
+		name         string
+		prefixLength int
+		push         *bool
+		code         e.Code
+	}{
+		{"last valid", 110, nil, ""},
+		{"default too long", 111, nil, e.CodeInvalidCatalog},
+		{"explicit too long", 111, &yes, e.CodeInvalidCatalog},
+		{"disabled", 111, &no, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := authored.Environment{Publication: &authored.Publication{RepositoryPrefix: "ghcr.io/example/" + strings.Repeat("p", tc.prefixLength)}}
+			export := authored.Export{Name: strings.Repeat("x", 128), Push: tc.push}
+			_, err := effectiveExportPush([]authored.Export{export}, env)
+			if tc.code == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				assertFactoryErrorCode(t, err, tc.code)
+			}
+		})
+	}
+}
+
+func TestReleaseExportPushRegistryOptionsRequireWriter(t *testing.T) {
+	t.Setenv("SSL_CERT_FILE", "")
+	t.Setenv("SSL_CERT_DIR", "")
+	for _, missing := range []string{"username", "password"} {
+		t.Run(missing, func(t *testing.T) {
+			t.Setenv("NVKR_REGISTRY_USER", "synthetic")
+			t.Setenv("NVKR_CREDENTIAL", "synthetic")
+			if missing == "username" {
+				t.Setenv("NVKR_REGISTRY_USER", "")
+			} else {
+				t.Setenv("NVKR_CREDENTIAL", "")
+			}
+			_, err := releaseExportRegistryOptions(Target{Ref: "ghcr.io/example/project/exports/install", CredentialRef: "github:NVKR_REGISTRY_WRITE"})
+			assertFactoryErrorCode(t, err, e.CodeTrustPolicyMissing)
 		})
 	}
 }

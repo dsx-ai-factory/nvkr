@@ -188,6 +188,14 @@ SBOM attachments to their output this way (`pkg/nvkr/delivery/layout.go`). The r
 as a referrer of the file, so the file reference alone finds it. Each re-run adds another bundle for the same
 file. The push keeps go-containerregistry's referrers tag fallback on. The `sha256-<hex>` fallback tag is
 only an index. Verify selects by the file digest and trusts only a bundle that passes the signer check.
+Fallback publication is verified by reading that subject's index back and requiring exactly one descriptor
+for the pushed bundle digest, with its expected artifact type, media type and size. The bundle digest binds
+the exact manifest, including its subject. If the descriptor is missing, NVKR makes at most three repair
+attempts, with cancellation-aware backoffs of 20, 40 and 60 milliseconds. Each attempt re-reads the index,
+merges the bundle descriptor while retaining every existing descriptor, writes it and verifies again.
+Exhaustion fails closed with `NVKR-E-UNAVAILABLE`, naming the subject and bundle digests. The Referrers API
+path is unchanged. This is last-writer-safe read-back verification, not a lock: a later concurrent writer can
+still overwrite the index after a successful check; no atomic merge or permanent retention is claimed.
 A GHCR acceptance run must confirm that the push and lookup work.
 
 The step prints both references as `oci://<repository>@sha256:<hex>` and writes them to the Run's job summary.

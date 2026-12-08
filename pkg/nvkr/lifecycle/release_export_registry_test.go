@@ -15,7 +15,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
@@ -46,11 +48,13 @@ func TestReleaseExportRegistryVerify(t *testing.T) {
 			// Override only discovery ordering in the boundary test, keeping actual
 			// digest-addressed registry manifests and blobs for every candidate read.
 			var forced []v1.Descriptor
+			var published atomic.Pointer[exportDiscoveryFixtureState]
 			handler := registry.New(registry.Logger(log.New(io.Discard, "", 0)), registry.WithReferrersSupport(tc.api))
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if forced != nil && r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/referrers/") {
+				state := published.Load()
+				if state != nil && state.descriptors != nil && r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/referrers/") {
 					w.Header().Set("Content-Type", string(types.OCIImageIndex))
-					_ = json.NewEncoder(w).Encode(v1.IndexManifest{SchemaVersion: 2, MediaType: types.OCIImageIndex, Manifests: forced})
+					_ = json.NewEncoder(w).Encode(v1.IndexManifest{SchemaVersion: 2, MediaType: types.OCIImageIndex, Manifests: state.descriptors})
 					return
 				}
 				handler.ServeHTTP(w, r)
@@ -127,7 +131,7 @@ func TestReleaseExportRegistryVerify(t *testing.T) {
 						t.Fatal(err)
 					}
 					ref, _ := name.NewDigest(badRef, name.Insecure)
-					d, err := remote.Get(ref)
+					d, err := remote.Get(ref, remote.WithContext(exportRegistryFixtureContext(t)))
 					// The loopback registry is anonymous; no ambient authentication is needed.
 					if err != nil {
 						t.Fatal(err)
@@ -136,7 +140,7 @@ func TestReleaseExportRegistryVerify(t *testing.T) {
 					forced = append(forced, v1.Descriptor{MediaType: types.OCIManifestSchema1, Digest: hash, Size: int64(len(d.Manifest)), ArtifactType: sbom.BundleMediaType, Annotations: map[string]string{"dev.sigstore.bundle.predicateType": sign.ReleaseExportPredicateType}})
 				}
 				ref, _ := name.NewDigest(bundleRef, name.Insecure)
-				d, err := remote.Get(ref)
+				d, err := remote.Get(ref, remote.WithContext(exportRegistryFixtureContext(t)))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -146,6 +150,7 @@ func TestReleaseExportRegistryVerify(t *testing.T) {
 					bundleInput = "oci://" + bundleRef
 				}
 			}
+			published.Store(&exportDiscoveryFixtureState{descriptors: forced})
 			calls := 0
 			runner := sign.RunnerFunc(func(context.Context, string, []string, io.Writer, io.Writer) error { calls++; return nil })
 			got, err := verifyReleaseExportFilesWith(t.Context(), runner, reference, exportTestIdentity, exportTestIssuer, fileInput, bundleInput, options)
@@ -187,20 +192,25 @@ func TestReleaseExportDiscoveryCandidateFailures(t *testing.T) {
 		{"denied then good", "", 1},
 		{"unpinned then malformed", e.CodeUnpinnedInput, 1},
 		{"capability then malformed", e.CodeEngineCapability, 1},
-		{"unrelated predicate byte budget", "", 2},
+		{"unrelated predicate byte budget", "", 1},
+		{"total response byte budget", e.CodeSignatureInvalid, 0},
+		{"wrong size only", e.CodeVerifyFailed, 0},
+		{"wrong size then good", "", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			handler := registry.New(registry.Logger(log.New(io.Discard, "", 0)), registry.WithReferrersSupport(true))
 			var forced []v1.Descriptor
+			var published atomic.Pointer[exportDiscoveryFixtureState]
 			denied := ""
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if denied != "" && r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/manifests/"+denied) {
+				state := published.Load()
+				if state != nil && state.denied != "" && r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/manifests/"+state.denied) {
 					w.WriteHeader(http.StatusForbidden)
 					return
 				}
-				if forced != nil && r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/referrers/") {
+				if state != nil && state.descriptors != nil && r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/referrers/") {
 					w.Header().Set("Content-Type", string(types.OCIImageIndex))
-					_ = json.NewEncoder(w).Encode(v1.IndexManifest{SchemaVersion: 2, MediaType: types.OCIImageIndex, Manifests: forced})
+					_ = json.NewEncoder(w).Encode(v1.IndexManifest{SchemaVersion: 2, MediaType: types.OCIImageIndex, Manifests: state.descriptors})
 					return
 				}
 				handler.ServeHTTP(w, r)
@@ -209,6 +219,9 @@ func TestReleaseExportDiscoveryCandidateFailures(t *testing.T) {
 			repo := strings.TrimPrefix(server.URL, "http://") + "/exports/install"
 			opts := ReleaseExportVerificationOptions{ConsumerOptions: ConsumerOptions{Registry: delivery.RegistryOptions{PlainHTTP: true, Anonymous: true}}}
 			file := []byte("release: test\n")
+			if tc.name == "total response byte budget" {
+				file = bytes.Repeat([]byte{'x'}, maxReleaseExportFileBytes)
+			}
 			statement := exportTestStatement(file)
 			bundle := exportTestBundle(t, exportTestCanonical(t, statement), exportTestIdentity, exportTestIssuer)
 			fileRef, err := delivery.PushDocumentArtifact(t.Context(), repo, releaseexport.FileMediaType, file, opts.Registry)
@@ -229,7 +242,7 @@ func TestReleaseExportDiscoveryCandidateFailures(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				desc, err := remote.Get(digest)
+				desc, err := remote.Get(digest, remote.WithContext(exportRegistryFixtureContext(t)))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -241,6 +254,12 @@ func TestReleaseExportDiscoveryCandidateFailures(t *testing.T) {
 				return digest.DigestStr()
 			}
 			switch tc.name {
+			case "wrong size only", "wrong size then good":
+				publish(append(bytes.Clone(bundle), ' '), true)
+				forced[0].Size++
+				if tc.name == "wrong size then good" {
+					publish(bundle, false)
+				}
 			case "denied only", "denied then good":
 				bad := append(bytes.Clone(bundle), ' ')
 				denied = publish(bad, true)
@@ -250,7 +269,7 @@ func TestReleaseExportDiscoveryCandidateFailures(t *testing.T) {
 			case "unpinned then malformed", "capability then malformed":
 				publish(bundle, true)
 				publish([]byte("malformed"), false)
-			case "unrelated predicate byte budget":
+			case "unrelated predicate byte budget", "total response byte budget":
 				other := statement
 				other.PredicateType = "https://other.example.invalid/predicate"
 				payload, err := json.Marshal(other)
@@ -258,15 +277,28 @@ func TestReleaseExportDiscoveryCandidateFailures(t *testing.T) {
 					t.Fatal(err)
 				}
 				initial := exportTestBundle(t, payload, exportTestIdentity, exportTestIssuer)
-				padding := (maxReleaseExportBundleBytes - 512 - len(initial)) * 3 / 4
+				targetSize := maxReleaseExportBundleBytes - 512
+				if tc.name == "total response byte budget" {
+					targetSize = 7 << 20
+				}
+				padding := (targetSize - len(initial)) * 3 / 4
 				payload = append(payload, bytes.Repeat([]byte{' '}, padding)...)
 				large := exportTestBundle(t, payload, exportTestIdentity, exportTestIssuer)
-				if len(large) > maxReleaseExportBundleBytes || len(large)+len(bundle) <= maxReleaseExportBundleBytes {
+				if len(large) > maxReleaseExportBundleBytes || (tc.name != "total response byte budget" && len(large)+len(bundle) <= maxReleaseExportBundleBytes) {
 					t.Fatalf("fixture does not exceed combined predicate budget: %d + %d", len(large), len(bundle))
 				}
-				publish(large, true) // Hints cannot choose the accounting predicate.
+				if tc.name == "total response byte budget" {
+					// The file plus these unrelated bundles exceeds 64 MiB;
+					// the bundles alone fit. All precede the eligible bundle.
+					for i := range 7 {
+						publish(append(bytes.Clone(large), bytes.Repeat([]byte{' '}, i)...), true)
+					}
+				} else {
+					publish(large, true)
+				} // Hints cannot choose the accounting predicate.
 				publish(bundle, false)
 			}
+			published.Store(&exportDiscoveryFixtureState{descriptors: forced, denied: denied})
 			calls := 0
 			runner := sign.RunnerFunc(func(context.Context, string, []string, io.Writer, io.Writer) error {
 				calls++
@@ -298,4 +330,18 @@ func TestReleaseExportDiscoveryCandidateFailures(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Published only once fixture assembly is complete. Handlers never share the
+// mutable descriptors or phase flags used while constructing registry history.
+type exportDiscoveryFixtureState struct {
+	descriptors []v1.Descriptor
+	denied      string
+}
+
+func exportRegistryFixtureContext(t *testing.T) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	t.Cleanup(cancel)
+	return ctx
 }
