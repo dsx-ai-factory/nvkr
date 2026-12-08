@@ -5,6 +5,8 @@ package delivery
 
 import (
 	"bytes"
+	"context"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -23,6 +25,72 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 )
+
+func TestDocumentFallbackPublicationResponseLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		chunked bool
+	}{
+		{"declared length", false},
+		{"undeclared stream", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			subject, err := DescribeDocumentArtifact([]byte("file"), "application/test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			fallbackPath := "/v2/docs/manifests/" + strings.Replace(subject.Digest, ":", "-", 1)
+			index := `{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[],"annotations":{"padding":"` + strings.Repeat("x", 4<<20) + `"}}`
+			var reads, puts atomic.Int32
+			handler := registry.New(registry.Logger(log.New(io.Discard, "", 0)), registry.WithReferrersSupport(false))
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == fallbackPath && r.Method == http.MethodGet {
+					reads.Add(1)
+					w.Header().Set("Content-Type", string(types.OCIImageIndex))
+					if tc.chunked {
+						w.(http.Flusher).Flush()
+					} else {
+						w.Header().Set("Content-Length", fmt.Sprint(len(index)))
+					}
+					_, _ = io.WriteString(w, index)
+					return
+				}
+				if r.URL.Path == fallbackPath && r.Method == http.MethodPut {
+					puts.Add(1)
+				}
+				handler.ServeHTTP(w, r)
+			}))
+			defer server.Close()
+			repo := strings.TrimPrefix(server.URL, "http://") + "/docs"
+			_, err = PushDocumentArtifactWithSubject(documentFixtureContext(t), repo, "application/bundle", []byte("bundle"), &subject, RegistryOptions{PlainHTTP: true, Anonymous: true})
+			assertRegistryCode(t, err, e.CodeSignatureInvalid)
+			if reads.Load() != 1 || puts.Load() != 0 {
+				t.Fatalf("fallback GETs=%d PUTs=%d, want 1 GET and no PUT", reads.Load(), puts.Load())
+			}
+		})
+	}
+}
+
+func TestDocumentFallbackPublicationReferrersProbeUnchanged(t *testing.T) {
+	publication := &documentFallbackPublication{}
+	ctx := context.WithValue(t.Context(), documentFallbackPublicationKey{}, publication)
+	body := io.NopCloser(strings.NewReader(strings.Repeat("x", 4<<20+1)))
+	tr := documentReadTransport{base: documentTestTransport(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Link": []string{"</next>; rel=next"}}, ContentLength: 4<<20 + 1, Body: body}, nil
+	})}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://registry.example.invalid/v2/docs/referrers/sha256:abc", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := tr.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.Body != body || resp.Header.Get("Link") == "" || publication.used.Load() {
+		t.Fatal("publication Referrers probe response or fallback observation changed")
+	}
+}
 
 func TestDocumentFallbackPublicationReadback(t *testing.T) {
 	for _, tc := range []struct {
