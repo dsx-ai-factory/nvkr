@@ -28,6 +28,7 @@ func TestReleaseExportSigningBoundary(t *testing.T) {
 		dir   string // empty means all module imports, including test files
 	}{
 		{"cosignrun importers", releaseExportImportViolations, ""},
+		{"statement bundle references", releaseExportStatementBundleViolations, "module references"},
 		{"sign exports", releaseExportSignViolations, "pkg/nvkr/sign"},
 		{"lifecycle reachability", releaseExportLifecycleViolations, "pkg/nvkr/lifecycle"},
 	} {
@@ -45,7 +46,7 @@ func TestReleaseExportSigningBoundary(t *testing.T) {
 }
 
 // releaseExportSources gives every parsed file a module-relative filename. The
-// module walk includes tests; the two package scans include only non-test files.
+// import walk includes tests; the reference and package scans exclude them.
 func releaseExportSources(root, dir string, fset *token.FileSet) ([]*ast.File, error) {
 	var files []*ast.File
 	parse := func(name string, mode parser.Mode) error {
@@ -63,6 +64,23 @@ func releaseExportSources(root, dir string, fset *token.FileSet) ([]*ast.File, e
 		}
 		files = append(files, file)
 		return nil
+	}
+	if dir == "module references" {
+		for _, tree := range []string{"cmd", "client", "pkg"} {
+			err := filepath.WalkDir(filepath.Join(root, tree), func(name string, entry fs.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				if !entry.IsDir() && strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
+					return parse(name, 0)
+				}
+				return nil
+			})
+			if err != nil {
+				return nil, err
+			}
+		}
+		return files, nil
 	}
 	if dir != "" {
 		entries, err := os.ReadDir(filepath.Join(root, dir))
@@ -95,6 +113,26 @@ func releaseExportSources(root, dir string, fset *token.FileSet) ([]*ast.File, e
 		return nil
 	})
 	return files, err
+}
+
+// Conservatively reject every reference by name, including method values and
+// expressions, outside the signing package and the lifecycle entry-point file.
+func releaseExportStatementBundleViolations(fset *token.FileSet, files []*ast.File) []string {
+	var violations []string
+	for _, file := range files {
+		name := fset.PositionFor(file.Pos(), false).Filename
+		if strings.HasSuffix(name, "_test.go") || filepath.ToSlash(filepath.Dir(name)) == "pkg/nvkr/sign" || name == releaseExportSignerFile {
+			continue
+		}
+		ast.Inspect(file, func(node ast.Node) bool {
+			if ident, ok := node.(*ast.Ident); ok && ident.Name == "CreateStatementBundle" {
+				violations = append(violations, fmt.Sprintf("%s: CreateStatementBundle reference outside signing boundary", fset.PositionFor(ident.Pos(), false)))
+			}
+			return true
+		})
+	}
+	slices.Sort(violations)
+	return violations
 }
 
 func releaseExportImportViolations(fset *token.FileSet, files []*ast.File) []string {
@@ -359,6 +397,10 @@ func signReleaseExportWith() {}
 		want    string // a violation fragment; empty requires no violations
 		file    string // offending filename, whose physical line must be reported
 	}{
+		{"command statement call", releaseExportStatementBundleViolations, []source{{"cmd/nvkr/leak.go", "package p\nfunc leak() { s.CreateStatementBundle() }"}}, "CreateStatementBundle reference", "cmd/nvkr/leak.go:2:"},
+		{"client statement method value", releaseExportStatementBundleViolations, []source{{"client/v1/leak.go", "package p\nvar leak = s.CreateStatementBundle"}}, "CreateStatementBundle reference", "client/v1/leak.go:2:"},
+		{"other package statement call", releaseExportStatementBundleViolations, []source{{"pkg/nvkr/other/leak.go", "package p\nfunc leak() { s.CreateStatementBundle() }"}}, "CreateStatementBundle reference", "pkg/nvkr/other/leak.go:2:"},
+		{"allowed statement references", releaseExportStatementBundleViolations, []source{{releaseExportSignerFile, "package lifecycle\nfunc f() { s.CreateStatementBundle() }"}, {signFile, "package sign\nfunc CreateStatementBundle() {}"}, {"cmd/nvkr/leak_test.go", "package p\nfunc f() { s.CreateStatementBundle() }"}}, "", ""},
 		{"command importer", releaseExportImportViolations, []source{{"cmd/nvkr/leak.go", seamImport}}, "cosignrun import", "cmd/nvkr/leak.go:2:"},
 		{"client importer", releaseExportImportViolations, []source{{"client/v1/leak.go", seamImport}}, "cosignrun import", "client/v1/leak.go:2:"},
 		{"lifecycle test importer", releaseExportImportViolations, []source{{"pkg/nvkr/lifecycle/release_export_sign_test.go", seamImport}}, "cosignrun import", "pkg/nvkr/lifecycle/release_export_sign_test.go:2:"},
