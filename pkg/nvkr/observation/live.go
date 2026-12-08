@@ -35,6 +35,9 @@ const (
 	defaultLivePages    = 20
 	maxLivePages        = 20
 	maxLiveNamespaces   = 64
+	// Allow the first row beyond the projection cap to reach projection, so
+	// row-budget failures can retain the preceding rows from the same page.
+	maxLivePageItems = MaxContainers + 1
 )
 
 // LiveScope fixes the namespaces and optional Pod selector before collection.
@@ -108,6 +111,12 @@ const (
 // budgets use CodeFetchFailed and need ADR-29 decider confirmation (Open question 2).
 // Wrong target UID uses CodeVerifyFailed as a proposal mapping.
 func CollectLive(ctx context.Context, opts LiveOptions) (*Snapshot, error) {
+	return collectLive(ctx, opts, context.WithTimeout)
+}
+
+// withTimeout permits deterministic admission-boundary tests without timer races
+// or process-global hooks. Production always uses context.WithTimeout.
+func collectLive(ctx context.Context, opts LiveOptions, withTimeout func(context.Context, time.Duration) (context.Context, context.CancelFunc)) (*Snapshot, error) {
 	if ctx == nil {
 		return nil, e.New(e.CodeUsage, "observation: context is required")
 	}
@@ -120,7 +129,7 @@ func CollectLive(ctx context.Context, opts LiveOptions) (*Snapshot, error) {
 	if opts.Budgets.Timeout < 0 || opts.Budgets.Timeout > maxLiveTimeout {
 		return nil, e.New(e.CodeUsage, "observation: invalid live options")
 	}
-	ctx, cancel := context.WithTimeout(ctx, opts.Budgets.Timeout)
+	ctx, cancel := withTimeout(ctx, opts.Budgets.Timeout)
 	defer cancel()
 	o, err := admitLiveOptions(ctx, opts)
 	if err != nil {
@@ -135,6 +144,10 @@ func CollectLive(ctx context.Context, opts LiveOptions) (*Snapshot, error) {
 	if err = ctx.Err(); err != nil {
 		return nil, e.Wrap(e.CodeTimeout, err, "observation: environment admission interrupted")
 	}
+	ctx, err = liveLoggingContext(ctx)
+	if err != nil {
+		return nil, err
+	}
 	adm, err := kubeprofile.Admit(ctx, o.KubeconfigPath, o.KubeconfigDigest, o.Context)
 	if err != nil {
 		return nil, liveAdmissionFailure(ctx, err)
@@ -145,6 +158,9 @@ func CollectLive(ctx context.Context, opts LiveOptions) (*Snapshot, error) {
 		return nil, err
 	}
 	defer client.close()
+	if err = ctx.Err(); err != nil {
+		return nil, e.Wrap(e.CodeTimeout, err, "observation: client admission interrupted")
+	}
 	s := &Snapshot{Assertion: liveAssertion, Projection: ProjectionVersion, Live: &LiveMetadata{Target: o.Context, Scope: o.Scope, StartedAt: o.Now().UTC()}}
 	c := &liveCapture{s: s, client: client, nodes: map[string]Node{}, conflictedNodes: map[string]bool{}, rows: map[[5]string]ContainerImage{}}
 	s.Live.Operations = append(s.Live.Operations, LiveOperation{Resource: "namespaces", Verb: "get", Namespace: "kube-system"})
@@ -160,6 +176,7 @@ func CollectLive(ctx context.Context, opts LiveOptions) (*Snapshot, error) {
 		c.fail(err, gapLiveRead, "kube-system namespace")
 		if o.ExpectedClusterUID != "" {
 			c.unavailable = true
+			c.gap(gapLiveRead, "unread nodes")
 			for _, name := range o.Scope.Namespaces {
 				c.gap(gapLiveRead, "unread namespace "+name)
 			}
@@ -169,6 +186,10 @@ func CollectLive(ctx context.Context, opts LiveOptions) (*Snapshot, error) {
 		if o.ExpectedClusterUID != "" && string(ns.UID) != o.ExpectedClusterUID {
 			c.unavailable = true
 			c.fail(e.New(e.CodeVerifyFailed, "observation: target cluster UID differs"), gapTargetVerification, "target cluster UID differs")
+			c.gap(gapLiveRead, "unread nodes")
+			for _, name := range o.Scope.Namespaces {
+				c.gap(gapLiveRead, "unread namespace "+name)
+			}
 			return c.finish(ctx, o.Now)
 		}
 		s.Live.ClusterUID = string(ns.UID)
@@ -375,6 +396,10 @@ func (c *liveCapture) list(ctx context.Context, resource, namespace string) {
 						err = liveFailure("node name is missing")
 						break
 					}
+					if node.UID == "" {
+						err = liveFailure("node UID is missing")
+						break
+					}
 					if !liveFields(node.Name, node.UID, node.OS, node.Architecture) {
 						err = liveFailure("node field exceeds limit")
 						break
@@ -402,7 +427,6 @@ func (c *liveCapture) list(ctx context.Context, resource, namespace string) {
 				decoded = true
 				for _, pod := range list.Items {
 					if pod.Namespace != namespace {
-						decoded = false
 						err = liveFailure("foreign namespace in Pod list")
 						break
 					}
@@ -415,6 +439,14 @@ func (c *liveCapture) list(ctx context.Context, resource, namespace string) {
 							break
 						}
 						if err = c.projectPod(ctx, pod); err != nil {
+							// A Pod can retain earlier valid rows before a later
+							// container fails; tombstones alone are not facts.
+							for _, row := range c.rows {
+								if row.Namespace == pod.Namespace && row.Pod == pod.Name && row.PodUID == string(pod.UID) {
+									podCoverage = true
+									break
+								}
+							}
 							break
 						}
 						podCoverage = true
@@ -491,10 +523,21 @@ func (c *liveCapture) projectPod(ctx context.Context, p corev1.Pod) error {
 		}
 	}
 	// Tombstone every duplicated name before projection can stop at the first error.
+	// Invalidate existing rows first, even if reserving new tombstones will hit
+	// the cap. A budget refusal must not leave disputed identities retained.
+	for key := range c.rows {
+		if key[0] == p.Namespace && key[1] == p.Name && key[2] == string(p.UID) && names[key[4]] > 1 {
+			c.rows[key] = ContainerImage{}
+		}
+	}
 	for name, count := range names {
 		if count > 1 {
 			for _, group := range groups {
-				c.rows[[5]string{p.Namespace, p.Name, string(p.UID), string(group.kind), name}] = ContainerImage{}
+				key := [5]string{p.Namespace, p.Name, string(p.UID), string(group.kind), name}
+				if _, exists := c.rows[key]; !exists && len(c.rows) >= MaxContainers {
+					return newLiveBudgetError("containers")
+				}
+				c.rows[key] = ContainerImage{}
 			}
 		}
 	}
@@ -555,7 +598,7 @@ func (c *liveCapture) projectPod(ctx context.Context, p corev1.Pod) error {
 				}
 				continue
 			}
-			if len(c.rows) == MaxContainers {
+			if len(c.rows) >= MaxContainers {
 				return newLiveBudgetError("containers")
 			}
 			c.rows[key] = row

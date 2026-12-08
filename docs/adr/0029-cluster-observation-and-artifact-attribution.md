@@ -93,6 +93,13 @@ at v0.37.3 and raises `k8s.io/api` and `k8s.io/apimachinery` to v0.37.3, matchin
 The [AICR revision used for the design's API links](https://github.com/NVIDIA/aicr/blob/935e0746dc54da890a23c1ecca998244b3a25de7/go.mod#L48-L51)
 pins these three modules at v0.37.1. The pull request records the pin, license and security review.
 
+As a proposed defensive allocation bound, each live list page admits at most 1,025 items, independently
+of the requested page size (which Kubernetes may ignore). One item beyond the shared 1,024-container
+projection limit lets row-budget failures retain preceding rows from the same page.
+The standard JSON decoder counts items before full Kubernetes objects are allocated; exceeding the bound
+fails the page with the same proposed non-retryable budget code as the other collection limits.
+The body-byte ceiling separately bounds the bytes of an individual item.
+
 ### 3. Make collection scope and gaps visible
 
 The caller fixes namespaces, selectors, required targets/measurements and any expected counts before
@@ -110,6 +117,13 @@ with their facts retained, and their code is an open question. When a capture ha
 non-retryable cause decides the code over `unavailable` or `timeout`, because ADR-03 lets a gate retry only
 the retryable class.
 Valid imported captures return successfully with reporter-asserted coverage gaps, as the reader does.
+
+The current proposal gives spent request or byte budgets precedence over cancellation, including an
+interruption of the final permitted request or its retry wait. Merely using the final slot does not
+invalidate a successful response. A refused subsequent attempt retains the budget failure and limited
+coverage when workload coverage is available. The transport's header-limit error is classified as
+retryable `unavailable`, like other untyped connection failures; the owned body-budget failure is
+non-retryable. No classification relies on matching the text of a transport error.
 
 Use one comparison vocabulary: **matched**, **mismatched**, **not observed**, **unverified**, and
 **explicitly non-applicable**. The comparison profile declares non-applicability. An overall match requires every required
@@ -161,6 +175,14 @@ The NVKR live client enforces them itself.
 AICR routes need upstream configuration or client injection before reads, and an API that cannot enforce them fails admission. Do not mutate global environment,
 transport or warning handlers. No signing/publication credentials are admitted to this route.
 Live reads refuse to start when signing, publication or the generated qualify step's credentials are present in the environment.
+The current live-admission mapping uses `engine-capability` for these ambient credentials, proxy and
+Kubernetes overrides: this process cannot provide the required isolated read capability. It also refuses
+an effective global logger that defeats request-local log suppression, before collecting private API data;
+the embedding host must enable contextual logging or use a discard logger. The library never changes
+global logging settings. These admission refusals differ from the open read-failure code choices below.
+Server URLs with userinfo, query or fragment components are refused before client construction; safe path
+prefixes remain supported. After client construction, the collection deadline is checked again before
+capture metadata or the caller's clock is used.
 Default reads are bounded get/list operations. Watch, Secret reads, exec, attach, port-forward and proxy are not admitted by default.
 Record the resources and verbs used. Current AICR inventory APIs can read Secrets across namespaces,
 including Argo destination resolution; they need separately admitted access or an upstream bounded API.

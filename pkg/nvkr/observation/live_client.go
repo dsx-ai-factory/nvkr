@@ -95,7 +95,7 @@ func newLiveClient(raw []byte, scope LiveScope, budgets LiveBudgets) (*liveClien
 	}
 	cluster, user := config.Clusters[0].Cluster, config.Users[0].User
 	target, err := url.Parse(cluster.Server)
-	if err != nil || !liveSafePath(target) {
+	if err != nil || target.Scheme != "https" || target.Hostname() == "" || target.User != nil || target.RawQuery != "" || target.ForceQuery || target.Fragment != "" || strings.Contains(cluster.Server, "#") || !liveSafePath(target) {
 		return invalid()
 	}
 	ca, err := base64.StdEncoding.DecodeString(cluster.CA)
@@ -157,7 +157,22 @@ func (c *liveClient) close()                          { c.transport.CloseIdleCon
 func (c *liveClient) pageSize() string                { return strconv.FormatInt(c.budgets.PageSize, 10) }
 func (c *liveClient) ready(ctx context.Context) error { return c.guard.ready(ctx) }
 
+// klog may ignore context loggers when an embedding host disables contextual
+// logging. Refuse that configuration unless the effective logger discards all
+// output; changing the host's global logger is outside this client's authority.
+func liveLoggingContext(ctx context.Context) (context.Context, error) {
+	ctx = klog.NewContext(ctx, logr.Discard())
+	if !klog.FromContext(ctx).IsZero() {
+		return nil, e.New(e.CodeEngineCapability, "observation: request-local log suppression is unavailable")
+	}
+	return ctx, nil
+}
+
 func (c *liveClient) get(ctx context.Context, path string, query map[string]string, kind string, out any) error {
+	ctx, err := liveLoggingContext(ctx)
+	if err != nil {
+		return err
+	}
 	c.guard.mu.Lock()
 	c.guard.status = 0
 	c.guard.mu.Unlock()
@@ -168,8 +183,6 @@ func (c *liveClient) get(ctx context.Context, path string, query map[string]stri
 	for key, value := range query {
 		req = req.Param(key, value)
 	}
-	// Suppress client-go body and retry-URL logs at every process verbosity.
-	ctx = klog.NewContext(ctx, logr.Discard())
 	req.SetHeader("Accept", "application/json")
 	req.SetHeader("Content-Type", "application/json")
 	// The transport owns content-type validation and request-local warnings.
@@ -223,9 +236,7 @@ func (c *liveClient) get(ctx context.Context, path string, query map[string]stri
 	if status != http.StatusOK {
 		return liveFailure("API read did not return 200")
 	}
-	if err = canonical.ValidateJSONDocument(raw); err != nil {
-		return liveFailure("malformed API JSON")
-	}
+	// The transport has validated these exact bytes on every attempt.
 	var head struct {
 		APIVersion string          `json:"apiVersion"`
 		Kind       string          `json:"kind"`
@@ -236,6 +247,26 @@ func (c *liveClient) get(ctx context.Context, path string, query map[string]stri
 	}
 	if kind != "Namespace" && (len(head.Items) == 0 || head.Items[0] != '[') {
 		return liveFailure("API list has no items array")
+	}
+	if kind != "Namespace" {
+		// Kubernetes may ignore the outgoing limit. Walk with the standard JSON
+		// decoder before allocating full core objects (notably empty Pods).
+		items := json.NewDecoder(bytes.NewReader(head.Items))
+		if _, err = items.Token(); err != nil {
+			return liveFailure("malformed API items")
+		}
+		for count := 0; items.More(); count++ {
+			if count >= maxLivePageItems {
+				return newLiveBudgetError("list items")
+			}
+			if ctx.Err() != nil {
+				return e.Wrap(e.CodeTimeout, ctx.Err(), "observation: list admission interrupted")
+			}
+			var item json.RawMessage
+			if err = items.Decode(&item); err != nil {
+				return liveFailure("malformed API item")
+			}
+		}
 	}
 	if err = kubejson.Unmarshal(raw, out); err != nil {
 		return liveFailure("malformed API object")
