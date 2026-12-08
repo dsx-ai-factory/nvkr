@@ -10,9 +10,12 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
@@ -94,11 +97,130 @@ func PushDocumentArtifactWithSubject(ctx context.Context, repository, mediaType 
 				return ref.Name(), registryPublishError(ctx, err, "publishing document blob")
 			}
 		}
-		if err := remote.Put(ref, image, registryOptions(ctx, options)...); err != nil {
+		fallback := &documentFallbackPublication{tag: repo.Tag(strings.Replace(subject.Digest, ":", "-", 1))}
+		publicationCtx := context.WithValue(ctx, documentReadKey{}, true)
+		publicationCtx = context.WithValue(publicationCtx, documentFallbackPublicationKey{}, fallback)
+		if err := remote.Put(ref, image, registryOptions(publicationCtx, options)...); err != nil {
 			return ref.Name(), registryPublishError(ctx, err, "publishing document manifest and referrers")
+		}
+		if fallback.used.Load() {
+			if err := verifyDocumentFallback(context.WithValue(ctx, documentReadKey{}, true), fallback.tag, image, options); err != nil {
+				return ref.Name(), registryPublishError(ctx, err, "verifying document fallback for subject %s and bundle %s", subject.Digest, digest)
+			}
 		}
 	}
 	return ref.Name(), nil
+}
+
+type documentFallbackPublicationKey struct{}
+type documentFallbackPublication struct {
+	tag  name.Tag
+	used atomic.Bool
+}
+
+// Observe the client's actual fallback request, without probing or changing the
+// Referrers API route. Only the fallback path needs readback and reconciliation.
+func (publication *documentFallbackPublication) observe(request *http.Request) {
+	if request.Method == http.MethodGet && request.URL.Path == "/v2/"+publication.tag.RepositoryStr()+"/manifests/"+publication.tag.TagStr() {
+		publication.used.Store(true)
+	}
+}
+
+func verifyDocumentFallback(ctx context.Context, tag name.Tag, image v1.Image, options RegistryOptions) error {
+	expected, err := partial.Descriptor(image)
+	if err != nil {
+		return e.Wrap(e.CodeInternal, err, "describing document fallback referrer")
+	}
+	// The expected digest commits to the exact manifest constructed above,
+	// including its subject. An index descriptor has no separate subject field.
+	const retries = 3
+	for attempt := 0; ; attempt++ {
+		index, err := readDocumentFallback(ctx, tag, options)
+		if err != nil {
+			return err
+		}
+		present, err := documentFallbackContains(index, *expected)
+		if err != nil || present {
+			return err
+		}
+		if attempt == retries {
+			return e.New(e.CodeUnavailable, "fallback index for subject %s does not retain bundle %s after %d retries", strings.Replace(tag.TagStr(), "-", ":", 1), expected.Digest, retries)
+		}
+		timer := time.NewTimer(time.Duration(attempt+1) * 20 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return e.Wrap(e.CodeTimeout, ctx.Err(), "waiting to reconcile document fallback")
+		case <-timer.C:
+		}
+		// Re-read after backoff: another job may have added descriptors since
+		// verification. Preserve all of them, including other artifact families.
+		index, err = readDocumentFallback(ctx, tag, options)
+		if err != nil {
+			return err
+		}
+		present, err = documentFallbackContains(index, *expected)
+		if err != nil || present {
+			return err
+		}
+		if len(index.Manifests) >= 256 {
+			return e.New(e.CodeVerifyFailed, "document fallback merge exceeds descriptor bound")
+		}
+		index.Manifests = append(index.Manifests, *expected)
+		slices.SortFunc(index.Manifests, func(a, b v1.Descriptor) int {
+			return strings.Compare(a.Digest.String(), b.Digest.String())
+		})
+		raw, err := canonical.Marshal(index)
+		if err != nil {
+			return e.Wrap(e.CodeInternal, err, "encoding document fallback index")
+		}
+		if len(raw) > 4<<20 {
+			return e.New(e.CodeVerifyFailed, "document fallback merge exceeds index byte bound")
+		}
+		// Put only the index. Re-uploading the bundle would invoke the client's
+		// unguarded merge again; WriteIndex would traverse unrelated manifests.
+		if err := remote.Put(tag, aliasManifest(raw), registryOptions(ctx, options)...); err != nil {
+			return err
+		}
+	}
+}
+
+func readDocumentFallback(ctx context.Context, tag name.Tag, options RegistryOptions) (*v1.IndexManifest, error) {
+	descriptor, err := remote.Get(tag, registryOptions(ctx, options)...)
+	if isNotFoundError(err) {
+		return &v1.IndexManifest{SchemaVersion: 2, MediaType: types.OCIImageIndex}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(descriptor.Manifest) > 4<<20 || descriptor.MediaType != types.OCIImageIndex {
+		return nil, e.New(e.CodeVerifyFailed, "invalid or oversized document fallback index")
+	}
+	if err := canonical.ValidateJSONDocument(descriptor.Manifest); err != nil {
+		return nil, e.Wrap(e.CodeVerifyFailed, err, "invalid document fallback index")
+	}
+	index, err := v1.ParseIndexManifest(bytes.NewReader(descriptor.Manifest))
+	if err != nil {
+		return nil, e.Wrap(e.CodeVerifyFailed, err, "decoding document fallback index")
+	}
+	if index.SchemaVersion != 2 || index.MediaType != types.OCIImageIndex || len(index.Manifests) > 256 || index.Subject != nil {
+		return nil, e.New(e.CodeVerifyFailed, "invalid or oversized document fallback index")
+	}
+	return index, nil
+}
+
+func documentFallbackContains(index *v1.IndexManifest, expected v1.Descriptor) (bool, error) {
+	count := 0
+	for _, descriptor := range index.Manifests {
+		if descriptor.Digest != expected.Digest {
+			continue
+		}
+		count++
+		if count > 1 || descriptor.MediaType != expected.MediaType || descriptor.Size != expected.Size || descriptor.ArtifactType != expected.ArtifactType || len(descriptor.URLs) != 0 || len(descriptor.Data) != 0 {
+			return false, e.New(e.CodeVerifyFailed, "document fallback descriptor for bundle %s differs from its subject-bound manifest", expected.Digest)
+		}
+	}
+	return count == 1, nil
 }
 
 // PullDocumentArtifact checks the exact standard wrapper and bounded payload.

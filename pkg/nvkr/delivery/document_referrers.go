@@ -126,6 +126,10 @@ type documentReadKey struct{}
 type documentReadTransport struct{ base http.RoundTripper }
 
 func (t documentReadTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if publication, ok := request.Context().Value(documentFallbackPublicationKey{}).(*documentFallbackPublication); ok {
+		publication.observe(request)
+		return t.base.RoundTrip(request)
+	}
 	response, err := t.base.RoundTrip(request)
 	if err != nil {
 		return response, err
