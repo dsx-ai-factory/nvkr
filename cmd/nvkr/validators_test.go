@@ -82,19 +82,12 @@ func TestValidatorCommandRefusals(t *testing.T) {
 		{"list-extra", []string{"list", "--validator-catalog", catalog, "extra"}},
 		{"describe-missing-id", []string{"describe", "--validator-catalog", catalog}},
 		{"describe-extra-id", []string{"describe", "--validator-catalog", catalog, "a", "b"}},
-		{"run-extra", []string{"run", "--profile", "missing.yaml", "extra"}},
-		{"run-missing-profile", []string{"run", "--profile", filepath.Join(t.TempDir(), "missing.yaml")}},
 		{"list-empty-catalog", []string{"list", "--validator-catalog", ""}},
 		{"list-missing-catalog", []string{"list", "--validator-catalog", filepath.Join(t.TempDir(), "missing")}},
 		{"describe-empty-catalog", []string{"describe", "--validator-catalog", "", "nvke/nvkectl/contract"}},
 		{"describe-no-id-no-catalog", []string{"describe"}},
-		{"run-empty-profile", []string{"run", "--profile", ""}},
-		{"run-no-profile", []string{"run"}},
-		{"run-profile-with-run", []string{"run", "--profile", "p.yaml", "--run", ".nvkr/runs/a"}},
-		{"run-profile-with-catalog", []string{"run", "--profile", "p.yaml", "--validator-catalog", catalog}},
-		{"run-profile-with-test-env", []string{"run", "--profile", "p.yaml", "--test-env", "local"}},
-		{"run-profile-with-build", []string{"run", "--profile", "p.yaml", "--attempt", "a"}},
-		{"run-keep-without-profile", []string{"run", "--keep", "--run", ".nvkr/runs/a", "nvke/nvkectl/contract"}},
+		{"run-nothing", []string{"run"}},
+		{"run-no-selection", []string{"run", "--run", ".nvkr/runs/a"}},
 		{"run-no-run-or-build", []string{"run", "--validator-catalog", catalog, "nvke/nvkectl/contract"}},
 		{"run-empty-run", []string{"run", "--validator-catalog", catalog, "--run", "", "nvke/nvkectl/contract"}},
 		{"run-run-and-build", []string{"run", "--run", ".nvkr/runs/a", "--definition", "d.yaml", "nvke/nvkectl/contract"}},
@@ -116,18 +109,31 @@ func TestValidatorCommandRefusals(t *testing.T) {
 			if out.Len() != 0 {
 				t.Fatal("refusal emitted output", out.String())
 			}
-			// Mixing routes is refused before the profile is opened.
-			if strings.HasPrefix(tc.name, "run-profile-with-") && !strings.Contains(err.Error(), "--profile cannot be combined") {
-				t.Fatalf("profile opened despite registration flags: %v", err)
+		})
+	}
+	// The index-file flag and the profile route are gone; the root app maps unknown flags to usage errors.
+	for _, args := range [][]string{
+		{"list", "--catalog", "catalog.yaml"},
+		{"run", "--profile", "validation.yaml"},
+		{"run", "--keep", "--run", ".nvkr/runs/a", "nvke/nvkectl/contract"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			original := runValidators
+			t.Cleanup(func() { runValidators = original })
+			runValidators = func(context.Context, client.ValidationRequest) (*client.ValidationResult, error) {
+				t.Fatalf("removed flag reached the SDK: %v", args)
+				return nil, nil
+			}
+			var out bytes.Buffer
+			app := newApp()
+			app.Writer, app.ErrWriter = &out, &out
+			err := app.RunContext(t.Context(), append([]string{"nvkr", "validators"}, args...))
+			assertLifecycleCommandCode(t, err, e.CodeUsage)
+			if !strings.Contains(err.Error(), "flag provided but not defined") {
+				t.Fatalf("%v refused for another reason: %v", args, err)
 			}
 		})
 	}
-	// The index-file flag was replaced; the root app maps unknown flags to usage errors.
-	var out bytes.Buffer
-	app := newApp()
-	app.Writer, app.ErrWriter = &out, &out
-	err := app.RunContext(t.Context(), []string{"nvkr", "validators", "list", "--catalog", "../../inputs/testing/validators/catalog.yaml"})
-	assertLifecycleCommandCode(t, err, e.CodeUsage)
 }
 
 func TestValidatorsRunRoutesRequestAndOutput(t *testing.T) {

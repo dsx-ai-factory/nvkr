@@ -29,6 +29,9 @@ type SourceSeed struct {
 	Instruction ir.Node
 	Root        string
 	Platform    string
+	// FailureCode overrides fetch-failed errors during seed restoration only.
+	// An empty code preserves the ordinary source-fetch failure contract.
+	FailureCode e.Code
 }
 
 // seedSourceWorkspace restores a same-Run source into a consumer's private
@@ -37,11 +40,20 @@ type SourceSeed struct {
 // specifications and native platforms reuse a closure; other consumers receive only Git metadata and
 // reconstruct the pristine pinned tree before their ordinary fetch/vendors run.
 // The subsequent fetch still admits the consumer and rehashes its own checkout.
-func seedSourceWorkspace(ctx context.Context, root *os.File, seed ir.Node, seedRoot string, consumer ir.Node, consumerRoot string, seedPlatform string, environment []string) (returnErr error) {
+func seedSourceWorkspace(ctx context.Context, root *os.File, seed ir.Node, seedRoot string, consumer ir.Node, consumerRoot string, seedPlatform string, environment []string, failureCodes ...e.Code) (returnErr error) {
 	defer func() { returnErr = mapCancellation(ctx, returnErr, "source seed restoration") }()
+	failureCode := sourceSeedFailureCode(failureCodes...)
+	// Source helpers also serve ordinary fetches. Preserve their complete error
+	// chains while applying this seed's failure contract at the boundary.
+	defer func() {
+		var coded *e.Error
+		if failureCode != e.CodeFetchFailed && errors.As(returnErr, &coded) && coded.Code == e.CodeFetchFailed {
+			returnErr = e.Wrap(failureCode, returnErr, "restoring shared source")
+		}
+	}()
 	if seed.Kind != ir.KindFetch || consumer.Kind != ir.KindFetch || seed.Repo == "" || seed.Repo != consumer.Repo ||
 		seed.Commit != consumer.Commit || seed.TreeHash != consumer.TreeHash {
-		return e.New(e.CodeFetchFailed, "shared source does not match the consumer's repository, commit and tree")
+		return e.New(failureCode, "shared source does not match the consumer's repository, commit and tree")
 	}
 	if seedPlatform != "linux/amd64" && seedPlatform != "linux/arm64" {
 		return e.New(e.CodeEngineCapability, "shared source requires an admitted native seed platform")
@@ -63,7 +75,7 @@ func seedSourceWorkspace(ctx context.Context, root *os.File, seed ir.Node, seedR
 	}
 	reuseClosure := seedVendor == consumerVendor && seedPlatform == "linux/"+runtime.GOARCH
 	// Walk existing components without creating a missing seed path.
-	seedDirectory, err := openSourceSeedDirectory(ctx, root, seedPath)
+	seedDirectory, err := openSourceSeedDirectory(ctx, root, seedPath, failureCode)
 	if err != nil {
 		return err
 	}
@@ -72,7 +84,7 @@ func seedSourceWorkspace(ctx context.Context, root *os.File, seed ir.Node, seedR
 	if err != nil {
 		return err
 	}
-	seedReceipts, err := openSourceSeedDirectory(ctx, root, filepath.Dir(seedReceiptPath))
+	seedReceipts, err := openSourceSeedDirectory(ctx, root, filepath.Dir(seedReceiptPath), failureCode)
 	if err != nil {
 		return err
 	}
@@ -82,7 +94,7 @@ func seedSourceWorkspace(ctx context.Context, root *os.File, seed ir.Node, seedR
 		return err
 	}
 	if !exists {
-		return e.New(e.CodeFetchFailed, "shared source has no receipt")
+		return e.New(failureCode, "shared source has no receipt")
 	}
 	seedDescriptor, err := sourceFetchDescriptorPath(seedDirectory.Fd())
 	if err != nil {
@@ -90,7 +102,7 @@ func seedSourceWorkspace(ctx context.Context, root *os.File, seed ir.Node, seedR
 	}
 	seedGit, _, err := securepath.OpenChild(seedDirectory, ".git", true)
 	if err != nil {
-		return e.Wrap(e.CodeFetchFailed, err, "opening shared source Git metadata")
+		return e.Wrap(failureCode, err, "opening shared source Git metadata")
 	}
 	defer seedGit.Close()
 	seedOptions := RunOptions{Ctx: ctx, SourceRoot: seedRoot, fetchWorkspace: root, fetchDirectory: seedDirectory,
@@ -105,10 +117,10 @@ func seedSourceWorkspace(ctx context.Context, root *os.File, seed ir.Node, seedR
 	defer consumerDirectory.Close()
 	names, err := sourceChildNames(consumerDirectory)
 	if err != nil {
-		return e.Wrap(e.CodeFetchFailed, err, "checking fresh source consumer")
+		return e.Wrap(failureCode, err, "checking fresh source consumer")
 	}
 	if len(names) != 0 {
-		return e.New(e.CodeFetchFailed, "source seed destination is not empty")
+		return e.New(failureCode, "source seed destination is not empty")
 	}
 	consumerDescriptor, err := sourceFetchDescriptorPath(consumerDirectory.Fd())
 	if err != nil {
@@ -116,38 +128,38 @@ func seedSourceWorkspace(ctx context.Context, root *os.File, seed ir.Node, seedR
 	}
 	consumerRootHandle, err := os.OpenRoot(consumerDescriptor)
 	if err != nil {
-		return e.Wrap(e.CodeFetchFailed, err, "holding source consumer cleanup root")
+		return e.Wrap(failureCode, err, "holding source consumer cleanup root")
 	}
 	defer func() {
 		if err := consumerRootHandle.Close(); err != nil {
-			returnErr = errors.Join(returnErr, e.Wrap(e.CodeFetchFailed, err, "closing source consumer cleanup root"))
+			returnErr = errors.Join(returnErr, e.Wrap(failureCode, err, "closing source consumer cleanup root"))
 		}
 	}()
 	if err := unix.Mkdirat(int(consumerDirectory.Fd()), ".git", 0700); err != nil {
-		return e.Wrap(e.CodeFetchFailed, err, "creating source consumer Git directory")
+		return e.Wrap(failureCode, err, "creating source consumer Git directory")
 	}
 	defer func() {
 		if returnErr != nil {
 			if err := consumerRootHandle.RemoveAll(".git"); err != nil {
-				returnErr = errors.Join(returnErr, e.Wrap(e.CodeFetchFailed, err, "cleaning failed source consumer Git metadata"))
+				returnErr = errors.Join(returnErr, e.Wrap(failureCode, err, "cleaning failed source consumer Git metadata"))
 			}
 		}
 	}()
 	consumerGit, _, err := securepath.OpenChild(consumerDirectory, ".git", true)
 	if err != nil {
-		return e.Wrap(e.CodeFetchFailed, err, "holding source consumer Git directory")
+		return e.Wrap(failureCode, err, "holding source consumer Git directory")
 	}
 	defer consumerGit.Close()
 	opts := RunOptions{Ctx: ctx, SourceRoot: consumerRoot, fetchWorkspace: root, fetchDirectory: consumerDirectory,
 		fetchGitDirectory: consumerGit, fetchRepository: consumer.Repo, SourceGitEnvironment: environment}
-	if err := restoreSeedGitObjects(ctx, seedGit, consumerGit, consumerPath, consumer.Commit, opts); err != nil {
+	if err := restoreSeedGitObjects(ctx, seedGit, consumerGit, consumerPath, consumer.Commit, opts, failureCode); err != nil {
 		return err
 	}
 	// Authenticate the pinned revision in fresh metadata before inspecting the
 	// carrier: seed transport deliberately excludes its HEAD and index.
 	for _, args := range [][]string{{"read-tree", consumer.Commit}, {"update-ref", "--no-deref", "HEAD", consumer.Commit}} {
 		if _, err := sourceFetchGitOut(opts, consumerPath, args...); err != nil {
-			return e.Wrap(e.CodeFetchFailed, err, "binding shared source Git revision")
+			return e.Wrap(failureCode, err, "binding shared source Git revision")
 		}
 	}
 	if err := (Local{}).verifyTree(consumerPath, consumer, opts); err != nil {
@@ -157,12 +169,12 @@ func seedSourceWorkspace(ctx context.Context, root *os.File, seed ir.Node, seedR
 	if err != nil {
 		return err
 	}
-	if err := verifySeedClosure(ctx, seed, seedDescriptor, seedVendor, receipt, metadata, environment, consumerGit); err != nil {
+	if err := verifySeedClosureWithCode(ctx, seed, seedDescriptor, seedVendor, receipt, metadata, environment, failureCode, consumerGit); err != nil {
 		return err
 	}
 	if !reuseClosure {
 		if _, err := sourceFetchGitOut(opts, consumerPath, "checkout", "--force", "--detach", consumer.Commit); err != nil {
-			return e.Wrap(e.CodeFetchFailed, err, "reconstructing consumer's pristine pinned source")
+			return e.Wrap(failureCode, err, "reconstructing consumer's pristine pinned source")
 		}
 		if err := (Local{}).verifyTree(consumerPath, consumer, opts); err != nil {
 			return err
@@ -175,7 +187,7 @@ func seedSourceWorkspace(ctx context.Context, root *os.File, seed ir.Node, seedR
 		if sourceGitBoundaryError(err) {
 			return err
 		}
-		return e.Wrap(e.CodeFetchFailed, err, "copying shared source closure")
+		return e.Wrap(failureCode, err, "copying shared source closure")
 	}
 	path, err := sourceFetchDescriptorPath(consumerDirectory.Fd())
 	if err != nil {
@@ -207,8 +219,12 @@ func seedSourceWorkspace(ctx context.Context, root *os.File, seed ir.Node, seedR
 // metadata. Git compares that HEAD/index with the carrier's descriptor and checks
 // its gitlinks are uninitialized; carrier checkout metadata is never required.
 func verifySeedClosure(ctx context.Context, n ir.Node, dir, wantVendor string, receipt sourceReceipt, gitDirectory string, selectedEnvironment []string, files ...*os.File) error {
+	return verifySeedClosureWithCode(ctx, n, dir, wantVendor, receipt, gitDirectory, selectedEnvironment, e.CodeFetchFailed, files...)
+}
+
+func verifySeedClosureWithCode(ctx context.Context, n ir.Node, dir, wantVendor string, receipt sourceReceipt, gitDirectory string, selectedEnvironment []string, failureCode e.Code, files ...*os.File) error {
 	if receipt.Schema != sourceReceiptSchema || receipt.Commit != n.Commit || receipt.TreeHash != n.TreeHash || receipt.VendorSpecDigest != wantVendor {
-		return e.New(e.CodeFetchFailed, "source receipt for %q does not match the pinned fetch declaration", n.Dest)
+		return e.New(failureCode, "source receipt for %q does not match the pinned fetch declaration", n.Dest)
 	}
 	searchPath, err := sourcegit.SearchPath(selectedEnvironment)
 	if err != nil {
@@ -237,19 +253,20 @@ func verifySeedClosure(ctx context.Context, n ir.Node, dir, wantVendor string, r
 		if sourceGitBoundaryError(err) {
 			return err
 		}
-		return e.Wrap(e.CodeFetchFailed, err, "hashing shared source %s", n.Dest)
+		return e.Wrap(failureCode, err, "hashing shared source %s", n.Dest)
 	}
 	got, err := canonical.Digest(canonical.KindSourceClosure, manifest)
 	if err != nil {
 		return err
 	}
 	if got != receipt.ClosureDigest {
-		return e.New(e.CodeFetchFailed, "source closure drift for %q: got %s want %s", n.Dest, got, receipt.ClosureDigest)
+		return e.New(failureCode, "source closure drift for %q: got %s want %s", n.Dest, got, receipt.ClosureDigest)
 	}
 	return nil
 }
 
-func openSourceSeedDirectory(ctx context.Context, root *os.File, path string) (*os.File, error) {
+func openSourceSeedDirectory(ctx context.Context, root *os.File, path string, failureCodes ...e.Code) (*os.File, error) {
+	failureCode := sourceSeedFailureCode(failureCodes...)
 	current, owned := root, false
 	for _, component := range strings.Split(filepath.ToSlash(path), "/") {
 		if err := ctx.Err(); err != nil {
@@ -263,7 +280,7 @@ func openSourceSeedDirectory(ctx context.Context, root *os.File, path string) (*
 			_ = current.Close()
 		}
 		if err != nil {
-			return nil, e.Wrap(e.CodeFetchFailed, err, "opening shared source directory")
+			return nil, e.Wrap(failureCode, err, "opening shared source directory")
 		}
 		current, owned = next, true
 	}
@@ -273,10 +290,11 @@ func openSourceSeedDirectory(ctx context.Context, root *os.File, path string) (*
 // Import only the object store and shallow boundary into a fresh repository.
 // Git owns object parsing and recomputes integrity with fsck before checkout.
 // Config, attributes, refs, grafts, hooks and index state never cross this boundary.
-func restoreSeedGitObjects(ctx context.Context, seedGit, consumerGit *os.File, path, commit string, opts RunOptions) error {
+func restoreSeedGitObjects(ctx context.Context, seedGit, consumerGit *os.File, path, commit string, opts RunOptions, failureCodes ...e.Code) error {
+	failureCode := sourceSeedFailureCode(failureCodes...)
 	objects, _, err := securepath.OpenChild(seedGit, "objects", true)
 	if err != nil {
-		return e.Wrap(e.CodeFetchFailed, err, "opening shared source Git objects")
+		return e.Wrap(failureCode, err, "opening shared source Git objects")
 	}
 	defer objects.Close()
 	info, _, err := securepath.OpenChild(objects, "info", true)
@@ -284,25 +302,25 @@ func restoreSeedGitObjects(ctx context.Context, seedGit, consumerGit *os.File, p
 		names, readErr := sourceChildNames(info)
 		_ = info.Close()
 		if readErr != nil || len(names) != 0 {
-			return e.Wrap(e.CodeFetchFailed, readErr, "shared Git objects contain unsupported info or alternate object sources")
+			return e.Wrap(failureCode, readErr, "shared Git objects contain unsupported info or alternate object sources")
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return e.Wrap(e.CodeFetchFailed, err, "opening shared Git object info")
+		return e.Wrap(failureCode, err, "opening shared Git object info")
 	}
 	if err := unix.Mkdirat(int(consumerGit.Fd()), "objects", 0700); err != nil {
-		return e.Wrap(e.CodeFetchFailed, err, "creating private Git object store")
+		return e.Wrap(failureCode, err, "creating private Git object store")
 	}
 	copied, _, err := securepath.OpenChild(consumerGit, "objects", true)
 	if err != nil {
-		return e.Wrap(e.CodeFetchFailed, err, "holding private Git object store")
+		return e.Wrap(failureCode, err, "holding private Git object store")
 	}
 	defer copied.Close()
 	entries := 0
 	if err := copySourceDirectoryContext(ctx, objects, copied, ".git/objects", time.Unix(0, 0).UTC(), &entries); err != nil {
-		return e.Wrap(e.CodeFetchFailed, err, "copying shared Git objects")
+		return e.Wrap(failureCode, err, "copying shared Git objects")
 	}
 	entries = 0
-	if err := admitSeedGitObjects(ctx, copied, "", &entries); err != nil {
+	if err := admitSeedGitObjects(ctx, copied, "", &entries, failureCode); err != nil {
 		return err
 	}
 	shallow, err := securepath.InspectChild(seedGit, "shallow", ".git/shallow")
@@ -311,18 +329,18 @@ func restoreSeedGitObjects(ctx context.Context, seedGit, consumerGit *os.File, p
 			if shallow.File != nil {
 				_ = shallow.File.Close()
 			}
-			return e.New(e.CodeFetchFailed, "shared Git shallow boundary is not a regular file")
+			return e.New(failureCode, "shared Git shallow boundary is not a regular file")
 		}
 		defer shallow.File.Close()
 		if err := copyOpenSourceFileContext(ctx, shallow, consumerGit, "shallow", ".git/shallow", time.Unix(0, 0).UTC()); err != nil {
-			return e.Wrap(e.CodeFetchFailed, err, "copying shared Git shallow boundary")
+			return e.Wrap(failureCode, err, "copying shared Git shallow boundary")
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return e.Wrap(e.CodeFetchFailed, err, "opening shared Git shallow boundary")
+		return e.Wrap(failureCode, err, "opening shared Git shallow boundary")
 	}
 	for _, args := range [][]string{{"init", "-q", "--template="}, {"fsck", "--full", "--no-reflogs", "--no-dangling", commit}} {
 		if _, err := sourceFetchGitOut(opts, path, args...); err != nil {
-			return e.Wrap(e.CodeFetchFailed, err, "authenticating shared source Git objects")
+			return e.Wrap(failureCode, err, "authenticating shared source Git objects")
 		}
 	}
 	return nil
@@ -330,16 +348,17 @@ func restoreSeedGitObjects(ctx context.Context, seedGit, consumerGit *os.File, p
 
 // Validate the private copy before invoking Git. Source-side checks cannot
 // exclude links or alternate metadata introduced while that source is copied.
-func admitSeedGitObjects(ctx context.Context, directory *os.File, prefix string, entries *int) error {
+func admitSeedGitObjects(ctx context.Context, directory *os.File, prefix string, entries *int, failureCodes ...e.Code) error {
+	failureCode := sourceSeedFailureCode(failureCodes...)
 	if err := ctx.Err(); err != nil {
 		return e.Wrap(e.CodeTimeout, err, "checking private Git object store canceled")
 	}
 	names, err := sourceChildNames(directory)
 	if err != nil {
-		return e.Wrap(e.CodeFetchFailed, err, "reading private Git object store")
+		return e.Wrap(failureCode, err, "reading private Git object store")
 	}
 	if prefix == "info" && len(names) != 0 {
-		return e.New(e.CodeFetchFailed, "private Git object info must be empty")
+		return e.New(failureCode, "private Git object info must be empty")
 	}
 	for _, name := range names {
 		if err := ctx.Err(); err != nil {
@@ -347,29 +366,36 @@ func admitSeedGitObjects(ctx context.Context, directory *os.File, prefix string,
 		}
 		*entries++
 		if *entries > maxSourceClosureEntries {
-			return e.New(e.CodeFetchFailed, "private Git object store exceeds its entry bound")
+			return e.New(failureCode, "private Git object store exceeds its entry bound")
 		}
 		relative := filepath.Join(prefix, name)
 		entry, err := securepath.InspectChild(directory, name, relative)
 		if err != nil {
-			return e.Wrap(e.CodeFetchFailed, err, "checking private Git object entry")
+			return e.Wrap(failureCode, err, "checking private Git object entry")
 		}
 		if entry.Kind != "file" && entry.Kind != "directory" {
 			if entry.File != nil {
 				_ = entry.File.Close()
 			}
-			return e.New(e.CodeFetchFailed, "private Git objects require only regular files and directories")
+			return e.New(failureCode, "private Git objects require only regular files and directories")
 		}
 		if entry.Kind == "directory" {
-			err = admitSeedGitObjects(ctx, entry.File, relative, entries)
+			err = admitSeedGitObjects(ctx, entry.File, relative, entries, failureCode)
 		}
 		closeErr := entry.File.Close()
 		if err != nil {
 			return err
 		}
 		if closeErr != nil {
-			return e.Wrap(e.CodeFetchFailed, closeErr, "closing private Git object entry")
+			return e.Wrap(failureCode, closeErr, "closing private Git object entry")
 		}
 	}
 	return nil
+}
+
+func sourceSeedFailureCode(codes ...e.Code) e.Code {
+	if len(codes) != 0 && codes[0] != "" {
+		return codes[0]
+	}
+	return e.CodeFetchFailed
 }

@@ -54,10 +54,15 @@ complete returned byte closure under ADR-20. This route stays unsigned and `stat
 after publication; neither provider authentication nor byte integrity supplies signing or qualification authority.
 ADR-21 separates the fixed generated include namespace from the operator-owned root pipeline.
 
-The proposed GitLab source sharing selects a deterministic network-fetch owner for each exact repository URL,
+The implemented, contract-tested GitLab source sharing selects a deterministic network-fetch owner for each exact repository URL,
 commit and tree, and a prepared-closure owner for each additional vendor specification and native platform.
 Consumers verify the owners' bounded same-Run artifacts against the Plan and fail closed if they
-are unavailable or invalid, while producer identities and Build Digests stay unchanged.
+are unavailable or invalid, while producer identities and Build Digests stay unchanged. Owner needs edges
+schedule with `artifacts: false`; NVKR downloads the outcome and carriers through the job-artifacts API.
+Missing or mismatched owner artifacts and outcomes fail with `verify-failed` for seed consumers, while transport
+timeouts retain `timeout`, without a network-fetch fallback. Ordinary consumers receive metadata-free closures.
+Tests use synthetic providers and local Git repositories, not a real GitLab server or Runner; the extension
+remains outside the existing ADR acceptance.
 
 The proposed GitLab disk route admits native QCOW2 build and observation on protected runners for protected refs.
 Route-level KVM checks apply only to required-KVM builds; local VM admission enforces the resolved execution
@@ -522,7 +527,7 @@ hosted execution, registry services, signing or operational release acceptance (
 | Artifact | Producer/packager → consumer | Exact blob or OCI bytes, separate from logical build identity |
 | Release content and evidence | Release/transport owners → verifier | Noncircular exact content subject and typed proof closure |
 | External test outputs | External producer → descriptive consumer | `testresults` owns bounded descriptions/serialization only; no execution, authentication or qualification authority |
-| Diagnostic validation selection | User → `validation` → completed Run | Registered suites bound to exact Run outputs in one TestEnvironment (ADR-24); the legacy profile route keeps separate check-instance/suite/harness selection; `lifecycle` authenticates product and tool publications and exports exact executable members; diagnostic execution cannot issue qualification authority |
+| Diagnostic validation selection | User → `validation` → completed Run | Registered suites bound to exact Run outputs in one TestEnvironment (ADR-24); the legacy `test --validation-config` route keeps separate check-instance/suite/harness selection; `lifecycle` authenticates product and tool publications and exports exact executable members; diagnostic execution cannot issue qualification authority |
 | Authenticated receipts | Owning verifier → authorized operation | Bound to exact subjects, roles, and policy; cannot be recreated by parsing |
 
 All structured identities use ADR-01's canonical codec and named digest families. The codec uses its specified
