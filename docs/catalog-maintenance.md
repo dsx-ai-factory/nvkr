@@ -23,6 +23,9 @@ The preview lists each catalog's old/new pins, recipe versions, maintained overl
 consumers. It compiles the candidate privately before returning `NVKR-E-DIFF` when changes are needed.
 Family mode defaults to a 15-minute timeout; `--timeout` overrides it.
 
+Maintenance bumps move declared export files with their source. A changed export file counts as a changed pin
+in `--check`.
+
 With `--catalog`, `--all` retains its single-catalog meaning: `catalog bump --all --catalog PATH` updates
 all sources in that catalog and does not enroll any other catalog. Family mode requires one family
 name and no catalog path; `--data` and `--dir` remain deprecated aliases for `--catalog`. Family mode uses the
@@ -82,8 +85,8 @@ an additional public lifecycle object. The file contains exactly one YAML or JSO
 unknown fields, duplicate keys, YAML anchors and aliases fail before refresh or workflow generation. Path
 escapes, symlinks in selected input paths, unknown sources and missing release constraints fail closed.
 
-Other committed generated bundles can depend on the same pins: a development Run, a qualification pair (whose
-manifest binds the production Plan digest) and named Runs compiled from other Definitions, such as the nightly
+Other committed generated bundles can depend on the same pins: a development Run, a qualification pair
+checked against the selected producer Plan, and named Runs compiled from other Definitions, such as the nightly
 bundles. The optional `developmentEnvironment`, `qualificationPolicy`, `developmentQualificationPolicy` and `additionalRuns` (a list of
 `definition` and `environment` selections with an optional per-run `qualificationPolicy`) fields name them. They are generation inputs for the existing owners, not
 authority and not a way to relocate a bundle: the development Environment must select the development layout,
@@ -505,7 +508,7 @@ byte-identical. A runtime-Plan member whose committed Plan lags the lock passes 
 own owner, an edited workflow byte in it is still refused before pin work, and its regeneration moves the Plan
 but not the workflow. An additional Run's colliding pin-set root is refused before compilation fetches it. A
 changed-pin refresh is also driven through the real qualification owner, on a fixture that signs and publishes
-with synthetic trust pins: the regenerated manifest binds the new production Plan digest, every changed path is
+with synthetic trust pins: the loaded production Plan has the refreshed digest, every changed path is
 a transported regular `0644` file, the pair rechecks clean, a second refresh is a no-op, and the owner's drift
 and unpinned-input failures keep their codes before any pin work. That fixture does not contact GHCR or run
 cosign, so it is not live qualification or signing acceptance.

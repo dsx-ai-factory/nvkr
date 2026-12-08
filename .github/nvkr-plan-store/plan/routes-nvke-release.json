@@ -145,6 +145,31 @@
     "target": "output-local-path-provisioner-image-arm64"
   },
   {
+    "input": "package/publication-nico",
+    "name": "output-nico",
+    "target": "output-nico"
+  },
+  {
+    "input": "package/publication-nico-core-image",
+    "name": "output-nico-core-image",
+    "target": "output-nico-core-image"
+  },
+  {
+    "input": "package/publication-nico-flow",
+    "name": "output-nico-flow",
+    "target": "output-nico-flow"
+  },
+  {
+    "input": "package/publication-nico-flow-image",
+    "name": "output-nico-flow-image",
+    "target": "output-nico-flow-image"
+  },
+  {
+    "input": "package/publication-nico-prereqs",
+    "name": "output-nico-prereqs",
+    "target": "output-nico-prereqs"
+  },
+  {
     "input": "package/publication-nvke-controller",
     "name": "output-nvke-controller",
     "target": "output-nvke-controller"

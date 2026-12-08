@@ -102,6 +102,12 @@ func validatorTarget(planner, id string) Target {
 	}
 }
 
+// fixtureRelease is a release that holds the output the fixture targets name, so
+// a target built from it matches what the release vouches for.
+func fixtureRelease() Release {
+	return Release{Reference: reference, Outputs: []Output{{Name: "nvkectl", Reference: "registry.example.test/nvkectl@sha256:" + strings.Repeat("a", 64)}}}
+}
+
 // testRequest is a request before it is admitted. The test helper admits the
 // directory, builds from the admission and closes it.
 type testRequest struct {
@@ -111,7 +117,7 @@ type testRequest struct {
 }
 
 func req(dir string) testRequest {
-	return testRequest{Release: Release{Reference: reference}, PlannersDir: dir}
+	return testRequest{Release: fixtureRelease(), PlannersDir: dir}
 }
 
 func buildFrom(ctx context.Context, r testRequest, planners map[string]Planner) (*Plan, error) {
@@ -301,6 +307,20 @@ func TestLoadConfigRejects(t *testing.T) {
 	})
 }
 
+func TestShippedPlannersConfigsLoad(t *testing.T) {
+	for _, dir := range []string{"../../../inputs/testing/planners"} {
+		t.Run(dir, func(t *testing.T) {
+			cfg, err := LoadConfig(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(cfg.Planners) == 0 {
+				t.Fatal("the shipped configuration lists no planner")
+			}
+		})
+	}
+}
+
 // runnable is a target an executor can take, so a plan holding it validates.
 func runnable(planner, id string) Target {
 	t := e2eTarget(planner, id)
@@ -444,6 +464,12 @@ func output(name, c string) lifecycle.PublishedOutput {
 	}
 }
 
+// cliOutput is the output the fixture targets' cli component names.
+func cliOutput() lifecycle.PublishedOutput {
+	digest := "sha256:" + strings.Repeat("a", 64)
+	return lifecycle.PublishedOutput{Name: "nvkectl-fixture", Kind: lifecycle.OutputOCI, Reference: "registry.example.test/nvkectl@" + digest, Digest: digest}
+}
+
 func generateReq(dir string) GenerateRequest {
 	return GenerateRequest{Reference: reference, Policy: "policy.yaml", PlannersDir: dir}
 }
@@ -452,7 +478,7 @@ func TestGenerateReadsTheReleaseThenPlansFromTheDescription(t *testing.T) {
 	var read []string
 	fast := func(_ context.Context, ref, policy string, _ lifecycle.QualificationRuntimeOptions) (lifecycle.ReleaseBuild, error) {
 		read = append(read, ref, policy)
-		return described(reference, output("nvkectl", "c"), output("nvke-controller", "a")), nil
+		return described(reference, output("nvkectl", "c"), output("nvke-controller", "a"), cliOutput()), nil
 	}
 	planner := &fakePlanner{targets: []Target{e2eTarget("fake", "e2e/a")}}
 	plan, err := generate(context.Background(), generateReq(writePlanners(t, oneE2E)), map[string]Planner{"fake": planner}, lifecycle.QualificationRuntimeOptions{}, fast)
@@ -466,7 +492,7 @@ func TestGenerateReadsTheReleaseThenPlansFromTheDescription(t *testing.T) {
 		t.Fatalf("release sources = %+v, want the sources the outputs record", planner.got.Release.Sources)
 	}
 	got := planner.got.Release.Outputs
-	if len(got) != 2 || got[0].Name != "nvkectl" || got[0].Digest != digest("c") || got[0].Version != "v1.2.3" {
+	if len(got) != 3 || got[0].Name != "nvkectl" || got[0].Digest != digest("c") || got[0].Version != "v1.2.3" {
 		t.Fatalf("release outputs = %+v, want the described ones with their versions", got)
 	}
 	if plan.Release.Reference != reference {
@@ -647,7 +673,7 @@ func TestGenerateRefusesBadValuesBeforeReachingTheRelease(t *testing.T) {
 	reached := false
 	read := func(context.Context, string, string, lifecycle.QualificationRuntimeOptions) (lifecycle.ReleaseBuild, error) {
 		reached = true
-		return described(reference, output("a", "a")), nil
+		return described(reference, output("a", "a"), cliOutput()), nil
 	}
 	planner := &pickyPlanner{fakePlanner{targets: []Target{runnable("fake", "e2e/a")}}}
 	for name, tc := range map[string]struct {
@@ -679,7 +705,7 @@ func TestGenerateRunsTheConfigurationItAdmitted(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, ConfigFile), []byte(other), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		return described(reference, output("a", "a")), nil
+		return described(reference, output("a", "a"), cliOutput()), nil
 	}
 	planner := &fakePlanner{targets: []Target{runnable("fake", "e2e/a")}}
 	plan, err := generate(context.Background(), generateReq(dir), map[string]Planner{"fake": planner}, lifecycle.QualificationRuntimeOptions{}, read)
@@ -787,7 +813,7 @@ func TestAdmitLetsAPlannerCheckItsOwnFilesBeforeTheRelease(t *testing.T) {
 	reached := false
 	read := func(context.Context, string, string, lifecycle.QualificationRuntimeOptions) (lifecycle.ReleaseBuild, error) {
 		reached = true
-		return described(reference, output("a", "a")), nil
+		return described(reference, output("a", "a"), cliOutput()), nil
 	}
 	if _, err := generate(context.Background(), generateReq(dir), map[string]Planner{"fake": planner}, lifecycle.QualificationRuntimeOptions{}, read); err == nil || codeOf(t, err) != e.CodeUsage {
 		t.Fatalf("err = %v, want the planner's refusal of its own file", err)

@@ -30,7 +30,18 @@ func pathManifestFixture(t *testing.T, bundle *GeneratedBundle) []byte {
 	return raw
 }
 
-// Convert the old writer's root independently of the v4 admission renderer.
+// Legacy fixtures deliberately do not call the current manifest writer.
+func legacyManifestFixture(t *testing.T, bundle *GeneratedBundle) []byte {
+	t.Helper()
+	manifest := GeneratedManifest{SchemaVersion: "nvkr.dev/generated-run/v1", Engine: bundle.Engine,
+		WorkflowPath: bundle.WorkflowPath, PlanDigest: bundle.PlanDigest, WorkflowDigest: bundle.WorkflowDigest}
+	for _, name := range sortedKeys(bundle.Files) {
+		manifest.Members = append(manifest.Members, GeneratedMember{Path: name, Mode: 0o644, SHA256: pipeline.FileDigest(bundle.Files[name])})
+	}
+	return append(mustCanonical(t, manifest), '\n')
+}
+
+// Mutations start from the actual v4 writer, preserving its other members.
 func pathTreeFixture(t *testing.T, bundle *GeneratedBundle) *GeneratedBundle {
 	t.Helper()
 	next := *bundle
@@ -39,26 +50,8 @@ func pathTreeFixture(t *testing.T, bundle *GeneratedBundle) *GeneratedBundle {
 	if err := json.Unmarshal(next.Files[next.PlanPath], &root); err != nil {
 		t.Fatal(err)
 	}
-	var snapshots map[string]json.RawMessage
-	if err := json.Unmarshal(root["catalogSnapshots"], &snapshots); err != nil {
-		t.Fatal(err)
-	}
-	list := make([]map[string]string, 0, len(snapshots))
-	for _, ref := range snapshots {
-		var decoded map[string]string
-		if err := json.Unmarshal(ref, &decoded); err != nil {
-			t.Fatal(err)
-		}
-		list = append(list, decoded)
-	}
-	slices.SortFunc(list, func(a, b map[string]string) int { return strings.Compare(a["file"], b["file"]) })
-	root["catalogSnapshots"] = mustCanonical(t, list)
-	root["storage"] = mustCanonical(t, pathListPlanTreeStorage)
-	delete(root, "graphDigest")
-	var err error
-	next.Files[next.PlanPath], err = treeJSON(root)
-	if err != nil {
-		t.Fatal(err)
+	if string(root["storage"]) != `"nvkr-plan-tree-v4"` || root["graphDigest"] != nil {
+		t.Fatal("writer did not emit the literal v4 format")
 	}
 	return &next
 }
@@ -75,6 +68,27 @@ func TestPathManifestExactDecoding(t *testing.T) {
 	bundle := &GeneratedBundle{Engine: EngineGitHub, WorkflowPath: ".github/workflows/nvkr-run.yml",
 		Files: map[string][]byte{".github/nvkr-run/plan.json": []byte("{}")}}
 	raw := pathManifestFixture(t, bundle)
+	withForbiddenField := func(name string, member bool) []byte {
+		fields := planFields{}
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			t.Fatal(err)
+		}
+		if member {
+			var members []planFields
+			if err := json.Unmarshal(fields["members"], &members); err != nil {
+				t.Fatal(err)
+			}
+			members[0][name] = mustCanonical(t, "")
+			fields["members"] = mustCanonical(t, members)
+		} else {
+			fields[name] = mustCanonical(t, "")
+		}
+		encoded, err := treeJSON(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return encoded
+	}
 	emptyDigestV1 := GeneratedManifest{SchemaVersion: generatedManifestSchema, Engine: bundle.Engine,
 		WorkflowPath: bundle.WorkflowPath, PlanDigest: pipeline.FileDigest([]byte("plan")),
 		WorkflowDigest: pipeline.FileDigest([]byte("workflow")),
@@ -86,10 +100,10 @@ func TestPathManifestExactDecoding(t *testing.T) {
 		{"valid", raw},
 		{"v1 empty member digest", append(mustCanonical(t, emptyDigestV1), '\n')},
 		{"compact", bytes.ReplaceAll(raw, []byte("\n"), nil)},
-		{"whole plan digest", bytes.Replace(raw, []byte("{\n"), []byte("{\n  \"planDigest\": \"\",\n"), 1)},
-		{"workflow digest", bytes.Replace(raw, []byte("{\n"), []byte("{\n  \"workflowDigest\": \"\",\n"), 1)},
-		{"member digest", bytes.Replace(raw, []byte("\"mode\": 420"), []byte("\"mode\": 420, \"sha256\": \"\""), 1)},
-		{"unknown field", bytes.Replace(raw, []byte("{\n"), []byte("{\n  \"ignored\": true,\n"), 1)},
+		{"whole plan digest", withForbiddenField("planDigest", false)},
+		{"workflow digest", withForbiddenField("workflowDigest", false)},
+		{"member digest", withForbiddenField("sha256", true)},
+		{"unknown field", withForbiddenField("ignored", false)},
 		{"duplicate field", bytes.Replace(raw, []byte("\"engine\": \"github\""), []byte("\"engine\": \"github\", \"engine\": \"github\""), 1)},
 		{"unknown version", bytes.ReplaceAll(raw, []byte(pathManifestSchema), []byte("nvkr.dev/generated-run/v9"))},
 		{"missing mode", bytes.ReplaceAll(raw, []byte("      \"mode\": 420,\n"), nil)},
@@ -114,29 +128,36 @@ func TestPathManifestPlanAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Freeze the unchanged writer contract as well as the reader round trip.
+	// Freeze literal wire versions, independently of the writer constants.
 	manifest, before, err := ManifestFor(bundle)
-	if err != nil || manifest.SchemaVersion != "nvkr.dev/generated-run/v1" || manifest.PlanDigest == "" ||
-		manifest.WorkflowDigest == "" {
-		t.Fatal("writer switched formats", err)
+	if err != nil || manifest.SchemaVersion != "nvkr.dev/generated-run/v2" || manifest.PlanDigest != "" ||
+		manifest.WorkflowDigest != "" || !bytes.Equal(before, pathManifestFixture(t, bundle)) {
+		t.Fatal("writer did not emit path-only ownership", err)
 	}
 	var root struct {
 		Storage string `json:"storage"`
 	}
-	if err := json.Unmarshal(bundle.Files[bundle.PlanPath], &root); err != nil || root.Storage != "nvkr-plan-tree-v3" {
-		t.Fatal("writer switched Plan storage", err)
+	if err := json.Unmarshal(bundle.Files[bundle.PlanPath], &root); err != nil || root.Storage != "nvkr-plan-tree-v4" {
+		t.Fatal("writer did not emit Plan tree v4", err)
 	}
-	next := pathTreeFixture(t, bundle)
+	legacy := *bundle
+	legacy.Files = maps.Clone(bundle.Files)
+	oldTree, err := renderPlanTreeFormat(t.Context(), plan, bundle.PlanPath, "nvkr-plan-tree-v3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	maps.Copy(legacy.Files, oldTree)
+	legacyRaw := legacyManifestFixture(t, &legacy)
 	for _, trailingNewline := range []bool{true, false} {
 		name := "v1 with trailing newline"
-		raw := before
+		raw := legacyRaw
 		if !trailingNewline {
 			name = "v1 without trailing newline"
-			raw = bytes.TrimSuffix(before, []byte{'\n'})
+			raw = bytes.TrimSuffix(legacyRaw, []byte{'\n'})
 		}
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
-			writePathBundleFixture(t, root, bundle)
+			writePathBundleFixture(t, root, &legacy)
 			writeGeneratedFixture(t, filepath.Join(root, bundle.ManifestPath), raw)
 			loaded, err := LoadPlanContext(t.Context(), filepath.Join(root, bundle.PlanPath))
 			if !trailingNewline {
@@ -148,9 +169,9 @@ func TestPathManifestPlanAdmission(t *testing.T) {
 	}
 	for _, storage := range []string{"v3", "v4"} {
 		t.Run(storage, func(t *testing.T) {
-			selected := next
+			selected := bundle
 			if storage == "v3" {
-				selected = bundle
+				selected = &legacy
 			}
 			root := t.TempDir()
 			if err := WriteGeneratedBundle(t.Context(), root, bundle); err != nil {
@@ -159,12 +180,7 @@ func TestPathManifestPlanAdmission(t *testing.T) {
 			if err := CheckGeneratedBundle(t.Context(), root, bundle); err != nil {
 				t.Fatal("unchanged writer baseline must pass", err)
 			}
-			if storage == "v3" {
-				// Change only the manifest, retaining a complete passing writer output.
-				writeGeneratedFixture(t, filepath.Join(root, bundle.ManifestPath), pathManifestFixture(t, bundle))
-			} else {
-				writePathBundleFixture(t, root, selected)
-			}
+			writePathBundleFixture(t, root, selected)
 			loaded, err := LoadPlanContext(t.Context(), filepath.Join(root, selected.PlanPath))
 			if err != nil || !bytes.Equal(mustCanonical(t, loaded), mustCanonical(t, plan)) {
 				t.Fatal("path manifest changed canonical Plan", err)
@@ -195,21 +211,42 @@ func TestPathManifestPlanAdmission(t *testing.T) {
 			if matches != 1 {
 				t.Fatalf("navigation has %d variants for exact step %s, want one", matches, step)
 			}
-			// A v2 manifest is not the old writer's expected output.
-			err = CheckGeneratedBundle(t.Context(), root, bundle)
-			assertFactoryErrorCode(t, err, e.CodePipelineDrift)
-			want := "generated Run root manifest differs"
-			if storage == "v4" {
-				want = "generated Run member " + bundle.PlanPath + " differs"
-			}
-			if !strings.Contains(err.Error(), want) {
-				t.Fatalf("wrong writer refusal: %v, want %q", err, want)
+			checkErr := CheckGeneratedBundle(t.Context(), root, bundle)
+			if storage == "v3" {
+				assertFactoryErrorCode(t, checkErr, e.CodePipelineDrift)
+				want := "generated Run member " + bundle.PlanPath + " differs"
+				if !strings.Contains(checkErr.Error(), want) {
+					t.Fatalf("wrong writer refusal: %v, want %q", checkErr, want)
+				}
+			} else if checkErr != nil {
+				t.Fatal("production v2/v4 tree failed exact regeneration", checkErr)
 			}
 		})
 	}
 	_, after, err := ManifestFor(bundle)
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatal("reader altered writer bytes", err)
+	}
+}
+
+func TestPathManifestOnlyDrift(t *testing.T) {
+	bundle, err := RenderGitHub(t.Context(), namedGitHubTestPlan(t, "manifest-only"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if err := WriteGeneratedBundle(t.Context(), root, bundle); err != nil {
+		t.Fatal(err)
+	}
+	// Every payload is current; only its legacy ownership description differs.
+	if err := CheckGeneratedBundle(t.Context(), root, bundle); err != nil {
+		t.Fatal("unchanged writer baseline must pass", err)
+	}
+	writeGeneratedFixture(t, filepath.Join(root, bundle.ManifestPath), legacyManifestFixture(t, bundle))
+	err = CheckGeneratedBundle(t.Context(), root, bundle)
+	assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+	if !strings.Contains(err.Error(), "generated Run root manifest differs") {
+		t.Fatal("did not reach the manifest-only drift boundary", err)
 	}
 }
 
@@ -303,7 +340,7 @@ func TestPathManifestNavigationContentAddress(t *testing.T) {
 				PlanPath: FactoryPlanPath, ManifestPath: GeneratedManifestPath,
 				Files: map[string][]byte{name: data}}
 			writePathBundleFixture(t, root, bundle)
-			files, err := readPlanStoreNavigation(t.Context(), root, bundle, nil)
+			files, err := readPlanStoreNavigation(t.Context(), root, bundle)
 			if changed {
 				assertFactoryErrorCode(t, err, e.CodePipelineDrift)
 			} else if err != nil || !bytes.Equal(files[name], raw) {

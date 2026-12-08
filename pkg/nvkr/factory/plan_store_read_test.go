@@ -15,21 +15,6 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
-func TestReadPlanStoreIndexMaintained(t *testing.T) {
-	const root = "../../.."
-	want, err := os.ReadFile(filepath.Join(root, PlanStoreIndexPath))
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := ReadPlanStoreIndex(t.Context(), root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(got, want) {
-		t.Fatal("on-demand navigation differs from the committed index")
-	}
-}
-
 func TestReadPlanStoreIndex(t *testing.T) {
 	_, bundles := sharedPlanStoreFixtures(t)
 	var record string
@@ -51,20 +36,21 @@ func TestReadPlanStoreIndex(t *testing.T) {
 		code   e.Code
 	}{
 		{name: "shared owners", ctx: t.Context()},
-		{name: "missing stored index", ctx: t.Context(), change: func(t *testing.T, root string) {
-			if err := os.Rename(filepath.Join(root, PlanStoreIndexPath), filepath.Join(root, "saved-index.json")); err != nil {
-				t.Fatal(err)
-			}
-		}},
 		{name: "damaged stored index", ctx: t.Context(), change: func(t *testing.T, root string) {
 			writeGeneratedFixture(t, filepath.Join(root, PlanStoreIndexPath), []byte("broken"))
 		}},
 		{name: "damaged workflow", ctx: t.Context(), code: e.CodePipelineDrift, change: func(t *testing.T, root string) {
 			writeGeneratedFixture(t, filepath.Join(root, bundles[0].WorkflowPath), []byte("broken"))
 		}},
-		{name: "workflow comment changes exact bytes", ctx: t.Context(), code: e.CodePipelineDrift, change: func(t *testing.T, root string) {
+		{name: "legacy workflow comment changes exact bytes", ctx: t.Context(), code: e.CodePipelineDrift, change: func(t *testing.T, root string) {
+			writeGeneratedFixture(t, filepath.Join(root, bundles[0].ManifestPath), legacyManifestFixture(t, bundles[0]))
 			raw := append(bytes.Clone(bundles[0].Files[bundles[0].WorkflowPath]), []byte("\n# harmless comment\n")...)
 			writeGeneratedFixture(t, filepath.Join(root, bundles[0].WorkflowPath), raw)
+		}},
+		{name: "path-owned workflow comment requires regeneration", ctx: t.Context(), change: func(t *testing.T, root string) {
+			raw := append(bytes.Clone(bundles[0].Files[bundles[0].WorkflowPath]), []byte("\n# harmless comment\n")...)
+			writeGeneratedFixture(t, filepath.Join(root, bundles[0].WorkflowPath), raw)
+			assertFactoryErrorCode(t, CheckGeneratedBundle(t.Context(), root, bundles[0]), e.CodePipelineDrift)
 		}},
 		{name: "damaged plan", ctx: t.Context(), code: e.CodePipelineDrift, change: func(t *testing.T, root string) {
 			writeGeneratedFixture(t, filepath.Join(root, bundles[0].PlanPath), []byte("broken"))
@@ -95,7 +81,7 @@ func TestReadPlanStoreIndex(t *testing.T) {
 			if err := WriteGeneratedBundles(t.Context(), root, bundles); err != nil {
 				t.Fatal(err)
 			}
-			want, err := os.ReadFile(filepath.Join(root, PlanStoreIndexPath))
+			want, err := ReadPlanStoreIndex(t.Context(), root)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -110,7 +96,7 @@ func TestReadPlanStoreIndex(t *testing.T) {
 					t.Fatal("refusal returned partial navigation")
 				}
 			} else if err != nil || !bytes.Equal(got, want) {
-				t.Fatalf("navigation differs from generated index: %v", err)
+				t.Fatalf("navigation changed after inspection-only mutation: %v", err)
 			}
 			if !reflect.DeepEqual(before, githubRuntimeTree(t, root)) {
 				t.Fatal("inspection mutated the repository")
@@ -128,17 +114,21 @@ func TestReadPlanStoreIndexPresentManifestWithoutSharedMembers(t *testing.T) {
 			if err := WriteGeneratedBundle(t.Context(), root, bundle); err != nil {
 				t.Fatal(err)
 			}
-			manifest, _, err := ManifestFor(bundle)
-			if err != nil {
+			var manifest pathManifest
+			if err := decodeTreeJSON(pathManifestFixture(t, bundle), &manifest); err != nil {
 				t.Fatal(err)
 			}
-			manifest.Members = slices.DeleteFunc(manifest.Members, func(member GeneratedMember) bool {
+			manifest.Members = slices.DeleteFunc(manifest.Members, func(member pathManifestMember) bool {
 				return isPlanStorePath(member.Path)
 			})
 			if mode == "empty members" {
 				manifest.Members = nil
 			}
-			writeGeneratedFixture(t, filepath.Join(root, bundle.ManifestPath), append(mustCanonical(t, manifest), '\n'))
+			encoded, err := treeJSON(manifest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeGeneratedFixture(t, filepath.Join(root, bundle.ManifestPath), encoded)
 			if mode == "missing plan" {
 				if err := os.Rename(filepath.Join(root, bundle.PlanPath), filepath.Join(root, "saved-plan.json")); err != nil {
 					t.Fatal(err)
@@ -164,7 +154,7 @@ func TestReadPlanStoreIndexEmptyDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	var index planStoreIndexDocument
-	if err := decodeTreeJSON(raw, &index); err != nil || len(index.Objects) != 0 || len(index.Jobs) != 0 {
+	if err := decodeTreeJSON(raw, &index); err != nil || index.Objects == nil || index.Jobs == nil || len(index.Objects) != 0 || len(index.Jobs) != 0 {
 		t.Fatal("existing empty directory must produce an empty index", err)
 	}
 }

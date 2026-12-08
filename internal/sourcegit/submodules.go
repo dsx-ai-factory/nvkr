@@ -250,7 +250,7 @@ func LocalSubmodulesHeld(ctx context.Context, environment []string, dir string, 
 			}
 		}()
 	}
-	command, err := localCommand(ctx, environment, dir, directory, "ls-files")
+	command, err := localCommand(ctx, environment, dir, directory, nil, "ls-files")
 	if err != nil {
 		return nil, err
 	}

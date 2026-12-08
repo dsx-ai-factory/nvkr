@@ -67,11 +67,11 @@ func finalizeGenerated(ctx context.Context, definitionPath, environmentPath, pla
 		inputs = *plan.RuntimeInputs
 		expectedPlan, err = factory.CompileSnapshot(ctx, inputs, generatorVersion)
 	} else if plan.RuntimeSourceCommit != "" {
-		expectedPlan, err = CompileRuntimeSourceFiles(ctx, definitionPath, environmentPath, generatorVersion, plan.RuntimeSourceCommit)
+		expectedPlan, err = CompileRuntimeSourceFiles(ctx, definitionPath, environmentPath, generatorVersion, plan.RuntimeSourceCommit, factory.CompileOptions{Exports: plan.Exports})
 	} else if handoffPath != "" {
-		expectedPlan, inputs, err = factory.CaptureCompileFiles(ctx, ".", definitionPath, environmentPath, generatorVersion)
+		expectedPlan, inputs, err = factory.CaptureCompileFiles(ctx, ".", definitionPath, environmentPath, generatorVersion, factory.CompileOptions{Exports: plan.Exports})
 	} else {
-		expectedPlan, err = CompileFiles(ctx, definitionPath, environmentPath, generatorVersion)
+		expectedPlan, err = CompileFiles(ctx, definitionPath, environmentPath, generatorVersion, factory.CompileOptions{Exports: plan.Exports})
 	}
 	if err != nil {
 		return nil, err
