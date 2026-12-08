@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:e09c78f63d4bcdbf48bb19ccbd75395aba819a3d8dbd48f88bca8364ea11f6fe",
-  "catalogDigest": "sha256:558e4a7e57e8c5944ca7898d7e0c38b344b658d3d21fae51368ac60864051841",
+  "catalogDigest": "sha256:f7beb7ee04f8e42acf11fa76c3295576e7522f73976fbf2e45282b13b066052c",
   "components": [
     "temporal-chart"
   ],
@@ -34,7 +34,7 @@
   "resolvedComponents": [
     {
       "Name": "temporal-chart",
-      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
+      "commit": "9261977adfa370f69f818b064e8071af3af3016e",
       "fromSource": false,
       "outputType": "raw",
       "platforms": [
@@ -52,7 +52,7 @@
         "url": "https://github.com/temporalio/helm-charts/releases/download/temporal-0.74.0/temporal-0.74.0.tgz"
       },
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1796088469,
+      "sourceDateEpoch": 1796408111,
       "tag": "0.74.0"
     }
   ]

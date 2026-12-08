@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:58a84a3143bd2e0fe1e4149abd9c68a91d72033aa8793ec71daaea5baf0bdb5b",
-  "catalogDigest": "sha256:558e4a7e57e8c5944ca7898d7e0c38b344b658d3d21fae51368ac60864051841",
+  "catalogDigest": "sha256:f7beb7ee04f8e42acf11fa76c3295576e7522f73976fbf2e45282b13b066052c",
   "components": [
     "cert-manager-controller-image"
   ],

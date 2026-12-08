@@ -1,3 +1,4 @@
+# Machine-managed by `nvkr catalog pin` / `nvkr catalog bump`. Do not hand-edit.
 apiVersion: nvkr.dev/lock/v1
 artifacts:
   native-capi-exec-init-image:
@@ -189,25 +190,25 @@ pins:
     tag: v2.4.1
     treeHash: 6475ba71d8f7f2a2d6c2d09cbfbd40b4a1a1f029
   nvke-cli:
-    commit: bf25577b9f24e0f964f7fd8e449304270708e11e
-    sourceDateEpoch: 1796088469
-    tag: v0.24.0
-    treeHash: dcc9fe08d52d3116751644d957e8a9fa3aacd6ca
+    commit: 9261977adfa370f69f818b064e8071af3af3016e
+    sourceDateEpoch: 1796408111
+    tag: v0.24.1
+    treeHash: d823c40b0a0f1d60d5d572fdccac2a2b7932ef18
   nvke-deploy:
-    commit: bf25577b9f24e0f964f7fd8e449304270708e11e
-    sourceDateEpoch: 1796088469
-    tag: v0.24.0
-    treeHash: dcc9fe08d52d3116751644d957e8a9fa3aacd6ca
+    commit: 9261977adfa370f69f818b064e8071af3af3016e
+    sourceDateEpoch: 1796408111
+    tag: v0.24.1
+    treeHash: d823c40b0a0f1d60d5d572fdccac2a2b7932ef18
   nvke-nicosim:
-    commit: bf25577b9f24e0f964f7fd8e449304270708e11e
-    sourceDateEpoch: 1796088469
-    tag: v0.24.0
-    treeHash: dcc9fe08d52d3116751644d957e8a9fa3aacd6ca
+    commit: 9261977adfa370f69f818b064e8071af3af3016e
+    sourceDateEpoch: 1796408111
+    tag: v0.24.1
+    treeHash: d823c40b0a0f1d60d5d572fdccac2a2b7932ef18
   nvke-nicosim-nicosim:
-    commit: bf25577b9f24e0f964f7fd8e449304270708e11e
-    sourceDateEpoch: 1796088469
-    tag: v0.24.0
-    treeHash: dcc9fe08d52d3116751644d957e8a9fa3aacd6ca
+    commit: 9261977adfa370f69f818b064e8071af3af3016e
+    sourceDateEpoch: 1796408111
+    tag: v0.24.1
+    treeHash: d823c40b0a0f1d60d5d572fdccac2a2b7932ef18
   nvkr-site-identity:
     commit: 9c6bcbeb5e0dfbc528352adf0074d4c0fb9743c9
     goVersion: 1.27.4
