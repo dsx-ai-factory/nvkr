@@ -36,7 +36,7 @@ const (
 
 func TestNVKEReleasePinsStayAligned(t *testing.T) {
 	// Demo charts retain NKTP 0.1.0; management has an independent 0.3.0
-	// source. NVKE v0.24.0 installs NKTP 0.2.0 from NGC via its pin set.
+	// source. The maintained NVKE release installs NKTP 0.2.0 from NGC via its pin set.
 	buildsNKTP := map[string]int{"nvke": 4}
 	for _, directory := range []string{
 		"nvke", "node-images", "tools", "runtime-dependencies",
@@ -151,7 +151,7 @@ func TestNVKEOverlayPinsStayAligned(t *testing.T) {
 	}
 }
 
-// NVKE v0.24.0's image-input composer requires a doca-ovs archive whose debs
+// The maintained NVKE release's image-input composer requires a doca-ovs archive whose debs
 // match the image's Ubuntu series.
 func TestNVKEImageInputsSelectSeriesDOCAOVS(t *testing.T) {
 	for _, directory := range []string{"node-images"} {
