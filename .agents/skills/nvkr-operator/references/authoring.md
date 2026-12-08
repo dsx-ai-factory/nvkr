@@ -110,7 +110,8 @@ to `single-include`, containing only its exact generated local include; `bridge`
 exactly one constrained child-pipeline bridge. Follow the [native GitLab guide](../../../../docs/generate-pipeline.md#native-gitlab-execution).
 Use the selected inputs and same CLI identity for generation and `--check`. Root generation is
 appropriate only when explicitly updating that root's owned bundle; alternate examples belong in a scratch
-root. Follow the maintained Definition's own instructions when its committed bundle uses a different generator
+root. For a GitLab bundle, copy or create a conforming root at `<scratch-root>/<ciConfigPath>` (default
+`.gitlab-ci.yml`) before generating there, because generation reads the root under `--root`. Follow the maintained Definition's own instructions when its committed bundle uses a different generator
 stamp.
 
 Review the authored diff, complete generated workflow diff where applicable, and before/after Plan. Explain
