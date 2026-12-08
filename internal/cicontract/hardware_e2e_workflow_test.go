@@ -635,7 +635,7 @@ func TestHardwareE2EWorkflowGeneratesItsPlanAndBuildsTheMatrixFromIt(t *testing.
 		"Resolve the subject and harness commits",
 		"Check out the NVKE harness",
 		"Check the harness checkout holds the subject commit",
-		"Check the harness commit is NVKE main or a tagged commit",
+		"Check the subject tag and the harness commit",
 		"Set up Go",
 		"Build nvkr",
 		"Install independently pinned cosign",
@@ -1206,28 +1206,38 @@ func TestHardwareE2EWorkflowNamesNoQualificationOrReleaseAuthority(t *testing.T)
 	}
 }
 
-// Code from the harness commit runs in the legs with the hardware site's credentials, so a real run admits
-// only a commit NVKE's main branch holds or a tag names, in the plan job and again in each leg.
-func TestHardwareE2EWorkflowAdmitsOnlyAHarnessCommitFromNVKEMainOrATag(t *testing.T) {
+// Code from the harness commit runs in the legs with the hardware site's credentials, a dry leg included, so
+// every run admits only a harness commit NVKE's main branch holds or the subject commit that its own version
+// tag names, in the plan job and again in each leg.
+func TestHardwareE2EWorkflowAdmitsOnlyAHarnessCommitFromNVKEMainOrTheSubjectsTag(t *testing.T) {
 	doc, _ := hardwareE2ELoadWorkflow(t)
 	plan := doc.Jobs["plan"]
 	checkoutAt, _ := hardwareE2EWorkflowStepNamed(t, plan, "Check out the NVKE harness")
-	admitAt, admit := hardwareE2EWorkflowStepNamed(t, plan, "Check the harness commit is NVKE main or a tagged commit")
+	admitAt, admit := hardwareE2EWorkflowStepNamed(t, plan, "Check the subject tag and the harness commit")
 	readAt, _ := hardwareE2EWorkflowStepNamed(t, plan, "Read the plan")
 	if !(checkoutAt < admitAt && admitAt < readAt) {
 		t.Fatal("the harness commit is admitted after it is checked out and before any of its code is read or run")
 	}
-	if admit.If != "env.DRY_RUN != 'true'" || admit.Env["HARNESS"] != "${{ steps.commits.outputs.harness }}" {
-		t.Fatalf("a real run admits the resolved harness commit, got %+v", admit)
+	if admit.If != "" || strings.Contains(admit.Run, "DRY_RUN") {
+		t.Fatalf("a dry run is admitted like a real one, got if %q:\n%s", admit.If, admit.Run)
+	}
+	if admit.Env["HARNESS"] != "${{ steps.commits.outputs.harness }}" || admit.Env["SUBJECT"] != "${{ steps.commits.outputs.subject }}" {
+		t.Fatalf("the plan job admits the resolved commits, got %+v", admit.Env)
 	}
 	for _, want := range []string{
+		`git -C nvke rev-parse --verify "refs/tags/${SUBJECT_VERSION}^{commit}"`,
+		`[ "$tagged" = "$SUBJECT" ]`,
 		`git -C nvke merge-base --is-ancestor "$HARNESS" refs/remotes/origin/main`,
-		`git -C nvke tag --points-at "$HARNESS"`,
+		`[ "$HARNESS" = "$SUBJECT" ]`,
 		"exit 1",
 	} {
 		if !strings.Contains(admit.Run, want) {
 			t.Fatalf("the plan job's harness admission lacks %q:\n%s", want, admit.Run)
 		}
+	}
+	// Any tag on the harness commit is not enough: NVKE protects only its release tag families.
+	if strings.Contains(admit.Run, "tag --points-at") {
+		t.Fatalf("the admission must name the subject's own version tag, not any tag:\n%s", admit.Run)
 	}
 	// A leg holds the credentials and repeats the check before it runs a line of the harness.
 	leg := doc.Jobs["hardware-e2e"]
@@ -1236,13 +1246,23 @@ func TestHardwareE2EWorkflowAdmitsOnlyAHarnessCommitFromNVKEMainOrATag(t *testin
 	if checkAt >= streamAt {
 		t.Fatal("the leg checks the harness commit before it runs the harness")
 	}
+	if leg.Env["SUBJECT_VERSION"] != "${{ inputs.subject-version }}" {
+		t.Fatalf("the leg reads the subject's version tag from the dispatch, got %q", leg.Env["SUBJECT_VERSION"])
+	}
 	for _, want := range []string{
-		`if [ "$DRY_RUN" != true ]; then`,
+		`git -C nvke rev-parse --verify "refs/tags/${SUBJECT_VERSION}^{commit}"`,
+		`[ "$tagged" = "$SUBJECT_COMMIT" ]`,
 		`git -C nvke merge-base --is-ancestor "$HARNESS_COMMIT" refs/remotes/origin/main`,
-		`git -C nvke tag --points-at "$HARNESS_COMMIT"`,
+		`[ "$HARNESS_COMMIT" != "$SUBJECT_COMMIT" ]`,
 	} {
 		if !strings.Contains(check.Run, want) {
 			t.Fatalf("the leg's harness admission lacks %q:\n%s", want, check.Run)
+		}
+	}
+	for _, forbidden := range []string{`if [ "$DRY_RUN" != true ]; then
+            if ! git`, "tag --points-at"} {
+		if strings.Contains(check.Run, forbidden) {
+			t.Fatalf("the leg's admission must not skip dry runs or accept any tag, found %q", forbidden)
 		}
 	}
 	// The make and go steps the harness's own code drives come after that check.
