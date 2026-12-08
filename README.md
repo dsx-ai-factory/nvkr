@@ -95,9 +95,7 @@ walks through the commands and Docker-based verification from macOS.
 **No NVKR Release is qualified at preview.** Supported verification does not
 establish exact-byte reproduction, freedom from vulnerabilities or deployment
 readiness. The maintained node-image SBOMs record producer and material subjects;
-they do not inspect installed disk contents. See the
-[implementation and evidence record](docs/adr/reconciliation/README.md) for recorded
-Runs and the limits of what each establishes.
+they do not inspect installed disk contents.
 
 ## Choose your next step
 
@@ -106,7 +104,7 @@ Runs and the limits of what each establishes.
 | Select components, pins and overlays | [Catalogs and components](docs/catalogs-and-components.md) |
 | Inspect Plans, graphs and changes | [Plan and graph inspection](docs/plan-and-graph-inspection.md) |
 | Generate a hosted build and publication workflow | [Pipeline generation](docs/generate-pipeline.md) |
-| Build AICR deployment bundles | [AICR inputs and hardware limits](inputs/definitions/aicr/README.md) |
+| Build AICR deployment bundles | [AICR inputs and hardware limits](inputs/definitions/accelerated-clusters/README.md) |
 | Build NVKE node images | [Node images](docs/node-images.md) |
 | Browse, pull or verify a published Release | [Release quickstart](docs/release-quickstart.md) |
 | Diagnose Helm or registry publication errors | [Registry diagnostics and compatibility](docs/publication-architecture.md#troubleshoot-helm-and-registry-rejections) |

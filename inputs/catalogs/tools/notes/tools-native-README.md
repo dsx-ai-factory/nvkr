@@ -31,9 +31,11 @@ rejects commit-mode pins; update it explicitly with `catalog pin --commit` after
 the helper changes. Preserve the pinned commit when updating a PR branch. After a
 squash merge, re-pin it to that commit on `main` in a follow-up change so the helper
 has canonical-main provenance. A PR-branch self-pin does not establish that provenance.
-When advancing past the demo-module extraction, update both the helper build path
-and its `vendorCommand` to use `demos/nvke` in the same pin change; the current
-pinned revision still uses the original root-module paths.
+The selected canonical-main revision uses Go 1.27.4 and the `demos/nvke` module.
+Both dependency preparation and compilation require its exact `.go-version`.
+Vendoring runs in that nested module and checks both module files and the root
+module files used by its local replacement before and after preparation. The
+build writes the helper to the repository-root `bin/` artifact path.
 
 Packer 1.15.4 and its QEMU plugin 1.1.6 have separate Darwin and Linux ARM64 acquisitions in this same catalog, using the versions already selected by the Packer toolchain lock. Their ZIP carriers and selected executable bytes have independent CLI-managed pins. These acquisitions do not by themselves admit native Mac image execution or establish a successful QCOW build. They do not install tools globally or publish artifacts.
 
@@ -46,7 +48,14 @@ binary-scan finding is not cleared by tool compilation or demo checks. Installin
 containerd daemon or make Docker's API a containerd endpoint. Tool acquisition, native compilation and daemon
 readiness remain separate from complete demo acceptance.
 
-NVKE v0.23.0 selects the same CAPI init image parent as current main, so the tagged-release
-`native-capi-exec-init-image` and the separately reviewed `native-capi-exec-init-image-main`
-acquisition now pin identical digests, and the nightly no longer needs a current-main overlay.
-The runtime still verifies the source-owned image parent exactly.
+`native-capi-exec-init-image` and `native-capi-exec-plugin-image` pin the CAPI SPIFFE exec-auth images
+that the tagged NVKE release selects. NVKE main moves these images independently. When the nightly
+freezes main, exact-main local source preparation reads both references from the frozen commit's
+`capi-spiffe-exec-auth` controller overlays. All four overlays must agree on each image. Preparation
+then resolves each platform's image from that index digest and acquires it in place of the tagged pin.
+
+The repository stays the one reviewed here; a reference to another repository fails with
+`NVKR-E-UNVERIFIED-REF`. The digest itself is NVKE's, so this unsigned lane keeps no separate NVKR review
+of it. The runtime still compares each overlay with its acquired image exactly. Release bundles and the
+default demo keep the tagged pins. `native-capi-exec-init-image-main` remains an alias of the tagged
+init image; the nightly does not select it.

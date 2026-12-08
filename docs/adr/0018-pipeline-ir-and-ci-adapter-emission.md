@@ -3,9 +3,9 @@
 - **Decision status:** Accepted (2026-11-14); GitLab extension below proposed for maintainer review.
 - **Revised:** Accepted by njhensley on 2026-11-20 on the maintainer's own behalf — destination staging
   by digest, with platform-token access as the adopter default.
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-18 in the consolidated NVKR ADR set (added to close the Definition→realized-pipeline gap).
@@ -18,7 +18,7 @@
   Qualified CI renderers and their TransportPlan implementation are removed; shared local authority primitives
   remain. Section 1 also proposes the bounded ordinary unsigned GitLab profile, outside the existing
   acceptance. Section 8 defines the GitHub Run emitter and event policy. The destination-staging decision is
-  accepted; its implementation boundary and migration gates are tracked in [reconciliation](reconciliation/adr-18.md).
+  accepted.
 
 ## Context
 
@@ -34,9 +34,10 @@ implementation of rendered strings that must be kept in sync.
 ### 1. One IR, many adapters — topology/transport only
 
 The GitHub adapter, local runner and proposed bounded ordinary unsigned GitLab adapter use the same producer IR.
+The local runner additionally admits one explicit local publication profile (§8). It is a transport and
+trust selection for local execution only. No generated engine accepts it.
 Argo generation is unavailable. Separate qualified GitHub/GitLab renderers remain retired.
-Tekton's cluster execution and independent key policy are specified below. Generation admits only that
-explicit contract; reconciliation records implementation checks and external acceptance separately.
+Tekton's cluster execution and independent key policy are specified below. Generation admits only that explicit contract.
 The former GitLab-only `runtime.builderImage` schema field remains rejected; native GitLab bootstrap images
 belong to its explicit runner policy below. GitHub uses its pinned setup-go action for source bootstrap. The generator's
 own build selects how bootstraps obtain the runner. Any build of a local checkout emits bootstraps that install
@@ -91,20 +92,105 @@ not grant relocation authority.
 This proposed extension requires maintainer review; the existing ADR acceptance does not ratify it.
 The profile admits only `static-unqualified` execution against the complete Plan. Fetch, build, acquisition,
 verification, SBOM and packaging operations retain their existing owners. Optional publication is the bounded
-unsigned HTTPS OCI route in ADR-20. Signing configuration, `pipeline-attested` and `qualified` claims, disk
-outputs, private-source access, private execution images, native-toolchain/runtime-source profiles, runtime
+unsigned HTTPS OCI route in ADR-20. Signing configuration, `pipeline-attested` and `qualified` claims,
+private-source access, private execution images, native-toolchain/runtime-source profiles, runtime
 storage extensions and unsupported producer execution requirements fail capability admission before output.
 Arbitrary setup hooks, job variables, services and legacy runtime/helper image overrides are not admitted.
 Neither authenticated provider metadata nor successful publication upgrades this evidence lane.
 
+The proposed GitLab disk route admits native direct-Packer QCOW2 outputs for `linux/amd64` and `linux/arm64`.
+Each GitLab disk output requires a `gitlab.runners.<platform>.disk` route with its own sorted unique literal
+`tags`. Every disk job uses these tags in place of the platform's ordinary `tags` and keeps the platform's
+digest-pinned `bootstrapImage`. The output's `vm-image` producer declares its KVM policy in `buildRequirements`.
+Only `required` builds require the route's runners to provide `/dev/kvm` and check it; the route adds no device
+check of its own for `preferred` or `forbidden` builds. A `forbidden` build never uses KVM. A `preferred` build's
+execution class is selected from the Environment's classes, not the runner's actual devices. If that class exposes
+KVM, its execution binding enables KVM and local VM admission fails closed with `NVKR-E-ENGINE-CAPABILITY` on a
+host without it, with no emulation fallback. Only a class that does not expose KVM runs without it, under emulation and
+possibly slowly. Operators must tag disk-route runners to match the classes their Environment selects. This is
+wider than GitHub `native-kvm-v1`, which admits only required-KVM QCOW2. A failed device check is refused with
+`engine-capability` and no partial output. NVKR never changes device permissions on GitLab.
+
+The following refusals describe the proposed implementation and are not external evidence. They produce no partial
+output and use `engine-capability`, except for the tags rule:
+
+- No `gitlab.runners.<platform>.disk` route for the producer's platform.
+- An unsupported producer or format: anything other than direct-Packer QCOW2 with a digest-pinned toolchain.
+- `publication` set alongside a disk output.
+- Internal tools in the Plan.
+- `merge_request_event` among the admitted pipeline sources.
+- A runtime other than Docker.
+- `diskEvidence`, `diskEvidenceOverrides` or `diskInspectionProfiles` set.
+- Disk tags equal to, or a subset of, any platform's ordinary tags: `invalid-catalog` during Environment validation
+  before any job. #738 implements this check. The proposed contract also refuses disk tags that are a strict superset of any
+  platform's ordinary tags, so each side has a tag the other lacks; #738 does not yet implement that refusal.
+  Tags may overlap with an ordinary route. A runner takes a job only if it carries every tag the job requests, so each disk runner must lack at least one tag of every ordinary route's tag set. The generator emits ordinary jobs with only their ordinary route's tags and never with a disk-only tag.
+- An unprotected ref, rejected by the authenticated protected-branch lookup.
+
+For each platform with disk outputs, the generated pipeline has a separate disk bootstrap job on that platform's
+`gitlab.runners.<platform>.disk` tags, under the same protected-ref rules as the disk jobs. Disk jobs consume the
+`nvkr` binary only from that job, and the finalizer authenticates it as it does the ordinary bootstrap. A disk job that would use an ordinary-runner bootstrap is refused. The reason is that the protected runner should run only a binary built by its own platform's disk bootstrap. How isolated that runner is remains the operator's runner configuration. This is the decided contract; #738 must implement it before merge, and its current branch does not yet. This is not external evidence.
+
+The route targets a GitLab Runner Docker executor whose job container and container-runtime daemon share one kernel
+through the host daemon socket. Whenever the selected execution binding enables KVM, including for a `required`
+build or a `preferred` build whose selected class exposes KVM, the operator must pass `/dev/kvm` into the job
+container with the Docker executor `devices` setting, and the daemon must be on the same host. Shell and Kubernetes
+executors and a daemon on another kernel are not admitted. NVKR cannot observe executor type, so this is an operator
+prerequisite. For a `required` build, the job's device check fails with `engine-capability` if `/dev/kvm` is missing,
+a symlink, not a character device, or not readable and writable; the proposed route reuses the same-kernel guard below,
+which fails closed before Packer runs if the boot ID or device numbers differ. The job's builds path, the runner's
+builds directory holding the checkout, must exist at the same path on the host and be the same directory the job sees there, because Packer's bind mounts name
+job-local paths that the host daemon resolves on the host. This is an operator prerequisite NVKR cannot observe from
+configuration. Before Packer runs, the job creates and removes, without starting it, a probe container with a read-only bind of a temporary directory in the workspace, and fails with `engine-capability` if the daemon cannot bind that path. The probe checks that the path exists on the daemon host; it does not prove that it is the same directory, which stays an operator prerequisite. #738 implements this in `pkg/nvkr/factory/gitlab_disk.go` (`probeGitLabDiskWorkspace`); that is not external evidence.
+
+Disk jobs run only for protected refs on protected runners. Ref protection uses the same authenticated exact-branch
+lookup as publication; a job variable is not proof. Runner protection is a GitLab administrator's runner setting
+that the job cannot observe, so it is an operator prerequisite, like the tags. Tags select placement and prove
+neither capacity nor isolation. This is an explicit operator-trusted boundary, not an attested sandbox. Evidence
+remains `static-unqualified`; ADR-13 owns admission and specifies that this route admits no disk evidence mode.
+The disk job removes the raw disk and build directories it created before exit on success or failure; a lost runner
+can leave them behind. Runner reuse and concurrent disk jobs on one host are operator-trusted, and NVKR does not
+limit them.
+
+In this proposal, the disk job uploads exactly the output's raw QCOW2 payload and producer-result record as
+same-Run GitLab job artifacts through the existing bounded node-carrier format, with `expire_in: 1 day` and
+`access: developer`. The finalizer downloads them from the original provider job, authenticates that job and the
+bounded carrier bytes before restoration under the consumer rule below, then rechecks the exact bytes and result
+membership against the Plan's planned payload and producer description. It reconstructs no runtime, performs no
+disk inspection or publication, and issues no receipt; there is no OCI wrapper. Workspace cleanup does not remove
+the uploaded carrier, which remains at the provider until expiry; GitLab can retain the latest pipeline's artifacts
+longer, so one day is not a deletion guarantee. The administrator-set artifact size limit is not readable by the
+job; an upload refused for exceeding it fails the Run as a provider failure, not an NVKR coded error. GitLab applies
+the limit to the [compressed artifact archive](https://docs.gitlab.com/ci/jobs/job_artifacts/#handle-large-artifacts),
+not raw QCOW2 size. The carrier is unsigned, evidence remains
+`static-unqualified`, and finalization proves byte integrity only.
+
+The first slice covers build and observation only, with no boot-asset publication or signing. The GitLab profile
+remains unsigned. Regeneration is byte-for-byte. This route is proposed and can be called contract-tested only
+after implementation. Real GitLab KVM runner evidence is required before any claim that this route works on GitLab.
+
 The project's provider-authenticated default branch is always admitted. Optional `additionalRefs` adds
 a sorted, unique list of at most 32 exact branch names from the existing bounded dispatch-branch subset,
-not patterns. Optional `pipelineSources` selects a sorted, unique list of at most 16 supported native
-sources; omission admits only `push` and `web`. Other sources, including API, merge-request and parent
-pipelines, require explicit selection. Generated rules deny debug modes and tags, apply the exact ref/source
+not patterns. In the single-include layout, optional `pipelineSources` selects a sorted, unique list of at
+most 16 supported native sources. Omission admits only `push` and `web`. Other sources, including API,
+merge-request and parent pipelines, require explicit selection. Generated rules deny debug modes and tags, apply the exact ref/source
 selection and end with refusal. When merge-request events are selected, an open merge request suppresses
-the duplicate push pipeline. Any publication selection additionally requires a protected ref, both in the
+the duplicate push pipeline. Any publication or disk selection additionally requires a protected ref, both in the
 generated rule and through an authenticated exact-branch lookup; a job variable is not protected-branch proof.
+
+The authored Environment `gitlab.rootLayout`, bound into the Plan, selects `single-include` by default or
+`bridge` and determines the `pipelineSources` default and satisfiable source set. In the bridge layout,
+every parent source reads as `parent_pipeline` in the child. The child admits any parent source the bridge
+rules allow, so operators narrow parent sources with bridge `rules`, for example on `$CI_PIPELINE_SOURCE`.
+The generated child rules admit exactly `parent_pipeline` even when `pipelineSources` is omitted. An authored
+list naming any other source is unsatisfiable and fails admission. The child's own `workflow:rules` remain
+the authority for its admission and evaluate its predefined variables for the parent's ref and commit.
+Without bridge rules the bridge runs on every branch and tag pipeline. When child rules refuse the ref,
+GitLab cannot create an empty child and the trigger job fails with
+"downstream pipeline can not be created, the resulting pipeline would have been empty"
+([GitLab troubleshooting](https://docs.gitlab.com/ci/pipelines/downstream_pipelines_troubleshooting/)).
+Operators who want a green repository pipeline on other refs add bridge `rules` matching the admitted refs,
+so the bridge job is skipped there.
 
 Environment's `gitlab` policy selects an exact HTTPS `/api/v4` endpoint, positive native project ID, API-reader
 credential reference and kind, and one or two native `linux/amd64` / `linux/arm64` runner routes. Each route
@@ -132,20 +218,63 @@ Non-root build images must supply working `id -u` / `id -g` for Runner's native 
 The switch does not itself force a particular umask: a nonstandard helper or repository policy still fails
 the exact mode check. Source acquisition and artifacts continue through their existing owning boundaries.
 
-ADR-21 owns the fixed generated include and operator-owned root pipeline. Native GitLab pipeline invocation
-does not become a GitHub dispatch event, and no generated cron, trigger API or callable producer interface is
-added. Debug trace/service modes are refused by workflow rules. At most 256 operations and 50 native needs
-per job are admitted; an oversized graph fails rather than changing its output selection. Dependencies retain
-their full prerequisite closure: ordinary operations require success, while verification runs after completion.
-The finalizer is scheduled with `when: always`; cancellation or provider loss can still prevent a Run record.
+The proposed GitLab adapter deterministically selects a network-fetch owner from the current Plan for each exact
+repository URL, commit and tree, and a prepared-closure owner for each additional vendor specification and native
+platform, using the GitHub shared source seed keys. Each owner keeps its own admission. The fetch owner publishes
+the source closure and receipt, and the prepared-closure owner publishes the prepared closure and receipt, as
+bounded same-Run artifacts. Each consumer admits its own source environment and verifies the receipt and tree
+against the Plan before use.
+The [GitHub shared-source rules](#6-lane-lowering) also govern carrier contents, restoration, job grouping and
+cross-platform reconstruction unchanged; only artifact transport differs, using GitLab job artifacts instead of
+Actions artifacts. The carrier holds only the Git object store and shallow boundary beside the closure, without
+config, hooks, refs, attributes or index. Restoration copies only those objects and the shallow boundary into a fresh repository, refuses
+alternate object sources and runs Git's full integrity check. An owner needed by another consumer finishes in a
+source-only job before producer work; credentialed fetches keep separate jobs. A consumer on another native platform
+reconstructs the pristine tree and runs its own vendor operation. Adding a consumer can change the selected owner.
+Each consumer's owner edge is a native needs edge and counts toward the 50-needs cap of its job; selection never drops an
+edge to stay under it, so a graph with any job over the cap fails.
+When NVKR runs and finds a missing, oversized or mismatched closure, it fails with `verify-failed` without an
+unverified fetch fallback.
+The closure uses the existing transport archive format and its 64 GiB ceiling. The owner cannot read the instance's artifact size limit. An upload that exceeds it is refused by the
+provider after the script finishes. This is a provider or Runner failure, not an NVKR coded error; it fails the Run without fallback. The generated artifact has `expire_in` set to `1 day`, but
+GitLab can retain the latest pipeline's artifacts longer. Neither closure availability nor storage cleanup
+should be assumed to follow one day. An ordinary needs edge makes GitLab download the artifact before the
+consumer script starts, so an expired or missing owner artifact fails closed through GitLab's own artifact
+download failure before NVKR runs and cannot report `verify-failed`. In the proposed ADR-21 and ADR-18 child-pipeline layout,
+the generated pipeline is self-contained, with no cross-pipeline needs or artifacts. The owner and consumers
+remain in that pipeline and use ordinary needs edges. Logical producer identities and Build Digests remain
+unchanged, and equal digests never authorize sibling reuse. This behavior is proposed and can be described
+as contract-tested only after implementation. Provider acceptance remains subject to the real-server and
+Runner evidence requirement below.
+
+ADR-21 owns the fixed generated file and both operator-owned root layouts. Native GitLab invocation adds
+no GitHub dispatch event, generated cron, trigger API or callable producer interface. At most 256 operations
+and 50 native needs per job are admitted. An oversized graph fails rather than changing its output selection.
+Dependencies retain their full prerequisite closure. Ordinary operations require successful prerequisites,
+while verification runs after completion. Debug trace and service modes are refused by workflow rules.
+
+The generated child is self-contained. It emits no `needs:pipeline`, parent job reference or artifact
+transfer to or from a parent job. Any cross-pipeline reference in a generated file is drift. Parent jobs
+and their artifacts are invisible to NVKR and cannot become inputs. The finalizer uses `when: always`,
+but an omitted bridge or a child that never starts leaves no Run, as can cancellation or provider loss.
 
 Caller-supplied project, pipeline, job and commit values describe a selection. Before operation work, the
-provider owner authenticates the current running generated job using its own `CI_JOB_TOKEN`, checks project
-configuration and exact pipeline identity, and enumerates the complete current non-retried generated job map.
+provider owner authenticates the current running generated job using its own `CI_JOB_TOKEN` and checks
+project configuration and exact pipeline identity. It enumerates the complete current non-retried job map
+and requires exact generated membership. In bridge mode this is the child's map only. Foreign jobs in the
+child are refused. Carrier downloads use only original jobs whose pipeline ID equals the current child's.
+
+Authority binds to the child's own provider-authenticated pipeline ID, project, commit, ref and API source.
+The API source must be `parent_pipeline`. The selected ref and commit must match the child's own
+authenticated pipeline record.
+The child neither authenticates its parent nor needs to. The bridge passes no parent pipeline ID, and that
+ID is never an authority input. The API has no documented parent link for the child. If real-server evidence
+establishes an authenticated link, a later change may record it only as descriptive metadata.
 The separately configured API reader must cover project metadata (including `default_branch`), pipeline
-metadata, job enumeration and original-job artifact downloads. Any publication selection also requires
-read access to the exact `repository/branches/<ref>` endpoint for the protected-branch check. Its `private-token` and `job-token` kinds describe authentication mechanisms,
-not a grant of API permissions; the operator must establish the selected instance's endpoint access.
+metadata, job enumeration and original-job artifact downloads. Any publication or disk selection also requires
+read access to the exact `repository/branches/<ref>` endpoint for the protected-branch check. Its `private-token`
+and `job-token` kinds describe authentication mechanisms, not a grant of API permissions; the operator must
+establish the selected instance's endpoint access.
 NVKR does not introspect token grants or enforce least-privilege scopes. For a `private-token` reader,
 the operator must provision project-limited read access (such as `read_api`), without write or broader
 account grants; a more privileged token is not rejected solely for its scopes.
@@ -170,8 +299,7 @@ runtime dependency closure can be admitted under that policy. Reuse must preserv
 bounded I/O, exact endpoint/token scope, redirect refusal, caller lifetime and opaque receipt issuance.
 No SDK exception is implied by its top-level license. The official `glab` CLI may instead provision the
 external acceptance fixture through an owned, bounded subprocess with explicit credentials; it does not
-replace runtime provider authentication or create a linked SDK dependency. The
-[SDK assessment ledger](reconciliation/adr-18.md#gitlab-sdk-reuse-assessment) records the current constraint and open recommendation.
+replace runtime provider authentication or create a linked SDK dependency.
 
 Runtime compares the caller's ref and source with authenticated provider metadata, then checks that
 invocation against the authored selection. Every refresh retains the original default branch and invocation;
@@ -187,18 +315,18 @@ admission carry optional descriptive GitLab invocation metadata (API, project, p
 commit, ref and source); loading this metadata cannot restore a provider receipt. Finalization compares
 the complete captured authored-input closure with the runner clone before accepting its recompilation.
 No alternative public lifecycle object is added.
-Provider acceptance requires a real GitLab server and GitLab Runner in Docker executing the generated
-multi-job pipeline, with native job authentication, artifact transfer and finalization. Record exact server,
-runner and source identities and the resulting job/Run outcomes, including failure and transport refusals.
-Handwritten HTTP response fixtures and SDK-generated test doubles establish controlled contracts; they
-cannot satisfy this real-server acceptance requirement.
-Implementation checks, credential-access limits and external acceptance belong to
-[reconciliation](reconciliation/adr-18.md#gitlab-ordinary-unsigned-profile).
+Both layouts remain proposed for maintainer review. Claim contract coverage only after implementation and
+testing. Any provider acceptance claim requires a real GitLab server and GitLab Runner in Docker executing
+the layout claimed, with native job authentication, original-job artifact transfer and finalization. For
+the bridge, record the child's API source, exact job membership and final status and the bridge's resulting
+status. Record exact server, runner and source identities and job/Run outcomes, including failure and transport refusals.
+HTTP fixtures and SDK test doubles do not substitute for real-server evidence.
 
 #### Tekton execution, signing and qualification contract
 
 This is the implementation contract for the Tekton adapter, not recorded provider acceptance. Its status
-and exact exercised scope belong to reconciliation. Tekton uses `tekton.dev/v1` PipelineRuns with embedded
+and exact exercised scope belong in PR descriptions, Run links and release notes.
+Tekton uses `tekton.dev/v1` PipelineRuns with embedded
 PipelineSpecs and TaskSpecs. The complete canonical Plan, shared execution graph and NVKR runner own
 producer instructions, dependency conditions, artifact membership and completion. Kubernetes resources
 schedule those operations and carry their declared inputs/results; they do not contain replacement build
@@ -256,9 +384,9 @@ the PipelineRun deadline. Cancellation never becomes success; graceful cancellat
 while force cancellation or provider loss may prevent it. In those cases absence of a completed, authenticated
 Run is failure, not acceptance. No retry or recovered finalizer can erase an earlier required failure.
 
-Acceptance uses a pinned native single-platform selection of the maintained core Definition, without OS
-images; the other platform is refused before work. The same kind harness runs locally and in CI. It pins
-kind, Kubernetes, Tekton and the in-cluster OCI registry, executes real NVKR producers, publishes and signs
+Acceptance selects only the maintained core Definition's pinned native AMD64 `controller-profiles` and
+`operator-tools` outputs; the other platform is refused before work. The same kind harness runs locally and
+in CI. It pins kind, Kubernetes, Tekton and the in-cluster OCI registry, executes real NVKR producers, publishes and signs
 their outputs, runs independent qualification and verifies the published closure. It also exercises producer
 failure, omitted and corrupted transport, and cancellation. A smaller synthetic fixture or unit-test fake
 does not establish that acceptance.
@@ -335,7 +463,7 @@ no producer code and carries no container-isolation or qualification claim. Shar
 drift; it does not alone prove byte identity across hosts.
 The pipeline-attested workflow trusts the bootstrap job and authenticated same-Run metadata delivery.
 The accepted target design retires product payload transport through a separate CI registry in favor of
-destination staging by digest; reconciliation records the current private-carrier implementation pending migration.
+destination staging by digest.
 After observation and offline packaging, one fixed stage step in the producer job pushes the exact
 payload closure, untagged, to its final output repository. It exports bounded controls, evidence documents and
 digest references; the release job reads back the staged closure, attests and signs by reference under ADR-20 §6.
@@ -356,8 +484,7 @@ workflows, which gain no release destination or authority implicitly. Their resi
 be resolved before deleting CI storage. Until each edge migrates, the existing private carrier's visibility,
 credential and integrity checks continue to apply; there is no unchecked fallback. Migration proceeds through
 development disks with release-root byte comparison, all outputs and indexes, then residual edges and deletion
-of the private CI package dependency and every `NVKR_CI_STORAGE_*` secret/variable. These are separate changes;
-the current boundary is recorded in reconciliation.
+of the private CI package dependency and every `NVKR_CI_STORAGE_*` secret/variable. These are separate changes.
 
 A separate `nvkr.dev/ci-metadata/v1` record carries admitted metadata directly in Actions storage.
 The factory derives its selection from the complete Plan and validates the held carrier's exact inventory:
@@ -501,7 +628,7 @@ trusted workflow commit. Arbitrary candidate execution receives no later storage
 file artifacts; trusted selection summaries and runner logs remain diagnostic. These limits are not SLSA
 Build L3 or qualified execution claims.
 
-The explicit diagnostic `validate` route is separate from generated producer execution. Published-source
+The explicit diagnostic `test` route is separate from generated producer execution. Published-source
 validation remains Linux-only with sealed executable descriptors. Captured-local-Run validation also
 admits Darwin ARM64 tools using private executable snapshots checked before/after commands; this
 local pathname execution does not provide Linux sealing against a hostile same-user writer. Both
@@ -850,9 +977,7 @@ producer workflows remain available under their existing ARC admission policies,
 but no nightly invokes them or the legacy published-artifact consumer.
 
 KVM and observed capacity are prerequisites. The six-hour job passes its remaining
-deadline to Go, which preserves two hours for independent cleanup. The explicit
-smaller hosted resource profile has its runtime evidence and limits recorded in
-reconciliation.
+deadline to Go, which preserves two hours for independent cleanup.
 Trusted source code has sudo and Docker access on the disposable hosted VM.
 Results remain unsigned local diagnostics, outside qualified release acceptance.
 
@@ -949,7 +1074,9 @@ binding an NVKR-built artifact to the NVKE commit it was built from, generating 
 Release (`nvkr validate --plan`), authenticating the publication run an outputs
 manifest cites, any automatic trigger, and any use of a result to gate a Release. The node image's HTTPS host is
 operated outside NVKR; neither a fetch from a runner nor a recorded read-back shows that the hardware site's network or imager
-can use it. Reconciliation owns what has run.
+can use it.
+
+Status. No hardware run of this workflow is recorded, so provisioning, bootstrap, deployment, the tenant subtree and the leg-evidence flow are contract-tested only, and no GHCR pull of the controller or capi-provisioned image, and no `nvkr release pull` of nvkectl from the executable the plan job builds, has run in CI. No validation plan or node image manifest is committed, so no dispatch can run yet. The plan is written by a person until `nvkr validate --plan` generates it, and nothing authenticates the Release it names: the intake checks shape, pins and versions, and the plan's `testOrigin` is compared with the harness commit and the dispatch's `subject-version`, which is the plan's claim and not proof of what the Release's artifacts were built from. An `override` is a person's word and is only listed. The plan digest the summary records is the raw SHA-256 of the file's bytes, not a typed identity, and a target's optional `planDigest` is checked for shape only, not recomputed. The lane cannot tell that a release component was built for the dispatched subject beyond its version string, and node images carry `source.version`, which is compared with the plan's node image version and the subject's. The publisher's prefix is `nvkr/node-images`, the path the validation planner assumes, so a plan's node image `url` is `<cdn>/nvkr/node-images/<version>/<arch>/<hex>/<output>.qcow2` only when the object store root in `S3_PUBLISH_S3_URI` has no path (the publisher puts the root in the key and the CDN host in front of it, and the planner adds no root). No recorded run serves a node image at the plan's `url`, and whether the `s3-publish` environment's root is empty is not established. When `harness-commit` is not `subject-commit`, the harness's suite and release policy come from the harness commit, not the subject's. NVKE v0.23.0 as the subject under the beta.12 harness has not been tried on hardware. The harness-commit admission is checked from a plain `git merge-base` and tag lookup and has not run on a hosted runner. Real runs need the `nvke-hardware-e2e` environment with reviewers, a Teleport provision token whose allow rule covers this repository, the hardware site's variables and secrets, `QUALIFY_E2E_NGC_ORG`, a producer run, and read access to the producer's packages. A dry run of the hardware workflow is not credential-free: its leg still enters the protected environment and waits for approval, holds the permission to request an OIDC token it never requests, and reads the environment's variables, because a job's permissions and environment cannot depend on an input; only the publisher's dry run is isolated. A dry run never reaches the summary job, so the run summary is exercised by the offline contract tests alone. Which specs the suite registers at each stage (site checks from `deployment`, tenant specs only at `full`) and what NVKE's withholding step removes from the run files were read from NVKE source, the second from a local checkout rather than the pinned harness commit, and neither is exercised by a recorded run. The lane informs and gates nothing, is not a qualified or pipeline-attested claim, and does not bind NVKR-built artifacts to the subject commit. The operating system a target names is the plan's `ubuntu` capability; the contract tests use Ubuntu 24.04 and a pass says nothing about another release. A node image another CI run published, such as NVKE's own release image, is recorded as not NVKR-built, and no recorded run exercises a node image NVKR built. No publication run is recorded: the `s3-publish` environment and its variables, the AWS role with object access under the prefix and `s3:ListBucket`, read access to the release's package, and whether the HTTPS host serves each key at the URL the record assumes are not established. The lane does not authenticate the publication run an `s3-readback` entry cites, so the citation is a description. Node images are served from a host outside NVKR; the formal route is the [selective boot-asset contract](object-store-publication.md#selective-boot-asset-publication). The node image check's HTTPS transport has run only against loopback servers in tests, so no recorded run has fetched a real image with it. Whether the hardware site's network and imager can fetch and trust a given image URL, and whether `docker save --platform` works on the runner's Docker, are not established. The matrix runs amd64 before arm64 with `max-parallel: 1`, which is GitHub's expansion order and not a scheduling guarantee; the summary records the order the legs started in
 
 ### 4. Runner provenance and conditional self-hosting bootstrap
 
@@ -1287,6 +1414,12 @@ Each fetched source transports its exact receipt file, using the pipeline module
 path mapping. A receipt carrier must not include the shared receipt directory: independent fetch jobs can
 otherwise claim the same immutable destination during finalization. The path is a transport description;
 receipt authentication and no-replace restoration remain mandatory.
+Source and workspace-carrier symlinks are stored, hashed and restored as exact UTF-8 link text, including absolute,
+escaping and dangling targets. Acquisition, export, hashing and restoration never resolve those targets.
+Invalid UTF-8 link text is refused at source entry admission before canonical serialization.
+Directory traversal and restore writes still refuse symlinked parent components; archive member names
+must remain beneath their declared roots. A stored link grants no authority to read its target.
+Helm chart extraction separately retains confined targets because Helm consumes those files.
 
 GitHub may share source acquisition within one Run. The projection selects one network-fetch owner for
 each exact repository URL, commit and tree, and one prepared-closure owner for each additional vendor
@@ -1422,12 +1555,85 @@ system helpers, GH/GCM/keyring environment, arbitrary SSH commands and global SS
 not inherited. This is bounded helper compatibility, not a claim that every developer login works.
 Explicit redirects admit canonical absolute filesystem paths (including one terminal slash), not file URIs.
 Repository-local filters, includes, HTTP/SSH callbacks, delegated worktrees and object sources fail admission.
-Ordinary local source roots refuse nonempty, untracked, missing, symlinked or mismatched `.gitmodules`
-descriptors and indexed gitlinks. A regular tracked empty descriptor is admitted only when bounded Git
-queries confirm its empty HEAD blob and matching index and worktree; it grants no nested-source acceptance.
-Git owns the bounded nonrecursive index-mode query, whose `ls-files --format` capability requires Git 2.38+;
-a failed capability query names that floor without interpreting private Git output. Disabling
-submodule recursion or ignoring submodules during status does not authenticate nested source cleanliness.
+For ordinary sources without catalog-declared preparation, source inspection admits a regular tracked `.gitmodules` descriptor only when its exact
+HEAD blob, index entry and worktree bytes match. Git parses its path entries without includes. Their
+sorted set must equal the indexed gitlinks. Gitlinks in either the index or HEAD without a descriptor
+are refused. For local repositories with a descriptor in the worktree, index or HEAD, or any gitlink,
+`submodule.*` configuration, `.git/modules` and a `.git` file remain capability refusals.
+Submodule-free local worktree checkouts and leftover submodule metadata or configuration retain their
+ordinary admission. Populated or initialized gitlink paths, symlinks and path escapes remain capability
+refusals. Gitlink paths may be absent or empty directories. Fetch and clone disable recursion, and
+`submodule.recurse=false` remains set. Submodules are never fetched or initialized, and inspection receives no source credentials.
+
+Ordinary source snapshots omit every gitlink path. Hashing and copying also omit empty gitlink directories
+and ancestors containing only omitted directories, so absent and empty paths have identical identities.
+The pinned tree hash still binds each gitlink path and commit. No gitlink member may appear in an ordinary closure
+or vendor result. Vendoring may not change `.gitmodules` bytes or mode. Parent-tree path and symlink
+escape checks remain in force. There is no scan of build declarations and no submodule-specific producer
+restriction. A build may fail on missing files or succeed without the omitted content. The warning line
+and receipt record are the signals. Admission does not prove that a build will avoid those paths.
+
+Receipts record the sorted omitted paths in `ignoredSubmodules`. Checkout, seed and carrier validation
+preserve that record. Populating an omitted gitlink directory after receipt issuance now fails at
+submodule admission with `NVKR-E-ENGINE-CAPABILITY` (`is populated`). Previously it failed at closure
+verification with `NVKR-E-BUILD-FAILED` (`source changed after fetch`). Other closure-digest mismatches
+retain their existing codes. Seed carriers are checked against reconstructed pinned Git metadata.
+Without Git metadata, a recorded omission is admitted only when Git parses the descriptor bytes to exactly the
+recorded sorted paths and every path is absent. An empty descriptor without Git metadata or recorded
+omissions remains admitted. A nonempty descriptor without metadata or a matching record is refused.
+The prepared-source cache validates the receipt pins and keys on its closure digest and omission record.
+Each successful source preparation,
+including a cache hit, emits exactly one line naming the source destination, commit and sorted paths:
+`source <dest>@<commit> has submodules <p1,p2> that are not fetched; their paths are omitted from the build`.
+These behaviors are contract-tested only. They establish no successful source build, hosted acceptance
+or qualified claim.
+
+Git owns the bounded nonrecursive index-mode query. Its `ls-files --format` capability requires Git 2.38+.
+A failed capability query names that floor without interpreting private Git output. Disabling submodule
+recursion or ignoring submodules during status does not authenticate nested source cleanliness.
+
+The explicit pinned-submodule preparation contract admits each child as its own source material: exact
+repository, commit and tree pins, with the commit matching the immediate parent's gitlink and the repository
+matching that parent's pinned descriptor. Every gitlink must be declared; nested children repeat the same
+check against their own parent. Relative repositories, unpinned branch selections, custom updates, includes and
+ambiguous declarations fail closed. Acquisition never delegates to `git submodule update` or recursive fetch.
+An upstream descriptor's branch label is descriptive only; acquisition always fetches the independently locked
+commit that matches the gitlink, even when that branch has moved or does not exist.
+The read-only metadata inspector checks parent commit/tree pin correspondence, the complete gitlink set, descriptor
+bytes/mode and index correspondence through bounded Git queries and the existing callback admission.
+This synchronous metadata check grants no acquisition authority; child tree pins remain descriptions until
+separate acquisition and source-closure authentication. Catalog sources explicitly map each child path to an
+independently locked source. Acquisition fetches those exact child commits separately and verifies their trees;
+only their closure bytes enter the parent gitlink paths. Child Git databases remain beneath the parent's
+excluded metadata directory. Hosted children use the public source baseline, without the parent's credential;
+private child credentials are not an admitted capability. Prepared sources do not use shared source seeds.
+Source preparation authenticates ordered upstream patch bytes through the catalog's patch provider and applies
+them to each source's own tracked tree before closure hashing, separate from private-build patches. Vendoring
+and catalog-fragment preparation are not combined with this lane. Source preparation identity binds child paths,
+commit/tree pins and ordered patches into fetch identity, consumer instructions, receipts and provenance;
+repository transport remains outside logical Build identity. Restore reconstructs the expected tracked trees
+from their pinned Git objects, applies the declared patches and compares the complete resulting closure.
+Each export first re-hashes the parent or child's complete object database through Git fsck; restored object
+names alone do not authenticate their bytes. A nonzero fsck exit rejects the objects; warning-only diagnostics
+do not invalidate their hashes. Whole-tree fsck and tracked-byte checkout operations each have a five-minute ceiling, shortened
+by any earlier caller deadline; metadata queries retain their thirty-second ceiling. Checkout and reconstruction
+fix the Git child process umask to 022 only for prepared sources and their children; ordinary local
+checkouts retain the caller's mask. Child-placement directories use mode 0755. Reconstruction
+disables system Git attributes and reads tracked attributes from its pinned index in a private empty worktree.
+Untracked Git attributes, common-directory redirects, grafts, alternate object stores and local fsck overrides are refused. Symlink targets
+remain upstream link text, including links intended for an installed image root. Complete prepared checkouts
+without a receipt can be recovered only by independently reconstructing and comparing their pinned closure;
+partial preparation or unrelated edits fail closed. The receipt retains the digest that passed this comparison,
+so a later hash cannot bless different bytes. Receipt reuse and restored-source inspection also require the
+reconstructed digest to equal that receipt. Private build output mountpoints are created through held
+directory components without following preserved source links. The preparation description is bounded to eight nested levels
+and 256 child materials.
+Prepared receipts cannot also record ignored submodules. Build admission binds the preparation identity
+to the complete graph and receipt, then authenticates every closure byte before and after private copying.
+Carrier preparation selects this exception from the validated fetch instruction and reconstructs the
+pinned closure before packing; a descriptor or receipt alone cannot select it. Transport omits Git metadata
+and consumers recheck the bound preparation identity and complete closure. These exceptions do not enable
+recursive Git or admit undeclared or unpinned populated gitlinks.
 Real Git fixtures exercise exact checkout bytes, callback exclusion, authenticated fetch and local redirects;
 they do not establish current private-source access or a held workspace receipt.
 
@@ -1589,8 +1795,7 @@ qualification OIDC or attachment authority. The qualification publisher consumes
 after the complete required set passes, and uses a committed workflow identity distinct from the build
 workflow. Missing required smoke or external-suite results fail closed; declared suites outside MVP scope are
 reported as not evaluated. Source/build authentication and all verdict collection precede signing. A signing
-or attachment failure can leave earlier attachments but never produces successful qualification. ADR-16 owns
-the evidence and publication contract; reconciliation separately records implementation and hosted acceptance.
+or attachment failure can leave earlier attachments but never produces successful qualification. ADR-16 owns the evidence and publication contract.
 The fixed smoke environment disables clusterctl's optional post-command update check with
 `CLUSTERCTL_DISABLE_VERSIONCHECK=true`. This constant is owned by the executor, not caller input;
 network isolation, exact version/source checks and the command timeout remain unchanged.
@@ -1653,7 +1858,7 @@ Actions access role as Write, not Admin, and disable inherited access on every d
 NVKR does not verify those settings or probe deletion/restoration. Admin misconfiguration is the operator's
 risk and does not refuse the platform-token profile; package identity, association and visibility are still
 authenticated before payload writes. Only the signed release root and subject-bound evidence can authorize
-consumer acceptance; stage presence and tags cannot. [Reconciliation](reconciliation/adr-18.md) owns validation status.
+consumer acceptance; stage presence and tags cannot.
 
 Tekton keeps the earlier grouping. Offline terminal observation, SBOM and packaging join one Build or
 Acquire stage only when every input is produced inside that stage, effective runner/platform agree and
@@ -1838,10 +2043,13 @@ may refresh. Changed scheduling, action templates or Environment policy fails be
 reviewed regeneration. This does not resolve latest versions or silently alter pins.
 
 That bootstrap publishes the frozen data once as `nvkr-runtime-inputs`. Other native helper bootstraps
-depend on it and restore its two JSON files into a fresh staging directory. The carrier retains
-packed canonical Plan bytes; ADR-21's GitHub tree is reconstructed locally from that Plan. The v3 tree uses stable Plan-record filenames,
-derives the artifact graph at load, and keeps inventory output bindings in its per-bundle targets record. Full manifest
-hashes authenticate those files. Runtime-plan Environments scope all stable records by bundle, so
+depend on it and restore its two JSON files into a fresh staging directory. ADR-21's compact carrier
+interns repeated build catalogs and restores the unchanged canonical Plan before validation and
+identity calculation. ADR-21's GitHub tree is reconstructed locally from that Plan. The v4 tree uses
+stable Plan-record filenames, derives the artifact graph at load, and keeps inventory output bindings
+in its per-bundle targets record. The v2 manifest records path/mode ownership; exact regeneration
+checks generated bytes. Legacy manifests retain their hash checks. Runtime-plan Environments scope
+all stable records by bundle, so
 nightly dispatch refresh and carrier installation preserve production records in the same checkout.
 Catalog/script variants retain their content suffixes. Graph node bindings are derived from the joined
 Environment and producer records. This storage projection restores the original
@@ -2017,8 +2225,7 @@ workflow completed on the default branch with 580 explicitly listed jobs in one 
 A partitioned Run is one Definition, complete Plan, provider Run and final Release;
 workers do not publish independent family Releases. Local generation contracts are implemented. A minimal
 hosted diagnostic at commit `902f3febd10cd61abecb82571f66283857169851` exercised the earlier member-by-member
-result forwarding on success, failure and cancellation. The full development Run recorded in reconciliation
-exercised generated-bundle execution and signing identity with that earlier forwarding. Hosted execution of
+result forwarding on success, failure and cancellation. Hosted execution of
 per-worker fragment forwarding (§8) is unrecorded, and qualification remains unestablished for this topology. The retained flat mode
 remains the default and is the form every maintained bundle uses.
 
@@ -2065,6 +2272,41 @@ artifact/evidence acceptance gates remain unchanged. Generated worker membership
 match deterministic regeneration exactly before the existing flat semantic validator admits the logical graph.
 Lowering refuses any worker or worker caller that declares `id-token`, and maintained-bundle contracts
 require every committed producer's OIDC jobs to remain in the entry workflow named by its signer policy.
+
+#### Local publication profile
+
+`Environment.localPublication` selects real publication, signing and verification from a local Run. It
+requires local execution, on Linux except for a dry run, a literal-loopback registry with anonymous access and, when configured,
+literal-loopback object stores. A host name such as `localhost` is not a literal loopback address. It rejects
+every GitHub, GitLab and Tekton field, source credentials and generation for any engine. Unsupported
+combinations return `CodeEngineCapability` before work and produce no partial output.
+
+The profile selects exactly one signer: an ephemeral local key, a throwaway private Sigstore, or interactive
+public-good keyless signing. Signing identity and issuer are fixed by that selection and cannot name a
+hosted workflow: the ephemeral key uses the fixed local key identity, the private Sigstore uses the harness
+ServiceAccount identity and in-cluster issuer, and public-good keyless signing names one exact developer email
+under a public-good sign-in issuer. Private keys, identity tokens and object-store credentials are runtime
+inputs and never enter the Environment or Plan; the profile rejects authored runtime setup and runtime
+variables. The ephemeral key's public half and the private Sigstore trusted root digest are bound in the
+Environment.
+
+The production predicate always names the local builder and records the signer selection. The profile
+never reads a provider run identity from the process environment. The Run remains
+`unqualified-local-execution`: a profile Plan claims that tier, never `pipeline-attested`; it grants no
+qualification handoff and cannot issue a release manifest. Consumer verification in this lane is limited to
+artifact-publication and selected-boot scopes and never admits release scope. Among Run publications, an
+unattested nvkr build may sign only under this profile. ADR-16's local qualification rehearsal is a separate
+`unqualified-local-execution` path: it signs its rehearsal evidence with local keys under its own registry
+rules, which this profile does not change.
+
+Status: Environment admission, generation refusal for every engine and the `unqualified-local-execution` Plan
+tier are implemented. A publishing Linux local Run under the ephemeral-key signer signs with the key named at
+run time, and refuses a missing key and a GitHub Actions host before work; a directly executed sign operation
+shares those refusals. Its predicate names the local builder whatever the process environment holds. Consumer
+verification in this lane admits only that signer's fixed key identity and issuer. Full-mirror copies,
+per-output publication and both selective boot phases run in the local Run (ADR-20). The private Sigstore and
+public-keyless signers are deferred and fail closed. Recording the signer selection in provenance is also
+deferred; its absence blocks no ephemeral-key publication.
 
 #### Proposed: signer relocation requires an explicit identity migration
 
@@ -2124,8 +2366,7 @@ files that remain oversized fail closed instead of generating an unstartable wor
 bounds expanded YAML parsing events to 50,000, counting repeated aliases and container start/end events
 without materializing alias expansion. This follows the [public parser implementation](https://github.com/actions/runner/blob/796cc18ffaaafd5cea525d6231f5a8c93c11c603/src/Sdk/WorkflowParser/Conversion/YamlObjectReader.cs#L420),
 not a permanent service contract. Maintained rendering tests reserve five percent headroom for both bounds.
-Local rendering and expanded-graph validation do not establish provider execution of the composite layout;
-reconciliation records which regression checks have actually run.
+Local rendering and expanded-graph validation do not establish provider execution of the composite layout.
 Provider outage or failed local outcome storage can
 still prevent finalization.
 

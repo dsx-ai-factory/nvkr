@@ -1,0 +1,60 @@
+{
+  "buildDigest": "sha256:a25e133ad9e53c6382adee8f1ef1426adeba5c5f1c4009a3ed60cb1e80ed3387",
+  "catalogDigest": "sha256:bc0321976e13df448d433d15d155ad2c48958fa1cff0d87adc58c579022ef508",
+  "components": [
+    "spire-server-image"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifact": "ghcr.io/spiffe/spire-server:1.15.3",
+        "component": "spire-server-image",
+        "digest": "sha256:b2fb59ac8ec292b2d0e3685008b4a72726fc2298923a569ada9b2700f8b86380",
+        "id": "pull-spire-server-image",
+        "imageParentDigest": "sha256:4082f30d3e0ddc4000a171392c4ea174345ee44d161ee917c70b97b2ecfba141",
+        "kind": "pull",
+        "network": "default",
+        "outputType": "oci-image",
+        "platform": "linux/arm64",
+        "version": "0.24.0"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "pull-spire-server-image"
+        ]
+      }
+    ],
+    "platform": "linux/arm64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "spire-server-image/linux/arm64",
+  "platform": "linux/arm64",
+  "resolvedComponents": [
+    {
+      "Name": "spire-server-image",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
+      "fromSource": false,
+      "outputType": "oci-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "prebuilt": {
+        "digests": {
+          "amd64": "sha256:3aa2dce70fc1098d6718a87c629aa8cadb83e4672c71dd63c5575ea5d0603789",
+          "arm64": "sha256:b2fb59ac8ec292b2d0e3685008b4a72726fc2298923a569ada9b2700f8b86380"
+        },
+        "evidence": {
+          "none": true
+        },
+        "image": "ghcr.io/spiffe/spire-server:1.15.3",
+        "imageParentDigest": "sha256:4082f30d3e0ddc4000a171392c4ea174345ee44d161ee917c70b97b2ecfba141"
+      },
+      "repo": "https://github.com/dsx-ai-factory/nvke",
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0"
+    }
+  ]
+}

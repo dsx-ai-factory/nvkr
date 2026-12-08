@@ -22,8 +22,13 @@ The launcher runs in a child shell, so failure does not change the caller's SSH 
 
 ## Repository CI tests
 
-`test-tekton-kind.sh` runs the native AMD64 core Definition in an owned kind cluster with pinned Tekton
-and an in-cluster registry. The [Tekton guide](../docs/generate-pipeline.md#tekton-cluster-execution)
+`merge-main.sh` backs [`make merge-main`](../DEVELOPMENT.md#merge-upstream-main-into-a-feature-branch):
+fetch upstream main, stop for authored conflicts, regenerate derived files, check drift and create
+a signed DCO merge on the current feature branch. It leaves failures uncommitted and never pushes.
+
+`test-tekton-kind.sh` runs only the core Definition's native AMD64 `controller-profiles` and `operator-tools`
+outputs in an owned kind cluster with pinned Tekton and an in-cluster registry.
+The [Tekton guide](../docs/generate-pipeline.md#tekton-cluster-execution)
 lists prerequisites, trust scope and retained evidence. The GitHub acceptance workflow runs this same
 command; it needs no publishing secrets. This explicit integration test fails when prerequisites are absent.
 
@@ -33,6 +38,18 @@ The [development guide](../DEVELOPMENT.md#test-the-gitlab-adapter-against-a-real
 resources, token isolation, HTTPS trust, API submission and retained evidence. It is opt-in and fails
 when prerequisites are absent. This is an ordinary unsigned build, not signing or qualification.
 
+`boot-s3-harness.sh` starts a throwaway loopback SeaweedFS, pinned by multi-arch digest, with a fresh
+one-day TLS CA, a fixed public test key pair and a bucket that serves anonymous reads. `make test-boot-s3`
+runs `boot-s3-harness.sh test`: selective boot-asset preparation, publication and S3-only verification
+against that service, then a same-size payload replacement that the pinned S3 read must refuse. Each run publishes
+a synthetic non-FDE disk and imager for the host architecture; Merge Gate runs it on AMD64 and ARM64 hosted
+runners without secrets. `up DIR` and `down DIR` keep a service running for other local tests; `DIR/env` names
+its endpoint, CA, bucket and test keys. Only `DIR/service` (config, certificate and server key) is
+mounted into the container. `down` stops only the labeled container started from that directory and fails on
+Docker errors other than an already absent container; `test` keeps its temporary root and prints its path.
+Trust and OCI acquisition are fixture replays, so this exercises S3 and anonymous serving only, not AWS,
+signing or a produced disk.
+
 `go run ./internal/citestshard` discovers the ordinary Go suite and partitions it across the Merge Gate's nineteen
 test jobs. It includes examples and fuzz seed tests, and requires exact completion of the discovered
 selection. New packages and tests need no allowlist update. `make test-shard` reproduces one matrix
@@ -41,17 +58,6 @@ exceeding that limit fails the shard and stops its process group while preservin
 read. `ci-test-summary.jq` summarizes the retained Go JSON events. Partition, completeness, parser and
 small offline Go composition contracts run with `make test-ci-tools`; the Go fixture exercises every
 matrix entry without rebuilding the product suite.
-
-`go run ./internal/checkstatus BASE [HEAD]` backs the rule that validation status lives in the
-[reconciliation ledger](../docs/adr/reconciliation/README.md). It fails when a Markdown line added since the
-merge base, outside the ledger directory and `docs/evidence/`, matches one of a fixed list of status phrases
-taken from fixed review findings. Other phrasings pass, it cannot judge whether a sentence is true, and it
-ignores text already in the tree. Each finding names the owner's `adr-NN.md` ledger file when the file, or the
-matched paragraph or list item, cites an ADR, and the ledger index otherwise. The Merge Gate runs it on every
-pull request against the PR's base and head. `make status-restated-check` runs it locally against
-`origin/main` and the working tree, including uncommitted and untracked files; set `STATUS_BASE` when
-`origin/main` is not your base, and `STATUS_HEAD` to check a commit instead. For a deliberate exception, add
-`<!-- status-ok: reason -->` to the matched line; an escape without a reason is itself a finding.
 
 ## NVKE hardware E2E
 
@@ -232,6 +238,22 @@ committed Plans and manifests, so a new bundle must enter the same image-access 
 The inventory `runtime` flag selects runtime admission only for checks. Writes regenerate the reviewed
 baseline without freezing dispatch-time source heads; the Environment owns runtime policy.
 
+`gate-plan-identities.sh BASE_SHA` reports each maintained Plan's recomputed identity before and after
+a change. The gate selects the pull-request base, merge-group base or push predecessor. A dispatch or
+initial push without a baseline labels that side unavailable. The script reads an archived baseline's
+frozen records with the current CLI; it never executes baseline code. Added and removed inventory entries
+are explicit. A baseline predating the inventory or an unreadable baseline Plan is labeled unavailable
+and does not fail the report. The checked-out commit may be GitHub's synthetic merge commit. Current-side
+read failures still fail the script, but the workflow treats the entire identity report as informational:
+report failures remain visible in diagnostics and never change the generated-file drift verdict.
+The drift job retains the independently reconstructed navigation index as `merge-gate-plan-index` for
+seven days. Diagnostics run after an attempted drift check, including a failed check, and cannot turn a
+red drift result green. An index from a failed check may omit missing owners and grants no completeness
+or execution authority. Hosted producer Run attachments remain a separate follow-up.
+`make plan-index-check` runs the same required reconstruction locally and in the gate; `make ci-check`
+includes it. `PLAN_INDEX_OUTPUT` optionally retains the completed JSON through a staged rename;
+without it the check discards descriptive output.
+
 For repository pipeline changes, `make pipeline-dev-run PIPELINE_DEV_REPO=owner/repo` checks the generated
 development bundle and calls `pipeline-dev.sh`. The helper requires a clean named branch matching the
 remote commit and an active registered `nvkr-dev.yml`, then dispatches that branch explicitly. It performs
@@ -266,8 +288,7 @@ It prepares fresh local keys, a Plan-bound demo policy, pinned cosign, scratch a
 loopback registry, then stops that registry after qualification while retaining data and evidence.
 See [local qualification setup](../docs/local-development.md#qualify-local-artifacts)
 for prerequisites and the advanced explicit setup/stop commands.
-See [reconciliation](../docs/adr/reconciliation/README.md) for recorded runtime results;
-the reduced flow has not passed a new clean-machine end-to-end run. This is not
+The reduced flow has not passed a new clean-machine end-to-end run. This is not
 a [full source-built distribution](../docs/full-nvke-source-build.md).
 
 ```sh
@@ -280,7 +301,7 @@ NVKE_LOCAL_CLONE=/path/to/nvke scripts/demo-m1-local.sh
 ```
 
 `demo-m1-local.sh` generates and checks its three-output GitHub bundle in a fresh temporary directory,
-whose path it prints for inspection. The repository's committed bundle selects the 83-output NVKE composite.
+whose path it prints for inspection. The repository's committed bundle selects the 66-output NVKE composite.
 The local walkthrough publishes to its loopback registry using dry-run signing. Local attempts are immutable and
 `unqualified-local-execution`; plans remain `static-unqualified`. See the
 [M1 walkthrough and acceptance limits](../demos/m1-local.md).

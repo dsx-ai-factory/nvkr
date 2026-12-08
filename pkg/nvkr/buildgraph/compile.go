@@ -15,8 +15,10 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/inventoryidentity"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sourceinput"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/target"
 )
 
@@ -27,7 +29,7 @@ import (
 // artifact producers (NVKR-FR-BLD-001, NVKR-FR-BLD-006). Tier-4 exclusions are never
 // emitted as build nodes (NVKR-FR-RC-026).
 func Compile(r *Resolved) (*ir.Graph, error) {
-	return compile(r, nil)
+	return compile(r, nil, nil)
 }
 
 // CompileForHostPlatforms lowers a resolved graph after the factory has selected
@@ -35,10 +37,22 @@ func Compile(r *Resolved) (*ir.Graph, error) {
 // which digest-pinned VM toolchain enters Build identity; the guest/output
 // platform remains Graph.Platform and node.Platform.
 func CompileForHostPlatforms(r *Resolved, vmHosts map[string]execution.HostPlatform) (*ir.Graph, error) {
-	return compile(r, vmHosts)
+	return compile(r, vmHosts, nil)
 }
 
-func compile(r *Resolved, vmHosts map[string]execution.HostPlatform) (*ir.Graph, error) {
+// CompileForRuntimeProducers lowers compiler-selected internal runtime identities.
+// Missing selections fail before a partial graph can be returned.
+func CompileForRuntimeProducers(r *Resolved, vmHosts map[string]execution.HostPlatform, runtimes map[string]ir.RuntimeProducer) (*ir.Graph, error) {
+	return compile(r, vmHosts, nil, runtimes)
+}
+
+// CompileWithInventories binds exact named package requirements selected by the Run.
+// Bindings are descriptions: the factory authenticates them against every output.
+func CompileWithInventories(r *Resolved, vmHosts map[string]execution.HostPlatform, inventories map[string]*inventoryidentity.ProducerBinding, runtimeSelections ...map[string]ir.RuntimeProducer) (*ir.Graph, error) {
+	return compile(r, vmHosts, inventories, runtimeSelections...)
+}
+
+func compile(r *Resolved, vmHosts map[string]execution.HostPlatform, inventories map[string]*inventoryidentity.ProducerBinding, runtimeSelections ...map[string]ir.RuntimeProducer) (*ir.Graph, error) {
 	if r == nil {
 		return nil, e.New(e.CodeInvalidCatalog, "cannot compile a nil resolved output")
 	}
@@ -82,11 +96,39 @@ func compile(r *Resolved, vmHosts map[string]execution.HostPlatform) (*ir.Graph,
 	for _, component := range r.Components {
 		components[component.Name] = component
 	}
+	for name := range inventories {
+		if components[name].BuilderType != catalog.BuilderReleaseInventory {
+			return nil, e.New(e.CodeInvalidCatalog, "inventory binding names unselected or non-inventory producer %q", name)
+		}
+	}
 	if err := rejectUnsupportedMaterialTransports(r.Components, components); err != nil {
 		return nil, err
 	}
 
 	for _, nc := range r.Components {
+		if nc.BuilderType == catalog.BuilderReleaseInventory {
+			binding := inventories[nc.Name]
+			if binding == nil {
+				return nil, e.New(e.CodeEngineCapability, "inventory producer %q requires a publication-bound Run", nc.Name)
+			}
+			if err := binding.Validate(); err != nil {
+				return nil, err
+			}
+			if binding.Schema != nc.Schema || len(binding.Inputs) != len(nc.Materials) {
+				return nil, e.New(e.CodeInvalidCatalog, "inventory producer %q changes its declared materials", nc.Name)
+			}
+			for _, input := range binding.Inputs {
+				if nc.Materials[input.Name] != input.Output {
+					return nil, e.New(e.CodeInvalidCatalog, "inventory producer %q substitutes material %q", nc.Name, input.Name)
+				}
+			}
+			id := "build-" + nc.Name
+			verifyNeeds = append(verifyNeeds, id)
+			g.Nodes = append(g.Nodes, ir.Node{ID: id, Kind: ir.KindBuild, Component: nc.Name,
+				BuilderType: ir.BuilderReleaseInventory, Platform: r.Platform, Network: ir.NetworkNone,
+				OutputType: ir.OutputFile, ArtifactPath: nc.ArtifactPath, Inventory: binding.Clone()})
+			continue
+		}
 		// Prebuilt (no-compile) lane: one pull node acquires a pinned, content-addressed
 		// artifact — no fetch, no toolchain, no build. Its Digest is the reproducibility
 		// pin (part of buildDigest); the runner verifies the acquired bytes against it.
@@ -153,6 +195,16 @@ func compile(r *Resolved, vmHosts map[string]execution.HostPlatform) (*ir.Graph,
 			if err != nil {
 				return nil, err
 			}
+			if nc.ToolchainTool != "" {
+				if len(runtimeSelections) != 1 {
+					return nil, e.New(e.CodeEngineCapability, "pinned tool %q requires a selected Run-built runtime", nc.Name)
+				}
+				producer, ok := runtimeSelections[0][nc.ToolchainTool]
+				if !ok || producer.Name != nc.ToolchainTool || producer.Platform != r.Platform {
+					return nil, e.New(e.CodeEngineCapability, "pinned tool %q lacks its native runtime producer", nc.Name)
+				}
+				node.ToolchainProducer = &producer
+			}
 			verifyNeeds = append(verifyNeeds, node.ID)
 			g.Nodes = append(g.Nodes, node)
 			continue
@@ -191,7 +243,7 @@ func compile(r *Resolved, vmHosts map[string]execution.HostPlatform) (*ir.Graph,
 		} else if t, ok := nc.ToolchainImages[toolchainArch]; ok {
 			vendorImage = t
 		}
-		if vendorImage == "" {
+		if vendorImage == "" && nc.ToolchainTool == "" {
 			return nil, e.New(e.CodeUnpinnedSource,
 				"component %q has no toolchain pin for execution architecture %q", nc.Name, toolchainArch)
 		}
@@ -208,11 +260,16 @@ func compile(r *Resolved, vmHosts map[string]execution.HostPlatform) (*ir.Graph,
 		// and node ID. Two components may intentionally use the same repo+commit with
 		// different vendoring commands/images; letting those closures collide would
 		// mutate shared input state and make dependency selection order-dependent.
+		preparationDigest, err := sourceinput.Digest(nc.SourcePreparation)
+		if err != nil {
+			return nil, err
+		}
 		sourceIdentity, err := canonical.Digest(canonical.KindSourceInput, struct {
-			Commit           string `json:"commit"`
-			TreeHash         string `json:"treeHash"`
-			VendorSpecDigest string `json:"vendorSpecDigest"`
-		}{Commit: nc.Commit, TreeHash: nc.TreeHash, VendorSpecDigest: vendorSpecDigest})
+			Commit            string `json:"commit"`
+			TreeHash          string `json:"treeHash"`
+			VendorSpecDigest  string `json:"vendorSpecDigest"`
+			PreparationDigest string `json:"preparationDigest,omitempty"`
+		}{Commit: nc.Commit, TreeHash: nc.TreeHash, VendorSpecDigest: vendorSpecDigest, PreparationDigest: preparationDigest})
 		if err != nil {
 			return nil, e.Wrap(e.CodeInvalidCatalog, err, "component %q source identity", nc.Name)
 		}
@@ -230,16 +287,18 @@ func compile(r *Resolved, vmHosts map[string]execution.HostPlatform) (*ir.Graph,
 			fid = "fetch-" + dest
 			fetchByKey[key] = fid
 			g.Nodes = append(g.Nodes, ir.Node{
-				ID:               fid,
-				Kind:             ir.KindFetch,
-				Network:          ir.NetworkDefault,
-				Repo:             nc.Repo,
-				Commit:           nc.Commit,
-				TreeHash:         nc.TreeHash,
-				Dest:             dest,
-				VendorCmd:        vendorCommand,
-				VendorImage:      vendorImage,
-				VendorSpecDigest: vendorSpecDigest,
+				ID:                      fid,
+				Kind:                    ir.KindFetch,
+				Network:                 ir.NetworkDefault,
+				Repo:                    nc.Repo,
+				Commit:                  nc.Commit,
+				TreeHash:                nc.TreeHash,
+				Dest:                    dest,
+				VendorCmd:               vendorCommand,
+				VendorImage:             vendorImage,
+				VendorSpecDigest:        vendorSpecDigest,
+				SourcePreparation:       sourceinput.Clone(nc.SourcePreparation),
+				SourcePreparationDigest: preparationDigest,
 			})
 		}
 		bid := "build-" + nc.Name
@@ -304,36 +363,47 @@ func compile(r *Resolved, vmHosts map[string]execution.HostPlatform) (*ir.Graph,
 			packer = packerConfig(nc.Packer)
 		}
 		g.Nodes = append(g.Nodes, ir.Node{
-			ID:                bid,
-			Kind:              ir.KindBuild,
-			Needs:             needs,
-			Requirements:      execution.Clone(nc.BuildRequirements),
-			Component:         nc.Name,
-			BuilderType:       builderType,
-			FlakeRef:          flakeRef,
-			FlakeOutput:       flakeOutput,
-			FlakeLockDigest:   flakeLock,
-			Toolchain:         toolchain,
-			ToolchainPlatform: toolchainPlatform,
-			Platform:          r.Platform,
-			Network:           buildNetwork,
-			Env:               env,
-			Patches:           patchRefs(nc.Patches),
-			Command:           command,
-			Workdir:           workdir,
-			SourceDest:        dest,
-			SourceCommit:      nc.Commit,
-			SourceTreeHash:    nc.TreeHash,
-			VendorSpecDigest:  vendorSpecDigest,
-			SourceReadOnly:    sourceReadOnly,
-			WriteDir:          writeDir,
-			Disk:              disk,
-			Packer:            packer,
-			Materials:         materials,
-			OutputType:        nc.OutputType,
-			ArtifactPath:      renderArch(nc.ArtifactPath, arch),
-			Version:           catalog.NormalizeVersion(nc.Tag),
+			ID:                      bid,
+			Kind:                    ir.KindBuild,
+			Needs:                   needs,
+			Requirements:            execution.Clone(nc.BuildRequirements),
+			Component:               nc.Name,
+			BuilderType:             builderType,
+			FlakeRef:                flakeRef,
+			FlakeOutput:             flakeOutput,
+			FlakeLockDigest:         flakeLock,
+			Toolchain:               toolchain,
+			ToolchainPlatform:       toolchainPlatform,
+			Platform:                r.Platform,
+			Network:                 buildNetwork,
+			Env:                     env,
+			Patches:                 patchRefs(nc.Patches),
+			Command:                 command,
+			Workdir:                 workdir,
+			SourceDest:              dest,
+			SourceCommit:            nc.Commit,
+			SourceTreeHash:          nc.TreeHash,
+			VendorSpecDigest:        vendorSpecDigest,
+			SourcePreparationDigest: preparationDigest,
+			SourceReadOnly:          sourceReadOnly,
+			WriteDir:                writeDir,
+			Disk:                    disk,
+			Packer:                  packer,
+			Materials:               materials,
+			OutputType:              nc.OutputType,
+			ArtifactPath:            renderArch(nc.ArtifactPath, arch),
+			Version:                 catalog.NormalizeVersion(nc.Tag),
 		})
+		if nc.ToolchainTool != "" {
+			if len(runtimeSelections) != 1 {
+				return nil, e.New(e.CodeEngineCapability, "source producer %q requires a selected Run-built runtime", nc.Name)
+			}
+			producer, ok := runtimeSelections[0][nc.ToolchainTool]
+			if !ok || producer.Name != nc.ToolchainTool || producer.Platform != r.Platform {
+				return nil, e.New(e.CodeEngineCapability, "source producer %q lacks its native runtime producer", nc.Name)
+			}
+			g.Nodes[len(g.Nodes)-1].ToolchainProducer = &producer
+		}
 	}
 
 	sort.Strings(verifyNeeds)
@@ -380,6 +450,9 @@ func vmRequiresKVM(requirements *execution.Requirements) bool {
 }
 
 func materialBindings(component catalog.NamedComponent, components map[string]catalog.NamedComponent) []ir.MaterialBinding {
+	if component.BuilderType == catalog.BuilderReleaseInventory {
+		return nil
+	}
 	if len(component.Materials) == 0 {
 		return nil
 	}

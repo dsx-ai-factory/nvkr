@@ -103,9 +103,7 @@ On native Linux, `run qualify-local` verifies every output of a completed captur
 its build evidence, and checks each selected native tool's version in isolation. Separate keys sign the
 tool-check report and qualification statement. It then publishes artifacts and signed evidence, downloads
 the complete set again and independently verifies the bytes, saved inputs and signatures.
-Its result remains `unqualified-local-execution`. A recorded 2026-10-16 native ARM64 run passed for
-29 outputs and 10 delivered tools. Exact artifact references and remaining checks are tracked in
-[reconciliation](adr/reconciliation/m3-mvp-scope-and-acceptance-boundary.md#local-qualification-demo).
+Its result remains `unqualified-local-execution`.
 
 For a new complete demo, add `--qualify-local` to the normal native Linux ARM64 command:
 
@@ -152,7 +150,7 @@ run:
   out: /native/first-all-deployment
 ```
 
-Setup downloads cosign v3.1.3 over HTTPS and checks its maintained ARM64 byte digest before executing
+Setup downloads cosign v3.1.6 over HTTPS and checks its maintained ARM64 byte digest before executing
 it, generates three fresh passwordless local keys, writes a public policy bound to the prepared Plan,
 recompiles the inputs and runs signing preflight, pulls the pinned smoke and registry images, and starts
 a dedicated registry on a dynamically allocated loopback port. Its fixed demo profile covers the exact
@@ -254,8 +252,8 @@ completed workspace as a clean relative path under `.nvkr/`, as required by fact
 ```sh
 mkdir -p .nvkr/qualification
 bin/nvkr run qualify-local \
-  --workspace .nvkr/runs/first-all \
-  --policy local-qualification.json \
+  --run .nvkr/runs/first-all \
+  --qualification-policy local-qualification.json \
   --builder-key /secure/local-builder.key \
   --smoke-key /secure/local-smoke.key \
   --qualifier-key /secure/local-qualifier.key \
@@ -267,7 +265,8 @@ bin/nvkr run qualify-local \
 ```
 
 Authenticated registries use `NVKR_REGISTRY_USER` and `NVKR_REGISTRY_PASSWORD`; explicit anonymous
-access rejects those credentials when present. The command emits one canonical JSON result on stdout.
+access rejects those credentials when present. The command emits one canonical JSON result on stdout in the default plain mode.
+`--workspace` remains a deprecated alias of `--run`.
 `passed` requires signing, smoke, complete registry read-back and cleanup. A failure may leave signed
 evidence or remote artifacts; the result lists attempted references without claiming their acceptance.
 Use a new evidence destination for a retry. This command does not provision a tenant; the configured
@@ -323,8 +322,9 @@ bash scripts/nvke-full-arm64-local.sh first-tools 1 tools
 ```
 
 The bundle contains Linux ARM64 Helm 4.2.4, kubectl 1.36.0, clusterctl 1.13.6,
-ORAS 1.3.3 and Kind 0.32.0, matching
-[NVKE's pinned installer declarations](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/make/tool-versions.mk).
+ORAS 1.3.6 and Kind 0.32.0. NVKR advances ORAS for the security refresh;
+[NVKE's pinned installer declarations](https://github.com/dsx-ai-factory/nvke/blob/2cfd00081b468d85a4894ec17e9deac13c9d8169/make/tool-versions.mk)
+still select ORAS 1.3.3, so the bundle does not promise exact version parity.
 See [catalog producers](../inputs/catalogs/tools/registry.yaml)
 and generated pins for exact commits, compiler and preparation instructions.
 
@@ -382,7 +382,7 @@ For tight edit loops use NVKE's own Make/tests. To test NVKR packaging, commit y
 change in a dedicated NVKE clone and pin the changed producer. `NVKE_LOCAL_CLONE`
 changes transport only; it does not follow your branch or include dirty files.
 
-For the retained CLI example, start from its `v0.23.0` baseline.
+For the retained CLI example, start from its `v0.24.0` baseline.
 Use native `nvkr` built with the repository's pinned Go:
 
 ```sh
@@ -409,5 +409,4 @@ repinning. Copy shared catalogs before experimenting with controller/OS changes.
 
 Unit/contract tests do not prove clean-machine setup, a fresh complete E2E run,
 full-source membership, a complete disk smoke or qualification. Require terminal
-Run records and real consumer checks for your own invocation. Current limits
-belong in [reconciliation](adr/reconciliation/README.md), not a second quickstart.
+Run records and real consumer checks for your own invocation.

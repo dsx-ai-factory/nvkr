@@ -14,13 +14,21 @@ import (
 type TestOutput = testresults.Output
 type ValidationOptions = lifecycle.QualificationRuntimeOptions
 
-// Validate delegates profile admission, source authentication and diagnostic
+// Test delegates profile admission, source authentication and diagnostic
 // execution. An empty name selects configured checks; outputs grant no authority.
-func (c *Client) Validate(ctx context.Context, checkName, configPath string, options ValidationOptions) ([]TestOutput, error) {
+func (c *Client) Test(ctx context.Context, checkName, configPath string, options ValidationOptions) ([]TestOutput, error) {
 	if err := c.ready(ctx, "diagnostic validation"); err != nil {
 		return nil, err
 	}
 	return validation.RunFiles(ctx, checkName, configPath, options)
+}
+
+// Validate runs the same diagnostic checks as Test.
+//
+// Deprecated: Use Test. Validate remains available for two minor releases
+// after Test ships, under ADR-17's compatibility window.
+func (c *Client) Validate(ctx context.Context, checkName, configPath string, options ValidationOptions) ([]TestOutput, error) {
+	return c.Test(ctx, checkName, configPath, options)
 }
 
 // ValidatorDescription, ValidatorInvocation and ValidatorRuntime are provisional
@@ -51,6 +59,23 @@ func (c *Client) DescribeValidator(ctx context.Context, catalog, id string) (Val
 		return ValidatorDescription{}, err
 	}
 	return registrations.Describe(id)
+}
+
+// ValidationRequest, ValidationBuildRequest and ValidationResult are
+// provisional diagnostic surfaces. A ValidationResult is a description, not
+// evidence: it grants no qualification or release authority.
+type ValidationRequest = validation.Request
+type ValidationBuildRequest = validation.BuildRequest
+type ValidationResult = validation.Result
+
+// RunValidators binds selected registrations to an existing or newly built
+// local Run and executes them in order. It returns no result when the
+// invocation is refused or its build fails.
+func (c *Client) RunValidators(ctx context.Context, request ValidationRequest) (*ValidationResult, error) {
+	if err := c.ready(ctx, "validator execution"); err != nil {
+		return nil, err
+	}
+	return validation.Run(ctx, request)
 }
 
 // PrepareValidatorProfile freezes a versioned local diagnostic selection before work.

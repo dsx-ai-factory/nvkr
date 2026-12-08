@@ -70,7 +70,7 @@ func admitCompositeEnvironment(environment authored.Environment) error {
 }
 
 // checkCrossMemberProducers enforces ADR-26 §3 on every composite Plan
-// validation: outputs of different members that select one (component,
+// validation: outputs and internal tools of different members selecting one (component,
 // platform) must resolve the identical effective producer unless the composite
 // declares both members as variants of that component. Variants inside one
 // member keep ADR-11 semantics.
@@ -80,11 +80,20 @@ func checkCrossMemberProducers(plan Plan, record *CompositionRecord) error {
 		bytes  []byte
 	}
 	seen := map[string][]producer{}
+	// Record validation binds every attribution to a member or an explicit
+	// composite-owned declaration. An empty member is an owner, not an omission.
+	owners := make(map[string]string, len(record.Outputs))
+	for _, attribution := range record.Outputs {
+		owners[attribution.Output] = attribution.Member
+	}
 	for _, build := range plan.Builds {
 		output, _, _ := strings.Cut(build.Name, "/")
-		member, ok := record.MemberOf(output)
+		member, ok := owners[output]
+		if tool, internal := strings.CutPrefix(build.Name, "internal/"); internal && !strings.Contains(tool, "/") {
+			member, ok = record.InternalToolMemberOf(tool)
+		}
 		if !ok {
-			return e.New(e.CodeUnverifiedRef, "native build %q has no attributed output", build.Name)
+			return e.New(e.CodeUnverifiedRef, "native build %q has no attributed member", build.Name)
 		}
 		for _, component := range build.ResolvedComponents {
 			resolved, err := canonical.Marshal(component)

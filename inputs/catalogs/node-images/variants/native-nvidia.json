@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-native-arm64-nvidia",
-  "requiresCatalogDigest": "sha256:7530654a7a231392fee069f0d78e0289c8024b1998e376446baad82282c94ae1",
+  "requiresCatalogDigest": "sha256:a557434be2dfe55304b854197832929c3cd3295719741f3b18ec9239c588f981",
   "components": {
     "nvke-cni-ovn": {
       "component": {
@@ -17,8 +17,8 @@
         "commit": "8af51273d52dfa07454435d18d37230e582d797a",
         "treeHash": "c4a54b0b3b615e5bd6df2d591451d7ab03dffc08",
         "toolchainImages": {
-          "amd64": "docker.io/library/golang@sha256:8aa2821993207ae840ce09e4223217efcd14e01f71525db734faf4232bd59999",
-          "arm64": "docker.io/library/golang@sha256:288557fbc328e4ef9a78bae2eb44f24447029ff08667be883d79eeaa9029cf0c"
+          "amd64": "docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5",
+          "arm64": "docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5"
         },
         "outputType": "tarball",
         "buildCommand": [
@@ -54,7 +54,7 @@
             "content": "diff --git a/dist/images/Dockerfile.ubuntu.nv b/dist/images/Dockerfile.ubuntu.nv\n--- a/dist/images/Dockerfile.ubuntu.nv\n+++ b/dist/images/Dockerfile.ubuntu.nv\n@@ -23,4 +23,5 @@ ARG TARGETARCH\n # Each package source is selected independently. Only Artifactory needs a secret.\n COPY dist/images/install-ovn-ovs.sh /tmp/install-ovn-ovs.sh\n RUN --mount=type=secret,id=artifactory_cert \\\n+    --mount=type=bind,source=dist/images/nvkr-apt-get,target=/usr/local/bin/apt-get \\\n     sh /tmp/install-ovn-ovs.sh \u0026\u0026 rm /tmp/install-ovn-ovs.sh\n@@ -28,5 +29,6 @@\n COPY dist/images/install-kubectl.sh /tmp/install-kubectl.sh\n-RUN DEBIAN_FRONTEND=noninteractive apt-get update \\\n+RUN --mount=type=bind,source=dist/images/nvkr-apt-get,target=/usr/local/bin/apt-get \\\n+    DEBIAN_FRONTEND=noninteractive apt-get update \\\n \u0026\u0026 apt-get install -y --no-install-recommends gpg netcat-traditional net-tools nftables iptables iproute2 iputils-arping ncat dnsutils socat \\\n \u0026\u0026 sh /tmp/install-kubectl.sh \u0026\u0026 rm /tmp/install-kubectl.sh \\\n \u0026\u0026 apt-get autoremove -y \\\ndiff --git a/dist/images/nvkr-apt-get b/dist/images/nvkr-apt-get\nnew file mode 100755\n--- /dev/null\n+++ b/dist/images/nvkr-apt-get\n@@ -0,0 +1,25 @@\n+#!/bin/sh\n+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION \u0026 AFFILIATES. All rights reserved.\n+# SPDX-License-Identifier: Apache-2.0\n+set -eu\n+\n+# Build-only bind mount: keep the upstream repositories, versions and trust checks.\n+# Acquire retries cover transient fetches; whole-command retries also cover HTTP\n+# 520, which APT does not classify as transient. Never accept partial index updates.\n+attempt=1\n+while :; do\n+    if /usr/bin/apt-get -o Acquire::Retries=3 \\\n+        -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 \\\n+        -o APT::Update::Error-Mode=any \"$@\"; then\n+        exit 0\n+    else\n+        status=$?\n+    fi\n+    if [ \"$attempt\" -ge 3 ]; then\n+        exit \"$status\"\n+    fi\n+    delay=$((attempt * 5))\n+    printf 'apt-get failed (exit %s); retry %s/3 in %ss\\n' \"$status\" \"$((attempt + 1))\" \"$delay\" \u003e\u00262\n+    sleep \"$delay\"\n+    attempt=$((attempt + 1))\n+done\n"
           }
         ],
-        "toolchainImage": "moby/buildkit@sha256:80b15f0735e87bab7bf59ec4d695dfb4a7cfb25521cf56dc75d6f256285b63ef",
+        "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
         "outputType": "oci-image",
         "buildCommand": [
           "sh",
@@ -120,8 +120,8 @@
         "commit": "8af51273d52dfa07454435d18d37230e582d797a",
         "treeHash": "c4a54b0b3b615e5bd6df2d591451d7ab03dffc08",
         "toolchainImages": {
-          "amd64": "docker.io/library/golang@sha256:e114385c58e7280d2f56d6cf374219dda33fef8eb77f72e9f290ccae6160bd90",
-          "arm64": "docker.io/library/golang@sha256:27da97ffaed4bbb1263c44a8e423a72a1547830ee14a70fdb0cef3f6268a1b8b"
+          "amd64": "docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34",
+          "arm64": "docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34"
         },
         "outputType": "tarball",
         "buildCommand": [

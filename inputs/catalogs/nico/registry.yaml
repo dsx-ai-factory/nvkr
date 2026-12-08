@@ -40,8 +40,16 @@ components:
   nico-core-image:
     fromSource: true
     source: nico
+    # Bound cold-build Cargo concurrency and temporarily use the release profile's
+    # debug setting from Cargo.toml (line-tables-only) instead of the release
+    # containers' full-debug override, until large-artifact support lands.
+    patches:
+      - name: patches/core-cargo-jobs.patch
+        sha256: sha256:82b6e4b1f8d54ae897dc2a743842829720bfcfcd599b5418056c231c8169e426
+      - name: patches/core-release-debug.patch
+        sha256: sha256:fc2ddd99c29565540db2b9c29497b6293a31cdfe41acbe964e205e67579c44a0
     builderType: buildkit-rootless
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     artifactPath: bin/nico-core-{{.Arch}}.oci.tar
     writeDir: bin
     platforms: [linux/amd64, linux/arm64]
@@ -103,7 +111,7 @@ components:
     fromSource: true
     source: nico
     builderType: buildkit-rootless
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     artifactPath: bin/nico-flow-{{.Arch}}.oci.tar
     writeDir: bin
     platforms: [linux/amd64, linux/arm64]
@@ -128,3 +136,20 @@ sources:
     repo: https://github.com/dsx-ai-factory/infra-controller
     constraint: v2.3.0
     toolchainImage: alpine/helm@sha256:a6cf54599ccb99d90cf0712b30f03fdb3cab062e6b94e0418cc4db7e8a1464b2
+    submodules:
+      helm-prereqs/doca-platform: nico-doca-platform
+      helm-prereqs/nv-rms: nico-nv-rms
+      pxe/ipxe/upstream: nico-ipxe
+      pxe/mkosi: nico-mkosi
+  nico-doca-platform:
+    repo: https://github.com/NVIDIA/doca-platform.git
+    submodules:
+      third_party/forked/nvidia-external-attacher/external-attacher: nico-csi-external-attacher
+  nico-csi-external-attacher:
+    repo: https://github.com/kubernetes-csi/external-attacher.git
+  nico-nv-rms:
+    repo: https://github.com/dsx-ai-factory/nv-rms.git
+  nico-ipxe:
+    repo: https://github.com/ipxe/ipxe.git
+  nico-mkosi:
+    repo: https://github.com/systemd/mkosi.git

@@ -13,12 +13,11 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"sigs.k8s.io/yaml"
 )
 
 // These are maintained-input regression tests, not special engine requirements
-// for CAPNICo, NKTP, profiles or customer catalogs. Producers use generic routes.
+// for CAPNICo, profiles or customer catalogs. Producers use generic routes.
 func TestMaintainedNVKEAdditionalReleaseComponents(t *testing.T) {
 	const root = "../../../inputs/definitions/nvke"
 	cat, err := catalog.LoadContext(t.Context(), catalog.Dir(filepath.Join(root, "../../catalogs/nvke")))
@@ -38,21 +37,14 @@ func TestMaintainedNVKEAdditionalReleaseComponents(t *testing.T) {
 	}{
 		{"capnico-controller", "capnico-controller"},
 		{"nico-reference-profiles-fixture", "nvke-nico-reference-profiles"},
-		{"nktp", "nktp-chart-release"},
 		{"capi-controller-image", "capi-controller-image"},
 		{"capi-kubeadm-bootstrap-image", "capi-kubeadm-bootstrap-image"},
 		{"capi-kubeadm-control-plane-image", "capi-kubeadm-control-plane-image"},
 		{"cert-manager-cainjector-image", "cert-manager-cainjector-image"},
+		{"cert-manager-acmesolver-image", "cert-manager-acmesolver-image"},
+		{"cert-manager-startupapicheck-image", "cert-manager-startupapicheck-image"},
 		{"cert-manager-controller-image", "cert-manager-controller-image"},
 		{"cert-manager-webhook-image", "cert-manager-webhook-image"},
-		{"nktp-collector-image", "nktp-collector-image"},
-		{"nktp-kube-state-metrics-image", "nktp-kube-state-metrics-image"},
-		{"nktp-kubectl-image", "nktp-kubectl-image"},
-		{"nktp-lgtm-image", "nktp-lgtm-image"},
-		{"nktp-metrics-server-image", "nktp-metrics-server-image"},
-		{"nktp-node-exporter-image", "nktp-node-exporter-image"},
-		{"nktp-operator-image", "nktp-operator-image"},
-		{"nktp-target-allocator-image", "nktp-target-allocator-image"},
 	}
 	for _, row := range rows {
 		if _, ok := cat.Components[row.component]; !ok {
@@ -66,11 +58,7 @@ func TestMaintainedNVKEAdditionalReleaseComponents(t *testing.T) {
 				!slices.Equal(output.Components, []string{row.component}) {
 				t.Fatal("maintained output does not select its exact producer")
 			}
-			if row.output == "nktp" {
-				if output.Format != definition.OutputHelm || output.Platform != "linux/amd64" {
-					t.Fatal("NKTP must be one architecture-independent Helm artifact")
-				}
-			} else if cat.Components[row.component].Prebuilt != nil {
+			if strings.HasPrefix(row.output, "capi-") {
 				arm, ok := outputs[row.output+"-arm64"]
 				if !ok || output.Format != definition.OutputOCI || output.Platform != "linux/amd64" ||
 					arm.Format != definition.OutputOCI || arm.Platform != "linux/arm64" || arm.Catalog != nil || !slices.Equal(arm.Components, output.Components) {
@@ -99,12 +87,6 @@ func TestMaintainedNVKEAdditionalReleaseComponents(t *testing.T) {
 					if component.Prebuilt != nil {
 						if component.Prebuilt.ImageParentDigest == "" || len(component.Prebuilt.Digests) != 2 {
 							t.Fatal("acquired image must bind its parent and both native subjects")
-						}
-					} else if row.output == "nktp" {
-						for _, node := range graph.Nodes {
-							if node.Kind == ir.KindBuild && node.Network != ir.NetworkNone {
-								t.Fatal("NKTP packaging must consume the verified closure offline")
-							}
 						}
 					}
 				})

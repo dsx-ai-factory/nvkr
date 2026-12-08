@@ -5,11 +5,25 @@ publication routes before executing a Run. These read-only views explain the com
 its changes. They do not observe output bytes, verify a release, or authorize execution.
 
 The Plan in `.github/nvkr-run-nvke/plan.json` is a small index into the repository's shared `.github/nvkr-plan-store/`.
-Start with the store's `index.json` to find catalogs, target steps, outputs and scripts by name and see which bundles share each variant.
-The v3 tree omits the artifact graph and records its typed `graphDigest` in the root. Loading derives the
-graph from the verified stored inputs and checks that digest and the complete Plan identity. Use `run graph`
-below to inspect the complete graph; packed Plan exports retain it unchanged.
-The [generated tree guide](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/generated-plan-tree.md) traces workflow job comments through the shared `index.json` to exact producer commands and explains the CI adapter boundary.
+Run `nvkr run index --root .` to find catalogs, target steps, outputs and scripts by name and see which
+bundles share each variant. This descriptive JSON is reconstructed on demand; no navigation index is committed.
+The root must contain `.github`: an existing empty directory yields an empty index, while a missing directory fails.
+The command reads owning manifests, frozen records and workflows without resolving catalogs,
+rendering workflows, reading the stored index, or writing repository files. It emits JSON only;
+redirect it outside the generated directories to save a copy. The view checks the manifest-owned Plan,
+shared Plan-store records and current-format workflow files it reads. For these inputs, missing files,
+unsafe paths or modes, and mismatches against legacy member hashes or content-addressed names fail before output.
+The index does not compare a v1 manifest's whole-Plan digest; use `nvkr run plan` for that identity check.
+A path-only v2 manifest cannot detect every internally consistent edit to stable-path records or workflows;
+the byte-exact regeneration check detects that drift. Use that check for legacy partition children and
+other generated members, including action files. A safe bundle directory with no manifest is omitted.
+This view grants no execution authority and does not replace the generated-file drift check.
+Do not run index inspection concurrently with generation in the same checkout: it reads manifests
+and their records in separate passes and does not provide a transactional snapshot.
+The v4 tree omits the artifact graph and its digest. Loading derives the graph from the admitted stored
+inputs and computes the complete Plan identity. Legacy v3 roots and v1 manifests retain their stored
+digest checks. Use `run graph` below to inspect the complete graph; packed Plan exports retain it unchanged.
+The [generated tree guide](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/generated-plan-tree.md) traces workflow jobs through on-demand navigation to exact producer commands and explains the CI adapter boundary.
 Loading verifies the frozen objects and reconstructs the canonical Plan under [ADR-21's storage contract](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0021-generated-pipeline-maintenance-and-lifecycle.md#1-the-emitted-pipeline-is-a-generated-artifact-not-an-owned-scaffold). Keep human views
 outside `.github/nvkr-run-nvke/`: that directory admits only manifest-owned generated files. Inspection never
 updates the Plan or its ownership manifest.
@@ -27,7 +41,9 @@ The text view lists required output slots and Build Digests, every producer inst
 and each stored producer field in sorted order. This includes source and vendor pins, patch order, environment
 values, build/prepare argv, Nix flake inputs, Packer/material inputs and artifact paths when present. It also
 lists artifact operations and publication routes. Nonprinting characters are escaped for display. `--pretty` shows every stored field as indented JSON; it is a display view and is rejected as a
-canonical Plan input. `--json` emits the exact canonical Plan bytes, with no appended newline.
+canonical Plan input. `--format text --pretty` is a usage error; use `--pretty` alone or
+`--format json --pretty` for the indented display view. `--format json` emits the exact canonical Plan
+bytes, with no appended newline.
 
 The same views can compile authored inputs directly:
 
@@ -39,7 +55,7 @@ nvkr run plan \
 
 Use either `--plan` or the pair `--definition` and `--environment`. Compilation can need access to pinned
 Git objects for catalog pin-set revalidation. Reading an existing generated Plan needs its bundle index, its manifest and the store objects that manifest lists;
-a packed Plan exported with `--json` needs only that one file.
+a packed Plan exported with `--format json` needs only that one file.
 Readers require the current schema, canonical bytes, safe bounded regular files, and complete graph and
 binding validation. Invalid input produces a coded error before any result bytes are emitted.
 
@@ -60,7 +76,7 @@ this read-only view: y or Ctrl+C closes it; n, Esc or Enter keeps it open. Closu
 execute a Plan or clean up a Run. Small terminals use a single pane.
 `--no-color` and nonempty `NO_COLOR` preserve textual state and focus.
 
-The default Plan output remains plain; `--json` retains byte-exact canonical
+The default Plan output remains plain; `--format json` retains byte-exact canonical
 output and `--pretty` retains its display-only JSON format. Explicit terminal mode
 requires usable interactive stdin/stdout and cannot be combined with JSON/pretty
 output. Planned operations and declared evidence lanes are descriptions, not
@@ -114,7 +130,7 @@ from a publication root or infer producer edges from matching artifact names.
 Save the previous exact Plan before regeneration, then compare it to the regenerated file:
 
 ```sh
-nvkr run plan --plan .github/nvkr-run-nvke/plan.json --json > /tmp/nvkr-plan-before.json
+nvkr run plan --plan .github/nvkr-run-nvke/plan.json --format json > /tmp/nvkr-plan-before.json
 GOTOOLCHAIN=local go run ./cmd/nvkr run generate \
   --definition inputs/definitions/nvke/nvke-release.composite.yaml \
   --environment inputs/environments/github-nvke.yaml --engine github --root .

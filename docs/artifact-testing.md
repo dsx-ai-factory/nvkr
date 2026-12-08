@@ -7,8 +7,8 @@ not authenticate artifact membership in a Run or grant release qualification.
 ## Run locally
 
 `nvkr validators` is a hidden command group (omitted from normal help) in development, and its schemas remain provisional.
-Discovery reads validator registrations from a catalog directory; execution still uses the
-versioned local-plan profile below.
+Discovery and `validators run` read validator registrations from a catalog directory;
+`validators run --profile` keeps the earlier versioned local-plan profile below until it is removed.
 
 ### Validator catalog
 
@@ -43,6 +43,7 @@ acquisition:             # optional dependency preparation
   command: [go, mod, download]
 command: [make, --no-print-directory, test-artifact, ...]
 environment:             # literals or ${inputs.<role>.path|version}
+  GOCACHE: /cache/go-build   # the shipped suites also set GOPATH, GOFLAGS, HOME, ...
   NVKECTL: ${inputs.executable.path}
   NVKECTL_EXPECTED_VERSION: ${inputs.executable.version}
 requires:
@@ -56,10 +57,74 @@ Arguments of `command` and `acquisition.command`, like `environment` values, may
 for the staged input's path inside the test container and `version` for its expected version from
 the Run's build metadata. Each reference is replaced as plain text before the container starts;
 `command` is an argument vector with no shell evaluation, so a substituted value stays inside its
-argument. Any other `${` text, including a literal `${`, fails loading. The catalog directory
+argument. Any other `${` text, including a literal `${`, fails loading. `acquisition.command` may
+not reference `path`, because acquisition runs without inputs; an `environment` value that does names
+a path that exists only while `command` runs. The catalog directory
 may be given in any spelling (`./dir`, `dir/`); a symlinked catalog root is refused.
 
-Registrations are not yet executed. The `pkg/nvkr/validation` package resolves selections
+### Run registrations
+
+```sh
+# Validate an existing completed local Run
+bin/nvkr validators run --run .nvkr/runs/<attempt> nvke/nvkectl/contract
+
+# Build a new local Run first, then validate it
+bin/nvkr validators run --definition <definition.yaml> --environment <environment.yaml> \
+  --attempt <new-attempt> nvke/nvkectl
+```
+
+Run the command from the repository root. Arguments are exact suite IDs or parent paths.
+`--validator-catalog` selects the catalog as for discovery, and `--test-env` the test environment;
+only `local` exists. `--run` takes a completed attempt directory as a repository-relative path
+under `.nvkr`. Building first takes a repository-relative `--definition` and `--environment`, a
+new `--attempt` and optionally `--attempts-root` (default `.nvkr/runs`). Each suite works in a
+private workspace under `--workspace-root` (default `.nvkr/validations`) that is removed after it.
+Selection, test-environment admission and the refusal to run as root complete before any build
+or Run access, and a refusal or a failed build prints no record.
+
+Suites run in selection order, and every selected suite runs even after another fails. When the
+command is interrupted (SIGINT or SIGTERM), the running suite is stopped and cleaned up and the
+remaining suites are recorded as not started. Build output and the suites' raw output go to
+stderr. After the last suite, the command prints one `ValidationResult` to stdout as canonical
+JSON, shown here formatted and with one suite:
+
+```json
+{
+  "schemaVersion": "nvkr.dev/validation-result/v1",
+  "id": "<random 128-bit hex>",
+  "build": {"run": {"attempt": "<attempt>", "planDigest": "sha256:…", "contentSubject": "sha256:…"}},
+  "testEnvironment": {"name": "local"},
+  "status": "passed",
+  "suites": [{
+    "id": "nvke/nvkectl/contract",
+    "documentDigest": "sha256:…",
+    "execution": {"state": "completed", "termination": "exited", "exitCode": 0,
+                  "startedAt": "…Z", "finishedAt": "…Z"},
+    "inputs": [{"role": "executable", "output": "nvkectl", "component": "nvkectl",
+                "format": "executable", "digest": "sha256:…"}],
+    "testOrigin": {"repository": "https://github.com/dsx-ai-factory/nvke", "commit": "…", "tree": "…"},
+    "executionImage": {"reference": "golang@sha256:…"},
+    "results": {"status": "passed", "interpreter": null},
+    "cleanup": {"state": "complete"}
+  }]
+}
+```
+
+`documentDigest` is the SHA-256 of the registration file's exact bytes and `inputs[].digest` the
+tested build subject. Fields that were not observed are null; a suite that never started has a
+null `results.status` and a reason. `results.interpreter` is null because no registration
+declares a result interpreter yet, so the verdict follows ADR-24's interim process-outcome rule. The overall `status` is `canceled` when the command was
+interrupted by the time it released the Run, otherwise `execution-error` if any suite had one, a
+suite's cleanup failed or the Run could not be released, `failed` if any suite failed, and `passed`
+only when every suite passed and cleaned up and the Run was released. The exit status is that of the first suite error (a failed
+suite is `build-failed`, a timeout `timeout`), or `timeout` when interrupted without one, or else a failure to
+release the Run; it is 0 only when every suite passed and cleaned up and the Run was released. The record is a description, not evidence. Like other
+generated records it carries `schemaVersion` and no `kind`, and fields are added within `v1` only as
+optional fields omitted when unset. `build.run` is null when no Run was bound; today a record is
+printed only for a bound Run, so readers must not assume it is set once failed builds are recorded.
+It is printed only; no record is retained.
+
+Preparation resolves selections
 (exact suite IDs or parent paths such as `nvke/nvkectl`, in argument order without duplicates),
 admits them against the built-in `local` test environment, and binds each input role to exactly
 one named output of a completed local Run. All inputs of one suite must be built for the same
@@ -71,10 +136,59 @@ root. Before building, the compiled Plan must contain every selected input as an
 declared component, all on one declared platform, and must not come from a composite Definition, whose
 Runs cannot be bound yet. A failed build binds nothing. If the build completes but binding
 refuses, the attempt is kept, the error names its directory, and it can be bound later.
-Admission does not yet check `acquisition` or its network access; the executor that runs
-`acquisition` and `command` will enforce them, and is follow-up work. No command exposes this
-yet. `validators run --profile` below still uses the earlier indexed
-catalog under `inputs/testing/validators/` until it is migrated.
+
+The package then executes one bound suite at a time, holding the Run open for the whole suite:
+
+1. Stream each input's executable from the held Run into a private workspace as a read-only
+   file, and require its bytes to be the bound build subject. Each input's output must be a
+   Definition output name, which is always one file name; admission refuses any other before
+   work starts.
+2. Import the exact test origin (repository, commit and tree) with the existing local source
+   policy, and require `workingDirectory` to exist in it.
+3. Run `acquisition.command`, if declared, with network access and without any input
+   mounted, bounded by a fixed 30 minutes.
+4. Run `command` with no network, bounded by the registration's `timeout`, with each input
+   mounted read-only at `/inputs/<role>/<output>`.
+5. Rehash every staged input, then remove the workspace.
+
+Both commands run in the bound image as the invoking user's UID and GID, not the image's default
+user, from `/src/<workingDirectory>`. The first element of each command replaces the image's
+entrypoint and default command, so an image entrypoint cannot run in its place. Execution refuses to start when NVKR runs as root
+(`engine-capability`): without user-namespace remapping, root in the container would be root on the
+host if the container were ever escaped. Run NVKR as an unprivileged user. The runtime must map
+the container's UID and GID to the invoking user, as rootful Docker and Docker Desktop do; under
+rootless Docker or user-namespace remapping the suite cannot write its private `/cache`, and
+these runtimes are not yet detected before work starts. Such a run is never a pass, but it may be
+recorded as `failed` rather than a setup error when the suite has no acquisition command. Both commands run with
+a read-only root filesystem, all capabilities dropped, no new privileges and the same
+`environment`. The executor mounts the test origin read-only at `/src`, a
+private writable `/cache` shared by both commands, and a private `/tmp`; it adds no environment
+variables of its own. A registration therefore points tool state, such as Go's caches and `HOME`,
+at `/cache` or `/tmp`, as the shipped suites do. Proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`,
+`NO_PROXY`, `FTP_PROXY`, `ALL_PROXY` and their lowercase forms) that a registration does not set
+are bound empty, so proxies configured for the Docker client, which may carry credentials, never
+reach either command. Acquisition through a proxy needs a later environment that delivers it explicitly.
+
+No registration declares a result interpreter yet, so under ADR-24's interim rule the verdict
+comes from the process outcome only. Exit status 0 is passed and any other exit status is failed. Exit status 125–127 (which the container runtime uses when it cannot launch the command, and which a suite's own use cannot be told apart from), a timeout,
+a cancellation, a setup failure or input bytes that changed during the run are an execution
+error. Raw output is passed through unchanged. Unlike the profile route below, the result checks
+for missing, empty, skipped or incomplete Go test results are not applied, so a suite that
+exits 0 having skipped its tests passes. A pass also becomes an execution error if the Run is
+not held intact through the suite or the input recheck is canceled. Cleanup is recorded
+separately and never replaces a suite failure: it fails when the workspace cannot be removed or
+a failed, timed-out or canceled container cannot be confirmed removed. Directories a suite left
+read-only in its workspace, such as Go's module cache without `-modcacherw`, are made writable
+before removal unless a container may still be running.
+
+Execution and the command are contract-tested with mocked Run access, source import and container
+runs. Manual runs of `validators run` on macOS ARM64 Docker, against an existing local Run and
+building first, passed both `nvke/nvkectl` suites, and the failure, timeout, interruption and
+changed-byte cases produced the records described above. No logs of those runs were retained, so
+they are not recorded runtime acceptance. Native Linux AMD64 and ARM64 acceptance remains open.
+
+`validators run --profile` below still uses the earlier indexed catalog under
+`inputs/testing/validators/` until it is migrated.
 
 ```sh
 GOTOOLCHAIN=local go build -o bin/nvkr ./cmd/nvkr
@@ -98,7 +212,7 @@ must provide Go and Make; Plan validation does not prove those tools are present
 
 ### Profile
 
-`validators run` is the only NVKR interface for these artifact tests. It requires a
+`validators run --profile` is the earlier NVKR route for these artifact tests. It requires a
 profile that selects the validator, the source Plan, and an explicit artifact binding.
 Paths below are relative to the profile file:
 
@@ -161,10 +275,10 @@ strict typed model. See ADR-24 for document, catalog and instance limits.
 `timeout` in an entry bounds its test container and cannot exceed the adapter's
 30-minute maximum. Dependency acquisition has its own fixed 30-minute bound; source
 Git commands and cleanup retain their existing independent bounds. A shorter caller
-context wins. `validate --config` retains its separate published-source
+context wins. `test --validation-config` retains its separate published-source
 authentication and capture-only semantics, together with its independently admitted
 complete-local-Run conformance route. New profiles are not reinterpreted as
-`validate --config` documents. A new-format published adapter remains unsupported in
+`test --validation-config` documents. A new-format published adapter remains unsupported in
 this slice.
 
 ### Profile requirements and limits
@@ -184,6 +298,10 @@ this slice.
   Suite-failure status, timeout classification and cleanup follow the execution owners.
 - Workspaces use `--workspace-root` and `--keep`; with `--keep` each also retains
   `selection.json`.
+- Both phases now run through the registration executor's isolated command, so proxy
+  variables configured for the Docker client are bound empty here too. Acquisition
+  (`go mod download`) needs direct access to the module proxy; a run that reached it only
+  through a Docker-client proxy now fails in acquisition.
 - Relative `plan`, `artifact` and `catalog` paths resolve against the profile file's
   directory, not the working directory.
 
@@ -255,7 +373,7 @@ sudo -E env "PATH=$PATH" make -C cli test-e2e-bootstrap-artifact \
 ```
 
 This is a candidate upstream interface, **not an implemented NVKR bootstrap
-adapter**. `nvkr validators run`
+adapter**. `nvkr validators run --profile`
 still admits only `contract` and `cli`; their selection, source import,
 offline containers and error semantics are unchanged. Do not point the offline
 runner at bootstrap or patch an imported checkout to add this target. Once adopted, the target must exist at the exact

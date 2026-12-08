@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -86,7 +87,7 @@ func newApp() *cli.App {
 			cmdExplain(),
 			cmdDefinition(),
 			cmdRun(),
-			cmdValidate(),
+			cmdTest(),
 			cmdValidators(),
 			// The Definition -> Run -> Release lifecycle is the normal surface (ADR-17).
 			// Low-level execution and evidence tools are hidden from the product workflow.
@@ -95,7 +96,7 @@ func newApp() *cli.App {
 			cmdCatalog(),
 			cmdRelease(),
 			hideCommand(cmdFactory()),
-			// Execution helpers and focused diagnostics:
+			// Hidden execution helpers retain their generated-workflow interfaces (ADR-17).
 			cmdExecNode(),
 			cmdTransportPack(),
 			cmdTransportUnpack(),
@@ -113,7 +114,14 @@ func codedUsageError(_ *cli.Context, err error, _ bool) error {
 }
 
 func configureCommandUsage(command *cli.Command) {
+	configureCommandUsageFor(command, !command.Hidden)
+}
+
+func configureCommandUsageFor(command *cli.Command, visible bool) {
 	command.OnUsageError = codedUsageError
+	if visible {
+		configureRequiredFlags(command)
+	}
 	if command.Action == nil && len(command.Subcommands) > 0 {
 		command.Action = func(c *cli.Context) error {
 			if c.Args().Present() {
@@ -123,11 +131,23 @@ func configureCommandUsage(command *cli.Command) {
 		}
 	}
 	for _, child := range command.Subcommands {
-		configureCommandUsage(child)
+		configureCommandUsageFor(child, visible && !child.Hidden)
 	}
 }
 
 func hideCommand(command *cli.Command) *cli.Command {
 	command.Hidden = true
 	return command
+}
+
+// stageHelpTemplate keeps lifecycle stages in declared order while retaining
+// the CLI library's remaining help sections and visible-command filtering.
+func stageHelpTemplate(stages ...string) string {
+	var categories strings.Builder
+	for _, stage := range stages {
+		fmt.Fprintf(&categories, `{{range .VisibleCategories}}{{if eq .Name %q}}
+   {{.Name}}:{{range .VisibleCommands}}
+     {{join .Names ", "}}{{"\t"}}{{.Usage}}{{end}}{{end}}{{end}}`, stage)
+	}
+	return strings.Replace(cli.SubcommandHelpTemplate, `{{template "visibleCommandCategoryTemplate" .}}`, categories.String(), 1)
 }

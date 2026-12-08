@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
@@ -141,7 +142,8 @@ func addBootPublicationDataflow(plan *Plan, destination definition.ObjectStoreDe
 	assembly.Inputs = uniqueSorted(append(assembly.Inputs, prepared))
 	nodes[assembly.ID] = assembly
 	final, completion := "publish-boot/"+destination.Name, "object-publication/"+destination.Name
-	inputs = []string{prepared, "publication/release", "signature/release", "predicate/release", "verification/release", "tool/" + plan.Definition.CosignTool}
+	// Release metadata describes the aggregate invocation; lifecycle authenticates it.
+	inputs = []string{prepared, "metadata/release", "publication/release", "signature/release", "predicate/release", "verification/release", "tool/" + plan.Definition.CosignTool}
 	for _, input := range inputs {
 		if artifacts[input].ID == "" {
 			return e.New(e.CodePipelineDrift, "final boot publication lacks authenticated aggregate input %q", input)
@@ -178,11 +180,68 @@ func BootPhaseForNode(plan *Plan, nodeID string) (delivery.BootPhaseRequest, boo
 	return delivery.BootPhaseRequest{}, false, e.New(e.CodePipelineDrift, "node is not an exact compiled boot phase")
 }
 
-// Generated execution remains closed until its adapter wires the core lifecycle
-// phases and provider-observed finalization. Static compilation is not execution.
-func admitBootPublicationExecution(plan *Plan) error {
-	if plan.BootPublication != nil {
-		return e.New(e.CodeEngineCapability, "selective boot generated execution requires phase orchestration and finalization")
+// admitBootPublicationRoute admits a selective Plan only on ADR-20's routes,
+// each with cosign signing and per-output publication: generated GitHub execution
+// on generic hosted Linux with keyless original signing, or a local Run under the
+// local publication profile with its ephemeral key. On GitHub every phase job must
+// also be a generic hosted Linux job; a local Run has no job placement to check.
+// ARC, development, GitLab and Tekton routes never carry a boot phase.
+func admitBootPublicationRoute(plan *Plan) error {
+	if plan.BootPublication == nil {
+		return nil
+	}
+	environment := plan.Environment
+	if environment.Tekton != nil || environment.GitLab != nil || environment.GitHubDevelopment || !PerOutputPublication(plan) ||
+		environment.Signing == nil || environment.Signing.Mode != SigningModeCosign {
+		return e.New(e.CodeEngineCapability, "selective boot publication requires per-output cosign publication on GitHub or under the local publication profile")
+	}
+	nodes, _ := planIndex(plan)
+	for _, bounds := range plan.BootPublication.Destinations {
+		for _, id := range []string{"prepare-boot/" + bounds.Name, "publish-boot/" + bounds.Name} {
+			if nodes[id].ID == "" {
+				return e.New(e.CodePipelineDrift, "selective boot Plan lacks compiled phase %q", id)
+			}
+			if environment.LocalPublication != nil {
+				continue
+			}
+			node, err := plan.GitHubExecutionFor(nodes[id])
+			if err != nil {
+				return err
+			}
+			if platform, err := definition.GitHubRunnerPlatform(node.RunsOn); err != nil || !strings.HasPrefix(platform, "linux/") {
+				return e.New(e.CodeEngineCapability, "selective boot phase %q requires a generic hosted Linux GitHub job", id)
+			}
+		}
 	}
 	return nil
+}
+
+// rejectBootPublicationRoute keeps the routes without a boot phase closed before
+// work: a local Run without the profile, GitLab generation and projection. A
+// local profile Run is admitted by admitBootPublicationRoute instead.
+func rejectBootPublicationRoute(plan *Plan, route string) error {
+	if plan.BootPublication != nil {
+		return e.New(e.CodeEngineCapability, "%s cannot execute selective boot publication; use generated GitHub execution", route)
+	}
+	return nil
+}
+
+// IsBootPublicationNode is a descriptive dispatch predicate for the two
+// compiled phases; BootPhaseForNode still rederives the complete Plan.
+func IsBootPublicationNode(plan *Plan, nodeID string) bool {
+	if plan == nil || plan.BootPublication == nil {
+		return false
+	}
+	for _, bounds := range plan.BootPublication.Destinations {
+		if nodeID == "prepare-boot/"+bounds.Name || nodeID == "publish-boot/"+bounds.Name {
+			return true
+		}
+	}
+	return false
+}
+
+// localBootMock reports a local publication profile Run inside the test-only
+// nvkrbootmock binary, whose mock disk producer stands in for KVM Packer.
+func localBootMock(plan *Plan) bool {
+	return localBootMockBuild && plan != nil && plan.Environment.LocalPublication != nil
 }

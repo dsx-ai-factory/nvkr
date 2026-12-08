@@ -219,19 +219,18 @@ func TestNamedGitHubBundleCannotRetireAnotherNamespace(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	manifest, _, err := ManifestFor(bundle)
-	if err != nil {
+	var manifest pathManifest
+	if err := decodeTreeJSON(pathManifestFixture(t, bundle), &manifest); err != nil {
 		t.Fatal(err)
 	}
-	manifest.Members = append(manifest.Members, GeneratedMember{Path: other.WorkflowPath,
-		SHA256: other.WorkflowDigest, Mode: 0o644})
+	manifest.Members = append(manifest.Members, pathManifestMember{Path: other.WorkflowPath, Mode: 0o644})
 	// The foreign member sorts last because the existing named workflow ends
 	// with nightly.yml and the injected workflow ends with other.yml.
-	raw, err := canonical.Marshal(manifest)
+	raw, err := treeJSON(manifest)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, bundle.ManifestPath), append(raw, '\n'), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, bundle.ManifestPath), raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	before := githubRuntimeTree(t, root)

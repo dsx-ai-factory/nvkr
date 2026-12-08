@@ -260,21 +260,29 @@ func bumpFamily(ctx context.Context, configPath, familyName, generatorVersion st
 	if err := snapshot.checkOriginals(ctx); err != nil {
 		return result, err
 	}
-	paths := map[string]bool{factory.PlanStoreIndexPath: true}
+	paths := map[string]bool{}
 	// The validated snapshot contains only manifest-owned shared objects,
 	// including older records retained by an admitted runtime baseline.
 	baselineStore := map[string]bool{}
 	for name := range snapshot.files {
-		if strings.HasPrefix(name, factory.PlanStoreDirectory+"/") && name != factory.PlanStoreIndexPath {
+		if strings.HasPrefix(name, factory.PlanStoreDirectory+"/") {
 			baselineStore[name] = true
 		}
 	}
 	retired := map[string]bool{}
 	manifests := map[string]bool{}
+	var registryCandidates []string
 	for name := range snapshot.files {
 		if filepath.Base(name) == catalog.RegistryFile {
-			guards = append(guards, filepath.Join(filepath.Dir(name), "."+catalog.LockFile+".lock"))
+			registryCandidates = append(registryCandidates, name)
 		}
+	}
+	registries, err := catalog.FilterMaintenanceFilesContext(ctx, snapshot.root, registryCandidates)
+	if err != nil {
+		return result, err
+	}
+	for _, name := range registries {
+		guards = append(guards, filepath.Join(filepath.Dir(name), "."+catalog.LockFile+".lock"))
 	}
 	for _, member := range config.Family.Catalogs {
 		paths[filepath.Join(member.Catalog, catalog.LockFile)] = true
@@ -325,11 +333,7 @@ func bumpFamily(ctx context.Context, configPath, familyName, generatorVersion st
 	}
 	slices.Sort(names)
 	// Publish payloads, then ownership records, then retire unreferenced objects.
-	// The descriptive store index follows the final inventory.
 	phase := func(name string) int {
-		if name == factory.PlanStoreIndexPath {
-			return 3
-		}
 		if retired[name] {
 			return 2
 		}

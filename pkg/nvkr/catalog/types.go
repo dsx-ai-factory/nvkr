@@ -16,6 +16,7 @@ package catalog
 import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sourceinput"
 )
 
 // From-source builder types (ADR-10). Executable builders mirror ir.Builder*;
@@ -28,6 +29,8 @@ const (
 	BuilderNativeGo    = "native-go"
 	// BuilderPinnedTool runs one pinned release executable with no source fetch (ADR-27).
 	BuilderPinnedTool = "pinned-tool"
+	// BuilderReleaseInventory projects authenticated packages from the same Run.
+	BuilderReleaseInventory = "release-inventory"
 )
 
 // DiskSpec describes the disk payload emitted by a component. It is required
@@ -89,12 +92,14 @@ type Metadata struct {
 // source's .go-version at the pinned tag, so the toolchain tracks the Go version a
 // bump requires without a hand edit (ADR-22 §2).
 type Source struct {
-	PinSet     *PinSet     `json:"pinSet,omitempty"`
-	PinnedBy   string      `json:"pinnedBy,omitempty"`
-	Kind       string      `json:"kind,omitempty"` // github-action for hosted workflow dependencies; empty for build sources
-	Tool       *ToolSource `json:"tool,omitempty"`
-	Repo       string      `json:"repo"`
-	Constraint string      `json:"constraint,omitempty"` // semver range for `bump`, e.g. 1.32.x
+	Submodules map[string]string  `json:"submodules,omitempty"`
+	Patches    []patchDeclaration `json:"patches,omitempty"`
+	PinSet     *PinSet            `json:"pinSet,omitempty"`
+	PinnedBy   string             `json:"pinnedBy,omitempty"`
+	Kind       string             `json:"kind,omitempty"` // github-action for hosted workflow dependencies; empty for build sources
+	Tool       *ToolSource        `json:"tool,omitempty"`
+	Repo       string             `json:"repo"`
+	Constraint string             `json:"constraint,omitempty"` // semver range for `bump`, e.g. 1.32.x
 	// TagPrefix is the module-scoped tag prefix a monorepo publishes its releases under
 	// (e.g. "cli/" for github.com/dsx-ai-factory/nvke's cli/v0.1.0-rc.2). When set, `catalog pin`
 	// resolves refs/tags/<prefix><tag>, `catalog bump` considers ONLY tags carrying the
@@ -240,8 +245,15 @@ type EvidenceSigner struct {
 // (NVKR-FR-RC-026). It is the concrete shape every downstream stage consumes; the
 // loader produces it from the raw registry entry + its source + the lock.
 type Component struct {
-	Embeds *EmbeddedComponents `json:"embeds,omitempty"`
-	Helm   *HelmPackaging      `json:"helm,omitempty"`
+	// Bindings names the inventory producer's catalog-local ArtifactBindings file.
+	// BindingsContent retains its exact captured bytes in the catalog snapshot.
+	// Registries cannot author BindingsContent directly.
+	Bindings        string              `json:"bindings,omitempty"`
+	BindingsContent string              `json:"bindingsContent,omitempty"`
+	Embeds          *EmbeddedComponents `json:"embeds,omitempty"`
+	Helm            *HelmPackaging      `json:"helm,omitempty"`
+	Schema          string              `json:"schema,omitempty"`
+	Files           []material.FileTree `json:"files,omitempty"`
 	// Platforms is the sorted, nonempty allowlist of supported output targets.
 	Platforms  []string `json:"platforms"`
 	FromSource bool     `json:"fromSource"`
@@ -261,14 +273,17 @@ type Component struct {
 	Flake *FlakePin `json:"flake,omitempty"`
 
 	// from-source pins (populated by the loader from the source + lock)
-	Repo     string  `json:"repo,omitempty"`
-	Tag      string  `json:"tag,omitempty"`
-	Commit   string  `json:"commit,omitempty"`   // authoritative full SHA
-	TreeHash string  `json:"treeHash,omitempty"` // expected source tree hash
-	Patches  []Patch `json:"patches,omitempty"`
+	Repo              string                   `json:"repo,omitempty"`
+	Tag               string                   `json:"tag,omitempty"`
+	Commit            string                   `json:"commit,omitempty"`   // authoritative full SHA
+	TreeHash          string                   `json:"treeHash,omitempty"` // expected source tree hash
+	Patches           []Patch                  `json:"patches,omitempty"`
+	SourcePreparation *sourceinput.Preparation `json:"sourcePreparation,omitempty"`
 	// ToolchainImage is the pinned compiler. Native Go and Darwin Packer use a
 	// local semantic digest here and retain Linux vendoring images in the map.
 	ToolchainImage string `json:"toolchainImage,omitempty"`
+	// ToolchainTool selects a required internal OCI producer, never an image ID.
+	ToolchainTool string `json:"toolchainTool,omitempty"`
 	// ToolchainImages is the resolved per-execution-arch toolchain set. Ordinary
 	// compilation selects the target arch. Linux VM compilation selects the host
 	// architecture independently from the guest. Native Darwin VM preparation
@@ -336,6 +351,9 @@ type Catalog struct {
 	// resolved catalog while still allowing read-only projections from the exact
 	// snapshot that produced this Catalog.
 	sourcePins map[string]Pin
+	// sourceNames retains the loader's component-to-source declarations for
+	// read-only inspection; it is not part of the resolved build identity.
+	sourceNames map[string]string
 	// stampDeclarations retains loader-issued templates across defensive stack
 	// copies. Serialized resolved components cannot recreate this provenance.
 	stampDeclarations map[string]sourceStampDeclaration

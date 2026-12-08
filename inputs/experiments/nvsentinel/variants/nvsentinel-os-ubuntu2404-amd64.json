@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvsentinel-os-ubuntu2404-amd64",
-  "requiresCatalogDigest": "sha256:283c375c81a0024d4d146ee505f516de58b577e241f31ccca2e45952aca5e662",
+  "requiresCatalogDigest": "sha256:95b965f9a86950efd530de0b5189d90413c975d8e8fe487ee1342108e0d8b75c",
   "components": {
     "nvke-cni-ovn": {
       "component": {
@@ -17,8 +17,8 @@
         "commit": "12ca20e67b516f1a023da85a22deeaf8d2d70d0b",
         "treeHash": "0b393737bebdd8b1ed44827fc1155189bb74aaa0",
         "toolchainImages": {
-          "amd64": "docker.io/library/golang@sha256:e114385c58e7280d2f56d6cf374219dda33fef8eb77f72e9f290ccae6160bd90",
-          "arm64": "docker.io/library/golang@sha256:27da97ffaed4bbb1263c44a8e423a72a1547830ee14a70fdb0cef3f6268a1b8b"
+          "amd64": "docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34",
+          "arm64": "docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34"
         },
         "outputType": "tarball",
         "buildCommand": [
@@ -47,7 +47,7 @@
         "tag": "12ca20e67b516f1a023da85a22deeaf8d2d70d0b",
         "commit": "12ca20e67b516f1a023da85a22deeaf8d2d70d0b",
         "treeHash": "0b393737bebdd8b1ed44827fc1155189bb74aaa0",
-        "toolchainImage": "moby/buildkit@sha256:80b15f0735e87bab7bf59ec4d695dfb4a7cfb25521cf56dc75d6f256285b63ef",
+        "toolchainImage": "moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
         "outputType": "oci-image",
         "buildCommand": [
           "sh",
@@ -113,8 +113,8 @@
         "commit": "12ca20e67b516f1a023da85a22deeaf8d2d70d0b",
         "treeHash": "0b393737bebdd8b1ed44827fc1155189bb74aaa0",
         "toolchainImages": {
-          "amd64": "docker.io/library/golang@sha256:e114385c58e7280d2f56d6cf374219dda33fef8eb77f72e9f290ccae6160bd90",
-          "arm64": "docker.io/library/golang@sha256:27da97ffaed4bbb1263c44a8e423a72a1547830ee14a70fdb0cef3f6268a1b8b"
+          "amd64": "docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34",
+          "arm64": "docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34"
         },
         "outputType": "tarball",
         "buildCommand": [

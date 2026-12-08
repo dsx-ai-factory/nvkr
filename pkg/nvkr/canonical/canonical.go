@@ -80,6 +80,7 @@ const (
 	KindToolSmokeWorker         = "nvkr.tool-smoke-worker"        // authenticated native worker observations
 	KindQualificationEvidence   = "nvkr.qualification-evidence"   // independent pipeline artifact checks (ADR-16)
 	KindReleaseManifest         = "nvkr.release-manifest"         // qualification-backed release membership (ADR-16 §5)
+	KindPlannerPlan             = "nvkr.planner-plan/v1"          // a planner's own plan written beside a validation plan, lane none
 	// Internal capability bindings are registered too. They are not wire schemas,
 	// but their domain tags are just as security-sensitive as object identities:
 	// a typo must fail instead of silently minting a different receipt family.
@@ -100,20 +101,30 @@ const (
 // inputs. It is separate from the retired final-artifact staging manifest family.
 const KindBuildMaterialManifest = "nvkr.build-material-manifest/v1"
 
-// registeredKinds lists the active digest families. Unknown and retired kinds
-// cannot mint identities.
+// registeredKinds retains both active and reserved digest families. Reserved
+// allocations have no current production caller, but remain registered for
+// compatibility. Unknown and retired (unregistered) kinds cannot mint identities.
 var registeredKinds = [...]string{
-	KindBuild, KindBuilderProfile, KindValidationVector, KindEvidence, KindPublisherEvidence, KindReproductionObservation, KindPromotionPolicy,
-	KindProvenance, KindProvenanceStatement,
-	KindSBOM, KindSBOMIndex, KindInventory,
-	KindReleaseSet, KindStatus, KindStatusCheckpoint, KindPublicationRoot, KindBinaryBundle, KindAPTRepository,
-	KindDiskManifest, KindBuildMaterialManifest,
-	KindSourceClosure, KindVendorSpec, KindSourceInput, KindResolvedInput,
-	KindCatalogSnapshot, KindCatalogOverlay, KindArtifactGraph, KindRunPlan, KindFactoryObservation,
-	KindDefinition, KindCompositeDefinition, KindEnvironment, KindVerificationPolicy, KindReleaseContent, KindQualificationEvidence, KindReleaseManifest, KindQualificationPolicy, KindToolSmokeWorker,
-	KindQualifiedReport, KindTerminalVerification, KindTerminalTree, KindNativeGoToolchain,
-	KindStatusCheckpointPolicy, KindQualifiedObservation, KindQualifiedPublication,
-	KindHostObservation, KindExecutionSelection, KindExecutionObservation, KindRuntimeIdentity,
+	// Active families, including internal capability bindings.
+	KindBuild, KindProvenance, KindSBOM,
+	KindSBOMIndex, KindPublicationRoot, KindBinaryBundle,
+	KindAPTRepository, KindDiskManifest, KindBuildMaterialManifest,
+	KindSourceClosure, KindVendorSpec, KindSourceInput,
+	KindResolvedInput, KindCatalogSnapshot, KindCatalogOverlay,
+	KindArtifactGraph, KindRunPlan, KindFactoryObservation,
+	KindDefinition, KindCompositeDefinition, KindEnvironment,
+	KindVerificationPolicy, KindReleaseContent, KindQualificationEvidence,
+	KindReleaseManifest, KindPlannerPlan, KindQualificationPolicy, KindToolSmokeWorker,
+	KindTerminalVerification, KindTerminalTree, KindNativeGoToolchain,
+	KindRuntimeIdentity,
+
+	// Reserved allocations; these names and tags must not be reused.
+	KindBuilderProfile, KindValidationVector, KindEvidence,
+	KindPublisherEvidence, KindReproductionObservation, KindPromotionPolicy,
+	KindProvenanceStatement, KindInventory, KindReleaseSet,
+	KindStatus, KindStatusCheckpoint, KindQualifiedObservation,
+	KindQualifiedPublication, KindQualifiedReport, KindStatusCheckpointPolicy,
+	KindHostObservation, KindExecutionSelection, KindExecutionObservation,
 }
 
 // Marshal renders v as NVKR's JCS-derived integer-only canonical JSON. It first marshals through

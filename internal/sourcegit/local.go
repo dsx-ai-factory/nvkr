@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -73,6 +74,14 @@ func checkWorktreeIndexRecords(data []byte, maxEntries int) error {
 // belongs exclusively to dir; Git still owns each operation's argument grammar.
 // The caller owns execution and stop/join of the returned command.
 func LocalCommand(ctx context.Context, environment []string, dir string, args ...string) (*exec.Cmd, error) {
+	return localCommand(ctx, environment, dir, nil, nil, args...)
+}
+
+// submoduleCheck is private to the independently pinned metadata inspector.
+// It grants no child acquisition or closure authority.
+type submoduleCheck func(executable string, environment, prefix []string) error
+
+func localCommand(ctx context.Context, environment []string, dir string, directory *os.File, check submoduleCheck, args ...string) (*exec.Cmd, error) {
 	if ctx == nil {
 		return nil, e.New(e.CodeUsage, "local source Git requires a context")
 	}
@@ -85,6 +94,7 @@ func LocalCommand(ctx context.Context, environment []string, dir string, args ..
 	if dir != "" && (!filepath.IsAbs(dir) || filepath.Clean(dir) != dir || strings.ContainsRune(dir, os.PathListSeparator)) {
 		return nil, e.New(e.CodeEngineCapability, "local source Git requires a canonical absolute explicit repository directory without a search-path separator")
 	}
+	dir = localSubmoduleDirectory(dir, directory)
 	path, err := SearchPath(environment)
 	if err != nil {
 		return nil, err
@@ -119,7 +129,11 @@ func LocalCommand(ctx context.Context, environment []string, dir string, args ..
 	// Fresh init has no metadata; never query a discovered ancestor repository.
 	if dir != "" {
 		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-			query := append(append([]string{}, prefix...), "config", "--local", "--no-includes", "--name-only", "--null", "--get-regexp", UnsupportedConfiguration)
+			pattern := unsupportedLocalConfiguration
+			if check != nil {
+				pattern = UnsupportedConfiguration
+			}
+			query := append(append([]string{}, prefix...), "config", "--local", "--no-includes", "--name-only", "--null", "--get-regexp", pattern)
 			data, err := localConfigQuery(ctx, executable, baseline, query)
 			if err != nil {
 				return nil, err
@@ -127,72 +141,12 @@ func LocalCommand(ctx context.Context, environment []string, dir string, args ..
 			if len(data) != 0 {
 				return nil, e.New(e.CodeEngineCapability, "selected source repository contains unsupported Git configuration families: %s", localConfigurationFamilies(data))
 			}
-			// Do not ask status to inspect nested repositories: their callbacks
-			// have not passed this admission. Refuse submodule sources instead of
-			// treating ignoreSubmodules=all as evidence of a clean source.
-			descriptorPresent := false
-			descriptorExecutable := false
-			if info, err := os.Lstat(filepath.Join(dir, ".gitmodules")); err == nil {
-				if !info.Mode().IsRegular() || info.Size() != 0 {
-					return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules is unsupported; submodule sources are not admitted")
-				}
-				descriptorPresent = true
-				descriptorExecutable = info.Mode().Perm()&0o111 != 0
-			} else if !os.IsNotExist(err) {
-				return nil, e.New(e.CodeEngineCapability, "cannot inspect selected source repository submodule descriptor")
-			}
-			query = append(append([]string{}, prefix...), "ls-files", "--cached", "--format=%(objectmode)", "--", ".gitmodules")
-			data, err = localGitQuery(ctx, executable, baseline, query, "submodule descriptor modes", 64<<10, false)
-			if err != nil {
-				return nil, err
-			}
-			if descriptorPresent != (len(data) != 0) {
-				return nil, e.New(e.CodeEngineCapability, "selected source repository indexed .gitmodules is unsupported; submodule sources are not admitted")
-			}
-			if descriptorPresent {
-				if (!bytes.Equal(data, []byte("100644\n")) && !bytes.Equal(data, []byte("100755\n"))) ||
-					descriptorExecutable != bytes.Equal(data, []byte("100755\n")) {
-					return nil, e.New(e.CodeEngineCapability, "selected source repository indexed .gitmodules must be a regular tracked empty blob")
-				}
-				// The maintained OVN fork tracks an inert empty descriptor. Git
-				// authenticates its HEAD bytes and both index/worktree comparisons;
-				// an empty untracked file or compensating staged edits cannot qualify.
-				query = append(append([]string{}, prefix...), "cat-file", "-t", "HEAD:.gitmodules")
-				data, err = localGitQuery(ctx, executable, baseline, query, "submodule descriptor type", 64<<10, false)
-				if err != nil {
+			if check != nil {
+				if err := check(executable, baseline, prefix); err != nil {
 					return nil, err
 				}
-				if !bytes.Equal(data, []byte("blob\n")) {
-					return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules must be a tracked empty blob")
-				}
-				query = append(append([]string{}, prefix...), "cat-file", "-s", "HEAD:.gitmodules")
-				data, err = localGitQuery(ctx, executable, baseline, query, "submodule descriptor HEAD", 64<<10, false)
-				if err != nil {
-					return nil, err
-				}
-				if !bytes.Equal(data, []byte("0\n")) {
-					return nil, e.New(e.CodeEngineCapability, "selected source repository .gitmodules is unsupported; only an authenticated empty descriptor is admitted")
-				}
-				for _, arguments := range [][]string{{"diff", "--quiet", "--no-ext-diff", "--no-textconv", "--cached", "HEAD", "--", ".gitmodules"}, {"diff", "--quiet", "--no-ext-diff", "--no-textconv", "--", ".gitmodules"}} {
-					query = append(append([]string{}, prefix...), arguments...)
-					if _, err := localGitQuery(ctx, executable, baseline, query, "submodule descriptor correspondence", 64<<10, false); err != nil {
-						return nil, err
-					}
-				}
-			}
-			// Git reads its own index and emits only its documented objectmode
-			// field, one per line. No paths, objects or nested configuration are
-			// read by this adapter. The separate 1 MiB bound accommodates the
-			// pipeline's 100,000-entry source-closure limit (seven bytes each).
-			query = append(append([]string{}, prefix...), "ls-files", "--cached", "--format=%(objectmode)")
-			data, err = localGitQuery(ctx, executable, baseline, query, "index modes", 1<<20, false)
-			if err != nil {
+			} else if _, err := CheckSubmodules(ctx, dir, executable, baseline, prefix); err != nil {
 				return nil, err
-			}
-			for _, mode := range bytes.Split(data, []byte{'\n'}) {
-				if bytes.Equal(mode, []byte("160000")) {
-					return nil, e.New(e.CodeEngineCapability, "selected source repository gitlinks are unsupported; submodule sources are not admitted")
-				}
 			}
 		} else if !os.IsNotExist(err) {
 			return nil, e.Wrap(e.CodeEngineCapability, err, "inspecting local source Git metadata")
@@ -342,9 +296,12 @@ func LocalRedirectEnvironment(environment []string) ([]string, error) {
 	return result, nil
 }
 
-// UnsupportedConfiguration is the shared Git-owned query used at both local
-// and held source boundaries. Hooks/fsmonitor are forcibly disabled separately.
-const UnsupportedConfiguration = `^(filter|include|includeif|hook|url|http)\.|^extensions\.(worktreeconfig|partialclone)$|^remote\..*\.promisor$|^core\.(alternaterefscommand|sshcommand|gitproxy|askpass|worktree)$`
+// Local submodule configuration is checked by checkout inspection.
+const unsupportedLocalConfiguration = `^(filter|include|includeif|hook|url|http)\.|^extensions\.(worktreeconfig|partialclone)$|^remote\..*\.promisor$|^core\.(alternaterefscommand|sshcommand|gitproxy|askpass|worktree)$`
+
+// UnsupportedConfiguration is the held source Git-owned refusal query.
+// Hooks and fsmonitor are forcibly disabled separately.
+const UnsupportedConfiguration = `^(filter|include|includeif|hook|url|http|submodule)\.|^extensions\.(worktreeconfig|partialclone)$|^remote\..*\.promisor$|^core\.(alternaterefscommand|sshcommand|gitproxy|askpass|worktree)$`
 
 // localConfigurationFamilies labels Git's already-refused name-only NUL output,
 // not configuration syntax or admission policy. Emit only these static section
@@ -352,7 +309,7 @@ const UnsupportedConfiguration = `^(filter|include|includeif|hook|url|http)\.|^e
 func localConfigurationFamilies(data []byte) string {
 	records := bytes.Split(data, []byte{0})
 	var families []string
-	for _, family := range []string{"core", "credential", "extensions", "filter", "hook", "http", "include", "includeif", "remote", "safe", "url"} {
+	for _, family := range []string{"core", "credential", "extensions", "filter", "hook", "http", "include", "includeif", "remote", "safe", "submodule", "url"} {
 		for _, record := range records {
 			if bytes.HasPrefix(record, []byte(family+".")) {
 				families = append(families, family+".*")
@@ -395,11 +352,17 @@ func localConfigQuery(ctx context.Context, executable string, environment, args 
 	return localGitQuery(ctx, executable, environment, args, "configuration", 64<<10, true)
 }
 
-func localGitQuery(ctx context.Context, executable string, environment, args []string, description string, stdoutLimit int, allowNoMatch bool) ([]byte, error) {
+func localGitQuery(ctx context.Context, executable string, environment, args []string, description string, stdoutLimit int, allowNoMatch bool, files ...*os.File) ([]byte, error) {
+	return localGitInputQuery(ctx, executable, environment, args, description, stdoutLimit, allowNoMatch, nil, files...)
+}
+
+func localGitInputQuery(ctx context.Context, executable string, environment, args []string, description string, stdoutLimit int, allowNoMatch bool, input io.Reader, files ...*os.File) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, executable, args...)
 	cmd.Env = environment
+	cmd.ExtraFiles = files
+	cmd.Stdin = input
 	stdout, stderr := localQueryBuffer{limit: stdoutLimit}, localQueryBuffer{limit: 64 << 10}
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := ownedcmd.Run(ctx, cmd)

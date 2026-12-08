@@ -1,0 +1,96 @@
+{
+  "buildDigest": "sha256:9c26272fd9867f8ee6351fdb77ed35619f05a271d1807f8553ffab9cd5e33510",
+  "catalogDigest": "sha256:f52dae91f5a7bf5ab14b522cb749eb699c86f20362d878c0280e791ecce656f2",
+  "components": [
+    "aicr-inventory"
+  ],
+  "executionGraph": {
+    "nodes": [
+      {
+        "artifactPath": "inventory.yaml",
+        "builderType": "release-inventory",
+        "component": "aicr-inventory",
+        "id": "build-aicr-inventory",
+        "inventory": {
+          "inputs": [
+            {
+              "buildDigest": "sha256:fb5a2b360800592f98f1ba5e9dbc48749e0d07963ef6396606bba92e4b6a238d",
+              "kind": "helm-oci",
+              "name": "controller-chart",
+              "output": "controller-chart"
+            },
+            {
+              "buildDigest": "sha256:4e2b0e517ec439105ac1e293705128e23babbd627725646acedb8a75e772acd8",
+              "kind": "oci",
+              "name": "nvke-controller",
+              "output": "nvke-controller"
+            },
+            {
+              "buildDigest": "sha256:52f24a801a287763679c9cec540af6751c4fea63781922b45409af5a98dee20d",
+              "kind": "helm-oci",
+              "name": "postgresql",
+              "output": "postgresql"
+            },
+            {
+              "buildDigest": "sha256:fd6fb5db96727b10307394ff1d158dfcf60fdfa0f7ea32d9a7a5bb9bf5b4dc12",
+              "kind": "helm-oci",
+              "name": "spire",
+              "output": "spire"
+            },
+            {
+              "buildDigest": "sha256:d73672244fa7ed51044ae2c8654eae25e0921f567ba480e3f92626361bd9948a",
+              "kind": "helm-oci",
+              "name": "spire-crds",
+              "output": "spire-crds"
+            },
+            {
+              "buildDigest": "sha256:e09c78f63d4bcdbf48bb19ccbd75395aba819a3d8dbd48f88bca8364ea11f6fe",
+              "kind": "helm-oci",
+              "name": "temporal",
+              "output": "temporal"
+            }
+          ],
+          "repositoryPrefix": "ghcr.io/dsx-ai-factory/nvkr/candidate/nvke",
+          "schema": "aicr-inventory-v1"
+        },
+        "kind": "build",
+        "network": "none",
+        "outputType": "file",
+        "platform": "linux/amd64"
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "needs": [
+          "build-aicr-inventory"
+        ]
+      }
+    ],
+    "platform": "linux/amd64",
+    "schemaVersion": "nvkr.dev/ir/v4"
+  },
+  "name": "aicr-inventory",
+  "platform": "linux/amd64",
+  "resolvedComponents": [
+    {
+      "Name": "aicr-inventory",
+      "artifactPath": "inventory.yaml",
+      "builderType": "release-inventory",
+      "fromSource": false,
+      "materials": {
+        "controller-chart": "controller-chart",
+        "nvke-controller": "nvke-controller",
+        "postgresql": "postgresql",
+        "spire": "spire",
+        "spire-crds": "spire-crds",
+        "temporal": "temporal"
+      },
+      "outputType": "file",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "schema": "aicr-inventory-v1"
+    }
+  ]
+}

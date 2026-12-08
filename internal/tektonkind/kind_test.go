@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -33,6 +34,10 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
+// Build the small reference-profile image and acquire pinned operator executables
+// to exercise image builds and binary packaging without compiling applications.
+var coreAcceptanceOutputs = []string{"controller-profiles", "operator-tools"}
+
 type pins struct {
 	KindVersion, NodeImage, TektonVersion, TektonURL, TektonSHA256 string
 	RegistryImage, RunnerBase, RuntimeImage                        string
@@ -44,8 +49,8 @@ type lab struct {
 	pins                                                                                  pins
 }
 
-// TestKindCore runs the maintained core Definition's complete AMD64 selection,
-// including its image-bound chart, through the actual generated Tekton runner.
+// TestKindCore runs two fast AMD64 outputs from the maintained core Definition
+// through the actual generated Tekton runner, signing and verifying their release.
 // It fails (never skips) when this explicit acceptance test cannot execute.
 func TestKindCore(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 140*time.Minute)
@@ -157,7 +162,7 @@ func TestKindCore(t *testing.T) {
 	decoded, err := releasemanifest.Decode(manifest)
 	must(t, err)
 	if decoded.Lane != "pipeline-attested" || decoded.Source.Provider != "tekton" || len(decoded.Members) != len(plan.LifecycleOutputs) {
-		t.Fatal("final manifest does not cover the complete native core")
+		t.Fatal("final manifest does not cover the selected native core outputs")
 	}
 	if !strings.Contains(decoded.Source.InvocationID, identity.Metadata.UID) {
 		t.Fatal("manifest does not bind the actual PipelineRun UID")
@@ -176,30 +181,37 @@ func (l *lab) corePlan(ctx context.Context, image string, ca []byte, keys map[st
 	must(l.t, err)
 	env, err := lifecycle.LoadEnvironment(ctx, environmentPath)
 	must(l.t, err)
+	hosted, err := lifecycle.LoadQualificationPolicy(ctx, "inputs/policies/nvke-qualification.yaml")
+	must(l.t, err)
+	if hosted.Smoke == nil {
+		l.t.Fatal("core acceptance requires a native smoke policy")
+	}
+	smoke := qualificationpolicy.Smoke{Images: map[string]string{"linux/amd64": hosted.Smoke.Images["linux/amd64"]}, Tools: map[string]string{}}
 	var outputs []definition.DefinitionOutput
 	for _, output := range d.Outputs {
-		if len(output.Platforms) > 0 {
-			output.Platforms = nil
-			output.Platform = "linux/amd64"
+		if !slices.Contains(coreAcceptanceOutputs, output.Name) || !output.SupportsPlatform("linux/amd64") {
+			continue
 		}
-		if output.Platform == "linux/amd64" {
-			outputs = append(outputs, output)
+		output.Platforms, output.Platform = nil, "linux/amd64"
+		outputs = append(outputs, output)
+		switch output.Format {
+		case definition.OutputExecutable:
+			for _, component := range output.Components {
+				smoke.Tools[component] = hosted.Smoke.Tools[component]
+			}
+		case definition.OutputOCI:
+			smoke.NonToolOutputs = append(smoke.NonToolOutputs, qualificationpolicy.NonToolOutput{Output: output.Name, Kind: "oci", Components: output.Components, Reason: "deployment-image"})
 		}
 	}
+	if len(outputs) != len(coreAcceptanceOutputs) {
+		l.t.Fatalf("core acceptance requires %v for AMD64", coreAcceptanceOutputs)
+	}
 	d.Outputs = outputs
+	d.InternalTools = nil // Neither selected output consumes a Run-built runtime.
 	env.GitHubBundle = ""
 	env.GitHubRunners = nil
 	env.SourceAccess = nil
 	env.Publication = &definition.Publication{Mode: "per-output-v1", RepositoryPrefix: "registry.nvkr.svc.cluster.local:5000/core", Anonymous: true, PlainHTTP: true}
-	policyRaw := read(l.t, filepath.Join(l.root, "inputs/policies/nvke-qualification.yaml"))
-	var hosted lifecycle.QualificationPolicy
-	must(l.t, yaml.UnmarshalStrict(policyRaw, &hosted))
-	smoke := qualificationpolicy.Smoke{Images: map[string]string{"linux/amd64": hosted.Smoke.Images["linux/amd64"]}, Tools: map[string]string{"nvkectl-module-tags": "nvkectl-version-json", "helm-operator": "helm-version", "kubectl-operator": "kubectl-client-version-json"}}
-	for _, output := range outputs {
-		if output.Format == "oci" {
-			smoke.NonToolOutputs = append(smoke.NonToolOutputs, qualificationpolicy.NonToolOutput{Output: output.Name, Kind: "oci", Components: output.Components, Reason: "deployment-image"})
-		}
-	}
 	env.Tekton = &definition.TektonExecution{Namespace: "nvkr", Platform: "linux/amd64", APIServer: "https://kubernetes.default.svc", CertificateAuthority: string(ca), RunnerImage: image, RuntimeImage: l.pins.RuntimeImage, StorageClass: "standard", WorkspaceGiB: 60, PublisherPublicKey: keys["publisher"], SmokePublicKey: keys["smoke"], QualifierPublicKey: keys["qualifier"], Smoke: smoke}
 	env.Signing = &definition.Signing{Mode: "cosign", Issuer: env.Tekton.APIServer, Identity: "^" + regexp.QuoteMeta(env.Tekton.APIServer+"/api/v1/namespaces/nvkr/serviceaccounts/nvkr-publisher") + "$"}
 	plan, err := lifecycle.Compile(ctx, definitionPath, d, environmentPath, env, "tekton-kind-acceptance")

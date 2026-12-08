@@ -1,9 +1,9 @@
 # ADR-22 — Catalog pinning & the lock contract (declare vs. resolve)
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-22 in the consolidated NVKR ADR set (added to give the pin/lock model a decided home).
@@ -37,6 +37,15 @@ both `resolve` and `catalog bump`.
   `{tag, commit, treeHash, sourceDateEpoch}`, plus an **`artifacts:`** section of per-arch content digests for
   prebuilt (no-compile) components. A source-version bump changes the lock, then regenerates explicitly
   maintained producer copies and Run bundles; the registry's source-derived bindings stay unchanged.
+
+An ordinary source may declare `submodules` as a map from parent-relative gitlink path to another catalog
+source name. Every child has its own lock entry; its commit must match the parent's gitlink and its repository
+must match the pinned descriptor. Source-level `patches` use the existing ordered `{name, sha256}` declarations
+and provider-authenticated bytes, applied before source closure hashing. Component patches retain their later
+private-build phase. Child references and source patches resolve into the complete producer snapshot; their
+logical preparation digest binds paths, child commit/tree pins and patch bytes while excluding repository
+transport. Cycles, overlapping paths, missing pins and altered patch bytes fail closed. ADR-18 owns acquisition
+and restore authentication; this declaration does not authorize recursive Git or unpinned child discovery.
 
 Maintained catalog metadata uses the slash-separated directory identity relative to `inputs/catalogs/`,
 for example `ovn/nvidia`. This is descriptive naming, not a schema or producer-key rename.
@@ -388,6 +397,8 @@ layers or grant image-delivery, scanner or publication acceptance.
 `catalog pin`, `catalog bump` and `catalog pin-artifacts` retain `--runtime` (and the
 artifact command's `--docker` alias) only for maintenance API compatibility; it no longer
 selects a process or ambient runtime credentials for image pinning.
+`--runtime` prints a deprecation notice; omit it to use the default transport.
+The `--docker` alias remains unchanged until its separate alias migration.
 Only the empty/default `docker` spelling is admitted; non-default values return
 `CodeUsage` before catalog reads or upstream work rather than silently ignoring
 a requested runtime's credential store.
@@ -626,8 +637,7 @@ Production provenance records archive and selected-member digests independently 
 
 ### Multi-platform tool declarations and lock entries
 
-The accepted ADR-28 §1–§2 contract is owned here. See
-[the ledger](reconciliation/adr-28.md) for implementation and acceptance limits.
+The accepted ADR-28 §1–§2 contract is owned here.
 
 A tool may declare `platforms` instead of `platform`: a nonempty, sorted, unique list from
 `linux/amd64`, `linux/arm64` and `darwin/arm64`. The fields are mutually exclusive. Existing `platform`
@@ -649,7 +659,7 @@ unchanged. `--check` reports every entry, and one platform cannot be pinned inde
 Run-wide `sbomTool` and `cosignTool` select the utility execution platform's entry; pinned-tool producers
 select their target's entry. A missing execution-platform entry fails with `engine-capability` before
 acquisition. Utility selection uses per-platform entries; multi-platform executable producer lowering
-remains deferred as recorded in the ledger. Single-platform acquisition and companion contracts remain unchanged.
+remains deferred. Single-platform acquisition and companion contracts remain unchanged.
 
 ## GitHub action dependencies
 

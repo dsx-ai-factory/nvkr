@@ -11,52 +11,59 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/execution"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/inventoryidentity"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/material"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sourceinput"
 	"sigs.k8s.io/yaml"
 )
 
 // LogicalNode is the explicit T1 build-identity DTO. It intentionally cannot carry
 // source/artifact/flake transport locators. OCI references are reduced to their
-// immutable manifest digest while constructing this value; the registry/name prefix
-// is not representable here.
+// immutable manifest digest while constructing this value, excluding their transport
+// registry/name prefix. Inventory.RepositoryPrefix is a publication namespace, not
+// a transport locator, and intentionally participates in logical identity.
 type LogicalNode struct {
-	ImageParentDigest string   `json:"imageParentDigest,omitempty"`
-	ID                string   `json:"id"`
-	Kind              string   `json:"kind"`
-	Needs             []string `json:"needs,omitempty"`
+	ToolchainProducer *RuntimeProducer                   `json:"toolchainProducer,omitempty"`
+	Inventory         *inventoryidentity.ProducerBinding `json:"inventory,omitempty"`
+	Files             []material.FileTree                `json:"files,omitempty"`
+	ImageParentDigest string                             `json:"imageParentDigest,omitempty"`
+	ID                string                             `json:"id"`
+	Kind              string                             `json:"kind"`
+	Needs             []string                           `json:"needs,omitempty"`
 
-	Commit            string             `json:"commit,omitempty"`
-	TreeHash          string             `json:"treeHash,omitempty"`
-	Dest              string             `json:"dest,omitempty"`
-	VendorCmd         []string           `json:"vendorCmd,omitempty"`
-	VendorImage       string             `json:"vendorImage,omitempty"`
-	Digest            string             `json:"digest,omitempty"`
-	ExecutableArchive *ExecutableArchive `json:"executableArchive,omitempty"`
-	Component         string             `json:"component,omitempty"`
-	BuilderType       string             `json:"builderType,omitempty"`
-	Tool              string             `json:"tool,omitempty"`
-	FlakeOutput       string             `json:"flakeOutput,omitempty"`
-	FlakeLockDigest   string             `json:"flakeLockDigest,omitempty"`
-	Toolchain         string             `json:"toolchain,omitempty"`
-	ToolchainPlatform string             `json:"toolchainPlatform,omitempty"`
-	Platform          string             `json:"platform,omitempty"`
-	Network           string             `json:"network,omitempty"`
-	Env               []EnvVar           `json:"env,omitempty"`
-	Patches           []PatchRef         `json:"patches,omitempty"`
-	Command           []string           `json:"command,omitempty"`
-	Workdir           string             `json:"workdir,omitempty"`
-	SourceDest        string             `json:"sourceDest,omitempty"`
-	SourceCommit      string             `json:"sourceCommit,omitempty"`
-	SourceTreeHash    string             `json:"sourceTreeHash,omitempty"`
-	VendorSpecDigest  string             `json:"vendorSpecDigest,omitempty"`
-	SourceReadOnly    bool               `json:"sourceReadOnly,omitempty"`
-	WriteDir          string             `json:"writeDir,omitempty"`
-	Disk              *DiskSpec          `json:"disk,omitempty"`
-	Packer            *PackerConfig      `json:"packer,omitempty"`
-	Materials         []MaterialBinding  `json:"materials,omitempty"`
-	OutputType        string             `json:"outputType,omitempty"`
-	ArtifactPath      string             `json:"artifactPath,omitempty"`
-	Version           string             `json:"version,omitempty"`
+	Commit                  string             `json:"commit,omitempty"`
+	TreeHash                string             `json:"treeHash,omitempty"`
+	Dest                    string             `json:"dest,omitempty"`
+	VendorCmd               []string           `json:"vendorCmd,omitempty"`
+	VendorImage             string             `json:"vendorImage,omitempty"`
+	Digest                  string             `json:"digest,omitempty"`
+	ExecutableArchive       *ExecutableArchive `json:"executableArchive,omitempty"`
+	Component               string             `json:"component,omitempty"`
+	BuilderType             string             `json:"builderType,omitempty"`
+	Tool                    string             `json:"tool,omitempty"`
+	FlakeOutput             string             `json:"flakeOutput,omitempty"`
+	FlakeLockDigest         string             `json:"flakeLockDigest,omitempty"`
+	Toolchain               string             `json:"toolchain,omitempty"`
+	ToolchainPlatform       string             `json:"toolchainPlatform,omitempty"`
+	Platform                string             `json:"platform,omitempty"`
+	Network                 string             `json:"network,omitempty"`
+	Env                     []EnvVar           `json:"env,omitempty"`
+	Patches                 []PatchRef         `json:"patches,omitempty"`
+	Command                 []string           `json:"command,omitempty"`
+	Workdir                 string             `json:"workdir,omitempty"`
+	SourceDest              string             `json:"sourceDest,omitempty"`
+	SourceCommit            string             `json:"sourceCommit,omitempty"`
+	SourceTreeHash          string             `json:"sourceTreeHash,omitempty"`
+	VendorSpecDigest        string             `json:"vendorSpecDigest,omitempty"`
+	SourcePreparationDigest string             `json:"sourcePreparationDigest,omitempty"`
+	SourceReadOnly          bool               `json:"sourceReadOnly,omitempty"`
+	WriteDir                string             `json:"writeDir,omitempty"`
+	Disk                    *DiskSpec          `json:"disk,omitempty"`
+	Packer                  *PackerConfig      `json:"packer,omitempty"`
+	Materials               []MaterialBinding  `json:"materials,omitempty"`
+	OutputType              string             `json:"outputType,omitempty"`
+	ArtifactPath            string             `json:"artifactPath,omitempty"`
+	Version                 string             `json:"version,omitempty"`
 }
 
 // LogicalGraph is the native graph shape accepted by build identity computation. The
@@ -81,47 +88,52 @@ const (
 // They make adding a field to a full graph type a deliberate Build-identity boundary
 // decision instead of silently inheriting a serializer's behavior.
 var nodeBuildIdentityRules = map[string]buildIdentityFieldRule{
-	"ID":                includeLogicalValueInBuildIdentity,
-	"Kind":              includeLogicalValueInBuildIdentity,
-	"Needs":             includeLogicalValueInBuildIdentity,
-	"Requirements":      excludeExecutionMetadataFromBuildIdentity,
-	"ExecutionBinding":  excludeExecutionMetadataFromBuildIdentity,
-	"Repo":              excludeTransportFromBuildIdentity,
-	"Commit":            includeLogicalValueInBuildIdentity,
-	"TreeHash":          includeLogicalValueInBuildIdentity,
-	"Dest":              includeLogicalValueInBuildIdentity,
-	"VendorCmd":         includeLogicalValueInBuildIdentity,
-	"VendorImage":       includeContentReferenceInBuildIdentity,
-	"Artifact":          excludeTransportFromBuildIdentity,
-	"Digest":            includeLogicalValueInBuildIdentity,
-	"ImageParentDigest": includeLogicalValueInBuildIdentity,
-	"ExecutableArchive": includeLogicalValueInBuildIdentity,
-	"Component":         includeLogicalValueInBuildIdentity,
-	"BuilderType":       includeLogicalValueInBuildIdentity,
-	"Tool":              includeLogicalValueInBuildIdentity,
-	"FlakeRef":          excludeTransportFromBuildIdentity,
-	"FlakeOutput":       includeLogicalValueInBuildIdentity,
-	"FlakeLockDigest":   includeLogicalValueInBuildIdentity,
-	"Toolchain":         includeContentReferenceInBuildIdentity,
-	"ToolchainPlatform": includeLogicalValueInBuildIdentity,
-	"Platform":          includeLogicalValueInBuildIdentity,
-	"Network":           includeLogicalValueInBuildIdentity,
-	"Env":               includeLogicalValueInBuildIdentity,
-	"Patches":           includeLogicalValueInBuildIdentity,
-	"Command":           includeLogicalValueInBuildIdentity,
-	"Workdir":           includeLogicalValueInBuildIdentity,
-	"SourceDest":        includeLogicalValueInBuildIdentity,
-	"SourceCommit":      includeLogicalValueInBuildIdentity,
-	"SourceTreeHash":    includeLogicalValueInBuildIdentity,
-	"VendorSpecDigest":  includeLogicalValueInBuildIdentity,
-	"SourceReadOnly":    includeLogicalValueInBuildIdentity,
-	"WriteDir":          includeLogicalValueInBuildIdentity,
-	"Disk":              includeLogicalValueInBuildIdentity,
-	"Packer":            includeLogicalValueInBuildIdentity,
-	"Materials":         includeLogicalValueInBuildIdentity,
-	"OutputType":        includeLogicalValueInBuildIdentity,
-	"ArtifactPath":      includeLogicalValueInBuildIdentity,
-	"Version":           includeLogicalValueInBuildIdentity,
+	"ToolchainProducer":       includeLogicalValueInBuildIdentity,
+	"Inventory":               includeLogicalValueInBuildIdentity,
+	"Files":                   includeLogicalValueInBuildIdentity,
+	"ID":                      includeLogicalValueInBuildIdentity,
+	"Kind":                    includeLogicalValueInBuildIdentity,
+	"Needs":                   includeLogicalValueInBuildIdentity,
+	"Requirements":            excludeExecutionMetadataFromBuildIdentity,
+	"ExecutionBinding":        excludeExecutionMetadataFromBuildIdentity,
+	"Repo":                    excludeTransportFromBuildIdentity,
+	"Commit":                  includeLogicalValueInBuildIdentity,
+	"TreeHash":                includeLogicalValueInBuildIdentity,
+	"Dest":                    includeLogicalValueInBuildIdentity,
+	"VendorCmd":               includeLogicalValueInBuildIdentity,
+	"VendorImage":             includeContentReferenceInBuildIdentity,
+	"Artifact":                excludeTransportFromBuildIdentity,
+	"Digest":                  includeLogicalValueInBuildIdentity,
+	"ImageParentDigest":       includeLogicalValueInBuildIdentity,
+	"ExecutableArchive":       includeLogicalValueInBuildIdentity,
+	"Component":               includeLogicalValueInBuildIdentity,
+	"BuilderType":             includeLogicalValueInBuildIdentity,
+	"Tool":                    includeLogicalValueInBuildIdentity,
+	"FlakeRef":                excludeTransportFromBuildIdentity,
+	"FlakeOutput":             includeLogicalValueInBuildIdentity,
+	"FlakeLockDigest":         includeLogicalValueInBuildIdentity,
+	"Toolchain":               includeContentReferenceInBuildIdentity,
+	"ToolchainPlatform":       includeLogicalValueInBuildIdentity,
+	"Platform":                includeLogicalValueInBuildIdentity,
+	"Network":                 includeLogicalValueInBuildIdentity,
+	"Env":                     includeLogicalValueInBuildIdentity,
+	"Patches":                 includeLogicalValueInBuildIdentity,
+	"Command":                 includeLogicalValueInBuildIdentity,
+	"Workdir":                 includeLogicalValueInBuildIdentity,
+	"SourceDest":              includeLogicalValueInBuildIdentity,
+	"SourceCommit":            includeLogicalValueInBuildIdentity,
+	"SourceTreeHash":          includeLogicalValueInBuildIdentity,
+	"VendorSpecDigest":        includeLogicalValueInBuildIdentity,
+	"SourcePreparationDigest": includeLogicalValueInBuildIdentity,
+	"SourcePreparation":       excludeTransportFromBuildIdentity,
+	"SourceReadOnly":          includeLogicalValueInBuildIdentity,
+	"WriteDir":                includeLogicalValueInBuildIdentity,
+	"Disk":                    includeLogicalValueInBuildIdentity,
+	"Packer":                  includeLogicalValueInBuildIdentity,
+	"Materials":               includeLogicalValueInBuildIdentity,
+	"OutputType":              includeLogicalValueInBuildIdentity,
+	"ArtifactPath":            includeLogicalValueInBuildIdentity,
+	"Version":                 includeLogicalValueInBuildIdentity,
 }
 
 var graphBuildIdentityRules = map[string]buildIdentityFieldRule{
@@ -155,9 +167,12 @@ func (g Graph) normalizedCopy() Graph {
 	c := g
 	c.Nodes = append([]Node(nil), g.Nodes...)
 	for i := range c.Nodes {
+		c.Nodes[i].Inventory = g.Nodes[i].Inventory.Clone()
+		c.Nodes[i].Files = material.CloneFileTrees(g.Nodes[i].Files)
 		c.Nodes[i].Needs = append([]string(nil), g.Nodes[i].Needs...)
 		c.Nodes[i].Env = append([]EnvVar(nil), g.Nodes[i].Env...)
 		c.Nodes[i].Requirements = execution.Clone(g.Nodes[i].Requirements)
+		c.Nodes[i].SourcePreparation = sourceinput.Clone(g.Nodes[i].SourcePreparation)
 		c.Nodes[i].ExecutionBinding = execution.CloneBinding(g.Nodes[i].ExecutionBinding)
 		if g.Nodes[i].Disk != nil {
 			disk := *g.Nodes[i].Disk
@@ -166,6 +181,7 @@ func (g Graph) normalizedCopy() Graph {
 		c.Nodes[i].Packer = clonePackerConfig(g.Nodes[i].Packer)
 		c.Nodes[i].Materials = append([]MaterialBinding(nil), g.Nodes[i].Materials...)
 		c.Nodes[i].ExecutableArchive = cloneExecutableArchive(g.Nodes[i].ExecutableArchive)
+		c.Nodes[i].ToolchainProducer = cloneRuntimeProducer(g.Nodes[i].ToolchainProducer)
 	}
 	c.Normalize()
 	return c
@@ -191,9 +207,10 @@ func (g Graph) MarshalDeterministic() ([]byte, error) {
 }
 
 // logicalGraph projects a previously validated execution graph into a distinct DTO
-// that cannot represent transport. This structural split prevents a newly added URL,
-// registry, credential, or mirror field from leaking into build identity merely
-// because a sanitizer forgot to clear it. Validation already requires canonical
+// that omits acquisition transport. Inventory publication prefixes are explicit
+// content inputs because they determine the emitted inventory bytes. This split
+// prevents acquisition fields from entering identity through an omitted sanitizer.
+// Validation already requires canonical
 // ordering, so clone the retained fields directly without copying the full graph.
 func (g Graph) logicalGraph() LogicalGraph {
 	logical := LogicalGraph{
@@ -203,7 +220,10 @@ func (g Graph) logicalGraph() LogicalGraph {
 	}
 	for _, node := range g.Nodes {
 		logical.Nodes = append(logical.Nodes, LogicalNode{
-			ID: node.ID, Kind: node.Kind, Needs: append([]string(nil), node.Needs...),
+			ToolchainProducer: cloneRuntimeProducer(node.ToolchainProducer),
+			Inventory:         node.Inventory.Clone(),
+			Files:             material.FileManifest(node.Files),
+			ID:                node.ID, Kind: node.Kind, Needs: append([]string(nil), node.Needs...),
 			Commit: node.Commit, TreeHash: node.TreeHash, Dest: node.Dest,
 			VendorCmd:   append([]string(nil), node.VendorCmd...),
 			VendorImage: imageDigestID(node.VendorImage), Digest: node.Digest, ImageParentDigest: node.ImageParentDigest,
@@ -217,7 +237,8 @@ func (g Graph) logicalGraph() LogicalGraph {
 			Command: append([]string(nil), node.Command...), Workdir: node.Workdir,
 			SourceDest: node.SourceDest, SourceCommit: node.SourceCommit,
 			SourceTreeHash: node.SourceTreeHash, VendorSpecDigest: node.VendorSpecDigest,
-			SourceReadOnly: node.SourceReadOnly, WriteDir: node.WriteDir,
+			SourcePreparationDigest: node.SourcePreparationDigest,
+			SourceReadOnly:          node.SourceReadOnly, WriteDir: node.WriteDir,
 			Disk: cloneDiskSpec(node.Disk), Packer: clonePackerConfig(node.Packer),
 			Materials:  append([]MaterialBinding(nil), node.Materials...),
 			OutputType: node.OutputType, ArtifactPath: node.ArtifactPath, Version: node.Version,

@@ -1,9 +1,9 @@
 # ADR-17 — CLI/SDK foundation, seams & package topology
 
 - **Decision status:** Accepted (2026-11-14)
-- **Implementation maturity:** Tracked separately in `reconciliation/README.md`; implementation and test evidence do not
+- **Implementation maturity:** Implementation and test evidence do not
   constitute governance ratification.
-- **Acceptance-test maturity:** Tracked separately in `reconciliation/README.md`; green unit tests alone do not
+- **Acceptance-test maturity:** Green unit tests alone do not
   establish end-to-end conformance.
 - **Deciders:** njhensley
 - **Index:** ADR-17 in the consolidated NVKR ADR set.
@@ -20,8 +20,8 @@ in `main` or double-author types.
 
 ### 1. A `client/v1` SDK facade; deep modules remain authoritative
 
-`client/v1` is experimental; its exported API is not a stable compatibility promise while the public
-boundary is refined. The domain modules continue to own authority.
+`client/v1` is experimental; renamed exported APIs follow the two-minor-release window below.
+The domain modules continue to own authority.
 
 The six public objects are **Definition, Environment, Run, Artifact, Release, and Verification Policy**.
 The main lifecycle is **Definition → Run → Release**. Bundles are Artifact formats. Deployment topology
@@ -67,14 +67,13 @@ binding. General hosted VM adapters, secret-valued FDE, encrypted inspection, st
 qualified execution remain capability-gated.
 The strict live full-disk evidence/publication path has guarded APIs
 without a successful real NVKE join; main-only execution, independent full-payload disk consumption,
-strict inventory hardening, M3 qualification acceptance and organizational acceptance remain separate gaps in
-[reconciliation](reconciliation/README.md).
+strict inventory hardening, M3 qualification acceptance and organizational acceptance remain separate gaps.
 
 Definition v5, Run/Release v4, and compiled Run Plan/artifact graph v5 records reject the
 retired cluster, role, category and composition fields. Signer policy roles remain a distinct security concept.
 [ADR-26](0026-definition-composition.md) designs a separate composite Definition form that joins
-complete, digest-pinned Definitions into one Plan, Run and Release. Its units U1–U7 are implemented and contract-tested
-only (see reconciliation); it adds no Recipe,
+complete, digest-pinned Definitions into one Plan, Run and Release. Its units U1–U8 are implemented and contract-tested
+only; it adds no Recipe,
 selection group or inheritance, and does not reintroduce those retired fields.
 
 An explicit `debian-package` output selects one ordinary from-source `host-package` producer on an
@@ -126,7 +125,7 @@ canonical, trust, evidence, status and release invariants. `client/v1` is a cont
 with process configuration in functional options and per-call inputs in method arguments. CLI commands parse
 flags, call those use cases, format results and map ADR-03 errors. Neither layer mints authority from fields.
 
-For M3-A, `run check-artifacts --run <exact-attempt-URL> --policy <path>` delegates to
+For M3-A, `run check-artifacts --run <exact-attempt-URL> --qualification-policy <path>` delegates to
 `lifecycle.CheckQualificationRun`; the only optional command input is the private workspace. Lifecycle owns
 strict policy loading and the full handoff orchestration. `qualificationorigin` discovers the commit from
 the exact successful GitHub attempt, applies the independent repository/workflow/default-branch policy and
@@ -141,7 +140,7 @@ snapshot. The snapshot remains descriptive: it grants no completed-Run, payload 
 
 The distinct `lifecycle.CheckQualificationReference` entrypoint discovers that exact source attempt from
 an authenticated selected publication's signed `InvocationID`, retaining the same independent policy and
-Run/handoff authentication. The receipt must bind the selected root (ADR-16 §5). `Client.Validate` delegates
+Run/handoff authentication. The receipt must bind the selected root (ADR-16 §5). `Client.Test` delegates
 to `validation.RunFiles` and its concrete `conformance` adapter; [ADR-16 §6](0016-release-gates-and-digest-first-selection.md#6-passive-external-qualification-handoff--deferred-producer-protocol)
 owns its descriptive execution boundary. This does not require a customer-supplied Run URL.
 
@@ -168,7 +167,7 @@ the candidate cannot select the credential destination. Anonymous and host-scope
 available. Defensive
 diagnostics cannot restore authority after closure. The independent `qualification` publisher contract
 consumes authenticated check and smoke receipts; its public descriptions are not receipt constructors.
-`run qualify --policy <path>` delegates to `qualification.PublishTriggeredRun`, which derives its source
+`run qualify --qualification-policy <path>` delegates to `qualification.PublishTriggeredRun`, which derives its source
 from the authenticated hosted event. The generated hidden native worker command also takes only that
 policy; it is not an independently authored lifecycle input. Pipeline owns isolated held-byte execution,
 lifecycle owns fixed version evaluation and authenticated complete worker aggregation, and qualification
@@ -188,8 +187,7 @@ selected private pipe can carry bounded stage and public output/tool observation
 These optional descriptions contain no private paths, keys or subprocess logs and cannot grant
 qualification or deployment authority. Lost progress does not replace the owned command's result.
 This separate local lane accepts no hosted invocation and supplies no hosted qualification or release authority.
-ADR-16 owns verdict and publication rules, and reconciliation records the separate A/B/C implementation and
-acceptance boundaries.
+ADR-16 owns verdict and publication rules.
 
 `catalog.UpdateSourcePins` and `UpdateArtifactPins` own selection, resolution, change detection and the existing
 lock transaction. Commands map flags, select bounded contexts and present structured change summaries; they do
@@ -229,8 +227,9 @@ excludes a live owner. Inspection admits only currently producible lanes, not
 qualified lifecycle records. It validates the existing output slot bindings, without opening payload
 locators, restoring execution authority or inferring current availability/health.
 The CLI may show these views as plain/JSON or an explicitly selected read-only
-terminal explorer. Of the 27 public command leaves, 23 admit an explicitly selected result browser;
-`validate`, `run check-artifacts`, `run qualify` and `run qualify-local` retain canonical machine-readable diagnostics. The hidden native
+terminal explorer. Public command leaves admit explicitly selected result views.
+`test`, `run check-artifacts`, `run qualify` and `run qualify-local` offer completion summaries;
+their default plain mode retains complete canonical machine-readable diagnostics. The hidden native
 worker is not a public command.
 Owning operations, including maintenance transactions
 and verification, finish and release receipts before this read-only view opens.
@@ -250,17 +249,18 @@ kinds and projected fields. Release browse and export share the sorted descripti
 native-image and exact evidence memberships stay consistent. Explicit JSON or Mermaid output forces plain
 presentation in auto mode and conflicts with explicit terminal presentation before acquisition.
 
-Normal commands are `validate`, `definition init|validate|inspect|pin`, `run plan|graph|diff|inspect|local|generate|check-artifacts|qualify|qualify-local`,
+Normal commands are `test`, `definition init|validate|inspect|pin`, `run plan|graph|diff|inspect|local|generate|check-artifacts|qualify|qualify-local`,
 and `release verify|inspect|browse|diff|export|pull`. Producer operations select authored inputs with `--definition` and
 `--environment`; local execution alone may omit the Environment and capture the versioned build-only
 local policy. The compiler records its exact Environment bytes and digest in the Plan and captured inputs;
 the Run binds both identities. The default grants no signing, publication or VM execution capability.
 Starter authoring requires an intended destination beneath the input root, renders relative catalog references,
 and validates output packaging through the same compiler. Artifact checking and qualification use the Run/policy interfaces above. Catalog maintenance
-and exact component/platform diagnostics remain available. The SDK resolves direct selections into generated graphs and Build Digests. Backward compatibility
-is not required. Remove superseded authoring APIs and wire fixtures; retain internal mechanics only when the
-current lifecycle uses them. SDK callers obtain an opaque prepared Run and execute/generate it; decoded
-JSON cannot restore executable authority. Consumer verification takes one pinned Release reference and explicit
+and exact component/platform diagnostics remain available. The SDK resolves direct selections into generated graphs and Build Digests.
+Renamed visible commands, flags, authored inputs and `client/v1` APIs follow the deprecation window below.
+Retain internal mechanics only when the current lifecycle uses them. SDK callers obtain an opaque prepared Run
+and execute/generate it; decoded JSON cannot restore executable authority. Consumer verification takes
+one pinned Release reference and explicit
 policy (ADR-04), returning inspectable views plus a closeable capability. The reference selects the sole
 ADR-20 release index: delivery owns its metadata/descriptor/evidence join, checked named outputs, exact sibling
 artifact references, exact Definition, Environment, Plan and content identities, and release content projection.
@@ -347,6 +347,57 @@ SDK validation-vector/profile authentication, qualified rebuild, vector creation
 publication methods and their injected authority options are removed. The legacy qualified commands and their attest, release, status and profile modules are retired.
 Trust and signing remain shared owners for the supported lifecycle. The unreachable qualified transport package and publication helper are removed. Qualified
 publication remains unavailable until its authenticated commit protocol exists.
+
+#### CLI naming and compatibility
+
+These rules govern new visible interfaces and the staged interface cleanup. Existing exceptions remain
+until their migration; they do not authorize new exceptions. Hidden execution and CI commands retain
+their interfaces. A shared hidden policy flag may migrate with its visible sibling only when the old
+spelling remains accepted and its generated callers are regenerated in the same change.
+
+1. Commands use `nvkr <object> <verb>` for `definition`, `catalog`, `run` and `release`.
+   `explain <file>` and `resolve` remain top-level input diagnostics; the suite runner is also top-level.
+2. `validate` checks authored inputs offline and writes nothing; `inspect` prints one validated local
+   object; `list` and `find` print many; `diff` compares two (`--exit-code` selects status 3);
+   `pin` writes exact identities (`--check` previews); `verify` authenticates under explicit policy;
+   `test` runs suites against artifacts; `browse` explores Release metadata without payload verification.
+   The suite command is `test`; `validate` remains a deprecated alias for two minor releases.
+   The SDK exposes `Client.Test` with `Client.Validate` retained as a deprecated forwarding method.
+3. Input-file flags name their document: `--definition`, `--environment`, `--plan`, `--catalog`,
+   `--qualification-policy`, `--maintenance-policy`, `--verification-policy`, `--validation-config`
+   or `--overlay-inputs`. Do not introduce an ambiguous `--config`.
+4. `--output` selects a Definition output name; `--out` names a written path; `--format` selects stdout
+   encoding (`text`, `json`, or a graph encoding such as `mermaid` or `dot`); `--output-format` selects
+   a Definition packaging format. A producer's output type remains a separate catalog concept.
+5. `--view` selects a projection; `--format` selects its encoding.
+6. `--runtime` selects a container executable, never a boolean refresh option.
+7. Target selection uses `--platform os/arch`, not `--arch`.
+8. `--workspace` is private scratch space; `--run` selects an existing Run directory.
+9. Required flags declare `Required: true`; help does not encode requiredness as "(required)".
+10. Every visible flag has one line of help. Visible leaf commands admit `--ui` and `--no-color`;
+    command groups that display help are exempt.
+11. Positional arguments use lower-case `<name>` for required and `[name]` for optional arguments.
+12. Hidden commands are excluded from the naming migration, subject to the shared-policy exception above.
+
+An old visible command or flag name retains its meaning, argument type and accepted values for two minor
+releases after its replacement ships. Its spelling is reserved for that meaning throughout the window:
+the boolean `run generate --runtime` cannot become an executable selector until removal, and the suite
+runner's `validate` alias cannot be reused for offline validation while compatibility remains promised.
+After successful argument admission, using it emits one stderr line per deprecated spelling per invocation
+naming the replacement; help identifies
+the deprecated name. Required flags retain old names as aliases of the same flag, so the parser still checks
+requiredness before command work. A required-flag migration must preserve the command's coded usage
+failure and keep diagnostic help off stdout, even when the parser's default behavior differs.
+Notices never enter stdout or change the command's exit status.
+Authored-file forms follow the same window: missing newly introduced `kind` remains accepted during the
+window, and a moved version field retains its original decoder. SDK renames retain forwarding wrappers
+with `// Deprecated:` comments. This window does not revive already removed APIs or wire formats.
+
+For example, a replacement shipped in v0.2.0 may remove its old name no earlier than v0.4.0. Removal changes
+must identify the replacement's release and show no remaining callers in this repository, generated bundles
+or NVKE. Published records keep their original version dispatch and signed bytes; a vocabulary cleanup alone
+does not justify changing a record's major version. The helper and convention tests establish the migration
+mechanism; each command or decoder migration remains separate implementation work.
 
 ### 2. Context threading + subprocess cleanup-on-cancel
 
@@ -435,8 +486,11 @@ an explicit SDK coupling, like `LocalRunOptions` below.
 The provisional diagnostic methods `ListValidators`, `DescribeValidator` and `PrepareValidatorProfile`
 delegate to `validation` for catalog discovery and frozen local-plan admission (ADR-24).
 `ValidatorDescription`, `ValidatorInvocation` and `ValidatorRuntime` alias that package's types, so changes
-to the provisional catalog/profile surfaces also affect `client/v1`. They provide no authenticated receipt,
-artifact membership or qualification authority. The corresponding hidden CLI group is `validators`.
+to the provisional catalog/profile surfaces also affect `client/v1`. `RunValidators` delegates registration
+selection, Run binding or building, suite execution and the ValidationResult to `validation.Run`;
+`ValidationRequest`, `ValidationBuildRequest` and `ValidationResult` alias that package's types. They provide no
+authenticated receipt, artifact membership or qualification authority. The corresponding hidden CLI group is
+`validators`.
 
 The non-owning installed-inventory receipt in ADR-13 borrows the issuing Run's
 lifetime; it has no separate close obligation or resource ownership. The Run's
@@ -538,11 +592,11 @@ snapshot/update behavior.
 Catalog maintenance contracts cover no-op bytes, source check mode,
 whole-update CAS and artifact selection before upstream calls. Lifecycle binary observation now requires its
 complete Plan and retained raw producer bytes, including exact IR/result metadata; packaged bytes alone are
-insufficient. The owning package tests and [reconciliation](reconciliation/README.md) record these current
+insufficient. The owning package tests record these current
 ownership and contract boundaries; completed organization reports are not a second status owner.
 
 The Recipe-removal migration changes public requests, generated graphs and their wire versions. Native and
-Linux race tests provide contract evidence; repository checks are recorded in reconciliation.
+Linux race tests provide contract evidence.
 
 End-to-end acceptance requires a separate consumer module using only `client/v1` to load inputs, prepare and
 execute a Run, and verify its published Release under explicit policy, plus cancellation tests against every

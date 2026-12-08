@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -37,6 +38,13 @@ func (l Local) fetch(n ir.Node, opts RunOptions) (returnErr error) {
 func (l Local) fetchWithSourceVendorAdmission(n ir.Node, opts RunOptions,
 	admitVendor func(context.Context, ir.Node, string) (*sourceVendor, error),
 ) (returnErr error) {
+	if err := ir.ValidateSourcePreparation(n); err != nil {
+		return err
+	}
+	if opts.SourceSeed != nil && (n.SourcePreparation != nil || opts.SourceSeed.Instruction.SourcePreparation != nil || opts.SourceSeed.Instruction.SourcePreparationDigest != "") {
+		return e.New(e.CodeEngineCapability, "prepared sources require independent acquisition")
+	}
+	opts.fetchInstruction = &n
 	if opts.SourceSeed != nil && opts.SourceWorkspace == nil {
 		return e.New(e.CodeEngineCapability, "shared source requires a held source workspace")
 	}
@@ -166,6 +174,18 @@ func (l Local) fetchWithSourceVendorAdmission(n ir.Node, opts RunOptions,
 		steps = [][]string{{"init", "-q"}, {"fetch", "-q", "--depth", "1", n.Repo, n.Commit}, {"checkout", "-q", "--detach", "FETCH_HEAD"}}
 	}
 	for _, s := range steps {
+		if s[0] == "fetch" {
+			err := fetchSourceWithRetry(opts.ctx(), n.Commit, dir, func(ctx context.Context) error {
+				attemptOpts := opts
+				attemptOpts.Ctx = ctx
+				_, err := sourceFetchGitOut(attemptOpts, dir, s...)
+				return err
+			}, sourceFetchWait, opts.SourceGitEnvironment, opts.fetchDirectory == nil)
+			if err != nil {
+				return err
+			}
+			continue
+		}
 		if _, err := sourceFetchGitOut(opts, dir, s...); err != nil {
 			if opts.ctx().Err() != nil || sourceGitBoundaryError(err) {
 				return err
@@ -254,16 +274,30 @@ func gitOut(ctx context.Context, dir string, args ...string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return executeLocalSourceGit(ctx, cmd, args)
+}
+
+func executeLocalSourceGit(ctx context.Context, cmd *exec.Cmd, args []string) (string, error) {
 	configureCommandCancellation(cmd, 10*time.Second)
 	out, err := outputOwnedCommand(ctx, cmd)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", e.Wrap(e.CodeTimeout, ctx.Err(), "git execution canceled")
 		}
-		if args[0] == "fetch" {
+		if len(args) > 0 && args[0] == "fetch" {
 			return "", e.Wrap(e.CodeFetchFailed, err, "local source Git fetch failed; %s", sourcegit.LocalCredentialPolicy)
 		}
 		return "", err
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// Checkout and pinned reconstruction must create identical file modes. Change
+// only the child process mask; changing the Go process mask would race other work.
+func normalizeSourceCheckoutMask(cmd *exec.Cmd, args []string) {
+	if len(args) == 0 || args[0] != "checkout" {
+		return
+	}
+	cmd.Args = append([]string{"/bin/sh", "-c", `umask 022 || exit 125; exec "$@"`, "nvkr-source-checkout", cmd.Path}, cmd.Args[1:]...)
+	cmd.Path = "/bin/sh"
 }

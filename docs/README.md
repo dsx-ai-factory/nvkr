@@ -37,7 +37,7 @@ The task and reference indexes below retain the detailed command, schema, mainte
 | Start a small executable Definition from catalog components | [Definition init](lifecycle.md#start-a-small-executable-definition) |
 | Visualize dependencies and generate GitHub Actions, Tekton or the proposed native GitLab adapter | [Pipeline generation](generate-pipeline.md), [GitLab profile](generate-pipeline.md#native-gitlab-execution) |
 | Understand how heterogeneous materials become a disk | [Node images](node-images.md) |
-| Build AICR deployment bundles as OCI artifacts | [AICR inputs, supported hardware recipes and rendering limits](../inputs/definitions/aicr/README.md) |
+| Build AICR deployment bundles as OCI artifacts | [AICR inputs, supported hardware recipes and rendering limits](../inputs/definitions/accelerated-clusters/README.md) |
 | Find published outputs, download a named output, and verify a consumer claim | [Release quickstart](release-quickstart.md) |
 | Diagnose Helm/registry publication errors and select an explicit compatible format | [Registry troubleshooting](publication-architecture.md#troubleshoot-helm-and-registry-rejections), [format selection](publication-architecture.md#oci-representation) |
 | Plan an NVKE GPU site from NVKR Releases (not yet runnable end to end) | [Working Definitions and GPU system matrix](../inputs/definitions/nvke/README.md#working-definitions-for-an-nvke-gpu-site), [site install outline](release-quickstart.md#install-an-nvke-site-from-the-releases) |
@@ -48,7 +48,7 @@ The task and reference indexes below retain the detailed command, schema, mainte
 | Build and recover the local NVKE CLI publication | [Local NVKE walkthrough](../demos/m1-local.md) |
 
 Example-specific inputs and commands live beside their Definitions: [three-output tutorial](examples/nvke-tutorial/README.md),
-[nine-output deploy example](examples/nvke-deploy/README.md), [84-output NVKE release composite and committed workflow](../inputs/definitions/nvke/README.md),
+[nine-output deploy example](examples/nvke-deploy/README.md), [59-output NVKE release composite and committed workflow](../inputs/definitions/nvke/README.md),
 and [OS-image routes](../inputs/definitions/diagnostics/README.md). The separate
 [Ubuntu 24 inputs](../inputs/definitions/diagnostics/ubuntu24/README.md) select build-only native plain and
 public-bootstrap FDE disk diagnostics; the sibling Ubuntu 24.04 disks family selects them for publication. The
@@ -68,7 +68,7 @@ records source availability and remaining gaps.
 | Canonical Plans, graph views, comparison, and drift | [Plan and graph inspection](plan-and-graph-inspection.md) |
 | Registry/layout browsing, comparing two Releases, generic JSON export, output downloads, credentials, and metadata limits | [Release navigation](release-navigation.md) |
 | Publication graph, artifact subjects, and signing scope | [Publication architecture](publication-architecture.md) |
-| Configure or review required object-store publication | [Publication guide](publication-architecture.md#required-s3-copy), [ADR-20 contract](adr/0020-artifact-publication-and-target-configuration.md#s3-file-delivery-contract), [implementation boundary](adr/reconciliation/object-store-publication.md#object-store-publication) |
+| Configure or review required object-store publication | [Publication guide](publication-architecture.md#required-s3-copy), [ADR-20 contract](adr/0020-artifact-publication-and-target-configuration.md#s3-file-delivery-contract) |
 | Review object-store dependency admission | [Dated dependency evidence](evidence/2026-11-04-object-store-dependency-admission.md) |
 | Coordinated upstream versions and exact locks | [Generic pin-set example](generic-pin-set-example.md), [NVKE acquired charts](nvke-pin-set-usage.md) |
 | Reviewable updates and matching regeneration (the installed `catalog-refresh.yaml` is generated, never hand-edited) | [Catalog maintenance](catalog-maintenance.md) |
@@ -97,8 +97,7 @@ separates the completed ownership move from conditional consolidation, and recor
 The [input index](../inputs/README.md) and [catalog ownership map](../inputs/catalogs/README.md) own current locations.
 
 [CONTEXT](../CONTEXT.md) owns formal vocabulary; the [SADD](sadd.md) explains architecture and failure behavior.
-The [ADRs](adr) own engineering contracts, and [reconciliation](adr/reconciliation/README.md) is the current
-implementation/evidence ledger. The [roadmap](milestones.md) links outcomes to the detailed
+The [ADRs](adr) own engineering contracts. The [roadmap](milestones.md) links outcomes to the detailed
 [acceptance specification](epics-v1-spec.md).
 
 [Definition partitioning strategy](definition-partitioning-strategy.md) explains the NVKE family
@@ -114,15 +113,12 @@ slice implements catalog discovery and versioned-profile execution until it migr
 
 [ADR-26: Definition composition](adr/0026-definition-composition.md) designs composite Definitions
 that release several digest-pinned Definitions as one Release, with a worked NVKE four-family example and
-implementation units. Units U1–U8 are implemented and contract-tested. The
-[hosted publication record](adr/reconciliation/adr-26.md#hosted-gpu-site-publication) owns execution evidence
-and its consumer-acceptance and qualification limits.
+implementation units. Units U1–U8 are implemented and contract-tested.
 Member Release reuse and local composite qualification rehearsal remain deferred.
 
 [ADR-27: Pinned-tool producers](adr/0027-pinned-tool-producers.md) designs producers that run one
 released, digest-pinned tool offline with fixed arguments and typed inputs, with AICR bundles as the first use.
-Units T1–T7 are implemented and contract-tested. The [ADR-27 ledger](adr/reconciliation/adr-27.md)
-owns execution evidence, unsupported capabilities and remaining hosted and consumer acceptance.
+Units T1–T7 are implemented and contract-tested.
 
 [ADR-28: Multi-platform executables](adr/0028-multi-platform-executable-indexes.md) designs one tool
 source for every platform of a release, where the platforms share a format, companions and admitted URL
@@ -144,6 +140,18 @@ qualification attempt, failures included, as an unsigned outcome and a TestGrid 
 and separate publisher helper are implemented and contract-tested only; the generated publish job is not
 implemented, and nothing has been published.
 
+[ADR-32: Validation plan](adr/0032-validation-plan.md) proposes describing what to validate for a published release
+as a list of targets in lane none. It is proposed and not implemented.
+
+[ADR-33: Release export](adr/0033-release-export.md) proposes filling a file in a format the consumer
+defines, such as NVKE's install manifest, from a verified Release and signing it in CI. It is not implemented.
+
+[ADR-34: Management-cluster bundle inputs](adr/0034-management-cluster-bundle-inputs.md) records the
+designed file-capture and directory-staging contract, publication-bound inventory consumers, native in-Run
+toolchains and reference-only delivery. File capture, staging, inventory production and binding name/kind checks
+are implemented, along with runtime binding and acquired image indexes.
+The [runtime evidence](https://github.com/dsx-ai-factory/nvkr/pull/651) records its execution scope.
+
 [Development](../DEVELOPMENT.md) covers setup, package ownership, generated files, and the completion gate.
 Its [pipeline development loop](../DEVELOPMENT.md#test-pipeline-changes-on-a-feature-branch) covers branch
 dispatch, separate generated development bundles, artifact downloads and short retention.
@@ -155,7 +163,7 @@ Use [CI steps and logs](ci-step-and-log-readability.md) to investigate failures 
 The [source-release procedure](../RELEASE.md) covers releasing NVKR itself,
 building a released tag, validated SBOM evidence, approval and recovery.
 
-Reconciliation cites scoped external Runs and historical observations. Unit tests, a Plan, metadata
+Unit tests, a Plan, metadata
 browsing, and authenticated consumer verification establish different facts. Historical captures,
 superseded plans, and completed progress reports remain in Git history.
 

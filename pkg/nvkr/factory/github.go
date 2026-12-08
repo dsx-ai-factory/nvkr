@@ -109,9 +109,7 @@ func renderGitHub(ctx context.Context, plan *Plan, validate bool) (*GeneratedBun
 			bundle.Files[path] = raw
 		}
 		bundle.Files[bundle.WorkflowPath] = entry
-		if err := addGitHubScriptIndex(plan, bundle.Files); err != nil {
-			return nil, err
-		}
+		addGitHubNavigationHeader(bundle.Files)
 		data := bundle.githubActionData
 		bundle = newGeneratedBundle(EngineGitHub, githubLayoutFor(plan), bundle.Files, bundle.PlanDigest)
 		bundle.githubActionData = data
@@ -156,6 +154,9 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 	}
 	if plan.Environment.Tekton != nil {
 		return nil, e.New(e.CodeEngineCapability, "Tekton execution policy cannot be lowered to GitHub")
+	}
+	if err := rejectLocalPublicationGeneration(plan, EngineGitHub); err != nil {
+		return nil, err
 	}
 	if len(plan.Environment.Runtime.NativeToolchains) != 0 {
 		return nil, e.New(e.CodeEngineCapability, "native toolchain bundle execution is local-only")
@@ -357,6 +358,12 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 				return nil, err
 			}
 			env["NVKR_S3_ROLE_ARN"] = "${{ vars['" + strings.TrimPrefix(destination.S3.RoleRef, "github:") + "'] }}"
+			if owner := objectBucketOwnerExpression(destination); owner != "" {
+				env[ObjectBucketOwnerEnv] = owner
+			}
+			if token := bootReaderTokenExpression(destination); token != "" {
+				env[BootReaderTokenEnv] = token
+			}
 		}
 		if len(env) > 0 {
 			fmt.Fprintln(&body, "    env:")
@@ -423,6 +430,17 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 				}
 				fmt.Fprintf(&body, "        run: %s\n", githubRunnerCommand(plan, "stage-disk", "output", stage.DiskOutput))
 			}
+			for _, member := range stage.Nodes {
+				writeGitHubOutputSteps(&body, plan, member, artifacts, nodeJobs, actions)
+			}
+			continue
+		}
+		if stage.RuntimeGroup != "" {
+			minutes, err := githubStageTimeoutMinutes(stage)
+			if err != nil {
+				return nil, err
+			}
+			fmt.Fprintf(&body, "      - name: %s\n        id: run-runtime\n        timeout-minutes: %d\n        run: %s\n", yamlSingle(stage.Name), minutes, githubRunnerCommand(plan, "run-runtime", "stage", stage.ID))
 			for _, member := range stage.Nodes {
 				writeGitHubOutputSteps(&body, plan, member, artifacts, nodeJobs, actions)
 			}
@@ -545,9 +563,7 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 		}
 	}
 	files[layout.workflowPath] = append([]byte(nil), workflow...)
-	if err := addGitHubScriptIndex(plan, files); err != nil {
-		return nil, err
-	}
+	addGitHubNavigationHeader(files)
 	if !plan.Environment.GitHubExecutionPartitions {
 		if err := validateGitHubWorkflowSize(files[layout.workflowPath]); err != nil {
 			return nil, err
@@ -743,7 +759,7 @@ func githubRuntimeInputPaths() []string {
 }
 
 func githubRuntimeGenerationCommand(plan *Plan) string {
-	command := strings.TrimSuffix(generationCommand(plan, EngineGitHub), " --check") + " --runtime"
+	command := strings.TrimSuffix(generationCommand(plan, EngineGitHub), " --check") + " --runtime-plan"
 	if plan.Environment.GitHubRuntimeSource != nil {
 		command += ` --source-commit "$NVKR_RUNTIME_SOURCE_COMMIT"`
 	}

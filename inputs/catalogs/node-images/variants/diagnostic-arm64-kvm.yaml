@@ -19,7 +19,7 @@ components:
           memoryMiB: 10240
         timeoutSeconds: 21600
       builderType: vm-image
-      commit: 2cfd00081b468d85a4894ec17e9deac13c9d8169
+      commit: 643e5eb773a5d9834564089461403e1c16f37b64
       disk:
         encryption: none
         format: qcow2
@@ -69,15 +69,29 @@ components:
       platforms:
       - linux/arm64
       repo: https://github.com/dsx-ai-factory/nvke.git
-      sourceDateEpoch: 1793236039
-      tag: v0.23.0
+      sourceDateEpoch: 1796146786
+      tag: 643e5eb773a5d9834564089461403e1c16f37b64
       toolchainImages:
         arm64: ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140
-      treeHash: a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53
+      treeHash: d6a2a3af5ac4cced018a17663bfeb0b02601413e
       vendorCommand:
       - bash
       - -ec
       - |
+        # Retain the source-required compiler; the Packer image owns VM tools.
+        export GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=
+        case "$(uname -m)" in
+          x86_64) go_arch=amd64; go_sha=7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840 ;;
+          aarch64) go_arch=arm64; go_sha=3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92 ;;
+          *) echo 'Unsupported Go execution architecture' >&2; exit 1 ;;
+        esac
+        mkdir -p .nvkr-tools
+        curl --fail --location --max-time 120 --output .nvkr-tools/go.tar.gz \
+          "https://go.dev/dl/go1.27.4.linux-${go_arch}.tar.gz"
+        printf '%s  .nvkr-tools/go.tar.gz\n' "$go_sha" | sha256sum --quiet -c -
+        tar --no-same-owner -xzf .nvkr-tools/go.tar.gz -C .nvkr-tools
+        export PATH="${PWD}/.nvkr-tools/go/bin:$PATH"
+        test "$(go version)" = "go version go1.27.4 linux/${go_arch}"
         cd agent
         export GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=
         pins="$(sha256sum go.mod go.sum)"
@@ -104,4 +118,4 @@ components:
         }
 kind: CatalogOverlay
 name: nvke-os-arm64-native-kvm
-requiresCatalogDigest: sha256:7530654a7a231392fee069f0d78e0289c8024b1998e376446baad82282c94ae1
+requiresCatalogDigest: sha256:a557434be2dfe55304b854197832929c3cd3295719741f3b18ec9239c588f981

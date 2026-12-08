@@ -4,15 +4,29 @@
     "base": "../../catalogs/nvke"
   },
   "cosignTool": "cosign-module-tags",
+  "internalTools": [
+    {
+      "catalog": {
+        "base": "../../catalogs/capnico"
+      },
+      "components": [
+        "capnico-chart-runtime"
+      ],
+      "format": "oci",
+      "name": "capnico-chart-runtime",
+      "platform": "linux/amd64",
+      "result": "capnico-chart-runtime"
+    }
+  ],
   "kind": "Definition",
   "metadata": {
-    "description": "Build and publish NVKE as one Release from the five NVKE family Definitions and the GB200 AICR bundles.",
+    "description": "Build and publish NVKE as one Release from the four NVKE family Definitions and the GB200 AICR bundles.",
     "name": "nvke"
   },
   "outputs": [
     {
       "catalog": {
-        "base": "../../catalogs/aicr"
+        "base": "../../catalogs/accelerated-clusters"
       },
       "components": [
         "aicr-nvke-gb200-ubuntu-training-kubeflow-argocd-helm"
@@ -23,7 +37,7 @@
     },
     {
       "catalog": {
-        "base": "../../catalogs/aicr"
+        "base": "../../catalogs/accelerated-clusters"
       },
       "components": [
         "aicr-nvke-gb200-ubuntu-training-kubeflow-flux"
@@ -34,7 +48,7 @@
     },
     {
       "catalog": {
-        "base": "../../catalogs/aicr"
+        "base": "../../catalogs/accelerated-clusters"
       },
       "components": [
         "aicr-nvke-gb200-ubuntu-training-kubeflow-helm"
@@ -111,6 +125,17 @@
     },
     {
       "catalog": {
+        "base": "../../catalogs/capnico"
+      },
+      "components": [
+        "capnico-chart"
+      ],
+      "format": "helm-oci",
+      "name": "capnico-chart",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
         "base": "../../catalogs/nvke"
       },
       "components": [
@@ -128,11 +153,25 @@
         "base": "../../catalogs/nvke"
       },
       "components": [
-        "cert-manager-cainjector-image"
+        "cert-manager-chart"
+      ],
+      "format": "helm-oci",
+      "name": "cert-manager",
+      "platform": "linux/amd64"
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nvke"
+      },
+      "components": [
+        "cert-manager-acmesolver-image"
       ],
       "format": "oci",
-      "name": "cert-manager-cainjector-image",
-      "platform": "linux/amd64"
+      "name": "cert-manager-acmesolver-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
     },
     {
       "catalog": {
@@ -142,8 +181,11 @@
         "cert-manager-cainjector-image"
       ],
       "format": "oci",
-      "name": "cert-manager-cainjector-image-arm64",
-      "platform": "linux/arm64"
+      "name": "cert-manager-cainjector-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
     },
     {
       "catalog": {
@@ -154,18 +196,24 @@
       ],
       "format": "oci",
       "name": "cert-manager-controller-image",
-      "platform": "linux/amd64"
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
     },
     {
       "catalog": {
         "base": "../../catalogs/nvke"
       },
       "components": [
-        "cert-manager-controller-image"
+        "cert-manager-startupapicheck-image"
       ],
       "format": "oci",
-      "name": "cert-manager-controller-image-arm64",
-      "platform": "linux/arm64"
+      "name": "cert-manager-startupapicheck-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
     },
     {
       "catalog": {
@@ -176,18 +224,10 @@
       ],
       "format": "oci",
       "name": "cert-manager-webhook-image",
-      "platform": "linux/amd64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/nvke"
-      },
-      "components": [
-        "cert-manager-webhook-image"
-      ],
-      "format": "oci",
-      "name": "cert-manager-webhook-image-arm64",
-      "platform": "linux/arm64"
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
     },
     {
       "catalog": {
@@ -242,18 +282,10 @@
       ],
       "format": "oci",
       "name": "csi-node-driver-registrar-image",
-      "platform": "linux/amd64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/runtime-dependencies"
-      },
-      "components": [
-        "csi-node-driver-registrar-image"
-      ],
-      "format": "oci",
-      "name": "csi-node-driver-registrar-image-arm64",
-      "platform": "linux/arm64"
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
     },
     {
       "catalog": {
@@ -335,190 +367,64 @@
     },
     {
       "catalog": {
-        "base": "../../catalogs/nvke"
+        "base": "../../catalogs/nico"
       },
       "components": [
-        "nktp-chart-release"
+        "nico-chart"
       ],
       "format": "helm-oci",
-      "name": "nktp",
+      "name": "nico",
       "platform": "linux/amd64"
     },
     {
       "catalog": {
-        "base": "../../catalogs/nvke"
+        "base": "../../catalogs/nico"
       },
       "components": [
-        "nktp-collector-image"
+        "nico-core-image"
       ],
       "format": "oci",
-      "name": "nktp-collector-image",
+      "name": "nico-core-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/nico"
+      },
+      "components": [
+        "nico-flow-chart"
+      ],
+      "format": "helm-oci",
+      "name": "nico-flow",
       "platform": "linux/amd64"
     },
     {
       "catalog": {
-        "base": "../../catalogs/nvke"
+        "base": "../../catalogs/nico"
       },
       "components": [
-        "nktp-collector-image"
+        "nico-flow-image"
       ],
       "format": "oci",
-      "name": "nktp-collector-image-arm64",
-      "platform": "linux/arm64"
+      "name": "nico-flow-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
     },
     {
       "catalog": {
-        "base": "../../catalogs/nvke"
+        "base": "../../catalogs/nico"
       },
       "components": [
-        "nktp-kube-state-metrics-image"
+        "nico-prereqs-chart"
       ],
-      "format": "oci",
-      "name": "nktp-kube-state-metrics-image",
+      "format": "helm-oci",
+      "name": "nico-prereqs",
       "platform": "linux/amd64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/nvke"
-      },
-      "components": [
-        "nktp-kube-state-metrics-image"
-      ],
-      "format": "oci",
-      "name": "nktp-kube-state-metrics-image-arm64",
-      "platform": "linux/arm64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/nvke"
-      },
-      "components": [
-        "nktp-kubectl-image"
-      ],
-      "format": "oci",
-      "name": "nktp-kubectl-image",
-      "platform": "linux/amd64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/nvke"
-      },
-      "components": [
-        "nktp-kubectl-image"
-      ],
-      "format": "oci",
-      "name": "nktp-kubectl-image-arm64",
-      "platform": "linux/arm64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/nvke"
-      },
-      "components": [
-        "nktp-lgtm-image"
-      ],
-      "format": "oci",
-      "name": "nktp-lgtm-image",
-      "platform": "linux/amd64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/nvke"
-      },
-      "components": [
-        "nktp-lgtm-image"
-      ],
-      "format": "oci",
-      "name": "nktp-lgtm-image-arm64",
-      "platform": "linux/arm64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/nvke"
-      },
-      "components": [
-        "nktp-metrics-server-image"
-      ],
-      "format": "oci",
-      "name": "nktp-metrics-server-image",
-      "platform": "linux/amd64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/nvke"
-      },
-      "components": [
-        "nktp-metrics-server-image"
-      ],
-      "format": "oci",
-      "name": "nktp-metrics-server-image-arm64",
-      "platform": "linux/arm64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/nvke"
-      },
-      "components": [
-        "nktp-node-exporter-image"
-      ],
-      "format": "oci",
-      "name": "nktp-node-exporter-image",
-      "platform": "linux/amd64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/nvke"
-      },
-      "components": [
-        "nktp-node-exporter-image"
-      ],
-      "format": "oci",
-      "name": "nktp-node-exporter-image-arm64",
-      "platform": "linux/arm64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/nvke"
-      },
-      "components": [
-        "nktp-operator-image"
-      ],
-      "format": "oci",
-      "name": "nktp-operator-image",
-      "platform": "linux/amd64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/nvke"
-      },
-      "components": [
-        "nktp-operator-image"
-      ],
-      "format": "oci",
-      "name": "nktp-operator-image-arm64",
-      "platform": "linux/arm64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/nvke"
-      },
-      "components": [
-        "nktp-target-allocator-image"
-      ],
-      "format": "oci",
-      "name": "nktp-target-allocator-image",
-      "platform": "linux/amd64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/nvke"
-      },
-      "components": [
-        "nktp-target-allocator-image"
-      ],
-      "format": "oci",
-      "name": "nktp-target-allocator-image-arm64",
-      "platform": "linux/arm64"
     },
     {
       "catalog": {
@@ -542,6 +448,7 @@
         ]
       },
       "components": [
+        "dsx-imds-node-attestor-agent",
         "nvke-agent",
         "nvke-cni-calico",
         "nvke-cni-ovn",
@@ -567,6 +474,7 @@
         ]
       },
       "components": [
+        "dsx-imds-node-attestor-agent",
         "nvke-agent",
         "nvke-cni-calico",
         "nvke-cni-ovn",
@@ -593,6 +501,7 @@
         ]
       },
       "components": [
+        "dsx-imds-node-attestor-agent",
         "nvke-agent",
         "nvke-cni-calico",
         "nvke-cni-ovn",
@@ -619,6 +528,7 @@
         ]
       },
       "components": [
+        "dsx-imds-node-attestor-agent",
         "nvke-agent",
         "nvke-cni-calico",
         "nvke-cni-ovn",
@@ -644,6 +554,7 @@
         ]
       },
       "components": [
+        "dsx-imds-node-attestor-agent",
         "nvke-agent",
         "nvke-cni-calico",
         "nvke-cni-ovn",
@@ -669,6 +580,7 @@
         ]
       },
       "components": [
+        "dsx-imds-node-attestor-agent",
         "nvke-agent",
         "nvke-cni-calico",
         "nvke-cni-ovn",
@@ -695,6 +607,7 @@
         ]
       },
       "components": [
+        "dsx-imds-node-attestor-agent",
         "nvke-agent",
         "nvke-cni-calico",
         "nvke-cni-ovn",
@@ -721,6 +634,7 @@
         ]
       },
       "components": [
+        "dsx-imds-node-attestor-agent",
         "nvke-agent",
         "nvke-cni-calico",
         "nvke-cni-ovn",
@@ -804,18 +718,10 @@
       ],
       "format": "oci",
       "name": "postgresql-image",
-      "platform": "linux/amd64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/runtime-dependencies"
-      },
-      "components": [
-        "postgresql-image"
-      ],
-      "format": "oci",
-      "name": "postgresql-image-arm64",
-      "platform": "linux/arm64"
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
     },
     {
       "catalog": {
@@ -826,18 +732,10 @@
       ],
       "format": "oci",
       "name": "spiffe-csi-image",
-      "platform": "linux/amd64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/runtime-dependencies"
-      },
-      "components": [
-        "spiffe-csi-image"
-      ],
-      "format": "oci",
-      "name": "spiffe-csi-image-arm64",
-      "platform": "linux/arm64"
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
     },
     {
       "catalog": {
@@ -859,18 +757,10 @@
       ],
       "format": "oci",
       "name": "spire-agent-image",
-      "platform": "linux/amd64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/runtime-dependencies"
-      },
-      "components": [
-        "spire-agent-image"
-      ],
-      "format": "oci",
-      "name": "spire-agent-image-arm64",
-      "platform": "linux/arm64"
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
     },
     {
       "catalog": {
@@ -881,18 +771,10 @@
       ],
       "format": "oci",
       "name": "spire-bash-image",
-      "platform": "linux/amd64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/runtime-dependencies"
-      },
-      "components": [
-        "spire-bash-image"
-      ],
-      "format": "oci",
-      "name": "spire-bash-image-arm64",
-      "platform": "linux/arm64"
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
     },
     {
       "catalog": {
@@ -903,18 +785,10 @@
       ],
       "format": "oci",
       "name": "spire-controller-manager-image",
-      "platform": "linux/amd64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/runtime-dependencies"
-      },
-      "components": [
-        "spire-controller-manager-image"
-      ],
-      "format": "oci",
-      "name": "spire-controller-manager-image-arm64",
-      "platform": "linux/arm64"
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
     },
     {
       "catalog": {
@@ -936,18 +810,10 @@
       ],
       "format": "oci",
       "name": "spire-oidc-image",
-      "platform": "linux/amd64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/runtime-dependencies"
-      },
-      "components": [
-        "spire-oidc-image"
-      ],
-      "format": "oci",
-      "name": "spire-oidc-image-arm64",
-      "platform": "linux/arm64"
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
     },
     {
       "catalog": {
@@ -958,18 +824,52 @@
       ],
       "format": "oci",
       "name": "spire-server-image",
-      "platform": "linux/amd64"
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
     },
     {
       "catalog": {
         "base": "../../catalogs/runtime-dependencies"
       },
       "components": [
-        "spire-server-image"
+        "spire-test-busybox-image"
       ],
       "format": "oci",
-      "name": "spire-server-image-arm64",
-      "platform": "linux/arm64"
+      "name": "spire-test-busybox-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/runtime-dependencies"
+      },
+      "components": [
+        "spire-test-step-image"
+      ],
+      "format": "oci",
+      "name": "spire-test-step-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    },
+    {
+      "catalog": {
+        "base": "../../catalogs/runtime-dependencies"
+      },
+      "components": [
+        "spire-test-toolkit-image"
+      ],
+      "format": "oci",
+      "name": "spire-test-toolkit-image",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
     },
     {
       "catalog": {
@@ -980,18 +880,10 @@
       ],
       "format": "oci",
       "name": "spire-tpm-server-image",
-      "platform": "linux/amd64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/runtime-dependencies"
-      },
-      "components": [
-        "spire-tpm-server-image"
-      ],
-      "format": "oci",
-      "name": "spire-tpm-server-image-arm64",
-      "platform": "linux/arm64"
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
     },
     {
       "catalog": {
@@ -1013,18 +905,10 @@
       ],
       "format": "oci",
       "name": "temporal-admin-tools-image",
-      "platform": "linux/amd64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/runtime-dependencies"
-      },
-      "components": [
-        "temporal-admin-tools-image"
-      ],
-      "format": "oci",
-      "name": "temporal-admin-tools-image-arm64",
-      "platform": "linux/arm64"
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
     },
     {
       "catalog": {
@@ -1035,18 +919,10 @@
       ],
       "format": "oci",
       "name": "temporal-server-image",
-      "platform": "linux/amd64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/runtime-dependencies"
-      },
-      "components": [
-        "temporal-server-image"
-      ],
-      "format": "oci",
-      "name": "temporal-server-image-arm64",
-      "platform": "linux/arm64"
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
     },
     {
       "catalog": {
@@ -1057,18 +933,10 @@
       ],
       "format": "oci",
       "name": "temporal-ui-image",
-      "platform": "linux/amd64"
-    },
-    {
-      "catalog": {
-        "base": "../../catalogs/runtime-dependencies"
-      },
-      "components": [
-        "temporal-ui-image"
-      ],
-      "format": "oci",
-      "name": "temporal-ui-image-arm64",
-      "platform": "linux/arm64"
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
     }
   ],
   "sbomTool": "syft-module-tags"

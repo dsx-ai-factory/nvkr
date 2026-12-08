@@ -1,0 +1,47 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: nvkr.dev/catalog-fragment/v1
+kind: CatalogFragment
+sources:
+  nvidia-workload-identity:
+    repo: https://github.com/dsx-ai-factory/nvidia-workload-identity
+    toolchainImagesByArch:
+      amd64: docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+      arm64: docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+    vendorCommand:
+    - sh
+    - -ec
+    - |
+      export GOENV=off GOTOOLCHAIN=local GOWORK=off
+      test "$(go env GOVERSION)" = go1.27.4
+      before="$(sha256sum go.mod go.sum)"
+      go mod download
+      go mod verify
+      go mod vendor
+      after="$(sha256sum go.mod go.sum)"
+      test "$before" = "$after"
+components:
+  dsx-imds-node-attestor-agent:
+    source: nvidia-workload-identity
+    fromSource: true
+    builderType: oci-hermetic
+    cgo: false
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    outputType: host-package
+    buildCommand:
+    - sh
+    - -ec
+    - |
+      export GOENV=off GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off CGO_ENABLED=0
+      test "$(go env GOVERSION)" = go1.27.4
+      test "$(go env GOOS)" = linux
+      test "$(go env GOARCH)" = "{{.Arch}}"
+      cd /src
+      test -f vendor/modules.txt
+      exec go build -mod=vendor -trimpath -buildvcs=false \
+        -o /src/nvkr-output/dsx-imds-node-attestor-agent ./cmd/dsx-imds-node-attestor-agent
+    writeDir: nvkr-output
+    artifactPath: nvkr-output/dsx-imds-node-attestor-agent

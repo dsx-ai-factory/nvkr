@@ -33,10 +33,15 @@ func ValidateGitLabPlan(ctx context.Context, plan *Plan) error {
 	if err := plan.Validate(); err != nil {
 		return err
 	}
+	for _, tool := range plan.InternalTools {
+		if tool.Format == "oci" {
+			return e.New(e.CodeEngineCapability, "GitLab execution has no Run-built runtime owner")
+		}
+	}
 	if err := rejectUnjoinedDebianPlan(plan, "GitLab generation"); err != nil {
 		return err
 	}
-	if err := admitBootPublicationExecution(plan); err != nil {
+	if err := rejectBootPublicationRoute(plan, "GitLab generation"); err != nil {
 		return err
 	}
 	if plan.Environment.GitLab == nil {
@@ -235,6 +240,9 @@ func renderGitLab(ctx context.Context, plan *Plan, validate bool) (*GeneratedBun
 			return nil, err
 		}
 		job := map[string]any{"stage": "nvkr-execute", "image": route.BootstrapImage, "tags": route.Tags, "needs": needs, "when": when, "allow_failure": false, "timeout": fmt.Sprintf("%d seconds", int64(budget/time.Second)+900), "script": []string{command}, "artifacts": map[string]any{"when": "always", "access": "developer", "expire_in": "1 day", "paths": []string{gitlabOutcomePath(op.Node.ID), gitlabNodeCarrierDirectory(op.Node.ID)}}}
+		if op.Node.Kind == NodePublish {
+			job["resource_group"] = "nvkr-publish-$CI_PROJECT_ID-$CI_COMMIT_REF_SLUG"
+		}
 		document[op.Job] = job
 	}
 	platform := plan.Environment.UtilityPlatform

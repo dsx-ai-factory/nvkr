@@ -5,17 +5,17 @@ Its output names are `nvkectl`, `nvke-controller` and `nvke-helm`. The instructi
 Use the [native tutorial](../nvke-tutorial/README.md) for the quickstart.
 
 This retained example builds `nvkectl`, the NVKE controller image (output identifier `nvke-controller`), and the
-source controller Helm chart from NVKE `v0.23.0`. The chart depends on the exact built controller image. Producer
+source controller Helm chart from NVKE `v0.24.0`. The chart depends on the exact built controller image. Producer
 instructions live in the catalog; the Definition selects and packages outputs; the Environment selects
 runtime, destination and signing.
 
 The committed production workflow uses the [NVKE candidate](../../../inputs/definitions/nvke/README.md).
-The development workflow runs the 83-output GPU site composite, five NVKE family Definitions and the GB200 AICR bundle.
+The development workflow runs the 66-output GPU site composite, four NVKE family Definitions and the GB200 AICR bundle.
 This three-output Definition retains a smaller unsigned development example for scratch generation.
 Its [historical hosted run](https://github.com/dsx-ai-factory/nvkr/blob/a187d6b702cbc1a70452760c606c2c4de1ed6618/docs/evidence/2026-09-10-combined-run.md)
 passed real signing, complete Run finalization and independent consumption in a personal namespace.
 That record predates the current schema, tool pins, Helm binding and namespace; it does not validate
-a hosted run of these updated inputs. See the [implementation and evidence record](../../adr/reconciliation/README.md) for current publication scope.
+a hosted run of these updated inputs.
 
 | File | Purpose |
 |---|---|
@@ -119,7 +119,7 @@ packaging contract.
 For feature-branch generator changes, use `make workflows-generate` and `make workflows-check`, then
 commit and push your reviewed branch. `make pipeline-dev-run PIPELINE_DEV_REPO=dsx-ai-factory/nvkr`
 dispatches the current pushed commit after preflight using the development Environment for the
-83-output GPU site composite, five NVKE family Definitions and GB200 AICR bundle.
+66-output GPU site composite, four NVKE family Definitions and GB200 AICR bundle.
 Development Environments generate `.github/workflows/nvkr-dev.yml` and `.github/nvkr-dev/`, independently
 of the production paths below. Generate this smaller unsigned example only into a scratch root.
 See [pipeline development](../../../DEVELOPMENT.md#test-pipeline-changes-on-a-feature-branch) for one-time
@@ -148,13 +148,13 @@ bin/nvkr run generate \
 Generated CI recompiles these repository-relative inputs, executes the internal graph, and finalizes an immutable Run record from exact restored outcomes. Static generation and contract tests do not establish that GitHub, a registry, OIDC, or cosign ran.
 
 The CLI source `nvke-cli` and the shared controller/chart source `nvke-controller-module-tags` are pinned to
-`v0.23.0` (`2cfd00081b468d85a4894ec17e9deac13c9d8169`). The controller pin supplies the
+`v0.24.0` (`bf25577b9f24e0f964f7fd8e449304270708e11e`). The controller pin supplies the
 source chart's existing digest support. Each source role has its own lock entry;
 update both for a shared NVKE release:
 
 ```sh
-bin/nvkr catalog pin --catalog inputs/catalogs/nvke --tag v0.23.0 nvke-cli
-bin/nvkr catalog pin --catalog inputs/catalogs/nvke --tag v0.23.0 nvke-controller-module-tags
+bin/nvkr catalog pin --catalog inputs/catalogs/nvke --tag v0.24.0 nvke-cli
+bin/nvkr catalog pin --catalog inputs/catalogs/nvke --tag v0.24.0 nvke-controller-module-tags
 ```
 
 Repin only through `nvkr catalog pin`; never hand-edit the lock. Regenerate CI after changing pins.
@@ -169,8 +169,6 @@ environment `nvkr-release` with a deployment branch policy admitting only `main`
 access must be available to the hosted runner. This example selects `github:GITHUB_TOKEN` for publication;
 complete the [platform-token destination setup](../../generate-pipeline.md#platform-token-destination-setup)
 before dispatch, retaining the publishing-repository connection and its **Write** Actions grant.
-Real operational acceptance is recorded separately in the
-[implementation/evidence record](../../adr/reconciliation/README.md).
 
 The GitHub Environment fetches pinned source anonymously from the public `dsx-ai-factory/nvke` repository.
 No source credential is configured. Git configuration is process-local, and the pinned commit/tree checks
@@ -183,9 +181,15 @@ use the existing command-scoped mirror override described above.
 `../../../inputs/catalogs/nvke/registry.yaml`; `../../../inputs/catalogs/nvke/pins.lock.yaml` binds source and executable bytes. Update through:
 
 ```sh
-bin/nvkr catalog pin --catalog inputs/catalogs/nvke --tag v1.51.1 syft-module-tags
+bin/nvkr catalog pin --catalog inputs/catalogs/nvke --tag v1.57.2 syft-module-tags
 bin/nvkr catalog bump --catalog inputs/catalogs/nvke syft-module-tags cosign-module-tags
 ```
+
+`syft-module-tags` currently has the exact constraint `1.57.2`, matching the other
+Syft catalog selections in the security refresh. Its bump command cannot advance
+beyond that version until the authored constraint is changed. To select a later
+release, update the constraint first, refresh the lock through `catalog pin` or
+`catalog bump`, and review both architectures' archive and executable digests.
 
 Regenerate the workflow after changing the lock. Each Environment configures one
 `publication.repositoryPrefix`; the release index and SBOMs live under `<repositoryPrefix>/releases`, while each output has its own sibling repository. Publication writes the

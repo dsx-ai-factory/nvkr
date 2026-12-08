@@ -18,10 +18,14 @@ import (
 
 // Producer modes reported by a ComponentDescription.
 const (
-	ProducerModeSource      = "source"
-	ProducerModeAcquisition = "acquisition"
-	ProducerModePinnedTool  = "pinned-tool"
-	ProducerModeExcluded    = "excluded"
+	ProducerModeSource = ProducerSource
+	// ProducerModeAcquisition now has value "acquired", formerly "acquisition".
+	// Readers of older saved descriptions must also recognize "acquisition".
+	//
+	// Deprecated: Use ProducerAcquired.
+	ProducerModeAcquisition = ProducerAcquired
+	ProducerModePinnedTool  = ProducerPinnedTool
+	ProducerModeExcluded    = ProducerExcluded
 )
 
 // ComponentDescription is a detached explanation of one validated component. It
@@ -132,7 +136,7 @@ func (cat *Catalog) Describe(name string) (ComponentDescription, error) {
 	description := ComponentDescription{
 		Catalog:         cat.Metadata.Name,
 		Name:            name,
-		Mode:            producerMode(component),
+		Mode:            component.producerMode(),
 		BuilderType:     component.BuilderType,
 		OutputType:      component.OutputType,
 		Platforms:       slices.Clone(component.Platforms),
@@ -152,7 +156,7 @@ func (cat *Catalog) Describe(name string) (ComponentDescription, error) {
 		if flake := component.Flake; flake != nil {
 			description.Source.Flake = &DescribedFlakePin{Ref: flake.Ref, LockDigest: flake.LockDigest, Output: flake.Output, Image: flake.Image}
 		}
-	case ProducerModeAcquisition:
+	case ProducerAcquired:
 		prebuilt := component.Prebuilt
 		description.Acquisition = &DescribedAcquisition{
 			URL: prebuilt.URL, Image: prebuilt.Image, OCIArchive: prebuilt.OCIArchive,
@@ -179,6 +183,9 @@ func (cat *Catalog) Describe(name string) (ComponentDescription, error) {
 	for len(pending) > 0 {
 		consumer := pending[0]
 		pending = pending[1:]
+		if cat.Components[consumer].BuilderType == BuilderReleaseInventory {
+			continue // Output package references are not component closure edges.
+		}
 		materials := cat.Components[consumer].Materials
 		for _, binding := range sortedStringKeys(materials) {
 			material := materials[binding]
@@ -199,22 +206,6 @@ func (cat *Catalog) Describe(name string) (ComponentDescription, error) {
 		return a.Binding < b.Binding
 	})
 	return description, nil
-}
-
-// producerMode names how a validated component produces its output. A
-// pinned-tool producer builds with a locked tool; it is neither an acquisition
-// nor an exclusion, although it sets neither FromSource nor Prebuilt.
-func producerMode(component Component) string {
-	switch {
-	case component.BuilderType == BuilderPinnedTool:
-		return ProducerModePinnedTool
-	case component.FromSource:
-		return ProducerModeSource
-	case component.Prebuilt != nil:
-		return ProducerModeAcquisition
-	default:
-		return ProducerModeExcluded
-	}
 }
 
 // Render encodes the description as JSON or as text. Text quotes control

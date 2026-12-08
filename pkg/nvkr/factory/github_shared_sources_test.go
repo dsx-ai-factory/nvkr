@@ -142,15 +142,24 @@ func TestGitHubSharedSourcesKeepConsumerAdmission(t *testing.T) {
 		vendor   string
 		platform string
 	}]int{}
-	fetches := 0
+	fetches, preparedFetches := 0, 0
+	fetchJobs := map[string]bool{}
 	for _, node := range ordered {
 		if node.Kind != NodeFetch || !irProjectedNode(node) {
 			continue
 		}
 		fetches++
+		fetchJobs[jobs[node.ID]] = true
 		_, instruction, err := plan.producerInstruction(node)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if instruction.SourcePreparation != nil {
+			preparedFetches++
+			if _, shared := seeds[node.ID]; shared {
+				t.Fatalf("prepared source %s must acquire independently", node.ID)
+			}
+			continue
 		}
 		key := pin{instruction.Repo, instruction.Commit, instruction.TreeHash}
 		vendor, err := ir.VendorSpecIdentity(instruction.VendorCmd, instruction.VendorImage)
@@ -205,20 +214,23 @@ func TestGitHubSharedSourcesKeepConsumerAdmission(t *testing.T) {
 			t.Fatalf("%+v has %d vendor owners", key, count)
 		}
 	}
-	if len(networkOwners) >= fetches || len(closureOwners) >= fetches {
+	if preparedFetches != 7 {
+		t.Fatalf("maintained NICo selection has %d prepared fetches, want 7", preparedFetches)
+	}
+	if len(networkOwners) >= fetches-preparedFetches || len(closureOwners) >= fetches-preparedFetches {
 		t.Fatal("fixture does not share source and vendor work")
 	}
-	// The maintained GPU-site Plan at b33c8d0e projects 197 operation jobs.
-	// Source sharing must not erase the publication setup reduction by expanding
-	// each multi-source consumer into one provider job per fetch.
-	if len(stages) >= 197 || carriers >= fetches {
-		t.Fatalf("sharing regressed maintained scheduling: %d jobs, %d source carriers for %d fetches", len(stages), carriers, fetches)
+	// Require fewer than half as many fetch jobs as logical fetches, including
+	// independently acquired prepared sources. This catches lost sharing without
+	// coupling the bound to unrelated operation jobs.
+	if 2*len(fetchJobs) >= fetches || carriers >= fetches {
+		t.Fatalf("sharing regressed maintained scheduling: %d fetch jobs, %d source carriers for %d fetches", len(fetchJobs), carriers, fetches)
 	}
 	after, err := canonical.Marshal(plan)
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatalf("shared source projection changed Plan bytes: %v", err)
 	}
-	t.Logf("%d logical fetches, %d network owners, %d vendor closure owners", fetches, len(networkOwners), len(closureOwners))
+	t.Logf("%d logical fetches, %d fetch jobs, %d network owners, %d vendor closure owners", fetches, len(fetchJobs), len(networkOwners), len(closureOwners))
 	t.Logf("%d operation jobs, %d source-closure carriers", len(stages), carriers)
 }
 

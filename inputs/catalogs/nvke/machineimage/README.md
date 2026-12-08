@@ -16,17 +16,17 @@ For example, from this directory:
 GOTOOLCHAIN=local go mod download
 GOTOOLCHAIN=local GOPROXY=off go run . \
   --nvke-source /path/to/nvke-git-repository \
-  --nvke-commit 2cfd00081b468d85a4894ec17e9deac13c9d8169 \
+  --nvke-commit bf25577b9f24e0f964f7fd8e449304270708e11e \
   --publication /path/to/primary-boot-description.json \
   --metadata /path/to/proposed-disk-metadata.json > candidate.yaml
 ```
 
 The source can be a normal or bare Git repository containing the `nvke-controller`
-commit in the adjacent `../pins.lock.yaml` (currently NVKE v0.23.0 at `2cfd0008`).
+commit in the adjacent `../pins.lock.yaml` (currently NVKE v0.24.0 at `bf25577b`).
 The program always reads that catalog pin; optional `--nvke-commit` must match it.
 When invoking a compiled binary from another directory, set `--catalog-dir` to this
 directory, which owns the template and adjacent catalog pin file.
-It reads `management-engine/config/crd/bases/internal.nvke.nvidia.com_machineimages.yaml`
+It reads `controller/deploy/charts/controller/files/crds/internal.nvke.nvidia.com_machineimages.yaml`
 using `git --no-replace-objects --no-lazy-fetch cat-file blob '<pin>^{commit}:<path>'`.
 Before reading source objects, it checks support for `--no-lazy-fetch`; older Git
 versions fail closed instead of ignoring an unfamiliar environment variable. It

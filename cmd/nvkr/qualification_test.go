@@ -32,15 +32,15 @@ func TestCheckArtifactsCLIRequiresRunAndPolicyBeforeWork(t *testing.T) {
 	}{
 		{"missing both", nil},
 		{"missing policy", []string{"--run", qualificationTestRunURL}},
-		{"missing run", []string{"--policy", "policy.yaml"}},
-		{"empty run", []string{"--run", "", "--policy", "policy.yaml"}},
-		{"empty policy", []string{"--run", qualificationTestRunURL, "--policy", " "}},
-		{"empty workspace", []string{"--run", qualificationTestRunURL, "--policy", "policy.yaml", "--workspace", ""}},
-		{"positional", []string{"--run", qualificationTestRunURL, "--policy", "policy.yaml", "unexpected"}},
-		{"old authored inputs", []string{"--run", qualificationTestRunURL, "--policy", "policy.yaml", "--definition", "/must-not-open"}},
-		{"candidate override", []string{"--run", qualificationTestRunURL, "--policy", "policy.yaml", "--candidate", "/must-not-open"}},
-		{"source override", []string{"--run", qualificationTestRunURL, "--policy", "policy.yaml", "--source-commit", "substitute"}},
-		{"verifier override", []string{"--run", qualificationTestRunURL, "--policy", "policy.yaml", "--cosign", "/must-not-execute"}},
+		{"missing run", []string{"--qualification-policy", "policy.yaml"}},
+		{"empty run", []string{"--run", "", "--qualification-policy", "policy.yaml"}},
+		{"empty policy", []string{"--run", qualificationTestRunURL, "--qualification-policy", " "}},
+		{"empty workspace", []string{"--run", qualificationTestRunURL, "--qualification-policy", "policy.yaml", "--workspace", ""}},
+		{"positional", []string{"--run", qualificationTestRunURL, "--qualification-policy", "policy.yaml", "unexpected"}},
+		{"old authored inputs", []string{"--run", qualificationTestRunURL, "--qualification-policy", "policy.yaml", "--definition", "/must-not-open"}},
+		{"candidate override", []string{"--run", qualificationTestRunURL, "--qualification-policy", "policy.yaml", "--candidate", "/must-not-open"}},
+		{"source override", []string{"--run", qualificationTestRunURL, "--qualification-policy", "policy.yaml", "--source-commit", "substitute"}},
+		{"verifier override", []string{"--run", qualificationTestRunURL, "--qualification-policy", "policy.yaml", "--cosign", "/must-not-execute"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			called := false
@@ -89,7 +89,7 @@ func TestCheckArtifactsCLIForwardsInputsAndPreservesDiagnostics(t *testing.T) {
 				}
 				return nil, report, test.checkErr
 			}
-			args := []string{"nvkr", "check-artifacts", "--run", qualificationTestRunURL, "--policy", "policy.yaml"}
+			args := []string{"nvkr", "check-artifacts", "--run", qualificationTestRunURL, "--qualification-policy", "policy.yaml"}
 			if test.workspace != "" {
 				args = append(args, "--workspace", test.workspace)
 			}
@@ -110,7 +110,7 @@ func TestCheckArtifactsCLIReportsDiagnosticWriteFailure(t *testing.T) {
 	check := func(context.Context, string, string, lifecycle.QualificationRuntimeOptions) (*lifecycle.ArtifactCheckReceipt, *lifecycle.ArtifactCheckDescription, error) {
 		return nil, &lifecycle.ArtifactCheckDescription{}, nil
 	}
-	err := qualificationCLI(check, qualificationFailedWriter{}).RunContext(t.Context(), []string{"nvkr", "check-artifacts", "--run", qualificationTestRunURL, "--policy", "policy.yaml"})
+	err := qualificationCLI(check, qualificationFailedWriter{}).RunContext(t.Context(), []string{"nvkr", "check-artifacts", "--run", qualificationTestRunURL, "--qualification-policy", "policy.yaml"})
 	assertLifecycleCommandCode(t, err, e.CodeInternal)
 }
 
@@ -125,7 +125,7 @@ func TestCheckArtifactsCLIHelpExposesOnlyRunPolicyAndWorkspace(t *testing.T) {
 	if err := app.RunContext(t.Context(), []string{"nvkr", "run", "check-artifacts", "--help"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"--run", "/attempts/N", "--policy", "independently selected", "--workspace", ".nvkr/qualification", "grants no signing authority"} {
+	for _, want := range []string{"--run", "/attempts/N", "--qualification-policy", "independently selected", "--workspace", ".nvkr/qualification", "grants no signing authority"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("help omits %q: %s", want, out.String())
 		}

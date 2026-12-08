@@ -22,6 +22,9 @@ import (
 // well as full Load. Those paths must never act on a repo or toolchain declaration
 // which only a later component resolution would reject.
 func validateRegistryDeclarations(reg *registryDoc) error {
+	if err := validateSourcePreparationDeclarations(reg.Sources); err != nil {
+		return err
+	}
 	componentNames := make([]string, 0, len(reg.Components))
 	for name := range reg.Components {
 		componentNames = append(componentNames, name)
@@ -29,6 +32,9 @@ func validateRegistryDeclarations(reg *registryDoc) error {
 	sort.Strings(componentNames)
 	for _, name := range componentNames {
 		c := reg.Components[name]
+		if err := validateBindingsDeclaration(c.BuilderType, c.Bindings); err != nil {
+			return e.Wrap(e.CodeInvalidCatalog, err, "component %q", name)
+		}
 		if err := validateEmbeddedDeclaration(c.Embeds, c.FromSource); err != nil {
 			return e.Wrap(e.CodeInvalidCatalog, err, "component %q embeds", name)
 		}
@@ -188,6 +194,18 @@ func sourceExecutableTarget(fromSource bool, builder string, output string) bool
 }
 
 func validateComponent(name string, c Component) error {
+	if err := validateSourcePreparationComponent(c); err != nil {
+		return err
+	}
+	if err := c.validateBindingsContent(); err != nil {
+		return e.Wrap(e.CodeInvalidCatalog, err, "component %q", name)
+	}
+	if c.BuilderType == BuilderReleaseInventory {
+		return validateReleaseInventory(name, c)
+	}
+	if c.Schema != "" {
+		return e.New(e.CodeInvalidCatalog, "component %q: schema requires builderType release-inventory", name)
+	}
 	if err := c.validateSourceRecipe(); err != nil {
 		return e.Wrap(e.CodeInvalidCatalog, err, "component %q", name)
 	}
@@ -197,8 +215,11 @@ func validateComponent(name string, c Component) error {
 	if c.BuilderType == BuilderPinnedTool {
 		return validatePinnedTool(name, c)
 	}
-	if c.Tool != "" || c.ToolExecutable != nil || len(c.ToolArgs) != 0 || len(c.ToolEnv) != 0 {
+	if len(c.Files) != 0 || c.Tool != "" || c.ToolExecutable != nil || len(c.ToolArgs) != 0 || len(c.ToolEnv) != 0 {
 		return e.New(e.CodeInvalidCatalog, "component %q: tool fields require builderType pinned-tool", name)
+	}
+	if c.ToolchainTool != "" && (!pinnedToolSelector.MatchString(c.ToolchainTool) || !c.FromSource || (c.BuilderType != "" && c.BuilderType != BuilderOCIHermetic) || c.ToolchainImage != "" || len(c.ToolchainImages) != 0 || len(c.VendorCommand) != 0 || c.BuildNetwork != "" && c.BuildNetwork != "none") {
+		return e.New(e.CodeEngineCapability, "component %q Run-built toolchain requires an offline ordinary source build without vendoring or another toolchain", name)
 	}
 	if len(c.BuildCommandByPlatform) != 0 && (!c.FromSource || c.Packer != nil || c.Flake != nil) {
 		return e.New(e.CodeInvalidCatalog, "component %q: platform commands require a plain from-source command producer", name)
@@ -245,7 +266,7 @@ func validateComponent(name string, c Component) error {
 		return e.New(e.CodeInvalidCatalog,
 			"component %q: buildNetwork %q is unsupported (none|default)", name, c.BuildNetwork)
 	}
-	if c.BuildNetwork != "" && (!c.FromSource || c.BuilderType != BuilderVMImage && c.BuilderType != BuilderNativeGo) {
+	if c.BuildNetwork != "" && (!c.FromSource || c.BuilderType != BuilderVMImage && c.BuilderType != BuilderNativeGo) && !(c.ToolchainTool != "" && c.BuildNetwork == "none") {
 		return e.New(e.CodeInvalidCatalog,
 			"component %q: buildNetwork requires a from-source vm-image component", name)
 	}
@@ -394,7 +415,7 @@ func validateComponent(name string, c Component) error {
 			return e.New(e.CodeTagToolchain,
 				"component %q: fallback toolchain %q is not pinned by @sha256: digest", name, c.ToolchainImage)
 		}
-	} else {
+	} else if c.ToolchainTool == "" {
 		if err := checkOCIRefScheme(name, "toolchain", c.ToolchainImage); err != nil {
 			return err
 		}

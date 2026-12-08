@@ -5,6 +5,7 @@ package delivery
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"math"
 	"slices"
@@ -144,8 +145,11 @@ func WithBootPhase(ctx context.Context, request BootPhaseRequest, options S3Obje
 	}
 	s3 := request.Destination.S3
 	timeout := time.Duration(request.Destination.EffectiveTransfer().OperationTimeoutSeconds) * time.Second
+	// A referenced owner is resolved by the job; admitObjectOptions below then
+	// requires exactly twelve digits. A literal owner must match the Plan.
 	if options.Region != s3.Region || options.Endpoint != s3.Endpoint || options.Bucket != s3.Bucket || options.Prefix != s3.Prefix ||
-		options.ExpectedBucketOwner != s3.ExpectedBucketOwner || options.Addressing != s3.Addressing || options.OperationTimeout != timeout {
+		(s3.ExpectedBucketOwner != "" && options.ExpectedBucketOwner != s3.ExpectedBucketOwner) ||
+		options.Addressing != s3.Addressing || options.OperationTimeout != timeout {
 		return e.New(e.CodeVerifyFailed, "boot phase runtime destination differs from its admitted configuration")
 	}
 	if options.CleanupTimeout != 0 && options.CleanupTimeout != time.Minute {
@@ -154,10 +158,11 @@ func WithBootPhase(ctx context.Context, request BootPhaseRequest, options S3Obje
 	if _, err := admitObjectOptions(options); err != nil {
 		return err
 	}
-	return withBootPhase(ctx, request, credential, func(ctx context.Context) (ObjectStore, error) { return newS3ObjectStore(ctx, options) }, work)
+	// The operator's run-time CA, when set, also anchors the serving origin.
+	return withBootPhase(ctx, request, credential, options.RootCAs, func(ctx context.Context) (ObjectStore, error) { return newS3ObjectStore(ctx, options) }, work)
 }
 
-func withBootPhase(ctx context.Context, request BootPhaseRequest, credential BootReaderCredential,
+func withBootPhase(ctx context.Context, request BootPhaseRequest, credential BootReaderCredential, roots *x509.CertPool,
 	open func(context.Context) (ObjectStore, error), work func(context.Context, *BootPhase) error,
 ) (resultErr error) {
 	if err := deliveryContext(ctx); err != nil {
@@ -179,7 +184,7 @@ func withBootPhase(ctx context.Context, request BootPhaseRequest, credential Boo
 	if err != nil {
 		return err
 	}
-	reader, err := newBootServingClient(bounded, serving, credential, timeout)
+	reader, err := newBootServingClient(bounded, serving, credential, roots, timeout)
 	if err != nil {
 		return err
 	}

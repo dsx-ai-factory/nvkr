@@ -8,11 +8,30 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/dsx-ai-factory/nvkr/internal/sourcegit"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
+
+func sourceFixtureGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	prefix := []string{"-C", dir, "-c", "user.name=Test", "-c", "user.email=test@example.test", "-c", "commit.gpgsign=false"}
+	cmd := exec.CommandContext(t.Context(), "git", append(prefix, args...)...)
+	var err error
+	cmd.Env, err = sourcegit.Baseline(os.Getenv("PATH"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("fixture git %v: %s / %v", args, raw, err)
+	}
+	return strings.TrimSpace(string(raw))
+}
 
 func pristineClosureFixture(t *testing.T) (ir.Node, string, RunOptions) {
 	t.Helper()
@@ -26,11 +45,8 @@ func pristineClosureFixture(t *testing.T) (ir.Node, string, RunOptions) {
 			t.Fatal(err)
 		}
 	}
-	for _, args := range [][]string{{"init", "-q"}, {"add", "."}, {"-c", "user.name=Test", "-c", "user.email=test@example.test", "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"}} {
-		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...)
-		if raw, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git: %s, %v", raw, err)
-		}
+	for _, args := range [][]string{{"init", "-q"}, {"add", "."}, {"commit", "-qm", "fixture"}} {
+		sourceFixtureGit(t, dir, args...)
 	}
 	commit, err := gitOut(t.Context(), dir, "rev-parse", "HEAD")
 	if err != nil {

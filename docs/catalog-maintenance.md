@@ -4,7 +4,7 @@ Catalog maintenance combines existing atomic pin updates with matching generated
 choose a new release policy: each selected independent source still uses the exact constraint in its
 registry. The maintained policy,
 [`inputs/policies/nvke-catalog-maintenance.yaml`](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/policies/nvke-catalog-maintenance.yaml),
-selects `nvke` and `nvke-helm`, whose constraints remain `v0.23.0`. A normal upstream check therefore preserves
+selects `nvke` and `nvke-helm`, whose constraints remain `v0.24.0`. A normal upstream check therefore preserves
 the current pins. Broader constraints or a different exact release require an authored, reviewed registry change.
 The opted-in controller chart `sourceRecipe` derives its package version and artifact path from the
 selected semantic tag, removing a leading `v` while preserving prerelease identifiers. Its app-version
@@ -17,15 +17,19 @@ requires its own reviewed change when that stream advances.
 
 From the repository root, `bin/nvkr-exec catalog bump --all --check nvke` previews the `family`
 selection in `inputs/policies/nvke-catalog-maintenance.yaml`. Omit `--check` to apply it, or use
-`--family-config` to select another reviewed policy. Flags precede the positional family name.
+`--maintenance-policy` to select another reviewed policy. Flags precede the positional family name.
+The old `--family-config` name remains accepted for two minor releases and emits a notice on stderr.
 The preview lists each catalog's old/new pins, recipe versions, maintained overlays and generated
 consumers. It compiles the candidate privately before returning `NVKR-E-DIFF` when changes are needed.
 Family mode defaults to a 15-minute timeout; `--timeout` overrides it.
 
 With `--catalog`, `--all` retains its single-catalog meaning: `catalog bump --all --catalog PATH` updates
 all sources in that catalog and does not enroll any other catalog. Family mode requires one family
-name and no catalog path; `--data` and `--dir` remain aliases for `--catalog`. Family mode uses the
+name and no catalog path; `--data` and `--dir` remain deprecated aliases for `--catalog`. Family mode uses the
 policy's explicit roots rather than discovering repositories by URL.
+The legacy `--runtime` flag on `catalog pin`, `bump`, and `pin-artifacts` is deprecated.
+Omit it to use the existing registry transport. It retains its accepted values during the
+two-minor-release window; non-default runtime values still fail before catalog reads.
 The scheduled `catalog refresh` workflow retains its existing selected-source behavior.
 
 The maintained NVKE family selects 20 source roles across four domain catalogs used by the maintained Plans.
@@ -34,6 +38,12 @@ and module CLI consumers. The separately pinned local-site Helm and NKTP sources
 tag prefix and constraint text and resolve the same release identity. Their module, patch, toolchain,
 vendoring and packaging contracts remain distinct. Shared fragments already consolidate equivalent
 source declarations; equal commits alone do not make source roles interchangeable.
+
+The IMDS integration pins the node-images catalog's `nvke-os` and
+`nvke-spire-agent-source` to exact merged commit `643e5eb773a5d9834564089461403e1c16f37b64`.
+Their authored release constraints remain unchanged. Routine bumping refuses
+commit-mode pins; moving either source requires explicit `catalog pin --commit`
+or `catalog pin --tag` intent before resuming release-family maintenance.
 
 Family bump is supported only on a checkout the operator exclusively owns, with no uncoordinated writers during the run.
 
@@ -72,8 +82,8 @@ an additional public lifecycle object. The file contains exactly one YAML or JSO
 unknown fields, duplicate keys, YAML anchors and aliases fail before refresh or workflow generation. Path
 escapes, symlinks in selected input paths, unknown sources and missing release constraints fail closed.
 
-Other committed generated bundles can depend on the same pins: a development Run, a qualification pair (whose
-manifest binds the production Plan digest) and named Runs compiled from other Definitions, such as the nightly
+Other committed generated bundles can depend on the same pins: a development Run, a qualification pair
+checked against the selected producer Plan, and named Runs compiled from other Definitions, such as the nightly
 bundles. The optional `developmentEnvironment`, `qualificationPolicy`, `developmentQualificationPolicy` and `additionalRuns` (a list of
 `definition` and `environment` selections with an optional per-run `qualificationPolicy`) fields name them. They are generation inputs for the existing owners, not
 authority and not a way to relocate a bundle: the development Environment must select the development layout,
@@ -147,7 +157,7 @@ make producer-overlays-generate
 make producer-overlays-check
 ```
 
-The CLI equivalent is `catalog regenerate-overlays --config inputs/policies/ovn-producer-overlays.json`,
+The CLI equivalent is `catalog regenerate-overlays --overlay-inputs inputs/policies/ovn-producer-overlays.json`,
 with `--check` for a read-only byte comparison. Unchanged inputs preserve file bytes and modification times.
 Check mode creates neither output nor a writer guard. Applying stages the set and checks destination bytes
 under a persistent writer guard, then replaces each changed file and syncs its directory. Regenerate all
@@ -177,9 +187,13 @@ Build the CLI and supply existing Git access to the canonical sources, then run:
 
 ```sh
 go build -trimpath -ldflags '-X main.version=dev -X main.commit=unknown' -o bin/nvkr ./cmd/nvkr
-bin/nvkr catalog refresh --config inputs/policies/nvke-catalog-maintenance.yaml --check --json
-bin/nvkr catalog refresh --config inputs/policies/nvke-catalog-maintenance.yaml --json
+bin/nvkr catalog refresh --maintenance-policy inputs/policies/nvke-catalog-maintenance.yaml --check --format json
+bin/nvkr catalog refresh --maintenance-policy inputs/policies/nvke-catalog-maintenance.yaml --format json
 ```
+
+`refresh --config` remains an alias for `--maintenance-policy`, and
+`regenerate-overlays --config` remains an alias for `--overlay-inputs`, for two minor releases.
+Both old names emit a notice on stderr.
 
 The owner first checks configured producer overlays, compiles and validates the full current Plan, then checks the existing generated bundle.
 This detects unrelated generation drift before any pin update. The CLI version must match the
@@ -315,7 +329,7 @@ The `pull-request` job alone writes, with a GitHub App installation token minted
 limited to contents, pull requests and workflows, and revoked when the job ends. For a changed Definition it
 applies the patch to `catalog-maintenance/<definition>` and opens or updates the PR; for an unchanged one it
 closes a stale PR and deletes its branch. The `refresh` job writes the PR body with `jq` from the `catalog
-refresh --json` result, so the body is part of the rendered workflow. Unlike `GITHUB_TOKEN` writes, the App's
+refresh --format json` result, so the body is part of the rendered workflow. Unlike `GITHUB_TOKEN` writes, the App's
 branch updates and PR events start the PR's own workflow runs without a maintainer approving them. Because the
 token can write workflows, a candidate whose closure regenerates a generated workflow file (`nvkr-run-nvke.yml` and,
 when named, `nvkr-dev.yml`, `nvkr-qualify-nvke.yml`, `nvkr-smoke-nvke.yml` or an additional Run's workflow) is published
@@ -373,7 +387,7 @@ claims remain with the production Run and consumer policy. Even a green candidat
 
 `.github/workflows/catalog-refresh.yaml` is installed in this repository. It is the output of `catalog update-ci`, and it is regenerated rather than edited.
 It permits manual dispatch from the default branch and runs daily at 02:00 UTC. The exact stable
-`v0.23.0` constraints keep refreshes at that release until an authored change widens them.
+`v0.24.0` constraints keep refreshes at that release until an authored change widens them.
 A newer run for the same ref cancels one still in progress. The next run moves the review branch to the current
 candidate (leaving it alone when it already holds that candidate) and opens or edits the pull request, so an
 interruption between the two converges on the next run. The one file matching
@@ -429,7 +443,7 @@ constraints. It cannot widen them.
     truncated, so enough fork PRs cannot hide the bot's own open or declined PR.
   - For an unchanged Definition the job closes the open PR for the branch with a comment, then deletes the
     branch. If the deletion fails, the next run finds no open PR and deletes it then.
-- **PR body.** `refresh` renders it with `jq` from the `catalog refresh --json` output; the command itself
+- **PR body.** `refresh` renders it with `jq` from the `catalog refresh --format json` output; the command itself
   writes no description. For every changed pin: old and new tag, commit, tree hash and derived-from provenance
   for source pins; old and new per-architecture digests, derived-from provenance and transport (chart repository
   and URL) for artifact pins; and, for both, the names of the fields that changed, so a provenance- or
@@ -491,7 +505,7 @@ byte-identical. A runtime-Plan member whose committed Plan lags the lock passes 
 own owner, an edited workflow byte in it is still refused before pin work, and its regeneration moves the Plan
 but not the workflow. An additional Run's colliding pin-set root is refused before compilation fetches it. A
 changed-pin refresh is also driven through the real qualification owner, on a fixture that signs and publishes
-with synthetic trust pins: the regenerated manifest binds the new production Plan digest, every changed path is
+with synthetic trust pins: the loaded production Plan has the refreshed digest, every changed path is
 a transported regular `0644` file, the pair rechecks clean, a second refresh is a no-op, and the owner's drift
 and unpinned-input failures keep their codes before any pin work. That fixture does not contact GHCR or run
 cosign, so it is not live qualification or signing acceptance.
@@ -503,7 +517,7 @@ The maintained Definition's deployment images are selected outside the maintenan
 catalog pins, declares each image reference, and locks each image's native digests; the Definition lists one OCI
 output per image and platform, and the qualification policy names those outputs as deployment images. A refresh
 moves only the `nvke` and `nvke-helm` pins and regenerates the bundles, so it changes none of these inputs.
-Today the exact `v0.23.0` constraints keep refreshes a no-op. Before a constraint allows the NVKE release to
+Today the exact `v0.24.0` constraints keep refreshes a no-op. Before a constraint allows the NVKE release to
 move, review and update together, in one authored change: the selection source pin, the image references and
 their native digest locks, the Definition's image outputs, the qualification policy's `nonToolOutputs`, and the
 expected images in `TestMaintainedNVKEDeploymentImageMembership` in `pkg/nvkr/buildgraph/nvke_images_test.go`.

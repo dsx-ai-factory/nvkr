@@ -9,7 +9,7 @@ components:
     - bash
     - -ec
     - |
-      GOWORK=off GOFLAGS=-mod=vendor make -C agent deb-{{.Arch}} \
+      PATH="/src/.nvkr-tools/go/bin:$PATH" GOENV=off GOTOOLCHAIN=local GOWORK=off GOFLAGS=-mod=vendor make -C agent deb-{{.Arch}} \
         VERSION="${BUILD_VERSION:?}" \
         NFPM_BIN=/usr/local/bin/nfpm \
         DEB_OUTPUT=/src/agent/bin/nvke-agent.deb
@@ -32,7 +32,7 @@ components:
     - bash
     - -ec
     - |
-      GOWORK=off GOFLAGS=-mod=vendor make -C agent deb-{{.Arch}} \
+      PATH="/src/.nvkr-tools/go/bin:$PATH" GOENV=off GOTOOLCHAIN=local GOWORK=off GOFLAGS=-mod=vendor make -C agent deb-{{.Arch}} \
         VERSION="$BUILD_VERSION" \
         NFPM_BIN=/usr/local/bin/nfpm \
         DEB_OUTPUT=/src/agent/bin/nvke-agent.deb
@@ -191,24 +191,61 @@ components:
     - |
       mkdir -p /src/nvkr-output/work /src/nvkr-output/kubeadm-distro
       cp -a os-image/packages/kubeadm-distro /src/nvkr-output/work/
-      for version in v1.36.3 v1.35.3 v1.34.2; do
-        PEER_VERSIONS='v1.36.3 v1.35.3 v1.34.2' DEB_REVISION=1 \
+      # NVKE owns the Debian revision; take it from the checked-out source, as its Makefile does.
+      # Only one unconditional `DEB_REVISION ?= N` is read. The scan joins continued lines and treats a tab-led line as a
+      # recipe only after a rule line. The Makefile may use no conditional or define directive, with or without modifiers,
+      # no eval function and no .RECIPEPREFIX anywhere, and no `$` before `=` outside a recipe, which refuses computed
+      # assignment names and also target-specific assignments on computed targets. The declaration may not be continued
+      # from a previous line, and no other line may mention DEB_REVISION except as the whole word
+      # `DEB_REVISION="$(DEB_REVISION)"` in a recipe. Assignments in included files are not detected. A scan that fails
+      # to run refuses the build.
+      problem=$(awk '
+        function refuse(why) { if (problem == "") problem = why }
+        function scan(line, tab, joined,    i, n, word) {
+          if (!tab && line !~ /^[[:space:]]*(#|$)/) inrule = line ~ /^[^=#]*:([^=]|$)/ && line !~ /^[^=#:]*:+=/
+          recipe = tab && inrule
+          if (line ~ /[$][({]eval([[:space:]]|$)/) refuse("an eval function")
+          if (!recipe && line ~ /^[^=#]*\$[^=#]*=/) refuse("a $ reference before = outside a recipe")
+          n = split(line, word, /[[:space:]]+/)
+          for (i = 1; i <= n; i++) if (word[i] ~ /DEB_REVISION/ && !(recipe && word[i] == "DEB_REVISION=\"$(DEB_REVISION)\"")) {
+            mentions++
+            if (joined) refuse("a declaration continued from the previous line")
+            break
+          }
+        }
+        /^[[:space:]]*((override|export|unexport|private)[[:space:]]+)*(ifdef|ifndef|ifeq|ifneq|define)([[:space:](]|$)/ { refuse("a conditional or define directive") }
+        /\.RECIPEPREFIX/ { refuse("a custom recipe prefix") }
+        {
+          if (held == "") { logical = $0; tab = /^\t/; joined = 0 } else { logical = held " " $0; joined = 1 }
+          if (/\\$/) { held = substr(logical, 1, length(logical) - 1); next }
+          held = ""
+          scan(logical, tab, joined)
+        }
+        END {
+          if (held != "") scan(held, tab, joined)
+          if (mentions != 1) refuse(mentions + 0 " lines mentioning DEB_REVISION outside recipe pass-throughs; only its declaration may")
+          print (problem == "" ? "none" : problem)
+        }' os-image/packages/kubeadm-distro/Makefile) || { echo "kubeadm-distro DEB_REVISION must be one positive integer; the Makefile scan failed" >&2; exit 1; }
+      test "$problem" = none || { echo "kubeadm-distro DEB_REVISION must be one positive integer; the Makefile has $problem" >&2; exit 1; }
+      revision=$(sed -n 's/^DEB_REVISION ?= //p' os-image/packages/kubeadm-distro/Makefile)
+      case "$revision" in ''|*[!0-9]*|0*) echo "kubeadm-distro DEB_REVISION must be one positive integer declared exactly as 'DEB_REVISION ?= <N>': '$revision'" >&2; exit 1 ;; esac
+      versions=(v1.37.2 v1.36.3 v1.35.3)
+      for version in "${versions[@]}"; do
+        PEER_VERSIONS="${versions[*]}" DEB_REVISION="$revision" \
           NFPM_BIN=/usr/local/bin/nfpm ARCH={{.Arch}} \
           /src/nvkr-output/work/kubeadm-distro/packaging/build-deb.sh \
           "$version" "/src/os-image/packages/kubeadm-distro/dist/$version" \
           /src/nvkr-output/kubeadm-distro
       done
       packages=("/src/nvkr-output/kubeadm-distro"/*.deb)
-      test "${#packages[@]}" -eq 3
-      test -f "/src/nvkr-output/kubeadm-distro/nvke-kubeadm-distro-1.36.3_1_{{.Arch}}.deb"
-      test "$(dpkg-deb --field "/src/nvkr-output/kubeadm-distro/nvke-kubeadm-distro-1.36.3_1_{{.Arch}}.deb" Package)" = "nvke-kubeadm-distro-1.36.3"
-      test "$(dpkg-deb --field "/src/nvkr-output/kubeadm-distro/nvke-kubeadm-distro-1.36.3_1_{{.Arch}}.deb" Architecture)" = "{{.Arch}}"
-      test -f "/src/nvkr-output/kubeadm-distro/nvke-kubeadm-distro-1.35.3_1_{{.Arch}}.deb"
-      test "$(dpkg-deb --field "/src/nvkr-output/kubeadm-distro/nvke-kubeadm-distro-1.35.3_1_{{.Arch}}.deb" Package)" = "nvke-kubeadm-distro-1.35.3"
-      test "$(dpkg-deb --field "/src/nvkr-output/kubeadm-distro/nvke-kubeadm-distro-1.35.3_1_{{.Arch}}.deb" Architecture)" = "{{.Arch}}"
-      test -f "/src/nvkr-output/kubeadm-distro/nvke-kubeadm-distro-1.34.2_1_{{.Arch}}.deb"
-      test "$(dpkg-deb --field "/src/nvkr-output/kubeadm-distro/nvke-kubeadm-distro-1.34.2_1_{{.Arch}}.deb" Package)" = "nvke-kubeadm-distro-1.34.2"
-      test "$(dpkg-deb --field "/src/nvkr-output/kubeadm-distro/nvke-kubeadm-distro-1.34.2_1_{{.Arch}}.deb" Architecture)" = "{{.Arch}}"
+      test "${#packages[@]}" -eq "${#versions[@]}"
+      for version in "${versions[@]}"; do
+        package="/src/nvkr-output/kubeadm-distro/nvke-kubeadm-distro-${version#v}_${revision}_{{.Arch}}.deb"
+        test -f "$package"
+        test "$(dpkg-deb --field "$package" Package)" = "nvke-kubeadm-distro-${version#v}"
+        test "$(dpkg-deb --field "$package" Architecture)" = "{{.Arch}}"
+        test "$(dpkg-deb --field "$package" Version)" = "$revision"
+      done
       tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 \
         --numeric-owner -C /src/nvkr-output/kubeadm-distro \
         -cf /src/nvkr-output/nvke-kubeadm-distro.tar .
@@ -227,12 +264,60 @@ components:
     - |
       mkdir -p /src/nvkr-output/work /src/nvkr-output/kubeadm-distro
       cp -a os-image/packages/kubeadm-distro /src/nvkr-output/work/
-      for version in v1.36.3 v1.35.3 v1.34.2; do
-        PEER_VERSIONS='v1.36.3 v1.35.3 v1.34.2' DEB_REVISION=1 \
+      # NVKE owns the Debian revision; take it from the checked-out source, as its Makefile does.
+      # Only one unconditional `DEB_REVISION ?= N` is read. The scan joins continued lines and treats a tab-led line as a
+      # recipe only after a rule line. The Makefile may use no conditional or define directive, with or without modifiers,
+      # no eval function and no .RECIPEPREFIX anywhere, and no `$` before `=` outside a recipe, which refuses computed
+      # assignment names and also target-specific assignments on computed targets. The declaration may not be continued
+      # from a previous line, and no other line may mention DEB_REVISION except as the whole word
+      # `DEB_REVISION="$(DEB_REVISION)"` in a recipe. Assignments in included files are not detected. A scan that fails
+      # to run refuses the build.
+      problem=$(awk '
+        function refuse(why) { if (problem == "") problem = why }
+        function scan(line, tab, joined,    i, n, word) {
+          if (!tab && line !~ /^[[:space:]]*(#|$)/) inrule = line ~ /^[^=#]*:([^=]|$)/ && line !~ /^[^=#:]*:+=/
+          recipe = tab && inrule
+          if (line ~ /[$][({]eval([[:space:]]|$)/) refuse("an eval function")
+          if (!recipe && line ~ /^[^=#]*\$[^=#]*=/) refuse("a $ reference before = outside a recipe")
+          n = split(line, word, /[[:space:]]+/)
+          for (i = 1; i <= n; i++) if (word[i] ~ /DEB_REVISION/ && !(recipe && word[i] == "DEB_REVISION=\"$(DEB_REVISION)\"")) {
+            mentions++
+            if (joined) refuse("a declaration continued from the previous line")
+            break
+          }
+        }
+        /^[[:space:]]*((override|export|unexport|private)[[:space:]]+)*(ifdef|ifndef|ifeq|ifneq|define)([[:space:](]|$)/ { refuse("a conditional or define directive") }
+        /\.RECIPEPREFIX/ { refuse("a custom recipe prefix") }
+        {
+          if (held == "") { logical = $0; tab = /^\t/; joined = 0 } else { logical = held " " $0; joined = 1 }
+          if (/\\$/) { held = substr(logical, 1, length(logical) - 1); next }
+          held = ""
+          scan(logical, tab, joined)
+        }
+        END {
+          if (held != "") scan(held, tab, joined)
+          if (mentions != 1) refuse(mentions + 0 " lines mentioning DEB_REVISION outside recipe pass-throughs; only its declaration may")
+          print (problem == "" ? "none" : problem)
+        }' os-image/packages/kubeadm-distro/Makefile) || { echo "kubeadm-distro DEB_REVISION must be one positive integer; the Makefile scan failed" >&2; exit 1; }
+      test "$problem" = none || { echo "kubeadm-distro DEB_REVISION must be one positive integer; the Makefile has $problem" >&2; exit 1; }
+      revision=$(sed -n 's/^DEB_REVISION ?= //p' os-image/packages/kubeadm-distro/Makefile)
+      case "$revision" in ''|*[!0-9]*|0*) echo "kubeadm-distro DEB_REVISION must be one positive integer declared exactly as 'DEB_REVISION ?= <N>': '$revision'" >&2; exit 1 ;; esac
+      versions=(v1.37.2 v1.36.3 v1.35.3)
+      for version in "${versions[@]}"; do
+        PEER_VERSIONS="${versions[*]}" DEB_REVISION="$revision" \
           NFPM_BIN=/usr/local/bin/nfpm ARCH={{.Arch}} \
           /src/nvkr-output/work/kubeadm-distro/packaging/build-deb.sh \
           "$version" "/src/os-image/packages/kubeadm-distro/dist/$version" \
           /src/nvkr-output/kubeadm-distro
+      done
+      packages=("/src/nvkr-output/kubeadm-distro"/*.deb)
+      test "${#packages[@]}" -eq "${#versions[@]}"
+      for version in "${versions[@]}"; do
+        package="/src/nvkr-output/kubeadm-distro/nvke-kubeadm-distro-${version#v}_${revision}_{{.Arch}}.deb"
+        test -f "$package"
+        test "$(dpkg-deb --field "$package" Package)" = "nvke-kubeadm-distro-${version#v}"
+        test "$(dpkg-deb --field "$package" Architecture)" = "{{.Arch}}"
+        test "$(dpkg-deb --field "$package" Version)" = "$revision"
       done
       tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 \
         --numeric-owner -C /src/nvkr-output/kubeadm-distro \
@@ -589,7 +674,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: ovn-kubernetes
-    toolchainImage: moby/buildkit@sha256:80b15f0735e87bab7bf59ec4d695dfb4a7cfb25521cf56dc75d6f256285b63ef
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     writeDir: nvkr-output
   ovn-kube-ubuntu-diagnostic:
     artifactPath: nvkr-output/ovn-kube-ubuntu.oci.tar
@@ -623,7 +708,7 @@ components:
     - linux/amd64
     - linux/arm64
     source: ovn-kubernetes-diagnostic
-    toolchainImage: moby/buildkit@sha256:80b15f0735e87bab7bf59ec4d695dfb4a7cfb25521cf56dc75d6f256285b63ef
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     writeDir: nvkr-output
   ovn-kubernetes-chart:
     artifactPath: nvkr-output/ovn-kubernetes-chart.tar
@@ -712,6 +797,12 @@ components:
     source: ovn-kubernetes-diagnostic
     writeDir: nvkr-output
 imports:
+- path: ../shared/nvidia-workload-identity.yaml
+  sha256: 5ca559ba36e59b42bd6d06324564bc91b6b04f3a47fbb0ba139b8638f0fdb67d
+  sources:
+    nvidia-workload-identity: nvidia-workload-identity
+  components:
+    dsx-imds-node-attestor-agent: dsx-imds-node-attestor-agent
 - components:
     nvke-doca-ovs: nvke-doca-ovs
     nvke-image-inputs: nvke-image-inputs
@@ -721,7 +812,7 @@ imports:
     ubuntu-installer-iso: ubuntu-installer-iso
     ubuntu-installer-iso-amd64: ubuntu-installer-iso-amd64
   path: ../shared/node-images.yaml
-  sha256: 645a95c90ef1f68fd7e84cd660a7d0fb660e63a2932f8370cde65383a6d71225
+  sha256: 40fbd45938a1de8ef56e24e8babad99685b9a1985f6676a2ec88eae2de101fda
   sources:
     nvke-cni-calico-source: nvke-cni-calico-source
     nvke-doca-ovs-source: nvke-doca-ovs-source
@@ -738,14 +829,14 @@ sources:
     constraint: v2.4.2
     repo: https://github.com/dsx-ai-factory/ovn-kubernetes
     toolchainImagesByArch:
-      amd64: docker.io/library/golang@sha256:8aa2821993207ae840ce09e4223217efcd14e01f71525db734faf4232bd59999
-      arm64: docker.io/library/golang@sha256:288557fbc328e4ef9a78bae2eb44f24447029ff08667be883d79eeaa9029cf0c
+      amd64: docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+      arm64: docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
   ovn-kubernetes:
     constraint: v2.4.2
     repo: https://github.com/dsx-ai-factory/ovn-kubernetes
     toolchainImagesByArch:
-      amd64: docker.io/library/golang@sha256:e114385c58e7280d2f56d6cf374219dda33fef8eb77f72e9f290ccae6160bd90
-      arm64: docker.io/library/golang@sha256:27da97ffaed4bbb1263c44a8e423a72a1547830ee14a70fdb0cef3f6268a1b8b
+      amd64: docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34
+      arm64: docker.io/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34
   ovn-kubernetes-diagnostic:
     constraint: 1.4.x
     repo: https://github.com/ovn-kubernetes/ovn-kubernetes

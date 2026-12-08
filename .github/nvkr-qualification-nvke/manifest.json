@@ -1,1 +1,19 @@
-{"members":[{"mode":420,"path":".github/workflows/nvkr-qualify-nvke.yml","sha256":"sha256:ef5f251df3871598920269bb2c82bc579639e656bdd4e9bbcea9f4598c1a9205"},{"mode":420,"path":".github/workflows/nvkr-smoke-nvke.yml","sha256":"sha256:fe203a7e84e557864ea678b2351d1e74f4a7853b9b55ac6a3fd7d96a52c1d5ef"}],"planDigest":"sha256:30d93f991bce5fe51a454103b094b30d0e4b9c9e6ea09718c130c8d2877c8bf2","policyDigest":"sha256:91822e98ca4cab10f5209ab0c30a070bbe9bcd8344d470eab7d20d0bbf03e0e2","producerWorkflow":".github/workflows/nvkr-run-nvke.yml","qualificationWorkflow":".github/workflows/nvkr-qualify-nvke.yml","schemaVersion":"nvkr.dev/generated-qualification/v1","smokeWorkflow":".github/workflows/nvkr-smoke-nvke.yml"}
+{
+  "members": [
+    {
+      "mode": 420,
+      "path": ".github/workflows/nvkr-qualify-nvke.yml",
+      "sha256": "sha256:0bcd974b77a0143cfe555de10b106d23c9e0f0262cef54873402493a3160d050"
+    },
+    {
+      "mode": 420,
+      "path": ".github/workflows/nvkr-smoke-nvke.yml",
+      "sha256": "sha256:05a916abc034acf0dce7576aeddb9391e7d424848372d5128e716b753cdf3985"
+    }
+  ],
+  "policyDigest": "sha256:7a7718a4e423e1bcfaa30472478a5f32c59eda29d21b8213d5f59cd2a7dd2e5d",
+  "producerWorkflow": ".github/workflows/nvkr-run-nvke.yml",
+  "qualificationWorkflow": ".github/workflows/nvkr-qualify-nvke.yml",
+  "schemaVersion": "nvkr.dev/generated-qualification/v2",
+  "smokeWorkflow": ".github/workflows/nvkr-smoke-nvke.yml"
+}

@@ -57,6 +57,7 @@ func resolveRecordedCatalog(ctx context.Context, p DataProvider, reg *registryDo
 		Tools:             map[string]ToolPin{},
 		Actions:           map[string]ActionPin{},
 		sourcePins:        make(map[string]Pin, len(lock.Pins)),
+		sourceNames:       make(map[string]string, len(reg.Components)),
 		stampDeclarations: make(map[string]sourceStampDeclaration, len(reg.Components)),
 	}
 
@@ -97,8 +98,25 @@ func resolveRecordedCatalog(ctx context.Context, p DataProvider, reg *registryDo
 		if err := resolvePatches(p, name, &c, reg.Components[name].Patches); err != nil {
 			return nil, err
 		}
+		if c.FromSource && reg.Components[name].Source != "" {
+			c.SourcePreparation, err = resolveSourcePreparation(p, reg.Sources, lock, reg.Components[name].Source, nil)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if c.Bindings != "" {
+			bindings, err := readArtifactBindings(p, c.Bindings)
+			if err != nil {
+				return nil, e.Wrap(e.CodeInvalidCatalog, err, "component %q", name)
+			}
+			c.BindingsContent = bindings.content
+		}
+		if err := resolveFiles(p, &c, reg.Components[name].Files); err != nil {
+			return nil, err
+		}
 		cat.Components[name] = c
 		if c.FromSource {
+			cat.sourceNames[name] = reg.Components[name].Source
 			cat.stampDeclarations[name] = sourceStampDeclarationFor(c, reg.Components[name].VersionStamp)
 		}
 	}

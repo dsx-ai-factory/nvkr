@@ -12,17 +12,22 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	authored "github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/derivedoutput"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
 // compileOutputBuild resolves one exact named output into its owned producer graph.
-func compileOutputBuild(target authored.DefinitionOutput, delivery authored.Environment, targetStack *catalog.Stack) (BuildPlan, error) {
+func compileOutputBuild(target authored.DefinitionOutput, delivery authored.Environment, targetStack *catalog.Stack, runtimes ...map[string]ir.RuntimeProducer) (BuildPlan, error) {
+	return compileOutputBuildWithInventories(target, delivery, targetStack, nil, runtimes...)
+}
+
+func compileOutputBuildWithInventories(target authored.DefinitionOutput, delivery authored.Environment, targetStack *catalog.Stack, inventories map[string]*derivedoutput.ProducerBinding, runtimes ...map[string]ir.RuntimeProducer) (BuildPlan, error) {
 	resolved, err := buildgraph.Resolve(targetStack.Catalog, buildgraph.Selection{Components: target.Components, Platform: target.Platform, OutputFormat: target.Format})
 	if err != nil {
 		return BuildPlan{}, e.Wrap(e.CodeNoMatch, err, "factory build target %q", target.Name)
 	}
-	graph, err := compileBuildGraph(resolved, delivery)
+	graph, err := compileBuildGraphWithInventories(resolved, delivery, inventories, runtimes...)
 	if err != nil {
 		return BuildPlan{}, err
 	}
@@ -50,17 +55,17 @@ func compileOutputBuild(target authored.DefinitionOutput, delivery authored.Envi
 		Graph:              graph}, nil
 }
 
-// compileBuildGraph owns the Environment transformations of a catalog-derived
+// compileBuildGraphWithInventories owns the Environment transformations of a catalog-derived
 // producer graph. Execution metadata remains outside Build identity, but a VM
 // class selects a host-architecture-specific toolchain before the graph digest is
 // computed because those toolchain bytes can affect the output. Validation uses
 // this same derivation before comparing the complete graph.
-func compileBuildGraph(resolved *buildgraph.Resolved, environment authored.Environment) (*ir.Graph, error) {
+func compileBuildGraphWithInventories(resolved *buildgraph.Resolved, environment authored.Environment, inventories map[string]*derivedoutput.ProducerBinding, runtimes ...map[string]ir.RuntimeProducer) (*ir.Graph, error) {
 	vmHosts, err := selectVMHostPlatforms(resolved.Components, resolved.Platform, environment.ExecutionClasses)
 	if err != nil {
 		return nil, e.Wrap(e.CodeEngineCapability, err, "VM build cannot select an execution host")
 	}
-	graph, err := buildgraph.CompileForHostPlatforms(resolved, vmHosts)
+	graph, err := buildgraph.CompileWithInventories(resolved, vmHosts, inventories, runtimes...)
 	if err != nil {
 		return nil, err
 	}
@@ -104,6 +109,9 @@ func relocateImageLocations(graph *ir.Graph, runtime authored.Runtime) error {
 		var reference *string
 		switch node.Kind {
 		case ir.KindBuild:
+			if node.ToolchainProducer != nil {
+				continue
+			}
 			reference = &node.Toolchain
 		case ir.KindFetch:
 			reference = &node.VendorImage
@@ -120,6 +128,10 @@ func relocateImageLocations(graph *ir.Graph, runtime authored.Runtime) error {
 }
 
 func (plan Plan) validatePlanBuilds() error {
+	runtimes, err := runtimeProducerSelections(plan.Definition, plan.Builds)
+	if err != nil {
+		return err
+	}
 	previous := ""
 	for _, applied := range plan.AppliedOverlays {
 		if !canonicalName.MatchString(applied.Name) || !canonical.IsDigest(applied.OverlayDigest) ||
@@ -180,7 +192,11 @@ func (plan Plan) validatePlanBuilds() error {
 		if !ok || selection.Platform != buildPlan.Platform {
 			return e.New(e.CodeUnverifiedRef, "native build %q graph identity is not selected by its Definition", buildPlan.Name)
 		}
-		if err := validateBuildCatalog(buildPlan, selection, plan.Environment); err != nil {
+		inventories, err := inventoryBindings(selection, plan.Definition, plan.Environment, buildPlan.CatalogSnapshot, plan.Builds)
+		if err != nil {
+			return err
+		}
+		if err := validateBuildCatalogWithInventories(buildPlan, selection, plan.Environment, inventories, runtimes); err != nil {
 			return err
 		}
 		for _, node := range buildPlan.Graph.Nodes {
@@ -237,7 +253,11 @@ func (plan *Plan) catalogPinSetRepositories() map[string]bool {
 
 // validateBuildCatalog binds the complete executable graph to its catalog and
 // Environment. Logical identity alone excludes transport and execution metadata.
-func validateBuildCatalog(build BuildPlan, output authored.DefinitionOutput, environment authored.Environment) error {
+func validateBuildCatalog(build BuildPlan, output authored.DefinitionOutput, environment authored.Environment, runtimes ...map[string]ir.RuntimeProducer) error {
+	return validateBuildCatalogWithInventories(build, output, environment, nil, runtimes...)
+}
+
+func validateBuildCatalogWithInventories(build BuildPlan, output authored.DefinitionOutput, environment authored.Environment, inventories map[string]*derivedoutput.ProducerBinding, runtimes ...map[string]ir.RuntimeProducer) error {
 	if build.CatalogSnapshot == nil {
 		return e.New(e.CodeUnverifiedRef, "output %q has no catalog snapshot", build.Name)
 	}
@@ -256,7 +276,7 @@ func validateBuildCatalog(build BuildPlan, output authored.DefinitionOutput, env
 	if selected.Platform != build.Platform || !reflect.DeepEqual(selected.Components, build.ResolvedComponents) {
 		return e.New(e.CodeUnverifiedRef, "output %q resolved producers differ from catalog", build.Name)
 	}
-	graph, err := compileBuildGraph(selected, environment)
+	graph, err := compileBuildGraphWithInventories(selected, environment, inventories, runtimes...)
 	if err != nil {
 		return err
 	}

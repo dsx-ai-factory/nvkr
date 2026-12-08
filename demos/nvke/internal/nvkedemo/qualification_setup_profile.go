@@ -11,8 +11,8 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/lifecycle"
 )
 
-const demoCosignDigest = "sha256:c5d324e091826b0d7a78eb16fef316450b4eb9aaec045611c08ba06f5e73220a"
-const demoCosignURL = "https://github.com/sigstore/cosign/releases/download/v3.1.3/cosign-linux-arm64"
+const demoCosignDigest = "sha256:bbb2ebc765f483cf9fac42da8763dddc2b55b350ee12ea0c44a520a6d6d52334"
+const demoCosignURL = "https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-arm64"
 const demoSmokeImage = "index.docker.io/library/debian@sha256:a2ca65377c251208de42e1a2722cb949211236c161b634f6f3663754e2d06850"
 
 // This authored demo scope is independent of candidate artifacts. Never infer
@@ -99,7 +99,7 @@ func bindDemoQualificationScope(p *lifecycle.LocalQualificationPolicy, plan *fac
 	} {
 		expected[name] = factory.LifecycleOutputPlan{Name: name, Kind: "executable", Components: components}
 	}
-	expected[disk] = factory.LifecycleOutputPlan{Name: disk, Kind: lifecycle.OutputDiskImage, Components: []string{"nvke-agent", "nvke-cni-calico", "nvke-cni-ovn", "nvke-doca-ovs", "nvke-image-inputs", "nvke-kubeadm-distro", "nvke-node-image", "nvke-patched-installer-iso", "nvke-spire-agent", "ovn-kube-ubuntu", "ovn-kubernetes-chart", "ubuntu-installer-iso"}}
+	expected[disk] = factory.LifecycleOutputPlan{Name: disk, Kind: lifecycle.OutputDiskImage, Components: []string{"dsx-imds-node-attestor-agent", "nvke-agent", "nvke-cni-calico", "nvke-cni-ovn", "nvke-doca-ovs", "nvke-image-inputs", "nvke-kubeadm-distro", "nvke-node-image", "nvke-patched-installer-iso", "nvke-spire-agent", "ovn-kube-ubuntu", "ovn-kubernetes-chart", "ubuntu-installer-iso"}}
 	if len(plan.LifecycleOutputs) != len(expected) {
 		return configUsage("qualification setup requires the complete maintained 32-output local demo")
 	}

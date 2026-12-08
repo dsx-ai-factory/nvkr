@@ -87,7 +87,7 @@ func TestPlanStoreMixedLegacyNavigationRetiresOnlyItsOwner(t *testing.T) {
 	if raw, err := os.ReadFile(filepath.Join(root, legacyPath)); err != nil || !bytes.Equal(raw, legacyBytes) {
 		t.Fatal("new neighbor retired or changed the live legacy index", err)
 	}
-	raw, err := os.ReadFile(filepath.Join(root, PlanStoreIndexPath))
+	raw, err := ReadPlanStoreIndex(t.Context(), root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,171 @@ func TestPlanStoreMixedLegacyNavigationRetiresOnlyItsOwner(t *testing.T) {
 	}
 }
 
-func TestPlanStoreCorruptNeighborWorkflowRefusesPublication(t *testing.T) {
+func TestPlanStoreLegacyOwnerWithoutSharedRecords(t *testing.T) {
+	plans, bundles := sharedPlanStoreFixtures(t)
+	legacy := *bundles[0]
+	legacyPath := filepath.ToSlash(filepath.Join(filepath.Dir(legacy.PlanPath), "script-index.json"))
+	legacy.Files = map[string][]byte{
+		legacy.PlanPath:     mustCanonical(t, plans[0]),
+		legacy.WorkflowPath: bundles[0].Files[legacy.WorkflowPath],
+		legacyPath: mustCanonical(t, map[string]any{"jobs": map[string]any{
+			"legacy-fixture": map[string]any{"workflow": legacy.WorkflowPath, "operations": []any{}},
+		}}),
+	}
+	root := t.TempDir()
+	for _, bundle := range []*GeneratedBundle{&legacy, bundles[1]} {
+		if err := WriteGeneratedBundle(t.Context(), root, bundle); err != nil {
+			t.Fatal(err)
+		}
+		if err := CheckGeneratedBundle(t.Context(), root, bundle); err != nil {
+			t.Fatal("generated bundle failed its exact check", err)
+		}
+	}
+	if err := CheckGeneratedBundle(t.Context(), root, bundles[1]); err != nil {
+		t.Fatal("generated index rejected its retained legacy owner", err)
+	}
+	raw, err := ReadPlanStoreIndex(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var index planStoreIndexDocument
+	if err := decodeTreeJSON(raw, &index); err != nil {
+		t.Fatal(err)
+	}
+	variants := index.Jobs["legacy-fixture"]
+	if len(variants) != 1 || len(variants[0].Workflows) != 1 ||
+		variants[0].Workflows[0].Bundle != filepath.Base(filepath.Dir(legacy.ManifestPath)) {
+		t.Fatal("index omitted the legacy owner without shared records")
+	}
+	if _, err := os.Lstat(filepath.Join(root, PlanStoreIndexPath)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("navigation inspection wrote the retired index", err)
+	}
+}
+
+func TestPlanStoreRetiresLegacyIndex(t *testing.T) {
+	_, bundles := sharedPlanStoreFixtures(t)
+	for _, content := range []string{"{}\n", "malformed retired navigation"} {
+		t.Run(content, func(t *testing.T) {
+			root := t.TempDir()
+			if err := WriteGeneratedBundles(t.Context(), root, bundles); err != nil {
+				t.Fatal(err)
+			}
+			filename := filepath.Join(root, PlanStoreIndexPath)
+			if _, err := os.Lstat(filename); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("generation emitted the retired index", err)
+			}
+			before, err := ReadPlanStoreIndex(t.Context(), root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeGeneratedFixture(t, filename, []byte(content))
+			err = CheckGeneratedBundle(t.Context(), root, bundles[0])
+			assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+			if !strings.Contains(err.Error(), "unreferenced shared Plan members") {
+				t.Fatal("retired index did not fail the store inventory check", err)
+			}
+			if raw, err := os.ReadFile(filename); err != nil || string(raw) != content {
+				t.Fatal("drift check changed the retired index", err)
+			}
+			if err := WriteGeneratedBundle(t.Context(), root, bundles[0]); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Lstat(filename); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("regeneration did not sweep the retired index", err)
+			}
+			for _, bundle := range bundles {
+				if err := CheckGeneratedBundle(t.Context(), root, bundle); err != nil {
+					t.Fatal(err)
+				}
+			}
+			after, err := ReadPlanStoreIndex(t.Context(), root)
+			if err != nil || !bytes.Equal(before, after) {
+				t.Fatal("index retirement changed reconstructed navigation", err)
+			}
+		})
+	}
+}
+
+func TestPlanStorePartitionedNavigationVariants(t *testing.T) {
+	previous := githubForcePartitionFallback
+	githubForcePartitionFallback = true
+	t.Cleanup(func() { githubForcePartitionFallback = previous })
+	first := recompileGitHubStabilityPlan(t, githubRuntimePlanFixture(t), func(in *githubStabilityInputs) {
+		in.environment.GitHubExecutionPartitions = true
+	})
+	second := recompileGitHubStabilityPlan(t, first, func(in *githubStabilityInputs) {
+		in.environment.GitHubBundle = "other-project"
+		in.definition.Metadata.Name = "other-selection"
+	})
+	root := t.TempDir()
+	expected := map[string]map[string]githubScriptJob{}
+	for _, plan := range []*Plan{first, freshGitHubRuntimePins(t, second)} {
+		bundle, err := RenderGitHub(t.Context(), plan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		jobs, err := githubScriptNavigation(plan, bundle.Files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		worker := false
+		for _, job := range jobs {
+			if len(bundle.Files[job.Workflow]) == 0 {
+				t.Fatal("navigation names a missing workflow", job.Workflow)
+			}
+			worker = worker || job.Workflow != bundle.WorkflowPath
+		}
+		if !worker {
+			t.Fatal("fixture omitted partition worker routing")
+		}
+		expected[filepath.Base(filepath.Dir(bundle.ManifestPath))] = jobs
+		if err := WriteGeneratedBundle(t.Context(), root, bundle); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := ReadPlanStoreIndex(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var index planStoreIndexDocument
+	if err := json.Unmarshal(raw, &index); err != nil {
+		t.Fatal(err)
+	}
+	shared, divergent := false, false
+	seen := map[string]map[string]bool{}
+	for id, variants := range index.Jobs {
+		shared = shared || len(variants) == 1 && len(variants[0].Workflows) == 2
+		divergent = divergent || len(variants) == 2
+		for _, variant := range variants {
+			if len(variant.Workflows) == 0 {
+				t.Fatal("job variant has no owner", id)
+			}
+			for _, workflow := range variant.Workflows {
+				job, ok := expected[workflow.Bundle][id]
+				if !ok || job.Workflow != workflow.File || !reflect.DeepEqual(job.Operations, variant.Operations) {
+					t.Fatal("partitioned variant lost its exact job or owner binding", id, workflow)
+				}
+				if seen[workflow.Bundle] == nil {
+					seen[workflow.Bundle] = map[string]bool{}
+				}
+				if seen[workflow.Bundle][id] {
+					t.Fatal("partitioned variant repeats an owner", id, workflow)
+				}
+				seen[workflow.Bundle][id] = true
+			}
+		}
+	}
+	if !shared || !divergent {
+		t.Fatal("fixture needs shared and divergent partitioned jobs")
+	}
+	for owner, jobs := range expected {
+		if len(seen[owner]) != len(jobs) {
+			t.Fatal("partitioned navigation omitted owner jobs", owner)
+		}
+	}
+}
+
+func TestPlanStoreNavigationFailureDoesNotBlockIndependentGeneration(t *testing.T) {
 	plans, bundles := sharedPlanStoreFixtures(t)
 	root := t.TempDir()
 	for _, bundle := range bundles {
@@ -153,17 +317,35 @@ func TestPlanStoreCorruptNeighborWorkflowRefusesPublication(t *testing.T) {
 	if err := CheckGeneratedBundle(t.Context(), root, bundles[0]); err != nil {
 		t.Fatal("neighbor workflow damage blocked an independent check", err)
 	}
-	err = WriteGeneratedBundle(t.Context(), root, incoming)
+	_, err = ReadPlanStoreIndex(t.Context(), root)
 	assertFactoryErrorCode(t, err, e.CodePipelineDrift)
-	if !strings.Contains(err.Error(), "navigation member differs from manifest") {
-		t.Fatal("corrupt workflow was not rejected at the manifest hash boundary", err)
+	if !strings.Contains(err.Error(), "reading workflow for script navigation") {
+		t.Fatal("corrupt path-owned workflow was not rejected at the YAML boundary", err)
 	}
 	if !reflect.DeepEqual(before, githubRuntimeTree(t, root)) {
-		t.Fatal("refused generation changed payload, manifest or shared index")
+		t.Fatal("refused navigation inspection changed files")
 	}
 	if _, err := LoadPlanContext(t.Context(), filepath.Join(root, bundles[0].PlanPath)); err != nil {
 		t.Fatal("neighbor workflow damage blocked own Plan load", err)
 	}
+	if err := WriteGeneratedBundle(t.Context(), root, incoming); err != nil {
+		t.Fatal("navigation failure blocked independent generation", err)
+	}
+	if err := CheckGeneratedBundle(t.Context(), root, incoming); err != nil {
+		t.Fatal("first independent generation did not publish the update", err)
+	}
+	after := githubRuntimeTree(t, root)
+	for name := range neighbor.Files {
+		filename := filepath.Join(root, name)
+		if after[filename] != before[filename] {
+			t.Fatal("independent generation changed a neighbor member", name)
+		}
+	}
+	manifest := filepath.Join(root, neighbor.ManifestPath)
+	if after[manifest] != before[manifest] {
+		t.Fatal("independent generation changed the neighbor manifest")
+	}
+	assertFactoryErrorCode(t, CheckGeneratedBundle(t.Context(), root, neighbor), e.CodePipelineDrift)
 	writeGeneratedFixture(t, filepath.Join(root, neighbor.WorkflowPath), neighbor.Files[neighbor.WorkflowPath])
 	if err := WriteGeneratedBundle(t.Context(), root, incoming); err != nil {
 		t.Fatal(err)
@@ -173,126 +355,7 @@ func TestPlanStoreCorruptNeighborWorkflowRefusesPublication(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	after := githubRuntimeTree(t, root)
-	if before[filepath.Join(root, PlanStoreIndexPath)] == after[filepath.Join(root, PlanStoreIndexPath)] {
-		t.Fatal("restored neighbor did not permit the new shared index commit")
+	if _, err := ReadPlanStoreIndex(t.Context(), root); err != nil {
+		t.Fatal("restored neighbor did not restore navigation", err)
 	}
-}
-
-func TestPlanStoreNavigationStructureAndOwnerScope(t *testing.T) {
-	previous := githubForcePartitionFallback
-	githubForcePartitionFallback = true
-	t.Cleanup(func() { githubForcePartitionFallback = previous })
-	first := recompileGitHubStabilityPlan(t, githubRuntimePlanFixture(t), func(in *githubStabilityInputs) {
-		in.environment.GitHubExecutionPartitions = true
-	})
-	second := recompileGitHubStabilityPlan(t, first, func(in *githubStabilityInputs) {
-		in.environment.GitHubBundle = "other-project"
-		in.definition.Metadata.Name = "other-selection"
-	})
-	root := t.TempDir()
-	var bundles []*GeneratedBundle
-	for _, plan := range []*Plan{first, freshGitHubRuntimePins(t, second)} {
-		bundle, err := RenderGitHub(t.Context(), plan)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := WriteGeneratedBundle(t.Context(), root, bundle); err != nil {
-			t.Fatal(err)
-		}
-		bundles = append(bundles, bundle)
-	}
-	indexPath := filepath.Join(root, PlanStoreIndexPath)
-	raw, err := os.ReadFile(indexPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	decode := func(t *testing.T) planStoreIndexDocument {
-		t.Helper()
-		var index planStoreIndexDocument
-		if err := json.Unmarshal(raw, &index); err != nil {
-			t.Fatal(err)
-		}
-		return index
-	}
-	index := decode(t)
-	shared, divergent := "", ""
-	for _, id := range sortedKeys(index.Jobs) {
-		variants := index.Jobs[id]
-		if len(variants) == 2 {
-			divergent = id
-		}
-		if len(variants) == 1 && len(variants[0].Workflows) == 2 {
-			shared = id
-		}
-	}
-	if shared == "" || divergent == "" {
-		t.Fatal("fixture needs shared and divergent partitioned jobs")
-	}
-	for _, bundle := range bundles {
-		if err := CheckGeneratedBundle(t.Context(), root, bundle); err != nil {
-			t.Fatal("valid partitioned navigation failed", err)
-		}
-	}
-	// Prefer neighbor-only damage so the selected-job equality check cannot
-	// hide a missing structural guard.
-	for _, test := range []struct {
-		name   string
-		change func(*planStoreIndexDocument)
-	}{
-		{"empty variants", func(index *planStoreIndexDocument) { index.Jobs["empty-variants"] = []planStoreJobVariant{} }},
-		{"empty workflow users", func(index *planStoreIndexDocument) { index.Jobs[divergent][1].Workflows = []planStoreWorkflow{} }},
-		{"duplicate operations", func(index *planStoreIndexDocument) {
-			index.Jobs[divergent][1].Operations = index.Jobs[divergent][0].Operations
-		}},
-		{"unordered variants", func(index *planStoreIndexDocument) { slices.Reverse(index.Jobs[divergent]) }},
-		{"unordered users", func(index *planStoreIndexDocument) { slices.Reverse(index.Jobs[shared][0].Workflows) }},
-		{"unknown owner", func(index *planStoreIndexDocument) {
-			index.Jobs[divergent][1].Workflows[0] = planStoreWorkflow{Bundle: "nvkr-run-unknown", File: ".github/workflows/nvkr-run-unknown.yml"}
-		}},
-		{"repeated owner", func(index *planStoreIndexDocument) {
-			users := index.Jobs[shared][0].Workflows
-			index.Jobs[shared][0].Workflows = append(users, users[len(users)-1])
-		}},
-		{"invalid workflow namespace", func(index *planStoreIndexDocument) {
-			index.Jobs[divergent][1].Workflows[0].File = ".github/workflows/nvkr-run-foreign.yml"
-		}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			changed := decode(t)
-			test.change(&changed)
-			encoded, err := treeJSON(changed)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if bytes.Equal(encoded, raw) {
-				t.Fatal("navigation fixture did not change bytes")
-			}
-			writeGeneratedFixture(t, indexPath, encoded)
-			assertFactoryErrorCode(t, CheckGeneratedBundle(t.Context(), root, bundles[0]), e.CodePipelineDrift)
-		})
-	}
-	t.Run("well-formed neighbor-only mutation", func(t *testing.T) {
-		changed := decode(t)
-		neighbor := filepath.Base(filepath.Dir(bundles[1].PlanPath))
-		mutated := false
-		for i, variant := range changed.Jobs[divergent] {
-			if len(variant.Workflows) == 1 && variant.Workflows[0].Bundle == neighbor && len(variant.Operations) != 0 {
-				changed.Jobs[divergent][i].Operations[0].Node += "-changed"
-				mutated = true
-			}
-		}
-		if !mutated {
-			t.Fatal("fixture lacks a neighbor-only job variant")
-		}
-		encoded, err := treeJSON(changed)
-		if err != nil {
-			t.Fatal(err)
-		}
-		writeGeneratedFixture(t, indexPath, encoded)
-		if err := CheckGeneratedBundle(t.Context(), root, bundles[0]); err != nil {
-			t.Fatal("neighbor-only navigation drift blocked selected bundle", err)
-		}
-		assertFactoryErrorCode(t, CheckGeneratedBundle(t.Context(), root, bundles[1]), e.CodePipelineDrift)
-	})
 }

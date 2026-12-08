@@ -143,7 +143,7 @@ fi
 demo_prepare_work "$WORK" "release-consumer"
 
 args=(release verify --reference "$REFERENCE" --lane pipeline-attested --scope artifact-publication
-  --identity "$IDENTITY" --issuer "$ISSUER" --cosign "$COSIGN" --cosign-digest "$COSIGN_DIGEST" --workspace "$WORK")
+  --identity-regexp "$IDENTITY" --issuer "$ISSUER" --cosign "$COSIGN" --cosign-digest "$COSIGN_DIGEST" --workspace "$WORK")
 [ "$PLAIN_HTTP" -eq 0 ] || args+=(--plain-http)
 [ "$ANONYMOUS" -eq 0 ] || args+=(--anonymous)
 [ "$EXACT_INPUTS" -eq 0 ] || args+=(--definition "$DEFINITION" --environment "$ENVIRONMENT" --plan "$PLAN")
@@ -160,7 +160,7 @@ if [ "$EXECUTION_RUNTIME" = docker ]; then
   fi
   # Inputs are explicit read-only mounts, including paths outside the checkout.
   args=(release verify --reference "$REFERENCE" --lane pipeline-attested --scope artifact-publication
-    --identity "$IDENTITY" --issuer "$ISSUER" --cosign /cosign --cosign-digest "$COSIGN_DIGEST" --workspace "$WORK")
+    --identity-regexp "$IDENTITY" --issuer "$ISSUER" --cosign /cosign --cosign-digest "$COSIGN_DIGEST" --workspace "$WORK")
   [ "$PLAIN_HTTP" -eq 0 ] || args+=(--plain-http)
   [ "$ANONYMOUS" -eq 0 ] || args+=(--anonymous)
   if [ "$EXACT_INPUTS" -eq 3 ]; then
@@ -169,7 +169,7 @@ if [ "$EXECUTION_RUNTIME" = docker ]; then
     done
     # Admit the Plan tree on the host, then transport canonical wire bytes.
     demo_prepare_nvkr
-    "$NVKR" run plan --plan "$PLAN" --json > "$WORK/plan.json"
+    "$NVKR" run plan --plan "$PLAN" --format json > "$WORK/plan.json"
     docker_args+=(-v "$DEFINITION:/inputs/definition.yaml:ro" -v "$ENVIRONMENT:/inputs/environment.yaml:ro" -v "$PWD/$WORK/plan.json:/inputs/plan.json:ro")
     args+=(--definition /inputs/definition.yaml --environment /inputs/environment.yaml --plan /inputs/plan.json)
   fi

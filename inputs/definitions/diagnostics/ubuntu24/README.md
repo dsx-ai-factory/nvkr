@@ -4,7 +4,7 @@ These opt-in inputs select Ubuntu **24.04.5** installers for single native AMD64
 QCOW2 builds. The maintained [`disks-ubuntu24` family](../../nvke/disks-ubuntu24.yaml) selects the same
 four disks and overlay stack for signed publication; see [the NVKE inputs](../../nvke/README.md#gpu-site-composite).
 No publication is recorded yet. The release catalog pins NVKE
-`v0.23.0` at `2cfd00081b468d85a4894ec17e9deac13c9d8169`, which contains upstream's
+`v0.24.0` at `bf25577b9f24e0f964f7fd8e449304270708e11e`, which contains upstream's
 [Ubuntu 24 support](https://github.com/dsx-ai-factory/nvke/commit/96ccc50cb7f8ed8bb08f7cf8655906982774f809).
 The installer material and required `ubuntu_series=24.04` Packer variable select the guest OS together.
 
@@ -117,5 +117,3 @@ each hosted bundle. These tests do not build or boot an Ubuntu 24 disk. A full n
 guest boot and agent-start smoke test remain external acceptance work for each selected
 architecture and encryption mode. The prior-source native ARM64 container exercise does not establish main-revision agent compatibility.
 The current overlay awaits CI and external execution; local test execution was stopped at the user’s request.
-Current evidence belongs in
-[reconciliation](../../../../docs/adr/reconciliation/ubuntu-24-node-image-inputs.md#ubuntu-24-node-image-inputs).

@@ -159,6 +159,9 @@ func (g *Graph) Validate() error {
 		if node.Kind != KindBuild {
 			continue
 		}
+		if node.BuilderType == BuilderReleaseInventory {
+			continue // Named package edges are checked by the complete Run graph.
+		}
 		if node.BuilderType == BuilderPinnedTool {
 			if err := validateMaterialDependencies(node, byID, ""); err != nil {
 				return err
@@ -174,7 +177,8 @@ func (g *Graph) Validate() error {
 		}
 		fetchConsumers[fetch.ID]++
 		if node.SourceDest != fetch.Dest || node.SourceCommit != fetch.Commit ||
-			node.SourceTreeHash != fetch.TreeHash || node.VendorSpecDigest != fetch.VendorSpecDigest {
+			node.SourceTreeHash != fetch.TreeHash || node.VendorSpecDigest != fetch.VendorSpecDigest ||
+			node.SourcePreparationDigest != fetch.SourcePreparationDigest {
 			return e.New(e.CodeInvalidCatalog,
 				"build node %q source pins do not exactly match dependency %q", node.ID, fetch.ID)
 		}
@@ -256,7 +260,10 @@ func validateNeeds(n Node) error {
 func validateFetchNode(n Node) error {
 	if err := rejectUnexpectedNodeFields(n, allowFields(
 		"repo", "commit", "treeHash", "dest", "vendorCmd", "vendorImage",
-		"vendorSpecDigest", "network")); err != nil {
+		"vendorSpecDigest", "network", "sourcePreparation", "sourcePreparationDigest")); err != nil {
+		return err
+	}
+	if err := ValidateSourcePreparation(n); err != nil {
 		return err
 	}
 	if len(n.Needs) != 0 {
@@ -323,6 +330,12 @@ func VendorSpecIdentity(command []string, image string) (string, error) {
 }
 
 func validateBuildNode(n Node) error {
+	if err := ValidateSourcePreparation(n); err != nil {
+		return err
+	}
+	if n.BuilderType == BuilderReleaseInventory {
+		return validateInventoryNode(n)
+	}
 	if n.BuilderType == BuilderVMImage {
 		return validateVMImageNode(n)
 	}
@@ -332,8 +345,8 @@ func validateBuildNode(n Node) error {
 	if err := rejectUnexpectedNodeFields(n, allowFields(
 		"requirements", "executionBinding",
 		"component", "builderType", "flakeRef", "flakeOutput", "flakeLockDigest",
-		"toolchain", "toolchainPlatform", "platform", "network", "env", "patches", "command", "workdir",
-		"sourceDest", "sourceCommit", "sourceTreeHash", "vendorSpecDigest",
+		"toolchainProducer", "toolchain", "toolchainPlatform", "platform", "network", "env", "patches", "command", "workdir",
+		"sourceDest", "sourceCommit", "sourceTreeHash", "vendorSpecDigest", "sourcePreparationDigest",
 		"sourceReadOnly", "writeDir", "materials", "outputType", "artifactPath", "version")); err != nil {
 		return err
 	}
@@ -351,7 +364,12 @@ func validateBuildNode(n Node) error {
 		return e.New(e.CodeInvalidCatalog,
 			"build node %q must depend on one pinned fetch", n.ID)
 	}
-	if !exactOCIIdentity(n.Toolchain) {
+	if n.ToolchainProducer != nil {
+		p := n.ToolchainProducer
+		if n.BuilderType != BuilderOCIHermetic || n.Network != NetworkNone || n.Toolchain != "" || !canonicalNodeID.MatchString(p.Name) || !canonicalNodeID.MatchString(p.Component) || !canonical.IsDigest(p.BuildDigest) || p.Platform != n.Platform || !strings.HasPrefix(n.Platform, "linux/") {
+			return e.New(e.CodeEngineCapability, "source node %q lacks an exact offline native runtime producer", n.ID)
+		}
+	} else if !exactOCIIdentity(n.Toolchain) {
 		return e.New(e.CodeTagToolchain,
 			"build node %q toolchain %q is not an exact OCI digest pin", n.ID, n.Toolchain)
 	}
@@ -458,7 +476,7 @@ func validateVMImageNode(n Node) error {
 	if err := rejectUnexpectedNodeFields(n, allowFields(
 		"requirements", "executionBinding", "component", "builderType", "toolchain", "toolchainPlatform",
 		"platform", "network", "patches", "command", "workdir", "sourceDest",
-		"sourceCommit", "sourceTreeHash", "vendorSpecDigest", "disk", "packer",
+		"sourceCommit", "sourceTreeHash", "vendorSpecDigest", "sourcePreparationDigest", "disk", "packer",
 		"materials", "outputType", "artifactPath", "version")); err != nil {
 		return err
 	}

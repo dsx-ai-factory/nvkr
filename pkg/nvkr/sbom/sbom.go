@@ -137,7 +137,7 @@ func PerArtifact(res *buildgraph.Resolved, buildDigest string, artifactHashes ma
 	boms := make(map[string]*BOM, len(comps))
 	idx := &Index{SchemaVersion: IndexSchemaVersion, BuildDigest: buildDigest}
 	for _, nc := range comps {
-		if !nc.FromSource && nc.Prebuilt == nil && nc.BuilderType != catalog.BuilderPinnedTool {
+		if !nc.FromSource && nc.Prebuilt == nil && nc.BuilderType != catalog.BuilderPinnedTool && nc.BuilderType != catalog.BuilderReleaseInventory {
 			continue // an exclusion has no artifact SBOM
 		}
 		b := fromComponentForArch(nc, buildDigest, artifactHashes[nc.Name], target.ExecutableArch(res.Platform))
@@ -220,10 +220,21 @@ func componentForEvidence(nc catalog.NamedComponent, artifactHash, arch string,
 		}
 		return c
 	}
+	if nc.BuilderType == catalog.BuilderReleaseInventory {
+		c := Component{Type: "file", Name: nc.Name, Properties: []Property{
+			{Name: "nvkr:fromSource", Value: "false"},
+			{Name: "nvkr:lane", Value: catalog.BuilderReleaseInventory},
+			{Name: "nvkr:outputType", Value: nc.OutputType},
+			{Name: "nvkr:schema", Value: nc.Schema},
+		}}
+		if artifactHash != "" {
+			c.Hashes = []Hash{{Alg: "SHA-256", Content: strings.TrimPrefix(artifactHash, "sha256:")}}
+		}
+		return c
+	}
 	if nc.BuilderType == catalog.BuilderPinnedTool {
 		// A pinned-tool result is produced bytes, never from-source: it records the
 		// wrapped-build lane and the exact executable that made it (ADR-27 §7).
-		toolchain := nc.ToolchainImage
 		executable := ""
 		if nc.ToolExecutable != nil {
 			executable = nc.ToolExecutable.ExecutableDigest
@@ -234,7 +245,7 @@ func componentForEvidence(nc catalog.NamedComponent, artifactHash, arch string,
 			{Name: "nvkr:outputType", Value: nc.OutputType},
 			{Name: "nvkr:tool", Value: "nvkr:tool/" + nc.Tool},
 			{Name: "nvkr:toolExecutable", Value: executable},
-			{Name: "nvkr:toolchain", Value: toolchain},
+			toolchainProperty(nc, arch),
 		}}
 		if artifactHash != "" {
 			c.Hashes = []Hash{{Alg: "SHA-256", Content: strings.TrimPrefix(artifactHash, "sha256:")}}
@@ -254,14 +265,14 @@ func componentForEvidence(nc catalog.NamedComponent, artifactHash, arch string,
 		return component
 	}
 	sourceProperty := Property{Name: "nvkr:repo", Value: nc.Repo}
-	toolchain := selectedToolchain(nc, arch)
 	purlValue := purl(nc.Repo, nc.Commit)
 	props := []Property{
 		{Name: "nvkr:fromSource", Value: "true"},
 		sourceProperty,
 		{Name: "nvkr:commit", Value: nc.Commit},
+		{Name: "nvkr:tag", Value: nc.Tag},
 		{Name: "nvkr:treeHash", Value: nc.TreeHash},
-		{Name: "nvkr:toolchain", Value: toolchain},
+		toolchainProperty(nc, arch),
 		{Name: "nvkr:outputType", Value: nc.OutputType},
 	}
 	sort.Slice(props, func(i, j int) bool { return props[i].Name < props[j].Name })
@@ -276,6 +287,15 @@ func componentForEvidence(nc catalog.NamedComponent, artifactHash, arch string,
 		c.Hashes = []Hash{{Alg: "SHA-256", Content: strings.TrimPrefix(artifactHash, "sha256:")}}
 	}
 	return c
+}
+
+// The selection is descriptive. The Build Digest binds the runtime producer;
+// observed runtime identities remain in the producer result and Run evidence.
+func toolchainProperty(nc catalog.NamedComponent, arch string) Property {
+	if nc.ToolchainTool != "" {
+		return Property{Name: "nvkr:toolchainTool", Value: nc.ToolchainTool}
+	}
+	return Property{Name: "nvkr:toolchain", Value: selectedToolchain(nc, arch)}
 }
 
 func selectedToolchain(nc catalog.NamedComponent, arch string) string {

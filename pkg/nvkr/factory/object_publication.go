@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
@@ -29,14 +30,38 @@ func objectPublicationDestination(plan *Plan, target string) (definition.ObjectS
 	return definition.ObjectStoreDestination{}, e.New(e.CodePipelineDrift, "object target has no configured destination")
 }
 
+// bootReaderTokenExpression is the serving bearer reference of a selective
+// destination; anonymous and full-mirror destinations receive none.
+func bootReaderTokenExpression(destination definition.ObjectStoreDestination) string {
+	if destination.Mode != definition.ObjectStoreBootMode || destination.Serving == nil || destination.Serving.ReaderMode != "bearer" {
+		return ""
+	}
+	return "${{ secrets." + strings.TrimPrefix(destination.Serving.CredentialRef, "github:") + " }}"
+}
+
+// ObjectBucketOwnerEnv carries a referenced expected bucket owner into the one
+// job that publishes to that destination. A literal owner travels in the Plan.
+const ObjectBucketOwnerEnv = "NVKR_S3_BUCKET_OWNER"
+
+// objectBucketOwnerExpression is the run-time reference of a destination whose
+// expected bucket owner is a GitHub variable; a literal owner receives none.
+func objectBucketOwnerExpression(destination definition.ObjectStoreDestination) string {
+	if destination.S3 == nil || destination.S3.ExpectedBucketOwnerRef == "" {
+		return ""
+	}
+	return "${{ vars['" + strings.TrimPrefix(destination.S3.ExpectedBucketOwnerRef, "github:") + "'] }}"
+}
+
 func validateObjectPublicationJob(plan *Plan, node Node, stage githubStage, job githubJob) error {
-	wantRole := ""
+	wantRole, wantOwner, wantReader := "", "", ""
 	if IsObjectPublicationNode(plan, node.ID) {
 		destination, err := objectPublicationDestination(plan, node.Target)
 		if err != nil {
 			return err
 		}
 		wantRole = "${{ vars['" + strings.TrimPrefix(destination.S3.RoleRef, "github:") + "'] }}"
+		wantOwner = objectBucketOwnerExpression(destination)
+		wantReader = bootReaderTokenExpression(destination)
 		permissions, err := githubStagePermissions(plan, stage)
 		if err != nil {
 			return err
@@ -49,16 +74,25 @@ func validateObjectPublicationJob(plan *Plan, node Node, stage githubStage, job 
 		}
 	}
 	for key, value := range job.Env {
-		if strings.HasPrefix(key, "NVKR_S3_") && (key != "NVKR_S3_ROLE_ARN" || wantRole == "" || value != wantRole) {
+		if !strings.HasPrefix(key, "NVKR_S3_") {
+			continue
+		}
+		if wantRole == "" || (key != "NVKR_S3_ROLE_ARN" || value != wantRole) && (key != ObjectBucketOwnerEnv || wantOwner == "" || value != wantOwner) {
 			return e.New(e.CodeEngineCapability, "workload role must stay on its exact object publication job")
 		}
 	}
 	if job.Env["NVKR_S3_ROLE_ARN"] != wantRole {
 		return e.New(e.CodeEngineCapability, "object workload role differs from its configured reference")
 	}
+	if job.Env[ObjectBucketOwnerEnv] != wantOwner {
+		return e.New(e.CodeEngineCapability, "object bucket owner differs from its configured reference")
+	}
+	if job.Env[BootReaderTokenEnv] != wantReader {
+		return e.New(e.CodeEngineCapability, "boot serving reader must stay on its exact selective phase job")
+	}
 	for _, step := range job.Steps {
 		for key := range step.Env {
-			if strings.HasPrefix(key, "NVKR_S3_") {
+			if strings.HasPrefix(key, "NVKR_S3_") || key == BootReaderTokenEnv {
 				return e.New(e.CodeEngineCapability, "object workload role cannot be rebound by a step")
 			}
 		}
@@ -175,6 +209,10 @@ func ObjectPublicationSourceOptions(ctx context.Context, workspace string, plan 
 		return sign.CosignOCIOptions{}, delivery.RegistryOptions{}, err
 	}
 	_, artifacts := planIndex(local)
+	return objectSourceOptions(plan, artifacts)
+}
+
+func objectSourceOptions(plan *Plan, artifacts map[string]Artifact) (sign.CosignOCIOptions, delivery.RegistryOptions, error) {
 	tool := artifacts["tool/"+plan.Definition.CosignTool]
 	target, err := runtimeTarget(plan, "release")
 	if err != nil {
@@ -213,4 +251,41 @@ func ObjectPublicationSourceReference(ctx context.Context, workspace string, pla
 		return "", e.New(e.CodeVerifyFailed, "object publication source differs from its planned repository")
 	}
 	return subject.Ref, nil
+}
+
+// LocalRunInvocation is the one invocation of an executing local publication
+// profile Run. The start instant comes from RunLocal or, in a contained helper,
+// from the launcher's NVKR_LOCAL_RUN_STARTED (localRunFromEnvironment); a Plan
+// read from bytes has none.
+func LocalRunInvocation(plan *Plan) (string, error) {
+	if plan == nil || plan.Environment.LocalPublication == nil || plan.localRun.IsZero() {
+		return "", e.New(e.CodeEngineCapability, "local invocation requires an executing local publication profile Run")
+	}
+	digest, err := plan.IdentityDigest()
+	if err != nil {
+		return "", err
+	}
+	run, err := publicationRunContext(plan, digest, plan.localRun, time.Now().UTC())
+	if err != nil {
+		return "", err
+	}
+	return run.InvocationID(), nil
+}
+
+// ObjectPublicationRecordPath is the workspace path of one full-mirror node's
+// single transport observation record.
+func ObjectPublicationRecordPath(plan *Plan, workspace, nodeID string) (string, error) {
+	_, node, err := ObjectPublicationForNode(plan, nodeID)
+	if err != nil {
+		return "", err
+	}
+	local, err := relocateFactoryPlan(plan, workspace)
+	if err != nil {
+		return "", err
+	}
+	_, artifacts := planIndex(local)
+	if len(node.Outputs) != 1 || artifacts[node.Outputs[0]].Path == "" {
+		return "", e.New(e.CodePipelineDrift, "object publication has no exact output record")
+	}
+	return artifacts[node.Outputs[0]].Path, nil
 }

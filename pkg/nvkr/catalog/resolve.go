@@ -20,16 +20,24 @@ import (
 )
 
 func resolveComponent(name string, raw rawComponent, sources map[string]Source, lock *PinLock) (Component, error) {
+	if raw.BuilderType == BuilderReleaseInventory {
+		return resolveReleaseInventory(name, raw)
+	}
+	if raw.Schema != "" {
+		return Component{}, e.New(e.CodeInvalidCatalog, "component %q: schema requires builderType release-inventory", name)
+	}
 	if raw.ToolchainImage != "" && !raw.FromSource && raw.BuilderType != BuilderPinnedTool {
 		return Component{}, e.New(e.CodeInvalidCatalog, "component %q: toolchain override requires a from-source build", name)
 	}
 	c := Component{
+		Bindings:               raw.Bindings,
 		Embeds:                 CloneEmbeddedComponents(raw.Embeds),
 		Helm:                   raw.Helm,
 		Platforms:              append([]string(nil), raw.Platforms...),
 		FromSource:             raw.FromSource,
 		BuilderType:            raw.BuilderType,
 		BuildNetwork:           raw.BuildNetwork,
+		ToolchainTool:          raw.ToolchainTool,
 		Flake:                  raw.Flake,
 		CGO:                    raw.CGO,
 		OutputType:             raw.OutputType,
@@ -92,6 +100,12 @@ func resolveComponent(name string, raw rawComponent, sources map[string]Source, 
 	if raw.ToolchainImage != "" {
 		c.ToolchainImage = raw.ToolchainImage
 		c.ToolchainImages = nil
+	}
+	if raw.ToolchainTool != "" {
+		if raw.ToolchainImage != "" {
+			return c, e.New(e.CodeInvalidCatalog, "component %q selects both an image and a Run-built toolchain", name)
+		}
+		c.ToolchainImage, c.ToolchainImages = "", nil
 	}
 	c.Tag = pin.Tag
 	c.Commit = pin.Commit

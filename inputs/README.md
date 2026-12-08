@@ -3,7 +3,7 @@
 This directory owns the repository's NVKE, NVSentinel, AICR and NVIDIA Workload Identity inputs. Definitions select named outputs
 from pinned catalog producers; Environments select execution and publication policy. The maintained
 production/nightly candidate starts at [the NVKE release composite](definitions/nvke/nvke-release.composite.yaml),
-which adds the derived inventory to the five NVKE families and GB200 AICR member. Development uses the same
+which adds the derived inventory to the four NVKE families and GB200 AICR member. Development uses the same
 pinned members through the [payload-only composite](definitions/nvke/nvke.composite.yaml). The
 [three maintained bundles](definitions/nvke/README.md#gpu-site-composite) cover those selections.
 
@@ -31,8 +31,8 @@ the move preserves each file's existing format.
 
 | Definition | Environment | Scope |
 |---|---|---|
-| [`definitions/nvke/nvke-release.composite.yaml`](definitions/nvke/nvke-release.composite.yaml) | [`environments/github-nvke.yaml`](environments/github-nvke.yaml) | 84-output [GPU site release composite](definitions/nvke/README.md#gpu-site-composite) of the five families, GB200 AICR bundles and package-derived inventory; one Run and one Release |
-| [`definitions/nvke/nvke.composite.yaml`](definitions/nvke/nvke.composite.yaml), 83 payload outputs | [`environments/github-development.yaml`](environments/github-development.yaml) | The repository's fixed signed development bundle (`nvkr-dev.yml`) and disposable publication namespace |
+| [`definitions/nvke/nvke-release.composite.yaml`](definitions/nvke/nvke-release.composite.yaml) | [`environments/github-nvke.yaml`](environments/github-nvke.yaml) | 59-output [GPU site release composite](definitions/nvke/README.md#gpu-site-composite) of the four families, GB200 AICR bundles and package-derived inventory; one Run and one Release |
+| [`definitions/nvke/nvke.composite.yaml`](definitions/nvke/nvke.composite.yaml), 66 payload outputs | [`environments/github-development.yaml`](environments/github-development.yaml) | The repository's fixed signed development bundle (`nvkr-dev.yml`) and disposable publication namespace |
 | Same release composite | [`environments/github-nvke-nightly.yaml`](environments/github-nvke-nightly.yaml) | Floating-source signed NVKE candidate (`nvkr-run-nvke-nightly.yml`), manual dispatch |
 | [`definitions/demo/arm64-nvidia-tcg.json`](definitions/demo/arm64-nvidia-tcg.json) | [`environments/local-arm64-tcg.json`](environments/local-arm64-tcg.json) | Local 32-output NVIDIA OVN demo |
 | [`definitions/demo/arm64-upstream-tcg.json`](definitions/demo/arm64-upstream-tcg.json) | Same local TCG Environment | Local 32-output upstream OVN diagnostic demo |
@@ -78,7 +78,7 @@ It is the fourth maintained bundle alongside the three NVKE composites, without
 adding WLI outputs to those composites. The shared refresh admits its complete
 generated closure and imported action pins; it does not repin the WLI source.
 
-The [AICR example](definitions/aicr/README.md) selects six deployment-bundle formats
+The [AICR example](definitions/accelerated-clusters/README.md) selects six deployment-bundle formats
 from one pinned catalog with a local build-only Environment. Its GB200 NVKE Kubeflow
 training Definition selects three of those formats from the same catalog.
 
@@ -109,6 +109,17 @@ The plan carries each node image's served HTTPS `url` and the `payloadDigest` of
 supplies what the plan does not: the source and the NVKE version the image was built at, and a verification,
 `http-get` or `s3-readback` with the publication run it cites. It may repeat the `url` and `sha256`, which must then
 equal the plan's. An `override` in the plan is a person's word and is listed in the run summary. `scripts/hardware-e2e-plan.sh` owns both schemas.
+## Designed management-cluster inputs
+
+[ADR-34](../docs/adr/0034-management-cluster-bundle-inputs.md) assigns management recipes and configs to
+`catalogs/management-clusters/`, beside their producer registry and lock. AICR owns their schema; product
+owners review their content. The planned production/nightly composite selects one reference bundle per
+config and the standalone inventory. The management recipe and bundle producers and fixed AICR verification
+step consume toolchains built inside the same Run. Each tool invocation uses its selected native platform,
+Linux AMD64 or ARM64; acceptance must exercise both routes. The in-process inventory producer invokes no
+tool and requires no toolchain. This design adds no current management input files or outputs; the
+management catalog is separate implementation work.
+Seed PostgreSQL awaits NVKE input.
 
 ## Maintenance
 
@@ -125,5 +136,3 @@ combined input are comparison fixtures, not maintained releases.
 
 The [qualification policy](policies/nvke-composite-qualification.yaml) and
 [nightly build/test workflow](../.github/workflows/nvkr-nightly.yml) have independent owners and scopes.
-[Reconciliation](../docs/adr/reconciliation/README.md) remains the evidence ledger for implementation and
-external acceptance.
