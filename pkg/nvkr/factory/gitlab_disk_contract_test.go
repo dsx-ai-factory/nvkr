@@ -698,7 +698,9 @@ func TestGitLabDiskBootstrapSubstitutionRefused(t *testing.T) {
 					job["script"] = []string{strings.ReplaceAll(script, shellQuote(diskDir+"/nvkr-exec"), shellQuote(ordinaryDir+"/nvkr-exec"))}
 				case "ordinary checksum":
 					script := job["script"].([]any)[0].(string)
-					job["script"] = []string{strings.ReplaceAll(script, shellQuote(diskDir), shellQuote(ordinaryDir))}
+					oldPattern := "(cd " + shellQuote(diskDir) + " && sha256sum"
+					newPattern := "(cd " + shellQuote(ordinaryDir) + " && sha256sum"
+					job["script"] = []string{strings.ReplaceAll(script, oldPattern, newPattern)}
 				case "ordinary artifact directory":
 					bootstrap["artifacts"].(map[string]any)["paths"] = []string{ordinaryDir}
 				case "ordinary tags":
