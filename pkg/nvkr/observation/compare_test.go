@@ -33,7 +33,7 @@ func comparisonFixture(t *testing.T) (lifecycle.ObservationBaselineDescription, 
 	d := lifecycle.ObservationBaselineDescription{ReleaseID: "registry.example/releases@" + digestIndex, ChartArchiveDigests: map[string]string{"app": digestA}, PolicyDigest: digestA, Artifacts: []lifecycle.Artifact{{Name: "app", Kind: lifecycle.OutputOCI, Digest: digestIndex, Reference: "registry.example/app@" + digestIndex, ImageIndex: &delivery.ImageIndexBinding{Children: []delivery.ImageIndexChildBinding{{Platform: "linux/amd64", ManifestDigest: digestB}, {Platform: "linux/arm64", ManifestDigest: digestA}}}}}}
 	profile := ComparisonProfile{ExpectedClusterUID: "cluster-uid", Placements: []ExpectedPlacement{{PlacementID: "main", OutputName: "app", Selector: WorkloadSelector{Namespace: "ns-a", ContainerName: "main"}, ExpectedCount: 1}}}
 	node := Node{Name: "node-1", UID: "nuid-1", OS: "linux", Architecture: "arm64"}
-	snap := &Snapshot{Assertion: Assertion, Coverage: CoverageComplete, Containers: []ContainerImage{{Namespace: "ns-a", Pod: "pod-1", PodUID: "uid-1", Container: "main", ContainerType: ContainerRegular, Node: node, RequestedImage: "registry.example/app@" + digestIndex, RuntimeImageID: "registry.example/app@" + digestA, Digest: digestA, Status: RowObserved}}, Capture: &CaptureMetadata{ClusterUID: "cluster-uid", Scope: LiveScope{Namespaces: []string{"ns-a", "ns-b"}}, Nodes: []Node{node}, Lists: []LiveList{{Resource: "nodes", Complete: true, Pages: 1, ResourceVersions: []string{"v1"}}, {Resource: "pods", Namespace: "ns-a", Complete: true, Pages: 1, ResourceVersions: []string{"v1"}}, {Resource: "pods", Namespace: "ns-b", Complete: true, Pages: 1, ResourceVersions: []string{"v1"}}}}}
+	snap := &Snapshot{Assertion: Assertion, Coverage: CoverageComplete, Containers: []ContainerImage{{Namespace: "ns-a", Pod: "pod-1", PodUID: "uid-1", Container: "main", ContainerType: ContainerRegular, Node: node, RequestedImage: "registry.example/app@" + digestIndex, RuntimeImageID: "registry.example/app@" + digestA, Digest: digestA, Status: RowObserved}}, Capture: &CaptureMetadata{PodLabelSelectorRecorded: true, ClusterUID: "cluster-uid", Scope: LiveScope{Namespaces: []string{"ns-a", "ns-b"}}, Nodes: []Node{node}, Lists: []LiveList{{Resource: "nodes", Complete: true, Pages: 1, ResourceVersions: []string{"v1"}}, {Resource: "pods", Namespace: "ns-a", Complete: true, Pages: 1, ResourceVersions: []string{"v1"}}, {Resource: "pods", Namespace: "ns-b", Complete: true, Pages: 1, ResourceVersions: []string{"v1"}}}}}
 	return d, profile, snap
 }
 func fixturePlan(t *testing.T, d lifecycle.ObservationBaselineDescription, p ComparisonProfile) *FrozenComparisonPlan {
@@ -217,6 +217,52 @@ func TestImportedSnapshotWithoutCaptureScope(t *testing.T) {
 		})
 	}
 }
+func TestComparisonRecordedPodSelector(t *testing.T) {
+	for _, scope := range []struct {
+		name, selector string
+		recorded       bool
+	}{
+		{name: "omitted"},
+		{name: "explicit all Pods", recorded: true},
+		{name: "explicit filtered", selector: "app=test"},
+	} {
+		for _, mode := range []string{"empty capture", "observed row", "all outputs non-applicable"} {
+			t.Run(scope.name+"/"+mode, func(t *testing.T) {
+				d, p, s := comparisonFixture(t)
+				p.ExpectedClusterUID = ""
+				p.Placements[0].Selector.LabelSelector = scope.selector
+				// Record scope independently of the successful rows.
+				m := s.Capture
+				s.Capture = &CaptureMetadata{Scope: LiveScope{Namespaces: m.Scope.Namespaces, PodLabelSelector: scope.selector}, PodLabelSelectorRecorded: scope.recorded, Lists: m.Lists, Nodes: m.Nodes}
+				if mode != "observed row" {
+					s.Containers = nil
+				}
+				if mode == "all outputs non-applicable" {
+					p.Placements = nil
+					p.NonApplicable = []NonApplicableOutput{{OutputName: "app", Reason: "not deployed here"}}
+				}
+				r := compareFixture(t, s, fixturePlan(t, d, p))
+				want := OutcomeUnverified
+				if scope.recorded || scope.selector != "" {
+					want = OutcomeMatched
+					if mode == "empty capture" {
+						want = OutcomeNotObserved
+					}
+				}
+				if r.OverallOutcome != want {
+					t.Fatalf("selector presence lost: got %s, want %s: %+v", r.OverallOutcome, want, r)
+				}
+				if !scope.recorded && scope.selector == "" && len(r.Outputs[0].Placements) > 0 {
+					placement := r.Outputs[0].Placements[0]
+					if placement.Coverage.Status != "unknown" || placement.Coverage.SelectorCovered || placement.Outcome != OutcomeUnverified {
+						t.Fatalf("omitted selector established coverage or absence: %+v", placement)
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestPlacementsAndOutputAccounting(t *testing.T) {
 	for _, mode := range []string{"overlap", "labels overlap", "unknown label join", "distribution", "duplicate instance", "unmapped", "unsupported class"} {
 		t.Run(mode, func(t *testing.T) {

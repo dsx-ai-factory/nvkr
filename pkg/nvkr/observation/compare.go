@@ -291,7 +291,7 @@ func CompareSnapshot(ctx context.Context, snap *Snapshot, plan *FrozenComparison
 	r.OverallOutcome = combineOutcome(r.OverallOutcome, r.TargetIdentity.Status)
 	// A reporter's complete label cannot supply missing capture scope, even
 	// when all selected outputs are explicitly non-applicable.
-	if (meta == nil || len(meta.Scope.Namespaces) == 0 || snap.Coverage != CoverageComplete) && r.OverallOutcome == OutcomeMatched {
+	if (!captureScopeRecorded(meta) || snap.Coverage != CoverageComplete) && r.OverallOutcome == OutcomeMatched {
 		r.OverallOutcome = OutcomeUnverified
 	}
 	return r, nil
@@ -491,11 +491,14 @@ func selectedClaim(a lifecycle.Artifact, chartArchives map[string]string) Select
 // these fields, like the rows, are reporter-asserted. The AICR file importer does
 // not invent them when the source format does not document them.
 type CaptureMetadata struct {
-	Scope           LiveScope
-	Lists           []LiveList
-	Nodes           []Node
-	ClusterUID      string
-	SelectorMatches []PodSelectorMatch
+	Scope LiveScope
+	// PodLabelSelectorRecorded distinguishes an explicit empty all-Pod selector
+	// from an omitted selector. A non-empty selector records its own presence.
+	PodLabelSelectorRecorded bool
+	Lists                    []LiveList
+	Nodes                    []Node
+	ClusterUID               string
+	SelectorMatches          []PodSelectorMatch
 }
 
 // PodSelectorMatch retains only a predicate result for an admitted selector,
@@ -507,13 +510,18 @@ type PodSelectorMatch struct {
 
 func captureMetadata(s *Snapshot) *CaptureMetadata {
 	if s.Live != nil {
-		return &CaptureMetadata{Scope: s.Live.Scope, Lists: s.Live.Lists, Nodes: s.Live.Nodes, ClusterUID: s.Live.ClusterUID, SelectorMatches: s.Live.SelectorMatches}
+		return &CaptureMetadata{Scope: s.Live.Scope, PodLabelSelectorRecorded: true, Lists: s.Live.Lists, Nodes: s.Live.Nodes, ClusterUID: s.Live.ClusterUID, SelectorMatches: s.Live.SelectorMatches}
 	}
 	return s.Capture
 }
+
+func captureScopeRecorded(m *CaptureMetadata) bool {
+	return m != nil && len(m.Scope.Namespaces) > 0 && (m.PodLabelSelectorRecorded || m.Scope.PodLabelSelector != "")
+}
+
 func requirementCoverage(s *Snapshot, m *CaptureMetadata, p ExpectedPlacement) RequirementCoverage {
 	c := RequirementCoverage{Status: "unknown"}
-	if m == nil || len(m.Scope.Namespaces) == 0 {
+	if !captureScopeRecorded(m) {
 		return c
 	}
 	c.NamespaceCovered = slices.Contains(m.Scope.Namespaces, p.Selector.Namespace)
