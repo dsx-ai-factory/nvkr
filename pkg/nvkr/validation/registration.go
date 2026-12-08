@@ -41,6 +41,28 @@ type Registration struct {
 	Environment      map[string]string            `json:"environment,omitempty" yaml:"environment,omitempty"`
 	Requires         Requirements                 `json:"requires" yaml:"requires"`
 	Timeout          string                       `json:"timeout" yaml:"timeout"`
+	// Results is optional; without it the verdict follows the process outcome.
+	Results *Results `json:"results,omitempty" yaml:"results,omitempty"`
+}
+
+// Results declares the versioned interpreter that decides a suite's verdict
+// from its output when the command exits zero. Settings that belong to one
+// interpreter sit in that interpreter's own block, which it requires.
+type Results struct {
+	Interpreter string `json:"interpreter" yaml:"interpreter"`
+	// GoTestJSON configures go-test-json/v1.
+	GoTestJSON *GoTestJSONResults `json:"goTestJSON,omitempty" yaml:"goTestJSON,omitempty"`
+}
+
+// settings reports, for each interpreter's settings block, whether it is present.
+func (r Results) settings() map[string]bool {
+	return map[string]bool{GoTestJSONInterpreter: r.GoTestJSON != nil}
+}
+
+// GoTestJSONResults configures go-test-json/v1: each required package needs a
+// passing top-level test.
+type GoTestJSONResults struct {
+	RequiredPackages []string `json:"requiredPackages" yaml:"requiredPackages"`
 }
 
 // RegistrationInput names the exact Run output, producer component and format of one input role.
@@ -69,6 +91,7 @@ type Requirements struct {
 var (
 	environmentName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,255}$`)
 	inputReference  = regexp.MustCompile(`^inputs\.([a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)\.(path|version)$`)
+	goPackage       = regexp.MustCompile(`^[A-Za-z0-9._~+-]+(?:/[A-Za-z0-9._~+-]+)*$`)
 )
 
 // validate checks one decoded registration against the identity derived from its path.
@@ -131,9 +154,30 @@ func (r *Registration) validate(id string) error {
 	if err != nil || timeout <= 0 {
 		return usage("timeout requires a positive duration")
 	}
+	if r.Results != nil {
+		interpreter, known := resultInterpreters[r.Results.Interpreter]
+		if !known {
+			return usage("results.interpreter must be one of " + strings.Join(slices.Sorted(maps.Keys(resultInterpreters)), ", "))
+		}
+		settings := r.Results.settings()
+		for _, owner := range slices.Sorted(maps.Keys(settings)) {
+			if settings[owner] && owner != r.Results.Interpreter {
+				return usage("results holds settings of " + owner + ", which is not its interpreter")
+			}
+		}
+		if err := interpreter.check(*r.Results); err != nil {
+			return err
+		}
+	}
 	sort.Strings(r.Requires.Platforms)
 	sort.Strings(r.Requires.Capabilities)
 	return nil
+}
+
+// validGoPackage admits a Go package path; Go has no path element . or ..
+func validGoPackage(p string) bool {
+	return len(p) <= 256 && goPackage.MatchString(p) &&
+		!slices.ContainsFunc(strings.Split(p, "/"), func(element string) bool { return element == "." || element == ".." })
 }
 
 // validReferences admits only ${inputs.<declared role>.path|version}; other text is literal.
@@ -330,5 +374,12 @@ func (r Registration) detached() Registration {
 	r.Environment = maps.Clone(r.Environment)
 	r.Requires.Platforms = slices.Clone(r.Requires.Platforms)
 	r.Requires.Capabilities = slices.Clone(r.Requires.Capabilities)
+	if r.Results != nil {
+		results := Results{Interpreter: r.Results.Interpreter}
+		if r.Results.GoTestJSON != nil {
+			results.GoTestJSON = &GoTestJSONResults{RequiredPackages: slices.Clone(r.Results.GoTestJSON.RequiredPackages)}
+		}
+		r.Results = &results
+	}
 	return r
 }

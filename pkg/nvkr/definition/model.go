@@ -455,6 +455,11 @@ func (environment Environment) Validate() error {
 		}
 		previousBranch = branch
 	}
+	for _, class := range environment.ExecutionClasses {
+		if environment.GitLab == nil && class.RunsOn == "" {
+			return e.New(e.CodeInvalidCatalog, "execution class %q requires a nonempty runsOn route outside GitLab", class.Name)
+		}
+	}
 	if err := execution.ValidateClasses(environment.ExecutionClasses); err != nil {
 		return err
 	}
