@@ -439,13 +439,7 @@ func RunGitLabNode(ctx context.Context, plan *Plan, nodeID string, options GitLa
 		for _, id := range node.Outputs {
 			artifact := artifacts[id]
 			path := gitlabCarrierPath(nodeID, id)
-			var packErr error
-			if artifact.Kind == "source-closure" && !gitlabSeedOwner(seeds, nodeID) {
-				packErr = packSourceOutput(ctx, plan, artifact, path, ".")
-			} else {
-				packErr = gitlabPackOutput(ctx, artifact, path, gitlabSeedOwner(seeds, nodeID))
-			}
-			if err := packErr; err != nil {
+			if err := gitlabPackOutput(ctx, plan, artifact, path, gitlabSeedOwner(seeds, nodeID)); err != nil {
 				runErr = err
 				break
 			}
@@ -972,9 +966,12 @@ func gitlabCheckout(ctx context.Context, commit string, paths []string) error {
 	return sourcegit.VerifyCheckout(ctx, []string{"PATH=" + os.Getenv("PATH")}, root, commit, paths, 100000)
 }
 
-func gitlabPackOutput(ctx context.Context, artifact Artifact, path string, seedOwner bool) error {
+func gitlabPackOutput(ctx context.Context, plan *Plan, artifact Artifact, path string, seedOwner bool) error {
 	if artifact.Kind == "source-closure" && seedOwner {
 		return transportarchive.PackSourceSeed(ctx, path, ".", artifact.Path)
+	}
+	if artifact.Kind == "source-closure" {
+		return packSourceOutput(ctx, plan, artifact, path, ".")
 	}
 	return transportarchive.Pack(ctx, path, ".", []string{artifact.Path})
 }

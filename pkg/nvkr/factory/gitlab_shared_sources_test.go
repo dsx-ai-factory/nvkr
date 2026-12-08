@@ -508,10 +508,47 @@ func TestGitLabSeedOwnerCarrierChoice(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, seedOwner := range []bool{true} {
-		t.Run(fmt.Sprintf("seed=%t", seedOwner), func(t *testing.T) {
-			path := fmt.Sprintf("carrier-%t.tar", seedOwner)
-			if err := gitlabPackOutput(t.Context(), Artifact{Kind: "source-closure", Path: "source"}, path, seedOwner); err != nil {
+	for _, tc := range []struct {
+		name      string
+		kind      string
+		seedOwner bool
+		unplanned bool
+		cancel    bool
+		code      e.Code
+	}{
+		{name: "seed source", kind: "source-closure", seedOwner: true},
+		{name: "non-seed source", kind: "source-closure"},
+		{name: "other output", kind: "source-receipt", seedOwner: true},
+		{name: "unplanned non-seed source", kind: "source-closure", unplanned: true, code: e.CodePipelineDrift},
+		{name: "canceled non-seed source", kind: "source-closure", cancel: true, code: e.CodeTimeout},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			artifact := Artifact{ID: "source", Producer: "fixture/fetch", Kind: tc.kind, Path: "source"}
+			plan := &Plan{
+				Builds: []BuildPlan{{Name: "fixture", Graph: &ir.Graph{Nodes: []ir.Node{{ID: "fetch", Kind: ir.KindFetch}}}}},
+				Graph: ArtifactGraph{
+					Nodes:     []Node{{ID: "fixture/fetch", Kind: NodeFetch, BuildTarget: "fixture", IRNode: "fetch"}},
+					Artifacts: []Artifact{artifact},
+				},
+			}
+			if tc.unplanned {
+				artifact.ID = "unplanned"
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.cancel {
+				cancel()
+			}
+			path := "carrier-" + shortStableName(tc.name) + ".tar"
+			err := gitlabPackOutput(ctx, plan, artifact, path, tc.seedOwner)
+			if tc.code != "" {
+				assertFactoryErrorCode(t, err, tc.code)
+				if _, err := os.Stat(path); !os.IsNotExist(err) {
+					t.Fatalf("refused carrier left output: %v", err)
+				}
+				return
+			}
+			if err != nil {
 				t.Fatal(err)
 			}
 			file, err := os.Open(path)
@@ -535,12 +572,13 @@ func TestGitLabSeedOwnerCarrierChoice(t *testing.T) {
 				t.Fatal("closure file missing")
 			}
 			for _, name := range []string{"source/.git/objects/ab/cdef", "source/.git/shallow"} {
-				if members[name] != seedOwner {
-					t.Errorf("member %s present=%t, want %t", name, members[name], seedOwner)
+				want := tc.seedOwner && tc.kind == "source-closure"
+				if members[name] != want {
+					t.Errorf("member %s present=%t, want %t", name, members[name], want)
 				}
 			}
 			for name := range members {
-				if strings.HasPrefix(name, "source/.git") && (!seedOwner || name == "source/.git/HEAD" || name == "source/.git/index" || name == "source/.git/config" || strings.HasPrefix(name, "source/.git/hooks")) {
+				if strings.HasPrefix(name, "source/.git") && (!tc.seedOwner || tc.kind != "source-closure" || name == "source/.git/HEAD" || name == "source/.git/index" || name == "source/.git/config" || strings.HasPrefix(name, "source/.git/hooks")) {
 					t.Errorf("unexpected Git member %s", name)
 				}
 			}
