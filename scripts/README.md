@@ -106,12 +106,14 @@ matrix entry without rebuilding the product suite.
 
 ```sh
 GOTOOLCHAIN=local go build -o bin/nvkr ./cmd/nvkr
-bin/nvkr validators run --profile /path/to/validation.yaml --keep
+bin/nvkr validators run --run .nvkr/runs/<attempt> nvke/nvkectl/contract
 ```
 
-Imports the matching pinned NVKE tests and invokes their `test-artifact` target
-against a supplied NVKR-built binary, without rebuilding it. See
-[artifact testing](../docs/artifact-testing.md) for prerequisites and a profile example.
+Imports the NVKE tests from the `nvkectl` output's own source commit and invokes their
+`test-artifact` target against that output's executable from the completed Run, without
+rebuilding it. Selecting `nvke/nvkectl` also runs `nvke/nvkectl/cli`, the upstream `make test`
+source tests. See
+[artifact testing](../docs/artifact-testing.md) for prerequisites and the registration route.
 This trusted-input diagnostic is implemented in Go. The guide separates prior
 Python-adapter runtime results from validation of the Go replacement.
 The current production pin lacks the upstream entrypoint; upstream adoption and

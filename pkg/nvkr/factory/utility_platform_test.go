@@ -351,6 +351,24 @@ func TestNativeScannerSelectionSkipsDiskOutputs(t *testing.T) {
 	}
 }
 
+func TestSelectedToolsGitLabSoftwareUsesUtilityPlatform(t *testing.T) {
+	_, plan := nativeUtilityFixture(t)
+	plan.Environment.UtilityContainers = nil
+	plan.Environment.UtilityPlatform = "linux/arm64"
+	plan.Environment.Signing = nil
+	plan.Environment.GitLab = &authored.GitLab{}
+	plan.Definition.Outputs = plan.Definition.Outputs[:1]
+	plan.Definition.Outputs[0].Format = authored.OutputExecutable
+	plan.Definition.Outputs[0].Platform = "linux/amd64"
+	tools, err := selectedTools(plan.Definition, plan.Environment, plan.CatalogSnapshot, plan.Builds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := tools["syft"].Platform; got != "linux/arm64" {
+		t.Fatalf("scanner platform = %q, want linux/arm64", got)
+	}
+}
+
 func TestNativeScannerMustBeSelectedBeforeGraphCompilation(t *testing.T) {
 	_, plan := nativeUtilityFixture(t)
 	tools, err := selectedTools(plan.Definition, plan.Environment, plan.CatalogSnapshot, plan.Builds)

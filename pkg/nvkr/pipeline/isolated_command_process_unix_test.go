@@ -21,16 +21,20 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
 
-func TestArtifactDiagnosticProcessCleanup(t *testing.T) {
+// The real runtime boundary launches a client that exits or outlives its
+// timeout; cleanup is joined within its budget and never replaces the outcome.
+func TestIsolatedCommandProcessCleanup(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("RunIsolatedCommand refuses root before starting the client; TestIsolatedCommandRefusesRoot covers that")
+	}
 	for _, test := range []struct {
 		name, mode   string
 		cancelParent bool
 		code         e.Code
 	}{
-		{"failed-acquisition", "acquire", false, e.CodeBuildFailed},
-		{"failed-suite", "suite", false, e.CodeBuildFailed},
+		{"failed-command", "fail", false, e.CodeBuildFailed},
 		{"execution-timeout", "timeout", false, e.CodeTimeout},
-		{"parent-canceled-during-cleanup", "acquire", true, e.CodeBuildFailed},
+		{"parent-canceled-during-cleanup", "fail", true, e.CodeBuildFailed},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -41,13 +45,11 @@ func TestArtifactDiagnosticProcessCleanup(t *testing.T) {
 				"rm) trap '' TERM; printf '%s\\n' \"$$\" > '" + strings.ReplaceAll(pidPath, "'", "'\"'\"'") + "'; exec sleep 30;;\n" +
 				"run) case '" + test.mode + "' in\n" +
 				"  timeout) exec sleep 30;;\n" +
-				"  suite) for argument do [ \"$argument\" != --entrypoint=make ] || exit 7; done; exit 0;;\n" +
 				"  *) exit 7;;\nesac;;\n*) exit 99;;\nesac\n"
 			if err := os.WriteFile(filepath.Join(root, "docker"), []byte(script), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", root+string(os.PathListSeparator)+os.Getenv("PATH"))
-			workspace := t.TempDir()
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			watchCtx, stopWatch := context.WithCancel(t.Context())
@@ -79,7 +81,9 @@ func TestArtifactDiagnosticProcessCleanup(t *testing.T) {
 			if test.code == e.CodeTimeout {
 				timeout = 500 * time.Millisecond
 			}
-			err := RunArtifactDiagnostic(ctx, ArtifactDiagnostic{Workspace: workspace, Artifact: "/staged/nvkectl", Image: "fixture", Version: "v1", Platform: "linux/amd64", Suite: "contract", Timeout: timeout}, io.Discard, io.Discard)
+			command := isolatedFixture(t)
+			command.Timeout = timeout
+			err := RunIsolatedCommand(ctx, command, io.Discard, io.Discard)
 			finished := time.Now()
 			parentErrAtReturn := ctx.Err()
 			stopWatch()
@@ -88,7 +92,7 @@ func TestArtifactDiagnosticProcessCleanup(t *testing.T) {
 				t.Fatal("cleanup client entry was not observed")
 			}
 			if entered.After(finished) {
-				t.Error("cleanup entry was observed after the diagnostic returned")
+				t.Error("cleanup entry was observed after the command returned")
 			}
 			if test.cancelParent && !errors.Is(parentErrAtReturn, context.Canceled) {
 				t.Error("parent was not canceled during cleanup")

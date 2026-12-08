@@ -44,6 +44,10 @@ func TestGitLabProducerOutcomeExactCurrentMembership(t *testing.T) {
 	for _, id := range node.Outputs {
 		good.Carriers = append(good.Carriers, gitlabCarrier{Artifact: id, Digest: "sha256:" + strings.Repeat("b", 64), Bytes: 1024})
 	}
+	projection, err := projectGitLabGraph(t.Context(), plan)
+	if err != nil {
+		t.Fatal(err)
+	}
 	nodes, artifacts := planIndex(plan)
 	jobs := map[string]provider.Job{}
 	for index, id := range node.Inputs {
@@ -90,13 +94,13 @@ func TestGitLabProducerOutcomeExactCurrentMembership(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = validateGitLabProducerOutcome(raw, identity, digest, 9, node.ID, nodes, artifacts, jobs)
+			_, err = validateGitLabProducerOutcome(raw, identity, digest, 9, node.ID, nodes, artifacts, jobs, projection)
 			if (err == nil) != test.valid {
 				t.Fatalf("outcome validation=%v", err)
 			}
 		})
 	}
-	if _, err := validateGitLabProducerOutcome([]byte("{"), identity, digest, 9, node.ID, nodes, artifacts, jobs); err == nil {
+	if _, err := validateGitLabProducerOutcome([]byte("{"), identity, digest, 9, node.ID, nodes, artifacts, jobs, projection); err == nil {
 		t.Fatal("corrupt outcome accepted")
 	}
 }

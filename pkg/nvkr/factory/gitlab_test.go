@@ -818,3 +818,26 @@ func TestGitLabRejectsUnsupportedExecutionConfigurationBeforeRendering(t *testin
 		})
 	}
 }
+
+// These exact YAML digests were captured before introducing disk bootstraps.
+// Keep ordinary Plans byte-identical, including their helper acquisition scripts.
+func TestGitLabNonDiskBootstrapBaseline(t *testing.T) {
+	for _, tc := range []struct {
+		outputs int
+		digest  string
+	}{
+		{1, "sha256:b39f836ee1805e556795e291f42149ca83d6c3b5670d332909c23d849b4013e1"},
+		{2, "sha256:94fbfbba2fd00391658fa7d6f518d8d715b7418e0fea683727b84ecc06c3957c"},
+	} {
+		t.Run(fmt.Sprint(tc.outputs), func(t *testing.T) {
+			_, plan := gitlabFixture(t, tc.outputs)
+			bundle, err := RenderGitLab(t.Context(), plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := pipeline.FileDigest(bundle.Files[GitLabWorkflowPath]); got != tc.digest {
+				t.Fatalf("ordinary Plan YAML changed: got %s, want %s", got, tc.digest)
+			}
+		})
+	}
+}

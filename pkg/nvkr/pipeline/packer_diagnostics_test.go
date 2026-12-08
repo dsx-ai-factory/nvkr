@@ -656,3 +656,91 @@ func assertNoPackerDiagnosticStages(t *testing.T, root string) {
 		t.Fatalf("unexpected Packer diagnostic staging paths %#v, error=%v", matches, err)
 	}
 }
+
+func TestGitLabPackerDiagnosticsRemovedAfterClose(t *testing.T) {
+	for _, failed := range []bool{false, true} {
+		t.Run(fmt.Sprint(failed), func(t *testing.T) {
+			root, sink, target, _ := newPackerDiagnosticFixture(t, "gitlab/disk")
+			carrier := filepath.Join(root, "packed.tar")
+			if err := os.WriteFile(carrier, []byte("packed"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if !failed {
+				archive := newHeldPackerDiagnosticArchive(t, []packerDiagnosticTarEntry{{name: "logs/packer.log", typeflag: tar.TypeReg, payload: []byte("complete")}})
+				if err := target.retainBuildLogs(t.Context(), archive); err != nil {
+					t.Fatal(err)
+				}
+				if err := archive.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := target.close(); err != nil {
+				t.Fatal(err)
+			}
+			if err := sink.CloseAndRemove(); err != nil {
+				t.Fatal(err)
+			}
+			if !sink.closed {
+				t.Fatal("removed open sink")
+			}
+			if _, err := os.Stat(filepath.Join(root, "diagnostics")); !os.IsNotExist(err) {
+				t.Fatalf("diagnostics remain: %v", err)
+			}
+			if _, err := os.Stat(carrier); err != nil {
+				t.Fatalf("removed carrier: %v", err)
+			}
+			if err := sink.CloseAndRemove(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestGitLabPackerDiagnosticsPreserveUnownedTree(t *testing.T) {
+	for _, mode := range []string{"unused", "existing-tree", "start-conflict"} {
+		t.Run(mode, func(t *testing.T) {
+			root := t.TempDir()
+			if mode != "unused" {
+				if err := os.Mkdir(filepath.Join(root, "diagnostics"), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(root, "diagnostics", "preserved"), []byte("sentinel"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			directory, err := os.Open(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sink, err := NewPackerDiagnosticSink(t.Context(), directory)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := directory.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if mode == "start-conflict" {
+				manifest := []byte(`{"schema":"nvkr.dev/build-materials/v2","materials":[]}` + "\n")
+				digest := fmt.Sprintf("sha256:%x", sha256.Sum256(manifest))
+				got, err := sink.start(t.Context(), "plan/test", manifest, digest)
+				if got != nil || code(err) != e.CodeImmutableViolation {
+					t.Fatalf("start conflict: got=%v error=%v, want nil and %s", got, err, e.CodeImmutableViolation)
+				}
+			}
+			if err := sink.CloseAndRemove(); err != nil {
+				t.Fatal(err)
+			}
+			if mode != "unused" {
+				if _, err := os.Stat(filepath.Join(root, "diagnostics", "preserved")); err != nil {
+					t.Fatalf("removed unowned diagnostics: %v", err)
+				}
+				raw, err := os.ReadFile(filepath.Join(root, "diagnostics", "preserved"))
+				if err != nil || string(raw) != "sentinel" {
+					t.Fatalf("sentinel mutated: %q, error=%v", raw, err)
+				}
+			} else if _, err := os.Lstat(filepath.Join(root, "diagnostics")); !os.IsNotExist(err) {
+				t.Fatalf("unused sink created diagnostics: %v", err)
+			}
+		})
+	}
+}
