@@ -41,6 +41,51 @@ bin/nvkr run graph --plan "$NVKR_PIPELINE_DIR/plan.json" \
 Open the `.mmd` file in a Mermaid-compatible viewer. A planned signing or verification step describes
 intended work; it does not establish that the step succeeded.
 
+## Declare execution image access
+
+Each GitHub Environment declares image access independently of its publication prefix:
+
+```yaml
+toolchainAccess:
+  privateRoots:
+    - ghcr.io/example/private-build-tools
+  publicRoots:
+    - docker.io/library/golang
+    - docker.io/moby/buildkit
+  reader:
+    credentialRef: github:NVKR_REGISTRY_READ
+    usernameRef: github:NVKR_REGISTRY_READ_USER
+```
+
+These example roots must be replaced or extended for the Plan's selected images. Roots are sorted,
+unique registry/repository paths without trailing slashes; each covers the repository and descendants
+at a slash boundary. Roots cannot overlap, including across classes, and at most 128 are admitted.
+Every selected registry execution image (producer, vendor, utility, startup container or service)
+must be digest-pinned and classified. Public roots select anonymous pulls; they do not prove visibility.
+Private roots currently support GHCR with `native-kvm-v1`; private ordinary-hosted and startup routes
+remain unavailable. Missing classification or a required reader fails before bundle output.
+
+The reader secret and username variable are confined to manifest preflight and per-job image preparation.
+They must not reuse publication credentials or the fixed production/development writer references;
+comparison is case-insensitive. There is no repository-token fallback for this reader. Operators own
+actual account grants: a root declaration does not constrain the token's provider permissions.
+Preflight checks manifests and configs without layers; it does not replace fresh runtime verification.
+
+Replace the former `runtime.toolchainRegistry` with explicit source-to-destination bindings when needed:
+
+```yaml
+runtime:
+  imageLocations:
+    mirror.invalid/compiler: ghcr.io/example/build-tools/compiler
+```
+
+The catalog pins the source key with its exact digest; compilation preserves that digest at the destination.
+Declare access for the destination separately. Direct public references need no relocation. Measured
+local image IDs, in-Run produced images and native bundle digests are not registry references and are
+never relocated. Location changes preserve logical Build identity but change the complete Plan.
+Access changes alter Environment and Plan digests. Regenerate maintained bundles with
+`make workflows-generate` and check them with `make workflows-check`.
+
 ## Generate and check the bundle
 
 Before generation, declare `toolchainAccess.publicRoots` for selected producer, vendor,
@@ -517,7 +562,7 @@ output and use `engine-capability`, except for the tags rule:
 - Internal tools in the Plan.
 - `merge_request_event` among the admitted pipeline sources.
 - A runtime other than Docker.
-- `diskEvidence`, `diskEvidenceOverrides` or `diskInspectionProfiles` set.
+- `diskEvidence` or `diskEvidenceOverrides` set.
 - Disk tags equal to, a subset of, or a strict superset of any platform's ordinary tags, or of another platform's disk tags: `invalid-catalog` during
   Environment validation before any job, so each side has a tag the other lacks. #738 implements this check.
   Tags may overlap; equality and containment are refused. A runner takes a job only if it carries every tag the job requests, so each disk runner must lack at least one tag of every ordinary route's tag set and of every other disk route's tag set. The generator emits ordinary jobs with only their ordinary route's tags and never with a disk-only tag.

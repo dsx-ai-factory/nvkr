@@ -492,17 +492,18 @@ selection, Run binding or building, suite execution and the ValidationResult to 
 authenticated receipt, artifact membership or qualification authority. The corresponding hidden CLI group is
 `validators`.
 
-The non-owning installed-inventory receipt in ADR-13 borrows the issuing Run's
-lifetime; it has no separate close obligation or resource ownership. The Run's
-idempotent `Close` revokes every borrowed receipt and shallow copy. Live receipt
-validation requires that original open owner; a description cannot restore it.
+The `client/v1.LocalRunOptions` facade still aliases lifecycle options. The retired out-of-band disk
+inspection route removes `LocalRunOptions.DiskInspection`, `sbom.DiskInspectionRuntime` and
+`Run.InstalledDiskInventories`; SDK callers must remove those options and calls. Guest inventory is
+collected by the original Packer owner during a Run, with no separately constructed inspection runtime.
+The Run's idempotent `Close` revokes its borrowed production capabilities and shallow copies.
 
-The current diagnostic `client/v1.LocalRunOptions` facade aliases the lifecycle options, including
-`DiskInspection`; callers therefore open and own the concrete `sbom.DiskInspectionRuntime` using the
-pipeline selection type. `Run.InstalledDiskInventories` exposes factory subject descriptions and SBOM package
-metadata, never a receipt. This deliberately retains the existing deep-owner types for the optional diagnostic
-instead of adding a second runtime or inventory schema. A facade-only construction API and independent
-`client/v1` acceptance harness remain deferred; direct deep-package tests do not establish that acceptance.
+Consumers select `VerificationPolicy.minimumDiskEvidence: guest-inventory-v1` to require the producer's
+guest report, or `build-provenance-v1` to permit the fallback. Neither claims independent final-filesystem
+inspection. Historical releases carrying retired installed/strict disk modes are refused by current
+verification; they are not silently reinterpreted as guest inventory. Retain the compatible historical
+verifier and its policy for archival evaluation, or rebuild and publish under the current contract.
+An independent `client/v1` acceptance harness remains deferred; deep-package tests do not establish it.
 
 The provisional downstream diagnostic `demo.WithSite` delegates to the existing native site owner.
 `Config`, `RunInputs` and `Resources` alias its descriptive configuration;

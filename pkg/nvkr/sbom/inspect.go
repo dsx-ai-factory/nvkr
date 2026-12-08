@@ -4,11 +4,9 @@
 package sbom
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -27,7 +25,6 @@ import (
 const (
 	maxInspectionBytes     int64  = 2 << 30
 	maxOCIInspectionBytes  int64  = 8 << 30
-	maxScannerOutput              = 32 << 20
 	leaseScratchMultiplier uint64 = 6
 )
 
@@ -345,15 +342,4 @@ func inspectHeldDependencies(ctx context.Context, subject *heldfile.File, kind s
 	return result, nil
 }
 
-type boundedScanBuffer struct{ data bytes.Buffer }
-
-func (buffer *boundedScanBuffer) Write(raw []byte) (int, error) {
-	if buffer.Len()+len(raw) > maxScannerOutput {
-		return 0, fmt.Errorf("scanner output exceeds %d bytes", maxScannerOutput)
-	}
-	return buffer.data.Write(raw)
-}
-
-func (buffer *boundedScanBuffer) Len() int       { return buffer.data.Len() }
-func (buffer *boundedScanBuffer) Bytes() []byte  { return buffer.data.Bytes() }
-func (buffer *boundedScanBuffer) String() string { return buffer.data.String() }
+type boundedScanBuffer = cyclonedx.ScanBuffer

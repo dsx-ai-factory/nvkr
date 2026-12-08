@@ -360,17 +360,13 @@ payload transport, and all `NVKR_CI_STORAGE_*` settings remain required for thos
 This maintained lane retains its explicit scoped accounts; the adopter platform-token default is a
 separate migration step.
 
-Configure repository secret `NVKR_REGISTRY_READ` and variable `NVKR_REGISTRY_READ_USER` for the
-shared private toolchain and smoke images as well. These are additional prerequisites to the development
-output credentials above; see [registry reader setup](docs/generate-pipeline.md) for scopes and package
-access requirements.
-
-Source-fetch/catalog-validation steps read the public repositories anonymously. Verify that the
-`NVKR_REGISTRY_READ_USER` account can read the retained native Packer toolchain package. Do not grant the
-source repository Actions access to that package; see [registry reader setup](docs/generate-pipeline.md).
-The temporary toolchain read credential
-is removed before producer execution. Branch code participates in these operations, so run reviewed branches;
-the workflow is not an untrusted-code sandbox. The generator does not provision or attest provider access policy.
+Packer runtimes are built and loaded inside each disk job; they need no private runtime-package reader.
+Source-fetch/catalog-validation steps read the public repositories anonymously. If another selected
+execution image uses a private root, configure the Environment's scoped reader as described in
+[execution image access](docs/generate-pipeline.md#declare-execution-image-access).
+Its temporary read credential is removed before producer execution. Branch code participates in these
+operations, so run reviewed branches; the workflow is not an untrusted-code sandbox. The generator does
+not provision or attest provider access policy.
 
 The development signing policy accepts this repository's `nvkr-dev.yml` branch identities only, using the
 GitHub OIDC issuer. Production consumer policies pinned to `nvkr-run-nvke.yml` do not accept those identities.

@@ -137,6 +137,17 @@ Maintained Definitions select this source through an internal runtime Build.
 Each disk job builds and loads its own image; its computed manifest and config
 digests admit execution. There is no separate runtime publication or pin-refresh workflow.
 
+The runtime catalog's explicit BuildKit arguments and the local build helper both follow
+`toolchain.lock.json` (and `nightly-packer.lock.json` for the nightly Packer/plugin pair).
+When changing locks or Dockerfile sources, update those authored arguments, advance the runtime
+source pin, and regenerate the dependent Plans together. The catalog contract test checks arguments,
+platform and OCI output; a matching test against checkout files alone does not advance the source pin.
+Review the source diff at the selected commit before accepting the generated identities.
+The former scheduled native-image refresh is retired. Dependency and vulnerability review must
+continue through normal source-lock maintenance: review Go, upstream tool archives and Ubuntu
+snapshot fixes for both architectures. Rebuilding unchanged locks does not acquire security fixes;
+there is currently no automated weekly reminder.
+
 The Packer executable remains an external subprocess under the repository's
 license policy; it is not linked into `nvkr`. The image preserves the release
 archives' Packer BUSL-1.1 and QEMU-plugin MPL-2.0 license texts. Ubuntu package
@@ -201,6 +212,10 @@ successful NVKE image bake.
 Maintained disk outputs bind runtime consumers through `runtimeTools` and a native
 internal OCI producer. The original Run owns its archive, Docker load and consumer
 use. Independent BuildKit and compatibility-toolchain selections remain explicit.
+Closing the Run revokes its production capability and releases the held archive; it does not delete
+the loaded image from Docker. Content-addressed images can be shared, and post-Run boot diagnostics
+still use the observed image ID. Hosted jobs rely on disposable daemons. On a persistent local daemon,
+the operator must remove unused runtime images by their observed IDs after Runs and diagnostics finish.
 Local diagnostic substitution removes only the replaced runtime dependencies and
 does not grant Darwin admission to the maintained in-Run runtime route.
 An already static consumer is skipped only when its prior native Packer bundle and

@@ -120,7 +120,7 @@ output and use `engine-capability`, except for the tags rule:
 - Internal tools in the Plan.
 - `merge_request_event` among the admitted pipeline sources.
 - A runtime other than Docker.
-- `diskEvidence`, `diskEvidenceOverrides` or `diskInspectionProfiles` set.
+- `diskEvidence` or `diskEvidenceOverrides` set.
 - Disk tags equal to, a subset of, or a strict superset of any platform's ordinary tags: `invalid-catalog` during
   Environment validation before any job, so each side has a tag the other lacks. #738 implements this check.
   Tags may overlap with an ordinary route. A runner takes a job only if it carries every tag the job requests, so each disk runner must lack at least one tag of every ordinary route's tag set. The generator emits ordinary jobs with only their ordinary route's tags and never with a disk-only tag.
@@ -658,9 +658,9 @@ cgroups and the provider's nesting policy. A mounted privileged Docker socket re
 Missing prerequisites fail capability admission. Arbitrary self-hosted labels are not admitted by the native disk route.
 
 The pipeline-attested `githubARC: native-kvm-v1` Environment policy admits only native Linux AMD64 and ARM64
-direct-Packer QCOW2 outputs with required KVM. Plain outputs retain their strict or build-provenance evidence
-selection. ADR-10's explicit public-bootstrap LUKS2 outputs require `diskEvidence: build-provenance-v1` for
-publication; secret-valued FDE, encrypted inspection and qualified execution fail admission before work.
+direct-Packer QCOW2 outputs with required KVM. Plain and ADR-10's explicit public-bootstrap LUKS2 outputs
+admit `guest-inventory-v1` and the `build-provenance-v1` fallback for publication. Secret-valued FDE,
+out-of-band encrypted inspection and qualified execution fail admission before work.
 Their execution classes select exactly
 `arc-amd64-kvm` and `arc-arm64-kvm`. This is an explicit operator-trusted runner/daemon boundary: it does not
 claim an authenticated provider allocation, subordinate identity, independent sandbox attestation or qualification.
@@ -700,9 +700,9 @@ Production `nvkr-arc`/`nvkr-release` and development `nvkr-dev-arc`/`nvkr-dev-re
 and the corresponding signing identity must admit each selected ref.
 It permits no arbitrary setup, injected environment, job container or services.
 Docker is the initial admitted runtime. For publication workflows, bootstrap, source fetch, release metadata publication,
-attestation, signing and finalization remain on generic hosted runners. Each disk output contracts its acquisition/build, terminal observation, inspection
+attestation, signing and finalization remain on generic hosted runners. Each disk output contracts its acquisition/build, terminal observation, guest inventory
 and packaging operations into one bounded helper invocation against the complete Plan. The original producer
-session and held disk survive through packaging; strict mode additionally requires reconciliation. The raw disk has no independent
+session and held disk survive through packaging; guest inventory retains the same attempt's pinned scanner report. The raw disk has no independent
 carrier; its standard OCI wrapper carries its exact bytes. All component evidence and producer-result slots
 remain required. Only fixed source-fetch steps receive private-source credentials. ARC producer commands
 receive no source token, registry credential or OIDC signing token. After packaging, one fixed stage step
@@ -721,7 +721,7 @@ Environment `toolchainAccess` declares transport access separately from publicat
 `privateRoots` and `publicRoots` contain explicit registry/repository paths, with no overlap or trailing
 slash; at most 128 roots are admitted. Each root matches its repository and path-component descendants.
 Every digest-pinned execution image selected by a GitHub Plan, including producer and vendor images,
-utility operations, strict disk inspection, startup containers and services, must match exactly one class.
+utility operations, startup containers and services, must match exactly one class.
 The owning inventory derives consumers from producer IR and utility instructions before renderer job
 grouping. Local image IDs and native bundle digests are separate sources, never registry references.
 Standalone CLI diagnostics classify their selected registry image through the same classifier and require
@@ -1798,20 +1798,9 @@ authenticated Run or Release verdict. Missing or unwritable summary files cannot
 loss, force cancellation or a pending deployment environment may prevent the final summary from running;
 two summaries are a ceiling, not an availability guarantee.
 
-Strict native disk inspection retains the sanitized bounded progress log in one atomically published, no-replace regular file beneath
-the original held workspace. The helper drains progress into a package-owned memory collector and writes to
-caller log sinks only after the owned operation stops. The generated one-day, always-run diagnostic upload
-has a five-minute timeout and is optional and failure-tolerant; only its exact output-bound descriptor may tolerate a missing file. Required
-evidence and payload uploads remain mandatory. Retention failure is reported with a bounded, quoted cause and cannot replace the inspection verdict.
-Temporary siblings are not upload targets; publication happens only after complete writing and file sync.
-An existing destination is rejected, not overwritten or authenticated as this attempt's log; operators must
-retain the ephemeral, single-job workspace policy. Failure snapshots are folded in job logs with the same
-truncation marker as retained files, and logs show the last accepted inspection phase. Successful operations
-do not dump the snapshot. Graceful-timeout retention does not promise recovery after runner loss or `SIGKILL`. The explicit NVKE
-build-provenance mode emits neither inspection work nor its diagnostic upload. Changing the helper requires
-rebuilding and repinning its complete inspection image before claiming hosted operation.
-Retention uses a separate ten-second cleanup context with cancellation checks between filesystem operations;
-an already-entered regular-file syscall cannot be interrupted, so this is not a hard filesystem deadline.
+The retired out-of-band disk inspection mode and its diagnostic upload are absent. Guest inventory is
+collected during Packer provisioning and retained through the existing bounded producer output path.
+Neither diagnostic logs nor a successful provisioner independently authenticate the final filesystem.
 
 The compiler creates a private release preparation, a production SBOM-attestation operation, and a
 publish/sign/verify route. The attestation operation binds and verifies each CycloneDX document before final

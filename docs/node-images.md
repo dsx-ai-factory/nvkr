@@ -179,7 +179,15 @@ original identities; editing a description does not upgrade their evidence.
    changed Plan and Build identities and start a fresh Run. Do not edit generated
    workflows, Plan stores or lock files to preserve their old identities.
 
-Keep historical signed documents unchanged. A retired mode is not silently
+SDK callers must remove `LocalRunOptions.DiskInspection` and calls to
+`Run.InstalledDiskInventories()`; the separate `sbom.DiskInspectionRuntime` is removed.
+The original Run collects guest inventory during Packer execution without a separately owned inspector.
+`DiskEvidenceStrict` and `DiskEvidencePackages` remain exported for compatibility with descriptions,
+but pipeline-attested verification rejects them. Select `DiskEvidenceGuestInventory` or
+`DiskEvidenceBuildProvenance` according to the consumer requirement.
+
+Keep historical signed documents unchanged. Current published-Release verification rejects missing
+or retired `installed-packages-v1`/strict evidence modes. They are not silently
 reinterpreted by the new verifier; use the verifier and policy appropriate to the
 historical release, or rebuild and publish under the new contract. Before accepting
 new disk releases, inspect evidence from native Runs on both architectures. Unit

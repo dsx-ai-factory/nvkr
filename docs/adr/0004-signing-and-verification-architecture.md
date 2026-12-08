@@ -269,10 +269,11 @@ artifact availability, consumer-side disk inspection, qualification or revocatio
 the Linux and pinned-verifier admission requirements.
 
 For disk outputs, `VerificationPolicy.minimumDiskEvidence` is part of the policy digest. Its omitted default is
-`build-provenance-v1` for pipeline-attested scopes; explicit `strict` requires inspected evidence. Qualified
-policy defaults to `strict` and rejects the producer-only minimum. A strictly inspected disk also satisfies
-the weaker minimum. Authenticity applies the same minimum to signed disk evidence without reading or
-reinspecting the disk. Unknown values fail closed, and no producer-signed disk mode can weaken consumer policy.
+`build-provenance-v1` for pipeline-attested scopes; explicit `guest-inventory-v1` requires the producer's
+guest report and also satisfies the weaker minimum. Qualified disk verification is unavailable.
+Authenticity applies the same minimum to signed disk evidence without reading or reinspecting the disk.
+Retired `packages` and `strict` values and unknown values fail closed; no producer-signed disk mode can
+weaken consumer policy.
 
 Missing scope is an error. Unsupported scopes fail admission before dependent I/O, without falling back to a
 weaker scope. The returned opaque capability binds the exact reference and policy, including scope and the

@@ -333,6 +333,10 @@ message or mutable tag cannot select an executable image. The logical consumer B
 runtime Build and exact component; vendoring includes the same runtime dependency
 before source identity is derived. Byte-reproducible runtime images are not required.
 The runtime image is an internal Run dependency, not a delivered output slot.
+Closing the Run revokes its live runtime capability and releases the held archive. The loaded
+content-addressed image remains in the daemon for post-Run diagnostics; a load does not establish
+exclusive deletion ownership. Hosted runners dispose of their job daemon. Operators of persistent
+daemons own removal of unused observed image IDs after Runs and diagnostics finish.
 Its consumers' source SBOM metadata records `nvkr:toolchainBuildDigest` and
 `nvkr:toolchainComponent` from the selected graph binding, plus
 `nvkr:toolchainManifestDigest` and `nvkr:toolchainConfigDigest` from the original

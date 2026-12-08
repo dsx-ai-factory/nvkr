@@ -22,16 +22,6 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 )
 
-// ArchiveFile describes an observed regular file or link. Paths are relative to the
-// package archive and never resolved on the host. Link targets remain uninterpreted.
-type ArchiveFile struct {
-	Path   string `json:"path"`
-	Kind   string `json:"kind"`
-	Digest string `json:"digest,omitempty"`
-	Size   int64  `json:"size,omitempty"`
-	Target string `json:"target,omitempty"`
-}
-
 // Inspection is issued after an exact held package has been exported
 // by the held package reader and scanned offline. It describes package contents,
 // without claiming installation or the origin of those contents.
@@ -40,7 +30,6 @@ type Inspection struct {
 	size              int64
 	scanner, exported string
 	components        []Component
-	files             []ArchiveFile
 	// Only dpkg-deb observations of original held package bytes populate this
 	// map. Aggregate scanner metadata cannot authenticate a capture entry.
 	packageMetadataByDigest map[string]packageKey
@@ -62,13 +51,6 @@ func (inspection *Inspection) Components() []Component {
 		result[index] = cloneComponent(result[index])
 	}
 	return result
-}
-
-func (inspection *Inspection) Files() []ArchiveFile {
-	if inspection == nil {
-		return nil
-	}
-	return slices.Clone(inspection.files)
 }
 
 // runBoundedExport uses the standard library pipe and CopyN to enforce the
@@ -131,97 +113,81 @@ func filesystemArchiveDigest(ctx context.Context, file *os.File) (string, error)
 	return "sha256:" + hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-func filesystemFiles(ctx context.Context, file *os.File, maxBytes int64) ([]ArchiveFile, error) {
-	files, err := filesystemFileInventory(ctx, file, maxBytes)
+func filesystemFiles(ctx context.Context, file *os.File, maxBytes int64) (int, error) {
+	count, err := filesystemFileInventory(ctx, file, maxBytes)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
-	if len(files) == 0 {
-		return nil, e.New(e.CodeProvenanceMissing, "filesystem inspection returned no files")
+	if count == 0 {
+		return 0, e.New(e.CodeProvenanceMissing, "filesystem inspection returned no files")
 	}
-	return files, nil
+	return count, nil
 }
 
-// The same bounded tar decoder serves disk roots and Debian data exports. Only
-// the package reader may pair an empty data filesystem with observed metadata;
-// filesystemFiles retains the nonempty requirement for all other subjects.
-func filesystemFileInventory(ctx context.Context, file *os.File, maxBytes int64) ([]ArchiveFile, error) {
-	if ctx == nil || file == nil || maxBytes <= 0 {
-		return nil, e.New(e.CodeEngineCapability, "filesystem inventory requires context, archive and byte budget")
+// Validate Debian data exports without retaining a second inventory or hashing
+// every member. Only the package reader may pair empty data with its metadata.
+func filesystemFileInventory(ctx context.Context, file *os.File, maxBytes int64) (int, error) {
+	return validateFilesystemMembers(ctx, file, maxBytes, 200000)
+}
+
+func validateFilesystemMembers(ctx context.Context, file *os.File, maxBytes int64, maxFiles int) (int, error) {
+	if ctx == nil || file == nil || maxBytes <= 0 || maxFiles <= 0 {
+		return 0, e.New(e.CodeEngineCapability, "filesystem inventory requires context, archive and byte/member budgets")
 	}
 	info, err := file.Stat()
 	if err != nil || info.Size() <= 0 || info.Size() > maxBytes {
-		return nil, e.New(e.CodeVerifyFailed, "filesystem export is absent or oversized")
+		return 0, e.New(e.CodeVerifyFailed, "filesystem export is absent or oversized")
 	}
 	reader := tar.NewReader(filesystemContextReader{ctx: ctx, ReadCloser: io.NopCloser(io.NewSectionReader(file, 0, info.Size()))})
 	seen := make(map[string]bool)
-	var result []ArchiveFile
 	remaining := maxBytes
 	for {
 		if err := ctx.Err(); err != nil {
-			return nil, e.Wrap(e.CodeTimeout, err, "filesystem inventory canceled")
+			return 0, e.Wrap(e.CodeTimeout, err, "filesystem inventory canceled")
 		}
 		header, err := reader.Next()
 		if ctx.Err() != nil {
-			return nil, e.Wrap(e.CodeTimeout, ctx.Err(), "filesystem inventory canceled")
+			return 0, e.Wrap(e.CodeTimeout, ctx.Err(), "filesystem inventory canceled")
 		}
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
-			return nil, e.Wrap(e.CodeVerifyFailed, err, "reading exported filesystem")
+			return 0, e.Wrap(e.CodeVerifyFailed, err, "reading exported filesystem")
 		}
-		// The tar decoder can synthesize sparse-file holes without reading
-		// physical archive bytes. Charge logical sizes before hashing or skipping
-		// a member, independently of the exported archive's physical byte cap.
+		// Charge decoded logical sizes before reading sparse holes or skipping.
 		if header.Size < 0 || header.Size > remaining {
-			return nil, e.New(e.CodeEngineCapability, "filesystem inventory exceeds its logical byte budget")
+			return 0, e.New(e.CodeEngineCapability, "filesystem inventory exceeds its logical byte budget")
 		}
 		remaining -= header.Size
-		if len(seen) >= 200000 {
-			return nil, e.New(e.CodeEngineCapability, "filesystem inventory exceeds its file budget")
+		if len(seen) >= maxFiles {
+			return 0, e.New(e.CodeEngineCapability, "filesystem inventory exceeds its file budget")
 		}
 		filename := strings.TrimPrefix(header.Name, "./")
 		if header.Typeflag == tar.TypeDir {
 			continue
 		}
 		if filename == "" || filename == "." || !fs.ValidPath(filename) || path.Clean(filename) != filename || strings.ContainsAny(filename, "\x00\r\n") || seen[filename] {
-			return nil, e.New(e.CodeVerifyFailed, "filesystem export contains unsafe or duplicate paths")
+			return 0, e.New(e.CodeVerifyFailed, "filesystem export contains unsafe or duplicate paths")
 		}
 		seen[filename] = true
-		entry := ArchiveFile{Path: filename}
 		switch header.Typeflag {
 		case tar.TypeReg:
-			hash := sha256.New()
-			count, err := io.Copy(hash, filesystemContextReader{ctx: ctx, ReadCloser: io.NopCloser(reader)})
+			count, err := io.Copy(io.Discard, filesystemContextReader{ctx: ctx, ReadCloser: io.NopCloser(reader)})
 			if ctx.Err() != nil {
-				return nil, e.Wrap(e.CodeTimeout, ctx.Err(), "filesystem inventory canceled")
+				return 0, e.Wrap(e.CodeTimeout, ctx.Err(), "filesystem inventory canceled")
 			}
 			if err != nil || count != header.Size {
-				return nil, e.New(e.CodeVerifyFailed, "filesystem regular member is truncated")
+				return 0, e.New(e.CodeVerifyFailed, "filesystem regular member is truncated")
 			}
-			entry.Kind = "regular"
-			entry.Size = count
-			entry.Digest = "sha256:" + hex.EncodeToString(hash.Sum(nil))
-		case tar.TypeSymlink:
-			entry.Kind = "symlink"
-			entry.Target = header.Linkname
-		case tar.TypeLink:
-			entry.Kind = "hardlink"
-			entry.Target = header.Linkname
-		case tar.TypeChar:
-			entry.Kind = "character-device"
-		case tar.TypeBlock:
-			entry.Kind = "block-device"
-		case tar.TypeFifo:
-			entry.Kind = "fifo"
+		case tar.TypeSymlink, tar.TypeLink, tar.TypeChar, tar.TypeBlock, tar.TypeFifo:
+			// Metadata remains in the original archive. Never follow links or
+			// materialize devices/FIFOs on the host.
 		default:
-			return nil, e.New(e.CodeEngineCapability, "filesystem export contains unsupported special files")
+			return 0, e.New(e.CodeEngineCapability, "filesystem export contains unsupported special files")
 		}
-		result = append(result, entry)
 	}
-	slices.SortFunc(result, func(a, b ArchiveFile) int { return strings.Compare(a.Path, b.Path) })
-	return result, nil
+	return len(seen), nil
 }
 
 type filesystemContextReader struct {

@@ -382,8 +382,6 @@ acceptance. Scheduling and source-role alignment are operational policy, not add
 An explicit catalog family coordinates named source roles, producer copies and generated consumers within
 that policy. Equal repository URLs or commits do not enroll other cohorts; preparation and rollback do not
 confer execution or release authority.
-Native toolchain maintenance additionally binds candidate-only exceptions to exact image subjects;
-independent-reader/native verification precedes the review-only pin and generated-bundle change.
 _Avoid_: Release, qualified reproduction, automatic promotion
 
 **Runnable OCI image index**:

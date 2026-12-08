@@ -82,16 +82,22 @@ func TestGuestSyftCleanupFailureStopsProvisioning(t *testing.T) {
 	if strings.Count(patch, `+      "NVKR_GUEST_ACTION=cleanup"`) != 2 {
 		t.Fatal("plain and FDE provisioners must select the shared cleanup")
 	}
-	for _, failed := range []string{"find", "unlink"} {
+	for _, failed := range []string{"find", "unlink", "test ! -e /var/tmp/nvkr-guest-scan", "test ! -L /var/tmp/nvkr-guest-scan", "test ! -e /var/tmp/nvkr-syft", "test ! -L /var/tmp/nvkr-syft"} {
 		t.Run(failed, func(t *testing.T) {
 			dir := t.TempDir()
-			stub := "#!/bin/sh\nif [ \"$1\" = \"$FAILED_COMMAND\" ]; then exit 42; fi\nexit 0\n"
+			stub := `#!/bin/sh
+set -eu
+if [ "$1" = "$FAILED_COMMAND" ]; then exit 42; fi
+if [ "$1" = find ]; then touch "$CLEANUP_STARTED"; fi
+if [ -f "$CLEANUP_STARTED" ] && [ "$*" = "$FAILED_COMMAND" ]; then exit 42; fi
+exit 0
+`
 			if err := os.WriteFile(filepath.Join(dir, "sudo"), []byte(stub), 0700); err != nil {
 				t.Fatal(err)
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			command := exec.CommandContext(ctx, "sh", "-ec", script+"\nprintf 'cleanup continued'\n")
-			command.Env = []string{"PATH=" + dir + ":/usr/bin:/bin", "FAILED_COMMAND=" + failed, "NVKR_GUEST_ACTION=cleanup"}
+			command.Env = []string{"PATH=" + dir + ":/usr/bin:/bin", "FAILED_COMMAND=" + failed, "NVKR_GUEST_ACTION=cleanup", "CLEANUP_STARTED=" + filepath.Join(dir, "started")}
 			output, err := command.CombinedOutput()
 			cancel()
 			exit, ok := err.(*exec.ExitError)
@@ -160,6 +166,21 @@ func TestRuntimeCatalogMatchesAcquisitionLocks(t *testing.T) {
 				t.Fatalf("runtime argument projection: %v: %s", err, output)
 			}
 			actual := map[string]string{}
+			arguments := strings.Split(strings.TrimSpace(string(output)), "\n")
+			for flag, want := range map[string]string{
+				"--output": "type=oci,dest=/src/" + resolved.Components[tc.component].ArtifactPath + ",oci-mediatypes=true",
+				"--opt":    "platform=linux/" + tc.arch,
+			} {
+				found := false
+				for i := 0; i+1 < len(arguments); i++ {
+					if arguments[i] == flag && arguments[i+1] == want {
+						found = true
+					}
+				}
+				if !found {
+					t.Fatalf("missing %s %s in %q", flag, want, arguments)
+				}
+			}
 			for _, argument := range strings.Split(string(output), "\n") {
 				if value, ok := strings.CutPrefix(argument, "build-arg:"); ok {
 					key, value, ok := strings.Cut(value, "=")

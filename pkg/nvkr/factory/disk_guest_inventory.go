@@ -74,6 +74,16 @@ func (owner *LocalRunResult) originalGuestInventory(ctx context.Context, plan *P
 	if closed || payload == nil {
 		return nil, "", e.New(e.CodeGateUnmet, "guest inventory has no original open Packer attempt")
 	}
+	return readOriginalGuestInventory(ctx, plan, expected, root, payload)
+}
+
+// The caller supplies only the selected original Packer capability while holding
+// the Run permit. This private seam cannot populate a Run or issue a receipt.
+type guestInventorySource interface {
+	GuestSBOMContext(context.Context) ([]byte, string, error)
+}
+
+func readOriginalGuestInventory(ctx context.Context, plan *Plan, expected LifecycleOutputPlan, root Artifact, payload guestInventorySource) ([]byte, string, error) {
 	raw, scanner, err := payload.GuestSBOMContext(ctx)
 	if err != nil {
 		return nil, "", err

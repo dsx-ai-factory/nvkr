@@ -62,30 +62,44 @@ func (owner *LocalRunResult) borrowInternalImage(ctx context.Context, plan *Plan
 	if closed || image == nil {
 		return nil, e.New(e.CodeGateUnmet, "runtime image has no live production")
 	}
-	binding, err := image.BindingContext(ctx)
-	if err != nil {
+	if err := validateInternalImageBorrow(ctx, plan, selected, image, evidence); err != nil {
 		return nil, err
 	}
+	return image, nil
+}
+
+// Only the original Run supplies this interface in production. The seam permits
+// testing the file/evidence joins without an API that fabricates ProducedImage.
+type internalImageBorrowSource interface {
+	BindingContext(context.Context) (pipeline.ProducedImageBinding, error)
+	AuthenticateResultContext(context.Context, pipeline.ArtifactResult) error
+}
+
+func validateInternalImageBorrow(ctx context.Context, plan *Plan, selected InternalToolPlan, image internalImageBorrowSource, evidence map[string]string) error {
+	binding, err := image.BindingContext(ctx)
+	if err != nil {
+		return err
+	}
 	if binding.BuildDigest != selected.BuildDigest || binding.Component != selected.Component || binding.Platform != selected.Platform {
-		return nil, e.New(e.CodeVerifyFailed, "runtime image substitutes its producer")
+		return e.New(e.CodeVerifyFailed, "runtime image substitutes its producer")
 	}
 	_, artifacts := planIndex(plan)
 	result, err := observeProducerPayload(ctx, plan, artifacts[selected.ArtifactID], artifacts)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if result.SHA256 != binding.ArchiveDigest {
-		return nil, e.New(e.CodeVerifyFailed, "runtime archive changed after production")
+		return e.New(e.CodeVerifyFailed, "runtime archive changed after production")
 	}
 	recorded, err := readProducerResult(ctx, artifacts[selected.ResultArtifactID].Path)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if err := image.AuthenticateResultContext(ctx, recorded); err != nil {
-		return nil, err
+		return err
 	}
 	if err := validateCompletedInternalToolEvidence(ctx, plan, selected, evidence); err != nil {
-		return nil, err
+		return err
 	}
-	return image, nil
+	return nil
 }

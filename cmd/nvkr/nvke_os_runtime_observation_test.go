@@ -38,13 +38,12 @@ func TestOSWorkflowRetainsPrimaryLifecycleFailure(t *testing.T) {
 		t.Fatal("toolchain-only recording must not mask a failed or skipped toolchain build")
 	}
 	image := "sha256:" + strings.Repeat("a", 64)
-	buildDigest := "sha256:" + strings.Repeat("b", 64)
 	foreign := "sha256:" + strings.Repeat("c", 64)
 	planDigest := "sha256:" + strings.Repeat("e", 64)
 	for _, arch := range []string{"amd64", "arm64"} {
 		t.Run(arch, func(t *testing.T) {
-			plan := `{"builds":[{"name":"disk","executionGraph":{"nodes":[{"kind":"build","builderType":"vm-image","component":"disk","outputType":"disk-image","toolchainPlatform":"linux/` + arch + `","toolchainProducer":{"buildDigest":"` + buildDigest + `","component":"runtime"}}]}}]}`
-			observation := `{"schemaVersion":"nvkr.dev/factory-local-run/v1","planDigest":"` + planDigest + `","workspace":".nvkr/runs/gha-` + arch + `-fixture","diskRuntimeImages":{"disk":{"buildDigest":"` + buildDigest + `","component":"runtime","platform":"linux/` + arch + `","archiveDigest":"` + foreign + `","manifestDigest":"` + foreign + `","localImageDigest":"` + image + `","configDigest":"` + image + `"}}}`
+			plan, buildDigest, component := committedDiskRuntimePlan(t, arch)
+			observation := `{"schemaVersion":"nvkr.dev/factory-local-run/v1","planDigest":"` + planDigest + `","workspace":".nvkr/runs/gha-` + arch + `-fixture","diskRuntimeImages":{"disk":{"buildDigest":"` + buildDigest + `","component":"` + component + `","platform":"linux/` + arch + `","archiveDigest":"` + foreign + `","manifestDigest":"` + foreign + `","localImageDigest":"` + image + `","configDigest":"` + image + `"}}}`
 			var duplicate struct {
 				Builds []json.RawMessage `json:"builds"`
 			}
@@ -70,17 +69,17 @@ func TestOSWorkflowRetainsPrimaryLifecycleFailure(t *testing.T) {
 				{name: "missing local image ID", outcome: "success", plan: plan, observation: strings.Replace(observation, `"localImageDigest":"`+image+`",`, "", 1), wantError: true},
 				{name: "foreign Plan identity with same runtime selection", outcome: "success", plan: plan, observation: strings.Replace(observation, planDigest, foreign, 1), wantError: true},
 				{name: "invalid Plan", outcome: "failure", plan: `{}`, wantError: true, wantOutput: "exactly one native disk runtime result"},
-				{name: "static image cannot replace runtime producer", outcome: "failure", plan: strings.Replace(plan, "toolchainProducer", "retiredProducer", 1), wantError: true},
+				{name: "static image cannot replace runtime producer", outcome: "failure", plan: strings.Replace(plan, "producedToolchain", "retiredProducer", 1), wantError: true},
 				{name: "ambiguous disk selection", outcome: "failure", plan: string(ambiguous), wantError: true, wantOutput: "expected exactly one disk producer"},
 				{name: "successful lifecycle requires Plan", outcome: "success", wantError: true, wantOutput: "Successful lifecycle did not retain its executable Plan"},
 				{name: "successful lifecycle requires observation", outcome: "success", plan: plan, wantError: true, wantOutput: "Successful lifecycle did not retain its disk runtime observation"},
 				{name: "malformed observation", outcome: "failure", plan: plan, observation: "{", wantError: true},
 				{name: "foreign runtime Build", outcome: "success", plan: plan, observation: strings.Replace(observation, buildDigest, foreign, 1), wantError: true},
-				{name: "foreign runtime component", outcome: "success", plan: plan, observation: strings.Replace(observation, `"component":"runtime"`, `"component":"foreign"`, 1), wantError: true},
+				{name: "foreign runtime component", outcome: "success", plan: plan, observation: strings.Replace(observation, `"component":"`+component+`"`, `"component":"foreign"`, 1), wantError: true},
 				{name: "foreign output", outcome: "success", plan: plan, observation: strings.Replace(observation, `"disk":`, `"foreign":`, 1), wantError: true},
 				{name: "foreign attempt", outcome: "success", plan: plan, observation: strings.Replace(observation, "-fixture", "-other", 1), wantError: true},
 				{name: "foreign runtime platform", outcome: "success", plan: plan, observation: strings.Replace(observation, "linux/"+arch, "linux/s390x", 1), wantError: true},
-				{name: "non-digest config", outcome: "success", plan: plan, observation: strings.Replace(observation, image, "mutable:tag", 1), wantError: true},
+				{name: "non-digest config", outcome: "success", plan: plan, observation: strings.Replace(observation, `"configDigest":"`+image+`"`, `"configDigest":"mutable:tag"`, 1), wantError: true},
 				{name: "mismatched Docker image", outcome: "failure", plan: plan, observation: observation, image: foreign, wantError: true, wantOutput: "Docker image does not match"},
 				{name: "missing Docker image", outcome: "failure", plan: plan, observation: observation, missingImage: true, wantError: true, wantOutput: "runtime image is not available locally"},
 			} {
@@ -137,4 +136,40 @@ func TestOSWorkflowRetainsPrimaryLifecycleFailure(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Keep the producer node exactly as serialized by the maintained compiler.
+// A hand-written node can accidentally teach this test the workflow's mistake.
+func committedDiskRuntimePlan(t *testing.T, arch string) (string, string, string) {
+	t.Helper()
+	root := filepath.Dir(filepath.Dir(demoScript(t, "nvke-os-local.sh")))
+	raw, err := os.ReadFile(filepath.Join(root, ".github/nvkr-plan-store/steps/nvke-release", "nvke-node-image-"+arch, "linux-"+arch+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var build struct {
+		ExecutionGraph struct{ Nodes []json.RawMessage }
+	}
+	if err := json.Unmarshal(raw, &build); err != nil {
+		t.Fatal(err)
+	}
+	for _, rawNode := range build.ExecutionGraph.Nodes {
+		var node struct {
+			Kind, BuilderType string
+			ProducedToolchain *struct{ BuildDigest, Component string }
+			ToolchainProducer json.RawMessage
+		}
+		if err := json.Unmarshal(rawNode, &node); err != nil {
+			t.Fatal(err)
+		}
+		if node.Kind != "build" || node.BuilderType != "vm-image" {
+			continue
+		}
+		if node.ProducedToolchain == nil || len(node.ToolchainProducer) != 0 {
+			t.Fatal("committed disk node must select producedToolchain, not toolchainProducer")
+		}
+		return `{"builds":[{"name":"disk","executionGraph":{"nodes":[` + string(rawNode) + `]}}]}`, node.ProducedToolchain.BuildDigest, node.ProducedToolchain.Component
+	}
+	t.Fatal("committed Plan has no disk producer")
+	return "", "", ""
 }

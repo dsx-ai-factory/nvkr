@@ -262,7 +262,7 @@ Docker/Packer/NVKE ARM64 and AMD64 execution and boot smoke at the recorded sour
 adapter on ARC, separate from generated hosted execution. The later
 [NVKE candidate](https://github.com/dsx-ai-factory/nvkr/blob/a187d6b702cbc1a70452760c606c2c4de1ed6618/docs/evidence/2026-10-06-team-demo-pipeline.md) exercised the generated native route with
 explicit `build-provenance-v1` evidence and a validation-branch signing exception. Main-only execution,
-independent full-payload disk consumption, strict inspection and qualification remain unproved; the
+independent full-payload disk consumption and qualification remain unproved; the
 candidate does not establish complete maintained-release acceptance. A local 2026-09-22 framing probe used the official Packer 1.15.4 Darwin ARM64 ZIP
 (`sha256:d95ba177dd2ebb84d7d155493b4188ec2a519d2c3b041528db5b63a6aff9da80`) and QEMU plugin 1.1.6
 (`sha256:3fce2e8b5c3fce0aac5f47f59b81b7ecfffd397532ecd4021ba7b6dfd2935ba6`), both matching HashiCorp's
@@ -358,9 +358,10 @@ That documented placeholder is a public logical input included in Build identity
 Omission, duplicate bindings and other values fail capability admission without echoing their contents.
 The shared pipeline admission owner enforces this before source, runtime or output work. This route admits
 raw artifact retention locally or in ADR-18's build-only native ARC workflow. Native ARC publication additionally
-requires explicit `build-provenance-v1` evidence, with the producer's `luks2` declaration bound through the
-QCOW2 wrapper and signed release metadata. Encrypted inspection, strict publication and qualified reproduction
-remain closed; publication authenticates production and exact delivery bytes, not confidentiality.
+requires explicit `guest-inventory-v1` or `build-provenance-v1` evidence, with the producer's `luks2`
+declaration bound through the QCOW2 wrapper and signed release metadata. Out-of-band encrypted inspection
+and qualified reproduction remain closed; publication authenticates production and exact delivery bytes,
+not confidentiality. The strict out-of-band publication mode is retired.
 
 The public bootstrap disk makes no confidentiality claim, including after TPM enrollment: cloning its
 LUKS payload preserves the volume key, and changing unlock slots does not rotate that key. The source audit

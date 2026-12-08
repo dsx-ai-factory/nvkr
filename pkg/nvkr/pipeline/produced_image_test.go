@@ -337,6 +337,31 @@ esac
 	return image, binary, loaded
 }
 
+func TestProducedImageCloseRevokesOwnerButRetainsDaemonImage(t *testing.T) {
+	for _, store := range []string{"classic", "containerd"} {
+		t.Run(store, func(t *testing.T) {
+			image, binary, loaded := producedDockerFixture(t, "linux/amd64", store, "exact")
+			if _, err := image.Load(t.Context(), binary); err != nil {
+				t.Fatal(err)
+			}
+			copy := *image
+			for range 2 {
+				if err := image.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := copy.BindingContext(t.Context()); code(err) != e.CodeVerifyFailed {
+				t.Fatalf("copy survived Close: %v", err)
+			}
+			if _, err := os.Stat(loaded); err != nil {
+				t.Fatalf("daemon image lost before post-Run diagnostics: %v", err)
+			}
+			// The fake daemon refuses all removal commands. Close must not infer
+			// exclusive deletion authority from a successful content-addressed load.
+		})
+	}
+}
+
 func TestProducedImageLoadChecksConfigAndDaemon(t *testing.T) {
 	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
 		for _, store := range []string{"classic", "containerd"} {

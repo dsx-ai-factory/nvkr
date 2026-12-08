@@ -213,7 +213,7 @@ The pipeline-attested disk transport uses a distinct OCI manifest over the uncha
 `application/vnd.qemu.qcow2` layer binds the exact payload digest and size. The checked config declares the
 guest platform; the layer media type and manifest annotations declare the QCOW2 format and encryption.
 Production consumption requires the explicit encryption declaration to match the release binding: `none`, or
-`luks2` only with signed `build-provenance-v1` evidence. Unknown, missing or substituted declarations fail closed;
+`luks2` only with signed `guest-inventory-v1` or `build-provenance-v1` evidence. Unknown, missing or substituted declarations fail closed;
 the diagnostic reader keeps a missing encryption declaration unknown. Manifest identity and payload identity are separate.
 An importing descriptor walk retains its verified disk owner through the same phase's payload copy instead
 of reopening and hashing that inode again for selection. A standalone producer wrapper is selected and

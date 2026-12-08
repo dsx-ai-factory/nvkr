@@ -19,6 +19,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/cyclonedx"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1/empty"
@@ -70,11 +71,10 @@ func inspectMaterialArchiveBudget(ctx context.Context, subject inspectionArchive
 	if _, err := subject.WriteToContext(ctx, file); err != nil {
 		return nil, e.Wrap(e.CodeVerifyFailed, err, "copying held material archive")
 	}
-	var files []ArchiveFile
 	if allowEmptyDebianPayload {
-		files, err = filesystemFileInventory(ctx, file, maxBytes)
+		_, err = filesystemFileInventory(ctx, file, maxBytes)
 	} else {
-		files, err = filesystemFiles(ctx, file, maxBytes)
+		_, err = filesystemFiles(ctx, file, maxBytes)
 	}
 	if err != nil {
 		return nil, err
@@ -110,7 +110,7 @@ func inspectMaterialArchiveBudget(ctx context.Context, subject inspectionArchive
 	if err != nil {
 		return nil, err
 	}
-	result := &Inspection{subject: subject.Digest(), size: subject.Size(), scanner: scanner.Digest, exported: held.Digest(), components: withContentClass(inventory.Components, ClassFilesystem), files: files}
+	result := &Inspection{subject: subject.Digest(), size: subject.Size(), scanner: scanner.Digest, exported: held.Digest(), components: withContentClass(inventory.Components, ClassFilesystem)}
 	// Release the scanner transport before recursively holding package/image
 	// archives. The original archive remains held and authenticated throughout.
 	if err := held.Close(); err != nil {
@@ -129,14 +129,7 @@ func inspectMaterialArchiveBudget(ctx context.Context, subject inspectionArchive
 		if header.Typeflag != tar.TypeReg {
 			continue
 		}
-		// Probe the held member without consuming the parent reader. archive/tar
-		// owns metadata/header decoding, including PAX/GNU headers; no filename or
-		// partial header grammar establishes an image format.
-		offset, err := section.Seek(0, io.SeekCurrent)
-		if err != nil {
-			return nil, e.Wrap(e.CodeVerifyFailed, err, "addressing held archive member")
-		}
-		archiveContent, err := probeImageArchive(ctx, io.NewSectionReader(subject, offset, header.Size))
+		archiveContent, err := probeMaterialMember(ctx, subject, section, header, min(maxBytes, budget.remaining))
 		if err != nil {
 			return nil, err
 		}
@@ -195,7 +188,6 @@ func inspectMaterialArchiveBudget(ctx context.Context, subject inspectionArchive
 	if err := subject.AssertUnchangedContext(ctx); err != nil {
 		return nil, e.Wrap(e.CodeVerifyFailed, err, "rechecking staged archive")
 	}
-	slices.SortFunc(result.files, func(a, b ArchiveFile) int { return strings.Compare(a.Path, b.Path) })
 	return result, nil
 }
 
@@ -222,7 +214,7 @@ func inspectNestedImagesBudget(ctx context.Context, subject inspectionArchive, p
 	if depth > 2 || subject == nil || subject.Size() <= 0 || maxBytes <= 0 || budget == nil {
 		return nil, e.New(e.CodeEngineCapability, "compressed material exceeds bounded recursive inspection")
 	}
-	indicated, err := probeImageArchive(ctx, io.NewSectionReader(subject, 0, subject.Size()))
+	indicated, err := probeImageArchive(ctx, io.NewSectionReader(subject, 0, subject.Size()), min(maxBytes, budget.remaining))
 	if err != nil {
 		return nil, err
 	}
@@ -346,13 +338,42 @@ func inspectNestedImagesBudget(ctx context.Context, subject inspectionArchive, p
 	return result, nil
 }
 
+// A sparse member's logical length is not a physical section length. Reject
+// that carrier before probing raw offsets; archive/tar owns header decoding.
+func probeMaterialMember(ctx context.Context, subject io.ReaderAt, section *io.SectionReader, header *tar.Header, maxBytes int64) (bool, error) {
+	if header.Typeflag == tar.TypeGNUSparse {
+		return false, e.New(e.CodeEngineCapability, "sparse material carriers are unsupported")
+	}
+	for key := range header.PAXRecords {
+		if strings.HasPrefix(key, "GNU.sparse.") {
+			return false, e.New(e.CodeEngineCapability, "sparse material carriers are unsupported")
+		}
+	}
+	offset, err := section.Seek(0, io.SeekCurrent)
+	if err != nil {
+		return false, e.Wrap(e.CodeVerifyFailed, err, "addressing held archive member")
+	}
+	return probeImageArchive(ctx, io.NewSectionReader(subject, offset, header.Size), maxBytes)
+}
+
 // This streaming probe avoids full materialization and makes no inventory claim. Ordinary bytes
-// remain covered by their outer file hash, even if a filename suggests tar/gzip.
+// remain covered by their held archive digest, even if a filename suggests tar/gzip.
 // Only a decoded root image marker selects image inspection; that operation
 // then holds, charges and strictly validates the complete archive. Both grammar
 // and decompression belong to the standard library and reads remain cancelable.
-func probeImageArchive(ctx context.Context, source io.Reader) (bool, error) {
-	reader := bufio.NewReader(filesystemContextReader{ctx: ctx, ReadCloser: io.NopCloser(source)})
+func probeImageArchive(ctx context.Context, source io.Reader, maxBytes int64) (bool, error) {
+	return probeImageArchiveBounded(ctx, source, maxBytes, 200000)
+}
+
+func probeImageArchiveBounded(ctx context.Context, source io.Reader, maxBytes int64, maxHeaders int) (bool, error) {
+	if err := validateContext(ctx); err != nil {
+		return false, err
+	}
+	if source == nil || maxBytes <= 0 || maxBytes > 16<<30 || maxHeaders <= 0 {
+		return false, e.New(e.CodeEngineCapability, "nested material format selection requires byte and header bounds")
+	}
+	encoded := &io.LimitedReader{R: source, N: maxBytes + 1}
+	reader := bufio.NewReader(filesystemContextReader{ctx: ctx, ReadCloser: io.NopCloser(encoded)})
 	prefix, _ := reader.Peek(2)
 	var expanded io.Reader = reader
 	if len(prefix) == 2 && prefix[0] == 0x1f && prefix[1] == 0x8b {
@@ -361,20 +382,32 @@ func probeImageArchive(ctx context.Context, source io.Reader) (bool, error) {
 			if ctx.Err() != nil {
 				return false, e.Wrap(e.CodeTimeout, ctx.Err(), "nested material format selection canceled")
 			}
+			if encoded.N == 0 {
+				return false, e.New(e.CodeEngineCapability, "nested material format selection exceeds its byte budget")
+			}
 			return false, nil
 		}
 		defer func() { _ = compressed.Close() }()
 		expanded = compressed
 	}
-	archive := tar.NewReader(filesystemContextReader{ctx: ctx, ReadCloser: io.NopCloser(expanded)})
-	for {
+	decoded := &io.LimitedReader{R: expanded, N: maxBytes + 1}
+	archive := tar.NewReader(filesystemContextReader{ctx: ctx, ReadCloser: io.NopCloser(decoded)})
+	remaining := maxBytes
+	for count := 0; ; count++ {
 		header, err := archive.Next()
+		if encoded.N == 0 || decoded.N == 0 {
+			return false, e.New(e.CodeEngineCapability, "nested material format selection exceeds its byte budget")
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return false, e.Wrap(e.CodeTimeout, ctx.Err(), "nested material format selection canceled")
 			}
 			return false, nil
 		}
+		if count >= maxHeaders || header.Size < 0 || header.Size > remaining {
+			return false, e.New(e.CodeEngineCapability, "nested material format selection exceeds its logical byte or header budget")
+		}
+		remaining -= header.Size
 		if name := path.Clean(header.Name); name == "manifest.json" || name == "oci-layout" {
 			return true, nil
 		}
@@ -479,7 +512,7 @@ func inspectDebianMaterialBudget(ctx context.Context, subject *heldfile.File, pl
 		return nil, e.New(e.CodeEnvelopeDecode, "package reader returned malformed metadata or diagnostics")
 	}
 	for _, field := range fields {
-		if !canonicalText(field) || strings.ContainsAny(field, "\t\r\n ") {
+		if !cyclonedx.CanonicalText(field) || strings.ContainsAny(field, "\t\r\n ") {
 			return nil, e.New(e.CodeEnvelopeDecode, "package reader returned non-canonical fields")
 		}
 	}

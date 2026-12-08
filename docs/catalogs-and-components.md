@@ -198,7 +198,7 @@ records `builds[].selectedCatalog` and the complete `catalogCandidates` snapshot
 the whole output's choice, including every native child of a platform set.
 
 The retained combined NVKE comparison fixture uses four stacks: `nvke`, `runtime-dependencies`, `node-images`
-with its native-toolchain overlay, and `tools`. Two explicit `nvkectl` overrides retain the
+and `tools`. Two explicit `nvkectl` overrides retain the
 module-tag producer selection within the consolidated `nvke` catalog. The fixture declares 53 outputs
 and 85 native producer selections. Source-built and acquired image outputs use platform sets; acquired
 index packaging authenticates and preserves each pinned native child manifest. CAPNICo chart packaging

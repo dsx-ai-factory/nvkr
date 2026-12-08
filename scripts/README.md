@@ -277,3 +277,19 @@ caller's working directory. A successful exact-input check emits the verified
 Release and a defensive exact-input description. The opaque receipt remains
 process-local; its description grants no stronger evidence lane or Release scope.
 Signer-policy rejection is covered by the owning consumer contract tests.
+
+## Focused supporting contracts
+
+The ARM64 build/publish/consume nightly cycle is retired. `nightly-build.sh` and
+`TestNightlyPublishedCandidate` remain as uninvoked legacy code pending removal;
+no maintained nightly supplies their dispatch or consumer inputs. The current
+[nightly](../docs/nvke-nightly.md) builds and tests locally on public hosted AMD64.
+
+- `demo-catalog-change.sh` exercises previewed and machine-managed source pin
+  changes against an isolated catalog copy.
+- `demo-tamper-detection.sh` demonstrates rejection of changed OCI payload bytes before
+  extraction, corrupt transport rejection, and path-containment failures.
+
+Package representation details remain covered by contract tests rather than parallel public workflows.
+Workspaces live below `.nvkr/`; scripts either create immutable attempts or require their own workspace
+marker before resetting derived output.

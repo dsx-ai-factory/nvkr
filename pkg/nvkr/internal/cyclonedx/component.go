@@ -35,16 +35,16 @@ type Property struct {
 }
 
 func ValidateComponent(field string, component Component) error {
-	if (component.Type != "application" && component.Type != "library" && component.Type != "container" && component.Type != "operating-system" && component.Type != "file") || !canonicalText(component.Name) {
+	if (component.Type != "application" && component.Type != "library" && component.Type != "container" && component.Type != "operating-system" && component.Type != "file") || !CanonicalText(component.Name) {
 		return e.New(e.CodeInvalidCatalog, "%s is not a canonical supported component", field)
 	}
 	if component.Type == "file" && len(component.Hashes) != 1 {
 		return e.New(e.CodeUnverifiedRef, "%s file has no exact content hash", field)
 	}
-	if component.Version != "" && !canonicalText(component.Version) {
+	if component.Version != "" && !CanonicalText(component.Version) {
 		return e.New(e.CodeInvalidCatalog, "%s has a non-canonical version", field)
 	}
-	if component.PURL != "" && (!canonicalText(component.PURL) || strings.ContainsAny(component.PURL, " \t\r\n")) {
+	if component.PURL != "" && (!CanonicalText(component.PURL) || strings.ContainsAny(component.PURL, " \t\r\n")) {
 		return e.New(e.CodeInvalidCatalog, "%s has a non-canonical purl", field)
 	}
 	if len(component.Hashes) > 1 {
@@ -61,7 +61,7 @@ func ValidateComponent(field string, component Component) error {
 func ValidateProperties(field string, properties []Property) error {
 	previous := ""
 	for i, property := range properties {
-		if !canonicalText(property.Name) || !canonicalText(property.Value) {
+		if !CanonicalText(property.Name) || !CanonicalText(property.Value) {
 			return e.New(e.CodeInvalidCatalog, "%s[%d] has a non-canonical name or value", field, i)
 		}
 		if i > 0 && property.Name <= previous {
@@ -81,7 +81,8 @@ type DependencyInventory struct {
 	ScannerDigest string
 }
 
-func canonicalText(value string) bool {
+// CanonicalText accepts nonempty UTF-8 without edge whitespace or controls.
+func CanonicalText(value string) bool {
 	if value == "" || !utf8.ValidString(value) || strings.TrimSpace(value) != value {
 		return false
 	}

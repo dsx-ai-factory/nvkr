@@ -785,9 +785,9 @@ jobs:
               select(.kind == "build" and .builderType == "vm-image") |
               {build:$build, node:.}] |
             if length == 1 then .[0] else error("expected exactly one disk producer") end |
-            if .node.toolchainProducer == null or .node.toolchainPlatform != $platform
+            if .node.producedToolchain == null or .node.toolchainPlatform != $platform
               then error("disk must select its native in-Run runtime") else . end |
-            {output:.build, runtime:.node.toolchainProducer, platform:$platform}
+            {output:.build, runtime:.node.producedToolchain, platform:$platform}
           ' "${plan}")"; then
             echo "::error::Executable Plan must identify exactly one native disk runtime result"
             exit 1

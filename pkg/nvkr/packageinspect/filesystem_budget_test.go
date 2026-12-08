@@ -83,20 +83,13 @@ func TestFilesystemInventoryBoundsLogicalSparseExpansion(t *testing.T) {
 			files, err := filesystemFileInventory(t.Context(), file, tc.bound)
 			if tc.code != "" {
 				assertDependencyCode(t, err, tc.code)
-				if files != nil {
+				if files != 0 {
 					t.Fatal("overflow returned partial inventory")
 				}
 				return
 			}
-			if err != nil || len(files) != len(tc.sizes) {
+			if err != nil || files != len(tc.sizes) {
 				t.Fatalf("inventory/error = %v/%v", files, err)
-			}
-			for i, entry := range files {
-				content := make([]byte, tc.sizes[i])
-				content[0] = 'x'
-				if entry.Size != tc.sizes[i] || entry.Digest != rawDigest(content) {
-					t.Fatalf("sparse member observation = %+v", entry)
-				}
 			}
 		})
 	}
@@ -138,12 +131,12 @@ func TestFilesystemInventoryCancellationDuringSparseExpansion(t *testing.T) {
 	defer file.Close()
 	parent, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	// Cancellation becomes visible during chunked hashing, after the tiny physical
+	// Cancellation becomes visible during chunked reading, after the tiny physical
 	// archive has been read. A context guard below tar alone cannot observe this.
 	ctx := &cancelInventoryContext{Context: parent, remaining: 20, cancel: cancel}
 	files, err := filesystemFileInventory(ctx, file, 16<<20)
 	assertDependencyCode(t, err, e.CodeTimeout)
-	if files != nil || parent.Err() != context.Canceled {
+	if files != 0 || parent.Err() != context.Canceled {
 		t.Fatal("cancellation returned inventory or did not fire")
 	}
 }

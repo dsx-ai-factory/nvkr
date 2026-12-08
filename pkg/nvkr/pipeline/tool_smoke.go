@@ -262,7 +262,7 @@ func (container *ToolSmokeContainer) RunHeld(ctx context.Context, subject *heldf
 		return nil, err
 	}
 	defer finish()
-	if err := lockDiskInspection(ctx, &container.mu); err != nil {
+	if err := lockProducerOwner(ctx, &container.mu); err != nil {
 		return nil, err
 	}
 	defer container.mu.Unlock()

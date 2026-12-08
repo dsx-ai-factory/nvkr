@@ -471,7 +471,10 @@ func TestOSBootstrapSelectsRuntimeProducingRecipe(t *testing.T) {
 				writeOSBootstrapFixture(t, root, "bin/docker", "#!/bin/sh\ntouch \"$TEST_RUNTIME_MARKER\"\nexit 99\n")
 				writeOSBootstrapFixture(t, root, "bin/make", `#!/bin/sh
 set -eu
-test "$GOENV" = off && test "$GOWORK" = off && test "$GOFLAGS" = '' && test "$GOTOOLCHAIN" = local
+test "$GOENV" = off
+test "$GOWORK" = off
+test "$GOFLAGS" = ''
+test "$GOTOOLCHAIN" = local
 for argument in "$@"; do
   case "$argument" in
     BIN=*) cp "$TEST_RUNNER" "${argument#BIN=}"; exit 0 ;;

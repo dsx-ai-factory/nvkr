@@ -49,6 +49,7 @@ func TestGuestInventoryProvisionerBoundaries(t *testing.T) {
 	}{
 		{"small", 1, "", true}, {"exact cap", 32 << 20, "", true}, {"one byte over", (32 << 20) + 1, "", false},
 		{"empty", 0, "", false}, {"changed installed scanner", 1, "digest", false}, {"preexisting staging", 1, "existing", false},
+		{"symlink report", 1, "report-symlink", false}, {"nonnumeric size", 1, "stat", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -74,6 +75,10 @@ for arg do report=${arg#cyclonedx-json@1.5=}; done
 dd if=/dev/null of="$report" bs=1 seek=%d 2>/dev/null
 `, stage, stage, tc.size)
 			write("nvkr-syft", scanner)
+			if tc.fault == "report-symlink" {
+				scanner += "mv \"$report\" \"$report.target\"\nln -s \"$report.target\" \"$report\"\n"
+				write("nvkr-syft", scanner)
+			}
 			digest := fmt.Sprintf("%x", sha256.Sum256([]byte(scanner)))
 			if tc.fault == "digest" {
 				digest = strings.Repeat("0", 64)
@@ -82,7 +87,7 @@ dd if=/dev/null of="$report" bs=1 seek=%d 2>/dev/null
 set -eu
 case "$1" in
   unshare) shift; test "$1" = --net; shift; exec "$@" ;;
-  stat) shift; test "$1 $2" = '-c %s'; wc -c < "$3" | tr -d '[:space:]' ;;
+  stat) shift; test "$1 $2" = '-c %s'; if [ "${NVKR_TEST_FAULT:-}" = stat ]; then echo invalid; else wc -c < "$3" | tr -d '[:space:]'; fi ;;
   sha256sum) shift; exec shasum -a 256 "$@" ;;
   fstrim) exit 0 ;;
   *) exec "$@" ;;
@@ -95,7 +100,7 @@ esac
 				}
 			}
 			command := exec.CommandContext(t.Context(), "sh", filepath.Join(root, "provision.sh"))
-			command.Env = append(os.Environ(), "PATH="+root+":"+os.Getenv("PATH"), "SYFT_CONFIG=ambient.yaml", "NVKR_GUEST_ACTION=scan", "NVKR_GUEST_SCANNER_SHA256="+digest)
+			command.Env = append(os.Environ(), "PATH="+root+":"+os.Getenv("PATH"), "SYFT_CONFIG=ambient.yaml", "NVKR_GUEST_ACTION=scan", "NVKR_GUEST_SCANNER_SHA256="+digest, "NVKR_TEST_FAULT="+tc.fault)
 			raw, err := command.CombinedOutput()
 			if (err == nil) != tc.success {
 				t.Fatalf("scan: %v: %s", err, raw)
@@ -108,6 +113,9 @@ esac
 				t.Fatalf("report boundary: %v", err)
 			}
 			// Cleanup must preserve unrelated cache bytes, including a symlink target.
+			if info, err := os.Stat(filepath.Join(stage, "cache")); err != nil || info.Mode().Perm() != 0700 {
+				t.Fatalf("cache must be private: %v, %v", info, err)
+			}
 			cache := filepath.Join(root, "existing-cache")
 			write("existing-cache", "untouched")
 			if err := os.Symlink(cache, filepath.Join(stage, "cache", "external")); err != nil {

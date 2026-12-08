@@ -24,7 +24,7 @@ func (tool *ProducedExecutable) AuthenticateResultContext(ctx context.Context, r
 		return err
 	}
 	s := tool.state
-	if err := lockDiskInspection(ctx, &s.mu); err != nil {
+	if err := lockProducerOwner(ctx, &s.mu); err != nil {
 		return err
 	}
 	defer s.mu.Unlock()
@@ -214,7 +214,7 @@ func (tool *ProducedExecutable) BindingContext(ctx context.Context) (ProducedExe
 		return ProducedExecutableBinding{}, e.New(e.CodeVerifyFailed, "produced executable receipt is absent")
 	}
 	s := tool.state
-	if err := lockDiskInspection(ctx, &s.mu); err != nil {
+	if err := lockProducerOwner(ctx, &s.mu); err != nil {
 		return ProducedExecutableBinding{}, err
 	}
 	defer s.mu.Unlock()

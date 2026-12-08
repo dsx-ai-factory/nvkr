@@ -28,7 +28,7 @@ func (artifact *PackerArtifact) GuestSBOMContext(ctx context.Context) ([]byte, s
 	if artifact == nil {
 		return nil, "", e.New(e.CodeGateUnmet, "guest inventory has no original disk owner")
 	}
-	if err := lockDiskInspection(ctx, &artifact.mu); err != nil {
+	if err := lockProducerOwner(ctx, &artifact.mu); err != nil {
 		return nil, "", err
 	}
 	defer artifact.mu.Unlock()

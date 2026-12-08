@@ -70,8 +70,8 @@ running owner checks; qualification directories reject files outside their decla
 The maintained Ubuntu24 overlay's six NVKE producer copies also follow explicit source roles in
 `node-images`. Their complete packaging, patch, vendoring and toolchain declarations remain
 authored in the overlay maintenance policy; source pin values come from the named catalog producers.
-The agent package's version uses the selected tag. Native toolchain substitutions and all maintained
-overlay predecessor bindings regenerate through the overlay owner. Previously approved TCG/local-KVM
+The agent package's version uses the selected tag. All maintained overlay predecessor bindings
+regenerate through the overlay owner. Previously approved TCG/local-KVM
 source pins and the independent OVN replacement cohorts retain their selections.
 Packer runtime producers are selected by each disk Definition and built during the Run.
 There is no separate native-image publication, exception record or packer-native repin workflow.

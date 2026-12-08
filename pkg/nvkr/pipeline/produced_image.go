@@ -238,7 +238,7 @@ func (image *ProducedImage) BindingContext(ctx context.Context) (ProducedImageBi
 		return ProducedImageBinding{}, e.New(e.CodeVerifyFailed, "produced image receipt is absent")
 	}
 	s := image.state
-	if err := lockDiskInspection(ctx, &s.mu); err != nil {
+	if err := lockProducerOwner(ctx, &s.mu); err != nil {
 		return ProducedImageBinding{}, err
 	}
 	defer s.mu.Unlock()
@@ -269,7 +269,7 @@ func (image *ProducedImage) Load(ctx context.Context, runtimeBinary string) (rec
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	s := image.state
-	if err := lockDiskInspection(ctx, &s.mu); err != nil {
+	if err := lockProducerOwner(ctx, &s.mu); err != nil {
 		return nil, err
 	}
 	defer s.mu.Unlock()
@@ -381,7 +381,7 @@ func (image *ProducedImage) AuthenticateResultContext(ctx context.Context, resul
 		return err
 	}
 	s := image.state
-	if err := lockDiskInspection(ctx, &s.mu); err != nil {
+	if err := lockProducerOwner(ctx, &s.mu); err != nil {
 		return err
 	}
 	defer s.mu.Unlock()
@@ -428,7 +428,7 @@ func (image *ProducedImage) acquireToolchain(ctx context.Context, node ir.Node) 
 		return node, binding, nil, e.New(e.CodeEngineCapability, "produced toolchain requires its original image capability")
 	}
 	s := image.state
-	if err := lockDiskInspection(ctx, &s.mu); err != nil {
+	if err := lockProducerOwner(ctx, &s.mu); err != nil {
 		return node, binding, nil, err
 	}
 	ok := false
@@ -516,6 +516,11 @@ func (w *producedImageWriter) Write(raw []byte) (int, error) {
 	return n, err
 }
 
+// Close revokes the producer capability and releases its held archive. Loaded
+// content-addressed images remain in the daemon: loading does not establish
+// exclusive ownership, and post-Run diagnostics still use the observed image ID.
+// Ephemeral job daemons are disposed by the runner owner. Persistent daemon
+// operators must collect unused images after all Runs and diagnostics finish.
 func (image *ProducedImage) Close() error {
 	if image == nil || image.state == nil {
 		return nil

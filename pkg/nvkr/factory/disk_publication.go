@@ -16,14 +16,14 @@ import (
 )
 
 // Publication supports public-bootstrap LUKS2 only in the explicit native
-// producer-provenance lane. Transport metadata cannot create this admission.
+// producer-evidence lane. Transport metadata cannot create this admission.
 func admitDiskPublicationEncryption(plan *Plan, output string, producer ir.Node) error {
 	if err := pipeline.ValidateVMImagePackerDiskExecution(producer); err != nil {
 		return err
 	}
 	if producer.Disk.Encryption == "luks2" && (plan == nil || !diskProducerEvidence(plan, output) ||
 		plan.Qualification != TierPipelineAttested || plan.Environment.GitHubARC != "native-kvm-v1" || plan.Environment.Publication == nil) {
-		return e.New(e.CodeEngineCapability, "public-bootstrap LUKS2 publication requires native build-provenance evidence")
+		return e.New(e.CodeEngineCapability, "public-bootstrap LUKS2 publication requires native build-provenance-v1 or guest-inventory-v1 evidence")
 	}
 	return nil
 }
