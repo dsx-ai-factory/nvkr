@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -23,6 +24,11 @@ import (
 
 func releaseExportVerifyTestApp(t *testing.T, verify releaseExportVerifyOperation, out, stderr io.Writer) *cli.App {
 	t.Helper()
+	return releaseExportVerifyTestAppWithCommand(t, releaseExportVerifyCmdWithOperation(verify), out, stderr)
+}
+
+func releaseExportVerifyTestAppWithCommand(t *testing.T, verify *cli.Command, out, stderr io.Writer) *cli.App {
+	t.Helper()
 	app := newApp()
 	app.Writer, app.ErrWriter = out, stderr
 	for _, command := range app.Commands {
@@ -34,7 +40,7 @@ func releaseExportVerifyTestApp(t *testing.T, verify releaseExportVerifyOperatio
 				if len(export.Subcommands) != 1 || export.Subcommands[0].Name != "verify" {
 					t.Fatal("release export verify is not registered")
 				}
-				export.Subcommands[0] = releaseExportVerifyCmdWithOperation(verify)
+				export.Subcommands[0] = verify
 				configureCommandUsage(export.Subcommands[0])
 				return app
 			}
@@ -254,6 +260,71 @@ func TestReleaseExportVerifyOutputFailureOmitsProvenance(t *testing.T) {
 			err := app.RunContext(t.Context(), append(args, tc.flags...))
 			if cliErrorCode(err) != tc.code || stderr.Len() != 0 {
 				t.Fatalf("err=%v stderr=%q", err, stderr.String())
+			}
+		})
+	}
+}
+
+func TestReleaseExportVerifyAtomicOutputFailureProvenance(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		stage        string
+		closedStderr bool
+	}{
+		{name: "directory open", stage: "open"},
+		{name: "directory sync", stage: "sync"},
+		{name: "directory close", stage: "close"},
+		{name: "directory sync and closed provenance", stage: "sync", closedStderr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "out.yaml")
+			if err := os.WriteFile(path, []byte("original"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			failure := errors.New("injected directory " + tc.stage + " failure")
+			verify := func(context.Context, string, string, string, string, string, lifecycle.ReleaseExportVerificationOptions) (lifecycle.ReleaseExportVerification, error) {
+				return lifecycle.ReleaseExportVerification{File: []byte("verified\n"), Predicate: sign.ReleaseExportPredicate{Run: "run", Attempt: "2"}}, nil
+			}
+			writeOutput := func(ctx context.Context, path string, data []byte, perm os.FileMode) error {
+				return writeAtomicWithDirectory(ctx, path, data, perm, func(dir string) (atomicOutputDirectory, error) {
+					if tc.stage == "open" {
+						return nil, failure
+					}
+					file, err := os.Open(dir)
+					if err != nil {
+						return nil, err
+					}
+					directory := &failingAtomicOutputDirectory{File: file}
+					if tc.stage == "sync" {
+						directory.syncErr = failure
+					} else {
+						directory.closeErr = failure
+					}
+					return directory, nil
+				})
+			}
+			var out, stderr bytes.Buffer
+			var noteWriter io.Writer = &stderr
+			if tc.closedStderr {
+				noteWriter = failingRunWriter{err: io.ErrClosedPipe}
+			}
+			app := releaseExportVerifyTestAppWithCommand(t, releaseExportVerifyCmdWithOutput(verify, writeOutput), &out, noteWriter)
+			args := append([]string{"nvkr", "release", "export", "verify"}, releaseExportVerifyTestFlags()...)
+			err := app.RunContext(t.Context(), append(args, "--out", path))
+			committed := tc.stage != "open"
+			if cliErrorCode(err) != e.CodeInternal || !errors.Is(err, failure) || errors.Is(err, errAtomicOutputCommitted) != committed || out.Len() != 0 {
+				t.Fatalf("err=%v stdout=%q", err, out.String())
+			}
+			wantFile, wantNote := "original", ""
+			if committed {
+				wantFile = "verified\n"
+				if !tc.closedStderr {
+					wantNote = "Run: run\nAttempt: 2\n"
+				}
+			}
+			raw, readErr := os.ReadFile(path)
+			if readErr != nil || string(raw) != wantFile || stderr.String() != wantNote {
+				t.Fatalf("file=%q error=%v stderr=%q; want file=%q stderr=%q", raw, readErr, stderr.String(), wantFile, wantNote)
 			}
 		})
 	}

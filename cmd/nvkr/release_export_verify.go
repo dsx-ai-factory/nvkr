@@ -5,8 +5,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"time"
 
@@ -23,6 +25,10 @@ func releaseExportVerifyCmd() *cli.Command {
 }
 
 func releaseExportVerifyCmdWithOperation(verify releaseExportVerifyOperation) *cli.Command {
+	return releaseExportVerifyCmdWithOutput(verify, writeAtomic)
+}
+
+func releaseExportVerifyCmdWithOutput(verify releaseExportVerifyOperation, writeOutput func(context.Context, string, []byte, os.FileMode) error) *cli.Command {
 	return &cli.Command{
 		Name: "verify", Usage: "verify a local signed export file without granting Release authority",
 		Description: "This command grants no Release authority. First run nvkr release verify for the same reference under the operator's own trust and policy. It reads no registry; --file and --bundle must be local files.",
@@ -83,9 +89,11 @@ func releaseExportVerifyCmdWithOperation(verify releaseExportVerifyOperation) *c
 			// Preserve checked write errors and an already committed --out
 			// result when a real stdout or stderr reader has closed.
 			defer checkedOutputSignals()()
+			var outputErr error
 			if c.IsSet("out") {
-				if err := writeAtomic(ctx, c.String("out"), result.File, 0o644); err != nil {
-					return err
+				outputErr = writeOutput(ctx, c.String("out"), result.File, 0o644)
+				if outputErr != nil && !errors.Is(outputErr, errAtomicOutputCommitted) {
+					return outputErr
 				}
 			} else {
 				written, err := c.App.Writer.Write(result.File)
@@ -102,7 +110,7 @@ func releaseExportVerifyCmdWithOperation(verify releaseExportVerifyOperation) *c
 			}
 			// With --out the verified file is already committed atomically; a
 			// failed provenance note must not report a committed export as failed.
-			return nil
+			return outputErr
 		},
 	}
 }

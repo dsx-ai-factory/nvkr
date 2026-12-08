@@ -235,25 +235,29 @@ that context's trust snapshot with the local-root option.
 The current command is:
 
 ```text
-nvkr release export verify --reference REF --identity ID --issuer ISS --file F --bundle B [--trusted-root ROOT --trusted-root-digest SHA256] [--out PATH]
+nvkr release export verify --reference REF --identity ID --issuer ISS --file F --bundle B --cosign-digest SHA256 [--trusted-root ROOT --trusted-root-digest SHA256] [--out PATH]
 ```
 
 The complete planned form, including registry inputs, is:
 
 ```text
-nvkr release export verify --reference REF --identity ID --issuer ISS --file F [--bundle B] [--out PATH]
+nvkr release export verify --reference REF --identity ID --issuer ISS --file F --cosign-digest SHA256 [--bundle B] [--out PATH]
 ```
 
 This command grants no Release authority. The operator first runs `nvkr release verify` for the same
 reference under their own trust and policy options. Then `release export verify` checks the signature, that
 the signer matches `--identity` and `--issuer`, that the file's SHA-256 matches the statement, and that the
 signed Release is `--reference`. Then it writes the file to stdout or `--out`, and prints the Run and
-attempt on stderr. A failed check writes nothing. A bad signature is `NVKR-E-SIGNATURE-INVALID`, a wrong
+attempt on stderr. A failed check writes nothing. With `--out`, the parent directory is opened before
+replacement. A directory sync or close failure after replacement returns an error stating that the output
+was replaced but its durability could not be confirmed; provenance is still printed when stderr permits.
+A bad signature is `NVKR-E-SIGNATURE-INVALID`, a wrong
 signer detected by the post-verification certificate check is `NVKR-E-UNTRUSTED-SIGNER`, and a wrong
 file or Release is `NVKR-E-VERIFY-FAILED`. Cosign itself enforces the operator's identity expression and
 exact OIDC issuer; its rejections, including signer-policy mismatches, return
-`NVKR-E-SIGNATURE-INVALID`. Missing or malformed identity policy fails with
-`NVKR-E-TRUST-POLICY-MISSING` before cosign runs. Strict Sigstore v0.3 decoding rejects unknown and
+`NVKR-E-SIGNATURE-INVALID`. Missing or blank `--identity` or `--issuer` fails with `NVKR-E-USAGE`;
+a malformed nonempty identity expression fails with `NVKR-E-TRUST-POLICY-MISSING` before cosign runs.
+Strict Sigstore v0.3 decoding rejects unknown and
 legacy bundle fields before dispatch, so certificate and payload inspection cannot select another
 bundle format from the one cosign authenticates.
 
