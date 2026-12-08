@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -67,14 +68,9 @@ func TestOutputCleansDescendantsAfterSuccessfulParent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("child pid %q: %v", out, err)
 	}
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		if stopped(pid) {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
+	if err := awaitStopped(t.Context(), pid, time.Second); err != nil {
+		t.Fatalf("successful parent left a descendant: %v", err)
 	}
-	t.Fatalf("successful parent left descendant pid %d running", pid)
 }
 
 // A descendant that ignores SIGTERM is killed, and the group is gone by the time
@@ -91,14 +87,9 @@ func TestOutputReturnsOnlyAfterADescendantThatIgnoresSIGTERMIsGone(t *testing.T)
 	}
 	// The wait for the group is bounded, and a killed process can be visible for a
 	// moment longer on a loaded host, so the test allows for that.
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if stopped(pid) {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
+	if err := awaitStopped(t.Context(), pid, 5*time.Second); err != nil {
+		t.Fatalf("after the command returned: %v", err)
 	}
-	t.Fatalf("descendant pid %d still running after the command returned", pid)
 }
 
 // Run returns only once the group has stopped, as far as the grace allows. The
@@ -127,7 +118,11 @@ func TestRunReturnsWithTheKilledGroupAlreadyStopped(t *testing.T) {
 	if err != nil {
 		t.Fatalf("pid %q: %v", raw, err)
 	}
-	if !stopped(pid) {
+	ok, err := processStopped(t.Context(), pid)
+	if err != nil {
+		t.Fatalf("descendant pid %d: the probe could not tell whether it stopped: %v", pid, err)
+	}
+	if !ok {
 		t.Fatalf("descendant pid %d is still running when Run returned", pid)
 	}
 }
@@ -178,6 +173,9 @@ func TestRunUsesTheGraceTheCallerConfigured(t *testing.T) {
 		close(runDone)
 		if err := <-readiness; err != nil {
 			t.Fatalf("%v (Run: %v)", err, runErr)
+		}
+		if !errors.Is(runErr, context.Canceled) {
+			t.Fatalf("Run = %v, want the cancellation the test issued once the handler was installed", runErr)
 		}
 		return fileExists(marker)
 	}
@@ -337,34 +335,68 @@ func fileExists(path string) bool {
 	return err == nil
 }
 
-// stopped reports whether pid is no longer running. A process that has exited
-// and has not yet been collected by its parent is a zombie. It can do no work,
-// and when it is collected is up to the host's init, which a container may not
-// run as a reaper, so it counts as stopped.
-func stopped(pid int) bool {
+// processStopped reports whether pid is no longer running. A process that has
+// exited and has not yet been collected by its parent is a zombie. It can do no
+// work, and when it is collected is up to the host's init, which a container may
+// not run as a reaper, so it counts as stopped. An error means the probe could
+// not tell, which is evidence neither way, and a canceled or failed probe is
+// never taken for a stopped process.
+func processStopped(ctx context.Context, pid int) (stopped bool, err error) {
 	if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
-		return true
+		return true, nil
 	}
 	if raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat"); err == nil {
 		// The state follows the command name, which is in parentheses and can
 		// itself hold parentheses and spaces.
-		if end := bytes.LastIndexByte(raw, ')'); end >= 0 && end+2 < len(raw) {
-			return raw[end+2] == 'Z' || raw[end+2] == 'X'
+		end := bytes.LastIndexByte(raw, ')')
+		if end < 0 || end+2 >= len(raw) {
+			return false, fmt.Errorf("the procfs state of pid %d is unreadable", pid)
 		}
-		return false
+		return raw[end+2] == 'Z' || raw[end+2] == 'X', nil
 	}
-	out, err := exec.Command("ps", "-o", "state=", "-p", strconv.Itoa(pid)).Output()
+	return psStopped(ctx, "ps", pid)
+}
+
+// psStopped asks ps for the state of pid, for a host without procfs. The call is
+// bounded, and any failure of ps, including its exit status, is an unknown and
+// not a stopped process.
+func psStopped(ctx context.Context, ps string, pid int) (stopped bool, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, ps, "-o", "state=", "-p", strconv.Itoa(pid)).Output()
 	if err != nil {
-		var exit *exec.ExitError
-		return errors.As(err, &exit)
+		return false, fmt.Errorf("%s could not report pid %d: %w", ps, pid, err)
 	}
 	state := strings.TrimSpace(string(out))
-	return state == "" || state[0] == 'Z'
+	if state == "" {
+		return false, fmt.Errorf("%s reported no state for pid %d", ps, pid)
+	}
+	return state[0] == 'Z', nil
+}
+
+// awaitStopped polls until pid is stopped or within has passed, and keeps the
+// last probe error so a probe that could not tell is not reported as a process
+// that kept running.
+func awaitStopped(ctx context.Context, pid int, within time.Duration) error {
+	deadline := time.Now().Add(within)
+	var probeErr error
+	for time.Now().Before(deadline) {
+		ok, err := processStopped(ctx, pid)
+		if ok {
+			return nil
+		}
+		probeErr = err
+		time.Sleep(10 * time.Millisecond)
+	}
+	if probeErr != nil {
+		return fmt.Errorf("pid %d was not shown to have stopped, and the last probe said: %w", pid, probeErr)
+	}
+	return fmt.Errorf("pid %d is still running", pid)
 }
 
 // The probe the cleanup tests rely on: a process that has exited and is not yet
 // collected is still signalable, and counts as stopped, while a live one does not.
-func TestStoppedCountsAnUncollectedExitAndNotALiveProcess(t *testing.T) {
+func TestProcessStoppedCountsAnUncollectedExitAndNotALiveProcess(t *testing.T) {
 	live := exec.CommandContext(t.Context(), "sleep", "30")
 	if err := live.Start(); err != nil {
 		t.Fatal(err)
@@ -373,26 +405,73 @@ func TestStoppedCountsAnUncollectedExitAndNotALiveProcess(t *testing.T) {
 		_ = live.Process.Kill()
 		_ = live.Wait()
 	}()
-	if stopped(live.Process.Pid) {
-		t.Fatalf("a running process pid %d was reported stopped", live.Process.Pid)
+	if ok, err := processStopped(t.Context(), live.Process.Pid); ok || err != nil {
+		t.Fatalf("a running process pid %d was reported stopped=%t (err %v)", live.Process.Pid, ok, err)
 	}
 
 	exited := exec.CommandContext(t.Context(), "sh", "-c", "exit 0")
 	if err := exited.Start(); err != nil {
 		t.Fatal(err)
 	}
+	// The child is collected when the test ends, including when an assertion below
+	// fails, and not before the probe has looked at it.
+	defer func() { _ = exited.Wait() }()
 	pid := exited.Process.Pid
-	// The child is not collected until Wait, so it stays a zombie that kill 0 still
+	// It is not collected until then, so it stays a zombie that kill 0 still
 	// finds. Poll for the probe to see the exit.
-	deadline := time.Now().Add(5 * time.Second)
-	for !stopped(pid) {
-		if time.Now().After(deadline) {
-			t.Fatalf("an exited, uncollected process pid %d was never reported stopped", pid)
-		}
-		time.Sleep(10 * time.Millisecond)
+	if err := awaitStopped(t.Context(), pid, 5*time.Second); err != nil {
+		t.Fatalf("an exited, uncollected process: %v", err)
 	}
 	if err := syscall.Kill(pid, 0); err != nil {
 		t.Fatalf("the uncollected process pid %d is not signalable (%v), so the test does not exercise a zombie", pid, err)
 	}
-	_ = exited.Wait()
+}
+
+// ps is the probe on a host without procfs. Only a state it reports answers the
+// question. A failure of ps, whatever its exit status, an empty answer, and a
+// stalled ps that the bound cancels are all unknown, so none of them can make a
+// live process look stopped.
+func TestPSStoppedTreatsAFailureOfPSAsUnknown(t *testing.T) {
+	fake := func(t *testing.T, script string) string {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "ps")
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	tests := []struct {
+		name        string
+		script      string
+		ctx         func(*testing.T) context.Context
+		wantStopped bool
+		wantErr     bool
+	}{
+		{name: "a zombie", script: "echo Z", wantStopped: true},
+		{name: "a sleeping process", script: "echo S"},
+		{name: "an exit status of 2", script: "exit 2", wantErr: true},
+		{name: "an exit status of 1", script: "exit 1", wantErr: true},
+		{name: "no output", script: "exit 0", wantErr: true},
+		{name: "a stalled ps and a canceled context", script: "exec sleep 30", wantErr: true, ctx: func(t *testing.T) context.Context {
+			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+			t.Cleanup(cancel)
+			return ctx
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			if tc.ctx != nil {
+				ctx = tc.ctx(t)
+			}
+			start := time.Now()
+			got, err := psStopped(ctx, fake(t, tc.script), 12345)
+			if got != tc.wantStopped || (err != nil) != tc.wantErr {
+				t.Fatalf("psStopped = (%t, %v), want stopped=%t and an error=%t", got, err, tc.wantStopped, tc.wantErr)
+			}
+			if elapsed := time.Since(start); elapsed > 5*time.Second {
+				t.Fatalf("psStopped took %s, so its bound did not hold", elapsed)
+			}
+		})
+	}
 }

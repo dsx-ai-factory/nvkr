@@ -138,7 +138,7 @@ func checkReleaseOrigin(release Release, t Target) error {
 	if c, ok := t.Inputs.Components[o.Component]; ok && o.Component != "" && c.Origin == OriginRelease {
 		var ambiguous bool
 		if sources, ambiguous = componentSources(release, c); ambiguous {
-			return e.New(e.CodeVerifyFailed, "validation target %q takes its tests from component %q, whose version %q the release records for outputs built from different sources, so no source can be held to the component. Name its output by reference or payload digest", t.ID, o.Component, c.Version)
+			return e.New(e.CodeVerifyFailed, "validation target %q takes its tests from component %q, whose version %q the release records with different sources, so no source can be held to the component%s", t.ID, o.Component, c.Version, ambiguityAdvice(release, c.Version))
 		}
 	}
 	for _, s := range sources {
@@ -184,6 +184,19 @@ func componentSources(release Release, c Component) (sources []BuiltSource, ambi
 		return nil, true
 	}
 	return sources, false
+}
+
+// ambiguityAdvice says how a planner can resolve a version whose recorded
+// sources differ. Naming an output helps only when an output records the
+// version. When only the release's own sources do, they conflict with each
+// other and no output can be named.
+func ambiguityAdvice(release Release, version string) string {
+	for _, out := range release.Outputs {
+		if slices.Contains(outputVersions(out), version) {
+			return ". Name the output that built it by reference or payload digest"
+		}
+	}
+	return ", and no output records it, so the release's own sources conflict with each other"
 }
 
 func originScope(o *TestOrigin) string {

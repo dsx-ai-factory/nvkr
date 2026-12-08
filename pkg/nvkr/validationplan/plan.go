@@ -127,29 +127,38 @@ var plannerNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 func validPlannerName(name string) bool { return plannerNamePattern.MatchString(name) }
 
 // repoCredentialProblem reports why a test origin repository can carry a
-// credential, and is empty when it cannot. A URL must parse, because a value
-// that fails to parse cannot be shown to hold none, and must have no userinfo,
-// query or fragment, which are where a token travels. A value with no scheme is
-// a local path or an scp-style address, and only the conventional "git" user may
-// appear in the latter. The reason never repeats the value.
+// credential, and is empty when it cannot. The reason is a requirement the
+// value fails. A URL, or a network-path reference that starts with two slashes,
+// must parse and be hierarchical, because a value that does not parse, or whose
+// remainder is opaque as in a Git remote-helper address such as
+// "https::https://host/path", cannot be shown to hold no credential. It must
+// have no userinfo, query or fragment, which are where a token travels. A
+// scheme-less value is a local path unless a colon ends its first segment, which
+// makes it an scp-style address, and only the conventional "git" user may appear
+// in that. The reason never repeats the value.
 func repoCredentialProblem(repo string) string {
-	if strings.Contains(repo, "://") {
+	if strings.Contains(repo, "://") || strings.HasPrefix(repo, "//") {
 		u, err := url.Parse(repo)
 		switch {
 		case err != nil:
-			return "is not a URL that parses, so it cannot be shown to carry no credentials"
+			return "must be a URL that parses, so that it can be shown to carry no credentials"
+		case u.Opaque != "":
+			return "must be a hierarchical URL, because an opaque one such as a Git remote-helper address cannot be shown to carry no credentials"
 		case u.User != nil:
-			return "carries no credentials in its userinfo"
+			return "must not carry userinfo"
 		case u.RawQuery != "" || u.ForceQuery:
-			return "carries no query, because a token can travel in one"
+			return "must not carry a query, because a token can travel in one"
 		case u.Fragment != "" || strings.Contains(repo, "#"):
-			return "carries no fragment, because a token can travel in one"
+			return "must not carry a fragment, because a token can travel in one"
 		}
 		return ""
 	}
 	segment, _, _ := strings.Cut(repo, "/")
+	if !strings.Contains(segment, ":") {
+		return ""
+	}
 	if at := strings.LastIndex(segment, "@"); at > 0 && segment[:at] != "git" {
-		return "carries no credentials in the user of an scp-style address"
+		return "must not carry credentials in the user of an scp-style address, and only the user git is accepted"
 	}
 	return ""
 }

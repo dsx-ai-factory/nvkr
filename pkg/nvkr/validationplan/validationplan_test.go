@@ -894,6 +894,10 @@ func TestRepoCredentialProblem(t *testing.T) {
 		{"/tmp/dir@version/repo", ""},
 		{"./relative/repo", ""},
 		{"git@example.test:org/nvke.git", ""},
+		{"example.test:org/nvke.git", ""},
+		{"tmp@v1/repo", ""},
+		{"dir@v1/sub:dir", ""},
+		{"///tmp/local/repo", ""},
 		{"https://user@example.test/org/nvke.git", "userinfo"},
 		{"https://user:synthetic@example.test/org/nvke.git", "userinfo"},
 		{"https://example.test/org/nvke.git?token=synthetic", "query"},
@@ -902,6 +906,10 @@ func TestRepoCredentialProblem(t *testing.T) {
 		{"https://example.test/org/nvke.git#", "fragment"},
 		{"https://user:pa/ss@example.test/org/nvke.git", "parses"},
 		{"https://example.test:bad/org/nvke.git", "parses"},
+		{"//user:synthetic@example.test/org/nvke.git", "userinfo"},
+		{"//example.test/org/nvke.git?token=synthetic", "query"},
+		{"https::https://user:synthetic@example.test/org/nvke.git", "hierarchical"},
+		{"git::https://example.test/org/nvke.git", "hierarchical"},
 		{"synthetic@example.test:org/nvke.git", "scp-style"},
 		{"user:synthetic@example.test:org/nvke.git", "scp-style"},
 	}
@@ -919,6 +927,55 @@ func TestRepoCredentialProblem(t *testing.T) {
 			}
 			if strings.Contains(got, "synthetic") {
 				t.Fatalf("reason %q repeats the value", got)
+			}
+		})
+	}
+}
+
+// Encode is where a plan is serialized, so a test origin repository that can
+// carry a credential stops there with a coded error that does not repeat it, and
+// the values that stay valid still encode.
+func TestPlanEncodeRefusesACredentialInATestOriginRepository(t *testing.T) {
+	embedded, err := NewPlannerPlan("p", map[string]string{"k": "v"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := func(repo string) Plan {
+		target := runnable("p", "e2e/a")
+		target.Inputs.TestOrigin = &TestOrigin{Repo: repo, Commit: strings.Repeat("c", 40), TreeHash: strings.Repeat("d", 40)}
+		return Plan{
+			SchemaVersion: SchemaVersion, QualificationAuthority: AuthorityNone,
+			Release:      ReleaseRef{Reference: reference},
+			Targets:      []Target{target},
+			PlannerPlans: []PlannerPlan{embedded},
+		}
+	}
+	for _, repo := range []string{
+		"https://user:synthetic@example.test/nvke.git",
+		"https://example.test/nvke.git?token=synthetic",
+		"https://example.test/nvke.git#synthetic",
+		"https://user:pa/ss@example.test/nvke.git",
+		"//user:synthetic@example.test/nvke.git",
+		"https::https://user:synthetic@example.test/nvke.git",
+		"synthetic@example.test:org/nvke.git",
+	} {
+		t.Run(repo, func(t *testing.T) {
+			raw, err := plan(repo).Encode()
+			if err == nil || codeOf(t, err) != e.CodeUsage {
+				t.Fatalf("Encode = %v, want code %s", err, e.CodeUsage)
+			}
+			if raw != nil {
+				t.Fatalf("Encode returned %d bytes with its error", len(raw))
+			}
+			if strings.Contains(err.Error(), "synthetic") || strings.Contains(err.Error(), "pa/ss") {
+				t.Fatalf("err = %v, which repeats a credential-shaped value", err)
+			}
+		})
+	}
+	for _, repo := range []string{"https://example.test/nvke.git", "git@example.test:org/nvke.git", "/tmp/local/repo", "tmp@v1/repo"} {
+		t.Run("valid "+repo, func(t *testing.T) {
+			if _, err := plan(repo).Encode(); err != nil {
+				t.Fatalf("Encode(%q) = %v, want a plan", repo, err)
 			}
 		})
 	}

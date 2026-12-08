@@ -208,10 +208,12 @@ with a host and no credentials, query or fragment, and a release component serve
 `payloadDigest` of its raw bytes from the release's signed metadata, which a job checks the bytes it fetches against.
 The plan also holds a release component to the release it was given. A component that supplies a reference or a payload
 digest names exactly one output, carries that output's payload digest (and may leave it out only when the output
-records none), and carries a version, when it has one, that the release's outputs or sources record. A component that
-supplies neither, such as a version read from a source's tag, still carries a version the release records. A test
-origin repository carries no credentials: a URL must parse and have no userinfo, query or fragment, and a value with no
-scheme is a local path or an scp-style address whose user is `git`. The origin matches a source the release records, by
+records none), and carries a version, when it has one, that sources of that output record. A component that supplies
+neither, such as a version read from a source's tag, carries a version that some output or source of the release
+records. A test origin repository carries no credentials: a URL or a network-path reference that starts with two
+slashes must parse, be hierarchical (a Git remote-helper address such as `https::https://host/path` is refused), and
+have no userinfo, query or fragment, and a value with no scheme is a local path or, when a colon ends its first
+segment, an scp-style address whose user is `git`. The origin matches a source the release records, by
 tag only when the origin supplies one, and when it names a release component, a source of what that component names by
 reference, payload digest or version. A version that outputs built from different sources share names no single
 source, and the refusal says so. Which origin a value carries is each planner's rule. The `nvke-qualify` planner holds these. A url a person supplies

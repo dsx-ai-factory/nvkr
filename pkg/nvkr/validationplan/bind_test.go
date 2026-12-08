@@ -29,6 +29,10 @@ func TestBuildHoldsReleaseValuesToTheOutputsTheyName(t *testing.T) {
 		// records and once at another.
 		sourceAt(repoA, "cli/v8.0.0", "f", "d"),
 		sourceAt(repoA, "cli/v9.0.0", "e", "d"),
+		// One version that two release-level sources record at different commits,
+		// with no output recording it.
+		sourceAt(repoA, "cli/v10.0.0", "e", "d"),
+		sourceAt(repoA, "cli/v10.0.0", "f", "d"),
 	}, Outputs: []Output{
 		{Name: "a", Reference: refA, PayloadDigest: hex("3"), Version: "cli/v1.0.0", Sources: []BuiltSource{source("cli/v1.0.0", "c")}},
 		{Name: "b", Reference: refB, PayloadDigest: hex("4"), Version: "cli/v2.0.0", Sources: []BuiltSource{source("cli/v2.0.0", "b")}},
@@ -153,6 +157,13 @@ func TestBuildHoldsReleaseValuesToTheOutputsTheyName(t *testing.T) {
 			o.Component = "cli"
 			t.Inputs.TestOrigin = &o
 		}, e.CodeVerifyFailed},
+		{"a version-only component that only release-level sources record at different commits", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Version: "v10.0.0"}
+			o := origin
+			o.Commit = strings.Repeat("e", 40)
+			o.Component = "cli"
+			t.Inputs.TestOrigin = &o
+		}, e.CodeVerifyFailed},
 		{"a version-only component whose release-level source agrees with its output's", func(t *Target) {
 			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Version: "v9.0.0"}
 			o := origin
@@ -196,6 +207,16 @@ func TestBuildHoldsReleaseValuesToTheOutputsTheyName(t *testing.T) {
 			o.Repo = "synthetic-token@example.test:org/nvke.git"
 			t.Inputs.TestOrigin = &o
 		}, e.CodeUsage},
+		{"a test origin whose repository is a network-path reference with userinfo", func(t *Target) {
+			o := origin
+			o.Repo = "//user:synthetic@example.test/nvke.git"
+			t.Inputs.TestOrigin = &o
+		}, e.CodeUsage},
+		{"a test origin whose repository is a Git remote-helper address with userinfo", func(t *Target) {
+			o := origin
+			o.Repo = "https::https://user:synthetic@example.test/nvke.git"
+			t.Inputs.TestOrigin = &o
+		}, e.CodeUsage},
 		{"a test origin at a commit the release does not record", func(t *Target) {
 			o := origin
 			o.Commit = strings.Repeat("9", 40)
@@ -209,15 +230,18 @@ func TestBuildHoldsReleaseValuesToTheOutputsTheyName(t *testing.T) {
 	}
 	// What a refusal says, for the rows where the reason is the point.
 	msgs := map[string]string{
-		"a reference of one output with the version of another":                         "version",
-		"a version-only component that unrelated outputs at different commits share":    "different sources",
-		"a version-only component recorded for one commit in two repositories":          "different sources",
-		"a version-only component recorded for one commit at two trees":                 "different sources",
-		"a version-only component whose release-level source differs from its output's": "different sources",
-		"a test origin whose repository carries a token in its query":                   "query",
-		"a test origin whose repository carries a token in its fragment":                "fragment",
-		"a test origin whose repository is a URL that does not parse":                   "parses",
-		"a test origin whose scp-style repository names a user other than git":          "scp-style",
+		"a reference of one output with the version of another":                                "version",
+		"a version-only component that unrelated outputs at different commits share":           "different sources, so no source can be held to the component. Name the output that built it",
+		"a version-only component recorded for one commit in two repositories":                 "different sources",
+		"a version-only component recorded for one commit at two trees":                        "different sources",
+		"a version-only component whose release-level source differs from its output's":        "different sources",
+		"a test origin whose repository carries a token in its query":                          "query",
+		"a test origin whose repository carries a token in its fragment":                       "fragment",
+		"a test origin whose repository is a URL that does not parse":                          "parses",
+		"a test origin whose scp-style repository names a user other than git":                 "scp-style",
+		"a version-only component that only release-level sources record at different commits": "release's own sources",
+		"a test origin whose repository is a network-path reference with userinfo":             "userinfo",
+		"a test origin whose repository is a Git remote-helper address with userinfo":          "hierarchical",
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
