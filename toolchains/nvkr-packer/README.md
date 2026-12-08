@@ -141,7 +141,9 @@ The runtime catalog's explicit BuildKit arguments and the local build helper bot
 `toolchain.lock.json` (and `nightly-packer.lock.json` for the nightly Packer/plugin pair).
 When changing locks or Dockerfile sources, update those authored arguments, advance the runtime
 source pin, and regenerate the dependent Plans together. The catalog contract test checks arguments,
-platform and OCI output; a matching test against checkout files alone does not advance the source pin.
+platform and OCI output. `TestRuntimeSourcePinMatchesCheckout` also compares the Dockerfile and both
+locks byte-for-byte with the selected source commit and fails on drift. It uses local Git objects
+when available; shallow checkouts need public source access for a bounded fetch into test scratch.
 Review the source diff at the selected commit before accepting the generated identities.
 The former scheduled native-image refresh is retired. Dependency and vulnerability review must
 continue through normal source-lock maintenance: review Go, upstream tool archives and Ubuntu

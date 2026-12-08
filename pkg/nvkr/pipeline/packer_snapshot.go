@@ -27,7 +27,7 @@ func (artifact *PackerArtifact) snapshotHeldContext(ctx context.Context, maxByte
 		return nil, e.New(e.CodeUsage, "snapshotting requires a collected artifact and positive byte budget")
 	}
 	if err := lockProducerOwner(ctx, &artifact.mu); err != nil {
-		return nil, e.Wrap(e.CodeTimeout, err, "waiting to snapshot the collected Packer artifact")
+		return nil, err
 	}
 	defer artifact.mu.Unlock()
 	if artifact.file == nil {

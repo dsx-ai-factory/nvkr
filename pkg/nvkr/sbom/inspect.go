@@ -257,7 +257,7 @@ func inspectHeldDependencies(ctx context.Context, subject *heldfile.File, kind s
 	if kind == "oci-image" {
 		source = "oci-archive:" + childPath
 	}
-	var output, diagnostic boundedScanBuffer
+	var output, diagnostic cyclonedx.ScanBuffer
 	// Syft's file resolver canonicalizes symlinks and cannot resolve a deleted
 	// memfd name. Give only file scans a private read-only copy of the held bytes,
 	// then recheck it before accepting the inventory. OCI scans use the held FD.
@@ -341,5 +341,3 @@ func inspectHeldDependencies(ctx context.Context, subject *heldfile.File, kind s
 	}
 	return result, nil
 }
-
-type boundedScanBuffer = cyclonedx.ScanBuffer

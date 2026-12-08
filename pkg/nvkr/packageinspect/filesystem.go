@@ -113,23 +113,10 @@ func filesystemArchiveDigest(ctx context.Context, file *os.File) (string, error)
 	return "sha256:" + hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-func filesystemFiles(ctx context.Context, file *os.File, maxBytes int64) (int, error) {
-	count, err := filesystemFileInventory(ctx, file, maxBytes)
-	if err != nil {
-		return 0, err
-	}
-	if count == 0 {
-		return 0, e.New(e.CodeProvenanceMissing, "filesystem inspection returned no files")
-	}
-	return count, nil
-}
+const maxFilesystemMembers = 200000
 
 // Validate Debian data exports without retaining a second inventory or hashing
 // every member. Only the package reader may pair empty data with its metadata.
-func filesystemFileInventory(ctx context.Context, file *os.File, maxBytes int64) (int, error) {
-	return validateFilesystemMembers(ctx, file, maxBytes, 200000)
-}
-
 func validateFilesystemMembers(ctx context.Context, file *os.File, maxBytes int64, maxFiles int) (int, error) {
 	if ctx == nil || file == nil || maxBytes <= 0 || maxFiles <= 0 {
 		return 0, e.New(e.CodeEngineCapability, "filesystem inventory requires context, archive and byte/member budgets")

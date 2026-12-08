@@ -361,6 +361,8 @@ This maintained lane retains its explicit scoped accounts; the adopter platform-
 separate migration step.
 
 Packer runtimes are built and loaded inside each disk job; they need no private runtime-package reader.
+Configure repository secret `NVKR_REGISTRY_READ` and variable `NVKR_REGISTRY_READ_USER` for the
+private smoke images used by `nvkr-dev-smoke.yml`; development output credentials do not replace that reader.
 Source-fetch/catalog-validation steps read the public repositories anonymously. If another selected
 execution image uses a private root, configure the Environment's scoped reader as described in
 [execution image access](docs/generate-pipeline.md#declare-execution-image-access).

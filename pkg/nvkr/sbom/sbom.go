@@ -184,7 +184,7 @@ func (ix *Index) Validate() error {
 	}
 	previous := ""
 	for i, entry := range ix.Entries {
-		if !canonicalText(entry.Artifact) {
+		if !cyclonedx.CanonicalText(entry.Artifact) {
 			return e.New(e.CodeInvalidCatalog, "SBOM index entry %d has a non-canonical artifact name", i)
 		}
 		if i > 0 && entry.Artifact <= previous {
@@ -451,7 +451,7 @@ func metadataBindings(properties []Property) (string, string, error) {
 	if !canonical.IsDigest(buildDigest) {
 		return "", "", e.New(e.CodeUnverifiedRef, "SBOM metadata has no exact build digest")
 	}
-	if artifact != "" && !canonicalText(artifact) {
+	if artifact != "" && !cyclonedx.CanonicalText(artifact) {
 		return "", "", e.New(e.CodeInvalidCatalog, "SBOM metadata has a non-canonical artifact binding")
 	}
 	return buildDigest, artifact, nil

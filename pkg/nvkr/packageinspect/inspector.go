@@ -7,7 +7,6 @@ import (
 	"context"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
-	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/cyclonedx"
 )
 
 const (
@@ -24,5 +23,3 @@ func validateContext(ctx context.Context) error {
 	}
 	return nil
 }
-
-type boundedScanBuffer = cyclonedx.ScanBuffer

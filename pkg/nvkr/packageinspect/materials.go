@@ -71,13 +71,12 @@ func inspectMaterialArchiveBudget(ctx context.Context, subject inspectionArchive
 	if _, err := subject.WriteToContext(ctx, file); err != nil {
 		return nil, e.Wrap(e.CodeVerifyFailed, err, "copying held material archive")
 	}
-	if allowEmptyDebianPayload {
-		_, err = filesystemFileInventory(ctx, file, maxBytes)
-	} else {
-		_, err = filesystemFiles(ctx, file, maxBytes)
-	}
+	count, err := validateFilesystemMembers(ctx, file, maxBytes, maxFilesystemMembers)
 	if err != nil {
 		return nil, err
+	}
+	if count == 0 && !allowEmptyDebianPayload {
+		return nil, e.New(e.CodeProvenanceMissing, "filesystem inspection returned no files")
 	}
 	layer, err := tarball.LayerFromOpener(func() (io.ReadCloser, error) {
 		return filesystemContextReader{ctx: ctx, ReadCloser: io.NopCloser(io.NewSectionReader(subject, 0, subject.Size()))}, nil
@@ -129,7 +128,7 @@ func inspectMaterialArchiveBudget(ctx context.Context, subject inspectionArchive
 		if header.Typeflag != tar.TypeReg {
 			continue
 		}
-		archiveContent, err := probeMaterialMember(ctx, subject, section, header, min(maxBytes, budget.remaining))
+		archiveContent, err := probeMaterialMember(ctx, subject, section, header, maxBytes)
 		if err != nil {
 			return nil, err
 		}
@@ -214,7 +213,7 @@ func inspectNestedImagesBudget(ctx context.Context, subject inspectionArchive, p
 	if depth > 2 || subject == nil || subject.Size() <= 0 || maxBytes <= 0 || budget == nil {
 		return nil, e.New(e.CodeEngineCapability, "compressed material exceeds bounded recursive inspection")
 	}
-	indicated, err := probeImageArchive(ctx, io.NewSectionReader(subject, 0, subject.Size()), min(maxBytes, budget.remaining))
+	indicated, err := probeImageArchive(ctx, io.NewSectionReader(subject, 0, subject.Size()), maxBytes, maxFilesystemMembers)
 	if err != nil {
 		return nil, err
 	}
@@ -341,9 +340,6 @@ func inspectNestedImagesBudget(ctx context.Context, subject inspectionArchive, p
 // A sparse member's logical length is not a physical section length. Reject
 // that carrier before probing raw offsets; archive/tar owns header decoding.
 func probeMaterialMember(ctx context.Context, subject io.ReaderAt, section *io.SectionReader, header *tar.Header, maxBytes int64) (bool, error) {
-	if header.Typeflag == tar.TypeGNUSparse {
-		return false, e.New(e.CodeEngineCapability, "sparse material carriers are unsupported")
-	}
 	for key := range header.PAXRecords {
 		if strings.HasPrefix(key, "GNU.sparse.") {
 			return false, e.New(e.CodeEngineCapability, "sparse material carriers are unsupported")
@@ -353,7 +349,7 @@ func probeMaterialMember(ctx context.Context, subject io.ReaderAt, section *io.S
 	if err != nil {
 		return false, e.Wrap(e.CodeVerifyFailed, err, "addressing held archive member")
 	}
-	return probeImageArchive(ctx, io.NewSectionReader(subject, offset, header.Size), maxBytes)
+	return probeImageArchive(ctx, io.NewSectionReader(subject, offset, header.Size), maxBytes, maxFilesystemMembers)
 }
 
 // This streaming probe avoids full materialization and makes no inventory claim. Ordinary bytes
@@ -361,11 +357,7 @@ func probeMaterialMember(ctx context.Context, subject io.ReaderAt, section *io.S
 // Only a decoded root image marker selects image inspection; that operation
 // then holds, charges and strictly validates the complete archive. Both grammar
 // and decompression belong to the standard library and reads remain cancelable.
-func probeImageArchive(ctx context.Context, source io.Reader, maxBytes int64) (bool, error) {
-	return probeImageArchiveBounded(ctx, source, maxBytes, 200000)
-}
-
-func probeImageArchiveBounded(ctx context.Context, source io.Reader, maxBytes int64, maxHeaders int) (bool, error) {
+func probeImageArchive(ctx context.Context, source io.Reader, maxBytes int64, maxHeaders int) (bool, error) {
 	if err := validateContext(ctx); err != nil {
 		return false, err
 	}
@@ -430,7 +422,7 @@ func compressedImageMarkers(ctx context.Context, archive *generatedInspectionFil
 			}
 			return false, false, e.Wrap(e.CodeVerifyFailed, err, "decoding compressed material tar headers")
 		}
-		if count >= 200000 {
+		if count >= maxFilesystemMembers {
 			return false, false, e.New(e.CodeEngineCapability, "compressed material exceeds its entry budget")
 		}
 		var marker *bool
@@ -502,7 +494,7 @@ func inspectDebianMaterialBudget(ctx context.Context, subject *heldfile.File, pl
 	if err != nil {
 		return nil, e.Wrap(e.CodeEngineCapability, err, "addressing package archive")
 	}
-	var metadata, diagnostic boundedScanBuffer
+	var metadata, diagnostic cyclonedx.ScanBuffer
 	options := heldfile.RunOptions{Stdout: &metadata, Stderr: &diagnostic, Env: []string{"PATH=/usr/bin:/bin", "HOME=/tmp", "LC_ALL=C", "TZ=UTC"}, TerminationGrace: time.Second}
 	if err := heldfile.RunContext(ctx, tool, []string{"--show", "--showformat=${Package}\t${Version}\t${Architecture}\n", child}, options, subject); err != nil {
 		return nil, e.Wrap(e.CodeVerifyFailed, err, "reading authoritative Debian package metadata")

@@ -203,24 +203,25 @@ destination replacement are outside the retry boundary. Error reports include on
 chunk number and byte counts, keeping provider URLs and response bodies out of logs.
 
 The maintained independent-credential publication profile uses registry credentials separate from CI storage. Configure repository secret
-`NVKR_REGISTRY_READ` and variable `NVKR_REGISTRY_READ_USER` for a package reader covering release,
-toolchain and smoke-image packages. Configure secret `NVKR_REGISTRY_WRITE` and variable
+`NVKR_REGISTRY_READ` and variable `NVKR_REGISTRY_READ_USER` for a package reader covering private release,
+smoke-image and other selected private execution-image packages. Configure secret `NVKR_REGISTRY_WRITE` and variable
 `NVKR_REGISTRY_WRITE_USER` in the protected `nvkr-release` environment for publication, signing and
 qualification. Use separate accounts and tokens with read-only versus write package scopes; copying a
 write-capable PAT into the reader secret does not narrow its authority. The existing CI storage secrets
-remain unchanged. Native image access scopes its reader to manifest preflight and per-job preparation.
+remain unchanged. Private execution-image access scopes its reader to manifest preflight and per-job preparation.
 
 The repository-level `NVKR_REGISTRY_READ` secret and `NVKR_REGISTRY_READ_USER` variable are also
-required for private native toolchain and smoke-image pulls in development and
+required for private smoke-image and other selected private execution-image pulls in development and
 `github:GITHUB_TOKEN` output-publication profiles. Development output credentials do not replace this
-shared image reader. A missing reader refuses the pull; there is no workflow-token fallback.
+shared image reader. Packer runtimes built inside disk jobs need no private runtime-package reader.
+A missing reader refuses a selected private pull; there is no workflow-token fallback.
 The entry workflow passes both reader values explicitly into composite actions, scoped to preflight
 and preparation. After final Plan validation or refresh, separate jobs check exact manifests and image
 configs on each selected runner placement before producers can start. These point-in-time observations
 download no layers and do not replace per-job pulls or runtime byte/platform checks. A failed reader
 check stops producer fan-out; source and publication credentials are never fallback readers.
 
-The following checklist applies to private CI-storage, toolchain and smoke-image packages, and to release
+The following checklist applies to private CI-storage, execution-image and smoke-image packages, and to release
 destinations using the independent-credential publication profile. For `github:GITHUB_TOKEN` release
 destinations, follow [platform-token destination setup](#platform-token-destination-setup) instead:
 that profile requires the publishing-repository connection and a **Write** Actions grant.
@@ -399,7 +400,7 @@ worker and selected-platform matrix (ADR-21).
 
 The accepted [destination-staging decision](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0020-artifact-publication-and-target-configuration.md#destination-staging-and-release-by-reference)
 defines the adopter default using the publishing repository's GHCR namespace and job tokens, with no configured
-publication secrets. Private native toolchain and smoke-image pulls still require the independent image reader
+publication secrets. Private smoke-image and other selected private execution-image pulls still require the independent image reader
 described above. Select `publication.credentialRef: github:GITHUB_TOKEN` and a `publication.repositoryPrefix`
 at or beneath `ghcr.io/<owner>/<publishing-repository>`. Packages are published beneath that prefix.
 This profile is admitted for the existing hosted publisher;

@@ -7,6 +7,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/buildgraph"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/cyclonedx"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/target"
 )
@@ -24,7 +25,7 @@ type RuntimeToolchain struct {
 func runtimeToolchainProperties(res *buildgraph.Resolved, runtimes []RuntimeToolchain) (map[string][]Property, error) {
 	props := make(map[string][]Property, len(runtimes))
 	for _, runtime := range runtimes {
-		if !canonicalText(runtime.Producer.Component) || !canonical.IsDigest(runtime.Producer.BuildDigest) ||
+		if !cyclonedx.CanonicalText(runtime.Producer.Component) || !canonical.IsDigest(runtime.Producer.BuildDigest) ||
 			!canonical.IsDigest(runtime.ManifestDigest) || !canonical.IsDigest(runtime.ConfigDigest) {
 			return nil, e.New(e.CodeVerifyFailed, "SBOM runtime toolchain lacks exact producer and image identities")
 		}

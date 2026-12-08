@@ -80,7 +80,7 @@ func TestFilesystemInventoryBoundsLogicalSparseExpansion(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer file.Close()
-			files, err := filesystemFileInventory(t.Context(), file, tc.bound)
+			files, err := validateFilesystemMembers(t.Context(), file, tc.bound, maxFilesystemMembers)
 			if tc.code != "" {
 				assertDependencyCode(t, err, tc.code)
 				if files != 0 {
@@ -134,7 +134,7 @@ func TestFilesystemInventoryCancellationDuringSparseExpansion(t *testing.T) {
 	// Cancellation becomes visible during chunked reading, after the tiny physical
 	// archive has been read. A context guard below tar alone cannot observe this.
 	ctx := &cancelInventoryContext{Context: parent, remaining: 20, cancel: cancel}
-	files, err := filesystemFileInventory(ctx, file, 16<<20)
+	files, err := validateFilesystemMembers(ctx, file, 16<<20, maxFilesystemMembers)
 	assertDependencyCode(t, err, e.CodeTimeout)
 	if files != 0 || parent.Err() != context.Canceled {
 		t.Fatal("cancellation returned inventory or did not fire")

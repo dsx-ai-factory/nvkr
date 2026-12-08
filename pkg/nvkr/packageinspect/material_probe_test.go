@@ -51,7 +51,7 @@ func TestImageFormatProbeBounds(t *testing.T) {
 		{"sparse logical budget", sparseFilesystemArchive(t, 64<<10), 8192, 10, false, e.CodeEngineCapability},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			image, err := probeImageArchiveBounded(t.Context(), bytes.NewReader(tc.raw), tc.bound, tc.headers)
+			image, err := probeImageArchive(t.Context(), bytes.NewReader(tc.raw), tc.bound, tc.headers)
 			if tc.code != "" {
 				assertDependencyCode(t, err, tc.code)
 				if image {
@@ -80,4 +80,23 @@ func TestMaterialProbeRejectsSparsePhysicalOffsets(t *testing.T) {
 	}
 	_, err = probeMaterialMember(t.Context(), subject, section, header, 1<<20)
 	assertDependencyCode(t, err, e.CodeEngineCapability)
+}
+
+// Siblings share the expansion budget, but recognizing an ordinary archive does
+// not expand an image. Even a preceding image that consumed the whole allowance
+// must not make the acceptance of these bytes depend on member order.
+func TestOrdinaryMaterialProbeIgnoresRemainingExpansion(t *testing.T) {
+	subject := compressedMaterialFixture(t, map[string]string{"docs": "ordinary"})
+	for _, remaining := range []int64{0, 1, 1 << 20} {
+		budget := &materialInspectionBudget{remaining: remaining}
+		inspection, err := inspectNestedImagesBudget(t.Context(), subject, "linux/amd64", Scanner{}, 1<<20, 0, budget)
+		if err != nil || inspection != nil || budget.remaining != remaining || budget.members != 0 || budget.images != 0 {
+			t.Fatalf("ordinary archive with remaining=%d: inspection=%v budget=%+v err=%v", remaining, inspection, budget, err)
+		}
+	}
+	inspection, err := inspectNestedImagesBudget(t.Context(), compressedDockerFixture(t), "linux/amd64", Scanner{}, 1<<20, 0, &materialInspectionBudget{})
+	assertDependencyCode(t, err, e.CodeEngineCapability)
+	if inspection != nil || !strings.Contains(err.Error(), "cumulative expansion budget") {
+		t.Fatalf("image expansion escaped the exhausted budget: %v", err)
+	}
 }

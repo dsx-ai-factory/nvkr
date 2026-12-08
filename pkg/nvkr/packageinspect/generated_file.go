@@ -15,6 +15,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/cyclonedx"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 )
 
@@ -140,7 +141,7 @@ func inspectGeneratedDependencies(ctx context.Context, subject *generatedInspect
 	if err := os.WriteFile(configuration, []byte("{}\n"), 0o600); err != nil {
 		return DependencyInventory{}, e.Wrap(e.CodeInternal, err, "creating isolated generated transport scanner configuration")
 	}
-	var output, diagnostic boundedScanBuffer
+	var output, diagnostic cyclonedx.ScanBuffer
 	err = heldfile.RunContext(ctx, executable, []string{"scan", "docker-archive:" + filepath.Join(subject.workspace, "subject"), "--output", "syft-json", "--config", configuration, "--select-catalogers", "+deb-archive-cataloger"}, heldfile.RunOptions{
 		Stdout: &output, Stderr: &diagnostic, Dir: subject.workspace, TerminationGrace: time.Second,
 		Env: []string{"PATH=/usr/bin:/bin", "HOME=" + subject.workspace, "TMPDIR=" + subject.workspace, "LC_ALL=C", "TZ=UTC", "SYFT_CHECK_FOR_APP_UPDATE=false", "SYFT_GOLANG_SEARCH_REMOTE_LICENSES=false", "SYFT_JAVA_USE_NETWORK=false"},
