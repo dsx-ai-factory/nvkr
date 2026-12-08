@@ -338,6 +338,7 @@ func TestSourceFetchChildEnvironmentContainsOnlySelectedSourceConfiguration(t *t
 				t.Fatal(err)
 			}
 			allowed["PATH"], allowed["LC_ALL"] = selectedPath, "C"
+			allowed["GIT_ATTR_NOSYSTEM"] = "1"
 			if private {
 				allowed[sourceTokenEnv] = "test-only-synthetic-token"
 			}

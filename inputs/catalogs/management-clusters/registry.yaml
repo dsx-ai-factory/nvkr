@@ -1,0 +1,235 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+---
+apiVersion: nvkr.dev/catalog/v3
+kind: SourceBuildRegistry
+metadata:
+  name: management-clusters
+  description: Management-cluster recipe inputs and the native AICR release tool.
+sources:
+  management-aicr:
+    repo: https://github.com/NVIDIA/aicr
+    constraint: v1.4.0
+    tool:
+      format: tar-gzip
+      platforms:
+      - linux/amd64
+      - linux/arm64
+      executablePath: aicr
+      url: https://github.com/NVIDIA/aicr/releases/download/{{.Tag}}/aicr_{{.Version}}_{{.OS}}_{{.Arch}}.tar.gz
+  management-runtime:
+    repo: https://github.com/dsx-ai-factory/nvkr
+components:
+  management-aicr-runtime:
+    fromSource: true
+    source: management-runtime
+    builderType: buildkit-rootless
+    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    outputType: oci-image
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    writeDir: out
+    artifactPath: out/management-runtime.oci.tar
+    buildCommand:
+    - sh
+    - -euc
+    - |
+      buildctl-daemonless.sh build --frontend dockerfile.v0 \
+        --local context=/src --local dockerfile=/src/toolchains/management-runtime \
+        --opt 'platform=linux/{{.Arch}}' \
+        --opt 'build-arg:GOLANG_IMAGE=docker.io/library/golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b' \
+        --output type=oci,dest=/src/out/management-runtime.oci.tar,oci-mediatypes=true
+  management-aicr:
+    source: management-aicr
+    outputType: host-package
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    prebuilt:
+      releaseExecutable: true
+      evidence:
+        none: true
+  management-inventory-amd64:
+    builderType: release-inventory
+    schema: aicr-inventory-v1
+    bindings: recipes/artifacts/bindings.yaml
+    platforms:
+    - linux/amd64
+    outputType: file
+    artifactPath: inventory.yaml
+    materials:
+      capnico-chart: capnico-chart
+      capnico-controller: capnico-controller
+      cert-manager: cert-manager
+      cert-manager-acmesolver-image: cert-manager-acmesolver-image
+      cert-manager-cainjector-image: cert-manager-cainjector-image
+      cert-manager-controller-image: cert-manager-controller-image
+      cert-manager-startupapicheck-image: cert-manager-startupapicheck-image
+      cert-manager-webhook-image: cert-manager-webhook-image
+      controller-chart: controller-chart
+      controller-profiles: controller-profiles
+      csi-node-driver-registrar-image: csi-node-driver-registrar-image
+      nktp: management-nktp
+      nktp-collector-image: management-nktp-collector-image
+      nktp-kube-state-metrics-image: management-nktp-kube-state-metrics-image
+      nktp-kubectl-image: management-nktp-kubectl-image
+      nktp-lgtm-image: management-nktp-lgtm-image
+      nktp-metrics-server-image: management-nktp-metrics-server-image
+      nktp-node-exporter-image: management-nktp-node-exporter-image
+      nktp-operator-image: management-nktp-operator-image
+      nktp-target-allocator-image: management-nktp-target-allocator-image
+      nvke-controller: nvke-controller
+      postgresql: postgresql
+      postgresql-image: postgresql-image
+      spiffe-csi-image: spiffe-csi-image
+      spire: spire
+      spire-agent-image: spire-agent-image
+      spire-bash-image: spire-bash-image
+      spire-controller-manager-image: spire-controller-manager-image
+      spire-crds: spire-crds
+      spire-oidc-image: spire-oidc-image
+      spire-server-image: spire-server-image
+      spire-test-busybox-image: spire-test-busybox-image
+      spire-test-step-image: spire-test-step-image
+      spire-test-toolkit-image: spire-test-toolkit-image
+      spire-tpm-server-image: spire-tpm-server-image
+      temporal: temporal
+      temporal-admin-tools-image: temporal-admin-tools-image
+      temporal-server-image: temporal-server-image
+      temporal-ui-image: temporal-ui-image
+  site-capnico-recipe-amd64:
+    builderType: pinned-tool
+    tool: management-aicr
+    toolchainTool: management-runtime-amd64
+    platforms: &1
+    - linux/amd64
+    files: &2
+    - recipes
+    - configs/site-capnico.yaml
+    materials:
+      recipes/artifacts/inventory.yaml: management-inventory-amd64
+    outputType: file
+    artifactPath: recipe.yaml
+    toolArgs:
+    - recipe
+    - "--config"
+    - '{{.File "configs/site-capnico.yaml"}}'
+    - "--data"
+    - '{{.File "recipes"}}'
+    - "--external-only"
+    - "--output"
+    - "{{.Output}}/recipe.yaml"
+  site-capnico-amd64:
+    builderType: pinned-tool
+    tool: management-aicr
+    toolchainTool: management-runtime-amd64
+    platforms: *1
+    files: *2
+    materials:
+      recipes/artifacts/inventory.yaml: management-inventory-amd64
+      recipe.yaml: site-capnico-recipe-amd64
+    outputType: oci-layout
+    toolArgs:
+    - bundle
+    - "--config"
+    - '{{.File "configs/site-capnico.yaml"}}'
+    - "--data"
+    - '{{.File "recipes"}}'
+    - "--external-only"
+    - "--recipe"
+    - '{{.Material "recipe.yaml"}}'
+    - "--output"
+    - oci-layout:{{.Output}}
+  management-inventory-arm64:
+    builderType: release-inventory
+    schema: aicr-inventory-v1
+    bindings: recipes/artifacts/bindings.yaml
+    platforms:
+    - linux/arm64
+    outputType: file
+    artifactPath: inventory.yaml
+    materials:
+      capnico-chart: capnico-chart
+      capnico-controller: capnico-controller
+      cert-manager: cert-manager
+      cert-manager-acmesolver-image: cert-manager-acmesolver-image
+      cert-manager-cainjector-image: cert-manager-cainjector-image
+      cert-manager-controller-image: cert-manager-controller-image
+      cert-manager-startupapicheck-image: cert-manager-startupapicheck-image
+      cert-manager-webhook-image: cert-manager-webhook-image
+      controller-chart: controller-chart
+      controller-profiles: controller-profiles
+      csi-node-driver-registrar-image: csi-node-driver-registrar-image
+      nktp: management-nktp
+      nktp-collector-image: management-nktp-collector-image
+      nktp-kube-state-metrics-image: management-nktp-kube-state-metrics-image
+      nktp-kubectl-image: management-nktp-kubectl-image
+      nktp-lgtm-image: management-nktp-lgtm-image
+      nktp-metrics-server-image: management-nktp-metrics-server-image
+      nktp-node-exporter-image: management-nktp-node-exporter-image
+      nktp-operator-image: management-nktp-operator-image
+      nktp-target-allocator-image: management-nktp-target-allocator-image
+      nvke-controller: nvke-controller
+      postgresql: postgresql
+      postgresql-image: postgresql-image
+      spiffe-csi-image: spiffe-csi-image
+      spire: spire
+      spire-agent-image: spire-agent-image
+      spire-bash-image: spire-bash-image
+      spire-controller-manager-image: spire-controller-manager-image
+      spire-crds: spire-crds
+      spire-oidc-image: spire-oidc-image
+      spire-server-image: spire-server-image
+      spire-test-busybox-image: spire-test-busybox-image
+      spire-test-step-image: spire-test-step-image
+      spire-test-toolkit-image: spire-test-toolkit-image
+      spire-tpm-server-image: spire-tpm-server-image
+      temporal: temporal
+      temporal-admin-tools-image: temporal-admin-tools-image
+      temporal-server-image: temporal-server-image
+      temporal-ui-image: temporal-ui-image
+  site-capnico-recipe-arm64:
+    builderType: pinned-tool
+    tool: management-aicr
+    toolchainTool: management-runtime-arm64
+    platforms: &3
+    - linux/arm64
+    files: &4
+    - recipes
+    - configs/site-capnico.yaml
+    materials:
+      recipes/artifacts/inventory.yaml: management-inventory-arm64
+    outputType: file
+    artifactPath: recipe.yaml
+    toolArgs:
+    - recipe
+    - "--config"
+    - '{{.File "configs/site-capnico.yaml"}}'
+    - "--data"
+    - '{{.File "recipes"}}'
+    - "--external-only"
+    - "--output"
+    - "{{.Output}}/recipe.yaml"
+  site-capnico-arm64:
+    builderType: pinned-tool
+    tool: management-aicr
+    toolchainTool: management-runtime-arm64
+    platforms: *3
+    files: *4
+    materials:
+      recipes/artifacts/inventory.yaml: management-inventory-arm64
+      recipe.yaml: site-capnico-recipe-arm64
+    outputType: oci-layout
+    toolArgs:
+    - bundle
+    - "--config"
+    - '{{.File "configs/site-capnico.yaml"}}'
+    - "--data"
+    - '{{.File "recipes"}}'
+    - "--external-only"
+    - "--recipe"
+    - '{{.Material "recipe.yaml"}}'
+    - "--output"
+    - oci-layout:{{.Output}}

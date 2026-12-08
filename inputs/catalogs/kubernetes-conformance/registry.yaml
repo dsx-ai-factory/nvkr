@@ -39,6 +39,15 @@ components:
         none: true
       image: registry.k8s.io/conformance@sha256:5f1834bee8c1ebea061b46a567de66975e028cfe4476ca8b9226654c9338a11d
     source: kubernetes-conformance-images-1.36
+  conformance-image-1-37:
+    outputType: oci-image
+    platforms:
+    - linux/arm64
+    prebuilt:
+      evidence:
+        none: true
+      image: registry.k8s.io/conformance@sha256:d503a15722ea23662c482b72ce01ee6e9efec1e8b9c2d3834aa0c51bb2d0832a
+    source: kubernetes-conformance-images-1.37
   hydrophone:
     artifactPath: nvkr-output/hydrophone
     buildCommand:
@@ -135,4 +144,7 @@ sources:
     repo: https://github.com/kubernetes/kubernetes
   kubernetes-conformance-images-1.36:
     constraint: 1.36.3
+    repo: https://github.com/kubernetes/kubernetes
+  kubernetes-conformance-images-1.37:
+    constraint: 1.37.2
     repo: https://github.com/kubernetes/kubernetes

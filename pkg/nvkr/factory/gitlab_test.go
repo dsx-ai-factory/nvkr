@@ -268,8 +268,10 @@ func TestGitLabBundleCustodyAndTampering(t *testing.T) {
 		t.Fatal(err)
 	}
 	packed := mustCanonicalPlan(t, plan)
-	if len(bundle.Files) != 2 || !bytes.Equal(bundle.Files[GitLabPlanPath], packed) {
-		t.Fatal("GitLab bundle did not retain its exact packed Plan and workflow")
+	_, expanded, err := decodePackedPlan(t.Context(), bundle.Files[GitLabPlanPath])
+	if err != nil || len(bundle.Files) != 2 || !bytes.Equal(expanded, packed) ||
+		!bytes.Contains(bundle.Files[GitLabPlanPath], []byte(`"storage":"nvkr-plan-packed-v1"`)) {
+		t.Fatal("GitLab carrier did not retain its exact Plan and workflow", err)
 	}
 	for member := range bundle.Files {
 		if isPlanStorePath(member) {

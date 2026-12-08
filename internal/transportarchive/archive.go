@@ -19,6 +19,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -321,8 +322,8 @@ func enumerateTransportEntriesWithSeed(ctx context.Context, root *os.File, bases
 		case "directory", "file":
 			entry.info = inspected.Info
 		case "symlink":
-			if !safeSymlinkWithin(filepath.ToSlash(filepath.Dir(relative)), inspected.Target, base) {
-				return fmt.Errorf("transport symlink %s escapes member root %s", relative, base)
+			if !securepath.ValidSourceSymlinkText(inspected.Target) {
+				return fmt.Errorf("transport symlink %s has invalid link text", relative)
 			}
 			entry.info = transportSymlinkInfo{
 				name: filepath.Base(filepath.FromSlash(relative)),
@@ -740,7 +741,7 @@ func DetectAndUnpackChartRoot(ctx context.Context, archive, root string) (string
 // trailing carrier bytes, and matched against a stable rehash of the held source
 // before publication; extraction never needs a second full archive on disk.
 // Traversal, hard links, devices, duplicate entries,
-// escaping symlinks, missing roots, and destination overwrite all fail closed.
+// symlinked parents, missing roots, and destination overwrite all fail closed.
 // The carrier must be plain tar; a gzip-compressed carrier fails closed here
 // (see DetectAndUnpackChartRoot for the one caller that needs compression).
 func Unpack(ctx context.Context, archive, root string, allowed []string) error {
@@ -948,12 +949,29 @@ func unpackSource(ctx context.Context, file io.Reader, rootAbs string, cleanAllo
 				return e.New(e.CodeVerifyFailed, "transport file %s is truncated", name)
 			}
 		case tar.TypeSymlink:
-			base := containingTransportRoot(name, cleanAllowed)
-			if !safeSymlinkWithin(filepath.ToSlash(filepath.Dir(name)), header.Linkname, base) {
-				return e.New(e.CodeVerifyFailed, "transport symlink %s escapes member root %s", name, base)
+			if !securepath.ValidSourceSymlinkText(header.Linkname) {
+				return e.New(e.CodeVerifyFailed, "transport symlink %s has invalid link text", name)
+			}
+			// Chart extraction admits content to Helm's file readers, rather than
+			// carrying inert source bytes. Retain its confined-target contract.
+			if allowCompressed && !chartSymlinkWithin(filepath.ToSlash(filepath.Dir(name)), header.Linkname, containingTransportRoot(name, cleanAllowed)) {
+				return e.New(e.CodeVerifyFailed, "chart symlink %s escapes its chart root", name)
 			}
 			if err := stageRoot.Symlink(header.Linkname, filepath.FromSlash(name)); err != nil {
 				return e.Wrap(e.CodeVerifyFailed, err, "creating transport symlink %s", name)
+			}
+			// Darwin filters symlink permissions through the creating umask.
+			// Restore the recorded mode through its held parent without following
+			// the target. Linux symlink permissions are fixed.
+			if runtime.GOOS == "darwin" {
+				parent, err := stageRoot.Open(filepath.Dir(filepath.FromSlash(name)))
+				if err != nil {
+					return e.Wrap(e.CodeVerifyFailed, err, "opening transport symlink parent %s", name)
+				}
+				modeErr := unix.Fchmodat(int(parent.Fd()), filepath.Base(name), uint32(header.Mode)&0o777, unix.AT_SYMLINK_NOFOLLOW)
+				if err := errors.Join(modeErr, parent.Close()); err != nil {
+					return e.Wrap(e.CodeVerifyFailed, err, "setting transport symlink mode %s", name)
+				}
 			}
 		default:
 			return e.New(e.CodeVerifyFailed, "transport path %s has forbidden tar type %d", name, header.Typeflag)
@@ -1372,8 +1390,8 @@ func containingTransportRoot(name string, roots []string) string {
 	return ""
 }
 
-func safeSymlinkWithin(parent, target, base string) bool {
-	if target == "" || filepath.IsAbs(target) || strings.ContainsRune(target, '\x00') {
+func chartSymlinkWithin(parent, target, base string) bool {
+	if !securepath.ValidSourceSymlinkText(target) || filepath.IsAbs(target) {
 		return false
 	}
 	resolved := filepath.ToSlash(filepath.Clean(filepath.Join(filepath.FromSlash(parent), target)))
