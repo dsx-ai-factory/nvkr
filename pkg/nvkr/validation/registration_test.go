@@ -8,9 +8,13 @@ package validation
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -60,6 +64,18 @@ func TestRegistrationsShippedCatalogDeterministicAndDetached(t *testing.T) {
 		strings.Join(contract.Requires.Capabilities, ",") != "docker" {
 		t.Fatalf("shipped contract registration changed: %+v", contract)
 	}
+	// Both shipped suites carry the earlier CLI result checks, each requiring its own contract package.
+	for i, want := range []string{"github.com/dsx-ai-factory/nvke/cli/cmd/nvkectl", "command-line-arguments"} {
+		if results := list[i].Results; results == nil || results.Interpreter != GoTestJSONInterpreter ||
+			results.GoTestJSON == nil || strings.Join(results.GoTestJSON.RequiredPackages, ",") != want {
+			t.Fatalf("%s results not interpreted by %s requiring %s: %+v", list[i].ID, GoTestJSONInterpreter, want, results)
+		}
+	}
+	// The offline test container has only loopback, where these upstream tests
+	// skip; the CLI suite excludes them so skips stay fatal.
+	requireSkipsExactly(t, list[0].Command[len(list[0].Command)-1],
+		[]string{"TestBootstrapSiteOTLPFlagUnreachableNeverFailsTheCommand", "TestBootstrapSiteOTLPFlagWinsOverEnvironment"},
+		[]string{"TestBootstrapSiteOTLPFlagWinsOverEnvironmentLater", "TestBootstrapSiteOTLPFlagUnreachable", "TestBootstrapSiteOTLPFlag"})
 	before, err := canonical.Marshal(c.List())
 	if err != nil {
 		t.Fatal(err)
@@ -70,6 +86,8 @@ func TestRegistrationsShippedCatalogDeterministicAndDetached(t *testing.T) {
 	list[0].Environment["NVKECTL"] = "poison"
 	list[0].Requires.Platforms[0] = "poison"
 	list[0].Requires.Capabilities[0] = "poison"
+	list[0].Results.Interpreter = "poison"
+	list[0].Results.GoTestJSON.RequiredPackages[0] = "poison"
 	after, _ := canonical.Marshal(c.List())
 	if !bytes.Equal(before, after) {
 		t.Fatal("caller mutated loaded registrations")
@@ -204,6 +222,27 @@ func TestRegistrationFieldValidation(t *testing.T) {
 		{"timeout-zero", "timeout: 30m", "timeout: 0s"},
 		{"timeout-negative", "timeout: 30m", "timeout: -1m"},
 		{"timeout-form", "timeout: 30m", "timeout: soon"},
+		{"results-empty", "results:\n  interpreter: go-test-json/v1\n  goTestJSON:\n    requiredPackages: [command-line-arguments]\n", "results: {}\n"},
+		{"results-interpreter-missing", "  interpreter: go-test-json/v1\n", ""},
+		{"results-interpreter-unknown", "interpreter: go-test-json/v1", "interpreter: junit/v1"},
+		{"results-interpreter-unversioned", "interpreter: go-test-json/v1", "interpreter: go-test-json"},
+		// go-test-json/v1 needs its own settings block.
+		{"results-go-test-json-missing", "  goTestJSON:\n    requiredPackages: [command-line-arguments]\n", ""},
+		{"results-packages-missing", "  goTestJSON:\n    requiredPackages: [command-line-arguments]\n", "  goTestJSON: {}\n"},
+		// Required packages are a go-test-json/v1 setting, not a field of every interpreter.
+		{"results-packages-outside-go-test-json", "  goTestJSON:\n    requiredPackages: [command-line-arguments]\n", "  requiredPackages: [command-line-arguments]\n"},
+		{"results-packages-empty", "requiredPackages: [command-line-arguments]", "requiredPackages: []"},
+		{"results-package-empty", "requiredPackages: [command-line-arguments]", "requiredPackages: ['']"},
+		{"results-package-space", "requiredPackages: [command-line-arguments]", "requiredPackages: ['a b']"},
+		{"results-package-absolute", "requiredPackages: [command-line-arguments]", "requiredPackages: [/a/b]"},
+		{"results-package-trailing-slash", "requiredPackages: [command-line-arguments]", "requiredPackages: [a/b/]"},
+		{"results-package-empty-element", "requiredPackages: [command-line-arguments]", "requiredPackages: [a//b]"},
+		{"results-package-duplicate", "requiredPackages: [command-line-arguments]", "requiredPackages: [a, a]"},
+		// Go has no package path elements . or ..
+		{"results-package-dot-dot", "requiredPackages: [command-line-arguments]", "requiredPackages: [example.com/a/../b]"},
+		{"results-package-dot", "requiredPackages: [command-line-arguments]", "requiredPackages: [example.com/a/./b]"},
+		{"results-unknown-field", "  goTestJSON:\n", "  report: junit.xml\n  goTestJSON:\n"},
+		{"results-go-test-json-unknown-field", "    requiredPackages: [command-line-arguments]\n", "    requiredPackages: [command-line-arguments]\n    report: junit.xml\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := shippedContract(t)
@@ -232,6 +271,11 @@ func TestRegistrationOptionalFields(t *testing.T) {
 		{"empty-literal-environment", "${inputs.executable.path}", "''"},
 		{"embedded-reference", "${inputs.executable.path}", "path=${inputs.executable.path};v=${inputs.executable.version}"},
 		{"command-reference", "  - --no-print-directory\n", "  - ${inputs.executable.path}\n"},
+		// Without results, the verdict follows the process outcome.
+		{"no-results", "results:\n  interpreter: go-test-json/v1\n  goTestJSON:\n    requiredPackages: [command-line-arguments]\n", ""},
+		{"several-required-packages", "requiredPackages: [command-line-arguments]", "requiredPackages: [command-line-arguments, example.com/a.b/c_d-e~f+g]"},
+		// Go tests a directory whose name starts with a dot under that name.
+		{"dot-prefixed-required-package", "requiredPackages: [command-line-arguments]", "requiredPackages: [example.com/.hidden, example.com/a./b]"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := shippedContract(t)
@@ -387,6 +431,7 @@ func TestRegistrationFieldBounds(t *testing.T) {
 		{"acquisition-arguments", "command: [go, mod, download]", "command: [go" + repeat(256, func(int) string { return ", x" }) + "]", "acquisition command requires"},
 		{"environment-bindings", "environment:\n", "environment:\n" + repeat(255, func(i int) string { return fmt.Sprintf("  E%d: x\n", i) }), "256 bindings"},
 		{"platforms", "platforms: [linux/amd64, linux/arm64]", "platforms: [linux/amd64, linux/arm64" + repeat(63, func(i int) string { return fmt.Sprintf(", linux/a%d", i) }) + "]", "requires.platforms"},
+		{"required-packages", "requiredPackages: [command-line-arguments]", "requiredPackages: [command-line-arguments" + repeat(64, func(i int) string { return fmt.Sprintf(", p%d", i) }) + "]", "requiredPackages"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := shippedContract(t)
@@ -409,5 +454,88 @@ func TestRegistrationEnvironmentRefusalDeterministic(t *testing.T) {
 	for range 20 {
 		_, err := LoadRegistrations(t.Context(), root)
 		catalogMessage(t, err, e.CodeUsage, `binding "A"`)
+	}
+}
+
+// withResultInterpreter registers a result interpreter for one test.
+func withResultInterpreter(t *testing.T, name string, interpreter resultInterpreter) {
+	t.Helper()
+	saved := resultInterpreters
+	resultInterpreters = maps.Clone(saved)
+	resultInterpreters[name] = interpreter
+	t.Cleanup(func() { resultInterpreters = saved })
+}
+
+// Loading accepts exactly the registered interpreters, each with only its own
+// settings, checked by that interpreter.
+func TestRegistrationResultInterpreters(t *testing.T) {
+	const goTestJSON = "  interpreter: go-test-json/v1\n  goTestJSON:\n    requiredPackages: [command-line-arguments]\n"
+	rejectSettings := errors.New("settings rejected")
+	for _, tc := range []struct {
+		name, replacement string
+		check             error
+		loads             bool
+	}{
+		{"registered-without-settings", "  interpreter: test-report/v1\n", nil, true},
+		{"another-interpreters-settings", "  interpreter: test-report/v1\n  goTestJSON:\n    requiredPackages: [command-line-arguments]\n", nil, false},
+		{"settings-check-fails", "  interpreter: test-report/v1\n", rejectSettings, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			withResultInterpreter(t, "test-report/v1", resultInterpreter{
+				check:  func(Results) error { return tc.check },
+				decide: func(context.Context, io.Reader, Results) (string, error) { return "", nil },
+			})
+			raw := shippedContract(t)
+			if !bytes.Contains(raw, []byte(goTestJSON)) {
+				t.Fatalf("fixture no longer contains %q", goTestJSON)
+			}
+			root := registrationFixture(t)
+			writeCatalogFile(t, filepath.Join(root, "nvke/nvkectl/contract.yaml"), bytes.Replace(raw, []byte(goTestJSON), []byte(tc.replacement), 1))
+			list, err := LoadRegistrations(t.Context(), root)
+			if !tc.loads {
+				catalogCode(t, err, e.CodeUsage)
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if results := list.List()[1].Results; results == nil || results.Interpreter != "test-report/v1" {
+				t.Fatalf("results %+v", results)
+			}
+		})
+	}
+}
+
+// requireSkipsExactly checks the CLI suite's last Make argument: its -skip
+// pattern, quoted for the shell and with $ doubled for Make as the upstream
+// recipe expands GO_TEST_FLAGS unquoted, excludes exactly the skipped names.
+func requireSkipsExactly(t *testing.T, argument string, skipped, selected []string) {
+	t.Helper()
+	const prefix = "GO_TEST_FLAGS=-count=1 -timeout=15m -json '-skip="
+	// Make expands a single $ before the quote to nothing, unanchoring the pattern.
+	if !strings.HasPrefix(argument, prefix) || !strings.HasSuffix(argument, ")$$'") || strings.Count(argument, "'") != 2 {
+		t.Fatalf("shipped CLI suite does not exclude its loopback-only tests: %q", argument)
+	}
+	expression := strings.ReplaceAll(strings.TrimSuffix(strings.TrimPrefix(argument, prefix), "'"), "$$", "$")
+	quoted := make([]string, len(skipped))
+	for i, name := range skipped {
+		quoted[i] = regexp.QuoteMeta(name)
+	}
+	if want := "^(" + strings.Join(quoted, "|") + ")$"; expression != want {
+		t.Fatalf("skip pattern %s, want exactly %s", expression, want)
+	}
+	pattern, err := regexp.Compile(expression)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range skipped {
+		if !pattern.MatchString(name) {
+			t.Fatalf("%s is not skipped by %s", name, pattern)
+		}
+	}
+	for _, name := range selected {
+		if pattern.MatchString(name) {
+			t.Fatalf("%s is skipped by %s", name, pattern)
+		}
 	}
 }
