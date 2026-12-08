@@ -167,15 +167,21 @@ func validateGitHubBundleFlat(ctx context.Context, plan *Plan, bundle *Generated
 		}
 	}
 	for _, export := range githubHostedReleaseExports(plan) {
-		id := githubExportJobID(export.Name)
-		want, err := githubExportJob(plan, export, actions)
+		// Step-scoped token binding cannot reduce GITHUB_TOKEN's job-wide
+		// permissions. Enforce this independently of the expected renderer.
+		if document.Jobs[githubExportJobID(export.Name)].Permissions["packages"] == "write" {
+			return e.New(e.CodeEngineCapability, "GitHub export signer must not receive package-write permission")
+		}
+		jobs, err := githubExportJobs(plan, export, actions)
 		if err != nil {
 			return err
 		}
-		if !reflect.DeepEqual(document.Jobs[id], want) {
-			return e.New(e.CodeEngineCapability, "GitHub export job %q changes its admitted interface", id)
+		for id, want := range jobs {
+			if !reflect.DeepEqual(document.Jobs[id], want) {
+				return e.New(e.CodeEngineCapability, "GitHub export job %q changes its admitted interface", id)
+			}
+			delete(document.Jobs, id)
 		}
-		delete(document.Jobs, id)
 	}
 	artifacts := make(map[string]Artifact, len(plan.Graph.Artifacts))
 	for _, artifact := range plan.Graph.Artifacts {

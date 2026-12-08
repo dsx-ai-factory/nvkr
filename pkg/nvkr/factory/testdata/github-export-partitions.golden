@@ -1074,7 +1074,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-      packages: write
+      packages: read
     runs-on: ubuntu-latest
     steps:
       - name: Check out workflow source
@@ -1174,6 +1174,102 @@ jobs:
             nvkr-export/install/install.yaml
             nvkr-export/install/install.yaml.sigstore.json
           retention-days: "7"
+    timeout-minutes: 120
+  nvkr-export-push-install:
+    environment: nvkr-release
+    if: ${{ needs.nvkr-export-install.result == 'success' && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    name: 'Push Release export: install'
+    needs: [nvkr-export-install]
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: "false"
+      - name: Provision the pinned Go bootstrap
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          cache: "false"
+          go-version-file: .go-version
+      - env:
+          GOTOOLCHAIN: local
+        name: Build export helper
+        run: |-
+          set +x +v
+          set -eu
+          if [[ "${RUNNER_TEMP:-}" != /* ]] || [ ! -d "$RUNNER_TEMP" ] || ! command -v go >/dev/null 2>&1 || ! command -v timeout >/dev/null 2>&1; then
+            printf 'NVKR-E-ENGINE-CAPABILITY: private bootstrap requires a runner temporary directory, Go and timeout\n' >&2
+            exit 29
+          fi
+          cache=$(mktemp -d "$RUNNER_TEMP/nvkr-ci-bootstrap-XXXXXXXX") || {
+            printf 'NVKR-E-BUILD-FAILED: private bootstrap acquisition, compilation or cache cleanup failed\n' >&2
+            exit 21
+          }
+          cleanup() { chmod -R u+w "$cache" && rm -rf -- "$cache"; }
+          trap 'cleanup || { printf "%s\n" "NVKR-E-BUILD-FAILED: private bootstrap acquisition, compilation or cache cleanup failed" >&2; exit 21; }' EXIT
+          canceled=0 child=''
+          cancel() { canceled=1; if [ -n "$child" ]; then kill -TERM "$child" 2>/dev/null || :; fi; }
+          trap cancel INT TERM
+          env -i PATH="$PATH" HOME="${HOME:-}" ${TMPDIR+TMPDIR="$TMPDIR"} ${GOROOT+GOROOT="$GOROOT"} \
+            CGO_ENABLED=0 GOTOOLCHAIN=local GOENV=off GOWORK=off GOCACHE="$cache/build" GOMODCACHE="$cache/modules" \
+            timeout --kill-after=5s 900s bash -eu -s -- "$cache" "$PWD/.nvkr/ci-bootstrap/nvkr-exec" '-X main.version=test -X main.commit=deadbeef' <<'SH' &
+          cache=$1 output=$2 linker=$3
+          # Keep the group leader alive until timeout escalates, even if Go exits on TERM.
+          trap 'sleep 10' INT TERM
+          download() {
+            for attempt in 1 2 3; do
+              if go mod download "$@" </dev/null > "$cache/download.json"; then cat "$cache/download.json"; return 0; fi
+            done
+            return 1
+          }
+          regular_manifest() { [ ! -L "$1" ] && [ -f "$1" ] && [ "$(wc -c < "$1")" -le 4194304 ]; }
+          mkdir "$cache/inputs" "$cache/original"
+          for name in go.mod go.sum; do
+            regular_manifest "$name"
+            cp "$name" "$cache/original/$name"
+            chmod 400 "$cache/original/$name"
+            cp "$name" "$cache/inputs/$name"
+          done
+          check_manifests() {
+            for name in go.mod go.sum; do
+              regular_manifest "$name" && regular_manifest "$cache/inputs/$name" || return 1
+              cmp "$cache/original/$name" "$name" && cmp "$cache/original/$name" "$cache/inputs/$name" || return 1
+            done
+          }
+          modfile="-modfile=$cache/inputs/go.mod"
+          download "$modfile"
+          check_manifests
+          mkdir -p "${output%/*}"
+          GOPROXY=off GOSUMDB=off go build -mod=readonly "$modfile" -trimpath -ldflags "$linker" -o "$output" ./cmd/nvkr </dev/null || exit 1
+          check_manifests
+          SH
+          child=$!
+          if [ "$canceled" -eq 1 ]; then cancel; fi
+          result=0
+          while :; do
+            wait "$child" && { result=0; break; } || result=$?
+            # A trap interrupts wait; retain caches and wait again until timeout exits.
+            if [ "$canceled" -eq 0 ] || ! kill -0 "$child" 2>/dev/null; then break; fi
+          done
+          child=''
+          if ! cleanup && ! cleanup; then result=1; fi
+          trap - EXIT
+          if [ "$canceled" -eq 1 ]; then result=143; fi
+          case "$result" in
+            0) ;;
+            124|137|143|130) printf 'NVKR-E-TIMEOUT: private bootstrap acquisition or compilation canceled or timed out\n' >&2; exit 31 ;;
+            *) printf 'NVKR-E-BUILD-FAILED: private bootstrap acquisition, compilation or cache cleanup failed\n' >&2; exit 21 ;;
+          esac
+          cp .nvkr/ci-bootstrap/nvkr-exec ./nvkr-exec
+      - id: download-release-export
+        name: Download signed export
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: nvkr-export-install-${{ github.run_attempt }}
+          path: nvkr-export/install
       - env:
           NVKR_CI_REPOSITORY_TOKEN: ${{ github.token }}
           NVKR_CREDENTIAL: ${{ secrets.GITHUB_TOKEN }}
@@ -1191,7 +1287,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-      packages: write
+      packages: read
     runs-on: ubuntu-latest
     steps:
       - name: Check out workflow source
@@ -1291,6 +1387,102 @@ jobs:
             nvkr-export/second/second.yaml
             nvkr-export/second/second.yaml.sigstore.json
           retention-days: "7"
+    timeout-minutes: 120
+  nvkr-export-push-second:
+    environment: nvkr-release
+    if: ${{ needs.nvkr-export-second.result == 'success' && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    name: 'Push Release export: second'
+    needs: [nvkr-export-second]
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: "false"
+      - name: Provision the pinned Go bootstrap
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          cache: "false"
+          go-version-file: .go-version
+      - env:
+          GOTOOLCHAIN: local
+        name: Build export helper
+        run: |-
+          set +x +v
+          set -eu
+          if [[ "${RUNNER_TEMP:-}" != /* ]] || [ ! -d "$RUNNER_TEMP" ] || ! command -v go >/dev/null 2>&1 || ! command -v timeout >/dev/null 2>&1; then
+            printf 'NVKR-E-ENGINE-CAPABILITY: private bootstrap requires a runner temporary directory, Go and timeout\n' >&2
+            exit 29
+          fi
+          cache=$(mktemp -d "$RUNNER_TEMP/nvkr-ci-bootstrap-XXXXXXXX") || {
+            printf 'NVKR-E-BUILD-FAILED: private bootstrap acquisition, compilation or cache cleanup failed\n' >&2
+            exit 21
+          }
+          cleanup() { chmod -R u+w "$cache" && rm -rf -- "$cache"; }
+          trap 'cleanup || { printf "%s\n" "NVKR-E-BUILD-FAILED: private bootstrap acquisition, compilation or cache cleanup failed" >&2; exit 21; }' EXIT
+          canceled=0 child=''
+          cancel() { canceled=1; if [ -n "$child" ]; then kill -TERM "$child" 2>/dev/null || :; fi; }
+          trap cancel INT TERM
+          env -i PATH="$PATH" HOME="${HOME:-}" ${TMPDIR+TMPDIR="$TMPDIR"} ${GOROOT+GOROOT="$GOROOT"} \
+            CGO_ENABLED=0 GOTOOLCHAIN=local GOENV=off GOWORK=off GOCACHE="$cache/build" GOMODCACHE="$cache/modules" \
+            timeout --kill-after=5s 900s bash -eu -s -- "$cache" "$PWD/.nvkr/ci-bootstrap/nvkr-exec" '-X main.version=test -X main.commit=deadbeef' <<'SH' &
+          cache=$1 output=$2 linker=$3
+          # Keep the group leader alive until timeout escalates, even if Go exits on TERM.
+          trap 'sleep 10' INT TERM
+          download() {
+            for attempt in 1 2 3; do
+              if go mod download "$@" </dev/null > "$cache/download.json"; then cat "$cache/download.json"; return 0; fi
+            done
+            return 1
+          }
+          regular_manifest() { [ ! -L "$1" ] && [ -f "$1" ] && [ "$(wc -c < "$1")" -le 4194304 ]; }
+          mkdir "$cache/inputs" "$cache/original"
+          for name in go.mod go.sum; do
+            regular_manifest "$name"
+            cp "$name" "$cache/original/$name"
+            chmod 400 "$cache/original/$name"
+            cp "$name" "$cache/inputs/$name"
+          done
+          check_manifests() {
+            for name in go.mod go.sum; do
+              regular_manifest "$name" && regular_manifest "$cache/inputs/$name" || return 1
+              cmp "$cache/original/$name" "$name" && cmp "$cache/original/$name" "$cache/inputs/$name" || return 1
+            done
+          }
+          modfile="-modfile=$cache/inputs/go.mod"
+          download "$modfile"
+          check_manifests
+          mkdir -p "${output%/*}"
+          GOPROXY=off GOSUMDB=off go build -mod=readonly "$modfile" -trimpath -ldflags "$linker" -o "$output" ./cmd/nvkr </dev/null || exit 1
+          check_manifests
+          SH
+          child=$!
+          if [ "$canceled" -eq 1 ]; then cancel; fi
+          result=0
+          while :; do
+            wait "$child" && { result=0; break; } || result=$?
+            # A trap interrupts wait; retain caches and wait again until timeout exits.
+            if [ "$canceled" -eq 0 ] || ! kill -0 "$child" 2>/dev/null; then break; fi
+          done
+          child=''
+          if ! cleanup && ! cleanup; then result=1; fi
+          trap - EXIT
+          if [ "$canceled" -eq 1 ]; then result=143; fi
+          case "$result" in
+            0) ;;
+            124|137|143|130) printf 'NVKR-E-TIMEOUT: private bootstrap acquisition or compilation canceled or timed out\n' >&2; exit 31 ;;
+            *) printf 'NVKR-E-BUILD-FAILED: private bootstrap acquisition, compilation or cache cleanup failed\n' >&2; exit 21 ;;
+          esac
+          cp .nvkr/ci-bootstrap/nvkr-exec ./nvkr-exec
+      - id: download-release-export
+        name: Download signed export
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: nvkr-export-second-${{ github.run_attempt }}
+          path: nvkr-export/second
       - env:
           NVKR_CI_REPOSITORY_TOKEN: ${{ github.token }}
           NVKR_CREDENTIAL: ${{ secrets.GITHUB_TOKEN }}

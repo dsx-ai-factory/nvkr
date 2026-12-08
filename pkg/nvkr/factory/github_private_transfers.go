@@ -501,7 +501,10 @@ func githubCIBasePermissions(plan *Plan) (map[string]map[string]string, error) {
 	}
 	permissions := map[string]map[string]string{githubFinalizerJobID: githubFinalizerPermissions(plan)}
 	for _, export := range githubHostedReleaseExports(plan) {
-		permissions[githubExportJobID(export.Name)] = githubExportPermissions(plan, export)
+		permissions[githubExportJobID(export.Name)] = githubExportPermissions(plan)
+		if githubExportSeparatePush(plan, export) {
+			permissions[githubExportPushJobID(export.Name)] = githubExportPushPermissions()
+		}
 	}
 	for _, stage := range stages {
 		permissions[stage.ID], err = githubStagePermissions(plan, stage)

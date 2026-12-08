@@ -72,7 +72,7 @@ func TestGitHubReleaseExportJobs(t *testing.T) {
 		count                            int
 		push, scoped, partitions, native bool
 	}{
-		{name: "zero"}, {name: "one", count: 1}, {name: "two", count: 2}, {name: "push", count: 1, push: true}, {name: "scoped-push", count: 1, push: true, scoped: true}, {name: "partitions", count: 2, push: true, partitions: true}, {name: "native", count: 1, native: true},
+		{name: "zero"}, {name: "one", count: 1}, {name: "two", count: 2}, {name: "push", count: 1, push: true}, {name: "scoped-push", count: 1, push: true, scoped: true}, {name: "partitions", count: 2, push: true, partitions: true}, {name: "native", count: 1, push: true, native: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, plan := publishingExportFixture(t)
@@ -143,7 +143,7 @@ func TestGitHubReleaseExportJobs(t *testing.T) {
 					}
 					jobs := githubYAMLField(document.Content[0], "jobs")
 					for _, export := range plan.Exports {
-						if githubYAMLField(jobs, githubExportJobID(export.Name)) != nil {
+						if githubYAMLField(jobs, githubExportJobID(export.Name)) != nil || githubYAMLField(jobs, githubExportPushJobID(export.Name)) != nil {
 							t.Fatal("export moved into partition worker")
 						}
 					}
@@ -181,15 +181,13 @@ func TestGitHubReleaseExportJobs(t *testing.T) {
 					t.Fatal("export receives a storage/source credential")
 				}
 				wantPackages := "read"
-				if tc.push {
-					wantPackages = "write"
-				}
 				if tc.scoped {
 					wantPackages = ""
 				}
 				if job.Permissions["packages"] != wantPackages || job.Permissions["id-token"] != "write" {
 					t.Fatal("wrong export permissions")
 				}
+				inlinePush := tc.push && tc.scoped
 				for i, step := range job.Steps {
 					if step.Env["NVKR_CREDENTIAL"] != "" && step.Name != "Verify Release and sign export" && step.Name != "Push signed export" {
 						t.Fatal("registry credential reached export setup or upload")
@@ -206,16 +204,45 @@ func TestGitHubReleaseExportJobs(t *testing.T) {
 					if strings.HasPrefix(step.Uses, "./") {
 						t.Fatal("private transfer action reached export job")
 					}
-					if step.Env[githubRepositoryTokenEnv] != "" && (!tc.push || i != len(job.Steps)-1) {
+					if step.Env[githubRepositoryTokenEnv] != "" && (!inlinePush || i != len(job.Steps)-1) {
 						t.Fatal("repository token reached non-push step")
 					}
 					for _, value := range step.Env {
-						if strings.Contains(value, "NVKR_REGISTRY_WRITE") && (!tc.push || i != len(job.Steps)-1) {
+						if strings.Contains(value, "NVKR_REGISTRY_WRITE") && (!inlinePush || i != len(job.Steps)-1) {
 							t.Fatal("writer reached non-push step")
 						}
 					}
-					if (strings.Contains(step.Run, "release-export-push")) != (tc.push && i == len(job.Steps)-1) {
+					if (strings.Contains(step.Run, "release-export-push")) != (inlinePush && i == len(job.Steps)-1) {
 						t.Fatal("push order changed")
+					}
+				}
+				push, exists := doc.Jobs[githubExportPushJobID(export.Name)]
+				if exists != (tc.push && !tc.scoped) {
+					t.Fatal("wrong separate push job admission")
+				}
+				if exists {
+					if push.Environment != githubReleaseEnvironment || !reflect.DeepEqual(push.Needs, []string{githubExportJobID(export.Name)}) ||
+						push.Permissions["packages"] != "write" || push.Permissions["id-token"] != "" || len(push.Env) != 0 {
+						t.Fatalf("wrong push authority boundary: %+v", push)
+					}
+					download := push.Steps[len(push.Steps)-2]
+					if download.ID != githubExportDownloadID || download.Uses != plan.Actions["download-artifact"].Uses() || len(download.Env) != 0 ||
+						!reflect.DeepEqual(download.With, map[string]string{"name": "nvkr-export-" + export.Name + "-${{ github.run_attempt }}", "path": "nvkr-export/" + export.Name}) {
+						t.Fatal("wrong signed export transfer")
+					}
+					for i, step := range push.Steps {
+						if strings.Contains(step.Run, "release-export-push") != (i == len(push.Steps)-1) {
+							t.Fatal("push does not follow download")
+						}
+						if i != len(push.Steps)-1 && (step.Env["NVKR_CREDENTIAL"] != "" || step.Env[githubRepositoryTokenEnv] != "") {
+							t.Fatal("writer escaped push step")
+						}
+						if step.Name == "Acquire pinned cosign" || strings.Contains(step.Run, "release-export --") {
+							t.Fatal("signing reached write job")
+						}
+					}
+					if push.Steps[len(push.Steps)-1].Env["NVKR_CREDENTIAL"] != "${{ secrets.GITHUB_TOKEN }}" {
+						t.Fatal("push lost writer")
 					}
 				}
 			}
@@ -316,6 +343,11 @@ func TestGitHubReleaseExportRenderAdmission(t *testing.T) {
 	}{
 		{"GitLab", EngineGitLab, nil}, {"Tekton", EngineTekton, nil},
 		{"keyed", EngineGitHub, func(p *Plan) { p.Environment.Signing.Mode = "keyed" }},
+		{"unseparated registry credential", EngineGitHub, func(p *Plan) {
+			target := p.Targets["release"]
+			target.CredentialRef = "github:CUSTOM_WRITER"
+			p.Targets["release"] = target
+		}},
 		{"dotted job name", EngineGitHub, func(p *Plan) { p.Exports[0].Name = "install.v1" }},
 		{"missing output reference", EngineGitHub, func(p *Plan) {
 			exp := &p.Exports[0]
@@ -432,6 +464,12 @@ func TestGitHubReleaseExportRuntimeInputs(t *testing.T) {
 			if download < 0 || install != download+1 || acquire != install+1 || sign != acquire+1 {
 				t.Fatal("export uses the Plan before installing frozen inputs")
 			}
+			push := doc.Jobs[githubExportPushJobID("install")]
+			if len(push.Steps) < 4 || push.Steps[len(push.Steps)-4].Name != "Download NVKR runtime inputs" ||
+				push.Steps[len(push.Steps)-3].Name != "Install NVKR runtime inputs" ||
+				push.Steps[len(push.Steps)-2].ID != githubExportDownloadID {
+				t.Fatal("push does not install the frozen Plan before consuming the signed export")
+			}
 			// The semantic validator must detect missing or bypassed installation.
 			for _, missing := range []bool{false, true} {
 				changed := *bundle
@@ -457,12 +495,31 @@ func TestGitHubReleaseExportRuntimeInputs(t *testing.T) {
 	}
 }
 
+func TestGitHubReleaseExportNeedsCollision(t *testing.T) {
+	for _, reverse := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reverse=%t", reverse), func(t *testing.T) {
+			_, plan := publishingExportFixture(t)
+			other := plan.Exports[0]
+			other.Name = "push-" + other.Name
+			plan.Exports = append(plan.Exports, other)
+			if reverse {
+				plan.Exports[0], plan.Exports[1] = plan.Exports[1], plan.Exports[0]
+			}
+			projection, err := githubNeedsForPlan(t.Context(), plan)
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if projection != nil {
+				t.Fatal("colliding export and push jobs returned a dependency projection")
+			}
+		})
+	}
+}
+
 func TestGitHubReleaseExportPushPrivatePinSetCredentials(t *testing.T) {
 	_, plan := publishingExportFixture(t)
 	const source = "https://github.com/example/private-pins"
 	plan.CatalogSnapshot.Sources["private-pins"] = catalog.Source{Repo: source, PinSet: &catalog.PinSet{}}
 	plan.Environment.SourceAccess = map[string]authored.SourceAccess{source: {Mirror: source, CredentialRef: "github:PRIVATE_PINS_READ"}}
-	job, err := githubExportJob(plan, plan.Exports[0], testActionRefs(t, plan))
+	job, err := githubExportPushJob(plan, plan.Exports[0], testActionRefs(t, plan))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -528,6 +585,15 @@ func TestGitHubReleaseExportAnonymousPush(t *testing.T) {
 	}
 	if err := ValidateGitHubBundle(t.Context(), plan, bundle); err != nil {
 		t.Fatal(err)
+	}
+	job := decodeGitHubWorkflow(t, expandedGitHubWorkflow(t, bundle)).Jobs[githubExportJobID("install")]
+	if job.Permissions["packages"] != "" {
+		t.Fatal("anonymous export receives unnecessary package permission")
+	}
+	for _, step := range job.Steps {
+		if step.Env["NVKR_CREDENTIAL"] != "" {
+			t.Fatal("anonymous export receives a registry credential")
+		}
 	}
 }
 
@@ -755,6 +821,73 @@ func TestGitHubReleaseExportCapturedBytesBeforeDecoding(t *testing.T) {
 			if bundle != nil {
 				t.Fatal("changed captures produced a bundle")
 			}
+		})
+	}
+}
+
+// Rebind transport integrity so these mutations exercise semantic admission.
+func TestGitHubReleaseExportPlatformPushValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name, job string
+		change    func(*yamlv3.Node)
+		code      e.Code
+	}{
+		{name: "write token on signer", change: func(j *yamlv3.Node) {
+			githubYAMLSet(githubYAMLField(j, "permissions"), "packages", githubYAMLString("write"))
+		}},
+		{name: "writer secret on signer", change: func(j *yamlv3.Node) {
+			for _, step := range githubYAMLField(j, "steps").Content {
+				if githubYAMLValue(step, "name") == "Verify Release and sign export" {
+					githubYAMLSet(githubYAMLField(step, "env"), "NVKR_CREDENTIAL", githubYAMLString("${{ secrets.NVKR_REGISTRY_WRITE }}"))
+				}
+			}
+		}},
+		{name: "push OIDC", job: "push", change: func(j *yamlv3.Node) {
+			githubYAMLSet(githubYAMLField(j, "permissions"), "id-token", githubYAMLString("write"))
+		}},
+		{name: "push always", job: "push", change: func(j *yamlv3.Node) { githubYAMLSet(j, "if", githubYAMLString(githubAlwaysCondition)) }},
+		{name: "download wrong attempt", job: "push", change: func(j *yamlv3.Node) {
+			steps := githubYAMLField(j, "steps")
+			githubYAMLSet(githubYAMLField(steps.Content[len(steps.Content)-2], "with"), "name", githubYAMLString("nvkr-export-install-1"))
+		}},
+		{name: "download wrong path", job: "push", change: func(j *yamlv3.Node) {
+			steps := githubYAMLField(j, "steps")
+			githubYAMLSet(githubYAMLField(steps.Content[len(steps.Content)-2], "with"), "path", githubYAMLString("."))
+		}},
+		{name: "push before download", job: "push", change: func(j *yamlv3.Node) {
+			steps := githubYAMLField(j, "steps")
+			last := len(steps.Content) - 1
+			steps.Content[last], steps.Content[last-1] = steps.Content[last-1], steps.Content[last]
+		}},
+		{name: "push bypasses signer", job: "push", code: e.CodeInvalidCatalog, change: func(j *yamlv3.Node) {
+			githubYAMLSet(j, "needs", githubNeedsSequence([]string{githubFinalizerJobID}))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, plan := publishingExportFixture(t)
+			bundle, err := RenderGitHub(t.Context(), plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var doc yamlv3.Node
+			if err := yamlv3.Unmarshal(bundle.Files[bundle.WorkflowPath], &doc); err != nil {
+				t.Fatal(err)
+			}
+			id := githubExportJobID("install")
+			if tc.job == "push" {
+				id = githubExportPushJobID("install")
+			}
+			tc.change(githubYAMLField(githubYAMLField(doc.Content[0], "jobs"), id))
+			bundle.Files[bundle.WorkflowPath], err = encodeGitHubYAML(&doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bundle.WorkflowDigest = pipeline.FileDigest(bundle.Files[bundle.WorkflowPath])
+			code := tc.code
+			if code == "" {
+				code = e.CodeEngineCapability
+			}
+			assertFactoryErrorCode(t, ValidateGitHubBundle(t.Context(), plan, bundle), code)
 		})
 	}
 }
