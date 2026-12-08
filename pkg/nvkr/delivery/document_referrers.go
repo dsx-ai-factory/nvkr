@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -22,9 +23,16 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/types"
 )
 
+// DocumentReferrer retains the index's manifest size for lazy integrity checks.
+// It is an untrusted description, never an authenticated claim.
+type DocumentReferrer struct {
+	Reference    string
+	ManifestSize int64
+}
+
 // DocumentReferrers discovers descriptive candidates, never authenticated claims.
 // Bounds and ordering follow ADR-04 section 5. Predicate hints only prioritize.
-func DocumentReferrers(ctx context.Context, subject, artifactType, predicateType string, max int, options RegistryOptions) ([]string, error) {
+func DocumentReferrers(ctx context.Context, subject, artifactType, predicateType string, max int, options RegistryOptions) ([]DocumentReferrer, error) {
 	if err := admitDocumentTransport(ctx, artifactType, 1, options); err != nil {
 		return nil, err
 	}
@@ -42,13 +50,28 @@ func DocumentReferrers(ctx context.Context, subject, artifactType, predicateType
 	if err != nil || ref.Name() != subject || !isDigest(ref.DigestStr()) {
 		return nil, e.New(e.CodeUnpinnedSource, "document discovery requires a canonical digest reference")
 	}
+	// Explicit payload credentials never authorize discovery authentication.
+	if options.Password != "" {
+		options.Anonymous = true
+		options.Username, options.Password = "", ""
+	}
 	opts := append(registryOptions(ctx, options), remote.WithReferrersTagFallback(true))
 	index, err := remote.Referrers(ref, opts...)
 	if err != nil {
 		code := e.CodeSignatureInvalid
+		var coded *e.Error
+		var network *url.Error
+		if errors.As(err, &coded) {
+			return nil, classifyContext(ctx, e.Wrap(coded.Code, err, "discovering document referrers"))
+		}
+		if errors.As(err, &network) {
+			code = e.CodeUnavailable
+		}
 		var response *transport.Error
 		if errors.As(err, &response) && (response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden) {
 			code = e.CodeFetchFailed
+		} else if errors.As(err, &response) && response.StatusCode >= 500 {
+			code = e.CodeUnavailable
 		}
 		return nil, classifyContext(ctx, e.Wrap(code, err, "discovering document referrers"))
 	}
@@ -90,9 +113,9 @@ func DocumentReferrers(ctx context.Context, subject, artifactType, predicateType
 		}
 		return strings.Compare(a.Digest.String(), b.Digest.String())
 	})
-	refs := make([]string, 0, min(max, len(candidates)))
+	refs := make([]DocumentReferrer, 0, min(max, len(candidates)))
 	for _, candidate := range candidates[:min(max, len(candidates))] {
-		refs = append(refs, ref.Context().Digest(candidate.Digest.String()).Name())
+		refs = append(refs, DocumentReferrer{Reference: ref.Context().Digest(candidate.Digest.String()).Name(), ManifestSize: candidate.Size})
 	}
 	return refs, nil
 }

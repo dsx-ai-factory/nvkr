@@ -29,7 +29,7 @@ func TestSignReleaseExportPreRunRefusals(t *testing.T) {
 		{"subject not file", e.CodeVerifyFailed}, {"oversized file", e.CodeVerifyFailed},
 		{"empty identity", e.CodeTrustPolicyMissing}, {"empty issuer", e.CodeTrustPolicyMissing},
 		{"invalid identity regexp", e.CodeTrustPolicyMissing}, {"invalid pin", e.CodeUnpinnedInput},
-		{"canceled", e.CodeTimeout},
+		{"canceled", e.CodeTimeout}, {"statement cannot fit", e.CodeVerifyFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			file := []byte("release: example\n")
@@ -46,6 +46,8 @@ func TestSignReleaseExportPreRunRefusals(t *testing.T) {
 			case "oversized file":
 				file = make([]byte, maxReleaseExportFileBytes+1)
 				statement = exportTestStatement(file)
+			case "statement cannot fit":
+				statement.Predicate.Run = "https://github.com/" + strings.Repeat("x", 7<<20)
 			case "empty identity":
 				identity = ""
 			case "empty issuer":
@@ -156,12 +158,12 @@ func TestSignReleaseExport(t *testing.T) {
 					return nil
 				}
 				attempts++
-				if len(args) != 12 {
+				if len(args) != 13 {
 					t.Fatalf("unexpected argv: %q", args)
 				}
 				out, input := args[4], args[6]
 				paths = append(paths, out)
-				golden := []string{"attest-blob", "--yes", "--new-bundle-format", "--bundle", out, "--statement", input, "--hash", sign.ReleaseExportSubjectSHA256(file), "--oidc-provider", "github-actions", "artifact"}
+				golden := []string{"attest-blob", "--yes", "--new-bundle-format", "--bundle", out, "--statement", input, "--hash", sign.ReleaseExportSubjectSHA256(file), "--oidc-provider", "github-actions", "--fulcio-auth-flow=token", "artifact"}
 				if !slices.Equal(args, golden) {
 					t.Fatalf("argv=%q want=%q", args, golden)
 				}

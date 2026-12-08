@@ -15,6 +15,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/exportprofile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/releaseexport"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
@@ -25,7 +26,7 @@ import (
 
 const (
 	maxReleaseExportFileBytes   = 16 << 20
-	maxReleaseExportBundleBytes = 8 << 20
+	maxReleaseExportBundleBytes = exportprofile.MaxBundleBytes
 )
 
 // ReleaseExportVerificationOptions configures local or OCI export verification. Local
@@ -79,7 +80,17 @@ func verifyReleaseExportFilesWith(ctx context.Context, runner sign.CommandRunner
 	if bundlePath == "" && !strings.HasPrefix(filePath, "oci://") {
 		return ReleaseExportVerification{}, e.New(e.CodeUsage, "required flags missing: --bundle for a local export file")
 	}
-	file, err := readReleaseExportInput(ctx, filePath, releaseexport.FileMediaType, maxReleaseExportFileBytes, e.CodeVerifyFailed, nil, options.Registry)
+	// Meter all registry reads, including the export file. Keep this transport
+	// allowance out of cosign's independently authenticated trust context.
+	registryCtx := ctx
+	var budget *readbudget.Budget
+	if bundlePath == "" && !readbudget.Active(ctx) {
+		registryCtx, budget, err = readbudget.WithLimit(ctx, 64<<20)
+		if err != nil {
+			return ReleaseExportVerification{}, err
+		}
+	}
+	file, err := readReleaseExportInput(registryCtx, filePath, releaseexport.FileMediaType, maxReleaseExportFileBytes, e.CodeVerifyFailed, nil, options.Registry)
 	if err != nil {
 		return ReleaseExportVerification{}, err
 	}
@@ -90,16 +101,8 @@ func verifyReleaseExportFilesWith(ctx context.Context, runner sign.CommandRunner
 			return ReleaseExportVerification{}, err
 		}
 	}
-	candidates := []string{bundlePath}
-	registryCtx := ctx
-	var budget *readbudget.Budget
+	candidates := []delivery.DocumentReferrer{{Reference: bundlePath}}
 	if bundlePath == "" {
-		if !readbudget.Active(ctx) {
-			registryCtx, budget, err = readbudget.WithLimit(ctx, 64<<20)
-			if err != nil {
-				return ReleaseExportVerification{}, err
-			}
-		}
 		candidates, err = delivery.DocumentReferrers(registryCtx, strings.TrimPrefix(filePath, "oci://"), sbom.BundleMediaType, sign.ReleaseExportPredicateType, 32, options.Registry)
 		if err != nil {
 			return ReleaseExportVerification{}, err
@@ -111,10 +114,14 @@ func verifyReleaseExportFilesWith(ctx context.Context, runner sign.CommandRunner
 		if err := releaseExportContextError(ctx); err != nil {
 			return ReleaseExportVerification{}, err
 		}
+		input := candidate.Reference
+		var bundle []byte
 		if bundlePath == "" {
-			candidate = "oci://" + candidate
+			input = "oci://" + candidate.Reference
+			bundle, err = delivery.PullDocumentReferrer(registryCtx, candidate, sbom.BundleMediaType, maxReleaseExportBundleBytes, &subject, options.Registry)
+		} else {
+			bundle, err = readReleaseExportInput(registryCtx, input, sbom.BundleMediaType, maxReleaseExportBundleBytes, e.CodeSignatureInvalid, &subject, options.Registry)
 		}
-		bundle, err := readReleaseExportInput(registryCtx, candidate, sbom.BundleMediaType, maxReleaseExportBundleBytes, e.CodeSignatureInvalid, &subject, options.Registry)
 		if budget != nil && budget.Check() != nil {
 			return ReleaseExportVerification{}, e.Wrap(e.CodeSignatureInvalid, budget.Check(), "export bundle discovery exceeds byte budget")
 		}
@@ -122,10 +129,17 @@ func verifyReleaseExportFilesWith(ctx context.Context, runner sign.CommandRunner
 			last = err
 			continue
 		}
-		if bundlePath == "" && releaseExportCandidatePredicate(bundle) == sign.ReleaseExportPredicateType {
-			searched += len(bundle)
-			if searched > 8<<20 {
-				return ReleaseExportVerification{}, e.New(e.CodeSignatureInvalid, "export bundle search exceeds predicate byte budget")
+		if bundlePath == "" {
+			predicate := releaseExportCandidatePredicate(bundle)
+			if predicate != "" && predicate != sign.ReleaseExportPredicateType {
+				last = e.New(e.CodeVerifyFailed, "document candidate has a different predicate")
+				continue
+			}
+			if predicate == sign.ReleaseExportPredicateType {
+				searched += len(bundle)
+				if searched > 8<<20 {
+					return ReleaseExportVerification{}, e.New(e.CodeSignatureInvalid, "export bundle search exceeds predicate byte budget")
+				}
 			}
 		}
 		statement, err := signer.VerifyReleaseExport(ctx, file, bundle, reference, options.Trust)
@@ -141,8 +155,8 @@ func verifyReleaseExportFilesWith(ctx context.Context, runner sign.CommandRunner
 			continue
 		}
 		result := ReleaseExportVerification{File: file, Predicate: statement.Predicate}
-		if strings.HasPrefix(candidate, "oci://") {
-			result.BundleReference = candidate
+		if strings.HasPrefix(input, "oci://") {
+			result.BundleReference = input
 		}
 		return result, nil
 	}
@@ -222,8 +236,9 @@ func readReleaseExportInput(ctx context.Context, input, mediaType string, limit 
 	return readReleaseExportFile(ctx, input, limit, boundCode)
 }
 
-// releaseExportCandidatePredicate selects accounting only, never authority. The
-// verifier still authenticates candidates, including malformed selections.
+// releaseExportCandidatePredicate selects search accounting and skips unrelated
+// predicates, never authority. Matching and malformed candidates still require
+// cryptographic verification before any file or provenance can be accepted.
 func releaseExportCandidatePredicate(raw []byte) string {
 	if canonical.ValidateJSONDocument(raw) != nil {
 		return ""

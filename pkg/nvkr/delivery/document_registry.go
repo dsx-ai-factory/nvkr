@@ -18,6 +18,7 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/empty"
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
+	"github.com/google/go-containerregistry/pkg/v1/partial"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 	"github.com/google/go-containerregistry/pkg/v1/static"
@@ -73,15 +74,28 @@ func PushDocumentArtifactWithSubject(ctx context.Context, repository, mediaType 
 		return "", e.Wrap(e.CodeInternal, err, "digesting document transport")
 	}
 	ref := repo.Digest(digest.String())
-	if err := remote.Write(ref, image, registryOptions(ctx, options)...); err != nil {
-		return ref.Name(), registryPublishError(ctx, err, "publishing document transport")
-	}
-	if subject != nil {
-		// Write skips an existing digest, including its failed fallback update.
-		// Put replays the exact manifest and lets the pinned client reconcile its
-		// subject index without reimplementing the referrers protocol.
+	if subject == nil {
+		if err := remote.Write(ref, image, registryOptions(ctx, options)...); err != nil {
+			return ref.Name(), registryPublishError(ctx, err, "publishing document transport")
+		}
+	} else {
+		// Upload dependencies using the client, then PUT the manifest once. Unlike
+		// Write, Put also reconciles referrers for an already uploaded digest.
+		layers, err := image.Layers()
+		if err != nil {
+			return ref.Name(), e.Wrap(e.CodeInternal, err, "reading document layers")
+		}
+		config, err := partial.ConfigLayer(image)
+		if err != nil {
+			return ref.Name(), e.Wrap(e.CodeInternal, err, "reading document config")
+		}
+		for _, layer := range append(layers, config) {
+			if err := remote.WriteLayer(repo, layer, registryOptions(ctx, options)...); err != nil {
+				return ref.Name(), registryPublishError(ctx, err, "publishing document blob")
+			}
+		}
 		if err := remote.Put(ref, image, registryOptions(ctx, options)...); err != nil {
-			return ref.Name(), registryPublishError(ctx, err, "reconciling document referrers")
+			return ref.Name(), registryPublishError(ctx, err, "publishing document manifest and referrers")
 		}
 	}
 	return ref.Name(), nil
@@ -95,6 +109,19 @@ func PullDocumentArtifact(ctx context.Context, reference, mediaType string, limi
 
 // PullDocumentArtifactWithSubject requires the exact wrapper, including subject.
 func PullDocumentArtifactWithSubject(ctx context.Context, reference, mediaType string, limit int64, subject *DocumentSubject, options RegistryOptions) ([]byte, error) {
+	return pullDocumentArtifact(ctx, reference, mediaType, limit, subject, 0, options)
+}
+
+// PullDocumentReferrer checks the discovered manifest's size in addition to its
+// pinned digest, wrapper and subject, before fetching any payload bytes.
+func PullDocumentReferrer(ctx context.Context, candidate DocumentReferrer, mediaType string, limit int64, subject *DocumentSubject, options RegistryOptions) ([]byte, error) {
+	if candidate.ManifestSize <= 0 || candidate.ManifestSize > 1<<20 {
+		return nil, e.New(e.CodeVerifyFailed, "document referrer has an invalid manifest size")
+	}
+	return pullDocumentArtifact(ctx, candidate.Reference, mediaType, limit, subject, candidate.ManifestSize, options)
+}
+
+func pullDocumentArtifact(ctx context.Context, reference, mediaType string, limit int64, subject *DocumentSubject, manifestSize int64, options RegistryOptions) ([]byte, error) {
 	if err := admitDocumentTransport(ctx, mediaType, limit, options); err != nil {
 		return nil, err
 	}
@@ -119,7 +146,7 @@ func PullDocumentArtifactWithSubject(ctx context.Context, reference, mediaType s
 	if err != nil {
 		return nil, classifyContext(ctx, documentFetchError(err, "fetching document manifest"))
 	}
-	if len(descriptor.Manifest) > 1<<20 || digestBytes(descriptor.Manifest) != ref.DigestStr() || descriptor.MediaType != types.OCIManifestSchema1 {
+	if (manifestSize != 0 && int64(len(descriptor.Manifest)) != manifestSize) || len(descriptor.Manifest) > 1<<20 || digestBytes(descriptor.Manifest) != ref.DigestStr() || descriptor.MediaType != types.OCIManifestSchema1 {
 		return nil, e.New(e.CodeVerifyFailed, "document manifest differs from its pinned identity")
 	}
 	image, err := descriptor.Image()
@@ -239,6 +266,10 @@ func validateDocumentMediaType(mediaType string) error {
 
 func documentFetchError(err error, message string) error {
 	code := e.CodeUnavailable
+	var coded *e.Error
+	if errors.As(err, &coded) {
+		return e.Wrap(coded.Code, err, "%s", message)
+	}
 	var response *transport.Error
 	if errors.As(err, &response) && (response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden) {
 		code = e.CodeFetchFailed

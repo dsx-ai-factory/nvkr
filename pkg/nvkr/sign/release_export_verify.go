@@ -17,6 +17,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/exportprofile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 	"github.com/google/go-containerregistry/pkg/name"
@@ -75,7 +76,7 @@ func (s *CosignOCISigner) VerifyReleaseExport(ctx context.Context, file, bundle 
 	if len(file) > maxReleaseExportFileBytes {
 		return ReleaseExportStatement{}, e.New(e.CodeVerifyFailed, "release export file exceeds its byte limit")
 	}
-	if len(bundle) == 0 || int64(len(bundle)) > maxCosignOutputBytes {
+	if len(bundle) == 0 || len(bundle) > exportprofile.MaxBundleBytes {
 		return ReleaseExportStatement{}, e.New(e.CodeSignatureInvalid, "release export bundle is empty or exceeds its byte limit")
 	}
 	finish, err := beginBoundedVerification(ctx)

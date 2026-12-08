@@ -211,7 +211,8 @@ the carrier transport's extraction guard, not a separate machine.
 
 SBOM bundle creation permits at most three fresh keyless invocations within one three-minute deadline,
 with cancellation-aware one- and two-second delays, only when Rekor v1 reports its explicit HTTP 409
-`createLogEntryConflict` failure. Each attempt retains the same frozen predicate and exact subject and uses
+`createLogEntryConflict` failure, including the conflict-specific `failed to fetch conflicting entry`
+diagnostic when its follow-up lookup fails. Each attempt retains the same frozen predicate and exact subject and uses
 a separate private bundle output. A conflict is never accepted as evidence: only a successful invocation
 followed by the unchanged predicate, identity, issuer and transparency checks can return a bundle. Other
 failures, output overflow and verification failures are not retried. This compensates for the conflict-recovery
