@@ -29,12 +29,27 @@ const maxDocumentArtifactBytes = 128 << 20
 // It writes only an immutable manifest reference, with no signing authority.
 // On upload failure the returned attempted reference may contain partial uploads.
 func PushDocumentArtifact(ctx context.Context, repository, mediaType string, raw []byte, options RegistryOptions) (reference string, resultErr error) {
+	return PushDocumentArtifactWithSubject(ctx, repository, mediaType, raw, nil, options)
+}
+
+// DocumentSubject describes the exact owning OCI manifest, never signer authority.
+type DocumentSubject struct {
+	MediaType, Digest string
+	Size              int64
+}
+
+// PushDocumentArtifactWithSubject binds a document to an optional owner manifest.
+// A nil subject preserves the original deterministic transport bytes.
+func PushDocumentArtifactWithSubject(ctx context.Context, repository, mediaType string, raw []byte, subject *DocumentSubject, options RegistryOptions) (reference string, resultErr error) {
 	ctx, observer := observeRegistry(ctx)
 	if ctx != nil {
 		ctx = context.WithValue(ctx, registryPublicationProgressKey{}, &registryPublicationProgress{})
 	}
 	defer func(observedCtx context.Context) { resultErr = observer.explain(observedCtx, resultErr) }(ctx)
 	if err := admitDocumentTransport(ctx, mediaType, int64(len(raw)), options); err != nil {
+		return "", err
+	}
+	if err := validateDocumentSubject(subject); err != nil {
 		return "", err
 	}
 	ctx, cancel := registryPublicationContext(ctx, 5*time.Minute)
@@ -47,7 +62,7 @@ func PushDocumentArtifact(ctx context.Context, repository, mediaType string, raw
 	if err != nil || repo.Name() != repository || strings.ContainsAny(repository[strings.LastIndex(repository, "/")+1:], ":@") {
 		return "", e.New(e.CodeUsage, "document publication requires a canonical untagged repository")
 	}
-	image, err := documentTransportImage(bytes.Clone(raw), mediaType)
+	image, err := documentTransportImageWithSubject(bytes.Clone(raw), mediaType, subject)
 	if err != nil {
 		return "", e.Wrap(e.CodeInternal, err, "constructing document transport")
 	}
@@ -65,9 +80,18 @@ func PushDocumentArtifact(ctx context.Context, repository, mediaType string, raw
 // PullDocumentArtifact checks the exact standard wrapper and bounded payload.
 // Returned bytes remain untrusted until the owning module authenticates them.
 func PullDocumentArtifact(ctx context.Context, reference, mediaType string, limit int64, options RegistryOptions) ([]byte, error) {
+	return PullDocumentArtifactWithSubject(ctx, reference, mediaType, limit, nil, options)
+}
+
+// PullDocumentArtifactWithSubject requires the exact wrapper, including subject.
+func PullDocumentArtifactWithSubject(ctx context.Context, reference, mediaType string, limit int64, subject *DocumentSubject, options RegistryOptions) ([]byte, error) {
 	if err := admitDocumentTransport(ctx, mediaType, limit, options); err != nil {
 		return nil, err
 	}
+	if err := validateDocumentSubject(subject); err != nil {
+		return nil, err
+	}
+	ctx = context.WithValue(ctx, documentReadKey{}, true)
 	if _, bounded := ctx.Deadline(); !bounded {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 5*time.Minute)
@@ -85,7 +109,7 @@ func PullDocumentArtifact(ctx context.Context, reference, mediaType string, limi
 	if err != nil {
 		return nil, classifyContext(ctx, e.Wrap(e.CodeUnavailable, err, "fetching document manifest"))
 	}
-	if len(descriptor.Manifest) > 8<<20 || digestBytes(descriptor.Manifest) != ref.DigestStr() || descriptor.MediaType != types.OCIManifestSchema1 {
+	if len(descriptor.Manifest) > 1<<20 || digestBytes(descriptor.Manifest) != ref.DigestStr() || descriptor.MediaType != types.OCIManifestSchema1 {
 		return nil, e.New(e.CodeVerifyFailed, "document manifest differs from its pinned identity")
 	}
 	image, err := descriptor.Image()
@@ -114,7 +138,7 @@ func PullDocumentArtifact(ctx context.Context, reference, mediaType string, limi
 	if int64(len(raw)) != manifest.Layers[0].Size || digestBytes(raw) != manifest.Layers[0].Digest.String() {
 		return nil, e.New(e.CodeVerifyFailed, "document payload differs from descriptor")
 	}
-	expected, err := documentTransportImage(raw, mediaType)
+	expected, err := documentTransportImageWithSubject(raw, mediaType, subject)
 	if err != nil {
 		return nil, e.Wrap(e.CodeInternal, err, "reconstructing document transport")
 	}
@@ -129,8 +153,23 @@ func PullDocumentArtifact(ctx context.Context, reference, mediaType string, limi
 }
 
 func documentTransportImage(raw []byte, mediaType string) (v1.Image, error) {
+	return documentTransportImageWithSubject(raw, mediaType, nil)
+}
+
+func documentTransportImageWithSubject(raw []byte, mediaType string, subject *DocumentSubject) (v1.Image, error) {
+	if err := validateDocumentSubject(subject); err != nil {
+		return nil, err
+	}
 	image := mutate.ConfigMediaType(mutate.MediaType(empty.Image, types.OCIManifestSchema1), types.MediaType(mediaType))
-	return mutate.AppendLayers(image, static.NewLayer(raw, types.MediaType(mediaType)))
+	image, err := mutate.AppendLayers(image, static.NewLayer(raw, types.MediaType(mediaType)))
+	if err != nil {
+		return nil, err
+	}
+	if subject != nil {
+		hash, _ := v1.NewHash(subject.Digest)
+		image = mutate.Subject(image, v1.Descriptor{MediaType: types.MediaType(subject.MediaType), Digest: hash, Size: subject.Size}).(v1.Image)
+	}
+	return image, nil
 }
 
 func admitDocumentTransport(ctx context.Context, mediaType string, limit int64, options RegistryOptions) error {
@@ -140,12 +179,50 @@ func admitDocumentTransport(ctx context.Context, mediaType string, limit int64, 
 	if err := options.Validate(); err != nil {
 		return err
 	}
-	parsed, params, err := mime.ParseMediaType(mediaType)
-	if err != nil || parsed != mediaType || len(params) != 0 || len(mediaType) > 200 {
-		return e.New(e.CodeUsage, "document transport requires a canonical media type")
+	if err := validateDocumentMediaType(mediaType); err != nil {
+		return err
 	}
 	if limit <= 0 || limit > maxDocumentArtifactBytes {
 		return e.New(e.CodeVerifyFailed, "document transport requires a positive bound at most 128 MiB")
+	}
+	return nil
+}
+
+func validateDocumentSubject(subject *DocumentSubject) error {
+	if subject != nil && (subject.MediaType != string(types.OCIManifestSchema1) || !isDigest(subject.Digest) || subject.Size <= 0 || subject.Size > 1<<20) {
+		return e.New(e.CodeVerifyFailed, "document subject requires an exact bounded OCI manifest descriptor")
+	}
+	return nil
+}
+
+// DescribeDocumentArtifact computes the standard manifest descriptor without I/O.
+// It is descriptive; the pulling owner must still authenticate the document.
+func DescribeDocumentArtifact(raw []byte, mediaType string) (DocumentSubject, error) {
+	if err := validateDocumentMediaType(mediaType); err != nil {
+		return DocumentSubject{}, err
+	}
+	if len(raw) == 0 || len(raw) > maxDocumentArtifactBytes {
+		return DocumentSubject{}, e.New(e.CodeVerifyFailed, "document payload exceeds its bound")
+	}
+	image, err := documentTransportImage(raw, mediaType)
+	if err != nil {
+		return DocumentSubject{}, e.Wrap(e.CodeVerifyFailed, err, "describing document")
+	}
+	digest, err := image.Digest()
+	if err != nil {
+		return DocumentSubject{}, e.Wrap(e.CodeVerifyFailed, err, "digesting document")
+	}
+	manifest, err := image.RawManifest()
+	if err != nil {
+		return DocumentSubject{}, e.Wrap(e.CodeVerifyFailed, err, "reading document manifest")
+	}
+	return DocumentSubject{MediaType: string(types.OCIManifestSchema1), Digest: digest.String(), Size: int64(len(manifest))}, nil
+}
+
+func validateDocumentMediaType(mediaType string) error {
+	parsed, params, err := mime.ParseMediaType(mediaType)
+	if err != nil || parsed != mediaType || len(params) != 0 || len(mediaType) > 200 {
+		return e.New(e.CodeUsage, "document transport requires a canonical media type")
 	}
 	return nil
 }

@@ -19,6 +19,7 @@ import (
 
 // ExportPlan captures the two checked consumer files for offline replay.
 type ExportPlan struct {
+	Push   bool           `json:"push,omitempty"`
 	Name   string         `json:"name"`
 	Spec   ExportFilePlan `json:"spec"`
 	Schema ExportFilePlan `json:"schema"`
@@ -241,10 +242,17 @@ func (plan Plan) validateExports() error {
 		}
 		declarations[export.Name] = export.Spec.Pin
 	}
+	push, err := effectiveExportPush(plan.Definition.Exports, plan.Environment)
+	if err != nil {
+		return err
+	}
 	for i, export := range plan.Exports {
 		pin, declared := declarations[export.Name]
 		if !declared || export.Spec.Pin == "" || pin != export.Spec.Pin || (i > 0 && plan.Exports[i-1].Name >= export.Name) {
 			return e.New(e.CodePipelineDrift, "Plan export %q is missing, extra, repeated or out of order", export.Name)
+		}
+		if export.Push != push[export.Name] {
+			return e.New(e.CodePipelineDrift, "Plan export %q push differs from its effective declaration", export.Name)
 		}
 		if err := validateExport(plan.Definition, plan.CatalogSnapshot, export); err != nil {
 			return err
@@ -275,4 +283,26 @@ func (options CompileOptions) validate() error {
 		return e.New(e.CodeUsage, "compilation requires one export mode and captured data only in reuse mode")
 	}
 	return nil
+}
+
+// effectiveExportPush admits capabilities before publication consistency. The
+// authored pointer preserves an explicit false; only the effective bool enters
+// ExportPlan. Captured values never override the current declaration.
+func effectiveExportPush(exports []authored.Export, environment authored.Environment) (map[string]bool, error) {
+	result := make(map[string]bool, len(exports))
+	for _, export := range exports {
+		explicit := export.Push != nil && *export.Push
+		if explicit && environment.GitHubDevelopment {
+			return nil, e.New(e.CodeEngineCapability, "development exports cannot push")
+		}
+		if explicit && (environment.Publication == nil || environment.Publication.RepositoryPrefix == "") {
+			return nil, e.New(e.CodeInvalidCatalog, "export %q push requires publication", export.Name)
+		}
+		push := environment.Publication != nil && environment.Publication.RepositoryPrefix != "" && !environment.GitHubDevelopment
+		if export.Push != nil {
+			push = *export.Push
+		}
+		result[export.Name] = push
+	}
+	return result, nil
 }

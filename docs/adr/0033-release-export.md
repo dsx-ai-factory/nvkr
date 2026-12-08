@@ -3,10 +3,12 @@
 - **Decision status:** Proposed
 - **Implementation maturity:** Items #1–#5 are implemented: rendering from Release facts, offline schema
   validation, local previews, export-file declaration, pinning and Plan capture, canonical statements, an
-  unexported lifecycle signing call and local-file signature verification. The hosted release job (#6),
-  registry push (#8) and registry discovery are not implemented.
-- **Acceptance-test maturity:** Contract-tested only. Tests use fake runners and verifiers; opt-in
-  pinned-cosign tests cover statement preservation and verification against a recorded upstream bundle. No
+  unexported lifecycle signing call and local-file signature verification. Item #8 adds effective push Plan
+  capture, the hosted push operation and internal CLI leaf, and OCI inputs and bounded referrer discovery
+  for verification. The generated hosted release job (#6) is not implemented.
+- **Acceptance-test maturity:** Contract-tested only. Tests use fake runners and verifiers and an in-process
+  registry for push, subject binding, referrers and tag fallback; opt-in pinned-cosign tests cover statement
+  preservation and verification against a recorded upstream bundle. No
   hosted keyless signing or end-to-end export acceptance Run has been recorded.
 - **Deciders:** depohmel, njhensley
 - **Index:** ADR-33 in the consolidated NVKR ADR set. It is tracked in #605.
@@ -220,8 +222,8 @@ new code is the export job's push step, setting `subject` on the bundle push and
 
 ### 5. The operator verifies before using the file
 
-The implemented command accepts local files only and requires an explicit `--bundle`. The `oci://`
-inputs and referrer discovery described below remain deferred. Stock verification requires Linux and an
+The implemented command accepts local files and digest-pinned `oci://` references. With an OCI file,
+`--bundle` may be omitted for bounded referrer discovery. Stock verification requires Linux and an
 exact cosign executable digest. For offline verification, the operator supplies an independently trusted
 Sigstore root with `--trusted-root PATH --trusted-root-digest sha256:<hex>`. Both are required together;
 a missing or mismatched pin, unreadable root, or root above the 8 MiB limit fails with
@@ -232,17 +234,14 @@ Without these flags, cosign bootstraps public-good Sigstore trust over the netwo
 The SDK also retains the existing TUF-authenticated bounded verification context; callers cannot replace
 that context's trust snapshot with the local-root option.
 
-The current command is:
+The command is:
 
 ```text
-nvkr release export verify --reference REF --identity ID --issuer ISS --file F --bundle B --cosign-digest SHA256 [--trusted-root ROOT --trusted-root-digest SHA256] [--out PATH]
+nvkr release export verify --reference REF --identity ID --issuer ISS --file F --cosign-digest SHA256 [--bundle B] [--out PATH] [--trusted-root ROOT --trusted-root-digest SHA256]
 ```
 
-The complete planned form, including registry inputs, is:
-
-```text
-nvkr release export verify --reference REF --identity ID --issuer ISS --file F --cosign-digest SHA256 [--bundle B] [--out PATH]
-```
+Registry reads use the same ambient keychain as `release verify`, or `--anonymous` to opt out.
+`--plain-http` selects an explicit development registry.
 
 This command grants no Release authority. The operator first runs `nvkr release verify` for the same
 reference under their own trust and policy options. Then `release export verify` checks the signature, that
@@ -345,8 +344,9 @@ output is unverified. Neither signs. `release export` without `--spec` keeps tod
 
 ## Follow-ups
 
-Tracked in #605: the hosted release job, registry inputs and discovery, and default registry push remain
-follow-ups. The push adds `exports` to the output names the Plan refuses.
+Tracked in #605: the generated hosted release job remains a follow-up. The push operation and registry
+verification are contract-tested; real GHCR admission, push and lookup still need acceptance evidence.
+The Plan now refuses the output name `exports` alongside the existing publication-reserved names.
 
 - Show the required export repository in the Plan or `run generate` output so the deployer can create the
   package before the first Run.

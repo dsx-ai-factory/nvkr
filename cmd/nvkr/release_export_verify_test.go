@@ -337,7 +337,7 @@ func TestReleaseExportVerifyHelp(t *testing.T) {
 	if err := app.RunContext(t.Context(), []string{"nvkr", "release", "export", "verify", "--help"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, text := range []string{"grants no Release authority", "First run nvkr release verify for the same reference under the operator's own trust and policy", "reads no registry", "output writes may block beyond the deadline"} {
+	for _, text := range []string{"grants no Release authority", "First run nvkr release verify for the same reference under the operator's own trust and policy", "digest-pinned oci:// references", "output writes may block beyond the deadline"} {
 		if !strings.Contains(out.String(), text) {
 			t.Errorf("help missing %q: %s", text, out.String())
 		}
@@ -346,7 +346,7 @@ func TestReleaseExportVerifyHelp(t *testing.T) {
 
 func TestReleaseExportVerifyRequiredDeclarations(t *testing.T) {
 	command := releaseExportVerifyCmd()
-	for _, name := range []string{"reference", "identity", "issuer", "file", "bundle"} {
+	for _, name := range []string{"reference", "identity", "issuer", "file"} {
 		found := false
 		for _, flag := range command.Flags {
 			if f, ok := flag.(*cli.StringFlag); ok && f.Name == name {
@@ -355,6 +355,11 @@ func TestReleaseExportVerifyRequiredDeclarations(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("--%s must declare Required with ordinary help text", name)
+		}
+	}
+	for _, flag := range command.Flags {
+		if f, ok := flag.(*cli.StringFlag); ok && f.Name == "bundle" && f.Required {
+			t.Error("--bundle must allow OCI discovery")
 		}
 	}
 }
@@ -482,6 +487,45 @@ func TestReleaseExportVerifyClosedPipeStatus(t *testing.T) {
 				}
 			} else if tc.name != "stderr" && output.Len() != 0 {
 				t.Fatalf("failed output emitted provenance: %q", output.String())
+			}
+		})
+	}
+}
+
+func TestReleaseExportVerifyOCIInputs(t *testing.T) {
+	for _, mode := range []string{"discovery", "explicit bundle", "failure"} {
+		t.Run(mode, func(t *testing.T) {
+			flags := releaseExportVerifyTestFlags()
+			flags = flags[:len(flags)-2]
+			fileRef := "oci://registry.example.test/exports/install@sha256:" + strings.Repeat("b", 64)
+			bundleRef := "oci://registry.example.test/exports/install@sha256:" + strings.Repeat("c", 64)
+			flags[7] = fileRef
+			if mode == "explicit bundle" {
+				flags = append(flags, "--bundle", bundleRef)
+			}
+			flags = append(flags, "--anonymous", "--plain-http")
+			var out, stderr bytes.Buffer
+			calls := 0
+			app := releaseExportVerifyTestApp(t, func(_ context.Context, _, _, _, file, bundle string, options lifecycle.ReleaseExportVerificationOptions) (lifecycle.ReleaseExportVerification, error) {
+				calls++
+				if file != fileRef || (mode == "explicit bundle" && bundle != bundleRef) || (mode != "explicit bundle" && bundle != "") || !options.Registry.Anonymous || !options.Registry.PlainHTTP {
+					t.Fatalf("wrong OCI dispatch: %s %s %+v", file, bundle, options.Registry)
+				}
+				if mode == "failure" {
+					return lifecycle.ReleaseExportVerification{}, e.New(e.CodeVerifyFailed, "synthetic refusal")
+				}
+				return lifecycle.ReleaseExportVerification{File: []byte("exact file\n"), Predicate: sign.ReleaseExportPredicate{Run: "run", Attempt: "2"}, BundleReference: bundleRef}, nil
+			}, &out, &stderr)
+			err := app.RunContext(t.Context(), append([]string{"nvkr", "release", "export", "verify"}, flags...))
+			if mode == "failure" {
+				if cliErrorCode(err) != e.CodeVerifyFailed || out.Len() != 0 || stderr.Len() != 0 {
+					t.Fatalf("err=%v out=%s stderr=%s", err, &out, &stderr)
+				}
+			} else if err != nil || out.String() != "exact file\n" || !strings.Contains(stderr.String(), "Bundle: "+bundleRef) || !strings.Contains(stderr.String(), "Attempt: 2") {
+				t.Fatalf("err=%v out=%s stderr=%s", err, &out, &stderr)
+			}
+			if calls != 1 {
+				t.Fatalf("operation calls=%d", calls)
 			}
 		})
 	}

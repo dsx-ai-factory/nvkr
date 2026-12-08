@@ -195,6 +195,7 @@ func factoryGeneratorVersion() string { return factory.GeneratorVersion(version,
 func cmdFactoryGitHub() *cli.Command {
 	return &cli.Command{Name: "github", Hidden: true, Usage: "execute exact generated GitHub steps", Subcommands: []*cli.Command{
 		cmdFactoryCIUpload(),
+		cmdReleaseExportPush(),
 		cmdFactoryCIFetchLocators(),
 		cmdFactoryCIDownload(),
 		githubFactoryCommand("stage-runtime-inputs", "", func(c *cli.Context, plan *factory.Plan, _ factory.GitHubStepOptions) error {
