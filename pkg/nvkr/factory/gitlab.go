@@ -444,7 +444,7 @@ func validateGitLabDiskBootstrap(projection *gitlabGraph, actual, expected []byt
 	if bytes.Equal(actual, expected) {
 		return nil
 	}
-	if len(actual) > 4<<20 {
+	if len(actual) > maxGitLabWorkflowBytes {
 		return e.New(e.CodeEngineCapability, "GitLab workflow exceeds the 4 MiB disk bootstrap validation limit")
 	}
 	if len(projection.DiskPlatforms) == 0 {

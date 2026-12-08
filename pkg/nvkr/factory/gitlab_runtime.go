@@ -48,6 +48,10 @@ type GitLabNodeOptions struct {
 // shares revocation; neither its zero value nor serialized descriptions grant it.
 type GitLabFinalizer struct{ state *gitlabAdmission }
 
+// Match the disk-bootstrap validation budget without widening the bounds on
+// small authority records; complete-graph workflows can exceed their 1 MiB cap.
+const maxGitLabWorkflowBytes = 4 << 20
+
 // After admission, mu serializes access to mutable fields shared with Close.
 // The operation and finalizer paths hold it across their state helper calls;
 // Close cancels the lifetime before waiting for that lock.
@@ -181,7 +185,7 @@ func admitGitLabJobWithCheckout(ctx context.Context, plan *Plan, job GitLabJobCo
 		if err != nil {
 			return nil, err
 		}
-		raw, err := readSmallFactoryFile(ctx, GitLabWorkflowPath, "GitLab disk bootstrap route")
+		raw, err := readBoundedFactoryFile(ctx, GitLabWorkflowPath, "GitLab disk bootstrap route", maxGitLabWorkflowBytes)
 		if err != nil {
 			return nil, err
 		}

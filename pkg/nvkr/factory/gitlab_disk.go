@@ -335,7 +335,14 @@ func probeGitLabDiskWorkspaceWithRunner(ctx context.Context, runtime, platform, 
 		defer cancel()
 		remove := exec.CommandContext(cleanup, runtime, "rm", "-v", "--force", container)
 		remove.Env = pipeline.PackerDockerEnvironment()
+		var stderr gitlabProbeStderr
+		remove.Stderr = &stderr
 		if err := run(cleanup, remove); err != nil {
+			// Docker may have already removed the container (or create never
+			// reached the daemon). Accept only this exact container's absence.
+			if cleanup.Err() == nil && !stderr.truncated && strings.TrimSpace(stderr.buf.String()) == "Error response from daemon: No such container: "+container {
+				return
+			}
 			cleanupErr := e.New(e.CodeEngineCapability, "remove GitLab workspace bind probe container")
 			if returnErr == nil {
 				returnErr = cleanupErr
@@ -344,7 +351,7 @@ func probeGitLabDiskWorkspaceWithRunner(ctx context.Context, runtime, platform, 
 			}
 		}
 	}()
-	var created bytes.Buffer
+	var created gitlabProbeStderr
 	var stderr gitlabProbeStderr
 	command.Stdout = &created
 	command.Stderr = &stderr
@@ -359,7 +366,7 @@ func probeGitLabDiskWorkspaceWithRunner(ctx context.Context, runtime, platform, 
 		}
 		return e.New(e.CodeEngineCapability, "%s", message)
 	}
-	id := strings.TrimSpace(created.String())
+	id := created.detail()
 	if id == "" {
 		return e.New(e.CodeEngineCapability, "GitLab workspace bind probe create returned no container ID")
 	}

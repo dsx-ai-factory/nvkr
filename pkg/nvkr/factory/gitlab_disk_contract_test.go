@@ -223,6 +223,90 @@ func TestGitLabDiskProbeDiagnostics(t *testing.T) {
 	}
 }
 
+func TestGitLabDiskProbeRemoval(t *testing.T) {
+	for _, tc := range []struct {
+		name, diagnostic string
+		createFails      bool
+		wantCode         e.Code
+	}{
+		{"already removed", "Error response from daemon: No such container: %s\n", false, ""},
+		{"never created", "Error response from daemon: No such container: %s\n", true, e.CodeEngineCapability},
+		{"different container", "Error response from daemon: No such container: another-container\n", false, e.CodeEngineCapability},
+		{"other missing resource", "Error response from daemon: network not found\n", false, e.CodeEngineCapability},
+		{"daemon unavailable", "Cannot connect to the Docker daemon\n", false, e.CodeEngineCapability},
+		{"additional error", "Error response from daemon: No such container: %s\npermission denied\n", false, e.CodeEngineCapability},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			err := probeGitLabDiskWorkspaceWithRunner(t.Context(), "docker", "linux/amd64", "image", func(_ context.Context, cmd *exec.Cmd) error {
+				if cmd.Args[1] == "create" {
+					if tc.createFails {
+						return errors.New("create failed")
+					}
+					_, _ = cmd.Stdout.Write([]byte("container-id\n"))
+					return nil
+				}
+				_, _ = cmd.Stderr.Write([]byte(strings.ReplaceAll(tc.diagnostic, "%s", cmd.Args[len(cmd.Args)-1])))
+				return errors.New("remove failed")
+			})
+			if tc.wantCode == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				assertFactoryErrorCode(t, err, tc.wantCode)
+				if tc.createFails && strings.Contains(err.Error(), "remove GitLab workspace bind probe container") {
+					t.Fatalf("absence masked the create failure: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestGitLabDiskProbeStdout(t *testing.T) {
+	for _, tc := range []struct {
+		name, stdout string
+		createFails  bool
+	}{
+		{"at bound", "container-id\n" + strings.Repeat("x", gitlabProbeStderrLimit-len("container-id\n")), false},
+		{"above bound", "container-id\n" + strings.Repeat("x", 2*gitlabProbeStderrLimit), false},
+		{"redacted", "container-id\ntoken=synthetic-stdout-secret\n", false},
+		{"failed create", "token=synthetic-stdout-secret\n" + strings.Repeat("x", 2*gitlabProbeStderrLimit), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			err := probeGitLabDiskWorkspaceWithRunner(t.Context(), "docker", "linux/amd64", "image", func(_ context.Context, cmd *exec.Cmd) error {
+				if cmd.Args[1] != "create" {
+					return nil
+				}
+				n, err := cmd.Stdout.Write([]byte(tc.stdout))
+				if err != nil || n != len(tc.stdout) {
+					t.Fatalf("stdout write = %d, %v", n, err)
+				}
+				capture, ok := cmd.Stdout.(*gitlabProbeStderr)
+				if !ok || capture.buf.Len() > gitlabProbeStderrLimit {
+					t.Fatal("stdout was not bounded")
+				}
+				if strings.Contains(capture.detail(), "synthetic-stdout-secret") {
+					t.Fatal("stdout detail was not redacted")
+				}
+				if tc.createFails {
+					return errors.New("create failed")
+				}
+				return nil
+			})
+			if tc.createFails {
+				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+				if strings.Contains(err.Error(), "synthetic-stdout-secret") {
+					t.Fatal("stdout secret leaked into error")
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 type gitlabDiskProviderFixture struct {
 	plan          *Plan
 	op            gitlabOperation
@@ -669,6 +753,46 @@ func TestGitLabDiskBootstrapWorkflowSize(t *testing.T) {
 	}
 }
 
+func TestGitLabDiskWorkflowReadAdmissionBound(t *testing.T) {
+	for _, size := range []int{maxGitLabWorkflowBytes, maxGitLabWorkflowBytes + 1} {
+		t.Run(strconv.Itoa(size), func(t *testing.T) {
+			f := newGitLabDiskProviderFixture(t, false, true, "success")
+			raw, err := os.ReadFile(GitLabWorkflowPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("generated disk workflow: %d bytes; read limit: %d bytes", len(raw), maxGitLabWorkflowBytes)
+			if len(raw) >= maxGitLabWorkflowBytes/2 {
+				t.Fatal("disk workflow no longer has at least 2x read-bound margin")
+			}
+			// A comment preserves the disk route but must still fail complete
+			// generated-byte verification after the bounded read admits it.
+			raw = append(raw, '\n', '#')
+			raw = append(raw, bytes.Repeat([]byte(" "), size-len(raw))...)
+			if err := os.WriteFile(GitLabWorkflowPath, raw, 0644); err != nil {
+				t.Fatal(err)
+			}
+			owner, err := gitlabDiskTestAdmission(t.Context(), f.plan, f.job, f.op.Job)
+			if owner != nil {
+				_ = owner.Close()
+				t.Fatal("changed workflow admitted")
+			}
+			assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+			readFailure := strings.Contains(err.Error(), "opening GitLab disk bootstrap route")
+			if size > maxGitLabWorkflowBytes {
+				if !readFailure {
+					t.Fatalf("oversized workflow passed the read boundary: %v", err)
+				}
+			} else if !strings.Contains(err.Error(), "generated Run member "+GitLabWorkflowPath+" differs") {
+				t.Fatalf("workflow at read limit did not reach generated-byte verification: %v", err)
+			}
+			if f.branchHits.Load() != 0 || f.artifactHits.Load() != 0 {
+				t.Fatal("changed workflow reached provider work")
+			}
+		})
+	}
+}
+
 func TestGitLabDiskBootstrapSubstitutionRefused(t *testing.T) {
 	for _, finalizer := range []bool{false, true} {
 		for _, tc := range []string{"ordinary job", "ordinary runner bootstrap", "ordinary executable", "ordinary checksum", "ordinary artifact directory", "ordinary tags", "unprotected bootstrap", "extra ordinary download", "missing parent", "parent artifact download"} {
@@ -700,7 +824,15 @@ func TestGitLabDiskBootstrapSubstitutionRefused(t *testing.T) {
 					script := job["script"].([]any)[0].(string)
 					oldPattern := "(cd " + shellQuote(diskDir) + " && sha256sum"
 					newPattern := "(cd " + shellQuote(ordinaryDir) + " && sha256sum"
-					job["script"] = []string{strings.ReplaceAll(script, oldPattern, newPattern)}
+					if strings.Count(script, oldPattern) != 1 {
+						t.Fatal("fixture must have exactly one disk checksum cd")
+					}
+					changed := strings.Replace(script, oldPattern, newPattern, 1)
+					executable := shellQuote(diskDir + "/nvkr-exec")
+					if !strings.Contains(script, executable) || strings.Count(changed, executable) != strings.Count(script, executable) || strings.Contains(changed, shellQuote(ordinaryDir+"/nvkr-exec")) {
+						t.Fatal("checksum-only mutation changed the executable path")
+					}
+					job["script"] = []string{changed}
 				case "ordinary artifact directory":
 					bootstrap["artifacts"].(map[string]any)["paths"] = []string{ordinaryDir}
 				case "ordinary tags":
