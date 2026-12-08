@@ -30,7 +30,7 @@ import (
 // bytes. They exercise the public production HTTPS adapter, native archive
 // owner and complete finalizer; they are not evidence of a live GitLab run.
 func TestFinalizeGitLabNativeHTTPSClosure(t *testing.T) {
-	for _, mode := range []string{"complete", "bridge-complete", "bridge-wrong-config", "bridge-dirty-root", "failed", "skipped", "missing-outcome", "corrupt-outcome", "wrong-producer-job", "corrupt-carrier", "wrong-role", "foreign-output-parent", "existing-run", "foreign-definition", "foreign-environment", "dirty-authored-input", "producer-retried-after-dependent", "producer-retried-before-commit"} {
+	for _, mode := range []string{"complete", "bridge-complete", "bridge-wrong-config", "bridge-dirty-root", "bridge-invalid-root", "failed", "skipped", "missing-outcome", "corrupt-outcome", "wrong-producer-job", "corrupt-carrier", "wrong-role", "foreign-output-parent", "existing-run", "foreign-definition", "foreign-environment", "dirty-authored-input", "producer-retried-after-dependent", "producer-retried-before-commit"} {
 		t.Run(mode, func(t *testing.T) {
 			root := t.TempDir()
 			t.Chdir(root)
@@ -181,6 +181,14 @@ func TestFinalizeGitLabNativeHTTPSClosure(t *testing.T) {
 			if err := os.RemoveAll(".nvkr"); err != nil {
 				t.Fatal(err)
 			}
+			if mode == "bridge-invalid-root" {
+				// Commit a clean root that violates layout admission. Checkout
+				// comparison must not mask a missing runtime admission check.
+				path := plan.Environment.GitLab.EffectiveCIConfigPath()
+				if err := os.WriteFile(path, []byte("bridge: {trigger: {include: .gitlab/nvkr-run/pipeline.yml, strategy: depend}}\nsecond: {extends: bridge, variables: {X: y}}\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
 			commit = gitLabCommitFixture(t, root)
 			if mode == "bridge-dirty-root" {
 				path := plan.Environment.GitLab.EffectiveCIConfigPath()
@@ -306,8 +314,8 @@ func TestFinalizeGitLabNativeHTTPSClosure(t *testing.T) {
 			if (mode == "foreign-definition" || mode == "foreign-environment") && apiReads.Load() != 0 {
 				t.Fatal("foreign authored paths performed provider IO")
 			}
-			if mode == "bridge-dirty-root" && apiReads.Load() != 0 {
-				t.Fatal("dirty selected root performed provider IO")
+			if (mode == "bridge-dirty-root" || mode == "bridge-invalid-root") && apiReads.Load() != 0 {
+				t.Fatal("invalid selected root performed provider IO")
 			}
 			if mode == "bridge-wrong-config" && artifactReads.Load() != 0 {
 				t.Fatal("mismatched project config performed artifact IO")
@@ -343,10 +351,13 @@ func TestFinalizeGitLabNativeHTTPSChild(t *testing.T) {
 		environmentPath = "foreign-environment.json"
 	}
 	run, err := FinalizeGitLab(t.Context(), definitionPath, environmentPath, factory.GitLabPlanPath, "test (deadbeef)", ".nvkr/factory", ".nvkr/gitlab/run.json", job)
-	if mode == "bridge-wrong-config" || mode == "bridge-dirty-root" {
+	if mode == "bridge-wrong-config" || mode == "bridge-dirty-root" || mode == "bridge-invalid-root" {
 		code := e.CodeVerifyFailed
 		if mode == "bridge-dirty-root" {
 			code = e.CodeProvenanceMissing
+		}
+		if mode == "bridge-invalid-root" {
+			code = e.CodeEngineCapability
 		}
 		assertCode(t, err, code)
 		if run != nil {

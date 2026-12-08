@@ -6,6 +6,7 @@ package factory
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -33,7 +34,11 @@ func AdmitGitLabRoot(ctx context.Context, plan *Plan, root string) error {
 	}
 	raw, err := readGitLabRoot(ctx, root, policy.EffectiveCIConfigPath())
 	if err != nil {
-		return classifyContext(ctx, e.Wrap(e.CodeEngineCapability, err, "reading selected operator GitLab root"))
+		var coded *e.Error
+		if !errors.As(err, &coded) {
+			err = e.Wrap(e.CodeEngineCapability, err, "reading selected operator GitLab root")
+		}
+		return classifyContext(ctx, err)
 	}
 	switch policy.EffectiveRootLayout() {
 	case definition.GitLabRootLayoutSingleInclude:
@@ -93,6 +98,13 @@ func gitlabRootError(rule string) error {
 
 func gitlabRootString(node *yaml.Node) bool {
 	return node != nil && node.Kind == yaml.ScalarNode && node.Tag == "!!str"
+}
+
+// Psych resolves untagged plain :name (including :"name" and :'name')
+// as a Ruby Symbol. Refuse that spelling rather than emulate its decoding;
+// quoted and explicitly string-tagged scalars remain literal strings.
+func gitlabRootSymbol(node *yaml.Node) bool {
+	return node != nil && node.Kind == yaml.ScalarNode && node.Style == 0 && strings.HasPrefix(node.Value, ":")
 }
 
 // walk follows aliases as well as syntax children, bounding expansion and
@@ -157,10 +169,27 @@ func admitGitLabBridgeRoot(raw []byte) error {
 				if !gitlabRootString(key) && !gitlabRootMergeKey(key) {
 					return gitlabRootError("mapping keys must be scalar strings (alias keys are forbidden)")
 				}
+				if gitlabRootSymbol(key) {
+					return gitlabRootError("plain symbol mapping keys are forbidden")
+				}
+				if key.Style == 0 {
+					// Psych uses YAML 1.1 booleans; go-yaml leaves these as strings.
+					switch key.Value {
+					case "yes", "Yes", "YES", "no", "No", "NO", "on", "On", "ON", "off", "Off", "OFF":
+						return gitlabRootError("plain YAML 1.1 boolean mapping keys are forbidden")
+					}
+				}
 				if seen[key.Value] {
 					return gitlabRootError("duplicate mapping key " + key.Value)
 				}
 				seen[key.Value] = true
+			}
+		}
+		if node.Tag == "!reference" {
+			for _, item := range node.Content {
+				if gitlabRootSymbol(item) {
+					return gitlabRootError("!reference must not contain plain symbols")
+				}
 			}
 		}
 		return nil
@@ -184,7 +213,7 @@ func admitGitLabBridgeRoot(raw []byte) error {
 		case "stages":
 			stages = value
 			continue
-		case "image", "services", "cache", "before_script", "after_script", "spec":
+		case "image", "services", "cache", "before_script", "after_script":
 			continue
 		}
 		fields, err := budget.jobFields(value, 0)
@@ -206,14 +235,9 @@ func admitGitLabBridgeRoot(raw []byte) error {
 	if bridge == nil {
 		return gitlabRootError("exactly one bridge is required")
 	}
-	inside := map[*yaml.Node]bool{bridgeKey: true}
 	cleanBridge := func(node *yaml.Node) error {
-		inside[node] = true
 		if node.Anchor != "" || node.Kind == yaml.AliasNode || node.Tag == "!reference" {
 			return gitlabRootError("bridge key and subtree forbid anchors, aliases and !reference")
-		}
-		if node == bridgeKey && gitlabRootMergeKey(node) {
-			return gitlabRootError("bridge key forbids << merge keys")
 		}
 		if node.Kind == yaml.MappingNode {
 			for i := 0; i < len(node.Content); i += 2 {
@@ -234,9 +258,6 @@ func admitGitLabBridgeRoot(raw []byte) error {
 		return err
 	}
 	for _, node := range nodes {
-		if node.Kind == yaml.AliasNode && inside[node.Alias] {
-			return gitlabRootError("aliases must not target the bridge subtree")
-		}
 		if node.Tag == "!reference" && (node.Kind != yaml.SequenceNode || len(node.Content) == 0 || !gitlabRootString(node.Content[0]) || node.Content[0].Value == bridgeKey.Value) {
 			return gitlabRootError("!reference requires a non-bridge string first element")
 		}
@@ -269,6 +290,9 @@ func (budget *gitlabRootBudget) unalias(node *yaml.Node, depth int) (*yaml.Node,
 
 func (budget *gitlabRootBudget) admitExtends(extends *yaml.Node, bridge string) error {
 	if err := budget.walk(extends, 0, func(node *yaml.Node) error {
+		if gitlabRootSymbol(node) {
+			return gitlabRootError("extends must not contain plain symbols")
+		}
 		if node.Tag == "!reference" {
 			return gitlabRootError("extends must not contain !reference")
 		}

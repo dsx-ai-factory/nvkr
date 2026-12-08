@@ -23,6 +23,22 @@ func TestGitLabBridgeRoot(t *testing.T) {
 		name, raw, rule string
 	}{
 		{"scalar include omitted stage", gitlabTestBridgeRoot, ""},
+		{"spec job can be the bridge", strings.Replace(gitlabTestBridgeRoot, "bridge:", "spec:", 1), ""},
+		{"spec job cannot hide second bridge", gitlabTestBridgeRoot + strings.Replace(gitlabTestBridgeRoot, "bridge:", "spec:", 1) + "  variables: {X: y}\n", "exactly one bridge"},
+		{"spec job cannot extend bridge", gitlabTestBridgeRoot + "spec: {extends: bridge, variables: {X: y}}\n", "extends"},
+		{"symbol root variables", gitlabTestBridgeRoot + ":variables: {GIT_STRATEGY: fetch}\n", "symbol"},
+		{"symbol root include", gitlabTestBridgeRoot + ":include: [{local: ci/more.yml}]\n", "symbol"},
+		{"symbol job trigger", gitlabTestBridgeRoot + "second:\n  :trigger: {include: .gitlab/nvkr-run/pipeline.yml, strategy: depend}\n  variables: {X: y}\n", "symbol"},
+		{"symbol job extends", gitlabTestBridgeRoot + "evil:\n  :extends: bridge\n  variables: {X: y}\n", "symbol"},
+		{"symbol extends name", gitlabTestBridgeRoot + "other:\n  extends: :bridge\n  variables: {X: y}\n", "symbol"},
+		{"symbol extends list", gitlabTestBridgeRoot + "other:\n  extends:\n    - .safe\n    - :bridge\n", "symbol"},
+		{"symbol extends alias", gitlabTestBridgeRoot + "name: &name :bridge\nother: {extends: *name}\n", "symbol"},
+		{"symbol reference name", gitlabTestBridgeRoot + "job:\n  script: !reference\n    - :bridge\n    - trigger\n", "symbol"},
+		{"symbol reference field", gitlabTestBridgeRoot + "job:\n  script: !reference\n    - .safe\n    - :trigger\n", "symbol"},
+		{"double quoted symbol syntax", gitlabTestBridgeRoot + ":\"variables\": {X: y}\n", "symbol"},
+		{"single quoted symbol syntax", gitlabTestBridgeRoot + ":'variables': {X: y}\n", "symbol"},
+		{"quoted colon strings", gitlabTestBridgeRoot + "':variables': {script: echo}\njob: {extends: ':bridge', script: !reference [':safe', script]}\n", ""},
+		{"explicit colon strings", gitlabTestBridgeRoot + "!!str :variables: {script: echo}\njob:\n  extends: !!str :bridge\n  script: !reference\n    - !!str :safe\n    - script\n", ""},
 		{"quoted merge bridge name", strings.Replace(gitlabTestBridgeRoot, "bridge:", "'<<':", 1), "merge"},
 		{"quoted root merge", gitlabTestBridgeRoot + "'<<': {variables: {A: b}}\n", "merge"},
 		{"merge bridge key", strings.Replace(gitlabTestBridgeRoot, "bridge:", "<<:", 1), "merge keys"},
@@ -141,10 +157,18 @@ copy: *base
 	for _, key := range []string{"include", "workflow", "variables", "default"} {
 		tests = append(tests, struct{ name, raw, rule string }{"root key " + key, gitlabTestBridgeRoot + key + ": {}\n", key})
 	}
-	for _, key := range []string{"image", "services", "cache", "before_script", "after_script", "spec"} {
+	for _, key := range []string{"image", "services", "cache", "before_script", "after_script"} {
 		tests = append(tests, struct{ name, raw, rule string }{
 			"global cannot be bridge " + key, strings.Replace(gitlabTestBridgeRoot, "bridge:", key+":", 1), "exactly one bridge",
 		})
+	}
+	for _, key := range []string{"yes", "Yes", "YES", "no", "No", "NO", "on", "On", "ON", "off", "Off", "OFF"} {
+		tests = append(tests,
+			struct{ name, raw, rule string }{"YAML 1.1 boolean key " + key, gitlabTestBridgeRoot + key + ": {script: echo}\n", "boolean"},
+			struct{ name, raw, rule string }{"nested YAML 1.1 boolean key " + key, gitlabTestBridgeRoot + "job: {variables: {" + key + ": value}}\n", "boolean"},
+			struct{ name, raw, rule string }{"quoted boolean key " + key, gitlabTestBridgeRoot + "'" + key + "': {script: echo}\n", ""},
+			struct{ name, raw, rule string }{"explicit string boolean key " + key, gitlabTestBridgeRoot + "!!str " + key + ": {script: echo}\n", ""},
+		)
 	}
 	tests = append(tests, struct{ name, raw, rule string }{"image global with bridge", "image: {name: x}\n" + gitlabTestBridgeRoot, ""})
 	for _, key := range []string{"variables", "inherit", "extends", "script", "needs"} {
@@ -331,6 +355,15 @@ func TestAdmitGitLabRootPath(t *testing.T) {
 				}
 			} else {
 				assertFactoryErrorCode(t, err, test.code)
+				var coded *e.Error
+				for cause := err; cause != nil; cause = errors.Unwrap(cause) {
+					if current, ok := cause.(*e.Error); ok {
+						if coded != nil {
+							t.Fatalf("root refusal carries multiple codes: %v", err)
+						}
+						coded = current
+					}
+				}
 			}
 		})
 	}
