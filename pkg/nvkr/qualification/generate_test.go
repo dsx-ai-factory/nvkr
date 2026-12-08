@@ -759,7 +759,7 @@ func qualificationExportGenerationFixture(t *testing.T, committed bool) *factory
 		Members: []definition.CompositeMember{{Name: member.Metadata.Name, Definition: "member.json", Digest: memberDigest}},
 		Exports: []definition.Export{{Name: "install", Spec: definition.ExportFileRef{Pin: "install-spec"}}}})
 	environment.GitHubBundle, environment.GitHubARC, environment.DiskEvidence = "", "", ""
-	environment.ExecutionClasses, environment.DiskInspectionProfiles, environment.SourceAccess = nil, nil, nil
+	environment.ExecutionClasses, environment.SourceAccess = nil, nil
 	environment.Signing.Identity = `^https://github\.com/dsx-ai-factory/nvkr/\.github/workflows/nvkr-run\.yml@refs/heads/main$`
 	write("environment.json", environment)
 	policy := workerPolicyFixture()
