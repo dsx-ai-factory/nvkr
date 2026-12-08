@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -89,6 +90,10 @@ func TestSBOMAttestationCreationRequiresExactPredicateAndVerification(t *testing
 				}
 				switch args[0] {
 				case "attest-blob":
+					golden := []string{"attest-blob", "--yes", "--new-bundle-format", "--bundle", flag("--bundle"), "--type", "cyclonedx", "--predicate", flag("--predicate"), "--hash", strings.TrimPrefix(ociTestDigest, "sha256:"), "artifact"}
+					if !slices.Equal(args, golden) {
+						t.Fatalf("SBOM signing argv changed: got %q want %q", args, golden)
+					}
 					if flag("--type") != "cyclonedx" || flag("--hash") != strings.TrimPrefix(ociTestDigest, "sha256:") || !strings.Contains(strings.Join(args, " "), "--new-bundle-format") {
 						t.Fatal("wrong signing arguments", args)
 					}

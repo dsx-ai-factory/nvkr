@@ -108,15 +108,22 @@ func (t documentReadTransport) RoundTrip(request *http.Request) (*http.Response,
 		return response, err
 	}
 	limit := int64(maxDocumentArtifactBytes)
-	switch {
-	case strings.Contains(request.URL.Path, "/referrers/"):
+	// Distribution endpoints are the final two components. Repository components
+	// may themselves be named referrers, manifests or blobs.
+	parts := strings.Split(strings.TrimSuffix(request.URL.Path, "/"), "/")
+	endpoint, identifier := "", ""
+	if len(parts) >= 2 {
+		endpoint, identifier = parts[len(parts)-2], parts[len(parts)-1]
+	}
+	switch endpoint {
+	case "referrers":
 		limit = 4 << 20
 		if response.Header.Get("Link") != "" {
 			return nil, errors.Join(e.New(e.CodeSignatureInvalid, "paginated document referrers are unsupported"), response.Body.Close())
 		}
-	case strings.Contains(request.URL.Path, "/manifests/"):
+	case "manifests":
 		limit = 4 << 20
-		if strings.Contains(request.URL.Path, "/manifests/sha256:") {
+		if strings.HasPrefix(identifier, "sha256:") {
 			limit = 1 << 20
 		}
 	}

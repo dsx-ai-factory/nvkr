@@ -145,7 +145,10 @@ func TestCreateBundle(t *testing.T) {
 						}
 						return nil
 					},
-					Unchanged: func() error {
+					Unchanged: func(gotCtx context.Context) error {
+						if gotCtx != ctx {
+							t.Fatal("recheck context changed")
+						}
 						rechecks++
 						if rechecks != runs {
 							t.Fatal("input not rechecked immediately after run")
@@ -165,7 +168,7 @@ func TestCreateBundle(t *testing.T) {
 				if tc.arguments && err != argumentsErr || tc.unchanged && !tc.cancelAfterRun && err != unchangedErr {
 					t.Fatal("callback error identity changed")
 				}
-				if runs != tc.wantRuns || arguments != tc.wantArguments || rechecks != runs || time.Since(started) != tc.wantElapsed {
+				if runs != tc.wantRuns || arguments != tc.wantArguments || rechecks != runs-boolInt(tc.cancelAfterRun) || time.Since(started) != tc.wantElapsed {
 					t.Fatalf("runs=%d arguments=%d rechecks=%d elapsed=%v; want runs=%d arguments=%d elapsed=%v", runs, arguments, rechecks, time.Since(started), tc.wantRuns, tc.wantArguments, tc.wantElapsed)
 				}
 				if err != nil && path != "" || err == nil && path != fmt.Sprintf("bundle-%d.json", runs) {
@@ -217,10 +220,17 @@ func TestCreateBundlePreserveToolCodes(t *testing.T) {
 			_, err := CreateBundle(t.Context(), BundleOptions{
 				Run:               func(context.Context, []string, []string, io.Writer, io.Writer) error { return tc.runErr },
 				Arguments:         func(int) ([]string, string, error) { return []string{"attest-blob"}, "out.json", nil },
-				Unchanged:         func() error { return nil },
+				Unchanged:         func(context.Context) error { return nil },
 				PreserveToolCodes: tc.preserve,
 			})
 			requireCode(t, err, tc.want)
 		})
 	}
+}
+
+func boolInt(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
 }

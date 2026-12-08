@@ -139,18 +139,15 @@ func pushReleaseExportFiles(ctx context.Context, plan *Plan, export, dir string,
 	}
 	publication := plan.Environment.Publication
 	target := Target{Kind: TargetOCI, Ref: publication.RepositoryPrefix + "/exports/" + export, CredentialRef: publication.CredentialRef, Anonymous: publication.Anonymous, PlainHTTP: publication.PlainHTTP}
+	if target.CredentialRef != "" && (os.Getenv("NVKR_REGISTRY_USER") == "" || os.Getenv("NVKR_CREDENTIAL") == "") {
+		return "", "", e.New(e.CodeTrustPolicyMissing, "release export publication requires its configured username and credential")
+	}
 	if _, _, err := admitGitHubPublicationRepository(ctx, target, publication.AllowPublicPackages, admit); err != nil {
 		return "", "", err
 	}
-	options := stagedRegistryOptions(target)
-	repository, err := name.NewRepository(target.Ref, name.StrictValidation)
+	options, err := releaseExportRegistryOptions(target)
 	if err != nil {
-		return "", "", e.Wrap(e.CodeInvalidCatalog, err, "parsing export repository")
-	}
-	options.Authority = &delivery.RegistryAuthority{RegistryHost: repository.RegistryStr(), Repositories: []string{target.Ref}}
-	options.IsolatedTransport = !target.PlainHTTP
-	if repository.RegistryStr() == "ghcr.io" {
-		options.Authority.TokenEndpoint = "https://ghcr.io/token"
+		return "", "", err
 	}
 
 	subject, err := delivery.DescribeDocumentArtifact(file, releaseexport.FileMediaType)
@@ -171,4 +168,22 @@ func pushReleaseExportFiles(ctx context.Context, plan *Plan, export, dir string,
 		}
 	}
 	return "oci://" + fileRef, "oci://" + bundleRef, nil
+}
+
+func releaseExportRegistryOptions(target Target) (delivery.RegistryOptions, error) {
+	options := stagedRegistryOptions(target)
+	repository, err := name.NewRepository(target.Ref, name.StrictValidation)
+	if err != nil {
+		return delivery.RegistryOptions{}, e.Wrap(e.CodeInvalidCatalog, err, "parsing export repository")
+	}
+	options.Authority = &delivery.RegistryAuthority{RegistryHost: repository.RegistryStr(), Repositories: []string{target.Ref}}
+	options.IsolatedTransport = !target.PlainHTTP
+	switch repository.RegistryStr() {
+	case "ghcr.io":
+		options.Authority.TokenEndpoint = "https://ghcr.io/token"
+	case "registry.gitlab.com":
+		options.Authority.TokenEndpoint = "https://gitlab.com/jwt/auth"
+	}
+
+	return options, options.Validate()
 }

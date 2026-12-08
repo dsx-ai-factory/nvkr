@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -25,6 +26,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/registry"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 )
 
@@ -170,6 +172,129 @@ func TestReleaseExportRegistryVerify(t *testing.T) {
 			}
 			if tc.name == "bad candidate before trusted" && calls != 2 {
 				t.Fatalf("searched %d candidates", calls)
+			}
+		})
+	}
+}
+
+func TestReleaseExportDiscoveryCandidateFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		code  e.Code
+		calls int
+	}{
+		{"denied only", e.CodeFetchFailed, 0},
+		{"denied then good", "", 1},
+		{"unpinned then malformed", e.CodeUnpinnedInput, 1},
+		{"capability then malformed", e.CodeEngineCapability, 1},
+		{"unrelated predicate byte budget", "", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			handler := registry.New(registry.Logger(log.New(io.Discard, "", 0)), registry.WithReferrersSupport(true))
+			var forced []v1.Descriptor
+			denied := ""
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if denied != "" && r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/manifests/"+denied) {
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
+				if forced != nil && r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/referrers/") {
+					w.Header().Set("Content-Type", string(types.OCIImageIndex))
+					_ = json.NewEncoder(w).Encode(v1.IndexManifest{SchemaVersion: 2, MediaType: types.OCIImageIndex, Manifests: forced})
+					return
+				}
+				handler.ServeHTTP(w, r)
+			}))
+			defer server.Close()
+			repo := strings.TrimPrefix(server.URL, "http://") + "/exports/install"
+			opts := ReleaseExportVerificationOptions{ConsumerOptions: ConsumerOptions{Registry: delivery.RegistryOptions{PlainHTTP: true, Anonymous: true}}}
+			file := []byte("release: test\n")
+			statement := exportTestStatement(file)
+			bundle := exportTestBundle(t, exportTestCanonical(t, statement), exportTestIdentity, exportTestIssuer)
+			fileRef, err := delivery.PushDocumentArtifact(t.Context(), repo, releaseexport.FileMediaType, file, opts.Registry)
+			if err != nil {
+				t.Fatal(err)
+			}
+			subject, err := delivery.DescribeDocumentArtifact(file, releaseexport.FileMediaType)
+			if err != nil {
+				t.Fatal(err)
+			}
+			publish := func(raw []byte, hint bool) string {
+				t.Helper()
+				ref, err := delivery.PushDocumentArtifactWithSubject(t.Context(), repo, sbom.BundleMediaType, raw, &subject, opts.Registry)
+				if err != nil {
+					t.Fatal(err)
+				}
+				digest, err := name.NewDigest(ref, name.Insecure)
+				if err != nil {
+					t.Fatal(err)
+				}
+				desc, err := remote.Get(digest)
+				if err != nil {
+					t.Fatal(err)
+				}
+				d := v1.Descriptor{MediaType: types.OCIManifestSchema1, Digest: desc.Digest, Size: int64(len(desc.Manifest)), ArtifactType: sbom.BundleMediaType}
+				if hint {
+					d.Annotations = map[string]string{"dev.sigstore.bundle.predicateType": sign.ReleaseExportPredicateType}
+				}
+				forced = append(forced, d)
+				return digest.DigestStr()
+			}
+			switch tc.name {
+			case "denied only", "denied then good":
+				bad := append(bytes.Clone(bundle), ' ')
+				denied = publish(bad, true)
+				if tc.name == "denied then good" {
+					publish(bundle, false)
+				}
+			case "unpinned then malformed", "capability then malformed":
+				publish(bundle, true)
+				publish([]byte("malformed"), false)
+			case "unrelated predicate byte budget":
+				other := statement
+				other.PredicateType = "https://other.example.invalid/predicate"
+				payload, err := json.Marshal(other)
+				if err != nil {
+					t.Fatal(err)
+				}
+				initial := exportTestBundle(t, payload, exportTestIdentity, exportTestIssuer)
+				padding := (maxReleaseExportBundleBytes - 512 - len(initial)) * 3 / 4
+				payload = append(payload, bytes.Repeat([]byte{' '}, padding)...)
+				large := exportTestBundle(t, payload, exportTestIdentity, exportTestIssuer)
+				if len(large) > maxReleaseExportBundleBytes || len(large)+len(bundle) <= maxReleaseExportBundleBytes {
+					t.Fatalf("fixture does not exceed combined predicate budget: %d + %d", len(large), len(bundle))
+				}
+				publish(large, true) // Hints cannot choose the accounting predicate.
+				publish(bundle, false)
+			}
+			calls := 0
+			runner := sign.RunnerFunc(func(context.Context, string, []string, io.Writer, io.Writer) error {
+				calls++
+				if tc.name == "unpinned then malformed" {
+					return e.New(e.CodeUnpinnedInput, "synthetic executable pin mismatch")
+				}
+				if tc.name == "capability then malformed" {
+					return e.New(e.CodeEngineCapability, "synthetic unsupported executable")
+				}
+				return nil
+			})
+			got, err := verifyReleaseExportFilesWith(t.Context(), runner, statement.Predicate.Release, exportTestIdentity, exportTestIssuer, "oci://"+fileRef, "", opts)
+			if tc.code != "" {
+				requireLifecycleCode(t, err, tc.code)
+				if len(got.File) != 0 {
+					t.Fatal("failure returned file")
+				}
+				if tc.name == "denied only" {
+					var response *transport.Error
+					if !errors.As(err, &response) || response.StatusCode != http.StatusForbidden {
+						t.Fatalf("lost transport cause: %v", err)
+					}
+				}
+			} else if err != nil || !bytes.Equal(got.File, file) {
+				t.Fatalf("file=%q error=%v", got.File, err)
+			}
+			if calls != tc.calls {
+				t.Fatalf("calls=%d, want=%d", calls, tc.calls)
 			}
 		})
 	}

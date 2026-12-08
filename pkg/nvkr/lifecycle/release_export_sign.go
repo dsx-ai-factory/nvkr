@@ -55,7 +55,7 @@ func signReleaseExportWith(ctx context.Context, runner sign.CommandRunner, cosig
 	if err := writeReleaseExportStatement(ctx, input, exact); err != nil {
 		return nil, err
 	}
-	output, err := signer.CreateStatementBundle(ctx, input, statement.Subject[0].Digest.SHA256, private, func() error {
+	output, err := signer.CreateStatementBundle(ctx, input, statement.Subject[0].Digest.SHA256, private, func(ctx context.Context) error {
 		got, err := readReleaseExportFile(ctx, input, int64(len(exact)), e.CodeSignatureInvalid)
 		if err != nil {
 			return e.Wrap(e.CodeSignatureInvalid, err, "rechecking private release export statement")

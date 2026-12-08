@@ -5,18 +5,22 @@ package lifecycle
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/internal/readbudget"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/delivery"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/releaseexport"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sbom"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/sign"
+	protobundle "github.com/sigstore/protobuf-specs/gen/pb-go/bundle/v1"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
 const (
@@ -104,6 +108,9 @@ func verifyReleaseExportFilesWith(ctx context.Context, runner sign.CommandRunner
 	var last error = e.New(e.CodeVerifyFailed, "export file has no verifying bundle")
 	var searched int
 	for _, candidate := range candidates {
+		if err := releaseExportContextError(ctx); err != nil {
+			return ReleaseExportVerification{}, err
+		}
 		if bundlePath == "" {
 			candidate = "oci://" + candidate
 		}
@@ -115,7 +122,7 @@ func verifyReleaseExportFilesWith(ctx context.Context, runner sign.CommandRunner
 			last = err
 			continue
 		}
-		if bundlePath == "" {
+		if bundlePath == "" && releaseExportCandidatePredicate(bundle) == sign.ReleaseExportPredicateType {
 			searched += len(bundle)
 			if searched > 8<<20 {
 				return ReleaseExportVerification{}, e.New(e.CodeSignatureInvalid, "export bundle search exceeds predicate byte budget")
@@ -123,6 +130,13 @@ func verifyReleaseExportFilesWith(ctx context.Context, runner sign.CommandRunner
 		}
 		statement, err := signer.VerifyReleaseExport(ctx, file, bundle, reference, options.Trust)
 		if err != nil {
+			var coded *e.Error
+			if errors.As(err, &coded) {
+				switch coded.Code {
+				case e.CodeUnpinnedInput, e.CodeEngineCapability, e.CodeTrustPolicyMissing, e.CodeTimeout, e.CodeInternal, e.CodeUsage:
+					return ReleaseExportVerification{}, err
+				}
+			}
 			last = err
 			continue
 		}
@@ -206,4 +220,27 @@ func readReleaseExportInput(ctx context.Context, input, mediaType string, limit 
 		return delivery.PullDocumentArtifactWithSubject(ctx, reference, mediaType, limit, subject, registry)
 	}
 	return readReleaseExportFile(ctx, input, limit, boundCode)
+}
+
+// releaseExportCandidatePredicate selects accounting only, never authority. The
+// verifier still authenticates candidates, including malformed selections.
+func releaseExportCandidatePredicate(raw []byte) string {
+	if canonical.ValidateJSONDocument(raw) != nil {
+		return ""
+	}
+	var bundle protobundle.Bundle
+	if protojson.Unmarshal(raw, &bundle) != nil {
+		return ""
+	}
+	payload := bundle.GetDsseEnvelope().GetPayload()
+	if canonical.ValidateJSONDocument(payload) != nil {
+		return ""
+	}
+	var statement struct {
+		PredicateType string `json:"predicateType"`
+	}
+	if json.Unmarshal(payload, &statement) != nil {
+		return ""
+	}
+	return statement.PredicateType
 }

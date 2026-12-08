@@ -114,7 +114,7 @@ func TestReleaseExportPushPlanCapture(t *testing.T) {
 }
 
 func TestReleaseExportPushFiles(t *testing.T) {
-	for _, mode := range []string{"success", "registry down", "timeout", "bundle refused", "missing file", "missing bundle", "oversized file", "oversized bundle", "symlink", "push off", "unknown", "development", "local signer", "unsigned"} {
+	for _, mode := range []string{"success", "registry down", "timeout", "bundle refused", "missing file", "missing bundle", "oversized file", "oversized bundle", "symlink", "push off", "unknown", "development", "local signer", "unsigned", "missing writer", "missing username", "missing password"} {
 		t.Run(mode, func(t *testing.T) {
 			handler := registry.New(registry.Logger(log.New(io.Discard, "", 0)), registry.WithReferrersSupport(true))
 			writes := 0
@@ -158,6 +158,18 @@ func TestReleaseExportPushFiles(t *testing.T) {
 				if err := f.Close(); err != nil {
 					t.Fatal(err)
 				}
+			case "missing writer", "missing username", "missing password":
+				plan.Environment.Publication.CredentialRef = "github:NVKR_REGISTRY_WRITE"
+				plan.Environment.Publication.Anonymous = false
+				t.Setenv("NVKR_REGISTRY_USER", "synthetic")
+				t.Setenv("NVKR_CREDENTIAL", "synthetic")
+				if mode != "missing password" {
+					t.Setenv("NVKR_REGISTRY_USER", "")
+				}
+				if mode != "missing username" {
+					t.Setenv("NVKR_CREDENTIAL", "")
+				}
+				want = e.CodeTrustPolicyMissing
 			case "push off":
 				plan.Exports[0].Push = false
 				want = e.CodeInvalidCatalog
@@ -398,5 +410,24 @@ func TestReleaseExportPushHostedPlanReplay(t *testing.T) {
 	assertFactoryErrorCode(t, err, e.CodePipelineDrift)
 	if file != "" || bundle != "" {
 		t.Fatal("authored drift exposed references")
+	}
+}
+
+func TestReleaseExportPushTokenRealms(t *testing.T) {
+	for _, tc := range []struct{ host, realm string }{
+		{"ghcr.io", "https://ghcr.io/token"},
+		{"registry.gitlab.com", "https://gitlab.com/jwt/auth"},
+		{"registry.example.invalid", ""},
+	} {
+		t.Run(tc.host, func(t *testing.T) {
+			repo := tc.host + "/group/project/exports/install"
+			options, err := releaseExportRegistryOptions(Target{Ref: repo})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !options.IsolatedTransport || options.Authority.RegistryHost != tc.host || options.Authority.TokenEndpoint != tc.realm || len(options.Authority.Repositories) != 1 || options.Authority.Repositories[0] != repo {
+				t.Fatalf("incorrect authority: %+v", options.Authority)
+			}
+		})
 	}
 }
