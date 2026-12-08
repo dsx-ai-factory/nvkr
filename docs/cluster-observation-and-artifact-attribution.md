@@ -1,12 +1,13 @@
 # Cluster observation and artifact attribution
 
-**Status:** proposed design; no standalone collector or live acceptance.
+**Status:** proposed design; comparison and operator command are not implemented or accepted; no standalone collector or live acceptance.
 
 **Updated:** 2026-11-03
 
 [ADR-29](adr/0029-cluster-observation-and-artifact-attribution.md) owns the decision. This design covers
 information gathering, Go API integration, descriptive comparison rules, examples and delivery prerequisites.
-It allocates no command, wire schema, digest family or approved dependency version.
+It proposes `nvkr observe` and private descriptive text and JSON output. It defines no public wire or trust
+protocol, digest family or approved AICR dependency version.
 
 ## User outcome
 
@@ -21,17 +22,21 @@ work. This design does not add a verdict parser, signer role or consumer trust p
 ## Records and workflow
 
 1. Admit an explicit kubeconfig, target, namespace/selector scope, required measurements and resource/time
-   limits. If comparison is requested, freeze the caller's selected outputs, platforms, expected targets
-   or counts, mapping and comparison profile before collection. These descriptive settings are distinct
-   from the public Verification Policy used to authenticate a selected baseline.
+   limits. If comparison is requested, authenticate the Release through `lifecycle`, then admit and freeze
+   selected outputs, placements and counts, platform constraints, non-applicable declarations, expected
+   cluster UID, mapping, profile and required collection scope before collection. Invalid admission makes
+   zero collector calls. These settings are distinct from the public Verification Policy used to authenticate
+   the baseline. For an import, compare independently frozen requirements to its documented capture scope.
 2. Gather bounded API observations and any separately admitted installation or host records. Preserve
    raw runtime imageIDs and their digest kind; do not reduce them to names/tags. Record each request's
    scope, available resourceVersion, start/end time, objects/nodes and failed or omitted reads.
 3. Produce a **cluster observation** containing facts and coverage only. It may be useful and complete
    for its requested information scope without proving artifact identity.
 4. If requested, produce an **artifact comparison** from those facts and the exact selected baseline.
-   Existing lifecycle owners issue any authenticated baseline receipt; a path, decoded SBOM, reporter
-   digest or pass value is not one. An unverified baseline stays visibly unverified.
+   The comparison owner accepts a `lifecycle`-issued authenticated Release receipt through its verification
+   boundary and makes an immutable projection of its selection. A caller-set authentication flag, path,
+   decoded SBOM, reporter digest or pass value is not a receipt. An invalid or unauthenticated baseline
+   fails admission before collection.
 5. Display or privately export the observation and optional comparison, with sources and limits. Do not
    rewrite the publisher SBOM, a Build identity or a Release.
 
@@ -79,7 +84,7 @@ This is a proposed read-only extension of ADR-18's host model; it supplies no fi
 
 Share pure native-child/digest interpretation in conformance, rather than a second OCI join in the adapter.
 For observation, keep a tagged PodSpec as requested-reference metadata; identity comes from a supported raw
-runtime imageID and authenticated native platform child. Different runtime bytes are mismatched; an unsupported
+runtime imageID and authenticated native platform child. An established wrong native manifest is mismatched; an unsupported
 digest kind is unverified; a missing required replica after a successful read is not observed. Failed reads
 remain gaps. Preserve other items and partial facts. Existing `validate` additionally requires its exact
 PodSpec reference, replica count, running/Ready state, IDs and restart checks; a matched identity cannot relax it.
@@ -90,6 +95,14 @@ not proof of running bytes. If the supported runtime imageID names the same auth
 matched index-level identity and the expected child, without claiming independent native-child measurement.
 A different observed native child is mismatched even when the requested index matches. A config digest
 cannot substitute for either identity; unsupported or ambiguous forms remain unverified.
+
+Fact parsing extracts a named digest from imageIDs with no scheme or with `docker-pullable://`,
+`containerd://`, `cri-o://` or `docker://`; a bare digest is a local config ID and leaves `Digest` empty.
+The proposed observation comparison admits only named references with no scheme or `docker-pullable://`,
+as does unchanged `validate`. Other forms remain facts, not comparable identity. A named digest whose kind
+cannot be established from authenticated known manifests or indexes is unverified. An expected platform is
+a constraint on the observed node platform, never a substitute for it. A conflict is mismatched; a missing
+node platform or authenticated child is unverified.
 
 ## Access, collection and privacy
 
@@ -155,12 +168,20 @@ The pinned [agent collector](https://github.com/NVIDIA/aicr/blob/935e0746dc54da8
 streams normal and failed-Job logs directly to process stderr. Require an upstream request-scoped writer or
 suppression control, or reviewed containment, before enabling it. Do not redirect process-global stderr.
 
-Imported AICR snapshots are reporter-asserted inputs, not fresh cluster measurements. Retain target UID
-and collection times when present; mark unavailable identity/time as unknown and separately supplied
-metadata as reporter-asserted. Do not invent missing fields or perform live reads during local import.
-Live collection records the observed kube-system namespace UID, caller-selected context and interval.
-Any expected UID must come from the caller independently of the capture. Object inventory, absence of extras and local timestamps are
-observation-source claims, not proof against a dishonest reporter, compromised API/server or replay.
+Imported AICR snapshots are reporter-asserted inputs, not fresh cluster measurements. The current
+snapshot projection carries no target UID field; collection times are retained when present, and
+unavailable identity or time stays unknown and separately supplied as reporter-asserted metadata.
+Do not invent missing fields or perform live reads during local import. Live collection records
+the observed kube-system namespace UID, caller-selected context and interval. Any expected UID
+must come from the caller independently of the capture. Object inventory, absence of extras and
+local timestamps are observation-source claims, not proof against a dishonest reporter, compromised
+API/server or replay. Reporter-asserted provenance is separate from coverage: undocumented or
+unknown required capture scope cannot yield `not observed` or an overall match. An imported
+snapshot remains unverified for target identity and cannot produce an overall match. Extending
+the reviewed projection with a target UID field is a proposed follow-up. A documented import
+covering every frozen requirement without relevant gaps may report per-requirement matches with
+`reporter-asserted` prominently displayed. This is a descriptive claim relative to the reporter, not authenticated
+freshness.
 
 Keep observations private. Parse bounded raw bytes transiently with NVKR's reader, then retain a reviewed
 field-allowlisted projection, its projection/version description and, where permitted, the original byte
@@ -204,12 +225,39 @@ frozen scope and expected targets/counts cannot be narrowed to the reporter's su
 unknown software and unsupported joins. A recorded list remains a reporter/API observation, not independent
 proof that it omitted nothing.
 
+Evaluate each frozen requirement against its relevant list scope, node identities, omissions and gaps.
+Only a successful relevant read can establish absence. A failed namespace does not erase a successful
+read in another, but the capture remains incomplete. Count distinct instances per placement; overlapping
+selectors produce an ambiguous, unverified join, and surplus at one placement cannot fill another's
+shortfall. Each selected output is mapped, explicitly non-applicable or unverified. A wrong independently
+supplied target UID is mismatched; a missing required UID is unverified. The report identifies the exact
+selected subject and digest domain separately from installation attribution and runtime measurement,
+including an index, expected child and whether the child was measured when applicable.
+
 [ADR-28](adr/0028-multi-platform-executable-indexes.md) separates executable delivery from runnable
 images. Image-volume consumption uses an OCI identity comparison and needs a supported native-child/mount
 observation; existing container
 imageID checks do not cover it automatically. Copied/repackaged content needs downstream lineage to its
 source; extracted executables use package/file measurements. Until those joins are supported, report
 unverified. Transporting bytes in an OCI index does not make them a running workload.
+
+## Proposed operator command and output
+
+`nvkr observe` runs on the operator host. It selects either a scoped live read with an explicit pinned
+kubeconfig or a local `--snapshot`; an observation alone needs no Release. `--release` and `--profile`
+must be supplied together. The profile provides the mapping and requirements; a mapping-free Release
+cross-check is deferred. Text is the default and JSON is available. Output goes to stdout or to an
+`observation`-owned private directory with mode `0700` and files mode `0600`. Both forms exclude raw
+snapshots, kubeconfigs, credentials, raw Pod and Secret payloads, ClusterPolicy environment/proxy/repository fields
+and raw API warning text. They retain permitted partial facts and gaps on a collection failure.
+
+A completed descriptive diagnostic exits zero, including for mismatched or unverified outcomes. Admission
+and collection failures exit nonzero with their ADR-03 code. Invalid request/profile admission uses `usage`;
+an invalid or unauthenticated baseline receipt uses `unverified-ref`, while lifecycle verification retains
+its specific trust codes. HTTP 401/403, HTTP 404 and exhausted byte/page/request budgets use the proposed
+`observation-denied`, `observation-not-found` and `observation-budget-exceeded` codes respectively.
+Non-retryable causes take precedence over `unavailable` or `timeout`. The command and both output forms
+are proposed and not implemented; they are unsigned lane-none diagnostics, not a public protocol or gate.
 
 ## Worked examples
 
@@ -352,5 +400,9 @@ client-lifetime boundary supports long-lived callers. Deployment owners retain p
 
 Before implementation, assign named deciders and review the ADR-17 package map, ADR-18 host admission, pinned AICR dependency,
 shared client/kubeconfig admission, log and field controls, namespace/Secret access and host/package provider.
-These are proposed owners and refactors, not existing exported APIs. Wire formats and CLI presentation need
-implementation review. No signer, test adapter, verdict protocol or qualification handoff is added.
+These are proposed owners and refactors, not existing exported APIs. The proposed command and private
+descriptive output need merge and decider sign-off by `njhensley` before comparison or command implementation.
+Before comparison implementation,
+inspect the lifecycle receipt API, multi-platform and non-OCI representations and Verification Policy flags.
+Live wiring requires the merged, reviewed live collection and shared static kubeconfig admission owners.
+No signer, test adapter, verdict protocol or qualification handoff is added.
