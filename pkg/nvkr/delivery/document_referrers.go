@@ -62,7 +62,7 @@ func DocumentReferrers(ctx context.Context, subject, artifactType, predicateType
 		var coded *e.Error
 		var network *url.Error
 		if errors.As(err, &coded) {
-			return nil, classifyContext(ctx, e.Wrap(coded.Code, err, "discovering document referrers"))
+			return nil, classifyContext(ctx, e.Wrap(coded.Code, registryRedactedCause{cause: err}, "discovering document referrers"))
 		}
 		if errors.As(err, &network) {
 			code = e.CodeUnavailable
@@ -73,7 +73,7 @@ func DocumentReferrers(ctx context.Context, subject, artifactType, predicateType
 		} else if errors.As(err, &response) && response.StatusCode >= 500 {
 			code = e.CodeUnavailable
 		}
-		return nil, classifyContext(ctx, e.Wrap(code, err, "discovering document referrers"))
+		return nil, classifyContext(ctx, e.Wrap(code, registryRedactedCause{cause: err}, "discovering document referrers"))
 	}
 	raw, err := index.RawManifest()
 	if err != nil {
@@ -134,6 +134,11 @@ func (t documentReadTransport) RoundTrip(request *http.Request) (*http.Response,
 		endpoint, identifier = parts[len(parts)-2], parts[len(parts)-1]
 	}
 	if publication, ok := request.Context().Value(documentFallbackPublicationKey{}).(*documentFallbackPublication); ok {
+		var err error
+		request, err = publication.admit(request)
+		if err != nil {
+			return nil, err
+		}
 		publication.observe(request)
 		if request.Method == http.MethodGet && endpoint == "referrers" {
 			return t.base.RoundTrip(request)
@@ -147,7 +152,7 @@ func (t documentReadTransport) RoundTrip(request *http.Request) (*http.Response,
 	switch endpoint {
 	case "referrers":
 		limit = 4 << 20
-		if response.Header.Get("Link") != "" {
+		if response.StatusCode == http.StatusOK && response.Header.Get("Link") != "" {
 			return nil, errors.Join(e.New(e.CodeSignatureInvalid, "paginated document referrers are unsupported"), response.Body.Close())
 		}
 	case "manifests":

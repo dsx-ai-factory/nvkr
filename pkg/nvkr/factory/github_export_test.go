@@ -227,8 +227,11 @@ func TestGitHubReleaseExportJobs(t *testing.T) {
 					}
 					download := push.Steps[len(push.Steps)-2]
 					if download.ID != githubExportDownloadID || download.Uses != plan.Actions["download-artifact"].Uses() || len(download.Env) != 0 ||
-						!reflect.DeepEqual(download.With, map[string]string{"name": "nvkr-export-" + export.Name + "-${{ github.run_attempt }}", "path": "nvkr-export/" + export.Name}) {
+						!reflect.DeepEqual(download.With, map[string]string{"artifact-ids": "${{ needs.nvkr-export-" + export.Name + ".outputs.artifact-id }}", "path": "nvkr-export/" + export.Name}) {
 						t.Fatal("wrong signed export transfer")
+					}
+					if !reflect.DeepEqual(job.Outputs, map[string]string{"artifact-id": "${{ steps.upload-release-export.outputs.artifact-id }}"}) {
+						t.Fatal("signer does not retain the uploaded artifact ID across push-only retries")
 					}
 					for i, step := range push.Steps {
 						if strings.Contains(step.Run, "release-export-push") != (i == len(push.Steps)-1) {
@@ -850,6 +853,16 @@ func TestGitHubReleaseExportPlatformPushValidation(t *testing.T) {
 			steps := githubYAMLField(j, "steps")
 			githubYAMLSet(githubYAMLField(steps.Content[len(steps.Content)-2], "with"), "name", githubYAMLString("nvkr-export-install-1"))
 		}},
+		{name: "download uses push attempt", job: "push", change: func(j *yamlv3.Node) {
+			steps := githubYAMLField(j, "steps")
+			with := githubYAMLField(steps.Content[len(steps.Content)-2], "with")
+			githubYAMLRemove(with, "artifact-ids")
+			githubYAMLSet(with, "name", githubYAMLString("nvkr-export-install-${{ github.run_attempt }}"))
+		}},
+		{name: "signer substitutes artifact output", change: func(j *yamlv3.Node) {
+			githubYAMLSet(j, "outputs", githubYAMLMap("artifact-id", githubYAMLString("123")))
+		}},
+		{name: "signer omits artifact output", change: func(j *yamlv3.Node) { githubYAMLRemove(j, "outputs") }},
 		{name: "download wrong path", job: "push", change: func(j *yamlv3.Node) {
 			steps := githubYAMLField(j, "steps")
 			githubYAMLSet(githubYAMLField(steps.Content[len(steps.Content)-2], "with"), "path", githubYAMLString("."))

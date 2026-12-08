@@ -167,7 +167,8 @@ This is a release job under ADR-18 §8. It runs in the protected `nvkr-release` 
 minting permission at job scope. When push is off, its only other access is the registry read access that
 `release verify` uses, and it gets no publication or write credentials. The NVKR Run record is finalized
 before this job, and `run finalize` does not wait for it. So an export is not part of completeness. A re-run
-of the job signs under the new attempt, and verify prints it.
+of the signing job signs under the new attempt, and verify prints it. A push-only retry reuses the
+successful signer's retained artifact and preserves its original signing attempt; it does not sign again.
 
 The signature is an in-toto statement. Its subject is the file and its SHA-256. Its predicate,
 `https://nvkr.dev/release-export/v1`, records the Release reference, the Run and attempt, and the SHA-256 of
@@ -185,9 +186,15 @@ the file bytes, so a re-run pushes the same file reference.
 
 The bundle's manifest also has an OCI `subject` that points at the file's manifest. NVKR already binds signed
 SBOM attachments to their output this way (`pkg/nvkr/delivery/layout.go`). The registry then lists the bundle
-as a referrer of the file, so the file reference alone finds it. Each re-run adds another bundle for the same
+as a referrer of the file, so the file reference alone finds it. Each signing re-run adds another bundle for the same
 file. The push keeps go-containerregistry's referrers tag fallback on. The `sha256-<hex>` fallback tag is
 only an index. Verify selects by the file digest and trusts only a bundle that passes the signer check.
+Before any fallback-tag PUT, NVKR bounds the actual outgoing index to 4 MiB and 256 descriptors,
+including the pinned client's initial merge. A merge from 255 to 256 is admitted; a missing bundle in an
+already full index is refused before that index is written. This checks the outgoing body rather than a
+prior read, so a concurrent change before the client's merge cannot authorize a 257-entry PUT. Repair
+also refuses a full index without dropping other descriptors. An index made oversized by another writer
+fails closed on read; NVKR does not prune it.
 Fallback publication is verified by reading that subject's index back and requiring exactly one descriptor
 for the pushed bundle digest, with its expected artifact type, media type and size. The bundle digest binds
 the exact manifest, including its subject. If the descriptor is missing, NVKR makes at most three repair
@@ -210,12 +217,15 @@ only publish steps get, so the push step gets it too. Each credential profile be
 
 - Platform token: when a root export's effective `push` is on, it needs the
   `<repositoryPrefix>/exports/<name>` package created in advance. Signing and verification stay in the
-  export job with `packages: read`. A separate push job depends on that job succeeding, downloads the exact
-  same-attempt signed export artifact, and gets `packages: write` without OIDC minting permission.
+  export job with `packages: read`. A separate push job depends on that job succeeding, downloads the artifact
+  selected by the successful signer job's exact exported artifact ID, and gets `packages: write` without OIDC minting permission.
   Both jobs retain the protected `nvkr-release` environment, runner admission and bounded timeout.
   Only the push step receives the writer credential; bootstrap and download steps receive no explicit writer.
-  The two named non-hidden export files and their same-attempt download use the existing public Run-artifact
+  The two named non-hidden export files and their signer-selected download use the existing public Run-artifact
   exemption from private transfer lowering; runtime Plan inputs retain their normal transfer admission.
+  GitHub retains successful jobs' outputs during failed-job retries, so a push-only retry downloads the
+  original artifact even when its own attempt has advanced. A fresh signing job exports its new upload ID.
+  Missing or expired artifacts fail the download; no latest-artifact search or cross-Run fallback is used.
   The Environment owner creates it, links it to the repository and keeps it private unless
   `allowPublicPackages` is set. NVKR refuses a missing export package, so the first Run's export job fails if
   it was not created. Set `push: false` to opt out.
@@ -225,7 +235,7 @@ only publish steps get, so the push step gets it too. Each credential profile be
   are refused because they do not establish a separate registry reader for signing and verification.
 - Development: push is off by default. An explicit `push: true` is refused with `NVKR-E-ENGINE-CAPABILITY`.
 
-OIDC stays at job scope. The ADR-18 §8 export job profile in Follow-ups records these grants.
+OIDC stays at job scope. The proposed ADR-18 §8 release export profile records these grants.
 
 If the push fails, the job fails with the coded error the existing registry path returns, such as
 `NVKR-E-UNAVAILABLE` or `NVKR-E-TIMEOUT`. The signed file and its bundle are already in the Run artifact. No
@@ -344,7 +354,7 @@ output is unverified. Neither signs. `release export` without `--spec` keeps tod
 - When a root export's effective `push` is on under the platform-token profile, the separate push job's
   `packages: write` covers every package the repository can write, and the Environment owner must create the
   export package first. Scoped production has no such job-wide grant.
-- By default on a publishing Plan outside development, every re-run leaves another bundle for the same file.
+- By default on a publishing Plan outside development, every signing re-run leaves another bundle for the same file.
   A bundle beyond the 32-candidate search budget needs `--bundle`.
 
 ## Alternatives considered
@@ -360,7 +370,7 @@ output is unverified. Neither signs. `release export` without `--spec` keeps tod
 
 ## Follow-ups
 
-Tracked in #605: the generated hosted release job remains a follow-up. The push operation and registry
+Tracked in #605: the generated hosted signing and push jobs, push operation and registry
 verification are contract-tested; real GHCR admission, push and lookup still need acceptance evidence.
 The Plan now refuses the output name `exports` alongside the existing publication-reserved names.
 

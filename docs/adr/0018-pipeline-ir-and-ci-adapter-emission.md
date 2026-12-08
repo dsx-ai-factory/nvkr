@@ -2178,6 +2178,16 @@ match deterministic regeneration exactly before the existing flat semantic valid
 Lowering refuses any worker or worker caller that declares `id-token`, and maintained-bundle contracts
 require every committed producer's OIDC jobs to remain in the entry workflow named by its signer policy.
 
+#### Proposed: release export jobs
+
+ADR-33's generated export signer runs after successful lifecycle finalization in `nvkr-release`,
+with job-scoped OIDC and only registry reads. Platform-token exports use `packages: read` there;
+a separate protected push job has `packages: write` and no OIDC. Only its push step receives the writer.
+The signer exports the exact uploaded artifact ID as a job output. A push-only retry consumes that retained
+output from the successful signer; a signing retry supplies its new artifact ID. This public two-file
+transfer exemption does not change runtime Plan input admission or finalizer completeness.
+These generated export jobs are contract-tested under the proposed ADR-33 scope, not externally exercised.
+
 #### Local publication profile
 
 `Environment.localPublication` selects real publication, signing and verification from a local Run. It

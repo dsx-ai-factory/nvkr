@@ -24,6 +24,10 @@ func githubExportOutputs() map[string]string {
 	return map[string]string{"release": "${{ steps.release-reference.outputs.reference }}"}
 }
 
+func githubExportArtifactOutputs() map[string]string {
+	return map[string]string{"artifact-id": "${{ steps." + githubExportUploadID + ".outputs.artifact-id }}"}
+}
+
 // Captures remain compile inputs in build-only and development bundles. Only
 // production publication emits the hosted signing jobs (ADR-33 sections 2–4).
 func githubHostedReleaseExports(plan *Plan) []ExportPlan {
@@ -178,6 +182,9 @@ func githubExportJob(plan *Plan, export ExportPlan, actions githubActionRefs) (g
 		githubStep{Name: "Verify Release and sign export", Env: reader, Run: githubExportCommand(plan, "release-export", export.Name) + " --reference \"$REFERENCE\" --out " + shellQuote("nvkr-export/"+export.Name)},
 		githubStep{Name: "Upload signed export", ID: githubExportUploadID, Uses: actions.Upload, With: map[string]string{"name": "nvkr-export-" + export.Name + "-${{ github.run_attempt }}", "path": githubExportUploadPaths(export.Name), "if-no-files-found": "error", "retention-days": "7"}},
 	)
+	if githubExportSeparatePush(plan, export) {
+		job.Outputs = githubExportArtifactOutputs()
+	}
 	if export.Push && !githubExportSeparatePush(plan, export) {
 		step, err := githubExportPushStep(plan, export)
 		if err != nil {
@@ -231,7 +238,7 @@ func githubExportPushPermissions() map[string]string {
 
 func githubExportDownloadStep(export ExportPlan, actions githubActionRefs) githubStep {
 	return githubStep{Name: "Download signed export", ID: githubExportDownloadID, Uses: actions.Download,
-		With: map[string]string{"name": "nvkr-export-" + export.Name + "-${{ github.run_attempt }}", "path": "nvkr-export/" + export.Name}}
+		With: map[string]string{"artifact-ids": "${{ needs." + githubExportJobID(export.Name) + ".outputs.artifact-id }}", "path": "nvkr-export/" + export.Name}}
 }
 
 func githubExportPushJob(plan *Plan, export ExportPlan, actions githubActionRefs) (githubJob, error) {
@@ -341,7 +348,7 @@ func isGitHubExportJob(plan *Plan, id string) bool {
 	return false
 }
 
-// Exempt only the exact signed-export upload and same-attempt push download.
+// Exempt only the exact signed-export upload and signer-selected push download.
 // Semantic validation authenticates their full interfaces against the Plan.
 func githubExportTransferExemptions(plan *Plan, document *yamlv3.Node) map[*yamlv3.Node]bool {
 	result := map[*yamlv3.Node]bool{}
@@ -353,7 +360,7 @@ func githubExportTransferExemptions(plan *Plan, document *yamlv3.Node) map[*yaml
 				for _, step := range steps.Content {
 					with := githubYAMLField(step, "with")
 					if githubYAMLValue(step, "id") == githubExportDownloadID &&
-						githubYAMLValue(with, "name") == "nvkr-export-"+export.Name+"-${{ github.run_attempt }}" &&
+						githubYAMLValue(with, "artifact-ids") == "${{ needs."+githubExportJobID(export.Name)+".outputs.artifact-id }}" &&
 						githubYAMLValue(with, "path") == "nvkr-export/"+export.Name {
 						result[step] = true
 					}

@@ -256,3 +256,127 @@ func TestDocumentFallbackPublicationReadback(t *testing.T) {
 		})
 	}
 }
+
+func TestDocumentFallbackPublicationDescriptorBound(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		count      int
+		attached   bool
+		concurrent bool
+		code       e.Code
+	}{
+		{name: "255 to 256", count: 255},
+		{name: "full index", count: 256, code: e.CodeVerifyFailed},
+		{name: "full index already attached", count: 255, attached: true},
+		{name: "concurrent writer fills index before repair", count: 255, concurrent: true, code: e.CodeVerifyFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			subject, err := DescribeDocumentArtifact([]byte("file"), "application/test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			index := v1.IndexManifest{SchemaVersion: 2, MediaType: types.OCIImageIndex}
+			for i := range tc.count {
+				hash, err := v1.NewHash(fmt.Sprintf("sha256:%064x", i+1))
+				if err != nil {
+					t.Fatal(err)
+				}
+				index.Manifests = append(index.Manifests, v1.Descriptor{MediaType: types.OCIManifestSchema1, Digest: hash, Size: 512, ArtifactType: "application/other"})
+			}
+			if tc.attached {
+				image, err := documentTransportImageWithSubject([]byte("our bundle"), "application/bundle", &subject)
+				if err != nil {
+					t.Fatal(err)
+				}
+				descriptor, err := partial.Descriptor(image)
+				if err != nil {
+					t.Fatal(err)
+				}
+				index.Manifests = append(index.Manifests, *descriptor)
+			}
+			raw, err := canonical.Marshal(index)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fallbackPath := "/v2/docs/manifests/" + strings.Replace(subject.Digest, ":", "-", 1)
+			handler := registry.New(registry.Logger(log.New(io.Discard, "", 0)), registry.WithReferrersSupport(false))
+			var puts atomic.Int32
+			var storedIndex atomic.Value
+			storedIndex.Store(raw)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != fallbackPath {
+					handler.ServeHTTP(w, r)
+					return
+				}
+				w.Header().Set("Content-Type", string(types.OCIImageIndex))
+				switch r.Method {
+				case http.MethodGet:
+					_, _ = w.Write(storedIndex.Load().([]byte))
+				case http.MethodPut:
+					puts.Add(1)
+					replacement, readErr := io.ReadAll(r.Body)
+					if readErr != nil {
+						t.Error(readErr)
+						w.WriteHeader(http.StatusInternalServerError)
+						return
+					}
+					// Model another writer filling the index and winning immediately after our
+					// PUT. Repair must refuse a 257th entry without dropping their descriptors.
+					if tc.concurrent {
+						hash, _ := v1.NewHash(fmt.Sprintf("sha256:%064x", 1000))
+						competing := index.DeepCopy()
+						competing.Manifests = append(competing.Manifests, v1.Descriptor{MediaType: types.OCIManifestSchema1, Digest: hash, Size: 512, ArtifactType: "application/other"})
+						replacement, readErr = canonical.Marshal(competing)
+						if readErr != nil {
+							t.Error(readErr)
+							w.WriteHeader(http.StatusInternalServerError)
+							return
+						}
+					}
+					storedIndex.Store(replacement)
+					w.WriteHeader(http.StatusCreated)
+				default:
+					w.WriteHeader(http.StatusMethodNotAllowed)
+				}
+			}))
+			defer server.Close()
+			opts := RegistryOptions{PlainHTTP: true, Anonymous: true}
+			repo := strings.TrimPrefix(server.URL, "http://") + "/docs"
+			tag, err := name.NewTag(repo+":"+strings.Replace(subject.Digest, ":", "-", 1), name.Insecure)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ref, err := PushDocumentArtifactWithSubject(documentFixtureContext(t), repo, "application/bundle", []byte("our bundle"), &subject, opts)
+			if tc.code != "" {
+				assertRegistryCode(t, err, tc.code)
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			stored, err := remote.Get(tag, registryOptions(documentFixtureContext(t), opts)...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			finalIndex, err := v1.ParseIndexManifest(bytes.NewReader(stored.Manifest))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(finalIndex.Manifests) != 256 {
+				t.Fatalf("stored %d descriptors", len(finalIndex.Manifests))
+			}
+			wantPuts := int32(1)
+			if tc.count == 256 || tc.attached {
+				wantPuts = 0
+			}
+			if puts.Load() != wantPuts {
+				t.Fatalf("got %d fallback PUTs, want %d", puts.Load(), wantPuts)
+			}
+			if tc.code != "" {
+				for _, descriptor := range finalIndex.Manifests {
+					if strings.HasSuffix(ref, "@"+descriptor.Digest.String()) {
+						t.Fatal("rejected merge wrote our descriptor")
+					}
+				}
+			}
+		})
+	}
+}

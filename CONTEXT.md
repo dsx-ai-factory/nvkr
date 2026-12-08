@@ -659,8 +659,9 @@ are pushed to the registry by digest by default. An export can opt out. The cons
 the schema and what each field means. An export isn't a Release output, a Release member or a public
 object. The spec and schema are declared in the catalog registry, pinned with their source and captured in the
 Plan. Rendering, local previews, canonical statements, a private signing call, the hosted push operation and
-local/OCI signature verification with bounded referrer discovery are implemented and contract-tested. The
-generated hosted release job remains unimplemented; no external export acceptance Run has been recorded.
+local/OCI signature verification with bounded referrer discovery and generated hosted signing/push jobs
+are implemented and contract-tested. A push-only retry uses the successful signer's exact artifact ID and
+retains its signing attempt. No external export acceptance Run has been recorded.
 Proposed in
 [ADR-33](docs/adr/0033-release-export.md).
 _Avoid_: Install manifest generator, deployment plan, seventh public object

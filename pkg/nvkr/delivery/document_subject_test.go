@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -23,6 +24,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/registry"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 )
 
@@ -444,6 +446,7 @@ func TestDocumentReferrersResponseErrors(t *testing.T) {
 		{"unavailable", http.StatusServiceUnavailable, e.CodeUnavailable},
 		{"unauthorized", http.StatusUnauthorized, e.CodeFetchFailed},
 		{"forbidden", http.StatusForbidden, e.CodeFetchFailed},
+		{"forbidden with Link", http.StatusForbidden, e.CodeFetchFailed},
 		{"malformed index", http.StatusOK, e.CodeSignatureInvalid},
 		{"connection refused", 0, e.CodeUnavailable},
 	} {
@@ -453,8 +456,11 @@ func TestDocumentReferrersResponseErrors(t *testing.T) {
 					return
 				}
 				w.Header().Set("Content-Type", string(types.OCIImageIndex))
+				if tc.name == "forbidden with Link" {
+					w.Header().Set("Link", "<https://registry.example.invalid/auth-help>; rel=help")
+				}
 				w.WriteHeader(tc.status)
-				_, _ = io.WriteString(w, "malformed")
+				_, _ = io.WriteString(w, "private upstream diagnostic")
 			}))
 			defer server.Close()
 			if tc.status == 0 {
@@ -462,6 +468,15 @@ func TestDocumentReferrersResponseErrors(t *testing.T) {
 			}
 			_, err := DocumentReferrers(documentFixtureContext(t), strings.TrimPrefix(server.URL, "http://")+"/docs@sha256:"+strings.Repeat("a", 64), "application/bundle", "wanted", 32, RegistryOptions{PlainHTTP: true, Anonymous: true})
 			assertRegistryCode(t, err, tc.code)
+			if strings.Contains(err.Error(), "private upstream diagnostic") || strings.Contains(err.Error(), server.URL) {
+				t.Fatalf("discovery leaked registry diagnostics: %v", err)
+			}
+			if tc.status >= 400 {
+				var cause *transport.Error
+				if !errors.As(err, &cause) || cause.StatusCode != tc.status {
+					t.Fatalf("discovery lost typed HTTP cause: %v", err)
+				}
+			}
 		})
 	}
 }

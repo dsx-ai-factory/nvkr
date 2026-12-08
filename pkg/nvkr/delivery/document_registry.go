@@ -118,6 +118,35 @@ type documentFallbackPublication struct {
 	used atomic.Bool
 }
 
+// Guard the actual fallback PUT, including the pinned client's first merge.
+// A pre-read cannot bound a later read/modify/write under concurrent writers.
+// Every outgoing snapshot is bounded; readback handles lost updates separately.
+func (publication *documentFallbackPublication) admit(request *http.Request) (*http.Request, error) {
+	if request.Method != http.MethodPut || request.URL.Path != "/v2/"+publication.tag.RepositoryStr()+"/manifests/"+publication.tag.TagStr() {
+		return request, nil
+	}
+	if request.Body == nil {
+		return nil, e.New(e.CodeVerifyFailed, "document fallback PUT requires an index body")
+	}
+	raw, readErr := io.ReadAll(io.LimitReader(request.Body, 4<<20+1))
+	if err := errors.Join(readErr, request.Body.Close()); err != nil {
+		return nil, e.Wrap(e.CodeVerifyFailed, err, "reading document fallback PUT")
+	}
+	if len(raw) > 4<<20 {
+		return nil, e.New(e.CodeVerifyFailed, "document fallback merge exceeds index byte bound")
+	}
+	index, err := v1.ParseIndexManifest(bytes.NewReader(raw))
+	if err != nil {
+		return nil, e.Wrap(e.CodeVerifyFailed, err, "decoding document fallback PUT")
+	}
+	if index.SchemaVersion != 2 || index.MediaType != types.OCIImageIndex || index.Subject != nil || len(index.Manifests) > 256 {
+		return nil, e.New(e.CodeVerifyFailed, "invalid or oversized document fallback merge")
+	}
+	clone := request.Clone(request.Context())
+	clone.Body = io.NopCloser(bytes.NewReader(raw))
+	return clone, nil
+}
+
 // Observe the client's actual fallback request, without probing or changing the
 // Referrers API route. Only the fallback path needs readback and reconciliation.
 func (publication *documentFallbackPublication) observe(request *http.Request) {

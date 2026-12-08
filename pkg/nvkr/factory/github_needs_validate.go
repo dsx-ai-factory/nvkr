@@ -5,6 +5,7 @@ package factory
 
 import (
 	"context"
+	"maps"
 	"reflect"
 	"slices"
 
@@ -34,12 +35,18 @@ func admitGitHubNeeds(ctx context.Context, plan *Plan, document *githubWorkflowD
 			}
 			continue
 		}
+		var outputs map[string]string
 		if id == githubFinalizerJobID && len(githubHostedReleaseExports(plan)) > 0 {
-			if !reflect.DeepEqual(job.Outputs, githubExportOutputs()) {
-				return e.New(e.CodeEngineCapability, "finalizer changes export reference output")
+			outputs = githubExportOutputs()
+		} else {
+			for _, export := range githubHostedReleaseExports(plan) {
+				if id == githubExportJobID(export.Name) && githubExportSeparatePush(plan, export) {
+					outputs = githubExportArtifactOutputs()
+				}
 			}
-		} else if len(job.Outputs) != 0 {
-			return e.New(e.CodeEngineCapability, "GitHub execution job %q exposes unapproved outputs", id)
+		}
+		if !maps.Equal(job.Outputs, outputs) {
+			return e.New(e.CodeEngineCapability, "GitHub execution job %q changes its approved outputs", id)
 		}
 	}
 	if len(projection.Collectors) != 0 {
