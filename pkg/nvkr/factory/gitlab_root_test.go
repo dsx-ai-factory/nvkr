@@ -37,6 +37,15 @@ func TestGitLabBridgeRoot(t *testing.T) {
 		{"symbol reference field", gitlabTestBridgeRoot + "job:\n  script: !reference\n    - .safe\n    - :trigger\n", "symbol"},
 		{"double quoted symbol syntax", gitlabTestBridgeRoot + ":\"variables\": {X: y}\n", "symbol"},
 		{"single quoted symbol syntax", gitlabTestBridgeRoot + ":'variables': {X: y}\n", "symbol"},
+		{"non-specific tagged quoted symbols Nathan root", gitlabTestBridgeRoot + `! ':variables': {GIT_STRATEGY: fetch}
+! ':include': [{local: ci/more.yml}]
+second:
+  ! ":trigger": {include: .gitlab/nvkr-run/pipeline.yml, strategy: depend}
+  variables: {X: y}
+other:
+  extends: ! ':bridge'
+  variables: {X: y}
+`, "symbol"},
 		{"quoted colon strings", gitlabTestBridgeRoot + "':variables': {script: echo}\njob: {extends: ':bridge', script: !reference [':safe', script]}\n", ""},
 		{"explicit colon strings", gitlabTestBridgeRoot + "!!str :variables: {script: echo}\njob:\n  extends: !!str :bridge\n  script: !reference\n    - !!str :safe\n    - script\n", ""},
 		{"quoted merge bridge name", strings.Replace(gitlabTestBridgeRoot, "bridge:", "'<<':", 1), "merge"},
@@ -159,6 +168,72 @@ copy: *base
 	}
 	for _, stage := range []string{".pre", "build", "test", "deploy", ".post"} {
 		tests = append(tests, struct{ name, raw, rule string }{"default stage " + stage, gitlabTestBridgeRoot + "  stage: " + stage + "\n", ""})
+	}
+	for _, quote := range []string{"'", `"`} {
+		for _, tag := range []string{"! ", "", "!!str "} {
+			rule := ""
+			if tag == "! " {
+				rule = "symbol"
+			}
+			for _, form := range []struct{ name, before, value, after string }{
+				{"root key", "", ":variables", ": {script: echo}\n"},
+				{"root include key", "", ":include", ": [{local: ci/more.yml}]\n"},
+				{"nested key", "second:\n  ", ":trigger", ": {include: .gitlab/nvkr-run/pipeline.yml, strategy: depend}\n  variables: {X: y}\n"},
+				{"extends", "other:\n  extends: ", ":bridge", "\n  variables: {X: y}\n"},
+				{"extends list", "other: {extends: [.safe, ", ":bridge", "]}\n"},
+				{"reference name", "job: {script: !reference [", ":bridge", ", trigger]}\n"},
+				{"reference field", "job: {script: !reference [.safe, ", ":trigger", "]}\n"},
+			} {
+				tests = append(tests, struct{ name, raw, rule string }{
+					form.name + " " + tag + quote,
+					gitlabTestBridgeRoot + form.before + tag + quote + form.value + quote + form.after, rule,
+				})
+			}
+			for _, key := range []string{"yes", "no", "oN", "OfF", "true", "fAlSe", "NuLl", "~"} {
+				booleanRule := ""
+				if tag == "! " {
+					booleanRule = "boolean"
+				}
+				tests = append(tests,
+					struct{ name, raw, rule string }{"boolean key " + tag + quote + key, gitlabTestBridgeRoot + tag + quote + key + quote + ": {script: echo}\n", booleanRule},
+					struct{ name, raw, rule string }{"nested boolean key " + tag + quote + key, gitlabTestBridgeRoot + "job: {variables: {" + tag + quote + key + quote + ": value}}\n", booleanRule},
+				)
+			}
+		}
+	}
+	for _, test := range []struct{ name, scalar, rule string }{
+		{"anchor before tag", "&name ! ':bridge'", "symbol"},
+		{"tag before anchor", "! &name ':bridge'", "symbol"},
+		{"anchor then comment then tag", "&name # properties\n    ! ':bridge'", "symbol"},
+		{"anchor then comment then quoted string", "&name # ! is only a comment\n    ':bridge'", ""},
+		{"anchor then quoted string", "&name ':bridge'", ""},
+		{"anchor then explicit string tag", "&name !!str ':bridge'", ""},
+		{"explicit string tag then anchor", "!!str &name ':bridge'", ""},
+		{"verbatim non-specific tag", "!<!> ':bridge'", "symbol"},
+		{"escaped colon with non-specific tag", `! "\x3abridge"`, "symbol"},
+		{"escaped quoted colon", `"\x3abridge"`, ""},
+		{"literal string", "|-\n    :bridge", ""},
+		{"non-specific tagged literal", "! |-\n    :bridge", "symbol"},
+		{"folded string", ">-\n    :bridge", ""},
+		{"non-specific tagged folded", "! >-\n    :bridge", "symbol"},
+	} {
+		tests = append(tests, struct{ name, raw, rule string }{
+			test.name, gitlabTestBridgeRoot + "job:\n  extends: " + test.scalar + "\n", test.rule,
+		})
+	}
+	for _, newline := range []string{"\n", "\r\n", "\r", "\u0085", "\u2028", "\u2029"} {
+		for _, tag := range []string{"! ", ""} {
+			rule := ""
+			if tag != "" {
+				rule = "symbol"
+			}
+			// A BOM, Unicode before the key, comments and line breaks must not
+			// shift source positions into the quoted content after a lost tag.
+			raw := "\ufeff" + gitlabTestBridgeRoot + "job: {é: x, " + tag + "':trigger': y}\n"
+			tests = append(tests, struct{ name, raw, rule string }{
+				"source positions " + tag + newline, strings.ReplaceAll(raw, "\n", newline), rule,
+			})
+		}
 	}
 	for _, key := range []string{"include", "workflow", "variables", "default"} {
 		tests = append(tests, struct{ name, raw, rule string }{"root key " + key, gitlabTestBridgeRoot + key + ": {}\n", key})

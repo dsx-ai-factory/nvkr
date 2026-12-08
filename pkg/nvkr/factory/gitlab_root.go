@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
@@ -100,11 +101,80 @@ func gitlabRootString(node *yaml.Node) bool {
 	return node != nil && node.Kind == yaml.ScalarNode && node.Tag == "!!str"
 }
 
-// Psych resolves untagged plain :name (including :"name" and :'name')
-// as a Ruby Symbol. Refuse that spelling rather than emulate its decoding;
-// quoted and explicitly string-tagged scalars remain literal strings.
-func gitlabRootSymbol(node *yaml.Node) bool {
-	return node != nil && node.Kind == yaml.ScalarNode && node.Style == 0 && strings.HasPrefix(node.Value, ":")
+// go-yaml discards the non-specific ! tag, including its TaggedStyle bit.
+// Keep the source to distinguish ! ':name' from ':name': Psych tokenizes the
+// former as if it were plain, while the latter remains a literal string.
+type gitlabRootSource [][]rune
+
+func newGitLabRootSource(raw []byte) gitlabRootSource {
+	if !utf8.Valid(raw) {
+		// Source positions cannot establish literal quoting for other encodings.
+		return nil
+	}
+	// Match go-yaml's character-based columns and YAML line breaks (CRLF is one).
+	text := strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u0085", "\n", "\u2028", "\n", "\u2029", "\n").Replace(string(raw))
+	var source gitlabRootSource
+	for _, line := range strings.Split(text, "\n") {
+		source = append(source, []rune(line))
+	}
+	return source
+}
+
+// plain exempts an implicitly tagged scalar only when its source starts with
+// the delimiter for its parsed style. The position includes node properties;
+// skip only the exact parser-reported anchor and its whitespace/comments, never
+// a tag. Unknown source spelling fails closed as plain. Explicit tags retain
+// go-yaml's TaggedStyle and are handled by the existing tag checks.
+func (source gitlabRootSource) plain(node *yaml.Node) bool {
+	if node.Style&yaml.TaggedStyle != 0 {
+		return false
+	}
+	if node.Style == 0 {
+		return true
+	}
+	line, column := node.Line-1, node.Column-1
+	if line < 0 || line >= len(source) || column < 0 || column >= len(source[line]) {
+		return true
+	}
+	tail := source[line][column:]
+	if node.Anchor != "" && tail[0] == '&' {
+		anchor := []rune("&" + node.Anchor)
+		if len(tail) < len(anchor) || !slices.Equal(tail[:len(anchor)], anchor) {
+			return true
+		}
+		tail = tail[len(anchor):]
+		for {
+			for len(tail) > 0 && (tail[0] == ' ' || tail[0] == '\t') {
+				tail = tail[1:]
+			}
+			if len(tail) > 0 && tail[0] != '#' {
+				break
+			}
+			line++
+			if line >= len(source) {
+				return true
+			}
+			tail = source[line]
+		}
+	}
+	switch node.Style {
+	case yaml.SingleQuotedStyle:
+		return tail[0] != '\''
+	case yaml.DoubleQuotedStyle:
+		return tail[0] != '"'
+	case yaml.LiteralStyle:
+		return tail[0] != '|'
+	case yaml.FoldedStyle:
+		return tail[0] != '>'
+	default:
+		return true
+	}
+}
+
+// Psych resolves plain :name (including :"name" and :'name') as a Ruby Symbol.
+// Refuse that spelling rather than emulate its decoding.
+func (source gitlabRootSource) symbol(node *yaml.Node) bool {
+	return node != nil && node.Kind == yaml.ScalarNode && source.plain(node) && strings.HasPrefix(node.Value, ":")
 }
 
 // walk follows aliases as well as syntax children, bounding expansion and
@@ -158,6 +228,7 @@ func admitGitLabBridgeRoot(raw []byte) error {
 	if len(document.Content) != 1 || document.Content[0].Kind != yaml.MappingNode {
 		return gitlabRootError("root must be a mapping")
 	}
+	source := newGitLabRootSource(raw)
 	var nodes []*yaml.Node
 	if err := newGitLabRootBudget().walk(document.Content[0], 0, func(node *yaml.Node) error {
 		nodes = append(nodes, node)
@@ -169,10 +240,10 @@ func admitGitLabBridgeRoot(raw []byte) error {
 				if !gitlabRootString(key) && !gitlabRootMergeKey(key) {
 					return gitlabRootError("mapping keys must be scalar strings (alias keys are forbidden)")
 				}
-				if gitlabRootSymbol(key) {
+				if source.symbol(key) {
 					return gitlabRootError("plain symbol mapping keys are forbidden")
 				}
-				if key.Style == 0 {
+				if source.plain(key) {
 					// Psych uses YAML 1.1 booleans and null; go-yaml leaves these as strings.
 					// Reject plain keys that Psych would interpret as Boolean or null.
 					lower := strings.ToLower(key.Value)
@@ -189,7 +260,7 @@ func admitGitLabBridgeRoot(raw []byte) error {
 		}
 		if node.Tag == "!reference" {
 			for _, item := range node.Content {
-				if gitlabRootSymbol(item) {
+				if source.symbol(item) {
 					return gitlabRootError("!reference must not contain plain symbols")
 				}
 			}
@@ -271,7 +342,7 @@ func admitGitLabBridgeRoot(raw []byte) error {
 		// Ruby's merge order is positional, so every candidate value an
 		// explicit or merged entry could supply is checked.
 		for _, extends := range fields["extends"] {
-			if err := budget.admitExtends(extends, bridgeKey.Value); err != nil {
+			if err := budget.admitExtends(extends, bridgeKey.Value, source); err != nil {
 				return err
 			}
 		}
@@ -290,9 +361,9 @@ func (budget *gitlabRootBudget) unalias(node *yaml.Node, depth int) (*yaml.Node,
 	return node, nil
 }
 
-func (budget *gitlabRootBudget) admitExtends(extends *yaml.Node, bridge string) error {
+func (budget *gitlabRootBudget) admitExtends(extends *yaml.Node, bridge string, source gitlabRootSource) error {
 	if err := budget.walk(extends, 0, func(node *yaml.Node) error {
-		if gitlabRootSymbol(node) {
+		if source.symbol(node) {
 			return gitlabRootError("extends must not contain plain symbols")
 		}
 		if node.Tag == "!reference" {
