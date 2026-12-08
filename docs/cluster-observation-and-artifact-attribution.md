@@ -168,16 +168,20 @@ The pinned [agent collector](https://github.com/NVIDIA/aicr/blob/935e0746dc54da8
 streams normal and failed-Job logs directly to process stderr. Require an upstream request-scoped writer or
 suppression control, or reviewed containment, before enabling it. Do not redirect process-global stderr.
 
-Imported AICR snapshots are reporter-asserted inputs, not fresh cluster measurements. Retain target UID
-and collection times when present; mark unavailable identity/time as unknown and separately supplied
-metadata as reporter-asserted. Do not invent missing fields or perform live reads during local import.
-Live collection records the observed kube-system namespace UID, caller-selected context and interval.
-Any expected UID must come from the caller independently of the capture. Object inventory, absence of extras and local timestamps are
-observation-source claims, not proof against a dishonest reporter, compromised API/server or replay.
-Reporter-asserted provenance is separate from coverage: undocumented or unknown required capture scope
-cannot yield `not observed` or an overall match. A documented import covering every frozen requirement,
-without relevant gaps and satisfying target identity, may be matched with `reporter-asserted` prominently
-displayed. This is a descriptive claim relative to the reporter, not authenticated freshness.
+Imported AICR snapshots are reporter-asserted inputs, not fresh cluster measurements. The current
+snapshot projection carries no target UID field; collection times are retained when present, and
+unavailable identity or time stays unknown and separately supplied as reporter-asserted metadata.
+Do not invent missing fields or perform live reads during local import. Live collection records
+the observed kube-system namespace UID, caller-selected context and interval. Any expected UID
+must come from the caller independently of the capture. Object inventory, absence of extras and
+local timestamps are observation-source claims, not proof against a dishonest reporter, compromised
+API/server or replay. Reporter-asserted provenance is separate from coverage: undocumented or
+unknown required capture scope cannot yield `not observed` or an overall match. An imported
+snapshot remains unverified for target identity and cannot produce an overall match. Extending
+the reviewed projection with a target UID field is a proposed follow-up. A documented import
+covering every frozen requirement without relevant gaps may report per-requirement matches with
+`reporter-asserted` prominently displayed. This is a descriptive claim relative to the reporter, not authenticated
+freshness.
 
 Keep observations private. Parse bounded raw bytes transiently with NVKR's reader, then retain a reviewed
 field-allowlisted projection, its projection/version description and, where permitted, the original byte

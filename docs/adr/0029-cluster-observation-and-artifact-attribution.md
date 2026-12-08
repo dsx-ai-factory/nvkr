@@ -151,9 +151,11 @@ no authority. Record the observed kube-system namespace UID and caller-selected 
 identity/time stays unknown. Compare an expected UID only when independently supplied. Local collection times are not authenticated freshness or replay proof.
 For the proposed comparison, `reporter-asserted` identifies source, not coverage proof. An import with
 undocumented or unknown required scope is unverified, never `not observed` or overall matched. A documented
-import that covers every frozen requirement, has no relevant gaps and satisfies target identity may be
-reported as matched with `reporter-asserted` provenance prominently displayed; that remains a descriptive
-claim relative to the reporter, not authenticated capture or freshness.
+import that covers every frozen requirement and has no relevant gaps may report per-requirement matches
+with `reporter-asserted` provenance prominently displayed, but stays unverified for target identity and
+is never an overall match, because the current snapshot projection carries no target UID field; extending
+the projection with a target UID is a proposed follow-up. That remains a descriptive claim relative to the
+reporter, not authenticated capture or freshness.
 
 ### 4. Admit access before collection
 
