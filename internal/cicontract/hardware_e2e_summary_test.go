@@ -1078,6 +1078,10 @@ func TestHardwareE2ESummaryWriteRefusesWhatItCannotSupport(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			// Each case builds its own inputs in its own temporary directory and shares no state, so the
+			// cases run side by side. Run one after another they took longer than Go's default test timeout
+			// on a slow machine.
+			t.Parallel()
 			stage, armStart := tc.stage, tc.armStart
 			if stage == "" {
 				stage = "full"

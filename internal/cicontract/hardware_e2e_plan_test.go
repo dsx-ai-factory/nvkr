@@ -659,6 +659,7 @@ func TestHardwareE2EPlanIntakeRequiresEachNodeImageToNameHowItIsChecked(t *testi
 		{"a read-back with a field the lane does not know", editReadback("os-image-amd64", func(v map[string]any) { v["trusted"] = true })},
 		{"a read-back run over http", editReadback("os-image-amd64", func(v map[string]any) { v["run"] = "http://github.com/dsx-ai-factory/nvkr/actions/runs/9" })},
 		{"a read-back run on another host", editReadback("os-image-amd64", func(v map[string]any) { v["run"] = "https://ci.example.test/dsx-ai-factory/nvkr/actions/runs/9" })},
+		{"a read-back run of another repository", editReadback("os-image-amd64", func(v map[string]any) { v["run"] = "https://github.com/example/nvkr/actions/runs/9/attempts/1" })},
 		{"a read-back that cites a pull request", editReadback("os-image-amd64", func(v map[string]any) { v["run"] = "https://github.com/dsx-ai-factory/nvkr/pull/543" })},
 		{"a read-back run with a query", editReadback("os-image-amd64", func(v map[string]any) { v["run"] = hardwareE2EPublicationRun + "?x=1" })},
 		{"a read-back run of zero", editReadback("os-image-amd64", func(v map[string]any) { v["run"] = "https://github.com/dsx-ai-factory/nvkr/actions/runs/0" })},

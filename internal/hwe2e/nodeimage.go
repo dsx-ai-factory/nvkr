@@ -74,8 +74,9 @@ var (
 	// Plain HTTPS to a .qcow2: no credentials, query or fragment. The substitution script admits the same shape.
 	imageURLPattern = regexp.MustCompile(`^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]+)?/[A-Za-z0-9._~%+=/-]+\.qcow2$`)
 	sha256Pattern   = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	// The publication workflow's run, with or without its attempt.
-	runURLPattern  = regexp.MustCompile(`^https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/actions/runs/[1-9][0-9]{0,19}(/attempts/[1-9][0-9]{0,5})?$`)
+	// The publication workflow's run, with or without its attempt. The publisher runs in this repository only, so a run
+	// of any other repository is not a publication run and is refused.
+	runURLPattern  = regexp.MustCompile(`^https://github\.com/dsx-ai-factory/nvkr/actions/runs/[1-9][0-9]{0,19}(/attempts/[1-9][0-9]{0,5})?$`)
 	integerPattern = regexp.MustCompile(`^-?[0-9]+$`)
 	readbackKeys   = []string{"bytes", "method", "qcow2Version", "run", "virtualSizeBytes"}
 )
@@ -472,7 +473,7 @@ func parseVerification(value any) (verification, error) {
 		}
 		run, isText := object["run"].(string)
 		if !isText || !runURLPattern.MatchString(run) {
-			return verification{}, unsupported("verification run must be the https URL of a GitHub Actions run")
+			return verification{}, unsupported("verification run must be the https URL of a GitHub Actions run of dsx-ai-factory/nvkr")
 		}
 		size, sizeOK := whole(object["bytes"])
 		virtual, virtualOK := whole(object["virtualSizeBytes"])

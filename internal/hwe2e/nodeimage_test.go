@@ -835,7 +835,7 @@ func TestParseVerification(t *testing.T) {
 		cases := map[string]any{
 			"http-get":      map[string]any{"method": "http-get"},
 			"read-back":     readback(nil),
-			"another run":   readback(map[string]any{"run": "https://github.com/o/r/actions/runs/9"}),
+			"another run":   readback(map[string]any{"run": "https://github.com/dsx-ai-factory/nvkr/actions/runs/9"}),
 			"qcow2 version": readback(map[string]any{"qcow2Version": 2}),
 		}
 		for name, value := range cases {
@@ -879,8 +879,9 @@ func TestParseVerification(t *testing.T) {
 			{"a run over http", runWith(strings.Replace(testRun, "https", "http", 1)), "GitHub Actions run"},
 			{"a run on another host", runWith(strings.Replace(testRun, "github.com", "gitlab.example.test", 1)), "GitHub Actions run"},
 			{"a run that is a repository", runWith("https://github.com/dsx-ai-factory/nvkr"), "GitHub Actions run"},
-			{"run zero", runWith("https://github.com/o/r/actions/runs/0"), "GitHub Actions run"},
-			{"attempt zero", runWith("https://github.com/o/r/actions/runs/5/attempts/0"), "GitHub Actions run"},
+			{"run zero", runWith("https://github.com/dsx-ai-factory/nvkr/actions/runs/0"), "GitHub Actions run"},
+			{"attempt zero", runWith("https://github.com/dsx-ai-factory/nvkr/actions/runs/5/attempts/0"), "GitHub Actions run"},
+			{"a run of another repository", runWith("https://github.com/example/nvkr/actions/runs/9"), "dsx-ai-factory/nvkr"},
 			{"a run with a query", runWith(testRun + "?x=1"), "GitHub Actions run"},
 			{"a run that is a number", readback(map[string]any{"run": 123}), "GitHub Actions run"},
 			{"a run with text before it", runWith("see " + testRun), "GitHub Actions run"},

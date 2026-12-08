@@ -307,7 +307,7 @@ jq -e '
   def verification_ok: type == "object" and (
     (.method == "http-get" and (keys == ["method"]))
     or (.method == "s3-readback" and (keys == ["bytes","method","qcow2Version","run","virtualSizeBytes"])
-        and (.run | type == "string" and test("^https://github\\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/actions/runs/[1-9][0-9]{0,19}(/attempts/[1-9][0-9]{0,5})?$"))
+        and (.run | type == "string" and test("^https://github\\.com/dsx-ai-factory/nvkr/actions/runs/[1-9][0-9]{0,19}(/attempts/[1-9][0-9]{0,5})?$"))
         and (.bytes | whole) and (.virtualSizeBytes | whole)
         and (.qcow2Version == 2 or .qcow2Version == 3)));
   .outputs | to_entries | all(.value.verification | verification_ok)' "$outputs" >/dev/null ||

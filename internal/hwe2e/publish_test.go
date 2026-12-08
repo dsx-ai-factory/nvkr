@@ -36,7 +36,7 @@ const (
 	publishPrefix  = "nvkr/node-images"
 	publishDomain  = "cdn.example.test"
 	publishSlot    = "os-image-amd64"
-	publishRun     = "https://github.com/example/nvkr/actions/runs/123456/attempts/1"
+	publishRun     = "https://github.com/dsx-ai-factory/nvkr/actions/runs/123456/attempts/1"
 )
 
 var (
@@ -407,15 +407,16 @@ func TestPublishRefusesRequestsItCannotPublishBeforeRunningAnything(t *testing.T
 		{"an upper-case domain", overrides{"--cdn-domain": "CDN.example.test"}, 17, "host name"},
 		{"a region that is not one", overrides{"--region": "west"}, 17, "region"},
 		{"no run to name", overrides{"--run-url": omit}, 13, "run-url"},
-		{"a run URL that is not a run", overrides{"--run-url": "https://github.com/example/nvkr/pull/1"}, 13, "run-url"},
+		{"a run URL that is not a run", overrides{"--run-url": "https://github.com/dsx-ai-factory/nvkr/pull/1"}, 13, "run-url"},
 		{"a run URL with text before it", overrides{"--run-url": "see " + publishRun}, 13, "run-url"},
 		{"a run URL with text after it", overrides{"--run-url": publishRun + " and more"}, 13, "run-url"},
 		{"a run URL with a query", overrides{"--run-url": publishRun + "?check_suite_focus=true"}, 13, "run-url"},
 		{"a run URL over http", overrides{"--run-url": strings.Replace(publishRun, "https", "http", 1)}, 13, "run-url"},
 		{"a run URL on another host", overrides{"--run-url": strings.Replace(publishRun, "github.com", "ci.example.test", 1)}, 13, "run-url"},
-		{"a run URL of run zero", overrides{"--run-url": "https://github.com/example/nvkr/actions/runs/0"}, 13, "run-url"},
-		{"a run URL of attempt zero", overrides{"--run-url": "https://github.com/example/nvkr/actions/runs/5/attempts/0"}, 13, "run-url"},
-		{"a dry run still checks a run URL it was given", overrides{"--dry-run": "true", "--run-url": "https://github.com/example/nvkr/pull/1"}, 13, "run-url"},
+		{"a run URL of another repository", overrides{"--run-url": "https://github.com/example/nvkr/actions/runs/123456/attempts/1"}, 13, "run-url"},
+		{"a run URL of run zero", overrides{"--run-url": "https://github.com/dsx-ai-factory/nvkr/actions/runs/0"}, 13, "run-url"},
+		{"a run URL of attempt zero", overrides{"--run-url": "https://github.com/dsx-ai-factory/nvkr/actions/runs/5/attempts/0"}, 13, "run-url"},
+		{"a dry run still checks a run URL it was given", overrides{"--dry-run": "true", "--run-url": "https://github.com/dsx-ai-factory/nvkr/pull/1"}, 13, "run-url"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

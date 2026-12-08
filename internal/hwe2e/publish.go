@@ -188,10 +188,10 @@ func newPublishConfig(a publishArgs, limits publishLimits) (*publishConfig, erro
 	cfg.region = a.region
 	if !a.dryRun {
 		if a.runURL == "" || !runURLPattern.MatchString(a.runURL) {
-			return nil, unsupported("a publication names the workflow run that made it: --run-url https://github.com/OWNER/REPO/actions/runs/ID")
+			return nil, unsupported("a publication names the workflow run that made it: --run-url https://github.com/dsx-ai-factory/nvkr/actions/runs/ID")
 		}
 	} else if a.runURL != "" && !runURLPattern.MatchString(a.runURL) {
-		return nil, unsupported("--run-url must be https://github.com/OWNER/REPO/actions/runs/ID")
+		return nil, unsupported("--run-url must be https://github.com/dsx-ai-factory/nvkr/actions/runs/ID")
 	}
 	cfg.runURL, cfg.dryRun = a.runURL, a.dryRun
 	cfg.workDir, cfg.out, cfg.nvkr, cfg.aws = a.workDir, a.out, a.nvkr, a.aws
