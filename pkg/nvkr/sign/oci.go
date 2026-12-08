@@ -39,6 +39,7 @@ import (
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/cosignrun"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 	"github.com/google/go-containerregistry/pkg/authn"
 )
@@ -870,22 +871,7 @@ func (s *CosignOCISigner) run(ctx context.Context, args, environment []string, s
 // anonymous-descriptor execution primitive, so it fails closed before any
 // registry, credential, or predicate work is observable.
 func (s *CosignOCISigner) runStock(ctx context.Context, args, environment []string, stdout, stderr io.Writer) error {
-	if err := heldfile.RequireExecutableSupport(); err != nil {
-		return e.Wrap(e.CodeEngineCapability, err,
-			"qualified OCI cosign execution requires Linux anonymous descriptor execution")
-	}
-	if !canonical.IsDigest(s.binaryDigest) {
-		return e.New(e.CodeUnpinnedInput,
-			"qualified OCI cosign execution refuses an ambient unpinned executable; configure its exact sha256 digest")
-	}
-	executable, cleanup, err := snapshotPinnedCosignExecutableHeldContext(ctx, s.binary, s.binaryDigest)
-	if err != nil {
-		return err
-	}
-	defer cleanup()
-	return heldfile.RunContext(ctx, executable, args, heldfile.RunOptions{
-		Stdout: stdout, Stderr: stderr, Env: environment,
-	})
+	return cosignrun.RunPinned(ctx, s.binary, s.binaryDigest, args, environment, stdout, stderr)
 }
 
 // writeDockerConfig materializes the registry credential as a private Docker
@@ -922,27 +908,7 @@ func (s *CosignOCISigner) writeDockerConfig(ctx context.Context, workspace strin
 // ACTIONS_ID_TOKEN_REQUEST_URL/TOKEN are deliberately preserved: they are how
 // keyless signing obtains its workload identity in GitHub Actions.
 func ociCosignEnvironment(base []string, dockerConfigDir string) []string {
-	scrubbed := qualifiedCosignEnvironment(base)
-	out := make([]string, 0, len(scrubbed))
-	for _, entry := range scrubbed {
-		name := entry
-		if i := strings.IndexByte(entry, '='); i >= 0 {
-			name = entry[:i]
-		}
-		switch strings.ToUpper(name) {
-		case "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR":
-			if dockerConfigDir != "" {
-				continue
-			}
-		case "DOCKER_CONFIG", "DOCKER_AUTH_CONFIG", "REGISTRY_AUTH_FILE", "REGISTRY_AUTH_TOKEN":
-			continue
-		}
-		out = append(out, entry)
-	}
-	if dockerConfigDir != "" {
-		out = append(out, "HOME="+filepath.Dir(dockerConfigDir), "DOCKER_CONFIG="+dockerConfigDir)
-	}
-	return out
+	return cosignrun.RegistryScrubbedEnvironment(base, dockerConfigDir)
 }
 
 // The pinned Sigstore client stores TUF metadata under HOME/.sigstore/root.

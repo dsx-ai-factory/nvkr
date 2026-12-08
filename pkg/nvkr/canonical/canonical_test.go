@@ -146,6 +146,15 @@ func TestKindsUnique(t *testing.T) {
 	}
 }
 
+func TestReleaseExportKindsRegistration(t *testing.T) {
+	if KindReleaseExport != "nvkr.release-export" {
+		t.Fatalf("release export kind = %q", KindReleaseExport)
+	}
+	if _, err := Digest(KindReleaseExport, struct{}{}); err != nil {
+		t.Fatalf("release export family cannot mint: %v", err)
+	}
+}
+
 func TestSourceInputHasIndependentDigestDomain(t *testing.T) {
 	value := map[string]string{"commit": "same-bytes"}
 	sourceInput, err := Digest(KindSourceInput, value)

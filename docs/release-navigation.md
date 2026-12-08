@@ -207,6 +207,26 @@ Successful pulling establishes byte integrity against the supplied release metad
 signature, consumer-policy, qualification, installation, or runtime acceptance. Apply `release verify` to the
 same exact root under an independently accepted policy before treating the downloaded output as trusted.
 
+## Verify a signed export file
+
+`release export verify` grants no Release authority and reads no registry. First run
+`nvkr release verify` for the same reference under your own trust and policy options.
+Then verify the local export file and its local Sigstore bundle:
+
+```sh
+bin/nvkr release export verify --reference "$RELEASE_REF" \
+  --identity "$ACCEPTED_BUILD_IDENTITY_REGEXP" --issuer "$ACCEPTED_OIDC_ISSUER" \
+  --file export.yaml --bundle export.sigstore.json \
+  --cosign "$COSIGN_PATH" --cosign-digest "$COSIGN_DIGEST" --out verified-export.yaml
+```
+
+All five of `--reference`, `--identity`, `--issuer`, `--file` and `--bundle` are required
+after `verify`; flags set on the parent `export` command are rejected. `--timeout` defaults
+to one hour and must be positive. Output is plain: success writes the verified file bytes
+to stdout, or atomically to `--out` with no stdout, then prints `Run: <url>` and
+`Attempt: <n>` on stderr. Failed verification writes no file bytes and preserves an existing
+output file. Registry file references and bundle discovery are outside this local-file command.
+
 ## Export a complete release description
 
 Supply the immutable publication reference as the only metadata input:

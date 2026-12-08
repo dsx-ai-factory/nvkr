@@ -33,6 +33,7 @@ func releaseExportCmdWithOperation(export releaseExportOperation) *cli.Command {
 func releaseExportCmdWithPreviews(export releaseExportOperation, live func(context.Context, lifecycle.ExportPreviewOptions) ([]byte, error), offline func(context.Context, string, string, string) ([]byte, error)) *cli.Command {
 	return &cli.Command{
 		Name: "export", Usage: "export a versioned release description (metadata only; all outputs by default)",
+		Subcommands: []*cli.Command{releaseExportVerifyCmd()},
 		Flags: append([]cli.Flag{
 			&cli.StringFlag{Name: "format", Value: "json", Usage: "description encoding: json or aicr-inventory"},
 			&cli.StringSliceFlag{Name: "output", Usage: "include only this exact output in aicr-inventory (repeatable or comma-separated; default: all charts/images)"},
