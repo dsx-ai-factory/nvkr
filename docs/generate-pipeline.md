@@ -468,6 +468,7 @@ never credential contents:
 | `gitlab.apiReadCredentialKind` | Explicit `private-token` or `job-token` authentication mechanism |
 | `gitlab.runners` | Explicit native `linux/amd64` and/or `linux/arm64` routes covering every resolved operation and the utility platform |
 | Each route's `tags` and `bootstrapImage` | Sorted unique literal runner tags and an immutable digest-pinned OCI bootstrap image |
+| `gitlab.runners.<platform>.disk.tags` | Sorted unique literal tags for the disk route, distinct from that platform's ordinary `tags` and from other platforms' disk tags |
 
 Provide the exact Go release selected by the generator's bootstrap, a matching native Linux host and the
 selected container runtime. Bootstrap checks Go and host architecture before source compilation with
@@ -516,9 +517,9 @@ output and use `engine-capability`, except for the tags rule:
 - `merge_request_event` among the admitted pipeline sources.
 - A runtime other than Docker.
 - `diskEvidence`, `diskEvidenceOverrides` or `diskInspectionProfiles` set.
-- Disk tags equal to, a subset of, or a strict superset of any platform's ordinary tags: `invalid-catalog` during
+- Disk tags equal to, a subset of, or a strict superset of any platform's ordinary tags, or of another platform's disk tags: `invalid-catalog` during
   Environment validation before any job, so each side has a tag the other lacks. #738 implements this check.
-  Tags may overlap with an ordinary route. A runner takes a job only if it carries every tag the job requests, so each disk runner must lack at least one tag of every ordinary route's tag set. The generator emits ordinary jobs with only their ordinary route's tags and never with a disk-only tag.
+  Tags may overlap; equality and containment are refused. A runner takes a job only if it carries every tag the job requests, so each disk runner must lack at least one tag of every ordinary route's tag set and of every other disk route's tag set. The generator emits ordinary jobs with only their ordinary route's tags and never with a disk-only tag.
 - An unprotected ref, rejected by the authenticated protected-branch lookup.
 
 For each platform with disk outputs, the generated pipeline has a separate disk bootstrap job on that platform's
