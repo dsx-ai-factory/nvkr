@@ -598,7 +598,7 @@ func (state *gitlabAdmission) restore(ctx context.Context, plan *Plan, ids []str
 	return state.restoreInputs(ctx, plan, ids, artifacts, seeds, nil)
 }
 
-// seedInputs scopes carrier failure remapping to a consumer's seed inputs.
+// seedInputs scopes owner-outcome and carrier failure remapping to a consumer's seed inputs.
 // The finalizer restores all artifacts with nil seedInputs and retains its codes.
 func (state *gitlabAdmission) restoreInputs(ctx context.Context, plan *Plan, ids []string, artifacts map[string]Artifact, seeds map[string]Node, seedInputs map[string]bool) error {
 	byProducer := map[string][]string{}
@@ -624,7 +624,7 @@ func (state *gitlabAdmission) restoreInputs(ctx context.Context, plan *Plan, ids
 	validated := map[string]map[string]gitlabCarrier{}
 	visiting := map[string]bool{}
 	for _, producer := range sortedKeys(byProducer) {
-		carriers, err := state.validateProducerClosure(ctx, nodes, artifacts, producer, jobs, validated, visiting, seeds)
+		carriers, err := state.validateProducerClosure(ctx, nodes, artifacts, producer, jobs, validated, visiting, seeds, seedInputs)
 		if err != nil {
 			var carrierErr *gitlabCarrierError
 			if errors.As(err, &carrierErr) {
@@ -653,7 +653,7 @@ func (state *gitlabAdmission) restoreInputs(ctx context.Context, plan *Plan, ids
 				}
 				return err
 			}
-			if err := transportarchive.Unpack(ctx, path, ".", []string{artifacts[id].Path}); err != nil {
+			if err := gitlabUnpackInput(ctx, path, artifacts[id], seedInputs[id], gitlabSeedOwner(seeds, producer)); err != nil {
 				if seedInputs[id] {
 					return gitlabSeedRestoreError(ctx, err)
 				}
@@ -670,7 +670,7 @@ func (state *gitlabAdmission) restoreInputs(ctx context.Context, plan *Plan, ids
 // validateProducerClosure authenticates every ancestor outcome against the same
 // provider snapshot, once per acquisition. Ancestor carriers are descriptions
 // only: restore downloads just the consumer's selected artifact payloads.
-func (state *gitlabAdmission) validateProducerClosure(ctx context.Context, nodes map[string]Node, artifacts map[string]Artifact, producer string, jobs map[string]provider.Job, validated map[string]map[string]gitlabCarrier, visiting map[string]bool, seeds map[string]Node) (map[string]gitlabCarrier, error) {
+func (state *gitlabAdmission) validateProducerClosure(ctx context.Context, nodes map[string]Node, artifacts map[string]Artifact, producer string, jobs map[string]provider.Job, validated map[string]map[string]gitlabCarrier, visiting map[string]bool, seeds map[string]Node, seedInputs map[string]bool) (result map[string]gitlabCarrier, returnErr error) {
 	if carriers, ok := validated[producer]; ok {
 		return carriers, nil
 	}
@@ -678,6 +678,15 @@ func (state *gitlabAdmission) validateProducerClosure(ctx context.Context, nodes
 	if !ok || visiting[producer] {
 		return nil, e.New(e.CodePipelineDrift, "GitLab producer closure is unknown or cyclic")
 	}
+	seedInput := false
+	for _, id := range node.Outputs {
+		seedInput = seedInput || seedInputs[id]
+	}
+	defer func() {
+		if returnErr != nil && seedInput {
+			returnErr = gitlabSeedRestoreError(ctx, returnErr)
+		}
+	}()
 	job, ok := jobs[gitlabNodeJob(producer)]
 	if !ok || job.Status != "success" {
 		return nil, e.New(e.CodeReleaseIncomplete, "GitLab producer is not current and successful")
@@ -685,7 +694,7 @@ func (state *gitlabAdmission) validateProducerClosure(ctx context.Context, nodes
 	if err := state.retain(gitlabNodeJob(producer), job); err != nil {
 		return nil, err
 	}
-	raw, err := state.member(ctx, job.ID, gitlabOutcomePath(producer), 4<<20, gitlabSeedOwner(seeds, producer))
+	raw, err := state.member(ctx, job.ID, gitlabOutcomePath(producer), 4<<20, seedInput)
 	if err != nil {
 		if gitlabSeedOwner(seeds, producer) {
 			// A missing owner archive leaves a seed consumer without its closure.
@@ -704,7 +713,7 @@ func (state *gitlabAdmission) validateProducerClosure(ctx context.Context, nodes
 		if !ok {
 			return nil, e.New(e.CodePipelineDrift, "GitLab producer closure has an unknown input")
 		}
-		if _, err := state.validateProducerClosure(ctx, nodes, artifacts, artifact.Producer, jobs, validated, visiting, seeds); err != nil {
+		if _, err := state.validateProducerClosure(ctx, nodes, artifacts, artifact.Producer, jobs, validated, visiting, seeds, seedInputs); err != nil {
 			return nil, err
 		}
 	}
@@ -713,7 +722,7 @@ func (state *gitlabAdmission) validateProducerClosure(ctx context.Context, nodes
 }
 
 // Carrier descriptions retain their provenance code until a consumer identifies
-// an affected artifact as one of its seed inputs. Other outcome failures do not.
+// an affected artifact as one of its seed inputs.
 type gitlabCarrierError struct {
 	error
 	artifacts []string
@@ -899,7 +908,10 @@ func (state *gitlabAdmission) member(ctx context.Context, job uint64, path strin
 	}
 	defer response.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
-	if err != nil || int64(len(raw)) > limit {
+	if err != nil {
+		return nil, gitlabTransportError(ctx, err, "GitLab metadata member read failed", seedInput)
+	}
+	if int64(len(raw)) > limit {
 		return nil, classifyContext(ctx, e.New(e.CodeFetchFailed, "GitLab metadata member exceeded its bounded read"))
 	}
 	return raw, nil
@@ -970,6 +982,34 @@ func gitlabPackOutput(ctx context.Context, plan *Plan, artifact Artifact, path s
 		return packSourceOutput(ctx, plan, artifact, path, ".")
 	}
 	return transportarchive.Pack(ctx, path, ".", []string{artifact.Path})
+}
+
+// An owner's object-bearing carrier also serves ordinary build consumers.
+// Strip its immediate Git directory in private staging before exposing the
+// closure, using the existing authenticated archive and no-replace publishers.
+func gitlabUnpackInput(ctx context.Context, archive string, artifact Artifact, seedInput, seedOwner bool) (returnErr error) {
+	if artifact.Kind != "source-closure" || seedInput || !seedOwner {
+		return transportarchive.Unpack(ctx, archive, ".", []string{artifact.Path})
+	}
+	stage, err := os.MkdirTemp(".", ".nvkr-gitlab-source-")
+	if err != nil {
+		return e.Wrap(e.CodeVerifyFailed, err, "staging GitLab source input")
+	}
+	defer func() {
+		returnErr = joinFactoryCleanupError(returnErr, os.RemoveAll(stage), "remove private GitLab source staging")
+	}()
+	if err := transportarchive.Unpack(ctx, archive, stage, []string{artifact.Path}); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(stage)
+	if err != nil {
+		return e.Wrap(e.CodeVerifyFailed, err, "opening staged GitLab source")
+	}
+	defer func() { _ = root.Close() }()
+	if err := root.RemoveAll(filepath.Join(artifact.Path, ".git")); err != nil {
+		return e.Wrap(e.CodeVerifyFailed, err, "omitting seed Git metadata from ordinary GitLab source input")
+	}
+	return transportarchive.PublishRestoredRoots(ctx, stage, ".", []string{artifact.Path})
 }
 
 // Preserve each exact artifact's original producer, including a consumer's own

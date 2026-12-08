@@ -164,3 +164,17 @@ func GitLabJobNames(ctx context.Context, plan *Plan) ([]string, error) {
 	}
 	return uniqueSorted(names), nil
 }
+
+// GitLabOperationInputs describes each operation's exact transport inputs,
+// including same-Run source seeds. It grants no artifact or producer authority.
+func GitLabOperationInputs(ctx context.Context, plan *Plan) (map[string][]string, error) {
+	projection, err := projectGitLabGraph(ctx, plan)
+	if err != nil {
+		return nil, err
+	}
+	inputs := make(map[string][]string, len(projection.Operations))
+	for _, operation := range projection.Operations {
+		inputs[operation.Node.ID] = slices.Clone(operation.Node.Inputs)
+	}
+	return inputs, nil
+}

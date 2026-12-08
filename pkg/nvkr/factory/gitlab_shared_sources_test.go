@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
@@ -425,7 +426,7 @@ func TestGitLabSharedSourceConsumerProducerBindings(t *testing.T) {
 func TestGitLabSeedRestoreInputsFailureCodes(t *testing.T) {
 	for _, seeded := range []bool{false, true} {
 		t.Run(fmt.Sprintf("seed=%t", seeded), func(t *testing.T) {
-			for _, scenario := range []string{"missing carrier", "substituted carrier", "duplicate carrier", "malformed digest", "zero bytes", "negative bytes", "oversized", "HTTP 404", "HTTP 500", "outcome 404", "size mismatch", "digest mismatch", "non archive", "expired context", "carrier canceled"} {
+			for _, scenario := range []string{"missing carrier", "substituted carrier", "duplicate carrier", "malformed digest", "zero bytes", "negative bytes", "oversized", "HTTP 404", "HTTP 500", "outcome 404", "size mismatch", "digest mismatch", "non archive", "expired context", "carrier canceled", "carrier timeout", "outcome timeout", "outcome body timeout", "malformed outcome", "wrong owner job", "wrong owner plan", "wrong owner node", "wrong owner inputs", "failed owner"} {
 				t.Run(scenario, func(t *testing.T) {
 					t.Chdir(t.TempDir())
 					payload := []byte("not an archive, but digest matches")
@@ -436,6 +437,14 @@ func TestGitLabSeedRestoreInputsFailureCodes(t *testing.T) {
 					identity := provider.Identity{ProjectID: 123, PipelineID: 2, JobID: 3, Commit: strings.Repeat("a", 40), Ref: "main", Source: "push"}
 					outcome := gitlabOutcome{Schema: "nvkr.dev/gitlab-operation/v1", ProjectID: 123, PipelineID: 2, JobID: 9, Commit: identity.Commit, Ref: "main", Source: "push", Plan: "fixture-plan", Node: owner.ID, Status: "success", Inputs: []gitlabInput{}, Carriers: []gitlabCarrier{{Artifact: "source", Digest: pipeline.FileDigest(payload), Bytes: int64(len(payload))}}}
 					switch scenario {
+					case "wrong owner job":
+						outcome.JobID++
+					case "wrong owner plan":
+						outcome.Plan = "other-plan"
+					case "wrong owner node":
+						outcome.Node = "other-node"
+					case "wrong owner inputs":
+						outcome.Inputs = []gitlabInput{{Artifact: "unexpected", ProducerJobID: 10}}
 					case "missing carrier":
 						outcome.Carriers = nil
 					case "substituted carrier":
@@ -456,6 +465,9 @@ func TestGitLabSeedRestoreInputsFailureCodes(t *testing.T) {
 						outcome.Carriers[0].Digest = pipeline.FileDigest([]byte("different"))
 					}
 					jobJSON := func(id uint64, jobName, status string) map[string]any {
+						if scenario == "failed owner" && id == 9 {
+							status = "failed"
+						}
 						return map[string]any{"id": id, "name": jobName, "status": status, "tag": false, "ref": "main", "commit": map[string]any{"id": identity.Commit}, "pipeline": map[string]any{"id": 2, "project_id": 123, "sha": identity.Commit, "ref": "main", "source": "push"}}
 					}
 					var outcomeRaw []byte
@@ -475,6 +487,14 @@ func TestGitLabSeedRestoreInputsFailureCodes(t *testing.T) {
 							_ = json.NewEncoder(w).Encode([]any{jobJSON(3, gitlabFinalizerJob, "running"), jobJSON(9, name, "success")})
 						case "/api/v4/projects/123/jobs/9/artifacts/" + gitlabOutcomePath(owner.ID):
 							outcomeReads.Add(1)
+							if scenario == "outcome timeout" || scenario == "outcome body timeout" {
+								if scenario == "outcome body timeout" {
+									w.WriteHeader(http.StatusOK)
+									w.(http.Flusher).Flush()
+								}
+								<-r.Context().Done()
+								return
+							}
 							if scenario == "outcome 404" {
 								w.WriteHeader(404)
 								return
@@ -482,6 +502,12 @@ func TestGitLabSeedRestoreInputsFailureCodes(t *testing.T) {
 							_, _ = w.Write(outcomeRaw)
 						case "/api/v4/projects/123/jobs/9/artifacts/" + gitlabCarrierPath(owner.ID, "source"):
 							carrierReads.Add(1)
+							if scenario == "carrier timeout" {
+								w.WriteHeader(http.StatusOK)
+								w.(http.Flusher).Flush()
+								<-r.Context().Done()
+								return
+							}
 							if scenario == "carrier canceled" {
 								cancelTransfer()
 								<-r.Context().Done()
@@ -505,6 +531,9 @@ func TestGitLabSeedRestoreInputsFailureCodes(t *testing.T) {
 					outcome.APIURL = identity.APIURL
 					var err error
 					outcomeRaw, err = canonical.Marshal(outcome)
+					if scenario == "malformed outcome" {
+						outcomeRaw = []byte("invalid JSON")
+					}
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -520,17 +549,27 @@ func TestGitLabSeedRestoreInputsFailureCodes(t *testing.T) {
 							state.transport.CloseIdleConnections()
 						}
 					}()
+					if strings.HasSuffix(scenario, "timeout") {
+						state.httpClient = server.Client()
+						state.httpClient.Timeout = 50 * time.Millisecond
+					}
 					ctx := transferCtx
 					want := e.CodeVerifyFailed
-					if scenario == "carrier canceled" {
+					if scenario == "carrier canceled" || strings.HasSuffix(scenario, "timeout") {
 						want = e.CodeTimeout
 					}
 					if !seeded {
 						switch scenario {
 						case "missing carrier", "substituted carrier", "duplicate carrier", "malformed digest", "zero bytes", "negative bytes", "oversized":
 							want = e.CodeProvenanceMissing
-						case "HTTP 404", "HTTP 500", "outcome 404":
+						case "malformed outcome", "wrong owner job", "wrong owner plan", "wrong owner node", "wrong owner inputs":
+							want = e.CodeProvenanceMissing
+						case "failed owner":
+							want = e.CodeReleaseIncomplete
+						case "HTTP 404", "HTTP 500", "outcome 404", "outcome timeout", "outcome body timeout":
 							want = e.CodeFetchFailed
+						case "carrier timeout":
+							want = e.CodeVerifyFailed
 						}
 					}
 					if scenario == "expired context" {
@@ -551,7 +590,9 @@ func TestGitLabSeedRestoreInputsFailureCodes(t *testing.T) {
 					switch scenario {
 					case "missing carrier", "substituted carrier", "duplicate carrier", "malformed digest", "zero bytes", "negative bytes", "oversized":
 						wantCarriers = 0
-					case "outcome 404":
+					case "failed owner":
+						wantOutcomes, wantCarriers = 0, 0
+					case "outcome 404", "outcome timeout", "outcome body timeout", "malformed outcome", "wrong owner job", "wrong owner plan", "wrong owner node", "wrong owner inputs":
 						wantCarriers = 0
 					case "expired context":
 						wantOutcomes, wantCarriers = 0, 0
@@ -682,6 +723,15 @@ func TestGitLabSeedOwnerCarrierChoice(t *testing.T) {
 					t.Errorf("unexpected Git member %s", name)
 				}
 			}
+		})
+	}
+}
+
+func TestGitLabSeedRestorePreservesWrappedTimeout(t *testing.T) {
+	for _, cause := range []error{e.New(e.CodeTimeout, "synthetic transport deadline"), context.DeadlineExceeded, context.Canceled} {
+		t.Run(cause.Error(), func(t *testing.T) {
+			wrapped := e.Wrap(e.CodeVerifyFailed, cause, "synthetic disk staging failure")
+			assertFactoryErrorCode(t, gitlabSeedRestoreError(t.Context(), wrapped), e.CodeTimeout)
 		})
 	}
 }
