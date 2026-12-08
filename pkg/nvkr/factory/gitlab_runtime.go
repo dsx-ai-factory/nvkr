@@ -714,7 +714,16 @@ func (state *gitlabAdmission) restoreInputs(ctx context.Context, plan *Plan, ids
 			}
 		}
 	}
-	return state.revalidateAcquired(ctx)
+	err = state.revalidateAcquired(ctx)
+	var changed *gitlabAcquiredChangedError
+	if errors.As(err, &changed) {
+		for _, id := range ids {
+			if seedInputs[id] && slices.Contains(changed.jobs, state.projection.Jobs[artifacts[id].Producer]) {
+				return gitlabSeedRestoreError(ctx, err)
+			}
+		}
+	}
+	return err
 }
 
 // validateProducerClosure authenticates every ancestor outcome against the same
@@ -829,16 +838,28 @@ func (owner *GitLabFinalizer) Revalidate(ctx context.Context) error {
 	return state.revalidateAcquired(bounded)
 }
 
+type gitlabAcquiredChangedError struct {
+	error
+	jobs []string
+}
+
+func (err *gitlabAcquiredChangedError) Unwrap() error { return err.error }
+
 func (state *gitlabAdmission) revalidateAcquired(ctx context.Context) error {
 	receipt, err := state.current(ctx)
 	if err != nil {
 		return err
 	}
+	var changed []string
 	for name, expected := range state.acquired {
 		actual, ok := receipt.Job(name)
 		if !ok || actual != expected {
-			return e.New(e.CodeProvenanceMissing, "GitLab acquired job closure changed before consumption")
+			changed = append(changed, name)
 		}
+	}
+	if len(changed) > 0 {
+		slices.Sort(changed)
+		return &gitlabAcquiredChangedError{error: e.New(e.CodeProvenanceMissing, "GitLab acquired job closure changed before consumption"), jobs: changed}
 	}
 	return nil
 }

@@ -75,7 +75,7 @@ func TestGitHubSchedulingProjectionRejectsInvalidGraphWithoutPartialOutput(t *te
 		t.Run(test.name, func(t *testing.T) {
 			plan := githubSchedulingFixture()
 			test.mutate(plan)
-			ordered, keys, err := githubSchedulingProjection(plan)
+			ordered, keys, err := sourceSchedulingProjection(plan)
 			assertFactoryErrorCode(t, err, test.code)
 			if !strings.Contains(err.Error(), test.diagnostic) {
 				t.Fatalf("projection reached the wrong guard: %v", err)
@@ -105,7 +105,7 @@ func TestGitHubStagesRejectProviderJobIDCollisionsWithoutPartialOutput(t *testin
 			for _, id := range test.ids {
 				plan.Graph.Nodes = append(plan.Graph.Nodes, Node{ID: id, Kind: NodeBuild})
 			}
-			ordered, keys, err := githubSchedulingProjection(plan)
+			ordered, keys, err := sourceSchedulingProjection(plan)
 			if err != nil || len(ordered) != len(test.ids) || len(keys) != len(test.ids) {
 				t.Fatalf("fixture must pass scheduling-key admission before provider normalization: %v", err)
 			}

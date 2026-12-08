@@ -12,11 +12,11 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
-// githubSchedulingProjection gives provider scheduling a stable ordering without
+// sourceSchedulingProjection gives provider scheduling a stable ordering without
 // changing any executable Plan identity. Fetch IDs bind exact source pins; their
 // provider keys instead describe the target and the components sharing that fetch.
 // A pin update preserves this projection only while that consumer set stays equal.
-func githubSchedulingProjection(plan *Plan) ([]Node, map[string]string, error) {
+func sourceSchedulingProjection(plan *Plan) ([]Node, map[string]string, error) {
 	if plan == nil {
 		return nil, nil, e.New(e.CodeUsage, "GitHub scheduling requires a plan")
 	}
@@ -30,7 +30,7 @@ func githubSchedulingProjection(plan *Plan) ([]Node, map[string]string, error) {
 		key := node.ID
 		if node.Kind == NodeFetch && node.IRNode != "" {
 			var err error
-			key, err = githubFetchSchedulingKey(plan, node)
+			key, err = sourceFetchSchedulingKey(plan, node)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -62,7 +62,7 @@ func githubSchedulingProjection(plan *Plan) ([]Node, map[string]string, error) {
 	return ordered, keys, nil
 }
 
-func githubFetchSchedulingKey(plan *Plan, node Node) (string, error) {
+func sourceFetchSchedulingKey(plan *Plan, node Node) (string, error) {
 	var components []string
 	found := false
 	for _, build := range plan.Builds {
