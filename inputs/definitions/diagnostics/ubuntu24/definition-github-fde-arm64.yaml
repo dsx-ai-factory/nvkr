@@ -23,7 +23,10 @@ outputs:
   - nvke-doca-ovs
   - nvke-image-inputs
   - nvke-kubeadm-distro
+  - nvke-node-boot
   - nvke-node-fde-arm64
+  - nvke-node-identity
+  - nvke-node-sysconfig
   - nvke-patched-installer-iso
   - nvke-spire-agent
   - ovn-kube-ubuntu

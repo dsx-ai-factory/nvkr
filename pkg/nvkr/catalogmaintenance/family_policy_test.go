@@ -60,8 +60,8 @@ func TestMaintainedFamilyPolicyBoundary(t *testing.T) {
 			count++
 		}
 	}
-	if count != 20 {
-		t.Fatalf("source roles=%d, want 20", count)
+	if count != 21 {
+		t.Fatalf("source roles=%d, want 21", count)
 	}
 	for _, tc := range []struct {
 		source   string

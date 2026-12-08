@@ -379,10 +379,10 @@
       "file": ".github/nvkr-plan-store/plan/catalog-nico@54e352fa57af.json"
     },
     {
-      "file": ".github/nvkr-plan-store/plan/catalog-node-images@466a679766b0.json"
+      "file": ".github/nvkr-plan-store/plan/catalog-node-images@0274b9fb4dfb.json"
     },
     {
-      "file": ".github/nvkr-plan-store/plan/catalog-node-images@5e1af93d4771.json"
+      "file": ".github/nvkr-plan-store/plan/catalog-node-images@d3ecd623240a.json"
     },
     {
       "file": ".github/nvkr-plan-store/plan/catalog-nvke@6037acdd3893.json"
@@ -400,7 +400,7 @@
   "definition": {
     "file": ".github/nvkr-plan-store/plan/definition-nvke.json"
   },
-  "definitionDigest": "sha256:649b5d91da934b93dbbf3cc966464b7957009382cf440bdeaf65ca201c024f67",
+  "definitionDigest": "sha256:7c55ad7861d704fef32af753a4a8b2bc5562d8657a6b3d93a229e070940f6c9c",
   "definitionPath": "inputs/definitions/nvke/nvke.composite.yaml",
   "environment": {
     "file": ".github/nvkr-plan-store/plan/environment-nvke-github-dev-nvkr-dev.json"

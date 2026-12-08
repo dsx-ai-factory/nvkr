@@ -349,8 +349,11 @@
             "nvke-doca-ovs",
             "nvke-image-inputs",
             "nvke-kubeadm-distro",
+            "nvke-node-boot",
             "nvke-node-fde-amd64",
+            "nvke-node-identity",
             "nvke-node-image-amd64",
+            "nvke-node-sysconfig",
             "nvke-patched-installer-iso-amd64",
             "nvke-spire-agent"
           ],
@@ -862,6 +865,9 @@
               "calico": "nvke-cni-calico",
               "doca-ovs": "nvke-doca-ovs",
               "kubeadm-distro": "nvke-kubeadm-distro",
+              "nvke-node-boot": "nvke-node-boot",
+              "nvke-node-identity": "nvke-node-identity",
+              "nvke-node-sysconfig": "nvke-node-sysconfig",
               "ovn": "nvke-cni-ovn",
               "spire-agent": "nvke-spire-agent"
             },
@@ -1110,7 +1116,10 @@
             "nvke-doca-ovs",
             "nvke-image-inputs",
             "nvke-kubeadm-distro",
+            "nvke-node-boot",
+            "nvke-node-identity",
             "nvke-node-image-amd64",
+            "nvke-node-sysconfig",
             "nvke-patched-installer-iso-amd64",
             "nvke-spire-agent"
           ]
