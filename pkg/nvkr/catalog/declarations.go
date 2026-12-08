@@ -11,6 +11,8 @@ import (
 
 var (
 	fullSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	// Match Definition export names without importing the definition package.
+	exportFileNamePattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$`)
 	// A toolchain must be pinned by an immutable digest, never a tag. Two digest
 	// forms are accepted: a registry repo digest (name@sha256:...) and a bare
 	// local image ID (sha256:...), the latter being a content-addressed pin for a
@@ -42,12 +44,13 @@ const (
 // registryDoc is the hand-authored registry as parsed from disk, before sources
 // and lock pins are merged in.
 type registryDoc struct {
-	Imports    []fragmentImport        `json:"imports,omitempty"`
-	APIVersion string                  `json:"apiVersion"`
-	Kind       string                  `json:"kind"`
-	Metadata   Metadata                `json:"metadata"`
-	Sources    map[string]Source       `json:"sources"`
-	Components map[string]rawComponent `json:"components"`
+	Imports     []fragmentImport                 `json:"imports,omitempty"`
+	APIVersion  string                           `json:"apiVersion"`
+	Kind        string                           `json:"kind"`
+	Metadata    Metadata                         `json:"metadata"`
+	Sources     map[string]Source                `json:"sources"`
+	Components  map[string]rawComponent          `json:"components"`
+	ExportFiles map[string]ExportFileDeclaration `json:"exportFiles,omitempty"`
 }
 
 // rawComponent is a component as authored: it references a source by name and

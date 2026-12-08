@@ -22,12 +22,56 @@ The launcher runs in a child shell, so failure does not change the caller's SSH 
 
 ## Repository CI tests
 
+`make management-catalog-check` verifies pinned tools and chart inputs on native
+Linux, then resolves, bundles, verifies and renders every management config.
+`prepare-management-check-inputs.sh` fills a fresh diagnostic directory from
+catalog pins. `check-management-catalog.sh AICR CHARTS_DIRECTORY` runs the same
+fixture checks with supplied tools and charts. The [catalog guide](../inputs/catalogs/management-clusters/README.md#config-checks)
+describes standalone use and the limits of fixture evidence.
+
+`bash scripts/generate-management-image-values.sh --write` generates chart image
+values and their coverage inventory from catalog image-index pins. Use `--check`
+to reject drift. The mapping selects each chart's tag/digest fields; missing
+platform pins and artifact pins from another source release are rejected.
+
+`bash scripts/check-management-rendered-images.sh INVENTORY RENDERED_YAML...`
+compares Helm-rendered image fields with an AICR-validated inventory. It requires
+Mike Farah yq v4 and jq. Every rendered image must use an exact inventory image-index
+reference, optionally with a tag alongside the digest. Mutable tags without a
+digest, unknown digests and native-child inventory entries fail.
+The explicit `--allow-temporal-0.74.0-tags` option permits three exact Temporal
+tags only for the pinned chart archive and resources with its Helm chart label;
+[the catalog guide](../inputs/catalogs/management-clusters/README.md#rendered-image-checks)
+lists this temporary exception and its removal issue.
+The check covers nested pod templates and operator resources. Chart-specific checks
+must also cover images assembled inside ConfigMap strings or scripts. It does not
+authenticate the inventory, fetch charts or establish installation acceptance.
+
+`bash scripts/check-management-crds.sh RENDERED_YAML...` checks the combined Helm
+renders for duplicate CRD names and conversion webhooks. Pass every selected
+chart render together so ownership conflicts cannot be hidden by separate checks.
+It requires Mike Farah yq v4 and jq. Chart-specific checks own the expected CRD
+names and retention settings.
+
+`bash scripts/check-management-chart-versions.sh DATA INVENTORY` requires chart
+versions in the inventory and Helm overlay refs to match the component registry's
+checked versions. AICR otherwise accepts replacement inventory versions. This
+check does not authenticate chart archives; the catalog check must also compare
+their hashes and render their values.
+
+`bash scripts/check-management-dynamic-paths.sh CONFIG DATA RESOLVED_RECIPE`
+checks each dynamic export against the selected component's authored values.
+AICR can create missing dynamic paths; this check rejects them, duplicate exports
+and exports for unselected components. AICR separately rejects exports that
+intersect inventory-owned image fields.
+
 `merge-main.sh` backs [`make merge-main`](../DEVELOPMENT.md#merge-upstream-main-into-a-feature-branch):
 fetch upstream main, stop for authored conflicts, regenerate derived files, check drift and create
 a signed DCO merge on the current feature branch. It leaves failures uncommitted and never pushes.
 
-`test-tekton-kind.sh` runs the native AMD64 core Definition in an owned kind cluster with pinned Tekton
-and an in-cluster registry. The [Tekton guide](../docs/generate-pipeline.md#tekton-cluster-execution)
+`test-tekton-kind.sh` runs only the core Definition's native AMD64 `controller-profiles` and `operator-tools`
+outputs in an owned kind cluster with pinned Tekton and an in-cluster registry.
+The [Tekton guide](../docs/generate-pipeline.md#tekton-cluster-execution)
 lists prerequisites, trust scope and retained evidence. The GitHub acceptance workflow runs this same
 command; it needs no publishing secrets. This explicit integration test fails when prerequisites are absent.
 
@@ -150,7 +194,7 @@ NVKE_LOCAL_CLONE=/path/to/nvke scripts/demo-m1-local.sh
 ```
 
 `demo-m1-local.sh` generates and checks its three-output GitHub bundle in a fresh temporary directory,
-whose path it prints for inspection. The repository's committed bundle selects the 83-output NVKE composite.
+whose path it prints for inspection. The repository's committed bundle selects the 66-output NVKE composite.
 The local walkthrough publishes to its loopback registry using dry-run signing. Local attempts are immutable and
 `unqualified-local-execution`; plans remain `static-unqualified`. See the
 [M1 walkthrough and acceptance limits](../demos/m1-local.md).

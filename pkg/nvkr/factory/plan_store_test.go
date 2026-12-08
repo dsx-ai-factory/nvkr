@@ -197,7 +197,7 @@ func TestPlanStoreConcurrentWriters(t *testing.T) {
 	}
 }
 
-func TestPlanStoreChecksOtherOwnerAndUnownedObjects(t *testing.T) {
+func TestPlanStoreChecksLegacyOtherOwnerAndUnownedObjects(t *testing.T) {
 	_, bundles := sharedPlanStoreFixtures(t)
 	original := t.TempDir()
 	for _, bundle := range bundles {
@@ -206,6 +206,10 @@ func TestPlanStoreChecksOtherOwnerAndUnownedObjects(t *testing.T) {
 		}
 	}
 	other := ""
+	writeGeneratedFixture(t, filepath.Join(original, bundles[1].ManifestPath), legacyManifestFixture(t, bundles[1]))
+	if err := CheckGeneratedBundle(t.Context(), original, bundles[0]); err != nil {
+		t.Fatal("valid legacy neighbor blocked the current owner", err)
+	}
 	for name := range bundles[1].Files {
 		if isPlanStoreRecord(name) && bundles[0].Files[name] == nil {
 			other = name
@@ -539,13 +543,11 @@ func TestPlanStoreSweepPreservesUnsafeGarbage(t *testing.T) {
 				writeGeneratedFixture(t, filepath.Join(root, bundles[1].ManifestPath), []byte("{"))
 			case "index symlink":
 				index := filepath.Join(root, PlanStoreIndexPath)
-				if err := os.Remove(index); err != nil {
-					t.Fatal(err)
-				}
 				if err := os.Symlink(filepath.Join(root, bundles[0].PlanPath), index); err != nil {
 					t.Fatal(err)
 				}
 			case "index mode":
+				writeGeneratedFixture(t, filepath.Join(root, PlanStoreIndexPath), []byte("{}\n"))
 				if err := os.Chmod(filepath.Join(root, PlanStoreIndexPath), 0o600); err != nil {
 					t.Fatal(err)
 				}
@@ -600,11 +602,11 @@ func TestPlanStoreNamesAndIndexDoNotDependOnGenerationOrder(t *testing.T) {
 			}
 		}
 	}
-	first, err := os.ReadFile(filepath.Join(roots[0], PlanStoreIndexPath))
+	first, err := ReadPlanStoreIndex(t.Context(), roots[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := os.ReadFile(filepath.Join(roots[1], PlanStoreIndexPath))
+	second, err := ReadPlanStoreIndex(t.Context(), roots[1])
 	if err != nil || !bytes.Equal(first, second) {
 		t.Fatal("generation order changed the index", err)
 	}
@@ -696,7 +698,7 @@ func TestPlanStoreRecoveryDiagnostics(t *testing.T) {
 						if err := os.Remove(filepath.Join(root, name)); err != nil {
 							t.Fatal(err)
 						}
-						want = []string{name, "regenerate owning bundles", filepath.Base(filepath.Dir(bundles[0].ManifestPath)), filepath.Base(filepath.Dir(bundles[1].ManifestPath))}
+						want = []string{name, "path-owned Plan member", "missing, unsafe or oversized"}
 						break
 					}
 				}
@@ -724,8 +726,9 @@ func TestPlanStoreRecoveryDiagnostics(t *testing.T) {
 				check(WriteGeneratedBundle(t.Context(), root, bundles[1]))
 			}
 			if damage == "shared object" {
-				if err := WriteGeneratedBundle(t.Context(), root, bundles[0]); err != nil {
-					t.Fatal("regenerating an owner must restore its missing shared object", err)
+				assertFactoryErrorCode(t, WriteGeneratedBundle(t.Context(), root, bundles[0]), e.CodePipelineDrift)
+				if err := WriteGeneratedBundles(t.Context(), root, bundles); err != nil {
+					t.Fatal("regenerating all path owners must restore their missing shared object", err)
 				}
 				for _, bundle := range bundles {
 					if err := CheckGeneratedBundle(t.Context(), root, bundle); err != nil {

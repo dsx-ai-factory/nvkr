@@ -38,7 +38,7 @@ func generatedWorkflowFixture(t *testing.T, namespace string) (*GeneratedBundle,
 // never be able to create a bundle containing sibling workflows.
 func legacyWorkflowManifest(t *testing.T, bundle *GeneratedBundle, child string, raw []byte) []byte {
 	t.Helper()
-	manifest, _, err := ManifestFor(bundle)
+	manifest, err := readGeneratedManifest(legacyManifestFixture(t, bundle))
 	if err != nil {
 		t.Fatal(err)
 	}

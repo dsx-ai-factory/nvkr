@@ -23,7 +23,7 @@ const nvkeCompositePath = "inputs/definitions/nvke/composite.yaml"
 // family shares component names with the Ubuntu 26.04 one at different pins, so
 // ADR-26 refuses it as a separate member unless the composite declares those
 // components as variants of the two disk families.
-var nvkeCompositeFamilies = []string{"core", "disks", "services", "telemetry"}
+var nvkeCompositeFamilies = []string{"core", "disks", "services"}
 
 const nvkeCompositeExcludedFamily = "disks-ubuntu24"
 
@@ -97,7 +97,7 @@ func TestNVKECompositeAdmission(t *testing.T) {
 		{name: "combined Definition as extra member", code: e.CodeInvalidCatalog, message: "catalog list differs",
 			extra: authored.CompositeMember{Name: combined.Metadata.Name, Definition: "definition.yaml", Digest: combinedDigest}},
 		{name: "stale family pin", code: e.CodeUnverifiedRef, message: "run definition pin", mutate: func(composite *authored.CompositeDefinition) {
-			composite.Members[3].Digest = combinedDigest
+			composite.Members[len(composite.Members)-1].Digest = combinedDigest
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

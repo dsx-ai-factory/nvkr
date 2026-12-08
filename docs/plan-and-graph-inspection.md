@@ -5,23 +5,25 @@ publication routes before executing a Run. These read-only views explain the com
 its changes. They do not observe output bytes, verify a release, or authorize execution.
 
 The Plan in `.github/nvkr-run-nvke/plan.json` is a small index into the repository's shared `.github/nvkr-plan-store/`.
-Start with the store's `index.json` to find catalogs, target steps, outputs and scripts by name and see which bundles share each variant.
-Reconstruct that same descriptive JSON on demand with `nvkr run index --root .`.
+Run `nvkr run index --root .` to find catalogs, target steps, outputs and scripts by name and see which
+bundles share each variant. This descriptive JSON is reconstructed on demand; no navigation index is committed.
+The root must contain `.github`: an existing empty directory yields an empty index, while a missing directory fails.
 The command reads owning manifests, frozen records and workflows without resolving catalogs,
 rendering workflows, reading the stored index, or writing repository files. It emits JSON only;
 redirect it outside the generated directories to save a copy. The view checks the manifest-owned Plan,
 shared Plan-store records and current-format workflow files it reads. For these inputs, missing files,
-unsafe paths or modes, and mismatches against legacy hashes or content-addressed names fail before output.
+unsafe paths or modes, and mismatches against legacy member hashes or content-addressed names fail before output.
+The index does not compare a v1 manifest's whole-Plan digest; use `nvkr run plan` for that identity check.
 A path-only v2 manifest cannot detect every internally consistent edit to stable-path records or workflows;
 the byte-exact regeneration check detects that drift. Use that check for legacy partition children and
 other generated members, including action files. A safe bundle directory with no manifest is omitted.
 This view grants no execution authority and does not replace the generated-file drift check.
 Do not run index inspection concurrently with generation in the same checkout: it reads manifests
 and their records in separate passes and does not provide a transactional snapshot.
-The v3 tree omits the artifact graph and records its typed `graphDigest` in the root. Loading derives the
-graph from the verified stored inputs and checks that digest and the complete Plan identity. Use `run graph`
-below to inspect the complete graph; packed Plan exports retain it unchanged.
-The [generated tree guide](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/generated-plan-tree.md) traces workflow job comments through the shared `index.json` to exact producer commands and explains the CI adapter boundary.
+The v4 tree omits the artifact graph and its digest. Loading derives the graph from the admitted stored
+inputs and computes the complete Plan identity. Legacy v3 roots and v1 manifests retain their stored
+digest checks. Use `run graph` below to inspect the complete graph; packed Plan exports retain it unchanged.
+The [generated tree guide](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/generated-plan-tree.md) traces workflow jobs through on-demand navigation to exact producer commands and explains the CI adapter boundary.
 Loading verifies the frozen objects and reconstructs the canonical Plan under [ADR-21's storage contract](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0021-generated-pipeline-maintenance-and-lifecycle.md#1-the-emitted-pipeline-is-a-generated-artifact-not-an-owned-scaffold). Keep human views
 outside `.github/nvkr-run-nvke/`: that directory admits only manifest-owned generated files. Inspection never
 updates the Plan or its ownership manifest.

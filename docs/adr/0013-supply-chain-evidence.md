@@ -235,8 +235,15 @@ providers and runtime packages are not downloaded or inspected; this is delivere
 A Definition may select a catalog-pinned Syft executable through `sbomTool`. Both maintained NVKE
 Environments require it. The graph then requires each observed payload and the acquired scanner as explicit
 SBOM inputs. Missing payloads, missing scanner pins, unsupported formats, mismatched bytes, scanner errors and
-empty inventories fail closed. Without `sbomTool`, ordinary non-bundle declaration-only documents provide source
-metadata; they do not claim dependency inspection. The separate full-disk profile pins its own scanner
+empty inventories fail closed, except for exact `file` payloads inspected with `syft-file-payload/v1`.
+That method requires successful pinned-scanner execution and binds each named producer's observed file bytes
+and scanner digest. It permits zero discovered packages without claiming the file has no dependencies;
+this also applies when a pinned-tool producer's file is an executable. Publication requires the exact file
+method and selected scanner pin. File payloads cannot substitute archive evidence or omit a selected scanner.
+Non-file bundle materials retain composition-only evidence when no scanner is selected; selecting a scanner
+for those unsupported materials still refuses admission. Without `sbomTool`, ordinary non-bundle
+declaration-only documents provide source metadata; they do not claim dependency inspection.
+The separate full-disk profile pins its own scanner
 and does not require a second catalog scanner selection; when both select the same native platform their
 pins must agree for strict content inspection. Package-only inspection retains the
 complete frozen appliance profile but does not invoke its full-content scanner or
@@ -282,7 +289,12 @@ qualified reproduction.
 
 `Environment.diskEvidence` selects the default; `diskEvidenceOverrides` maps exact
 resolved disk output names to explicit modes. Unknown/non-disk override names fail
-admission. An empty mode retains strict inspection. Maintained NVKE Environments
+admission. An empty mode retains strict inspection except on the proposed unsigned
+GitLab build-only disk route, which admits no disk evidence mode. Any non-empty
+`diskEvidence` or any `diskEvidenceOverrides` entry for a GitLab disk output fails
+capability admission with `engine-capability` and no partial output. On that route an empty default
+runs no disk inspector and emits no disk evidence document, SBOM or attestation.
+Maintained NVKE Environments
 retain `build-provenance-v1`: their currently pinned appliances embed a helper that
 does not report the observed distro. Activation requires publishing refreshed AMD64
 and ARM64 appliances through an authorized toolchain route, recording their measured
@@ -306,7 +318,8 @@ the AMD64 product floor cannot waive ARM64 completeness. Organizational ratifica
 Historical signed documents may retain the earlier `deferred-m3` scope token; do not rewrite those bytes or
 interpret that token as inspection evidence. The strict inspected-evidence contract below remains available
 only under its separately admitted capability and evidence policy; M3 success cannot imply it was exercised.
-Unknown modes fail closed; an omitted producer mode retains the strict contract. Document validators check the
+Unknown modes fail closed; an omitted producer mode retains the strict contract except on the proposed GitLab
+build-only disk route described above. Document validators check the
 declared mode and reject invented inspection claims. Consumer acceptance is separately controlled by
 `VerificationPolicy.minimumDiskEvidence`, included in the policy digest. For `pipeline-attested`, an omitted
 value defaults to `build-provenance-v1`, admitting producer-only evidence and stricter inspected evidence;
@@ -317,7 +330,8 @@ rejects weaker minima. Producer metadata cannot lower the consumer's selected mi
 Old readers reject the new mode rather than reinterpret it. Mode changes affect
 Environment/Plan, generated bundles, SBOM/index/attestation and enclosing signed
 publication identities; they do not change the logical producer Build or unchanged
-QCOW2/wrapper bytes. Only the explicit native ARC publication route admits these modes.
+QCOW2/wrapper bytes. Only the explicit native ARC publication route admits these modes; the proposed GitLab
+build-only disk route admits none.
 
 The strict `disk-image` inspection route requires a full CycloneDX inventory whose subject is the
 exact delivered QCOW2 payload digest. It combines an authenticated trace of every fetched or built material with
@@ -380,10 +394,13 @@ Unknown package versions remain unknown in descriptive inventory. Final material
 an exact observed version: equal names with unknown versions do not prove identical package content.
 Per-material mixed scanner/package-reader/file-walk documents use the descriptive `disk-content/v1`
 inspection method, not `syft-cyclonedx/v1`. Only the final correspondence operation uses
-`disk-reconciled/v1` with an `operating-system` subject. File dependency inventories are admitted only
+`disk-reconciled/v1` with an `operating-system` subject. Inventory components of type `file` are admitted only
 for these per-artifact disk methods, the separately scoped `archive-content/v1` method below, and
-ADR-25's `bundle-files/v1` method, not ordinary Helm/Syft dependency documents. Source declarations
-cannot relabel the inspected disk subject. This is descriptive vocabulary validation: neither a subject
+ADR-25's `bundle-files/v1` method, not ordinary Helm/Syft dependency documents. A `file` producer output
+may instead use `syft-file-payload/v1`: the metadata subject is the exact file,
+while any discovered dependency components remain packages, not a file-content inventory. This method's
+zero-package result is the explicit exception above. Source declarations cannot relabel the inspected
+disk subject. This is descriptive vocabulary validation: neither a subject
 type nor a method string restores a runtime receipt or grants publication authority.
 
 The implemented QCOW2 reader exports libguestfs's inspected, mounted filesystem tree, not an independently
@@ -557,7 +574,22 @@ document, disk publication gate or qualification described above.
 For binaries and OCI image exports, the SBOM owner invokes the pinned scanner as an owned, bounded subprocess
 inside the offline utility container. Inputs are held and checked against producer digests. Syft's file resolver
 requires a pathname, so binary inspection uses a private read-only copy of held bytes and checks it again before
-acceptance; ordinary acquired-image inspection consumes the held descriptor directly. Strict disk OCI
+acceptance; that check is before-and-after, not a hold, and stays bounded to 2 GiB. Ordinary acquired-image
+inspection consumes the held descriptor directly under the rules below. An OCI image subject up to 8 GiB
+(exercised at 2.4 GB) is held in a sealed anonymous capability when it fits the owner's 256 MiB memory budget.
+A larger subject that NVKR wrote on an admitted local filesystem (ext4, xfs or tmpfs) is held in place under a
+Linux read lease. The lease detects change rather than preventing it. Acquisition fails while any writer or
+shared writable mapping exists; the subject is hashed under the lease and must equal the producer digest; after
+every read the owner requires the lease to remain held and the file size to equal the hashed size, and a short
+read is an error. The scanner receives a separate read-only open of the held inode, never the leased descriptor,
+and the owner re-hashes the whole subject after the scanner exits and before accepting its inventory. The threat
+model is a same-UID process that cannot trace NVKR: it can make the scan fail, or stall its own write for the
+kernel's lease-break time, but cannot change the bytes the scanner consumed without detection. When the lease is
+unavailable because of the filesystem, ownership or kernel configuration, a subject within 2 GiB is held in a
+sealed anonymous capability as before, and a larger one fails with `CodeEngineCapability`. Before scanning a
+leased subject the owner admits disk-backed scratch of at least six times the subject size, a heuristic from
+measured scans; a scan that still exhausts scratch fails without an inventory. Darwin keeps its private snapshot
+and grants no authority. Strict disk OCI
 materials instead use the complete-closure/private-projection contract above. Scanner configuration and environment are
 isolated. The report is projected into deterministic component names, versions and package URLs. File-location
 records, temporary paths, timestamps and scanner-generated IDs are excluded. Scanner executable identity is

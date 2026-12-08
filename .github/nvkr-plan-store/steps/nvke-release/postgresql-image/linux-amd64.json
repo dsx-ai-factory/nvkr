@@ -1,6 +1,6 @@
 {
-  "buildDigest": "sha256:7417629b1c8ad47479421d19d09caac586f0489befa33cf0c710d24473fbe81c",
-  "catalogDigest": "sha256:f438c60fce2db521ae8e18bbccccbaaa3cc40854e8c9ab9d098b9562bf05ae58",
+  "buildDigest": "sha256:df01cdb5e5ea11b139ff183078cef0237f291ec666e5f245fb7536a69208e193",
+  "catalogDigest": "sha256:bc0321976e13df448d433d15d155ad2c48958fa1cff0d87adc58c579022ef508",
   "components": [
     "postgresql-image"
   ],
@@ -16,7 +16,7 @@
         "network": "default",
         "outputType": "oci-image",
         "platform": "linux/amd64",
-        "version": "0.23.0"
+        "version": "0.24.0"
       },
       {
         "id": "verify",
@@ -34,7 +34,7 @@
   "resolvedComponents": [
     {
       "Name": "postgresql-image",
-      "commit": "2cfd00081b468d85a4894ec17e9deac13c9d8169",
+      "commit": "bf25577b9f24e0f964f7fd8e449304270708e11e",
       "fromSource": false,
       "outputType": "oci-image",
       "platforms": [
@@ -53,8 +53,8 @@
         "imageParentDigest": "sha256:b74b23f091dcc87041bcae557d840c36458af46b955279cb13aedec4c32d7f71"
       },
       "repo": "https://github.com/dsx-ai-factory/nvke",
-      "sourceDateEpoch": 1793236039,
-      "tag": "v0.23.0"
+      "sourceDateEpoch": 1796088469,
+      "tag": "v0.24.0"
     }
   ]
 }

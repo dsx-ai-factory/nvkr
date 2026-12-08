@@ -17,25 +17,25 @@ pins:
     tag: v1.15.0
     treeHash: b9c85948e417d42d7529d2306f1b80db61c629ae
   nvke-cni-calico-source:
-    commit: 2cfd00081b468d85a4894ec17e9deac13c9d8169
-    sourceDateEpoch: 1793236039
-    tag: v0.23.0
-    treeHash: a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53
+    commit: bf25577b9f24e0f964f7fd8e449304270708e11e
+    sourceDateEpoch: 1796088469
+    tag: v0.24.0
+    treeHash: dcc9fe08d52d3116751644d957e8a9fa3aacd6ca
   nvke-cni-ovn-source:
     commit: 8af51273d52dfa07454435d18d37230e582d797a
     sourceDateEpoch: 1792137152
     tag: v2.4.2
     treeHash: c4a54b0b3b615e5bd6df2d591451d7ab03dffc08
   nvke-doca-ovs-source:
-    commit: 2cfd00081b468d85a4894ec17e9deac13c9d8169
-    sourceDateEpoch: 1793236039
-    tag: v0.23.0
-    treeHash: a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53
+    commit: bf25577b9f24e0f964f7fd8e449304270708e11e
+    sourceDateEpoch: 1796088469
+    tag: v0.24.0
+    treeHash: dcc9fe08d52d3116751644d957e8a9fa3aacd6ca
   nvke-kubeadm-distro-source:
-    commit: 2cfd00081b468d85a4894ec17e9deac13c9d8169
-    sourceDateEpoch: 1793236039
-    tag: v0.23.0
-    treeHash: a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53
+    commit: bf25577b9f24e0f964f7fd8e449304270708e11e
+    sourceDateEpoch: 1796088469
+    tag: v0.24.0
+    treeHash: dcc9fe08d52d3116751644d957e8a9fa3aacd6ca
   nvke-os:
     commit: 643e5eb773a5d9834564089461403e1c16f37b64
     sourceDateEpoch: 1796146786

@@ -26,8 +26,9 @@ func TestQualificationManifestV2Reader(t *testing.T) {
 	if err := json.Unmarshal(original, &fields); err != nil {
 		t.Fatal(err)
 	}
-	fields["schemaVersion"] = json.RawMessage(`"nvkr.dev/generated-qualification/v2"`)
-	delete(fields, "planDigest")
+	if string(fields["schemaVersion"]) != `"nvkr.dev/generated-qualification/v2"` || fields["planDigest"] != nil {
+		t.Fatal("writer did not emit the literal v2 format without a Plan digest")
+	}
 	compact, err := canonical.Marshal(fields)
 	if err != nil {
 		t.Fatal(err)
@@ -42,17 +43,34 @@ func TestQualificationManifestV2Reader(t *testing.T) {
 	if wrongDigest == bundle.manifest.PolicyDigest || wrongDigest == bundle.manifest.Members[0].SHA256 {
 		t.Fatal("wrong-digest fixture must differ from the committed identities")
 	}
-	for _, mutation := range []string{"valid", "retained plan digest", "v1 without plan digest", "policy", "workflow bytes", "member digest", "unknown field", "compact"} {
+	for _, mutation := range []string{"valid", "legacy v1", "retained plan digest", "empty plan digest", "missing final newline", "v1 without plan digest", "policy", "workflow bytes", "member digest", "unknown field", "compact"} {
 		t.Run(mutation, func(t *testing.T) {
 			root := t.TempDir()
 			mustWriteQualification(t, root, bundle)
 			raw := bytes.Clone(v2)
 			switch mutation {
 			case "retained plan digest":
-				raw = bytes.Replace(raw, []byte("  \"policyDigest\":"), []byte("  \"planDigest\": \""+bundle.manifest.PlanDigest+"\",\n  \"policyDigest\":"), 1)
-			case "v1 without plan digest":
+				retained := maps.Clone(fields)
+				retained["planDigest"] = json.RawMessage(`"` + wrongDigest + `"`)
+				encoded, encodeErr := canonical.Marshal(retained)
+				if encodeErr != nil {
+					t.Fatal(encodeErr)
+				}
+				var out bytes.Buffer
+				if err := json.Indent(&out, encoded, "", "  "); err != nil {
+					t.Fatal(err)
+				}
+				raw = append(out.Bytes(), '\n')
+			case "empty plan digest":
+				raw = bytes.Replace(raw, []byte("  \"policyDigest\":"), []byte("  \"planDigest\": \"\",\n  \"policyDigest\":"), 1)
+			case "missing final newline":
+				raw = bytes.TrimSuffix(raw, []byte{'\n'})
+			case "legacy v1", "v1 without plan digest":
 				legacy := maps.Clone(fields)
 				legacy["schemaVersion"] = json.RawMessage(`"nvkr.dev/generated-qualification/v1"`)
+				if mutation == "legacy v1" {
+					legacy["planDigest"] = json.RawMessage(`"` + wrongDigest + `"`)
+				}
 				raw, err = canonical.Marshal(legacy)
 				if err != nil {
 					t.Fatal(err)
@@ -71,9 +89,13 @@ func TestQualificationManifestV2Reader(t *testing.T) {
 			}
 			writeQualificationTestFile(t, root, bundle.manifest.manifestPath(), raw)
 			err := CheckGeneratedPolicy(t.Context(), root, policy)
-			if mutation != "valid" {
+			if mutation != "valid" && mutation != "legacy v1" {
 				requireCode(t, err, e.CodePipelineDrift)
-				want := map[string]string{"policy": "qualification policy differs", "member digest": "differs from its committed manifest"}[mutation]
+				want := map[string]string{
+					"policy": "qualification policy differs", "member digest": "differs from its committed manifest",
+					"empty plan digest":     "qualification manifest is not its exact representation",
+					"missing final newline": "qualification manifest is not its exact representation",
+				}[mutation]
 				if want != "" && !strings.Contains(err.Error(), want) {
 					t.Fatalf("wrong refusal: %v, want %q", err, want)
 				}
@@ -82,14 +104,17 @@ func TestQualificationManifestV2Reader(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// Reading v2 does not switch the renderer or weaken byte admission.
-			requireCode(t, CheckWorkflows(t.Context(), root, bundle), e.CodePipelineDrift)
+			if mutation == "legacy v1" {
+				requireCode(t, CheckWorkflows(t.Context(), root, bundle), e.CodePipelineDrift)
+			} else if err := CheckWorkflows(t.Context(), root, bundle); err != nil {
+				t.Fatal("current v2 manifest failed exact regeneration", err)
+			}
 			if err := WriteWorkflows(t.Context(), root, bundle); err != nil {
-				t.Fatal("writer could not read previous v2 ownership", err)
+				t.Fatal("writer could not read previous ownership", err)
 			}
 			actual, err := os.ReadFile(filepath.Join(root, bundle.manifest.manifestPath()))
 			if err != nil || !bytes.Equal(original, actual) {
-				t.Fatal("writer did not preserve v1 bytes", err)
+				t.Fatal("writer did not reproduce v2 bytes", err)
 			}
 		})
 	}

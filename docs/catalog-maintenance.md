@@ -4,7 +4,7 @@ Catalog maintenance combines existing atomic pin updates with matching generated
 choose a new release policy: each selected independent source still uses the exact constraint in its
 registry. The maintained policy,
 [`inputs/policies/nvke-catalog-maintenance.yaml`](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/policies/nvke-catalog-maintenance.yaml),
-selects `nvke` and `nvke-helm`, whose constraints remain `v0.23.0`. A normal upstream check therefore preserves
+selects `nvke` and `nvke-helm`, whose constraints remain `v0.24.0`. A normal upstream check therefore preserves
 the current pins. Broader constraints or a different exact release require an authored, reviewed registry change.
 The opted-in controller chart `sourceRecipe` derives its package version and artifact path from the
 selected semantic tag, removing a leading `v` while preserving prerelease identifiers. Its app-version
@@ -22,6 +22,9 @@ The old `--family-config` name remains accepted for two minor releases and emits
 The preview lists each catalog's old/new pins, recipe versions, maintained overlays and generated
 consumers. It compiles the candidate privately before returning `NVKR-E-DIFF` when changes are needed.
 Family mode defaults to a 15-minute timeout; `--timeout` overrides it.
+
+Maintenance bumps move declared export files with their source. A changed export file counts as a changed pin
+in `--check`.
 
 With `--catalog`, `--all` retains its single-catalog meaning: `catalog bump --all --catalog PATH` updates
 all sources in that catalog and does not enroll any other catalog. Family mode requires one family
@@ -82,8 +85,8 @@ an additional public lifecycle object. The file contains exactly one YAML or JSO
 unknown fields, duplicate keys, YAML anchors and aliases fail before refresh or workflow generation. Path
 escapes, symlinks in selected input paths, unknown sources and missing release constraints fail closed.
 
-Other committed generated bundles can depend on the same pins: a development Run, a qualification pair (whose
-manifest binds the production Plan digest) and named Runs compiled from other Definitions, such as the nightly
+Other committed generated bundles can depend on the same pins: a development Run, a qualification pair
+checked against the selected producer Plan, and named Runs compiled from other Definitions, such as the nightly
 bundles. The optional `developmentEnvironment`, `qualificationPolicy`, `developmentQualificationPolicy` and `additionalRuns` (a list of
 `definition` and `environment` selections with an optional per-run `qualificationPolicy`) fields name them. They are generation inputs for the existing owners, not
 authority and not a way to relocate a bundle: the development Environment must select the development layout,
@@ -387,7 +390,7 @@ claims remain with the production Run and consumer policy. Even a green candidat
 
 `.github/workflows/catalog-refresh.yaml` is installed in this repository. It is the output of `catalog update-ci`, and it is regenerated rather than edited.
 It permits manual dispatch from the default branch and runs daily at 02:00 UTC. The exact stable
-`v0.23.0` constraints keep refreshes at that release until an authored change widens them.
+`v0.24.0` constraints keep refreshes at that release until an authored change widens them.
 A newer run for the same ref cancels one still in progress. The next run moves the review branch to the current
 candidate (leaving it alone when it already holds that candidate) and opens or edits the pull request, so an
 interruption between the two converges on the next run. The one file matching
@@ -505,7 +508,7 @@ byte-identical. A runtime-Plan member whose committed Plan lags the lock passes 
 own owner, an edited workflow byte in it is still refused before pin work, and its regeneration moves the Plan
 but not the workflow. An additional Run's colliding pin-set root is refused before compilation fetches it. A
 changed-pin refresh is also driven through the real qualification owner, on a fixture that signs and publishes
-with synthetic trust pins: the regenerated manifest binds the new production Plan digest, every changed path is
+with synthetic trust pins: the loaded production Plan has the refreshed digest, every changed path is
 a transported regular `0644` file, the pair rechecks clean, a second refresh is a no-op, and the owner's drift
 and unpinned-input failures keep their codes before any pin work. That fixture does not contact GHCR or run
 cosign, so it is not live qualification or signing acceptance.
@@ -517,7 +520,7 @@ The maintained Definition's deployment images are selected outside the maintenan
 catalog pins, declares each image reference, and locks each image's native digests; the Definition lists one OCI
 output per image and platform, and the qualification policy names those outputs as deployment images. A refresh
 moves only the `nvke` and `nvke-helm` pins and regenerates the bundles, so it changes none of these inputs.
-Today the exact `v0.23.0` constraints keep refreshes a no-op. Before a constraint allows the NVKE release to
+Today the exact `v0.24.0` constraints keep refreshes a no-op. Before a constraint allows the NVKE release to
 move, review and update together, in one authored change: the selection source pin, the image references and
 their native digest locks, the Definition's image outputs, the qualification policy's `nonToolOutputs`, and the
 expected images in `TestMaintainedNVKEDeploymentImageMembership` in `pkg/nvkr/buildgraph/nvke_images_test.go`.

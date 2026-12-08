@@ -27,13 +27,23 @@ type githubScriptOperation struct {
 	Scripts  []string `json:"scripts,omitempty"`
 }
 
-func addGitHubScriptIndex(plan *Plan, files map[string][]byte) error {
-	_, err := githubScriptNavigation(plan, files)
-	return err
+const githubNavigationHeader = "# Navigation: nvkr run index --root ."
+
+func addGitHubNavigationHeader(files map[string][]byte) {
+	for filename, raw := range files {
+		if !strings.HasPrefix(filename, ".github/workflows/") || !strings.HasSuffix(filename, ".yml") {
+			continue
+		}
+		first, rest, _ := strings.Cut(string(raw), "\n")
+		if strings.HasPrefix(rest, githubNavigationHeader+"\n") {
+			continue
+		}
+		files[filename] = []byte(first + "\n" + githubNavigationHeader + "\n" + rest)
+	}
 }
 
-// Comments point to the one store-wide index. The returned job records are
-// grouped across bundles when generation computes the descriptive index.
+// The returned job records are grouped across bundles for on-demand navigation.
+// Inspection never modifies workflow bytes.
 func githubScriptNavigation(plan *Plan, files map[string][]byte) (map[string]githubScriptJob, error) {
 	layout := githubLayoutFor(plan)
 	var root struct {
@@ -98,7 +108,6 @@ func githubScriptNavigation(plan *Plan, files map[string][]byte) (map[string]git
 		jobs[stage.ID] = job
 	}
 	index := map[string]githubScriptJob{}
-	indexPath := PlanStoreIndexPath
 	for _, filename := range sortedKeys(files) {
 		if !strings.HasPrefix(filename, ".github/workflows/") || !strings.HasSuffix(filename, ".yml") {
 			continue
@@ -114,8 +123,6 @@ func githubScriptNavigation(plan *Plan, files map[string][]byte) (map[string]git
 		if mapping == nil {
 			return nil, e.New(e.CodePipelineDrift, "script navigation requires workflow jobs")
 		}
-		comments := map[int]string{}
-		raw := string(files[filename])
 		for i := 0; i < len(mapping.Content); i += 2 {
 			key := mapping.Content[i]
 			job, ok := jobs[key.Value]
@@ -127,19 +134,7 @@ func githubScriptNavigation(plan *Plan, files map[string][]byte) (map[string]git
 			}
 			job.Workflow = filename
 			index[key.Value] = job
-			comment := "    # Producer commands: " + indexPath + " (job " + key.Value + ")"
-			if !strings.Contains(raw, comment+"\n") {
-				comments[key.Line] = comment
-			}
 		}
-		var out strings.Builder
-		for i, line := range strings.SplitAfter(raw, "\n") {
-			out.WriteString(line)
-			if comment, ok := comments[i+1]; ok {
-				out.WriteString(comment + "\n")
-			}
-		}
-		files[filename] = []byte(out.String())
 	}
 	if len(index) != len(jobs) {
 		return nil, e.New(e.CodePipelineDrift, "script navigation omits an execution job")

@@ -244,7 +244,7 @@ func TestPinnedScannerProtocol(t *testing.T) {
 	}{
 		{"valid", "test -z \"${NVKR_CREDENTIAL:-}\" || exit 19\nprintf '%s' '" + inventory + "'", false, ""},
 		{"wrong scanner pin", "exit 0", true, e.CodeVerifyFailed},
-		{"scanner failure", "exit 23", false, e.CodeProvenanceMissing},
+		{"scanner failure", "printf '%s' '" + inventory + "'; exit 23", false, e.CodeProvenanceMissing},
 		{"malformed report", "printf broken", false, e.CodeProvenanceMissing},
 		{"empty inventory", `printf '%s' '{"bomFormat":"CycloneDX","specVersion":"1.5","components":[]}'`, false, e.CodeProvenanceMissing},
 		{"subject mutation", "file=${2#file:}; chmod u+w \"$file\"; printf changed > \"$file\"; printf '%s' '" + inventory + "'", false, e.CodeVerifyFailed},
@@ -300,6 +300,7 @@ func TestPinnedScannerDiscoveryHint(t *testing.T) {
 		{"other extension", "package.rpm", "subject", "host-package", false, false, false},
 		{"held input has no filename hint", "package.deb", "subject", "host-package", true, false, false},
 		{"Debian snapshot mutation", "package.deb", "subject.deb", "host-package", false, true, true},
+		{"file snapshot mutation", "payload", "subject", "file", false, true, false},
 		{"OCI path ignores Debian filename", "image.deb", "", "oci-image", false, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

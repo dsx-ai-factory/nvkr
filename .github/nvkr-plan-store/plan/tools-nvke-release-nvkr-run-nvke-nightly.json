@@ -1,7 +1,7 @@
 [
   {
     "artifactId": "artifact/internal/capnico-chart-runtime/capnico-chart-runtime",
-    "buildDigest": "sha256:e2f490077fee1a1ba3dbff2af64a89631c5e5a94f3d827d2022958876d1304f9",
+    "buildDigest": "sha256:bda2a8a4cb55dcd741e3f63e8e8ab7a68e985a2076e280b1631fb9839ca373e1",
     "buildTarget": "internal/capnico-chart-runtime",
     "component": "capnico-chart-runtime",
     "format": "oci",

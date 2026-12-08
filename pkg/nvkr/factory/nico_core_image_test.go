@@ -20,9 +20,9 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
-// Keep the cold-build job bound in both native producer graphs. Catalog patch
+// Keep the cold-build job bound and release debug profile in both native graphs. Catalog patch
 // authentication alone cannot catch removal or a changed value with a new pin.
-func TestNICoCoreImageBoundsCargoJobs(t *testing.T) {
+func TestNICoCoreImageRequiresCargoJobsAndReleaseDebugPatches(t *testing.T) {
 	cat, err := catalog.LoadContext(t.Context(), catalog.Dir(filepath.Join("..", "..", "..", "inputs/catalogs/nico")))
 	if err != nil {
 		t.Fatal(err)
@@ -37,34 +37,43 @@ func TestNICoCoreImageBoundsCargoJobs(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var patches []ir.PatchRef
-			for _, node := range graph.Nodes {
-				if node.Kind == ir.KindBuild && node.Component == "nico-core-image" {
-					for _, patch := range node.Patches {
-						if patch.Name == "patches/core-cargo-jobs.patch" {
-							patches = append(patches, patch)
+			for _, requirement := range []struct {
+				name, line, variable string
+			}{
+				{"patches/core-cargo-jobs.patch", "+ENV CARGO_BUILD_JOBS=1\n", "CARGO_BUILD_JOBS"},
+				{"patches/core-release-debug.patch", "-  export CARGO_PROFILE_RELEASE_DEBUG=true && \\\n", "CARGO_PROFILE_RELEASE_DEBUG"},
+			} {
+				t.Run(requirement.name, func(t *testing.T) {
+					var patches []ir.PatchRef
+					for _, node := range graph.Nodes {
+						if node.Kind == ir.KindBuild && node.Component == "nico-core-image" {
+							for _, patch := range node.Patches {
+								if patch.Name == requirement.name {
+									patches = append(patches, patch)
+								}
+							}
 						}
 					}
-				}
-			}
-			if len(patches) != 1 {
-				t.Fatalf("Core graph carries %d Cargo job patches, want one", len(patches))
-			}
-			for _, suffix := range []string{"x86_64", "aarch64"} {
-				files := 0
-				for _, section := range strings.Split(patches[0].Content, "diff --git ") {
-					if !strings.Contains(section, "\n+++ b/dev/docker/Dockerfile.release-container-"+suffix+"\n") {
-						continue
+					if len(patches) != 1 {
+						t.Fatalf("Core graph carries %d %s patches, want one", len(patches), requirement.name)
 					}
-					files++
-					if strings.Count(section, "+ENV CARGO_BUILD_JOBS=") != 1 ||
-						strings.Count(section, "+ENV CARGO_BUILD_JOBS=1\n") != 1 {
-						t.Errorf("%s release builder must receive exactly one Cargo job", suffix)
+					for _, suffix := range []string{"x86_64", "aarch64"} {
+						files := 0
+						for _, section := range strings.Split(patches[0].Content, "diff --git ") {
+							if !strings.Contains(section, "\n+++ b/dev/docker/Dockerfile.release-container-"+suffix+"\n") {
+								continue
+							}
+							files++
+							if strings.Count(section, requirement.line) != 1 ||
+								strings.Count(section, requirement.variable) != 1 {
+								t.Errorf("%s release builder must carry exactly the required change %q", suffix, requirement.line)
+							}
+						}
+						if files != 1 {
+							t.Errorf("%s covers %d %s release Dockerfiles, want one", requirement.name, files, suffix)
+						}
 					}
-				}
-				if files != 1 {
-					t.Errorf("Cargo patch covers %d %s release Dockerfiles, want one", files, suffix)
-				}
+				})
 			}
 		})
 	}

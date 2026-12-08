@@ -166,51 +166,6 @@
       "kind": "oci",
       "repositorySuffix": "releases-nico-prereqs"
     },
-    "output-nktp": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-nktp"
-    },
-    "output-nktp-collector-image": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-nktp-collector-image"
-    },
-    "output-nktp-kube-state-metrics-image": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-nktp-kube-state-metrics-image"
-    },
-    "output-nktp-kubectl-image": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-nktp-kubectl-image"
-    },
-    "output-nktp-lgtm-image": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-nktp-lgtm-image"
-    },
-    "output-nktp-metrics-server-image": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-nktp-metrics-server-image"
-    },
-    "output-nktp-node-exporter-image": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-nktp-node-exporter-image"
-    },
-    "output-nktp-operator-image": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-nktp-operator-image"
-    },
-    "output-nktp-target-allocator-image": {
-      "credentialRef": "github:NVKR_REGISTRY_WRITE",
-      "kind": "oci",
-      "repositorySuffix": "releases-nktp-target-allocator-image"
-    },
     "output-nvke-controller": {
       "credentialRef": "github:NVKR_REGISTRY_WRITE",
       "kind": "oci",

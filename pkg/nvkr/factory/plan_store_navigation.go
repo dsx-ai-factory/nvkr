@@ -6,10 +6,7 @@ package factory
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"maps"
 	"os"
-	"path"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -34,16 +31,8 @@ type planStoreWorkflow struct {
 }
 
 // Reconstruct navigation from each published bundle's manifest-owned records.
-// This is a generation/drift operation; ordinary Plan loads never consult it.
-func planStoreNavigation(ctx context.Context, root string, bundles map[string]bool, incoming []*GeneratedBundle) (map[string][]planStoreJobVariant, error) {
-	selected := map[string]*GeneratedBundle{}
-	repairs := &GeneratedBundle{Files: map[string][]byte{}}
-	for _, bundle := range incoming {
-		selected[bundle.ManifestPath] = bundle
-		for name, raw := range bundle.Files {
-			repairs.Files[name] = raw
-		}
-	}
+// This is descriptive inspection; ordinary Plan loads never consult it.
+func planStoreNavigation(ctx context.Context, root string, bundles map[string]bool) (map[string][]planStoreJobVariant, error) {
 	jobs := map[string][]planStoreJobVariant{}
 	for _, name := range sortedKeys(bundles) {
 		layout, ok := githubWorkflowNamespace(".github/workflows/" + name + ".yml")
@@ -51,18 +40,9 @@ func planStoreNavigation(ctx context.Context, root string, bundles map[string]bo
 			return nil, e.New(e.CodePipelineDrift, "invalid navigation bundle")
 		}
 		bundle := &GeneratedBundle{Engine: EngineGitHub, WorkflowPath: layout.workflowPath, PlanPath: layout.planPath, ManifestPath: layout.manifestPath}
-		var files map[string][]byte
-		var err error
-		if next := selected[bundle.ManifestPath]; next != nil {
-			files = make(map[string][]byte, len(next.Files))
-			for name, raw := range next.Files {
-				files[name] = raw
-			}
-		} else {
-			files, err = readPlanStoreNavigation(ctx, root, bundle, repairs)
-			if err != nil {
-				return nil, err
-			}
+		files, err := readPlanStoreNavigation(ctx, root, bundle)
+		if err != nil {
+			return nil, err
 		}
 		var navigation map[string]githubScriptJob
 		legacy := filepath.ToSlash(filepath.Join(filepath.Dir(layout.planPath), "script-index.json"))
@@ -101,7 +81,7 @@ func planStoreNavigation(ctx context.Context, root string, bundles map[string]bo
 	return jobs, nil
 }
 
-func readPlanStoreNavigation(ctx context.Context, root string, bundle, incoming *GeneratedBundle) (map[string][]byte, error) {
+func readPlanStoreNavigation(ctx context.Context, root string, bundle *GeneratedBundle) (map[string][]byte, error) {
 	members, err := priorGeneratedMembers(ctx, root, bundle)
 	if err != nil {
 		return nil, err
@@ -118,14 +98,6 @@ func readPlanStoreNavigation(ctx context.Context, root string, bundle, incoming 
 		}
 		filename := filepath.Join(root, member.Path)
 		info, err := os.Lstat(filename)
-		if incoming != nil && errors.Is(err, os.ErrNotExist) && isPlanStorePath(member.Path) {
-			// This generation restores the missing shared object with the owner's exact bytes.
-			if raw, ok := incoming.Files[member.Path]; ok && int64(len(raw)) <= maxPlanTreeBytes-size && pipeline.FileDigest(raw) == member.SHA256 {
-				size += int64(len(raw))
-				files[member.Path] = raw
-				continue
-			}
-		}
 		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o644 || info.Size() > maxPlanTreeBytes-size {
 			return nil, e.New(e.CodePipelineDrift, "unsafe or oversized navigation member %q", member.Path)
 		}
@@ -174,55 +146,4 @@ func legacyPlanStoreNavigation(raw []byte) (map[string]githubScriptJob, error) {
 		jobs[id] = next
 	}
 	return jobs, nil
-}
-
-// Check navigation owned by this bundle without reading a neighbor's private
-// Plan or workflows. The shared object inventory is checked across all owners;
-// checking every maintained bundle covers every bundle's navigation as well.
-func checkPlanStoreNavigation(ctx context.Context, bundle *GeneratedBundle, known map[string]bool, jobs map[string][]planStoreJobVariant) error {
-	plan, _, err := joinPlanTree(ctx, bundle.PlanPath, bundle.Files)
-	if err != nil {
-		return err
-	}
-	expected, err := githubScriptNavigation(plan, maps.Clone(bundle.Files))
-	if err != nil {
-		return err
-	}
-	selected := path.Base(path.Dir(bundle.ManifestPath))
-	actual := map[string]githubScriptJob{}
-	for jobID, variants := range jobs {
-		if len(variants) == 0 {
-			return e.New(e.CodePipelineDrift, "navigation job has no owners")
-		}
-		seen := map[string]bool{}
-		previousVariant := ""
-		for i, variant := range variants {
-			for _, prior := range variants[:i] {
-				if reflect.DeepEqual(prior.Operations, variant.Operations) {
-					return e.New(e.CodePipelineDrift, "navigation duplicates identical job variants")
-				}
-			}
-			if len(variant.Workflows) == 0 || variant.Workflows[0].Bundle <= previousVariant {
-				return e.New(e.CodePipelineDrift, "navigation variants have missing or unordered owners")
-			}
-			previousVariant = variant.Workflows[0].Bundle
-			previous := ""
-			for _, workflow := range variant.Workflows {
-				layout, ok := githubWorkflowNamespace(".github/workflows/" + workflow.Bundle + ".yml")
-				owner, child := legacyGitHubChildWorkflowOwner(workflow.File)
-				validWorkflow := workflow.File == layout.workflowPath || (child && owner == layout.workflowPath && githubPartitionWorkflowSuffix.MatchString(workflow.File))
-				if !ok || !known[workflow.Bundle] || seen[workflow.Bundle] || workflow.Bundle <= previous || !validWorkflow {
-					return e.New(e.CodePipelineDrift, "navigation has an invalid workflow owner")
-				}
-				seen[workflow.Bundle], previous = true, workflow.Bundle
-				if workflow.Bundle == selected {
-					actual[jobID] = githubScriptJob{Workflow: workflow.File, Operations: variant.Operations}
-				}
-			}
-		}
-	}
-	if !reflect.DeepEqual(actual, expected) {
-		return e.New(e.CodePipelineDrift, "shared navigation differs from bundle execution jobs; regenerate the bundle")
-	}
-	return nil
 }

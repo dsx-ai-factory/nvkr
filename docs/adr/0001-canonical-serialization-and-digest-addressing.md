@@ -176,8 +176,9 @@ The target authored Environment version is `nvkr.dev/environment/v1`, with optio
 boot sections. Until decoder convergence, object stores require v2 and boot requires v3. Existing
 v2/v3 decoders remain supported through the ADR-17 window, and their bytes are never relabeled or
 rehashed as v1. Omitted sections preserve v1 bytes.
-The generated Run's unchanged exact-file commit manifest stays
-`nvkr.dev/generated-run/v1`. Unchanged wire shapes keep their existing major. Evidence,
+The generated Run's path/mode ownership manifest is `nvkr.dev/generated-run/v2`, without stored
+per-file or Plan/workflow digests (ADR-21). Legacy v1 readers retain their original digest checks.
+Unchanged wire shapes keep their existing major. Evidence,
 publication, and release owners version every field or meaning changed from Recipe identity to Build identity;
 they must not accept a former `recipeDigest` under a new `buildDigest` spelling. Existing family tags remain
 frozen even where their names contain a version; the schema inside the canonical bytes distinguishes changed

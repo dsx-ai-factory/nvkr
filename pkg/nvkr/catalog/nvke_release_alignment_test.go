@@ -20,10 +20,24 @@ const (
 	nvkeIMDSEpoch  = int64(1796146786)
 )
 
+// The maintained NVKE release, and the earlier release that frozen local-KVM
+// and TCG overlay copies retain until their own reviewed change.
+const (
+	nvkeReleaseTag    = "v0.24.0"
+	nvkeReleaseCommit = "bf25577b9f24e0f964f7fd8e449304270708e11e"
+	nvkeReleaseTree   = "dcc9fe08d52d3116751644d957e8a9fa3aacd6ca"
+	nvkeReleaseEpoch  = int64(1796088469)
+
+	nvkeFrozenTag    = "v0.23.0"
+	nvkeFrozenCommit = "2cfd00081b468d85a4894ec17e9deac13c9d8169"
+	nvkeFrozenTree   = "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53"
+	nvkeFrozenEpoch  = int64(1793236039)
+)
+
 func TestNVKEReleasePinsStayAligned(t *testing.T) {
-	// These catalogs package the NKTP chart. Each selects the NKTP release that
-	// NVKE v0.23.0's deploy/nico/nktp/values.yaml targets.
-	buildsNKTP := map[string]int{"nvke": 3}
+	// Demo charts retain NKTP 0.1.0; management has an independent 0.3.0
+	// source. NVKE v0.24.0 installs NKTP 0.2.0 from NGC via its pin set.
+	buildsNKTP := map[string]int{"nvke": 4}
 	for _, directory := range []string{
 		"nvke", "node-images", "tools", "runtime-dependencies",
 	} {
@@ -46,19 +60,23 @@ func TestNVKEReleasePinsStayAligned(t *testing.T) {
 				pin := lock.Pins[name]
 				switch strings.TrimSuffix(source.Repo, ".git") {
 				case "https://github.com/dsx-ai-factory/nvke":
-					tag, commit := "v0.23.0", "2cfd00081b468d85a4894ec17e9deac13c9d8169"
-					tree, epoch := "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53", int64(1793236039)
+					tag, commit := nvkeReleaseTag, nvkeReleaseCommit
+					tree, epoch := nvkeReleaseTree, nvkeReleaseEpoch
 					// Remove this exact source-name exception once an NVKE rc includes
 					// https://github.com/dsx-ai-factory/nvke/pull/2419.
 					if directory == "node-images" && slices.Contains([]string{"nvke-os", "nvke-spire-agent-source"}, name) {
 						tag, commit, tree, epoch = nvkeIMDSCommit, nvkeIMDSCommit, nvkeIMDSTree, nvkeIMDSEpoch
 					}
-					if source.Constraint != "v0.23.0" || source.TagPrefix != "" || pin.Tag != tag || pin.Commit != commit || pin.TreeHash != tree || pin.SourceDateEpoch != epoch {
+					if source.Constraint != nvkeReleaseTag || source.TagPrefix != "" || pin.Tag != tag || pin.Commit != commit || pin.TreeHash != tree || pin.SourceDateEpoch != epoch {
 						t.Fatalf("%s must select the complete reviewed NVKE identity %s: %+v", name, tag, pin)
 					}
 				case "https://github.com/dsx-ai-factory/nvke-telemetry-pipeline":
 					nktpSources++
-					if source.Constraint != "0.1.0" || source.TagPrefix != "nktp/v" || pin.Tag != "nktp/v0.1.0" || pin.Commit != "a97548c56d101b41740e8a00e273166c84b442e7" || pin.TreeHash != "4125b283eacc8842210bf405e7dc5f04090e8b05" || pin.SourceDateEpoch != 1793913052 {
+					if name == "management-nktp" {
+						if directory != "nvke" || source.Constraint != "0.3.0" || source.TagPrefix != "nktp/v" || pin.Tag != "nktp/v0.3.0" || pin.Commit != "d5b5e59594735cc510eeaed1c4030d32ac96271a" || pin.TreeHash != "db8d9552d9cf8852a24d7b321d6f970848a6430c" || pin.SourceDateEpoch != 1795038721 {
+							t.Fatalf("management NKTP must retain its independent 0.3.0 identity: %+v", pin)
+						}
+					} else if source.Constraint != "0.1.0" || source.TagPrefix != "nktp/v" || pin.Tag != "nktp/v0.1.0" || pin.Commit != "a97548c56d101b41740e8a00e273166c84b442e7" || pin.TreeHash != "4125b283eacc8842210bf405e7dc5f04090e8b05" || pin.SourceDateEpoch != 1793913052 {
 						t.Fatalf("%s must select the complete NKTP nktp/v0.1.0 identity: %+v", name, pin)
 					}
 				default:
@@ -89,8 +107,12 @@ func TestNVKEOverlayPinsStayAligned(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			tag, commit := "v0.23.0", "2cfd00081b468d85a4894ec17e9deac13c9d8169"
-			tree, epoch := "a377abf5f0d584db9c86cc9981b2fdaa8bb4ac53", int64(1793236039)
+			// Source-role copies follow the release; frozen copies keep their reviewed pins.
+			tag, commit := nvkeFrozenTag, nvkeFrozenCommit
+			tree, epoch := nvkeFrozenTree, nvkeFrozenEpoch
+			if filepath.Base(path) == "ubuntu24.json" {
+				tag, commit, tree, epoch = nvkeReleaseTag, nvkeReleaseCommit, nvkeReleaseTree, nvkeReleaseEpoch
+			}
 			if filepath.Base(path) == "current-main-doca-ovs.json" {
 				if overlay.Name != "nvke-current-main-doca-ovs" || len(overlay.Components) != 1 || overlay.Components["nvke-image-inputs"].Component == nil {
 					t.Fatal("current-main DOCA overlay must replace only image composition")
@@ -129,7 +151,7 @@ func TestNVKEOverlayPinsStayAligned(t *testing.T) {
 	}
 }
 
-// NVKE v0.23.0's image-input composer requires a doca-ovs archive whose debs
+// NVKE v0.24.0's image-input composer requires a doca-ovs archive whose debs
 // match the image's Ubuntu series.
 func TestNVKEImageInputsSelectSeriesDOCAOVS(t *testing.T) {
 	for _, directory := range []string{"node-images"} {

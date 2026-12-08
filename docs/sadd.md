@@ -47,11 +47,21 @@ signer roles, digest-bound transport and publication, and independent artifact q
 the shared Plan, runner and lifecycle gates with explicit cluster public keys and native per-task runtimes.
 
 ADR-18's proposed ordinary GitLab extension projects the same complete Plan onto explicit native Linux runner routes.
+The root may retain its single include or keep repository jobs outside an exactly enumerated generated child.
 The provider API authenticates current jobs and original artifact carriers; shared owners retain producer
 execution, exact named-output membership and Run finalization. Optional bounded HTTPS publication checks the
 complete returned byte closure under ADR-20. This route stays unsigned and `static-unqualified`, including
 after publication; neither provider authentication nor byte integrity supplies signing or qualification authority.
 ADR-21 separates the fixed generated include namespace from the operator-owned root pipeline.
+
+The proposed GitLab source sharing selects a deterministic network-fetch owner for each exact repository URL,
+commit and tree, and a prepared-closure owner for each additional vendor specification and native platform.
+Consumers verify the owners' bounded same-Run artifacts against the Plan and fail closed if they
+are unavailable or invalid, while producer identities and Build Digests stay unchanged.
+
+The proposed GitLab disk route admits native QCOW2 build and observation on protected runners for protected refs.
+Route-level KVM checks apply only to required-KVM builds; local VM admission enforces the resolved execution
+binding, including KVM enabled by a preferred build's selected class.
 
 The tool and its catalogs are separate products: the tool owns resolution and verification rules; catalogs
 provide reusable component producers and pins, including tool releases and GitHub actions.
@@ -99,7 +109,7 @@ evidence and the production manifest; explicit policies select production/develo
 applicability without deployment claims. Member Release reuse and local composite qualification rehearsal remain
 deferred and refused.
 Production and floating-source nightly use a release composite that adds a publication-bound inventory
-to the same 83 member payloads. Development retains the 83-output composite; ADR-26 records this
+to the same 66 member payloads. Development retains the 66-output composite; ADR-26 records this
 explicit exception to the shared-composite rule. Ordinary composite-owned outputs select a catalog
 inventory component without member attribution. Its materials bind exact named chart/image packages;
 the graph orders authenticated sibling packaging before inventory production and consuming builds.
@@ -387,6 +397,8 @@ Each tool invocation uses its selected native Linux platform, AMD64 or ARM64; ac
 The in-process inventory producer invokes no tool and requires no toolchain. Prebuilt toolchain selection
 and emulation do not satisfy the management tool-execution contract.
 Image references name one architecture-neutral index retaining both native children and evidence.
+ADR-34 permits three exact Temporal 0.74.0 image tags as a temporary, explicit exception;
+those references do not bind deployed image bytes. Every other image retains the index contract.
 
 Planning checks inventory/binding names and kinds, not AICR component coverage. A selected Helm component
 with no binding can pass the name check and must still fail AICR resolution. Product owners author recipes
@@ -871,14 +883,18 @@ within one complete Plan, finalizer, Run and Release.
 GitHub stores the complete Plan as a per-bundle index into shared frozen records and byte-exact
 command files. [ADR-21](adr/0021-generated-pipeline-maintenance-and-lifecycle.md#1-the-emitted-pipeline-is-a-generated-artifact-not-an-owned-scaffold)
 owns storage and admission. Loading reconstructs the same canonical Plan before execution;
-Plan and Build identity are unchanged. ADR-21's accepted storage contract will replace stored whole-Plan
+Plan and Build identity are unchanged. ADR-21's storage contract replaces stored whole-Plan
 summaries and per-file checksums with path/mode ownership, recomputed Plan identity and byte-exact
-generation on the required merge-group tree. Legacy formats retain their checksum checks.
-Navigation will be descriptive, reconstructed on demand and retained as a merge-gate artifact;
-producer Run attachment remains deferred. ADR-21 records implementation status and rollout.
+generation on the required merge-group tree. Legacy formats retain their checksum checks, except when
+all owners of a stable shared record are selected and at least one is v2: that record uses path/mode
+ownership, including in a mixed v1/v2 selected set. Replacement bytes must still agree across all owners.
+Navigation is descriptive, reconstructed on demand and retained as a merge-gate artifact. The committed
+navigation index is removed; producer Run attachment remains deferred. ADR-21 records implementation
+status and rollout.
 Environment bindings are stored separately in each bundle's targets record. Shared-record updates require
-coordinated regeneration of all owners. Runtime carriers and Tekton retain the packed canonical
-form; helper consumers stage that form and let the generation owner reconstruct the GitHub bundle.
+coordinated regeneration of all owners. Runtime carriers and Tekton intern repeated build catalogs
+in a compact envelope. Helpers expand it to the unchanged canonical Plan before validation and identity
+calculation, then let the generation owner reconstruct the GitHub bundle. Expanded bytes remain bounded.
 [ADR-18 §8](adr/0018-pipeline-ir-and-ci-adapter-emission.md#8-pipeline-attested-generation-and-credential-admission)
 owns the grouping, the jobs that stay in the entry workflow, result forwarding and the proposed signer
 migration; [ADR-21](adr/0021-generated-pipeline-maintenance-and-lifecycle.md#1-the-emitted-pipeline-is-a-generated-artifact-not-an-owned-scaffold)
@@ -1106,7 +1122,12 @@ as a subject-bound CycloneDX attestation bundle. Attestations are created and ve
 the final release index, so its signature covers each exact bundle and document digest. Helm source-archive and final bound-package
 inventories are separate claims. Selected source tarball assets in executable outputs use the separate
 `archive-content/v1` method to record exact member hashes; this is file composition, not discovered
-package dependencies. Run completion is not signed. See the [registry graph](publication-architecture.md). Build-only and dry-run outputs gain no signature.
+package dependencies. Exact file producers use `syft-file-payload/v1` when a catalog scanner is selected;
+each document binds the named producer's observed file digest and scanner pin. A successful scan may discover
+zero packages, including for an executable file, without asserting that no dependencies exist. Publication
+requires this file method and pin; archive evidence cannot substitute for it. Non-file bundle materials keep
+composition-only evidence when no scanner is selected and refuse unsupported scanner selection.
+Run completion is not signed. See the [registry graph](publication-architecture.md). Build-only and dry-run outputs gain no signature.
 
 For the NVKE GitHub Environment, each output is published, signed and fully verified separately. Release
 assembly and finalization authenticate only bounded metadata and signed evidence from that same Plan and
@@ -1448,7 +1469,7 @@ already obtained.
 | Hosted acceptance of ADR-26 composite qualification; local rehearsal and member Release reuse | Release-engineering, catalog, qualification and result-reuse owners | Governed composite cutover and optional member Release reuse |
 | ADR-27 pinned-tool producers, then AICR layout output (NVIDIA/aicr#3534) and layout import | Catalog, execution, evidence and release-engineering owners | Outputs rendered by released tools, starting with AICR bundles, without rebuilding the tool from source |
 | ADR-28 multi-platform executables, then the AICR migration and the per-platform retrofits | Catalog, release-engineering, delivery and evidence owners | One tool source per release where [ADR-28 §1](adr/0028-multi-platform-executable-indexes.md#1-one-tool-source-declares-every-platform) admits it, and one image-index output per executable, consumable by standard OCI clients |
-| ADR-29 observation owner, the ADR-29 decision between a client-go dependency exception and the `net/http` fallback, bounded access/log/field controls, host/package provider, downstream installation/boot records, and AICR import exception for inventory and collection | NVKR observation, AICR and downstream deployment owners, with operational owners unassigned | Standalone descriptive collection and supported exact chart/disk/package comparisons |
+| ADR-29 observation owner, bounded access/log/field controls, host/package provider, downstream installation/boot records, and AICR import exception for inventory and collection | NVKR observation, AICR and downstream deployment owners, with operational owners unassigned | Standalone descriptive collection and supported exact chart/disk/package comparisons |
 
 Qualified helper-image use remains unavailable until it satisfies ADR-07/18's executable/runtime admission.
 Source bootstrap records only the identities that actually participated; delivery by image cannot imply

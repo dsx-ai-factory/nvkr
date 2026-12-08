@@ -1,0 +1,95 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+---
+apiVersion: aicr.run/v1beta1
+kind: ComponentRegistry
+components:
+- name: capnico
+  displayName: capnico
+  class: core
+  valueOverrideKeys:
+  - capnico
+  ownsCRDs: true
+  helm:
+    defaultRepository: oci://registry.invalid/charts
+    defaultChart: capi-provider-nico
+    defaultVersion: 0.3.0
+    defaultNamespace: capnico-system
+- name: cert-manager
+  displayName: cert-manager
+  class: core
+  valueOverrideKeys:
+  - cert-manager
+  ownsCRDs: true
+  helm:
+    defaultRepository: oci://registry.invalid/charts
+    defaultChart: cert-manager
+    defaultVersion: v1.21.1
+    defaultNamespace: cert-manager
+- name: controller
+  displayName: controller
+  class: core
+  valueOverrideKeys:
+  - controller
+  ownsCRDs: true
+  helm:
+    defaultRepository: oci://registry.invalid/charts
+    defaultChart: nvke-controller
+    defaultVersion: 0.24.0
+    defaultNamespace: nke-controller
+- name: nktp
+  displayName: NKTP
+  class: core
+  valueOverrideKeys:
+  - nktp
+  ownsCRDs: true
+  helm:
+    defaultRepository: oci://registry.invalid/charts
+    defaultChart: nktp
+    defaultVersion: 0.3.0
+    defaultNamespace: nktp
+- name: postgres
+  displayName: postgres
+  class: core
+  valueOverrideKeys:
+  - postgres
+  ownsCRDs: false
+  helm:
+    defaultRepository: oci://registry.invalid/charts
+    defaultChart: postgresql
+    defaultVersion: 18.5.15
+    defaultNamespace: postgres
+- name: spire
+  displayName: spire
+  class: core
+  valueOverrideKeys:
+  - spire
+  ownsCRDs: false
+  helm:
+    defaultRepository: oci://registry.invalid/charts
+    defaultChart: spire
+    defaultVersion: 0.30.1
+    defaultNamespace: spire-server
+- name: spire-crds
+  displayName: spire-crds
+  class: core
+  valueOverrideKeys:
+  - spire-crds
+  ownsCRDs: true
+  helm:
+    defaultRepository: oci://registry.invalid/charts
+    defaultChart: spire-crds
+    defaultVersion: 0.6.1
+    defaultNamespace: spire-server
+- name: temporal
+  displayName: temporal
+  class: core
+  valueOverrideKeys:
+  - temporal
+  ownsCRDs: false
+  helm:
+    defaultRepository: oci://registry.invalid/charts
+    defaultChart: temporal
+    defaultVersion: 0.74.0
+    defaultNamespace: temporal
