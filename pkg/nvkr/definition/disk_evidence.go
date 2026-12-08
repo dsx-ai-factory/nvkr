@@ -11,7 +11,8 @@ import (
 )
 
 // DiskEvidenceFor is the sole resolution of an output's authored evidence mode.
-// Empty retains strict inspection. This description grants no inspection authority.
+// Empty retains strict inspection only on an admitted evidence route. GitLab's
+// empty mode selects build and observation alone. This grants no inspection authority.
 func (environment Environment) DiskEvidenceFor(output string) string {
 	if mode, ok := environment.DiskEvidenceOverrides[output]; ok {
 		return mode
@@ -20,11 +21,17 @@ func (environment Environment) DiskEvidenceFor(output string) string {
 }
 
 func (environment Environment) validateDiskEvidence() error {
+	if environment.GitLab != nil {
+		if environment.DiskEvidence != "" || len(environment.DiskEvidenceOverrides) != 0 {
+			return e.New(e.CodeEngineCapability, "GitLab does not support disk evidence modes or overrides")
+		}
+		return nil
+	}
 	valid := func(mode string) bool {
 		return mode == "" || mode == "build-provenance-v1" || mode == "installed-packages-v1"
 	}
-	// Only the test-only mock disk producer may claim evidence outside native ARC,
-	// and it completes build provenance alone: it has no installed-package inspector.
+	// Local publication's test-only mock producer completes build provenance
+	// alone. It has no installed-package inspector.
 	arc := environment.GitHubARC == "native-kvm-v1"
 	route := arc || localBootMockBuild && environment.LocalPublication != nil
 	if !arc && route {
@@ -43,7 +50,7 @@ func (environment Environment) validateDiskEvidence() error {
 	if !valid(environment.DiskEvidence) ||
 		((environment.DiskEvidence != "" || len(environment.DiskEvidenceOverrides) != 0) &&
 			(!route || environment.Publication == nil)) {
-		return e.New(e.CodeEngineCapability, "disk evidence mode requires the explicit native ARC publication route")
+		return e.New(e.CodeEngineCapability, "disk evidence mode requires a supported native disk evidence route")
 	}
 	for _, name := range slices.Sorted(maps.Keys(environment.DiskEvidenceOverrides)) {
 		if name == "" || !valid(environment.DiskEvidenceOverrides[name]) {
@@ -56,6 +63,13 @@ func (environment Environment) validateDiskEvidence() error {
 // ValidateDiskEvidenceOutputs rejects misspelled and non-disk overrides against
 // the complete resolved Definition, before graph compilation or execution.
 func (environment Environment) ValidateDiskEvidenceOutputs(definition Definition) error {
+	if environment.GitLab != nil && len(environment.DiskInspectionProfiles) != 0 {
+		for _, output := range definition.Outputs {
+			if output.Format == "disk-image" {
+				return e.New(e.CodeEngineCapability, "GitLab disk outputs do not support diskInspectionProfiles")
+			}
+		}
+	}
 	for _, name := range slices.Sorted(maps.Keys(environment.DiskEvidenceOverrides)) {
 		found := false
 		for _, output := range definition.Outputs {

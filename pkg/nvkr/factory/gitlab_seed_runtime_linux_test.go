@@ -266,7 +266,11 @@ func TestRunGitLabNodeSeedConsumer(t *testing.T) {
 			if err := canonical.UnmarshalExact(raw, &actual); err != nil {
 				t.Fatal(err)
 			}
-			wantInputs := gitlabOutcomeInputs(gitlabEffectiveInputs(consumer, seeds), artifacts, jobs)
+			projection, err := projectGitLabGraph(t.Context(), plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantInputs := gitlabOutcomeInputs(gitlabEffectiveInputs(consumer, seeds), artifacts, jobs, projection.Jobs)
 			if !reflect.DeepEqual(actual.Inputs, wantInputs) || actual.Status != "success" || len(actual.Carriers) != len(consumer.Outputs) {
 				t.Fatalf("consumer outcome omits exact seed closure/receipt bindings: %+v", actual)
 			}

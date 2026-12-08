@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalog"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/catalogmaintenance"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/factory"
@@ -84,6 +85,17 @@ func familyResultFields(result catalogmaintenance.FamilyResult) []progress.Field
 				rows = append(rows, progress.Field{Label: "  " + arch, Value: pin.Before.Digests[arch] + " -> " + pin.After.Digests[arch]})
 			}
 		}
+		for _, change := range member.Update.Exports {
+			if change.Changed {
+				if change.After == (catalog.ExportFilePin{}) {
+					rows = append(rows, progress.Field{Label: member.Catalog + " / export file " + change.Name, Value: "removed export file " + change.Name})
+					continue
+				}
+				rows = append(rows, progress.Field{Label: member.Catalog + " / export file " + change.Name,
+					Value: fmt.Sprintf("%s %s (%s)", change.After.Source, change.After.Path, shortExportSHA(change.After.SHA256))})
+			}
+		}
+
 	}
 	for _, recipe := range result.Recipes {
 		tagLabel := "Recipe exact tag " + recipe.Catalog + " / " + recipe.Component

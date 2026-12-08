@@ -8,6 +8,7 @@ package execution
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -436,6 +437,36 @@ func TestObserveKVMDetection(t *testing.T) {
 			}
 			if closed != test.wantClosed {
 				t.Fatalf("device closed = %t, want %t", closed, test.wantClosed)
+			}
+		})
+	}
+}
+
+func TestVMObservationOnlyOpensRequiredKVM(t *testing.T) {
+	for _, required := range []bool{false, true} {
+		t.Run(fmt.Sprintf("required=%t", required), func(t *testing.T) {
+			opens := 0
+			kvm := systemKVMOperations
+			kvm.open = func(string, int, uint32) (int, error) { opens++; return -1, unix.ENOENT }
+			lease, err := openLinuxLocalObservation(t.Context(), openLocalWorkspace(t), unix.Faccessat, kvm)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer lease.Close()
+			observation := lease.(*linuxLocalObservation)
+			observation.selectVMKVM(required)
+			if _, err := observation.Observe(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := observation.reobserve(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			want := 0
+			if required {
+				want = 2
+			}
+			if opens != want {
+				t.Fatalf("KVM opens=%d, want %d", opens, want)
 			}
 		})
 	}

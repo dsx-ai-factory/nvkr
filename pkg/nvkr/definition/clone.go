@@ -12,6 +12,7 @@ import (
 
 // Clone transfers ownership of every mutable authored value to its new owner.
 func (input Definition) Clone() Definition {
+	input.Exports = slices.Clone(input.Exports)
 	input.Catalog.Overlays = append([]string(nil), input.Catalog.Overlays...)
 	input.Catalogs = slices.Clone(input.Catalogs)
 	for i := range input.Catalogs {
@@ -65,6 +66,11 @@ func (input Environment) Clone() Environment {
 		value.Runners = maps.Clone(value.Runners)
 		for platform, runner := range value.Runners {
 			runner.Tags = slices.Clone(runner.Tags)
+			if runner.Disk != nil {
+				disk := *runner.Disk
+				disk.Tags = slices.Clone(disk.Tags)
+				runner.Disk = &disk
+			}
 			value.Runners[platform] = runner
 		}
 		input.GitLab = &value

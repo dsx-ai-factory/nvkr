@@ -20,22 +20,40 @@ const gitlabFinalizerJob = "nvkr:finalize"
 // graph's dependency result and Condition the typed scheduling condition that
 // the renderer projects; neither is rederived from provider YAML.
 type gitlabOperation struct {
-	Node      Node
-	Job       string
-	Needs     []string
-	Condition executionCondition
-	Inputs    []Artifact
-	Outputs   []Artifact
+	Nodes       []Node
+	DiskOutput  string
+	RequiresKVM bool
+	Platform    string
+	Node        Node
+	Job         string
+	Needs       []string
+	Condition   executionCondition
+	Inputs      []Artifact
+	Outputs     []Artifact
 }
 
 type gitlabGraph struct {
-	Operations []gitlabOperation
-	Jobs       map[string]string
+	DiskPlatforms []string
+	Operations    []gitlabOperation
+	Jobs          map[string]string
+	Outputs       map[string][]string
 }
+
+func gitlabDiskJob(output string) string { return "nvkr:disk:" + shortStableName(output) }
 
 func gitlabNodeJob(id string) string { return "nvkr:op:" + shortStableName(id) }
 func gitlabBootstrapJob(platform string) string {
 	return "nvkr:bootstrap:" + strings.ReplaceAll(platform, "/", "-")
+}
+
+func gitlabDiskBootstrapJob(platform string) string {
+	return "nvkr:bootstrap-disk:" + strings.ReplaceAll(platform, "/", "-")
+}
+func gitlabBootstrapDirectory(platform string) string {
+	return ".nvkr/gitlab/bootstrap/" + strings.ReplaceAll(platform, "/", "-")
+}
+func gitlabDiskBootstrapDirectory(platform string) string {
+	return ".nvkr/gitlab/bootstrap-disk/" + strings.ReplaceAll(platform, "/", "-")
 }
 
 func projectGitLabGraph(ctx context.Context, plan *Plan) (*gitlabGraph, error) {
@@ -54,13 +72,27 @@ func projectGitLabGraph(ctx context.Context, plan *Plan) (*gitlabGraph, error) {
 	}
 	nodes, artifacts := planIndex(plan)
 	jobs := make(map[string]string, len(nodes))
-	seen := map[string]bool{}
-	for id := range nodes {
+	seen := map[string]string{gitlabFinalizerJob: "finalizer"}
+	if plan.Environment.GitLab != nil {
+		for platform := range plan.Environment.GitLab.Runners {
+			seen[gitlabBootstrapJob(platform)] = "bootstrap/" + platform
+			seen[gitlabDiskBootstrapJob(platform)] = "bootstrap-disk/" + platform
+		}
+	}
+	for id, node := range nodes {
 		job := gitlabNodeJob(id)
-		if seen[job] {
+		output := gitlabDiskOutput(plan, node)
+		if output != "" {
+			job = gitlabDiskJob(output)
+		}
+		owner := "node/" + id
+		if output != "" {
+			owner = "disk/" + output
+		}
+		if previous, exists := seen[job]; exists && previous != owner {
 			return nil, e.New(e.CodeEngineCapability, "GitLab operation job collision")
 		}
-		seen[job] = true
+		seen[job] = owner
 		jobs[id] = job
 	}
 	full := make(map[string][]string, len(nodes))
@@ -71,6 +103,9 @@ func projectGitLabGraph(ctx context.Context, plan *Plan) (*gitlabGraph, error) {
 			artifact, ok := artifacts[input]
 			if !ok || jobs[artifact.Producer] == "" {
 				return nil, e.New(e.CodeInvalidCatalog, "GitLab input %q has no exact producer", input)
+			}
+			if jobs[id] == jobs[artifact.Producer] {
+				continue
 			}
 			full[jobs[id]] = append(full[jobs[id]], jobs[artifact.Producer])
 		}
@@ -86,16 +121,53 @@ func projectGitLabGraph(ctx context.Context, plan *Plan) (*gitlabGraph, error) {
 		}
 		return nil, err
 	}
-	projection := &gitlabGraph{Jobs: jobs, Operations: operations}
+	projection := &gitlabGraph{Jobs: jobs, Operations: operations, Outputs: make(map[string][]string, len(nodes))}
+	ordered := topologicalFactoryNodes(plan.Graph)
 	for i := range projection.Operations {
-		operation := &projection.Operations[i]
-		for _, input := range operation.Node.Inputs {
-			operation.Inputs = append(operation.Inputs, artifacts[input])
+		op := &projection.Operations[i]
+		for _, node := range ordered {
+			if jobs[node.ID] == op.Job {
+				op.Nodes = append(op.Nodes, nodes[node.ID])
+			}
 		}
-		for _, output := range operation.Node.Outputs {
-			operation.Outputs = append(operation.Outputs, artifacts[output])
+		op.Node = op.Nodes[0]
+		op.DiskOutput = gitlabDiskOutput(plan, op.Node)
+		if op.DiskOutput != "" {
+			root, instruction, err := gitlabDiskRoot(plan, op.DiskOutput)
+			if err != nil {
+				return nil, err
+			}
+			op.RequiresKVM = instructionRequiresKVM(instruction)
+			op.Platform, err = gitlabNodePlatform(plan, root)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			op.Platform, err = gitlabNodePlatform(plan, op.Node)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if op.DiskOutput != "" {
+			projection.DiskPlatforms = append(projection.DiskPlatforms, op.Platform)
+		}
+		inputs := map[string]Artifact{}
+		for _, node := range op.Nodes {
+			for _, id := range node.Inputs {
+				if jobs[artifacts[id].Producer] != op.Job {
+					inputs[id] = artifacts[id]
+				}
+			}
+			projection.Outputs[node.ID] = gitlabTransportedNodeOutputs(plan, node, artifacts)
+			for _, id := range projection.Outputs[node.ID] {
+				op.Outputs = append(op.Outputs, artifacts[id])
+			}
+		}
+		for _, id := range sortedKeys(inputs) {
+			op.Inputs = append(op.Inputs, inputs[id])
 		}
 	}
+	projection.DiskPlatforms = uniqueSorted(projection.DiskPlatforms)
 	return projection, nil
 }
 
@@ -117,7 +189,7 @@ func gitlabExecutionOperations(ctx context.Context, nodes map[string]Node, jobs 
 	operations := make(map[string]executionOperation, len(nodes))
 	for _, id := range sortedKeys(nodes) {
 		condition := executionAfterSuccess
-		if nodes[id].Kind == NodeVerify {
+		if nodes[id].Kind == NodeVerify && !strings.HasPrefix(jobs[id], "nvkr:disk:") {
 			condition = executionAfterCompletion
 		}
 		operations[jobs[id]] = executionOperation{Needs: slices.Clone(reduced[jobs[id]]), Condition: condition}
@@ -131,7 +203,12 @@ func gitlabExecutionOperations(ctx context.Context, nodes map[string]Node, jobs 
 		return nil, err
 	}
 	projected := make([]gitlabOperation, 0, len(nodes))
+	seen := map[string]bool{}
 	for _, id := range sortedKeys(nodes) {
+		if seen[jobs[id]] {
+			continue
+		}
+		seen[jobs[id]] = true
 		projected = append(projected, gitlabOperation{
 			Node:      nodes[id],
 			Job:       jobs[id],
@@ -150,6 +227,9 @@ func GitLabJobNames(ctx context.Context, plan *Plan) ([]string, error) {
 		return nil, err
 	}
 	names := []string{gitlabFinalizerJob}
+	for _, platform := range projection.DiskPlatforms {
+		names = append(names, gitlabDiskBootstrapJob(platform))
+	}
 	for _, operation := range projection.Operations {
 		names = append(names, operation.Job)
 	}
@@ -174,7 +254,45 @@ func GitLabOperationInputs(ctx context.Context, plan *Plan) (map[string][]string
 	}
 	inputs := make(map[string][]string, len(projection.Operations))
 	for _, operation := range projection.Operations {
-		inputs[operation.Node.ID] = slices.Clone(operation.Node.Inputs)
+		for _, node := range operation.Nodes {
+			inputs[node.ID] = slices.Clone(node.Inputs)
+		}
 	}
 	return inputs, nil
+}
+
+func gitlabDiskOutput(plan *Plan, node Node) string {
+	for _, output := range plan.LifecycleOutputs {
+		if output.Kind != PackageDiskImage || node.BuildTarget != output.Name && node.ID != "package/"+output.Name {
+			continue
+		}
+		if node.IRNode != "" && (node.Kind == NodeBuild || node.Kind == NodeAcquire) || node.Kind == NodeVerify || node.Kind == NodeSBOM || node.Kind == NodePackage {
+			return output.Name
+		}
+	}
+	return ""
+}
+
+// A grouped disk job exports only its exact payload and producer record. Other
+// nodes retain ordinary carrier membership; group-internal products stay local.
+func gitlabTransportedNodeOutputs(plan *Plan, node Node, artifacts map[string]Artifact) []string {
+	output := gitlabDiskOutput(plan, node)
+	if output == "" {
+		return slices.Clone(node.Outputs)
+	}
+	for _, expected := range plan.LifecycleOutputs {
+		if expected.Name != output {
+			continue
+		}
+		payload := artifacts[expected.ArtifactID]
+		recordID := diskPublicationProducerResultID(expected, payload)
+		var ids []string
+		for _, id := range node.Outputs {
+			if id == payload.ID || id == recordID {
+				ids = append(ids, id)
+			}
+		}
+		return ids
+	}
+	return nil
 }

@@ -23,9 +23,18 @@ import (
 // Its Actions artifacts and Run are byte observations, never release authority.
 // Complete Plan and native execution admission remain required before work.
 func GitHubDiskBuildOnly(plan *Plan) bool {
-	return plan != nil && plan.Environment.GitHubARC == "native-kvm-v1" &&
+	return plan != nil && plan.Environment.GitLab == nil && plan.Environment.GitHubARC == "native-kvm-v1" &&
 		plan.Qualification == TierStaticUnqualified && plan.Environment.Publication == nil &&
 		plan.Environment.Signing == nil && plan.Environment.DiskEvidence == "" && len(plan.Routes) == 0
+}
+
+// GitLabDiskBuildOnly identifies unsigned byte observation without disk evidence
+// or publication authority. Complete Plan and provider admission remain required.
+func GitLabDiskBuildOnly(plan *Plan) bool {
+	return plan != nil && plan.Environment.GitLab != nil &&
+		plan.Qualification == TierStaticUnqualified && plan.Environment.Publication == nil &&
+		plan.Environment.Signing == nil && plan.Environment.DiskEvidence == "" &&
+		len(plan.Environment.DiskEvidenceOverrides) == 0 && len(plan.Environment.DiskInspectionProfiles) == 0 && len(plan.Routes) == 0
 }
 
 func githubDiskInspectionRequired(plan *Plan, output string) bool {
@@ -41,6 +50,10 @@ func completeGitHubDiskBuild(ctx context.Context, plan *Plan, expected Lifecycle
 	if !GitHubDiskBuildOnly(plan) {
 		return e.New(e.CodeEngineCapability, "hosted raw disk completion requires the build-only ARC route")
 	}
+	return completeHostedDiskBuild(ctx, plan, expected, owner)
+}
+
+func completeHostedDiskBuild(ctx context.Context, plan *Plan, expected LifecycleOutputPlan, owner *LocalRunResult) error {
 	observation, result, err := owner.inspectDiskLifecycleMetadata(ctx, plan, expected)
 	if err != nil {
 		return err
@@ -133,11 +146,16 @@ func ObserveHostedDiskBuild(ctx context.Context, plan *Plan, expected LifecycleO
 	if err := plan.Validate(); err != nil {
 		return observation, err
 	}
-	if !GitHubDiskBuildOnly(plan) {
-		return observation, e.New(e.CodeEngineCapability, "raw hosted disk observation requires the build-only ARC route")
-	}
-	if err := admitGitHubRequirements(plan, "hosted disk observation"); err != nil {
-		return observation, err
+	if GitLabDiskBuildOnly(plan) {
+		if err := ValidateGitLabPlan(ctx, plan); err != nil {
+			return observation, err
+		}
+	} else if GitHubDiskBuildOnly(plan) {
+		if err := admitGitHubRequirements(plan, "hosted disk observation"); err != nil {
+			return observation, err
+		}
+	} else {
+		return observation, e.New(e.CodeEngineCapability, "raw hosted disk observation requires a build-only hosted route")
 	}
 	matched := false
 	for _, binding := range plan.LifecycleOutputs {

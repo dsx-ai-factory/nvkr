@@ -290,6 +290,7 @@ func TestGitLabSeedProducerOutcomeMembership(t *testing.T) {
 	nodes := map[string]Node{owner.ID: owner, consumer.ID: consumer}
 	artifacts := map[string]Artifact{"a": {ID: "a", Producer: owner.ID}, "b": {ID: "b", Producer: owner.ID}}
 	seeds := map[string]Node{consumer.ID: owner}
+	projection := &gitlabGraph{Jobs: map[string]string{owner.ID: gitlabNodeJob(owner.ID), consumer.ID: gitlabNodeJob(consumer.ID)}, Outputs: map[string][]string{owner.ID: owner.Outputs, consumer.ID: consumer.Outputs}}
 	jobs := map[string]provider.Job{gitlabNodeJob(owner.ID): {ID: 9, Name: gitlabNodeJob(owner.ID), Status: "success"}}
 	identity := provider.Identity{APIURL: "https://gitlab.example/api/v4", ProjectID: 123, PipelineID: 2, Commit: strings.Repeat("a", 40), Ref: "main", Source: "push"}
 	for _, scenario := range []string{"intact", "omitted seed", "substituted owner job", "reordered membership"} {
@@ -310,7 +311,7 @@ func TestGitLabSeedProducerOutcomeMembership(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			carriers, err := validateGitLabProducerOutcome(raw, identity, "fixture-plan", 10, consumer.ID, nodes, artifacts, jobs, seeds)
+			carriers, err := validateGitLabProducerOutcome(raw, identity, "fixture-plan", 10, consumer.ID, nodes, artifacts, jobs, projection, seeds)
 			if factoryErrorCode(err) != want {
 				t.Fatalf("outcome=%v, want %s", err, want)
 			}
@@ -382,7 +383,7 @@ func TestGitLabSharedSourceConsumerProducerBindings(t *testing.T) {
 			}
 			nodes, artifacts := planIndex(plan)
 			op := gitlabProjectedOperation(t, projection.Operations, consumer.ID)
-			bindings := gitlabOutcomeInputs(op.Node.Inputs, artifacts, jobs)
+			bindings := gitlabOutcomeInputs(op.Node.Inputs, artifacts, jobs, projection.Jobs)
 			if !reflect.DeepEqual(bindings, want) || len(bindings) == 0 || bindings[0].ProducerJobID != 9 {
 				t.Fatalf("consumer bindings=%v, independent fetch=%v", bindings, want)
 			}
@@ -411,7 +412,7 @@ func TestGitLabSharedSourceConsumerProducerBindings(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					_, err = validateGitLabProducerOutcome(raw, identity, digest, 10, consumer.ID, nodes, artifacts, jobs, seeds)
+					_, err = validateGitLabProducerOutcome(raw, identity, digest, 10, consumer.ID, nodes, artifacts, jobs, projection, seeds)
 					if factoryErrorCode(err) != wantCode {
 						t.Fatalf("outcome validation=%v, want %s", err, wantCode)
 					}
@@ -543,7 +544,7 @@ func TestGitLabSeedRestoreInputsFailureCodes(t *testing.T) {
 						t.Fatal(err)
 					}
 					defer client.Close()
-					state := &gitlabAdmission{lifetime: t.Context(), client: client, config: config, identity: identity, names: []string{name, gitlabFinalizerJob}, digest: "fixture-plan", defaultBranch: "main", pipelineSources: []string{"push", "web"}, acquired: map[string]provider.Job{}}
+					state := &gitlabAdmission{projection: &gitlabGraph{Jobs: map[string]string{owner.ID: name}, Outputs: map[string][]string{owner.ID: owner.Outputs}}, lifetime: t.Context(), client: client, config: config, identity: identity, names: []string{name, gitlabFinalizerJob}, digest: "fixture-plan", defaultBranch: "main", pipelineSources: []string{"push", "web"}, acquired: map[string]provider.Job{}}
 					defer func() {
 						if state.transport != nil {
 							state.transport.CloseIdleConnections()

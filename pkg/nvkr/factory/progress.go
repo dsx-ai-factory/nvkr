@@ -24,7 +24,8 @@ func LoadProgress(ctx context.Context, path string) (*progress.Monitor, error) {
 
 // CompileDocumentsProgress projects the compiler's completely admitted Plan.
 func CompileDocumentsProgress(ctx context.Context, definitionPath string, definition authored.Definition, environmentPath string, environment authored.Environment, generatorVersion string) (*progress.Monitor, error) {
-	plan, err := CompileDocuments(ctx, definitionPath, definition, environmentPath, environment, generatorVersion)
+	root := "."
+	plan, err := CompileDocuments(ctx, definitionPath, definition, environmentPath, environment, generatorVersion, CompileOptions{generatedExportRoot: &root})
 	if err != nil {
 		return nil, err
 	}
@@ -33,7 +34,7 @@ func CompileDocumentsProgress(ctx context.Context, definitionPath string, defini
 
 // CaptureCompileFilesProgress admits and captures authored inputs before projection.
 func CaptureCompileFilesProgress(ctx context.Context, root, definitionPath, environmentPath, generatorVersion string) (*progress.Monitor, error) {
-	plan, _, err := CaptureCompileFiles(ctx, root, definitionPath, environmentPath, generatorVersion)
+	plan, _, err := CaptureCompileFiles(ctx, root, definitionPath, environmentPath, generatorVersion, CompileOptions{generatedExportRoot: &root})
 	if err != nil {
 		return nil, err
 	}
