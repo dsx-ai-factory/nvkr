@@ -289,7 +289,9 @@ func CompareSnapshot(ctx context.Context, snap *Snapshot, plan *FrozenComparison
 		r.OverallOutcome = combineOutcome(r.OverallOutcome, output.Outcome)
 	}
 	r.OverallOutcome = combineOutcome(r.OverallOutcome, r.TargetIdentity.Status)
-	if snap.Coverage != CoverageComplete && r.OverallOutcome == OutcomeMatched {
+	// A reporter's complete label cannot supply missing capture scope, even
+	// when all selected outputs are explicitly non-applicable.
+	if (meta == nil || len(meta.Scope.Namespaces) == 0 || snap.Coverage != CoverageComplete) && r.OverallOutcome == OutcomeMatched {
 		r.OverallOutcome = OutcomeUnverified
 	}
 	return r, nil
@@ -509,7 +511,7 @@ func captureMetadata(s *Snapshot) *CaptureMetadata {
 }
 func requirementCoverage(s *Snapshot, m *CaptureMetadata, p ExpectedPlacement) RequirementCoverage {
 	c := RequirementCoverage{Status: "unknown"}
-	if m == nil {
+	if m == nil || len(m.Scope.Namespaces) == 0 {
 		return c
 	}
 	c.NamespaceCovered = slices.Contains(m.Scope.Namespaces, p.Selector.Namespace)

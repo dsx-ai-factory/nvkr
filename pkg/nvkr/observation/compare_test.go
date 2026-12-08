@@ -140,6 +140,8 @@ func TestCoveragePerRequirement(t *testing.T) {
 		{"complete", func(*Snapshot) {}, "complete", OutcomeMatched},
 		{"wrong namespace", func(s *Snapshot) { s.Capture.Scope.Namespaces = []string{"other"} }, "not-covered", OutcomeUnverified},
 		{"unknown import scope", func(s *Snapshot) { s.Capture = nil }, "unknown", OutcomeUnverified},
+		{"empty capture scope", func(s *Snapshot) { s.Capture.Scope = LiveScope{} }, "unknown", OutcomeUnverified},
+		{"empty capture scope absence", func(s *Snapshot) { s.Capture.Scope = LiveScope{}; s.Containers = nil }, "unknown", OutcomeUnverified},
 		{"node absent", func(s *Snapshot) { s.Capture.Nodes = nil }, "incomplete", OutcomeUnverified},
 		{"node uid absent", func(s *Snapshot) { s.Containers[0].Node.UID = "" }, "incomplete", OutcomeUnverified},
 		{"incomplete list", func(s *Snapshot) { s.Capture.Lists[1].Complete = false }, "incomplete", OutcomeUnverified},
@@ -166,6 +168,53 @@ func TestCoveragePerRequirement(t *testing.T) {
 	placements := report.Outputs[0].Placements
 	if placements[0].Outcome != OutcomeMatched || placements[1].Outcome != OutcomeUnverified || report.OverallOutcome == OutcomeMatched {
 		t.Fatalf("namespace isolation: %+v", report)
+	}
+}
+func TestImportedSnapshotWithoutCaptureScope(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		rows          string
+		namespace     string
+		nonApplicable bool
+	}{
+		{name: "matching row", rows: rowObserved, namespace: "kube-system"},
+		{name: "empty capture", namespace: "kube-system"},
+		{name: "namespace with no row", rows: rowObserved, namespace: "other"},
+		{name: "all outputs non-applicable", rows: rowObserved, nonApplicable: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap, err := LoadSnapshotFile(t.Context(), write(t, "snapshot.yaml", imagesSubtype("complete", tc.rows)))
+			assertLiveCode(t, err, "")
+			if snap.Capture != nil || snap.Live != nil || snap.Coverage != CoverageComplete || snap.Assertion != Assertion {
+				t.Fatalf("import invented capture scope or lost reporter facts: %+v", snap)
+			}
+			d, p, _ := comparisonFixture(t)
+			// Do not let missing imported target identity mask coverage failures.
+			p.ExpectedClusterUID = ""
+			p.Placements[0].Selector.Namespace = tc.namespace
+			if tc.nonApplicable {
+				p.Placements = nil
+				p.NonApplicable = []NonApplicableOutput{{OutputName: "app", Reason: "not deployed here"}}
+			}
+			report := compareFixture(t, snap, fixturePlan(t, d, p))
+			if report.OverallOutcome != OutcomeUnverified || report.CaptureCoverage != CoverageComplete {
+				t.Fatalf("reporter coverage established an overall match: %+v", report)
+			}
+			output := report.Outputs[0]
+			if tc.nonApplicable {
+				if output.Outcome != OutcomeExplicitlyNonApplicable {
+					t.Fatal("explicit non-applicability lost")
+				}
+				return
+			}
+			placement := output.Placements[0]
+			if placement.Coverage.Status != "unknown" || placement.Coverage.NamespaceCovered || placement.Coverage.SelectorCovered || placement.Outcome != OutcomeUnverified || placement.Reason != "required-coverage-unverified" {
+				t.Fatalf("import inferred required coverage or absence: %+v", placement)
+			}
+			if tc.namespace == "kube-system" && tc.rows != "" && (placement.ObservedCount != 1 || len(placement.Instances) != 1) {
+				t.Fatalf("imported row lost: %+v", placement)
+			}
+		})
 	}
 }
 func TestPlacementsAndOutputAccounting(t *testing.T) {

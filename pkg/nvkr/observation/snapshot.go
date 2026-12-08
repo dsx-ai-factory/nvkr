@@ -163,6 +163,8 @@ type Snapshot struct {
 	// Live is nil for imported snapshots.
 	Live *LiveMetadata `json:",omitempty"`
 	// Capture optionally documents a reporter-asserted import scope.
+	// LoadSnapshotFile leaves it nil: the reviewed AICR workload-images format
+	// does not record capture scope. A reviewed import scope input is deferred.
 	Capture *CaptureMetadata `json:",omitempty"`
 }
 

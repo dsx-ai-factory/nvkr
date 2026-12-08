@@ -123,6 +123,20 @@ non-retryable cause decides the code over `unavailable` or `timeout`, because AD
 the retryable class.
 Valid imported captures return successfully with reporter-asserted coverage gaps, as the reader does.
 
+Imported coverage requires a recorded capture scope independent of successful rows: captured namespaces,
+the Pod selector (including an explicit all-Pod selection), and completed list evidence for each frozen
+requirement. A `complete` label or an observed row cannot establish that scope; a namespace with no matching
+workload leaves no row. Without recorded scope, required coverage stays unknown and comparisons stay
+unverified for coverage. Such an import cannot establish per-requirement absence or an overall match,
+even when every selected output is explicitly non-applicable. Retain the reporter's coverage label and
+available rows as descriptive facts.
+
+The AICR `workload-images` format reviewed at commit `0864b54b73af` records coverage and image rows,
+but no captured namespace or selector scope. `LoadSnapshotFile` therefore leaves capture metadata unset.
+Adding reporter-asserted scope through a reviewed projection extension or an explicit import input is a
+**proposed follow-up**, not an implemented import capability. Any future scope input must be checked
+against every frozen requirement; it remains reporter-asserted rather than authenticated coverage.
+
 The current proposal gives spent request or byte budgets precedence over cancellation, including an
 interruption of the final permitted request or its retry wait. Merely using the final slot does not
 invalidate a successful response. A refused subsequent attempt retains the budget failure and limited
