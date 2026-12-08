@@ -176,6 +176,16 @@ copy: *base
 			struct{ name, raw, rule string }{"explicit string boolean key " + key, gitlabTestBridgeRoot + "!!str " + key + ": {script: echo}\n", ""},
 		)
 	}
+	// Mixed-case boolean/null keys that go-yaml reads as !!str but Psych would coerce.
+	// Standard-case true/false/null/~ are already rejected earlier as !!bool/!!null.
+	for _, key := range []string{"tRuE", "TrUe", "fAlSe", "FaLsE", "nUlL", "NuLl", "oN", "OfF"} {
+		tests = append(tests,
+			struct{ name, raw, rule string }{"YAML boolean/null key " + key, gitlabTestBridgeRoot + key + ": {script: echo}\n", "boolean"},
+			struct{ name, raw, rule string }{"nested YAML boolean/null key " + key, gitlabTestBridgeRoot + "job: {variables: {" + key + ": value}}\n", "boolean"},
+			struct{ name, raw, rule string }{"quoted boolean/null key " + key, gitlabTestBridgeRoot + "'" + key + "': {script: echo}\n", ""},
+			struct{ name, raw, rule string }{"explicit string boolean/null key " + key, gitlabTestBridgeRoot + "!!str " + key + ": {script: echo}\n", ""},
+		)
+	}
 	tests = append(tests, struct{ name, raw, rule string }{"image global with bridge", "image: {name: x}\n" + gitlabTestBridgeRoot, ""})
 	for _, key := range []string{"variables", "inherit", "extends", "script", "needs"} {
 		tests = append(tests, struct{ name, raw, rule string }{"bridge key " + key, gitlabTestBridgeRoot + "  " + key + ": []\n", key})

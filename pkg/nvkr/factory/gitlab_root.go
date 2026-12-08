@@ -173,10 +173,12 @@ func admitGitLabBridgeRoot(raw []byte) error {
 					return gitlabRootError("plain symbol mapping keys are forbidden")
 				}
 				if key.Style == 0 {
-					// Psych uses YAML 1.1 booleans; go-yaml leaves these as strings.
-					switch key.Value {
-					case "yes", "Yes", "YES", "no", "No", "NO", "on", "On", "ON", "off", "Off", "OFF":
-						return gitlabRootError("plain YAML 1.1 boolean mapping keys are forbidden")
+					// Psych uses YAML 1.1 booleans and null; go-yaml leaves these as strings.
+					// Reject plain keys that Psych would interpret as Boolean or null.
+					lower := strings.ToLower(key.Value)
+					switch lower {
+					case "yes", "no", "on", "off", "true", "false", "null", "~":
+						return gitlabRootError("plain YAML 1.1 boolean/null mapping keys are forbidden")
 					}
 				}
 				if seen[key.Value] {
