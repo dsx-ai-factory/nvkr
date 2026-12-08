@@ -1069,8 +1069,9 @@ A third authored workflow, dispatch-only, stands in for NVKR's own boot-asset pu
 of an NVKR release by exact digest, requires a plain qcow2 of the declared architecture, copies it in a protected
 environment that holds the object-store role to a key that contains its SHA-256, reads the object back from the
 store with credentials and hashes it, and leaves an unsigned record naming the entry an outputs manifest cites. A
-real publication starts only from `refs/heads/main`, and the release must be in NVKR's registry namespace, because the
-pull verifies no signature or policy and the namespace is what ties the bytes to NVKR; the pull runs without the
+real publication starts only from `refs/heads/main`, and the release must be in NVKR's own repository namespace, `ghcr.io/dsx-ai-factory/nvkr/`, with no dot segments, because the
+pull verifies no signature or policy and the namespace is what ties the bytes to NVKR (the organization's other repositories also write
+packages under `ghcr.io/dsx-ai-factory/`, so the whole organization is not enough, and the namespace is unverified provenance, not a signature); the pull runs without the
 object-store session or token request the job holds. A later attempt is allowed because the key holds the digest, so
 the publisher never writes over a differing object, and each attempt uploads its record under its own artifact
 name. That is the publisher's own check and then upload, not a condition the bucket enforces: another writer with access

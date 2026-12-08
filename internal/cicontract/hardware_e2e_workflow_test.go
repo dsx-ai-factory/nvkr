@@ -553,7 +553,7 @@ func TestHardwareE2EWorkflowAdmitsOnlyARealRunFromMainAndItsFirstAttempt(t *test
 		`[ "$REF" = refs/heads/main ]`,
 		`[ "$RUN_ATTEMPT" = 1 ]`,
 		`if [ "$DRY_RUN" != true ]; then`,
-		`[[ "$RELEASE" =~ ^ghcr\.io/dsx-ai-factory/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]]`,
+		`[[ "$RELEASE" =~ ^ghcr\.io/dsx-ai-factory/nvkr/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*@sha256:[0-9a-f]{64}$ ]]`,
 		`[[ "$POLICY" =~ ^inputs/policies/[A-Za-z0-9._-]+\.yaml$ ]]`,
 		`[[ "$TARGETS" =~ ^e2e/[A-Za-z0-9._-]+(,e2e/[A-Za-z0-9._-]+)*$ ]]`,
 		`[[ "$MANIFEST" =~ ^inputs/qualification/[A-Za-z0-9._-]+\.json$ ]]`,

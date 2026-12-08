@@ -22,7 +22,7 @@ name: NVKR NVKE node image publication
 # not refused at it. That is why, unlike the hardware E2E workflow, a later attempt is allowed.
 #
 # The pull verifies no signature and no policy. What ties the bytes to NVKR is that the release must be
-# in NVKR's registry namespace (ghcr.io/dsx-ai-factory/), and the pull runs without the AWS credentials
+# in NVKR's own repository namespace (ghcr.io/dsx-ai-factory/nvkr/, no dot segments), and the pull runs without the AWS credentials
 # or the token request the job holds.
 #
 # A dry run is its own job. A job's permissions and environment cannot depend on an input, so a dry run

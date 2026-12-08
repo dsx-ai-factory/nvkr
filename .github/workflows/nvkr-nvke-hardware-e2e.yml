@@ -46,7 +46,7 @@ name: NVKR NVKE hardware E2E
         type: string
         required: true
       release:
-        description: The immutable Release root to plan against, repository@sha256:digest, in the ghcr.io/dsx-ai-factory/ namespace. The plan job authenticates it under the qualification policy.
+        description: The immutable Release root to plan against, repository@sha256:digest, in the ghcr.io/dsx-ai-factory/nvkr/ namespace. The plan job authenticates it under the qualification policy.
         type: string
         required: true
       qualification-policy:
@@ -156,8 +156,8 @@ jobs:
             [ "$RUN_ATTEMPT" = 1 ] || die "re-running jobs would mix two attempts; dispatch a new run"
           fi
           # The Release must be in NVKR's own namespace, so a plan cannot be generated from a root published elsewhere.
-          [[ "$RELEASE" =~ ^ghcr\.io/dsx-ai-factory/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]] ||
-            die "release must be an immutable ghcr.io/dsx-ai-factory/ reference pinned by @sha256 digest"
+          [[ "$RELEASE" =~ ^ghcr\.io/dsx-ai-factory/nvkr/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*@sha256:[0-9a-f]{64}$ ]] ||
+            die "release must be an immutable ghcr.io/dsx-ai-factory/nvkr/ reference pinned by @sha256 digest, with no dot segments"
           [[ "$POLICY" =~ ^inputs/policies/[A-Za-z0-9._-]+\.yaml$ ]] ||
             die "qualification-policy must be a .yaml file directly under inputs/policies/"
           [[ "$TARGETS" =~ ^e2e/[A-Za-z0-9._-]+(,e2e/[A-Za-z0-9._-]+)*$ ]] ||

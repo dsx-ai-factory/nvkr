@@ -242,7 +242,7 @@ authenticates the release, and this script does not.
   records what the URL served. With `--substitutions` it takes the URL, SHA-256 and `s3-readback` verification from
   `substitutions.json`, fetches nothing and records the read-back as not observed by this run.
 - `hwe2e publish-node-image` pulls one disk output of an NVKR release by exact digest (the release must be in
-  `ghcr.io/dsx-ai-factory/`, because the pull verifies no signature, and the pull runs without the AWS credentials),
+  `ghcr.io/dsx-ai-factory/nvkr/` with no dot segments, because the pull verifies no signature, and the pull runs without the AWS credentials),
   checks it is a plain qcow2, copies it under a key holding its SHA-256 (never over a differing object, which is this
   command's check and not the bucket's; an upload that does not read back is removed), reads it back from the object store with credentials and writes
   the record, with the outputs-manifest entry, that the

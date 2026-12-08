@@ -25,7 +25,7 @@ package main
 // replacing the object afterwards, so the record describes the object as it read back and not as the imager will
 // find it. An upload this attempt made that does not read back to the image is removed, so that a later attempt is
 // not refused at an object it did not choose. The destination prefix must begin with nvkr/, so a misspelled prefix
-// cannot land in a tree another producer owns. The reference must be in NVKR's registry namespace. The pull
+// cannot land in a tree another producer owns. The reference must be in NVKR's own repository namespace, ghcr.io/dsx-ai-factory/nvkr/, with no dot segments. The pull
 // verifies no signature and no policy, so that restriction, not the pull, is what ties the bytes to an NVKR
 // repository, and a run holds no object store credential in the pull's environment.
 //
@@ -74,9 +74,14 @@ const (
 var (
 	slotArch     = map[string]string{"os-image-amd64": "amd64", "os-image-arm64": "arm64"}
 	publishSlots = []string{"os-image-amd64", "os-image-arm64"}
-	// registryNamespace is where NVKR's publications live. The pull checks no signature, so a reference outside it is
-	// refused rather than recorded as an NVKR release.
-	registryNamespace = "ghcr.io/dsx-ai-factory/"
+	// registryNamespace is where NVKR's own publications live, not the whole organization: other repositories'
+	// CI writes packages under ghcr.io/dsx-ai-factory/ too. The pull checks no signature, so a reference outside
+	// it is refused rather than recorded as an NVKR release.
+	registryNamespace = "ghcr.io/dsx-ai-factory/nvkr/"
+	// repositorySegment is one repository path component as OCI names it: lower-case alphanumerics joined by
+	// single separators. It refuses an empty, "." or ".." segment, which a string prefix check would let climb out
+	// of the namespace.
+	repositorySegment = regexp.MustCompile(`^[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*$`)
 	referencePattern  = regexp.MustCompile(`^oci://([a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?(/[a-z0-9._-]+)+@sha256:[0-9a-f]{64})$`)
 	outputPattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 	versionPattern    = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$`)
@@ -145,8 +150,14 @@ func newPublishConfig(a publishArgs, limits publishLimits) (*publishConfig, erro
 	if match == nil {
 		return nil, unsupported("the reference must be oci://REPOSITORY@sha256:DIGEST, pinned by digest and not by tag")
 	}
-	if !strings.HasPrefix(match[1], registryNamespace) {
+	repository, _, _ := strings.Cut(match[1], "@")
+	if !strings.HasPrefix(repository, registryNamespace) {
 		return nil, unsupported("the reference must be in NVKR's registry namespace %s", registryNamespace)
+	}
+	for _, segment := range strings.Split(strings.TrimPrefix(repository, registryNamespace), "/") {
+		if !repositorySegment.MatchString(segment) {
+			return nil, unsupported("the reference's repository path has an empty, dot or malformed segment %q; it must stay inside NVKR's registry namespace %s", segment, registryNamespace)
+		}
 	}
 	cfg.reference, cfg.registryReference = a.reference, match[1]
 	if !outputPattern.MatchString(a.output) {
