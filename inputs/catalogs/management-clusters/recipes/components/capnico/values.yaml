@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# capi-provider-nico 0.3.0 accepts a complete digest reference in repository.
+manager:
+  image:
+    repository: registry.invalid/capnico-controller
+    tag: ""
+  imagePullSecrets: []
+rbac:
+  namespaced: false
+crd:
+  enabled: true
+  keep: true
+metrics:
+  secure: false

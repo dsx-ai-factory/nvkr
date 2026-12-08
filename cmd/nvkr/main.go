@@ -101,6 +101,7 @@ func newApp() *cli.App {
 			cmdTransportPack(),
 			cmdTransportUnpack(),
 			cmdSandboxExec(),
+			cmdRunValidationPlanner(),
 		},
 	}
 	for _, command := range app.Commands {

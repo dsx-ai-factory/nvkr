@@ -46,6 +46,9 @@ func mergeComposite(compositePath string, metadata Metadata, admitted []Admitted
 	}
 	for i, member := range members {
 		source := member.Definition.Clone()
+		if len(source.Exports) != 0 {
+			return Definition{}, nil, e.New(e.CodeInvalidCatalog, "composite member %q cannot declare exports", member.Name)
+		}
 		if source.SBOMTool == "" {
 			source.SBOMTool = shared
 		}

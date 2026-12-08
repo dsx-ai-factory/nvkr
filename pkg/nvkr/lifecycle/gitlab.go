@@ -62,7 +62,7 @@ func FinalizeGitLab(ctx context.Context, definitionPath, environmentPath, planPa
 		return nil, err
 	}
 	defer func() { _ = finalizer.Close() }()
-	expectedPlan, snapshot, err := factory.CaptureCompileFiles(ctx, ".", definitionPath, environmentPath, generatorVersion)
+	expectedPlan, snapshot, err := captureGitLabFinalizerInputs(ctx, plan, generatorVersion)
 	if err != nil {
 		return nil, err
 	}
@@ -125,4 +125,9 @@ func FinalizeGitLab(ctx context.Context, definitionPath, environmentPath, planPa
 		return nil, err
 	}
 	return bound, nil
+}
+
+// captureGitLabFinalizerInputs retains the committed exports during re-admission.
+func captureGitLabFinalizerInputs(ctx context.Context, plan *factory.Plan, generatorVersion string) (*factory.Plan, factory.InputSnapshot, error) {
+	return factory.CaptureCompileFiles(ctx, ".", plan.DefinitionPath, plan.EnvironmentPath, generatorVersion, factory.CompileOptions{Exports: plan.Exports})
 }

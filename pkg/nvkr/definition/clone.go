@@ -12,6 +12,7 @@ import (
 
 // Clone transfers ownership of every mutable authored value to its new owner.
 func (input Definition) Clone() Definition {
+	input.Exports = slices.Clone(input.Exports)
 	input.Catalog.Overlays = append([]string(nil), input.Catalog.Overlays...)
 	input.Catalogs = slices.Clone(input.Catalogs)
 	for i := range input.Catalogs {

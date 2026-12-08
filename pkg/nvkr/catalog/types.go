@@ -155,13 +155,29 @@ type ArtifactPin struct {
 	Digests           map[string]string `json:"digests"` // arch -> sha256:<64-hex>
 }
 
+// ExportFileDeclaration selects a consumer-owned file at its source's pinned commit.
+type ExportFileDeclaration struct {
+	Source string `json:"source"`
+	Path   string `json:"path"`
+}
+
+// ExportFilePin records the exact bytes of a declared file at its source's pinned commit.
+type ExportFilePin struct {
+	Type   string `json:"type"`
+	Source string `json:"source"`
+	Commit string `json:"commit"`
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+}
+
 // PinLock is the machine-generated lockfile: source name -> resolved pin, plus
 // component name -> resolved artifact digests for the prebuilt lane.
 type PinLock struct {
-	APIVersion string                 `json:"apiVersion"`
-	Kind       string                 `json:"kind"`
-	Pins       map[string]Pin         `json:"pins"`
-	Artifacts  map[string]ArtifactPin `json:"artifacts,omitempty"`
+	APIVersion  string                   `json:"apiVersion"`
+	Kind        string                   `json:"kind"`
+	Pins        map[string]Pin           `json:"pins"`
+	Artifacts   map[string]ArtifactPin   `json:"artifacts,omitempty"`
+	ExportFiles map[string]ExportFilePin `json:"exportFiles,omitempty"`
 
 	// revision is the exact-byte snapshot observed by LoadLock. It is deliberately
 	// unexported: callers may edit semantic pins, but cannot forge the compare-and-swap
@@ -357,7 +373,8 @@ type Catalog struct {
 	// Keeping it private prevents callers from treating an authored PinLock as a
 	// resolved catalog while still allowing read-only projections from the exact
 	// snapshot that produced this Catalog.
-	sourcePins map[string]Pin
+	exportFiles map[string]ExportFilePin
+	sourcePins  map[string]Pin
 	// sourceNames retains the loader's component-to-source declarations for
 	// read-only inspection; it is not part of the resolved build identity.
 	sourceNames map[string]string

@@ -105,7 +105,7 @@ func TestFilePayloadScannerProtocol(t *testing.T) {
 		{name: "scanner path omitted", omitPath: true, body: "printf '%s' '" + report + "'", code: e.CodeProvenanceMissing},
 		{name: "wrong pin", body: "printf '%s' '" + report + "'", wrongPin: true, code: e.CodeVerifyFailed},
 		{name: "wrong subject", body: "printf '%s' '" + report + "'", wrongSubject: true, code: e.CodeVerifyFailed},
-		{name: "failure", body: "exit 23", code: e.CodeProvenanceMissing},
+		{name: "failure", body: "printf '%s' '" + report + "'; exit 23", code: e.CodeProvenanceMissing},
 		{name: "invalid report", body: "printf '{}'", code: e.CodeProvenanceMissing},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

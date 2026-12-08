@@ -215,7 +215,9 @@ _Avoid_: Release readback, unsigned description, source producer
 A designed reference-only AICR bundle, with product-owned recipes and configs beside the producer catalog.
 AICR owns selection and rendering; NVKR's implemented name/kind checks do not prove selected-component coverage.
 Its inventory binds the publication namespace; image references name one index covering both native Linux
-architectures. The toolchain is built inside the Run, and AICR executes offline without credentials.
+architectures, except for ADR-34's three explicitly allowed Temporal 0.74.0 image tags.
+Those tags do not authenticate deployed image bytes. The toolchain is built inside the Run,
+and AICR executes offline without credentials.
 The Run's registry reader and publication writer are separate from downstream install credentials. Values
 may name Secrets but never contain their values. Chart archive verification and installation are downstream.
 File capture, staging, inventory production and name/kind checks are implemented.
@@ -646,14 +648,15 @@ nor refuses a public lane. It will adopt the lane vocabulary when the root next 
 for another reason.
 _Avoid_: Mutable tag, clearance, separately authored product object
 
-**ReleaseExport** (custom-formatted release metadata output, proposed, not implemented):
+**ReleaseExport** (custom-formatted release metadata output, proposed):
 A spec the deployer owns and the root Definition refers to by pin, holding a template shaped like a file the
 consumer defines and filled with facts from one verified Release. Only `{$from: <path>}` reads a Release fact.
 Everything else is copied as written, and `{$literal: <value>}` marks a deliberate constant. NVKR validates the
 filled file against the consumer's pinned schema and signs it in CI after publish. The signed file and its bundle
 are pushed to the registry by digest by default. An export can opt out. The consumer owns the spec,
 the schema and what each field means. An export isn't a Release output, a Release member or a public
-object. Proposed in [ADR-34](docs/adr/0033-release-export.md).
+object. The spec and schema are declared in the catalog registry and pinned with their source. Proposed in
+[ADR-33](docs/adr/0033-release-export.md).
 _Avoid_: Install manifest generator, deployment plan, seventh public object
 
 **Lifecycle status**:

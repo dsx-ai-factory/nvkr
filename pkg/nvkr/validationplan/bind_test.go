@@ -1,0 +1,174 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package validationplan
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+)
+
+// Build compares what a planner reports with the release it was given, so a
+// planner that pairs one output's reference with another's version or digest, or
+// names bytes or a source the release does not hold, is refused.
+func TestBuildHoldsReleaseValuesToTheOutputsTheyName(t *testing.T) {
+	hex := func(c string) string { return "sha256:" + strings.Repeat(c, 64) }
+	refA, refB := "registry.example.test/a@"+hex("1"), "registry.example.test/b@"+hex("2")
+	source := func(tag, commit string) BuiltSource {
+		return BuiltSource{Repo: "https://example.test/nvke", Tag: tag, Commit: strings.Repeat(commit, 40), TreeHash: strings.Repeat("d", 40), Components: []string{"x"}}
+	}
+	release := Release{Reference: reference, Outputs: []Output{
+		{Name: "a", Reference: refA, PayloadDigest: hex("3"), Version: "cli/v1.0.0", Sources: []BuiltSource{source("cli/v1.0.0", "c")}},
+		{Name: "b", Reference: refB, PayloadDigest: hex("4"), Version: "cli/v2.0.0", Sources: []BuiltSource{source("cli/v2.0.0", "b")}},
+		// Two outputs at one version built from different commits, and two built
+		// from one commit.
+		{Name: "d1", Reference: "registry.example.test/d1@" + hex("5"), Version: "cli/v3.0.0", Sources: []BuiltSource{source("cli/v3.0.0", "e")}},
+		{Name: "d2", Reference: "registry.example.test/d2@" + hex("6"), Version: "cli/v3.0.0", Sources: []BuiltSource{source("cli/v3.0.0", "f")}},
+		{Name: "g1", Reference: "registry.example.test/g1@" + hex("7"), Version: "cli/v4.0.0", Sources: []BuiltSource{source("cli/v4.0.0", "e")}},
+		{Name: "g2", Reference: "registry.example.test/g2@" + hex("8"), Version: "cli/v4.0.0", Sources: []BuiltSource{source("cli/v4.0.0", "e")}},
+	}}
+	origin := TestOrigin{Repo: "https://example.test/nvke", Commit: strings.Repeat("c", 40), TreeHash: strings.Repeat("d", 40)}
+
+	tests := []struct {
+		name   string
+		mutate func(*Target)
+		want   e.Code
+	}{
+		{"a component of one output", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Reference: refA, PayloadDigest: hex("3"), Version: "v1.0.0"}
+		}, ""},
+		{"a url the output's payload digest authenticates", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, URL: "https://cdn.example.test/blob", PayloadDigest: hex("4")}
+		}, ""},
+		{"a reference of one output with the payload digest of another", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Reference: refA, PayloadDigest: hex("4")}
+		}, e.CodeVerifyFailed},
+		{"a reference with the payload digest of its output left out", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Reference: refA}
+		}, e.CodeVerifyFailed},
+		{"a reference of one output with the version of another", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Reference: refA, Version: "v2.0.0"}
+		}, e.CodeVerifyFailed},
+		{"a reference the release does not hold", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Reference: "attacker.example.test/x@" + hex("f")}
+		}, e.CodeVerifyFailed},
+		{"a payload digest the release does not hold", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, URL: "https://cdn.example.test/blob", PayloadDigest: hex("f")}
+		}, e.CodeVerifyFailed},
+		{"a reference that is not from the release is not compared", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginDeclared, Reference: "attacker.example.test/x@" + hex("f")}
+		}, ""},
+		{"a version the release records, with no reference", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Version: "v2.0.0"}
+		}, ""},
+		{"a version the release does not record, with no reference", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Version: "v9.9.9"}
+		}, e.CodeVerifyFailed},
+		{"a test origin of the output the named component names", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Reference: refA, PayloadDigest: hex("3")}
+			o := origin
+			o.Component = "cli"
+			t.Inputs.TestOrigin = &o
+		}, ""},
+		{"a test origin of another output than the named component's", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Reference: refB, PayloadDigest: hex("4")}
+			o := origin
+			o.Component = "cli"
+			t.Inputs.TestOrigin = &o
+		}, e.CodeVerifyFailed},
+		{"a test origin of the output a version-only component names", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Version: "v1.0.0"}
+			o := origin
+			o.Component = "cli"
+			t.Inputs.TestOrigin = &o
+		}, ""},
+		{"a test origin of another output than a version-only component names", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Version: "v2.0.0"}
+			o := origin
+			o.Component = "cli"
+			t.Inputs.TestOrigin = &o
+		}, e.CodeVerifyFailed},
+		{"a version-only component that unrelated outputs at different commits share", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Version: "v3.0.0"}
+			o := origin
+			o.Commit = strings.Repeat("e", 40)
+			o.Component = "cli"
+			t.Inputs.TestOrigin = &o
+		}, e.CodeVerifyFailed},
+		{"a version-only component that outputs built from one source share", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Version: "v4.0.0"}
+			o := origin
+			o.Commit = strings.Repeat("e", 40)
+			o.Component = "cli"
+			t.Inputs.TestOrigin = &o
+		}, ""},
+		{"a test origin of a release component that names nothing", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease}
+			o := origin
+			o.Component = "cli"
+			t.Inputs.TestOrigin = &o
+		}, e.CodeVerifyFailed},
+		{"a test origin the release records", func(t *Target) {
+			o := origin
+			o.Repo = "HTTPS://Example.test/nvke.git/"
+			t.Inputs.TestOrigin = &o
+		}, ""},
+		{"a test origin whose repository carries credentials", func(t *Target) {
+			o := origin
+			o.Repo = "https://user:token@example.test/nvke.git"
+			t.Inputs.TestOrigin = &o
+		}, e.CodeUsage},
+		{"a test origin at a commit the release does not record", func(t *Target) {
+			o := origin
+			o.Commit = strings.Repeat("9", 40)
+			t.Inputs.TestOrigin = &o
+		}, e.CodeVerifyFailed},
+		{"a test origin in a repository the release does not record", func(t *Target) {
+			o := origin
+			o.Repo = "https://evil.example.test/repo"
+			t.Inputs.TestOrigin = &o
+		}, e.CodeVerifyFailed},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			target := runnable("fake", "e2e/a")
+			target.Inputs.Components = map[string]Component{"kept": {Origin: OriginDeclared, Version: "1"}}
+			tc.mutate(&target)
+			planner := &fakePlanner{targets: []Target{target}}
+			r := req(writePlanners(t, oneE2E))
+			r.Release = release
+			_, err := buildFrom(context.Background(), r, map[string]Planner{"fake": planner})
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("err = %v, want a plan", err)
+				}
+				return
+			}
+			if err == nil || codeOf(t, err) != tc.want {
+				t.Fatalf("err = %v, want code %s", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestRepositoryKey(t *testing.T) {
+	same := [][2]string{
+		{"https://github.com/o/r", "https://github.com/o/r.git"},
+		{"HTTPS://GitHub.com/o/r/", "https://github.com/o/r.git"},
+		{"https://user:pw@github.com/o/r.git", "https://github.com/o/r"},
+	}
+	for _, c := range same {
+		if RepositoryKey(c[0]) != RepositoryKey(c[1]) {
+			t.Errorf("RepositoryKey(%q) = %q, RepositoryKey(%q) = %q, want equal", c[0], RepositoryKey(c[0]), c[1], RepositoryKey(c[1]))
+		}
+	}
+	if RepositoryKey("https://github.com/o/r") == RepositoryKey("https://github.com/o/R") {
+		t.Error("the path is case-sensitive, so these name different repositories")
+	}
+	if RepositoryKey("/tmp/a") == RepositoryKey("/tmp/a.git") {
+		t.Error("a local path is compared as written")
+	}
+}

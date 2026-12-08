@@ -84,7 +84,9 @@ Use `catalog inspect --catalog <catalog-dir> --source <source>` for the validate
 For source changes, inspect `catalog pin --help` and `catalog bump --help`; use their documented `--check`
 preview where supported, then apply the explicitly requested update. Source pin flags precede the positional
 source key. Use `catalog pin-artifacts` for its supported acquired-artifact path, reading its distinct options
-rather than assuming every pin command has check mode. Derived members update through their owning source. The
+rather than assuming every pin command has check mode. Derived members update through their owning source. Release
+export files are declared in `exportFiles` in `registry.yaml` and pinned by `catalog pin`/`bump` together with their
+source; do not hand-edit the lock. The
 [pin-set guide](../../../../docs/generic-pin-set-example.md) and [catalog maintenance
 guide](../../../../docs/catalog-maintenance.md) cover coordinated updates and matching generator identity.
 `catalog bump --all FAMILY` without a catalog path selects only the reviewed maintenance family's explicit roots

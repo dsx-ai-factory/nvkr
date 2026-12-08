@@ -396,7 +396,7 @@
       "name": "internal/nvke-node-image-ubuntu24-arm64-runtime"
     }
   ],
-  "catalogDigest": "sha256:f52dae91f5a7bf5ab14b522cb749eb699c86f20362d878c0280e791ecce656f2",
+  "catalogDigest": "sha256:558e4a7e57e8c5944ca7898d7e0c38b344b658d3d21fae51368ac60864051841",
   "catalogSnapshots": [
     {
       "file": ".github/nvkr-plan-store/plan/catalog-accelerated-clusters@e00e74961acc.json"
@@ -417,7 +417,7 @@
       "file": ".github/nvkr-plan-store/plan/catalog-node-images@90b4e42b705c.json"
     },
     {
-      "file": ".github/nvkr-plan-store/plan/catalog-nvke@1b3df35ec6ce.json"
+      "file": ".github/nvkr-plan-store/plan/catalog-nvke@6037acdd3893.json"
     },
     {
       "file": ".github/nvkr-plan-store/plan/catalog-runtime-dependencies@f97f11764b07.json"

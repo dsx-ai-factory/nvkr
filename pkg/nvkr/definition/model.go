@@ -61,9 +61,20 @@ type Metadata struct {
 	Description string `json:"description,omitempty"`
 }
 
+// Export selects a consumer-owned spec from the root catalog lock.
+type Export struct {
+	Name string        `json:"name"`
+	Spec ExportFileRef `json:"spec"`
+}
+
+type ExportFileRef struct {
+	Pin string `json:"pin"`
+}
+
 // Definition declares named outputs and their exact producer selections. Its compiler
 // derives package envelopes, routes, plans, and execution graphs.
 type Definition struct {
+	Exports    []Export           `json:"exports,omitempty"`
 	APIVersion string             `json:"apiVersion"`
 	Kind       string             `json:"kind"`
 	Metadata   Metadata           `json:"metadata"`
@@ -241,7 +252,21 @@ type Signing struct {
 	Issuer   string `json:"issuer"`
 }
 
+func validateExports(exports []Export) error {
+	names := make(map[string]bool, len(exports))
+	for _, export := range exports {
+		if !namePattern.MatchString(export.Name) || !namePattern.MatchString(export.Spec.Pin) || names[export.Name] {
+			return e.New(e.CodeInvalidCatalog, "export %q requires a unique canonical name and spec pin", export.Name)
+		}
+		names[export.Name] = true
+	}
+	return nil
+}
+
 func (definition Definition) Validate() error {
+	if err := validateExports(definition.Exports); err != nil {
+		return err
+	}
 	if definition.APIVersion != DefinitionAPIVersion || definition.Kind != DefinitionKind {
 		return e.New(e.CodeInvalidCatalog, "definition has unsupported apiVersion/kind %q/%q", definition.APIVersion, definition.Kind)
 	}

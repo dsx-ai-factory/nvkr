@@ -31,7 +31,7 @@
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/plan/catalog-nvke@1b3df35ec6ce.json"
+      "path": ".github/nvkr-plan-store/plan/catalog-nvke@6037acdd3893.json"
     },
     {
       "mode": 420,
@@ -356,6 +356,10 @@
     {
       "mode": 420,
       "path": ".github/nvkr-plan-store/scripts/nvke-telemetry-pipeline/vendor@afb3c5efa11c.sh"
+    },
+    {
+      "mode": 420,
+      "path": ".github/nvkr-plan-store/scripts/nvke-telemetry-pipeline/vendor@e664aff56903.sh"
     },
     {
       "mode": 420,

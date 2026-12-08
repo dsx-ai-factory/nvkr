@@ -7,7 +7,7 @@ payloads plus their producer records. The implementation is selected by artifact
 | Artifact | Discovery | Scope |
 |---|---|---|
 | CLI executable | Syft reads compiled binary metadata | Embedded Go modules and other recognizable binary packages |
-| File payload | Catalog-pinned Syft scans the exact file bytes | `syft-file-payload/v1`: discovered packages bound to the file digest and scanner executable pin; zero discovered packages is permitted |
+| Artifact kind `file`, including executables from pinned-tool producers | Catalog-pinned Syft scans the exact file bytes | `syft-file-payload/v1`: discovered packages bound to the file digest and scanner executable pin; zero discovered packages is permitted |
 | OCI image export | Syft reads the final image filesystem | Installed OS packages and recognizable application dependencies |
 | Helm source archive | NVKR reads standard chart metadata | Source-build stage: bundled charts and declared chart dependencies/locks |
 | Bound Helm package | NVKR re-inspects the final archive after image binding | Packaging stage: chart declarations/references in the exact delivered bytes |

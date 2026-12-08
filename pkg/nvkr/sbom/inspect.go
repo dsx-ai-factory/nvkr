@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -16,14 +17,55 @@ import (
 	"time"
 
 	"github.com/dsx-ai-factory/nvkr/internal/bundlearchive"
+	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/cyclonedx"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 )
 
-const maxInspectionBytes int64 = 2 << 30
-const maxScannerOutput = 32 << 20
+const (
+	maxInspectionBytes     int64  = 2 << 30
+	maxOCIInspectionBytes  int64  = 8 << 30
+	maxScannerOutput              = 32 << 20
+	leaseScratchMultiplier uint64 = 6
+)
+
+var (
+	sbomMemfdBudget    = heldfile.DefaultMemfdBudget
+	observeSBOMScratch = securepath.AvailableDiskBackedBytes
+)
+
+func inspectionBound(kind string) int64 {
+	switch kind {
+	case "oci-image":
+		return maxOCIInspectionBytes
+	case "bundle-archive":
+		return bundlearchive.MaxArchiveBytes
+	default:
+		return maxInspectionBytes
+	}
+}
+
+func admitSBOMScratch(ctx context.Context, workdir string, subjectBytes int64) error {
+	if ctx == nil || workdir == "" || subjectBytes <= 0 {
+		return e.New(e.CodeEngineCapability, "SBOM leased scratch admission requires context, scratch directory and positive subject size")
+	}
+	directory, _, err := securepath.OpenDirectory(workdir)
+	if err != nil {
+		return e.Wrap(e.CodeEngineCapability, err, "opening SBOM scan scratch %q", workdir)
+	}
+	defer func() { _ = directory.Close() }()
+	required := uint64(subjectBytes) * leaseScratchMultiplier
+	available, err := observeSBOMScratch(ctx, directory)
+	if err != nil {
+		return e.Wrap(e.CodeEngineCapability, err, "SBOM scan scratch %q (under TMPDIR %q) requires writable disk-backed capacity (%d bytes required for leased subject); select a disk-backed TMPDIR", workdir, os.TempDir(), required)
+	}
+	if available < required {
+		return e.New(e.CodeEngineCapability, "SBOM scan scratch %q (under TMPDIR %q) has %d available bytes, requires %d (6x %d-byte leased subject)", workdir, os.TempDir(), available, required, subjectBytes)
+	}
+	return nil
+}
 
 // debianArchiveMetadataMethod describes diagnostic control metadata only. It is
 // deliberately excluded from the dependency SBOM owner's admitted methods.
@@ -109,12 +151,23 @@ func inspectPathDependencies(ctx context.Context, artifactPath, artifactDigest, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	maxBytes := maxInspectionBytes
-	if kind == "bundle-archive" {
-		maxBytes = bundlearchive.MaxArchiveBytes
+	maxBytes := inspectionBound(kind)
+	var (
+		subject *heldfile.File
+		err     error
+	)
+	if kind == "oci-image" {
+		subject, err = heldfile.NewBudget(sbomMemfdBudget).OpenContext(ctx, artifactPath, heldfile.LeaseOptions{
+			Options:          heldfile.Options{Label: "sbom-subject", MaxBytes: maxBytes},
+			FallbackMaxBytes: maxInspectionBytes,
+		})
+	} else {
+		subject, err = heldfile.OpenContext(ctx, artifactPath, heldfile.Options{Label: "sbom-subject", MaxBytes: maxBytes})
 	}
-	subject, err := heldfile.OpenContext(ctx, artifactPath, heldfile.Options{Label: "sbom-subject", MaxBytes: maxBytes})
 	if err != nil {
+		if errors.Is(err, heldfile.ErrUnsupported) {
+			return DependencyInventory{}, e.Wrap(e.CodeEngineCapability, err, "opening SBOM subject")
+		}
 		return DependencyInventory{}, e.Wrap(e.CodeVerifyFailed, err, "opening SBOM subject")
 	}
 	defer func() { _ = subject.Close() }()
@@ -138,7 +191,7 @@ func InspectHeldDependencies(ctx context.Context, subject *heldfile.File, kind s
 	if err := validateSBOMContext(ctx); err != nil {
 		return nil, err
 	}
-	if subject == nil || subject.Size() <= 0 || subject.Size() > maxInspectionBytes {
+	if subject == nil || subject.Size() <= 0 || subject.Size() > inspectionBound(kind) {
 		return nil, e.New(e.CodeVerifyFailed, "dependency scan requires a bounded held subject")
 	}
 	if kind != "host-package" && kind != "oci-image" {
@@ -181,6 +234,16 @@ func inspectHeldDependencies(ctx context.Context, subject *heldfile.File, kind s
 		components, err := inspectHelmArchive(ctx, io.NewSectionReader(subject, 0, subject.Size()))
 		return DependencyInventory{Components: components, Method: "helm-manifests/v1"}, err
 	}
+	workdir, err := os.MkdirTemp("", "nvkr-sbom-scan-*")
+	if err != nil {
+		return DependencyInventory{}, e.Wrap(e.CodeInternal, err, "creating scanner workspace")
+	}
+	defer func() { _ = os.RemoveAll(workdir) }()
+	if subject.Kind() == heldfile.HoldKindLease {
+		if err := admitSBOMScratch(ctx, workdir, subject.Size()); err != nil {
+			return DependencyInventory{}, err
+		}
+	}
 	executable, err := heldfile.OpenContext(ctx, scanner.Path, heldfile.Options{Label: "sbom-scanner", MaxBytes: 512 << 20, Executable: true})
 	if err != nil {
 		return DependencyInventory{}, e.Wrap(e.CodeVerifyFailed, err, "opening pinned dependency scanner")
@@ -198,11 +261,6 @@ func inspectHeldDependencies(ctx context.Context, subject *heldfile.File, kind s
 		source = "oci-archive:" + childPath
 	}
 	var output, diagnostic boundedScanBuffer
-	workdir, err := os.MkdirTemp("", "nvkr-sbom-scan-*")
-	if err != nil {
-		return DependencyInventory{}, e.Wrap(e.CodeInternal, err, "creating scanner workspace")
-	}
-	defer func() { _ = os.RemoveAll(workdir) }()
 	// Syft's file resolver canonicalizes symlinks and cannot resolve a deleted
 	// memfd name. Give only file scans a private read-only copy of the held bytes,
 	// then recheck it before accepting the inventory. OCI scans use the held FD.

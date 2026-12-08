@@ -306,3 +306,26 @@ func TestPlanValidateRefusesTargetsThatAreNotSortedByID(t *testing.T) {
 		t.Fatal("a plan with targets out of id order was encoded")
 	}
 }
+
+// Platform children of one image index can be built at different commits under
+// one tag. The output and the component then have no single version, so a suite
+// is not given the shared tag for sources that differ.
+func TestOneTagAtDifferentCommitsIsNoSingleVersion(t *testing.T) {
+	source := func(commit string) BuiltSource {
+		return BuiltSource{Repo: "r", Tag: "v1", Commit: commit, Components: []string{"svc"}}
+	}
+	same := []BuiltSource{source("1"), source("1")}
+	split := []BuiltSource{source("1"), source("2")}
+	if got := outputVersion([]string{"svc"}, same); got != "v1" {
+		t.Errorf("one commit: outputVersion = %q, want v1", got)
+	}
+	if got := componentVersions([]string{"svc"}, same); got["svc"] != "v1" {
+		t.Errorf("one commit: componentVersions = %v, want svc at v1", got)
+	}
+	if got := outputVersion([]string{"svc"}, split); got != "" {
+		t.Errorf("two commits: outputVersion = %q, want none", got)
+	}
+	if got := componentVersions([]string{"svc"}, split); got != nil {
+		t.Errorf("two commits: componentVersions = %v, want none", got)
+	}
+}
