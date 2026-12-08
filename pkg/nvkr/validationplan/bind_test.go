@@ -20,7 +20,16 @@ func TestBuildHoldsReleaseValuesToTheOutputsTheyName(t *testing.T) {
 	source := func(tag, commit string) BuiltSource {
 		return BuiltSource{Repo: "https://example.test/nvke", Tag: tag, Commit: strings.Repeat(commit, 40), TreeHash: strings.Repeat("d", 40), Components: []string{"x"}}
 	}
-	release := Release{Reference: reference, Outputs: []Output{
+	sourceAt := func(repo, tag, commit, tree string) BuiltSource {
+		return BuiltSource{Repo: repo, Tag: tag, Commit: strings.Repeat(commit, 40), TreeHash: strings.Repeat(tree, 40), Components: []string{"x"}}
+	}
+	const repoA, repoB = "https://example.test/nvke", "https://other.example.test/nvke"
+	release := Release{Reference: reference, Sources: []BuiltSource{
+		// A release-level source that records a tag, once at the commit an output
+		// records and once at another.
+		sourceAt(repoA, "cli/v8.0.0", "f", "d"),
+		sourceAt(repoA, "cli/v9.0.0", "e", "d"),
+	}, Outputs: []Output{
 		{Name: "a", Reference: refA, PayloadDigest: hex("3"), Version: "cli/v1.0.0", Sources: []BuiltSource{source("cli/v1.0.0", "c")}},
 		{Name: "b", Reference: refB, PayloadDigest: hex("4"), Version: "cli/v2.0.0", Sources: []BuiltSource{source("cli/v2.0.0", "b")}},
 		// Two outputs at one version built from different commits, and two built
@@ -29,6 +38,17 @@ func TestBuildHoldsReleaseValuesToTheOutputsTheyName(t *testing.T) {
 		{Name: "d2", Reference: "registry.example.test/d2@" + hex("6"), Version: "cli/v3.0.0", Sources: []BuiltSource{source("cli/v3.0.0", "f")}},
 		{Name: "g1", Reference: "registry.example.test/g1@" + hex("7"), Version: "cli/v4.0.0", Sources: []BuiltSource{source("cli/v4.0.0", "e")}},
 		{Name: "g2", Reference: "registry.example.test/g2@" + hex("8"), Version: "cli/v4.0.0", Sources: []BuiltSource{source("cli/v4.0.0", "e")}},
+		// One commit recorded for two repositories, and for two trees.
+		{Name: "i1", Reference: "registry.example.test/i1@" + hex("9"), Version: "cli/v5.0.0", Sources: []BuiltSource{sourceAt(repoA, "cli/v5.0.0", "e", "d")}},
+		{Name: "i2", Reference: "registry.example.test/i2@" + hex("a"), Version: "cli/v5.0.0", Sources: []BuiltSource{sourceAt(repoB, "cli/v5.0.0", "e", "d")}},
+		{Name: "j1", Reference: "registry.example.test/j1@" + hex("b"), Version: "cli/v6.0.0", Sources: []BuiltSource{sourceAt(repoA, "cli/v6.0.0", "e", "d")}},
+		{Name: "j2", Reference: "registry.example.test/j2@" + hex("c"), Version: "cli/v6.0.0", Sources: []BuiltSource{sourceAt(repoA, "cli/v6.0.0", "e", "a")}},
+		// One repository spelled two ways, and an output that agrees with the
+		// release-level source of its version.
+		{Name: "k1", Reference: "registry.example.test/k1@" + hex("d"), Version: "cli/v7.0.0", Sources: []BuiltSource{sourceAt(repoA, "cli/v7.0.0", "e", "d")}},
+		{Name: "k2", Reference: "registry.example.test/k2@" + hex("e"), Version: "cli/v7.0.0", Sources: []BuiltSource{sourceAt("HTTPS://Example.test/nvke.git/", "cli/v7.0.0", "e", "d")}},
+		{Name: "m1", Reference: "registry.example.test/m1@" + hex("f"), Version: "cli/v8.0.0", Sources: []BuiltSource{sourceAt(repoA, "cli/v8.0.0", "e", "d")}},
+		{Name: "n1", Reference: "registry.example.test/n1@sha256:" + strings.Repeat("0", 64), Version: "cli/v9.0.0", Sources: []BuiltSource{sourceAt(repoA, "cli/v9.0.0", "e", "d")}},
 	}}
 	origin := TestOrigin{Repo: "https://example.test/nvke", Commit: strings.Repeat("c", 40), TreeHash: strings.Repeat("d", 40)}
 
@@ -50,7 +70,7 @@ func TestBuildHoldsReleaseValuesToTheOutputsTheyName(t *testing.T) {
 			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Reference: refA}
 		}, e.CodeVerifyFailed},
 		{"a reference of one output with the version of another", func(t *Target) {
-			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Reference: refA, Version: "v2.0.0"}
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Reference: refA, PayloadDigest: hex("3"), Version: "v2.0.0"}
 		}, e.CodeVerifyFailed},
 		{"a reference the release does not hold", func(t *Target) {
 			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Reference: "attacker.example.test/x@" + hex("f")}
@@ -105,6 +125,41 @@ func TestBuildHoldsReleaseValuesToTheOutputsTheyName(t *testing.T) {
 			o.Component = "cli"
 			t.Inputs.TestOrigin = &o
 		}, ""},
+		{"a version-only component recorded for one commit in two repositories", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Version: "v5.0.0"}
+			o := origin
+			o.Commit = strings.Repeat("e", 40)
+			o.Component = "cli"
+			t.Inputs.TestOrigin = &o
+		}, e.CodeVerifyFailed},
+		{"a version-only component recorded for one commit at two trees", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Version: "v6.0.0"}
+			o := origin
+			o.Commit = strings.Repeat("e", 40)
+			o.Component = "cli"
+			t.Inputs.TestOrigin = &o
+		}, e.CodeVerifyFailed},
+		{"a version-only component recorded for one repository spelled two ways", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Version: "v7.0.0"}
+			o := origin
+			o.Commit = strings.Repeat("e", 40)
+			o.Component = "cli"
+			t.Inputs.TestOrigin = &o
+		}, ""},
+		{"a version-only component whose release-level source differs from its output's", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Version: "v8.0.0"}
+			o := origin
+			o.Commit = strings.Repeat("e", 40)
+			o.Component = "cli"
+			t.Inputs.TestOrigin = &o
+		}, e.CodeVerifyFailed},
+		{"a version-only component whose release-level source agrees with its output's", func(t *Target) {
+			t.Inputs.Components["cli"] = Component{Origin: OriginRelease, Version: "v9.0.0"}
+			o := origin
+			o.Commit = strings.Repeat("e", 40)
+			o.Component = "cli"
+			t.Inputs.TestOrigin = &o
+		}, ""},
 		{"a test origin of a release component that names nothing", func(t *Target) {
 			t.Inputs.Components["cli"] = Component{Origin: OriginRelease}
 			o := origin
@@ -121,6 +176,26 @@ func TestBuildHoldsReleaseValuesToTheOutputsTheyName(t *testing.T) {
 			o.Repo = "https://user:token@example.test/nvke.git"
 			t.Inputs.TestOrigin = &o
 		}, e.CodeUsage},
+		{"a test origin whose repository carries a token in its query", func(t *Target) {
+			o := origin
+			o.Repo = "https://example.test/nvke.git?token=synthetic"
+			t.Inputs.TestOrigin = &o
+		}, e.CodeUsage},
+		{"a test origin whose repository carries a token in its fragment", func(t *Target) {
+			o := origin
+			o.Repo = "https://example.test/nvke.git#synthetic"
+			t.Inputs.TestOrigin = &o
+		}, e.CodeUsage},
+		{"a test origin whose repository is a URL that does not parse", func(t *Target) {
+			o := origin
+			o.Repo = "https://user:pa/ss@example.test/nvke.git"
+			t.Inputs.TestOrigin = &o
+		}, e.CodeUsage},
+		{"a test origin whose scp-style repository names a user other than git", func(t *Target) {
+			o := origin
+			o.Repo = "synthetic-token@example.test:org/nvke.git"
+			t.Inputs.TestOrigin = &o
+		}, e.CodeUsage},
 		{"a test origin at a commit the release does not record", func(t *Target) {
 			o := origin
 			o.Commit = strings.Repeat("9", 40)
@@ -131,6 +206,18 @@ func TestBuildHoldsReleaseValuesToTheOutputsTheyName(t *testing.T) {
 			o.Repo = "https://evil.example.test/repo"
 			t.Inputs.TestOrigin = &o
 		}, e.CodeVerifyFailed},
+	}
+	// What a refusal says, for the rows where the reason is the point.
+	msgs := map[string]string{
+		"a reference of one output with the version of another":                         "version",
+		"a version-only component that unrelated outputs at different commits share":    "different sources",
+		"a version-only component recorded for one commit in two repositories":          "different sources",
+		"a version-only component recorded for one commit at two trees":                 "different sources",
+		"a version-only component whose release-level source differs from its output's": "different sources",
+		"a test origin whose repository carries a token in its query":                   "query",
+		"a test origin whose repository carries a token in its fragment":                "fragment",
+		"a test origin whose repository is a URL that does not parse":                   "parses",
+		"a test origin whose scp-style repository names a user other than git":          "scp-style",
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -149,6 +236,12 @@ func TestBuildHoldsReleaseValuesToTheOutputsTheyName(t *testing.T) {
 			}
 			if err == nil || codeOf(t, err) != tc.want {
 				t.Fatalf("err = %v, want code %s", err, tc.want)
+			}
+			if want := msgs[tc.name]; want != "" && !strings.Contains(err.Error(), want) {
+				t.Fatalf("err = %v, want it to say %q", err, want)
+			}
+			if strings.Contains(err.Error(), "synthetic") || strings.Contains(err.Error(), "pa/ss") {
+				t.Fatalf("err = %v, which repeats a credential-shaped value", err)
 			}
 		})
 	}

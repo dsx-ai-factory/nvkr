@@ -346,20 +346,28 @@ the `none` authority are repeated at every surface that prints one.
     component's payload digest must be that output's, and a component that leaves it out is refused when the output
     records one. The version must be one that the output's sources record. A component with no reference and no
     payload digest must still carry a version that some output or source of the release records. A URL stays allowed
-    because the output's payload digest is what authenticates it. A test origin repository carries no credentials, and
-    the origin must match a source the release records by repository, commit, tree hash and tag, with the
-    repository compared in its canonical spelling. When the origin names a release component, it must match a source
-    of the output that component's reference or payload digest names, or, for a component with only a version, a
-    source of the outputs or the release that record that version, and when those sources differ the version names no
-    single source and the origin is refused. A named component that names none of these has no source, so the origin is
-    refused. `TestBuildHoldsReleaseValuesToTheOutputsTheyName` covers a swapped digest,
-    an omitted digest, a swapped version, an unrecorded version, an unknown reference, an unknown digest, a test
-    origin of another commit, repository or output, and a test origin that carries credentials.
+    because the output's payload digest is what authenticates it. A test origin repository carries no credentials. A
+    URL must parse and have no userinfo, query or fragment, and a value with no scheme is a local path or an
+    scp-style address whose user is `git`. The origin must match a source the release records by repository, commit
+    and tree hash, with the repository compared in its canonical spelling, and by tag only when the origin supplies
+    one, because the tag informs and does not pin. An origin that names no release component, or a component of
+    another origin, is still compared with every source the release records, though not bound to that component, and
+    one that names a component whose value was supplied for the run is refused. When the origin names a release
+    component, it must match a source of the output that component's reference or payload digest names, or, for a
+    component with only a version, a source of the outputs or the release that record that version. When those
+    sources differ the version names no single source, and the origin is refused with a message that says so and
+    asks for the output's reference or payload digest. A named component that names none of these has no source, so
+    the origin is refused. `TestBuildHoldsReleaseValuesToTheOutputsTheyName` covers a swapped digest, an omitted
+    digest, a swapped version, an unrecorded version, an unknown reference, an unknown digest, a test origin of
+    another commit, repository or output, a test origin that carries credentials, a query, a fragment, an unparseable
+    URL or an scp-style user, and a version recorded for sources that differ in repository, tree or release-level
+    source. `TestRepoCredentialProblem` covers the accepted and refused repository forms.
 11. **Require the checkout input of the end-to-end executor.** The executor's required inputs do not include
-    `testOrigin`. A supplied origin is checked for shape and component membership, and for a release component also
-    against the sources of that component's output (follow-up 10). A component of another origin is not compared with
-    a recorded source. Before the executor is enabled, require the input and check its repository, commit and tree
-    hash against the selected component's recorded source, and say which checks belong to planner resolution and
-    which to standalone shape validation.
+    `testOrigin`. A supplied origin is checked for shape and component membership, and against the release. For a
+    release component it is checked against the sources of that component's output (follow-up 10). For a component
+    of another origin, or none, it is compared with every source the release records and not bound to the component,
+    and an override component is refused. Before the executor is enabled, require the input and check its
+    repository, commit and tree hash against the selected component's recorded source, and say which checks belong
+    to planner resolution and which to standalone shape validation.
 
 Named validation, planning and NVKE owners must approve the schemas before maintained adoption.

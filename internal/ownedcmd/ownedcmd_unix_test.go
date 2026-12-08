@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -70,7 +69,7 @@ func TestOutputCleansDescendantsAfterSuccessfulParent(t *testing.T) {
 	}
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
-		if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
+		if stopped(pid) {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -94,28 +93,31 @@ func TestOutputReturnsOnlyAfterADescendantThatIgnoresSIGTERMIsGone(t *testing.T)
 	// moment longer on a loaded host, so the test allows for that.
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
+		if stopped(pid) {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatalf("descendant pid %d still present after the command returned", pid)
+	t.Fatalf("descendant pid %d still running after the command returned", pid)
 }
 
-// Run returns only once the group is gone, as far as the grace allows. The
+// Run returns only once the group has stopped, as far as the grace allows. The
 // descendant ignores SIGTERM and is stopped by SIGKILL, and a caller that
 // removes what it wrote does so the moment Run returns, so the check is made
-// then and not after a wait of the test's own.
-func TestRunReturnsWithTheKilledGroupAlreadyGone(t *testing.T) {
+// then and not after a wait of the test's own. A bound on the command ends the
+// test if the descendant never reports, since the foreground shell waits for it.
+func TestRunReturnsWithTheKilledGroupAlreadyStopped(t *testing.T) {
 	dir := t.TempDir()
 	ready, pidFile := filepath.Join(dir, "ready"), filepath.Join(dir, "pid")
-	cmd := exec.CommandContext(t.Context(), "sh", "-c",
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", "-c",
 		`(trap '' TERM; echo ready > "$1"; exec sleep 30) >/dev/null 2>&1 &
 		while [ ! -e "$1" ]; do sleep 0.01; done
 		echo $! > "$2"`, "sh", ready, pidFile)
 	cmd.WaitDelay = 3 * time.Second
-	if err := Run(t.Context(), cmd); err != nil {
-		t.Fatal(err)
+	if err := Run(ctx, cmd); err != nil {
+		t.Fatalf("Run: %v (the descendant reported readiness: %t)", err, fileExists(ready))
 	}
 	raw, err := os.ReadFile(pidFile)
 	if err != nil {
@@ -125,8 +127,8 @@ func TestRunReturnsWithTheKilledGroupAlreadyGone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("pid %q: %v", raw, err)
 	}
-	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
-		t.Fatalf("descendant pid %d is still present when Run returned (kill 0: %v)", pid, err)
+	if !stopped(pid) {
+		t.Fatalf("descendant pid %d is still running when Run returned", pid)
 	}
 }
 
@@ -146,27 +148,38 @@ func TestRunUsesTheGraceTheCallerConfigured(t *testing.T) {
 			`(trap 'sleep 0.7; echo done > "$1"; exit 0' TERM; echo ready > "$2"; while :; do sleep 0.05; done) & wait`,
 			"sh", marker, ready)
 		cmd.WaitDelay = grace
-		var notReady atomic.Bool
+		// The goroutine reports whether the handler was installed before Run
+		// returned, and the test reads that report only after Run has returned. A
+		// command that fails to start, or ends early, is then a failure and not a
+		// run that merely left no marker.
+		runDone := make(chan struct{})
+		readiness := make(chan error, 1)
 		go func() {
-			deadline := time.Now().Add(10 * time.Second)
+			timeout := time.After(10 * time.Second)
 			for {
-				if _, err := os.Stat(ready); err == nil {
-					break
+				if fileExists(ready) {
+					readiness <- nil
+					cancel()
+					return
 				}
-				if time.Now().After(deadline) {
-					notReady.Store(true)
-					break
+				select {
+				case <-runDone:
+					readiness <- errors.New("Run returned before the descendant reported that its handler was installed")
+					return
+				case <-timeout:
+					readiness <- errors.New("the descendant never reported that its handler was installed")
+					cancel()
+					return
+				case <-time.After(10 * time.Millisecond):
 				}
-				time.Sleep(10 * time.Millisecond)
 			}
-			cancel()
 		}()
-		_ = Run(ctx, cmd)
-		if notReady.Load() {
-			t.Fatal("the descendant never reported that its handler was installed")
+		runErr := Run(ctx, cmd)
+		close(runDone)
+		if err := <-readiness; err != nil {
+			t.Fatalf("%v (Run: %v)", err, runErr)
 		}
-		_, err := os.Stat(marker)
-		return err == nil
+		return fileExists(marker)
 	}
 	if !run(t, 3*time.Second) {
 		t.Error("with a 3 s grace, the descendant was killed before it finished")
@@ -317,4 +330,69 @@ func TestRunOwnsDetachedSessionAndCancellation(t *testing.T) {
 			awaitProcessGroupExit(t, pid)
 		})
 	}
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// stopped reports whether pid is no longer running. A process that has exited
+// and has not yet been collected by its parent is a zombie. It can do no work,
+// and when it is collected is up to the host's init, which a container may not
+// run as a reaper, so it counts as stopped.
+func stopped(pid int) bool {
+	if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
+		return true
+	}
+	if raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat"); err == nil {
+		// The state follows the command name, which is in parentheses and can
+		// itself hold parentheses and spaces.
+		if end := bytes.LastIndexByte(raw, ')'); end >= 0 && end+2 < len(raw) {
+			return raw[end+2] == 'Z' || raw[end+2] == 'X'
+		}
+		return false
+	}
+	out, err := exec.Command("ps", "-o", "state=", "-p", strconv.Itoa(pid)).Output()
+	if err != nil {
+		var exit *exec.ExitError
+		return errors.As(err, &exit)
+	}
+	state := strings.TrimSpace(string(out))
+	return state == "" || state[0] == 'Z'
+}
+
+// The probe the cleanup tests rely on: a process that has exited and is not yet
+// collected is still signalable, and counts as stopped, while a live one does not.
+func TestStoppedCountsAnUncollectedExitAndNotALiveProcess(t *testing.T) {
+	live := exec.CommandContext(t.Context(), "sleep", "30")
+	if err := live.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = live.Process.Kill()
+		_ = live.Wait()
+	}()
+	if stopped(live.Process.Pid) {
+		t.Fatalf("a running process pid %d was reported stopped", live.Process.Pid)
+	}
+
+	exited := exec.CommandContext(t.Context(), "sh", "-c", "exit 0")
+	if err := exited.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := exited.Process.Pid
+	// The child is not collected until Wait, so it stays a zombie that kill 0 still
+	// finds. Poll for the probe to see the exit.
+	deadline := time.Now().Add(5 * time.Second)
+	for !stopped(pid) {
+		if time.Now().After(deadline) {
+			t.Fatalf("an exited, uncollected process pid %d was never reported stopped", pid)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := syscall.Kill(pid, 0); err != nil {
+		t.Fatalf("the uncollected process pid %d is not signalable (%v), so the test does not exercise a zombie", pid, err)
+	}
+	_ = exited.Wait()
 }

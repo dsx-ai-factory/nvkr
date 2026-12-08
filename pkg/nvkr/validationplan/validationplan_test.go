@@ -878,3 +878,48 @@ func TestReleaseOutput(t *testing.T) {
 		})
 	}
 }
+
+// A test origin repository is where a plan keeps the source of its tests, so a
+// value that can carry a credential into the plan is refused whether or not it
+// parses, while a local path and the conventional scp-style address stay valid.
+func TestRepoCredentialProblem(t *testing.T) {
+	tests := []struct {
+		repo string
+		want string
+	}{
+		{"https://example.test/org/nvke.git", ""},
+		{"HTTPS://Example.test/org/nvke/", ""},
+		{"file:///tmp/local/repo", ""},
+		{"/tmp/local/repo", ""},
+		{"/tmp/dir@version/repo", ""},
+		{"./relative/repo", ""},
+		{"git@example.test:org/nvke.git", ""},
+		{"https://user@example.test/org/nvke.git", "userinfo"},
+		{"https://user:synthetic@example.test/org/nvke.git", "userinfo"},
+		{"https://example.test/org/nvke.git?token=synthetic", "query"},
+		{"https://example.test/org/nvke.git?", "query"},
+		{"https://example.test/org/nvke.git#synthetic", "fragment"},
+		{"https://example.test/org/nvke.git#", "fragment"},
+		{"https://user:pa/ss@example.test/org/nvke.git", "parses"},
+		{"https://example.test:bad/org/nvke.git", "parses"},
+		{"synthetic@example.test:org/nvke.git", "scp-style"},
+		{"user:synthetic@example.test:org/nvke.git", "scp-style"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.repo, func(t *testing.T) {
+			got := repoCredentialProblem(tc.repo)
+			if tc.want == "" {
+				if got != "" {
+					t.Fatalf("repoCredentialProblem(%q) = %q, want it accepted", tc.repo, got)
+				}
+				return
+			}
+			if !strings.Contains(got, tc.want) {
+				t.Fatalf("repoCredentialProblem(%q) = %q, want it to say %q", tc.repo, got, tc.want)
+			}
+			if strings.Contains(got, "synthetic") {
+				t.Fatalf("reason %q repeats the value", got)
+			}
+		})
+	}
+}

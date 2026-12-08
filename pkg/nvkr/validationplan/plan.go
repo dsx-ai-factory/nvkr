@@ -126,12 +126,40 @@ var plannerNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 // validPlannerName reports whether name can name a planner and its plan file.
 func validPlannerName(name string) bool { return plannerNamePattern.MatchString(name) }
 
+// repoCredentialProblem reports why a test origin repository can carry a
+// credential, and is empty when it cannot. A URL must parse, because a value
+// that fails to parse cannot be shown to hold none, and must have no userinfo,
+// query or fragment, which are where a token travels. A value with no scheme is
+// a local path or an scp-style address, and only the conventional "git" user may
+// appear in the latter. The reason never repeats the value.
+func repoCredentialProblem(repo string) string {
+	if strings.Contains(repo, "://") {
+		u, err := url.Parse(repo)
+		switch {
+		case err != nil:
+			return "is not a URL that parses, so it cannot be shown to carry no credentials"
+		case u.User != nil:
+			return "carries no credentials in its userinfo"
+		case u.RawQuery != "" || u.ForceQuery:
+			return "carries no query, because a token can travel in one"
+		case u.Fragment != "" || strings.Contains(repo, "#"):
+			return "carries no fragment, because a token can travel in one"
+		}
+		return ""
+	}
+	segment, _, _ := strings.Cut(repo, "/")
+	if at := strings.LastIndex(segment, "@"); at > 0 && segment[:at] != "git" {
+		return "carries no credentials in the user of an scp-style address"
+	}
+	return ""
+}
+
 func (o TestOrigin) validate() error {
 	if o.Repo == "" || o.Commit == "" {
 		return fmt.Errorf("a test origin needs a repository and a commit")
 	}
-	if u, err := url.Parse(o.Repo); err == nil && u.User != nil {
-		return fmt.Errorf("a test origin repository carries no credentials")
+	if reason := repoCredentialProblem(o.Repo); reason != "" {
+		return fmt.Errorf("a test origin repository %s", reason)
 	}
 	if !commitPattern.MatchString(o.Commit) {
 		return fmt.Errorf("test origin commit %q is not a full lowercase 40-hex commit, and a branch or tag does not pin", o.Commit)
