@@ -31,6 +31,7 @@ codes slot in without renumbering, and they **never change meaning**. Shell comm
 | `20–29` | Build / verify / trust-policy / disk | `fetch-failed`, `build-failed`, `verify-failed` (digest divergence), `untrusted-signer`, `trust-policy-missing`, `untrusted-profile`, `encrypted-artifact`, `envelope-decode`, `engine-capability` |
 | `30–31` | Retryable / transient | `unavailable`, `timeout` (`32–39` reserved) |
 | `40–56` | Release / lifecycle | `release-incomplete`, `gate-unmet`, `unverified-ref`, `provenance-missing`, `inventory-unpinned`, `immutable-violation`, `withdrawn`, `unpinned-input`, `pipeline-drift`, `status-checkpoint`, `write-conflict`, `pin-set-mismatch`, `registry-auth-failed`, `registry-rejected` |
+| `57–59` | Proposed observation failures | `observation-denied`, `observation-not-found`, `observation-budget-exceeded` |
 
 Unused codes `reserved-axis` (12), `vector-unpinned` (40), `compat-mismatch` (44), and
 `mirror-mismatch` (50) are removed. Their integers remain unassigned and must not be reused.
@@ -51,6 +52,22 @@ Their identifiers and exit statuses stay in the registry and must not be reused.
 | `NVKR-E-STATUS-CHECKPOINT` | 52 | A signed lifecycle checkpoint is missing, stale or rolled back. |
 
 `NVKR-E-NO-MATCH` (10) and `NVKR-E-AMBIGUOUS` (11) are active selection errors, not reserved codes.
+
+The following ADR-29 allocations are proposed, not implemented or accepted. They are non-retryable;
+their catalog registration and exit mappings must accompany implementation.
+
+| Proposed code | Exit status | Cause |
+|---|---|---|
+| `NVKR-E-OBSERVATION-DENIED` | 57 | A live read receives HTTP 401 or 403. |
+| `NVKR-E-OBSERVATION-NOT-FOUND` | 58 | A live read receives HTTP 404. |
+| `NVKR-E-OBSERVATION-BUDGET-EXCEEDED` | 59 | A live read exhausts its byte, page or request budget. |
+
+For the proposed comparison, invalid request or profile admission uses `NVKR-E-USAGE` (2),
+and an invalid or unauthenticated baseline receipt uses `NVKR-E-UNVERIFIED-REF` (43). Lifecycle
+verification failures retain their existing specific coded causes, including signature, signer and policy
+failures. Unsupported capability uses `NVKR-E-ENGINE-CAPABILITY` (29). A non-retryable capture cause
+takes precedence over `unavailable` or `timeout` when failures coexist; retained partial facts do not
+turn a failed capture into success.
 
 #### Step process statuses
 

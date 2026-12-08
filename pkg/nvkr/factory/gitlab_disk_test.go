@@ -263,6 +263,108 @@ func TestGitLabDiskGeneration(t *testing.T) {
 	}
 }
 
+func TestGitLabDiskSharedNeedsBound(t *testing.T) {
+	for _, count := range []int{49, 50} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			op := gitlabOperation{Job: gitlabDiskJob("consumer"), DiskOutput: "consumer"}
+			op.Needs = append(op.Needs, gitlabNodeJob("source-owner"), gitlabDiskJob("disk-input"))
+			for i := 2; i < count; i++ {
+				op.Needs = append(op.Needs, gitlabNodeJob(fmt.Sprintf("other-%d", i)))
+			}
+			needs, err := gitlabOperationNeeds(op, "linux/amd64")
+			if count == 50 {
+				assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+				if needs != nil {
+					t.Fatal("oversized disk needs returned partial output")
+				}
+			} else if err != nil || len(needs) != 50 {
+				t.Fatalf("disk bootstrap plus source and disk dependencies=%v: %v", needs, err)
+			}
+		})
+	}
+}
+
+func TestGitLabDiskSharedSourceProjection(t *testing.T) {
+	for _, platform := range []string{"linux/amd64", "linux/arm64"} {
+		t.Run(platform, func(t *testing.T) {
+			base := gitlabDiskPlan(t, platform, true, nil)
+			definition := base.Definition.Clone()
+			second := definition.Outputs[0]
+			second.Name += "-second"
+			definition.Outputs = append(definition.Outputs, second)
+			stack, err := catalog.ApplyStack(base.CatalogSnapshot)
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan, err := Compile(t.Context(), definition, base.Environment, stack, base.GeneratorVersion)
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan.DefinitionPath, plan.EnvironmentPath = base.DefinitionPath, base.EnvironmentPath
+			seeds, err := gitlabSourceSeeds(plan)
+			if err != nil || len(seeds) != 1 {
+				t.Fatalf("shared disk sources=%v: %v", seeds, err)
+			}
+			projection, err := projectGitLabGraph(t.Context(), plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			inputs, err := GitLabOperationInputs(t.Context(), plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bundle, err := RenderGitLab(t.Context(), plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var document map[string]any
+			if err := yaml.Unmarshal(bundle.Files[GitLabWorkflowPath], &document); err != nil {
+				t.Fatal(err)
+			}
+			nodes, artifacts := planIndex(plan)
+			for consumer, owner := range seeds {
+				op := gitlabProjectedOperation(t, projection.Operations, consumer)
+				if op.DiskOutput != "" || !slices.Equal(op.Node.Inputs, gitlabEffectiveInputs(nodes[consumer], seeds)) || !slices.Contains(op.Needs, projection.Jobs[owner.ID]) {
+					t.Fatal("disk source consumer lost its separate job or owner closure")
+				}
+			}
+			groups := 0
+			for _, op := range projection.Operations {
+				if op.DiskOutput == "" {
+					continue
+				}
+				groups++
+				needs := document[op.Job].(map[string]any)["needs"].([]any)
+				if needs[0].(map[string]any)["job"] != gitlabDiskBootstrapJob(platform) {
+					t.Fatal("disk source consumer lost its protected bootstrap")
+				}
+				for _, node := range op.Nodes {
+					if !slices.Equal(inputs[node.ID], gitlabEffectiveInputs(nodes[node.ID], seeds)) {
+						t.Fatalf("grouped node %s lost exact inputs", node.ID)
+					}
+				}
+				foundSource := false
+				for _, input := range op.Inputs {
+					if input.Kind != "source-closure" {
+						continue
+					}
+					foundSource = true
+					producer := artifacts[input.ID].Producer
+					if !slices.Contains(op.Needs, projection.Jobs[producer]) || projection.Jobs[producer] == op.Job {
+						t.Fatal("disk job lost its exact source producer dependency")
+					}
+				}
+				if !foundSource {
+					t.Fatal("disk fixture has no source consumer")
+				}
+			}
+			if groups != 2 {
+				t.Fatalf("disk groups=%d, want 2", groups)
+			}
+		})
+	}
+}
+
 func TestGitLabDiskRefusalsBeforeOutput(t *testing.T) {
 	for _, test := range []struct {
 		name   string
@@ -391,7 +493,7 @@ func TestGitLabDiskOutcomeMembership(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					_, err = validateGitLabProducerOutcome(raw, identity, digest, jobs[op.Job].ID, node.ID, nodes, artifacts, jobs, projection)
+					_, err = validateGitLabProducerOutcome(raw, identity, digest, jobs[op.Job].ID, node.ID, nodes, artifacts, jobs, projection, nil)
 					if tc.valid {
 						if err != nil {
 							t.Fatal(err)

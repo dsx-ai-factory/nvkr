@@ -489,10 +489,12 @@ command or real-cluster acceptance. The standalone command route is not implemen
 _Avoid_: Artifact comparison, authored lifecycle object, complete host attestation, test verdict
 
 **Artifact comparison**:
-A descriptive comparison of a cluster observation with selected NVKR outputs and their evidence, under
-an explicit scope and comparison profile, distinct from the public Verification Policy. Reports produced/acquired
-identity, installation attribution and measured contents separately. Missing baselines or unsupported joins remain unverified; observations can
-still be useful without a comparison. Defined in ADR-29; no qualification, signing or release authority.
+A proposed, not implemented descriptive comparison of a cluster observation with selected NVKR outputs
+from a lifecycle-authenticated Release baseline. Requirements and scope are frozen before collection under
+a comparison profile distinct from the public Verification Policy. It reports produced/acquired identity,
+installation attribution and measured contents separately, with coverage for each requirement. Unsupported
+joins remain unverified; observations can still be useful without a comparison. Defined in ADR-29; no
+qualification, signing or release authority.
 _Avoid_: Cluster observation, verified installation from a version label, qualification receipt
 
 **Release authenticity**:
@@ -650,14 +652,17 @@ nor refuses a public lane. It will adopt the lane vocabulary when the root next 
 for another reason.
 _Avoid_: Mutable tag, clearance, separately authored product object
 
-**ReleaseExport** (custom-formatted release metadata output, proposed):
+**ReleaseExport** (custom-formatted release metadata output, proposed, partially implemented):
 A spec the deployer owns and the root Definition refers to by pin, holding a template shaped like a file the
 consumer defines and filled with facts from one verified Release. Only `{$from: <path>}` reads a Release fact.
 Everything else is copied as written, and `{$literal: <value>}` marks a deliberate constant. NVKR validates the
 filled file against the consumer's pinned schema and signs it in CI after publish. The signed file and its bundle
 are pushed to the registry by digest by default. An export can opt out. The consumer owns the spec,
 the schema and what each field means. An export isn't a Release output, a Release member or a public
-object. The spec and schema are declared in the catalog registry and pinned with their source. Proposed in
+object. The spec and schema are declared in the catalog registry, pinned with their source and captured in the
+Plan. Rendering, local previews, canonical statements, a private signing call and local-file signature
+verification are implemented and contract-tested. The hosted release job, registry push and discovery are not
+implemented; no external export acceptance Run has been recorded. Proposed in
 [ADR-33](docs/adr/0033-release-export.md).
 _Avoid_: Install manifest generator, deployment plan, seventh public object
 

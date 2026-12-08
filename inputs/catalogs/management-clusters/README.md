@@ -146,9 +146,10 @@ Controller API authentication is enforced (`apiAuth.enabled: true`,
 `controller:apiAuth.config` with their accepted audiences, issuers and JWKS
 settings. The committed policy uses `.invalid` issuer and JWKS hosts and contains
 no trusted keys or pod credential paths, so it cannot authenticate callers until
-replaced. Whether the controller refuses startup or rejects all tokens with this
-placeholder has not been exercised. Helm rejects enabled authentication without
-a configuration; the controller validates the issuer policy at startup. API
+replaced. The controller refuses to start with this placeholder policy and
+restarts until operators replace `controller:apiAuth.config` with a valid policy.
+Helm rejects enabled authentication without a configuration; the controller
+validates the issuer policy at startup. API
 authorization retains the chart's disabled default and requires a separate
 operator policy to enable.
 

@@ -54,10 +54,15 @@ complete returned byte closure under ADR-20. This route stays unsigned and `stat
 after publication; neither provider authentication nor byte integrity supplies signing or qualification authority.
 ADR-21 separates the fixed generated include namespace from the operator-owned root pipeline.
 
-The proposed GitLab source sharing selects a deterministic network-fetch owner for each exact repository URL,
+The implemented, contract-tested GitLab source sharing selects a deterministic network-fetch owner for each exact repository URL,
 commit and tree, and a prepared-closure owner for each additional vendor specification and native platform.
 Consumers verify the owners' bounded same-Run artifacts against the Plan and fail closed if they
-are unavailable or invalid, while producer identities and Build Digests stay unchanged.
+are unavailable or invalid, while producer identities and Build Digests stay unchanged. Owner needs edges
+schedule with `artifacts: false`; NVKR downloads the outcome and carriers through the job-artifacts API.
+Missing or mismatched owner artifacts and outcomes fail with `verify-failed` for seed consumers, while transport
+timeouts retain `timeout`, without a network-fetch fallback. Ordinary consumers receive metadata-free closures.
+Tests use synthetic providers and local Git repositories, not a real GitLab server or Runner; the extension
+remains outside the existing ADR acceptance.
 
 The proposed GitLab disk route admits native QCOW2 build and observation on protected runners for protected refs.
 Route-level KVM checks apply only to required-KVM builds; local VM admission enforces the resolved execution
@@ -139,6 +144,10 @@ facts from their optional comparison with selected artifacts. Its [design](clust
 proposes an `observation` owner using AICR Go APIs and sharing NVKR's OCI identity rules. These
 remain unsigned descriptive diagnostics with explicit access and coverage limits. No standalone collector,
 test execution, signed runtime report or qualification capability is implemented.
+The proposed, not implemented comparison consumes a lifecycle-authenticated Release baseline and freezes
+requirements before collection. It evaluates coverage per requirement and distinguishes artifact identity,
+installation attribution and runtime measurement. The proposed `nvkr observe` operator command produces
+private descriptive text or JSON; neither it nor the comparison is a release gate.
 
 ## Assumptions {#assumptions}
 
@@ -604,7 +613,7 @@ milestone specification.
 | M4 release cadence | Immutable manifest and channel discovery | Re-run, concurrent-run and interrupted-publication exercises |
 | Qualified reproduction and authorization | Profile, independent evidence, clearance, status | Two-environment reproduction; exact receipt and complete-release negatives |
 | Integrity under interruption | Owned I/O, explicit durable commit boundaries | Cancellation and recovery scenarios below |
-| Custom-formatted release metadata output (proposed) | A template the deployer owns and pins is filled from the Release and checked against the consumer's schema. CI signs the file after publish and pushes it to the registry by digest by default unless the export opts out. The operator checks the signature and signer before using it | Test files for render, push and verify, and one real signed and pushed Run (see [ADR-33](adr/0033-release-export.md)) |
+| Custom-formatted release metadata output (proposed) | A template the deployer owns and pins is filled from the Release and checked against the consumer's schema. CI signs the file after publish and pushes it to the registry by digest by default unless the export opts out. The operator checks the signature and signer before using it. Rendering, local previews, canonical statements, a private signing call and local-file verify are implemented; hosted signing, push and discovery remain deferred | Contract tests and opt-in cosign interoperation tests exist; acceptance still needs one real signed and pushed Run (see [ADR-33](adr/0033-release-export.md)) |
 
 ## Current support boundary
 
