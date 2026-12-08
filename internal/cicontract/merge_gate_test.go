@@ -53,7 +53,7 @@ type mergeGateWorkflow struct {
 	Jobs map[string]mergeGateJob `json:"jobs"`
 }
 
-var mergeGateCategories = []string{"demo", "code", "actions", "pipeline", "notices", "docs"}
+var mergeGateCategories = []string{"management", "demo", "code", "actions", "pipeline", "notices", "docs"}
 
 func TestMergeGateQueueAdmission(t *testing.T) {
 	workflow := readMergeGateWorkflow(t)
@@ -143,6 +143,7 @@ var mergeGatePairs = []struct {
 	jobs         []string
 	forkExempt   bool
 }{
+	{"management-catalog-skip", "management", []string{"management-catalog"}, false},
 	{"check-skip", "code", []string{"check", "lint", "vulnerabilities", "tests", "hello", "boot-s3", "file-sbom"}, false},
 	{"demo-skip", "demo", []string{"demo"}, false},
 	{"actionlint-skip", "actions", []string{"actionlint"}, false},

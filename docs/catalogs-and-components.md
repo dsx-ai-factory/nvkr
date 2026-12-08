@@ -422,6 +422,13 @@ records the remaining limits.
 
 ## Management-bundle inputs
 
+The [management-cluster catalog](https://github.com/dsx-ai-factory/nvkr/blob/main/inputs/catalogs/management-clusters/README.md)
+contains a shared AICR tree with the `site-capnico` config. Its explicit native
+producers emit an inventory, a resolved recipe file and an architecture-neutral
+OCI bundle. Definitions bind the runtime as a Run-built internal tool. The
+catalog guide describes matching inventory, credentials and fixture checks;
+seed content awaits the PostgreSQL choice in issue 622.
+
 [ADR-34](https://github.com/dsx-ai-factory/nvkr/blob/main/docs/adr/0034-management-cluster-bundle-inputs.md)
 defines management-bundle inputs. Pinned-tool producers accept `files: [recipes, configs/site.yaml]`
 and resolve `{{.File "recipes"}}` or `{{.File "configs/site.yaml"}}` under `/nvkr/inputs/files/`.

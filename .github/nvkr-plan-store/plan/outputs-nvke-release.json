@@ -1,7 +1,7 @@
 [
   {
     "artifactId": "package/aicr-inventory",
-    "buildDigest": "sha256:9c26272fd9867f8ee6351fdb77ed35619f05a271d1807f8553ffab9cd5e33510",
+    "buildDigest": "sha256:841be165b8661924b6b1a3dd5b9f9007e0126ccfa0a03ebb9dfaa1c9e05d8f26",
     "components": [
       "aicr-inventory"
     ],
@@ -354,7 +354,7 @@
   },
   {
     "artifactId": "package/controller-chart",
-    "buildDigest": "sha256:fb5a2b360800592f98f1ba5e9dbc48749e0d07963ef6396606bba92e4b6a238d",
+    "buildDigest": "sha256:07c93752040ce93ad9d5cd166c1efdf92e7da2bee9b6f1f57e6817af04c698ff",
     "components": [
       "nvke-controller-chart"
     ],

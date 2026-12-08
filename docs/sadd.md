@@ -402,6 +402,8 @@ Each tool invocation uses its selected native Linux platform, AMD64 or ARM64; ac
 The in-process inventory producer invokes no tool and requires no toolchain. Prebuilt toolchain selection
 and emulation do not satisfy the management tool-execution contract.
 Image references name one architecture-neutral index retaining both native children and evidence.
+ADR-34 permits three exact Temporal 0.74.0 image tags as a temporary, explicit exception;
+those references do not bind deployed image bytes. Every other image retains the index contract.
 
 Planning checks inventory/binding names and kinds, not AICR component coverage. A selected Helm component
 with no binding can pass the name check and must still fail AICR resolution. Product owners author recipes

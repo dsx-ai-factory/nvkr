@@ -306,8 +306,8 @@ reaches 12 MiB (75% utilization), and during any successor Plan-tree format desi
 moving per-job content out of the root, remains follow-up design; this bound change does not change the format.
 Diagnostic `planSha256` denotes the reconstructed canonical Plan bytes.
 The tree adds no Plan schema, digest family, Build identity or execution authority.
-Canonical exports and projection requests retain complete canonical Plan bytes. Runtime handoffs and
-non-GitHub storage use the compact carrier described below, including Tekton.
+Local helper files, canonical exports and projection requests retain complete canonical Plan bytes.
+GitLab storage, Tekton storage and GitHub runtime handoffs use the compact carrier described below.
 
 Owned payloads are generated provider/configuration files and canonical graph/plan records. Catalogs, profiles,
 vectors, roots and credentials remain external inputs whose exact references/policies are recorded, not copied
@@ -394,7 +394,10 @@ Local qualification and OS validation retain their existing canonical Plan reade
 Existing GitLab/Tekton bundles remain loadable but report
 generated-file drift until regenerated with the carrier writer.
 The encoded carrier and its expanded Plan are both bounded; repeated snapshots count toward the full
-expanded Plan limit before allocation. The bound raise is independent. A canonical-schema reduction
+expanded Plan limit before allocation. A Plan with no repeated catalog, such as a single-build Plan,
+saves nothing: its encoded carrier can exceed the bound even when its canonical bytes fit. Such a
+Plan remains readable in canonical form, but carrier generation refuses it until its size is reduced.
+The bound raise is independent. A canonical-schema reduction
 is deferred and revisited only if expanded Plans approach that raised limit. This storage contract
 does not establish external execution of the compact carrier.
 

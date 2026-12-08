@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/pipeline"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/tekton"
+	corev1 "k8s.io/api/core/v1"
 )
 
 func TestPlanCarrierRoundTrip(t *testing.T) {
@@ -77,51 +79,60 @@ func TestPlanCarrierRejectsMalformed(t *testing.T) {
 		return mustCanonical(t, carrier)
 	}
 	for _, tc := range []struct {
-		name string
-		raw  []byte
-		code e.Code
+		name    string
+		raw     []byte
+		code    e.Code
+		message string
 	}{
-		{"unknown version", bytes.Replace(valid, []byte(packedPlanStorage), []byte("nvkr-plan-packed-v9"), 1), e.CodePipelineDrift},
-		{"trailing newline", append(bytes.Clone(valid), '\n'), e.CodePipelineDrift},
-		{"trailing document", append(bytes.Clone(valid), []byte("{}")...), e.CodePipelineDrift},
-		{"duplicate field", bytes.Replace(valid, []byte(`"storage":`), []byte(`"storage":"nvkr-plan-packed-v1","storage":`), 1), e.CodePipelineDrift},
+		{"unknown version", bytes.Replace(valid, []byte(packedPlanStorage), []byte("nvkr-plan-packed-v9"), 1), e.CodePipelineDrift, "unsupported or empty Plan carrier"},
+		{"trailing newline", append(bytes.Clone(valid), '\n'), e.CodePipelineDrift, "decoding Plan carrier"},
+		{"trailing document", append(bytes.Clone(valid), []byte("{}")...), e.CodePipelineDrift, "reading Plan carrier"},
+		{"duplicate field", bytes.Replace(valid, []byte(`"storage":`), []byte(`"storage":"nvkr-plan-packed-v1","storage":`), 1), e.CodePipelineDrift, "decoding Plan carrier"},
 		{"missing catalog", mutate(func(c *packedPlanCarrier, _ planFields, _ []planFields) {
 			clear(c.Catalogs)
-		}), e.CodePipelineDrift},
+		}), e.CodePipelineDrift, "unsupported or empty Plan carrier"},
 		{"unused catalog", mutate(func(c *packedPlanCarrier, _ planFields, _ []planFields) {
 			c.Catalogs["sha256:"+strings.Repeat("f", 64)] = mustCanonical(t, plan.Builds[0].CatalogSnapshot)
-		}), e.CodePipelineDrift},
+		}), e.CodePipelineDrift, "Plan carrier contains an unused catalog"},
 		{"embedded catalog", mutate(func(_ *packedPlanCarrier, _ planFields, b []planFields) {
 			b[0]["catalogSnapshot"] = json.RawMessage("null")
-		}), e.CodePipelineDrift},
+		}), e.CodePipelineDrift, "Plan carrier has an embedded or missing catalog"},
 		{"unknown Plan field", mutate(func(_ *packedPlanCarrier, root planFields, _ []planFields) {
 			root["unknown"] = json.RawMessage("true")
-		}), e.CodePipelineDrift},
+		}), e.CodePipelineDrift, "decoding packed Plan"},
 		{"missing reference", mutate(func(_ *packedPlanCarrier, _ planFields, b []planFields) {
 			delete(b[0], "catalogDigest")
-		}), e.CodePipelineDrift},
+		}), e.CodePipelineDrift, "Plan carrier has an invalid catalog reference"},
 		{"absent referenced catalog", mutate(func(_ *packedPlanCarrier, _ planFields, b []planFields) {
 			b[0]["catalogDigest"] = mustCanonical(t, "sha256:"+strings.Repeat("f", 64))
-		}), e.CodePipelineDrift},
+		}), e.CodePipelineDrift, "Plan carrier has an embedded or missing catalog"},
 		{"null catalog", mutate(func(c *packedPlanCarrier, _ planFields, _ []planFields) {
 			for digest := range c.Catalogs {
 				c.Catalogs[digest] = json.RawMessage("null")
 			}
-		}), e.CodePipelineDrift},
-		{"invalid reference", mutate(func(_ *packedPlanCarrier, _ planFields, b []planFields) {
-			b[0]["catalogDigest"] = mustCanonical(t, "../catalog")
-		}), e.CodePipelineDrift},
+		}), e.CodePipelineDrift, "Plan carrier has a null catalog"},
+		{"invalid reference", mutate(func(c *packedPlanCarrier, _ planFields, b []planFields) {
+			// Keep the reference resolvable so a missing-catalog refusal cannot
+			// conceal removal of the digest-format guard.
+			c.Catalogs = planFields{"../catalog": mustCanonical(t, plan.Builds[0].CatalogSnapshot)}
+			for _, build := range b {
+				build["catalogDigest"] = mustCanonical(t, "../catalog")
+			}
+		}), e.CodePipelineDrift, "Plan carrier has an invalid catalog reference"},
 		{"substituted catalog identity", mutate(func(c *packedPlanCarrier, _ planFields, b []planFields) {
 			digest := "sha256:" + strings.Repeat("f", 64)
 			c.Catalogs = planFields{digest: mustCanonical(t, plan.Builds[0].CatalogSnapshot)}
 			for _, build := range b {
 				build["catalogDigest"] = mustCanonical(t, digest)
 			}
-		}), e.CodeUnverifiedRef},
+		}), e.CodeUnverifiedRef, "catalog snapshot differs"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, _, err := decodePackedPlan(t.Context(), tc.raw)
 			assertFactoryErrorCode(t, err, tc.code)
+			if !strings.Contains(err.Error(), tc.message) {
+				t.Fatalf("expected %q refusal, got %v", tc.message, err)
+			}
 		})
 	}
 }
@@ -157,6 +168,35 @@ func TestPlanCarrierExpansionBound(t *testing.T) {
 	assertFactoryErrorCode(t, err, e.CodeTimeout)
 	_, err = marshalPlanCarrier(ctx, plan)
 	assertFactoryErrorCode(t, err, e.CodeTimeout)
+}
+
+func TestPlanCarrierEncodedBound(t *testing.T) {
+	plan := githubTestPlan(t)
+	if len(plan.Builds) != 1 {
+		t.Fatal("fixture must have one build, with no repeated-catalog saving")
+	}
+	before := mustCanonical(t, plan)
+	packed, err := marshalPlanCarrier(t.Context(), plan)
+	if err != nil || len(packed) <= len(before) {
+		t.Fatal("single-build fixture must have carrier overhead", err)
+	}
+	overhead := len(packed) - len(before)
+	// Source-path metadata pads the document without changing any build.
+	// This tests serialized admission, not filesystem creation at that path.
+	plan.DefinitionPath += strings.Repeat("x", int(MaxPlanBytes)-len(before))
+	raw := mustCanonical(t, plan)
+	if int64(len(raw)) != MaxPlanBytes {
+		t.Fatal("fixture must fit the expanded bound exactly")
+	}
+	if _, _, err := decodePackedPlan(t.Context(), raw); err != nil {
+		t.Fatal("legacy canonical Plan must remain admitted", err)
+	}
+	_, err = marshalPlanCarrier(t.Context(), plan)
+	assertFactoryErrorCode(t, err, e.CodePipelineDrift)
+	if !strings.Contains(err.Error(), "Plan carrier exceeds its size bound") {
+		t.Fatal("expanded bound or another guard hid the encoded-size refusal", err)
+	}
+	t.Logf("canonical=%d expected carrier=%d overhead=%d", len(raw), len(raw)+overhead, overhead)
 }
 
 func TestPlanCarrierWriterRefusals(t *testing.T) {
@@ -241,6 +281,10 @@ func TestPlanCarrierMaintained(t *testing.T) {
 
 func TestTektonPlanCarrierPreservesIdentity(t *testing.T) {
 	plan := tektonTestPlan(t)
+	// Force several chunks using inert source-path metadata. The complete
+	// Plan still passes semantic admission; no filesystem uses this long path.
+	plan.DefinitionPath = strings.Repeat("padding/", 2*tektonChunkBytes/8) + "definition.yaml"
+	plan.EnvironmentPath = "environment.yaml"
 	before := mustCanonical(t, plan)
 	digest, err := plan.Digest()
 	if err != nil {
@@ -258,14 +302,37 @@ func TestTektonPlanCarrierPreservesIdentity(t *testing.T) {
 				Annotations map[string]string
 			}
 			BinaryData map[string]string
+			Spec       struct {
+				PipelineSpec struct {
+					Tasks []struct {
+						Name     string
+						TaskSpec struct {
+							Volumes []corev1.Volume
+						}
+					}
+				}
+			}
 		}
 	}
 	if err := json.Unmarshal(bundle.Files[tektonResourcePath], &resources); err != nil {
 		t.Fatal(err)
 	}
 	legacyPrefix := "nvkr-" + strings.TrimPrefix(digest, "sha256:")[:20]
-	var transported []byte
+	configMaps := map[string]map[string]string{}
+	var sources []corev1.VolumeProjection
 	for _, item := range resources.Items {
+		if item.Kind == "PipelineRun" {
+			for _, task := range item.Spec.PipelineSpec.Tasks {
+				if task.Name != tektonPrepare {
+					continue
+				}
+				for _, volume := range task.TaskSpec.Volumes {
+					if volume.Name == "plan" && volume.Projected != nil {
+						sources = volume.Projected.Sources
+					}
+				}
+			}
+		}
 		if item.Kind != "ConfigMap" {
 			continue
 		}
@@ -275,16 +342,40 @@ func TestTektonPlanCarrierPreservesIdentity(t *testing.T) {
 		if item.Metadata.Name == legacyPrefix+"-execution" || strings.HasPrefix(item.Metadata.Name, legacyPrefix+"-plan-") {
 			t.Fatal("compact carrier reuses an immutable legacy resource name")
 		}
-		for _, value := range item.BinaryData {
+		configMaps[item.Metadata.Name] = item.BinaryData
+	}
+	if len(sources) < 2 {
+		t.Fatal("fixture must project multiple Plan chunks")
+	}
+	options := TektonTaskOptions{PlanParts: t.TempDir(), Execution: t.TempDir()}
+	paths := map[string]bool{}
+	for _, source := range sources {
+		if source.ConfigMap == nil {
+			t.Fatal("Plan volume source is not a ConfigMap")
+		}
+		for _, item := range source.ConfigMap.Items {
+			value, found := configMaps[source.ConfigMap.Name][item.Key]
+			if !found || !safeGeneratedPath(item.Path) || paths[item.Path] {
+				t.Fatalf("missing key or invalid/repeated projection path: %+v", item)
+			}
 			part, err := base64.StdEncoding.DecodeString(value)
 			if err != nil {
 				t.Fatal(err)
 			}
-			transported = append(transported, part...)
+			paths[item.Path] = true
+			writeGeneratedFixture(t, filepath.Join(options.PlanParts, item.Path), part)
 		}
 	}
+	var transported []byte
+	for index := 0; index < len(paths); index++ {
+		part, err := os.ReadFile(filepath.Join(options.PlanParts, fmt.Sprintf("%03d", index)))
+		if err != nil {
+			t.Fatal("projected Plan path is missing", err)
+		}
+		transported = append(transported, part...)
+	}
 	if !bytes.Equal(transported, bundle.Files[tektonPlanPath]) {
-		t.Fatal("ConfigMaps do not carry the complete compact Plan")
+		t.Fatal("projected ConfigMap paths do not carry the complete compact Plan in runtime order")
 	}
 	loaded, expanded, err := decodePackedPlan(t.Context(), transported)
 	if err != nil || !bytes.Equal(expanded, before) {
@@ -293,6 +384,19 @@ func TestTektonPlanCarrierPreservesIdentity(t *testing.T) {
 	after, err := loaded.Digest()
 	if err != nil || after != digest || bundle.PlanDigest != digest {
 		t.Fatal("Tekton carrier changed Plan identity", err)
+	}
+	// Exercise the real runtime reader with the projected files. Deliberately
+	// stop before cluster I/O: native Linux reaches execution-binding admission;
+	// other platforms reach the native-platform guard after complete Plan decoding.
+	writeGeneratedFixture(t, filepath.Join(options.Execution, "run.json"), []byte("{}"))
+	_, err = openTektonRuntime(t.Context(), options)
+	code, message := e.CodeEngineCapability, "Tekton task differs from its selected native platform"
+	if plan.Environment.Tekton.Platform == runtime.GOOS+"/"+runtime.GOARCH {
+		code, message = e.CodePipelineDrift, "Tekton mounted execution differs from its complete Plan projection"
+	}
+	assertFactoryErrorCode(t, err, code)
+	if !strings.Contains(err.Error(), message) {
+		t.Fatal("runtime did not admit the projected Plan chunks", err)
 	}
 }
 

@@ -345,7 +345,7 @@
   },
   {
     "artifactId": "package/controller-chart",
-    "buildDigest": "sha256:fb5a2b360800592f98f1ba5e9dbc48749e0d07963ef6396606bba92e4b6a238d",
+    "buildDigest": "sha256:07c93752040ce93ad9d5cd166c1efdf92e7da2bee9b6f1f57e6817af04c698ff",
     "components": [
       "nvke-controller-chart"
     ],

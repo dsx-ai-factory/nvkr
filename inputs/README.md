@@ -40,7 +40,7 @@ the move preserves each file's existing format.
 | [`definitions/diagnostics/os-amd64.yaml`](definitions/diagnostics/os-amd64.yaml) | [`environments/local-linux-amd64-kvm.yaml`](environments/local-linux-amd64-kvm.yaml) | Native AMD64 plain-disk diagnostic |
 | [`definitions/diagnostics/os-arm64.yaml`](definitions/diagnostics/os-arm64.yaml) | [`environments/local-linux-arm64-kvm.yaml`](environments/local-linux-arm64-kvm.yaml) | Native ARM64 plain-disk diagnostic |
 | [`definitions/diagnostics/fde-amd64.yaml`](definitions/diagnostics/fde-amd64.yaml) | [`environments/github-diagnostics.yaml`](environments/github-diagnostics.yaml) | Build-only public-bootstrap FDE diagnostic; existing branch allowlist |
-| [`definitions/kubernetes-conformance-arm64/definition.yaml`](definitions/kubernetes-conformance-arm64/definition.yaml) | [`environments/local-conformance-tools-arm64.yaml`](environments/local-conformance-tools-arm64.yaml) | Local four-output ARM64 Kubernetes conformance tools; [1.34 variant](definitions/kubernetes-conformance-arm64/demo-1.34/README.md) uses the same Environment |
+| [`definitions/kubernetes-conformance-arm64/definition.yaml`](definitions/kubernetes-conformance-arm64/definition.yaml) | [`environments/local-conformance-tools-arm64.yaml`](environments/local-conformance-tools-arm64.yaml) | Local four-output ARM64 Kubernetes conformance tools; [1.34](definitions/kubernetes-conformance-arm64/demo-1.34/README.md) and [1.37](definitions/kubernetes-conformance-arm64/demo-1.37/README.md) variants use the same Environment |
 
 The native local KVM Environments retain their existing diagnostic capacity and utility pins. The
 table does not imply that they can run the complete nightly demo unchanged. TCG/KVM differences affect
@@ -109,17 +109,19 @@ The plan carries each node image's served HTTPS `url` and the `payloadDigest` of
 supplies what the plan does not: the source and the NVKE version the image was built at, and a verification,
 `http-get` or `s3-readback` with the publication run it cites. It may repeat the `url` and `sha256`, which must then
 equal the plan's. An `override` in the plan is a person's word and is listed in the run summary. `scripts/hardware-e2e-plan.sh` owns both schemas.
-## Designed management-cluster inputs
+
+## Management-cluster inputs
 
 [ADR-34](../docs/adr/0034-management-cluster-bundle-inputs.md) assigns management recipes and configs to
 `catalogs/management-clusters/`, beside their producer registry and lock. AICR owns their schema; product
 owners review their content. The planned production/nightly composite selects one reference bundle per
-config and the standalone inventory. The management recipe and bundle producers and fixed AICR verification
-step consume toolchains built inside the same Run. Each tool invocation uses its selected native platform,
-Linux AMD64 or ARM64; acceptance must exercise both routes. The in-process inventory producer invokes no
-tool and requires no toolchain. This design adds no current management input files or outputs; the
-management catalog is separate implementation work.
-Seed PostgreSQL awaits NVKE input.
+config and the standalone inventory. Toolchains must be built inside the Run on native Linux AMD64 and
+ARM64. The [catalog](catalogs/management-clusters/README.md) pins the native AICR v1.4.0 executables;
+the site-capnico config has explicit per-platform inventory, recipe and OCI bundle
+producers. Definition wiring and native Run acceptance are separate work. Seed
+PostgreSQL awaits NVKE input, Temporal has a
+[temporary image-tag exception](catalogs/management-clusters/README.md#rendered-image-checks),
+and provisioned-provider and site-configuration charts are deferred to NVKE.
 
 ## Maintenance
 

@@ -43,6 +43,20 @@ GitHub. The file-payload scanner check (`make test-file-sbom`) needs native Linu
 network access to GitHub releases for the catalog-pinned Syft executable. The target reports an explicit
 skip on non-Linux hosts, including macOS; the merge gate requires both native Linux architectures.
 
+The management catalog check needs AICR v1.4.0, Helm v4.2.4 and the exact chart
+versions listed in the [catalog guide](inputs/catalogs/management-clusters/README.md#config-checks).
+Native Linux prepares these diagnostic inputs from catalog pins automatically.
+On macOS, supply a matching native AICR executable and a prepared chart directory:
+
+```sh
+make ci-check MANAGEMENT_AICR=/absolute/path/aicr \
+  MANAGEMENT_CHARTS=/absolute/path/charts
+```
+
+Run `make management-catalog-check` with the same variables for the focused check.
+An omitted variable fails with a prerequisite error; macOS fixture rendering does
+not establish native Linux execution or installation acceptance.
+
 `make zizmor-report` runs optional report-only workflow security diagnostics, separate from
 `make ci-check`. It downloads zizmor 1.32.0 and verifies the pinned archive SHA-256 before
 execution (Linux AMD64 or Darwin ARM64; curl, tar and the required shell/JSON tools). The scan uses strict
