@@ -78,7 +78,7 @@ func TestObjectPublicationUsesOrdinaryRequiredGraph(t *testing.T) {
 				t.Fatal(err)
 			}
 			job := document.Jobs[jobs[node.ID]]
-			if job.Permissions["id-token"] != "write" || job.Permissions["packages"] != "read" || job.Env["NVKR_S3_ROLE_ARN"] != "${{ vars['S3_PUBLISH_ROLE'] }}" {
+			if job.Permissions["id-token"] != "write" || job.Permissions["packages"] != "read" || job.Env["NVKR_S3_ROLE_ARN"] != "${{ secrets.S3_PUBLISH_ROLE }}" {
 				t.Fatal("object publisher lacks exact workload/source-read scope")
 			}
 			if !slices.Contains(job.Needs, jobs[artifacts["verification/release"].Producer]) {
@@ -106,7 +106,7 @@ func TestObjectPublicationBucketOwnerReference(t *testing.T) {
 		s3.ExpectedBucketOwner, s3.ExpectedBucketOwnerRef = "", "github:S3_BUCKET_OWNER"
 	})
 	_, literal := objectPublicationPlan(t, true)
-	const owner = "${{ vars['S3_BUCKET_OWNER'] }}"
+	const owner = "${{ secrets.S3_BUCKET_OWNER }}"
 	render := func(plan *Plan) (*GeneratedBundle, githubWorkflowDocument, string) {
 		t.Helper()
 		bundle, err := RenderGitHub(t.Context(), plan)
@@ -137,11 +137,11 @@ func TestObjectPublicationBucketOwnerReference(t *testing.T) {
 			t.Fatal("workflow carries a literal bucket owner")
 		}
 	})
-	t.Run("literal binds no owner variable", func(t *testing.T) {
+	t.Run("literal binds no owner secret", func(t *testing.T) {
 		_, document, _ := render(literal)
 		for id, job := range document.Jobs {
 			if _, present := job.Env[ObjectBucketOwnerEnv]; present {
-				t.Fatalf("literal owner Plan binds an owner variable in %s", id)
+				t.Fatalf("literal owner Plan binds an owner secret in %s", id)
 			}
 		}
 	})
@@ -167,7 +167,8 @@ func TestObjectPublicationBucketOwnerReference(t *testing.T) {
 		reason string
 	}{
 		{"missing reference", referenced, ObjectBucketOwnerEnv + ":", "X_BUCKET_OWNER:", "differs from its configured reference"},
-		{"other variable", referenced, "vars[''S3_BUCKET_OWNER'']", "vars[''OTHER_OWNER'']", "workload role must stay"},
+		{"other secret", referenced, "secrets.S3_BUCKET_OWNER", "secrets.OTHER_OWNER", "workload role must stay"},
+		{"owner read as a variable", referenced, "secrets.S3_BUCKET_OWNER", "vars.S3_BUCKET_OWNER", "workload role must stay"},
 		{"unplanned owner", literal, "      NVKR_S3_ROLE_ARN:", "      " + ObjectBucketOwnerEnv + ": '123456789012'\n      NVKR_S3_ROLE_ARN:", "workload role must stay"},
 	} {
 		t.Run(test.name, func(t *testing.T) {

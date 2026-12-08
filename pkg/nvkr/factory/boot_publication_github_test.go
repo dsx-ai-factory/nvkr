@@ -59,7 +59,7 @@ func TestBootGeneratedWorkflowOrdersPhasesAndSplitsCredentials(t *testing.T) {
 	if !slices.Contains(document.Jobs[final].Needs, jobs["verify-publication/release"]) || slices.Contains(document.Jobs[prepare].Needs, jobs["verify-publication/release"]) {
 		t.Fatal("final publication is not ordered after the signed aggregate")
 	}
-	role, reader := "${{ vars['S3_ROLE'] }}", "${{ secrets.BOOT_READER }}"
+	role, reader := "${{ secrets.S3_ROLE }}", "${{ secrets.BOOT_READER }}"
 	for id, job := range document.Jobs {
 		phase := id == prepare || id == final
 		gotRole, hasRole := job.Env["NVKR_S3_ROLE_ARN"]
