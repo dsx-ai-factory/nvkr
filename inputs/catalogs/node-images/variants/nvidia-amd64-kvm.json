@@ -2,7 +2,7 @@
   "apiVersion": "nvkr.dev/catalog-overlay/v3",
   "kind": "CatalogOverlay",
   "name": "nvke-native-local-amd64-kvm",
-  "requiresCatalogDigest": "sha256:a557434be2dfe55304b854197832929c3cd3295719741f3b18ec9239c588f981",
+  "requiresCatalogDigest": "sha256:a60d412326d792efb818ce1c083a601cbe4faa98822fe4448d8d865a8295dfba",
   "components": {
     "nvke-node-image-amd64": {
       "component": {
@@ -94,7 +94,10 @@
         "nvke-doca-ovs",
         "nvke-image-inputs",
         "nvke-kubeadm-distro",
+        "nvke-node-boot",
+        "nvke-node-identity",
         "nvke-node-image-amd64",
+        "nvke-node-sysconfig",
         "nvke-patched-installer-iso-amd64",
         "nvke-spire-agent"
       ]

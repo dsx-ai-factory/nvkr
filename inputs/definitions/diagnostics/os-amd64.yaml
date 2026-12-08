@@ -17,7 +17,10 @@ outputs:
   - nvke-doca-ovs
   - nvke-image-inputs-diagnostic
   - nvke-kubeadm-distro-diagnostic
+  - nvke-node-boot
+  - nvke-node-identity
   - nvke-node-image-amd64-diagnostic
+  - nvke-node-sysconfig
   - nvke-patched-installer-iso-amd64
   - nvke-spire-agent
   - ovn-kube-ubuntu-diagnostic

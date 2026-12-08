@@ -96,6 +96,22 @@ sources:
     - |
       make -C os-image/packages/spire-agent bundle nfpm \
         ARCH={{.Arch}} BIN_DIR=/usr/local/bin NFPM_BIN=/usr/local/bin/nfpm
+  nvke-node-config-source:
+    repo: https://github.com/dsx-ai-factory/nvke.git
+    constraint: v0.24.0
+    toolchainImagesByArch:
+      amd64: sha256:42c68ca155d26fcc101dc8e863855f287bd9314b0c0417d5520959c616211edd
+      arm64: ghcr.io/dsx-ai-factory/nvkr/m2-candidate/toolchains/packer-native@sha256:2dcb63fc894ec25f8763d37d5139d904be3f6f42c897ca0dd3b32a51f8d36140
+    vendorCommand:
+    - bash
+    - "-ec"
+    - |
+      # The node OS configuration debs are architecture-independent and download
+      # nothing. This only checks the pinned nfpm is where the build expects it.
+      for package in nvke-node-sysconfig nvke-node-boot nvke-node-identity; do
+        make -C "os-image/packages/${package}" nfpm \
+          BIN_DIR=/usr/local/bin NFPM_BIN=/usr/local/bin/nfpm
+      done
   nvke-doca-ovs-source:
     repo: https://github.com/dsx-ai-factory/nvke.git
     constraint: v0.24.0
@@ -162,6 +178,9 @@ components:
       ovn: nvke-cni-ovn
       spire-agent: nvke-spire-agent
       doca-ovs: nvke-doca-ovs
+      nvke-node-boot: nvke-node-boot
+      nvke-node-identity: nvke-node-identity
+      nvke-node-sysconfig: nvke-node-sysconfig
     buildCommand:
     - bash
     - "-ec"
@@ -174,6 +193,90 @@ components:
         --source-date-epoch "$SOURCE_DATE_EPOCH"
     writeDir: nvkr-output
     artifactPath: nvkr-output/image-inputs.tar
+  nvke-node-boot:
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    fromSource: true
+    source: nvke-node-config-source
+    outputType: tarball
+    buildCommand:
+    - bash
+    - "-ec"
+    - |
+      # The package is Architecture: all. Its Makefile owns the version and
+      # also writes a flat apt index, which the composer rejects, so archive
+      # only the deb.
+      mkdir -p /src/nvkr-output/nvke-node-boot
+      make -C /src/os-image/packages/nvke-node-boot debs \
+        NFPM_BIN=/usr/local/bin/nfpm OUT_DIR=/src/nvkr-output/nvke-node-boot
+      packages=(/src/nvkr-output/nvke-node-boot/nvke-node-boot_*_all.deb)
+      test "${#packages[@]}" -eq 1
+      test -f "${packages[0]}"
+      test "$(dpkg-deb --field "${packages[0]}" Package)" = nvke-node-boot
+      test "$(dpkg-deb --field "${packages[0]}" Architecture)" = all
+      tar --format=ustar --sort=name --mtime="@$SOURCE_DATE_EPOCH" \
+        --owner=0 --group=0 --numeric-owner \
+        -C /src/nvkr-output/nvke-node-boot \
+        -cf /src/nvkr-output/nvke-node-boot.tar -- "$(basename "${packages[0]}")"
+    writeDir: nvkr-output
+    artifactPath: nvkr-output/nvke-node-boot.tar
+  nvke-node-identity:
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    fromSource: true
+    source: nvke-node-config-source
+    outputType: tarball
+    buildCommand:
+    - bash
+    - "-ec"
+    - |
+      # The package is Architecture: all. Its Makefile owns the version and
+      # also writes a flat apt index, which the composer rejects, so archive
+      # only the deb.
+      mkdir -p /src/nvkr-output/nvke-node-identity
+      make -C /src/os-image/packages/nvke-node-identity debs \
+        NFPM_BIN=/usr/local/bin/nfpm OUT_DIR=/src/nvkr-output/nvke-node-identity
+      packages=(/src/nvkr-output/nvke-node-identity/nvke-node-identity_*_all.deb)
+      test "${#packages[@]}" -eq 1
+      test -f "${packages[0]}"
+      test "$(dpkg-deb --field "${packages[0]}" Package)" = nvke-node-identity
+      test "$(dpkg-deb --field "${packages[0]}" Architecture)" = all
+      tar --format=ustar --sort=name --mtime="@$SOURCE_DATE_EPOCH" \
+        --owner=0 --group=0 --numeric-owner \
+        -C /src/nvkr-output/nvke-node-identity \
+        -cf /src/nvkr-output/nvke-node-identity.tar -- "$(basename "${packages[0]}")"
+    writeDir: nvkr-output
+    artifactPath: nvkr-output/nvke-node-identity.tar
+  nvke-node-sysconfig:
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    fromSource: true
+    source: nvke-node-config-source
+    outputType: tarball
+    buildCommand:
+    - bash
+    - "-ec"
+    - |
+      # The package is Architecture: all. Its Makefile owns the version and
+      # also writes a flat apt index, which the composer rejects, so archive
+      # only the deb.
+      mkdir -p /src/nvkr-output/nvke-node-sysconfig
+      make -C /src/os-image/packages/nvke-node-sysconfig debs \
+        NFPM_BIN=/usr/local/bin/nfpm OUT_DIR=/src/nvkr-output/nvke-node-sysconfig
+      packages=(/src/nvkr-output/nvke-node-sysconfig/nvke-node-sysconfig_*_all.deb)
+      test "${#packages[@]}" -eq 1
+      test -f "${packages[0]}"
+      test "$(dpkg-deb --field "${packages[0]}" Package)" = nvke-node-sysconfig
+      test "$(dpkg-deb --field "${packages[0]}" Architecture)" = all
+      tar --format=ustar --sort=name --mtime="@$SOURCE_DATE_EPOCH" \
+        --owner=0 --group=0 --numeric-owner \
+        -C /src/nvkr-output/nvke-node-sysconfig \
+        -cf /src/nvkr-output/nvke-node-sysconfig.tar -- "$(basename "${packages[0]}")"
+    writeDir: nvkr-output
+    artifactPath: nvkr-output/nvke-node-sysconfig.tar
   nvke-patched-installer-iso:
     platforms:
     - linux/arm64

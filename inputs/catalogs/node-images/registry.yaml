@@ -175,6 +175,9 @@ components:
       calico: nvke-cni-calico-diagnostic
       doca-ovs: nvke-doca-ovs
       kubeadm-distro: nvke-kubeadm-distro-diagnostic
+      nvke-node-boot: nvke-node-boot
+      nvke-node-identity: nvke-node-identity
+      nvke-node-sysconfig: nvke-node-sysconfig
       ovn: nvke-cni-ovn-diagnostic
       spire-agent: nvke-spire-agent
     outputType: tarball
@@ -686,17 +689,21 @@ imports:
 - components:
     nvke-doca-ovs: nvke-doca-ovs
     nvke-image-inputs: nvke-image-inputs
+    nvke-node-boot: nvke-node-boot
+    nvke-node-identity: nvke-node-identity
+    nvke-node-sysconfig: nvke-node-sysconfig
     nvke-patched-installer-iso: nvke-patched-installer-iso
     nvke-patched-installer-iso-amd64: nvke-patched-installer-iso-amd64
     nvke-spire-agent: nvke-spire-agent
     ubuntu-installer-iso: ubuntu-installer-iso
     ubuntu-installer-iso-amd64: ubuntu-installer-iso-amd64
   path: ../shared/node-images.yaml
-  sha256: 40fbd45938a1de8ef56e24e8babad99685b9a1985f6676a2ec88eae2de101fda
+  sha256: b404dc5a8113fe01cdb3b6274084cf5abaa2ac230c4bbf18e3a6c1f5ba1945f1
   sources:
     nvke-cni-calico-source: nvke-cni-calico-source
     nvke-doca-ovs-source: nvke-doca-ovs-source
     nvke-kubeadm-distro-source: nvke-kubeadm-distro-source
+    nvke-node-config-source: nvke-node-config-source
     nvke-os: nvke-os
     nvke-spire-agent-source: nvke-spire-agent-source
 kind: SourceBuildRegistry

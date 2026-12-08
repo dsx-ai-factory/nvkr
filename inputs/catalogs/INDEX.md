@@ -56,12 +56,15 @@ Recorded declarations only; no producer selection or upstream pin-set verificati
 | <code>"node-images"</code> | <code>"nvke-image-inputs-diagnostic"</code> | <code>"source"</code> |
 | <code>"node-images"</code> | <code>"nvke-kubeadm-distro"</code> | <code>"source"</code> |
 | <code>"node-images"</code> | <code>"nvke-kubeadm-distro-diagnostic"</code> | <code>"source"</code> |
+| <code>"node-images"</code> | <code>"nvke-node-boot"</code> | <code>"source"</code> |
 | <code>"node-images"</code> | <code>"nvke-node-fde-amd64"</code> | <code>"source"</code> |
 | <code>"node-images"</code> | <code>"nvke-node-fde-arm64"</code> | <code>"source"</code> |
+| <code>"node-images"</code> | <code>"nvke-node-identity"</code> | <code>"source"</code> |
 | <code>"node-images"</code> | <code>"nvke-node-image"</code> | <code>"source"</code> |
 | <code>"node-images"</code> | <code>"nvke-node-image-amd64"</code> | <code>"source"</code> |
 | <code>"node-images"</code> | <code>"nvke-node-image-amd64-diagnostic"</code> | <code>"source"</code> |
 | <code>"node-images"</code> | <code>"nvke-node-image-diagnostic"</code> | <code>"source"</code> |
+| <code>"node-images"</code> | <code>"nvke-node-sysconfig"</code> | <code>"source"</code> |
 | <code>"node-images"</code> | <code>"nvke-patched-installer-iso"</code> | <code>"source"</code> |
 | <code>"node-images"</code> | <code>"nvke-patched-installer-iso-amd64"</code> | <code>"source"</code> |
 | <code>"node-images"</code> | <code>"nvke-spire-agent"</code> | <code>"source"</code> |
