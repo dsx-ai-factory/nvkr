@@ -764,12 +764,16 @@ func readSigningRecord(ctx context.Context, path string) (sign.SigningRecord, er
 }
 
 func readSmallFactoryFile(ctx context.Context, path, label string) ([]byte, error) {
-	held, err := heldfile.OpenContext(ctx, path, heldfile.Options{Label: label, MaxBytes: maxSigningRecordBytes})
+	return readBoundedFactoryFile(ctx, path, label, maxSigningRecordBytes)
+}
+
+func readBoundedFactoryFile(ctx context.Context, path, label string, maxBytes int64) ([]byte, error) {
+	held, err := heldfile.OpenContext(ctx, path, heldfile.Options{Label: label, MaxBytes: maxBytes})
 	if err != nil {
 		return nil, classifyContext(ctx, e.Wrap(e.CodePipelineDrift, err, "opening %s %s", label, path))
 	}
 	defer func() { _ = held.Close() }()
-	raw, err := held.ReadAllContext(ctx, maxSigningRecordBytes)
+	raw, err := held.ReadAllContext(ctx, maxBytes)
 	if err != nil {
 		return nil, classifyContext(ctx, e.Wrap(e.CodePipelineDrift, err, "reading %s %s", label, path))
 	}

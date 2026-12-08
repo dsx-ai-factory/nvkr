@@ -66,6 +66,11 @@ func (input Environment) Clone() Environment {
 		value.Runners = maps.Clone(value.Runners)
 		for platform, runner := range value.Runners {
 			runner.Tags = slices.Clone(runner.Tags)
+			if runner.Disk != nil {
+				disk := *runner.Disk
+				disk.Tags = slices.Clone(disk.Tags)
+				runner.Disk = &disk
+			}
 			value.Runners[platform] = runner
 		}
 		input.GitLab = &value
