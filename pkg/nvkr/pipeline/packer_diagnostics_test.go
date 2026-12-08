@@ -697,14 +697,14 @@ func TestGitLabPackerDiagnosticsRemovedAfterClose(t *testing.T) {
 }
 
 func TestGitLabPackerDiagnosticsPreserveUnownedTree(t *testing.T) {
-	for _, existing := range []bool{false, true} {
-		t.Run(fmt.Sprint(existing), func(t *testing.T) {
+	for _, mode := range []string{"unused", "existing-tree", "start-conflict"} {
+		t.Run(mode, func(t *testing.T) {
 			root := t.TempDir()
-			if existing {
+			if mode != "unused" {
 				if err := os.Mkdir(filepath.Join(root, "diagnostics"), 0700); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(filepath.Join(root, "diagnostics", "preserved"), []byte("existing"), 0600); err != nil {
+				if err := os.WriteFile(filepath.Join(root, "diagnostics", "preserved"), []byte("sentinel"), 0600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -719,12 +719,24 @@ func TestGitLabPackerDiagnosticsPreserveUnownedTree(t *testing.T) {
 			if err := directory.Close(); err != nil {
 				t.Fatal(err)
 			}
+			if mode == "start-conflict" {
+				manifest := []byte(`{"schema":"nvkr.dev/build-materials/v2","materials":[]}` + "\n")
+				digest := fmt.Sprintf("sha256:%x", sha256.Sum256(manifest))
+				got, err := sink.start(t.Context(), "plan/test", manifest, digest)
+				if got != nil || code(err) != e.CodeImmutableViolation {
+					t.Fatalf("start conflict: got=%v error=%v, want nil and %s", got, err, e.CodeImmutableViolation)
+				}
+			}
 			if err := sink.CloseAndRemove(); err != nil {
 				t.Fatal(err)
 			}
-			if existing {
+			if mode != "unused" {
 				if _, err := os.Stat(filepath.Join(root, "diagnostics", "preserved")); err != nil {
 					t.Fatalf("removed unowned diagnostics: %v", err)
+				}
+				raw, err := os.ReadFile(filepath.Join(root, "diagnostics", "preserved"))
+				if err != nil || string(raw) != "sentinel" {
+					t.Fatalf("sentinel mutated: %q, error=%v", raw, err)
 				}
 			} else if _, err := os.Lstat(filepath.Join(root, "diagnostics")); !os.IsNotExist(err) {
 				t.Fatalf("unused sink created diagnostics: %v", err)
