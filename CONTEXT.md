@@ -490,10 +490,12 @@ baseline or test run. Lane none: unsigned and descriptive. Defined in
 _Avoid_: Artifact comparison, authored lifecycle object, complete host attestation, test verdict
 
 **Artifact comparison**:
-A descriptive comparison of a cluster observation with selected NVKR outputs and their evidence, under
-an explicit scope and comparison profile, distinct from the public Verification Policy. Reports produced/acquired
-identity, installation attribution and measured contents separately. Missing baselines or unsupported joins remain unverified; observations can
-still be useful without a comparison. Defined in ADR-29; no qualification, signing or release authority.
+A proposed, not implemented descriptive comparison of a cluster observation with selected NVKR outputs
+from a lifecycle-authenticated Release baseline. Requirements and scope are frozen before collection under
+a comparison profile distinct from the public Verification Policy. It reports produced/acquired identity,
+installation attribution and measured contents separately, with coverage for each requirement. Unsupported
+joins remain unverified; observations can still be useful without a comparison. Defined in ADR-29; no
+qualification, signing or release authority.
 _Avoid_: Cluster observation, verified installation from a version label, qualification receipt
 
 **Release authenticity**:
