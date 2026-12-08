@@ -1,15 +1,15 @@
 # ADR-33 — Release export
 
 - **Decision status:** Proposed
-- **Implementation maturity:** Items #1–#5 are implemented: rendering from Release facts, offline schema
+- **Implementation maturity:** Items #1–#6 and #8 are implemented: rendering from Release facts, offline schema
   validation, local previews, export-file declaration, pinning and Plan capture, canonical statements, an
-  unexported lifecycle signing call and local-file signature verification. Item #8 adds effective push Plan
-  capture, the hosted push operation and internal CLI leaf, and OCI inputs and bounded referrer discovery
-  for verification. The generated hosted release job (#6) is not implemented.
+  unexported lifecycle signing call and local-file signature verification, the generated hosted export job,
+  and effective push Plan capture, the hosted push operation and internal CLI leaf, and OCI inputs and bounded
+  referrer discovery for verification. The generated export job and the separate push job are contract-tested.
 - **Acceptance-test maturity:** Contract-tested only. Tests use fake runners and verifiers and an in-process
   registry for push, subject binding, referrers and tag fallback; opt-in pinned-cosign tests cover statement
   preservation and verification against a recorded upstream bundle. No
-  hosted keyless signing or end-to-end export acceptance Run has been recorded.
+  external hosted Run has exercised the generated export or push jobs yet.
 - **Deciders:** depohmel, njhensley
 - **Index:** ADR-33 in the consolidated NVKR ADR set. It is tracked in #605.
 - **Relates to:** ADR-01 (digest families), ADR-03 (coded errors), ADR-04 §5 (keyless signing and
