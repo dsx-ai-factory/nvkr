@@ -513,7 +513,7 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 			}
 		}
 		writeGitHubPermissions(&body, githubFinalizerPermissions(plan))
-		if len(plan.Exports) > 0 {
+		if len(githubHostedReleaseExports(plan)) > 0 {
 			fmt.Fprintln(&body, "    outputs:\n      release: ${{ steps.release-reference.outputs.reference }}")
 		}
 		fmt.Fprintln(&body, "    steps:")
@@ -532,7 +532,7 @@ func renderGitHubFlat(ctx context.Context, plan *Plan, validate bool) (*Generate
 			finalize += " --handoff " + githubQualificationHandoffPath
 		}
 		writeCatalogValidationStep(&body, plan, "Finalize Run and check completeness", "finalize-catalog", finalize)
-		if len(plan.Exports) > 0 {
+		if len(githubHostedReleaseExports(plan)) > 0 {
 			step := githubExportReferenceStep(plan)
 			fmt.Fprintf(&body, "      - name: %s\n        id: %s\n        run: %s\n", step.Name, step.ID, step.Run)
 		}

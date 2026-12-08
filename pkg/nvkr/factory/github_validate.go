@@ -166,7 +166,7 @@ func validateGitHubBundleFlat(ctx context.Context, plan *Plan, bundle *Generated
 			document.Jobs[id] = job
 		}
 	}
-	for _, export := range plan.Exports {
+	for _, export := range githubHostedReleaseExports(plan) {
 		id := githubExportJobID(export.Name)
 		want, err := githubExportJob(plan, export, actions)
 		if err != nil {
@@ -196,7 +196,7 @@ func validateGitHubBundleFlat(ctx context.Context, plan *Plan, bundle *Generated
 		job.Steps = job.Steps[1:]
 		document.Jobs[stage.ID] = job
 	}
-	if len(plan.Exports) > 0 {
+	if len(githubHostedReleaseExports(plan)) > 0 {
 		job := document.Jobs[githubFinalizerJobID]
 		found := -1
 		for i, step := range job.Steps {

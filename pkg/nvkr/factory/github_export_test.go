@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -165,6 +167,9 @@ func TestGitHubReleaseExportJobs(t *testing.T) {
 			}
 			for _, export := range plan.Exports {
 				job := doc.Jobs[githubExportJobID(export.Name)]
+				if len(job.Env) != 0 {
+					t.Fatal("export job exposes credentials to all steps")
+				}
 				if job.Environment != githubReleaseEnvironment || len(job.Needs) != 1 || job.Needs[0] != githubFinalizerJobID {
 					t.Fatalf("wrong export job: %+v", job)
 				}
@@ -186,6 +191,18 @@ func TestGitHubReleaseExportJobs(t *testing.T) {
 					t.Fatal("wrong export permissions")
 				}
 				for i, step := range job.Steps {
+					if step.Env["NVKR_CREDENTIAL"] != "" && step.Name != "Verify Release and sign export" && step.Name != "Push signed export" {
+						t.Fatal("registry credential reached export setup or upload")
+					}
+					if step.Name == "Verify Release and sign export" {
+						want := "${{ secrets.GITHUB_TOKEN }}"
+						if tc.scoped {
+							want = "${{ secrets.NVKR_REGISTRY_READ }}"
+						}
+						if step.Env["NVKR_CREDENTIAL"] != want {
+							t.Fatal("export verification lost its registry reader")
+						}
+					}
 					if strings.HasPrefix(step.Uses, "./") {
 						t.Fatal("private transfer action reached export job")
 					}
@@ -298,8 +315,6 @@ func TestGitHubReleaseExportRenderAdmission(t *testing.T) {
 		change       func(*Plan)
 	}{
 		{"GitLab", EngineGitLab, nil}, {"Tekton", EngineTekton, nil},
-		{"development", EngineGitHub, func(p *Plan) { p.Environment.GitHubDevelopment = true }},
-		{"build only", EngineGitHub, func(p *Plan) { p.Environment.Publication = nil }},
 		{"keyed", EngineGitHub, func(p *Plan) { p.Environment.Signing.Mode = "keyed" }},
 		{"dotted job name", EngineGitHub, func(p *Plan) { p.Exports[0].Name = "install.v1" }},
 		{"missing output reference", EngineGitHub, func(p *Plan) {
@@ -320,6 +335,268 @@ func TestGitHubReleaseExportRenderAdmission(t *testing.T) {
 				t.Fatal("refused export emitted a bundle")
 			}
 		})
+	}
+}
+
+func TestGitHubReleaseExportCaptureWithoutHostedJobs(t *testing.T) {
+	for _, development := range []bool{false, true} {
+		t.Run(fmt.Sprintf("development=%t", development), func(t *testing.T) {
+			root, base, _ := exportFactoryFixture(t)
+			base.GeneratorVersion = "test (deadbeef)"
+			base.Environment.GitHubDevelopment = development
+			plan := recompileExportFixture(t, root, base)
+			// Both capture and ordinary offline compilation retain the same bytes.
+			replayed, err := CompileAuthoredFiles(t.Context(), root, snapshotDefinition, snapshotEnvironment, plan.GeneratorVersion, CompileOptions{Exports: plan.Exports})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(replayed.Exports, base.Exports) || replayed.Exports[0].Push {
+				t.Fatal("compilation changed captures or enabled push")
+			}
+			bundle, err := Render(t.Context(), replayed, EngineGitHub)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := ValidateGitHubBundle(t.Context(), replayed, bundle); err != nil {
+				t.Fatal(err)
+			}
+			doc := decodeGitHubWorkflow(t, expandedGitHubWorkflow(t, bundle))
+			if _, exists := doc.Jobs[githubExportJobID("install")]; exists || len(doc.Jobs[githubFinalizerJobID].Outputs) != 0 || bytes.Contains(bundle.Files[bundle.WorkflowPath], []byte("release-reference")) {
+				t.Fatal("non-production publication emitted hosted export work")
+			}
+			// Calling the actual hosted-job emitter must still refuse this Plan.
+			assertFactoryErrorCode(t, AdmitHostedReleaseExport(replayed, "install"), e.CodeEngineCapability)
+			job, err := githubExportJob(replayed, replayed.Exports[0], testActionRefs(t, replayed))
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if !reflect.DeepEqual(job, githubJob{}) {
+				t.Fatal("refused hosted job returned partial output")
+			}
+			// Capturing exports does not add an export generation capability to
+			// other adapters, even when this GitHub bundle is build-only.
+			other, err := Render(t.Context(), replayed, EngineGitLab)
+			assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+			if other != nil {
+				t.Fatal("unsupported adapter emitted an export bundle")
+			}
+		})
+	}
+}
+
+func TestGitHubReleaseExportRuntimeInputs(t *testing.T) {
+	for _, mode := range []string{"runtime plan", "single source", "multiple sources"} {
+		t.Run(mode, func(t *testing.T) {
+			root, plan := publishingExportFixture(t)
+			plan.Environment.GitHubBundle, plan.Environment.GitHubRuntimePlan = "runtime-export", true
+			source := authored.GitHubRuntimeSource{Repository: "https://github.com/containerd/containerd", Ref: "refs/heads/main"}
+			switch mode {
+			case "single source":
+				plan.Environment.GitHubRuntimeSource = &source
+			case "multiple sources":
+				plan.Environment.GitHubRuntimeSources = []authored.GitHubRuntimeSource{source}
+			}
+			if mode == "single source" {
+				writeSnapshotFixtureDocument(t, root, snapshotEnvironment, plan.Environment)
+				var err error
+				plan, err = CompileAuthoredFiles(t.Context(), root, snapshotDefinition, snapshotEnvironment, plan.GeneratorVersion, CompileOptions{Exports: plan.Exports})
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				plan = recompileExportFixture(t, root, plan)
+			}
+			bundle, err := Render(t.Context(), plan, EngineGitHub)
+			if err != nil {
+				t.Fatal(err)
+			}
+			doc := decodeGitHubWorkflow(t, expandedGitHubWorkflow(t, bundle))
+			job := doc.Jobs[githubExportJobID("install")]
+			download, install, acquire, sign := -1, -1, -1, -1
+			for i, step := range job.Steps {
+				switch step.Name {
+				case "Download NVKR runtime inputs":
+					download = i
+					if step.Uses != plan.Actions["download-artifact"].Uses() || !reflect.DeepEqual(step.With, map[string]string{"name": "nvkr-runtime-inputs", "path": ".nvkr/runtime-inputs"}) || len(step.Env) != 0 {
+						t.Fatal("export does not restore the same-Run frozen inputs")
+					}
+				case "Install NVKR runtime inputs":
+					install = i
+					if step.Run != "./nvkr-exec factory github install-stage-runtime-inputs --plan "+shellQuote(bundle.PlanPath) || len(step.Env) != 0 {
+						t.Fatal("export does not use stage input admission")
+					}
+				case "Acquire pinned cosign":
+					acquire = i
+				case "Verify Release and sign export":
+					sign = i
+				}
+			}
+			if download < 0 || install != download+1 || acquire != install+1 || sign != acquire+1 {
+				t.Fatal("export uses the Plan before installing frozen inputs")
+			}
+			// The semantic validator must detect missing or bypassed installation.
+			for _, missing := range []bool{false, true} {
+				changed := *bundle
+				changed.Files = maps.Clone(bundle.Files)
+				var document yamlv3.Node
+				if err := yamlv3.Unmarshal(changed.Files[changed.WorkflowPath], &document); err != nil {
+					t.Fatal(err)
+				}
+				steps := githubYAMLField(githubYAMLField(githubYAMLField(document.Content[0], "jobs"), githubExportJobID("install")), "steps")
+				if missing {
+					steps.Content = append(steps.Content[:install:install], steps.Content[install+1:]...)
+				} else {
+					githubYAMLSet(steps.Content[install], "run", githubYAMLString(":"))
+				}
+				changed.Files[changed.WorkflowPath], err = encodeGitHubYAML(&document)
+				if err != nil {
+					t.Fatal(err)
+				}
+				changed.WorkflowDigest = pipeline.FileDigest(changed.Files[changed.WorkflowPath])
+				assertFactoryErrorCode(t, ValidateGitHubBundle(t.Context(), plan, &changed), e.CodeEngineCapability)
+			}
+		})
+	}
+}
+
+func TestGitHubReleaseExportPushPrivatePinSetCredentials(t *testing.T) {
+	_, plan := publishingExportFixture(t)
+	const source = "https://github.com/example/private-pins"
+	plan.CatalogSnapshot.Sources["private-pins"] = catalog.Source{Repo: source, PinSet: &catalog.PinSet{}}
+	plan.Environment.SourceAccess = map[string]authored.SourceAccess{source: {Mirror: source, CredentialRef: "github:PRIVATE_PINS_READ"}}
+	job, err := githubExportJob(plan, plan.Exports[0], testActionRefs(t, plan))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range job.Steps {
+		if step.Name != "Push signed export" {
+			for key := range step.Env {
+				if strings.HasPrefix(key, "NVKR_PIN_SOURCE_TOKEN_") || strings.HasPrefix(key, "GIT_CONFIG_") {
+					t.Fatal("catalog credential escaped the push step")
+				}
+			}
+			continue
+		}
+		if step.Env["NVKR_PIN_SOURCE_TOKEN_0"] != "${{ secrets.PRIVATE_PINS_READ }}" {
+			t.Fatal("push cannot revalidate its private pin set")
+		}
+		for _, token := range []string{"", "synthetic-private-source-token"} {
+			t.Run(fmt.Sprintf("empty=%t", token == ""), func(t *testing.T) {
+				root := t.TempDir()
+				// Exercise the generated shell and Git's actual scoped credential
+				// helper at the command boundary, without contacting a private server.
+				writeSnapshotFixtureFile(t, root, "nvkr-exec", []byte("#!/bin/sh\nset -eu\ntest \"$1 $2 $3\" = 'factory github release-export-push'\nprintf 'url="+source+"\\n\\n' | git credential fill\n"))
+				if err := os.Chmod(filepath.Join(root, "nvkr-exec"), 0700); err != nil {
+					t.Fatal(err)
+				}
+				cmd := exec.CommandContext(t.Context(), "sh", "-c", step.Run)
+				cmd.Dir = root
+				for _, entry := range os.Environ() {
+					if !strings.HasPrefix(entry, "GIT_") && !strings.HasPrefix(entry, "NVKR_") {
+						cmd.Env = append(cmd.Env, entry)
+					}
+				}
+				for key, value := range step.Env {
+					if strings.Contains(value, "${{") {
+						value = "synthetic-unused"
+					}
+					if key == "NVKR_PIN_SOURCE_TOKEN_0" {
+						value = token
+					}
+					cmd.Env = append(cmd.Env, key+"="+value)
+				}
+				raw, err := cmd.CombinedOutput()
+				if token == "" {
+					if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 20 || !bytes.Contains(raw, []byte("NVKR-E-FETCH-FAILED")) || bytes.Contains(raw, []byte("password=")) {
+						t.Fatalf("empty credential reached push: %v: %s", err, raw)
+					}
+				} else if err != nil || !bytes.Contains(raw, []byte("password="+token)) {
+					t.Fatalf("private pin-set credential did not reach Git: %v: %s", err, raw)
+				}
+			})
+		}
+	}
+}
+
+func TestGitHubReleaseExportAnonymousPush(t *testing.T) {
+	root, plan := publishingExportFixture(t)
+	plan.Environment.Publication.RepositoryPrefix = "registry.example.test/product"
+	plan.Environment.Publication.CredentialRef = ""
+	plan.Environment.Publication.Anonymous = true
+	plan = recompileExportFixture(t, root, plan)
+	bundle, err := Render(t.Context(), plan, EngineGitHub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateGitHubBundle(t.Context(), plan, bundle); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGitHubReleaseExportInstallsFrozenSourcePlan(t *testing.T) {
+	root, baseline := publishingExportFixture(t)
+	baseline.Environment.GitHubBundle, baseline.Environment.GitHubRuntimePlan = "frozen-export", true
+	const source = "https://github.com/containerd/containerd"
+	baseline.Environment.GitHubRuntimeSources = []authored.GitHubRuntimeSource{{Repository: source, Ref: "refs/heads/main"}}
+	baseline = recompileExportFixture(t, root, baseline)
+	writeGitHubRuntimeBaseline(t, root, baseline)
+	exportRoot := copyGitHubRuntimeRoot(t, root)
+
+	// Resolve an actual Git commit through the normal dispatch-freeze entry point.
+	// This repository is a disposable upstream fixture, outside the worktree.
+	repository := t.TempDir()
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "url."+repository+".insteadOf")
+	t.Setenv("GIT_CONFIG_VALUE_0", source)
+	for _, args := range [][]string{
+		{"init", "--template=", "-q", "-b", "main"},
+		{"-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "dispatch source"},
+	} {
+		if raw, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", repository}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("upstream fixture: %v: %s", err, raw)
+		}
+	}
+	frozen, err := FreezeRuntimeSources(t.Context(), root, snapshotDefinition, snapshotEnvironment, baseline.GeneratorVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := baseline.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := frozen.Digest()
+	if err != nil || want == before || frozen.RuntimeInputs == nil {
+		t.Fatalf("dispatch did not freeze a different Plan: %v", err)
+	}
+	// The dispatch bootstrap installs its generated candidate before exporting
+	// the same-Run carrier, as lifecycle.GenerateRuntimeFiles does.
+	if err := PrepareGitHubRuntimeBundle(t.Context(), frozen, root, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := StageGitHubRuntimeInputs(t.Context(), frozen, root); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"plan.json", "manifest.json"} {
+		raw, err := os.ReadFile(filepath.Join(root, githubRuntimeExportDirectory, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeSnapshotFixtureFile(t, exportRoot, githubRuntimeInputDirectory+"/"+name, raw)
+	}
+	// This is the owner invoked by the generated export job before run-node and
+	// release-export. It must install the publisher's Plan, including its snapshot.
+	if err := InstallGitHubStageRuntimeInputs(t.Context(), baseline, exportRoot); err != nil {
+		t.Fatal(err)
+	}
+	installed, err := LoadPlanContext(t.Context(), filepath.Join(exportRoot, githubLayoutFor(baseline).planPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyPlanDigest(installed, want); err != nil {
+		t.Fatal(err)
+	}
+	if err := admitGitHubPlan(t.Context(), installed); err != nil {
+		t.Fatal("frozen export Plan must pass execution admission", err)
 	}
 }
 

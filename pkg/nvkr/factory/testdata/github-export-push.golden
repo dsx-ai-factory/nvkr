@@ -1139,9 +1139,6 @@ jobs:
             printf 'This summary is diagnostic; the Run record carries the completeness result.\n'
           } >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
   nvkr-export-install:
-    env:
-      NVKR_CREDENTIAL: ${{ secrets.GITHUB_TOKEN }}
-      NVKR_REGISTRY_USER: ${{ github.actor }}
     environment: nvkr-release
     if: ${{ needs.nvkr-lifecycle-run.result == 'success' && github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     name: 'Export Release: install'
@@ -1234,6 +1231,8 @@ jobs:
       - name: Acquire pinned cosign
         run: ./nvkr-exec factory github run-node --plan .github/nvkr-run/plan.json --node tool/cosign
       - env:
+          NVKR_CREDENTIAL: ${{ secrets.GITHUB_TOKEN }}
+          NVKR_REGISTRY_USER: ${{ github.actor }}
           REFERENCE: ${{ needs.nvkr-lifecycle-run.outputs.release }}
         name: Verify Release and sign export
         run: ./nvkr-exec factory github release-export --definition config/definition.json --environment config/environment.json --plan .github/nvkr-run/plan.json --export install --reference "$REFERENCE" --out nvkr-export/install
@@ -1252,7 +1251,9 @@ jobs:
           NVKR_CREDENTIAL: ${{ secrets.GITHUB_TOKEN }}
           NVKR_REGISTRY_USER: ${{ github.actor }}
         name: Push signed export
-        run: ./nvkr-exec factory github release-export-push --definition config/definition.json --environment config/environment.json --plan .github/nvkr-run/plan.json --export install --dir nvkr-export/install
+        run: |-
+          set -eu
+          ./nvkr-exec factory github release-export-push --definition config/definition.json --environment config/environment.json --plan .github/nvkr-run/plan.json --export install --dir nvkr-export/install
     timeout-minutes: 120
 env:
   NVKR_CI_STORAGE_READ_USER: ${{ vars.NVKR_CI_STORAGE_READ_USER }}

@@ -96,7 +96,7 @@ func githubNeedsForPlan(ctx context.Context, plan *Plan) (*githubNeedsProjection
 			return nil, err
 		}
 	}
-	for _, export := range plan.Exports {
+	for _, export := range githubHostedReleaseExports(plan) {
 		id := githubExportJobID(export.Name)
 		if _, exists := full[id]; exists {
 			return nil, e.New(e.CodeEngineCapability, "export job collides with execution job %q", id)

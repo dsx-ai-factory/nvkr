@@ -34,7 +34,7 @@ func admitGitHubNeeds(ctx context.Context, plan *Plan, document *githubWorkflowD
 			}
 			continue
 		}
-		if id == githubFinalizerJobID && len(plan.Exports) > 0 {
+		if id == githubFinalizerJobID && len(githubHostedReleaseExports(plan)) > 0 {
 			if !reflect.DeepEqual(job.Outputs, githubExportOutputs()) {
 				return e.New(e.CodeEngineCapability, "finalizer changes export reference output")
 			}

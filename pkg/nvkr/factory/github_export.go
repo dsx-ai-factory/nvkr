@@ -23,6 +23,15 @@ func githubExportOutputs() map[string]string {
 	return map[string]string{"release": "${{ steps.release-reference.outputs.reference }}"}
 }
 
+// Captures remain compile inputs in build-only and development bundles. Only
+// production publication emits the hosted signing jobs (ADR-33 sections 2–4).
+func githubHostedReleaseExports(plan *Plan) []ExportPlan {
+	if plan == nil || plan.Environment.Publication == nil || plan.Environment.GitHubDevelopment {
+		return nil
+	}
+	return plan.Exports
+}
+
 func admitReleaseExports(plan *Plan, engine string) error {
 	if plan == nil || len(plan.Exports) == 0 {
 		return nil
@@ -30,7 +39,7 @@ func admitReleaseExports(plan *Plan, engine string) error {
 	if engine != EngineGitHub {
 		return e.New(e.CodeEngineCapability, "release exports require GitHub generation")
 	}
-	for _, export := range plan.Exports {
+	for _, export := range githubHostedReleaseExports(plan) {
 		if err := AdmitHostedReleaseExport(plan, export.Name); err != nil {
 			return err
 		}
@@ -99,6 +108,9 @@ func githubExportCommand(plan *Plan, operation, name string) string {
 }
 
 func githubExportJob(plan *Plan, export ExportPlan, actions githubActionRefs) (githubJob, error) {
+	if err := AdmitHostedReleaseExport(plan, export.Name); err != nil {
+		return githubJob{}, err
+	}
 	reader, err := githubRegistryEnvironment(plan, NodeVerifyPublication, "release")
 	if err != nil {
 		return githubJob{}, err
@@ -125,19 +137,31 @@ func githubExportJob(plan *Plan, export ExportPlan, actions githubActionRefs) (g
 	if runner == "" {
 		return githubJob{}, e.New(e.CodeEngineCapability, "export requires a pinned cosign acquisition route")
 	}
+	if reader == nil {
+		reader = map[string]string{}
+	}
+	reader["REFERENCE"] = "${{ needs.nvkr-lifecycle-run.outputs.release }}"
 	job := githubJob{Name: "Export Release: " + export.Name, RunsOn: runner, TimeoutMinutes: githubFinalizerTimeoutMinutes(plan),
 		Environment: githubReleaseEnvironment, Needs: []string{githubFinalizerJobID},
 		If:          "${{ needs.nvkr-lifecycle-run.result == 'success' && " + githubDispatchCondition(plan) + " }}",
-		Permissions: githubExportPermissions(plan, export), Env: reader,
+		Permissions: githubExportPermissions(plan, export),
 		Steps: []githubStep{
 			{Name: "Check out workflow source", Uses: actions.Checkout, With: map[string]string{"persist-credentials": "false"}},
 			{Name: "Provision the pinned Go bootstrap", Uses: actions.SetupGo, With: map[string]string{key: value, "cache": "false"}},
 			{Name: "Build export helper", Env: map[string]string{"GOTOOLCHAIN": "local"}, Run: githubCIBootstrapBuildCommand(linker, release) + "\ncp .nvkr/ci-bootstrap/nvkr-exec ./nvkr-exec"},
-			{Name: "Acquire pinned cosign", Run: githubRunnerCommand(plan, "run-node", "node", "tool/"+plan.Definition.CosignTool)},
-			{Name: "Verify Release and sign export", Env: map[string]string{"REFERENCE": "${{ needs.nvkr-lifecycle-run.outputs.release }}"}, Run: githubExportCommand(plan, "release-export", export.Name) + " --reference \"$REFERENCE\" --out " + shellQuote("nvkr-export/"+export.Name)},
-			{Name: "Upload signed export", ID: githubExportUploadID, Uses: actions.Upload, With: map[string]string{"name": "nvkr-export-" + export.Name + "-${{ github.run_attempt }}", "path": githubExportUploadPaths(export.Name), "if-no-files-found": "error", "retention-days": "7"}},
 		},
 	}
+	if plan.Environment.GitHubRuntimePlan {
+		job.Steps = append(job.Steps,
+			githubStep{Name: "Download NVKR runtime inputs", Uses: actions.Download, With: map[string]string{"name": githubRuntimeInputsArtifact, "path": githubRuntimeInputDirectory}},
+			githubStep{Name: "Install NVKR runtime inputs", Run: "./nvkr-exec factory github install-stage-runtime-inputs --plan " + shellQuote(githubLayoutFor(plan).planPath)},
+		)
+	}
+	job.Steps = append(job.Steps,
+		githubStep{Name: "Acquire pinned cosign", Run: githubRunnerCommand(plan, "run-node", "node", "tool/"+plan.Definition.CosignTool)},
+		githubStep{Name: "Verify Release and sign export", Env: reader, Run: githubExportCommand(plan, "release-export", export.Name) + " --reference \"$REFERENCE\" --out " + shellQuote("nvkr-export/"+export.Name)},
+		githubStep{Name: "Upload signed export", ID: githubExportUploadID, Uses: actions.Upload, With: map[string]string{"name": "nvkr-export-" + export.Name + "-${{ github.run_attempt }}", "path": githubExportUploadPaths(export.Name), "if-no-files-found": "error", "retention-days": "7"}},
+	)
 	if check, err := githubPlatformCheck(plan, runner); err != nil {
 		return githubJob{}, err
 	} else if check != "" {
@@ -154,18 +178,26 @@ func githubExportJob(plan *Plan, export ExportPlan, actions githubActionRefs) (g
 			}
 			writer[githubRepositoryTokenEnv] = token
 		}
-		job.Steps = append(job.Steps, githubStep{Name: "Push signed export", Env: writer, Run: githubExportCommand(plan, "release-export-push", export.Name) + " --dir " + shellQuote("nvkr-export/"+export.Name)})
+		catalogSource := githubCatalogSourceEnvironment(plan)
+		if writer == nil && len(catalogSource) != 0 {
+			writer = map[string]string{}
+		}
+		for key, value := range catalogSource {
+			writer[key] = value
+		}
+		command := githubExportCommand(plan, "release-export-push", export.Name) + " --dir " + shellQuote("nvkr-export/"+export.Name)
+		job.Steps = append(job.Steps, githubStep{Name: "Push signed export", Env: writer, Run: githubCatalogSourceCommand(writer, command)})
 	}
 	return job, nil
 }
 
 func appendGitHubExports(plan *Plan, workflow []byte, actions githubActionRefs) ([]byte, error) {
-	if len(plan.Exports) == 0 {
+	if len(githubHostedReleaseExports(plan)) == 0 {
 		return workflow, nil
 	}
 	var out bytes.Buffer
 	out.Write(workflow)
-	for _, export := range plan.Exports {
+	for _, export := range githubHostedReleaseExports(plan) {
 		job, err := githubExportJob(plan, export, actions)
 		if err != nil {
 			return nil, err
@@ -194,7 +226,7 @@ func WriteGitHubReleaseExportReference(ctx context.Context, plan *Plan, output s
 	if err := admitReleaseExports(plan, EngineGitHub); err != nil {
 		return err
 	}
-	if len(plan.Exports) == 0 {
+	if len(githubHostedReleaseExports(plan)) == 0 {
 		return e.New(e.CodeEngineCapability, "Plan has no release exports")
 	}
 	for _, artifact := range plan.Graph.Artifacts {
@@ -222,7 +254,7 @@ func WriteGitHubReleaseExportReference(ctx context.Context, plan *Plan, output s
 }
 
 func isGitHubExportJob(plan *Plan, id string) bool {
-	for _, export := range plan.Exports {
+	for _, export := range githubHostedReleaseExports(plan) {
 		if id == githubExportJobID(export.Name) {
 			return true
 		}
@@ -234,7 +266,7 @@ func isGitHubExportJob(plan *Plan, id string) bool {
 func githubExportTransferExemptions(plan *Plan, document *yamlv3.Node) map[*yamlv3.Node]bool {
 	result := map[*yamlv3.Node]bool{}
 	jobs := githubYAMLField(document.Content[0], "jobs")
-	for _, export := range plan.Exports {
+	for _, export := range githubHostedReleaseExports(plan) {
 		job := githubYAMLField(jobs, githubExportJobID(export.Name))
 		if job == nil {
 			continue
