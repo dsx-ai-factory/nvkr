@@ -75,7 +75,7 @@ records source availability and remaining gaps.
 | Refresh native pipeline Packer and inspector images, review exceptions, or roll back pins | [Toolchain maintenance](toolchain-maintenance.md) |
 | Chart slots, image outputs, and registry-independent bytes | [Declarative Helm bindings](declarative-helm-bindings.md) |
 | Software inventories and their exact subjects/stages | [Dependency SBOMs](dependency-sboms.md) |
-| Discover and explicitly select provisional CLI validators | [CLI artifact testing](artifact-testing.md#run-locally) |
+| Discover, select and run CLI validators against a Run | [CLI artifact testing](artifact-testing.md#run-locally) |
 | External test output descriptions and configured diagnostic checks | [External test output contract](external-test-output-contract.md) |
 | Bounded guest capture format and acquisition ownership | [OS acquisition contract](nvke-os-acquisition-contract.md) |
 | Optional live-owner disk inspection and material observations | [OS live inspection](nvke-os-live-inspection.md) |
@@ -108,8 +108,7 @@ remains only a comparison fixture.
 
 [ADR-24: imported validator catalog](adr/0024-imported-validator-catalog.md) defines registered container
 commands discovered by repository and suite group, their selection, binding to a completed Run, test
-environments and results, including their diagnostic and evidence limits. The provisional local-plan CLI
-slice implements catalog discovery and versioned-profile execution until it migrates to that model.
+environments and results, including their diagnostic and evidence limits.
 
 [ADR-26: Definition composition](adr/0026-definition-composition.md) designs composite Definitions
 that release several digest-pinned Definitions as one Release, with a worked NVKE four-family example and

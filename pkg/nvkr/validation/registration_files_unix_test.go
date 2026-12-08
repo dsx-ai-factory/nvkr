@@ -82,3 +82,24 @@ func TestRegistrationsRefuseSymlinkedRoot(t *testing.T) {
 		}
 	}
 }
+
+// A hard-linked registration is an ordinary file and is loaded: only
+// symbolic links and special files are refused.
+func TestRegistrationsAcceptHardLinks(t *testing.T) {
+	root := registrationFixture(t)
+	path := filepath.Join(root, "nvke/nvkectl/contract.yaml")
+	original := filepath.Join(filepath.Dir(root), "contract-original.yaml")
+	if err := os.Rename(path, original); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(original, path); err != nil {
+		t.Skipf("hard links unavailable here: %v", err)
+	}
+	registrations, err := LoadRegistrations(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, loaded := registrations.entries["nvke/nvkectl/contract"]; !loaded {
+		t.Fatal("the hard-linked registration was not loaded")
+	}
+}
