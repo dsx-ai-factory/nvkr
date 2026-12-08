@@ -156,6 +156,25 @@ type document struct {
 	} `json:"contexts"`
 }
 
+// Connection is the transport data projected from the narrow kubeconfig schema.
+// Callers must admit the bytes before using this description as authority.
+type Connection struct {
+	Server, CA, TLSName, Token, Certificate, Key string
+}
+
+// ProjectConnection decodes the transport fields using the profile's schema.
+func ProjectConnection(raw []byte) (Connection, error) {
+	var config document
+	if err := yaml.UnmarshalStrict(raw, &config); err != nil {
+		return Connection{}, err
+	}
+	if len(config.Clusters) != 1 || len(config.Users) != 1 {
+		return Connection{}, ErrContext
+	}
+	c, u := config.Clusters[0].Cluster, config.Users[0].User
+	return Connection{Server: c.Server, CA: c.CA, TLSName: c.TLSName, Token: u.Token, Certificate: u.Certificate, Key: u.Key}, nil
+}
+
 // Kubeconfig syntax is owned by the established sigs.k8s.io/yaml decoder.
 // This deliberately narrow profile admits only self-contained static
 // credentials; client-go owns connection semantics.

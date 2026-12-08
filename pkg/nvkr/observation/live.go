@@ -16,6 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/credentialenv"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/kubeprofile"
 )
 
@@ -271,9 +272,7 @@ func admitLiveEnvironment(env []string) error {
 			strings.HasPrefix(name, "COSIGN_"), strings.HasPrefix(name, "SIGSTORE_"), strings.HasPrefix(name, "TUF_"),
 			name == "ACTIONS_ID_TOKEN_REQUEST_URL", name == "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
 			name == "NVKR_CI_STORAGE_TOKEN", name == "NVKR_CI_STORAGE_USER",
-			name == "NVKR_GITHUB_TOKEN", name == "NVKR_REGISTRY_PASSWORD", name == "NVKR_REGISTRY_USER",
-			strings.HasPrefix(name, "NVKR_PIN_SOURCE_TOKEN_"),
-			name == "NVKR_CREDENTIAL", name == "GITHUB_TOKEN", name == "GH_TOKEN", name == "DOCKER_CONFIG", name == "REGISTRY_AUTH_FILE":
+			name == "NVKR_GITHUB_TOKEN", name == "NVKR_REGISTRY_PASSWORD", credentialenv.Common(name):
 			return e.New(e.CodeEngineCapability, "observation: ambient proxy, Kubernetes overrides or signing/publication credentials are present")
 		}
 	}

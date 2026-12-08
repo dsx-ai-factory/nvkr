@@ -30,44 +30,11 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/util/flowcontrol"
 	"k8s.io/klog/v2"
-	"sigs.k8s.io/yaml"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/kubeprofile"
 )
-
-// liveKubeconfig mirrors kubeprofile's narrow schema. Only admitted bytes reach it.
-// sigs.k8s.io/yaml owns strict kubeconfig decoding, not clientcmd or ambient state.
-type liveKubeconfig struct {
-	APIVersion  string          `json:"apiVersion"`
-	Kind        string          `json:"kind"`
-	Current     string          `json:"current-context"`
-	Preferences json.RawMessage `json:"preferences"`
-	Clusters    []struct {
-		Name    string `json:"name"`
-		Cluster struct {
-			Server  string `json:"server"`
-			CA      string `json:"certificate-authority-data"`
-			TLSName string `json:"tls-server-name"`
-		} `json:"cluster"`
-	} `json:"clusters"`
-	Users []struct {
-		Name string `json:"name"`
-		User struct {
-			Token       string `json:"token"`
-			Certificate string `json:"client-certificate-data"`
-			Key         string `json:"client-key-data"`
-		} `json:"user"`
-	} `json:"users"`
-	Contexts []struct {
-		Name    string `json:"name"`
-		Context struct {
-			Cluster   string `json:"cluster"`
-			User      string `json:"user"`
-			Namespace string `json:"namespace"`
-		} `json:"context"`
-	} `json:"contexts"`
-}
 
 type liveClient struct {
 	rest      *rest.RESTClient
@@ -86,14 +53,11 @@ func newLiveClient(raw []byte, scope LiveScope, budgets LiveBudgets) (*liveClien
 	invalid := func() (*liveClient, error) {
 		return nil, e.New(e.CodeVerifyFailed, "observation: unusable admitted Kubernetes TLS configuration")
 	}
-	var config liveKubeconfig
-	if err := yaml.UnmarshalStrict(raw, &config); err != nil {
+	config, err := kubeprofile.ProjectConnection(raw)
+	if err != nil {
 		return invalid()
 	}
-	if len(config.Clusters) != 1 || len(config.Users) != 1 {
-		return invalid()
-	}
-	cluster, user := config.Clusters[0].Cluster, config.Users[0].User
+	cluster, user := config, config
 	target, err := url.Parse(cluster.Server)
 	if err != nil || target.Scheme != "https" || target.Hostname() == "" || target.User != nil || target.RawQuery != "" || target.ForceQuery || target.Fragment != "" || strings.Contains(cluster.Server, "#") || !liveSafePath(target) {
 		return invalid()
