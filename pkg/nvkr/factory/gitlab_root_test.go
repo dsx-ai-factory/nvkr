@@ -46,6 +46,12 @@ func TestGitLabBridgeRoot(t *testing.T) {
 		{"unrelated extends aliases", gitlabTestBridgeRoot + "names: &names [.safe]\nname: &name .safe\njob: {extends: *names}\nother: {extends: [*name]}\n", ""},
 		{"local include", strings.Replace(gitlabTestBridgeRoot, "include: .gitlab/nvkr-run/pipeline.yml", "include: [{local: .gitlab/nvkr-run/pipeline.yml}]", 1), ""},
 		{"declared test omitted stage", "stages: [build, test]\n" + gitlabTestBridgeRoot, ""},
+		{"literal stages list", "stages: [.stage-list, test]\n" + gitlabTestBridgeRoot, ""},
+		{"reference stages list", "stages: !reference [.stage-list, test]\n" + gitlabTestBridgeRoot, "stages must be a sequence"},
+		{"reference stage element", "stages: [test, !reference [.stage-list, stages]]\n" + gitlabTestBridgeRoot, "stages must be a sequence"},
+		{"reference scalar stage element", "stages: [!reference test]\n" + gitlabTestBridgeRoot, "stages must be a sequence"},
+		{"custom tagged stages list", "stages: !custom [test]\n" + gitlabTestBridgeRoot, "stages must be a sequence"},
+		{"custom tagged stage element", "stages: [!custom test]\n" + gitlabTestBridgeRoot, "stages must be a sequence"},
 		{"declared explicit member", "stages: [custom]\n" + gitlabTestBridgeRoot + "  stage: custom\n", ""},
 		{"if and when rules", gitlabTestBridgeRoot + "  rules:\n    - if: '$CI_COMMIT_BRANCH'\n      when: on_success\n    - when: never\n", ""},
 		{"unrelated operator jobs", gitlabTestBridgeRoot + `.base: &base

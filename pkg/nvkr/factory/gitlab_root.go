@@ -442,7 +442,7 @@ func validateGitLabBridge(bridge, stages *yaml.Node) error {
 	}
 	declared := []string{".pre", "build", "test", "deploy", ".post"}
 	if stages != nil {
-		if stages.Kind != yaml.SequenceNode {
+		if stages.Kind != yaml.SequenceNode || stages.Tag != "!!seq" {
 			return gitlabRootError("stages must be a sequence of non-empty strings")
 		}
 		declared = nil
