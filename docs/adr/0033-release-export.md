@@ -1,13 +1,13 @@
 # ADR-33 — Release export
 
 - **Decision status:** Proposed
-- **Implementation maturity:** Rendering from Release facts, offline schema validation, local previews,
-  canonical export statements, an unexported lifecycle signing call and local-file signature verification
-  exist. Contract tests use fake runners; opt-in pinned-cosign tests cover statement preservation and
-  verification against a recorded upstream bundle. No hosted export job, registry export push or discovery
-  is implemented. No external export Run has exercised this flow.
-- **Acceptance-test maturity:** Contract tests and opt-in tool interoperation tests exist; no hosted
-  keyless signing or end-to-end export acceptance Run has been recorded.
+- **Implementation maturity:** Items #1–#5 are implemented: rendering from Release facts, offline schema
+  validation, local previews, export-file declaration, pinning and Plan capture, canonical statements, an
+  unexported lifecycle signing call and local-file signature verification. The hosted release job (#6),
+  registry push (#8) and registry discovery are not implemented.
+- **Acceptance-test maturity:** Contract-tested only. Tests use fake runners and verifiers; opt-in
+  pinned-cosign tests cover statement preservation and verification against a recorded upstream bundle. No
+  hosted keyless signing or end-to-end export acceptance Run has been recorded.
 - **Deciders:** depohmel, njhensley
 - **Index:** ADR-33 in the consolidated NVKR ADR set. It is tracked in #605.
 - **Relates to:** ADR-01 (digest families), ADR-03 (coded errors), ADR-04 §5 (keyless signing and
@@ -121,11 +121,16 @@ template has no conditions, so a seed-only manifest and a seed-plus-site manifes
 
 ### 3. The consumer owns the spec and the schema
 
-The consumer publishes the spec and the schema in its own repository. One new lock entry type,
-`export-file/v1`, records a file's source, commit, path and SHA-256 in `pins.lock.yaml`. The spec and the
-schema each get an entry. The lock entry for the schema records its dialect. Only one dialect is admitted in
-v1, chosen to match what NVKE publishes. Resolution is offline, and a remote `$ref` is refused. NVKE
-publishing a pinnable schema is a dependency for acceptance.
+The consumer publishes the spec and the schema in its own repository and declares both in the root catalog's
+`registry.yaml`. Catalog pin and bump resolve each file at its source's pinned commit and record an
+`export-file/v1` entry in `pins.lock.yaml` (ADR-22). The schema declares its dialect in `$schema`; the lock
+has no dialect field. Compilation admits only JSON Schema 2020-12 in v1. Schema resolution is offline, and a
+remote `$ref` is refused. NVKE publishing a pinnable schema is a dependency for acceptance.
+
+The Plan records each file's metadata and bytes. A writing `run generate`, including one using
+`--qualification-policy`, fetches the files; `--check` and every other compile reuse committed captures
+without fetching. A Definition with `exports` under the built-in local build-only policy is refused with
+`NVKR-E-ENGINE-CAPABILITY` because that policy has no generated bundle to reuse.
 
 Schema validation uses `github.com/santhosh-tekuri/jsonschema/v6` v6.0.3 (Apache-2.0) with its default
 Go `regexp` engine and a deny-all loader for external schemas.
@@ -145,7 +150,8 @@ NVKR writes nothing unless all of these pass.
 The same Release and spec always give the same bytes. Errors use existing codes. A bad spec, an unknown path,
 a literal location or digest that isn't a Release output, or a schema failure is `NVKR-E-INVALID-CATALOG`.
 That code is documented as a failed schema or consistency check, which covers both the spec and the filled
-file. A missing output is `NVKR-E-RELEASE-INCOMPLETE`. Schema bytes that don't match the pin are
+file. A missing output is `NVKR-E-RELEASE-INCOMPLETE`. Committed capture bytes that no longer match the lock
+are `NVKR-E-PIPELINE-DRIFT`; fetched source bytes that do not match the pinned SHA-256 are
 `NVKR-E-FETCH-FAILED`.
 
 ### 4. CI signs the file after publish and pushes it by default
@@ -180,7 +186,7 @@ SBOM attachments to their output this way (`pkg/nvkr/delivery/layout.go`). The r
 as a referrer of the file, so the file reference alone finds it. Each re-run adds another bundle for the same
 file. The push keeps go-containerregistry's referrers tag fallback on. The `sha256-<hex>` fallback tag is
 only an index. Verify selects by the file digest and trusts only a bundle that passes the signer check.
-The GHCR acceptance run confirms that the push and lookup work.
+A GHCR acceptance run must confirm that the push and lookup work.
 
 The step prints both references as `oci://<repository>@sha256:<hex>` and writes them to the Run's job summary.
 The NVKR Run record is already final, so they are not added to it. NVKE's `manifestRef` points at the file
@@ -335,14 +341,12 @@ output is unverified. Neither signs. `release export` without `--spec` keeps tod
 
 ## Follow-ups
 
-Tracked in #605: render/validate, local preview, canonical statements, the private signing call and
-local-file verify are implemented to the maturity described above. Definition and pins, registry inputs
-and discovery, default push and the CI job remain follow-ups. The push adds `exports` to the output names
-the Plan refuses.
+Tracked in #605: the hosted release job, registry inputs and discovery, and default registry push remain
+follow-ups. The push adds `exports` to the output names the Plan refuses.
 
 - Show the required export repository in the Plan or `run generate` output so the deployer can create the
   package before the first Run.
 
-At acceptance, update ADR-01 (the `nvkr.release-export` family and predicate row), ADR-17 (the
-`release export verify` leaf), ADR-22 (the `export-file/v1` lock entry type), ADR-18 §8 (the export job
-profile) and ADR-20 §2 (the `exports/<name>` repository).
+ADR-22 already owns the registry declaration and `export-file/v1` lock entry. At acceptance, update ADR-01
+(the `nvkr.release-export` family and predicate row), ADR-17 (the `release export verify` leaf), ADR-18 §8
+(the export job profile) and ADR-20 §2 (the `exports/<name>` repository).

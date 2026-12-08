@@ -658,9 +658,11 @@ Everything else is copied as written, and `{$literal: <value>}` marks a delibera
 filled file against the consumer's pinned schema and signs it in CI after publish. The signed file and its bundle
 are pushed to the registry by digest by default. An export can opt out. The consumer owns the spec,
 the schema and what each field means. An export isn't a Release output, a Release member or a public
-object. Rendering, local previews, canonical statements, a private signing call and local-file signature
-verification are implemented and contract-tested. Hosted signing, registry push and discovery remain deferred;
-no external export acceptance Run has been recorded. Proposed in [ADR-33](docs/adr/0033-release-export.md).
+object. The spec and schema are declared in the catalog registry, pinned with their source and captured in the
+Plan. Rendering, local previews, canonical statements, a private signing call and local-file signature
+verification are implemented and contract-tested. The hosted release job, registry push and discovery are not
+implemented; no external export acceptance Run has been recorded. Proposed in
+[ADR-33](docs/adr/0033-release-export.md).
 _Avoid_: Install manifest generator, deployment plan, seventh public object
 
 **Lifecycle status**:

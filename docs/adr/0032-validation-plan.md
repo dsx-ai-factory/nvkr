@@ -1,10 +1,12 @@
 # ADR-32 — Validation plan for a published release
 
 - **Decision status:** Proposed (pending named-decider ratification)
-- **Implementation maturity:** Under review in the validation plan pull requests and not on `main`. Nothing here
-  is implemented until they merge, and no executor or workflow consumes a plan.
-- **Acceptance-test maturity:** None claimed. The change under review is contract-tested against fixtures and a
-  retained receipt of one published release. No hosted job has planned a release.
+- **Implementation maturity:** The release reader, the plan, the planner registry, the `nvke-qualify` planner and
+  its child-process isolation are implemented. No executor or workflow consumes a plan.
+- **Acceptance-test maturity:** None claimed. The code is contract-tested against fixtures and a retained receipt of
+  one published release, which predates tag versions, test origins and the source tree fetch. The SBOM-based reader
+  has never run against a published release. No node image was fetched from its planned CDN URL, and no hosted job has
+  planned a release. The child-process bound is contract-tested on Unix only.
 - **Deciders:** njhensley (proposed)
 - **Index:** ADR-32 in the consolidated NVKR ADR set.
 - **Relates to:** ADR-01 (canonical serialization and digest addressing), ADR-03 (coded errors and exit codes),
@@ -254,8 +256,15 @@ consequences are part of the decision:
 - **Cancellation.** NVKE's `Plan` takes no context and its strategies start `git`. NVKR owns every child process
   through stop and join. Until NVKE takes a context, NVKR runs the planner in a child process. When the command is
   canceled or a timeout passes, NVKR stops the child and every process it started, the `git` commands included, as a
-  process group through the repository's owned-command runner. The child reads the private snapshot of §5 and never
-  the original directory, and the parent strictly decodes the child's answer. A canceled run is subject to the
+  process group through the repository's owned-command runner. The runner sends SIGTERM when the stop begins and
+  waits a grace period for the child to exit and its pipes to close. It then sends SIGTERM again, and SIGKILL after
+  another grace period, and waits one more for the group to be gone, so a process that outlasts that wait is not
+  reported.
+  The child reads the private snapshot of §5 and never the original directory, and the parent strictly decodes the child's answer. The child starts with a closed
+  environment and removes its `GIT_*` variables before NVKE runs, because NVKE starts `git` with the process
+  environment and Git honors `GIT_DIR` and its relatives ahead of the directory a command runs in. Its temporary
+  directory is made by the parent and removed when the call ends, because a stopped child cannot remove the source
+  tree it fetched. A canceled run is subject to the
   exceptions of §10.
 - **Scope of the pattern.** ADR-24 (validator catalog) rejects a typed Go adapter per upstream interface. A planner
   is a different seam, but it shares the cost that each one is Go code in `nvkr`. That is why §5 keeps the set
@@ -332,15 +341,25 @@ the `none` authority are repeated at every surface that prints one.
    planning) as the owning packages.
 9. **Runner and trust constraints of the hardware workflow.** Record in ADR-18 §3 the runner and trust constraints
    of the workflow that consumes a plan, which that section does not describe today.
-10. **Check release-origin values against the release.** `Build` checks the shape of a target and its planner
-    attribution and does not compare a component marked `release` with the authenticated output it names. Before
-    the first planner is enabled, provide a binding check that the reference, version and payload digest of such a
-    component come from the same selected output, keeping alternate URLs that the output's payload digest
-    authenticates.
+10. **Release-origin values are checked against the release.** `Build` compares each component marked `release` with the
+    authenticated output it names. The reference or payload digest must match exactly one output of the release. The
+    component's payload digest must be that output's, and a component that leaves it out is refused when the output
+    records one. The version must be one that the output's sources record. A component with no reference and no
+    payload digest must still carry a version that some output or source of the release records. A URL stays allowed
+    because the output's payload digest is what authenticates it. A test origin repository carries no credentials, and
+    the origin must match a source the release records by repository, commit, tree hash and tag, with the
+    repository compared in its canonical spelling. When the origin names a release component, it must match a source
+    of the output that component's reference or payload digest names, or, for a component with only a version, a
+    source of the outputs or the release that record that version, and when those sources differ the version names no
+    single source and the origin is refused. A named component that names none of these has no source, so the origin is
+    refused. `TestBuildHoldsReleaseValuesToTheOutputsTheyName` covers a swapped digest,
+    an omitted digest, a swapped version, an unrecorded version, an unknown reference, an unknown digest, a test
+    origin of another commit, repository or output, and a test origin that carries credentials.
 11. **Require the checkout input of the end-to-end executor.** The executor's required inputs do not include
-    `testOrigin`, and a supplied origin is checked for shape and component membership and not for equality with the
-    source the component's SBOM records. Before the executor is enabled, require the input and check its repository,
-    commit and tree hash against the selected component's recorded source, and say which checks belong to planner
-    resolution and which to standalone shape validation.
+    `testOrigin`. A supplied origin is checked for shape and component membership, and for a release component also
+    against the sources of that component's output (follow-up 10). A component of another origin is not compared with
+    a recorded source. Before the executor is enabled, require the input and check its repository, commit and tree
+    hash against the selected component's recorded source, and say which checks belong to planner resolution and
+    which to standalone shape validation.
 
 Named validation, planning and NVKE owners must approve the schemas before maintained adoption.
