@@ -25,6 +25,7 @@ import (
 
 const digestIndex = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
 
+// These pure fixtures model collector-issued provenance without network I/O.
 // Only pure comparison fixtures enter the private freeze helper. Lifecycle's
 // normal Authenticate entry point and opaque issuance are tested in lifecycle;
 // no test-only exported issuer exists in either production package.
@@ -33,8 +34,15 @@ func comparisonFixture(t *testing.T) (lifecycle.ObservationBaselineDescription, 
 	d := lifecycle.ObservationBaselineDescription{ReleaseID: "registry.example/releases@" + digestIndex, ChartArchiveDigests: map[string]string{"app": digestA}, PolicyDigest: digestA, Artifacts: []lifecycle.Artifact{{Name: "app", Kind: lifecycle.OutputOCI, Digest: digestIndex, Reference: "registry.example/app@" + digestIndex, ImageIndex: &delivery.ImageIndexBinding{Children: []delivery.ImageIndexChildBinding{{Platform: "linux/amd64", ManifestDigest: digestB}, {Platform: "linux/arm64", ManifestDigest: digestA}}}}}}
 	profile := ComparisonProfile{ExpectedClusterUID: "cluster-uid", Placements: []ExpectedPlacement{{PlacementID: "main", OutputName: "app", Selector: WorkloadSelector{Namespace: "ns-a", ContainerName: "main"}, ExpectedCount: 1}}}
 	node := Node{Name: "node-1", UID: "nuid-1", OS: "linux", Architecture: "arm64"}
-	snap := &Snapshot{Assertion: Assertion, Coverage: CoverageComplete, Containers: []ContainerImage{{Namespace: "ns-a", Pod: "pod-1", PodUID: "uid-1", Container: "main", ContainerType: ContainerRegular, Node: node, RequestedImage: "registry.example/app@" + digestIndex, RuntimeImageID: "registry.example/app@" + digestA, Digest: digestA, Status: RowObserved}}, Capture: &CaptureMetadata{PodLabelSelectorRecorded: true, ClusterUID: "cluster-uid", Scope: LiveScope{Namespaces: []string{"ns-a", "ns-b"}}, Nodes: []Node{node}, Lists: []LiveList{{Resource: "nodes", Complete: true, Pages: 1, ResourceVersions: []string{"v1"}}, {Resource: "pods", Namespace: "ns-a", Complete: true, Pages: 1, ResourceVersions: []string{"v1"}}, {Resource: "pods", Namespace: "ns-b", Complete: true, Pages: 1, ResourceVersions: []string{"v1"}}}}}
+	snap := &Snapshot{collectedLive: true, Assertion: liveAssertion, Coverage: CoverageComplete, Containers: []ContainerImage{{Namespace: "ns-a", Pod: "pod-1", PodUID: "uid-1", Container: "main", ContainerType: ContainerRegular, Node: node, RequestedImage: "registry.example/app@" + digestIndex, RuntimeImageID: "registry.example/app@" + digestA, Digest: digestA, Status: RowObserved}}, Capture: &CaptureMetadata{PodLabelSelectorRecorded: true, ClusterUID: "cluster-uid", Scope: LiveScope{Namespaces: []string{"ns-a", "ns-b"}}, Nodes: []Node{node}, Lists: []LiveList{{Resource: "nodes", Complete: true, Pages: 1, ResourceVersions: []string{"v1"}}, {Resource: "pods", Namespace: "ns-a", Complete: true, Pages: 1, ResourceVersions: []string{"v1"}}, {Resource: "pods", Namespace: "ns-b", Complete: true, Pages: 1, ResourceVersions: []string{"v1"}}}}}
 	return d, profile, snap
+}
+func reporterComparisonFixture(t *testing.T) (lifecycle.ObservationBaselineDescription, ComparisonProfile, *Snapshot) {
+	t.Helper()
+	d, p, s := comparisonFixture(t)
+	s.collectedLive = false
+	s.Assertion = Assertion
+	return d, p, s
 }
 func fixturePlan(t *testing.T, d lifecycle.ObservationBaselineDescription, p ComparisonProfile) *FrozenComparisonPlan {
 	t.Helper()
@@ -228,7 +236,7 @@ func TestComparisonRecordedPodSelector(t *testing.T) {
 	} {
 		for _, mode := range []string{"empty capture", "observed row", "all outputs non-applicable"} {
 			t.Run(scope.name+"/"+mode, func(t *testing.T) {
-				d, p, s := comparisonFixture(t)
+				d, p, s := reporterComparisonFixture(t)
 				p.ExpectedClusterUID = ""
 				p.Placements[0].Selector.LabelSelector = scope.selector
 				// Record scope independently of the successful rows.
@@ -243,10 +251,18 @@ func TestComparisonRecordedPodSelector(t *testing.T) {
 				}
 				r := compareFixture(t, s, fixturePlan(t, d, p))
 				want := OutcomeUnverified
+				// Recorded scope preserves placement diagnostics, never a full import match.
 				if scope.recorded || scope.selector != "" {
-					want = OutcomeMatched
+					output := r.Outputs[0]
+					placementWant := OutcomeMatched
 					if mode == "empty capture" {
-						want = OutcomeNotObserved
+						placementWant = OutcomeNotObserved
+					}
+					if mode == "all outputs non-applicable" {
+						placementWant = OutcomeExplicitlyNonApplicable
+					}
+					if output.Outcome != placementWant {
+						t.Fatalf("recorded selector diagnostics lost: %+v", output)
 					}
 				}
 				if r.OverallOutcome != want {
@@ -464,7 +480,7 @@ func TestFormatComparisonAndPrivateExport(t *testing.T) {
 				if !bytes.Equal(b.Bytes(), golden) {
 					t.Fatalf("%s differs from golden:\n%s", base+suffix, b.String())
 				}
-				for _, required := range []string{Assertion, report.Outputs[0].Selected.SubjectDigest, string(report.OverallOutcome), "complete"} {
+				for _, required := range []string{liveAssertion, report.Outputs[0].Selected.SubjectDigest, string(report.OverallOutcome), "complete"} {
 					if !strings.Contains(b.String(), required) {
 						t.Fatalf("missing %s: %s", required, b.String())
 					}

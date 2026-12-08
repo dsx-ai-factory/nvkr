@@ -168,7 +168,13 @@ func CompareSnapshot(ctx context.Context, snap *Snapshot, plan *FrozenComparison
 	if len(snap.Containers) > MaxContainers {
 		return nil, e.New(e.CodeUsage, "observation: comparison row budget exceeded")
 	}
-	r := &ComparisonReport{Assertion: snap.Assertion, Source: snap.Source, CaptureCoverage: snap.Coverage, Gaps: slices.Clone(snap.Gaps), ReleaseID: plan.releaseID, BaselineAuthenticated: true, OverallOutcome: OutcomeMatched}
+	r := &ComparisonReport{Assertion: Assertion, Source: snap.Source, CaptureCoverage: snap.Coverage, Gaps: slices.Clone(snap.Gaps), ReleaseID: plan.releaseID, BaselineAuthenticated: true, OverallOutcome: OutcomeMatched}
+	if snap.collectedLive {
+		r.Assertion = liveAssertion
+	}
+	if len(plan.profile.Placements) == 0 && plan.profile.ExpectedClusterUID == "" {
+		r.OverallOutcome = OutcomeExplicitlyNonApplicable
+	}
 	meta := captureMetadata(snap)
 	r.TargetIdentity = TargetIdentityCheck{ExpectedClusterUID: plan.profile.ExpectedClusterUID, Status: OutcomeExplicitlyNonApplicable}
 	if meta != nil {
@@ -183,6 +189,9 @@ func CompareSnapshot(ctx context.Context, snap *Snapshot, plan *FrozenComparison
 			}
 		}
 	}
+	if !snap.collectedLive {
+		r.TargetIdentity.Status = OutcomeUnverified
+	}
 	// Duplicate or conflicting keys cannot supply additional replicas or identity.
 	rows := slices.Clone(snap.Containers)
 	sortContainers(rows)
@@ -193,8 +202,10 @@ func CompareSnapshot(ctx context.Context, snap *Snapshot, plan *FrozenComparison
 		counts[instanceKey(row)]++
 	}
 	placements := make([]PlacementComparison, len(plan.profile.Placements))
+	observedPods := make([]map[string]bool, len(placements))
 	for i, p := range plan.profile.Placements {
 		placements[i] = PlacementComparison{PlacementID: p.PlacementID, Selector: p.Selector, ExpectedCount: p.ExpectedCount, ExpectedPlatform: p.ExpectedPlatform, Coverage: requirementCoverage(snap, meta, p)}
+		observedPods[i] = map[string]bool{}
 	}
 	for _, row := range rows {
 		if err := ctx.Err(); err != nil {
@@ -241,7 +252,10 @@ func CompareSnapshot(ctx context.Context, snap *Snapshot, plan *FrozenComparison
 				instance.Reason = "ambiguous-join"
 				placements[i].AmbiguousInstances = append(placements[i].AmbiguousInstances, instance)
 			} else {
-				placements[i].ObservedCount++
+				if !observedPods[i][row.PodUID] {
+					observedPods[i][row.PodUID] = true
+					placements[i].ObservedCount++
+				}
 				placements[i].Instances = append(placements[i].Instances, instance)
 			}
 			if row.Node.Name == "" || row.Node.UID == "" || nodePlatform(row.Node) == "" || !nodeInCapture(meta, row.Node) {
@@ -289,10 +303,10 @@ func CompareSnapshot(ctx context.Context, snap *Snapshot, plan *FrozenComparison
 		r.OverallOutcome = combineOutcome(r.OverallOutcome, output.Outcome)
 	}
 	r.OverallOutcome = combineOutcome(r.OverallOutcome, r.TargetIdentity.Status)
-	// A reporter's complete label cannot supply missing capture scope, even
-	// when all selected outputs are explicitly non-applicable.
-	if (!captureScopeRecorded(meta) || snap.Coverage != CoverageComplete) && r.OverallOutcome == OutcomeMatched {
-		r.OverallOutcome = OutcomeUnverified
+	// Only the live collector can establish overall and target matches. Exported
+	// metadata and serialized projections retain per-requirement diagnostics.
+	if !snap.collectedLive || !captureScopeRecorded(meta) || snap.Coverage != CoverageComplete {
+		r.OverallOutcome = combineOutcome(r.OverallOutcome, OutcomeUnverified)
 	}
 	return r, nil
 }
@@ -391,6 +405,9 @@ func matchesSelector(r ContainerImage, s WorkloadSelector, index selectorIndex) 
 		return true, true
 	}
 	if decision, found := index.facts[[3]string{r.Namespace, r.PodUID, s.LabelSelector}]; found {
+		if index.captured[s.LabelSelector] && !decision.matched {
+			return false, false
+		}
 		return decision.matched, decision.known
 	}
 	if index.captured[s.LabelSelector] {

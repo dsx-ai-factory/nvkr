@@ -4,6 +4,7 @@
 package canonical
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -40,5 +41,36 @@ func TestJSONDocumentDepthBound(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+func TestWalkJSONDepthGuard(t *testing.T) {
+	for _, key := range []struct {
+		name string
+		fold func(string) string
+	}{{"exact", func(s string) string { return s }}, {"folded", foldJSONName}} {
+		for _, tc := range []struct {
+			name, raw string
+			invalid   bool
+		}{
+			{"array boundary", "[0]", false},
+			{"object boundary", `{"a":0}`, false},
+			{"nested array", "[[0]]", true},
+			{"nested object", `{"a":{"a":0}}`, true},
+		} {
+			t.Run(key.name+"/"+tc.name, func(t *testing.T) {
+				err := walkJSON(json.NewDecoder(strings.NewReader(tc.raw)), key.fold, maxJSONDepth-1)
+				if !tc.invalid {
+					if err != nil {
+						t.Fatal(err)
+					}
+					return
+				}
+				var coded *e.Error
+				if !errors.As(err, &coded) || coded.Code != e.CodeVerifyFailed {
+					t.Fatalf("depth guard error = %v", err)
+				}
+			})
+		}
 	}
 }

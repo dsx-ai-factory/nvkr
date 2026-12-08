@@ -495,7 +495,12 @@ a comparison profile distinct from the public Verification Policy. It reports pr
 installation attribution and measured contents separately, with coverage for each requirement. Unsupported
 joins remain unverified; observations can still be useful without a comparison. Defined in ADR-29; no
 qualification, signing or release authority.
-Imported snapshots without recorded capture scope cannot establish required coverage, absence or an overall match.
+Imported snapshots without recorded capture scope cannot establish required coverage or absence.
+Only collector-issued in-process provenance can establish target or overall matches; exported metadata
+and serialized projections cannot restore it. Imports retain per-requirement diagnostics and confirmed
+artifact mismatches. Placement counts use distinct Pod UIDs, not container rows. A complete live capture
+with only non-applicable outputs and no expected UID reports explicitly non-applicable overall.
+The comparison library is implemented with acceptance pending.
 _Avoid_: Cluster observation, verified installation from a version label, qualification receipt
 
 **Release authenticity**:

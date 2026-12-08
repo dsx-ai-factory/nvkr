@@ -49,20 +49,19 @@ type warningCount struct{ atomic.Int64 }
 
 func (w *warningCount) HandleWarningHeader(_ int, _, _ string) { w.Add(1) }
 
-func newLiveClient(raw []byte, scope LiveScope, budgets LiveBudgets) (*liveClient, error) {
+func newLiveClient(admission *kubeprofile.Admission, scope LiveScope, budgets LiveBudgets) (*liveClient, error) {
 	invalid := func() (*liveClient, error) {
 		return nil, e.New(e.CodeVerifyFailed, "observation: unusable admitted Kubernetes TLS configuration")
 	}
-	config, err := kubeprofile.ProjectConnection(raw)
+	config, err := admission.Connection()
 	if err != nil {
 		return invalid()
 	}
-	cluster, user := config, config
-	target, err := url.Parse(cluster.Server)
-	if err != nil || target.Scheme != "https" || target.Hostname() == "" || target.User != nil || target.RawQuery != "" || target.ForceQuery || target.Fragment != "" || strings.Contains(cluster.Server, "#") || !liveSafePath(target) {
+	target, err := url.Parse(config.Server)
+	if err != nil || target.Scheme != "https" || target.Hostname() == "" || target.User != nil || target.RawQuery != "" || target.ForceQuery || target.Fragment != "" || strings.Contains(config.Server, "#") || !liveSafePath(target) {
 		return invalid()
 	}
-	ca, err := base64.StdEncoding.DecodeString(cluster.CA)
+	ca, err := base64.StdEncoding.DecodeString(config.CA)
 	if err != nil {
 		return invalid()
 	}
@@ -70,13 +69,13 @@ func newLiveClient(raw []byte, scope LiveScope, budgets LiveBudgets) (*liveClien
 	if !roots.AppendCertsFromPEM(ca) {
 		return invalid()
 	}
-	tlsConfig := &tls.Config{RootCAs: roots, ServerName: cluster.TLSName, MinVersion: tls.VersionTLS12}
-	if user.Certificate != "" || user.Key != "" {
-		certPEM, err := base64.StdEncoding.DecodeString(user.Certificate)
+	tlsConfig := &tls.Config{RootCAs: roots, ServerName: config.TLSName, MinVersion: tls.VersionTLS12}
+	if config.Certificate != "" || config.Key != "" {
+		certPEM, err := base64.StdEncoding.DecodeString(config.Certificate)
 		if err != nil {
 			return invalid()
 		}
-		keyPEM, err := base64.StdEncoding.DecodeString(user.Key)
+		keyPEM, err := base64.StdEncoding.DecodeString(config.Key)
 		if err != nil {
 			return invalid()
 		}
@@ -97,12 +96,12 @@ func newLiveClient(raw []byte, scope LiveScope, budgets LiveBudgets) (*liveClien
 		TLSHandshakeTimeout:    budgets.Timeout, ResponseHeaderTimeout: budgets.Timeout,
 	}
 	warnings := &warningCount{}
-	guard := &liveRoundTripper{base: transport, host: target.Host, prefix: strings.TrimRight(target.Path, "/"), scope: scope, budgets: budgets, token: user.Token, warnings: warnings}
+	guard := &liveRoundTripper{base: transport, host: target.Host, prefix: strings.TrimRight(target.Path, "/"), scope: scope, budgets: budgets, token: config.Token, warnings: warnings}
 	httpClient := &http.Client{Transport: guard, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return liveFailure("redirect refused") }}
 	scheme := runtime.NewScheme()
 	serializer := jsonserializer.NewSerializerWithOptions(jsonserializer.DefaultMetaFactory, scheme, scheme, jsonserializer.SerializerOptions{})
 	cfg := &rest.Config{
-		Host: cluster.Server, APIPath: "/api",
+		Host: config.Server, APIPath: "/api",
 		ContentConfig: rest.ContentConfig{
 			GroupVersion: &corev1.SchemeGroupVersion, ContentType: "application/json", AcceptContentTypes: "application/json",
 			NegotiatedSerializer: runtime.NewSimpleNegotiatedSerializer(runtime.SerializerInfo{MediaType: "application/json", MediaTypeType: "application", MediaTypeSubType: "json", EncodesAsText: true, Serializer: serializer}),
@@ -152,12 +151,9 @@ func (c *liveClient) get(ctx context.Context, path string, query map[string]stri
 	// The transport owns content-type validation and request-local warnings.
 	raw, err := req.DoRaw(ctx)
 	if err != nil {
-		// Retry-After can consume the deadline without another transport call.
-		// Check spent budgets only for an interruption or an actual guard refusal.
+		// A final permitted request can fail without any budget refusal. Only
+		// an actual refusal may outrank its HTTP status or interruption.
 		failure := c.guard.failed()
-		if failure == nil && (ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
-			failure = c.guard.ready(ctx)
-		}
 		if failure != nil && !e.Retryable(failure) {
 			return failure
 		}
@@ -283,7 +279,8 @@ func (g *liveRoundTripper) ready(ctx context.Context) error {
 		return g.failure
 	}
 	if g.requests >= g.budgets.MaxRequests {
-		return newLiveBudgetError("requests")
+		g.failure = newLiveBudgetError("requests")
+		return g.failure
 	}
 	if g.bytes >= g.budgets.MaxBytes {
 		g.failure = newLiveBudgetError("bytes")
@@ -371,8 +368,10 @@ func (g *liveRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) 
 	g.mu.Lock()
 	// Reserve atomically even if the transport is called concurrently.
 	if g.requests >= g.budgets.MaxRequests {
+		g.failure = newLiveBudgetError("requests")
+		failure := g.failure
 		g.mu.Unlock()
-		return nil, newLiveBudgetError("requests")
+		return nil, failure
 	}
 	g.requests++
 	g.status = 0

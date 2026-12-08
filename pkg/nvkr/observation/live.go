@@ -157,7 +157,7 @@ func collectLive(ctx context.Context, opts LiveOptions, withTimeout func(context
 		return nil, liveAdmissionFailure(ctx, err)
 	}
 	defer func() { _ = adm.Close() }()
-	client, err := newLiveClient(adm.Bytes(), o.Scope, o.Budgets)
+	client, err := newLiveClient(adm, o.Scope, o.Budgets)
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +165,7 @@ func collectLive(ctx context.Context, opts LiveOptions, withTimeout func(context
 	if err = ctx.Err(); err != nil {
 		return nil, e.Wrap(e.CodeTimeout, err, "observation: client admission interrupted")
 	}
-	s := &Snapshot{Assertion: liveAssertion, Projection: ProjectionVersion, Live: &LiveMetadata{Target: o.Context, Scope: o.Scope, StartedAt: o.Now().UTC()}}
+	s := &Snapshot{collectedLive: true, Assertion: liveAssertion, Projection: ProjectionVersion, Live: &LiveMetadata{Target: o.Context, Scope: o.Scope, StartedAt: o.Now().UTC()}}
 	c := &liveCapture{s: s, client: client, selectors: slices.Clone(o.comparisonSelectors), nodes: map[string]Node{}, conflictedNodes: map[string]bool{}, rows: map[[5]string]ContainerImage{}}
 	s.Live.Operations = append(s.Live.Operations, LiveOperation{Resource: "namespaces", Verb: "get", Namespace: "kube-system"})
 	var ns corev1.Namespace
@@ -187,6 +187,7 @@ func collectLive(ctx context.Context, opts LiveOptions, withTimeout func(context
 			return c.finish(ctx, o.Now)
 		}
 	} else {
+		s.Live.ClusterUID = string(ns.UID)
 		if o.ExpectedClusterUID != "" && string(ns.UID) != o.ExpectedClusterUID {
 			c.unavailable = true
 			c.fail(e.New(e.CodeVerifyFailed, "observation: target cluster UID differs"), gapTargetVerification, "target cluster UID differs")
@@ -196,7 +197,6 @@ func collectLive(ctx context.Context, opts LiveOptions, withTimeout func(context
 			}
 			return c.finish(ctx, o.Now)
 		}
-		s.Live.ClusterUID = string(ns.UID)
 	}
 	c.list(ctx, "nodes", "")
 	for _, name := range o.Scope.Namespaces {

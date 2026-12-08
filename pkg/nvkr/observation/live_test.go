@@ -610,7 +610,7 @@ func TestCollectLiveTargetUID(t *testing.T) {
 				}
 			} else {
 				assertLiveCode(t, err, e.CodeVerifyFailed)
-				if snap == nil || snap.Coverage != CoverageUnavailable || snap.Live.ClusterUID != "" || snap.Live.Target != api.opts.Context || !reflect.DeepEqual(snap.Live.Scope, api.opts.Scope) || len(snap.Live.Nodes) != 0 || len(snap.Containers) != 0 || !reflect.DeepEqual(snap.Live.Operations, []LiveOperation{{Resource: "namespaces", Verb: "get", Namespace: "kube-system"}}) || !slices.ContainsFunc(snap.Gaps, func(g Gap) bool { return g.Code == gapTargetVerification }) {
+				if snap == nil || snap.Coverage != CoverageUnavailable || snap.Live.ClusterUID != "cluster-uid" || snap.Live.Target != api.opts.Context || !reflect.DeepEqual(snap.Live.Scope, api.opts.Scope) || len(snap.Live.Nodes) != 0 || len(snap.Containers) != 0 || !reflect.DeepEqual(snap.Live.Operations, []LiveOperation{{Resource: "namespaces", Verb: "get", Namespace: "kube-system"}}) || !slices.ContainsFunc(snap.Gaps, func(g Gap) bool { return g.Code == gapTargetVerification }) {
 					t.Fatalf("wrong UID admitted or failed target evidence lost: %+v", snap)
 				}
 			}
@@ -640,7 +640,7 @@ func TestCollectLiveTargetUIDCaseSensitive(t *testing.T) {
 			snap, err := CollectLive(context.Background(), api.opts)
 			if expected == "other-uid" {
 				assertLiveCode(t, err, e.CodeVerifyFailed)
-				if snap == nil || snap.Coverage != CoverageUnavailable || snap.Live.ClusterUID != "" || len(snap.Containers) != 0 || len(snap.Live.Nodes) != 0 || api.hitCount() != 1 {
+				if snap == nil || snap.Coverage != CoverageUnavailable || snap.Live.ClusterUID != "cluster-uid" || len(snap.Containers) != 0 || len(snap.Live.Nodes) != 0 || api.hitCount() != 1 {
 					t.Fatal("differently cased UID admitted the wrong target")
 				}
 				return
@@ -798,11 +798,7 @@ func TestLiveCaptureNon2xxBodyDeadline(t *testing.T) {
 			api.opts.Scope.Namespaces = []string{"ns-a", "ns-b"}
 			o, err := admitLiveOptions(context.Background(), api.opts)
 			assertLiveCode(t, err, "")
-			raw, err := os.ReadFile(o.KubeconfigPath)
-			if err != nil {
-				t.Fatal(err)
-			}
-			client, err := newLiveClient(raw, o.Scope, o.Budgets)
+			client, err := newLiveClient(admittedTestKubeconfig(t, o), o.Scope, o.Budgets)
 			assertLiveCode(t, err, "")
 			defer client.close()
 			started := make(chan struct{})
@@ -936,15 +932,11 @@ func TestLiveClientRetryThenEOF(t *testing.T) {
 		_ = conn.Close()
 		return true
 	})
-	raw, err := os.ReadFile(api.opts.KubeconfigPath)
-	if err != nil {
-		t.Fatal(err)
-	}
 	o, err := admitLiveOptions(context.Background(), api.opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := newLiveClient(raw, o.Scope, o.Budgets)
+	client, err := newLiveClient(admittedTestKubeconfig(t, o), o.Scope, o.Budgets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1378,15 +1370,11 @@ func TestCollectLiveErrorPrecedence(t *testing.T) {
 
 func TestLiveTransportConfiguration(t *testing.T) {
 	api := newTestLiveAPI(t, "token", nil)
-	admRaw, err := os.ReadFile(api.opts.KubeconfigPath)
-	if err != nil {
-		t.Fatal(err)
-	}
 	o, err := admitLiveOptions(context.Background(), api.opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := newLiveClient(admRaw, o.Scope, o.Budgets)
+	c, err := newLiveClient(admittedTestKubeconfig(t, o), o.Scope, o.Budgets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2151,11 +2139,7 @@ func TestLiveClientLastRequestFailure(t *testing.T) {
 			api.opts.Budgets.MaxRequests = 1
 			o, err := admitLiveOptions(context.Background(), api.opts)
 			assertLiveCode(t, err, "")
-			raw, err := os.ReadFile(o.KubeconfigPath)
-			if err != nil {
-				t.Fatal(err)
-			}
-			client, err := newLiveClient(raw, o.Scope, o.Budgets)
+			client, err := newLiveClient(admittedTestKubeconfig(t, o), o.Scope, o.Budgets)
 			assertLiveCode(t, err, "")
 			defer client.close()
 			ctx, cancel := context.WithCancel(context.Background())
@@ -2189,9 +2173,9 @@ func TestLiveRetryBudgetInterruption(t *testing.T) {
 		beforeResponse bool
 		code           e.Code
 	}{
-		{"spent budget during retry wait", 1, false, e.CodeObservationBudgetExceeded},
+		{"refused retry after wait", 1, false, e.CodeObservationBudgetExceeded},
 		{"remaining budget during retry wait", 2, false, e.CodeTimeout},
-		{"spent budget before response", 1, true, e.CodeObservationBudgetExceeded},
+		{"final request before response", 1, true, e.CodeTimeout},
 		{"remaining budget before response", 2, true, e.CodeTimeout},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -2214,11 +2198,7 @@ func TestLiveRetryBudgetInterruption(t *testing.T) {
 			api.opts.Budgets.MaxRequests = tc.maxRequests
 			o, err := admitLiveOptions(context.Background(), api.opts)
 			assertLiveCode(t, err, "")
-			raw, err := os.ReadFile(o.KubeconfigPath)
-			if err != nil {
-				t.Fatal(err)
-			}
-			client, err := newLiveClient(raw, o.Scope, o.Budgets)
+			client, err := newLiveClient(admittedTestKubeconfig(t, o), o.Scope, o.Budgets)
 			assertLiveCode(t, err, "")
 			defer client.close()
 			var waited bool
@@ -2229,8 +2209,12 @@ func TestLiveRetryBudgetInterruption(t *testing.T) {
 			err = client.get(ctx, "/api/v1/namespaces/kube-system", nil, "Namespace", &struct{}{})
 			assertLiveCode(t, err, tc.code)
 			var budget *liveBudgetError
-			if tc.maxRequests == 1 && (!errors.As(err, &budget) || e.Retryable(err) || !strings.Contains(err.Error(), "requests budget exhausted")) {
-				t.Fatalf("spent request budget lost to interruption: %v", err)
+			if tc.code == e.CodeObservationBudgetExceeded {
+				if !errors.As(err, &budget) || e.Retryable(err) || client.guard.failed() == nil {
+					t.Fatalf("actual retry refusal lost: %v", err)
+				}
+			} else if errors.As(err, &budget) || !e.Retryable(err) || client.guard.failed() != nil {
+				t.Fatalf("unrefused request reported budget exhaustion: %v", err)
 			}
 			if !errors.Is(ctx.Err(), context.Canceled) || api.hitCount() != 1 || client.guard.requests != 1 || waited == tc.beforeResponse {
 				t.Fatalf("expected one attempt and cancellation at the selected boundary; retry wait = %t", waited)
@@ -2736,11 +2720,7 @@ func TestLiveClientListItemBudget(t *testing.T) {
 				})
 				o, err := admitLiveOptions(context.Background(), api.opts)
 				assertLiveCode(t, err, "")
-				raw, err := os.ReadFile(o.KubeconfigPath)
-				if err != nil {
-					t.Fatal(err)
-				}
-				client, err := newLiveClient(raw, o.Scope, o.Budgets)
+				client, err := newLiveClient(admittedTestKubeconfig(t, o), o.Scope, o.Budgets)
 				assertLiveCode(t, err, "")
 				defer client.close()
 				// A custom decode destination proves the refusal happens before
@@ -2795,5 +2775,93 @@ func TestCollectLiveMissingNodeUID(t *testing.T) {
 				t.Fatalf("node identity retained without a UID: %+v", snap)
 			}
 		})
+	}
+}
+
+func admittedTestKubeconfig(t *testing.T, o LiveOptions) *kubeprofile.Admission {
+	t.Helper()
+	a, err := kubeprofile.Admit(t.Context(), o.KubeconfigPath, o.KubeconfigDigest, o.Context)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+	return a
+}
+
+func TestLiveFinalPermittedRequestBodyDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		code   e.Code
+	}{
+		{401, e.CodeObservationDenied},
+		{403, e.CodeObservationDenied},
+		{404, e.CodeObservationNotFound},
+		{503, e.CodeTimeout},
+	} {
+		t.Run(fmt.Sprint(tc.status), func(t *testing.T) {
+			api := newTestLiveAPI(t, "token", func(w http.ResponseWriter, r *http.Request) bool {
+				if r.URL.Path != "/api/v1/namespaces/ns-a/pods" {
+					return false
+				}
+				w.Header().Set("Content-Length", "1024")
+				testJSON(w, tc.status, `{"kind":"Status"`)
+				w.(http.Flusher).Flush()
+				<-r.Context().Done()
+				return true
+			})
+			api.opts.Budgets.MaxRequests = 3
+			o, err := admitLiveOptions(t.Context(), api.opts)
+			assertLiveCode(t, err, "")
+			client, err := newLiveClient(admittedTestKubeconfig(t, o), o.Scope, o.Budgets)
+			assertLiveCode(t, err, "")
+			defer client.close()
+			for range 2 {
+				assertLiveCode(t, client.get(t.Context(), "/api/v1/namespaces/kube-system", nil, "Namespace", &struct{}{}), "")
+			}
+			started := make(chan struct{})
+			base := client.guard.base
+			client.guard.base = liveTestRT(func(req *http.Request) (*http.Response, error) {
+				resp, err := base.RoundTrip(req)
+				if err == nil {
+					resp.Body = &liveReadSignal{ReadCloser: resp.Body, started: started}
+				}
+				return resp, err
+			})
+			bounded, bound := context.WithTimeout(t.Context(), 5*time.Second)
+			defer bound()
+			ctx, cancel := context.WithCancel(bounded)
+			defer cancel()
+			joined := make(chan struct{})
+			go func() {
+				defer close(joined)
+				select {
+				case <-started:
+					cancel()
+				case <-bounded.Done():
+					t.Error("body read was not reached")
+				}
+			}()
+			defer func() { cancel(); <-joined }()
+			err = client.get(ctx, "/api/v1/namespaces/ns-a/pods", map[string]string{"limit": client.pageSize()}, "PodList", &struct{}{})
+			assertLiveCode(t, err, tc.code)
+			if client.guard.failed() != nil || client.guard.requests != 3 || api.hitCount() != 3 {
+				t.Fatalf("final permitted read invented a refusal: %v", err)
+			}
+			// A later refused attempt does consume the budget and wins over cancellation.
+			assertLiveCode(t, client.get(ctx, "/api/v1/namespaces/kube-system", nil, "Namespace", &struct{}{}), e.CodeObservationBudgetExceeded)
+			if api.hitCount() != 3 {
+				t.Fatal("refused attempt reached the server")
+			}
+		})
+	}
+}
+
+func TestLiveClientRequiresAdmission(t *testing.T) {
+	for _, admission := range []*kubeprofile.Admission{nil, {}} {
+		client, err := newLiveClient(admission, LiveScope{}, LiveBudgets{})
+		assertLiveCode(t, err, e.CodeVerifyFailed)
+		if client != nil {
+			t.Fatal("client created without admitted credentials")
+		}
 	}
 }

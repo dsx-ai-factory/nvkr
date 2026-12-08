@@ -420,8 +420,8 @@ func foldJSONName(name string) string {
 	}, name)
 }
 
-// Match encoding/json's maximum nesting depth, including for the token API,
-// which does not apply the decoder's whole-value scanner depth check.
+// Match encoding/json's maximum nesting depth independently of the decoder.
+// The v1 token API does not enforce the whole-value scanner's depth limit.
 const maxJSONDepth = 10000
 
 func walkJSON(dec *json.Decoder, key func(string) string, depth int) error {

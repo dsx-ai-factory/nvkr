@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -30,6 +31,8 @@ func TestComparisonConflictingPodIdentities(t *testing.T) {
 				row.Namespace = "ns-b"
 			case "name-two-uids":
 				row.PodUID = "uid-2"
+				row.Container = "sidecar"
+				p.Placements[0].Selector.ContainerName = ""
 			case "distinct":
 				row.Pod, row.PodUID = "pod-2", "uid-2"
 			}
@@ -52,7 +55,7 @@ func TestComparisonSelectorDecisions(t *testing.T) {
 		t.Run("capture="+captured, func(t *testing.T) {
 			for _, mode := range []string{"unknown", "false", "true", "conflict", "conflict-reversed", "identical"} {
 				t.Run(mode, func(t *testing.T) {
-					d, p, s := comparisonFixture(t)
+					d, p, s := reporterComparisonFixture(t)
 					p.Placements[0].Selector.LabelSelector = "app=test"
 					s.Capture.Scope.PodLabelSelector = captured
 					fact := PodSelectorMatch{Namespace: "ns-a", PodUID: "uid-1", Selector: "app=test", Matched: true}
@@ -74,19 +77,28 @@ func TestComparisonSelectorDecisions(t *testing.T) {
 					}
 					r := compareFixture(t, s, fixturePlan(t, d, p))
 					placement := r.Outputs[0].Placements[0]
+					if r.OverallOutcome != OutcomeUnverified || r.TargetIdentity.Status != OutcomeUnverified {
+						t.Fatalf("reporter evidence became authoritative: %+v", r)
+					}
 					if mode == "unknown" && captured != "" {
-						if r.OverallOutcome != OutcomeMatched || placement.ObservedCount != 1 {
+						if placement.Outcome != OutcomeMatched || placement.ObservedCount != 1 {
 							t.Fatalf("capture scope fallback lost: %+v", r)
 						}
 						return
 					}
 					switch mode {
 					case "true", "identical":
-						if r.OverallOutcome != OutcomeMatched {
+						if placement.Outcome != OutcomeMatched {
 							t.Fatalf("known match lost: %+v", r)
 						}
 					case "false":
-						if len(r.Unexpected) != 1 || len(r.Ambiguous) != 0 || placement.ObservedCount != 0 || r.OverallOutcome != OutcomeNotObserved {
+						if captured != "" {
+							if len(r.Ambiguous) != 1 || len(r.Unexpected) != 0 || placement.Outcome != OutcomeUnverified || placement.ObservedCount != 0 || placement.Coverage.Status != "unknown" {
+								t.Fatalf("contradictory capture proved exclusion: %+v", r)
+							}
+							return
+						}
+						if len(r.Unexpected) != 1 || len(r.Ambiguous) != 0 || placement.ObservedCount != 0 || placement.Outcome != OutcomeNotObserved {
 							t.Fatalf("known exclusion: %+v", r)
 						}
 					default:
@@ -152,6 +164,9 @@ func TestLiveComparisonExplicitTargetRestriction(t *testing.T) {
 				api.opts.ExpectedClusterUID = p.ExpectedClusterUID
 			}
 			s, r, err := CollectAndCompareLive(t.Context(), api.opts, fixturePlan(t, d, p))
+			if r == nil || r.TargetIdentity.Status != OutcomeMismatched || r.TargetIdentity.ObservedClusterUID != "cluster-uid" || r.OverallOutcome != OutcomeMismatched {
+				t.Fatalf("observed target mismatch lost: %+v", r)
+			}
 			if explicit {
 				assertLiveCode(t, err, e.CodeVerifyFailed)
 				if api.hitCount() != 1 || len(s.Containers) != 0 {
@@ -391,5 +406,253 @@ func TestLiveSelectorFactDeduplication(t *testing.T) {
 				t.Fatal("contradictory facts lost, unsorted or trusted")
 			}
 		})
+	}
+}
+
+func TestComparisonSourceProvenance(t *testing.T) {
+	for _, source := range []string{"collector", "collector label changed", "reporter scope", "forged Live", "forged assertion", "serialized collector"} {
+		for _, expectedUID := range []string{"", "cluster-uid"} {
+			for _, mismatch := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/uid=%s/mismatch=%t", source, expectedUID, mismatch), func(t *testing.T) {
+					d, p, s := comparisonFixture(t)
+					p.ExpectedClusterUID = expectedUID
+					if mismatch {
+						s.Containers[0].RuntimeImageID = "registry.example/app@" + digestB
+					}
+					if !strings.HasPrefix(source, "collector") {
+						s.collectedLive = false
+						s.Assertion = Assertion
+					}
+					switch source {
+					case "collector label changed":
+						s.Assertion = Assertion
+					case "forged Live":
+						m := s.Capture
+						s.Live = &LiveMetadata{ClusterUID: m.ClusterUID, Scope: m.Scope, Nodes: m.Nodes, Lists: m.Lists}
+						s.Capture = nil
+					case "forged assertion":
+						s.Assertion = liveAssertion
+					case "serialized collector":
+						s.collectedLive = true
+						s.Assertion = liveAssertion
+						raw, err := json.Marshal(s)
+						assertLiveCode(t, err, "")
+						s = new(Snapshot)
+						assertLiveCode(t, json.Unmarshal(raw, s), "")
+					}
+					r := compareFixture(t, s, fixturePlan(t, d, p))
+					want, target, assertion := OutcomeUnverified, OutcomeUnverified, Assertion
+					if strings.HasPrefix(source, "collector") {
+						want, target, assertion = OutcomeMatched, OutcomeMatched, liveAssertion
+						if expectedUID == "" {
+							target = OutcomeExplicitlyNonApplicable
+						}
+					}
+					placementWant := OutcomeMatched
+					if mismatch {
+						want, placementWant = OutcomeMismatched, OutcomeMismatched
+					}
+					if r.OverallOutcome != want || r.TargetIdentity.Status != target || r.Assertion != assertion || r.Outputs[0].Placements[0].Outcome != placementWant {
+						t.Fatalf("source boundary or diagnostic lost: %+v", r)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestComparisonCountsDistinctPods(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		distinctPod   bool
+		containerType ContainerType
+		wantCount     int
+		want          ComparisonOutcome
+	}{
+		{"main and init in one Pod", false, ContainerInit, 1, OutcomeNotObserved},
+		{"two regular containers in one Pod", false, ContainerRegular, 1, OutcomeNotObserved},
+		{"main and ephemeral in one Pod", false, ContainerEphemeral, 1, OutcomeNotObserved},
+		{"two Pod replicas", true, ContainerRegular, 2, OutcomeMatched},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, p, s := comparisonFixture(t)
+			p.Placements[0].ExpectedCount = 2
+			p.Placements[0].Selector.ContainerName = ""
+			row := s.Containers[0]
+			row.Container, row.ContainerType = "migrate", tc.containerType
+			if tc.distinctPod {
+				row.Pod, row.PodUID = "pod-2", "uid-2"
+			}
+			s.Containers = append(s.Containers, row)
+			r := compareFixture(t, s, fixturePlan(t, d, p))
+			placement := r.Outputs[0].Placements[0]
+			if placement.ObservedCount != tc.wantCount || len(placement.Instances) != 2 || placement.Outcome != tc.want || r.OverallOutcome != tc.want {
+				t.Fatalf("container rows supplied replicas: %+v", r)
+			}
+		})
+	}
+}
+
+func TestComparisonNoApplicableRequirements(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		uid            string
+		live, complete bool
+		want           ComparisonOutcome
+	}{
+		{"no required check", "", true, true, OutcomeExplicitlyNonApplicable},
+		{"UID check", "cluster-uid", true, true, OutcomeMatched},
+		{"UID mismatch", "wrong", true, true, OutcomeMismatched},
+		{"reporter scope", "", false, true, OutcomeUnverified},
+		{"incomplete live", "", true, false, OutcomeUnverified},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, p, s := comparisonFixture(t)
+			p.Placements, p.ExpectedClusterUID = nil, tc.uid
+			p.NonApplicable = []NonApplicableOutput{{OutputName: "app", Reason: "not deployed"}}
+			s.Containers, s.collectedLive = nil, tc.live
+			if !tc.complete {
+				s.Coverage = CoveragePartial
+			}
+			r := compareFixture(t, s, fixturePlan(t, d, p))
+			if r.OverallOutcome != tc.want || r.Outputs[0].Outcome != OutcomeExplicitlyNonApplicable {
+				t.Fatalf("empty comparison claimed a match: %+v", r)
+			}
+		})
+	}
+}
+
+func TestComparisonFailClosedEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		change           func(*Snapshot, *ComparisonProfile)
+		coverage         string
+		count, ambiguous int
+		instanceReason   string
+	}{
+		{"missing Pod UID", func(s *Snapshot, _ *ComparisonProfile) { s.Containers[0].PodUID = "" }, "complete", 0, 1, ""},
+		{"unknown sibling placement join", func(_ *Snapshot, p *ComparisonProfile) {
+			other := p.Placements[0]
+			other.PlacementID, other.Selector.LabelSelector = "second", "app=unknown"
+			p.Placements = append(p.Placements, other)
+		}, "complete", 0, 1, ""},
+		{"unverified over shortfall", func(s *Snapshot, p *ComparisonProfile) {
+			p.Placements[0].ExpectedCount = 2
+			s.Containers[0].Status = RowStatusMissing
+		}, "complete", 1, 0, "unsupported-runtime-identity"},
+		{"pages without versions", func(s *Snapshot, _ *ComparisonProfile) { s.Containers = nil; s.Capture.Lists[1].ResourceVersions = nil }, "incomplete", 0, 0, ""},
+		{"versions without pages", func(s *Snapshot, _ *ComparisonProfile) {
+			s.Containers = nil
+			s.Capture.Lists[1].Pages = 0
+			s.Capture.Lists[1].ResourceVersions = nil
+		}, "incomplete", 0, 0, ""},
+		{"node pages without versions", func(s *Snapshot, _ *ComparisonProfile) { s.Containers = nil; s.Capture.Lists[0].ResourceVersions = nil }, "incomplete", 0, 0, ""},
+		{"duplicate Pod list", func(s *Snapshot, _ *ComparisonProfile) {
+			s.Containers = nil
+			s.Capture.Lists = append(s.Capture.Lists, s.Capture.Lists[1])
+		}, "incomplete", 0, 0, ""},
+		{"no Pod list", func(s *Snapshot, _ *ComparisonProfile) { s.Containers = nil; s.Capture.Lists = s.Capture.Lists[:1] }, "incomplete", 0, 0, ""},
+		{"no Node list", func(s *Snapshot, _ *ComparisonProfile) { s.Containers = nil; s.Capture.Lists = s.Capture.Lists[1:] }, "incomplete", 0, 0, ""},
+		{"own namespace gap", func(s *Snapshot, _ *ComparisonProfile) {
+			s.Containers = nil
+			s.Gaps = []Gap{{Code: gapLiveRead, Detail: "namespace ns-a"}}
+		}, "incomplete", 0, 0, ""},
+		{"node name with conflicting UID", func(s *Snapshot, _ *ComparisonProfile) { s.Capture.Nodes[0].UID = "other-uid" }, "incomplete", 1, 0, "node-join-unverified"},
+		{"node UID with conflicting name", func(s *Snapshot, _ *ComparisonProfile) { s.Capture.Nodes[0].Name = "other-name" }, "incomplete", 1, 0, "node-join-unverified"},
+		{"unobserved row with valid imageID", func(s *Snapshot, _ *ComparisonProfile) { s.Containers[0].Status = RowStatusAmbiguous }, "complete", 1, 0, "unsupported-runtime-identity"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, p, s := comparisonFixture(t)
+			tc.change(s, &p)
+			r := compareFixture(t, s, fixturePlan(t, d, p))
+			placement := r.Outputs[0].Placements[0]
+			if placement.Outcome != OutcomeUnverified || r.OverallOutcome != OutcomeUnverified || placement.Coverage.Status != tc.coverage || placement.ObservedCount != tc.count || len(r.Ambiguous) != tc.ambiguous {
+				t.Fatalf("unproven identity or absence accepted: %+v; placement %+v", r, placement)
+			}
+			if tc.instanceReason != "" {
+				i := placement.Instances[0]
+				if i.Outcome != OutcomeUnverified || i.Reason != tc.instanceReason || i.Measurement.IdentityLevel != "none" || i.Measurement.NativeChildMeasured {
+					t.Fatalf("unproven instance identity accepted: %+v", i)
+				}
+			}
+		})
+	}
+}
+
+func TestComparisonKnownSiblingManifest(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		known  bool
+		want   ComparisonOutcome
+		reason string
+	}{
+		{"authenticated sibling", true, OutcomeMismatched, "different-manifest"},
+		{"unknown manifest", false, OutcomeUnverified, "unknown-digest-kind"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, p, s := comparisonFixture(t)
+			digest := "sha256:" + strings.Repeat("d", 64)
+			s.Containers[0].RuntimeImageID = "registry.example/app@" + digest
+			if tc.known {
+				sibling := d.Artifacts[0]
+				sibling.Name, sibling.Digest, sibling.Reference, sibling.ImageIndex = "sibling", digest, "registry.example/app@"+digest, nil
+				sibling.OS, sibling.Arch = "linux", "arm64"
+				d.Artifacts = append(d.Artifacts, sibling)
+				p.NonApplicable = []NonApplicableOutput{{OutputName: "sibling", Reason: "not deployed here"}}
+			}
+			r := compareFixture(t, s, fixturePlan(t, d, p))
+			placement := r.Outputs[0].Placements[0]
+			if placement.Outcome != tc.want || r.OverallOutcome != tc.want || placement.Instances[0].Reason != tc.reason {
+				t.Fatalf("known sibling identity lost: %+v", r)
+			}
+		})
+	}
+}
+
+func TestComparisonTextFields(t *testing.T) {
+	for _, field := range []struct {
+		name string
+		set  func(*ComparisonReport, string)
+	}{
+		{"gap code", func(r *ComparisonReport, s string) { r.Gaps[0].Code = s }},
+		{"gap detail", func(r *ComparisonReport, s string) { r.Gaps[0].Detail = s }},
+		{"instance namespace", func(r *ComparisonReport, s string) { r.Outputs[0].Placements[0].Instances[0].Namespace = s }},
+		{"matched Pod name", func(r *ComparisonReport, s string) { r.Outputs[0].Placements[0].Instances[0].PodName = s }},
+		{"instance container", func(r *ComparisonReport, s string) { r.Outputs[0].Placements[0].Instances[0].ContainerName = s }},
+		{"ambiguous instance Pod", func(r *ComparisonReport, s string) { r.Outputs[0].Placements[0].AmbiguousInstances[0].PodName = s }},
+		{"unexpected namespace", func(r *ComparisonReport, s string) { r.Unexpected[0].Namespace = s }},
+		{"unexpected Pod", func(r *ComparisonReport, s string) { r.Unexpected[0].Pod = s }},
+		{"unexpected container", func(r *ComparisonReport, s string) { r.Unexpected[0].Container = s }},
+		{"unexpected type", func(r *ComparisonReport, s string) { r.Unexpected[0].ContainerType = ContainerType(s) }},
+		{"unexpected request", func(r *ComparisonReport, s string) { r.Unexpected[0].RequestedImage = s }},
+		{"unexpected runtime", func(r *ComparisonReport, s string) { r.Unexpected[0].RuntimeImageID = s }},
+		{"ambiguous namespace", func(r *ComparisonReport, s string) { r.Ambiguous[0].Namespace = s }},
+		{"ambiguous Pod", func(r *ComparisonReport, s string) { r.Ambiguous[0].Pod = s }},
+		{"ambiguous container", func(r *ComparisonReport, s string) { r.Ambiguous[0].Container = s }},
+		{"ambiguous type", func(r *ComparisonReport, s string) { r.Ambiguous[0].ContainerType = ContainerType(s) }},
+		{"ambiguous request", func(r *ComparisonReport, s string) { r.Ambiguous[0].RequestedImage = s }},
+		{"ambiguous runtime", func(r *ComparisonReport, s string) { r.Ambiguous[0].RuntimeImageID = s }},
+	} {
+		for _, payload := range []struct{ name, value string }{
+			{"controls", "value\nOverall: matched\r\x1b[2J"},
+			{"bidi", "value\u202eoverride"},
+			{"line separator", "value\u2028line"},
+			{"paragraph separator", "value\u2029paragraph"},
+			{"invalid UTF-8", "value\x9b31m"},
+		} {
+			t.Run(field.name+"/"+payload.name, func(t *testing.T) {
+				d, p, s := comparisonFixture(t)
+				r := compareFixture(t, s, fixturePlan(t, d, p))
+				r.Gaps = []Gap{{Code: "gap", Detail: "detail"}}
+				r.Outputs[0].Placements[0].AmbiguousInstances = append(r.Outputs[0].Placements[0].AmbiguousInstances, r.Outputs[0].Placements[0].Instances[0])
+				r.Unexpected, r.Ambiguous = []ContainerImage{s.Containers[0]}, []ContainerImage{s.Containers[0]}
+				field.set(r, payload.value)
+				var output bytes.Buffer
+				assertLiveCode(t, FormatComparisonText(&output, r), "")
+				if !strings.Contains(output.String(), strconv.QuoteToASCII(payload.value)) || strings.Contains(output.String(), payload.value) {
+					t.Fatalf("field was not quoted: %q", output.String())
+				}
+			})
+		}
 	}
 }

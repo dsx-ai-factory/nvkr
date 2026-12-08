@@ -38,6 +38,7 @@ var (
 	ErrTarget              = &Refusal{"kubeconfig requires exact TLS target and one embedded authentication method"}
 	ErrMultipleAuth        = &Refusal{"kubeconfig has multiple authentication methods"}
 	ErrPreferences         = &Refusal{"kubeconfig preferences unsupported"}
+	ErrUnadmitted          = &Refusal{"kubeconfig was not admitted"}
 )
 
 // Stage identifies the boundary that refused admission.
@@ -156,16 +157,18 @@ type document struct {
 	} `json:"contexts"`
 }
 
-// Connection is the transport data projected from the narrow kubeconfig schema.
-// Callers must admit the bytes before using this description as authority.
+// Connection is the transport data projected from an admitted kubeconfig.
 type Connection struct {
 	Server, CA, TLSName, Token, Certificate, Key string
 }
 
-// ProjectConnection decodes the transport fields using the profile's schema.
-func ProjectConnection(raw []byte) (Connection, error) {
+// Connection projects only the bytes retained by a successful admission.
+func (a *Admission) Connection() (Connection, error) {
+	if a == nil || a.file == nil || len(a.raw) == 0 {
+		return Connection{}, ErrUnadmitted
+	}
 	var config document
-	if err := yaml.UnmarshalStrict(raw, &config); err != nil {
+	if err := yaml.UnmarshalStrict(a.raw, &config); err != nil {
 		return Connection{}, err
 	}
 	if len(config.Clusters) != 1 || len(config.Users) != 1 {

@@ -147,7 +147,10 @@ type Source struct {
 // Snapshot is the NVKR-owned projection of imported or live observations. It holds
 // no raw payload, environment, ConfigMap or Secret data.
 type Snapshot struct {
-	Assertion string
+	// collectedLive is issued only by collectLive and is never serialized.
+	// Exported scope and source descriptions cannot establish live provenance.
+	collectedLive bool
+	Assertion     string
 	// Projection identifies the shared allowlist used for container rows.
 	Projection string
 	Source     Source
@@ -160,7 +163,8 @@ type Snapshot struct {
 	Coverage   Coverage
 	Containers []ContainerImage
 	Gaps       []Gap
-	// Live is nil for imported snapshots.
+	// Live describes a capture; setting it does not establish live provenance.
+	// LoadSnapshotFile leaves it nil.
 	Live *LiveMetadata `json:",omitempty"`
 	// Capture optionally documents a reporter-asserted import scope.
 	// LoadSnapshotFile leaves it nil: the reviewed AICR workload-images format

@@ -1,6 +1,6 @@
 # Cluster observation and artifact attribution
 
-**Status:** partial implementation: snapshot import, bounded live reads, comparison library and private descriptive serialization exist. The operator command and further AICR integration remain proposed; no standalone command or live acceptance.
+**Status:** partial implementation: snapshot import, bounded live reads, comparison library and private descriptive serialization exist. Comparison acceptance remains pending. The operator command and further AICR integration remain proposed; no standalone command or live acceptance.
 
 **Updated:** 2026-11-03
 
@@ -98,7 +98,7 @@ cannot substitute for either identity; unsupported or ambiguous forms remain unv
 
 Fact parsing extracts a named digest from imageIDs with no scheme or with `docker-pullable://`,
 `containerd://`, `cri-o://` or `docker://`; a bare digest is a local config ID and leaves `Digest` empty.
-The proposed observation comparison admits only named references with no scheme or `docker-pullable://`,
+The implemented observation comparison admits only named references with no scheme or `docker-pullable://`,
 as does unchanged `validate`. Other forms remain facts, not comparable identity. A named digest whose kind
 cannot be established from authenticated known manifests or indexes is unverified. An expected platform is
 a constraint on the observed node platform, never a substitute for it. A conflict is mismatched; a missing
@@ -177,7 +177,12 @@ must come from the caller independently of the capture. Object inventory, absenc
 local timestamps are observation-source claims, not proof against a dishonest reporter, compromised
 API/server or replay. Reporter-asserted provenance is separate from coverage: undocumented or
 unknown required capture scope cannot yield `not observed` or an overall match. An imported
-snapshot remains unverified for target identity and cannot produce an overall match. Extending
+snapshot remains unverified for target identity and cannot produce an overall match, even when an SDK
+caller supplies scope, a UID or live-looking metadata. Only the live collector issues the private provenance
+marker, which serialization does not retain. Confirmed artifact mismatches remain mismatched overall.
+Placement counts use distinct Pod UIDs, so multiple containers in one Pod cannot supply extra replicas.
+A complete live capture with only non-applicable outputs and no expected UID reports explicitly
+non-applicable overall. Extending
 the reviewed projection with a target UID field is a proposed follow-up. A documented import
 covering every frozen requirement without relevant gaps may report per-requirement matches with
 `reporter-asserted` prominently displayed. This is a descriptive claim relative to the reporter, not authenticated
@@ -227,9 +232,10 @@ proof that it omitted nothing.
 
 Evaluate each frozen requirement against its relevant list scope, node identities, omissions and gaps.
 Only a successful relevant read can establish absence. A failed namespace does not erase a successful
-read in another, but the capture remains incomplete. Count distinct instances per placement; overlapping
-selectors produce an ambiguous, unverified join, and surplus at one placement cannot fill another's
-shortfall. Each selected output is mapped, explicitly non-applicable or unverified. A wrong independently
+read in another, but the capture remains incomplete. Count distinct Pod UIDs per placement; selected
+containers in the same Pod contribute one replica. Overlapping selectors produce an ambiguous,
+unverified join, and surplus at one placement cannot fill another's shortfall. Each selected output is
+mapped, explicitly non-applicable or unverified. For live collector evidence, a wrong independently
 supplied target UID is mismatched; a missing required UID is unverified. The report identifies the exact
 selected subject and digest domain separately from installation attribution and runtime measurement,
 including an index, expected child and whether the child was measured when applicable.

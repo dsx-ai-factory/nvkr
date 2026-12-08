@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/observation/internal/evidencefiles"
@@ -146,7 +147,7 @@ func renderComparisonText(r *ComparisonReport) ([]byte, error) {
 // invisible formatting characters visible within a single report line.
 func textField[S ~string](value S) string {
 	s := string(value)
-	if strings.ContainsFunc(s, func(r rune) bool {
+	if !utf8.ValidString(s) || strings.ContainsFunc(s, func(r rune) bool {
 		return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029'
 	}) {
 		return strconv.QuoteToASCII(s)

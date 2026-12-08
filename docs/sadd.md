@@ -150,7 +150,12 @@ requirements before collection. It evaluates coverage per requirement and distin
 installation attribution and runtime measurement. The proposed `nvkr observe` operator command produces
 private descriptive text or JSON; neither it nor the comparison is a release gate.
 Imported snapshots without recorded capture scope retain unknown required coverage and cannot establish
-absence or an overall match. An import scope input remains a proposed ADR-29 follow-up.
+absence. All imports remain unverified for target identity and cannot establish an overall match, even
+with caller-supplied scope, UID or live metadata. Only the live collector issues in-process provenance;
+serialization does not preserve it. Confirmed artifact mismatches remain visible. Placement counts use
+distinct Pod UIDs rather than container rows. A complete live capture with only non-applicable outputs
+and no expected UID reports explicitly non-applicable overall. Comparison acceptance is pending.
+An import scope input remains a proposed ADR-29 follow-up.
 
 ## Assumptions {#assumptions}
 

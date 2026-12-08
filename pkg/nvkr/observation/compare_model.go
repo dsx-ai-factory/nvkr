@@ -40,7 +40,7 @@ type ExpectedPlacement struct {
 	PlacementID      string // unique within profile
 	OutputName       string // must reference an output in Baseline
 	Selector         WorkloadSelector
-	ExpectedCount    int    // must be >= 1
+	ExpectedCount    int    // required distinct Pod UIDs; must be >= 1
 	ExpectedPlatform string // optional constraint on observed node platform; never an override
 }
 
@@ -115,7 +115,7 @@ type PlacementComparison struct {
 	Selector         WorkloadSelector
 	ExpectedPlatform string
 	ExpectedCount    int
-	ObservedCount    int // distinct, unambiguously joined instances only
+	ObservedCount    int // distinct, unambiguously joined Pod UIDs only
 	Coverage         RequirementCoverage
 	Outcome          ComparisonOutcome
 	Instances        []ObservedInstanceComparison

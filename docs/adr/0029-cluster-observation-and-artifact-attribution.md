@@ -1,7 +1,7 @@
 # ADR-29 — Cluster observation and artifact attribution
 
 - **Decision status:** Accepted (2026-11-14)
-- **Comparison and operator command extension:** Comparison library implemented; operator command remains proposed and unimplemented.
+- **Comparison and operator command extension:** Comparison library implemented; acceptance pending. Operator command remains proposed and unimplemented.
 - **Implementation maturity:** Design, with a partial implementation. The captured-snapshot reader, bounded live read library, lifecycle-authenticated comparison, shared OCI classifier and private descriptive serialization exist. Live read contract tests use fake TLS API servers only. There is no command, wire schema or real-cluster acceptance. The standalone collection route through a command is not implemented.
 - **Acceptance-test maturity:** No live acceptance for this decision.
 - **Deciders:** njhensley
@@ -148,29 +148,36 @@ Adding reporter-asserted scope through a reviewed projection extension or an exp
 **proposed follow-up**, not an implemented import capability. Any future scope input must be checked
 against every frozen requirement; it remains reporter-asserted rather than authenticated coverage.
 
-The current proposal gives spent request or byte budgets precedence over cancellation, including an
-interruption of the final permitted request or its retry wait. Merely using the final slot does not
-invalidate a successful response. A refused subsequent attempt retains the budget failure and limited
-coverage when workload coverage is available. The transport's header-limit error is classified as
+An actual request or byte budget refusal takes precedence over cancellation. Merely using the final
+request slot does not exhaust the budget for that response: a denied or missing response keeps its
+specific code even if its body read is interrupted. An interrupted response or retry wait without a
+budget refusal keeps the HTTP refusal or timeout code. A refused subsequent attempt retains the budget
+failure and limited coverage when workload coverage is available. The transport's header-limit error is classified as
 retryable `unavailable`, like other untyped connection failures; the owned body-budget failure is
 non-retryable. No classification relies on matching the text of a transport error.
 
 Use one comparison vocabulary: **matched**, **mismatched**, **not observed**, **unverified**, and
 **explicitly non-applicable**. The comparison profile declares non-applicability. An overall match requires every required
-item to match with complete required coverage. Unsupported or ambiguous comparisons stay unverified.
+item to match with complete required coverage from the live collector. When all outputs are explicitly
+non-applicable and no expected cluster UID is supplied, a complete live capture reports explicitly
+non-applicable overall; no comparison was required. Unsupported or ambiguous comparisons stay unverified.
 Unknown joins remain unknown; unexpected software stays visible.
 
 Evaluate coverage for each frozen requirement against its list scope, node identities, omissions and gaps.
 Only a successful relevant read establishing absence supports `not observed`; failed or unknown coverage is
-`unverified`. Evaluate each placement and its distinct instances independently: overlapping joins are ambiguous,
+`unverified`. Counts are distinct, unambiguously joined Pod UIDs per placement. Multiple selected containers
+in one Pod retain their individual image comparisons but contribute only one replica.
+Evaluate each placement independently: overlapping joins are ambiguous,
 and surplus at one placement cannot satisfy another. Duplicate container-instance keys, a Pod UID
 associated with different names or namespaces, a Pod name associated with conflicting UIDs, missing
 Pod UIDs, overlapping placements and unknown or conflicting selector facts are implemented ambiguity
 causes. Ambiguous rows remain visible and do not count as replicas. Explicit selector facts take precedence
-over capture-scope fallback; contradictory facts stay unknown regardless of repetition or order.
+over capture-scope fallback; contradictory facts stay unknown regardless of repetition or order. A false
+selector fact contradicting the same recorded capture selector is also unknown, never proof of exclusion.
 Account for each selected output as mapped, explicitly non-applicable or unverified. A missing required node
-is incomplete coverage. A mismatched independently
-supplied cluster UID makes the overall outcome mismatched; a missing required UID is unverified.
+is incomplete coverage. For live collector evidence, a mismatched independently supplied cluster UID makes
+the overall outcome mismatched; a missing required UID is unverified. Retain an observed UID even when
+an explicit target restriction stops collection before Nodes or Pods are read.
 
 Keep index, native-manifest and config digests distinct. An authenticated selected index supplies the
 expected child for the node platform. A matching runtime index ID supports index-level identity, not an
@@ -200,17 +207,21 @@ For the implemented comparison, `reporter-asserted` identifies source, not cover
 undocumented or unknown required scope is unverified, never `not observed` or overall matched. A documented
 import that covers every frozen requirement and has no relevant gaps may report per-requirement matches
 with `reporter-asserted` provenance prominently displayed, but stays unverified for target identity and
-is never an overall match, because the current snapshot projection carries no target UID field; extending
-the projection with a target UID is a proposed follow-up. That remains a descriptive claim relative to the
-reporter, not authenticated capture or freshness.
+is never an overall match. Only the live collector sets the private in-process provenance marker;
+exported `Live`, `Capture`, assertion strings and serialized projections cannot supply it. A caller-supplied
+UID remains descriptive and cannot establish a target match. The file import projection carries no target
+UID field; extending it is a proposed follow-up. Per-requirement results remain descriptive claims relative
+to the reporter, not authenticated capture or freshness. Confirmed artifact mismatches remain mismatched
+overall even without live provenance.
 
 ### 4. Admit access before collection
 
 All live collection runs without signing/publication credentials and requires an explicit target and the
 existing self-contained kubeconfig profile: one exact context, HTTPS with embedded CA, and one embedded
 token or certificate/key pair. Live reads and conformance share that profile through one internal owner.
-It hands the live client the admitted kubeconfig bytes, as conformance holds them, not a path, and live reads
-require its digest pin. Reject ambient fallback, exec/auth-provider plugins, external files and insecure
+The live client receives the opaque admission and projects its retained connection fields; nil and
+zero admissions are refused. Conformance retains its admitted-byte route. Neither rereads a caller path,
+and live reads require its digest pin. Reject ambient fallback, exec/auth-provider plugins, external files and insecure
 TLS before client creation. An admitted AICR route passes AICR a fresh owner-only captured path for each admission. Its client cache is
 path-keyed and retains credential-bearing client configuration until process exit. That cached API is
 limited to one-shot CLI processes with one target admission; deleting its file does not erase the cache.

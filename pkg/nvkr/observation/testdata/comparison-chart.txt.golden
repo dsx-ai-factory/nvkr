@@ -1,4 +1,4 @@
-Source: reporter-asserted
+Source: live-observed
 Capture coverage: complete
 Release: registry.example/releases@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 Overall: unverified
