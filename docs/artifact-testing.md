@@ -46,6 +46,10 @@ environment:             # literals or ${inputs.<role>.path|version}
   GOCACHE: /cache/go-build   # the shipped suites also set GOPATH, GOFLAGS, HOME, ...
   NVKECTL: ${inputs.executable.path}
   NVKECTL_EXPECTED_VERSION: ${inputs.executable.version}
+results:                 # optional result interpreter
+  interpreter: go-test-json/v1
+  goTestJSON:            # settings of go-test-json/v1 only
+    requiredPackages: [command-line-arguments]
 requires:
   platforms: [linux/amd64, linux/arm64]
   capabilities: [docker]
@@ -61,6 +65,19 @@ argument. Any other `${` text, including a literal `${`, fails loading. `acquisi
 not reference `path`, because acquisition runs without inputs; an `environment` value that does names
 a path that exists only while `command` runs. The catalog directory
 may be given in any spelling (`./dir`, `dir/`); a symlinked catalog root is refused.
+
+`results` is optional. `interpreter` names one of the result interpreters compiled into NVKR;
+`go-test-json/v1` is the only one. Each interpreter owns one settings block, and a registration may
+carry only its interpreter's block, so another interpreter would bring its own block rather than reuse
+these fields. For `go-test-json/v1` that block is `goTestJSON`, whose
+`requiredPackages` lists 1 to 64 unique Go package paths, none with a `.` or `..` element, each of which
+must have a passing top-level test. Both shipped registrations declare it: `nvke/nvkectl/cli` requires
+`github.com/dsx-ai-factory/nvke/cli/cmd/nvkectl` and `nvke/nvkectl/contract` requires
+`command-line-arguments`, the package name Go gives the contract tests' files. Because a skip fails
+the suite, `nvke/nvkectl/cli` excludes, by their exact names, the two upstream OTLP flag tests
+that skip when the container has only loopback, as the offline test phase always does. The upstream
+recipe expands `GO_TEST_FLAGS` unquoted into its shell command, so that `-skip` pattern is quoted for
+the shell, with its `$` doubled for Make.
 
 ### Run registrations
 
@@ -104,7 +121,7 @@ JSON, shown here formatted and with one suite:
                 "format": "executable", "digest": "sha256:…"}],
     "testOrigin": {"repository": "https://github.com/dsx-ai-factory/nvke", "commit": "…", "tree": "…"},
     "executionImage": {"reference": "golang@sha256:…"},
-    "results": {"status": "passed", "interpreter": null},
+    "results": {"status": "passed", "interpreter": "go-test-json/v1"},
     "cleanup": {"state": "complete"}
   }]
 }
@@ -112,8 +129,11 @@ JSON, shown here formatted and with one suite:
 
 `documentDigest` is the SHA-256 of the registration file's exact bytes and `inputs[].digest` the
 tested build subject. Fields that were not observed are null; a suite that never started has a
-null `results.status` and a reason. `results.interpreter` is null because no registration
-declares a result interpreter yet, so the verdict follows ADR-24's interim process-outcome rule. The overall `status` is `canceled` when the command was
+null `results.status` and a reason. `results.interpreter` names the interpreter that interpreted the
+output, even when a later execution error, such as changed input bytes, replaced its verdict, and is
+null when none did: the registration declares none, the command did not exit 0, or the suite
+became an execution error before its output was interpreted (the output exceeded the kept limit or could
+not be read, or the suite was canceled). The overall `status` is `canceled` when the command was
 interrupted by the time it released the Run, otherwise `execution-error` if any suite had one, a
 suite's cleanup failed or the Run could not be released, `failed` if any suite failed, and `passed`
 only when every suite passed and cleaned up and the Run was released. The exit status is that of the first suite error (a failed
@@ -169,12 +189,43 @@ at `/cache` or `/tmp`, as the shipped suites do. Proxy variables (`HTTP_PROXY`, 
 are bound empty, so proxies configured for the Docker client, which may carry credentials, never
 reach either command. Acquisition through a proxy needs a later environment that delivers it explicitly.
 
-No registration declares a result interpreter yet, so under ADR-24's interim rule the verdict
-comes from the process outcome only. Exit status 0 is passed and any other exit status is failed. Exit status 125–127 (which the container runtime uses when it cannot launch the command, and which a suite's own use cannot be told apart from), a timeout,
-a cancellation, a setup failure or input bytes that changed during the run are an execution
-error. Raw output is passed through unchanged. Unlike the profile route below, the result checks
-for missing, empty, skipped or incomplete Go test results are not applied, so a suite that
-exits 0 having skipped its tests passes. A pass also becomes an execution error if the Run is
+Any exit status other than 0 is failed. Exit status 125–127 (which the container runtime uses when
+it cannot launch the command, and which a suite's own use cannot be told apart from), a timeout, a
+cancellation, a setup failure or input bytes that changed during the run are an execution error.
+At exit 0, a registration without `results` passes. With
+`go-test-json/v1`, the command's standard output is passed through unchanged, and up to 256 MiB of it is
+also kept in the suite workspace, then read as `go test -json` events; more output is an execution error.
+Lines that do not start with `{` and build output events are ignored. A suite canceled by the time its
+output has been read, or whose kept output cannot be read, is an execution error, not an interpreted
+verdict. NVKR forwards that output itself. When the standard output destination is a file, such as
+the CLI's standard error, the command writes its standard output to a pipe NVKR owns and NVKR copies
+it on; a reader that pauses as the command exits then only delays the copy. When standard error
+shares that destination, as it does for the CLI, it gets its own NVKR pipe so that it is never
+interpreted; a separate standard error destination is passed to the runtime unchanged. If the
+command exits 0 but its output cannot be delivered, the suite is an execution error that keeps exit
+status 0, coded `timeout` when the output was abandoned at the deadline or on cancellation. The file is written through NVKR's own descriptor for it, as the container runtime
+wrote it: a reader that goes away is a write error rather than a fatal SIGPIPE, and NVKR installs no
+signal handling. A host that subscribes to SIGPIPE itself, with `signal.Notify`, still receives the
+kernel's SIGPIPE for such a write, since Go cannot confine that signal to one descriptor. For a file,
+a reader that stops reading holds the suite at most 10 seconds past its timeout or cancellation,
+whichever comes first; the remaining output is then dropped and the suite is an execution error. On
+Linux, NVKR reopens a pipe as its own non-blocking descriptor, and when that reopen succeeds the
+stalled write has been interrupted by the time the suite returns and none of its output is still
+being written. If it fails, as without `/proc`, and on other platforms or descriptors, NVKR uses a
+duplicate, and a write blocked on a blocking descriptor can complete after the suite returns. Other
+writers are written synchronously, as `os/exec` writes them, so a writer that stops accepting output
+holds the suite, even past cancellation, until it returns. The suite fails when a package fails to
+build, when any test, benchmark or package fails, when any test or benchmark is skipped, when no
+top-level test ran (a benchmark is not one), when a top-level test run or a package start has no
+pass of its own within that package invocation, a pass answers no run or start, or a test event falls
+outside its package's start and result, when a required package has no passing top-level test, or when an event is malformed or
+a line exceeds 16 MiB. Go reports a package without test files as skipped, which skips no test, so
+that is accepted, even when the same package passed tests in another invocation of a combined
+report; a package invocation that reported tests and then skipped fails. Event fields are read by
+their exact names, an event may not repeat a key, and a present `Test` must be a non-empty string. These
+are the profile route's result checks, with the required packages moved into the registration.
+Package membership is a guard, not an upstream inventory of required tests, so a pass still does
+not establish that testing was complete. A pass also becomes an execution error if the Run is
 not held intact through the suite or the input recheck is canceled. Cleanup is recorded
 separately and never replaces a suite failure: it fails when the workspace cannot be removed or
 a failed, timed-out or canceled container cannot be confirmed removed. Directories a suite left

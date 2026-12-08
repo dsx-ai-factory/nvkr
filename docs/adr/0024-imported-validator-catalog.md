@@ -2,7 +2,8 @@
 
 - **Decision status:** Accepted (2026-11-14; revised 2026-12-02)
 - **Implementation maturity:** `main` implements registration discovery, selection, Run binding, the
-  `container-command/v1` executor and `validators run` over registrations, alongside the earlier provisional
+  `container-command/v1` executor, `validators run` over registrations and the `go-test-json/v1` result
+  interpreter, which both shipped `nvke/nvkectl` registrations declare, alongside the earlier provisional
   slice (indexed catalog, typed `nvke-cli/v1` dispatch, `validators run --profile`) until §9 retires it.
 - **Acceptance-test maturity:** No catalog execution against an actual upstream suite and no native-platform
   catalog acceptance is claimed.
@@ -47,7 +48,7 @@ executor, `container-command/v1`, admits each registration's:
 | Acquisition command | Optional dependency preparation, run without the artifact |
 | Requirements and timeout | Platforms, capabilities and the suite execution budget |
 | Credential and network requirements | Logical credentials and their delivery; destinations and ports, declared separately for acquisition and test |
-| Result interpreter | Optional versioned interpreter that decides the verdict from the suite's output (§7) |
+| Result interpreter | Optional versioned interpreter that decides the verdict from the suite's output (§7), and what it requires |
 
 Isolation is executor-owned: the schema has no fields for mounts, devices, privileges, credential values or
 host paths, so a registration cannot weaken it. The baseline is the existing CLI diagnostic container
@@ -55,8 +56,9 @@ host paths, so a registration cannot weaken it. The baseline is the existing CLI
 inherited from the container client, offline test phase with the artifact mounted read-only). Only a new executor version changes it. Arguments of `command` and
 `acquisition.command`, like environment values, may contain `${inputs.<declared role>.path|version}`; each
 reference is replaced with the bound input's text before the container starts, without shell evaluation, and any
-other `${` text fails loading. Credential, network and result-interpreter fields are added to `v1` as optional
-fields once the executor can enforce or apply them; until then such suites cannot be registered. An older reader refuses such a field as
+other `${` text fails loading. Optional fields are added to `v1` once the executor can enforce or apply them:
+`results`, which names a result interpreter, exists now; credential and network fields come later, and until
+then suites needing them cannot be registered. An older reader refuses such a field as
 unknown, and changing a field's meaning needs a new API version.
 
 ### 2. Discover registrations by repository, suite group and suite
@@ -86,6 +88,7 @@ command: [make, --no-print-directory, test-artifact, GO=go, "GO_TEST_FLAGS=-coun
 environment:
   NVKECTL: "${inputs.executable.path}"
   NVKECTL_EXPECTED_VERSION: "${inputs.executable.version}"
+results: {interpreter: go-test-json/v1, goTestJSON: {requiredPackages: [command-line-arguments]}}
 requires: {platforms: [linux/amd64, linux/arm64], capabilities: [docker]}
 timeout: 30m
 ```
@@ -180,16 +183,21 @@ progresses. In the first stage it is printed once, after the last suite and the 
 bound Run: a refusal or failed build prints none, and its build field names the bound Run rather than a build
 outcome. Recording a failed build, progress updates and retention come later within `v1`: a failed build's
 record has a null `build.run`, which the first stage already allows, and other additions are optional fields
-omitted when unset. Each suite reports passed, failed or execution error. A registration may declare a versioned result
-interpreter that decides the verdict from the suite's output; the existing CLI result checks, which reject
-missing, empty, skipped or incomplete results, are the first such interpreter, and the result records which
-interpreter decided. Until a registration declares one, the verdict is the process outcome: exit zero is passed,
-any other exit status failed, except 125–127. The container runtime exits with those when it cannot launch the
-command, and a suite's own use of them cannot be told apart, so they are execution errors, as are a timeout,
-cancellation or failed setup. Exit zero is passed only if the inputs still match their bound bytes afterwards
-and the Run was held throughout; otherwise it is an execution error.
-That interim rule cannot detect a suite that skips its tests and exits zero, and the result records that no
-interpreter decided. Neither proves exhaustive coverage, so a verdict never establishes that testing was
+omitted when unset. Each suite reports passed, failed or execution error. The verdict starts from the process
+outcome: any exit status other than zero is failed, except 125–127. The container runtime exits with those when
+it cannot launch the command, and a suite's own use of them cannot be told apart, so they are execution errors,
+as are a timeout, cancellation or failed setup. At exit zero, a registration may declare a versioned result
+interpreter that decides between passed and failed from the suite's output, and the result records which
+interpreter interpreted it, even if a later execution error replaces that verdict. The first, `go-test-json/v1`, carries over the earlier CLI result checks: it reads
+`go test -json` events from standard output and fails results that are failed, skipped, empty or incomplete, or
+that have no passing top-level test in each package the registration requires. Interpreters are compiled into NVKR,
+because each decides what passed means, and are named with a version; a catalog names one but cannot supply
+one. Each owns one settings block under `results`, so a later interpreter brings its own settings rather than
+reusing another's, and a registration may carry only its interpreter's block. Without an interpreter, exit zero
+is passed; that rule cannot detect a suite that skips its tests and exits zero, and the result records that no
+interpreter ran. A pass stands only if the inputs still match their bound bytes afterwards and the Run was
+held throughout; otherwise it is an execution error. Neither rule proves exhaustive coverage, so a verdict never
+establishes that testing was
 complete.
 
 The lane is **none (descriptive)**. A pass is a diagnostic result: it issues no ConformanceReceipt, satisfies

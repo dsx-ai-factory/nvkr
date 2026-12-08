@@ -55,8 +55,9 @@ func GitLabBranchNameAdmitted(ref string) bool {
 // GitLabRunner declares scheduling selectors and an immutable bootstrap image.
 // Its actual platform, Go installation and runtime remain execution preflights.
 type GitLabRunner struct {
-	Tags           []string `json:"tags"`
-	BootstrapImage string   `json:"bootstrapImage"`
+	Disk           *GitLabDiskRunner `json:"disk,omitempty"`
+	Tags           []string          `json:"tags"`
+	BootstrapImage string            `json:"bootstrapImage"`
 }
 
 func (environment Environment) validateGitLab() error {
@@ -120,22 +121,58 @@ func (environment Environment) validateGitLab() error {
 			return e.New(e.CodeEngineCapability, "GitLab execution platform %q is unsupported", platform)
 		}
 		runner := runners[platform]
-		if len(runner.Tags) == 0 || len(runner.Tags) > 16 {
-			return e.New(e.CodeInvalidCatalog, "GitLab runner %s requires one to sixteen explicit tags", platform)
+		if err := validateGitLabTags("gitlab.runners."+platform+".tags", runner.Tags); err != nil {
+			return err
 		}
-		previous := ""
-		for _, tag := range runner.Tags {
-			if tag == "" || len(tag) > 128 || tag <= previous || strings.TrimSpace(tag) != tag ||
-				strings.ContainsAny(tag, "$`\\") || strings.ContainsFunc(tag, unicode.IsControl) {
-				return e.New(e.CodeInvalidCatalog, "GitLab runner tags must be bounded, sorted, unique literal selectors")
+		if runner.Disk != nil {
+			if err := validateGitLabTags("gitlab.runners."+platform+".disk.tags", runner.Disk.Tags); err != nil {
+				return err
 			}
-			previous = tag
+			for _, ordinaryPlatform := range slices.Sorted(maps.Keys(runners)) {
+				ordinary := runners[ordinaryPlatform]
+				if gitlabTagsContain(runner.Disk.Tags, ordinary.Tags) || gitlabTagsContain(ordinary.Tags, runner.Disk.Tags) {
+					return e.New(e.CodeInvalidCatalog, "gitlab.runners.%s.disk.tags and gitlab.runners.%s.tags must each contain a tag the other lacks", platform, ordinaryPlatform)
+				}
+			}
+			for _, otherPlatform := range slices.Sorted(maps.Keys(runners)) {
+				other := runners[otherPlatform]
+				if otherPlatform == platform || other.Disk == nil {
+					continue
+				}
+				if gitlabTagsContain(runner.Disk.Tags, other.Disk.Tags) || gitlabTagsContain(other.Disk.Tags, runner.Disk.Tags) {
+					return e.New(e.CodeInvalidCatalog, "gitlab.runners.%s.disk.tags and gitlab.runners.%s.disk.tags must each contain a tag the other lacks", platform, otherPlatform)
+				}
+			}
 		}
 		image, err := name.NewDigest(runner.BootstrapImage, name.StrictValidation)
 		if err != nil || image.Name() != runner.BootstrapImage || !canonical.IsDigest(image.DigestStr()) ||
 			strings.ContainsAny(runner.BootstrapImage, "$\r\n\x00") {
 			return e.New(e.CodeUnpinnedSource, "GitLab runner %s bootstrapImage must be a digest-pinned OCI image", platform)
 		}
+	}
+	return nil
+}
+
+// GitLabDiskRunner selects operator-provisioned runners for every disk build.
+// Tags describe placement and grant no device or isolation authority.
+type GitLabDiskRunner struct {
+	Tags []string `json:"tags"`
+}
+
+func gitlabTagsContain(tags, other []string) bool {
+	return !slices.ContainsFunc(other, func(tag string) bool { return !slices.Contains(tags, tag) })
+}
+
+func validateGitLabTags(path string, tags []string) error {
+	if len(tags) == 0 || len(tags) > 16 {
+		return e.New(e.CodeInvalidCatalog, "%s requires one to sixteen explicit tags", path)
+	}
+	previous := ""
+	for _, tag := range tags {
+		if tag == "" || len(tag) > 128 || tag <= previous || strings.TrimSpace(tag) != tag || strings.ContainsAny(tag, "$`\\") || strings.ContainsFunc(tag, unicode.IsControl) {
+			return e.New(e.CodeInvalidCatalog, "%s must be bounded, sorted, unique literal selectors", path)
+		}
+		previous = tag
 	}
 	return nil
 }

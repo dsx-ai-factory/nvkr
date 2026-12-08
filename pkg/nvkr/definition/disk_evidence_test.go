@@ -47,3 +47,36 @@ func TestDiskEvidenceOverrides(t *testing.T) {
 		})
 	}
 }
+
+func TestGitLabDiskEvidenceModes(t *testing.T) {
+	for _, override := range []bool{false, true} {
+		for _, test := range []struct {
+			mode  string
+			valid bool
+		}{{"", true}, {"build-provenance-v1", false}, {"installed-packages-v1", false}, {"unknown", false}} {
+			name := test.mode
+			if override {
+				name += "/override"
+			}
+			t.Run(name, func(t *testing.T) {
+				env := gitlabTestEnvironment()
+				if override {
+					env.DiskEvidenceOverrides = map[string]string{"image": test.mode}
+				} else {
+					env.DiskEvidence = test.mode
+				}
+				err := env.Validate()
+				if test.valid && !override {
+					if err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					var coded *e.Error
+					if !errors.As(err, &coded) || coded.Code != e.CodeEngineCapability {
+						t.Fatalf("err=%v", err)
+					}
+				}
+			})
+		}
+	}
+}
