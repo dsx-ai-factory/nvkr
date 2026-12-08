@@ -335,6 +335,20 @@ func fileExists(path string) bool {
 	return err == nil
 }
 
+// processProbe holds what a process probe reads, so a test can supply the
+// signal, the procfs directory and the ps binary.
+type processProbe struct {
+	kill    func(pid int) error
+	procDir string
+	ps      string
+}
+
+var defaultProbe = processProbe{
+	kill:    func(pid int) error { return syscall.Kill(pid, 0) },
+	procDir: "/proc",
+	ps:      "ps",
+}
+
 // processStopped reports whether pid is no longer running. A process that has
 // exited and has not yet been collected by its parent is a zombie. It can do no
 // work, and when it is collected is up to the host's init, which a container may
@@ -342,10 +356,25 @@ func fileExists(path string) bool {
 // not tell, which is evidence neither way, and a canceled or failed probe is
 // never taken for a stopped process.
 func processStopped(ctx context.Context, pid int) (stopped bool, err error) {
-	if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
+	return defaultProbe.stopped(ctx, pid)
+}
+
+func (p processProbe) stopped(ctx context.Context, pid int) (stopped bool, err error) {
+	if errors.Is(p.kill(pid), syscall.ESRCH) {
 		return true, nil
 	}
-	if raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat"); err == nil {
+	stopped, err = p.state(ctx, pid)
+	if err != nil && errors.Is(p.kill(pid), syscall.ESRCH) {
+		// The process was collected between the signal and the state read, so
+		// neither could find it. Only the signal's own answer is new evidence that
+		// it is gone, and any other outcome leaves the probe's error as it was.
+		return true, nil
+	}
+	return stopped, err
+}
+
+func (p processProbe) state(ctx context.Context, pid int) (stopped bool, err error) {
+	if raw, err := os.ReadFile(filepath.Join(p.procDir, strconv.Itoa(pid), "stat")); err == nil {
 		// The state follows the command name, which is in parentheses and can
 		// itself hold parentheses and spaces.
 		end := bytes.LastIndexByte(raw, ')')
@@ -354,7 +383,7 @@ func processStopped(ctx context.Context, pid int) (stopped bool, err error) {
 		}
 		return raw[end+2] == 'Z' || raw[end+2] == 'X', nil
 	}
-	return psStopped(ctx, "ps", pid)
+	return psStopped(ctx, p.ps, pid)
 }
 
 // psStopped asks ps for the state of pid, for a host without procfs. The call is
@@ -374,19 +403,28 @@ func psStopped(ctx context.Context, ps string, pid int) (stopped bool, err error
 	return state[0] == 'Z', nil
 }
 
-// awaitStopped polls until pid is stopped or within has passed, and keeps the
-// last probe error so a probe that could not tell is not reported as a process
-// that kept running.
+// awaitStopped polls until pid is stopped or within has passed. One deadline
+// bounds the polling and every probe in it, so a probe started near the end
+// cannot run past it. The last probe error is kept, so a probe that could not
+// tell is not reported as a process that kept running.
 func awaitStopped(ctx context.Context, pid int, within time.Duration) error {
-	deadline := time.Now().Add(within)
+	return defaultProbe.await(ctx, pid, within)
+}
+
+func (p processProbe) await(ctx context.Context, pid int, within time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, within)
+	defer cancel()
 	var probeErr error
-	for time.Now().Before(deadline) {
-		ok, err := processStopped(ctx, pid)
+	for ctx.Err() == nil {
+		ok, err := p.stopped(ctx, pid)
 		if ok {
 			return nil
 		}
 		probeErr = err
-		time.Sleep(10 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
 	if probeErr != nil {
 		return fmt.Errorf("pid %d was not shown to have stopped, and the last probe said: %w", pid, probeErr)
@@ -452,6 +490,7 @@ func TestPSStoppedTreatsAFailureOfPSAsUnknown(t *testing.T) {
 		{name: "an exit status of 2", script: "exit 2", wantErr: true},
 		{name: "an exit status of 1", script: "exit 1", wantErr: true},
 		{name: "no output", script: "exit 0", wantErr: true},
+		{name: "a stalled ps and a parent with no deadline", script: "exec sleep 30", wantErr: true},
 		{name: "a stalled ps and a canceled context", script: "exec sleep 30", wantErr: true, ctx: func(t *testing.T) context.Context {
 			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 			t.Cleanup(cancel)
@@ -473,5 +512,84 @@ func TestPSStoppedTreatsAFailureOfPSAsUnknown(t *testing.T) {
 				t.Fatalf("psStopped took %s, so its bound did not hold", elapsed)
 			}
 		})
+	}
+}
+
+// A descendant can be collected after the first signal found it and before the
+// state was read, so neither the procfs file nor ps can find it. The signal is
+// asked again, and only its answer that the process is gone counts. A failed
+// state read alone is never the proof.
+func TestProcessProbeRechecksTheSignalAfterAnInconclusiveRead(t *testing.T) {
+	failingPS := func(t *testing.T) string {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "ps")
+		if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	tests := []struct {
+		name        string
+		answers     []error
+		wantStopped bool
+		wantErr     bool
+	}{
+		{name: "the process is collected after the first signal", answers: []error{nil, syscall.ESRCH}, wantStopped: true},
+		{name: "the process is still there on the second signal", answers: []error{nil, nil}, wantErr: true},
+		{name: "the second signal is refused", answers: []error{nil, syscall.EPERM}, wantErr: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls int
+			probe := processProbe{
+				kill: func(int) error {
+					if calls >= len(tc.answers) {
+						t.Fatalf("the signal was sent %d times, want at most %d", calls+1, len(tc.answers))
+					}
+					calls++
+					return tc.answers[calls-1]
+				},
+				procDir: t.TempDir(),
+				ps:      failingPS(t),
+			}
+			got, err := probe.stopped(t.Context(), 12345)
+			if got != tc.wantStopped || (err != nil) != tc.wantErr {
+				t.Fatalf("stopped = (%t, %v), want stopped=%t and an error=%t", got, err, tc.wantStopped, tc.wantErr)
+			}
+			if calls != len(tc.answers) {
+				t.Fatalf("the signal was sent %d times, want %d", calls, len(tc.answers))
+			}
+		})
+	}
+}
+
+// One deadline bounds the polling, including a probe that is still running when
+// it ends.
+func TestAwaitStoppedEndsAtItsDeadlineEvenWithAStalledPS(t *testing.T) {
+	dir := t.TempDir()
+	stalled := filepath.Join(dir, "ps")
+	if err := os.WriteFile(stalled, []byte("#!/bin/sh\nexec sleep 30\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	live := exec.CommandContext(t.Context(), "sleep", "30")
+	if err := live.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = live.Process.Kill()
+		_ = live.Wait()
+	}()
+	probe := processProbe{
+		kill:    func(pid int) error { return syscall.Kill(pid, 0) },
+		procDir: t.TempDir(),
+		ps:      stalled,
+	}
+	start := time.Now()
+	err := probe.await(t.Context(), live.Process.Pid, 300*time.Millisecond)
+	if err == nil {
+		t.Fatal("a running process behind a stalled ps was reported stopped")
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("polling ran %s past a 300 ms deadline, with the error %v", elapsed, err)
 	}
 }

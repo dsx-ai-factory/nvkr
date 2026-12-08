@@ -119,6 +119,10 @@ type TestOrigin struct {
 
 var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
+// remoteHelperPattern matches a Git remote-helper address, "<transport>::<address>",
+// whose address is read by the helper and not by this package.
+var remoteHelperPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*::`)
+
 // plannerNamePattern is a name safe to use as a single path segment on any
 // filesystem, because a planner's plan is written to a file named after it.
 var plannerNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
@@ -128,15 +132,20 @@ func validPlannerName(name string) bool { return plannerNamePattern.MatchString(
 
 // repoCredentialProblem reports why a test origin repository can carry a
 // credential, and is empty when it cannot. The reason is a requirement the
-// value fails. A URL, or a network-path reference that starts with two slashes,
-// must parse and be hierarchical, because a value that does not parse, or whose
-// remainder is opaque as in a Git remote-helper address such as
-// "https::https://host/path", cannot be shown to hold no credential. It must
+// value fails. A Git remote-helper address, "<transport>::<address>", is
+// refused whatever its address holds, because the helper and not this package
+// reads the address. A URL, or a network-path reference that starts with two
+// slashes, must parse and be hierarchical, because a value that does not parse,
+// or whose remainder is opaque, cannot be shown to hold no credential. It must
 // have no userinfo, query or fragment, which are where a token travels. A
-// scheme-less value is a local path unless a colon ends its first segment, which
-// makes it an scp-style address, and only the conventional "git" user may appear
-// in that. The reason never repeats the value.
+// scheme-less value is a local path unless a colon appears in its first
+// slash-delimited segment, which makes it an scp-style address. Only the
+// conventional "git" user may appear in that, and it has no query or fragment.
+// The reason never repeats the value.
 func repoCredentialProblem(repo string) string {
+	if remoteHelperPattern.MatchString(repo) {
+		return "must not be a Git remote-helper address, because the helper reads the address and it can carry a credential in a form this check cannot read"
+	}
 	if strings.Contains(repo, "://") || strings.HasPrefix(repo, "//") {
 		u, err := url.Parse(repo)
 		switch {
@@ -159,6 +168,9 @@ func repoCredentialProblem(repo string) string {
 	}
 	if at := strings.LastIndex(segment, "@"); at > 0 && segment[:at] != "git" {
 		return "must not carry credentials in the user of an scp-style address, and only the user git is accepted"
+	}
+	if strings.ContainsAny(repo, "?#") {
+		return "must not carry a query or fragment in an scp-style address, because a token can travel in one"
 	}
 	return ""
 }

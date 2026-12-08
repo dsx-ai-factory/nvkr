@@ -187,16 +187,17 @@ func componentSources(release Release, c Component) (sources []BuiltSource, ambi
 }
 
 // ambiguityAdvice says how a planner can resolve a version whose recorded
-// sources differ. Naming an output helps only when an output records the
-// version. When only the release's own sources do, they conflict with each
+// sources differ. Naming an output helps only when an output that records the
+// version carries sources to bind. An output with none leaves nothing to bind,
+// so when only the release's own sources can supply one, they conflict with each
 // other and no output can be named.
 func ambiguityAdvice(release Release, version string) string {
 	for _, out := range release.Outputs {
-		if slices.Contains(outputVersions(out), version) {
+		if len(out.Sources) > 0 && slices.Contains(outputVersions(out), version) {
 			return ". Name the output that built it by reference or payload digest"
 		}
 	}
-	return ", and no output records it, so the release's own sources conflict with each other"
+	return ", and no output that records it carries sources, so the release's own sources conflict with each other and naming an output cannot resolve it"
 }
 
 func originScope(o *TestOrigin) string {

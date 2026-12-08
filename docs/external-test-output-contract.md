@@ -211,9 +211,10 @@ digest names exactly one output, carries that output's payload digest (and may l
 records none), and carries a version, when it has one, that sources of that output record. A component that supplies
 neither, such as a version read from a source's tag, carries a version that some output or source of the release
 records. A test origin repository carries no credentials: a URL or a network-path reference that starts with two
-slashes must parse, be hierarchical (a Git remote-helper address such as `https::https://host/path` is refused), and
-have no userinfo, query or fragment, and a value with no scheme is a local path or, when a colon ends its first
-segment, an scp-style address whose user is `git`. The origin matches a source the release records, by
+slashes must parse, be hierarchical, and have no userinfo, query or fragment. A Git remote-helper address,
+`<transport>::<address>`, is refused whatever its address holds. A value with no scheme is a local path or, when a colon
+appears in its first slash-delimited segment, an scp-style address whose user is `git` and which has no query or
+fragment. The origin matches a source the release records, by
 tag only when the origin supplies one, and when it names a release component, a source of what that component names by
 reference, payload digest or version. A version that outputs built from different sources share names no single
 source, and the refusal says so. Which origin a value carries is each planner's rule. The `nvke-qualify` planner holds these. A url a person supplies

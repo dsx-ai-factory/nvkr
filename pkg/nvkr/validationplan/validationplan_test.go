@@ -908,8 +908,13 @@ func TestRepoCredentialProblem(t *testing.T) {
 		{"https://example.test:bad/org/nvke.git", "parses"},
 		{"//user:synthetic@example.test/org/nvke.git", "userinfo"},
 		{"//example.test/org/nvke.git?token=synthetic", "query"},
-		{"https::https://user:synthetic@example.test/org/nvke.git", "hierarchical"},
-		{"git::https://example.test/org/nvke.git", "hierarchical"},
+		{"https::https://user:synthetic@example.test/org/nvke.git", "remote-helper"},
+		{"git::https://example.test/org/nvke.git", "remote-helper"},
+		{"helper::repo?token=synthetic", "remote-helper"},
+		{"helper::repo", "remote-helper"},
+		{"x:y://user:synthetic@example.test/org/nvke.git", "hierarchical"},
+		{"example.test:org/nvke.git?token=synthetic", "scp-style"},
+		{"git@example.test:org/nvke.git#synthetic", "scp-style"},
 		{"synthetic@example.test:org/nvke.git", "scp-style"},
 		{"user:synthetic@example.test:org/nvke.git", "scp-style"},
 	}
@@ -957,6 +962,8 @@ func TestPlanEncodeRefusesACredentialInATestOriginRepository(t *testing.T) {
 		"https://user:pa/ss@example.test/nvke.git",
 		"//user:synthetic@example.test/nvke.git",
 		"https::https://user:synthetic@example.test/nvke.git",
+		"helper::repo?token=synthetic",
+		"example.test:org/nvke.git?token=synthetic",
 		"synthetic@example.test:org/nvke.git",
 	} {
 		t.Run(repo, func(t *testing.T) {

@@ -347,9 +347,10 @@ the `none` authority are repeated at every surface that prints one.
     records one. The version must be one that the output's sources record. A component with no reference and no
     payload digest must still carry a version that some output or source of the release records. A URL stays allowed
     because the output's payload digest is what authenticates it. A test origin repository carries no credentials. A
-    URL or a network-path reference that starts with two slashes must parse, be hierarchical, so a Git remote-helper
-    address such as `https::https://host/path` is refused, and have no userinfo, query or fragment. A value with no
-    scheme is a local path or, when a colon ends its first segment, an scp-style address whose user is `git`. The
+    URL or a network-path reference that starts with two slashes must parse, be hierarchical, and have no userinfo,
+    query or fragment. A Git remote-helper address, `<transport>::<address>`, is refused whatever its address holds,
+    because the helper and not NVKR reads the address. A value with no scheme is a local path or, when a colon appears
+    in its first slash-delimited segment, an scp-style address whose user is `git` and which has no query or fragment. The
     origin must match a source the release records by repository, commit
     and tree hash, with the repository compared in its canonical spelling, and by tag only when the origin supplies
     one, because the tag informs and does not pin. An origin that names no release component, or a component of
