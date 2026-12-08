@@ -1086,3 +1086,37 @@ func TestHardwareE2EPlanIntakeRecordsEachOverrideAndRefusesOneOnAReleaseComponen
 		t.Errorf("a plan with no overrides must record an empty list:\n%s", text)
 	}
 }
+// The shipped planner leaves testParams out of a target that has none, so the intake accepts that and gives the
+// stream empty parameters. This is the shape the planner emits for the maintained streams.
+func TestHardwareE2EPlanIntakeAcceptsATargetWithNoTestParams(t *testing.T) {
+	plan := hardwareE2EValidationPlan()
+	for index := range hardwareE2ETargets(plan) {
+		delete(hardwareE2EInputs(plan, index), "testParams")
+	}
+	planFile, outputs, out := hardwareE2EIntakeFiles(t, plan, hardwareE2EOutputs())
+	result := hardwareE2EIntake(t, planFile, outputs, out)
+	if result.exit != 0 {
+		t.Fatalf("exit %d, want 0:\n%s", result.exit, result.output)
+	}
+	var derived struct {
+		Combinations []struct {
+			Streams []struct {
+				Parameters map[string]any `json:"parameters"`
+			} `json:"streams"`
+		} `json:"combinations"`
+	}
+	hardwareE2EReadJSON(t, filepath.Join(out, "harness-plan.json"), &derived)
+	count := 0
+	for _, combination := range derived.Combinations {
+		for _, stream := range combination.Streams {
+			count++
+			if stream.Parameters == nil || len(stream.Parameters) != 0 {
+				t.Errorf("a target with no testParams must give its stream empty parameters, got %v", stream.Parameters)
+			}
+		}
+	}
+	if count == 0 {
+		t.Fatal("the derived plan holds no streams")
+	}
+}
+

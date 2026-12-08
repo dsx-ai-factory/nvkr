@@ -185,7 +185,8 @@ jq -e "$defs"'
     keys_are(["executor","id","inputs","source"])
     and (.id | type == "string" and test("^e2e/[A-Za-z0-9._-]+$"))
     and .executor == "nvke-e2e-gotest"
-    and (.inputs | keys_are(["capabilities","components","suite","testEnv","testOrigin","testParams"]))
+    and (.inputs | keys_within(["capabilities","components","suite","testEnv","testOrigin","testParams"])
+         and has_all(["capabilities","components","suite","testEnv","testOrigin"]))
     and .inputs.suite == "nvke/e2e"
     and (.inputs.testOrigin | keys_within(["commit","component","repo","tag","treeHash"]) and has_all(["commit","repo","treeHash"])
          and (.repo | type == "string" and length > 0) and (.commit | type == "string" and test("^[0-9a-f]{40}$"))
@@ -194,7 +195,7 @@ jq -e "$defs"'
     and (.inputs.testEnv | type == "string" and test("^[A-Za-z0-9._-]+$"))
     and (.inputs.capabilities | keys_are(["arch","gpu","kube","provider","ubuntu"])
          and all(.[]; type == "string" and length > 0) and (.arch == "amd64" or .arch == "arm64"))
-    and (.inputs.testParams | keys_within(["environment","suiteTimeoutMinutes","tenantWorkers","testGridGroup"])
+    and ((.inputs.testParams // {}) | keys_within(["environment","suiteTimeoutMinutes","tenantWorkers","testGridGroup"])
          and all(.[]; type == "string" and length > 0)
          and ((.tenantWorkers // "1") | test("^[1-9][0-9]*$"))
          and ((.suiteTimeoutMinutes // "1") | test("^[1-9][0-9]*$")))
@@ -381,7 +382,7 @@ harness=$(jq -n --indent 2 --slurpfile p "$plan" --arg commit "$subject_commit" 
       streams: [{
         name: $in.testEnv,
         capabilities: $in.capabilities,
-        parameters: ($in.testParams
+        parameters: (($in.testParams // {})
           | del(.testGridGroup)
           | with_entries(if .key == "tenantWorkers" or .key == "suiteTimeoutMinutes" then .value |= tonumber else . end)),
         dependencies: [
