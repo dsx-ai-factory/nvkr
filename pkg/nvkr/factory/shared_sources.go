@@ -8,6 +8,8 @@ import (
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 )
 
+// sourceSeeds selects same-Run source owners; a nil eligible function admits
+// every fetch that does not require source preparation.
 func sourceSeeds(plan *Plan, ordered []Node, platformFor func(Node) (string, error), eligible func(ir.Node) bool) (map[string]Node, error) {
 	type pin struct{ repository, commit, tree string }
 	type closure struct {

@@ -77,6 +77,9 @@ func TestGitHubSchedulingProjectionRejectsInvalidGraphWithoutPartialOutput(t *te
 			test.mutate(plan)
 			ordered, keys, err := sourceSchedulingProjection(plan)
 			assertFactoryErrorCode(t, err, test.code)
+			if strings.Contains(err.Error(), "GitHub") {
+				t.Fatalf("shared projection names a provider: %v", err)
+			}
 			if !strings.Contains(err.Error(), test.diagnostic) {
 				t.Fatalf("projection reached the wrong guard: %v", err)
 			}
@@ -89,6 +92,14 @@ func TestGitHubSchedulingProjectionRejectsInvalidGraphWithoutPartialOutput(t *te
 				t.Fatalf("rejected projection emitted stages or provider jobs: %v / %v", stages, jobs)
 			}
 		})
+	}
+}
+
+func TestSourceSchedulingProjectionRequiresPlan(t *testing.T) {
+	ordered, keys, err := sourceSchedulingProjection(nil)
+	assertFactoryErrorCode(t, err, e.CodeUsage)
+	if strings.Contains(err.Error(), "GitHub") || ordered != nil || keys != nil {
+		t.Fatalf("shared projection returned provider-specific error or partial output: %v / %v / %v", ordered, keys, err)
 	}
 }
 

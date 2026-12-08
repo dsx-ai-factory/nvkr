@@ -72,7 +72,7 @@ func sourceRootForNode(plan *Plan, node Node, instruction ir.Node) (string, erro
 	return strings.TrimSuffix(source.Path, suffix), nil
 }
 
-// Tekton retains independent source fetching.
+// githubSourceSeed describes the selected same-Run source owner for a fetch.
 func githubSourceSeed(plan *Plan, nodeID string) (*pipeline.SourceSeed, error) {
 	ordered, _, err := sourceSchedulingProjection(plan)
 	if err != nil {

@@ -18,14 +18,14 @@ import (
 // A pin update preserves this projection only while that consumer set stays equal.
 func sourceSchedulingProjection(plan *Plan) ([]Node, map[string]string, error) {
 	if plan == nil {
-		return nil, nil, e.New(e.CodeUsage, "GitHub scheduling requires a plan")
+		return nil, nil, e.New(e.CodeUsage, "source scheduling requires a plan")
 	}
 	keys := make(map[string]string, len(plan.Graph.Nodes))
 	originals := make(map[string]Node, len(plan.Graph.Nodes))
 	projected := ArtifactGraph{Artifacts: slices.Clone(plan.Graph.Artifacts)}
 	for _, node := range plan.Graph.Nodes {
 		if _, duplicate := keys[node.ID]; duplicate {
-			return nil, nil, e.New(e.CodeInvalidCatalog, "GitHub scheduling has duplicate node %q", node.ID)
+			return nil, nil, e.New(e.CodeInvalidCatalog, "source scheduling has duplicate node %q", node.ID)
 		}
 		key := node.ID
 		if node.Kind == NodeFetch && node.IRNode != "" {
@@ -37,7 +37,7 @@ func sourceSchedulingProjection(plan *Plan) ([]Node, map[string]string, error) {
 		}
 		if previous, exists := originals[key]; exists {
 			return nil, nil, e.New(e.CodeEngineCapability,
-				"GitHub scheduling key %q collides for nodes %q and %q", key, previous.ID, node.ID)
+				"source scheduling key %q collides for nodes %q and %q", key, previous.ID, node.ID)
 		}
 		keys[node.ID], originals[key] = key, node
 		node.ID = key
@@ -48,13 +48,13 @@ func sourceSchedulingProjection(plan *Plan) ([]Node, map[string]string, error) {
 		key, exists := keys[artifact.Producer]
 		if !exists {
 			return nil, nil, e.New(e.CodeInvalidCatalog,
-				"GitHub artifact %q has no scheduling producer %q", artifact.ID, artifact.Producer)
+				"artifact %q has no scheduling producer %q", artifact.ID, artifact.Producer)
 		}
 		artifact.Producer = key
 	}
 	ordered := topologicalFactoryNodes(projected)
 	if len(ordered) != len(plan.Graph.Nodes) {
-		return nil, nil, e.New(e.CodeEngineCapability, "GitHub scheduling projection has incomplete or cyclic dependencies")
+		return nil, nil, e.New(e.CodeEngineCapability, "source scheduling projection has incomplete or cyclic dependencies")
 	}
 	for index, node := range ordered {
 		ordered[index] = originals[node.ID]
@@ -75,14 +75,14 @@ func sourceFetchSchedulingKey(plan *Plan, node Node) (string, error) {
 			}
 			if instruction.Kind == ir.KindBuild && slices.Contains(instruction.Needs, node.IRNode) {
 				if instruction.Component == "" {
-					return "", e.New(e.CodeEngineCapability, "GitHub fetch %q has an unnamed source consumer", node.ID)
+					return "", e.New(e.CodeEngineCapability, "fetch %q has an unnamed source consumer", node.ID)
 				}
 				components = append(components, instruction.Component)
 			}
 		}
 	}
 	if !found || node.BuildTarget == "" || len(components) == 0 {
-		return "", e.New(e.CodeEngineCapability, "GitHub fetch %q lacks its exact source-consumer cohort", node.ID)
+		return "", e.New(e.CodeEngineCapability, "fetch %q lacks its exact source-consumer cohort", node.ID)
 	}
 	components = uniqueSorted(components)
 	for index, component := range components {
