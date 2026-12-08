@@ -613,8 +613,12 @@ func TestGitLabDiskInspectionProfilesBeforeCompileOrOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	base.Environment = env
-	_, err = Generate(t.Context(), base, EngineGitLab, filepath.Join(t.TempDir(), "absent"), false)
+	dest := filepath.Join(t.TempDir(), "absent")
+	_, err = Generate(t.Context(), base, EngineGitLab, dest, false)
 	assertFactoryErrorCode(t, err, e.CodeEngineCapability)
+	if _, err := os.Lstat(dest); !os.IsNotExist(err) {
+		t.Fatalf("generated root exists after inspection-profile refusal: %v", err)
+	}
 }
 
 func TestGitLabDiskBootstrapNeedsUpstreamProducer(t *testing.T) {
