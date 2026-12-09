@@ -202,10 +202,10 @@ func (produced *ProducedRuntime) prepare(ctx context.Context, runtimeBinary, bui
 	}
 	opts := withDefaults(RunOptions{Ctx: ctx, Runtime: runtimeBinary})
 	ociLoaded := true
-	if err := loadProducedRuntimeArchive(ctx, opts, io.NewSectionReader(s.archive, 0, s.archive.Size()), "OCI"); err != nil {
+	if ociErr := loadProducedRuntimeArchive(ctx, opts, io.NewSectionReader(s.archive, 0, s.archive.Size()), "OCI"); ociErr != nil {
 		var refused *exec.ExitError
-		if ctx.Err() != nil || !errors.As(err, &refused) {
-			return nil, err
+		if ctx.Err() != nil || !errors.As(ociErr, &refused) {
+			return nil, ociErr
 		}
 		// Classic stores reject OCI archives. Derive a Docker transport only
 		// after that refusal, retaining the original production receipt.
@@ -223,7 +223,7 @@ func (produced *ProducedRuntime) prepare(ctx context.Context, runtimeBinary, bui
 			return nil, err
 		}
 		if err := loadProducedRuntimeArchive(ctx, opts, bytes.NewReader(transport), "Docker fallback"); err != nil {
-			return nil, err
+			return nil, mapCancellation(ctx, errors.Join(ociErr, err), "loading produced runtime")
 		}
 		ociLoaded = false
 	}
@@ -251,6 +251,7 @@ func loadProducedRuntimeArchive(ctx context.Context, opts RunOptions, archive io
 	var diagnostic containerPlatformBuffer
 	cmd.Stdout, cmd.Stderr = io.Discard, &diagnostic
 	if err := runOwnedCommand(ctx, cmd); err != nil {
+		// Bound raw stderr bytes; quoted diagnostics can expand escape sequences.
 		prefix := diagnostic.buffer.Bytes()
 		truncated := diagnostic.overflow || len(prefix) > 8<<10
 		prefix = prefix[:min(len(prefix), 8<<10)]

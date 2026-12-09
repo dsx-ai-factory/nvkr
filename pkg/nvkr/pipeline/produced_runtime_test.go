@@ -260,7 +260,7 @@ func TestProducedRuntimeProcessContinuity(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("runtime consumption requires native Linux")
 	}
-	for _, change := range []string{"exact", "manifest", "classic", "classic manifest", "load failure", "oversized stderr", "daemon", "image", "archive", "closed", "wrong build", "unsupported runtime"} {
+	for _, change := range []string{"exact", "manifest", "classic", "classic manifest", "load failure", "oversized stderr", "nonprintable stderr", "daemon", "image", "archive", "closed", "wrong build", "unsupported runtime"} {
 		t.Run(change, func(t *testing.T) {
 			opts := RunOptions{SourceRoot: filepath.Join(t.TempDir(), "src")}
 			graph := sampleGraph()
@@ -315,10 +315,13 @@ func TestProducedRuntimeProcessContinuity(t *testing.T) {
 				loadFailure = fmt.Sprintf("tar -tf %q | grep -qx manifest.json || { printf 'OCI import unsupported\\n' >&2; exit 17; }", filepath.Join(dir, "loaded"))
 			}
 			if change == "load failure" {
-				loadFailure = "printf 'invalid archive: does not contain a manifest.json\\n' >&2; exit 17"
+				loadFailure = fmt.Sprintf("if tar -tf %q | grep -qx manifest.json; then printf 'DOCKER-FALLBACK-STDERR\\n' >&2; else printf 'OCI-LOAD-STDERR\\n' >&2; fi; exit 17", filepath.Join(dir, "loaded"))
 			}
 			if change == "oversized stderr" {
 				loadFailure = "head -c 1048577 /dev/zero | tr '\\000' x >&2; exit 17"
+			}
+			if change == "nonprintable stderr" {
+				loadFailure = "head -c 1048577 /dev/zero >&2; exit 17"
 			}
 			write("docker", fmt.Sprintf(`#!/bin/sh
 case "$1" in
@@ -345,16 +348,20 @@ esac
 				}
 				return
 			}
-			if change == "load failure" || change == "oversized stderr" || change == "classic manifest" {
+			if change == "load failure" || change == "oversized stderr" || change == "nonprintable stderr" || change == "classic manifest" {
 				prepared, err := receipt.prepare(t.Context(), binary, digest, node.Component, node.Platform)
 				if prepared != nil || code(err) != e.CodeEngineCapability {
 					t.Fatalf("invalid import issued a receipt: %v, %v", prepared, err)
 				}
-				if change == "load failure" && !strings.Contains(err.Error(), "does not contain a manifest.json") {
+				if change == "load failure" && (!strings.Contains(err.Error(), "OCI-LOAD-STDERR") || !strings.Contains(err.Error(), "DOCKER-FALLBACK-STDERR")) {
 					t.Fatalf("load failure lost stderr: %v", err)
 				}
-				if change == "oversized stderr" && (!strings.Contains(err.Error(), "truncated=true") || len(err.Error()) > 9<<10) {
+				if change == "oversized stderr" && (strings.Count(err.Error(), "truncated=true") != 2 || len(err.Error()) > 18<<10) {
 					t.Fatalf("load stderr exceeded its diagnostic bound: %d bytes", len(err.Error()))
+				}
+				if change == "nonprintable stderr" && (strings.Count(err.Error(), "truncated=true") != 2 ||
+					strings.Count(err.Error(), "\\x00") != 2*(8<<10) || len(err.Error()) > 66<<10) {
+					t.Fatalf("raw stderr bound or escaped diagnostic changed: %d bytes", len(err.Error()))
 				}
 				return
 			}
