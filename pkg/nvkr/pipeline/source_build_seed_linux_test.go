@@ -100,7 +100,12 @@ func TestSourceSeedOwnerBuild(t *testing.T) {
 				case "object alternates":
 					write(".git/objects/info/alternates", "/untrusted\n")
 				case "corrupt object":
-					write(filepath.Join(".git/objects", fetch.Commit[:2], fetch.Commit[2:]), "corrupt")
+					object := filepath.Join(".git/objects", fetch.Commit[:2], fetch.Commit[2:])
+					// Git objects retain their read-only mode through seed transport.
+					if err := os.Chmod(filepath.Join(dir, object), 0644); err != nil {
+						t.Fatal(err)
+					}
+					write(object, "corrupt")
 				case "canceled":
 					ctx, cancel := context.WithCancel(t.Context())
 					cancel()
