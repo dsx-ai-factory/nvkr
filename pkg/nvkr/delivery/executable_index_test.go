@@ -71,6 +71,18 @@ func requireExecutableCode(t *testing.T, err error, code e.Code) {
 }
 
 func TestExecutableIndexStandardImagesAndHeldRoundTrip(t *testing.T) {
+	// Freeze the epoch-123, root-file fixture independently of consecutive
+	// builds, which can accidentally share a wall-clock gzip timestamp.
+	golden := map[string]struct{ diffID, manifest string }{
+		"amd64": {
+			"sha256:2d9b6a79fdb39f358b16c76c359024c0e5308b519b076308e54d4bc4492dde26",
+			"sha256:5cc5bc22a93d618fba363f7c9d043d21758029272e97b51e8a972b9339ed954e",
+		},
+		"arm64": {
+			"sha256:ce9b49bf610ac7281209351cd7b4ba23354c03a8c5900221b5dee78d61a7de07",
+			"sha256:5959e0cd53585345cf403326a52931c0cab03a53928a332e4e9540ac1ea026a0",
+		},
+	}
 	for _, count := range []int{1, 2} {
 		t.Run(string(rune('0'+count)), func(t *testing.T) {
 			request := executableRequest(t)
@@ -116,6 +128,24 @@ func TestExecutableIndexStandardImagesAndHeldRoundTrip(t *testing.T) {
 				layers, err := img.Layers()
 				if err != nil {
 					t.Fatal(err)
+				}
+				compressed, err := layers[0].Compressed()
+				if err != nil {
+					t.Fatal(err)
+				}
+				gz, err := gzip.NewReader(compressed)
+				if err != nil {
+					_ = compressed.Close()
+					t.Fatal(err)
+				}
+				if !gz.ModTime.IsZero() || gz.OS != 255 || gz.Name != "" || gz.Comment != "" || len(gz.Extra) != 0 {
+					t.Errorf("noncanonical gzip header: %+v", gz.Header)
+				}
+				_ = gz.Close()
+				_ = compressed.Close()
+				want := golden[cfg.Architecture]
+				if cfg.RootFS.DiffIDs[0].String() != want.diffID || d.Digest.String() != want.manifest {
+					t.Fatalf("%s fixture changed: diffID=%s manifest=%s", cfg.Architecture, cfg.RootFS.DiffIDs[0], d.Digest)
 				}
 				reader, err := layers[0].Uncompressed()
 				if err != nil {
@@ -428,6 +458,30 @@ func TestExecutableIndexRejectsChangedImageSemantics(t *testing.T) {
 		name   string
 		change func(*runnableIndex, *ociManifest, *executableImageConfig) []byte
 	}{
+		{"missing child", func(i *runnableIndex, _ *ociManifest, _ *executableImageConfig) []byte {
+			i.Manifests = i.Manifests[:1]
+			return nil
+		}},
+		{"extra child", func(i *runnableIndex, _ *ociManifest, _ *executableImageConfig) []byte {
+			i.Manifests = append(i.Manifests, i.Manifests[0])
+			return nil
+		}},
+		{"descriptor artifact type", func(i *runnableIndex, _ *ociManifest, _ *executableImageConfig) []byte {
+			i.Manifests[0].ArtifactType = MediaBinaryBundle
+			return nil
+		}},
+		{"manifest subject", func(_ *runnableIndex, m *ociManifest, _ *executableImageConfig) []byte {
+			m.Subject = &m.Config
+			return nil
+		}},
+		{"extra layer", func(_ *runnableIndex, m *ociManifest, _ *executableImageConfig) []byte {
+			m.Layers = append(m.Layers, m.Layers[0])
+			return nil
+		}},
+		{"wrong layer title", func(_ *runnableIndex, m *ociManifest, _ *executableImageConfig) []byte {
+			m.Layers[0].Annotations[ociIdentityPrefix+"title"] = "other.tar.gz"
+			return nil
+		}},
 		{"index artifact type", func(i *runnableIndex, _ *ociManifest, _ *executableImageConfig) []byte {
 			i.ArtifactType = MediaBinaryBundle
 			return nil
@@ -475,8 +529,48 @@ func TestExecutableIndexRejectsChangedImageSemantics(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			index, expected := builtExecutableIndex(t, executableRequest(t))
+			// Remove the omitted child's blobs too: refusal must come from required
+			// membership, not merely from the unreachable-blob inventory check.
+			if test.name == "missing child" {
+				closure := index.storage.closure
+				child := expected.Children[1]
+				var manifest ociManifest
+				if err := decodeExecutableBlob(context.Background(), closure, Descriptor{Digest: child.ManifestDigest, Size: child.Size}, &manifest); err != nil {
+					t.Fatal(err)
+				}
+				for _, digest := range []string{child.ManifestDigest, manifest.Config.Digest, manifest.Layers[0].Digest} {
+					_ = closure.blobs[digest].Close()
+					delete(closure.blobs, digest)
+				}
+			}
 			expected = corruptExecutableChild(t, index, expected, test.change)
 			requireExecutableCode(t, verifyExecutableIndex(context.Background(), index.storage.closure, expected), e.CodeVerifyFailed)
+		})
+	}
+}
+
+func TestExecutableIndexRejectsPublicationAndBootRecords(t *testing.T) {
+	_, expected := builtExecutableIndex(t, executableRequest(t))
+	for _, test := range []struct {
+		name   string
+		change func(*BinaryBundle)
+	}{
+		{"boot record", func(record *BinaryBundle) {
+			record.SchemaVersion = BinaryBootSchemaVersion
+			record.Boot = &BinaryBootBinding{Member: "cli", Profile: "test-profile-v1"}
+		}},
+		{"release and inventory record", func(record *BinaryBundle) {
+			record.ReleaseSetDigest = "sha256:" + strings.Repeat("a", 64)
+			record.InventoryDigest = "sha256:" + strings.Repeat("b", 64)
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			child := expected.clone().Children[0]
+			test.change(&child.Record)
+			if err := child.Record.Validate(); err != nil {
+				t.Fatalf("fixture must remain a valid Binary Bundle: %v", err)
+			}
+			requireExecutableCode(t, validateExecutableRecord(child.Record, child.Executables, child.Platform, expected.Identity.Purpose), e.CodeVerifyFailed)
 		})
 	}
 }

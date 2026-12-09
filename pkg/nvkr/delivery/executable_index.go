@@ -29,8 +29,11 @@ type ExecutableIndexRequest struct {
 	Children          []ExecutableIndexChildInput
 }
 
-// ExecutableIndexChildRecord is a description of verified bytes, not authority.
-// Record retains the Binary Bundle semantic schema outside the image config.
+// ExecutableIndexChildRecord combines verified file bytes with caller-described
+// executable selection; it grants no authority. Record retains the Binary Bundle
+// semantic schema outside the image config. Executables is checked for membership
+// and executable modes, but multi-executable roles are not bound by OCI bytes.
+// Consumers must authenticate that selection in signed output metadata.
 type ExecutableIndexChildRecord struct {
 	Platform       string       `json:"platform"`
 	ManifestDigest string       `json:"manifestDigest"`

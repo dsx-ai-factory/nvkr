@@ -93,10 +93,26 @@ func TestExecutableIndexBuildRejectsInvalidMembership(t *testing.T) {
 			(*c)[0].BuildDigest = "sha256:" + strings.Repeat("A", 64)
 		}},
 		{"different components", func(_ *[]string, c *[]ExecutableIndexBuildChild) { (*c)[1].Components = []string{"helm"} }},
-		{"empty components", func(_ *[]string, c *[]ExecutableIndexBuildChild) { (*c)[0].Components = nil }},
-		{"duplicate component", func(_ *[]string, c *[]ExecutableIndexBuildChild) { (*c)[0].Components = []string{"helm", "helm"} }},
-		{"unsorted components", func(_ *[]string, c *[]ExecutableIndexBuildChild) { (*c)[0].Components = []string{"kubectl", "helm"} }},
-		{"invalid component", func(_ *[]string, c *[]ExecutableIndexBuildChild) { (*c)[0].Components = []string{"../helm"} }},
+		{"empty components", func(_ *[]string, c *[]ExecutableIndexBuildChild) {
+			for i := range *c {
+				(*c)[i].Components = nil
+			}
+		}},
+		{"duplicate component", func(_ *[]string, c *[]ExecutableIndexBuildChild) {
+			for i := range *c {
+				(*c)[i].Components = []string{"helm", "helm"}
+			}
+		}},
+		{"unsorted components", func(_ *[]string, c *[]ExecutableIndexBuildChild) {
+			for i := range *c {
+				(*c)[i].Components = []string{"kubectl", "helm"}
+			}
+		}},
+		{"invalid component", func(_ *[]string, c *[]ExecutableIndexBuildChild) {
+			for i := range *c {
+				(*c)[i].Components = []string{"../helm"}
+			}
+		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			p, c := executableBuildFixture()
