@@ -104,6 +104,7 @@ type DefinitionOutput struct {
 	Format     string                   `json:"format"`
 	APT        *APTOutput               `json:"apt,omitempty"`
 	Helm       *HelmOutput              `json:"helm,omitempty"`
+	Imager     *ImagerOutput            `json:"imager,omitempty"`
 }
 
 // HelmOutput maps chart image slots to named OCI outputs. Repository locations
@@ -301,6 +302,9 @@ func (definition Definition) Validate() error {
 		}
 		if output.Format != OutputExecutable && output.Format != OutputOCI && output.Format != OutputAPT && output.Format != OutputHelm && output.Format != OutputBundle && output.Format != OutputDiskImage && output.Format != OutputDebianPackage {
 			return e.New(e.CodeInvalidCatalog, "definition output %q has unsupported format %q", output.Name, output.Format)
+		}
+		if err := output.validateImager(); err != nil {
+			return err
 		}
 		if output.Format == OutputHelm {
 			if len(output.Components) != 1 {

@@ -91,7 +91,10 @@ signatures plus a bounded embedded ARM64 PE machine header). These are structura
 the first native build must still establish the actual kernel format. The entry point must be within file-backed
 virtual `.text` bytes. Payload section flags are not constrained: UKI payload sections have no
 required flag combination, and structural inspection is not loader acceptance. It does not execute
-the stub or validate the complete kernel, initrd behavior, or profile compatibility. Factory
-selection does not invoke it yet. [NVKE's imager contract](https://github.com/dsx-ai-factory/nvke/issues/2365)
+the stub or validate the complete kernel, initrd behavior, or profile compatibility. An executable
+Definition output with one component may declare `imager: {member: qcow-imager.efi, profile: <versioned-name>}`;
+factory packaging then invokes this inspection boundary and binds the original declaration.
+The Environment's boot selection cannot supply that declaration. This wiring is contract-tested;
+the excluded producers still cannot build. [NVKE's imager contract](https://github.com/dsx-ai-factory/nvke/issues/2365)
 still owns compatible script arguments and imaging/reboot acceptance. Source preparation establishes
 neither native build acceptance nor boot compatibility, Secure Boot trust or qualified reproduction.

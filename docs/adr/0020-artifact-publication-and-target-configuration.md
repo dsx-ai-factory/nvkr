@@ -469,6 +469,13 @@ legacy uninspected metadata remains readable only as a description. The marker i
 authenticated with the original subject, not a caller-issued receipt, firmware trust, profile
 compatibility or boot evidence. The existing `nvkrbootmock` test-only binary permits uninspected
 synthetic bindings without adding the marker; production binaries do not.
+An executable Definition output may declare `imager: {member, profile}` for exactly one
+producer on one Linux platform. Factory packaging routes that original declaration through
+`BuildImagerBundle`, preserving the captured EFI bytes under the declared regular member name.
+The declaration participates in Definition/Plan identity and the original bundle's metadata;
+an Environment's boot selection cannot supply or replace it. This packaging integration is
+contract-tested with synthetic UKIs, independently of package-closure admission and native
+mkosi build/boot acceptance, which remain outstanding for the experimental catalog.
 The remaining render ordering and binding requirements below describe future admitted catalog producers,
 not an NVKE-specific renderer or general templating engine in NVKR Go.
 

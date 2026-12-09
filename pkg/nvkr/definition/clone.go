@@ -43,6 +43,10 @@ func (input Definition) Clone() Definition {
 			value := *out.APT
 			out.APT = &value
 		}
+		if out.Imager != nil {
+			value := *out.Imager
+			out.Imager = &value
+		}
 		if out.Helm != nil {
 			value := *out.Helm
 			value.Images = maps.Clone(value.Images)
