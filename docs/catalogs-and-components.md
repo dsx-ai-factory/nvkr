@@ -83,6 +83,8 @@ exportFiles:
   nvke-install-schema: {source: nvke-install, path: install/export/schema.json}
 ```
 
+The schema can be JSON or YAML; see ADR-33 for the accepted syntax and limits.
+
 Pin the source and its files together with `nvkr catalog pin --catalog <dir> --tag v0.23.1 nvke-install`.
 The spec names the schema pin; the root Definition selects the spec:
 

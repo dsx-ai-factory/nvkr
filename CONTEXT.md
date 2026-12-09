@@ -681,6 +681,7 @@ and reader/writer profiles in ADR-33. Export files remain provider Run artifacts
 profiles. No external export acceptance Run has been recorded.
 Proposed in
 [ADR-33](docs/adr/0033-release-export.md).
+Schemas may be JSON or YAML under the syntax and limits in ADR-33.
 _Avoid_: Install manifest generator, deployment plan, seventh public object
 
 **Lifecycle status**:

@@ -528,6 +528,13 @@ func TestCompileSchema(t *testing.T) {
 		code   e.Code
 	}{
 		{"valid", head + `"type":"object"}`, "", ""},
+		{"large integer", head + `"maximum":18446744073709551616}`, "", ""},
+		{"precise decimal", head + `"const":0.10000000000000000001}`, "", ""},
+		{"large exponent", head + `"const":1e400}`, "", ""},
+		{"trailing comma", head + `"type":"object",}`, "", e.CodeInvalidCatalog},
+		{"comment", head + `"type":"object" # comment` + "\n}", "", e.CodeInvalidCatalog},
+		{"octal spelling", head + `"maxLength":017}`, "", e.CodeInvalidCatalog},
+		{"BOM", "\xef\xbb\xbf" + head + `"type":"object"}`, "", e.CodeInvalidCatalog},
 		{"internal ref", head + `"$defs":{"d":{"type":"string"}},"properties":{"a":{"$ref":"#/$defs/d"}}}`, "", ""},
 		{"property named ref", head + `"properties":{"$ref":{"type":"string"}}}`, "", ""},
 		{"const instance ref", head + `"const":{"$ref":"release"}}`, "", ""},
