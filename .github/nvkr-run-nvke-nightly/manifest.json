@@ -31,7 +31,7 @@
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/plan/catalog-nvke@d128ea6c463c.json"
+      "path": ".github/nvkr-plan-store/plan/catalog-nvke@fd2a73f3a854.json"
     },
     {
       "mode": 420,
@@ -39,7 +39,7 @@
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/plan/catalog-tools@0eaeaab4863c.json"
+      "path": ".github/nvkr-plan-store/plan/catalog-tools@3bcd28818a36.json"
     },
     {
       "mode": 420,
@@ -287,7 +287,7 @@
     },
     {
       "mode": 420,
-      "path": ".github/nvkr-plan-store/scripts/nvke-installer-sources/build@0d531d2f41f5.sh"
+      "path": ".github/nvkr-plan-store/scripts/nvke-installer-sources/build@2f32fc2add3e.sh"
     },
     {
       "mode": 420,
@@ -340,18 +340,6 @@
     {
       "mode": 420,
       "path": ".github/nvkr-plan-store/scripts/nvke-spire-agent/build@e7a936ab6f29.sh"
-    },
-    {
-      "mode": 420,
-      "path": ".github/nvkr-plan-store/scripts/nvke-telemetry-pipeline/vendor@173bc369615b.sh"
-    },
-    {
-      "mode": 420,
-      "path": ".github/nvkr-plan-store/scripts/nvke-telemetry-pipeline/vendor@51e05aaa25f5.sh"
-    },
-    {
-      "mode": 420,
-      "path": ".github/nvkr-plan-store/scripts/nvke-telemetry-pipeline/vendor@afb3c5efa11c.sh"
     },
     {
       "mode": 420,

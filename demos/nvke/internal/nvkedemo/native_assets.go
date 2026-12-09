@@ -633,9 +633,9 @@ func cleanNativeImageProjection(ctx context.Context, projection *os.Root) error 
 // source: a path in the NVKE tree, or a Helm repository.
 const nativeNKTPReleasePath = "deploy/nico/nktp/release.yaml"
 
-// admitNativeNKTPChart requires the chart a by-path NKTP item installs. NVKE
-// releases before the in-tree chart's removal install it from the bundle; later
-// ones name a repository, so the bundle carries no chart.
+// admitNativeNKTPChart requires the chart a by-path NKTP item installs. Selected
+// NVKE releases name a repository and the installer bundles no NKTP chart, so a
+// by-path item fails here, before any network or VM work.
 func admitNativeNKTPChart(ctx context.Context, installer string) error {
 	raw, err := readRunFile(ctx, installer, nativeNKTPReleasePath, 64<<10)
 	if err != nil {

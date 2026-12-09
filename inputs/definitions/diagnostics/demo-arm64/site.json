@@ -35,7 +35,7 @@
     },
     {
       "components": [
-        "nktp-chart"
+        "nktp-chart-ngc"
       ],
       "format": "helm-oci",
       "name": "nktp",

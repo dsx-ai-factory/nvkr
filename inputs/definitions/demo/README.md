@@ -16,7 +16,7 @@ The separate KVM variants have their own hosted publication policies; see the
 | OS-only loop | `../diagnostics/demo-arm64/os.json` | One disk with its complete material closure |
 | Source-built provider loop | `../diagnostics/demo-arm64/providers.json` | Two native provider images, no disk |
 | NICoSim build loop | `../diagnostics/demo-arm64/simulator.json` | One executable bundle: source-built Linux ARM64 server, CLI and pinned seed/UI archive |
-| Installer site loop | `../diagnostics/demo-arm64/site.json` | Five source-aligned candidates: CLI, controller image, native diagnostic profiles image, image-bound controller chart and NKTP chart |
+| Installer site loop | `../diagnostics/demo-arm64/site.json` | Five candidates: source-aligned CLI, controller image, native diagnostic profiles image and image-bound controller chart, plus the NGC NKTP chart its NVKE release installs |
 | Source-built installer tools | `../diagnostics/demo-arm64/tools.json` | One five-component Linux ARM64 executable bundle; distinct from the acquired `operator-tools` |
 | Diagnostic controller profiles | `../diagnostics/demo-arm64/profiles.json` | One native Linux ARM64 OCI image containing plain ARM64/Ubuntu 26.04 profile data at `/profiles`; not fleet profiles |
 
@@ -84,8 +84,8 @@ The site catalog pins CLI, controller, its chart and the installer to NVKE `v0.2
 `9261977adfa370f69f818b064e8071af3af3016e`. Calico, kubeadm and DOCA OVS select the same release. The frozen local/TCG
 agent, image-input and disk overrides retain NVKE `v0.23.0`. SPIRE packaging
 selects `643e5eb773a5d9834564089461403e1c16f37b64`, which contains the optional IMDS
-input contract. The separate source-built NKTP 0.1.0 pin is retained; NVKE `v0.24.1` itself installs NKTP 0.2.0
-from NGC, which its pin set acquires. The demo uses its site-spec renderer
+input contract. NVKE `v0.24.1` installs NKTP 0.2.0 from NGC; the demos select that
+chart as their `nktp` output through the NVKE pin set instead of building one. The demo uses its site-spec renderer
 and deployment entrypoint with verified local charts and image digests. Tenant
 setup creates MachineImage, ClusterRelease and NodePoolRelease resources from
 the observed profiles container and selected disk before requesting the tenant.
@@ -146,11 +146,10 @@ overlay's predecessor digest and copied producers together. The AMD64 Go predece
 `toolchains/nvkr-packer/local-bindings.json` track these images for local utility preparation;
 the Packer version and image pins are unchanged.
 
-The installer carries NKTP's in-tree chart when the selected NVKE source has it.
-Extraction requires that chart only when the source installs it by path. Current
-NVKE installs its published chart from NGC, so this installer does not inject
-another chart source. The separately packaged NKTP output keeps its existing
-pin; changing it to 0.2.0 is a separate follow-up under #465.
+The overlays freeze NVKE `v0.24.1` until the nightly replaces them with `main`.
+Every selected NVKE release installs NKTP from NGC, so the installer carries no
+NKTP chart. Extraction still rejects a source whose NKTP release names a chart
+path the installer does not contain.
 
 The scheduled workflow captures NVKE's commit from a shallow checkout, then
 fetches pinned sources from their public repositories. It does not pass that

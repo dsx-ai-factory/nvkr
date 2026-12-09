@@ -1,6 +1,6 @@
 {
   "buildDigest": "sha256:55a241202e14444640212c30aca0b4fe9f14b8c56b41bc3219b8070d3354b69e",
-  "catalogDigest": "sha256:6e95aacf633595e4e88ff18f99b6c017744cad2de4f0d22b33c12ad6d246258c",
+  "catalogDigest": "sha256:172efc41773ae41eac889602f90690dbc731d051f4b20dfaef961010a84db81c",
   "components": [
     "cert-manager-chart"
   ],
