@@ -18,6 +18,9 @@ func admitInputs(definition authored.Definition, environment authored.Environmen
 	if err := definition.Validate(); err != nil {
 		return err
 	}
+	if _, err := effectiveExportPush(definition.Exports, environment); err != nil {
+		return err
+	}
 	if err := environment.Validate(); err != nil {
 		return err
 	}

@@ -34,7 +34,7 @@ func NewCompositionRecord(composition Composition) (*CompositionRecord, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &CompositionRecord{Exports: append([]Export(nil), composition.composite.Exports...), Kind: CompositeKind, Metadata: composition.composite.Metadata, Members: composition.composite.MemberIdentities(),
+	return &CompositionRecord{Exports: cloneExports(composition.composite.Exports), Kind: CompositeKind, Metadata: composition.composite.Metadata, Members: composition.composite.MemberIdentities(),
 		OwnedOutputs: cloneDefinitionOutputs(composition.composite.Outputs),
 		Variants:     cloneVariants(composition.composite.Variants), DerivedOutputs: cloneCompositeDerived(composition.composite.DerivedOutputs), EffectiveDefinitionDigest: digest, Outputs: composition.Attribution(), InternalTools: composition.InternalToolAttribution(), InternalToolMembers: composition.internalToolMembers()}, nil
 }
@@ -167,7 +167,9 @@ func (record CompositionRecord) Validate(effective Definition, definitionDigest 
 	if err != nil {
 		return err
 	}
-	if !slices.Equal(record.Exports, effective.Exports) || record.EffectiveDefinitionDigest != digest || effective.Metadata != record.Metadata {
+	if !slices.EqualFunc(record.Exports, effective.Exports, func(a, b Export) bool {
+		return a.Name == b.Name && a.Spec == b.Spec && ((a.Push == nil && b.Push == nil) || (a.Push != nil && b.Push != nil && *a.Push == *b.Push))
+	}) || record.EffectiveDefinitionDigest != digest || effective.Metadata != record.Metadata {
 		return e.New(e.CodeUnverifiedRef, "composition record does not bind the effective Definition")
 	}
 	if err := record.validateDerivedEffective(effective); err != nil {
@@ -211,7 +213,7 @@ func (record *CompositionRecord) Clone() *CompositionRecord {
 		return nil
 	}
 	value := *record
-	value.Exports = append([]Export(nil), record.Exports...)
+	value.Exports = cloneExports(record.Exports)
 	value.Members = append([]MemberIdentity(nil), record.Members...)
 	value.Variants = cloneVariants(record.Variants)
 	value.DerivedOutputs = cloneCompositeDerived(record.DerivedOutputs)

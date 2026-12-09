@@ -1,14 +1,17 @@
 # ADR-33 — Release export
 
 - **Decision status:** Proposed
-- **Implementation maturity:** Items #1–#5 are implemented: rendering from Release facts, offline schema
+- **Implementation maturity:** Items #1–#6 and #8 are implemented: rendering from Release facts, offline schema
   validation, local previews, export-file declaration, pinning and Plan capture, canonical statements, an
-  unexported lifecycle signing call and local-file signature verification. The hosted release job (#6),
-  registry push (#8) and registry discovery are not implemented.
+  unexported lifecycle signing call and local-file signature verification, the generated hosted export job,
+  and effective push Plan capture, the hosted push operation and internal CLI leaf, and OCI inputs and bounded
+  referrer discovery for verification. The generated export job and the separate push job are contract-tested.
 - **Acceptance-test maturity:** Contract-tested only, including the root and bootstrap forms of NVKE's
-  proposed InstallManifest schema against its example and an export fixture. Tests use fake runners and verifiers; opt-in
+  proposed InstallManifest schema against its example and an export fixture. Tests use fake runners and
+  verifiers and an in-process registry for push, bearer authentication, subject binding, referrers, redirects and tag fallback. Opt-in
   pinned-cosign tests cover statement preservation and verification against a recorded upstream bundle. No
-  hosted keyless signing or end-to-end export acceptance Run has been recorded.
+  external hosted Run has exercised the generated export or push jobs yet, and no end-to-end export
+  acceptance Run has been recorded.
 - **Deciders:** depohmel, njhensley
 - **Index:** ADR-33 in the consolidated NVKR ADR set. It is tracked in #605.
 - **Relates to:** ADR-01 (digest families), ADR-03 (coded errors), ADR-04 §5 (keyless signing and
@@ -105,14 +108,21 @@ exports:
     spec: {pin: nvke-install-spec}
 ```
 
-`push` is optional and on by default for a root export on a Plan that publishes, except in the development
-profile where it is off (see section 4). Set `push: false` to opt out.
-When push is on, the CI job pushes the signed file and its bundle to `<repositoryPrefix>/exports/<name>`, under
-the Environment's publication prefix from ADR-20 §2 (see section 4). The deployer owns that repository like
-the output repositories, so no registry setting is added. The default is off when the Plan has no publication.
-An explicit `push: true` with no publication is refused with `NVKR-E-INVALID-CATALOG`. In development,
-`NVKR-E-ENGINE-CAPABILITY` takes precedence because capability admission runs first. An output may not be
-named `exports`, just as it may not be named `release` or `releases`.
+`push` is optional. It defaults on only for a GitHub production publication with cosign keyless signing
+under the GitHub Actions OIDC issuer, no local publication profile, and a supported registry from section 4. GitLab and Tekton execution,
+development, unsigned and dry-run signing, and Plans without publication default off. An explicit
+`push: true` outside the supported route fails with `NVKR-E-ENGINE-CAPABILITY` before export files are
+fetched. Set `push: false` to opt out. Only an enabled push checks the complete export repository name,
+including the OCI client's 255-character repository path limit.
+
+Development and build-only GitHub Plans retain the captures but emit no export signing or push jobs.
+`run generate` reports this in both write and check modes. Hosted development export signing remains
+unsupported. Generation admission in section 4 also applies when push is off.
+
+When push is on, the CI job pushes the signed file and its bundle to `<repositoryPrefix>/exports/<name>`,
+under the Environment's publication prefix from ADR-20 §2. The deployer owns that repository like the output
+repositories, so no registry setting is added. A publishing Definition may not name an output `exports`, just
+as it may not name one `release` or `releases`.
 
 Only the root Definition of a Run may list exports, and each `/outputs/<name>` must be one of its outputs. A
 template has no conditions, so a seed-only manifest and a seed-plus-site manifest are two specs, and each
@@ -163,24 +173,43 @@ are `NVKR-E-PIPELINE-DRIFT`; fetched source bytes that do not match the pinned S
 
 ### 4. CI signs the file after publish and pushes it by default
 
-The generated pipeline runs each export in its own job after the Release is published and verified. The job
-checks the Release again, fills the file, validates it and signs it with the Run's GitHub keyless signer. It
+Generation admits exports only on GitHub. GitLab and Tekton generation refuse them, even on build-only
+Plans. Local-publication generation is also refused. These route checks run before fetching export files,
+and check mode applies the same admission before reading the committed captures or bundle.
+Development and build-only GitHub Plans capture exports without signing or push jobs, and generation reports
+that limit. A production publishing Plan requires cosign keyless signing with the GitHub issuer and an
+anonymous, platform-token or fixed production read/write credential profile. Other signing modes, issuers
+and credential profiles fail with `NVKR-E-ENGINE-CAPABILITY`. A hosted export name containing a dot is
+refused with the same code because it cannot form the literal GitHub job ID. The signer also requires the
+Release reference, both input digests, a pinned schema and per-output publication references for every
+`ociURL` fact in the template.
+
+For an admitted production Plan, the generated pipeline runs each export in its own job after the Release
+is published and verified. The job checks the Release again, fills the file, validates it and signs it with
+the Run's GitHub keyless signer. It
 uploads the file and its Sigstore bundle as a Run artifact. If the job fails, the GitHub workflow run fails,
 but the Release stays published.
 
 This is a release job under ADR-18 §8. It runs in the protected `nvkr-release` environment and gets OIDC
 minting permission at job scope. When push is off, its only other access is the registry read access that
 `release verify` uses, and it gets no publication or write credentials. The NVKR Run record is finalized
-before this job, and `run finalize` does not wait for it. So an export is not part of completeness. A re-run
-of the job signs under the new attempt, and verify prints it.
+before this job, and `run finalize` does not wait for it. The finalizer uploads the Run record and, when
+enabled, the complete qualification handoff before exposing the Release reference for exports. So an export
+is not part of completeness. A re-run
+of the signing job signs under the new attempt, and verify prints it. Only the platform-token profile has a
+separate push job: a push-only retry reuses the successful signer's retained artifact and preserves its
+original signing attempt without signing again. Scoped production and anonymous profiles push in the
+signing job; retrying that job after a push failure signs again under the new attempt.
 
 The signature is an in-toto statement. Its subject is the file and its SHA-256. Its predicate,
 `https://nvkr.dev/release-export/v1`, records the Release reference, the Run and attempt, and the SHA-256 of
 the spec and schema. The attempt is the one that ran the export job, not the one that published the Release.
 It is encoded with the canonical codec under a new digest family, `nvkr.release-export`. The statement goes to
-the public transparency log, so a template must never hold a secret.
+the public transparency log, so a template must never hold a secret. An existing output path, including a
+symlink, is refused before signing with `NVKR-E-IMMUTABLE-VIOLATION`. A final no-replace publish still
+refuses a path created concurrently.
 
-When push is on, a step after the upload pushes the two files unchanged, each as one OCI artifact through
+When push is on, publication after the upload pushes the two files unchanged, each as one OCI artifact through
 `delivery.PushDocumentArtifact` (`pkg/nvkr/delivery/document_registry.go`). NVKR already pushes local
 evidence this way. Each artifact is one untagged manifest pushed by digest, with one layer whose media type is
 also the config media type, which OCI reads as the artifact type. The file uses
@@ -190,14 +219,35 @@ the file bytes, so a re-run pushes the same file reference.
 
 The bundle's manifest also has an OCI `subject` that points at the file's manifest. NVKR already binds signed
 SBOM attachments to their output this way (`pkg/nvkr/delivery/layout.go`). The registry then lists the bundle
-as a referrer of the file, so the file reference alone finds it. Each re-run adds another bundle for the same
+as a referrer of the file, so the file reference alone finds it. Each signing re-run adds another bundle for the same
 file. The push keeps go-containerregistry's referrers tag fallback on. The `sha256-<hex>` fallback tag is
 only an index. Verify selects by the file digest and trusts only a bundle that passes the signer check.
+Before any fallback-tag PUT, NVKR bounds the actual outgoing index to 4 MiB and 256 descriptors,
+including the pinned client's initial merge. A merge from 255 to 256 is admitted; a missing bundle in an
+already full index is refused before that index is written. This checks the outgoing body rather than a
+prior read, so a concurrent change before the client's merge cannot authorize a 257-entry PUT. Repair
+also refuses a full index without dropping other descriptors. An index made oversized by another writer
+fails closed on read; NVKR does not prune it.
+Fallback publication is verified by reading that subject's index back and requiring exactly one descriptor
+for the pushed bundle digest, with its expected artifact type, media type and size. The bundle digest binds
+the exact manifest, including its subject. If the descriptor is missing, NVKR makes at most three repair
+attempts, with cancellation-aware backoffs of 20, 40 and 60 milliseconds. Each attempt re-reads the index,
+merges the bundle descriptor while retaining every existing descriptor, writes it and verifies again.
+Exhaustion fails closed with `NVKR-E-UNAVAILABLE`, naming the subject and bundle digests. The Referrers API
+path is unchanged. This is last-writer-safe read-back verification, not a lock: a later concurrent writer can
+still overwrite the index after a successful check; no atomic merge or permanent retention is claimed.
 A GHCR acceptance run must confirm that the push and lookup work.
 
 The step prints both references as `oci://<repository>@sha256:<hex>` and writes them to the Run's job summary.
 The NVKR Run record is already final, so they are not added to it. NVKE's `manifestRef` points at the file
 reference, and nothing else has to be kept.
+
+The supported production registries for export push are `ghcr.io` and `registry.gitlab.com`, with exact
+HTTPS token realms `https://ghcr.io/token` and `https://gitlab.com/jwt/auth`. Registry selection does not
+change the GitHub execution requirement. Other registries default off and reject an explicit enabled push
+until their authentication route is reviewed. Anonymous loopback HTTP is retained for diagnostic rehearsals.
+The isolated HTTPS transport refuses ambient `SSL_CERT_FILE` or `SSL_CERT_DIR` overrides. Transport options
+are validated before GHCR package admission, which may create a private package.
 
 Only the push step gets the writer credential. It is the release target's writer, the one
 `githubRegistryEnvironment` (`pkg/nvkr/factory/github.go`) already gives publish and sign steps. NVKR writes
@@ -206,15 +256,33 @@ destination under ADR-20 (`cistore.AdmitPublication`). That admission needs the 
 only publish steps get, so the push step gets it too. Each credential profile behaves differently.
 
 - Platform token: when a root export's effective `push` is on, it needs the
-  `<repositoryPrefix>/exports/<name>` package created in advance and the whole job gets `packages: write`.
+  `<repositoryPrefix>/exports/<name>` package created in advance. Signing and verification stay in the
+  export job with `packages: read`. A separate push job depends on that job succeeding, downloads the artifact
+  selected by the successful signer job's exact exported artifact ID, and gets `packages: write` without OIDC minting permission.
+  Both jobs retain the protected `nvkr-release` environment, runner admission and bounded timeout.
+  Only the push step receives the writer credential; bootstrap and download steps receive no explicit writer.
+  GitHub retains successful jobs' outputs during failed-job retries, so a push-only retry downloads the
+  original artifact even when its own attempt has advanced. A fresh signing job exports its new upload ID.
+  Missing or expired artifacts fail the download; no latest-artifact search or cross-Run fallback is used.
   The Environment owner creates it, links it to the repository and keeps it private unless
   `allowPublicPackages` is set. NVKR refuses a missing export package, so the first Run's export job fails if
   it was not created. Set `push: false` to opt out.
 - Scoped production (`NVKR_REGISTRY_WRITE`): the writer is a separate secret, and the job has no `packages`
-  permission. NVKR creates a missing export package as private.
-- Development: push is off by default. An explicit `push: true` is refused with `NVKR-E-ENGINE-CAPABILITY`.
+  permission. The push step runs after the artifact upload in the signing job, so retrying that job after a
+  push failure signs again. NVKR creates a missing export package as private.
+- Anonymous registry access needs no registry credential or `packages` permission. Other secret profiles
+  are refused because they do not establish a separate registry reader for signing and verification.
+- Development: no export job is generated, even with signed publication. Captures remain in the Plan and
+  push defaults off. An explicit `push: true` is refused with `NVKR-E-ENGINE-CAPABILITY`.
 
-OIDC stays at job scope. The ADR-18 §8 export job profile in Follow-ups records these grants.
+For every admitted credential profile, the two named non-hidden export files use a public Run-artifact
+exemption from private transfer lowering. A separate push job downloads only the signer-selected artifact.
+Runtime Plan inputs retain their normal private transfer admission. The export artifact is kept for seven
+days and is itself the record, rather than a locator for private blobs. It can name private export and output
+packages; anyone who can read a public repository can download it during retention. Templates must not
+contain secrets, and package-reference visibility must be acceptable before dispatch.
+
+OIDC stays at job scope. The proposed ADR-18 §8 release export profile records these grants.
 
 If the push fails, the job fails with the coded error the existing registry path returns, such as
 `NVKR-E-UNAVAILABLE` or `NVKR-E-TIMEOUT`. The signed file and its bundle are already in the Run artifact. No
@@ -227,8 +295,8 @@ new code is the export job's push step, setting `subject` on the bundle push and
 
 ### 5. The operator verifies before using the file
 
-The implemented command accepts local files only and requires an explicit `--bundle`. The `oci://`
-inputs and referrer discovery described below remain deferred. Stock verification requires Linux and an
+The implemented command accepts local files and digest-pinned `oci://` references. With an OCI file,
+`--bundle` may be omitted for bounded referrer discovery. Stock verification requires Linux and an
 exact cosign executable digest. For offline verification, the operator supplies an independently trusted
 Sigstore root with `--trusted-root PATH --trusted-root-digest sha256:<hex>`. Both are required together;
 a missing or mismatched pin, unreadable root, or root above the 8 MiB limit fails with
@@ -239,17 +307,14 @@ Without these flags, cosign bootstraps public-good Sigstore trust over the netwo
 The SDK also retains the existing TUF-authenticated bounded verification context; callers cannot replace
 that context's trust snapshot with the local-root option.
 
-The current command is:
+The command is:
 
 ```text
-nvkr release export verify --reference REF --identity ID --issuer ISS --file F --bundle B --cosign-digest SHA256 [--trusted-root ROOT --trusted-root-digest SHA256] [--out PATH]
+nvkr release export verify --reference REF --identity ID --issuer ISS --file F --cosign-digest SHA256 [--bundle B] [--out PATH] [--trusted-root ROOT --trusted-root-digest SHA256]
 ```
 
-The complete planned form, including registry inputs, is:
-
-```text
-nvkr release export verify --reference REF --identity ID --issuer ISS --file F --cosign-digest SHA256 [--bundle B] [--out PATH]
-```
+Registry reads use the same ambient keychain as `release verify`, or `--anonymous` to opt out.
+`--plain-http` selects an explicit development registry.
 
 This command grants no Release authority. The operator first runs `nvkr release verify` for the same
 reference under their own trust and policy options. Then `release export verify` checks the signature, that
@@ -280,9 +345,11 @@ referrers tag fallback on. It follows ADR-04 §5's discovery bounds, admitting a
 searching at most 32 candidates for the predicate. Predicate annotations prioritize candidates without
 excluding them, and digest order normalizes the registry's ordering. Verify checks each candidate under
 `--identity`, `--issuer` and `--reference`, and succeeds on the first that passes every check. It prints that
-bundle's reference, Run and attempt. A bundle that fails doesn't block a later one, because only a bundle from
-the trusted signer for this file and Release can pass. If none passes, the last candidate failure determines
-the code. A file with no bundle is `NVKR-E-VERIFY-FAILED`. After the job summary expires, the operator can
+bundle's reference, Run and attempt. A candidate's signature, subject or signer rejection does not block a
+later one, because only a bundle from the trusted signer for this file and Release can pass. Tool, policy and deadline failures stop discovery:
+`UNPINNED-INPUT`, `ENGINE-CAPABILITY`, `TRUST-POLICY-MISSING`, `TIMEOUT`, `INTERNAL` and `USAGE`.
+If no candidate passes and no stop failure occurs, the last candidate failure determines the code. A file
+with no bundle is `NVKR-E-VERIFY-FAILED`. After the job summary expires, the operator can
 list the file's referrers with any OCI client to find a bundle reference for `--bundle`.
 
 The operator then gives the file to nvkectl, which checks each bundle against the digest in it. NVKE must
@@ -319,7 +386,7 @@ output is unverified. Neither signs. `release export` without `--spec` keeps tod
   signed it.
 - Any consumer can use it. NVKR has no NVKE-specific code.
 - No public object, no CLI values and no change to today's `release export`.
-- By default on a publishing Plan outside development, NVKE's `manifestRef` alone is enough to find and
+- By default on the supported GitHub keyless production push route, NVKE's `manifestRef` alone is enough to find and
   verify the file after the Run artifact expires within the 32-candidate search budget. For a bundle beyond
   that budget, the operator passes `--bundle`.
 
@@ -333,10 +400,10 @@ output is unverified. Neither signs. `release export` without `--spec` keeps tod
 - A hard-coded location or digest that is not a Release output is refused unless it is wrapped in `$literal`.
   Review still has to judge each `$literal`.
 - With `push: false`, the signed file lives only with the Run and expires with the Run artifact.
-- When a root export's effective `push` is on under the platform-token profile, the export job's
+- When a root export's effective `push` is on under the platform-token profile, the separate push job's
   `packages: write` covers every package the repository can write, and the Environment owner must create the
   export package first. Scoped production has no such job-wide grant.
-- By default on a publishing Plan outside development, every re-run leaves another bundle for the same file.
+- When push is enabled, every successful signing and push re-run leaves another bundle for the same file.
   A bundle beyond the 32-candidate search budget needs `--bundle`.
 
 ## Alternatives considered
@@ -352,12 +419,17 @@ output is unverified. Neither signs. `release export` without `--spec` keeps tod
 
 ## Follow-ups
 
-Tracked in #605: the hosted release job, registry inputs and discovery, and default registry push remain
-follow-ups. The push adds `exports` to the output names the Plan refuses.
+Tracked in #605: the generated hosted signing and push jobs, push operation and registry
+verification are contract-tested; real GHCR admission, push and lookup still need acceptance evidence.
+The Plan refuses the output name `exports` alongside the existing publication-reserved names. Compile-time
+push defaults and hosted admission share the supported route check. OIDC capability is checked before
+staging a signing statement. Response bounds follow the original request across redirects. Regression tables
+cover discovery budgets and stop errors, registry validation and fallback repair limits. These are local
+contracts; they do not establish hosted or external-registry acceptance.
 
 - Show the required export repository in the Plan or `run generate` output so the deployer can create the
   package before the first Run.
 
-ADR-22 already owns the registry declaration and `export-file/v1` lock entry. At acceptance, update ADR-01
-(the `nvkr.release-export` family and predicate row), ADR-17 (the `release export verify` leaf), ADR-18 §8
-(the export job profile) and ADR-20 §2 (the `exports/<name>` repository).
+ADR-22 already owns the registry declaration and `export-file/v1` lock entry. The proposed ADR-18 §8 export
+job profile records the implemented credential and transport rules. At acceptance, update ADR-01 (the `nvkr.release-export` family and predicate row), ADR-17 (the
+`release export verify` leaf) and ADR-20 §2 (the `exports/<name>` repository).

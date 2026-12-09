@@ -143,24 +143,38 @@ func TestReleaseExportVerifyArgvAgainstUpstreamAttestation(t *testing.T) {
 		_, err := signer.VerifyReleaseExport(t.Context(), file, raw, reference)
 		requireSignCode(t, err, e.CodeVerifyFailed)
 	})
-	t.Run("signature mutation is rejected by cosign", func(t *testing.T) {
-		mutated := mutateUpstreamSignature(t, raw)
-		_, err := signer.VerifyReleaseExport(t.Context(), file, mutated, reference)
-		requireSignCode(t, err, e.CodeSignatureInvalid)
-	})
-	t.Run("signed payload mutation is rejected by cosign", func(t *testing.T) {
-		mutated := mutateUpstreamPayload(t, raw)
-		_, err := signer.VerifyReleaseExport(t.Context(), file, mutated, reference)
-		requireSignCode(t, err, e.CodeSignatureInvalid)
-	})
-	t.Run("other signer is rejected by cosign policy", func(t *testing.T) {
-		other, err := NewCosignOCISigner(CosignOCIOptions{Identity: `^https://github\.com/example/other$`, Issuer: aicrIssuer, Runner: releaseExportDirectRunner(binary)})
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = other.VerifyReleaseExport(t.Context(), file, raw, reference)
-		requireSignCode(t, err, e.CodeSignatureInvalid)
-	})
+	for _, tc := range []struct {
+		name     string
+		bundle   []byte
+		identity string
+	}{
+		{"signature mutation is rejected by cosign", mutateUpstreamSignature(t, raw), aicrIdentity},
+		{"signed payload mutation is rejected by cosign", mutateUpstreamPayload(t, raw), aicrIdentity},
+		{"other signer is rejected by cosign policy", raw, `^https://github\.com/example/other$`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			var verifyErr error
+			direct := releaseExportDirectRunner(binary)
+			runner := EnvRunnerFunc(func(ctx context.Context, executable string, args, env []string, stdout, stderr io.Writer) error {
+				if len(args) == 0 || args[0] != "verify-blob-attestation" {
+					t.Fatalf("unexpected argv: %q", args)
+				}
+				calls++
+				verifyErr = direct(ctx, executable, args, env, stdout, stderr)
+				return verifyErr
+			})
+			other, err := NewCosignOCISigner(CosignOCIOptions{Identity: tc.identity, Issuer: aicrIssuer, Runner: runner})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = other.VerifyReleaseExport(t.Context(), file, tc.bundle, reference)
+			requireSignCode(t, err, e.CodeSignatureInvalid)
+			if calls != 1 || verifyErr == nil {
+				t.Fatalf("cosign calls=%d rejection=%v", calls, verifyErr)
+			}
+		})
+	}
 }
 
 func mutateUpstreamSignature(t *testing.T, raw []byte) []byte {
