@@ -7,6 +7,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"net"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -305,14 +307,11 @@ func (options CompileOptions) validate() error {
 func effectiveExportPush(exports []authored.Export, environment authored.Environment) (map[string]bool, error) {
 	result := make(map[string]bool, len(exports))
 	for _, export := range exports {
-		explicit := export.Push != nil && *export.Push
-		if explicit && environment.GitHubDevelopment {
-			return nil, e.New(e.CodeEngineCapability, "development exports cannot push")
+		supported := releaseExportPushRoute(environment)
+		if export.Push != nil && *export.Push && !supported {
+			return nil, e.New(e.CodeEngineCapability, "export %q push requires a supported GitHub keyless publication route", export.Name)
 		}
-		if explicit && (environment.Publication == nil || environment.Publication.RepositoryPrefix == "") {
-			return nil, e.New(e.CodeInvalidCatalog, "export %q push requires publication", export.Name)
-		}
-		push := environment.Publication != nil && environment.Publication.RepositoryPrefix != "" && !environment.GitHubDevelopment
+		push := supported
 		if export.Push != nil {
 			push = *export.Push
 		}
@@ -324,6 +323,28 @@ func effectiveExportPush(exports []authored.Export, environment authored.Environ
 		result[export.Name] = push
 	}
 	return result, nil
+}
+
+// releaseExportPushRoute is shared by compilation and hosted push admission.
+// Anonymous loopback HTTP is retained for diagnostic registry rehearsals.
+func releaseExportPushRoute(env authored.Environment) bool {
+	if env.GitHubDevelopment || env.LocalPublication != nil || env.GitLab != nil || env.Tekton != nil || env.Signing == nil || env.Signing.Mode != SigningModeCosign || env.Signing.Issuer != "https://token.actions.githubusercontent.com" || env.Publication == nil {
+		return false
+	}
+	publication := env.Publication
+	repo, err := name.NewRepository(publication.RepositoryPrefix, name.StrictValidation)
+	if err != nil || repo.Name() != publication.RepositoryPrefix {
+		return false
+	}
+	if publication.PlainHTTP {
+		parsed, err := url.Parse("http://" + repo.RegistryStr())
+		if err != nil || !publication.Anonymous {
+			return false
+		}
+		ip := net.ParseIP(parsed.Hostname())
+		return parsed.Hostname() == "localhost" || (ip != nil && ip.IsLoopback())
+	}
+	return repo.RegistryStr() == "ghcr.io" || repo.RegistryStr() == "registry.gitlab.com"
 }
 
 // releaseExportRepository owns the full destination admission used by compilation

@@ -111,16 +111,9 @@ func verifyReleaseExportFilesWith(ctx context.Context, runner sign.CommandRunner
 	var last error = e.New(e.CodeVerifyFailed, "export file has no verifying bundle")
 	var searched int
 	for _, candidate := range candidates {
-		if err := releaseExportContextError(ctx); err != nil {
-			return ReleaseExportVerification{}, err
-		}
-		input := candidate.Reference
-		var bundle []byte
-		if bundlePath == "" {
-			input = "oci://" + candidate.Reference
-			bundle, err = delivery.PullDocumentReferrer(registryCtx, candidate, sbom.BundleMediaType, maxReleaseExportBundleBytes, &subject, options.Registry)
-		} else {
-			bundle, err = readReleaseExportInput(registryCtx, input, sbom.BundleMediaType, maxReleaseExportBundleBytes, e.CodeSignatureInvalid, &subject, options.Registry)
+		input, bundle, err := readReleaseExportCandidate(ctx, registryCtx, candidate, bundlePath, &subject, options.Registry)
+		if ctxErr := releaseExportContextError(ctx); ctxErr != nil {
+			return ReleaseExportVerification{}, ctxErr
 		}
 		if budget != nil && budget.Check() != nil {
 			return ReleaseExportVerification{}, e.Wrap(e.CodeSignatureInvalid, budget.Check(), "export bundle discovery exceeds byte budget")
@@ -161,6 +154,22 @@ func verifyReleaseExportFilesWith(ctx context.Context, runner sign.CommandRunner
 		return result, nil
 	}
 	return ReleaseExportVerification{}, last
+}
+
+// The operation context is checked before each candidate, independently of the
+// registry's byte-budget context and before manifest or file admission.
+func readReleaseExportCandidate(ctx, registryCtx context.Context, candidate delivery.DocumentReferrer, bundlePath string, subject *delivery.DocumentSubject, registry delivery.RegistryOptions) (string, []byte, error) {
+	if err := releaseExportContextError(ctx); err != nil {
+		return "", nil, err
+	}
+	input := candidate.Reference
+	if bundlePath == "" {
+		input = "oci://" + candidate.Reference
+		raw, err := delivery.PullDocumentReferrer(registryCtx, candidate, sbom.BundleMediaType, maxReleaseExportBundleBytes, subject, registry)
+		return input, raw, err
+	}
+	raw, err := readReleaseExportInput(registryCtx, input, sbom.BundleMediaType, maxReleaseExportBundleBytes, e.CodeSignatureInvalid, subject, registry)
+	return input, raw, err
 }
 
 func newReleaseExportSigner(runner sign.CommandRunner, cosign, digest, identity, issuer string) (*sign.CosignOCISigner, error) {

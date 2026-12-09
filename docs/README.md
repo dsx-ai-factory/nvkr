@@ -144,8 +144,10 @@ as a list of targets in lane none. It is proposed and not implemented.
 
 [ADR-33: Release export](adr/0033-release-export.md) proposes filling a file in a format the consumer
 defines, such as NVKE's install manifest, from a verified Release and signing it in CI. Rendering, capture,
-verification and production keyless export/push jobs are implemented and contract-tested. Development and
-build-only GitHub Plans capture exports without signing them. No external export acceptance Run is recorded.
+local/OCI verification with bounded discovery and production keyless export/push jobs are implemented and
+contract-tested. Push defaults on only for the supported GitHub keyless production route to GHCR or
+registry.gitlab.com; anonymous loopback HTTP supports diagnostics. Development and build-only GitHub Plans
+capture exports without signing or push jobs and report that limit. No external export acceptance Run is recorded.
 
 [ADR-34: Management-cluster bundle inputs](adr/0034-management-cluster-bundle-inputs.md) records the
 designed file-capture and directory-staging contract, publication-bound inventory consumers, native in-Run

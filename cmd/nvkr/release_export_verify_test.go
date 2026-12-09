@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -526,6 +527,25 @@ func TestReleaseExportVerifyOCIInputs(t *testing.T) {
 			}
 			if calls != 1 {
 				t.Fatalf("operation calls=%d", calls)
+			}
+		})
+	}
+}
+
+func TestReleaseExportVerifyExplicitEmptyOCIBundle(t *testing.T) {
+	for _, value := range []string{"", " \t"} {
+		t.Run(fmt.Sprint(value), func(t *testing.T) {
+			flags := releaseExportVerifyTestFlags()
+			flags[7] = "oci://registry.example.test/export@sha256:" + strings.Repeat("a", 64)
+			flags[9] = value
+			var out, stderr bytes.Buffer
+			app := releaseExportVerifyTestApp(t, func(context.Context, string, string, string, string, string, lifecycle.ReleaseExportVerificationOptions) (lifecycle.ReleaseExportVerification, error) {
+				t.Fatal("explicit empty bundle started discovery")
+				return lifecycle.ReleaseExportVerification{}, nil
+			}, &out, &stderr)
+			err := app.RunContext(t.Context(), append([]string{"nvkr", "release", "export", "verify"}, flags...))
+			if cliErrorCode(err) != e.CodeUsage || out.Len() != 0 || stderr.Len() != 0 {
+				t.Fatalf("err=%v output=%q %q", err, out.String(), stderr.String())
 			}
 		})
 	}

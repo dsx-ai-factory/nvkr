@@ -93,6 +93,16 @@ guide](../../../../docs/catalog-maintenance.md) cover coordinated updates and ma
 and consumer closure; `--all --catalog PATH` retains single-catalog behavior. Preview the declared scope before
 applying. Keep independent cohorts and the separately authored commit-only packaging stream explicit.
 
+Export `push` defaults on only for GitHub production publication with cosign keyless signing to
+`ghcr.io` or `registry.gitlab.com`, without a local publication profile. Set `push: false` to opt out.
+Other execution or registry routes default off and refuse an explicit `push: true` with
+`NVKR-E-ENGINE-CAPABILITY` before fetching export files. Anonymous loopback HTTP is available for diagnostics.
+The platform-token profile requires `<repositoryPrefix>/exports/<name>` to be created and linked to the
+repository in advance, and kept private unless public packages are allowed. A publishing Definition cannot
+name an output `exports` (also reserved: `release` and `releases`). When push is enabled, the full repository
+path, including `exports/<name>`, must fit the OCI client's 255-character limit; a long prefix or export name
+can exceed it. The hosted export job is still deferred; these settings are captured in the Plan.
+
 When a pin feeds configured producer copies, follow the maintenance guide's
 [producer-copy sequence](../../../../docs/catalog-maintenance.md#maintain-producer-copies): check the old
 baseline before pin mutation, regenerate the configured overlays before dependent Run bundles, and require

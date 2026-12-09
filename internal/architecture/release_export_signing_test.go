@@ -408,6 +408,7 @@ func signReleaseExportWith() {}
 		file    string // offending filename, whose physical line must be reported
 	}{
 		{"sign forwarding method", releaseExportStatementBundleViolations, []source{{signFile, "package sign\nfunc (*X) Forward(input, digest, dir string) { s.CreateStatementBundle(input, digest, dir) }"}}, "CreateStatementBundle reference", signFile + ":2:"},
+		{"other sign declaration", releaseExportStatementBundleViolations, []source{{"pkg/nvkr/sign/other.go", "package sign\nfunc CreateStatementBundle() {}"}}, "CreateStatementBundle reference", "pkg/nvkr/sign/other.go:2:"},
 		{"command statement call", releaseExportStatementBundleViolations, []source{{"cmd/nvkr/leak.go", "package p\nfunc leak() { s.CreateStatementBundle() }"}}, "CreateStatementBundle reference", "cmd/nvkr/leak.go:2:"},
 		{"client statement method value", releaseExportStatementBundleViolations, []source{{"client/v1/leak.go", "package p\nvar leak = s.CreateStatementBundle"}}, "CreateStatementBundle reference", "client/v1/leak.go:2:"},
 		{"other package statement call", releaseExportStatementBundleViolations, []source{{"pkg/nvkr/other/leak.go", "package p\nfunc leak() { s.CreateStatementBundle() }"}}, "CreateStatementBundle reference", "pkg/nvkr/other/leak.go:2:"},
