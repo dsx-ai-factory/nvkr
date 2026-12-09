@@ -147,13 +147,21 @@ nvkr validators run --run .nvkr/runs/<attempt> --parameters dryRun=true --parame
   --parameters osImageAmd64Url="$URL" --parameters osImageBootloaderAmd64Url="$LOADER_URL" nvke/e2e/site
 ```
 
-A flag splits at its first `=`, so a value may contain `=` and commas. A name is a lowercase letter followed by
-at most 62 letters and digits. A name no selected suite declares, a name given twice, a value with a NUL byte or
-over 4 KiB, and a declared name with neither a value nor a default are refused before any build, because a
-misspelled name would otherwise run the suite on its default without notice. Each selected suite receives only
-the names it declares and applies its own defaults. NVKR does not interpret a value: the suite owns its meaning
-and validation, so NVKR neither fetches nor checks a URL it passes. Parameters are not credentials, which reach a
-suite only through its TestEnvironment's credential bindings (§5).
+A flag splits at its first `=`, so a value may contain `=` and commas, and `--parameters gpu=` supplies the empty
+string. Values and defaults are strings, and the empty string is a value: a name given an empty value, or declared
+with `default: ""`, is set and empty, because suites such as NVKE's tell an empty name from an unset one. A name is
+a lowercase letter followed by at most 62 letters and digits, and a value or default holds no NUL byte and at most
+4 KiB. A default that breaks those rules or is not a string, such as YAML `false`, fails loading as
+`invalid-catalog`. A name no selected suite declares, a name given twice, a value that breaks those rules, and a
+declared name with no value and no default are refused as `usage` before any build, because a misspelled name
+would otherwise run the suite on its default without notice. Each selected suite receives only the names it
+declares, with its own defaults applied, and that resolved set is frozen before execution (§7).
+
+NVKR does not interpret a value: the suite owns its meaning and validation, so NVKR neither fetches nor checks a
+URL it passes. Values are recorded and printed verbatim (§7), so a parameter never carries a secret; credentials
+reach a suite only through its TestEnvironment's credential bindings (§5). NVKR cannot tell a secret from other
+text, so a token in a URL's userinfo or query string is the caller's error and is not detected. A refusal names
+the parameter and never repeats its value.
 
 ### 4. Derive the test origin from the artifact's build source
 
@@ -212,10 +220,10 @@ Four records carry an invocation from input to result:
 
 | Record | Contents |
 |---|---|
-| ValidationRequest | Selections, catalog, input mode, TestEnvironment, parameter values |
-| PreparedValidation | Ordered suites, admitted registrations and their file digests, the admitted TestEnvironment, build inputs or Run locator (frozen) |
+| ValidationRequest | Selections, catalog, input mode, TestEnvironment, parameter values as supplied |
+| PreparedValidation | Ordered suites, admitted registrations and their file digests, each suite's parameter values after defaults, the admitted TestEnvironment, build inputs or Run locator (frozen) |
 | BoundValidation | Completed Run identity, exact artifact bindings, resolved test origins |
-| ValidationResult | Build outcome, environment, per-suite execution state, verdict, inputs, parameter values each suite received, test origin, image, reports, timing and cleanup |
+| ValidationResult | Build outcome, environment, per-suite execution state, verdict, inputs, the parameter values each suite received (printed in full, at most 64 of 4 KiB per suite), test origin, image, reports, timing and cleanup |
 
 The ValidationResult (`nvkr.dev/validation-result/v1`) is created before any build and updated as execution
 progresses. In the first stage it is printed once, after the last suite and the Run's release, and only for a
@@ -257,11 +265,12 @@ declared the CLI result interpreter, the index, `nvkr.dev/validator/v1` entries,
 reinterpreted as Run bindings.
 `test --validation-config` (formerly `validate --config`) retains its separate diagnostic semantics; ADR-17 owns the command alias window.
 
-Errors use existing ADR-03 codes; none are added. Invalid configuration is `invalid-catalog` or `usage`, and a
-refused parameter is `usage`; unknown selections and environments `unsupported`; unmet capabilities, platforms and formats, including a bound output
-whose format differs from the registration, `engine-capability`; missing or ambiguous outputs and subjects and
-producer disagreements `verify-failed`; an incomplete Run `gate-unmet`; source acquisition `fetch-failed`; a
-failed suite keeps the current diagnostic's `build-failed`; timeout and cancellation `timeout`.
+Errors use existing ADR-03 codes; none are added. Invalid configuration is `invalid-catalog` or `usage`, including
+the parameter refusals of §3; unknown selections and environments `unsupported`; unmet capabilities, platforms and
+formats, including a bound output whose format differs from the registration, `engine-capability`; missing or
+ambiguous outputs and subjects and producer disagreements `verify-failed`; an incomplete Run `gate-unmet`; source
+acquisition `fetch-failed`; a failed suite keeps the current diagnostic's `build-failed`; timeout and cancellation
+`timeout`.
 
 ## Boundaries
 
@@ -295,6 +304,7 @@ pass, which is why completeness stays unknown.
 | Copy AICR's schema and Job runtime | Reject: no artifact roles; imposes cluster execution on CLI checks |
 | Copy upstream tests into NVKR | Reject: duplicates assertion ownership |
 | Parameters without a declaration | Reject: a misspelled name would run the suite on its default without notice |
+| Pass the caller's environment variables through, or an `--env NAME=VALUE` flag | Reject: a run would depend on the caller's shell, hide which names a suite reads, and record nothing |
 | A type or pattern for each parameter | Reject: the suite owns its values' meaning; NVKR bounds, records and substitutes them without a shell |
 
 ## Acceptance and follow-ups
@@ -307,8 +317,9 @@ Each stage has its own acceptance.
    entrypoint, unsupported capability, timeout and signals.
 2. **Multiple inputs and a cluster:** enforced test-phase access confined to the suite's own kind cluster, then
    one suite consuming two named inputs and run-scoped parameters with teardown after failure, timeout and
-   cancellation. Parameter negatives include an undeclared, repeated, oversized or missing name, and a value
-   containing `${` reaching the suite unexpanded.
+   cancellation. Parameter cases include an empty value and an empty default accepted; an undeclared, repeated,
+   oversized or missing name and a non-string default refused, with a refused value in neither the error nor the
+   result; and a value containing `${` reaching the suite unexpanded.
 3. **CI:** hosted Run capture first, then the same registrations on generator-owned workflows.
 4. **Hardware:** a supported provider integration with resource ownership and cleanup.
 
