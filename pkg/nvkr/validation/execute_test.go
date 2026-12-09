@@ -238,7 +238,7 @@ func TestExecuteRunsRegisteredCommand(t *testing.T) {
 		}
 		// Go state lives in the shared writable cache: the registration, not the
 		// executor, declares it.
-		for name, want := range map[string]string{"NVKECTL": "/inputs/executable/nvkectl", "NVKECTL_EXPECTED_VERSION": "v1.2.3",
+		for name, want := range map[string]string{"NVKECTL_ARTIFACT": "/inputs/executable/nvkectl", "NVKECTL_ARTIFACT_VERSION": "v1.2.3",
 			"GOCACHE": "/cache/go-build", "GOPATH": "/cache/go", "HOME": "/tmp", "GOWORK": "off", "CGO_ENABLED": "0"} {
 			if got, ok := environmentValue(command.Environment, name); !ok || got != want {
 				t.Fatalf("%s = %q, want %q", name, got, want)
