@@ -58,7 +58,7 @@ func TestDocumentRedirectBounds(t *testing.T) {
 						_, _ = io.Copy(w, io.LimitReader(strings.NewReader(strings.Repeat("x", tc.limit+1)), int64(tc.limit+1)))
 					}))
 					defer server.Close()
-					ctx := t.Context()
+					ctx := documentFixtureContext(t)
 					if tc.publication {
 						ctx = context.WithValue(ctx, documentFallbackPublicationKey{}, &documentFallbackPublication{})
 					}
