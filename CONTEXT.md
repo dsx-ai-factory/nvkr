@@ -121,7 +121,6 @@ Use qualified names when a word has several meanings. The table lists common use
 |---|---|---|
 | Profile | Builder profile | A deferred signed description of the builder and its execution constraints. |
 | Profile | Validation profile | Legacy `test --validation-config` diagnostic configuration; it does not select release acceptance policy. |
-| Profile | Local-plan profile | Provisional `validators run --profile` configuration for diagnostics against a local Plan. |
 | Profile | Local publication profile | Environment settings for the bounded local publication contract. |
 | Catalog | Component catalog | Pinned producer declarations selected by a Definition. |
 | Catalog | Validator catalog | Suite registrations selected for diagnostic execution. |
@@ -206,6 +205,8 @@ packages in the same Run. Its logical identity binds the schema, publication pre
 exact output names, kinds and Build identities. Runtime package digests enter the payload and provenance.
 Ordinary composite-owned outputs select the root and its complete material closure. The standalone
 inventory remains a required signed Release member, packaged at `artifacts/inventory.yaml` in gzip tar.
+Its JSON manifest binds the preserved file digest for metadata inspection; payload inspection recomputes
+that digest from the exact archive. The archive does not enter public metadata carriers.
 Saved producer-less records retain their original meaning; current authoring rejects that syntax.
 [ADR-34](docs/adr/0034-management-cluster-bundle-inputs.md) also defines implemented catalog-file capture and nested
 material staging for consuming tools.
@@ -472,8 +473,7 @@ A directory of validator registrations, organized as `{repository}/{suite-group}
 the producer catalog. Each registration describes one suite as a container command: its input roles, test
 origin, execution image and requirements. [ADR-24](docs/adr/0024-imported-validator-catalog.md) selects
 suites by ID or parent path and binds them to outputs of a completed Run; `validators run` executes them.
-`validators run --profile` still uses the provisional indexed catalog and local-plan profiles until it is retired. Existing legacy validation routes retain
-their separate admission and capture contracts.
+Existing legacy validation routes retain their separate admission and capture contracts.
 _Avoid_: Producer catalog, upstream test implementation, executable plugin, qualification policy
 
 **TestEnvironment**:
@@ -486,14 +486,23 @@ _Avoid_: Environment, runner, provider credentials
 A scoped, time-bounded record of discovered cluster facts, their sources and collection gaps. Raw AICR
 Snapshot inputs are distinct from this NVKR observation. Information gathering does not require a build
 baseline or test run. Lane none: unsigned and descriptive. Defined in
-[ADR-29](docs/adr/0029-cluster-observation-and-artifact-attribution.md); the standalone route is not implemented.
+[ADR-29](docs/adr/0029-cluster-observation-and-artifact-attribution.md). The bounded live read library exists without a
+command or real-cluster acceptance. The standalone command route is not implemented.
 _Avoid_: Artifact comparison, authored lifecycle object, complete host attestation, test verdict
 
 **Artifact comparison**:
-A descriptive comparison of a cluster observation with selected NVKR outputs and their evidence, under
-an explicit scope and comparison profile, distinct from the public Verification Policy. Reports produced/acquired
-identity, installation attribution and measured contents separately. Missing baselines or unsupported joins remain unverified; observations can
-still be useful without a comparison. Defined in ADR-29; no qualification, signing or release authority.
+An implemented library comparison of a cluster observation with selected NVKR outputs
+from a lifecycle-authenticated Release baseline. Requirements and scope are frozen before collection under
+a comparison profile distinct from the public Verification Policy. It reports produced/acquired identity,
+installation attribution and measured contents separately, with coverage for each requirement. Unsupported
+joins remain unverified; observations can still be useful without a comparison. Defined in ADR-29; no
+qualification, signing or release authority.
+Imported snapshots without recorded capture scope cannot establish required coverage or absence.
+Only collector-issued in-process provenance can establish target or overall matches; exported metadata
+and serialized projections cannot restore it. Imports retain per-requirement diagnostics and confirmed
+artifact mismatches. Placement counts use distinct Pod UIDs, not container rows. A complete live capture
+with only non-applicable outputs and no expected UID reports explicitly non-applicable overall.
+The comparison library is implemented with acceptance pending.
 _Avoid_: Cluster observation, verified installation from a version label, qualification receipt
 
 **Release authenticity**:
@@ -659,15 +668,19 @@ nor refuses a public lane. It will adopt the lane vocabulary when the root next 
 for another reason.
 _Avoid_: Mutable tag, clearance, separately authored product object
 
-**ReleaseExport** (custom-formatted release metadata output, proposed):
+**ReleaseExport** (custom-formatted release metadata output, proposed, partially implemented):
 A spec the deployer owns and the root Definition refers to by pin, holding a template shaped like a file the
 consumer defines and filled with facts from one verified Release. Only `{$from: <path>}` reads a Release fact.
 Everything else is copied as written, and `{$literal: <value>}` marks a deliberate constant. NVKR validates the
 filled file against the consumer's pinned schema and signs it in CI after publish. The signed file and its bundle
 are pushed to the registry by digest by default. An export can opt out. The consumer owns the spec,
 the schema and what each field means. An export isn't a Release output, a Release member or a public
-object. The spec and schema are declared in the catalog registry and pinned with their source. Proposed in
+object. The spec and schema are declared in the catalog registry, pinned with their source and captured in the
+Plan. Rendering, local previews, canonical statements, a private signing call and local-file signature
+verification are implemented and contract-tested. The hosted release job, registry push and discovery are not
+implemented; no external export acceptance Run has been recorded. Proposed in
 [ADR-33](docs/adr/0033-release-export.md).
+Schemas may be JSON or YAML under the syntax and limits in ADR-33.
 _Avoid_: Install manifest generator, deployment plan, seventh public object
 
 **Lifecycle status**:

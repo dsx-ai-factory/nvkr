@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/distribution/reference"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/conformance"
 	"github.com/opencontainers/go-digest"
 	"go.yaml.in/yaml/v3"
 
@@ -102,6 +102,8 @@ const (
 	GapTimestampUnparseable  = "timestamp-unparseable"
 )
 
+const runtimeIdentityAbsentDetail = "container runtime identity was not observed"
+
 // Gap states one visible collection gap.
 type Gap struct {
 	Code   string
@@ -142,22 +144,32 @@ type Source struct {
 	SHA256 string
 }
 
-// Snapshot is the NVKR-owned projection of an imported AICR snapshot. It holds
+// Snapshot is the NVKR-owned projection of imported or live observations. It holds
 // no raw payload, environment, ConfigMap or Secret data.
 type Snapshot struct {
-	Assertion string
-	// Projection is ProjectionVersion at the time of the import.
+	// collectedLive is issued only by collectLive and is never serialized.
+	// Exported scope and source descriptions cannot establish live provenance.
+	collectedLive bool
+	Assertion     string
+	// Projection identifies the shared allowlist used for container rows.
 	Projection string
 	Source     Source
 	APIVersion string
 	Kind       string
-	// CapturedAt is the reporter's own timestamp; nil when the file has none
-	// or when it is present but not RFC 3339 (recorded as a
-	// timestamp-unparseable gap).
+	// CapturedAt is the local capture time for live reads. Imports use the
+	// reporter's timestamp, or nil when absent or not RFC 3339. An invalid
+	// imported timestamp records a timestamp-unparseable gap.
 	CapturedAt *time.Time
 	Coverage   Coverage
 	Containers []ContainerImage
 	Gaps       []Gap
+	// Live describes a capture; setting it does not establish live provenance.
+	// LoadSnapshotFile leaves it nil.
+	Live *LiveMetadata `json:",omitempty"`
+	// Capture optionally documents a reporter-asserted import scope.
+	// LoadSnapshotFile leaves it nil: the reviewed AICR workload-images format
+	// does not record capture scope. A reviewed import scope input is deferred.
+	Capture *CaptureMetadata `json:",omitempty"`
 }
 
 // LoadSnapshotFile imports a once-captured local AICR snapshot. It admits the
@@ -467,7 +479,17 @@ func project(loaded *capturedSnapshot) (*Snapshot, error) {
 		seen[key] = true
 		out.Containers = append(out.Containers, row)
 	}
-	slices.SortFunc(out.Containers, func(a, b ContainerImage) int {
+	if slices.ContainsFunc(out.Containers, func(row ContainerImage) bool { return row.Status != RowObserved }) {
+		out.Gaps = append(out.Gaps, Gap{Code: GapRuntimeIdentityAbsent, Detail: runtimeIdentityAbsentDetail})
+	}
+	sortContainers(out.Containers)
+
+	slices.SortFunc(out.Gaps, func(a, b Gap) int { return strings.Compare(a.Code, b.Code) })
+	return out, nil
+}
+
+func sortContainers(rows []ContainerImage) {
+	slices.SortFunc(rows, func(a, b ContainerImage) int {
 		for _, c := range []int{
 			strings.Compare(a.Namespace, b.Namespace),
 			strings.Compare(a.Pod, b.Pod),
@@ -481,8 +503,6 @@ func project(loaded *capturedSnapshot) (*Snapshot, error) {
 		}
 		return 0
 	})
-	slices.SortFunc(out.Gaps, func(a, b Gap) int { return strings.Compare(a.Code, b.Code) })
-	return out, nil
 }
 
 func projectRow(item workloadImageItem) (ContainerImage, error) {
@@ -574,38 +594,15 @@ func projectRow(item workloadImageItem) (ContainerImage, error) {
 	return row, nil
 }
 
-// observedImageDigest is a local copy of the unexported function of the same
-// name in AICR's pkg/collector/k8s/workload_image.go at commit 0864b54b73af
-// (the commit that produced testdata/aicr-collector-snapshot.yaml): strip a
-// known runtime scheme, then accept a bare digest or the digest after "@" in
-// name@digest. Whoever refreshes that fixture from a newer AICR commit must
-// re-check this copy against the collector.
+// observedImageDigest preserves the importer's historic fact checks, including
+// checking an optional reported digest against a bare local config ID.
 func observedImageDigest(raw string) string {
-	value := raw
-	if scheme, rest, ok := strings.Cut(raw, "://"); ok {
-		switch scheme {
-		case "containerd", "cri-o", "docker", "docker-pullable":
-			value = rest
-		default:
-			return ""
-		}
+	p := conformance.ParseRuntimeImageID(raw)
+	if p.LocalConfigID != "" {
+		return p.LocalConfigID
 	}
-	if parsed, err := digest.Parse(value); err == nil {
-		return parsed.String()
-	}
-	parsed, err := reference.Parse(value)
-	if err != nil {
-		return ""
-	}
-	if digested, ok := parsed.(reference.Digested); ok {
-		return digested.Digest().String()
-	}
-	return ""
+	return p.Digest
 }
-
-// isBareImageID reports whether the runtime image ID, after an optional known
-// scheme, is only a digest. The runtime reports that form for an image with no
-// registry digest, and the value is its local (config) ID.
 func isBareImageID(raw string) bool {
 	value := raw
 	if _, rest, ok := strings.Cut(raw, "://"); ok {

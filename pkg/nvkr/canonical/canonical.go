@@ -80,6 +80,7 @@ const (
 	KindToolSmokeWorker         = "nvkr.tool-smoke-worker"        // authenticated native worker observations
 	KindQualificationEvidence   = "nvkr.qualification-evidence"   // independent pipeline artifact checks (ADR-16)
 	KindReleaseManifest         = "nvkr.release-manifest"         // qualification-backed release membership (ADR-16 §5)
+	KindReleaseExport           = "nvkr.release-export"           // exact release export statement (ADR-33 §4)
 	KindPlannerPlan             = "nvkr.planner-plan/v1"          // a planner's own plan written beside a validation plan, lane none
 	// Internal capability bindings are registered too. They are not wire schemas,
 	// but their domain tags are just as security-sensitive as object identities:
@@ -116,7 +117,7 @@ var registeredKinds = [...]string{
 	KindVerificationPolicy, KindReleaseContent, KindQualificationEvidence,
 	KindReleaseManifest, KindPlannerPlan, KindQualificationPolicy, KindToolSmokeWorker,
 	KindTerminalVerification, KindTerminalTree, KindNativeGoToolchain,
-	KindRuntimeIdentity,
+	KindRuntimeIdentity, KindReleaseExport,
 
 	// Reserved allocations; these names and tags must not be reused.
 	KindBuilderProfile, KindValidationVector, KindEvidence,
@@ -304,7 +305,7 @@ func rejectDuplicateNames(raw []byte) error {
 func walkDocument(raw []byte, key func(string) string) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
-	if err := walkJSON(dec, key); err != nil {
+	if err := walkJSON(dec, key, 0); err != nil {
 		return e.Wrap(e.CodeVerifyFailed, err, "validating canonical JSON member names")
 	}
 	return requireEOF(dec)
@@ -419,7 +420,11 @@ func foldJSONName(name string) string {
 	}, name)
 }
 
-func walkJSON(dec *json.Decoder, key func(string) string) error {
+// Match encoding/json's maximum nesting depth independently of the decoder.
+// The v1 token API does not enforce the whole-value scanner's depth limit.
+const maxJSONDepth = 10000
+
+func walkJSON(dec *json.Decoder, key func(string) string, depth int) error {
 	token, err := dec.Token()
 	if err != nil {
 		return err
@@ -427,6 +432,9 @@ func walkJSON(dec *json.Decoder, key func(string) string) error {
 	delim, ok := token.(json.Delim)
 	if !ok {
 		return nil
+	}
+	if depth >= maxJSONDepth {
+		return e.New(e.CodeVerifyFailed, "JSON nesting depth exceeds limit")
 	}
 	switch delim {
 	case '{':
@@ -444,7 +452,7 @@ func walkJSON(dec *json.Decoder, key func(string) string) error {
 				return e.New(e.CodeVerifyFailed, "duplicate JSON object member %q", name)
 			}
 			seen[key(name)] = true
-			if err := walkJSON(dec, key); err != nil {
+			if err := walkJSON(dec, key, depth+1); err != nil {
 				return err
 			}
 		}
@@ -454,7 +462,7 @@ func walkJSON(dec *json.Decoder, key func(string) string) error {
 		}
 	case '[':
 		for dec.More() {
-			if err := walkJSON(dec, key); err != nil {
+			if err := walkJSON(dec, key, depth+1); err != nil {
 				return err
 			}
 		}

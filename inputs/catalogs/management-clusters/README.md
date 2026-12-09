@@ -126,7 +126,7 @@ registry.k8s.io. Its generated values bypass the copies published by the NVKR
 Release; inventory bindings do not relocate NKTP repositories. Operators must
 provide pull access to those upstream registries.
 
-Controller chart 0.24.0 has a catalog source patch exposing `tests.enabled`.
+Controller chart 0.24.1 has a catalog source patch exposing `tests.enabled`.
 Management values set it to `false` to omit the hardcoded BusyBox test hook.
 Other users of the patched chart retain its default test behavior. The controller's
 three templated CRDs already carry keep annotations; NKTP's eight CRDs use Helm's
@@ -140,15 +140,16 @@ with credential references and inventory-filled image fields. They target chart
 versions 18.5.15, 0.74.0 and 0.30.1 respectively. They do not select a seed database.
 
 Controller API authentication is enforced (`apiAuth.enabled: true`,
-`permissive: false`). Controller 0.24.0 embeds authentication in the mounted
+`permissive: false`). Controller 0.24.1 embeds authentication in the mounted
 `nvke-controller-config` settings file; the separate `nvke-auth-config` and
 `AUTH_CONFIG_PATH` mechanism is removed upstream. Operators supply
 `controller:apiAuth.config` with their accepted audiences, issuers and JWKS
 settings. The committed policy uses `.invalid` issuer and JWKS hosts and contains
 no trusted keys or pod credential paths, so it cannot authenticate callers until
-replaced. Whether the controller refuses startup or rejects all tokens with this
-placeholder has not been exercised. Helm rejects enabled authentication without
-a configuration; the controller validates the issuer policy at startup. API
+replaced. The controller refuses to start with this placeholder policy and
+restarts until operators replace `controller:apiAuth.config` with a valid policy.
+Helm rejects enabled authentication without a configuration; the controller
+validates the issuer policy at startup. API
 authorization retains the chart's disabled default and requires a separate
 operator policy to enable.
 

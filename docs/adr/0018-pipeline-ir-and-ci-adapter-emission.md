@@ -121,15 +121,14 @@ output and use `engine-capability`, except for the tags rule:
 - `merge_request_event` among the admitted pipeline sources.
 - A runtime other than Docker.
 - `diskEvidence`, `diskEvidenceOverrides` or `diskInspectionProfiles` set.
-- Disk tags equal to, or a subset of, any platform's ordinary tags: `invalid-catalog` during Environment validation
-  before any job. #738 implements this check. The proposed contract also refuses disk tags that are a strict superset of any
-  platform's ordinary tags, so each side has a tag the other lacks; #738 does not yet implement that refusal.
+- Disk tags equal to, a subset of, or a strict superset of any platform's ordinary tags: `invalid-catalog` during
+  Environment validation before any job, so each side has a tag the other lacks. #738 implements this check.
   Tags may overlap with an ordinary route. A runner takes a job only if it carries every tag the job requests, so each disk runner must lack at least one tag of every ordinary route's tag set. The generator emits ordinary jobs with only their ordinary route's tags and never with a disk-only tag.
 - An unprotected ref, rejected by the authenticated protected-branch lookup.
 
 For each platform with disk outputs, the generated pipeline has a separate disk bootstrap job on that platform's
 `gitlab.runners.<platform>.disk` tags, under the same protected-ref rules as the disk jobs. Disk jobs consume the
-`nvkr` binary only from that job, and the finalizer authenticates it as it does the ordinary bootstrap. A disk job that would use an ordinary-runner bootstrap is refused. The reason is that the protected runner should run only a binary built by its own platform's disk bootstrap. How isolated that runner is remains the operator's runner configuration. This is the decided contract; #738 must implement it before merge, and its current branch does not yet. This is not external evidence.
+`nvkr` binary only from that job, and the finalizer authenticates it as it does the ordinary bootstrap. A disk job that would use an ordinary-runner bootstrap is refused with `engine-capability`. The reason is that the protected runner should run only a binary built by its own platform's disk bootstrap. How isolated that runner is remains the operator's runner configuration. #738 implements this. This is not external evidence.
 
 The route targets a GitLab Runner Docker executor whose job container and container-runtime daemon share one kernel
 through the host daemon socket. Whenever the selected execution binding enables KVM, including for a `required`
@@ -218,9 +217,10 @@ Non-root build images must supply working `id -u` / `id -g` for Runner's native 
 The switch does not itself force a particular umask: a nonstandard helper or repository policy still fails
 the exact mode check. Source acquisition and artifacts continue through their existing owning boundaries.
 
-The proposed GitLab adapter deterministically selects a network-fetch owner from the current Plan for each exact
+For source instructions without source preparation, the implemented GitLab adapter deterministically selects a network-fetch owner from the current Plan for each exact
 repository URL, commit and tree, and a prepared-closure owner for each additional vendor specification and native
-platform, using the GitHub shared source seed keys. Each owner keeps its own admission. The fetch owner publishes
+platform, using the GitHub shared source seed keys. Instructions with source preparation, including pinned-submodule
+preparation, fetch independently and are outside this sharing scope. Each owner keeps its own admission. The fetch owner publishes
 the source closure and receipt, and the prepared-closure owner publishes the prepared closure and receipt, as
 bounded same-Run artifacts. Each consumer admits its own source environment and verifies the receipt and tree
 against the Plan before use.
@@ -228,7 +228,8 @@ The [GitHub shared-source rules](#6-lane-lowering) also govern carrier contents,
 cross-platform reconstruction unchanged; only artifact transport differs, using GitLab job artifacts instead of
 Actions artifacts. The carrier holds only the Git object store and shallow boundary beside the closure, without
 config, hooks, refs, attributes or index. Restoration copies only those objects and the shallow boundary into a fresh repository, refuses
-alternate object sources and runs Git's full integrity check. An owner needed by another consumer finishes in a
+alternate object sources and runs Git's full integrity check. Ordinary consumers receive a closure with the
+immediate Git administrative directory removed in private staging before restoration. An owner needed by another consumer finishes in a
 source-only job before producer work; credentialed fetches keep separate jobs. A consumer on another native platform
 reconstructs the pristine tree and runs its own vendor operation. Adding a consumer can change the selected owner.
 Each consumer's owner edge is a native needs edge and counts toward the 50-needs cap of its job; selection never drops an
@@ -238,13 +239,15 @@ unverified fetch fallback.
 The closure uses the existing transport archive format and its 64 GiB ceiling. The owner cannot read the instance's artifact size limit. An upload that exceeds it is refused by the
 provider after the script finishes. This is a provider or Runner failure, not an NVKR coded error; it fails the Run without fallback. The generated artifact has `expire_in` set to `1 day`, but
 GitLab can retain the latest pipeline's artifacts longer. Neither closure availability nor storage cleanup
-should be assumed to follow one day. An ordinary needs edge makes GitLab download the artifact before the
-consumer script starts, so an expired or missing owner artifact fails closed through GitLab's own artifact
-download failure before NVKR runs and cannot report `verify-failed`. In the proposed ADR-21 and ADR-18 child-pipeline layout,
+should be assumed to follow one day. Owner needs edges use `artifacts: false` for scheduling only. NVKR authenticates
+the current owner job and downloads its outcome and selected carriers through the job-artifacts API. A missing
+or expired owner artifact, or a mismatched owner outcome, fails with `verify-failed` for a seed consumer;
+transport timeouts retain `timeout`. No network-fetch fallback is admitted. In the ADR-21 and ADR-18 child-pipeline layout,
 the generated pipeline is self-contained, with no cross-pipeline needs or artifacts. The owner and consumers
 remain in that pipeline and use ordinary needs edges. Logical producer identities and Build Digests remain
-unchanged, and equal digests never authorize sibling reuse. This behavior is proposed and can be described
-as contract-tested only after implementation. Provider acceptance remains subject to the real-server and
+unchanged, and equal digests never authorize sibling reuse. This source-sharing behavior is implemented and
+contract-tested with synthetic provider responses and local Git repositories; the GitLab extension remains
+outside the existing ADR acceptance. Provider acceptance remains subject to the real-server and
 Runner evidence requirement below.
 
 ADR-21 owns the fixed generated file and both operator-owned root layouts. Native GitLab invocation adds
@@ -1590,7 +1593,10 @@ Receipts record the sorted omitted paths in `ignoredSubmodules`. Checkout, seed 
 preserve that record. Populating an omitted gitlink directory after receipt issuance now fails at
 submodule admission with `NVKR-E-ENGINE-CAPABILITY` (`is populated`). Previously it failed at closure
 verification with `NVKR-E-BUILD-FAILED` (`source changed after fetch`). Other closure-digest mismatches
-retain their existing codes. Seed carriers are checked against reconstructed pinned Git metadata.
+retain their existing codes. Seed carriers are checked against reconstructed pinned Git metadata,
+including when the seed owner's own build consumes the carrier. Objects-only metadata is copied into a
+private Git database and authenticated against the build's commit and tree before checking descriptor
+correspondence and closure bytes. The build rehashes its private snapshot; the shared seed is not changed.
 Without Git metadata, a recorded omission is admitted only when Git parses the descriptor bytes to exactly the
 recorded sorted paths and every path is absent. An empty descriptor without Git metadata or recorded
 omissions remains admitted. A nonempty descriptor without metadata or a matching record is refused.

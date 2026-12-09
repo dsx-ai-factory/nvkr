@@ -362,3 +362,56 @@ func TestOpenPinMismatchClosesSource(t *testing.T) {
 		t.Fatal("pin mismatch left the source file open")
 	}
 }
+
+func TestAdmissionConnection(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("private kubeconfig admission requires Linux or macOS")
+	}
+	for _, tc := range []struct {
+		name, raw  string
+		unadmitted bool
+	}{
+		{"nil", "", true},
+		{"zero", "", true},
+		{"token", fixture, false},
+		{"certificate", edit("token: private-token", certAuth), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var a *Admission
+			if tc.name == "zero" {
+				a = &Admission{}
+			}
+			if !tc.unadmitted {
+				path, digest := write(t, 0600, tc.raw)
+				var err error
+				a, err = Admit(t.Context(), path, digest, "exact")
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer a.Close()
+				// Projection uses the held bytes after caller and path mutations.
+				if err = os.WriteFile(path, []byte("replaced"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				bytes := a.Bytes()
+				bytes[0] ^= 1
+			}
+			c, err := a.Connection()
+			if tc.unadmitted {
+				if !errors.Is(err, ErrUnadmitted) || c != (Connection{}) {
+					t.Fatalf("unadmitted connection = %v, empty = %t", err, c == (Connection{}))
+				}
+				return
+			}
+			want := Connection{Server: "https://private.invalid", CA: "Y2E="}
+			if tc.name == "token" {
+				want.Token = "private-token"
+			} else {
+				want.Certificate, want.Key = "Y2VydA==", "a2V5"
+			}
+			if err != nil || c != want {
+				t.Fatalf("connection differs from admitted projection; error = %v", err)
+			}
+		})
+	}
+}

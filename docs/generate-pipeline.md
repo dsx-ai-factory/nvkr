@@ -468,6 +468,7 @@ never credential contents:
 | `gitlab.apiReadCredentialKind` | Explicit `private-token` or `job-token` authentication mechanism |
 | `gitlab.runners` | Explicit native `linux/amd64` and/or `linux/arm64` routes covering every resolved operation and the utility platform |
 | Each route's `tags` and `bootstrapImage` | Sorted unique literal runner tags and an immutable digest-pinned OCI bootstrap image |
+| `gitlab.runners.<platform>.disk.tags` | Sorted unique literal tags for the disk route, distinct from that platform's ordinary `tags` and from other platforms' disk tags |
 
 Provide the exact Go release selected by the generator's bootstrap, a matching native Linux host and the
 selected container runtime. Bootstrap checks Go and host architecture before source compilation with
@@ -516,15 +517,14 @@ output and use `engine-capability`, except for the tags rule:
 - `merge_request_event` among the admitted pipeline sources.
 - A runtime other than Docker.
 - `diskEvidence`, `diskEvidenceOverrides` or `diskInspectionProfiles` set.
-- Disk tags equal to, or a subset of, any platform's ordinary tags: `invalid-catalog` during Environment validation
-  before any job. #738 implements this check. The proposed contract also refuses disk tags that are a strict superset of any
-  platform's ordinary tags, so each side has a tag the other lacks; #738 does not yet implement that refusal.
-  Tags may overlap with an ordinary route. A runner takes a job only if it carries every tag the job requests, so each disk runner must lack at least one tag of every ordinary route's tag set. The generator emits ordinary jobs with only their ordinary route's tags and never with a disk-only tag.
+- Disk tags equal to, a subset of, or a strict superset of any platform's ordinary tags, or of another platform's disk tags: `invalid-catalog` during
+  Environment validation before any job, so each side has a tag the other lacks. #738 implements this check.
+  Tags may overlap; equality and containment are refused. A runner takes a job only if it carries every tag the job requests, so each disk runner must lack at least one tag of every ordinary route's tag set and of every other disk route's tag set. The generator emits ordinary jobs with only their ordinary route's tags and never with a disk-only tag.
 - An unprotected ref, rejected by the authenticated protected-branch lookup.
 
 For each platform with disk outputs, the generated pipeline has a separate disk bootstrap job on that platform's
 `gitlab.runners.<platform>.disk` tags, under the same protected-ref rules as the disk jobs. Disk jobs consume the
-`nvkr` binary only from that job, and the finalizer authenticates it as it does the ordinary bootstrap. A disk job that would use an ordinary-runner bootstrap is refused. The reason is that the protected runner should run only a binary built by its own platform's disk bootstrap. How isolated that runner is remains the operator's runner configuration. This is the decided contract; #738 must implement it before merge, and its current branch does not yet. This is not external evidence.
+`nvkr` binary only from that job, and the finalizer authenticates it as it does the ordinary bootstrap. A disk job that would use an ordinary-runner bootstrap is refused with `engine-capability`. The reason is that the protected runner should run only a binary built by its own platform's disk bootstrap. How isolated that runner is remains the operator's runner configuration. #738 implements this. This is not external evidence.
 
 Evidence remains `static-unqualified`; ADR-13 owns admission and specifies that this route admits no disk evidence mode. The disk job
 removes the raw disk and build directories it created before exit on success or failure; a lost runner can leave them
@@ -560,6 +560,7 @@ and `file@project` are not allowed. The provider project's `ci_config_path` must
 It may also be null or empty when the selected path is `.gitlab-ci.yml`, which GitLab reports as the default.
 Any other value returns `verify-failed`.
 
+Create the selected operator-owned root before the first generation, including for the default layout.
 Select the root layout with `gitlab.rootLayout`. The default `single-include` layout remains valid unchanged
 and requires no migration. Keep its root with only one local include of `.gitlab/nvkr-run/pipeline.yml`.
 For `bridge`, keep repository jobs and add exactly one bridge. Root admission refuses another job or template
@@ -633,6 +634,8 @@ job-list and protected-branch reads have not been verified with this route. A se
 Artifact downloads may follow one authenticated provider redirect to a different HTTPS storage host,
 without forwarding API credentials. Selecting the provider also trusts its storage destinations; use
 runner egress policy when additional destination restrictions are required.
+
+### GitLab job evidence and limits
 
 The provider authenticates the exact current job and pipeline, then consumers fetch original producer
 outcomes and digest-bound carriers. They retain original job IDs across retries and reject substituted,
