@@ -37,7 +37,7 @@ func TestGitLabBridgeRoot(t *testing.T) {
 		{"symbol reference field", gitlabTestBridgeRoot + "job:\n  script: !reference\n    - .safe\n    - :trigger\n", "symbol"},
 		{"double quoted symbol syntax", gitlabTestBridgeRoot + ":\"variables\": {X: y}\n", "symbol"},
 		{"single quoted symbol syntax", gitlabTestBridgeRoot + ":'variables': {X: y}\n", "symbol"},
-		{"non-specific tagged quoted symbols Nathan root", gitlabTestBridgeRoot + `! ':variables': {GIT_STRATEGY: fetch}
+		{"non-specific tagged quoted symbols in every position", gitlabTestBridgeRoot + `! ':variables': {GIT_STRATEGY: fetch}
 ! ':include': [{local: ci/more.yml}]
 second:
   ! ":trigger": {include: .gitlab/nvkr-run/pipeline.yml, strategy: depend}
@@ -136,6 +136,10 @@ copy: *base
 		{"reference bridge", gitlabTestBridgeRoot + "job: {script: !reference [bridge, trigger]}\n", "!reference"},
 		{"reference empty", gitlabTestBridgeRoot + "job: {script: !reference []}\n", "!reference"},
 		{"reference boolean", gitlabTestBridgeRoot + "job: {script: !reference [true, script]}\n", "!reference"},
+		{"reference custom tagged second element", gitlabTestBridgeRoot + "job: {script: !reference [.safe, !foo ':trigger']}\n", "!reference"},
+		{"reference custom tagged third element", gitlabTestBridgeRoot + "job: {script: !reference [.safe, script, !foo value]}\n", "!reference"},
+		{"reference boolean later element", gitlabTestBridgeRoot + "job: {script: !reference [.safe, script, true]}\n", "!reference"},
+		{"reference explicit string later element", gitlabTestBridgeRoot + "job: {script: !reference [.safe, !!str ':trigger']}\n", ""},
 		{"reference scalar", gitlabTestBridgeRoot + "job: {script: !reference other}\n", "!reference"},
 		{"reference extends", gitlabTestBridgeRoot + "job: {extends: !reference [.other, extends]}\n", "extends"},
 		{"reference within extends", gitlabTestBridgeRoot + "job: {extends: [!reference [.other, extends]]}\n", "extends"},

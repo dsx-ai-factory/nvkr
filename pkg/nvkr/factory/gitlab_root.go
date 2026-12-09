@@ -263,6 +263,9 @@ func admitGitLabBridgeRoot(raw []byte) error {
 				if source.symbol(item) {
 					return gitlabRootError("!reference must not contain plain symbols")
 				}
+				if !gitlabRootString(item) {
+					return gitlabRootError("!reference elements must be scalar strings")
+				}
 			}
 		}
 		return nil
