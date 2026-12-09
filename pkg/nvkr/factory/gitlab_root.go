@@ -177,6 +177,20 @@ func (source gitlabRootSource) symbol(node *yaml.Node) bool {
 	return node != nil && node.Kind == yaml.ScalarNode && source.plain(node) && strings.HasPrefix(node.Value, ":")
 }
 
+// Reject ambiguous plain YAML 1.1 boolean and null spellings; quoted and
+// explicitly tagged strings retain their string meaning.
+func (source gitlabRootSource) yaml11Scalar(node *yaml.Node) bool {
+	if node == nil || node.Kind != yaml.ScalarNode || !source.plain(node) {
+		return false
+	}
+	switch strings.ToLower(node.Value) {
+	case "yes", "no", "on", "off", "true", "false", "null", "~":
+		return true
+	default:
+		return false
+	}
+}
+
 // walk follows aliases as well as syntax children, bounding expansion and
 // rejecting cycles before any selective job-field resolution.
 func (budget *gitlabRootBudget) walk(node *yaml.Node, depth int, visit func(*yaml.Node) error) error {
@@ -243,14 +257,8 @@ func admitGitLabBridgeRoot(raw []byte) error {
 				if source.symbol(key) {
 					return gitlabRootError("plain symbol mapping keys are forbidden")
 				}
-				if source.plain(key) {
-					// Psych uses YAML 1.1 booleans and null; go-yaml leaves these as strings.
-					// Reject plain keys that Psych would interpret as Boolean or null.
-					lower := strings.ToLower(key.Value)
-					switch lower {
-					case "yes", "no", "on", "off", "true", "false", "null", "~":
-						return gitlabRootError("plain YAML 1.1 boolean/null mapping keys are forbidden")
-					}
+				if source.yaml11Scalar(key) {
+					return gitlabRootError("plain YAML 1.1 boolean/null mapping keys are forbidden")
 				}
 				if seen[key.Value] {
 					return gitlabRootError("duplicate mapping key " + key.Value)
@@ -263,7 +271,7 @@ func admitGitLabBridgeRoot(raw []byte) error {
 				if source.symbol(item) {
 					return gitlabRootError("!reference must not contain plain symbols")
 				}
-				if !gitlabRootString(item) {
+				if !gitlabRootString(item) || source.yaml11Scalar(item) {
 					return gitlabRootError("!reference elements must be scalar strings")
 				}
 			}
