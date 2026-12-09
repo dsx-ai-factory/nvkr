@@ -486,15 +486,20 @@ func runAPTRetry(t *testing.T, definition string) {
 		failures, calls int
 		ok              bool
 	}{{0, 1, true}, {2, 3, true}, {3, 3, false}} {
-		dir := t.TempDir()
+		dir := filepath.Join(t.TempDir(), "path with spaces")
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
 		fake := filepath.Join(dir, "apt-get")
 		script := "#!/bin/sh\nn=$(cat \"$0.n\" 2>/dev/null || echo 0); n=$((n+1)); echo $n > \"$0.n\"\n" +
 			"[ \"$DEBIAN_FRONTEND\" = noninteractive ] || exit 9\n[ \"$n\" -gt " + fmt.Sprint(tc.failures) + " ] || exit 100\n"
 		if err := os.WriteFile(fake, []byte(script), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		body := strings.ReplaceAll(strings.ReplaceAll(definition, "/usr/bin/apt-get", fake), "sleep ", "true ")
-		err := exec.CommandContext(t.Context(), "sh", "-c", "set -eu; "+body+"; apt_get update --error-on=any").Run()
+		body := strings.ReplaceAll(strings.ReplaceAll(definition, "/usr/bin/apt-get", `"$TEST_APT"`), "sleep ", "true ")
+		command := exec.CommandContext(t.Context(), "sh", "-c", "set -eu; "+body+"; apt_get update --error-on=any")
+		command.Env = append(os.Environ(), "TEST_APT="+fake)
+		err := command.Run()
 		count, readErr := os.ReadFile(fake + ".n")
 		if readErr != nil {
 			t.Fatal(readErr)
