@@ -106,7 +106,7 @@ matrix entry without rebuilding the product suite.
 
 The [NVKE hardware E2E](../.github/workflows/nvkr-nvke-hardware-e2e.yml) workflow calls these scripts and the
 `internal/hwe2e` command. Their contract tests (the Go tests in `internal/cicontract` and `internal/hwe2e`, which run in
-`make test`) replace every external dependency (the hardware site, a registry, an object store, the container engine)
+`make test`) replace every external dependency (the hardware site, a registry, the container engine)
 with a stand-in, so they show what the scripts and checks do with the inputs the stand-ins give them. Whether the real
 services behave as the stand-ins do is a question only a recorded run answers;
 [ADR-18](../docs/adr/0018-pipeline-ir-and-ci-adapter-emission.md) states the status of the hardware workflow and which runs exist.
@@ -120,14 +120,15 @@ Release (or a node image manifest) and the stage. The plan job generates the pla
 plan is never committed. Each target names where its tests come from, its components (each with an origin of
 `release`, `declared`, `resolved` or `override`) and, for each node image, the `url` it is served at and the
 `payloadDigest` of its bytes. The imager bootloaders are not Release outputs: the planner's own inputs declare them,
-and the optional `bootloader-*-url` inputs replace one with a planner override. The node image publisher workflow
-puts an image at the node image url, under a key that holds its SHA-256.
+and the optional `bootloader-*-url` inputs replace one with a planner override. Nothing in this lane puts a node
+image at its url: the object has to be there before a run, at the content-addressed key the planner derives from the
+image's payload digest. Until NVKR's own boot-asset publication serves it (ADR-20), it is copied there by hand.
 
 ```mermaid
 flowchart TD
     REL[("Release root<br/>and qualification policy")]
     MAN[("Optional node image manifest<br/>or the publication run id")]
-    PUB["Node image publisher workflow<br/>copies the image to the object store"]
+    PUB["Copied to the object store by hand<br/>until boot-asset publication serves it"]
     CDN[("Node image served at the plan's url")]
     PUB --> CDN
 
@@ -151,7 +152,7 @@ flowchart TD
 
     subgraph J2["Job 2: check the node images"]
         B1["Fetch the image and hash it against the plan's payloadDigest<br/>(http-get)"]
-        B2["Or record the publisher's read-back<br/>marked as not observed by this run<br/>(s3-readback)"]
+        B2["Or take a recorded read-back<br/>marked as not observed by this run<br/>(s3-readback)"]
     end
     J1 --> J2
     CDN -.-> B1
@@ -194,8 +195,8 @@ recorded as observed by the run. A pass shows that the plan is well formed, the 
 digests and the selected specs ran. It does not show that the Release was built from the named commit, and it
 qualifies and gates nothing.
 
-`internal/hwe2e` is one Go command with three subcommands, `check-junit`, `check-node-image` and
-`publish-node-image`. Both workflows build it from the checkout with the repository's pinned Go toolchain
+`internal/hwe2e` is one Go command with two subcommands, `check-junit` and `check-node-image`. The workflow
+builds it from the checkout with the repository's pinned Go toolchain
 (`go build -trimpath -o hwe2e ./internal/hwe2e`) and run the binary; no interpreter is involved. `hwe2e SUBCOMMAND -h`
 prints a subcommand's arguments, and each source file's header comment states its exit codes.
 
@@ -242,15 +243,6 @@ authenticates the release, and this script does not.
   fetches the URL the way the hardware site's imager will (anonymous GET, no redirects, streamed SHA-256, qcow2 header) and
   records what the URL served. With `--substitutions` it takes the URL, SHA-256 and `s3-readback` verification from
   `substitutions.json`, fetches nothing and records the read-back as not observed by this run.
-- `hwe2e publish-node-image` pulls one disk output of an NVKR release by exact digest (the release must be in
-  `ghcr.io/dsx-ai-factory/nvkr/` with no dot segments, because the pull verifies no signature, and the pull runs without the AWS credentials),
-  checks it is a plain qcow2, copies it to `<prefix>/blobs/sha256/<SHA-256>` with a prefix that begins `nvkr-packages/` (never over a differing object, which is this
-  command's check and not the bucket's; an upload that does not read back is removed), reads it back from the object store with credentials and writes
-  the record, with the outputs-manifest entry, that the
-  [publication workflow](../.github/workflows/nvkr-nvke-node-image-publish.yml) uploads. The declared architecture is
-  required and the image must declare a positive virtual size. Its tests replace the pull and the object store with
-  fake executables, run as real child processes, so the streaming, the deadlines and the exit handling are the code that
-  ships.
 - `hardware-e2e-stage-inputs.sh` stages one target: it pulls the controller and capi-provisioned images by the digests the
   target names, pulls nvkectl from the plan's release with `nvkr release pull`, retags the images under a `localhost/`
   name and saves the archives the suite loads onto the node. It records what it pulled by digest, and records the node

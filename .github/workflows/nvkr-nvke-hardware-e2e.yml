@@ -31,8 +31,7 @@ name: NVKR NVKE hardware E2E
 # and environment cannot depend on an input, so a dry run's leg still enters the protected environment
 # (and waits for its approval), holds the permission to request an OIDC token that it never requests,
 # and reads the environment's variables. It runs no spec and reaches no hardware site: it shows that the
-# plan, the staged inputs, the config and the specs selected for the stage agree. The node image
-# publisher's dry run is its own job, without the environment or the token permission.
+# plan, the staged inputs, the config and the specs selected for the stage agree.
 
 'on':
   workflow_dispatch:

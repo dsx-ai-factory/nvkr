@@ -16,7 +16,7 @@ import (
 )
 
 func TestRunDispatchesSubcommands(t *testing.T) {
-	names := []string{"check-junit", "check-node-image", "publish-node-image"}
+	names := []string{"check-junit", "check-node-image"}
 	if got := subcommandNames(); got != strings.Join(names, ", ") {
 		t.Errorf("subcommands = %s, want %s", got, strings.Join(names, ", "))
 	}
@@ -120,7 +120,6 @@ func TestRequireFlagsNamesEveryOmittedFlag(t *testing.T) {
 	}{
 		{"check-junit", "the following arguments are required: --dry, --stage, --label-filter"},
 		{"check-node-image", "the following arguments are required: --slot, --out"},
-		{"publish-node-image", "the following arguments are required: --slot, --reference, --output, --version, --s3-uri, --prefix, --cdn-domain, --region, --work-dir, --out"},
 	}
 	for _, tc := range commands {
 		t.Run(tc.name+" with no arguments", func(t *testing.T) {

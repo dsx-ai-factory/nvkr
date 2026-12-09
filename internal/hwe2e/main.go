@@ -4,11 +4,9 @@
 // Command hwe2e holds the checks the NVKE hardware E2E workflows run around the hardware site.
 //
 // check-junit compares a run's Ginkgo JUnit with the specs a dry run selected. check-node-image checks that a
-// node image URL serves the bytes the lane names, or describes what a publication run recorded.
-// publish-node-image copies an NVKR-built node image to the location the hardware site reads and records what
-// was checked. Each subcommand's usage text lists its arguments, and the header of its source file lists its
-// exit codes. None of them signs, publishes a Release or gates one: every record they write is a description,
-// not authority.
+// node image URL serves the bytes the lane names, or describes what a publication run recorded. Each
+// subcommand's usage text lists its arguments, and the header of its source file lists its exit codes. None of
+// them signs, publishes a Release or gates one: every record they write is a description, not authority.
 package main
 
 import (
@@ -43,7 +41,6 @@ type subcommand struct {
 var subcommands = []subcommand{
 	{"check-junit", runCheckJUnit},
 	{"check-node-image", runCheckNodeImage},
-	{"publish-node-image", runPublishNodeImage},
 }
 
 // run dispatches one subcommand and maps its error to the process exit status.
