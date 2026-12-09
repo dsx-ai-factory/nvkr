@@ -25,7 +25,7 @@ components:
     fromSource: true
     source: management-runtime
     builderType: buildkit-rootless
-    toolchainImage: moby/buildkit@sha256:f8a833b2de9d68e27f0815e4a737abdfaf8a2e4c615650557df11025101557b4
+    toolchainImage: moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be
     outputType: oci-image
     platforms:
     - linux/amd64
@@ -39,7 +39,7 @@ components:
       buildctl-daemonless.sh build --frontend dockerfile.v0 \
         --local context=/src --local dockerfile=/src/toolchains/management-runtime \
         --opt 'platform=linux/{{.Arch}}' \
-        --opt 'build-arg:GOLANG_IMAGE=docker.io/library/golang@sha256:957861185dbf29d93668ace41e011d091c6e779953d47f0316ef2cc58e28fe2b' \
+        --opt 'build-arg:GOLANG_IMAGE=docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5' \
         --output type=oci,dest=/src/out/management-runtime.oci.tar,oci-mediatypes=true
   management-aicr:
     source: management-aicr

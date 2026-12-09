@@ -91,7 +91,7 @@
   },
   {
     "artifactId": "package/capnico-chart",
-    "buildDigest": "sha256:f9f5455230ff0f7bf29201b38f4d711698300ceb6da14bf292008ea1b7de1dd1",
+    "buildDigest": "sha256:db8c1300589add641c9211e549725ff9ecb5d68da4f537f0f91640af3cb070f9",
     "components": [
       "capnico-chart"
     ],
