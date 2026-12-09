@@ -58,6 +58,9 @@ func openPinnedTree(ctx context.Context, src Source, pin Pin) (pinnedTree, error
 // the network. Each attempt fetches into a new repository with its own deadline;
 // a failed attempt leaves nothing behind.
 func openPinnedTreeWithRetry(ctx context.Context, open func(context.Context) (pinnedTree, error), wait func(context.Context, time.Duration) error) (pinnedTree, error) {
+	if err := pinContextError(ctx); err != nil {
+		return nil, err
+	}
 	delays := [...]time.Duration{5 * time.Second, 20 * time.Second}
 	for attempt := 0; ; attempt++ {
 		tree, err := open(ctx)
