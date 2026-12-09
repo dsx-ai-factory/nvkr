@@ -73,8 +73,9 @@ Pinned DSX OVN Git source
 
 The chart package installs under `/etc/dgx/ovn-kubernetes`. Its `values-nke.yaml`
 overrides all images used by the enabled control-plane/single-node-zone subcharts
-to the locally built image, skips the chart's Kubernetes lookup and does not
-require an NVCR pull secret. The pinned chart no longer ships `values-nke.yaml` or
+to the locally built image and does not require an NVCR pull secret. The chart
+looks up the kube-dns Service at install time, so an offline render such as
+`helm template` must set `global.corednsClusterIP`. The pinned chart no longer ships `values-nke.yaml` or
 `values-images.yaml`, so this one generated file carries both the NKE settings and
 the image bindings. Cluster API address and pod CIDR remain deployment
 inputs. Optional OVS-node, identity and DPU subcharts remain disabled; enabling
