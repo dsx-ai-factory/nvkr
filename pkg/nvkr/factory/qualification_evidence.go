@@ -35,6 +35,9 @@ func AdmitQualificationHandoff(plan *Plan) error {
 	if plan == nil {
 		return e.New(e.CodeUsage, "qualification handoff requires an original Plan")
 	}
+	if err := admitExecutableIndexQualification(plan); err != nil {
+		return err
+	}
 	if plan.Environment.GitHubRuntimeSource != nil {
 		return e.New(e.CodeEngineCapability, "qualification handoff cannot replay an exact runtime source selection")
 	}
@@ -46,6 +49,15 @@ func AdmitQualificationHandoff(plan *Plan) error {
 	}
 	if !PerOutputPublication(plan) {
 		return e.New(e.CodeEngineCapability, "qualification requires publication.mode per-output-v1; legacy aggregate publication does not preserve the complete original qualification evidence")
+	}
+	return nil
+}
+
+func admitExecutableIndexQualification(plan *Plan) error {
+	for _, output := range plan.Definition.Outputs {
+		if output.Format == "executable" && len(output.Platforms) > 0 {
+			return e.New(e.CodeEngineCapability, "executable index qualification requires native artifact checks")
+		}
 	}
 	return nil
 }

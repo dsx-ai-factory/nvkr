@@ -13,26 +13,64 @@ import (
 )
 
 func verifyExecutableIndex(ctx context.Context, closure *imageIndexClosure, expected ExecutableIndexDescription) error {
-	if err := expected.validate(); err != nil {
+	manifests, err := executableIndexControls(ctx, closure, expected)
+	if err != nil {
 		return err
 	}
+	visited := map[string]bool{}
+	for i, manifest := range manifests {
+		child := expected.Children[i]
+		layer := manifest.Layers[0]
+		file, _, err := closure.open(ctx, layer, maxDeliveryFileBytes)
+		if err != nil {
+			return err
+		}
+		if err := walkBinaryLayer(ctx, file, child.Record, "", func(_ BinaryEntry, reader io.Reader) error {
+			_, err := io.Copy(io.Discard, reader)
+			return err
+		}); err != nil {
+			return classifyContext(ctx, e.Wrap(e.CodeVerifyFailed, err, "checking executable image files"))
+		}
+		var config executableImageConfig
+		if err := decodeExecutableBlob(ctx, closure, manifest.Config, &config); err != nil {
+			return err
+		}
+		if err := verifyImageLayerFrom(ctx, layer, config.RootFS.DiffIDs[0], closure.open); err != nil {
+			return err
+		}
+		for _, digest := range []string{child.ManifestDigest, manifest.Config.Digest, layer.Digest} {
+			visited[digest] = true
+		}
+	}
+	if len(visited) != len(closure.blobs) {
+		return e.New(e.CodeVerifyFailed, "executable index closure contains unreachable blobs")
+	}
+	return deliveryContext(ctx)
+}
+
+// executableIndexControls checks metadata only. It does not open a layer or
+// establish payload integrity; the full verifier above owns that additional gate.
+func executableIndexControls(ctx context.Context, closure *imageIndexClosure, expected ExecutableIndexDescription) ([]ociManifest, error) {
+	if err := expected.validate(); err != nil {
+		return nil, err
+	}
 	if closure.index.Digest() != expected.Digest || closure.index.Size() != expected.Size {
-		return e.New(e.CodeVerifyFailed, "executable index differs from its expected digest or size")
+		return nil, e.New(e.CodeVerifyFailed, "executable index differs from its expected digest or size")
 	}
 	raw, err := closure.index.ReadAllContext(ctx, 8<<20)
 	if err != nil {
-		return classifyContext(ctx, e.Wrap(e.CodeVerifyFailed, err, "reading executable index"))
+		return nil, classifyContext(ctx, e.Wrap(e.CodeVerifyFailed, err, "reading executable index"))
 	}
 	var index runnableIndex
 	if err := canonical.UnmarshalExact(raw, &index); err != nil {
-		return e.Wrap(e.CodeVerifyFailed, err, "decoding executable index")
+		return nil, e.Wrap(e.CodeVerifyFailed, err, "decoding executable index")
 	}
 	annotations, _ := expected.Identity.annotations()
 	if index.SchemaVersion != 2 || index.MediaType != MediaOCIIndex || index.ArtifactType != "" ||
 		!maps.Equal(index.Annotations, annotations) || len(index.Manifests) != len(expected.Children) {
-		return e.New(e.CodeVerifyFailed, "executable index has invalid media, annotations or child membership")
+		return nil, e.New(e.CodeVerifyFailed, "executable index has invalid media, annotations or child membership")
 	}
-	visited := make(map[string]bool)
+	manifests := make([]ociManifest, 0, len(expected.Children))
 	for i, descriptor := range index.Manifests {
 		child := expected.Children[i]
 		semantic, _ := child.Record.Digest()
@@ -45,53 +83,37 @@ func verifyExecutableIndex(ctx context.Context, closure *imageIndexClosure, expe
 		if descriptor.MediaType != MediaOCIManifest || descriptor.ArtifactType != "" || descriptor.Digest != child.ManifestDigest ||
 			descriptor.Size != child.Size || !maps.Equal(descriptor.Annotations, descriptorAnnotations) ||
 			descriptor.Platform == nil || *descriptor.Platform != (runnablePlatform{OS: child.Record.OS, Architecture: child.Record.Arch}) {
-			return e.New(e.CodeVerifyFailed, "executable child descriptor differs from its platform, record or annotations")
+			return nil, e.New(e.CodeVerifyFailed, "executable child descriptor differs from its platform, record or annotations")
 		}
 		var manifest ociManifest
 		if err := decodeExecutableBlob(ctx, closure, descriptor.Descriptor, &manifest); err != nil {
-			return err
+			return nil, err
 		}
 		if manifest.SchemaVersion != 2 || manifest.MediaType != MediaOCIManifest || manifest.ArtifactType != "" ||
 			manifest.Subject != nil || !maps.Equal(manifest.Annotations, childAnnotations) || len(manifest.Layers) != 1 ||
 			manifest.Config.MediaType != MediaImageConfig || manifest.Config.ArtifactType != "" || len(manifest.Config.Annotations) != 0 {
-			return e.New(e.CodeVerifyFailed, "executable child must have standard image media and exact annotations")
+			return nil, e.New(e.CodeVerifyFailed, "executable child must have standard image media and exact annotations")
 		}
 		var config executableImageConfig
 		if err := decodeExecutableBlob(ctx, closure, manifest.Config, &config); err != nil {
-			return err
+			return nil, err
 		}
 		if config.OS != child.Record.OS || config.Architecture != child.Record.Arch ||
 			config.RootFS.Type != "layers" || len(config.RootFS.DiffIDs) != 1 || !isDigest(config.RootFS.DiffIDs[0]) {
-			return e.New(e.CodeVerifyFailed, "executable image config differs from its platform or rootfs")
+			return nil, e.New(e.CodeVerifyFailed, "executable image config differs from its platform or rootfs")
 		}
 		layer := manifest.Layers[0]
 		if layer.MediaType != MediaImageLayerGzip || layer.ArtifactType != "" ||
 			!maps.Equal(layer.Annotations, map[string]string{ociIdentityPrefix + "title": "bundle.tar.gz"}) {
-			return e.New(e.CodeVerifyFailed, "executable image requires one standard titled gzip layer")
+			return nil, e.New(e.CodeVerifyFailed, "executable image requires one standard titled gzip layer")
 		}
-		file, _, err := closure.open(ctx, layer, maxDeliveryFileBytes)
-		if err != nil {
-			return err
+		if !isDigest(layer.Digest) || layer.Size <= 0 || layer.Size > maxDeliveryFileBytes {
+			return nil, e.New(e.CodeVerifyFailed, "executable layer exceeds its descriptor bounds")
 		}
-		// Check the finite file set before diffID traversal so the stronger bound
-		// from the semantic record applies to decompression first.
-		if err := walkBinaryLayer(ctx, file, child.Record, "", func(_ BinaryEntry, reader io.Reader) error {
-			_, err := io.Copy(io.Discard, reader)
-			return err
-		}); err != nil {
-			return classifyContext(ctx, e.Wrap(e.CodeVerifyFailed, err, "checking executable image files"))
-		}
-		if err := verifyImageLayerFrom(ctx, layer, config.RootFS.DiffIDs[0], closure.open); err != nil {
-			return err
-		}
-		for _, digest := range []string{descriptor.Digest, manifest.Config.Digest, layer.Digest} {
-			visited[digest] = true
-		}
+		manifests = append(manifests, manifest)
 	}
-	if len(visited) != len(closure.blobs) {
-		return e.New(e.CodeVerifyFailed, "executable index closure contains unreachable blobs")
-	}
-	return deliveryContext(ctx)
+
+	return manifests, deliveryContext(ctx)
 }
 
 func decodeExecutableBlob(ctx context.Context, closure *imageIndexClosure, descriptor Descriptor, value any) error {

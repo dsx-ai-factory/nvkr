@@ -740,7 +740,7 @@ its exact descriptor, size, digest and complete metadata inspection checks. Sess
 verified authority nor substitutes a previous logical member's checks. The caller's deadline and the
 metadata acquisition bound still cover the complete operation.
 
-Loose executables use `application/vnd.nvkr.binary-bundle.v1`. The Binary Bundle's canonical config binds OS,
+Single-platform executable outputs use `application/vnd.nvkr.binary-bundle.v1`. The Binary Bundle's canonical config binds OS,
 architecture, purpose, optional ReleaseSet and Inventory identities, and every file's name, absolute install
 suggestion, mode, ordinary SHA-256, and size. Its one deterministic
 `application/vnd.nvkr.binary-bundle.layer.v1.tar+gzip` layer has an OCI title, so a general-purpose client such as
@@ -755,7 +755,7 @@ format-specific payload membership before exposing the new destination. The supp
 
 | Output format | Projection directly beneath the destination |
 |---|---|
-| `executable` | Exact regular bundle files by recorded name, SHA-256, size and mode; absolute installation suggestions are not followed |
+| `executable` | Exact regular bundle files by recorded name, SHA-256, size and mode; an explicit platform-set output writes every child's files under `<os>-<arch>/`; absolute installation suggestions are not followed |
 | `disk-image` | `<output-name>.qcow2` containing the exact plain or declared LUKS2-encrypted QCOW2 payload bytes; no decryption |
 | `helm-oci` | `<output-name>.tgz` containing the unchanged compressed chart archive |
 | `bundle-oci` | `<output-name>.tar.gz` containing the unchanged validated generic bundle archive; no extraction or execution |
@@ -798,6 +798,20 @@ The diagnostic `publish chart` command verifies a pinned local Helm OCI layout
 and extracts its unchanged archive to a new local path. Its descriptive result
 grants no Release authority; it uploads nothing and is not remote publication or
 a production signing/verification gate.
+
+### Executable image indexes
+
+ADR-28 §6 owns the standard OCI image-index packaging for executable outputs with an explicit Linux
+`platforms` set. Each child contains one deterministic file layer and a minimal image config without a
+command or entrypoint. PublicationRoot records the `executable-index` kind and an explicit executable
+binding: the aggregate Build Digest, every native Build Digest, raw-file subjects, selected executable roles
+and complete semantic file records. Media types and annotations cannot select this verifier.
+
+Publication signs and attests the index and every child manifest. Each native SBOM's OCI attachment subject
+is its child manifest; its statement still names the exact raw executable. Consumers verify the complete
+membership and retain every platform before exposing file access. File extraction requires an explicit
+platform, while diagnostic `release pull` exports all platforms. Missing children or evidence fail closed.
+These paths have local contract tests; external hosted publication and qualification remain unexercised.
 
 ### Runnable image indexes — pipeline-attested lifecycle integration
 

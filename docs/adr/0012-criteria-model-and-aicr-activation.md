@@ -39,10 +39,9 @@ Digest, producer results, observations and evidence obligations. Several compone
 all selected components delivered in each child. Equal child Build Digests across named outputs authorize
 no reuse. A one-element `platforms` set still selects an index; `platform` retains the Binary Bundle.
 
-This executable-index contract applies to `static-unqualified` and `pipeline-attested`; its implementation
-is deferred under ADR-28 E1–E8. The current runtime continues to reject executable `platforms` with
-`invalid-catalog`; accepting the contract does not enable it. Darwin children are excluded, qualification
-over an index requires E7, and the qualified lane remains deferred. See ADR-28 for packaging, identity,
+This executable-index contract is implemented for `static-unqualified` and `pipeline-attested`.
+Darwin children are excluded, qualification over an index requires ADR-28 E7,
+and the qualified lane remains deferred. See ADR-28 for packaging, identity,
 evidence and consumption.
 
 The Darwin exception admits HTTPS executable acquisition and CGO-free `oci-hermetic` host-package or

@@ -219,6 +219,14 @@ func buildPublicationRoot(ctx context.Context, out string, root PublicationRoot,
 		}
 	}
 	for _, input := range objects {
+		if input.Output != nil && input.Output.ExecutableIndex != nil {
+			if root.Release == nil {
+				return Result{}, e.New(e.CodeEngineCapability, "executable index publication requires exact release membership")
+			}
+			if err := admitExecutableIndexInput(input); err != nil {
+				return Result{}, err
+			}
+		}
 		if input.Output != nil && input.Output.ImageIndex != nil {
 			if root.Release == nil {
 				return Result{}, e.New(e.CodeEngineCapability, "aggregate image publication requires exact release and evidence membership")

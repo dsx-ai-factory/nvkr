@@ -110,7 +110,11 @@ func extractBundleLayer(ctx context.Context, held *heldfile.File, out string, bu
 // The caller owns a private destination and its atomic commit. A held-directory
 // creator shares the archive walker without reopening caller-replaceable paths.
 func extractBundleLayerWith(ctx context.Context, held *heldfile.File, bundle BinaryBundle, create func(BinaryEntry) (*os.File, error)) error {
-	return walkBundleLayer(ctx, held, bundle, func(entry BinaryEntry, payload io.Reader) error {
+	return extractBinaryLayerWith(ctx, held, bundle, "files/", create)
+}
+
+func extractBinaryLayerWith(ctx context.Context, held *heldfile.File, bundle BinaryBundle, prefix string, create func(BinaryEntry) (*os.File, error)) error {
+	return walkBinaryLayer(ctx, held, bundle, prefix, func(entry BinaryEntry, payload io.Reader) error {
 		file, err := create(entry)
 		if err != nil {
 			return e.Wrap(e.CodeInternal, err, "creating extracted binary %q", entry.Name)

@@ -137,7 +137,8 @@ when [one tool source covers several platforms](adr/0028-multi-platform-executab
 how an [executable output declares a platform set](adr/0028-multi-platform-executable-indexes.md#4-an-executable-output-may-declare-a-platform-set),
 its [aggregate identity](adr/0028-multi-platform-executable-indexes.md#5-aggregate-identity) and its
 [image-index publication](adr/0028-multi-platform-executable-indexes.md#6-publication-a-standard-image-index-over-minimal-per-platform-images).
-Nothing is implemented.
+Native tool selection, executable platform-set admission, compilation, publication and consumption are
+implemented. Qualification and the output migrations remain deferred; hosted acceptance is unexercised.
 
 [ADR-29](adr/0029-cluster-observation-and-artifact-attribution.md) separates collected cluster
 facts from their optional comparison with selected artifacts. Its [design](cluster-observation-and-artifact-attribution.md)
@@ -389,11 +390,11 @@ Single files feed declared materials; OCI layout handoff preserves the producer 
 the observed index, material subjects and packaged layer. AICR post-render verification is a fixed validation
 boundary, not an authored producer step or a generic directory-input capability.
 
-A proposed multi-platform executable output (ADR-28) compiles like an OCI aggregate. ADR-28 owns its
+A multi-platform executable output (ADR-28) compiles like an OCI aggregate. ADR-28 owns its
 [native per-platform identity](adr/0028-multi-platform-executable-indexes.md#3-native-producer-identity-is-unchanged),
 [aggregate identity](adr/0028-multi-platform-executable-indexes.md#5-aggregate-identity) and
 [index publication](adr/0028-multi-platform-executable-indexes.md#6-publication-a-standard-image-index-over-minimal-per-platform-images).
-This path is designed, not implemented.
+The compiler freezes each native closure and joins its results and evidence in one index package operation.
 
 The compiler derives each ordinary output's graph from its exact selected components and concrete
 target. `nvkr.build` identifies the logical projection of that validated graph. Output names, packaging and execution settings remain bound by their owning records. Equal Build
@@ -531,8 +532,8 @@ owns how one image output expands into native per-platform uses and its aggregat
 owns index assembly, child membership, publication and Helm binding. Contract tests cover these joins; they do not establish native dual-architecture
 hosted execution, registry services, signing or operational release acceptance (ADR-11/12/16/20).
 
-The separate executable-index contract has pure identity and held packaging implementations (ADR-28).
-Public admission, lifecycle integration and publication remain deferred. It specifies OCI identity and binary
+The separate executable-index contract implements platform-set admission, native compilation, held packaging,
+publication and consumption (ADR-28). Qualification remains deferred. It specifies OCI identity and binary
 annotations on standard image packaging, with a singular binary path only for children containing one
 executable. Annotations are excluded from logical Build identity and require authentication before use as
 claims. Packaging omits only the source annotation for the independent-credential GHCR profile to preserve

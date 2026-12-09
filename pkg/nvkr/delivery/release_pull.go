@@ -160,6 +160,17 @@ func pullOutput(ctx context.Context, reference, output, out, workspace string, o
 		}
 		result.Payload, result.Files = PulledPayloadFiles, []PulledFile{file}
 	case "executable":
+		if selected.ExecutableIndex != nil {
+			if requiredFormat != "" {
+				return PulledOutput{}, e.New(e.CodeEngineCapability, "single-bundle pull cannot represent an executable index; use PullOutput")
+			}
+			files, err := pullExecutableIndexOutput(ctx, selected.Reference, out, object, options)
+			if err != nil {
+				return PulledOutput{}, err
+			}
+			result.Payload, result.Files = PulledPayloadFiles, files
+			break
+		}
 		bundle, err := pullExecutableOutput(ctx, selected.Reference, out, layout, stage, object, options)
 		if err != nil {
 			return PulledOutput{}, err

@@ -65,6 +65,19 @@ func verifyReleaseEvidenceScope(ctx context.Context, root string, publication Pu
 		if standaloneInventory(output) {
 			inventoryRoots[o.Name] = output.Components[0]
 		}
+		if output.ExecutableIndex != nil {
+			if err := validateExecutableIndexObject(o); err != nil {
+				return err
+			}
+			for _, child := range output.ExecutableIndex.Builds {
+				for _, subject := range child.BuildSubjects {
+					binding := EvidenceBinding{Platform: child.Platform, Outputs: []string{o.Name}, Component: subject.Component, Stage: "build-output", SubjectKind: "file", SubjectDigest: subject.Digest}
+					slot := evidenceSlot(o.Name, binding)
+					expected[slot], builds[slot] = binding, child.BuildDigest
+				}
+			}
+			continue
+		}
 		if output.ImageIndex != nil {
 			if err := validateImageIndexObject(o); err != nil {
 				return err

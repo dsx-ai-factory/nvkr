@@ -39,14 +39,15 @@ type OutputBinding struct {
 	Publication *PublicationOrigin `json:"publication,omitempty"`
 	// Repository is a sibling name in the original Publication namespace when
 	// retained, otherwise in the release repository namespace.
-	Repository    string             `json:"repository"`
-	Format        string             `json:"format"`
-	BuildDigest   string             `json:"buildDigest"`
-	Components    []string           `json:"components"`
-	TransportPath string             `json:"transportPath,omitempty"`
-	BuildSubjects []BuildSubject     `json:"buildSubjects,omitempty"`
-	Disk          *DiskOutput        `json:"disk,omitempty"`
-	ImageIndex    *ImageIndexBinding `json:"imageIndex,omitempty"`
+	Repository      string                  `json:"repository"`
+	Format          string                  `json:"format"`
+	BuildDigest     string                  `json:"buildDigest"`
+	Components      []string                `json:"components"`
+	TransportPath   string                  `json:"transportPath,omitempty"`
+	BuildSubjects   []BuildSubject          `json:"buildSubjects,omitempty"`
+	Disk            *DiskOutput             `json:"disk,omitempty"`
+	ImageIndex      *ImageIndexBinding      `json:"imageIndex,omitempty"`
+	ExecutableIndex *ExecutableIndexBinding `json:"executableIndex,omitempty"`
 }
 
 // PublicationOrigin preserves preparation and signing identities across retries.
@@ -78,7 +79,7 @@ type EvidenceBinding struct {
 func validateReleaseMetadata(root PublicationRoot) error {
 	if root.Release == nil {
 		for _, object := range root.Objects {
-			if object.Output != nil && object.Output.ImageIndex != nil {
+			if object.Output != nil && (object.Output.ImageIndex != nil || object.Output.ExecutableIndex != nil) {
 				return e.New(e.CodeVerifyFailed, "aggregate image requires exact release membership")
 			}
 		}
@@ -143,6 +144,11 @@ func validateReleaseMetadata(root PublicationRoot) error {
 			return e.New(e.CodeVerifyFailed, "output requires a unique canonical sibling repository")
 		}
 		repositories[o.Output.Repository] = true
+		if o.Output.ExecutableIndex != nil {
+			if err := validateExecutableIndexObject(o); err != nil {
+				return err
+			}
+		}
 		if o.Output.ImageIndex != nil {
 			if err := validateImageIndexObject(o); err != nil {
 				return err
@@ -155,6 +161,9 @@ func validateReleaseMetadata(root PublicationRoot) error {
 		switch o.Output.Format {
 		case "executable":
 			kind, media = "binary-bundle", MediaBinaryBundle
+			if o.Output.ExecutableIndex != nil {
+				kind, media = "executable-index", MediaOCIIndex
+			}
 		case "oci":
 			kind, media = "container-image", o.ArtifactType
 			if o.Output.ImageIndex != nil {

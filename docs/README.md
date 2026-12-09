@@ -123,8 +123,8 @@ Units T1–T7 are implemented and contract-tested.
 source for every platform of a release, where the platforms share a format, companions and admitted URL
 spellings, and executable outputs published as standard OCI image indexes. The AICR CLI is the first
 index migration. Multi-platform tool declarations, complete locks and exact native selection are implemented
-under ADR-22. Executable aggregate identity and held packaging are implemented; public platform-set admission,
-lifecycle integration, publication and the output retrofits remain deferred.
+under ADR-22. Executable platform-set admission, native compilation, packaging, publication and consumption
+are implemented. Qualification and the output retrofits remain deferred; hosted acceptance is unexercised.
 
 [ADR-29: Cluster observation and artifact attribution](adr/0029-cluster-observation-and-artifact-attribution.md)
 and its [feature design](cluster-observation-and-artifact-attribution.md) describe gathering cluster facts

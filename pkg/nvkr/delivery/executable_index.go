@@ -123,7 +123,7 @@ func OpenExecutableIndex(ctx context.Context, root string, expected ExecutableIn
 func newExecutableIndex(closure *imageIndexClosure, description ExecutableIndexDescription) *ExecutableIndex {
 	// Reuse only the existing held closure lifetime and durable writer. Runnable
 	// image admission is deliberately not used for these command-free children.
-	return &ExecutableIndex{storage: newImageIndex(closure, nil), description: description.clone()}
+	return &ExecutableIndex{storage: newImageIndex(closure, executableTransportDescription(description).Children), description: description.clone()}
 }
 
 func (index *ExecutableIndex) Description() (ExecutableIndexDescription, error) {
