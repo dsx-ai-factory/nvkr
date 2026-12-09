@@ -16,6 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/util/validation"
 
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/credentialenv"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/kubeprofile"
@@ -69,6 +70,61 @@ type LiveOptions struct {
 	Budgets             LiveBudgets
 	Now                 func() time.Time
 	comparisonSelectors []string
+	admission           *kubeprofile.Admission
+}
+
+// PreparedLive retains a locally admitted target without making API requests.
+// Calls must be serialized, and the caller must Close it after collection.
+type PreparedLive struct{ options LiveOptions }
+
+// PrepareLive admits process capabilities and the pinned kubeconfig, including
+// its TLS connection fields, before any Release authentication or collection.
+func PrepareLive(ctx context.Context, opts LiveOptions) (*PreparedLive, error) {
+	if err := CheckLiveCapability(ctx, opts); err != nil {
+		return nil, err
+	}
+	o, err := admitLiveOptions(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	adm, err := kubeprofile.Admit(ctx, o.KubeconfigPath, o.KubeconfigDigest, o.Context)
+	if err != nil {
+		return nil, liveAdmissionFailure(ctx, err)
+	}
+	client, err := newLiveClient(adm, o.Scope, o.Budgets)
+	if err != nil {
+		_ = adm.Close()
+		return nil, err
+	}
+	client.close()
+	o.admission = adm
+	return &PreparedLive{options: o}, nil
+}
+
+// Collect uses the retained target and optionally the authenticated comparison
+// plan. It never reopens the kubeconfig path.
+func (p *PreparedLive) Collect(ctx context.Context, plan *FrozenComparisonPlan) (*Snapshot, *ComparisonReport, error) {
+	if p == nil || p.options.admission == nil {
+		return nil, nil, e.New(e.CodeUsage, "observation: prepared live target is required")
+	}
+	if plan != nil {
+		return CollectAndCompareLive(ctx, p.options, plan)
+	}
+	snap, err := CollectLive(ctx, p.options)
+	return snap, nil, err
+}
+
+// Close releases the retained kubeconfig and makes the prepared target unusable.
+func (p *PreparedLive) Close() error {
+	if p == nil {
+		return nil
+	}
+	err := p.options.admission.Close()
+	p.options.admission = nil
+	if err != nil {
+		return e.New(e.CodeUnavailable, "observation: closing prepared target failed")
+	}
+	return nil
 }
 
 // LiveMetadata contains only allowlisted facts about a live capture.
@@ -172,11 +228,14 @@ func collectLive(ctx context.Context, opts LiveOptions, withTimeout func(context
 	if err != nil {
 		return nil, err
 	}
-	adm, err := kubeprofile.Admit(ctx, o.KubeconfigPath, o.KubeconfigDigest, o.Context)
-	if err != nil {
-		return nil, liveAdmissionFailure(ctx, err)
+	adm := o.admission
+	if adm == nil {
+		adm, err = kubeprofile.Admit(ctx, o.KubeconfigPath, o.KubeconfigDigest, o.Context)
+		if err != nil {
+			return nil, liveAdmissionFailure(ctx, err)
+		}
+		defer func() { _ = adm.Close() }()
 	}
-	defer func() { _ = adm.Close() }()
 	client, err := newLiveClient(adm, o.Scope, o.Budgets)
 	if err != nil {
 		return nil, err
@@ -231,7 +290,7 @@ func admitLiveOptions(ctx context.Context, o LiveOptions) (LiveOptions, error) {
 		return o, e.Wrap(e.CodeTimeout, err, "observation: option admission interrupted")
 	}
 	bad := func() (LiveOptions, error) { return o, e.New(e.CodeUsage, "observation: invalid live options") }
-	if o.KubeconfigPath == "" || o.Context == "" || len(o.Scope.Namespaces) == 0 || len(o.Scope.Namespaces) > maxLiveNamespaces || !liveFields(o.Context, o.ExpectedClusterUID, o.Scope.PodLabelSelector) {
+	if o.KubeconfigPath == "" || !canonical.IsDigest(o.KubeconfigDigest) || o.Context == "" || len(o.Scope.Namespaces) == 0 || len(o.Scope.Namespaces) > maxLiveNamespaces || !liveFields(o.Context, o.ExpectedClusterUID, o.Scope.PodLabelSelector) {
 		return bad()
 	}
 	o.Scope.Namespaces = slices.Clone(o.Scope.Namespaces)

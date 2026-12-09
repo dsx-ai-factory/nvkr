@@ -47,6 +47,146 @@ func runObserveTest(t *testing.T, auth observeAuthenticate, args ...string) (str
 	return out.String(), err
 }
 
+func TestObserveLocalAdmissionBeforeRemoteWork(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		input  string
+		change func(*testing.T, []string) []string
+		code   e.Code
+	}{
+		{name: "profile", input: "snapshot", code: e.CodeUsage, change: func(t *testing.T, flags []string) []string {
+			path := filepath.Join(t.TempDir(), "invalid.json")
+			if err := os.WriteFile(path, []byte(`{"unknown":true}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			return append(flags, "--profile", path)
+		}},
+		{name: "snapshot", input: "missing", code: e.CodeUsage},
+		{name: "digest syntax", code: e.CodeUsage, change: func(_ *testing.T, flags []string) []string { flags[3] = "not-a-digest"; return flags }},
+		{name: "kubeconfig pin", code: e.CodeUnpinnedInput, change: func(_ *testing.T, flags []string) []string {
+			flags[3] = "sha256:" + strings.Repeat("0", 64)
+			return flags
+		}},
+		{name: "kubeconfig permission", code: e.CodeUnpinnedInput, change: func(t *testing.T, flags []string) []string {
+			if err := os.Chmod(flags[1], 0644); err != nil {
+				t.Fatal(err)
+			}
+			return flags
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			flags, hits := observeTLSAPI(t, nil)
+			if tc.input != "" {
+				flags = []string{"--snapshot", observeSnapshotFixture}
+			}
+			if tc.input == "missing" {
+				flags[1] = "/must-not-exist"
+			}
+			profile := filepath.Join(t.TempDir(), "profile.json")
+			if err := os.WriteFile(profile, []byte(`{}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			flags = append(flags, "--release", authenticityCLIReference, "--profile", profile, "--identity-regexp", "^builder$", "--issuer", "issuer")
+			if tc.change != nil {
+				flags = tc.change(t, flags)
+			}
+			var out bytes.Buffer
+			app := newApp()
+			for i, cmd := range app.Commands {
+				if cmd.Name == "observe" {
+					app.Commands[i] = cmdObserveWithOperations(observeOperations{
+						preflight: func(context.Context, lifecycle.ConsumerOptions) error {
+							t.Fatal("preflight before local admission")
+							return nil
+						},
+						authenticate: func(context.Context, string, lifecycle.VerificationPolicy, lifecycle.ConsumerOptions) (*lifecycle.AuthenticatedRelease, error) {
+							t.Fatal("authentication before local admission")
+							return nil, nil
+						},
+					})
+					configureCommandUsage(app.Commands[i])
+				}
+			}
+			app.Writer, app.ErrWriter = &out, io.Discard
+			err := app.RunContext(t.Context(), append([]string{"nvkr", "observe"}, flags...))
+			if cliErrorCode(err) != tc.code || out.Len() != 0 || hits.Load() != 0 {
+				t.Fatalf("admission: %v output=%q requests=%d", err, out.String(), hits.Load())
+			}
+		})
+	}
+}
+
+func TestObserveOutputAdmissionBeforeRemoteWork(t *testing.T) {
+	for _, mode := range []string{"relative", "existing", "symlink", "shared parent", "missing parents"} {
+		t.Run(mode, func(t *testing.T) {
+			flags, hits := observeTLSAPI(t, nil)
+			parent, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(parent, "output")
+			want := e.CodeUsage
+			switch mode {
+			case "relative":
+				dir = "relative-output"
+			case "existing":
+				dir = parent
+				want = e.CodeWriteConflict
+			case "symlink":
+				link := filepath.Join(parent, "alias")
+				if err := os.Symlink(parent, link); err != nil {
+					t.Fatal(err)
+				}
+				dir = filepath.Join(link, "output")
+			case "shared parent":
+				if err := os.Chmod(parent, 0777); err != nil {
+					t.Fatal(err)
+				}
+				want = e.CodeImmutableViolation
+			case "missing parents":
+				dir = filepath.Join(parent, "missing", "output")
+				want = e.CodeUnverifiedRef
+			}
+			profile := filepath.Join(t.TempDir(), "profile.json")
+			if err := os.WriteFile(profile, []byte(`{}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			flags = append(flags, "--release", authenticityCLIReference, "--profile", profile, "--identity-regexp", "^builder$", "--issuer", "issuer", "--out-dir", dir)
+			called := false
+			out, err := runObserveTest(t, func(context.Context, string, lifecycle.VerificationPolicy, lifecycle.ConsumerOptions) (*lifecycle.AuthenticatedRelease, error) {
+				called = true
+				return nil, e.New(e.CodeUnverifiedRef, "controlled refusal")
+			}, flags...)
+			if cliErrorCode(err) != want || called != (mode == "missing parents") || out != "" || hits.Load() != 0 {
+				t.Fatalf("admission: %v called=%t output=%q requests=%d", err, called, out, hits.Load())
+			}
+			if mode == "missing parents" {
+				if _, err := os.Stat(filepath.Join(parent, "missing")); !os.IsNotExist(err) {
+					t.Fatal("check created parents")
+				}
+			}
+		})
+	}
+}
+
+func TestObserveEmptyVerificationFlags(t *testing.T) {
+	for _, flag := range []string{"cosign", "cosign-digest", "workspace", "identity-regexp", "issuer"} {
+		t.Run(flag, func(t *testing.T) {
+			profile := filepath.Join(t.TempDir(), "profile.json")
+			if err := os.WriteFile(profile, []byte(`{}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			out, err := runObserveTest(t, func(context.Context, string, lifecycle.VerificationPolicy, lifecycle.ConsumerOptions) (*lifecycle.AuthenticatedRelease, error) {
+				t.Fatal("authentication before empty flag refusal")
+				return nil, nil
+			}, "--snapshot", observeSnapshotFixture, "--release", authenticityCLIReference, "--profile", profile, "--identity-regexp", "^builder$", "--issuer", "issuer", "--"+flag, "")
+			if cliErrorCode(err) != e.CodeUsage || out != "" {
+				t.Fatalf("empty flag: %v %q", err, out)
+			}
+		})
+	}
+}
+
 func TestObserveAdmission(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -210,7 +350,8 @@ func TestObserveLiveFailuresAndRedaction(t *testing.T) {
 		{name: "not found", status: 404, code: e.CodeObservationNotFound, exit: 58},
 		{name: "unavailable", status: 500, code: e.CodeUnavailable, exit: 30},
 		{name: "budget", flags: []string{"--max-requests", "3"}, code: e.CodeObservationBudgetExceeded, exit: 59},
-		{name: "timeout", status: 408, flags: []string{"--collection-timeout", "1s"}, code: e.CodeTimeout, exit: 31},
+		{name: "collection timeout", status: 408, flags: []string{"--collection-timeout", "1s"}, code: e.CodeTimeout, exit: 31},
+		{name: "invocation timeout", status: 408, flags: []string{"--timeout", "1s"}, code: e.CodeTimeout, exit: 31},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			flags, _ := observeTLSAPI(t, func(w http.ResponseWriter, r *http.Request) bool {
@@ -294,7 +435,7 @@ func TestObserveComparisonRequiresLifecycleReceipt(t *testing.T) {
 					t.Fatal("incorrect authentication delegation")
 				}
 				return tc.receipt, tc.failure
-			}, "--snapshot", "/must-not-collect", "--release", authenticityCLIReference, "--profile", profile, "--identity-regexp", "^builder$", "--issuer", "issuer", "--anonymous")
+			}, "--snapshot", observeSnapshotFixture, "--release", authenticityCLIReference, "--profile", profile, "--identity-regexp", "^builder$", "--issuer", "issuer", "--anonymous")
 			if !called || out != "" || cliErrorCode(err) != tc.code {
 				t.Fatalf("error=%v output=%q called=%t", err, out, called)
 			}
@@ -346,7 +487,7 @@ func TestObserveProfileCaseFoldedFields(t *testing.T) {
 			out, err := runObserveTest(t, func(context.Context, string, lifecycle.VerificationPolicy, lifecycle.ConsumerOptions) (*lifecycle.AuthenticatedRelease, error) {
 				called = true
 				return nil, e.New(e.CodeUnverifiedRef, "controlled authentication refusal")
-			}, "--snapshot", "/must-not-collect", "--release", authenticityCLIReference, "--profile", path, "--identity-regexp", "^builder$", "--issuer", "issuer")
+			}, "--snapshot", observeSnapshotFixture, "--release", authenticityCLIReference, "--profile", path, "--identity-regexp", "^builder$", "--issuer", "issuer")
 			want := tc.code
 			if want == "" {
 				want = e.CodeUnverifiedRef

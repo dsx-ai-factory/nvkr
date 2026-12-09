@@ -237,12 +237,12 @@ func TestObserveAuthenticatedReleaseAndProfile(t *testing.T) {
 					t.Fatal("lost authenticated selected identity")
 				}
 			}
-			// Profile admission is exercised after genuine receipt issuance and before
-			// reading the deliberately nonexistent snapshot.
+			// Profile admission is exercised with genuine Release metadata and an
+			// already admitted snapshot.
 			if err := os.WriteFile(path, []byte(`{"Placements":[{"OutputName":"unknown","PlacementID":"invalid","ExpectedCount":1,"Selector":{"Namespace":"apps"}}]}`), 0600); err != nil {
 				t.Fatal(err)
 			}
-			bad := append(append([]string{"--snapshot", "/must-not-read"}, release...), "--profile", path)
+			bad := append(append([]string{"--snapshot", observeSnapshotFixture}, release...), "--profile", path)
 			out, err = runObserveTest(t, nil, bad...)
 			if cliErrorCode(err) != e.CodeUsage || out != "" {
 				t.Fatalf("profile admission: %v %s", err, out)
@@ -251,16 +251,20 @@ func TestObserveAuthenticatedReleaseAndProfile(t *testing.T) {
 	}
 }
 
-func TestObserveReleaseCapabilityBeforeProfile(t *testing.T) {
+func TestObserveReleaseCapabilityAfterLocalInputs(t *testing.T) {
 	if runtime.GOOS == "linux" {
 		t.Skip("unsupported-platform admission is exercised on macOS")
 	}
 	// Prepare the same real metadata, evidence and registry fixture even on macOS.
-	// The stock signature capability must refuse before opening either input.
+	// The stock signature capability must refuse after admitting local inputs.
 	flags := observeReleaseFixture(t)
-	flags = append(flags, "--snapshot", "/must-not-collect", "--profile", "/must-not-read")
+	profile := filepath.Join(t.TempDir(), "profile.json")
+	if err := os.WriteFile(profile, []byte(`{}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	flags = append(flags, "--snapshot", observeSnapshotFixture, "--profile", profile)
 	out, err := runObserveTest(t, nil, flags...)
 	if cliErrorCode(err) != e.CodeEngineCapability || out != "" {
-		t.Fatalf("capability did not precede profile/collection: %v %s", err, out)
+		t.Fatalf("capability did not refuse Release authentication: %v %s", err, out)
 	}
 }

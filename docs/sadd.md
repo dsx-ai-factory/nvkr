@@ -144,7 +144,12 @@ facts from their optional comparison with selected artifacts. Its [design](clust
 defines the `observation` owner and shared NVKR OCI identity rules; further AICR Go API integration remains
 proposed. Snapshot import and bounded live reads are implemented as unsigned descriptive diagnostics with
 explicit access and coverage limits. The `nvkr observe` operator command is implemented and contract-tested;
-no real-cluster acceptance is recorded. It adds no test execution, signed runtime report or qualification capability.
+decider acceptance of the comparison and command extension is pending, and no real-cluster acceptance
+is recorded. It adds no test execution, signed runtime report or qualification capability.
+The command admits local inputs and the destination before Release authentication and retains the live
+target through collection. The release CLI may link client-go `rest`, with oauth2 only through client-go;
+the cloud SDK remains outside it. Pipe output uses readiness polling and bounded atomic writes under
+an exclusive write-end loan, without changing shared status flags.
 The implemented comparison library consumes a lifecycle-authenticated Release baseline and freezes
 requirements before collection. It evaluates coverage per requirement and distinguishes artifact identity,
 installation attribution and runtime measurement. The implemented `nvkr observe` operator command produces

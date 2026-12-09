@@ -88,7 +88,7 @@ func runObserve(c *cli.Context, operations observeOperations) error {
 	}
 	// Pair presence as well as values: explicitly empty inputs never enable an
 	// ambient fallback or silently disable a requested comparison/destination.
-	for _, name := range []string{"snapshot", "kubeconfig", "kubeconfig-digest", "context", "release", "profile", "out-dir", "expected-cluster-uid"} {
+	for _, name := range []string{"snapshot", "kubeconfig", "kubeconfig-digest", "context", "release", "profile", "out-dir", "expected-cluster-uid", "cosign", "cosign-digest", "workspace", "identity-regexp", "issuer"} {
 		if c.IsSet(name) && c.String(name) == "" {
 			return e.New(e.CodeUsage, "observe --%s requires a non-empty value", name)
 		}
@@ -128,6 +128,28 @@ func runObserve(c *cli.Context, operations observeOperations) error {
 			return err
 		}
 	}
+	if c.IsSet("out-dir") {
+		if err := observation.CheckPrivateOutputDir(ctx, c.String("out-dir")); err != nil {
+			return err
+		}
+	}
+	var prepared *observation.PreparedLive
+	if !imported {
+		var err error
+		prepared, err = observation.PrepareLive(ctx, opts)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = prepared.Close() }()
+	}
+	var snap *observation.Snapshot
+	if imported {
+		var err error
+		snap, err = observation.LoadSnapshotFile(ctx, c.String("snapshot"))
+		if err != nil {
+			return err
+		}
+	}
 	var plan *observation.FrozenComparisonPlan
 	if comparison {
 		policy := lifecycle.VerificationPolicy{Lane: lifecycle.LanePipeline, Scope: lifecycle.ScopeAuthenticity, IdentityRegexp: c.String("identity-regexp"), Issuer: c.String("issuer")}
@@ -138,14 +160,14 @@ func runObserve(c *cli.Context, operations observeOperations) error {
 			return err
 		}
 		options := lifecycle.ConsumerOptions{Timeout: c.Duration("timeout"), CosignBinary: c.String("cosign"), CosignDigest: c.String("cosign-digest"), WorkspaceRoot: c.String("workspace"), DisableMetadataCache: c.Bool("no-cache"), Registry: delivery.RegistryOptions{Anonymous: c.Bool("anonymous"), PlainHTTP: c.Bool("plain-http")}}
+		profile, err := loadObserveProfile(ctx, c.String("profile"))
+		if err != nil {
+			return err
+		}
 		if operations.preflight != nil {
 			if err := operations.preflight(ctx, options); err != nil {
 				return err
 			}
-		}
-		profile, err := loadObserveProfile(ctx, c.String("profile"))
-		if err != nil {
-			return err
 		}
 		authenticated, err := operations.authenticate(ctx, c.String("release"), policy, options)
 		if err != nil {
@@ -165,18 +187,14 @@ func runObserve(c *cli.Context, operations observeOperations) error {
 			return err
 		}
 	}
-	var snap *observation.Snapshot
 	var report *observation.ComparisonReport
 	var collectionErr error
 	if imported {
-		snap, collectionErr = observation.LoadSnapshotFile(ctx, c.String("snapshot"))
-		if collectionErr == nil && plan != nil {
+		if plan != nil {
 			report, collectionErr = observation.CompareSnapshot(ctx, snap, plan)
 		}
-	} else if plan != nil {
-		snap, report, collectionErr = observation.CollectAndCompareLive(ctx, opts, plan)
 	} else {
-		snap, collectionErr = observation.CollectLive(ctx, opts)
+		snap, report, collectionErr = prepared.Collect(ctx, plan)
 	}
 	if snap == nil {
 		return collectionErr

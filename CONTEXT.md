@@ -487,8 +487,11 @@ A scoped, time-bounded record of discovered cluster facts, their sources and col
 Snapshot inputs are distinct from this NVKR observation. Information gathering does not require a build
 baseline or test run. Lane none: unsigned and descriptive. Defined in
 [ADR-29](docs/adr/0029-cluster-observation-and-artifact-attribution.md). The snapshot reader, bounded live
-read client and `nvkr observe` operator command are implemented and contract-tested. No real-cluster
-acceptance is recorded.
+read client and `nvkr observe` operator command are implemented and contract-tested. Decider acceptance
+of the comparison and command extension is pending; no real-cluster acceptance is recorded.
+Local inputs and the destination are admitted before Release authentication. The live target is retained
+through collection. Client-go is allowed in the release CLI, with oauth2 only through client-go;
+the cloud SDK stays excluded.
 _Avoid_: Artifact comparison, authored lifecycle object, complete host attestation, test verdict
 
 **Artifact comparison**:

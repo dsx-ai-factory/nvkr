@@ -10,33 +10,70 @@ import (
 	"errors"
 	"io"
 	"os"
-	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"golang.org/x/sys/unix"
 )
 
+// Both supported kernels report a pipe writable when an atomic write fits.
+// 512 is the POSIX minimum PIPE_BUF. The caller must lend the pipe exclusively:
+// another concurrent writer could consume readiness before our write.
+const observePipeChunk = 512
+
 type observePipeOutput struct {
-	ctx  context.Context
-	file *os.File
+	ctx context.Context
+	fd  int
 }
 
 func (w observePipeOutput) Write(p []byte) (int, error) {
-	if err := w.ctx.Err(); err != nil {
-		return 0, err
+	total := 0
+	poll := []unix.PollFd{{Fd: int32(w.fd), Events: unix.POLLOUT}}
+	for total < len(p) {
+		if err := w.ctx.Err(); err != nil {
+			return total, err
+		}
+		// Short polls also bound cancellation without a deadline or helper goroutine.
+		ready, err := unix.Poll(poll, 20)
+		if errors.Is(err, unix.EINTR) {
+			continue
+		}
+		if err != nil {
+			return total, err
+		}
+		if ready == 0 {
+			continue
+		}
+		if poll[0].Revents&(unix.POLLERR|unix.POLLHUP|unix.POLLNVAL) != 0 {
+			return total, io.ErrClosedPipe
+		}
+		if poll[0].Revents&unix.POLLOUT == 0 {
+			continue
+		}
+		if err := w.ctx.Err(); err != nil {
+			return total, err
+		}
+		n, err := unix.Write(w.fd, p[total:total+min(observePipeChunk, len(p)-total)])
+		if n > 0 {
+			total += n
+		}
+		if errors.Is(err, unix.EINTR) || errors.Is(err, unix.EAGAIN) {
+			continue
+		}
+		if err != nil {
+			return total, err
+		}
+		if n == 0 {
+			return total, io.ErrShortWrite
+		}
 	}
-	n, err := w.file.Write(p)
-	if cause := w.ctx.Err(); cause != nil {
-		return n, cause
-	}
-	return n, err
+	return total, nil
 }
 
-// observeOutputWriter follows internal/citestshard/output_unix.go. It borrows
-// file output exclusively until cleanup. A private,
-// pollable pipe descriptor lets cancellation interrupt Write without closing
-// the caller's descriptor or leaving a forwarding goroutine behind. Non-file
-// writers are in-memory test sinks and must not block.
+// observeOutputWriter owns a duplicate for the duration of an exclusive pipe
+// loan. It never changes shared open-file status flags, even temporarily, so a
+// hard kill cannot leave the caller's pipe non-blocking. RawConn avoids Fd's
+// implicit conversion of runtime-managed descriptors to blocking mode.
+// Non-file writers are in-memory test sinks and must not block.
 func observeOutputWriter(ctx context.Context, writer io.Writer) (io.Writer, func() error, error) {
 	file, ok := writer.(*os.File)
 	if !ok {
@@ -49,49 +86,21 @@ func observeOutputWriter(ctx context.Context, writer io.Writer) (io.Writer, func
 	if info.Mode()&os.ModeNamedPipe == 0 {
 		return writer, func() error { return nil }, nil
 	}
-	// Fd changes a runtime-managed pipe to blocking mode. Inspect and duplicate
-	// through RawConn instead so cleanup can restore the caller's original mode.
 	raw, err := file.SyscallConn()
 	if err != nil {
 		return nil, nil, err
 	}
-	var flags, duplicate int
+	var duplicate int
 	var descriptorErr error
 	if err := raw.Control(func(fd uintptr) {
-		flags, descriptorErr = unix.FcntlInt(fd, unix.F_GETFL, 0)
-		if descriptorErr == nil {
-			duplicate, descriptorErr = unix.FcntlInt(fd, unix.F_DUPFD_CLOEXEC, 3)
-		}
+		duplicate, descriptorErr = unix.FcntlInt(fd, unix.F_DUPFD_CLOEXEC, 3)
 	}); err != nil {
 		return nil, nil, err
 	}
 	if descriptorErr != nil {
 		return nil, nil, descriptorErr
 	}
-	if err := unix.SetNonblock(duplicate, true); err != nil {
-		_ = unix.Close(duplicate)
-		return nil, nil, err
-	}
-	owned := os.NewFile(uintptr(duplicate), "nvkr-observe-output")
-	release := func() error {
-		// Duplicated descriptors share status flags; restore the borrowed state.
-		_, restoreErr := unix.FcntlInt(uintptr(duplicate), unix.F_SETFL, flags)
-		return errors.Join(restoreErr, owned.Close())
-	}
-	if err := owned.SetWriteDeadline(time.Time{}); err != nil {
-		return nil, nil, errors.Join(err, release())
-	}
-	joined := make(chan struct{})
-	stop := context.AfterFunc(ctx, func() {
-		_ = owned.SetWriteDeadline(time.Now())
-		close(joined)
-	})
-	return observePipeOutput{ctx, owned}, func() error {
-		if !stop() {
-			<-joined
-		}
-		return release()
-	}, nil
+	return observePipeOutput{ctx, duplicate}, func() error { return unix.Close(duplicate) }, nil
 }
 
 // writeObserveOutput bounds pipe backpressure without a forwarding goroutine.

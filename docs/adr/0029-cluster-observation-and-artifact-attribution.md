@@ -1,7 +1,7 @@
 # ADR-29 — Cluster observation and artifact attribution
 
 - **Decision status:** Accepted (2026-11-14)
-- **Comparison and operator command extension:** Comparison library and operator command implemented and contract-tested; real-cluster acceptance pending.
+- **Comparison and operator command extension:** Proposed; acceptance by njhensley pending. Comparison library and operator command implemented and contract-tested; real-cluster acceptance pending.
 - **Implementation maturity:** The captured-snapshot reader, bounded live read client, lifecycle-authenticated comparison, shared OCI classifier, private descriptive serialization and `nvkr observe` command are implemented and contract-tested. Live read contract tests use fake TLS API servers only. There is no public wire schema or real-cluster acceptance. Further AICR inventory and agent integration remains proposed.
 - **Acceptance-test maturity:** No live acceptance for this decision.
 - **Deciders:** njhensley
@@ -109,6 +109,11 @@ fails the page with the same proposed non-retryable budget code as the other col
 The body-byte ceiling separately bounds the bytes of an individual item.
 
 ### 3. Make collection scope and gaps visible
+
+The release CLI may link client-go `rest` for observation. The cloud SDK stays excluded;
+`golang.org/x/oauth2` may enter the release CLI only through client-go, including oauth2's own
+internal imports. This is a dependency boundary, not permission to use ambient credentials.
+ADR-31 §5 keeps the separate cloud publication helper outside this boundary.
 
 The implemented comparison admits and freezes selected outputs, placements and counts, platform constraints,
 non-applicable declarations, expected cluster UID and required collection scope before collection. Invalid
@@ -283,6 +288,14 @@ ClusterPolicy environment/proxy/repository fields and raw API warning text. A co
 zero even for mismatched or unverified outcomes; admission or collection failure returns its coded nonzero
 status, retaining permitted partial facts and gaps on collection failure. This is not a public wire or trust
 protocol, signed report, release gate or qualification result.
+
+Before cosign preflight or Release authentication, admit the destination without creating it, load
+the local snapshot and profile when selected, and admit and retain the live kubeconfig and TLS fields
+when selected. Collection uses that retained target rather than reopening the input path. Profile
+requirements that depend on Release membership are admitted after authentication. Destination creation
+repeats the path, parent and no-replace checks to reject changes since initial admission.
+Pipe output borrows the write end exclusively and uses readiness polling with writes of at most
+512 bytes. It does not change shared descriptor status flags and owns no forwarding goroutine.
 
 ## Consequences
 

@@ -21,6 +21,12 @@ import (
 
 const maxPrivateOutputBytes = 16 << 20
 
+// CheckPrivateOutputDir admits a diagnostic destination without creating output.
+// Publication repeats admission, including no-replace and safe-parent checks.
+func CheckPrivateOutputDir(ctx context.Context, dir string) error {
+	return evidencefiles.CheckOutputDir(ctx, dir)
+}
+
 // FormatComparisonJSON emits only descriptive allowlisted records, never an
 // authenticated protocol. Provenance and capture coverage accompany the outcome.
 func FormatComparisonJSON(w io.Writer, report *ComparisonReport) error {

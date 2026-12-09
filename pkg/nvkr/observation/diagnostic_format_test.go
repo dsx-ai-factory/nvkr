@@ -9,11 +9,40 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
+
+func TestObservationTextEscapesClusterFields(t *testing.T) {
+	for _, value := range []string{"ordinary-value", "line\nbreak\r\t\x1b[31m\u202ehostile\u2066\u2028"} {
+		for _, field := range []string{"runtime image ID", "gap detail"} {
+			t.Run(field+value, func(t *testing.T) {
+				_, _, snap := comparisonFixture(t)
+				label := "    Runtime imageID: "
+				if field == "runtime image ID" {
+					snap.Containers[0].RuntimeImageID = value
+				} else {
+					snap.Gaps = []Gap{{Code: "test-gap", Detail: value}}
+					label = "Gap: test-gap: "
+				}
+				var out bytes.Buffer
+				if err := FormatDiagnosticContext(t.Context(), &out, snap, nil, "text"); err != nil {
+					t.Fatal(err)
+				}
+				want := value
+				if value != "ordinary-value" {
+					want = strconv.QuoteToASCII(value)
+				}
+				if !strings.Contains(out.String(), label+want+"\n") {
+					t.Fatalf("field not escaped: %q", out.String())
+				}
+			})
+		}
+	}
+}
 
 func TestDiagnosticFormatsAndExport(t *testing.T) {
 	for _, format := range []string{"text", "json"} {

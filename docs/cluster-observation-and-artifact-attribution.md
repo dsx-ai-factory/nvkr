@@ -1,6 +1,6 @@
 # Cluster observation and artifact attribution
 
-**Status:** `nvkr observe`, snapshot import, bounded live reads, lifecycle-authenticated comparison and private descriptive serialization are implemented and contract-tested. No real-cluster acceptance is recorded. Further AICR integration and non-OCI installation joins remain proposed.
+**Status:** `nvkr observe`, snapshot import, bounded live reads, lifecycle-authenticated comparison and private descriptive serialization are implemented and contract-tested. Decider acceptance of the comparison and operator command extension is pending. No real-cluster acceptance is recorded. Further AICR integration and non-OCI installation joins remain proposed.
 
 **Updated:** 2026-12-09
 
@@ -440,7 +440,8 @@ This example maps the Release output `controller` to one Pod in `apps`:
 `NonApplicable` entries use `OutputName` and a nonempty `Reason`. The profile freezes requirements
 before collection. Live scope must cover every placement. Profile `ExpectedClusterUID` compares
 the UID diagnostically; live `--expected-cluster-uid` additionally restricts reads before Nodes
-or Pods and must agree with the profile. Imported scope and target identity stay unverified.
+or Pods and must equal the profile's `ExpectedClusterUID`; it is refused when that profile field is
+empty. Imported scope and target identity stay unverified.
 
 The checked-in synthetic snapshot fixture produces this text excerpt:
 
@@ -464,17 +465,28 @@ aliases such as macOS `/tmp` before selecting the path. Raw snapshots, credentia
 Pod/Secret payloads, ClusterPolicy env/proxy/repository fields and raw API warnings are excluded.
 Sharing these private files requires a separate projection.
 
+The command checks the destination without creating it and loads local snapshot/profile inputs
+before cosign preflight or Release authentication. In live mode, it admits and retains the pinned
+kubeconfig and its TLS connection fields first; collection uses those retained bytes. Requirements
+that depend on authenticated Release membership are checked afterwards. Destination creation repeats
+the safety and no-replace checks. Explicitly empty verification flags are usage errors.
+
 `--timeout` bounds main work (default 2m). `--collection-timeout` bounds live reads (default 30s,
 maximum 2m). `--max-requests`, `--max-bytes`, `--page-size` and `--max-pages` use the library's
 bounded budgets; zero selects its defaults. After failed collection the library retains its
 bounded final comparison, and the command allows 5s to write partial diagnostics, even after
-cancellation. Pipe backpressure is deadline-bounded; regular-file operations retain Go contexts'
+cancellation. Pipe backpressure is deadline-bounded using readiness polling and writes of at most
+512 bytes, without changing shared descriptor status flags. The caller must lend the pipe's write end
+exclusively until output finishes; concurrent writers are unsupported. Stdout support requires Linux
+or macOS; other platforms return unsupported capability. Regular-file operations retain Go contexts'
 existing limitation that they cannot interrupt a kernel filesystem stall.
 
 Completed diagnostics exit zero even when mismatched or unverified. Admission or collection
 failure preserves its code, including denied 57, missing 58, budget exhausted 59, usage 2,
-unverified reference 43, unsupported capability 29, unavailable 30 or timeout 31. Existing
-lifecycle verification and kubeconfig-admission codes retain their meanings. Partial output
+unverified reference 43, unsupported capability 29, unavailable 30 or timeout 31. Other causes include
+signature invalid 19, missing trust policy 25, unpinned input 49, and destination conflict 53. Existing
+lifecycle verification and kubeconfig-admission codes retain their meanings; these examples are not an
+exhaustive list of their failures. Partial output
 does not turn a failed read into success.
 
 ## Delivery and acceptance
