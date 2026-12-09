@@ -375,7 +375,7 @@ manifest identities must match the held outputs before and after execution. Repo
 Run paths are independent of configuration-relative kubeconfig paths. Product and tools may name
 the same Run; it is captured once and kept alive through execution and joined cleanup.
 
-Use the shared [native demo](local-nvke-demo.md#conformance-on-the-fresh-ubuntu-tenant) for a
+Use the shared [native demo](local-nvke-demo.md#conformance-on-the-fresh-tenant) for a
 version-matched configuration generated from its fresh tenant. Retained JSON and original JUnit
 are diagnostics. Inspect the original suite results; complete capture and zero process exit do not
 establish suite completeness, a passing test verdict, qualification or promotion.
