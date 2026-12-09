@@ -115,7 +115,7 @@ func TestSourceSeedOwnerBuild(t *testing.T) {
 					want = e.CodeEngineCapability
 				case "stalled git":
 					original := sourceFetchAttemptTimeout
-					sourceFetchAttemptTimeout = 2 * time.Second
+					sourceFetchAttemptTimeout = 500 * time.Millisecond
 					t.Cleanup(func() { sourceFetchAttemptTimeout = original })
 					tools := t.TempDir()
 					stalledPID = filepath.Join(tools, "pid")
@@ -145,11 +145,6 @@ func TestSourceSeedOwnerBuild(t *testing.T) {
 					want = e.CodeTimeout
 				}
 				for range 2 {
-					if stalledPID != "" {
-						if err := os.Remove(stalledPID); err != nil && !os.IsNotExist(err) {
-							t.Fatal(err)
-						}
-					}
 					after, err := materializeSource(build, opts)
 					if stalledParent != nil {
 						if stalledParent.Err() != nil || !errors.Is(err, context.DeadlineExceeded) {
