@@ -44,6 +44,8 @@ func TestNativeImageMembershipKeepsTransportFailuresRetryable(t *testing.T) {
 		{"connection reset", syscall.ECONNRESET, e.CodeUnavailable},
 		{"wrapped connection reset", get(syscall.ECONNRESET), e.CodeUnavailable},
 		{"dial error", get(&net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}), e.CodeUnavailable},
+		{"proxy dial refused", get(&net.OpError{Op: "proxyconnect", Err: &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}}), e.CodeUnavailable},
+		{"proxy certificate failure", get(&net.OpError{Op: "proxyconnect", Err: x509.UnknownAuthorityError{}}), e.CodeVerifyFailed},
 		{"EOF", get(io.EOF), e.CodeUnavailable},
 		{"unsupported scheme", get(errors.New("unsupported protocol scheme")), e.CodeVerifyFailed},
 		{"HTTP to HTTPS", get(errors.New("server gave HTTP response to HTTPS client")), e.CodeVerifyFailed},

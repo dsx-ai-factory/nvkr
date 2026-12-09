@@ -65,7 +65,7 @@ func Transient(err error) (e.Code, bool) {
 		return e.CodeTimeout, true
 	}
 	var operation *net.OpError
-	if errors.As(err, &operation) && (operation.Op == "dial" || operation.Op == "read") {
+	if errors.As(err, &operation) && (operation.Op == "dial" || operation.Op == "read" || operation.Op == "proxyconnect") {
 		return e.CodeUnavailable, true
 	}
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) {
