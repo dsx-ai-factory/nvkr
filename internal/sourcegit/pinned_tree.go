@@ -134,6 +134,9 @@ func ExportPinnedTree(ctx context.Context, environment []string, root, scratch, 
 		if call.Err() != nil {
 			return nil, e.Wrap(e.CodeTimeout, call.Err(), "pinned tree export canceled")
 		}
+		if stdout.exceeded {
+			return nil, e.New(e.CodeFetchFailed, "%s", stdout.exceededMessage("pinned tree Git "+args[0]))
+		}
 		var exit *exec.ExitError
 		if allowNoMatch && errors.As(err, &exit) && exit.ExitCode() == 1 && stdout.Len() == 0 && stderr.Len() == 0 {
 			return nil, nil
@@ -178,7 +181,7 @@ func ExportPinnedTree(ctx context.Context, environment []string, root, scratch, 
 				return e.New(e.CodeUnpinnedSource, "exported source differs from its exact Git pin")
 			}
 		}
-		data, err := read(16<<20, "ls-tree", "-r", "-z", tree)
+		data, err := read(maxGitPathListBytes, "ls-tree", "-r", "-z", tree)
 		if err != nil {
 			return err
 		}
