@@ -21,6 +21,9 @@ import (
 // admission permits hashing/copying the authenticated closure without querying
 // the carrier's absent HEAD/index again; the private copy is still rehashed.
 func authenticateBuildSourceSeed(ctx context.Context, build ir.Node, path string, receipt sourceReceipt) (admitted bool, returnErr error) {
+	// Reuse the source Git attempt budget even when the caller has no deadline.
+	ctx, cancel := context.WithTimeout(ctx, sourceFetchAttemptTimeout)
+	defer cancel()
 	defer func() { returnErr = mapCancellation(ctx, returnErr, "source seed build admission") }()
 	info, err := os.Lstat(filepath.Join(path, ".git"))
 	if err != nil || !info.IsDir() {

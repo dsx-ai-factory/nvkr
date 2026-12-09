@@ -8,20 +8,25 @@ package pipeline
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+	"golang.org/x/sys/unix"
 )
 
 func TestSourceSeedOwnerBuild(t *testing.T) {
 	for _, submodules := range []bool{false, true} {
-		for _, scenario := range []string{"valid", "cached", "cached carrier drift", "closure drift", "tree mismatch", "pinned tree mismatch", "descriptor drift", "populated gitlink", "ordinary corrupt HEAD", "corrupt object", "object alternates", "no git", "canceled"} {
+		for _, scenario := range []string{"valid", "cached", "cached carrier drift", "closure drift", "tree mismatch", "pinned tree mismatch", "descriptor drift", "populated gitlink", "ordinary corrupt HEAD", "corrupt object", "object alternates", "no git", "stalled git", "canceled"} {
 			name := scenario + "/plain"
 			if submodules {
 				name = scenario + "/submodules"
@@ -63,6 +68,8 @@ func TestSourceSeedOwnerBuild(t *testing.T) {
 				}
 				want := e.CodeBuildFailed
 				var progress bytes.Buffer
+				var stalledParent context.Context
+				var stalledPID string
 				switch scenario {
 				case "valid":
 					want = ""
@@ -106,6 +113,24 @@ func TestSourceSeedOwnerBuild(t *testing.T) {
 				case "no git":
 					t.Setenv("PATH", t.TempDir())
 					want = e.CodeEngineCapability
+				case "stalled git":
+					original := sourceFetchAttemptTimeout
+					sourceFetchAttemptTimeout = 500 * time.Millisecond
+					t.Cleanup(func() { sourceFetchAttemptTimeout = original })
+					tools := t.TempDir()
+					stalledPID = filepath.Join(tools, "pid")
+					script := fmt.Sprintf("#!/bin/sh\nprintf '%%s' \"$$\" > %q\nexec /bin/sleep 30\n", stalledPID)
+					if err := os.WriteFile(filepath.Join(tools, "git"), []byte(script), 0700); err != nil {
+						t.Fatal(err)
+					}
+					t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
+					ctx, cancel := context.WithCancel(t.Context())
+					defer cancel()
+					// The caller has no deadline. This watchdog only bounds a broken implementation.
+					watchdog := time.AfterFunc(5*time.Second, cancel)
+					defer watchdog.Stop()
+					opts.Ctx, stalledParent = ctx, ctx
+					want = e.CodeTimeout
 				case "corrupt object":
 					object := filepath.Join(".git/objects", fetch.Commit[:2], fetch.Commit[2:])
 					// Git objects retain their read-only mode through seed transport.
@@ -121,6 +146,22 @@ func TestSourceSeedOwnerBuild(t *testing.T) {
 				}
 				for range 2 {
 					after, err := materializeSource(build, opts)
+					if stalledParent != nil {
+						if stalledParent.Err() != nil || !errors.Is(err, context.DeadlineExceeded) {
+							t.Fatalf("seed must time out independently of its live parent: parent=%v error=%v", stalledParent.Err(), err)
+						}
+						raw, readErr := os.ReadFile(stalledPID)
+						if readErr != nil {
+							t.Fatalf("stalled Git never started: %v", readErr)
+						}
+						pid, parseErr := strconv.Atoi(string(raw))
+						if parseErr != nil || pid <= 0 {
+							t.Fatalf("invalid Git PID %q: %v", raw, parseErr)
+						}
+						if err := unix.Kill(pid, 0); !errors.Is(err, unix.ESRCH) {
+							t.Fatalf("stalled Git was not reaped: %v", err)
+						}
+					}
 					if want != "" {
 						if after != nil || code(err) != want {
 							t.Fatalf("snapshot=%v error=%v, want %s", after, err, want)
