@@ -20,8 +20,6 @@ Recorded declarations only; no producer selection or upstream pin-set verificati
 | <code>"capnico"</code> | <code>"capnico-chart"</code> | <code>"source"</code> |
 | <code>"capnico"</code> | <code>"capnico-chart-runtime"</code> | <code>"source"</code> |
 | <code>"capnico"</code> | <code>"capnico-controller"</code> | <code>"source"</code> |
-| <code>"interim-imagers"</code> | <code>"qcow-imager-amd64"</code> | <code>"acquired"</code> |
-| <code>"interim-imagers"</code> | <code>"qcow-imager-arm64"</code> | <code>"acquired"</code> |
 | <code>"kubernetes-conformance"</code> | <code>"busybox-image"</code> | <code>"acquired"</code> |
 | <code>"kubernetes-conformance"</code> | <code>"conformance-image"</code> | <code>"acquired"</code> |
 | <code>"kubernetes-conformance"</code> | <code>"conformance-image-1-34"</code> | <code>"acquired"</code> |

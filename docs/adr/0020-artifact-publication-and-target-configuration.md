@@ -471,16 +471,6 @@ NVKE owns CRD compatibility, iPXE/template conventions and downstream registrati
 profile/source admission remains with [#516](https://github.com/dsx-ai-factory/nvkr/issues/516) after mkosi
 step 3 and [NVKE #2365](https://github.com/dsx-ai-factory/nvke/issues/2365), followed by recorded amd64/arm64
 boot evidence. [#517](https://github.com/dsx-ai-factory/nvkr/issues/517) remains open for those integrations.
-
-Until #516 lands, a maintained interim producer supplies the imagers for a hardware run. It acquires two
-prebuilt UKIs, one per architecture, by fixed URL and pinned SHA-256, and packages each as an original
-signed binary bundle whose member and profile binding comes from the Environment's boot selection. The
-packager inspects the held bytes (PE32+ EFI application for the architecture, single `.linux` and `.initrd`,
-no `.profile`, bounded non-overlapping sections) before it writes the binding. This is acquired, not built:
-the imagers carry no source closure, build provenance or reproduction claim. The profile is the operator's
-claim that the member boots under that profile, so a matching profile is not a producer compatibility test.
-The interim profile `nke-prebuilt-interim-v1` names the acquisition lane, not a result. The interim catalog
-and outputs are removed when #516 supplies a producer that derives the profile from its own build.
 The remaining render ordering and binding requirements below describe future admitted catalog producers,
 not an NVKE-specific renderer or general templating engine in NVKR Go.
 
@@ -1451,15 +1441,11 @@ publication or a release. A consumer policy pinned to a hosted identity rejects 
 
 Status: Environment admission of loopback destinations, aggregate-route and per-output publication with
 ephemeral-key signing and pull-back verification, the full-mirror copy and its S3-only consumption, and both
-selective boot phases with S3-only selected consumption in the local lane are implemented. Hosted packaging
-emits an imager boot binding for outputs the boot selection names, from the Environment's profile claim after
-inspecting the acquired UKI (see the interim imager paragraph above); no producer derives that profile from a
-build yet (#516). Local disk packaging needs the deferred grouped executor and a KVM host, so the local proof
-makes two test-only substitutions that release builds do not contain: a mock disk producer, and an imager
-boot binding synthesized from the Environment's own boot selection without UKI inspection. The local proof
-shows the consumer authenticating and returning that binding, not a producer emitting it. The hosted interim
-producer is contract-tested only: no hosted Run has acquired the imagers or published through it, and the
-imager origin's access policy for hosted runners is unverified.
+selective boot phases with S3-only selected consumption in the local lane are implemented. No producer emits an
+imager boot binding yet (#516), and local disk packaging needs the deferred grouped executor and a KVM host, so
+the local proof makes two test-only substitutions that release builds do not contain: a mock disk producer, and
+an imager boot binding synthesized from the Environment's own boot selection. The local proof shows the consumer
+authenticating and returning that binding, not a producer emitting it.
 
 ### 7. Operator release registration — deferred
 

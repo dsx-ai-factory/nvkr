@@ -96,10 +96,12 @@ func executeBinaryPackage(ctx context.Context, plan *Plan, output Artifact, inpu
 		files = append(files, delivery.BinaryFileInput{Name: input.Name, Path: input.Path,
 			InstallPath: "/usr/local/bin/" + input.Name, Mode: mode})
 	}
-	return buildBinaryOutput(ctx, plan, output.Name, output.Path, delivery.BinaryBundleRequest{
+	_, err = delivery.BuildBinaryBundle(ctx, output.Path, delivery.BinaryBundleRequest{
 		OCIRepresentation: publicationOCIRepresentation(plan),
 		OS:                osName, Arch: arch, Purpose: output.Name, Files: files,
+		Boot: localBootMockBinding(plan, output.Name),
 	})
+	return err
 }
 
 func publicationOCIRepresentation(plan *Plan) delivery.OCIRepresentation {
