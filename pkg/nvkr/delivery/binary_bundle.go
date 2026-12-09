@@ -43,7 +43,14 @@ type capturedBinary struct {
 // BuildBinaryBundle creates a deterministic OCI layout containing one typed
 // binary-bundle artifact. It captures every source through an immutable held-file
 // capability before the output directory becomes visible.
+// Boot bindings require BuildImagerBundle's inspection of the captured payload.
 func BuildBinaryBundle(ctx context.Context, out string, request BinaryBundleRequest) (Result, error) {
+	if err := deliveryContext(ctx); err != nil {
+		return Result{}, err
+	}
+	if request.Boot != nil && !mockBootBinding {
+		return Result{}, e.New(e.CodeInvalidCatalog, "boot binding requires BuildImagerBundle inspection")
+	}
 	return buildBinaryBundle(ctx, out, request, nil)
 }
 

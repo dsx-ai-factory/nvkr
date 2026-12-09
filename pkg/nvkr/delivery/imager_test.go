@@ -8,45 +8,16 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/dsx-ai-factory/nvkr/internal/testimager"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/definition"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
 )
 
-// This is a structural PE/UKI fixture, not executable firmware or a Linux kernel.
-func syntheticImager(arch string) []byte {
-	raw := make([]byte, 2048)
-	put16 := func(offset int, value uint16) { binary.LittleEndian.PutUint16(raw[offset:], value) }
-	put32 := func(offset int, value uint32) { binary.LittleEndian.PutUint32(raw[offset:], value) }
-	copy(raw, "MZ")
-	put32(60, 128)
-	copy(raw[128:], "PE\x00\x00")
-	put16(132, 0x8664)
-	if arch == "arm64" {
-		put16(132, 0xaa64)
-	}
-	put16(134, 3)
-	put16(148, 112)
-	put16(150, 2)
-	put16(152, 0x20b)
-	put32(168, 0x1000)
-	put32(208, 0x4000)
-	put32(212, 512)
-	put16(220, 10)
-	for index, name := range []string{".text", ".linux", ".initrd"} {
-		offset := 264 + index*40
-		copy(raw[offset:], name)
-		put32(offset+8, 10)
-		put32(offset+12, uint32(index+1)*0x1000)
-		put32(offset+16, 512)
-		put32(offset+20, uint32(index+1)*512)
-		put32(offset+36, 0x40000040)
-	}
-	put32(300, 0x60000020)
-	return raw
-}
+func syntheticImager(arch string) []byte { return testimager.UKI(arch) }
 
 func imagerRequest(path, arch string) BinaryBundleRequest {
 	return BinaryBundleRequest{OS: "linux", Arch: arch, Purpose: "imager-" + arch,
@@ -83,11 +54,9 @@ func TestBuildImagerBundleChecksCapturedArchitectureAndLayout(t *testing.T) {
 				{"small headers", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[212:], 128); return b }},
 				{"missing kernel", func(b []byte) []byte { copy(b[304:], ".other"); return b }},
 				{"missing initrd", func(b []byte) []byte { copy(b[344:], ".other"); return b }},
-				{"duplicate section", func(b []byte) []byte { copy(b[344:352], b[304:312]); return b }},
-				{"multiple profiles", func(b []byte) []byte { copy(b[344:], ".profile"); return b }},
 				{"empty kernel", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[312:], 0); return b }},
-				{"virtual kernel tail", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[312:], 513); return b }},
-				{"truncated payload", func(b []byte) []byte { return b[:2000] }},
+				{"virtual kernel tail", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[312:], 1025); return b }},
+				{"truncated payload", func(b []byte) []byte { return b[:2500] }},
 				{"raw overlap", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[364:], 1024); return b }},
 				{"virtual overlap", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[356:], 0x2000); return b }},
 				{"entry outside stub", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[168:], 0x2000); return b }},
@@ -126,7 +95,7 @@ func TestBuildImagerBundleChecksCapturedArchitectureAndLayout(t *testing.T) {
 }
 
 func TestBuildImagerBundleAdmissionBeforeCapture(t *testing.T) {
-	for _, scenario := range []string{"missing binding", "ambiguous members", "missing profile", "unsupported platform"} {
+	for _, scenario := range []string{"missing binding", "ambiguous members", "missing profile", "unsupported platform", "unsupported architecture"} {
 		t.Run(scenario, func(t *testing.T) {
 			request := imagerRequest("/missing/never-read", "amd64")
 			switch scenario {
@@ -138,6 +107,8 @@ func TestBuildImagerBundleAdmissionBeforeCapture(t *testing.T) {
 				request.Boot.Profile = ""
 			case "unsupported platform":
 				request.OS = "darwin"
+			case "unsupported architecture":
+				request.Arch = "riscv64"
 			}
 			_, err := BuildImagerBundle(t.Context(), filepath.Join(t.TempDir(), "out"), request)
 			assertRegistryCode(t, err, e.CodeInvalidCatalog)
@@ -164,5 +135,157 @@ func TestImagerInspectionAndPackagingUseSameCapture(t *testing.T) {
 	bundle, _, err := InspectBinaryBundle(t.Context(), out)
 	if err != nil || bundle.Entries[0].SHA256 != digestBytes(raw) {
 		t.Fatalf("packaging reopened mutable path: %+v, %v", bundle, err)
+	}
+}
+
+// These cases pin each refusal: removing the named guard must change the
+// expected result (including a panic for the short optional header).
+func TestImagerRefusalGuards(t *testing.T) {
+	for _, arch := range []string{"amd64", "arm64"} {
+		t.Run(arch, func(t *testing.T) {
+			for _, tc := range []struct {
+				name, message string
+				edit          func([]byte) []byte
+			}{
+				{"short optional header", "header counts", func(b []byte) []byte { binary.LittleEndian.PutUint16(b[148:], 16); return b }},
+				{"large optional header", "header counts", oversizedImagerOptionalHeader},
+				{"no sections", "header counts", func(b []byte) []byte { binary.LittleEndian.PutUint16(b[134:], 0); return b }},
+				{"DOS overlaps PE", "bounded DOS/PE", func(b []byte) []byte {
+					copy(b[32:288], b[128:384])
+					binary.LittleEndian.PutUint32(b[60:], 32)
+					return b
+				}},
+				{"headers exceed file", "header size", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[212:], 4096); return b }},
+				{"duplicate section", "unambiguous single-profile", func(b []byte) []byte { return extraImagerSection(b, ".linux") }},
+				{"multiple profiles", "unambiguous single-profile", func(b []byte) []byte { return extraImagerSection(b, ".profile") }},
+				{"string table name", "unambiguous single-profile", func(b []byte) []byte { return extraImagerSection(b, "/42") }},
+				{"raw overlaps headers", "captured payload bytes", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[284:], 480); return b }},
+				{"virtual overlaps headers", "image address range", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[356:], 480); return b }},
+				{"virtual exceeds image", "image address range", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[208:], 0x3100); return b }},
+				{"entry before text", "executable stub", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[168:], 0xfff); return b }},
+				{"entry in file padding", "executable stub", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[168:], 0x100a); return b }},
+				{"entry in zero fill", "executable stub", func(b []byte) []byte {
+					binary.LittleEndian.PutUint32(b[272:], 1024)
+					binary.LittleEndian.PutUint32(b[168:], 0x1200)
+					return b
+				}},
+				{"kernel header too short", "kernel header is too short", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[312:], 16); return b }},
+				{"zero kernel", "kernel architecture", func(b []byte) []byte { clear(b[1024:2048]); return b }},
+				{"wrong kernel architecture", "kernel architecture", func(b []byte) []byte {
+					other := "amd64"
+					if arch == other {
+						other = "arm64"
+					}
+					copy(b[1024:2048], syntheticImager(other)[1024:2048])
+					return b
+				}},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					input := filepath.Join(t.TempDir(), "imager")
+					if err := os.WriteFile(input, tc.edit(syntheticImager(arch)), 0o600); err != nil {
+						t.Fatal(err)
+					}
+					out := filepath.Join(t.TempDir(), "bundle")
+					_, err := BuildImagerBundle(t.Context(), out, imagerRequest(input, arch))
+					assertRegistryCode(t, err, e.CodeVerifyFailed)
+					if !strings.Contains(err.Error(), tc.message) {
+						t.Fatalf("wrong refusal: %v; want %q", err, tc.message)
+					}
+					if _, err := os.Lstat(out); !os.IsNotExist(err) {
+						t.Fatalf("refusal exposed output: %v", err)
+					}
+				})
+			}
+		})
+	}
+}
+
+func extraImagerSection(b []byte, name string) []byte {
+	binary.LittleEndian.PutUint16(b[134:], 4)
+	copy(b[384:], name)
+	return b
+}
+
+// Relocate the existing section table and payload, preserving a valid image
+// apart from the optional-header cap. A truncated file would mask that guard.
+func oversizedImagerOptionalHeader(b []byte) []byte {
+	const extra = 4096
+	raw := make([]byte, len(b)+extra)
+	copy(raw, b[:264])
+	copy(raw[264+extra:], b[264:])
+	binary.LittleEndian.PutUint16(raw[148:], 112+extra)
+	binary.LittleEndian.PutUint32(raw[168:], 0x2000)
+	binary.LittleEndian.PutUint32(raw[208:], 0x5000)
+	binary.LittleEndian.PutUint32(raw[212:], 512+extra)
+	for i := range 3 {
+		offset := 264 + extra + i*40
+		binary.LittleEndian.PutUint32(raw[offset+12:], binary.LittleEndian.Uint32(raw[offset+12:])+extra)
+		binary.LittleEndian.PutUint32(raw[offset+20:], binary.LittleEndian.Uint32(raw[offset+20:])+extra)
+	}
+	return raw
+}
+
+func TestImagerRejectsDistinctExtraMember(t *testing.T) {
+	input := filepath.Join(t.TempDir(), "imager")
+	if err := os.WriteFile(input, syntheticImager("amd64"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	request := imagerRequest(input, "amd64")
+	request.Files = append(request.Files, BinaryFileInput{Name: "other.efi", Path: input, InstallPath: "/efi/other.efi", Mode: 0o644})
+	out := filepath.Join(t.TempDir(), "bundle")
+	_, err := BuildImagerBundle(t.Context(), out, request)
+	assertRegistryCode(t, err, e.CodeInvalidCatalog)
+	if !strings.Contains(err.Error(), "exactly one") {
+		t.Fatalf("wrong refusal: %v", err)
+	}
+	if _, err := os.Lstat(out); !os.IsNotExist(err) {
+		t.Fatalf("refusal exposed output: %v", err)
+	}
+}
+
+func TestImagerPayloadFlagsAreNotABootClaim(t *testing.T) {
+	for _, arch := range []string{"amd64", "arm64"} {
+		t.Run(arch, func(t *testing.T) {
+			raw := syntheticImager(arch)
+			binary.LittleEndian.PutUint32(raw[340:], 0)
+			binary.LittleEndian.PutUint32(raw[380:], 0)
+			input := filepath.Join(t.TempDir(), "imager")
+			if err := os.WriteFile(input, raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := BuildImagerBundle(t.Context(), filepath.Join(t.TempDir(), "bundle"), imagerRequest(input, arch)); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestBinaryBundleBootRequiresImagerConstructor(t *testing.T) {
+	for _, payload := range []string{"valid UKI", "not PE"} {
+		t.Run(payload, func(t *testing.T) {
+			raw := syntheticImager("amd64")
+			if payload == "not PE" {
+				raw = []byte("not executable firmware")
+			}
+			input := filepath.Join(t.TempDir(), "imager")
+			if err := os.WriteFile(input, raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out := filepath.Join(t.TempDir(), "bundle")
+			_, err := BuildBinaryBundle(t.Context(), out, imagerRequest(input, "amd64"))
+			if mockBootBinding {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			assertRegistryCode(t, err, e.CodeInvalidCatalog)
+			if !strings.Contains(err.Error(), "BuildImagerBundle") {
+				t.Fatalf("wrong refusal: %v", err)
+			}
+			if _, err := os.Lstat(out); !os.IsNotExist(err) {
+				t.Fatalf("refusal exposed output: %v", err)
+			}
+		})
 	}
 }

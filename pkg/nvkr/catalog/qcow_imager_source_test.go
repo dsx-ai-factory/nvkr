@@ -27,7 +27,7 @@ func TestQCOWImagerCandidatePreparation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, scenario := range []string{"complete", "missing mkosi pin", "changed parent patch", "changed child patch"} {
+	for _, scenario := range []string{"complete", "missing mkosi pin", "missing ipxe pin", "changed parent patch", "changed child patch"} {
 		t.Run(scenario, func(t *testing.T) {
 			candidate := clonePinLock(lock)
 			files := bytesProvider{}
@@ -43,6 +43,8 @@ func TestQCOWImagerCandidatePreparation(t *testing.T) {
 			switch scenario {
 			case "missing mkosi pin":
 				delete(candidate.Pins, "qcow-imager-mkosi")
+			case "missing ipxe pin":
+				delete(candidate.Pins, "qcow-imager-ipxe")
 			case "changed parent patch":
 				name := sources["qcow-imager"].Patches[0].Name
 				files[name] = append(files[name], '\n')

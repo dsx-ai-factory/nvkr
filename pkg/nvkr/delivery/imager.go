@@ -28,7 +28,7 @@ func BuildImagerBundle(ctx context.Context, out string, request BinaryBundleRequ
 	return buildBinaryBundle(ctx, out, request, inspectImager)
 }
 
-// Read only bounded PE headers; do not ask debug/pe.NewFile to allocate symbol
+// Read only bounded PE and kernel headers; do not ask debug/pe.NewFile to allocate symbol
 // or relocation tables from untrusted counts. The standard library supplies the
 // on-disk COFF/section structures. Payload integrity comes from the held capture.
 func inspectImager(ctx context.Context, file *heldfile.File, arch string) error {
@@ -64,8 +64,6 @@ func inspectImager(ctx context.Context, file *heldfile.File, arch string) error 
 	machine := uint16(pe.IMAGE_FILE_MACHINE_AMD64)
 	if arch == "arm64" {
 		machine = pe.IMAGE_FILE_MACHINE_ARM64
-	} else if arch != "amd64" {
-		return e.New(e.CodeEngineCapability, "imager architecture %q is unsupported", arch)
 	}
 	if string(header[:4]) != "PE\x00\x00" || coff.Machine != machine || coff.Characteristics&pe.IMAGE_FILE_EXECUTABLE_IMAGE == 0 || coff.Characteristics&pe.IMAGE_FILE_DLL != 0 {
 		return e.New(e.CodeVerifyFailed, "imager is not an executable PE image for %s", arch)
@@ -132,11 +130,29 @@ func inspectImager(ctx context.Context, file *heldfile.File, arch string) error 
 			}
 			virtualSpans = append(virtualSpans, virtual)
 		}
-		if name == ".text" && section.Characteristics&pe.IMAGE_SCN_MEM_EXECUTE != 0 && entry >= virtual.start && entry < virtual.start+uint64(section.SizeOfRawData) {
+		if name == ".text" && section.Characteristics&pe.IMAGE_SCN_MEM_EXECUTE != 0 && entry >= virtual.start && entry < virtual.start+uint64(min(section.VirtualSize, section.SizeOfRawData)) {
 			entryExecutable = true
 		}
 		if (name == ".linux" || name == ".initrd") && (section.VirtualSize == 0 || section.VirtualSize > section.SizeOfRawData) {
 			return e.New(e.CodeVerifyFailed, "imager requires a nonempty, file-backed %s section", name)
+		}
+		if name == ".linux" {
+			// Check the embedded kernel independently of the EFI stub. This is
+			// architecture identification, not validation of the whole kernel.
+			offset, magic := uint32(0x202), "HdrS"
+			if arch == "arm64" {
+				offset, magic = 0x38, "ARM\x64"
+			}
+			if section.VirtualSize < offset+uint32(len(magic)) {
+				return e.New(e.CodeVerifyFailed, "imager kernel header is too short for %s", arch)
+			}
+			kernel, err := read(int64(raw.start)+int64(offset), len(magic))
+			if err != nil {
+				return err
+			}
+			if string(kernel) != magic {
+				return e.New(e.CodeVerifyFailed, "imager kernel architecture differs from %s", arch)
+			}
 		}
 	}
 	if !entryExecutable || !seen[".linux"] || !seen[".initrd"] {

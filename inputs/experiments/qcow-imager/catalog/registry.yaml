@@ -7,6 +7,7 @@ metadata:
   name: qcow-imager-candidate
   description: Pinned upstream EFI source preparation; execution remains excluded pending complete package and in-Run runtime closure.
 sources:
+  # Placeholder for the future runtime lock; no producer consumes this Git pin.
   cargo-make:
     repo: https://github.com/sagiegurari/cargo-make.git
     constraint: 0.37.24

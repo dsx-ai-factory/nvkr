@@ -55,8 +55,8 @@ func TestBinaryBootOriginalBinding(t *testing.T) {
 }
 
 func TestBinaryBootConfigBindsProfileWithoutChangingRawBytes(t *testing.T) {
-	// These bytes test signed metadata construction, not PE inspection or boot.
-	raw := []byte("synthetic imager bytes")
+	// Structural inspection precedes signed metadata construction; no boot claim.
+	raw := syntheticImager("amd64")
 	input := filepath.Join(t.TempDir(), "imager")
 	if err := os.WriteFile(input, raw, 0o600); err != nil {
 		t.Fatal(err)
@@ -65,7 +65,7 @@ func TestBinaryBootConfigBindsProfileWithoutChangingRawBytes(t *testing.T) {
 	for _, profile := range []string{"test-profile-v1", "test-profile-v2"} {
 		out := filepath.Join(t.TempDir(), "bundle")
 		binding := &BinaryBootBinding{Member: "qcow-imager.efi", Profile: profile}
-		result, err := BuildBinaryBundle(t.Context(), out, BinaryBundleRequest{OS: "linux", Arch: "amd64", Purpose: "imager-amd64", Boot: binding,
+		result, err := BuildImagerBundle(t.Context(), out, BinaryBundleRequest{OS: "linux", Arch: "amd64", Purpose: "imager-amd64", Boot: binding,
 			Files: []BinaryFileInput{{Name: binding.Member, Path: input, InstallPath: "/efi/imager.efi", Mode: 0o644}}})
 		if err != nil {
 			t.Fatal(err)

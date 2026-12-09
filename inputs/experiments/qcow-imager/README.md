@@ -26,7 +26,19 @@ remain enabled. Its catalog digest therefore differs from the original patch dig
 patch is byte-for-byte unchanged and applies to the independently acquired child before parent assembly.
 Upstream symlink text remains unchanged.
 
-Refresh the Git pins through the owning CLI, with flags before the source name:
+The patch equivalence was checked by applying each patch to separate copies of the two files at
+the pinned upstream revision (`git apply --unidiff-zero` for NVKE's original, ordinary `git apply`
+for the contextual patch), then comparing both resulting files byte-for-byte. The resulting SHA-256
+values are `8f08b8704e06e9b1c0e84c34cd8834487e796c5cf967330fc3004f3602ff0976`
+for `pxe/common_files/disk_imaging.sh` and
+`ab76f3428bdf3f2d0d277e6c90c104ee0837b0cd4de98ee82293f44ce19cf4bf`
+for `pxe/common_files/disk_imaging_test.sh`. This is recorded source-transformation evidence, not
+an automated upstream equivalence gate or execution of either script. Repeat it when refreshing pins.
+
+Refresh the parent and both children together: inspect the new parent tree and set each child pin
+to its exact gitlink commit. `catalog pin` does not check this relationship; mismatched children fail
+only when source acquisition authenticates the parent tree. Verify both patches against the new
+pinned trees as part of every refresh. Use the owning CLI, with flags before the source name:
 
 ```sh
 nvkr catalog pin --catalog inputs/experiments/qcow-imager/catalog \
@@ -48,8 +60,11 @@ package bytes. mkosi's `ToolsTree=default` resolves a second package root. Both 
 repository metadata and exact package inventories before either producer can be enabled.
 
 The upstream Rust channel is `1.97.1`. The wrapper does not pin cargo-make, but the selected
-infra-controller revision's `setup-mkosi-environment` action and root Makefile agree on `0.37.24`.
-The candidate pins that cargo-make source release independently. Its Cargo dependency acquisition
+infra-controller revision's `setup-mkosi-environment` action installs exactly `0.37.24`, while
+`Makefile.toml` specifies only `min_version = "0.37.24"`. The root Makefile does not select a version.
+The independent cargo-make Git pin is a placeholder for the future runtime lock: no component or
+source-preparation declaration consumes it. Upstream acquires a release binary on amd64 and uses
+crates.io on arm64; this Git pin does not authenticate either acquisition. Its Cargo dependency acquisition
 and the Rust distribution bytes still need to be captured in the runtime lock.
 The runtime must be built during the Run from its complete acquisition lock. The producer must then
 build offline with admitted Linux namespace capabilities, without invoking the wrapper's host setup
@@ -57,12 +72,20 @@ or changing host sysctls. The existing in-Run runtime owner is being integrated 
 https://github.com/dsx-ai-factory/nvkr/pull/597.
 
 The original binary bundle must bind the exact `qcow-imager.efi` member, bytes, size, architecture and
-versioned profile. PE/UKI inspection and producer packaging must precede signing; selective extraction
+versioned profile name. The name is an original producer declaration, not a check of the profile's
+behavior or its correspondence to UKI content. PE/UKI inspection and producer packaging must precede
+signing; selective extraction
 does not issue a replacement signature. `delivery.BuildImagerBundle` supplies the capture/inspection/package
-boundary, with synthetic structural tests for both architectures, malformed sections and post-inspection
+boundary; ordinary `BuildBinaryBundle` refuses boot bindings in production. The existing
+`nvkrbootmock` test-only build can still synthesize bindings and establishes no inspection claim.
+The boundary has synthetic structural tests for both architectures, malformed sections and post-inspection
 pathname substitution. It checks the [PE header](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format)
 and a single-profile [UKI layout](https://uapi-group.org/specifications/specs/unified_kernel_image/), requiring
-an initrd for this installer use. It does not execute the stub or validate kernel/initrd behavior. Factory
+an initrd for this installer use. It checks the stub's machine type and the embedded kernel's
+architecture magic (`HdrS` for x86, `ARM\x64` for arm64). The entry point must be within file-backed
+virtual `.text` bytes. Payload section flags are not constrained: UKI payload sections have no
+required flag combination, and structural inspection is not loader acceptance. It does not execute
+the stub or validate the complete kernel, initrd behavior, or profile compatibility. Factory
 selection does not invoke it yet. [NVKE's imager contract](https://github.com/dsx-ai-factory/nvke/issues/2365)
 still owns compatible script arguments and imaging/reboot acceptance. Source preparation establishes
 neither native build acceptance nor boot compatibility, Secure Boot trust or qualified reproduction.
