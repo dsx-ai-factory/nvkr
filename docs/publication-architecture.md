@@ -144,13 +144,14 @@ publication:
 
 The expected bucket owner is a pin sent with every S3 call, not a credential. Author it as the literal above, or
 replace it with `expectedBucketOwnerRef: github:ARTIFACT_BUCKET_OWNER` (exactly one of the two) to keep the
-account ID out of a public repository. Then set the protected workflow variable `ARTIFACT_BUCKET_OWNER` in
+account ID out of a public repository. Then set the protected secret `ARTIFACT_BUCKET_OWNER` in
 `nvkr-release` to the twelve-digit account ID that owns the bucket. The publisher refuses any other value before
-it opens a session. The Plan records the variable name, not the ID, so changing the variable changes the pin
-without a Plan change; protect it like the role variable. Only the generated GitHub publication jobs resolve it.
+it opens a session. The Plan records the secret name, not the ID, so changing the secret changes the pin
+without a Plan change; protect it like the role secret. Only the generated GitHub publication jobs resolve it.
+GitHub masks a secret in logs, so the account ID and role ARN appear as `***` in run output.
 
 Keep the original signing identity, pinned cosign selection and hosted execution settings. Set the protected
-workflow variable `ARTIFACT_PUBLISH_ROLE_ARN` in `nvkr-release` to the operator-provisioned workload role. The publisher obtains
+secret `ARTIFACT_PUBLISH_ROLE_ARN` in `nvkr-release` to the operator-provisioned workload role. The publisher obtains
 a short-lived AWS session from GitHub OIDC; credentials are never authored in the Environment. Configure
 role trust for audience `sts.amazonaws.com`, the exact repository and protected release Environment subject,
 and the default-branch ref. The legacy subject is `repo:OWNER/REPO:environment:nvkr-release`; the immutable
@@ -302,7 +303,7 @@ lists each destination's pinned inventory locator under `bootInventories` in `ru
 
 Operators provide:
 
-- The protected `nvkr-release` variable named by `roleRef`, holding the writer role ARN. Role trust, S3 and
+- The protected `nvkr-release` secret named by `roleRef`, holding the writer role ARN. Role trust, S3 and
   KMS permissions follow [Required S3 copy](#required-s3-copy).
 - The secret named by `serving.credentialRef` when `readerMode: bearer`. It reaches only the two phase jobs
   and is sent to the serving origin, so it must be a dedicated reader secret. Validation refuses any

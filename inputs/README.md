@@ -93,6 +93,21 @@ The [three-output tutorial](../docs/examples/nvke-tutorial/README.md) and
 beside their Definitions. The [module-tags build-only development Environment](../docs/examples/nvke-module-tags/environment-github-dev.yaml)
 remains supported per the migration map. Other authoring and pin-set teaching fixtures remain in `docs/examples/`.
 
+## NVKE hardware E2E plan
+
+The NVKE hardware E2E workflow (`.github/workflows/nvkr-nvke-hardware-e2e.yml`) commits no plan. Its plan job generates
+the validation plan inside the run with `nvkr release validation-plan`, from the Release root the dispatch names,
+authenticated under a qualification policy in `policies/`, using the planners in
+[`testing/planners`](testing/planners/README.md). The plan is a description with no qualification authority, and it
+stays inside the run, because its origins mean something only while it does. The planner names every stream its
+policy lists, and the dispatch's `targets` input selects the ids to run, one leg for each.
+
+The imager bootloaders are not Release outputs. The planners' own inputs declare them, and the plan carries each as
+a `resolved` URL with no payload digest. A dispatch's optional `bootloader-*-url` inputs replace one as a planner
+override, which the plan records with origin `override` and the run summary lists. A dispatch may name a node image manifest under `qualification/` only to cite an `s3-readback`; without one it names
+the publication run that produced the Release, and each node image is fetched over `http-get`.
+`scripts/hardware-e2e-plan.sh` owns the manifest schema.
+
 ## Management-cluster inputs
 
 [ADR-34](../docs/adr/0034-management-cluster-bundle-inputs.md) assigns management recipes and configs to

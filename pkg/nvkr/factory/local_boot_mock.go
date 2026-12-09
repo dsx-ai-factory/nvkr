@@ -42,7 +42,8 @@ func applyLocalBootMock(plan *Plan, options *LocalRunOptions, deps *localRunDeps
 }
 
 // localBootMockBinding names the selected imager's member and profile from the
-// Environment's own boot selection; producers do not emit bindings yet (#516).
+// Environment's own boot selection without inspecting the synthetic imager. The
+// production binding, which inspects the UKI, is bootImagerBinding.
 func localBootMockBinding(plan *Plan, output string) *delivery.BinaryBootBinding {
 	if !localBootMock(plan) || plan.Environment.Publication.BootSelection == nil {
 		return nil

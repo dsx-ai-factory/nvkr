@@ -984,6 +984,116 @@ deadline to Go, which preserves two hours for independent cleanup.
 Trusted source code has sudo and Docker access on the disposable hosted VM.
 Results remain unsigned local diagnostics, outside qualified release acceptance.
 
+#### Repository NVKE hardware E2E adapter outside generated execution
+
+A second authored workflow, dispatch-only, runs NVKE's hardware site-controller suite on real machines. The
+workflow is not generated, uses only generic hosted `ubuntu-24.04` runners, and has no schedule, push or
+producer-release trigger, so nothing takes a
+machine except a person's dispatch. It signs, publishes and tags nothing, uploads nothing to TestGrid, and
+cannot gate an NVKR Release. Its run summary states `qualificationAuthority: "none"`, and the final job fails
+the run unless the summary meets that contract.
+
+The suite runs from an NVKE checkout at the harness commit, against an NVKR validation plan
+(`nvkr.dev/validation-plan/v1`) that the plan job generates inside the run with `nvkr release validation-plan`
+(ADR-32) from the Release the dispatch names, authenticated under the qualification policy the dispatch names. The
+plan is never committed or stored beyond the run. It names the Release and one self-contained target per run, with
+each component's origin (`release`, `declared`, `resolved` or `override`). The planner lists every stream its
+policy names, including streams this workflow holds no credentials for, so the dispatch names the target ids to
+run and the plan job keeps only those; an id the plan does not hold is refused. The workflow runs one leg for each
+kept target, keyed by the target's id. The intake validates the kept plan's shape, requires every release
+reference to be pinned by digest and to name the exact release output, and refuses a release component of another
+version than the dispatch's. The Release authentication belongs to `nvkr`, and no external run has yet exercised
+it from this workflow; the intake's checks are contract-tested only. The dispatch names the subject with two
+required inputs, a full commit and the version tag at it. Each
+target names where its tests come from (`testOrigin`), and the intake refuses a plan whose tests are at another
+commit than the harness commit (the subject's unless the dispatch names another) or at another tag than the
+dispatch's version, and refuses a tag when the harness is not at the subject; that is the plan's own claim checked
+against the dispatch, not proof the Release's artifacts were built from that commit. An `override` is a person's word where nothing in the Release backs
+the value, so it is accepted only on a component that declares or resolves a version or a bootloader URL, never on
+a `release` component or a node image; the substitution record and the run summary list each one by target and
+component. The imager bootloaders are not Release outputs: the planner's own inputs declare them, and the plan
+carries each as a `resolved` URL with no payload digest, so nothing authenticates those bytes until an imager is
+a Release output. A dispatch may name a bootloader URL, which reaches the planner as an override and is recorded
+with origin `override`. The selected plan's raw SHA-256 is recorded in the summary; it is a
+description of the file's bytes, not a typed identity.
+
+Each leg stages what its target names: the controller and capi-provisioned images pulled by digest, nvkectl pulled
+from the plan's Release with `nvkr release pull` using an executable the plan job built once and the legs check
+against its digest, and the node image the plan serves. The plan gives a node image's HTTPS `url` and the
+`payloadDigest` of its bytes, which is the digest of the file served, not the digest in its release reference; the
+URL does not authenticate the bytes, the `payloadDigest` does. The node image manifest names, for each node image,
+how its bytes are checked before any machine is taken: fetched and hashed from the runner (`http-get`), or the
+read-back a publication run recorded (`s3-readback`), which the lane records without fetching and labels as not
+observed by its own run. A dispatch that gives no manifest file has the intake derive one from the plan's own
+Release: each image's source is that Release at the version the plan names, its verification is `http-get`, and the
+dispatch names the publication run that produced the Release. A manifest file is the only way to cite an
+`s3-readback`, and it carries its own producer run. A node image with no named method is refused. A `url` or `sha256` the manifest repeats must
+equal the plan's, or the intake refuses the run. The manifest also names each node image's source. An image whose source is an NVKR release is NVKR-built. An image whose source is another CI run, such as the
+NVKE run that published a release image, is recorded and summarized as not NVKR-built, and the run summary is
+refused if it claims otherwise in either direction. A node image another CI run published at another NVKE version than the subject's is
+refused unless the dispatch allows the skew, and the summary then records it; a release's own node image is at the
+release's version, which is already held to the subject's. The deploy path, the imager EFI and
+the site profiles are NVKE's, and the summary says so. A leg's result is its own stamp, staged record and coverage
+record keyed by target; the lane runs no qualify tool and records no qualify result.
+
+Unlike the nightly, the hardware E2E job holds credentials, scoped to a protected environment with required reviewers:
+the hardware site's API key reaches only the suite's own step, the jump-host secrets only that step and the one that
+redacts its files, and the Teleport join uses a provision token whose allow rule covers this repository. A real run
+starts only from `refs/heads/main` and only as its first attempt: the plan job enforces both and each leg repeats the
+attempt check. Code from the harness commit runs in the legs with those credentials, so every run, a dry run included, first
+requires the dispatch's `subject-version` to be an NVKE tag that names `subject-commit`, and then admits only a
+harness commit that NVKE's main branch holds or that is the subject commit itself. The plan job checks this and each
+leg repeats it. Any other tag is not enough, because NVKE protects only its release tag families. This admits commits by
+where NVKE keeps them: main needs a reviewed change, and the subject's version tag is the one tag the run depends on. A leg's artifacts are named by its target, which
+no other target shares. Legs run one at a time, amd64 before arm64, never fail fast and are never cancelled,
+because a cancelled leg dies before its teardown and leaks its machines.
+
+A dry run joins no Teleport and takes no machine, but it is not credential-free. A job's permissions and
+environment cannot depend on an input, so a dry run's leg still enters the protected environment and waits for its
+approval, holds the permission to request an OIDC token, and reads the environment's variables. The workflow's own steps
+never request that token, but the harness code a leg runs could, which is why a dry run is admitted like a real one.
+It shows that the plan, the staged inputs, the configuration and the specs selected for the stage agree; it runs no
+spec and reaches no hardware site.
+
+Each leg lists the specs its label filter selects with a Ginkgo dry run and requires the real run's JUnit to contain
+every one as passed, run nothing else, and use the same label filter. The dry-run list is checked before any machine
+is taken: it must carry the filter the leg expects, and it must select at least one spec from each group the chosen
+stage needs (provisioning for `provision` and `bootstrap`, provisioning and site checks for `deployment`, and also
+the tenant group for `full`), so a stage cannot pass by selecting nothing that exercises it. At `full` every
+selected spec must have passed and a skipped one is a shortfall. Below `full` the suite stops by design, so the
+check requires no failure and at least one selected spec passed, and the record says it is not complete. The run
+summary records, per leg, the selected and passed counts in total and per group, and its contract is refused if the
+groups do not add up to the totals, if a group the stage needs was not selected, or if a `full` leg did not pass
+everything it selected. This is a coverage check on a report; it does not judge a spec or prove anything about the
+hardware. Which specs the suite registers at each stage is read from the pinned NVKE harness source, not exercised
+by a recorded run.
+
+A third authored workflow, dispatch-only, stands in for NVKR's own boot-asset publication. It pulls one disk output
+of an NVKR release by exact digest, requires a plain qcow2 of the declared architecture, copies it in a protected
+environment that holds the object-store role to ADR-20's content-addressed key, `<prefix>/blobs/sha256/<SHA-256>` under a prefix that begins `nvkr-packages/`, reads the object back from the
+store with credentials and hashes it, and leaves an unsigned record naming the entry an outputs manifest cites. A
+real publication starts only from `refs/heads/main`, and the release must be in NVKR's own repository namespace, `ghcr.io/dsx-ai-factory/nvkr/`, with no dot segments, because the
+pull verifies no signature or policy and the namespace is what ties the bytes to NVKR (the organization's other repositories also write
+packages under `ghcr.io/dsx-ai-factory/`, so the whole organization is not enough, and the namespace is unverified provenance, not a signature); the pull runs without the
+object-store session or token request the job holds. A later attempt is allowed because the key holds the digest, so
+the publisher never writes over a differing object, and each attempt uploads its record under its own artifact
+name. That is the publisher's own check and then upload, not a condition the bucket enforces: another writer with access
+to the bucket can replace the object afterwards, so a record describes what the object read back as, and not what the
+imager will fetch. An upload that does not read back is removed so a retry is not refused at it. The version the
+dispatcher types is a label, not proof. The dry run is a separate job with no environment, no object-store role and no token permission, so it
+checks the pull, the image and the record without credentials. It signs, verifies and gates nothing, and its record states
+`qualificationAuthority: "none"`. The hardware E2E workflow does not look up the publication run a manifest cites, so the
+citation is a description.
+
+Deferred: serving boot assets through NVKR's own publication (the selective boot-asset contract in ADR-20),
+binding an NVKR-built artifact to the NVKE commit it was built from, generating the validation plan from an authenticated
+Release (`nvkr validate --plan`), authenticating the publication run an outputs
+manifest cites, any automatic trigger, and any use of a result to gate a Release. The node image's HTTPS host is
+operated outside NVKR; neither a fetch from a runner nor a recorded read-back shows that the hardware site's network or imager
+can use it.
+
+Status. No hardware run of this workflow is recorded, so provisioning, bootstrap, deployment, the tenant subtree and the leg-evidence flow are contract-tested only, and no GHCR pull of the controller or capi-provisioned image, and no `nvkr release pull` of nvkectl from the executable the plan job builds, has run in CI. No validation plan or node image manifest is committed, so no dispatch can run yet. The plan is written by a person until `nvkr validate --plan` generates it, and nothing authenticates the Release it names: the intake checks shape, pins and versions, and the plan's `testOrigin` is compared with the harness commit and the dispatch's `subject-version`, which is the plan's claim and not proof of what the Release's artifacts were built from. An `override` is a person's word and is only listed. The plan digest the summary records is the raw SHA-256 of the file's bytes, not a typed identity, and a target's optional `planDigest` is checked for shape only, not recomputed. The lane cannot tell that a release component was built for the dispatched subject beyond its version string, and node images carry `source.version`, which is compared with the plan's node image version and the subject's. The publisher's prefix is `nvkr-packages/os-image` and its key is `<prefix>/blobs/sha256/<hex>`, the content-addressed path of ADR-20 that the validation planner assumes, with no file suffix; whether the imager boots an image from a URL without `.qcow2` is not established. A plan's node image `url` is `<cdn>/nvkr-packages/os-image/blobs/sha256/<hex>` only when the object store root in `S3_PUBLISH_S3_URI` has no path (the publisher puts the root in the key and the CDN host in front of it, and the planner adds no root). No recorded run serves a node image at the plan's `url`, and whether the `s3-publish` environment's root is empty is not established. When `harness-commit` is not `subject-commit`, the harness's suite and release policy come from the harness commit, not the subject's. NVKE v0.23.0 as the subject under the beta.12 harness has not been tried on hardware. The harness-commit and subject-tag admission is checked from a plain `git merge-base` and tag lookup, exercised against a scratch repository and the contract tests, and has not run on a hosted runner. Real runs need the `nvke-hardware-e2e` environment with reviewers, a Teleport provision token whose allow rule covers this repository, the hardware site's variables and secrets, `QUALIFY_E2E_NGC_ORG`, a producer run, and read access to the producer's packages. A dry run of the hardware workflow is not credential-free: its leg still enters the protected environment and waits for approval, holds the permission to request an OIDC token that the workflow's own steps never request, and reads the environment's variables, because a job's permissions and environment cannot depend on an input; only the publisher's dry run is isolated. A dry run never reaches the summary job, so the run summary is exercised by the offline contract tests alone. Which specs the suite registers at each stage (site checks from `deployment`, tenant specs only at `full`) and what NVKE's withholding step removes from the run files were read from NVKE source, the second from a local checkout rather than the pinned harness commit, and neither is exercised by a recorded run. The lane informs and gates nothing, is not a qualified or pipeline-attested claim, and does not bind NVKR-built artifacts to the subject commit. The operating system a target names is the plan's `ubuntu` capability; the contract tests use Ubuntu 24.04 and a pass says nothing about another release. A node image another CI run published, such as NVKE's own release image, is recorded as not NVKR-built, and no recorded run exercises a node image NVKR built. No publication run is recorded: the `s3-publish` environment and its variables, the AWS role with object access under the prefix, `s3:ListBucket` and `s3:DeleteObject` limited to the prefix (the publisher removes an upload that did not read back, and without the delete grant a retry is refused at that object), read access to the release's package, and whether the HTTPS host serves each key at the URL the record assumes are not established. The lane does not authenticate the publication run an `s3-readback` entry cites, so the citation is a description. Node images are served from a host outside NVKR; the formal route is the [selective boot-asset contract](object-store-publication.md#selective-boot-asset-publication). The node image check's HTTPS transport has run only against loopback servers in tests, so no recorded run has fetched a real image with it. Whether the hardware site's network and imager can fetch and trust a given image URL, and whether `docker save --platform` works on the runner's Docker, are not established. The matrix runs amd64 before arm64 with `max-parallel: 1`, which is GitHub's expansion order and not a scheduling guarantee; the summary records the order the legs started in
+
 ### 4. Runner provenance and conditional self-hosting bootstrap
 
 - Qualified execution requires the exact runner bytes that execute from-source nodes to be measured and

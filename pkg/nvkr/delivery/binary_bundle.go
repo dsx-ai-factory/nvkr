@@ -44,6 +44,12 @@ type capturedBinary struct {
 // binary-bundle artifact. It captures every source through an immutable held-file
 // capability before the output directory becomes visible.
 func BuildBinaryBundle(ctx context.Context, out string, request BinaryBundleRequest) (Result, error) {
+	return buildBinaryBundle(ctx, out, request, nil)
+}
+
+func buildBinaryBundle(ctx context.Context, out string, request BinaryBundleRequest,
+	inspect func(context.Context, *heldfile.File, string) error,
+) (Result, error) {
 	if err := deliveryContext(ctx); err != nil {
 		return Result{}, err
 	}
@@ -85,6 +91,11 @@ func BuildBinaryBundle(ctx context.Context, out string, request BinaryBundleRequ
 			return Result{}, classifyContext(ctx, e.Wrap(e.CodeVerifyFailed, err, "capturing binary bundle file %q", input.Name))
 		}
 		captures = append(captures, capturedBinary{input: input, file: held})
+		if inspect != nil {
+			if err := inspect(ctx, held, request.Arch); err != nil {
+				return Result{}, err
+			}
+		}
 		bundle.Entries = append(bundle.Entries, BinaryEntry{Name: input.Name, InstallPath: input.InstallPath,
 			Mode: input.Mode, SHA256: held.Digest(), Size: held.Size()})
 	}

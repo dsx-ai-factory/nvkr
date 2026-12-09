@@ -102,6 +102,172 @@ read. `ci-test-summary.jq` summarizes the retained Go JSON events. Partition, co
 small offline Go composition contracts run with `make test-ci-tools`; the Go fixture exercises every
 matrix entry without rebuilding the product suite.
 
+## NVKE hardware E2E
+
+The [NVKE hardware E2E](../.github/workflows/nvkr-nvke-hardware-e2e.yml) workflow calls these scripts and the
+`internal/hwe2e` command. Their contract tests (the Go tests in `internal/cicontract` and `internal/hwe2e`, which run in
+`make test`) replace every external dependency (the hardware site, a registry, an object store, the container engine)
+with a stand-in, so they show what the scripts and checks do with the inputs the stand-ins give them. Whether the real
+services behave as the stand-ins do is a question only a recorded run answers;
+[ADR-18](../docs/adr/0018-pipeline-ir-and-ci-adapter-emission.md) states the status of the hardware workflow and which runs exist.
+
+### How a run flows
+
+A person dispatches the workflow with the NVKE commit, the version tag at it, the Release root to plan against, the
+qualification policy that authenticates it, the plan target ids to run, the publication run that produced the
+Release (or a node image manifest) and the stage. The plan job generates the plan inside the run with
+`nvkr release validation-plan`: the Release it describes and one target per stream the planners' policy names. The
+plan is never committed. Each target names where its tests come from, its components (each with an origin of
+`release`, `declared`, `resolved` or `override`) and, for each node image, the `url` it is served at and the
+`payloadDigest` of its bytes. The imager bootloaders are not Release outputs: the planner's own inputs declare them,
+and the optional `bootloader-*-url` inputs replace one with a planner override. The node image publisher workflow
+puts an image at the node image url, under a key that holds its SHA-256.
+
+```mermaid
+flowchart TD
+    REL[("Release root<br/>and qualification policy")]
+    MAN[("Optional node image manifest<br/>or the publication run id")]
+    PUB["Node image publisher workflow<br/>copies the image to the object store"]
+    CDN[("Node image served at the plan's url")]
+    PUB --> CDN
+
+    DISPATCH(["Person dispatches<br/>subject commit, version, release, targets, stage"])
+    REL --> DISPATCH
+    MAN --> DISPATCH
+
+    subgraph J1["Job 1: plan the run (no secrets)"]
+        A1["Admit the dispatch<br/>real run only from main, first attempt"]
+        A2["Check out NVKE's tests at the subject commit"]
+        A3["Build nvkr once and keep its digest"]
+        A3b["nvkr release validation-plan<br/>authenticates the Release and plans every stream"]
+        A3c["Keep only the targets the dispatch names"]
+        A4["Intake checks the plan and the manifest"]
+        A5["Write the plan copy, the harness view<br/>and the substitution record"]
+        A6["Build the matrix: one leg per target"]
+        A1 --> A2 --> A3 --> A3b --> A3c --> A4 --> A5 --> A6
+    end
+    DISPATCH --> J1
+    A4 -. "coded error, no output" .-> STOP(["Run stops"])
+
+    subgraph J2["Job 2: check the node images"]
+        B1["Fetch the image and hash it against the plan's payloadDigest<br/>(http-get)"]
+        B2["Or record the publisher's read-back<br/>marked as not observed by this run<br/>(s3-readback)"]
+    end
+    J1 --> J2
+    CDN -.-> B1
+
+    subgraph J3["Job 3: one hardware leg per target, one at a time"]
+        C0["Protected environment approved by a person"]
+        C1["Stage inputs: controller and capi-provisioned by digest,<br/>nvkectl with nvkr release pull"]
+        C2["List the specs the stage should run<br/>before any machine is taken"]
+        C3["Join Teleport, take machines, run NVKE's suite, tear down<br/>(not on a dry run)"]
+        C4["Check the results against the list"]
+        C5["Write the leg's stamp, staged record and coverage record"]
+        C0 --> C1 --> C2 --> C3 --> C4 --> C5
+    end
+    J2 --> J3
+
+    subgraph J4["Job 4: record and check the summary"]
+        D1["Collect the legs into one summary"]
+        D2["Assert the summary contract"]
+        D1 --> D2
+    end
+    J3 --> J4
+    D2 --> DONE(["Summary uploaded<br/>nothing signed, published or gated"])
+```
+
+Job 1 takes no repository secret: it reads the Release with the run's own token, limited to reading packages. Its intake script refuses, with a stable `NVKR-E-*` code and no partial output, a plan that has
+other components than the suite is given, a release reference that is not pinned by digest, a release component of
+another version than the dispatch's, tests that come from another commit or tag, an `override` on a release component or
+a node image, or a manifest that disagrees with the plan. It writes the plan byte for byte, the targets in the shape
+NVKE's harness reads, and a record of what was substituted, which lists every override.
+
+Job 2 makes sure each node image is there and has the right bytes before any machine is taken. The `url` only says where
+to look; the `payloadDigest` is what authenticates the bytes.
+
+Job 3 is the only job that holds credentials. A leg is never cancelled, because a cancelled leg dies before its
+teardown and leaks its machines.
+
+Job 4 writes one summary and asserts its contract: `qualificationAuthority` is `"none"`, the plan's digest, the
+pulled digests, which node images are NVKR-built, any skew and any override are recorded, and a read-back is never
+recorded as observed by the run. A pass shows that the plan is well formed, the pins hold, the images match their
+digests and the selected specs ran. It does not show that the Release was built from the named commit, and it
+qualifies and gates nothing.
+
+`internal/hwe2e` is one Go command with three subcommands, `check-junit`, `check-node-image` and
+`publish-node-image`. Both workflows build it from the checkout with the repository's pinned Go toolchain
+(`go build -trimpath -o hwe2e ./internal/hwe2e`) and run the binary; no interpreter is involved. `hwe2e SUBCOMMAND -h`
+prints a subcommand's arguments, and each source file's header comment states its exit codes.
+
+`hardware-e2e-select.sh PLAN TARGET_IDS OUT` keeps the targets the dispatch names from the generated plan. The
+planner lists every stream its policy names, including streams the workflow holds no credentials for, so a dispatch
+names the ids to run. The script refuses an empty or duplicated list and an id the plan does not hold (exit 41, with
+the ids it holds), and every kept target has the content the planner produced.
+
+`hardware-e2e-plan.sh [--allow-node-image-version-skew] [--harness-commit COMMIT] [--producer-run-id ID] --subject-commit COMMIT --subject-version VERSION PLAN OUTPUTS OUT`
+is the intake for the plan job. `PLAN` is an NVKR validation plan (`nvkr.dev/validation-plan/v1`), here the selected
+plan: the release it
+describes and one self-contained target per run, each with its suite, test environment, capabilities and components.
+Each target also names where its tests come from (`testOrigin`: repo, a full commit, an optional tag and tree hash).
+Each component carries an origin (`release`, `declared`, `resolved` or `override`), and the script accepts exactly the
+components the suite is given and refuses any other (exit 13). A node image is a `release` component with a version, a
+digest-pinned reference, an HTTPS `url` and the `payloadDigest` of the served bytes, the same in every target. The `url` is a content-addressed
+path with no file suffix: it ends `/blobs/sha256/` and the hex of that `payloadDigest` (ADR-20's serving path).
+An `override` is accepted only on a declared or resolved version or a bootloader URL, never on a release component
+or a node image. A release component's reference must be pinned by digest and name the
+exact release output in the repository the plan's release sits in, and its version must be the dispatch's version
+(exit 22); a missing component or node image is exit 41 and an unpinned reference exit 49. Every target's `testOrigin` must be at the harness commit (the subject's unless `--harness-commit` names
+another) and, when it names a tag, the dispatch's version, which only a harness at the subject can carry (exit 22), and the tag may carry a monorepo module prefix. A release component may carry the `payloadDigest` the planner records, and `kube`
+and `cni-ovn` may be `resolved`. `OUTPUTS` is the node image manifest, or `-` with `--producer-run-id ID` for the images the plan's own
+release published and the lane fetches (the script derives one entry per image: source `nvkr-release` at the plan's version,
+verification `http-get`). A manifest file is the only way to cite an `s3-readback`, and it is refused beside `--producer-run-id`. A manifest is narrowed to
+the two node image entries: a source and a named verification, plus a `url` and `sha256` that are optional and must
+equal the plan's `url` and `payloadDigest` when given (exit 49) (`http-get`, or `s3-readback` citing the publication run and what it read back). The source is
+`nvkr-release` (an NVKR release digest, which must be the plan's release) or `ci-run` (another CI run's HTTPS URL, such
+as the NVKE run that published a release image), and only the first is NVKR-built. A node image another CI run
+published at another NVKE version than the subject's is refused unless `--allow-node-image-version-skew` is given; a
+release's own image is at the release's version, which the plan check already holds to the subject's. The script writes `plan.json`
+(the plan byte for byte), `harness-plan.json` (the targets in the shape NVKE's harness reads, derived and read by
+nothing else) and `substitutions.json` (the subject, the plan's SHA-256, whether a node image is skewed, the overrides by target and
+component, and each node image's reference beside the plan's URL and payload SHA-256, its source and verification) into a fresh `OUT`. Failures carry the stable
+`NVKR-E-*` codes and leave no partial output. The plan is a description: the plan job's `nvkr release validation-plan`
+authenticates the release, and this script does not.
+
+- `hardware-e2e-matrix.sh HARNESS_SCRIPT HARNESS_PLAN PLAN` builds the matrix with NVKE's own `matrix` step on the
+  derived plan and admits only streams of the harness's `forge` provider, amd64 before arm64. It adds the `target` each
+  stream runs and a `slug` that names its artifacts, and refuses a stream that matches no single target (by combination,
+  stream and architecture) and a target no stream matches, so nothing the plan names
+  is silently left out and nothing it does not name runs.
+- `hwe2e check-node-image` checks a node image by the method its output names. With `--url` and `--sha256` it
+  fetches the URL the way the hardware site's imager will (anonymous GET, no redirects, streamed SHA-256, qcow2 header) and
+  records what the URL served. With `--substitutions` it takes the URL, SHA-256 and `s3-readback` verification from
+  `substitutions.json`, fetches nothing and records the read-back as not observed by this run.
+- `hwe2e publish-node-image` pulls one disk output of an NVKR release by exact digest (the release must be in
+  `ghcr.io/dsx-ai-factory/nvkr/` with no dot segments, because the pull verifies no signature, and the pull runs without the AWS credentials),
+  checks it is a plain qcow2, copies it to `<prefix>/blobs/sha256/<SHA-256>` with a prefix that begins `nvkr-packages/` (never over a differing object, which is this
+  command's check and not the bucket's; an upload that does not read back is removed), reads it back from the object store with credentials and writes
+  the record, with the outputs-manifest entry, that the
+  [publication workflow](../.github/workflows/nvkr-nvke-node-image-publish.yml) uploads. The declared architecture is
+  required and the image must declare a positive virtual size. Its tests replace the pull and the object store with
+  fake executables, run as real child processes, so the streaming, the deadlines and the exit handling are the code that
+  ships.
+- `hardware-e2e-stage-inputs.sh` stages one target: it pulls the controller and capi-provisioned images by the digests the
+  target names, pulls nvkectl from the plan's release with `nvkr release pull`, retags the images under a `localhost/`
+  name and saves the archives the suite loads onto the node. It records what it pulled by digest, and records the node
+  image as not NVKR-built unless the substitution record shows an NVKR release as its source for that architecture.
+- `hwe2e check-junit` compares a run's JUnit with the specs a Ginkgo dry run selected. The dry run must carry
+  the leg's label filter and select a spec from each group the stage registers (site checks from `deployment`, tenant
+  specs at `full`); `--dry-only` checks that before any machine is taken. At `full` every selected spec must pass; below
+  it the check requires no failure and at least one pass and records that it is not complete.
+- `hardware-e2e-summary.sh` stamps each leg with its target, writes the run summary and asserts its contract, including
+  `qualificationAuthority: "none"`, that a node image is named as not NVKR-built unless it is an NVKR release, and that
+  the plan, matrix, substitution record, staged records and node-image checks name the same targets, digests and URLs.
+  A leg's result is its own stamp, staged record and coverage, keyed by target; the lane runs no qualify tool. Each leg's
+  coverage counts must agree with its stage.
+
+Each script's header states its arguments and exit codes. The `hwe2e` tests are ordinary Go tests and run in
+`make test`.
+
 ## CLI artifact validation baseline
 
 ```sh
