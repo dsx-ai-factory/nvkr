@@ -148,10 +148,11 @@ func (c *preparedSourceCache) materialize(n ir.Node, opts RunOptions) (*material
 	if receipt.Schema != sourceReceiptSchema || receipt.Commit != n.SourceCommit || receipt.TreeHash != n.SourceTreeHash || receipt.VendorSpecDigest != n.VendorSpecDigest || receipt.SourcePreparationDigest != n.SourcePreparationDigest {
 		return nil, e.New(e.CodeBuildFailed, "build %q source receipt does not match its pinned source declaration", n.Component)
 	}
-	paths, err := buildSourceOmissions(opts.ctx(), n, src, receipt)
+	admission, err := admitBuildSource(opts.ctx(), n, src, receipt)
 	if err != nil {
 		return nil, err
 	}
+	paths := admission.paths
 	key, err := preparedSourceKey(n, paths, receipt.ClosureDigest)
 	if err != nil {
 		return nil, err
@@ -476,14 +477,15 @@ func materializeSourceUncached(n ir.Node, opts RunOptions) (*materializedSource,
 	if receipt.Schema != sourceReceiptSchema || receipt.Commit != n.SourceCommit || receipt.TreeHash != n.SourceTreeHash || receipt.VendorSpecDigest != n.VendorSpecDigest || receipt.SourcePreparationDigest != n.SourcePreparationDigest {
 		return nil, e.New(e.CodeBuildFailed, "build %q source receipt does not match its pinned source declaration", n.Component)
 	}
-	ignored, err := buildSourceOmissions(opts.ctx(), n, src, receipt)
+	admission, err := admitBuildSource(opts.ctx(), n, src, receipt)
 	if err != nil {
 		return nil, err
 	}
+	ignored := admission.paths
 	phaseStarted := time.Now()
 	var current string
-	if n.SourcePreparationDigest != "" {
-		current, err = sourceTreeDigestAdmittedContext(opts.ctx(), src, nil)
+	if n.SourcePreparationDigest != "" || admission.metadataReconstructed {
+		current, err = sourceTreeDigestAdmittedContext(opts.ctx(), src, ignored)
 	} else {
 		current, err = sourceTreeDigestContext(opts.ctx(), src, ignored)
 	}
@@ -513,8 +515,8 @@ func materializeSourceUncached(n ir.Node, opts RunOptions) (*materializedSource,
 	cleanup := func() { _ = os.RemoveAll(dir) }
 	epoch := envEpoch(n.Env)
 	phaseStarted = time.Now()
-	if n.SourcePreparationDigest != "" {
-		err = copySourceTreeAdmittedContext(opts.ctx(), src, dir, epoch, nil)
+	if n.SourcePreparationDigest != "" || admission.metadataReconstructed {
+		err = copySourceTreeAdmittedContext(opts.ctx(), src, dir, epoch, ignored)
 	} else {
 		err = copySourceTreeContext(opts.ctx(), src, dir, epoch, ignored)
 	}
