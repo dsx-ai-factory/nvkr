@@ -1,6 +1,6 @@
 # Cluster observation and artifact attribution
 
-**Status:** proposed design; comparison and operator command are not implemented or accepted; no standalone collector or live acceptance.
+**Status:** partial implementation: snapshot import, bounded live reads, comparison library and private descriptive serialization exist. Comparison acceptance remains pending. The operator command and further AICR integration remain proposed; no standalone command or live acceptance.
 
 **Updated:** 2026-11-03
 
@@ -98,7 +98,7 @@ cannot substitute for either identity; unsupported or ambiguous forms remain unv
 
 Fact parsing extracts a named digest from imageIDs with no scheme or with `docker-pullable://`,
 `containerd://`, `cri-o://` or `docker://`; a bare digest is a local config ID and leaves `Digest` empty.
-The proposed observation comparison admits only named references with no scheme or `docker-pullable://`,
+The implemented observation comparison admits only named references with no scheme or `docker-pullable://`,
 as does unchanged `validate`. Other forms remain facts, not comparable identity. A named digest whose kind
 cannot be established from authenticated known manifests or indexes is unverified. An expected platform is
 a constraint on the observed node platform, never a substitute for it. A conflict is mismatched; a missing
@@ -177,7 +177,12 @@ must come from the caller independently of the capture. Object inventory, absenc
 local timestamps are observation-source claims, not proof against a dishonest reporter, compromised
 API/server or replay. Reporter-asserted provenance is separate from coverage: undocumented or
 unknown required capture scope cannot yield `not observed` or an overall match. An imported
-snapshot remains unverified for target identity and cannot produce an overall match. Extending
+snapshot remains unverified for target identity and cannot produce an overall match, even when an SDK
+caller supplies scope, a UID or live-looking metadata. Only the live collector issues the private provenance
+marker, which serialization does not retain. Confirmed artifact mismatches remain mismatched overall.
+Placement counts use distinct Pod UIDs, so multiple containers in one Pod cannot supply extra replicas.
+A complete live capture with only non-applicable outputs and no expected UID reports explicitly
+non-applicable overall. Extending
 the reviewed projection with a target UID field is a proposed follow-up. A documented import
 covering every frozen requirement without relevant gaps may report per-requirement matches with
 `reporter-asserted` prominently displayed. This is a descriptive claim relative to the reporter, not authenticated
@@ -227,9 +232,10 @@ proof that it omitted nothing.
 
 Evaluate each frozen requirement against its relevant list scope, node identities, omissions and gaps.
 Only a successful relevant read can establish absence. A failed namespace does not erase a successful
-read in another, but the capture remains incomplete. Count distinct instances per placement; overlapping
-selectors produce an ambiguous, unverified join, and surplus at one placement cannot fill another's
-shortfall. Each selected output is mapped, explicitly non-applicable or unverified. A wrong independently
+read in another, but the capture remains incomplete. Count distinct Pod UIDs per placement; selected
+containers in the same Pod contribute one replica. Overlapping selectors produce an ambiguous,
+unverified join, and surplus at one placement cannot fill another's shortfall. Each selected output is
+mapped, explicitly non-applicable or unverified. For live collector evidence, a wrong independently
 supplied target UID is mismatched; a missing required UID is unverified. The report identifies the exact
 selected subject and digest domain separately from installation attribution and runtime measurement,
 including an index, expected child and whether the child was measured when applicable.
@@ -254,10 +260,11 @@ and raw API warning text. They retain permitted partial facts and gaps on a coll
 A completed descriptive diagnostic exits zero, including for mismatched or unverified outcomes. Admission
 and collection failures exit nonzero with their ADR-03 code. Invalid request/profile admission uses `usage`;
 an invalid or unauthenticated baseline receipt uses `unverified-ref`, while lifecycle verification retains
-its specific trust codes. HTTP 401/403, HTTP 404 and exhausted byte/page/request budgets use the proposed
+its specific trust codes. HTTP 401/403, HTTP 404 and exhausted byte/page/request budgets use the implemented
 `observation-denied`, `observation-not-found` and `observation-budget-exceeded` codes respectively.
-Non-retryable causes take precedence over `unavailable` or `timeout`. The command and both output forms
-are proposed and not implemented; they are unsigned lane-none diagnostics, not a public protocol or gate.
+Non-retryable causes take precedence over `unavailable` or `timeout`; ADR-03 policy ratification remains open.
+The command remains proposed and unimplemented. The library implements both comparison output forms and
+private directory export as unsigned lane-none diagnostics, not a public protocol or gate.
 
 ## Worked examples
 
@@ -333,17 +340,21 @@ observed:
   podUID: <observed-Pod-UID>
   nodeUID: <observed-node-UID>
   requestedImage: registry.example/nvke-controller@sha256:<index-I>
-  rawImageID: docker-pullable://registry.example/nvke-controller@sha256:<native-B>
-  digestKind: native-manifest
+  rawImageID: docker-pullable://registry.example/nvke-controller@sha256:<digest-B>
+  digestKind: unknown
 comparison:
-  outcome: mismatched
-  reason: Native manifest B differs from selected native manifest A
+  outcome: unverified
+  reason: Digest B has no authenticated manifest-kind evidence
 ```
 
 The comparison owner consumes a receipt from existing lifecycle owners for the selected output/platform;
 it does not authenticate a reporter-supplied digest. Preserve the original runtime imageID. An unsupported
-runtime digest kind leaves identity unverified. The requested index I in this example does not mask the
-observed wrong native child B. For a supported runtime imageID naming index I itself, the comparison instead
+runtime digest kind leaves identity unverified. Live API reads do not read registries and leave the observed
+digest kind unknown. In this example B is absent from the authenticated baseline, so its difference from A
+alone cannot establish a native-manifest mismatch. If B were identified as a native manifest by the
+authenticated selected baseline (for example, as I's child for another platform), comparison would report
+`mismatched`; the requested index I would not mask that wrong native child. For a supported runtime imageID
+naming index I itself, the comparison instead
 reports `matched` with identity level `index`, expected child A, and native-child measurement unavailable.
 That is an index-level identity observation, not a claim that config, index and native digests are interchangeable.
 A matching image manifest still does not measure writable
@@ -392,17 +403,16 @@ unimplemented. No live acceptance is established by this design or its examples.
 
 ## Follow-ups and ownership
 
-The proposed `pkg/nvkr/observation` module owns request/profile admission, the frozen scope, the live read client,
-the AICR adapter, observation records, comparison outcomes/coverage and descriptive serialization. `conformance`
+The implemented `pkg/nvkr/observation` module owns request/profile admission, the frozen scope, the live read client,
+observation records, comparison outcomes/coverage and descriptive serialization; the AICR adapter remains proposed. `conformance`
 owns the shared pure OCI classification and its unchanged strict execution gate. `lifecycle` authenticates optional
 artifact baselines. CLI and admitted SDK routes delegate. The cached AICR route is one-shot CLI only until the upstream
 client-lifetime boundary supports long-lived callers. Deployment owners retain placement and installation records.
 
-Before implementation, assign named deciders and review the ADR-17 package map, ADR-18 host admission, pinned AICR dependency,
+Before the remaining AICR integration, assign named deciders and review the ADR-17 package map, ADR-18 host admission, pinned AICR dependency,
 shared client/kubeconfig admission, log and field controls, namespace/Secret access and host/package provider.
-These are proposed owners and refactors, not existing exported APIs. The proposed command and private
-descriptive output need merge and decider sign-off by `njhensley` before comparison or command implementation.
-Before comparison implementation,
-inspect the lifecycle receipt API, multi-platform and non-OCI representations and Verification Policy flags.
-Live wiring requires the merged, reviewed live collection and shared static kubeconfig admission owners.
+The comparison library uses the lifecycle receipt API, shared pure OCI classifier, bounded live collection
+and shared static kubeconfig admission owners. Non-OCI installation joins and import capture-scope inputs
+remain proposed follow-ups. The proposed command still requires decider sign-off by `njhensley` before
+implementation; the implemented library does not admit that command.
 No signer, test adapter, verdict protocol or qualification handoff is added.
