@@ -6,6 +6,7 @@ package toolchainmaintenance
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -26,6 +27,8 @@ func TestPreparationInputs(t *testing.T) {
 		{"root checkout attributes", ".gitattributes", "*.txt text eol=crlf\n", false},
 		{"ancestor checkout attributes", "pkg/.gitattributes", "*.txt text eol=crlf\n", false},
 		{"unchanged", "", "", true},
+		{"mirror environment", "", "", true},
+		{"mirror secret", "", "", true},
 		{"unrelated package", "pkg/unrelated/file.go", "package unrelated\nconst Value = 2\n", true},
 		{"closure package", "pkg/helper/helper.go", "package helper\nconst Value = 2\n", false},
 		{"embedded asset", "pkg/helper/data/value.txt", "changed", false},
@@ -85,6 +88,23 @@ func TestPreparationInputs(t *testing.T) {
 				write(tc.path, tc.content)
 				git("add", ".")
 				git("-c", "commit.gpgsign=false", "commit", "-qm", "head")
+			}
+			if strings.HasPrefix(tc.name, "mirror ") {
+				before, err := inspectorInputs(t.Context(), root, source)
+				if err != nil {
+					t.Fatal(err)
+				}
+				switch tc.name {
+				case "mirror environment":
+					t.Setenv("NVKR_UBUNTU_SNAPSHOT_BASE_URL", "https://mirror.example/synthetic-path")
+				case "mirror secret":
+					// An untracked secret carrier cannot become a committed build input.
+					write("nvkr_ubuntu_snapshot_base", "https://mirror.example/synthetic-path")
+				}
+				after, err := inspectorInputs(t.Context(), root, source)
+				if err != nil || !slices.Equal(before, after) {
+					t.Fatalf("mirror transport changed measured closure: %v", err)
+				}
 			}
 			err := checkPreparationInputs(t.Context(), root, source)
 			if tc.allowed {

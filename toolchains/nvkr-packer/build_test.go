@@ -33,6 +33,13 @@ func toolchainFixtureDir(t *testing.T, root string) string {
 	if err := os.MkdirAll(here, 0700); err != nil {
 		t.Fatal(err)
 	}
+	helper, err := os.ReadFile("ubuntu-sources.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(here, "ubuntu-sources.sh"), helper, 0600); err != nil {
+		t.Fatal(err)
+	}
 	return here
 }
 
@@ -265,10 +272,14 @@ func TestToolchainDockerExportAndLoad(t *testing.T) {
 		loadExit     string
 		wantError    bool
 		localInputs  bool
+		mirror       bool
+		archive      bool
 		nightly      bool
 		emptyArchive bool
 		wantExit     int
 	}{
+		{name: "snapshot mirror stays a secret", buildExit: "0", loadExit: "0", mirror: true},
+		{name: "archive mode is explicit diagnostic", buildExit: "0", loadExit: "0", archive: true},
 		{name: "archive loaded before validation", buildExit: "0", loadExit: "0"},
 		{name: "nightly Packer and plugin reach build and smoke", buildExit: "0", loadExit: "0", nightly: true},
 		{name: "local archives and build CA", buildExit: "0", loadExit: "0", localInputs: true},
@@ -315,6 +326,9 @@ esac
 			defer cancel()
 			arch := runtime.GOARCH
 			args := []string{"build.sh", "--arch", arch}
+			if tc.archive {
+				args = append(args, "--diagnostic-local")
+			}
 			if tc.nightly {
 				arch = "amd64"
 				args = []string{"build.sh", "--arch", arch, "--nightly", "--diagnostic-local"}
@@ -330,6 +344,13 @@ esac
 				"PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
 				"NVKR_BUILD_ARCHIVES=", "NVKR_BUILD_CA_BUNDLE=", "TMPDIR="+dir,
 				fmt.Sprintf("TEST_EMPTY_ARCHIVE=%t", tc.emptyArchive))
+			cmd.Env = append(cmd.Env, "NVKR_UBUNTU_SOURCE=", "NVKR_UBUNTU_SNAPSHOT_BASE_URL=")
+			if tc.mirror {
+				cmd.Env = append(cmd.Env, "NVKR_UBUNTU_SNAPSHOT_BASE_URL=https://mirror.example/synthetic-token")
+			}
+			if tc.archive {
+				cmd.Env = append(cmd.Env, "NVKR_UBUNTU_SOURCE=archive")
+			}
 			if tc.localInputs {
 				cmd.Env = append(cmd.Env, "NVKR_BUILD_ARCHIVES="+dir, "NVKR_BUILD_CA_BUNDLE="+fake)
 			}
@@ -346,6 +367,20 @@ esac
 			calls, err := os.ReadFile(log)
 			if err != nil {
 				t.Fatal(err)
+			}
+			secret := "--secret id=nvkr_ubuntu_snapshot_base,env=NVKR_UBUNTU_SNAPSHOT_BASE_URL"
+			if strings.Contains(string(calls), secret) != tc.mirror || strings.Contains(string(calls)+string(output), "synthetic-token") {
+				t.Fatal("mirror secret missing or disclosed", string(calls), string(output))
+			}
+			source := "snapshot"
+			if tc.archive {
+				source = "archive"
+				if !strings.Contains(string(output), "non-reproducible") {
+					t.Fatal("archive build omitted diagnostic warning")
+				}
+			}
+			if !strings.Contains(string(calls), "--build-arg UBUNTU_SOURCE="+source) {
+				t.Fatal("Ubuntu source mode not bound to the build", string(calls))
 			}
 			if tc.localInputs {
 				for _, flag := range []string{"--build-context nvkr_archives=" + dir, "--build-arg NVKR_ARCHIVE_MODE=local", "--secret id=nvkr_ca_bundle,src=" + fake} {
@@ -447,9 +482,9 @@ func TestToolchainAPTUpdateFailsOnAnyFetchError(t *testing.T) {
 	}
 	updates := 0
 	for _, line := range strings.Split(string(raw), "\n") {
-		if strings.Contains(line, "apt-get update") {
+		if strings.Contains(line, "nvkr_ubuntu_apt update") {
 			updates++
-			if !strings.Contains(line, "apt-get update --error-on=any") {
+			if !strings.Contains(line, "nvkr_ubuntu_apt update --error-on=any") {
 				t.Fatalf("APT stage permits degraded update: %s", line)
 			}
 		}

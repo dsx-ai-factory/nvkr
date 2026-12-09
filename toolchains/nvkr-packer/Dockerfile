@@ -91,6 +91,7 @@ FROM --platform=$BUILDPLATFORM ${BASE_IMAGE} AS fetch
 
 ARG TARGETARCH
 ARG UBUNTU_SNAPSHOT
+ARG UBUNTU_SOURCE=snapshot
 ARG PACKER_VERSION
 ARG PACKER_ARCHIVE_SHA256
 ARG PACKER_BINARY_SHA256
@@ -122,20 +123,16 @@ ARG ORAS_VERSION
 ARG ORAS_ARCHIVE_SHA256
 ARG ORAS_BINARY_SHA256
 
-RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 printf '%s\n' 'Acquire::https::CaInfo "/etc/ssl/certs/ca-certificates.crt";' \
+RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 --mount=type=secret,id=nvkr_ubuntu_snapshot_base,mode=0444 --mount=type=bind,source=ubuntu-sources.sh,target=/tmp/nvkr-ubuntu-sources.sh set -eu; \
+    . /tmp/nvkr-ubuntu-sources.sh; \
+    printf '%s\n' 'Acquire::https::CaInfo "/etc/ssl/certs/ca-certificates.crt";' \
       >/etc/apt/apt.conf.d/99bootstrap-ca \
     && if [ -r /run/secrets/nvkr_ca_bundle ]; then printf '%s\n' 'Acquire::https::CaInfo "/run/secrets/nvkr_ca_bundle";' >/etc/apt/apt.conf.d/99bootstrap-ca; fi \
-    && printf '%s\n' \
-      'Types: deb' \
-      "URIs: https://snapshot.ubuntu.com/ubuntu/${UBUNTU_SNAPSHOT}" \
-      'Suites: resolute resolute-updates resolute-security' \
-      'Components: main universe' \
-      'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' \
-      >/etc/apt/sources.list.d/ubuntu.sources \
-    && apt-get update --error-on=any \
-    && DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends \
+    && nvkr_ubuntu_sources "${UBUNTU_SOURCE}" "$(dpkg --print-architecture)" resolute "${UBUNTU_SNAPSHOT}" >/etc/apt/sources.list.d/ubuntu.sources \
+    && nvkr_ubuntu_apt update --error-on=any \
+    && DEBIAN_FRONTEND=noninteractive nvkr_ubuntu_apt install --yes --no-install-recommends \
         ca-certificates gzip tar unzip \
-    && rm -rf /var/lib/apt/lists/* /etc/apt/apt.conf.d/99bootstrap-ca
+    && rm -rf /var/lib/apt/lists/* /etc/apt/apt.conf.d/99bootstrap-ca /etc/apt/sources.list.d/ubuntu.sources
 
 RUN set -eux; \
     packer_archive="packer_${PACKER_VERSION}_linux_${TARGETARCH}.zip"; \
@@ -202,9 +199,12 @@ FROM ${BASE_IMAGE}
 
 ARG TARGETARCH
 ARG UBUNTU_SNAPSHOT
+ARG UBUNTU_SOURCE=snapshot
 ARG QEMU_PLUGIN_VERSION
+LABEL dev.nvkr.toolchain.ubuntu-source=${UBUNTU_SOURCE}
 COPY --from=download /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
-RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 set -eux; \
+RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 --mount=type=secret,id=nvkr_ubuntu_snapshot_base,mode=0444 --mount=type=bind,source=ubuntu-sources.sh,target=/tmp/nvkr-ubuntu-sources.sh set -eu; \
+    . /tmp/nvkr-ubuntu-sources.sh; \
 	case "${TARGETARCH}" in \
 	  amd64|arm64) ;; \
 	  *) echo "unsupported target architecture: ${TARGETARCH}" >&2; exit 1 ;; \
@@ -212,15 +212,9 @@ RUN --mount=type=secret,id=nvkr_ca_bundle,mode=0444 set -eux; \
     printf '%s\n' 'Acquire::https::CaInfo "/etc/ssl/certs/ca-certificates.crt";' \
       >/etc/apt/apt.conf.d/99bootstrap-ca \
     && if [ -r /run/secrets/nvkr_ca_bundle ]; then printf '%s\n' 'Acquire::https::CaInfo "/run/secrets/nvkr_ca_bundle";' >/etc/apt/apt.conf.d/99bootstrap-ca; fi \
-    && printf '%s\n' \
-      'Types: deb' \
-      "URIs: https://snapshot.ubuntu.com/ubuntu/${UBUNTU_SNAPSHOT}" \
-      'Suites: resolute resolute-updates resolute-security' \
-      'Components: main universe' \
-      'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' \
-      >/etc/apt/sources.list.d/ubuntu.sources \
-    && apt-get update --error-on=any \
-    && DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends \
+    && nvkr_ubuntu_sources "${UBUNTU_SOURCE}" "$(dpkg --print-architecture)" resolute "${UBUNTU_SNAPSHOT}" >/etc/apt/sources.list.d/ubuntu.sources \
+    && nvkr_ubuntu_apt update --error-on=any \
+    && DEBIAN_FRONTEND=noninteractive nvkr_ubuntu_apt install --yes --no-install-recommends \
         bash \
         ca-certificates \
         cloud-image-utils \
