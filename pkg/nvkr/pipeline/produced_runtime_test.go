@@ -6,7 +6,9 @@ package pipeline
 import (
 	"archive/tar"
 	"bytes"
+	"context"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -18,6 +20,7 @@ import (
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/ociclosure"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
+	"github.com/google/go-containerregistry/pkg/v1/tarball"
 )
 
 func runtimeArchiveFixture(t *testing.T, arch string) []byte {
@@ -88,6 +91,47 @@ func TestProducedRuntimeNativeArchive(t *testing.T) {
 				} else if code(err) != e.CodeVerifyFailed {
 					t.Fatalf("error=%v", err)
 				}
+			})
+		}
+	}
+}
+
+func TestProducedRuntimeLoadTransport(t *testing.T) {
+	for _, arch := range []string{"amd64", "arm64"} {
+		for _, scenario := range []string{"exact", "corrupt", "foreign", "canceled"} {
+			t.Run(arch+"/"+scenario, func(t *testing.T) {
+				raw := runtimeArchiveFixture(t, arch)
+				platform := "linux/" + arch
+				original, err := ociclosure.InspectRuntimeArchive(t.Context(), bytes.NewReader(raw), platform)
+				if err != nil {
+					t.Fatal(err)
+				}
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				want := e.CodeVerifyFailed
+				switch scenario {
+				case "corrupt":
+					raw[600] ^= 1
+				case "foreign":
+					platform = "linux/amd64"
+					if arch == "amd64" {
+						platform = "linux/arm64"
+					}
+				case "canceled":
+					cancel()
+					want = e.CodeTimeout
+				}
+				transport, image, err := ociclosure.DockerRuntimeArchive(ctx, bytes.NewReader(raw), platform)
+				if scenario != "exact" {
+					if code(err) != want || len(transport) != 0 || image != (ociclosure.RuntimeArchive{}) {
+						t.Fatalf("invalid runtime yielded load transport: %v, %v", image, err)
+					}
+					return
+				}
+				if err != nil || image != original {
+					t.Fatalf("conversion changed original OCI identity: %v, %v", image, err)
+				}
+				assertRuntimeDockerTransport(t, transport, ProducedRuntimeBinding{Platform: platform, ConfigDigest: original.Config})
 			})
 		}
 	}
@@ -216,7 +260,7 @@ func TestProducedRuntimeProcessContinuity(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("runtime consumption requires native Linux")
 	}
-	for _, change := range []string{"exact", "manifest", "daemon", "image", "archive", "closed", "wrong build", "unsupported runtime"} {
+	for _, change := range []string{"exact", "manifest", "load failure", "oversized stderr", "daemon", "image", "archive", "closed", "wrong build", "unsupported runtime"} {
 		t.Run(change, func(t *testing.T) {
 			opts := RunOptions{SourceRoot: filepath.Join(t.TempDir(), "src")}
 			graph := sampleGraph()
@@ -266,16 +310,23 @@ func TestProducedRuntimeProcessContinuity(t *testing.T) {
 				imageID = binding.ManifestDigest
 			}
 			write("image", fmt.Sprintf(`{"Id":%q,"Os":"linux","Architecture":%q}`, imageID, runtime.GOARCH))
+			loadFailure := ":"
+			if change == "load failure" {
+				loadFailure = "printf 'invalid archive: does not contain a manifest.json\\n' >&2; exit 17"
+			}
+			if change == "oversized stderr" {
+				loadFailure = "head -c 1048577 /dev/zero | tr '\\000' x >&2; exit 17"
+			}
 			write("docker", fmt.Sprintf(`#!/bin/sh
 case "$1" in
-load) cat > %q; printf 'load\n' >> %q;;
+load) cat > %q; printf 'load\n' >> %q; %s;;
 info) cat %q;;
 version) printf '{}';;
 image) [ "$5" = %q ] || exit 1; cat %q;;
 run|create) exit 0;;
 *) exit 99;;
 esac
-`, filepath.Join(dir, "loaded"), filepath.Join(dir, "loads"), filepath.Join(dir, "daemon"), imageID, filepath.Join(dir, "image")))
+`, filepath.Join(dir, "loaded"), filepath.Join(dir, "loads"), loadFailure, filepath.Join(dir, "daemon"), imageID, filepath.Join(dir, "image")))
 			binary := filepath.Join(dir, "docker")
 			if change == "unsupported runtime" {
 				unsupported := filepath.Join(dir, "unsupported")
@@ -291,13 +342,27 @@ esac
 				}
 				return
 			}
+			if change == "load failure" || change == "oversized stderr" || change == "manifest" {
+				prepared, err := receipt.prepare(t.Context(), binary, digest, node.Component, node.Platform)
+				if prepared != nil || code(err) != e.CodeEngineCapability {
+					t.Fatalf("invalid import issued a receipt: %v, %v", prepared, err)
+				}
+				if change == "load failure" && !strings.Contains(err.Error(), "does not contain a manifest.json") {
+					t.Fatalf("load failure lost stderr: %v", err)
+				}
+				if change == "oversized stderr" && (!strings.Contains(err.Error(), "truncated=true") || len(err.Error()) > 9<<10) {
+					t.Fatalf("load stderr exceeded its diagnostic bound: %d bytes", len(err.Error()))
+				}
+				return
+			}
 			if _, err := receipt.prepare(t.Context(), binary, digest, node.Component, node.Platform); err != nil {
 				t.Fatal(err)
 			}
 			loaded, err := os.ReadFile(filepath.Join(dir, "loaded"))
-			if err != nil || !bytes.Equal(loaded, raw) {
-				t.Fatal("runtime did not load held production bytes", err)
+			if err != nil {
+				t.Fatal(err)
 			}
+			assertRuntimeDockerTransport(t, loaded, binding)
 			want := e.CodePreflightFailed
 			processOptions := RunOptions{Ctx: t.Context(), Runtime: binary, RuntimeTool: receipt}
 			for _, operation := range []string{"run", "create"} {
@@ -306,7 +371,7 @@ esac
 				}
 			}
 			switch change {
-			case "exact", "manifest":
+			case "exact":
 				want = ""
 			case "daemon":
 				write("daemon", fmt.Sprintf(`{"ID":"substituted","OSType":"linux","Architecture":%q}`, runtime.GOARCH))
@@ -343,6 +408,39 @@ esac
 				t.Fatal("subsequent consumption reloaded runtime", err)
 			}
 		})
+	}
+}
+
+func assertRuntimeDockerTransport(t *testing.T, raw []byte, binding ProducedRuntimeBinding) {
+	t.Helper()
+	image, err := tarball.Image(func() (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(raw)), nil
+	}, nil)
+	if err != nil {
+		t.Fatalf("runtime load input is not a Docker archive: %v", err)
+	}
+	config, err := image.RawConfigFile()
+	if err != nil || FileDigest(config) != binding.ConfigDigest {
+		t.Fatalf("runtime import changed config identity: %v", err)
+	}
+	parsed, err := image.ConfigFile()
+	if err != nil || parsed.OS+"/"+parsed.Architecture != binding.Platform {
+		t.Fatalf("runtime import changed native platform: %v", err)
+	}
+	layers, err := image.Layers()
+	if err != nil || len(layers) != len(parsed.RootFS.DiffIDs) {
+		t.Fatalf("runtime import changed layer membership: %v", err)
+	}
+	for i, layer := range layers {
+		stream, err := layer.Uncompressed()
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload, readErr := io.ReadAll(stream)
+		closeErr := stream.Close()
+		if readErr != nil || closeErr != nil || FileDigest(payload) != parsed.RootFS.DiffIDs[i].String() {
+			t.Fatalf("runtime import changed layer %d: %v, %v", i, readErr, closeErr)
+		}
 	}
 }
 

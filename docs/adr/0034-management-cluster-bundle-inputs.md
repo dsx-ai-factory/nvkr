@@ -229,6 +229,11 @@ A pinned compiler or build-service image may be an explicit construction input. 
 consumer execution. The runtime is built from pinned source in the Run, and a process-local receipt binds
 its native image closure to the producer and Build Digest. Hosted production and consumption share one
 native runner process; serialized results and caller-supplied image IDs cannot restore that receipt.
+The loader derives a Docker-compatible archive from the authenticated OCI closure, preserving the exact
+config and layer bytes. The original OCI production receipt remains authoritative. After import, the
+runtime must report that exact config ID and native platform before a consumer receives an execution
+capability. Load failures retain a bounded stderr prefix. Contract tests cover conversion and receipt
+continuity; this does not establish hosted runner acceptance.
 A digest-pinned base image may supply a runtime's content when the runtime is built inside the Run
 and its produced image closure is authenticated before consumer execution.
 The pinned AICR release executable remains a separate tool input.

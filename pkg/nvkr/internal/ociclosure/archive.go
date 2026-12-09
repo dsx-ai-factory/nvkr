@@ -23,6 +23,12 @@ import (
 // These are verified descriptions, never production or execution receipts.
 type RuntimeArchive struct{ Manifest, Config string }
 
+type runtimeArchiveImage struct {
+	RuntimeArchive
+	source   archiveSource
+	manifest ManifestDocument
+}
+
 type archiveSource map[string][]byte
 
 func (source archiveSource) ReadRegular(ctx context.Context, name string, limit int64) ([]byte, error) {
@@ -59,7 +65,12 @@ func (source archiveSource) BlobInventory(ctx context.Context) (map[string]int64
 // It never extracts or executes layer entries.
 // Complete descriptor closure uses the same verifier as ordinary OCI transport.
 func InspectRuntimeArchive(ctx context.Context, input io.Reader, platform string) (RuntimeArchive, error) {
-	var zero RuntimeArchive
+	image, err := inspectRuntimeArchive(ctx, input, platform)
+	return image.RuntimeArchive, err
+}
+
+func inspectRuntimeArchive(ctx context.Context, input io.Reader, platform string) (runtimeArchiveImage, error) {
+	var zero runtimeArchiveImage
 	if ctx == nil {
 		return zero, e.New(e.CodeUsage, "runtime archive requires a context")
 	}
@@ -157,7 +168,8 @@ func InspectRuntimeArchive(ctx context.Context, input io.Reader, platform string
 			return zero, err
 		}
 	}
-	return RuntimeArchive{Manifest: manifestDigest, Config: manifest.Config.Digest}, nil
+	return runtimeArchiveImage{RuntimeArchive: RuntimeArchive{Manifest: manifestDigest, Config: manifest.Config.Digest},
+		source: source, manifest: manifest}, nil
 }
 
 func verifyRuntimeLayerIdentity(ctx context.Context, payload io.Reader, want string) error {
