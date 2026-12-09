@@ -5,7 +5,7 @@
   },
   "kind": "Definition",
   "metadata": {
-    "description": "Five source-aligned staged-installer artifacts including the native diagnostic profiles image. Build-only candidate; no OS, complete dependency mirror, deployment or signing claim.",
+    "description": "Four source-aligned staged-installer artifacts including the native diagnostic profiles image, plus the acquired NGC NKTP chart its NVKE release declares. Build-only candidate; no OS, complete dependency mirror, deployment or signing claim.",
     "name": "nvke-local-site-artifacts-arm64"
   },
   "outputs": [

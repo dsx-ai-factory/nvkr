@@ -84,9 +84,12 @@ The site catalog pins CLI, controller, its chart and the installer to NVKE `v0.2
 `9261977adfa370f69f818b064e8071af3af3016e`. Calico, kubeadm and DOCA OVS select the same release. The frozen local/TCG
 agent, image-input and disk overrides retain NVKE `v0.23.0`. SPIRE packaging
 selects `643e5eb773a5d9834564089461403e1c16f37b64`, which contains the optional IMDS
-input contract. NVKE `v0.24.1` installs NKTP 0.2.0 from NGC; the demos select that
-chart as their `nktp` output through the NVKE pin set instead of building one. The demo uses its site-spec renderer
-and deployment entrypoint with verified local charts and image digests. Tenant
+input contract. NVKE `v0.24.1` declares NKTP 0.2.0 from NGC; the demos record that
+chart's pinned archive as their `nktp` output through the NVKE pin set instead of building one.
+The deploy step does not install that output: `nvke-deploy.sh` fetches NKTP from the repository
+and version in the installer's `deploy/nico/nktp/release.yaml` over the network, and nothing
+compares that chart with the pinned output's version or digest. The demo uses its site-spec renderer
+and deployment entrypoint with verified local charts and image digests for the other charts. Tenant
 setup creates MachineImage, ClusterRelease and NodePoolRelease resources from
 the observed profiles container and selected disk before requesting the tenant.
 Chart dependencies are acquired at exact archive digests before offline packaging,
@@ -146,13 +149,11 @@ overlay's predecessor digest and copied producers together. The AMD64 Go predece
 `toolchains/nvkr-packer/local-bindings.json` track these images for local utility preparation;
 the Packer version and image pins are unchanged.
 
-The overlays freeze NVKE `v0.24.1` until the nightly replaces them with `main`.
-Every selected NVKE release installs NKTP from NGC, so the installer carries no
-NKTP chart. Extraction still rejects a source whose NKTP release names a chart
-path the installer does not contain.
+The overlays freeze NVKE `v0.24.1` until the nightly replaces their NVKE pin with `main`.
+Every NVKE release selected for the installer installs NKTP from NGC, so the
+installer carries no NKTP chart. Extraction still rejects a source whose NKTP
+release names a chart path the installer does not contain.
 
 The scheduled workflow captures NVKE's commit from a shallow checkout, then
 fetches pinned sources from their public repositories. It does not pass that
-checkout through `NVKE_LOCAL_CLONE`: the bare NVKE Git URL rewrite would also
-match `nvke-telemetry-pipeline` and send NKTP's fetch to a nonexistent local path.
-Local launchers still have that limitation when `NVKE_LOCAL_CLONE` is set.
+checkout through `NVKE_LOCAL_CLONE`.

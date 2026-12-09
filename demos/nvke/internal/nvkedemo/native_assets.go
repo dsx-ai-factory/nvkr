@@ -634,8 +634,9 @@ func cleanNativeImageProjection(ctx context.Context, projection *os.Root) error 
 const nativeNKTPReleasePath = "deploy/nico/nktp/release.yaml"
 
 // admitNativeNKTPChart requires the chart a by-path NKTP item installs. Selected
-// NVKE releases name a repository and the installer bundles no NKTP chart, so a
-// by-path item fails here, before any network or VM work.
+// NVKE releases name a repository, and installers built by this repository no
+// longer carry an NKTP chart, so a by-path item fails with them here, before any
+// network or VM work. An archive that does carry the chart is still admitted.
 func admitNativeNKTPChart(ctx context.Context, installer string) error {
 	raw, err := readRunFile(ctx, installer, nativeNKTPReleasePath, 64<<10)
 	if err != nil {

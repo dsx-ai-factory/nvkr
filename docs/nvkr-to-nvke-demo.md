@@ -24,7 +24,7 @@ before changing the NVKE source selection.
 | --- | --- |
 | OS | Exact plain ARM64 QCOW2 exported by NVKR; NICoSim serves these held bytes |
 | Components | Dependency OCI images/charts and CAPNICo provider; provisioned provider is built but not used by this tenant path |
-| Site | Source-aligned CLI, controller image, image-bound controller chart and NVKE telemetry pipelines chart |
+| Site | Source-aligned CLI, controller image and image-bound controller chart, plus the acquired NGC NVKE telemetry pipelines chart |
 | Tools | Verified native Helm, kubectl, clusterctl, ORAS and Kind bundle |
 | Profiles | Native OCI content image; the chart's init container copies `/profiles` into its shared read-only controller volume |
 | Simulator | NICoSim server/CLI and seed/UI archive |
