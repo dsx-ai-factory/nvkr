@@ -10,9 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -39,7 +41,16 @@ func TestNativeImageMembershipKeepsTransportFailuresRetryable(t *testing.T) {
 		code e.Code
 	}{
 		{"response header timeout", get(timeoutError{}), e.CodeTimeout},
-		{"connection reset", get(errors.New("read: connection reset by peer")), e.CodeUnavailable},
+		{"connection reset", syscall.ECONNRESET, e.CodeUnavailable},
+		{"wrapped connection reset", get(syscall.ECONNRESET), e.CodeUnavailable},
+		{"dial error", get(&net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}), e.CodeUnavailable},
+		{"EOF", get(io.EOF), e.CodeUnavailable},
+		{"unsupported scheme", get(errors.New("unsupported protocol scheme")), e.CodeVerifyFailed},
+		{"HTTP to HTTPS", get(errors.New("server gave HTTP response to HTTPS client")), e.CodeVerifyFailed},
+		{"TLS record header", get(tls.RecordHeaderError{}), e.CodeVerifyFailed},
+		{"TLS alert", get(tls.AlertError(40)), e.CodeVerifyFailed},
+		{"redirect limit", get(errors.New("stopped after 10 redirects")), e.CodeVerifyFailed},
+		{"owner expiry", get(context.DeadlineExceeded), e.CodeVerifyFailed},
 		{"registry unavailable", &transport.Error{StatusCode: http.StatusServiceUnavailable}, e.CodeUnavailable},
 		{"rate limited", fmt.Errorf("fetching parent: %w", &transport.Error{StatusCode: http.StatusTooManyRequests}), e.CodeUnavailable},
 		{"truncated manifest", fmt.Errorf("reading manifest: %w", io.ErrUnexpectedEOF), e.CodeUnavailable},

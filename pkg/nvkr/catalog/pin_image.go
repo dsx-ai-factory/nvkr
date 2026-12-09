@@ -46,6 +46,8 @@ const pinImageResponseHeaderTimeout = time.Minute
 func newPinImageHTTPTransport() http.RoundTripper {
 	base, ok := remote.DefaultTransport.(*http.Transport)
 	if !ok {
+		// Test seam for fixtures that replace the library global with a request
+		// router. Production GCR supplies *http.Transport, cloned below.
 		return remote.DefaultTransport
 	}
 	transport := base.Clone()
@@ -57,6 +59,12 @@ func newPinImageHTTPTransport() http.RoundTripper {
 // metadata bounds without changing a process-global transport or ambient auth.
 func readPinImageWithTransport(ctx context.Context, ref name.Reference, transport http.RoundTripper) (pinImageSource, error) {
 	bounded := &pinImageTransport{RoundTripper: transport}
+	retained := false
+	defer func() {
+		if !retained {
+			bounded.closeIdleConnections()
+		}
+	}()
 	d, err := remote.Get(ref, remote.WithContext(ctx), remote.WithAuth(authn.Anonymous),
 		remote.WithTransport(bounded), remote.WithUserAgent("nvkr/image-pin"))
 	if err != nil {
@@ -65,9 +73,11 @@ func readPinImageWithTransport(ctx context.Context, ref name.Reference, transpor
 	switch d.MediaType {
 	case types.OCIImageIndex, types.DockerManifestList:
 		index, err := d.ImageIndex()
+		retained = err == nil
 		return pinImageSource{index: index, transport: bounded}, err
 	case types.OCIManifestSchema1, types.DockerManifestSchema2:
 		image, err := d.Image()
+		retained = err == nil
 		return pinImageSource{image: image, transport: bounded}, err
 	default:
 		return pinImageSource{}, fmt.Errorf("unsupported image manifest media type %q", d.MediaType)
@@ -85,12 +95,19 @@ func resolveImageBindingWith(ctx context.Context, ref string, arches []string, r
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	pins, err := selectPinImageDigestsAndParent(ctx, ref, arches, read, observed)
+	// Pin/source-image callers need authenticated metadata only. Native runtime
+	// acquisition instead retains the transport through its lazy layer consumer.
+	var selection pinImageSelection
+	pins, err := selectPinImageDigestsAndParent(ctx, ref, arches, read, &selection)
+	defer selection.transport.closeIdleConnections()
 	if ctx.Err() != nil {
 		return nil, e.Wrap(e.CodeTimeout, ctx.Err(), "image pin resolution canceled")
 	}
 	if err != nil {
 		return nil, e.Wrap(e.CodeFetchFailed, err, "resolve native image pins for %s", ref)
+	}
+	if observed != nil {
+		*observed = selection
 	}
 	return pins, nil
 }
@@ -113,6 +130,12 @@ func selectPinImageDigestsAndParent(ctx context.Context, ref string, arches []st
 	if err != nil {
 		return nil, err
 	}
+	retained := false
+	defer func() {
+		if !retained {
+			source.transport.closeIdleConnections()
+		}
+	}()
 	var parent v1.Hash
 	images := make(map[string]v1.Image, len(arches))
 	pins := make(map[string]string, len(arches))
@@ -196,6 +219,7 @@ func selectPinImageDigestsAndParent(ctx context.Context, ref string, arches []st
 	}
 	if observed != nil {
 		*observed = pinImageSelection{parent: parent, images: images, transport: source.transport}
+		retained = true
 	}
 	return pins, nil
 }
@@ -273,6 +297,15 @@ type pinImageTransport struct {
 	mu        sync.Mutex
 	blobs     map[string]int64
 	redirects map[string]int64
+}
+
+func (transport *pinImageTransport) closeIdleConnections() {
+	if transport == nil {
+		return
+	}
+	if closer, ok := transport.RoundTripper.(interface{ CloseIdleConnections() }); ok {
+		closer.CloseIdleConnections()
+	}
 }
 
 func (transport *pinImageTransport) admitImageLayers(image v1.Image) error {

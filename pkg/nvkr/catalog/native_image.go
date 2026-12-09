@@ -5,24 +5,16 @@ package catalog
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
-	"errors"
-	"io"
-	"net"
-	"net/http"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
-	"time"
 
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/canonical"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/registryread"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/target"
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
-	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 )
 
 // NativeImageSelection is an original-owner, callback-scoped, single-use handle.
@@ -74,15 +66,16 @@ func withNativeImage(ctx context.Context, parentRef, child, platform string, rea
 	if !ok || !canonical.IsDigest(parent.DigestStr()) {
 		return e.New(e.CodeUnverifiedRef, "native image acquisition requires an exact parent reference")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, registryread.NativeAcquisitionTimeout)
 	defer cancel()
 	var observed pinImageSelection
 	pins, err := selectPinImageDigestsAndParent(ctx, parent.String(), []string{arch}, read, &observed)
+	defer observed.transport.closeIdleConnections()
 	if ctx.Err() != nil {
 		return e.Wrap(e.CodeTimeout, ctx.Err(), "native image membership authentication canceled")
 	}
 	if err != nil {
-		if code, transient := nativeImageTransportFailure(err); transient {
+		if code, transient := registryread.Transient(err); transient {
 			return e.Wrap(code, err, "authenticate native image parent membership")
 		}
 		return e.Wrap(e.CodeVerifyFailed, err, "authenticate native image parent membership")
@@ -111,36 +104,6 @@ func withNativeImage(ctx context.Context, parentRef, child, platform string, rea
 		return e.Wrap(e.CodeTimeout, ctx.Err(), "native image acquisition canceled")
 	}
 	return err
-}
-
-// nativeImageTransportFailure keeps a registry read that failed on the network
-// or with a transient registry status retryable, like a failed layer read. Digest,
-// profile and parent-binding failures stay verification failures.
-func nativeImageTransportFailure(err error) (e.Code, bool) {
-	// net/http wraps certificate failures in *url.Error, which is a net.Error;
-	// keep them permanent before the generic network branch.
-	var unknownAuthority x509.UnknownAuthorityError
-	var invalid x509.CertificateInvalidError
-	var hostname x509.HostnameError
-	var verification *tls.CertificateVerificationError
-	if errors.As(err, &unknownAuthority) || errors.As(err, &invalid) || errors.As(err, &hostname) || errors.As(err, &verification) {
-		return "", false
-	}
-	var network net.Error
-	if errors.As(err, &network) {
-		if network.Timeout() {
-			return e.CodeTimeout, true
-		}
-		return e.CodeUnavailable, true
-	}
-	var registry *transport.Error
-	if errors.As(err, &registry) && (registry.StatusCode == http.StatusTooManyRequests || registry.StatusCode >= http.StatusInternalServerError) {
-		return e.CodeUnavailable, true
-	}
-	if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) {
-		return e.CodeUnavailable, true
-	}
-	return "", false
 }
 
 // Consume passes the original authenticated image to one synchronous acquisition

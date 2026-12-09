@@ -6,11 +6,26 @@ package catalog
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 )
+
+func TestPinTreeGitEnvUsesDeterministicDiagnostics(t *testing.T) {
+	t.Setenv("LC_ALL", "fr_FR.UTF-8")
+	t.Setenv("LANG", "de_DE.UTF-8")
+	var locales []string
+	for _, entry := range pinTreeGitEnv() {
+		if strings.HasPrefix(entry, "LC_ALL=") {
+			locales = append(locales, entry)
+		}
+	}
+	if len(locales) != 1 || locales[0] != "LC_ALL=C" {
+		t.Fatalf("git locale = %v, want only LC_ALL=C", locales)
+	}
+}
 
 func TestPinTreeFetchTransient(t *testing.T) {
 	for _, tc := range []struct {

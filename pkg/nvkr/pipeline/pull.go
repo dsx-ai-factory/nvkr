@@ -23,6 +23,7 @@ import (
 	"github.com/dsx-ai-factory/nvkr/internal/securepath"
 	e "github.com/dsx-ai-factory/nvkr/pkg/nvkr/errors"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/heldfile"
+	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/internal/registryread"
 	"github.com/dsx-ai-factory/nvkr/pkg/nvkr/ir"
 	"github.com/google/go-containerregistry/pkg/name"
 	"golang.org/x/sys/unix"
@@ -254,14 +255,24 @@ func downloadVerify(ctx context.Context, url, root, relative, want string) (stri
 }
 
 // acquireNativeWithRetry repeats a native image acquisition that failed on the
-// network or ran out its per-attempt deadline. Each attempt authenticates the
+// network. All attempts and waits share ADR-22's five-minute budget; the
+// owner's expiry is final. Each attempt authenticates the
 // parent again over new connections and stages a fresh layout; nothing is
 // committed until an attempt verifies the complete closure.
 func acquireNativeWithRetry(ctx context.Context, acquire func(context.Context) (string, int64, error), wait func(context.Context, time.Duration) error) (string, int64, error) {
+	if ctx == nil {
+		return "", 0, e.New(e.CodeUsage, "native image acquisition requires a context")
+	}
+	ctx, cancel := context.WithTimeout(ctx, registryread.NativeAcquisitionTimeout)
+	defer cancel()
 	delays := [...]time.Duration{5 * time.Second, 20 * time.Second}
 	for attempt := 0; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return "", 0, e.Wrap(e.CodeTimeout, err, "native image acquisition canceled")
+		}
 		got, size, err := acquire(ctx)
-		if err == nil || ctx.Err() != nil || attempt == len(delays) || !e.Retryable(err) {
+		_, transient := registryread.Transient(err)
+		if err == nil || ctx.Err() != nil || attempt == len(delays) || !e.Retryable(err) || !transient {
 			return got, size, err
 		}
 		if waitErr := wait(ctx, delays[attempt]); waitErr != nil {
