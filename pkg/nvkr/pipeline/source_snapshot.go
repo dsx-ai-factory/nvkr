@@ -148,6 +148,8 @@ func (c *preparedSourceCache) materialize(n ir.Node, opts RunOptions) (*material
 	if receipt.Schema != sourceReceiptSchema || receipt.Commit != n.SourceCommit || receipt.TreeHash != n.SourceTreeHash || receipt.VendorSpecDigest != n.VendorSpecDigest || receipt.SourcePreparationDigest != n.SourcePreparationDigest {
 		return nil, e.New(e.CodeBuildFailed, "build %q source receipt does not match its pinned source declaration", n.Component)
 	}
+	// Reauthenticate the carrier on every use, including cache hits. A receipt
+	// and a cached snapshot do not authorize a changed shared carrier.
 	admission, err := admitBuildSource(opts.ctx(), n, src, receipt)
 	if err != nil {
 		return nil, err
@@ -450,7 +452,14 @@ func verifyRestoredClosure(ctx context.Context, n ir.Node, dir, wantVendor strin
 // a private directory, applies the ordered verified patch series, and computes the
 // resolved-input identity. Exact read-only consumers in one execution session
 // share a single-flight result; standalone callers retain per-call ownership.
-func materializeSource(n ir.Node, opts RunOptions) (*materializedSource, error) {
+func materializeSource(n ir.Node, opts RunOptions) (source *materializedSource, err error) {
+	totalStarted := time.Now()
+	defer func() {
+		if err == nil {
+			opts.progress.printf("[source] build %s — source preparation complete in %s\n",
+				n.Component, time.Since(totalStarted).Round(time.Millisecond))
+		}
+	}()
 	if opts.sources != nil && n.SourceReadOnly && n.WriteDir != "" {
 		return opts.sources.materialize(n, opts)
 	}
@@ -484,7 +493,6 @@ func materializeSourceUncached(n ir.Node, opts RunOptions) (*materializedSource,
 }
 
 func materializeSourceWithAdmission(n ir.Node, opts RunOptions, src string, receipt sourceReceipt, admission buildSourceAdmission) (*materializedSource, error) {
-	totalStarted := time.Now()
 	ignored := admission.paths
 	phaseStarted := time.Now()
 	// Seed admission already compared the complete closure to this receipt.
@@ -613,8 +621,6 @@ func materializeSourceWithAdmission(n ir.Node, opts RunOptions, src string, rece
 			return nil, e.Wrap(e.CodeBuildFailed, err, "closing output mountpoint for %s", n.Component)
 		}
 	}
-	opts.progress.printf("[source] build %s — source preparation complete in %s\n",
-		n.Component, time.Since(totalStarted).Round(time.Millisecond))
 	warnIgnoredSubmodules(opts.Stderr, n, ignored)
 	return &materializedSource{Dir: dir, InputDigest: inputDigest, ignoredSubmodules: slices.Clone(ignored), cleanup: cleanup}, nil
 }

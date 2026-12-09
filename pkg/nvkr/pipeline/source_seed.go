@@ -351,6 +351,9 @@ func restoreSeedGitObjects(ctx context.Context, seedGit, consumerGit *os.File, p
 	}
 	for _, args := range [][]string{{"init", "-q", "--template="}, {"fsck", "--full", "--no-reflogs", "--no-dangling", commit}} {
 		if _, err := sourceFetchGitOut(opts, path, args...); err != nil {
+			if sourceGitBoundaryError(err) {
+				return err
+			}
 			return e.Wrap(failureCode, err, "authenticating shared source Git objects")
 		}
 	}

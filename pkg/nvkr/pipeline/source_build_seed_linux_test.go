@@ -6,10 +6,12 @@
 package pipeline
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/dsx-ai-factory/nvkr/internal/transportarchive"
@@ -19,7 +21,7 @@ import (
 
 func TestSourceSeedOwnerBuild(t *testing.T) {
 	for _, submodules := range []bool{false, true} {
-		for _, scenario := range []string{"valid", "cached", "closure drift", "tree mismatch", "pinned tree mismatch", "descriptor drift", "populated gitlink", "ordinary corrupt HEAD", "corrupt object", "object alternates", "canceled"} {
+		for _, scenario := range []string{"valid", "cached", "cached carrier drift", "closure drift", "tree mismatch", "pinned tree mismatch", "descriptor drift", "populated gitlink", "ordinary corrupt HEAD", "corrupt object", "object alternates", "no git", "canceled"} {
 			name := scenario + "/plain"
 			if submodules {
 				name = scenario + "/submodules"
@@ -60,12 +62,14 @@ func TestSourceSeedOwnerBuild(t *testing.T) {
 					}
 				}
 				want := e.CodeBuildFailed
+				var progress bytes.Buffer
 				switch scenario {
 				case "valid":
 					want = ""
-				case "cached":
+				case "cached", "cached carrier drift":
 					want = ""
 					opts.sources = newPreparedSourceCache()
+					opts.progress = &progressSink{w: &progress}
 					defer opts.sources.close()
 					build.SourceReadOnly, build.WriteDir = true, "out"
 				case "closure drift":
@@ -99,6 +103,9 @@ func TestSourceSeedOwnerBuild(t *testing.T) {
 					want = e.CodeEngineCapability
 				case "object alternates":
 					write(".git/objects/info/alternates", "/untrusted\n")
+				case "no git":
+					t.Setenv("PATH", t.TempDir())
+					want = e.CodeEngineCapability
 				case "corrupt object":
 					object := filepath.Join(".git/objects", fetch.Commit[:2], fetch.Commit[2:])
 					// Git objects retain their read-only mode through seed transport.
@@ -130,9 +137,16 @@ func TestSourceSeedOwnerBuild(t *testing.T) {
 						t.Fatalf("private build snapshot exposes Git metadata: %v", err)
 					}
 					after.cleanup()
+					if scenario == "cached carrier drift" {
+						write("input", "changed after cache admission")
+						want = e.CodeBuildFailed
+					}
 					if _, err := os.Lstat(filepath.Join(dir, ".git/HEAD")); !os.IsNotExist(err) {
 						t.Fatalf("build modified shared seed metadata: %v", err)
 					}
+				}
+				if scenario == "cached" && strings.Count(progress.String(), "source preparation complete in ") != 2 {
+					t.Fatalf("each materialization must report its total, including cache reuse: %s", progress.String())
 				}
 			})
 		}
