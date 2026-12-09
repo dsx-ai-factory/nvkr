@@ -144,6 +144,10 @@ facts from their optional comparison with selected artifacts. Its [design](clust
 proposes an `observation` owner using AICR Go APIs and sharing NVKR's OCI identity rules. These
 remain unsigned descriptive diagnostics with explicit access and coverage limits. No standalone collector,
 test execution, signed runtime report or qualification capability is implemented.
+The proposed, not implemented comparison consumes a lifecycle-authenticated Release baseline and freezes
+requirements before collection. It evaluates coverage per requirement and distinguishes artifact identity,
+installation attribution and runtime measurement. The proposed `nvkr observe` operator command produces
+private descriptive text or JSON; neither it nor the comparison is a release gate.
 
 ## Assumptions {#assumptions}
 
